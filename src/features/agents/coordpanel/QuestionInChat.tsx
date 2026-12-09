@@ -7,6 +7,7 @@
  * Previous / Next through every open question, one at a time. The board shows the option big (the strip across it).
  */
 import React from "react";
+import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { useTextZoom } from "../inbox/BoardLookBar";
 import type { Slide } from "../manager";
 import { optionsOf } from "../RoundSwap";
@@ -65,7 +66,9 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const [busy, setBusy] = React.useState(false);
   /* 💬 QHUB5 Part 2: the letter pressed here (a question with no pictures has no big view to say which one is in view), and J's own words as the answer. */
   const [sel, setSel] = React.useState<string | null>(null);
-  const [own, setOwn] = React.useState("");
+  const [own, setOwn] = useDraft(`chatq:${s.id}`);
+  /* 🖼 PROMPTPICS3: pictures pasted on the line go after the answer, to the chat that asked. */
+  const pp = usePromptPictures(own, setOwn, `chatq:${s.id}`);
   const [tweakOn, setTweakOn] = React.useState(false);
   const ownRef = React.useRef<HTMLInputElement>(null);
   /* 💬 QHUB4 Part 2 (J, 29 Nov: "make it multi selectable"): a question takes more than one pick; Send answers with all. */
@@ -160,12 +163,13 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
         {/* 💬 QHUB6 Part 2 (J, 29 Nov 19:19: "i dont have the type answer option for the other question? I should always"):
             every card has it, a picture round's too; a round's words go to its chat as a note (a round has no free answer field). */}
         {s ? (
-          <form data-chat-question-own={s.kind} style={{ display: "flex", gap: 4, flex: "1 1 160px", minWidth: 0 }} onSubmit={(e) => { e.preventDefault(); const w = own.trim(); if (!w || busy) return; setBusy(true); void answerOwn(w).then((r) => { setBusy(false); if (!r) setOwn(""); setSays(r || `Answered in your words. ${chat?.code || "The chat"} hears it next.`); }); }}>
-            <input data-chat-question-own-words="" aria-label="Your answer in your own words" ref={ownRef} placeholder={tweakOn ? `Tweak ${active ? active.toUpperCase() : ""}: what to change…` : "Or type your answer…"} value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
+          <form data-chat-question-own={s.kind} style={{ display: "flex", gap: 4, flex: "1 1 160px", minWidth: 0 }} onSubmit={(e) => { e.preventDefault(); const w = own.trim(); if (!w || busy) return; setBusy(true); void answerOwn(w).then(async (r) => { r = r || (await sendPicturesAfter(pp, chat?.id ?? s.id, `Pictures with J's answer to "${s.title}": ${w}`)); setBusy(false); if (!r) setOwn(""); setSays(r || `Answered in your words. ${chat?.code || "The chat"} hears it next.`); }); }}>
+            <input data-chat-question-own-words="" aria-label="Your answer in your own words" ref={ownRef} placeholder={tweakOn ? `Tweak ${active ? active.toUpperCase() : ""}: what to change…` : "Or type your answer…"} value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => e.stopPropagation()} {...pp.field}
               style={{ flex: 1, minWidth: 0, height: 24, padding: "0 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,.22)", background: "rgba(0,0,0,.55)", color: "#fff", fontSize: 11 }} />
             <button type="submit" data-chat-question-own-send="" disabled={!own.trim() || busy} style={{ ...btn("#46e08a", !!own.trim()), opacity: own.trim() ? 1 : 0.5 }}>Answer</button>
           </form>
         ) : null}
+        {s ? pp.row : null}
         {says ? <span data-chat-question-says="" role="status" style={{ color: "#cfc6e6", fontSize: 10.5 }}>{says}</span> : null}
       </div>
     </div>

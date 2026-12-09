@@ -182,15 +182,15 @@ export function footOf(leg: LegChain): THREE.Vector3 {
 }
 
 /** FABRIK: joints moved so the last reaches `to` (as near as the leg's length allows), the first kept. */
-function fabrik(j: THREE.Vector3[], to: THREE.Vector3): THREE.Vector3[] {
-  const len = j.slice(1).map((p, i) => p.distanceTo(j[i]!));
+function fabrik(j: THREE.Vector3[], to: THREE.Vector3, lens?: readonly number[]): THREE.Vector3[] {
+  const len = lens ?? j.slice(1).map((p, i) => p.distanceTo(j[i]!));
   const base = j[0]!.clone(), total = len.reduce((s, l) => s + l, 0), p = j.map((v) => v.clone());
   if (base.distanceTo(to) >= total) {
     const d = to.clone().sub(base).normalize();
     for (let i = 1; i < p.length; i++) p[i]!.copy(p[i - 1]!).addScaledVector(d, len[i - 1]!);
     return p;
   }
-  for (let it = 0; it < 24 && p.at(-1)!.distanceTo(to) > 1e-4; it++) {
+  for (let it = 0; it < 24 && (it === 0 || p.at(-1)!.distanceTo(to) > 1e-4); it++) {
     p[p.length - 1]!.copy(to);
     for (let i = p.length - 2; i >= 0; i--) { const d = p[i]!.clone().sub(p[i + 1]!).normalize(); p[i]!.copy(p[i + 1]!).addScaledVector(d, len[i]!); }
     p[0]!.copy(base);
@@ -226,12 +226,54 @@ export class LegReach {
     }
     this.kept.clear();
   }
-  /** Bend leg i so its foot is at targets[i] (null: leave it as the clip has it). */
-  reach(targets: readonly (THREE.Vector3 | null | undefined)[]) {
+  /**
+   * 🔬 PHYSAUDIT (J, 9 Dec: "the spiders two arms that twitch forward"): with a frame time, each bent leg starts from
+   * its own last bend (kept in its parent's space, so walking and turning carry it) and eases toward the clip's pose
+   * over `follow` seconds, instead of starting from the clip's pose afresh. The orb weaver's front legs are its longest,
+   * so they fold hardest onto the engine's feet (foot at about 0.42 of the leg's length from the hip), and a folded
+   * leg's knees go wherever its start pose sends them: the clip's own one-frame jolts (the idle's left front thigh
+   * jumps 12° at its loop seam; the walk's front thighs reach about 900°/s) flicked both front legs forward. The foot
+   * still lands exactly on its target; only the knees are eased.
+   */
+  follow = 0.12;
+  /** How long the clip's own pose of a bent leg's parts takes to settle (seconds): its jolts are spread over it. */
+  calmFor = 0.08;
+  private last = new Map<LegChain, THREE.Vector3[]>();
+  private calm = new Map<THREE.Object3D, { q: THREE.Quaternion; p: THREE.Vector3 }>();
+  /** The clip's pose of each part of a leg, eased from the last frame's (a seam or one-frame jolt becomes a short sweep). */
+  private calmClip(leg: LegChain, dt: number) {
+    const a = this.calmFor > 0 ? 1 - Math.exp(-Math.max(0, dt) / this.calmFor) : 1;
+    for (const { node } of leg.segs) {
+      const was = this.calm.get(node);
+      if (was) { node.quaternion.copy(was.q.slerp(node.quaternion, a)); node.position.copy(was.p.lerp(node.position, a)); }
+      this.calm.set(node, { q: node.quaternion.clone(), p: node.position.clone() });
+      node.updateMatrixWorld(true);
+    }
+  }
+  /** Bend leg i so its foot is at targets[i] (null: leave it as the clip has it). With dt, knees are eased (above). */
+  reach(targets: readonly (THREE.Vector3 | null | undefined)[], dt?: number) {
+    /* 🔬 PHYSAUDIT2: a frame with no time (a seek, a scrub) starts the easing afresh, so the next frame does not sweep from a stale bend */
+    if (dt === undefined) { this.last.clear(); this.calm.clear(); }
     this.legs.forEach((leg, i) => {
       const to = targets[i];
-      if (!to) return;
-      const was = jointsOf(leg), now = fabrik(was, to), last = leg.segs.length - 1;
+      if (!to) { this.last.delete(leg); for (const sg of leg.segs) this.calm.delete(sg.node); return; }
+      if (dt !== undefined) this.calmClip(leg, dt);
+      const was = jointsOf(leg), last = leg.segs.length - 1;
+      const space = leg.segs[0]!.node.parent;
+      let seed = was;
+      const kept = dt !== undefined && space ? this.last.get(leg) : undefined;
+      if (kept && kept.length === was.length) {
+        space!.updateWorldMatrix(true, false);
+        const a = this.follow > 0 ? 1 - Math.exp(-Math.max(0, dt!) / this.follow) : 1;
+        /* the hip stays the clip's; every other joint from its last bend toward the clip's pose */
+        seed = was.map((p, n) => (n === 0 ? p.clone() : kept[n]!.clone().applyMatrix4(space!.matrixWorld).lerp(p, a)));
+      }
+      /* the bones' lengths are the clip's (a blended start would shrink them) */
+      const now = fabrik(seed, to, was.slice(1).map((p, n) => p.distanceTo(was[n]!)));
+      if (dt !== undefined && space) {
+        const inv = space.matrixWorld.clone().invert();
+        this.last.set(leg, now.map((p) => p.clone().applyMatrix4(inv)));
+      }
       /* every part as it stands before any is moved (a chain's child moves with its parent) */
       const before = leg.segs.map((s) => { const p = new THREE.Vector3(), q = new THREE.Quaternion(); s.node.matrixWorld.decompose(p, q, _s); return { p, q }; });
       leg.segs.forEach((s, k) => {
@@ -299,7 +341,10 @@ export class LegStand {
     if (this.put && root.quaternion.equals(this.put)) root.quaternion.copy(this.yaw);
     this.put = null;
   }
-  stand(root: THREE.Object3D, ground: Ground): number | null {
+  private lastFeet: THREE.Vector3[] | null = null;
+  private lastLift: number[] = [];
+  /** 🔬 PHYSAUDIT2: with the frame time (seconds) the knees are eased as LegReach.reach does for the orb weaver, and the feet's spots as below; without it, as before. */
+  stand(root: THREE.Object3D, ground: Ground, dt?: number): number | null {
     this.undo(root);
     root.updateMatrixWorld(true);
     const clip = this.reach.feet();
@@ -343,8 +388,19 @@ export class LegStand {
     feet.forEach((p, i) => { const g = under(p); if (g !== null) { dy += g + lift[i]! - p.y; n++; } });
     if (n) { root.position.y += dy / n; root.updateMatrixWorld(true); }
     feet = this.reach.feet();
+    /* 🔬 PHYSAUDIT2: a guest's feet go where the clip puts them, so a clip's one-frame jolt (a loop seam) moves the
+       targets too, and easing the knees alone leaves the thighs flicking. With dt each foot's spot (in the body's space,
+       so walking and turning carry it) and its lift ease toward the clip's over the same time the clip's pose does. */
+    if (dt !== undefined && this.lastFeet?.length === feet.length) {
+      const a = this.reach.calmFor > 0 ? 1 - Math.exp(-Math.max(0, dt) / this.reach.calmFor) : 1;
+      const inv = root.matrixWorld.clone().invert();
+      feet = feet.map((p, i) => this.lastFeet![i]!.lerp(p.clone().applyMatrix4(inv), a).clone().applyMatrix4(root.matrixWorld));
+      lift.forEach((l, i) => { lift[i] = this.lastLift[i]! + (l - this.lastLift[i]!) * a; });
+    }
+    if (dt !== undefined) { const inv = root.matrixWorld.clone().invert(); this.lastFeet = feet.map((p) => p.clone().applyMatrix4(inv)); this.lastLift = lift.slice(); }
+    else this.lastFeet = null;
     const targets = feet.map((p, i) => { const g = under(p); return g === null ? null : new THREE.Vector3(p.x, g + lift[i]!, p.z); });
-    this.reach.reach(targets);
+    this.reach.reach(targets, dt);
     let worst = 0;
     this.reach.feet().forEach((p, i) => { const g = under(p); if (g !== null && lift[i]! < 0.05) worst = Math.max(worst, Math.abs(p.y - g)); });
     return worst;

@@ -11,12 +11,13 @@ const now = readRunning({ now: 1, watcher: "on", servers: [], chats: [{ pid: 1, 
 check("a chat's MB is the sum of its programs", mbOfChat(now, "a") === 300 && mbOfChat(now, "b") === 100);
 check("a chat with no program shows no MB", mbOfChat(now, "zz") === null && mbOfChat(null, "a") === null);
 const mgr = rd("src/features/agents/AgentsManager.tsx");
-check("every pane draws its MB chip", /useRunMb\(chat\.id\)/.test(mgr) && /data-manager-mb=/.test(mgr));
+check("every pane draws its MB chip", /useRunMb\(chat\.id\)/.test(mgr) && (/data-manager-mb=/.test(mgr) || (/<MbChip /.test(mgr) && /data-manager-mb=/.test(rd("src/features/agents/panel/TickerBits.tsx"))))); // 🪧 PANESTATUS: the chip is MbChip on the head now
 
 // 1. font + always-on customising
 check("default chat font is no longer Mono", DEFAULT_PREFS.font !== "mono" && "round" in CHAT_FONTS && "clear" in CHAT_FONTS);
 check("a kept font still reads back", cleanPrefs({ font: "serif" }).font === "serif");
-check("the always-on bar was taken out again by CPANEL6b (J, 7 Dec); the Aa key stays", !/<ChatTextBar /.test(mgr) && /ChatTextKey/.test(mgr));
+// 🧪 REDCPANEL (9 Dec): 🎨 HUEFONT (7e2a1ff4) took the Aa key off the chat panes on purpose (J, 7 Dec 05:59-06:02); the coordinator's message area keeps it.
+check("the always-on bar was taken out again by CPANEL6b (J, 7 Dec); the Aa key is on the coordinator only (HUEFONT)", !/<ChatTextBar /.test(mgr) && !/<ChatTextKey /.test(mgr) && /<ChatTextKey /.test(rd("src/features/agents/panel/MessageVoid.tsx")));
 
 // 2. the ⋯ popup is fixed to the window, never wider than it
 const bar = rd("src/core/shell/TopBar.tsx");

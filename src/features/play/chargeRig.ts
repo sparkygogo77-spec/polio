@@ -14,7 +14,7 @@ import { EYE } from "../world/player.ts";
 import { chargeHeld, type LanternAt } from "../playtest/controls.ts";
 import type { Flyer } from "../models/fly.ts";
 import type { PlayKit } from "./kit.ts";
-import { Charger, chargeSettings, onCharge, poseAt, shoulderCam, times } from "./charge.ts";
+import { Charger, camInPlayerSpace, chargeSettings, onCharge, poseAt, shoulderCam, times } from "./charge.ts";
 
 export const TAKES = (clip as unknown as { takes: Take[] }).takes;
 export const MODELS = [
@@ -40,6 +40,9 @@ export class ChargeRig {
   private dirty = true;
   private shown = false;
   private on = false;
+  /** 🎥 THIRDVIEW: over the shoulder with no lantern in hand: the body alone (its grips emptied), and the yaw last drawn. */
+  private bare = false;
+  private yaw = 0;
   /** 🏊 SAMEFEEL3 (J, 6 Dec 2026: "changing it from the floating to the one in the hand? the floating one"): where the
    *  lantern is. It starts summoned, floating, as J plays the game; Shift + R dismisses it to the off hand (the game puts
    *  it in its slot; the Builder keeps it in hand so the two-button charge stays testable) and summons it again. */
@@ -105,6 +108,9 @@ export class ChargeRig {
   frame(ctx: { kit: PlayKit; flyer: Flyer; motes: THREE.Points | null } | null): boolean {
     const held = ctx?.kit.hotbar.held;
     this.on = !!ctx && held?.kind === "lantern";
+    /* 🎥 THIRDVIEW: over the shoulder is Play's view, not the lantern's: with a block (or anything) in hand you still
+       stand there seen from behind your right shoulder. */
+    if (ctx && held && !this.on && chargeSettings().view === "shoulder") return this.bareFrame(ctx);
     if (!ctx || !held || !this.on) {
       if (this.charger.active) this.charger.stop();
       this.holding = false;
@@ -113,6 +119,7 @@ export class ChargeRig {
     }
     const s = chargeSettings(), { kit, flyer } = ctx;
     this.syncModel(kit, held.id);
+    if (this.bare) { this.bare = false; const url = `/models/${this.model}.glb`; void this.rig.setItem(url).then(() => { this.dirty = true; this.wake(); }, () => {}); }
     const take = this.take;
     if (take.id !== this.takeId) { this.takeId = take.id; this.rig.setTake(take); this.dirty = true; }
     const now = performance.now(), dt = this.last ? Math.min(0.25, (now - this.last) / 1000) : 0;
@@ -131,6 +138,7 @@ export class ChargeRig {
     this.rig.summon = floating ? this.appear : 1;
     if (this.dirty) this.dress();
     const cam = this.host.camera;
+    this.yaw = flyer.yaw;
     if (outside) {
       /* The rig reads the player's heading from the camera: put it back on the eye before it moves behind. */
       cam.position.copy(flyer.pos);
@@ -193,9 +201,38 @@ export class ChargeRig {
     if (n > 0) motes.visible = true;
   }
 
+  /** 🎥 THIRDVIEW: the body over the shoulder with nothing of the lantern's: no item, no lamp, the take's rest pose. */
+  private bareFrame(ctx: { kit: PlayKit; flyer: Flyer }): boolean {
+    const s = chargeSettings(), { kit, flyer } = ctx, cam = this.host.camera;
+    if (this.charger.active) this.charger.stop();
+    this.holding = false;
+    if (!this.bare) { this.bare = true; void this.rig.setItem(null); }
+    this.shown = true;
+    this.yaw = flyer.yaw;
+    cam.position.copy(flyer.pos);
+    cam.lookAt(flyer.pos.clone().add(flyer.dir()));
+    cam.updateMatrixWorld();
+    this.host.player.pos = [flyer.pos.x, flyer.pos.y - (flyer.player.eyeLift ?? EYE), flyer.pos.z];
+    this.rig.setView("tp");
+    this.rig.camAt = shoulderCam(s.dist, s.side);
+    this.rig.summon = 1;
+    const rest = TAKES.find((t) => t.lantern?.at !== "float") ?? TAKES[0]!;
+    if (rest.id !== this.takeId) { this.takeId = rest.id; this.rig.setTake(rest); }
+    this.rig.pose(poseAt(rest, s, 0));
+    this.rig.setConstruct(0, 0, 0);
+    this.rig.view3(cam);
+    this.rig.light.intensity = 0;
+    this.rig.handLight.intensity = 0;
+    kit.hand.visible = false;
+    return false;
+  }
+
   private hide() {
     this.shown = false;
+    /* 🎥 THIRDVIEW: leaving over the shoulder, the body goes (it is only hidden when drawn in first person). */
+    const was = this.rig.view === "tp";
     this.rig.setView("fp");
+    if (was) this.rig.view3(this.host.camera);
     this.rig.light.intensity = 0;
     this.rig.handLight.intensity = 0;
   }
@@ -210,6 +247,9 @@ export class ChargeRig {
       glow: r(p.glow), rest: r(poseAt(take, s, 0).glow), light: r(this.rig.light.intensity), reach: this.rig.light.distance,
       on: this.on, shown: this.shown, lantern: this.at, appear: r(this.appear), float: this.rig.floatState(), view: s.view, take: take.id, model: this.model, item: this.on ? this.rig.itemOnScreen() : null,
       camera: this.host.camera.position.toArray().map(r), player: this.host.player.pos.map(r),
+      /* 🎥 THIRDVIEW: the view and its offset, the camera in the player's space (x right, y up from the feet, z behind),
+         and the body's right shoulder as the clip has it (degrees). */
+      third: { on: s.view === "shoulder" && this.shown, bare: this.bare, side: s.side, dist: s.dist, at: camInPlayerSpace(this.host.camera.position.toArray() as [number, number, number], this.host.player.pos, this.yaw).map(r), shoulder: this.rig.armTransform().sh.map(r) },
     };
   }
 

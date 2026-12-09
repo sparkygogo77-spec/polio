@@ -152,6 +152,8 @@ export class ModelStage {
     forward: number; face: number; heading: number; speed: number; state: "move" | "rest"; target: [number, number] | null; restLeft: number; actLeft: number;
     base: THREE.AnimationAction | null; baseName: string; inPlace: Map<string, THREE.AnimationClip>; layer: THREE.AnimationMixer;
     layers: Map<string, THREE.AnimationAction>; auto: boolean; travelled: number;
+    /** 🧰 SANDPANELS: the clip J is playing on a loop where it stands (its own life is off meanwhile), or "". */
+    holding?: string;
     /** 🕷 SPIDERACT: eating while it walks on (J: "it should MOVE independently of EATING"): the eat clip, seconds left. */
     eat?: { clip: string; left: number } | null;
   } | null = null;
@@ -410,6 +412,9 @@ export class ModelStage {
   private drawThoughts(...a: Parameters<typeof thoughts.drawThoughts>) { return thoughts.drawThoughts.call(this, ...a); }
   showcaseState(...a: Parameters<typeof flycam.showcaseState>) { return flycam.showcaseState.call(this, ...a); }
   playOnly(...a: Parameters<typeof life.playOnly>) { return life.playOnly.call(this, ...a); }
+  holdClip(...a: Parameters<typeof life.holdClip>) { return life.holdClip.call(this, ...a); }
+  letLive(...a: Parameters<typeof life.letLive>) { return life.letLive.call(this, ...a); }
+  holdingNow(...a: Parameters<typeof life.holdingNow>) { return life.holdingNow.call(this, ...a); }
   playGroup(...a: Parameters<typeof life.playGroup>) { return life.playGroup.call(this, ...a); }
   playAll(...a: Parameters<typeof life.playAll>) { return life.playAll.call(this, ...a); }
   clipList(...a: Parameters<typeof life.clipList>) { return life.clipList.call(this, ...a); }
@@ -601,6 +606,7 @@ export class ModelStage {
   spiderOwn = new Map<object, string>();
   dressSpiders(...a: Parameters<typeof places.dressSpiders>) { return places.dressSpiders.call(this, ...a); }
   placeState(...a: Parameters<typeof places.placeState>) { return places.placeState.call(this, ...a); }
+  setClearWater(on: boolean) { places.setClearWater.call(this, on); }
 
   /** J (2 Dec: "generate as big of an area as i need"): chunks out from the middle (1 = 96 blocks across … 12 = 800). */
   worldSize(): number | null { return this.gen?.radius ?? null; }

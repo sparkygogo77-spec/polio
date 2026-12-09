@@ -11,7 +11,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Square, X } from "lucide-react";
-import { closeMarkup, openMarkup, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
+import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { IterPick } from "./IterPick";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
@@ -41,6 +41,8 @@ import { takePending } from "./open";
 import { BlenderTools } from "./BlenderTools";
 import { TuneButton } from "@/features/tune/TunePanel";
 import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
+import { useLayout } from "@/features/hub/pane/PaneLayout";
+import { usePanels } from "@/features/hub/pane/panels";
 import { RigPane } from "@/features/rig/RigPane";
 import { useSandbox } from "@/features/creatures/sandbox";
 import { fileName as sceneFileName } from "@/features/creatures/scenefile";
@@ -58,10 +60,13 @@ import { placesHooks } from "./hooks/places";
 import { takesHooks } from "./hooks/takes";
 import { fightsHooks } from "./hooks/fights";
 import { sensesHooks } from "./hooks/senses";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
 const MIN = 120;
+/** ✏️ MARKUP3: a right-click that moved under 5 px is a click (the menu), not a right-drag (moving the model). */
+export const stayedPut = (d: { x: number; y: number } | null, e: { clientX: number; clientY: number }) => !!d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5;
 /** What a model tile in the C-Panel's files carries (`agents/coordpanel/files/data.ts`, MODEL_DRAG). */
 const MODEL_DRAG = "application/x-polio-model";
 
@@ -117,9 +122,13 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const [panel, setPanel] = React.useState(false);
   const panelOpen = React.useRef(false);
   panelOpen.current = panel;
-  const [note, setNote] = React.useState("");
+  const [note, setNote] = useDraft("mark3d");
+  const notePics = usePromptPictures(note, setNote, "mark3d");
   /* 🧊 ONESANDBOX: the attempts asked for with this mark-up (off, 3, 6, 9). */
   const [iters, setIters] = React.useState<Iterations>(0);
+  /* ✏️ MARKUP3 (J, 8 Dec 02:17: "iterations button doesnt work unless im in this chat mode"): a pick on the coordinator's
+     Iterations key reaches this prompt too, so it works while marking a model, not only in the chat. */
+  React.useEffect(() => useIterations.subscribe((st, was) => { if (st.at !== was.at) setIters(st.n); }), []);
   /* 🧊 ONESANDBOX: the box's size, so the sandbox map can fill its corner. */
   const [boxSize, setBoxSize] = React.useState({ w: 0, h: 0 });
   React.useEffect(() => {
@@ -139,6 +148,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   deskOpen.current = desk && !panel;
   const [part, setPart] = React.useState<PickedPart | null>(null);
   const downAt = React.useRef<{ x: number; y: number } | null>(null);
+  /* ✏️ MARKUP3: where the right button went down, kept past pointer-up (the context menu comes after it). */
+  const rightAt = React.useRef<{ x: number; y: number } | null>(null);
   React.useEffect(() => { if (!ctrl) setDesk(false); }, [ctrl]);
   React.useEffect(() => { if (!desk) { setPart(null); getStage()?.mark(null); } }, [desk, getStage]);
   /* The colours J gave this take's parts come back with it. */
@@ -315,6 +326,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
      own scene; another view (another interface) starts with only its own model. */
   React.useEffect(() => { if (ctrl && m.url) useSandbox.getState().bind(m.id, m.url, m.name); }, [ctrl, m.id, m.url, m.name]);
   const inSandbox = ctrl && !!m.url && sbView === m.id;
+  const iconsOn = useLayout() === "icons", wideOn = usePanels((s) => !!s.wide);
   /* 🧱 SANDFIX2 (J, 7 Dec: "remove these horizontal red lines why are they here"): Blender's red and green axis lines under a lone
      model are a guide; in the sandbox the world is the floor, and the red X axis ran across it as a long horizontal line. */
   React.useEffect(() => { live.get(m.id)?.stage.setFloor(focused && !inSandbox); }, [m.id, focused, bg, session, inSandbox]);
@@ -481,9 +493,11 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       className="pointer-events-auto absolute"
       style={{ ...box, touchAction: "none", ["--pane-right" as string]: `${paneOn ? paneWidth + 16 : 8}px` }}
       /* Its own board: a press here turns the model and never starts a drag on the board under it. */
-      onPointerDown={(e) => { e.stopPropagation(); selectFloating(m.id); downAt.current = { x: e.clientX, y: e.clientY }; }}
+      onPointerDown={(e) => { e.stopPropagation(); selectFloating(m.id); downAt.current = { x: e.clientX, y: e.clientY }; if (e.button === 2) rightAt.current = { x: e.clientX, y: e.clientY }; }}
       onPointerUp={(e) => { e.stopPropagation(); const d = downAt.current; pickPart(e); sandboxClick(e, d); }}
-      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
+      /* ✏️ MARKUP3 (J, 8 Dec 20:01: "cant open this menu over the sandbox, this is a re occuring issue"): a right-drag
+         moves the model and opens nothing; a right-click that stayed put opens the one menu, as everywhere else. */
+      onContextMenu={(e) => { e.preventDefault(); if (!stayedPut(rightAt.current, e)) e.stopPropagation(); }}
       onDragOver={(e) => e.stopPropagation()}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
@@ -496,7 +510,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {paneOn && rigOn ? <RigPane name={m.name} /> : null}
       {paneOn && !rigOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}
       {/* 🗺 MINIMAP (J, 3 Dec): who rules the area, in the sandbox's corner; it also keeps the faint status rims on the models. */}
-      {inSandbox && session && sandbox ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: 8 }} side={mapSide(boxSize, paneOn)} /> : null}
+      {/* 🧰 SANDPANELS: right of the panel icons, and out of the way while a big tool is pulled over the sandbox */}
+      {inSandbox && session && sandbox && !(iconsOn && wideOn) ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: iconsOn && paneOn ? 50 : 8 }} side={mapSide(boxSize, paneOn)} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the front`} title={`${m.name}: press to bring it to the front (Alt + ← / → turns the ring)`}
@@ -619,8 +634,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           </header>
           <p className="m-0 text-[11.5px] text-white/60">Draw with Mark up: the strokes land on the model. Then send them.</p>
           {inSandbox ? <MarkStatuses stage={getStage} onLine={setStatusLine} /> : null}
-          <Mark3dPanel session={session} note={withIterations(inSandbox && statusLine ? (note.trim() ? `${note.trim()}\n\n${statusLine}` : statusLine) : note, iters)} onSent={() => { setNote(""); setIters(0); }} />
-          <textarea className="min-h-14 rounded-md border border-white/20 bg-transparent p-2 text-[12.5px]" placeholder="Anything else for the modeller (optional)" aria-label="Note for the modeller" value={note} onChange={(e) => setNote(e.target.value)} />
+          <Mark3dPanel session={session} note={withIterations(inSandbox && statusLine ? (note.trim() ? `${note.trim()}\n\n${statusLine}` : statusLine) : note, iters)} onSent={() => { setNote(""); notePics.clear(); setIters(0); }} shape={notePics.attach} />
+          {/* ✏️ MARKUP3 (J, 8 Dec 17:37: "delete this box in the markup console it takes away from the other prompt box"): the mark's own prompt is the one box. */}
           <IterPick value={iters} set={setIters} where="markup" />
         </aside>
       ) : null}

@@ -74,10 +74,10 @@ function fakes() {
   return { started, stopped, looked, start: (script) => { started.push(script); return true; }, stopper: { look: async (pid) => { looked.push(pid); return procs[pid] ?? null; }, stop: async (pid) => { stopped.push(pid); return true; } } };
 }
 
-async function startHelper(lanesFile, fake, builderOrigin = B) {
+async function startHelper(lanesFile, fake, builderOrigin = B, keep = false) {
   const Sv = await import("../helper/server/server.ts");
   const Pa = await import("../helper/server/pairing.ts");
-  return Sv.startHelperServer({ runner: { control: async () => ({ ok: false }), subscribe: () => () => {}, snapshot: () => [], submit: () => ({}) }, pairing: new Pa.Pairing({ show: () => {} }), port: 0, builderOrigin, lanes: { file: lanesFile, beats: join(lanesFile, "..", "beats") }, chats: { start: fake.start, stopper: fake.stopper } });
+  return Sv.startHelperServer({ runner: { control: async () => ({ ok: false }), subscribe: () => () => {}, snapshot: () => [], submit: () => ({}) }, pairing: new Pa.Pairing({ show: () => {} }), port: 0, builderOrigin, lanes: { file: lanesFile, beats: join(lanesFile, "..", "beats") }, chats: { keep, start: fake.start, stopper: fake.stopper } });
 }
 
 async function partOne() {
@@ -110,7 +110,7 @@ async function partOne() {
     check("the idle chat says \"idle 4 min\" and \"stops in 6 min\"", R.stateWords(run.chats[1]) === "idle 4 min" && R.stopsWords(run.chats[1], Date.now()) === "stops in 6 min", `${R.stateWords(run.chats[1])} · ${R.stopsWords(run.chats[1], Date.now())}`);
     check("and what still runs under it: \"still running: bash.exe ×2, node.exe\"", R.underWords(run.chats[1].running) === "still running: bash.exe ×2, node.exe", R.underWords(run.chats[1].running));
     check("the server: \"Test server · port 3131\", its chat gone", R.serverName(run.servers[0]) === "Test server · port 3131" && R.serverWords(run.servers[0]) === "its chat is gone · on 12 min · stops within a minute", R.serverWords(run.servers[0]));
-    check("an idle chat or a server left behind lights the key", R.worthALook(run) && !R.worthALook({ ...run, chats: [run.chats[0]], servers: [] }));
+    check("an idle chat or a server left behind lights the key", R.worthALook(run) && !R.worthALook({ ...run, chats: [run.chats[0]], servers: [], jobs: [] }));
     check("a chat the board knows wears its badge; another its own name; private, \"a chat\"", R.nameWords(run.chats[0], { emoji: "🧪", code: "ONE", name: "one", colour: "#fff" }, false) === "🧪 ONE" && R.nameWords(run.chats[1], null, false) === "Loose chat" && R.nameWords(run.chats[1], null, true) === "a chat");
     check("one program is \"1 program\"", R.totalWords({ chats: [run.chats[0]], servers: [] }) === "1 program · 339 MB", R.totalWords({ chats: [run.chats[0]], servers: [] }));
 
@@ -136,9 +136,23 @@ async function partOne() {
     check("the checks: a Claude Code program by its folder, a next server by its command", C.isChatProgram({ name: "claude.exe", path: "C:\\a\\claude-code\\x\\claude.exe", cmd: null }) && !C.isChatProgram({ name: "claude.exe", path: "C:\\Program Files\\Claude\\claude.exe", cmd: null }) && C.isNextServer({ name: "node.exe", path: null, cmd: "node next dev -p 3000" }) && !C.isNextServer({ name: "node.exe", path: null, cmd: "node server.js" }));
   } finally { await helper.close(); rmSync(dir, { recursive: true, force: true }); }
 
-  /* The file gone old: the Helper starts the watch, once. */
+  /* 🪶 HELPERLIGHT (J, 8 Dec: "i dont want it running with the polio helper"): the real Helper (main.ts) no longer keeps
+     the watch, so an old file reads "rest" and nothing is started, however often the Builder asks. */
+  const mainSrc = readFileSync(new URL("../helper/server/main.ts", import.meta.url), "utf8");
+  check("the Helper (main.ts) does not keep the idle watch", /chats: { keep: false }/.test(mainSrc) && !/chats: { keep: true }/.test(mainSrc));
+  const rest = makePleo(4 * 60_000), fake3 = fakes();
+  const helper3 = await startHelper(rest.lanesFile, fake3);
+  try {
+    for (let i = 0; i < 3; i++) await call(helper3.port, "GET", "/lanes/chats", B);
+    const g = await call(helper3.port, "GET", "/lanes/chats", B);
+    check("not kept: an old file reads \"rest\" and nothing is started", g.body?.watcher === "rest" && g.body?.stale === true && fake3.started.length === 0, `${g.body?.watcher} ${fake3.started.length}`);
+    const run = R.readRunning(g.body);
+    check("the Builder says it quietly and does not light the key for it", run.watcher === "rest" && /no longer runs it/.test(R.watcherWords(run)) && !R.worthALook({ ...run, chats: [], servers: [], jobs: [] }), R.watcherWords(run));
+  } finally { await helper3.close(); rmSync(rest.dir, { recursive: true, force: true }); }
+
+  /* A Helper told to keep it (keep: true): the file gone old, it starts the watch, once. */
   const old = makePleo(4 * 60_000), fake2 = fakes();
-  const helper2 = await startHelper(old.lanesFile, fake2);
+  const helper2 = await startHelper(old.lanesFile, fake2, B, true);
   try {
     const g = await call(helper2.port, "GET", "/lanes/chats", B);
     check("a file 4 minutes old: the Helper starts the watch", fake2.started.length === 1 && fake2.started[0] === join(old.dir, "agents", "idle-watch.mjs"), JSON.stringify(fake2.started));
@@ -219,22 +233,20 @@ async function partTwo(BASE) {
     check("the total at the top: \"3 programs · 1.1 GB\"", (await list.locator("[data-running-total]").textContent()) === "3 programs · 1.1 GB", await list.locator("[data-running-total]").textContent());
     const busy = list.locator(`[data-running-pid="${BUSY}"]`), idle = list.locator(`[data-running-pid="${IDLE}"]`), server = list.locator(`[data-running-pid="${SERVER}"]`);
     check("the busy chat wears its badge from the lanes board, in a colour", (await busy.locator("[data-running-name]").textContent()) === "🧪 ONE" && !!(await busy.locator("[data-running-colour]").getAttribute("data-running-colour")), await busy.locator("[data-running-name]").textContent());
-    check("it says \"busy\" and its memory", (await busy.locator("[data-running-state]").textContent()) === "busy" && (await busy.locator("[data-running-mem]").textContent()) === "339 MB");
+    check("it says \"working now\" (🛑 RUNSTOP) and its memory", (await busy.locator("[data-running-state]").textContent()) === "working now" && (await busy.locator("[data-running-mem]").textContent()) === "339 MB");
     check("the idle chat has its own name, \"idle 4 min\", \"stops in 6 min\"", (await idle.locator("[data-running-name]").textContent()) === "Loose chat" && (await idle.locator("[data-running-state]").textContent()) === "idle 4 min" && (await idle.locator("[data-running-stops]").textContent()) === "stops in 6 min", `${await idle.locator("[data-running-state]").textContent()} · ${await idle.locator("[data-running-stops]").textContent().catch(() => "")}`);
     check("and what still runs under it", (await idle.locator("[data-running-under]").textContent()) === "still running: bash.exe ×2, node.exe");
     check("the server row: its port, its chat gone", (await server.locator("[data-running-name]").textContent()) === "Test server · port 3131" && (await server.locator("[data-running-state]").textContent())?.startsWith("its chat is gone"), await server.locator("[data-running-state]").textContent());
     check("the foot says what stops them", (await list.locator("[data-running-watch]").textContent())?.startsWith("An idle program stops after 10 min"));
 
-    /* Stop: the idle chat at once; the busy one asks once more. */
+    /* 🛑 RUNSTOP (J, 9 Dec): Stop on an idle chat is one press and the row goes at once; a busy chat's Stop is greyed. */
     await idle.locator("[data-running-stop]").click();
-    await page.waitForFunction((p) => !!document.querySelector(`[data-running-said="${p}"]`), IDLE, { timeout: 10_000 }).catch(() => {});
+    check("Stop on the idle chat: its row goes at once", (await list.locator(`[data-running-pid="${IDLE}"]`).count()) === 0);
+    await new Promise((r) => setTimeout(r, 500));
     check("Stop on the idle chat sends its pid, and only that", JSON.stringify(fake.stopped) === JSON.stringify([IDLE]), JSON.stringify(fake.stopped));
-    check("the row says \"stopped\"", (await idle.locator("[data-running-said]").textContent().catch(() => "")) === "stopped");
-    await busy.locator("[data-running-stop]").click();
-    check("Stop on a busy chat asks once more first", (await busy.locator("[data-running-stop]").getAttribute("data-armed")) === "1" && !fake.stopped.includes(BUSY));
-    await busy.locator("[data-running-stop]").click();
-    await page.waitForFunction((p) => !!document.querySelector(`[data-running-said="${p}"]`), BUSY, { timeout: 10_000 }).catch(() => {});
-    check("the second press sends the busy chat's pid", fake.stopped.at(-1) === BUSY && fake.stopped.length === 2, JSON.stringify(fake.stopped));
+    check("a busy chat's Stop is greyed, saying why", (await busy.locator("[data-running-stop]").isDisabled()) && (await busy.locator("[data-running-kept-words]").textContent()) === "working: stop it from its chat");
+    await busy.locator("[data-running-stop]").click({ force: true }).catch(() => {});
+    check("and pressing it sends nothing", !fake.stopped.includes(BUSY), JSON.stringify(fake.stopped));
     await box.locator("[data-running-key]").click();
     check("a second press on the key shuts the list", (await page.locator("[data-running-list]").count()) === 0);
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));

@@ -25,6 +25,25 @@ export const SANDBOX_PANELS = [
   ["play menu", "[data-model-play-menu]"],
 ];
 
+/** 📈 TOKENRISE2: the Usage page's sections, one under the other (Builder → C-Panel → Usage). */
+export const USAGE_PANELS = [
+  ["race", '[data-usage-section="rise"]'],
+  ["live tokens", '[data-usage-section="tokens"]'],
+  ["chat graph", '[data-usage-section="chatgraph"]'], // 🕸 CHATGRAPH
+  ["now", '[data-usage-section="now"]'],
+  ["cost", '[data-usage-section="cost"]'],
+  ["lengths", '[data-usage-section="lengths"]'],
+  ["running", '[data-usage-section="running"]'],
+  ["kits", '[data-usage-section="kits"]'],
+];
+/** 📈 TOKENRISE2: the race's own parts. Its chat pane opens under the hovered icon (J asked for that), inside the race's
+ *  stage: compare it with the bar and the legend here, and check it stays inside the stage box. */
+export const RISE_PANELS = [
+  ["race bar", "[data-rise-bar]"],
+  ["race legend", "[data-rise-legend]"],
+  ["race stage", "[data-rise-stage]"],
+];
+
 /** The visible boxes for the panels in `list` (one entry per matching visible element). */
 export async function panelBoxes(page, list = SANDBOX_PANELS) {
   return page.evaluate((list) => {

@@ -1,0 +1,47 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T20:00:00Z",
+  "added": [
+    {
+      "words": "＋ Models: paste your Google AI Studio key once; the Helper tests it with Google and keeps it in Windows Credential Manager, so it works at once with no restart and never sits in the page",
+      "where": "[data-ext-door-chip]",
+      "in": "Builder → C-Panel (docked) → ＋ Models, the dashed chip right of the panel",
+      "open": [
+        "agents"
+      ]
+    },
+    {
+      "words": "Every model your key can use, read from Google (Gemini 4 Neon, Hydrogen…), with its token limits; press Agent and it gets its own chip and panel you can talk to, and chats can hand it jobs",
+      "where": "[data-door-models]",
+      "in": "Builder → C-Panel → ＋ Models → Your models",
+      "open": [
+        "agents"
+      ]
+    },
+    {
+      "words": "Compare: tick two to four models, type one prompt, and their answers come back side by side",
+      "where": "[data-door-compare]",
+      "in": "Builder → C-Panel → ＋ Models → Compare",
+      "open": [
+        "agents"
+      ]
+    },
+    {
+      "words": "No key yet? The door says where to get one (aistudio.google.com/apikey, Create API key) and works the moment you paste it",
+      "where": "[data-door-getkey]",
+      "in": "Builder → C-Panel → ＋ Models",
+      "open": [
+        "agents"
+      ]
+    },
+    {
+      "words": "Rerun our jobs: the texture, picture and Blender jobs our chats already ran, through one Gemini model, each beside what we used before with time and cost; a practice run works with no key and costs nothing, and a run over $1 asks you first",
+      "where": "[data-door-bench]",
+      "in": "Builder → C-Panel → ＋ Models → Rerun our jobs",
+      "open": [
+        "agents"
+      ]
+    }
+  ],
+  "removed": []
+}

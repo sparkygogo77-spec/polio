@@ -7,7 +7,7 @@ import * as React from "react";
 import { BookOpen, Box, Brush, Bug, Camera, Compass, Crown, FlaskConical, GitMerge, Globe, Hammer, Map as MapIcon, Monitor, Palette, PenTool, Puzzle, Rocket, Search, Shield, Sprout, Telescope, Wrench, type LucideIcon } from "lucide-react";
 import { create } from "zustand";
 import { kitById, kitsOf, useKits, type KitId } from "./kits";
-import { DEFAULT_SET, SET_IDS, hasMotif, parts, scaleOf, type IconSet } from "./kitShapes";
+import { DEFAULT_SET, SET_IDS, hasMotif, parts, type IconSet } from "./kitShapes";
 
 /** 📊 USAGEKITS: which drawn set the kits wear (my pick until J chooses; a set he picks is kept on this browser). */
 const SET_KEY = "polio.kitIconSet";
@@ -18,13 +18,11 @@ if (typeof window !== "undefined") useKitSet.setState({ set: readSet() });
 
 /** One drawn kit icon (a kit with a motif); the colour is the kit's own. */
 export function KitShape({ id, colour, size, set }: { id: string; colour: string; size: number; set: IconSet }) {
-  const sc = scaleOf(set), framed = set === "C" || set === "D";
   return (
     <svg aria-hidden data-kit-shape={id} data-kit-set={set} viewBox="0 0 24 24" width={size} height={size} style={{ display: "block", overflow: "visible" }}>
-      {parts(set, id, colour).map((p, i) => {
-        const el = <path key={i} d={p.d} fill={p.fill ?? "none"} fillRule="evenodd" stroke={p.stroke} strokeWidth={p.width} strokeLinecap={p.cap} strokeLinejoin={p.join} strokeDasharray={p.dash} opacity={p.opacity} />;
-        return framed && i > 0 ? <g key={i} transform={`translate(${12 - 12 * sc} ${12 - 12 * sc}) scale(${sc})`}>{el}</g> : el;
-      })}
+      {parts(set, id, colour).map((p, i) => (
+        <path key={i} d={p.d} transform={p.at ? `translate(${p.at[0]} ${p.at[1]})` : undefined} fill={p.fill ?? "none"} fillRule="evenodd" stroke={p.stroke} strokeWidth={p.width || undefined} strokeLinecap={p.cap} strokeLinejoin={p.join} strokeDasharray={p.dash} opacity={p.opacity} />
+      ))}
     </svg>
   );
 }

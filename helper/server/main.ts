@@ -60,6 +60,7 @@ import { mergeStep, type MergeJob, type MergeStep } from "../merge/route.ts";
 import { readGithubToken } from "../merge/token.ts";
 import { FeedSync } from "./feedSnapshot.ts";
 import { findInstall, selfRemover } from "../remove/self-remove.ts";
+import { SelfUpdate } from "./selfUpdate.ts";
 import { Pairing } from "./pairing.ts";
 import { readInstalled } from "../install/version.ts";
 import { PhoneLink } from "./phone.ts";
@@ -335,7 +336,10 @@ if (import.meta.main) {
     child.on("error", () => { rebuilding = false; });
   };
   rebuildOwners();
-  const every = setInterval(rebuildOwners, 15 * 60_000);
+  // 🪶 HELPERLIGHT (J, 8 Dec: "i have not run the coordiantor or started a task since yesterday why do i have cpu
+  // usage"): the rebuild runs git against every branch on GitHub (600+, minutes of git programs), so the 15-minute
+  // one runs only while a lane is held or running in this Helper. Once at start and when a lane ends, as before.
+  const every = setInterval(() => { if (coordinator.busy()) rebuildOwners(); }, 15 * 60_000);
   coordinator.subscribe((m) => { if (m.kind === "lane" && (m.state === "done" || m.stepNow === "merge")) rebuildOwners(); });
 
   const runner = withMerges(coordinator, {
@@ -366,12 +370,23 @@ if (import.meta.main) {
   // 📡 FEEDIN: the Feed for the laptop, on a private branch, and the laptop's picks back (feedSnapshot.ts).
   const feedSync = new FeedSync({ lanesFile: join(handoversDir, "lanes.json") });
   feedSync.start();
+  // 🛡 PCGUARD (J, 8 Dec: "i need an automated system that stops these processes at appropraite times and routes my
+  // processes"): the Helper's own stopper and heavy-job line, inside this program (helper/pcguard). Not Pleo's idle watch.
+  const guard = (await import("../pcguard/guard.ts")).realGuard(agentsDir);
+  guard.start();
+  const keepGuard = setInterval(() => { try { guard.check(); } catch { /* the next minute looks again */ } }, 60_000);
+  keepGuard.unref();
   const helper = await startHelperServer({
+    guard,
     feed: { status: () => feedSync.status },
     runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir), phone,
+    // 🔄 HELPERBUTTON: Home's one-press update runs this install's update.ps1 (only an install made by setup has one).
+    update: new SelfUpdate({ installDir: install?.root ?? null }),
     remove: install ? selfRemover({ root: install.root, program: install.name, script: fileURLToPath(new URL("../install/uninstall.ps1", import.meta.url)) }) : undefined,
     lanes: { file: join(handoversDir, "lanes.json"), beats: join(agentsDir, "lanes") },
-    chats: { keep: true }, // 🧹 SWEEP: this Helper keeps Pleo's idle watch running
+    // 🪶 HELPERLIGHT (J, 8 Dec: "whatever this idle watcher is i dont think it does shit so i dont want it running with
+    // the polio helper"): the Helper no longer starts or keeps Pleo's idle watch; /lanes/chats only reads its file.
+    chats: { keep: false },
     caps: {
       get: () => ({ tokensPerDay: spend.opts.caps?.tokensPerDay ?? null, tokensPerRequest: spend.opts.caps?.tokensPerRequest ?? null, today: spend.today() }),
       set: ({ tokensPerDay }) => {
@@ -389,7 +404,7 @@ if (import.meta.main) {
   });
   console.log(`Polio Helper on http://127.0.0.1:${helper.port} (on your plan, ${coordinator.atOnce} lanes at once, at most ${caps.tokensPerDay} tokens a day)\n@ready ${helper.port}`);
 
-  const quit = async () => { clearInterval(every); feedSync.stop(); await coordinator.stopAll(); await helper.close(); watch?.close(); process.exit(0); };
+  const quit = async () => { clearInterval(every); clearInterval(keepGuard); guard.close(); feedSync.stop(); await coordinator.stopAll(); await helper.close(); watch?.close(); process.exit(0); };
   process.on("SIGINT", quit);
   process.on("SIGTERM", quit);
   // The tray pipes stdin; from a terminal these lines can be typed too.

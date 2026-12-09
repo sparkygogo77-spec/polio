@@ -8,6 +8,7 @@
  * track (0..3, the item's light) and an optional shake track (0..1). The held item rides on the hand, so it moves with
  * the arm; its own place in the hand is the grip (`grips.json`, editable in the lab).
  */
+import { comfortAmount } from "../playtest/feel/comfort.ts";
 
 export type V3 = [number, number, number];
 /** One pose: `p` position, `r` rotation in degrees (x pitch, y yaw, z roll). Missing parts keep the rest pose. */
@@ -243,7 +244,8 @@ export function sampleValue(keys: ValKey[] | undefined, t: number): number {
 
 /** Everything a take says at time `t`. Shake adds a small fast jitter to the 1st-person arm and the 3rd-person shoulder. */
 export function sampleTake(take: Take, t: number) {
-  const shake = sampleValue(take.shake, t);
+  /* 🧺 BUILDERBITS (PLAYFEEL2's leftover): the motion comfort switch (Feel On / Calm / Off) scales the clip's shake too. */
+  const shake = sampleValue(take.shake, t) * comfortAmount();
   const j = (f: number) => Math.sin(t * f) * shake;
   const fp = samplePose(take.fp.arm, t, REST.fp);
   fp.p = [fp.p[0] + 0.012 * j(71), fp.p[1] + 0.012 * j(83), fp.p[2]];

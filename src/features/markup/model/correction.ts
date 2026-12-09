@@ -84,6 +84,8 @@ export type Correction = {
   stretch?: { x: number; y: number; z: number };
   /** ✏️ MARKBOX: a proposed colour for the marked part, sRGB hex. */
   colour?: string;
+  /** 🖼 PROMPTPICS3: pictures J pasted on this mark's words (each named `[pic tag]` in them), kept with the mark. */
+  pics?: { tag: number; mime: string; data: string }[];
 };
 
 const SAY: Record<Verb, [string, string]> = {

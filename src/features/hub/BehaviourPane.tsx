@@ -20,7 +20,8 @@ import type { Scene } from "@/features/creatures/scenes";
 import { Scenes, SizeSlider, Thoughts } from "@/features/creatures/ScenesPane";
 import { SceneHead } from "@/features/creatures/SceneHead";
 import { SheetLines } from "@/features/creatures/SheetPane";
-import { PaneLayout } from "./pane/PaneLayout";
+import { PaneLayout, PanelIcons, useLayout, useOpenCount } from "./pane/PaneLayout";
+import { WideTool } from "./pane/WideTool";
 import { Advanced } from "./pane/Advanced";
 import { savedSize } from "@/features/creatures/sizes";
 import { postPress } from "@/features/markup/MarkupLayer";
@@ -36,12 +37,15 @@ import { useScrapped } from "./scrap";
 import { SourceLine } from "@/features/feed/SourceCard";
 import { useLive } from "@/features/agents/feed";
 import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
-import { VerdictButtons } from "@/features/verdict/VerdictButtons";
+import { VerdictButtons, LEVEL_COLOUR } from "@/features/verdict/VerdictButtons";
+import { chosenKeys, isMultiSet, setOf, type PictureRound } from "@/features/agents/lanes";
 import { TakeDiff, TakeTweak } from "@/features/agents/QuestionRow";
 import { paneWidth } from "./simRules";
 import { groupClips } from "@/features/models/clipGroups";
 import { SpeciesPicker, speciesWords, useSpecies } from "./SpeciesPicker";
 import { clipSources } from "@/features/creatures/clipshare";
+import { ModelGrid, useBoxResize } from "./ModelGridAdd";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.86)";
 
@@ -136,9 +140,16 @@ function TakeVerdict({ name }: { name: string }) {
   /* ❓ QFIX item 6: a take no round names still gets the three buttons: the verdict goes to the coordinator about that
      take (`take:<name>`), so a press in the model view never has nowhere to go. */
   if (!name) return null;
-  const question = hit ? hit.round.id : `take:${name}`.slice(0, 120);
+  /* 🧰 SANDPANELS (J, 9 Dec: "whatever is chosen for verdict in sandbox isnt displayed"): a round of several sets keeps
+     its verdicts under `round/set` (the round page's key), so the sandbox reads and writes the same one; and a choice
+     made in the round itself (the feed's `chosen`) shows here too. */
+  const r = hit?.round as unknown as PictureRound | undefined;
+  const set = r && hit ? setOf(r, hit.option.key) : undefined;
+  const question = hit ? (r && isMultiSet(r) && set ? `${r.id}/${set.key}` : hit.round.id) : `take:${name}`.slice(0, 120);
+  const chosenInRound = !!(hit && set && chosenKeys(set).includes(hit.option.key));
   return (
     <div data-pane-verdict={question} className="flex flex-col gap-1">
+      {chosenInRound ? <span data-pane-verdict-chosen="" style={{ color: LEVEL_COLOUR.pick, fontWeight: 800, fontSize: 11.5 }}>✓ Picked in the round</span> : null}
       <VerdictButtons question={question} option={hit ? hit.option.key : "take"} answer={false} size="tiny" subject={name} />
     </div>
   );
@@ -266,21 +277,22 @@ function StatusGrid({ s, who, onMood, onHurt, onRevive }: { s: Status; who: stri
 
 /** 🌊 SIMVIEW2 step 0: J's words about one model, sent to the coordinator as a Builder send (which model, which file). */
 function PromptBox({ name, url, others }: { name: string; url: string; others: string[] }) {
-  const [words, setWords] = React.useState("");
+  const [words, setWords] = useDraft(`sandbox:${url}`);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const pp = usePromptPictures(words, setWords, `sandbox:${url}`);
   /* 🧊 ONESANDBOX (J, 8 Dec: "i should be able to request iteration count from this prompt"): attempts asked for. */
   const [iters, setIters] = React.useState<Iterations>(0);
-  React.useEffect(() => { setWords(""); setSaid(""); }, [url]);
+  React.useEffect(() => { setSaid(""); }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
   const send = async () => {
     if (!words.trim() || busy) return;
     setBusy(true); setSaid("Sending…");
-    const r = await postPress({ kind: "say", target: "coordinator", text: withIterations(promptText(name, pathOf(url), words, others), iters) });
+    const r = await postPress(pp.press({ kind: "say", target: "coordinator", text: withIterations(promptText(name, pathOf(url), words, others), iters) }) as never);
     setBusy(false);
-    if (r) setSaid(r); else { setWords(""); setIters(0); setSaid(`Sent: the coordinator gets it with ${name} named${iters ? `, ${iters} attempts asked for` : ""}.`); }
+    if (r) setSaid(r); else { setWords(""); pp.clear(); setIters(0); setSaid(`Sent: the coordinator gets it with ${name} named${iters ? `, ${iters} attempts asked for` : ""}.`); }
   };
   return (
-    <form data-sandbox-prompt={name} className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+    <form data-sandbox-prompt={name} className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }} {...pp.field}>
       <div className="flex items-end gap-1">
         <textarea data-sandbox-prompt-words="" rows={2} value={words} placeholder={`Your words for ${name}: what to change…`} onChange={(e) => setWords(e.target.value)}
           onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}
@@ -289,47 +301,32 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
           className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-2" style={{ height: 26, color: "#04121c", background: words.trim() ? "#7fd4ff" : "rgba(127,212,255,.35)", border: 0, font: "inherit", fontWeight: 800 }}><Send className="size-3.5" />Send</button>
       </div>
       <IterPick value={iters} set={setIters} where="sandbox-prompt" />
+      {pp.row}
       {said ? <span data-sandbox-prompt-said="" style={{ color: DIM }}>{said}</span> : null}
     </form>
   );
 }
 
 /** Every model standing in the sandbox, one press selects its pane; Add a model brings any animal's take in. */
-function SandboxStrip({ sb, s, adding, onAdd, swapOpen, onSwap }: { sb: Sandbox; s: ReturnType<typeof useSwapList>; adding: boolean; onAdd: () => void; swapOpen: string | null; onSwap: (id: string) => void }) {
+function SandboxStrip({ sb, s, adding, onAdd, swapOpen, onSwap, onTakes }: { sb: Sandbox; s: ReturnType<typeof useSwapList>; adding: boolean; onAdd: () => void; swapOpen: string | null; onSwap: (id: string) => void; onTakes: (c: SwapCreature) => void }) {
   const species = useSpecies(s?.all, s?.project ?? "");
   return (
-    <div data-sandbox-strip={sb.members.length} className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
+    <div data-sandbox-strip={sb.members.length} data-adding={adding ? "" : undefined} className="flex flex-col gap-1" style={{ padding: "2px 2px 4px" }}>
       <div className="flex items-start gap-1">
         {/* 💾 SCENEFILE: the sandbox's name (press to rename) and its Save as / Open / Send menu. */}
         <SceneHead count={sb.members.length} snap={sb.snap} />
         <button type="button" data-sandbox-add="" aria-expanded={adding} onClick={onAdd} title="Put any model (any animal, any round) into this sandbox"
-          className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5" style={{ height: 22, color: INK, background: adding ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.08)", border: `1px solid ${adding ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}><Plus className="size-3.5" />Add a model</button>
+          className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5" style={{ height: 22, color: INK, background: adding ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.08)", border: `1px solid ${adding ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}>{adding ? <X className="size-3.5" /> : <Plus className="size-3.5" />}{adding ? "Done adding" : "Add a model"}</button>
       </div>
-      <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(72px, 1fr))" }}>
-        {sb.members.map((m, i) => {
-          const on = m.id === sb.selected || (i === 0 && !sb.members.some((x) => x.id === sb.selected));
-          const id = i === 0 ? "main" : m.id, open = swapOpen === id;
-          /* 🕷 MOBSET: the species' name, its type and colour in the hover (J: "one spider option"). */
-          const sw = speciesWords(species, pathOf(m.url));
-          return (
-            /* 🦶 GROUNDUP (J: "make the swap button of the model the same one as the preview box"): the tile is the Swap:
-               a press opens its pane, a press on the open one opens every take of that animal to swap it for. */
-            /* 💾 SCENEFILE (J, 3 Dec 01:40: "make every model deletable including the main first one"): a ✕ on every tile. */
-            <div key={m.id} className="relative min-w-0">
-            <button type="button" data-sandbox-member={m.id} data-sandbox-swap={on && i > 0 ? m.id : undefined} data-sim-swap={on && i === 0 ? "" : undefined} data-mob-name={sw?.name ?? ""} aria-pressed={on} aria-expanded={on ? open : undefined}
-              title={on ? `${sw?.words ?? m.name}: press to swap it for another take of the same animal (it keeps its place)` : `${sw?.words ?? m.name}: its pane (or click it in the sandbox)`} onClick={() => (on ? onSwap(id) : sb.select(m.id))}
-              className="tactile flex min-w-0 flex-col items-center gap-0.5 rounded-md" style={{ padding: 3, color: on ? INK : DIM, background: open ? "rgba(127,212,255,.28)" : on ? "rgba(127,212,255,.18)" : "transparent", border: `1px solid ${on ? "rgba(127,212,255,.6)" : EDGE}`, font: "500 10px Inter, system-ui, sans-serif", cursor: "pointer" }}>
-              <PoseThumb url={m.url} fallback={s ? s.pic(pathOf(m.url)) : undefined} size={56} />
-              <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" }}>{sw?.name ?? m.name}</span>
-              {on ? <span data-tile-swap="" style={{ fontSize: 9.5, color: open ? INK : DIM }}>Swap ▾</span> : null}
-            </button>
-            <button type="button" data-sandbox-delete={id} aria-label={`Take ${sw?.name ?? m.name} out of the sandbox`} title={i === 0 ? `Take ${sw?.name ?? m.name} out (the next model leads the sandbox; the last one closes it)` : `Take ${sw?.name ?? m.name} out of the sandbox`}
-              onClick={(e) => { e.stopPropagation(); sb.remove(id); }}
-              className="tactile absolute inline-flex items-center justify-center rounded-full" style={{ top: 2, right: 2, width: 16, height: 16, padding: 0, color: INK, background: "rgba(10,6,20,.75)", border: `1px solid ${EDGE}`, cursor: "pointer" }}><X className="size-2.5" /></button>
-            </div>
-          );
-        })}
-      </div>
+      {/* 🦖 MODELGRID job 1: free tiles, a row of icons under each (close, clone, settings), each its own glyph; Add turns
+         the grid into the models the sandbox does not have yet, in place (no picker on the left). */}
+      {s ? <ModelGrid members={sb.members} all={s.all} adding={adding} selected={sb.selected} swapOpen={swapOpen} pathOf={pathOf}
+        nameOf={(m) => speciesWords(species, pathOf(m.url))?.name ?? m.name}
+        memberThumb={(m, size) => <PoseThumb url={m.url} fallback={s.pic(pathOf(m.url))} size={size} />}
+        pathThumb={(path, size) => <Thumb url={s.pic(path)} size={size} />}
+        onSelect={(id) => sb.select(id)} onSwap={onSwap} onRemove={(id) => sb.remove(id)}
+        onClone={(m) => sb.add({ name: m.name, url: m.url })}
+        onAdd={(c, take) => sb.add({ name: take.name, url: withPath(s.url, take.path) })} onTakes={onTakes} /> : null}
     </div>
   );
 }
@@ -348,6 +345,21 @@ function ClipSummary({ sb, stage }: { sb: Sandbox; stage: () => ModelStage | nul
   if (!all.length) return null;
   const r = clipReadout(all);
   return <span data-clip-summary={r.same ? "same" : "different"} title={r.lines.join("\n")} style={{ color: DIM }}>{all.length > 1 ? `${r.summary} · ${all[0]!.name}: ${r.lines[0]}` : `Clip: ${r.lines[0]}`}</span>;
+}
+
+/**
+ * 🧰 SANDPANELS (J, 9 Dec: "I need a way for my animations to be properly playable in the sandbox"): a clip pressed in
+ * the list plays on a loop where the creature stands, from its start, and stays on it (pause, step and scrub it with the
+ * play bar below); its own life is off until Let it live.
+ */
+function HoldRow({ name, onLive }: { name: string; onLive: () => void }) {
+  return (
+    <span data-clip-held={name} className="flex items-center gap-1.5" style={{ color: INK }}>
+      <span className="min-w-0 flex-1 truncate">▶ <b>{clipWords(name)}</b> on a loop</span>
+      <button type="button" data-clip-let-live="" title="Stop holding this clip: it lives on its own again" onClick={onLive} className="tactile shrink-0 rounded-md"
+        style={{ height: 24, padding: "0 8px", color: INK, background: "rgba(61,255,174,.14)", border: "1px solid rgba(61,255,174,.5)", font: "inherit", fontWeight: 700 }}>Let it live</button>
+    </span>
+  );
 }
 
 /** One guest's behaviour pane: its picture (Swap), Remove, the verdict, J's words, its own size and pace, its clips. */
@@ -384,10 +396,11 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
           <span data-clip-now="" style={{ color: DIM }}>Clip: {clipLine(g.clipNow())}</span>
           {g.breath && st.inWater && !st.water ? <span data-guest-air={g.breath.bubbles} style={{ color: g.breath.air > 0 ? DIM : "#ff8a8a" }}>Air: {"●".repeat(g.breath.bubbles)}{"○".repeat(10 - g.breath.bubbles)}{g.breath.air <= 0 ? " · drowning" : ""}</span> : null}
           {list.moves.length ? <span data-guest-moves={list.moves.length} style={{ color: DIM }}>Moves by itself with {list.moves.map(clipWords).join(", ")}; click the ground to send it there.</span> : null}
-          <details data-all-clips="" style={{ color: DIM }}><summary style={{ cursor: "pointer" }}>All clips · {st.clips.length}</summary>
+          {g.holding ? <HoldRow name={g.holding} onLive={() => g.letLive()} /> : null}
+          <details data-all-clips="" open style={{ color: DIM }}><summary style={{ cursor: "pointer" }}>All clips · {st.clips.length}</summary>
           <div data-guest-clips={st.clips.length} className="flex flex-col" style={{ gap: 2 }}>
             {st.clips.map((c) => (
-              <button type="button" key={c.name} data-guest-clip={c.name} aria-pressed={c.running} title="Play this" onClick={() => g.play(c.name)} className="text-left"
+              <button type="button" key={c.name} data-guest-clip={c.name} aria-pressed={c.running} title="Play this on a loop where it stands (Let it live gives it back its own life)" onClick={() => g.hold(c.name)} className="text-left"
                 style={{ color: c.running ? INK : DIM, background: c.running ? "rgba(127,212,255,.16)" : "transparent", border: 0, borderRadius: 5, padding: "1px 4px", font: "inherit", cursor: "pointer" }}>
                 {c.running ? "▶ " : ""}{clipWords(c.name)} · {c.duration.toFixed(1)} s
                 {/* 🕷 MOBSET: where it came from (its own, a sibling's, or made from its parts). */}
@@ -402,10 +415,53 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
   );
 }
 
-export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: { name: string; animals: Animal[]; swap?: Swap; stage: () => ModelStage | null; onStep?: (by: number) => void; sandbox?: Sandbox }) {
+type PaneProps = { name: string; animals: Animal[]; swap?: Swap; stage: () => ModelStage | null; onStep?: (by: number) => void; sandbox?: Sandbox };
+/** The last value while `same` says nothing changed (so a memo below sees the same object). */
+function useSame<T>(v: T, same: (a: T, b: T) => boolean): T {
+  const r = React.useRef(v);
+  if (!same(r.current, v)) r.current = v;
+  return r.current;
+}
+const sameList = <T,>(a: readonly T[], b: readonly T[], eq: (x: T, y: T) => boolean) => a.length === b.length && a.every((x, i) => eq(x, b[i]!));
+/**
+ * ⚡ SANDPERF2 (J, 6 Dec: "optimize" the sandbox): the model view re-rendered this whole pane (strip, scene, sliders,
+ * pickers) about 17 times a second with new functions and lists that meant the same thing. Here the props keep their
+ * identity while what they say is the same (functions reach the newest ones through a ref), so the pane draws on its
+ * own 0.4 s clock or when its models, selection or swap change.
+ */
+export function BehaviourPane(p: PaneProps) {
+  const latest = React.useRef(p);
+  latest.current = p;
+  const stage = React.useCallback(() => latest.current.stage(), []);
+  const step = React.useCallback((by: number) => latest.current.onStep?.(by), []);
+  const animalsNow = useSame(p.animals, (a, b) => sameList(a, b, (x, y) => x.sim === y.sim));
+  const animals = React.useMemo(() => animalsNow.map((a) => ({ sim: a.sim, stage })), [animalsNow, stage]);
+  const swapUrl = p.swap?.url;
+  const swap = React.useMemo<Swap | undefined>(() => (swapUrl === undefined ? undefined : { url: swapUrl, to: (src) => latest.current.swap?.to(src) }), [swapUrl]);
+  const sb = p.sandbox;
+  const members = useSame(sb?.members ?? null, (a, b) => a === b || (!!a && !!b && sameList(a, b, (x, y) => x.id === y.id && x.name === y.name && x.url === y.url)));
+  const selected = sb?.selected, hasScene = !!sb?.scene, hasSnap = !!sb?.snap;
+  const sandbox = React.useMemo<Sandbox | undefined>(() => {
+    if (!members) return undefined;
+    const now = () => latest.current.sandbox;
+    return {
+      members, selected: selected ?? "main",
+      select: (id) => now()?.select(id), add: (src) => now()?.add(src), swap: (id, src) => now()?.swap(id, src), remove: (id) => now()?.remove(id),
+      guest: (id) => now()?.guest(id) ?? null,
+      scene: hasScene ? (id, s, part) => now()?.scene?.(id, s, part) : undefined,
+      snap: hasSnap ? () => now()?.snap?.() : undefined,
+    };
+  }, [members, selected, hasScene, hasSnap]);
+  return <PaneMemo name={p.name} animals={animals} swap={swap} stage={stage} onStep={p.onStep ? step : undefined} sandbox={sandbox} />;
+}
+const PaneMemo = React.memo(PaneBody);
+
+function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
   const [open, setOpen] = React.useState<Record<string, boolean>>(() => Object.fromEntries(animals.map((a) => [a.sim.id, true])));
   const [picking, setPicking] = React.useState(false);
   const [adding, setAdding] = React.useState(false);
+  const [takesOf, setTakesOf] = React.useState<SwapCreature | null>(null);
+  const sized = useBoxResize("behaviour-pane", { w: paneWidth, h: null });
   const [swapping, setSwapping] = React.useState<string | null>(null);
   const [, tick] = React.useReducer((x: number) => x + 1, 0);
   React.useEffect(() => { const t = window.setInterval(tick, 400); return () => window.clearInterval(t); }, []);
@@ -417,21 +473,40 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
   React.useEffect(() => { setSwapping(null); setPicking(false); }, [sel]);
   const swapOf = swapping && sandbox ? sandbox.members.find((m) => m.id === swapping) ?? null : null;
   const life = stage()?.lifeState?.() ?? null;
+  /* 🧰 SANDPANELS: in a sandbox every panel is its own icon at the top left; the right-hand column holds only the open ones. */
+  const layout = useLayout();
+  const icons = layout === "icons" && !!sandbox;
+  const models = (): React.ReactNode => sandbox ? (
+    <>
+      <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
+        swapOpen={picking ? "main" : swapping} onTakes={(c) => setTakesOf(takesOf?.id === c.id ? null : c)} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} />
+      <ClipSummary sb={sandbox} stage={stage} />
+    </>
+  ) : null;
+  const ctx = { stage, sandbox, sel, world, tick, parts: { models: icons ? models : undefined, creature: () => creature(), take: () => take(), mind: () => mind(), behaviour: () => behaviour() } };
+  const openCount = useOpenCount(ctx);
+  const paneShown = !icons || openCount > 0;
   return (
     <>
       {picking && s && swap && !sel ? <PickGrid s={s} swap={swap} onClose={() => setPicking(false)} /> : null}
-      {adding && s && sandbox ? <PickGrid s={s} list={s.all} now="" title="Add a model to the sandbox" multi onPick={(x) => sandbox.add({ name: x.name, url: withPath(s.url, x.path) })} onClose={() => setAdding(false)} /> : null}
+      {takesOf && s && sandbox ? <PickGrid s={s} list={[takesOf]} now="" title={`Add a take of ${takesOf.name}`} onPick={(x) => { sandbox.add({ name: x.name, url: withPath(s.url, x.path) }); setTakesOf(null); }} onClose={() => setTakesOf(null)} /> : null}
       {swapOf && s && sandbox ? (() => {
         const path = pathOf(swapOf.url);
         const mine = s.all.filter((c) => c.choices.some((x) => x.path === path));
         return <PickGrid s={s} list={mine.length ? mine : s.all} now={path} onPick={(x) => sandbox.swap(swapOf.id, { name: x.name, url: withPath(swapOf.url, x.path) })} onClose={() => setSwapping(null)} />;
       })() : null}
-      <div data-behaviour-pane="" data-model-pane="" data-markup-pass="" data-pane-for={sel ?? "main"} className="absolute right-2 flex flex-col gap-1.5" style={{ top: 44, zIndex: 4, width: paneWidth, maxHeight: "calc(100% - 52px)", overflowY: "auto", overflowX: "hidden", padding: 8, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
+      {icons ? <PanelIcons c={ctx} /> : null}
+      {icons ? <WideTool right={paneShown ? sized.box.w + 16 : 8} /> : null}
+      <div data-behaviour-pane="" data-model-pane="" data-markup-pass="" data-pane-for={sel ?? "main"} data-box-w={sized.box.w} className="absolute right-2 flex flex-col gap-1.5" style={{ display: paneShown ? undefined : "none", top: 44, zIndex: 4, width: sized.box.w, height: sized.box.h ?? undefined, maxHeight: "calc(100% - 52px)", overflow: "hidden", padding: 0, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
         onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
-        {sandbox ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
-          swapOpen={picking ? "main" : swapping} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} /> : null}
-        {sandbox ? <ClipSummary sb={sandbox} stage={stage} /> : null}
-        <PaneLayout c={{ stage, sandbox, sel, world, tick, parts: { creature: () => creature(), take: () => take(), mind: () => mind(), behaviour: () => behaviour() } }} />
+        {/* 🦖 MODELGRID job 2: drag its left or bottom edge; kept the moment the hand lets go. */}
+        {sized.handles}
+        <div data-pane-scroll="" className="flex min-h-0 flex-1 flex-col gap-1.5" style={{ overflowY: "auto", overflowX: "hidden", padding: 8 }}>
+        {sandbox && !icons ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
+          swapOpen={picking ? "main" : swapping} onTakes={(c) => setTakesOf(takesOf?.id === c.id ? null : c)} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} /> : null}
+        {sandbox && !icons ? <ClipSummary sb={sandbox} stage={stage} /> : null}
+        <PaneLayout c={ctx} />
+        </div>
       </div>
     </>
   );
@@ -516,16 +591,17 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
                   <button type="button" data-behaviour-toggle={sim.id} aria-expanded={on} onClick={() => setOpen((o) => ({ ...o, [sim.id]: !on }))} className="flex items-center gap-1 text-left" style={{ color: INK, background: "transparent", border: 0, padding: 0 }}>
                     {on ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}<b style={{ fontSize: 13 }}>{sim.name}</b><span className="truncate" style={{ color: DIM }}>· {sim.label}</span>
                   </button>
+                  {st?.holdingNow() ? <HoldRow name={st.holdingNow()} onLive={() => { st.letLive(); tick(); }} /> : null}
                   <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{now ? clipWords(now.name) : "nothing playing"}</b>{now && clipState(sim.id, now.name) ? <span style={{ color: DIM }}> ({clipState(sim.id, now.name)})</span> : null}</span>
                   {on ? (
-                    <details data-all-clips="" open={!world} className="flex flex-col gap-1"><summary style={{ cursor: "pointer", color: DIM }}>All clips · {list.shown.length}</summary>
+                    <details data-all-clips="" open className="flex flex-col gap-1"><summary style={{ cursor: "pointer", color: DIM }}>All clips · {list.shown.length}</summary>
                       <span style={{ color: DIM }}>The person beside it is 1.8 blocks tall.</span>
                       {list.moves.length ? <span data-behaviour-moves={list.moves.length} style={{ color: DIM }}>Moves by itself with {list.moves.map(clipWords).join(", ")}; click the ground to send it there.</span> : null}
                       <div data-behaviour-clips="" className="flex flex-col" style={{ gap: 2 }}>
                         {list.shown.map((c) => {
                           const m = measured[c.name];
                           return (
-                            <button type="button" key={c.name} data-behaviour-clip={c.name} aria-pressed={c.running} title="Play this" onClick={() => { st?.playOnly(c.name); tick(); }} className="text-left"
+                            <button type="button" key={c.name} data-behaviour-clip={c.name} aria-pressed={c.running} title="Play this on a loop where it stands (Let it live gives it back its own life)" onClick={() => { st?.holdClip(c.name); tick(); }} className="text-left"
                               style={{ color: c.running ? INK : DIM, background: c.running ? "rgba(127,212,255,.16)" : "transparent", border: 0, borderRadius: 5, padding: "1px 4px", font: "inherit", cursor: "pointer" }}>
                               {c.running ? "▶ " : ""}{clipWords(c.name)}{clipState(sim.id, c.name) ? ` · ${clipState(sim.id, c.name)}` : ""} · {c.duration.toFixed(1)} s{m ? ` · ${m.speed.toFixed(1)} blocks/s, ${m.distance.toFixed(0)} blocks` : ""}
                             </button>

@@ -55,7 +55,8 @@ const stack = src("src/features/agents/panel/QuestionStack.tsx");
 check("no live model in the box", !/ModelStage|LiveTake/.test(stack));
 check("no slideshow frame", !/data-qbox-frame/.test(stack));
 check("each option is a line with one thumbnail", /data-qbox-lines=/.test(stack) && /data-qbox-thumb=\{x\.key\}/.test(stack));
-check("a cube button opens it in the workspace", /data-qbox-open-cube=""[^]{0,300}?onClick=\{onOpen\}/.test(stack));
+/* ❓ PANEQ (7 Dec, claude/paneq): J removed the box's head row with its Open; each model option has its own 🧊. */
+check("an option's cube button opens it in the workspace", /data-qbox-one=\{x\.key\}[^]{0,300}?onOpenOne\(x\.key\)/.test(stack));
 
 /* Takes by round (J, 1 Dec ~19:50): one entry per model, clips as chips, scenes apart from model rounds. */
 const T = await import("../src/features/agents/coordpanel/files/takeGroups.ts");

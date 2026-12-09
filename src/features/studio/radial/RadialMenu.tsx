@@ -48,7 +48,7 @@ import { canRemake, openRemake } from "../RemakePicture";
 import { canClearBackground, openClearBackground } from "../ClearBackground";
 import { GRID_LABEL, gridOf } from "../gridOf";
 import * as React from "react";
-import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, ClipboardPaste, MousePointer2, CopyPlus, LayoutGrid, Shuffle, Paintbrush, Ellipsis, Eraser, Eye, History, Layers, Lock, Maximize2, Pipette, Plus, Sparkles, Type, Undo2, Unlock, Bot } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, ClipboardPaste, MousePointer2, CopyPlus, LayoutGrid, Shuffle, Paintbrush, Ellipsis, Eraser, Eye, History, Layers, Lock, Maximize2, Pipette, Plus, Sparkles, Type, Undo2, Unlock, Bot, Check } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { AddDisc } from "../AddDisc";
 import { BACKGROUND_ID, heldBackground, livePath, useStudio } from "../board/store";
@@ -64,9 +64,13 @@ BLUE_RINGS, GREEN_RINGS, middleOf, piece, Q_BOTTOM, Q_DELETE, Q_EMPTY, Q_TOP, QU
 import { QuadrantConsole, type ConsoleSpan } from "../RingEditors";
 import { movedColours, movedFont, type Worn } from "../look";
 import { DrawBoard } from "../pictures/ui";
-import { CONSOLE, HoverTray, type TrayItem } from "../RingConsole";
+import { CONSOLE, type TrayItem } from "../RingConsole";
+import { IconTray } from "./IconTray";
+import { lookOfPart } from "./partLook";
+import { readsFor } from "./selectionEdit";
 import { overrideTheme, resolvePalette, themeFrom } from "../shelf/run";
 import { auraColour, lands, textureCss } from "../look";
+import { BLUE_FACE, BLUE_RIM } from "./popupPlace";
 import { play } from "@/core/audio/engine";
 import { useActions } from "@/core/actions";
 import { makeSolid } from "../solidRun";
@@ -82,6 +86,7 @@ import type { ScreenRead } from "../states";
 import { openPartFocus } from "../states/ui";
 import { frameFor } from "../states";
 import { current, openedAt, pageSpot, openRadial, openBoard, closeRadial, moveRadial, useRadial } from "./open";
+import type { ActionContext, ContextTarget, MenuEntry } from "@/core/types";
 import { canTrade, tradePlaces } from "../board/tradePlaces";
 import { hasOwnHover, hoverFill, hoverLift } from "../hoverLook";
 import { openSection } from "../panels/PartTreePanel";
@@ -139,6 +144,13 @@ export function RadialMenu() {
       ? (!node.texture ? layers.filter((l) => l.on && lands(l, "surfaces")) : [])
       : layers.filter((l) => l.on && lands(l, "page"));
     const tile = own ? [{ ...own, on: true }] : site;
+    const d = piece(QUADS[Q_BOTTOM]![0], QUADS[Q_BOTTOM]![1], BLUE_RINGS.mid, "edge", shape, BLUE_RINGS, -ROUND);
+    /* 🖱 RIGHTMENU3 (J, 9 Dec: "the point of the looks tab … was to match whatever i right clicked on or was selected and
+       copying its color"; "since i clicked on a font box make the purple looks box … a regular black or dark tab or just an
+       outline and make it the pink font on black or whatever the highlight color around this font is"). */
+    const part = node ? lookOfPart(node, palette) : null;
+    if (part?.words) return { d, css: { background: part.fill }, ink: part.ink, rim: part.rim, shadow: "oklch(0 0 0 / 0.85)" };
+    if (part && !tile.length) return { d, css: { background: part.fill }, ink: inkOn(part.fill), rim: part.rim };
     return {
       // Cut out to the face's own edge — negative shrink, the same cutter — so
       // what is left round it is the piece's thin dark rim and no band of the
@@ -176,11 +188,27 @@ export function RadialMenu() {
     // part" does: the choice the wheel exists to offer has been made already.
     setPicked(open?.slot ?? null);
     // The pencil opens on the one box: that is what "write on this" means.
-    setSubPick(open?.slot === "write" ? "say" : null);
+    setSubPick(open?.slot === "write" ? "say" : open?.slot === "look" && open.nodeId !== BACKGROUND_ID ? "hue" : null);
     setWriteMore(false);
     setAdding(false);
     setStripAsk(null);
   }, [seq, open?.slot]);
+
+  /* A right-click on a bare spot anywhere in the Builder opens this wheel, about the page; what only that spot offers goes at the end of its tray. */
+  const [fromBoard, setFromBoard] = React.useState<{ seq: number; items: TrayItem[] } | null>(null);
+  React.useEffect(() => {
+    const onBoardMenu = (e: Event) => {
+      e.preventDefault();
+      const d = (e as CustomEvent<BoardMenu>).detail;
+      const frame = document.querySelector("[data-frame]");
+      useStudio.getState().selectBackground();
+      openRadial(BACKGROUND_ID, d.x, d.y, frame ? pageSpot(frame, d.x, d.y) : { x: 0, y: 0 });
+      setFromBoard({ seq: current!.seq, items: boardItems(d, d.entries) });
+      play("open");
+    };
+    window.addEventListener("polio:rightmenu", onBoardMenu);
+    return () => window.removeEventListener("polio:rightmenu", onBoardMenu);
+  }, []);
 
   React.useEffect(() => {
     if (!open) return;
@@ -357,7 +385,9 @@ export function RadialMenu() {
      * not a part, it closes. Those are the only things a right-click can mean.
      */
     const onMenu = (e: MouseEvent) => {
-      const el = e.target as HTMLElement;
+      /* Through the sheet that holds the screen while the menu is open: what is under it is what was right-clicked. */
+      const hit = e.target as HTMLElement;
+      const el = (hit.closest?.("[data-radial-catch]") ? document.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest("[data-radial]")) ?? hit : hit) as HTMLElement;
       e.preventDefault();
       e.stopPropagation();
       if (used) { used = false; return; }
@@ -370,7 +400,13 @@ export function RadialMenu() {
       const onNode = el.closest?.("[data-node-id]") as HTMLElement | null;
       const id = onNode?.getAttribute("data-node-id");
       const frame = el.closest?.("[data-frame]");
-      if (id) openRadial(id, e.clientX, e.clientY);
+      if (id) {
+        /* The part a right-click lands on becomes what the menu reads, as a fresh right-click on it would. */
+        const st = useStudio.getState();
+        const n = st.nodes.find((x) => x.id === id);
+        if (n) st.setSelection(readsFor(st.nodes as never, st.selection, n as never));
+        openRadial(id, e.clientX, e.clientY);
+      }
       // The bare frame is the page's background: the wheel moves there, about the page, and Add lands a part on that spot.
       else if (frame) { useStudio.getState().selectBackground(); openRadial(BACKGROUND_ID, e.clientX, e.clientY, pageSpot(frame, e.clientX, e.clientY)); }
       else closeRadial();
@@ -391,6 +427,23 @@ export function RadialMenu() {
     // A fresh opening starts the gesture over; the menu being carried does not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open?.seq]);
+
+  /* 🖱 RIGHTMENU3 (J, 9 Dec: "ctrl scroll could send things forward or back"): with the menu open on a part, Ctrl + the
+     wheel up brings it forward one, down sends it back one. */
+  React.useEffect(() => {
+    const id = open && open.nodeId !== BACKGROUND_ID ? open.nodeId : null;
+    if (!id) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey || !e.deltaY) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const st = useStudio.getState();
+      if (e.deltaY < 0) st.raiseNode(id); else st.lowerNode(id);
+      play("tap");
+    };
+    window.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    return () => window.removeEventListener("wheel", onWheel, { capture: true } as EventListenerOptions);
+  }, [open?.nodeId, open?.seq]);
 
   /*
    * Push the menu aside without closing it.
@@ -524,7 +577,8 @@ export function RadialMenu() {
   const take = (slot: Slot) => {
     if (slot.kind === "action") return fire(slot.id);
     play(slot.kind === "board" ? "open" : "select");
-    setSubPick(slot.id === "write" && !bg ? "say" : null);
+    /* 🖱 RIGHTMENU3 (J, 9 Dec: "once i press looks it should automatically open my color spectrum and selection swap option"). */
+    setSubPick(slot.id === "write" && !bg ? "say" : slot.id === "look" && !bg ? "hue" : null);
     setWriteMore(false);
     setPicked(slot.id);
   };
@@ -794,6 +848,16 @@ export function RadialMenu() {
       className="pointer-events-none fixed inset-0 z-[68]"
       onContextMenu={(e) => e.preventDefault()}
     >
+      {/* 🖱 RIGHTMENU3 (J, 9 Dec: "the right click menu should have to be clicked on or off but i shouldnt be able to select or
+          move things with hover while im trying to navigate it while open"): a clear sheet under the wheel takes every hover
+          and press while it is open. A left press on it closes the menu; a right-click on it moves the menu to the part under it. */}
+      {document.documentElement.dataset.tourOn ? null : (
+        <div
+          data-radial-catch=""
+          className="pointer-events-auto absolute inset-0"
+          onPointerDown={(e) => { if (e.button === 0) { e.stopPropagation(); closeRadial(); } }}
+        />
+      )}
       <div className="absolute" style={{ left: px, top: py }}>
         {pull ? <PullLine pull={pull} /> : null}
 
@@ -880,9 +944,9 @@ export function RadialMenu() {
             }}
             className={cn("pointer-events-auto absolute flex size-[30px] -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full active:cursor-grabbing")}
             style={{
-              background: editing ? CONSOLE.well : `oklch(0.32 0.06 ${GREEN})`,
-              border: `1px solid ${editing ? CONSOLE.rim : `oklch(0.5 0.12 ${GREEN})`}`,
-              color: editing ? CONSOLE.text : "oklch(0.9 0.05 148)",
+              background: BLUE_FACE,
+              border: `1px solid ${BLUE_RIM}`,
+              color: "oklch(0.99 0 0)",
               boxShadow: "0 2px 6px oklch(0 0 0 / 0.5)",
             }}
           >
@@ -895,12 +959,12 @@ export function RadialMenu() {
             <Ring
               spin={spin}
               shape={shape}
-              green
               pieces={greenPieces.map((p) => ({
                 id: p.choice.id,
                 label: p.choice.label,
                 icon: p.choice.icon,
-                hue: GREEN,
+                /* 🖱 RIGHTMENU3 (J, 9 Dec: "make it be exactly as the first"): the second level in the first level's blue. */
+                hue: SLOTS.look.hue,
                 d: p.d,
                 at: p.at,
                 on: p.choice.id === subPick,
@@ -969,12 +1033,10 @@ export function RadialMenu() {
           could not be reached from the wheel at all.
         */}
         {!onBoard && !adding ? (
-          <HoverTray
+          <IconTray
             testId={bg ? "page" : "part"}
             at={[0, (picked ? GREEN_RINGS.reach : BLUE_RINGS.reach) * (shape === "square" ? Math.SQRT2 : 1) + TRAY_DROP]}
-            icon={<Ellipsis className="size-3.5" />}
-            label="More"
-            items={tray}
+            items={bg && fromBoard?.seq === seq ? [...tray, ...fromBoard.items] : tray}
           />
         ) : null}
         {/*
@@ -1045,4 +1107,22 @@ function hoverSays(m: Parameters<typeof hoverFill>[0]): string {
   const fill = hoverFill(m), lift = Math.round(hoverLift(m));
   const said = [fill ? `fill ${fill.length > 22 ? "changes" : fill}` : null, lift ? `lifts ${Math.abs(lift)}px` : null].filter(Boolean);
   return `Hover: ${said.length ? said.join(", ") : "its own look"}…`;
+}
+
+type BoardMenu = { x: number; y: number; entries: MenuEntry[]; target: ContextTarget; ctx: ActionContext };
+
+/** The spot's own entries as tray keys: a submenu's rows stand in a row of their own, a tick shows what is kept. */
+function boardItems(d: BoardMenu, entries: MenuEntry[]): TrayItem[] {
+  return entries.flatMap((entry) => {
+    if ("type" in entry) return [];
+    if (entry.children?.length) return boardItems(d, entry.children);
+    const Icon = entry.checked ? Check : entry.icon;
+    return [{
+      id: entry.id,
+      label: entry.checked === undefined ? entry.label : `${entry.checked ? "Drop" : "Keep"}: ${entry.label}`,
+      icon: Icon ? <Icon className="size-3" /> : null,
+      disabled: entry.disabled,
+      onClick: () => { closeRadial(); entry.onSelect?.(d.target, d.ctx); },
+    }];
+  });
 }

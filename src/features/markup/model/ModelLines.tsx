@@ -13,6 +13,7 @@ import * as React from "react";
 import { ModelCube } from "./ModelCube";
 import { ownWords, sentence } from "./correction";
 import { INKS, type Mark3d } from "./session";
+import { markPictures } from "./markPictures";
 import { liveSessions, linesVersion, subscribeLines } from "./lines";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -35,6 +36,7 @@ export function MarkLine({ session, n, many, onEnter }: { session: Mark3d; n: nu
   const ink = INKS[(c.n - 1) % INKS.length]!;
   const on = session.current === c.n;
   const model = session.model?.name?.replace(/\.(glb|gltf|blend)$/i, "") ?? "model";
+  const mp = markPictures(session, c);
   return (
     <li data-model-line={c.n} data-model-line-ink={ink} data-model-line-model={model} title={`${model}: ${sentence(c)}`}
       style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
@@ -46,7 +48,7 @@ export function MarkLine({ session, n, many, onEnter }: { session: Mark3d; n: nu
       <input data-model-line-input={c.n} aria-label={`What to change at mark ${c.n} on ${model}`} value={ownWords(c)} placeholder="what to change here" maxLength={500}
         onFocus={() => session.current !== c.n && session.select(c.n)}
         onChange={(e) => session.setWords(c.n, e.target.value)}
-        {...keepKeys}
+        {...keepKeys} {...mp.field}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && onEnter) { e.preventDefault(); onEnter(); } }}
         style={{ flex: "1 1 auto", minWidth: 0, height: 24, padding: "0 4px", border: 0, borderBottom: `1px solid ${ink}88`, background: "transparent", color: ink, caretColor: ink, font: `12px ${mono}`, outline: "none" }} />
       {c.stretch || c.colour || c.joined ? (
@@ -56,6 +58,7 @@ export function MarkLine({ session, n, many, onEnter }: { session: Mark3d; n: nu
           {c.colour ? <span style={{ width: 9, height: 9, borderRadius: 2, background: c.colour, border: "1px solid rgba(255,255,255,.4)" }} /> : null}
         </span>
       ) : null}
+      {mp.row}
       <button type="button" data-model-line-remove={c.n} aria-label={`Drop mark ${c.n}`} title="Drop this mark" onClick={() => session.remove(c.n)}
         style={{ flex: "none", width: 18, height: 18, borderRadius: 4, color: "#9aa6b8", fontWeight: 900, lineHeight: "16px", background: "transparent", border: 0 }}>×</button>
     </li>

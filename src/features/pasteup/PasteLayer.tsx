@@ -77,9 +77,8 @@ export function PasteLayer() {
       for (const [i, f] of files.entries()) void addPicture(f, { x: at.x + i * 24, y: at.y + i * 24 }).catch((e: unknown) => setSaid(`Not pasted: ${(e as Error).message}.`));
     };
     const paste = (e: ClipboardEvent) => {
-      /* ✏ MARKPROMPT: in Mark up a picture is placed even from a mark's words box (a box cannot hold a picture; one that can takes it first). */
-      const marking = useMarkup.getState().on;
-      if (!marking && (typing(e.target) || typing(document.activeElement))) return;
+      /* 🖼 PROMPTPICS2 (J, 7 Dec): a paste into any text box belongs to that box, Mark up open or not. */
+      if ((typing(e.target) || typing(document.activeElement))) return;
       const files = imagesIn(e.clipboardData?.files);
       if (!files.length) return;
       const at = { ...pointer.current };

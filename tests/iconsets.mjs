@@ -17,9 +17,9 @@ const check = (set, id, vb) => {
   assert.ok(!/<rect[^>]*width="(100%|24|32)"[^>]*(fill="#?(fff|ffffff|white)")/i.test(t), `${set}/${id} has a white box behind it`);
   assert.ok(!/<rect[^>]*x="0"[^>]*y="0"[^>]*width="(100%|24|32)"/.test(t), `${set}/${id} has a full-size backdrop`);
 };
-for (let i = 31; i <= 40; i++) check("questions", `q${i}`, 24);
+for (let i = 47; i <= 52; i++) check("questions", `q${i}`, 24);
 for (let i = 81; i <= 86; i++) { check("helix", `h${i}`, 32); assert.ok(!readFileSync(dir("helix", `h${i}`), "utf8").includes("<animate"), `h${i} must be a still`); }
 const idx = JSON.parse(readFileSync(new URL("../public/icons/index.json", import.meta.url), "utf8"));
-assert.equal(idx.length, 16);
-assert.ok(!existsSync(dir("questions", "q21")) && !existsSync(dir("helix", "h61")), "the old round-4 icons are gone");
+assert.equal(idx.length, 12);
+assert.ok(!existsSync(dir("questions", "q41")) && !existsSync(dir("helix", "h61")), "the old round-4 icons are gone");
 console.log("iconsets: ok");

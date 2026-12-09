@@ -77,8 +77,12 @@
 import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
 import { heavyLockFor, readRenders, renderDirFor, renderPictureAt } from "./renders.ts";
 import { readUsage } from "./usage.ts";
-import { handleExt, type Spawner } from "./ext.ts";
+import { readTokens } from "../feeds/tokens.ts";
+import { doorDeps, handleExt, pleoFor, type ExtCtx, type Spawner } from "./ext.ts";
+import { watchJobs } from "./gemini.ts";
+import { watchNanoJobs } from "./nanolink.ts";
 import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
+import type { SelfUpdate } from "./selfUpdate.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -99,15 +103,17 @@ import { readScenes, saveScene, SCENE_MAX_BODY } from "./scenes.ts";
 import { handlePack } from "../pack/route.ts";
 import { benchRoute } from "./bench.ts";
 import { limitsFileFor, readLimits, setChatSlots } from "./limits.ts";
-import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
+import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, freshen, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
 import type { Pairing } from "./pairing.ts";
 import { readWatch, watchDirsFor } from "./watch.ts";
 import { readKitsFor } from "./kits.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
 import { saveTake, TAKE_MAX } from "./takes.ts";
-import { convert, etagMatches, findBlender, listProjects, madeGlbOf, modelAt, modelEtag, modelFoldersFile, previewOf, readModelProjects } from "./projects.ts";
+import { convert, etagMatches, findBlender, listProjects, madeGlbOf, modelAt, modelEtag, modelFoldersFile, previewOf, readModelProjects, shelfConfigFor, withShelf } from "./projects.ts";
+import { pullShelf, shelfOnStart, shelfState } from "./gitshelf.ts";
 import { connectRepo, downloadOf, forgetRepo, listLinks, pullRepo, reposFileFor } from "./repos.ts";
+import type { PcGuard } from "../pcguard/guard.ts";
 
 /** What the server needs behind it: the runner alone, or the coordinator's queue in front of it. */
 export type RunnerLike = {
@@ -156,6 +162,8 @@ export async function startHelperServer(opts: {
   caps?: { get(): CapsView; set(c: { tokensPerDay: number }): void };
   /** 🧹 SWEEP: `keep` has this Helper look every minute that the idle watch is running (main.ts sets it); the rest are a test's stand-ins. */
   chats?: { keep?: boolean; start?: Starter; stopper?: StopDeps };
+  /** 🛡 PCGUARD: the Helper's own stopper and heavy-job line (helper/pcguard); /lanes/chats says it is on, /guard/* asks it. */
+  guard?: Pick<PcGuard, "check" | "view" | "queue"> & Partial<Pick<PcGuard, "load" | "liveChats" | "forget">>;
   /** The PC reader behind "Everything Claude is doing" (helper/pc/watch.ts); without it /api/pc/* says so. */
   pc?: PcReader;
   /** Which Helper this is (helper/install/version.ts); GET /health says it, so an old one shows. */
@@ -165,13 +173,15 @@ export async function startHelperServer(opts: {
   /** This install taking itself off the PC; without it (a helper run from a work folder) /remove says so. */
   remove?: SelfRemover;
   /** 📁 CPFILES: a test's stand-ins: the home Lanterns is looked for under, Blender (null = none), the cache, the run. */
-  modelHome?: string; blender?: string | null; modelCache?: string; blenderRun?: Parameters<typeof convert>[2]["run"];
+  modelHome?: string; blender?: string | null; modelCache?: string; blenderRun?: Parameters<typeof convert>[2]["run"]; /** 📦 GITSHELF: Git for the models repo (tests: a stand-in). */ shelfGit?: import("./repos.ts").Git;
   /** 📱 PHONE 2: J's phone on this PC's Tailscale address (phone.ts); the Builder sees and switches it here. */
   phone?: PhoneLink;
   /** 📡 FEEDIN: the laptop snapshot's state (feedSnapshot.ts), read by the Builder's Feed on GET /feed/status. */
   feed?: { status: () => FeedStatus };
   /** 🛰 EXTPANEL: a test's stand-ins for starting the runner and the environment the key check reads. */
-  ext?: { spawn?: Spawner; env?: NodeJS.ProcessEnv; home?: string };
+  ext?: { spawn?: Spawner; env?: NodeJS.ProcessEnv; home?: string; door?: ExtCtx["door"]; nano?: ExtCtx["nano"]; jobsEveryMs?: number };
+  /** 🔄 HELPERBUTTON: this install's update (selfUpdate.ts); without it POST /helper/update says there is none. */
+  update?: SelfUpdate;
 }): Promise<HelperServer> {
   const removeGate = new RemoveGate();
   let removing = false;
@@ -235,7 +245,7 @@ export async function startHelperServer(opts: {
 
     if (path === "/drive" || path.startsWith("/drive/")) return handleDrive(req, res, { who, builder, method, path, hub: drive, key: driveKeyNow, paired: opts.pairing.paired, lanesFile: opts.lanes?.file ?? null, grantsFile: opts.lanes ? driveGrantsFileFor(opts.lanes.file) : null }); // 🛞 DRIVE: all of it in drive.ts
     if (path === "/pack" || path.startsWith("/pack/")) return handlePack(req, res, { who, builder, method, path, lanesFile: opts.lanes?.file }); // 📦 GO: all of it in helper/pack/
-    if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who, builder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r) => body(r), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
+    if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who, builder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r, max) => body(r, max), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
 
     // A decision's picture: read-only, for whoever may load it (an <img> or a frame sends no Origin).
     if (method === "GET" && path.startsWith("/lanes/file/")) {
@@ -286,9 +296,16 @@ export async function startHelperServer(opts: {
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/usage" || path === "/lanes/kits") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
+      }
+      /* 🔄 HELPERBUTTON: Home's Update press starts this install's update.ps1, hidden and detached (selfUpdate.ts). */
+      if (path === "/helper/update") {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (method !== "POST") return send(res, 405, { ok: false, error: "POST" }, cors);
+        const r = opts.update ? opts.update.start() : { ok: false as const, status: 404, error: "this Helper has no update to run" };
+        return send(res, r.ok ? 200 : r.status, r, cors);
       }
       /* 📱 PHONE 2: the phone link's state, J's switch and a new pairing code (phone.ts), the Builder only. */
       if (opts.phone && path.startsWith("/phone/")) { if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); } const r = await opts.phone.builderRoute(path, method, () => body(req)); if (r) return send(res, r.status, r.body, cors); }
@@ -304,15 +321,41 @@ export async function startHelperServer(opts: {
         return send(res, r.ok ? 200 : r.status, r, cors);
       }
       /* 🧹 SWEEP: every Claude chat program on this PC (GET), and J's Stop on one row (POST …/stop {pid}). */
+      /* 🛡 PCGUARD: GET /guard (what the guard sees), POST /guard/heavy {kind, what, pid | id} (a turn in the heavy-job
+         line: ask again with the id until go), POST /guard/heavy/done {id}. */
+      if (path === "/guard" || path === "/guard/heavy" || path === "/guard/heavy/done") {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (!opts.guard) return send(res, 404, { ok: false, error: "this helper has no PC guard" }, cors);
+        if (path === "/guard" && method === "GET") return send(res, 200, { ok: true, state: opts.guard.check(), ...opts.guard.view() }, cors);
+        if (path !== "/guard" && method === "POST") {
+          let gb: unknown;
+          try { gb = await body(req, 4096); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+          if (path === "/guard/heavy/done") return send(res, 200, opts.guard.queue.done(gb), cors);
+          const r = opts.guard.queue.ask(gb);
+          return send(res, r.ok ? 200 : r.status, r, cors);
+        }
+        return send(res, 405, { ok: false, error: path === "/guard" ? "GET" : "POST" }, cors);
+      }
+      /* 📈 TOKENRISE2: GET /lanes/load, each chat's memory and CPU now, for the Usage page's race (read-only; one read
+         serves every caller for 2 s; chat id, name, sums and kinds only, never a path or a command). */
+      if (path === "/lanes/load") {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" }); return res.end(); }
+        if (method !== "GET") return send(res, 405, { ok: false, error: "GET" }, cors);
+        if (!opts.guard?.load) return send(res, 404, { ok: false, error: "this helper has no PC guard" }, cors);
+        return void opts.guard.load().then((v) => send(res, v.ok ? 200 : 503, v.ok ? { ...v, chats: v.chats.map(({ pid: _pid, ...c }) => c) } : v, cors), (e: unknown) => send(res, 500, { ok: false, error: String((e as Error)?.message ?? e) }, cors));
+      }
       if (path === "/lanes/chats" || path === "/lanes/chats/stop") {
         const stop = path.endsWith("/stop");
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": stop ? "POST" : "GET", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
         if (!opts.lanes || !keeper) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
-        if (!stop && method === "GET") return send(res, 200, readChatsNow(chatsNowFileFor(opts.lanes.file), keeper.check()), cors);
+        // 🛑 RUNSTOP: with the guard, each chat's state is read now and a chat J just stopped is gone at once
+        const listNow = () => { const base = readChatsNow(chatsNowFileFor(opts.lanes!.file), opts.guard!.check()); return opts.guard!.liveChats ? freshen(base, opts.guard!.liveChats()) : base; };
+        if (!stop && method === "GET" && opts.guard) return send(res, 200, { ...listNow(), guard: opts.guard.view() }, cors);
+        if (!stop && method === "GET") return send(res, 200, readChatsNow(chatsNowFileFor(opts.lanes.file), opts.chats?.keep ? keeper.check() : keeper.look()), cors);
         if (stop && method === "POST") {
           let sb: unknown;
           try { sb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
-          const r = await stopProgram(opts.lanes.file, sb, opts.chats?.stopper);
+          const r = await stopProgram(opts.lanes.file, sb, opts.chats?.stopper, opts.guard?.liveChats ? listNow() : undefined, opts.guard?.forget ? (pid) => opts.guard!.forget!(pid) : undefined);
           return send(res, r.ok ? 200 : r.status, r, cors);
         }
         return send(res, 405, { ok: false, error: stop ? "POST" : "GET" }, cors);
@@ -390,6 +433,8 @@ export async function startHelperServer(opts: {
       /* 👁️ WATCH: tokens spent, helpers and background jobs, as sums, times and short words (watch.ts). */
       if (path === "/lanes/watch" && method === "GET") return opts.lanes ? send(res, 200, readWatch(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 📈 GRAPHS: each chat's context and tokens from handovers/usage.json, names and sums only (usage.ts). */
+      /* 📈 TOKENGRAPH: each chat's tokens step by step, its turns and what each step did; sums and short words only (feeds/tokens.ts). */
+      if (path === "/lanes/tokens" && method === "GET") return opts.lanes ? send(res, 200, readTokens(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/usage" && method === "GET") { if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors); const u = readUsage(dirname(opts.lanes.file)); return send(res, u.ok ? 200 : 404, u, cors); }
       /* 👾 LIVEWORK: what each chat is changing now, for the Builder's live cursors (livework.ts). */
       if (path === "/lanes/live" && method === "GET") return opts.lanes ? send(res, 200, readLive(liveFileFor(opts.lanes.file), Date.now(), pressesFileFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
@@ -438,10 +483,13 @@ export async function startHelperServer(opts: {
       /* 📁 CPFILES: J's model folders (Lanterns), read-only, and a .blend opened through Blender in the background (projects.ts). */
       if (path === "/projects/models" || path === "/projects/model" || path === "/projects/blend" || path === "/projects/preview") {
         if (method !== "GET") return send(res, 405, { ok: false, error: "GET" }, cors);
-        const list = readModelProjects(opts.lanes ? modelFoldersFile(opts.lanes.file) : null, opts.modelHome);
-        const blender = opts.blender === undefined ? findBlender() : opts.blender;
-        if (path === "/projects/models") return send(res, 200, listProjects(list, blender), cors);
         const q = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams;
+        /* 📦 GITSHELF: the models repo, brought up to date on Refresh (?refresh=1) and once after the Helper starts (gitshelf.ts). */
+        const shelf = shelfConfigFor(opts.lanes?.file ?? null, opts.modelHome);
+        if (path === "/projects/models") { if (q.get("refresh")) await pullShelf(shelf, opts.shelfGit); else shelfOnStart(shelf, opts.shelfGit); }
+        const list = withShelf(readModelProjects(opts.lanes ? modelFoldersFile(opts.lanes.file) : null, opts.modelHome), shelf);
+        const blender = opts.blender === undefined ? findBlender() : opts.blender;
+        if (path === "/projects/models") return send(res, 200, { ...listProjects(list, blender), shelf: shelfState(shelf) }, cors);
         const at = modelAt(list, q.get("project"), q.get("path"));
         if (!at) return send(res, 404, { ok: false, error: "no such model in that project" }, cors);
         if (path === "/projects/preview") {
@@ -637,10 +685,16 @@ export async function startHelperServer(opts: {
     server.listen(port, "127.0.0.1", () => resolve());
   });
   port = (server.address() as { port: number }).port;
+  /* 🔌 GEMINIDOOR: chats hand a door model a job as a file; the Helper answers it (gemini.ts). */
+  const stopJobs = opts.lanes ? watchJobs(pleoFor(opts.lanes.file), doorDeps({ door: opts.ext?.door, env: opts.ext?.env }), opts.ext?.jobsEveryMs) : null;
+  /* 🍌 NANOLINK: chats hand Nano Banana a job (words and pictures) as a file; the Helper runs it on J's Gemini (nanolink.ts). */
+  const stopNano = opts.lanes ? watchNanoJobs(pleoFor(opts.lanes.file), opts.ext?.nano) : null;
   return {
     server, port,
     close: () => new Promise<void>((resolve) => {
       if (keeping) clearInterval(keeping);
+      stopJobs?.();
+      stopNano?.();
       unsubscribe();
       for (const s of streams) s.end();
       server.close(() => resolve());

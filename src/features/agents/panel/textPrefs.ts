@@ -41,8 +41,11 @@ export const YOU_TINT = "#ffd98a";
 
 export const SIZE_MIN = 10, SIZE_MAX = 20, SIZE_STEP = 1, SIZE_DEFAULT = 13;
 
-export interface ChatTextPrefs { size: number; font: ChatFont; tell: TellApart }
-export const DEFAULT_PREFS: ChatTextPrefs = { size: SIZE_DEFAULT, font: "round", tell: "tint" }; // J picked Sides, 29 Nov; Round is the 6 Dec default (CPANEL6)
+/** 🌈 NOTELINES (J, 7 Dec: "with the option of maybe making it ABC in the settings"): how notes are labelled. */
+export const NOTE_LABELS = ["123", "abc"] as const;
+export type NoteLabels = (typeof NOTE_LABELS)[number];
+export interface ChatTextPrefs { size: number; font: ChatFont; tell: TellApart; labels?: NoteLabels }
+export const DEFAULT_PREFS: ChatTextPrefs = { size: SIZE_DEFAULT, font: "round", tell: "tint", labels: "123" }; // J picked Sides, 29 Nov; Round is the 6 Dec default (CPANEL6)
 
 /** A kept value read back safely: anything odd falls back to the default, a size is held in range. */
 export function cleanPrefs(raw: unknown): ChatTextPrefs {
@@ -50,7 +53,8 @@ export function cleanPrefs(raw: unknown): ChatTextPrefs {
   const size = typeof v.size === "number" && Number.isFinite(v.size) ? clampSize(v.size) : SIZE_DEFAULT;
   const font = typeof v.font === "string" && v.font in CHAT_FONTS ? (v.font as ChatFont) : DEFAULT_PREFS.font;
   const tell = typeof v.tell === "string" && (TELL_APART as readonly string[]).includes(v.tell) ? (v.tell === "sides" ? "tint" : (v.tell as TellApart)) : DEFAULT_PREFS.tell;
-  return { size, font, tell };
+  const labels: NoteLabels = v.labels === "abc" ? "abc" : "123";
+  return { size, font, tell, labels };
 }
 export const clampSize = (n: number) => Math.min(SIZE_MAX, Math.max(SIZE_MIN, Math.round(n * 2) / 2));
 

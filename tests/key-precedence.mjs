@@ -51,6 +51,7 @@ const SERVER = {
   ANTHROPIC_API_KEY: "STANDIN_SERVER_CLAUDE_KEY",
   REPLICATE_API_TOKEN: "STANDIN_SERVER_REPLICATE_TOKEN",
   OPENAI_API_KEY: "STANDIN_SERVER_OPENAI_KEY",
+  FAL_KEY: "STANDIN_SERVER_FAL_KEY",
   GITHUB_TOKEN: "STANDIN_SERVER_GITHUB_TOKEN",
   VERCEL_TOKEN: "STANDIN_SERVER_VERCEL_TOKEN",
 };
@@ -58,6 +59,7 @@ const HIS = {
   "x-anthropic-key": "STANDIN_HIS_CLAUDE_KEY",
   "x-replicate-key": "STANDIN_HIS_REPLICATE_TOKEN",
   "x-openai-key": "STANDIN_HIS_OPENAI_KEY",
+  "x-fal-key": "STANDIN_HIS_FAL_KEY",
   "x-github-token": "STANDIN_HIS_GITHUB_TOKEN",
   "x-vercel-token": "STANDIN_HIS_VERCEL_TOKEN",
 };
@@ -95,7 +97,7 @@ const load = (f) => jiti.import(join(ROOT, f));
 /* ------------------------------------------------- 1. the rule */
 const { keyFor, KEY_ENV } = await load("src/app/api/keyFor.ts");
 const asked = (headers) => new Request("http://polio.test/api/x", { headers });
-check("every key the Keys panel holds has its pair: a header and the server's variable", Object.keys(HIS).every((h) => KEY_ENV[h]) && Object.keys(KEY_ENV).length === 5, JSON.stringify(KEY_ENV));
+check("every key the Keys panel holds has its pair: a header and the server's variable", Object.keys(HIS).every((h) => KEY_ENV[h]) && Object.keys(KEY_ENV).length === 6, JSON.stringify(KEY_ENV));
 for (const [header, name] of Object.entries(KEY_ENV)) {
   const env = { [name]: SERVER[name] };
   const both = keyFor(asked({ [header]: HIS[header] }), header, env);

@@ -12,13 +12,14 @@ import * as React from "react";
 import { HELPER_ORIGIN } from "../context";
 import { ITERATIONS, asksOf, costOf, dollars, laneOk, modelOf, requestPath, type GenAsk, type GenKind } from "./genCore";
 import { blobs, pump, useGen, type Sample } from "./genStore";
+import { MAP_WORD, mapFileName, type MapName } from "./falModels";
 
 /* three.js loads only when a pane has a finished 3D model to turn. */
 const ModelGrid = React.lazy(() => import("./ModelGrid").then((m) => ({ default: m.ModelGrid })));
 
 const LOOK_MS = 10_000;
 const INK = "#e9e2ff", SOFT = "#b9c6d8", HI = "#ffd34d";
-const KIND_WORD: Record<GenKind, string> = { picture: "picture", animation: "animation", model: "3D model" };
+const KIND_WORD: Record<GenKind, string> = { picture: "picture", animation: "animation", model: "3D model", material: "material" };
 
 function useAsks(lane: string, origin: string): GenAsk[] {
   const [asks, setAsks] = React.useState<GenAsk[]>([]);
@@ -73,6 +74,59 @@ function Flat({ s }: { s: Sample }) {
   );
 }
 
+/** Each map of a finished material as an address, while the card is on screen. */
+function useMapUrls(s: Sample): Partial<Record<MapName, string>> {
+  const [urls, setUrls] = React.useState<Partial<Record<MapName, string>>>({});
+  const key = (s.maps ?? []).join();
+  React.useEffect(() => {
+    if (s.state !== "done" || !s.maps?.length) return;
+    const made: string[] = [];
+    let gone = false;
+    void Promise.all(s.maps.map(async (k) => [k, await blobs.get(`${s.id}.${k}`)] as const)).then((got) => {
+      if (gone) return;
+      const out: Partial<Record<MapName, string>> = {};
+      for (const [k, b] of got) if (b) { const u = URL.createObjectURL(b); made.push(u); out[k] = u; }
+      setUrls(out);
+    });
+    return () => { gone = true; made.forEach((u) => URL.revokeObjectURL(u)); };
+  }, [s.id, s.state, key]);
+  return urls;
+}
+
+/**
+ * 🧱 FALPATINA: one finished material. The base colour tiled 3×3 (so a seam would show), the five maps as small
+ * squares, each with its own download (`<name>_basecolor.png` and so on).
+ */
+function Material({ s }: { s: Sample }) {
+  const urls = useMapUrls(s);
+  const pick = useGen((g) => g.pick), drop = useGen((g) => g.drop);
+  const base = urls.basecolor;
+  return (
+    <figure data-gen-material={s.id} data-gen-state={s.state} title={s.prompt}
+      style={{ margin: 0, display: "flex", flexDirection: "column", gap: 4, padding: 5, borderRadius: 7, background: "#05040a", border: `1.5px solid ${s.picked ? HI : "rgba(255,255,255,.2)"}` }}>
+      <div className="flex items-start gap-1.5">
+        <div data-gen-tile="" aria-label="The base colour tiled three by three" role="img"
+          style={{ width: 96, height: 96, flex: "none", borderRadius: 5, backgroundColor: "#111", backgroundImage: base ? `url(${base})` : undefined, backgroundSize: "33.3333% 33.3333%", backgroundRepeat: "repeat" }} />
+        <div data-gen-maps={(s.maps ?? []).length} style={{ flex: 1, minWidth: 0, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(44px, 1fr))", gap: 4 }}>
+          {(s.maps ?? []).map((k) => (
+            <a key={k} data-gen-map={k} href={urls[k]} download={mapFileName(s.prompt, k)} title={`Download the ${MAP_WORD[k]} map (${mapFileName(s.prompt, k)})`}
+              style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1, fontSize: 9, color: SOFT, textDecoration: "none", minWidth: 0 }}>
+              {urls[k] ? <img src={urls[k]} alt={`${MAP_WORD[k]} map`} draggable={false} style={{ width: "100%", aspectRatio: "1", objectFit: "cover", borderRadius: 4, border: "1px solid rgba(255,255,255,.18)" }} />
+                : <span style={{ width: "100%", aspectRatio: "1", borderRadius: 4, background: "#111" }} />}
+              <span style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>⬇ {MAP_WORD[k]}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+      <figcaption style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 9.5, color: SOFT, minWidth: 0 }}>
+        <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>PATINA · {s.prompt}</span>
+        <button type="button" data-gen-pick="" aria-pressed={!!s.picked} onClick={() => pick(s.id)} title={s.picked ? "Picked: press to unpick" : "Pick this one"} style={{ color: s.picked ? HI : SOFT, fontWeight: 800 }}>{s.picked ? "★" : "☆"}</button>
+        <button type="button" data-gen-drop="" onClick={() => drop(s.id)} title="Take it out of the feed" style={{ color: SOFT }}>×</button>
+      </figcaption>
+    </figure>
+  );
+}
+
 /** The sample box: J's words before and after, the chat's prompt in the highlighted box between them. */
 function Box({ kind, prompt }: { kind: GenKind; prompt: string }) {
   const box = useGen((g) => g.box[kind]);
@@ -97,7 +151,8 @@ export function GenFeed({ lane, origin = HELPER_ORIGIN }: { lane: string; origin
   React.useEffect(() => { if (mine.some((s) => s.state === "waiting")) pump(); }, [mine]);
   if (!asks.length && !mine.length) return null;
   const queued = mine.filter((s) => s.state === "queued");
-  const flat = mine.filter((s) => !(s.kind === "model" && s.state === "done"));
+  const flat = mine.filter((s) => !((s.kind === "model" || s.kind === "material") && s.state === "done"));
+  const materials = mine.filter((s) => s.kind === "material" && s.state === "done");
   const models = mine.filter((s) => s.kind === "model" && s.state === "done");
   const nextN = ITERATIONS[(ITERATIONS.indexOf(n as (typeof ITERATIONS)[number]) + 1) % ITERATIONS.length]!;
   return (
@@ -125,12 +180,13 @@ export function GenFeed({ lane, origin = HELPER_ORIGIN }: { lane: string; origin
         );
       })}
       {queued.length ? (
-        <button type="button" data-gen-run="" onClick={() => run(lane)} className="tactile self-start" title="Spends on your Replicate key, from this Builder"
+        <button type="button" data-gen-run="" onClick={() => run(lane)} className="tactile self-start" title={queued.some((s) => s.kind === "material") ? "Spends on your Replicate or fal key (Keys), from this Builder" : "Spends on your Replicate key, from this Builder"}
           style={{ fontSize: 11.5, fontWeight: 800, padding: "3px 10px", borderRadius: 6, background: HI, color: "#1a1200" }}>
           Run {queued.length} · {dollars(costOf(queued))}
         </button>
       ) : null}
       {flat.length ? <div data-gen-strip={flat.length} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(72px, 1fr))", gap: 5 }}>{flat.slice(-24).map((s) => <Flat key={s.id} s={s} />)}</div> : null}
+      {materials.length ? <div data-gen-materials={materials.length} className="flex flex-col gap-1.5">{materials.slice(-8).map((s) => <Material key={s.id} s={s} />)}</div> : null}
       {models.length ? <React.Suspense fallback={<span style={{ fontSize: 10.5, color: SOFT }}>opening the models…</span>}><ModelGrid samples={models} /></React.Suspense> : null}
     </section>
   );

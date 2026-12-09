@@ -6,12 +6,13 @@ import type { PaneSection } from "./types";
 import { worldSection } from "./world";
 import { placeSection } from "./place";
 import { minimapSection } from "./minimap";
-import { creatureSection, takeSection, mindSection, behaviourSection } from "./creature";
+import { modelsSection, creatureSection, takeSection, mindSection, behaviourSection } from "./creature";
 import { sensesSection } from "./senses";
 import { sightSection } from "./sight";
 import { fightsSection } from "./fights";
 
 export const PANE_SECTIONS: PaneSection[] = [
+  modelsSection,
   worldSection,
   placeSection,
   minimapSection,

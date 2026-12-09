@@ -1,61 +1,64 @@
-// 🔣 ICONSETS 4 (J, 7 Dec 06:06, round iconsets-questions-2): Try again on A glass amber orb, B coin with rim, E double
-// neon ring, F broken HUD ring, H outline hexagon with glow; C, D, G, I, J were bad attempts and are gone (bubbles,
-// beveled hexagon, bare marks). Two new takes of each kept direction: q31..q40, transparent 24 box.
-// Writes public/icons/questions/q31..q40.svg, refreshes the question rows of index.json, and with --png <dir> a 512px
-// picture of each on the dark nebula plus one strip of all ten at chat-card size (24px).
+// 🔣 ICONROUND 2 (J, 9 Dec: deleted round iconround-questions-1, no words; C75: "fresh ideas, not variations of the
+// deleted ones"). Gone for good: every "?" in a container (orb, coin, bubble, ring, hexagon, gem, capsule, starburst) and
+// round 1's hand, signpost, lantern, scales, bell and A/B cards. Six new symbols for "a chat is waiting on you", each in
+// its own art style: q47..q52, transparent 24 box.
+// Writes public/icons/questions/q47..q52.svg, refreshes the question rows of index.json, and with --png <dir> a 512px
+// picture of each on the dark nebula (with the icon at chat-card size, 24 px, in the corner) plus one strip of all six.
 //   node public/icons/_make-question-icons.mjs [--png <dir>]
 import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const png = process.argv.includes("--png") ? process.argv[process.argv.indexOf("--png") + 1] : null;
-const FIRST = 31;
-const EDGE = "rgba(4,8,20,.85)";
-const Q = "M9.1 9.3a3 3 0 0 1 5.8.9c0 2-2.9 2.4-2.9 4.3";
-const mark = (c, w = 2.2, tf = "", r = 1.3) => `<g ${tf ? `transform="${tf}"` : ""}><path d="${Q}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="17.6" r="${r}" fill="${c}"/></g>`;
+const FIRST = 47;
 const svg = (body, defs = "") => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">${defs ? `<defs>${defs}</defs>` : ""}${body}</svg>\n`;
-const glow = (sd = 0.9) => `<filter id="g" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="${sd}" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
-const HEX = (r) => { const p = []; for (let i = 0; i < 6; i++) { const a = (Math.PI / 3) * i - Math.PI / 2; p.push(`${(12 + r * Math.cos(a)).toFixed(2)},${(12 + r * Math.sin(a)).toFixed(2)}`); } return p; };
-const arc = (r, a0, a1) => { const P = (a) => `${(12 + r * Math.cos((a * Math.PI) / 180)).toFixed(2)} ${(12 + r * Math.sin((a * Math.PI) / 180)).toFixed(2)}`; return `M${P(a0)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${P(a1)}`; };
-const ticks = (r1, r2, n, w, c, op = 1) => Array.from({ length: n }, (_, i) => { const a = (2 * Math.PI * i) / n; return `<line x1="${(12 + r1 * Math.cos(a)).toFixed(2)}" y1="${(12 + r1 * Math.sin(a)).toFixed(2)}" x2="${(12 + r2 * Math.cos(a)).toFixed(2)}" y2="${(12 + r2 * Math.sin(a)).toFixed(2)}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" opacity="${op}"/>`; }).join("");
-const orbGrad = (id, a, b, c) => `<radialGradient id="${id}" cx="38%" cy="32%" r="78%"><stop offset="0" stop-color="${a}"/><stop offset=".55" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></radialGradient>`;
+const glow = (sd = 0.9) => `<filter id="g" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${sd}" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
 
 const ICONS = [
-  // A · glass amber orb: kept the glossy amber ball; one deeper glass, one warm lit-from-inside
-  ["A · Deep glass orb, white mark", svg(
-    `<circle cx="12" cy="12" r="9.8" fill="url(#o)" stroke="${EDGE}" stroke-width=".9"/><ellipse cx="12" cy="17.4" rx="5.6" ry="2.6" fill="#fff2b0" opacity=".35"/><ellipse cx="9.6" cy="6.6" rx="4.4" ry="2.3" transform="rotate(-24 9.6 6.6)" fill="#fff" opacity=".7"/>${mark("#5a2a00", 3, "translate(.2 .4)")}${mark("#fffaf0", 2.2)}`,
-    orbGrad("o", "#ffd36b", "#f29400", "#8a3d00"))],
-  ["A · Amber orb lit from inside", svg(
-    `<circle cx="12" cy="12" r="9.6" fill="url(#o)" stroke="${EDGE}" stroke-width=".9"/><circle cx="12" cy="12.6" r="5.6" fill="url(#i)"/><path d="M5.4 8.6a7.4 7.4 0 0 1 6-4.6" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>${mark("#3b1c00", 2.5)}`,
-    orbGrad("o", "#ffe28f", "#ffb02e", "#c06a00") + `<radialGradient id="i"><stop offset="0" stop-color="#fffbe6" stop-opacity=".95"/><stop offset="1" stop-color="#ffd36b" stop-opacity="0"/></radialGradient>`)],
-  // B · coin with rim: kept the coin; one minted with ridged edge, one seen at a slight tilt with its thickness
-  ["B · Minted coin, ridged edge", svg(
-    `<circle cx="12" cy="12" r="10" fill="#b86a00" stroke="${EDGE}" stroke-width=".8"/>${ticks(8.6, 9.7, 36, 0.55, "#ffd27a", 0.9)}<circle cx="12" cy="12" r="8.1" fill="url(#c)" stroke="#8a4b00" stroke-width=".5"/><circle cx="12" cy="12" r="6.7" fill="none" stroke="#fff0c2" stroke-width=".45" opacity=".7"/>${mark("#7a3f00", 2.4, "translate(.35 .45)")}${mark("#fff3cf", 2.1)}`,
-    `<linearGradient id="c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset=".5" stop-color="#ffb02e"/><stop offset="1" stop-color="#e08a00"/></linearGradient>`)],
-  ["B · Tilted coin, thick edge", svg(
-    `<ellipse cx="12" cy="13.6" rx="9.6" ry="8.6" fill="#8a4b00" stroke="${EDGE}" stroke-width=".8"/><ellipse cx="12" cy="11.6" rx="9.6" ry="8.6" fill="url(#c)" stroke="#8a4b00" stroke-width=".5"/><ellipse cx="12" cy="11.6" rx="7.8" ry="6.9" fill="none" stroke="#ffe9a8" stroke-width=".7"/><path d="M5 9a7.6 6.8 0 0 1 5.4-4.2" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" opacity=".7"/>${mark("#6b3600", 2.3, "translate(0 -.6)")}`,
-    `<linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#f09a10"/></linearGradient>`)],
-  // E · double neon ring: kept the two cyan rings; one brighter with a lit glass disc, one with the rings far apart
-  ["E · Neon rings on a lit disc", svg(
-    `<g filter="url(#g)"><circle cx="12" cy="12" r="9.4" fill="url(#d)" stroke="#7debff" stroke-width="1.7"/><circle cx="12" cy="12" r="7" fill="none" stroke="#b8f6ff" stroke-width=".8"/>${mark("#ffffff", 2.1)}</g>`,
-    glow(1) + `<radialGradient id="d"><stop offset="0" stop-color="#0d5a7a" stop-opacity=".9"/><stop offset="1" stop-color="#03182a" stop-opacity=".5"/></radialGradient>`)],
-  ["E · Wide double ring", svg(
-    `<g filter="url(#g)"><circle cx="12" cy="12" r="10.2" fill="none" stroke="#6fe7ff" stroke-width="1"/><circle cx="12" cy="12" r="7.4" fill="#06223a" fill-opacity=".6" stroke="#6fe7ff" stroke-width="1.6"/>${mark("#e4fcff", 1.9, "translate(12 12) scale(.92) translate(-12 -12.4)")}</g>`,
-    glow(0.8))],
-  // F · broken HUD ring: kept the cyan arcs with gaps; one with tick marks, one as an inner ring turning against an outer
-  ["F · HUD ring with tick marks", svg(
-    `<g filter="url(#g)"><path d="${arc(9.6, -70, 20)}M${arc(9.6, 50, 140).slice(1)}M${arc(9.6, 170, 260).slice(1)}" fill="none" stroke="#6fe7ff" stroke-width="1.6" stroke-linecap="round"/>${ticks(7.1, 7.9, 24, 0.5, "#6fe7ff", 0.75)}${mark("#d8fbff", 2)}</g>`,
-    glow(0.8))],
-  ["F · Two broken rings, offset", svg(
-    `<g filter="url(#g)"><path d="${arc(10, -100, 10)}M${arc(10, 80, 190).slice(1)}" fill="none" stroke="#6fe7ff" stroke-width="1.5" stroke-linecap="round"/><path d="${arc(7.6, -10, 70)}M${arc(7.6, 110, 160).slice(1)}M${arc(7.6, 200, 250).slice(1)}" fill="none" stroke="#a8f2ff" stroke-width=".9" stroke-linecap="round" opacity=".85"/><circle cx="${(12 + 10 * Math.cos((10 * Math.PI) / 180)).toFixed(2)}" cy="${(12 + 10 * Math.sin((10 * Math.PI) / 180)).toFixed(2)}" r=".9" fill="#e4fcff"/>${mark("#d8fbff", 2)}</g>`,
-    glow(0.8))],
-  // H · outline hexagon, glow: kept the glowing outline; one doubled, one with lit corner nodes
-  ["H · Double outline hexagon", svg(
-    `<g filter="url(#g)"><polygon points="${HEX(10.2).join(" ")}" fill="none" stroke="#39d6f2" stroke-width="1.3" stroke-linejoin="round"/><polygon points="${HEX(8).join(" ")}" fill="#052b38" fill-opacity=".6" stroke="#8eeaff" stroke-width=".7" stroke-linejoin="round"/>${mark("#d8fbff", 2)}</g>`,
-    glow(0.9))],
-  ["H · Hexagon with lit corners", svg(
-    `<g filter="url(#g)"><polygon points="${HEX(9.8).join(" ")}" fill="#052b38" fill-opacity=".55" stroke="#39d6f2" stroke-width="1.2" stroke-linejoin="round"/>${HEX(9.8).map((p) => { const [x, y] = p.split(","); return `<circle cx="${x}" cy="${y}" r="1.25" fill="#d8fbff"/>`; }).join("")}${mark("#d8fbff", 2)}</g>`,
-    glow(0.9))],
+  // 1 · mailbox, flag up: something arrived for you. Flat illustration: solid shapes, no outline, one shade per face.
+  ["Mailbox, flag up · flat", svg(
+    `<path d="M12 15.6h2.4V22H12z" fill="#9a6532"/><path d="M8.4 21.8h10" stroke="#9a6532" stroke-width="1.2" stroke-linecap="round"/>` +
+    `<path d="M6.4 5.6h9.8a4.2 4.2 0 0 1 4.2 4.2v6.4H6.4z" fill="#3b82f6"/><path d="M6.4 5.6h9.8a4.2 4.2 0 0 1 3 1.3H6.4z" fill="#7cb2ff"/>` +
+    `<path d="M2 9.8a4.2 4.2 0 0 1 8.4 0v6.4H2z" fill="#1d4ed8"/><path d="M3.5 10a2.7 2.7 0 0 1 5.4 0v4.8H3.5z" fill="#0f2f8f"/>` +
+    `<path d="M3.5 11.6l4.4-.9.6 2.6-4.4.9z" fill="#fff7e0"/>` +
+    `<path d="M17.4 15.4V3.6" stroke="#e11d48" stroke-width="1.3" stroke-linecap="round"/><path d="M17.4 3.4h4.4v3.2h-4.4z" fill="#ff3b5c"/>`)],
+  // 2 · puzzle, one piece missing: only you can fill it. Bevelled tiles: lit top-left edge, shaded bottom-right.
+  ["Puzzle, one piece missing · bevelled", svg(
+    `<g stroke="#0b3f3a" stroke-width=".6" fill="url(#t)">` +
+    `<path d="M2.5 2.5h8.5v2.6a1.7 1.7 0 1 0 0 3.3v2.6H8.4a1.7 1.7 0 1 0-3.3 0H2.5z"/>` +
+    `<path d="M13 2.5h8.5V11h-2.6a1.7 1.7 0 1 1-3.3 0H13V8.4a1.7 1.7 0 1 1 0-3.3z"/>` +
+    `<path d="M2.5 13h2.6a1.7 1.7 0 1 1 3.3 0H11v2.6a1.7 1.7 0 1 0 0 3.3v2.6H2.5z"/></g>` +
+    `<path d="M3.2 10.4V3.2h7.1M13.7 10.4V3.2h7.1M3.2 20.8v-7.1" fill="none" stroke="#c9fff6" stroke-width=".7" stroke-linecap="round" opacity=".8"/>` +
+    `<path d="M13 13h2.6a1.7 1.7 0 1 1 3.3 0h2.6v8.5H13v-2.6a1.7 1.7 0 1 1 0-3.3z" fill="#5eead4" fill-opacity=".12" stroke="#5eead4" stroke-width=".8" stroke-dasharray="1.2 1"/>`,
+    `<linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7cf5e0"/><stop offset=".55" stop-color="#22c3ad"/><stop offset="1" stop-color="#0d7f72"/></linearGradient>`)],
+  // 3 · traffic light on amber: wait, your turn next. Neon tubes: glowing outlines, only the amber lamp lit.
+  ["Traffic light on amber · neon", svg(
+    `<path d="M12 20.2V23" stroke="#a78bfa" stroke-width="1.2" stroke-linecap="round" opacity=".7"/>` +
+    `<g filter="url(#g)"><rect x="6.6" y="1.4" width="10.8" height="18.8" rx="2.6" fill="#120a26" fill-opacity=".6" stroke="#a78bfa" stroke-width="1.1"/>` +
+    `<circle cx="12" cy="10.8" r="2.4" fill="#ffb020"/></g>` +
+    `<circle cx="12" cy="5.4" r="2.2" fill="none" stroke="#ff5a6e" stroke-width=".8" opacity=".55"/><circle cx="12" cy="16.2" r="2.2" fill="none" stroke="#3dffae" stroke-width=".8" opacity=".55"/>` +
+    `<circle cx="11.2" cy="10" r=".7" fill="#fff6d8"/>`,
+    glow(1.1))],
+  // 4 · compass, needle swinging: which way? Duotone: two flat inks, violet and mint, nothing else.
+  ["Compass, needle swinging · duotone", svg(
+    `<circle cx="12" cy="12" r="10" fill="#4c1fc4"/><circle cx="12" cy="12" r="7.8" fill="none" stroke="#5ef2c2" stroke-width=".7"/>` +
+    `<path d="M12 2.6v2M12 19.4v2M2.6 12h2M19.4 12h2" stroke="#5ef2c2" stroke-width="1.1" stroke-linecap="round"/>` +
+    `<g transform="rotate(28 12 12)"><path d="M12 4.6l2.3 7.4H9.7z" fill="#5ef2c2"/><path d="M9.7 12h4.6L12 19.4z" fill="#22105e"/></g>` +
+    `<path d="M6.4 6.2a8 8 0 0 1 3-2" fill="none" stroke="#5ef2c2" stroke-width=".8" stroke-linecap="round" stroke-dasharray="1 1"/>` +
+    `<circle cx="12" cy="12" r="1.1" fill="#5ef2c2"/>`)],
+  // 5 · paper plane: a note flown to you. Origami: flat folded facets in four shades of one blue, a dashed flight line.
+  ["Paper plane · origami", svg(
+    `<path d="M2 20.6c2.6-.6 4.6-2.2 6.6-4.6" fill="none" stroke="#bfe0ff" stroke-width=".9" stroke-linecap="round" stroke-dasharray="1.4 1.4"/>` +
+    `<path d="M22 2.6L2.2 10.4l7 2.6z" fill="#eaf5ff"/><path d="M22 2.6L9.2 13l1 7z" fill="#9cc8ff"/>` +
+    `<path d="M22 2.6l-5.6 15.6L9.2 13z" fill="#5d9bff"/><path d="M9.2 13l1 7 3.2-4.4z" fill="#2f62d6"/>`)],
+  // 6 · sticky note, pinned: left for you. Hand-drawn sketch: wobbly ink lines over a yellow note, a red pin.
+  ["Sticky note, pinned · sketch", svg(
+    `<path d="M4.8 6.6l13.4-1.4 1.4 13-2.6 2.8-11.6 1z" fill="#ffe45c"/>` +
+    `<path d="M4.8 6.6c4.4-.4 9-1 13.4-1.4.5 4.4.9 8.6 1.4 13l-2.6 2.8c-3.9.3-7.7.7-11.6 1-.2-5.1-.4-10.3-.6-15.4z" fill="none" stroke="#2a2000" stroke-width=".8" stroke-linejoin="round"/>` +
+    `<path d="M5.2 7.1c4.2-.5 8.4-.9 12.6-1.3" fill="none" stroke="#2a2000" stroke-width=".45" opacity=".6"/>` +
+    `<path d="M17 21l-.2-2.9 2.8-.1z" fill="#e0b800" stroke="#2a2000" stroke-width=".6" stroke-linejoin="round"/>` +
+    `<path d="M7.6 11.2c2.6-.5 5.4-.3 8.2-.7M7.8 14c2-.1 4-.5 6.2-.3M8 16.8c1.4 0 2.8-.2 4.2-.3" fill="none" stroke="#2a2000" stroke-width=".7" stroke-linecap="round"/>` +
+    `<path d="M12 6.4v2.4" stroke="#555" stroke-width=".8" stroke-linecap="round"/><circle cx="12" cy="4.6" r="2.3" fill="#ff3b3b" stroke="#2a2000" stroke-width=".6"/><circle cx="11.2" cy="3.9" r=".7" fill="#fff" opacity=".8"/>`)],
 ];
 const id = (i) => `q${FIRST + i}`;
 const dir = path.join(here, "questions");
@@ -70,9 +73,13 @@ if (png) {
   mkdirSync(png, { recursive: true });
   const sharp = (await import("sharp")).default;
   const neb = (w, h) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><radialGradient id="n" cx="40%" cy="35%" r="80%"><stop offset="0" stop-color="#1b1030"/><stop offset="1" stop-color="#06040e"/></radialGradient></defs><rect width="${w}" height="${h}" fill="url(#n)"/></svg>`);
+  const at = async (s, px) => sharp(Buffer.from(s), { density: 72 * (px / 24) }).resize(px, px).png().toBuffer();
   for (const [i, [, s]] of ICONS.entries()) {
-    const icon = await sharp(Buffer.from(s), { density: 72 * (352 / 24) }).resize(352, 352).png().toBuffer();
-    await sharp(neb(512, 512)).composite([{ input: icon, left: 80, top: 80 }]).png().toFile(path.join(png, `${id(i)}.png`));
+    await sharp(neb(512, 512)).composite([{ input: await at(s, 352), left: 80, top: 70 }, { input: await at(s, 24), left: 456, top: 456 }]).png().toFile(path.join(png, `${id(i)}.png`));
   }
+  // all six side by side: 96 px, then at chat-card size (24 px)
+  const strip = [];
+  for (const [i, [, s]] of ICONS.entries()) { strip.push({ input: await at(s, 96), left: 30 + i * 130, top: 24 }, { input: await at(s, 24), left: 66 + i * 130, top: 140 }); }
+  await sharp(neb(30 + ICONS.length * 130, 190)).composite(strip).png().toFile(path.join(png, "questions-all.png"));
 }
 console.log("wrote", ICONS.length);

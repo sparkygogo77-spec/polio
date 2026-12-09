@@ -1,6 +1,8 @@
 # Update Polio Helper: runs the installer at the commit live on the Builder, in
 # place (same folder, settings and pairing), then shows what changed in the helper.
 # install.ps1 copies it into the program folder. The window stays open until you press Enter.
+# -NoWait (HELPERBUTTON, Home's one-press Update starts it hidden) ends without waiting for Enter.
+param([switch]$NoWait)
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 try {
   $cfg = Get-Content -Raw (Join-Path $root 'helper.json') | ConvertFrom-Json
@@ -25,4 +27,4 @@ try {
   }
 } catch { Write-Host "`nUPDATE FAILED: $($_.Exception.Message)" -ForegroundColor Red }
 Write-Host ''
-Read-Host 'Press Enter to close this window'
+if (-not $NoWait) { Read-Host 'Press Enter to close this window' }

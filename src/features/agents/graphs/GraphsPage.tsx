@@ -23,6 +23,9 @@ import { CORE, chatKits, kitsOf, useKits, usesOf, wordsLabel } from "../skilltre
 import { KitIcon, pickKitSet, useKitSet } from "../skilltree/KitIcon";
 import { SETS, SET_IDS } from "../skilltree/kitShapes";
 import { NowGraph } from "./NowGraph";
+import { TokenGraph } from "../graph/TokenGraph";
+import { ChatGraph } from "../graph/ChatGraph";
+import { TokenRise } from "../../usage/TokenRise";
 import { CostGraph } from "./CostGraph";
 import { ChatTree } from "./ChatTree";
 import { uptimeMs } from "./cost";
@@ -138,6 +141,8 @@ export function GraphsPage({ feed = null }: { feed?: LanesFeed | null }) {
     const last = stacks[stacks.length - 1], b = last?.bars[last.bars.length - 1];
     return b ? { bar: b, coord: `${last!.emoji} ${last!.label}` } : null;
   }, [stacks, hoverChat, pickChat]);
+  /* 🕸 CHATGRAPH: each chat's name, colour, kind and who started it, for the arrows. */
+  const chatInfo = React.useMemo(() => chats.map((c) => ({ id: c.id, label: c.kind === "coordinator" ? coordLabel(c) : chatLabel(c), emoji: c.emoji, colour: colourOfChat(c), kind: c.kind, runBy: c.runBy, from: c.from })), [chats]);
   return (
     <div data-graphs-page="" data-trend={t?.verdict ?? "none"} style={{ color: INK, padding: "18px 22px 28px", maxWidth: 1200, margin: "0 auto", fontFamily: "inherit" }}>
       <div className="flex items-center" style={{ gap: 10 }}>
@@ -148,6 +153,18 @@ export function GraphsPage({ feed = null }: { feed?: LanesFeed | null }) {
       </div>
       {!got ? <p style={{ color: MUTED, fontSize: 13 }}>Reading…</p> : !got.ok ? <p data-graphs-error="" style={{ color: MUTED, fontSize: 13 }}>{got.error}</p> : (
         <>
+          <section data-usage-section="rise">
+            <h3 className="m-0" style={{ marginTop: 10, fontSize: 14, fontWeight: 800 }}>Race: every chat climbs with its tokens, grows with its memory</h3>
+            <TokenRise usage={chats} />
+          </section>
+          <section data-usage-section="tokens">
+            <h3 className="m-0" style={{ marginTop: 10, fontSize: 14, fontWeight: 800 }}>Live: every chat's tokens, step by step</h3>
+            <TokenGraph nameOf={(id) => { const c = chats.find((x) => x.id === id); return c ? { label: chatLabel(c), emoji: c.emoji, colour: colourOfChat(c) } : null; }} />
+          </section>
+          <section data-usage-section="chatgraph">
+            <h3 className="m-0" style={{ marginTop: 10, fontSize: 14, fontWeight: 800 }}>Who started or woke which chat, and what each wake cost</h3>
+            <ChatGraph chats={chatInfo} />
+          </section>
           <section data-usage-section="now">
             <h3 className="m-0" style={{ marginTop: 10, fontSize: 14, fontWeight: 800 }}>Now: every chat under each coordinator</h3>
             <ChatTree bar={treeFor?.bar ?? null} coord={treeFor?.coord ?? ""} pinned={!!pickChat} onUnpin={() => setPickChat(null)} />

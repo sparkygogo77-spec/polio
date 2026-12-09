@@ -133,10 +133,16 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
   w.grounds.clear();
   gen.follow(0, 0);
   const spot = (water: boolean, x: number, z: number, deep = 2): [number, number] => (water ? gen.nearestWater(x, z, deep) : null) ?? gen.nearestDry(x, z);
-  const [mx, mz] = spot(w.water, 0, 0, Math.min(4, Math.max(2, this.mainR * this.sized * 0.5)));
+  /* 🌊 DEEPSEA2: in the deep dark sea the creature starts where the take's first creature lives (over 50+ deep water) */
+  const first = file?.biome === "deepsea" ? (file as PlaceFile & { mobs?: { x: number; z: number }[] }).mobs?.[0] : undefined;
+  const [mx, mz] = first ? [first.x, first.z] : spot(w.water, 0, 0, Math.min(4, Math.max(2, this.mainR * this.sized * 0.5)));
   const dx = mx - w.base.x, dz = mz - w.base.z;
   root.position.x += dx; root.position.z += dz;
-  root.position.y = w.water ? root.position.y : gen.groundAt(mx, mz);
+  /* 🌊 DEEPSEA2: in the deep dark sea a swimmer starts well down, over the floor (not at the top of 80 blocks of water) */
+  const deep = file?.biome === "deepsea";
+  /* the box a creature is kept in reaches the trench's bottom (about 117 down), not the ocean's 80 */
+  w.bounds.min[1] = deep ? Math.min(-140, (file?.y0 ?? 0) - (file?.sea ?? 62)) : w.water ? -80 : -60;
+  root.position.y = w.water ? (deep ? Math.min(-6, gen.groundAt(mx, mz) + 10) : root.position.y) : gen.groundAt(mx, mz);
   w.base.set(mx, root.position.y, mz);
   w.last.add(new THREE.Vector3(dx, 0, dz));
   root.updateMatrixWorld(true);
@@ -152,8 +158,10 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
   this.controls.target.set(mx, w.base.y + 1, mz);
   /* a view from above and aside, so the place shows round the creature (not a tree trunk in the face) */
   let over = w.base.y + 22;
-  if (gen instanceof PlaceWorld) for (let t = 0; t <= 1; t += 0.1) over = Math.max(over, gen.place.topAt(mx + 24 * t, mz + 34 * t) + 8 + 6 * t);
-  this.camera.position.set(mx + 24, over, mz + 34);
+  if (gen instanceof PlaceWorld && !deep) for (let t = 0; t <= 1; t += 0.1) over = Math.max(over, gen.place.topAt(mx + 24 * t, mz + 34 * t) + 8 + 6 * t);
+  /* 🌊 DEEPSEA2: under the water, a little above and aside, looking at it in the dark */
+  if (deep) over = Math.min(-3, w.base.y + 8);
+  this.camera.position.set(mx + (deep ? 16 : 24), over, mz + (deep ? 22 : 34));
   w.follow = w.look.getWorldPosition(new THREE.Vector3()).toArray() as V3;
   this.whole.center.copy(this.controls.target);
   if (file) { this.whole.radius = Math.max(140, (gen as PlaceWorld).place.half * 1.6); this.controls.maxDistance = Math.max(this.controls.maxDistance, this.whole.radius * 2); }
@@ -186,10 +194,14 @@ export function dressSpiders(this: ModelStage, place: { id?: string; biome?: str
 }
 
 /** Tests: the loaded place's block census and the ground/water/depth at a spot. */
-export function placeState(this: ModelStage, x = 0, z = 0): { id: string; census: Record<string, number>; ground: number; water: number | null; depth: number; calls: number; mobs: ReturnType<PlaceWorld["mobs"]["state"]> } | null {
+export function placeState(this: ModelStage, x = 0, z = 0): { id: string; biome: string; census: Record<string, number>; ground: number; water: number | null; depth: number; calls: number; mobs: ReturnType<PlaceWorld["mobs"]["state"]>; glow: number; fog: { colour: string; density: number } | null; camY: number; clear: boolean } | null {
   const g = this.gen;
   if (!(g instanceof PlaceWorld)) return null;
-  return { id: g.id, census: g.census(), ground: g.groundAt(x, z), water: g.waterAt(x, z), depth: g.place.depthAt(x, z), calls: g.stats().calls, mobs: g.mobs.state() };
+  /* 🌊 DEEPSEA2: the glowing draws and the water's murk now (tests/deepsea2.mjs) */
+  let glow = 0;
+  g.group.traverse((o) => { if (/^place_glow/.test(o.name)) glow += (o as THREE.InstancedMesh).count; });
+  const f = this.scene.fog;
+  return { id: g.id, biome: g.place.f.biome, census: g.census(), ground: g.groundAt(x, z), water: g.waterAt(x, z), depth: g.place.depthAt(x, z), calls: g.stats().calls, mobs: g.mobs.state(), glow, fog: f instanceof THREE.FogExp2 ? { colour: f.color.getHexString(), density: f.density } : null, camY: this.camera.position.y, clear: !!this.scene.userData.clearWater };
 }
 
 export function setWorldSize(this: ModelStage, r: number) {
@@ -219,6 +231,29 @@ export function genState(this: ModelStage): { ground: string; chunks: number; bu
   return g && w ? { ground: g.ground, ...g.stats(), groundHere: g.groundAt(w.base.x, w.base.z) } : null;
 }
 
+
+/** 🌊 DEEPSEA2: "Clear water" (Load place, deep sea): no murk and no dark, to look over the whole generated floor. */
+export function setClearWater(this: ModelStage, on: boolean) { this.scene.userData.clearWater = on; this.dirty = true; }
+/** 🌊 DEEPSEA2: how dark the water is at a depth (0 at the top, 1 from about 70 blocks down), smooth. */
+export function deepDark(depth: number): number { const t = Math.max(0, Math.min(1, depth / 70)); return t * t * (3 - 2 * t); }
+const ABYSS = new THREE.Color("#01060c");
+const lit = new WeakMap<THREE.Light, { base: number; last: number }>();
+/** Every light (and the sky's light) at `dim` of what it was set to; a light set anew meanwhile (shaders on/off, a new
+ *  light) takes its new value as its full one. Kept per scene; only walks the scene when the dim changes. */
+function dimLights(scene: THREE.Scene, dim: number) {
+  const q = Math.round(dim * 50) / 50, u = scene.userData as { dimNow?: number; envBase?: number; envLast?: number };
+  if (q === (u.dimNow ?? 1)) return;
+  if (u.envLast === undefined || Math.abs(scene.environmentIntensity - u.envLast) > 1e-6) u.envBase = scene.environmentIntensity;
+  scene.traverse((o) => {
+    const l = o as THREE.Light;
+    if (!l.isLight) return;
+    let st = lit.get(l);
+    if (!st || Math.abs(l.intensity - st.last) > 1e-6) { st = { base: l.intensity, last: 0 }; lit.set(l, st); }
+    l.intensity = st.last = st.base * q;
+  });
+  scene.environmentIntensity = u.envLast = (u.envBase ?? scene.environmentIntensity) * q;
+  u.dimNow = q;
+}
 
 /** Each frame while a world is on: the camera moves with the body, the water's fog when under it, props only in use. */
 export function rideWorld(this: ModelStage, dt = 0) {
@@ -264,7 +299,14 @@ export function rideWorld(this: ModelStage, dt = 0) {
     const m = (w.moves[a.getClip().name] ??= { distance: 0, time: 0 });
     m.distance += step.length(); m.time += dt;
   }
-  const under = w.water && this.camera.position.y < 0;
+  /* 🌊 DEEPSEA2: the deep dark sea is water round any creature, a walker on its floor too */
+  const under = (w.water || (this.gen instanceof PlaceWorld && this.gen.place.f.biome === "deepsea")) && this.camera.position.y < 0;
+  /* 🌊 DEEPSEA2 (J, 9 Dec: "deep dark sea"; after the Depth Fog mod): the deeper the camera, the darker the water and the
+     closer the murk, to near black by about 70 blocks down; the lights dim with it, so what glows is what you see. */
+  const clear = !!this.scene.userData.clearWater;
+  const dark = under && !clear ? deepDark(-this.camera.position.y) : 0;
+  if (under) { w.under.color.copy(w.deep).lerp(ABYSS, dark); w.under.density = clear ? 0.004 : 0.014 + dark * 0.04; }
+  dimLights(this.scene, 1 - 0.8 * dark);
   /* 🕷 SPIDERACT (J, 3 Dec: "when i get far i can hardly see anything, i dont want fog like this … i want the bckground i
      actually choose in the top right!!"): on the board the canvas stays clear above water, so the background J picks
      (top right) shows behind the world, and there is no haze over land; under water keeps its deep colour and murk. */
@@ -273,7 +315,7 @@ export function rideWorld(this: ModelStage, dt = 0) {
   const skyUp = !under && !!this.shade?.skyOn(!!this.flyer?.on || !!this.follow);
   if (skyUp && this.shade) this.shade.setReach(this.gen ? this.gen.radius * 32 + 16 : 160);
   this.skyUp = skyUp;
-  const bg = under ? w.deep : skyUp || this.floating ? null : w.sky;
+  const bg = under ? w.under.color : skyUp || this.floating ? null : w.sky;
   if (bg ? !(this.scene.background instanceof THREE.Color) || !this.scene.background.equals(bg) : this.scene.background !== null) { this.scene.background = bg ? bg.clone() : null; this.dirty = true; }
   const fog = under ? w.under : skyUp ? this.shade!.haze : null;
   if (this.scene.fog !== fog) { this.scene.fog = fog; this.dirty = true; }

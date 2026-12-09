@@ -1,0 +1,24 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T22:00:00Z",
+  "added": [
+    {
+      "words": "One live graph of every chat's tokens: each chat is a line in its colour on one clock, each bump a step (a bright ring when it thought first), its emoji and total at the line's end and every chat's total at the top; it refreshes every 15 s",
+      "where": "[data-token-graph]",
+      "in": "Builder → C-Panel → Usage (the chart icon) → Live: every chat's tokens, step by step",
+      "open": ["agents"]
+    },
+    {
+      "words": "Hover a bump on the live graph: it names the step (what the chat did, and whether it thought first), its tokens, its turn (your message or a wake) with the turn's tokens, and the chat's total",
+      "where": "[data-token-graph]",
+      "in": "Builder → C-Panel → Usage → the live graph",
+      "open": ["agents"]
+    },
+    {
+      "words": "Each chat pane's info line carries its own token line, in one of six looks you pick from the round; press it for the live graph",
+      "where": "[data-token-line-pane]",
+      "in": "Builder → C-Panel → each chat pane's info line",
+      "open": ["agents"]
+    }
+  ]
+}

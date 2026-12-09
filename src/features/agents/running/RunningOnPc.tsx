@@ -18,6 +18,15 @@
  *   · a chat the lanes board knows shows its emoji, code word and its coordinator's colour; any other, its own name;
  *   · Stop asks the Helper to stop that one program now (POST /lanes/chats/stop): the Helper checks the number is
  *     still a Claude Code program or a `next` server first. A busy chat asks once more before it stops;
+ *   · 🛑 RUNSTOP (J, 9 Dec): working chats first, then idle ones, then finished ones, most recent first in each; Stop
+ *     is one press and the row goes at once (the Helper kills the tree); a working chat or a coordinator keeps a greyed
+ *     Stop ("working: stop it from its chat"); "Stop all idle" at the top says what it frees; the list reads every 4 s
+ *     while open, and an old Helper's old list says how old it is instead of passing it off as now;
+ *   · 🖥 PROCVIEW (J, 9 Dec: "all of these processes in the builder … assorting terminals to the chat thats running them
+ *     so i can stop ones that grow too big"): under each chat, every job it started (test server, build, Gradle, test
+ *     browser, shell), heaviest first, each with its memory, a bar against the heaviest row, and its own Stop, which
+ *     works under a working chat too (the chat keeps going). Past 1.5 GB a job is "big" (red) and the key turns amber.
+ *     Jobs whose chat is gone sit under "Left behind". One row kind for all of them (test servers included);
  *   · nothing here opens on its own: the list shows on J's press and shuts on the next;
  *   · the list is drawn on the page itself, under the key (a portal): the coordinator panel clips what hangs out of
  *     it, and the list is wider than the panel.
@@ -28,16 +37,19 @@ import { Cpu, X } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
 import { useLive } from "../feed";
 import {
-  GONE_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, STOPPED_WORDS, TITLE, childName, groupRunning, keyWords, mbWords, nameWords, readRunning, serverName, serverWords, stateWords, stopsWords,
-  type RunServer,
-  totalWords, underWords, watcherWords, worthALook, type RunningNow, type Who,
+  GONE_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, STOPPED_WORDS, TITLE, groupRunning, keyWords, mbWords, nameWords, readRunning, stopsWords,
+  type RunJob, BIG_WORDS, JOB_STOP_WORDS, LOOSE_WORDS, barShare, isBig, jobName, jobWords, namesWords,
+  totalWords, underWords, watcherWords, worthALook, guardWords, waitingWords, lastStopWords, type RunningNow, type Who,
+  idleToStop, keptWhy, keptWords, memNow, orderChats, rankOf, staleWords, stateNow, stopAllWords,
 } from "./running";
 
-const READ_EVERY_MS = 15_000;
+const READ_EVERY_MS = 15_000, READ_OPEN_MS = 4_000;
 const LIST_W = 440, EDGE_GAP = 8;
 type Place = { top: number; left: number; width: number; maxHeight: number; font: string };
 const AMBER = "#ffc46b", SOFT = "rgba(255,255,255,.72)", INK = "#f4f1fa";
 const STATE_TINT: Record<string, string> = { busy: "#35c8ff", idle: AMBER, waiting: "#ff8f8f" };
+const DONE_TINT = "rgba(255,255,255,.55)";
+const BIG = "#ff7b7b";
 
 type Can = "checking" | "yes" | "no-helper" | "old-helper";
 type Said = { words: string; bad: boolean };
@@ -58,6 +70,20 @@ async function stop(pid: number): Promise<Said> {
     return { words: b?.error || "the Helper did not stop it", bad: true };
   } catch { return { words: "the Helper did not answer", bad: true }; }
 }
+/** 🛑 RUNSTOP: every pid in one ask ({pids}); a Helper from before RUNSTOP refuses that, so then one ask each, together. */
+async function stopMany(pids: number[]): Promise<Record<number, Said>> {
+  try {
+    const r = await fetch(`${HELPER_ORIGIN}/lanes/chats/stop`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pids }) });
+    const b = (await r.json().catch(() => null)) as { ok?: boolean; results?: { pid: number | null; ok: boolean; gone?: boolean; error?: string }[] } | null;
+    if (r.ok && b?.ok && Array.isArray(b.results)) {
+      const out: Record<number, Said> = {};
+      for (const x of b.results) if (x.pid) out[x.pid] = x.ok ? { words: x.gone ? GONE_WORDS : STOPPED_WORDS, bad: false } : { words: x.error || "the Helper did not stop it", bad: true };
+      return out;
+    }
+  } catch { /* the one-at-a-time asks below say what went wrong */ }
+  const each = await Promise.all(pids.map(async (p) => [p, await stop(p)] as const));
+  return Object.fromEntries(each);
+}
 
 /**
  * `who`: a chat program's badge and colour from the lanes board, by its chat id. `look`: "head" is the manager bar's
@@ -68,8 +94,8 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
   const [now, setNow] = React.useState<RunningNow | null>(null);
   const [can, setCan] = React.useState<Can>("checking");
   const [open, setOpen] = React.useState(false);
-  const [armed, setArmed] = React.useState<number | null>(null);
-  const [busy, setBusy] = React.useState<number | null>(null);
+  /** 🛑 RUNSTOP: rows J stopped leave the list the moment he presses; one the Helper could not stop comes back, saying why. */
+  const [gone, setGone] = React.useState<Set<number>>(() => new Set());
   const [said, setSaid] = React.useState<Record<number, Said>>({});
   const [tick, setTick] = React.useState(() => Date.now());
   const keyRef = React.useRef<HTMLButtonElement | null>(null);
@@ -100,59 +126,75 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
     if (!r) { setCan("old-helper"); return; }
     setCan("yes"); setNow(r);
     /* A stopped row stays, saying so, until the watch's next write leaves it out. */
-    setSaid((s) => Object.fromEntries(Object.entries(s).filter(([p]) => [...r.chats, ...r.servers].some((x) => String(x.pid) === p))));
+    const all = [...r.chats, ...r.servers, ...r.jobs];
+    setSaid((s) => Object.fromEntries(Object.entries(s).filter(([p]) => all.some((x) => String(x.pid) === p))));
+    setGone((g) => (g.size ? new Set([...g].filter((p) => all.some((x) => x.pid === p))) : g));
   }, [helper]);
 
   React.useEffect(() => {
     void readNow();
-    const t = setInterval(() => { if (document.visibilityState !== "hidden") void readNow(); }, READ_EVERY_MS);
+    const t = setInterval(() => { if (document.visibilityState !== "hidden") void readNow(); }, open ? READ_OPEN_MS : READ_EVERY_MS);
     return () => clearInterval(t);
-  }, [readNow]);
+  }, [readNow, open]);
 
-  const press = async (pid: number, sure: boolean) => {
-    if (!sure && armed !== pid) { setArmed(pid); return; }
-    setArmed(null); setBusy(pid);
-    const s = await stop(pid);
-    setBusy(null);
-    setSaid((m) => ({ ...m, [pid]: s }));
+  const press = async (pids: number[]) => {
+    if (!pids.length) return;
+    setGone((g) => new Set([...g, ...pids]));
+    const s = await stopMany(pids);
+    const back = pids.filter((p) => s[p]?.bad);
+    if (back.length) setGone((g) => new Set([...g].filter((p) => !back.includes(p))));
+    setSaid((m) => ({ ...m, ...s }));
     void readNow();
   };
 
   const known = can === "yes" && now ? now : null;
-  const grouped = known ? groupRunning(known) : null;
+  const shown = known ? { ...known, chats: known.chats.filter((c) => !gone.has(c.pid)), servers: known.servers.filter((x) => !gone.has(x.pid) && !(x.owner !== null && gone.has(x.owner))), jobs: known.jobs.filter((x) => !gone.has(x.pid) && !(x.owner !== null && gone.has(x.owner))) } : null;
+  const grouped = shown ? groupRunning(shown) : null;
+  const ordered = grouped ? orderChats(grouped.chats, who, tick) : [];
+  const idle = grouped ? idleToStop(grouped.chats, who) : { pids: [] as number[], mb: 0 };
+  const old = known ? staleWords(known) : "";
   const look2 = known ? worthALook(known) : false;
   const why = can === "no-helper" ? NO_HELPER_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
   const label = known ? `${TITLE}: ${totalWords(known)}` : `${TITLE}${why ? `: ${why}` : ""}`;
-  const count = known ? known.chats.length + known.servers.length : null;
-  const stopKey = (pid: number, sure: boolean, what: string) => {
-    const done = said[pid];
-    if (done && !done.bad) return <span data-running-said={pid} role="status" className="shrink-0 font-bold" style={{ fontSize: 11, color: "#3dffae" }}>{done.words}</span>;
-    const ask = armed === pid;
+  const count = shown ? shown.chats.length + shown.jobs.length : null;
+  /** The heaviest row on the list: every memory bar is measured against it. */
+  const most = grouped ? Math.max(0, ...grouped.chats.map((g) => g.mb), ...grouped.loose.map((j) => j.mb)) : 0;
+  const bar = (mb: number, tint: string) => priv ? null : (
+    <span aria-hidden data-running-bar={Math.round(barShare(mb, most) * 100)} className="block overflow-hidden rounded-full" style={{ height: 3, marginTop: 2, background: "rgba(255,255,255,.08)" }}>
+      <span className="block h-full rounded-full" style={{ width: `${barShare(mb, most) * 100}%`, background: tint }} />
+    </span>
+  );
+  /** One press stops it; `kept` greys it with the reason (a working chat or a coordinator: stop it from its chat). */
+  const stopKey = (pid: number, what: string, kept = "", tip = `Stop ${what} now. A chat stays in the sidebar and starts again when you type in it.`) => {
+    if (kept) return (
+      <button type="button" data-running-stop={pid} data-running-kept="1" disabled aria-disabled="true" title={kept} aria-label={`${what}: ${kept}`}
+        className="shrink-0 rounded-md font-black" style={{ padding: "2px 10px", fontSize: 11, color: "rgba(255,255,255,.4)", background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.16)", cursor: "not-allowed" }}>Stop</button>
+    );
     return (
-      <button type="button" data-running-stop={pid} data-armed={ask ? "1" : "0"} disabled={busy === pid} title={ask ? `It is working: press again to stop ${what} now` : `Stop ${what} now. A chat stays in the sidebar and starts again when you type in it.`}
-        aria-label={ask ? `Stop ${what}: press again, it is working` : `Stop ${what}`} onClick={() => void press(pid, sure)}
-        className="shrink-0 rounded-md font-black" style={{ padding: "2px 10px", fontSize: 11, color: ask ? "#04121c" : "#fff", background: ask ? AMBER : "rgba(255,90,90,.28)", border: `1px solid ${ask ? AMBER : "rgba(255,120,120,.6)"}`, opacity: busy === pid ? 0.5 : 1 }}>
-        {busy === pid ? "Stopping…" : ask ? "Working: stop?" : "Stop"}
-      </button>
+      <button type="button" data-running-stop={pid} data-running-kept="0" title={tip}
+        aria-label={`Stop ${what}`} onClick={() => void press([pid])}
+        className="shrink-0 rounded-md font-black" style={{ padding: "2px 10px", fontSize: 11, color: "#fff", background: "rgba(255,90,90,.28)", border: "1px solid rgba(255,120,120,.6)" }}>Stop</button>
     );
   };
 
-  /** One test server: under its chat (indented, small name) or, with no chat on the list, at the bottom as before. */
-  const serverRow = (s: RunServer, under: boolean) => {
-    const name = priv ? (under ? "test server" : "Test server") : under ? childName(s) : serverName(s), words = serverWords(s, 10, tick);
+  /** 🖥 PROCVIEW: one job (any kind): under its chat (indented, small name) or, with no chat on the list, under "Left behind". */
+  const jobRow = (j: RunJob, under: boolean) => {
+    const big = isBig(j), name = jobName(j, !under), what = namesWords(j.names);
     const Tag = under ? "div" : "li";
     return (
-      <Tag key={s.pid} data-running-row="server" data-running-pid={s.pid} data-running-orphan={s.orphan ? "1" : "0"} data-running-under-chat={under ? "1" : "0"} data-running-parts={s.parts} className="flex items-start gap-2" style={under ? { paddingLeft: 18 } : undefined}>
-        <span aria-hidden className="mt-1 inline-block size-2 shrink-0 rounded-sm" style={{ background: s.orphan ? AMBER : s.inUse ? "#3dffae" : "rgba(255,255,255,.3)" }} />
+      <Tag key={j.pid} data-running-row="job" data-running-kind={j.kind} data-running-pid={j.pid} data-running-orphan={j.orphan ? "1" : "0"} data-running-under-chat={under ? "1" : "0"} data-running-parts={j.parts} data-running-big={big ? "1" : "0"} className="flex items-start gap-2" style={under ? { paddingLeft: 18 } : undefined}>
+        <span aria-hidden className="mt-1 inline-block size-2 shrink-0 rounded-sm" style={{ background: big ? BIG : j.orphan ? AMBER : j.inUse ? "#3dffae" : "rgba(255,255,255,.3)" }} />
         <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: under ? 11.5 : 12, lineHeight: 1.35 }}>
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
             <b data-running-name="" style={{ color: under ? SOFT : "#fff", fontWeight: under ? 600 : 700 }}>{name}</b>
-            <span data-running-state="" className="min-w-0" style={{ color: s.orphan || (s.stopsAt !== null && !s.inUse) ? AMBER : SOFT }}>{words}</span>
-            {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }} title={s.parts > 1 ? `${s.parts} programs together` : undefined}>{mbWords(s.mb)}</span>}
+            <span data-running-state="" className="min-w-0" style={{ color: j.orphan || (j.stopsAt !== null && !j.inUse) ? AMBER : SOFT }}>{jobWords(j, tick)}</span>
+            {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: big ? BIG : SOFT, fontWeight: big ? 800 : 400 }} title={j.parts > 1 ? `${j.parts} programs together` : undefined}>{mbWords(j.mb)}{big ? ` · ${BIG_WORDS}` : ""}</span>}
           </span>
-          {said[s.pid]?.bad ? <span data-running-said={s.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[s.pid]?.words}</span> : null}
+          {what && !priv ? <span data-running-names="" style={{ fontSize: 10.5, color: "rgba(255,255,255,.5)" }}>{what}</span> : null}
+          {bar(j.mb, big ? BIG : "rgba(255,255,255,.35)")}
+          {said[j.pid]?.bad ? <span data-running-said={j.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[j.pid]?.words}</span> : null}
         </span>
-        {stopKey(s.pid, true, priv ? "this test server" : childName(s))}
+        {stopKey(j.pid, priv ? "this program" : jobName(j), "", JOB_STOP_WORDS)}
       </Tag>
     );
   };
@@ -173,35 +215,59 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
             <button type="button" data-running-close="" aria-label={`Close ${TITLE}`} className="ml-auto" style={{ color: SOFT }} onClick={() => setOpen(false)}><X className="size-3.5" /></button>
           </div>
           {why ? <p data-running-why="" className="m-0 px-3 py-2" style={{ fontSize: 12, color: SOFT }}>{why}</p> : null}
+          {old ? <p data-running-old="" role="status" className="m-0 px-3 py-1.5" style={{ fontSize: 11.5, lineHeight: 1.35, color: AMBER, borderBottom: "1px solid rgba(255,255,255,.12)" }}>{old}</p> : null}
+          {idle.pids.length ? (
+            <div className="flex px-3 py-1.5" style={{ borderBottom: "1px solid rgba(255,255,255,.12)" }}>
+              <button type="button" data-running-stop-all={idle.pids.length} data-running-stop-all-mb={Math.round(idle.mb)} onClick={() => void press(idle.pids)}
+                title="Stops every idle chat program at once. Working chats and coordinators are kept. Each chat stays in the sidebar and starts again when you type in it."
+                className="w-full rounded-md font-black" style={{ padding: "4px 10px", fontSize: 12, color: "#fff", background: "rgba(255,90,90,.34)", border: "1px solid rgba(255,120,120,.7)" }}>
+                {priv ? `Stop all ${idle.pids.length} idle` : stopAllWords(idle.pids.length, idle.mb)}
+              </button>
+            </div>
+          ) : null}
           {known ? (
             <ul className="m-0 flex list-none flex-col gap-1.5 overflow-y-auto px-3 py-2">
-              {grouped!.chats.map(({ chat: c, servers, mb }) => {
-                const w = who(c.chat), name = nameWords(c, w, priv), stops = stopsWords(c, tick), under = underWords(c.running);
+              {ordered.map(({ chat: c, jobs, mb }, i) => {
+                const w = who(c.chat), name = nameWords(c, w, priv), stops = known!.live || known!.stale ? "" : stopsWords(c, tick), under = jobs.length ? "" : underWords(c.running);
+                const kept = keptWhy(c, w), rank = rankOf(c, w), prev = ordered[i - 1], head = !prev || rankOf(prev.chat, who(prev.chat.chat)) !== rank;
                 return (
-                  <li key={c.pid} data-running-row="chat" data-running-pid={c.pid} data-running-status={c.status} data-running-known={w ? "1" : "0"} data-running-servers={servers.length} className="flex flex-col gap-1">
+                  <React.Fragment key={c.pid}>
+                  {head ? <li aria-hidden data-running-section={rank} style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: rank === 0 ? STATE_TINT.busy : rank === 1 ? AMBER : DONE_TINT, marginTop: i ? 4 : 0 }}>{rank === 0 ? "Working" : rank === 1 ? "Idle" : "Finished"}</li> : null}
+                  <li data-running-row="chat" data-running-pid={c.pid} data-running-status={c.status} data-running-rank={rank} data-running-kept={kept ?? ""} data-running-known={w ? "1" : "0"} data-running-servers={jobs.filter((j) => j.kind === "server").length} data-running-jobs={jobs.length} className="flex flex-col gap-1">
                     <span className="flex items-start gap-2">
                       <span aria-hidden data-running-colour={w?.colour ?? ""} className="mt-1 inline-block size-2.5 shrink-0 rounded-full" style={{ background: w?.colour ?? "rgba(255,255,255,.3)" }} />
                       <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: 12, lineHeight: 1.35 }}>
                         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                           <b data-running-name="" className="min-w-0 truncate" style={{ color: w?.colour ?? "#fff", maxWidth: "100%" }} title={priv ? undefined : c.name}>{name}</b>
-                          <span data-running-state="" className="shrink-0 font-bold" style={{ color: STATE_TINT[c.status] ?? SOFT }}>{stateWords(c)}</span>
-                          {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }} title={servers.length ? `the chat ${mbWords(c.mb)}, its test ${servers.length === 1 ? "server" : "servers"} ${mbWords(mb - c.mb)}` : undefined}>{mbWords(mb)}</span>}
+                          <span data-running-state="" className="shrink-0 font-bold" style={{ color: rank === 2 ? DONE_TINT : STATE_TINT[c.status] ?? SOFT }}>{stateNow(c, w)}</span>
+                          {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }} title={jobs.length ? `the chat ${mbWords(c.mb)}, what it started ${mbWords(mb - c.mb)}` : undefined}>{memNow(mb, w, c)}</span>}
                           {stops ? <span data-running-stops="" className="shrink-0" style={{ color: AMBER }}>{stops}</span> : null}
                         </span>
+                        {kept ? <span data-running-kept-words="" style={{ fontSize: 11, color: SOFT }}>{keptWords(kept)}</span> : null}
                         {under ? <span data-running-under="" style={{ fontSize: 11, color: SOFT }}>{under}</span> : null}
+                        {bar(mb, w?.colour ?? "rgba(255,255,255,.35)")}
                         {said[c.pid]?.bad ? <span data-running-said={c.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[c.pid]?.words}</span> : null}
                       </span>
-                      {stopKey(c.pid, c.status === "idle", name)}
+                      {stopKey(c.pid, name, keptWords(kept))}
                     </span>
-                    {servers.map((s) => serverRow(s, true))}
+                    {jobs.map((j) => jobRow(j, true))}
                   </li>
+                  </React.Fragment>
                 );
               })}
-              {grouped!.loose.map((s) => serverRow(s, false))}
+              {grouped!.loose.length ? <li aria-hidden data-running-section="loose" style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: AMBER, marginTop: 4 }}>{LOOSE_WORDS}</li> : null}
+              {grouped!.loose.map((j) => jobRow(j, false))}
               {count === 0 ? <li data-running-none="" style={{ fontSize: 12, color: SOFT }}>{totalWords(known)}</li> : null}
             </ul>
           ) : null}
-          {known ? <p data-running-watch={known.watcher} className="m-0 px-3 py-1.5" style={{ fontSize: 10.5, lineHeight: 1.35, color: known.watcher === "on" ? SOFT : AMBER, borderTop: "1px solid rgba(255,255,255,.12)" }}>{watcherWords(known)}</p> : null}
+          {known?.guard ? (
+            <div data-running-guard={known.guard.paused ? "low" : "ok"} className="m-0 flex flex-col gap-0.5 px-3 py-1.5" style={{ fontSize: 11, lineHeight: 1.35, borderTop: "1px solid rgba(255,255,255,.12)" }}>
+              <span data-running-guard-mem="" style={{ color: known.guard.paused ? AMBER : SOFT, fontWeight: known.guard.paused ? 700 : 400 }}>{guardWords(known.guard)}</span>
+              {waitingWords(known.guard) ? <span data-running-guard-waiting={known.guard.waiting.length} style={{ color: AMBER }}>{waitingWords(known.guard)}</span> : null}
+              {!priv && lastStopWords(known.guard, tick) ? <span data-running-guard-stopped="" style={{ color: SOFT }}>{lastStopWords(known.guard, tick)}</span> : null}
+            </div>
+          ) : null}
+          {known && !old ? <p data-running-watch={known.watcher} className="m-0 px-3 py-1.5" style={{ fontSize: 10.5, lineHeight: 1.35, color: known.watcher === "on" || known.watcher === "rest" ? SOFT : AMBER, borderTop: "1px solid rgba(255,255,255,.12)" }}>{watcherWords(known)}</p> : null}
         </div>, document.body,
       ) : null}
     </span>

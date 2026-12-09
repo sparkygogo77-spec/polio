@@ -125,5 +125,21 @@ export function newsOf(row: NewsRow, need: NeedIn, steps: NewsStep[], opts: { ma
   return out;
 }
 
+/*
+ * 🪧 PANESTATUS (J, 7 Dec 2026: "CLAUDE DESKTOP HAS ONE AND EXPANDS ON HOVER IT NEEDS BE THAT ONE"; "put a proper one
+ * next to the name of the chat on the right side"): the ONE status sentence on a pane's head. What J must do first
+ * (its question, pictures, a reply, its report), else its newest real step, else its job, else its state in words.
+ * One line on the head; the whole sentence on hover.
+ */
+export interface StatusRow extends NewsRow { note?: string }
+const STATE_SENTENCE: Record<string, string> = { work: "Working", need: "Waits on you", done: "Finished", park: "Parked", rest: "Idle, waiting for its next turn" };
+export function statusSentence(row: StatusRow, need: NeedIn, steps: NewsStep[], opts: { quiet?: (text: string) => boolean; plain?: (text: string) => string } = {}): NewsItem {
+  const first = newsOf(row, need, steps, { ...opts, max: 1 })[0];
+  if (first) return first;
+  const job = firstLine(opts.plain ? opts.plain(row.note ?? "") : row.note);
+  if (job && !(opts.quiet ?? (() => false))(job)) return { kind: "edit", words: clip(job, 400) };
+  return { kind: row.state === "done" ? "done" : row.state === "need" ? "ask" : "edit", words: STATE_SENTENCE[row.state] ?? "No news yet" };
+}
+
 /** How long one pass of the news takes: about 7 characters a second, never under 8 s. */
 export const newsSeconds = (items: NewsItem[]): number => Math.max(8, Math.round(items.reduce((a, i) => a + i.words.length + 4, 0) / 7));

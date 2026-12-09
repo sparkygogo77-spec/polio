@@ -6,7 +6,7 @@ import { useActions } from "@/core/actions";
 import { play } from "@/core/audio/engine";
 import { isTypingTarget } from "@/core/lib/env";
 import type { ContextTarget, MenuEntry } from "@/core/types";
-import { MenuEntries, menuContentClass, type MenuPrimitives } from "@/core/ui/menu-entries";
+import { MenuEntries, wheelContentClass, type MenuPrimitives } from "@/core/ui/menu-entries";
 import { getCtxData } from "./ctx";
 
 const prims: MenuPrimitives = {
@@ -19,6 +19,7 @@ const prims: MenuPrimitives = {
   SubTrigger: D.SubTrigger,
   SubContent: D.SubContent,
   Portal: D.Portal,
+  wheel: true,
 };
 
 function collectStack(start: EventTarget | null, x: number, y: number): ContextTarget[] {
@@ -84,8 +85,14 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
         }
       }
       for (const c of registry.contextMenus.get("*") ?? []) list.push(...c.items(primary, ctx));
+      const shown = tidy(list);
+      /* A bare spot belongs to the page's own menu where it has one (the Builder's wheel): it takes the event, with these entries. */
+      if (stack.length === 0 && !window.dispatchEvent(new CustomEvent("polio:rightmenu", { cancelable: true, detail: { x, y, entries: shown, target: primary, ctx } }))) {
+        setOpen(false);
+        return;
+      }
       setTarget(primary);
-      setEntries(tidy(list));
+      setEntries(shown);
       setPos({ x, y });
       setOpen(true);
       play("open");
@@ -109,7 +116,7 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
           <span aria-hidden tabIndex={-1} style={{ position: "fixed", left: pos.x, top: pos.y, width: 0, height: 0, pointerEvents: "none" }} />
         </D.Trigger>
         <D.Portal>
-          <D.Content side="right" align="start" sideOffset={2} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={(e) => e.preventDefault()}>
+          <D.Content side="right" align="start" sideOffset={2} collisionPadding={8} data-rightmenu="" className={wheelContentClass} onCloseAutoFocus={(e) => e.preventDefault()}>
             {target ? <MenuEntries entries={entries} target={target} ctx={ctx} M={prims} /> : null}
           </D.Content>
         </D.Portal>

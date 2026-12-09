@@ -100,7 +100,8 @@ export function FeedBox({ lines, open, ask, maxHeight = 220, onOpen, tail, worki
   const lastYou = [...lines].reverse().find((l) => l.kind === "you");
   const start = lastYou?.at ?? lines[0]?.at;
   const end = working ? Math.max(tick, lines[lines.length - 1]?.at ?? 0) : lines[lines.length - 1]?.at;
-  const clockWords = start && end && end >= start ? turnClock(end - start) : "";
+  /* 🪧 PANESTATUS item 3 (J, 7 Dec: "time elapsed is meant for the turn its currently running, these arent running"): only while a turn runs. */
+  const clockWords = working && start && end && end >= start ? turnClock(end - start) : "";
   /* A newest line that arrives after the first paint is "fresh": it types in. */
   const seen = React.useRef<string | null>(null);
   const newestKey = lines[lines.length - 1]?.key ?? null;

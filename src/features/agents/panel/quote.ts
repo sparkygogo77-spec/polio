@@ -8,8 +8,9 @@
  *   · Send makes one message per chat, its quotes in the order J made them: `> quote` then the comment.
  */
 import { create } from "zustand";
+import type { LinePic } from "../park/park";
 
-export interface Quote { id: string; chat: string; name: string; quote: string; note: string }
+export interface Quote { id: string; chat: string; name: string; quote: string; note: string; pics?: LinePic[] }
 export const DRAFT_KEY = "polio.agents.quoteDraft";
 
 const read = (): Quote[] => {
@@ -32,6 +33,7 @@ export function addQuote(chat: string, name: string, quote: string): Quote | nul
   return q;
 }
 export const setNote = (id: string, note: string) => set(useQuotes.getState().items.map((q) => (q.id === id ? { ...q, note } : q)));
+export const setPics = (id: string, pics: LinePic[]) => set(useQuotes.getState().items.map((q) => (q.id === id ? { ...q, pics } : q)));
 export const dropQuote = (id: string) => set(useQuotes.getState().items.filter((q) => q.id !== id));
 export const clearQuotes = () => set([]);
 /** Read again from this browser (a reload, or another tab). */
@@ -51,7 +53,7 @@ export function messagesOf(items: Quote[]): { chat: string; name: string; text: 
   return [...by.values()].map((m) => ({ chat: m.chat, name: m.name, text: m.parts.join("\n\n"), ids: m.ids }));
 }
 
-export type SendOne = (chat: string, text: string) => Promise<{ ok: true } | { ok: false; says: string; status?: number }>;
+export type SendOne = (chat: string, text: string, pics?: LinePic[]) => Promise<{ ok: true } | { ok: false; says: string; status?: number }>;
 /**
  * Send the draft: one message per chat. What went is taken off the draft; what failed stays, with why.
  * Returns the words to show.
@@ -62,7 +64,7 @@ export async function sendQuotes(send: SendOne, onRefused?: () => void): Promise
   useQuotes.setState({ busy: true, says: "" });
   const gone = new Set<string>(); const fails: string[] = []; const sent: string[] = [];
   for (const m of messagesOf(items)) {
-    const r = await send(m.chat, m.text);
+    const r = await send(m.chat, m.text, items.filter((q) => m.ids.includes(q.id)).flatMap((q) => q.pics ?? []));
     if (r.ok) { m.ids.forEach((id) => gone.add(id)); sent.push(m.name); continue; }
     if (r.status === 401) onRefused?.();
     fails.push(`${m.name}: ${r.status === 401 ? "not sent, this browser is not paired with your PC. Press Pair at the top of the panel." : r.says}`);

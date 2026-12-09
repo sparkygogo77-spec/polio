@@ -10,6 +10,7 @@
  * with one press to start each, until their studios exist. A press on a model opens it in the Model view.
  */
 import * as React from "react";
+import { useDraft } from "@/features/agents/park/promptPictures";
 import { ArrowLeft, Box, Check, Clapperboard, Lamp, MessageCircleQuestion, Mountain, Play, Plus, Trash2, Undo2 } from "lucide-react";
 import { scrap, unscrap, useScrapped } from "./scrap";
 import { DeleteQuestion } from "@/features/agents/inbox/DeleteQuestion";
@@ -24,6 +25,8 @@ import { colourOf } from "@/features/agents/coordpanel/files/folders";
 import { setCycle } from "@/features/models/CycleBar";
 import { ask } from "@/features/home/kinds";
 import { leaveHome } from "@/features/home/store";
+import { useSandbox } from "@/features/creatures/sandbox";
+import { openWideInSandbox } from "./pane/panels";
 import { readLanes, useLive } from "@/features/agents/feed";
 import { post } from "@/features/agents/panel/MessageVoid";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -38,6 +41,8 @@ import { AnimMap } from "@/features/animmap/AnimMap";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
 import mobTable from "@/data/mobset.json";
+/* 🐂 CONSTRUCTLAB: a construct page (Lanterns → Red ring → Rage Bull), loaded when opened. */
+const ConstructLab = React.lazy(() => import("@/features/constructlab/ConstructLab"));
 import { CARD_PX, poseTile } from "@/features/models/poseTile";
 import { CardPlayer, hoverCard, leaveCard, playOnCard, stopCard, useCardPlay } from "./CardPlayer";
 import { PolishBar } from "./polish/PolishBar";
@@ -407,7 +412,7 @@ function AskRow({ q, look, tint, base, open, onFlip }: { q: AskedQ & Partial<Dec
   const multi = q.multi !== false;
   const keys = options.map((o) => o.key);
   const [picks, setPicks] = React.useState<string[]>([]);
-  const [own, setOwn] = React.useState("");
+  const [own, setOwn] = useDraft(`modq:${q.id}`);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
   const pick = (k: string) => setPicks((p) => (multi ? togglePick(p, k) : p[0] === k ? [] : [k]));
@@ -517,6 +522,10 @@ export function ModPage() {
   const look = useLook();
   const pick = useKindPick();
   const shownModels = React.useMemo(() => notScrapped(lib.models, scrapped), [lib, scrapped]);
+  const [lab, setLab] = React.useState<string | null>(null);
+  /* 🧰 SANDPANELS (J, 9 Dec: "pulled up in the sandbox only instead of home"): with a sandbox open, the Rage Bull lab and the animation map open there, over it. */
+  const sandboxOpen = useSandbox((s) => !!s.view);
+  const toSandbox = (w: "bull" | "animmap") => { if (openWideInSandbox(w, sandboxOpen)) { leaveHome(); return true; } return false; };
   if (!mod) return null;
   const name = project?.name ?? "Lanterns";
   const tint = colourOf(`models:${mod}`);
@@ -538,11 +547,18 @@ export function ModPage() {
                 style={{ ...press, height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${s.id === section ? tint : EDGE}`, background: s.id === section ? `${tint}22` : "transparent", color: s.id === section ? INK : DIM, font: `700 13px ${SANS}` }}>{s.label}</button>
             ))}
             {/* 🔦 FPLAB: the first-person lab, where the lantern is held and its charge plays in 1st and 3rd person. */}
+            {/* 🐂 CONSTRUCTLAB: the Red ring's Rage Bull, every setting, its run from above and its ram on loop. */}
+            <button type="button" data-hub-constructlab="rage_bull" aria-pressed={lab === "rage_bull"} title={sandboxOpen ? "Opens over your sandbox, beside the creatures" : "Open a creature in the sandbox to have the lab there; until then it opens here"} onClick={() => { if (!lab && toSandbox("bull")) return; setLab(lab ? null : "rage_bull"); }} {...down}
+              style={{ ...press, display: "flex", alignItems: "center", height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${lab ? "#ff3b3b" : EDGE}`, background: lab ? "#ff3b3b22" : "transparent", color: lab ? INK : DIM, font: `700 13px ${SANS}` }}>🐂 Red ring · Rage Bull</button>
             <a data-hub-fplab="" href="/fplab" {...down} style={{ ...press, display: "flex", alignItems: "center", height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${EDGE}`, color: DIM, font: `700 13px ${SANS}`, textDecoration: "none" }}>🔦 First-person lab</a>
           </div>
         </div>
       </div>
-      {section === "models" ? (
+      {lab ? (
+        <React.Suspense fallback={<span style={{ color: DIM, font: `600 13px ${SANS}` }}>Opening the bull…</span>}>
+          <ConstructLab id={lab} onBack={() => setLab(null)} />
+        </React.Suspense>
+      ) : section === "models" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <style>{LOOK_CSS}</style>
         <LookBar>
@@ -565,7 +581,12 @@ export function ModPage() {
       ) : section === "animations" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {/* 🎞 ANIMMAP: the animation map from J's drawing (6 Dec), above the cards of every set. */}
-          <AnimMap tint={tint} />
+          {sandboxOpen ? (
+            <div data-animmap-in-sandbox="" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 12, border: `1px dashed ${EDGE}`, color: DIM, font: `600 13px ${SANS}` }}>
+              The animation map opens in your sandbox, over it, beside the creatures.
+              <button type="button" data-animmap-open-sandbox="" onClick={() => toSandbox("animmap")} {...down} style={{ ...press, height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${tint}`, background: `${tint}22`, color: INK, font: `700 12px ${SANS}` }}>Open it in the sandbox</button>
+            </div>
+          ) : <AnimMap tint={tint} />}
           <AnimGroups mod={mod} modName={name} lib={lib} tint={tint} />
         </div>
       ) : section === "feed" ? (
