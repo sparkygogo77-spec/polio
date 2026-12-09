@@ -42,7 +42,10 @@ const COLOUR: Record<string, string> = {
   brain_coral_block: "#c85aa0", tube_coral_block: "#3050d0", bubble_coral_block: "#a030a0", fire_coral_block: "#c03030", horn_coral_block: "#d0c030", prismarine: "#5aa8a0", sea_lantern: "#d8ecea", magma: "#8a3a10",
   coal_ore: "#5a5a5a", iron_ore: "#8a7a6a", copper_ore: "#7a7a6a", gold_ore: "#8a8a5a", redstone_ore: "#8a5a5a", lapis_ore: "#5a6a8a", diamond_ore: "#6a8a8a", emerald_ore: "#5a8a6a",
   deepslate_coal_ore: "#3d3d42", deepslate_iron_ore: "#5a5452", deepslate_copper_ore: "#555550", deepslate_gold_ore: "#5a5a42", deepslate_redstone_ore: "#5a3d3d", deepslate_lapis_ore: "#3d455a", deepslate_diamond_ore: "#455a5a",
-  dripstone_block: "#866b5b", pointed_dripstone: "#866b5b", glow_lichen: "#6a8a7a", amethyst_block: "#8a62c0", smooth_basalt: "#4a4a50", mud_bricks: "#8a6a52", packed_mud: "#8e6a4e",
+  dripstone_block: "#866b5b", pointed_dripstone: "#866b5b", glow_lichen: "#7fd8b0",
+  /* 🌊 DEEPSEA2: the deep dark sea's floor and its glowing blocks */
+  sculk: "#0c2a33", sculk_catalyst: "#3fd0d8", sculk_vein: "#0c2a33", blackstone: "#2c2830", basalt: "#4a4a52", bone_block: "#e2dbc0", red_wool: "#b02a24", dark_prismarine: "#2f5a4c",
+  shroomlight: "#f39a48", ochre_froglight: "#f5e09a", verdant_froglight: "#c8f0a8", pearlescent_froglight: "#f2d2ee", sea_pickle: "#a8e050", glowstone: "#f0d080", crying_obsidian: "#5a20a0", amethyst_block: "#8a62c0", smooth_basalt: "#4a4a50", mud_bricks: "#8a6a52", packed_mud: "#8e6a4e",
 };
 
 export function colourOf(name: string): string {

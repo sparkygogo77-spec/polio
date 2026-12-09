@@ -14,6 +14,7 @@ import { CROSS, WATER_TOP as TOP, dropChunk, plantMaterial, waterMaterial, wobbl
 import { placeWorld, type World } from "@/features/world/world";
 import { BLOCK_SHADED, GRASS_BLOCK, LOG_BOX, blockMaterial, flowerMaterial, leafMaterial } from "./mcLook";
 import { LOOK } from "./gameLook";
+import { GLOW } from "@/features/creatures/deepsea";
 /** 🌿 SHADELOOK: block names drawn as flowers (stem + coloured head) rather than grass tufts. */
 const FLOWER_NAME = /poppy|dandelion|cornflower|daisy|tulip|allium|orchid|bluet|lily_of|rose_bush|sunflower|lilac|peony/;
 
@@ -36,6 +37,10 @@ export class PlaceWorld {
   private flowerMat = flowerMaterial();
   /* 🖼 SHOWCASE: the ocean sandbox's own water (`genWorld.ts` WATER), not a darker copy */
   private waterMat = waterMaterial();
+  /* 🌊 DEEPSEA2 (J: "deep dark sea"): magma, lava, sea lanterns, froglights, sea pickles, glow lichen are drawn unlit, so
+     far down where the water is near black they are the light, seen through the murk (only made when a place has them) */
+  private glowMat: THREE.MeshBasicMaterial | null = null;
+  private glowPlantMat: THREE.MeshBasicMaterial | null = null;
 
   readonly mobs: Standins;
   /** 🌍 ONEWORLD: the one World this draws (the player and the creatures ask it). */
@@ -78,19 +83,19 @@ export class PlaceWorld {
     const p = this.place, g = new THREE.Group();
     g.name = `place_chunk_${ci}_${ck}`;
     const open = (i: number, j: number, k: number) => { const kd = p.kind(i, j, k); return kd !== "solid"; };
-    const solid: number[] = [], logs: number[] = [], flowers: number[] = [], leaves: number[] = [], plants: number[] = [], water: number[] = [], grassTops: number[] = [];
+    const glow: number[] = [], glowPlants: number[] = [], solid: number[] = [], logs: number[] = [], flowers: number[] = [], leaves: number[] = [], plants: number[] = [], water: number[] = [], grassTops: number[] = [];
     const i1 = Math.min(p.w, (ci + 1) * CH), k1 = Math.min(p.d, (ck + 1) * CH);
     for (let j = 0; j < p.h; j++) for (let k = ck * CH; k < k1; k++) for (let i = ci * CH; i < i1; i++) {
       const kd = p.kind(i, j, k);
       if (kd === "air") continue;
       const cell = [i, j, k];
-      if (kd === "plant") (FLOWER_NAME.test(p.name(i, j, k)) ? flowers : plants).push(...cell);
+      if (kd === "plant") (GLOW.test(p.name(i, j, k)) ? glowPlants : FLOWER_NAME.test(p.name(i, j, k)) ? flowers : plants).push(...cell);
       else if (kd === "water") { if (p.kind(i, j + 1, k) !== "water" && !(p.kind(i, j + 1, k) === "plant")) water.push(...cell); }
       else if (kd === "leaves") { if (open(i + 1, j, k) || open(i - 1, j, k) || open(i, j + 1, k) || open(i, j - 1, k) || open(i, j, k + 1) || open(i, j, k - 1)) leaves.push(...cell); }
       else {
         /* the place's bottom and outer walls stay closed (a cut, not a cliff of open faces): only faces inside count */
         const edge = (a: number, b: number, c: number) => a < 0 || c < 0 || a >= p.w || c >= p.d || b < 0 ? false : open(a, b, c);
-        if (edge(i + 1, j, k) || edge(i - 1, j, k) || edge(i, j + 1, k) || (j + 1 >= p.h) || edge(i, j - 1, k) || edge(i, j, k + 1) || edge(i, j, k - 1)) (p.name(i, j, k) === "minecraft:grass_block" && p.kind(i, j + 1, k) !== "solid" ? grassTops : /_(log|wood|stem)$/.test(p.name(i, j, k)) ? logs : solid).push(...cell);
+        if (edge(i + 1, j, k) || edge(i - 1, j, k) || edge(i, j + 1, k) || (j + 1 >= p.h) || edge(i, j - 1, k) || edge(i, j, k + 1) || edge(i, j, k - 1)) (p.name(i, j, k) === "minecraft:grass_block" && p.kind(i, j + 1, k) !== "solid" ? grassTops : /_(log|wood|stem)$/.test(p.name(i, j, k)) ? logs : GLOW.test(p.name(i, j, k)) ? glow : solid).push(...cell);
       }
     }
     const m = new THREE.Matrix4(), c = new THREE.Color();
@@ -123,6 +128,8 @@ export class PlaceWorld {
     make(BLOCK_SHADED, this.leafMat, leaves, "place_leaves", 0.5);
     make(CROSS, this.plantMat, plants, "place_plants", 0);
     make(CROSS, this.flowerMat, flowers, "place_flowers", 0);
+    if (glow.length) make(BLOCK_SHADED, (this.glowMat ??= new THREE.MeshBasicMaterial({ color: 0xffffff, map: this.blockMat.map, vertexColors: true, toneMapped: false, fog: false })), glow, "place_glow", 0.5);
+    if (glowPlants.length) make(CROSS, (this.glowPlantMat ??= new THREE.MeshBasicMaterial({ color: 0xffffff, map: this.plantMat.map, alphaTest: 0.5, side: THREE.DoubleSide, toneMapped: false, fog: false })), glowPlants, "place_glow_plants", 0);
     /* 🖼 SHOWCASE: water tops at the block's top, untinted (the block colour times the water's blue made it navy) */
     make(TOP, this.waterMat, water, "place_water", 1, false);
     this.built++;
@@ -142,7 +149,7 @@ export class PlaceWorld {
     for (const o of this.chunks) dropChunk(o);
     this.chunks = [];
     this.mobs.dispose();
-    this.blockMat.dispose(); this.leafMat.dispose(); this.plantMat.dispose(); this.flowerMat.dispose(); this.waterMat.dispose();
+    this.blockMat.dispose(); this.leafMat.dispose(); this.plantMat.dispose(); this.flowerMat.dispose(); this.waterMat.dispose(); this.glowMat?.dispose(); this.glowPlantMat?.dispose();
     this.group.removeFromParent();
   }
 }

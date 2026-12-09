@@ -22,7 +22,7 @@ export const MOBS: Record<string, string[]> = {
 };
 
 /* ---------- noise ---------- */
-function hash(seed: number, x: number, z: number, k = 0): number {
+export function hash(seed: number, x: number, z: number, k = 0): number {
   let h = (seed | 0) ^ Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263) ^ Math.imul(k | 0, 2147483647);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   h ^= h >>> 16;
@@ -44,13 +44,13 @@ export function perlin(seed: number, x: number, z: number): number {
   const a = grad2(seed, ix, iz, fx, fz), b = grad2(seed, ix + 1, iz, fx - 1, fz), c = grad2(seed, ix, iz + 1, fx, fz - 1), d = grad2(seed, ix + 1, iz + 1, fx - 1, fz - 1);
   return (a + (b - a) * u) + ((c + (d - c) * u) - (a + (b - a) * u)) * v;
 }
-function fbm(seed: number, x: number, z: number, scale: number, oct = 3): number {
+export function fbm(seed: number, x: number, z: number, scale: number, oct = 3): number {
   let s = 0, amp = 1, f = 1 / scale, norm = 0;
   for (let o = 0; o < oct; o++) { s += perlin(seed + o * 1013, x * f, z * f) * amp; norm += amp; amp *= 0.5; f *= 2; }
   return (s / norm) * 1.6;
 }
 /** 3D value noise for caves (smooth, 0…1). */
-function noise3(seed: number, x: number, y: number, z: number): number {
+export function noise3(seed: number, x: number, y: number, z: number): number {
   const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = fade(x - ix), fy = fade(y - iy), fz = fade(z - iz);
   const h = (a: number, b: number, c: number) => hash(seed + c * 7919, a, b, c);
   const l = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -101,7 +101,7 @@ export function heightAt(seed: number, x: number, z: number, k = climate(seed, x
 /* ---------- a world window ---------- */
 export type GenPlace = PlaceFile & { cells: Uint16Array; biomes: Biome[]; mobs: { kind: string; x: number; z: number; biome: string }[]; features: string[] };
 
-class Grid {
+export class Grid {
   pal: string[] = ["minecraft:air"]; ix = new Map<string, number>([["minecraft:air", 0]]);
   cells: Uint16Array;
   readonly w: number; readonly d: number; readonly h: number; readonly y0: number;
