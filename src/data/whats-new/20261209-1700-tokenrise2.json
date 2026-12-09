@@ -1,0 +1,32 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T17:00:00Z",
+  "added": [
+    {
+      "words": "The race reads each chat's memory every 3 seconds now (it was once a minute), counting the test server, shells and test browsers that chat started, so an icon grows the moment its chat gets heavy",
+      "where": "[data-token-rise]",
+      "in": "Builder → C-Panel → Usage (the chart icon) → Race, after Update Polio Helper",
+      "open": ["agents"]
+    },
+    {
+      "words": "A blue ring round each icon shows how much of your PC's CPU that chat is using now, and the top of the race names the chat heaviest on your PC",
+      "where": "[data-rise-legend]",
+      "in": "Builder → C-Panel → Usage → Race",
+      "open": ["agents"]
+    },
+    {
+      "words": "A chat's pane in the race splits its memory (the chat itself, its test server, its shells) and gives its CPU now, with how many seconds ago it was read",
+      "where": "[data-token-rise]",
+      "in": "Builder → C-Panel → Usage → Race (hover an icon)",
+      "open": ["agents"]
+    }
+  ],
+  "removed": [
+    {
+      "words": "Memory in the race read once a minute",
+      "where": "[data-token-rise]",
+      "in": "Builder → C-Panel → Usage → Race",
+      "open": ["agents"]
+    }
+  ]
+}

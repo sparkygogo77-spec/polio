@@ -10,45 +10,108 @@
  * it; a finished chat stays where it stopped. The icon's size is its memory on this PC (read every 5 s). A chat that spent
  * a lot in the last 10 minutes glows and is named at the top. Each coordinator's stretch is a band over the clock.
  * Hover an icon (or click to keep it) and its pane opens under it. "All" shows every chat; "One" shows one, ◀ ▶ swaps.
- * Numbers: riseMath.ts. Tokens: TOKENGRAPH's shared read (graph/useTokens.ts). Memory: the Helper's /lanes/chats.
+ * Numbers: riseMath.ts. Tokens: TOKENGRAPH's shared read (graph/useTokens.ts). Memory and CPU: the Helper's live
+ * /lanes/load every 3 s (📈 TOKENRISE2), or its once-a-minute /lanes/chats on a Helper not yet updated.
  */
 import * as React from "react";
 import { create } from "zustand";
 import { useTokenStore, useTokensLive } from "../agents/graph/useTokens";
 import { tok, type TokenChat } from "../agents/graph/tokenLay";
+import { HELPER_ORIGIN } from "../agents/context";
 import { readRunningNow } from "../agents/running/RunningOnPc";
-import { mbOfChat, type RunningNow } from "../agents/running/running";
+import type { RunningNow } from "../agents/running/running";
 import type { UsageChat } from "../agents/graphs/model";
-import { memWords, riseLay, spentLately, SPIKE_TOKENS, stepChat, totalOf, type RiseChat, type RiseView, type Stretch } from "./riseMath";
+import { cpuWords, heaviest, memWords, partsWords, ringFrac, riseLay, spentLately, SPIKE_TOKENS, stepChat, totalOf, type LoadPart, type RiseChat, type RiseView, type Stretch } from "./riseMath";
 
-const INK = "#ece6ff", MUTED = "#a99fc4", GRID = "rgba(190,170,255,0.14)", HOT = "#ff7a59";
-const GH = 300, BAND_H = 16, AXIS_H = 18, PANE_ROOM = 178, PANE_W = 260;
-const MEM_MS = 5_000, TICK_MS = 2_000;
+const INK = "#ece6ff", MUTED = "#a99fc4", GRID = "rgba(190,170,255,0.14)", HOT = "#ff7a59", CPU = "#5fe1ff";
+const GH = 300, BAND_H = 16, AXIS_H = 18, PANE_ROOM = 200, PANE_W = 260;
+/** 📈 TOKENRISE2: memory and CPU are read this often (the Helper shares one look for 2 s). */
+export const LOAD_MS = 3_000;
+const TICK_MS = 2_000;
 /** A chat with no usage row counts as working while its last step is this recent. */
 const QUIET_MS = 20 * 60_000;
 
-type Seed = { usage?: UsageChat[]; mb?: Record<string, number | null> };
+type Seed = { usage?: UsageChat[]; mb?: Record<string, number | null>; cpu?: Record<string, number | null> };
 const useRiseSeed = create<{ seed: Seed | null }>(() => ({ seed: null }));
 
-/** The memory read, shared, every 5 s while the race is on the page. */
-function useMemLive(): RunningNow | null {
-  const [got, setGot] = React.useState<RunningNow | null>(null);
+/** One chat's programs, summed: memory, the chat's own part, its jobs by kind, CPU. */
+type Agg = { mb: number; ownMb: number; parts: LoadPart[]; cpu: number | null };
+/** "live": the Helper's /lanes/load; "file": an older Helper's chats-now.json (memory only, about once a minute). */
+type Load = { from: "live" | "file"; at: number; by: Map<string, Agg> };
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+function aggLive(chats: unknown[]): Map<string, Agg> {
+  const by = new Map<string, Agg>();
+  for (const x of chats) {
+    const c = (x ?? {}) as { chat?: unknown; mb?: unknown; ownMb?: unknown; parts?: unknown; cpu?: unknown };
+    if (typeof c.chat !== "string" || !c.chat) continue;
+    const a = by.get(c.chat) ?? { mb: 0, ownMb: 0, parts: [], cpu: null };
+    a.mb += num(c.mb);
+    a.ownMb += num(c.ownMb);
+    if (typeof c.cpu === "number" && Number.isFinite(c.cpu)) a.cpu = (a.cpu ?? 0) + Math.max(0, c.cpu);
+    for (const y of Array.isArray(c.parts) ? c.parts : []) {
+      const p = (y ?? {}) as { kind?: unknown; n?: unknown; mb?: unknown };
+      if (typeof p.kind !== "string") continue;
+      const same = a.parts.find((q) => q.kind === p.kind);
+      if (same) { same.n += Math.max(1, num(p.n)); same.mb += num(p.mb); } else a.parts.push({ kind: p.kind.slice(0, 20), n: Math.max(1, num(p.n)), mb: num(p.mb) });
+    }
+    by.set(c.chat, a);
+  }
+  return by;
+}
+function aggFile(r: RunningNow): Map<string, Agg> {
+  const by = new Map<string, Agg>();
+  for (const c of r.chats) {
+    if (!c.chat) continue;
+    const a = by.get(c.chat) ?? { mb: 0, ownMb: 0, parts: [], cpu: null };
+    a.mb += c.mb;
+    a.ownMb += c.mb;
+    by.set(c.chat, a);
+  }
+  return by;
+}
+/** The live read; "old" when this Helper has no /lanes/load yet; null when no Helper answers. */
+async function readLoad(): Promise<Load | "old" | null> {
+  try {
+    const r = await fetch(`${HELPER_ORIGIN}/lanes/load`, { cache: "no-store" });
+    if (r.status === 404) return "old";
+    const j = (await r.json().catch(() => null)) as { ok?: unknown; at?: unknown; chats?: unknown } | null;
+    if (!j || j.ok !== true || !Array.isArray(j.chats)) return null;
+    return { from: "live", at: num(j.at) || Date.now(), by: aggLive(j.chats) };
+  } catch { return null; }
+}
+
+/** Memory and CPU per chat, every 3 s while the race is on the page and the tab is in front. */
+function useLoadLive(): Load | null {
+  const [got, setGot] = React.useState<Load | null>(null);
   React.useEffect(() => {
-    let live = true;
-    const read = () => { if (!document.hidden) void readRunningNow().then((r) => { if (live && r) setGot(r); }); };
-    read();
-    const t = window.setInterval(read, MEM_MS);
+    let live = true, old = false, busy = false;
+    const read = async () => {
+      if (document.hidden || busy) return;
+      busy = true;
+      try {
+        let l = old ? "old" as const : await readLoad();
+        if (l === "old") {
+          old = true;
+          const r = await readRunningNow();
+          l = r ? { from: "file", at: r.now, by: aggFile(r) } : null;
+        }
+        if (live && l) setGot(l);
+      } finally { busy = false; }
+    };
+    void read();
+    const t = window.setInterval(() => void read(), LOAD_MS);
     return () => { live = false; window.clearInterval(t); };
   }, []);
   return got;
 }
 
-function toRise(tc: TokenChat, u: UsageChat | undefined, mb: number | null, now: number): RiseChat {
+function toRise(tc: TokenChat, u: UsageChat | undefined, load: { mb: number | null; cpu: number | null; ownMb: number | null; parts: LoadPart[] }, now: number): RiseChat {
   const last = tc.steps.reduce((a, s) => Math.max(a, s.at), 0);
   return {
     id: tc.id, label: u ? (u.kind === "coordinator" && u.n !== null ? `C${u.n}` : u.code || u.name || "chat") : tc.id.slice(-6),
     emoji: u?.emoji || "💬", colour: u?.colour || "#b9a7ff", kind: u?.kind ?? "lane", runBy: u?.runBy ?? null,
-    live: u ? u.live : now - last < QUIET_MS, mb, steps: tc.steps.map((s) => ({ at: s.at, tokens: s.tokens })),
+    live: u ? u.live : now - last < QUIET_MS, ...load, steps: tc.steps.map((s) => ({ at: s.at, tokens: s.tokens })),
   };
 }
 
@@ -56,7 +119,7 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
   useTokensLive();
   const read = useTokenStore((s) => s.read);
   const seed = useRiseSeed((s) => s.seed);
-  const mem = useMemLive();
+  const load = useLoadLive();
   const box = React.useRef<HTMLDivElement>(null);
   const [w, setW] = React.useState(900);
   const [now, setNow] = React.useState(() => Date.now());
@@ -72,7 +135,10 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
   React.useEffect(() => {
     const el = box.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setW(Math.max(360, el.clientWidth)));
+    /* 📈 TOKENRISE2: the race is as wide as its box (it was 360 px at least, so beside the docked chat panel, where the
+       Usage page is about 330 px, it and its pane ran past the window's edge: J, 6 Dec, "overlapping layouts should be an
+       instant no no"). */
+    const ro = new ResizeObserver(() => setW(Math.max(200, el.clientWidth)));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -83,10 +149,12 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
     const byId = new Map(rows.map((u) => [u.id, u]));
     const tcs = read && read.ok ? read.chats.filter((c) => c.steps.length) : [];
     return tcs.map((tc) => {
-      const mb = seed?.mb && tc.id in seed.mb ? seed.mb[tc.id]! : mbOfChat(mem, tc.id);
-      return toRise(tc, byId.get(tc.id), mb, clock);
+      const lc = load?.by.get(tc.id) ?? null;
+      const mb = seed?.mb && tc.id in seed.mb ? seed.mb[tc.id]! : lc ? lc.mb : null;
+      const cpu = seed?.cpu && tc.id in seed.cpu ? seed.cpu[tc.id]! : lc ? lc.cpu : null;
+      return toRise(tc, byId.get(tc.id), { mb, cpu, ownMb: lc && mb === lc.mb ? lc.ownMb : null, parts: lc && mb === lc.mb ? lc.parts : [] }, clock);
     });
-  }, [read, rows, seed, mem, clock]);
+  }, [read, rows, seed, load, clock]);
   const stretches: Stretch[] = React.useMemo(() => rows.filter((u) => u.kind === "coordinator" && u.from).map((u) => ({
     id: u.id, label: u.n !== null ? `C${u.n}` : u.code || u.name, colour: u.colour || "#b9a7ff",
     from: Date.parse(u.from!), to: u.live || !u.to ? null : Date.parse(u.to),
@@ -100,6 +168,7 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
   const l = React.useMemo(() => riseLay(shown, stretches, w, GH, clock), [shown, stretches, w, clock]);
   const byId = new Map(all.map((c) => [c.id, c]));
   const spiking = all.filter((c) => spentLately(c, clock) >= SPIKE_TOKENS).sort((a, b) => spentLately(b, clock) - spentLately(a, clock));
+  const heavy = heaviest(all.filter((c) => c.live));
   const open = hover ?? pin;
   const oi = open ? l.icons.find((i) => i.id === open) : null;
   const oc = open ? byId.get(open) : null;
@@ -108,7 +177,7 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
 
   return (
     <div ref={box} data-token-rise="" data-rise-view-now={view} data-chats={shown.length} style={{ position: "relative", marginTop: 8, color: INK }}>
-      <div className="flex items-center" style={{ gap: 8, fontSize: 12, color: MUTED, marginBottom: 6, flexWrap: "wrap" }}>
+      <div data-rise-bar="" className="flex items-center" style={{ gap: 8, fontSize: 12, color: MUTED, marginBottom: 6, flexWrap: "wrap" }}>
         <button type="button" data-rise-view="all" aria-pressed={view === "all"} style={btn(view === "all")} onClick={() => setView("all")}>All at once</button>
         <button type="button" data-rise-view="one" aria-pressed={view === "one"} style={btn(view === "one")} onClick={() => { setView("one"); if (!one && pin) setOne(pin); }}>One chat</button>
         {view === "one" ? (
@@ -124,7 +193,14 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
             : "No chat is spiking (2M+ tokens in 10 min)"}
         </span>
       </div>
-      <div style={{ fontSize: 11, color: MUTED, marginBottom: 4 }}>Height is tokens · size is memory on this PC · a finished chat stays where it stopped · hover or click an icon for its pane</div>
+      <div data-rise-legend="" className="flex items-center" style={{ fontSize: 11, color: MUTED, marginBottom: 4, gap: 10, flexWrap: "wrap" }}>
+        <span>Height is tokens · size is memory on this PC · <span style={{ color: CPU }}>ring is CPU</span> · a finished chat stays where it stopped · hover or click an icon for its pane</span>
+        {heavy ? (
+          <span data-rise-heavy={heavy.id} data-rise-load-from={load?.from ?? ""} style={{ marginLeft: "auto" }}>
+            Heaviest on this PC now: <b style={{ color: INK }}>{heavy.emoji} {heavy.label} {memWords(heavy.mb)}</b>{heavy.cpu != null ? <> · <b style={{ color: CPU }}>{cpuWords(heavy.cpu).replace(" of this PC", " CPU")}</b></> : null}
+          </span>
+        ) : null}
+      </div>
       <div data-rise-stage="" style={{ position: "relative", height: top + GH + AXIS_H + PANE_ROOM }} onClick={(e) => { if (e.target === e.currentTarget) setPin(null); }}>
         <svg width={w} height={top + GH + AXIS_H} style={{ position: "absolute", left: 0, top: 0, overflow: "visible", pointerEvents: "none" }}>
           {l.bands.map((b) => (
@@ -149,9 +225,13 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
         </svg>
         {l.icons.map((i) => {
           const c = byId.get(i.id)!, hot = i.spike >= SPIKE_TOKENS;
+          /* 📈 TOKENRISE2: the CPU ring, 3 px outside the icon, lit round from the top by ringFrac (riseMath.ts). The
+             svg box is the icon's box grown 6 px each way (inset counts from inside the 2 px border). */
+          const ring = c.cpu != null && c.mb != null ? ringFrac(c.cpu) : null;
+          const R = i.r + 3, O = i.r + 6, C = 2 * Math.PI * R;
           return (
-            <button key={i.id} type="button" data-rise-icon={i.id} data-rise-total={i.total} data-rise-y={(GH - i.y).toFixed(1)} data-rise-r={i.r} data-rise-done={i.done ? "1" : "0"} data-rise-hot={hot ? "1" : "0"}
-              aria-label={`${c.label}: ${tok(i.total)} tokens, ${memWords(c.mb)}`} aria-pressed={pin === i.id}
+            <button key={i.id} type="button" data-rise-icon={i.id} data-rise-total={i.total} data-rise-y={(GH - i.y).toFixed(1)} data-rise-r={i.r} data-rise-done={i.done ? "1" : "0"} data-rise-hot={hot ? "1" : "0"} data-rise-cpu={c.cpu ?? ""}
+              aria-label={`${c.label}: ${tok(i.total)} tokens, ${memWords(c.mb)}${c.cpu != null ? `, CPU ${cpuWords(c.cpu)}` : ""}`} aria-pressed={pin === i.id}
               onMouseEnter={() => setHover(i.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(i.id)} onBlur={() => setHover(null)}
               onClick={() => setPin((p) => (p === i.id ? null : i.id))}
               style={{
@@ -162,17 +242,29 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
                 display: "grid", placeItems: "center", fontSize: Math.max(10, i.r * 0.95), lineHeight: 1, zIndex: open === i.id ? 3 : i.done ? 1 : 2,
               }}>
               <span aria-hidden>{c.emoji}</span>
+              {ring !== null ? (
+                <svg aria-hidden data-rise-ring={ring.toFixed(2)} width={O * 2} height={O * 2} style={{ position: "absolute", left: -8, top: -8, overflow: "visible", pointerEvents: "none" }}>
+                  <circle cx={O} cy={O} r={R} fill="none" stroke={CPU} strokeOpacity={0.16} strokeWidth={2.5} />
+                  <circle cx={O} cy={O} r={R} fill="none" stroke={CPU} strokeWidth={2.5} strokeLinecap={ring > 0.02 ? "round" : "butt"} strokeDasharray={`${(ring * C).toFixed(1)} ${C.toFixed(1)}`} transform={`rotate(-90 ${O} ${O})`} style={{ transition: "stroke-dasharray .8s" }} />
+                </svg>
+              ) : null}
             </button>
           );
         })}
         {oi && oc ? (
           <div data-rise-pane={oc.id} style={{
-            position: "absolute", zIndex: 5, width: PANE_W, top: top + oi.y + oi.r + 6, left: Math.max(0, Math.min(w - PANE_W, oi.x - PANE_W / 2)),
+            position: "absolute", zIndex: 5, width: Math.min(PANE_W, w), top: top + oi.y + oi.r + 6, left: Math.max(0, Math.min(w - Math.min(PANE_W, w), oi.x - Math.min(PANE_W, w) / 2)),
             padding: "9px 11px", borderRadius: 10, background: "rgba(14,6,30,0.96)", border: `1px solid ${oc.colour}`, boxShadow: `0 6px 22px rgba(0,0,0,.5)`, fontSize: 12, lineHeight: 1.45, pointerEvents: pin === oc.id ? "auto" : "none",
           }}>
             <div style={{ fontWeight: 800, fontSize: 13 }}>{oc.emoji} {oc.label} <span style={{ color: MUTED, fontWeight: 600 }}>· {oi.done ? "finished, stopped here" : "working"}</span></div>
             <div><span style={{ color: MUTED }}>Tokens</span> <b data-rise-pane-tokens="">{tok(oi.total)}</b> · <span style={{ color: oi.spike >= SPIKE_TOKENS ? HOT : MUTED }}>+{tok(oi.spike)} in the last 10 min</span></div>
             <div><span style={{ color: MUTED }}>Memory on this PC</span> <b data-rise-pane-mem="">{memWords(oc.mb)}</b></div>
+            {partsWords(oc.ownMb, oc.parts) ? <div data-rise-pane-parts="" style={{ color: MUTED, fontSize: 11 }}>{partsWords(oc.ownMb, oc.parts)}</div> : null}
+            {oc.mb != null ? (
+              <div><span style={{ color: MUTED }}>CPU now</span> <b data-rise-pane-cpu="" style={{ color: oc.cpu != null ? CPU : MUTED }}>{oc.cpu == null && load?.from === "file" ? "update the Polio Helper to see it" : cpuWords(oc.cpu)}</b>
+                {load && load.from === "live" ? <span data-rise-pane-fresh={Math.max(0, Math.round((now - load.at) / 1000))} style={{ color: MUTED }}> · read {Math.max(0, Math.round((now - load.at) / 1000))} s ago</span> : null}
+              </div>
+            ) : null}
             <div style={{ color: MUTED }}>{oc.steps.length} steps · {oc.kind === "coordinator" ? "coordinator" : oc.runBy ? `run by ${byId.get(oc.runBy)?.label ?? "its coordinator"}` : "lane"}{oc.steps.length ? ` · last step ${time(Math.max(...oc.steps.map((s) => s.at)))}` : ""}</div>
             {pin === oc.id ? <div style={{ color: MUTED, fontSize: 11, marginTop: 3 }}>Kept open: click the icon again or the empty graph to close.</div> : null}
           </div>

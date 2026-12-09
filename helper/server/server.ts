@@ -159,7 +159,7 @@ export async function startHelperServer(opts: {
   /** 🧹 SWEEP: `keep` has this Helper look every minute that the idle watch is running (main.ts sets it); the rest are a test's stand-ins. */
   chats?: { keep?: boolean; start?: Starter; stopper?: StopDeps };
   /** 🛡 PCGUARD: the Helper's own stopper and heavy-job line (helper/pcguard); /lanes/chats says it is on, /guard/* asks it. */
-  guard?: Pick<PcGuard, "check" | "view" | "queue">;
+  guard?: Pick<PcGuard, "check" | "view" | "queue"> & Partial<Pick<PcGuard, "load">>;
   /** The PC reader behind "Everything Claude is doing" (helper/pc/watch.ts); without it /api/pc/* says so. */
   pc?: PcReader;
   /** Which Helper this is (helper/install/version.ts); GET /health says it, so an old one shows. */
@@ -322,6 +322,14 @@ export async function startHelperServer(opts: {
           return send(res, r.ok ? 200 : r.status, r, cors);
         }
         return send(res, 405, { ok: false, error: path === "/guard" ? "GET" : "POST" }, cors);
+      }
+      /* 📈 TOKENRISE2: GET /lanes/load, each chat's memory and CPU now, for the Usage page's race (read-only; one read
+         serves every caller for 2 s; chat id, name, sums and kinds only, never a path or a command). */
+      if (path === "/lanes/load") {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" }); return res.end(); }
+        if (method !== "GET") return send(res, 405, { ok: false, error: "GET" }, cors);
+        if (!opts.guard?.load) return send(res, 404, { ok: false, error: "this helper has no PC guard" }, cors);
+        return void opts.guard.load().then((v) => send(res, v.ok ? 200 : 503, v.ok ? { ...v, chats: v.chats.map(({ pid: _pid, ...c }) => c) } : v, cors), (e: unknown) => send(res, 500, { ok: false, error: String((e as Error)?.message ?? e) }, cors));
       }
       if (path === "/lanes/chats" || path === "/lanes/chats/stop") {
         const stop = path.endsWith("/stop");

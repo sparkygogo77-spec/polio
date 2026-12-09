@@ -17,10 +17,11 @@
  */
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { freemem, homedir, totalmem } from "node:os";
+import { cpus, freemem, homedir, totalmem } from "node:os";
 import { dirname, join } from "node:path";
-import { DEFAULTS, HEAVY_KINDS, decide, freshMemo, type Config, type Job, type Label, type Memo, type Proc, type Session, type Snapshot, type Sock, type Stop } from "./decide.ts";
+import { DEFAULTS, HEAVY_KINDS, decide, freshMemo, isChatProgram, type Config, type Job, type Label, type Memo, type Proc, type Session, type Snapshot, type Sock, type Stop } from "./decide.ts";
 import { HeavyQueue, SLOTS_DEFAULT, type QueueView } from "./queue.ts";
+import { LiveLoad, chatTrees, type ChatTree, type LoadSample, type LoadView } from "./load.ts";
 
 export const BUSY_EVERY_MS = 30_000;
 export const QUIET_EVERY_MS = 90_000;
@@ -53,6 +54,10 @@ export type GuardDeps = {
   /** Timers: real ones in the Helper, a hand-driven one in the test. */
   later(fn: () => void, ms: number): { cancel(): void };
   close?(): void;
+  /** 📈 TOKENRISE2: the given programs now (memory, processor time), for GET /lanes/load; absent: no live read. */
+  sample?(pids: number[]): Promise<LoadSample[] | null>;
+  /** Logical processors, for CPU as a share of the whole PC. */
+  cores?: number;
 };
 
 export class PcGuard {
@@ -64,6 +69,9 @@ export class PcGuard {
   private startedAt = 0;
   private said = false;
   private readonly stopped: { at: string; why: string }[] = [];
+  /** The chat programs the last look saw (pids), so a live read knows a pid is still that chat. */
+  private chatPids = new Set<number>();
+  private readonly live: LiveLoad | null;
   lastLook = 0;
   readonly queue: HeavyQueue;
   readonly deps: GuardDeps;
@@ -81,6 +89,15 @@ export class PcGuard {
       outside: (granted) => this.jobs.filter((j) => j.kind !== "bash" && (j.kind !== "gradle" || j.inUse)
         && !granted.some((t) => t.pid !== null && (j.pids.includes(t.pid) || j.up.includes(t.pid)))).length,
     });
+    const sample = deps.sample;
+    this.live = sample ? new LiveLoad({ trees: () => this.trees(), sample: (p) => sample(p), clock: deps.clock, cores: deps.cores ?? 1 }) : null;
+  }
+
+  /** 📈 TOKENRISE2: each chat program (sessions read now) with the jobs the last look saw it own. */
+  trees(): ChatTree[] { return chatTrees(this.deps.sessions(), this.jobs, this.chatPids); }
+  /** 📈 TOKENRISE2: each chat's memory and CPU now (GET /lanes/load); read-only, shared for 2 s. */
+  load(): Promise<LoadView> {
+    return this.live ? this.live.read() : Promise.resolve({ ok: false as const, at: this.deps.clock(), error: "this Helper cannot read programs live" });
   }
 
   start() { if (this.timer || this.running) return; this.startedAt = this.deps.clock(); this.timer = this.deps.later(() => void this.look(), 0); }
@@ -107,6 +124,7 @@ export class PcGuard {
       const d = decide(snap, this.memo, { ...this.cfg, memFloorMb: floor });
       if (d.paused !== this.memo.paused) this.deps.log(d.paused ? `PAUSE heavy starts: ${this.free.freeMb} MB free, floor ${floor} MB` : `RESUME heavy starts: ${this.free.freeMb} MB free`);
       this.memo = d.memo;
+      this.chatPids = new Set(read.procs.filter(isChatProgram).map((p) => p.pid));
       const byPid = new Map(read.procs.map((p) => [p.pid, p]));
       for (const s of d.stops) {
         const job = d.jobs.find((j) => j.key === s.key)!;
@@ -199,6 +217,17 @@ const PS_LOOP = `
 $ErrorActionPreference = 'SilentlyContinue'
 $f = "${WQL}"
 while ($null -ne ($line = [Console]::In.ReadLine())) {
+  if ($line.StartsWith('load')) {
+    $ids = @($line.Substring(4).Split(',') | Where-Object { $_ -match '^\\s*\\d+\\s*$' } | ForEach-Object { [int]$_ })
+    $l = @()
+    if ($ids.Count) { $l = @(Get-Process -Id $ids | ForEach-Object {
+      $t = $_.TotalProcessorTime
+      @{ pid = [int]$_.Id; name = [string]$_.ProcessName; mb = [int]($_.WorkingSet64 / 1MB); cpuMs = [int64]$(if ($t) { $t.TotalMilliseconds } else { 0 }) }
+    }) }
+    [Console]::Out.WriteLine((@{ load = $l } | ConvertTo-Json -Depth 3 -Compress))
+    [Console]::Out.Flush()
+    continue
+  }
   $p = @(Get-CimInstance Win32_Process -Filter $f | ForEach-Object {
     $c = $_.CreationDate
     @{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; name = $_.Name; path = $_.ExecutablePath; cmd = $_.CommandLine;
@@ -230,17 +259,33 @@ export function windowsReader() {
     ps.on("error", () => { ps = null; });
   };
   const close = () => { ps?.stdin.end(); ps?.kill(); ps = null; };
+  /** One question to the PowerShell, one JSON line back (answers come in the order asked). */
+  const ask = (q: string) => new Promise<string | null>((ok) => {
+    if (!ps) open();
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const got = (s: string | null) => { clearTimeout(t); ok(s); };
+    t = setTimeout(() => { const i = waiting.indexOf(got); if (i >= 0) waiting.splice(i, 1); close(); ok(null); }, READ_WAIT_MS);
+    waiting.push(got);
+    try { ps!.stdin.write(q + "\r\n"); } catch { close(); }
+  });
   return {
     pid: () => ps?.pid ?? null,
     close,
+    /** 📈 TOKENRISE2: memory and processor time of the given programs now (gone ones left out). */
+    async load(pids: number[]): Promise<LoadSample[] | null> {
+      if (process.platform !== "win32") return null;
+      const ids = pids.filter((p) => Number.isInteger(p) && p > 0).slice(0, 400);
+      if (!ids.length) return [];
+      const line = await ask("load " + ids.join(","));
+      if (!line) return null;
+      try {
+        const w = JSON.parse(line) as { load?: LoadSample[] | LoadSample };
+        return list(w.load).filter((x) => x && Number.isInteger(x.pid)).map((x) => ({ pid: x.pid, name: String(x.name ?? ""), mb: Number(x.mb) || 0, cpuMs: Number(x.cpuMs) || 0 }));
+      } catch { return null; }
+    },
     async read(): Promise<{ procs: Proc[]; socks: Sock[]; freeCommitMb?: number } | null> {
       if (process.platform !== "win32") return null;
-      if (!ps) open();
-      const line = await new Promise<string | null>((ok) => {
-        const t = setTimeout(() => { const i = waiting.indexOf(ok); if (i >= 0) waiting.splice(i, 1); close(); ok(null); }, READ_WAIT_MS);
-        waiting.push((s) => { clearTimeout(t); ok(s); });
-        try { ps!.stdin.write("read\r\n"); } catch { close(); }
-      });
+      const line = await ask("read");
       if (!line) return null;
       try {
         const w = JSON.parse(line) as { procs?: Proc[] | Proc; socks?: Sock[] | Sock; freeCommitMb?: number };
@@ -307,6 +352,8 @@ export function realGuard(agentsDir: string): PcGuard {
     clock: Date.now,
     later: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return { cancel: () => clearTimeout(t) }; },
     close: () => reader.close(),
+    sample: (pids) => reader.load(pids),
+    cores: cpus().length || 1,
   });
 }
 
