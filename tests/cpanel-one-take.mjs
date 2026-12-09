@@ -30,7 +30,8 @@ check("its press opens that take only (onOpenOne with its key)", /onClick=\{\(e\
 check("no zoom-in magnifier on it", !/zoom-in/.test(thumb));
 const one = man.match(/onOpenOne: \(sl: Slide, key: string\) => \{[^]{0,400}?\n {4}\},/)?.[0] ?? "";
 check("the manager's one-take open shows the pressed key", /showInChat\(at, key\)/.test(one) && /showWordQuestion\(sl, key\)/.test(one) && !/showInChat\(at, null\)/.test(one), one.slice(0, 80));
-check("the round's line passes id and key through", /onOpenOne=\{\(id, key\) => \{[^}]*stack\.onOpenOne\(sl, key\)/.test(man));
+/* ❓ PANEQ (7 Dec): the boxes moved into the chat's pane (PaneAsks), which looks the slide up as of(id). */
+check("the round's line passes id and key through", /onOpenOne=\{\(id, key\) => \{[^}]*stack\.onOpenOne\(of\(id\), key\)/.test(man));
 
 const failed = results.filter((x) => !x).length;
 console.log(failed ? `\n${failed} of ${results.length} failed` : `\nall ${results.length} passed`);

@@ -83,7 +83,8 @@ const ss = [{ id: 'x', at: 5, code: 'WEB' }, { id: 'y', at: 9, code: 'MOON' }, {
 check('sort newest first', R.sortAsks(ss, 'recent').map((x) => x.id).join() === 'y,x,z');
 check('sort by chat, each chat newest first', R.sortAsks(ss, 'chat').map((x) => x.id).join() === 'y,z,x');
 const qs = src('src/features/agents/panel/QuestionStack.tsx');
-check('one live model at a time: only the middle option of the box pointed at or opened', qs.includes('pos === "mid" && live && x.take ? <LiveTake'));
+/* 🔠 QBOARD (1 Dec, claude/qboard): the live model left the box; each option is a line with one thumbnail. */
+check('no live model in the box, one thumbnail per option', !qs.includes('LiveTake') && qs.includes('data-qbox-thumb={x.key}'));
 check('no Open or Delete button in the stack', !/DeleteButton|Open ▸/.test(qs));
 
 // 8. Part 5: a press is followed once (never on a feed re-read); a Tweak reads as an answer naming the option.
