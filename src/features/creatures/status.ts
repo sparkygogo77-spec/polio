@@ -46,8 +46,17 @@ export function hitPart(s: Status, part: string, by = 4): number {
 export function deathClip(names: readonly string[]): string | null {
   return names.find((n) => /death|dies|dead|dying/i.test(n)) ?? null;
 }
-/** The fastest or slowest of its moves by their speeds. */
+/* 🐾 MOBWALK: its everyday gait, by the name the modelling lanes give it, best first (a croc walks on land rather than
+   belly-crawls; the kraken glides rather than jets; the megalodon swims rather than sleep-swims). */
+const GAITS = ["walk", "swim", "roam", "cruise", "glide", "crawl", "scuttle", "slither", "patrol", "trot"];
+/** The fastest of its moves by their speeds; calm, its everyday gait (else the slowest). */
 export function moveFor(moves: readonly string[], speed: Record<string, number>, fast: boolean): string | undefined {
   const s = [...moves].sort((a, b) => (speed[a] ?? 0) - (speed[b] ?? 0));
-  return fast ? s.at(-1) : s[0];
+  if (fast) return s.at(-1);
+  /* the plainest name first: mega_swim before mega_sleep_swim */
+  for (const g of GAITS) {
+    const m = s.filter((n) => new RegExp("(^|_)" + g + "$", "i").test(n)).sort((a, b) => a.split("_").length - b.split("_").length)[0];
+    if (m) return m;
+  }
+  return s[0];
 }

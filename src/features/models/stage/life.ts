@@ -6,7 +6,7 @@
 import { actAfter, auditFacts, factsOf, inPlaceTravel, isLimb, kindOf, pick, restFor, rng, sortClips, strideOf, turnTo, wanderTo, type ClipFacts } from "@/features/creatures/life";
 import * as THREE from "three";
 import { chargeOf, ChargePlayer } from "../float/charge";
-import { Bend, contactGap, footGap, type Foe, type Other } from "@/features/creatures/guest";
+import { Bend, bodyTall, contactGap, depthFor, footGap, keepUnder, surfaceGap, type Foe, type Other } from "@/features/creatures/guest";
 import { LegStand } from "@/features/creatures/legReach";
 import { Stitch } from "@/features/creatures/stitch";
 import { CONTACT, closeGap, contactOf, knockOf, makeFighter, massOf, reachNow, tipOf, windUpOf, type FightEvent } from "@/features/creatures/fight";
@@ -448,7 +448,7 @@ export function lifeMove(this: ModelStage, name?: string) {
   const L = this.life, w = this.world;
   if (!L || !w) return;
   if (this.status.dead) return;
-  const m = name ?? (fastMove(this.status.mood) ? moveFor(L.sort.moves, L.sort.speed, true) : L.r() < 0.7 ? [...L.sort.moves].sort((a, b) => (L.sort.speed[a] ?? 0) - (L.sort.speed[b] ?? 0))[0] : pick(L.r, L.sort.moves));
+  const m = name ?? (fastMove(this.status.mood) ? moveFor(L.sort.moves, L.sort.speed, true) : L.r() < 0.7 ? moveFor(L.sort.moves, L.sort.speed, false) : pick(L.r, L.sort.moves)); /* 🐾 MOBWALK: calm, its everyday gait */
   if (!m) { this.lifeRest(); return; }
   L.state = "move";
   L.speed = (L.sort.speed[m] ?? 1) * speedBy(this.status.mood);
@@ -462,7 +462,7 @@ export function lifeMove(this: ModelStage, name?: string) {
     let p = patrols.get(this); if (!p) { p = new Patrol(w.base.toArray(), this.mainR * this.sized, sh, L.r, ok); patrols.set(this, p); }
     for (let k = 0; k < p.stops.length; k++) { const s = p.next(); if (ok(s[0], s[1])) { L.target = s; break; } }
   }
-  if (L.target && !ok(L.target[0], L.target[1])) { const gen = this.gen; const wet = (sh?.habitat === "water" || w.water) && gen ? gen.nearestWater(L.target[0], L.target[1], 1.5) : null; L.target = wet && ok(wet[0], wet[1]) ? wet : [w.base.x, w.base.z]; }
+  if (L.target && !ok(L.target[0], L.target[1])) { const gen = this.gen; const wet = (sh?.habitat === "water" || w.water) && gen ? gen.nearestWater(L.target[0], L.target[1], mainNeed.call(this)) ?? gen.nearestWater(L.target[0], L.target[1], 1.5) : null; L.target = wet && ok(wet[0], wet[1]) ? wet : [w.base.x, w.base.z]; }
   this.setBase(m);
 }
 
@@ -532,8 +532,31 @@ function mainMay(this: ModelStage, x: number, z: number): boolean {
   if (!gen || !w || !L) return true;
   const sh = sheetOf(w.look.name || ""), habitat = sh?.habitat ?? (w.water ? "water" : null);
   if (!habitat) return true;
-  const top = gen.waterAt(x, z), depth = top === null ? 0 : top - gen.groundAt(x, z);
-  return mayBe(habitat, depth, 1, L.sort.moves.some((n) => SWIM.test(n)));
+  return mayBe(habitat, mainDepth.call(this, x, z), habitat === "water" ? mainNeed.call(this) : 1, L.sort.moves.some((n) => SWIM.test(n)));
+}
+/** 🐾 MOBWALK: the water's depth at a spot (0 on dry land). */
+function mainDepth(this: ModelStage, x: number, z: number): number {
+  const gen = this.gen, top = gen?.waterAt(x, z) ?? null;
+  return !gen || top === null ? 0 : top - gen.groundAt(x, z);
+}
+/** 🐾 MOBWALK: is the first model a creature of the water (its sheet, or the world it came in)? */
+function mainOfWater(this: ModelStage): boolean {
+  const w = this.world;
+  return !!w && (sheetOf(w.look.name || "")?.habitat === "water" || (!sheetOf(w.look.name || "") && w.water));
+}
+/** 🐾 MOBWALK: how tall the first model stands at rest at size 1 (measured once, the first time it is asked). */
+const restTall = new WeakMap<object, number>();
+/**
+ * 🐾 MOBWALK (J, 9 Dec, the kraken in a shallow lake: "kraken is big enough to be deep sea biome creature only it wouldnt
+ * come out here so shallow"): the water the first model needs to be in: its whole resting body under the top. It was 1
+ * block, so the 18-block kraken crawled into 6-deep water and stood 14 blocks out of it.
+ */
+export function mainNeed(this: ModelStage): number {
+  const w = this.world, root = this.root;
+  if (!w || !root) return 2;
+  let h = restTall.get(w.look);
+  if (h === undefined) { root.updateMatrixWorld(true); h = bodyTall(root, w.look, w.props) / Math.max(1e-6, this.sized); restTall.set(w.look, h); }
+  return depthFor(h * this.sized);
 }
 
 /** Each frame: the brain walks, turns and rests the creature; acts come on their own now and then; the layers play on top. */
@@ -560,7 +583,8 @@ export function stepLife(this: ModelStage, dt: number) {
       { const natural = (L.sort.speed[L.baseName] ?? 0) * this.sized * MOVE_TUNE.stride; if (natural > 0.01 && t > 0) L.base?.setEffectiveTimeScale(Math.max(0.15, Math.min(4, go / t / natural))); }
       const nx = p.x + Math.sin(L.heading) * go, nz = p.z + Math.cos(L.heading) * go;
       /* 🦖 BEHAVE: it never steps where it may not be (out of the water for a crab, into the sea for a land animal). */
-      if (mainMay.call(this, nx, nz) || !mainMay.call(this, p.x, p.z)) { p.x = nx; p.z = nz; L.travelled += go; } else this.lifeMove();
+      /* 🐾 MOBWALK: one of the water caught in water too shallow for it may only head out into deeper water. */
+      if (mainMay.call(this, nx, nz) || (!mainMay.call(this, p.x, p.z) && (!mainOfWater.call(this) || mainDepth.call(this, nx, nz) >= mainDepth.call(this, p.x, p.z)))) { p.x = nx; p.z = nz; L.travelled += go; } else this.lifeMove();
       if (L.floor && !this.fallMain) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
     }
   } else if (L.auto && !this.gen) { L.restLeft -= t; if (L.restLeft <= 0) this.lifeMove(); }
@@ -657,10 +681,10 @@ export function standMain(this: ModelStage) {
      middle of it, each foot bent onto its own ground (the lowest part no longer sets the height for the whole body). */
   if (floor) {
     this.mainLegs ??= new LegStand(root, w.props);
-    if (this.mainLegs.on) { const g = this.mainLegs.stand(root, ground); if (g !== null) { this.mainGap = Math.round(g * 100) / 100; return; } }
+    if (this.mainLegs.on) { const g = this.mainLegs.stand(root, ground); if (g !== null) { this.mainGap = Math.round(g * 100) / 100; mainUnder.call(this); return; } }
   }
   const gap = contactGap(root, w.look, w.props, ground);
-  if (gap === null) { this.mainGap = null; return; }
+  if (gap === null) { this.mainGap = null; mainUnder.call(this); return; }
   /* 👁 SIGHT (GROUNDUP's leftover: "a resting megalodon settles on it"): the view's own swimmer, resting in the sea,
      sinks onto the bed the way a resting guest fish does (its spot goes down by a share of the gap each frame). */
   if (!floor && w.water && L?.state === "rest" && gap > 0.02) w.base.y -= gap * 0.08;
@@ -669,6 +693,21 @@ export function standMain(this: ModelStage) {
   const d = floor ? -gap : Math.max(0, -gap);
   root.position.y += d; root.updateMatrixWorld(true);
   this.mainGap = Math.round((gap + d) * 100) / 100;
+  mainUnder.call(this);
+}
+/** 🐾 MOBWALK (tests): how far each model's highest part is under the water's top now (negative: out of it). */
+export function waterGaps(this: ModelStage): Record<string, number | null> {
+  const gen = this.gen, w = this.world, root = this.root, out: Record<string, number | null> = {};
+  if (gen && w && root) out.main = surfaceGap(root, w.look, w.props, (x, z) => gen.waterAt(x, z));
+  for (const g of this.guests) out[g.id] = g.waterGap();
+  return out;
+}
+/** 🐾 MOBWALK (J: "it needs to be in the water"): the first model, if it is of the water, posed now, held under the top. */
+function mainUnder(this: ModelStage) {
+  const gen = this.gen, w = this.world, root = this.root;
+  if (!gen || !w || !root || this.status.dead || !mainOfWater.call(this)) return;
+  root.updateMatrixWorld(true);
+  keepUnder(root, w.look, w.props, (x, z) => gen.waterAt(x, z), Math.min(0.5, this.mainR * this.sized * 0.05));
 }
 
 

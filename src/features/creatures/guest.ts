@@ -150,6 +150,26 @@ export function surfaceGap(root: THREE.Object3D, body: THREE.Object3D, skip: rea
   for (const b of partBoxes(root, body, skip)) { const top = water((b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2); if (top !== null) best = Math.min(best, top - b.max.y); }
   return best === Infinity ? null : best;
 }
+/** 🐾 MOBWALK: how tall its body stands as posed now (world blocks; 0 = nothing drawn). */
+export function bodyTall(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[]): number {
+  let lo = Infinity, hi = -Infinity;
+  for (const b of partBoxes(root, body, skip)) { lo = Math.min(lo, b.min.y); hi = Math.max(hi, b.max.y); }
+  return hi > lo ? hi - lo : 0;
+}
+/** 🐾 MOBWALK: the water a creature of the water needs where it lives: its whole body under the top (at least 2 blocks). */
+export const depthFor = (tall: number) => Math.max(2, tall + 0.5);
+/**
+ * 🐾 MOBWALK (J, 9 Dec, on the kraken in a shallow lake: "its disobeying the water level physics it needs to be in the
+ * water when its swimming and not as high as this"): a creature of the water is held under the water's top in every
+ * pose, resting or acting too, not only while it swims; where the water is too shallow for that it goes down into the
+ * bed rather than stand out of the sea. `keep`: how far under the top its highest part stays. Returns the drop (≤ 0).
+ */
+export function keepUnder(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], water: Ground, keep: number): number {
+  const s = surfaceGap(root, body, skip, water);
+  if (s === null || s >= keep) return 0;
+  liftFresh(root, s - keep);
+  return s - keep;
+}
 /**
  * 🦶 GROUNDUP: a long body made of many segments (a snake's `_seg_N` parts, siblings under one motion node) follows the
  * land: after the clip has posed it, each segment is raised or lowered by the land's rise under it (against the ground
@@ -491,6 +511,7 @@ export class Guest {
     g.restNow(1 + g.r() * 2);
     g.mixer.update(0);
     g.lift = -footGap(g.root, g.body, g.props);
+    g.measureTall();
     g.weigh();
     return g;
   }
@@ -517,8 +538,29 @@ export class Guest {
     return top === null || g === null ? 0 : top - g;
   }
   inWater(ground: (x: number, z: number) => number | null) { return this.depthAt(this.base.x, this.base.z, ground) > Math.max(1, Math.min(3, this.radius * 0.4)); }
-  /** How deep the water must be for it to swim there (a megalodon wants more than a fish). */
-  private get deepNeed() { return Math.max(2, Math.min(4, this.radius * 0.5)); }
+  /** How deep the water must be for it to swim there (a megalodon wants more than a fish). 🐾 MOBWALK: a creature of
+   *  the water wants its whole resting body under the top (the kraken stands 18 blocks: it was let into 4-deep water). */
+  private get deepNeed() { return this.water && this.restTall > 0 ? depthFor(this.restTall * this.size) : Math.max(2, Math.min(4, this.radius * 0.5)); }
+  /** 🐾 MOBWALK: the water it needs (the sandbox sets it out where the water is this deep). */
+  get needDepth() { return this.deepNeed; }
+  /** 🐾 MOBWALK: how tall it stands at rest at size 1 (measured when it loads; 0 = not measured). */
+  private restTall = 0;
+  /** 🐾 MOBWALK: measures how tall it stands at rest (the middle of its rests, each at its tallest), at size 1, once when
+   *  it loads (tests call it after building one by hand). A show of its arms taller than that (the kraken's slam) dips
+   *  into the bed where it must, never out of the water. The pose drawn next frame is its own again. */
+  measureTall() {
+    const m = new THREE.AnimationMixer(this.root), k = Math.max(1e-6, this.root.scale.y), hs: number[] = [];
+    for (const n of this.sort.rests) {
+      const c = this.inPlaceOf(n); if (!c) continue;
+      const a = m.clipAction(c).play(); let h = 0;
+      for (const f of [0, 0.25, 0.5, 0.75]) { m.setTime(c.duration * f); this.root.updateMatrixWorld(true); h = Math.max(h, bodyTall(this.root, this.body, this.props) / k); }
+      a.stop(); m.uncacheAction(c); hs.push(h);
+    }
+    m.uncacheRoot(this.root);
+    hs.sort((a, b) => a - b);
+    if (!hs.length) { this.root.updateMatrixWorld(true); hs.push(bodyTall(this.root, this.body, this.props) / k); }
+    this.restTall = hs[Math.floor(hs.length / 2)]!;
+  }
   /** A walker with no swim stays out of water deeper than its knees. */
   private get keepsDry() { return !this.water && !this.sort.moves.some((n) => SWIM.test(n)); }
 
@@ -790,7 +832,8 @@ export class Guest {
       const d = this.depthAt(s[0], s[1], this.groundFn);
       if (this.water ? d >= this.deepNeed : !this.keepsDry || d < 0.5) return s;
     }
-    return this.water ? this.wet?.nearest(this.base.x, this.base.z, this.deepNeed) ?? [this.base.x, this.base.z] : [this.base.x, this.base.z];
+    /* 🐾 MOBWALK: no water deep enough for all of it anywhere near: the deepest it finds will do (the bed takes the rest). */
+    return this.water ? this.wet?.nearest(this.base.x, this.base.z, this.deepNeed) ?? this.wet?.nearest(this.base.x, this.base.z, Math.max(2, Math.min(4, this.radius * 0.5))) ?? [this.base.x, this.base.z] : [this.base.x, this.base.z];
   }
 
   /** What it notices round it now: smaller ones to hunt, bigger hunters near, its own kind. */
@@ -1059,7 +1102,9 @@ export class Guest {
         if ((this.strideLeft -= go) <= 0) { this.strideLeft = (0.9 + 0.9 * this.radius) * MOVE_TUNE.stride; this.events.push({ kind: "step", from: this.id, at: [p.x, p.z], mass: this.mass, speed: this.cur }); }
         const nx = p.x + Math.sin(this.heading) * go, nz = p.z + Math.cos(this.heading) * go;
         /* A creature of the water never swims onto land: it turns back and picks somewhere else. */
-        if (this.wet && (this.water ? this.depthAt(nx, nz, ground) < this.deepNeed * 0.75 : this.keepsDry && this.depthAt(nx, nz, ground) > 0.5)) { if (!this.task) { const [x, z] = this.wanderSpot(); this.target = [x, z]; } }
+        /* 🐾 MOBWALK: one caught in water too shallow for it may still head out (no shallower) toward deeper water. */
+        const dn = this.wet && this.water ? this.depthAt(nx, nz, ground) : 0, deeper = this.water && dn >= this.depthAt(p.x, p.z, ground) - 1e-3;
+        if (this.wet && (this.water ? dn < this.deepNeed * 0.75 && !deeper : this.keepsDry && this.depthAt(nx, nz, ground) > 0.5)) { if (!this.task) { const [x, z] = this.wanderSpot(); this.target = [x, z]; } }
         else { p.x = nx; p.z = nz; this.travelled += go; }
         /* A walker that reaches the water swaps to its swim (and back on land). */
         if (!this.then && this.baseName && this.baseName !== this.pressed && !this.movesHere(ground).includes(this.baseName)) { const m = moveFor(this.movesHere(ground), this.sort.speed, fastMove(this.status.mood) || !!this.task); if (m) this.setBase(m); }
@@ -1110,6 +1155,7 @@ export class Guest {
     this.knit();
     const fresh = this.state !== "fall" && this.keepFeetUp(dt, ground);
     if (!fresh) this.root.updateMatrixWorld(true);
+    if (this.state !== "fall") this.underWater();
     /* 🦖 BEHAVE (J: "water being carried up over it as it comes out the water"): wet parts out of the water shed drops. */
     if (this.wet && this.root.parent) {
       this.drips ??= new Drips(Math.max(0.06, this.radius * 0.035));
@@ -1203,7 +1249,14 @@ export class Guest {
     this.stitch.undo();
     this.mixer.update(0);
     this.knit();
-    this.keepFeetUp(0, ground);
+    if (this.keepFeetUp(0, ground)) this.underWater(); else { this.root.updateMatrixWorld(true); this.underWater(); }
+  }
+  /** 🐾 MOBWALK (tests): how far its highest part is under the water's top now (negative: out of it; null: no water). */
+  waterGap(): number | null { return this.wet ? surfaceGap(this.root, this.body, this.props, this.wet.water) : null; }
+  /** 🐾 MOBWALK: a creature of the water, posed now, is held under the water's top (`keepUnder`). */
+  private underWater() {
+    if (!this.water || !this.wet || this.state === "dead") return;
+    this.dip += keepUnder(this.root, this.body, this.props, this.wet.water, Math.min(0.5, this.radius * 0.05));
   }
   /** 🦶 GROUNDUP (tests): its contact gap on the pose drawn now. */
   contact(ground: (x: number, z: number) => number | null) { return contactGap(this.root, this.body, this.props, ground); }
