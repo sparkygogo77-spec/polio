@@ -51,7 +51,7 @@ check("9. No rings or waves across the view while you play unless asked",
   cam.includes("const hide = playing && !this.playRings") && cam.includes('c.name === "sim_senses") c.visible = !hide') && cam.includes("this.ringGroup.visible = !hide"));
 check("10. Esc frees the mouse and the view holds still; Esc again or a press on the view takes it back",
   fly.includes('e.code === "Escape"') && fly.includes("if (this.cursor) this.takeMouse(); else this.freeMouse();") && fly.includes("if (this.cursor || !this.drag) return;") && fly.includes('"pointerlockchange"')
-  && /const press = [^]{0,900}?this\.cursor = false;/.test(fly));
+  && /const press = [^]{0,2000}?this\.cursor = false;/.test(fly)); // PLAYHAND and SAMEFEEL3 put the hand and charge presses first
 const bar = read("src/features/models/ViewBar.tsx");
 check("11. The view says which mode you are in, and the one key back to free cam",
   bar.includes("data-model-play-mode") && bar.includes("Mouse look") && bar.includes("Cursor free") && bar.includes("free cam") && bar.includes("data-model-play-fov") && bar.includes("data-model-play-rings"));

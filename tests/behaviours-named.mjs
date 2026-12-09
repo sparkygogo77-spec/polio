@@ -29,8 +29,13 @@ const sw = live.slice(live.indexOf("switch (n.featureId)"), live.indexOf("defaul
 const run = [...sw.matchAll(/case "([a-z0-9-]+)":/g)].map((m) => m[1]);
 const named = [...(/DESCRIBE_ONLY = new Set\(\[([^\]]*)\]\)/.exec(live)?.[1] ?? "").matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]);
 check("some are run and some are named", run.length >= 8 && named.length >= 5, `${run.length} run, ${named.length} named`);
-const dropped = tierB.filter((id) => !run.includes(id) && !named.includes(id));
-check("and none is dropped on the way to the preview", dropped.length === 0, dropped.length ? `dropped: ${dropped.join(", ")}` : `${tierB.length} accounted for`);
+/* Since the shelf audit (1e87d7ad, 9 Oct: "Page transitions is no longer called described-only while it runs"), a
+   behaviour may run as the site's own setting instead: a "format" fact (pages.transition → pageTransitionCss). */
+const facts = bare("src/features/studio/shelfFacts.ts");
+const site = tierB.filter((id) => new RegExp(`"${id}": \\{ kind: "format"`).test(facts));
+const motion = bare("src/features/studio/shelf/library/siteMotion.ts");
+const dropped = tierB.filter((id) => !run.includes(id) && !named.includes(id) && !site.includes(id));
+check("and none is dropped on the way to the preview (run, named, or run as the site's setting)", dropped.length === 0 && (!site.includes("page-transitions") || /export function pageTransitionCss\(/.test(motion)), dropped.length ? `dropped: ${dropped.join(", ")}` : `${tierB.length} accounted for${site.length ? `; as the site's setting: ${site.join(", ")}` : ""}`);
 const both = run.filter((id) => named.includes(id));
 check("none is both run and named", both.length === 0, both.join(", "));
 const stray = [...run, ...named].filter((id) => !tierB.includes(id));

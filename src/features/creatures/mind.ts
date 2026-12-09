@@ -123,7 +123,7 @@ export class Mind {
     const N = this.needs, f = (k: Need) => `${k === "tiredness" ? "tired" : k === "hunger" ? "hungry" : k === "fear" ? "afraid" : k === "curiosity" ? "curious" : "angry"} ${N[k].toFixed(2)}`;
     const by: Record<Action, Need> = { wander: "curiosity", explore: "curiosity", rest: "tiredness", sleep: "tiredness", look: N.fear > N.curiosity ? "fear" : "curiosity", hunt: N.hunger > N.aggression ? "hunger" : "aggression", eat: "hunger", flee: "fear", follow: "curiosity" };
     const sh = this.nature.sheet;
-    if (sh && a === "wander") return N.hunger > 0.45 && sh.food.length ? `${f("hunger")} → patrols for ${sh.food[0]}` : `patrols its ground`;
+    if (sh && a === "wander") return N.hunger > 0.45 && sh.food.length ? `${f("hunger")} → patrols for ${sh.food[0]}` : `${f("curiosity")} → patrols its ground`;
     if (sh && a === "sleep" && sh.patrol.nest) return `${f("tiredness")} → sleeps at its nest`;
     return a === "follow" ? `keeps with its kind → follow` : `${f(by[a])} → ${a}`;
   }

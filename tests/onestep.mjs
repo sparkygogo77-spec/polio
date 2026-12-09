@@ -115,7 +115,7 @@ check("1. One 10 s script (walk, sprint, sprint-jump, hard landing, swing) gives
   const kit = read("src/features/play/kit.ts"), stage = read("src/features/playtest/PlayStage.ts");
   const bob = P.bobView(0.4, 0.1);
   check("5. The sandbox bobs as Play does (bobView: full strength, tipping down) and both show the landing shake",
-    bob.rx < 0 && /bobView\(this\.motion\.walk, this\.motion\.bob\)/.test(kit) && !/p\.bob\.\w+ \* 0\.6/.test(kit) && /shakeView/.test(kit) && /bobView\(this\.bob\.walk/.test(stage) && /shakeView\(p\.time, p\.shakeNow\)/.test(stage),
+    bob.rx < 0 && /bobView\(this\.motion\.walk, this\.motion\.bob\)/.test(kit) && !/p\.bob\.\w+ \* 0\.6/.test(kit) && /shakeView/.test(kit) && /bobView\(this\.bob\.walk/.test(stage) && /shakeView\(p\.time, p\.shakeNow( \* comfortAmount\(\))?\)/.test(stage), // BUILDERBITS: the shake follows motion comfort
     `tip ${(bob.rx * 180 / Math.PI).toFixed(2)}°`);
 }
 

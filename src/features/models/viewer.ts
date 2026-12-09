@@ -23,10 +23,10 @@ import { type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
 import { PlaceWorld } from "./placeWorld";
-import { GameLook, LOOK, WIND, keepLook, type LookState, type SkyWhen } from "./gameLook";
+import { GameLook, LOOK, type LookState } from "./gameLook";
 import { Bend, Guest, HeadLook, contactGap, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
 import type { LegStand } from "@/features/creatures/legReach";
-import { Stitch, chainOpening, pairsOpening } from "@/features/creatures/stitch";
+import { Stitch } from "@/features/creatures/stitch";
 import { SHAKE_MODES, ringsOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
 import { TUNE, setTune, type SenseOverride, type Senses, type Tune } from "@/features/creatures/senses";
 import { type Shape } from "@/features/creatures/sensesBody";
@@ -107,19 +107,14 @@ export class ModelStage {
    * back in the ring draws a moment more (so its still settles) and then its loop stops until it comes to the front.
    * -1 awake; otherwise the time (performance.now) its loop stops at.
    */
-  private restLeft = -1;
+  restLeft = -1;
   wakeLoop: () => void = () => {};
-  rest(on: boolean) {
-    if (on) { if (this.restLeft < 0) this.restLeft = performance.now() + 900; return; }
-    if (this.restLeft < 0) return;
-    this.restLeft = -1;
-    this.wakeLoop();
-  }
+  rest(...a: Parameters<typeof life.rest>) { return life.rest.call(this, ...a); }
   get resting() { return this.restLeft >= 0; }
   private unwatch: () => void = () => {};
-  private pace: Pace;
+  pace: Pace;
   private lastDrawn = 0;
-  private counts = { ticks: 0, drawn: 0, woke: 0, warmed: 0 };
+  counts = { ticks: 0, drawn: 0, woke: 0, warmed: 0 };
   /** Everything in the model (flat ground too): how far the sun's shadows and the far plane must reach. */
   whole = { center: new THREE.Vector3(), radius: 1 };
   look: Look = "material";
@@ -203,31 +198,8 @@ export class ModelStage {
     this.renderer.domElement.setAttribute("data-model-canvas", "");
     host.appendChild(this.renderer.domElement);
 
-    /* Blender's viewport: a dark grey ground, studio light from the camera's side, soft fill. */
-    if (this.floating) this.renderer.setClearColor(0x000000, 0);
-    else this.scene.background = new THREE.Color(0x303030);
-    if (this.floating) {
-      /* One sky, light above and dark below, fills the model and shows in its reflections; Blender gets the same as its World. */
-      this.scene.environment = this.kit.env;
-      this.scene.environmentIntensity = 0.45;
-      this.light = this.kit.light;
-    } else {
-      this.scene.environment = this.kit.env;
-      this.scene.environmentIntensity = 0.35;
-      /* Kept low: a light grey part (Workbench's 0.8) under more than about 1.2 of light saturates to white. */
-      this.scene.add(new THREE.HemisphereLight(0xffffff, 0x303030, 0.4));
-    }
-    const rim = new THREE.DirectionalLight(0xffffff, 0.15);
-    rim.position.set(-4, 2, -3);
-    this.scene.add(rim);
-    this.suns.push({ light: rim, name: "rim" });
-    /* ⚙ ENGINE (J: "give me a sun too like the game out far that lights up every workspace"): the one sun, in the same
-       place in every view, with shadows. It is the main light now; the light that rode with the camera is a faint fill. */
-    this.sun.light.intensity = this.floating ? 1.5 : 1.1;
-    /* The game never leaves a face black: the under side of a block is half as bright as its top. A flat floor of light does that. */
-    if (this.floating) this.scene.add(new THREE.AmbientLight(0xdfe6ff, 0.3));
-    this.sun.addTo(this.scene);
-    this.suns.push({ light: this.sun.light, name: "sun" });
+    if (this.floating) this.light = this.kit.light;
+    this.lightUp(this.kit.env);
 
     this.grid = this.makeGrid(1);
     if (!this.floating) this.scene.add(this.grid);
@@ -355,7 +327,7 @@ export class ModelStage {
   makeGrid(...a: Parameters<typeof places.makeGrid>) { return places.makeGrid.call(this, ...a); }
   load(...a: Parameters<typeof look.load>) { return look.load.call(this, ...a); }
   setModel(...a: Parameters<typeof look.setModel>) { return look.setModel.call(this, ...a); }
-  private prepare(...a: Parameters<typeof look.prepare>) { return look.prepare.call(this, ...a); }
+  prepare(...a: Parameters<typeof look.prepare>) { return look.prepare.call(this, ...a); }
   setWorld(...a: Parameters<typeof places.setWorld>) { return places.setWorld.call(this, ...a); }
 
   /* ------------------------------------------------------------------ 🌊 SIMVIEW3: fish, foes, scenarios */
@@ -606,7 +578,8 @@ export class ModelStage {
   spiderOwn = new Map<object, string>();
   dressSpiders(...a: Parameters<typeof places.dressSpiders>) { return places.dressSpiders.call(this, ...a); }
   placeState(...a: Parameters<typeof places.placeState>) { return places.placeState.call(this, ...a); }
-  setClearWater(on: boolean) { places.setClearWater.call(this, on); }
+  setClearWater(...a: Parameters<typeof places.setClearWater>) { return places.setClearWater.call(this, ...a); }
+  stepPrey(...a: Parameters<typeof guests.stepPrey>) { return guests.stepPrey.call(this, ...a); }
 
   /** J (2 Dec: "generate as big of an area as i need"): chunks out from the middle (1 = 96 blocks across … 12 = 800). */
   worldSize(): number | null { return this.gen?.radius ?? null; }
@@ -630,18 +603,9 @@ export class ModelStage {
   mainLegs: LegStand | null = null;
   /** 🐊 BITEFIGHT: the first model's loose body (the croc's segments) joined again after every pose (`stitch.ts`). */
   mainStitch: Stitch | null = null;
-  knitMain() {
-    const st = this.mainStitch, m = this.mixer as unknown as { _actions: THREE.AnimationAction[]; _nActiveActions: number } | null;
-    if (!st?.on || !m) return;
-    st.blend(m._actions.slice(0, m._nActiveActions).map((a) => ({ clip: a.getClip(), time: a.time, weight: a.getEffectiveWeight() })));
-    st.apply();
-  }
+  knitMain(...a: Parameters<typeof life.knitMain>) { return life.knitMain.call(this, ...a); }
   /** 🐊 BITEFIGHT (tests): the widest opening between the loose body parts of the first model and of each guest (blocks). */
-  bodyGaps(): { main: { gap: number; at: string; pairs: number } | null; guests: Record<string, { gap: number; at: string; pairs: number }> } {
-    const r = (o: { gap: number; at: string; pairs: number }) => ({ ...o, gap: Math.round(o.gap * 1000) / 1000 });
-    const s = this.mainStitch, main = s ? (() => { const c = chainOpening(s.chain), p = pairsOpening(s.pairs); return { ...(p.gap > c.gap ? p : c), pairs: s.pairs.length }; })() : null;
-    return { main: main ? r(main) : null, guests: Object.fromEntries(this.guests.map((g) => [g.id, r(g.bodyGap())])) };
-  }
+  bodyGaps(...a: Parameters<typeof fights.bodyGaps>) { return fights.bodyGaps.call(this, ...a); }
   /** 🦶 GROUNDUP: its lowest contact's height above the ground under that part, after it was stood (tests). */
   mainGap: number | null = null;
   standMain(...a: Parameters<typeof life.standMain>) { return life.standMain.call(this, ...a); }
@@ -686,22 +650,9 @@ export class ModelStage {
    * by the browser beside the page (`compileAsync`, all at once), and the frame is drawn when they are ready: the
    * frame before stays up meanwhile, and every button keeps answering. True while it waits (8 s at most).
    */
-  private warmKey = "";
-  private warming = 0;
-  private warmUp(): boolean {
-    const now = performance.now();
-    if (this.warming) { if (now - this.warming < 8000) return true; this.warming = 0; }
-    const key = `${this.scene.children.length}|${this.root?.uuid ?? ""}|${this.guests.length}|${this.gen ? 1 : 0}`;
-    if (key === this.warmKey) return false;
-    this.warmKey = key;
-    if (!this.renderer.extensions.get("KHR_parallel_shader_compile")) return false;
-    this.warming = now;
-    this.counts.warmed++;
-    this.prepare();
-    const done = () => { this.warming = 0; this.isDirty = true; };
-    this.renderer.compileAsync(this.scene, this.camera).then(done, done);
-    return true;
-  }
+  warmKey = "";
+  warming = 0;
+  private warmUp(...a: Parameters<typeof look.warmUp>) { return look.warmUp.call(this, ...a); }
   /** Test hook: how many times the scene's programs were compiled ahead of the frame, and whether one is under way. */
   warmState(): { warmed: number; warming: boolean; drawn: number } { return { warmed: this.counts.warmed, warming: !!this.warming, drawn: this.counts.drawn }; }
 
@@ -726,46 +677,13 @@ export class ModelStage {
     if (shaking) this.camera.position.sub(this.shakeOff);
   }
   /** 🌿 SHADELOOK: before each frame of a sandbox world: the sky, wind and motes; the grade on; a step down when slow. */
-  private shadeFrame() {
-    if (!this.world) { if (this.light) this.light.game = false; return; }
-    if (!this.shade) this.shade = new GameLook(this.scene);
-    const before = this.shade.quality;
-    const moving = this.shade.frame(this.camera, this.skyUp, this.sun.light, this.pace.ratio <= this.pace.min + 1e-3);
-    if (this.light) this.light.game = LOOK.on;
-    if (this.shade.quality !== before && this.gen) {
-      this.gen.group.traverse((o) => { if (/_(leaves|logs)$/.test(o.name)) o.castShadow = LOOK.leafShadows; });
-      this.sun.stale = true;
-    }
-    /* wind, clouds and motes move by themselves: keep drawing (the shadow map is not drawn again for them) */
-    if (moving) this.isDirty = true;
-  }
+  private shadeFrame(...a: Parameters<typeof look.shadeFrame>) { return look.shadeFrame.call(this, ...a); }
   /** 🌿 SHADELOOK (the pane and tests): the look's switches, frame time and what is on screen. */
   gameLookState(): LookState | null { return this.shade?.state() ?? (this.world ? { on: LOOK.on, sky: LOOK.sky, skyShown: false, sway: LOOK.sway, glow: LOOK.glow, leafShadows: LOOK.leafShadows, quality: "full", ms: 0, fps: 0, haze: null } : null); }
   /** 🌿 SHADELOOK (tests): the look's state, plus what the world's leaves, plants, blocks and sky are drawn with now. */
-  shadeFacts() {
-    const by: Record<string, { n: number; cast: boolean; alphaTest: number; map: boolean; sway: boolean; side: number }> = {};
-    this.gen?.group.traverse((o) => {
-      const m = o as THREE.InstancedMesh;
-      if (!m.isInstancedMesh) return;
-      const kind = o.name.replace(/^(gen|place)_/, "");
-      const mat = m.material as THREE.MeshStandardMaterial;
-      const e = (by[kind] ??= { n: 0, cast: false, alphaTest: mat.alphaTest, map: !!mat.map, sway: /shadelook-/.test(mat.customProgramCacheKey?.() ?? ""), side: mat.side });
-      e.n += m.count; e.cast ||= m.castShadow;
-    });
-    const fog = this.scene.fog as THREE.Fog | null;
-    return {
-      look: this.gameLookState(), meshes: by, grade: !!this.light?.game, sky: !!this.shade?.sky.visible, motes: !!this.shade?.motes.visible,
-      background: this.scene.background ? "colour" : "clear", fog: fog && "near" in fog ? { near: Math.round(fog.near), far: Math.round(fog.far), colour: fog.color.getHexString() } : fog ? "exp" : null,
-      firstPerson: !!this.flyer?.on || !!this.follow, wind: Math.round(WIND.value * 100) / 100,
-    };
-  }
+  shadeFacts(...a: Parameters<typeof look.shadeFacts>) { return look.shadeFacts.call(this, ...a); }
   /** 🌿 SHADELOOK: change a switch (kept for every sandbox). */
-  setGameLook(patch: Partial<{ on: boolean; sky: SkyWhen; sway: boolean; glow: boolean }>) {
-    Object.assign(LOOK, patch);
-    keepLook();
-    this.isDirty = true;
-    if (this.world) this.rideWorld(0);
-  }
+  setGameLook(...a: Parameters<typeof look.setGameLook>) { return look.setGameLook.call(this, ...a); }
   play(...a: Parameters<typeof life.play>) { return life.play.call(this, ...a); }
   timeline(...a: Parameters<typeof life.timelineStage>) { return life.timelineStage.call(this, ...a); }
   fps(...a: Parameters<typeof life.fpsStage>) { return life.fpsStage.call(this, ...a); }
@@ -858,29 +776,13 @@ export class ModelStage {
   seek(...a: Parameters<typeof life.seek>) { return life.seek.call(this, ...a); }
 
   /** 🏮 MODELBOARD: a faint floor grid under a floating model, or none. */
-  setFloor(on: boolean) {
-    if (!this.floating || this.floorOn === on) return;
-    this.floorOn = on;
-    if (on) {
-      this.faint(this.grid, this.grid.children[0]);
-      this.scene.add(this.grid);
-    } else this.scene.remove(this.grid);
-    this.dirty = true;
-  }
+  setFloor(...a: Parameters<typeof look.setFloor>) { return look.setFloor.call(this, ...a); }
 
   /** 🏮 MODELBOARD 2 (J: "remove the grid lines and keep only the red and green axis lines faintly"): no grid, faint axes. */
-  faint(g: THREE.Object3D, lines: THREE.Object3D | undefined) {
-    if (lines) lines.visible = false;
-    g.traverse((o) => {
-      const mat = (o as THREE.Line).material as THREE.Material | undefined;
-      if (mat && o !== lines) { mat.transparent = true; mat.opacity = 0.45; mat.depthWrite = false; }
-    });
-  }
+  faint(...a: Parameters<typeof look.faint>) { return look.faint.call(this, ...a); }
 
   /** 🏮 MODELBOARD 2: is the floor's grid drawn (the checks): false with only the axes. */
-  floorState(): { on: boolean; gridLines: boolean; axes: number } {
-    return { on: this.floorOn && this.scene.children.includes(this.grid), gridLines: !!this.grid.children[0]?.visible, axes: this.grid.children.length - 1 };
-  }
+  floorState(...a: Parameters<typeof look.floorState>) { return look.floorState.call(this, ...a); }
   playing(...a: Parameters<typeof life.playing>) { return life.playing.call(this, ...a); }
   rig(...a: Parameters<typeof look.rig>) { return look.rig.call(this, ...a); }
   meshes(...a: Parameters<typeof look.meshes>) { return look.meshes.call(this, ...a); }
@@ -951,14 +853,8 @@ export class ModelStage {
     if (hit) this.frame(hit.mesh);
   };
 
-  private resize() {
-    const w = Math.max(1, this.host.clientWidth);
-    const h = Math.max(1, this.host.clientHeight);
-    this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    this.dirty = true;
-  }
+  private resize(...a: Parameters<typeof camera.resize>) { return camera.resize.call(this, ...a); }
+  private lightUp(...a: Parameters<typeof look.lightUp>) { return look.lightUp.call(this, ...a); }
   snapshot(...a: Parameters<typeof camera.snapshot>) { return camera.snapshot.call(this, ...a); }
 
   dispose() {

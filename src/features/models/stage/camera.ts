@@ -261,3 +261,12 @@ export function snapshot(this: ModelStage, overlay?: HTMLCanvasElement | null): 
   if (overlay && overlay.width) g.drawImage(overlay, 0, 0, out.width, out.height);
   return out.toDataURL("image/png");
 }
+
+export function resize(this: ModelStage) {
+  const w = Math.max(1, this.host.clientWidth);
+  const h = Math.max(1, this.host.clientHeight);
+  this.renderer.setSize(w, h, false);
+  this.camera.aspect = w / h;
+  this.camera.updateProjectionMatrix();
+  this.dirty = true;
+}
