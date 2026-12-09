@@ -112,7 +112,15 @@ function Loop({ c, v }: { c: Construct; v: Values }) {
   const scene = React.useRef<Scene | null>(null);
   const [round, setRound] = React.useState(0);
   const sig = JSON.stringify(v);
-  React.useEffect(() => { scene.current = makeScene(track(c, v), v, 7 + round); }, [sig, round]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* 🧰 SANDPANELS (J: "make sure all slider bars in the biulder dont cause lag"): the hillside is rebuilt once the slider
+     rests (150 ms), not on every step of a drag; the first one at once. */
+  const built = React.useRef(false);
+  React.useEffect(() => {
+    const make = () => { scene.current = makeScene(track(c, v), v, 7 + round); built.current = true; };
+    if (!built.current) { make(); return; }
+    const t = window.setTimeout(make, 150);
+    return () => window.clearTimeout(t);
+  }, [sig, round]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
     let raf = 0, acc = 0, last = performance.now(), shown = 0;
     const frame = (now: number) => {
@@ -149,7 +157,8 @@ function Loop({ c, v }: { c: Construct; v: Values }) {
   );
 }
 
-export function ConstructLab({ id = "rage_bull", onBack }: { id?: string; onBack: () => void }) {
+/** `compact`: 🧰 SANDPANELS, inside the sandbox's tool (one column, no page title, Close in place of the way back home). */
+export function ConstructLab({ id = "rage_bull", onBack, compact = false }: { id?: string; onBack: () => void; compact?: boolean }) {
   const c = CONSTRUCTS.find((x) => x.id === id) ?? CONSTRUCTS[0]!;
   const [v, setV] = React.useState<Values>(() => (typeof window === "undefined" ? gameValues(c) : readSaved(c)));
   const [ghost, setGhost] = React.useState<Values | null>(null);
@@ -157,7 +166,9 @@ export function ConstructLab({ id = "rage_bull", onBack }: { id?: string; onBack
   const [file, setFile] = React.useState<{ name: string; data: Record<string, unknown> } | null>(null);
   const [said, setSaid] = React.useState("");
   const picker = React.useRef<HTMLInputElement>(null);
-  React.useEffect(() => { try { localStorage.setItem(storeKey(c.id), JSON.stringify(v)); } catch { /* this visit only */ } }, [c, v]);
+  React.useEffect(() => { const t = window.setTimeout(() => { try { localStorage.setItem(storeKey(c.id), JSON.stringify(v)); } catch { /* this visit only */ } }, 300); return () => window.clearTimeout(t); }, [c, v]);
+  /* 🧰 SANDPANELS: the strip and the ram follow the sliders a beat behind, so a drag never waits on their drawing. */
+  const later = React.useDeferredValue(v);
   const grab = (on: boolean) => { if (on) setGhost(v); else setTimeout(() => setGhost(null), 1200); };
   const fileChanged = c.settings.filter((s) => s.where === "file" && Math.abs((v[s.key] ?? s.game) - s.game) > 1e-9);
   const wish = proposal(c, v);
@@ -183,11 +194,11 @@ export function ConstructLab({ id = "rage_bull", onBack }: { id?: string; onBack
 
   const btn: React.CSSProperties = { ...press, display: "flex", alignItems: "center", gap: 6, height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "transparent", color: INK, font: `700 12.5px ${SANS}` };
   return (
-    <div data-construct-lab={c.id} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div data-construct-lab={c.id} style={{ display: "flex", flexDirection: "column", gap: compact ? 10 : 14 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <button type="button" data-cl-back="" onClick={onBack} {...down} style={{ ...btn, color: DIM }}><ArrowLeft size={13} />Lanterns</button>
+        {compact ? null : <><button type="button" data-cl-back="" onClick={onBack} {...down} style={{ ...btn, color: DIM }}><ArrowLeft size={13} />Lanterns</button>
         <span style={{ color: DIM, font: `700 13px ${SANS}` }}>› <span style={{ color: RED }}>{c.ring}</span> ›</span>
-        <span style={{ color: INK, font: `800 24px ${SANS}` }}>{c.emoji} {c.name}</span>
+        <span style={{ color: INK, font: `800 24px ${SANS}` }}>{c.emoji} {c.name}</span></>}
         <span style={{ color: DIM, font: `600 12px ${SANS}` }}>{c.level} · your game read {c.gameRead}</span>
         <span style={{ flex: 1 }} />
         <input ref={picker} type="file" accept=".json,application/json" hidden data-cl-file="" onChange={(e) => void openFile(e.target.files?.[0])} />
@@ -199,8 +210,8 @@ export function ConstructLab({ id = "rage_bull", onBack }: { id?: string; onBack
         <button type="button" data-cl-reset="" title="Every slider back to your game" onClick={() => setV(gameValues(c))} {...down} style={{ ...btn, color: DIM }}><RotateCcw size={13} />My game</button>
       </div>
       {said ? <span data-cl-said="" style={{ color: INK, font: `600 12.5px ${SANS}` }}>{said}</span> : null}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 380px) 1fr", gap: 18, alignItems: "start" }}>
-        <div data-cl-settings="" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: "calc(100vh - 220px)", overflowY: "auto", paddingRight: 4 }}>
+      <div style={{ display: "grid", gridTemplateColumns: compact ? "1fr" : "minmax(300px, 380px) 1fr", gap: compact ? 12 : 18, alignItems: "start" }}>
+        <div data-cl-settings="" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: compact ? undefined : "calc(100vh - 220px)", overflowY: "auto", paddingRight: 4 }}>
           {c.groups.map((g) => {
             const list = c.settings.filter((s) => s.group === g.id);
             const isOpen = open.includes(g.id);
@@ -219,8 +230,8 @@ export function ConstructLab({ id = "rage_bull", onBack }: { id?: string; onBack
           })}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
-          <Strip c={c} v={v} ghost={ghost} />
-          <Loop c={c} v={v} />
+          <Strip c={c} v={later} ghost={ghost} />
+          <Loop c={c} v={later} />
         </div>
       </div>
     </div>
