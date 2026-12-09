@@ -22,7 +22,7 @@ import { post } from "../panel/MessageVoid";
 import { NextIcon } from "./next/NextCard";
 import type { NextFeed } from "./next/next";
 import { useChatColour } from "../chatTone";
-import { iconOf, tint } from "../chatLook";
+import { iconOf } from "../chatLook";
 import { PANE_DEEP, paneFill } from "../panel/paneFill";
 import { ModelIcon } from "../icons";
 import { InfoTip } from "./InfoTip";
@@ -76,7 +76,8 @@ function Model({ x }: { x: QueueChat }) {
 /** A chat's colour as its pane wears it: the ground a very dark shade of the colour round its icon, the edge that colour. */
 function usePaneLook(x: QueueChat) {
   const tone = useChatColour(x) ?? "#8a80ff";
-  return { tone, ground: paneFill(tone, PANE_DEEP) };
+  /* 🟡 GOLDTEXT: no fill or chip in the chat's colour; its code word wears the colour, heavier. */
+  return { tone, ground: paneFill(null, PANE_DEEP) };
 }
 
 export function StartBox({ x, said, onSaid }: { x: QueueChat; said?: string; onSaid: (code: string, words: string) => void }) {
@@ -85,8 +86,8 @@ export function StartBox({ x, said, onSaid }: { x: QueueChat; said?: string; onS
   return (
     <InfoTip words={aboutWords(x, said)}>
       <span data-queue-box={code} data-chat-tone={tone} aria-label={aboutWords(x, said)}
-        style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 22, padding: "0 3px 0 4px", borderRadius: 7, fontSize: 11, fontWeight: 700, color: "#f6f1ff", background: ground, border: `1px solid ${tone}`, whiteSpace: "nowrap", flexShrink: 0 }}>
-        <span aria-hidden data-queue-emoji="" style={{ lineHeight: 1, padding: "1px 2px", borderRadius: 5, background: tint(tone, 0.3), boxShadow: `0 0 0 1px ${tone}` }}>{iconOf(x.emoji, "🧩")}</span>{code}
+        style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 22, padding: "0 3px 0 4px", borderRadius: 7, fontSize: 11, fontWeight: 700, color: "#f6f1ff", background: ground, border: "1px solid rgba(255,255,255,.22)", whiteSpace: "nowrap", flexShrink: 0 }}>
+        <span aria-hidden data-queue-emoji="" style={{ lineHeight: 1, padding: "1px 1px" }}>{iconOf(x.emoji, "🧩")}</span><b data-queue-code="" style={{ color: tone, fontWeight: 800 }}>{code}</b>
         <Model x={x} />
         <button type="button" data-queue-start={code} style={{ ...go, ...(said ? { background: "#ffd86b" } : {}) }}
           onClick={(e) => { e.stopPropagation(); void startChat(x).then((w) => onSaid(code, w)); }}>{said ? "▶ again" : "▶ Start"}</button>
@@ -125,10 +126,10 @@ function StartCard({ x, said, onSaid }: { x: QueueChat; said?: string; onSaid: (
   return (
     <InfoTip words={aboutWords(x, said)}>
       <div data-start-card={code} data-chat-tone={tone} data-start-ground={ground} className="flex shrink-0 items-center gap-2"
-        style={{ minHeight: 40, padding: "6px 8px", borderRadius: 12, background: ground, border: `2px solid ${tone}`, color: "#f6f1ff", textShadow: "0 1px 2px rgba(0,0,0,.95)" }}>
-        <span aria-hidden data-start-emoji="" style={{ fontSize: 15, lineHeight: 1, padding: "3px 4px", borderRadius: 7, background: tint(tone, 0.3), boxShadow: `0 0 0 1px ${tone}`, textShadow: "none" }}>{iconOf(x.emoji, "🧩")}</span>
+        style={{ minHeight: 40, padding: "6px 8px", borderRadius: 12, background: ground, border: "1px solid rgba(255,255,255,.22)", color: "#f6f1ff", textShadow: "0 1px 2px rgba(0,0,0,.95)" }}>
+        <span aria-hidden data-start-emoji="" style={{ fontSize: 15, lineHeight: 1, padding: "3px 1px", textShadow: "none" }}>{iconOf(x.emoji, "🧩")}</span>
         <span className="flex min-w-0 flex-1 flex-col">
-          <b style={{ fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{code}</b>
+          <b data-start-code="" style={{ fontSize: 12.5, fontWeight: 800, color: tone, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{code}</b>
           {x.title ? <span style={{ fontSize: 11, color: "#d9d4ee", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{x.title}</span> : null}
         </span>
         <Model x={x} />

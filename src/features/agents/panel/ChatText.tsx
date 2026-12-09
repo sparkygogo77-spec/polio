@@ -10,6 +10,8 @@ import { CHAT_FONTS, FONT_ORDER, SIZE_MAX, SIZE_MIN, SIZE_STEP, TELL_PICKS, TELL
 import { SECTION_INK, boldRuns, sectionsOf } from "./sections";
 import { BigPicture } from "./LinePicture";
 import { noteLabel } from "../park/lines";
+import { pointLinesOf } from "./pointLines";
+import { PointLines } from "./PointAnswer";
 
 const INK = "#f6f1ff", DIM = "#9aa6b8";
 const MENU_W = 214;
@@ -168,6 +170,9 @@ function Bolded({ text }: { text: string }) {
  * as its sections, each one coloured block under its own head (`sections.ts`). Any other message reads as before.
  */
 function Sectioned({ text }: { text: string }) {
+  /* 🟡 GOLDTEXT: an answer written one line per point, each naming its chat, reads as coloured links to the panes. */
+  const points = pointLinesOf(text);
+  if (points) return <PointLines lines={points} />;
   const parts = sectionsOf(text);
   if (parts.length === 1 && parts[0]!.kind === "lead") return <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>;
   return (
