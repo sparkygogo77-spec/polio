@@ -84,6 +84,8 @@ export class Flyer {
   charge: ((down: boolean, buttons: { left: boolean; right: boolean }) => boolean) | null = null;
   /** 🏊 SAMEFEEL3: Shift + R, the game's lantern key (summon it to float / dismiss it); true when it took the key. */
   lanternKey: (() => boolean) | null = null;
+  /** 🎥 THIRDVIEW: F5, the game's view key: first person or over the right shoulder; true when it took the key. */
+  viewKey: (() => boolean) | null = null;
   /** ✋ PLAYHAND: sprinting (double-tap W or Ctrl) and moving forward, after the last step. */
   sprinting = false;
 
@@ -160,6 +162,8 @@ export class Flyer {
         return;
       }
       /* ✋ PLAYHAND (J: "I need the controls to be my buttons 1-10"): keys 1 to 0 are the hotbar while you Play. */
+      /* 🎥 THIRDVIEW: F5 swaps the view while you Play (the page is not reloaded). */
+      if (e.code === "F5" && this.play && !e.ctrlKey && !e.shiftKey && this.viewKey) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.viewKey(); this.wake(); return; }
       if (e.code === "KeyR" && e.shiftKey && this.play && !e.repeat && this.lanternKey?.()) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
       const slot = this.play && this.kit && !e.ctrlKey ? slotOfCode(e.code) : -1;
       if (slot >= 0) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit!.slot(slot); this.wake(); return; }
