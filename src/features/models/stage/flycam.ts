@@ -11,6 +11,7 @@ import { tagSpot } from "@/features/creatures/guest";
 import { Flyer, type FlyMode } from "../fly";
 import { PlayKit, type Creature } from "@/features/play/kit";
 import { ChargeRig } from "@/features/play/chargeRig";
+import { toggleView } from "@/features/play/charge";
 import type { Control } from "@/features/play/hotbar";
 import { chosenFov, keepFov, keptFov } from "@/features/playtest/fov";
 import { applyFeel, comfortAmount, feelIfAny, feelOf, viewAxes, WindStreaks } from "@/features/playtest/feel";
@@ -141,7 +142,7 @@ export function chargeFrame(this: ModelStage) {
     rig.wake = () => { this.isDirty = true; if (!this.raf) this.wakeLoop(); };
   }
   if (!rig) return;
-  if (f) { const r = rig; f.charge = playing ? (down, b) => r.button(down, b) : null; f.lanternKey = playing ? () => r.lanternKey() : null; }
+  if (f) { const r = rig; f.charge = playing ? (down, b) => r.button(down, b) : null; f.lanternKey = playing ? () => r.lanternKey() : null; f.viewKey = playing ? () => { toggleView(); r.wake(); return true; } : null; }
   if (rig.frame(playing ? { kit: kit!, flyer: f!, motes: this.shade?.motes ?? null } : null)) rig.wake();
 }
 /** 🏮 CHARGE: after the world: the hand pass. */
