@@ -191,7 +191,7 @@ function SpawnButton({ take, clip, k, label, style, onOpen }: { take: { name: st
  * expand or stay open on click"): `onShow(id, true)` after a short dwell on a box opens its full view; leaving it
  * `onShow(id, false)` takes it away unless a press kept it (`onPin`, a press again lets it go).
  */
-export function QuestionStack({ boxes, open, onOpenOne, onChoose, onScrap, onShow, onPin }: { boxes: QBox[]; open: string | null; /** 🔍 ONE TAKE: a 🧊 on an option opens that one take only. */ onOpenOne: (id: string, key: string) => void; onChoose: (id: string, answer: string) => Promise<string>; /** ❓ QFIX2: none of these, try again. */ onScrap: (id: string, why: string) => Promise<string>; onShow?: (id: string, on: boolean) => void; onPin?: (id: string) => void }) {
+export function QuestionStack({ boxes, open, away = null, onOpenOne, onChoose, onScrap, onShow, onPin }: { boxes: QBox[]; open: string | null; /** 🧊 CUBESWAP: the question open in the workspace; its box gives up its place to a slot. */ away?: string | null; /** 🔍 ONE TAKE: a 🧊 on an option opens that one take only. */ onOpenOne: (id: string, key: string) => void; onChoose: (id: string, answer: string) => Promise<string>; /** ❓ QFIX2: none of these, try again. */ onScrap: (id: string, why: string) => Promise<string>; onShow?: (id: string, on: boolean) => void; onPin?: (id: string) => void }) {
   const verdicts = useVerdicts((s) => s.all);
   const [hot, setHot] = React.useState<string | null>(null);
   const look = useQuestionLook();
@@ -205,14 +205,43 @@ export function QuestionStack({ boxes, open, onOpenOne, onChoose, onScrap, onSho
     else if (shownId.current === id) { shownId.current = null; onShow?.(id, false); }
   };
   React.useEffect(() => () => { if (dwell.current) window.clearTimeout(dwell.current); }, []);
-  if (!boxes.length) return null;
+  /* 🧊 CUBESWAP steady (J, 9 Dec: "my c panel keeps jumping a round when im trying to interact with multiple questions at
+     once it shouldnt shake so much"): while the pointer is on the questions nothing moves. Their order is held (feed
+     updates add new ones at the foot, never above), an answered one stays as a faded spot of its own height until the
+     pointer leaves, and a box open in the workspace keeps its height as a slot. */
+  const [held, setHeld] = React.useState(false);
+  const order = React.useRef<string[]>([]);
+  const tall = React.useRef(new Map<string, number>());
+  const last = React.useRef(new Map<string, QBox>());
+  const fresh = [...boxes].sort((a, b) => b.at - a.at).map((b) => b.id);
+  const ids = held ? [...order.current, ...fresh.filter((id) => !order.current.includes(id))] : fresh;
+  order.current = ids;
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  for (const b of boxes) last.current.set(b.id, b);
+  /* A height is taken while the pointer is away (or the first time a box is seen): a box growing as it is answered does not grow its spot. */
+  const measure = (id: string) => (el: HTMLDivElement | null) => { if (el && el.offsetHeight && (!held || !tall.current.has(id))) tall.current.set(id, el.offsetHeight); };
+  if (!ids.length) return null;
   return (
-    <div data-question-stack={boxes.length} data-question-look={look.id} className="flex flex-col gap-2">
+    <div data-question-stack={boxes.length} data-question-look={look.id} data-question-held={held ? "1" : "0"} className="flex flex-col gap-2"
+      onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
       {/* ❓ QFIX item 2: pointing at an option's picture only makes it bigger, in place. */}
       <style>{"[data-qbox-thumb]{transition:transform 140ms ease;transform-origin:left center}[data-qbox-option]:hover [data-qbox-thumb]{transform:scale(2.4);z-index:5;box-shadow:0 8px 28px rgba(0,0,0,.75)}"}</style>
-      {[...boxes].sort((a, b) => b.at - a.at).map((b) => (
-        <Box key={b.id} b={b} j={judgedOf(b.id, b.options.map((x) => x.key), verdicts)} hot={hot === b.id} open={open === b.id} now={now} look={look}
-          onHot={(on) => point(b.id, on)} onPin={() => { shownId.current = null; onPin?.(b.id); }} onOpenOne={(key) => onOpenOne(b.id, key)} onChoose={(a) => onChoose(b.id, a)} onScrap={(why) => onScrap(b.id, why)} />
+      {ids.map((id) => byId.get(id) ?? last.current.get(id)!).map((b) => !byId.has(b.id) ? (
+        <div key={b.id} data-qbox-gone={b.id} aria-hidden className="rounded-md" style={{ height: tall.current.get(b.id) ?? 0, opacity: 0.25, transition: "opacity 300ms ease", border: `1px dashed ${look.edge}`, display: "grid", placeItems: "center", fontSize: 10.5, color: "rgba(255,255,255,.7)" }}>Answered</div>
+      ) : b.id === away ? (
+        /* 🧊 CUBESWAP (J, 9 Dec: "the question should swap with the one in the c panel by the chat"): one place per
+           question. While it is open in the workspace its box here is only a slot; a press brings it back (and opening
+           another one swaps them: that one goes to the workspace, this one comes back). */
+        <div key={b.id} data-qbox={b.id} data-qbox-slot="1" data-qbox-kind={b.kind} role="button" tabIndex={0} title="Open in the workspace. Press to bring it back here."
+          onClick={() => { shownId.current = null; onPin?.(b.id); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPin?.(b.id); } }}
+          className="flex min-w-0 items-center gap-2 rounded-md" style={{ minHeight: tall.current.get(b.id), padding: "4px 8px", cursor: "pointer", border: `1px dashed ${look.edgeHot}`, background: "rgba(255,111,216,.06)", fontSize: 11, color: "rgba(255,255,255,.75)" }}>
+          <span aria-hidden style={{ color: look.caret, fontWeight: 900 }}>↗</span>
+          <span data-qbox-lines="" className="min-w-0 flex-1 truncate">{bareQuestion(b.title, b.code)}</span>
+          <span className="shrink-0" style={{ fontSize: 10, fontWeight: 700, color: look.caret }}>in the workspace</span>
+        </div>
+      ) : (
+        <div key={b.id} ref={measure(b.id)} data-qbox-wrap={b.id}><Box b={b} j={judgedOf(b.id, b.options.map((x) => x.key), verdicts)} hot={hot === b.id} open={open === b.id} now={now} look={look}
+          onHot={(on) => point(b.id, on)} onPin={() => { shownId.current = null; onPin?.(b.id); }} onOpenOne={(key) => onOpenOne(b.id, key)} onChoose={(a) => onChoose(b.id, a)} onScrap={(why) => onScrap(b.id, why)} /></div>
       ))}
     </div>
   );

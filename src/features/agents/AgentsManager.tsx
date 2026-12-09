@@ -487,7 +487,8 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   const box = usePanePictures(text, setText, `pane:${chat.id}`);
   const [said, setSaid] = React.useState("");
   const me = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => { if (shown) me.current?.scrollIntoView({ block: "nearest" }); }, [shown]);
+  /* 🧊 CUBESWAP steady: only a pinned pane is brought into view; pointing at one used to scroll the column under the pointer. */
+  React.useEffect(() => { if (pinned) me.current?.scrollIntoView({ block: "nearest" }); }, [pinned]);
   /* Asked for from the head's list or an orb: the pane comes into view with its question open. */
   React.useEffect(() => { if (nudge) me.current?.scrollIntoView({ block: "start" }); }, [nudge]);
   /* 📡 FEEDLINE 3: its helpers and servers, from the Helper's watch read (the feed shows them; a working helper keeps the chat blue). */
@@ -867,9 +868,13 @@ function PaneAsks({ feed, chat, waiting, slides, base, stack }: { feed: LanesFee
       options: optionsOf(sl).map((o) => ({ key: o.key, label: o.label, desc: o.desc, still: o.picture && pictureKind(o.picture) === "image" && base ? pictureUrl(base, o.picture) : "", take: takeOf(o, HELPER_ORIGIN), clip: (o as { clip?: string }).clip ?? "" })) }];
   });
   const of = (id: string) => boxSlides.get(id)!;
+  /* 🧊 CUBESWAP: the pinned one leaves its box only when the workspace really shows it (a picture slide or model takes);
+     a words-only question has no view there, so its box stays. */
+  const pinnedSl = stack.pinned ? boxSlides.get(stack.pinned) : undefined;
+  const away = pinnedSl && (slides.some((x) => x.id === pinnedSl.id) || hasTakes(optionsOf(pinnedSl))) ? pinnedSl.id : null;
   return (
     <div data-pane-asks={chat.id} onClick={(e) => e.stopPropagation()}>
-      <QuestionStack boxes={boxes} open={stack.pinned}
+      <QuestionStack boxes={boxes} open={stack.pinned} away={away}
         onShow={(id, on) => stack.onHover(of(id), on)} onPin={(id) => stack.onOpen(of(id))}
         onOpenOne={(id, key) => { stack.onOpenOne(of(id), key); }}
         onChoose={(id, answer) => stack.onAnswer(of(id), answer)} onScrap={(id, why) => stack.onScrap(of(id), why)} />
@@ -1914,7 +1919,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       if (pinnedAsk === sl.id) { setPinnedAsk(null); setSlideAt(null); return; }
       setPinnedAsk(sl.id);
       const at = slides.findIndex((x) => x.id === sl.id);
-      if (at < 0) { showWordQuestion(sl, null); return; }
+      if (at < 0) { if (hasTakes(optionsOf(sl))) showWordQuestion(sl, null); return; }
       showInChat(at, null);
       if (!hasTakes(optionsOf(sl))) setFill(true);
     },
