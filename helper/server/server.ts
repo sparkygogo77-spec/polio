@@ -81,6 +81,7 @@ import { readTokens } from "../feeds/tokens.ts";
 import { doorDeps, handleExt, pleoFor, type ExtCtx, type Spawner } from "./ext.ts";
 import { watchJobs } from "./gemini.ts";
 import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
+import type { SelfUpdate } from "./selfUpdate.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -178,6 +179,8 @@ export async function startHelperServer(opts: {
   feed?: { status: () => FeedStatus };
   /** 🛰 EXTPANEL: a test's stand-ins for starting the runner and the environment the key check reads. */
   ext?: { spawn?: Spawner; env?: NodeJS.ProcessEnv; home?: string; door?: ExtCtx["door"]; jobsEveryMs?: number };
+  /** 🔄 HELPERBUTTON: this install's update (selfUpdate.ts); without it POST /helper/update says there is none. */
+  update?: SelfUpdate;
 }): Promise<HelperServer> {
   const removeGate = new RemoveGate();
   let removing = false;
@@ -295,6 +298,13 @@ export async function startHelperServer(opts: {
       if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
+      }
+      /* 🔄 HELPERBUTTON: Home's Update press starts this install's update.ps1, hidden and detached (selfUpdate.ts). */
+      if (path === "/helper/update") {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (method !== "POST") return send(res, 405, { ok: false, error: "POST" }, cors);
+        const r = opts.update ? opts.update.start() : { ok: false as const, status: 404, error: "this Helper has no update to run" };
+        return send(res, r.ok ? 200 : r.status, r, cors);
       }
       /* 📱 PHONE 2: the phone link's state, J's switch and a new pairing code (phone.ts), the Builder only. */
       if (opts.phone && path.startsWith("/phone/")) { if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); } const r = await opts.phone.builderRoute(path, method, () => body(req)); if (r) return send(res, r.status, r.body, cors); }
