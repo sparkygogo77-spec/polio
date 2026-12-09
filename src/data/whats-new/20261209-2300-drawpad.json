@@ -1,0 +1,18 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T23:00:00Z",
+  "added": [
+    {
+      "words": "Draw is back in your workspace: the Draw button beside Mark up's pencil opens a drawing pad as a tab beside the coordinator, with pen, eraser, line, arrow, box, circle and text, colours, sizes, Undo, Redo and Clear",
+      "where": "[data-drawpad-button]",
+      "in": "Builder → top bar, beside the Mark up pencil",
+      "open": []
+    },
+    {
+      "words": "A drawing keeps itself as you draw; Save puts it in the list under the tools to open again, Download makes a picture, and Send gives it to the coordinator or any working chat like a Mark up picture",
+      "where": "[data-drawpad-send]",
+      "in": "Builder → Draw → the row under the tools",
+      "open": []
+    }
+  ]
+}
