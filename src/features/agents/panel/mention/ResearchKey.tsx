@@ -11,10 +11,16 @@ import { setResearch, tokensIn } from "../inlineTokens";
 import { changeBox, targetBox, watchPromptFocus } from "./focus";
 import { MentionMenu } from "./MentionMenu";
 import { ResearchGlyph } from "./TokenChip";
+import { cellStyle } from "../LineGrid";
 
 const hasResearch = (el: HTMLTextAreaElement | null) => !!el && tokensIn(el.value).some((t) => t.kind === "research");
 
-export function ResearchKey({ tone, ink, edge }: { tone: string; ink: string; edge: string }) {
+/**
+ * 🎛 CPANELBAR (J, 8 Dec 02:19: "I need a reasearch button here in the coordiantor grid too to research based on the prompt
+ * im writing before i go to the next prompt"): `square` draws it as one of the line grid's squares (cyan), glyph only;
+ * the `@` list stays with the full key.
+ */
+export function ResearchKey({ tone, ink, edge, square = 0 }: { tone: string; ink: string; edge: string; square?: number }) {
   const [on, setOn] = React.useState(false);
   React.useEffect(() => {
     watchPromptFocus();
@@ -30,6 +36,16 @@ export function ResearchKey({ tone, ink, edge }: { tone: string; ink: string; ed
     changeBox(box, (text, caret) => setResearch(text, caret, want));
     setOn(hasResearch(box));
   };
+  if (square) {
+    return (
+      <button type="button" data-noteat-research={on ? "on" : "off"} data-research-square="" aria-pressed={on}
+        aria-label={on ? "Research: on in the box you are typing in; press to take it out" : "Research: ask for a paged research report on the words you are typing"}
+        title={on ? "Research: on. Send asks for a research report on these words, several paper pages you flip through. Press to take it out." : "Research: puts a research chip where you are typing; Send asks for a report of several paper pages on those words"}
+        onPointerDown={(e) => e.preventDefault()} onClick={press} style={cellStyle("research", square, on)}>
+        <ResearchGlyph w={square - 4} h={Math.round((square - 4) * 0.86)} />
+      </button>
+    );
+  }
   return (
     <>
       <button type="button" data-noteat-research={on ? "on" : "off"} aria-pressed={on}

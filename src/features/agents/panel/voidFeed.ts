@@ -13,7 +13,7 @@ export interface LogLine { at: string; text: string; kind: string }
 /** What J typed to a coordinator from the Builder (the Manager's terminal keeps the same list, so both show it). */
 /** ✉ MSGBOX: `pics`, small copies of the pictures that went with it, each on the row of `text` it belongs to. */
 export interface SaidPic { line: number; src: string; name?: string }
-export interface SaidLine { at: string; kind: string; text: string; to: string; pics?: SaidPic[] }
+export interface SaidLine { at: string; kind: string; text: string; to: string; pics?: SaidPic[]; /** 🎛 CPANELBAR: the coordinator's tokens spent when it went. */ spent?: number }
 /** A coordinator row as the panel takes it: a lanes.json chat, with its log when the feed carries one. */
 export type VoidCoord = LaneChat & { log?: unknown };
 

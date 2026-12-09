@@ -5,7 +5,8 @@
  * move and other options including a color spectrum"; 02:03: "move my cross hair next to my iterations button … this bottom right
  * corner").
  *
- * The right end of the coordinator's line. At rest: the crosshair (pick a part onto a board) beside Iterations, the line's own chips,
+ * 🎛 CPANELBAR: at rest the line's own chips, then one grid of equal squares (LineGrid): crosshair, Mark up, Notes; Research, Iterations, +.
+ * Before it (MARKCREATE): the crosshair (pick a part onto a board) beside Iterations, the line's own chips,
  * and Mark up as a small key stacked on top of the +. Marking the Builder: Mark up's tool row (its tools, ⊞ Create and its colour
  * spectrum, Send, Done) takes the place of the chips (`[data-markup-dock="line"]`, which the layer prefers over every other dock),
  * and the + is Back: it leaves Mark up. The words typed in the line stay the mark-up's note.
@@ -14,6 +15,8 @@ import * as React from "react";
 import { ArrowLeft, Crosshair, PenLine } from "lucide-react";
 import { togglePick, usePick } from "@/features/studio/interface/pick/PickMode";
 import { closeMarkup, openMarkup, useMarkup } from "./store";
+import { LineGrid, cellStyle } from "@/features/agents/panel/LineGrid";
+import { cellSize } from "@/features/agents/panel/cpanelBits";
 
 const key = (tint: string, on: boolean, h: number): React.CSSProperties => ({
   display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: h, flex: "none", padding: 0, borderRadius: 5, cursor: "pointer",
@@ -36,22 +39,26 @@ export function LineMarkKeys({ tint, height, queue, plus }: { tint: string; heig
       </>
     );
   }
+  /* 🎛 CPANELBAR: at rest the right end is the chips, then one grid of equal squares (LineGrid): the crosshair, Mark up and
+     Notes on top; Research, Iterations and the + under them, the + bottom right. */
+  const side = cellSize(height);
   return (
     <>
-      <span className="flex shrink-0 items-center" style={{ height }}>
-        <button type="button" data-line-crosshair="" aria-pressed={picking} aria-label={picking ? "Stop picking" : "Pick a part onto a board"} title={picking ? "Stop picking (Esc)" : "Crosshair: pick a part of the Builder onto a board"} style={key(tint, picking, 22)}
-          onClick={togglePick}><Crosshair style={{ width: 13, height: 13 }} /></button>
-      </span>
       {queue}
-      <span data-line-mark-stack="" className="flex shrink-0 flex-col items-center justify-center pr-2" style={{ gap: 2, height }}>
-        <button type="button" data-line-markup="" aria-label="Mark up the Builder" title="Mark up: draw on the Builder (its panels, panes and layout), or ⊞ Create a space for a new item; the + turns to Back"
-          style={{ ...key(tint, false, 12), borderRadius: 4 }}
-          onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); openMarkup("builder"); }} onClick={(e) => { if (e.detail === 0) openMarkup("builder"); }}>
-          <PenLine style={{ width: 9, height: 9 }} />
-        </button>
-        {/* The + a little smaller, so the two stack inside the line's height. */}
-        <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", height: 18 }}><span style={{ display: "inline-flex", transform: "scale(.82)" }}>{plus}</span></span>
-      </span>
+      <LineGrid height={height} cells={{
+        crosshair: (
+          <button type="button" data-line-crosshair="" aria-pressed={picking} aria-label={picking ? "Stop picking" : "Pick a part onto a board"} title={picking ? "Stop picking (Esc)" : "Crosshair: pick a part of the Builder onto a board"} style={cellStyle("crosshair", side, picking)}
+            onClick={togglePick}><Crosshair style={{ width: side - 5, height: side - 5 }} /></button>
+        ),
+        markup: (
+          <button type="button" data-line-markup="" aria-label="Mark up the Builder" title="Mark up: draw on the Builder (its panels, panes and layout), or ⊞ Create a space for a new item; the + turns to Back"
+            style={cellStyle("markup", side)}
+            onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); openMarkup("builder"); }} onClick={(e) => { if (e.detail === 0) openMarkup("builder"); }}>
+            <PenLine style={{ width: side - 5, height: side - 5 }} />
+          </button>
+        ),
+        plus,
+      }} />
     </>
   );
 }
