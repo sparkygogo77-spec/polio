@@ -14,7 +14,10 @@ import { HELPER_ORIGIN } from "../context";
 import { useLive } from "../feed";
 import { post } from "./MessageVoid";
 import { sendRefused } from "./connect";
-import { addQuote, dropQuote, reloadQuotes, sendQuotes, setNote, useQuotes, DRAFT_KEY, type SendOne } from "./quote";
+import { addQuote, dropQuote, reloadQuotes, sendQuotes, setNote, setPics, useQuotes, DRAFT_KEY, type SendOne } from "./quote";
+import { picSrc, readPicture } from "../park/park";
+import { pressWithPictures } from "../park/promptPictures";
+import { LinePicture } from "./LinePicture";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const SOURCES = "[data-message-void], [data-manager-pane]";
@@ -70,8 +73,17 @@ export function QuoteButton() {
 }
 
 /** The "say" press, as the panes send it; a 401 is kept so the draft can say "not paired". */
-export const sayPress: SendOne = async (chat, text) => {
-  const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: chat, text }, true);
+/* 🖼 PROMPTPICS2: a comment takes pasted or dropped pictures; they go with its chat's message. */
+const takePictures = async (id: string, list: FileList) => {
+  for (const f of [...list]) {
+    const p = f.type.startsWith("image/") ? await readPicture(f) : null;
+    if (p) setPics(id, [...(useQuotes.getState().items.find((q) => q.id === id)?.pics ?? []), { ...p, line: 0 }]);
+  }
+};
+const hasPicture = (list: FileList) => [...list].some((f) => f.type.startsWith("image/"));
+
+export const sayPress: SendOne = async (chat, text, pics = []) => {
+  const r = await post(`${HELPER_ORIGIN}/lanes/press`, pressWithPictures({ kind: "say", target: chat, text }, pics), true);
   return r.ok ? { ok: true } : r;
 };
 
@@ -98,8 +110,12 @@ export function QuoteComposer({ send = sayPress }: { send?: SendOne }) {
             <button type="button" data-quote-drop={q.id} aria-label="Take this quote out" onClick={() => dropQuote(q.id)} style={{ color: "#c9d6e6" }}><X style={{ width: 12, height: 12 }} /></button>
           </span>
           <textarea data-quote-note={q.id} aria-label={`Your comment on the words from ${q.name}`} rows={2} value={q.note}
+            onPaste={(e) => { if (hasPicture(e.clipboardData.files)) { e.preventDefault(); void takePictures(q.id, e.clipboardData.files); } }}
+            onDragOver={(e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); }}
+            onDrop={(e) => { if (hasPicture(e.dataTransfer.files)) { e.preventDefault(); e.stopPropagation(); void takePictures(q.id, e.dataTransfer.files); } }}
             onChange={(e) => setNote(q.id, e.target.value)} onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
             style={{ resize: "vertical", minHeight: 36, padding: "4px 7px", borderRadius: 6, border: "1px solid rgba(159,227,255,.4)", background: "#000", color: "#fff", font: `12px ${mono}` }} />
+          {q.pics?.length ? <span className="flex flex-wrap gap-1">{q.pics.map((p, i) => <LinePicture key={i} src={picSrc(p)} n={i + 1} edge="rgba(159,227,255,.5)" onDelete={() => setPics(q.id, q.pics!.filter((_, k) => k !== i))} />)}</span> : null}
         </div>
       ))}
       <span className="flex flex-wrap items-center justify-end gap-2">

@@ -18,7 +18,7 @@
  */
 import { create } from "zustand";
 import { nameOf, summaryOf, type Edit } from "@/features/markup/edits";
-import { pressOf, type Pic, type Pics } from "@/features/markup/kept";
+import { pressOf, withNoteShots, type Pic, type Pics } from "@/features/markup/kept";
 import { numberPics, picTags } from "../panel/inlineTokens";
 
 /**
@@ -238,7 +238,7 @@ export function pressFor(items: readonly Parked[], view?: Record<string, unknown
   const rows = [...base.edits, ...m.pictures.map((x) => ({ n: x.n, kind: "area", words: `Picture J added to ${items.length > 1 ? `item ${x.item}` : "his words"}${inWords(x.pic, x.n, items[x.item - 1]!.text) || onLine(x.pic, items[x.item - 1]!.text)}${picked(x.pic)}`, targets: [], after: [], picture: { mime: x.pic.mime, data: x.pic.data } }))];
   const lines = [...(m.edits.length ? [summaryOf(m.edits)] : []), ...m.pictures.map((x) => `${x.n}. Picture J added${items.length > 1 ? ` to item ${x.item}` : ""}${inWords(x.pic, x.n, items[x.item - 1]!.text) || onLine(x.pic, items[x.item - 1]!.text)}${picked(x.pic)}.`)];
   const summary = lines.join("\n");
-  return { press: { ...base, edits: rows, summary, order: [...base.order, ...m.pictures.map((x) => x.n)] }, said: `${m.note}${summary ? `\n${summary}` : ""}`, edits: m.edits };
+  return { press: withNoteShots({ ...base, edits: rows, summary, order: [...base.order, ...m.pictures.map((x) => x.n)] }, m.edits), said: `${m.note}${summary ? `\n${summary}` : ""}`, edits: m.edits };
 }
 
 /* ------------------------------------------------------------ kept in this browser */

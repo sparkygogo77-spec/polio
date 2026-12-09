@@ -15,6 +15,9 @@ import { Inspiration, readRefs, useRefs } from "./Inspiration";
 import { creatureWord, FEED_PROJECTS, refCreature, statusLine, type FeedItem, type FeedOption, type FeedState } from "./feedData";
 import { usePreview } from "@/features/agents/coordpanel/files/data";
 import { FirstPersonCard } from "@/features/hub/FirstPerson";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
+import { answerWithPictures } from "@/features/agents/panel/inlineTokens";
+import { postPress } from "@/features/markup/MarkupLayer";
 import { openModel, pcModel, pcPicture, refreshFeed, saveAnswer, snapFile, useFeed, useSnap } from "./source";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)", WARN = "#ffb547", GOOD = "#3dffae";
@@ -94,15 +97,22 @@ function OptionBox({ o, on, item, snap, base, tint, onPick, onVerdictPick, say }
 function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["from"]; base: string; tint: string }) {
   const sent = useSnap((s) => s.sent[item.id]);
   const [picks, setPicks] = React.useState<string[]>([]);
-  const [note, setNote] = React.useState("");
-  const [line, setLine] = React.useState("");
+  const [note, setNote] = useDraft(`feed:${item.id}`);
+  const [line, setLine] = useDraft(`feed:${item.id}:line`);
   const [busy, setBusy] = React.useState(false);
   const snap = from === "snapshot";
   const waiting = item.open && !sent;
   const pick = (k: string) => setPicks((p) => (p.includes(k) ? p.filter((x) => x !== k) : item.multi ? [...p, k] : [k]));
+  const pp = usePromptPictures(note, setNote, `feed:${item.id}`);
   const save = async () => {
     setBusy(true); setLine("Saving…");
-    const why = await saveAnswer(item, picks, note, from);
+    /* 🖼 PROMPTPICS: pictures on the note go ahead as a note on the question (the terminal line's way), then the answer names them. */
+    if (pp.count) {
+      const bad = await postPress(pp.press({ kind: "note", target: "coordinator", text: `Pictures for my answer to ${item.id}: ${note}` }) as never);
+      if (bad) { setBusy(false); setLine(`Not saved: the pictures did not go (${bad}).`); return; }
+    }
+    const why = await saveAnswer(item, picks, pp.count ? answerWithPictures(note) : note, from);
+    if (!why) pp.clear();
     setBusy(false);
     setLine(why || (snap ? "Saved. It reaches your PC when its Helper next looks (about a minute)." : "Saved. It shows answered everywhere in the Builder."));
   };
@@ -122,12 +132,13 @@ function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["fro
         </div>
       ) : null}
       {item.open ? (
-        <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }} {...pp.field}>
           <textarea data-feed-note="" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything to add (optional)"
             style={{ flex: 1, minWidth: 200, minHeight: 40, padding: 8, borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.3)", color: INK, font: `500 13px ${SANS}`, resize: "vertical" }} />
           <button type="button" data-feed-save="" disabled={busy} onClick={() => void save()} style={{ ...btn, height: 32, borderColor: tint, background: `${tint}33` }}>Save answer</button>
         </div>
       ) : null}
+      {item.open ? pp.row : null}
       {line ? <span data-feed-line="" style={{ color: DIM, font: `600 12px ${SANS}` }}>{line}</span> : null}
     </article>
   );

@@ -18,8 +18,10 @@
  *   GET  /ext/<agent>/frame.png   its newest frame
  *   GET  /ext/bench               the benchmark rows
  *   GET  /ext/pic?p=<rel>         a benchmark picture (only under the render folders or handovers/open/extbench)
- *   POST /ext/<agent>/say         {text}: one line onto its inbox
- *   POST /ext/<agent>/start       {brief | briefName, capUSD, steps}: a task file, and the runner started hidden
+ *   POST /ext/<agent>/say         {text, pictures?}: one line onto its inbox
+ *   POST /ext/<agent>/start       {brief | briefName, capUSD, steps, pictures?}: a task file, and the runner started hidden
+ *   (🖼 PROMPTPICS3: pictures [{mime, data base64}] J pasted are saved to agents/ext/<agent>/pics/ and named by path:
+ *    the inbox line's `pictures`, the task file's `pictures:` line; the runner shows them to the model.)
  *   POST /ext/<agent>/stop        {}: stop.json
  *   POST /ext/<agent>/settings    {model, region, capUSD, steps, systemPrompt}
  *
@@ -205,13 +207,49 @@ export function readBench(pleo: string) {
 type Done = { ok: true; [k: string]: unknown } | { ok: false; status: number; error: string };
 const isoNow = (now: Date) => now.toISOString();
 
+/** 🖼 PROMPTPICS3: the most pictures one line or task carries, and each one's size (base64 characters). */
+export const PICS_MAX = 8;
+export const PIC_DATA_MAX = 2_000_000;
+/** Ext's own body cap: eight pictures and the words. */
+export const EXT_MAX_BODY = 18 << 20;
+const PIC_EXT: Record<string, string> = { "image/webp": "webp", "image/png": "png", "image/jpeg": "jpg" };
+/** J's pasted pictures, checked: the list (empty with none), or what is wrong. */
+export function picturesOf(v: unknown): { ext: string; data: Buffer }[] | string {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) return "pictures is a list";
+  if (v.length > PICS_MAX) return `at most ${PICS_MAX} pictures`;
+  const out: { ext: string; data: Buffer }[] = [];
+  for (const p of v as { mime?: unknown; data?: unknown }[]) {
+    const ext = p && typeof p.mime === "string" ? PIC_EXT[p.mime] : undefined;
+    if (!ext || typeof p.data !== "string" || p.data.length > PIC_DATA_MAX || !/^[A-Za-z0-9+/]+=*$/.test(p.data)) return "a picture is {mime: png, jpeg or webp, data: base64}, up to 1.5 MB";
+    out.push({ ext, data: Buffer.from(p.data, "base64") });
+  }
+  return out;
+}
+/** Saved under agents/ext/<agent>/pics/; their paths from the Pleo folder, with forward slashes. */
+function savePictures(pleo: string, agent: string, pics: { ext: string; data: Buffer }[], now: Date, kind: string): string[] {
+  if (!pics.length) return [];
+  const dir = join(pleo, "agents", "ext", agent, "pics");
+  mkdirSync(dir, { recursive: true });
+  const stamp = isoNow(now).replace(/[:.]/g, "-");
+  return pics.map((p, i) => { const name = `${stamp}-${kind}-${i + 1}.${p.ext}`; writeFileSync(join(dir, name), p.data); return `agents/ext/${agent}/pics/${name}`; });
+}
+/** The Builder's `[pic N]` marks read as `[picture n]`, numbered in order, as the terminal line's press does. */
+export function namePics(text: string): string {
+  const seen = new Map<string, number>();
+  return text.replace(/\[pic (\d+)\]/g, (_m, n: string) => { if (!seen.has(n)) seen.set(n, seen.size + 1); return `[picture ${seen.get(n)}]`; });
+}
+
 export function sayTo(pleo: string, agent: string, body: unknown, now = new Date()): Done {
   const t = (body as { text?: unknown })?.text;
-  if (typeof t !== "string" || !t.trim()) return { ok: false, status: 400, error: "it is {text}" };
-  const text = t.replace(/[\r\n]+/g, " ").trim().slice(0, SAY_MAX);
+  const pics = picturesOf((body as { pictures?: unknown })?.pictures);
+  if (typeof pics === "string") return { ok: false, status: 400, error: pics };
+  if (typeof t !== "string" || (!t.trim() && !pics.length)) return { ok: false, status: 400, error: "it is {text}" };
+  const text = namePics(t.replace(/[\r\n]+/g, " ").trim()).slice(0, SAY_MAX) || "(a picture)";
   if (hasKey(text)) return { ok: false, status: 400, error: "that looks like a key: keys stay in your environment, never in a chat line" };
   const from = (body as { from?: unknown }).from === "coordinator" ? "coordinator" : "J";
-  const line = { at: isoNow(now), from, text };
+  const pictures = savePictures(pleo, agent, pics, now, "say");
+  const line = { at: isoNow(now), from, text, ...(pictures.length ? { pictures } : {}) };
   const dir = join(pleo, "agents", "ext", agent);
   mkdirSync(dir, { recursive: true });
   appendFileSync(join(dir, "inbox.jsonl"), JSON.stringify(line) + "\n");
@@ -226,7 +264,9 @@ const realSpawn: Spawner = (script, args, cwd) => {
 };
 
 export function startTask(pleo: string, agent: string, body: unknown, now = new Date(), run: Spawner = realSpawn): Done {
-  const b = (body ?? {}) as { brief?: unknown; briefName?: unknown; capUSD?: unknown; steps?: unknown };
+  const b = (body ?? {}) as { brief?: unknown; briefName?: unknown; capUSD?: unknown; steps?: unknown; pictures?: unknown };
+  const pics = picturesOf(b.pictures);
+  if (typeof pics === "string") return { ok: false, status: 400, error: pics };
   const dir = join(pleo, "agents", "ext", agent);
   const st = (json(join(dir, "status.json")) ?? {}) as { state?: unknown };
   if (st.state === "working") return { ok: false, status: 409, error: "it is working on a task: Stop it first" };
@@ -240,7 +280,8 @@ export function startTask(pleo: string, agent: string, body: unknown, now = new 
   const stamp = isoNow(now).replace(/[:.]/g, "-");
   const name = typeof b.briefName === "string" ? b.briefName.replace(/\.md$/, "").replace(/[^\w-]/g, "-").slice(0, 40) : "typed";
   const file = join(dir, "tasks", `${stamp}-${name}.md`);
-  writeAtomic(file, `capUSD: ${cap}\nsteps: ${steps}\n\n${brief.replace(/\r\n/g, "\n")}\n`);
+  const pictures = savePictures(pleo, agent, pics, now, "task");
+  writeAtomic(file, `capUSD: ${cap}\nsteps: ${steps}\n${pictures.length ? `pictures: ${pictures.join(", ")}\n` : ""}\n${namePics(brief.replace(/\r\n/g, "\n"))}\n`);
   try { const stop = join(dir, "stop.json"); if (existsSync(stop)) renameSync(stop, `${stop}.old`); } catch { /* the runner clears it too */ }
   const script = join(pleo, "agents", "ext-agent.mjs");
   if (!existsSync(script)) return { ok: true, task: basename(file), started: false, says: "Saved the task. The runner is not on this PC yet, so it waits." };
@@ -274,7 +315,7 @@ export function saveSettings(pleo: string, agent: string, body: unknown): Done {
 export type ExtCtx = {
   who: string; builder: string; method: string; path: string; url: URL; lanesFile: string | null;
   send: (res: ServerResponse, status: number, body: unknown, extra?: Record<string, string>) => void;
-  body: (req: IncomingMessage) => Promise<unknown>;
+  body: (req: IncomingMessage, max?: number) => Promise<unknown>;
   spawn?: Spawner; env?: NodeJS.ProcessEnv; home?: string;
 };
 
@@ -307,7 +348,7 @@ export async function handleExt(req: IncomingMessage, res: ServerResponse, c: Ex
   if (c.method === "GET" && c.path === "/ext/bench") return c.send(res, 200, readBench(pleo), cors);
   if (c.method === "POST" && agent && parts.length === 3) {
     let b: unknown = {};
-    try { b = await c.body(req); } catch (e) { return c.send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+    try { b = await c.body(req, EXT_MAX_BODY); } catch (e) { return c.send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
     const door = parts[2];
     const r: Done = door === "say" ? sayTo(pleo, agent, b) : door === "start" ? startTask(pleo, agent, b, new Date(), c.spawn) : door === "stop" ? stopTask(pleo, agent) : door === "settings" ? saveSettings(pleo, agent, b) : { ok: false, status: 404, error: "no such door" };
     return c.send(res, r.ok ? 200 : r.status, r, cors);

@@ -99,6 +99,17 @@ export function overlapOf(a: Box, b: Box): Box | null {
   return r - x > 1 && btm - y > 1 ? { x, y, w: r - x, h: btm - y } : null;
 }
 
+/** 🖼 PROMPTPICS2: the pictures pasted into note lines go as rows after everything else, each naming its mark. */
+export function withNoteShots<T extends object>(press: T, edits: readonly Edit[], first = useKept.getState().first): T {
+  const p = press as { edits?: { n: number }[]; summary?: string; order?: number[] };
+  const shots = edits.flatMap((e, i) => (e.shots ?? []).map((picture) => ({ picture, mark: first + i })));
+  if (!shots.length || !p.edits) return press;
+  const top = Math.max(0, ...p.edits.map((r) => r.n));
+  const rows = shots.map((s, i) => ({ n: top + i + 1, kind: "area", words: `Picture J added to his note on mark ${s.mark}`, targets: [], after: [], picture: s.picture }));
+  const summary = [p.summary ?? "", ...rows.map((r) => `${r.n}. ${r.words}.`)].filter(Boolean).join("\n");
+  return { ...press, edits: [...p.edits, ...rows], summary, order: [...(p.order ?? []), ...rows.map((r) => r.n)] };
+}
+
 /**
  * The press the message box sends: J's words and the kept edits as one mark-up (format 3), each edit with the picture
  * made when it was drawn. `target` is the coordinator's chat id.

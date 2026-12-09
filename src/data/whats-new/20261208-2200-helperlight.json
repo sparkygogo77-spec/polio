@@ -1,0 +1,18 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T22:00:00Z",
+  "added": [
+    {
+      "words": "The Polio Helper no longer starts the idle-stopper; the running-programs list says so quietly instead of lighting up (run Update Polio Helper once)",
+      "where": "[data-running-watch]",
+      "in": "Builder → Agents → the running-programs key, its bottom line",
+      "open": ["agents"]
+    }
+  ],
+  "removed": [
+    {
+      "words": "The idle-stopper the Helper started every two minutes, and its row in the tray's jobs",
+      "in": "Polio Helper on your PC"
+    }
+  ]
+}
