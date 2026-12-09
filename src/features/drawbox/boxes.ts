@@ -36,15 +36,20 @@ export const MAX_ITER = 6;
 export const snap = (v: number, origin = 0, g = GRID) => origin + Math.round((v - origin) / g) * g;
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** A box grown from the epicentre `c` out to the pointer `p`: the pointer is a corner, the centre stays put. Sizes snap
- *  to twice the grid and the centre to half of it, so the edges land on the grid; inside a parent it is held inside it. */
+/** A box grown from the epicentre `c` out to the pointer `p`: the pointer is a corner, the centre stays put. The centre
+ *  and the half sizes both snap to the grid (from the parent's corner), so every edge lands on the parent's grid
+ *  (🔲 DRAWSNAP, 9 Dec: a half-grid centre left the corner 4 px off); inside a parent it is held inside it. */
 export function fromCentre(c: readonly [number, number], p: readonly [number, number], parent?: Pick<DBox, "x" | "y" | "w" | "h"> | null, g = GRID): Pick<DBox, "x" | "y" | "w" | "h"> {
   const ox = parent ? parent.x : 0, oy = parent ? parent.y : 0;
-  const cx = snap(c[0], ox, g / 2), cy = snap(c[1], oy, g / 2);
+  let cx = snap(c[0], ox, g), cy = snap(c[1], oy, g);
   let hw = Math.max(g, Math.round(Math.abs(p[0] - c[0]) / g) * g), hh = Math.max(g, Math.round(Math.abs(p[1] - c[1]) / g) * g);
   if (parent) {
-    hw = Math.min(hw, Math.max(g / 2, Math.min(cx - parent.x, parent.x + parent.w - cx)));
-    hh = Math.min(hh, Math.max(g / 2, Math.min(cy - parent.y, parent.y + parent.h - cy)));
+    /* Room for at least one grid step on each side of the centre, the far edge counted on the parent's grid. */
+    const rx = ox + Math.floor(parent.w / g) * g, by = oy + Math.floor(parent.h / g) * g;
+    if (rx - ox >= 2 * g) cx = clamp(cx, ox + g, rx - g);
+    if (by - oy >= 2 * g) cy = clamp(cy, oy + g, by - g);
+    hw = Math.min(hw, Math.max(g, Math.min(cx - ox, rx - cx)));
+    hh = Math.min(hh, Math.max(g, Math.min(cy - oy, by - cy)));
   }
   return { x: cx - hw, y: cy - hh, w: hw * 2, h: hh * 2 };
 }

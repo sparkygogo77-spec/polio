@@ -19,11 +19,15 @@ const mk = (id, parent, r, extra = {}) => ({ id, parent, ...r, round: 0, prompt:
 
 await ok("a box grows from the press point outward: the press stays its centre, sizes on the grid", () => {
   assert.ok(B, "src/features/drawbox/boxes.ts is missing");
-  const b = B.fromCentre([400, 300], [460, 340]);
-  assert.deepEqual(b, { x: 336, y: 260, w: 128, h: 80 });
-  assert.equal(b.x + b.w / 2, 400); assert.equal(b.y + b.h / 2, 300);
+  const b = B.fromCentre([400, 304], [460, 344]);
+  assert.deepEqual(b, { x: 336, y: 264, w: 128, h: 80 });
+  assert.equal(b.x + b.w / 2, 400); assert.equal(b.y + b.h / 2, 304);
   /* Dragging the other way gives the same box. */
-  assert.deepEqual(B.fromCentre([400, 300], [340, 260]), b);
+  assert.deepEqual(B.fromCentre([400, 304], [340, 264]), b);
+  /* 🔲 DRAWSNAP: a press off the grid moves the centre at most half a grid step, and every edge lands on the grid. */
+  const off = B.fromCentre([403, 299], [460, 340]);
+  assert.ok(Math.abs(off.x + off.w / 2 - 403) <= 4 && Math.abs(off.y + off.h / 2 - 299) <= 4, JSON.stringify(off));
+  assert.ok(off.x % 8 === 0 && off.y % 8 === 0 && off.w % 8 === 0 && off.h % 8 === 0, JSON.stringify(off));
 });
 
 await ok("the round handle takes it from square corners to a full circle", () => {
@@ -45,7 +49,15 @@ await ok("boxes on boxes: a press inside a box nests the new one in it, snapped 
   assert.equal(B.boxAt(boxes, [20, 20]), null);
   const c = B.fromCentre([483, 203], [700, 240], big);
   assert.ok(c.x >= big.x && c.x + c.w <= big.x + big.w, `held inside: ${JSON.stringify(c)}`);
-  assert.equal((c.x + c.w / 2 - big.x) % (B.GRID / 2), 0, "centre on the parent's half grid");
+  assert.equal((c.x - big.x) % B.GRID, 0, "corner on the parent's grid (across)");
+  assert.equal((c.y - big.y) % B.GRID, 0, "corner on the parent's grid (down)");
+  /* 🔲 DRAWSNAP: a parent off the screen grid, presses anywhere in it (edges too): every part's corner and size land on its grid. */
+  const odd = mk(3, null, { x: 101, y: 59, w: 203, h: 147 });
+  for (let px = odd.x; px <= odd.x + odd.w; px += 7) for (let py = odd.y; py <= odd.y + odd.h; py += 11) {
+    const k = B.fromCentre([px, py], [px + 29, py + 13], odd);
+    assert.ok(k.x >= odd.x && k.y >= odd.y && k.x + k.w <= odd.x + odd.w && k.y + k.h <= odd.y + odd.h, `held inside: ${JSON.stringify(k)}`);
+    assert.ok((k.x - odd.x) % 8 === 0 && (k.y - odd.y) % 8 === 0 && k.w % 8 === 0 && k.h % 8 === 0, `on the grid: ${JSON.stringify(k)}`);
+  }
   /* Moving the big box carries its parts; a part cannot leave its box. */
   const moved = B.moveBy(boxes, 1, { x: 100, y: 100 }, 37, 0);
   assert.equal(moved.find((b) => b.id === 2).x, 120 + 36, "snapped move: 37 px is 36");
