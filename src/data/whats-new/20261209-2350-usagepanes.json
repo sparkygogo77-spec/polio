@@ -1,0 +1,24 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T23:50:00Z",
+  "added": [
+    {
+      "words": "📊 Every chat's usage at once: one key in the C-Panel puts a card for each chat out to the right of the panel: tokens and the line they climbed, the last 10 minutes, turns, time worked, memory and CPU, and what it did last",
+      "explain": "Press the gauge key beside the chart key in the C-Panel's head. Hover a card to light its pane; press its name to bring the pane into view; Charts opens the full Usage page.",
+      "where": "body",
+      "in": "C-Panel head → gauge key"
+    },
+    {
+      "words": "Each chat pane's little token line now opens that chat's own usage card beside the panel",
+      "explain": "Press the token line in any chat pane; All chats widens it to every card.",
+      "where": "body",
+      "in": "C-Panel → a chat pane's token line"
+    },
+    {
+      "words": "The Usage page's live chart and race are filled again on the live site: they read your PC's Helper when the site itself has no chats",
+      "explain": "The site's own read answered 'no chats', which stopped the page before it asked the Helper on your PC.",
+      "where": "body",
+      "in": "C-Panel → Usage"
+    }
+  ]
+}

@@ -44,6 +44,12 @@ export const RISE_PANELS = [
   ["race stage", "[data-rise-stage]"],
 ];
 
+/** 📊 USAGEPANES: every chat's usage cards extend out right of the C-Panel, never over it. */
+export const USAGEPANES_PANELS = [
+  ["C-Panel", "[data-agents-left]"],
+  ["usage cards", "[data-usage-strip]"],
+];
+
 /** The visible boxes for the panels in `list` (one entry per matching visible element). */
 export async function panelBoxes(page, list = SANDBOX_PANELS) {
   return page.evaluate((list) => {

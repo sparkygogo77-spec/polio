@@ -24,14 +24,21 @@ async function pull() {
   if (busy || (typeof window !== "undefined" && (window as unknown as { __tokengraphSeeded?: boolean }).__tokengraphSeeded)) return;
   busy = true;
   try {
+    /* 📊 USAGEPANES (J, 9 Dec: "the failing usage live chart"): the live Builder's own route answers "no chats" (it has
+       no transcripts), which used to end the read before the Helper on J's PC was asked; an empty read now asks the next
+       door and is kept only when no door has a chat. */
+    let empty: TokensRead | null = null;
     for (const url of ["/api/lanes/tokens", `${HELPER_ORIGIN}/lanes/tokens`]) {
       try {
         const r = await fetch(url, { cache: "no-store" });
         if (!r.ok) continue;
         const j = (await r.json()) as TokensRead;
-        if (j && j.ok) { seedTokens(j); return; }
+        if (j && j.ok && j.chats.length) { seedTokens(j); return; }
+        if (j && j.ok) empty = j;
       } catch { /* the next door */ }
     }
+    if (empty) seedTokens(empty);
+    else if (!useTokenStore.getState().read) useTokenStore.setState({ read: { ok: false, error: "Neither this PC's Builder nor the Polio Helper answered." } });
   } finally { busy = false; }
 }
 

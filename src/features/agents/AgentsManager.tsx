@@ -52,6 +52,7 @@ import { usePanePictures } from "./panel/panePictures";
 import { toggleFloat, useFloat } from "./FloatPanel";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
+import { UsageAllKey, UsageStrip } from "../usage/UsageStrip";
 import { deleteQuestion, keepHiddenOnly, useDismissed } from "./inbox/dismiss";
 import { DeleteQuestion } from "./inbox/DeleteQuestion";
 import { EmojiDrop } from "./coordpanel/EmojiDrop";
@@ -2351,6 +2352,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               </span>
                               {/* 📈 GRAPHS (J, 28 Nov): chat lengths over time and what each chat spent, in the workspace beside the panel. */}
                               <GraphsKey lit={lit} feed={feed} />
+                              {/* 📊 USAGEPANES (J, 9 Dec): one button, every chat's usage at once, right of the panel. */}
+                              <UsageAllKey lit={lit} owner={col.coord?.id ?? ""} />
                               {/* 🛞 DRIVE: Stop halts every chat acting in this Builder at once (the cursors obey LIVEWORK's switch beside it). */}
                               <DriveKeys lit={lit} />
                             </span>
@@ -2366,6 +2369,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 </Block>
                 {/* 🗂️ HEADER (J, 23 Nov: "remove these boxes"; Part 3: "delete the pane these buttons all came from"): no shelf
                     row and no tab row; the head's buttons open what they held on the right. */}
+                {/* 📊 USAGEPANES: every chat's usage card (or one pane's), right of the panel. */}
+                {isDocked ? <UsageStrip owner={col.coord?.id ?? ""} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} tone={cc.inner} /> : null}
                 {isDocked ? <RightSpace feed={feed} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} base={base} now={now} tone={cc.inner} onAnswered={() => setTimeout(() => void readLanes(), 300)}
                   rounds={slides.flatMap((s, at) => (s.kind === "round" ? [{ id: s.id, title: s.title, who: s.who, count: s.r.options.length, at }] : []))} onRound={(at) => setSlideAt(at)} onOpen={showSlide} /> : null}
                 {/* The body: the chats, or the question that opened over them; docked, the terminal line stands over its foot. */}
