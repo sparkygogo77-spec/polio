@@ -132,7 +132,7 @@ function emojiFor(words: string[], avoid: Set<string>): string[] {
   return [...new Set(out)];
 }
 const PLAYFUL = ["ZING", "WHIZ", "POP", "SPARK", "BLIP", "GIZMO", "FIZZ", "ZAP", "WIGGLE", "BOING", "NOODLE", "PIXIE", "ROCKET", "COMET", "BUZZ", "JOLT"];
-const PLAIN = ["SCOUT", "LEDGER", "BEACON", "ANCHOR", "COMPASS", "HARBOR", "ATLAS", "FORGE", "LENS", "KEEL", "PILOT", "SIGNAL", "TALLY", "CREST", "RELAY", "VAULT"];
+const PLAIN = ["SCOUT", "LEDGER", "BEACON", "ANCHOR", "COMPASS", "HARBOR", "ATLAS", "FORGE", "LENS", "KEEL", "PILOT", "SIGNAL", "TALLY", "CREST", "RELAY", "SUMMIT"];
 const FRESH = ["ORBIT", "EMBER", "QUILL", "PRISM", "TIDE", "MOSAIC", "LOOM", "CIPHER", "MAPLE", "NOVA", "FABLE", "GLINT", "HALO", "KITE", "RIDDLE", "SPROUT", "VELVET", "ZENITH", "BRAMBLE", "COBALT"];
 const FRESH_EMOJI = ["🪐", "🔥", "🪶", "🔷", "🌊", "🧩", "🧵", "🔐", "🍁", "✨", "📜", "💎", "😇", "🪁", "❓", "🌱", "🎀", "⛰️", "🌿", "🫐"];
 const COLOUR_EMOJI: Record<string, string[]> = {

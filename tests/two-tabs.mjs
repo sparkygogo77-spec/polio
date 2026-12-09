@@ -44,6 +44,13 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
+import Module from "node:module";
+/* 🧪 REDCPANEL (9 Dec): on Windows jiti keyed a file as `C:\…` when Node resolved it (a relative import) and as `C:/…`
+   when its "@/" alias did, so the Builds store had a second docStore and the board never saw its writes (step 8 read
+   as behind). Node's answers are given in forward slashes here, so each file loads once, as in the browser. */
+const BACKSLASH = String.fromCharCode(92);
+const nodeResolve = Module._resolveFilename;
+Module._resolveFilename = function (...a) { const r = nodeResolve.apply(this, a); return typeof r === "string" && r[1] === ":" && r.includes(BACKSLASH) ? r.split(BACKSLASH).join("/") : r; };
 const here = dirname(fileURLToPath(import.meta.url));
 const jiti = createJiti(import.meta.url, { jsx: true, alias: { "@": join(here, "..", "src"), "@site": join(here, "..", "site.config.ts") } });
 await jiti.import("@/features/studio/board/store"); // the store door first: through jiti on Windows its create/builds/heldView cycle only forms when this loads first
