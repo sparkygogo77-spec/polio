@@ -1,0 +1,16 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T22:30:00Z",
+  "added": [
+    { "words": "A running chat's stop is a red square right after its newest-message time; pointing at it shows that chat's programs and the memory each uses", "where": "[data-pane-stop]", "in": "Builder → C-Panel → a running chat" },
+    { "words": "Pointing at a choice in a chat's question explains it in a box to the right of the C-Panel; each choice shows its label once and its words under it", "where": "[data-qbox-option]", "in": "Builder → C-Panel → a question" },
+    { "words": "Moving from a question into the workspace keeps its view up, and pointing at another question swaps straight to it", "where": "[data-qbox]", "in": "Builder → C-Panel → a question" },
+    { "words": "A question of model takes opens as still models in the workspace, each turning slowly and playing its clip; drag one to turn it", "where": "[data-take-board]", "in": "Builder → C-Panel → a question with model takes" },
+    { "words": "In a round's grid, the take under the pointer turns into its model, turning slowly and playing what it says; your picks' send button stays in view", "where": "[data-manager-slide-option]", "in": "Builder → a picture round" },
+    { "words": "Questions from chats that ended fold into one line at the foot of the column", "where": "[data-manager-carried-fold]", "in": "Builder → C-Panel" }
+  ],
+  "removed": [
+    { "words": "The memory chip and the context bar on each chat's head, and the End button on chats that are not running", "where": "[data-manager-pane]", "in": "Builder → C-Panel" },
+    { "words": "Prepared chats that never started as chat panes (they are start cards, behind ⇅ Start cards)", "where": "[data-queue-swap]", "in": "Builder → C-Panel" }
+  ]
+}

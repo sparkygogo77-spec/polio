@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T23:30:00Z",
+  "added": [
+    {
+      "words": "Running on this PC shows every program a chat started, under that chat: test servers, builds, shells, test browsers and Minecraft builds, heaviest first, each with its memory, a bar and its own Stop (run Update Polio Helper once)",
+      "where": "[data-running-list]",
+      "in": "Builder → Agents → the running-programs key",
+      "open": ["agents"]
+    },
+    {
+      "words": "A program past 1.5 GB is marked big in red and lights the key, and its Stop works even while its chat is working: the chat keeps going",
+      "where": "[data-running-big='1']",
+      "in": "Builder → Agents → the running-programs key, under a chat",
+      "open": ["agents"]
+    },
+    {
+      "words": "Programs whose chat has gone (like a test Builder left open in a black window) sit under Left behind at the bottom, with Stop",
+      "where": "[data-running-section='loose']",
+      "in": "Builder → Agents → the running-programs key, its bottom",
+      "open": ["agents"]
+    }
+  ],
+  "removed": []
+}

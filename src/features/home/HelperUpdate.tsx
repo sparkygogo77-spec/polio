@@ -1,0 +1,114 @@
+"use client";
+/**
+ * 🔄 HELPERBUTTON (J, 8 Dec 2026: "give me a one press update helper button from within its home page").
+ * One strip on Home: the Polio Helper's commit against the live Builder's (`/api/version`).
+ *   current  green, nothing to press
+ *   behind   the Update button glows; a press asks the Helper (POST /helper/update, helper/server/selfUpdate.ts)
+ *            to run its own update.ps1, hidden, the same update the "Update Polio Helper" shortcut runs
+ *   updating the Helper stops, updates and starts again; Home asks GET /health every 2 s until it is back
+ *   back     it answered again on the live commit
+ *   old      behind, and too old to have the door: the shortcut once, then one press from here on
+ *   failed   the press was refused or it was not back in time; the button tries again
+ * No Helper on this PC: the strip is not shown at all.
+ */
+import * as React from "react";
+import { Check, RefreshCw } from "lucide-react";
+import { HELPER_ORIGIN } from "@/features/agents/context";
+
+type Health = { commit: string | null; doors: string[] };
+type State =
+  | { k: "none" } | { k: "nolive"; helper: string | null } | { k: "current"; helper: string }
+  | { k: "behind"; helper: string | null; live: string } | { k: "old"; helper: string | null; live: string }
+  | { k: "updating"; live: string; down: boolean } | { k: "back"; live: string } | { k: "failed"; live: string; why: string };
+
+const SANS = "Inter, system-ui, sans-serif";
+const GREEN = "#5be39a", GLOW = "#ffcf6a", DIM = "#a9b6c8", BAD = "#ff8a8a";
+const short = (c: string | null | undefined) => (c ? c.slice(0, 7) : "unknown");
+/** How long an update may take before Home says it did not come back (install.ps1 waits up to 30 s to stop it alone). */
+const BACK_WITHIN_MS = 5 * 60_000;
+const LOOK_EVERY_MS = 2_000, IDLE_LOOK_MS = 60_000;
+
+async function readHealth(): Promise<Health | null> {
+  try {
+    const r = await fetch(`${HELPER_ORIGIN}/health`, { cache: "no-store" });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return { commit: typeof j?.commit === "string" ? j.commit : null, doors: Array.isArray(j?.doors) ? j.doors : [] };
+  } catch { return null; }
+}
+async function readLive(): Promise<string | null> {
+  try { const j = await (await fetch("/api/version", { cache: "no-store" })).json(); return typeof j?.commit === "string" && j.commit ? j.commit : null; } catch { return null; }
+}
+
+export function HelperUpdate() {
+  const [s, setS] = React.useState<State>({ k: "none" });
+  const busy = React.useRef(false);
+
+  const look = React.useCallback(async () => {
+    if (busy.current) return;
+    const [h, live] = await Promise.all([readHealth(), readLive()]);
+    if (busy.current) return;
+    if (!h) return setS({ k: "none" });
+    if (!live) return setS({ k: "nolive", helper: h.commit });
+    if (h.commit === live) return setS((p) => (p.k === "back" ? p : { k: "current", helper: live }));
+    setS(h.doors.includes("helper/update") ? { k: "behind", helper: h.commit, live } : { k: "old", helper: h.commit, live });
+  }, []);
+
+  React.useEffect(() => {
+    void look();
+    const t = window.setInterval(() => void look(), IDLE_LOOK_MS);
+    const f = () => void look();
+    window.addEventListener("focus", f);
+    return () => { window.clearInterval(t); window.removeEventListener("focus", f); };
+  }, [look]);
+
+  const update = async (live: string) => {
+    busy.current = true;
+    setS({ k: "updating", live, down: false });
+    const fail = (why: string) => { busy.current = false; setS({ k: "failed", live, why }); };
+    try {
+      const r = await fetch(`${HELPER_ORIGIN}/helper/update`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", cache: "no-store" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j?.ok) return fail(typeof j?.error === "string" ? j.error : `the Helper said ${r.status}`);
+    } catch { return fail("the Helper did not answer the press"); }
+    const until = Date.now() + BACK_WITHIN_MS;
+    let down = false;
+    while (Date.now() < until) {
+      await new Promise((ok) => window.setTimeout(ok, LOOK_EVERY_MS));
+      const h = await readHealth();
+      if (!h) { if (!down) { down = true; setS({ k: "updating", live, down: true }); } continue; }
+      if (h.commit === live) { busy.current = false; setS({ k: "back", live }); return; }
+    }
+    fail("it was not back on the live version within 5 minutes: try again, or use the Update Polio Helper shortcut");
+  };
+
+  if (s.k === "none") return null;
+  const chip = (colour: string): React.CSSProperties => ({
+    display: "inline-flex", alignItems: "center", gap: 8, height: 28, padding: "0 12px", borderRadius: 8, fontSize: 12.5, fontFamily: SANS,
+    border: `1px solid ${colour}55`, background: `${colour}14`, color: colour, whiteSpace: "nowrap",
+  });
+  let body: React.ReactNode;
+  if (s.k === "current") body = <span style={chip(GREEN)}><Check size={14} />Polio Helper is up to date · {short(s.helper)}</span>;
+  else if (s.k === "back") body = <span style={chip(GREEN)}><Check size={14} />Polio Helper is back and up to date · {short(s.live)}</span>;
+  else if (s.k === "nolive") body = <span style={chip(DIM)}>Polio Helper · {short(s.helper)}</span>;
+  else if (s.k === "updating") body = <span style={chip(GLOW)}><RefreshCw size={14} className="helper-update-spin" />{s.down ? "Updating… the Helper is restarting" : "Updating…"}</span>;
+  else if (s.k === "old") body = <span style={chip(GLOW)} title="This Helper is from before the one-press update. Run the Update Polio Helper shortcut once; after that, update from here.">Polio Helper {short(s.helper)} is behind {short(s.live)} · run the Update Polio Helper shortcut once</span>;
+  else {
+    const live = s.live;
+    body = (
+      <>
+        {s.k === "failed" ? <span style={{ ...chip(BAD), whiteSpace: "normal", height: "auto", minHeight: 28, padding: "4px 12px" }}>Update didn’t finish: {s.why}</span> : null}
+        <button type="button" data-helper-update-press="" onClick={() => void update(live)} title={`Update the Polio Helper on this PC to the live Builder (${short(live)})`}
+          style={{ ...chip(GLOW), cursor: "pointer", fontWeight: 600, boxShadow: `0 0 0 1px ${GLOW}66, 0 0 14px ${GLOW}88`, animation: "helper-update-glow 1.6s ease-in-out infinite" }}>
+          <RefreshCw size={14} />Update Polio Helper · {s.k === "behind" ? `${short(s.helper)} → ` : ""}{short(live)}
+        </button>
+      </>
+    );
+  }
+  return (
+    <div data-helper-update="" data-state={s.k} style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "12px 56px 0 36px" }}>
+      <style>{"@keyframes helper-update-glow{0%,100%{box-shadow:0 0 0 1px #ffcf6a66,0 0 6px #ffcf6a55}50%{box-shadow:0 0 0 1px #ffcf6aaa,0 0 18px #ffcf6acc}}@keyframes helper-update-spin{to{transform:rotate(360deg)}}.helper-update-spin{animation:helper-update-spin 1s linear infinite}"}</style>
+      {body}
+    </div>
+  );
+}

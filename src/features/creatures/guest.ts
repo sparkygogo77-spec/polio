@@ -1144,7 +1144,7 @@ export class Guest {
     this.legs?.undo(this.root);
     if (!up && this.floor && scene === "land") {
       this.legs ??= new LegStand(this.root, this.props);
-      const g = this.legs.on ? this.legs.stand(this.root, ground) : null;
+      const g = this.legs.on ? this.legs.stand(this.root, ground, dt > 0 ? dt : undefined) : null;
       if (g !== null) { this.dip = 0; this.lastGap = Math.round(g * 100) / 100; return false; }
     }
     /* 🦑 CREATURESIM: a creature of the water swims inside it: its posed body is held under the top (the bed still wins below). */

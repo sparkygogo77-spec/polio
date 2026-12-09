@@ -241,9 +241,9 @@ export function ModelMark({ chat, set, asked = null, onEffort }: { chat: Pick<La
 
 /* ------------------------------------------------------------ the line */
 
-export interface InfoLineProps { chat: LaneChat; picks: FeedPicks; set: MarkSet; now: number; age: string; askedAt: (string | number)[]; lead?: React.ReactNode; coordName?: (id: string) => string; asked?: { model: string; effort: string } | null; onEffort?: (model: string, effort: string) => void }
+export interface InfoLineProps { chat: LaneChat; picks: FeedPicks; set: MarkSet; now: number; age: string; askedAt: (string | number)[]; lead?: React.ReactNode; coordName?: (id: string) => string; asked?: { model: string; effort: string } | null; onEffort?: (model: string, effort: string) => void; /** 🧩 CPANELQ: the stop square, after the time. */ end?: React.ReactNode }
 /** The one info line. Each fact names itself on hover (a short summary), but its number is always in view. */
-export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName, asked, onEffort }: InfoLineProps) {
+export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName, asked, onEffort, end }: InfoLineProps) {
   useWatching();
   const mine = useWatch((s) => s.read?.chats[chat.id] ?? null);
   const read = useWatch((s) => s.read);
@@ -263,7 +263,7 @@ export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName,
   const shown = marks.filter((m) => m.key !== "area" && m.key !== "folder" && m.key !== "steps" && m.key !== "left" && m.key !== "wrote" && m.key !== "ran" && m.key !== "age" && !(depth && m.key === "spent" && (look === "b" || look === "e")));
   const toks = <TokensKey spent={mine?.spent ?? null} ctx={chat} label={chat.name} />;
   const timers = <Timers row={chat} now={now} />;
-  if (!shown.length && !model && !lead && !depth && !folder) return null;
+  if (!shown.length && !model && !lead && !depth && !folder && !end) return null;
   return (
     <div data-info-line="a" aria-label={shown.map((m) => m.words).join(" · ")} onClick={(e) => e.stopPropagation()} className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
       style={{ font: `800 10.5px/1 ${SANS}`, fontVariantNumeric: "tabular-nums", textShadow: "none", letterSpacing: ".01em", height: 20, boxSizing: "border-box", gap: 8, padding: "0 2px" }}>
@@ -274,7 +274,9 @@ export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName,
           <m.Icon aria-hidden style={{ width: 11, height: 11, opacity: 0.85 }} strokeWidth={2.4} /><span>{m.short}</span>
         </span></React.Fragment>
       ))}
-      {toks}{/* 📈 TOKENGRAPH: its token line, step by step, in the look J picks */}<TokenLine id={chat.id} colour={colourFor(chat.id, chat.colour)} />{folder}{timers}
+      {toks}{/* 📈 TOKENGRAPH: its token line, step by step, in the look J picks */}<TokenLine id={chat.id} colour={colourFor(chat.id, chat.colour)} />{folder}
+      {/* 🧩 CPANELQ (J, 9 Dec: "put the button next to the 12h"): the stop square sits right after the newest-message time. */}
+      <span data-info="end" className="inline-flex shrink-0 items-center" style={{ marginLeft: "auto", gap: 6 }}>{timers}{end}</span>
     </div>
   );
 }

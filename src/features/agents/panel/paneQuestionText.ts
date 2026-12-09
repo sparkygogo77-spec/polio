@@ -25,6 +25,16 @@ export function ageWords(at: number, now: number): string {
 }
 
 /** The question's words without a leading icon(s) and the chat's code word ("❓ PANEQ: is this…" → "is this…"). */
+/** 🧩 CPANELQ (J, 9 Dec: "the choices are poorly explained"; the boxes read "A A · Right"): an option's label without
+    its own letter repeated in front ("A · Right" or "A - Right" under the key A reads "Right"). */
+export function optionLabel(key: string, label: string): string {
+  const k = (key ?? "").trim();
+  const t = (label ?? "").trim();
+  if (!k) return t;
+  const m = new RegExp(`^\\(?${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)?\\s*[·:.\\-–—)]\\s*`, "i").exec(t);
+  return m && t.length > m[0].length ? t.slice(m[0].length) : t;
+}
+
 export function bareQuestion(title: string, code = ""): string {
   let t = (title ?? "").trim();
   /* icons first (emoji, their joiners and variation marks, symbols) */
