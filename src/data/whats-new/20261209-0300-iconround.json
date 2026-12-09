@@ -1,0 +1,19 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T03:00:00Z",
+  "added": [
+    {
+      "words": "Four new kit icon sets on the Usage page, each with its own pictures and art style: workshop tools cut like a linocut, nature in paper cut, game objects in pixel art, space drawn as a blueprint",
+      "where": "[data-kit-set-picker]",
+      "open": [],
+      "in": "Usage",
+      "explain": "Under Kits, the keys A to D switch the set. Every kit is a different thing in every set (the Builder is a hammer, a honeycomb, a brick wall or a rocket), always in the kit's own colour."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The old kit icon sets (thin, heavy, hexagon plate and twin line versions of one symbol)",
+      "in": "Usage"
+    }
+  ]
+}
