@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import { readRunningNow } from "./RunningOnPc";
-import { mbOfChat } from "./running";
+import { jobName, mbOfChat } from "./running";
 
 /* 🪧 PANESTATUS (J, 7 Dec: "it should update as fast as possible before getting unnecessary"): the numbers come from
    chats-now.json, which Pleo's idle watch writes once a minute; a read every 10 s shows a new minute's number within
@@ -34,4 +34,20 @@ export function useRunMb(chatId: string): number | null {
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => subscribe(tick), []);
   return mbOfChat(latest, chatId);
+}
+
+/** 🧩 CPANELQ (J, 9 Dec: "on hover of that stop button i wanna see MB used or process mini task manager"): the chat's
+    own programs and the test servers they started, from the same shared read. */
+export type RunPart = { pid: number; what: string; mb: number };
+export function useRunParts(chatId: string): RunPart[] {
+  const [, tick] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => subscribe(tick), []);
+  if (!latest || !chatId) return [];
+  const mine = latest.chats.filter((c) => c.chat === chatId);
+  const pids = new Set(mine.map((c) => c.pid));
+  return [
+    ...mine.map((c) => ({ pid: c.pid, what: c.running.length ? `Claude chat · ${c.running.join(", ")}` : `Claude chat · ${c.status || "program"}`, mb: c.mb })),
+    // 🖥 PROCVIEW: every job the chat started (test servers, builds, shells, test browsers), heaviest first
+    ...latest.jobs.filter((j) => j.owner !== null && pids.has(j.owner)).sort((a, b) => b.mb - a.mb).map((j) => ({ pid: j.pid, what: jobName(j, true), mb: j.mb })),
+  ];
 }

@@ -14,13 +14,21 @@ export type RunChat = { pid: number; chat: string | null; name: string; status: 
 export type RunServer = { pid: number; port: number | null; ageMin: number; orphan: boolean; mb: number; parts: number; owner: number | null; session: string | null; inUse: boolean; unusedMin: number; keep: boolean; stopsAt: number | null };
 export type Watcher = "on" | "started" | "off" | "rest";
 /**
+ * 🖥 PROCVIEW (J, 9 Dec: "all of these processes in the builder … assorting terminals to the chat thats running them so
+ * i can stop ones that grow too big"): one job a chat started, whatever it is (test server, build, Gradle, test browser,
+ * shell), as one row with its whole tree's memory. From the guard's jobs; an older file's test servers become jobs too,
+ * so the list draws one kind of row.
+ */
+export type JobKind = "server" | "build" | "gradle" | "browser" | "bash";
+export type RunJob = { pid: number; kind: JobKind; port: number | null; mb: number; parts: number; owner: number | null; orphan: boolean; inUse: boolean; ageMin: number; names: string[]; stopsAt: number | null };
+/**
  * 🛡 PCGUARD (J, 8 Dec: "i need an automated system that stops these processes at appropraite times and routes my processes"):
  * the Helper's own guard. Free memory and its floor, heavy jobs running against the limit, who waits for a turn, and
  * the last few things it stopped. Null from a Helper without the guard.
  */
 export type GuardNow = { freeMb: number; totalMb: number; floorMb: number; paused: boolean; slots: number; used: number; waiting: { kind: string; what: string; waitedMin: number }[]; stopped: { at: number; why: string }[] };
 /** 🛑 RUNSTOP: `live` = the chats' states were read just now; `updated` = when the file under it was written (ms). */
-export type RunningNow = { now: number; stale: boolean; live?: boolean; updated?: number | null; watcher: Watcher; idleLimitMin: number; idleWithWorkLimitMin: number; chats: RunChat[]; servers: RunServer[]; guard?: GuardNow | null };
+export type RunningNow = { now: number; stale: boolean; live?: boolean; updated?: number | null; watcher: Watcher; idleLimitMin: number; idleWithWorkLimitMin: number; chats: RunChat[]; servers: RunServer[]; /** 🖥 PROCVIEW: every job, servers included. */ jobs: RunJob[]; guard?: GuardNow | null };
 
 /** Who a chat program is on the lanes board: its badge and its coordinator's colour. */
 export type Who = { emoji: string; code: string; name: string; colour: string; /** 🛑 RUNSTOP: a coordinator: never stopped here. */ coord?: boolean; /** finished, archived or retired on the board. */ done?: boolean };
@@ -59,7 +67,24 @@ export function readRunning(raw: unknown): RunningNow | null {
   }
   const w = text(r.watcher);
   const updated = Date.parse(text(r.updated));
-  return { now: num(r.now) || Date.now(), stale: r.stale === true, live: r.live === true, updated: Number.isFinite(updated) ? updated : null, watcher: w === "on" || w === "started" || w === "rest" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers, guard: readGuard(r.guard) };
+  const jobs = Array.isArray(r.jobs) ? readJobs(r.jobs as Record<string, unknown>[], servers) : servers.map(serverJob);
+  return { jobs, now: num(r.now) || Date.now(), stale: r.stale === true, live: r.live === true, updated: Number.isFinite(updated) ? updated : null, watcher: w === "on" || w === "started" || w === "rest" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers, guard: readGuard(r.guard) };
+}
+
+const KINDS: JobKind[] = ["server", "build", "gradle", "browser", "bash"];
+const serverJob = (s: RunServer): RunJob => ({ pid: s.pid, kind: "server", port: s.port, mb: s.mb, parts: s.parts, owner: s.owner, orphan: s.orphan, inUse: s.inUse, ageMin: s.ageMin, names: [], stopsAt: s.stopsAt });
+function readJobs(raw: Record<string, unknown>[], servers: RunServer[]): RunJob[] {
+  const out: RunJob[] = [];
+  for (const x of raw) {
+    const p = pid(x?.pid), kind = KINDS.find((k) => k === x?.kind);
+    if (p === null || !kind) continue;
+    out.push({
+      pid: p, kind, port: pid(x.port), mb: num(x.mb), parts: Math.max(1, Math.floor(num(x.parts))), owner: pid(x.owner), orphan: x.orphan === true, inUse: x.inUse === true,
+      ageMin: Math.floor(num(x.ageMin)), names: Array.isArray(x.names) ? x.names.filter((n): n is string => typeof n === "string" && !!n).slice(0, 24) : [],
+      stopsAt: servers.find((s) => s.pid === p)?.stopsAt ?? null,
+    });
+  }
+  return out;
 }
 
 function readGuard(raw: unknown): GuardNow | null {
@@ -80,17 +105,19 @@ export function mbWords(mb: number): string {
 }
 const span = (min: number) => (min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} d`);
 
-/** The line at the top: "3 programs · 1.4 GB". Chat programs and test servers alike. */
-export function totalWords(r: Pick<RunningNow, "chats" | "servers">): string {
-  const n = r.chats.length + r.servers.length;
+/** 🖥 PROCVIEW: what is on the list: chat programs and every job (a file without jobs: its test servers). */
+type Listed = Pick<RunningNow, "chats" | "servers"> & Partial<Pick<RunningNow, "jobs">>;
+const rowsOf = (r: Listed) => [...r.chats, ...(r.jobs ?? r.servers)];
+/** The line at the top: "3 programs · 1.4 GB". Chat programs and their jobs alike. */
+export function totalWords(r: Listed): string {
+  const all = rowsOf(r), n = all.length;
   if (!n) return NOTHING_WORDS;
-  const mb = [...r.chats, ...r.servers].reduce((a, x) => a + x.mb, 0);
-  return `${n} ${n === 1 ? "program" : "programs"} · ${mbWords(mb)}`;
+  return `${n} ${n === 1 ? "program" : "programs"} · ${mbWords(all.reduce((a, x) => a + x.mb, 0))}`;
 }
 /** The key's few letters: "3 · 1.4 GB"; nothing running is "0". */
-export function keyWords(r: Pick<RunningNow, "chats" | "servers">): string {
-  const n = r.chats.length + r.servers.length;
-  return n ? `${n} · ${mbWords([...r.chats, ...r.servers].reduce((a, x) => a + x.mb, 0))}` : "0";
+export function keyWords(r: Listed): string {
+  const all = rowsOf(r);
+  return all.length ? `${all.length} · ${mbWords(all.reduce((a, x) => a + x.mb, 0))}` : "0";
 }
 
 /** "busy", "idle 4 min", "waiting": the program's own word, with how long for an idle one. */
@@ -137,17 +164,50 @@ export function serverWords(s: Pick<RunServer, "ageMin" | "orphan"> & Partial<Pi
   return `${first} · ${left > 0 ? `stops in ${span(left)}` : "stops within a minute"}`;
 }
 
-/** A chat program with its own test servers under it, and the memory of all of them. */
-export type ChatGroup = { chat: RunChat; servers: RunServer[]; mb: number };
-/** The list's rows: each chat with its servers (P2.1), then servers no chat on the list owns (P2.3, at the bottom). */
-export function groupRunning(r: Pick<RunningNow, "chats" | "servers">): { chats: ChatGroup[]; loose: RunServer[] } {
+/** A chat program with what it started under it (heaviest first), and the memory of all of them. */
+export type ChatGroup = { chat: RunChat; servers: RunServer[]; jobs: RunJob[]; mb: number };
+/** The list's rows: each chat with its jobs, then jobs no chat on the list owns ("Left behind", at the bottom). */
+export function groupRunning(r: Listed): { chats: ChatGroup[]; loose: RunJob[] } {
+  const all = r.jobs ?? r.servers.map(serverJob);
+  const heavy = (a: RunJob, b: RunJob) => b.mb - a.mb || a.pid - b.pid;
   const chats = r.chats.map((chat) => {
-    const servers = r.servers.filter((s) => s.owner === chat.pid);
-    return { chat, servers, mb: chat.mb + servers.reduce((a, s) => a + s.mb, 0) };
+    const jobs = all.filter((j) => j.owner === chat.pid).sort(heavy);
+    return { chat, servers: r.servers.filter((x) => x.owner === chat.pid), jobs, mb: chat.mb + jobs.reduce((a, j) => a + j.mb, 0) };
   });
-  const owned = new Set(chats.flatMap((g) => g.servers.map((s) => s.pid)));
-  return { chats, loose: r.servers.filter((s) => !owned.has(s.pid)) };
+  const owned = new Set(chats.flatMap((g) => g.jobs.map((j) => j.pid)));
+  return { chats, loose: all.filter((j) => !owned.has(j.pid)).sort(heavy) };
 }
+
+/* 🖥 PROCVIEW: a job's words. */
+/** Past this a job is "big" (J: "stop ones that grow too big"): red, and the key turns amber. */
+export const BIG_MB = 1536;
+export const isBig = (j: Pick<RunJob, "mb">) => j.mb >= BIG_MB;
+export const BIG_WORDS = "big";
+const KIND_WORDS: Record<JobKind, string> = { server: "test server", build: "build", gradle: "Minecraft build (Gradle)", browser: "test browser", bash: "shell" };
+/** "test server · port 3712", "test browser", "shell"; capitalised for a row with no chat above it. */
+export function jobName(j: Pick<RunJob, "kind" | "port">, top = false): string {
+  const w = KIND_WORDS[j.kind] + (j.port ? ` · port ${j.port}` : "");
+  return top ? w[0]!.toUpperCase() + w.slice(1) : w;
+}
+/** "node.exe ×3, bash.exe": what the tree holds, image names only; nothing for a one-program job. */
+export function namesWords(names: string[]): string {
+  if (names.length < 2) return "";
+  const count = new Map<string, number>();
+  for (const n of names) count.set(n, (count.get(n) ?? 0) + 1);
+  return [...count].map(([n, k]) => (k > 1 ? `${n} ×${k}` : n)).join(", ");
+}
+/** "in use", "on 12 min", "its chat is gone · on 3 min", with the guard's stop time for a test server. */
+export function jobWords(j: Pick<RunJob, "inUse" | "ageMin" | "orphan" | "stopsAt" | "kind">, now: number): string {
+  const first = j.orphan ? `its chat is gone · on ${span(j.ageMin)}` : j.inUse && j.kind === "server" ? "in use" : `on ${span(j.ageMin)}`;
+  const st = serverStops({ stopsAt: j.stopsAt }, now);
+  return st ? `${first} · ${st}` : first;
+}
+/** The memory bar's share (0-1) against the heaviest row on the list, so a big one stands out at a glance. */
+export const barShare = (mb: number, most: number) => (most > 0 ? Math.max(0.02, Math.min(1, mb / most)) : 0);
+/** "Left behind": jobs whose chat is not on the list. */
+export const LOOSE_WORDS = "Left behind";
+export const JOB_STOP_WORDS = "Stops this program and everything under it now. Its chat keeps going.";
+
 /** The foot's one line: what stops idle programs, and whether it is running. */
 export function watcherWords(r: Pick<RunningNow, "watcher" | "idleLimitMin" | "idleWithWorkLimitMin" | "guard">): string {
   if (r.guard) {
@@ -161,7 +221,7 @@ export function watcherWords(r: Pick<RunningNow, "watcher" | "idleLimitMin" | "i
   return `An idle program stops after ${r.idleLimitMin} min (${r.idleWithWorkLimitMin} with something still running under it). The chat stays; it starts again when you type in it.`;
 }
 /** Anything J would want to see without opening the list: an idle program, a server left behind, low memory or a job waiting. */
-export const worthALook = (r: Pick<RunningNow, "chats" | "servers" | "watcher" | "guard">) => r.watcher === "off" || r.chats.some((c) => c.status === "idle") || r.servers.some((s) => s.orphan) || !!r.guard?.paused || !!r.guard?.waiting.length;
+export const worthALook = (r: Pick<RunningNow, "chats" | "servers" | "watcher" | "guard"> & Partial<Pick<RunningNow, "jobs">>) => r.watcher === "off" || r.chats.some((c) => c.status === "idle") || r.servers.some((x) => x.orphan) || !!r.jobs?.some((j) => j.orphan || isBig(j)) || !!r.guard?.paused || !!r.guard?.waiting.length;
 
 /** "20.1 GB free · heavy jobs 1 of 2"; under the floor: "Memory low: 2.1 GB free (under 3.0 GB) · new heavy jobs wait". */
 export function guardWords(g: GuardNow): string {

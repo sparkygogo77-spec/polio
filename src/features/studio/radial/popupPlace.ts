@@ -190,13 +190,15 @@ export function arcPath(a: Arc): string {
 /* The frame                                                           */
 /* ------------------------------------------------------------------ */
 
-/** The green of the level that opened it, and the blue of the smaller one it opens. */
-export const RIM = { main: "oklch(0.72 0.19 148)", small: "oklch(0.72 0.17 205)" } as const;
-export const TITLE = { main: "oklch(0.88 0.2 148)", small: "oklch(0.85 0.14 205)" } as const;
-const FACE = `repeating-linear-gradient(0deg, oklch(0 0 0 / 0.2) 0 1px, transparent 1px 3px), linear-gradient(160deg, oklch(0.25 0.09 300), oklch(0.16 0.05 288))`;
+/* 🖱 RIGHTMENU3 (J, 9 Dec: "make it be exactly as the first"): the pop-ups wear the first level's blue, its face and its darker rim, on a deep blue glass. */
+export const BLUE_FACE = "oklch(0.66 0.155 205)";
+export const BLUE_RIM = "oklch(0.44 0.14 205)";
+export const RIM = { main: BLUE_FACE, small: BLUE_FACE } as const;
+export const TITLE = { main: "oklch(0.99 0 0)", small: "oklch(0.99 0 0)" } as const;
+const FACE = `linear-gradient(170deg, oklch(0.24 0.06 222), oklch(0.15 0.035 240))`;
 
 /** The ring's face: the same void purple, as SVG stops, and the scanline the tag wears. */
-export const RING_FACE = { from: "oklch(0.25 0.09 300)", to: "oklch(0.16 0.05 288)", line: "oklch(0 0 0 / 0.2)" } as const;
+export const RING_FACE = { from: "oklch(0.24 0.06 222)", to: "oklch(0.15 0.035 240)", line: "oklch(0 0 0 / 0)" } as const;
 export const ringGlow = (which: keyof typeof RIM) => `drop-shadow(0 0 7px color-mix(in oklch, ${RIM[which]} 35%, transparent)) drop-shadow(0 14px 20px oklch(0 0 0 / 0.55))`;
 
 /** The ring's controls: no box of their own, they sit on the slab. */
@@ -208,7 +210,7 @@ export function ringStyle(which: keyof typeof RIM, w: number): React.CSSProperti
 export function frameStyle(which: keyof typeof RIM, w: number): React.CSSProperties {
   const rim = RIM[which];
   return {
-    width: w, padding: which === "main" ? 12 : 10, borderRadius: 16, border: `1.5px solid ${rim}`, background: FACE, color: VOID.text,
-    boxShadow: `0 0 14px color-mix(in oklch, ${rim} 35%, transparent), 0 14px 34px oklch(0 0 0 / 0.55)`,
+    width: w, padding: which === "main" ? 12 : 10, paddingTop: 0, borderRadius: 14, border: `3px solid ${BLUE_RIM}`, outline: `1.5px solid ${rim}`, outlineOffset: -4.5, background: FACE, color: "oklch(0.95 0.02 220)",
+    boxShadow: `0 0 12px oklch(0.7 0.16 205 / 0.4), 0 14px 34px oklch(0 0 0 / 0.55)`, overflow: "hidden",
   };
 }

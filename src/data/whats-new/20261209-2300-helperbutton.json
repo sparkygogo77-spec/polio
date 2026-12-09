@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T23:00:00Z",
+  "added": [
+    {
+      "words": "Home shows whether your Polio Helper is on the live version: green when it is, a glowing Update Polio Helper button when it is behind. One press updates it, says Updating… while it restarts, then says it is back and up to date (run the Update Polio Helper shortcut one last time to get this; after that, update from Home)",
+      "where": "[data-helper-update]",
+      "in": "Builder → Home, the top right",
+      "open": []
+    }
+  ],
+  "removed": []
+}

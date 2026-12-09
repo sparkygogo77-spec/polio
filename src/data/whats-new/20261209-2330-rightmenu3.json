@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T23:30:00Z",
+  "added": [
+    {
+      "words": "The right-click wheel's Looks is the same blue as the first ring and opens straight onto your colour spectrum; the Looks piece wears the look of what you right-clicked (a font box: a dark tab in its own font colour)",
+      "where": "body",
+      "in": "Builder → right-click a part → Looks"
+    },
+    {
+      "words": "Font is rebuilt as a blue pop-up on every part's Looks: family, weight, size, spacing, line height and the words' colour; a change reaches every part of the same kind",
+      "where": "body",
+      "in": "Builder → right-click a part → Looks → Font"
+    },
+    {
+      "words": "While the wheel is open nothing under it hovers, selects or moves: click off it to close; its More actions are icon keys under it, and Ctrl + scroll sends the part forward or back",
+      "where": "body",
+      "in": "Builder → right-click a part"
+    }
+  ]
+}

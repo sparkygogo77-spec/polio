@@ -25,9 +25,9 @@ export function StripDrop({ count, tone, children }: { count: number; tone: stri
   );
   return (
     <div data-strip-drop={open ? "open" : "shut"} data-strip-count={count}
-      style={{ position: "absolute", zIndex: 4, top: 0, left: 0, right: 0, display: "flex", flexDirection: "column", alignItems: "center", pointerEvents: "none" }}>
+      style={{ position: "relative", zIndex: 4, flex: "0 0 auto", display: "flex", flexDirection: "column", alignItems: "center" }}>
       {open ? (
-        <div data-strip-panel="" style={{ boxSizing: "border-box", width: "100%", padding: "6px 10px 4px", background: "rgba(0,0,0,.94)", borderBottom: `1px solid ${tone}66`, boxShadow: "0 6px 16px rgba(0,0,0,.7)", pointerEvents: "auto" }}>
+        <div data-strip-panel="" style={{ boxSizing: "border-box", width: "100%", padding: "6px 10px 4px", background: "rgba(0,0,0,.94)", borderBottom: `1px solid ${tone}66`, pointerEvents: "auto" }}>
           {children}
         </div>
       ) : null}
