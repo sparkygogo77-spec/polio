@@ -4,36 +4,35 @@
  *
  * Pure data, no React, so tests and the round's pictures read it without a page. Each set is its own SYMBOL FAMILY drawn
  * in its own ART STYLE, so a kit wears a different picture in every set (USAGEKITS drew one motif four ways; J scrapped it).
+ * 9 Dec: J marked set A (workshop tools, linocut) "Bad attempt"; it is gone, B C D stay.
  * One colour per kit (the kit's own; the dark is the page's black, used as a cut), every drawing upright (no rotation).
- *   A  Workshop, linocut: tools cut from a solid block, with dark carved lines.
  *   B  Nature, paper cut: flat cut-out shapes lifted off the page on a soft shadow.
  *   C  Game, pixel art: 12 x 12 pixel sprites, two shades.
  *   D  Space, blueprint: thin drafted lines, node dots and dashed guide lines.
  */
-export type IconSet = "A" | "B" | "C" | "D";
-export const SET_IDS: IconSet[] = ["A", "B", "C", "D"];
+export type IconSet = "B" | "C" | "D";
+export const SET_IDS: IconSet[] = ["B", "C", "D"];
 export const SETS: Record<IconSet, { name: string; words: string }> = {
-  A: { name: "Workshop · linocut", words: "Tools cut from a solid block, with carved dark lines." },
   B: { name: "Nature · paper cut", words: "Flat cut-out shapes from nature, lifted on a shadow." },
   C: { name: "Game · pixel art", words: "Little 12 x 12 game sprites in two shades." },
   D: { name: "Space · blueprint", words: "Thin drafted lines with node dots and dashed guides." },
 };
 /** My pick, until J chooses. */
-export const DEFAULT_SET: IconSet = "A";
+export const DEFAULT_SET: IconSet = "B";
 
 /** The kits that have a drawn icon; any other kit falls back to its lucide icon. `pictures` names each set's symbol. */
 export const MOTIFS: Record<string, { name: string; pictures: Record<IconSet, string> }> = {
-  coordinator: { name: "Coordinator", pictures: { A: "megaphone", B: "tree", C: "crown", D: "planet with orbit" } },
-  "builder-lane": { name: "Builder", pictures: { A: "hammer", B: "honeycomb", C: "brick wall", D: "rocket" } },
-  "console-lane": { name: "Console", pictures: { A: "gauge", B: "nest with eggs", C: "arcade machine", D: "radar" } },
-  "harness-lane": { name: "Harness", pictures: { A: "wrench", B: "spider web", C: "shield", D: "satellite" } },
-  "modelling-lane": { name: "Modelling", pictures: { A: "vase on a wheel", B: "mountains", C: "gem", D: "wire globe" } },
-  "research-lane": { name: "Research", pictures: { A: "torch", B: "mushroom", C: "potion", D: "telescope" } },
-  "research-chat": { name: "Research chat", pictures: { A: "telephone", B: "bird", C: "letter", D: "antenna" } },
-  "timeline-chat": { name: "Timeline", pictures: { A: "hourglass", B: "tree rings", C: "stairs to a flag", D: "moon phases" } },
-  "drawing-loop": { name: "Drawing loop", pictures: { A: "pencil", B: "quill", C: "brush", D: "comet loop" } },
-  "merge-request": { name: "Merge request", pictures: { A: "riveted plates", B: "rivers joining", C: "key", D: "orbits meeting" } },
-  core: { name: "Every chat", pictures: { A: "gear", B: "sun", C: "star", D: "sparkle" } },
+  coordinator: { name: "Coordinator", pictures: { B: "tree", C: "crown", D: "planet with orbit" } },
+  "builder-lane": { name: "Builder", pictures: { B: "honeycomb", C: "brick wall", D: "rocket" } },
+  "console-lane": { name: "Console", pictures: { B: "nest with eggs", C: "arcade machine", D: "radar" } },
+  "harness-lane": { name: "Harness", pictures: { B: "spider web", C: "shield", D: "satellite" } },
+  "modelling-lane": { name: "Modelling", pictures: { B: "mountains", C: "gem", D: "wire globe" } },
+  "research-lane": { name: "Research", pictures: { B: "mushroom", C: "potion", D: "telescope" } },
+  "research-chat": { name: "Research chat", pictures: { B: "bird", C: "letter", D: "antenna" } },
+  "timeline-chat": { name: "Timeline", pictures: { B: "tree rings", C: "stairs to a flag", D: "moon phases" } },
+  "drawing-loop": { name: "Drawing loop", pictures: { B: "quill", C: "brush", D: "comet loop" } },
+  "merge-request": { name: "Merge request", pictures: { B: "rivers joining", C: "key", D: "orbits meeting" } },
+  core: { name: "Every chat", pictures: { B: "sun", C: "star", D: "sparkle" } },
 };
 export const hasMotif = (id: string) => id in MOTIFS;
 
@@ -51,15 +50,6 @@ const around = (cx: number, cy: number, n: number, r: (i: number) => number, a0 
   Array.from({ length: n }, (_, i) => { const a = a0 + (2 * Math.PI * i) / n; return [cx + r(i) * Math.cos(a), cy + r(i) * Math.sin(a)] as [number, number]; });
 const star = (cx: number, cy: number, ro: number, ri: number, n: number) => poly(around(cx, cy, 2 * n, (i) => (i % 2 ? ri : ro)));
 const hex = (cx: number, cy: number, r: number) => poly(around(cx, cy, 6, () => r));
-/** A gear: n teeth, each a flat-topped bump. */
-const gear = (cx: number, cy: number, ro: number, ri: number, n: number) => {
-  const pts: [number, number][] = [];
-  for (let i = 0; i < n; i++) {
-    const a = (2 * Math.PI * i) / n - Math.PI / 2, w = Math.PI / n;
-    for (const [da, r] of [[-w * 0.95, ri], [-w * 0.5, ro], [w * 0.5, ro], [w * 0.95, ri]] as [number, number][]) pts.push([cx + r * Math.cos(a + da), cy + r * Math.sin(a + da)]);
-  }
-  return poly(pts);
-};
 /** An arc of an upright ellipse from angle a0 to a1 (degrees, clockwise). */
 const earc = (cx: number, cy: number, rx: number, ry: number, a0: number, a1: number) => {
   const P = (a: number) => `${f(cx + rx * Math.cos((a * Math.PI) / 180))} ${f(cy + ry * Math.sin((a * Math.PI) / 180))}`;
@@ -74,12 +64,6 @@ const pixels = (rows: string[], top = 0) => {
 
 /* ── the four styles' pens ── */
 type Pen = { c: string; k: string };
-const A_ = {
-  solid: (p: Pen, d: string, opacity?: number): Part => ({ d, fill: p.c, width: 0, cap: "butt", join: "miter", opacity }),
-  cut: (p: Pen, d: string, w = 1.1): Part => ({ d, stroke: p.k, width: w, cap: "round", join: "round" }),
-  cutFill: (p: Pen, d: string): Part => ({ d, fill: p.k, width: 0, cap: "butt", join: "miter" }),
-  line: (p: Pen, d: string, w = 1.6): Part => ({ d, stroke: p.c, width: w, cap: "round", join: "round" }),
-};
 const SHADOW: [number, number] = [1.1, 1.3];
 const B_ = {
   /** a cut-out shape: its shadow, then the shape */
@@ -113,26 +97,6 @@ const D_ = {
 /* ── the drawings ── */
 type Draw = (p: Pen) => Part[];
 const DRAW: Record<IconSet, Record<string, Draw>> = {
-  /* A · Workshop, linocut */
-  A: {
-    coordinator: (p) => [A_.solid(p, "M3 9.5h4.5L17 4v16l-9.5-5.5H3z"), A_.solid(p, "M6 14.5h3.2l1.3 5.5H7.6z"), A_.cut(p, "M7.5 10v4", 1.2), A_.cut(p, "M13.5 7.5v9", 0.8),
-      A_.line(p, "M19.3 9.2a4 4 0 0 1 0 5.6"), A_.line(p, "M21.3 7a7.4 7.4 0 0 1 0 10", 1.2)],
-    "builder-lane": (p) => [A_.solid(p, "M3 4h10v5.5H3z"), A_.solid(p, "M13 4.6c3.4 0 6.4 1.4 8 4.4-2.2-1-5-1.5-8-1.3z"), A_.solid(p, "M6.5 9.5h3.4l.6 11.5H5.9z"), A_.cut(p, "M5 6.8h6"), A_.cut(p, "M8.2 12.5v6"), A_.line(p, "M13.5 21.4h7", 1.2)],
-    "console-lane": (p) => [A_.solid(p, "M10 2h4v2.6h-4z"), A_.solid(p, ring(12, 13, 9)),
-      ...around(12, 13, 7, () => 0, (200 * Math.PI) / 180).map((_, i) => { const a = ((200 + i * 23.3) * Math.PI) / 180; return A_.cut(p, `M${f(12 + 5.6 * Math.cos(a))} ${f(13 + 5.6 * Math.sin(a))}L${f(12 + 7.3 * Math.cos(a))} ${f(13 + 7.3 * Math.sin(a))}`, 1); }),
-      A_.cut(p, "M12 13l4.3-4.6", 1.8), A_.cutFill(p, ring(12, 13, 1.5)), A_.cut(p, "M9 18.5h6", 1)],
-    "harness-lane": (p) => [A_.line(p, "M5 19.2l8.2-8.2", 3.8), A_.solid(p, ring(15.5, 8.5, 5)), { d: "M15.5 8.5L20.5 3.5", stroke: p.k, width: 3, cap: "butt", join: "miter" }, A_.cutFill(p, ring(15.5, 8.5, 1.7)), A_.cut(p, "M6.6 17.6l3.6-3.6", 0.9)],
-    "modelling-lane": (p) => [A_.solid(p, "M9 3h6v1.5c0 1.5 4 3.5 4 8s-2.5 6-3.5 7h-7c-1-1-3.5-2.5-3.5-7s4-6.5 4-8z"), A_.line(p, "M3 21.4h18", 1.8), A_.cut(p, "M5.8 11h12.4"), A_.cut(p, "M6.3 14.6h11.4"), A_.cut(p, "M10.3 4h3.4", 0.8)],
-    "research-lane": (p) => [A_.solid(p, "M2.5 10h7l3-2.2v8.4l-3-2.2h-7z"), A_.solid(p, "M13.5 8L21.5 4v16l-8-4z", 0.45), A_.cut(p, "M4.5 12h3", 1.2), A_.cut(p, "M11 9.6v4.8", 0.8)],
-    "research-chat": (p) => [A_.solid(p, "M7 3h2.6l1.3 5-2.2 1.6c1 2.4 2.8 4.2 5.2 5.2l1.6-2.2 5 1.3V17c0 2.2-1.8 4-4 4C9.6 21 3 14.4 3 7.5 3 5 4.7 3 7 3z"),
-      A_.cut(p, "M6.2 5.2c-.8.8-1 2-.8 3", 0.9), A_.cut(p, "M18.8 18.4c-.8.6-1.8.8-2.8.6", 0.9), A_.line(p, "M15 3.5a5.5 5.5 0 0 1 5.5 5.5", 1.4), A_.line(p, "M15 6.6a2.4 2.4 0 0 1 2.4 2.4", 1.2)],
-    "timeline-chat": (p) => [A_.solid(p, "M6.5 3.5h11v1.8c0 3.2-3.6 4.9-3.6 6.7s3.6 3.5 3.6 6.7v1.8h-11v-1.8c0-3.2 3.6-4.9 3.6-6.7S6.5 8.5 6.5 5.3z"),
-      A_.cutFill(p, "M8.5 5.5h7c-.4 2-2.6 3.2-3.5 4.6-.9-1.4-3.1-2.6-3.5-4.6z"), A_.cutFill(p, "M9 15.6c.8-.9 2-1.6 3-2.3 1 .7 2.2 1.4 3 2.3z"), A_.line(p, "M4.5 2.6h15M4.5 21.4h15")],
-    "drawing-loop": (p) => [A_.solid(p, "M4 20l1.2-5L15.5 4.7l3.8 3.8L9 18.8z"), A_.cut(p, "M13.8 6.4l3.8 3.8"), A_.cut(p, "M5.4 15.2l3.4 3.4"), A_.cutFill(p, "M4 20l.6-2.6 2 2z"), A_.line(p, "M12.5 21.2h8", 1.3)],
-    "merge-request": (p) => [A_.solid(p, "M3 4h12v10H3z"), { d: "M9 10h12v10H9z", fill: p.c, stroke: p.k, width: 1.2, cap: "butt", join: "miter" },
-      A_.cutFill(p, `${ring(11.2, 12, 0.95)}${ring(13.6, 12, 0.95)}${ring(5.5, 6.5, 0.95)}${ring(18.5, 17.5, 0.95)}`)],
-    core: (p) => [A_.solid(p, `${gear(12, 12, 10.5, 8, 8)}${ring(12, 12, 3)}`), A_.cut(p, ring(12, 12, 5.4), 0.9)],
-  },
   /* B · Nature, paper cut */
   B: {
     coordinator: (p) => [...B_.shape(p, "M6.6 13.6a4 4 0 0 1-.6-7.7A5 5 0 0 1 15.6 4.2a4.3 4.3 0 0 1 2.6 8.1 3.6 3.6 0 0 1-3.2 1.3z"), ...B_.shape(p, "M10.8 13h2.4l.6 7.3h-3.6z"), ...B_.strip(p, "M5 21h14"),

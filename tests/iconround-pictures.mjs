@@ -41,7 +41,7 @@ for (const set of sh.SET_IDS) {
 // all four side by side, one row per set at 40 px
 {
   const W = 1000, H = 90 + sh.SET_IDS.length * 80;
-  let body = `<rect width="${W}" height="${H}" fill="url(#n)"/><text x="30" y="50" fill="#f6f1ff" font-size="24" font-weight="700" ${FONT}>Kit icons: four sets, four symbol families</text>`;
+  let body = `<rect width="${W}" height="${H}" fill="url(#n)"/><text x="30" y="50" fill="#f6f1ff" font-size="24" font-weight="700" ${FONT}>Kit icons: three sets, three symbol families</text>`;
   sh.SET_IDS.forEach((set, r) => {
     const y = 80 + r * 80;
     body += `<text x="30" y="${y + 28}" fill="#f6f1ff" font-size="17" font-weight="600" ${FONT}>${set} · ${esc(sh.SETS[set].name)}</text>`;

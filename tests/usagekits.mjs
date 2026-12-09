@@ -54,14 +54,14 @@ check("each bar carries its model, effort, last step and kits", bc?.model === "F
 /* (3) the four icon sets */
 const sh = await import("../src/features/agents/skilltree/kitShapes.ts");
 const KITS = ["builder-lane", "console-lane", "research-lane", "research-chat", "timeline-chat", "harness-lane", "modelling-lane", "drawing-loop", "merge-request", "coordinator"];
-check("four sets, each drawing every kit named in the brief", sh.SET_IDS.length === 4 && KITS.every((k) => sh.hasMotif(k) && sh.SET_IDS.every((s) => sh.parts(s, k, "#abcdef").length > 0)));
+check("three sets (ICONROUND 9 Dec: A dropped), each drawing every kit named in the brief", sh.SET_IDS.length === 3 && KITS.every((k) => sh.hasMotif(k) && sh.SET_IDS.every((s) => sh.parts(s, k, "#abcdef").length > 0)));
 const ink = (set, k) => sh.parts(set, k, "#abcdef", "#07040f").flatMap((p) => [p.stroke, p.fill]).filter(Boolean);
 check("one colour: every set draws in the kit's colour (set D's channel is the page's black)", sh.SET_IDS.every((s) => KITS.every((k) => ink(s, k).every((c) => c === "#abcdef" || c === "#07040f"))));
 check("no set turns a kit (every drawing is upright)", sh.SET_IDS.every((s) => KITS.every((k) => !/rotate|matrix/.test(sh.svgOf(s, k, "#abcdef")))));
 const sigs = sh.SET_IDS.map((s) => KITS.map((k) => sh.svgOf(s, k, "#abcdef")).join(""));
-check("the sets differ in shape and line, not only in colour", new Set(sigs).size === 4);
+check("the sets differ in shape and line, not only in colour", new Set(sigs).size === sh.SET_IDS.length);
 check("one kit differs from the next inside a set", sh.SET_IDS.every((s) => new Set(KITS.map((k) => sh.svgOf(s, k, "#abcdef"))).size === KITS.length));
-check("my pick is set A until J chooses", sh.DEFAULT_SET === "A");
+check("set B is the default now A is gone", sh.DEFAULT_SET === "B");
 
 /* (4) the page */
 const URL_BASE = process.argv[2];
@@ -81,12 +81,12 @@ if (URL_BASE) {
     check("every Usage row shows its model, uptime and last step", rows.length >= 3 && rows.every((r) => r.model && r.step) && rows.filter((r) => r.up).length >= rows.length / 2, `${rows.length} rows`);
     const withKits = rows.filter((r) => r.kits.length);
     check("rows show their kits as drawn icons, each with a hover name", withKits.length >= 2 && withKits.every((r) => r.kits.every((k) => k.svg && k.name)), `${withKits.length} rows with kits`);
-    const keyed = page.locator('[data-kit-set-key="B"]');
+    const keyed = page.locator('[data-kit-set-key="C"]');
     await keyed.click();
     await page.waitForTimeout(300);
     const sets = await page.locator("[data-line-kit] [data-kit-shape]").evaluateAll((els) => [...new Set(els.map((e) => e.getAttribute("data-kit-set")))]);
-    check("the set key redraws the icons in that set", sets.length === 1 && sets[0] === "B", JSON.stringify(sets));
-    await page.locator('[data-kit-set-key="A"]').click();
+    check("the set key redraws the icons in that set", sets.length === 1 && sets[0] === "C", JSON.stringify(sets));
+    await page.locator('[data-kit-set-key="B"]').click();
     const shot = process.env.SHOT;
     if (shot) await page.locator("[data-usage-section=now]").screenshot({ path: shot, scale: "css" }).catch(() => {});
   } catch (e) { check("browser part ran", false, String(e.message).slice(0, 200)); }
