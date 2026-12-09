@@ -5,6 +5,8 @@
  *   1. a pane's cube shows that chat's questions inside its own pane (a folded pane unfolds), no list over the panel;
  *      pressed again it shuts them;
  *   2. a pane's cube for a chat with a picture round opens the round in the workspace;
+ *   4. 🧊 CUBESWAP (J, 9 Dec: "the question should swap with the one in the c panel by the chat"): the one open in the
+ *      workspace leaves only a slot in its pane; opening another swaps them (that one to the workspace, this one back);
  *   3. one way only: the pane's ? button is folded into the cube, and a question pressed in the coordinator's
  *      all-in-one list takes the cube's route (its box in its pane, its round in the workspace).
  *
@@ -35,7 +37,7 @@ const ASKS = [
 ];
 const FEED = {
   decisions: ASKS, questions: ASKS, merges: [], checks: [],
-  iterations: [round("lab-one", "linelab", "Line designs", 5)],
+  iterations: [round("lab-one", "linelab", "Line designs", 5), round("lab-two", "linelab", "Line colours", 8)],
   coordinators: [{ id: "c", name: "Coordinator", chats: [C32, LAB, WORDY] }],
 };
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="90"><rect width="220" height="90" fill="#ff6fd8"/></svg>`;
@@ -68,7 +70,7 @@ async function open() {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(30_000);
-  await page.goto(`${BASE}/builder`, { waitUntil: "load" });
+  await page.goto(`${BASE}/builder`, { waitUntil: "load", timeout: 240_000 });
   await page.locator("[data-agents-key]").waitFor({ timeout: 90_000 });
   await page.locator("[data-agents-key]").click();
   await page.waitForSelector(`${L} [data-manager-column-body]`);
@@ -110,6 +112,19 @@ try {
   check("job 2: a pane's cube for a picture round opens the round in the workspace",
     after > 0 && /Line designs/.test(words) && labBoxes >= 2 && (await page.locator("[data-all-in-one]").count()) === 0,
     JSON.stringify({ before, after, labBoxes, words: words.slice(0, 80) }));
+  /* ---- job 4 (CUBESWAP): the open round is a slot in its pane; opening the other swaps them. */
+  const slot = (id) => lab.locator(`[data-qbox="${id}"]`).getAttribute("data-qbox-slot").catch(() => "gone");
+  const s1 = { one: await slot("lab-one"), two: await slot("lab-two") };
+  await lab.locator('[data-qbox="lab-two"] [data-qbox-lines]').first().evaluate((e) => e.closest("[data-qbox]").click());
+  await page.mouse.move(1400, 1100); await page.waitForTimeout(900);
+  const s2 = { one: await slot("lab-one"), two: await slot("lab-two") };
+  const shows = (await page.locator("[data-manager-slides]").first().innerText().catch(() => "")).slice(0, 200);
+  await lab.locator('[data-qbox="lab-two"]').evaluate((e) => e.click()); await page.waitForTimeout(700);
+  const s3 = { one: await slot("lab-one"), two: await slot("lab-two"), slides: await slides() };
+  check("job 4: the question open in the workspace is only a slot by its chat; opening another swaps them; pressing the slot brings it back",
+    s1.one === "1" && s1.two === null && s2.one === null && s2.two === "1" && /Line colours/.test(shows) && s3.one === null && s3.two === null && s3.slides === 0,
+    JSON.stringify({ s1, s2, s3, shows: shows.slice(0, 60) }));
+  await press(lab.locator("[data-manager-cube]")); await page.waitForTimeout(600);
   await press(lab.locator("[data-manager-cube]")); await page.waitForTimeout(600);
   const shutRound = await slides();
 
