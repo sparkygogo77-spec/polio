@@ -10,12 +10,16 @@
  */
 const passing = new WeakSet<Event>();
 let goneThisFrame = new WeakSet<Element>();
-const held = new Set<HTMLInputElement>();
+/** The sliders waiting for the next frame, with the value the hand left each at (a redraw meanwhile may reset it). */
+const held = new Map<HTMLInputElement, string>();
 let raf = 0;
 
+const setValue = typeof window === "undefined" ? undefined : Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
 const isRange = (t: EventTarget | null): t is HTMLInputElement => t instanceof HTMLInputElement && t.type === "range";
 
-function send(el: HTMLInputElement) {
+function send(el: HTMLInputElement, value?: string) {
+  /* the prototype's own setter: React watches the element's, and would take this for its own redraw and skip onChange */
+  if (value !== undefined && el.value !== value) setValue?.call(el, value);
   const ev = new Event("input", { bubbles: true });
   passing.add(ev);
   el.dispatchEvent(ev);
@@ -26,7 +30,7 @@ function frame() {
   goneThisFrame = new WeakSet();
   const list = [...held];
   held.clear();
-  for (const el of list) { goneThisFrame.add(el); if (el.isConnected) send(el); }
+  for (const [el, v] of list) { goneThisFrame.add(el); if (el.isConnected) send(el, v); }
   if (list.length) raf = requestAnimationFrame(frame);
 }
 
@@ -35,7 +39,7 @@ function onInput(e: Event) {
   if (!isRange(el) || passing.has(e) || el.dataset.smooth === "off") return;
   if (!goneThisFrame.has(el)) { goneThisFrame.add(el); if (!raf) raf = requestAnimationFrame(frame); return; }
   e.stopImmediatePropagation();
-  held.add(el);
+  held.set(el, el.value);
   if (!raf) raf = requestAnimationFrame(frame);
 }
 
@@ -44,7 +48,7 @@ function onChange(e: Event) {
   const el = e.target;
   if (!isRange(el) || !held.has(el)) return;
   held.delete(el);
-  send(el);
+  send(el, el.value);
 }
 
 let installed = false;
