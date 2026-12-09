@@ -1,0 +1,46 @@
+"use client";
+/**
+ * 📈 TOKENGRAPH: one shared read of every chat's steps (GET /api/lanes/tokens on this PC, the helper's
+ * /lanes/tokens from the live Builder), polled every 5 s while anything on the page shows it, never twice at once.
+ */
+import * as React from "react";
+import { create } from "zustand";
+import { HELPER_ORIGIN } from "../context";
+import type { TokenChat, TokensRead } from "./tokenLay";
+
+/* 📈 TOKENRISE (J, 8 Dec: "update frequently"): 5 s; the feed reads only what was appended since the last read. */
+const EVERY_MS = 5_000;
+type S = { read: TokensRead | null; byId: Record<string, TokenChat> };
+export const useTokenStore = create<S>(() => ({ read: null, byId: {} }));
+
+let users = 0, timer: number | null = null, busy = false;
+
+/** For tests: put a read in place of the feed (window.__tokengraph.seed(read)). */
+export function seedTokens(read: TokensRead) {
+  useTokenStore.setState({ read, byId: read.ok ? Object.fromEntries(read.chats.map((c) => [c.id, c])) : {} });
+}
+
+async function pull() {
+  if (busy || (typeof window !== "undefined" && (window as unknown as { __tokengraphSeeded?: boolean }).__tokengraphSeeded)) return;
+  busy = true;
+  try {
+    for (const url of ["/api/lanes/tokens", `${HELPER_ORIGIN}/lanes/tokens`]) {
+      try {
+        const r = await fetch(url, { cache: "no-store" });
+        if (!r.ok) continue;
+        const j = (await r.json()) as TokensRead;
+        if (j && j.ok) { seedTokens(j); return; }
+      } catch { /* the next door */ }
+    }
+  } finally { busy = false; }
+}
+
+/** Keep the shared read fresh while the calling part is on the page. */
+export function useTokensLive() {
+  React.useEffect(() => {
+    if (typeof window !== "undefined") (window as unknown as { __tokengraph?: unknown }).__tokengraph = { seed: (r: TokensRead) => { (window as unknown as { __tokengraphSeeded?: boolean }).__tokengraphSeeded = true; seedTokens(r); } };
+    users += 1;
+    if (users === 1) { void pull(); timer = window.setInterval(() => { if (!document.hidden) void pull(); }, EVERY_MS); }
+    return () => { users -= 1; if (users === 0 && timer !== null) { window.clearInterval(timer); timer = null; } };
+  }, []);
+}

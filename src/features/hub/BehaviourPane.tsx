@@ -43,6 +43,7 @@ import { groupClips } from "@/features/models/clipGroups";
 import { SpeciesPicker, speciesWords, useSpecies } from "./SpeciesPicker";
 import { clipSources } from "@/features/creatures/clipshare";
 import { ModelGrid, useBoxResize } from "./ModelGridAdd";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.86)";
 
@@ -267,21 +268,22 @@ function StatusGrid({ s, who, onMood, onHurt, onRevive }: { s: Status; who: stri
 
 /** 🌊 SIMVIEW2 step 0: J's words about one model, sent to the coordinator as a Builder send (which model, which file). */
 function PromptBox({ name, url, others }: { name: string; url: string; others: string[] }) {
-  const [words, setWords] = React.useState("");
+  const [words, setWords] = useDraft(`sandbox:${url}`);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const pp = usePromptPictures(words, setWords, `sandbox:${url}`);
   /* 🧊 ONESANDBOX (J, 8 Dec: "i should be able to request iteration count from this prompt"): attempts asked for. */
   const [iters, setIters] = React.useState<Iterations>(0);
-  React.useEffect(() => { setWords(""); setSaid(""); }, [url]);
+  React.useEffect(() => { setSaid(""); }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
   const send = async () => {
     if (!words.trim() || busy) return;
     setBusy(true); setSaid("Sending…");
-    const r = await postPress({ kind: "say", target: "coordinator", text: withIterations(promptText(name, pathOf(url), words, others), iters) });
+    const r = await postPress(pp.press({ kind: "say", target: "coordinator", text: withIterations(promptText(name, pathOf(url), words, others), iters) }) as never);
     setBusy(false);
-    if (r) setSaid(r); else { setWords(""); setIters(0); setSaid(`Sent: the coordinator gets it with ${name} named${iters ? `, ${iters} attempts asked for` : ""}.`); }
+    if (r) setSaid(r); else { setWords(""); pp.clear(); setIters(0); setSaid(`Sent: the coordinator gets it with ${name} named${iters ? `, ${iters} attempts asked for` : ""}.`); }
   };
   return (
-    <form data-sandbox-prompt={name} className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+    <form data-sandbox-prompt={name} className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }} {...pp.field}>
       <div className="flex items-end gap-1">
         <textarea data-sandbox-prompt-words="" rows={2} value={words} placeholder={`Your words for ${name}: what to change…`} onChange={(e) => setWords(e.target.value)}
           onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}
@@ -290,6 +292,7 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
           className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-2" style={{ height: 26, color: "#04121c", background: words.trim() ? "#7fd4ff" : "rgba(127,212,255,.35)", border: 0, font: "inherit", fontWeight: 800 }}><Send className="size-3.5" />Send</button>
       </div>
       <IterPick value={iters} set={setIters} where="sandbox-prompt" />
+      {pp.row}
       {said ? <span data-sandbox-prompt-said="" style={{ color: DIM }}>{said}</span> : null}
     </form>
   );
@@ -387,7 +390,48 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
   );
 }
 
-export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: { name: string; animals: Animal[]; swap?: Swap; stage: () => ModelStage | null; onStep?: (by: number) => void; sandbox?: Sandbox }) {
+type PaneProps = { name: string; animals: Animal[]; swap?: Swap; stage: () => ModelStage | null; onStep?: (by: number) => void; sandbox?: Sandbox };
+/** The last value while `same` says nothing changed (so a memo below sees the same object). */
+function useSame<T>(v: T, same: (a: T, b: T) => boolean): T {
+  const r = React.useRef(v);
+  if (!same(r.current, v)) r.current = v;
+  return r.current;
+}
+const sameList = <T,>(a: readonly T[], b: readonly T[], eq: (x: T, y: T) => boolean) => a.length === b.length && a.every((x, i) => eq(x, b[i]!));
+/**
+ * ⚡ SANDPERF2 (J, 6 Dec: "optimize" the sandbox): the model view re-rendered this whole pane (strip, scene, sliders,
+ * pickers) about 17 times a second with new functions and lists that meant the same thing. Here the props keep their
+ * identity while what they say is the same (functions reach the newest ones through a ref), so the pane draws on its
+ * own 0.4 s clock or when its models, selection or swap change.
+ */
+export function BehaviourPane(p: PaneProps) {
+  const latest = React.useRef(p);
+  latest.current = p;
+  const stage = React.useCallback(() => latest.current.stage(), []);
+  const step = React.useCallback((by: number) => latest.current.onStep?.(by), []);
+  const animalsNow = useSame(p.animals, (a, b) => sameList(a, b, (x, y) => x.sim === y.sim));
+  const animals = React.useMemo(() => animalsNow.map((a) => ({ sim: a.sim, stage })), [animalsNow, stage]);
+  const swapUrl = p.swap?.url;
+  const swap = React.useMemo<Swap | undefined>(() => (swapUrl === undefined ? undefined : { url: swapUrl, to: (src) => latest.current.swap?.to(src) }), [swapUrl]);
+  const sb = p.sandbox;
+  const members = useSame(sb?.members ?? null, (a, b) => a === b || (!!a && !!b && sameList(a, b, (x, y) => x.id === y.id && x.name === y.name && x.url === y.url)));
+  const selected = sb?.selected, hasScene = !!sb?.scene, hasSnap = !!sb?.snap;
+  const sandbox = React.useMemo<Sandbox | undefined>(() => {
+    if (!members) return undefined;
+    const now = () => latest.current.sandbox;
+    return {
+      members, selected: selected ?? "main",
+      select: (id) => now()?.select(id), add: (src) => now()?.add(src), swap: (id, src) => now()?.swap(id, src), remove: (id) => now()?.remove(id),
+      guest: (id) => now()?.guest(id) ?? null,
+      scene: hasScene ? (id, s, part) => now()?.scene?.(id, s, part) : undefined,
+      snap: hasSnap ? () => now()?.snap?.() : undefined,
+    };
+  }, [members, selected, hasScene, hasSnap]);
+  return <PaneMemo name={p.name} animals={animals} swap={swap} stage={stage} onStep={p.onStep ? step : undefined} sandbox={sandbox} />;
+}
+const PaneMemo = React.memo(PaneBody);
+
+function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
   const [open, setOpen] = React.useState<Record<string, boolean>>(() => Object.fromEntries(animals.map((a) => [a.sim.id, true])));
   const [picking, setPicking] = React.useState(false);
   const [adding, setAdding] = React.useState(false);

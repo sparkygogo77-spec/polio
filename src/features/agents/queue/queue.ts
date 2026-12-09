@@ -35,6 +35,9 @@ export interface QueueChat {
   archived?: boolean;
   helper?: boolean;
   toMerge?: boolean;
+  sentAt?: number | null;
+  begun?: number;
+  colour?: string | null;
 }
 export interface QueueFeed { coordinators: { id: string; retired?: boolean; chats: QueueChat[] }[] }
 
@@ -65,7 +68,31 @@ export function queueWords(prepared: number, working: number | null, slots: numb
   return `${prepared} prepared · ${w}`;
 }
 
-const kitSkill = (kit?: string) => (kit ? (kit.startsWith("kit-") ? kit : `kit-${kit.replace(/\s.*$/, "")}`) : "kit-builder-lane");
+/** 🔀 STARTSWAP (J, 7 Dec: "remove the 0 working of 5 count"): the line says only what waits. */
+export const preparedWords = (n: number) => `${n} prepared`;
+
+/**
+ * 🔀 STARTSWAP (J, 7 Dec: "turns all the chat panes into the start cards by most recent in the bottom like in claude"):
+ * a column's start cards: its prepared chats, once each, oldest first so the newest is at the bottom (Claude's own list).
+ * A row with no time keeps the order it was written in (written later = newer).
+ */
+export function startCardsOf(chats: readonly QueueChat[]): QueueChat[] {
+  const seen = new Set<string>();
+  const when = (x: QueueChat) => x.begun ?? x.sentAt ?? null;
+  return chats.map((x, i) => ({ x, i })).filter(({ x }) => { if (!isPrepared(x)) return false; const k = codeOf(x); if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => { const ta = when(a.x), tb = when(b.x); return ta !== null && tb !== null && ta !== tb ? ta - tb : a.i - b.i; })
+    .map(({ x }) => x);
+}
+
+/** Which mark a model wears ("Sonnet 5.5" → sonnet); a model we do not know is "other". */
+export function modelKind(model?: string): "opus" | "sonnet" | "fable" | "haiku" | "other" {
+  const m = (model ?? "").toLowerCase();
+  return m.includes("opus") ? "opus" : m.includes("sonnet") ? "sonnet" : m.includes("fable") ? "fable" : m.includes("haiku") ? "haiku" : "other";
+}
+/** The hover's words for a model: "Sonnet 5.5 · medium effort". */
+export const modelWords = (model?: string, effort?: string) => (model ? `${model.trim()}${effort?.trim() ? ` · ${effort.trim()} effort` : ""}` : "");
+
+const kitSkill =(kit?: string) => (kit ? (kit.startsWith("kit-") ? kit : `kit-${kit.replace(/\s.*$/, "")}`) : "kit-builder-lane");
 const briefOf = (x: QueueChat) => `handovers/open/${(x.lane || codeOf(x)).toLowerCase()}-brief.md`;
 
 /** The first message a prepared chat gets: the same three lines a coordinator sends when it starts one. */

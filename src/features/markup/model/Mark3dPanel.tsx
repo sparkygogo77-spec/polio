@@ -19,6 +19,7 @@ import { ownWords, STOPS } from "./correction";
 import { INKS, type Mark3d } from "./session";
 import { keepKeys, ModelLines } from "./ModelLines";
 import { ModelCube } from "./ModelCube";
+import { markPictures } from "./markPictures";
 
 const LIVE_BUILDER = "https://polio-two.vercel.app";
 
@@ -80,6 +81,7 @@ function Tools({ session }: { session: Mark3d }) {
   const c = n !== null ? session.get(n) : undefined;
   const ink = c ? INKS[(c.n - 1) % INKS.length]! : "#9aa6b8";
   const s = c?.stretch ?? { x: 1, y: 1, z: 1 };
+  const mp = markPictures(session, c);
   return (
     <>
       <button type="button" data-mark3d-undo="" aria-label="Undo the last stroke (a joined line comes apart first)" title="Undo the last stroke: a joined line comes apart first"
@@ -88,9 +90,10 @@ function Tools({ session }: { session: Mark3d }) {
       <span className="inline-flex shrink-0" title={c ? `Mark ${c.n}` : "No mark yet"} style={{ borderRadius: 4, boxShadow: c ? `0 0 0 1.5px ${ink}` : undefined, padding: 1 }}><ModelCube size={16} /></span>
       <input data-mark3d-box={c?.n ?? ""} disabled={!c} value={c ? ownWords(c) : ""} maxLength={500}
         placeholder={c ? "what to change here" : "draw on the model first"} aria-label={c ? `What to change at mark ${c.n}` : "Draw on the model first"}
-        onChange={(e) => c && session.setWords(c.n, e.target.value)} {...keepKeys}
+        onChange={(e) => c && session.setWords(c.n, e.target.value)} {...keepKeys} {...mp.field}
         className="min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-[12px] outline-none disabled:opacity-60"
         style={{ height: 26, color: c ? ink : "#fff", caretColor: ink, border: `1px solid ${c ? `${ink}88` : "rgba(255,255,255,.2)"}` }} />
+      {mp.row}
       {c ? (
         <span role="group" aria-label="Stretch the marked part" className="inline-flex shrink-0 items-center gap-0.5" data-mark3d-stretches="">
           {(["x", "y", "z"] as const).map((a) => <StretchHandle key={a} axis={a} value={s[a]} set={(v) => session.setStretch(c.n, a, v)} />)}
@@ -147,7 +150,7 @@ function UnderBox({ session, from }: { session: Mark3d; from: HTMLElement | null
   );
 }
 
-export function Mark3dPanel({ session, note, onSent }: { session: Mark3d; note: string; onSent: () => void }) {
+export function Mark3dPanel({ session, note, onSent, shape }: { session: Mark3d; note: string; onSent: () => void; /** 🖼 PROMPTPICS: the note box's pictures ride on the press. */ shape?: (body: Record<string, unknown>) => Record<string, unknown> }) {
   React.useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -175,7 +178,8 @@ export function Mark3dPanel({ session, note, onSent }: { session: Mark3d; note: 
     setBusy(true);
     setSaid("Saving…");
     try {
-      const body = await session.payload(note);
+      const made = await session.payload(note);
+      const body = shape ? (shape(made as Record<string, unknown>) as typeof made) : made;
       (window as unknown as { __mark3dLastPress?: unknown }).__mark3dLastPress = body;
       const r = await post(body);
       if (r) { setSaid(r); return; }

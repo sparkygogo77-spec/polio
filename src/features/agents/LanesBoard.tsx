@@ -22,6 +22,7 @@
  * filter: a filter on something that moves repaints every frame on the CPU.
  */
 import * as React from "react";
+import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { MERGE_COLOUR, type MergeLook } from "./panel/merge";
 import { Archive, ChevronDown, ChevronUp, Sliders } from "lucide-react";
 import { openQuestion, setDockTab, useAgents } from "./store";
@@ -827,7 +828,9 @@ function ChatPanel({ chat, coord, retired, revived, onRevive, questions, priv, n
 }
 
 function ChatBody({ chat, questions, priv, now, said, onSaid }: { chat: LaneChat; questions: Decision[]; priv: boolean; now: number; said: string; onSaid: (s: string) => void }) {
-  const [text, setText] = React.useState("");
+  const [text, setText] = useDraft(`lanes:${chat.id}`);
+  /* 🖼 PROMPTPICS3: a picture cannot go on the clipboard with the words, so pictures pasted here go to the chat through the Helper. */
+  const pp = usePromptPictures(text, setText, `lanes:${chat.id}`);
   const link = chatLink(chat.id);
   const send = async () => {
     const words = text.trim();
@@ -835,7 +838,9 @@ function ChatBody({ chat, questions, priv, now, said, onSaid }: { chat: LaneChat
     if (chat.helper) { setDockTab("helper"); return; }
     let copied = true;
     try { await navigator.clipboard.writeText(words); } catch { copied = false; }
-    onSaid(copied ? "Copied. Paste it in the chat that just opened." : "Couldn't copy it: the chat opened, type it there.");
+    const n = pp.count;
+    const late = await sendPicturesAfter(pp, chat.id, `Pictures with J's words to ${chat.name}: ${words}`);
+    onSaid((copied ? "Copied. Paste it in the chat that just opened." : "Couldn't copy it: the chat opened, type it there.") + (late ? ` ${late}` : n ? ` Its ${n === 1 ? "picture" : "pictures"} went to it through the Helper.` : ""));
     if (link) window.location.href = link;
     setText("");
   };
@@ -860,10 +865,11 @@ function ChatBody({ chat, questions, priv, now, said, onSaid }: { chat: LaneChat
       <Pills target={chat.id} helper={chat.helper} />
       {CHAT_BOX_SEND ? (
         <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-          <input data-lanes-say="" aria-label={`Say something to ${chat.name}`} placeholder={`Say something to ${chat.name}`} value={text} onChange={(e) => setText(e.target.value)} className="min-w-0 flex-1" style={{ boxSizing: "border-box", padding: "6px 10px", borderRadius: 10, border: "1px solid rgba(255,255,255,.25)", background: "rgba(0,0,0,.35)", color: "#fff", font: "inherit" }} />
+          <input data-lanes-say="" aria-label={`Say something to ${chat.name}`} placeholder={`Say something to ${chat.name}`} value={text} onChange={(e) => setText(e.target.value)} {...pp.field} className="min-w-0 flex-1" style={{ boxSizing: "border-box", padding: "6px 10px", borderRadius: 10, border: "1px solid rgba(255,255,255,.25)", background: "rgba(0,0,0,.35)", color: "#fff", font: "inherit" }} />
           <button data-lanes-send="" type="submit" style={{ font: "inherit", fontWeight: 700, minHeight: 30, padding: "0 12px", color: "#021018", background: "oklch(0.85 0.17 205)", border: 0, borderRadius: 999 }}>Send</button>
         </form>
       ) : null}
+      {CHAT_BOX_SEND ? pp.row : null}
       {said ? <div data-lanes-said="" style={{ fontSize: 12, color: "#9fb8c8" }}>{said}</div> : null}
     </div>
   );

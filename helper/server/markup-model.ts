@@ -168,6 +168,23 @@ export function markupModelRow(handovers: string, b: Rec, now: Date): ModelDone 
     const pic = picture(c.picture);
     if (pic === "bad") return { ok: false, status: 400, error: `${at}'s picture is not one the helper takes` };
     if (pic) { const f = `${stamp}-model-c${i + 1}.${pic.ext}`; files.push({ name: f, data: pic.data }); out.picture = `${rel}/${f}`; pictures.push(out.picture as string); }
+    /* 🖼 PROMPTPICS3: pictures J pasted on this mark's words, beside it; its words name them `[picture k]`. */
+    if (Array.isArray(c.pictures) && c.pictures.length) {
+      const own: string[] = [], number = new Map<string, number>();
+      for (const [k, raw] of (c.pictures as unknown[]).slice(0, 4).entries()) {
+        const jp = picture(raw);
+        if (jp === "bad") return { ok: false, status: 400, error: `${at}'s picture ${k + 1} is not one the helper takes` };
+        if (!jp) continue;
+        const f = `${stamp}-model-c${i + 1}-j${k + 1}.${jp.ext}`;
+        files.push({ name: f, data: jp.data }); own.push(`${rel}/${f}`); pictures.push(`${rel}/${f}`);
+        const tag = int((raw as Rec).tag);
+        if (tag !== null) number.set(String(tag), own.length);
+      }
+      if (own.length) {
+        out.pictures = own;
+        if (typeof out.words === "string") out.words = (out.words as string).replace(/\[pic (\d+)\]/g, (m, t: string) => (number.has(t) ? `[picture ${number.get(t)}]` : m));
+      }
+    }
     corrections.push(out);
   }
 
