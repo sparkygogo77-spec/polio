@@ -9,6 +9,7 @@ import { sampleTake, type Take } from "@/features/fplab/clip";
 import lanternCharge from "@/features/fplab/clips/lantern-charge.json";
 import ringConstruct from "@/features/fplab/clips/ring-construct.json";
 import type { ClipRef, Role } from "./mapRules";
+import { BullPuppet } from "./BullPuppet";
 
 type ClipLite = { id: string; takes: Take[] };
 const FILES: Record<string, ClipLite> = { "lantern-charge": lanternCharge as unknown as ClipLite, "ring-construct": ringConstruct as unknown as ClipLite };
@@ -60,8 +61,13 @@ export function drawFrame(g: CanvasRenderingContext2D, w: number, h: number, cli
   g.fillStyle = "rgba(230,220,255,.7)"; g.beginPath(); g.arc(ax, ay, 6, 0, Math.PI * 2); g.fill();
 }
 
-/** A canvas that loops `clip` while it is on screen. */
-export function Puppet({ clip, tint, role, w = 132, h = 92, t: fixed }: { clip?: ClipRef; tint: string; role: Role; w?: number; h?: number; t?: number }) {
+/** A canvas that loops `clip` while it is on screen; a step that names a model (🐂 BULLMAP) plays that model small. */
+export function Puppet({ model, ...p }: { clip?: ClipRef; tint: string; role: Role; w?: number; h?: number; t?: number; model?: string }) {
+  if (model === "rage_bull") return <BullPuppet role={p.role} tint={p.tint} w={p.w} h={p.h} t={p.t} />;
+  return <TakePuppet {...p} />;
+}
+
+function TakePuppet({ clip, tint, role, w = 132, h = 92, t: fixed }: { clip?: ClipRef; tint: string; role: Role; w?: number; h?: number; t?: number }) {
   const ref = React.useRef<HTMLCanvasElement>(null);
   const fixedRef = React.useRef(fixed);
   fixedRef.current = fixed;
@@ -69,14 +75,17 @@ export function Puppet({ clip, tint, role, w = 132, h = 92, t: fixed }: { clip?:
     const c = ref.current;
     const g = c?.getContext("2d");
     if (!c || !g) return;
-    let raf = 0;
+    let raf = 0, seen = true;
     const t0 = performance.now();
     const tick = (now: number) => {
-      drawFrame(g, w, h, clip, fixedRef.current ?? (now - t0) / 1000, tint, role);
       raf = requestAnimationFrame(tick);
+      /* 🐂 BULLMAP: the map is one long column now: only the boxes on screen draw. */
+      if (seen) drawFrame(g, w, h, clip, fixedRef.current ?? (now - t0) / 1000, tint, role);
     };
+    const io = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((es) => { seen = es.some((e) => e.isIntersecting); });
+    io?.observe(c);
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => { cancelAnimationFrame(raf); io?.disconnect(); };
   }, [clip, tint, role, w, h]);
   return <canvas ref={ref} width={w} height={h} data-animmap-puppet={clip ? `${clip.file}/${clip.take}` : role} style={{ width: w, height: h, display: "block" }} />;
 }

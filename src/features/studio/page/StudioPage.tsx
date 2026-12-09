@@ -77,6 +77,8 @@ import { HomeLayer } from "@/features/home/HomeLayer";
 import { UndoDeletes } from "@/features/agents/inbox/DeleteQuestion";
 import { useHome } from "@/features/home/store";
 import { MobPicks } from "@/features/mobmaker/MobPicks";
+/* 🎞 ANIMMAP2: the animation map, when J puts it on the board, stands on the board's surface. */
+const AnimMapOnBoard = React.lazy(() => import("@/features/animmap/AnimMap").then((m) => ({ default: m.AnimMapOnBoard })));
 
 export function StudioPage() {
   useStudioHydration();
@@ -671,6 +673,7 @@ export function StudioPage() {
           {agentsLeft ? null : shelfBand}
           {/* 🕹 CONSOLE (J, 27 Nov 2026): the control console along the bottom of the workspace, right of the C-Panel. */}
           {book ? null : <ControlConsole />}
+          {book ? null : <React.Suspense fallback={null}><AnimMapOnBoard /></React.Suspense>}
         </div>
 
       </div>
