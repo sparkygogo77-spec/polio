@@ -44,8 +44,13 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "  ok  " : " FAIL "} ${name}${detail ? ` — ${detail}` : ""}`);
 };
 
-const dumps = (process.env.PAGES_DUMP ?? "").split(",").filter(Boolean);
-if (!dumps.length) { console.error("PAGES_DUMP=<folder>[,<folder>] names the dumped sites (board.json + site/)."); process.exit(2); }
+/* 🧪 REDSANDBOX: run bare (the plain batch does), it looks for dumps beside the checkouts (Pleo's shared/sites/<site>
+   with a board.json); with none on this machine it says so and skips, rather than failing for want of its input. */
+const { existsSync: there, readdirSync: list } = await import("node:fs");
+const shared = "../shared/sites";
+const near = there(shared) ? list(shared).map((s) => `${shared}/${s}`).filter((d) => there(`${d}/board.json`) && there(`${d}/site`)) : [];
+const dumps = process.env.PAGES_DUMP ? process.env.PAGES_DUMP.split(",").filter(Boolean) : near;
+if (!dumps.length) { console.log("  skip  no dumped site here: PAGES_DUMP=<folder>[,<folder>] names one (board.json + site/, written by an export)."); process.exit(0); }
 
 for (const d of dumps) {
   const site = dumpedSite(d);

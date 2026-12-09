@@ -70,8 +70,15 @@ f.setMode("walk");
 const hill = (x) => 3 + x * 0.01;
 for (let i = 0; i < 400; i++) f.step(1 / 60, cam, target, (x) => hill(x), dry);
 check("7. Walk falls to the ground and stands with its eyes 1.62 up", f.onGround && Math.abs(cam.position.y - (hill(cam.position.x) + 1.62)) < 0.01, `y ${cam.position.y.toFixed(2)}`);
+/* 🏊 SAMEFEEL2 (J, 6 Dec: "I cant swim and go under the water"): deep water no longer floats you at the top; you sink
+   slowly with the eyes under, and Space swims you up. */
 for (let i = 0; i < 200; i++) f.step(1 / 60, cam, target, () => -10, () => -0.4);
-check("8. In deep water it floats, eyes over the top", Math.abs(cam.position.y - (-0.4 + 0.3)) < 0.01, `y ${cam.position.y.toFixed(2)}`);
+const sunk = cam.position.y;
+f.held = new Set(["Space"]);
+for (let i = 0; i < 60; i++) f.step(1 / 60, cam, target, () => -10, () => -0.4);
+const swamUp = cam.position.y - sunk;
+f.held = new Set();
+check("8. In deep water it swims: sinks slowly with the eyes under (never to the bed in 3 s), and Space swims up", f.player.swimming !== false && sunk < -0.4 && sunk > -10 + 1.62 - 0.01 && swamUp > 0.3, `y ${sunk.toFixed(2)}, Space +${swamUp.toFixed(2)} in 1 s`);
 f.end();
 check("9. Ending lets go", !f.on);
 

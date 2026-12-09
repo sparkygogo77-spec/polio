@@ -27,9 +27,16 @@ function worldPoints(node: THREE.Object3D, others: readonly THREE.Object3D[]): T
   return out;
 }
 
+/* 🧪 REDSANDBOX: the same closest distance, faster: a point of `a` farther from `b`'s box than the best so far cannot
+   win, and once they touch nothing can beat 0 (every clip of a spider took minutes point by point). */
+const boxB = new THREE.Box3();
 function closest(a: readonly THREE.Vector3[], b: readonly THREE.Vector3[]): number {
   let best = Infinity;
-  for (const p of a) for (const q of b) { const d = p.distanceToSquared(q); if (d < best) best = d; }
+  boxB.setFromPoints(b as THREE.Vector3[]);
+  for (const p of a) {
+    if (boxB.distanceToPoint(p) ** 2 >= best) continue;
+    for (const q of b) { const d = p.distanceToSquared(q); if (d < best) { best = d; if (d === 0) return 0; } }
+  }
   return Math.sqrt(best);
 }
 

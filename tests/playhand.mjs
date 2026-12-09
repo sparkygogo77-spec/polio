@@ -108,6 +108,6 @@ const B = await import("../src/features/play/hotbar.ts");
   const bar = readFileSync("src/features/models/ViewBar.tsx", "utf8");
   const rightFirst = fly.indexOf("this.kit?.use(") > 0 && fly.indexOf("this.kit?.use(") < fly.indexOf("this.menu = true; this.freeMouse()");
   check("9. Sandbox Play uses them: the Flyer sprints on double-tap W, eases the FOV, keys 1..0, left swings, right places before the cursor menu", /this\.moves\.press/.test(fly) && /fovFor\(/.test(fly) && /slotOfCode\(/.test(fly) && /kit\.attack\(true\)/.test(fly) && rightFirst);
-  check("10. The stage carries the play kit (hand, blocks) and the bar the hotbar and Mark up", /new PlayKit\(\)/.test(cam) && /<PlayHotbar/.test(bar) && /openMarkup\(\)/.test(bar));
+  check("10. The stage carries the play kit (hand, blocks) and the bar the hotbar and Mark up", /new PlayKit\(\)/.test(cam) && /<PlayHotbar/.test(bar) && /openMarkup\((["'][a-z]+["'])?\)/.test(bar)); // the sandbox's Mark up opens as openMarkup("model") since "Mark models vs Mark the Builder"
 }
 process.exit(done());
