@@ -31,10 +31,10 @@ export function whereOf(el: Element | null): string {
 
 /** The suggestions: things J (or an agent) would reach for on anything he right-clicks. */
 export const SUGGESTED: Suggestion[] = [
-  { id: "copy-words", label: "Copy its words", hint: "The words of what you right-clicked", run: (t) => clip(words(t)) },
-  { id: "copy-where", label: "Copy where it is (for a chat)", hint: "A short path a chat can find this by", run: (t) => clip(whereOf(t.element === document.body ? document.elementFromPoint(t.x, t.y) : t.element)) },
+  { id: "copy-words", label: "Copy its words", hint: "Its text", run: (t) => clip(words(t)) },
+  { id: "copy-where", label: "Copy where it is (for a chat)", hint: "A path to find it by", run: (t) => clip(whereOf(t.element === document.body ? document.elementFromPoint(t.x, t.y) : t.element)) },
   { id: "coordinator", label: "Open the coordinator panel", hint: "The C-Panel", run: () => { void import("@/features/agents/store").then((m) => m.openDock()); } },
-  { id: "float", label: "Float the coordinator panel", hint: "Its live twin over the board", run: () => { void import("@/features/agents/FloatPanel").then((m) => m.toggleFloat()); } },
+  { id: "float", label: "Float the coordinator panel", hint: "A live copy on top", run: () => { void import("@/features/agents/FloatPanel").then((m) => m.toggleFloat()); } },
 ];
 const ICON: Record<string, typeof Copy> = { "copy-words": Copy, "copy-where": MapPin, coordinator: MessageSquare, float: PanelTop };
 
@@ -51,12 +51,12 @@ export function setKept(id: string, keep: boolean): string[] {
 export function universalEntries(kept: readonly string[], act: { markup: (t: ContextTarget) => void; pick: () => void }): MenuEntry[] {
   const out: MenuEntry[] = [
     { type: "separator" },
-    { id: "markup3.markup", label: "Mark up here", icon: PenLine, hint: "Draw and write on what you right-clicked", onSelect: (t) => act.markup(t) },
-    { id: "markup3.pick", label: "Import with the crosshair", icon: Crosshair, hint: "Pick a part onto a board", onSelect: () => act.pick() },
+    { id: "markup3.markup", label: "Mark up here", icon: PenLine, hint: "Draw or write on this", onSelect: (t) => act.markup(t) },
+    { id: "markup3.pick", label: "Import with the crosshair", icon: Crosshair, hint: "Pick a part for a board", onSelect: () => act.pick() },
   ];
   for (const s of SUGGESTED) if (kept.includes(s.id)) out.push({ id: `markup3.kept.${s.id}`, label: s.label, icon: ICON[s.id], hint: s.hint, onSelect: (t) => s.run(t) });
   out.push({
-    id: "markup3.suggested", label: "Suggested controls", icon: Sparkles, hint: "Tick to keep in this menu, untick to drop",
+    id: "markup3.suggested", label: "Suggested controls", icon: Sparkles, hint: "Tick the ones to keep",
     children: SUGGESTED.map((s) => ({ id: `markup3.keep.${s.id}`, label: s.label, hint: s.hint, checked: kept.includes(s.id), onSelect: () => { setKept(s.id, !kept.includes(s.id)); } })),
   });
   return out;
