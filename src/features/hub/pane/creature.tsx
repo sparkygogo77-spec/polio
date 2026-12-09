@@ -3,8 +3,15 @@
  * 🗂 PANE3 sections · Creature tab: the selected creature (its name, verdict, words, size, mood, health, thoughts,
  * scenes) and the behaviour list (its clips). Drawn by `BehaviourPane.tsx`, which keeps those parts.
  */
-import { Brain, ListTree, MessageSquare, PawPrint } from "lucide-react";
+import { Boxes, Brain, ListTree, MessageSquare, PawPrint } from "lucide-react";
 import type { PaneSection } from "./types";
+
+/** 🧰 SANDPANELS: the models standing in the sandbox (pick, swap, add, remove) and what each plays, as a panel of its own. */
+export const modelsSection: PaneSection = {
+  id: "models", title: "Models here", tab: "creature", icon: Boxes,
+  shown: (c) => !!c.parts.models,
+  render: (c) => c.parts.models?.(),
+};
 
 export const creatureSection: PaneSection = {
   id: "creature", title: "This creature", tab: "creature", icon: PawPrint,

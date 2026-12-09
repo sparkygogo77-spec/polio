@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T23:45:00Z",
+  "added": [
+    {
+      "words": "🍌 Nano Banana: make and edit pictures with Gemini's Nano Banana 3 on your own Gemini plan, from the Builder; it runs in a Brave window you sign in to once",
+      "where": "body",
+      "in": "C-Panel → 🍌 Nano Banana (beside ＋ Models)"
+    },
+    {
+      "words": "Paste, drop or add any number of pictures into every Nano Banana prompt; Edit this under a picture it made puts it back in your prompt and keeps going in the same Gemini chat, so your next words change it",
+      "where": "body",
+      "in": "C-Panel → 🍌 Nano Banana"
+    },
+    {
+      "words": "Chats can hand Nano Banana words and pictures too (node agents/nano.mjs \"words\" --pic file), and their pictures show in the same panel",
+      "where": "body",
+      "in": "C-Panel → 🍌 Nano Banana"
+    }
+  ]
+}
