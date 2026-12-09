@@ -252,6 +252,8 @@ export class LegReach {
   }
   /** Bend leg i so its foot is at targets[i] (null: leave it as the clip has it). With dt, knees are eased (above). */
   reach(targets: readonly (THREE.Vector3 | null | undefined)[], dt?: number) {
+    /* 🔬 PHYSAUDIT2: a frame with no time (a seek, a scrub) starts the easing afresh, so the next frame does not sweep from a stale bend */
+    if (dt === undefined) { this.last.clear(); this.calm.clear(); }
     this.legs.forEach((leg, i) => {
       const to = targets[i];
       if (!to) { this.last.delete(leg); for (const sg of leg.segs) this.calm.delete(sg.node); return; }
@@ -339,7 +341,10 @@ export class LegStand {
     if (this.put && root.quaternion.equals(this.put)) root.quaternion.copy(this.yaw);
     this.put = null;
   }
-  stand(root: THREE.Object3D, ground: Ground): number | null {
+  private lastFeet: THREE.Vector3[] | null = null;
+  private lastLift: number[] = [];
+  /** 🔬 PHYSAUDIT2: with the frame time (seconds) the knees are eased as LegReach.reach does for the orb weaver, and the feet's spots as below; without it, as before. */
+  stand(root: THREE.Object3D, ground: Ground, dt?: number): number | null {
     this.undo(root);
     root.updateMatrixWorld(true);
     const clip = this.reach.feet();
@@ -383,8 +388,19 @@ export class LegStand {
     feet.forEach((p, i) => { const g = under(p); if (g !== null) { dy += g + lift[i]! - p.y; n++; } });
     if (n) { root.position.y += dy / n; root.updateMatrixWorld(true); }
     feet = this.reach.feet();
+    /* 🔬 PHYSAUDIT2: a guest's feet go where the clip puts them, so a clip's one-frame jolt (a loop seam) moves the
+       targets too, and easing the knees alone leaves the thighs flicking. With dt each foot's spot (in the body's space,
+       so walking and turning carry it) and its lift ease toward the clip's over the same time the clip's pose does. */
+    if (dt !== undefined && this.lastFeet?.length === feet.length) {
+      const a = this.reach.calmFor > 0 ? 1 - Math.exp(-Math.max(0, dt) / this.reach.calmFor) : 1;
+      const inv = root.matrixWorld.clone().invert();
+      feet = feet.map((p, i) => this.lastFeet![i]!.lerp(p.clone().applyMatrix4(inv), a).clone().applyMatrix4(root.matrixWorld));
+      lift.forEach((l, i) => { lift[i] = this.lastLift[i]! + (l - this.lastLift[i]!) * a; });
+    }
+    if (dt !== undefined) { const inv = root.matrixWorld.clone().invert(); this.lastFeet = feet.map((p) => p.clone().applyMatrix4(inv)); this.lastLift = lift.slice(); }
+    else this.lastFeet = null;
     const targets = feet.map((p, i) => { const g = under(p); return g === null ? null : new THREE.Vector3(p.x, g + lift[i]!, p.z); });
-    this.reach.reach(targets);
+    this.reach.reach(targets, dt);
     let worst = 0;
     this.reach.feet().forEach((p, i) => { const g = under(p); if (g !== null && lift[i]! < 0.05) worst = Math.max(worst, Math.abs(p.y - g)); });
     return worst;
