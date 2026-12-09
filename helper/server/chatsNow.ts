@@ -41,6 +41,12 @@ export type ChatProgram = { pid: number; chat: string | null; name: string; stat
  * 🧹 SWEEP3: one test server = one tree (its starter, the server and its build workers), `pid` its top, `mb` all of it.
  * `owner` is the chat program's pid when the watch knows whose it is; `stopsAt` when the watch will stop it.
  */
+/**
+ * 🖥 PROCVIEW: one job the guard found (any kind: test server, build, Gradle, test browser, chat shell), its whole tree
+ * as one row: `owner` the chat program's pid, `names` the image names in it. Stoppable even under a working chat.
+ */
+export type JobKind = "server" | "build" | "gradle" | "browser" | "bash";
+export type ChatJob = { pid: number; kind: JobKind; port: number | null; mb: number; parts: number; owner: number | null; orphan: boolean; inUse: boolean; ageMin: number; names: string[] };
 export type TestServer = { pid: number; port: number | null; ageMin: number; orphan: boolean; mb: number; parts: number; owner: number | null; session: string | null; inUse: boolean; unusedMin: number; keep: boolean; stopsAt: string | null };
 /** "rest": the Helper does not keep the watch (🪶 HELPERLIGHT, J 8 Dec: "i dont want it running with the polio helper") and its file is old. */
 export type WatcherState = "on" | "started" | "off" | "rest";
@@ -50,6 +56,8 @@ export type ChatsNow = {
   updated: string | null; stale: boolean; watcher: WatcherState;
   idleLimitMin: number; idleWithWorkLimitMin: number;
   chats: ChatProgram[]; servers: TestServer[];
+  /** 🖥 PROCVIEW: every job of every kind (a guard's file); absent from an older file. */
+  jobs?: ChatJob[];
   /** 🛑 RUNSTOP: true when the chats' states were read just now (not from the file). */
   live?: boolean;
 };
@@ -91,7 +99,8 @@ export function freshen(base: ChatsNow, live: LiveChats, now = base.now): ChatsN
       since: s.since ? new Date(s.since).toISOString() : null, coord: isCoordinatorName(s.name),
     });
   }
-  return { ...base, chats, servers: base.servers.filter((x) => !live.gone.has(x.pid) && !(x.owner !== null && live.gone.has(x.owner))), live: true };
+  const kept = <T extends { pid: number; owner: number | null }>(x: T) => !live.gone.has(x.pid) && !(x.owner !== null && live.gone.has(x.owner));
+  return { ...base, chats, servers: base.servers.filter(kept), ...(base.jobs ? { jobs: base.jobs.filter(kept) } : {}), live: true };
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
@@ -101,7 +110,8 @@ const when = (v: unknown) => (typeof v === "string" && Number.isFinite(Date.pars
 /** A child's image name only ("bash.exe"): no folder, no arguments. */
 const image = (v: unknown) => words(v, 60).split(/[\\/]/).pop()!.trim();
 
-type Raw = { updated: string | null; idleLimitMin: number; idleWithWorkLimitMin: number; chats: ChatProgram[]; servers: TestServer[] };
+type Raw = { updated: string | null; idleLimitMin: number; idleWithWorkLimitMin: number; chats: ChatProgram[]; servers: TestServer[]; jobs?: ChatJob[] };
+const KINDS: JobKind[] = ["server", "build", "gradle", "browser", "bash"];
 
 function readRaw(file: string): Raw | null {
   let r: Record<string, unknown>;
@@ -129,7 +139,19 @@ function readRaw(file: string): Raw | null {
       inUse: x.inUse === true, unusedMin: num(x.unusedMin), keep: x.keep === true, stopsAt: when(x.stopsAt),
     });
   }
-  return { updated: when(r.updated), idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers };
+  let jobs: ChatJob[] | undefined;
+  if (Array.isArray(r.jobs)) {
+    jobs = [];
+    for (const x of rows(r.jobs)) {
+      const pid = pidOf(x.pid), port = Number(x.port), kind = KINDS.find((k) => k === x.kind);
+      if (pid === null || !kind) continue;
+      jobs.push({
+        pid, kind, port: Number.isInteger(port) && port > 0 && port < 65536 ? port : null, mb: num(x.mb), parts: Math.max(1, num(x.parts)), owner: pidOf(x.owner),
+        orphan: x.orphan === true, inUse: x.inUse === true, ageMin: num(x.ageMin), names: Array.isArray(x.names) ? x.names.map(image).filter(Boolean).slice(0, 24) : [],
+      });
+    }
+  }
+  return { updated: when(r.updated), idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers, ...(jobs ? { jobs } : {}) };
 }
 
 /** How old the file is: by its own `updated`, or the disk's time for it; null when there is none. */
@@ -146,7 +168,7 @@ export function readChatsNow(file: string, watcher: WatcherState, now = Date.now
   return {
     ok: true, now, updated: raw?.updated ?? null, stale: age === null || age > STALE_MS, watcher,
     idleLimitMin: raw?.idleLimitMin ?? 10, idleWithWorkLimitMin: raw?.idleWithWorkLimitMin ?? 60,
-    chats: raw?.chats ?? [], servers: raw?.servers ?? [],
+    chats: raw?.chats ?? [], servers: raw?.servers ?? [], ...(raw?.jobs ? { jobs: raw.jobs } : {}),
   };
 }
 
@@ -197,7 +219,7 @@ export class WatcherKeeper {
 export type Looked = { name: string; path: string | null; cmd: string | null } | null;
 export type StopDeps = { look(pid: number): Promise<Looked>; stop(pid: number): Promise<boolean>; /** 🛑 RUNSTOP: many pids in one look (one PowerShell, not one each). */ lookMany?(pids: number[]): Promise<Map<number, Looked>> };
 export type StopResult =
-  | { ok: true; pid: number; kind: "chat" | "server"; stopped: boolean; gone: boolean }
+  | { ok: true; pid: number; kind: "chat" | "server" | "job"; stopped: boolean; gone: boolean }
   | { ok: true; many: true; results: OneStop[]; stopped: number }
   | { ok: false; status: number; error: string };
 
@@ -205,6 +227,8 @@ export type StopResult =
 export const isChatProgram = (p: NonNullable<Looked>) => /claude-code/i.test(p.path ?? "");
 export const isNextServer = (p: NonNullable<Looked>) => /^node(\.exe)?$/i.test(p.name) && /\bnext\b.*\b(dev|start)\b|next[\\/]dist[\\/]server[\\/]lib[\\/]start-server/i.test(p.cmd ?? "");
 /** 🧹 SWEEP3: the top of a server tree may be what started it: a shell or npm whose command names next or npm. */
+/** 🖥 PROCVIEW: what a job's top may be (the guard's kinds and their starters); never a chat program. */
+export const isJobProgram = (p: NonNullable<Looked>) => !isChatProgram(p) && /^(node|bash|sh|cmd|powershell|pwsh|javaw?|chrome|chromium|msedge|headless_shell|chrome-headless-shell)(.exe)?$/i.test(p.name);
 export const isServerStarter = (p: NonNullable<Looked>) => /^(cmd|powershell|pwsh|bash|sh|node)(\.exe)?$/i.test(p.name) && /\bnext\b|\bnpm\b|\bnpx\b|start-server/i.test(p.cmd ?? "");
 
 const lookNow =(pid: number) => new Promise<Looked>((done) => {
@@ -243,8 +267,8 @@ const lookManyNow = (pids: number[]) => new Promise<Map<number, Looked>>((done) 
 export const REAL_STOP: StopDeps = { look: lookNow, stop: stopTree, lookMany: lookManyNow };
 
 /** A list as stopProgram sees it: the file, or the chats read now (🛑 RUNSTOP). */
-export type StopList = Pick<ChatsNow, "chats" | "servers">;
-export type OneStop = { ok: true; pid: number; kind: "chat" | "server"; stopped: boolean; gone: boolean } | { ok: false; pid: number | null; status: number; error: string };
+export type StopList = Pick<ChatsNow, "chats" | "servers" | "jobs">;
+export type OneStop = { ok: true; pid: number; kind: "chat" | "server" | "job"; stopped: boolean; gone: boolean } | { ok: false; pid: number | null; status: number; error: string };
 
 /** 🛑 RUNSTOP: the words a refused Stop answers with, the same the Builder shows on the greyed key. */
 export const WORKING_WORDS = "working: stop it from its chat";
@@ -267,16 +291,16 @@ export async function stopProgram(lanesFile: string, body: unknown, deps: StopDe
   const one = async (pid: number | null): Promise<OneStop> => {
     if (pid === null) return { ok: false, pid, status: 400, error: "pid must be a whole number" };
     if (pid === process.pid || pid === process.ppid) return { ok: false, pid, status: 409, error: "that is the Helper itself: not stopped" };
-    const chat = rows?.chats.find((c) => c.pid === pid), server = rows?.servers.find((s) => s.pid === pid);
-    if (!chat && !server) return { ok: false, pid, status: 404, error: "that program isn't on the list" };
+    const chat = rows?.chats.find((c) => c.pid === pid), server = rows?.servers.find((s) => s.pid === pid), job = chat || server ? undefined : rows?.jobs?.find((j) => j.pid === pid);
+    if (!chat && !server && !job) return { ok: false, pid, status: 404, error: "that program isn't on the list" };
     if (chat && (chat.coord || isCoordinatorName(chat.name))) return { ok: false, pid, status: 409, error: COORDINATOR_WORDS };
     if (chat && isWorking(chat.status)) return { ok: false, pid, status: 409, error: WORKING_WORDS };
-    const kind = chat ? "chat" as const : "server" as const;
+    const kind = chat ? "chat" as const : server ? "server" as const : "job" as const;
     const p = looked ? looked.get(pid) ?? null : await deps.look(pid);
     if (!p) { onStopped?.(pid); return { ok: true, pid, kind, stopped: false, gone: true }; }
-    if (!(kind === "chat" ? isChatProgram(p) : isNextServer(p) || isServerStarter(p))) return { ok: false, pid, status: 409, error: "that number now belongs to another program: not stopped" };
+    if (!(kind === "chat" ? isChatProgram(p) : kind === "server" ? isNextServer(p) || isServerStarter(p) : isJobProgram(p))) return { ok: false, pid, status: 409, error: "that number now belongs to another program: not stopped" };
     const stopped = await deps.stop(pid);
-    const what = chat ? `chat "${chat.name}" (${chat.chat ?? "no id"}), ${chat.status}, ${chat.mb} MB` : `test server${server!.port ? ` on port ${server!.port}` : ""}${server!.session ? ` (${server!.session})` : ""}, ${server!.parts} programs, ${server!.mb} MB`;
+    const what = chat ? `chat "${chat.name}" (${chat.chat ?? "no id"}), ${chat.status}, ${chat.mb} MB` : job ? `${job.kind} job${job.port ? ` on port ${job.port}` : ""} of chat pid ${job.owner ?? "none"}, ${job.parts} programs, ${job.mb} MB` : `test server${server!.port ? ` on port ${server!.port}` : ""}${server!.session ? ` (${server!.session})` : ""}, ${server!.parts} programs, ${server!.mb} MB`;
     try { appendFileSync(watcherLogFor(lanesFile), `${new Date().toISOString()} ${stopped ? "STOPPED" : "FAILED"} ${pid} ${what}: J pressed ${many ? "Stop all idle" : "Stop"} in the Builder\n`); } catch { /* no log folder: the stop still stands */ }
     if (!stopped) return { ok: false, pid, status: 500, error: "Windows would not stop it" };
     onStopped?.(pid);

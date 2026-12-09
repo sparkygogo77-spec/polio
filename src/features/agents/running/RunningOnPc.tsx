@@ -22,6 +22,11 @@
  *     is one press and the row goes at once (the Helper kills the tree); a working chat or a coordinator keeps a greyed
  *     Stop ("working: stop it from its chat"); "Stop all idle" at the top says what it frees; the list reads every 4 s
  *     while open, and an old Helper's old list says how old it is instead of passing it off as now;
+ *   · 🖥 PROCVIEW (J, 9 Dec: "all of these processes in the builder … assorting terminals to the chat thats running them
+ *     so i can stop ones that grow too big"): under each chat, every job it started (test server, build, Gradle, test
+ *     browser, shell), heaviest first, each with its memory, a bar against the heaviest row, and its own Stop, which
+ *     works under a working chat too (the chat keeps going). Past 1.5 GB a job is "big" (red) and the key turns amber.
+ *     Jobs whose chat is gone sit under "Left behind". One row kind for all of them (test servers included);
  *   · nothing here opens on its own: the list shows on J's press and shuts on the next;
  *   · the list is drawn on the page itself, under the key (a portal): the coordinator panel clips what hangs out of
  *     it, and the list is wider than the panel.
@@ -32,8 +37,8 @@ import { Cpu, X } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
 import { useLive } from "../feed";
 import {
-  GONE_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, STOPPED_WORDS, TITLE, childName, groupRunning, keyWords, mbWords, nameWords, readRunning, serverName, serverWords, stopsWords,
-  type RunServer,
+  GONE_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, STOPPED_WORDS, TITLE, groupRunning, keyWords, mbWords, nameWords, readRunning, stopsWords,
+  type RunJob, BIG_WORDS, JOB_STOP_WORDS, LOOSE_WORDS, barShare, isBig, jobName, jobWords, namesWords,
   totalWords, underWords, watcherWords, worthALook, guardWords, waitingWords, lastStopWords, type RunningNow, type Who,
   idleToStop, keptWhy, keptWords, memNow, orderChats, rankOf, staleWords, stateNow, stopAllWords,
 } from "./running";
@@ -44,6 +49,7 @@ type Place = { top: number; left: number; width: number; maxHeight: number; font
 const AMBER = "#ffc46b", SOFT = "rgba(255,255,255,.72)", INK = "#f4f1fa";
 const STATE_TINT: Record<string, string> = { busy: "#35c8ff", idle: AMBER, waiting: "#ff8f8f" };
 const DONE_TINT = "rgba(255,255,255,.55)";
+const BIG = "#ff7b7b";
 
 type Can = "checking" | "yes" | "no-helper" | "old-helper";
 type Said = { words: string; bad: boolean };
@@ -120,8 +126,9 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
     if (!r) { setCan("old-helper"); return; }
     setCan("yes"); setNow(r);
     /* A stopped row stays, saying so, until the watch's next write leaves it out. */
-    setSaid((s) => Object.fromEntries(Object.entries(s).filter(([p]) => [...r.chats, ...r.servers].some((x) => String(x.pid) === p))));
-    setGone((g) => (g.size ? new Set([...g].filter((p) => [...r.chats, ...r.servers].some((x) => x.pid === p))) : g));
+    const all = [...r.chats, ...r.servers, ...r.jobs];
+    setSaid((s) => Object.fromEntries(Object.entries(s).filter(([p]) => all.some((x) => String(x.pid) === p))));
+    setGone((g) => (g.size ? new Set([...g].filter((p) => all.some((x) => x.pid === p))) : g));
   }, [helper]);
 
   React.useEffect(() => {
@@ -141,7 +148,7 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
   };
 
   const known = can === "yes" && now ? now : null;
-  const shown = known ? { ...known, chats: known.chats.filter((c) => !gone.has(c.pid)), servers: known.servers.filter((x) => !gone.has(x.pid) && !(x.owner !== null && gone.has(x.owner))) } : null;
+  const shown = known ? { ...known, chats: known.chats.filter((c) => !gone.has(c.pid)), servers: known.servers.filter((x) => !gone.has(x.pid) && !(x.owner !== null && gone.has(x.owner))), jobs: known.jobs.filter((x) => !gone.has(x.pid) && !(x.owner !== null && gone.has(x.owner))) } : null;
   const grouped = shown ? groupRunning(shown) : null;
   const ordered = grouped ? orderChats(grouped.chats, who, tick) : [];
   const idle = grouped ? idleToStop(grouped.chats, who) : { pids: [] as number[], mb: 0 };
@@ -149,36 +156,45 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
   const look2 = known ? worthALook(known) : false;
   const why = can === "no-helper" ? NO_HELPER_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
   const label = known ? `${TITLE}: ${totalWords(known)}` : `${TITLE}${why ? `: ${why}` : ""}`;
-  const count = shown ? shown.chats.length + shown.servers.length : null;
+  const count = shown ? shown.chats.length + shown.jobs.length : null;
+  /** The heaviest row on the list: every memory bar is measured against it. */
+  const most = grouped ? Math.max(0, ...grouped.chats.map((g) => g.mb), ...grouped.loose.map((j) => j.mb)) : 0;
+  const bar = (mb: number, tint: string) => priv ? null : (
+    <span aria-hidden data-running-bar={Math.round(barShare(mb, most) * 100)} className="block overflow-hidden rounded-full" style={{ height: 3, marginTop: 2, background: "rgba(255,255,255,.08)" }}>
+      <span className="block h-full rounded-full" style={{ width: `${barShare(mb, most) * 100}%`, background: tint }} />
+    </span>
+  );
   /** One press stops it; `kept` greys it with the reason (a working chat or a coordinator: stop it from its chat). */
-  const stopKey = (pid: number, what: string, kept = "") => {
+  const stopKey = (pid: number, what: string, kept = "", tip = `Stop ${what} now. A chat stays in the sidebar and starts again when you type in it.`) => {
     if (kept) return (
       <button type="button" data-running-stop={pid} data-running-kept="1" disabled aria-disabled="true" title={kept} aria-label={`${what}: ${kept}`}
         className="shrink-0 rounded-md font-black" style={{ padding: "2px 10px", fontSize: 11, color: "rgba(255,255,255,.4)", background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.16)", cursor: "not-allowed" }}>Stop</button>
     );
     return (
-      <button type="button" data-running-stop={pid} data-running-kept="0" title={`Stop ${what} now. A chat stays in the sidebar and starts again when you type in it.`}
+      <button type="button" data-running-stop={pid} data-running-kept="0" title={tip}
         aria-label={`Stop ${what}`} onClick={() => void press([pid])}
         className="shrink-0 rounded-md font-black" style={{ padding: "2px 10px", fontSize: 11, color: "#fff", background: "rgba(255,90,90,.28)", border: "1px solid rgba(255,120,120,.6)" }}>Stop</button>
     );
   };
 
-  /** One test server: under its chat (indented, small name) or, with no chat on the list, at the bottom as before. */
-  const serverRow = (s: RunServer, under: boolean) => {
-    const name = priv ? (under ? "test server" : "Test server") : under ? childName(s) : serverName(s), words = serverWords(s, 10, tick);
+  /** 🖥 PROCVIEW: one job (any kind): under its chat (indented, small name) or, with no chat on the list, under "Left behind". */
+  const jobRow = (j: RunJob, under: boolean) => {
+    const big = isBig(j), name = jobName(j, !under), what = namesWords(j.names);
     const Tag = under ? "div" : "li";
     return (
-      <Tag key={s.pid} data-running-row="server" data-running-pid={s.pid} data-running-orphan={s.orphan ? "1" : "0"} data-running-under-chat={under ? "1" : "0"} data-running-parts={s.parts} className="flex items-start gap-2" style={under ? { paddingLeft: 18 } : undefined}>
-        <span aria-hidden className="mt-1 inline-block size-2 shrink-0 rounded-sm" style={{ background: s.orphan ? AMBER : s.inUse ? "#3dffae" : "rgba(255,255,255,.3)" }} />
+      <Tag key={j.pid} data-running-row="job" data-running-kind={j.kind} data-running-pid={j.pid} data-running-orphan={j.orphan ? "1" : "0"} data-running-under-chat={under ? "1" : "0"} data-running-parts={j.parts} data-running-big={big ? "1" : "0"} className="flex items-start gap-2" style={under ? { paddingLeft: 18 } : undefined}>
+        <span aria-hidden className="mt-1 inline-block size-2 shrink-0 rounded-sm" style={{ background: big ? BIG : j.orphan ? AMBER : j.inUse ? "#3dffae" : "rgba(255,255,255,.3)" }} />
         <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: under ? 11.5 : 12, lineHeight: 1.35 }}>
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
             <b data-running-name="" style={{ color: under ? SOFT : "#fff", fontWeight: under ? 600 : 700 }}>{name}</b>
-            <span data-running-state="" className="min-w-0" style={{ color: s.orphan || (s.stopsAt !== null && !s.inUse) ? AMBER : SOFT }}>{words}</span>
-            {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }} title={s.parts > 1 ? `${s.parts} programs together` : undefined}>{mbWords(s.mb)}</span>}
+            <span data-running-state="" className="min-w-0" style={{ color: j.orphan || (j.stopsAt !== null && !j.inUse) ? AMBER : SOFT }}>{jobWords(j, tick)}</span>
+            {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: big ? BIG : SOFT, fontWeight: big ? 800 : 400 }} title={j.parts > 1 ? `${j.parts} programs together` : undefined}>{mbWords(j.mb)}{big ? ` · ${BIG_WORDS}` : ""}</span>}
           </span>
-          {said[s.pid]?.bad ? <span data-running-said={s.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[s.pid]?.words}</span> : null}
+          {what && !priv ? <span data-running-names="" style={{ fontSize: 10.5, color: "rgba(255,255,255,.5)" }}>{what}</span> : null}
+          {bar(j.mb, big ? BIG : "rgba(255,255,255,.35)")}
+          {said[j.pid]?.bad ? <span data-running-said={j.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[j.pid]?.words}</span> : null}
         </span>
-        {stopKey(s.pid, priv ? "this test server" : childName(s))}
+        {stopKey(j.pid, priv ? "this program" : jobName(j), "", JOB_STOP_WORDS)}
       </Tag>
     );
   };
@@ -211,34 +227,36 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
           ) : null}
           {known ? (
             <ul className="m-0 flex list-none flex-col gap-1.5 overflow-y-auto px-3 py-2">
-              {ordered.map(({ chat: c, servers, mb }, i) => {
-                const w = who(c.chat), name = nameWords(c, w, priv), stops = known!.live || known!.stale ? "" : stopsWords(c, tick), under = underWords(c.running);
+              {ordered.map(({ chat: c, jobs, mb }, i) => {
+                const w = who(c.chat), name = nameWords(c, w, priv), stops = known!.live || known!.stale ? "" : stopsWords(c, tick), under = jobs.length ? "" : underWords(c.running);
                 const kept = keptWhy(c, w), rank = rankOf(c, w), prev = ordered[i - 1], head = !prev || rankOf(prev.chat, who(prev.chat.chat)) !== rank;
                 return (
                   <React.Fragment key={c.pid}>
                   {head ? <li aria-hidden data-running-section={rank} style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: rank === 0 ? STATE_TINT.busy : rank === 1 ? AMBER : DONE_TINT, marginTop: i ? 4 : 0 }}>{rank === 0 ? "Working" : rank === 1 ? "Idle" : "Finished"}</li> : null}
-                  <li data-running-row="chat" data-running-pid={c.pid} data-running-status={c.status} data-running-rank={rank} data-running-kept={kept ?? ""} data-running-known={w ? "1" : "0"} data-running-servers={servers.length} className="flex flex-col gap-1">
+                  <li data-running-row="chat" data-running-pid={c.pid} data-running-status={c.status} data-running-rank={rank} data-running-kept={kept ?? ""} data-running-known={w ? "1" : "0"} data-running-servers={jobs.filter((j) => j.kind === "server").length} data-running-jobs={jobs.length} className="flex flex-col gap-1">
                     <span className="flex items-start gap-2">
                       <span aria-hidden data-running-colour={w?.colour ?? ""} className="mt-1 inline-block size-2.5 shrink-0 rounded-full" style={{ background: w?.colour ?? "rgba(255,255,255,.3)" }} />
                       <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: 12, lineHeight: 1.35 }}>
                         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                           <b data-running-name="" className="min-w-0 truncate" style={{ color: w?.colour ?? "#fff", maxWidth: "100%" }} title={priv ? undefined : c.name}>{name}</b>
                           <span data-running-state="" className="shrink-0 font-bold" style={{ color: rank === 2 ? DONE_TINT : STATE_TINT[c.status] ?? SOFT }}>{stateNow(c, w)}</span>
-                          {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }} title={servers.length ? `the chat ${mbWords(c.mb)}, its test ${servers.length === 1 ? "server" : "servers"} ${mbWords(mb - c.mb)}` : undefined}>{memNow(mb, w, c)}</span>}
+                          {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }} title={jobs.length ? `the chat ${mbWords(c.mb)}, what it started ${mbWords(mb - c.mb)}` : undefined}>{memNow(mb, w, c)}</span>}
                           {stops ? <span data-running-stops="" className="shrink-0" style={{ color: AMBER }}>{stops}</span> : null}
                         </span>
                         {kept ? <span data-running-kept-words="" style={{ fontSize: 11, color: SOFT }}>{keptWords(kept)}</span> : null}
                         {under ? <span data-running-under="" style={{ fontSize: 11, color: SOFT }}>{under}</span> : null}
+                        {bar(mb, w?.colour ?? "rgba(255,255,255,.35)")}
                         {said[c.pid]?.bad ? <span data-running-said={c.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[c.pid]?.words}</span> : null}
                       </span>
                       {stopKey(c.pid, name, keptWords(kept))}
                     </span>
-                    {servers.map((s) => serverRow(s, true))}
+                    {jobs.map((j) => jobRow(j, true))}
                   </li>
                   </React.Fragment>
                 );
               })}
-              {grouped!.loose.map((s) => serverRow(s, false))}
+              {grouped!.loose.length ? <li aria-hidden data-running-section="loose" style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: AMBER, marginTop: 4 }}>{LOOSE_WORDS}</li> : null}
+              {grouped!.loose.map((j) => jobRow(j, false))}
               {count === 0 ? <li data-running-none="" style={{ fontSize: 12, color: SOFT }}>{totalWords(known)}</li> : null}
             </ul>
           ) : null}
