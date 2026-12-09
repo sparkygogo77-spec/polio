@@ -8,6 +8,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { rendererHeader } from "@/features/studio/loop/run";
+import { heldKeys } from "@/features/keys/store";
+import { MAPS, isFal, type MapName } from "./falModels";
 import { DEFAULT_BOX, DEFAULT_N, MODEL_FIRST, MODEL_FIRST_WORDS, fileKind, modelOf, plan, type GenAsk, type GenKind, type SampleBox } from "./genCore";
 
 export type SampleState = "queued" | "waiting" | "running" | "done" | "failed";
@@ -15,6 +17,8 @@ export interface Sample {
   id: string; lane: string; askId: string; kind: GenKind; model: string; prompt: string; seed: number;
   state: SampleState; at: number; step?: "picture" | "mesh"; pred?: string; picture?: string;
   file?: "image" | "video" | "glb"; error?: string; seconds?: number; picked?: boolean;
+  /** A material (🧱 FALPATINA): the maps that came back, each kept as `<id>.<map>`. */
+  maps?: MapName[];
 }
 
 interface GenState {
@@ -53,8 +57,15 @@ export const useGen = create<GenState>()(persist((set, get) => ({
 
 const patch = (id: string, p: Partial<Sample>) => useGen.setState((s) => ({ samples: s.samples.map((x) => (x.id === id ? { ...x, ...p } : x)) }));
 
-async function gen(body: unknown): Promise<Record<string, unknown>> {
-  const r = await fetch("/api/agents/gen", { method: "POST", headers: { "content-type": "application/json", ...rendererHeader() }, body: JSON.stringify(body) });
+/** The key the call needs, and only that one: fal's for a fal model, Replicate's for the rest. */
+function keyHeader(model: string): Record<string, string> {
+  if (!isFal(model)) return rendererHeader();
+  const k = heldKeys(["FAL_KEY"]).FAL_KEY;
+  return k ? { "x-fal-key": k } : {};
+}
+
+async function gen(model: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const r = await fetch("/api/agents/gen", { method: "POST", headers: { "content-type": "application/json", ...keyHeader(model) }, body: JSON.stringify({ ...body, model }) });
   return (await r.json().catch(() => ({ ok: false, message: `The Builder answered ${r.status}.` }))) as Record<string, unknown>;
 }
 
@@ -63,18 +74,18 @@ const GIVE_UP_MS = 10 * 60_000;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Start one prediction and look until it is back; the outputs, or a reason. */
-async function once(model: string, input: Record<string, unknown>, id: string): Promise<{ outputs: string[]; seconds?: number } | { error: string }> {
-  const s = await gen({ start: { model, input } });
+async function once(model: string, input: Record<string, unknown>, id: string): Promise<{ outputs: string[]; maps?: Partial<Record<MapName, string>>; seconds?: number } | { error: string }> {
+  const s = await gen(model, { start: { model, input } });
   if (!s.ok || typeof s.id !== "string") return { error: String(s.message ?? s.reason ?? "Replicate refused it.") };
   patch(id, { pred: s.id });
   const began = Date.now();
   for (;;) {
     await wait(LOOK_MS);
-    const l = await gen({ look: s.id });
+    const l = await gen(model, { look: s.id });
     if (!l.ok) return { error: String(l.message ?? "Could not ask Replicate how it went.") };
-    if (l.status === "succeeded") return { outputs: (l.outputs as string[]) ?? [], seconds: typeof l.seconds === "number" ? l.seconds : undefined };
+    if (l.status === "succeeded") return { outputs: (l.outputs as string[]) ?? [], maps: (l.maps as Partial<Record<MapName, string>> | undefined) ?? undefined, seconds: typeof l.seconds === "number" ? l.seconds : undefined };
     if (l.status === "failed" || l.status === "canceled") return { error: String(l.error ?? `It ${l.status}.`) };
-    if (Date.now() - began > GIVE_UP_MS) { void gen({ stop: s.id }); return { error: "Not back after ten minutes, so it was stopped." }; }
+    if (Date.now() - began > GIVE_UP_MS) { void gen(model, { stop: s.id }); return { error: "Not back after ten minutes, so it was stopped." }; }
   }
 }
 
@@ -92,6 +103,16 @@ async function runOne(x: Sample) {
   }
   const got = await once(m.slug, m.input(image ?? x.prompt, x.seed), x.id);
   if ("error" in got) return patch(x.id, { state: "failed", error: got.error });
+  if (x.kind === "material") {
+    const maps = MAPS.filter((k) => got.maps?.[k]);
+    if (!maps.includes("basecolor")) return patch(x.id, { state: "failed", error: "No base colour came back." });
+    try {
+      for (const k of maps) await blobs.put(`${x.id}.${k}`, await (await fetch(got.maps![k]!)).blob());
+      return patch(x.id, { state: "done", file: "image", maps, seconds: got.seconds, pred: undefined });
+    } catch {
+      return patch(x.id, { state: "failed", error: "The maps were made but could not be collected." });
+    }
+  }
   const url = got.outputs.find((u) => (x.kind === "model" ? fileKind(u) === "glb" : !!fileKind(u))) ?? got.outputs[0];
   if (!url) return patch(x.id, { state: "failed", error: "Nothing came back." });
   try {
@@ -134,5 +155,5 @@ const tx = async <T,>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBReq
 export const blobs = {
   put: (id: string, b: Blob) => tx("readwrite", (s) => s.put(b, id)),
   get: (id: string) => tx<Blob | undefined>("readonly", (s) => s.get(id) as IDBRequest<Blob | undefined>).catch(() => undefined),
-  del: (id: string) => Promise.all([tx("readwrite", (s) => s.delete(id)), tx("readwrite", (s) => s.delete(`${id}.pic`))]).catch(() => undefined),
+  del: (id: string) => Promise.all([id, `${id}.pic`, ...MAPS.map((k) => `${id}.${k}`)].map((k) => tx("readwrite", (s) => s.delete(k)))).catch(() => undefined),
 };
