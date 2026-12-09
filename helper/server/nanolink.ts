@@ -1,0 +1,363 @@
+/**
+ * 🍌 NANOLINK (J, 9 Dec: "connect this chat and neons capabilities and Nano banana 3 capabilities urgently and use it to
+ * generate images through the biulder through my plan", "importing images into every prompt in the harness"): Gemini's own
+ * page (gemini.google.com, Nano Banana 3 / Neon) driven by the Helper in J's Brave, so every picture is made on J's own
+ * Gemini plan, never a paid key.
+ *
+ *   The window: Brave started by the Helper with its own profile (%LOCALAPPDATA%\PolioHelper\gemini-profile) and a
+ *   debugging port on 127.0.0.1 only. No automation flags, so Google lets J sign in there himself, once; the Helper
+ *   never sees or types a password. J can watch it work and stop it any time by closing the window.
+ *   A job: words plus any number of pictures (pasted in the Builder, or file paths from a chat). The pictures go in
+ *   through Gemini's own upload input, the words in its box, Send; the Helper waits for the answer and saves every
+ *   picture Gemini made under agents/ext/nano/pics/. "Keep going" sends the next job in the same Gemini chat, which is how
+ *   Gemini edits a picture: send it back with the change in words.
+ *   Chats: agents/ext/nano/jobs/<id>.json {prompt, pictures?: [paths], fresh?} → <id>.answer.json {ok, pictures, text}
+ *   (agents/nano.mjs writes one and waits). One job at a time; the rest wait their turn.
+ *
+ * Unofficial: Google can change its page and break a step; the step that broke is named in the error.
+ */
+import { spawn } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, normalize, sep } from "node:path";
+import { createServer } from "node:net";
+
+export const GEMINI_URL = "https://gemini.google.com/app";
+export const NANO_PROMPT_MAX = 30_000;
+export const NANO_PICS_MAX = 10;
+const PIC_MAX_BYTES = 15 << 20;
+const ANSWER_WAIT_MS = 5 * 60_000;
+
+/* ---------- the page, as the driver needs it (Playwright's Page, or a test's) ---------- */
+export type NanoPage = import("playwright-core").Page;
+export type NanoRun = {
+  id: string; at: string; prompt: string; picturesIn: string[]; fresh: boolean; from: string;
+  state: "waiting" | "working" | "done" | "failed"; step?: string; pictures: string[]; text?: string; error?: string; chatUrl?: string; ms?: number;
+};
+
+export const nanoDir = (pleo: string) => join(pleo, "agents", "ext", "nano");
+const runsFile = (pleo: string) => join(nanoDir(pleo), "runs.jsonl");
+const writeAtomic = (file: string, text: string) => { const tmp = `${file}.${process.pid}.tmp`; writeFileSync(tmp, text); renameSync(tmp, file); };
+
+/** Pictures the Builder may show: only ours, only pictures. */
+export function nanoPicAllowed(pleo: string, abs: string): boolean {
+  const root = normalize(join(nanoDir(pleo))) + sep;
+  const n = normalize(abs);
+  return n.toLowerCase().startsWith(root.toLowerCase()) && /\.(png|jpe?g|webp)$/i.test(n) && !n.includes("..");
+}
+const rel = (pleo: string, abs: string) => normalize(abs).slice(normalize(pleo).length + 1).split(sep).join("/");
+
+/* ---------- Brave ---------- */
+export function browserExe(env: NodeJS.ProcessEnv = process.env): string | null {
+  const la = env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local");
+  const pf = env.ProgramFiles ?? "C:\\Program Files", pf86 = env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)";
+  const list = [
+    env.POLIO_NANO_BROWSER,
+    join(la, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+    join(pf, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+    join(pf86, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+    join(pf, "Google", "Chrome", "Application", "chrome.exe"),
+    join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
+  ];
+  return list.find((p) => !!p && existsSync(p)) ?? null;
+}
+export const profileDir = (env: NodeJS.ProcessEnv = process.env) => join(env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "PolioHelper", "gemini-profile");
+
+const freePort = () => new Promise<number>((resolve, reject) => {
+  const s = createServer(); s.once("error", reject);
+  s.listen(0, "127.0.0.1", () => { const p = (s.address() as { port: number }).port; s.close(() => resolve(p)); });
+});
+
+/* ---------- the link: one window, one job at a time ---------- */
+export type NanoDeps = {
+  /** A test hands its own page; the real one starts Brave and connects to it. */
+  openPage?: () => Promise<NanoPage>;
+  env?: NodeJS.ProcessEnv;
+  url?: string;
+  now?: () => Date;
+};
+
+type Link = { page: NanoPage | null; port: number | null; opening: Promise<NanoPage> | null; signedIn: boolean | null; queue: NanoRun[]; current: NanoRun | null; said: string };
+const links = new Map<string, Link>();
+const linkFor = (pleo: string): Link => { let l = links.get(pleo); if (!l) { l = { page: null, port: null, opening: null, signedIn: null, queue: [], current: null, said: "" }; links.set(pleo, l); } return l; };
+
+async function openReal(link: Link, deps: NanoDeps): Promise<NanoPage> {
+  const pw = await import("playwright-core");
+  const env = deps.env ?? process.env;
+  if (link.port) { // the window may still be open from before
+    try { const b = await pw.chromium.connectOverCDP(`http://127.0.0.1:${link.port}`, { timeout: 4000 }); return await pickPage(b, deps); } catch { link.port = null; }
+  }
+  const exe = browserExe(env);
+  if (!exe) throw new Error("no Brave, Chrome or Edge found on this PC");
+  const port = await freePort();
+  const dir = profileDir(env);
+  mkdirSync(dir, { recursive: true });
+  const child = spawn(exe, [`--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", deps.url ?? GEMINI_URL], { detached: true, stdio: "ignore" });
+  child.unref();
+  link.port = port;
+  const until = Date.now() + 30_000;
+  for (;;) {
+    try { const b = await pw.chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 3000 }); return await pickPage(b, deps); } catch (e) {
+      if (Date.now() > until) throw new Error(`the Gemini window did not open: ${(e as Error).message.split("\n")[0]}`);
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  }
+}
+async function pickPage(b: import("playwright-core").Browser, deps: NanoDeps): Promise<NanoPage> {
+  const ctx = b.contexts()[0] ?? (await b.newContext());
+  const pages = ctx.pages();
+  const g = pages.find((p) => p.url().includes("gemini.google.com")) ?? pages[0] ?? (await ctx.newPage());
+  if (!g.url().includes("gemini.google.com") && !deps.url) await g.goto(GEMINI_URL, { waitUntil: "domcontentloaded" });
+  return g;
+}
+
+/** The page, opened once and reopened if J closed the window. */
+export async function nanoPage(pleo: string, deps: NanoDeps = {}): Promise<NanoPage> {
+  const link = linkFor(pleo);
+  if (link.page && !link.page.isClosed()) return link.page;
+  link.page = null;
+  if (!link.opening) link.opening = (deps.openPage ? deps.openPage() : openReal(link, deps)).finally(() => { link.opening = null; });
+  link.page = await link.opening;
+  link.page.on("close", () => { if (links.get(pleo) === link) link.page = null; });
+  return link.page;
+}
+
+/** Signed in = Gemini's box is there and no "Sign in" button. */
+export async function signedIn(page: NanoPage): Promise<boolean> {
+  return page.evaluate(() => {
+    const signIn = [...document.querySelectorAll("a, button")].some((e) => /^\s*sign in\s*$/i.test(e.textContent ?? "") || /^sign in$/i.test(e.getAttribute("aria-label") ?? ""));
+    const box = !!document.querySelector("rich-textarea [contenteditable=true], .ql-editor[contenteditable=true], [role=textbox][contenteditable=true]");
+    return box && !signIn;
+  }).catch(() => false);
+}
+
+/* ---------- one job on the page ---------- */
+const EDITOR = "rich-textarea .ql-editor, .ql-editor[contenteditable=true], [role=textbox][contenteditable=true]";
+const RESPONSE = "model-response, [data-test-id=model-response], .model-response";
+
+/** Runs one job on Gemini's page and returns the pictures it made as bytes, plus its words. */
+export async function driveOnce(page: NanoPage, job: { prompt: string; pictures: string[]; fresh: boolean }, url: string, setStep: (s: string) => void): Promise<{ pictures: { mime: string; data: Buffer }[]; text: string; chatUrl: string }> {
+  setStep("opening Gemini");
+  if (job.fresh || !page.url().includes(new URL(url).host)) await page.goto(url, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector(EDITOR, { timeout: 30_000 }).catch(() => { throw new Error("Gemini's typing box is not on the page (signed in?)"); });
+  if (!(await signedIn(page))) throw new Error("not signed in: sign in to Google in the Gemini window, then try again");
+  const before = await page.locator(RESPONSE).count();
+
+  if (job.pictures.length) {
+    setStep(`adding ${job.pictures.length} picture${job.pictures.length > 1 ? "s" : ""}`);
+    await attach(page, job.pictures);
+  }
+  setStep("typing the words");
+  const box = page.locator(EDITOR).first();
+  await box.click();
+  await page.keyboard.insertText(job.prompt);
+  setStep("sending");
+  const send = page.locator('button[aria-label*="Send" i]:not([disabled]), button.send-button:not([disabled])').first();
+  const until = Date.now() + 60_000; // uploads must finish before Send is allowed
+  while (!(await send.isVisible().catch(() => false)) || !(await send.isEnabled().catch(() => false))) {
+    if (Date.now() > until) throw new Error("Gemini's Send button never woke (an upload stuck?)");
+    await page.waitForTimeout(500);
+  }
+  await send.click();
+
+  setStep("Gemini is making it");
+  const t0 = Date.now();
+  await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel as string).length > (n as number), [RESPONSE, before] as const, { timeout: 60_000 }).catch(() => { throw new Error("Gemini did not start an answer"); });
+  let quiet = 0, lastLen = -1;
+  for (;;) {
+    if (Date.now() - t0 > ANSWER_WAIT_MS) throw new Error("Gemini took longer than five minutes");
+    await page.waitForTimeout(1000);
+    const s = await page.evaluate((sel) => {
+      const all = document.querySelectorAll(sel); const last = all[all.length - 1] as HTMLElement | undefined;
+      const stop = !!document.querySelector('button[aria-label*="Stop" i]');
+      const imgs = last ? [...last.querySelectorAll("img")].filter((i) => (i as HTMLImageElement).naturalWidth >= 200 && !(i as HTMLImageElement).src.startsWith("data:image/svg")).length : 0;
+      const loading = !!last?.querySelector('[class*="loading" i], [class*="placeholder" i] mat-progress-spinner, mat-progress-bar');
+      return { len: (last?.innerText ?? "").length + imgs * 1000, stop, loading };
+    }, RESPONSE);
+    quiet = !s.stop && !s.loading && s.len === lastLen && s.len > 0 ? quiet + 1 : 0;
+    lastLen = s.len;
+    if (quiet >= 3) break;
+  }
+
+  setStep("saving the pictures");
+  const last = page.locator(RESPONSE).last();
+  const text = (await last.innerText().catch(() => "")).trim().slice(0, 8000);
+  const imgs = last.locator("img");
+  const pictures: { mime: string; data: Buffer }[] = [];
+  for (let i = 0, n = await imgs.count(); i < n; i++) {
+    const img = imgs.nth(i);
+    const ok = await img.evaluate((e) => (e as HTMLImageElement).naturalWidth >= 200 && !(e as HTMLImageElement).src.startsWith("data:image/svg")).catch(() => false);
+    if (!ok) continue;
+    const got = await img.evaluate(async (e) => { // full size where the page lets us read it
+      const el = e as HTMLImageElement;
+      try {
+        const r = await fetch(el.src, { credentials: "include" });
+        if (!r.ok) return null;
+        const b = await r.blob();
+        const buf = new Uint8Array(await b.arrayBuffer());
+        let s = ""; for (let k = 0; k < buf.length; k += 0x8000) s += String.fromCharCode(...buf.subarray(k, k + 0x8000));
+        return { mime: b.type || "image/png", b64: btoa(s) };
+      } catch { return null; }
+    }).catch(() => null);
+    if (got && got.b64) pictures.push({ mime: got.mime, data: Buffer.from(got.b64, "base64") });
+    else { await img.scrollIntoViewIfNeeded().catch(() => null); pictures.push({ mime: "image/png", data: await img.screenshot() }); } // as shown, if the page will not hand it over
+  }
+  return { pictures, text, chatUrl: page.url() };
+}
+
+/** Pictures in through Gemini's own upload input; a paste into the box if that input is gone. */
+async function attach(page: NanoPage, files: string[]): Promise<void> {
+  const previews = async () => page.evaluate(() => document.querySelectorAll('uploader-file-preview, [data-test-id*="file-preview" i], .file-preview, .attachment-preview img, [class*="file-preview" i]').length).catch(() => 0);
+  const had = await previews();
+  const inputs = page.locator('input[type="file"]');
+  let done = false;
+  for (let i = 0, n = await inputs.count(); i < n && !done; i++) {
+    const accept = (await inputs.nth(i).getAttribute("accept").catch(() => null)) ?? "";
+    if (accept && !/image|\*/.test(accept)) continue;
+    try { await inputs.nth(i).setInputFiles(files, { timeout: 5000 }); done = true; } catch { /* try the next input */ }
+  }
+  if (!done) { // open "Upload & tools" → "Upload files", catch the file chooser
+    const tools = page.locator('button[aria-label*="Upload" i]').first();
+    if (await tools.isVisible().catch(() => false)) {
+      await tools.click().catch(() => null);
+      const item = page.locator('button[aria-label*="Upload files" i], [role=menuitem]:has-text("Upload")').first();
+      const chooser = page.waitForEvent("filechooser", { timeout: 6000 }).catch(() => null);
+      await item.click({ timeout: 4000 }).catch(() => null);
+      const fc = await chooser;
+      if (fc) { await fc.setFiles(files); done = true; }
+    }
+  }
+  if (!done) throw new Error("Gemini's picture upload is not on the page");
+  const until = Date.now() + 45_000;
+  while ((await previews()) < had + 1 && Date.now() < until) await page.waitForTimeout(400);
+}
+
+/* ---------- the queue ---------- */
+const newId = (d: Date) => `${d.toISOString().replace(/[-:T]/g, "").slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`;
+const extOf = (mime: string) => (/jpe?g/.test(mime) ? "jpg" : /webp/.test(mime) ? "webp" : "png");
+
+export function readRuns(pleo: string, max = 30): NanoRun[] {
+  try {
+    const lines = readFileSync(runsFile(pleo), "utf8").trim().split("\n").filter(Boolean);
+    const byId = new Map<string, NanoRun>();
+    for (const l of lines) { try { const r = JSON.parse(l) as NanoRun; byId.set(r.id, r); } catch { /* a cut line */ } }
+    return [...byId.values()].slice(-max).reverse();
+  } catch { return []; }
+}
+const logRun = (pleo: string, r: NanoRun) => { mkdirSync(nanoDir(pleo), { recursive: true }); appendFileSync(runsFile(pleo), JSON.stringify(r) + "\n"); };
+
+/** A picture path a chat gave: absolute, or under the Pleo folder; a picture, and not too big. */
+export function checkPicture(pleo: string, p: string): string | null {
+  if (typeof p !== "string" || !p) return null;
+  const abs = /^[A-Za-z]:[\\/]|^[\\/]/.test(p) ? normalize(p) : normalize(join(pleo, p));
+  if (!/\.(png|jpe?g|webp|gif)$/i.test(abs)) return null;
+  try { const s = statSync(abs); return s.isFile() && s.size <= PIC_MAX_BYTES ? abs : null; } catch { return null; }
+}
+
+/** Saves pictures the Builder sent ({mime, data base64}) so Gemini's upload can take them as files. */
+export function savePasted(pleo: string, id: string, pics: unknown): string[] {
+  if (!Array.isArray(pics)) return [];
+  const dir = join(nanoDir(pleo), "in");
+  mkdirSync(dir, { recursive: true });
+  const out: string[] = [];
+  pics.slice(0, NANO_PICS_MAX).forEach((p, i) => {
+    const x = p as { mime?: unknown; data?: unknown; path?: unknown };
+    if (typeof x?.path === "string") { const ok = checkPicture(pleo, x.path); if (ok) out.push(ok); return; }
+    if (typeof x?.data !== "string" || typeof x.mime !== "string" || !/^image\/(png|jpe?g|webp|gif)$/.test(x.mime)) return;
+    const buf = Buffer.from(x.data, "base64");
+    if (!buf.length || buf.length > PIC_MAX_BYTES) return;
+    const f = join(dir, `${id}-${i + 1}.${extOf(x.mime)}`);
+    writeFileSync(f, buf); out.push(f);
+  });
+  return out;
+}
+
+/** Queues one job; resolves when it is done or failed. */
+export function queueNano(pleo: string, job: { prompt: string; pictures: string[]; fresh: boolean; from: string; id?: string }, deps: NanoDeps = {}): { run: NanoRun; done: Promise<NanoRun> } {
+  const link = linkFor(pleo);
+  const now = (deps.now ?? (() => new Date()))();
+  const run: NanoRun = { id: job.id ?? newId(now), at: now.toISOString(), prompt: job.prompt.slice(0, NANO_PROMPT_MAX), picturesIn: job.pictures.map((p) => (normalize(p).toLowerCase().startsWith(normalize(pleo).toLowerCase() + sep) ? rel(pleo, p) : p)), fresh: job.fresh, from: job.from, state: "waiting", pictures: [] };
+  link.queue.push(run);
+  const done = new Promise<NanoRun>((resolve) => { (run as NanoRun & { _done?: (r: NanoRun) => void })._done = resolve; });
+  void pump(pleo, deps);
+  return { run, done };
+}
+
+async function pump(pleo: string, deps: NanoDeps): Promise<void> {
+  const link = linkFor(pleo);
+  if (link.current) return;
+  const run = link.queue.shift();
+  if (!run) return;
+  link.current = run;
+  run.state = "working";
+  const t0 = Date.now();
+  try {
+    const page = await nanoPage(pleo, deps);
+    const abs = run.picturesIn.map((p) => checkPicture(pleo, p)).filter((p): p is string => !!p);
+    const got = await driveOnce(page, { prompt: run.prompt, pictures: abs, fresh: run.fresh }, deps.url ?? GEMINI_URL, (s) => { run.step = s; });
+    link.signedIn = true;
+    const dir = join(nanoDir(pleo), "pics");
+    mkdirSync(dir, { recursive: true });
+    run.pictures = got.pictures.map((p, i) => { const f = join(dir, `${run.id}-${i + 1}.${extOf(p.mime)}`); writeFileSync(f, p.data); return rel(pleo, f); });
+    run.text = got.text; run.chatUrl = got.chatUrl; run.state = "done";
+    if (!run.pictures.length) run.step = "Gemini answered in words only (ask it to make or edit a picture)";
+  } catch (e) {
+    run.state = "failed"; run.error = String((e as Error).message ?? e).split("\n")[0]!.slice(0, 400);
+    if (/not signed in/.test(run.error)) link.signedIn = false;
+  }
+  run.ms = Date.now() - t0;
+  if (run.state === "done") run.step = run.pictures.length ? undefined : run.step;
+  const { _done, ...plain } = run as NanoRun & { _done?: (r: NanoRun) => void };
+  logRun(pleo, plain);
+  link.current = null;
+  _done?.(plain);
+  void pump(pleo, deps);
+}
+
+/** What the Builder shows: the window, signed in or not, what runs now, the queue, the recent runs. */
+export async function nanoState(pleo: string, deps: NanoDeps = {}, check = false) {
+  const link = linkFor(pleo);
+  const open = !!link.page && !link.page.isClosed();
+  if (check && open && !link.current) link.signedIn = await signedIn(link.page!);
+  const strip = (r: NanoRun) => { const { _done, ...x } = r as NanoRun & { _done?: unknown }; void _done; return x; };
+  return {
+    ok: true as const, open, signedIn: link.signedIn, browser: !!(deps.openPage || browserExe(deps.env ?? process.env)),
+    now: link.current ? strip(link.current) : null, waiting: link.queue.map(strip), runs: readRuns(pleo), said: link.said,
+  };
+}
+
+/** Opens (or brings back) the Gemini window so J can sign in. */
+export async function nanoOpen(pleo: string, deps: NanoDeps = {}) {
+  const page = await nanoPage(pleo, deps);
+  await page.bringToFront().catch(() => null);
+  const link = linkFor(pleo);
+  link.signedIn = await signedIn(page);
+  return { ok: true as const, signedIn: link.signedIn, says: link.signedIn ? "Gemini is open and signed in." : "The Gemini window is open: sign in to Google there (once), then come back." };
+}
+
+/* ---------- chats: jobs as files ---------- */
+export function watchNanoJobs(pleo: string, deps: NanoDeps = {}, everyMs = 3000): () => void {
+  const dir = join(nanoDir(pleo), "jobs");
+  const taken = new Set<string>();
+  const tick = () => {
+    let names: string[] = [];
+    try { names = readdirSync(dir); } catch { return; }
+    for (const n of names) {
+      const m = /^([a-z0-9-]{1,60})\.json$/i.exec(n);
+      if (!m || n.endsWith(".answer.json") || taken.has(m[1]!) || existsSync(join(dir, `${m[1]}.answer.json`))) continue;
+      taken.add(m[1]!);
+      let j: { prompt?: unknown; pictures?: unknown; fresh?: unknown; from?: unknown } = {};
+      try { j = JSON.parse(readFileSync(join(dir, n), "utf8")); } catch { writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: false, error: "the job file is not JSON" })); continue; }
+      const prompt = typeof j.prompt === "string" ? j.prompt.trim() : "";
+      const pics = Array.isArray(j.pictures) ? j.pictures.map((p) => checkPicture(pleo, String(p))) : [];
+      if (!prompt) { writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: false, error: "no prompt" })); continue; }
+      if (pics.some((p) => !p)) { writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: false, error: "a picture path is missing, too big or not a picture" })); continue; }
+      const { done } = queueNano(pleo, { prompt, pictures: pics as string[], fresh: j.fresh !== false, from: typeof j.from === "string" ? j.from.slice(0, 40) : "a chat" }, deps);
+      void done.then((r) => writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: r.state === "done", id: r.id, pictures: r.pictures.map((p) => join(pleo, p)), text: r.text ?? "", chatUrl: r.chatUrl ?? "", error: r.error, ms: r.ms }, null, 2)));
+    }
+  };
+  const t = setInterval(tick, everyMs);
+  t.unref?.();
+  tick();
+  return () => clearInterval(t);
+}
