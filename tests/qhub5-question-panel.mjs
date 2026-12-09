@@ -10,13 +10,15 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const card = src("src/features/agents/coordpanel/QuestionInChat.tsx");
 for (const gone of ["data-chat-question-step", "data-chat-question-swap", "of {n}"]) assert.ok(!card.includes(gone), `card has no ${gone}`);
 assert.ok(/slides\.map\(\(s, i\) => <OneQuestion/.test(card), "every question shows, one under the other");
-assert.ok(/data-chat-question-letter[^]{0,300}onMouseEnter=\{\(\) => letter\(k\)\}/.test(card), "pointing at a letter shows it in the workspace");
+/* ❓ QFIX (J, 2 Dec: "hovering these options takes me here"; claude/qfix): pointing no longer navigates, a press does. */
+assert.ok(/data-chat-question-letter[^]{0,300}onClick=\{\(\) => \{ setSel\(o\.key\); letter\(k\); \}\}/.test(card), "a press on a letter shows it in the workspace");
+assert.ok(!/data-chat-question-letter[^\n]*onMouseEnter/.test(card), "pointing at a letter moves nothing");
 assert.ok(/closest\("button, a, input"\)\) onShow\(at, null\)/.test(card), "a press on the card opens it big");
 
 // 2. The big view: a console over the picture, letters that show on hover, multi picks still send together.
 const swap = src("src/features/agents/RoundSwap.tsx");
 assert.ok(swap.includes("data-swap-console") && swap.includes("askLines("), "the big view has the console strip");
-assert.ok(/data-swap-letter[^]{0,200}onMouseEnter=\{\(\) => \{ setHeld\(false\); go\(i\); \}\}/.test(swap), "pointing at a letter swaps the option");
+assert.ok(/data-swap-letter[^]{0,200}onMouseEnter=\{\(\) => \{ setHeld\(false\); go\(i\); (\/\*[^*]*\*\/ )?\}\}/.test(swap), "pointing at a letter swaps the option");
 assert.ok(/top: consoleSize\.h \?/.test(swap), "the picture starts under the console");
 assert.ok(swap.includes("data-swap-send-picks"), "Choose still sends several picks");
 

@@ -3,6 +3,7 @@
 // is sent. No server. Run: node tests/qhub4-delete.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import "./lib/node-ts.mjs"; // dismiss.ts imports "../context" with no extension
 
 const { dismissQuestion, undoDismiss, useDismissed } = await import("../src/features/agents/inbox/dismiss.ts");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

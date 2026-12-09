@@ -21,7 +21,8 @@ import * as React from "react";
 import { Activity, Blend, CircleDot, Grid2x2, ImagePlus, Layers, MoveRight, Scan, Shuffle, Sparkles, SquareRoundCorner, Slash } from "lucide-react";
 import { play } from "@/core/audio/engine";
 import { SCREEN, VOID } from "@/core/ui/void";
-import { endGesture, gestureFrame, inGesture, startGesture, useStudio, type StudioNode } from "../board/store";
+import { endGesture, startGesture, useStudio, type StudioNode } from "../board/store";
+import { HandRange } from "../HandSlider";
 import {
   auraColour, auraStyle, AURA_STYLES, css as oklchCss, newLayer, parseColor, reiterate, ROLES, ROLE_LABEL, tallyColours, textureCss, TEXTURE_KINDS,
   type AuraStyle, type Palette, type RoleId, type TextureLayer,
@@ -91,15 +92,12 @@ function Slide({ label, value, max, min = 0, unit = "px", onChange, onEnd, track
         {label}
         <span style={{ fontFamily: FIELD.fontFamily, fontWeight: 600 }}>{value}{unit ? ` ${unit}` : ""}</span>
       </span>
-      <input
-        type="range" min={Math.min(min, value)} max={Math.max(max, value)} step={1} value={value} aria-label={label}
+      {/* 🧪 REDCPANEL (9 Dec): a HandRange like every slider that writes the board (one undo step and one save a drag, a preview once a frame). */}
+      <HandRange
+        min={Math.min(min, value)} max={Math.max(max, value)} step={1} value={value} aria-label={label}
         className="mt-1 block w-full cursor-pointer" style={{ accentColor: SCREEN.ink, height: 14, ...(track ? { background: track, borderRadius: 7 } : {}) }}
         onPointerDown={() => { down.current = true; startGesture(); }}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          if (down.current || inGesture()) gestureFrame(() => onChange(v));
-          else onChange(v);
-        }}
+        onChange={onChange}
       />
     </label>
   );
