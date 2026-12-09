@@ -142,11 +142,11 @@ export const isHeadingish = (n: Named) => {
  * a list says (each page's parts, what each box holds, its first heading) is
  * kept beside the list itself, and a new list (any edit) starts afresh.
  */
-interface ListMemo { pages: Map<string, readonly Named[]>; within: Map<Named, Named[]>; heading: Map<Named, string | null>; headed: Map<string, boolean>; pieces: Map<string, Map<string, Named[]>> }
+interface ListMemo { pages: Map<string, readonly Named[]>; within: Map<Named, Named[]>; heading: Map<Named, string | null>; headed: Map<string, number>; pieces: Map<string, Map<string, Named[]>>; byPath: Map<string, Map<string, Named>> }
 const memos = new WeakMap<readonly Named[], ListMemo>();
 const memoOf = (all: readonly Named[]): ListMemo => {
   let m = memos.get(all);
-  if (!m) { m = { pages: new Map(), within: new Map(), heading: new Map(), headed: new Map(), pieces: new Map() }; memos.set(all, m); }
+  if (!m) { m = { pages: new Map(), within: new Map(), heading: new Map(), headed: new Map(), pieces: new Map(), byPath: new Map() }; memos.set(all, m); }
   return m;
 };
 /** The list's parts on a page (every part when the page is not said). */
@@ -212,8 +212,11 @@ function piecesOf(pageId: string | undefined, all: readonly Named[]): Map<string
 const meets = (a: Named, b: Named) => (a.x ?? 0) < (b.x ?? 0) + (b.w ?? 0) && (b.x ?? 0) < (a.x ?? 0) + (a.w ?? 0) && (a.y ?? 0) < (b.y ?? 0) + (b.h ?? 0) && (b.y ?? 0) < (a.y ?? 0) + (a.h ?? 0);
 /** The words of the h1–h4 element at `el`, read across its pieces in order: those whose path is inside it and that touch its own box, or the box of the part being named where the element has no part of its own (a copy elsewhere with the same path, a press-shown twin, is not one of them). */
 function headingWords(el: string, near: Named, all: readonly Named[]): string {
-  const page = onPageOf(near.pageId, all);
-  const own = page.find((q) => pathOf(q) === el) ?? near;
+  /* 🧪 REDCPANEL (9 Dec): the part at a path, from a map built once per list and page, not a search of the page per heading. */
+  const m = memoOf(all), key = near.pageId ?? "";
+  let at = m.byPath.get(key);
+  if (!at) { at = new Map(); for (const q of onPageOf(near.pageId, all)) { const p = pathOf(q); if (p && !at.has(p)) at.set(p, q); } m.byPath.set(key, at); }
+  const own = at.get(el) ?? near;
   return (piecesOf(near.pageId, all).get(el) ?? []).filter((q) => q.id !== own.id && meets(own, q)).sort((x, y) => (x.y ?? 0) - (y.y ?? 0) || (x.x ?? 0) - (y.x ?? 0)).map(wordsOf).join(" ");
 }
 
@@ -288,12 +291,15 @@ const LANDMARKS = new Set(["Section", "Header", "Footer", "Menu", "Page body", "
 export function sectionOf(n: Named, all: readonly Named[]): string | null {
   const memo = memoOf(all);
   const key = n.pageId ?? "";
+  /* 🧪 REDCPANEL (9 Dec): the page's heading count is read once per list, and its parts are walked once per part (no copy of the page per part). */
   let headed = memo.headed.get(key);
-  if (headed === undefined) { headed = onPageOf(n.pageId, all).some(isHeadingish); memo.headed.set(key, headed); }
+  if (headed === undefined) { headed = onPageOf(n.pageId, all).filter(isHeadingish).length; memo.headed.set(key, headed); }
   /* The page's only heading may be the part itself, which never names its own section. */
-  const headings = headed && !(isHeadingish(n) && !onPageOf(n.pageId, all).some((m) => m.id !== n.id && isHeadingish(m)));
-  const page = onPageOf(n.pageId, all).filter((m) => m.id !== n.id);
-  const holders = page.filter((m) => contains(m, n) && (m.w ?? 0) * (m.h ?? 0) > (n.w ?? 0) * (n.h ?? 0)).sort((a, b) => (a.w! * a.h!) - (b.w! * b.h!));
+  const headings = headed > 0 && !(isHeadingish(n) && headed < 2);
+  const all2 = onPageOf(n.pageId, all), area = (n.w ?? 0) * (n.h ?? 0);
+  const holders: Named[] = [];
+  for (const m of all2) if (m.id !== n.id && contains(m, n) && (m.w ?? 0) * (m.h ?? 0) > area) holders.push(m);
+  holders.sort((a, b) => (a.w! * a.h!) - (b.w! * b.h!));
   for (const box of holders) {
     const h = headings ? firstHeading(box, all) : null;
     if (h) return h;
@@ -301,7 +307,7 @@ export function sectionOf(n: Named, all: readonly Named[]): string | null {
     if (id) return id;
   }
   if (!headings) return null;
-  const above = page.filter((h) => isHeadingish(h) && (h.y ?? 0) <= (n.y ?? 0)).sort((a, b) => (b.y ?? 0) - (a.y ?? 0));
+  const above = all2.filter((h) => h.id !== n.id && isHeadingish(h) && (h.y ?? 0) <= (n.y ?? 0)).sort((a, b) => (b.y ?? 0) - (a.y ?? 0));
   return above.length ? clip(wordsOf(above[0]!)) : null;
 }
 
