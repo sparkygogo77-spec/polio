@@ -28,7 +28,8 @@ const walk = (dir, out = []) => { for (const f of readdirSync(dir)) { const p = 
  */
 const vendored = (p) => /^tests\/fixtures\/[^/]+\/(?:.+\/)?vendor\//.test(p.split("\\").join("/"));
 const skip = (p) => p.endsWith("passes.generated.ts") || p.endsWith("INVENTORY.md") || p.endsWith("keys-wording.mjs") || vendored(p) || /\.(png|jpg|webp|json)$/.test(p);
-const files = [...walk("src"), ...walk("tests"), ...walk("docs"), "AGENTS.md", "README.md", ".env.example", "site.config.ts"].filter((p) => !skip(p));
+// 🧪 REDCPANEL (9 Dec): paths in forward slashes, so the suite-name check also holds on Windows.
+const files = [...walk("src"), ...walk("tests"), ...walk("docs"), "AGENTS.md", "README.md", ".env.example", "site.config.ts"].filter((p) => !skip(p)).map((p) => p.split("\\").join("/"));
 const said = [];
 for (const f of files) {
   let s = "";

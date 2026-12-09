@@ -19,7 +19,8 @@ const head = read("src/features/studio/page/head.tsx");
 check("queue bar removed from the top bar", !/<QueueBars \/>/.test(head));
 check("site button is just its icon", /<span className="sr-only">\{want === "interface"/.test(head));
 const top = read("src/core/shell/TopBar.tsx");
-check("'Every other tool' moved to the top centre", /mx-auto/.test(top) && /left-1\/2/.test(top) && !/ml-auto flex shrink-0 items-center">\s*<Tooltip content=\{open/.test(top));
+// 🧪 REDCPANEL (9 Dec): CPANEL6 (6a73abde) moved the open popup to the window's right edge on purpose (it overflowed); the ⋯ key itself stays centred.
+check("'Every other tool' moved to the top centre", /data-topbar-more-wrap="" className="relative mx-auto/.test(top) &&!/ml-auto flex shrink-0 items-center">\s*<Tooltip content=\{open/.test(top));
 check("board wheel zooms only with Ctrl", /const ifaceZoom = false;/.test(read("src/features/studio/board/DesktopCanvas.tsx")));
 const pol = read("src/features/agents/panel/PanePolish.tsx");
 check("a chat pane is a fifth of the panel", /min-height:calc\(20cqh/.test(pol) && /data-fifth=/.test(mgr));
