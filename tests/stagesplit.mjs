@@ -23,7 +23,7 @@ const git = (c) => { try { return execSync(`git ${c}`, { cwd, encoding: "utf8", 
 const VIEWER = "src/features/models/viewer.ts", FLOAT = "src/features/models/float/FloatModels.tsx";
 /* The commit before the split: the parent of the first commit whose viewer.ts imports ./stage/common (HEAD if not committed yet). */
 const splitAt = git(`log --format=%H --reverse -S"./stage/common" -- ${VIEWER}`).split("\n")[0];
-const before = splitAt ? `${splitAt}^` : "HEAD";
+const before = splitAt ? `${splitAt}~1` : "HEAD"; // ~1, not ^: cmd.exe eats a bare ^ on Windows (it read the split commit itself)
 const old = (p) => git(`show ${before}:${p}`);
 
 const viewer = src(VIEWER);

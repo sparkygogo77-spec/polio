@@ -450,7 +450,7 @@ interface Prediction {
 
 /*
  * A model's own address takes predictions only for Replicate's "official"
- * models. Any other (tencent/hunyuan3d-2mv, the 3D one, among them) answers
+ * models. Any other (the 3D one among them) answers
  * that address with a 404, "The requested resource could not be found", and
  * has to be run by its version instead. So a 404 there is answered by
  * asking the model for its latest version and running that; the version is

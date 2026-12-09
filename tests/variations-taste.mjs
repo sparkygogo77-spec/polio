@@ -35,8 +35,11 @@ import { landPalette } from "../src/features/studio/paletteFrom.ts";
 import { paletteFromHue } from "../src/features/studio/look/index.ts";
 import { oklchOf, rgbOf, contrastRgb } from "../src/features/studio/siteTheme.ts";
 
-const SITES = process.argv.slice(2);
-if (!SITES.length || SITES.some((s) => !existsSync(join(s, "site/document.json")))) {
+/* Given no folder (the plain batch runs it bare), it takes the captures it can find: the sink test-all gives it, then
+   the shared captures beside the checkouts (Pleo's shared/sites). */
+const found = [process.env.SINK ?? "capture/versions/sink-0ee06fa", "../shared/sites/thesolface3", "../shared/sites/mochi3"].filter((s) => existsSync(join(s, "site/document.json")));
+const SITES = process.argv.length > 2 ? process.argv.slice(2) : found;
+if (!SITES.length ||SITES.some((s) => !existsSync(join(s, "site/document.json")))) {
   console.error("usage: node tests/variations-taste.mjs <capture folder> [more …]");
   process.exit(2);
 }

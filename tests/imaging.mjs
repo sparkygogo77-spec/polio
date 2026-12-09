@@ -484,7 +484,10 @@ check("what a pass cost is read off the prediction rather than a price list",
   /predictions\.create\(/.test(routeSrc) && /fromMetrics\(/.test(refineSrc) && !/RENDER_COST/.test(refineSrc));
 check("a second pass never fails the render",
   // Every exit from it is an answer the caller can show.
-  refineSrc.includes("ok: false, stage: 2") && !/throw /.test(refineSrc));
+  // c9bf6f66 (slow models are waited for from the browser): the one throw left is "still drawing", which POST answers
+  // as `pending` (its catch: `if (!stillGoing(error)) throw error;` then `reason: "pending"`).
+  refineSrc.includes("ok: false, stage: 2") && !/throw /.test(refineSrc.replace(/if \(stillGoing\(error\)\) throw error;/g, ""))
+  && /if \(!stillGoing\(error\)\) throw error;\s*return NextResponse\.json\(\{ ok: false, reason: "pending"/.test(routeSrc));
 check("adding a model is one entry: every cell the route asks for is answered by the table alone",
   MAKINGS.every((k) => STEPS.every((st) => {
     const r = route({ making: k, step: st, fromImage: st === "refine" });

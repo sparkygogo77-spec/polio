@@ -67,7 +67,7 @@ const page = ["StudioPage.tsx", "states/PanelsPage.tsx", "states/PanelsMore.tsx"
 check("no States menu on the page strip; the Panels rail lists parts and keeps scenes and hidden parts at its foot (source read)", !/StatesChip|data-states-button/.test(page) && /data-panels-item/.test(page) && /<MoreStates /.test(page) && /data-states-more/.test(page) && /useSceneKeys\(/.test(page));
 
 const studio = readFileSync(join(here, "..", "src", "features", "studio", "page", "StudioPage.tsx"), "utf8");
-check("the Panels shelf is gone: the shelf keeps its categories and the Panels page sits over the board (source read)", !/<StatesTimeline/.test(studio) && /<Palette \/>/.test(studio) && /\{design \? <PanelsPage \/> : null\}/.test(studio));
+check("the Panels shelf is gone: the shelf keeps its categories and the Panels page sits over the board (source read)", !/<StatesTimeline/.test(studio) && /<Palette \/>/.test(studio) && /\{design (&& !ifaceOpen )?\? <PanelsPage \/> : null\}/.test(studio)); // d7a5855a: hidden while an Interface is open
 
 const failed = results.filter((r) => !r).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

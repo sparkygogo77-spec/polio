@@ -29,7 +29,7 @@ if (!has) process.exit(done());
 
 const W = await import(new URL("src/features/world/world.ts", ROOT).href);
 const { Player, EYE } = await import(new URL("src/features/world/player.ts", ROOT).href);
-const { Place } = await import(new URL("src/features/creatures/place.ts", ROOT).href);
+const { Place, isTrunk } = await import(new URL("src/features/creatures/place.ts", ROOT).href);
 
 /* base's generators, as they were before this branch (the merge base with the live base branch) */
 const cwd = fileURLToPath(ROOT);
@@ -74,8 +74,10 @@ const pw = W.placeWorld(place, 4242);
   let bad = 0, first = "";
   for (const w of [W.genWorld("sea", 5), W.genWorld("land", 5), pw]) for (const [x, z] of pts(60, w === pw ? 50 : 300)) {
     const h = w.heightAt(x, z), t = w.waterAt(x, z);
-    const ok = w.solid(x, h - 0.5, z) && !w.solid(x, h + 0.5, z) && w.fillAt(x, h - 0.5, z) === "solid"
-      && (t === null || t <= h || w.fillAt(x, h + 0.5, z) === "water" || w.fillAt(x, h + 0.5, z) === "plant");
+    /* mobmass ("trunks are not ground"): a place's height skips tree trunks, so a trunk may stand solid over the top. */
+    const trunk = w === pw && isTrunk(place.name(Math.floor(x) + place.ox, h - place.yOf(0), Math.floor(z) + place.oz));
+    const ok = w.solid(x, h - 0.5, z) && (trunk || !w.solid(x, h + 0.5, z)) && w.fillAt(x, h - 0.5, z) === "solid"
+      && (t === null || t <= h || w.fillAt(x, h + 0.5, z) === "water" || w.fillAt(x, h + 0.5, z) === "plant" || trunk);
     if (!ok) { bad++; first ||= `${w.kind} ${x.toFixed(1)},${z.toFixed(1)} h ${h} water ${t} fill over ${w.fillAt(x, h + 0.5, z)}`; }
   }
   check("4. Blocks agree with heights: solid under the top, open over it, water under the water's top", bad === 0, first);

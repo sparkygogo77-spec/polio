@@ -12,6 +12,7 @@ import { hit } from "@/features/creatures/status";
 import { type Look, bodyOf, followOfName, SOLID, partName, fitBox } from "./common";
 import { freeScene } from "./kit";
 import type { ModelStage } from "../viewer";
+import { GameLook, LOOK, WIND, keepLook, type SkyWhen } from "../gameLook";
 
 
 /** Opens a model from a URL, or from dropped files (a .glb, or a .gltf with its .bin and pictures). */
@@ -393,4 +394,108 @@ export function setLook(this: ModelStage, look: Look) {
 export function restoreLooks(this: ModelStage) {
   for (const [m, mat] of this.originals) m.material = mat;
   this.originals.clear();
+}
+
+/** The view's lights: Blender's viewport ground and studio light, the rim, the one sun (moved from the constructor). */
+export function lightUp(this: ModelStage, env: THREE.Texture | null) {
+  /* Blender's viewport: a dark grey ground, studio light from the camera's side, soft fill. */
+  if (this.floating) this.renderer.setClearColor(0x000000, 0);
+  else this.scene.background = new THREE.Color(0x303030);
+  if (this.floating) {
+    /* One sky, light above and dark below, fills the model and shows in its reflections; Blender gets the same as its World. */
+    this.scene.environment = env;
+    this.scene.environmentIntensity = 0.45;
+  } else {
+    this.scene.environment = env;
+    this.scene.environmentIntensity = 0.35;
+    /* Kept low: a light grey part (Workbench's 0.8) under more than about 1.2 of light saturates to white. */
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x303030, 0.4));
+  }
+  const rim = new THREE.DirectionalLight(0xffffff, 0.15);
+  rim.position.set(-4, 2, -3);
+  this.scene.add(rim);
+  this.suns.push({ light: rim, name: "rim" });
+  /* ⚙ ENGINE (J: "give me a sun too like the game out far that lights up every workspace"): the one sun, in the same
+     place in every view, with shadows. It is the main light now; the light that rode with the camera is a faint fill. */
+  this.sun.light.intensity = this.floating ? 1.5 : 1.1;
+  /* The game never leaves a face black: the under side of a block is half as bright as its top. A flat floor of light does that. */
+  if (this.floating) this.scene.add(new THREE.AmbientLight(0xdfe6ff, 0.3));
+  this.sun.addTo(this.scene);
+  this.suns.push({ light: this.sun.light, name: "sun" });
+}
+
+export function warmUp(this: ModelStage): boolean {
+  const now = performance.now();
+  if (this.warming) { if (now - this.warming < 8000) return true; this.warming = 0; }
+  const key = `${this.scene.children.length}|${this.root?.uuid ?? ""}|${this.guests.length}|${this.gen ? 1 : 0}`;
+  if (key === this.warmKey) return false;
+  this.warmKey = key;
+  if (!this.renderer.extensions.get("KHR_parallel_shader_compile")) return false;
+  this.warming = now;
+  this.counts.warmed++;
+  this.prepare();
+  const done = () => { this.warming = 0; this.isDirty = true; };
+  this.renderer.compileAsync(this.scene, this.camera).then(done, done);
+  return true;
+}
+
+export function shadeFrame(this: ModelStage) {
+  if (!this.world) { if (this.light) this.light.game = false; return; }
+  if (!this.shade) this.shade = new GameLook(this.scene);
+  const before = this.shade.quality;
+  const moving = this.shade.frame(this.camera, this.skyUp, this.sun.light, this.pace.ratio <= this.pace.min + 1e-3);
+  if (this.light) this.light.game = LOOK.on;
+  if (this.shade.quality !== before && this.gen) {
+    this.gen.group.traverse((o) => { if (/_(leaves|logs)$/.test(o.name)) o.castShadow = LOOK.leafShadows; });
+    this.sun.stale = true;
+  }
+  /* wind, clouds and motes move by themselves: keep drawing (the shadow map is not drawn again for them) */
+  if (moving) this.isDirty = true;
+}
+
+export function shadeFacts(this: ModelStage) {
+  const by: Record<string, { n: number; cast: boolean; alphaTest: number; map: boolean; sway: boolean; side: number }> = {};
+  this.gen?.group.traverse((o) => {
+    const m = o as THREE.InstancedMesh;
+    if (!m.isInstancedMesh) return;
+    const kind = o.name.replace(/^(gen|place)_/, "");
+    const mat = m.material as THREE.MeshStandardMaterial;
+    const e = (by[kind] ??= { n: 0, cast: false, alphaTest: mat.alphaTest, map: !!mat.map, sway: /shadelook-/.test(mat.customProgramCacheKey?.() ?? ""), side: mat.side });
+    e.n += m.count; e.cast ||= m.castShadow;
+  });
+  const fog = this.scene.fog as THREE.Fog | null;
+  return {
+    look: this.gameLookState(), meshes: by, grade: !!this.light?.game, sky: !!this.shade?.sky.visible, motes: !!this.shade?.motes.visible,
+    background: this.scene.background ? "colour" : "clear", fog: fog && "near" in fog ? { near: Math.round(fog.near), far: Math.round(fog.far), colour: fog.color.getHexString() } : fog ? "exp" : null,
+    firstPerson: !!this.flyer?.on || !!this.follow, wind: Math.round(WIND.value * 100) / 100,
+  };
+}
+
+export function setGameLook(this: ModelStage, patch: Partial<{ on: boolean; sky: SkyWhen; sway: boolean; glow: boolean }>) {
+  Object.assign(LOOK, patch);
+  keepLook();
+  this.isDirty = true;
+  if (this.world) this.rideWorld(0);
+}
+
+export function setFloor(this: ModelStage, on: boolean) {
+  if (!this.floating || this.floorOn === on) return;
+  this.floorOn = on;
+  if (on) {
+    this.faint(this.grid, this.grid.children[0]);
+    this.scene.add(this.grid);
+  } else this.scene.remove(this.grid);
+  this.dirty = true;
+}
+
+export function faint(this: ModelStage, g: THREE.Object3D, lines: THREE.Object3D | undefined) {
+  if (lines) lines.visible = false;
+  g.traverse((o) => {
+    const mat = (o as THREE.Line).material as THREE.Material | undefined;
+    if (mat && o !== lines) { mat.transparent = true; mat.opacity = 0.45; mat.depthWrite = false; }
+  });
+}
+
+export function floorState(this: ModelStage): { on: boolean; gridLines: boolean; axes: number } {
+  return { on: this.floorOn && this.scene.children.includes(this.grid), gridLines: !!this.grid.children[0]?.visible, axes: this.grid.children.length - 1 };
 }

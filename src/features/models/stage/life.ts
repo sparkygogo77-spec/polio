@@ -768,3 +768,17 @@ export function playing(this: ModelStage): { clips: { name: string; duration: nu
     charge: this.charge?.state() ?? null,
   };
 }
+
+export function knitMain(this: ModelStage) {
+  const st = this.mainStitch, m = this.mixer as unknown as { _actions: THREE.AnimationAction[]; _nActiveActions: number } | null;
+  if (!st?.on || !m) return;
+  st.blend(m._actions.slice(0, m._nActiveActions).map((a) => ({ clip: a.getClip(), time: a.time, weight: a.getEffectiveWeight() })));
+  st.apply();
+}
+
+export function rest(this: ModelStage, on: boolean) {
+  if (on) { if (this.restLeft < 0) this.restLeft = performance.now() + 900; return; }
+  if (this.restLeft < 0) return;
+  this.restLeft = -1;
+  this.wakeLoop();
+}

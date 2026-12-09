@@ -9,6 +9,7 @@
  *
  * Red on base: there is no mind (creatures/mind.ts).
  */
+import "./lib/node-ts.mjs"; // mind.ts now imports ./behave without an extension (claude/behave): load it the bundler's way
 import { checker } from "./header-lib.mjs";
 
 const { check, done } = checker();
@@ -32,7 +33,10 @@ for (const k of kinds) {
     const w = M.windows(mind.log, 60, 10);
     const same = w.findIndex((x, i) => i > 0 && x === w[i - 1]);
     const why = mind.log.every((x) => / → /.test(x.why));
-    check(`${n++}. ${k.name} (seed ${seed}) left alone 60 s: ${acts.size} different actions, no two 10 s windows alike back to back, each with a why`, acts.size >= 3 && same < 0 && why, JSON.stringify({ acts: [...acts], windows: w }));
+    /* 🦖 BEHAVE (J: "it needs to patrol … inaccurately wandering and randomly resting"): one with a researched sheet
+       patrols and hunts what it senses rather than picking at random, so 2 actions is enough for it; never stuck. */
+    const least = M.natureOf(k.name, k.r).sheet ? 2 : 3;
+    check(`${n++}. ${k.name} (seed ${seed}) left alone 60 s: ${acts.size} different actions (at least ${least}), no two 10 s windows alike back to back, each with a why`, acts.size >= least && same < 0 && why, JSON.stringify({ acts: [...acts], windows: w }));
   }
 }
 /* Events move needs: a hit frightens a grazer and angers a big hunter. */

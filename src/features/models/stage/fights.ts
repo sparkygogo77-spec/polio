@@ -13,6 +13,7 @@ import "@/features/creatures/massTune";
 import { type ReplayFrame } from "./common";
 import { feelIfAny, footfallByWeight } from "@/features/playtest/feel";
 import { ModelStage } from "../viewer";
+import { chainOpening, pairsOpening } from "@/features/creatures/stitch";
 
 /** Camera shake: off, low or full (kept for every sandbox). */
 export function setShake(this: ModelStage, mode: ShakeMode) { this.shakeMode = mode; try { localStorage.setItem("polio.sandbox.shake.v1", mode); } catch { /* private window */ } this.onPicks?.({ shake: mode }); this.wakeFights(); }
@@ -409,4 +410,10 @@ export function flashHurt(this: ModelStage) {
   hurtBox(this, this.root, red);
   if (red === 0) { w.hurtAt = -1; w.reds.clear(); }
   this.dirty = true;
+}
+
+export function bodyGaps(this: ModelStage): { main: { gap: number; at: string; pairs: number } | null; guests: Record<string, { gap: number; at: string; pairs: number }> } {
+  const r = (o: { gap: number; at: string; pairs: number }) => ({ ...o, gap: Math.round(o.gap * 1000) / 1000 });
+  const s = this.mainStitch, main = s ? (() => { const c = chainOpening(s.chain), p = pairsOpening(s.pairs); return { ...(p.gap > c.gap ? p : c), pairs: s.pairs.length }; })() : null;
+  return { main: main ? r(main) : null, guests: Object.fromEntries(this.guests.map((g) => [g.id, r(g.bodyGap())])) };
 }
