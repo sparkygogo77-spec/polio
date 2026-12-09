@@ -25,6 +25,7 @@ export const KEY_ENV = {
   "x-anthropic-key": "ANTHROPIC_API_KEY",
   "x-replicate-key": "REPLICATE_API_TOKEN",
   "x-openai-key": "OPENAI_API_KEY",
+  "x-fal-key": "FAL_KEY",
   "x-github-token": "GITHUB_TOKEN",
   "x-vercel-token": "VERCEL_TOKEN",
 } as const;

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { keyFor } from "@/app/api/keyFor";
 import { allowed, outputsOf } from "@/features/agents/gen/genCore";
+import { isFal } from "@/features/agents/gen/falModels";
+import { FAL_ID, falLook, falStart, falStop } from "@/features/agents/gen/falQueue";
 
 /**
  * 🎞 GENFEED: one sample a chat asked for, run on Replicate with the key from Keys.
@@ -12,6 +14,10 @@ import { allowed, outputsOf } from "@/features/agents/gen/genCore";
  *   POST { start: { model, input } }  → { ok, id }          only a model on the GENFEED list (genCore.ts)
  *   POST { look: id }                 → { ok, status, outputs, error?, seconds? }
  *   POST { stop: id }                 → { ok }
+ *
+ * 🧱 FALPATINA: a fal model (`fal-ai/…`, falModels.ts) runs on fal's queue with the fal key from Keys (`x-fal-key`)
+ * instead; `look` and `stop` then carry `model` too, and a finished material answers with `maps` as well
+ * ({ basecolor, normal, roughness, metalness, height }: falQueue.ts).
  */
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -42,12 +48,39 @@ async function start(key: string, slug: string, input: Record<string, unknown>) 
   return call(key, `/predictions`, { method: "POST", body: JSON.stringify({ version: versions.get(slug), input }) });
 }
 
+/** The fal half: the same three calls on fal's queue. */
+async function onFal(key: string, b: Record<string, unknown>, model: string) {
+  if (b.start && typeof b.start === "object") {
+    const { input } = b.start as { input?: unknown };
+    if (!input || typeof input !== "object") return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 400 });
+    const r = await falStart(key, model, input as Record<string, unknown>);
+    if ("error" in r) return NextResponse.json({ ok: false, reason: r.busy ? "busy" : "failed", message: scrub(r.error, key) });
+    return NextResponse.json({ ok: true, id: r.id });
+  }
+  if (typeof b.look === "string" && FAL_ID.test(b.look)) {
+    const l = await falLook(key, model, b.look);
+    return NextResponse.json({ ok: true, status: l.status, outputs: l.outputs, maps: l.maps, error: l.error ? scrub(l.error, key) : undefined, seconds: l.seconds });
+  }
+  if (typeof b.stop === "string" && FAL_ID.test(b.stop)) {
+    await falStop(key, model, b.stop);
+    return NextResponse.json({ ok: true });
+  }
+  return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 400 });
+}
+
 export async function POST(request: Request) {
+  let b: Record<string, unknown>;
+  try { b = (await request.json()) as Record<string, unknown>; } catch { return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 400 }); }
+  const named = b.start && typeof b.start === "object" ? (b.start as { model?: unknown }).model : b.model;
+  if (typeof named === "string" && isFal(named)) {
+    if (!allowed(named)) return NextResponse.json({ ok: false, reason: "model", message: "That model is not on the list a chat may ask for." }, { status: 400 });
+    const fal = keyFor(request, "x-fal-key");
+    if (!fal) return NextResponse.json({ ok: false, reason: "no-key", message: "No fal key: add it in Keys (top bar)." });
+    try { return await onFal(fal.key, b, named); } catch (e) { return NextResponse.json({ ok: false, reason: "failed", message: scrub(e instanceof Error ? e.message : "unknown", fal.key) }); }
+  }
   const picked = keyFor(request, "x-replicate-key");
   if (!picked) return NextResponse.json({ ok: false, reason: "no-key", message: "No Replicate key: add it in Keys (top bar)." });
   const key = picked.key;
-  let b: Record<string, unknown>;
-  try { b = (await request.json()) as Record<string, unknown>; } catch { return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 400 }); }
   try {
     if (b.start && typeof b.start === "object") {
       const { model, input } = b.start as { model?: unknown; input?: unknown };

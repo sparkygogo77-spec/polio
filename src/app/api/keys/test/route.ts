@@ -164,16 +164,27 @@ async function tryOpenai(request: Request): Promise<Answer> {
   }
 }
 
+/**
+ * 🧱 FALPATINA: fal has no free question to ask a key (every call it answers is a paid one), so this says only whether
+ * one is held and whose; the first material Run is what proves it.
+ */
+function tryFal(request: Request) {
+  const picked = keyFor(request, "x-fal-key");
+  if (!picked) return { ok: false, reason: "missing", message: "No fal key here or on the server." };
+  return { ok: true, source: picked.source, message: `The ${picked.source}'s fal key is held. fal has no free check, so the first material Run proves it.` };
+}
+
 export async function POST(request: Request) {
   let service = "anthropic";
   try {
     const body = (await request.json()) as { service?: unknown };
-    if (body?.service === "vercel" || body?.service === "replicate" || body?.service === "github" || body?.service === "openai") service = body.service;
+    if (body?.service === "vercel" || body?.service === "replicate" || body?.service === "fal" || body?.service === "github" || body?.service === "openai") service = body.service;
   } catch {
     /* no body: the Claude key, which is what the button meant before there was a choice */
   }
   const answer = service === "vercel" ? await tryVercel(request)
     : service === "replicate" ? await tryReplicate(request)
+    : service === "fal" ? tryFal(request)
       : service === "openai" ? await tryOpenai(request)
       : service === "github" ? await tryGithub(request)
         : await tryClaude(request);
