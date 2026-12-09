@@ -8,7 +8,8 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 // 1. Off the panes and the column: no pane card, no in-place question page, no card in or over the typing box.
 const am = src("src/features/agents/AgentsManager.tsx");
 assert.match(am, /const QUESTIONS_IN_PANES = false/);
-assert.match(am, /\{QUESTIONS_IN_PANES && q \? \(/, "the pane's in-place question page is off");
+/* ❓ PANEQ (7 Dec, claude/paneq): a pane now draws its question boxes first; the old in-place page stays off. */
+assert.match(am, /\{boxes \? (boxes|null) : QUESTIONS_IN_PANES && q \? \(/, "the pane's in-place question page is off");
 assert.match(am, /\{QUESTIONS_IN_PANES && full && questionCard \?/, "the pane's question card is off");
 const mv = src("src/features/agents/panel/MessageVoid.tsx");
 const form = mv.slice(mv.indexOf("<form data-void-input="), mv.indexOf("</form>"));
@@ -18,7 +19,7 @@ assert.doesNotMatch(mv, /\{bare \? null : card\}/, "no card over the typing box"
 // 2. One place: right under the coordinator's newest message, every open question there (word-only ones too).
 assert.match(mv, /const cardAfter = React\.useMemo\(\(\) => lastFrom\(lines, "them"\)/);
 assert.match(mv, /\{i === cardAfter && card \? <li data-void-card-under=/, "under the newest coordinator line");
-assert.match(am, /card=\{col\.current \? cardFor\(askedAll, cc\.outer, true\) : null\}/, "every open question goes to that one card");
+assert.match(am, /card=\{col\.current && !isDocked \? cardFor\(askedAll, cc\.outer, true\) : null\}/, "off the docked panel, every open question goes to that one card");
 assert.ok(mv.includes("if (lines[i]!.who === who) return i; return -1;"), "the newest line by who");
 const { withWordQuestions } = await import("../src/features/agents/shownOption.ts");
 const all = withWordQuestions([{ id: "pic" }], [{ id: "pic", question: "P?", about: "X" }, { id: "w", question: "Which?", about: "WEBSWING7" }], (d) => (d.about === "WEBSWING7" ? { name: "webswing7" } : undefined));

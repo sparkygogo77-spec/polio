@@ -30,7 +30,9 @@ const mv = src("src/features/agents/panel/MessageVoid.tsx");
 assert.ok(/i === cardAfter && card/.test(mv), "the chat draws the card under the coordinator's newest message");
 const am = src("src/features/agents/AgentsManager.tsx");
 /* 💬 QHUB4 Part 3: the box keeps the coordinator's own questions; a lane's sits in its pane (tests/qhub4-where.mjs). */
-assert.ok(am.includes("card={col.current ? cardFor("), "only the current coordinator's chat holds it");
+/* ❓ PANEQ (7 Dec, claude/paneq): docked, the questions sit in each chat's pane, so the chat card is for the whole screen. */
+assert.ok(am.includes("card={col.current && !isDocked ? cardFor("), "only the current coordinator's chat holds it, off the docked panel");
+assert.ok(am.includes("<PaneAsks "), "docked, each chat's pane holds its own questions");
 // QHUB6 Part 2: a question with model takes opens the model view first, so the picture path sits further down.
 assert.ok(/const showInChat[\s\S]{0,1500}setSlideAt\(at\);[\s\S]{0,80}setFill\(true\); wantOption\(sl\.id, key\)/.test(am), "a letter opens the question on the board with that option big");
 console.log("qhub2-chat-question: ok");
