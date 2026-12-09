@@ -1,0 +1,24 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T22:00:00Z",
+  "added": [
+    {
+      "words": "The cube opens one list of everything: every question and round (with its age), every page and every button; a press on a question opens it in the workspace",
+      "where": "[data-manager-cube]",
+      "open": []
+    },
+    {
+      "words": "Each pane's ? button shows or hides that chat's questions; they sit right under its status lines, with no chat name in front",
+      "where": "[data-manager-questions]",
+      "open": []
+    },
+    {
+      "words": "Point at a question to open its full view; press it to keep it open. Each question shows how old it is, and the pictures it names show at the right, full size",
+      "where": "[data-qbox]",
+      "open": []
+    }
+  ],
+  "removed": [
+    { "words": "The coordinator's own questions list at the top of its column: those questions are in their chat's pane, or in the cube's list" }
+  ]
+}
