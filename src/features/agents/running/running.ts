@@ -12,7 +12,13 @@ export type RunChat = { pid: number; chat: string | null; name: string; status: 
  */
 export type RunServer = { pid: number; port: number | null; ageMin: number; orphan: boolean; mb: number; parts: number; owner: number | null; session: string | null; inUse: boolean; unusedMin: number; keep: boolean; stopsAt: number | null };
 export type Watcher = "on" | "started" | "off" | "rest";
-export type RunningNow = { now: number; stale: boolean; watcher: Watcher; idleLimitMin: number; idleWithWorkLimitMin: number; chats: RunChat[]; servers: RunServer[] };
+/**
+ * 🛡 PCGUARD (J, 8 Dec: "i need an automated system that stops these processes at appropraite times and routes my processes"):
+ * the Helper's own guard. Free memory and its floor, heavy jobs running against the limit, who waits for a turn, and
+ * the last few things it stopped. Null from a Helper without the guard.
+ */
+export type GuardNow = { freeMb: number; totalMb: number; floorMb: number; paused: boolean; slots: number; used: number; waiting: { kind: string; what: string; waitedMin: number }[]; stopped: { at: number; why: string }[] };
+export type RunningNow = { now: number; stale: boolean; watcher: Watcher; idleLimitMin: number; idleWithWorkLimitMin: number; chats: RunChat[]; servers: RunServer[]; guard?: GuardNow | null };
 
 /** Who a chat program is on the lanes board: its badge and its coordinator's colour. */
 export type Who = { emoji: string; code: string; name: string; colour: string };
@@ -50,7 +56,19 @@ export function readRunning(raw: unknown): RunningNow | null {
     });
   }
   const w = text(r.watcher);
-  return { now: num(r.now) || Date.now(), stale: r.stale === true, watcher: w === "on" || w === "started" || w === "rest" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers };
+  return { now: num(r.now) || Date.now(), stale: r.stale === true, watcher: w === "on" || w === "started" || w === "rest" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers, guard: readGuard(r.guard) };
+}
+
+function readGuard(raw: unknown): GuardNow | null {
+  const g = raw as Record<string, unknown> | null;
+  if (!g || typeof g !== "object" || !g.queue || typeof g.queue !== "object") return null;
+  const q = g.queue as Record<string, unknown>;
+  const rows = (v: unknown) => (Array.isArray(v) ? (v.filter((x) => x && typeof x === "object") as Record<string, unknown>[]) : []);
+  return {
+    freeMb: num(g.freeMb), totalMb: num(g.totalMb), floorMb: num(g.floorMb) || 3072, paused: g.paused === true, slots: Math.max(1, num(q.slots)), used: num(q.used),
+    waiting: rows(q.waiting).map((x) => ({ kind: text(x.kind), what: text(x.what).slice(0, 80), waitedMin: Math.floor(num(x.waitedMin)) })),
+    stopped: rows(g.stopped).map((x) => ({ at: Date.parse(text(x.at)) || 0, why: text(x.why).slice(0, 160) })).filter((x) => x.why),
+  };
 }
 
 /** "339 MB", "1.8 GB". */
@@ -128,15 +146,38 @@ export function groupRunning(r: Pick<RunningNow, "chats" | "servers">): { chats:
   return { chats, loose: r.servers.filter((s) => !owned.has(s.pid)) };
 }
 /** The foot's one line: what stops idle programs, and whether it is running. */
-export function watcherWords(r: Pick<RunningNow, "watcher" | "idleLimitMin" | "idleWithWorkLimitMin">): string {
+export function watcherWords(r: Pick<RunningNow, "watcher" | "idleLimitMin" | "idleWithWorkLimitMin" | "guard">): string {
+  if (r.guard) {
+    if (r.watcher === "started") return "The Helper's stopper had stopped: started again just now";
+    return `The Helper stops a test server nobody used for ${r.idleLimitMin} min (1 min once its chat is gone), and shells, builds and browsers a finished chat left. Chat programs are not stopped.`;
+  }
   if (r.watcher === "started") return "The idle-stopper wasn't running: the Helper has started it";
   // 🪶 HELPERLIGHT (J, 8 Dec): the Helper no longer runs the idle-stopper; nothing to fix, so said quietly.
   if (r.watcher === "rest") return "The idle-stopper is off: the Helper no longer runs it (you asked, 8 Dec)";
   if (r.watcher === "off") return "The idle-stopper isn't running, and the Helper can't find it to start it";
   return `An idle program stops after ${r.idleLimitMin} min (${r.idleWithWorkLimitMin} with something still running under it). The chat stays; it starts again when you type in it.`;
 }
-/** Anything J would want to see without opening the list: an idle program or a server left behind. */
-export const worthALook = (r: Pick<RunningNow, "chats" | "servers" | "watcher">) => r.watcher === "off" || r.chats.some((c) => c.status === "idle") || r.servers.some((s) => s.orphan);
+/** Anything J would want to see without opening the list: an idle program, a server left behind, low memory or a job waiting. */
+export const worthALook = (r: Pick<RunningNow, "chats" | "servers" | "watcher" | "guard">) => r.watcher === "off" || r.chats.some((c) => c.status === "idle") || r.servers.some((s) => s.orphan) || !!r.guard?.paused || !!r.guard?.waiting.length;
+
+/** "20.1 GB free · heavy jobs 1 of 2"; under the floor: "Memory low: 2.1 GB free (under 3.0 GB) · new heavy jobs wait". */
+export function guardWords(g: GuardNow): string {
+  const jobs = `heavy jobs ${g.used} of ${g.slots}`;
+  if (g.paused) return `Memory low: ${mbWords(g.freeMb)} free (under ${mbWords(g.floorMb)}) · new heavy jobs wait`;
+  return `Memory ${mbWords(g.freeMb)} free (the Helper steps in under ${mbWords(g.floorMb)}) · ${jobs}`;
+}
+/** "Waiting for a turn: build (WORKX) 2 min, server 0 min"; nothing when nobody waits. */
+export function waitingWords(g: GuardNow): string {
+  if (!g.waiting.length) return "";
+  return `Waiting for a turn: ${g.waiting.map((w) => `${w.what || w.kind} ${span(w.waitedMin)}`).join(", ")}`;
+}
+/** "Last stopped 3 min ago: test server on port 3652: its chat is gone"; nothing when it stopped nothing yet. */
+export function lastStopWords(g: GuardNow, now: number): string {
+  const s = g.stopped[0];
+  if (!s) return "";
+  const min = Math.max(0, Math.floor((now - s.at) / 60_000));
+  return `Last stopped ${min ? `${span(min)} ago` : "just now"}: ${s.why}`;
+}
 
 /** A row's name: its badge ("🧹 SWEEP") when the lanes board knows the chat, else the program's own name; private, a badge or "a chat". */
 export function nameWords(c: Pick<RunChat, "name">, who: Who | null, priv: boolean): string {
