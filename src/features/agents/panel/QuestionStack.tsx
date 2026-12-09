@@ -16,6 +16,7 @@
  *   · 17:44 / 20:38: six looks, close to bold (`paneQuestionText.ts` Q_LOOKS), picked by J's round; kept in this browser.
  */
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { SendHorizontal, Trash2 } from "lucide-react";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { useBoardLook } from "../inbox/BoardLookBar";
@@ -24,7 +25,7 @@ import { SHOWN_OPTIONS, flipPick, judgedOf, picksWords, scrapWords, type Judge, 
 import { useVerdicts } from "../../verdict/verdictStore";
 import { VerdictButtons } from "../../verdict/VerdictButtons";
 import { sameFile, spawnAsk, useSpawn } from "../../models/spawn";
-import { Q_LOOKS, ageWords, bareQuestion, lookOf, type QLook } from "./paneQuestionText";
+import { Q_LOOKS, ageWords, bareQuestion, lookOf, optionLabel, type QLook } from "./paneQuestionText";
 
 export type QOption = { key: string; label: string; desc: string; still: string; take: { name: string; url: string } | null; /** 🦶 GROUNDUP: the clip this option shows. */ clip?: string };
 /** ❓ QFIX2: `old` when its chat is over (done, archived, or its coordinator retired): it folds under "Old chats". */
@@ -35,6 +36,7 @@ const SOFT = "#d9cfe8";
 /* ❓ QFIX2 item 8: a take's judgement, as the model view and the round view gave it. */
 const JUDGE: Record<Judge, { mark: string; word: string; tone: string }> = { pick: { mark: "✓", word: "Pick", tone: "#3dffae" }, bad: { mark: "✗", word: "Bad", tone: "#ff8a8a" }, again: { mark: "↻", word: "Try again", tone: "#ffd166" } };
 
+const QSANS = "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif";
 /* ❓ PANEQ2 job 5: the box look, kept in this browser; `?qlook=q3` on the address shows one look (pictures for the round). */
 const LOOK_KEY = "polio.paneq.look";
 const lookSubs = new Set<() => void>();
@@ -65,6 +67,9 @@ function useMinute(): number {
  */
 function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, onScrap }: { b: QBox; /** ❓ QFIX2 item 8: its takes' judgements from the one store. */ j: Judged; hot: boolean; open: boolean; now: number; look: QLook; onHot: (on: boolean) => void; onPin: () => void; onOpenOne: (key: string) => void; onChoose: (answer: string) => Promise<string>; onScrap: (why: string) => Promise<string> }) {
   const [at, setAt] = React.useState<string | null>(null);
+  /* 🧩 CPANELQ (J, 9 Dec: "when i hover questions here if anything expand a explanation box for each choice directly to
+     the right over the workspace"): a words choice under the pointer is explained whole in a box right of the C-Panel. */
+  const [tip, setTip] = React.useState<{ key: string; top: number; left: number } | null>(null);
   const [picks, setPicks] = React.useState<string[]>([]);
   const [more, setMore] = React.useState(false);
   const [own, setOwn] = useDraft(`qbox:${b.id}`);
@@ -102,7 +107,7 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
   const flat = look.id === "q1" || look.id === "q3";
   return (
     <div data-qbox={b.id} data-qbox-kind={b.kind} data-qbox-chat={b.code} data-qbox-hot={hot ? "1" : "0"} data-qbox-open={open ? "1" : "0"} data-qbox-at={at ?? ""} data-qbox-picks={picks.join(",")} data-qbox-old={b.old ? "1" : "0"} data-qbox-look={look.id} data-qbox-wide={wide ? "1" : "0"}
-      title={short} onMouseEnter={() => onHot(true)} onMouseLeave={() => { onHot(false); setAt(null); }} onClick={onBoxClick}
+      title={short} onMouseEnter={() => onHot(true)} onMouseLeave={() => { onHot(false); setAt(null); setTip(null); }} onClick={onBoxClick}
       className="relative flex flex-col gap-1.5" style={{ padding: look.pad, borderRadius: look.radius, background: look.box, cursor: "pointer",
         border: flat ? "0" : `1px solid ${open || hot ? look.edgeHot : look.edge}`,
         borderLeft: flat ? `3px solid ${open ? look.caret : hot ? look.edgeHot : "rgba(255,111,216,.32)"}` : undefined,
@@ -113,7 +118,9 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
           {pics.map((src) => <a key={src} href={src} target="_blank" rel="noreferrer" data-qbox-pic="" onClick={(e) => e.stopPropagation()} style={{ display: "block", maxWidth: "100%", marginLeft: "auto" }}><img src={src} alt="" draggable={false} style={{ display: "block", maxWidth: "100%", height: "auto", borderRadius: 6, border: `1px solid ${look.edgeHot}` }} /></a>)}
         </div>
       ) : null}
-      {wordsShown ? <span data-qbox-words="" style={{ fontSize: 12.5, lineHeight: 1.35, color: look.words, fontWeight: look.weight, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{bare}</span> : null}
+      {/* 🧩 CPANELQ (J, 9 Dec: "the questions on the explained extremely poorly"): the question always reads first, three lines
+          at most until the line is pressed, in the panel's plain sans type. */}
+      <span data-qbox-words="" data-qbox-words-whole={wordsShown ? "1" : "0"} style={{ fontFamily: QSANS, fontSize: 12.5, lineHeight: 1.4, color: look.words, fontWeight: 600, whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...(wordsShown ? {} : { display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical" as const, overflow: "hidden" }) }}>{bare}</span>
       {j.done ? <span data-qbox-done="" role="status" style={{ fontSize: 11.5, fontWeight: 800, color: look.picked }}>Done: waiting for the chat to make the next grid.</span> : null}
       <ul data-qbox-lines={b.options.length} data-qbox-shown={shown.length} className="m-0 flex list-none flex-col gap-1 p-0">
         {shown.map((x) => {
@@ -121,17 +128,27 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
           return (
             <li key={x.key} data-qbox-option={x.key} data-qbox-picked={on ? "1" : "0"} data-qbox-pos={lit ? "mid" : "off"} role="checkbox" aria-checked={on} tabIndex={0}
               aria-label={`${on ? "Picked" : "Pick"} ${x.key.toUpperCase()} ${x.label}`} title={`${x.key.toUpperCase()} ${x.label}${x.desc ? `: ${x.desc}` : ""}. Press to ${on ? "un-pick" : "pick"} it (several OK).`}
-              onMouseEnter={() => setAt(x.key)} onClick={() => pick(x.key)}
+              onMouseEnter={(e) => {
+                setAt(x.key);
+                if (x.still || x.take) { setTip(null); return; }
+                const r = e.currentTarget.getBoundingClientRect(), col = e.currentTarget.closest("[data-manager-column]")?.getBoundingClientRect();
+                const left = (col?.right ?? r.right) + 10;
+                setTip(left + 300 <= window.innerWidth ? { key: x.key, top: Math.max(8, Math.min(r.top - 6, window.innerHeight - 220)), left } : null);
+              }} onClick={() => pick(x.key)}
               onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); pick(x.key); } }}
               className="flex cursor-pointer select-none items-center gap-2 rounded-md"
-              style={{ padding: "3px 5px", background: on ? look.pickedBg : lit ? "rgba(255,255,255,.08)" : "transparent", border: `1px solid ${on ? look.picked : "transparent"}` }}>
+              style={{ padding: "4px 6px", fontFamily: QSANS, background: on ? look.pickedBg : lit ? "rgba(255,255,255,.08)" : "transparent", border: `1px solid ${on ? look.picked : "transparent"}` }}>
               <span aria-hidden data-qbox-tick={x.key} className="grid shrink-0 place-items-center rounded" style={{ width: 16, height: 16, fontSize: 11, fontWeight: 900, color: "#14030f", background: on ? look.picked : "transparent", border: `1.5px solid ${on ? look.picked : "rgba(255,255,255,.45)"}` }}>{on ? "✓" : ""}</span>
               {x.still || x.take ? (
                 <span data-qbox-thumb={x.key} className="relative shrink-0 overflow-hidden rounded" style={{ width: Math.round(z.fs(56)), height: Math.round(z.fs(35)), border: `1px solid ${on ? look.picked : "rgba(255,255,255,.25)"}`, background: "#000" }}>
                   {x.still ? <img data-qbox-still={x.key} src={x.still} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} /> : null}
                 </span>
               ) : null}
-              <span className="min-w-0 flex-1 truncate" style={{ fontSize: z.fs(12), color: look.id === "q6" ? look.option : SOFT, fontWeight: look.id === "q6" ? 700 : 400 }}><b data-qbox-letter={x.key} style={{ color: look.id === "q6" ? "#000" : "#fff", fontSize: look.id === "q5" ? z.fs(14) : undefined }}>{x.key.toUpperCase()}</b> {x.label}</span>
+              <b data-qbox-letter={x.key} aria-hidden className="grid shrink-0 place-items-center rounded" style={{ width: 18, height: 18, fontSize: z.fs(11), fontWeight: 900, color: "#14030f", background: on ? look.picked : "rgba(255,255,255,.82)" }}>{x.key.toUpperCase()}</b>
+              <span className="flex min-w-0 flex-1 flex-col" style={{ gap: 1 }}>
+                <span data-qbox-label={x.key} className="truncate" style={{ fontSize: z.fs(12.5), color: "#fff", fontWeight: 700 }}>{optionLabel(x.key, x.label)}</span>
+                {x.desc ? <span data-qbox-desc={x.key} className="truncate" style={{ fontSize: z.fs(11), color: SOFT, fontWeight: 400 }}>{x.desc}</span> : null}
+              </span>
               {j.marks[x.key] ? <span data-qbox-judged={j.marks[x.key]} title={`You judged it: ${JUDGE[j.marks[x.key]!].word}`} className="shrink-0 rounded" style={{ padding: "1px 5px", fontSize: 10.5, fontWeight: 900, color: "#04140b", background: JUDGE[j.marks[x.key]!].tone }}>{JUDGE[j.marks[x.key]!].mark} {JUDGE[j.marks[x.key]!].word}</span> : null}
               {/* 🦶 GROUNDUP (J: "force the crab to do one of the questions or spawn in a model starting with the animation i clicked on"). */}
               {x.take && x.clip ? <SpawnButton take={x.take} clip={x.clip} k={x.key} label={x.label} style={btn(false)} onOpen={() => onOpenOne(x.key)} /> : null}
@@ -141,6 +158,22 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
           );
         })}
       </ul>
+      {tip && typeof document !== "undefined" ? (() => {
+        const x = b.options.find((o) => o.key === tip.key);
+        if (!x) return null;
+        return createPortal(
+          <div data-qbox-explain={x.key} role="tooltip" className="pointer-events-none" style={{ position: "fixed", left: tip.left, top: tip.top, zIndex: 80, width: 300, boxSizing: "border-box", padding: "10px 12px", borderRadius: 10, background: "rgba(10,8,20,.96)", border: `1px solid ${look.caret}`, boxShadow: "0 8px 28px rgba(0,0,0,.6)", fontFamily: QSANS, color: "#f6f1ff" }}>
+            <div style={{ fontSize: 10.5, color: SOFT, marginBottom: 6, overflowWrap: "anywhere" }}>{short}</div>
+            <div className="flex items-start gap-2">
+              <b aria-hidden className="grid shrink-0 place-items-center rounded" style={{ width: 22, height: 22, fontSize: 12, fontWeight: 900, color: "#14030f", background: look.caret }}>{x.key.toUpperCase()}</b>
+              <div className="flex min-w-0 flex-col" style={{ gap: 4 }}>
+                <b style={{ fontSize: 14, lineHeight: 1.3 }}>{optionLabel(x.key, x.label)}</b>
+                <span data-qbox-explain-words="" style={{ fontSize: 12.5, lineHeight: 1.45, color: x.desc ? "#e6e0f5" : SOFT, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{x.desc || "Its chat gave no more words for this choice."}</span>
+              </div>
+            </div>
+            <div style={{ fontSize: 10.5, color: SOFT, marginTop: 8 }}>{picks.includes(x.key) ? "Picked. Press it again to un-pick." : "Press it to pick it (several OK), then send."}</div>
+          </div>, document.body);
+      })() : null}
       {at ? (
         <div data-qbox-judge={at} className="flex flex-wrap items-center gap-1" style={{ fontSize: 11, color: SOFT }} onClick={(e) => e.stopPropagation()}>
           <span>Judge <b style={{ color: "#fff" }}>{at.toUpperCase()}</b>:</span>
