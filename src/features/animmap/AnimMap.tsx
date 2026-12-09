@@ -173,6 +173,18 @@ export function AnimMapInPanel() {
   );
 }
 
+/** 🧰 SANDPANELS: the map as the sandbox's tool, over the sandbox (J: "pulled up in the sandbox only instead of home"). */
+export function AnimMapInSandbox() {
+  const st = useAnimMap();
+  React.useEffect(() => { st.load(); }, [st]);
+  const thing = THINGS.find((t) => t.id === st.thing);
+  return (
+    <div data-animmap="" data-animmap-mode="sandbox" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <MapBody tint={thing?.colour ?? "#3ddc84"} />
+    </div>
+  );
+}
+
 /** Puts the map in the C-Panel and opens the panel if it is shut. */
 export function putInPanel() {
   useAnimMap.getState().set({ float: false, board: false });

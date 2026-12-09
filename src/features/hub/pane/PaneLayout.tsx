@@ -10,7 +10,8 @@
  * attributes, so any control is at most two presses away: its tab (or head), then its Advanced fold.
  */
 import * as React from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Network, X } from "lucide-react";
+import { usePanels, type Wide } from "./panels";
 import { PANE_SECTIONS } from "./sections";
 import type { PaneCtx, PaneSection } from "./types";
 import { LOOK_CSS, lookOf } from "./looks";
@@ -51,7 +52,7 @@ function Plain({ s, c, hidden }: { s: PaneSection; c: PaneCtx; hidden?: boolean 
   return <section data-pane-fold={s.id} data-pane-section={s.id} data-open="" className="flex flex-col gap-1" style={{ display: hidden ? "none" : "flex" }}>{s.render(c)}</section>;
 }
 
-function useLayout(): Layout {
+export function useLayout(): Layout {
   const [layout, setLayout] = React.useState<Layout>("tabs3");
   React.useEffect(() => {
     const read = () => setLayout(layoutOf(localStorage, !!navigator.webdriver));
@@ -126,6 +127,85 @@ function Rail({ c }: { c: PaneCtx }) {
   );
 }
 
+/**
+ * 🧰 SANDPANELS (J, 9 Dec: "seperate all the panes and make them icons in the top left that i can toggle … give each panel
+ * an icon"; "some of these can go together"): the icons sit in a column at the sandbox's top left, in four groups
+ * (models and creature · behaviour · world · tools), one press opens or shuts that panel. The open ones stand in the
+ * right-hand column, each with its own head and ×; with none open the column is gone and the sandbox has the room.
+ */
+const GROUPS: string[][] = [["models", "creature", "take", "mind"], ["behaviour", "senses", "sight", "fights"], ["world", "place", "minimap"]];
+const groupOf = (id: string) => { const i = GROUPS.findIndex((g) => g.includes(id)); return i < 0 ? GROUPS.length : i; };
+/** The big tools: they pull over the sandbox's left side (one at a time) instead of standing in the column. */
+export const WIDE_TOOLS: { id: Wide; title: string; mark: React.ReactNode }[] = [
+  { id: "bull", title: "Rage Bull lab: every number that drives the bull, its run and its ram", mark: <span aria-hidden style={{ fontSize: 15, lineHeight: 1 }}>🐂</span> },
+  { id: "animmap", title: "Animation map: every animation, what leads to what, swap and play them", mark: <Network className="size-4" /> },
+];
+
+/** The sections this sandbox has now, in their groups' order. */
+export function panelList(c: PaneCtx): PaneSection[] {
+  return PANE_SECTIONS.filter((s) => s.shown(c)).map((s, i) => ({ s, i })).sort((a, b) => groupOf(a.s.id) - groupOf(b.s.id) || a.i - b.i).map((x) => x.s);
+}
+
+/** How many of this sandbox's panels are open (the right-hand column hides at none). */
+export function useOpenCount(c: PaneCtx): number {
+  const open = usePanels((s) => s.open);
+  return panelList(c).filter((s) => open.includes(s.id)).length;
+}
+
+export function PanelIcons({ c }: { c: PaneCtx }) {
+  const open = usePanels((s) => s.open), wide = usePanels((s) => s.wide), flip = usePanels((s) => s.flip), setWide = usePanels((s) => s.setWide);
+  React.useEffect(() => { usePanels.getState().load(); }, []);
+  const list = panelList(c);
+  const btn = (on: boolean): React.CSSProperties => ({ width: 32, height: 32, color: on ? "#04121c" : INK, background: on ? "#7fd4ff" : "rgba(10,8,26,0.86)", border: `1px solid ${on ? "#7fd4ff" : EDGE}` });
+  let last = -1;
+  return (
+    <div data-sandbox-panels="" className="absolute flex flex-col flex-wrap gap-1" style={{ left: 8, top: 44, zIndex: 4, maxHeight: "calc(100% - 120px)", alignContent: "flex-start" }}
+      onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
+      {list.map((s) => {
+        const g = groupOf(s.id), gap = last >= 0 && g !== last; last = g;
+        const on = open.includes(s.id);
+        return (
+          <button type="button" key={s.id} data-sandbox-panel-icon={s.id} aria-pressed={on} title={`${s.title}${on ? " (open: press to shut)" : ""}`} aria-label={s.title} onClick={() => flip(s.id)}
+            className="tactile grid place-items-center rounded-md" style={{ ...btn(on), marginTop: gap ? 6 : 0 }}>
+            <s.icon className="size-4" />
+          </button>
+        );
+      })}
+      {WIDE_TOOLS.map((w, i) => {
+        const on = wide === w.id;
+        return (
+          <button type="button" key={w.id} data-sandbox-panel-icon={w.id} data-wide="" aria-pressed={on} title={w.title} aria-label={w.title} onClick={() => setWide(on ? null : w.id)}
+            className="tactile grid place-items-center rounded-md" style={{ ...btn(on), marginTop: i === 0 ? 6 : 0, borderColor: on ? "#7fd4ff" : w.id === "bull" ? "rgba(255,59,59,.6)" : EDGE }}>
+            {w.mark}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The open panels, each with its own head (its icon, its name, ×), in the order they were opened. */
+function Opened({ c }: { c: PaneCtx }) {
+  const open = usePanels((s) => s.open), close = usePanels((s) => s.close);
+  const list = panelList(c);
+  return (
+    <>
+      {list.map((s) => (
+        <section key={s.id} data-pane-fold={s.id} data-pane-section={s.id} data-sandbox-panel={s.id} data-open={open.includes(s.id) ? "" : undefined} className="flex flex-col gap-1 rounded-md"
+          style={{ display: open.includes(s.id) ? "flex" : "none", order: open.indexOf(s.id), padding: "2px 6px 6px", background: "rgba(255,255,255,.03)", border: `1px solid ${EDGE}` }}>
+          <div className="flex items-center gap-1.5" style={{ minHeight: 26 }}>
+            <s.icon className="size-3.5" />
+            <b style={{ fontSize: 12.5 }}>{s.title}</b>
+            <button type="button" data-sandbox-panel-close={s.id} aria-label={`Shut ${s.title}`} title="Shut this panel (its icon at the top left opens it again)" onClick={() => close(s.id)}
+              className="tactile ml-auto grid place-items-center rounded-md" style={{ width: 24, height: 24, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
+          </div>
+          {s.render(c)}
+        </section>
+      ))}
+    </>
+  );
+}
+
 /** 🗂 PANE3b: the panels' look (`looks.ts`), set on <html> so the pane and its picker both follow it. */
 function useLook() {
   React.useEffect(() => {
@@ -145,7 +225,7 @@ export function PaneLayout({ c }: { c: PaneCtx }) {
     /* keyed by the layout: a switch (rare: J's pick) draws every section afresh, its Advanced folds included */
     <div key={layout} data-pane-layout={layout} className="flex flex-col gap-1.5">
       <style>{SIZE_RULES + LOOK_CSS}</style>
-      {!c.world ? (
+      {layout === "icons" && c.sandbox ? <Opened c={c} /> : !c.world ? (
         /* No world (a plain model view): the creature and its clips, as they always were. */
         shown.map((s) => <Plain key={s.id} s={s} c={c} />)
       ) : layout === "tabs3" || layout === "tabs2" ? <Tabs c={c} layout={layout} />

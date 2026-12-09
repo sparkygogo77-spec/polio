@@ -20,7 +20,7 @@ export type PaneCtx = {
   /** Redraw the pane now (after a press that changes the stage). */
   tick: () => void;
   /** The pane's own parts, drawn by `BehaviourPane.tsx` (the creature's head and controls, its behaviour list). */
-  parts: { creature: () => React.ReactNode; take: () => React.ReactNode; mind: () => React.ReactNode; behaviour: () => React.ReactNode };
+  parts: { /** 🧰 SANDPANELS: the sandbox strip as its own panel (only in the icons layout). */ models?: () => React.ReactNode; creature: () => React.ReactNode; take: () => React.ReactNode; mind: () => React.ReactNode; behaviour: () => React.ReactNode };
 };
 
 export type PaneSection = {

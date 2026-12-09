@@ -735,6 +735,23 @@ export class Guest {
   }
 
   /** A clip pressed in its pane: a move sets off somewhere, a rest rests, anything else plays once and it carries on. */
+  /** 🧰 SANDPANELS: the clip J plays on a loop where it stands (its mind and walking off are off meanwhile), or "". */
+  holding = "";
+  /** 🧰 SANDPANELS (J: "I need a way for my animations to be properly playable in the sandbox"): one clip on a loop, from its start, where it stands, until `letLive`. */
+  hold(name: string) {
+    if (!this.clips.some((x) => x.name === name) || this.status.dead) return;
+    this.holding = name; this.auto = false; this.mind.held = true; this.task = null; this.pressed = name; this.why = "you are playing " + name;
+    this.state = "rest"; this.target = null; this.cur = 0; this.restLeft = Infinity;
+    this.setBase(name);
+    this.action?.reset().play();
+  }
+  /** 🧰 SANDPANELS: the held clip lets go; it lives on its own again. */
+  letLive() {
+    if (!this.holding) return;
+    this.holding = ""; this.auto = true; this.mind.held = false;
+    this.restNow(1);
+  }
+
   play(name: string) {
     const c = this.clips.find((x) => x.name === name);
     if (!c || this.status.dead) return;
@@ -1062,7 +1079,7 @@ export class Guest {
     if (this.state !== "fall") {
       if (this.swims) {
         /* 🕷 MOBSET (J: "this one should be swimming"): a walker in water treads water with its swim, rising and sinking. */
-        const sw = !this.water && this.state === "rest" && !SWIM.test(this.baseName) ? this.sort.moves.find((n) => SWIM.test(n)) : undefined;
+        const sw = !this.holding && !this.water && this.state === "rest" && !SWIM.test(this.baseName) ? this.sort.moves.find((n) => SWIM.test(n)) : undefined;
         if (sw) this.setBase(sw);
         /* Low on air (or not yet full after coming up), a land swimmer rises to the surface to breathe. */
         const top = this.wet?.water(this.base.x, this.base.z) ?? null;

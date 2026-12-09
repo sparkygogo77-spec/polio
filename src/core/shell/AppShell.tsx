@@ -17,6 +17,7 @@ import { cn } from "@/core/lib/cn";
 import { TopBar } from "./TopBar";
 import { Sidebar } from "./Sidebar";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { installSmoothSliders } from "@/core/ui/smoothSliders";
 
 /*
  * Mounted closed on every Builder page and opened by a key or a press, so
@@ -41,6 +42,8 @@ function Shortcuts() {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const width = useSettingValue<string>("appearance.contentWidth");
   const panelOpen = useUi((s) => s.panels.settings);
+  /* 🧰 SANDPANELS: every slider in the Builder hands its drag over at most once a frame (J: "dont cause lag"). */
+  React.useEffect(() => installSmoothSliders(), []);
   return (
     <ActionsProvider>
       <TooltipProvider>

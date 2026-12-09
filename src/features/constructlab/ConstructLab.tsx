@@ -149,7 +149,8 @@ function Loop({ c, v }: { c: Construct; v: Values }) {
   );
 }
 
-export function ConstructLab({ id = "rage_bull", onBack }: { id?: string; onBack: () => void }) {
+/** `compact`: 🧰 SANDPANELS, inside the sandbox's tool (one column, no page title, Close in place of the way back home). */
+export function ConstructLab({ id = "rage_bull", onBack, compact = false }: { id?: string; onBack: () => void; compact?: boolean }) {
   const c = CONSTRUCTS.find((x) => x.id === id) ?? CONSTRUCTS[0]!;
   const [v, setV] = React.useState<Values>(() => (typeof window === "undefined" ? gameValues(c) : readSaved(c)));
   const [ghost, setGhost] = React.useState<Values | null>(null);
@@ -183,11 +184,11 @@ export function ConstructLab({ id = "rage_bull", onBack }: { id?: string; onBack
 
   const btn: React.CSSProperties = { ...press, display: "flex", alignItems: "center", gap: 6, height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "transparent", color: INK, font: `700 12.5px ${SANS}` };
   return (
-    <div data-construct-lab={c.id} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div data-construct-lab={c.id} style={{ display: "flex", flexDirection: "column", gap: compact ? 10 : 14 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <button type="button" data-cl-back="" onClick={onBack} {...down} style={{ ...btn, color: DIM }}><ArrowLeft size={13} />Lanterns</button>
+        {compact ? null : <><button type="button" data-cl-back="" onClick={onBack} {...down} style={{ ...btn, color: DIM }}><ArrowLeft size={13} />Lanterns</button>
         <span style={{ color: DIM, font: `700 13px ${SANS}` }}>› <span style={{ color: RED }}>{c.ring}</span> ›</span>
-        <span style={{ color: INK, font: `800 24px ${SANS}` }}>{c.emoji} {c.name}</span>
+        <span style={{ color: INK, font: `800 24px ${SANS}` }}>{c.emoji} {c.name}</span></>}
         <span style={{ color: DIM, font: `600 12px ${SANS}` }}>{c.level} · your game read {c.gameRead}</span>
         <span style={{ flex: 1 }} />
         <input ref={picker} type="file" accept=".json,application/json" hidden data-cl-file="" onChange={(e) => void openFile(e.target.files?.[0])} />
@@ -199,8 +200,8 @@ export function ConstructLab({ id = "rage_bull", onBack }: { id?: string; onBack
         <button type="button" data-cl-reset="" title="Every slider back to your game" onClick={() => setV(gameValues(c))} {...down} style={{ ...btn, color: DIM }}><RotateCcw size={13} />My game</button>
       </div>
       {said ? <span data-cl-said="" style={{ color: INK, font: `600 12.5px ${SANS}` }}>{said}</span> : null}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 380px) 1fr", gap: 18, alignItems: "start" }}>
-        <div data-cl-settings="" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: "calc(100vh - 220px)", overflowY: "auto", paddingRight: 4 }}>
+      <div style={{ display: "grid", gridTemplateColumns: compact ? "1fr" : "minmax(300px, 380px) 1fr", gap: compact ? 12 : 18, alignItems: "start" }}>
+        <div data-cl-settings="" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: compact ? undefined : "calc(100vh - 220px)", overflowY: "auto", paddingRight: 4 }}>
           {c.groups.map((g) => {
             const list = c.settings.filter((s) => s.group === g.id);
             const isOpen = open.includes(g.id);
