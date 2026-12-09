@@ -18,6 +18,7 @@ import { DEFAULT_PICKS, FEEDS, LEFT_OUT, LINE_JOIN, extrasOf, moreOf, readPicks,
 import { readMarkSet, type MarkSet } from "./InfoLine";
 import { inkOf, inkStyle, skillsOf } from "./skills";
 import { KitText } from "../skilltree/KitText";
+import { pickedOnce } from "../picks";
 import { NEWS_INK, NEWS_WORDS, newsSeconds, type NewsItem } from "./ticker";
 
 export const FEEDS_KEY = "polio.feeds";
@@ -28,12 +29,13 @@ const SANS = "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif";
 export const TRACK_H = 20;
 
 const load = (): { picks: FeedPicks; seen: boolean } => {
-  try { return { picks: readPicks(JSON.parse(localStorage.getItem(FEEDS_KEY) ?? "null")), seen: localStorage.getItem(FEEDS_SEEN_KEY) === "1" }; } catch { return { picks: { ...DEFAULT_PICKS }, seen: false }; }
+  /* 🎛 CPANELBAR (J, 8 Dec 03:25: model icons on every chat): the model mark is on once, over a saved pick from before. */
+  try { const picks = readPicks(JSON.parse(localStorage.getItem(FEEDS_KEY) ?? "null")); if (pickedOnce("cpanelbar-model-on")) picks.model = true; return { picks, seen: localStorage.getItem(FEEDS_SEEN_KEY) === "1" }; } catch { return { picks: { ...DEFAULT_PICKS }, seen: false }; }
 };
 
 interface FeedState { picks: FeedPicks; seen: boolean; loaded: boolean; /** 📊 INFOLINE: which set of model marks is drawn (J's picture round; "p4" until he picks). */ marks: MarkSet; set: (k: FeedKey, on: boolean) => void; saw: () => void; load: () => void }
 export const useFeeds = create<FeedState>((setState, get) => ({
-  picks: { ...DEFAULT_PICKS }, seen: false, loaded: false, marks: "q2",
+  picks: { ...DEFAULT_PICKS }, seen: false, loaded: false, marks: "r1",
   load: () => { if (!get().loaded && typeof window !== "undefined") setState({ ...load(), marks: readMarkSet(), loaded: true }); },
   set: (k, on) => {
     const picks = { ...get().picks, [k]: on };

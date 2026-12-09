@@ -5,6 +5,7 @@
  * chats; the height is kept in this browser. Double-click puts it back. Arrow keys move it too. No new design.
  */
 import * as React from "react";
+import { InfoTip } from "../queue/InfoTip";
 
 export const TOP_KEY = "polio.agents.topHeight";
 export const TOP_MIN = 90;
@@ -22,8 +23,8 @@ export function useTopHeight(dflt: number): [number, (h: number) => void] {
 export function TopEdge({ height, onHeight, dflt }: { height: number; onHeight: (h: number) => void; dflt: number }) {
   const from = React.useRef<{ y: number; h: number } | null>(null);
   return (
+    <InfoTip words="Drag to size the rings; double-click to put it back">
     <div data-top-edge="" role="separator" aria-orientation="horizontal" aria-label="Rings height" aria-valuenow={height} aria-valuemin={TOP_MIN} aria-valuemax={TOP_MAX} tabIndex={0}
-      title="Drag to size the rings; double-click to put it back"
       onPointerDown={(e) => { from.current = { y: e.clientY, h: height }; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); }}
       onPointerMove={(e) => { if (from.current) onHeight(from.current.h + e.clientY - from.current.y); }}
       onPointerUp={(e) => { from.current = null; try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already let go */ } }}
@@ -32,5 +33,6 @@ export function TopEdge({ height, onHeight, dflt }: { height: number; onHeight: 
       className="group relative z-10 flex h-2 shrink-0 cursor-row-resize items-center justify-center" style={{ touchAction: "none" }}>
       <span aria-hidden className="h-0.5 w-10 rounded-full bg-white/30 transition-colors group-hover:bg-white/70 group-focus-visible:bg-white/70" />
     </div>
+    </InfoTip>
   );
 }

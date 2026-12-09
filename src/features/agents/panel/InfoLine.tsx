@@ -24,11 +24,15 @@ import { inkOf, skillsOf } from "./skills";
 import { DepthMark, FolderKey } from "./StatusBits";
 import { PICKED, pickedOnce } from "@/features/agents/picks";
 import { Timers, TokensKey } from "./TickerBits";
+import { TokenLine } from "./TokenLine";
+import { colourFor } from "../livework/live";
 
-export type MarkSet = "p1" | "p2" | "p3" | "p4" | "p5" | "p6" | "q1" | "q2" | "q3" | "q4" | "q5" | "q6";
-export const MARK_SETS: readonly MarkSet[] = ["p1", "p2", "p3", "p4", "p5", "p6", "q1", "q2", "q3", "q4", "q5", "q6"];
+export type MarkSet = "p1" | "p2" | "p3" | "p4" | "p5" | "p6" | "q1" | "q2" | "q3" | "q4" | "q5" | "q6" | "r1";
+export const MARK_SETS: readonly MarkSet[] = ["p1", "p2", "p3", "p4", "p5", "p6", "q1", "q2", "q3", "q4", "q5", "q6", "r1"];
 export const MODELMARK_KEY = "polio.modelmark";
-export const readMarkSet = (): MarkSet => { try { if (pickedOnce("infoline-model-3")) { localStorage.setItem(MODELMARK_KEY, PICKED["infoline-model-3"]); return PICKED["infoline-model-3"]; } const v = localStorage.getItem(MODELMARK_KEY) as MarkSet | null; return v && MARK_SETS.includes(v) ? v : "q2"; } catch { return "q2"; } }; // J picked B, neon line planets (q2), 29 Nov
+/* 🎛 CPANELBAR (J, 8 Dec 03:25: "i need new model icons"): r1, a new set, is the default once (his own switching after is kept). */
+export const NEW_MARK_SET: MarkSet = "r1";
+export const readMarkSet = (): MarkSet => { try { if (pickedOnce("cpanelbar-model-r1")) { pickedOnce("infoline-model-3"); localStorage.setItem(MODELMARK_KEY, NEW_MARK_SET); return NEW_MARK_SET; } if (pickedOnce("infoline-model-3")) { localStorage.setItem(MODELMARK_KEY, PICKED["infoline-model-3"]); return PICKED["infoline-model-3"]; } const v = localStorage.getItem(MODELMARK_KEY) as MarkSet | null; return v && MARK_SETS.includes(v) ? v : NEW_MARK_SET; } catch { return NEW_MARK_SET; } }; // J picked B, neon line planets (q2), 29 Nov
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
 const SANS = "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif";
@@ -147,9 +151,32 @@ function Drawn2({ set, fam, uid }: { set: MarkSet; fam: string; uid: string }) {
 }
 
 /** One mark of a set, drawn in the family's neon with a soft glow. */
+/**
+ * 🎛 CPANELBAR r1 (J, 8 Dec 03:25: "i need new model icons"): a small rounded tile in the family's neon, its own sign
+ * drawn dark on it: Fable a four-point star, Opus a crown, Sonnet a wave, Haiku a leaf. The bigger the model, the
+ * bigger the tile, so size still says rank at a glance.
+ */
+function ModelTile({ fam }: { fam: string }) {
+  const t = FAMILY[fam]!.tint, rank = fam === "fable" ? 3 : fam === "opus" ? 2 : fam === "sonnet" ? 1 : 0;
+  const z = [11, 13, 15, 17][rank]!;
+  const ink = "#07080f";
+  const sign = fam === "fable" ? <path d="M8 2.2 L9.3 6.7 L13.8 8 L9.3 9.3 L8 13.8 L6.7 9.3 L2.2 8 L6.7 6.7 Z" fill={ink} />
+    : fam === "opus" ? <path d="M3 11.5 L3.4 5 L6 7.6 L8 3.6 L10 7.6 L12.6 5 L13 11.5 Z" fill={ink} />
+    : fam === "sonnet" ? <path d="M2.6 9 q1.35 -3 2.7 0 t2.7 0 t2.7 0 t2.7 0" fill="none" stroke={ink} strokeWidth={1.8} strokeLinecap="round" />
+    : <path d="M4 12 Q4 4.5 12 4 Q11.5 11.5 4 12 Z M4.2 11.8 L9.2 6.8" fill={ink} stroke={ink} strokeWidth={0.6} />;
+  return (
+    <svg data-model-tile={fam} width={z} height={z} viewBox="0 0 16 16" aria-hidden style={{ filter: `drop-shadow(0 0 2px ${t})`, overflow: "visible" }}>
+      <rect x={0.5} y={0.5} width={15} height={15} rx={4} fill={t} />
+      <rect x={0.5} y={0.5} width={15} height={7} rx={4} fill="#fff" opacity={0.18} />
+      {sign}
+    </svg>
+  );
+}
+
 function Drawn({ set, fam, uid }: { set: MarkSet; fam: string; uid: string }) {
   const f = FAMILY[fam]!, t = f.tint, glow: React.CSSProperties = { filter: `drop-shadow(0 0 2.5px ${t})`, overflow: "visible" };
   const dark = "rgba(4,6,12,.55)";
+  if (set === "r1") return <ModelTile fam={fam} />;
   if (set.startsWith("q")) return <Drawn2 set={set} fam={fam} uid={uid} />;
   if (set === "p4" || set === "p5") { const Icon = set === "p4" ? f.a : f.b; return <Icon aria-hidden style={{ width: 13, height: 13, color: t, ...glow }} strokeWidth={2.5} />; }
   if (set === "p1") {
@@ -247,7 +274,7 @@ export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName,
           <m.Icon aria-hidden style={{ width: 11, height: 11, opacity: 0.85 }} strokeWidth={2.4} /><span>{m.short}</span>
         </span></React.Fragment>
       ))}
-      {toks}{folder}{timers}
+      {toks}{/* 📈 TOKENGRAPH: its token line, step by step, in the look J picks */}<TokenLine id={chat.id} colour={colourFor(chat.id, chat.colour)} />{folder}{timers}
     </div>
   );
 }

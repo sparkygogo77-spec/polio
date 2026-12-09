@@ -1,0 +1,214 @@
+/**
+ * 📈 TOKENGRAPH (J, 8 Dec 2026: "i want the bumps in the line to be associated with thinking and the tokens regarding a
+ * specific part of thinking in a turn or the entirety of a turn and the entirety of the chats graph line and tokens
+ * used in the point in the end, aligned with other chats … extend from each chat pane so i can watch them live all as
+ * one graph in the coordinator panel"): each chat's tokens step by step, read for the Builder at GET /lanes/tokens.
+ *
+ * One step is one API request (a message id, counted once, like watch.ts's "spent so far"): when it was made, every
+ * token it cost (fresh input, cache written, cache read, what it wrote), what it wrote, whether it thought first, and
+ * what it did next in the chat's own short words (the tool's description, the file it read, the first words of its
+ * reply). Steps are grouped into turns: a turn starts at J's message or at a wake (a note, a job ending).
+ *
+ * Read side only: the transcript is read a little further each time it grows, never from the start again.
+ * What never leaves this PC: a path, a prompt, J's words, thinking, a command line. Sums, times, tool names and the
+ * short words a chat wrote for a person to read.
+ */
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+export type StepKind = "think" | "tool" | "reply";
+export interface TokenStep { at: number; tokens: number; out: number; kind: StepKind; what: string; turn: number }
+/** 🕸 CHATGRAPH: what woke a turn: a finished lane's report, a message from another chat, a merge, the chat's own job. */
+export type WakeKind = "report" | "message" | "merge" | "job" | "other";
+export interface TurnWake { kind: WakeKind; from: string[] }
+export interface TokenTurn { n: number; at: number; by: "J" | "wake"; tokens: number; steps: number; wake?: TurnWake }
+export interface TokenChat { id: string; total: number; out: number; at: number; turns: TokenTurn[]; steps: TokenStep[] }
+export type TokensRead = { ok: true; now: number; chats: TokenChat[] } | { ok: false; error: string };
+export type TokenDirs = { pleo: string; projects: string };
+
+/** How many steps one chat sends at most: older ones in the same turn are joined in pairs until it fits. */
+export const STEPS_MAX = 400;
+/** A chat is on the graph while it did a step in the last day. */
+export const TOKENS_KEEP_MS = 24 * 3600_000;
+const READ_MAX = 64 * 1024 * 1024;
+
+const str = (v: unknown, max = 120) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+/** Words a person wrote for a person: a path or an address in them is cut, and anything shaped like a key. */
+export const plainWords = (s: string) => s.replace(/[A-Za-z]:[\\/][^\s"']+|(?:\/[\w.-]+){2,}/g, "…").replace(/(sk-[a-z0-9_-]{8,}|[A-Za-z0-9_-]{32,})/g, "…");
+/** Bookkeeping calls: they name a step only when it did nothing else. */
+const QUIET = /^(?:mcp__\w+__)?(?:update_plan|wrap_up|TodoWrite|ToolSearch|mark_chapter)$/;
+const base = (p: unknown) => str(p, 300).split(/[\\/]/).pop() ?? "";
+
+/* ------------------------------------------------------------ one transcript, folded line by line */
+
+export interface Fold { steps: TokenStep[]; turns: TokenTurn[]; byId: Map<string, number>; turn: number; mid?: boolean }
+export const newFold = (): Fold => ({ steps: [], turns: [], byId: new Map(), turn: 0 });
+
+const ID = "local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+/**
+ * 🕸 CHATGRAPH: who opened a turn, read from the whole message (the app's notes included). J's own typing, a slash
+ * command or a paste is J; a tag the app puts there is a wake, and the wake says what it was and which chats (their
+ * `local_` ids) it came from. Only the kind and the ids leave the PC, never the words.
+ */
+export function wakeOf(text: string): { by: "J" | "wake"; wake?: TurnWake } {
+  const body = text.replace(/<system-reminder>[^]*?<\/system-reminder>/g, "").trimStart();
+  const msg = body.match(/^(?:[^<]{0,80})<cross-session-message\b([^>]*)>([^]*?)(?:<\/cross-session-message>|$)/);
+  if (msg) {
+    const from = msg[1]!.match(new RegExp(`from="(${ID})"`))?.[1];
+    const name = msg[1]!.match(/from-name="([^"]*)"/)?.[1] ?? "";
+    const merge = /\bmerge\b/i.test(name) || /\bmerged\b|\bMerges \d+\b|\bmerge (?:is )?(?:live|done|sent|landed)\b/i.test(msg[2]!);
+    return { by: "wake", wake: { kind: merge ? "merge" : "message", from: from ? [from] : [] } };
+  }
+  if (!body.startsWith("<") || /^<(?:command-name|command-message|local-command|pasted_content)\b/.test(body)) return { by: "J" };
+  if (body.startsWith("<side-sessions-event")) {
+    const from = [...new Set([...text.matchAll(new RegExp(`\\((${ID})\\) finished a turn`, "g"))].map((m) => m[1]!))];
+    return { by: "wake", wake: { kind: "report", from } };
+  }
+  if (body.startsWith("<ci-monitor-event")) return { by: "wake", wake: { kind: "merge", from: [] } };
+  if (body.startsWith("<task-notification")) return { by: "wake", wake: { kind: "job", from: [] } };
+  return { by: "wake", wake: { kind: "other", from: [] } };
+}
+
+/** What a tool call did, in the chat's own short words (its description), else the file or skill it names. */
+export function toolWords(name: string, input: Record<string, unknown> | undefined): string {
+  const tool = name.replace(/^mcp__.*?__/, "");
+  const i = input ?? {};
+  const said = str(i.description, 80) || str(i.action_summary, 80) || base(i.file_path) || str(i.skill, 60) || str(i.title, 60) || str(i.query, 60) || str(i.pattern, 40);
+  return plainWords(said ? `${tool}: ${said}` : tool);
+}
+
+type Row = { type?: unknown; isMeta?: unknown; isSidechain?: unknown; timestamp?: unknown; message?: { id?: unknown; content?: unknown; usage?: Record<string, unknown> } };
+
+/** Fold one transcript line into the steps and turns. */
+export function foldLine(f: Fold, line: string): void {
+  if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) return;
+  let row: Row;
+  try { row = JSON.parse(line) as Row; } catch { return; }
+  if (row.isSidechain === true) return;
+  const at = Date.parse(str(row.timestamp, 40)) || 0;
+  const content = row.message?.content;
+  if (row.type === "user") {
+    const text = typeof content === "string" ? content : Array.isArray(content) && content.length && content.every((c) => c && (c as { type?: unknown }).type === "text") ? content.map((c) => String((c as { text?: unknown }).text ?? "")).join("\n") : null;
+    if (text === null) return;
+    /* 🕸 CHATGRAPH: another chat's message arrives as a meta line; it opens a turn unless it lands mid-turn (a tool call waiting). */
+    if (row.isMeta === true && (!text.includes("<cross-session-message") || f.mid)) return;
+    /* A wake is a turn no person started: it opens on a tag (a session's note, a job ending), once the system notes are set aside. */
+    const who = wakeOf(text);
+    f.turn += 1;
+    f.mid = false;
+    f.turns.push({ n: f.turn, at, by: who.by, tokens: 0, steps: 0, ...(who.wake ? { wake: who.wake } : {}) });
+    return;
+  }
+  if (row.type !== "assistant") return;
+  f.mid = (row.message as { stop_reason?: unknown } | undefined)?.stop_reason === "tool_use";
+  const id = str(row.message?.id, 80), u = row.message?.usage;
+  if (!id || !u) return;
+  if (!f.turns.length) { f.turn = 1; f.turns.push({ n: 1, at, by: "J", tokens: 0, steps: 0 }); }
+  const tokens = num(u.input_tokens) + num(u.cache_creation_input_tokens) + num(u.cache_read_input_tokens) + num(u.output_tokens);
+  let i = f.byId.get(id);
+  if (i === undefined) {
+    i = f.steps.length;
+    f.byId.set(id, i);
+    f.steps.push({ at, tokens: 0, out: 0, kind: "reply", what: "", turn: f.turn });
+    const t = f.turns[f.turns.length - 1]!;
+    t.steps += 1;
+  }
+  const s = f.steps[i]!;
+  /* One request is split over several lines (a line a block), each carrying its usage: keep the largest. */
+  const t = f.turns.find((x) => x.n === s.turn);
+  if (tokens > s.tokens) { if (t) t.tokens += tokens - s.tokens; s.tokens = tokens; }
+  s.out = Math.max(s.out, num(u.output_tokens));
+  for (const c of Array.isArray(content) ? (content as Record<string, unknown>[]) : []) {
+    if (c.type === "thinking" || c.type === "redacted_thinking") s.kind = "think";
+    else if (c.type === "tool_use") {
+      if (s.kind !== "think") s.kind = "tool";
+      const name = str(c.name, 80), w = toolWords(name, c.input as Record<string, unknown> | undefined);
+      const quiet = QUIET.test(name), wasQuiet = QUIET.test(s.what.split(":")[0]!.split(" + ")[0]!);
+      const more = (x: string) => (x.includes(" + ") ? x.replace(/\+ (\d+) more$/, (_, n) => `+ ${Number(n) + 1} more`) : `${x} + 1 more`);
+      /* The step is named by what it did: bookkeeping (the plan, the wrap-up, loading a tool) only when nothing else. */
+      s.what = !s.what || s.what.startsWith("said: ") ? w : wasQuiet && !quiet ? more(w) : more(s.what);
+    } else if (c.type === "text" && !s.what) {
+      const w = plainWords(str(c.text, 70));
+      if (w) s.what = `said: ${w}`;
+    }
+  }
+}
+
+/** Join neighbouring steps of the same turn, smallest pairs first, until at most `max` are left. */
+export function thin(steps: TokenStep[], max = STEPS_MAX): TokenStep[] {
+  let out = steps.slice();
+  while (out.length > max) {
+    const next: TokenStep[] = [];
+    for (let i = 0; i < out.length; i++) {
+      const a = out[i]!, b = out[i + 1];
+      if (b && b.turn === a.turn && next.length + (out.length - i) > max) {
+        const big = b.tokens > a.tokens ? b : a;
+        next.push({ at: b.at, tokens: a.tokens + b.tokens, out: a.out + b.out, kind: a.kind === "think" || b.kind === "think" ? "think" : big.kind, what: big.what, turn: a.turn });
+        i++;
+      } else next.push(a);
+    }
+    if (next.length === out.length) break;
+    out = next;
+  }
+  return out;
+}
+
+/** A transcript read so far: only the bytes after `offset` are read next time. */
+interface Kept { offset: number; rest: string; fold: Fold }
+const kept = new Map<string, Kept>();
+
+export function foldFile(file: string): { fold: Fold; at: number } | null {
+  let st;
+  try { st = statSync(file); } catch { return null; }
+  let k = kept.get(file);
+  if (!k || st.size < k.offset) { k = { offset: 0, rest: "", fold: newFold() }; kept.set(file, k); }
+  if (st.size > k.offset) {
+    const want = Math.min(st.size - k.offset, READ_MAX);
+    const buf = Buffer.alloc(want);
+    let fd: number | null = null;
+    try { fd = openSync(file, "r"); readSync(fd, buf, 0, want, k.offset); } catch { return { fold: k.fold, at: st.mtimeMs }; } finally { if (fd !== null) closeSync(fd); }
+    k.offset += want;
+    const lines = (k.rest + buf.toString("utf8")).split("\n");
+    k.rest = lines.pop() ?? "";
+    for (const line of lines) foldLine(k.fold, line);
+  }
+  return { fold: k.fold, at: Math.round(st.mtimeMs) };
+}
+
+/* ------------------------------------------------------------ every chat seen in the last day */
+
+const names = (dir: string): string[] => { try { return readdirSync(dir); } catch { return []; } };
+const json = (file: string): Record<string, unknown> | null => {
+  try { const v = JSON.parse(readFileSync(file, "utf8")) as unknown; return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null; } catch { return null; }
+};
+function transcriptOf(projects: string, session: string): string | null {
+  for (const d of names(projects)) { const f = join(projects, d, `${session}.jsonl`); if (existsSync(f)) return f; }
+  return null;
+}
+
+/** Every chat row (its `local_` id) whose session did a step in the last day, with its steps and turns. */
+export function readTokens(dirs: TokenDirs, now = Date.now(), only: string[] | null = null): TokensRead {
+  const sessions = join(dirs.pleo, "agents", "hooks", "sessions");
+  const byRow = new Map<string, TokenChat>();
+  for (const n of names(sessions)) {
+    if (!n.endsWith(".json")) continue;
+    const s = json(join(sessions, n));
+    const row = str(s?.hostId, 80), session = str(s?.session_id, 80) || n.slice(0, -5);
+    if (!s || !row.startsWith("local_") || !/^[A-Za-z0-9_-]+$/.test(session)) continue;
+    if (only && !only.includes(row)) continue;
+    const seen = Date.parse(str(s.lastSeen, 40));
+    if (!Number.isFinite(seen) || now - seen > TOKENS_KEEP_MS) continue;
+    const file = transcriptOf(dirs.projects, session);
+    const got = file ? foldFile(file) : null;
+    if (!got || !got.fold.steps.length) continue;
+    const had = byRow.get(row);
+    if (had && had.at >= got.at) continue;
+    const steps = got.fold.steps;
+    byRow.set(row, {
+      id: row, at: got.at, total: steps.reduce((a, s) => a + s.tokens, 0), out: steps.reduce((a, s) => a + s.out, 0),
+      turns: got.fold.turns.filter((t) => t.steps > 0).map((t) => ({ ...t })), steps: thin(steps),
+    });
+  }
+  return { ok: true, now, chats: [...byRow.values()].sort((a, b) => (a.steps[0]?.at ?? 0) - (b.steps[0]?.at ?? 0)) };
+}

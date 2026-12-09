@@ -1,0 +1,18 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T19:00:00Z",
+  "added": [
+    {
+      "words": "A map of who started or woke which chat: each chat from the last day is a circle in its colour, as big as its tokens, coordinators on top and lanes below; a dashed arrow is a start, a solid one a wake with that turn's tokens, and the costliest wake glows gold",
+      "where": "[data-chat-graph]",
+      "in": "Builder → C-Panel → Usage (the chart icon) → Who started or woke which chat",
+      "open": ["agents"]
+    },
+    {
+      "words": "Hover an arrow on the map: it says who woke whom, when, that turn's tokens, and what woke it (a finished lane's report, a message, a merge, or the chat's own job)",
+      "where": "[data-chat-graph]",
+      "in": "Builder → C-Panel → Usage → the chat map",
+      "open": ["agents"]
+    }
+  ]
+}

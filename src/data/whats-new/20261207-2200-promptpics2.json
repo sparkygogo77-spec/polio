@@ -1,0 +1,19 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T22:00:00Z",
+  "added": [
+    {
+      "words": "A picture pasted into a note line sits on that line as a small preview (big on hover, press it to delete), not as a floating picture over the screen",
+      "where": "[data-note-input]",
+      "open": [],
+      "in": "Mark up → a note line"
+    },
+    {
+      "words": "What you type in a prompt box, with its pictures, is still there after a reload until you send or delete it",
+      "where": "[data-terminal-line]",
+      "open": [],
+      "in": "The prompt line"
+    }
+  ],
+  "removed": []
+}

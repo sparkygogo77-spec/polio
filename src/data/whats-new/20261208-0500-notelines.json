@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T05:00:00Z",
+  "added": [
+    {
+      "words": "Your notes are coloured, numbered lines that stand over the panel above the black line, on no black box, up to the panel's top; only the +N key at the line's left opens and shuts them, and they stay where you left them",
+      "where": "[data-line-edits]",
+      "in": "Builder → C-Panel → the bottom line, left key",
+      "open": ["agents"]
+    },
+    {
+      "words": "Note numbers count only what the coordinator has not read yet: once it writes after your last send, the next notes start at 1 again",
+      "where": "[data-line-edits]",
+      "in": "Builder → C-Panel → the bottom line, left key",
+      "open": ["agents"]
+    },
+    {
+      "words": "Aa → Notes switches note numbers to letters, A B C",
+      "where": "[data-chat-text-key]",
+      "in": "Builder → C-Panel → open the send screen (+), then Aa",
+      "open": ["agents"]
+    }
+  ],
+  "removed": []
+}

@@ -24,6 +24,7 @@
  * behind "Your drawing".
  */
 import * as React from "react";
+import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { PlainOption } from "@/features/verdict/OptionCard";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
@@ -466,7 +467,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   const [held, setHeld] = React.useState(false);
   const [first, setFirst] = React.useState(readFirst);
   const [tweaking, setTweaking] = React.useState(false);
-  const [words, setWords] = React.useState("");
+  const [words, setWords] = useDraft(`swap:${slide.id}:tweak`);
+  /* 🖼 PROMPTPICS3: pictures pasted on the Tweak line and the answer line go after the words, to the round's chat. */
+  const tweakPics = usePromptPictures(words, setWords, `swap:${slide.id}:tweak`);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [stage, size] = useSize<HTMLDivElement>();
@@ -549,7 +552,8 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
 
   /* 🧩 SETPICK 3: the answer line. `staged`: the pictures J added to his answer and has not sent yet, in the order added. */
   const [staged, setStaged] = React.useState<string[]>([]);
-  const [line, setLine] = React.useState("");
+  const [line, setLine] = useDraft(`swap:${slide.id}:line`);
+  const linePics = usePromptPictures(line, setLine, `swap:${slide.id}:line`);
   const round = slide.kind === "round" ? slide.r : null;
   const saved = round ? round.sets.flatMap((x) => chosenKeys(x)) : [];
   const canAdd = !!round && !!onAnswer && !!o;
@@ -562,7 +566,8 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
     const r = await onAnswer(slide, picks, line.trim());
     setBusy(false);
     if (/^Not/.test(r)) { setSaid(r); return; }
-    setSaid(r || `Sent ${staged.map((k) => k.toUpperCase()).join(" + ")}.`); setStaged([]); setLine("");
+    const late = await sendPicturesAfter(linePics, slide.chat?.id ?? slide.id, `Pictures with J's answer to "${slide.title}" (${staged.map((k) => k.toUpperCase()).join(" + ")}): ${line.trim()}`);
+    setSaid(late || r || `Sent ${staged.map((k) => k.toUpperCase()).join(" + ")}.`); setStaged([]); setLine("");
   };
   const chat = slide.chat, tone = chat ? STATE_COLOUR[chat.state] : "rgba(255,255,255,.4)";
   const choose = async () => {
@@ -594,8 +599,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
     const r = slide.kind === "question"
       ? await onChoose(slide, tweakAnswer(o.key, o.label, w))
       : await send(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: slide.id, text: tweakAnswer(o.key, o.label, w) });
+    const late = r ? "" : await sendPicturesAfter(tweakPics, slide.chat?.id ?? slide.id, `Pictures with J's tweak of ${o.key.toUpperCase()} on "${slide.title}": ${w}`);
     setBusy(false);
-    if (r) { setSaid(r); return; }
+    if (r || late) { setSaid(r || late); if (r) return; }
     setWords(""); setTweaking(false); setSaid(`Tweak for ${o.key.toUpperCase()} saved as your answer.`);
     if (slide.kind === "question") onClose();
   };
@@ -673,8 +679,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         ))}
         {canAdd ? (
           <>
-            <input data-swap-answer-line="" aria-label="A line about this choice" placeholder={staged.length ? (staged.length > 1 ? "A line about these two: combine them, or both win…" : "A line about this choice…") : "＋ Add a picture to your answer; add two to combine them or choose both"} value={line} disabled={!staged.length} onChange={(e) => setLine(e.target.value)}
+            <input data-swap-answer-line="" aria-label="A line about this choice" placeholder={staged.length ? (staged.length > 1 ? "A line about these two: combine them, or both win…" : "A line about this choice…") : "＋ Add a picture to your answer; add two to combine them or choose both"} value={line} disabled={!staged.length} onChange={(e) => setLine(e.target.value)} {...linePics.field}
               style={{ flex: 1, minWidth: 0, height: 26, padding: "0 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.24)", background: "rgba(0,0,0,.6)", color: "#fff", font: `12px ${mono}` }} />
+            {linePics.row}
             <button type="submit" data-swap-answer-send="" disabled={busy || !staged.length} style={{ ...btn, height: 26, color: "#04121c", background: "#fff", borderColor: "#fff", fontWeight: 900, opacity: busy || !staged.length ? 0.45 : 1 }}>Send{staged.length ? ` ${staged.map((k) => k.toUpperCase()).join(" + ")}` : ""}</button>
           </>
         ) : <span className="flex-1" />}
@@ -689,8 +696,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         <span data-swap-label="" className="min-w-0 truncate" style={{ flex: tweaking ? "0 1 auto" : 1 }}>{o?.set ? <span data-swap-set={o.set} style={{ color: SOFT }}>{setsOf(slide).find((x) => x.key === o.set)?.label} · </span> : null}<b>{o?.key.toUpperCase()}</b> {o?.label}{o?.chosen ? <span data-swap-chosen="" style={{ color: "#3dffae" }}> · ✓ chosen</span> : null}{held ? <span style={{ color: SOFT }}> · held</span> : null}</span>
         {tweaking ? (
           <form className="flex min-w-0 flex-1 gap-1" onSubmit={(e) => { e.preventDefault(); void tweak(); }}>
-            <input data-swap-tweak-words="" autoFocus aria-label={`Tweak ${o?.key.toUpperCase()}`} placeholder={`Tweak ${o?.key.toUpperCase()}: what to change…`} value={words} onChange={(e) => setWords(e.target.value)}
+            <input data-swap-tweak-words="" autoFocus aria-label={`Tweak ${o?.key.toUpperCase()}`} placeholder={`Tweak ${o?.key.toUpperCase()}: what to change…`} value={words} onChange={(e) => setWords(e.target.value)} {...tweakPics.field}
               style={{ flex: 1, minWidth: 0, height: 28, padding: "0 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.3)", background: "rgba(0,0,0,.6)", color: "#fff", font: `12px ${mono}` }} />
+            {tweakPics.row}
             <button type="submit" data-swap-tweak-send="" disabled={busy || !words.trim()} style={{ ...btn, opacity: busy || !words.trim() ? 0.5 : 1 }}>Send</button>
           </form>
         ) : null}

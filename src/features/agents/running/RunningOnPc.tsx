@@ -30,7 +30,7 @@ import { useLive } from "../feed";
 import {
   GONE_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, STOPPED_WORDS, TITLE, childName, groupRunning, keyWords, mbWords, nameWords, readRunning, serverName, serverWords, stateWords, stopsWords,
   type RunServer,
-  totalWords, underWords, watcherWords, worthALook, type RunningNow, type Who,
+  totalWords, underWords, watcherWords, worthALook, guardWords, waitingWords, lastStopWords, type RunningNow, type Who,
 } from "./running";
 
 const READ_EVERY_MS = 15_000;
@@ -201,7 +201,14 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
               {count === 0 ? <li data-running-none="" style={{ fontSize: 12, color: SOFT }}>{totalWords(known)}</li> : null}
             </ul>
           ) : null}
-          {known ? <p data-running-watch={known.watcher} className="m-0 px-3 py-1.5" style={{ fontSize: 10.5, lineHeight: 1.35, color: known.watcher === "on" ? SOFT : AMBER, borderTop: "1px solid rgba(255,255,255,.12)" }}>{watcherWords(known)}</p> : null}
+          {known?.guard ? (
+            <div data-running-guard={known.guard.paused ? "low" : "ok"} className="m-0 flex flex-col gap-0.5 px-3 py-1.5" style={{ fontSize: 11, lineHeight: 1.35, borderTop: "1px solid rgba(255,255,255,.12)" }}>
+              <span data-running-guard-mem="" style={{ color: known.guard.paused ? AMBER : SOFT, fontWeight: known.guard.paused ? 700 : 400 }}>{guardWords(known.guard)}</span>
+              {waitingWords(known.guard) ? <span data-running-guard-waiting={known.guard.waiting.length} style={{ color: AMBER }}>{waitingWords(known.guard)}</span> : null}
+              {!priv && lastStopWords(known.guard, tick) ? <span data-running-guard-stopped="" style={{ color: SOFT }}>{lastStopWords(known.guard, tick)}</span> : null}
+            </div>
+          ) : null}
+          {known ? <p data-running-watch={known.watcher} className="m-0 px-3 py-1.5" style={{ fontSize: 10.5, lineHeight: 1.35, color: known.watcher === "on" || known.watcher === "rest" ? SOFT : AMBER, borderTop: "1px solid rgba(255,255,255,.12)" }}>{watcherWords(known)}</p> : null}
         </div>, document.body,
       ) : null}
     </span>

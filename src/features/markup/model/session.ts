@@ -82,6 +82,13 @@ export class Mark3d {
 
   /** ✏️ MARKBOX: how the next stroke may join the last mark (`auto`: if it starts or ends where that one's line ends). */
   private joinMode: "auto" | "force" | "never" = "auto";
+  /** ✏️ MARKUP3 (J, 8 Dec 19:58: "the markups should all be one thing and one prompt that I can turn into multiple notes
+   *  with shift enter only … the next drawing would be considered a part of the new associated prompt/ note line"):
+   *  every drawing joins the note being written until Shift+Enter; then the next drawing starts the next note, in the
+   *  next colour, carrying the words typed for it meanwhile. */
+  noteNext = false;
+  pendingWords = "";
+  private gatherOnce = false;
 
   constructor(stage: ModelStage) {
     this.stage = stage;
@@ -135,6 +142,9 @@ export class Mark3d {
     this.current = null;
     this.armed = null;
     this.nextN = 1;
+    this.noteNext = false;
+    this.pendingWords = "";
+    this.gatherOnce = false;
     this.thumbs.clear();
     this.looked = new Set();
     this.changed();
@@ -396,9 +406,18 @@ export class Mark3d {
       const c = this.corrections.at(-1)!;
       this.current = c.n;
       this.place(stroke, c.n, { lifted, normals });
+    } else if (this.gatherInto(shape)) {
+      /* ✏️ MARKUP3: one note, many drawings: this one is the current note's too, in its colour. */
+      const c = this.gatherInto(shape)!;
+      this.gatherOnce = false;
+      c.strokes.push(stroke);
+      this.current = c.n;
+      this.place(stroke, c.n, { lifted, normals });
     } else {
       if (this.corrections.length >= MAX_CORRECTIONS) return null;
-      const c: Correction = { n: this.nextN++, strokes: [stroke], words: "" };
+      const c: Correction = { n: this.nextN++, strokes: [stroke], words: this.laying ? "" : this.pendingWords };
+      this.noteNext = false;
+      this.pendingWords = "";
       /* An arrow says move, this far, this way, until J says otherwise. */
       if (shape === "arrow") {
         const t = this.arrowToward(stroke);
@@ -493,6 +512,26 @@ export class Mark3d {
     }
     return true;
   }
+
+  /** ✏️ MARKUP3: the note a new drawing joins (the last note, while it is the one being written), or none. */
+  private gatherInto(shape: Shape): Correction | undefined {
+    const last = this.corrections.at(-1);
+    if (!last) return undefined;
+    if (this.gatherOnce) return last;
+    if (this.laying || this.noteNext || shape === "arrow" || this.current !== last.n) return undefined;
+    return last;
+  }
+
+  /** ✏️ MARKUP3: Shift+Enter: the note being written is done; the next drawing (and the words typed now) start the next. */
+  nextNote() {
+    if (!this.corrections.length || this.noteNext) return;
+    this.noteNext = true;
+    this.pendingWords = "";
+    this.changed();
+  }
+  /** ✏️ MARKUP3: the colour the next note will be drawn and written in. */
+  nextColour() { return this.colourOf(this.nextN); }
+  setPendingWords(w: string) { this.pendingWords = w.slice(0, 500); this.changed(); }
 
   private arrowLength(s: Stroke): number {
     const a = s.anchors[0]?.p, b = s.anchors[s.anchors.length - 1]?.p;
@@ -671,8 +710,9 @@ export class Mark3d {
           st.setView(fromBlender(s.camera.location), fromBlender(s.camera.target));
           st.camera.updateMatrixWorld();
           if (s.adhere) this.adhereNext = s.adhere;
+          if (n === null) this.gatherOnce = false;
           this.joinMode = n === null ? "never" : s.joined ? "force" : "auto";
-          if (n !== null && !s.joined) this.armed = { kind: "target", correction: n };
+          if (n !== null && !s.joined) { if (s.role === "target") this.armed = { kind: "target", correction: n }; else this.gatherOnce = true; }
           const made = this.addStroke(s.screen.map(([fx, fy]) => [r.left + fx * r.width, r.top + fy * r.height] as Pt), s.shape === "arrow" ? "arrow" : "draw");
           if (!made) continue;
           if (s.views?.length) made.views = s.views;
@@ -688,10 +728,12 @@ export class Mark3d {
         if (was.sentence) c.sentence = was.sentence;
         if (was.stretch) c.stretch = was.stretch;
         if (was.colour) c.colour = was.colour;
+        if (was.pics?.length) c.pics = was.pics;
       }
     } finally {
       this.laying = false;
       this.joinMode = "auto";
+      this.gatherOnce = false;
       this.armed = null;
       this.adhereNext = kept.adhere ?? this.adhereNext;
       st.setView(keep.pos, keep.target);
@@ -811,6 +853,9 @@ export class Mark3d {
   setAmount(n: number, a: Amount | undefined) { this.edit(n, (c) => { c.amount = a; }); }
   setToward(n: number, t: Toward | undefined) { this.edit(n, (c) => { c.toward = t; }); }
   setWords(n: number, w: string) { this.edit(n, (c) => { c.words = w.slice(0, 500); }); }
+  /** 🖼 PROMPTPICS3: J's pictures on a mark's words. */
+  addPics(n: number, pics: NonNullable<Correction["pics"]>) { this.edit(n, (c) => { c.pics = [...(c.pics ?? []), ...pics].slice(0, 4); }); }
+  dropPic(n: number, tag: number) { this.edit(n, (c) => { const left = (c.pics ?? []).filter((p) => p.tag !== tag); if (left.length) c.pics = left; else delete c.pics; }); }
   /** J's own wording of the sentence; empty puts the made one back. */
   setSentence(n: number, s: string) { this.edit(n, (c) => { c.sentence = s.trim() && s.trim() !== autoSentence(c) ? s.slice(0, 600) : undefined; }); }
   select(n: number | null) { this.current = n; this.armed = null; this.changed(); }
@@ -936,6 +981,8 @@ export class Mark3d {
         where: c.strokes[0] ? whereWords(c.strokes[0]) : null, parts: [...new Set(c.strokes.flatMap((s) => s.parts))], angle: c.strokes[0]?.camera.stop ?? null,
         joined: c.joined ?? null, stretch: c.stretch ?? null, colour: c.colour ?? null, ink: INKS[(c.n - 1) % INKS.length],
         camera: c.strokes[0]!.camera, strokes: c.strokes, picture, views,
+        /* 🖼 PROMPTPICS3: J's own pictures on this mark, in the order their `[pic N]` were added. */
+        ...(c.pics?.length ? { pictures: c.pics.map((p) => ({ mime: p.mime, data: p.data, tag: p.tag })) } : {}),
         fields: [...new Set(c.strokes.flatMap((s) => s.fields ?? []))],
       });
     }

@@ -24,6 +24,11 @@ export function addsFor(list: readonly { id?: string; added: readonly { words: s
   return mine.flatMap((m) => m.added.map((a, i) => ({ key: `${m.id}+${i}`, id: m.id!, words: a.words, where: a.where, open: a.open, in: a.in, explain: a.explain })));
 }
 
+/** 🟡 GOLDTEXT: a press on line `at` clears it and every line above it: their keys, top first. */
+export function throughKeys(list: readonly { key: string }[], at: number): string[] {
+  return list.slice(0, Math.max(0, Math.min(at, list.length - 1)) + 1).map((a) => a.key);
+}
+
 /** What a hovered line says when its part is not on this page: where it lives, in its own words when it has them. */
 export function elsewhereWords(a: Pick<PaneAdd, "in" | "where">): string {
   if (a.in) return `Not on this page: it is in ${a.in}`;

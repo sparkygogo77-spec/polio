@@ -12,7 +12,7 @@ import { kitById } from "../skilltree/kits";
 import { barsUsing, kitsOnGraph, runLine, type NowStack } from "./now";
 import { short } from "./model";
 import { uptimeWords } from "./cost";
-import { modelWords, sinceWords } from "./chatMeta";
+import { modelTint, modelWords, modelsLine, sinceWords } from "./chatMeta";
 
 const INK = "#ece6ff", MUTED = "#a99fc4", LINE = "rgba(190,170,255,0.22)";
 const H = 240, BAR_W = 26, DEPTH = 15;
@@ -63,6 +63,8 @@ export function NowGraph({ stacks, picked = null, onHover, onPick }: { stacks: N
               </div>
               <div style={{ fontSize: 12, fontWeight: 800, color: INK, marginTop: 4 }}><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 9, background: s.colour, marginRight: 5 }} />{s.emoji} {s.label}{s.live ? <span style={{ color: "#7dffb0", marginLeft: 5, fontSize: 10.5 }}>live</span> : null}</div>
               <div style={{ fontSize: 10.5, color: MUTED }}>{n} chat{n === 1 ? "" : "s"} · {short(s.tokens)} tokens</div>
+              {/* 🦖 MODELGRID job 4: the models this stack's chats ran, at a glance. */}
+              <div data-now-models={s.label} style={{ fontSize: 10.5, color: INK, maxWidth: 380, whiteSpace: "normal" }}>{modelsLine(s.bars)}</div>
               <div data-now-lines={s.label} style={{ display: "flex", flexDirection: "column", gap: 1, marginTop: 3, width: "100%", minWidth: 380 }}>
                 {[...s.bars].reverse().slice(0, open[s.id] ? undefined : LINES).map((b) => { const on = lit ? lit.has(b.id) : null; return (
                   <div key={b.id} data-now-line={b.label} data-tokens={b.tokens} data-uptime={b.uptime ?? ""} data-lit={on === null ? undefined : on ? "on" : "off"} onMouseEnter={() => onHover?.(b.id)} onClick={() => onPick?.(b.id)}
@@ -71,7 +73,7 @@ export function NowGraph({ stacks, picked = null, onHover, onPick }: { stacks: N
                     <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", color: INK }}>{b.emoji} {b.label}</span>
                     <b style={{ color: INK }}>{b.measured ? short(b.tokens) : "—"}</b>
                     <span style={{ color: MUTED, width: 52, textAlign: "right" }}>⏱ {uptimeWords(b.uptime)}</span>
-                    <span data-now-model={b.model || undefined} style={{ color: MUTED, flex: "0 0 auto" }}>{modelWords(b.model, b.effort)}</span>
+                    <span data-now-model={b.model || undefined} style={{ color: b.model ? "#0b0716" : MUTED, background: b.model ? modelTint(b.model) : "transparent", borderRadius: 5, padding: "0 4px", fontWeight: 700, flex: "0 0 auto" }}>{modelWords(b.model, b.effort)}</span>
                     <span data-now-since={b.lastSeen || undefined} title="Since its last step" style={{ color: MUTED, flex: "0 0 auto" }}>last step {sinceWords(b.lastSeen, tick)}</span>
                     <span data-now-kits-row={b.label} style={{ display: "inline-flex", gap: 3, flex: "0 0 auto" }}>
                       {b.kits.map((k) => <span key={k} data-line-kit={k} title={kitById(k)?.name ?? k} style={{ display: "inline-grid" }}><KitIcon id={k} size={13} drawn /></span>)}

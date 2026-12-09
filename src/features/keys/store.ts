@@ -64,7 +64,7 @@ import { isPin, open, seal, type SealedBox } from "./crypto";
 import { canWrap, isWrapped, shred, unwrap, wrap, type WrappedBox } from "./keyring";
 import { rateCardSays } from "@/features/studio/renderMeter";
 
-export type ServiceId = "anthropic" | "replicate" | "openai" | "github" | "vercel";
+export type ServiceId = "anthropic" | "replicate" | "fal" | "openai" | "github" | "vercel";
 
 export interface FieldDef {
   id: string;
@@ -98,6 +98,13 @@ export const SERVICES: ServiceDef[] = [
       `The renderer: a drawn part's body, drawn rather than written. Vector through recraft-ai/recraft-v3-svg, raster through black-forest-labs/flux-2-pro. ${rateCardSays()}, shown in the iteration's usage line.`,
     where: "https://replicate.com/account/api-tokens",
     fields: [{ id: "REPLICATE_API_TOKEN", label: "API token", hint: "r8_…", secret: true }],
+  },
+  {
+    id: "fal",
+    label: "fal",
+    blurb: "Materials in a chat's Generate feed: fal's PATINA makes a seamless tiling set (colour, bumps, roughness, shine, height) for about 8¢. Only the Builder's generate route uses it; a chat never sees it.",
+    where: "https://fal.ai/dashboard/keys",
+    fields: [{ id: "FAL_KEY", label: "API key", hint: "key id:secret", secret: true }],
   },
   {
     id: "github",
