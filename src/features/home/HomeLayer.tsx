@@ -16,6 +16,7 @@ import { InterfacePage, useInterfacePage } from "@/features/hub/InterfacePage";
 import { leaveHome, openHome, toggleHome, useHome } from "./store";
 import { boardEmpty, somethingUnder, startPlace } from "./place";
 import { useStudio } from "@/features/studio/board/store";
+import { HelperUpdate } from "./HelperUpdate";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -164,7 +165,7 @@ export function HomeLayer() {
         <X size={15} />
       </button> : null}
       {/* 🏠 HUB: My projects first, every project one tier (round hub-1); then the kinds to start from. */}
-      {iface ? <InterfacePage /> : mod ? <ModPage /> : <><ProjectsTier /><LayoutC3 things={things} /></>}
+      {iface ? <InterfacePage /> : mod ? <ModPage /> : <><HelperUpdate /><ProjectsTier /><LayoutC3 things={things} /></>}
     </div>
   );
 }
