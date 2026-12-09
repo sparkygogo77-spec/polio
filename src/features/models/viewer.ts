@@ -601,6 +601,7 @@ export class ModelStage {
   spiderOwn = new Map<object, string>();
   dressSpiders(...a: Parameters<typeof places.dressSpiders>) { return places.dressSpiders.call(this, ...a); }
   placeState(...a: Parameters<typeof places.placeState>) { return places.placeState.call(this, ...a); }
+  setClearWater(on: boolean) { places.setClearWater.call(this, on); }
 
   /** J (2 Dec: "generate as big of an area as i need"): chunks out from the middle (1 = 96 blocks across … 12 = 800). */
   worldSize(): number | null { return this.gen?.radius ?? null; }

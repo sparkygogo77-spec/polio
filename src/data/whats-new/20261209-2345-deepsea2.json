@@ -1,0 +1,16 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T23:45:00Z",
+  "added": [
+    {
+      "words": "A deep dark sea for the giant mobs, in four takes from the best deep-sea mods: an abyssal trench (Alex's Caves, Deeper Oceans, the Deep Dark's sculk), a magma floor for the kraken (FDSE), a glowing garden (Ocean Overhaul) and a ship and whale graveyard (Aquamirae); about 110 blocks deep",
+      "where": "body",
+      "in": "Sandbox → Load place → Deep dark sea"
+    },
+    {
+      "words": "Under water it gets darker the deeper you go, to near black about 70 blocks down, and magma, lava, sea lanterns, froglights and sea pickles glow in the dark",
+      "where": "body",
+      "in": "Sandbox → any sea"
+    }
+  ]
+}
