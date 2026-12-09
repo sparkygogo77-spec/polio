@@ -143,6 +143,39 @@ export function playingAt(queue: readonly QItem[], t: number): { index: number; 
 }
 
 /**
+ * 🎞 ANIMMAP2 (Play on the model): where the 3D take stands at queue time `t`. `clip` null: this item has no recorded
+ * take (a webshooter state, a mob clip), so the model holds still while the flat stage plays it. `tt` is seconds into
+ * the take (from its window's start, looping inside the window when the item lasts longer than it).
+ */
+export function labAt(queue: readonly QItem[], t: number, durations: Readonly<Record<string, number>> = {}): { index: number; clip: ClipRef | null; tt: number } | null {
+  const p = playingAt(queue, t);
+  if (p.index < 0) return null;
+  const q = queue[p.index]!;
+  if (!q.clip) return { index: p.index, clip: null, tt: 0 };
+  const from = q.clip.from ?? 0;
+  const end = q.clip.to ?? durations[`${q.clip.file}/${q.clip.take}`] ?? from + q.seconds;
+  return { index: p.index, clip: q.clip, tt: from + (p.into % Math.max(0.1, end - from)) };
+}
+
+/**
+ * 🎞 ANIMMAP2 (drag a line): J draws a line from a step to another animation, or to one of its steps. A drawn line is
+ * "follows directly" and never guessed; drawn again onto the same pair it is taken back (the file's own links stay).
+ * Lines inside one animation are not relations between animations: refused (null).
+ */
+export function drawLink(map: AnimMap, added: readonly Link[], from: string, to: string): Link[] | null {
+  const a = findNode(map, from), b = findNode(map, to);
+  if (!a || !b || a.anim.id === b.anim.id) return null;
+  const k = linkKey({ from, to });
+  if (added.some((l) => linkKey(l) === k)) return added.filter((l) => linkKey(l) !== k);
+  return [...added, { from, to, type: "follows" }];
+}
+/** The file's links (and guesses), then J's drawn ones (a drawn line over a file's link replaces it), then his presses. */
+export function allLinks(map: AnimMap, added: readonly Link[], overrides: Readonly<Record<string, Relation>>): Link[] {
+  const drawn = new Set(added.map(linkKey));
+  return withOverrides([...guessLinks(map).filter((l) => !drawn.has(linkKey(l))), ...added], overrides);
+}
+
+/**
  * Where a relation is not written down, guess it from the names (shared stem → variant of; enter/leave of the same
  * anim → follows directly). Every guessed link carries `guessed: true` so the map draws it as a guess J can correct.
  */

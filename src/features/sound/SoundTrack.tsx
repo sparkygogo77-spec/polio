@@ -14,6 +14,7 @@ import type { QItem } from "@/features/animmap/mapRules";
 import { dragTick, editMark, shortName, swapList, trackMarks, type Edits, type Mark, type MarkEdit, type Queued } from "./soundmap.ts";
 import { presetOf } from "./presets";
 import { playSound } from "./player";
+import { familyOf, standIn, suggested } from "@/features/animmap/standIns";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)", RED = "#ff6b7a";
 const SANS = "Inter, system-ui, sans-serif";
@@ -41,10 +42,14 @@ export function queuedOf(q: QItem): Queued {
 type Win = Window & { __soundmapPlays?: { id: string; sound?: string; at: number }[]; webkitAudioContext?: typeof AudioContext };
 let ctx: AudioContext | null = null;
 function hear(m: Mark) {
-  if (typeof window === "undefined" || m.muted || m.missing || !m.sound) return;
-  ((window as Win).__soundmapPlays ??= []).push({ id: m.id, sound: m.sound, at: performance.now() });
-  const preset = m.sound.startsWith("studio:") ? presetOf(m.sound.slice(7)) : undefined;
+  if (typeof window === "undefined" || m.muted) return;
+  /* 🎞 ANIMMAP2: a missing step plays its suggestion softly (heard as it would be); a game sound its own stand-in. */
+  const sound = m.missing ? suggested(m.suggest) : m.sound;
+  if (!sound) return;
+  ((window as Win).__soundmapPlays ??= []).push({ id: m.id, sound, at: performance.now(), ...(m.missing ? { suggested: true } : {}), family: familyOf(sound) } as { id: string; sound?: string; at: number });
+  const preset = sound.startsWith("studio:") ? presetOf(sound.slice(7)) : undefined;
   if (preset) { try { playSound(preset); } catch { /* no audio */ } return; }
+  if (sound.startsWith("minecraft:")) { try { playSound(standIn(sound, m.pitch, (m.missing ? 0.4 : 1) * m.volume)); } catch { /* no audio */ } return; }
   try {
     const W = window as Win;
     ctx ??= new (window.AudioContext ?? W.webkitAudioContext!)();
