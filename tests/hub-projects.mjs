@@ -13,10 +13,10 @@ const { check, done } = checker();
 const { myProjects, NEW_OPTIONS, OWN_INTERFACES, PROJECT_TAKES, modLibrary, MOD_SECTIONS, statesOf, sceneOf, questionsFor, clipWords, clipState, simFor } = await import("../src/features/hub/hubData.ts");
 const colour = (id) => `#${id.length.toString(16).padStart(6, "0")}`;
 
-/* 1. Helper off: Lanterns still shows, then the sites newest first, then the three interfaces. */
+/* 1. Helper off: no mod (🔌 HELPERPROJ, 9 Dec: Lanterns loads only through the Helper), the sites newest first, then the three interfaces. */
 const off = myProjects(null, [{ id: "a", name: "Old site", updatedAt: 1 }, { id: "b", name: "New site", updatedAt: 9 }], colour);
-check("1. Lanterns shows with the Helper off, first", off[0]?.id === "mod:lanterns" && off[0].name === "Lanterns", off.map((p) => p.id).join(", "));
-check("2. Each website is a project, newest first", off[1]?.id === "site:b" && off[2]?.id === "site:a", off.map((p) => p.id).join(", "));
+check("1. No mod shows with the Helper off", !off.some((p) => p.what === "Mod"), off.map((p) => p.id).join(", "));
+check("2. Each website is a project, newest first", off[0]?.id === "site:b" && off[1]?.id === "site:a", off.map((p) => p.id).join(", "));
 check("3. Builder, Console helper and Helper tray icon are projects", ["ui:builder", "ui:console", "ui:tray"].every((id) => off.some((p) => p.id === id)) && OWN_INTERFACES.length === 3);
 
 /* 2. Helper on: its mods (Lanterns with its model count). */
