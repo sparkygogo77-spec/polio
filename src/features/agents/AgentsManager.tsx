@@ -102,7 +102,7 @@ import {
   coordName,
 } from "./manager";
 import { cubesOf, rimLook, stepsOf } from "./manager";
-import { chatColours, iconOf, tint } from "./chatLook";
+import { chatColours, iconOf } from "./chatLook";
 import { allRounds, askChips, roundsByChat } from "./askRow";
 import { QuestionStack, type QBox } from "./panel/QuestionStack";
 import { backdropColour, useBackdrop } from "@/core/ui-state/backdrop";
@@ -375,15 +375,18 @@ function DeleteButton({ id, what, onDelete }: { id: string; what: string; onDele
  */
 function Emoji({ e, size, tone }: { e: string; size: number; tone?: string | null }) {
   if (!e) return null;
-  return <span data-manager-emoji="" data-chat-tone={tone ?? ""} aria-hidden className="inline-flex shrink-0 items-center justify-center" style={{ fontSize: size + 2, lineHeight: 1, padding: "2px 3px", borderRadius: 6, background: tone ? tint(tone, 0.3) : "transparent", boxShadow: tone ? `0 0 0 1px ${tone}` : "none", textShadow: "none", verticalAlign: "middle" }}>{iconOf(e)}</span>;
+  return <span data-manager-emoji="" data-chat-tone={tone ?? ""} aria-hidden className="inline-flex shrink-0 items-center justify-center" style={{ fontSize: size + 2, lineHeight: 1, padding: "2px 1px", textShadow: "none", verticalAlign: "middle" }}>{iconOf(e)}</span>;
 }
 /** "🎛️ STAGE · Console stage", the emoji on its chip. */
-function NameLabel({ x, size, href }: { x: LaneChat; size: number; href?: string | null }) {
+function NameLabel({ x, size, href, ink }: { x: LaneChat; size: number; href?: string | null; ink?: string }) {
   const p = labelParts(x);
   const tone = useChatColour(x);
+  /* 🟡 GOLDTEXT (J, 8 Dec 21:09: "remove the color for each chat and instead make the font thicker and color matched
+     instead of the indicator"): no colour chip or pane fill; the name itself wears the chat's colour, heavier. */
+  const words = <span data-manager-name-words="" data-chat-tone={tone ?? ""} style={{ color: ink ?? tone ?? undefined, fontWeight: 800 }}>{p.words}</span>;
   /* 💠 POLISH2 (16:42, mark 8): the chat's own icon opens it in the desktop app; there is no separate "Open" link. */
-  if (href) return <><a data-manager-open-chat="" href={href} title="Open this chat in the desktop app" aria-label={`Open ${x.name} in the desktop app`} onClick={(e) => e.stopPropagation()} style={{ textDecoration: "none", cursor: "pointer" }}><Emoji e={p.emoji || (x.emoji ?? "").trim() || "💬"} size={size} tone={tone} /></a>{" "}{p.words}</>;
-  return <>{p.emoji ? <><Emoji e={p.emoji} size={size} tone={tone} />{" "}</> : null}{p.words}</>;
+  if (href) return <><a data-manager-open-chat="" href={href} title="Open this chat in the desktop app" aria-label={`Open ${x.name} in the desktop app`} onClick={(e) => e.stopPropagation()} style={{ textDecoration: "none", cursor: "pointer" }}><Emoji e={p.emoji || (x.emoji ?? "").trim() || "💬"} size={size} tone={tone} /></a>{" "}{words}</>;
+  return <>{p.emoji ? <><Emoji e={p.emoji} size={size} tone={tone} />{" "}</> : null}{words}</>;
 }
 /**
  * The cube: everything to look at that is not a question, with a count. 💠 POLISH2 (J's mark 5): a solid cube with
@@ -681,7 +684,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
         className="flex cursor-pointer items-stretch gap-x-2">
         <span data-manager-head-line={full ? "open" : "one"} className={cn("flex min-w-0 flex-1 items-center gap-x-1.5 gap-y-1", full ? "flex-wrap" : "flex-nowrap overflow-hidden")} style={{ minHeight: 20 }}>
           <b data-manager-name="" data-part-look={`head:${chat.id}`} data-manager-product={productNow(chat).code ?? ""} className={cn("min-w-0", !full && "shrink-0 whitespace-nowrap")} style={{ fontSize: 14, color: "#fff", overflowWrap: full ? "anywhere" : undefined, ...headLook }}
-            onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCard({ x: r.left, y: r.bottom + 4 }); }} onMouseLeave={() => setCard(null)}><NameLabel x={productNow(chat, priv)} size={14} href={link} /><KitBadge kit={chat.kit} />
+            onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCard({ x: r.left, y: r.bottom + 4 }); }} onMouseLeave={() => setCard(null)}><NameLabel x={productNow(chat, priv)} size={14} href={link} ink={headLook.color} /><KitBadge kit={chat.kit} />
             {/* 🧾 PRODUCTS (J, 20 Nov): what the chat made before, oldest first, small icons right after its name (on its line); the name on hover. */}
             {productsBefore(chat).map((p, k) => {
               const said = priv ? `${p.emoji} ${p.code.toUpperCase()}`.trim() : [`${p.emoji} ${p.code}`.trim(), p.title].filter(Boolean).join(" · ");
@@ -799,7 +802,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   const tell = { "data-pane-look": looks.pane, "data-manager-pane": chat.id, "data-chat-tone": own ?? colour, "data-state": chat.state, "data-glow": glow, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
   /* 🪟 PANEPOLISH (J, 29 Nov: "these gray panels need to go"): every state has a glowing face; a parked or idle chat is no grey slab. */
-  return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} fill={paneFill(own ?? kitTone, PANE_DEEP)} seed={chat.id} at={at} {...tell} {...point} style={frame}>{rimPrefs.on ? <span aria-hidden style={{ position: "absolute", inset: full ? "-10px -12px" : "-7px -12px", pointerEvents: "none", zIndex: 0 }}><RimLight state={glow} lastSeen={chat.lastSeen} sentAt={chat.sentAt} prefs={rimPrefs} now={now} id={chat.id} /></span> : null}{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
+  return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} fill={paneFill(null, PANE_DEEP)} seed={chat.id} at={at} {...tell} {...point} style={frame}>{rimPrefs.on ? <span aria-hidden style={{ position: "absolute", inset: full ? "-10px -12px" : "-7px -12px", pointerEvents: "none", zIndex: 0 }}><RimLight state={glow} lastSeen={chat.lastSeen} sentAt={chat.sentAt} prefs={rimPrefs} now={now} id={chat.id} /></span> : null}{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
 }
 
 /**
@@ -818,7 +821,7 @@ function AskedBy({ chat, who, children }: { chat?: LaneChat; who: string; childr
     </div>
   );
   const pad = { padding: "8px 8px 9px" };
-  if (chat && face && kind) return <Block kind={kind} turn={face.turn} tone={face.tone} seed={`owner:${chat.id}`} data-manager-owner={chat.id} data-manager-owner-state={chat.state} data-chat-tone={tone ?? ""} className="flex shrink-0 flex-col gap-1 rounded-lg" style={{ ...pad, boxShadow: tone ? `inset 0 0 0 2px ${tone}` : undefined }}>{head}{children}</Block>;
+  if (chat && face && kind) return <Block kind={kind} turn={face.turn} tone={face.tone} seed={`owner:${chat.id}`} data-manager-owner={chat.id} data-manager-owner-state={chat.state} data-chat-tone={tone ?? ""} className="flex shrink-0 flex-col gap-1 rounded-lg" style={pad}>{head}{children}</Block>;
   return <div data-manager-owner={chat?.id ?? ""} data-manager-owner-state={chat?.state ?? ""} className="flex shrink-0 flex-col gap-1 rounded-lg" style={{ ...pad, background: "rgba(0,0,0,.45)", border: "1px solid rgba(255,255,255,.16)", textShadow: EDGE }}>{head}{children}</div>;
 }
 
