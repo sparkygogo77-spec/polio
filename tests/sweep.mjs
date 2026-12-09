@@ -110,7 +110,7 @@ async function partOne() {
     check("the idle chat says \"idle 4 min\" and \"stops in 6 min\"", R.stateWords(run.chats[1]) === "idle 4 min" && R.stopsWords(run.chats[1], Date.now()) === "stops in 6 min", `${R.stateWords(run.chats[1])} · ${R.stopsWords(run.chats[1], Date.now())}`);
     check("and what still runs under it: \"still running: bash.exe ×2, node.exe\"", R.underWords(run.chats[1].running) === "still running: bash.exe ×2, node.exe", R.underWords(run.chats[1].running));
     check("the server: \"Test server · port 3131\", its chat gone", R.serverName(run.servers[0]) === "Test server · port 3131" && R.serverWords(run.servers[0]) === "its chat is gone · on 12 min · stops within a minute", R.serverWords(run.servers[0]));
-    check("an idle chat or a server left behind lights the key", R.worthALook(run) && !R.worthALook({ ...run, chats: [run.chats[0]], servers: [] }));
+    check("an idle chat or a server left behind lights the key", R.worthALook(run) && !R.worthALook({ ...run, chats: [run.chats[0]], servers: [], jobs: [] }));
     check("a chat the board knows wears its badge; another its own name; private, \"a chat\"", R.nameWords(run.chats[0], { emoji: "🧪", code: "ONE", name: "one", colour: "#fff" }, false) === "🧪 ONE" && R.nameWords(run.chats[1], null, false) === "Loose chat" && R.nameWords(run.chats[1], null, true) === "a chat");
     check("one program is \"1 program\"", R.totalWords({ chats: [run.chats[0]], servers: [] }) === "1 program · 339 MB", R.totalWords({ chats: [run.chats[0]], servers: [] }));
 
@@ -147,7 +147,7 @@ async function partOne() {
     const g = await call(helper3.port, "GET", "/lanes/chats", B);
     check("not kept: an old file reads \"rest\" and nothing is started", g.body?.watcher === "rest" && g.body?.stale === true && fake3.started.length === 0, `${g.body?.watcher} ${fake3.started.length}`);
     const run = R.readRunning(g.body);
-    check("the Builder says it quietly and does not light the key for it", run.watcher === "rest" && /no longer runs it/.test(R.watcherWords(run)) && !R.worthALook({ ...run, chats: [], servers: [] }), R.watcherWords(run));
+    check("the Builder says it quietly and does not light the key for it", run.watcher === "rest" && /no longer runs it/.test(R.watcherWords(run)) && !R.worthALook({ ...run, chats: [], servers: [], jobs: [] }), R.watcherWords(run));
   } finally { await helper3.close(); rmSync(rest.dir, { recursive: true, force: true }); }
 
   /* A Helper told to keep it (keep: true): the file gone old, it starts the watch, once. */

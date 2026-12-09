@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import { readRunningNow } from "./RunningOnPc";
-import { mbOfChat } from "./running";
+import { jobName, mbOfChat } from "./running";
 
 /* 🪧 PANESTATUS (J, 7 Dec: "it should update as fast as possible before getting unnecessary"): the numbers come from
    chats-now.json, which Pleo's idle watch writes once a minute; a read every 10 s shows a new minute's number within
@@ -47,6 +47,7 @@ export function useRunParts(chatId: string): RunPart[] {
   const pids = new Set(mine.map((c) => c.pid));
   return [
     ...mine.map((c) => ({ pid: c.pid, what: c.running.length ? `Claude chat · ${c.running.join(", ")}` : `Claude chat · ${c.status || "program"}`, mb: c.mb })),
-    ...latest.servers.filter((s) => s.owner !== null && pids.has(s.owner)).map((s) => ({ pid: s.pid, what: s.port ? `Test server · port ${s.port}` : "Test server", mb: s.mb })),
+    // 🖥 PROCVIEW: every job the chat started (test servers, builds, shells, test browsers), heaviest first
+    ...latest.jobs.filter((j) => j.owner !== null && pids.has(j.owner)).sort((a, b) => b.mb - a.mb).map((j) => ({ pid: j.pid, what: jobName(j, true), mb: j.mb })),
   ];
 }

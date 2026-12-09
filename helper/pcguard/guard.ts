@@ -207,13 +207,29 @@ export class PcGuard {
       owner: j.orphan ? null : j.owner, session: j.session, keep: j.keep, inUse: j.inUse, unusedMin: Math.max(0, Math.floor((now - j.lastUsed) / 60_000)),
       stopsAt: j.managed && !j.keep ? new Date(j.lastUsed + (j.orphan ? this.cfg.orphanMin : this.cfg.serverIdleMin) * 60_000).toISOString() : null,
     }));
+    const jobs = jobRows(this.jobs, byPid, now);
     const file = this.deps.nowFile!;
     try {
       mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file + ".tmp", JSON.stringify({ updated: new Date(now).toISOString(), by: "pcguard", idleLimitMin: this.cfg.serverIdleMin, idleWithWorkLimitMin: this.cfg.serverIdleMin, chats, servers }, null, 1));
+      writeFileSync(file + ".tmp", JSON.stringify({ updated: new Date(now).toISOString(), by: "pcguard", idleLimitMin: this.cfg.serverIdleMin, idleWithWorkLimitMin: this.cfg.serverIdleMin, chats, servers, jobs }, null, 1));
       renameSync(file + ".tmp", file);
     } catch { /* the next look writes again */ }
   }
+}
+
+/**
+ * 🖥 PROCVIEW (J, 9 Dec: "a proper way to implement all of these processes in the builder … assorting terminals to the
+ * chat thats running them so i can stop ones that grow too big"): every job the look found, of every kind (test server,
+ * build, Gradle, test browser, chat shell), for chats-now.json: its chat program's pid, its memory, and the image names
+ * in its tree ("node.exe ×2"), never a path or a command. Pure; exported for the test.
+ */
+export type JobRow = { pid: number; kind: Job["kind"]; port: number | null; mb: number; parts: number; owner: number | null; orphan: boolean; inUse: boolean; ageMin: number; names: string[] };
+export function jobRows(jobs: Job[], byPid: Map<number, Proc>, now: number): JobRow[] {
+  return jobs.map((j) => ({
+    pid: j.pid, kind: j.kind, port: j.port, mb: j.mb, parts: j.pids.length, owner: j.orphan ? null : j.owner, orphan: j.orphan, inUse: j.inUse,
+    ageMin: Math.max(0, Math.floor((now - j.startMs) / 60_000)),
+    names: j.pids.map((p) => byPid.get(p)?.name ?? "").filter((n) => n && !/^conhost\.exe$/i.test(n)).slice(0, 24),
+  }));
 }
 
 /* ------------------------------------------------------------ the real PC */
