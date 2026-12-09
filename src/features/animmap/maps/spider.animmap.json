@@ -1,0 +1,59 @@
+{
+  "id": "spider",
+  "name": "Spider",
+  "project": "lanterns",
+  "kind": "mobs",
+  "source": "The spider's recorded clips (spider_orb.glb, spider_clips.json lengths). Each clip is one step: no begins / ends are recorded apart yet. Step ids are the clip names, so the sound map's rows (and the studio's made sounds) land on them.",
+  "anims": [
+    { "id": "idle", "label": "Idle", "icon": "idle", "universal": true, "chain": [
+      { "id": "spider_idle", "role": "loop", "label": "Idle: legs shift, palps twitch", "seconds": 4 }
+    ] },
+    { "id": "walk", "label": "Walk", "icon": "walk", "universal": true, "chain": [
+      { "id": "spider_walk", "role": "loop", "label": "Walk cycle", "seconds": 6.38 }
+    ] },
+    { "id": "run", "label": "Run", "icon": "run", "universal": true, "chain": [
+      { "id": "spider_run", "role": "loop", "label": "Run cycle", "seconds": 5.5 }
+    ] },
+    { "id": "attack", "label": "Attack", "icon": "attack", "universal": true, "chain": [
+      { "id": "spider-attack", "role": "step", "label": "Bite", "variants": [
+        { "id": "spider_strike", "label": "Strike", "seconds": 0.75 },
+        { "id": "spider_bite_a", "label": "Bite (long)", "seconds": 6.62 },
+        { "id": "spider_bite_b", "label": "Bite (held)", "seconds": 7.75 }
+      ] }
+    ] },
+    { "id": "hurt", "label": "Hurt", "icon": "hurt", "universal": true, "chain": [
+      { "id": "spider_hurt", "role": "step", "label": "Flinch", "seconds": 0.88 }
+    ] },
+    { "id": "death", "label": "Death", "icon": "death", "universal": false, "explain": "Legs curl in and it rolls over.", "chain": [
+      { "id": "spider_death", "role": "step", "label": "Curl up and roll over", "seconds": 2.67 }
+    ] },
+    { "id": "dash", "label": "Dash", "icon": "run", "universal": false, "explain": "A short straight burst, low to the ground.", "chain": [
+      { "id": "spider_dash", "role": "step", "label": "Burst forward", "seconds": 2.17 }
+    ] },
+    { "id": "bound", "label": "Bound", "icon": "bound", "universal": false, "explain": "Leaps in arcs, legs folded in the air.", "chain": [
+      { "id": "spider_bound", "role": "loop", "label": "Leap, land, leap", "seconds": 5.62 }
+    ] },
+    { "id": "pounce", "label": "Pounce", "icon": "slingshot", "universal": false, "explain": "Crouches and springs onto its prey.", "chain": [
+      { "id": "spider_pounce", "role": "step", "label": "Crouch and spring", "seconds": 1.08 }
+    ] },
+    { "id": "drop", "label": "Drop from the ceiling", "icon": "slam", "universal": false, "explain": "A unique rope action: lets itself down on a silk line and lands.", "chain": [
+      { "id": "spider_drop_from_ceiling", "role": "step", "label": "Down the silk line, land", "seconds": 1.96 }
+    ] },
+    { "id": "dragline", "label": "Dragline strike", "icon": "web", "universal": false, "explain": "A unique rope action: shoots a silk line and strikes along it.", "chain": [
+      { "id": "spider_dragline_strike", "role": "step", "label": "Shoot the line, strike", "seconds": 2.42 }
+    ] },
+    { "id": "brood", "label": "Brood burst", "icon": "brood", "universal": false, "explain": "Its back splits and small spiders pour out.", "chain": [
+      { "id": "spider_brood_burst", "role": "step", "label": "Back splits, brood pours out", "seconds": 4 }
+    ] }
+  ],
+  "links": [
+    { "from": "spider_idle", "to": "walk", "type": "can-follow", "guessed": true },
+    { "from": "spider_walk", "to": "run", "type": "can-follow", "guessed": true },
+    { "from": "spider_run", "to": "pounce", "type": "can-follow", "guessed": true },
+    { "from": "spider_pounce", "to": "attack", "type": "follows", "guessed": true },
+    { "from": "spider_run", "to": "dash", "type": "variant", "guessed": true },
+    { "from": "spider_hurt", "to": "death", "type": "can-follow", "guessed": true },
+    { "from": "spider_drop_from_ceiling", "to": "attack", "type": "can-follow", "guessed": true },
+    { "from": "spider_death", "to": "idle", "type": "never", "guessed": true }
+  ]
+}

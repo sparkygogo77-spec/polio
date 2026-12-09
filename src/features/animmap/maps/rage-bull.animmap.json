@@ -1,0 +1,21 @@
+{
+  "id": "rage-bull",
+  "name": "Rage Bull",
+  "project": "lanterns",
+  "kind": "rings",
+  "source": "The Red ring's Rage Bull (RageBull.java, rage_bull.bbmodel). Every step plays the bull's own model, small; the seconds are J's game values (blast_charge, rage_bull_run, RageBull.FADE) and the broken-block count is the Construct Lab's loop.",
+  "anims": [
+    { "id": "ram", "label": "Ram", "icon": "ram", "universal": false, "explain": "Charged on the Red ring: it forms ahead of you, charges through the hillside carving a tunnel, then stands and fades.", "chain": [
+      { "id": "bull-form", "role": "enter", "label": "Forms ahead of you (the charge)", "seconds": 0.5, "model": "rage_bull" },
+      { "id": "bull-run", "role": "loop", "label": "Charges through the hill", "seconds": 10, "model": "rage_bull" },
+      { "id": "bull-fade", "role": "leave", "label": "Stands and fades", "seconds": 1, "model": "rage_bull" }
+    ] },
+    { "id": "trample", "label": "Trample", "icon": "attack", "universal": true, "explain": "A mob in its way: 14 damage, flung forward and up, hit again after 10 ticks.", "chain": [
+      { "id": "bull-trample", "role": "step", "label": "Tramples and flings", "seconds": 0.5, "model": "rage_bull" }
+    ] }
+  ],
+  "links": [
+    { "from": "bull-run", "to": "trample", "type": "can-follow" },
+    { "from": "bull-trample", "to": "bull-run", "type": "follows", "guessed": true }
+  ]
+}

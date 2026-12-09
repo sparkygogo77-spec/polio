@@ -34,7 +34,8 @@ try {
   const firstOwn = orbs.findIndex((o) => !o.u);
   check("1. Top row: one orb per animation, universal ones first", orbs.length === 6 && firstOwn === 4 && orbs.slice(firstOwn).every((o) => !o.u), orbs.map((o) => o.id).join(","));
   check("2. The ring's own (charging) is picked with its explanation", (await page.textContent("[data-animmap-picked]"))?.includes("drinks the lantern's light") ?? false);
-  const steps = await page.$$eval("[data-animmap-chain] [data-animmap-step]", (els) => els.map((e) => e.getAttribute("data-role")));
+  /* 🐂 BULLMAP: the map is one column with every chain in it; the picked one's chain */
+  const steps = await page.$$eval("[data-animmap-chain='charge'] [data-animmap-step]", (els) => els.map((e) => e.getAttribute("data-role")));
   const before = await page.getAttribute("[data-animmap-step='charge-loop']", "data-variant");
   await page.click("[data-animmap-cycle='charge-loop:1']");
   const after = await page.getAttribute("[data-animmap-step='charge-loop']", "data-variant");
