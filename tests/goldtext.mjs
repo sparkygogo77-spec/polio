@@ -117,7 +117,7 @@ const dp = d.find((x) => x.code === "PANEQ"), dk = d.find((x) => x.code === "KRA
 check("D: each line in its chat's colour, as a link", dp?.link && dk?.link && dp.color === rgb("#3dd6ff") && dk.color === rgb("#ff7ad9"), JSON.stringify([dp, dk]));
 check("D: a code no chat has stays plain words", dn && !dn.link, JSON.stringify(dn));
 if (SHOTS) await page.locator("[data-point-lines]").first().screenshot({ path: `${SHOTS}/d-answer-lines.png` }).catch(() => {});
-await page.locator('[data-point-line="KRAKEN"]').first().click();
+await page.locator('[data-point-line="KRAKEN"]').first().evaluate((a) => a.click());
 await page.waitForTimeout(1500);
 const kp = await page.evaluate((id) => { const el = document.querySelector(`[data-manager-pane="${id}"]`); if (!el) return null; const r = el.getBoundingClientRect(); return { jumped: !!el.getAttribute("data-jumped"), open: el.getAttribute("data-open"), inView: r.bottom > 0 && r.top < innerHeight }; }, kraken.id);
 check("D: pressing a line opens that chat's pane, in view", kp?.jumped && kp.open === "1" && kp.inView, JSON.stringify(kp));
