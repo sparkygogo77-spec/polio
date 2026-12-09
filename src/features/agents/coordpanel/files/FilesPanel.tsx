@@ -16,7 +16,7 @@ import * as React from "react";
 import { ArrowLeft, Box, Download, FolderOpen, PictureInPicture2, RefreshCw, X } from "lucide-react";
 import { setCycle, type CycleItem } from "@/features/models/CycleBar";
 import { useBuilds, type Project } from "@/features/builds/store";
-import { ACTIONS, actionOf, ageOf, blendUrl, buildWords, countWords, modelUrl, MODEL_DRAG, previewUrl, shelvesOf, sizeWords, sortModels, SORTS, type SortBy, type TypeFilter, projectFolders, usePreview, usePreviewsOld, type ModelItem, readModelList, useModelFolders, type Folder, type ModelFile } from "./data";
+import { ACTIONS, actionOf, ageOf, blendUrl, buildWords, countWords, modelUrl, MODEL_DRAG, previewUrl, shelvesOf, sizeWords, sortModels, SORTS, type SortBy, type TypeFilter, projectFolders, usePreview, usePreviewsOld, type ModelItem, readModelList, useModelFolders, type Folder, type ModelFile, type ModelList } from "./data";
 import { closeFiles, goInto, goTop, goUp, useFiles } from "./store";
 import { useFloatModels } from "@/features/models/float/store";
 import { cancelCompare, compareWith, startCompare, useCompare } from "@/features/models/split/compare";
@@ -58,6 +58,31 @@ function openModel(m: ModelFile, url: string, tag: Tag = {}) {
   if (f) { toWorkspace(); f.add([{ name: m.name, url, ...tag }]); return "board"; }
   openWorkspaceModel({ name: m.name, url: url });
   return "page";
+}
+
+/**
+ * 📦 GITSHELF (J, 9 Dec): the GitHub shelf's state in one line (where it is from, or why it couldn't be reached), and in
+ * the shelf, one line per uploaded folder that is missing something, so J knows what to tell Gemini.
+ */
+function ShelfLines({ project, list, state }: { project: Folder | null; list: ModelList | null; state: string }) {
+  const shelf = list?.shelf;
+  if (!shelf) return null;
+  const inShelf = project?.kind === "models" && project.id === "models:shelf";
+  if (project && !inShelf) return null;
+  const from = shelf.url.replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "");
+  const problems = inShelf && project?.kind === "models" ? project.problems ?? [] : [];
+  return (
+    <div data-cpanel-files-shelf={shelf.error ? "error" : shelf.there ? "ok" : "none"} style={{ padding: "6px 10px 0", fontSize: 11.5, color: SOFT }}>
+      {shelf.error ? <p data-cpanel-files-shelf-error="" className="m-0" style={{ color: "#ffb4a8" }}>GitHub shelf ({from}): {shelf.error}</p>
+        : inShelf ? <p className="m-0">From GitHub: <b style={{ color: "#fff" }}>{from}</b>{shelf.head ? <> · {shelf.head}</> : null}{state === "reading" ? " · getting what's new…" : " · ↻ gets what's new"}</p>
+        : null}
+      {problems.length ? (
+        <ul data-cpanel-files-shelf-problems={problems.length} className="m-0" style={{ padding: "4px 0 0 16px", display: "grid", gap: 2 }}>
+          {problems.map((p) => <li key={p.folder} data-cpanel-files-shelf-problem={p.folder}><b style={{ color: "#ffcf3a" }}>{p.folder}</b>: {p.says.join("; ")}</li>)}
+        </ul>
+      ) : null}
+    </div>
+  );
 }
 
 export function FilesPanel({ tone }: { tone: string }) {
@@ -114,7 +139,7 @@ export function FilesPanel({ tone }: { tone: string }) {
       <header className="flex shrink-0 items-center gap-2" style={{ padding: "8px 10px", borderBottom: `1px solid ${tone}44` }}>
         {at.length ? <button type="button" data-cpanel-files-up="" aria-label="Back" title="Back one folder" style={iconBtn} onClick={() => goUp()}><ArrowLeft style={{ width: 14, height: 14 }} /></button> : <FolderOpen style={{ width: 16, height: 16, color: tone }} />}
         <b data-cpanel-files-title="" className="min-w-0 flex-1 truncate" style={{ fontSize: 14, color: project?.colour ?? "#fff" }} title={crumbs.join(" › ") || "Projects"}>{title}</b>
-        {project?.kind === "models" || !at.length ? <button type="button" data-cpanel-files-refresh="" aria-label="Read the folders again" title="Read the folders again" style={iconBtn} onClick={() => void readModelList(true)}><RefreshCw style={{ width: 13, height: 13 }} /></button> : null}
+        {project?.kind === "models" || !at.length ? <button type="button" data-cpanel-files-refresh="" aria-label="Read the folders again" title="Read the folders again, and get what's new on the GitHub shelf" style={iconBtn} onClick={() => void readModelList(true, true)}><RefreshCw style={{ width: 13, height: 13 }} /></button> : null}
         <button type="button" data-cpanel-files-close="" aria-label="Close files" title="Close: the chats come back" style={iconBtn} onClick={closeFiles}><X style={{ width: 14, height: 14 }} /></button>
       </header>
       {said ? <p data-cpanel-files-said="" role="status" className="m-0 shrink-0" style={{ padding: "5px 10px", fontSize: 11.5, color: "#b8f5c8" }}>{said}</p> : null}
@@ -122,6 +147,7 @@ export function FilesPanel({ tone }: { tone: string }) {
       <div data-cpanel-files-scroll="" className="min-h-0 flex-1 overflow-y-auto">
       {/* 💬 QHUB6 item 5: the takes by chat and round first, the round J is in marked. */}
       {!project ? <RoundFiles onSaid={setSaid} /> : null}
+      <ShelfLines project={project} list={list} state={state} />
       {project?.kind === "models" && noPictures ? <p data-cpanel-files-nopictures="" className="m-0" style={{ padding: "8px 10px 0", fontSize: 11.5, color: SOFT }}>Update Polio Helper for pictures: double-click <b style={{ color: "#fff" }}>Update Polio Helper</b> on your desktop.</p> : null}
       <div data-cpanel-files-grid="" style={{ padding: 10, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridAutoRows: "max-content", gap: 8, alignContent: "start" }}>
         {!project ? (

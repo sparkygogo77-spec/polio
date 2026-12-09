@@ -1,0 +1,23 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T21:00:00Z",
+  "added": [
+    {
+      "words": "GitHub shelf: creature folders uploaded to your models repo (even dragged onto GitHub's Upload files page) show up in Files beside Lanterns, open with their card and play every clip; ↻ gets what's new, and the Helper gets it once when it starts",
+      "where": "[data-cpanel-files-refresh]",
+      "in": "Builder → C-Panel → Files → GitHub shelf",
+      "open": [
+        "agents"
+      ]
+    },
+    {
+      "words": "The shelf says what an uploaded folder is missing, one line each: no animations, no idle, walk, attack, hurt or death clip, no card, no poses, wrong units (made in centimetres), the wrong fps",
+      "where": "[data-cpanel-files-shelf]",
+      "in": "Builder → C-Panel → Files → GitHub shelf",
+      "open": [
+        "agents"
+      ]
+    }
+  ],
+  "removed": []
+}

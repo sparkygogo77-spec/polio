@@ -108,7 +108,8 @@ import { readKitsFor } from "./kits.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
 import { saveTake, TAKE_MAX } from "./takes.ts";
-import { convert, etagMatches, findBlender, listProjects, madeGlbOf, modelAt, modelEtag, modelFoldersFile, previewOf, readModelProjects } from "./projects.ts";
+import { convert, etagMatches, findBlender, listProjects, madeGlbOf, modelAt, modelEtag, modelFoldersFile, previewOf, readModelProjects, shelfConfigFor, withShelf } from "./projects.ts";
+import { pullShelf, shelfOnStart, shelfState } from "./gitshelf.ts";
 import { connectRepo, downloadOf, forgetRepo, listLinks, pullRepo, reposFileFor } from "./repos.ts";
 import type { PcGuard } from "../pcguard/guard.ts";
 
@@ -170,7 +171,7 @@ export async function startHelperServer(opts: {
   /** This install taking itself off the PC; without it (a helper run from a work folder) /remove says so. */
   remove?: SelfRemover;
   /** 📁 CPFILES: a test's stand-ins: the home Lanterns is looked for under, Blender (null = none), the cache, the run. */
-  modelHome?: string; blender?: string | null; modelCache?: string; blenderRun?: Parameters<typeof convert>[2]["run"];
+  modelHome?: string; blender?: string | null; modelCache?: string; blenderRun?: Parameters<typeof convert>[2]["run"]; /** 📦 GITSHELF: Git for the models repo (tests: a stand-in). */ shelfGit?: import("./repos.ts").Git;
   /** 📱 PHONE 2: J's phone on this PC's Tailscale address (phone.ts); the Builder sees and switches it here. */
   phone?: PhoneLink;
   /** 📡 FEEDIN: the laptop snapshot's state (feedSnapshot.ts), read by the Builder's Feed on GET /feed/status. */
@@ -469,10 +470,13 @@ export async function startHelperServer(opts: {
       /* 📁 CPFILES: J's model folders (Lanterns), read-only, and a .blend opened through Blender in the background (projects.ts). */
       if (path === "/projects/models" || path === "/projects/model" || path === "/projects/blend" || path === "/projects/preview") {
         if (method !== "GET") return send(res, 405, { ok: false, error: "GET" }, cors);
-        const list = readModelProjects(opts.lanes ? modelFoldersFile(opts.lanes.file) : null, opts.modelHome);
-        const blender = opts.blender === undefined ? findBlender() : opts.blender;
-        if (path === "/projects/models") return send(res, 200, listProjects(list, blender), cors);
         const q = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams;
+        /* 📦 GITSHELF: the models repo, brought up to date on Refresh (?refresh=1) and once after the Helper starts (gitshelf.ts). */
+        const shelf = shelfConfigFor(opts.lanes?.file ?? null, opts.modelHome);
+        if (path === "/projects/models") { if (q.get("refresh")) await pullShelf(shelf, opts.shelfGit); else shelfOnStart(shelf, opts.shelfGit); }
+        const list = withShelf(readModelProjects(opts.lanes ? modelFoldersFile(opts.lanes.file) : null, opts.modelHome), shelf);
+        const blender = opts.blender === undefined ? findBlender() : opts.blender;
+        if (path === "/projects/models") return send(res, 200, { ...listProjects(list, blender), shelf: shelfState(shelf) }, cors);
         const at = modelAt(list, q.get("project"), q.get("path"));
         if (!at) return send(res, 404, { ok: false, error: "no such model in that project" }, cors);
         if (path === "/projects/preview") {
