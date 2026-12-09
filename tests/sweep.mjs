@@ -233,22 +233,20 @@ async function partTwo(BASE) {
     check("the total at the top: \"3 programs · 1.1 GB\"", (await list.locator("[data-running-total]").textContent()) === "3 programs · 1.1 GB", await list.locator("[data-running-total]").textContent());
     const busy = list.locator(`[data-running-pid="${BUSY}"]`), idle = list.locator(`[data-running-pid="${IDLE}"]`), server = list.locator(`[data-running-pid="${SERVER}"]`);
     check("the busy chat wears its badge from the lanes board, in a colour", (await busy.locator("[data-running-name]").textContent()) === "🧪 ONE" && !!(await busy.locator("[data-running-colour]").getAttribute("data-running-colour")), await busy.locator("[data-running-name]").textContent());
-    check("it says \"busy\" and its memory", (await busy.locator("[data-running-state]").textContent()) === "busy" && (await busy.locator("[data-running-mem]").textContent()) === "339 MB");
+    check("it says \"working now\" (🛑 RUNSTOP) and its memory", (await busy.locator("[data-running-state]").textContent()) === "working now" && (await busy.locator("[data-running-mem]").textContent()) === "339 MB");
     check("the idle chat has its own name, \"idle 4 min\", \"stops in 6 min\"", (await idle.locator("[data-running-name]").textContent()) === "Loose chat" && (await idle.locator("[data-running-state]").textContent()) === "idle 4 min" && (await idle.locator("[data-running-stops]").textContent()) === "stops in 6 min", `${await idle.locator("[data-running-state]").textContent()} · ${await idle.locator("[data-running-stops]").textContent().catch(() => "")}`);
     check("and what still runs under it", (await idle.locator("[data-running-under]").textContent()) === "still running: bash.exe ×2, node.exe");
     check("the server row: its port, its chat gone", (await server.locator("[data-running-name]").textContent()) === "Test server · port 3131" && (await server.locator("[data-running-state]").textContent())?.startsWith("its chat is gone"), await server.locator("[data-running-state]").textContent());
     check("the foot says what stops them", (await list.locator("[data-running-watch]").textContent())?.startsWith("An idle program stops after 10 min"));
 
-    /* Stop: the idle chat at once; the busy one asks once more. */
+    /* 🛑 RUNSTOP (J, 9 Dec): Stop on an idle chat is one press and the row goes at once; a busy chat's Stop is greyed. */
     await idle.locator("[data-running-stop]").click();
-    await page.waitForFunction((p) => !!document.querySelector(`[data-running-said="${p}"]`), IDLE, { timeout: 10_000 }).catch(() => {});
+    check("Stop on the idle chat: its row goes at once", (await list.locator(`[data-running-pid="${IDLE}"]`).count()) === 0);
+    await new Promise((r) => setTimeout(r, 500));
     check("Stop on the idle chat sends its pid, and only that", JSON.stringify(fake.stopped) === JSON.stringify([IDLE]), JSON.stringify(fake.stopped));
-    check("the row says \"stopped\"", (await idle.locator("[data-running-said]").textContent().catch(() => "")) === "stopped");
-    await busy.locator("[data-running-stop]").click();
-    check("Stop on a busy chat asks once more first", (await busy.locator("[data-running-stop]").getAttribute("data-armed")) === "1" && !fake.stopped.includes(BUSY));
-    await busy.locator("[data-running-stop]").click();
-    await page.waitForFunction((p) => !!document.querySelector(`[data-running-said="${p}"]`), BUSY, { timeout: 10_000 }).catch(() => {});
-    check("the second press sends the busy chat's pid", fake.stopped.at(-1) === BUSY && fake.stopped.length === 2, JSON.stringify(fake.stopped));
+    check("a busy chat's Stop is greyed, saying why", (await busy.locator("[data-running-stop]").isDisabled()) && (await busy.locator("[data-running-kept-words]").textContent()) === "working: stop it from its chat");
+    await busy.locator("[data-running-stop]").click({ force: true }).catch(() => {});
+    check("and pressing it sends nothing", !fake.stopped.includes(BUSY), JSON.stringify(fake.stopped));
     await box.locator("[data-running-key]").click();
     check("a second press on the key shuts the list", (await page.locator("[data-running-list]").count()) === 0);
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));

@@ -101,7 +101,7 @@ import { readScenes, saveScene, SCENE_MAX_BODY } from "./scenes.ts";
 import { handlePack } from "../pack/route.ts";
 import { benchRoute } from "./bench.ts";
 import { limitsFileFor, readLimits, setChatSlots } from "./limits.ts";
-import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
+import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, freshen, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
 import type { Pairing } from "./pairing.ts";
 import { readWatch, watchDirsFor } from "./watch.ts";
 import { readKitsFor } from "./kits.ts";
@@ -161,7 +161,7 @@ export async function startHelperServer(opts: {
   /** 🧹 SWEEP: `keep` has this Helper look every minute that the idle watch is running (main.ts sets it); the rest are a test's stand-ins. */
   chats?: { keep?: boolean; start?: Starter; stopper?: StopDeps };
   /** 🛡 PCGUARD: the Helper's own stopper and heavy-job line (helper/pcguard); /lanes/chats says it is on, /guard/* asks it. */
-  guard?: Pick<PcGuard, "check" | "view" | "queue"> & Partial<Pick<PcGuard, "load">>;
+  guard?: Pick<PcGuard, "check" | "view" | "queue"> & Partial<Pick<PcGuard, "load" | "liveChats" | "forget">>;
   /** The PC reader behind "Everything Claude is doing" (helper/pc/watch.ts); without it /api/pc/* says so. */
   pc?: PcReader;
   /** Which Helper this is (helper/install/version.ts); GET /health says it, so an old one shows. */
@@ -337,12 +337,14 @@ export async function startHelperServer(opts: {
         const stop = path.endsWith("/stop");
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": stop ? "POST" : "GET", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
         if (!opts.lanes || !keeper) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
-        if (!stop && method === "GET" && opts.guard) return send(res, 200, { ...readChatsNow(chatsNowFileFor(opts.lanes.file), opts.guard.check()), guard: opts.guard.view() }, cors);
+        // 🛑 RUNSTOP: with the guard, each chat's state is read now and a chat J just stopped is gone at once
+        const listNow = () => { const base = readChatsNow(chatsNowFileFor(opts.lanes!.file), opts.guard!.check()); return opts.guard!.liveChats ? freshen(base, opts.guard!.liveChats()) : base; };
+        if (!stop && method === "GET" && opts.guard) return send(res, 200, { ...listNow(), guard: opts.guard.view() }, cors);
         if (!stop && method === "GET") return send(res, 200, readChatsNow(chatsNowFileFor(opts.lanes.file), opts.chats?.keep ? keeper.check() : keeper.look()), cors);
         if (stop && method === "POST") {
           let sb: unknown;
           try { sb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
-          const r = await stopProgram(opts.lanes.file, sb, opts.chats?.stopper);
+          const r = await stopProgram(opts.lanes.file, sb, opts.chats?.stopper, opts.guard?.liveChats ? listNow() : undefined, opts.guard?.forget ? (pid) => opts.guard!.forget!(pid) : undefined);
           return send(res, r.ok ? 200 : r.status, r, cors);
         }
         return send(res, 405, { ok: false, error: stop ? "POST" : "GET" }, cors);

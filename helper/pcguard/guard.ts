@@ -71,6 +71,8 @@ export class PcGuard {
   private readonly stopped: { at: string; why: string }[] = [];
   /** The chat programs the last look saw (pids), so a live read knows a pid is still that chat. */
   private chatPids = new Set<number>();
+  /** 🛑 RUNSTOP: pids J stopped since the last look: off the list at once, not at the next look. */
+  private handStopped = new Set<number>();
   private readonly live: LiveLoad | null;
   lastLook = 0;
   readonly queue: HeavyQueue;
@@ -95,6 +97,12 @@ export class PcGuard {
 
   /** 📈 TOKENRISE2: each chat program (sessions read now) with the jobs the last look saw it own. */
   trees(): ChatTree[] { return chatTrees(this.deps.sessions(), this.jobs, this.chatPids); }
+  /** 🛑 RUNSTOP: every chat's status file read now, the chat pids the last look saw alive (null before one), and the pids J just stopped. */
+  liveChats(): { sessions: Session[]; alive: Set<number> | null; gone: Set<number> } {
+    return { sessions: this.deps.sessions(), alive: this.lastLook ? new Set(this.chatPids) : null, gone: new Set(this.handStopped) };
+  }
+  /** 🛑 RUNSTOP: J stopped this pid (POST /lanes/chats/stop): gone from the list and the jobs now. */
+  forget(pid: number) { this.handStopped.add(pid); this.chatPids.delete(pid); this.jobs = this.jobs.filter((j) => j.pid !== pid && !j.up.includes(pid)); }
   /** 📈 TOKENRISE2: each chat's memory and CPU now (GET /lanes/load); read-only, shared for 2 s. */
   load(): Promise<LoadView> {
     return this.live ? this.live.read() : Promise.resolve({ ok: false as const, at: this.deps.clock(), error: "this Helper cannot read programs live" });
@@ -125,6 +133,9 @@ export class PcGuard {
       if (d.paused !== this.memo.paused) this.deps.log(d.paused ? `PAUSE heavy starts: ${this.free.freeMb} MB free, floor ${floor} MB` : `RESUME heavy starts: ${this.free.freeMb} MB free`);
       this.memo = d.memo;
       this.chatPids = new Set(read.procs.filter(isChatProgram).map((p) => p.pid));
+      // a pid J stopped stays off the list until a look no longer sees it (a look begun before the stop still did)
+      for (const pid of this.handStopped) if (!read.procs.some((p) => p.pid === pid)) this.handStopped.delete(pid);
+      for (const pid of this.handStopped) this.chatPids.delete(pid);
       const byPid = new Map(read.procs.map((p) => [p.pid, p]));
       for (const s of d.stops) {
         const job = d.jobs.find((j) => j.key === s.key)!;
