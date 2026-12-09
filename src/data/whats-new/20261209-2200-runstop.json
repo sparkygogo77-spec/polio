@@ -1,0 +1,18 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T22:00:00Z",
+  "added": [
+    {
+      "words": "Running on this PC puts working chats first and idle ones at the bottom (finished ones last), most recent first, and each chat's state is read live (run Update Polio Helper once)",
+      "where": "[data-running-list]",
+      "in": "Builder → Agents → the running-programs key",
+      "open": ["agents"]
+    },
+    {
+      "words": "Stop all idle at the top of Running on this PC says what it frees; Stop is one press and the row goes at once. Working chats and coordinators keep a greyed Stop: stop those from their own chat",
+      "where": "[data-running-stop-all]",
+      "in": "Builder → Agents → the running-programs key, its top",
+      "open": ["agents"]
+    }
+  ]
+}
