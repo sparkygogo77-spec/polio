@@ -20,13 +20,16 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { checkShelf, readShelfConfig, shelfFileFor, shelfProject, type ShelfConfig, type ShelfProblem, type ShelfState } from "./gitshelf.ts";
 
 export interface ModelProject { id: string; name: string; root: string; skip?: string[] }
 /** 🏮 MODELBOARD 2: what a model holds, read off its .glb (a .blend: the .glb Blender made of it, once there is one). */
 export interface ModelStats { frames: number; verts: number; faces: number; clips: number }
-export interface ModelFile { name: string; path: string; ext: "blend" | "glb"; size: number; at: number; stats?: ModelStats }
+/** 📦 GITSHELF: the card beside a .glb (`<name>.card.json`), in short: its title and its clips' names. */
+export interface ModelCard { title: string; species?: string; clips: string[] }
+export interface ModelFile { name: string; path: string; ext: "blend" | "glb"; size: number; at: number; stats?: ModelStats; card?: ModelCard }
 export interface ModelGroup { name: string; models: ModelFile[] }
-export interface ProjectList { ok: true; projects: { id: string; name: string; groups: ModelGroup[]; count: number }[]; blender: boolean }
+export interface ProjectList { ok: true; projects: { id: string; name: string; groups: ModelGroup[]; count: number; problems?: ShelfProblem[] }[]; blender: boolean; shelf?: ShelfState }
 
 /** Folders that are working or old copies, never models J looks at: anything starting "_" or "." as well. */
 const SKIP = ["node_modules", "renders", "review-site", "review-data", "site-data", "site-10", "bridge", "mods", "texture_library", "ref"];
@@ -55,6 +58,17 @@ export function readModelProjects(file: string | null, home = homedir()): ModelP
   return existsSync(lantern) ? [{ id: "lanterns", name: "Lanterns", root: lantern }] : [];
 }
 
+/** 📦 GITSHELF: the models repo's settings (`agents/model-shelf.json` beside model-folders.json), its clone in Documents, PolioRepos. */
+export function shelfConfigFor(lanesFile: string | null, home = homedir()): ShelfConfig {
+  return readShelfConfig(lanesFile ? shelfFileFor(lanesFile) : null, join(home, "Documents", "PolioRepos"));
+}
+
+/** The projects with the GitHub shelf after them, once its clone is on this PC (and no project of the file's is "shelf"). */
+export function withShelf(projects: ModelProject[], shelf: ShelfConfig): ModelProject[] {
+  const p = shelfProject(shelf);
+  return p && !projects.some((x) => x.id === p.id) ? [...projects, p] : projects;
+}
+
 function walk(dir: string, rootRel: string, depth: number, skip: Set<string>, out: ModelFile[]) {
   let names: string[];
   try { names = readdirSync(dir); } catch { return; }
@@ -69,9 +83,35 @@ function walk(dir: string, rootRel: string, depth: number, skip: Set<string>, ou
     } else if (MODEL.test(n) && !COPY.test(n)) {
       const ext = n.toLowerCase().endsWith(".glb") ? "glb" : "blend";
       const stats = statsOf(full, ext);
-      out.push({ name: n.replace(MODEL, ""), path: relative(rootRel, full).split(sep).join("/"), ext, size: st.size, at: Math.round(st.mtimeMs), ...(stats ? { stats } : {}) });
+      const card = ext === "glb" ? cardOf(full) : null;
+      out.push({ name: n.replace(MODEL, ""), path: relative(rootRel, full).split(sep).join("/"), ext, size: st.size, at: Math.round(st.mtimeMs), ...(stats ? { stats } : {}), ...(card ? { card } : {}) });
     }
   }
+}
+
+/**
+ * 📦 GITSHELF: a .glb's card, `<name>.card.json` beside it (or a card whose "glb" names it), kept per file and time.
+ */
+const cardMemo = new Map<string, ModelCard | null>();
+export function cardOf(glb: string): ModelCard | null {
+  const dir = dirname(glb), file = basename(glb), stem = file.replace(/\.glb$/i, "").toLowerCase();
+  let names: string[];
+  try { names = readdirSync(dir).filter((f) => /\.card\.json$/i.test(f)); } catch { return null; }
+  const pick = names.find((f) => f.toLowerCase() === `${stem}.card.json`) ?? names.find((f) => {
+    try { const c = JSON.parse(readFileSync(join(dir, f), "utf8")) as { glb?: unknown }; return typeof c.glb === "string" && basename(c.glb).toLowerCase() === file.toLowerCase(); } catch { return false; }
+  });
+  if (!pick) return null;
+  const at = join(dir, pick);
+  try {
+    const st = statSync(at);
+    const key = `${at}|${st.size}|${st.mtimeMs}`;
+    if (!cardMemo.has(key)) {
+      const c = JSON.parse(readFileSync(at, "utf8")) as { title?: unknown; species?: unknown; clips?: { name?: unknown }[] };
+      const clips = Array.isArray(c.clips) ? c.clips.map((x) => String(x?.name ?? "")).filter(Boolean).slice(0, 60) : [];
+      cardMemo.set(key, { title: typeof c.title === "string" && c.title ? c.title.slice(0, 80) : file.replace(/\.glb$/i, ""), ...(typeof c.species === "string" ? { species: c.species.slice(0, 120) } : {}), clips });
+    }
+    return cardMemo.get(key) ?? null;
+  } catch { return null; }
 }
 
 /**
@@ -141,7 +181,7 @@ export function groupsOf(p: ModelProject): ModelGroup[] {
 }
 
 export function listProjects(projects: ModelProject[], blender: string | null): ProjectList {
-  return { ok: true, blender: !!blender, projects: projects.map((p) => { const groups = groupsOf(p); return { id: p.id, name: p.name, groups, count: groups.reduce((n, g) => n + g.models.length, 0) }; }) };
+  return { ok: true, blender: !!blender, projects: projects.map((p) => { const groups = groupsOf(p); return { id: p.id, name: p.name, groups, count: groups.reduce((n, g) => n + g.models.length, 0), ...(p.id === "shelf" ? { problems: checkShelf(p.root) } : {}) }; }) };
 }
 
 /** The file a request names, only when it is a model inside that project's folder (no "..", no other drive). */
