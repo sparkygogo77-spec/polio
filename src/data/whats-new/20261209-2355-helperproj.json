@@ -1,0 +1,23 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T23:55:00Z",
+  "added": [
+    {
+      "words": "🔌 Lanterns (and any mod) now loads only through your Helper: someone without your Helper sees no Lantern Ring in My projects",
+      "explain": "A mod's files live on your PC, so My projects lists it only once this browser reaches your Helper.",
+      "where": "[data-hub-projects]",
+      "in": "Home → My projects"
+    },
+    {
+      "words": "A Connect card in My projects (and on a mod's page) when this browser isn't connected: one press asks your Helper, starts it if it's off, and says if the browser is blocking it",
+      "explain": "Press Connect. If Brave or Chrome asks about your local network or localhost, allow it.",
+      "where": "[data-hub-connect]",
+      "in": "Home → My projects"
+    },
+    {
+      "words": "Your Helper pairs with several browsers at once: pairing a second browser no longer cuts off the first, and Unpair in one leaves the others paired (needs Update Polio Helper)",
+      "where": "body",
+      "in": "Agents panel → Pair"
+    }
+  ]
+}

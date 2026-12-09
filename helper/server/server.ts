@@ -188,6 +188,8 @@ export async function startHelperServer(opts: {
   const builder = opts.builderOrigin ?? BUILDER_ORIGIN;
   let port = opts.port ?? HELPER_PORT;
   const streams = new Set<ServerResponse>();
+  /** 🔌 HELPERPROJ: which browser's token opened each stream, so one browser's Unpair ends only its own. */
+  const streamToken = new Map<ServerResponse, string>();
   /** Site calls waiting for the Builder, by the id the helper gave them. */
   const pending = new Map<string, { lane: string; answer: (reply: unknown) => void }>();
   let siteSeq = 0;
@@ -588,15 +590,21 @@ export async function startHelperServer(opts: {
     }
     if (!opts.pairing.check(bearer(req))) return refuse(res, 401, "pair first: the token is missing or wrong");
 
-    if (method === "POST" && path === "/unpair") { opts.pairing.unpair(); for (const s of streams) s.end(); return send(res, 200, { ok: true }); }
+    if (method === "POST" && path === "/unpair") {
+      const tok = bearer(req);
+      opts.pairing.unpair(tok);
+      for (const s of streams) if (streamToken.get(s) === tok) s.end();
+      return send(res, 200, { ok: true });
+    }
     if (method === "GET" && path === "/stream") {
       res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-content-type-options": "nosniff" });
       res.flushHeaders(); // the dock knows it is live before the first message
       for (const m of opts.runner.snapshot()) res.write(JSON.stringify(m) + "\n");
       for (const entry of opts.siteLog?.refusals() ?? []) res.write(JSON.stringify({ kind: "site-log", entry }) + "\n");
       streams.add(res);
+      streamToken.set(res, bearer(req) ?? "");
       const beat = setInterval(() => res.write("\n"), 15_000);
-      res.on("close", () => { clearInterval(beat); streams.delete(res); });
+      res.on("close", () => { clearInterval(beat); streams.delete(res); streamToken.delete(res); });
       return;
     }
     if (method === "POST" && path === "/request") {

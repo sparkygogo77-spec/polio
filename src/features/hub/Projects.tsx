@@ -14,7 +14,6 @@ import {
 import { useBuilds, kindOf } from "@/features/builds/store";
 import { focusFloating } from "@/features/models/float/store";
 import { colourOf } from "@/features/agents/coordpanel/files/folders";
-import { readModelList, useModelList } from "@/features/agents/coordpanel/files/data";
 import { openMod } from "./ModPage";
 import { openInterface } from "./InterfacePage";
 import { ask } from "@/features/home/kinds";
@@ -23,6 +22,7 @@ import { create } from "zustand";
 import { MobConsole } from "@/features/mobmaker/MobConsole";
 import { openMobMaker, useMobMaker } from "@/features/mobmaker/store";
 import { LanternFace } from "./LanternFace";
+import { HelperConnect, useHelperProjects } from "./HelperConnect";
 import { myProjects, NEW_OPTIONS, PROJECT_TAKES, type HubProject, type NewOption, type ProjectTake } from "./hubData";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
@@ -56,11 +56,12 @@ function openProject(p: HubProject) {
   return ask(`Change ${p.name}: `)();
 }
 
-function useMyProjects(): HubProject[] {
+/** 🔌 HELPERPROJ: mods come only from this browser's Helper (asked on load only once this browser has met it). */
+function useMyProjects(): { list: HubProject[]; connected: boolean } {
   const builds = useBuilds((s) => s.projects);
-  const list = useModelList((s) => s.list);
-  React.useEffect(() => { void readModelList(); }, []);
-  return React.useMemo(() => myProjects(list?.projects ?? null, builds.filter((b) => kindOf(b) === "site"), colourOf), [builds, list]);
+  const { list } = useHelperProjects();
+  const projects = React.useMemo(() => myProjects(list?.projects ?? null, builds.filter((b) => kindOf(b) === "site"), colourOf), [builds, list]);
+  return { list: projects, connected: !!list };
 }
 
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, border-color 120ms ease, box-shadow 120ms ease" };
@@ -207,7 +208,7 @@ export function ProjectsTier() {
   const take = useProjectsTier((s) => s.take);
   const newOpen = useProjectsTier((s) => s.newOpen);
   const mobOpen = useMobMaker((s) => s.open);
-  const list = useMyProjects();
+  const { list, connected } = useMyProjects();
   const body: Record<ProjectTake, React.ReactNode> = { P1: <TakeP1 list={list} />, P2: <TakeP2 list={list} />, P3: <TakeP3 list={list} />, P4: <TakeP4 list={list} /> };
   return (
     <section data-hub-projects="" data-take={take} style={{ display: "flex", flexDirection: "column", gap: 12, padding: "16px 36px 6px" }}>
@@ -221,6 +222,7 @@ export function ProjectsTier() {
           ))}
         </span>
       </div>
+      {connected ? null : <HelperConnect width="100%" height={64} wide />}
       {body[take]}
       {newOpen ? <NewSheet /> : null}
       {mobOpen ? <MobConsole /> : null}

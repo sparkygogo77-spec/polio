@@ -6,9 +6,11 @@
  *
  * - A code lasts 5 minutes and is good once.
  * - Five wrong codes lock pairing for 10 minutes.
- * - One token at a time: pairing again or Unpair makes the old one useless.
+ * - 🔌 HELPERPROJ (J, 9 Dec 2026: "i should be able to use my helper on multiple browsers at once"): one token
+ *   per browser, up to BROWSERS of them. Pairing a second browser no longer cuts off the first; past BROWSERS the
+ *   oldest pairing goes. Unpair from a browser forgets that browser's token only; Unpair with no token forgets all.
  * - Tokens are compared in constant time.
- * - The token's SHA-256 (never the token) is kept in `file`
+ * - The tokens' SHA-256s (never a token) are kept in `file`
  *   (<state>/pairing.json), so a pairing survives a log-on and the tray's
  *   restart of a crashed helper (audit helper-install.md, risk 5). Unpair
  *   deletes it. The state folder is one lanes may not touch (guard.ts).
@@ -21,41 +23,45 @@ import { dirname } from "node:path";
 export const CODE_MS = 5 * 60_000;
 export const LOCK_MS = 10 * 60_000;
 export const TRIES = 5;
+/** How many browsers may be paired at once (the oldest pairing goes past it). */
+export const BROWSERS = 8;
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
 
 export class Pairing {
   private code: { value: string; until: number } | null = null;
-  private tokenHash: Buffer | null = null;
+  private hashes: Buffer[] = [];
   private wrong = 0;
   private lockedUntil = 0;
   private readonly opts: { show: (code: string) => void; now?: () => number; file?: string };
   constructor(opts: Pairing["opts"]) {
     this.opts = opts;
-    this.tokenHash = this.load();
+    this.hashes = this.load();
   }
   private now() { return (this.opts.now ?? Date.now)(); }
 
-  /** The kept hash, if the file holds exactly one 32-byte SHA-256. */
-  private load(): Buffer | null {
-    if (!this.opts.file) return null;
+  /** The kept hashes: each a 32-byte SHA-256 (`sha256s`; an older file's single `sha256` reads as one). */
+  private load(): Buffer[] {
+    if (!this.opts.file) return [];
     try {
-      const x = JSON.parse(readFileSync(this.opts.file, "utf8")) as { sha256?: unknown };
-      const b = typeof x.sha256 === "string" ? Buffer.from(x.sha256, "base64") : null;
-      return b && b.length === 32 ? b : null;
-    } catch { return null; }
+      const x = JSON.parse(readFileSync(this.opts.file, "utf8")) as { sha256?: unknown; sha256s?: unknown };
+      const list = Array.isArray(x.sha256s) ? x.sha256s : [x.sha256];
+      return list.flatMap((v) => (typeof v === "string" ? [Buffer.from(v, "base64")] : [])).filter((b) => b.length === 32).slice(-BROWSERS);
+    } catch { return []; }
   }
   private keep() {
     if (!this.opts.file) return;
     try {
-      if (this.tokenHash) {
+      if (this.hashes.length) {
         mkdirSync(dirname(this.opts.file), { recursive: true });
-        writeFileSync(this.opts.file, JSON.stringify({ sha256: this.tokenHash.toString("base64"), at: new Date(this.now()).toISOString() }), { mode: 0o600 });
+        writeFileSync(this.opts.file, JSON.stringify({ sha256s: this.hashes.map((h) => h.toString("base64")), at: new Date(this.now()).toISOString() }), { mode: 0o600 });
       } else rmSync(this.opts.file, { force: true });
     } catch { /* the pairing still works until the helper restarts */ }
   }
 
-  get paired() { return this.tokenHash !== null; }
+  get paired() { return this.hashes.length > 0; }
+  /** How many browsers hold a working token. */
+  get browsers() { return this.hashes.length; }
   locked() { return this.now() < this.lockedUntil; }
 
   /** Makes a new code and shows it on the PC. The dock never sees it. */
@@ -70,7 +76,7 @@ export class Pairing {
   /** J pressed Deny on the PC: the waiting code is gone, and typing it does nothing. */
   deny() { this.code = null; }
 
-  /** The code J typed. Right: a new token (the old one stops working). */
+  /** The code J typed. Right: a new token for this browser (the others keep working; past BROWSERS the oldest goes). */
   finish(typed: unknown): { ok: true; token: string } | { ok: false; error: string } {
     if (this.locked()) return { ok: false, error: "too many wrong codes: pairing is locked for 10 minutes" };
     const c = this.code;
@@ -84,15 +90,24 @@ export class Pairing {
     this.code = null;
     this.wrong = 0;
     const token = randomBytes(32).toString("base64url");
-    this.tokenHash = digest(token);
+    this.hashes = [...this.hashes, digest(token)].slice(-BROWSERS);
     this.keep();
     return { ok: true, token };
   }
 
   check(token: string | null | undefined): boolean {
-    if (!token || !this.tokenHash) return false;
-    return timingSafeEqual(digest(token), this.tokenHash);
+    if (!token || !this.hashes.length) return false;
+    const d = digest(token);
+    /* Every kept hash is compared, so the time taken never says which one matched. */
+    let hit = false;
+    for (const h of this.hashes) hit = timingSafeEqual(d, h) || hit;
+    return hit;
   }
 
-  unpair() { this.tokenHash = null; this.code = null; this.keep(); }
+  /** A token given: that browser's pairing ends, the others keep theirs. None given: every pairing ends. */
+  unpair(token?: string | null) {
+    if (token) { const d = digest(token); this.hashes = this.hashes.filter((h) => !timingSafeEqual(d, h)); }
+    else { this.hashes = []; this.code = null; }
+    this.keep();
+  }
 }

@@ -20,7 +20,8 @@ import { markModel, PromptTab, useMarks } from "./PromptTab";
 import { CARD_STYLES, LAMP, LOOK_DEFAULT, LOOK_KEY, readLook, ROUND, SIZE, type CardLook } from "./cardLook";
 import { notScrapped } from "./simStudio";
 import { create } from "zustand";
-import { modelUrl, previewUrl, readModelList, useModelList, usePreview } from "@/features/agents/coordpanel/files/data";
+import { modelUrl, previewUrl, usePreview } from "@/features/agents/coordpanel/files/data";
+import { HelperConnect, useHelperProjects } from "./HelperConnect";
 import { colourOf } from "@/features/agents/coordpanel/files/folders";
 import { setCycle } from "@/features/models/CycleBar";
 import { ask } from "@/features/home/kinds";
@@ -512,9 +513,8 @@ export function ModPage() {
   const mod = useMod((s) => s.mod);
   const section = useMod((s) => s.section);
   const done = useMod((s) => s.done);
-  const list = useModelList((s) => s.list);
-  const state = useModelList((s) => s.state);
-  React.useEffect(() => { void readModelList(); }, []);
+  /* 🔌 HELPERPROJ: the mod's files come only through this browser's Helper; without it the page offers Connect. */
+  const { list, state } = useHelperProjects();
   const project = list?.projects.find((p) => p.id === mod) ?? null;
   const lib = React.useMemo(() => modLibrary(project?.groups ?? [], done), [project, done]);
   const scrapped = useScrapped((s) => s.list);
@@ -527,7 +527,15 @@ export function ModPage() {
   const sandboxOpen = useSandbox((s) => !!s.view);
   const toSandbox = (w: "bull" | "animmap") => { if (openWideInSandbox(w, sandboxOpen)) { leaveHome(); return true; } return false; };
   if (!mod) return null;
-  const name = project?.name ?? "Lanterns";
+  if (!project) return (
+    <section data-hub-mod={mod} data-hub-mod-off="" style={{ display: "flex", flexDirection: "column", gap: 14, padding: "16px 36px 28px" }}>
+      <button type="button" data-hub-mod-back="" onClick={() => openMod(null)} {...down}
+        style={{ ...press, alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 12px ${SANS}` }}><ArrowLeft size={13} />My projects</button>
+      <span style={{ color: DIM, font: `500 13px ${SANS}` }}>{state === "ok" ? "Your Helper has no project by this name on this PC." : "This project lives on your PC and opens through your Helper."}</span>
+      {state === "ok" ? null : <HelperConnect width={420} height={64} wide />}
+    </section>
+  );
+  const name = project.name;
   const tint = colourOf(`models:${mod}`);
   const sec = MOD_SECTIONS.find((s) => s.id === section) ?? MOD_SECTIONS[0];
   return (
@@ -540,7 +548,7 @@ export function ModPage() {
           <button type="button" data-hub-mod-back="" onClick={() => openMod(null)} {...down}
             style={{ ...press, alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 12px ${SANS}` }}><ArrowLeft size={13} />My projects</button>
           <span style={{ color: INK, font: `800 30px ${SANS}` }}>{name}</span>
-          <span style={{ color: DIM, font: `500 13px ${SANS}` }}>Mod · {lib.models.length} models · {lib.animations.length} animation sets{state === "off" ? " · start Polio Helper to see the files" : ""}</span>
+          <span style={{ color: DIM, font: `500 13px ${SANS}` }}>Mod · {lib.models.length} models · {lib.animations.length} animation sets</span>
           <div data-hub-sections="" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {MOD_SECTIONS.map((s) => (
               <button key={s.id} type="button" data-hub-section={s.id} aria-pressed={s.id === section} onClick={() => useMod.setState({ section: s.id })} {...down}
