@@ -14,15 +14,21 @@ const { questionContext } = await import("../src/features/agents/shownOption.ts"
 // 1. The pick wins once, then J's own switching is kept.
 assert.equal(pickedOnce("console-look"), true, "first read after the pick takes the pick");
 assert.equal(pickedOnce("console-look"), false, "after that, what J switches to is kept");
-assert.deepEqual({ ...PICKED }, { "chattext-tell": "sides", "console-look": "ruby", "infoline-model-3": "q2", "queuebars-1": "ring", "qcards-1": "tabs", "livework-1": "ghost" });
+assert.deepEqual({ ...PICKED }, { "chattext-tell": "sides", "console-look": "ruby", "infoline-model-3": "q2", "queuebars-1": "ring", "qcards-1": "tabs", "livework-1": "ghost", "panepolish-1": "p3", "panepolish-2": "now" }); // 🧪 REDCPANEL (9 Dec): the pane and head picks joined on purpose (524f17bf)
 
 // 2. The defaults in the code are J's picks, and every reader gives way once.
-assert.match(src("src/features/agents/panel/textPrefs.ts"), /tell: "sides" \}/);
+// 🧪 REDCPANEL (9 Dec): CPANEL6b (1a3fa9f6) took Sides out on purpose (J, 7 Dec); the default is Colour and a kept Sides reads as Colour.
+assert.match(src("src/features/agents/panel/textPrefs.ts"), /tell: "tint", labels/);
+assert.match(src("src/features/agents/panel/paneLook.ts"), /DEFAULT_PANE_LOOK: PaneLook = "p3";[^]*DEFAULT_HEAD_LOOK: HeadLook = "now";/);
+assert.ok(src("src/features/agents/panel/PaneNews.tsx").includes('pickedOnce("panepolish-1")'), "the pane look gives way to the panepolish-1 pick");
 assert.match(src("src/features/console/store.ts"), /look: "ruby", boxes/);
-assert.match(src("src/features/agents/panel/InfoLine.tsx"), /: "q2"; \} catch \{ return "q2"; \}/);
-assert.match(src("src/features/agents/coordpanel/cycler/qcards.ts"), /LAYOUT_PICK: Layout = "tabs"/);
+// 🧪 REDCPANEL (9 Dec): CPANELBAR (e240ef8d) made the new model icons (r1) every chat's default on purpose; the q2 pick still lands once before it.
+assert.match(src("src/features/agents/panel/InfoLine.tsx"), /NEW_MARK_SET: MarkSet = "r1";/);
+assert.match(src("src/features/agents/panel/InfoLine.tsx"), /pickedOnce\("cpanelbar-model-r1"\)[^]*\} catch \{ return NEW_MARK_SET; \}/);
+// 🧪 REDCPANEL (9 Dec): SHELF (e35d2746) made folders by animal the default on purpose (J, 1 Dec); tabs stay one press away.
+assert.match(src("src/features/agents/coordpanel/cycler/qcards.ts"), /LAYOUT_PICK: Layout = "shelf"/);
 assert.match(src("src/features/queuebar/look.ts"), /LOOK_PICK: Look = "ring"/);
-for (const [p, id] of [["src/features/console/store.ts", "console-look"], ["src/features/agents/panel/textPrefs.ts", "chattext-tell"], ["src/features/agents/panel/InfoLine.tsx", "infoline-model-3"], ["src/features/agents/coordpanel/cycler/QuestionCards.tsx", "qcards-1"], ["src/features/queuebar/look.ts", "queuebars-1"], ["src/features/agents/livework/LiveSwitch.tsx", "livework-1"]])
+for (const [p, id] of [["src/features/console/store.ts", "console-look"], ["src/features/agents/panel/textPrefs.ts", "chattext-tell"], ["src/features/agents/panel/InfoLine.tsx", "infoline-model-3"], ["src/features/agents/coordpanel/cycler/QuestionCards.tsx", "shelf-1"], ["src/features/queuebar/look.ts", "queuebars-1"], ["src/features/agents/livework/LiveSwitch.tsx", "livework-1"]])
   assert.ok(src(p).includes(`pickedOnce("${id}")`), `${p} gives way to the ${id} pick`);
 
 // 3. Ghost outline is built and switchable.

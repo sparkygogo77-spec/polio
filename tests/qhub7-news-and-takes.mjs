@@ -4,8 +4,8 @@
  *   1. "i cant click and be taken to the things mentioned in whats new still": 91 of 96 lines have no `open` steps, so
  *      a press did nothing unless the part was already on screen. Every line with a part can be pressed, and the press
  *      follows its `in` words (the C-Panel, its terminal, Questions, Esc, a button named the same).
- *   2. QHUB6 item 6: a model-take option opens in the model view on hover wherever it is drawn (grid tile, question
- *      page box, Questions row), not only on its letter.
+ *   2. QHUB6 item 6: a model-take option is marked wherever it is drawn (since QFIX, 2 Dec, a press opens it, never a
+ *      hover): grid tile, question page box, Questions row.
  *
  *   node tests/qhub7-news-and-takes.mjs
  * Covers: src/features/whatsnew/open.ts, MergeNews.tsx, src/features/agents/RoundSwap.tsx, AgentsManager.tsx, inbox/InboxCard.tsx
@@ -29,12 +29,14 @@ const bare = lines.filter((a) => !(a.open?.length || a.path?.length || a.demo));
 check("1. most lines have no steps but do say where (in)", bare.length > 0 && bare.filter((a) => a.in).length / bare.length > 0.9, `${bare.length} of ${lines.length} without steps; ${bare.filter((a) => a.in).length} of those say where`);
 
 const pt = src("playtest/Playtest.tsx");
-check("1. Esc opens the game menu without the mouse held, and does not shut the model view", /addEventListener\("keydown", key, true\)/.test(pt) && /stopImmediatePropagation\(\);\s*setMenuOn\(true\)/.test(pt));
+/* 🎞 ANIMAUDIT (3 Dec) put "Esc again plays on" between the two. */
+check("1. Esc opens the game menu without the mouse held, and does not shut the model view", /addEventListener\("keydown", key, true\)/.test(pt) && /stopImmediatePropagation\(\);[^]{0,300}?setMenuOn\(true\)/.test(pt));
 check("1. the walk brings a model up for a model-view part, and Play", /model: \(\) => openModel\(\)/.test(op) && /play: async/.test(op));
 check("1. the walk's own Esc does not close the What's new card", /!walkingIn\(\)/.test(mn));
 
 const rs = src("agents/RoundSwap.tsx"), am = src("agents/AgentsManager.tsx"), ic = src("agents/inbox/InboxCard.tsx");
-check("2. one hover that brings a take up in the model view", /export function hoverTake/.test(rs) && /onMouseEnter: \(\) => \{ floatHook\(\)\?\.view\?\./.test(rs));
+/* ❓ QFIX (J, 2 Dec: "hovering these options takes me here"; claude/qfix): pointing opens nothing now; the tile stays marked. */
+check("2. pointing at a take marks it and opens nothing", /export function hoverTake[^]{0,250}?return \{ "data-take-hover": t\.name \};/.test(rs));
 check("2. on a grid tile", /data-manager-slide-option=\{o\.key\} \{\.\.\.hoverTake\(o\)\}/.test(rs));
 check("2. on the question page's option box", /data-manager-option=\{o\.key\} \{\.\.\.hoverTake\(o\)\}/.test(am));
 check("2. on a Questions row", /data-inbox-option=\{o\.key\}\s*\{\.\.\.hoverTake\(o\)\}/.test(ic));
