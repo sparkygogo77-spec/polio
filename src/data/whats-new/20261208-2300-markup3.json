@@ -1,0 +1,39 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T23:00:00Z",
+  "added": [
+    {
+      "words": "Mark up draws on the consoles over a model (the Mark models bar, the behaviour pane, the mark-up console) instead of falling through into the sandbox under them; their keys and boxes still take presses",
+      "where": "[data-model-bar]",
+      "in": "Builder → a model's sandbox → Mark up",
+      "explain": "Ink lands on the model only where the model itself is what you see."
+    },
+    {
+      "words": "Right-click opens the menu over the sandbox too; a right-drag still moves the model",
+      "where": "[data-float-model]",
+      "in": "Builder → a model's sandbox"
+    },
+    {
+      "words": "Every right-click ends with Mark up here, Import with the crosshair, and Suggested controls: tick one to keep it in the menu, untick to drop it",
+      "where": "body",
+      "in": "Anywhere in the Builder → right-click"
+    },
+    {
+      "words": "Marking a model is one prompt: every drawing joins the note you are writing until Shift+Enter starts the next note in the next colour; the words, the box's edge and its glow wear that note's colour",
+      "where": "[data-mark3d-box]",
+      "in": "Builder → a model's sandbox → Mark models → the box beside the cube",
+      "explain": "While you type, every note so far stacks upward out of the bar, one colour each."
+    },
+    {
+      "words": "The coordinator's Iterations key also sets the count on the model's mark-up",
+      "where": "[data-iter-pick=markup]",
+      "in": "Builder → a model's sandbox → Mark models"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The mark-up console's second box (Anything else for the modeller) and its x / y / z stretch keys",
+      "in": "Builder → a model's sandbox → Mark models"
+    }
+  ]
+}

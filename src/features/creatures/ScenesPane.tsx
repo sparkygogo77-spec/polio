@@ -13,6 +13,7 @@ import * as React from "react";
 import { postPress } from "@/features/markup/MarkupLayer";
 import { SCENES, type Scene } from "./scenes";
 import { countSize, saveSize, sizeLine } from "./sizes";
+import { SIZE_MAX, SLIDER_STEPS, sizeFromSlider, sizeWords, sliderFromSize } from "@/features/models/modelGrid";
 
 const INK = "#e8f1ff", DIM = "#9fb0c8", EDGE = "rgba(255,255,255,.14)";
 
@@ -40,9 +41,10 @@ export function SizeSlider({ attr, value, apply, url, name }: { attr: string; va
     <div className="flex flex-col gap-0.5">
       <label className="flex items-center gap-2" style={{ color: DIM }}>
         <span style={{ width: 38, flex: "none" }}>Size</span>
-        <input type="range" data-pane-slider={attr} min={0.25} max={3} step={0.05} value={v} onChange={(e) => move(Number(e.target.value))} onPointerUp={done} onKeyUp={done}
+        {/* 🦖 MODELGRID job 3 (J, 8 Dec 20:21: "i want a ridiculous size … this could be a bigger dinosaur cmon"): a log scale from a quarter to SIZE_MAX times. */}
+        <input type="range" data-pane-slider={attr} data-size-max={SIZE_MAX} min={0} max={SLIDER_STEPS} step={1} value={sliderFromSize(v)} onChange={(e) => move(sizeFromSlider(Number(e.target.value)))} onPointerUp={done} onKeyUp={done}
           onDoubleClick={() => { setV(1); want.current = 1; put(1); }} className="min-w-0 flex-1" title="Double-click puts it back; kept for this model in every sandbox" />
-        <span style={{ width: 34, flex: "none", textAlign: "right", color: INK }}>{v.toFixed(2)}×</span>
+        <span data-size-shown="" style={{ width: 40, flex: "none", textAlign: "right", color: INK }}>{sizeWords(v)}</span>
         {url && name ? (
           <button type="button" data-size-send="" title="Tell the modelling lane: build this model's next takes at this size" onClick={() => void send()}
             className="tactile shrink-0 rounded-md px-1.5" style={{ height: 20, color: INK, background: "rgba(255,255,255,.08)", border: "1px solid " + EDGE, font: "inherit" }}>{sent ? "✓" : "Send size"}</button>

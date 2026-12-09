@@ -66,7 +66,7 @@ export type FeedKey = "line" | "context" | "steps" | "model" | "questions" | "pi
  */
 export const FEEDS: readonly Feed[] = [
   { key: "steps", words: "Steps taken of its budget", shown: true },
-  { key: "model", words: "Model and effort", shown: false },
+  { key: "model", words: "Model and effort", shown: true },
   { key: "questions", words: "Questions waiting for you", shown: true },
   { key: "pictures", words: "Pictures to look at", shown: true },
   { key: "age", words: "Time since its last step", shown: true },

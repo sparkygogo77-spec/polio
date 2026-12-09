@@ -132,7 +132,8 @@ export function putMention(text: string, from: number, caret: number, token: str
 /** Where `expandRefs` and `numberPics` read picked chips from when none are passed (`mention/refs.ts` sets it in the browser). */
 let refSource: () => Readonly<Record<string, string>> = () => ({});
 export const readRefsFrom = (f: () => Readonly<Record<string, string>>) => { refSource = f; };
-export const RESEARCH_ASK = "[research: J asks for a research chat on this message (Kit: research-chat); write its brief from these words]";
+/* 🎛 CPANELBAR (J, 8 Dec 20:27): the research comes back as a report of several pages, each a standard paper page he swipes or flips. */
+export const RESEARCH_ASK = "[research: J asks for a research chat on this message (Kit: research-chat); write its brief from these words. It reports as several pages, each a standard paper page (Letter/A4 proportions) that J swipes or flips through on the Research page, not one long scroll]";
 export function expandRefs(text: string, refs: ReadonlyMap<string, string> | Readonly<Record<string, string>> = refSource()): string {
   const get = (k: string) => (refs instanceof Map ? refs.get(k) : (refs as Record<string, string>)[k]);
   return String(text ?? "").replace(RE, (raw, kind: string | undefined, n: string | undefined, code: string | undefined, research: string | undefined) => {
