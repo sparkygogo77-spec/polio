@@ -10,7 +10,7 @@ import * as React from "react";
 import { create } from "zustand";
 import { play } from "@/core/audio/engine";
 import { useAgents } from "../store";
-import { SEAT_COLOUR, SEAT_KEY, SEAT_WORD, isSeat, otherSeat, seatColumns, seatWords, shownSeat, type Seat } from "./seats";
+import { SEAT_COLOUR, SEAT_KEY, isSeat, otherSeat, seatColumns, seatWords, shownSeat, type Seat } from "./seats";
 
 export const useSeat = create<{ seat: Seat }>(() => ({ seat: "green" }));
 
@@ -50,7 +50,7 @@ export function SeatSwitch({ cols }: { cols: Col[] }) {
         <span key={s} aria-hidden data-seat-dot={s} className="inline-block rounded-full"
           style={{ width: 9, height: 9, background: s === shown ? SEAT_COLOUR[s] : "transparent", border: `1.5px solid ${held[s] ? SEAT_COLOUR[s] : "rgba(255,255,255,.3)"}`, boxShadow: s === shown ? `0 0 6px ${SEAT_COLOUR[s]}` : undefined }} />
       ))}
-      <span>{SEAT_WORD[shown]}</span>
+      {/* 🎛 CPANELBAR (J, 8 Dec 03:25: "remove the day to day"): the dots alone; the words stay on hover. */}
     </button>
   );
 }

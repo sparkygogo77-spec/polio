@@ -1,0 +1,54 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T22:00:00Z",
+  "added": [
+    {
+      "words": "The C-Panel line's keys are one grid of equal squares, each its own colour: the crosshair, Mark up and Notes on top; Research, Iterations and the + under them, the + bottom right",
+      "where": "[data-line-grid]",
+      "in": "Builder → C-Panel → the bottom line, right end",
+      "open": ["agents"]
+    },
+    {
+      "words": "Iterations is one gold square: each press goes from its icon to 3, 6, 9 and back to the icon, on the prompt you typed in last; the count goes with that prompt and is off again once it is sent",
+      "where": "[data-iter-square]",
+      "in": "Builder → C-Panel → the bottom line, right end",
+      "open": ["agents"]
+    },
+    {
+      "words": "Research is in the grid too; a research chip now asks for a report of several paper pages you flip through",
+      "where": "[data-research-square]",
+      "in": "Builder → C-Panel → the bottom line, right end",
+      "open": ["agents"]
+    },
+    {
+      "words": "Notes (the square on the +) switches the send screen between the coordinator's chat and your own lines, numbered by place, each with what it cost; × takes one out and the rest move up",
+      "where": "[data-line-notes]",
+      "in": "Builder → C-Panel → the bottom line, right end",
+      "open": ["agents"]
+    },
+    {
+      "words": "New model icons: a small neon tile per model (Fable a star, Opus a crown, Sonnet a wave, Haiku a leaf), on every chat and one up top in the coordinator panel",
+      "where": "[data-head-model]",
+      "in": "Builder → C-Panel → the head",
+      "open": ["agents"]
+    },
+    {
+      "words": "A say-why note on a take saves on its own when you click away or press Esc",
+      "where": "[data-verdict-autosave]",
+      "in": "Builder → a take's Bad attempt or Try again → + say why",
+      "open": []
+    }
+  ],
+  "removed": [
+    {
+      "words": "\"day to day\" on the coordinator head (the dots stay; the words are on hover)",
+      "where": "[data-seat-switch]",
+      "in": "Builder → C-Panel → the head"
+    },
+    {
+      "words": "The words · tokens · cost estimate line under the box",
+      "where": "[data-message-void]",
+      "in": "Builder → C-Panel → the send screen"
+    }
+  ]
+}

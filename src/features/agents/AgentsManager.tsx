@@ -135,7 +135,7 @@ import { calmLine, isHousekeeping, plainWords, runningLine } from "./panel/feedW
 import { newsOf, statusSentence } from "./panel/ticker";
 import { MbChip, StatusSentence, StopSign } from "./panel/TickerBits";
 import { isWorkingChat, stopPress } from "./queue/queue";
-import { InfoLine } from "./panel/InfoLine";
+import { InfoLine, ModelMark } from "./panel/InfoLine";
 import { ChatLine, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
 import { useRunMb } from "./running/useRunMb";
 import { useOwnText } from "./panel/textPrefs";
@@ -145,6 +145,7 @@ import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } fr
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
 import { SettingsHeadKey } from "@/features/console/settingsKey";
+import { PlusKey } from "./panel/LineGrid";
 import { useDraft, usePromptPictures } from "./park/promptPictures";
 import { answerWithPictures } from "./panel/inlineTokens";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
@@ -1704,6 +1705,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   React.useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 12_000); return () => clearTimeout(t); }, [undo]);
   React.useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), 8000); return () => clearTimeout(t); }, [said]);
 
+  /* 🎛 CPANELBAR (J, 8 Dec 03:25: "i need new model icons and there needs to be one in the coordinator panel up top"). */
+  const headMarks = useFeeds((s) => s.marks);
   const askModel = async (chat: LaneChat, model: string, effort: string): Promise<string> => {
     const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "model", target: chat.id, model, effort }, true);
     if (!r.ok) return r.says;
@@ -2176,7 +2179,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     </div>
                     {/* 🎨 The coordinators' colours: one dropdown box, top right of the panel. */}
                     {/* 🎛️ PANEL2 (J's e3, e9): top right, Show chats by colour and the orbit's fold (no row of their own above the panel). */}
-                    {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}><SeatSwitch cols={cols} /><ChatSize tone={cc.outer} /><RingsFilter /><OrbitPress count={ringN} /></span> : null}
+                    {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}><SeatSwitch cols={cols} />{col.coord ? <span data-head-model={col.coord.id} className="inline-flex shrink-0 items-center"><ModelMark chat={col.coord} set={headMarks} asked={models[col.coord.id] ?? null} onEffort={(m, e) => askModel(col.coord!, m, e)} /></span> : null}<ChatSize tone={cc.outer} /><RingsFilter /><OrbitPress count={ringN} /></span> : null}
                   </div>
                   {col.coord ? (
                     <>
@@ -2327,7 +2330,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         Part 3 (J's Builder note, 23 Nov: "this textbox im currently texting from should actually be the bottom
                         terminal line"): the message box is always here and its typing row IS the line: a click types at once,
                         the chevron opens the messages above it, Esc shuts them. Edits fold into +N at the line's left. */}
-                    <MessageVoid bare open={termOpen} onEscape={() => setTermOpen(false)} lineH={TERM_LINE_H}
+                    <MessageVoid bare open={termOpen} onEscape={() => setTermOpen(false)} onOpen={() => setTermOpen(true)} lineH={TERM_LINE_H}
                       lineStart={<EditsButton tone={cc.outer} />}
                       lineEnd={(
                         <>
@@ -2335,7 +2338,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           {/* J, 22 Nov: no Mark up button in the panel ("having to see the coordinator panel to make a change is a design flaw"): the Builder's top-right pencil is the one. */}
                             {/* 🎛️ PANEL2 (J, 24 Nov: "combine the + and ^ button … make it the plus one"): one +. It opens the send screen over the chats (the messages, Send, where Send goes, the model); a new coordinator is one choice there, typed in this same line. Open, it turns to × and shuts it. */}
                           <LineMarkKeys tint={cc.outer} height={TERM_LINE_H} queue={<LineQueue tone={cc.inner} lineTone={cc.outer} priv={priv} edits={false} />}
-                            plus={<IconKey data-terminal-toggle="" data-terminal-plus="" aria-expanded={termOpen} label={termOpen ? "Shut the send screen (Esc)" : "Open the send screen: messages, a new coordinator, the model"} tint={cc.outer} onClick={() => setTermOpen((o) => !o)}><Plus style={{ width: 14, height: 14, transition: "transform .15s", transform: termOpen ? "rotate(45deg)" : undefined }} /></IconKey>} />
+                            plus={<PlusKey height={TERM_LINE_H} open={termOpen} onClick={() => setTermOpen((o) => !o)} />} />
                         </>
                       )}
                       card={col.current && !isDocked ? cardFor(askedAll, cc.outer, true) : null}
