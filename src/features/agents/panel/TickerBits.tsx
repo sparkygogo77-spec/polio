@@ -48,19 +48,39 @@ export function StatusSentence({ item }: { item: NewsItem }) {
 }
 
 /**
- * 🪧 PANESTATUS item 2 (J, 7 Dec: "make this a stop sign instead tactile to press and highlights the same but brighter
- * red"; "THE stop button needs to be there regardless of expanding the pane"): an octagon, on the head of every pane.
+ * 🪧 PANESTATUS item 2, then 🧩 CPANELQ (J, 9 Dec: "remove the square in the center or try a red square instead";
+ * "this button shouldnt be here if a chat isnt running"; "put the button next to the 12h and it should ONLY show while
+ * its running and on hover of that stop button i wanna see MB used or process mini task manager that goes away on
+ * press"): one red square at the right end of the info line, only while the chat runs. Its hover is a small task
+ * manager: the chat's programs, each with its memory, and the total.
  */
-export function StopSign({ label, onPress, said = "" }: { label: string; onPress: () => void; said?: string }) {
+export function StopSign({ label, onPress, said = "", parts = [] }: { label: string; onPress: () => void; said?: string; parts?: { pid: number; what: string; mb: number }[] }) {
+  const ref = React.useRef<HTMLButtonElement>(null);
+  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
+  const show = () => { const r = ref.current?.getBoundingClientRect(); if (r) setAt({ x: Math.max(8, Math.min(r.right - 250, window.innerWidth - 258)), y: r.bottom + 6 }); };
+  const total = parts.reduce((n, p) => n + p.mb, 0);
+  const mb = (n: number) => (n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${Math.round(n)} MB`);
   return (
-    <button type="button" data-pane-stop="" title={said ? `${label} · ${said}` : label} aria-label={label} onClick={(e) => { e.stopPropagation(); onPress(); }}
-      className="polio-stop-sign inline-flex shrink-0 items-center justify-center" style={{ width: 20, height: 20, padding: 0, border: 0, background: "transparent", cursor: "pointer" }}>
-      <svg width={18} height={18} viewBox="0 0 24 24" aria-hidden>
-        <polygon points="7,1 17,1 23,7 23,17 17,23 7,23 1,17 1,7" fill="var(--stop-fill, #c8102e)" stroke="#fff" strokeWidth={1.8} />
-        <rect x={7.5} y={7.5} width={9} height={9} rx={1} fill="#fff" />
-      </svg>
-      <style>{".polio-stop-sign{transition:transform .08s,filter .12s;filter:drop-shadow(0 1px 1px rgba(0,0,0,.7))}.polio-stop-sign:hover,.polio-stop-sign:focus-visible{--stop-fill:#ff2a4a;filter:drop-shadow(0 0 5px #ff2a4a)}.polio-stop-sign:active{--stop-fill:#ff4d66;transform:scale(.88) translateY(1px);filter:drop-shadow(0 0 7px #ff4d66)}"}</style>
-    </button>
+    <>
+      <button ref={ref} type="button" data-pane-stop="" data-pane-stop-mb={Math.round(total)} title={said ? `${label} · ${said}` : undefined} aria-label={label}
+        onMouseEnter={show} onMouseLeave={() => setAt(null)} onFocus={show} onBlur={() => setAt(null)}
+        onClick={(e) => { e.stopPropagation(); setAt(null); onPress(); }}
+        className="polio-stop-sign inline-flex shrink-0 items-center justify-center" style={{ width: 16, height: 16, padding: 0, border: 0, background: "transparent", cursor: "pointer" }}>
+        <span aria-hidden style={{ display: "block", width: 12, height: 12, borderRadius: 2, background: "var(--stop-fill, #e0202f)" }} />
+        <style>{".polio-stop-sign{transition:transform .08s,filter .12s}.polio-stop-sign:hover,.polio-stop-sign:focus-visible{--stop-fill:#ff2a4a;filter:drop-shadow(0 0 4px #ff2a4a)}.polio-stop-sign:active{--stop-fill:#ff4d66;transform:scale(.85)}"}</style>
+      </button>
+      {at && typeof document !== "undefined" ? createPortal(
+        <div data-pane-stop-tasks="" role="tooltip" className="pointer-events-none" style={{ position: "fixed", left: at.x, top: at.y, zIndex: 90, width: 250, background: "rgba(8,10,18,.97)", border: "1px solid rgba(255,42,74,.55)", borderRadius: 8, padding: "7px 9px", font: `600 11px/1.4 ${SANS}`, color: INK, boxShadow: "0 6px 24px rgba(0,0,0,.5)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, marginBottom: 4 }}><span>Running on this PC</span><span data-pane-stop-total="">{parts.length ? mb(total) : ""}</span></div>
+          {parts.length ? parts.map((p) => (
+            <div key={p.pid} data-pane-stop-part={p.pid} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: SOFT }}>{p.what}</span>
+              <span style={{ fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{mb(p.mb)}</span>
+            </div>
+          )) : <div style={{ color: DIM }}>Its memory shows once the Helper reads it.</div>}
+          <div style={{ color: DIM, fontSize: 10, marginTop: 5 }}>Press to stop it: it finishes its line and hands over.</div>
+        </div>, document.body) : null}
+    </>
   );
 }
 

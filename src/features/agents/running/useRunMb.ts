@@ -35,3 +35,18 @@ export function useRunMb(chatId: string): number | null {
   React.useEffect(() => subscribe(tick), []);
   return mbOfChat(latest, chatId);
 }
+
+/** 🧩 CPANELQ (J, 9 Dec: "on hover of that stop button i wanna see MB used or process mini task manager"): the chat's
+    own programs and the test servers they started, from the same shared read. */
+export type RunPart = { pid: number; what: string; mb: number };
+export function useRunParts(chatId: string): RunPart[] {
+  const [, tick] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => subscribe(tick), []);
+  if (!latest || !chatId) return [];
+  const mine = latest.chats.filter((c) => c.chat === chatId);
+  const pids = new Set(mine.map((c) => c.pid));
+  return [
+    ...mine.map((c) => ({ pid: c.pid, what: c.running.length ? `Claude chat · ${c.running.join(", ")}` : `Claude chat · ${c.status || "program"}`, mb: c.mb })),
+    ...latest.servers.filter((s) => s.owner !== null && pids.has(s.owner)).map((s) => ({ pid: s.pid, what: s.port ? `Test server · port ${s.port}` : "Test server", mb: s.mb })),
+  ];
+}
