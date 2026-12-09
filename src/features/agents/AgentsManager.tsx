@@ -108,6 +108,9 @@ import { cubesOf, rimLook, stepsOf } from "./manager";
 import { chatColours, iconOf } from "./chatLook";
 import { allRounds, askChips, roundsByChat } from "./askRow";
 import { QuestionStack, type QBox } from "./panel/QuestionStack";
+import { bareQuestion, picturesNamed } from "./panel/paneQuestionText";
+import { PaneQuestionAll, type AllAsk } from "./panel/PaneQuestionAll";
+import { setColumns as setModelColumns } from "../models/float/store";
 import { backdropColour, useBackdrop } from "@/core/ui-state/backdrop";
 import { leaveHome, useHome } from "@/features/home/store";
 import { askTime } from "./inbox/inbox.ts";
@@ -281,11 +284,11 @@ function Shares({ cost, show, of, priv }: { cost: OwnerCost; show: CostKind | "a
  * One question button with its count (BAM mark 11, the console's marks 18 and 19): never a row of "!n" pills. On a
  * head it opens every open question of the column, grouped; on a pane, that chat's newest question.
  */
-function QuestionsButton({ count, total, words, label, big, onOpen }: { count: number; total?: number; words: string; label: string; big?: boolean; onOpen: () => void }) {
+function QuestionsButton({ count, total, words, label, big, shown, onOpen }: { count: number; total?: number; words: string; label: string; big?: boolean; /** ❓ PANEQ2: docked, whether the pane shows its questions (the button toggles them). */ shown?: boolean; onOpen: () => void }) {
   /* Mark 41: the count is the panes' questions; the button stays whenever the column has any, so its list is always one press away. */
   if (!count && !total) return null;
   return (
-    <button type="button" data-manager-questions={count} title={`${count} ${count === 1 ? "question" : "questions"} for ${label}${words ? `: ${words}` : ""}`} aria-label={`${count} ${count === 1 ? "question" : "questions"} for ${label}${words ? `: ${words}` : ""}`}
+    <button type="button" data-manager-questions={count} data-manager-questions-shown={shown === undefined ? undefined : shown ? "1" : "0"} aria-pressed={shown} title={`${count} ${count === 1 ? "question" : "questions"} for ${label}${words ? `: ${words}` : ""}`} aria-label={`${count} ${count === 1 ? "question" : "questions"} for ${label}${words ? `: ${words}` : ""}`}
       onClick={(e) => { e.stopPropagation(); onOpen(); }}
       className="inline-flex shrink-0 items-center gap-1 font-black" style={{ height: big ? 26 : 22, padding: big ? "0 10px" : "0 8px", borderRadius: 999, background: RED, color: "#fff", border: "1.5px solid #fff", fontSize: big ? 13 : 11.5, textShadow: "none", boxShadow: "0 0 8px rgba(255,77,77,.7)" }}>
       <span aria-hidden>?</span>{count || "All"}{big && words ? <span data-manager-questions-words="" style={{ fontWeight: 700, fontSize: 10.5, opacity: 0.92 }}>· {words}</span> : null}
@@ -397,12 +400,12 @@ function NameLabel({ x, size, href, ink }: { x: LaneChat; size: number; href?: s
  * red, green and light blue faces, standing on the pane itself (no yellow chip behind it), a little shorter than the
  * old 20 px button.
  */
-function CubeButton({ count, checks = 0, label, onOpen }: { count: number; checks?: number; label: string; onOpen: () => void }) {
+function CubeButton({ count, checks = 0, label, shown, onOpen }: { count: number; checks?: number; label: string; /** 🧊 CUBEQ: docked pane, whether its questions show. */ shown?: boolean; onOpen: () => void }) {
   if (!count && !checks) return null;
   /* 🧩 SETPICK 4 part G3: the number is the questions and rounds only, so the cubes add up to the Questions count; things to tick show as ✓. */
   const words = `${count} ${count === 1 ? "thing" : "things"} waiting (questions, pictures, models)${checks ? `, ${checks} to tick` : ""} for ${label}`;
   return (
-    <button type="button" data-manager-cube={count} data-manager-cube-checks={checks || undefined} title={words} aria-label={words} onClick={(e) => { e.stopPropagation(); onOpen(); }}
+    <button type="button" data-manager-cube={count} data-manager-cube-checks={checks || undefined} aria-pressed={shown} title={words} aria-label={words} onClick={(e) => { e.stopPropagation(); onOpen(); }}
       className="inline-flex shrink-0 items-center gap-1 font-black" style={{ height: 18, padding: 0, border: 0, background: "transparent", color: "#fff", fontSize: 11.5, textShadow: EDGE }}>
       <SolidCube size={18} />{count || null}{checks ? <span style={{ color: STATE_COLOUR.done, fontSize: 10.5 }}>✓{checks}</span> : null}
     </button>
@@ -444,9 +447,9 @@ type PaneProps = {
   chat: LaneChat; asks: Decision[]; cube: number; /** 🧩 SETPICK 4: its checks not yet ticked (shown as ✓ on the cube, not in its number). */ checks?: number; cost: OwnerCost | null; heaviest: number; now: number; priv: boolean; at: number;
   open: boolean; shown: boolean; pinned: boolean; peek?: boolean; asked: { model: string; effort: string } | null;
   /** Mark 27: the question opened in place on this pane (its id), or null when J folded it; `nudge` changes when it was asked for from elsewhere. */
-  qOpen?: string | null; nudge?: number; width?: number;
+  qOpen?: string | null; nudge?: number; /** 🧊 CUBEQ: bumped when a question of this pane is opened from anywhere: its boxes show again. */ reveal?: number; width?: number;
   /** ❓ PANEQ: docked, this chat's open questions, drawn in its own pane. */ boxes?: React.ReactNode;
-  onFlip: () => void; onPoint: (id: string | null) => void; onAsk: (id: string) => void; onCube: () => void; onModel: (model: string, effort: string) => Promise<string>;
+  onFlip: () => void; onPoint: (id: string | null) => void; onAsk: (id: string) => void; /** 🧊 CUBEQ: docked, "open" (its questions shown in the pane, one open in the workspace) or "shut". */ onCube: () => "open" | "shut" | void; onModel: (model: string, effort: string) => Promise<string>;
   onFold?: () => void; onAnswered?: (d: Decision) => void; onSay?: (words: string) => Promise<string>; onSlides?: (id: string) => void;
   onDelete?: (id: string) => void; onEnd?: () => void; pcKnown?: boolean;
   /** 💬 QHUB4 Part 3 (J, 29 Nov ~06:55): this chat's question card, at the pane's bottom while it is open. */
@@ -467,7 +470,7 @@ type PaneProps = {
 /** 💬 QHUB5 Part 2: questions no longer draw in a chat's pane (J, 29 Nov); the one card is in the coordinator's chat. */
 const QUESTIONS_IN_PANES = false;
 
-function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, width = 300, onFlip, onPoint, onAsk, onCube, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek, picsFor, questionCard = null }: PaneProps) {
+function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, reveal = 0, width = 300, onFlip, onPoint, onAsk, onCube, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek, picsFor, questionCard = null }: PaneProps) {
   const [past, setPast] = React.useState(false);
   const [shares, setShares] = React.useState<CostKind | "all" | null>(null);
   /* 🪪 CARD (J, 24 Nov: "unnecessary bottomless pit of death"): the terminal is a box of its own height that scrolls,
@@ -476,6 +479,9 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   /* 🪪 CARD mark 2: the name's hover card, small and short, placed under the name. */
   const [card, setCard] = React.useState<{ x: number; y: number } | null>(null);
   const [more, setMore] = React.useState(false);
+  /* ❓ PANEQ2 job 2: this pane's questions hidden by its question button. */
+  const [qHide, setQHide] = React.useState(false);
+  React.useEffect(() => { if (reveal) setQHide(false); }, [reveal]);
   const [text, setText] = useDraft(`pane:${chat.id}`);
   /* ✏ MARKPROMPT (J, 19:44: "dont think my image sent with the prompt"): pictures pasted or dropped on the line go with the words. */
   const box = usePanePictures(text, setText, `pane:${chat.id}`);
@@ -703,8 +709,14 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           {/* 🚨 STUCK: the same red mark as by the chats counter, on the stuck chat's own card. */}
           {chat.stuck ? <StuckMark chats={[chat]} size={11} priv={priv} /> : null}
           {/* 🎛️ PANEL2 (J, 24 Nov: "dont keep these up consuming space at all times … at the very bottom of the converstaion"): the memory bar and its kinds sit at the foot of this chat's own conversation now (`pills`). */}
-          <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} />
-          <CubeButton count={cube} checks={checks} label={chat.name} onOpen={onCube} />
+          {/* ❓ PANEQ2 job 2 (J, 8 Dec 02:56: "make it the question button in each that currently isnt working, that toggles the
+              question"): docked, the button shows or hides this pane's questions (a folded pane unfolds to show them). */}
+          {/* 🧊 CUBEQ (J, 8 Dec 20:47: "the cube should open my questions … we have too many ways"): docked, the cube is the
+              one way in. It shows this pane's questions here (a folded pane unfolds) and opens one in the workspace; a
+              press again shuts both. PANEQ2's ? toggle folded into it; the ? stays only where a pane has no boxes. */}
+          {boxes ? null : <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} />}
+          <CubeButton count={cube} checks={checks} label={chat.name} shown={boxes ? !qHide && full : undefined}
+            onOpen={() => { const r = onCube(); if (!boxes) return; if (r === "shut") setQHide(true); else { setQHide(false); if (!full) onFlip(); } }} />
           {/* 🪧 PANESTATUS item 1: one status sentence, one line, the whole of it on hover. */}
           <StatusSentence item={status} />
         </span>
@@ -739,6 +751,9 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           {meta}
         </div>
       ) : <div data-chat-box="shut" className="flex min-w-0 flex-col">{newsLine}</div>}
+      {/* ❓ PANEQ2 job 2 (J, 02:59: "more integrated with the status lines above it though so it doesnt look like a whole new
+          box"): the questions sit right under the status lines. */}
+      {full && boxes && !qHide ? <div data-pane-asks-under="status">{boxes}</div> : null}
       {/* ✨ NEWSHOVER (J, 8 Dec: "whats new updates ... from the chat panes that on hover ... highlights the changed part"). */}
       <PaneAdds code={chat.code || chat.lane} />
       {/* 🎨 PANERIM (J, 4 Dec: "two icons ... keep the one at the top"): no second icon row; the kit badge after the name is the one. */}
@@ -762,7 +777,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           {/* 💬 QHUB5 Part 2 (J, 29 Nov: "remove the question round controls that you put over everything i just want them
               in one place at the bottom of the most recent message of the coordinator right below its text"): no question
               in the pane; every one sits under the coordinator's newest message. (Mark 27's in-place question was here.) */}
-          {boxes ? boxes : QUESTIONS_IN_PANES && q ? (
+          {boxes ? null : QUESTIONS_IN_PANES && q ? (
             <div data-manager-pane-question={q.id} data-in-place="1" onClick={(e) => e.stopPropagation()} style={{ background: "rgba(0,0,0,.34)", borderRadius: 8, padding: "8px 9px", borderLeft: "3px solid #fff" }}>
               <QuestionPage key={q.id} d={q} at={list.indexOf(q)} of={list.length} label={chat.code || chat.name} who={labelOf(chat)} by={chat} now={now} width={width} back="▴ Fold"
                 onBack={() => onFold?.()} onStep={(by) => { const n = list[list.indexOf(q) + by]; if (n) onAsk(n.id); }} onAnswered={(d) => onAnswered?.(d)} onSlides={onSlides ? () => onSlides(q.id) : undefined} onDelete={onDelete} />
@@ -829,26 +844,33 @@ function AskedBy({ chat, who, children }: { chat?: LaneChat; who: string; childr
   return <div data-manager-owner={chat?.id ?? ""} data-manager-owner-state={chat?.state ?? ""} className="flex shrink-0 flex-col gap-1 rounded-lg" style={{ ...pad, background: "rgba(0,0,0,.45)", border: "1px solid rgba(255,255,255,.16)", textShadow: EDGE }}>{head}{children}</div>;
 }
 
+/** 🧊 CUBEQ: the slide (workspace view) of one waiting question or round: its picture slide, else its words. */
+function askSlide(a: Ask, chat: LaneChat, feed: LanesFeed | null, slides: Slide[]): Slide {
+  const sl = slides.find((x) => x.id === a.id);
+  if (sl) return sl;
+  const who = (feed ? chatsAbout(feed, a.kind === "round" ? a.r.lane : (a.d.askedBy || a.d.about))[0] : undefined) ?? chat;
+  return a.kind === "question" ? { kind: "question", id: a.id, title: a.d.question, who: who.name, chat: who, d: a.d } : { kind: "round", id: a.id, title: a.r.title, who: who.name, chat: who, r: a.r };
+}
+
 /** ❓ PANEQ (J, 8 Dec 02:03: "put these questions fit into each chat pane"): one box per open question or round of this chat. */
-function PaneAsks({ feed, chat, waiting, slides, base, stack }: { feed: LanesFeed | null; chat: LaneChat; waiting: Ask[]; slides: Slide[]; base: string; stack: { pinned: string | null; onOpenOne: (sl: Slide, key: string) => void; onAnswer: (sl: Slide, answer: string) => Promise<string>; onScrap: (sl: Slide, why: string) => Promise<string> } }) {
+function PaneAsks({ feed, chat, waiting, slides, base, stack }: { feed: LanesFeed | null; chat: LaneChat; waiting: Ask[]; slides: Slide[]; base: string; stack: { pinned: string | null; onOpenOne: (sl: Slide, key: string) => void; onAnswer: (sl: Slide, answer: string) => Promise<string>; onScrap: (sl: Slide, why: string) => Promise<string>; onHover: (sl: Slide, on: boolean) => void; onOpen: (sl: Slide) => void } }) {
   const tones = React.useContext(ChatColours);
-  const boxSlides = new Map(waiting.map((a): [string, Slide] => {
-    const sl = slides.find((x) => x.id === a.id);
-    if (sl) return [a.id, sl];
-    const who = (feed ? chatsAbout(feed, a.kind === "round" ? a.r.lane : (a.d.askedBy || a.d.about))[0] : undefined) ?? chat;
-    return [a.id, a.kind === "question" ? { kind: "question", id: a.id, title: a.d.question, who: who.name, chat: who, d: a.d } : { kind: "round", id: a.id, title: a.r.title, who: who.name, chat: who, r: a.r }];
-  }));
+  const boxSlides = new Map(waiting.map((a): [string, Slide] => [a.id, askSlide(a, chat, feed, slides)]));
   const boxes = waiting.flatMap((a): QBox[] => {
     const sl = boxSlides.get(a.id);
     if (!sl) return [];
     const who = sl.chat ?? chat;
+    /* ❓ PANEQ2 job 4: the question whole, and the pictures its words name (shown inline at the right, full size). */
+    const said = picturesNamed(a.kind === "question" ? [a.d.question, a.d.what, a.d.why, a.d.context].filter((w) => w?.trim()).join("\n\n") : a.r.title);
     return [{ id: a.id, kind: a.kind, title: sl.title, chat: who.id, code: who.code || who.name, icon: iconOf(who.emoji || "💬"), tone: tones.get(who.id) ?? ownColour(who), at: askTime(a), multi: true, old: chatOver(feed, who),
+      words: said.words, pictures: base ? said.pictures.map((p) => pictureUrl(base, p)) : [],
       options: optionsOf(sl).map((o) => ({ key: o.key, label: o.label, desc: o.desc, still: o.picture && pictureKind(o.picture) === "image" && base ? pictureUrl(base, o.picture) : "", take: takeOf(o, HELPER_ORIGIN), clip: (o as { clip?: string }).clip ?? "" })) }];
   });
   const of = (id: string) => boxSlides.get(id)!;
   return (
     <div data-pane-asks={chat.id} onClick={(e) => e.stopPropagation()}>
       <QuestionStack boxes={boxes} open={stack.pinned}
+        onShow={(id, on) => stack.onHover(of(id), on)} onPin={(id) => stack.onOpen(of(id))}
         onOpenOne={(id, key) => { stack.onOpenOne(of(id), key); }}
         onChoose={(id, answer) => stack.onAnswer(of(id), answer)} onScrap={(id, why) => stack.onScrap(of(id), why)} />
     </div>
@@ -1484,6 +1506,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const [models, setModels] = React.useState<Record<string, { model: string; effort: string }>>(() => kept(MODEL_KEY, {}));
   const [flipped, setFlipped] = React.useState<Record<string, boolean>>(() => kept(OPEN_KEY, {}));
   const [opened, setOpened] = React.useState<Opened>(null);
+  /* ❓ PANEQ2 job 1: the all-in-one list, opened by a cube (the chat whose cube it was comes first). */
+  const [allFor, setAllFor] = React.useState<string | null>(null);
   /* ❓ PANEQ: Background off or plain paints the column too, the same colour as the board's ground. */
   const flat = useBackdrop(backdropColour);
   /* 🧩 SETPICK 3: one item filling the right side (instead of its grid), and a press on "+ line" (focuses the chat's line box). */
@@ -1507,6 +1531,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* Mark 27: which question each pane has open in place (undefined: its newest, null: folded), and a nudge to bring it into view. */
   const [inPane, setInPane] = React.useState<Record<string, string | null>>({});
   const [nudges, setNudges] = React.useState<Record<string, number>>({});
+  /* 🧊 CUBEQ: a question revealed in its pane shows that pane's boxes, even after its cube shut them. */
+  const [reveals, setReveals] = React.useState<Record<string, number>>({});
   const [focusQ, setFocusQ] = React.useState<string | null>(null);
   /* Mark 25: the area each column shows ("" for all). */
   /* Mark 42: what J deleted here, gone from view until the feed drops it too. */
@@ -1645,6 +1671,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     setTermOpen(false);
     setProducts(false);
     setFlipped((f) => (f[owner] === false ? { ...f, [owner]: true } : f));
+    setReveals((r) => ({ ...r, [owner]: (r[owner] ?? 0) + 1 }));
     setTimeout(() => document.querySelector(`[data-qbox="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 250);
     return true;
   }, [cubes]);
@@ -1864,6 +1891,23 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       if (!sl || hasTakes(optionsOf(sl))) return;
       if (showSlide(id)) { setFill(false); previewed.current = id; }
     },
+    /* ❓ PANEQ2 job 3 (J, 8 Dec 20:21: "this view needs to come up whenever there is any question hovered over in the chat
+       panes … expand or stay open on click"): pointing at a pane's question box opens its full view, model takes too
+       (the round's view in the workspace); leaving takes it away unless a press kept it (onOpen). */
+    onHover: (sl: Slide, on: boolean) => {
+      if (pinnedAsk) return;
+      const takes = hasTakes(optionsOf(sl));
+      if (!on) {
+        if (previewed.current !== sl.id) return;
+        previewed.current = null;
+        setSlideAt(null);
+        if (takes) setModelColumns([]);
+        return;
+      }
+      const at = slides.findIndex((x) => x.id === sl.id);
+      if (at >= 0) { showInChat(at, null); setFill(false); previewed.current = sl.id; return; }
+      if (takes) { showWordQuestion(sl, null); previewed.current = sl.id; }
+    },
     onOpen: (sl: Slide) => {
       previewed.current = null;
       if (pinnedAsk === sl.id) { setPinnedAsk(null); setSlideAt(null); return; }
@@ -2051,7 +2095,42 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     pictures: d.options.filter((p) => p.picture && pictureKind(p.picture) === "image").map((p) => ({ key: p.key, label: p.label, src: pictureUrl(base, p.picture!) })) });
   const loose = unowned(pc, cols);
   /* ❓ PANEQ: a pane's cube shows its questions where they are; a chat with only things to try still opens that list. */
-  const openCube = (colId: string, chat: string) => { const first = cubes.get(chat)?.[0]; if (isDocked && first) revealAsk(first.id); else setOpened({ col: colId, kind: "cube", chat }); };
+  /* ❓ PANEQ2 job 1 (J, 8 Dec 20:47 / 20:49): docked, a cube opens the all-in-one list (every question and round, every
+     page, every button); a press on a question there opens its full view and its box in its pane. */
+  /* 🧊 CUBEQ (J, 8 Dec 20:47: "the cube in the cpanel is taking me to the top of the chat pane questions that should be
+     within the respective existing chat panes, and they arent opening anything in the workspace"): docked, a pane's
+     cube shows that chat's questions in its own pane and opens one in the workspace (its picture round first, else the
+     newest); pressed again while one of its own is open, it shuts. The coordinator's head cube keeps PANEQ2's
+     all-in-one list; a question pressed there takes this same route. */
+  const chatById = (id: string) => cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]).find((y) => y.id === id);
+  const openAsk = (a: Ask, owner: string) => {
+    const x = chatById(owner);
+    if (!x) return;
+    revealAsk(a.id);
+    if (pinnedAsk !== a.id) window.setTimeout(() => stack.onOpen(askSlide(a, x, feed, slides)), 0);
+  };
+  const cubeHere = (owner: string): "open" | "shut" => {
+    const list = cubes.get(owner) ?? [];
+    const open = pinnedAsk ? list.find((a) => a.id === pinnedAsk) : undefined;
+    const x = chatById(owner);
+    if (open && x) { stack.onOpen(askSlide(open, x, feed, slides)); return "shut"; }
+    const newest = [...list].sort((a, b) => askTime(b) - askTime(a));
+    const first = newest.find((a) => slides.some((sl) => sl.id === a.id)) ?? newest[0];
+    if (first) openAsk(first, owner);
+    return "open";
+  };
+  const openCube = (colId: string, chat: string) => { if (isDocked) return cubeHere(chat); setOpened({ col: colId, kind: "cube", chat }); };
+  const allAsks = (): AllAsk[] => {
+    const every = cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]);
+    return [...cubes.entries()].flatMap(([owner, list]) => list.map((a): AllAsk => {
+      const x = every.find((y) => y.id === owner);
+      return { id: a.id, kind: a.kind, title: bareQuestion(a.kind === "question" ? a.d.question : a.r.title, x?.code ?? ""), code: x ? x.code || x.name : "", at: askTime(a), tone: (x && tones.get(x.id)) || "#ff6fd8", mine: owner === allFor };
+    }));
+  };
+  const openFromAll = (id: string) => {
+    const hit = [...cubes.entries()].flatMap(([owner, list]) => list.filter((a) => a.id === id).map((a) => ({ owner, a })))[0];
+    if (hit) openAsk(hit.a, hit.owner); else openQuestionHere(id);
+  };
   const paneAsks = (chat: LaneChat) => {
     const waiting = isDocked ? cubes.get(chat.id) : undefined;
     return waiting?.length ? <PaneAsks feed={feed} chat={chat} waiting={waiting} slides={slides} base={base} stack={stack} /> : undefined;
@@ -2063,6 +2142,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const head: React.CSSProperties = { height: 24, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)" };
 
   return (<ChatColours.Provider value={tones}>
+    {isDocked && allFor !== null ? <PaneQuestionAll asks={allAsks()} now={now} onAsk={(id) => { setAllFor(null); openFromAll(id); }} onClose={() => setAllFor(null)} /> : null}
     <section data-agents-manager={isDocked ? undefined : ""} data-agents-docked={isDocked ? dockedId : undefined} data-agents-twin={twin ? dockedId : undefined} data-manager-columns={cols.length} aria-label={isDocked ? "Coordinator panel" : "Agents manager"} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "fixed inset-x-0 bottom-0 top-(--topbar-h) z-[65] flex flex-col"} style={{ fontFamily: mono, color: INK, background: isDocked ? "transparent" : "#06030c" }}>
       {/* Mark 32: the same nebula the boards stand on (the workspace's own ground), not a background of its own. Docked, the board's own ground is beside it. */}
       {isDocked ? null : <div aria-hidden data-manager-nebula="workspace" className="pointer-events-none absolute inset-0"><Workspace /></div>}
@@ -2162,7 +2242,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {/* 🪟 PANEPOLISH2 (J's 21:34 mark 4: "questions that are not text like the ? mark or models like the cube
                         that should be up here as a button"): beside Pictures and its ? (Questions & guides), the cube (models and rounds). */}
                     {isDocked && col.coord ? <span data-head-asks="" className="inline-flex shrink-0 items-center" style={{ gap: 6 }}>
-                      <CubeButton count={coordCube} checks={coordChecks} label={col.name} onOpen={() => openCube(col.id, col.coord!.id)} />
+                      <CubeButton count={coordCube} checks={coordChecks} label={col.name} onOpen={() => setAllFor(col.coord!.id)} />
                     </span> : null}
                     {/* 📡 FEEDLINE: the checklist of what every chat card shows; it opens only on a press. */}
                     <FeedKey tone={cc.inner} />
@@ -2274,8 +2354,10 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <>
                       {peek && feed ? <Pane key={`peek:${peek.id}`} peek chat={peek} asks={[]} cube={0} cost={costOf(pc, peek)} heaviest={heaviest} now={now} priv={priv} at={0} open shown pinned={pin === peek.id} asked={models[peek.id] ?? null}
                         onFlip={() => setPin(null)} onPoint={() => {}} onAsk={openQuestionHere} onCube={() => {}} onModel={(m, e) => askModel(peek, m, e)} /> : null}
-                      {/* ❓ PANEQ: the coordinator's own questions (and any whose chat has no pane) sit in a pane of its own, first. */}
-                      {col.coord && paneAsks(col.coord) ? <div data-coord-asks={col.coord.id} className="flex shrink-0 flex-col gap-1.5 rounded-lg" style={{ padding: "8px 9px", border: `2px solid ${cc.outer}`, background: "rgba(0,0,0,.3)" }}>
+                      {/* ❓ PANEQ: the coordinator's own questions (and any whose chat has no pane) sit in a pane of its own, first.
+                          ❓ PANEQ2 job 3 (J, 8 Dec 02:19: "these questions should be removed … here is where ill interact with
+                          the coordinator alone"): docked, no such list; those questions are in the cube's all-in-one list. */}
+                      {col.coord && !isDocked && paneAsks(col.coord) ? <div data-coord-asks={col.coord.id} className="flex shrink-0 flex-col gap-1.5 rounded-lg" style={{ padding: "8px 9px", border: `2px solid ${cc.outer}`, background: "rgba(0,0,0,.3)" }}>
                         <b style={{ fontSize: 13, color: cc.inner }}>{coordName(col)}</b>{paneAsks(col.coord)}
                       </div> : null}
                       {/* 💠 POLISH2 (16:42, marks 5 and 6): no area chips; every chat shows, and the head's folders say the builds. */}
@@ -2292,7 +2374,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         const qOpen = was === null ? null : was && inPlace.some((d) => d.id === was) ? was : newestFirst(inPlace)[0]?.id ?? null;
                         return <Pane key={x.id} chat={x} asks={asks} cube={cubes.get(x.id)?.length ?? 0} checks={feed ? cubeOf(feed, x).checks.length : 0} cost={costOf(pc, x)} heaviest={heaviest} now={now} priv={priv} at={i}
                           open={openNow} shown={point === x.id || pin === x.id} pinned={pin === x.id} asked={models[x.id] ?? null}
-                          qOpen={qOpen} nudge={nudges[x.id] ?? 0} width={colW - 2 * (RING.outer + RING.inner + RING.pad) - 46}
+                          qOpen={qOpen} nudge={nudges[x.id] ?? 0} reveal={reveals[x.id] ?? 0} width={colW - 2 * (RING.outer + RING.inner + RING.pad) - 46}
                           onFlip={() => flip(x, openNow)} onPoint={setPoint} onAsk={(id) => openQuestionHere(id)} onCube={() => openCube(col.id, x.id)} boxes={paneAsks(x)} onModel={(m, e) => askModel(x, m, e)}
                           onFold={() => { setInPane((m) => ({ ...m, [x.id]: null })); setFocusQ((f) => (f && asks.some((d) => d.id === f) ? null : f)); }} onAnswered={(d) => { markSeen(d.id); setInPane((m) => ({ ...m, [x.id]: undefined as unknown as string })); setTimeout(() => void readLanes(), 300); }} onSay={(w) => sayTo(x, w)} words={words} onPress={(k, t) => pressFor(k, x.id, t)} onDelete={deleteItem} onEnd={() => endChat(x, true)} pcKnown={!!pc} barLook={barLook} pics={picsOf(x, asks)} picsFor={(d) => picsOne(x, d)} onPeek={setPeekPics} questionCard={x.id !== col.coord?.id ? cardFor(slides.filter((sl) => sl.chat?.id === x.id), toneOf(x) ?? STATE_COLOUR[x.state]) : null} onSlides={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} />;
                       })}

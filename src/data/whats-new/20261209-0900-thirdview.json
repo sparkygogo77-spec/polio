@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T09:00:00Z",
+  "added": [
+    {
+      "words": "Third person in Play: F5 swaps first person and a camera over your right shoulder (never straight behind), whatever you hold; the Charge pane's Side and Distance sliders set the offset, and its Play runs the clip in that view",
+      "where": "[data-charge-pane]",
+      "open": ["[data-model-game]"],
+      "in": "Builder"
+    }
+  ],
+  "removed": []
+}

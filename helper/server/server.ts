@@ -78,7 +78,8 @@ import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
 import { heavyLockFor, readRenders, renderDirFor, renderPictureAt } from "./renders.ts";
 import { readUsage } from "./usage.ts";
 import { readTokens } from "../feeds/tokens.ts";
-import { handleExt, type Spawner } from "./ext.ts";
+import { doorDeps, handleExt, pleoFor, type ExtCtx, type Spawner } from "./ext.ts";
+import { watchJobs } from "./gemini.ts";
 import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
@@ -175,7 +176,7 @@ export async function startHelperServer(opts: {
   /** 📡 FEEDIN: the laptop snapshot's state (feedSnapshot.ts), read by the Builder's Feed on GET /feed/status. */
   feed?: { status: () => FeedStatus };
   /** 🛰 EXTPANEL: a test's stand-ins for starting the runner and the environment the key check reads. */
-  ext?: { spawn?: Spawner; env?: NodeJS.ProcessEnv; home?: string };
+  ext?: { spawn?: Spawner; env?: NodeJS.ProcessEnv; home?: string; door?: ExtCtx["door"]; jobsEveryMs?: number };
 }): Promise<HelperServer> {
   const removeGate = new RemoveGate();
   let removing = false;
@@ -667,10 +668,13 @@ export async function startHelperServer(opts: {
     server.listen(port, "127.0.0.1", () => resolve());
   });
   port = (server.address() as { port: number }).port;
+  /* 🔌 GEMINIDOOR: chats hand a door model a job as a file; the Helper answers it (gemini.ts). */
+  const stopJobs = opts.lanes ? watchJobs(pleoFor(opts.lanes.file), doorDeps({ door: opts.ext?.door, env: opts.ext?.env }), opts.ext?.jobsEveryMs) : null;
   return {
     server, port,
     close: () => new Promise<void>((resolve) => {
       if (keeping) clearInterval(keeping);
+      stopJobs?.();
       unsubscribe();
       for (const s of streams) s.end();
       server.close(() => resolve());

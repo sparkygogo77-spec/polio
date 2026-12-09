@@ -1,63 +1,39 @@
 [
  {
   "set": "questions",
-  "id": "q31",
-  "name": "A · Deep glass orb, white mark",
-  "file": "/icons/questions/q31.svg"
+  "id": "q41",
+  "name": "Raised hand · cartoon",
+  "file": "/icons/questions/q41.svg"
  },
  {
   "set": "questions",
-  "id": "q32",
-  "name": "A · Amber orb lit from inside",
-  "file": "/icons/questions/q32.svg"
+  "id": "q42",
+  "name": "Signpost, two ways · woodcut",
+  "file": "/icons/questions/q42.svg"
  },
  {
   "set": "questions",
-  "id": "q33",
-  "name": "B · Minted coin, ridged edge",
-  "file": "/icons/questions/q33.svg"
+  "id": "q43",
+  "name": "Lantern left on · glow line",
+  "file": "/icons/questions/q43.svg"
  },
  {
   "set": "questions",
-  "id": "q34",
-  "name": "B · Tilted coin, thick edge",
-  "file": "/icons/questions/q34.svg"
+  "id": "q44",
+  "name": "Scales tipped · engraved brass",
+  "file": "/icons/questions/q44.svg"
  },
  {
   "set": "questions",
-  "id": "q35",
-  "name": "E · Neon rings on a lit disc",
-  "file": "/icons/questions/q35.svg"
+  "id": "q45",
+  "name": "Ringing bell · glossy",
+  "file": "/icons/questions/q45.svg"
  },
  {
   "set": "questions",
-  "id": "q36",
-  "name": "E · Wide double ring",
-  "file": "/icons/questions/q36.svg"
- },
- {
-  "set": "questions",
-  "id": "q37",
-  "name": "F · HUD ring with tick marks",
-  "file": "/icons/questions/q37.svg"
- },
- {
-  "set": "questions",
-  "id": "q38",
-  "name": "F · Two broken rings, offset",
-  "file": "/icons/questions/q38.svg"
- },
- {
-  "set": "questions",
-  "id": "q39",
-  "name": "H · Double outline hexagon",
-  "file": "/icons/questions/q39.svg"
- },
- {
-  "set": "questions",
-  "id": "q40",
-  "name": "H · Hexagon with lit corners",
-  "file": "/icons/questions/q40.svg"
+  "id": "q46",
+  "name": "A or B cards · flat geometric",
+  "file": "/icons/questions/q46.svg"
  },
  {
   "set": "helix",

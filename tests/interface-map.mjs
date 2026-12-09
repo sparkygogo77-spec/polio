@@ -45,7 +45,8 @@ check("the index reads src/", index.files.length > 100, `${index.files.length} f
 const topbar = locate(index, { attrs: [{ name: "data-app-topbar", value: "" }] });
 check("top bar → TopBar.tsx, MEASURED", topbar.sure === "MEASURED" && topbar.files.some((f) => f.file === "src/core/shell/TopBar.tsx" && f.line > 0), JSON.stringify(topbar));
 const tab = locate(index, { attrs: [{ name: "data-side-tab", value: "look" }] });
-check("side tab → studio/page/side.tsx, MEASURED", tab.sure === "MEASURED" && tab.files.some((f) => f.file === "src/features/studio/page/side.tsx"), JSON.stringify(tab));
+// 🧪 REDCPANEL (9 Dec): SIDEPAGE (84fc88ce) moved the side tabs into the Settings page on purpose; the hooks stayed.
+check("side tab → studio/settingspage/SettingsPage.tsx, MEASURED", tab.sure === "MEASURED" && tab.files.some((f) => f.file === "src/features/studio/settingspage/SettingsPage.tsx"), JSON.stringify(tab));
 const bar = locate(index, { attrs: [{ name: "data-markup-bar", value: "" }] });
 check("Mark up bar → markup/MarkupLayer.tsx, MEASURED", bar.sure === "MEASURED" && bar.files.some((f) => f.file === "src/features/markup/MarkupLayer.tsx"), JSON.stringify(bar));
 const root2 = locate(index, { attrs: [{ name: "data-studio-root", value: "true" }] });

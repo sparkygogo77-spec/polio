@@ -191,3 +191,21 @@ export function gameValues() {
   setCharge({ ...GAME_VALUES, model, take, view });
 }
 export function onCharge(f: () => void) { listeners.add(f); return () => { listeners.delete(f); }; }
+
+/**
+ * 🎥 THIRDVIEW (J, 4 Dec 2026: "third-person animation workstation, camera over the right shoulder, never straight
+ * behind"): F5 in Play, the game's view key, swaps first person and over the right shoulder. The game's F5 also has a
+ * straight-behind and a facing view; those are left out on purpose. The Side and Distance sliders are its offset.
+ */
+export function toggleView(): ChargeView {
+  const view: ChargeView = chargeSettings().view === "shoulder" ? "fp" : "shoulder";
+  setCharge({ view });
+  return view;
+}
+
+/** 🎥 THIRDVIEW: a camera at `cam` (world) seen from feet `feet` facing `yaw` (the Player's: 0 looks down -z), in the
+ *  player's own space: x right, y up from the feet, z behind. */
+export function camInPlayerSpace(cam: V3, feet: V3, yaw: number): V3 {
+  const dx = cam[0] - feet[0], dz = cam[2] - feet[2], c = Math.cos(yaw), s = Math.sin(yaw);
+  return [dx * c - dz * s, cam[1] - feet[1], dx * s + dz * c];
+}

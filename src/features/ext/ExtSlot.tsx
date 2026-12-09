@@ -14,6 +14,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { ExtBench } from "./ExtBench";
 import { ExtPanel } from "./ExtPanel";
+import { GeminiDoor } from "./GeminiDoor";
 import { isConnected, lookOf, SIZE_W, STATE_COLOUR, useExt, useExtPoll, useLooks, type ExtAgent } from "./extData";
 
 export function ExtColumns({ stacked }: { stacked?: boolean }) {
@@ -22,12 +23,26 @@ export function ExtColumns({ stacked }: { stacked?: boolean }) {
   const reached = useExt((s) => s.reached);
   const looks = useLooks((s) => s.looks);
   const [bench, setBench] = React.useState(false);
-  if (!reached || !agents.length) return null;
+  const [door, setDoor] = React.useState(false); // 🔌 GEMINIDOOR: ＋ Models, here as a column of its own
+  if (!reached) return null;
+  if (door) return <div data-ext-columns="door" className="flex min-h-0 shrink-0 flex-col" style={{ width: stacked ? "100%" : 760, minHeight: 420 }}><GeminiDoor onClose={() => setDoor(false)} /></div>;
+  if (!agents.length) return <DoorChip onClick={() => setDoor(true)} />;
   if (bench) return <div data-ext-columns="bench" className="flex min-h-0 shrink-0 flex-col" style={{ width: stacked ? "100%" : 760, border: "1px solid rgba(255,255,255,.3)", borderRadius: 12 }}><ExtBench onClose={() => setBench(false)} /></div>;
   return (
     <div data-ext-columns={agents.length} className={stacked ? "flex flex-col gap-2" : "flex min-h-0 shrink-0 flex-row gap-2"}>
+      <DoorChip onClick={() => setDoor(true)} />
       {agents.map((a) => <ExtPanel key={a.agent} a={a} width={stacked ? undefined : SIZE_W[lookOf(looks, a).size]} onBench={() => setBench(true)} />)}
     </div>
+  );
+}
+
+/** 🔌 GEMINIDOOR: the door to plug in Google AI Studio models (GeminiDoor.tsx). */
+function DoorChip({ onClick, on }: { onClick: () => void; on?: boolean }) {
+  return (
+    <button type="button" data-ext-door-chip="" aria-pressed={!!on} title="Plug in your Google AI Studio models (Gemini, Neon, Hydrogen…) as agents" onClick={onClick}
+      className="tactile flex shrink-0 items-center gap-1 self-start rounded-full px-2.5" style={{ height: 26, fontFamily: "ui-monospace, Menlo, Consolas, monospace", fontSize: 11.5, fontWeight: 800, color: on ? "#04121c" : "#f6f1ff", background: on ? "#22d3ee" : "rgba(6,3,14,.82)", border: "1px dashed #22d3ee" }}>
+      ＋ Models
+    </button>
   );
 }
 
@@ -50,12 +65,13 @@ export function ExtDock({ Stage }: { Stage: React.ComponentType<{ wide: boolean;
     window.addEventListener("resize", fit);
     return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
   }, [reached]);
-  if (!reached || !agents.length) return null;
-  const shown = open === "bench" ? null : agents.find((a) => a.agent === open) ?? null;
+  if (!reached) return null;
+  const shown = open === "bench" || open === "door" ? null : agents.find((a) => a.agent === open) ?? null;
   return (
     <>
       {at ? createPortal(
         <nav data-ext-dock={agents.length} aria-label="Outside models" className="fixed z-[47] flex flex-row flex-wrap gap-1.5" style={{ left: at.left, top: at.top }}>
+          <DoorChip on={open === "door"} onClick={() => setOpen((o) => (o === "door" ? null : "door"))} />
           {agents.map((a) => {
             const c = lookOf(looks, a).colour, on = open === a.agent;
             return (
@@ -71,7 +87,7 @@ export function ExtDock({ Stage }: { Stage: React.ComponentType<{ wide: boolean;
       {open ? (
         <Stage wide={false}>
           <div data-ext-stage={open} className="flex h-full min-h-0 justify-center gap-3 p-3" style={{ paddingTop: 44 }}>
-            {shown ? <ExtPanel a={shown} fill onBench={() => setOpen("bench")} onClose={() => setOpen(null)} /> : <div className="h-full w-full" style={{ border: "1px solid rgba(255,255,255,.3)", borderRadius: 12 }}><ExtBench onClose={() => setOpen(null)} /></div>}
+            {open === "door" ? <GeminiDoor onClose={() => setOpen(null)} /> : shown ? <ExtPanel a={shown} fill onBench={() => setOpen("bench")} onClose={() => setOpen(null)} /> : <div className="h-full w-full" style={{ border: "1px solid rgba(255,255,255,.3)", borderRadius: 12 }}><ExtBench onClose={() => setOpen(null)} /></div>}
           </div>
         </Stage>
       ) : null}
