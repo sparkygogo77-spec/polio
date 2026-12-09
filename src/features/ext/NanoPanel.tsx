@@ -8,6 +8,8 @@
  *   New chat / Keep going: keep going sends the next prompt into the same Gemini chat, which is how Gemini edits.
  *   Edit this: under every picture it made; puts that picture in the tray and switches to Keep going, so the next words
  *   change it (Gemini's edit system, with pictures you add beside it).
+ *   Background (J, 9 Dec: "seamlessly run in the back within builder"): on by default; Gemini's window stays minimised
+ *   behind the Builder and comes forward only to sign in or when J presses Show.
  *   Chats do the same with `node agents/nano.mjs "words" --pic file`; their runs show here too.
  */
 import * as React from "react";
@@ -19,7 +21,7 @@ const chip: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius:
 const field: React.CSSProperties = { boxSizing: "border-box", fontFamily: mono, fontSize: 12.5, color: INK, background: "rgba(0,0,0,.45)", border: "1px solid rgba(255,255,255,.22)", borderRadius: 6, padding: "6px 8px" };
 
 type Run = { id: string; at: string; prompt: string; picturesIn: string[]; fresh: boolean; from: string; state: "waiting" | "working" | "done" | "failed"; step?: string; pictures: string[]; text?: string; error?: string; ms?: number };
-type NanoState = { ok: boolean; error?: string; open: boolean; signedIn: boolean | null; browser: boolean; now: Run | null; waiting: Run[]; runs: Run[] };
+type NanoState = { ok: boolean; error?: string; open: boolean; signedIn: boolean | null; browser: boolean; background: boolean; hidden: boolean; now: Run | null; waiting: Run[]; runs: Run[] };
 type Pic = { key: string; mime: string; data?: string; path?: string; src: string };
 
 const picUrl = (p: string) => `${HELPER_ORIGIN}/ext/nano/pic?p=${encodeURIComponent(p)}`;
@@ -67,7 +69,8 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
     if (got.length < [...files].length) setSaid("Some files were skipped: pictures only (png, jpg, webp, gif), up to 15 MB.");
     setPics((p) => [...p, ...got].slice(0, 10));
   };
-  const open = async () => { setSaid("Opening Gemini in Brave…"); const j = await call("/open", {}, 60_000); setSaid(j.ok ? String(j.says ?? "") : `Not opened: ${j.error}.`); void read(); };
+  const open = async (show: boolean) => { setSaid(show ? "Bringing Gemini forward…" : "Starting Gemini in the background…"); const j = await call("/open", { show }, 60_000); setSaid(j.ok ? String(j.says ?? "") : `Not opened: ${j.error}.`); void read(); };
+  const win = async (b: { hide?: boolean; background?: boolean }) => { const j = await call("/window", b); if (!j.ok) setSaid(`Not changed: ${j.error}.`); else if (b.hide) setSaid("Gemini is back in the background."); void read(); };
   const make = async () => {
     if (!prompt.trim() || busy) return;
     setBusy(true); setSaid("");
@@ -78,7 +81,7 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
   const editThis = (p: string) => { setPics((x) => [...x, { key: `${p}-${Date.now()}`, mime: "image/png", path: p, src: picUrl(p) }].slice(0, 10)); setFresh(false); setSaid("That picture is in your prompt: type the change and press Make."); };
 
   const runs = [...(st?.now ? [st.now] : []), ...(st?.waiting ?? []), ...(st?.runs ?? [])];
-  const state = !st ? { word: "…", c: DIM } : !st.browser ? { word: "no Brave found", c: WARN } : !st.open ? { word: "window closed", c: WARN } : st.signedIn === false ? { word: "sign in to Google in the window", c: WARN } : { word: "ready", c: GOOD };
+  const state = !st ? { word: "…", c: DIM } : !st.browser ? { word: "no Brave found", c: WARN } : !st.open ? { word: "window closed", c: WARN } : st.signedIn === false ? { word: "sign in to Google in the window", c: WARN } : { word: st.hidden ? "ready · in the background" : "ready", c: GOOD };
   return (
     <section data-nano-panel="" aria-label="Nano Banana on your Gemini plan" className="flex h-full min-h-0 w-full flex-col" style={{ boxSizing: "border-box", fontFamily: mono, color: INK, border: `1px solid ${BAN}`, borderRadius: 12, boxShadow: `0 0 14px ${BAN}44`, background: "rgba(6,3,14,.82)", overflow: "hidden" }}
       onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); void add(f); } }}
@@ -87,7 +90,16 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
         <b style={{ fontSize: 14, color: "#fff" }}>🍌 Nano Banana</b>
         <span style={{ fontSize: 11, color: DIM }}>Gemini, on your own plan</span>
         <span data-nano-state={state.word} className="rounded-full px-2" style={{ fontSize: 10.5, fontWeight: 800, color: "#04121c", background: state.c }}>{state.word}</span>
-        <button type="button" data-nano-open="" style={chip} title="Opens (or brings back) the Brave window Gemini runs in; sign in there once" onClick={() => void open()}>{st?.open ? "Show Gemini window" : "Open Gemini window"}</button>
+        {st?.open && !st.hidden && st.signedIn ? (
+          <button type="button" data-nano-hide="" style={chip} title="Minimise Gemini's window: it keeps working behind the Builder" onClick={() => void win({ hide: true })}>Hide</button>
+        ) : (
+          <button type="button" data-nano-open="" style={chip} title="Brings the Brave window Gemini runs in to the front (sign in there once)" onClick={() => void open(true)}>{st?.open ? "Show Gemini window" : "Open Gemini window"}</button>
+        )}
+        {st && !st.open && st.browser ? <button type="button" data-nano-start="" style={chip} title="Start Gemini minimised, signed in from last time" onClick={() => void open(false)}>Start in background</button> : null}
+        <label className="flex items-center gap-1" style={{ fontSize: 11, color: DIM, cursor: "pointer" }} title="Keep Gemini's window minimised behind the Builder while it works">
+          <input type="checkbox" data-nano-background="" checked={st?.background ?? true} disabled={!st} onChange={(e) => void win({ background: e.target.checked })} />
+          run in the background
+        </label>
         <button type="button" data-nano-close="" aria-label="Close Nano Banana" className="ml-auto" style={{ ...chip, padding: "0 8px" }} onClick={onClose}>×</button>
       </header>
 
