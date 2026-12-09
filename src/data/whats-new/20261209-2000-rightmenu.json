@@ -1,0 +1,11 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T20:00:00Z",
+  "added": [
+    {
+      "words": "The right-click menu wears the part wheel's look: bigger blue buttons, red for delete, every name in full with a short hint under it",
+      "where": "body",
+      "in": "Anywhere in the Builder → right-click"
+    }
+  ]
+}
