@@ -35,6 +35,10 @@ const id = await F("sandbox", [take("spider_clips", "creatures/spider/clips/spid
 await page.waitForFunction((i) => { const s = window.__floatModels.sandboxState(i); return s && s.guests.length === 1 && s.mainAt; }, id, { timeout: 300_000, polling: 1000 }).catch(() => {});
 await page.waitForTimeout(6000);
 await page.screenshot({ path: OUT });
+/* frame times: 6 s as opened, then (icons layout) with This creature, Verdict & words and Clips open */
+const frames = () => page.evaluate(() => new Promise((r) => { const g = []; let t = performance.now(); const end = t + 6000; const f = (n) => { g.push(n - t); t = n; if (n < end) requestAnimationFrame(f); else { g.sort((a, b) => a - b); r({ n: g.length, p50: Math.round(g[g.length >> 1]), p90: Math.round(g[Math.floor(g.length * 0.9)]) }); } }; requestAnimationFrame(f); }));
+console.log(LAYOUT || 'all', 'as opened', JSON.stringify(await frames()));
+if (LAYOUT === 'icons') { for (const k of ['creature', 'take', 'behaviour']) await page.click('[data-sandbox-panel-icon="' + k + '"]', { noWaitAfter: true, timeout: 60000 }); await page.waitForTimeout(2000); console.log('icons, 3 open', JSON.stringify(await frames())); }
 const boxes = await page.evaluate(() => [...document.querySelectorAll("[data-behaviour-pane],[data-sandbox-panels],[data-sandbox-panel],[data-minimap],[data-float-focus-head]")].map((e) => { const r = e.getBoundingClientRect(); return { el: e.getAttributeNames().filter((a) => a.startsWith("data-")).slice(0, 2).join(" "), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; }));
 console.log(JSON.stringify({ boxes, errors: errors.slice(0, 5) }, null, 1));
 await browser.close();

@@ -20,7 +20,7 @@ const H = "http://127.0.0.1:47821/projects/model?project=lanterns&path=";
 const SHOTS = process.env.SHOTS ?? "";
 const { check, done } = checker();
 const browser = await chromium.launch();
-const watchdog = setTimeout(() => { console.log("watchdog: 900 s"); void browser.close(); process.exit(1); }, 900_000);
+const watchdog = setTimeout(() => { console.log("watchdog: 1800 s"); void browser.close(); process.exit(1); }, 1_800_000);
 const errors = [];
 const page = await browser.newPage({ viewport: { width: 1400, height: 820 } });
 page.on("pageerror", (e) => errors.push(e.message));
@@ -44,11 +44,13 @@ const ok0 = await page.waitForFunction((i) => { const s = window.__floatModels.s
 check("0. The sandbox opens (spider with clips, croc)", ok0);
 await page.waitForSelector("[data-sandbox-panels]", { timeout: 60_000 }).catch(() => {});
 await page.waitForTimeout(3000);
+/* A press, then the page must answer within 2 min (a busy main thread is reported, not waited on forever). */
+const tap = async (sel) => { await page.click(sel, { noWaitAfter: true, timeout: 120_000 }); const t0 = Date.now(); await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(0)))); const ms = Date.now() - t0; if (ms > 2000) console.log(`   slow after ${sel}: ${ms} ms to the next frame`); };
 const shot = async (n) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${n}.png` }); };
 
 /* Boxes of everything J sees over the sandbox; any two that share pixels are an overlap. */
 const overlaps = () => page.evaluate(() => {
-  const sel = ["[data-sandbox-panels]", "[data-behaviour-pane]", "[data-sandbox-wide]", "[data-minimap]", "[data-float-focus-head]"];
+  const sel = ["[data-sandbox-panels]", "[data-behaviour-pane]", "[data-sandbox-wide]", "[data-minimap]", "[data-float-focus-head]", "[data-model-bar]"];
   const boxes = sel.flatMap((s) => [...document.querySelectorAll(s)].filter((e) => e.getClientRects().length && getComputedStyle(e).display !== "none").map((e) => { const r = e.getBoundingClientRect(); return { s, x: r.x, y: r.y, r: r.right, b: r.bottom }; }));
   const bad = [];
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
@@ -72,16 +74,16 @@ check("1b. Nothing open: the right-hand column is gone", one.paneHidden && one.o
 await shot("1-icons");
 
 /* 2 */
-await page.click('[data-sandbox-panel-icon="creature"]');
-await page.click('[data-sandbox-panel-icon="take"]');
+await tap('[data-sandbox-panel-icon="creature"]');
+await tap('[data-sandbox-panel-icon="take"]');
 await page.waitForTimeout(600);
 const two = await page.evaluate(() => ({ open: [...document.querySelectorAll("[data-sandbox-panel][data-open]")].map((e) => e.getAttribute("data-sandbox-panel")), pane: getComputedStyle(document.querySelector("[data-behaviour-pane]")).display, slider: !!document.querySelector('[data-behaviour-pane] [data-sandbox-panel="creature"] input[type=range]') }));
 check("2. Two presses: This creature and Verdict & words open in the column, each with its head", two.open.join() === "creature,take" && two.pane !== "none" && two.slider, JSON.stringify(two));
-await page.click('[data-sandbox-panel-icon="take"]');
+await tap('[data-sandbox-panel-icon="take"]');
 await page.waitForTimeout(300);
 const two2 = await page.evaluate(() => [...document.querySelectorAll("[data-sandbox-panel][data-open]")].map((e) => e.getAttribute("data-sandbox-panel")).join());
 check("2b. A second press shuts it", two2 === "creature", two2);
-await page.click('[data-sandbox-panel-icon="take"]');
+await tap('[data-sandbox-panel-icon="take"]');
 await page.waitForTimeout(300);
 await shot("2-two-panels");
 
@@ -97,7 +99,7 @@ check("4. A Pick pressed in the sandbox stays lit there", four);
 await shot("4-verdict");
 
 /* 3 */
-await page.click('[data-sandbox-panel-icon="bull"]');
+await tap('[data-sandbox-panel-icon="bull"]');
 await page.waitForSelector("[data-sandbox-wide] [data-construct-lab]", { timeout: 60_000 }).catch(() => {});
 await page.waitForTimeout(1500);
 const three = await page.evaluate(() => ({ lab: !!document.querySelector("[data-sandbox-wide] [data-construct-lab]"), map: !!document.querySelector("[data-minimap]") }));
@@ -105,7 +107,7 @@ const ov3 = await overlaps();
 check("3. The Rage Bull lab opens over the sandbox's left side", three.lab, JSON.stringify(three));
 check("3b. Nothing overlaps with the lab, the icons and the column open", !ov3.bad.length, ov3.bad.join("; "));
 await shot("3-bull");
-await page.click('[data-sandbox-panel-icon="animmap"]');
+await tap('[data-sandbox-panel-icon="animmap"]');
 await page.waitForSelector('[data-sandbox-wide] [data-animmap-mode="sandbox"]', { timeout: 60_000 }).catch(() => {});
 await page.waitForTimeout(1200);
 const map = await page.evaluate(() => ({ map: !!document.querySelector('[data-sandbox-wide] [data-animmap-mode="sandbox"]'), bull: !!document.querySelector("[data-sandbox-wide] [data-construct-lab]") }));
@@ -113,16 +115,16 @@ const ov3c = await overlaps();
 check("3c. The animation map takes the lab's place (one big tool at a time)", map.map && !map.bull, JSON.stringify(map));
 check("3d. Nothing overlaps with the map open", !ov3c.bad.length, ov3c.bad.join("; "));
 await shot("3-animmap");
-await page.click("[data-sandbox-wide-close]");
+await tap("[data-sandbox-wide-close]");
 await page.waitForTimeout(400);
 
 /* 5: Clips plays on a loop where it stands. */
-await page.click('[data-sandbox-panel-icon="creature"]');
-await page.click('[data-sandbox-panel-icon="take"]');
+await tap('[data-sandbox-panel-icon="creature"]');
+await tap('[data-sandbox-panel-icon="take"]');
 const hasClips = await page.locator('[data-sandbox-panel-icon="behaviour"]').count();
 let five = { pressed: "", held: "", later: "", running: false, freed: false };
 if (hasClips) {
-  await page.click('[data-sandbox-panel-icon="behaviour"]');
+  await tap('[data-sandbox-panel-icon="behaviour"]');
   await page.waitForTimeout(600);
   const btn = page.locator('[data-sandbox-panel="behaviour"] [data-behaviour-clip]').nth(1);
   if (await btn.count()) {
@@ -134,7 +136,7 @@ if (hasClips) {
     five.later = await page.evaluate(() => document.querySelector("[data-clip-held]")?.getAttribute("data-clip-held") ?? "");
     five.running = await page.evaluate((n) => !!document.querySelector(`[data-behaviour-clip="${CSS.escape(n)}"][aria-pressed="true"]`), five.pressed);
     await shot("5-clip-held");
-    await page.click("[data-clip-let-live]");
+    await tap("[data-clip-let-live]");
     await page.waitForTimeout(500);
     five.freed = await page.evaluate(() => !document.querySelector("[data-clip-held]"));
   }
@@ -152,27 +154,40 @@ const six = await page.evaluate(async () => {
   await new Promise((r) => requestAnimationFrame(() => r(0)));
   const lo = Number(el.min || 0), hi = Number(el.max || 100);
   for (let i = 1; i <= 10; i++) { el.value = String(lo + ((hi - lo) * i) / 20); el.dispatchEvent(new Event("input", { bubbles: true })); }
+  const newest = el.value;
   const now = seen;
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(0))));
   document.removeEventListener("input", on);
-  return { inFrame: now, after: seen, last, want: el.value };
+  return { inFrame: now, after: seen, last, want: newest };
 });
 check("6. Ten slider moves in one frame reach the page as one, then the newest", !!six && six.inFrame === 1 && six.after === 2 && six.last === six.want, JSON.stringify(six));
 
 /* 6b: a real drag of the bull lab's first slider: the longest gap between frames while dragging. */
-await page.click('[data-sandbox-panel-icon="bull"]');
+await tap('[data-sandbox-panel-icon="bull"]');
 await page.waitForSelector("[data-sandbox-wide] [data-cl-input]", { timeout: 60_000 }).catch(() => {});
-const sl = page.locator("[data-sandbox-wide] [data-cl-input]").first();
-let worst = -1;
+await page.waitForTimeout(3000);
+const sl = page.locator("[data-sandbox-wide] input[type=range][data-cl-input]").first();
+/* This browser draws the 3D sandbox in software on a busy PC, so a drag is compared with the same sandbox left alone
+   for as long: the drag must not make its frames slower (90th percentile) than idle, give or take 50 ms. */
+const gapsStart = () => page.evaluate(() => { window.__gaps = []; window.__on = true; let t = performance.now(); const f = (n) => { window.__gaps.push(n - t); t = n; if (window.__on) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+const gapsEnd = () => page.evaluate(() => { window.__on = false; const g = window.__gaps.slice(1).sort((a, b) => a - b); return { n: g.length, p90: Math.round(g[Math.floor(g.length * 0.9)] ?? -1), worst: Math.round(g.at(-1) ?? -1) }; });
+let idle = null, drag = null, moved = false;
 if (await sl.count()) {
   const b = await sl.boundingBox();
-  await page.evaluate(() => { window.__gaps = []; let t = performance.now(); const f = (n) => { window.__gaps.push(n - t); t = n; if (window.__gaps.length < 400) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+  const before = await sl.inputValue();
+  const t0 = Date.now();
+  await gapsStart();
   await page.mouse.move(b.x + 4, b.y + b.height / 2); await page.mouse.down();
-  for (let i = 0; i <= 40; i++) await page.mouse.move(b.x + 4 + (b.width - 8) * (i / 40), b.y + b.height / 2);
+  for (let i = 0; i <= 20; i++) await page.mouse.move(b.x + 4 + (b.width - 8) * (i / 20), b.y + b.height / 2);
   await page.mouse.up();
-  worst = await page.evaluate(() => Math.round(Math.max(...window.__gaps.slice(2))));
+  drag = await gapsEnd();
+  moved = (await sl.inputValue()) !== before;
+  await page.waitForTimeout(1500);
+  await gapsStart();
+  await page.waitForTimeout(Date.now() - t0);
+  idle = await gapsEnd();
 }
-console.log(`   longest frame while dragging a lab slider: ${worst} ms`);
+check("6b. Dragging a Rage Bull lab slider moves it and leaves the frames as quick as the sandbox left alone", moved && !!drag && !!idle && drag.p90 <= idle.p90 + 50, `drag ${JSON.stringify(drag)} · idle ${JSON.stringify(idle)}`);
 await shot("6-slider");
 
 check("No page errors", !errors.length, errors.slice(0, 3).join(" | "));

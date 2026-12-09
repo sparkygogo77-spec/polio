@@ -112,7 +112,15 @@ function Loop({ c, v }: { c: Construct; v: Values }) {
   const scene = React.useRef<Scene | null>(null);
   const [round, setRound] = React.useState(0);
   const sig = JSON.stringify(v);
-  React.useEffect(() => { scene.current = makeScene(track(c, v), v, 7 + round); }, [sig, round]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* 🧰 SANDPANELS (J: "make sure all slider bars in the biulder dont cause lag"): the hillside is rebuilt once the slider
+     rests (150 ms), not on every step of a drag; the first one at once. */
+  const built = React.useRef(false);
+  React.useEffect(() => {
+    const make = () => { scene.current = makeScene(track(c, v), v, 7 + round); built.current = true; };
+    if (!built.current) { make(); return; }
+    const t = window.setTimeout(make, 150);
+    return () => window.clearTimeout(t);
+  }, [sig, round]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
     let raf = 0, acc = 0, last = performance.now(), shown = 0;
     const frame = (now: number) => {
@@ -158,7 +166,9 @@ export function ConstructLab({ id = "rage_bull", onBack, compact = false }: { id
   const [file, setFile] = React.useState<{ name: string; data: Record<string, unknown> } | null>(null);
   const [said, setSaid] = React.useState("");
   const picker = React.useRef<HTMLInputElement>(null);
-  React.useEffect(() => { try { localStorage.setItem(storeKey(c.id), JSON.stringify(v)); } catch { /* this visit only */ } }, [c, v]);
+  React.useEffect(() => { const t = window.setTimeout(() => { try { localStorage.setItem(storeKey(c.id), JSON.stringify(v)); } catch { /* this visit only */ } }, 300); return () => window.clearTimeout(t); }, [c, v]);
+  /* 🧰 SANDPANELS: the strip and the ram follow the sliders a beat behind, so a drag never waits on their drawing. */
+  const later = React.useDeferredValue(v);
   const grab = (on: boolean) => { if (on) setGhost(v); else setTimeout(() => setGhost(null), 1200); };
   const fileChanged = c.settings.filter((s) => s.where === "file" && Math.abs((v[s.key] ?? s.game) - s.game) > 1e-9);
   const wish = proposal(c, v);
@@ -220,8 +230,8 @@ export function ConstructLab({ id = "rage_bull", onBack, compact = false }: { id
           })}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
-          <Strip c={c} v={v} ghost={ghost} />
-          <Loop c={c} v={v} />
+          <Strip c={c} v={later} ghost={ghost} />
+          <Loop c={c} v={later} />
         </div>
       </div>
     </div>

@@ -8,7 +8,7 @@
  */
 import * as React from "react";
 import { X } from "lucide-react";
-import { usePanels } from "./panels";
+import { useBarRoom, usePanels } from "./panels";
 import { WIDE_TOOLS } from "./PaneLayout";
 
 const ConstructLab = React.lazy(() => import("@/features/constructlab/ConstructLab"));
@@ -20,10 +20,12 @@ const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
 export function WideTool({ right }: { right: number }) {
   const wide = usePanels((s) => s.wide), setWide = usePanels((s) => s.setWide);
   React.useEffect(() => { usePanels.getState().load(); }, []);
-  if (!wide) return null;
+  const ref = React.useRef<HTMLDivElement>(null);
+  const room = useBarRoom(ref);
+  if (!wide) return <span ref={ref} hidden />;
   const tool = WIDE_TOOLS.find((w) => w.id === wide)!;
   return (
-    <div data-sandbox-wide={wide} className="absolute flex flex-col" style={{ left: 50, top: 44, bottom: 64, width: `min(${wide === "bull" ? 640 : 600}px, calc(100% - ${50 + right + 180}px))`, minWidth: 300, zIndex: 4, borderRadius: 10, background: "rgba(10,8,26,0.9)", border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif", overflow: "hidden" }}
+    <div ref={ref} data-sandbox-wide={wide} className="absolute flex flex-col" style={{ left: 50, top: 44, bottom: room, width: `min(${wide === "bull" ? 640 : 600}px, calc(100% - ${50 + right + 180}px))`, minWidth: 300, zIndex: 4, borderRadius: 10, background: "rgba(10,8,26,0.9)", border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif", overflow: "hidden" }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <div className="flex items-center gap-2" style={{ padding: "6px 8px", borderBottom: `1px solid ${EDGE}` }}>
         {tool.mark}<b style={{ fontSize: 13 }}>{wide === "bull" ? "Rage Bull lab" : "Animation map"}</b>

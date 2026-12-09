@@ -11,7 +11,7 @@
  */
 import * as React from "react";
 import { ChevronDown, ChevronRight, Network, X } from "lucide-react";
-import { usePanels, type Wide } from "./panels";
+import { useBarRoom, usePanels, type Wide } from "./panels";
 import { PANE_SECTIONS } from "./sections";
 import type { PaneCtx, PaneSection } from "./types";
 import { LOOK_CSS, lookOf } from "./looks";
@@ -155,11 +155,13 @@ export function useOpenCount(c: PaneCtx): number {
 export function PanelIcons({ c }: { c: PaneCtx }) {
   const open = usePanels((s) => s.open), wide = usePanels((s) => s.wide), flip = usePanels((s) => s.flip), setWide = usePanels((s) => s.setWide);
   React.useEffect(() => { usePanels.getState().load(); }, []);
+  const ref = React.useRef<HTMLDivElement>(null);
+  const room = useBarRoom(ref);
   const list = panelList(c);
   const btn = (on: boolean): React.CSSProperties => ({ width: 32, height: 32, color: on ? "#04121c" : INK, background: on ? "#7fd4ff" : "rgba(10,8,26,0.86)", border: `1px solid ${on ? "#7fd4ff" : EDGE}` });
   let last = -1;
   return (
-    <div data-sandbox-panels="" className="absolute flex flex-col flex-wrap gap-1" style={{ left: 8, top: 44, zIndex: 4, maxHeight: "calc(100% - 120px)", alignContent: "flex-start" }}
+    <div ref={ref} data-sandbox-panels="" className="absolute flex flex-col flex-wrap gap-1" style={{ left: 8, top: 44, zIndex: 4, maxHeight: `calc(100% - ${44 + room}px)`, alignContent: "flex-start" }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
       {list.map((s) => {
         const g = groupOf(s.id), gap = last >= 0 && g !== last; last = g;

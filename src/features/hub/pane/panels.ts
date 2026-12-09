@@ -7,6 +7,7 @@
  *
  * The two big tools ("wide": the Rage Bull lab and the animation map) pull over the sandbox's left side, one at a time.
  */
+import * as React from "react";
 import { create } from "zustand";
 
 export const PANELS_KEY = "polio.sandbox.panels.v1";
@@ -49,4 +50,23 @@ export function openWideInSandbox(w: Wide, sandboxOpen: boolean): boolean {
   usePanels.getState().load();
   usePanels.getState().setWide(w);
   return true;
+}
+
+/**
+ * 🧰 SANDPANELS: the room the sandbox's bottom bar takes (its height and gap, from the bottom of the view), measured
+ * on the bar itself (it wraps to two rows on a narrow view), so the icons and the big tools always stop above it.
+ */
+export function useBarRoom(ref: React.RefObject<HTMLElement | null>): number {
+  const [room, setRoom] = React.useState(64);
+  React.useEffect(() => {
+    const host = ref.current?.parentElement;
+    const bar = host?.querySelector<HTMLElement>(":scope > [data-model-bar]");
+    if (!host || !bar) return;
+    const read = () => { const h = host.getBoundingClientRect(), b = bar.getBoundingClientRect(); setRoom(Math.max(8, Math.round(h.bottom - b.top + 8))); };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(bar); ro.observe(host);
+    return () => ro.disconnect();
+  }, [ref]);
+  return room;
 }
