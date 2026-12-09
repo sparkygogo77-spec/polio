@@ -285,9 +285,13 @@ export function cubesOf(feed: LanesFeed | null, cols: Column[], only?: Ask["kind
   const cur = currentOf(cols);
   const home = cur ? cur.coord?.id ?? cur.id : "";
   const shown = cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes]);
+  /* ❓ PANEQ2 (J, 8 Dec 02:19: "these questions should be removed since were putting questions in the chat panes"): a
+     question the coordinator asks about a lane goes to that lane's pane; the coordinator keeps only what names no lane. */
   const find = (keys: (string | undefined)[]) => {
-    for (const k of keys) { if (!k?.trim()) continue; const x = shown.find((y) => y.id === k) ?? shown.find((y) => isAbout(y, k)); if (x) return x; }
-    return null;
+    const hit = (k: string) => shown.find((y) => y.id === k) ?? shown.find((y) => isAbout(y, k)) ?? null;
+    let coord: LaneChat | null = null;
+    for (const k of keys) { if (!k?.trim()) continue; const x = hit(k); if (x && !isCoordinatorChat(x)) return x; if (x && !coord) coord = x; }
+    return coord;
   };
   /* 🔠 QBOARD (J, 1 Dec: "the question and cube buttons should be … separated"): `only: "round"` keeps the cubes to picture and model rounds. */
   const list = waitingOf(feed).filter((a) => !only || a.kind === only).map((a, i) => ({ a, i, t: askTime(a) })).sort((p, q) => q.t - p.t || p.i - q.i);
