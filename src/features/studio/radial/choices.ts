@@ -131,6 +131,8 @@ export function choicesFor(group: SlotId, node: StudioNode, hands?: WheelHands):
     case "look":
       return [
         { id: "hue", label: "Hue", icon: PaletteIcon },
+        /* 🖱 RIGHTMENU3 (J, 9 Dec: "i should be able to customize font ANYWHERE I CLICK WITH MY RIGHT CLICK"): the words' face, size and colour, on every part's Looks. */
+        { id: "font", label: "Font", icon: Type },
         // The border's colour and width and the shadow it throws: a captured
         // part wears all three, and none of them had a control anywhere.
         { id: "edge", label: "Edge", icon: SquareDashed },

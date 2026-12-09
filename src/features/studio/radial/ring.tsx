@@ -122,7 +122,7 @@ export interface RingPiece {
    * a line round it. `ink` is the colour its icon and word are drawn in, picked
    * from the fill so they read on it whatever it is.
    */
-  wear?: { d: string; css: React.CSSProperties; ink: string } | null;
+  wear?: { d: string; css: React.CSSProperties; ink: string; rim?: string | null; shadow?: string | null } | null;
   /** Nothing to do right now: drawn dimmer, still there. */
   dim?: boolean;
   onPick: () => void;
@@ -213,8 +213,8 @@ export function Ring({ pieces, green, spin, shape }: { pieces: RingPiece[]; gree
                 onPointerEnter={() => setHot(p.id)}
                 onPointerLeave={() => setHot((h) => (h === p.id ? null : h))}
                 className="pointer-events-auto cursor-pointer outline-none"
-                fill={rim(p.hue, !!tint)}
-                stroke={rim(p.hue, !!tint)}
+                fill={p.wear?.rim ?? rim(p.hue, !!tint)}
+                stroke={p.wear?.rim ?? rim(p.hue, !!tint)}
                 strokeWidth={faceW + EDGE * 2}
                 strokeLinejoin={joinFor(shape)}
                 strokeMiterlimit={2}
@@ -231,8 +231,8 @@ export function Ring({ pieces, green, spin, shape }: { pieces: RingPiece[]; gree
               <path
                 d={p.d}
                 className="pointer-events-none"
-                fill={face(p.hue, !!tint)}
-                stroke={face(p.hue, !!tint)}
+                fill={p.wear?.rim ?? face(p.hue, !!tint)}
+                stroke={p.wear?.rim ?? face(p.hue, !!tint)}
                 strokeWidth={faceW}
                 strokeLinejoin={joinFor(shape)}
                 strokeMiterlimit={2}
@@ -282,7 +282,7 @@ export function Ring({ pieces, green, spin, shape }: { pieces: RingPiece[]; gree
                     // so the word survives a busy texture as well as a flat
                     // colour.
                     color: p.wear ? p.wear.ink : "oklch(0.99 0 0)",
-                    textShadow: p.wear
+                    textShadow: p.wear?.shadow ? `0 1px 2px ${p.wear.shadow}` : p.wear
                       ? `0 1px 2px ${p.wear.ink === LIGHT_INK ? "oklch(0 0 0 / 0.75)" : "oklch(1 0 0 / 0.7)"}`
                       : `0 1px 2px oklch(0.25 0.08 ${p.hue} / 0.75)`,
                   }}
