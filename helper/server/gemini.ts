@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 export const KEY_TARGET = "PolioHelper:gemini";
 export const API_BASE = "https://generativelanguage.googleapis.com";
 /** Names the door never gives an agent: the runner's own and the route's. */
-const TAKEN = new Set(["ergo", "gemini", "claude", "mock", "door", "bench", "pic"]);
+const TAKEN = new Set(["ergo", "gemini", "claude", "mock", "door", "bench", "pic", "nano"]);
 const DOOR_COLOURS = ["#22d3ee", "#a78bfa", "#f472b6", "#34d399", "#fbbf24", "#60a5fa"];
 export const PROMPT_MAX = 30_000;
 const ANSWER_MAX = 60_000;

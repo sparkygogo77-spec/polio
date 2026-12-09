@@ -80,6 +80,7 @@ import { readUsage } from "./usage.ts";
 import { readTokens } from "../feeds/tokens.ts";
 import { doorDeps, handleExt, pleoFor, type ExtCtx, type Spawner } from "./ext.ts";
 import { watchJobs } from "./gemini.ts";
+import { watchNanoJobs } from "./nanolink.ts";
 import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
 import type { SelfUpdate } from "./selfUpdate.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
@@ -178,7 +179,7 @@ export async function startHelperServer(opts: {
   /** 📡 FEEDIN: the laptop snapshot's state (feedSnapshot.ts), read by the Builder's Feed on GET /feed/status. */
   feed?: { status: () => FeedStatus };
   /** 🛰 EXTPANEL: a test's stand-ins for starting the runner and the environment the key check reads. */
-  ext?: { spawn?: Spawner; env?: NodeJS.ProcessEnv; home?: string; door?: ExtCtx["door"]; jobsEveryMs?: number };
+  ext?: { spawn?: Spawner; env?: NodeJS.ProcessEnv; home?: string; door?: ExtCtx["door"]; nano?: ExtCtx["nano"]; jobsEveryMs?: number };
   /** 🔄 HELPERBUTTON: this install's update (selfUpdate.ts); without it POST /helper/update says there is none. */
   update?: SelfUpdate;
 }): Promise<HelperServer> {
@@ -686,11 +687,14 @@ export async function startHelperServer(opts: {
   port = (server.address() as { port: number }).port;
   /* 🔌 GEMINIDOOR: chats hand a door model a job as a file; the Helper answers it (gemini.ts). */
   const stopJobs = opts.lanes ? watchJobs(pleoFor(opts.lanes.file), doorDeps({ door: opts.ext?.door, env: opts.ext?.env }), opts.ext?.jobsEveryMs) : null;
+  /* 🍌 NANOLINK: chats hand Nano Banana a job (words and pictures) as a file; the Helper runs it on J's Gemini (nanolink.ts). */
+  const stopNano = opts.lanes ? watchNanoJobs(pleoFor(opts.lanes.file), opts.ext?.nano) : null;
   return {
     server, port,
     close: () => new Promise<void>((resolve) => {
       if (keeping) clearInterval(keeping);
       stopJobs?.();
+      stopNano?.();
       unsubscribe();
       for (const s of streams) s.end();
       server.close(() => resolve());
