@@ -14,7 +14,8 @@ export type Role = "enter" | "loop" | "leave" | "step";
 export type ClipRef = { file: string; take: string; from?: number; to?: number };
 export type Sound = { at: number; name: string };
 export type Variant = { id: string; label: string; seconds?: number; clip?: ClipRef };
-export type ChainNode = { id: string; role: Role; label: string; seconds?: number; clip?: ClipRef; variants?: Variant[]; sounds?: Sound[]; guessed?: boolean };
+/** `model`: the step plays that model small in its box (🐂 BULLMAP: "rage_bull"), not a first-person take. */
+export type ChainNode = { id: string; role: Role; label: string; seconds?: number; clip?: ClipRef; variants?: Variant[]; sounds?: Sound[]; guessed?: boolean; model?: string };
 export type Anim = { id: string; label: string; icon: string; universal: boolean; fp?: boolean; explain?: string; chain: ChainNode[] };
 export type Link = { from: string; to: string; type: Relation; guessed?: boolean };
 export type AnimMap = { id: string; name: string; project: string; kind: string; partner?: string; fp?: boolean; source?: string; anims: Anim[]; links: Link[] };
@@ -89,7 +90,7 @@ export function branchesOf(map: AnimMap, anim: Anim, links: readonly Link[]): { 
 /** Where a chain node attaches a branch: its own id, or the anim's first node when the link names the anim. */
 export const anchorOf = (anim: Anim, id: string) => (anim.chain.some((c) => c.id === id) ? id : anim.chain[0]?.id ?? id);
 
-export type QItem = { key: string; anim: string; node: string; variant: number; label: string; seconds: number; clip?: ClipRef; sounds: Sound[] };
+export type QItem = { key: string; anim: string; node: string; variant: number; label: string; seconds: number; clip?: ClipRef; sounds: Sound[]; model?: string; role?: Role };
 
 /** Seconds of one node (variant `v`): its own, its clip's window, else the take's duration from `durations`. */
 export function secondsOf(node: ChainNode, v: number, durations: Readonly<Record<string, number>> = {}): number {
@@ -106,7 +107,7 @@ let seq = 0;
 /** One queue item for a node (a chain box) at variant `v`. */
 export function queueItem(anim: Anim, node: ChainNode, v: number, durations?: Readonly<Record<string, number>>): QItem {
   const va = node.variants?.[v];
-  return { key: `${node.id}#${v}#${++seq}`, anim: anim.id, node: node.id, variant: v, label: va ? `${anim.label}: ${va.label}` : `${anim.label}: ${node.label}`, seconds: secondsOf(node, v, durations), clip: va?.clip ?? node.clip, sounds: node.sounds ?? [] };
+  return { key: `${node.id}#${v}#${++seq}`, anim: anim.id, node: node.id, variant: v, label: va ? `${anim.label}: ${va.label}` : `${anim.label}: ${node.label}`, seconds: secondsOf(node, v, durations), clip: va?.clip ?? node.clip, sounds: node.sounds ?? [], ...(node.model ? { model: node.model, role: node.role } : {}) };
 }
 /** A press on an orb queues its whole chain (enter, loop at the shown variant, leave). */
 export function queueAnim(anim: Anim, variants: Readonly<Record<string, number>>, durations?: Readonly<Record<string, number>>): QItem[] {

@@ -74,6 +74,9 @@ import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { PaneQueue, QueueLine, StartCards, useStartSwap } from "./queue/QueueLine";
 import { FilesPanel } from "./coordpanel/files/FilesPanel";
+import { loadMapInPanel, useMapInPanel } from "@/features/animmap/place";
+/* 🐂 BULLMAP: the animation map, loaded only once J puts it in the C-Panel. */
+const AnimMapInPanel = React.lazy(() => import("@/features/animmap/AnimMap").then((m) => ({ default: m.AnimMapInPanel })));
 import { KitBadge } from "./skilltree/KitIcon";
 import { PANE_DEEP, paneFill } from "./panel/paneFill";
 import { kitById, kitsOf, useKits } from "./skilltree/kits";
@@ -1453,6 +1456,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* Line 10: what each coordinator made, a page of its own in place of the Age foot. */
   const [products, setProducts] = React.useState(false);
   const filesOpen = useFiles((s) => s.open);
+  /* 🐂 BULLMAP (J, 9 Dec): the animation map put in the C-Panel stands here, in place of the chats, one animation at a time. */
+  const mapHere = useMapInPanel((s) => s.on) && isDocked && !twin;
+  React.useEffect(() => { loadMapInPanel(); }, []);
   /* 🕹 CONSOLE3 Part 5: the Settings section, open in the docked panel's body. */
   const settingsHere = false as boolean /* 🪟 PANEPOLISH2 (J's 21:34 mark 6): no Settings page in the panel */;
   /* 🧰 MBAR: Mark up's tool row lives above the message box, so a panel Mark up opened itself shows Messages (not kept:
@@ -2243,12 +2249,17 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <FilesPanel tone={cc.inner} />
                   </div>
                 ) : null}
+                {isDocked && mapHere && !filesOpen && !products ? (
+                  <div data-panel-slot="animmap" className="flex min-h-0 flex-1 flex-col" style={{ paddingBottom: TERM_LINE_H }}>
+                    <React.Suspense fallback={null}><AnimMapInPanel /></React.Suspense>
+                  </div>
+                ) : null}
                 {isDocked && products ? (
                   <div data-panel-slot="products" data-docked-products-page="" className="flex min-h-0 flex-1 flex-col">
                     <ProductsPage coord={col.coord} feed={feed} colour={cc} priv={priv} base={base || undefined} onBack={() => setProducts(false)} style={{ flex: 1, minHeight: 0 }} />
                   </div>
                 ) : null}
-                <div data-manager-column-body="" data-fifth={isDocked ? "" : undefined} hidden={isDocked && (products || filesOpen || settingsHere)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? (termOpen ? TERM_LINE_H + RING.pad : `calc(var(--void-h, ${TERM_LINE_H}px) + ${RING.pad}px)`) : RING.pad }}>
+                <div data-manager-column-body="" data-fifth={isDocked ? "" : undefined} hidden={isDocked && (products || filesOpen || settingsHere || mapHere)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? (termOpen ? TERM_LINE_H + RING.pad : `calc(var(--void-h, ${TERM_LINE_H}px) + ${RING.pad}px)`) : RING.pad }}>
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} chat={chatsAbout(feed, q.about)[0]} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
                       onBack={() => setOpened(null)} onStep={(by) => { const n = qList[qList.indexOf(q) + by]; if (n && page?.kind === "question") openQuestionHere(n.id, qList, page.label); }}

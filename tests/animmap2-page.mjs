@@ -34,7 +34,10 @@ try {
 
   console.log("step: job 4");
   /* job 4: drag a new line from the "ends" step's dot to the Use orb */
+  /* 🐂 BULLMAP: the map is one column now: bring the dot to the bottom of the screen so the Use orb above it is on screen too */
+  await page.$eval("[data-animmap-handle='charge-out']", (e) => e.scrollIntoView({ block: "end" }));
   const from = await centre("[data-animmap-handle='charge-out']"), to = await centre("[data-animmap-orb='use']");
+  console.log("drag", JSON.stringify({ from, to }));
   await page.mouse.move(from.x, from.y); await page.mouse.down();
   await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
   const drawing = (await page.$("[data-animmap-drawing='charge-out']")) !== null;

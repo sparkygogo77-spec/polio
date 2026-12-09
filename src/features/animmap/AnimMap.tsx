@@ -13,7 +13,7 @@ import * as React from "react";
 import {
   ArrowDownToLine, Boxes, ChevronDown, ChevronUp, Eye, Footprints, Hand, HeartCrack, Moon, MoveUpRight, Pause,
   PictureInPicture2, Play, Repeat, RotateCw, Send, Spline, Square, Swords, Trash2, Utensils, Waves, Wind, X, Zap, ArrowRightToLine, PanelBottom,
-  Skull, Rabbit, Bug, Pin, PinOff, Box,
+  Skull, Rabbit, Bug, Pin, PinOff, Box, ChevronLeft, ChevronRight, ChevronsRight, PanelLeft,
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
@@ -26,6 +26,8 @@ import { MAPS, THINGS, partnerOf } from "./maps";
 import { DURATIONS, Puppet } from "./Puppet";
 import { fpHref } from "@/features/hub/FirstPerson";
 import { SoundTrack } from "@/features/sound/SoundTrack";
+import { openDock, useAgents } from "@/features/agents/store";
+import { loadMapInPanel, setMapInPanel, useMapInPanel } from "./place";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -37,7 +39,7 @@ const ICONS: Record<string, React.ComponentType<{ size?: number; style?: React.C
   idle: Pause, walk: Footprints, run: Wind, eat: Utensils, attack: Swords, hurt: HeartCrack, sleep: Moon, swim: Waves, turn: RotateCw,
   "pick-up": Hand, use: Zap, "walk-bob": Footprints,
   charge: Zap, construct: Boxes, web: Spline, swing: Spline, slingshot: MoveUpRight, zip: ArrowRightToLine, slam: ArrowDownToLine, grab: Hand, throw: Send,
-  death: Skull, bound: Rabbit, brood: Bug,
+  death: Skull, bound: Rabbit, brood: Bug, ram: ChevronsRight,
 };
 const IconOf = ({ icon, size = 18, colour }: { icon: string; size?: number; colour: string }) => { const I = ICONS[icon] ?? Repeat; return <I size={size} style={{ color: colour }} />; };
 
@@ -62,7 +64,15 @@ export const useAnimMap = create<Store>((set, get) => ({
 export function AnimMap({ tint }: { tint: string }) {
   const st = useAnimMap();
   React.useEffect(() => { st.load(); }, [st]);
+  const inPanel = useMapInPanel((s) => s.on);
+  React.useEffect(() => { loadMapInPanel(); }, []);
   const body = <MapBody tint={tint} />;
+  if (inPanel) return (
+    <div data-animmap-placeholder="" data-animmap-in-panel="" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 12, border: `1px dashed ${EDGE}`, color: DIM, font: `600 13px ${SANS}` }}>
+      The animation map is in the C-Panel, one animation at a time.
+      <button type="button" data-animmap-dock-here="" onClick={() => { setMapInPanel(false); st.set({ board: false, float: false }); }} {...down} style={{ ...press, height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,.08)", color: INK, font: `700 12px ${SANS}` }}>Bring it back here</button>
+    </div>
+  );
   if (st.board) return (
     <div data-animmap-placeholder="" data-animmap-on-board="" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 12, border: `1px dashed ${EDGE}`, color: DIM, font: `600 13px ${SANS}` }}>
       The animation map is on the board: open the board to see it there.
@@ -151,7 +161,27 @@ export function AnimMapOnBoard() {
   );
 }
 
-function MapBody({ tint: modTint }: { tint: string }) {
+/** 🐂 BULLMAP: the map in the C-Panel (the coordinator panel's slot, in place of the chats): one animation at a time. */
+export function AnimMapInPanel() {
+  const st = useAnimMap();
+  React.useEffect(() => { st.load(); }, [st]);
+  const thing = THINGS.find((t) => t.id === st.thing);
+  return (
+    <div data-animmap="" data-animmap-mode="panel" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 10, minHeight: 0, overflowY: "auto", flex: 1 }}>
+      <MapBody tint={thing?.colour ?? "#3ddc84"} one />
+    </div>
+  );
+}
+
+/** Puts the map in the C-Panel and opens the panel if it is shut. */
+export function putInPanel() {
+  useAnimMap.getState().set({ float: false, board: false });
+  setMapInPanel(true);
+  if (!useAgents.getState().open) openDock();
+}
+
+function MapBody({ tint: modTint, one = false }: { tint: string; one?: boolean }) {
+  const inPanel = useMapInPanel((s) => s.on);
   const st = useAnimMap();
   const thing = THINGS.find((t) => t.id === st.thing) ?? THINGS[0]!;
   const map = thing.map ? MAPS[thing.map] : undefined;
@@ -166,10 +196,12 @@ function MapBody({ tint: modTint }: { tint: string }) {
         <span style={{ flex: 1 }} />
         {/* 🎞 ANIMMAP2: three places, one press each: in the page (Dock), over the screen (Float), on the board (Board). */}
         {([
-          ["dock", "Dock", PanelBottom, "Put it back in the mod's page", !st.float && !st.board, () => st.set({ float: false, board: false })],
-          ["float", "Float", PictureInPicture2, "Float it over the screen (the sandbox) as an interface", st.float, () => (st.board ? liftOff() : st.set({ float: true }))],
-          ["board", st.board ? "Off board" : "Board", st.board ? PinOff : Pin, st.board ? "Lift it off the board: it floats" : "Put it on the board: it stands on the board's surface and scrolls with it", st.board, () => (st.board ? liftOff() : putOnBoard())],
-        ] as const).map(([id, label, I, title, here, go]) => (id === "dock" && here) || (id === "float" && here) ? null : (
+          ["dock", "Dock", PanelBottom, "Put it back in the mod's page", !st.float && !st.board && !inPanel, () => { setMapInPanel(false); st.set({ float: false, board: false }); }],
+          ["float", "Float", PictureInPicture2, "Float it over the screen (the sandbox) as an interface", st.float && !inPanel, () => { setMapInPanel(false); if (st.board) liftOff(); else st.set({ float: true }); }],
+          ["board", st.board ? "Off board" : "Board", st.board ? PinOff : Pin, st.board ? "Lift it off the board: it floats" : "Put it on the board: it stands on the board's surface and scrolls with it", st.board, () => { setMapInPanel(false); if (st.board) liftOff(); else putOnBoard(); }],
+          /* 🐂 BULLMAP: the fourth place, the C-Panel, one animation at a time */
+          ["panel", "C-Panel", PanelLeft, "Put it in the C-Panel (the coordinator panel): one animation at a time", inPanel, putInPanel],
+        ] as const).map(([id, label, I, title, here, go]) => (id === "dock" && here) || (id === "float" && here) || (id === "panel" && here) ? null : (
           <button key={id} type="button" data-animmap-float={id === "float" || (id === "dock" && st.float) ? "" : undefined} data-animmap-place={id} aria-pressed={here} onClick={go} {...down} title={title}
             style={{ ...press, display: "flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,.06)", color: INK, font: `700 12px ${SANS}` }}>
             <I size={13} />{label}
@@ -186,7 +218,7 @@ function MapBody({ tint: modTint }: { tint: string }) {
           </Chip>
         ))}
       </Row>
-      {map ? <TheMap key={map.id} mapId={map.id} tint={tint} /> : (
+      {map ? <TheMap key={map.id} mapId={map.id} tint={tint} one={one} /> : (
         <div data-animmap-empty={thing.id} style={{ padding: 18, borderRadius: 12, border: `1px dashed ${EDGE}`, color: DIM, font: `600 13px ${SANS}`, textAlign: "center" }}>
           {thing.label} has no animation map yet: its animations are not recorded with their in-betweens.
         </div>
@@ -209,7 +241,13 @@ function Chip({ data, on, lit, big, tint, onClick, children }: { data: string; o
 }
 
 /* ---------- the map of one model ---------- */
-function TheMap({ mapId, tint }: { mapId: string; tint: string }) {
+/**
+ * 🐂 BULLMAP (J, 9 Dec 2026: "the animation map should be vertical and if we fit it in the c panel its fine to only
+ * show one at a time"): one column that scrolls down. Every animation is a section: its orb and line at the head, its
+ * chain under it, each step's branches under that step. In the C-Panel (`one`) only the picked animation shows, with
+ * previous / next to step through them.
+ */
+function TheMap({ mapId, tint, one = false }: { mapId: string; tint: string; one?: boolean }) {
   const st = useAnimMap();
   const map = MAPS[mapId]!;
   const anims = orderedAnims(map, st.order[mapId]);
@@ -235,55 +273,67 @@ function TheMap({ mapId, tint }: { mapId: string; tint: string }) {
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
   };
   const picked = anims.find((a) => a.id === st.anim[mapId]) ?? anims.find((a) => !a.universal && a.chain.length) ?? anims[0]!;
-  const pick = (id: string) => st.set({ anim: { ...st.anim, [mapId]: id } });
+  const sections = React.useRef<Record<string, HTMLElement | null>>({});
+  const pick = (id: string, scroll = false) => {
+    st.set({ anim: { ...st.anim, [mapId]: id } });
+    if (scroll && !one) requestAnimationFrame(() => sections.current[id]?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  };
   const dragId = React.useRef<string | null>(null);
   const onDrop = (before: string | null) => { const id = dragId.current; dragId.current = null; if (id && id !== before) st.set({ order: { ...st.order, [mapId]: moveBefore(anims.map((a) => a.id), id, before) } }); };
   const flip = (k: string, t: Relation) => st.set({ overrides: { ...st.overrides, [mapId]: { ...(st.overrides[mapId] ?? {}), [k]: nextRelation(t) } } });
-  const universal = anims.filter((a) => a.universal), own = anims.filter((a) => !a.universal);
-  const branches = branchesOf(map, picked, links);
-  return (
-    <div data-animmap-map={mapId} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      {/* line 1 + 2: the orbs; universal ones first, the model's own after a gap */}
-      <div data-animmap-orbs="" onDragOver={(e) => e.preventDefault()} onDrop={() => onDrop(null)} style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "center", gap: 10 }}>
-        {universal.map((a) => <Orb key={a.id} a={a} on={a.id === picked.id} tint={tint} onPick={() => pick(a.id)} onDrag={() => { dragId.current = a.id; }} onDrop={() => onDrop(a.id)} />)}
-        {universal.length && own.length ? <span aria-hidden style={{ width: 1, height: 34, margin: "0 6px", background: EDGE }} /> : null}
-        {own.map((a) => <Orb key={a.id} a={a} on={a.id === picked.id} tint={tint} onPick={() => pick(a.id)} onDrag={() => { dragId.current = a.id; }} onDrop={() => onDrop(a.id)} />)}
-      </div>
-      <svg data-animmap-wave="" viewBox="0 0 600 12" preserveAspectRatio="none" style={{ width: "100%", height: 12 }} aria-hidden>
-        <path d="M0 6 Q 25 0 50 6 T 100 6 T 150 6 T 200 6 T 250 6 T 300 6 T 350 6 T 400 6 T 450 6 T 500 6 T 550 6 T 600 6" fill="none" stroke={`${tint}66`} strokeWidth="1.2" />
-      </svg>
-      {/* the picked animation's box */}
-      <div data-animmap-picked={picked.id} style={{ alignSelf: "center", display: "flex", alignItems: "center", gap: 12, maxWidth: 520, padding: "10px 16px", borderRadius: 16, border: `1px solid ${tint}88`, boxShadow: `0 0 16px ${tint}33`, background: "rgba(0,0,0,.25)" }}>
-        <IconOf icon={picked.icon} size={22} colour={tint} />
-        <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <span style={{ color: INK, font: `800 15px ${SANS}` }}>{picked.label}{picked.fp ? <Eye size={12} style={{ color: DIM, marginLeft: 6 }} aria-label="first person" /> : null}</span>
-          <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{picked.explain ?? (picked.universal ? "A universal motion: the same icon on every model." : "")}{picked.chain.length ? "" : " Not made yet."}</span>
-        </span>
-        {picked.chain.length ? (
-          <button type="button" data-animmap-queue-anim={picked.id} title="Add the whole chain to the queue" onClick={() => st.set({ queue: [...st.queue, ...queueAnim(picked, st.variant, DURATIONS)] })} {...down}
-            style={{ ...press, marginLeft: 6, height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,.06)", color: INK, font: `700 12px ${SANS}` }}>+ Queue</button>
+  const at = Math.max(0, anims.findIndex((a) => a.id === picked.id));
+  const shown = one ? [picked] : anims;
+  const section = (a: Anim) => {
+    const on = a.id === picked.id;
+    const branches = branchesOf(map, a, links);
+    return (
+      <section key={a.id} ref={(el) => { sections.current[a.id] = el; }} data-animmap-section={a.id} data-on={on ? "" : undefined}
+        onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.stopPropagation(); onDrop(a.id); }}
+        style={{ display: "flex", flexDirection: "column", gap: 0, padding: a.chain.length ? "8px 8px 10px" : "4px 8px", borderRadius: 14, border: `1px solid ${on ? `${tint}88` : EDGE}`, boxShadow: on ? `0 0 16px ${tint}26` : "none", background: on ? "rgba(0,0,0,.25)" : "rgba(0,0,0,.12)" }}>
+        <AnimHead a={a} on={on} tint={tint} onPick={() => pick(a.id)} onDrag={() => { dragId.current = a.id; }}
+          onQueue={a.chain.length ? () => st.set({ queue: [...st.queue, ...queueAnim(a, st.variant, DURATIONS)] }) : undefined} />
+        {a.chain.length ? (
+          <div data-animmap-chain={a.id} style={{ display: "flex", flexDirection: "column", alignItems: "stretch", paddingLeft: 22 }}>
+            {a.chain.map((n) => {
+              const mine = branches.filter((b) => anchorOf(a, b.fromNode) === n.id);
+              const row = (b: (typeof mine)[number]) => (
+                <Branch key={linkKey(b.link)} b={b} tint={tint} onFlip={() => flip(linkKey(b.link), b.link.type)} onPick={() => pick(b.target.id, true)}
+                  onQueue={() => b.targetNode && st.set({ queue: [...st.queue, queueItem(b.target, b.targetNode, st.variant[b.targetNode.id] ?? 0, DURATIONS)] })} />
+              );
+              return (
+                <React.Fragment key={n.id}>
+                  <Joint tint={tint} />
+                  <Step anim={a} node={n} tint={tint} mapId={mapId} onLine={startLine} />
+                  {mine.length ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4, margin: "4px 0 0 14px", paddingLeft: 8, borderLeft: `1px dashed ${tint}44` }}>
+                      <span data-animmap-branches={`in:${n.id}`} style={{ display: "contents" }}>{mine.filter((b) => b.incoming).map(row)}</span>
+                      <span data-animmap-branches={n.id} style={{ display: "contents" }}>{mine.filter((b) => !b.incoming).map(row)}</span>
+                    </div>
+                  ) : null}
+                </React.Fragment>
+              );
+            })}
+          </div>
         ) : null}
-      </div>
-      {/* line 3 + 4 + 5: the chain down the middle, branches out to the right */}
-      <div data-animmap-chain={picked.id} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-        {picked.chain.map((n, i) => (
-          <React.Fragment key={n.id}>
-            {i ? <Joint tint={tint} /> : <Joint tint={tint} short />}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", width: "100%" }}>
-              <span data-animmap-branches={`in:${n.id}`} style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end", paddingRight: 4 }}>
-                {branches.filter((b) => b.incoming && anchorOf(picked, b.fromNode) === n.id).map((b) => (
-                  <Branch key={linkKey(b.link)} b={b} tint={tint} onFlip={() => flip(linkKey(b.link), b.link.type)} onPick={() => pick(b.target.id)} onQueue={() => b.targetNode && st.set({ queue: [...st.queue, queueItem(b.target, b.targetNode, st.variant[b.targetNode.id] ?? 0, DURATIONS)] })} />
-                ))}
-              </span>
-              <Step anim={picked} node={n} tint={tint} mapId={mapId} onLine={startLine} />
-              <span data-animmap-branches={n.id} style={{ display: "flex", flexDirection: "column", gap: 6, paddingLeft: 4 }}>
-                {branches.filter((b) => !b.incoming && anchorOf(picked, b.fromNode) === n.id).map((b) => (
-                  <Branch key={linkKey(b.link)} b={b} tint={tint} onFlip={() => flip(linkKey(b.link), b.link.type)} onPick={() => pick(b.target.id)} onQueue={() => b.targetNode && st.set({ queue: [...st.queue, queueItem(b.target, b.targetNode, st.variant[b.targetNode.id] ?? 0, DURATIONS)] })} />
-                ))}
-              </span>
-            </div>
-          </React.Fragment>
-        ))}
+      </section>
+    );
+  };
+  return (
+    <div data-animmap-map={mapId} data-animmap-layout={one ? "one" : "column"} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {one ? (
+        <div data-animmap-stepper="" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          {([-1, 1] as const).map((dir) => (
+            <button key={dir} type="button" data-animmap-step-anim={dir < 0 ? "prev" : "next"} disabled={anims.length < 2} onClick={() => pick(anims[cycle(at, anims.length, dir)]!.id)} {...down}
+              title={dir < 0 ? `Previous: ${anims[cycle(at, anims.length, -1)]!.label}` : `Next: ${anims[cycle(at, anims.length, 1)]!.label}`}
+              style={{ ...press, order: dir < 0 ? 0 : 2, display: "grid", placeItems: "center", width: 30, height: 30, flex: "none", borderRadius: 999, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,.06)", color: INK }}>
+              {dir < 0 ? <ChevronLeft size={15} /> : <ChevronRight size={15} />}
+            </button>
+          ))}
+          <span data-animmap-one={picked.id} style={{ order: 1, flex: 1, textAlign: "center", color: DIM, font: `700 11px ${SANS}` }}>{at + 1} of {anims.length}</span>
+        </div>
+      ) : null}
+      <div data-animmap-orbs="" onDragOver={(e) => e.preventDefault()} onDrop={() => onDrop(null)} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {shown.map(section)}
       </div>
       <Key />
       {line && typeof document !== "undefined" ? createPortal(
@@ -295,18 +345,26 @@ function TheMap({ mapId, tint }: { mapId: string; tint: string }) {
   );
 }
 
-function Orb({ a, on, tint, onPick, onDrag, onDrop }: { a: Anim; on: boolean; tint: string; onPick: () => void; onDrag: () => void; onDrop: () => void }) {
+/** The head of one animation's section: its orb (press to pick, drag to reorder), its name and line, + Queue. */
+function AnimHead({ a, on, tint, onPick, onDrag, onQueue }: { a: Anim; on: boolean; tint: string; onPick: () => void; onDrag: () => void; onQueue?: () => void }) {
   const made = a.chain.length > 0;
   return (
-    <button type="button" draggable data-animmap-orb={a.id} data-universal={a.universal ? "" : undefined} aria-pressed={on} title={`${a.label}${a.explain ? `: ${a.explain}` : ""}${made ? "" : " (not made yet)"}`}
-      onClick={onPick} onDragStart={onDrag} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.stopPropagation(); onDrop(); }} {...down}
-      style={{ ...press, position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: 0, border: "none", background: "transparent", opacity: made ? 1 : 0.45 }}>
-      <span style={{ display: "grid", placeItems: "center", width: a.universal ? 40 : 48, height: a.universal ? 40 : 48, borderRadius: 999, border: `1px solid ${on ? tint : EDGE}`, background: on ? `${tint}2a` : "rgba(255,255,255,.04)", boxShadow: on ? `0 0 14px ${tint}66` : "none" }}>
-        <IconOf icon={a.icon} size={a.universal ? 16 : 20} colour={on ? INK : a.universal ? DIM : tint} />
+    <div data-animmap-picked={on ? a.id : undefined} style={{ display: "flex", alignItems: "center", gap: 10, opacity: made ? 1 : 0.5 }}>
+      <button type="button" draggable data-animmap-orb={a.id} data-universal={a.universal ? "" : undefined} aria-pressed={on} title={`${a.label}${a.explain ? `: ${a.explain}` : ""}${made ? "" : " (not made yet)"}`}
+        onClick={onPick} onDragStart={onDrag} {...down}
+        style={{ ...press, position: "relative", display: "grid", placeItems: "center", flex: "none", width: a.universal ? 34 : 40, height: a.universal ? 34 : 40, padding: 0, borderRadius: 999, border: `1px solid ${on ? tint : EDGE}`, background: on ? `${tint}2a` : "rgba(255,255,255,.04)", boxShadow: on ? `0 0 14px ${tint}66` : "none" }}>
+        <IconOf icon={a.icon} size={a.universal ? 15 : 18} colour={on ? INK : a.universal ? DIM : tint} />
+        {a.fp ? <Eye size={11} aria-label="first person" style={{ position: "absolute", top: -2, right: -2, color: tint }} /> : null}
+      </button>
+      <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0, flex: 1 }}>
+        <span style={{ color: on ? INK : made ? INK : DIM, font: `800 ${made ? 14 : 12}px ${SANS}` }}>{a.label}</span>
+        {made || a.explain ? <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{a.explain ?? (a.universal ? "A universal motion: the same icon on every model." : "")}{made ? "" : " Not made yet."}</span> : <span style={{ color: DIM, font: `500 11px ${SANS}` }}>Not made yet.</span>}
       </span>
-      {a.fp ? <Eye size={11} aria-label="first person" style={{ position: "absolute", top: -2, right: -2, color: tint }} /> : null}
-      <span style={{ color: on ? INK : DIM, font: `700 11px ${SANS}`, whiteSpace: "nowrap" }}>{a.label}</span>
-    </button>
+      {onQueue ? (
+        <button type="button" data-animmap-queue-anim={a.id} title="Add the whole chain to the queue" onClick={onQueue} {...down}
+          style={{ ...press, flex: "none", height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,.06)", color: INK, font: `700 12px ${SANS}` }}>+ Queue</button>
+      ) : null}
+    </div>
   );
 }
 
@@ -323,11 +381,11 @@ function Step({ anim, node, tint, mapId, onLine }: { anim: Anim; node: ChainNode
   const roleWord = node.role === "enter" ? "begins" : node.role === "leave" ? "ends" : node.role === "loop" ? "loop" : "";
   const card = (
     <div data-animmap-step={node.id} data-role={node.role} data-variant={vs.length ? v : undefined} data-guessed={node.guessed ? "" : undefined}
-      style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 12, border: `1px ${node.guessed ? "dashed" : "solid"} ${tint}77`, background: "rgba(0,0,0,.3)", width: 330 }}>
+      style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 12, border: `1px ${node.guessed ? "dashed" : "solid"} ${tint}77`, background: "rgba(0,0,0,.3)", width: "100%", maxWidth: 380, boxSizing: "border-box" }}>
       <span data-animmap-handle={node.id} title="Drag a line from here to another animation (or one of its steps): it follows this one" onPointerDown={(e) => onLine(node.id, e)}
         style={{ position: "absolute", right: -6, top: "50%", width: 11, height: 11, marginTop: -6, borderRadius: 999, border: `2px solid ${tint}`, background: "rgba(10,8,26,1)", cursor: "crosshair", touchAction: "none" }} />
       <button type="button" data-animmap-step-queue={node.id} onClick={queue} title="Add to the queue" {...down} style={{ ...press, padding: 0, border: "none", background: "transparent", borderRadius: 8, overflow: "hidden" }}>
-        <Puppet clip={clip} tint={tint} role={node.role} />
+        <Puppet clip={clip} tint={tint} role={node.role} model={node.model} />
       </button>
       <span style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, flex: 1 }}>
         <span style={{ color: DIM, font: `700 10px ${SANS}`, letterSpacing: ".08em", textTransform: "uppercase" }}>{roleWord}{node.guessed ? " · guessed" : ""}</span>
@@ -340,12 +398,12 @@ function Step({ anim, node, tint, mapId, onLine }: { anim: Anim; node: ChainNode
   if (vs.length < 2) return card;
   const faded = (dir: number) => (
     <button type="button" data-animmap-cycle={`${node.id}:${dir}`} onClick={() => setV(dir)} {...down} title={dir < 0 ? "Previous variation" : "Next variation"}
-      style={{ ...press, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, width: 300, height: 24, borderRadius: 9, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.2)", color: DIM, opacity: 0.55, font: `600 11px ${SANS}` }}>
+      style={{ ...press, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, width: "90%", maxWidth: 340, height: 24, borderRadius: 9, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.2)", color: DIM, opacity: 0.55, font: `600 11px ${SANS}` }}>
       {dir < 0 ? <ChevronUp size={12} /> : <ChevronDown size={12} />}{vs[cycle(v, vs.length, dir)]!.label}
     </button>
   );
   return (
-    <div data-animmap-stack={node.id} onWheel={(e) => { if (Math.abs(e.deltaY) > 4) setV(e.deltaY > 0 ? 1 : -1); }} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3 }}>
+    <div data-animmap-stack={node.id} onWheel={(e) => { if (Math.abs(e.deltaY) > 4) setV(e.deltaY > 0 ? 1 : -1); }} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3, width: "100%", maxWidth: 380 }}>
       {faded(-1)}{card}{faded(1)}
     </div>
   );
@@ -418,7 +476,7 @@ function QueueBar({ tint }: { tint: string }) {
           style={{ ...press, display: "grid", placeItems: "center", width: 30, height: 30, flex: "none", borderRadius: 999, border: `1px solid ${tint}`, background: `${tint}22`, color: INK, opacity: q.length ? 1 : 0.4 }}>
           {t == null ? <Play size={14} /> : <Square size={12} />}
         </button>
-        {playing ? <span style={{ flex: "none", borderRadius: 8, overflow: "hidden", border: `1px solid ${tint}66` }}><Puppet clip={playing.clip} tint={tint} role="loop" w={66} h={46} t={now?.into ?? 0} /></span> : null}
+        {playing ? <span style={{ flex: "none", borderRadius: 8, overflow: "hidden", border: `1px solid ${tint}66` }}><Puppet clip={playing.clip} tint={tint} role={playing.role ?? "loop"} model={playing.model} w={66} h={46} t={now?.into ?? 0} /></span> : null}
         <div data-animmap-queue-items="" style={{ display: "flex", gap: 4, flex: 1, minWidth: 0, overflowX: "auto" }}>
           {q.length ? q.map((x) => (
             <span key={x.key} draggable data-animmap-queued={x.node} data-on={playing?.key === x.key ? "" : undefined} onDragStart={() => { dragKey.current = x.key; }} onDragOver={(e) => e.preventDefault()} onDrop={() => reorder(x.key)}

@@ -3,14 +3,17 @@ import type { AnimMap } from "../mapRules";
 import greenRing from "./green-ring.animmap.json";
 import webshooters from "./webshooters.animmap.json";
 import spider from "./spider.animmap.json";
+import rageBull from "./rage-bull.animmap.json";
 
-export const MAPS: Record<string, AnimMap> = { "green-ring": greenRing as AnimMap, webshooters: webshooters as AnimMap, spider: spider as AnimMap };
+export const MAPS: Record<string, AnimMap> = { "green-ring": greenRing as AnimMap, webshooters: webshooters as AnimMap, spider: spider as AnimMap, "rage-bull": rageBull as AnimMap };
 
 /** One thing per tile in the things row; `map` is the map it opens (the lantern opens the ring's: charging is shared). */
 export type Thing = { id: string; kind: string; label: string; map?: string; colour?: string };
 export const THINGS: Thing[] = [
   { id: "green-ring", kind: "rings", label: "Green ring", map: "green-ring", colour: "#3ddc84" },
   { id: "red-ring", kind: "rings", label: "Red ring", colour: "#ff4d5e" },
+  /* 🐂 BULLMAP: the Red ring's Rage Bull, its ram played on its own small model. */
+  { id: "rage-bull", kind: "rings", label: "Rage Bull", map: "rage-bull", colour: "#ff4d5e" },
   { id: "dark-lantern", kind: "lanterns", label: "Dark lantern", map: "green-ring", colour: "#3ddc84" },
   { id: "webshooters", kind: "webshooters", label: "Webshooters", map: "webshooters", colour: "#9fb6ff" },
   { id: "mammoth", kind: "mammoths", label: "Mammoth" },
@@ -20,4 +23,4 @@ export const THINGS: Thing[] = [
   { id: "arena", kind: "arenas", label: "Boss arena" },
 ];
 /** The thing on the same level as the picked one (the lantern beside the ring): highlighted in the things row. */
-export const partnerOf = (id: string) => (id === "green-ring" ? "dark-lantern" : id === "dark-lantern" ? "green-ring" : null);
+export const partnerOf = (id: string) => (id === "green-ring" ? "dark-lantern" : id === "dark-lantern" ? "green-ring" : id === "rage-bull" ? "red-ring" : id === "red-ring" ? "rage-bull" : null);
