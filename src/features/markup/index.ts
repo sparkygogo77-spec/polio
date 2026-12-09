@@ -2,6 +2,7 @@ import { PenLine } from "lucide-react";
 import { defineFeature } from "@/core/types";
 import { MarkupButton } from "./MarkupButton";
 import { MarkupLayer } from "./MarkupLayer";
+import { DrawboxButton } from "@/features/drawbox/DrawboxButton";
 import { openMarkup } from "./store";
 import { FREEZE_SETTING } from "./freeze";
 import { MARKUP_KEY, PICK_KEY } from "./startKeys";
@@ -27,6 +28,8 @@ export const markup = defineFeature({
   topBarItems: [
     /* Beside Agents (21.5): it is a message to the agents, drawn. */
     { id: "markup.button", order: 21.6, component: MarkupButton, routes: onSiteRoutes },
+    /* 🔲 DRAWBOX (J, 6 Dec 2026): drag a box where an interface or icon should live and prompt inside it. */
+    { id: "markup.drawbox", order: 21.65, component: DrawboxButton, routes: onSiteRoutes },
     { id: "markup.layer", order: 98.8, component: MarkupLayer, routes: onSiteRoutes },
     /* 🖍️ MARKUP4 Part 5 (J, 25 Nov 2026: "delete the changes live building not started floating thing entirely"): the
        sent edits' floating Queued changes box and its ghosts are gone; the queue data (pending.ts) stays. */

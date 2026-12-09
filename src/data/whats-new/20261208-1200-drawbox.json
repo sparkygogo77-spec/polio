@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T12:00:00Z",
+  "added": [
+    {
+      "words": "Draw a box: press where an icon or interface should live and drag out; round it to a circle, draw parts inside it, say what goes in each and how many tries, then Send",
+      "where": "[data-drawbox-button]",
+      "in": "Builder → top bar, beside Mark up's pencil (or under More)",
+      "open": []
+    }
+  ],
+  "removed": []
+}

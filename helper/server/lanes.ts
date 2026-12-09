@@ -38,6 +38,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSy
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { MARKUP_KINDS, markupRow } from "./markup.ts";
 import { MODEL_KIND, markupModelRow } from "./markup-model.ts";
+import { DRAWBOX_KIND, drawboxRow } from "./drawbox.ts";
 import { readInbox, type InboxRead } from "./inbox.ts";
 import { foldAnswers } from "./answered.ts";
 import { triesOf } from "./tries.ts";
@@ -363,7 +364,7 @@ export function archiveLanes(file: string, body: unknown, now = new Date()): Arc
  * check ticked; and, from the manager's terminal (BAM, J 2026-11-11: "a terminal … is how you chat"), words: said
  * to the coordinator, a note on a question or a chat, or the brief of a new chat.
  */
-export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", "rehash", "verdict", "new-mob", "iterate", "session-start", ...MARKUP_KINDS, MODEL_KIND] as const; // 🌉 HELPER2: iterate (ROUNDS3), session-start (🎬 SESSIONS)
+export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", "rehash", "verdict", "new-mob", "iterate", "session-start", ...MARKUP_KINDS, MODEL_KIND, DRAWBOX_KIND] as const; // 🌉 HELPER2: iterate (ROUNDS3), session-start (🎬 SESSIONS)
 /**
  * BAM (J, 2026-11-11: "I should be able to delete questions and end the orbs from the builder"): `delete` a question or
  * a picture round (the coordinator closes it in lanes.json with a backup), `end` a chat (the coordinator stops or
@@ -489,6 +490,12 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
     const m = markupModelRow(dirname(file), b, now);
     if (!m.ok) return m;
     Object.assign(row, m.extra);
+  }
+  /* 🔲 DRAWBOX: boxes drawn where an interface should live; the data file and picture are written beside, one line per box in the row. */
+  if (kind === DRAWBOX_KIND) {
+    const d = drawboxRow(dirname(file), b, now);
+    if (!d.ok) return d;
+    Object.assign(row, d.extra);
   }
   let list: unknown[] = [];
   if (existsSync(file)) {
