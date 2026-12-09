@@ -369,7 +369,14 @@ if (import.meta.main) {
   // 📡 FEEDIN: the Feed for the laptop, on a private branch, and the laptop's picks back (feedSnapshot.ts).
   const feedSync = new FeedSync({ lanesFile: join(handoversDir, "lanes.json") });
   feedSync.start();
+  // 🛡 PCGUARD (J, 8 Dec: "i need an automated system that stops these processes at appropraite times and routes my
+  // processes"): the Helper's own stopper and heavy-job line, inside this program (helper/pcguard). Not Pleo's idle watch.
+  const guard = (await import("../pcguard/guard.ts")).realGuard(agentsDir);
+  guard.start();
+  const keepGuard = setInterval(() => { try { guard.check(); } catch { /* the next minute looks again */ } }, 60_000);
+  keepGuard.unref();
   const helper = await startHelperServer({
+    guard,
     feed: { status: () => feedSync.status },
     runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir), phone,
     remove: install ? selfRemover({ root: install.root, program: install.name, script: fileURLToPath(new URL("../install/uninstall.ps1", import.meta.url)) }) : undefined,
@@ -394,7 +401,7 @@ if (import.meta.main) {
   });
   console.log(`Polio Helper on http://127.0.0.1:${helper.port} (on your plan, ${coordinator.atOnce} lanes at once, at most ${caps.tokensPerDay} tokens a day)\n@ready ${helper.port}`);
 
-  const quit = async () => { clearInterval(every); feedSync.stop(); await coordinator.stopAll(); await helper.close(); watch?.close(); process.exit(0); };
+  const quit = async () => { clearInterval(every); clearInterval(keepGuard); guard.close(); feedSync.stop(); await coordinator.stopAll(); await helper.close(); watch?.close(); process.exit(0); };
   process.on("SIGINT", quit);
   process.on("SIGTERM", quit);
   // The tray pipes stdin; from a terminal these lines can be typed too.

@@ -108,6 +108,7 @@ import type { SiteTickets } from "./tickets.ts";
 import { saveTake, TAKE_MAX } from "./takes.ts";
 import { convert, etagMatches, findBlender, listProjects, madeGlbOf, modelAt, modelEtag, modelFoldersFile, previewOf, readModelProjects } from "./projects.ts";
 import { connectRepo, downloadOf, forgetRepo, listLinks, pullRepo, reposFileFor } from "./repos.ts";
+import type { PcGuard } from "../pcguard/guard.ts";
 
 /** What the server needs behind it: the runner alone, or the coordinator's queue in front of it. */
 export type RunnerLike = {
@@ -156,6 +157,8 @@ export async function startHelperServer(opts: {
   caps?: { get(): CapsView; set(c: { tokensPerDay: number }): void };
   /** 🧹 SWEEP: `keep` has this Helper look every minute that the idle watch is running (main.ts sets it); the rest are a test's stand-ins. */
   chats?: { keep?: boolean; start?: Starter; stopper?: StopDeps };
+  /** 🛡 PCGUARD: the Helper's own stopper and heavy-job line (helper/pcguard); /lanes/chats says it is on, /guard/* asks it. */
+  guard?: Pick<PcGuard, "check" | "view" | "queue">;
   /** The PC reader behind "Everything Claude is doing" (helper/pc/watch.ts); without it /api/pc/* says so. */
   pc?: PcReader;
   /** Which Helper this is (helper/install/version.ts); GET /health says it, so an old one shows. */
@@ -304,10 +307,26 @@ export async function startHelperServer(opts: {
         return send(res, r.ok ? 200 : r.status, r, cors);
       }
       /* 🧹 SWEEP: every Claude chat program on this PC (GET), and J's Stop on one row (POST …/stop {pid}). */
+      /* 🛡 PCGUARD: GET /guard (what the guard sees), POST /guard/heavy {kind, what, pid | id} (a turn in the heavy-job
+         line: ask again with the id until go), POST /guard/heavy/done {id}. */
+      if (path === "/guard" || path === "/guard/heavy" || path === "/guard/heavy/done") {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (!opts.guard) return send(res, 404, { ok: false, error: "this helper has no PC guard" }, cors);
+        if (path === "/guard" && method === "GET") return send(res, 200, { ok: true, state: opts.guard.check(), ...opts.guard.view() }, cors);
+        if (path !== "/guard" && method === "POST") {
+          let gb: unknown;
+          try { gb = await body(req, 4096); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+          if (path === "/guard/heavy/done") return send(res, 200, opts.guard.queue.done(gb), cors);
+          const r = opts.guard.queue.ask(gb);
+          return send(res, r.ok ? 200 : r.status, r, cors);
+        }
+        return send(res, 405, { ok: false, error: path === "/guard" ? "GET" : "POST" }, cors);
+      }
       if (path === "/lanes/chats" || path === "/lanes/chats/stop") {
         const stop = path.endsWith("/stop");
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": stop ? "POST" : "GET", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
         if (!opts.lanes || !keeper) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
+        if (!stop && method === "GET" && opts.guard) return send(res, 200, { ...readChatsNow(chatsNowFileFor(opts.lanes.file), opts.guard.check()), guard: opts.guard.view() }, cors);
         if (!stop && method === "GET") return send(res, 200, readChatsNow(chatsNowFileFor(opts.lanes.file), opts.chats?.keep ? keeper.check() : keeper.look()), cors);
         if (stop && method === "POST") {
           let sb: unknown;
