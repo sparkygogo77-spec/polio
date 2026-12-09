@@ -705,7 +705,7 @@ export function waterGaps(this: ModelStage): Record<string, number | null> {
 /** 🐾 MOBWALK (J: "it needs to be in the water"): the first model, if it is of the water, posed now, held under the top. */
 function mainUnder(this: ModelStage) {
   const gen = this.gen, w = this.world, root = this.root;
-  if (!gen || !w || !root || this.status.dead || !mainOfWater.call(this)) return;
+  if (!gen || !w || !root || !mainOfWater.call(this)) return; /* dead too: a dead kraken lies in the sea, not out of it */
   root.updateMatrixWorld(true);
   keepUnder(root, w.look, w.props, (x, z) => gen.waterAt(x, z), Math.min(0.5, this.mainR * this.sized * 0.05));
 }

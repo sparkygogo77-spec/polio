@@ -1067,7 +1067,7 @@ export class Guest {
     if (this.state === "dead") {
       this.root.position.copy(this.base); if (this.floor) this.root.position.y += this.lift * this.size;
       if (this.topple > 0) { this.topple = Math.min(1, this.topple + dt * 1.6); this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.face).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (Math.PI / 2) * this.topple * this.topple)); }
-      this.mixer.timeScale = pace; this.bend.undo(); this.stitch.undo(); this.mixer.update(dt); this.knit(); this.keepFeetUp(dt, ground); return;
+      this.mixer.timeScale = pace; this.bend.undo(); this.stitch.undo(); this.mixer.update(dt); this.knit(); if (!this.keepFeetUp(dt, ground)) this.root.updateMatrixWorld(true); this.underWater(); return;
     }
     if (this.state === "fall") {
       this.vy -= 32 * t; this.base.y += this.vy * t;
@@ -1255,7 +1255,7 @@ export class Guest {
   waterGap(): number | null { return this.wet ? surfaceGap(this.root, this.body, this.props, this.wet.water) : null; }
   /** 🐾 MOBWALK: a creature of the water, posed now, is held under the water's top (`keepUnder`). */
   private underWater() {
-    if (!this.water || !this.wet || this.state === "dead") return;
+    if (!this.water || !this.wet || this.rag || this.ragging) return; /* dead too, unless the ragdoll holds it */
     this.dip += keepUnder(this.root, this.body, this.props, this.wet.water, Math.min(0.5, this.radius * 0.05));
   }
   /** 🦶 GROUNDUP (tests): its contact gap on the pose drawn now. */
