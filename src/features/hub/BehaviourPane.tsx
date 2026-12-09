@@ -20,7 +20,8 @@ import type { Scene } from "@/features/creatures/scenes";
 import { Scenes, SizeSlider, Thoughts } from "@/features/creatures/ScenesPane";
 import { SceneHead } from "@/features/creatures/SceneHead";
 import { SheetLines } from "@/features/creatures/SheetPane";
-import { PaneLayout } from "./pane/PaneLayout";
+import { PaneLayout, PanelIcons, useLayout, useOpenCount } from "./pane/PaneLayout";
+import { WideTool } from "./pane/WideTool";
 import { Advanced } from "./pane/Advanced";
 import { savedSize } from "@/features/creatures/sizes";
 import { postPress } from "@/features/markup/MarkupLayer";
@@ -36,7 +37,8 @@ import { useScrapped } from "./scrap";
 import { SourceLine } from "@/features/feed/SourceCard";
 import { useLive } from "@/features/agents/feed";
 import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
-import { VerdictButtons } from "@/features/verdict/VerdictButtons";
+import { VerdictButtons, LEVEL_COLOUR } from "@/features/verdict/VerdictButtons";
+import { chosenKeys, isMultiSet, setOf, type PictureRound } from "@/features/agents/lanes";
 import { TakeDiff, TakeTweak } from "@/features/agents/QuestionRow";
 import { paneWidth } from "./simRules";
 import { groupClips } from "@/features/models/clipGroups";
@@ -138,9 +140,16 @@ function TakeVerdict({ name }: { name: string }) {
   /* ❓ QFIX item 6: a take no round names still gets the three buttons: the verdict goes to the coordinator about that
      take (`take:<name>`), so a press in the model view never has nowhere to go. */
   if (!name) return null;
-  const question = hit ? hit.round.id : `take:${name}`.slice(0, 120);
+  /* 🧰 SANDPANELS (J, 9 Dec: "whatever is chosen for verdict in sandbox isnt displayed"): a round of several sets keeps
+     its verdicts under `round/set` (the round page's key), so the sandbox reads and writes the same one; and a choice
+     made in the round itself (the feed's `chosen`) shows here too. */
+  const r = hit?.round as unknown as PictureRound | undefined;
+  const set = r && hit ? setOf(r, hit.option.key) : undefined;
+  const question = hit ? (r && isMultiSet(r) && set ? `${r.id}/${set.key}` : hit.round.id) : `take:${name}`.slice(0, 120);
+  const chosenInRound = !!(hit && set && chosenKeys(set).includes(hit.option.key));
   return (
     <div data-pane-verdict={question} className="flex flex-col gap-1">
+      {chosenInRound ? <span data-pane-verdict-chosen="" style={{ color: LEVEL_COLOUR.pick, fontWeight: 800, fontSize: 11.5 }}>✓ Picked in the round</span> : null}
       <VerdictButtons question={question} option={hit ? hit.option.key : "take"} answer={false} size="tiny" subject={name} />
     </div>
   );
@@ -338,6 +347,21 @@ function ClipSummary({ sb, stage }: { sb: Sandbox; stage: () => ModelStage | nul
   return <span data-clip-summary={r.same ? "same" : "different"} title={r.lines.join("\n")} style={{ color: DIM }}>{all.length > 1 ? `${r.summary} · ${all[0]!.name}: ${r.lines[0]}` : `Clip: ${r.lines[0]}`}</span>;
 }
 
+/**
+ * 🧰 SANDPANELS (J, 9 Dec: "I need a way for my animations to be properly playable in the sandbox"): a clip pressed in
+ * the list plays on a loop where the creature stands, from its start, and stays on it (pause, step and scrub it with the
+ * play bar below); its own life is off until Let it live.
+ */
+function HoldRow({ name, onLive }: { name: string; onLive: () => void }) {
+  return (
+    <span data-clip-held={name} className="flex items-center gap-1.5" style={{ color: INK }}>
+      <span className="min-w-0 flex-1 truncate">▶ <b>{clipWords(name)}</b> on a loop</span>
+      <button type="button" data-clip-let-live="" title="Stop holding this clip: it lives on its own again" onClick={onLive} className="tactile shrink-0 rounded-md"
+        style={{ height: 24, padding: "0 8px", color: INK, background: "rgba(61,255,174,.14)", border: "1px solid rgba(61,255,174,.5)", font: "inherit", fontWeight: 700 }}>Let it live</button>
+    </span>
+  );
+}
+
 /** One guest's behaviour pane: its picture (Swap), Remove, the verdict, J's words, its own size and pace, its clips. */
 function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s: ReturnType<typeof useSwapList>; onSwap: () => void; swapping: boolean }) {
   const m = sb.members.find((x) => x.id === id)!;
@@ -372,10 +396,11 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
           <span data-clip-now="" style={{ color: DIM }}>Clip: {clipLine(g.clipNow())}</span>
           {g.breath && st.inWater && !st.water ? <span data-guest-air={g.breath.bubbles} style={{ color: g.breath.air > 0 ? DIM : "#ff8a8a" }}>Air: {"●".repeat(g.breath.bubbles)}{"○".repeat(10 - g.breath.bubbles)}{g.breath.air <= 0 ? " · drowning" : ""}</span> : null}
           {list.moves.length ? <span data-guest-moves={list.moves.length} style={{ color: DIM }}>Moves by itself with {list.moves.map(clipWords).join(", ")}; click the ground to send it there.</span> : null}
-          <details data-all-clips="" style={{ color: DIM }}><summary style={{ cursor: "pointer" }}>All clips · {st.clips.length}</summary>
+          {g.holding ? <HoldRow name={g.holding} onLive={() => g.letLive()} /> : null}
+          <details data-all-clips="" open style={{ color: DIM }}><summary style={{ cursor: "pointer" }}>All clips · {st.clips.length}</summary>
           <div data-guest-clips={st.clips.length} className="flex flex-col" style={{ gap: 2 }}>
             {st.clips.map((c) => (
-              <button type="button" key={c.name} data-guest-clip={c.name} aria-pressed={c.running} title="Play this" onClick={() => g.play(c.name)} className="text-left"
+              <button type="button" key={c.name} data-guest-clip={c.name} aria-pressed={c.running} title="Play this on a loop where it stands (Let it live gives it back its own life)" onClick={() => g.hold(c.name)} className="text-left"
                 style={{ color: c.running ? INK : DIM, background: c.running ? "rgba(127,212,255,.16)" : "transparent", border: 0, borderRadius: 5, padding: "1px 4px", font: "inherit", cursor: "pointer" }}>
                 {c.running ? "▶ " : ""}{clipWords(c.name)} · {c.duration.toFixed(1)} s
                 {/* 🕷 MOBSET: where it came from (its own, a sibling's, or made from its parts). */}
@@ -448,6 +473,19 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
   React.useEffect(() => { setSwapping(null); setPicking(false); }, [sel]);
   const swapOf = swapping && sandbox ? sandbox.members.find((m) => m.id === swapping) ?? null : null;
   const life = stage()?.lifeState?.() ?? null;
+  /* 🧰 SANDPANELS: in a sandbox every panel is its own icon at the top left; the right-hand column holds only the open ones. */
+  const layout = useLayout();
+  const icons = layout === "icons" && !!sandbox;
+  const models = (): React.ReactNode => sandbox ? (
+    <>
+      <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
+        swapOpen={picking ? "main" : swapping} onTakes={(c) => setTakesOf(takesOf?.id === c.id ? null : c)} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} />
+      <ClipSummary sb={sandbox} stage={stage} />
+    </>
+  ) : null;
+  const ctx = { stage, sandbox, sel, world, tick, parts: { models: icons ? models : undefined, creature: () => creature(), take: () => take(), mind: () => mind(), behaviour: () => behaviour() } };
+  const openCount = useOpenCount(ctx);
+  const paneShown = !icons || openCount > 0;
   return (
     <>
       {picking && s && swap && !sel ? <PickGrid s={s} swap={swap} onClose={() => setPicking(false)} /> : null}
@@ -457,15 +495,17 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
         const mine = s.all.filter((c) => c.choices.some((x) => x.path === path));
         return <PickGrid s={s} list={mine.length ? mine : s.all} now={path} onPick={(x) => sandbox.swap(swapOf.id, { name: x.name, url: withPath(swapOf.url, x.path) })} onClose={() => setSwapping(null)} />;
       })() : null}
-      <div data-behaviour-pane="" data-model-pane="" data-markup-pass="" data-pane-for={sel ?? "main"} data-box-w={sized.box.w} className="absolute right-2 flex flex-col gap-1.5" style={{ top: 44, zIndex: 4, width: sized.box.w, height: sized.box.h ?? undefined, maxHeight: "calc(100% - 52px)", overflow: "hidden", padding: 0, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
+      {icons ? <PanelIcons c={ctx} /> : null}
+      {icons ? <WideTool right={paneShown ? sized.box.w + 16 : 8} /> : null}
+      <div data-behaviour-pane="" data-model-pane="" data-markup-pass="" data-pane-for={sel ?? "main"} data-box-w={sized.box.w} className="absolute right-2 flex flex-col gap-1.5" style={{ display: paneShown ? undefined : "none", top: 44, zIndex: 4, width: sized.box.w, height: sized.box.h ?? undefined, maxHeight: "calc(100% - 52px)", overflow: "hidden", padding: 0, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
         onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
         {/* 🦖 MODELGRID job 2: drag its left or bottom edge; kept the moment the hand lets go. */}
         {sized.handles}
         <div data-pane-scroll="" className="flex min-h-0 flex-1 flex-col gap-1.5" style={{ overflowY: "auto", overflowX: "hidden", padding: 8 }}>
-        {sandbox ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
+        {sandbox && !icons ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
           swapOpen={picking ? "main" : swapping} onTakes={(c) => setTakesOf(takesOf?.id === c.id ? null : c)} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} /> : null}
-        {sandbox ? <ClipSummary sb={sandbox} stage={stage} /> : null}
-        <PaneLayout c={{ stage, sandbox, sel, world, tick, parts: { creature: () => creature(), take: () => take(), mind: () => mind(), behaviour: () => behaviour() } }} />
+        {sandbox && !icons ? <ClipSummary sb={sandbox} stage={stage} /> : null}
+        <PaneLayout c={ctx} />
         </div>
       </div>
     </>
@@ -551,16 +591,17 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
                   <button type="button" data-behaviour-toggle={sim.id} aria-expanded={on} onClick={() => setOpen((o) => ({ ...o, [sim.id]: !on }))} className="flex items-center gap-1 text-left" style={{ color: INK, background: "transparent", border: 0, padding: 0 }}>
                     {on ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}<b style={{ fontSize: 13 }}>{sim.name}</b><span className="truncate" style={{ color: DIM }}>· {sim.label}</span>
                   </button>
+                  {st?.holdingNow() ? <HoldRow name={st.holdingNow()} onLive={() => { st.letLive(); tick(); }} /> : null}
                   <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{now ? clipWords(now.name) : "nothing playing"}</b>{now && clipState(sim.id, now.name) ? <span style={{ color: DIM }}> ({clipState(sim.id, now.name)})</span> : null}</span>
                   {on ? (
-                    <details data-all-clips="" open={!world} className="flex flex-col gap-1"><summary style={{ cursor: "pointer", color: DIM }}>All clips · {list.shown.length}</summary>
+                    <details data-all-clips="" open className="flex flex-col gap-1"><summary style={{ cursor: "pointer", color: DIM }}>All clips · {list.shown.length}</summary>
                       <span style={{ color: DIM }}>The person beside it is 1.8 blocks tall.</span>
                       {list.moves.length ? <span data-behaviour-moves={list.moves.length} style={{ color: DIM }}>Moves by itself with {list.moves.map(clipWords).join(", ")}; click the ground to send it there.</span> : null}
                       <div data-behaviour-clips="" className="flex flex-col" style={{ gap: 2 }}>
                         {list.shown.map((c) => {
                           const m = measured[c.name];
                           return (
-                            <button type="button" key={c.name} data-behaviour-clip={c.name} aria-pressed={c.running} title="Play this" onClick={() => { st?.playOnly(c.name); tick(); }} className="text-left"
+                            <button type="button" key={c.name} data-behaviour-clip={c.name} aria-pressed={c.running} title="Play this on a loop where it stands (Let it live gives it back its own life)" onClick={() => { st?.holdClip(c.name); tick(); }} className="text-left"
                               style={{ color: c.running ? INK : DIM, background: c.running ? "rgba(127,212,255,.16)" : "transparent", border: 0, borderRadius: 5, padding: "1px 4px", font: "inherit", cursor: "pointer" }}>
                               {c.running ? "▶ " : ""}{clipWords(c.name)}{clipState(sim.id, c.name) ? ` · ${clipState(sim.id, c.name)}` : ""} · {c.duration.toFixed(1)} s{m ? ` · ${m.speed.toFixed(1)} blocks/s, ${m.distance.toFixed(0)} blocks` : ""}
                             </button>

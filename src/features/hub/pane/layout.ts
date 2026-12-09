@@ -7,10 +7,11 @@
  * section at a time beside it. "all" is every section open in one column: what a test driver gets when it has not
  * chosen a layout, so the senses, fights, biomes, playin and groundup tests keep finding their controls.
  */
-export type Layout = "tabs3" | "tabs2" | "folds" | "rail" | "all";
+export type Layout = "icons" | "tabs3" | "tabs2" | "folds" | "rail" | "all";
 export type Tab = "world" | "creature" | "fight";
-export const LAYOUTS: Layout[] = ["tabs3", "tabs2", "folds", "rail"];
-export const DEFAULT_LAYOUT: Layout = "tabs3";
+export const LAYOUTS: Layout[] = ["icons", "tabs3", "tabs2", "folds", "rail"];
+/** 🧰 SANDPANELS (J, 9 Dec): every panel its own icon in the sandbox's top left, opened one press each. */
+export const DEFAULT_LAYOUT: Layout = "icons";
 export const LAYOUT_KEY = "polio.sandbox.layout.v1";
 export const TAB_KEY = "polio.sandbox.tabs.v1";
 

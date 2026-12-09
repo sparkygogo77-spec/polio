@@ -296,6 +296,37 @@ export function playOnly(this: ModelStage, name: string) {
 
 
 /**
+ * 🧰 SANDPANELS (J, 9 Dec: "I need a way for my animations to be properly playable in the sandbox"): one clip plays on a
+ * loop where the creature stands, from its start, and stays on it: its own life (walking off, acts on top, its mind) is
+ * off until `letLive`. Outside a world it is the plain loop (`playOnly`).
+ */
+export function holdClip(this: ModelStage, name: string) {
+  const L = this.life, c = this.world?.clips.find((x) => x.name === name);
+  if (!L || !c) { this.playOnly(name); return; }
+  L.auto = false; L.state = "rest"; L.target = null; L.restLeft = Infinity; L.eat = null;
+  this.mainTask = null;
+  for (const a of L.layers.values()) { a.stop(); L.layer.uncacheAction(a.getClip()); }
+  L.layers.clear();
+  this.setBase(name);
+  if (L.base) { L.base.reset().setLoop(THREE.LoopRepeat, Infinity).play(); L.base.clampWhenFinished = false; }
+  L.holding = name;
+  this.paused = false;
+  this.dirty = true;
+}
+
+/** 🧰 SANDPANELS: the held clip lets go; the creature lives on its own again. */
+export function letLive(this: ModelStage) {
+  const L = this.life;
+  if (!L || !L.holding) return;
+  L.holding = "";
+  L.auto = true;
+  this.lifeRest(1);
+}
+
+/** 🧰 SANDPANELS: the clip held on a loop now ("" when it lives on its own). */
+export function holdingNow(this: ModelStage): string { return this.life?.holding ?? ""; }
+
+/**
  * 🐙 KRAKENVIEW: one animation with all its parts (every clip named `key` or `key|part`, clipGroups.ts), looping
  * together: what "Kill quick bite" means when the export split it into one clip per moving part.
  */
