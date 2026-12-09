@@ -92,7 +92,7 @@ async function openReal(link: Link, deps: NanoDeps): Promise<NanoPage> {
   const port = await freePort();
   const dir = profileDir(env);
   mkdirSync(dir, { recursive: true });
-  const child = spawn(exe, [`--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", deps.url ?? GEMINI_URL], { detached: true, stdio: "ignore" });
+  const child = spawn(exe, [`--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", deps.url ?? GEMINI_URL], { detached: true, stdio: "ignore", windowsHide: false }); // visible on purpose: J signs in to Gemini here
   child.unref();
   link.port = port;
   const until = Date.now() + 30_000;

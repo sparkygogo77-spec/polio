@@ -69,8 +69,8 @@ const Pa = await load("../helper/server/pairing.ts");
 if (!(SR && Sv && Pa)) await finish();
 
 // ---- J's real things: read now, read again at the end --------------------------------
-/** Names, sizes and times under a folder, a few levels down; "absent" when it isn't there. */
-const picture = (dir, depth = 2) => {
+/** Names, sizes and times under a folder, a few levels down; "absent" when it isn't there. namesOnly: names alone. */
+const picture = (dir, depth = 2, namesOnly = false) => {
   if (!existsSync(dir)) return "absent";
   const out = [];
   const walk = (d, left) => {
@@ -80,7 +80,7 @@ const picture = (dir, depth = 2) => {
       const p = join(d, n);
       let s; try { s = statSync(p); } catch { continue; }
       // A log or a lock grows while the real helper runs; that is not this test's doing.
-      out.push(s.isDirectory() ? `${p}\\` : /\.(log|lock)$/i.test(n) ? p : `${p} ${s.size} ${s.mtimeMs}`);
+      out.push(s.isDirectory() ? `${p}\\` : namesOnly || /\.(log|lock)$/i.test(n) ? p : `${p} ${s.size} ${s.mtimeMs}`);
       if (s.isDirectory() && left > 0 && n !== "node_modules" && n !== ".git" && n !== "logs") walk(p, left - 1);
     }
   };
@@ -88,13 +88,16 @@ const picture = (dir, depth = 2) => {
   return createHash("sha256").update(out.join("\n")).digest("hex") + ` (${out.length})`;
 };
 const listening = (port) => new Promise((ok) => { const s = connect(port, "127.0.0.1"); s.once("connect", () => { s.destroy(); ok(true); }); s.once("error", () => ok(false)); });
+// J's real PC is pictured by names only: a removal deletes, it never edits, and the real Helper rewrites its own
+// files (helper.json, version.json, data\site-mcp.json, polio\) whenever it updates or restarts, which can turn this
+// red when an update lands mid-run (base health, 8 Dec).
 const REAL = {
   "the old install folder": [join(homedir(), "PolioHelper"), 1],
   "the install folder": [join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Programs", "Polio Helper"), 1],
   "the desktop": [join(homedir(), "Desktop"), 0],
   "the Start menu": [join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs"), 2],
 };
-const realBefore = Object.fromEntries(Object.entries(REAL).map(([k, [dir, depth]]) => [k, picture(dir, depth)]));
+const realBefore = Object.fromEntries(Object.entries(REAL).map(([k, [dir, depth]]) => [k, picture(dir, depth, true)]));
 const realHelperBefore = await listening(47821);
 const realKeys = () => spawnSync(PS, ["-NoProfile", "-NonInteractive", "-Command",
   "(Test-Path 'HKCU:\\Software\\Classes\\polio-helper'); @(Get-ChildItem 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like 'PolioHelper*' } | ForEach-Object { $_.PSChildName }) -join ','"], { encoding: "utf8", windowsHide: true }).stdout.trim();
@@ -358,7 +361,7 @@ console.log("5. the removal");
 
 // ---- 6. J's real install -----------------------------------------------------------------------
 console.log("6. the real install on this PC");
-for (const [k, [dir, depth]] of Object.entries(REAL)) check(`${k} is as it was (${dir})`, picture(dir, depth) === realBefore[k], `${realBefore[k]} -> ${picture(dir, depth)}`);
+for (const [k, [dir, depth]] of Object.entries(REAL)) check(`${k} is as it was (${dir})`, picture(dir, depth, true) === realBefore[k], `${realBefore[k]} -> ${picture(dir, depth, true)}`);
 check("the real polio-helper:// link and Installed apps entries are as they were", realKeys() === realKeysBefore, `${realKeysBefore} -> ${realKeys()}`);
 check(`the real helper is ${realHelperBefore ? "still running" : "still not running"} (port 47821)`, (await listening(47821)) === realHelperBefore);
 

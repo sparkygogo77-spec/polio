@@ -45,6 +45,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildFlags } from "./lib/export-app.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -273,7 +274,8 @@ try {
   }
   const next = join(ROOT, "node_modules", "next", "dist", "bin", "next");
   const env = { ...process.env, NEXT_TELEMETRY_DISABLED: "1" };
-  const built = spawnSync(process.execPath, [next, "build"], { cwd: site, env, encoding: "utf8", timeout: 400_000 });
+  /* buildFlags: --webpack where node_modules is a junction (every lane checkout on J's PC), which Turbopack refuses. */
+  const built = spawnSync(process.execPath, [next, "build", ...buildFlags()], { cwd: site, env, encoding: "utf8", timeout: 400_000 });
   const said = `${built.stdout ?? ""}${built.stderr ?? ""}`;
   check("5 next build builds Build's files with the site's pages in public/", built.status === 0, said.split("\n").filter((l) => /error|Error|failed|✓|Route/.test(l)).slice(0, 14).join(" | ") || said.slice(-1200));
   if (built.status === 0) {
