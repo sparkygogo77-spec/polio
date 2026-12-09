@@ -85,8 +85,14 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
         }
       }
       for (const c of registry.contextMenus.get("*") ?? []) list.push(...c.items(primary, ctx));
+      const shown = tidy(list);
+      /* A bare spot belongs to the page's own menu where it has one (the Builder's wheel): it takes the event, with these entries. */
+      if (stack.length === 0 && !window.dispatchEvent(new CustomEvent("polio:rightmenu", { cancelable: true, detail: { x, y, entries: shown, target: primary, ctx } }))) {
+        setOpen(false);
+        return;
+      }
       setTarget(primary);
-      setEntries(tidy(list));
+      setEntries(shown);
       setPos({ x, y });
       setOpen(true);
       play("open");

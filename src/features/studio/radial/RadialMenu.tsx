@@ -48,7 +48,7 @@ import { canRemake, openRemake } from "../RemakePicture";
 import { canClearBackground, openClearBackground } from "../ClearBackground";
 import { GRID_LABEL, gridOf } from "../gridOf";
 import * as React from "react";
-import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, ClipboardPaste, MousePointer2, CopyPlus, LayoutGrid, Shuffle, Paintbrush, Ellipsis, Eraser, Eye, History, Layers, Lock, Maximize2, Pipette, Plus, Sparkles, Type, Undo2, Unlock, Bot } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, ClipboardPaste, MousePointer2, CopyPlus, LayoutGrid, Shuffle, Paintbrush, Ellipsis, Eraser, Eye, History, Layers, Lock, Maximize2, Pipette, Plus, Sparkles, Type, Undo2, Unlock, Bot, Check } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { AddDisc } from "../AddDisc";
 import { BACKGROUND_ID, heldBackground, livePath, useStudio } from "../board/store";
@@ -82,6 +82,7 @@ import type { ScreenRead } from "../states";
 import { openPartFocus } from "../states/ui";
 import { frameFor } from "../states";
 import { current, openedAt, pageSpot, openRadial, openBoard, closeRadial, moveRadial, useRadial } from "./open";
+import type { ActionContext, ContextTarget, MenuEntry } from "@/core/types";
 import { canTrade, tradePlaces } from "../board/tradePlaces";
 import { hasOwnHover, hoverFill, hoverLift } from "../hoverLook";
 import { openSection } from "../panels/PartTreePanel";
@@ -181,6 +182,22 @@ export function RadialMenu() {
     setAdding(false);
     setStripAsk(null);
   }, [seq, open?.slot]);
+
+  /* A right-click on a bare spot anywhere in the Builder opens this wheel, about the page; what only that spot offers goes at the end of its tray. */
+  const [fromBoard, setFromBoard] = React.useState<{ seq: number; items: TrayItem[] } | null>(null);
+  React.useEffect(() => {
+    const onBoardMenu = (e: Event) => {
+      e.preventDefault();
+      const d = (e as CustomEvent<BoardMenu>).detail;
+      const frame = document.querySelector("[data-frame]");
+      useStudio.getState().selectBackground();
+      openRadial(BACKGROUND_ID, d.x, d.y, frame ? pageSpot(frame, d.x, d.y) : { x: 0, y: 0 });
+      setFromBoard({ seq: current!.seq, items: boardItems(d, d.entries) });
+      play("open");
+    };
+    window.addEventListener("polio:rightmenu", onBoardMenu);
+    return () => window.removeEventListener("polio:rightmenu", onBoardMenu);
+  }, []);
 
   React.useEffect(() => {
     if (!open) return;
@@ -974,7 +991,7 @@ export function RadialMenu() {
             at={[0, (picked ? GREEN_RINGS.reach : BLUE_RINGS.reach) * (shape === "square" ? Math.SQRT2 : 1) + TRAY_DROP]}
             icon={<Ellipsis className="size-3.5" />}
             label="More"
-            items={tray}
+            items={bg && fromBoard?.seq === seq ? [...tray, ...fromBoard.items] : tray}
           />
         ) : null}
         {/*
@@ -1045,4 +1062,22 @@ function hoverSays(m: Parameters<typeof hoverFill>[0]): string {
   const fill = hoverFill(m), lift = Math.round(hoverLift(m));
   const said = [fill ? `fill ${fill.length > 22 ? "changes" : fill}` : null, lift ? `lifts ${Math.abs(lift)}px` : null].filter(Boolean);
   return `Hover: ${said.length ? said.join(", ") : "its own look"}…`;
+}
+
+type BoardMenu = { x: number; y: number; entries: MenuEntry[]; target: ContextTarget; ctx: ActionContext };
+
+/** The spot's own entries as tray keys: a submenu's rows stand in a row of their own, a tick shows what is kept. */
+function boardItems(d: BoardMenu, entries: MenuEntry[]): TrayItem[] {
+  return entries.flatMap((entry) => {
+    if ("type" in entry) return [];
+    if (entry.children?.length) return boardItems(d, entry.children);
+    const Icon = entry.checked ? Check : entry.icon;
+    return [{
+      id: entry.id,
+      label: entry.checked === undefined ? entry.label : `${entry.checked ? "Drop" : "Keep"}: ${entry.label}`,
+      icon: Icon ? <Icon className="size-3" /> : null,
+      disabled: entry.disabled,
+      onClick: () => { closeRadial(); entry.onSelect?.(d.target, d.ctx); },
+    }];
+  });
 }
