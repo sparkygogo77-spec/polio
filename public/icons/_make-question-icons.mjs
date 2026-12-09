@@ -1,7 +1,8 @@
-// 🔣 ICONROUND (J, 8 Dec 20:50, on round iconsets-questions-3: "none of these, try again"). Every earlier question icon
-// was a "?" inside a container (orb, coin, bubble, ring, hexagon, gem, capsule, starburst); all are gone. Six new
-// ideas, each its own SYMBOL for "a chat is waiting on you" and its own ART STYLE: q41..q46, transparent 24 box.
-// Writes public/icons/questions/q41..q46.svg, refreshes the question rows of index.json, and with --png <dir> a 512px
+// 🔣 ICONROUND 2 (J, 9 Dec: deleted round iconround-questions-1, no words; C75: "fresh ideas, not variations of the
+// deleted ones"). Gone for good: every "?" in a container (orb, coin, bubble, ring, hexagon, gem, capsule, starburst) and
+// round 1's hand, signpost, lantern, scales, bell and A/B cards. Six new symbols for "a chat is waiting on you", each in
+// its own art style: q47..q52, transparent 24 box.
+// Writes public/icons/questions/q47..q52.svg, refreshes the question rows of index.json, and with --png <dir> a 512px
 // picture of each on the dark nebula (with the icon at chat-card size, 24 px, in the corner) plus one strip of all six.
 //   node public/icons/_make-question-icons.mjs [--png <dir>]
 import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
@@ -9,59 +10,55 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const png = process.argv.includes("--png") ? process.argv[process.argv.indexOf("--png") + 1] : null;
-const FIRST = 41;
+const FIRST = 47;
 const svg = (body, defs = "") => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">${defs ? `<defs>${defs}</defs>` : ""}${body}</svg>\n`;
 const glow = (sd = 0.9) => `<filter id="g" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${sd}" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
-const INK = "#1a0d05";
 
 const ICONS = [
-  // 1 · raised hand: the chat puts its hand up. Cartoon: flat fill, thick dark outline, two motion ticks.
-  ["Raised hand · cartoon", svg(
-    `<g stroke="${INK}" stroke-linecap="round" stroke-linejoin="round">` +
-    `<path d="M8 12.2V6M11 11.2V4.2M14 11.2V4.8M17 12.4V7" stroke-width="4.6"/>` +
-    `<path d="M6.4 11.4h12.2v4.2c0 3.5-2.8 6-6.2 6-2.6 0-4.4-1.4-5.6-3.6l-2.7-4.5c-.6-1 .5-2.2 1.5-1.5l.8.6z" fill="#ffb02e" stroke-width="1.4"/>` +
-    `<path d="M8 12.2V6M11 11.2V4.2M14 11.2V4.8M17 12.4V7" stroke="#ffb02e" stroke-width="2.8"/></g>` +
-    `<path d="M3 3.8l1.6 1.6M2.4 8h2.2M20.6 3.6l-1.4 1.6" stroke="#ffe08a" stroke-width="1.3" stroke-linecap="round"/>`)],
-  // 2 · signpost: two ways to go, J picks. Woodcut: carved wood with grain lines and a dark cut edge.
-  ["Signpost, two ways · woodcut", svg(
-    `<g stroke="${INK}" stroke-width="1" stroke-linejoin="round">` +
-    `<path d="M10.9 3.2h2.2v18h-2.2z" fill="#a8672f"/>` +
-    `<path d="M12.6 5h7l2.4 2.6-2.4 2.6h-7z" fill="#e0a35a"/>` +
-    `<path d="M11.4 11.2h-7L2 13.8l2.4 2.6h7z" fill="#d18c45"/></g>` +
-    `<g stroke="${INK}" stroke-width=".55" stroke-linecap="round" opacity=".75"><path d="M14 6.6h4.6M14.6 8.4h3.2M5 12.8h4.8M4.8 14.6h3.4M12 6v2M12 13.5v5"/></g>` +
-    `<circle cx="12" cy="4.4" r=".55" fill="${INK}"/>` +
-    `<path d="M6.5 21.6h11" stroke="#7a4a1e" stroke-width="1.4" stroke-linecap="round"/>`)],
-  // 3 · lantern: a light left on for J. Glow line art: gold frame, a lit flame inside that blooms.
-  ["Lantern left on · glow line", svg(
-    `<circle cx="12" cy="13.6" r="6.4" fill="url(#l)"/>` +
-    `<g fill="none" stroke="#ffd36b" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">` +
-    `<path d="M10 3.6a2 2 0 0 1 4 0"/><path d="M8.6 7h6.8l-1-2.2H9.6z"/><path d="M8.2 7.6h7.6l.8 1.4v9.4l-.8 1.4H8.2l-.8-1.4V9z"/>` +
-    `<path d="M7 21h10M10 7.6v12.2M14 7.6v12.2" opacity=".5"/></g>` +
-    `<g filter="url(#g)"><path d="M12 10.2c1.6 1.8 2.2 3.4 1.4 4.8-.5.9-1.4 1.2-1.4 1.2s-.9-.3-1.4-1.2c-.8-1.4-.2-3 1.4-4.8z" fill="#fff3c4"/></g>`,
-    glow(0.9) + `<radialGradient id="l"><stop offset="0" stop-color="#ffb02e" stop-opacity=".55"/><stop offset="1" stop-color="#ffb02e" stop-opacity="0"/></radialGradient>`)],
-  // 4 · scales: weighing two things up, tipped. Engraved brass: gold gradient, dark hairline edges.
-  ["Scales tipped · engraved brass", svg(
-    `<g stroke="#5a3a00" stroke-width=".7" stroke-linejoin="round" stroke-linecap="round">` +
-    `<path d="M11.2 6.2h1.6v13.6h-1.6z" fill="url(#b)"/><path d="M7.4 21.2c.4-1.4 2.2-2 4.6-2s4.2.6 4.6 2z" fill="url(#b)"/>` +
-    `<path d="M3.4 9.6L20.6 5.4l.3 1.2L3.7 10.8z" fill="url(#b)"/><circle cx="12" cy="7.6" r="1.5" fill="#ffe7a0"/>` +
-    `<path d="M3.6 10.2l-2.1 5.4M3.6 10.2l2.1 5.4M20.6 6l-2.1 4.8M20.6 6l2.1 4.8" fill="none" stroke="#e8b84a" stroke-width=".8"/>` +
-    `<path d="M.9 15.6h5.4a2.7 2.7 0 0 1-5.4 0z" fill="url(#b)"/><path d="M17.9 10.8h5.4a2.7 2.7 0 0 1-5.4 0z" fill="url(#b)"/></g>`,
-    `<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0b8"/><stop offset=".5" stop-color="#f2c14e"/><stop offset="1" stop-color="#b07a12"/></linearGradient>`)],
-  // 5 · bell: ringing for J. Glossy 3D: a lit coral bell with a shine and sound arcs.
-  ["Ringing bell · glossy", svg(
-    `<path d="M3.2 8.2a9 9 0 0 1 2.6-4M20.8 8.2a9 9 0 0 0-2.6-4M1.4 6.2A11 11 0 0 1 3.4 3M22.6 6.2A11 11 0 0 0 20.6 3" fill="none" stroke="#ff8a7a" stroke-width="1.2" stroke-linecap="round"/>` +
-    `<circle cx="12" cy="3.4" r="1.3" fill="#c23a2c"/>` +
-    `<path d="M12 4.2c-3.6 0-6 2.8-6 6.6v4.4l-2.1 3h16.2l-2.1-3v-4.4c0-3.8-2.4-6.6-6-6.6z" fill="url(#r)" stroke="#6e1410" stroke-width=".8" stroke-linejoin="round"/>` +
-    `<path d="M8.2 9.6c.3-1.8 1.4-3 2.8-3.4" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" opacity=".75"/>` +
-    `<circle cx="12" cy="20" r="1.9" fill="#ffd36b" stroke="#6e1410" stroke-width=".6"/>`,
-    `<radialGradient id="r" cx="38%" cy="30%" r="80%"><stop offset="0" stop-color="#ffb4a6"/><stop offset=".5" stop-color="#ff5a46"/><stop offset="1" stop-color="#a51e14"/></radialGradient>`)],
-  // 6 · A or B: two cards, one lifted to pick. Flat Bauhaus: solid primary colours, no outline.
-  ["A or B cards · flat geometric", svg(
-    `<rect x="2.6" y="6.4" width="9.4" height="13.6" rx="1.4" fill="#2f6fff"/>` +
-    `<path d="M5.2 16.6l2.1-6.2 2.1 6.2M6 14.4h2.6" fill="none" stroke="#fff6e0" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>` +
-    `<rect x="12" y="3" width="9.4" height="13.6" rx="1.4" fill="#ffc21a"/>` +
-    `<path d="M15 7v6.4h2.4a1.6 1.6 0 0 0 0-3.2H15h2a1.6 1.6 0 0 0 0-3.2z" fill="none" stroke="#1a1030" stroke-width="1.3" stroke-linejoin="round"/>` +
-    `<path d="M16.7 18.4v3.2M15.2 20.1l1.5 1.5 1.5-1.5" fill="none" stroke="#ff4d5e" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" transform="rotate(180 16.7 20)"/>`)],
+  // 1 · mailbox, flag up: something arrived for you. Flat illustration: solid shapes, no outline, one shade per face.
+  ["Mailbox, flag up · flat", svg(
+    `<path d="M12 15.6h2.4V22H12z" fill="#9a6532"/><path d="M8.4 21.8h10" stroke="#9a6532" stroke-width="1.2" stroke-linecap="round"/>` +
+    `<path d="M6.4 5.6h9.8a4.2 4.2 0 0 1 4.2 4.2v6.4H6.4z" fill="#3b82f6"/><path d="M6.4 5.6h9.8a4.2 4.2 0 0 1 3 1.3H6.4z" fill="#7cb2ff"/>` +
+    `<path d="M2 9.8a4.2 4.2 0 0 1 8.4 0v6.4H2z" fill="#1d4ed8"/><path d="M3.5 10a2.7 2.7 0 0 1 5.4 0v4.8H3.5z" fill="#0f2f8f"/>` +
+    `<path d="M3.5 11.6l4.4-.9.6 2.6-4.4.9z" fill="#fff7e0"/>` +
+    `<path d="M17.4 15.4V3.6" stroke="#e11d48" stroke-width="1.3" stroke-linecap="round"/><path d="M17.4 3.4h4.4v3.2h-4.4z" fill="#ff3b5c"/>`)],
+  // 2 · puzzle, one piece missing: only you can fill it. Bevelled tiles: lit top-left edge, shaded bottom-right.
+  ["Puzzle, one piece missing · bevelled", svg(
+    `<g stroke="#0b3f3a" stroke-width=".6" fill="url(#t)">` +
+    `<path d="M2.5 2.5h8.5v2.6a1.7 1.7 0 1 0 0 3.3v2.6H8.4a1.7 1.7 0 1 0-3.3 0H2.5z"/>` +
+    `<path d="M13 2.5h8.5V11h-2.6a1.7 1.7 0 1 1-3.3 0H13V8.4a1.7 1.7 0 1 1 0-3.3z"/>` +
+    `<path d="M2.5 13h2.6a1.7 1.7 0 1 1 3.3 0H11v2.6a1.7 1.7 0 1 0 0 3.3v2.6H2.5z"/></g>` +
+    `<path d="M3.2 10.4V3.2h7.1M13.7 10.4V3.2h7.1M3.2 20.8v-7.1" fill="none" stroke="#c9fff6" stroke-width=".7" stroke-linecap="round" opacity=".8"/>` +
+    `<path d="M13 13h2.6a1.7 1.7 0 1 1 3.3 0h2.6v8.5H13v-2.6a1.7 1.7 0 1 1 0-3.3z" fill="#5eead4" fill-opacity=".12" stroke="#5eead4" stroke-width=".8" stroke-dasharray="1.2 1"/>`,
+    `<linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7cf5e0"/><stop offset=".55" stop-color="#22c3ad"/><stop offset="1" stop-color="#0d7f72"/></linearGradient>`)],
+  // 3 · traffic light on amber: wait, your turn next. Neon tubes: glowing outlines, only the amber lamp lit.
+  ["Traffic light on amber · neon", svg(
+    `<path d="M12 20.2V23" stroke="#a78bfa" stroke-width="1.2" stroke-linecap="round" opacity=".7"/>` +
+    `<g filter="url(#g)"><rect x="6.6" y="1.4" width="10.8" height="18.8" rx="2.6" fill="#120a26" fill-opacity=".6" stroke="#a78bfa" stroke-width="1.1"/>` +
+    `<circle cx="12" cy="10.8" r="2.4" fill="#ffb020"/></g>` +
+    `<circle cx="12" cy="5.4" r="2.2" fill="none" stroke="#ff5a6e" stroke-width=".8" opacity=".55"/><circle cx="12" cy="16.2" r="2.2" fill="none" stroke="#3dffae" stroke-width=".8" opacity=".55"/>` +
+    `<circle cx="11.2" cy="10" r=".7" fill="#fff6d8"/>`,
+    glow(1.1))],
+  // 4 · compass, needle swinging: which way? Duotone: two flat inks, violet and mint, nothing else.
+  ["Compass, needle swinging · duotone", svg(
+    `<circle cx="12" cy="12" r="10" fill="#4c1fc4"/><circle cx="12" cy="12" r="7.8" fill="none" stroke="#5ef2c2" stroke-width=".7"/>` +
+    `<path d="M12 2.6v2M12 19.4v2M2.6 12h2M19.4 12h2" stroke="#5ef2c2" stroke-width="1.1" stroke-linecap="round"/>` +
+    `<g transform="rotate(28 12 12)"><path d="M12 4.6l2.3 7.4H9.7z" fill="#5ef2c2"/><path d="M9.7 12h4.6L12 19.4z" fill="#22105e"/></g>` +
+    `<path d="M6.4 6.2a8 8 0 0 1 3-2" fill="none" stroke="#5ef2c2" stroke-width=".8" stroke-linecap="round" stroke-dasharray="1 1"/>` +
+    `<circle cx="12" cy="12" r="1.1" fill="#5ef2c2"/>`)],
+  // 5 · paper plane: a note flown to you. Origami: flat folded facets in four shades of one blue, a dashed flight line.
+  ["Paper plane · origami", svg(
+    `<path d="M2 20.6c2.6-.6 4.6-2.2 6.6-4.6" fill="none" stroke="#bfe0ff" stroke-width=".9" stroke-linecap="round" stroke-dasharray="1.4 1.4"/>` +
+    `<path d="M22 2.6L2.2 10.4l7 2.6z" fill="#eaf5ff"/><path d="M22 2.6L9.2 13l1 7z" fill="#9cc8ff"/>` +
+    `<path d="M22 2.6l-5.6 15.6L9.2 13z" fill="#5d9bff"/><path d="M9.2 13l1 7 3.2-4.4z" fill="#2f62d6"/>`)],
+  // 6 · sticky note, pinned: left for you. Hand-drawn sketch: wobbly ink lines over a yellow note, a red pin.
+  ["Sticky note, pinned · sketch", svg(
+    `<path d="M4.8 6.6l13.4-1.4 1.4 13-2.6 2.8-11.6 1z" fill="#ffe45c"/>` +
+    `<path d="M4.8 6.6c4.4-.4 9-1 13.4-1.4.5 4.4.9 8.6 1.4 13l-2.6 2.8c-3.9.3-7.7.7-11.6 1-.2-5.1-.4-10.3-.6-15.4z" fill="none" stroke="#2a2000" stroke-width=".8" stroke-linejoin="round"/>` +
+    `<path d="M5.2 7.1c4.2-.5 8.4-.9 12.6-1.3" fill="none" stroke="#2a2000" stroke-width=".45" opacity=".6"/>` +
+    `<path d="M17 21l-.2-2.9 2.8-.1z" fill="#e0b800" stroke="#2a2000" stroke-width=".6" stroke-linejoin="round"/>` +
+    `<path d="M7.6 11.2c2.6-.5 5.4-.3 8.2-.7M7.8 14c2-.1 4-.5 6.2-.3M8 16.8c1.4 0 2.8-.2 4.2-.3" fill="none" stroke="#2a2000" stroke-width=".7" stroke-linecap="round"/>` +
+    `<path d="M12 6.4v2.4" stroke="#555" stroke-width=".8" stroke-linecap="round"/><circle cx="12" cy="4.6" r="2.3" fill="#ff3b3b" stroke="#2a2000" stroke-width=".6"/><circle cx="11.2" cy="3.9" r=".7" fill="#fff" opacity=".8"/>`)],
 ];
 const id = (i) => `q${FIRST + i}`;
 const dir = path.join(here, "questions");
