@@ -1,0 +1,11 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T21:00:00Z",
+  "added": [
+    {
+      "words": "A right-click on a bare spot in the Builder opens your wheel, the same one the website builder uses; Mark up here, the crosshair, Copy page link, View, Settings and Shortcuts are at the end of its More tray",
+      "where": "body",
+      "in": "Builder → right-click"
+    }
+  ]
+}

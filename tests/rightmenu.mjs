@@ -1,5 +1,5 @@
-// 🖱 RIGHTMENU: the right-click menu wears the part wheel's look, names whole, actions kept.
-// Run against a server: BASE=http://localhost:3697 node tests/rightmenu.mjs [shot.png]
+// 🖱 RIGHTMENU: a right-click on a bare spot of the Builder opens the real wheel (RadialMenu), the page's own,
+// with the spot's entries at the end of its More tray. Run: BASE=http://localhost:3697 node tests/rightmenu.mjs [shot.png]
 import { chromium } from "playwright-core";
 
 const BASE = process.env.BASE ?? "http://localhost:3697";
@@ -9,45 +9,33 @@ const check = (name, ok, extra = "") => { if (!ok) fail++; console.log(`${ok ? "
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ["clipboard-read", "clipboard-write"] });
 const page = await context.newPage();
-const menu = page.locator("[data-rightmenu]");
-const open = async (path) => {
-  if (path) { await page.goto(BASE + path, { waitUntil: "load", timeout: 180000 }); await page.waitForTimeout(4000); }
+const tray = page.locator('[data-tray="page"]');
+const open = async () => {
   await page.keyboard.press("Escape");
-  await page.mouse.click(640, 300, { button: "right" });
-  await menu.waitFor({ timeout: 15000 });
-  await page.waitForTimeout(400);
+  await page.mouse.click(640, 330, { button: "right" });
+  await tray.waitFor({ state: "attached", timeout: 15000 });
+  await page.waitForTimeout(600);
 };
-const look = () => menu.evaluate((m) => ({
-  menu: m.className,
-  item: m.querySelector("[role=menuitem]").className,
-  cut: [...m.querySelectorAll("[data-menu-label],[data-menu-hint]")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
-  names: [...m.querySelectorAll("[data-menu-label]")].map((e) => e.textContent),
-  height: m.querySelector("[role=menuitem]").getBoundingClientRect().height,
-}));
+await page.goto(BASE + "/builder", { waitUntil: "load", timeout: 180000 });
+await page.waitForTimeout(5000);
+await open();
+check("the wheel opens, not the list", (await page.locator("[data-radial]").count()) > 0 && (await page.locator("[data-rightmenu]").count()) === 0);
+await tray.hover();
+const ids = await tray.locator("[data-tray-item]").evaluateAll((b) => b.map((x) => x.getAttribute("data-tray-item")));
+check("the page wheel's own items come first", ids[0] === "preview", ids.join(" "));
+check("the board's items are at the end", ids.indexOf("markup3.markup") > ids.indexOf("remix") && ids.includes("core.settings"), ids.join(" "));
+check("the wheel is on top", await tray.evaluate((t) => { const r = t.getBoundingClientRect(); return t.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 8)); }));
+if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
 
-const seen = [];
-for (const path of ["/studio", "/builder"]) {
-  await open(path);
-  const l = await look();
-  seen.push(l);
-  check(`${path}: no name or hint is cut off`, l.cut.length === 0, l.cut.join(" | "));
-  check(`${path}: Mark up here is whole`, l.names.includes("Mark up here"), l.names.join(", "));
-  check(`${path}: buttons are big`, l.height >= 35, String(l.height));
-  if (process.argv[2] && path === "/builder") await page.screenshot({ path: process.argv[2], clip: { x: 580, y: 0, width: 420, height: 800 } });
-}
-check("both pages show the same menu", seen[0].menu === seen[1].menu && seen[0].item === seen[1].item);
-
-const pick = async (name) => { await open(); await menu.locator("[data-menu-label]", { hasText: name }).first().click(); await page.waitForTimeout(1200); };
-await pick("Copy page link");
+const pick = async (id) => { await open(); await tray.hover(); await tray.locator(`[data-tray-item="${id}"]`).click(); await page.waitForTimeout(1200); };
+await pick("core.copyUrl");
 check("Copy page link copies the address", (await page.evaluate(() => navigator.clipboard.readText())).startsWith(BASE));
-await pick("Settings");
+await pick("core.settings");
 check("Settings opens", (await page.getByRole("dialog").count()) > 0);
 await page.keyboard.press("Escape");
 await page.waitForTimeout(500);
-await pick("Mark up here");
-const layer = await page.locator("[data-markup-layer]").waitFor({ state: "attached", timeout: 30000 }).then(() => true, () => false);
-if (!layer) console.log(await page.evaluate(() => [...new Set([...document.querySelectorAll("*")].flatMap((e) => e.getAttributeNames().filter((n) => n.startsWith("data-markup"))))].join(" ")), page.url());
-check("Mark up here starts Mark up", layer);
+await pick("markup3.markup");
+check("Mark up here starts Mark up", await page.locator("[data-markup-layer]").waitFor({ state: "attached", timeout: 30000 }).then(() => true, () => false));
 
 await browser.close();
 process.exit(fail ? 1 : 0);
