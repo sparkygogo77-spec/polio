@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T01:00:00Z",
+  "added": [
+    {
+      "words": "A race of your chats: each chat is its icon on one clock, climbing as it spends tokens and growing with how much memory it takes on your PC (read every 5 s); a chat spending 2M+ tokens in 10 minutes glows and is named at the top",
+      "where": "[data-token-rise]",
+      "in": "Builder → C-Panel → Usage (the chart icon) → Race",
+      "open": ["agents"]
+    },
+    {
+      "words": "Hover an icon in the race (or click to keep it) and its pane opens under it: tokens, the last 10 minutes, memory, steps and who runs it",
+      "where": "[data-token-rise]",
+      "in": "Builder → C-Panel → Usage → Race",
+      "open": ["agents"]
+    },
+    {
+      "words": "A finished chat stays where it stopped while the others carry on; each coordinator's stretch (C74, C75…) is a band over the clock; All at once or One chat, with ◀ ▶ to swap",
+      "where": "[data-token-rise]",
+      "in": "Builder → C-Panel → Usage → Race",
+      "open": ["agents"]
+    }
+  ],
+  "removed": []
+}

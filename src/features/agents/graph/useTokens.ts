@@ -1,14 +1,15 @@
 "use client";
 /**
  * 📈 TOKENGRAPH: one shared read of every chat's steps (GET /api/lanes/tokens on this PC, the helper's
- * /lanes/tokens from the live Builder), polled every 15 s while anything on the page shows it, never twice at once.
+ * /lanes/tokens from the live Builder), polled every 5 s while anything on the page shows it, never twice at once.
  */
 import * as React from "react";
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "../context";
 import type { TokenChat, TokensRead } from "./tokenLay";
 
-const EVERY_MS = 15_000;
+/* 📈 TOKENRISE (J, 8 Dec: "update frequently"): 5 s; the feed reads only what was appended since the last read. */
+const EVERY_MS = 5_000;
 type S = { read: TokensRead | null; byId: Record<string, TokenChat> };
 export const useTokenStore = create<S>(() => ({ read: null, byId: {} }));
 
