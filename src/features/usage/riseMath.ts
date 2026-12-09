@@ -17,7 +17,39 @@ export interface RiseChat {
   live: boolean;
   /** Its programs' memory on this PC in MB, null when none is running (or the Helper is not there). */
   mb: number | null;
+  /** 📈 TOKENRISE2: its programs' share of the whole PC's CPU now, percent; null when not measured. */
+  cpu?: number | null;
+  /** 📈 TOKENRISE2: the chat program's own memory and its jobs' (test server, shells…), when the live read has them. */
+  ownMb?: number | null;
+  parts?: LoadPart[];
   steps: RiseStep[];
+}
+/** One kind of job a chat started, as the Helper's live read gives it (GET /lanes/load). */
+export interface LoadPart { kind: string; n: number; mb: number }
+
+/* 📈 TOKENRISE2 (J, 8 Dec: "how heavy it is on my pc by GB or MB but update frequently"; "GB of ram or compute"): CPU. */
+/** The ring is full at this share of the whole PC (a quarter: 4 of 16 cores flat out). */
+export const RING_FULL = 25;
+/** How much of the ring round an icon is lit: by the square root, so 1 % shows (a fifth) and 25 % fills it. */
+export function ringFrac(cpu: number | null | undefined): number {
+  if (cpu == null || !(cpu > 0)) return 0;
+  return Math.min(1, Math.sqrt(cpu / RING_FULL));
+}
+/** "0.4 % of this PC", "12 % of this PC". */
+export function cpuWords(cpu: number | null | undefined): string {
+  if (cpu == null) return "not measured yet";
+  return `${cpu < 10 ? (Math.round(cpu * 10) / 10).toString() : Math.round(cpu)} % of this PC`;
+}
+const KIND_WORDS: Record<string, [string, string]> = { server: ["test server", "test servers"], bash: ["shell", "shells"], browser: ["test browser", "test browsers"], build: ["build", "builds"], gradle: ["Gradle", "Gradle"] };
+/** "chat 310 MB · test server 2.1 GB · 2 shells 40 MB"; "" when there is nothing but the chat. */
+export function partsWords(ownMb: number | null | undefined, parts: LoadPart[] | undefined): string {
+  if (!parts?.length || ownMb == null) return "";
+  return [`chat ${memWords(ownMb)}`, ...parts.map((p) => { const w = KIND_WORDS[p.kind] ?? [p.kind, p.kind]; return `${p.n > 1 ? `${p.n} ${w[1]}` : w[0]} ${memWords(p.mb)}`; })].join(" · ");
+}
+/** The chat heaviest on the PC now: most memory, then most CPU; null when nothing is measured. */
+export function heaviest<T extends Pick<RiseChat, "mb" | "cpu">>(chats: T[]): T | null {
+  const m = chats.filter((c) => (c.mb ?? 0) > 0);
+  return m.length ? m.reduce((a, b) => ((b.mb ?? 0) > (a.mb ?? 0) || ((b.mb ?? 0) === (a.mb ?? 0) && (b.cpu ?? 0) > (a.cpu ?? 0)) ? b : a)) : null;
 }
 export interface Stretch { id: string; label: string; colour: string; from: number; to: number | null }
 
@@ -34,6 +66,8 @@ export const SPIKE_MS = 10 * 60_000;
 /** A chat is spiking when it spent this much in the last 10 minutes. */
 export const SPIKE_TOKENS = 2_000_000;
 const MIN_R = 9, MAX_R = 40;
+/** Room between two icons side by side: their CPU rings (3 px out, 2.5 wide) never touch. */
+const RING_GAP = 12;
 
 /** Icon radius from memory: 9 px with nothing measured, then by the square root of MB (area follows memory), 40 px cap.
  *  100 MB → 14, 400 MB → 19, 1 GB → 25, 2 GB → 32, 4 GB+ → 40. */
@@ -78,9 +112,9 @@ export function riseLay(chats: RiseChat[], stretches: Stretch[], w: number, h: n
   for (const i of riders) {
     let x = i.x;
     for (let guard = 0; guard < 40; guard++) {
-      const hit = placed.find((p) => Math.hypot(p.x - x, p.y - i.y) < p.r + i.r + 2);
+      const hit = placed.find((p) => Math.hypot(p.x - x, p.y - i.y) < p.r + i.r + RING_GAP);
       if (!hit) break;
-      x = hit.x - hit.r - i.r - 2;
+      x = hit.x - hit.r - i.r - RING_GAP;
     }
     i.x = x;
     placed.push(i);
