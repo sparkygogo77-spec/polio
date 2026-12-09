@@ -89,14 +89,14 @@ export class ClipBody {
     if (this.action) this.action.timeScale = pace ? Math.max(0.3, Math.min(3, Math.abs(c.speed) / (pace * this.lib.scale))) * Math.sign(c.speed || 1) : 1;
     this.legs?.undo();
     this.mixer.update(dt);
-    this.reachFeet(c);
+    this.reachFeet(c, dt);
   }
   /**
    * 🦵 LEGFIX (SPIDERSTEP's Not done: "its drawn feet are still the recording, so they do not match the planted feet"):
    * each drawn leg is bent from its own hip onto its foot in the step engine, planted or swinging; the clip still sets
    * how the knees bend. Dead or dying, or a leg torn off, it keeps the clip.
    */
-  reachFeet(c: Creature) {
+  reachFeet(c: Creature, dt?: number) {
     this.holder.updateMatrixWorld(true);
     if (!this.legs) { this.legs = LegReach.of(this.inner); this.unit = this.legs.on ? this.legs.shortest() / this.inner.scale.x : 0; }
     const legs = this.legs;
@@ -108,7 +108,8 @@ export class ClipBody {
     if (this.pair.length !== c.legs.length) this.pair = pairLegs(legs, c.legs, c.legs.map((l) => new THREE.Vector3(...l.foot)));
     const targets: (THREE.Vector3 | null)[] = legs.legs.map(() => null);
     c.legs.forEach((l, i) => { const j = this.pair[i]!; if (j >= 0 && !l.gone) targets[j] = new THREE.Vector3(...l.foot); });
-    legs.reach(targets);
+    /* 🔬 PHYSAUDIT: with the frame time the knees ease (no front-leg flicks from the clip's jolts) */
+    legs.reach(targets, dt);
   }
   dispose() { this.mixer.stopAllAction(); this.holder.removeFromParent(); }
 }
