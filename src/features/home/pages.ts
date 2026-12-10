@@ -38,6 +38,7 @@ export const PAGE_GROUPS: PageGroup[] = [
       { id: "models", name: "Models", icon: "📦", what: "A 3D model from every side, Blender's way, to mark up for the modeller.", open: { route: "/models" } },
       { id: "mob", name: "New mob", icon: "🧬", what: "Tick a new mob's kind, behaviour, look and style, then start its modelling chat.", open: { route: "/mob" } },
       { id: "loadout", name: "Loadout", icon: "🎒", what: "A create-a-class menu with the chosen item floating over a workbench.", open: { route: "/loadout" } },
+      { id: "live-studio", name: "Studio", icon: "🎛", what: "Watch a modelling chat's iterations and the part it is looking at, beside your own terminals.", open: { route: "/live-studio" } },
       { id: "renders", name: "Live renders", icon: "🎬", what: "Each Blender job a modelling chat runs: its newest frame, frame n of m and minutes.", open: { route: "/renders" } },
       { id: "sound", name: "Sound studio", icon: "🔊", what: "Creature sound effects from tracks on a timeline, heard on the model, saved into the mod.", open: { route: "/sound" } },
     ],
