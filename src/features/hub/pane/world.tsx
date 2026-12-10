@@ -4,6 +4,7 @@ import * as React from "react";
 import { Globe } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import type { PaneSection } from "./types";
+import { EFFECTS, SHADE, keepShade, type ShadeKey } from "@/features/playtest/shaders";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
 
@@ -41,7 +42,7 @@ function GameLookRows({ stage }: { stage: () => ModelStage | null }) {
   React.useEffect(() => { const t = window.setInterval(() => setS(stage()?.gameLookState?.() ?? null), 500); return () => window.clearInterval(t); }, [stage]);
   if (!s) return null;
   const set = (patch: Parameters<ModelStage["setGameLook"]>[0]) => { stage()?.setGameLook(patch); setS(stage()?.gameLookState?.() ?? null); };
-  const box = (key: "on" | "sway" | "glow", label: string, title: string) => (
+  const box = (key: "on" | "sway" | "glow" | "beamDark", label: string, title: string) => (
     <label className="flex items-center gap-2" style={{ color: DIM }} title={title}>
       <input type="checkbox" data-game-look={key} checked={s[key]} onChange={(e) => set({ [key]: e.target.checked })} />{label}
     </label>
@@ -61,9 +62,37 @@ function GameLookRows({ stage }: { stage: () => ModelStage | null }) {
       )}
       {box("sway", "Wind in leaves and grass", "Leaves and grass sway gently, as in your game")}
       {box("glow", "Lantern glow", "Green Lantern motes floating round you")}
+      {s.on && <FogRows fog={s.fog} redraw={() => set({})} />}
+      {box("beamDark", "Beams darken the light", "While a creature's beam is out (Godzilla's atomic breath), the light round it is pulled down, like a black hole")}
       <div data-frame-ms={s.ms} style={{ color: DIM }} title="How long each frame takes to draw (16.7 ms = 60 frames a second). When frames run slow for a while, trees stop casting shadows.">
         Frame <span style={{ color: s.ms && s.ms > 18 ? "#ffb070" : INK }}>{s.ms ? `${s.ms.toFixed(1)} ms · ${s.fps} fps` : "…"}</span>{s.quality === "lower" ? " · trees cast no shadow (slow)" : ""}
       </div>
+    </>
+  );
+}
+
+/**
+ * 🌫 SANDREAL2 (J, 10 Dec: "get the real fog values from my shaders advanced settings and let me use it as a slider for
+ * world"): his shader's fog switch and its two sliders (the pack's ATM_FOG_MULT and ATM_FOG_DISTANCE), the very values
+ * the shader's advanced settings hold: moved here, they move there too.
+ */
+function FogRows({ fog, redraw }: { fog: { on: boolean; amount: number; distance: number }; redraw: () => void }) {
+  const fx = EFFECTS.find((e) => e.id === "fog");
+  if (!fx) return null;
+  const now: Record<string, number> = { ATM_FOG_MULT: fog.amount, ATM_FOG_DISTANCE: fog.distance };
+  const put = (key: ShadeKey, v: number) => { SHADE.val[key] = v; SHADE.profile = "custom"; keepShade(); redraw(); };
+  return (
+    <>
+      <label className="flex items-center gap-2" style={{ color: DIM }} title={`Your shader's ${fx.pack}: ${fx.note}. The same switch as in the shader's advanced settings.`}>
+        <input type="checkbox" data-world-fog="" checked={fog.on} onChange={(e) => { SHADE.on.fog = e.target.checked; SHADE.profile = "custom"; keepShade(); redraw(); }} />Fog (your shader's border fog)
+      </label>
+      {fog.on && fx.sliders.map((sl) => (
+        <label key={sl.key} className="flex items-center gap-2" style={{ color: DIM }} title={`${sl.key} from your shader (${sl.min} to ${sl.max})`}>
+          <span style={{ width: 62, flex: "none" }}>Fog {sl.label}</span>
+          <input type="range" data-world-fog-slider={sl.key} min={sl.min} max={sl.max} step={sl.step} value={now[sl.key] ?? sl.min} onChange={(e) => put(sl.key, Number(e.target.value))} className="min-w-0 flex-1" />
+          <span style={{ width: 58, flex: "none", textAlign: "right", color: INK }}>{now[sl.key]}{sl.unit ?? ""}</span>
+        </label>
+      ))}
     </>
   );
 }
