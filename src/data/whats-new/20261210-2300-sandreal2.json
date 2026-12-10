@@ -1,0 +1,33 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T23:00:00Z",
+  "added": [
+    {
+      "words": "The sandbox has the game's real mobs: cows, pigs, sheep and chickens on land, cod, salmon and squid in the water, at the game's sizes, coming in packs the game's way (a chunk in ten gets four, more come back every 20 s). The croc, T-rex, kraken and shark hunt them; hit, they panic and run",
+      "where": "[data-world-size]",
+      "in": "Sandbox → any creature that hunts"
+    },
+    {
+      "words": "World → Fog (your shader's border fog) with its amount and distance sliders: the same values as your shader's advanced settings. The haze is measured from what the camera looks at, so zoomed out the land round the creature stays clear",
+      "where": "[data-world-fog]",
+      "in": "Sandbox → World (Game look on)"
+    },
+    {
+      "words": "World → Beams darken the light: while a creature's beam is out (Godzilla's atomic breath) the light round it is pulled down",
+      "where": "[data-game-look=\"beamDark\"]",
+      "in": "Sandbox → World"
+    },
+    {
+      "words": "The sandbox land rolls like the game's plains (it was flat at 0 over half of it), slopes down to its lakes with a sand edge, and lone trees are as rare as in the game",
+      "where": "[data-world-size]",
+      "in": "Sandbox → the generated land"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The made-up duckbill and plain fish prey (way too big next to the croc)",
+      "where": "[data-world-size]",
+      "in": "Sandbox"
+    }
+  ]
+}

@@ -7,7 +7,8 @@
  */
 import * as THREE from "three";
 
-export const STANDIN_KINDS = ["cow", "creeper", "villager"] as const;
+/* 🌫 SANDREAL2: cows are the game's real mobs now (`prey.ts`: spawned in packs, hunted, killed), not stand-ins. */
+export const STANDIN_KINDS = ["creeper", "villager"] as const;
 export type StandinKind = (typeof STANDIN_KINDS)[number];
 export type Standin = { kind: StandinKind; root: THREE.Group; x: number; z: number; heading: number; goal: [number, number] | null; doing: string; hiss: number; wait: number };
 
@@ -20,11 +21,7 @@ function box(g: THREE.Group, w: number, h: number, d: number, x: number, y: numb
 function body(kind: StandinKind): THREE.Group {
   const g = new THREE.Group();
   g.name = `standin_${kind}`;
-  if (kind === "cow") {
-    const hide = mat("#4a3426"), spot = mat("#e8e2d8"), leg = mat("#3a2a1e");
-    box(g, 0.9, 0.75, 1.4, 0, 0.95, 0, hide); box(g, 0.6, 0.6, 0.5, 0, 1.15, 0.85, hide); box(g, 0.5, 0.3, 0.1, 0, 1.0, 1.12, spot); box(g, 0.92, 0.3, 0.6, 0, 1.1, -0.2, spot);
-    for (const [x, z] of [[-0.3, 0.5], [0.3, 0.5], [-0.3, -0.5], [0.3, -0.5]]) box(g, 0.25, 0.6, 0.25, x!, 0.3, z!, leg);
-  } else if (kind === "creeper") {
+  if (kind === "creeper") {
     const skin = mat("#4fa83a"), dark = mat("#1b2a14");
     box(g, 0.5, 0.75, 0.3, 0, 0.75 + 0.375, 0, skin); box(g, 0.5, 0.5, 0.5, 0, 1.5 + 0.25, 0, skin);
     box(g, 0.12, 0.12, 0.02, -0.12, 1.82, 0.26, dark); box(g, 0.12, 0.12, 0.02, 0.12, 1.82, 0.26, dark); box(g, 0.16, 0.2, 0.02, 0, 1.64, 0.26, dark);
@@ -75,7 +72,7 @@ export class Standins {
       if (!speed) {
         m.wait -= dt;
         if (m.wait <= 0) { m.wait = 2 + this.r() * 5; m.goal = this.r() < 0.6 ? [m.x + (this.r() - 0.5) * 12, m.z + (this.r() - 0.5) * 12] : null; }
-        if (m.goal) { speed = m.kind === "cow" ? 0.8 : 1.1; m.doing = m.kind === "cow" ? "grazing along" : "wandering"; } else if (m.kind !== "creeper" || m.hiss === 0) m.doing = m.kind === "cow" ? "grazing" : "standing";
+        if (m.goal) { speed = 1.1; m.doing = "wandering"; } else if (m.kind !== "creeper" || m.hiss === 0) m.doing = "standing";
       }
       if (m.goal && speed) {
         const dx = m.goal[0] - m.x, dz = m.goal[1] - m.z, d = Math.hypot(dx, dz);
