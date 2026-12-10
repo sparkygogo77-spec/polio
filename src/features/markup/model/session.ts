@@ -444,6 +444,39 @@ export class Mark3d {
     return stroke;
   }
 
+  /**
+   * 🎯 SANDSELECT (J, 10 Dec: "a selection tool that lets me select things"): a picked thing as its own mark: the box
+   * round it drawn in the mark's colour, its words the thing's ("Marked the oak tree (58 blocks)"), the camera and take
+   * kept as for a drawn line. `box` in the stage's space (y up); `screen` the box's outline on the screen (client px).
+   */
+  addPick(p: { what: string; kind: string; box: THREE.Box3; blocks?: number; parts?: string[] }, screen: Pt[]): Stroke | null {
+    if (this.corrections.length >= MAX_CORRECTIONS || p.box.isEmpty()) return null;
+    const el = this.stage.renderer.domElement.getBoundingClientRect();
+    const a = toBlender(p.box.min), b = toBlender(p.box.max);
+    const box = { min: round3([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])]), max: round3([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])]) };
+    const picked = { what: p.what.slice(0, 120), kind: p.kind, box, ...(p.blocks ? { blocks: p.blocks } : {}), ...(p.parts?.length ? { parts: p.parts.slice(0, 6) } : {}) };
+    const fr = screen.map(([x, y]) => [Number(((x - el.left) / el.width).toFixed(4)), Number(((y - el.top) / el.height).toFixed(4))] as [number, number]);
+    const stroke: Stroke = { id: this.nextId++, shape: "loop", role: "mark", screen: fr, anchors: [], faces: [], parts: picked.parts ?? [], zones: [], camera: this.camera(), picked };
+    const tt = this.stage.takeTime?.();
+    if (tt) stroke.take = { time: Number(tt.time.toFixed(3)), frame: tt.frame, frames: tt.frames, fps: tt.fps, paused: tt.paused };
+    const c: Correction = { n: this.nextN++, strokes: [stroke], words: this.laying ? "" : this.pendingWords };
+    this.noteNext = false;
+    this.pendingWords = "";
+    this.corrections.push(c);
+    this.current = c.n;
+    /* the box's twelve edges as one line (some walked twice) */
+    const { min: m, max: x } = p.box;
+    const at = (i: number, j: number, k: number) => new THREE.Vector3(i ? x.x : m.x, j ? x.y : m.y, k ? x.z : m.z);
+    const path = [at(0, 0, 0), at(1, 0, 0), at(1, 0, 1), at(0, 0, 1), at(0, 0, 0), at(0, 1, 0), at(1, 1, 0), at(1, 0, 0), at(1, 1, 0), at(1, 1, 1), at(1, 0, 1), at(1, 1, 1), at(0, 1, 1), at(0, 0, 1), at(0, 1, 1), at(0, 1, 0)];
+    const own = { lifted: path, normals: path.map(() => new THREE.Vector3(0, 1, 0)) };
+    this.draw(stroke, own.lifted, c.n, true);
+    this.inked.set(stroke.id, own);
+    this.fade();
+    if (stroke.take && !this.laying && typeof requestAnimationFrame === "function") requestAnimationFrame(() => void this.keepThumb(c.n));
+    this.changed();
+    return stroke;
+  }
+
   /* -------------------------------------------------------------- 📍 MARKTIME: the marks on the timeline */
 
   /** Laying kept marks again (a reload): their pictures are not taken from the frame the take is on now. */
@@ -732,6 +765,17 @@ export class Mark3d {
           if (!s.camera || !s.screen?.length) continue;
           st.setView(fromBlender(s.camera.location), fromBlender(s.camera.target));
           st.camera.updateMatrixWorld();
+          /* 🎯 SANDSELECT: a picked thing is laid again from its box, as its own mark. */
+          if (s.picked) {
+            if (n !== null) continue;
+            const box = new THREE.Box3().setFromPoints([fromBlender(s.picked.box.min), fromBlender(s.picked.box.max)]);
+            const made = this.addPick({ ...s.picked, box }, s.screen.map(([fx, fy]) => [r.left + fx * r.width, r.top + fy * r.height] as Pt));
+            if (!made) continue;
+            made.camera = s.camera;
+            if (s.take) made.take = s.take; else delete made.take;
+            n = this.current;
+            continue;
+          }
           if (s.adhere) this.adhereNext = s.adhere;
           if (n === null) this.gatherOnce = false;
           this.joinMode = n === null ? "never" : s.joined ? "force" : "auto";
