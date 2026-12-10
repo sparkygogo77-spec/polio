@@ -27,6 +27,7 @@ import { setCycle } from "@/features/models/CycleBar";
 import { ask } from "@/features/home/kinds";
 import { leaveHome } from "@/features/home/store";
 import { useSandbox } from "@/features/creatures/sandbox";
+import { MoveIcons } from "./MoveIcons";
 import { openWideInSandbox } from "./pane/panels";
 import { readLanes, useLive } from "@/features/agents/feed";
 import { post } from "@/features/agents/panel/MessageVoid";
@@ -45,12 +46,12 @@ import mobTable from "@/data/mobset.json";
 /* 🐂 CONSTRUCTLAB: a construct page (Lanterns → Red ring → Rage Bull), loaded when opened. */
 const ConstructLab = React.lazy(() => import("@/features/constructlab/ConstructLab"));
 import { CARD_PX, poseTile } from "@/features/models/poseTile";
-import { CardPlayer, hoverCard, leaveCard, playOnCard, stopCard, useCardPlay } from "./CardPlayer";
+import { CardPlayer, hoverCard, leaveCard, playOnCard, useCardPlay } from "./CardPlayer";
 import { PolishBar } from "./polish/PolishBar";
 import { KindBadge, KindBar, useKindPick } from "./polish/KindBar";
 import { inGroup } from "./polish/kinds";
 import { SUN_TILE } from "./polish/sun";
-import { clipLabel, firstClip, playableClips, playableTakes, SCENE_WORD, takeLabel } from "./cardPlay";
+import { firstClip, playableClips, playableTakes, SCENE_WORD, takeLabel } from "./cardPlay";
 
 const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
 
@@ -222,7 +223,6 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
   React.useEffect(() => { if (play?.by === "press" && clips.length && (!play.clip || !clips.includes(play.clip))) { const c = firstClip(clips, play.clip); if (c) playOnCard(m.id, play.url!, c, play.by); } }, [play?.url, play?.by, clips.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   /* 🏠 HUBPOLISH 1c: the pointer anywhere on the card plays its loop (a creature's walk or idle; a still model turns in the sun). */
   const hoverFile = shown?.ext === "glb" ? shown : glb;
-  const pressed = play?.by === "press";
   const onMark = (e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); markModel(mod, { id: m.id, name: m.name, ...(m.cover ? { path: m.cover.path } : {}) }, modName); };
   return (
     <div data-hub-model={m.id} data-card-style={look.style} data-marked={marked ? "" : undefined} data-done={done ? "" : undefined} onContextMenu={onMark}
@@ -265,16 +265,8 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
         <button type="button" data-hub-scene={m.id} disabled={!glb} title={glb ? `Open ${playingFile ? playingFile.name : m.name} in its scene (${scene.label}${scene.wanted ? `; wanted: ${scene.wanted}` : ""}) to judge its size and play it` : `${m.name}: no .glb yet to put in a scene`} onClick={() => openSandbox(mod, modName, m, playingFile)} {...down}
           style={{ ...press, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 30, borderRadius: 9, border: `1px solid ${glb ? tint : EDGE}`, background: glb ? `${tint}22` : "transparent", color: glb ? INK : DIM, font: `700 13px ${SANS}`, cursor: glb ? "pointer" : "default" }}><Mountain size={14} />{SCENE_WORD}</button>
       ) : null}
-      {m.kind === "Creature" && play && pressed ? (
-        <div data-hub-card-clips={m.id} style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
-          {clips.length ? clips.map((c) => (
-            <button key={c} type="button" data-hub-card-clip={c} aria-pressed={play.clip === c} title={`Play ${c} here, looping, from the pose it is in now`} onClick={() => playOnCard(m.id, play.url!, c)} {...down}
-              style={{ ...press, height: 22, padding: "0 8px", borderRadius: 11, border: `1px solid ${play.clip === c ? tint : `${tint}44`}`, background: play.clip === c ? `${tint}33` : "transparent", color: play.clip === c ? INK : DIM, font: `600 11px ${SANS}` }}>{clipLabel(c)}</button>
-          )) : <span style={{ color: DIM, font: `500 11px ${SANS}` }}>loading its moves…</span>}
-          <button type="button" data-hub-card-stop={m.id} title="Stop: back to the picture" onClick={stopCard} {...down}
-            style={{ ...press, marginLeft: "auto", height: 22, padding: "0 8px", borderRadius: 11, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 11px ${SANS}` }}>Stop</button>
-        </div>
-      ) : null}
+      {/* 🏠 HOMEHUB: the moves always show, as the animation map's icons; hover plays one here, a press keeps it. */}
+      {m.kind === "Creature" ? <MoveIcons card={m.id} url={hoverFile ? modelUrl(mod, hoverFile.path) : null} tint={tint} /> : null}
       {m.kind === "Creature" ? (
         <div data-hub-model-anims="" className="no-bars" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: openSet ? 260 : 150, overflowY: "auto" }}>
           {statesOf(m).map(({ state, sets }) => (

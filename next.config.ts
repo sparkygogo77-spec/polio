@@ -143,7 +143,9 @@ const nextConfig: NextConfig = {
    * book has always called it.
    */
   async redirects() {
-    return [];
+    /* 🏠 HOMEHUB (J, 10 Dec): Home is the first page. The root opens the Builder on Home (a Builder address, so
+       nothing is stranded); Builds keeps its own address, /builds, and is listed in Home's pages. */
+    return [{ source: "/", destination: "/home", permanent: false }];
   },
   /*
    * The orrery's sun frames (`public/orb/`), kept by the browser for ten minutes.
