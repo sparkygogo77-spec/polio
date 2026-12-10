@@ -77,7 +77,7 @@ try {
   const nodesBefore = await page.evaluate(() => window.__studioHistory?.doc?.()?.nodes?.length ?? JSON.stringify(window.__studioHistory?.doc?.() ?? null).length);
 
   /* 1 + 2: the dropdown floats, with the models in it. */
-  await page.waitForSelector("[data-agents-left] [data-cpanel-cycler]", { timeout: 10_000 }).catch(() => {});
+  await page.waitForSelector("[data-head-slot=after] [data-cpanel-cycler]", { timeout: 10_000 }).catch(() => {});
   await page.locator("[data-cpanel-cycler-name]").first().click().catch(() => {});
   await page.waitForSelector("[data-cpanel-cycler-list]", { timeout: 3000 }).catch(() => {});
   const drop = await page.evaluate(() => {

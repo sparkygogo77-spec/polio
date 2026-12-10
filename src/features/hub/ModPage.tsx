@@ -40,6 +40,8 @@ import { openModel as openWorkspaceModel } from "@/features/models/float/open";
 import { groupAnimations, shownSets, type AnimGroup } from "./animGroups";
 import { FirstPersonCard, FpClipLinks, fpClipsFor } from "./FirstPerson";
 import { AnimMap } from "@/features/animmap/AnimMap";
+import { setMapModels } from "@/features/animmap/mapModels";
+import { MovesScreen, useMovesScreen } from "./stage/MovesScreen";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
 import mobTable from "@/data/mobset.json";
@@ -130,7 +132,13 @@ function openInView(mod: string, modName: string, f: LibFile, set: readonly LibF
 /** The newest .glb of a model (the sandbox draws .glb only). */
 const glbOf = (m: LibModel): LibFile | null => (m.cover?.ext === "glb" ? m.cover : m.anims.flatMap((a) => a.files).filter((f) => f.ext === "glb").sort((a, b) => b.at - a.at)[0] ?? null);
 /** J, 1 Dec: "put everything into a shaded simulation … it should open in the workspace not taking the whole page": the creature opens in the workspace's model window, in its own scene (`viewer.ts` `setWorld`, from the file's address). */
-const openSandbox = (mod: string, modName: string, m: LibModel, playing?: LibFile | null) => { const s = playing ?? shownFile(m); const f = s?.ext === "glb" ? s : glbOf(m); if (f) openInView(mod, modName, f, [f]); };
+/* 🏠 HOMEHUB2 (J, 10 Dec 06:18: "the models need to be swappable from the home here … in a way that takes me into the
+   sandbox"): the model opens with every other creature of the mod behind it (`swap`), so ‹ › in the sandbox swap the
+   model in the scene he is in, without coming back to Home. */
+const openSandbox = (mod: string, modName: string, m: LibModel, playing?: LibFile | null, swap: readonly LibFile[] = []) => { const s = playing ?? shownFile(m); const f = s?.ext === "glb" ? s : glbOf(m); if (f) openInView(mod, modName, f, [f, ...swap.filter((x) => x.path !== f.path)]); };
+/** The .glb each creature opens with (its shown file, else its newest), one per creature. */
+const sandboxFile = (m: LibModel): LibFile | null => { const s = shownFile(m); return s?.ext === "glb" ? s : glbOf(m); };
+const swapSet = (models: readonly LibModel[]): LibFile[] => models.filter((m) => m.kind === "Creature").map(sandboxFile).filter((f): f is LibFile => !!f);
 
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, border-color 120ms ease" };
 const down = { onPointerDown: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "scale(0.97)"; }, onPointerUp: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; }, onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; } };
@@ -198,7 +206,7 @@ function Orbit({ mod, models, tint }: { mod: string; models: LibModel[]; tint: s
   );
 }
 
-function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName: string; m: LibModel; tint: string; done: boolean; look: CardLook }) {
+function ModelCard({ mod, modName, m, tint, done, look, swap }: { mod: string; modName: string; m: LibModel; tint: string; done: boolean; look: CardLook; /** 🏠 HOMEHUB2: the other creatures' files, to swap to in the sandbox. */ swap: readonly LibFile[] }) {
   const poster = look.style === "poster";
   const inner = Math.max(0, look.round - (poster ? 0 : 4));
   const glb = glbOf(m);
@@ -253,7 +261,7 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
         <button type="button" data-hub-scrap={m.id} title={`Scrap ${m.name}: it goes to the Trash (its files stay; put it back any time)`} aria-label={`Scrap ${m.name}`} onClick={() => setSure(true)} {...down}
           style={{ ...press, display: "grid", placeItems: "center", width: 24, height: 24, borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM }}><Trash2 size={12} /></button>
       </div>
-      <PolishBar project={modName} model={{ id: m.id, name: m.name, path: shown?.path ?? m.cover?.path ?? null }} tint={tint} onMap={() => useMod.setState({ section: "animations" })} />
+      <PolishBar project={modName} model={{ id: m.id, name: m.name, path: shown?.path ?? m.cover?.path ?? null }} tint={tint} onMap={() => { if (m.kind === "Creature") useMovesScreen.getState().set({ model: m.id }); useMod.setState({ section: "animations" }); }} />
       {sure ? (
         <div data-hub-scrap-sure={m.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px", borderRadius: 9, border: "1px solid #ff6b6b88", background: "rgba(255,80,80,.1)", color: INK, font: `600 12px ${SANS}` }}>
           Scrap {m.name}?
@@ -262,7 +270,7 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
         </div>
       ) : null}
       {m.kind === "Creature" ? (
-        <button type="button" data-hub-scene={m.id} disabled={!glb} title={glb ? `Open ${playingFile ? playingFile.name : m.name} in its scene (${scene.label}${scene.wanted ? `; wanted: ${scene.wanted}` : ""}) to judge its size and play it` : `${m.name}: no .glb yet to put in a scene`} onClick={() => openSandbox(mod, modName, m, playingFile)} {...down}
+        <button type="button" data-hub-scene={m.id} disabled={!glb} title={glb ? `Open ${playingFile ? playingFile.name : m.name} in its scene (${scene.label}${scene.wanted ? `; wanted: ${scene.wanted}` : ""}) to judge its size and play it` : `${m.name}: no .glb yet to put in a scene`} onClick={() => openSandbox(mod, modName, m, playingFile, swap)} {...down}
           style={{ ...press, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 30, borderRadius: 9, border: `1px solid ${glb ? tint : EDGE}`, background: glb ? `${tint}22` : "transparent", color: glb ? INK : DIM, font: `700 13px ${SANS}`, cursor: glb ? "pointer" : "default" }}><Mountain size={14} />{SCENE_WORD}</button>
       ) : null}
       {/* 🏠 HOMEHUB: the moves always show, as the animation map's icons; hover plays one here, a press keeps it. */}
@@ -515,6 +523,12 @@ export function ModPage() {
   const pick = useKindPick();
   const shownModels = React.useMemo(() => notScrapped(lib.models, scrapped), [lib, scrapped]);
   const [lab, setLab] = React.useState<string | null>(null);
+  /* 🏠 HOMEHUB2: every creature with a .glb: the animation map plays them, the moves screen lists them, and the sandbox swaps between them. */
+  const swap = React.useMemo(() => swapSet(shownModels), [shownModels]);
+  const screenModels = React.useMemo(() => (mod ? shownModels.filter((m) => m.kind === "Creature").flatMap((m) => { const f = sandboxFile(m); return f ? [{ id: m.id, name: m.name, url: modelUrl(mod, f.path) }] : []; }) : []), [mod, shownModels]);
+  React.useEffect(() => { if (screenModels.length) setMapModels(screenModels); }, [screenModels]);
+  /* The Feed's creature tiles open a model too: the same swap list rides with them (their own addresses). */
+  React.useEffect(() => { if (mod && section === "feed") setCycle(lib.models.filter((m) => m.kind === "Creature" && m.cover).map((m) => ({ name: m.name, url: modelUrl(mod, m.cover!.path) }))); }, [mod, section, lib]);
   /* 🧰 SANDPANELS (J, 9 Dec: "pulled up in the sandbox only instead of home"): with a sandbox open, the Rage Bull lab and the animation map open there, over it. */
   const sandboxOpen = useSandbox((s) => !!s.view);
   const toSandbox = (w: "bull" | "animmap") => { if (openWideInSandbox(w, sandboxOpen)) { leaveHome(); return true; } return false; };
@@ -575,7 +589,7 @@ export function ModPage() {
         </LookBar>
         <KindBar list={shownModels.map((m) => ({ name: m.name, kind: m.kind, path: m.cover?.path }))} tint={tint} />
         <div data-hub-models="" data-card-size={look.size} style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, ${look.size}px)`, gap: 14 }}>
-          {shownModels.filter((m) => inGroup({ name: m.name, kind: m.kind, path: m.cover?.path }, pick)).map((m) => <ModelCard key={m.id} mod={mod} modName={name} m={m} tint={LAMP} done={done.includes(m.id)} look={look} />)}
+          {shownModels.filter((m) => inGroup({ name: m.name, kind: m.kind, path: m.cover?.path }, pick)).map((m) => <ModelCard key={m.id} mod={mod} modName={name} m={m} tint={LAMP} done={done.includes(m.id)} look={look} swap={swap} />)}
         </div>
         </div>
       ) : section === "animations" ? (
@@ -587,6 +601,8 @@ export function ModPage() {
               <button type="button" data-animmap-open-sandbox="" onClick={() => toSandbox("animmap")} {...down} style={{ ...press, height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${tint}`, background: `${tint}22`, color: INK, font: `700 12px ${SANS}` }}>Open it in the sandbox</button>
             </div>
           ) : <AnimMap tint={tint} />}
+          {/* 🏠 HOMEHUB2 (J, 10 Dec 06:27): a screen of every animation a model has, each from its best angle. */}
+          {screenModels.length ? <MovesScreen models={screenModels} tint={tint} onSandbox={(sm) => { const m = shownModels.find((x) => x.id === sm.id); if (m) openSandbox(mod, name, m, null, swap); }} /> : null}
           <AnimGroups mod={mod} modName={name} lib={lib} tint={tint} />
         </div>
       ) : section === "feed" ? (

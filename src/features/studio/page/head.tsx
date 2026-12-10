@@ -11,6 +11,7 @@ import { usePicture } from "../pictures";
 import { siteLogo } from "../siteMark";
 import { useHeldStudio, useStudio } from "../board/store";
 import { cn } from "@/core/lib/cn";
+import { headSlotRef } from "./headSlots";
 import { AgentsKey } from "@/features/agents/AgentsLeft";
 import { CycleSwitch } from "@/features/builds/switcher/CycleSwitch";
 import { ctxProps } from "@/core/context-menu/ctx";
@@ -37,10 +38,14 @@ export function SiteHead() {
   const project = projects.find((p) => p.id === activeId) ?? null;
   const name = brief.name.trim() || project?.name?.trim() || "This site";
   return (
-    <>
+    /* 🏠 HOMEHUB2 (J's drag mode, 10 Dec): the Outside models keys before the build cycle, Focus's three keys after
+       it; with Focus's card here the build's own name gives way to it (his move 8), so nothing is said twice. */
+    <span data-site-head="" className="contents [&:has([data-focus-cycler])_[data-site-build]]:hidden">
+      <span ref={headSlotRef("before")} data-head-slot="before" className="flex shrink-0 items-center gap-1.5 empty:hidden" />
       <CycleSwitch name={name} />
+      <span ref={headSlotRef("after")} data-head-slot="after" className="flex shrink-0 items-center empty:hidden" />
       <KindHop />
-    </>
+    </span>
   );
 }
 

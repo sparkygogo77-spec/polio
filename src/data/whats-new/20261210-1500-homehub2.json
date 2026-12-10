@@ -1,0 +1,43 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T15:00:00Z",
+  "added": [
+    {
+      "words": "Focus's three keys (the piece's card, Focus on/off, Close) and the two Outside models keys (＋ Models, Nano Banana) stand in the top bar beside the build arrows, as you dragged them",
+      "where": "[data-site-head]",
+      "in": "Builder → top bar"
+    },
+    {
+      "words": "The animation map plays a creature's moves on its own model, one square per move, each from its best angle (a walk from the side, a bite low at the jaws, a swing from the front quarter); creatures with no drawn map get one under Mobs",
+      "where": "[data-animmap-moves]",
+      "in": "Home → Lantern Ring mod → Animations → animation map"
+    },
+    {
+      "words": "The camera stays locked to the model while it moves; Overhead shows every move from straight above; drag a square to turn its model, double-click to put the shot back",
+      "where": "[data-moves-views]",
+      "in": "Home → Lantern Ring mod → Animations"
+    },
+    {
+      "words": "Every move of a model on one screen, with the other models one press away and Open in the sandbox; in the sandbox ‹ › now swap between the mod's creatures",
+      "where": "[data-moves-screen]",
+      "in": "Home → Lantern Ring mod → Animations"
+    },
+    {
+      "words": "Sizing box: a hollow box round the model, in blocks, to size a new model before its animations are made; New model this size starts your prompt with it",
+      "where": "[data-size-box-toggle]",
+      "in": "Home → Lantern Ring mod → Animations"
+    },
+    {
+      "words": "A first-person animation shows a small frame from your eyes with the real arm: the world at 105°, and Quake Pro's 110° on one press",
+      "where": "[data-fp-frame]",
+      "in": "Animation map → Green ring → Charging"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The Focus row in the C-Panel (its keys moved to the top bar)",
+      "where": "[data-agents-left]",
+      "in": "C-Panel"
+    }
+  ]
+}

@@ -31,6 +31,7 @@ import { useStudio } from "@/features/studio/board/store";
 import { useInterfaceOpen } from "@/features/studio/interface/onBoard";
 import { outerOf, useFocus } from "@/features/studio/interface/focus/focus";
 import { colourOf, projectOfBuild } from "../files/data";
+import { useHeadSlot } from "@/features/studio/page/headSlots";
 import { forget, grouped, syncBuild, useOpened, type Opened } from "./opened";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
@@ -109,6 +110,9 @@ function goTo(o: Opened) {
 
 export function PanelCycler() {
   useSync();
+  /* 🏠 HOMEHUB2 (J's drag mode, 10 Dec, moves 5 and 9-11): the Focus row left the C-Panel; its three keys stand in
+     the top bar after the build cycle. With no top bar place (a phone-width bar) they stay here. */
+  const head = useHeadSlot("after");
   const iface = useInterfaceOpen();
   const activeId = useBuilds((s) => s.activeId);
   const builds = useBuilds((s) => s.projects);
@@ -256,9 +260,9 @@ export function PanelCycler() {
       }) : models.length ? null : <p className="m-0" style={{ fontSize: 11.5, color: DIM }}>Nothing brought in yet: pick a part and press ⌖.</p>}
     </div>, document.body) : null;
 
-  return (
-    <div ref={box} data-focus-cycler="" data-cpanel-cycler={model ? `model:${model.id}` : current!.build} data-on={pressOn ? "1" : "0"} data-count={ring.length} data-project={model ? "models" : projectOf(current!.build)} data-tint={tint} role="group" aria-label="Focus"
-      className="relative flex items-center" style={{ gap: 4, marginTop: 6, fontFamily: SANS }}>
+  const row = (
+    <div ref={box} data-focus-cycler="" data-focus-at={head ? "head" : "panel"} data-cpanel-cycler={model ? `model:${model.id}` : current!.build} data-on={pressOn ? "1" : "0"} data-count={ring.length} data-project={model ? "models" : projectOf(current!.build)} data-tint={tint} role="group" aria-label="Focus"
+      className="relative flex items-center" style={{ gap: 4, marginTop: head ? 0 : 6, fontFamily: SANS, ...(head ? { width: "clamp(180px, 22vw, 300px)" } : null) }}>
       {sides ? <button type="button" data-focus-turn="-1" data-model-turn={model ? "-1" : undefined} aria-label={sideWords(-1)} title={sideWords(-1)} style={side} onClick={() => turn(-1)}><ChevronLeft style={{ width: 14, height: 14 }} /></button> : null}
       <button type="button" data-cpanel-cycler-name="" aria-expanded={open} aria-haspopup="listbox" title={`${sub}: every piece and model you have open`}
         className="flex min-w-0 flex-1 items-center" style={{ gap: 6, height: 26, padding: "0 8px", borderRadius: 7, fontSize: 12, fontWeight: 800, color: "#06101a", background: tint, boxShadow: `0 0 10px ${tint}66`, border: 0 }}
@@ -275,4 +279,5 @@ export function PanelCycler() {
       {drop}
     </div>
   );
+  return head ? createPortal(row, head) : row;
 }
