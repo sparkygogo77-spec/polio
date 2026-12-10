@@ -11,7 +11,8 @@ import { TagChips } from "@/features/verdict/TagChips";
 import type { Tag } from "@/features/verdict/verdictRules";
 import { MOB_GROUPS, PALETTES, tick, type MobTag } from "./mobTags";
 import { LINE_MAX, mobCode, NAME_MAX, REFS_MAX } from "./mobBrief";
-import { coloursOf, openMobMaker, shrinkPicture, startMob, type Sent } from "./store";
+import { coloursOf, openMobMaker, shrinkPicture, startMob, useMobMaker, type Sent } from "./store";
+import { sizeWords } from "./sizeBox";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)", ACCENT = "#7dff8a";
 const SANS = "Inter, system-ui, sans-serif";
@@ -53,6 +54,8 @@ export function MobConsole({ onClose }: { /** 🧺 LEFTOVERS: in its workspace t
   const [sending, setSending] = React.useState(false);
   const [sent, setSent] = React.useState<Sent | null>(null);
   const fileIn = React.useRef<HTMLInputElement>(null);
+  /* 🏠 HOMEHUB3: the sizing box he came with (the moves screen's "New model this size"); Start hands it to Blender. */
+  const size = useMobMaker((s) => s.size);
 
   const addPictures = React.useCallback(async (files: Iterable<File>) => {
     const pics = [...files].filter((f) => f.type.startsWith("image/"));
@@ -73,7 +76,7 @@ export function MobConsole({ onClose }: { /** 🧺 LEFTOVERS: in its workspace t
   const ready = !!code && (tags.length > 0 || !!line.trim() || life.length > 0);
   const start = async () => {
     setSending(true); setSent(null);
-    setSent(await startMob({ name, line, tags, palette, colours, life, refs }));
+    setSent(await startMob({ name, line, tags, palette, colours, life, refs, ...(size ? { size } : {}) }));
     setSending(false);
   };
 
@@ -92,6 +95,12 @@ export function MobConsole({ onClose }: { /** 🧺 LEFTOVERS: in its workspace t
         <input data-mob-line="" value={line} maxLength={LINE_MAX} onChange={(e) => setLine(e.target.value)} placeholder="Anything else, in your words"
           style={{ flex: "1 1 320px", padding: "8px 10px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.35)", color: INK, font: `500 13px ${SANS}` }} />
         {code ? <span data-mob-code={code} style={{ color: DIM, font: `700 11px ${SANS}` }}>chat code {code}</span> : null}
+        {size ? (
+          <span data-mob-size={`${size.w}x${size.h}x${size.d}`} title="Your sizing box: Start writes it for Blender, so the model and its animations are made at this size" style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 6px 5px 10px", borderRadius: 999, border: `1px dashed ${ACCENT}`, color: INK, font: `700 12px ${SANS}`, whiteSpace: "nowrap" }}>
+            Size: {sizeWords(size)}{size.like ? ` · beside ${size.like}` : ""}
+            <button type="button" data-mob-size-off="" aria-label="Start without the sizing box" title="Start without the sizing box" onClick={() => useMobMaker.setState({ size: null })} style={{ width: 20, height: 20, padding: 0, borderRadius: 999, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, cursor: "pointer", font: `700 11px ${SANS}` }}>✕</button>
+          </span>
+        ) : null}
       </div>
 
       {MOB_GROUPS.map((g) => (
@@ -158,7 +167,7 @@ export function MobConsole({ onClose }: { /** 🧺 LEFTOVERS: in its workspace t
           <span data-mob-sent={sent.ok ? "ok" : "no"} style={{ color: sent.ok ? ACCENT : "#ff8a8a", font: `600 12.5px ${SANS}` }}>
             {sent.ok
               ? sent.via === "helper"
-                ? `Sent: ${sent.code}'s brief is written (handovers/${sent.brief}); the coordinator starts its modelling chat on your next message.`
+                ? `Sent: ${sent.code}'s brief is written (handovers/${sent.brief}); the coordinator starts its modelling chat on your next message.${sent.sizeLost ? " This Helper is older and left your sizing box out: double-click Update Polio Helper, then Start again." : size ? " Your sizing box went with it, for Blender." : ""}`
                 : `Sent to the coordinator as words (restart the Helper so it writes the brief and keeps your pictures); ${sent.code}'s chat starts on your next message.`
               : sent.says}
           </span>

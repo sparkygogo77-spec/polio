@@ -12,6 +12,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkStart, mobBrief, mobPressText, REF_BYTES_MAX, REFS_MAX } from "../../src/features/mobmaker/mobBrief.ts";
+import { sizeBoxJson, sizeBoxScript } from "../../src/features/mobmaker/sizeBox.ts";
 import { pressLanes } from "./lanes.ts";
 
 export const MOB_MAX_BODY = (REFS_MAX + 1) * REF_BYTES_MAX;
@@ -27,7 +28,7 @@ function writeAtomic(file: string, text: string) {
 }
 
 /** Start: brief, pictures, choices.json and the `new-mob` press. A code already used gets 2, 3 … on the end. */
-export function startMob(handovers: string, body: unknown, now = new Date()): { ok: true; code: string; brief: string; refs: string[] } | Fail {
+export function startMob(handovers: string, body: unknown, now = new Date()): { ok: true; code: string; brief: string; refs: string[]; /** 🏠 HOMEHUB3: the sizing box went to Blender's side (size-box.json, size_box.py). */ size: boolean } | Fail {
   const c = checkStart(body);
   if (!c.ok) return { ok: false, status: 400, error: c.error };
   const raw = Array.isArray((body as { refs?: unknown })?.refs) ? ((body as { refs: unknown[] }).refs) : [];
@@ -53,12 +54,14 @@ export function startMob(handovers: string, body: unknown, now = new Date()): { 
   try {
     mkdirSync(join(dir, "refs"), { recursive: true });
     pics.forEach((p, i) => { const name = `j-${i + 1}.${p.ext}`; writeFileSync(join(dir, "refs", name), p.data); refs.push(`open/${lc}/refs/${name}`); });
+    /* 🏠 HOMEHUB3: the sizing box, for Blender: the numbers and the script the brief tells the modelling chat to run. */
+    if (s.size) { writeAtomic(join(dir, "size-box.json"), sizeBoxJson(s.size, code, now)); writeAtomic(join(dir, "size_box.py"), sizeBoxScript(s.size, code)); }
     const brief = `open/${lc}-brief.md`;
     writeAtomic(join(handovers, brief), mobBrief(start, refs, now));
-    writeAtomic(join(dir, "choices.json"), JSON.stringify({ mob: code, name: s.name, startedAt: now.toISOString(), line: s.line, tags: s.tags, palette: s.palette, colours: s.colours, life: s.life, refs, picks: [] }, null, 2) + "\n");
+    writeAtomic(join(dir, "choices.json"), JSON.stringify({ mob: code, name: s.name, startedAt: now.toISOString(), line: s.line, tags: s.tags, palette: s.palette, colours: s.colours, life: s.life, ...(s.size ? { size: s.size } : {}), refs, picks: [] }, null, 2) + "\n");
     const p = pressLanes(join(handovers, "console-presses.json"), { kind: "new-mob", target: code, text: mobPressText(start), ...(s.life.length ? { tags: s.life } : {}) }, now);
     if (!p.ok) return p;
-    return { ok: true, code, brief, refs };
+    return { ok: true, code, brief, refs, size: !!s.size };
   } catch (e) { return { ok: false, status: 500, error: `couldn't write the brief: ${(e as Error).message}` }; }
 }
 

@@ -4,6 +4,7 @@
  * `handovers/open/<code>-brief.md`). Import-free apart from the tag list, so Node runs it in `tests/mobmaker.mjs`.
  */
 import { MOB_GROUPS, PALETTES, tagById } from "./mobTags.ts";
+import { checkSize, sizeLines, type SizeBox } from "./sizeBox.ts";
 
 export interface LifeTag { name: string; means: string }
 export interface MobStart {
@@ -16,6 +17,8 @@ export interface MobStart {
   colours: string[];
   /** 👍 VERDICT's saved tags J ticked (life stages …). */
   life: LifeTag[];
+  /** 🏠 HOMEHUB3: the sizing box J set in the Builder (blocks), when he came from it. */
+  size?: SizeBox | null;
 }
 
 export const NAME_MAX = 40, LINE_MAX = 2000, REFS_MAX = 8, REF_BYTES_MAX = 6 << 20;
@@ -43,8 +46,10 @@ export function checkStart(body: unknown): { ok: true; start: MobStart } | { ok:
     ? b.life.map((t) => (t ?? {}) as Record<string, unknown>).filter((t) => typeof t.name === "string" && typeof t.means === "string" && t.name.trim() && (t.name as string).length <= 40 && (t.means as string).length <= 400)
       .slice(0, 20).map((t) => ({ name: (t.name as string).trim(), means: (t.means as string).replace(/\s+/g, " ").trim() }))
     : [];
+  const size = b.size == null ? null : checkSize(b.size);
+  if (b.size != null && !size) return { ok: false, error: "the sizing box needs a width, a height and a length in blocks" };
   if (!tags.length && !line && !life.length) return { ok: false, error: "tick some tags or write a line about the mob" };
-  return { ok: true, start: { code, name, line, tags, palette, colours, life } };
+  return { ok: true, start: { code, name, line, tags, palette, colours, life, ...(size ? { size } : {}) } };
 }
 
 /** The brief a modelling chat starts from (`handovers/open/<code>-brief.md`). `refs` are the saved pictures' paths under handovers/. */
@@ -59,6 +64,7 @@ export function mobBrief(s: MobStart, refs: readonly string[] = [], at = new Dat
     `J started this mob from the 🧬 MOBMAKER console. Every tag below is a rule for the creation: do what its line says.`,
   ];
   if (s.line) out.push("", `J's words: "${s.line}"`);
+  if (s.size) out.push("", ...sizeLines(s.size, `open/${lc}`));
   for (const g of MOB_GROUPS) {
     const ticked = g.tags.filter((t) => s.tags.includes(t.id));
     if (!ticked.length) continue;

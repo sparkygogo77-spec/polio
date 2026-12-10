@@ -82,3 +82,22 @@ export const boxWords = (b: BoxSize) => `${n(b.w)} wide × ${n(b.h)} tall × ${n
 /** The line a new model's prompt starts with, so its animations are made for that size the first time. */
 export const boxPrompt = (b: BoxSize, like?: string) =>
   `Make a new model sized to fit a box ${boxWords(b)} (1 block = 1 m; feet on the floor, the long side is its length)${like ? `, judged beside ${like}` : ""}, and make its animations for that size: `;
+
+/* ---- which clip of a model a round's option or a map's step means (🏠 HOMEHUB3) ---- */
+const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+/**
+ * The clip of `names` that `wants` means, the first want first: the same name, then a name that holds it (or that it
+ * holds), then its last word that only some clips carry ("bull-run" → "rage_bull_run"; "bull" is in all of them, so it
+ * says nothing). `strict`: null when none fits (a step with no move on this model keeps its flat box); else the first clip.
+ */
+export function findClip(names: readonly string[], wants: readonly string[], strict = false): string | null {
+  const w = wants.map((x) => x.trim()).filter(Boolean);
+  for (const x of w) { const hit = names.find((n) => flat(n) === flat(x)); if (hit !== undefined) return hit; }
+  for (const x of w) { if (flat(x).length < 3) continue; const hit = names.find((n) => flat(n).includes(flat(x)) || (flat(n).length >= 3 && flat(x).includes(flat(n)))); if (hit !== undefined) return hit; }
+  for (const x of w) for (const word of words(x).reverse()) {
+    const hits = names.filter((n) => words(n).includes(word));
+    if (hits.length && (hits.length < names.length || names.length === 1)) return hits[0]!;
+  }
+  return strict ? null : names[0] ?? null;
+}
