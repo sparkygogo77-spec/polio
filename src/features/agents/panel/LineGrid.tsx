@@ -35,13 +35,31 @@ export function PlusKey({ height, open, onClick }: { height: number; open: boole
 }
 
 /** The grid: `cells` fills each named square (the message box's keys come from `LineKeys`). */
+/**
+ * 📝 NOTES (J, 10 Dec 2026: "they should fill their right hand space better than that little grid theyre making"): the
+ * squares grow with the line they sit in (up to 26 px), so a taller line has bigger keys, never a little grid in a corner.
+ */
+const GRID_CSS = "[data-line-cell]>*{width:100%!important;height:100%!important}";
+const MAX_CELL = 26;
 export function LineGrid({ height, cells }: { height: number; cells: Partial<Record<GridCell, React.ReactNode>> }) {
   const fromBox = React.useContext(LineKeys);
-  const size = cellSize(height);
+  const box = React.useRef<HTMLSpanElement>(null);
+  const [rowH, setRowH] = React.useState(height);
+  React.useLayoutEffect(() => {
+    const row = box.current?.parentElement;
+    if (!row) return;
+    const look = () => setRowH(Math.round(row.getBoundingClientRect().height) || height);
+    look();
+    const ro = new ResizeObserver(look);
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, [height]);
+  const size = Math.max(cellSize(height), Math.min(MAX_CELL, Math.floor((Math.max(height, rowH) - 6) / GRID_ROWS)));
   const all: Partial<Record<GridCell, React.ReactNode>> = { ...fromBox, ...cells };
   return (
-    <span data-line-grid={GRID.join(" ")} data-line-grid-size={size} className="shrink-0"
-      style={{ display: "grid", gridTemplateColumns: `repeat(${GRID_COLUMNS}, ${size}px)`, gridTemplateRows: `repeat(${GRID_ROWS}, ${size}px)`, gap: 2, alignContent: "center", alignSelf: "center", height, paddingRight: 6 }}>
+    <span ref={box} data-line-grid={GRID.join(" ")} data-line-grid-size={size} className="shrink-0"
+      style={{ display: "grid", gridTemplateColumns: `repeat(${GRID_COLUMNS}, ${size}px)`, gridTemplateRows: `repeat(${GRID_ROWS}, ${size}px)`, gap: 2, alignContent: "center", alignSelf: "stretch", minHeight: height, paddingRight: 6 }}>
+      <style>{GRID_CSS}</style>
       {GRID.map((cell) => (
         <span key={cell} data-line-cell={cell} style={{ width: size, height: size, display: "inline-flex", position: "relative" }}>{all[cell] ?? null}</span>
       ))}

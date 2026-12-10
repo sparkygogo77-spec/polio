@@ -12,15 +12,13 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { useLive } from "../../feed";
-import { SAID_KEY } from "../voidFeed";
-import { lineColour } from "../textPrefs";
 import { mentionAt, putMention } from "../inlineTokens";
-import { mentionOptions, type MentionOption, type SaidLike } from "./options";
+import { noteMenu, type NoteMenuOption as MentionOption } from "./options";
+import { noteInk, useStackNotes } from "@/features/markup/noteInks";
 import { changeBox, watchPromptFocus } from "./focus";
 import { keepRef } from "./refs";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
-const readSaid = (): SaidLike[] => { try { const v = JSON.parse(localStorage.getItem(SAID_KEY) ?? "[]") as unknown; return Array.isArray(v) ? (v as SaidLike[]) : []; } catch { return []; } };
 
 interface Open { box: HTMLTextAreaElement; from: number; query: string; list: MentionOption[]; at: number; rect: DOMRect }
 
@@ -39,8 +37,9 @@ export function MentionMenu() {
     const look = (box: HTMLTextAreaElement) => {
       const m = box.selectionStart === box.selectionEnd ? mentionAt(box.value, box.selectionStart ?? 0) : null;
       if (!m) { if (openRef.current) setOpen(null); return; }
-      const chats = useLive.getState().lanes.feed?.coordinators.flatMap((c) => c.chats) ?? [];
-      const list = mentionOptions(readSaid(), chats, m.query);
+      /* 📝 NOTES: the A-Z notes standing in the stack, then the open questions, newest as 1. */
+      const questions = useLive.getState().lanes.feed?.questions ?? [];
+      const list = noteMenu(useStackNotes.getState().list, questions, m.query);
       const was = openRef.current;
       setOpen({ box, from: m.from, query: m.query, list, at: was && was.box === box && was.from === m.from ? Math.min(was.at, Math.max(0, list.length - 1)) : 0, rect: box.getBoundingClientRect() });
     };
@@ -83,17 +82,17 @@ export function MentionMenu() {
   const left = Math.max(6, Math.min(rect.left, window.innerWidth - width - 6));
   const bottom = Math.max(6, window.innerHeight - rect.top + 4);
   return createPortal(
-    <div data-noteat-menu={list.length} role="listbox" aria-label="Notes and status lines to put in the words"
+    <div data-noteat-menu={list.length} role="listbox" aria-label="Your A-Z notes and the open questions to put in the words"
       style={{ position: "fixed", left, bottom, width, zIndex: 2147483000, maxHeight: 280, overflowY: "auto", padding: 4, borderRadius: 8, background: "rgba(8,6,16,.97)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 6px 24px rgba(0,0,0,.6)", font: `12px/1.3 ${mono}`, color: "#f6f1ff" }}>
       {list.length ? list.map((o, i) => (
         <div key={o.token} role="option" aria-selected={i === open.at} data-noteat-option={o.token} title={o.words}
           onPointerDown={(e) => { e.preventDefault(); pick(open, o); }}
           onPointerEnter={() => setOpen({ ...open, at: i })}
           style={{ display: "flex", alignItems: "center", gap: 7, padding: "4px 6px", borderRadius: 6, cursor: "pointer", background: i === open.at ? "rgba(255,255,255,.12)" : "transparent" }}>
-          <span style={{ flex: "none", minWidth: 26, padding: "1px 5px", borderRadius: 4, textAlign: "center", fontSize: 10.5, fontWeight: 900, color: "#04121c", background: o.kind === "note" ? lineColour(o.n - 1) : "#e8edf5" }}>{o.label}</span>
-          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: o.kind === "note" ? lineColour(o.n - 1) : "#c9d4e4" }}>{o.words}</span>
+          <span style={{ flex: "none", minWidth: 26, padding: "1px 5px", borderRadius: 4, textAlign: "center", fontSize: 10.5, fontWeight: 900, color: "#04121c", background: o.kind === "note" ? noteInk(o.n) : "#ffd0d0" }}>{o.kind === "question" ? `? ${o.label}` : o.label}</span>
+          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: o.kind === "note" ? noteInk(o.n) : "#c9d4e4" }}>{o.words}</span>
         </div>
-      )) : <div data-noteat-none="" style={{ padding: "4px 6px", color: "#9aa6b8" }}>No note or status line matches “{open.query}”.</div>}
+      )) : <div data-noteat-none="" style={{ padding: "4px 6px", color: "#9aa6b8" }}>{useStackNotes.getState().list.length ? `No note or question matches “${open.query}”.` : "No notes above the line yet: each line you write with Shift+Enter is one (A, B, C …)."}</div>}
     </div>,
     document.body,
   );

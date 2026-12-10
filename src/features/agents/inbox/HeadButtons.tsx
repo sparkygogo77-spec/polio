@@ -12,12 +12,12 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { RotateCcw, X } from "lucide-react";
-import { FilesIcon, ICON_COLOUR, PicturesIcon, QuestionsIcon } from "../icons";
+import { FilesIcon, ICON_COLOUR, QuestionsIcon } from "../icons";
 import { toggleFiles, useFiles } from "../coordpanel/files/store";
 import { plainRefusal, rehashOf, rehashWords } from "./rehash";
 import { STATE_COLOUR, type LaneChat, type LanesFeed } from "../lanes";
 import { InboxPage, InboxTabs, QG_TABS } from "./InboxShelf";
-import { picturesOf, questionsWaiting } from "./inbox";
+import { questionsWaiting } from "./inbox";
 import { closeInbox, pressShelf, useInbox } from "./store";
 import { LibraryIcon, LibraryView } from "@/features/modlib/LibraryView";
 import { SkillTreeButton } from "../skilltree/SkillTreeButton";
@@ -37,7 +37,6 @@ export function HeadButtons({ areas, feed, tone, now = Date.now(), send }: { are
   /* 🧩 SETPICK 2: the open picture rounds count with the written questions. */
   /* 🔠 QBOARD (J, 1 Dec): ? is the written questions only; the rounds (pictures, models) are behind the cube. */
   const asks = questionsWaiting(feed);
-  const pics = React.useMemo(() => picturesOf(feed, inbox).length, [feed, inbox]);
   const qgOn = !!open && QG_TABS.includes(open);
   return (
     <span data-manager-builds={areas.length} data-head-buttons="" className="inline-flex shrink-0 flex-wrap items-center" style={{ gap: 5 }}>
@@ -50,10 +49,7 @@ export function HeadButtons({ areas, feed, tone, now = Date.now(), send }: { are
         <QuestionsIcon size={22} />
         {asks ? <Count n={asks} colour={ICON_COLOUR.questions} kind="questions" /> : null}
       </button>
-      <button type="button" data-icon-host="" data-head-open="pictures" data-count={pics} aria-pressed={open === "pictures"} aria-label={`Pictures: ${pics}`} title={`Pictures each chat sent: ${pics}`} style={keyStyle(open === "pictures", tone)} onClick={() => pressShelf("pictures")}>
-        <PicturesIcon size={22} />
-        {pics ? <Count n={pics} colour={ICON_COLOUR.pictures} kind="pictures" /> : null}
-      </button>
+      {/* 📝 NOTES (J, 10 Dec, drag mode 12: Remove "Pictures: 669"): the Pictures key is gone from the head. */}
       {/* 🗂 MODLIB (J, 28 Nov): the model folders laid out, searchable and sorted, with the project's repo, in the space right of the panel. */}
       <button type="button" data-icon-host="" data-head-open="library" aria-pressed={open === "library"} aria-label="Library: your model folders, searchable, with each project's repo" title="Library: model folders, search, old takes, the mod's repo" style={keyStyle(open === "library", tone)} onClick={() => pressShelf("library")}>
         <LibraryIcon size={22} />

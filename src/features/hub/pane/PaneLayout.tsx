@@ -110,8 +110,8 @@ function Rail({ c }: { c: PaneCtx }) {
       <div data-pane-rail="" className="flex flex-col gap-1" style={{ flex: "none", position: "sticky", top: 0 }}>
         {shown.map((s) => (
           <button type="button" key={s.id} data-pane-rail-button={s.id} aria-pressed={cur === s.id} title={s.title} aria-label={s.title} onClick={() => pick(s.id)}
-            className="tactile grid place-items-center rounded-md" style={{ width: 30, height: 30, color: cur === s.id ? "#04121c" : INK, background: cur === s.id ? "#7fd4ff" : "rgba(255,255,255,.06)", border: `1px solid ${cur === s.id ? "#7fd4ff" : EDGE}` }}>
-            <s.icon className="size-4" />
+            className="tactile grid place-items-center" style={{ width: 30, height: 30, ...markStyle(s.id, cur === s.id, groupOf(s.id)) }}>
+            <PanelMark id={s.id} Icon={s.icon} />
           </button>
         ))}
       </div>
@@ -135,6 +135,36 @@ function Rail({ c }: { c: PaneCtx }) {
  */
 const GROUPS: string[][] = [["models", "creature", "take", "mind"], ["behaviour", "senses", "sight", "fights"], ["world", "place", "minimap"]];
 const groupOf = (id: string) => { const i = GROUPS.findIndex((g) => g.includes(id)); return i < 0 ? GROUPS.length : i; };
+
+/**
+ * 🗳 ROUNDTIDY2 (J, 10 Dec: "lets give these the better emojis too or icons, i just mean colored and different art types of
+ * icons and button types"): each panel's icon is a coloured emoji on its own tint, and each group has its own button
+ * shape (models and creature: rounded squares; behaviour: circles; world: cut corners; the big tools: tall pills).
+ * A panel with no emoji here keeps its line icon, in its tint.
+ */
+const PANEL_MARK: Record<string, { emoji: string; tint: string }> = {
+  models: { emoji: "🧊", tint: "#5ec8ff" }, creature: { emoji: "🐾", tint: "#ffb347" }, take: { emoji: "💬", tint: "#ff6fd8" }, mind: { emoji: "🧠", tint: "#ff8fb1" },
+  behaviour: { emoji: "🎬", tint: "#b98cff" }, senses: { emoji: "👂", tint: "#ffd166" }, sight: { emoji: "👁️", tint: "#7fe0c2" }, fights: { emoji: "⚔️", tint: "#ff5a5a" },
+  world: { emoji: "🌍", tint: "#4fd67a" }, place: { emoji: "🗺️", tint: "#e9c46a" }, minimap: { emoji: "👑", tint: "#ffcf3f" },
+  bull: { emoji: "🐂", tint: "#ff3b3b" }, animmap: { emoji: "🕸️", tint: "#9fa8ff" },
+};
+const SHAPE: React.CSSProperties[] = [
+  { borderRadius: 8 },
+  { borderRadius: 999 },
+  { borderRadius: 3, clipPath: "polygon(22% 0, 78% 0, 100% 22%, 100% 78%, 78% 100%, 22% 100%, 0 78%, 0 22%)" },
+  { borderRadius: 999, height: 38 },
+];
+const EMOJI_FONT = "'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif";
+/** A panel's button look: its tint (bright and filled when open), its group's shape. */
+function markStyle(id: string, on: boolean, group: number): React.CSSProperties {
+  const t = PANEL_MARK[id]?.tint ?? "#7fd4ff";
+  return { ...SHAPE[Math.min(group, SHAPE.length - 1)], color: on ? "#04121c" : t, background: on ? `linear-gradient(160deg, ${t}, ${t}bb)` : `radial-gradient(circle at 35% 30%, ${t}44, rgba(10,8,26,0.9) 72%)`, border: `1px solid ${on ? t : `${t}88`}`, boxShadow: on ? `0 0 10px ${t}99` : `0 0 6px ${t}33` };
+}
+function PanelMark({ id, Icon, size = 16 }: { id: string; Icon?: React.ComponentType<{ className?: string }>; size?: number }) {
+  const m = PANEL_MARK[id];
+  if (m) return <span aria-hidden data-panel-emoji={id} style={{ fontFamily: EMOJI_FONT, fontSize: size, lineHeight: 1, filter: "drop-shadow(0 1px 1px rgba(0,0,0,.5))" }}>{m.emoji}</span>;
+  return Icon ? <Icon className="size-4" /> : null;
+}
 /** The big tools: they pull over the sandbox's left side (one at a time) instead of standing in the column. */
 export const WIDE_TOOLS: { id: Wide; title: string; mark: React.ReactNode }[] = [
   { id: "bull", title: "Rage Bull lab: every number that drives the bull, its run and its ram", mark: <span aria-hidden style={{ fontSize: 15, lineHeight: 1 }}>🐂</span> },
@@ -158,7 +188,7 @@ export function PanelIcons({ c }: { c: PaneCtx }) {
   const ref = React.useRef<HTMLDivElement>(null);
   const room = useBarRoom(ref);
   const list = panelList(c);
-  const btn = (on: boolean): React.CSSProperties => ({ width: 32, height: 32, color: on ? "#04121c" : INK, background: on ? "#7fd4ff" : "rgba(10,8,26,0.86)", border: `1px solid ${on ? "#7fd4ff" : EDGE}` });
+  const btn = (on: boolean, id: string, group: number): React.CSSProperties => ({ width: 32, height: 32, ...markStyle(id, on, group) });
   let last = -1;
   return (
     <div ref={ref} data-sandbox-panels="" className="absolute flex flex-col flex-wrap gap-1" style={{ left: 8, top: 44, zIndex: 4, maxHeight: `calc(100% - ${44 + room}px)`, alignContent: "flex-start" }}
@@ -168,8 +198,8 @@ export function PanelIcons({ c }: { c: PaneCtx }) {
         const on = open.includes(s.id);
         return (
           <button type="button" key={s.id} data-sandbox-panel-icon={s.id} aria-pressed={on} title={`${s.title}${on ? " (open: press to shut)" : ""}`} aria-label={s.title} onClick={() => flip(s.id)}
-            className="tactile grid place-items-center rounded-md" style={{ ...btn(on), marginTop: gap ? 6 : 0 }}>
-            <s.icon className="size-4" />
+            className="tactile grid place-items-center" style={{ ...btn(on, s.id, g), marginTop: gap ? 6 : 0 }}>
+            <PanelMark id={s.id} Icon={s.icon} />
           </button>
         );
       })}
@@ -177,8 +207,8 @@ export function PanelIcons({ c }: { c: PaneCtx }) {
         const on = wide === w.id;
         return (
           <button type="button" key={w.id} data-sandbox-panel-icon={w.id} data-wide="" aria-pressed={on} title={w.title} aria-label={w.title} onClick={() => setWide(on ? null : w.id)}
-            className="tactile grid place-items-center rounded-md" style={{ ...btn(on), marginTop: i === 0 ? 6 : 0, borderColor: on ? "#7fd4ff" : w.id === "bull" ? "rgba(255,59,59,.6)" : EDGE }}>
-            {w.mark}
+            className="tactile grid place-items-center" style={{ ...btn(on, w.id, 3), marginTop: i === 0 ? 6 : 0 }}>
+            {PANEL_MARK[w.id] ? <PanelMark id={w.id} /> : w.mark}
           </button>
         );
       })}

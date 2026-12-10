@@ -1,0 +1,66 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T09:00:00Z",
+  "added": [
+    {
+      "words": "🗳 Only one chat's question list is open at a time: opening one closes the one that was open",
+      "explain": "Every pane starts with its list closed; press the pink '… questions for you' bar to open it.",
+      "where": "[data-pane-asks-bar]",
+      "in": "C-Panel → a chat pane"
+    },
+    {
+      "words": "Animation options are a square of the model itself, at its best angle and light; point at it and it plays the animation",
+      "explain": "The motion's coloured emote now sits where the little letter was (the letter is on its corner). While you point at the square, a bigger model you can drag round shows in place of the words; press the square to keep it, then press the line under it to judge or say something.",
+      "where": "[data-qbox-model]",
+      "in": "C-Panel → an animations question"
+    },
+    {
+      "words": "An option you have not ticked glows red when you point at it, and its tick box only shows then",
+      "explain": "Spawn and 🧊 also show only on the option you point at, so the list stays clean.",
+      "where": "[data-qbox-option]",
+      "in": "C-Panel → a question box"
+    },
+    {
+      "words": "Pick no longer sends a round straight away: it goes on your answer line, and Send sends it",
+      "explain": "In a pane, a question with one option never sends by itself; with every option marked it waits 3 s and shows Wait.",
+      "where": "[data-swap-answer]",
+      "in": "Workspace → a round, one at a time"
+    },
+    {
+      "words": "In the one-at-a-time view, an option with a model shows the model turning and playing its clip (drag to turn it), not a strip of stills",
+      "explain": "Only the option on show draws its model, so the others never break.",
+      "where": "[data-swap-model-view]",
+      "in": "Workspace → a round, one at a time"
+    },
+    {
+      "words": "Gone: 'Sent today' and the take-back button under the verdict buttons, and 'done · asks' on a chat's question head",
+      "explain": "A new press on Pick, Bad attempt or Try again changes your mark.",
+      "where": "[data-verdict]",
+      "in": "C-Panel and Workspace → verdict buttons"
+    },
+    {
+      "words": "The tokens card (and the other hover cards on a pane's line) only shows while you point at it",
+      "explain": "It used to pop up by itself when the window got focus back, for example after a screen capture.",
+      "where": "[data-info=\"tokens\"]",
+      "in": "C-Panel → a chat pane's info line"
+    },
+    {
+      "words": "A chat the feed lists twice shows as one pane; pointing at it no longer opens a copy",
+      "explain": "The newest row of that chat is the one shown.",
+      "where": "[data-manager-pane]",
+      "in": "C-Panel"
+    },
+    {
+      "words": "The sandbox's panel icons are coloured emojis now, each group with its own button shape",
+      "explain": "Models and creature: rounded squares; behaviour: circles; world: cut corners; the big tools: tall pills.",
+      "where": "[data-sandbox-panel-icon]",
+      "in": "Sandbox → top left icons"
+    },
+    {
+      "words": "Said lines sit on the pink you picked for them",
+      "explain": "Your recolour from 03:35 (oklch 0.86 0.32 360), with a thin dark edge round the words so they stay readable.",
+      "where": "[data-one-line=\"message\"]",
+      "in": "C-Panel → a chat pane's lines"
+    }
+  ]
+}

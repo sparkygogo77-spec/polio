@@ -16,7 +16,8 @@ import { Send, Undo2, X } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { ownWords, STOPS } from "./correction";
-import { INKS, type Mark3d } from "./session";
+import type { Mark3d } from "./session";
+import { letterOf, setNoteInk, useInk, useNoteBase } from "../noteInks";
 import { keepKeys, ModelLines } from "./ModelLines";
 import { ModelCube } from "./ModelCube";
 import { markPictures } from "./markPictures";
@@ -66,7 +67,9 @@ function Tools({ session }: { session: Mark3d }) {
   const n = session.current;
   const waiting = session.noteNext;
   const c = !waiting && n !== null ? session.get(n) : undefined;
-  const ink = waiting ? session.nextColour() : c ? INKS[(c.n - 1) % INKS.length]! : "#9aa6b8";
+  useInk();
+  const base = useNoteBase((s) => s.marks);
+  const ink = waiting ? session.nextColour() : c ? session.inkOf(c.n) : "#9aa6b8";
   const [typing, setTyping] = React.useState(false);
   const box = React.useRef<HTMLInputElement>(null);
   const live = waiting || !!c;
@@ -88,14 +91,21 @@ function Tools({ session }: { session: Mark3d }) {
         style={{ height: 26, color: live ? ink : "#fff", caretColor: ink, border: `1px solid ${live ? `${ink}aa` : "rgba(255,255,255,.2)"}`, boxShadow: live ? `0 0 8px ${ink}66, inset 0 0 6px ${ink}22` : undefined, textShadow: live ? `0 0 6px ${ink}55` : undefined }} />
       {mp.row}
       {typing ? <NoteStack session={session} from={box.current} /> : null}
-      {c ? (
-        <label data-mark3d-colour={c.colour ?? ""} title={c.colour ? `Colour ${c.colour} (double-click to clear)` : "Pick a colour for the marked part"} onDoubleClick={() => session.setColour(c.n, undefined)}
-          className="tactile relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md"
-          style={{ background: c.colour ?? "conic-gradient(#ff4d4d, #ffd23f, #3ddc6a, #3fb6ff, #c38bff, #ff4d4d)", border: "1px solid rgba(255,255,255,.35)" }}>
-          <input type="color" data-mark3d-colour-input="" aria-label="Colour for the marked part" value={c.colour ?? "#ff3b3b"} onChange={(e) => session.setColour(c.n, e.target.value)} {...keepKeys}
-            className="absolute inset-0 size-full cursor-pointer opacity-0" />
-        </label>
-      ) : null}
+      {/* 📝 NOTES (J, 10 Dec: "let me change the note font colors … this spectrum color thing doesnt do nothing"): the
+          spectrum is the note's own colour now: a pick changes this letter's colour everywhere (words, stroke, stack). */}
+      {live ? (() => {
+        const n = c ? c.n : session.upcoming;
+        const l = letterOf(base + n - 1);
+        return (
+          <label data-mark3d-colour={l} data-mark3d-ink={ink} title={`Note ${l}'s colour: pick another (kept for every note ${l})`}
+            className="tactile relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md"
+            style={{ background: `conic-gradient(${ink} 0 25%, #ff4d4d 25%, #ffd23f, #3ddc6a, #3fb6ff, #c38bff, #ff4d4d)`, border: `1px solid ${ink}`, color: "#04121c", font: "900 10px/1 ui-monospace, Menlo, Consolas, monospace" }}>
+            <span aria-hidden style={{ position: "relative", padding: "1px 2px", borderRadius: 3, background: ink }}>{l}</span>
+            <input type="color" data-mark3d-colour-input="" aria-label={`Colour of note ${l}`} value={ink} onChange={(e) => { setNoteInk(base + n - 1, e.target.value); session.recolour(); }} {...keepKeys}
+              className="absolute inset-0 size-full cursor-pointer opacity-0" />
+          </label>
+        );
+      })() : null}
     </>
   );
 }
@@ -110,7 +120,8 @@ function NoteStack({ session, from }: { session: Mark3d; from: HTMLElement | nul
   const [at, setAt] = React.useState<DOMRect | null>(null);
   React.useLayoutEffect(() => { if (from) setAt(from.getBoundingClientRect()); }, [from, session.corrections.length]);
   if (!at || typeof document === "undefined") return null;
-  const notes = session.corrections.map((c) => ({ n: c.n, ink: INKS[(c.n - 1) % INKS.length]!, words: ownWords(c), on: !session.noteNext && c.n === session.current }));
+  const base = useNoteBase((s) => s.marks);
+  const notes = session.corrections.map((c) => ({ n: c.n, ink: session.inkOf(c.n), words: ownWords(c), on: !session.noteNext && c.n === session.current }));
   if (session.noteNext) notes.push({ n: notes.length ? notes[notes.length - 1]!.n + 1 : 1, ink: session.nextColour(), words: session.pendingWords, on: true });
   if (!notes.length) return null;
   return createPortal(
@@ -118,7 +129,7 @@ function NoteStack({ session, from }: { session: Mark3d; from: HTMLElement | nul
       style={{ position: "fixed", left: at.left, bottom: window.innerHeight - at.top + 4, width: Math.max(at.width, 260), maxHeight: Math.max(120, at.top - 16), overflowY: "auto", zIndex: 95, listStyle: "none", margin: 0, padding: "8px 10px", display: "flex", flexDirection: "column", gap: 3, borderRadius: 10, background: "rgba(10,6,20,.94)", border: "1px solid rgba(190,200,255,.28)", boxShadow: "0 -8px 24px rgba(0,0,0,.45)", fontFamily: "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace", fontSize: 12.5, lineHeight: 1.4, pointerEvents: "none" }}>
       {notes.map((x) => (
         <li key={x.n} data-mark3d-note={x.n} data-mark3d-note-ink={x.ink} style={{ display: "flex", gap: 6, color: x.ink, textShadow: `0 0 6px ${x.ink}55`, opacity: x.on ? 1 : 0.78 }}>
-          <b style={{ flex: "none", minWidth: 14, textAlign: "right", fontWeight: 900 }}>{x.n}</b>
+          <b data-mark3d-note-letter={letterOf(base + x.n - 1)} style={{ flex: "none", minWidth: 14, textAlign: "right", fontWeight: 900 }}>{letterOf(base + x.n - 1)}</b>
           <span style={{ minWidth: 0, whiteSpace: "pre-wrap", wordBreak: "break-word", fontWeight: x.on ? 700 : 500 }}>{x.words || (x.on ? "…" : "(no words yet)")}</span>
         </li>
       ))}

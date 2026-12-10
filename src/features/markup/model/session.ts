@@ -17,6 +17,7 @@ import { quadBuilt, Surface, type SurfaceHit } from "./surface";
 import { disposeInk, inkObject, setInkOpacity } from "./ink";
 import { joinLines } from "./lines";
 import { registerCanvasReader } from "../canvasShots";
+import { noteInk, useNoteBase } from "../noteInks";
 import {
   autoSentence, directionWords, gaps, leadingZones, MAX_FACES, meter, round3, sentence, stopName, stopsOf, whereWords, zoneOf, ZONES,
   ADHERE, type Adhere, type Amount, type Anchor, type Camera, type Correction, type FaceHit, type Meter, type Shape, type Stop, type Stroke, type Toward, type V3, type Verb,
@@ -547,8 +548,20 @@ export class Mark3d {
     return { kind: "direction", vector: round3([v[0] / len, v[1] / len, v[2] / len], 3), words: directionWords(v) };
   }
 
+  /** 📝 NOTES (J, 10 Dec: "every time i prompt in the markup its red text … a coordinated color for each"): a model note
+   *  wears its letter's colour, the letters running on after the Builder's marks (noteInks), not a red 1 every time. */
+  inkOf(n: number) {
+    return noteInk(useNoteBase.getState().marks + n - 1);
+  }
   private colourOf(n: number) {
-    return INKS[(n - 1) % INKS.length]!;
+    return this.inkOf(n);
+  }
+  /** 📝 NOTES: the number the next note will have (its letter follows from it). */
+  get upcoming() { return this.nextN; }
+  /** 📝 NOTES: every stroke drawn again in its note's colour now (after J changed a letter's colour). */
+  recolour() {
+    for (const c of this.corrections) for (const s of c.strokes) { const at = this.inked.get(s.id); if (at) this.place(s, c.n, at); }
+    this.changed();
   }
 
   /** Draws a stroke the way it adheres (its place for that mode, or the arrow's own points). */
@@ -979,7 +992,7 @@ export class Mark3d {
         sentence: sentence(c), made: autoSentence(c), edited: !!c.sentence, gaps: gaps(c),
         /* ✏️ MARKBOX: where and from which angle as data (J's box holds only his words); joined lines, stretch and colour as proposals. */
         where: c.strokes[0] ? whereWords(c.strokes[0]) : null, parts: [...new Set(c.strokes.flatMap((s) => s.parts))], angle: c.strokes[0]?.camera.stop ?? null,
-        joined: c.joined ?? null, stretch: c.stretch ?? null, colour: c.colour ?? null, ink: INKS[(c.n - 1) % INKS.length],
+        joined: c.joined ?? null, stretch: c.stretch ?? null, colour: c.colour ?? null, ink: this.inkOf(c.n),
         camera: c.strokes[0]!.camera, strokes: c.strokes, picture, views,
         /* 🖼 PROMPTPICS3: J's own pictures on this mark, in the order their `[pic N]` were added. */
         ...(c.pics?.length ? { pictures: c.pics.map((p) => ({ mime: p.mime, data: p.data, tag: p.tag })) } : {}),
