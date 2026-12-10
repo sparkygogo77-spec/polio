@@ -49,6 +49,44 @@ export function allOptions(said: readonly SaidLike[], chats: readonly ChatLike[]
 }
 
 /**
+ * 📝 NOTES (J, 10 Dec 2026: "change what @ in the terminal brings up, it should be able to mention the a-z notes, maybe
+ * questions are sorted by most recent 1 2 3"; "i made a note … i also get a list of every chat and every single note
+ * because theres 60 and i just typed a random letter … I cant @ the chat i need my notes to be A-z and color matched"):
+ * `@` offers the notes standing in the stack now, by letter (A first), then the open questions, newest as 1. A letter
+ * after `@` picks that note (`@c` → C) and digits that question (`@2`); other words search both. No chats, no old lines.
+ */
+export interface StackLike { i: number; words: string }
+export interface QuestionLike { id: string; question?: string; about?: string; askedAt?: string; asked?: string; answer?: string; closed?: boolean }
+export interface NoteMenuOption {
+  kind: "note" | "question";
+  /** `[note 3]` (note C: its place + 1) or `[question 2]`. */
+  token: string;
+  /** The note's place (0 = A), or the question's number (1 = newest). */
+  n: number;
+  label: string;
+  words: string;
+}
+const letterAt = (i: number) => { let s = "", k = Math.max(0, Math.floor(i)) + 1; while (k > 0) { k -= 1; s = String.fromCharCode(65 + (k % 26)) + s; k = Math.floor(k / 26); } return s; };
+
+export function noteMenu(stack: readonly StackLike[], questions: readonly QuestionLike[], query: string, max = 12): NoteMenuOption[] {
+  const notes: NoteMenuOption[] = [...stack].sort((a, b) => a.i - b.i).map((s) => ({ kind: "note", token: `[note ${s.i + 1}]`, n: s.i, label: letterAt(s.i), words: clip(oneLine(s.words)) || "(no words yet)" }));
+  const open = questions.filter((q) => q && !String(q.answer ?? "").trim() && !q.closed)
+    .map((q) => ({ q, t: Date.parse(q.askedAt || q.asked || "") || 0 }))
+    .sort((a, b) => b.t - a.t)
+    .map(({ q }, k): NoteMenuOption => ({ kind: "question", token: `[question ${k + 1}]`, n: k + 1, label: String(k + 1), words: clip(oneLine(q.question || q.about || q.id)) }));
+  const all = [...notes, ...open];
+  const q = String(query ?? "").trim().toLowerCase();
+  if (!q) return all.slice(0, max);
+  if (/^\d+$/.test(q)) return open.filter((o) => String(o.n).startsWith(q)).slice(0, max);
+  if (/^[a-z]{1,2}$/.test(q)) {
+    const exact = notes.filter((o) => o.label.toLowerCase() === q);
+    const words = all.filter((o) => !exact.includes(o) && o.words.toLowerCase().includes(q));
+    return [...exact, ...(exact.length ? [] : words)].slice(0, max);
+  }
+  return all.filter((o) => o.words.toLowerCase().includes(q)).slice(0, max);
+}
+
+/**
  * What `@query` keeps: digits pick notes by number ("1" finds 1, 12, 17…); letters find a chat's code word, then any
  * note or line holding the words. "note" or "line" alone lists only that kind. At most `max`, notes first.
  */

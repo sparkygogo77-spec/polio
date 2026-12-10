@@ -12,7 +12,7 @@
 import * as React from "react";
 import { ModelCube } from "./ModelCube";
 import { ownWords, sentence } from "./correction";
-import { INKS, type Mark3d } from "./session";
+import type { Mark3d } from "./session";
 import { markPictures } from "./markPictures";
 import { liveSessions, linesVersion, subscribeLines } from "./lines";
 
@@ -33,7 +33,7 @@ export function useLiveSessions(): Mark3d[] {
 export function MarkLine({ session, n, many, onEnter }: { session: Mark3d; n: number; many?: boolean; onEnter?: () => void }) {
   const c = session.get(n);
   if (!c) return null;
-  const ink = INKS[(c.n - 1) % INKS.length]!;
+  const ink = session.inkOf(c.n);
   const on = session.current === c.n;
   const model = session.model?.name?.replace(/\.(glb|gltf|blend)$/i, "") ?? "model";
   const mp = markPictures(session, c);
