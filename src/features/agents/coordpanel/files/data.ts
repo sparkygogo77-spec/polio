@@ -36,24 +36,45 @@ export const usePreviewsOld = create<{ old: boolean }>()(() => ({ old: false }))
 export const useModelList = create<Read>()(() => ({ list: null, state: "idle", at: 0 }));
 
 /** `refresh`: 📦 GITSHELF, the Helper brings the GitHub shelf up to date first (Refresh in the Models list). */
+/* ♊ NEONFIX: a Helper that takes the request and never answers no longer leaves the panel on "reading" for good:
+   every read gives up after this long (a refresh pulls the GitHub shelf first, so it gets longer), and a forced
+   read (Refresh) stops the one in flight and starts over. Only the newest read writes the state. */
+export const MODELS_READ_MS = 20_000, MODELS_REFRESH_MS = 90_000, HEALTH_READ_MS = 5_000;
+let reading: AbortController | null = null;
+
 export async function readModelList(force = false, refresh = false): Promise<void> {
   const s = useModelList.getState();
-  if (s.state === "reading" || (!force && s.state === "ok" && Date.now() - s.at < 30_000)) return;
+  if (!force && (s.state === "reading" || (s.state === "ok" && Date.now() - s.at < 30_000))) return;
+  reading?.abort();
+  const mine = (reading = new AbortController());
+  const newest = () => reading === mine;
+  const giveUp = setTimeout(() => mine.abort(), refresh ? MODELS_REFRESH_MS : MODELS_READ_MS);
   useModelList.setState({ state: "reading" });
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/projects/models${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
+    const r = await fetch(`${HELPER_ORIGIN}/projects/models${refresh ? "?refresh=1" : ""}`, { cache: "no-store", signal: mine.signal });
+    if (!newest()) return;
     if (r.status === 403 || r.status === 404) {
       /* The Helper is there (it answered) but does not know the route: an older one. */
       useModelList.setState({ state: "old", at: Date.now() });
       return;
     }
     if (!r.ok) throw new Error(String(r.status));
-    useModelList.setState({ list: (await r.json()) as ModelList, state: "ok", at: Date.now() });
+    const list = (await r.json()) as ModelList;
+    if (!newest()) return;
+    useModelList.setState({ list, state: "ok", at: Date.now() });
     usePreviewsOld.setState({ old: false }); /* read again (after an update): the pictures are asked for again */
   } catch {
+    if (!newest()) return;
     /* An older Helper refuses the route without the header the page needs, so it reads as a failure: /health says whether one is there. */
-    const there = await fetch(`${HELPER_ORIGIN}/health`, { cache: "no-store" }).then((h) => h.ok, () => false);
+    const health = new AbortController();
+    const healthGiveUp = setTimeout(() => health.abort(), HEALTH_READ_MS);
+    const there = await fetch(`${HELPER_ORIGIN}/health`, { cache: "no-store", signal: health.signal }).then((h) => h.ok, () => false);
+    clearTimeout(healthGiveUp);
+    if (!newest()) return;
     useModelList.setState({ state: there ? "old" : "off", at: Date.now() });
+  } finally {
+    clearTimeout(giveUp);
+    if (newest()) reading = null;
   }
 }
 
@@ -67,6 +88,9 @@ export function useModelFolders(on: boolean) {
  * it (202) it asks again every few seconds; with none, the cube stands in. A fetch, never a plain <img src>: an image
  * request carries no Origin and the Helper refuses any request without one.
  */
+/** How many times a picture still being drawn (202) is asked for again, and how long before ask `n` (0 first): 3 s, growing by half, 30 s at most (about 7 minutes in all). */
+export const PREVIEW_TRIES = 20;
+export const previewWait = (n: number): number => Math.min(30_000, Math.round(3000 * 1.5 ** Math.max(0, n)));
 export function usePreview(url: string) {
   const box = React.useRef<HTMLDivElement>(null);
   const [src, setSrc] = React.useState<string | null>(null);
@@ -80,24 +104,32 @@ export function usePreview(url: string) {
   }, [seen]);
   React.useEffect(() => {
     if (!seen || usePreviewsOld.getState().old) return;
-    let gone = false, t = 0, made: string | null = null;
+    /* ♊ NEONFIX: a tile that goes (or whose model changes) while its picture is on the way stops the request and
+       makes no blob URL nobody would free; and a picture Blender never finishes is asked for a bounded number of
+       times, each wait longer than the last (`previewWait`), not every 3 s for as long as the tile lives. */
+    let gone = false, t = 0, made: string | null = null, tries = 0;
+    const stop = new AbortController();
     const ask = async () => {
       try {
-        const r = await fetch(url, { cache: "no-store" });
+        const r = await fetch(url, { cache: "no-store", signal: stop.signal });
         if (gone) return;
-        if (r.status === 202) { t = window.setTimeout(ask, 3000); return; }
+        if (r.status === 202) { if (tries < PREVIEW_TRIES) t = window.setTimeout(ask, previewWait(tries++)); return; }
         /* An older Helper: a 403 that reaches the page, or (below) one that does not. */
         if (r.status === 403) { usePreviewsOld.setState({ old: true }); return; }
         if (!r.ok) return;
-        made = URL.createObjectURL(await r.blob());
-        if (!gone) setSrc(made);
+        const blob = await r.blob();
+        if (gone) return;
+        made = URL.createObjectURL(blob);
+        setSrc(made);
       } catch {
+        /* Stopped by this tile going: not the Helper's doing. */
+        if (gone) return;
         /* A Helper from before pictures refuses the route without the header the page needs: say it once, ask no more. */
         usePreviewsOld.setState({ old: true });
       }
     };
     void ask();
-    return () => { gone = true; window.clearTimeout(t); if (made) URL.revokeObjectURL(made); };
+    return () => { gone = true; stop.abort(); window.clearTimeout(t); if (made) URL.revokeObjectURL(made); };
   }, [seen, url]);
   return { box, src };
 }

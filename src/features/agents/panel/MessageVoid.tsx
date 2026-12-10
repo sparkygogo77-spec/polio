@@ -49,6 +49,7 @@ import { BigPicture, LinePicture } from "./LinePicture";
 import { lineColours } from "./textPrefs";
 import { answerWithPictures, expandRefs, healTokens, insertAt, lineOfTag, partsOf, picTags, picToken, retag, setIterations, tokensIn } from "./inlineTokens";
 import { ResearchKey } from "./mention/ResearchKey";
+import { GeminiKey } from "./mention/GeminiKey";
 import { TokenChip, isRefToken } from "./mention/TokenChip";
 import "./mention/refs";
 import { questionContext, useShownOption } from "../shownOption";
@@ -595,6 +596,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const gridKeys = React.useMemo(() => ({
     research: <ResearchKey tone={colour.outer} ink={INK} edge={EDGE} square={side} />,
     iterations: <IterSquare size={side} />,
+    /* ♊ NEONFIX: Gemini's two squares (its audit of the Builder, its Create from research). */
+    gemini: <GeminiKey job="audit" square={side} />,
+    create: <GeminiKey job="create" square={side} />,
     notes: (
       <button type="button" data-void-view={view} data-line-notes="" aria-pressed={notesOn}
         aria-label={notesOn ? "Show the coordinator's chat" : "Show your notes and messages, with what each cost"}

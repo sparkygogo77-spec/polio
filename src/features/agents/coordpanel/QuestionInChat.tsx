@@ -92,7 +92,8 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
     setBusy(true);
     const r = await onChoose(s, answer);
     setBusy(false);
-    clearPicks();
+    /* ♊ NEONFIX: the picks stay when the answer was not taken (`r` says why), so J can send them again. */
+    if (!r) clearPicks();
     setSays(r || `Chose ${answer.toUpperCase()}. ${chat?.code || "The chat"} hears it next.`);
   };
   const choose = async () => {

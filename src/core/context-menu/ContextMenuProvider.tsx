@@ -8,6 +8,7 @@ import { isTypingTarget } from "@/core/lib/env";
 import type { ContextTarget, MenuEntry } from "@/core/types";
 import { MenuEntries, wheelContentClass, type MenuPrimitives } from "@/core/ui/menu-entries";
 import { getCtxData } from "./ctx";
+import { MenuGuard } from "./MenuGuard";
 
 const prims: MenuPrimitives = {
   Item: D.Item,
@@ -58,6 +59,7 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
   const [pos, setPos] = React.useState({ x: 0, y: 0 });
   const [target, setTarget] = React.useState<ContextTarget | null>(null);
   const [entries, setEntries] = React.useState<MenuEntry[]>([]);
+  const [seq, setSeq] = React.useState(0);
 
   React.useEffect(() => {
     const onContext = (e: MouseEvent) => {
@@ -75,16 +77,20 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
       const page: ContextTarget = { scope: "page", id: window.location.pathname, data: null, element: document.body, stack, x, y };
       const primary = stack[0] ?? page;
       const list: MenuEntry[] = [];
+      /* ♊ NEONFIX: one scope's items throwing (a part with a field its menu did not expect) drops that scope's items, not the menu. */
+      const itemsOf = (c: { items: (t: ContextTarget, x: typeof ctx) => MenuEntry[] }, t: ContextTarget): MenuEntry[] => {
+        try { return c.items(t, ctx) ?? []; } catch (err) { console.error(`[menu] the items for "${t.scope}" threw and were left out.`, err); return []; }
+      };
       for (const t of stack) {
         for (const c of registry.contextMenus.get(t.scope) ?? []) {
-          const items = c.items(t, ctx);
+          const items = itemsOf(c, t);
           if (items.length) {
             if (list.length) list.push({ type: "separator" });
             list.push(...items);
           }
         }
       }
-      for (const c of registry.contextMenus.get("*") ?? []) list.push(...c.items(primary, ctx));
+      for (const c of registry.contextMenus.get("*") ?? []) list.push(...itemsOf(c, primary));
       const shown = tidy(list);
       /* A bare spot belongs to the page's own menu where it has one (the Builder's wheel): it takes the event, with these entries. */
       if (stack.length === 0 && !window.dispatchEvent(new CustomEvent("polio:rightmenu", { cancelable: true, detail: { x, y, entries: shown, target: primary, ctx } }))) {
@@ -94,6 +100,7 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
       setTarget(primary);
       setEntries(shown);
       setPos({ x, y });
+      setSeq((n) => n + 1);
       setOpen(true);
       play("open");
     };
@@ -117,7 +124,7 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
         </D.Trigger>
         <D.Portal>
           <D.Content side="right" align="start" sideOffset={2} collisionPadding={8} data-rightmenu="" className={wheelContentClass} onCloseAutoFocus={(e) => e.preventDefault()}>
-            {target ? <MenuEntries entries={entries} target={target} ctx={ctx} M={prims} /> : null}
+            {target ? <MenuGuard id="list" resetKey={seq} onError={() => setOpen(false)}><MenuEntries entries={entries} target={target} ctx={ctx} M={prims} /></MenuGuard> : null}
           </D.Content>
         </D.Portal>
       </D.Root>

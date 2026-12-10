@@ -739,7 +739,9 @@ export function aim(w: World, eye: Vec, look: Vec, reach = 8): { creature: Creat
     if (along < 0 || along > bd) continue;
     if (len(sub(to, mul(look, along))) < 1.6 * c.size) { creature = c; bd = along; }
   }
-  const box = hit ? solidAt(w.boxes, sub(hit.point, mul(hit.n, -0.02))) : null;
+  /* ♊ NEONFIX: guards the looked-at box: `cast` gives the face's outward normal, so the probe steps 0.02 against it
+     (into the box); stepping along it probed the air in front and the box was always null. */
+  const box = hit ? solidAt(w.boxes, sub(hit.point, mul(hit.n, 0.02))) : null;
   return { creature, point: hit ? hit.point : null, n: hit ? hit.n : null, box };
 }
 /** Places a block in the cell in front of the face you look at (not inside you or a creature). */

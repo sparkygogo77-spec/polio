@@ -69,8 +69,10 @@ export const builds = defineFeature({
       icon: Layers,
       keywords: ["new", "site", "project", "start", "blank"],
       run: async (ctx) => {
-        const { useBuilds } = await import("./store");
+        const { useBuilds, siteMade } = await import("./store");
         useBuilds.getState().create();
+        /* ♊ NEONFIX: navigate only once the site being left is saved and the new one is blank. */
+        await siteMade();
         ctx.publish({ key: "builds:new", title: "New site", body: "The Builder is on it.", level: "success", source: "builds", toast: true });
         ctx.navigate("/builder");
       },

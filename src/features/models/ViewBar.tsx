@@ -130,6 +130,10 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
      opens the Builder's Mark up over the frozen view (its note and Send as for any mark-up); the sandbox goes on when
      Mark up closes. */
   const barRef = React.useRef<HTMLDivElement>(null);
+  /* ♊ NEONFIX: guards the Mark up waits below: each ends itself when Mark up closes, but one still waiting when the bar
+     goes was left on the store, holding a closed view and waking it later. They are dropped with the bar. */
+  const markupWaits = React.useRef(new Set<() => void>());
+  React.useEffect(() => { const waits = markupWaits.current; return () => { for (const off of waits) off(); waits.clear(); }; }, []);
   React.useEffect(() => {
     const st = stage();
     if (!st || !play.on) return;
@@ -141,7 +145,8 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
         s.paused = true; s.isDirty = true;
         s.flyer?.freeMouse();
         openMarkup("model");
-        const off = useMarkup.subscribe((m) => { if (!m.on) { off(); s.paused = false; s.isDirty = true; } });
+        const off = useMarkup.subscribe((m) => { if (!m.on) { off(); markupWaits.current.delete(off); s.paused = false; s.isDirty = true; } });
+        markupWaits.current.add(off);
       } else if (c === "still") click("[data-model-still]");
       else if (c === "rings") click("[data-model-play-rings]");
       else if (c === "free") toggleFly("fly");

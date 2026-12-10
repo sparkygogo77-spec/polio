@@ -84,7 +84,7 @@ try {
   /* job 1: the grid's squares */
   const cells = await page.evaluate((p) => [...document.querySelectorAll(p + "[data-line-cell]")].map((e) => { const r = e.getBoundingClientRect(); return { cell: e.getAttribute("data-line-cell"), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), has: !!e.firstElementChild }; }), P);
   const by = Object.fromEntries(cells.map((c) => [c.cell, c]));
-  check("B1. job 1: six squares, all the same size", cells.length === 6 && cells.every((c) => c.w === cells[0].w && c.h === cells[0].h && c.w === c.h), JSON.stringify(cells));
+  check("B1. job 1: eight squares (♊ NEONFIX added Gemini's two), all the same size", cells.length === 8 && cells.every((c) => c.w === cells[0].w && c.h === cells[0].h && c.w === c.h), JSON.stringify(cells));
   check("B1. job 1: + bottom right, Iterations left of it, Notes on it", !!by.plus && by.plus.x > by.iterations.x && by.plus.y === by.iterations.y && by.notes.x === by.plus.x && by.notes.y < by.plus.y && by.crosshair.y < by.plus.y && by.markup.y < by.plus.y);
   check("B1. job 1: every square has its key", cells.every((c) => c.has));
   await shoot("1-grid");

@@ -33,13 +33,34 @@ const SCALE = 2;
 export interface Thumb { sig: string; url: string }
 
 const ok = () => typeof indexedDB !== "undefined";
-function shelf(mode: IDBTransactionMode): Promise<IDBObjectStore> {
-  return new Promise((done, no) => {
+/* ♊ NEONFIX: one connection for the page, not one opened (and never closed) per picture read or kept. It is
+   forgotten when it fails, closes, or another tab wants a newer version, so the next ask opens a fresh one. */
+let opened: Promise<IDBDatabase> | null = null;
+function database(): Promise<IDBDatabase> {
+  if (opened) return opened;
+  const mine: Promise<IDBDatabase> = new Promise<IDBDatabase>((done, no) => {
+    const forget = () => { if (opened === mine) opened = null; };
     const req = indexedDB.open(DB, 1);
     req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(SHELF)) req.result.createObjectStore(SHELF); };
-    req.onerror = () => no(req.error ?? new Error("No picture storage in this browser."));
-    req.onsuccess = () => { try { done(req.result.transaction(SHELF, mode).objectStore(SHELF)); } catch (err) { no(err); } };
+    req.onerror = () => { forget(); no(req.error ?? new Error("No picture storage in this browser.")); };
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = forget;
+      db.onversionchange = () => { forget(); db.close(); };
+      done(db);
+    };
   });
+  opened = mine;
+  return mine;
+}
+async function shelf(mode: IDBTransactionMode): Promise<IDBObjectStore> {
+  const db = await database();
+  try { return db.transaction(SHELF, mode).objectStore(SHELF); } catch (err) {
+    /* A connection that will not give a transaction (closing, or its shelf gone) is not kept. */
+    opened = null;
+    try { db.close(); } catch { /* already shut */ }
+    throw err;
+  }
 }
 const ask = <T,>(req: IDBRequest<T>): Promise<T> => new Promise((done, no) => { req.onsuccess = () => done(req.result); req.onerror = () => no(req.error); });
 

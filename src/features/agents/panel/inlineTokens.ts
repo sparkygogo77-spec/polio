@@ -20,16 +20,20 @@ export type Token =
   | { kind: "iterations"; n: number; raw: string; at: number }
   | { kind: "note"; n: number; raw: string; at: number }
   | { kind: "line"; code: string; raw: string; at: number }
-  | { kind: "research"; raw: string; at: number };
+  | { kind: "research"; raw: string; at: number }
+  | { kind: "gemini"; job: GeminiJob; raw: string; at: number };
+/** ♊ NEONFIX: the two Gemini keys of the C-Panel's grid: its audit of the Builder, and its Create from research. */
+export type GeminiJob = "audit" | "create" | "icons";
 export type Part = { kind: "text"; text: string } | Token;
 
-const RE = /\[(?:(pic|iterations|note) (\d{1,4})|line ([A-Za-z0-9-]{1,24})|(research))\]/g;
+const RE = /\[(?:(pic|iterations|note) (\d{1,4})|line ([A-Za-z0-9-]{1,24})|(research)|gemini (audit|create|icons))\]/g;
 
 export const picToken = (tag: number) => `[pic ${tag}]`;
 export const iterToken = (n: number) => `[iterations ${n}]`;
 export const noteToken = (n: number) => `[note ${n}]`;
 export const lineToken = (code: string) => `[line ${code.replace(/[^A-Za-z0-9-]/g, "").slice(0, 24)}]`;
 export const RESEARCH_TOKEN = "[research]";
+export const geminiToken = (job: GeminiJob) => `[gemini ${job}]`;
 /** 🔠 QBOARD: an answer whose pictures went ahead as a note names each one where it stood, so no bare `[pic N]` is left. */
 export const answerWithPictures = (text: string): string => text.replace(/\[pic (\d{1,4})\]\s*/g,"[picture $1, in the note sent with this answer] ").trim();
 
@@ -40,6 +44,7 @@ export function tokensIn(text: string): Token[] {
     const raw = m[0], at = m.index!;
     if (m[3]) out.push({ kind: "line", code: m[3], raw, at });
     else if (m[4]) out.push({ kind: "research", raw, at });
+    else if (m[5]) out.push({ kind: "gemini", job: m[5] as GeminiJob, raw, at });
     else {
       const n = Number(m[2]);
       out.push(m[1] === "pic" ? { kind: "pic", tag: n, raw, at } : m[1] === "note" ? { kind: "note", n, raw, at } : { kind: "iterations", n, raw, at });
@@ -110,6 +115,17 @@ export function setResearch(text: string, caret: number, on: boolean): { text: s
 }
 
 /**
+ * ♊ NEONFIX: a Gemini chip, one of each job in the words at most: on puts it at the caret (or leaves the one there),
+ * off takes it out. With nothing else typed it is the whole message: the ask stands on its own.
+ */
+export function setGemini(text: string, caret: number, job: GeminiJob, on: boolean): { text: string; caret: number } {
+  const had = tokensIn(text).find((t) => t.kind === "gemini" && t.job === job);
+  if (had && !on) { const next = removeToken(text, had.raw); return { text: next, caret: Math.min(caret, next.length) }; }
+  if (had || !on) return { text, caret };
+  return insertAt(text, caret, geminiToken(job));
+}
+
+/**
  * 📎 NOTEAT: what an `@` typed just before the caret is asking for: the words after it (`@not` → "not"), and where the
  * `@` stands, so a pick replaces `@not` whole. Null when the caret is not in an `@` word (an e-mail's `a@b` is not one).
  */
@@ -134,10 +150,21 @@ let refSource: () => Readonly<Record<string, string>> = () => ({});
 export const readRefsFrom = (f: () => Readonly<Record<string, string>>) => { refSource = f; };
 /* 🎛 CPANELBAR (J, 8 Dec 20:27): the research comes back as a report of several pages, each a standard paper page he swipes or flips. */
 export const RESEARCH_ASK = "[research: J asks for a research chat on this message (Kit: research-chat); write its brief from these words. It reports as several pages, each a standard paper page (Letter/A4 proportions) that J swipes or flips through on the Research page, not one long scroll]";
+/**
+ * ♊ NEONFIX (J, 10 Dec 06:20: "use neon to get its evaluations on our builder from your folders you gave it, implement
+ * fixes immmediately, queue tasks"; 06:12, on Gemini's Create menu over a research report: "i would use the button if i
+ * had it"): what each Gemini chip asks the coordinator for. Neon is Gemini; a chat drives it (the Builder cannot).
+ */
+export const GEMINI_ASK: Record<GeminiJob, string> = {
+  audit: "[gemini audit: J asks for Gemini (Neon) to evaluate the Builder's code again, part by part from the code folders, as GEMINIAUDIT did (handovers/open/geminiaudit.md). Start a chat for it: check each serious finding in the code, fix the ones that hold at once, and queue the rest in handovers/next-lanes-queue.md. Any words with this say where to look first]",
+  icons: "[gemini icons: J asks for a new round of icons made with Gemini (Neon; agents/nano.mjs reaches it) for the icon these words name. Start a chat for it: about six different takes, each a transparent 24 by 24 SVG (or PNG) under public/icons/<the icon's name>/, listed in public/icons/index.json with set = the icon's name (files, pictures, questions or iterations), so they show in his Library, Icons tab, to pick]",
+  create: "[gemini create: J asks for Gemini's Create from research on this message. Start a chat that has Gemini (Neon) research these words across the folders it was given, then press Create on its report (a web page, unless these words name an infographic, quiz, flashcards or audio overview) and bring what it made back to the Builder. With no other words, the subject is the Builder itself]",
+};
 export function expandRefs(text: string, refs: ReadonlyMap<string, string> | Readonly<Record<string, string>> = refSource()): string {
   const get = (k: string) => (refs instanceof Map ? refs.get(k) : (refs as Record<string, string>)[k]);
-  return String(text ?? "").replace(RE, (raw, kind: string | undefined, n: string | undefined, code: string | undefined, research: string | undefined) => {
+  return String(text ?? "").replace(RE, (raw, kind: string | undefined, n: string | undefined, code: string | undefined, research: string | undefined, gemini: string | undefined) => {
     if (research) return RESEARCH_ASK;
+    if (gemini) return GEMINI_ASK[gemini as GeminiJob];
     if (code) { const w = get(raw); return w ? `[status line of ${code}: "${w}"]` : raw; }
     if (kind === "note") { const w = get(raw); return w ? `[note ${n}: "${w}"]` : raw; }
     return raw;

@@ -14,6 +14,7 @@
  *   IterationsIcon  the three in one: a sphere, a cone and a cube (for MSGBOX's iterations button).
  */
 import * as React from "react";
+import { ChosenIcon } from "./chosen";
 
 export const ICON_COLOUR = {
   files: "#2f8cff",
@@ -40,7 +41,7 @@ function Style() {
   return <style data-icon-style="" href="polio-icons" precedence="default">{CSS}</style>;
 }
 
-export function FilesIcon({ size = 24, title, style }: P) {
+function BuiltFiles({ size = 24, title, style }: P) {
   return (
     <svg data-icon="files" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", overflow: "visible", ...style }}>
       {title ? <title>{title}</title> : null}
@@ -55,7 +56,7 @@ export function FilesIcon({ size = 24, title, style }: P) {
   );
 }
 
-export function PicturesIcon({ size = 24, title, style }: P) {
+function BuiltPictures({ size = 24, title, style }: P) {
   const c = ICON_COLOUR.pictures;
   return (
     <svg data-icon="pictures" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", ...style }}>
@@ -68,7 +69,7 @@ export function PicturesIcon({ size = 24, title, style }: P) {
   );
 }
 
-export function QuestionsIcon({ size = 24, title, style }: P) {
+function BuiltQuestions({ size = 24, title, style }: P) {
   /* 🔣 ICONSETS (J, 6 Dec: "Pick B"): the red speech bubble, from public/icons/questions/q02.svg. */
   return (
     <svg data-icon="questions" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", ...style }}>
@@ -80,7 +81,7 @@ export function QuestionsIcon({ size = 24, title, style }: P) {
 }
 
 /** The three in one: a sphere (left), a cone (back), a cube (right), one colour family. */
-export function IterationsIcon({ size = 24, title, style }: P) {
+function BuiltIterations({ size = 24, title, style }: P) {
   return (
     <svg data-icon="iterations" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", ...style }}>
       {title ? <title>{title}</title> : null}
@@ -131,6 +132,17 @@ export function ModelIcon({ kind, effort, size = 16, title, style }: P & { kind:
     </svg>
   );
 }
+
+/**
+ * ♊ NEONFIX (J, 10 Dec: "make icons apart of a art library … the variation i choose should become the representative
+ * one in my library of icons/emojis from now on"): each of the four is drawn through the icon library (`chosen.tsx`):
+ * the option and variation J picked in Library → Icons, else the icon above exactly as it shipped (`BUILT`).
+ */
+export const BUILT = { files: BuiltFiles, pictures: BuiltPictures, questions: BuiltQuestions, iterations: BuiltIterations } as const;
+export function FilesIcon(p: P) { return <ChosenIcon slot="files" Built={BuiltFiles} {...p} />; }
+export function PicturesIcon(p: P) { return <ChosenIcon slot="pictures" Built={BuiltPictures} {...p} />; }
+export function QuestionsIcon(p: P) { return <ChosenIcon slot="questions" Built={BuiltQuestions} {...p} />; }
+export function IterationsIcon(p: P) { return <ChosenIcon slot="iterations" Built={BuiltIterations} {...p} />; }
 
 export const ICONS = { files: FilesIcon, pictures: PicturesIcon, questions: QuestionsIcon, iterations: IterationsIcon } as const;
 export type IconKind = keyof typeof ICONS;

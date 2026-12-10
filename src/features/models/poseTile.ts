@@ -143,28 +143,49 @@ async function draw(url: string, px: number, rig?: TileRig): Promise<string | nu
   const gltf = await new GLTFLoader().loadAsync(url);
   const root = gltf.scene;
   const mixer = new THREE.AnimationMixer(root);
-  holdPose(mixer, signaturePose(url, root, gltf.animations ?? []));
-  const box = bodyBox(root);
-  if (box.isEmpty()) return null;
   const scene = new THREE.Scene();
   scene.add(root);
-  if (rig) rig.scene(scene, root, box); else lightFor(scene, box);
-  const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 1e4);
-  frameCamera(root, box, cam);
+  /* ♊ NEONFIX: guards the one-off file's GPU memory: every way out (empty box, no WebGL, a throw) frees its
+     geometries, materials, their texture maps, the rig's shadow map and the mixer's cache, not only the drawn path. */
   try {
-    renderer ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-  } catch { return null; }
-  renderer.setPixelRatio(1);
-  renderer.setSize(px, px, false);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1;
-  renderer.shadowMap.enabled = false;
-  if (rig) rig.renderer(renderer);
-  renderer.setClearColor(0x000000, 0);
-  renderer.render(scene, cam);
-  const out = renderer.domElement.toDataURL("image/png");
-  mixer.stopAllAction();
-  root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); } });
-  return out;
+    holdPose(mixer, signaturePose(url, root, gltf.animations ?? []));
+    const box = bodyBox(root);
+    if (box.isEmpty()) return null;
+    if (rig) rig.scene(scene, root, box); else lightFor(scene, box);
+    const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 1e4);
+    frameCamera(root, box, cam);
+    try {
+      renderer ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    } catch { return null; }
+    renderer.setPixelRatio(1);
+    renderer.setSize(px, px, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1;
+    renderer.shadowMap.enabled = false;
+    if (rig) rig.renderer(renderer);
+    renderer.setClearColor(0x000000, 0);
+    renderer.render(scene, cam);
+    return renderer.domElement.toDataURL("image/png");
+  } finally {
+    mixer.stopAllAction();
+    mixer.uncacheRoot(root);
+    freeDrawn(scene);
+  }
+}
+
+/** Frees what one drawn tile holds: each mesh's geometry, its materials and their texture maps, and a light's shadow map. */
+function freeDrawn(scene: THREE.Object3D) {
+  scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh) {
+      m.geometry?.dispose();
+      for (const x of Array.isArray(m.material) ? m.material : [m.material]) {
+        if (!x) continue;
+        for (const v of Object.values(x)) if ((v as THREE.Texture | null)?.isTexture) (v as THREE.Texture).dispose();
+        x.dispose();
+      }
+    }
+    (o as THREE.DirectionalLight).shadow?.dispose?.();
+  });
 }

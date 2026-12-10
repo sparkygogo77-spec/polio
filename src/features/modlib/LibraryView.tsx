@@ -19,6 +19,7 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { blendUrl, modelUrl, previewUrl, useModelFolders, usePreview, ageOf } from "@/features/agents/coordpanel/files/data";
 import { libraryOf, pick, treeOf, type Branch, type LibModel, type Show, type SortBy } from "./sort";
 import { openModel as openWorkspaceModel } from "@/features/models/float/open";
+import { IconShelf } from "@/features/agents/icons/IconShelf";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
 export const LIB_COLOUR = "#31e3d2";
@@ -184,7 +185,23 @@ function Tile({ m }: { m: LibModel }) {
 
 const BY: { k: SortBy; w: string }[] = [{ k: "newest", w: "Newest" }, { k: "name", w: "Name" }, { k: "oldest", w: "Oldest" }];
 
+/**
+ * ♊ NEONFIX (J, 10 Dec: "make icons apart of a art library"): the Library is two shelves now, Models and Icons, one tab
+ * each at its top. Icons needs no Helper, so its tab is there even when the model folders cannot be read.
+ */
 export function LibraryView() {
+  const [tab, setTab] = React.useState<"models" | "icons">("models");
+  return (
+    <div data-lib-tabs={tab} className="flex min-h-0 flex-1 flex-col">
+      <div role="tablist" aria-label="Library" style={{ display: "flex", gap: 6, padding: "10px 10px 0", fontFamily: SANS }}>
+        {(["models", "icons"] as const).map((t) => <button key={t} type="button" role="tab" data-lib-tab={t} aria-selected={tab === t} style={pill(LIB_COLOUR, tab === t)} onClick={() => setTab(t)}>{t === "models" ? "Models" : "Icons"}</button>)}
+      </div>
+      {tab === "icons" ? <div className="flex min-h-0 flex-1 flex-col" style={{ padding: 10 }}><IconShelf /></div> : <ModelShelf />}
+    </div>
+  );
+}
+
+function ModelShelf() {
   const { list, state } = useModelFolders(true);
   const all = React.useMemo(() => libraryOf(list), [list]);
   const names = React.useMemo(() => Object.fromEntries((list?.projects ?? []).map((p) => [p.id, p.name])), [list]);

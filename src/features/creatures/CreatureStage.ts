@@ -98,8 +98,10 @@ export class CreatureStage {
   models: SimModel[] = [];
   /** 🕳 SIMROOM: a model's sliders (size, height, each part kind), applied every frame after its clip. */
   setModelBuild(name: string, b: ModelBuild) { for (const m of this.models) if (m.name === name) m.build = { ...m.build, ...b }; }
-  async addModel(url: string, name: string) {
+  async addModel(url: string, name: string, /** ♊ NEONFIX: asked once the file is in; true = not wanted any more. */ stale?: () => boolean) {
     const g = await new GLTFLoader().loadAsync(url);
+    /* ♊ NEONFIX: guards the room from a file that finished loading after its course was left or the room closed. */
+    if (stale?.()) return;
     const obj = g.scene;
     /* Stood on the course's start, a little ahead of the spider, feet on the floor. */
     const box = new THREE.Box3().setFromObject(obj), k = this.w.course.start, n = this.models.length;
@@ -203,7 +205,9 @@ export class CreatureStage {
   rebuild() { this.buildRoom(); }
   /** The course's rock (a new course throws the old away). Placed blocks are drawn on their own. */
   private buildRoom() {
-    for (const m of this.roomMeshes) { this.scene.remove(m); m.traverse((o) => (o as THREE.Mesh).geometry?.dispose?.()); }
+    /* ♊ NEONFIX: guards the shared unit cube (the cave's rock and every placed block draw with it): a new course frees
+       only the room's own geometries; the cube goes in dispose(). */
+    for (const m of this.roomMeshes) { this.scene.remove(m); m.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g && g !== this.cube) g.dispose(); }); }
     this.roomMeshes = []; this.walls = [];
     if (this.grid) { this.scene.remove(this.grid); this.grid = null; }
     this.clearModels();
@@ -615,6 +619,8 @@ export class CreatureStage {
     document.removeEventListener("pointerlockchange", this.onLockChange);
     if (document.pointerLockElement === el) document.exitPointerLock();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); });
+    /* ♊ NEONFIX: the shared cube is freed here only (also when nothing in the scene draws with it at the time). */
+    this.cube.dispose();
     this.renderer.dispose(); el.remove();
   }
 }

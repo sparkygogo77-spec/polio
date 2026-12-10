@@ -14,15 +14,23 @@
  *   coordinator's tokens spent are stamped on each message as it goes; a message cost what was spent from it to the next.
  */
 
-export type GridCell = "crosshair" | "markup" | "notes" | "research" | "iterations" | "plus";
+export type GridCell = "gemini" | "crosshair" | "markup" | "notes" | "create" | "research" | "iterations" | "plus";
 
-/** Row by row, left to right: the + is the last (bottom right). */
-export const GRID: readonly GridCell[] = ["crosshair", "markup", "notes", "research", "iterations", "plus"];
-export const GRID_COLUMNS = 3;
+/**
+ * Row by row, left to right: the + is the last (bottom right).
+ * ♊ NEONFIX (J, 10 Dec 06:20: "use neon to get its evaluations on our builder … give me a button for it here inthe
+ * terminal with my grid of other buttons"; 06:12: "gemini having this create from research is great … i would use the
+ * button if i had it"): a new first column, Gemini's audit on top and its Create from research under it; the six keys J
+ * placed keep their places.
+ */
+export const GRID: readonly GridCell[] = ["gemini", "crosshair", "markup", "notes", "create", "research", "iterations", "plus"];
+export const GRID_COLUMNS = 4;
 export const GRID_ROWS = 2;
 
 /** Each key's own bright colour (the icon and its edge). Iterations is gold. */
 export const CELL_COLOUR: Record<GridCell, string> = {
+  gemini: "#5b8cff",
+  create: "#ff6b6b",
   crosshair: "#ff4fa3",
   markup: "#b38cff",
   notes: "#3dffae",
@@ -33,6 +41,15 @@ export const CELL_COLOUR: Record<GridCell, string> = {
 
 /** One square's side in px for a line `height` tall: two rows and a 2 px gap fit in it. */
 export const cellSize = (height: number) => Math.max(12, Math.floor((height - 4) / GRID_ROWS));
+
+/** The biggest a square grows, so the grid never takes the line from the words. */
+export const CELL_MAX = 34;
+/**
+ * ♊ NEONFIX (J, 10 Dec 06:20: "they should fill their right hand space better than that little grid theyre making"):
+ * one square's side when the line has grown to `rowHeight` with his words: the two rows fill that height, up to CELL_MAX.
+ * At rest (the row no taller than the line) it is `cellSize(height)`, as before.
+ */
+export const fillSize = (height: number, rowHeight: number) => Math.min(CELL_MAX, cellSize(Math.max(height, rowHeight || 0)));
 
 /** The Iterations key's turns: 0 is its icon. */
 export const ITER_CYCLE = [0, 3, 6, 9] as const;

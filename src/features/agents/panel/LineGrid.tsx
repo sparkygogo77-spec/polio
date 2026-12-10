@@ -5,10 +5,10 @@
  * (markup/LineMark) adds the crosshair, Mark up and the +, and lays all six out here.
  */
 import * as React from "react";
-import { CELL_COLOUR, GRID, GRID_COLUMNS, GRID_ROWS, cellSize, type GridCell } from "./cpanelBits";
+import { CELL_COLOUR, GRID, GRID_COLUMNS, GRID_ROWS, cellSize, fillSize, type GridCell } from "./cpanelBits";
 
 /** The keys the message box puts in the grid; absent ones leave their square empty. */
-export interface LineKeyNodes { research?: React.ReactNode; iterations?: React.ReactNode; notes?: React.ReactNode }
+export interface LineKeyNodes { research?: React.ReactNode; iterations?: React.ReactNode; notes?: React.ReactNode; gemini?: React.ReactNode; create?: React.ReactNode }
 export const LineKeys = React.createContext<LineKeyNodes>({});
 
 /** One square's look: its own bright colour on black; `on` fills it. */
@@ -34,14 +34,33 @@ export function PlusKey({ height, open, onClick }: { height: number; open: boole
   );
 }
 
+/** Grown, each key fills its square and its icon grows with it (the keys were drawn for the resting size). */
+const GROWN_CSS = `[data-line-grid-grown] [data-line-cell]>button{width:100%!important;height:100%!important}
+[data-line-grid-grown] [data-line-cell]>button>svg{width:68%!important;height:68%!important}`;
+
 /** The grid: `cells` fills each named square (the message box's keys come from `LineKeys`). */
 export function LineGrid({ height, cells }: { height: number; cells: Partial<Record<GridCell, React.ReactNode>> }) {
   const fromBox = React.useContext(LineKeys);
-  const size = cellSize(height);
+  /* ♊ NEONFIX (J, 10 Dec: "they should fill their right hand space better than that little grid theyre making"): the
+     squares grow with the line as his words make it taller (`fillSize`), each key and its icon filling its square. */
+  const host = React.useRef<HTMLSpanElement>(null);
+  const [rowH, setRowH] = React.useState(0);
+  React.useLayoutEffect(() => {
+    const row = host.current?.parentElement;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const read = () => setRowH(Math.round(row.getBoundingClientRect().height));
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, []);
+  const size = fillSize(height, rowH);
+  const grown = size > cellSize(height);
   const all: Partial<Record<GridCell, React.ReactNode>> = { ...fromBox, ...cells };
   return (
-    <span data-line-grid={GRID.join(" ")} data-line-grid-size={size} className="shrink-0"
-      style={{ display: "grid", gridTemplateColumns: `repeat(${GRID_COLUMNS}, ${size}px)`, gridTemplateRows: `repeat(${GRID_ROWS}, ${size}px)`, gap: 2, alignContent: "center", alignSelf: "center", height, paddingRight: 6 }}>
+    <span ref={host} data-line-grid={GRID.join(" ")} data-line-grid-size={size} data-line-grid-grown={grown ? "" : undefined} className="shrink-0"
+      style={{ display: "grid", gridTemplateColumns: `repeat(${GRID_COLUMNS}, ${size}px)`, gridTemplateRows: `repeat(${GRID_ROWS}, ${size}px)`, gap: 2, alignContent: "center", alignSelf: "center", height: grown ? size * GRID_ROWS + 2 : height, paddingRight: 6 }}>
+      {grown ? <style data-line-grid-style="" href="polio-line-grid" precedence="default">{GROWN_CSS}</style> : null}
       {GRID.map((cell) => (
         <span key={cell} data-line-cell={cell} style={{ width: size, height: size, display: "inline-flex", position: "relative" }}>{all[cell] ?? null}</span>
       ))}

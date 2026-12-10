@@ -31,7 +31,11 @@ export function RenameLabel({ id, label, emoji, tone, style }: { id: string; lab
   React.useEffect(() => setShown(label), [label]);
   const box = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => { if (editing) { box.current?.focus(); box.current?.select(); } }, [editing]);
+  /* ♊ NEONFIX: the box was already left (Escape, or Enter's own save): the blur that follows as it goes saves nothing. */
+  const left = React.useRef(false);
   const save = async () => {
+    if (left.current) return;
+    left.current = true;
     const code = cleanName(text);
     setEditing(false);
     if (!code || code === shown) return;
@@ -46,14 +50,14 @@ export function RenameLabel({ id, label, emoji, tone, style }: { id: string; lab
     return (
       <input ref={box} data-manager-rename="" aria-label="Rename this coordinator" value={text} maxLength={16}
         onChange={(e) => setText(cleanName(e.target.value))}
-        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); void save(); } else if (e.key === "Escape") { e.preventDefault(); setEditing(false); setText(shown); } }}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); void save(); } else if (e.key === "Escape") { e.preventDefault(); left.current = true; setEditing(false); setText(shown); } }}
         onKeyUp={(e) => e.stopPropagation()} onBlur={() => void save()} onClick={(e) => e.stopPropagation()}
         style={{ ...style, width: `${Math.max(3, text.length + 1)}ch`, minWidth: 60, padding: "0 4px", border: `1px solid ${tone}`, borderRadius: 6, background: "rgba(0,0,0,.55)", outline: "none" }} />
     );
   }
   return (
     <button type="button" data-manager-cnumber="" data-manager-rename-press="" aria-label={`${shown}: press to rename this coordinator`} title={says || "Press to rename this coordinator"}
-      onClick={(e) => { e.stopPropagation(); setText(shown); setSays(""); setEditing(true); }}
+      onClick={(e) => { e.stopPropagation(); left.current = false; setText(shown); setSays(""); setEditing(true); }}
       className="tactile rounded-md" style={{ ...style, padding: "0 2px", background: "transparent", border: 0, cursor: "text", textDecoration: says ? `underline wavy #ff5a52` : undefined }}>
       {shown}
     </button>

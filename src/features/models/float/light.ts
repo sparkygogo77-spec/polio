@@ -224,10 +224,13 @@ export function gradientSky(renderer: THREE.WebGLRenderer): THREE.Texture {
     vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `uniform vec3 top; uniform vec3 bottom; varying vec3 vDir; void main() { gl_FragColor = vec4(mix(bottom, top, 0.5 + 0.5 * normalize(vDir).y), 1.0); }`,
   });
-  s.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), m));
+  const ball = new THREE.SphereGeometry(10, 32, 16);
+  s.add(new THREE.Mesh(ball, m));
   const pm = new THREE.PMREMGenerator(renderer);
   const tex = pm.fromScene(s, 0).texture;
   pm.dispose();
   m.dispose();
+  /* ♊ NEONFIX: guards the sky ball's vertex buffers: they were left on the GPU after every floating view's sky was baked. */
+  ball.dispose();
   return tex;
 }

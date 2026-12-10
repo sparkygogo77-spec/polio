@@ -60,18 +60,51 @@ export function loadKept() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
   useKept.setState(load());
-  window.addEventListener("storage", (e) => { if (e.key === KEY) useKept.setState(load()); });
+  /* ♊ NEONFIX: what another tab wrote is read, not written straight back (`hydrating`); a write of this tab's still
+     waiting is dropped with it, as the list now is what the browser holds. */
+  window.addEventListener("storage", (e) => {
+    if (e.key !== KEY) return;
+    hydrating = true;
+    try { useKept.setState(load()); } finally { hydrating = false; }
+    if (writeTimer) { clearTimeout(writeTimer); writeTimer = null; }
+  });
+  /* ♊ NEONFIX: a waiting write is made at once when the page is left or hidden, so the wait loses nothing. */
+  window.addEventListener("pagehide", flushKept);
+  window.addEventListener("beforeunload", flushKept);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushKept(); });
 }
 
-/* Written on every change; a browser too full for the pictures keeps the edits and their chips without them. */
-useKept.subscribe((s) => {
+/** ♊ NEONFIX: how long the list waits after its last change before it is written to the browser. */
+export const KEPT_WRITE_MS = 250;
+let writeTimer: ReturnType<typeof setTimeout> | null = null;
+let hydrating = false;
+
+/* A browser too full for the pictures keeps the edits and their chips without them. */
+function writeKept() {
+  writeTimer = null;
   if (!loaded || typeof window === "undefined") return;
+  const s = useKept.getState();
   const out = { edits: s.edits, pics: s.pics, focus: s.focus, zoom: s.zoom, failed: s.failed, first: s.first, ...(s.sentAt ? { sentAt: s.sentAt } : {}) };
   try { window.localStorage.setItem(KEY, JSON.stringify(out)); }
   catch {
     try { window.localStorage.setItem(KEY, JSON.stringify({ ...out, pics: Object.fromEntries(Object.entries(s.pics).map(([k, p]) => [k, { ...p, picture: null, missing: [...p.missing, "this browser was too full to keep the edit's picture"] }])) })); }
     catch { /* nothing more to try: the edits stay in this tab */ }
   }
+}
+
+/** ♊ NEONFIX: writes a waiting change now (leaving the page, hiding the tab); nothing to do when none waits. */
+export function flushKept() {
+  if (!writeTimer) return;
+  clearTimeout(writeTimer);
+  writeKept();
+}
+
+/* ♊ NEONFIX: written a moment after the last change, not on every one: every picture (base64) is made into text for
+   each write, which stalled typing a note when it ran per key. Same key, same format. */
+useKept.subscribe(() => {
+  if (!loaded || hydrating || typeof window === "undefined") return;
+  if (writeTimer) clearTimeout(writeTimer);
+  writeTimer = setTimeout(writeKept, KEPT_WRITE_MS);
 });
 
 export const setEdits = (f: (all: Edit[]) => Edit[]) => useKept.setState((s) => {

@@ -27,7 +27,7 @@ import { AppWindow, Bot, Box, Camera, Dices, FilePlus2, FolderOpen, LayoutGrid, 
 import { Popover } from "@/core/ui/popover";
 import { cn } from "@/core/lib/cn";
 import { useActions } from "@/core/actions";
-import { isSite, useBuilds, type BuildKind } from "./store";
+import { isSite, siteMade, useBuilds, type BuildKind } from "./store";
 import { pairedRecently } from "./agentsOnSite";
 import { startHref } from "./start";
 
@@ -89,7 +89,8 @@ export function StartRow() {
     /* The new card, in view: it lands first in the list. */
     requestAnimationFrame(() => document.querySelector(`[data-build-id="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
   };
-  const blank = (then: string) => { useBuilds.getState().create(); ctx.navigate(then); };
+  /* ♊ NEONFIX: the Builder opens only once the site being left is saved and the new one is blank (`siteMade`). */
+  const blank = (then: string) => { useBuilds.getState().create(); void siteMade().then(() => ctx.navigate(then)); };
   const variationsOf = (id: string) => { setPicking(false); ctx.navigate(`/builder/variations?of=${encodeURIComponent(id)}`); };
   const entryCls = "tactile group flex h-full w-full items-start gap-3 rounded-xl border border-border bg-panel p-3.5 text-left transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-accent/55 hover:shadow-[0_18px_36px_-22px_var(--accent)] motion-reduce:transition-none motion-reduce:hover:translate-y-0";
 

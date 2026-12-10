@@ -4,6 +4,7 @@
  * full-size preview route both render this, and it is the shape Stage 5's
  * generated runtime takes.
  */
+import { linkOpens } from "../board/press";
 import * as React from "react";
 import { holdersFirst } from "../paintOrder";
 import { Block } from "../blocks";
@@ -236,7 +237,9 @@ export function LiveSite({ pages, nodes, pageId, device, frameWidth, format, loo
   const navigate = React.useCallback(
     (link: NodeLink) => {
       if (link.kind === "url") {
-        window.open(link.target, "_blank", "noopener");
+        /* ♊ NEONFIX: the same rule as the board (press.ts linkOpens): only web, mail and phone addresses open; a brought-in javascript: link runs nothing. */
+        const href = linkOpens(link.target);
+        if (href) window.open(href, "_blank", "noopener");
         return;
       }
       if (link.kind === "node") {
