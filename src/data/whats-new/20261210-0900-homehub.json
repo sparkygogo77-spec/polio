@@ -1,0 +1,27 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T09:00:00Z",
+  "added": [
+    {
+      "words": "Home is the first page: the site's address and every reload of the Builder open on Home; what you had open waits under it in Open now",
+      "where": "[data-home-layer]",
+      "in": "Home"
+    },
+    {
+      "words": "Every page of the Builder on Home, in categories, each with what it is for: sites and screens, models and animation, the Lantern Ring mod (with the sandbox and the animation map), research, chats, helpers",
+      "where": "[data-home-pages]",
+      "in": "Home → Every page"
+    },
+    {
+      "words": "A creature card's moves always show under it as the animation map's icons; hover one to watch that move on the card and see its name, press it to keep it playing",
+      "where": "[data-hub-card-clips]",
+      "in": "Home → Lantern Ring mod → a creature"
+    },
+    {
+      "words": "Lanterns, batteries and other still models face front on their cards, the way the Dark Lantern does, with the sun above their face",
+      "where": "[data-hub-model]",
+      "in": "Home → Lantern Ring mod"
+    }
+  ],
+  "removed": []
+}

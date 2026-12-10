@@ -72,7 +72,8 @@ try {
   await ready();
   await page.waitForTimeout(2000);
   s = await state();
-  check("4b. a reload on a filled page comes back to that page", !s.open && s.at === "board" && s.canvas, JSON.stringify(s));
+  /* 🏠 HOMEHUB (J, 10 Dec: "i dont like this being the default page lets make it the home"): a reload lands on Home. */
+  check("4b. a reload on a filled page lands on Home (Home is the first page)", s.open && s.at === "home", JSON.stringify(s));
 
   /* 5. A workspace page opened and closed over a board that was not chosen: Home, not the empty page. */
   await page.evaluate(() => window.__home.open());
