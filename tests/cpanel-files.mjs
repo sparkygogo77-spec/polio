@@ -138,15 +138,16 @@ try {
   check("5. × brings the chats back", (await page.locator("[data-panel-slot=files]").count()) === 0 && (await page.evaluate(() => document.querySelector("[data-manager-column-body]")?.hidden)) === false);
 
   /* 6 */
-  check("6. no cycler in the toolbar", (await page.locator("[data-studio-bar] [data-focus-cycler], [data-app-topbar] [data-focus-cycler]").count()) === 0);
+  /* 🏠 HOMEHUB2 (J's drag mode, 10 Dec): the Focus row left the C-Panel; its keys stand in the top bar, after the build cycle. */
+  check("6. no cycler before a piece is opened", (await page.locator("[data-focus-cycler]").count()) === 0);
   const ids = await page.evaluate(() => { try { return (JSON.parse(localStorage.getItem("builder.builds") ?? "{}").state?.projects ?? []).map((p) => p.id); } catch { return []; } });
   const b = ids[0];
   await page.evaluate((b) => window.__cpanelOpened.set([{ build: b, piece: "p-old", name: "Old dial", at: Date.now() - 60_000 }, { build: b, piece: "p-new", name: "Charge ring", at: Date.now() }]), b);
-  await page.waitForSelector("[data-agents-left] [data-cpanel-cycler]", { timeout: 5000 }).catch(() => {});
+  await page.waitForSelector("[data-head-slot=after] [data-cpanel-cycler]", { timeout: 5000 }).catch(() => {});
   const cy = await page.evaluate(() => { const c = document.querySelector("[data-cpanel-cycler]"); const n = c?.querySelector("[data-cpanel-cycler-name]"); return c ? { name: n.textContent, bg: getComputedStyle(n).backgroundColor, tint: c.getAttribute("data-tint"), project: c.getAttribute("data-project") } : null; });
   const hex = (rgb) => "#" + (rgb.match(/\d+/g) ?? []).slice(0, 3).map((x) => Number(x).toString(16).padStart(2, "0")).join("");
   const D = await import("../src/features/agents/coordpanel/files/folders.ts");
-  check("…it is in the C-Panel, on the newest piece, in its project's colour", !!cy && cy.name.startsWith("Charge ring") && hex(cy.bg) === cy.tint && cy.tint === D.colourOf(cy.project), JSON.stringify(cy));
+  check("…it is in the top bar (not the C-Panel), on the newest piece, in its project's colour", (await page.locator("[data-agents-left] [data-cpanel-cycler]").count()) === 0 && !!cy && cy.name.startsWith("Charge ring") && hex(cy.bg) === cy.tint && cy.tint === D.colourOf(cy.project), JSON.stringify(cy));
   await page.locator("[data-cpanel-cycler-name]").click();
   await page.waitForSelector("[data-cpanel-cycler-list]", { timeout: 3000 }).catch(() => {});
   const items = await page.evaluate(() => [...document.querySelectorAll("[data-cpanel-cycler-group]:not([data-cpanel-cycler-group=models])")].map((g) => [...g.querySelectorAll("[data-cpanel-cycler-item]")].map((i) => i.textContent).join("+")));

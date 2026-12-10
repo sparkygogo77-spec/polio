@@ -13,6 +13,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { ExtBench } from "./ExtBench";
+import { useHeadSlot } from "@/features/studio/page/headSlots";
 import { ExtPanel } from "./ExtPanel";
 import { GeminiDoor } from "./GeminiDoor";
 import { NanoPanel } from "./NanoPanel";
@@ -69,6 +70,9 @@ export function ExtDock({ Stage }: { Stage: React.ComponentType<{ wide: boolean;
   const looks = useLooks((s) => s.looks);
   const [open, setOpen] = React.useState<string | null>(null);
   const [at, setAt] = React.useState<{ left: number; top: number } | null>(null);
+  /* 🏠 HOMEHUB2 (J's drag mode, 10 Dec, moves 6-7): the keys stand in the top bar, before the build cycle; with
+     no top bar place they float at the C-Panel's top right as before. */
+  const head = useHeadSlot("before");
   React.useEffect(() => {
     const panel = document.querySelector<HTMLElement>("[data-agents-left]");
     if (!panel) return;
@@ -82,8 +86,8 @@ export function ExtDock({ Stage }: { Stage: React.ComponentType<{ wide: boolean;
   const shown = open === "bench" || open === "door" || open === "nano" ? null : agents.find((a) => a.agent === open) ?? null;
   return (
     <>
-      {at ? createPortal(
-        <nav data-ext-dock={agents.length} aria-label="Outside models" className="fixed z-[47] flex flex-row flex-wrap gap-1.5" style={{ left: at.left, top: at.top }}>
+      {head || at ? createPortal(
+        <nav data-ext-dock={agents.length} data-ext-dock-at={head ? "head" : "panel"} aria-label="Outside models" className={head ? "flex shrink-0 flex-row flex-nowrap items-center gap-1.5" : "fixed z-[47] flex flex-row flex-wrap gap-1.5"} style={head ? undefined : { left: at!.left, top: at!.top }}>
           <DoorChip on={open === "door"} onClick={() => setOpen((o) => (o === "door" ? null : "door"))} />
           <NanoChip on={open === "nano"} onClick={() => setOpen((o) => (o === "nano" ? null : "nano"))} />
           {agents.map((a) => {
@@ -97,7 +101,7 @@ export function ExtDock({ Stage }: { Stage: React.ComponentType<{ wide: boolean;
               </button>
             );
           })}
-        </nav>, document.body) : null}
+        </nav>, head ?? document.body) : null}
       {open ? (
         <Stage wide={false}>
           <div data-ext-stage={open} className="flex h-full min-h-0 justify-center gap-3 p-3" style={{ paddingTop: 44 }}>

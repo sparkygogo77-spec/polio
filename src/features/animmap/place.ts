@@ -19,3 +19,6 @@ export function setMapInPanel(on: boolean) {
   useMapInPanel.setState({ on, loaded: true });
   try { localStorage.setItem(KEY, on ? "1" : "0"); } catch { /* kept for this visit only */ }
 }
+
+/* 🏠 HOMEHUB2: for tests and J's console: put the map in the C-Panel (or take it out) without a reload. */
+if (typeof window !== "undefined") (window as unknown as { __animMapPlace?: unknown }).__animMapPlace = { panel: setMapInPanel };

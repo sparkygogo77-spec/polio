@@ -69,7 +69,7 @@ try {
   await page.waitForFunction((n) => document.querySelectorAll("[data-float-model][data-float-ready]").length >= n, ids.length, { timeout: 30_000 }).catch(() => {});
 
   /* 2 */
-  await page.waitForSelector("[data-agents-left] [data-cpanel-cycler]", { timeout: 10_000 }).catch(() => {});
+  await page.waitForSelector("[data-head-slot=after] [data-cpanel-cycler]", { timeout: 10_000 }).catch(() => {});
   await page.locator("[data-cpanel-cycler-name]").first().click();
   await page.locator(`[data-cpanel-cycler-model="${ids[0]}"]`).click();
   await page.waitForTimeout(300);

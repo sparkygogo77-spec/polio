@@ -19,7 +19,10 @@ import {
 } from "./mapRules";
 import { labQueueHref } from "./LabQueue";
 import { MAPS, THINGS, partnerOf } from "./maps";
-import { DURATIONS, Puppet } from "./Puppet";
+import { DURATIONS, Puppet, takeOf } from "./Puppet";
+import { FpFrame } from "./FpFrame";
+import { extraThings, modelOfExtra, modelOfThing, useMapModels } from "./mapModels";
+import { MovesScreen } from "@/features/hub/stage/MovesScreen";
 import { fpHref } from "@/features/hub/FirstPerson";
 import { SoundTrack } from "@/features/sound/SoundTrack";
 import { openDock, useAgents } from "@/features/agents/store";
@@ -185,11 +188,18 @@ export function putInPanel() {
 function MapBody({ tint: modTint, one = false }: { tint: string; one?: boolean }) {
   const inPanel = useMapInPanel((s) => s.on);
   const st = useAnimMap();
-  const thing = THINGS.find((t) => t.id === st.thing) ?? THINGS[0]!;
+  /* 🏠 HOMEHUB2 (J, 10 Dec: "i want the most optimal camera angles for each individual animation"): a thing whose
+     model the mod has plays every move on that model, each from its own best angle; creatures with no thing here
+     get one under Mobs. */
+  const models = useMapModels((s) => s.list);
+  const all = [...THINGS, ...extraThings(THINGS, models)];
+  const modelOf = (id: string) => modelOfThing(id, models) ?? modelOfExtra(id, models);
+  const thing = all.find((t) => t.id === st.thing) ?? THINGS[0]!;
   const map = thing.map ? MAPS[thing.map] : undefined;
+  const model = modelOf(thing.id);
   const tint = thing.colour ?? modTint;
   const partner = partnerOf(thing.id);
-  const things = THINGS.filter((t) => t.kind === st.kind || t.id === partner);
+  const things = all.filter((t) => t.kind === st.kind || t.id === partner);
   return (
     <>
       {/* line 7: the rows above (kinds of the project, things of the kind, the picked one centred) */}
@@ -216,15 +226,16 @@ function MapBody({ tint: modTint, one = false }: { tint: string; one?: boolean }
       <Row data="things" centre>
         {things.map((t) => (
           <Chip key={t.id} data={`thing:${t.id}`} on={t.id === thing.id} lit={t.id === partner} big={t.id === thing.id} tint={t.colour ?? tint} onClick={() => st.set({ thing: t.id })}>
-            {t.label}{t.map ? "" : " · no map yet"}
+            {t.label}{t.map || modelOf(t.id) ? "" : " · no map yet"}
           </Chip>
         ))}
       </Row>
-      {map ? <TheMap key={map.id} mapId={map.id} tint={tint} one={one} /> : (
+      {map ? <TheMap key={map.id} mapId={map.id} tint={tint} one={one} /> : model ? null : (
         <div data-animmap-empty={thing.id} style={{ padding: 18, borderRadius: 12, border: `1px dashed ${EDGE}`, color: DIM, font: `600 13px ${SANS}`, textAlign: "center" }}>
           {thing.label} has no animation map yet: its animations are not recorded with their in-betweens.
         </div>
       )}
+      {model ? <div data-animmap-moves={thing.id}><MovesScreen key={model.url} models={[model]} fixed={model.id} tint={tint} cell={one ? 170 : 200} /></div> : null}
       <QueueBar tint={tint} />
     </>
   );
@@ -280,6 +291,8 @@ function TheMap({ mapId, tint, one = false }: { mapId: string; tint: string; one
     st.set({ anim: { ...st.anim, [mapId]: id } });
     if (scroll && !one) requestAnimationFrame(() => sections.current[id]?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   };
+  /* 🏠 HOMEHUB2: the first-person frame shows the step the pointer was last on (the first one with a take until then). */
+  const [fpAt, setFpAt] = React.useState<string | null>(null);
   const dragId = React.useRef<string | null>(null);
   const onDrop = (before: string | null) => { const id = dragId.current; dragId.current = null; if (id && id !== before) st.set({ order: { ...st.order, [mapId]: moveBefore(anims.map((a) => a.id), id, before) } }); };
   const flip = (k: string, t: Relation) => st.set({ overrides: { ...st.overrides, [mapId]: { ...(st.overrides[mapId] ?? {}), [k]: nextRelation(t) } } });
@@ -294,6 +307,13 @@ function TheMap({ mapId, tint, one = false }: { mapId: string; tint: string; one
         style={{ display: "flex", flexDirection: "column", gap: 0, padding: a.chain.length ? "8px 8px 10px" : "4px 8px", borderRadius: 14, border: `1px solid ${on ? `${tint}88` : EDGE}`, boxShadow: on ? `0 0 16px ${tint}26` : "none", background: on ? "rgba(0,0,0,.25)" : "rgba(0,0,0,.12)" }}>
         <AnimHead a={a} on={on} tint={tint} onPick={() => pick(a.id)} onDrag={() => { dragId.current = a.id; }}
           onQueue={a.chain.length ? () => st.set({ queue: [...st.queue, ...queueAnim(a, st.variant, DURATIONS)] }) : undefined} />
+        {on ? (() => {
+          const clipOf = (n: ChainNode) => { const vs = n.variants ?? []; return vs[Math.min(st.variant[n.id] ?? 0, Math.max(0, vs.length - 1))]?.clip ?? n.clip; };
+          const withTake = a.chain.filter((n) => takeOf(clipOf(n)));
+          const n = withTake.find((x) => x.id === fpAt) ?? withTake[0];
+          const clip = n ? clipOf(n) : undefined;
+          return n && clip ? <div data-animmap-fp={n.id} style={{ display: "flex", justifyContent: "center", padding: "8px 0 2px" }}><FpFrame clip={clip} tint={tint} w={one ? 240 : 288} /></div> : null;
+        })() : null}
         {a.chain.length ? (
           <div data-animmap-chain={a.id} style={{ display: "flex", flexDirection: "column", alignItems: "stretch", paddingLeft: 22 }}>
             {a.chain.map((n) => {
@@ -305,7 +325,7 @@ function TheMap({ mapId, tint, one = false }: { mapId: string; tint: string; one
               return (
                 <React.Fragment key={n.id}>
                   <Joint tint={tint} />
-                  <Step anim={a} node={n} tint={tint} mapId={mapId} onLine={startLine} />
+                  <div style={{ display: "contents" }} onPointerOver={() => { if (on && fpAt !== n.id) setFpAt(n.id); }}><Step anim={a} node={n} tint={tint} mapId={mapId} onLine={startLine} /></div>
                   {mine.length ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, margin: "4px 0 0 14px", paddingLeft: 8, borderLeft: `1px dashed ${tint}44` }}>
                       <span data-animmap-branches={`in:${n.id}`} style={{ display: "contents" }}>{mine.filter((b) => b.incoming).map(row)}</span>
