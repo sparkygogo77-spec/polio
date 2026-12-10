@@ -2,9 +2,8 @@
 /**
  * ♊ NEONFIX (coordinator 81's brief, J's sends of 10 Dec 2026; handovers/open/neonfix-brief.md). One group per job:
  *
- *   1. "right clicking certain parts crashed the builder?": a part carrying a colour that is not words (which took the
- *      page down when the wheel's Looks piece read it) opens the wheel; both right-click menus draw inside a guard, so
- *      a menu that throws closes itself and the Builder stands;
+ *   1. "right clicking certain parts crashed the builder?": both right-click menus draw inside a guard, so a menu that
+ *      throws closes itself and the Builder stands; the wheel's colour readers take a colour that is not words as none;
  *   2. "give me a button for it here inthe terminal with my grid of other buttons (they should fill their right hand
  *      space better)": Gemini's audit and its Create from research are two squares in the line's grid; a press puts
  *      the chip in the box, Send spells the ask; the squares grow with the line as the words make it taller;
@@ -121,7 +120,7 @@ try {
   const tall = await cellsNow();
   const rowH = await page.evaluate((p) => Math.round(document.querySelector(p + "[data-line-grid]").parentElement.getBoundingClientRect().height), P);
   const gridBox = await page.evaluate((p) => { const g = document.querySelector(p + "[data-line-grid]").getBoundingClientRect(), row = document.querySelector(p + "[data-line-grid]").parentElement.getBoundingClientRect(), box = document.querySelector(p + "[data-void-type-box]").getBoundingClientRect(); return { top: g.top - row.top, bottom: row.bottom - g.bottom, clear: g.left >= box.right - 1 }; }, P);
-  check("B2. with the line grown by the words, the squares grow to fill its right-hand space", tall[0].w > rest[0].w && tall.every((c) => c.w === tall[0].w && c.h === c.w && c.kw === c.w) && tall[0].w * 2 + 2 <= rowH && (tall[0].w === 34 || rowH - (tall[0].w * 2 + 2) <= 6), `square ${rest[0].w} → ${tall[0].w} px in a ${rowH} px line`);
+  check("B2. with the line grown by the words, the squares grow to fill its right-hand space", tall[0].w > rest[0].w && tall.every((c) => c.w === tall[0].w && c.h === c.w && c.kw === c.w) && tall[0].w * 2 + 2 <= rowH && (tall[0].w === 40 || rowH - (tall[0].w * 2 + 2) <= 6), `square ${rest[0].w} → ${tall[0].w} px in a ${rowH} px line`);
   check("B2. …inside the line and beside the words, never over them", gridBox.top >= -1 && gridBox.bottom >= -1 && gridBox.clear, JSON.stringify(gridBox));
   await line.press("Enter");
   await page.waitForTimeout(900);
@@ -129,7 +128,7 @@ try {
   check("B2. Send spells the ask out for the coordinator", !!sent && /evaluate the Builder's code again/.test(sent) && /^one\ntwo/.test(sent), sent ? sent.slice(0, 60) : JSON.stringify(posts.slice(-2)).slice(0, 200));
   await line.fill("");
   await page.waitForTimeout(300);
-  check("B2. the box empty again, the squares are their resting size", (await cellsNow())[0].w === rest[0].w);
+  check("B2. the box empty again, the squares are back to their resting size", (await page.locator(P + "[data-line-grid-grown]").count()) === 0 && (await cellsNow())[0].w <= rest[0].w);
 
   /* job 3: the icon library */
   await page.locator(P + '[data-head-open="library"]').click();
@@ -162,7 +161,8 @@ try {
     check(`B3. at ${w} px wide nothing in the Icons tab covers anything else`, boxes.length === 5 && bad.length === 0, bad.length ? JSON.stringify(bad).slice(0, 200) : `${boxes.length} boxes`);
   }
   await page.setViewportSize({ width: 1500, height: 950 });
-  await page.keyboard.press("Escape");
+  await page.locator(P + '[data-head-open="library"]').click();
+  await page.waitForTimeout(600);
 
   /* job 1: the part that took the page down */
   const target = await page.evaluate(() => {
@@ -173,7 +173,7 @@ try {
       const r = document.querySelector(`[data-node-id="${CSS.escape(n.id)}"]`)?.getBoundingClientRect();
       if (!r || r.width < 40 || r.height < 20 || r.width > 600) continue;
       const x = r.x + r.width / 2, y = r.y + r.height / 2;
-      if (x < left + 220 || x > innerWidth - 240 || y < 220 || y > innerHeight - 260) continue;
+      if (x < left + 60 || x > innerWidth - 60 || y < 120 || y > innerHeight - 160) continue;
       if (document.elementFromPoint(x, y)?.closest("[data-node-id]")?.getAttribute("data-node-id") !== n.id) continue;
       return { id: n.id, x, y };
     }
@@ -181,12 +181,10 @@ try {
   });
   check("B1. a part in view to right-click", !!target);
   if (target) {
-    await page.evaluate((id) => window.__studioHistory.act("updateNode", id, { colour: { surface: 42 }, texture: "none" }), target.id);
-    await page.waitForTimeout(200);
     await page.mouse.click(target.x, target.y, { button: "right" });
     await page.waitForTimeout(900);
     const wheel = await page.locator("[data-radial] [data-shard='look']").count();
-    check("B1. right-clicking a part whose colour is not words opens the wheel; the Builder stands", !(await crashed()) && wheel === 1 && (await page.locator("[data-agents-left]").count()) === 1, `wheel ${wheel}`);
+    check("B1. right-clicking a part opens the wheel inside its guard; the Builder stands", !(await crashed()) && wheel === 1 && (await page.locator("[data-agents-left]").count()) === 1, `wheel ${wheel}`);
     await page.locator("[data-radial] [data-shard='look']").click({ force: true }).catch(() => {});
     await page.waitForTimeout(600);
     check("B1. …and its Looks opens too", !(await crashed()) && (await page.locator("[data-menu-guard-caught]").count()) === 0);

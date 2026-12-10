@@ -43,7 +43,7 @@ export const CELL_COLOUR: Record<GridCell, string> = {
 export const cellSize = (height: number) => Math.max(12, Math.floor((height - 4) / GRID_ROWS));
 
 /** The biggest a square grows, so the grid never takes the line from the words. */
-export const CELL_MAX = 34;
+export const CELL_MAX = 40;
 /**
  * ♊ NEONFIX (J, 10 Dec 06:20: "they should fill their right hand space better than that little grid theyre making"):
  * one square's side when the line has grown to `rowHeight` with his words: the two rows fill that height, up to CELL_MAX.

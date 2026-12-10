@@ -720,7 +720,7 @@ export function boxStyle(n: NodeBox, t: Theme, palette?: Palette): React.CSSProp
  * this repository names most often, in miniature.
  */
 export function inkOf(raw: string | null | undefined, palette: Palette | undefined, fallback: string): string {
-  const v = (raw ?? "").trim();
+  const v = (typeof raw === "string" ? raw : "").trim();
   if (!v) return fallback;
   if ((ROLES as readonly string[]).includes(v)) return palette ? palette[v as RoleId] : fallback;
   return parseColor(v) ? v : fallback;

@@ -48,10 +48,12 @@ export function LineGrid({ height, cells }: { height: number; cells: Partial<Rec
   React.useLayoutEffect(() => {
     const row = host.current?.parentElement;
     if (!row || typeof ResizeObserver === "undefined") return;
-    const read = () => setRowH(Math.round(row.getBoundingClientRect().height));
+    /* The box J types in is what grows; measuring the row itself would count this grid, which then could never shrink back. */
+    const box = row.querySelector<HTMLElement>("[data-void-type-box]");
+    const read = () => setRowH(Math.round(box ? box.getBoundingClientRect().height + 6 : 0));
     read();
     const ro = new ResizeObserver(read);
-    ro.observe(row);
+    ro.observe(box ?? row);
     return () => ro.disconnect();
   }, []);
   const size = fillSize(height, rowH);
