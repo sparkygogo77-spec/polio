@@ -30,10 +30,12 @@ export function setCursor(this: ModelStage, clientX: number | null, clientY = 0)
 export function cursorSpot(this: ModelStage): THREE.Vector3 | null {
   const c = this.cursor;
   if (!c || performance.now() - c.at > CURSOR_STALE) return null;
-  /* the camera moves under a still pointer: the spot is found again when the view changed */
-  const cam = this.camera.position.toArray().map((v) => v.toFixed(2)).join(",") + this.camera.quaternion.toArray().map((v) => v.toFixed(3)).join(",");
-  if (c.spot && c.cam === cam) return c.spot;
-  c.cam = cam;
+  /* 🌫 SANDREAL (J, 10 Dec: "the heads of the models are affected by my camera position find if thats a flaw"): it was.
+     The spot was found again whenever the view changed, so with the pointer still, turning or zooming the camera swept
+     the spot over the ground and every head followed the camera. Now the spot is found once, when the pointer moves,
+     and stays where it is on the ground until the pointer moves again. */
+  if (c.cam) return c.spot;
+  c.cam = "found";
   const ray = this.rayAt(c.x, c.y);
   const w = this.oneWorld();
   const base = this.world?.base.y ?? 0;

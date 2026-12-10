@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { GenWorld } from "../genWorld";
 import { PlaceWorld } from "../placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
-import { HeadLook, bodyRadius, footGap, mergeParts, setPieces } from "@/features/creatures/guest";
+import { EFFECT, HeadLook, bodyRadius, footGap, mergeParts, ownBox, setPieces, shrunk } from "@/features/creatures/guest";
 import { wearJSpider } from "@/features/creatures/looks";
 import { isSpider, pickSpider, slotOf, wearLook, type Pick, type SpiderTable } from "@/features/creatures/spiderBiome";
 import SPIDER_TABLE from "@/data/spider-biomes.json";
@@ -287,7 +287,10 @@ export function rideWorld(this: ModelStage, dt = 0) {
   /* 🦅 PLAYIN: while you fly or walk the camera is yours (no follow, no push out of a body). */
   if (root && !this.flyer?.on) {
     const own = new THREE.Box3();
-    root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && !w.props.some((p) => p === o || p.getObjectById(o.id))) own.union(new THREE.Box3().setFromObject(o, false)); });
+    /* 🌫 SANDREAL: each part's own box, effects and parts a clip has shrunk away left out. Every part's box took in all
+       the parts below it, so with the beam out "the body" was 235 blocks wide and the camera was thrown out of that. */
+    const one = new THREE.Box3();
+    root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && !EFFECT.test(o.name) && !shrunk(o, root) && !w.props.some((p) => p === o || p.getObjectById(o.id))) { ownBox(o, one); if (!one.isEmpty()) own.union(one); } });
     const out = own.isEmpty() ? null : outOfBox(this.camera.position.toArray() as V3, { min: own.min.toArray() as V3, max: own.max.toArray() as V3 }, 0.4);
     if (out) { this.camera.position.set(...out); this.dirty = true; }
   }

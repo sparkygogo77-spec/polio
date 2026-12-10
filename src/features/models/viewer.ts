@@ -147,6 +147,8 @@ export class ModelStage {
     forward: number; face: number; heading: number; speed: number; state: "move" | "rest"; target: [number, number] | null; restLeft: number; actLeft: number;
     base: THREE.AnimationAction | null; baseName: string; inPlace: Map<string, THREE.AnimationClip>; layer: THREE.AnimationMixer;
     layers: Map<string, THREE.AnimationAction>; auto: boolean; travelled: number;
+    /** 🌫 SANDREAL: how fast it goes now (blocks/s): gained and lost by its weight, never all at once. */
+    cur?: number;
     /** 🧰 SANDPANELS: the clip J is playing on a loop where it stands (its own life is off meanwhile), or "". */
     holding?: string;
     /** 🕷 SPIDERACT: eating while it walks on (J: "it should MOVE independently of EATING"): the eat clip, seconds left. */
@@ -276,7 +278,10 @@ export class ModelStage {
       if (this.pingMark) this.stepPing(real);
       if (this.guests.length) this.cullFar();
       /* 🌊 SIMVIEW3: its head turns to face you (or what it fights); the fish school round it. */
-      if (this.world && this.mainHead && this.life && !this.paused) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, real * MOVE_TUNE.animSpeed); if (this.mainHead.yaw) this.mainStitch?.rejoin(this.mainHead.head); }
+      /* 🌫 SANDREAL (J, 10 Dec: "when i pause in between animations it teleports the mob? shouldnt be possible"): paused,
+         the head keeps the turn it had (no time passes for it). Its turn was taken off every frame and only put back
+         while playing, so on pause the head, and with it the jaw and the beam, swung back to the clip's own pose. */
+      if (this.world && this.mainHead && this.life) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, this.paused ? 0 : real * MOVE_TUNE.animSpeed); if (this.mainHead.yaw) this.mainStitch?.rejoin(this.mainHead.head); }
       if (this.thoughts) this.drawThoughts();
       if (this.fish && !this.paused) this.stepFishNow(real);
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
@@ -354,7 +359,9 @@ export class ModelStage {
   /** 👀 LOOKCURSOR: the pointer over the view (its ground spot found when asked), and who you sent somewhere (looks free until). */
   cursor: { x: number; y: number; at: number; spot: THREE.Vector3 | null; cam: string } | null = null;
   freeUntil = new Map<string, number>();
-  private onMove = (e: PointerEvent) => { this.setCursor(e.clientX, e.clientY); };
+  /* 🌫 SANDREAL (J, 10 Dec: "the heads of the models are affected by my camera position find if thats a flaw"): it was:
+     dragging to turn the camera moves the pointer too, so every head followed the drag. A drag is not a look. */
+  private onMove = (e: PointerEvent) => { if (e.buttons) return; this.setCursor(e.clientX, e.clientY); };
   private onLeave = () => { this.setCursor(null); };
   stepMainMind(...a: Parameters<typeof life.stepMainMind>) { return life.stepMainMind.call(this, ...a); }
   mainNeed() { return life.mainNeed.call(this); }
