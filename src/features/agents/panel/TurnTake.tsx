@@ -11,6 +11,7 @@ import * as React from "react";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { bodyBox, frameCamera, lightFor } from "@/features/models/poseTile";
 
 const files = new Map<string, Promise<GLTF>>();
 function load(url: string): Promise<GLTF> {
@@ -32,7 +33,12 @@ export function clipFor(clips: { name: string }[], want: string): number {
   return 0;
 }
 
-export function TurnTake({ url, clip = "", w, h, drag = true, label = "" }: { url: string; clip?: string; w: number; h: number; drag?: boolean; label?: string }) {
+/**
+ * 🗳 ROUNDTIDY2 (J, 10 Dec: "the model 3d view good camera angle and a light placed in the angle that makes it look best";
+ * "a camera angle that on hover plays the animations but you cant drag"): `best` frames it as the Home cards do (a
+ * three-quarter view from in front, lit by a sun, a sky fill and a rim); `spin` false holds it still at that angle.
+ */
+export function TurnTake({ url, clip = "", w, h, drag = true, label = "", spin = true, best = false }: { url: string; clip?: string; w: number; h: number; drag?: boolean; label?: string; spin?: boolean; best?: boolean }) {
   const host = React.useRef<HTMLDivElement>(null);
   const [state, setState] = React.useState<"loading" | "ready" | "failed">("loading");
   React.useEffect(() => {
@@ -47,12 +53,11 @@ export function TurnTake({ url, clip = "", w, h, drag = true, label = "" }: { ur
     renderer.domElement.setAttribute("data-turn-take-canvas", "");
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 2.2));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(2, 3, 2); scene.add(sun);
+    if (!best) { scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 2.2)); const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(2, 3, 2); scene.add(sun); }
     const camera = new THREE.PerspectiveCamera(32, w / h, 0.01, 100);
     camera.position.set(0, 0.45, 2.8); camera.lookAt(0, 0, 0);
     const turn = new THREE.Group(); scene.add(turn);
-    let yaw = 0.5, pitch = 0, held: { x: number; y: number } | null = null, mixer: THREE.AnimationMixer | null = null;
+    let yaw = best ? 0 : 0.5, pitch = 0, held: { x: number; y: number } | null = null, mixer: THREE.AnimationMixer | null = null;
     const down = (e: PointerEvent) => { if (!drag) return; held = { x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); e.stopPropagation(); };
     const move = (e: PointerEvent) => { if (!held) return; yaw += (e.clientX - held.x) * 0.012; pitch = Math.max(-1, Math.min(1, pitch + (e.clientY - held.y) * 0.01)); held = { x: e.clientX, y: e.clientY }; };
     const up = () => { held = null; };
@@ -65,7 +70,7 @@ export function TurnTake({ url, clip = "", w, h, drag = true, label = "" }: { ur
       raf = requestAnimationFrame(frame);
       const dt = Math.min(0.1, clock.getDelta());
       if (!seen || document.hidden) return;
-      if (!held) yaw += dt * 0.45;
+      if (!held && spin) yaw += dt * 0.45;
       turn.rotation.set(pitch, yaw, 0);
       mixer?.update(dt);
       renderer.render(scene, camera);
@@ -78,7 +83,8 @@ export function TurnTake({ url, clip = "", w, h, drag = true, label = "" }: { ur
       model.position.sub(mid).multiplyScalar(s); model.scale.setScalar(s);
       turn.add(model);
       const k = clipFor(g.animations, clip);
-      if (k >= 0) { mixer = new THREE.AnimationMixer(model); mixer.clipAction(g.animations[k]!).play(); }
+      if (k >= 0) { mixer = new THREE.AnimationMixer(model); mixer.clipAction(g.animations[k]!).play(); mixer.update(0); }
+      if (best) { const b = bodyBox(turn); lightFor(scene, b); frameCamera(turn, b, camera); }
       setState("ready");
     }).catch(() => { if (!gone) setState("failed"); });
     frame();
@@ -89,7 +95,7 @@ export function TurnTake({ url, clip = "", w, h, drag = true, label = "" }: { ur
       turn.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); });
       renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
     };
-  }, [url, clip, w, h, drag]);
+  }, [url, clip, w, h, drag, spin, best]);
   return (
     <div ref={host} data-turn-take={state} data-turn-clip={clip} aria-label={label ? `${label}, turning slowly${drag ? "; drag to turn it" : ""}` : undefined}
       style={{ position: "relative", width: w, height: h, cursor: drag ? "grab" : "default", touchAction: "none" }}>

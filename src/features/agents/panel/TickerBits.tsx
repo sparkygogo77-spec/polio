@@ -10,6 +10,34 @@ import { NEWS_INK, timersOf, tokenParts, type NewsItem, type SpentParts, type Ti
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", SOFT = "#d9d0ee";
 const SANS = "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif";
+/**
+ * 🗳 ROUNDTIDY2 (J, 10 Dec: "when not hovering on the tokens i dont want to see it, must be a bug"; "i just captured a part
+ * of the interface while in the sandbox and this popped up?"): a hover card shows only while the pointer is on its key
+ * (or the key has keyboard focus). The focus a press leaves behind came back with the window after a screen capture and
+ * opened the card with nobody pointing; now only a keyboard focus opens it, and the card goes on a press elsewhere, a
+ * scroll, the window losing focus, or the pointer moving off the key.
+ */
+export function useHoverCard<T extends HTMLElement, A>(ref: React.RefObject<T | null>, place: (r: DOMRect) => A | null) {
+  const [at, setAt] = React.useState<A | null>(null);
+  const hide = React.useCallback(() => setAt(null), []);
+  const show = React.useCallback(() => { const r = ref.current?.getBoundingClientRect(); setAt(r ? place(r) : null); }, [ref, place]);
+  React.useEffect(() => {
+    if (!at) return;
+    const off = (e: PointerEvent) => { const el = ref.current; if (!el || !(e.target instanceof Node) || !el.contains(e.target)) hide(); };
+    window.addEventListener("pointermove", off, true);
+    window.addEventListener("pointerdown", hide, true);
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("blur", hide);
+    document.addEventListener("visibilitychange", hide);
+    return () => { window.removeEventListener("pointermove", off, true); window.removeEventListener("pointerdown", hide, true); window.removeEventListener("scroll", hide, true); window.removeEventListener("blur", hide); document.removeEventListener("visibilitychange", hide); };
+  }, [at, hide, ref]);
+  const keys = {
+    onMouseEnter: show, onMouseLeave: hide, onBlur: hide,
+    onFocus: (e: React.FocusEvent<T>) => { try { if (e.currentTarget.matches(":focus-visible")) show(); } catch { /* old browser: hover only */ } },
+  };
+  return { at, hide, keys };
+}
+
 const fmt = (n: number) => (n >= 999_500 ? `${(n / 1e6).toFixed(n >= 9_950_000 ? 0 : 1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(Math.round(n)));
 
 /** How long it has run, then the time since its newest message: the far right of the line. */
@@ -31,13 +59,13 @@ export function Timers({ row, now }: { row: TimerRow; now: number }) {
  * green when it is done news, else the pane's plain ink.
  */
 export function StatusSentence({ item }: { item: NewsItem }) {
-  const [at, setAt] = React.useState<{ x: number; y: number; w: number } | null>(null);
   const ref = React.useRef<HTMLSpanElement>(null);
-  const show = () => { const r = ref.current?.getBoundingClientRect(); if (r && ref.current && ref.current.scrollWidth > ref.current.clientWidth + 1) setAt({ x: r.left - 6, y: r.top - 4, w: Math.max(r.width + 12, 240) }); };
+  const place = React.useCallback((r: DOMRect) => (ref.current && ref.current.scrollWidth > ref.current.clientWidth + 1 ? { x: r.left - 6, y: r.top - 4, w: Math.max(r.width + 12, 240) } : null), []);
+  const { at, keys } = useHoverCard(ref, place);
   const tint = item.kind === "ask" ? NEWS_INK.ask : item.kind === "done" ? NEWS_INK.done : SOFT;
   return (
     <>
-      <span ref={ref} data-pane-status={item.kind} tabIndex={0} aria-label={item.words} onMouseEnter={show} onMouseLeave={() => setAt(null)} onFocus={show} onBlur={() => setAt(null)}
+      <span ref={ref} data-pane-status={item.kind} tabIndex={0} aria-label={item.words} {...keys}
         className="min-w-0 flex-1 truncate" style={{ color: tint, fontFamily: SANS, fontSize: 11.5, fontWeight: 600, lineHeight: "20px", cursor: "default" }}>{item.words}</span>
       {at && typeof document !== "undefined" ? createPortal(
         <div data-pane-status-whole="" role="tooltip" className="pointer-events-none" style={{ position: "fixed", left: Math.max(8, Math.min(at.x, window.innerWidth - Math.min(at.w, 420) - 8)), top: at.y, width: Math.min(at.w, 420), zIndex: 90, background: "rgba(8,10,18,.97)", border: "1px solid rgba(255,255,255,.28)", borderRadius: 6, padding: "4px 6px", color: tint, font: `600 11.5px/1.4 ${SANS}`, boxShadow: "0 6px 20px rgba(0,0,0,.55)", overflowWrap: "anywhere" }}>
@@ -56,15 +84,15 @@ export function StatusSentence({ item }: { item: NewsItem }) {
  */
 export function StopSign({ label, onPress, said = "", parts = [] }: { label: string; onPress: () => void; said?: string; parts?: { pid: number; what: string; mb: number }[] }) {
   const ref = React.useRef<HTMLButtonElement>(null);
-  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
-  const show = () => { const r = ref.current?.getBoundingClientRect(); if (r) setAt({ x: Math.max(8, Math.min(r.right - 250, window.innerWidth - 258)), y: r.bottom + 6 }); };
+  const place = React.useCallback((r: DOMRect) => ({ x: Math.max(8, Math.min(r.right - 250, window.innerWidth - 258)), y: r.bottom + 6 }), []);
+  const { at, hide, keys } = useHoverCard(ref, place);
   const total = parts.reduce((n, p) => n + p.mb, 0);
   const mb = (n: number) => (n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${Math.round(n)} MB`);
   return (
     <>
       <button ref={ref} type="button" data-pane-stop="" data-pane-stop-mb={Math.round(total)} title={said ? `${label} · ${said}` : undefined} aria-label={label}
-        onMouseEnter={show} onMouseLeave={() => setAt(null)} onFocus={show} onBlur={() => setAt(null)}
-        onClick={(e) => { e.stopPropagation(); setAt(null); onPress(); }}
+        {...keys}
+        onClick={(e) => { e.stopPropagation(); hide(); onPress(); }}
         className="polio-stop-sign inline-flex shrink-0 items-center justify-center" style={{ width: 16, height: 16, padding: 0, border: 0, background: "transparent", cursor: "pointer" }}>
         <span aria-hidden style={{ display: "block", width: 12, height: 12, borderRadius: 2, background: "var(--stop-fill, #e0202f)" }} />
         <style>{".polio-stop-sign{transition:transform .08s,filter .12s}.polio-stop-sign:hover,.polio-stop-sign:focus-visible{--stop-fill:#ff2a4a;filter:drop-shadow(0 0 4px #ff2a4a)}.polio-stop-sign:active{--stop-fill:#ff4d66;transform:scale(.85)}"}</style>
@@ -91,16 +119,16 @@ export function MbChip({ mb, words }: { mb: number; words: string }) {
 
 /** One icon; hover (or focus) shows the chat's tokens as one picture: context now, then what the total is made of. */
 export function TokensKey({ spent, ctx, label }: { spent: SpentParts | null; ctx: { contextTokens?: number; contextPct?: number }; label: string }) {
-  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
   const ref = React.useRef<HTMLButtonElement>(null);
+  const place = React.useCallback((r: DOMRect) => ({ x: Math.max(8, Math.min(r.left, window.innerWidth - 268)), y: r.bottom + 6 }), []);
+  const { at, keys } = useHoverCard(ref, place);
   const pic = tokenParts(spent, ctx);
   if (!spent && pic.context.n === null && pic.context.pct === null) return null;
-  const show = () => { const r = ref.current?.getBoundingClientRect(); if (r) setAt({ x: Math.max(8, Math.min(r.left, window.innerWidth - 268)), y: r.bottom + 6 }); };
   const sum = pic.parts.reduce((a, p) => a + p.n, 0) || 1;
   const words = `Tokens of ${label}: ${pic.parts.map((p) => `${p.words} ${fmt(p.n)}`).join(", ")}, total ${fmt(pic.total)}`;
   return (
     <>
-      <button ref={ref} type="button" data-info="tokens" aria-label={words} onMouseEnter={show} onMouseLeave={() => setAt(null)} onFocus={show} onBlur={() => setAt(null)} onClick={(e) => e.stopPropagation()}
+      <button ref={ref} type="button" data-info="tokens" aria-label={words} {...keys} onClick={(e) => e.stopPropagation()}
         className="inline-flex shrink-0 items-center justify-center" style={{ width: 16, height: 16, padding: 0, background: "transparent", border: 0, color: "#7fd6ff", cursor: "help" }}>
         <ChartPie aria-hidden style={{ width: 12, height: 12 }} strokeWidth={2.4} />
       </button>

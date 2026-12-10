@@ -658,10 +658,15 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
           /* 🎨 ICONS (J, 28 Nov 01:45: "the black bars are problematic put the image in the workspace"): on the board the
              picture sits on the workspace like any part, no bars or black behind it; full screen keeps its slim edges. */
           const placed: React.CSSProperties = { position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", ...(inStage ? { background: "transparent", boxShadow: "0 8px 30px rgba(0,0,0,.45)" } : { boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` }) };
+          /* 🗳 ROUNDTIDY2 (J, 10 Dec: "i dont want to see this version of the image only the fully rendered rotatable animation
+             models"): an option with a model take shows the model, turning and playing its clip, a drag turns it. One model
+             at a time (the shown option), so the views never run out of drawing contexts. */
+          const take = modelTake(x, HELPER_ORIGIN);
+          if (take) return on ? <div key={x.key} data-swap-model-view={x.key} data-on="1" style={{ ...placed, width: w, height: h, background: "rgba(0,0,0,.35)", borderRadius: 6 }}><TurnTake url={take.url} clip={x.clip ?? ""} w={w} h={h} label={`${x.key.toUpperCase()} ${x.label}`} best /></div> : null;
           return <LiveOption key={x.key} part={liveOf(slide)} variant={x.variant} w={w} h={h} attrs={{ "data-swap-live": x.key, "data-on": on ? "1" : "0" }} style={placed}
             fallback={(() => { const pic = <Pic src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} plain={{ key: x.key, label: x.label, desc: x.desc }} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }} style={placed} />;
               const r = roundOfSlide(slide);
-              return r ? <ClipOption round={r} optionKey={x.key} picture={x.picture} file={clips[x.key]} w={w} h={h} attrs={{ "data-swap-clip": x.key, "data-on": on ? "1" : "0" }} style={placed} fallback={pic} /> : pic; })()} />;
+              return r && on ? <ClipOption round={r} optionKey={x.key} picture={x.picture} file={clips[x.key]} w={w} h={h} attrs={{ "data-swap-clip": x.key, "data-on": on ? "1" : "0" }} style={placed} fallback={pic} /> : pic; })()} />;
         }) : null}
         </div>
         {zv.z > 1 ? <button type="button" data-swap-zoom-reset="" title="Back to fit (0, or a double-click)" onClick={() => setView({ z: 1, x: 0, y: 0 })} onPointerDown={(e) => e.stopPropagation()}
@@ -714,7 +719,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
           <span data-swap-verdict={o.key} className="relative shrink-0" style={{ width: 196, height: 22 }}>
             <span className="absolute" style={{ left: 0, bottom: 0, minWidth: 196, width: "max-content", maxWidth: 360, padding: 2, borderRadius: 8, background: "rgba(10,6,18,.96)" }}>
               <VerdictButtons key={`${slide.id}:${o.key}`} up question={o.set ? `${slide.id}/${o.set}` : slide.id} option={o.key} answer={false} disabled={busy} size="tiny" subject={`${slide.title ?? ""} ${o.label} ${o.desc ?? ""}`}
-                pickAttrs={{ "data-swap-choose": o.key }} onSent={(l, w) => { if (l === "pick") { setBusy(true); void onChoose(slide, slide.kind === "question" ? pickAnswer(o.key, w) : o.key).then((r) => { setBusy(false); setSaid(r || `Chose ${o.key.toUpperCase()}.`); }); } }} />
+                pickAttrs={{ "data-swap-choose": o.key }} onSent={(l, w) => { /* 🗳 ROUNDTIDY2 (J, 10 Dec: "when i like an attempt i cant even click pick because it sends immedaitely … and takes away the question"): on a round a Pick joins the answer line; Send sends it. */ if (l === "pick" && canAdd) { setStaged((x) => (x.includes(o.key) ? x : [...x, o.key])); setSaid(`${o.key.toUpperCase()} is on your answer: Send when you are ready.`); return; } if (l === "pick") { setBusy(true); void onChoose(slide, slide.kind === "question" ? pickAnswer(o.key, w) : o.key).then((r) => { setBusy(false); setSaid(r || `Chose ${o.key.toUpperCase()}.`); }); } }} />
             </span>
           </span>
         ) : <button type="button" data-swap-choose={o?.key ?? ""} aria-pressed={multi && o ? picks.includes(o.key) : undefined} disabled={busy} onClick={() => (multi ? o && flipPick(slide.id, o.key) : void choose())} style={{ ...btn, color: "#04121c", background: multi && o && picks.includes(o.key) ? "#3dffae" : "#fff", borderColor: "#fff", fontWeight: 900 }}>{multi ? `${o && picks.includes(o.key) ? "✓ Picked" : "＋ Pick"} ${o?.key.toUpperCase() ?? ""}` : `Choose ${o?.key.toUpperCase()}`}</button>}

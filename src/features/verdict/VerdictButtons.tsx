@@ -13,8 +13,7 @@ import * as React from "react";
 import { biomeOf, biomeTag, roundKind, LEVELS, LEVEL_ASK, LEVEL_WORDS, type Level, type Tag } from "./verdictRules";
 import { GrowNote } from "./GrowNote";
 import { TagChips } from "./TagChips";
-import { sendIterate, sendVerdict, useVerdicts, clearVerdict, useVerdictLog } from "./verdictStore";
-import { sentToday } from "./outbox";
+import { sendIterate, sendVerdict, useVerdicts, useVerdictLog } from "./verdictStore";
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { answerWithPictures } from "@/features/agents/panel/inlineTokens";
 import { postPress } from "@/features/markup/MarkupLayer";
@@ -65,9 +64,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
   }, []);
   /* One piece serves several options in turn (a question page): what was ticked or typed for one never rides on to the next. */
   React.useEffect(() => { setTicked([]); setWent(""); setSaid(""); setIterated(false); }, [question, option]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [list, setList] = React.useState(false);
   const waiting = useVerdictLog((s) => s.outbox.filter((o) => o.question === question && o.option === option).length);
-  const sentRows = useVerdictLog((s) => s.sent);
   const field = React.useRef<HTMLTextAreaElement>(null);
   /* 🗂 SHELF (J: "make it automatic the biome type it is"): the biome read off the model, ticked for him when a line opens. */
   const kind = React.useMemo(() => roundKind(`${subject} ${question}`), [subject, question]);
@@ -158,25 +155,11 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
         {/* 🎯 ROUNDS3: the words box is optional and only comes from here, after a Bad attempt or Try again. */}
         {mine.level !== "pick" ? <button type="button" data-verdict-why={option} onClick={() => { setOpen(mine.level); setWords((w) => w || mine.words); }} className="shrink-0 rounded" style={{ padding: "0 5px", fontSize: font - 1, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.25)" }}>＋ say why</button> : null}
         {mine.level === "pick" && !toggle ? <button type="button" data-verdict-iterate={option} disabled={busy} title="One press: the round's chat makes a new round, this one polished plus 3 new types" onClick={() => void iterate()} className="shrink-0 rounded font-black" style={{ padding: "0 6px", fontSize: font - 0.5, color: "#04121c", background: iterated ? "#b8f5c8" : "#ffd479", border: 0 }}>{iterated ? "✓ 3 new + polish asked" : "3 new + polish this"}</button> : null}
-        {/* …and a verdict already given comes off again here (this browser; the chat keeps what it was sent). */}
-        <button type="button" data-verdict-clear={option} aria-label={`Take back ${LEVEL_WORDS[mine.level]} on ${option.toUpperCase()}`} title={`Take back ${LEVEL_WORDS[mine.level]}`} onClick={() => clearVerdict(question, option)}
-          className="shrink-0 rounded" style={{ padding: "0 5px", fontSize: font - 1, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.25)" }}>× {mine.words ? "delete" : `undo ${LEVEL_WORDS[mine.level]}`}</button>
+        {/* 🗳 ROUNDTIDY2 (J, 10 Dec, drag mode: Remove "Take back Bad attempt on C"): no take-back button; a new press changes it. */}
       </span> : null}
-      {went === "sent" && !waiting ? <span role="status" data-verdict-sent="" style={{ fontSize: font - 0.5, color: "#b8f5c8", fontWeight: 800 }}>Sent: the coordinator has it</span> : null}
+      {went === "sent" && !waiting && !up ? <span role="status" data-verdict-sent="" style={{ fontSize: font - 0.5, color: "#b8f5c8", fontWeight: 800 }}>Sent: the coordinator has it</span> : null}
       {waiting ? <span role="status" data-verdict-error="" data-verdict-waiting={waiting} style={{ fontSize: font - 0.5, color: "#ffc9c9", fontWeight: 800 }}>Not sent yet{said ? `: ${said.replace(/^Not sent( yet)?: /, "")}` : ": kept here, it goes again on its own."}</span> : said && went !== "kept" ? <span role="status" data-verdict-error="" style={{ fontSize: font - 0.5, color: "#ffc9c9" }}>{said}</span> : null}
-      {went || waiting || mine ? (
-        <span className="flex flex-col gap-0.5">
-          <button type="button" data-verdict-today={question} aria-expanded={list} onClick={() => setList(!list)} className="self-start rounded" style={{ padding: "0 6px", fontSize: font - 1, color: "#fff", background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.22)" }}>Sent today · {sentToday(sentRows, Date.now()).length}{list ? " ▴" : " ▾"}</button>
-          {list ? (
-            <ul data-verdict-today-list="" className="m-0 flex list-none flex-col p-0" style={{ gap: 1, maxHeight: 160, overflowY: "auto", fontSize: font - 1, color: "#d9d0ee" }}>
-              {sentToday(sentRows, Date.now()).map((r) => (
-                <li key={r.id} data-verdict-today-row={r.how}>{new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · <b style={{ color: LEVEL_COLOUR[r.level] }}>{LEVEL_WORDS[r.level]}</b> {r.option.toUpperCase()} on {r.question}{r.words ? `: ${r.words}` : ""}{r.how === "note" ? " (as a note)" : ""}</li>
-              ))}
-              {!sentToday(sentRows, Date.now()).length ? <li>Nothing has landed today yet.</li> : null}
-            </ul>
-          ) : null}
-        </span>
-      ) : null}
+      {/* 🗳 ROUNDTIDY2 (J, 10 Dec, drag mode: Remove "Sent today · 48 ▾", twice): the day's list is gone from here. */}
       {/* 🎯 ROUNDS3: tags only on hover (the chosen ones stay), and only the tags that fit this round. */}
       <span data-verdict-tags={hot ? "hover" : ticked.length ? "chosen" : "hidden"} className="block min-w-0">
         {hot || ticked.length ? <TagChips ticked={ticked} onTicked={setTicked} font={font - 1} auto={auto} kind={kind} only={!hot} /> : null}
