@@ -113,11 +113,11 @@ export function sandboxOthers(this: ModelStage): Other[] {
 export function stepPrey(this: ModelStage, dt: number) {
   const pf = preyFieldOf(this.scene), gen = this.gen;
   if (!gen) return;
-  const world = { ground: (x: number, z: number) => this.groundAt(x, z), water: (x: number, z: number) => gen.waterAt(x, z) };
+  const world = { ground: (x: number, z: number) => this.groundAt(x, z), water: (x: number, z: number) => gen.waterAt(x, z), onMap: (x: number, z: number) => gen.onMap(x, z) };
   const w = this.world;
   const hunters = [...(w ? [{ id: "main", name: w.look.name || "main", at: w.base, radius: this.mainR * this.sized, dead: this.status.dead }] : []), ...this.guests.map((g) => ({ id: g.id, name: g.name + " " + g.url, at: g.base, radius: g.radius, dead: g.status.dead }))];
   if (!pf.list.length || Math.random() < dt) pf.sync(hunters, world);
-  pf.step(dt, world, hunters);
+  pf.step(dt, world, hunters, this.camera.position);
 }
 
 

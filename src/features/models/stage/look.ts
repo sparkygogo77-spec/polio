@@ -471,7 +471,7 @@ export function shadeFacts(this: ModelStage) {
   };
 }
 
-export function setGameLook(this: ModelStage, patch: Partial<{ on: boolean; sky: SkyWhen; sway: boolean; glow: boolean }>) {
+export function setGameLook(this: ModelStage, patch: Partial<{ on: boolean; sky: SkyWhen; sway: boolean; glow: boolean; beamDark: boolean }>) {
   Object.assign(LOOK, patch);
   keepLook();
   this.isDirty = true;
