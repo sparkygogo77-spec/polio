@@ -63,7 +63,7 @@ export function CardPlayer({ url, clip }: { url: string; clip: string | null }) 
       scene.add(root);
       sunRig(scene, root, box);
       const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 1e4);
-      const offset = frameCamera(root, box, cam);
+      const offset = frameCamera(root, box, cam, !clips.length);
       const mid = box.getCenter(new THREE.Vector3());
       const from = Object.values(useCardPlay.getState().frozen).find((f) => f.url === url);
       if (from) {
