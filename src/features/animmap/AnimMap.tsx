@@ -10,11 +10,7 @@
  * an orb queues it. "Float" lifts the whole map over whatever is under it (the sandbox), "Dock" puts it back.
  */
 import * as React from "react";
-import {
-  ArrowDownToLine, Boxes, ChevronDown, ChevronUp, Eye, Footprints, Hand, HeartCrack, Moon, MoveUpRight, Pause,
-  PictureInPicture2, Play, Repeat, RotateCw, Send, Spline, Square, Swords, Trash2, Utensils, Waves, Wind, X, Zap, ArrowRightToLine, PanelBottom,
-  Skull, Rabbit, Bug, Pin, PinOff, Box, ChevronLeft, ChevronRight, ChevronsRight, PanelLeft,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, PictureInPicture2, Play, Square, Trash2, X, PanelBottom, Pin, PinOff, Box, ChevronLeft, ChevronRight, PanelLeft } from "lucide-react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import {
@@ -27,6 +23,7 @@ import { DURATIONS, Puppet } from "./Puppet";
 import { fpHref } from "@/features/hub/FirstPerson";
 import { SoundTrack } from "@/features/sound/SoundTrack";
 import { openDock, useAgents } from "@/features/agents/store";
+import { IconOf } from "./icons";
 import { loadMapInPanel, setMapInPanel, useMapInPanel } from "./place";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
@@ -34,14 +31,7 @@ const SANS = "Inter, system-ui, sans-serif";
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease" };
 const down = { onPointerDown: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "scale(.96)"; }, onPointerUp: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; }, onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; } };
 
-/** One icon per motion, the same on every model (J line 1); the model's own get theirs (line 2). */
-const ICONS: Record<string, React.ComponentType<{ size?: number; style?: React.CSSProperties }>> = {
-  idle: Pause, walk: Footprints, run: Wind, eat: Utensils, attack: Swords, hurt: HeartCrack, sleep: Moon, swim: Waves, turn: RotateCw,
-  "pick-up": Hand, use: Zap, "walk-bob": Footprints,
-  charge: Zap, construct: Boxes, web: Spline, swing: Spline, slingshot: MoveUpRight, zip: ArrowRightToLine, slam: ArrowDownToLine, grab: Hand, throw: Send,
-  death: Skull, bound: Rabbit, brood: Bug, ram: ChevronsRight,
-};
-const IconOf = ({ icon, size = 18, colour }: { icon: string; size?: number; colour: string }) => { const I = ICONS[icon] ?? Repeat; return <I size={size} style={{ color: colour }} />; };
+/* The icons, one per motion: shared with Home's creature cards (`icons.tsx`). */
 
 /* ---------- what J sets, kept across reloads ---------- */
 type Saved = {

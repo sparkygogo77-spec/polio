@@ -87,7 +87,7 @@ import { useWorkspaceSlot } from "./workspace";
 import { PanelCycler } from "./coordpanel/cycler/Cycler";
 import { ChatRoom, StuckMark } from "./limits/ChatRoom";
 import { ChatSize } from "./limits/ChatSize";
-import { SeatSwitch, useSeatPick } from "./limits/SeatSwitch";
+import { useSeatPick } from "./limits/SeatSwitch";
 import { RunningOnPc } from "./running/RunningOnPc";
 import type { Who } from "./running/running";
 import { WatchLine } from "./watch/WatchLine";
@@ -2334,7 +2334,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     </div>
                     {/* 🎨 The coordinators' colours: one dropdown box, top right of the panel. */}
                     {/* 🎛️ PANEL2 (J's e3, e9): top right, Show chats by colour and the orbit's fold (no row of their own above the panel). */}
-                    {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}><SeatSwitch cols={cols} />{col.coord ? <span data-head-model={col.coord.id} className="inline-flex shrink-0 items-center"><ModelMark chat={col.coord} set={headMarks} asked={models[col.coord.id] ?? null} onEffort={(m, e) => askModel(col.coord!, m, e)} /></span> : null}<ChatSize tone={cc.outer} /><RingsFilter /><OrbitPress count={ringN} /></span> : null}
+                    {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}>{/* 📝 NOTES (J, 10 Dec, drag mode 13: Remove "Showing the day to day coordinator"): the seat switch is gone from the head. */}{col.coord ? <span data-head-model={col.coord.id} className="inline-flex shrink-0 items-center"><ModelMark chat={col.coord} set={headMarks} asked={models[col.coord.id] ?? null} onEffort={(m, e) => askModel(col.coord!, m, e)} /></span> : null}<ChatSize tone={cc.outer} /><RingsFilter /><OrbitPress count={ringN} /></span> : null}
                   </div>
                   {col.coord ? (
                     <>
@@ -2509,7 +2509,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         terminal line"): the message box is always here and its typing row IS the line: a click types at once,
                         the chevron opens the messages above it, Esc shuts them. Edits fold into +N at the line's left. */}
                     <MessageVoid bare open={termOpen} onEscape={() => setTermOpen(false)} onOpen={() => setTermOpen(true)} lineH={TERM_LINE_H}
-                      lineStart={<EditsButton tone={cc.outer} />}
+                      lineStart={null /* 📝 NOTES: the notes always stand above the line now; the +N key that folded them is gone (undo: put <EditsButton tone={cc.outer} /> back) */}
                       lineEnd={(
                         <>
                           {/* ✏️ MARKCREATE (J, 8 Dec): the crosshair beside Iterations, Mark up on top of the +; marking, the tool row takes the chips' place and the + is Back. */}

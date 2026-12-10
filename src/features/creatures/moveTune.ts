@@ -29,6 +29,17 @@ export function strideCadence(size: number, speed: number, strideMul = MOVE_TUNE
   return { stride, cadence, speed: stride * cadence };
 }
 
+/**
+ * 🌫 SANDREAL (J, 10 Dec, Godzilla: "animations swap abruptly"): how long one clip takes to blend into the next, by how
+ * big the body is (its radius in blocks). A fixed 0.4 s suits a spider; a 20-block body swinging from a roar into a walk
+ * in 0.4 s reads as a cut. About 0.55 s at 1 block, 0.75 s at 4, 1.1 s at 15, never over 1.4 s. `clipSeconds` (the clip
+ * coming in, when it plays once) keeps the blend under a third of it, so a short flinch is still seen.
+ */
+export function blendTime(radius: number, clipSeconds?: number): number {
+  const t = Math.min(1.4, 0.35 + 0.2 * Math.sqrt(Math.max(0.05, radius)));
+  return clipSeconds !== undefined && clipSeconds > 0 ? Math.max(0.15, Math.min(t, clipSeconds / 3)) : t;
+}
+
 /** Slow when the target is near, fastest at `far` and beyond, rising smoothly between. */
 export function speedForDistance(dist: number, near: number, far: number, minSpeed: number, maxSpeed: number): number {
   const t = Math.max(0, Math.min(1, (dist - near) / Math.max(0.001, far - near)));

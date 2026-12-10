@@ -114,12 +114,18 @@ export function lightFor(scene: THREE.Scene, box: THREE.Box3) {
  * little above, then pulled in until the whole body just fills the square (its 8 box corners all inside).
  * Returns the camera's offset from the box middle (the card's player keeps it while the body moves).
  */
-export function frameCamera(root: THREE.Object3D, box: THREE.Box3, cam: THREE.PerspectiveCamera): THREE.Vector3 {
+export function frameCamera(root: THREE.Object3D, box: THREE.Box3, cam: THREE.PerspectiveCamera, still = false): THREE.Vector3 {
   const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
   let head: THREE.Object3D | null = null;
   root.traverse((o) => { if (!head && HEAD.test(o.name)) head = o; });
   const hp = head ? (head as THREE.Object3D).getWorldPosition(new THREE.Vector3()) : null;
   const front = hp ? new THREE.Vector3(hp.x - mid.x, 0, hp.z - mid.z) : new THREE.Vector3();
+  /* 🏮 FACEFRONT (J, 9 Dec: "the models are turned around make them start on default turned how the first dark
+     lantern is and make sure the light is shining on its face from above (not directly)"): a still model with no head
+     (a lantern, a battery, its cover) faces the file's own forward, +Z (glTF's front, Blender's -Y), which is the side
+     the Dark Lantern was already shown from; the sun (`hub/polish/sun.ts`) stands above and in front of that face.
+     A long side's end was a flat cover's edge and a square lantern's back. Moving models with no head keep the long side. */
+  if (front.lengthSq() < 1e-6 && still) front.set(0, 0, 1);
   if (front.lengthSq() < 1e-6) front.set(size.x >= size.z ? 1 : 0, 0, size.x >= size.z ? 0 : 1);
   front.normalize();
   const sideways = new THREE.Vector3(-front.z, 0, front.x);
@@ -150,7 +156,7 @@ async function draw(url: string, px: number, rig?: TileRig): Promise<string | nu
   scene.add(root);
   if (rig) rig.scene(scene, root, box); else lightFor(scene, box);
   const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 1e4);
-  frameCamera(root, box, cam);
+  frameCamera(root, box, cam, !(gltf.animations ?? []).length);
   try {
     renderer ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   } catch { return null; }

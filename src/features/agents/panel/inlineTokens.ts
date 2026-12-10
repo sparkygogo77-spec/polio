@@ -20,10 +20,28 @@ export type Token =
   | { kind: "iterations"; n: number; raw: string; at: number }
   | { kind: "note"; n: number; raw: string; at: number }
   | { kind: "line"; code: string; raw: string; at: number }
-  | { kind: "research"; raw: string; at: number };
+  | { kind: "research"; raw: string; at: number }
+  /* 📝 NOTES (J, 10 Dec): the model a prompt runs on, Nano Banana for the iterations, a dropped file or folder, an open question. */
+  | { kind: "model"; model: string; effort: string; raw: string; at: number }
+  | { kind: "nano"; raw: string; at: number }
+  | { kind: "files"; n: number; raw: string; at: number }
+  | { kind: "question"; n: number; raw: string; at: number };
 export type Part = { kind: "text"; text: string } | Token;
 
-const RE = /\[(?:(pic|iterations|note) (\d{1,4})|line ([A-Za-z0-9-]{1,24})|(research))\]/g;
+const RE = /\[(?:(pic|iterations|note|files|question) (\d{1,4})|line ([A-Za-z0-9-]{1,24})|(research)|model (Fable|Opus|Sonnet|Haiku) (low|medium|high|xhigh|max)|(nano banana))\]/g;
+
+/** 📝 NOTES: the model chip, `[model Opus medium]`; the Nano Banana chip; a dropped file or folder; a question picked with `@`. */
+export const modelToken = (model: string, effort: string) => `[model ${String(model).split(" ")[0]} ${effort}]`;
+export const NANO_TOKEN = "[nano banana]";
+export const filesToken = (n: number) => `[files ${n}]`;
+export const questionToken = (n: number) => `[question ${n}]`;
+/** 📝 NOTES: a note's letter by its number (1 = A), as `markup/noteLetters` names it (copied: this file stays import-free). */
+export function letterFor(n: number): string {
+  let s = "", k = Math.max(1, Math.floor(n));
+  while (k > 0) { k -= 1; s = String.fromCharCode(65 + (k % 26)) + s; k = Math.floor(k / 26); }
+  return s;
+}
+export const NANO_ASK ="[iterations: prepare them first as pictures with Nano Banana (J's subscription), then build the best]";
 
 export const picToken = (tag: number) => `[pic ${tag}]`;
 export const iterToken = (n: number) => `[iterations ${n}]`;
@@ -40,9 +58,11 @@ export function tokensIn(text: string): Token[] {
     const raw = m[0], at = m.index!;
     if (m[3]) out.push({ kind: "line", code: m[3], raw, at });
     else if (m[4]) out.push({ kind: "research", raw, at });
+    else if (m[5]) out.push({ kind: "model", model: m[5], effort: m[6]!, raw, at });
+    else if (m[7]) out.push({ kind: "nano", raw, at });
     else {
       const n = Number(m[2]);
-      out.push(m[1] === "pic" ? { kind: "pic", tag: n, raw, at } : m[1] === "note" ? { kind: "note", n, raw, at } : { kind: "iterations", n, raw, at });
+      out.push(m[1] === "pic" ? { kind: "pic", tag: n, raw, at } : m[1] === "note" ? { kind: "note", n, raw, at } : m[1] === "files" ? { kind: "files", n, raw, at } : m[1] === "question" ? { kind: "question", n, raw, at } : { kind: "iterations", n, raw, at });
     }
   }
   return out;
@@ -101,6 +121,31 @@ export function setIterations(text: string, caret: number, n: number): { text: s
   return n > 0 ? insertAt(text, caret, iterToken(n)) : { text, caret };
 }
 
+/** 📝 NOTES: a one-of chip (Nano Banana) on or off, as Research is. */
+export function setOneToken(text: string, caret: number, token: string, on: boolean): { text: string; caret: number } {
+  const had = text.includes(token);
+  if (had && !on) { const next = removeToken(text, token); return { text: next, caret: Math.min(caret, next.length) }; }
+  if (had || !on) return { text, caret };
+  return insertAt(text, caret, token);
+}
+
+/** 📝 NOTES (J, 10 Dec: "put the model icon chip in my prompt … queue it for each prompt"): the model chip on the caret's
+ *  line, one per line: a line's chip changes in place, a line with none gets it at its start; null takes it out. */
+export function setLineModel(text: string, caret: number, pick: { model: string; effort: string } | null): { text: string; caret: number } {
+  const at = Math.max(0, Math.min(text.length, caret));
+  const start = text.lastIndexOf("\n", at - 1) + 1;
+  const endRaw = text.indexOf("\n", at);
+  const end = endRaw < 0 ? text.length : endRaw;
+  const line = text.slice(start, end);
+  const had = tokensIn(line).find((t) => t.kind === "model");
+  let nextLine: string;
+  if (had) nextLine = pick ? line.slice(0, had.at) + modelToken(pick.model, pick.effort) + line.slice(had.at + had.raw.length) : removeToken(line, had.raw);
+  else if (pick) nextLine = `${modelToken(pick.model, pick.effort)} ${line}`;
+  else return { text, caret: at };
+  const next = text.slice(0, start) + nextLine + text.slice(end);
+  return { text: next, caret: Math.max(start, at + (nextLine.length - line.length)) };
+}
+
 /** 📎 NOTEAT: the Research chip, one in the words at most: on puts it at the caret (or leaves the one there), off takes it out. */
 export function setResearch(text: string, caret: number, on: boolean): { text: string; caret: number } {
   const had = tokensIn(text).find((t) => t.kind === "research");
@@ -136,10 +181,15 @@ export const readRefsFrom = (f: () => Readonly<Record<string, string>>) => { ref
 export const RESEARCH_ASK = "[research: J asks for a research chat on this message (Kit: research-chat); write its brief from these words. It reports as several pages, each a standard paper page (Letter/A4 proportions) that J swipes or flips through on the Research page, not one long scroll]";
 export function expandRefs(text: string, refs: ReadonlyMap<string, string> | Readonly<Record<string, string>> = refSource()): string {
   const get = (k: string) => (refs instanceof Map ? refs.get(k) : (refs as Record<string, string>)[k]);
-  return String(text ?? "").replace(RE, (raw, kind: string | undefined, n: string | undefined, code: string | undefined, research: string | undefined) => {
+  return String(text ?? "").replace(RE, (raw, kind: string | undefined, n: string | undefined, code: string | undefined, research: string | undefined, model: string | undefined, effort: string | undefined, nano: string | undefined) => {
     if (research) return RESEARCH_ASK;
+    if (nano) return NANO_ASK;
+    if (model) return `[run this prompt on ${model} · ${effort}]`;
     if (code) { const w = get(raw); return w ? `[status line of ${code}: "${w}"]` : raw; }
-    if (kind === "note") { const w = get(raw); return w ? `[note ${n}: "${w}"]` : raw; }
+    /* 📝 NOTES: a note picked with `@` is named by its letter (its place in the stack), as J sees it. */
+    if (kind === "note") { const w = get(raw); return w ? `[note ${letterFor(Number(n))}: "${w}"]` : raw; }
+    if (kind === "question") { const w = get(raw); return w ? `[question ${n}: "${w}"]` : raw; }
+    if (kind === "files") { const w = get(raw); return w ? `\n[J dropped this in: ${w}]\n` : raw; }
     return raw;
   });
 }

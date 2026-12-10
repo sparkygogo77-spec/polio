@@ -9,14 +9,15 @@ import { chargeOf, ChargePlayer } from "../float/charge";
 import { Bend, bodyTall, contactGap, depthFor, footGap, keepUnder, surfaceGap, type Foe, type Other } from "@/features/creatures/guest";
 import { LegStand } from "@/features/creatures/legReach";
 import { Stitch } from "@/features/creatures/stitch";
-import { CONTACT, closeGap, contactOf, knockOf, makeFighter, massOf, reachNow, tipOf, windUpOf, type FightEvent } from "@/features/creatures/fight";
+import { CONTACT, accelOf, closeGap, contactOf, knockOf, makeFighter, massOf, reachNow, tipOf, windUpOf, type FightEvent } from "@/features/creatures/fight";
 import { TUNE } from "@/features/creatures/senses";
 import { type V3c } from "@/features/creatures/sensesContact";
 import { Mind, natureOf, type Choice } from "@/features/creatures/mind";
 import { makeSchools, stepFish } from "@/features/creatures/fish";
 import { bodyParts, clipFor, type Scene } from "@/features/creatures/scenes";
 import { actBy, deathClip, fastMove, moveFor, restBy, revive, speedBy, type Mood } from "@/features/creatures/status";
-import { MOVE_TUNE, strideCadence, swimFor } from "@/features/creatures/moveTune";
+import { MOVE_TUNE, blendTime, strideCadence, swimFor } from "@/features/creatures/moveTune";
+import { blendInto, mendLoop } from "@/features/creatures/blend";
 import { groupKey } from "../clipGroups";
 import { type TakeTime, fpsOfTimes } from "./common";
 import type { ModelStage } from "../viewer";
@@ -307,8 +308,11 @@ export function holdClip(this: ModelStage, name: string) {
   this.mainTask = null;
   for (const a of L.layers.values()) { a.stop(); L.layer.uncacheAction(a.getClip()); }
   L.layers.clear();
-  this.setBase(name);
-  if (L.base) { L.base.reset().setLoop(THREE.LoopRepeat, Infinity).play(); L.base.clampWhenFinished = false; }
+  /* 🌫 SANDREAL (J, 10 Dec: "animations swap abruptly"): the clip you press blends in from what it was doing. It was
+     reset after the blend was set, which throws the blend away: the new clip came in at full weight on one frame. */
+  const was = L.base;
+  this.setBase(name, true);
+  if (L.base && was === L.base) { L.base.time = 0; L.base.paused = false; L.base.enabled = true; }
   L.holding = name;
   this.paused = false;
   this.dirty = true;
@@ -425,18 +429,29 @@ export function inPlaceOf(this: ModelStage, name: string): THREE.AnimationClip |
 }
 
 
-/** The base clip, faded in over what it was doing. */
-export function setBase(this: ModelStage, name: string) {
-  const L = this.life, clip = this.inPlaceOf(name);
-  if (!L || !clip || !this.mixer) return;
+/** 🌫 SANDREAL: a clip for playing round and round: its end eased back onto its start where they differ (`mendLoop`). */
+export function loopOf(this: ModelStage, name: string): THREE.AnimationClip | null {
+  const L = this.life, c = this.inPlaceOf(name);
+  if (!L || !c) return null;
+  const key = name + "\u0000loop";
+  if (!L.inPlace.has(key)) L.inPlace.set(key, mendLoop(c, blendTime(this.mainR * this.sized), (n, d, t) => new THREE.AnimationClip(n, d, t)));
+  return L.inPlace.get(key)!;
+}
+
+/** The base clip, faded in over what it was doing. `loop`: round and round even if its end is not its start (the pane's "play this"). */
+export function setBase(this: ModelStage, name: string, loop = false) {
+  const L = this.life;
+  if (!L || !this.mixer) return;
+  /* 🎞 ANIMAUDIT: a rest whose end is not its start plays once and holds its last pose (no pop every loop). */
+  const once = !loop && L.sort.once.includes(name);
+  const clip = once ? this.inPlaceOf(name) : loopOf.call(this, name);
+  if (!clip) return;
   const next = this.mixer.clipAction(clip);
   if (L.base !== next) {
-    /* 🎞 ANIMAUDIT: a rest whose end is not its start plays once and holds its last pose (no pop every loop). */
-    const once = L.sort.once.includes(name);
-    next.reset().setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity).setEffectiveWeight(1).setEffectiveTimeScale(1);
+    next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
     next.clampWhenFinished = once;
-    next.fadeIn(L.base ? 0.5 : 0).play();
-    if (L.base) L.base.fadeOut(0.5);
+    /* 🌫 SANDREAL: blended over a time that fits its size, each clip from the weight it has now (`creatures/blend.ts`). */
+    blendInto(next, (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.slice(), blendTime(this.mainR * this.sized, once ? clip.duration : undefined), once);
     L.base = next;
   }
   L.baseName = name;
@@ -474,6 +489,7 @@ export function lifeRest(this: ModelStage, seconds?: number, name?: string) {
   if (!r) { this.lifeMove(); return; }
   L.state = "rest";
   L.target = null;
+  L.cur = 0;
   L.restLeft = seconds ?? restBy(this.status.mood, restFor(L.r));
   this.setBase(r);
 }
@@ -501,7 +517,7 @@ export function layerClip(this: ModelStage, name: string) {
   const a = L.layer.clipAction(k);
   a.reset().setLoop(THREE.LoopOnce, 1);
   a.clampWhenFinished = false;
-  a.fadeIn(0.25).play();
+  a.fadeIn(blendTime(this.mainR * this.sized, c.duration)).play();
   L.layers.set(name, a);
   this.dirty = true;
 }
@@ -578,7 +594,11 @@ export function stepLife(this: ModelStage, dt: number) {
       L.heading += Math.max(-most, Math.min(most, turn));
       /* 🐊 CROCWALK (J: "its not moving to my thing"): near the spot it slows so its turning circle fits in what is left
          (most / t per second, so the circle is go / most): faster than that it circled the spot until it gave up. */
-      const go = Math.min(strideCadence(this.sized, L.speed).speed * t * (Math.abs(turn) > 1.2 ? 0.35 : 1), most * far * 0.5);
+      /* 🌫 SANDREAL (J, 10 Dec: no abrupt swaps): it gains speed by its weight, as every other model of the sandbox does
+         (it used to be at full speed on the frame it set off, with its walk still blending in). */
+      const want = strideCadence(this.sized, L.speed).speed * (Math.abs(turn) > 1.2 ? 0.35 : 1), acc = accelOf(massOf(this.mainR * this.sized)) * t;
+      L.cur = (L.cur ?? 0) + Math.max(-acc, Math.min(acc, want - (L.cur ?? 0)));
+      const go = Math.min(L.cur * t, most * far * 0.5);
       /* 🎞 ANIMAUDIT: its walk plays at the pace it really goes (enraged it went 1.35× with the walk at 1: sliding feet). */
       { const natural = (L.sort.speed[L.baseName] ?? 0) * this.sized * MOVE_TUNE.stride; if (natural > 0.01 && t > 0) L.base?.setEffectiveTimeScale(Math.max(0.15, Math.min(4, go / t / natural))); }
       const nx = p.x + Math.sin(L.heading) * go, nz = p.z + Math.cos(L.heading) * go;
@@ -607,7 +627,7 @@ export function stepLife(this: ModelStage, dt: number) {
     for (const [n, a] of [...L.layers]) {
       const d = a.getClip().duration;
       if (!a.isRunning() && a.time >= d - 1e-3) { a.stop(); L.layer.uncacheAction(a.getClip()); L.layers.delete(n); }
-      else if (a.time > d - 0.3 && a.getEffectiveWeight() >= 1) a.fadeOut(0.3);
+      else { const out = blendTime(this.mainR * this.sized, d); if (a.time > d - out && a.getEffectiveWeight() >= 1) a.fadeOut(out); }
     }
   }
   this.dirty = true;
@@ -634,18 +654,21 @@ export function dieNow(this: ModelStage) {
   if (!L || !w || !this.mixer) return;
   for (const a of L.layers.values()) a.stop();
   L.layers.clear();
-  this.mixer.stopAllAction();
-  L.base = null; L.target = null;
+  L.target = null; L.cur = 0;
   const d = deathClip(w.clips.map((c) => c.name));
   const clip = d ? this.inPlaceOf(d) : null;
-  if (clip) { const a = this.mixer.clipAction(clip).reset().setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.play(); this.clips = [clip]; L.baseName = d!; }
-  else L.baseName = "";
+  const all = (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.slice();
+  /* 🌫 SANDREAL (J, 10 Dec: "animations swap abruptly"): it goes down from the pose it died in. Every clip was stopped
+     first, so the body snapped to the file's own pose for a frame and the death clip began from there. */
+  if (clip) { const a = this.mixer.clipAction(clip).setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; blendInto(a, all, blendTime(this.mainR * this.sized, clip.duration), true); L.base = a; this.clips = [clip]; L.baseName = d!; }
+  else { for (const a of all) a.paused = true; L.base = null; L.baseName = ""; }
 }
 
 export function reviveStage(this: ModelStage) {
   revive(this.status);
   const L = this.life;
-  if (L) { this.mixer?.stopAllAction(); L.base = null; this.lifeRest(2); }
+  /* 🌫 SANDREAL: it gets up out of the pose it lay in (its clips were stopped first: one frame in the file's own pose). */
+  if (L) this.lifeRest(2);
   this.dirty = true;
 }
 
@@ -687,7 +710,10 @@ export function standMain(this: ModelStage) {
   if (gap === null) { this.mainGap = null; mainUnder.call(this); return; }
   /* 👁 SIGHT (GROUNDUP's leftover: "a resting megalodon settles on it"): the view's own swimmer, resting in the sea,
      sinks onto the bed the way a resting guest fish does (its spot goes down by a share of the gap each frame). */
-  if (!floor && w.water && L?.state === "rest" && gap > 0.02) w.base.y -= gap * 0.08;
+  /* 🌫 SANDREAL (J, 10 Dec: "when i pause … it teleports the mob? shouldnt be possible"): paused, nothing moves it: it
+     went on sinking to the bed (or rising to its swimming height) frame after frame while the clock was stopped. */
+  if (this.paused) { /* held */ }
+  else if (!floor && w.water && L?.state === "rest" && gap > 0.02) w.base.y -= gap * 0.08;
   /* On the move it rises back to its swimming height. */
   else if (!floor && w.water && L?.state === "move" && w.base.y < L.home.y - 0.01) w.base.y += (L.home.y - w.base.y) * 0.04;
   const d = floor ? -gap : Math.max(0, -gap);

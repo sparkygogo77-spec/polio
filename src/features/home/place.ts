@@ -12,8 +12,8 @@
  * The board's canvas is built only once the board is really shown (`useHome.boardReady`): under Home, a model or a
  * workspace page at start, the site's page is not drawn at all.
  */
-import { useHome, openHome, leaveHome } from "./store";
-import { useFloatModels, readView } from "@/features/models/float/store";
+import { useHome, openHome } from "./store";
+import { useFloatModels } from "@/features/models/float/store";
 import { useWorkspacePages } from "@/core/shell/workspacePages";
 import { useWorkspace } from "@/features/agents/workspace";
 import { useStudio } from "@/features/studio/board/store";
@@ -53,11 +53,6 @@ function loadedOnBuilder(): boolean {
   } catch { return true; }
 }
 
-const whenHydrated = (go: () => void) => {
-  if (useStudio.persist.hasHydrated()) { go(); return; }
-  const off = useStudio.persist.onFinishHydration(() => { off(); go(); });
-};
-
 let started = false;
 /** Once per document, from the Builder's first mount: land, then keep track. */
 export function startPlace() {
@@ -68,27 +63,14 @@ export function startPlace() {
   if (!was) { try { was = { at: localStorage.getItem("polio.home.open") === "1" ? "home" : "board", base: "home" }; } catch { /* below */ } }
   if (was) kept = was;
   const onBoardAddress = window.location.pathname !== "/home";
-  if (!onBoardAddress) openHome();
-  else if (!loadedOnBuilder()) writePlace("board"); /* he came here from Builds or another page on purpose: the board */
-  else if (!was || was.at === "home") openHome();
-  else if (was.at === "model") {
-    /* Home until the kept model is back in view (its file loads from the browser's store), then the model. */
-    openHome();
-    if (readView()) {
-      const off = useFloatModels.subscribe((s) => { if (s.columns.length && useHome.getState().open) { off(); leaveHome(); } });
-      window.setTimeout(off, 15000);
-    }
-  }
-  else if (was.at === "board") {
-    /* Home first, so an empty page never flashes; the board comes back once the document says it has something. */
-    openHome();
-    whenHydrated(() => { if (!boardEmpty()) leaveToBoard(); });
-  }
+  /* 🏠 HOMEHUB (J, 10 Dec: "i dont like this being the default page lets make it the home"): every load of the
+     Builder lands on Home, whatever was up before (a site's slides, a model); what he left stays open under it, one
+     press away in "Open now". Only a press that came here on purpose from another page (Builds) goes to the board. */
+  if (!onBoardAddress || loadedOnBuilder()) openHome();
+  else writePlace("board");
   settle();
   track();
 }
-
-const leaveToBoard = () => leaveHome();
 
 /** The board is drawn from the first time it is really shown, and kept from then on (instant swaps, HOMEPAGE). */
 function settle() {

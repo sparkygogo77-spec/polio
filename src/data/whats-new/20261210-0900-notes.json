@@ -1,0 +1,67 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T09:00:00Z",
+  "added": [
+    {
+      "words": "📝 Your notes stand above the terminal line as coloured prompts, A, B, C …, in order; the line holds only the one you are typing",
+      "explain": "Shift+Enter starts the next note: the one you wrote rises above the line, whole, in its letter's colour. Your Builder marks and model notes are in the same stack, lettered on from each other. Press a note to bring it back into the line.",
+      "where": "[data-note-stack]",
+      "in": "C-Panel → above the terminal line"
+    },
+    {
+      "words": "Press the terminal line and your notes type themselves in, every one finished at 0.8 s",
+      "explain": "Each note types at its own speed so they all end together.",
+      "where": "[data-terminal-line]",
+      "in": "C-Panel → the terminal line"
+    },
+    {
+      "words": "Each letter keeps its colour every time, and you can change it: press a note's letter (or the spectrum on a model's mark-up bar)",
+      "explain": "A model note no longer starts at a red 1: it carries on the letters after your marks.",
+      "where": "[data-stack-letter]",
+      "in": "C-Panel → a note's letter"
+    },
+    {
+      "words": "@ in the terminal lists your A-Z notes, then the open questions, newest as 1; @c picks note C, @2 the second question",
+      "explain": "No more list of every chat and every old note.",
+      "where": "[data-terminal-line]",
+      "in": "C-Panel → type @ in the line"
+    },
+    {
+      "words": "A model key in the line's grid puts a model chip on the prompt you are typing; each prompt can carry its own",
+      "explain": "Without a chip a prompt runs on the default, Opus medium. The default is under Settings at the foot of the model list.",
+      "where": "[data-line-model]",
+      "in": "C-Panel → the line's grid"
+    },
+    {
+      "words": "With an Iterations chip in the prompt, a small box floats above the line: tick it to have the iterations made first with Nano Banana",
+      "explain": "It floats; nothing moves.",
+      "where": "[data-nano-box]",
+      "in": "C-Panel → above the line, with Iterations on"
+    },
+    {
+      "words": "Drop text files or a whole folder on the terminal line: they go in as one 📁 chip and their words go with your send",
+      "explain": "Pictures still go in as pictures.",
+      "where": "[data-terminal-line]",
+      "in": "C-Panel → the terminal line"
+    },
+    {
+      "words": "When you write to a chat about its open question, the chip in the prompt is that chat's emoji and code word",
+      "explain": "",
+      "where": "[data-void-attached]",
+      "in": "C-Panel → the line, with a question open"
+    },
+    {
+      "words": "The line's keys grow with the line, filling its right-hand side",
+      "explain": "",
+      "where": "[data-line-grid]",
+      "in": "C-Panel → the line's grid"
+    }
+  ],
+  "removed": [
+    { "words": "The Notes list (your sent lines with their $ cost) and its key: its square is the model key now", "where": "[data-line-model]", "in": "C-Panel → the line's grid" },
+    { "words": "Notes you send no longer show among the coordinator's messages", "where": "[data-void-lines]", "in": "C-Panel → the chat" },
+    { "words": "The +N notes key at the line's left (the notes always show now)", "where": "[data-terminal-row]", "in": "C-Panel → the terminal line" },
+    { "words": "\"Pictures\" in the C-Panel's head", "where": "[data-head-buttons]", "in": "C-Panel → head" },
+    { "words": "The \"Showing the day to day coordinator\" seat switch in the C-Panel's head", "where": "[data-head-right]", "in": "C-Panel → head" }
+  ]
+}
