@@ -6,21 +6,48 @@
  *
  * The plain rules of the icon library, free of imports so a Node test reads them with no page:
  *
- *   · a SLOT is one icon the Builder draws (Files, Pictures, Questions, Iterations);
+ *   · a SLOT is one icon the Builder draws. ♊ NEONFIX2 (10 Dec, "bring the Builder's other icons in"): sixteen, in three
+ *     groups: the C-Panel head's (Files, Pictures, Questions, Iterations, Library), the model marks (Opus, Sonnet,
+ *     Fable, Haiku) and the keys of the line's grid (Gemini, Create, Crosshair, Mark up, Notes, Research, +);
  *   · its OPTIONS are the icon it shipped with, every drawn icon in `public/icons/index.json` (where a round from
  *     Gemini lands), and a few emoji; the ones made for that slot come first;
  *   · picking an option shows its VARIATIONS (the same icon in six treatments);
  *   · the variation picked is the slot's REPRESENTATIVE from then on, everywhere that icon is drawn, kept on this PC.
  */
 
-export type SlotId = "files" | "pictures" | "questions" | "iterations";
-export const SLOTS: readonly { id: SlotId; name: string; says: string; emoji: readonly string[] }[] = [
-  { id: "files", name: "Files", says: "The folder in the C-Panel's head", emoji: ["📁", "🗂️", "🗃️", "📦"] },
-  { id: "pictures", name: "Pictures", says: "The pictures each chat sent", emoji: ["🖼️", "📷", "🎨", "🏞️"] },
-  { id: "questions", name: "Questions", says: "Questions waiting on you", emoji: ["❓", "💬", "🙋", "🔔"] },
-  { id: "iterations", name: "Iterations", says: "Rounds of takes", emoji: ["🧊", "🔁", "🎲", "🧪"] },
+export type SlotId =
+  | "files" | "pictures" | "questions" | "iterations" | "library"
+  | "model-opus" | "model-sonnet" | "model-fable" | "model-haiku"
+  | "key-gemini" | "key-create" | "key-crosshair" | "key-markup" | "key-notes" | "key-research" | "key-plus";
+export type SlotGroup = "head" | "models" | "keys";
+export const GROUPS: readonly { id: SlotGroup; name: string }[] = [
+  { id: "head", name: "The panel's head" },
+  { id: "models", name: "Model marks" },
+  { id: "keys", name: "The line's keys" },
 ];
-export const isSlot = (v: unknown): v is SlotId => SLOTS.some((s) => s.id === v);
+export const SLOTS: readonly { id: SlotId; group: SlotGroup; name: string; says: string; emoji: readonly string[] }[] = [
+  { id: "files", group: "head", name: "Files", says: "The folder in the C-Panel's head", emoji: ["📁", "🗂️", "🗃️", "📦"] },
+  { id: "pictures", group: "head", name: "Pictures", says: "The pictures each chat sent", emoji: ["🖼️", "📷", "🎨", "🏞️"] },
+  { id: "questions", group: "head", name: "Questions", says: "Questions waiting on you", emoji: ["❓", "💬", "🙋", "🔔"] },
+  { id: "iterations", group: "head", name: "Iterations", says: "Rounds of takes", emoji: ["🧊", "🔁", "🎲", "🧪"] },
+  { id: "library", group: "head", name: "Library", says: "Your model folders and these icons", emoji: ["🌳", "📚", "🗄️", "🏛️"] },
+  { id: "model-opus", group: "models", name: "Opus", says: "The mark of a chat or a queued line on Opus", emoji: ["✴️", "🌟", "🔆", "🎼"] },
+  { id: "model-sonnet", group: "models", name: "Sonnet", says: "The mark of a chat or a queued line on Sonnet", emoji: ["🌊", "🔵", "🎵", "📜"] },
+  { id: "model-fable", group: "models", name: "Fable", says: "The mark of a chat or a queued line on Fable", emoji: ["📖", "📗", "🧚", "🦊"] },
+  { id: "model-haiku", group: "models", name: "Haiku", says: "The mark of a chat or a queued line on Haiku", emoji: ["🍃", "🍂", "🌱", "🎋"] },
+  { id: "key-gemini", group: "keys", name: "Gemini audit", says: "The key that asks Gemini to look over the Builder", emoji: ["✨", "♊", "🔷", "💠"] },
+  { id: "key-create", group: "keys", name: "Gemini create", says: "The key for Gemini's Create from research", emoji: ["📄", "🧾", "🪄", "📝"] },
+  { id: "key-crosshair", group: "keys", name: "Crosshair", says: "The key that picks a part of the Builder onto a board", emoji: ["🎯", "➕", "🔍", "📍"] },
+  { id: "key-markup", group: "keys", name: "Mark up", says: "The key that opens Mark up", emoji: ["✏️", "🖍️", "🖊️", "🖌️"] },
+  { id: "key-notes", group: "keys", name: "Notes", says: "The key that shows your notes and what each cost", emoji: ["🗒️", "📋", "📒", "🧮"] },
+  { id: "key-research", group: "keys", name: "Research", says: "The key that asks for research", emoji: ["🔬", "🔎", "📚", "🧠"] },
+  { id: "key-plus", group: "keys", name: "Plus", says: "The key that opens the send screen", emoji: ["➕", "📨", "🚀", "⤴️"] },
+];
+/** The library slot of one of the line grid's keys (`cpanelBits.ts` GRID), or null where the key has none (Iterations has the head's). */
+export const keySlot = (cell: string): SlotId | null => { const id = `key-${cell}`; return isSlot(id) ? id : null; };
+/** The library slot of a model's mark, or null for a model with no mark of its own. */
+export const modelSlot = (kind: string): SlotId | null => { const id = `model-${kind}`; return isSlot(id) ? id : null; };
+export function isSlot(v: unknown): v is SlotId { return SLOTS.some((s) => s.id === v); }
 
 /** One line of `public/icons/index.json`. */
 export interface IndexIcon { set: string; id: string; name: string; file: string; style?: string }

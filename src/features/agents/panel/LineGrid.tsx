@@ -6,6 +6,8 @@
  */
 import * as React from "react";
 import { CELL_COLOUR, GRID, GRID_COLUMNS, GRID_ROWS, cellSize, fillSize, type GridCell } from "./cpanelBits";
+import { OptionIcon, useChosen } from "../icons/chosen";
+import { filterOf, keySlot } from "../icons/iconRules";
 
 /** The keys the message box puts in the grid; absent ones leave their square empty. */
 export interface LineKeyNodes { research?: React.ReactNode; iterations?: React.ReactNode; notes?: React.ReactNode; gemini?: React.ReactNode; create?: React.ReactNode }
@@ -27,10 +29,40 @@ export function PlusKey({ height, open, onClick }: { height: number; open: boole
   return (
     <button type="button" data-terminal-toggle="" data-terminal-plus="" aria-expanded={open} aria-label={open ? "Shut the send screen (Esc)" : "Open the send screen: messages, a new coordinator, the model"}
       title={open ? "Shut the send screen (Esc)" : "Open the send screen: messages, a new coordinator, the model"} onClick={onClick} style={cellStyle("plus", size, open)}>
-      <svg aria-hidden width={size - 4} height={size - 4} viewBox="0 0 10 10" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" style={{ transition: "transform .15s", transform: open ? "rotate(45deg)" : undefined }}>
-        <path d="M5 1.5v7M1.5 5h7" />
-      </svg>
+      <PlusGlyph size={size - 4} open={open} />
     </button>
+  );
+}
+/** The +'s own drawing (turned to × while the send screen is open) and the Notes page: also what the icon library shows as shipped. */
+export function PlusGlyph({ size, open = false }: { size: number; open?: boolean }) {
+  return (
+    <svg aria-hidden width={size} height={size} viewBox="0 0 10 10" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" style={{ transition: "transform .15s", transform: open ? "rotate(45deg)" : undefined }}>
+      <path d="M5 1.5v7M1.5 5h7" />
+    </svg>
+  );
+}
+export function NotesGlyph({ size }: { size: number }) {
+  return <svg aria-hidden width={size} height={size} viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinecap="round"><path d="M2 1.5h6v7H2z M3.5 3.5h3 M3.5 5h3 M3.5 6.5h2" /></svg>;
+}
+
+/**
+ * ♊ NEONFIX2: a key of the grid wears the icon J chose for it in Library → Icons. The key itself is untouched (its
+ * press, its colour, its lit state): a variation of its own drawing is a filter on that drawing; another icon or an
+ * emoji is laid over the middle of the square with the key's own drawing hidden. Nothing here until he picks.
+ */
+const NoBuilt = () => null;
+function KeyFace({ cell, size }: { cell: GridCell; size: number }) {
+  const shown = useChosen(keySlot(cell));
+  if (!shown) return null;
+  const filter = filterOf(shown.variant);
+  if (shown.option.kind === "built") return filter ? <style data-line-cell-look={cell}>{`[data-line-cell="${cell}"]>button svg{filter:${filter}}`}</style> : null;
+  return (
+    <>
+      <style data-line-cell-look={cell}>{`[data-line-cell="${cell}"]>button svg{visibility:hidden}`}</style>
+      <span data-line-cell-face={cell} aria-hidden style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+        <OptionIcon option={shown.option} variant={shown.variant} size={Math.max(8, Math.round(size * 0.7))} Built={NoBuilt} />
+      </span>
+    </>
   );
 }
 
@@ -64,7 +96,7 @@ export function LineGrid({ height, cells }: { height: number; cells: Partial<Rec
       style={{ display: "grid", gridTemplateColumns: `repeat(${GRID_COLUMNS}, ${size}px)`, gridTemplateRows: `repeat(${GRID_ROWS}, ${size}px)`, gap: 2, alignContent: "center", alignSelf: "center", height: grown ? size * GRID_ROWS + 2 : height, paddingRight: 6 }}>
       {grown ? <style data-line-grid-style="" href="polio-line-grid" precedence="default">{GROWN_CSS}</style> : null}
       {GRID.map((cell) => (
-        <span key={cell} data-line-cell={cell} style={{ width: size, height: size, display: "inline-flex", position: "relative" }}>{all[cell] ?? null}</span>
+        <span key={cell} data-line-cell={cell} style={{ width: size, height: size, display: "inline-flex", position: "relative" }}>{all[cell] ?? null}{all[cell] ? <KeyFace cell={cell} size={size} /> : null}</span>
       ))}
     </span>
   );

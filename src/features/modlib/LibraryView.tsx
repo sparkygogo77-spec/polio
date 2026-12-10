@@ -26,16 +26,8 @@ export const LIB_COLOUR = "#31e3d2";
 const BLEND = "#ff9238", GLB = "#3fb6ff", OLD = "#8a7f9c";
 const SANS = "Inter, system-ui, sans-serif";
 
-export function LibraryIcon({ size = 22 }: { size?: number }) {
-  return (
-    <svg data-icon="library" width={size} height={size} viewBox="0 0 24 24" aria-hidden style={{ display: "block" }}>
-      <rect x="2.5" y="3" width="7" height="5.5" rx="1.4" fill={LIB_COLOUR} stroke="rgba(4,8,20,.85)" strokeWidth=".9" />
-      <path d="M6 8.5v9.5h5M6 12.5h5" fill="none" stroke={LIB_COLOUR} strokeWidth="1.8" strokeLinecap="round" />
-      <rect x="11.5" y="9.6" width="10" height="5.2" rx="1.3" fill="#ffcf3a" stroke="rgba(4,8,20,.85)" strokeWidth=".9" />
-      <rect x="11.5" y="15.6" width="10" height="5.2" rx="1.3" fill="#ff5fa2" stroke="rgba(4,8,20,.85)" strokeWidth=".9" />
-    </svg>
-  );
-}
+/* ♊ NEONFIX2: the tree is one of the library's own icons now (Library → Icons → Library); drawn in `agents/icons`. */
+export { LibraryIcon } from "@/features/agents/icons";
 
 /* ---- the repo strip ---- */
 

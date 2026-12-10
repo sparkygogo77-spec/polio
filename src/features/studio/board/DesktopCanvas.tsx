@@ -81,6 +81,7 @@ import { DOUBLE_SLOP,shownOnBoard,placedOnBoard,boxOf,WEARS_AN_ICON,FRAME_GUTTER
 import { midOf,edgePoint,hitNode,hitShape,hitAlong } from "./geometry";
 import { isChain,reasonOn,ShapeView,GROUP_HANDLES,HANDLE_CURSOR } from "./ShapeView";
 import { NodeView } from "./NodeView";
+import { PartGuard } from "./PartGuard";
 import { startEdgeScroll } from "./edgeScroll";
 import { Fingers, ownScroller, pinchFactor, wheelPixels, type Pair } from "./twoFinger";
 import { afterWordsDeclined, linkOpens, pressRule } from "./press";
@@ -2315,8 +2316,9 @@ export function DesktopCanvas() {
         })}
 
         {near.drawn.map((n) => (
+          /* ♊ NEONFIX2: one part that throws while it draws is a dashed box in its place, not the end of the page (PartGuard.tsx). */
+          <PartGuard key={n.id} raw={n}>
           <NodeView
-            key={n.id}
             /* The words of a captured row start after what stands before them (`parts/leadIn.ts`). */
             node={tryOn(ledOf(n), trying)}
             selected={selection.includes(n.id)}
@@ -2336,6 +2338,7 @@ export function DesktopCanvas() {
             stack={stacks.get(n.id)}
             at={atOf.get(n.id)}
           />
+          </PartGuard>
         ))}
         <PageGroundLayers layers={groundLayers} width={frameWidth} height={pageH} over />
         {/* Words typed where they are drawn (`WordsInPlace.tsx`). */}

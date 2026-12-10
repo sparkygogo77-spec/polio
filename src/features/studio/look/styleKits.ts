@@ -441,7 +441,7 @@ function dressed(l: Look, role: KitRole): boolean {
 
 /** What a part is, for a kit: a button, a card, a panel, a badge, or none. */
 export function roleOf(n: KitNode): KitRole | null {
-  const label = (n.label ?? "").trim();
+  const label = String(n.label ?? "").trim();
   if (label.startsWith("::") || n.picture || n.state) return null;
   if (n.w < 16 || n.h < 12 || n.w >= 1200) return null;
   if (n.featureId === "picture" || n.featureId === "drawn-icon") return null;

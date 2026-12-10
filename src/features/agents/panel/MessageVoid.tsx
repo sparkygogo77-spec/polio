@@ -29,7 +29,7 @@ import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, readUpTo, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { IterPick, IterSquare } from "./IterPick";
-import { LineKeys, cellStyle } from "./LineGrid";
+import { LineKeys, NotesGlyph, cellStyle } from "./LineGrid";
 import { cellSize, dollars, messageCosts, numberNotes } from "./cpanelBits";
 import { useWatch, useWatching } from "../watch/store";
 import { RATE_PER_MTOK } from "./orb/size";
@@ -604,7 +604,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         aria-label={notesOn ? "Show the coordinator's chat" : "Show your notes and messages, with what each cost"}
         title={notesOn ? "Back to the coordinator's chat" : "Your notes: every line you sent here, numbered, with what each cost"}
         onClick={() => { if (notesOn) { setView("chat"); return; } setView("notes"); if (!open) onOpen?.(); }} style={cellStyle("notes", side, notesOn)}>
-        <svg aria-hidden width={side - 4} height={side - 4} viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinecap="round"><path d="M2 1.5h6v7H2z M3.5 3.5h3 M3.5 5h3 M3.5 6.5h2" /></svg>
+        <NotesGlyph size={side - 4} />
       </button>
     ),
   }), [colour.outer, side, view, notesOn, open, onOpen]);

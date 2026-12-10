@@ -216,7 +216,8 @@ export function Block({ node: given, t: siteTheme, mode = "board", size, onNavig
    * outside its line, so it is never cut to it (`WornShape.tsx`). After every
    * hook above, so a part that gains or loses the record keeps its hooks.
    */
-  if (node.worn) return <WornShape node={node} mode={mode} size={size} picture={picture?.src} onNavigate={onNavigate} />;
+  /* ♊ NEONFIX2: a shape is its points or its pieces; anything else kept there is no shape, and the part draws as its kind. */
+  if (node.worn && typeof node.worn === "object" && (Array.isArray(node.worn.pts) || Array.isArray(node.worn.poly))) return <WornShape node={node} mode={mode} size={size} picture={picture?.src} onNavigate={onNavigate} />;
   /*
    * A body written for this part stands in for the part. The drawing asked
    * for something no entry in the library is — a helix of sentences — and

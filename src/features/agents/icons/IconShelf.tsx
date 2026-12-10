@@ -6,15 +6,16 @@
  *
  * The Library's Icons tab (beside Models, in the space right of the C-Panel):
  *
- *   left    every icon in the library, each as it is drawn now (its representative)
+ *   left    every icon in the library, each as it is drawn now (its representative); ♊ NEONFIX2: in three groups
+ *           (the panel's head, the model marks, the line's keys), the list scrolling in its own column
  *   right   the options for the one picked: as shipped, every drawn icon (a round from Gemini lands here), emoji
  *   under   the option picked in six variations; a press on one makes it the representative, everywhere, from now on
  *   top     "New round from Gemini" puts the ask in the coordinator's line for J to send
  */
 import * as React from "react";
-import { BUILT } from "./index";
+import { ALL_BUILT as BUILT } from "./built";
 import { OptionIcon, chooseIcon, startIconLibrary, useIconLibrary } from "./chosen";
-import { SLOTS, VARIANTS, optionsFor, roundWords, shownFor, type SlotId } from "./iconRules";
+import { GROUPS, SLOTS, VARIANTS, optionsFor, roundWords, shownFor, type SlotId } from "./iconRules";
 import { geminiToken, insertAt } from "../panel/inlineTokens";
 import { changeBox } from "../panel/mention/focus";
 
@@ -50,16 +51,21 @@ export function IconShelf() {
   return (
     <div data-icon-shelf="" data-icon-shelf-slot={slot} className="flex min-h-0 flex-1" style={{ gap: 10, color: INK, fontFamily: SANS }}>
       <nav data-icon-shelf-slots="" aria-label="Your icons" style={{ width: 150, flexShrink: 0, display: "flex", flexDirection: "column", gap: 6, overflowY: "auto", paddingRight: 6, borderRight: "1px solid rgba(255,255,255,.12)" }}>
-        {SLOTS.map((s) => {
+        {GROUPS.map((g) => (
+          <React.Fragment key={g.id}>
+          <span data-icon-group={g.id} style={{ flexShrink: 0, marginTop: g.id === "head" ? 0 : 6, fontSize: 10.5, fontWeight: 800, letterSpacing: ".04em", textTransform: "uppercase", color: DIM }}>{g.name}</span>
+          {SLOTS.filter((s) => s.group === g.id).map((s) => {
           const r = shownFor(s.id, choices, index);
           return (
             <button key={s.id} type="button" data-icon-slot={s.id} data-icon-slot-shows={r.option.id} data-icon-slot-variant={r.variant} aria-pressed={slot === s.id} title={s.says} onClick={() => setSlot(s.id)}
-              style={{ ...tile(slot === s.id), flexDirection: "row", justifyContent: "flex-start", gap: 8, padding: "6px 8px" }}>
+              style={{ ...tile(slot === s.id), flexShrink: 0, flexDirection: "row", justifyContent: "flex-start", gap: 8, padding: "6px 8px" }}>
               <OptionIcon option={r.option} variant={r.variant} size={28} Built={BUILT[s.id]} />
               <span style={{ fontSize: 12.5, fontWeight: 800, textAlign: "left" }}>{s.name}</span>
             </button>
           );
-        })}
+          })}
+          </React.Fragment>
+        ))}
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: 8 }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>

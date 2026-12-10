@@ -44,7 +44,8 @@ export interface Named {
 
 /** The capture's own names for its boxes, and ids: never a name to show. */
 export function isMachineLabel(label: string | undefined | null): boolean {
-  const s = (label ?? "").trim();
+  /* ♊ NEONFIX2: a save can carry something here that is not words; read as none, it never takes the board down. */
+  const s = (typeof label === "string" ? label : "").trim();
   if (!s) return true;
   /* The capture's count of what a box holds is machinery whatever comes before it: "link “BUY” · 4 inside". */
   if (/·\s*\d+\s+inside(\s*\([\w\s]+\))?$/.test(s)) return true;
@@ -108,7 +109,7 @@ const ROLE_WORD: Record<string, string> = {
 export function kindOf(n: Named, featureName?: (id: string) => string | undefined): string {
   const as = computedAs(n.prompt);
   if (as && ROLE_WORD[as.role]) return ROLE_WORD[as.role]!;
-  const tag = lastTag(n.from?.selector) || (n.label ?? "").trim().match(/^(::?[\w-]+|[a-z][a-z0-9-]*)/)?.[0]?.toLowerCase() || "";
+  const tag = lastTag(n.from?.selector) || String(n.label ?? "").trim().match(/^(::?[\w-]+|[a-z][a-z0-9-]*)/)?.[0]?.toLowerCase() || "";
   if (tag === "::before") return "Decoration";
   if (ROLE_WORD[tag]) return ROLE_WORD[tag]!;
   if (n.picture) return "Picture";

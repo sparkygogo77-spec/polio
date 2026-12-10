@@ -73,7 +73,7 @@ if (rules) {
   const { SLOTS, VARIANTS, optionsFor, choose, readChoices, shownFor, filterOf, roundWords } = rules;
   const index = JSON.parse(src("public/icons/index.json") || "[]");
   const q = optionsFor("questions", index);
-  check("A3. four icons in the library", SLOTS.map((s) => s.id).join() === "files,pictures,questions,iterations");
+  check("A3. four icons in the library (♊ NEONFIX2 added twelve after them: tests/neonfix2.mjs)", SLOTS.slice(0, 4).map((s) => s.id).join() === "files,pictures,questions,iterations");
   check("A3. options: as shipped first, then the icons drawn for it, then the other sets, then emoji", q[0].kind === "built" && q[1].kind === "file" && q[1].set === "questions" && q.some((o) => o.kind === "file" && o.set !== "questions") && q.at(-1).kind === "emoji" && new Set(q.map((o) => o.id)).size === q.length, `${q.length} options`);
   check("A3. every option comes in six variations", VARIANTS.length === 6 && new Set(VARIANTS.map((v) => v.id)).size === 6 && filterOf("plain") === "" && filterOf("neon").length > 0);
   const picked = choose({}, "questions", q[1].id, "neon");
@@ -134,7 +134,7 @@ try {
   await page.locator(P + '[data-head-open="library"]').click();
   await page.locator('[data-lib-tab="icons"]').click();
   await page.locator("[data-icon-shelf]").waitFor();
-  check("B3. Library → Icons shows the four icons, each as drawn now", (await page.locator("[data-icon-slot]").count()) === 4 && (await page.locator('[data-icon-slot="questions"]').getAttribute("data-icon-slot-shows")) === "built");
+  check("B3. Library → Icons shows the icons (the four, and NEONFIX2's twelve), each as drawn now", (await page.locator("[data-icon-slot]").count()) === 16 && (await page.locator('[data-icon-slot="questions"]').getAttribute("data-icon-slot-shows")) === "built");
   await page.locator('[data-icon-slot="questions"]').click();
   await page.locator('[data-icon-option^="file:questions/"]').first().waitFor();
   const opt = await page.locator('[data-icon-option^="file:questions/"]').first().getAttribute("data-icon-option");

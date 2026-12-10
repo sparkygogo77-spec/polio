@@ -104,7 +104,7 @@ function labelOf(n: ListPart, inside: readonly ListPart[]): string {
   if (as) return as;
   const alt = n.picture?.alt?.trim() || inside.map((k) => k.picture?.alt?.trim()).find(Boolean);
   if (alt) return alt;
-  return isMachineLabel(n.label) ? "" : (n.label ?? "").trim();
+  return isMachineLabel(n.label) ? "" : String(n.label ?? "").trim();
 }
 
 /** A capture's own role word in front of a name ("image “Trump & Morty”", "paragraph: …", "cell “…”") is the kind again: the name is what follows. */

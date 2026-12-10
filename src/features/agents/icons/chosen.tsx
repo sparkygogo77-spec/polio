@@ -48,6 +48,15 @@ export function OptionIcon({ option, variant, size = 24, title, style, Built }: 
   return filter ? <span data-icon-chosen="built" data-icon-variant={variant} style={{ display: "inline-flex", filter }}><Built size={size} title={title} style={style} /></span> : <Built size={size} title={title} style={style} />;
 }
 
+/** ♊ NEONFIX2: what J chose for a slot, for a drawer that is not a plain icon (a model's mark, a key of the line's grid); null until he picks. */
+export function useChosen(slot: SlotId | null): { option: Option; variant: VariantId } | null {
+  React.useEffect(() => startIconLibrary(), []);
+  const choice = useIconLibrary((s) => (slot ? s.choices[slot] : undefined));
+  const index = useIconLibrary((s) => s.index);
+  if (!slot || !choice) return null;
+  return shownFor(slot, { [slot]: choice }, index);
+}
+
 /** A slot's representative icon. Until J picks one it is exactly the shipped icon (same markup as before). */
 export function ChosenIcon({ slot, Built, ...p }: P & { slot: SlotId; Built: React.ComponentType<P> }) {
   React.useEffect(() => startIconLibrary(), []);
