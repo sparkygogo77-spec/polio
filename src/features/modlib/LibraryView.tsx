@@ -19,22 +19,15 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { blendUrl, modelUrl, previewUrl, useModelFolders, usePreview, ageOf } from "@/features/agents/coordpanel/files/data";
 import { libraryOf, pick, treeOf, type Branch, type LibModel, type Show, type SortBy } from "./sort";
 import { openModel as openWorkspaceModel } from "@/features/models/float/open";
+import { IconShelf } from "@/features/agents/icons/IconShelf";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
 export const LIB_COLOUR = "#31e3d2";
 const BLEND = "#ff9238", GLB = "#3fb6ff", OLD = "#8a7f9c";
 const SANS = "Inter, system-ui, sans-serif";
 
-export function LibraryIcon({ size = 22 }: { size?: number }) {
-  return (
-    <svg data-icon="library" width={size} height={size} viewBox="0 0 24 24" aria-hidden style={{ display: "block" }}>
-      <rect x="2.5" y="3" width="7" height="5.5" rx="1.4" fill={LIB_COLOUR} stroke="rgba(4,8,20,.85)" strokeWidth=".9" />
-      <path d="M6 8.5v9.5h5M6 12.5h5" fill="none" stroke={LIB_COLOUR} strokeWidth="1.8" strokeLinecap="round" />
-      <rect x="11.5" y="9.6" width="10" height="5.2" rx="1.3" fill="#ffcf3a" stroke="rgba(4,8,20,.85)" strokeWidth=".9" />
-      <rect x="11.5" y="15.6" width="10" height="5.2" rx="1.3" fill="#ff5fa2" stroke="rgba(4,8,20,.85)" strokeWidth=".9" />
-    </svg>
-  );
-}
+/* ♊ NEONFIX2: the tree is one of the library's own icons now (Library → Icons → Library); drawn in `agents/icons`. */
+export { LibraryIcon } from "@/features/agents/icons";
 
 /* ---- the repo strip ---- */
 
@@ -184,7 +177,23 @@ function Tile({ m }: { m: LibModel }) {
 
 const BY: { k: SortBy; w: string }[] = [{ k: "newest", w: "Newest" }, { k: "name", w: "Name" }, { k: "oldest", w: "Oldest" }];
 
+/**
+ * ♊ NEONFIX (J, 10 Dec: "make icons apart of a art library"): the Library is two shelves now, Models and Icons, one tab
+ * each at its top. Icons needs no Helper, so its tab is there even when the model folders cannot be read.
+ */
 export function LibraryView() {
+  const [tab, setTab] = React.useState<"models" | "icons">("models");
+  return (
+    <div data-lib-tabs={tab} className="flex min-h-0 flex-1 flex-col">
+      <div role="tablist" aria-label="Library" style={{ display: "flex", gap: 6, padding: "10px 10px 0", fontFamily: SANS }}>
+        {(["models", "icons"] as const).map((t) => <button key={t} type="button" role="tab" data-lib-tab={t} aria-selected={tab === t} style={pill(LIB_COLOUR, tab === t)} onClick={() => setTab(t)}>{t === "models" ? "Models" : "Icons"}</button>)}
+      </div>
+      {tab === "icons" ? <div className="flex min-h-0 flex-1 flex-col" style={{ padding: 10 }}><IconShelf /></div> : <ModelShelf />}
+    </div>
+  );
+}
+
+function ModelShelf() {
   const { list, state } = useModelFolders(true);
   const all = React.useMemo(() => libraryOf(list), [list]);
   const names = React.useMemo(() => Object.fromEntries((list?.projects ?? []).map((p) => [p.id, p.name])), [list]);

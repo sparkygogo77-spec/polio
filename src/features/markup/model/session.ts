@@ -123,9 +123,19 @@ export class Mark3d {
     this.zones = ZONES.filter((z) => (area.get(z) ?? 0) >= total * 0.01);
     joinLines(this);
     /* ✏️ MARKBOX Part 2 A: Mark up's pictures read this model by rendering it, not off a canvas that reads back blank. */
-    registerCanvasReader(this.stage.renderer.domElement, () => this.stage.snapshot());
+    /* ♊ NEONFIX: the reader is taken off again (here for the next model, and in `dispose`), so a closed model's
+       canvas, stage and this mark-up are not held by the readers' list for good. */
+    this.unread?.();
+    this.unread = registerCanvasReader(this.stage.renderer.domElement, () => this.stage.snapshot());
     this.look();
     this.changed();
+  }
+
+  private unread: (() => void) | null = null;
+  /** ♊ NEONFIX: the model is closed for good: its canvas is no longer read through this mark-up (`clear` keeps it: the model is still open). */
+  dispose() {
+    this.unread?.();
+    this.unread = null;
   }
 
   setHash(hash: string, bytes?: number) {

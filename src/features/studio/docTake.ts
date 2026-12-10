@@ -100,6 +100,46 @@ function briefOf(prev: object, doc: DocIn): object {
  * read back (`persist.ts#mergeDoc`), so a board saved without them is
  * repaired as it opens (tests/options-missing.mjs).
  */
+/**
+ * ♊ NEONFIX2 (10 Dec 2026): A PART READ BACK CARRIES WHAT ITS READERS EXPECT.
+ *
+ * A save from an older build, a hand edit or an odd capture can hold a part whose colour is a number, whose name is a
+ * record, whose shape has no points. Dozens of readers take those fields as given (`.trim()`, `for … of`, a React
+ * child), and one such part took the whole Builder down as the board drew it ("v.trim is not a function"). So a
+ * document is healed as it opens, here, once, for both ways in (`takeDoc` and `persist.ts#mergeDoc`): a field of
+ * the wrong kind becomes what "nothing set" is for that field. A sound part is returned as it is (the same object), so
+ * a sound board costs one pass and no copies. Pure; `tests/neonfix2.mjs`.
+ */
+export function healPart<T>(part: T): T {
+  if (!part || typeof part !== "object" || Array.isArray(part)) return part;
+  const n = part as Record<string, unknown>;
+  const fix: Record<string, unknown> = {};
+  const str = (k: string, or: string | null) => { const v = n[k]; if (v !== undefined && typeof v !== "string" && !(or === null && v === null)) fix[k] = or; };
+  str("label", ""); str("prompt", ""); str("data", "");
+  str("aura", null); str("glyph", null); str("texture", null);
+  if (n.priority !== undefined && typeof n.priority !== "string") fix.priority = "must";
+  /* Words are a string or a list of runs (`parts/spans.ts`). */
+  if (n.content !== undefined && typeof n.content !== "string" && !Array.isArray(n.content)) fix.content = "";
+  /* A colour is a record of words by role; an entry that is not words is not a colour. */
+  const c = n.colour;
+  if (c !== undefined && c !== null) {
+    if (typeof c !== "object" || Array.isArray(c)) fix.colour = null;
+    else if (Object.values(c as object).some((v) => v != null && typeof v !== "string")) fix.colour = Object.fromEntries(Object.entries(c as object).filter(([, v]) => typeof v === "string"));
+  }
+  for (const k of ["font", "edge", "art", "hooks", "options", "from", "picture", "text"]) { const v = n[k]; if (v != null && (typeof v !== "object" || Array.isArray(v))) fix[k] = k === "options" ? {} : null; }
+  /* A shape is its points or its pieces. */
+  const w = n.worn as { pts?: unknown; poly?: unknown } | null | undefined;
+  if (w != null && (typeof w !== "object" || (!Array.isArray(w.pts) && !Array.isArray(w.poly)))) fix.worn = null;
+  for (const [k, or] of [["x", 0], ["y", 0], ["w", 120], ["h", 40]] as const) { const v = n[k]; if (v !== undefined && (typeof v !== "number" || !Number.isFinite(v))) fix[k] = or; }
+  return Object.keys(fix).length ? ({ ...n, ...fix } as T) : part;
+}
+export function healParts<T>(nodes: T[]): T[] {
+  if (!Array.isArray(nodes)) return [];
+  let changed = false;
+  const out = nodes.filter((n) => { const ok = !!n && typeof n === "object" && !Array.isArray(n); if (!ok) changed = true; return ok; }).map((n) => { const h = healPart(n); if (h !== n) changed = true; return h; });
+  return changed ? out : nodes;
+}
+
 export function withOptions<T>(nodes: T[]): T[] {
   const missing = (n: T) => { const o = (n as { options?: unknown } | null)?.options; return !!n && typeof n === "object" && (!o || typeof o !== "object" || Array.isArray(o)); };
   return nodes.some(missing) ? nodes.map((n) => (missing(n) ? { ...n, options: {} } : n)) : nodes;
@@ -181,7 +221,7 @@ export function takeDoc<P extends DocPrev>(
     // A copy button nothing was decided for copies what it sits beside (library/copyButton.ts).
     nodes: (() => {
       const nodes = doc.nodes && doc.behaviours ? attachCaptured(doc.nodes as Parameters<typeof attachCaptured>[0], doc.behaviours, doc.keyframes) : doc.nodes ?? s.nodes;
-      return fitLeading(unscrollPinned(storedStacks(withOptions(giveCopies(nodes as Parameters<typeof giveCopies>[0]) as typeof nodes))));
+      return fitLeading(unscrollPinned(storedStacks(withOptions(giveCopies(healParts(nodes) as Parameters<typeof giveCopies>[0]) as typeof nodes))));
     })(),
     groups: doc.groups ?? s.groups,
     shapes: doc.shapes ?? s.shapes,

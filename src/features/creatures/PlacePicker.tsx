@@ -75,6 +75,8 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
   }, [real, seed]);
   /* 💾 the scene's place comes back when it is reopened (or the page reloaded) */
   const goRef = React.useRef<(id: string) => Promise<void>>(async () => {});
+  /* ♊ NEONFIX: guards the stage from a slow place landing after a newer pick: each go() takes a number, only the newest loads. */
+  const goSeq = React.useRef(0);
   React.useEffect(() => {
     if (!view || !scenePlace || busy) return;
     const st = stage();
@@ -83,12 +85,14 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
   }, [view, scenePlace, rev, stage]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!view) return null;
   const go = async (id: string) => {
+    const mine = ++goSeq.current;
     if (id === "" || takeOf(id) === null) unclear();
-    if (id === "") { stage()?.loadPlace(null); setNow(null); setPick(null); useSandbox.getState().capture({ place: null }); return; }
+    if (id === "") { setBusy(""); stage()?.loadPlace(null); setNow(null); setPick(null); useSandbox.getState().capture({ place: null }); return; }
     const s = view.spots.find((x) => x.id === id);
-    if (!s) return;
+    if (!s) { setBusy(""); return; }
     setBusy(id);
     await new Promise((r) => setTimeout(r, 30));
+    if (mine !== goSeq.current) return;
     let f: PlaceFile | null = null;
     const arena = s.group === "arena";
     /* 🌊 DEEPSEA2: the deep dark sea's takes are generated from the seed at the size picked */
@@ -99,6 +103,8 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
       const cave = s.group === "cave", sd = seedOf(view.seed);
       f = generatePlace(view.seed, s.x, s.z, size, { id: `${view.seed}:${id}`, name: s.name, note: s.note, floor: cave ? Math.min(SEA - 20, heightAt(sd, s.x, s.z) - 60) : undefined });
     }
+    /* ♊ NEONFIX: a newer pick (or "Generated world") came while this file loaded: it owns the stage and the busy line. */
+    if (mine !== goSeq.current) return;
     setBusy("");
     if (f && stage()?.loadPlace(f, view.real && !arena && !deep ? s.mobs : undefined)) { setNow(id); setPick(stage()?.spiderPick ?? null); useSandbox.getState().capture({ place: id, worldSize: size }); }
   };

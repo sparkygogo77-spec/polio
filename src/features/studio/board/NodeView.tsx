@@ -283,7 +283,8 @@ export const NodeView = React.memo(function NodeView({ node, name, selected, man
   const cat = feature ? categoryOf(feature.category) : null;
   const hue = node.hue ?? cat?.hue ?? 265;
   const Icon = feature?.icon;
-  const hasPrompt = node.prompt.trim().length > 0;
+  /* ♊ NEONFIX2: a save can carry something here that is not words; read as none, it never takes the board down. */
+  const hasPrompt = typeof node.prompt === "string" && node.prompt.trim().length > 0;
   /* Script-sized only where this part is picked or asks a question; the hover chips read `--chip-scale` off the board (`DesktopCanvas.tsx`). */
   const chipScale = Math.max(1, 1 / zoom);
   /*

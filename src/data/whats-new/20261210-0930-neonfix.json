@@ -1,0 +1,45 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T09:30:00Z",
+  "added": [
+    {
+      "words": "Two Gemini keys in the coordinator line's grid: the blue spark asks Gemini to evaluate the Builder again (serious findings fixed at once, the rest queued), the red page asks for its Create from research; each puts a chip in your words and goes with Send",
+      "where": "[data-gemini-key]",
+      "in": "Builder → C-Panel → the keys at the right of the line you type in",
+      "open": [
+        "agents"
+      ]
+    },
+    {
+      "words": "The grid of keys grows with the line: as your words make the box taller, the squares fill the space at its right",
+      "where": "[data-line-grid]",
+      "in": "Builder → C-Panel → type a few lines",
+      "open": [
+        "agents"
+      ]
+    },
+    {
+      "words": "Your icon library: Library has an Icons tab. Pick an icon, pick one of its six variations, and that is the icon everywhere from then on; New round from Gemini asks for fresh ones",
+      "where": "[data-icon-shelf]",
+      "in": "Builder → C-Panel → Library (the teal tree) → Icons",
+      "open": [
+        "agents",
+        "[data-head-open=\"library\"]",
+        "[data-lib-tab=\"icons\"]"
+      ]
+    },
+    {
+      "words": "A right-click menu that hits an error on a part now closes itself and says so; it no longer takes the Builder down. A part whose colour was saved as something that is not a colour opens its wheel again",
+      "where": "body",
+      "in": "Builder → right-click any part",
+      "open": []
+    },
+    {
+      "words": "24 of Gemini's 27 serious findings fixed: picking and breaking blocks in the sandbox, picks kept when an answer fails to send, a cancelled rename staying cancelled, the newest numbered save shown, links from brought-in sites that could run code, typing no longer stalled by Mark up's saves, the Research list refreshing itself, and leaks closed in the models, the sandbox and Mark up",
+      "where": "body",
+      "in": "Builder",
+      "open": []
+    }
+  ],
+  "removed": []
+}

@@ -100,18 +100,24 @@ export function CreatureBox({ onClose, layout: forced, round: given }: { onClose
   const [seedText, setSeedText] = React.useState(() => String(w.course.seed ?? readSeed()));
   /** The models put in this room (so a new course or a new cave takes them along). */
   const inRoom = React.useRef<{ name: string; url: string }[]>([]);
-  const putIn = React.useCallback(async (m: { name: string; url: string }, keep = true) => {
+  /* ♊ NEONFIX: guards a course's put-back loop: each course switch (and the room closing) takes a new number, and a
+     put-in from an older one stops at its next await instead of adding its models to the wrong course or a closed room. */
+  const courseGen = React.useRef(0);
+  const putIn = React.useCallback(async (m: { name: string; url: string }, keep = true, gen?: number) => {
     const st = stage.current; if (!st) return;
+    const stale = () => stage.current !== st || (gen !== undefined && gen !== courseGen.current);
+    if (stale()) return;
     setBusy(`loading ${m.name}…`);
-    try { await st.addModel(m.url, m.name); if (keep) inRoom.current.push(m); setBusy(""); } catch { setBusy(`${m.name} did not load`); }
+    try { await st.addModel(m.url, m.name, stale); if (stale()) return; if (keep) inRoom.current.push(m); setBusy(""); } catch { if (stale()) return; setBusy(`${m.name} did not load`); }
     tick();
   }, []);
   /** Another course: drawn at once and the room's models put back in it. */
   const goCourse = React.useCallback((k: Course) => {
+    const gen = ++courseGen.current;
     setCourse(w, k);
     stage.current?.rebuild();
     if (k.seed) { try { localStorage.setItem(SEED, String(k.seed)); } catch { /* fine */ } setSeedText(String(k.seed)); }
-    void (async () => { for (const m of inRoom.current) await putIn(m, false); })();
+    void (async () => { for (const m of [...inRoom.current]) { if (gen !== courseGen.current) return; await putIn(m, false, gen); } })();
     tick();
   }, [w, putIn]);
   const [layout, setLayoutState] = React.useState<Layout>(() => forced ?? readLayout());
@@ -135,7 +141,7 @@ export function CreatureBox({ onClose, layout: forced, round: given }: { onClose
     });
     /* Kept sizes go back on whatever came into the room (a spider dropped in, a model loaded). */
     const t = window.setInterval(() => { applyKept(w, stage.current); tick(); }, 150);
-    return () => { gone = true; window.clearInterval(t); st?.dispose(); stage.current = null; delete (window as unknown as { __creatures?: unknown }).__creatures; };
+    return () => { gone = true; courseGen.current += 1; window.clearInterval(t); st?.dispose(); stage.current = null; delete (window as unknown as { __creatures?: unknown }).__creatures; };
   }, [w]);
 
   const c: Creature | null = w.creatures[Math.min(sel, w.creatures.length - 1)] ?? null;

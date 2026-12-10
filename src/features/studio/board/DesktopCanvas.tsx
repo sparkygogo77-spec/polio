@@ -81,9 +81,10 @@ import { DOUBLE_SLOP,shownOnBoard,placedOnBoard,boxOf,WEARS_AN_ICON,FRAME_GUTTER
 import { midOf,edgePoint,hitNode,hitShape,hitAlong } from "./geometry";
 import { isChain,reasonOn,ShapeView,GROUP_HANDLES,HANDLE_CURSOR } from "./ShapeView";
 import { NodeView } from "./NodeView";
+import { PartGuard } from "./PartGuard";
 import { startEdgeScroll } from "./edgeScroll";
 import { Fingers, ownScroller, pinchFactor, wheelPixels, type Pair } from "./twoFinger";
-import { afterWordsDeclined, pressRule } from "./press";
+import { afterWordsDeclined, linkOpens, pressRule } from "./press";
 import { groupDrag, moveDrag, readPress, resizeDrag, SELECTION_FRAME } from "./pressRead";
 import { pulled } from "./stretch";
 import { wholePick } from "./stretchPlan";
@@ -259,12 +260,15 @@ export function DesktopCanvas() {
     const find = (id: string) => `[data-node-id="${id.replace(/["\\]/g, "\\$&")}"]`;
     const opts = { words: (id: string) => `${find(id)} > [data-part-drawn]`, scale: zoom };
     let frame = 0;
-    const place = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => placeFollowers(root, followers, find, opts)); };
+    /* ♊ NEONFIX: it runs after every draw on purpose (any draw can move where the words end), and each run takes its
+       own watcher off; `gone` stops the fonts' late answer from placing again for a run that is over (or unmounted). */
+    let gone = false;
+    const place = () => { if (gone) return; cancelAnimationFrame(frame); frame = requestAnimationFrame(() => placeFollowers(root, followers, find, opts)); };
     placeFollowers(root, followers, find, opts);
     const seen = new ResizeObserver(place);
     for (const f of followers) { const to = root.querySelector(opts.words(f.follows.id)); if (to) seen.observe(to); }
     void document.fonts?.ready.then(place);
-    return () => { cancelAnimationFrame(frame); seen.disconnect(); };
+    return () => { gone = true; cancelAnimationFrame(frame); seen.disconnect(); };
   });
   /**
    * Is the hand making a boundary rather than laying down ink?
@@ -1141,7 +1145,10 @@ export function DesktopCanvas() {
     for (const id of d.ids) positions[id] = { x: Math.round(d.origin![id]!.x + by.dx), y: Math.round(d.origin![id]!.y + by.dy) };
     useStudio.getState().setPositions(positions);
     setGuides(snap.guides);
-    setDrag({ ...d, moved: true, snapped: snap.snapped });
+    /* ♊ NEONFIX: kept in `dragRef` at once, so the next move reads "moved" before the board has drawn again. */
+    const held: Drag = { ...d, moved: true, snapped: snap.snapped };
+    dragRef.current = held;
+    setDrag(held);
   }, [snapSelection, seen]);
 
   carryRef.current = (clientX: number, clientY: number) => {
@@ -1392,7 +1399,13 @@ export function DesktopCanvas() {
   const followLink = (node: StudioNode) => {
     const store = useStudio.getState();
     const link = node.link!;
-    if (link.kind === "url") { play("confirm"); window.open(link.target, "_blank", "noopener"); return; }
+    if (link.kind === "url") {
+      /* ♊ NEONFIX: only an address that is safe to open is opened (`press.ts#linkOpens`): a brought-in site's `javascript:` link runs nothing here. */
+      const href = linkOpens(link.target);
+      if (href) { play("confirm"); window.open(href, "_blank", "noopener"); }
+      else news.publish({ key: `studio:link:${node.id}`, title: "That link is not opened here", body: "Only web, mail and phone addresses open from the board.", level: "warn", source: "studio", toast: { durationMs: 6000 } });
+      return;
+    }
     if (link.kind === "node") {
       const to = store.nodes.find((n) => n.id === link.target);
       if (to) { play("select"); store.setSelection([to.id]); }
@@ -1404,7 +1417,11 @@ export function DesktopCanvas() {
   };
 
   const onPointerMove = (e: React.PointerEvent | { clientX: number; clientY: number }) => {
+    /* ♊ NEONFIX: the drag as the last move left it (`dragRef`), not as the last draw saw it: two moves before a
+       redraw no longer both read "not moved yet" (two undo steps) or both add to the same old trail (a lost point). */
+    const drag = dragRef.current;
     if (!drag) return;
+    const keepDrag = (d: Drag) => { dragRef.current = d; setDrag(d); };
     /* Where the hand is, in window terms, for the edge scroll to read while
        it is standing still. */
     handAt.current = { x: e.clientX, y: e.clientY };
@@ -1468,7 +1485,7 @@ export function DesktopCanvas() {
       if (follow?.[drag.nodeId]) to = follow[drag.nodeId]!;
       useStudio.setState({ nodes: store.nodes.map((n) => (n.id === drag.nodeId ? { ...n, ...to } : follow?.[n.id] ? { ...n, ...follow[n.id] } : drag.riders?.includes(n.id) && drag.origin?.[n.id] ? { ...n, ...resizedWith(o, to, drag.origin[n.id]!) } : n)) });
       setGuides({ x: gx, y: gy });
-      setDrag({ ...drag, moved: true, snapped: gx.length > 0 || gy.length > 0 });
+      keepDrag({ ...drag, moved: true, snapped: gx.length > 0 || gy.length > 0 });
       return;
     }
 
@@ -1490,7 +1507,7 @@ export function DesktopCanvas() {
           return { ...n, ...geo, font: { ...(n.font ?? {}), size: m.size } };
         }),
       });
-      setDrag({ ...drag, moved: true, clamped });
+      keepDrag({ ...drag, moved: true, clamped });
       return;
     }
 
@@ -1516,7 +1533,7 @@ export function DesktopCanvas() {
        */
       const trail = tool === "pen" || tool === "space";
       const pts: [number, number][] = trail ? [...(drag.points ?? []), [p.x, p.y]] : [[drag.startX, drag.startY], [p.x, p.y]];
-      setDrag({ ...drag, points: pts });
+      keepDrag({ ...drag, points: pts });
       setInk(pts);
       return;
     }
@@ -1530,7 +1547,7 @@ export function DesktopCanvas() {
          generous than the thing he has already said was right. */
       const was: [number, number] = [drag.lastX ?? drag.startX, drag.lastY ?? drag.startY];
       const hits = hitAlong(live, was, [p.x, p.y], ERASE_REACH / zoom);
-      setDrag({ ...drag, lastX: p.x, lastY: p.y, moved: drag.moved || hits.length > 0 });
+      keepDrag({ ...drag, lastX: p.x, lastY: p.y, moved: drag.moved || hits.length > 0 });
       if (!hits.length) return;
       // One step back for the whole sweep, written by whichever came first:
       // the press, or this hit.
@@ -2299,8 +2316,9 @@ export function DesktopCanvas() {
         })}
 
         {near.drawn.map((n) => (
+          /* ♊ NEONFIX2: one part that throws while it draws is a dashed box in its place, not the end of the page (PartGuard.tsx). */
+          <PartGuard key={n.id} raw={n}>
           <NodeView
-            key={n.id}
             /* The words of a captured row start after what stands before them (`parts/leadIn.ts`). */
             node={tryOn(ledOf(n), trying)}
             selected={selection.includes(n.id)}
@@ -2320,6 +2338,7 @@ export function DesktopCanvas() {
             stack={stacks.get(n.id)}
             at={atOf.get(n.id)}
           />
+          </PartGuard>
         ))}
         <PageGroundLayers layers={groundLayers} width={frameWidth} height={pageH} over />
         {/* Words typed where they are drawn (`WordsInPlace.tsx`). */}

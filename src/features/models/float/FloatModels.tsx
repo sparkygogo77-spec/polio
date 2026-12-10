@@ -200,6 +200,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     let gone = false;
     let stage: ModelStage | null = null;
     let unsink = () => {};
+    /* ♊ NEONFIX: guards the closed view: its queued frame and its waiting save are the effect's own, so the cleanup
+       below can cancel the one and write the other before the stage goes. */
+    let queued = 0, saving = 0, saveMarks = () => {};
     void Promise.all([import("../viewer"), import("@/features/markup/model/session")]).then(async ([{ ModelStage }, { Mark3d }]) => {
       const src = sourceOf(m.id);
       if (gone || !host.current || !src) { if (!src) setSaid("This model's file is gone: float it again."); return; }
@@ -207,9 +210,12 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       const mark = new Mark3d(stage);
       try {
         await stage.load(src, m.name);
+        /* ♊ NEONFIX: guards a stage disposed while its file loaded (the model closed): no world or glow is put on it. */
+        if (gone) return;
         /* 🏠 HUB 5: a creature opens in its own scene (ocean, steppe), shaded like every model here. */
         const sim = m.url ? simFor(m.url) : null;
-        if (sim) await stage.setWorld(sim.world).catch(() => setSaid(`${sim.label} did not load: the ${sim.name} shows alone`));
+        if (sim) await stage.setWorld(sim.world).catch(() => { if (!gone) setSaid(`${sim.label} did not load: the ${sim.name} shows alone`); });
+        if (gone) return;
         /* 🎬 SIMONE part 3 (J: the lantern's glow "should be put in here with the model's controls"): its glow file, on it. */
         const glow = typeof src === "string" ? glowUrl(src) : null;
         if (glow) void stage.addGlow(glow).catch(() => {});
@@ -219,7 +225,6 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       }
       if (gone) return;
       mark.setModel({ name: m.name, bytes: m.bytes || undefined });
-      let queued = 0;
       const read = () => {
         queued = 0;
         const r = wrap.current?.getBoundingClientRect();
@@ -227,7 +232,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         const words = mark.wordSpots().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), y: a.y - (r?.top ?? 0) }));
         setMarks({ count: mark.corrections.length, adhere: mark.adhereOf(), away, words, width: r?.width ?? 0 });
       };
-      const later = () => { if (!queued) queued = requestAnimationFrame(read); };
+      const later = () => { if (!queued && !gone) queued = requestAnimationFrame(read); };
       stage.onChange = () => { mark.look(); later(); noteCamera(m.id); };
       mark.subscribe(later);
       live.set(m.id, { stage, mark });
@@ -236,10 +241,10 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       const back = takePendingView(m.id);
       /* 🎯 MARKVIEW part 3: the unsent marks (and the views added to them) laid again, then kept as they change. */
       try { mark.restore(readMarks(m.id)); } catch { /* a kept mark-up that no longer lays is left out */ }
-      let saving = 0;
+      saveMarks = () => { saving = 0; keepMarks(m.id, mark.corrections.length ? mark.saved() : null); };
       mark.subscribe(() => {
-        if (saving) return;
-        saving = window.setTimeout(() => { saving = 0; keepMarks(m.id, mark.corrections.length ? mark.saved() : null); }, 300);
+        if (saving || gone) return;
+        saving = window.setTimeout(saveMarks, 300);
       });
       /* 🎥 KEEPZOOM: stepped to from another file: J's zoom, angle and aim come with him. */
       const carry = takeCarried(m.id);
@@ -263,6 +268,12 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     return () => {
       gone = true;
       unsink();
+      /* ♊ NEONFIX: the frame queued to read the marks is cancelled; a save still waiting is written now (it used to
+         fire 300 ms after the stage was disposed). */
+      cancelAnimationFrame(queued);
+      if (saving) { window.clearTimeout(saving); try { saveMarks(); } catch { /* the marks kept last stay */ } }
+      /* ♊ NEONFIX: the closed model's canvas reader is taken off (`Mark3d.dispose`), so nothing keeps its stage. */
+      live.get(m.id)?.mark.dispose();
       live.delete(m.id);
       stage?.dispose();
     };

@@ -74,7 +74,9 @@ export function onePerModel(models: readonly ModelFile[]): ModelItem[] {
     (by.get(key) ?? by.set(key, []).get(key)!).push(m);
   }
   return [...by.values()].map((same) => {
-    const glb = same.find((m) => m.ext === "glb"), blend = same.find((m) => m.ext === "blend");
+    /* ♊ NEONFIX: several numbered saves of one model ("1367_crab.blend", "1368_crab.blend") open the newest, not the first listed. */
+    const newest = (ext: ModelFile["ext"]) => same.reduce<ModelFile | undefined>((best, m) => (m.ext === ext && (!best || m.at > best.at) ? m : best), undefined);
+    const glb = newest("glb"), blend = newest("blend");
     const open = glb ?? blend ?? same[0]!;
     const stats = glb?.stats ?? blend?.stats ?? open.stats;
     return { ...open, at: Math.max(...same.map((m) => m.at)), blendPath: (blend ?? open).path, both: !!glb && !!blend, size: Math.max(...same.map((m) => m.size)), ...(stats ? { stats } : {}) };

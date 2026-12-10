@@ -14,6 +14,8 @@
  *   IterationsIcon  the three in one: a sphere, a cone and a cube (for MSGBOX's iterations button).
  */
 import * as React from "react";
+import { ChosenIcon, OptionIcon, useChosen } from "./chosen";
+import { filterOf, modelSlot } from "./iconRules";
 
 export const ICON_COLOUR = {
   files: "#2f8cff",
@@ -40,7 +42,7 @@ function Style() {
   return <style data-icon-style="" href="polio-icons" precedence="default">{CSS}</style>;
 }
 
-export function FilesIcon({ size = 24, title, style }: P) {
+function BuiltFiles({ size = 24, title, style }: P) {
   return (
     <svg data-icon="files" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", overflow: "visible", ...style }}>
       {title ? <title>{title}</title> : null}
@@ -55,7 +57,7 @@ export function FilesIcon({ size = 24, title, style }: P) {
   );
 }
 
-export function PicturesIcon({ size = 24, title, style }: P) {
+function BuiltPictures({ size = 24, title, style }: P) {
   const c = ICON_COLOUR.pictures;
   return (
     <svg data-icon="pictures" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", ...style }}>
@@ -68,7 +70,7 @@ export function PicturesIcon({ size = 24, title, style }: P) {
   );
 }
 
-export function QuestionsIcon({ size = 24, title, style }: P) {
+function BuiltQuestions({ size = 24, title, style }: P) {
   /* 🔣 ICONSETS (J, 6 Dec: "Pick B"): the red speech bubble, from public/icons/questions/q02.svg. */
   return (
     <svg data-icon="questions" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", ...style }}>
@@ -80,7 +82,7 @@ export function QuestionsIcon({ size = 24, title, style }: P) {
 }
 
 /** The three in one: a sphere (left), a cone (back), a cube (right), one colour family. */
-export function IterationsIcon({ size = 24, title, style }: P) {
+function BuiltIterations({ size = 24, title, style }: P) {
   return (
     <svg data-icon="iterations" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", ...style }}>
       {title ? <title>{title}</title> : null}
@@ -110,7 +112,7 @@ export function IterationsIcon({ size = 24, title, style }: P) {
 export const MODEL_COLOUR = { opus: "#ff9a3c", sonnet: "#4fb2ff", fable: "#46d68c", haiku: "#d6c24a", other: "#a9a3bd" } as const;
 export type ModelKind = keyof typeof MODEL_COLOUR;
 const EFFORT_DOTS: Record<string, number> = { low: 1, medium: 2, high: 3, xhigh: 4, max: 5 };
-export function ModelIcon({ kind, effort, size = 16, title, style }: P & { kind: ModelKind; effort?: string }) {
+function BuiltModel({ kind, effort, size = 16, title, style }: P & { kind: ModelKind; effort?: string }) {
   const c = MODEL_COLOUR[kind];
   const dots = EFFORT_DOTS[(effort ?? "").trim().toLowerCase()] ?? 0;
   return (
@@ -131,6 +133,63 @@ export function ModelIcon({ kind, effort, size = 16, title, style }: P & { kind:
     </svg>
   );
 }
+
+/**
+ * ♊ NEONFIX (J, 10 Dec: "make icons apart of a art library … the variation i choose should become the representative
+ * one in my library of icons/emojis from now on"): each of the four is drawn through the icon library (`chosen.tsx`):
+ * the option and variation J picked in Library → Icons, else the icon above exactly as it shipped (`BUILT`).
+ */
+/**
+ * ♊ NEONFIX2: a model's mark is drawn through the icon library too (Library → Icons → Model marks). Until J picks
+ * one it is the mark above, exactly. One he picked keeps the effort dots under it, and the same marks on it for the
+ * checks (`data-icon="model"`, the kind, the effort).
+ */
+const NoBuilt = () => null;
+export function ModelIcon({ kind, effort, size = 16, title, style }: P & { kind: ModelKind; effort?: string }) {
+  const shown = useChosen(modelSlot(kind));
+  if (!shown) return <BuiltModel kind={kind} effort={effort} size={size} title={title} style={style} />;
+  if (shown.option.kind === "built") return <span data-icon-chosen="built" data-icon-variant={shown.variant} style={{ display: "inline-flex", filter: filterOf(shown.variant) || undefined }}><BuiltModel kind={kind} effort={effort} size={size} title={title} style={style} /></span>;
+  const dots = EFFORT_DOTS[(effort ?? "").trim().toLowerCase()] ?? 0;
+  const face = Math.round(size * (dots ? 0.8 : 1));
+  return (
+    <span data-icon="model" data-model-kind={kind} data-model-effort={dots || undefined} style={{ position: "relative", display: "inline-flex", justifyContent: "center", width: size, height: size, ...style }}>
+      <OptionIcon option={shown.option} variant={shown.variant} size={face} title={title} Built={NoBuilt} />
+      {dots ? (
+        <svg aria-hidden width={size} height={Math.round(size / 6)} viewBox="0 20 24 4" style={{ position: "absolute", left: 0, bottom: 0, overflow: "visible" }}>
+          {Array.from({ length: dots }, (_, i) => <circle key={i} data-effort-dot="" cx={12 + (i - (dots - 1) / 2) * 4} cy="22" r="1.5" fill="#fff" stroke={EDGE} strokeWidth=".5" />)}
+        </svg>
+      ) : null}
+    </span>
+  );
+}
+/** The four marks as the library's shelf shows them (no effort). */
+export const BUILT_MODEL = {
+  opus: (p: P) => <BuiltModel kind="opus" {...p} />,
+  sonnet: (p: P) => <BuiltModel kind="sonnet" {...p} />,
+  fable: (p: P) => <BuiltModel kind="fable" {...p} />,
+  haiku: (p: P) => <BuiltModel kind="haiku" {...p} />,
+} as const;
+
+/** 📚 The Library's teal tree (drawn in `modlib/LibraryView.tsx` until ♊ NEONFIX2 brought it into the library it opens). */
+export const LIB_ICON_COLOUR = "#31e3d2";
+export function BuiltLibrary({ size = 22, title, style }: P) {
+  return (
+    <svg data-icon="library" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", ...style }}>
+      {title ? <title>{title}</title> : null}
+      <rect x="2.5" y="3" width="7" height="5.5" rx="1.4" fill={LIB_ICON_COLOUR} stroke={EDGE} strokeWidth=".9" />
+      <path d="M6 8.5v9.5h5M6 12.5h5" fill="none" stroke={LIB_ICON_COLOUR} strokeWidth="1.8" strokeLinecap="round" />
+      <rect x="11.5" y="9.6" width="10" height="5.2" rx="1.3" fill="#ffcf3a" stroke={EDGE} strokeWidth=".9" />
+      <rect x="11.5" y="15.6" width="10" height="5.2" rx="1.3" fill="#ff5fa2" stroke={EDGE} strokeWidth=".9" />
+    </svg>
+  );
+}
+export function LibraryIcon(p: P) { return <ChosenIcon slot="library" Built={BuiltLibrary} {...p} />; }
+
+export const BUILT = { files: BuiltFiles, pictures: BuiltPictures, questions: BuiltQuestions, iterations: BuiltIterations } as const;
+export function FilesIcon(p: P) { return <ChosenIcon slot="files" Built={BuiltFiles} {...p} />; }
+export function PicturesIcon(p: P) { return <ChosenIcon slot="pictures" Built={BuiltPictures} {...p} />; }
+export function QuestionsIcon(p: P) { return <ChosenIcon slot="questions" Built={BuiltQuestions} {...p} />; }
+export function IterationsIcon(p: P) { return <ChosenIcon slot="iterations" Built={BuiltIterations} {...p} />; }
 
 export const ICONS = { files: FilesIcon, pictures: PicturesIcon, questions: QuestionsIcon, iterations: IterationsIcon } as const;
 export type IconKind = keyof typeof ICONS;

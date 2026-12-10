@@ -82,7 +82,8 @@ export interface Worn {
 
 /** Page and parts, as one key. `rgb(26, 15, 11)`, `#1a0f0b` and `rgb(26,15,11)` are one colour. */
 export function colourKey(v: string | null | undefined): string {
-  const s = (v ?? "").trim().toLowerCase();
+  /* ♊ NEONFIX2: a save can carry something here that is not words; read as none, it never takes the board down. */
+  const s = (typeof v === "string" ? v : "").trim().toLowerCase();
   if (!s) return "";
   const hex = s.match(/^#([0-9a-f]{3,8})$/);
   if (hex) {
@@ -119,7 +120,7 @@ export const chromatic = (v: string) => (parseColor(v)?.c ?? 0) >= 0.05;
 export function spotsOf(n: Worn, palette: Partial<Palette> = {}): { raw: string; key: string; spot: ColourSpot }[] {
   const out: { raw: string; key: string; spot: ColourSpot }[] = [];
   const add = (raw: string | undefined | null, use: ColourUse, where: string) => {
-    const v = (raw ?? "").trim();
+    const v = (typeof raw === "string" ? raw : "").trim(); /* ♊ NEONFIX2: only words are a colour */
     if (!v) return;
     const role = isRole(v) ? v : undefined;
     const reads = role ? palette[role] ?? "" : v;
@@ -328,7 +329,7 @@ export function swapColour<N extends Worn>(
   const scope = opts.use === "accent" && chromatic(fromColour) ? undefined : opts.use;
   const want = (use: ColourUse, id: string) => (!scope || scope === use) && (!opts.only || opts.only.has(id));
   const hits = (raw: string | undefined | null) => {
-    const v = (raw ?? "").trim();
+    const v = (typeof raw === "string" ? raw : "").trim(); /* ♊ NEONFIX2: only words are a colour */
     if (!v) return false;
     return colourKey(isRole(v) ? palette[v] : v) === from;
   };

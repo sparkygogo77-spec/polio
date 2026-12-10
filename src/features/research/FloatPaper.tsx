@@ -11,19 +11,27 @@ export function FloatPaper({ path }: { path: string }) {
   const { x, y, w, h, dock } = useFloat();
   const box = React.useRef<HTMLElement>(null);
   const id = path.split("/").pop()!;
+  /* ♊ NEONFIX: the drag's window listeners are taken off on pointerup, on pointercancel and when the paper closes
+     mid-drag (`dragOff`); a paper with no positioned parent (hidden, or not laid out yet) is not dragged. */
+  const dragOff = React.useRef<(() => void) | null>(null);
+  React.useEffect(() => () => dragOff.current?.(), []);
   const drag = (e: React.PointerEvent) => {
     if ((e.target as Element).closest("button")) return;
-    const el = box.current!;
+    const el = box.current;
+    const room = el?.offsetParent;
+    if (!el || !(room instanceof HTMLElement)) return;
+    dragOff.current?.();
     const from = { px: e.clientX, py: e.clientY, x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
-    const room = el.offsetParent as HTMLElement;
     const move = (m: PointerEvent) => useFloat.setState({
       dock: "free", w: from.w, h: Math.min(from.h, 640),
       x: Math.max(0, Math.min(room.clientWidth - 80, from.x + m.clientX - from.px)),
       y: Math.max(0, Math.min(room.clientHeight - 40, from.y + m.clientY - from.py)),
     });
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); dragOff.current = null; };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    dragOff.current = up;
   };
   /* The corner is the browser's own resize grip; what it left is kept. */
   const keepSize = () => {

@@ -720,7 +720,7 @@ export function boxStyle(n: NodeBox, t: Theme, palette?: Palette): React.CSSProp
  * this repository names most often, in miniature.
  */
 export function inkOf(raw: string | null | undefined, palette: Palette | undefined, fallback: string): string {
-  const v = (raw ?? "").trim();
+  const v = (typeof raw === "string" ? raw : "").trim();
   if (!v) return fallback;
   if ((ROLES as readonly string[]).includes(v)) return palette ? palette[v as RoleId] : fallback;
   return parseColor(v) ? v : fallback;
@@ -988,8 +988,13 @@ export function liftTheme(t: Theme, light: Light | undefined, cx: number, cy: nu
   return { ...t, shadow: `var(--lift-shadow, ${css.shadow})`, sheen: `var(--lift-sheen, ${css.sheen})`, lightFrom: from };
 }
 
-export function overrideTheme(t: Theme, colour: NodeColour, palette: Palette): Theme {
-  const resolve = (v: string): string | null => {
+export function overrideTheme(t: Theme, given: NodeColour, palette: Palette): Theme {
+  /* ♊ NEONFIX2 (10 Dec 2026): a save can carry a colour that is not words (`colour: { surface: 42 }`, or `colour` itself
+     a number), from an older build or a hand edit. That is no colour: the part wears the site's, and the board, which
+     reads this for every part it draws, stands. It used to throw "v.trim is not a function" and take the page down. */
+  const colour: NodeColour = given && typeof given === "object" ? given : {};
+  const resolve = (v: unknown): string | null => {
+    if (typeof v !== "string") return null;
     const trimmed = v.trim();
     if (!trimmed) return null;
     if ((ROLES as readonly string[]).includes(trimmed)) return palette[trimmed as RoleId];

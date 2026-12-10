@@ -76,6 +76,8 @@ export const css = ({ l, c, h }: Oklch, alpha = 1): string =>
   alpha >= 1 ? `oklch(${l.toFixed(4)} ${c.toFixed(4)} ${h.toFixed(2)})` : `oklch(${l.toFixed(4)} ${c.toFixed(4)} ${h.toFixed(2)} / ${alpha})`;
 
 export function parseColor(v: string): Oklch | null {
+  /* ♊ NEONFIX: a part can carry a colour that is not words (nothing, a number, a record from an older save); read as a colour it took the page down. It is no colour. */
+  if (typeof v !== "string") return null;
   const s = v.trim();
   if (!s) return null;
   if (s.startsWith("#")) return fromHex(s);

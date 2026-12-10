@@ -118,6 +118,8 @@ export function isSpans(w: Words | null | undefined): w is Span[] {
 export function spansOf(w: Words | null | undefined): Span[] {
   if (w == null) return [];
   if (typeof w === "string") return w ? [{ text: w }] : [];
+  /* ♊ NEONFIX2: words that are neither a string nor a list of runs (a number, a record from an odd save) are no words. */
+  if (!Array.isArray(w)) return [];
   const out: Span[] = [];
   for (const s of w) {
     if (!s || typeof s.text !== "string" || !s.text) continue;

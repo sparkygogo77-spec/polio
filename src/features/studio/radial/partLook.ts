@@ -20,7 +20,8 @@ export interface PartLook { words: boolean; fill: string; ink: string; rim: stri
 
 export function lookOfPart(node: Pick<StudioNode, "colour" | "edge" | "font" | "content" | "featureId">, palette: Palette): PartLook {
   const own = (node.colour ?? {}) as Record<string, string | undefined>;
-  const real = (v: string | undefined | null): string | null => (!v ? null : ROLE_IDS.includes(v) ? (palette[v as RoleId] as string) ?? null : v);
+  /* ♊ NEONFIX: only words are a colour; anything else a part carries there is read as none. */
+  const real = (v: string | undefined | null): string | null => (!v || typeof v !== "string" ? null : ROLE_IDS.includes(v) ? (palette[v as RoleId] as string) ?? null : v);
   const box = real(own.surface) ?? real(own.bg);
   const edge = node.edge && node.edge.style !== "none" && (node.edge.width ?? 1) > 0 ? real(node.edge.colour) : null;
   const text = real(own.text);

@@ -45,7 +45,9 @@ import { exportSite } from "../send-out/run";
 import { installSystem } from "../system/api";
 import { activePage, useStudio, useStudioHydration } from "../board/store";
 import { LiveStage } from "../live/LiveStage";
-import { RadialMenu } from "../RadialMenu";
+import { RadialMenu, closeRadial } from "../RadialMenu";
+import { useRadial } from "../radial/open";
+import { MenuGuard } from "@/core/context-menu/MenuGuard";
 import { DrawQueue } from "../DrawQueue";
 import { aimLight, endLightRig, rigPasses, startLightRig } from "../lightRig";
 import { Timeline } from "../loop/ui";
@@ -684,7 +686,7 @@ export function StudioPage() {
       {/* Import's own surface: the scrubber, and where the frame lands. It
           floats over everything because the board behind it is the preview. */}
       <ImportFlow />
-      <RadialMenu />
+      <WheelGuard />
       {/* What came back from the site's repository, to review (`WorkShelf.tsx`). */}
       <FeatureOffers />
       <LightPlacer />
@@ -694,4 +696,10 @@ export function StudioPage() {
       <BriefDialog open={briefOpen && !book} onOpenChange={setBriefOpen} />
     </div>
   );
+}
+
+/** ♊ NEONFIX (J, 10 Dec: "right clicking certain parts crashed the builder?"): the wheel draws inside a guard; a part it cannot draw for closes the wheel, not the Builder. */
+function WheelGuard() {
+  const open = useRadial();
+  return <MenuGuard id="wheel" resetKey={open ? open.seq : 0} onError={closeRadial}><RadialMenu /></MenuGuard>;
 }

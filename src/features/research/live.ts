@@ -29,8 +29,9 @@ export async function fetchDoc(id: string): Promise<ResearchDoc | null> {
 }
 
 export function useResearchDoc(id: string): { doc: ResearchDoc | null; reached: boolean } {
-  const [doc, setDoc] = useState<ResearchDoc | null>(null);
-  const [reached, setReached] = useState(false);
+  /* ♊ NEONFIX: what was read is kept with the id it was read for, so another id (a new or missing report) never
+     shows the one open before it: until its own first answer it is "not reached, no doc". */
+  const [got, setGot] = useState<{ id: string; doc: ResearchDoc | null; reached: boolean }>({ id, doc: null, reached: false });
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -38,30 +39,52 @@ export function useResearchDoc(id: string): { doc: ResearchDoc | null; reached: 
     const tick = async () => {
       const d = await fetchDoc(id);
       if (!live) return;
-      setReached(true);
-      if (d && (!last || d.updatedAt !== last.updatedAt || d.thinking.length !== last.thinking.length)) { last = d; setDoc(d); }
+      if (d && (!last || d.updatedAt !== last.updatedAt || d.thinking.length !== last.thinking.length)) last = d;
+      const doc = last;
+      setGot((g) => (g.id === id && g.reached && g.doc === doc ? g : { id, doc, reached: true }));
       timer = setTimeout(tick, last?.status === "done" ? 15_000 : 2_000);
     };
     void tick();
     return () => { live = false; if (timer) clearTimeout(timer); };
   }, [id]);
-  return { doc, reached };
+  return got.id === id ? { doc: got.doc, reached: got.reached } : { doc: null, reached: false };
 }
+
+/** ♊ NEONFIX: how often the list of reports is read again while the page is on screen. */
+export const LIST_EVERY_MS = 20_000;
 
 export function useResearchList(): ResearchRow[] {
   const [rows, setRows] = useState<ResearchRow[]>([]);
   useEffect(() => {
     let live = true;
-    void (async () => {
-      const own = (await get("/api/research")) as { list?: ResearchRow[] } | null;
-      let list = own?.list ?? [];
-      if (!list.length) { const idx = (await get(`${HELPER_ORIGIN}/lanes/file/open/research/index.json`)) as { list?: ResearchRow[] } | null; list = idx?.list ?? []; }
-      const seen = new Set(list.map((r) => r.id));
-      const samples = SAMPLES.map(readDoc).filter((d): d is ResearchDoc => !!d && !seen.has(d.id))
-        .map((d) => ({ id: d.id, kind: d.kind, title: d.title, status: d.status, updatedAt: d.updatedAt, progress: 1, by: d.by, question: d.question, thesis: d.closing.thesis }));
-      if (live) setRows([...list, ...samples]);
-    })();
-    return () => { live = false; };
+    /* ♊ NEONFIX: the list is read again every 20 s while the page is on screen and when it comes back on screen (one
+       read at a time, stopped on unmount), so a new or finished report shows without a reload. */
+    let busy = false, had = false, shown = "";
+    const load = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const own = (await get("/api/research")) as { list?: ResearchRow[] } | null;
+        let list = own?.list ?? [];
+        let answered = !!own;
+        if (!list.length) { const idx = (await get(`${HELPER_ORIGIN}/lanes/file/open/research/index.json`)) as { list?: ResearchRow[] } | null; list = idx?.list ?? []; answered = answered || !!idx; }
+        /* A later read that reached nothing keeps the list already shown. */
+        if (!live || (had && !answered)) return;
+        const seen = new Set(list.map((r) => r.id));
+        const samples = SAMPLES.map(readDoc).filter((d): d is ResearchDoc => !!d && !seen.has(d.id))
+          .map((d) => ({ id: d.id, kind: d.kind, title: d.title, status: d.status, updatedAt: d.updatedAt, progress: 1, by: d.by, question: d.question, thesis: d.closing.thesis }));
+        const next = [...list, ...samples];
+        const key = JSON.stringify(next);
+        had = true;
+        if (key !== shown) { shown = key; setRows(next); }
+      } finally { busy = false; }
+    };
+    const onScreen = () => typeof document === "undefined" || document.visibilityState === "visible";
+    const seenAgain = () => { if (onScreen()) void load(); };
+    void load();
+    const every = setInterval(seenAgain, LIST_EVERY_MS);
+    document.addEventListener("visibilitychange", seenAgain);
+    return () => { live = false; clearInterval(every); document.removeEventListener("visibilitychange", seenAgain); };
   }, []);
   return rows;
 }

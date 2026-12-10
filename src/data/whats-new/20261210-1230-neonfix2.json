@@ -1,0 +1,29 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T12:30:00Z",
+  "added": [
+    {
+      "words": "A part the board cannot draw no longer takes the Builder down: it shows as a dashed box where it stands, saying so, and you can still right-click or delete it. Everything else stays as it was",
+      "where": "[data-frame]",
+      "in": "Builder → the board",
+      "open": []
+    },
+    {
+      "words": "A saved site is healed as it opens: a part carrying a colour, a name, words or a shape that is not what the Builder expects (from an older save or a hand edit) is read as nothing set instead of stopping the page",
+      "where": "body",
+      "in": "Builder → open any site",
+      "open": []
+    },
+    {
+      "words": "Twelve more icons in your icon library, in three groups: the Library's own tree, the four model marks (Opus, Sonnet, Fable, Haiku) and seven keys of the line's grid (Gemini audit, Gemini create, Crosshair, Mark up, Notes, Research, +). Pick one, pick its variation, and it is drawn there from then on",
+      "where": "[data-icon-shelf-slots]",
+      "in": "Builder → C-Panel → Library (the teal tree) → Icons",
+      "open": [
+        "agents",
+        "[data-head-open=\"library\"]",
+        "[data-lib-tab=\"icons\"]"
+      ]
+    }
+  ],
+  "removed": []
+}

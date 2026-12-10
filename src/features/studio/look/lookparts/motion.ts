@@ -94,7 +94,8 @@ export const AURA_WORD: Record<AuraStyle, string> = { glow: "glowing softly", ri
 
 /** The colour an aura resolves to: a role's colour, or the colour itself. */
 export function auraColour(aura: string | null | undefined, palette: Palette | undefined): string | null {
-  if (!aura) return null;
+  /* ♊ NEONFIX2: a save can carry something here that is not words; read as none, it never takes the board down. */
+  if (!aura || typeof aura !== "string") return null;
   const named = palette ? (palette as Record<string, string>)[aura] : undefined;
   if (named) return named;
   return aura.includes("(") ? aura : null;

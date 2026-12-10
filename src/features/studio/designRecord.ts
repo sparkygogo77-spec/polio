@@ -77,10 +77,11 @@ export interface DesignRecord {
   pages: { file: string; name: string; viewport: [number, number]; page: [number, number]; tree: RecordPart }[];
 }
 
-const isColour = (v: string) => /^(#|rgb|hsl|oklch|oklab|lab|lch|color\()/i.test(v.trim());
+/* ♊ NEONFIX: a colour that is not words (an older or hand-edited save) is no colour; trimmed, it took the whole Builder down. */
+const isColour = (v: string) => typeof v === "string" && /^(#|rgb|hsl|oklch|oklab|lab|lch|color\()/i.test(v.trim());
 /** A colour as a key for matching it to a token: `#16a34a` and `rgb(22, 163, 74)` meet. */
 export function colourKey(v: string): string {
-  const s = v.trim().toLowerCase();
+  const s = (typeof v === "string" ? v : "").trim().toLowerCase();
   const h = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
   if (h) { const x = h[1]!.length === 3 ? h[1]!.split("").map((c) => c + c).join("") : h[1]!; return [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16)).join(","); }
   const m = s.match(/^rgba?\(([^)]+)\)$/);

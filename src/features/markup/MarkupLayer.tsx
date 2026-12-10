@@ -619,6 +619,19 @@ function Layer() {
   const inkInto = React.useRef<number | null>(null);
   const [picked, setPicked] = React.useState<number | null>(null);
   const looking = React.useRef(0);
+  /* ♊ NEONFIX: every drag's window listeners (a part, an area, a new space, Focus, a look, a row) are taken off by
+     one function kept here, so a layer closed mid-drag (Escape) takes them off too and no late pointerup acts on it. */
+  const dragOffs = React.useRef(new Set<() => void>());
+  const dragListen = (mv: (ev: PointerEvent) => void, up: (ev: PointerEvent) => void): (() => void) => {
+    const off = () => {
+      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      dragOffs.current.delete(off);
+    };
+    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+    dragOffs.current.add(off);
+    return off;
+  };
+  React.useEffect(() => { const offs = dragOffs.current; return () => { for (const off of [...offs]) off(); }; }, []);
 
   React.useEffect(() => freeze(), []);
 
@@ -766,7 +779,7 @@ function Layer() {
     let last = d;
     const mv = (ev: PointerEvent) => { last = { ...last, at: [ev.clientX, ev.clientY], over: landingAt(ev.clientX, ev.clientY, el) }; setDrag(last); };
     const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      off();
       setDrag(null);
       const over = landingAt(ev.clientX, ev.clientY, el);
       if (Math.hypot(ev.clientX - last.start[0], ev.clientY - last.start[1]) < 4 || !over) {
@@ -775,7 +788,7 @@ function Layer() {
       }
       drop(el, over, [ev.clientX - last.grab[0], ev.clientY - last.grab[1]], id);
     };
-    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+    const off = dragListen(mv, up);
   };
   const drop = (el: Element, over: Over, at: Pt, id?: number) => {
     const old = id === undefined ? undefined : editsRef.current.find((x) => x.id === id);
@@ -798,14 +811,14 @@ function Layer() {
       patch(g.id, (a) => (a.kind === "area" ? { ...a, box: b } : a));
     };
     const up = () => {
-      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      off();
       const a = editsRef.current.find((x): x is AreaEdit => x.id === g.id && x.kind === "area");
       if (!a) return;
       if (a.box.w < 8 || a.box.h < 8) { if (g.kind === "draw") remove(a.id); return; }
       const r = register(ringOf(a.box), "circle");
       patch(a.id, (x) => (x.kind === "area" ? { ...x, elements: r.elements.map((el) => ({ ...el, how: "in-area" as const })) } : x));
     };
-    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+    const off = dragListen(mv, up);
   };
 
   /* ---------------------------------------------------------------- ✏️ MARKCREATE: a new item's space: drag it out, move it by its bar, size it by its corner */
@@ -820,14 +833,14 @@ function Layer() {
       patch(made, (c) => c.kind !== "create" ? c : how === "draw" ? { ...c, box: dragBox(start, at) } : how === "move" && was ? shiftCreate(was, Math.round(at[0] - start[0]), Math.round(at[1] - start[1])) : was ? sizeCreate(was, [was.box.x + was.box.w + at[0] - start[0], was.box.y + was.box.h + at[1] - start[1]]) : c);
     };
     const up = () => {
-      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      off();
       const c = editsRef.current.find((x): x is CreateEdit => x.id === made && x.kind === "create");
       if (!c) return;
       if (!bigEnough(c.box)) { if (how === "draw") { remove(c.id); setPicked(null); } return; }
       const r = register(ringOf(c.box), "circle");
       patch(c.id, (x) => (x.kind === "create" ? { ...x, elements: r.elements.map((el) => ({ ...el, how: "in-area" as const })) } : x));
     };
-    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+    const off = dragListen(mv, up);
   };
   /* The spectrum's pick: the space J picked (or the newest) takes it, and the next space starts with it. */
   const recolour = (c: string) => {
@@ -841,11 +854,11 @@ function Layer() {
     e.preventDefault(); e.stopPropagation();
     const mv = (ev: PointerEvent) => setFocus(gripBox({ ...g, id: 0 }, ev.clientX, ev.clientY));
     const up = () => {
-      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      off();
       const f = useKept.getState().focus;
       if (f && (f.w < 16 || f.h < 16)) setFocus(null);
     };
-    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+    const off = dragListen(mv, up);
   };
 
   /* ---------------------------------------------------------------- 💭 BUBBLE: Rename, new words typed over a part's words; the page is not changed */
@@ -901,14 +914,14 @@ function Layer() {
     setLookDrag(last); setHover(null);
     const mv = (ev: PointerEvent) => { last = { ...last, at: [ev.clientX, ev.clientY], over: onto(ev.clientX, ev.clientY) }; setLookDrag(last); };
     const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      off();
       setLookDrag(null);
       if (Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) < 4) return;
       const over = onto(ev.clientX, ev.clientY);
       if (!over) { setSaid("No look copied: drop it on the part that should look like it."); return; }
       copyLook(el, over);
     };
-    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+    const off = dragListen(mv, up);
   };
   const doneTag = () => { setHover(null); setShapes(false); holdTag.current = false; };
   const removePart = (el: Element) => { add({ kind: "remove", target: partOf(el, "removed"), box: boxOfEl(el) }); doneTag(); };
@@ -1007,11 +1020,11 @@ function Layer() {
       setRowDrag({ from, to });
     };
     const up = () => {
-      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      off();
       setRowDrag(null);
       if (to !== from) setEdits((all) => reorder(all, from, to));
     };
-    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+    const off = dragListen(mv, up);
   };
 
   /* 🧰 MBAR: above the message box, the words typed in the box are the note; floating, the row has its own. */

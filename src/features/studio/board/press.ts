@@ -168,3 +168,17 @@ export function picksAfter(selection: readonly string[], id: string, group: read
   if (selection.includes(id)) return [...selection];
   return group?.length ? [...group] : [id];
 }
+
+/**
+ * ♊ NEONFIX: the address two presses on a linked part may open in a new tab, or null. A site that was brought in
+ * can carry any `href`; only http, https, mailto and tel open, and an address with no scheme (a path, `#top`,
+ * `//host/…`), which opens against this page as it always did. `javascript:`, `data:`, `file:` and the rest do not.
+ * Read as the browser reads it: tabs and line breaks anywhere and blanks at either end are not part of the address.
+ */
+export function linkOpens(target: string | null | undefined): string | null {
+  if (typeof target !== "string") return null;
+  const t = target.replace(/[\t\n\r]/g, "").replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, "");
+  if (!t) return null;
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(t)?.[1]?.toLowerCase();
+  return !scheme || scheme === "http" || scheme === "https" || scheme === "mailto" || scheme === "tel" ? t : null;
+}

@@ -249,9 +249,12 @@ export async function saveBoardChanges(): Promise<number> {
     } catch { missing.push("the board's picture could not be made; the changes are in the words"); }
     const said = [`Board changes, saved as one picture (${changes.length}; numbered on it):`, ...changes.map((c, i) => `  ${i + 1}. ${c.said}`)].join("\n");
     let id = 0;
+    /* ♊ NEONFIX: only the lines of the changes in this picture (the open page's) are folded away; another page's
+       unsaved lines stay, with their notes and order, for that page's own Save changes. */
+    const folded = new Set(changes.map((c) => c.id));
     setEdits((every) => {
       let next = every;
-      for (const e of every) if (e.board === "line") next = without(next, e.id);
+      for (const e of every) if (e.board === "line" && folded.has(e.boardOf ?? "")) next = without(next, e.id);
       id = nextIdOf(next);
       return [...next, { id, kind: "area", note: "", after: [], said, board: "saved", box: onScreen(crop), elements: [] }];
     });

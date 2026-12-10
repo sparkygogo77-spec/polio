@@ -105,7 +105,7 @@ const pathOf = (n: CompNode) => (n.from?.selector ?? "").trim().replace(/\s*>\s*
 const area = (n: CompNode) => Math.max(0, n.w) * Math.max(0, n.h);
 const ADDRESS = /[1-9A-HJ-NP-Za-km-z]{30,}|0x[0-9a-fA-F]{30,}/;
 const usesMarquee = (n: CompNode) => !!n.work && (n.work.id === "marquee" || (n.work.also ?? []).some((u) => u.id === "marquee"));
-const isPseudo = (n: CompNode) => /^::(before|after)\b/.test((n.label ?? "").trim());
+const isPseudo = (n: CompNode) => /^::(before|after)\b/.test(String(n.label ?? "").trim());
 
 /** Does `o` hold `i`: by the recorded page path when both have one (a pseudo-element is its element's) and it is drawn on or beside it, else wholly inside its box and smaller. */
 export function holdsPart(o: CompNode, i: CompNode): boolean {
@@ -148,7 +148,7 @@ export function levelIn(track: CompNode, held: readonly CompNode[], palette?: Re
 /** What kind of component a part is the host of, before its layers are read; null when it is none. */
 function hostKind(n: CompNode, palette: Record<string, string | undefined> | null | undefined, marqueeIn: boolean): ComponentKind | null {
   if (n.loose) return null;
-  if (/^tab\b/i.test((n.label ?? "").trim())) return "tab";
+  if (/^tab\b/i.test(String(n.label ?? "").trim())) return "tab";
   const look = lookOf(n, palette);
   if (marqueeIn && look) return "ticker";
   const role = roleOf(n);

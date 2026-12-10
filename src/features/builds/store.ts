@@ -29,6 +29,11 @@ const LIVE = "builder.studio";
 /** Where a project that is not open keeps its own. */
 const slot = (id: string) => `builder.doc:${id}`;
 
+/* ♊ NEONFIX: every `create` still on its way (it answers its id before its save and swap are done). Never rejects. */
+let making: Promise<void> = Promise.resolve();
+/** Done once every New site asked for so far is saved, blank and open: await it before navigating to the Builder. */
+export const siteMade = (): Promise<void> => making;
+
 /**
  * WHAT A BUILD IS (J, 17 Nov 2026): a site, or something that is not a site.
  * An Interface is the screens of an app to mark up; Files, Button and Model
@@ -389,7 +394,10 @@ export const useBuilds = create<Builds>()(
            `swapDoc(null)` is what makes the board actually blank rather than
            whatever was on it. The save is a read of IndexedDB, so the rest
            follows it. */
-        void get().save().then(async () => {
+        /* ♊ NEONFIX: the id still comes back at once, but the save, the two writes and the swap run on one line
+           (`making`): a second New site, an `open` or a `remove` waits for this one, and a caller that navigates
+           awaits `siteMade()` so the Builder never loads the site being left under the new site's name. */
+        const made = making.then(() => get().save()).then(async () => {
           await write(slot(id), null);
           await write(LIVE, null);
           set((s) => ({
@@ -398,10 +406,13 @@ export const useBuilds = create<Builds>()(
           }));
           swapDoc(null);
         });
+        making = made.catch(() => undefined);
+        void made;
         return id;
       },
 
       open: async (id) => {
+        await making;
         await caughtUp();
         if (get().activeId === id) return;
         /* A site and an Interface go onto the board (J, 18 Nov 2026: "can we put our interfaces into a
@@ -446,6 +457,7 @@ export const useBuilds = create<Builds>()(
       },
 
       remove: async (id) => {
+        await making;
         await caughtUp();
         const was = get().activeId;
         await write(slot(id), null);
