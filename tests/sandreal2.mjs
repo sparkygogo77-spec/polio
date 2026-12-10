@@ -97,4 +97,38 @@ const trex = { id: "t", name: "trex_r1_t1", at: new THREE.Vector3(300, 0, 0), ra
     `after the kill ${empty} · after 21 s ${back.length} back (${[...new Set(back.map((p) => p.kind))].join(", ")}) at ${d.map((x) => x.toFixed(0)).join(", ")} blocks`);
 }
 
+/* F, G: terrain 1 to 1 (J on nightbat_r2_tB: "this geography doesnt feel accurately generated enough … make it 1 to 1") */
+{
+  const T = await import("../src/features/creatures/terrain.ts");
+  let at0 = 0, n = 0, shore = 0, shoreHigh = 0;
+  for (let x = -200; x < 200; x += 1) for (let z = -200; z < 200; z += 1) {
+    const h = T.heightAt("land", x, z); n++; if (h === 0) at0++;
+    if (T.waterAt("land", x, z) === null && [[1, 0], [0, 1], [-1, 0], [0, -1]].some(([a, b]) => T.waterAt("land", x + a, z + b) !== null)) { shore++; if (h > 1) shoreHigh++; }
+  }
+  check("F. the land rolls like the game's plains (base: 46 % of it dead flat at 0) and slopes down to its lakes (base: a sheer step up to 5)",
+    at0 / n < 0.2 && shoreHigh / shore < 0.15,
+    `${((at0 / n) * 100).toFixed(0)} % at height 0 · of ${shore} shore columns ${shoreHigh} stand over 1 block above the water`);
+  const all = [];
+  for (let cx = -8; cx < 8; cx++) for (let cz = -8; cz < 8; cz++) all.push(...T.treesOf("land", cx, cz));
+  const lone = all.filter((t) => !all.some((o) => o !== t && Math.hypot(o.x - t.x, o.z - t.z) < 12)).length, chunks = 16 * 16 * 4;
+  check("G. lone trees as rare as the game's plains (about 0.05 a 16 x 16 chunk; base 13 times that)",
+    lone > 0 && lone / chunks < 0.12, `${lone} lone trees in ${chunks} chunks of 16 x 16: ${(lone / chunks).toFixed(3)} a chunk (${all.length} trees in all, most in woods)`);
+}
+
+/* H: fog from J's shader values, measured from what the camera looks at */
+{
+  globalThis.localStorage ??= { getItem: () => null, setItem() {} };
+  globalThis.performance ??= { now: () => Date.now() };
+  const S = await import("../src/features/playtest/shaders.ts");
+  const L = await import("../src/features/models/gameLook.ts");
+  const look = new L.GameLook(new THREE.Scene());
+  look.setReach(176, 0); const close = [look.haze.near, look.haze.far];
+  look.setReach(176, 120); const zoomed = [look.haze.near, look.haze.far];
+  S.SHADE.val.ATM_FOG_DISTANCE = 200; look.setReach(176, 0); const further = look.haze.far;
+  S.SHADE.val.ATM_FOG_DISTANCE = 100;
+  check("H. the haze follows J's shader fog values and starts from what the camera looks at, not the camera",
+    zoomed[0] - close[0] === 120 && further > close[1] * 1.9 && close[0] > 100,
+    `near/far at the creature ${close.map((v) => v.toFixed(0)).join("/")} · zoomed out 120 blocks ${zoomed.map((v) => v.toFixed(0)).join("/")} · fog distance 200 % → far ${further.toFixed(0)}`);
+}
+
 process.exit(done());
