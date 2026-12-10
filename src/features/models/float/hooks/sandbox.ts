@@ -5,6 +5,7 @@ import { type Scene } from "@/features/creatures/scenes";
 import { sizeCalls } from "@/features/creatures/sizes";
 import { spawnAsk } from "../../spawn";
 import type { HookCtx } from "../FloatModels";
+import { preyFieldOf } from "@/features/creatures/prey";
 
 export function sandboxHooks(c: HookCtx) {
   const { live, page, toSandbox } = c;
@@ -17,6 +18,9 @@ export function sandboxHooks(c: HookCtx) {
     size: (id: string) => live.get(id)?.stage.sizeNow() ?? null,
     shatter: (id: string) => live.get(id)?.stage.shatterState() ?? null,
     glow: (id: string) => live.get(id)?.stage.glowNow() ?? null,
+    /* 🌫 SANDREAL2 (tests/sandreal2-live.mjs): the game's mobs round the creatures (by kind, alive and dead, and the nearest
+       few), the light now (1 = full; under 1 while a beam is out) and the haze. */
+    mobs: (id: string) => { const st = live.get(id)?.stage; if (!st) return null; const f = preyFieldOf(st.scene), c = st.controls.target; return { census: f.census(), near: f.list.filter((p) => !p.dead).map((p) => ({ kind: p.kind, d: Math.round(Math.hypot(p.at.x - c.x, p.at.z - c.z)), x: Math.round(p.at.x), z: Math.round(p.at.z), shown: p.mesh.visible })).sort((x, y) => x.d - y.d).slice(0, 8), light: (st.scene.userData as { dimNow?: number }).dimNow ?? 1, eye: Math.round(st.camera.position.distanceTo(c)), fog: st.scene.fog ? { near: Math.round((st.scene.fog as { near?: number }).near ?? 0), far: Math.round((st.scene.fog as { far?: number }).far ?? 0) } : null }; },
     glowShown: (id: string) => live.get(id)?.stage.glowShown() ?? null,
     playOnly: (id: string, name: string) => live.get(id)?.stage.playOnly(name),
     moves: (id: string) => live.get(id)?.stage.clipMoves() ?? {},
