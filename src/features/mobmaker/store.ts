@@ -5,12 +5,13 @@ import { closePage, openPage } from "@/core/shell/workspacePages";
 import { leaveHome } from "@/features/home/store";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { checkStart, mobBrief, type MobStart } from "./mobBrief";
+import type { SizeBox } from "./sizeBox";
 
-export const useMobMaker = create<{ open: boolean }>()(() => ({ open: false }));
+export const useMobMaker = create<{ open: boolean; /** 🏠 HOMEHUB3: the sizing box the console was opened with ("New model this size"). */ size: SizeBox | null }>()(() => ({ open: false, size: null }));
 /* 🧺 LEFTOVERS: Home → New → Mob opens the console as a workspace tab (`/mob`, `index.ts`); Home steps aside for it. */
-export const openMobMaker = (open = true) => { if (!open) { useMobMaker.setState({ open }); closePage("/mob"); return; } leaveHome(); setTimeout(() => openPage("/mob", "🧬 New mob"), 0); };
+export const openMobMaker = (open = true, size?: SizeBox | null) => { if (size !== undefined) useMobMaker.setState({ size }); if (!open) { useMobMaker.setState({ open }); closePage("/mob"); return; } leaveHome(); setTimeout(() => openPage("/mob", "🧬 New mob"), 0); };
 
-export type Sent = { ok: true; code: string; brief: string; via: "helper" | "press" } | { ok: false; says: string };
+export type Sent = { ok: true; code: string; brief: string; via: "helper" | "press"; /** A sizing box was sent and this Helper is too old to write it for Blender. */ sizeLost?: boolean } | { ok: false; says: string };
 
 async function post(path: string, body: unknown, ms = 15000): Promise<{ status: number; j: Record<string, unknown> | null } | null> {
   const stop = new AbortController();
@@ -30,7 +31,7 @@ export async function startMob(body: Omit<MobStart, "code"> & { refs: string[] }
   if (!c.ok) return { ok: false, says: c.error };
   const r = await post("/mobmaker/start", body);
   if (!r) return { ok: false, says: "Not sent: the Helper isn't running on this PC." };
-  if (r.status === 200 && r.j?.ok) return { ok: true, code: String(r.j.code), brief: String(r.j.brief), via: "helper" };
+  if (r.status === 200 && r.j?.ok) return { ok: true, code: String(r.j.code), brief: String(r.j.brief), via: "helper", ...(c.start.size && r.j.size !== true ? { sizeLost: true } : {}) };
   if (r.status === 404 || r.status === 405) {
     const text = `New mob from the 🧬 MOBMAKER console (this Helper cannot write the brief yet; ${body.refs.length ? `${body.refs.length} pictures were not sent` : "no pictures"}). Write it to handovers/open/${c.start.code.toLowerCase()}-brief.md and start a modelling chat:\n\n${mobBrief(c.start)}`;
     const p = await post("/lanes/press", { kind: "new-chat", target: "new-mob", text });

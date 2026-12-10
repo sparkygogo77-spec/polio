@@ -42,7 +42,8 @@ import { DiffNote, DIFF_GLOW_CSS } from "./DiffNote";
 import { QuestionRow } from "./QuestionRow";
 import { askLines, clearPicks, flipPick, modelTake, picksAnswer, setShownOption, usePicks, useWantOption } from "./shownOption";
 import { setColumns } from "@/features/models/float/store";
-import { TurnTake } from "./panel/TurnTake";
+import { LockedView, OverheadKey } from "@/features/hub/stage/LockedView";
+import type { GridView } from "@/features/hub/stage/body";
 import { openModel as openWorkspaceModel, toWorkspace } from "@/features/models/float/open";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -355,13 +356,16 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
   /* 🧩 CPANELQ (J, 9 Dec: "on hover i want all of them to be slowly rotating models that perform what each one says"):
      the take under the pointer turns into its model, turning slowly in place and playing its own clip. */
   const [turnOn, setTurnOn] = React.useState("");
+  /* 🏠 HOMEHUB3 (J, 10 Dec 06:27: "the camera should be locked in position relative to it an overhead view"): the take
+     under the pointer plays from its move's best angle with the camera locked to its body; one key shows it from above. */
+  const [camView, setCamView] = React.useState<GridView>("best");
   const cell = (o: Option, side?: () => void) => {
     const i = options.indexOf(o), kind = pictureKind(o.picture), src = kind ? pictureUrl(base, o.picture) : "";
     const turnUrl = turnOn === o.key ? modelTake(o, HELPER_ORIGIN)?.url ?? "" : "";
     return (
       <div key={o.key} data-manager-slide-option={o.key} {...hoverTake(o)} onMouseEnter={() => setTurnOn(o.key)} onMouseLeave={() => setTurnOn((k) => (k === o.key ? "" : k))} className="flex min-w-0 flex-col gap-1">
         <button type="button" data-round-open={o.key} title={side ? "Bring this one to the middle" : "Full screen: swap with ← →"} onClick={() => (side ? side() : setFull(i))} style={{ padding: 0, border: 0, background: "none", cursor: side ? "pointer" : "zoom-in", display: "block" }}>
-          {turnUrl ? <span style={{ display: "block", borderRadius: 4, background: "rgba(0,0,0,.35)", ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }}><TurnTake url={turnUrl} clip={o.clip ?? ""} w={fit.pw} h={fit.ph} drag={false} label={o.label} /></span> : <LiveOption part={liveOf(slide)} variant={o.variant} w={fit.pw} h={fit.ph} attrs={{ "data-manager-slide-live": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }}
+          {turnUrl ? <span style={{ display: "block", borderRadius: 4, background: "rgba(0,0,0,.35)", ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }}><LockedView id={`round:${o.key}`} url={turnUrl} wants={[o.clip ?? ""]} w={fit.pw} h={fit.ph} view={camView} drag={false} sky={false} radius={4} label={o.label} /></span> : <LiveOption part={liveOf(slide)} variant={o.variant} w={fit.pw} h={fit.ph} attrs={{ "data-manager-slide-live": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }}
             fallback={(() => { const pic = <Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} plain={{ key: o.key, label: o.label, desc: o.desc }} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} />;
               const r = roundOfSlide(slide);
               return r ? <ClipOption round={r} optionKey={o.key} picture={o.picture} file={clips[o.key]} w={fit.pw} h={fit.ph} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} fallback={pic} /> : pic; })()} />}
@@ -384,6 +388,7 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
       {options.some((o) => modelTake(o, HELPER_ORIGIN)) ? (
         <div className="flex items-center gap-2">
           <button type="button" data-round-models={options.filter((o) => modelTake(o, HELPER_ORIGIN)).length} title="Every option's model, side by side in the model view (pause and slider)" onClick={() => setSaid(openAllTakes(options))} style={modelKey}>▶ All in model view</button>
+          <OverheadKey view={camView} onView={setCamView} />
         </div>
       ) : null}
       {drawing ? (
@@ -470,6 +475,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   /* The option seen before this one (Space flicks to it), and whether Space is held now. */
   const [prev, setPrev] = React.useState<number | null>(null);
   const [held, setHeld] = React.useState(false);
+  const [camView, setCamView] = React.useState<GridView>("best");
   const [first, setFirst] = React.useState(readFirst);
   const [tweaking, setTweaking] = React.useState(false);
   const [words, setWords] = useDraft(`swap:${slide.id}:tweak`);
@@ -659,10 +665,11 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
              picture sits on the workspace like any part, no bars or black behind it; full screen keeps its slim edges. */
           const placed: React.CSSProperties = { position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", ...(inStage ? { background: "transparent", boxShadow: "0 8px 30px rgba(0,0,0,.45)" } : { boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` }) };
           /* 🗳 ROUNDTIDY2 (J, 10 Dec: "i dont want to see this version of the image only the fully rendered rotatable animation
-             models"): an option with a model take shows the model, turning and playing its clip, a drag turns it. One model
+             models"): an option with a model take shows the model playing its clip; 🏠 HOMEHUB3: the camera is locked to its
+             body (no orbit), a drag turns it, a double-click puts the shot back, Overhead is in the strip. One model
              at a time (the shown option), so the views never run out of drawing contexts. */
           const take = modelTake(x, HELPER_ORIGIN);
-          if (take) return on ? <div key={x.key} data-swap-model-view={x.key} data-on="1" style={{ ...placed, width: w, height: h, background: "rgba(0,0,0,.35)", borderRadius: 6 }}><TurnTake url={take.url} clip={x.clip ?? ""} w={w} h={h} label={`${x.key.toUpperCase()} ${x.label}`} best /></div> : null;
+          if (take) return on ? <div key={x.key} data-swap-model-view={x.key} data-on="1" style={{ ...placed, width: w, height: h, background: "rgba(0,0,0,.35)", borderRadius: 6 }}><LockedView id={`swap:${x.key}`} url={take.url} wants={[x.clip ?? ""]} w={w} h={h} view={camView} sky={false} label={`${x.key.toUpperCase()} ${x.label}`} /></div> : null;
           return <LiveOption key={x.key} part={liveOf(slide)} variant={x.variant} w={w} h={h} attrs={{ "data-swap-live": x.key, "data-on": on ? "1" : "0" }} style={placed}
             fallback={(() => { const pic = <Pic src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} plain={{ key: x.key, label: x.label, desc: x.desc }} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }} style={placed} />;
               const r = roundOfSlide(slide);
@@ -714,6 +721,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         ) : null}
         {said ? <span data-swap-said="" role="status" className="truncate" style={{ maxWidth: 320, color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</span> : null}
         {o && modelTake(o, HELPER_ORIGIN) ? <button type="button" data-swap-model={o.key} title="This option in the model view (pause and slider)" onClick={() => setSaid(openTake(o))} style={modelKey}>▶ Model view</button> : null}
+        {o && modelTake(o, HELPER_ORIGIN) ? <OverheadKey view={camView} onView={setCamView} style={{ flex: "none" }} /> : null}
         {/* 🧺 LEFTOVERS (👍 VERDICT's next piece): one pick gets Pick · Bad attempt · Try again; the words line opens above the strip. */}
         {o && !multi ? (
           <span data-swap-verdict={o.key} className="relative shrink-0" style={{ width: 196, height: 22 }}>

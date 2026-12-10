@@ -14,15 +14,16 @@ import { ChevronDown, ChevronUp, Eye, PictureInPicture2, Play, Square, Trash2, X
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import {
-  KINDS, RELATIONS, allLinks, anchorOf, branchesOf, cycle, drawLink, linkKey, moveBefore, nextRelation, orderedAnims, playingAt, queueAnim, queueItem, relationOf, soundTrack,
-  type Anim, type ChainNode, type Link, type QItem, type Relation, type SoundEdit,
+  KINDS, RELATIONS, allLinks, anchorOf, branchesOf, cycle, drawLink, findNode, linkKey, moveBefore, nextRelation, orderedAnims, playingAt, queueAnim, queueItem, relationOf, soundTrack,
+  type Anim, type AnimMap as AnimMapData, type ChainNode, type Link, type QItem, type Relation, type SoundEdit,
 } from "./mapRules";
 import { labQueueHref } from "./LabQueue";
 import { MAPS, THINGS, partnerOf } from "./maps";
 import { DURATIONS, Puppet, takeOf } from "./Puppet";
 import { FpFrame } from "./FpFrame";
-import { extraThings, modelOfExtra, modelOfThing, useMapModels } from "./mapModels";
+import { extraThings, modelOfExtra, modelOfThing, useMapModels, type MapModel } from "./mapModels";
 import { MovesScreen } from "@/features/hub/stage/MovesScreen";
+import { LockedView } from "@/features/hub/stage/LockedView";
 import { fpHref } from "@/features/hub/FirstPerson";
 import { SoundTrack } from "@/features/sound/SoundTrack";
 import { openDock, useAgents } from "@/features/agents/store";
@@ -230,13 +231,13 @@ function MapBody({ tint: modTint, one = false }: { tint: string; one?: boolean }
           </Chip>
         ))}
       </Row>
-      {map ? <TheMap key={map.id} mapId={map.id} tint={tint} one={one} /> : model ? null : (
+      {map ? <TheMap key={map.id} mapId={map.id} tint={tint} one={one} model={model} /> : model ? null : (
         <div data-animmap-empty={thing.id} style={{ padding: 18, borderRadius: 12, border: `1px dashed ${EDGE}`, color: DIM, font: `600 13px ${SANS}`, textAlign: "center" }}>
           {thing.label} has no animation map yet: its animations are not recorded with their in-betweens.
         </div>
       )}
       {model ? <div data-animmap-moves={thing.id}><MovesScreen key={model.url} models={[model]} fixed={model.id} tint={tint} cell={one ? 170 : 200} /></div> : null}
-      <QueueBar tint={tint} />
+      <QueueBar tint={tint} model={map && model ? { map, model } : null} />
     </>
   );
 }
@@ -260,7 +261,8 @@ function Chip({ data, on, lit, big, tint, onClick, children }: { data: string; o
  * chain under it, each step's branches under that step. In the C-Panel (`one`) only the picked animation shows, with
  * previous / next to step through them.
  */
-function TheMap({ mapId, tint, one = false }: { mapId: string; tint: string; one?: boolean }) {
+/* 🏠 HOMEHUB3: `model` = the creature's own model when the mod has it: each step of a chain then plays on it. */
+function TheMap({ mapId, tint, one = false, model = null }: { mapId: string; tint: string; one?: boolean; model?: MapModel | null }) {
   const st = useAnimMap();
   const map = MAPS[mapId]!;
   const anims = orderedAnims(map, st.order[mapId]);
@@ -325,7 +327,7 @@ function TheMap({ mapId, tint, one = false }: { mapId: string; tint: string; one
               return (
                 <React.Fragment key={n.id}>
                   <Joint tint={tint} />
-                  <div style={{ display: "contents" }} onPointerOver={() => { if (on && fpAt !== n.id) setFpAt(n.id); }}><Step anim={a} node={n} tint={tint} mapId={mapId} onLine={startLine} /></div>
+                  <div style={{ display: "contents" }} onPointerOver={() => { if (on && fpAt !== n.id) setFpAt(n.id); }}><Step anim={a} node={n} tint={tint} mapId={mapId} onLine={startLine} model={model} /></div>
                   {mine.length ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, margin: "4px 0 0 14px", paddingLeft: 8, borderLeft: `1px dashed ${tint}44` }}>
                       <span data-animmap-branches={`in:${n.id}`} style={{ display: "contents" }}>{mine.filter((b) => b.incoming).map(row)}</span>
@@ -393,7 +395,7 @@ function AnimHead({ a, on, tint, onPick, onDrag, onQueue }: { a: Anim; on: boole
 const Joint = ({ tint, short }: { tint: string; short?: boolean }) => <span aria-hidden style={{ width: 2, height: short ? 10 : 18, background: `${tint}99`, borderRadius: 1 }} />;
 
 /** One box of the chain; a step with variations is a vertical stack you cycle (the middle one plays, the others fade). */
-function Step({ anim, node, tint, mapId, onLine }: { anim: Anim; node: ChainNode; tint: string; mapId: string; onLine: (from: string, e: React.PointerEvent) => void }) {
+function Step({ anim, node, tint, mapId, onLine, model = null }: { anim: Anim; node: ChainNode; tint: string; mapId: string; onLine: (from: string, e: React.PointerEvent) => void; model?: MapModel | null }) {
   const st = useAnimMap();
   const vs = node.variants ?? [];
   const v = Math.min(st.variant[node.id] ?? 0, Math.max(0, vs.length - 1));
@@ -407,7 +409,10 @@ function Step({ anim, node, tint, mapId, onLine }: { anim: Anim; node: ChainNode
       <span data-animmap-handle={node.id} title="Drag a line from here to another animation (or one of its steps): it follows this one" onPointerDown={(e) => onLine(node.id, e)}
         style={{ position: "absolute", right: -6, top: "50%", width: 11, height: 11, marginTop: -6, borderRadius: 999, border: `2px solid ${tint}`, background: "rgba(10,8,26,1)", cursor: "crosshair", touchAction: "none" }} />
       <button type="button" data-animmap-step-queue={node.id} onClick={queue} title="Add to the queue" {...down} style={{ ...press, padding: 0, border: "none", background: "transparent", borderRadius: 8, overflow: "hidden" }}>
-        <Puppet clip={clip} tint={tint} role={node.role} model={node.model} />
+        {/* 🏠 HOMEHUB3: the step plays on the creature's own model, from that move's best angle with the camera locked
+            to the body; a step the model has no move for (or a thing with no model) keeps its flat drawing. */}
+        {model ? <LockedView id={`step:${node.id}`} url={model.url} wants={[vs[v]?.id ?? "", node.id, anim.id]} strict w={132} h={92} drag={false} tint={tint} radius={8} label={`${vs[v]?.label ?? node.label}, on ${model.name}`}
+          fallback={<Puppet clip={clip} tint={tint} role={node.role} model={node.model} />} /> : <Puppet clip={clip} tint={tint} role={node.role} model={node.model} />}
       </button>
       <span style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, flex: 1 }}>
         <span style={{ color: DIM, font: `700 10px ${SANS}`, letterSpacing: ".08em", textTransform: "uppercase" }}>{roleWord}{node.guessed ? " · guessed" : ""}</span>
@@ -474,7 +479,7 @@ function Key() {
 }
 
 /* ---------- line 5 + 6: the queue and its sound track ---------- */
-function QueueBar({ tint }: { tint: string }) {
+function QueueBar({ tint, model = null }: { tint: string; /** 🏠 HOMEHUB3: the picked thing's map and model: its own steps play on the model here too. */ model?: { map: AnimMapData; model: MapModel } | null }) {
   const st = useAnimMap();
   const q = st.queue;
   const [t, setT] = React.useState<number | null>(null);
@@ -498,7 +503,11 @@ function QueueBar({ tint }: { tint: string }) {
           style={{ ...press, display: "grid", placeItems: "center", width: 30, height: 30, flex: "none", borderRadius: 999, border: `1px solid ${tint}`, background: `${tint}22`, color: INK, opacity: q.length ? 1 : 0.4 }}>
           {t == null ? <Play size={14} /> : <Square size={12} />}
         </button>
-        {playing ? <span style={{ flex: "none", borderRadius: 8, overflow: "hidden", border: `1px solid ${tint}66` }}><Puppet clip={playing.clip} tint={tint} role={playing.role ?? "loop"} model={playing.model} w={66} h={46} t={now?.into ?? 0} /></span> : null}
+        {playing ? <span style={{ flex: "none", borderRadius: 8, overflow: "hidden", border: `1px solid ${tint}66` }}>{(() => {
+          const flat = <Puppet clip={playing.clip} tint={tint} role={playing.role ?? "loop"} model={playing.model} w={66} h={46} t={now?.into ?? 0} />;
+          const mine = model ? findNode(model.map, playing.node) : null;
+          return model && mine?.node ? <LockedView id="queue" url={model.model.url} wants={[mine.node.variants?.[playing.variant]?.id ?? "", playing.node, playing.anim]} strict w={66} h={46} drag={false} tint={tint} radius={0} t={now?.into ?? 0} fallback={flat} /> : flat;
+        })()}</span> : null}
         <div data-animmap-queue-items="" style={{ display: "flex", gap: 4, flex: 1, minWidth: 0, overflowX: "auto" }}>
           {q.length ? q.map((x) => (
             <span key={x.key} draggable data-animmap-queued={x.node} data-on={playing?.key === x.key ? "" : undefined} onDragStart={() => { dragKey.current = x.key; }} onDragOver={(e) => e.preventDefault()} onDrop={() => reorder(x.key)}

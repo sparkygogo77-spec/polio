@@ -12,9 +12,9 @@
 import * as React from "react";
 import { create } from "zustand";
 import { Box, Camera, Mountain, MoveVertical, Plus } from "lucide-react";
-import { ask } from "@/features/home/kinds";
+import { openMobMaker } from "@/features/mobmaker/store";
 import { MoveGrid, type GridView } from "./MoveGrid";
-import { BOX_START, boxPrompt, boxWords, clampSide, type BoxSize } from "./moveShots";
+import { BOX_START, boxWords, clampSide, type BoxSize } from "./moveShots";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -76,7 +76,7 @@ export function MovesScreen({ models, tint, only, onSandbox, cell = 220, fixed }
           <span data-size-box-words="" style={{ color: INK, font: `700 12px ${SANS}` }}>{boxWords(st.box)}</span>
           {own ? <button type="button" data-size-box-fit="" title={`Set the box to ${model.name}'s own size`} onClick={() => st.set({ box: { w: clampSide(own.w), h: clampSide(own.h), d: clampSide(own.d) } })} style={key(false, tint)}>Fit to {model.name} ({boxWords(own)})</button> : null}
           <span style={{ flex: 1 }} />
-          <button type="button" data-size-box-ask="" title="Starts your prompt with this size, so a new model and its animations are made for it the first time" onClick={() => ask(boxPrompt(st.box, model.name))()} style={key(true, tint)}><Plus size={13} />New model this size</button>
+          <button type="button" data-size-box-ask="" title="Opens New mob with this size on it: Start hands the box to Blender, so the model and its animations are made at this size the first time" onClick={() => openMobMaker(true, { ...st.box, like: model.name })} style={key(true, tint)}><Plus size={13} />New model this size</button>
         </div>
       ) : null}
       <MoveGrid url={model.url} only={only} view={st.view} tint={tint} cell={cell} box={st.boxOn ? st.box : null} onSize={setOwn} />

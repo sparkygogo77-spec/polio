@@ -1,0 +1,33 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T21:00:00Z",
+  "added": [
+    {
+      "words": "A picture round's models no longer orbit: the camera stays locked to the model while it plays, in the three side by side and one at a time; drag the big one to turn it, double-click to put the shot back",
+      "where": "[data-swap-model-view]",
+      "in": "C-Panel → a picture round with models"
+    },
+    {
+      "words": "Overhead key on a picture round: its models from straight above, the head at the top",
+      "where": "[data-locked-overhead]",
+      "in": "C-Panel → a picture round with models"
+    },
+    {
+      "words": "The animation map's drawn chains play each step on the creature's own model (Spider, Rage Bull when the mod has their models), each from that move's best angle; the queue's player too. Things with no creature model (Green ring, Webshooters) keep their drawn boxes",
+      "where": "[data-animmap-step]",
+      "in": "Home → Lantern Ring mod → Animations → animation map"
+    },
+    {
+      "words": "Sizing box → New model this size now opens New mob with the box on it; Start hands the size to Blender (a hollow SIZE_BOX in the scene and a fit check), so the model and its animations are made at that size. Needs Update Polio Helper once",
+      "where": "[data-size-box-ask]",
+      "in": "Home → Lantern Ring mod → Animations → Sizing box"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The slow turning of a picture round's models (the camera is locked now; you turn them by dragging)",
+      "where": "[data-swap-model-view]",
+      "in": "C-Panel → a picture round with models"
+    }
+  ]
+}
