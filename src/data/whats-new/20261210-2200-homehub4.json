@@ -1,0 +1,23 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T22:00:00Z",
+  "added": [
+    {
+      "words": "A question box's big model is draggable 3D: the camera stays locked to the model while it plays, drag turns it, double-click puts the shot back, and an Overhead key sits in its corner",
+      "where": "[data-qbox-big-model]",
+      "in": "C-Panel → a question with models → press an option's square"
+    },
+    {
+      "words": "Sizing box → Resize <model> to this size: sends the box to Blender for the model that is already there; a modelling chat scales the model, its rig and every animation to fill it and hands it back as a new take. Needs Update Polio Helper once",
+      "where": "[data-size-box-resize]",
+      "in": "Home → Lantern Ring mod → Animations → Sizing box"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The slow turning of a question box's big model (you turn it by dragging now)",
+      "where": "[data-qbox-big-model]",
+      "in": "C-Panel → a question with models"
+    }
+  ]
+}

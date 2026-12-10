@@ -11,8 +11,8 @@
  */
 import * as React from "react";
 import { create } from "zustand";
-import { Box, Camera, Mountain, MoveVertical, Plus } from "lucide-react";
-import { openMobMaker } from "@/features/mobmaker/store";
+import { Box, Camera, Mountain, MoveVertical, Plus, Scaling } from "lucide-react";
+import { openMobMaker, resizeModel, type Sent } from "@/features/mobmaker/store";
 import { MoveGrid, type GridView } from "./MoveGrid";
 import { BOX_START, boxWords, clampSide, type BoxSize } from "./moveShots";
 
@@ -44,6 +44,11 @@ export function MovesScreen({ models, tint, only, onSandbox, cell = 220, fixed }
   const model = models.find((m) => m.id === (fixed ?? st.model)) ?? models[0] ?? null;
   const [own, setOwn] = React.useState<BoxSize | null>(null);
   React.useEffect(() => setOwn(null), [model?.url]);
+  /* 🏠 HOMEHUB4: "Resize <model> to this size": the box goes to Blender for the model that is already here. */
+  const [resize, setResize] = React.useState<{ busy: boolean; sent: Sent | null }>({ busy: false, sent: null });
+  const boxKey = `${st.box.w}x${st.box.h}x${st.box.d}`;
+  React.useEffect(() => setResize({ busy: false, sent: null }), [model?.url, boxKey]);
+  const same = !!own && clampSide(own.w) === st.box.w && clampSide(own.h) === st.box.h && clampSide(own.d) === st.box.d;
   if (!model) return null;
   const side = (k: keyof BoxSize, label: string) => (
     <label style={{ display: "flex", alignItems: "center", gap: 4, color: DIM, font: `600 11px ${SANS}` }}>
@@ -77,6 +82,10 @@ export function MovesScreen({ models, tint, only, onSandbox, cell = 220, fixed }
           {own ? <button type="button" data-size-box-fit="" title={`Set the box to ${model.name}'s own size`} onClick={() => st.set({ box: { w: clampSide(own.w), h: clampSide(own.h), d: clampSide(own.d) } })} style={key(false, tint)}>Fit to {model.name} ({boxWords(own)})</button> : null}
           <span style={{ flex: 1 }} />
           <button type="button" data-size-box-ask="" title="Opens New mob with this size on it: Start hands the box to Blender, so the model and its animations are made at this size the first time" onClick={() => openMobMaker(true, { ...st.box, like: model.name })} style={key(true, tint)}><Plus size={13} />New model this size</button>
+          <button type="button" data-size-box-resize={model.id} disabled={resize.busy || same || resize.sent?.ok === true} title={same ? `${model.name} is this size already: change the box first` : `Sends this box to Blender for ${model.name} as it is: a modelling chat scales the model, its rig and every animation to fill it`}
+            onClick={() => { setResize({ busy: true, sent: null }); void resizeModel(model, st.box).then((sent) => setResize({ busy: false, sent })); }}
+            style={{ ...key(false, tint), opacity: resize.busy || same || resize.sent?.ok ? 0.55 : 1, cursor: resize.busy || same || resize.sent?.ok ? "default" : "pointer" }}><Scaling size={13} />{resize.busy ? "Sending…" : `Resize ${model.name} to this size`}</button>
+          {resize.sent ? <span data-size-box-resize-says={resize.sent.ok ? "sent" : "not"} role="status" style={{ flexBasis: "100%", color: resize.sent.ok ? "#3dffae" : "#ffb36b", font: `600 12px ${SANS}` }}>{resize.sent.ok ? `Sent: ${model.name} will be resized to ${boxWords(st.box)}. The coordinator starts its modelling chat on your next message; the resized model comes back as a new take.` : resize.sent.says}</span> : null}
         </div>
       ) : null}
       <MoveGrid url={model.url} only={only} view={st.view} tint={tint} cell={cell} box={st.boxOn ? st.box : null} onSize={setOwn} />

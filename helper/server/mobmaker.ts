@@ -12,7 +12,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkStart, mobBrief, mobPressText, REF_BYTES_MAX, REFS_MAX } from "../../src/features/mobmaker/mobBrief.ts";
-import { sizeBoxJson, sizeBoxScript } from "../../src/features/mobmaker/sizeBox.ts";
+import { checkResize, resizeBrief, resizePressText, sizeBoxJson, sizeBoxScript } from "../../src/features/mobmaker/sizeBox.ts";
 import { pressLanes } from "./lanes.ts";
 
 export const MOB_MAX_BODY = (REFS_MAX + 1) * REF_BYTES_MAX;
@@ -62,6 +62,34 @@ export function startMob(handovers: string, body: unknown, now = new Date()): { 
     const p = pressLanes(join(handovers, "console-presses.json"), { kind: "new-mob", target: code, text: mobPressText(start), ...(s.life.length ? { tags: s.life } : {}) }, now);
     if (!p.ok) return p;
     return { ok: true, code, brief, refs, size: !!s.size };
+  } catch (e) { return { ok: false, status: 500, error: `couldn't write the brief: ${(e as Error).message}` }; }
+}
+
+/**
+ * 🏠 HOMEHUB4 (`POST /mobmaker/resize`): the sizing box for a model that already exists. Writes the brief, the numbers and
+ * the script (it scales the model to the box in Blender) under `handovers/open/<code>`, and a `new-mob` press the
+ * coordinator turns into a modelling chat. A code already used gets 2, 3 … on the end.
+ */
+export function resizeModel(handovers: string, body: unknown, now = new Date()): { ok: true; code: string; brief: string; size: true } | Fail {
+  const c = checkResize(body);
+  if (!c.ok) return { ok: false, status: 400, error: c.error };
+  const open = join(handovers, "open");
+  let code = c.ask.code;
+  for (let n = 2; existsSync(join(open, `${code.toLowerCase()}-brief.md`)) || existsSync(join(open, code.toLowerCase())); n++) {
+    if (n > 99) return { ok: false, status: 409, error: "that model was resized too often: tidy handovers/open" };
+    code = `${c.ask.code.slice(0, 12)}${n}`;
+  }
+  const ask = { ...c.ask, code };
+  const lc = code.toLowerCase(), dir = join(open, lc);
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeAtomic(join(dir, "size-box.json"), sizeBoxJson({ ...ask.size, like: ask.model }, code, now));
+    writeAtomic(join(dir, "size_box.py"), sizeBoxScript(ask.size, `${code} (${ask.model})`, true));
+    const brief = `open/${lc}-brief.md`;
+    writeAtomic(join(handovers, brief), resizeBrief(ask, now));
+    const p = pressLanes(join(handovers, "console-presses.json"), { kind: "new-mob", target: code, text: resizePressText(ask) }, now);
+    if (!p.ok) return p;
+    return { ok: true, code, brief, size: true };
   } catch (e) { return { ok: false, status: 500, error: `couldn't write the brief: ${(e as Error).message}` }; }
 }
 
