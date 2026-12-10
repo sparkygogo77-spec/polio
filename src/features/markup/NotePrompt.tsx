@@ -20,9 +20,9 @@ import { markWord, nextOf, rowWords, type Edit } from "./edits";
 import { removeKept, setEdits, shownN, useKept } from "./kept";
 import { noteAsked, useEditStack, useNoteAsk } from "./store";
 import { pressKeyProps } from "@/features/agents/panel/PanePolish";
-import { LINE_COLOURS } from "@/features/agents/panel/textPrefs";
 import { useNoteAbc } from "@/features/agents/panel/ChatText";
-import { noteColour, noteLabel } from "@/features/agents/park/lines";
+import { noteLabel } from "@/features/agents/park/lines";
+import { noteInk } from "./noteInks";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const DIM = "#9aa6b8";
@@ -31,7 +31,8 @@ const DIM = "#9aa6b8";
 export const tagOf = (e: Edit) => (e.kind === "move" || e.kind === "swap" || e.kind === "rename" ? CHIP.blue : e.kind === "stroke" ? CHIP.red : CHIP.green);
 
 /** 🌈 NOTELINES (J, 7 Dec: "all the notes have a different color and number"): each note's own colour, by its number. */
-export const noteTint = (n: number) => noteColour(n, LINE_COLOURS);
+/** 📝 NOTES (J, 10 Dec): every note wears its letter's colour from one A-Z set J can change (noteInks). */
+export const noteTint = (n: number) => noteInk(n - 1);
 
 /**
  * 🪟 BEZEL part 3: the one key at the left of the panel's line for every edit waiting, "+N".
@@ -80,7 +81,7 @@ export function noteShotField(id: number) {
  * stage, on no ground, newest at the bottom by the line. Where it stands is measured from the line and the stage only,
  * so nothing else that comes and goes in the panel moves it.
  */
-function useFloatBox(anchor: React.RefObject<HTMLSpanElement | null>, on: boolean) {
+export function useFloatBox(anchor: React.RefObject<HTMLSpanElement | null>, on: boolean) {
   const [box, setBox] = React.useState<{ host: HTMLElement; bottom: number; max: number } | null>(null);
   React.useLayoutEffect(() => {
     const el = anchor.current;
