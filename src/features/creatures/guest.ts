@@ -16,7 +16,8 @@ import { GETUP_S } from "./charge";
 import { accelOf, makeFighter, massOf, stepFight, takeDodge, takeHit, turnRateOf, windUpOf, type FightEvent, type Fighter } from "./fight";
 import { fillClips, swimsHere, swimBob } from "./clipshare";
 import { Breath } from "./breath";
-import { MOVE_TUNE, moveSettings, strideCadence, swimFor, type ClipNow } from "./moveTune";
+import { MOVE_TUNE, blendTime, moveSettings, strideCadence, swimFor, type ClipNow } from "./moveTune";
+import { blendInto, mendLoop } from "./blend";
 import { registerSettings } from "@/features/tune/registry";
 import { Stitch, chainOpening, pairsOpening } from "./stitch";
 import { BITE, biteStyleOf, startBite, stepBite, type Bite } from "./bite";
@@ -49,6 +50,48 @@ export function mergeParts(clips: readonly THREE.AnimationClip[]): THREE.Animati
 /** Lines that hang from a creature (silk, a dragline, web threads): never its feet. */
 const HANGS = /silk|dragline|web|thread|strand|rope/i;
 /**
+ * 🌫 SANDREAL (J, 10 Dec: "godzilla starts floating whenever he does his lazer beam"): what a creature shoots, breathes or
+ * glows with (`gz_beam`, a shock ring, a glow shell, flames) is never a part it stands on. The beam's far end reached
+ * below the ground a long way off, so the world lifted the whole body until that end "touched".
+ */
+export const EFFECT = /(^|_)(beam|ray|laser|lazer|breath|flame|flames|fire|blast|bolt|glow|aura|ring|shock|shockwave|spark|sparks|smoke|steam|mist|vapou?r|trail|flash|fx|vfx)(_|\d|$)/i;
+/** A part that never bears weight: a hanging line or an effect. */
+const notBody = (name: string) => HANGS.test(name) || EFFECT.test(name);
+/**
+ * 🌫 SANDREAL (J, 10 Dec, a line from the titanoboa down to the grass: it hangs in the air): is this part shrunk away by
+ * the clip (drawn at under a hundredth of its own size, or smaller than a twentieth of a block)? A clip keeps what is not in the shot at scale 0 or
+ * 0.001 until its moment (the titanoboa's prey and shed skin, a beam not yet fired): a speck at its own spot, often on
+ * the ground under the origin. Counted as a contact it "touched" there and the body stayed up above it (0.6 blocks
+ * slithering, 1.6 on its swim). Nothing to see, nothing to stand on. The world matrices must be up to date.
+ */
+const speck = new THREE.Box3();
+export function shrunk(o: THREE.Object3D, _root?: THREE.Object3D): boolean {
+  /* against the biggest it has been drawn (under a hundredth of it: the clip shrank it away), or by what is drawn now:
+     under a twentieth of a block all round. Never by the scales between its parts: a body may carry 0.01 on one part
+     and 100 on the next (the kraken does). */
+  const sc = Math.max(Math.abs(o.scale.x), Math.abs(o.scale.y), Math.abs(o.scale.z)), top = Math.max(sc, biggest.get(o) ?? 0);
+  if (top > (biggest.get(o) ?? 0)) biggest.set(o, top);
+  if (sc < top * 0.01) return true;
+  const b = ownBox(o, speck);
+  return b.isEmpty() || b.max.x - b.min.x + (b.max.y - b.min.y) + (b.max.z - b.min.z) < 0.05;
+}
+const biggest = new WeakMap<THREE.Object3D, number>();
+/**
+ * 🌫 SANDREAL: one part's OWN box in the world (its mesh only). `Box3.setFromObject` takes in every part below it too, so
+ * in a body built as a chain (Godzilla: `gz_seg_00` holds every other segment, the head and the beam) each "part" was
+ * the whole creature, beam and all, 235 blocks wide: the ground under it was the highest hill under any corner of that,
+ * and Godzilla stood 1 to 3 blocks over the grass when calm and 70 up when the beam came out. The world matrices must
+ * be up to date. Also far cheaper: no walk down the tree per part.
+ */
+export function ownBox(o: THREE.Object3D, out: THREE.Box3): THREE.Box3 {
+  const m = o as THREE.Mesh & { boundingBox?: THREE.Box3 | null; computeBoundingBox?: () => void };
+  if (m.boundingBox !== undefined) { if (m.boundingBox === null) m.computeBoundingBox?.(); if (m.boundingBox) return out.copy(m.boundingBox).applyMatrix4(o.matrixWorld); }
+  const geo = m.geometry;
+  if (!geo) return out.makeEmpty();
+  if (geo.boundingBox === null) geo.computeBoundingBox();
+  return geo.boundingBox ? out.copy(geo.boundingBox).applyMatrix4(o.matrixWorld) : out.makeEmpty();
+}
+/**
  * J (2 Dec: "why is the spider still floating"): how far the creature's lowest foot sits above (or below) its origin,
  * as posed now: its body's visible meshes, props, set pieces and hanging lines left out. The world stands it on that foot.
  */
@@ -56,9 +99,10 @@ export function footGap(root: THREE.Object3D, body: THREE.Object3D, skip: readon
   root.updateMatrixWorld(true);
   const box = new THREE.Box3();
   body.traverseVisible((o) => {
-    if (!(o as THREE.Mesh).isMesh || HANGS.test(o.name)) return;
-    for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) if (skip.includes(p) || HANGS.test(p.name)) return;
-    box.union(new THREE.Box3().setFromObject(o, false));
+    if (!(o as THREE.Mesh).isMesh || notBody(o.name)) return;
+    for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) if (skip.includes(p) || notBody(p.name)) return;
+    const b = ownBox(o, new THREE.Box3());
+    if (!b.isEmpty() && !shrunk(o, root)) box.union(b);
   });
   return box.isEmpty() ? 0 : box.min.y - root.position.y;
 }
@@ -98,14 +142,14 @@ function partBoxes(root: THREE.Object3D, body: THREE.Object3D, skip: readonly TH
     if (!(o as THREE.Mesh).isMesh) return;
     let c = counts.get(o);
     if (!c || c.skip !== skip || c.n !== skip.length) {
-      let ok = !HANGS.test(o.name);
-      for (let p: THREE.Object3D | null = o; ok && p && p !== root; p = p.parent) if (skip.includes(p) || HANGS.test(p.name)) ok = false;
+      let ok = !notBody(o.name);
+      for (let p: THREE.Object3D | null = o; ok && p && p !== root; p = p.parent) if (skip.includes(p) || notBody(p.name)) ok = false;
       c = { skip, n: skip.length, ok };
       counts.set(o, c);
     }
     if (!c.ok) return;
-    const b = (pool[out.length] ??= new THREE.Box3()).setFromObject(o, false);
-    if (!b.isEmpty()) out.push(b);
+    const b = ownBox(o, (pool[out.length] ??= new THREE.Box3()));
+    if (!b.isEmpty() && !shrunk(o, root)) out.push(b);
   });
   return out;
 }
@@ -304,8 +348,8 @@ export function bodyRadius(root: THREE.Object3D, props: readonly THREE.Object3D[
   const box = new THREE.Box3();
   root.traverse((o) => {
     if (!(o as THREE.Mesh).isMesh) return;
-    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (props.includes(p)) return;
-    box.union(new THREE.Box3().setFromObject(o, false));
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (props.includes(p) || EFFECT.test(p.name)) return;
+    box.union(ownBox(o, new THREE.Box3()));
   });
   if (box.isEmpty()) box.setFromObject(root);
   const s = box.getSize(new THREE.Vector3());
@@ -604,13 +648,26 @@ export class Guest {
     return this.inPlace.get(name)!;
   }
 
+  /** 🌫 SANDREAL: the clip for playing round and round: its end eased back onto its start where they differ (`mendLoop`). */
+  private looped = new Map<string, THREE.AnimationClip>();
+  private loopOf(name: string): THREE.AnimationClip | null {
+    const c = this.inPlaceOf(name);
+    if (!c) return null;
+    let k = this.looped.get(name);
+    if (!k) { k = mendLoop(c, blendTime(this.radius), (n, d, t) => new THREE.AnimationClip(n, d, t)); this.looped.set(name, k); }
+    return k;
+  }
+
   private setBase(name: string, once = false) {
-    const clip = this.inPlaceOf(name);
+    const clip = once ? this.inPlaceOf(name) : this.loopOf(name);
     if (!clip) return;
     const next = this.mixer.clipAction(clip);
-    next.reset().setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity).setEffectiveWeight(1).setEffectiveTimeScale(1);
+    /* 🌫 SANDREAL (J, 10 Dec: "animations swap abruptly"): one clip blends into the next over a time that fits its size,
+       each from the weight it has now (`blend.ts`); the clip it is already looping carries on where it is (picked again
+       it used to jump back to its first frame). */
+    next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
     next.clampWhenFinished = once;
-    if (this.action !== next) { next.fadeIn(this.action ? 0.4 : 0).play(); this.action?.fadeOut(0.4); } else next.play();
+    blendInto(next, (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.slice(), blendTime(this.radius, once ? clip.duration : undefined), once);
     this.action = next;
     this.baseName = name;
   }
@@ -784,8 +841,12 @@ export class Guest {
     if (!this.clips.some((x) => x.name === name) || this.status.dead) return;
     this.holding = name; this.auto = false; this.mind.held = true; this.task = null; this.pressed = name; this.why = "you are playing " + name;
     this.state = "rest"; this.target = null; this.cur = 0; this.restLeft = Infinity;
+    /* 🌫 SANDREAL (J, 10 Dec: "animations swap abruptly"): the clip you press blends in from what it was doing. It was
+       reset after the blend was set, which drops the blend: the new clip came in at full weight on one frame (in Node,
+       Godzilla's tail moved 5.9 blocks on that frame, 0.2 a frame after it). Pressed again, it starts over, blended. */
+    const was = this.action;
     this.setBase(name);
-    this.action?.reset().play();
+    if (was && was === this.action) this.action.time = 0;
   }
   /** 🧰 SANDPANELS: the held clip lets go; it lives on its own again. */
   letLive() {
