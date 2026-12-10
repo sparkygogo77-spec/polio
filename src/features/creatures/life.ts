@@ -74,7 +74,10 @@ const STAGE = /hatchling|juvenile|subadult|baby|young|calf|pup|cub|newborn|_egg/
    a "…_layer_…" clip (a tongue flick, an eye lid: two parts keyed) is an overlay, never a rest that would leave the
    whole body in its file pose. */
 const NEVER = /death|dies|dead|brood|wall|ceiling|drop_from|hang|fight|_wins|kill|_wrap|_tour/i;
-const ACT = /bite|strike|attack|pounce|tear|feed|(^|_)eat|sink|strangle|hunt|threat|swipe|crush|hurt|leap|ink|retreat|breach|lunge|grab|pinch|squeeze|charge|trumpet|rear|shake|roll|thrash|snap|wake|haul|dragline|bound|turn|hide|den|swat|swing|sweep|constrict|shed|_spin_/i;
+/* 🌫 SANDREAL (J, 10 Dec: "behavior in sandbox is currently unnatural as hell"): Godzilla's atomic breath, roar and tail
+   whip were RESTS ("breath" reads as breathing), so it stood "resting" by firing its beam on a loop. A roar, a tail
+   whip, a stomp and anything it shoots (a beam, a blast, a breath of fire) is an act: once, now and then, for a reason. */
+const ACT = /bite|strike|attack|pounce|tear|feed|(^|_)eat|sink|strangle|hunt|threat|swipe|crush|hurt|leap|ink|retreat|breach|lunge|grab|pinch|squeeze|charge|trumpet|rear|shake|roll|thrash|snap|wake|haul|dragline|bound|turn|hide|den|swat|swing|sweep|constrict|shed|_spin_|roar|bellow|howl|whip|stomp|slam|beam|laser|blast|(atomic|fire|flame|ice|frost|acid|plasma|poison)_?breath/i;
 const MOVE = /walk|swim|crawl|roam|run|drift|glide|cruise|jet|travel|patrol|scuttle|dash|trot|gallop|stalk|propel|slither|creep|concertina/i;
 const REST = /idle|rest|breath|dormant|sleep|hover|stand|graze|wait|float/i;
 
