@@ -29,6 +29,8 @@ import { Q_LOOKS, ageWords, bareQuestion, lookOf, optionLabel, type QLook } from
 import { emoteOf } from "../../rounds/clipEmote";
 import { EmoteIcon, useEmoteLook } from "../../rounds/EmoteIcon";
 import { autoAnswer, closeTags, openTags, useTagsOpen } from "../../rounds/boxRules";
+import { poseTile } from "../../models/poseTile";
+import { TurnTake } from "./TurnTake";
 
 export type QOption = { key: string; label: string; desc: string; still: string; take: { name: string; url: string } | null; /** 🦶 GROUNDUP: the clip this option shows. */ clip?: string };
 /** ❓ QFIX2: `old` when its chat is over (done, archived, or its coordinator retired): it folds under "Old chats". */
@@ -74,6 +76,11 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
      in every pane. */
   const [lit, setLit] = React.useState<string | null>(null);
   const at = useTagsOpen(b.id);
+  /* 🗳 ROUNDTIDY2 (J, 10 Dec 03:54): the option whose model square is under the pointer shows its big model in place of its
+     words; a press on the square keeps it (`at`, one in the whole Builder), and its terminal line opens the Judge row. */
+  const [peek, setPeek] = React.useState<string | null>(null);
+  const [talk, setTalk] = React.useState<string | null>(null);
+  React.useEffect(() => { if (at !== talk) setTalk(null); }, [at, talk]);
   const emote = useEmoteLook();
   /* 🧩 CPANELQ (J, 9 Dec: "when i hover questions here if anything expand a explanation box for each choice directly to
      the right over the workspace"): a words choice under the pointer is explained whole in a box right of the C-Panel. */
@@ -110,14 +117,17 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
   const answer = picksWords(picks.map((k) => k.toUpperCase()));
   /* 🗳 ROUNDTIDY (J, 9 Dec: "when all of the options are mark it should be auto sent"): once every option is judged (or
      every option is ticked), the answer goes by itself, once, a moment later (a mark taken back in that moment stops it). */
-  const auto = autoAnswer(keys, picks, j.marks);
+  /* 🗳 ROUNDTIDY2 (J, 10 Dec 07:51: "when i like an attempt i cant even click pick because it sends immedaitely"): a box of
+     one option never sends by itself (its one Pick is a mark, not the answer), and the wait is 3 s with Wait to stop it. */
+  const auto = keys.length > 1 ? autoAnswer(keys, picks, j.marks) : "";
   const sentAuto = React.useRef("");
+  const [held, setHeld] = React.useState("");
   React.useEffect(() => {
-    if (!auto || sentAuto.current === auto || busy) return;
-    const t = window.setTimeout(() => { sentAuto.current = auto; void send(() => onChoose(auto), `Every option marked: sent ${auto}.`); }, 900);
+    if (!auto || sentAuto.current === auto || busy || held === auto) return;
+    const t = window.setTimeout(() => { sentAuto.current = auto; void send(() => onChoose(auto), `Every option marked: sent ${auto}.`); }, 3000);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto]);
+  }, [auto, held]);
   /* The words show whole when the question has no options, or once the terminal line was pressed. */
   const wordsShown = !b.options.length || wide;
   /* A hover in the box opens the full view; a press on the box (not on an option, a button or the line) keeps it. */
@@ -139,13 +149,19 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
       {/* 🧩 CPANELQ (J, 9 Dec: "the questions on the explained extremely poorly"): the question always reads first, three lines
           at most until the line is pressed, in the panel's plain sans type. */}
       <span data-qbox-words="" data-qbox-words-whole={wordsShown ? "1" : "0"} style={{ fontFamily: QSANS, fontSize: 12.5, lineHeight: 1.4, color: look.words, fontWeight: 600, whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...(wordsShown ? {} : { display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical" as const, overflow: "hidden" }) }}>{bare}</span>
-      {auto && !said ? <span data-qbox-auto={auto} role="status" style={{ fontSize: 11.5, fontWeight: 800, color: look.picked }}>Every option marked: sending…</span> : null}
+      {auto && !said ? <span data-qbox-auto={auto} data-qbox-auto-held={held === auto ? "1" : "0"} role="status" className="flex items-center gap-2" style={{ fontSize: 11.5, fontWeight: 800, color: look.picked }}>
+        {held === auto ? "Every option marked: press Send when ready." : "Every option marked: sending in 3 s…"}
+        {held === auto ? null : <button type="button" data-qbox-auto-wait="" onClick={(e) => { e.stopPropagation(); setHeld(auto); }} style={{ ...btn(false), height: 20, fontSize: 10.5 }}>Wait</button>}
+      </span> : null}
       {j.done ? <span data-qbox-done="" role="status" style={{ fontSize: 11.5, fontWeight: 800, color: look.picked }}>Done: waiting for the chat to make the next grid.</span> : null}
       <ul data-qbox-lines={b.options.length} data-qbox-shown={shown.length} className="m-0 flex list-none flex-col gap-1 p-0">
         {shown.map((x) => {
           const on = picks.includes(x.key), lighted = lit === x.key || at === x.key, em = emoteOf(x.clip, x.label);
+          /* 🗳 ROUNDTIDY2: a model take is a square of its model; its big view takes the words' place while pointed at or kept. */
+          const big = !!x.take && (peek === x.key || at === x.key), sq = Math.round(z.fs(44));
           return (
-            <li key={x.key} data-qbox-option={x.key} data-qbox-picked={on ? "1" : "0"} data-qbox-pos={lighted ? "mid" : "off"} data-qbox-tags-open={at === x.key ? "1" : "0"} role="checkbox" aria-checked={on} tabIndex={0}
+            <React.Fragment key={x.key}>
+            <li data-qbox-option={x.key} data-qbox-picked={on ? "1" : "0"} data-qbox-pos={lighted ? "mid" : "off"} data-qbox-tags-open={at === x.key ? "1" : "0"} role="checkbox" aria-checked={on} tabIndex={0}
               aria-label={`${on ? "Picked" : "Pick"} ${x.key.toUpperCase()} ${x.label}`} title={`${x.key.toUpperCase()} ${x.label}${x.desc ? `: ${x.desc}` : ""}. Press to ${on ? "un-pick" : "pick"} it (several OK).`}
               onMouseEnter={(e) => {
                 setLit(x.key);
@@ -153,29 +169,60 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
                 const r = e.currentTarget.getBoundingClientRect(), col = e.currentTarget.closest("[data-manager-column]")?.getBoundingClientRect();
                 const left = (col?.right ?? r.right) + 10;
                 setTip(left + 300 <= window.innerWidth ? { key: x.key, top: Math.max(8, Math.min(r.top - 6, window.innerHeight - 220)), left } : null);
-              }} onClick={() => { pick(x.key); openTags(b.id, x.key); }}
+              }} onClick={() => { pick(x.key); if (!x.take) openTags(b.id, x.key); }}
               onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); pick(x.key); openTags(b.id, x.key); } }}
-              className="flex cursor-pointer select-none items-center gap-2 rounded-md"
+              data-qbox-unchecked={on ? undefined : ""}
+              className={`flex cursor-pointer select-none gap-2 rounded-md ${big ? "items-start" : "items-center"}`}
               style={{ padding: "4px 6px", fontFamily: QSANS, background: on ? look.pickedBg : lighted ? "rgba(255,255,255,.08)" : "transparent", border: `1px solid ${on ? look.picked : "transparent"}` }}>
-              <span aria-hidden data-qbox-tick={x.key} className="grid shrink-0 place-items-center rounded" style={{ width: 16, height: 16, fontSize: 11, fontWeight: 900, color: "#14030f", background: on ? look.picked : "transparent", border: `1.5px solid ${on ? look.picked : "rgba(255,255,255,.45)"}` }}>{on ? "✓" : ""}</span>
-              {/* 🗳 ROUNDTIDY (J: "remove the icons of the animations from the white box … create universal emotes"): an option
-                  that plays a clip shows its motion's emote, big and coloured, in place of the pale still. */}
-              {em ? <EmoteIcon e={em} look={emote} k={x.key} size={Math.round(z.fs(38))} /> : x.still || x.take ? (
+              {/* 🗳 ROUNDTIDY2 (J, 10 Dec 07:40: "a red glow on hover indicating no checkmark on a box that appears on hover"):
+                  the tick box shows only on a pointed-at or ticked option; pointed at and not ticked, the row glows red. */}
+              <span aria-hidden data-qbox-tick={x.key} className="grid shrink-0 place-items-center rounded" style={{ width: 16, height: 16, fontSize: 11, fontWeight: 900, color: "#14030f", background: on ? look.picked : "transparent", border: `1.5px solid ${on ? look.picked : "#ff5470"}` }}>{on ? "✓" : ""}</span>
+              {/* 🗳 ROUNDTIDY2 (J, 10 Dec 03:54: "that should be the model 3d view good camera angle"): the left square is the model. */}
+              {x.take ? (<ModelSquare url={x.take.url} clip={x.clip ?? ""} k={x.key} label={x.label} px={sq} kept={at === x.key} edge={on ? look.picked : "rgba(255,255,255,.25)"}
+                  onPoint={(p) => setPeek((k) => (p ? x.key : k === x.key ? null : k))} onPress={() => openTags(b.id, x.key)} />
+              ) : x.still ? (
                 <span data-qbox-thumb={x.key} className="relative shrink-0 overflow-hidden rounded" style={{ width: Math.round(z.fs(56)), height: Math.round(z.fs(35)), border: `1px solid ${on ? look.picked : "rgba(255,255,255,.25)"}`, background: "#000" }}>
                   {x.still ? <img data-qbox-still={x.key} src={x.still} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} /> : null}
                 </span>
               ) : null}
-              <b data-qbox-letter={x.key} aria-hidden className="grid shrink-0 place-items-center rounded" style={{ width: 18, height: 18, fontSize: z.fs(11), fontWeight: 900, color: "#14030f", background: on ? look.picked : "rgba(255,255,255,.82)" }}>{x.key.toUpperCase()}</b>
-              <span className="flex min-w-0 flex-1 flex-col" style={{ gap: 1 }}>
-                <span data-qbox-label={x.key} className="truncate" style={{ fontSize: z.fs(12.5), color: "#fff", fontWeight: 700 }}>{optionLabel(x.key, x.label)}</span>
-                {x.desc ? <span data-qbox-desc={x.key} className="truncate" style={{ fontSize: z.fs(11), color: SOFT, fontWeight: 400 }}>{x.desc}</span> : null}
-              </span>
+              {/* 🗳 ROUNDTIDY2 (J, 10 Dec 03:54: "the little white and grey icon before the hang and drop words thats where the icon
+                  should be to represent the movement / emoji"): the motion's emote stands in the letter's place, its letter on its corner. */}
+              {em ? (
+                <span data-qbox-letter={x.key} data-qbox-letter-emote={em.id} title={`${x.key.toUpperCase()}: ${em.word}`} className="relative shrink-0" style={{ alignSelf: big ? "flex-start" : undefined }}>
+                  <EmoteIcon e={em} look={emote} k={x.key} size={Math.round(z.fs(22))} />
+                  <b aria-hidden style={{ position: "absolute", right: -4, bottom: -4, minWidth: 12, height: 12, borderRadius: 3, fontSize: 8.5, lineHeight: "12px", textAlign: "center", fontWeight: 900, color: "#14030f", background: on ? look.picked : "rgba(255,255,255,.9)" }}>{x.key.toUpperCase()}</b>
+                </span>
+              ) : <b data-qbox-letter={x.key} aria-hidden className="grid shrink-0 place-items-center rounded" style={{ width: 18, height: 18, fontSize: z.fs(11), fontWeight: 900, color: "#14030f", background: on ? look.picked : "rgba(255,255,255,.82)" }}>{x.key.toUpperCase()}</b>}
+              {big && x.take ? (
+                <span data-qbox-big={x.key} data-qbox-big-kept={at === x.key ? "1" : "0"} className="flex min-w-0 flex-1 flex-col" style={{ gap: 3 }} onClick={(e) => e.stopPropagation()}>
+                  <BigModel url={x.take.url} clip={x.clip ?? ""} label={`${x.key.toUpperCase()} ${x.label}`} edge={look.caret} />
+                  <span className="flex min-w-0 items-center gap-1">
+                    <span className="min-w-0 flex-1 truncate" style={{ fontSize: z.fs(11.5), color: "#fff", fontWeight: 700 }}>{optionLabel(x.key, x.label)}</span>
+                    {x.clip ? <SpawnButton take={x.take} clip={x.clip} k={x.key} label={x.label} style={btn(false)} onOpen={() => onOpenOne(x.key)} /> : null}
+                    <button type="button" data-qbox-one={x.key} title={`Open ${x.key.toUpperCase()} alone in the workspace`} aria-label={`Open ${x.key.toUpperCase()} ${x.label} alone in the workspace`} onClick={(e) => { e.stopPropagation(); onOpenOne(x.key); }} style={{ ...btn(false), width: 26, padding: 0, flexShrink: 0 }}>🧊</button>
+                  </span>
+                </span>
+              ) : (
+                <span className="flex min-w-0 flex-1 flex-col" style={{ gap: 1 }}>
+                  <span data-qbox-label={x.key} className="truncate" style={{ fontSize: z.fs(12.5), color: "#fff", fontWeight: 700 }}>{optionLabel(x.key, x.label)}</span>
+                  {x.desc ? <span data-qbox-desc={x.key} className="truncate" style={{ fontSize: z.fs(11), color: SOFT, fontWeight: 400 }}>{x.desc}</span> : null}
+                </span>
+              )}
               {j.marks[x.key] ? <span data-qbox-judged={j.marks[x.key]} title={`You judged it: ${JUDGE[j.marks[x.key]!].word}`} className="shrink-0 rounded" style={{ padding: "1px 5px", fontSize: 10.5, fontWeight: 900, color: "#04140b", background: JUDGE[j.marks[x.key]!].tone }}>{JUDGE[j.marks[x.key]!].mark} {JUDGE[j.marks[x.key]!].word}</span> : null}
               {/* 🦶 GROUNDUP (J: "force the crab to do one of the questions or spawn in a model starting with the animation i clicked on"). */}
-              {x.take && x.clip ? <SpawnButton take={x.take} clip={x.clip} k={x.key} label={x.label} style={btn(false)} onOpen={() => onOpenOne(x.key)} /> : null}
-              {x.take ? <button type="button" data-qbox-one={x.key} title={`Open ${x.key.toUpperCase()} alone in the workspace`} aria-label={`Open ${x.key.toUpperCase()} ${x.label} alone in the workspace`}
+              {/* 🗳 ROUNDTIDY2 (J, 07:40: "saves the options for when youre already on it"): Spawn and 🧊 show on the pointed-at option only. */}
+              {x.take && x.clip && lighted && !big ? <SpawnButton take={x.take} clip={x.clip} k={x.key} label={x.label} style={btn(false)} onOpen={() => onOpenOne(x.key)} /> : null}
+              {x.take && lighted && !big ? <button type="button" data-qbox-one={x.key} title={`Open ${x.key.toUpperCase()} alone in the workspace`} aria-label={`Open ${x.key.toUpperCase()} ${x.label} alone in the workspace`}
                 onClick={(e) => { e.stopPropagation(); onOpenOne(x.key); }} style={{ ...btn(false), width: 26, padding: 0, flexShrink: 0 }}>🧊</button> : null}
             </li>
+            {/* 🗳 ROUNDTIDY2 (J, 03:54: "the prompting settings come up once you click a terminal line under that big box"). */}
+            {x.take && at === x.key && talk !== x.key ? (
+              <button type="button" data-qbox-talk={x.key} onClick={(e) => { e.stopPropagation(); setTalk(x.key); }} className="flex min-w-0 items-center gap-1 rounded-md text-left"
+                style={{ height: 24, margin: "0 6px 0 30px", padding: "0 8px", border: `1px solid ${look.termEdge}`, background: look.term, fontFamily: "ui-monospace, Consolas, monospace", fontSize: 11, color: SOFT, cursor: "text" }}>
+                <span aria-hidden style={{ color: look.caret, fontWeight: 900 }}>›</span><span className="truncate">Judge {x.key.toUpperCase()} or say something about it…</span>
+              </button>
+            ) : null}
+            </React.Fragment>
           );
         })}
       </ul>
@@ -195,7 +242,7 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
             <div style={{ fontSize: 10.5, color: SOFT, marginTop: 8 }}>{picks.includes(x.key) ? "Picked. Press it again to un-pick." : "Press it to pick it (several OK), then send."}</div>
           </div>, document.body);
       })() : null}
-      {at ? (
+      {at && (!b.options.find((o) => o.key === at)?.take || talk === at) ? (
         <div data-qbox-judge={at} className="flex flex-wrap items-center gap-1" style={{ fontSize: 11, color: SOFT }} onClick={(e) => e.stopPropagation()}>
           <span>Judge <b style={{ color: "#fff" }}>{at.toUpperCase()}</b>:</span>
           <button type="button" data-qbox-tags-shut="" aria-label="Put these tags away" title="Put these tags away" onClick={() => closeTags()} style={{ marginLeft: "auto", order: 99, border: 0, background: "transparent", color: SOFT, cursor: "pointer", fontSize: 12, padding: "0 4px" }}>×</button>
@@ -268,8 +315,14 @@ export function QuestionStack({ boxes, open, away = null, onOpenOne, onChoose, o
   const order = React.useRef<string[]>([]);
   const tall = React.useRef(new Map<string, number>());
   const last = React.useRef(new Map<string, QBox>());
+  /* 🗳 ROUNDTIDY2 (J, 10 Dec 04:00: "already answered questions and its still here something wrong"): an answered box leaves
+     its spot as one slim "✓ Answered" line (not its whole height), and that goes too after 1.5 s. */
+  const [, bump] = React.useReducer((n: number) => n + 1, 0);
+  const goneAt = React.useRef(new Map<string, number>());
+  for (const id of order.current) if (!byIdHas(boxes, id) && !goneAt.current.has(id)) goneAt.current.set(id, Date.now());
+  React.useEffect(() => { for (const [id, t] of goneAt.current) if (Date.now() - t > 1500 && !byIdHas(boxes, id)) goneAt.current.delete(id); if (!goneAt.current.size) return; const t = window.setTimeout(bump, 1600); return () => window.clearTimeout(t); });
   const fresh = [...boxes].sort((a, b) => b.at - a.at).map((b) => b.id);
-  const ids = held ? [...order.current, ...fresh.filter((id) => !order.current.includes(id))] : fresh;
+  const ids = (held ? [...order.current, ...fresh.filter((id) => !order.current.includes(id))] : fresh).filter((id) => { const t = goneAt.current.get(id); return t === undefined || byIdHas(boxes, id) || Date.now() - t < 1500; });
   order.current = ids;
   const byId = new Map(boxes.map((b) => [b.id, b]));
   for (const b of boxes) last.current.set(b.id, b);
@@ -280,9 +333,9 @@ export function QuestionStack({ boxes, open, away = null, onOpenOne, onChoose, o
     <div data-question-stack={boxes.length} data-question-look={look.id} data-question-held={held ? "1" : "0"} className="flex flex-col gap-2"
       onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
       {/* ❓ QFIX item 2: pointing at an option's picture only makes it bigger, in place. */}
-      <style>{"[data-qbox-thumb]{transition:transform 140ms ease;transform-origin:left center}[data-qbox-option]:hover [data-qbox-thumb]{transform:scale(2.4);z-index:5;box-shadow:0 8px 28px rgba(0,0,0,.75)}"}</style>
+      <style>{"[data-qbox-thumb]{transition:transform 140ms ease;transform-origin:left center}[data-qbox-option]:hover [data-qbox-thumb]{transform:scale(2.4);z-index:5;box-shadow:0 8px 28px rgba(0,0,0,.75)}[data-qbox-option][data-qbox-unchecked] [data-qbox-tick]{visibility:hidden}[data-qbox-option][data-qbox-unchecked]:hover [data-qbox-tick],[data-qbox-option][data-qbox-unchecked]:focus-visible [data-qbox-tick]{visibility:visible}[data-qbox-option][data-qbox-unchecked]:hover{box-shadow:0 0 0 1px #ff5470,0 0 12px rgba(255,84,112,.55)}"}</style>
       {ids.map((id) => byId.get(id) ?? last.current.get(id)!).map((b) => !byId.has(b.id) ? (
-        <div key={b.id} data-qbox-gone={b.id} aria-hidden className="rounded-md" style={{ height: tall.current.get(b.id) ?? 0, opacity: 0.25, transition: "opacity 300ms ease", border: `1px dashed ${look.edge}`, display: "grid", placeItems: "center", fontSize: 10.5, color: "rgba(255,255,255,.7)" }}>Answered</div>
+        <div key={b.id} data-qbox-gone={b.id} aria-hidden className="rounded-md" style={{ height: 22, opacity: 0.45, transition: "opacity 300ms ease", border: `1px dashed ${look.edge}`, display: "grid", placeItems: "center", fontSize: 10.5, color: "rgba(255,255,255,.7)" }}>✓ Answered</div>
       ) : b.id === away ? (
         /* 🧊 CUBESWAP (J, 9 Dec: "the question should swap with the one in the c panel by the chat"): one place per
            question. While it is open in the workspace its box here is only a slot; a press brings it back (and opening
@@ -299,5 +352,41 @@ export function QuestionStack({ boxes, open, away = null, onOpenOne, onChoose, o
           onHot={(on) => point(b.id, on)} onPin={() => { shownId.current = null; onPin?.(b.id); }} onOpenOne={(key) => onOpenOne(b.id, key)} onChoose={(a) => onChoose(b.id, a)} onScrap={(why) => onScrap(b.id, why)} /></div>
       ))}
     </div>
+  );
+}
+
+const byIdHas = (boxes: QBox[], id: string) => boxes.some((b) => b.id === id);
+
+/**
+ * 🗳 ROUNDTIDY2 (J, 10 Dec 03:54: "make them all just a camera angle that on hover plays the animations but you cant drag";
+ * 07:51: "i dont want to see this version of the image only the fully rendered rotatable animation models"): an option's
+ * model as a square, drawn once at its best angle and light (the Home cards' picture); pointed at, the same angle plays
+ * the option's clip (no drag, no turning). A press keeps its big view open.
+ */
+function ModelSquare({ url, clip, k, label, px, kept, edge, onPoint, onPress }: { url: string; clip: string; k: string; label: string; px: number; kept: boolean; edge: string; onPoint: (on: boolean) => void; onPress: () => void }) {
+  const [still, setStill] = React.useState<string | null>(null);
+  const [hot, setHot] = React.useState(false);
+  React.useEffect(() => { let live = true; void poseTile(url, 128).then((p) => { if (live) setStill(p); }); return () => { live = false; }; }, [url]);
+  return (
+    <span data-qbox-model={k} data-qbox-model-playing={hot ? "1" : "0"} role="button" tabIndex={-1} title={`${k.toUpperCase()} ${label}: point to play it, press to keep it big`}
+      onMouseEnter={() => { setHot(true); onPoint(true); }} onMouseLeave={() => { setHot(false); onPoint(false); }}
+      onClick={(e) => { e.stopPropagation(); onPress(); }}
+      className="relative grid shrink-0 place-items-center overflow-hidden rounded-md" style={{ width: px, height: px, background: "radial-gradient(circle at 50% 35%, #2a2440, #0b0714 75%)", border: `1px solid ${kept ? "#ff6fd8" : edge}`, boxShadow: kept ? "0 0 8px #ff6fd888" : undefined, cursor: "pointer" }}>
+      {hot ? <TurnTake url={url} clip={clip} w={px} h={px} drag={false} spin={false} best label={label} />
+        : still ? <img data-qbox-model-still={k} src={still} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        : <span aria-hidden style={{ fontSize: 10, color: "#a9b6c8" }}>…</span>}
+    </span>
+  );
+}
+
+/** The big model, in the words' place: turning slowly at its best angle, playing its clip; a drag turns it by hand. */
+function BigModel({ url, clip, label, edge }: { url: string; clip: string; label: string; edge: string }) {
+  const [box, setBox] = React.useState(0);
+  const ref = React.useCallback((el: HTMLSpanElement | null) => { if (el) setBox(Math.floor(el.getBoundingClientRect().width)); }, []);
+  const h = Math.max(110, Math.min(220, Math.round(box * 0.62)));
+  return (
+    <span ref={ref} data-qbox-big-model="" className="block overflow-hidden rounded-md" style={{ width: "100%", height: h, background: "radial-gradient(circle at 50% 30%, #2a2440, #0b0714 78%)", border: `1px solid ${edge}` }}>
+      {box > 20 ? <TurnTake url={url} clip={clip} w={box - 2} h={h - 2} best label={label} /> : null}
+    </span>
   );
 }

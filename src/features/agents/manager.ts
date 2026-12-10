@@ -136,6 +136,17 @@ export const isCoordinatorChat = (x: LaneChat) => (x.kind === "coordinator" || (
 
 const STATE_RANK: Record<ChatState, number> = { need: 0, work: 1, rest: 2, done: 3, park: 4 };
 
+/** 🗳 ROUNDTIDY2: one row per chat id, its newest (ties: the one asking first, then the first listed). */
+export function onePerId(chats: LaneChat[]): LaneChat[] {
+  const best = new Map<string, LaneChat>();
+  const seen = (x: LaneChat) => { const t = Date.parse(x.lastSeen); return Number.isFinite(t) ? t : x.sentAt ?? 0; };
+  for (const x of byLatest(chats)) {
+    const was = best.get(x.id);
+    if (!was || (seen(x) === seen(was) && STATE_RANK[x.state] < STATE_RANK[was.state])) best.set(x.id, x);
+  }
+  return chats.filter((x) => best.get(x.id) === x);
+}
+
 /**
  * The columns, the current coordinator first. Where the feed carries the
  * coordinators as chats (J's does: one list, each row with a `kind`), a
@@ -154,7 +165,10 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
   /* 📥 DOWNLOAD: a finished chat with files keeps its pane, so its download card shows under its message. */
   const todo = (x: LaneChat) => (x.files?.length ?? 0) > 0 || cubeOf(feed, x).count > 0 || open.some((d) => chatsAbout(feed, d.about).some((y) => y.id === x.id));
 
-  const fill = (col: Column, chats: LaneChat[]) => {
+  const fill = (col: Column, rows: LaneChat[]) => {
+    /* 🗳 ROUNDTIDY2 (J, 10 Dec: "i hover on nighbeasts and a duplicate opens below it of the exact same stuff"): the feed
+       can carry one chat twice (NIGHTBEASTS: a "work" row and a "need" row, one id); its newest row is the chat. */
+    const chats = onePerId(rows);
     const shown = chats.filter((x) => !isGone(x) && !x.hidden);
     col.archived = byLatest(chats.filter(isGone));
     col.foot = byLatest(shown.filter((x) => x.state === "done" && !todo(x)));

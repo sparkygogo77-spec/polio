@@ -156,6 +156,7 @@ import { useDraft, usePromptPictures } from "./park/promptPictures";
 import { answerWithPictures } from "./panel/inlineTokens";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
 import { PaneAdds } from "@/features/whatsnew/PaneAdds";
+import { listOpenNow, openList, shutList, useListOpen } from "@/features/rounds/boxRules";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 /** 🪪 CARD mark 1: the chat's terminal box at most this tall (about ten lines); it scrolls past that. */
@@ -481,8 +482,10 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   const [card, setCard] = React.useState<{ x: number; y: number } | null>(null);
   const [more, setMore] = React.useState(false);
   /* ❓ PANEQ2 job 2: this pane's questions hidden by its question button. */
-  const [qHide, setQHide] = React.useState(false);
-  React.useEffect(() => { if (reveal) setQHide(false); }, [reveal]);
+  /* 🗳 ROUNDTIDY2: one question list open in the whole Builder (`boxRules.ts` openList): this pane's is open only while it is that one. */
+  const qHere = useListOpen(chat.id), qHide = !qHere;
+  const setQHide = (h: boolean | ((was: boolean) => boolean)) => { const hide = typeof h === "function" ? h(!listOpenNow() || listOpenNow() !== chat.id) : h; if (hide) shutList(chat.id); else openList(chat.id); };
+  React.useEffect(() => { if (reveal) openList(chat.id); }, [reveal, chat.id]);
   const [text, setText] = useDraft(`pane:${chat.id}`);
   /* ✏ MARKPROMPT (J, 19:44: "dont think my image sent with the prompt"): pictures pasted or dropped on the line go with the words. */
   const box = usePanePictures(text, setText, `pane:${chat.id}`);
@@ -837,7 +840,7 @@ function AskedBy({ chat, who, children }: { chat?: LaneChat; who: string; childr
     <div data-manager-owner-head="" className="flex min-w-0 items-center gap-2" style={{ fontSize: 12.5, lineHeight: 1.2 }}>
       {chat ? <span aria-hidden className="shrink-0 rounded-full" style={{ width: 8, height: 8, background: STATE_COLOUR[chat.state], boxShadow: `0 0 6px ${STATE_COLOUR[chat.state]}` }} /> : null}
       <b data-manager-owner-name="" className="min-w-0 truncate" style={{ color: "#fff" }}>{chat ? <NameLabel x={chat} size={13} /> : who || "the coordinator"}</b>
-      <span className="shrink-0" style={{ color: SOFT }}>{chat ? `${STATE_WORD[chat.state]} · ` : ""}asks</span>
+      {/* 🗳 ROUNDTIDY2 (J, 10 Dec, drag mode: Remove "done · asks"): the name alone. */}
     </div>
   );
   const pad = { padding: "8px 8px 9px" };
@@ -2266,7 +2269,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           const headName = col.coord ? coordName(col) : col.name;
           const nameTwice = headName.trim().toLowerCase() === coordName(col).trim().toLowerCase();
           const coordAge = col.coord ? ageOf(col.coord.lastSeen || col.coord.sentAt, now) : "";
-          const peek = [pin, point].map((id) => (id ? col.foot.find((x) => x.id === id) : undefined)).find(Boolean);
+          const peek = [pin, point].map((id) => (id && !col.panes.some((p) => p.id === id) ? col.foot.find((x) => x.id === id) : undefined)).find(Boolean); /* 🗳 ROUNDTIDY2: never a second copy of a pane already shown */
           /* Docked, the foot is one press to the page of what this coordinator made (line 10), not the list. */
           const foot = isDocked ? false : footOpen[col.id] ?? true;
           const ages = col.foot.map((x) => ageOf(x.lastSeen || x.sentAt, now)).filter(Boolean);

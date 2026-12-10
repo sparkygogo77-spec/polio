@@ -68,6 +68,9 @@ export const turnClock = (ms: number) => { const s = Math.max(0, Math.floor(ms /
 const J_CHANGING: React.CSSProperties = { background: "oklch(0.1450 0.1400 294.00)", borderRadius: 4 };
 const J_WORDS: React.CSSProperties = { background: "oklch(0.1450 0.1400 299.00)", borderRadius: 3 };
 const J_SAID_INK = "oklch(0.9500 0.3200 269.00)";
+/* 🗳 ROUNDTIDY2: J's recolour of 10 Dec 03:35 ("Recoloured 'Said: …' in 'Pane look: p3': surface oklch(0.8600 0.3200 360.00)"):
+   a Said line sits on that pink; a thin dark edge round its words keeps them readable on it. */
+const J_SAID: React.CSSProperties = { background: "oklch(0.8600 0.3200 360.00)", borderRadius: 4, padding: "0 4px", textShadow: "0 0 2px #14030f, 0 0 1px #14030f" };
 
 function Row({ l, i, of, open, done, fresh }: { l: FeedLine; i: number; of: number; open: boolean; done?: boolean; fresh?: boolean }) {
   const newest = i === of - 1;
@@ -78,7 +81,7 @@ function Row({ l, i, of, open, done, fresh }: { l: FeedLine; i: number; of: numb
   const look = usePartLook(`line:${l.kind}`);
   return (
     <li data-one-line={l.kind} data-part-atomic="" data-part-look={`line:${l.kind}`} data-one-depth={l.depth} data-one-newest={newest ? "" : undefined} title={l.hover}
-      className="flex min-w-0 items-center" style={{ gap: 5, opacity: fade, cursor: "help", ...(l.kind === "edit" ? J_CHANGING : {}) }}>
+      className="flex min-w-0 items-center" style={{ gap: 5, opacity: fade, cursor: "help", ...(l.kind === "edit" ? J_CHANGING : l.kind === "message" ? J_SAID : {}) }}>
       {/* 🖥 CPANEL7: a step that came of the one above it hangs under it by a line, like a sub-file. */}
       <ChainGuide depth={l.depth} />
       {/* 🖥 CPANEL6b (J, 7 Dec 00:40: remove the two message-mark svgs): a Said line has no mark; its words are the one thing to press (swaps the face). */}

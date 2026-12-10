@@ -32,3 +32,13 @@ export function autoAnswer(keys: readonly string[], ticked: readonly string[], m
   const picks = keys.filter((k) => ticked.includes(k) || marks[k] === "pick").map((k) => k.toUpperCase());
   return picks.length ? picks.join(", ") : "all judged";
 }
+
+/**
+ * 🗳 ROUNDTIDY2 (J, 10 Dec: "i already mentioned only one questionlist open at a time for all chat panes"): one chat's
+ * question list open in the whole Builder. Opening one shuts the one that was open; none is open until J opens one.
+ */
+const useList = create<{ chat: string }>()(() => ({ chat: "" }));
+export const openList = (chat: string) => useList.setState({ chat });
+export const shutList = (chat: string) => { if (useList.getState().chat === chat) useList.setState({ chat: "" }); };
+export const useListOpen = (chat: string): boolean => useList((s) => s.chat === chat);
+export const listOpenNow = () => useList.getState().chat;
