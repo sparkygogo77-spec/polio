@@ -5,7 +5,7 @@ import { closePage, openPage } from "@/core/shell/workspacePages";
 import { leaveHome } from "@/features/home/store";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { checkStart, mobBrief, type MobStart } from "./mobBrief";
-import type { SizeBox } from "./sizeBox";
+import { checkResize, type SizeBox } from "./sizeBox";
 
 export const useMobMaker = create<{ open: boolean; /** 🏠 HOMEHUB3: the sizing box the console was opened with ("New model this size"). */ size: SizeBox | null }>()(() => ({ open: false, size: null }));
 /* 🧺 LEFTOVERS: Home → New → Mob opens the console as a workspace tab (`/mob`, `index.ts`); Home steps aside for it. */
@@ -38,6 +38,18 @@ export async function startMob(body: Omit<MobStart, "code"> & { refs: string[] }
     if (p?.status === 200 && p.j?.ok !== false) return { ok: true, code: c.start.code, brief: `open/${c.start.code.toLowerCase()}-brief.md`, via: "press" };
     return { ok: false, says: `Not sent: ${String(p?.j?.error ?? "the Helper refused it")}.` };
   }
+  return { ok: false, says: `Not sent: ${String(r.j?.error ?? `the Helper answered ${r.status}`)}.` };
+}
+
+/** 🏠 HOMEHUB4: the sizing box for a model that already exists: the Helper writes its resize brief and Blender script. */
+export async function resizeModel(model: { id: string; name: string }, size: SizeBox): Promise<Sent> {
+  const body = { model: model.name, id: model.id, size };
+  const c = checkResize(body);
+  if (!c.ok) return { ok: false, says: `Not sent: ${c.error}.` };
+  const r = await post("/mobmaker/resize", body);
+  if (!r) return { ok: false, says: "Not sent: the Helper isn't running on this PC." };
+  if (r.status === 200 && r.j?.ok) return { ok: true, code: String(r.j.code), brief: String(r.j.brief), via: "helper" };
+  if (r.status === 404 || r.status === 405) return { ok: false, says: "Not sent: this Helper is older and cannot resize a model yet. Double-click Update Polio Helper, then press it again." };
   return { ok: false, says: `Not sent: ${String(r.j?.error ?? `the Helper answered ${r.status}`)}.` };
 }
 

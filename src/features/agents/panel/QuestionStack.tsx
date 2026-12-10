@@ -31,6 +31,8 @@ import { EmoteIcon, useEmoteLook } from "../../rounds/EmoteIcon";
 import { autoAnswer, closeTags, openTags, useTagsOpen } from "../../rounds/boxRules";
 import { poseTile } from "../../models/poseTile";
 import { TurnTake } from "./TurnTake";
+import { LockedView, OverheadKey } from "@/features/hub/stage/LockedView";
+import type { GridView } from "@/features/hub/stage/body";
 
 export type QOption = { key: string; label: string; desc: string; still: string; take: { name: string; url: string } | null; /** 🦶 GROUNDUP: the clip this option shows. */ clip?: string };
 /** ❓ QFIX2: `old` when its chat is over (done, archived, or its coordinator retired): it folds under "Old chats". */
@@ -195,7 +197,7 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
               ) : <b data-qbox-letter={x.key} aria-hidden className="grid shrink-0 place-items-center rounded" style={{ width: 18, height: 18, fontSize: z.fs(11), fontWeight: 900, color: "#14030f", background: on ? look.picked : "rgba(255,255,255,.82)" }}>{x.key.toUpperCase()}</b>}
               {big && x.take ? (
                 <span data-qbox-big={x.key} data-qbox-big-kept={at === x.key ? "1" : "0"} className="flex min-w-0 flex-1 flex-col" style={{ gap: 3 }} onClick={(e) => e.stopPropagation()}>
-                  <BigModel url={x.take.url} clip={x.clip ?? ""} label={`${x.key.toUpperCase()} ${x.label}`} edge={look.caret} />
+                  <BigModel k={x.key} url={x.take.url} clip={x.clip ?? ""} label={`${x.key.toUpperCase()} ${x.label}`} edge={look.caret} />
                   <span className="flex min-w-0 items-center gap-1">
                     <span className="min-w-0 flex-1 truncate" style={{ fontSize: z.fs(11.5), color: "#fff", fontWeight: 700 }}>{optionLabel(x.key, x.label)}</span>
                     {x.clip ? <SpawnButton take={x.take} clip={x.clip} k={x.key} label={x.label} style={btn(false)} onOpen={() => onOpenOne(x.key)} /> : null}
@@ -379,14 +381,20 @@ function ModelSquare({ url, clip, k, label, px, kept, edge, onPoint, onPress }: 
   );
 }
 
-/** The big model, in the words' place: turning slowly at its best angle, playing its clip; a drag turns it by hand. */
-function BigModel({ url, clip, label, edge }: { url: string; clip: string; label: string; edge: string }) {
+/**
+ * The big model, in the words' place, playing its clip. 🏠 HOMEHUB4 (J, 10 Dec, asked whether it should stop turning
+ * by itself: "draggable 3d"): the camera is locked to the body at the move's best shot (`LockedView`), a drag turns
+ * the model, a double-click puts the shot back, Overhead is one key in its corner.
+ */
+function BigModel({ url, clip, label, edge, k }: { url: string; clip: string; label: string; edge: string; k: string }) {
   const [box, setBox] = React.useState(0);
+  const [view, setView] = React.useState<GridView>("best");
   const ref = React.useCallback((el: HTMLSpanElement | null) => { if (el) setBox(Math.floor(el.getBoundingClientRect().width)); }, []);
   const h = Math.max(110, Math.min(220, Math.round(box * 0.62)));
   return (
-    <span ref={ref} data-qbox-big-model="" className="block overflow-hidden rounded-md" style={{ width: "100%", height: h, background: "radial-gradient(circle at 50% 30%, #2a2440, #0b0714 78%)", border: `1px solid ${edge}` }}>
-      {box > 20 ? <TurnTake url={url} clip={clip} w={box - 2} h={h - 2} best label={label} /> : null}
+    <span ref={ref} data-qbox-big-model="" className="relative block overflow-hidden rounded-md" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} style={{ width: "100%", height: h, background: "radial-gradient(circle at 50% 30%, #2a2440, #0b0714 78%)", border: `1px solid ${edge}` }}>
+      {box > 20 ? <LockedView id={`qbox:${k}`} url={url} wants={[clip]} w={box - 2} h={h - 2} view={view} sky={false} label={label} /> : null}
+      {box > 20 ? <OverheadKey view={view} onView={setView} style={{ position: "absolute", right: 6, top: 6, height: 22, padding: "0 8px", fontSize: 11 }} /> : null}
     </span>
   );
 }
