@@ -45,11 +45,14 @@ export const cellSize = (height: number) => Math.max(12, Math.floor((height - 4)
 /** The biggest a square grows, so the grid never takes the line from the words. */
 export const CELL_MAX = 40;
 /**
- * ♊ NEONFIX (J, 10 Dec 06:20: "they should fill their right hand space better than that little grid theyre making"):
- * one square's side when the line has grown to `rowHeight` with his words: the two rows fill that height, up to CELL_MAX.
- * At rest (the row no taller than the line) it is `cellSize(height)`, as before.
+ * 📝 NOTES2 (J, 10 Dec 18:50, on three pictures of the keys: "the buttons get bigger with the prompt … so make it
+ * naturally this size atleast … in between the next stage actually i dont want it any bigger than these so in between
+ * the two sizes"): the keys keep one size whatever the words do: between their two-line (22 px) and three-line (30 px)
+ * sizes. They no longer grow with the line (♊ NEONFIX's fill).
  */
-export const fillSize = (height: number, rowHeight: number) => Math.min(CELL_MAX, cellSize(Math.max(height, rowHeight || 0)));
+export const KEY_SIZE = 26;
+/** One square's side in the line's grid: always KEY_SIZE (the arguments are kept for the callers). */
+export const fillSize = (_height: number, _rowHeight: number) => KEY_SIZE;
 
 /** The Iterations key's turns: 0 is its icon. */
 export const ITER_CYCLE = [0, 3, 6, 9] as const;

@@ -73,22 +73,10 @@ const GROWN_CSS = `[data-line-grid-grown] [data-line-cell]>button{width:100%!imp
 /** The grid: `cells` fills each named square (the message box's keys come from `LineKeys`). */
 export function LineGrid({ height, cells }: { height: number; cells: Partial<Record<GridCell, React.ReactNode>> }) {
   const fromBox = React.useContext(LineKeys);
-  /* ♊ NEONFIX (J, 10 Dec: "they should fill their right hand space better than that little grid theyre making"): the
-     squares grow with the line as his words make it taller (`fillSize`), each key and its icon filling its square. */
+  /* 📝 NOTES2 (J, 10 Dec: "i dont want it any bigger than these so in between the two sizes"): one size whatever the
+     words do (`fillSize` is KEY_SIZE), each key and its icon filling its square. */
   const host = React.useRef<HTMLSpanElement>(null);
-  const [rowH, setRowH] = React.useState(0);
-  React.useLayoutEffect(() => {
-    const row = host.current?.parentElement;
-    if (!row || typeof ResizeObserver === "undefined") return;
-    /* The box J types in is what grows; measuring the row itself would count this grid, which then could never shrink back. */
-    const box = row.querySelector<HTMLElement>("[data-void-type-box]");
-    const read = () => setRowH(Math.round(box ? box.getBoundingClientRect().height + 6 : 0));
-    read();
-    const ro = new ResizeObserver(read);
-    ro.observe(box ?? row);
-    return () => ro.disconnect();
-  }, []);
-  const size = fillSize(height, rowH);
+  const size = fillSize(height, 0);
   const grown = size > cellSize(height);
   const all: Partial<Record<GridCell, React.ReactNode>> = { ...fromBox, ...cells };
   return (
