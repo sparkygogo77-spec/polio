@@ -11,6 +11,7 @@ export async function GET() {
   const file = process.env.LANES_FILE || join(process.cwd(), "..", "handovers", "lanes.json");
   const dirs = watchDirsFor(file);
   /* 📊 USAGEPANES: where no chat runs (the live site) say so, so the page asks the Helper on J's PC instead. */
-  if (!existsSync(join(dirs.pleo, "agents", "hooks", "sessions"))) return Response.json({ ok: false, error: "no chats run where this Builder runs" }, { status: 404, headers: { "cache-control": "no-store" } });
+  /* 🧭 COORDFLOW (🐛 BUILDERAUDIT, 10 Dec: the live site's 404 here): an empty read, not a 404; useTokens.ts asks the Helper next when it is empty. */
+  if (!existsSync(join(dirs.pleo, "agents", "hooks", "sessions"))) return Response.json({ ok: true, now: Date.now(), chats: [], here: false }, { headers: { "cache-control": "no-store" } });
   return Response.json(readTokens(dirs), { headers: { "cache-control": "no-store" } });
 }
