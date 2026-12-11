@@ -1,0 +1,54 @@
+"use client";
+/**
+ * 🧭 SANDUI (J, 11 Dec, on the New mob page: "i need this new mob page and pages like this to be within the sandbox as an
+ * interface, this will be a builder interface, but i access it within the sandbox … for new features like this i should
+ * see where as a project it is accessed from like an interface and a button should take me to it open in the sandbox").
+ *
+ * The interfaces the sandbox can pop up, each with where it lives: in the Builder (how he reaches it there) and in the
+ * sandbox project. A new Builder page joins the sandbox by one entry here.
+ */
+import * as React from "react";
+import type { Wide } from "../pane/panels";
+
+const MobConsole = React.lazy(() => import("@/features/mobmaker/MobConsole").then((m) => ({ default: m.MobConsole })));
+const BuilderQuestions = React.lazy(() => import("./Questions").then((m) => ({ default: m.BuilderQuestions })));
+const SandQuestions = React.lazy(() => import("./Questions").then((m) => ({ default: m.SandQuestions })));
+
+export type Iface = {
+  id: string;
+  name: string;
+  emoji: string;
+  colour: string;
+  /** how he reaches it in the Builder */
+  builder: string;
+  /** where it sits in the sandbox project */
+  sandbox: string;
+  /** one of the big tools that already pull over the sandbox's left side (they open there, not as a pop-up) */
+  wide?: Wide;
+  /** whether it has a sandbox version of its own once dropped in (else the same page shows in both) */
+  ownVersion?: boolean;
+  size?: { w: number; h: number };
+  render?: (p: { owner: "builder" | "sandbox"; close: () => void; look: (id: string) => void }) => React.ReactNode;
+};
+
+export const IFACES: Iface[] = [
+  {
+    id: "mob", name: "New mob", emoji: "🧬", colour: "#c084fc",
+    builder: "Builder › Home › Lanterns › New › Mob (its own tab)",
+    sandbox: "Sandbox › Interfaces › New mob",
+    size: { w: 760, h: 620 },
+    render: ({ close }) => <MobConsole onClose={close} />,
+  },
+  {
+    id: "questions", name: "Questions", emoji: "❓", colour: "#ffd166",
+    builder: "Builder › C-Panel › To look at › picture rounds",
+    sandbox: "Sandbox › Interfaces › Questions (its own, separate from the Builder's)",
+    ownVersion: true,
+    size: { w: 720, h: 600 },
+    render: ({ owner, look }) => (owner === "sandbox" ? <SandQuestions look={look} /> : <BuilderQuestions />),
+  },
+  { id: "bull", name: "Rage Bull lab", emoji: "🐂", colour: "#ff3b3b", builder: "Builder › Home › Rage Bull", sandbox: "Sandbox › tools (left side)", wide: "bull" },
+  { id: "animmap", name: "Animation map", emoji: "🕸️", colour: "#9fa8ff", builder: "Builder › Home › Animation map", sandbox: "Sandbox › tools (left side)", wide: "animmap" },
+];
+
+export const ifaceOf = (id: string) => IFACES.find((x) => x.id === id) ?? null;
