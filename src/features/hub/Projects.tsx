@@ -23,7 +23,12 @@ import { MobConsole } from "@/features/mobmaker/MobConsole";
 import { openMobMaker, useMobMaker } from "@/features/mobmaker/store";
 import { LanternFace } from "./LanternFace";
 import { HelperConnect, useHelperProjects } from "./HelperConnect";
-import { myProjects, NEW_OPTIONS, PROJECT_TAKES, type HubProject, type NewOption, type ProjectTake } from "./hubData";
+import { modLibrary, myProjects, NEW_OPTIONS, PROJECT_TAKES, type HubProject, type NewOption, type ProjectTake } from "./hubData";
+import { useFloatModels } from "@/features/models/float/store";
+import { modelUrl } from "@/features/agents/coordpanel/files/data";
+import { openInView } from "./ModPage";
+import { ProjectRings, type RingProject } from "./rings/ProjectRings";
+import { ringModels, type RingModel } from "./rings/ringPlan";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -109,32 +114,42 @@ function TakeP1({ list }: { list: HubProject[] }) {
   return <div className="no-bars" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>{list.map((p) => <Card key={p.id} p={p} />)}<NewCard w={176} h={118} /></div>;
 }
 
-/* P2 · Orbit: the projects as equal planets on one ring round New, the sun. */
+/* P2 · Rings (🏠 HOMEHUB5, J 10 Dec: "act the same as our chat ring make each ring a project"): New the sun, one lit
+   ring per project round it, six of its newest models orbiting on each in 3D (rings/ProjectRings.tsx). */
+function useRingProjects(list: HubProject[]): RingProject[] {
+  const floats = useFloatModels((s) => s.models);
+  const { list: helper } = useHelperProjects();
+  return React.useMemo(() => {
+    const newest = [...floats].reverse();
+    return list.map((p) => {
+      const [kind, id] = [p.id.slice(0, p.id.indexOf(":")), p.id.slice(p.id.indexOf(":") + 1)];
+      const mod = kind === "mod" ? helper?.projects.find((m) => m.id === id) ?? null : null;
+      const lib = mod ? modLibrary(mod.groups).models.map((m) => ({ name: m.name, at: m.at, cover: m.cover, files: [...(m.cover ? [m.cover] : []), ...m.anims.flatMap((a) => a.files)] })) : null;
+      const models = ringModels(p.id, newest, lib, (path) => modelUrl(id, path), p.id === "ui:builder");
+      const onModel = (m: RingModel) => {
+        if (m.from === "float" && m.floatId) return leaveHome(() => focusFloating(m.floatId!));
+        if (m.path && mod) {
+          const all = lib?.flatMap((x) => x.files) ?? [];
+          const fileOf = (path: string) => all.find((f) => f.path === path) ?? { name: m.name, path, ext: "glb" as const, at: m.at };
+          openInView(id, mod.name, fileOf(m.path), (m.set ?? [m.path]).map(fileOf));
+        }
+      };
+      const mark = p.icon === "lantern" ? <LanternFace size={40} /> : <span style={{ display: "grid", placeItems: "center", width: 40, height: 40, borderRadius: 20, color: p.colour, background: `radial-gradient(circle at 35% 30%, ${p.colour}44, rgba(10,8,26,0.9) 72%)`, border: `1px solid ${p.colour}88`, boxShadow: `0 0 14px ${p.colour}44` }}><Pic name={p.icon} size={19} /></span>;
+      return { id: p.id, name: p.name, colour: p.colour, models, mark, title: `${p.what} · ${p.hint}`, onOpen: () => openProject(p), onModel };
+    });
+  }, [list, floats, helper]);
+}
+
 function TakeP2({ list }: { list: HubProject[] }) {
-  const W = 760, H = 300, rx = 320, ry = 112;
-  return (
-    <div style={{ position: "relative", width: W, height: H, margin: "0 auto", flex: "none" }}>
-      <span aria-hidden style={{ position: "absolute", left: W / 2 - rx, top: H / 2 - ry, width: rx * 2, height: ry * 2, borderRadius: "50%", border: "1px solid rgba(255,207,106,0.22)" }} />
-      <span style={{ position: "absolute", left: W / 2 - 58, top: H / 2 - 58 }}>
-        <button type="button" data-hub-new="" title="Make something new" onClick={toggleNew} {...down}
-          style={{ ...press, position: "relative", width: 116, height: 116, borderRadius: 58, border: "none", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, background: "radial-gradient(circle at 45% 40%, #fff3c4, #ffcf6a 38%, #ff9238 70%, rgba(255,146,56,0.2))", boxShadow: "0 0 48px rgba(255,190,90,0.45)", color: "#140b02" }}>
-          <NewRim radius={58} />
-          <Plus size={30} strokeWidth={3} /><span style={{ font: `800 15px ${SANS}` }}>New</span>
-        </button>
-      </span>
-      {list.map((p, i) => {
-        const a = -Math.PI / 2 + (i / list.length) * Math.PI * 2;
-        const x = W / 2 + rx * Math.cos(a), y = H / 2 + ry * Math.sin(a);
-        return (
-          <button key={p.id} type="button" data-hub-project={p.id} data-what={p.what} title={p.hint} onClick={() => openProject(p)} {...down}
-            style={{ ...press, position: "absolute", left: x - 55, top: y - 34, width: 110, display: "flex", flexDirection: "column", alignItems: "center", gap: 5, border: "none", background: "transparent", color: INK, padding: 0 }}>
-            {p.icon === "lantern" ? <LanternFace size={50} /> : <span style={{ display: "grid", placeItems: "center", width: 50, height: 50, borderRadius: 25, color: p.colour, background: `radial-gradient(circle at 35% 30%, ${p.colour}44, rgba(10,8,26,0.85) 72%)`, border: `1px solid ${p.colour}88`, boxShadow: `0 0 16px ${p.colour}44` }}><Pic name={p.icon} size={22} /></span>}
-            <span style={{ font: `700 12px ${SANS}`, maxWidth: 110, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</span>
-          </button>
-        );
-      })}
-    </div>
+  const rings = useRingProjects(list);
+  const sun = (
+    <button type="button" data-hub-new="" title="Make something new" onClick={toggleNew} {...down}
+      style={{ ...press, position: "relative", width: 104, height: 104, borderRadius: 52, border: "none", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, background: "radial-gradient(circle at 45% 40%, #fff3c4, #ffcf6a 38%, #ff9238 70%, rgba(255,146,56,0.2))", boxShadow: "0 0 48px rgba(255,190,90,0.45)", color: "#140b02" }}>
+      <NewRim radius={52} />
+      <Plus size={28} strokeWidth={3} /><span style={{ font: `800 14px ${SANS}` }}>New</span>
+    </button>
   );
+  return <ProjectRings rings={rings} sun={sun} />;
 }
 
 /* P3 · Big tiles: a grid of wide equal tiles with room for what each holds; New is the first tile. */
