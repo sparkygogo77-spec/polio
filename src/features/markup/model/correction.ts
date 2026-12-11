@@ -65,7 +65,14 @@ export type Stroke = {
    * the take's own rate). None for a model that does not move.
    */
   take?: { time: number; frame: number; frames: number; fps: number; paused: boolean };
+  /** 🎯 SANDSELECT: a thing J picked with the select tool (a block, a tree, a lake, its bed, a creature or one of its parts), not drawn. */
+  picked?: Picked;
 };
+/**
+ * 🎯 SANDSELECT: what the select tool picked. `what` in plain words ("the oak tree"); `box` round it, Blender's axes, in
+ * blocks; `blocks` how many blocks (world things), `parts` the node names (a creature's part).
+ */
+export type Picked = { what: string; kind: string; box: { min: V3; max: V3 }; blocks?: number; parts?: string[] };
 export type AddedView = { camera: Camera; screen: [number, number][] };
 export type Amount =
   | { kind: "distance"; value: number; unit: "units" }
@@ -157,7 +164,8 @@ export const MAX_FACES = 200;
 export const meaningful = (part: string) => !!part && !/^(geometry|mesh|object|node|primitive|unnamed)[\s_-]*\d*( part)?$/i.test(part);
 
 /** Where a stroke is, in words: its zones, its named parts, and how many faces a loop holds. */
-export function whereWords(s: Pick<Stroke, "shape" | "zones" | "parts" | "faces" | "anchors">): string {
+export function whereWords(s: Pick<Stroke, "shape" | "zones" | "parts" | "faces" | "anchors"> & { picked?: Picked }): string {
+  if (s.picked) return s.picked.blocks && s.picked.blocks > 1 ? `${s.picked.what} (${s.picked.blocks} blocks)` : s.picked.what;
   const zones = s.zones.length ? s.zones : leadingZones(s.anchors.filter((a) => a.on).map((a) => a.zone), 2);
   const parts = s.parts.filter(meaningful).slice(0, 2);
   let w = zones.length ? `the ${zones.slice(0, 2).join(" and ")}` : "the empty space";

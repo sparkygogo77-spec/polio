@@ -21,7 +21,7 @@ import { blendInto, mendLoop } from "@/features/creatures/blend";
 import { groupKey } from "../clipGroups";
 import { type TakeTime, fpsOfTimes } from "./common";
 import type { ModelStage } from "../viewer";
-import { Patrol, mayBe, sheetOf } from "@/features/creatures/behave";
+import { Patrol, isItem, mayBe, sheetOf } from "@/features/creatures/behave";
 import { preyFieldOf } from "@/features/creatures/prey";
 import { stepPrey } from "./guests";
 
@@ -408,6 +408,8 @@ export function startLife(this: ModelStage, floor: boolean) {
     inPlace: new Map(), layer: new THREE.AnimationMixer(root), layers: new Map(), auto: true, travelled: 0,
   };
   this.lifeRest(1.5);
+  /* 🌫 SANDREAL3: a lantern or other item in the middle stands where it is: no mind of its own. */
+  if (isItem(`${w.look.name} ${this.name}`, this.src ?? "")) this.life.auto = false;
 }
 
 

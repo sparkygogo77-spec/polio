@@ -95,3 +95,11 @@ export const HOME_PANELS = [
   ["projects head", "[data-hub-takes]"],
   ["project rings", "[data-hub-rings]"],
 ];
+
+/** 🦕 MODELFLOOR: the floor's parts (Home → a mod → Models): its bar, the 3D stage, the pane of the mob in focus, the line under them. */
+export const FLOOR_PANELS = [
+  ["floor bar", "[data-floor-bar]"],
+  ["floor stage", "[data-floor-stage]"],
+  ["floor pane", "[data-floor-pane]"],
+  ["floor line", "[data-floor-line]"],
+];

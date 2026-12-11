@@ -103,7 +103,8 @@ export function sandboxOthers(this: ModelStage): Other[] {
   const w = this.world, out: Other[] = [];
   const hunter = (key: string, name: string, r: number) => { let h = this.hunterOf.get(key); if (h === undefined) { h = natureOf(name, r).hunter; this.hunterOf.set(key, h); } return h; };
   if (w) { const n = w.look.name || "main"; out.push({ id: "main", name: n, at: w.base.clone(), radius: this.mainR * this.sized, dead: this.status.dead, hunter: hunter("main:" + n, n, this.mainR) }); }
-  for (const g of this.guests) out.push({ id: g.id, name: g.name, at: g.base.clone(), radius: g.radius, dead: g.status.dead, hunter: hunter(g.id + g.url, g.name + " " + g.url, g.radius) });
+  /* 🌫 SANDREAL3: an item (a lantern) is no creature: nobody takes it for kin, prey or a threat. */
+  for (const g of this.guests) if (!g.item) out.push({ id: g.id, name: g.name, at: g.base.clone(), radius: g.radius, dead: g.status.dead, hunter: hunter(g.id + g.url, g.name + " " + g.url, g.radius) });
   /* 🦖 BEHAVE: the prey animals set out for the hunters (`prey.ts`). */
   out.push(...preyFieldOf(this.scene).others());
   return out;

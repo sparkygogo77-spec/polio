@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Square, X } from "lucide-react";
 import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { IterPick } from "./IterPick";
+import { SelectChips, SelectTool, type SelectMode } from "../select/SelectTool";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
 import { ClipSounds } from "@/features/sound/ClipSounds";
@@ -120,6 +121,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const [hover, setHover] = React.useState(false);
   /* 🏮 MODELBOARD: the mark-up's panel (Send to the coordinator) beside the model in view, closed by × or Escape. */
   const [panel, setPanel] = React.useState(false);
+  /* 🎯 SANDSELECT (J, 10 Dec: "markup in the sandbox should first start with a selection tool"): Mark models opens on Select. */
+  const [selMode, setSelMode] = React.useState<SelectMode>("select");
   const panelOpen = React.useRef(false);
   panelOpen.current = panel;
   const [note, setNote] = useDraft("mark3d");
@@ -337,6 +340,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
      own scene; another view (another interface) starts with only its own model. */
   React.useEffect(() => { if (ctrl && m.url) useSandbox.getState().bind(m.id, m.url, m.name); }, [ctrl, m.id, m.url, m.name]);
   const inSandbox = ctrl && !!m.url && sbView === m.id;
+  /* 🎯 SANDSELECT: in the sandbox Mark models opens on Select; on a lone model, on Draw (Select one press away). */
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  React.useEffect(() => { if (panel) setSelMode(inSandbox ? "select" : "draw"); }, [panel]);
   const iconsOn = useLayout() === "icons", wideOn = usePanels((s) => !!s.wide);
   /* 🧱 SANDFIX2 (J, 7 Dec: "remove these horizontal red lines why are they here"): Blender's red and green axis lines under a lone
      model are a guide; in the sandbox the world is the floor, and the red X axis ran across it as a long horizontal line. */
@@ -574,6 +580,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         </React.Fragment>
       ))}
       {said ? <p className="absolute inset-x-2 bottom-2 text-center text-[11px] text-white/70">{said}</p> : null}
+      <SelectTool on={ctrl && !!session && panel && selMode === "select"} stage={getStage} mark={session} wrap={wrap} model={m.name} />
       {ctrl && marks.count ? (
         <div data-float-focus-head="" className="absolute" style={{ top: 38, right: paneOn ? paneWidth + 16 : 8 }} onPointerDown={(e) => e.stopPropagation()}>
           <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} />
@@ -643,7 +650,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
             <b className="flex-1 text-[13px]">Mark up for the modeller</b>
             <button type="button" data-model-board-markup-close="" aria-label="Close the mark-up panel" title="Close (Esc)" className="rounded p-0.5 hover:bg-white/10" onClick={() => { setPanel(false); closeMarkup(); }}><X className="size-3.5" /></button>
           </header>
-          <p className="m-0 text-[11.5px] text-white/60">Draw with Mark up: the strokes land on the model. Then send them.</p>
+          <SelectChips mode={selMode} set={setSelMode} />
+          <p data-sandselect-help="" className="m-0 text-[11.5px] text-white/60">{selMode === "select" ? "Point at anything: the smallest thing lights first. Scroll down for bigger, up for smaller; click to mark it. Then send." : "Draw with Mark up: the strokes land on the model. Then send them."}</p>
           {inSandbox ? <MarkStatuses stage={getStage} onLine={setStatusLine} /> : null}
           <Mark3dPanel session={session} note={withIterations(inSandbox && statusLine ? (note.trim() ? `${note.trim()}\n\n${statusLine}` : statusLine) : note, iters)} onSent={() => { setNote(""); notePics.clear(); setIters(0); }} shape={notePics.attach} />
           {/* ✏️ MARKUP3 (J, 8 Dec 17:37: "delete this box in the markup console it takes away from the other prompt box"): the mark's own prompt is the one box. */}

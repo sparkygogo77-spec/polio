@@ -1,0 +1,23 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T05:00:00Z",
+  "added": [
+    {
+      "words": "Held in a sandbox brings the first-person lab with it: the item, grip, clips and takes panel at the right of the view, the held lantern and arm in this same world with the creatures (no separate lab world)",
+      "where": "[data-sandbox-lab]",
+      "in": "Sandbox → Held"
+    },
+    {
+      "words": "A model's size, pace and glow save themselves per model and come back whenever it is opened, pane open or not",
+      "where": "[data-pane-controls]",
+      "in": "Sandbox → the model's controls"
+    }
+  ],
+  "removed": [
+    {
+      "words": "Lanterns, rings and other items acting like mobs (wandering, following each other, thoughts over them): they stand where they are put",
+      "where": "[data-thought]",
+      "in": "Sandbox"
+    }
+  ]
+}
