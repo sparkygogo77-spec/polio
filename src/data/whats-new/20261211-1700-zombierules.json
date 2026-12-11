@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T17:00:00Z",
+  "added": [
+    {
+      "words": "The zombies mode has its rules: rounds that grow (how many come, how tough, how fast), every zombie its own speed from shambling to sprinting, the 1911's damage over distance and how far its shot is heard, points, going down, boards on the windows and power-ups. One numbers file the game and the Builder share; nothing to see on screen yet",
+      "where": "",
+      "open": [],
+      "in": "Builder (rules only; the sandbox and the game get the mode next)"
+    }
+  ],
+  "removed": []
+}

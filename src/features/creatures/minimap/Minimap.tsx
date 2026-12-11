@@ -18,6 +18,9 @@ import { frameOf, nameWords, ranked, rulers, type Dot } from "./power";
 import { frameOfRect, iconSide, matrixOf, project, viewOf, type View } from "./view";
 import { pngOf, silhouette, type Icon } from "./icons";
 
+/** 🧩 CPANELLEFT: where you stand on the map (the map now fills its box and stops at the world's edge, so you are not always in the middle). */
+function youAt(v: View, cam: { x: number; z: number }): string { const [x, y] = project(v, cam.x, cam.z); return `translate(${Math.min(SIZE - 4, Math.max(4, x)).toFixed(2)} ${Math.min(SIZE - 4, Math.max(4, y)).toFixed(2)})`; }
+
 const SIZE = 156, N = 32, INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
 const KEY = "polio.minimap.v1";
 const ZOOMS = [1, 2, 4];
@@ -68,6 +71,7 @@ export function Minimap({ stage, urls, onPick, style, side }: { stage: () => Mod
   const worldG = React.useRef<SVGGElement | null>(null);
   const dotG = React.useRef<Map<string, { icon: SVGGElement | null; crown: SVGTextElement | null }>>(new Map());
   const northRef = React.useRef<SVGTextElement | null>(null);
+  const youRef = React.useRef<SVGGElement | null>(null);
   const viewRef = React.useRef<View | null>(null);
   React.useEffect(() => {
     const st = stage();
@@ -100,10 +104,11 @@ export function Minimap({ stage, urls, onPick, style, side }: { stage: () => Mod
       const rect = n.world?.rect ?? (() => { const f = frameOf(n.dots), h = f.span / 2; return { x0: f.cx - h, z0: f.cz - h, x1: f.cx + h, z1: f.cz + h }; })();
       const v = viewOf(rect, cam, SIZE, saved.zoom);
       viewRef.current = v;
-      const k = `${v.x.toFixed(2)}|${v.z.toFixed(2)}|${v.heading.toFixed(4)}|${v.k.toFixed(5)}|${n.dots.map((d) => d.x.toFixed(2) + d.z.toFixed(2)).join()}`;
+      const k = `${c.x.toFixed(2)}|${c.z.toFixed(2)}|${v.x.toFixed(2)}|${v.z.toFixed(2)}|${v.heading.toFixed(4)}|${v.k.toFixed(5)}|${n.dots.map((d) => d.x.toFixed(2) + d.z.toFixed(2)).join()}`;
       if (k === last) return;
       last = k;
       worldG.current?.setAttribute("transform", matrixOf(v));
+      youRef.current?.setAttribute("transform", youAt(v, cam));
       for (const d of n.dots) {
         const el = dotG.current.get(d.id);
         if (!el) continue;
@@ -134,6 +139,7 @@ export function Minimap({ stage, urls, onPick, style, side }: { stage: () => Mod
   const tintOf = (d: Dot) => statusTint({ mood: d.mood, hp: d.hp, maxHp: d.maxHp, dead: d.dead });
   const v0 = viewRef.current ?? viewOf(rect ?? { x0, z0, x1: x0 + f.span, z1: z0 + f.span }, now.cam, SIZE, saved.zoom);
   const hair = 1 / v0.k;
+  const cam0 = now.cam;
 
   return (
     <aside data-minimap="" data-minimap-open={saved.open ? "" : undefined} data-minimap-king={king ?? ""} aria-label="Who rules the area" className="absolute flex flex-col gap-1 rounded-lg"
@@ -175,8 +181,8 @@ export function Minimap({ stage, urls, onPick, style, side }: { stage: () => Mod
             {rect ? <rect x={rect.x0} y={rect.z0} width={rect.x1 - rect.x0} height={rect.z1 - rect.z0} fill="none" stroke="rgba(255,255,255,.35)" strokeWidth={hair} /> : null}
           </g>
           <text ref={northRef} data-minimap-north="" textAnchor="middle" fontSize={9} fontWeight={700} fill="#ffd9a0" style={{ pointerEvents: "none" }}>N</text>
-          {/* You: in the middle, looking up. */}
-          <g data-minimap-you="" transform={`translate(${SIZE / 2} ${SIZE / 2})`} style={{ pointerEvents: "none" }}>
+          {/* You, looking up: in the middle, except near the world's edge where the map stops (🧩 CPANELLEFT). */}
+          <g ref={youRef} data-minimap-you="" transform={cam0 ? youAt(v0, cam0) : `translate(${SIZE / 2} ${SIZE / 2})`} style={{ pointerEvents: "none" }}>
             <path d="M 0 0 L -26 -40 A 48 48 0 0 1 26 -40 Z" fill="rgba(127,212,255,.16)" stroke="rgba(127,212,255,.55)" strokeWidth={0.8} />
             <path d="M 0 -5 L 4 4 L 0 2 L -4 4 Z" fill="#7fd4ff" stroke="#04121c" strokeWidth={0.8} />
           </g>

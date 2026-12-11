@@ -115,6 +115,27 @@ export function setChatText(change: Partial<ChatTextPrefs>) {
 /** `row`: the row of the text the line starts on (✉ MSGBOX: a picture kept for a row shows on its line). */
 export interface NoteLine { n: number; text: string; row: number }
 const NUMBERED = /^\s*(\d{1,3})[.)]\s+(.*)$/;
+/**
+ * 🧩 CPANELLEFT (J, 8 Dec: "put the picture inline … the right aligned picture should be there instead of the "picture 1""):
+ * a sent line's words cut at each `[picture N]`, so the picture itself is drawn where its name was. `has(N)` says
+ * whether picture N came with the message; a name with no picture stays as words.
+ */
+export type PictureRun = { text: string } | { pic: number };
+export function pictureRuns(text: string, has: (n: number) => boolean): PictureRun[] {
+  const out: PictureRun[] = [];
+  let last = 0;
+  for (const m of String(text ?? "").matchAll(/\s?\[picture (\d{1,4})\]\s?/gi)) {
+    const n = Number(m[1]);
+    if (!has(n)) continue;
+    if (m.index! > last) out.push({ text: text.slice(last, m.index) });
+    out.push({ pic: n });
+    last = m.index! + m[0].length;
+    if (/^\s/.test(m[0]) && /\s$/.test(m[0])) out.push({ text: " " });
+  }
+  if (last < text.length) out.push({ text: text.slice(last) });
+  return out.filter((r) => !("text" in r) || r.text);
+}
+
 export function noteLines(text: string): NoteLine[] {
   const rows = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
   const filled = rows.filter((r) => r.trim());

@@ -119,6 +119,66 @@ export function looseWorld(ground: (x: number, z: number) => number | null, wate
   };
 }
 
+/**
+ * 🪂 SANDGROUND (🧫 SIMTEST, 10 Dec: the T-rex walked to x 115 in a world whose edge was 80; Godzilla to −103): the square
+ * of land the creatures live on (sandbox x and z), the drawn chunks of the endless world or a place's own edges.
+ */
+export type Land = { x0: number; z0: number; x1: number; z1: number };
+/** A place's land (null for the endless world: its land is what is drawn round the camera, asked of its drawer). */
+export function landOf(w: World): Land | null {
+  return w.bounds ? { x0: w.bounds.minX, z0: w.bounds.minZ, x1: w.bounds.maxX, z1: w.bounds.maxZ } : null;
+}
+/** The spot pulled back onto the land with a body of radius `r` kept off its edge (on a land narrower than the body: its middle). */
+export function keepOnLand(land: Land, x: number, z: number, r: number): [number, number] {
+  const mx = Math.min(Math.max(0, r), (land.x1 - land.x0) / 2), mz = Math.min(Math.max(0, r), (land.z1 - land.z0) / 2);
+  return [Math.max(land.x0 + mx, Math.min(land.x1 - mx, x)), Math.max(land.z0 + mz, Math.min(land.z1 - mz, z))];
+}
+/** True when a body of radius `r` at the spot is wholly on the land. */
+export function onLand(land: Land | null, x: number, z: number, r: number): boolean {
+  if (!land) return true;
+  const [a, b] = keepOnLand(land, x, z, r);
+  return Math.abs(a - x) < 1e-6 && Math.abs(b - z) < 1e-6;
+}
+/** How uneven the ground is under a body of radius `r` (highest less lowest over a 5 × 5 grid across it). */
+export function roughness(height: (x: number, z: number) => number, x: number, z: number, r: number): number {
+  let lo = Infinity, hi = -Infinity;
+  const s = Math.max(0.5, r);
+  for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) { const h = height(x + (i * s) / 2, z + (k * s) / 2); if (h < lo) lo = h; if (h > hi) hi = h; }
+  return hi - lo;
+}
+/** The roughness a body of radius `r` stands on (its legs take up the rest): 1.5 blocks, more for a bigger body. */
+export const roomRough = (r: number) => Math.max(1.5, r * 0.2);
+/**
+ * 🪂 SANDGROUND (🧫 SIMTEST: the T-rex set down in Big cave stood 19 blocks over the ground, its tail on a ledge and its
+ * feet over a pit): the nearest spot where a body of radius `r` has room: dry (or, `wet`, at least `deep` of water), all of
+ * it on the land, the ground under it no rougher than it can stand on. The smoothest spot seen when none is smooth enough;
+ * null when no spot is dry (or wet) enough at all.
+ */
+export function nearestRoom(w: Pick<World, "heightAt" | "waterAt">, x: number, z: number, r: number, o: { land?: Land | null; wet?: boolean; deep?: number; reach?: number } = {}): [number, number] | null {
+  const deep = o.deep ?? 2, reach = o.reach ?? Math.max(48, r * 4), step = Math.max(1, Math.min(Math.max(1, r / 3), reach / 16));
+  const okWater = (a: number, b: number) => { const t = w.waterAt(a, b); return o.wet ? t !== null && t - w.heightAt(a, b) >= deep : t === null; };
+  let best: [number, number] | null = null, bestRough = Infinity;
+  const want = roomRough(r);
+  for (let ring = 0; ring * step <= reach; ring++) {
+    for (let a = -ring; a <= ring; a++) for (const [dx, dz] of ring ? ([[a, -ring], [a, ring], [-ring, a], [ring, a]] as const) : ([[0, 0]] as const)) {
+      const px = x + dx * step, pz = z + dz * step;
+      if (o.land && !onLand(o.land, px, pz, r)) continue;
+      if (!okWater(px, pz)) continue;
+      const rough = o.wet ? 0 : roughness(w.heightAt, px, pz, r);
+      if (rough <= want) return [px, pz];
+      if (rough < bestRough) { bestRough = rough; best = [px, pz]; }
+    }
+  }
+  return best;
+}
+
+/**
+ * 🪂 SANDGROUND (🧫 SIMTEST: "Godzilla is half the size of the world", radius 41 in a 160-block world): how many 32-block
+ * chunks out the endless world is drawn so it is at least `ROOM` of its biggest creature's radii across (1 to 12).
+ */
+export const ROOM = 6;
+export function roomFor(radius: number): number { return Math.max(1, Math.min(12, Math.ceil(((ROOM * radius) / 32 - 1) / 2))); }
+
 /** True when a body's feet at (x, y, z) are under water (for swimming). */
 export function wetAt(w: World, x: number, y: number, z: number): boolean {
   const t = w.waterAt(x, z);

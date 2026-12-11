@@ -3,7 +3,7 @@
  * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
-import { deadZone, keepInBox, outOfBox, type V3 } from "@/features/hub/simRules";
+import { deadZone, keepInBox, type V3 } from "@/features/hub/simRules";
 import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
 import { GenWorld } from "../genWorld";
@@ -11,13 +11,13 @@ import { PlaceWorld } from "../placeWorld";
 import { LOOK } from "../gameLook";
 import { savedSettings, savedSize } from "@/features/creatures/sizes";
 import type { PlaceFile } from "@/features/creatures/place";
-import { EFFECT, HeadLook, bodyRadius, footGap, mergeParts, ownBox, setPieces, shrunk } from "@/features/creatures/guest";
+import { HeadLook, bodyRadius, footGap, mergeParts, setPieces, shrunk } from "@/features/creatures/guest";
 import { wearJSpider } from "@/features/creatures/looks";
 import { isSpider, pickSpider, slotOf, wearLook, type Pick, type SpiderTable } from "@/features/creatures/spiderBiome";
 import SPIDER_TABLE from "@/data/spider-biomes.json";
 import { hit } from "@/features/creatures/status";
 import type { ModelStage } from "../viewer";
-import { looseWorld, type World } from "@/features/world/world";
+import { keepOnLand, landOf, looseWorld, nearestRoom, roomFor, type Land, type World } from "@/features/world/world";
 
 
 export function makeGrid(this: ModelStage, size: number) {
@@ -143,10 +143,13 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
   w.grounds.clear();
   gen.follow(0, 0);
   /* 🐾 MOBWALK: a creature of the water starts where the water is deep enough for its whole body (else as deep as before). */
-  const spot = (water: boolean, x: number, z: number, deep = 2, need = deep): [number, number] => (water ? gen.nearestWater(x, z, need) ?? gen.nearestWater(x, z, deep) : null) ?? gen.nearestDry(x, z);
+  /* 🪂 SANDGROUND (🧫 SIMTEST: the T-rex set down in Big cave stood 19 blocks up, its tail on a ledge): a walker is set
+     down where its whole body has room on ground it can stand on, all of it on the land. */
+  const land = landNow.call(this);
+  const spot = (water: boolean, x: number, z: number, deep = 2, need = deep, r = 1): [number, number] => (water ? gen.nearestWater(x, z, need) ?? gen.nearestWater(x, z, deep) : null) ?? nearestRoom(gen.world, x, z, r, { land }) ?? gen.nearestDry(x, z);
   /* 🌊 DEEPSEA2: in the deep dark sea the creature starts where the take's first creature lives (over 50+ deep water) */
   const first = file?.biome === "deepsea" ? (file as PlaceFile & { mobs?: { x: number; z: number }[] }).mobs?.[0] : undefined;
-  const [mx, mz] = first ? [first.x, first.z] : spot(w.water, 0, 0, Math.min(4, Math.max(2, this.mainR * this.sized * 0.5)), w.water ? this.mainNeed() : 2);
+  const [mx, mz] = first ? [first.x, first.z] : spot(w.water, 0, 0, Math.min(4, Math.max(2, this.mainR * this.sized * 0.5)), w.water ? this.mainNeed() : 2, this.mainR * this.sized);
   const dx = mx - w.base.x, dz = mz - w.base.z;
   root.position.x += dx; root.position.z += dz;
   /* 🌊 DEEPSEA2: in the deep dark sea a swimmer starts well down, over the floor (not at the top of 80 blocks of water) */
@@ -162,7 +165,7 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
   this.guests.forEach((g, i) => {
     g.wet = { water: (x, z) => gen.waterAt(x, z), nearest: (x, z, deep) => gen.nearestWater(x, z, deep) };
     const a = (i + 1) * 2.4, r = 4 + i * 1.5;
-    const [x, z] = spot(!!g.water, mx + Math.cos(a) * r, mz + Math.sin(a) * r, Math.min(4, Math.max(2, g.radius * 0.5)), g.needDepth);
+    const [x, z] = spot(!!g.water, mx + Math.cos(a) * r, mz + Math.sin(a) * r, Math.min(4, Math.max(2, g.radius * 0.5)), g.needDepth, g.radius);
     g.place(x, z, ground);
   });
   if (this.life) this.life.home.copy(w.base);
@@ -215,6 +218,28 @@ export function placeState(this: ModelStage, x = 0, z = 0): { id: string; biome:
   return { id: g.id, biome: g.place.f.biome, census: g.census(), ground: g.groundAt(x, z), water: g.waterAt(x, z), depth: g.place.depthAt(x, z), calls: g.stats().calls, mobs: g.mobs.state(), glow, fog: f instanceof THREE.FogExp2 ? { colour: f.color.getHexString(), density: f.density } : null, camY: this.camera.position.y, clear: !!this.scene.userData.clearWater };
 }
 
+/** 🪂 SANDGROUND: the square of land the creatures live on now: a place's own edges, or the chunks drawn of the endless world. */
+export function landNow(this: ModelStage): Land | null {
+  const g = this.gen;
+  if (!g) return null;
+  if (g instanceof PlaceWorld) return landOf(g.world);
+  return g.extent();
+}
+/** 🪂 SANDGROUND: how far a body of radius `r` at the spot is past the land's edge (0: all of it on the land). */
+export function pastEdge(this: ModelStage, x: number, z: number, r: number, land = landNow.call(this)): number {
+  if (!land) return 0;
+  const [a, b] = keepOnLand(land, x, z, r);
+  return Math.hypot(a - x, b - z);
+}
+/** 🪂 SANDGROUND: the endless world drawn big enough for its biggest creature (`roomFor`). */
+export function roomForGiants(this: ModelStage) {
+  const g = this.gen;
+  if (!(g instanceof GenWorld) || !this.world) return;
+  let r = this.mainR * this.sized;
+  for (const x of this.guests) if (!x.item && x.radius > r) r = x.radius;
+  const n = roomFor(r);
+  if (n > g.radius) setWorldSize.call(this, n);
+}
 export function setWorldSize(this: ModelStage, r: number) {
   const t = this.controls.target;
   if (this.gen?.setRadius(r, t.x, t.z)) { this.whole.radius = Math.max(140, (this.gen.radius * 2 + 1) * 32 * 0.75); this.controls.maxDistance = Math.max(this.controls.maxDistance, this.whole.radius * 2); this.sun.stale = true; this.dirty = true; }
@@ -306,17 +331,11 @@ export function rideWorld(this: ModelStage, dt = 0) {
   w.follow = deadZone(was, here.toArray() as V3, w.sway);
   const d = new THREE.Vector3(w.follow[0] - was[0], w.follow[1] - was[1], w.follow[2] - was[2]);
   if (d.lengthSq() > 1e-8 && this.followId === "main" && !this.flyer?.on) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
-  /* J (same picture): the camera never goes inside a creature: out of its box, along the way it looks from. */
-  /* 🦅 PLAYIN: while you fly or walk the camera is yours (no follow, no push out of a body). */
-  if (root && !this.flyer?.on) {
-    const own = new THREE.Box3();
-    /* 🌫 SANDREAL: each part's own box, effects and parts a clip has shrunk away left out. Every part's box took in all
-       the parts below it, so with the beam out "the body" was 235 blocks wide and the camera was thrown out of that. */
-    const one = new THREE.Box3();
-    root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && !EFFECT.test(o.name) && !shrunk(o, root) && !w.props.some((p) => p === o || p.getObjectById(o.id))) { ownBox(o, one); if (!one.isEmpty()) own.union(one); } });
-    const out = own.isEmpty() ? null : outOfBox(this.camera.position.toArray() as V3, { min: own.min.toArray() as V3, max: own.max.toArray() as V3 }, 0.4);
-    if (out) { this.camera.position.set(...out); this.dirty = true; }
-  }
+  /* J (same picture): the camera never goes inside a creature. 🎥 SANDCAM: nor inside any guest, a block, a tree or
+     under the world; out along the line from what it looks at (stage/camclear.ts). The old push out of the first
+     model's whole box threw the camera to the top of Godzilla (43 blocks up) in every view.
+     🦅 PLAYIN: while you fly or walk the camera is yours (no follow, no push out of a body). */
+  if (root && !this.flyer?.on) this.clearCamera();
   if (here.distanceToSquared(w.last) > 1e-8) this.dirty = true;
   const step = here.clone().sub(w.last);
   w.last.copy(here);

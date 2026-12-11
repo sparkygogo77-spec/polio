@@ -13,6 +13,7 @@ import { Bone, Brush, Wand2, ChevronDown, ChevronRight, Diamond, FlaskConical, H
 import type { ModelStage } from "@/features/models/viewer";
 import { RigView, type RigMode, type RigTool, type Saved } from "./rigView";
 import { bindRig } from "./rigSettings";
+import { barsRise, modelBox } from "@/features/models/float/clear";
 
 const ON = "rgba(63,182,255,.38)";
 const key: React.CSSProperties = { height: 22, padding: "0 6px", borderRadius: 5, fontSize: 11, fontWeight: 600, color: "#fff", border: "1px solid rgba(255,255,255,.2)", whiteSpace: "nowrap", background: "rgba(255,255,255,.08)" };
@@ -142,6 +143,14 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
     else if (step === 1 && r.canUndo > 0) setStep(2);
     else if (step === 2 && r.keys.length >= 2) setStep(3);
   });
+  /* 🖼 SANDFRAME (🧫 SIMTEST bug 13): the key timeline stands above the sandbox's bars and left of the right pane, never under them. */
+  const [rise, setRise] = React.useState(0);
+  React.useEffect(() => {
+    const look = () => { const h = stage()?.host; if (!h) return; const v = barsRise(modelBox(h), h.getBoundingClientRect().bottom); setRise((o) => (Math.abs(o - v) > 2 ? v : o)); };
+    look();
+    const t = window.setInterval(look, 400);
+    return () => window.clearInterval(t);
+  }, [stage]);
   const endGuide = () => { setStep(-1); try { localStorage.setItem(GUIDE_KEY, "1"); } catch { /* this tab only */ } };
 
   const host = stage()?.host ?? null;
@@ -225,7 +234,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
       ) : null}
 
       {/* The picked bone, right. */}
-      <div {...stop} data-rig-bone={sel >= 0 ? r.name(sel) : ""} style={{ ...card, position: "absolute", left: 8, top: 92, width: 214, padding: 6, fontSize: 11, maxHeight: "calc(100% - 150px)", overflowY: "auto" }}>
+      <div {...stop} data-rig-bone={sel >= 0 ? r.name(sel) : ""} style={{ ...card, position: "absolute", left: 8, top: 92, width: 214, padding: 6, fontSize: 11, maxHeight: `calc(100% - ${150 + rise}px)`, overflowY: "auto" }}>
         {sel >= 0 ? (
           <>
             <div className="flex items-center gap-1">
@@ -281,7 +290,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
       </div>
 
       {/* The keys: a pose kept at a time. Two or more make a clip. */}
-      <div {...stop} data-rig-timeline="" data-keys={r.keys.length} style={{ ...card, position: "absolute", left: 8, right: 8, bottom: 8, padding: 5, fontSize: 11 }} className="flex items-center gap-1.5">
+      <div {...stop} data-rig-timeline="" data-keys={r.keys.length} style={{ ...card, position: "absolute", left: 8, right: "var(--pane-right, 8px)", bottom: rise + 8, padding: 5, fontSize: 11 }} className="flex items-center gap-1.5">
         <button type="button" data-rig-key="" title="Key: keep the pose as it is now at this time. Two keys or more make a clip." className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,214,120,.2)", border: "1px solid rgba(255,214,120,.55)" }} onClick={() => view.key()}><Diamond style={{ width: 11, height: 11 }} />Key</button>
         <button type="button" data-rig-play={view.playing ? "on" : "off"} disabled={r.keys.length < 2} title={r.keys.length < 2 ? "Play needs two keys" : view.playing ? "Stop" : "Play your clip, round and round"} aria-label={view.playing ? "Stop" : "Play"} className="tactile inline-flex items-center" style={{ ...key, opacity: r.keys.length < 2 ? 0.4 : 1, background: view.playing ? ON : key.background }} onClick={() => view.play()}>{view.playing ? <Pause style={{ width: 12, height: 12 }} /> : <Play style={{ width: 12, height: 12 }} />}</button>
         <div className="relative min-w-0 flex-1" style={{ height: 22 }}>

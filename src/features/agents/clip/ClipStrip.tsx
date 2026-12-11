@@ -8,6 +8,7 @@
 import * as React from "react";
 import { picSrc } from "../park/park";
 import type { Colours } from "../manager";
+import { watchScreenClips } from "./capture/screenClips";
 import { CLIP, clearClip, dropClip, tickClip, titleOf, useClip, watchClip } from "./clip";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -15,6 +16,8 @@ const INK = "#f6f1ff", DIM = "#9aa6b8", TICK = "#7dffb0";
 
 export function ClipStrip({ colour, style }: { colour: Colours; style?: React.CSSProperties }) {
   React.useEffect(() => watchClip(), []);
+  /* 🎥 CLIPCAP: a clip from the Helper's Ctrl+Alt+C lands here as a ticked pick. */
+  React.useEffect(() => watchScreenClips(), []);
   const picks = useClip((s) => s.picks);
   const [all, setAll] = React.useState(false);
   React.useEffect(() => { if (picks.length <= CLIP.shown) setAll(false); }, [picks.length]);

@@ -11,6 +11,7 @@ import { useModelList } from "@/features/agents/coordpanel/files/data";
 import { findVariant, speciesList, variantWords, type MobTable, type Species, type Variant } from "@/features/creatures/species";
 import type { SwapChoice, SwapCreature } from "./simStudio";
 import { paneWidth } from "./simRules";
+import { LIFT } from "./ModelGridAdd";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.86)";
 
@@ -42,6 +43,9 @@ type Props = {
 };
 
 /** The open picker, left of the pane: species (once each), then Type and Colour of the chosen one. */
+/** 🖼 SANDFRAME: the same pale light behind each picture as Add a model's grid, so dark models read (🧫 SIMTEST bug 16). */
+const lit = (width?: string): React.CSSProperties => ({ display: "grid", width, borderRadius: 6, background: LIFT });
+
 export function SpeciesPicker({ creatures, project, here, title, thumb, onPick, onClose, multi = false }: Props) {
   const species = useSpecies(creatures, project);
   const cur = findVariant(species, here);
@@ -74,7 +78,7 @@ export function SpeciesPicker({ creatures, project, here, title, thumb, onPick, 
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
       <div data-sim-swap-big="" className="flex shrink-0 items-center gap-2" style={{ padding: 6, borderBottom: `1px solid ${EDGE}` }}>
-        {big ? thumb(big.path, 64) : null}
+        {big ? <span style={lit()}>{thumb(big.path, 64)}</span> : null}
         <span className="flex min-w-0 flex-1 flex-col"><b className="truncate">{sp ? sp.name : title}</b><span className="truncate" style={{ color: DIM }}>{big && sp ? variantWords(sp, big).split(" · ").slice(1).join(" · ") || "Standard" : title}</span></span>
         <button type="button" data-sim-swap-close="" aria-label="Close the picker" title="Close" onClick={onClose} className="tactile shrink-0 rounded p-1" style={{ color: INK, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
       </div>
@@ -84,7 +88,7 @@ export function SpeciesPicker({ creatures, project, here, title, thumb, onPick, 
             {species.map((s) => (
               <button type="button" key={s.id} data-mob-species={s.id} aria-pressed={s.id === sp?.id} title={`${s.name}: ${s.types.length} type${s.types.length === 1 ? "" : "s"}, ${s.count} files`} onClick={() => choose(s)}
                 className="flex min-w-0 flex-col items-center gap-0.5 rounded-md" style={{ padding: 3, color: s.id === sp?.id ? INK : DIM, background: s.id === sp?.id ? "rgba(127,212,255,.18)" : "transparent", border: `1px solid ${s.id === sp?.id ? "rgba(127,212,255,.6)" : "transparent"}`, font: "600 11px Inter, system-ui, sans-serif", cursor: "pointer" }}>
-                {thumb(s.def.path, "100%")}
+                <span style={lit("100%")}>{thumb(s.def.path, "100%")}</span>
                 <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" }}>{s.name}</span>
               </button>
             ))}
@@ -103,7 +107,7 @@ export function SpeciesPicker({ creatures, project, here, title, thumb, onPick, 
                 <button type="button" key={v.path} data-mob-colour={v.path} data-sim-swap-to={v.path} aria-pressed={v.path === here} title={variantWords(sp, v)}
                   onPointerEnter={() => setHover(v)} onPointerLeave={() => setHover((h) => (h === v ? null : h))} onClick={(e) => press(v, e)} data-mob-chosen={chosen.some((x) => x.path === v.path) ? "" : undefined}
                   className="flex min-w-0 flex-col items-center gap-0.5 rounded-md" style={{ padding: 3, color: v.path === here || chosen.some((x) => x.path === v.path) ? INK : DIM, background: chosen.some((x) => x.path === v.path) ? "rgba(93,255,168,.16)" : v.path === here ? "rgba(127,212,255,.18)" : "transparent", border: `1px solid ${chosen.some((x) => x.path === v.path) ? "rgba(93,255,168,.75)" : v.path === here ? "rgba(127,212,255,.6)" : "transparent"}`, font: "500 10px Inter, system-ui, sans-serif", cursor: "pointer" }}>
-                  {thumb(v.path, "100%")}
+                  <span style={lit("100%")}>{thumb(v.path, "100%")}</span>
                   <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" }}>{v.colour}{v.age ? ` · ${v.age}` : ""}</span>
                 </button>
               ))}

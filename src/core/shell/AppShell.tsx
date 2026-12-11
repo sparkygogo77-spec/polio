@@ -17,6 +17,7 @@ import { cn } from "@/core/lib/cn";
 import { TopBar } from "./TopBar";
 import { Sidebar } from "./Sidebar";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { PageGuard } from "./PageGuard";
 import { installSmoothSliders } from "@/core/ui/smoothSliders";
 
 /*
@@ -57,7 +58,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex min-h-0 flex-1">
               <Sidebar />
               <main className={cn("relative min-w-0 flex-1 overflow-auto transition-[padding] duration-(--motion-base)", panelOpen && "xl:pr-(--panel-w)")}>
-                <div className={cn("min-h-full", width === "narrow" && "mx-auto max-w-3xl", width === "wide" && "mx-auto max-w-7xl")}>{children}</div>
+                <div className={cn("min-h-full", width === "narrow" && "mx-auto max-w-3xl", width === "wide" && "mx-auto max-w-7xl")}>
+                  {/* 🖱 RIGHTCRASH: a throw on the page redraws the page, never Next's black "This page couldn't load". */}
+                  <PageGuard id="page">{children}</PageGuard>
+                </div>
               </main>
             </div>
           </div>

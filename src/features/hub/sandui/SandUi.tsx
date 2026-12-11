@@ -21,7 +21,7 @@ import * as React from "react";
 import * as THREE from "three";
 import { X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
-import { Glow } from "@/features/models/select/SelectTool";
+import { Glow } from "@/features/models/select/glow";
 import { sizeWords } from "@/features/models/select/things";
 import { useSandbox } from "@/features/creatures/sandbox";
 import { readModelList, modelUrl, useModelList } from "@/features/agents/coordpanel/files/data";

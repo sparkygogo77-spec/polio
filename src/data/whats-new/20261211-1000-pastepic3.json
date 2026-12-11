@@ -1,0 +1,36 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T10:00:00Z",
+  "added": [
+    {
+      "words": "A pasted picture opens with the drawing tools already up: pen, eraser, line, arrow, box, circle, text, colours, sizes, undo and redo along its top; just draw",
+      "where": "[data-pastepic-tools]",
+      "in": "Paste a picture over the workspace (Ctrl+V)",
+      "open": [],
+      "demo": "pastepic"
+    },
+    {
+      "words": "Done puts the picture, with what you drew, in your message box where you are typing, and closes it; Copy puts it on the clipboard",
+      "where": "[data-pastepic-done]",
+      "in": "Paste a picture → Done",
+      "open": [],
+      "demo": "pastepic"
+    },
+    {
+      "words": "Draw opens the same editor on blank paper over whatever is on screen, not a page of its own",
+      "where": "[data-drawpad-button]",
+      "in": "Top bar → Draw",
+      "open": []
+    }
+  ],
+  "removed": [
+    {
+      "words": "The Draw page (its own tab with a saved-drawings list and its own Send): Draw is the one picture editor now",
+      "gone": true
+    },
+    {
+      "words": "Crop, Place on screen and the Draw switch on a pasted picture",
+      "gone": true
+    }
+  ]
+}
