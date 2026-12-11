@@ -14,6 +14,7 @@ import { ChevronDown, ChevronRight, Network, X } from "lucide-react";
 import { useSandUi } from "../sandui/sandStore";
 import { useBarRoom, usePanels, type Wide } from "./panels";
 import { PANE_SECTIONS } from "./sections";
+import { useMobCtx } from "../mob/mobCtx";
 import type { PaneCtx, PaneSection } from "./types";
 import { LOOK_CSS, lookOf } from "./looks";
 import { keepTab, layoutOf, sandboxKey, tabFor, tabOf, tabsOf, type Layout, type Tab } from "./layout";
@@ -147,7 +148,7 @@ const PANEL_MARK: Record<string, { emoji: string; tint: string }> = {
   models: { emoji: "🧊", tint: "#5ec8ff" }, creature: { emoji: "🐾", tint: "#ffb347" }, take: { emoji: "💬", tint: "#ff6fd8" }, mind: { emoji: "🧠", tint: "#ff8fb1" },
   behaviour: { emoji: "🎬", tint: "#b98cff" }, senses: { emoji: "👂", tint: "#ffd166" }, sight: { emoji: "👁️", tint: "#7fe0c2" }, fights: { emoji: "⚔️", tint: "#ff5a5a" },
   world: { emoji: "🌍", tint: "#4fd67a" }, place: { emoji: "🗺️", tint: "#e9c46a" }, minimap: { emoji: "👑", tint: "#ffcf3f" },
-  bull: { emoji: "🐂", tint: "#ff3b3b" }, animmap: { emoji: "🕸️", tint: "#9fa8ff" }, interfaces: { emoji: "🪟", tint: "#7fe8ff" },
+  mob: { emoji: "🎛️", tint: "#ff8a3d" }, bull: { emoji: "🐂", tint: "#ff3b3b" }, animmap: { emoji: "🕸️", tint: "#9fa8ff" }, interfaces: { emoji: "🪟", tint: "#7fe8ff" },
 };
 const SHAPE: React.CSSProperties[] = [
   { borderRadius: 8 },
@@ -168,6 +169,8 @@ function PanelMark({ id, Icon, size = 16 }: { id: string; Icon?: React.Component
 }
 /** The big tools: they pull over the sandbox's left side (one at a time) instead of standing in the column. */
 export const WIDE_TOOLS: { id: Wide; title: string; mark: React.ReactNode }[] = [
+  /* 🐂 SANDLAB */
+  { id: "mob", title: "Every setting: colour, size, hitbox, damage, rig, range, senses, behaviour, relations and all its animations, for one creature on one page", mark: <span aria-hidden style={{ fontSize: 15, lineHeight: 1 }}>🎛️</span> },
   { id: "bull", title: "Rage Bull lab: every number that drives the bull, its run and its ram", mark: <span aria-hidden style={{ fontSize: 15, lineHeight: 1 }}>🐂</span> },
   { id: "animmap", title: "Animation map: every animation, what leads to what, swap and play them", mark: <Network className="size-4" /> },
 ];
@@ -188,6 +191,9 @@ export function PanelIcons({ c }: { c: PaneCtx }) {
   /* 🧭 SANDUI: the sandbox's interfaces (Builder pages that pop up over it) and Place a button */
   const launcher = useSandUi((s) => s.launcher);
   React.useEffect(() => { usePanels.getState().load(); }, []);
+  /* 🐂 SANDLAB: the big tools are drawn beside the pane, so they read the sandbox from here */
+  React.useEffect(() => { useMobCtx.setState({ c }); });
+  React.useEffect(() => () => useMobCtx.setState({ c: null }), []);
   const ref = React.useRef<HTMLDivElement>(null);
   const room = useBarRoom(ref);
   const list = panelList(c);

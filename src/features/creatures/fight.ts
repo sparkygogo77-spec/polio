@@ -16,6 +16,7 @@
 
 import { GROUND_FRICTION, AIR_FRICTION, GRAVITY, AIR_DRAG_Y, TPS, hitDamage, knockback, mcFallDamage, mcStatsFor, meleeKnock, throughIframes, type McStats } from "./mc.ts";
 import { TUNE } from "./senses.ts";
+import { damageBy } from "./mobDamage.ts";
 import { CHARGE_MOST, DOWN_S, GETUP_S, MAKE_ROOM_S, chargeFor, chargeRoomOf, chargeSpeedOf, flightOf, heightAt, rollAt, type ChargeSpec, type Flight } from "./charge.ts";
 import { bodyGap, closeOn, nearFlesh, partToBody, separateBodies, worldCaps, type Cap, type V3c } from "./sensesContact.ts";
 
@@ -404,7 +405,7 @@ function resolveStrike(f: Fighter, foe: Fighter, gap: number, rand: () => number
   }
   const crit = !f.onGround && f.vy < 0;
   const launch = !f.grips && f.mass >= foe.mass * (charged ? CHARGE_THROWS_AT : THROWS_AT) ? launchOf(f.mass, foe.mass, f.speed) : undefined;
-  return { kind: "hit", launch, from: f.id, to: foe.id, at: f.tip || foe.body ? tipOf(f) : at, gap, damage: Math.round(hitDamage(f.mc.damage, crit, foe.mc.armor, foe.mc.toughness) * TUNE.damage * 100) / 100, knock: hitKnock(f.mc.attackKb, f.mass, foe.mass, f.speed, f.walk), dir, mass: f.mass, speed: f.speed, blocked: false, crit };
+  return { kind: "hit", launch, from: f.id, to: foe.id, at: f.tip || foe.body ? tipOf(f) : at, gap, damage: Math.round(hitDamage(f.mc.damage, crit, foe.mc.armor, foe.mc.toughness) * TUNE.damage * damageBy(f.id) * 100) / 100, knock: hitKnock(f.mc.attackKb, f.mass, foe.mass, f.speed, f.walk), dir, mass: f.mass, speed: f.speed, blocked: false, crit };
 }
 
 /**

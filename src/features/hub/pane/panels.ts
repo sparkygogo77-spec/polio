@@ -11,8 +11,9 @@ import * as React from "react";
 import { create } from "zustand";
 
 export const PANELS_KEY = "polio.sandbox.panels.v1";
-export type Wide = "bull" | "animmap";
-export const WIDES: Wide[] = ["bull", "animmap"];
+/** 🐂 SANDLAB: "mob", every setting of one creature on one page with the ring of its animations. */
+export type Wide = "mob" | "bull" | "animmap";
+export const WIDES: Wide[] = ["mob", "bull", "animmap"];
 
 /** One panel in or out of the open list (it opens at the end, so the newest is lowest). */
 export function flipOpen(open: readonly string[], id: string): string[] {

@@ -594,6 +594,23 @@ export class Guest {
   get radius() { return this.own.r * this.size; }
 
   setSize(f: number) { this.size = Math.max(0.05, f); this.root.scale.setScalar(this.size); this.weigh(); }
+  private r0: number | null = null;
+  /** 🐂 SANDLAB (J, 9 Dec: "hitbox"): its hit radius against its body's own (1 = as measured); a number sets it. */
+  hitbox(k?: number): number {
+    if (this.r0 === null) this.r0 = this.own.r;
+    if (k !== undefined && isFinite(k)) { this.own.r = this.r0 * Math.max(0.2, Math.min(4, k)); this.weigh(); }
+    return Math.round((this.own.r / this.r0) * 100) / 100;
+  }
+  /** 🐂 SANDLAB (J: "swap relevant animations"): the clip it uses first for walking, resting or acting. */
+  prefer(role: "moves" | "rests" | "acts", name: string): boolean {
+    if (!this.clips.some((c) => c.name === name)) return false;
+    const l = this.sort[role], i = l.indexOf(name);
+    if (i >= 0) l.splice(i, 1);
+    l.unshift(name);
+    return true;
+  }
+  /** Its clips for walking, resting and acting, first used first. */
+  roles(): { moves: string[]; rests: string[]; acts: string[] } { return { moves: [...this.sort.moves], rests: [...this.sort.rests], acts: [...this.sort.acts] }; }
   /** ⚔ FIGHTS: its mass (from its size: radius cubed) and so its health; a hurt one keeps its share. */
   get mass() { return massOf(this.radius); }
   private weigh() {

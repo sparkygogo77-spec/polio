@@ -27,8 +27,10 @@ export const SANDBOX_PANELS = [
   ["rig timeline", "[data-rig-timeline]"], // 🖼 SANDFRAME: Rig and New model have their own places too
   ["rig pane", "[data-rig-pane]"],
   ["rig bone list", "[data-rig-bone]"],
-  ["new model words", "[data-modelpipe-form]"],
-  ["zombies HUD", "[data-zombies-hud]"], // 🧟 ZOMBIESAND: round, points, health, the 1911 // 🧭 SANDUI (the pop-ups float over on purpose: J, "it should popup over")
+  ["big tool (Every setting, lab, map)", "[data-sandbox-wide]"], // 🐂 SANDLAB
+  ["panel icons", "[data-sandbox-panels]"],
+  ["new model words", "[data-modelpipe-form]"], // 🧭 SANDUI (the pop-ups float over on purpose: J, "it should popup over")
+  ["zombies HUD", "[data-zombies-hud]"], // 🧟 ZOMBIESAND: round, points, health, the 1911
 ];
 
 /** 📈 TOKENRISE2: the Usage page's sections, one under the other (Builder → C-Panel → Usage). */

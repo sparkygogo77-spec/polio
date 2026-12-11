@@ -11,6 +11,7 @@ import { LegStand } from "@/features/creatures/legReach";
 import { Stitch } from "@/features/creatures/stitch";
 import { CONTACT, accelOf, closeGap, contactOf, knockOf, makeFighter, massOf, reachNow, tipOf, windUpOf, type FightEvent } from "@/features/creatures/fight";
 import { TUNE } from "@/features/creatures/senses";
+import { damageBy } from "@/features/creatures/mobDamage";
 import { type V3c } from "@/features/creatures/sensesContact";
 import { Mind, natureOf, type Choice } from "@/features/creatures/mind";
 import { makeSchools, stepFish } from "@/features/creatures/fish";
@@ -152,7 +153,7 @@ export function stepMainTask(this: ModelStage, dt: number) {
     const me = this.mainFighter(); if (me) { this.shaped("main", me); me.heading = Math.atan2(dx, dz); }
     const touch = me && them ? contactOf(me, them) : null, gap = touch ? touch.gap : close;
     if (me && them && gap > reachNow(me)) { this.fightEvent({ kind: "whiff", from: "main", to: T.foe.id, at: tipOf(me) }); this.mainWhy = "missed"; return; }
-    const e: Extract<FightEvent, { kind: "hit" }> = { kind: "hit", from: "main", to: T.foe.id, at: me ? tipOf(me) : [w.base.x + (dx / n) * (n - T.foe.radius()), w.base.z + (dz / n) * (n - T.foe.radius())], gap, damage: Math.round((1.5 + 2.5 * Math.cbrt(mass)) * TUNE.damage * 10) / 10, knock: knockOf(mass, tm) * TUNE.knock, dir: [dx / n, dz / n], mass, speed: 1, blocked: false, ...(touch ? { at3: touch.at.map((v) => Math.round(v * 1000) / 1000) as V3c } : {}) };
+    const e: Extract<FightEvent, { kind: "hit" }> = { kind: "hit", from: "main", to: T.foe.id, at: me ? tipOf(me) : [w.base.x + (dx / n) * (n - T.foe.radius()), w.base.z + (dz / n) * (n - T.foe.radius())], gap, damage: Math.round((1.5 + 2.5 * Math.cbrt(mass)) * TUNE.damage * damageBy("main") * 10) / 10, knock: knockOf(mass, tm) * TUNE.knock, dir: [dx / n, dz / n], mass, speed: 1, blocked: false, ...(touch ? { at3: touch.at.map((v) => Math.round(v * 1000) / 1000) as V3c } : {}) };
     this.fightEvent(e);
     const parts = T.foe.parts?.() ?? [];
     const killed = T.foe.hurt(e.damage, { from: "main", part: parts.length ? parts[Math.floor(Math.random() * parts.length)] : undefined, hit: e });

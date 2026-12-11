@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T19:00:00Z",
+  "added": [
+    {
+      "words": "Every setting of a creature on one page over the sandbox (the 🎛️ icon at the top left): colour, size, hitbox and its rig, damage and health, reach and senses, behaviour, relations (sides that fight), which clip it walks, rests and acts with, all as one compact row; each opens its own sliders only when pressed. Under it the ring of all its animations: press one and it plays where it stands, Drag to lay them out, Lines to draw the map between them (Copy for the chat hands it over). A size box shows a hollow box beside it, fits it, and goes with the next New model request",
+      "where": "[data-sandbox-panel-icon=\"mob\"]",
+      "open": [],
+      "in": "Builder sandbox"
+    }
+  ],
+  "removed": []
+}
