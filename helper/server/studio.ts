@@ -143,7 +143,7 @@ export type Spawner = (cwd: string) => ChildProcessWithoutNullStreams;
 /** PowerShell reading its commands from the pipe (bash off Windows), hidden. */
 export const shellSpawner: Spawner = (cwd) => process.platform === "win32"
   ? spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NoExit", "-Command", "-"], { cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, TERM: "dumb" } })
-  : spawn("bash", ["--noprofile", "--norc", "-s"], { cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, TERM: "dumb" } });
+  : spawn("bash", ["--noprofile", "--norc", "-s"], { cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, TERM: "dumb" } });
 
 /** Ends a terminal and everything it started. */
 const endTree = (p: ChildProcessWithoutNullStreams) => {

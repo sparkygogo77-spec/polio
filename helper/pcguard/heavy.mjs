@@ -31,7 +31,7 @@ for (;;) {
   await new Promise((ok) => setTimeout(ok, 3000));
 }
 const done = async () => { if (id) { try { await post("/guard/heavy/done", { id }); } catch { /* the Helper lets it go with this pid */ } } };
-const child = spawn(cmd[0], cmd.slice(1), { stdio: "inherit", shell: process.platform === "win32" });
+const child = spawn(cmd[0], cmd.slice(1), { stdio: "inherit", shell: process.platform === "win32", windowsHide: true });
 const bye = () => { child.kill(); };
 process.on("SIGINT", bye); process.on("SIGTERM", bye);
 child.on("exit", async (code) => { await done(); process.exit(code ?? 1); });

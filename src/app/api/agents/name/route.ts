@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
 import { keyFor } from "@/app/api/keyFor";
 import { CLARIFY, NAME_MODES, readOption, readOptions, type ClarifyAnswers, type NameMode, type NameOption } from "@/features/agents/naming/names";
+import { NAME_RULES, readDowned } from "@/features/agents/naming/downNames";
 
 /**
  * 🏷️ NAMETAG: names for a new chat, from Claude (J, 17 Nov 2026). One short call per round on the naming card:
@@ -22,6 +23,7 @@ const MODEL = "claude-haiku-5-5";
 const SYSTEM = `You name chats. Each chat is a sub-chat under a coordinator, working on one task in a website builder.
 A name is one emoji plus one CODE WORD (a single English word, 3 to 10 letters, upper case), with one short line (under 60 characters) saying what the chat will work on.
 Good names are vivid and easy to tell apart at a glance; the emoji is a picture of the code word or the task, never a face unless asked.
+${NAME_RULES}
 Answer with JSON only: {"options":[{"emoji":"🏷️","code":"NAMETAG","line":"The card that names every chat"}, ...]}.`;
 
 const ASK: Record<NameMode, string> = {
@@ -33,7 +35,7 @@ const ASK: Record<NameMode, string> = {
   steer: "Give three names: first a variation of the selected one, second a brand-new one, third one that follows the answers most closely. All three follow the answers.",
 };
 
-interface Body { mode?: unknown; task?: unknown; coordinator?: unknown; showing?: unknown; from?: unknown; answers?: unknown }
+interface Body { mode?: unknown; task?: unknown; coordinator?: unknown; showing?: unknown; from?: unknown; answers?: unknown; /** 🔤 PANELFONT: names J thumbed down. */ disliked?: unknown }
 
 export async function POST(request: Request) {
   let body: Body;
@@ -56,6 +58,7 @@ export async function POST(request: Request) {
     coordinator ? `Coordinator: ${coordinator}` : "",
     showing.length ? `Showing now: ${showing.map((o) => `${o.emoji} ${o.code} (${o.line})`).join("; ")}` : "",
     from ? `This name: ${from.emoji} ${from.code} (${from.line})` : "",
+    readDowned(body.disliked).length ? `J thumbed down these names; give none of them and none like them: ${readDowned(body.disliked).join(", ")}` : "",
     Object.keys(answers).length ? `Answers: ${Object.entries(answers).map(([k, v]) => `${k} ${v}`).join(", ")}` : "",
     ASK[mode],
   ].filter(Boolean).join("\n");

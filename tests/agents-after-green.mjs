@@ -220,10 +220,11 @@ for (const f of walk(root)) {
     if (/import|\.exec\(/.test(src.slice(Math.max(0, m.index - 1), m.index + m[0].length)) && src[m.index - 1] === ".") continue;
     const call = src.slice(m.index, m.index + 600);
     const end = call.indexOf(");");
-    if (!/windowsHide:\s*true/.test(end > 0 ? call.slice(0, end) : call)) unhidden.push(`${f.slice(root.length)}: ${m[1]}`);
+    if (!/windowsHide:\s*(true|false)/.test(end > 0 ? call.slice(0, end) : call)) unhidden.push(`${f.slice(root.length)}: ${m[1]}`);
   }
 }
-check("every process the helper starts is hidden (windowsHide)", unhidden.length === 0, unhidden.join(", "));
+// A window J is meant to see (the file manager, the Gemini browser) says windowsHide: false out loud; a missing flag is the bug.
+check("every process the helper starts is hidden (windowsHide), or says windowsHide: false on purpose", unhidden.length === 0, unhidden.join(", "));
 const job = readFileSync(join(root, "jobs", "job.ps1"), "utf8");
 check("the job launcher starts lanes with CREATE_NO_WINDOW", /CreateProcess\([^)]*CREATE_NO_WINDOW/.test(job.replace(/\s+/g, " ")));
 const main = readFileSync(join(root, "server", "main.ts"), "utf8");

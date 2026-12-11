@@ -18,7 +18,11 @@ export type PartLook = {
   color?: string; font?: string; /** Text size in px. */ size?: number;
   /** Text size as a multiple of the part's own (the board's Font size). */ scale?: number;
   weight?: number; align?: "left" | "center" | "right" | "justify";
+  /** 🔤 PANELFONT: an outline in the words' own colour, px, past the font's heaviest weight ("thicker font options"). */
+  stroke?: number;
 };
+
+export { THICK_MAX, thicknessOf, thicknessLook } from "./fontboard/picks";
 const KEY = "polio.partLook.v1";
 const usePart = create<Record<string, PartLook>>(() => ({}));
 /** Looks made on the Interface board, waiting for Confirm: a name to its look, or null for "back to its own". */
@@ -74,6 +78,7 @@ export function lookStyle(l: PartLook | undefined): React.CSSProperties {
   if (l?.color) { s.color = l.color; s.WebkitTextFillColor = l.color; }
   if (l?.font) s.fontFamily = l.font;
   if (l?.weight) s.fontWeight = l.weight;
+  if (l?.stroke) { s.WebkitTextStroke = `${l.stroke}px currentColor`; s.paintOrder = "stroke fill"; }
   if (l?.size) s.fontSize = l.size;
   else if (l?.scale && l.scale !== 1) s.fontSize = `${l.scale}em`;
   if (l?.align) s.textAlign = l.align;
@@ -88,4 +93,18 @@ export function usePartLook(name: string): React.CSSProperties {
   React.useEffect(load, []);
   const l = usePart((s) => s[name]);
   return React.useMemo(() => lookStyle(l), [l]);
+}
+
+/** 🔤 PANELFONT round 2: every look by name (the "el:" ones become one stylesheet, `fontboard/anyPart.ts`). */
+export function useAllPartLooks(): Record<string, PartLook> {
+  React.useEffect(load, []);
+  return usePart((s) => s);
+}
+/** 🔤 PANELFONT round 2 (J, 11 Dec: "reset the font"): every part's words back to their own look at once. */
+export function resetAllLooks(): number {
+  load();
+  const n = Object.keys(usePart.getState()).length;
+  usePart.setState({}, true);
+  try { window.localStorage.setItem(KEY, "{}"); } catch { /* shown, not kept */ }
+  return n;
 }

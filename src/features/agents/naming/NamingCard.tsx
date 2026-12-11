@@ -19,6 +19,7 @@ import {
   type ClarifyAnswers, type MadeBadge, type NameBadge, type NameMode, type NameOption, type NamingAsk,
 } from "./names";
 import { closeNaming } from "./store";
+import { downedNames, isDowned } from "./downNames";
 
 const GREEN = "#2f9e44", GREEN_SOFT = "rgba(47,158,68,.16)", RED = "#e03131", RED_SOFT = "rgba(224,49,49,.16)";
 const INK = "#f4f1fa", DIM = "#a9b0c0", EDGE = "rgba(255,255,255,.16)";
@@ -31,13 +32,16 @@ async function roll(mode: NameMode, ask: NamingAsk, showing: NameOption[], from:
   try {
     const stop = new AbortController();
     const t = setTimeout(() => stop.abort(), 3_500);
-    const r = await fetch("/api/agents/name", { method: "POST", headers: { "content-type": "application/json", ...keyHeader() }, body: JSON.stringify({ mode, task: ask.task, coordinator: ask.coordinator, showing, from, answers }), signal: stop.signal, cache: "no-store" });
+    const r = await fetch("/api/agents/name", { method: "POST", headers: { "content-type": "application/json", ...keyHeader() }, body: JSON.stringify({ mode, task: ask.task, coordinator: ask.coordinator, showing, from, answers, disliked: downedNames() }), signal: stop.signal, cache: "no-store" });
     clearTimeout(t);
     const j = (await r.json().catch(() => null)) as { ok?: boolean; options?: unknown } | null;
-    const options = j?.ok ? readOptions(j.options) : [];
+    /* 🔤 PANELFONT: a name J thumbed down never comes back. */
+    const options = j?.ok ? readOptions(j.options).filter((o) => !isDowned(o.code, downedNames())) : [];
     if (options.length) return { options, by: "claude" };
   } catch { /* the local roll */ }
-  return { options: localRoll(mode, ask.task, showing, Date.now(), from, answers), by: "local" };
+  const local = localRoll(mode, ask.task, showing, Date.now(), from, answers);
+  const kept = local.filter((o) => !isDowned(o.code, downedNames()));
+  return { options: kept.length ? kept : local, by: "local" };
 }
 
 /** A picked name sent where it goes: the running chat's row, or the press that asked for the chat. */
