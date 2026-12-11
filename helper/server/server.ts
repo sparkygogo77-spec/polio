@@ -77,6 +77,7 @@
 import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
 import { heavyLockFor, readRenders, renderDirFor, renderPictureAt } from "./renders.ts";
 import { readStudio, studioPictureAt, TermHub } from "./studio.ts";
+import { logsDirFor, readTimeline } from "./timeline.ts";
 import { readUsage } from "./usage.ts";
 import { readTokens } from "../feeds/tokens.ts";
 import { doorDeps, handleExt, pleoFor, type ExtCtx, type Spawner } from "./ext.ts";
@@ -315,7 +316,7 @@ export async function startHelperServer(opts: {
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
@@ -459,6 +460,8 @@ export async function startHelperServer(opts: {
       if (path === "/lanes/live" && method === "GET") return opts.lanes ? send(res, 200, readLive(liveFileFor(opts.lanes.file), Date.now(), pressesFileFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 🎬 LIVE RENDERS: each running modelling job's lane, what it makes, frame n of m, minutes (renders.ts). */
       /* 🎛 STUDIO: each modelling chat's iterations and the part it is looking at (studio.ts). */
+      /* 🎛 STUDIO: every chat's steps in one time-ordered list, for the C-Panel's Live pane (timeline.ts). */
+      if (path === "/lanes/timeline" && method === "GET") return opts.lanes ? send(res, 200, readTimeline(logsDirFor(opts.lanes.file), Number(new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams.get("after") ?? 0) || 0), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/studio" && method === "GET") return opts.lanes ? send(res, 200, readStudio(renderDirFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/renders" && method === "GET") return opts.lanes ? send(res, 200, readRenders(renderDirFor(opts.lanes.file), Date.now(), heavyLockFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/pc" && method === "GET") {

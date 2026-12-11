@@ -1,0 +1,30 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T21:00:00Z",
+  "added": [
+    {
+      "words": "📝 A note you send stays a note: it types itself in above the terminal line in 1 second and your notes stack up, never reset by a send",
+      "explain": "Every line you send (Enter or Ctrl+Enter) stays in the stack, newest by the line, in its letter's colour; as it types and wraps, the notes above move up a line at a time. They are kept in this browser; × drops one.",
+      "where": "[data-note-stack]",
+      "in": "C-Panel → above the terminal line"
+    },
+    {
+      "words": "Click off the terminal line and the notes go; click back and they type in where they stand, nothing shifting",
+      "explain": "A mark still waiting for its words stays in view.",
+      "where": "[data-terminal-line]",
+      "in": "C-Panel → the terminal line"
+    },
+    {
+      "words": "The line's keys keep one size, between their two- and three-line sizes, however much you write",
+      "explain": "They no longer grow with your prompt.",
+      "where": "[data-line-grid]",
+      "in": "C-Panel → the keys at the line's right"
+    },
+    {
+      "words": "What you are writing in the line is one draft, whichever coordinator sits there: a new coordinator seat no longer hides it",
+      "explain": "A draft kept under the old seat moves over once.",
+      "where": "[data-terminal-line]",
+      "in": "C-Panel → the terminal line"
+    }
+  ]
+}
