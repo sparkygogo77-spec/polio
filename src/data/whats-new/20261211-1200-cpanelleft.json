@@ -1,0 +1,35 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T12:00:00Z",
+  "added": [
+    {
+      "words": "🗺 The sandbox map fills its whole box: the world's blocks reach every edge and corner at any turn, no dark border; it stays on the world's middle, and after + it follows you and stops at the world's edge",
+      "where": "[data-minimap-map]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), top left map",
+      "explain": "You asked for the map to fill the whole box or the box to shrink to the map."
+    },
+    {
+      "words": "Your sent lines show each picture where you wrote \"picture 1\", and hovering or pressing it opens it full size over the workspace",
+      "where": "[data-you-pic-inline]",
+      "open": [],
+      "in": "Agents → a chat pane, your sent lines",
+      "explain": "You asked for the picture inline in place of its name, opening full size instead of minimized."
+    },
+    {
+      "words": "Every What's new line has a Fix key: type what is wrong and it goes to the chat that made that line",
+      "where": "[data-merge-news-fix-open]",
+      "open": [],
+      "in": "This What's new card, on each line",
+      "explain": "You asked to prompt a fix on each update because some are wrong."
+    },
+    {
+      "words": "The big question view says how long ago the question was asked, beside the question",
+      "where": "[data-swap-age]",
+      "open": [],
+      "in": "A question opened big in the workspace, top line",
+      "explain": "You asked to see the age of the question."
+    }
+  ],
+  "removed": []
+}

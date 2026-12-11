@@ -41,7 +41,9 @@ export function BigPicture({ src, edge, n = 0, box }: { src: string; edge: strin
   return createPortal(
     <div data-void-picture-big={n} aria-hidden style={{ position: "fixed", ...at, zIndex: 90, pointerEvents: "none", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, boxSizing: "border-box", background: "rgba(0,0,0,.55)" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt="" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", borderRadius: 10, boxShadow: `0 0 0 2px ${edge}, 0 12px 40px rgba(0,0,0,.6)` }} />
+      {/* 🧩 CPANELLEFT (J, 8 Dec: "it does not expand properly it is minimized in the workspace"): the picture is
+          stretched to the workspace (kept in shape), not left at its own small size. */}
+      <img data-void-picture-full="" src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", filter: `drop-shadow(0 0 1.5px ${edge}) drop-shadow(0 12px 30px rgba(0,0,0,.6))` }} />
     </div>,
     document.body,
   );
