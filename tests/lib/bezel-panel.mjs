@@ -23,7 +23,7 @@ export const ROUND = {
   ],
 };
 export const REAL = { ...ROUND, id: "real-round", title: "A round whose pictures are there", options: ROUND.options.map((o) => ({ ...o, picture: `handovers/open/real/${o.key}.png` })) };
-const FEED = { decisions: [], merges: [], checks: [], iterations: [ROUND, REAL], coordinators: [{ id: "c", name: "Coordinator", chats: [C25, ...chats] }] };
+export const FEED = { decisions: [], merges: [], checks: [], iterations: [ROUND, REAL], coordinators: [{ id: "c", name: "Coordinator", chats: [C25, ...chats] }] };
 /** A 3×2 png, red. */
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEklEQVR4nGP4z8AARAwMDAwAAP8B/1Ry0+wAAAAASUVORK5CYII=", "base64");
 /** Two drawn edits kept for the next message: the line's two pencils. */

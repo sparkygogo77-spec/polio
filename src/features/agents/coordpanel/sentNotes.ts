@@ -9,7 +9,9 @@
  */
 import { create } from "zustand";
 
-export interface SentNote { id: string; at: string; text: string }
+/** Who a note went to (📝 NOTES3, J 11 Dec: "my tags are missing"): the chat's id and its tag as the line showed it. */
+export interface NoteTo { id: string; label: string }
+export interface SentNote { id: string; at: string; text: string; to?: NoteTo }
 
 export const SENT_KEY = "polio.sentNotes.v1";
 /** How many sent notes are kept (the oldest go first). */
@@ -36,8 +38,24 @@ export function startTimes(count: number, now: number, busyUntil: number, ms = T
 }
 
 /** The list after adding `lines` (oldest dropped past `max`). */
-export function withNotes(list: readonly SentNote[], lines: readonly string[], at: string, idOf: (k: number) => string, max = SENT_MAX): SentNote[] {
-  return [...list, ...lines.map((text, k) => ({ id: idOf(k), at, text }))].slice(-max);
+export function withNotes(list: readonly SentNote[], lines: readonly string[], at: string, idOf: (k: number) => string, max = SENT_MAX, to?: NoteTo): SentNote[] {
+  return [...list, ...lines.map((text, k) => ({ id: idOf(k), at, text, ...(to ? { to } : {}) }))].slice(-max);
+}
+
+/**
+ * 📝 NOTES3 (J, 11 Dec: "all the prompts im prompting need to show in some kind of answered x/x questions progress
+ * indicator"): a sent note is answered once the chat it went to has written after it. `lastAt` is that chat's newest
+ * message time (ISO), "" when none.
+ */
+export function isAnswered(n: SentNote, lastAt: (id: string) => string): boolean {
+  if (!n.to) return false;
+  const t = lastAt(n.to.id);
+  return !!t && Date.parse(t) > Date.parse(n.at);
+}
+/** How many of the sent notes that went somewhere are answered: [answered, all]. */
+export function answeredOf(list: readonly SentNote[], lastAt: (id: string) => string): [number, number] {
+  const sent = list.filter((n) => n.to);
+  return [sent.filter((n) => isAnswered(n, lastAt)).length, sent.length];
 }
 
 const read = (): SentNote[] => {
@@ -59,7 +77,7 @@ export function loadSentNotes() {
 
 let seq = 0;
 /** Keep what J just sent as notes; they type themselves in at the bottom of the stack. */
-export function keepSentNotes(text: string) {
+export function keepSentNotes(text: string, to?: NoteTo) {
   const lines = notesOf(text);
   if (!lines.length) return;
   loadSentNotes();
@@ -68,7 +86,7 @@ export function keepSentNotes(text: string) {
   const busyUntil = Object.values(s.typing).reduce((m, t) => Math.max(m, t + TYPE_MS), 0);
   const starts = startTimes(lines.length, now, busyUntil);
   const stamp = Date.now().toString(36);
-  const list = withNotes(s.list, lines, new Date().toISOString(), (k) => `${stamp}-${(seq++).toString(36)}-${k}`);
+  const list = withNotes(s.list, lines, new Date().toISOString(), (k) => `${stamp}-${(seq++).toString(36)}-${k}`, SENT_MAX, to);
   const typing: Record<string, number> = {};
   for (const [id, t] of Object.entries(s.typing)) if (t + TYPE_MS > now) typing[id] = t;
   list.slice(-lines.length).forEach((n, k) => { typing[n.id] = starts[k]!; });
