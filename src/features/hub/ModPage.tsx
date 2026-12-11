@@ -119,7 +119,7 @@ const LOOK_CSS = `[data-card-style="lamp"]:hover{box-shadow:0 0 26px ${LAMP}55;b
 
 type FloatHook = { view?: (src: { name: string; url: string; project?: { id: string; name: string; colour: string }; ext?: "blend" | "glb" }) => string | null };
 /** One press: the file in the Model view, with its set to step through (‹ ›). */
-function openInView(mod: string, modName: string, f: LibFile, set: readonly LibFile[]) {
+export function openInView(mod: string, modName: string, f: LibFile, set: readonly LibFile[]) {
   const url = modelUrl(mod, f.path);
   setCycle(set.map((x) => ({ name: x.name, url: modelUrl(mod, x.path) })));
   leaveHome(() => {

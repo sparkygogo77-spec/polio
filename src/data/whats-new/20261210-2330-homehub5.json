@@ -1,0 +1,28 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T23:30:00Z",
+  "added": [
+    {
+      "words": "My projects as rings, like the chat ring: New is the sun, every project is one lit ring round it, and six of its newest models orbit on its ring in 3D, evenly spread and turning; press one to open it. Drag the board to turn and tilt it, double-click to put it back",
+      "where": "[data-hub-rings]",
+      "in": "Home → My projects → P2"
+    },
+    {
+      "words": "The Helper strip always has a key: Install the Helper when none answers, and Update Polio Helper (its setup file, one double-click) when it is too old for the one-press update",
+      "where": "[data-helper-setup]",
+      "in": "Home → top right"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The board's Focus bar over the top of Home (it waits until Home is put away)",
+      "where": "[data-focus-bar]",
+      "in": "Home"
+    },
+    {
+      "words": "Projects as flat planets on one ring (P2): each project has its own ring now",
+      "where": "[data-hub-projects]",
+      "in": "Home → My projects → P2"
+    }
+  ]
+}
