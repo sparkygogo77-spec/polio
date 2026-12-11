@@ -27,6 +27,8 @@ export function flyHooks(c: HookCtx) {
     playPlace: (id: string, x: number, y: number, z: number, yaw: number, pitch: number) => { const f = live.get(id)?.stage.flyer; if (!f) return false; f.player.place(x, y, z, yaw, pitch); live.get(id)?.stage.rest(false); return true; },
     playTurn: (id: string, dx: number, dy: number) => { const f = live.get(id)?.stage.flyer; if (!f) return false; f.player.look(dx, dy); live.get(id)?.stage.rest(false); return true; },
     pose: (id: string) => live.get(id)?.stage.cameraPose() ?? null,
+    /* 🎥 SANDCAM (tests/sandcam-live.mjs): the camera against bodies, blocks and ground, and the creature in view. */
+    camCheck: (id: string) => live.get(id)?.stage.cameraCheck() ?? null,
     pan: (id: string, dx: number, dy: number) => live.get(id)?.stage.pan(dx, dy),
   };
 }

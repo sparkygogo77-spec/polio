@@ -40,6 +40,9 @@ export function fly(this: ModelStage, mode: FlyMode = "fly"): boolean {
   /* 🎬 ANIMPLAY: Play (walk) is seen through the game's field of view (70° unless J chose another); Fly keeps the view it left. */
   if (this.flyer?.on) { this.flyer.setMode(mode); this.flyer.play = mode === "walk"; this.flyer.fov = mode === "walk" ? keptFov() : this.flyer.start?.fov ?? null; this.isDirty = true; this.onChange(); return true; }
   const p = this.camera.position.clone(), q = this.camera.quaternion.clone(), fov = this.camera.fov;
+  /* 🎥 SANDCAM (🧫 SIMTEST: Fly, Held and Rig started 0.6 blocks up inside a dirt block): in a sandbox the flight starts
+     in open air, never inside a block, a creature or under the ground. */
+  if (this.world) { let n = 0; while (n < 400 && (this.solidAt(p) || this.inBody(p))) { p.y += 0.5; n++; } }
   this.flyFollow = this.follow;
   /* A game camera hands over its place and look; the body's head shows again (you left it). */
   if (this.follow) { this.hideOwnHead(false); this.aimOverlay?.hide(); this.follow = null; }
@@ -248,10 +251,11 @@ export function hideOwnHead(this: ModelStage, on: boolean) {
   this.emptied = [];
   /* Put the head bone back, unless the take's own clip has set its scale since (then the clip's value stands). */
   if (this.shrunk) { if (this.shrunk.bone.scale.x < 1e-3) this.shrunk.bone.scale.copy(this.shrunk.scale); this.shrunk = null; }
-  const root = this.root;
+  /* 🎥 SANDCAM: the head of the creature 1st person rides (a guest's when its pane is open) */
+  const root = this.followRoot();
   if (!on || !root) return;
   const eye = this.camera.position;
-  const head = this.headNode();
+  const head = this.headNode(root);
   const hide = new Set<THREE.Object3D>();
   /*
    * 🎥 TAKEVIEW (J, 29 Nov 2026: "I should be able to see the hand in the 1st person views", "the flying boost and
@@ -428,9 +432,9 @@ export function climaxDistance(this: ModelStage): number | null {
 }
 
 /** The node the game cameras take as the head: the first named head. */
-export function headNode(this: ModelStage): THREE.Object3D | null {
+export function headNode(this: ModelStage, root: THREE.Object3D | null = this.root): THREE.Object3D | null {
   let head: THREE.Object3D | null = null;
-  this.root?.traverse((o) => { if (!head && /head/i.test(o.name) && !/headset|header|headlight/i.test(o.name)) head = o; });
+  root?.traverse((o) => { if (!head && /head/i.test(o.name) && !/headset|header|headlight/i.test(o.name)) head = o; });
   return head;
 }
 
@@ -492,6 +496,10 @@ export function aimShots(this: ModelStage): AimShot[] {
 
 export function rideNow(this: ModelStage, code: FollowCode) {
   const own = this.fileCams.get(code);
+  /* 🎥 SANDCAM (🧫 SIMTEST: 1st person 43 blocks up inside Godzilla's head looking down at his chest; 1st, 3rd back and
+     3rd front under half a block apart): in a sandbox the game cameras ride the creature itself, from its eyes and the
+     way its head looks (the head bone's own axis pointed Godzilla's view at his chest), see stage/camclear.ts. */
+  if (!own && this.rideCreature(code)) return;
   if (own) {
     own.updateMatrixWorld(true);
     own.getWorldPosition(this.camera.position);
