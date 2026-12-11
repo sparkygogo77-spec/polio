@@ -39,10 +39,10 @@ export type Sheet = {
 export const SHEETS: Sheet[] = [
   {
     id: "trex", label: "T-rex", match: /t-?rex|tyranno/i, habitat: "land", hunter: 0.9, social: 0.2,
-    patrol: { lengths: 4, stops: 5, nest: true }, food: ["duckbill"], preyUpTo: 1.2, sleep: 0.55, active: "any",
+    patrol: { lengths: 4, stops: 5, nest: true }, food: ["cow", "pig", "sheep"], preyUpTo: 1.2, sleep: 0.55, active: "any",
     lines: [
       "Walks a beat round its ground at about 1.3 m/s; a slow walker, no long chases.",
-      "Hunts big plant-eaters (duckbills: healed bite marks on Edmontosaurus tails) and scavenges what it finds.",
+      "Hunts big plant-eaters (healed bite marks on Edmontosaurus tails) and scavenges what it finds; in the sandbox the world's cows, pigs and sheep.",
       "Rests most of the day, crouched like a bird on its shins; comes back to its nest to lie up and guard eggs.",
       "Stays on land; it can swim but does not go into deep water by choice.",
     ],
@@ -70,7 +70,7 @@ export const SHEETS: Sheet[] = [
   },
   {
     id: "kraken", label: "Kraken (giant squid)", match: /kraken|squid|architeuth/i, habitat: "water", hunter: 0.85, social: 0.1,
-    patrol: { lengths: 10, stops: 4, nest: false }, food: ["fish"], preyUpTo: 0.8, sleep: 0.25, active: "any",
+    patrol: { lengths: 10, stops: 4, nest: false }, food: ["cod", "salmon", "squid"], preyUpTo: 0.8, sleep: 0.25, active: "any",
     lines: [
       "A deep-sea animal (hundreds of metres down): it never leaves the water and keeps under the surface.",
       "Drifts and hunts fish and other squid, grabbing with its two long tentacles (filmed attacking bait at 900 m).",
@@ -97,7 +97,7 @@ export const SHEETS: Sheet[] = [
   },
   {
     id: "shark", label: "Shark", match: /shark|megalodon/i, habitat: "water", hunter: 0.9, social: 0.1,
-    patrol: { lengths: 14, stops: 5, nest: false }, food: ["fish"], preyUpTo: 1, sleep: 0.05, active: "any",
+    patrol: { lengths: 14, stops: 5, nest: false }, food: ["cod", "salmon", "squid"], preyUpTo: 1, sleep: 0.05, active: "any",
     lines: [
       "Must keep swimming to breathe (water over its gills): almost never rests.",
       "Patrols a long beat, coming back past the same feeding spots.",
@@ -117,10 +117,10 @@ export const SHEETS: Sheet[] = [
   },
   {
     id: "croc", label: "Crocodile", match: /croc|gator|alligator/i, habitat: "shore", hunter: 0.85, social: 0.3,
-    patrol: { lengths: 6, stops: 3, nest: true }, food: ["duckbill", "fish"], preyUpTo: 1, sleep: 0.5, active: "any",
+    patrol: { lengths: 6, stops: 3, nest: true }, food: ["cow", "pig", "sheep", "chicken", "cod", "salmon"], preyUpTo: 1, sleep: 0.5, active: "any",
     lines: [
       "Lives at the water's edge: basks on the bank, hunts from the water.",
-      "Ambushes animals that come to drink; also eats fish.",
+      "Ambushes animals that come to drink (the world's cows, pigs, sheep and chickens); also eats fish (cod, salmon).",
       "Stays near the water; a nest on the bank.",
     ],
     sources: ["https://en.wikipedia.org/wiki/Nile_crocodile"],

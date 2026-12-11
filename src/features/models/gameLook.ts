@@ -14,11 +14,14 @@
  * - The time each frame takes, and a quality step down (leaves stop casting) when frames run slow.
  */
 import * as THREE from "three";
+import { SHADE, loadShade } from "@/features/playtest/shaders";
 import { SUN_DIR, SUN_NOON } from "./engine/sun";
 
 /** The switches (kept per browser). `sky`: "play" = in Play/Fly/Held only (the board keeps the background J picks). */
 export type SkyWhen = "play" | "always" | "never";
-export const LOOK = { on: true, sky: "play" as SkyWhen, sway: true, glow: false, leafShadows: true };
+/** `beamDark` (🌫 SANDREAL2, J: "simulate the black hole area light dimming effects that godzillas beam should have"):
+ *  while a creature's beam is out, the light round it is pulled down. */
+export const LOOK = { on: true, sky: "play" as SkyWhen, sway: true, glow: false, leafShadows: true, beamDark: true };
 const KEEP = "polio.sandbox.look.v1";
 export function loadLook() {
   try {
@@ -27,10 +30,11 @@ export function loadLook() {
     if (k.sky === "play" || k.sky === "always" || k.sky === "never") LOOK.sky = k.sky;
     if (typeof k.sway === "boolean") LOOK.sway = k.sway;
     if (typeof k.glow === "boolean") LOOK.glow = k.glow;
+    if (typeof k.beamDark === "boolean") LOOK.beamDark = k.beamDark;
   } catch { /* private window */ }
 }
 export function keepLook() {
-  try { localStorage.setItem(KEEP, JSON.stringify({ on: LOOK.on, sky: LOOK.sky, sway: LOOK.sway, glow: LOOK.glow })); } catch { /* private window */ }
+  try { localStorage.setItem(KEEP, JSON.stringify({ on: LOOK.on, sky: LOOK.sky, sway: LOOK.sway, glow: LOOK.glow, beamDark: LOOK.beamDark })); } catch { /* private window */ }
 }
 
 /* ---------- pictures ---------- */
@@ -253,9 +257,12 @@ function makeMotes(): THREE.Points {
   return p;
 }
 
+/** J's shader fog as the World pane shows it (the shader's advanced settings hold the same values). */
+export function fogState() { return { on: SHADE.on.fog, amount: SHADE.val.ATM_FOG_MULT, distance: SHADE.val.ATM_FOG_DISTANCE }; }
+
 /* ---------- the look, per stage ---------- */
 
-export type LookState = { on: boolean; sky: SkyWhen; skyShown: boolean; sway: boolean; glow: boolean; leafShadows: boolean; quality: "full" | "lower"; ms: number; fps: number; haze: [number, number] | null };
+export type LookState = { on: boolean; sky: SkyWhen; skyShown: boolean; sway: boolean; glow: boolean; leafShadows: boolean; quality: "full" | "lower"; ms: number; fps: number; haze: [number, number] | null; beamDark: boolean; fog: { on: boolean; amount: number; distance: number } };
 
 export class GameLook {
   readonly sky = makeSky();
@@ -273,6 +280,7 @@ export class GameLook {
 
   constructor(scene: THREE.Scene) {
     loadLook();
+    loadShade();
     this.sky.visible = false;
     this.motes.visible = false;
     scene.add(this.sky, this.motes);
@@ -281,8 +289,19 @@ export class GameLook {
   /** Is the game sky (and its haze) up in this view? First person = Play, Fly or Held; or always / never as set. */
   skyOn(firstPerson: boolean): boolean { return LOOK.on && (LOOK.sky === "always" || (LOOK.sky === "play" && firstPerson)); }
 
-  /** Haze from the world's reach (blocks from the eye to the edge of what is built): only its outer part is hazy. */
-  setReach(reach: number) { const far = Math.max(40, reach * 0.95); this.haze.far = far; this.haze.near = far * 0.7; }
+  /**
+   * Haze from the world's reach and J's own shader values (🌫 SANDREAL2, J: "way too foggy when i turned sky on always,
+   * its not realistic, get the real fog values from my shaders advanced settings"): the pack's border fog, ATM_FOG_DISTANCE
+   * (% of the reach) puts its far edge, ATM_FOG_MULT how far in it starts (0.95: the outer 30 %). `eyeOff`: how far the
+   * camera is from what it looks at; the game measures from the player, so zoomed out the land round the creature stays
+   * as clear as standing there (it was measured from the camera: zoomed out, everything was past the haze's start).
+   */
+  setReach(reach: number, eyeOff = 0) {
+    const v = SHADE.val, far = Math.max(40, reach * 0.95 * (v.ATM_FOG_DISTANCE / 100)), near = far * (1 - 0.3 * v.ATM_FOG_MULT);
+    this.haze.far = far + eyeOff; this.haze.near = near + eyeOff;
+  }
+  /** J's shader fog switch (the same one as the shader's advanced settings). */
+  fogOn(): boolean { return SHADE.on.fog; }
 
   /**
    * Each drawn frame. `sky`: the sky is up (rideWorld decided). `sun`: the sun light (warm pack colour while on). Returns
@@ -319,7 +338,7 @@ export class GameLook {
   }
 
   state(): LookState {
-    return { on: LOOK.on, sky: LOOK.sky, skyShown: this.shown, sway: LOOK.sway, glow: LOOK.glow, leafShadows: LOOK.leafShadows, quality: this.quality, ms: Math.round(this.ms * 10) / 10, fps: this.ms ? Math.round(1000 / this.ms) : 0, haze: this.shown ? [Math.round(this.haze.near), Math.round(this.haze.far)] : null };
+    return { on: LOOK.on, sky: LOOK.sky, skyShown: this.shown, sway: LOOK.sway, glow: LOOK.glow, leafShadows: LOOK.leafShadows, quality: this.quality, ms: Math.round(this.ms * 10) / 10, fps: this.ms ? Math.round(1000 / this.ms) : 0, haze: this.shown && SHADE.on.fog ? [Math.round(this.haze.near), Math.round(this.haze.far)] : null, beamDark: LOOK.beamDark, fog: fogState() };
   }
 
   dispose(sun?: THREE.DirectionalLight) {

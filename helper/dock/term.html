@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Polio Helper: terminals</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* 🎛 STUDIO: J's terminals inside the Builder (helper/server/studio.ts). Served by the Helper, framed by the Builder. */
+  :root { color-scheme: dark; --bg: #0b0d10; --line: rgba(255,255,255,.1); --text: #e6e6e6; --quiet: rgba(255,255,255,.55); --accent: #3b82f6; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 ui-sans-serif, system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; min-height: 0; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  .tab { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--quiet); cursor: pointer; font: inherit; }
+  .tab[aria-selected="true"] { color: var(--text); border-color: var(--accent); }
+  .tab .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; }
+  .tab .dot.off { background: #6b7280; }
+  .tab .x { color: var(--quiet); padding: 0 2px; }
+  .tab .x:hover { color: #ef4444; }
+  .new { display: inline-flex; gap: 4px; align-items: center; margin-left: auto; }
+  select, button.plain { font: inherit; color: var(--text); background: #15181d; border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; }
+  button.plain { cursor: pointer; }
+  button.plain:hover { border-color: var(--accent); }
+  main { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
+  pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  .err { color: #fca5a5; } .in { color: #93c5fd; } .note { color: var(--quiet); font-style: italic; }
+  form { display: flex; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--line); }
+  form .ps { font: 12px ui-monospace, Consolas, monospace; color: var(--quiet); align-self: center; white-space: nowrap; }
+  form input { flex: 1; min-width: 0; font: 12px ui-monospace, Consolas, monospace; color: var(--text); background: #15181d; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
+  form input:focus { outline: none; border-color: var(--accent); }
+  .empty { color: var(--quiet); padding: 16px; }
+</style>
+</head>
+<body>
+  <header data-term-tabs>
+    <span class="new">
+      <select data-term-folder aria-label="Folder for a new terminal"></select>
+      <button class="plain" type="button" data-term-new>New terminal</button>
+    </span>
+  </header>
+  <main data-term-screen><p class="empty" data-term-empty>Asking the Polio Helper…</p><pre data-term-out></pre></main>
+  <form data-term-form autocomplete="off">
+    <span class="ps" data-term-ps>PS&gt;</span>
+    <input data-term-input aria-label="Command" placeholder="Type a command, Enter runs it" spellcheck="false" disabled>
+    <button class="plain" type="submit" data-term-run disabled>Run</button>
+  </form>
+  <script type="module" src="/dock/term.ts"></script>
+</body>
+</html>

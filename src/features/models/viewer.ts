@@ -23,7 +23,7 @@ import { type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
 import { PlaceWorld } from "./placeWorld";
-import { GameLook, LOOK, type LookState } from "./gameLook";
+import { GameLook, LOOK, fogState, type LookState } from "./gameLook";
 import { Bend, Guest, HeadLook, contactGap, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
 import type { LegStand } from "@/features/creatures/legReach";
 import { Stitch } from "@/features/creatures/stitch";
@@ -688,7 +688,7 @@ export class ModelStage {
   /** 🌿 SHADELOOK: before each frame of a sandbox world: the sky, wind and motes; the grade on; a step down when slow. */
   private shadeFrame(...a: Parameters<typeof look.shadeFrame>) { return look.shadeFrame.call(this, ...a); }
   /** 🌿 SHADELOOK (the pane and tests): the look's switches, frame time and what is on screen. */
-  gameLookState(): LookState | null { return this.shade?.state() ?? (this.world ? { on: LOOK.on, sky: LOOK.sky, skyShown: false, sway: LOOK.sway, glow: LOOK.glow, leafShadows: LOOK.leafShadows, quality: "full", ms: 0, fps: 0, haze: null } : null); }
+  gameLookState(): LookState | null { return this.shade?.state() ?? (this.world ? { on: LOOK.on, sky: LOOK.sky, skyShown: false, sway: LOOK.sway, glow: LOOK.glow, leafShadows: LOOK.leafShadows, quality: "full", ms: 0, fps: 0, haze: null, beamDark: LOOK.beamDark, fog: fogState() } : null); }
   /** 🌿 SHADELOOK (tests): the look's state, plus what the world's leaves, plants, blocks and sky are drawn with now. */
   shadeFacts(...a: Parameters<typeof look.shadeFacts>) { return look.shadeFacts.call(this, ...a); }
   /** 🌿 SHADELOOK: change a switch (kept for every sandbox). */
