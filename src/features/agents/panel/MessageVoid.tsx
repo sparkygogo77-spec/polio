@@ -9,7 +9,8 @@
  * `void-match`); `question` turns Send into Answer while one is open.
  */
 import * as React from "react";
-import { useDraft } from "@/features/agents/park/promptPictures";
+import { useDraft, DRAFT_PREFIX } from "@/features/agents/park/promptPictures";
+import { keepSentNotes } from "../coordpanel/sentNotes";
 import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { HELPER_ORIGIN } from "../context";
 import { appLink, newCoordinatorPrompt } from "../queue/queue";
@@ -84,6 +85,23 @@ export async function post(url: string, body: Record<string, unknown>, newer = f
     if (useConnect.getState().access === "denied") return { ok: false, says: `Not sent. ${BLOCKED_WORDS}` };
     return { ok: false, says: "Not saved on your PC: the Helper is off. Start it, then press again." };
   } finally { clearTimeout(timer); }
+}
+
+/* 📝 NOTES2 (J, 10 Dec: "my prompts are leaving and my notes ive sent"): what J is writing is one draft for the line,
+   whichever coordinator sits there, so a new coordinator seat never hides it. A draft kept under the old seat moves over once. */
+const LINE_DRAFT = "void:line";
+const adopted = new Set<string>();
+function adoptSeatDraft(id: string | undefined) {
+  if (!id || adopted.has(id) || typeof window === "undefined") return;
+  adopted.add(id);
+  try {
+    for (const end of ["", ":pics"]) {
+      const old = localStorage.getItem(`${DRAFT_PREFIX}void:${id}${end}`);
+      if (old === null) continue;
+      if (localStorage.getItem(`${DRAFT_PREFIX}${LINE_DRAFT}${end}`) === null) localStorage.setItem(`${DRAFT_PREFIX}${LINE_DRAFT}${end}`, old);
+      if (localStorage.getItem(`${DRAFT_PREFIX}${LINE_DRAFT}${end}`) === old) localStorage.removeItem(`${DRAFT_PREFIX}void:${id}${end}`);
+    }
+  } catch { /* storage shut: the seat's own draft stays where it is */ }
 }
 
 const readSaid = (): SaidLine[] => { try { const v = JSON.parse(localStorage.getItem(SAID_KEY) ?? "[]"); return Array.isArray(v) ? (v as SaidLine[]) : []; } catch { return []; } };
@@ -239,7 +257,11 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   };
   const toBottom = () => { const el = list.current; if (!el) return; stuck.current = true; el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); setUnseen(0); seenCount.current = lines.length; };
 
-  const [text, setText] = useDraft(coord ? `void:${coord.id}` : null);
+  adoptSeatDraft(coord?.id);
+  const [text, setText] = useDraft(coord ? LINE_DRAFT : null);
+  /* 📝 NOTES2 (J, 10 Dec: "it should honestly save as a note instead of me sending it away into oblivion"): a send keeps
+     what was in the line as notes in the stack above it (coordpanel/sentNotes), then empties the line. */
+  const sentText = () => { keepSentNotes(textRef.current); setText(""); };
   /* 📝 NOTES: each line wears its letter's colour, the letters running on after the marks and model notes above it. */
   const stackBase = useStackBase();
   const ink = useInk();
@@ -264,7 +286,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const sentSeen = React.useRef(markupSent);
   React.useEffect(() => {
     if (!markupSent || markupSent === sentSeen.current) return;
-    setText("");
+    sentText();
     const sent = useMarkup.getState().sent;
     if (!sent || !coord) return;
     const next = [...readSaid(), { at: new Date(markupSent).toISOString(), kind: "say", text: sent, to: coord.id } as SaidLine].slice(-60);
@@ -306,7 +328,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const next = [...readSaid(), row].slice(-60);
     /* 🌱 GROW: the edits that went stay on the board as ghosts until they are built. */
     keepSent(kept, r.at, (bx) => toPage(bx));
-    keepSaid(next); setSaid(readSaid()); setText(""); clearKept();
+    keepSaid(next); setSaid(readSaid()); sentText(); clearKept();
     if (ask === "new-coordinator") setToNew(false);
     stuck.current = true;
     setSays(ask === "new-coordinator" ? "Saved: the coordinator starts a new coordinator with every edit on its next turn." : SAY_WHEN);
@@ -330,7 +352,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       window.location.href = appLink(newCoordinatorPrompt({ oldId: coord?.id ?? "", oldN: n, model: model ?? "", effort: effort ?? "", words, mode: toNew }));
       const row: SaidLine = { at: new Date().toISOString(), kind: "new-coordinator", text: words, to: coord?.id ?? "" };
       const next = [...readSaid(), row].slice(-60);
-      keepSaid(next); setSaid(readSaid()); setText(""); setToNew(false); setBusy(false);
+      keepSaid(next); setSaid(readSaid()); sentText(); setToNew(false); setBusy(false);
       setSays(`Opened in the app: pick ${model} if it shows another, then press Send. It runs the hand-over itself.`);
       return;
     }
@@ -339,7 +361,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (!r.ok) { setSays(`${r.says} Your words are kept.`); return; }
     const row: SaidLine = { at: new Date().toISOString(), kind: "new-coordinator", text: words, to: coord?.id ?? "" };
     const next = [...readSaid(), row].slice(-60);
-    keepSaid(next); setSaid(readSaid()); setText(""); setToNew(false);
+    keepSaid(next); setSaid(readSaid()); sentText(); setToNew(false);
     stuck.current = true;
     setSays("Saved: the coordinator starts a new coordinator with it on its next turn.");
     /* 🏷️ NAMETAG: the new coordinator gets its naming card, as the old New coordinator box gave it. */
@@ -351,7 +373,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   /* ✉ MSGBOX (J, 27 Nov: "i wanted to add a 2nd image from another interface in the same prompt"): a picture pasted,
      dropped or picked joins the prompt being written, on the line being typed (the caret's line). Nothing folds or
      parks on its own; only Park parks. Each picture keeps its line as lines are added or taken out above it. */
-  const [drop, setDrop] = useDraft<LinePic[]>(coord ? `void:${coord.id}:pics` : null, []);
+  const [drop, setDrop] = useDraft<LinePic[]>(coord ? `${LINE_DRAFT}:pics` : null, []);
   const caretRef = React.useRef(0); caretRef.current = caretLine;
   /* ✏ MARKPROMPT (J, 29 Nov: "insert it relevantly directly in between the text like I would want it here"): a picture
      pasted or dropped on the words goes in at the caret as `[pic N]`, drawn as the picture; the words stay around it. */
@@ -498,7 +520,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     /* 🖍️ PICKMARK 2: the folded lines go first, each with its own pictures, then what is in the box: one message. */
     if ((kind === "say" || kind === "note") && foldedLines.length && coord && !busy && !toNew) {
       const d = draftOf();
-      if (await sendParked([...foldedLines, ...(d ? [{ id: "draft", at: "", ...d, text: words }] : [])], kind === "note")) { unpark(foldedLines.map((p) => p.id)); setText(""); clearKept(); clearPictures(); }
+      if (await sendParked([...foldedLines, ...(d ? [{ id: "draft", at: "", ...d, text: words }] : [])], kind === "note")) { unpark(foldedLines.map((p) => p.id)); sentText(); clearKept(); clearPictures(); }
       return;
     }
     /* 🔠 QBOARD (J's answer to spiderhunt-3, 1 Dec 18:31, came in as "[pic 1]…" with no picture): an answer with
@@ -510,14 +532,14 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       if (!(await sendParked([{ id: "draft", at: "", ...d, text: `Pictures for my answer to ${aid}: ${words}` }], true))) return;
       const r = await post(ANSWER_URL, { id: aid, answer: answerWithPictures(words) });
       if (!r.ok) { setSays(`${r.says} The pictures went as a note.`); return; }
-      setText(""); clearKept(); clearPictures();
+      sentText(); clearKept(); clearPictures();
       setSays("Answered, with your pictures. The coordinator reads it on its next turn.");
       return;
     }
     /* 🅿️ PARK: pictures pasted on the box go with the words (and any kept edits) as one message. */
     if ((kind === "say" || kind === "note") && pictureCount && coord && !busy) {
       if (toNew && kind === "say") { setSays("Pictures pasted here can't start a new coordinator yet: untick the box, or remove them."); return; }
-      if (await sendParked([{ id: "draft", at: "", ...draftOf()!, text: words }], kind === "note")) { setText(""); clearKept(); clearPictures(); }
+      if (await sendParked([{ id: "draft", at: "", ...draftOf()!, text: words }], kind === "note")) { sentText(); clearKept(); clearPictures(); }
       return;
     }
     if (kind === "say" && toNew && !kept.length) return sendNewCoordinator(words);
@@ -536,7 +558,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (!r.ok) { setSays(r.says); return; }
     const row: SaidLine = { at: new Date().toISOString(), kind, text: words, to: coord.id };
     const next = [...readSaid(), row].slice(-60);
-    keepSaid(next); setSaid(readSaid()); setText("");
+    keepSaid(next); setSaid(readSaid()); sentText();
     stuck.current = true;
     setSays(kind === "answer" ? "Answered. The coordinator reads it on its next turn." : SAY_WHEN);
   };
@@ -552,7 +574,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
     const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: toChat.chat.id } as SaidLine].slice(-60);
-    keepSaid(next); setSaid(readSaid()); setText("");
+    keepSaid(next); setSaid(readSaid()); sentText();
     setSays(`Sent. The coordinator relays it to ${chatCode}.`);
   };
   React.useEffect(() => { if (toChat?.focus) typing.current?.focus(); }, [toChat?.focus]);
