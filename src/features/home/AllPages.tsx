@@ -29,6 +29,8 @@ function go(path: string) {
   leaveHome(() => { window.location.assign(path); });
 }
 
+/** Open one of the Builder's pages the way its key on Home does (What's new uses it to take J to a line's place). */
+export const openBuilderPage = (o: PageOpen) => openOf(o);
 function openOf(o: PageOpen) {
   if ("route" in o) return go(o.route);
   const sandboxUp = !!useSandbox.getState().view;

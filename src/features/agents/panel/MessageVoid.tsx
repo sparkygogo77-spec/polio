@@ -17,6 +17,7 @@ import { appLink, newCoordinatorPrompt } from "../queue/queue";
 import { ANSWER_URL } from "../Decisions";
 import { STATE_COLOUR, isOpen, whenOf, type Decision, type LanesFeed } from "../lanes";
 import { CircleHelp } from "lucide-react";
+import { discardPastePic, usePastePic } from "@/features/studio/pastepic/store";
 import { QG_TABS } from "../inbox/InboxShelf";
 import { closeInbox, pressShelf, useInbox } from "../inbox/store";
 import { openNaming } from "../naming/store";
@@ -90,6 +91,8 @@ export async function post(url: string, body: Record<string, unknown>, newer = f
 /* 📝 NOTES2 (J, 10 Dec: "my prompts are leaving and my notes ive sent"): what J is writing is one draft for the line,
    whichever coordinator sits there, so a new coordinator seat never hides it. A draft kept under the old seat moves over once. */
 const LINE_DRAFT = "void:line";
+/** 🖼 PASTEPIC: the picture open over the workspace, as one of the box's pictures. */
+const PASTEPIC_ID = "pastepic-open";
 const adopted = new Set<string>();
 function adoptSeatDraft(id: string | undefined) {
   if (!id || adopted.has(id) || typeof window === "undefined") return;
@@ -418,10 +421,16 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const fresh = clipPicks.filter((p) => p.ticked && !(p.id in pickLine));
     if (fresh.length) setPickLine((m) => ({ ...m, ...Object.fromEntries(fresh.map((p) => [p.id, caretRef.current])) }));
   }, [clipPicks]); // eslint-disable-line react-hooks/exhaustive-deps
-  const clipped = React.useMemo<(LinePic & { id: string })[]>(() => clipPicks.filter((p) => p.ticked && p.pic).map((p) => ({ ...p.pic!, name: titleOf(p), line: pickLine[p.id] ?? caretRef.current, id: p.id })), [clipPicks, pickLine]);
+  /* 🖼 PASTEPIC (J, 11 Dec: "when its open it should be added to the prompt"): the picture open over the workspace rides
+     with the message as a picked part does; its cross removes it from the workspace too. */
+  const openPic = usePastePic((s) => s.pic);
+  const clipped = React.useMemo<(LinePic & { id: string })[]>(() => [
+    ...clipPicks.filter((p) => p.ticked && p.pic).map((p) => ({ ...p.pic!, name: titleOf(p), line: pickLine[p.id] ?? caretRef.current, id: p.id })),
+    ...(openPic ? [{ ...openPic, line: 0, id: PASTEPIC_ID }] : []),
+  ], [clipPicks, pickLine, openPic]);
   const pictureCount = drop.length + clipped.length;
   /* 🖍️ PICKMARK 2: a pick is in the message from its click, so once sent or parked it has gone with it. */
-  const clearPictures = () => { setDrop([]); clearClip(); setPickLine({}); };
+  const clearPictures = () => { setDrop([]); clearClip(); setPickLine({}); discardPastePic(); };
   const textRef = React.useRef(text); textRef.current = text;
   /** Every change of the words: the pictures move with their lines. */
   const changeText = (raw: string, added: readonly LinePic[] = []) => {
@@ -458,7 +467,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const last = Math.max(0, boxRows.length - 1);
     return [
       ...drop.map((p, i) => ({ p: p as LinePic, line: Math.min(last, p.line ?? 0), key: `d${i}`, remove: () => setDrop((d) => d.filter((_, j) => j !== i)) })).filter((x) => typeof x.p.tag !== "number"),
-      ...clipped.map((p) => ({ p: p as LinePic, line: Math.min(last, p.line ?? 0), key: `c${p.id}`, remove: () => tickClip(p.id) })),
+      ...clipped.map((p) => ({ p: p as LinePic, line: Math.min(last, p.line ?? 0), key: `c${p.id}`, remove: () => (p.id === PASTEPIC_ID ? discardPastePic() : tickClip(p.id)) })),
     ];
   }, [drop, clipped, boxRows.length]);
   const gutter = React.useMemo(() => { const n = new Map<number, number>(); for (const x of boxPics) n.set(x.line, (n.get(x.line) ?? 0) + 1); const most = Math.max(0, ...n.values()); return most ? most * 25 + 4 : 0; }, [boxPics]);

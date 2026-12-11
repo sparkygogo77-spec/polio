@@ -11,6 +11,24 @@ import * as React from "react";
 import { AskCard, AskDone, AskJump, type AskItem, type DoneItem } from "@/features/agents/panel/TurnAsk";
 import { sampleAsks, sampleEvents, useLiveWork } from "@/features/agents/livework/live";
 import { undoSteps, STEPS } from "./open";
+import { discardPastePic, isOpen as pastePicOpen, openPastePic } from "@/features/studio/pastepic/store";
+
+/** 🖼 PASTEPIC: a made-up picture, opened over the workspace the way a pasted one is (only when none is open). */
+let demoPic = false;
+async function pastePicOn() {
+  if (pastePicOpen()) return;
+  const c = document.createElement("canvas");
+  c.width = 640; c.height = 400;
+  const g = c.getContext("2d")!;
+  const sky = g.createLinearGradient(0, 0, 0, 400);
+  sky.addColorStop(0, "#2a1b5a"); sky.addColorStop(1, "#e0734a");
+  g.fillStyle = sky; g.fillRect(0, 0, 640, 400);
+  g.fillStyle = "#ffd97a"; g.beginPath(); g.arc(470, 150, 54, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#14101f"; g.beginPath(); g.moveTo(0, 400); g.lineTo(0, 300); g.lineTo(170, 190); g.lineTo(320, 310); g.lineTo(450, 230); g.lineTo(640, 330); g.lineTo(640, 400); g.fill();
+  g.fillStyle = "#fff"; g.font = "700 22px sans-serif"; g.fillText("A made-up picture", 24, 44);
+  const blob = await new Promise<Blob | null>((ok) => c.toBlob((b) => ok(b), "image/png"));
+  if (blob && (await openPastePic(blob, "a made-up picture"))) demoPic = true;
+}
 
 export interface Demo {
   /** What the label says after "Demo · ". */
@@ -48,6 +66,11 @@ export const DEMOS: Record<string, Demo> = {
     label: "three made-up chats at work over your workspace",
     on: () => useLiveWork.setState({ demo: true, events: sampleEvents(), asks: sampleAsks(), readAt: Date.now() }),
     off: () => useLiveWork.setState({ demo: false, events: [], asks: [], readAt: 0 }),
+  },
+  pastepic: {
+    label: "a made-up picture, as one you paste opens over your workspace (Remove takes it away)",
+    on: () => pastePicOn(),
+    off: () => { if (demoPic) { demoPic = false; discardPastePic(); } },
   },
   columns: {
     label: "two made-up pieces side by side (the board has none to show)",
