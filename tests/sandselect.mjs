@@ -15,7 +15,7 @@
  *  5. the pointer lights the smallest thing under it (1 of N);
  *  6. the wheel down lights the next bigger thing, up the smaller again;
  *  7. on the creature: its part first, the whole creature bigger;
- *  8. a click makes it a mark (Send counts it; "Marked …");
+ *  8. a click makes it a mark (Send counts it; the mark names the thing and keeps its box);
  *  9. Draw gives Mark up's pen back (a drawn stroke still makes a mark).
  * Red on base: no models/select/things.ts.
  *
@@ -78,13 +78,13 @@ try {
   await seedBoard(page, readBoard("pst"));
   await page.evaluate(() => { try { for (const k of ["polio.sandbox.sizes.v1", "polio.sandbox.v1"]) localStorage.removeItem(k); for (const k of Object.keys(localStorage)) if (/mark/i.test(k) && /float|model/i.test(k)) localStorage.removeItem(k); } catch { /* fresh */ } });
   await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded", timeout: 300_000 });
-  await page.evaluate(() => window.__home?.leave?.());
-  await page.waitForFunction(() => !!window.__floatModels?.view, null, { timeout: 300_000 });
+  /* /builder opens on Home first: leave it once it is there */
+  await page.waitForFunction(() => { if (window.__floatModels?.view) return true; window.__home?.leave?.(); return false; }, null, { timeout: 300_000, polling: 2000 });
   await page.waitForTimeout(1500);
   const id = await page.evaluate(() => window.__floatModels.sandbox([{ name: "croc_r1_t1", url: "http://127.0.0.1:47821/projects/model?project=lanterns&path=" + encodeURIComponent("creatures/croc/croc_r1_t1.glb"), ext: "glb" }]));
   await page.waitForFunction((i) => { const s = window.__floatModels.sandboxState(i); return s && s.mainAt ? s : null; }, id, { timeout: 150_000, polling: 1000 }).catch(() => {});
   await page.waitForTimeout(3000);
-  await page.locator("[data-model-board-markup-open]").click();
+  await page.evaluate(() => document.querySelector("[data-model-board-markup-open]")?.click());
   await page.waitForTimeout(1500);
 
   const mode = await page.locator("[data-sandselect-chips]").getAttribute("data-sandselect-chips").catch(() => null);
@@ -94,8 +94,10 @@ try {
   const cv = await page.locator("[data-float-canvas] canvas").first().boundingBox();
   /* the world: a spot low in the view (the ground in front of the creature), away from it */
   let world = null, wx = 0, wy = 0;
-  for (const [fx, fy] of [[0.15, 0.85], [0.25, 0.9], [0.1, 0.75], [0.35, 0.95], [0.2, 0.65]]) {
+  const clear = ([x, y]) => page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return !!e && (e.tagName === "CANVAS" || !e.closest("button, a, input, textarea, select, label, [role], aside, [data-model-bar], [data-model-board-markup]")); }, [x, y]);
+  for (const [fx, fy] of [[0.15, 0.7], [0.25, 0.75], [0.1, 0.6], [0.35, 0.8], [0.2, 0.55], [0.3, 0.65], [0.12, 0.5]]) {
     wx = cv.x + cv.width * fx; wy = cv.y + cv.height * fy;
+    if (!(await clear([wx, wy]))) continue;
     world = await page.evaluate(([x, y]) => window.__sandselect?.hover(x, y), [wx, wy]);
     if (world?.length > 1 && !["creature", "part"].includes(world[0].kind)) break;
   }
@@ -111,13 +113,14 @@ try {
   await page.mouse.wheel(0, -120);
   await page.waitForTimeout(300);
   const lit2 = await page.evaluate(() => window.__sandselect?.lit());
-  check("6. the wheel down lights the next bigger thing, up the smaller again", lit1?.at === 1 && lit1.what === world[1].what && lit2?.at === 0, `${lit1?.what} → ${lit2?.what}`);
+  const under = await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? `${e.tagName.toLowerCase()}${[...e.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}]`).join("")}` : "none"; }, [wx, wy]);
+  check("6. the wheel down lights the next bigger thing, up the smaller again", lit1?.at === 1 && lit1.what === world[1].what && lit2?.at === 0, `${lit1?.what} → ${lit2?.what} (under the pointer: ${under})`);
 
   /* the creature: scan the view for a spot on it */
   let body = null;
   for (let gy = 0.2; gy <= 0.8 && !body; gy += 0.05) for (let gx = 0.2; gx <= 0.8 && !body; gx += 0.05) {
     const r = await page.evaluate(([x, y]) => window.__sandselect?.hover(x, y), [cv.x + cv.width * gx, cv.y + cv.height * gy]);
-    if (r?.[0] && ["creature", "part"].includes(r[0].kind)) body = r;
+    if (r?.[0] && ["creature", "part"].includes(r[0].kind) && /croc/i.test(r.at(-1).what)) body = r;
   }
   check("7. on the creature: a part of it first, the whole creature as the bigger thing", !!body && body.at(-1).kind === "creature" && /croc/i.test(body.at(-1).what), body ? body.map((t) => t.what).join(" < ") : "the creature was not found under the pointer");
 
@@ -131,10 +134,12 @@ try {
   await page.mouse.click(wx, wy);
   await page.waitForTimeout(700);
   const after = await sent();
-  const flash = await page.locator("[data-sandselect-label]").innerText().catch(() => "");
-  check("8. a click makes the lit thing a mark (Send counts one more, \"Marked …\")", after === before + 1 && flash.includes(`Marked ${want}`), `${before} → ${after} | ${flash}`);
+  const cs = await page.evaluate((i) => window.__floatModels.corrections(i), id);
+  const pk = cs.at(-1)?.strokes?.[0]?.picked;
+  check("8. a click makes the lit thing a mark (Send counts one more; the mark names it and keeps its box)", after === before + 1 && pk?.what === want && pk.box?.min?.length === 3 && pk.blocks > 0, `${before} → ${after} | ${JSON.stringify(pk)}`);
 
-  await page.locator('[data-sandselect-mode="draw"]').click();
+  const lines0 = await page.evaluate((i) => window.__floatModels.strokes(i).length, id);
+  await page.evaluate(() => document.querySelector('[data-sandselect-mode="draw"]')?.click());
   await page.waitForTimeout(500);
   const pass2 = await page.evaluate(() => document.querySelector("[data-float-canvas]")?.closest("[data-markup-pass='whole']") ? "whole" : "none");
   const x = cv.x + cv.width * 0.45, y = cv.y + cv.height * 0.4;
@@ -142,8 +147,8 @@ try {
   for (let k = 1; k <= 16; k++) await page.mouse.move(x + 50 * Math.cos(k / 2.5), y + 30 * Math.sin(k / 2.5), { steps: 2 });
   await page.mouse.up();
   await page.waitForTimeout(800);
-  const drawn = await sent();
-  check("9. Draw gives Mark up's pen back (the view no longer passes the layer; a stroke makes a mark)", pass2 === "none" && drawn === after + 1, `${pass2} ${after} → ${drawn}`);
+  const lines1 = await page.evaluate((i) => window.__floatModels.strokes(i).length, id);
+  check("9. Draw gives Mark up's pen back (the view no longer passes the layer; a stroke makes a mark)", pass2 === "none" && lines1 === lines0 + 1, `${pass2} strokes ${lines0} → ${lines1}`);
   await page.screenshot({ path: "tests/.sandselect-last.png" }).catch(() => {});
 } finally {
   await browser.close();

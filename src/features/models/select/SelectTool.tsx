@@ -62,7 +62,10 @@ function objectRungs(mesh: THREE.Object3D, body: { root: THREE.Object3D; name: s
     if (!top && out.length && vol < last * 1.08) continue;
     if (top && out.length && vol < last * 1.08) out.pop();
     last = vol;
-    const part = plainName(partName(o));
+    /* a part with no name of its own (only the creature's) is "a part of" it */
+    const own = partName(o);
+    const part = own === body.root.name || own === "unnamed part" ? "" : plainName(own);
+    if (!top && !part) continue;
     out.push(top
       ? { what: `the ${body.name}`, kind: "creature", size: `${Math.max(s.x, s.y, s.z).toFixed(1)} blocks big`, box, obj: o }
       : { what: `the ${part} of the ${body.name}`, kind: "part", size: `${Math.max(s.x, s.y, s.z).toFixed(1)} blocks`, box, obj: o, parts: [partName(o)] });
@@ -218,7 +221,15 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
     };
 
     let frame = 0, px = 0, py = 0, down: { x: number; y: number; t: number } | null = null, acc = 0;
-    const onCanvas = (e: Event) => e.target === canvas;
+    /* the view: the canvas, or anything over it in the model box that is not a control or a panel (word chips, pins) */
+    const CONTROL = "button, a, input, textarea, select, label, [role], aside, [data-model-bar], [data-model-board-markup], [data-behaviour-pane], [data-minimap], [data-markup-press]";
+    const onCanvas = (e: Event) => {
+      const t = e.target as Element | null;
+      if (t === canvas) return true;
+      if (!t || !el.contains(t) || t.closest(CONTROL)) return false;
+      const p = e as PointerEvent, r = canvas.getBoundingClientRect();
+      return p.clientX >= r.left && p.clientX <= r.right && p.clientY >= r.top && p.clientY <= r.bottom;
+    };
     const move = (e: PointerEvent) => {
       if (!onCanvas(e) || e.buttons) return;
       px = e.clientX; py = e.clientY;
@@ -285,12 +296,13 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
   return (
     <div data-sandselect-label={r ? r.kind : "flash"} aria-live="polite" className="pointer-events-none absolute rounded-md px-2 py-1 text-[11.5px] leading-tight"
       style={{ left: Math.min((lit?.x ?? box.left + box.width / 2) - box.left + 14, box.width - 230), top: Math.max(4, (lit?.y ?? box.top + 60) - box.top + 16), maxWidth: 220, zIndex: 6, background: "rgba(10,6,20,.88)", border: `1px solid #ffe14d88`, color: "#fff", fontFamily: "Inter, system-ui, sans-serif" }}>
+      {flash ? <b className="block" data-sandselect-flash="" style={{ color: "#ffe14d" }}>{flash}</b> : null}
       {r ? (
         <>
           <b className="block">{r.what}</b>
           <span className="text-white/65">{r.size} · {lit!.at + 1} of {lit!.rungs.length}{lit!.at < lit!.rungs.length - 1 ? " · scroll down: bigger" : ""}{lit!.at > 0 ? " · up: smaller" : ""}</span>
         </>
-      ) : <b>{flash}</b>}
+      ) : null}
     </div>
   );
 }
