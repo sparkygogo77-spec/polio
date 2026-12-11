@@ -19,29 +19,38 @@ const near = (a, b, e = 0.01) => Math.abs(a - b) <= e;
 
 /* 2. "Up" is where the camera looks, at three headings: a spot ahead of the camera lands straight above the middle. */
 for (const [name, tx, tz] of [["+z", 10, 40], ["-x", -30, 10], ["+x diagonal", 40, -40]]) {
-  const cam = { x: 10, z: 10, tx, tz }, v = V.viewOf(rect, cam, SIZE), d = Math.hypot(tx - 10, tz - 10);
+  const cam = { x: 10, z: 10, tx, tz }, v = V.viewOf(rect, cam, SIZE, 4), d = Math.hypot(tx - 10, tz - 10);
   const [sx, sy] = V.project(v, 10 + ((tx - 10) / d) * 20, 10 + ((tz - 10) / d) * 20), [mx, my] = V.project(v, 10, 10);
   check(`2. Looking ${name}: the spot ahead is straight up from the middle`, near(sx, SIZE / 2, 0.05) && sy < SIZE / 2 - 5 && near(mx, SIZE / 2) && near(my, SIZE / 2), `${sx.toFixed(2)},${sy.toFixed(2)}`);
 }
 { /* a spot to the camera's right lands on the right of the map (looking +z, right is -x) */
-  const v = V.viewOf(rect, { x: 0, z: 0, tx: 0, tz: 10 }, SIZE);
+  const v = V.viewOf(rect, { x: 0, z: 0, tx: 0, tz: 10 }, SIZE, 4);
   check("3. A spot on your right is on the map's right", V.project(v, -10, 0)[0] > SIZE / 2 && V.project(v, 10, 0)[0] < SIZE / 2);
-  const v2 = V.viewOf(rect, { x: 0, z: 0, tx: 0, tz: -10 }, SIZE);
+  const v2 = V.viewOf(rect, { x: 0, z: 0, tx: 0, tz: -10 }, SIZE, 4);
   check("4. Looking -z (the old map): +x is on the right, -z is up", V.project(v2, 10, 0)[0] > SIZE / 2 && V.project(v2, 0, -10)[1] < SIZE / 2);
   const m = V.matrixOf(v).match(/matrix\(([^)]*)\) translate\(([^)]*)\)/), n = m[1].split(" ").map(Number), o = m[2].split(" ").map(Number);
   const wx = 12, wz = -5, dx = wx + o[0], dz = wz + o[1];
   check("5. The SVG matrix agrees with project()", near(n[0] * dx + n[2] * dz + n[4], V.project(v, wx, wz)[0], 1e-6) && near(n[1] * dx + n[3] * dz + n[5], V.project(v, wx, wz)[1], 1e-6));
 }
 
-/* 6. The world's 4 corners are inside the map at every heading, camera anywhere in the world. */
+/* 6. 🧩 CPANELLEFT (J, 8 Dec: "make the map fil the whole box"): the box's 4 corners always land on the world, at every heading,
+   camera anywhere in the world and every zoom; and you are on the map (in the middle unless the map stopped at the edge). */
 {
-  let ok = true, worst = 0;
-  for (const cam of [{ x: 16, z: 16 }, { x: -60, z: 90 }, { x: 90, z: -60 }])
+  let ok = true, onMap = true, mid = true, worst = Infinity;
+  const back = (v, sx, sy) => { const s = Math.sin(v.heading), c = Math.cos(v.heading), r = (sx - SIZE / 2) / v.k, a = (SIZE / 2 - sy) / v.k; return [v.x - c * r + s * a, v.z + s * r + c * a]; };
+  for (const z of [1, 2, 4]) for (const cam of [{ x: 16, z: 16 }, { x: -60, z: 90 }, { x: 90, z: -60 }, { x: 30, z: 0 }])
     for (let a = 0; a < 360; a += 15) {
-      const h = (a * Math.PI) / 180, v = V.viewOf(rect, { ...cam, tx: cam.x + Math.sin(h), tz: cam.z + Math.cos(h) }, SIZE);
-      for (const [x, z] of V.corners(rect)) { const [sx, sy] = V.project(v, x, z); worst = Math.max(worst, Math.abs(sx - SIZE / 2), Math.abs(sy - SIZE / 2)); if (sx < 0 || sy < 0 || sx > SIZE || sy > SIZE) ok = false; }
+      const h = (a * Math.PI) / 180, v = V.viewOf(rect, { ...cam, tx: cam.x + Math.sin(h), tz: cam.z + Math.cos(h) }, SIZE, z);
+      for (const [sx, sy] of [[0, 0], [SIZE, 0], [0, SIZE], [SIZE, SIZE]]) {
+        const [wx, wz] = back(v, sx, sy), m = Math.min(wx - rect.x0, rect.x1 - wx, wz - rect.z0, rect.z1 - wz);
+        worst = Math.min(worst, m); if (m < -1e-6) ok = false;
+      }
+      const [yx, yy] = V.project(v, cam.x, cam.z);
+      if (yx < 0 || yy < 0 || yx > SIZE || yy > SIZE) onMap = false;
+      if (z === 4 && cam.x === 30 && !(near(yx, SIZE / 2) && near(yy, SIZE / 2))) mid = false;
     }
-  check("6. All 4 corners of the world are inside the map at 24 headings and 3 camera spots", ok, `farthest ${worst.toFixed(1)} of ${SIZE / 2}`);
+  check("6. The world fills the whole box: its 4 corners are on the ground at 24 headings, 4 camera spots, 3 zooms", ok, `closest to the edge ${worst.toFixed(2)} m`);
+  check("6b. You are in the middle of the map when away from the world's edge", mid);
   const vz = V.viewOf(rect, { x: 16, z: 16, tx: 16, tz: 30 }, SIZE, 2);
   check("7. A zoom step in magnifies (never the default)", near(vz.k, V.viewOf(rect, { x: 16, z: 16, tx: 16, tz: 30 }, SIZE).k * 2, 1e-9));
 }
@@ -84,6 +93,6 @@ for (const [name, tx, tz] of [["+z", 10, 40], ["-x", -30, 10], ["+x diagonal", 4
   check("16. The icon is a silhouette cut from the model's picture (cached once per file)", /poseTile/.test(ic) && /new Map/.test(ic) && /alpha|\[o \+ 3\]/.test(ic));
   check("17. The map draws the blocks under the dominance colours (blocks image first, then the ruler patches at see-through)", /data-minimap-blocks[^]{0,400}data-minimap-ground/.test(code) && /opacity=\{0\.[1-5]\d*\}/.test(code));
   check("18. The map turns each frame with the camera (matrixOf on the world group)", /matrixOf\(v\)/.test(code) && /requestAnimationFrame/.test(code));
-  check("19. The map's outer box is untouched: same width, same corner style prop", /width: saved\.open \? SIZE \+ 12/.test(code) && /const SIZE = 156/.test(code));
+  check("19. The map's outer box is untouched: same width, same corner style prop", /width: saved\.open \? (?:SIZE|px) \+ 12/.test(code) && /const SIZE = 156/.test(code));
 }
 done();
