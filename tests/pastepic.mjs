@@ -7,7 +7,7 @@
  *
  *   1. a paste in the workspace opens the picture over it, dark behind, on the same page; the C-Panel keeps its own
  *      pixels (nothing of the picture's layer over it), and every part of the layer has its own pixels;
- *   2. it is editable: a drawn line and a crop are each a new step; Undo goes back;
+ *   2. it is editable: the pen is up at once, a drawn line is a mark on it, Undo takes it back (🖼 PASTEPIC3: no Crop);
  *   3. while open it is in the prompt: the message box shows it and Send carries it;
  *   4. Ask Gemini sends the picture in view with the words (the Helper's Nano door, a stand-in here) and the answer
  *      comes back as the next step;
@@ -54,7 +54,7 @@ const state = () => page.evaluate(() => {
   const el = document.querySelector("[data-pastepic]");
   if (!el) return null;
   const r = el.getBoundingClientRect(), img = document.querySelector("[data-pastepic-img]"), ir = img.getBoundingClientRect();
-  return { steps: Number(el.getAttribute("data-pastepic-steps")), at: Number(el.getAttribute("data-pastepic-at")), box: { x: r.x, y: r.y, w: r.width, h: r.height }, img: { w: ir.width, h: ir.height, nw: img.naturalWidth, nh: img.naturalHeight }, bg: getComputedStyle(el).backgroundColor, inPrompt: document.querySelector("[data-pastepic-in-prompt]")?.getAttribute("data-pastepic-in-prompt") };
+  return { marks: Number(el.getAttribute("data-pastepic-marks")), steps: Number(el.getAttribute("data-pastepic-steps")), at: Number(el.getAttribute("data-pastepic-at")), box: { x: r.x, y: r.y, w: r.width, h: r.height }, img: { w: ir.width, h: ir.height, nw: img.naturalWidth, nh: img.naturalHeight }, bg: getComputedStyle(el).backgroundColor, inPrompt: document.querySelector("[data-pastepic-in-prompt]")?.getAttribute("data-pastepic-in-prompt") };
 });
 const boxOf = (sel) => page.evaluate((sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r && r.width > 0 ? { x: r.x, y: r.y, w: r.width, h: r.height } : null; }, sel);
 const openBox = async () => {
@@ -90,23 +90,16 @@ try {
   await page.waitForFunction(() => document.querySelector("[data-pastepic-in-prompt]")?.getAttribute("data-pastepic-in-prompt") === "1", null, { timeout: 8000 }).catch(() => {});
   check("3. while open it is in the prompt: the message box shows it", (await page.locator(`${L}[data-void-line-pics] [data-void-picture]`).count()) === 1, String(await page.locator(`${L}[data-void-picture]`).count()));
 
-  /* ---- 2 */
+  /* ---- 2 (🖼 PASTEPIC3: the pen is up at once; a drawn line is a mark on the picture, Undo takes it back) */
   const pic = await boxOf("[data-pastepic-picture]");
-  await page.locator("[data-pastepic-tool='draw']").click();
   await page.mouse.move(pic.x + 40, pic.y + 40); await page.mouse.down(); await page.mouse.move(pic.x + 200, pic.y + 120, { steps: 6 }); await page.mouse.up();
-  await page.waitForFunction(() => document.querySelector("[data-pastepic]")?.getAttribute("data-pastepic-steps") === "2", null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelector("[data-pastepic]")?.getAttribute("data-pastepic-marks") === "1", null, { timeout: 8000 }).catch(() => {});
   s = await state();
-  check("2. a drawn line is a new step, the picture still whole", s?.steps === 2 && s.at === 1 && s.img.nw === 800, JSON.stringify(s));
-  await page.locator("[data-pastepic-tool='crop']").click();
-  const pic2 = await boxOf("[data-pastepic-picture]");
-  await page.mouse.move(pic2.x + pic2.w * 0.25, pic2.y + pic2.h * 0.25); await page.mouse.down(); await page.mouse.move(pic2.x + pic2.w * 0.75, pic2.y + pic2.h * 0.75, { steps: 6 }); await page.mouse.up();
-  await page.waitForFunction(() => document.querySelector("[data-pastepic]")?.getAttribute("data-pastepic-steps") === "3", null, { timeout: 8000 }).catch(() => {});
-  s = await state();
-  check("2. a crop keeps the dragged part (half of it each way)", s?.steps === 3 && Math.abs(s.img.nw - 400) <= 6 && Math.abs(s.img.nh - 200) <= 6, JSON.stringify(s?.img));
+  check("2. a drawn line (no button first) is a mark on the picture, the picture still whole", s?.marks === 1 && s.steps === 1 && s.img.nw === 800, JSON.stringify(s));
   await page.locator("[data-pastepic-undo]").click();
   await page.waitForTimeout(400);
   s = await state();
-  check("2. Undo shows the picture as it was", s?.at === 1 && s.img.nw === 800, JSON.stringify(s));
+  check("2. Undo takes the line back", s?.marks === 0 && s.at === 0 && s.img.nw === 800, JSON.stringify(s));
 
   /* ---- 4 */
   await page.locator("[data-pastepic-words]").fill("make the red part blue");
