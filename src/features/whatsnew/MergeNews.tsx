@@ -30,7 +30,7 @@ import { onScreen } from "./registry";
 import { autoAllowed } from "./store";
 import { MERGES, ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, type MergeEntry, type Removed, type Show } from "./merges";
 import { drawn, runPath, tipSpot } from "./show";
-import { STEPS, followIn, runSteps, undoSteps, until, walkingIn } from "./open";
+import { STEPS, followIn, homeFor, isHomeLine, placeReached, resetReached, runSteps, undoSteps, until, walkingIn } from "./open";
 import { DEMOS } from "./demos";
 
 export const MERGE_NEWS_EVENT = "studio:whats-new";
@@ -89,7 +89,9 @@ function spotOf(it: Item): { el: Element; box: Box } | null {
 
 /** Whether pressing the line has somewhere to take you. */
 /* 💬 QHUB7: every line with a part to show can be pressed; with no steps, the press follows its `in` words. */
-const canGo = (it: Item) => !!((it.kind === "added" ? it.where : it.removed?.near) && (it.open?.length || it.path?.length || it.demo || it.in || it.kind === "added"));
+const canGo = (it: Item) => !!((it.kind === "added" ? it.where : it.removed?.near) && (it.open?.length || it.path?.length || it.demo || it.in || it.kind === "added")) || canOpen(it);
+/* 🖼 PASTEPIC (J, 11 Dec: "take me to every example"): a line with no part to outline still opens the place its words name. */
+const canOpen = (it: Item) => it.kind === "added" && !it.where && !!(it.in || it.open?.length);
 
 /** The one line a hovered item says when its part is not on screen. `missed`: a press found nothing to show. */
 function whereWords(it: Item, going: boolean, missed: boolean): string {
@@ -130,10 +132,14 @@ export function MergeNews() {
   /* Hover (or keyboard focus) on a card line: its part outlined, the rest dimmed, a small tip beside it. */
   const [focus, setFocus] = React.useState<string | null>(null);
   const [going, setGoing] = React.useState<string | null>(null);
-  const [spot, setSpot] = React.useState<{ key: string; box: Box } | null>(null);
+  const [spot, setSpot] = React.useState<{ key: string; box: Box; near?: boolean } | null>(null);
   /* ✨ NEWSGO: the made-up example showing (its name in `DEMOS`), and lines whose press found nothing at all. */
   const [demo, setDemo] = React.useState<string | null>(null);
   const [missed, setMissed] = React.useState<string[]>([]);
+  /* 🖼 PASTEPIC: lines with no part to outline whose place a press opened. */
+  const [opened, setOpened] = React.useState<string[]>([]);
+  /* 🖼 PASTEPIC: a line whose own part is not on this PC ends at the nearest place it lives (how far its press got). */
+  const nearEl = React.useRef(new Map<string, Element>());
   /* After a press the card's lines shift under a still pointer; the pressed line keeps the focus until the pointer really moves. */
   const stick = React.useRef(false);
   const demoOff = React.useCallback(() => {
@@ -194,14 +200,17 @@ export function MergeNews() {
     if (!it) { setSpot(null); return; }
     let scrolled = false;
     const look = () => {
-      const s = spotOf(it);
+      const own = spotOf(it);
+      const nearAt = own ? null : nearEl.current.get(it.key) ?? null;
+      const nr = nearAt?.isConnected ? nearAt.getBoundingClientRect() : null;
+      const s = own ?? (nearAt && nr && nr.width >= 1 && nr.height >= 1 ? { el: nearAt, box: { left: nr.left, top: nr.top, width: nr.width, height: nr.height } } : null);
       if (!s) { setSpot(null); return; }
       if (!scrolled) {
         scrolled = true;
         if (!inView(s.box)) { try { s.el.scrollIntoView({ block: "center", inline: "nearest", behavior: reduced ? "auto" : "smooth" }); } catch { /* old browser */ } }
       }
       const b = s.box;
-      setSpot((was) => (was && was.key === it.key && JSON.stringify(was.box) === JSON.stringify(b) ? was : { key: it.key, box: b }));
+      setSpot((was) => (was && was.key === it.key && !!was.near === !own && JSON.stringify(was.box) === JSON.stringify(b) ? was : { key: it.key, box: b, near: !own }));
     };
     look();
     const t = window.setInterval(look, 120);
@@ -215,11 +224,22 @@ export function MergeNews() {
     setFocus(it.key);
     stick.current = true;
     const target = it.kind === "added" ? it.where : it.removed?.near;
-    if (!target || !canGo(it) || going) return;
+    if (!canGo(it) || going) return;
     setGoing(it.key);
     setMissed((m) => m.filter((k) => k !== it.key));
+    setOpened((m) => m.filter((k) => k !== it.key));
     try {
       if (demo && demo !== it.demo) demoOff();
+      resetReached();
+      nearEl.current.delete(it.key);
+      /* 🖼 PASTEPIC: Home up for a Home line, away for every other (its veil hides the board and the models). */
+      if (isHomeLine(it) || !target || !drawn(target)) await homeFor(it);
+      if (!target) {
+        let did = it.open?.length ? await runSteps(it.open) : false;
+        if (it.in) did = (await followIn(it.in, undefined)) || did;
+        if (did) setOpened((m) => [...m, it.key]); else setMissed((m) => [...m, it.key]);
+        return;
+      }
       let ok = !!drawn(target);
       /* 💬 QHUB7: a first step that is a button not on screen (🕷 Creatures before Play is open) would only wait; the
          line's own words go first then, and the steps run after them. */
@@ -235,7 +255,11 @@ export function MergeNews() {
         if (it.open?.length) await runSteps(it.open, { demo: true });
         ok = !!(await until(target, 3000));
       }
-      if (!ok) setMissed((m) => [...m, it.key]);
+      if (!ok) {
+        const place = placeReached();
+        if (place && !place.closest("[data-merge-news]")) nearEl.current.set(it.key, place);
+        setMissed((m) => [...m, it.key]);
+      }
     } finally { setGoing(null); }
   }, [going, demo, demoOff]);
 
@@ -244,7 +268,7 @@ export function MergeNews() {
     writeSeen(run.list);
     demoOff();
     undoSteps();
-    setMissed([]);
+    setMissed([]); setOpened([]); nearEl.current.clear();
     setLeaving(true);
     setFocus(null);
     window.setTimeout(() => { setRun(null); setLeaving(false); }, reduced ? 0 : FADE_MS);
@@ -284,7 +308,7 @@ export function MergeNews() {
   });
   const whereLine = (it: Item) =>
     focus === it.key && (!spot || spot.key !== it.key) ? (
-      <span data-merge-news-where={it.key} className="block text-fine" style={{ color: VOID.muted }}>{whereWords(it, going === it.key, missed.includes(it.key))}</span>
+      <span data-merge-news-where={it.key} data-merge-news-opened={opened.includes(it.key) ? "1" : undefined} className="block text-fine" style={{ color: VOID.muted }}>{opened.includes(it.key) && going !== it.key ? `Opened: ${it.in ?? "its place"}. This one has no single part to outline` : whereWords(it, going === it.key, missed.includes(it.key))}</span>
     ) : null;
   const tip = spot && focused && spot.key === focused.key && typeof window !== "undefined"
     ? tipSpot(spot.box, TIP_W, TIP_H, window.innerWidth, window.innerHeight)
@@ -302,10 +326,11 @@ export function MergeNews() {
       <style>{CSS}</style>
       {spot && focused ? (
         <div
-          data-merge-news-spot={spot.key}
+          data-merge-news-spot={spot.near ? undefined : spot.key}
+          data-merge-news-near={spot.near ? spot.key : undefined}
           aria-hidden
           className="pointer-events-none fixed z-[96] rounded-md"
-          style={{ left: spot.box.left - 4, top: spot.box.top - 4, width: spot.box.width + 8, height: spot.box.height + 8, outline: "3px solid var(--accent)", boxShadow: "0 0 0 9999px rgba(0,0,0,0.55)", transition: reduced ? undefined : "left 120ms, top 120ms, width 120ms, height 120ms" }}
+          style={{ left: spot.box.left - 4, top: spot.box.top - 4, width: spot.box.width + 8, height: spot.box.height + 8, outline: spot.near ? "3px dashed var(--accent)" : "3px solid var(--accent)", boxShadow: "0 0 0 9999px rgba(0,0,0,0.55)", transition: reduced ? undefined : "left 120ms, top 120ms, width 120ms, height 120ms" }}
         />
       ) : null}
       {tip && focused ? (
@@ -315,7 +340,7 @@ export function MergeNews() {
           className="pointer-events-none fixed z-[98] rounded-md border p-2 text-small"
           style={{ left: tip.left, top: tip.top, width: TIP_W, background: VOID.face, borderColor: "var(--accent)", color: VOID.text, boxShadow: VOID.drop }}
         >
-          {focused.explain ?? focused.words}
+          {spot?.near ? <><b data-merge-news-near-words="" style={{ color: "var(--accent)" }}>Nearest place on this PC.</b> None to show right now{focused.in ? `: it shows in ${focused.in}` : ""}.</> : focused.explain ?? focused.words}
         </div>
       ) : null}
       {shown?.View ? (

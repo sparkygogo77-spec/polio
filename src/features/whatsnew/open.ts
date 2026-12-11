@@ -12,6 +12,10 @@
 import { besideFloating, focusFloating, removeFloating, setColumns, useFloatModels, viewModel, type Column } from "@/features/models/float/store";
 import { useBuilds } from "@/features/builds/store";
 import { useStudio } from "@/features/studio/board/store";
+import { leaveHome, openHome, useHome } from "@/features/home/store";
+import { isWorkspacePath } from "@/core/shell/workspacePages";
+import { PAGE_GROUPS, type BuilderPage } from "@/features/home/pages";
+import { openBuilderPage } from "@/features/home/AllPages";
 import { drawn } from "./show";
 
 const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
@@ -36,6 +40,35 @@ async function ensure(shown: string, press: string, ms = 3000): Promise<boolean>
 }
 
 const PANEL = "[data-agents-left]";
+
+/*
+ * 🖼 PASTEPIC (J, 11 Dec: "take me to every example"): how far a press got. Each step that opened something leaves the
+ * place it opened here, so a line whose own part is not on this PC right now (no question waiting, no chat running)
+ * still ends at the nearest place it lives, outlined and said plainly, instead of nowhere.
+ */
+let reached: Element[] = [];
+export const resetReached = () => { reached = []; };
+/** A place by its selectors, the closest first (the first one drawn is the place). */
+const reach = (sel: readonly string[] | Element | null | undefined) => {
+  const el = Array.isArray(sel) ? (sel as readonly string[]).map((s) => drawn(s)).find(Boolean) : (sel as Element | null | undefined);
+  if (el) reached.push(el);
+};
+/** The deepest place the last press opened that is still drawn. */
+export function placeReached(): Element | null {
+  for (let i = reached.length - 1; i >= 0; i--) {
+    const el = reached[i]!;
+    if (el.isConnected && drawn("*", { querySelector: () => el })) return el;
+  }
+  return GROUND.map((s) => drawn(s)).find(Boolean) ?? null;
+}
+/** Where each known step ends. */
+const STEP_PLACE: Record<string, readonly string[]> = {
+  agents: [PANEL], terminal: [`${PANEL} [data-void-input]`, PANEL], settings: [`${PANEL} [data-settings-page]`, "[data-panel-slot='settings']", PANEL],
+  round: ["[data-swap-in-stage]", "[data-pictures-round]", PANEL], columns: ["[data-split-col]"], model: ["[data-model-stage]", "[data-float-model]"],
+  play: ["[data-playtest-menu]", "[data-model-stage]", "[data-float-model]"], home: ["[data-home-layer]"], questions: [PANEL],
+};
+/** With nothing opened at all: the Builder's own ground (Home when it is up, else the workspace). */
+const GROUND = ["[data-home-layer]", "[data-workspace-page]", "[data-studio-pane]", "main"];
 
 /** What to put back when the card clears (columns opened only to show a line). */
 let undo: (() => void) | null = null;
@@ -78,7 +111,51 @@ function openColumns(demo: boolean): boolean {
   return true;
 }
 
+/**
+ * 🖼 PASTEPIC (J, 11 Dec 2026: "whats new needs to actually take me to every example its not for most"). Home is a
+ * layer over the Builder that veils the board and every model view: a line about Home needs Home up, and every other
+ * line needs it put away, or its part is hidden under Home and the press finds nothing.
+ */
+export const isHomeLine = (it: { in?: string; open?: readonly string[] }) => !!it.open?.includes("home") || /^\s*home\b/i.test(it.in ?? "");
+/** Home up for a Home line, away for any other; true when something changed. */
+export async function homeFor(it: { in?: string; open?: readonly string[] }): Promise<boolean> {
+  const want = isHomeLine(it), open = useHome.getState().open;
+  if (want === open) return false;
+  if (want) openHome(); else leaveHome();
+  await wait(250);
+  return true;
+}
+/**
+ * The pages a line's words can name: every page Home lists (`home/pages.ts`), by its name there or a few other words
+ * for it, opened the way its key on Home opens it. A page that is its own address (a page load) is left out: the card
+ * would not survive the trip.
+ */
+const PAGE_WORDS: Record<string, string> = {
+  research: "research", "research library": "research", "research page": "research", lanterns: "mod", "lanterns page": "mod", "lantern ring": "mod",
+  animations: "animmap", "animations page": "animmap", studio: "live-studio", "usage page": "usage", "graphs page": "graphs", "draw pad": "draw", "drawing pad": "draw",
+};
+/** The mod's own pages show inside Home. */
+const IN_HOME = new Set(["mod", "sandbox", "animmap", "modfeed", "modquestions", "console", "tray"]);
+export function inPage(part: string): BuilderPage | null {
+  const all = PAGE_GROUPS.flatMap((g) => g.pages);
+  for (const n of inNames(part)) {
+    const p = all.find((x) => x.id === PAGE_WORDS[n] || bare(x.name) === n);
+    /* Not the board (it would put a model in view away) and not Mark up (it freezes the page under the card). */
+    if (p && p.id !== "board" && p.id !== "markup" && (!("route" in p.open) || isWorkspacePath(p.open.route))) return p;
+  }
+  return null;
+}
+async function openInPage(p: BuilderPage): Promise<void> {
+  openBuilderPage(p.open);
+  await wait(400);
+  /* Asked for with Home away: the mod's pages need Home up to show. */
+  if ("view" in p.open && IN_HOME.has(p.open.view) && !useHome.getState().open && !drawn("[data-hub-mod], [data-sandbox], [data-interface-page]")) { openHome(); await wait(300); }
+  reach(["[data-hub-mod]", "[data-workspace-page]", "[data-home-layer]"]);
+}
+
 export const STEPS: Record<string, (o: { demo: boolean }) => Promise<boolean>> = {
+  /** 🖼 PASTEPIC: Home, the layer over the Builder. */
+  home: async () => { if (!useHome.getState().open) openHome(); return !!(await until("[data-home-layer]")); },
   /** The coordinator panel (the C-Panel), on the left of the board. */
   agents: () => ensure(PANEL, "[data-agents-button]"),
   /** Its terminal: the coordinator's conversation, where questions sit. */
@@ -118,11 +195,12 @@ export function inNames(part: string): string[] {
 export function inStep(part: string): string | null {
   const s = bare(part).replace(/^(?:then |or |press |open )+/, "");
   if (/^esc(ape)?$/.test(s)) return "esc";
+  if (/^home$/.test(s)) return "home";
   if (/settings/.test(s)) return "settings";
   if (/^play$/.test(s)) return "play";
   if (/^(any |a |the )?(model|take)s?( in view| on the board)?$|take in view|model in view|model take in view|moon take|take'?s? in the model view/.test(s)) return "model";
   if (/^questions?$|questions?( &| and) guides|questions button|question'?s? page/.test(s)) return "questions";
-  if (/picture round(?!'?s? open)|(question|round)( or round)? (opened|shown) big/.test(s)) return "round";
+  if (/picture round(?!'?s? open)|(question|round)( or round)? (opened|shown) big|^(a |the )?round\b/.test(s)) return "round";
   if (/coordinator'?s? (box|chat|typing|messages|column)|terminal|typing (line|box)|chat line/.test(s)) return "terminal";
   if (/c-?panel|coordinator panel|^agents$|coordinator/.test(s)) return "agents";
   return null;
@@ -150,8 +228,22 @@ function pressableNamed(names: readonly string[]): HTMLElement | null {
 }
 
 /** Follow J's `in` words until `target` is drawn; true when it is. */
-export async function followIn(line: string, target: string): Promise<boolean> {
-  if (drawn(target)) return true;
+export async function followIn(line: string, target: string | undefined): Promise<boolean> {
+  if (target && drawn(target)) return true;
+  /* A line with no part to outline still opens the place its words name: true when the walk pressed something. */
+  if (!target) {
+    let did = false;
+    for (const part of inParts(line)) {
+      const step = inStep(part), page = inPage(part);
+      if (step === "esc") continue;
+      if (page && !step) { await openInPage(page); did = true; continue; }
+      if (step === "questions") { await STEPS.agents!({ demo: false }); const q = await until('[data-head-open="questions"]', 1500); if (q && q.getAttribute("aria-pressed") !== "true") { (q as HTMLElement).click(); await wait(300); } did = did || !!q; continue; }
+      if (step) { did = (await STEPS[step]!({ demo: false })) || did; continue; }
+      const el = pressableNamed(inNames(part));
+      if (el) { el.click(); did = true; await wait(350); }
+    }
+    return did;
+  }
   /* A part of the model view needs a model in view first, whether or not the words say so ("Builder → 1st"). */
   if (/\[data-model-/.test(target)) await openModel();
   for (const part of inParts(line)) {
@@ -168,15 +260,19 @@ export async function followIn(line: string, target: string): Promise<boolean> {
       await STEPS.agents!({ demo: false });
       const el = await until('[data-head-open="questions"]', 1500);
       if (el && el.getAttribute("aria-pressed") !== "true") { (el as HTMLElement).click(); await wait(300); }
+    } else if (!step && inPage(part)) {
+      await openInPage(inPage(part)!);
     } else if (step) {
       await STEPS[step]!({ demo: false });
+      reach(STEP_PLACE[step]);
     } else {
       /* What the last press opened may still be loading (the creature sandbox): look for up to two seconds. */
       const names = inNames(part), end = Date.now() + 2000;
       let el = pressableNamed(names);
       while (!el && names.length && Date.now() < end && !drawn(target)) { await wait(150); el = pressableNamed(names); }
-      if (el) { el.click(); await wait(350); }
+      if (el) { el.click(); await wait(350); reach(el); }
     }
+    if (step === "questions") reach(STEP_PLACE.questions);
     if (drawn(target)) return true;
   }
   return !!(await until(target, 4000));
@@ -186,11 +282,12 @@ export async function followIn(line: string, target: string): Promise<boolean> {
 export async function runSteps(steps: readonly string[], o: { demo: boolean } = { demo: false }): Promise<boolean> {
   for (const s of steps) {
     const step = STEPS[s];
-    if (step) { if (!(await step(o))) return false; continue; }
+    if (step) { const ok = await step(o); reach(STEP_PLACE[s]); if (!ok) return false; continue; }
     const el = await until(s);
     if (!el) return false;
     (el as HTMLElement).click?.();
     await wait(250);
+    reach(el);
   }
   return true;
 }

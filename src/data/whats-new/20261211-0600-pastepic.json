@@ -1,0 +1,40 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T06:00:00Z",
+  "added": [
+    {
+      "words": "Paste a picture in the workspace (Ctrl+V) and it opens over it, dark behind, on the same page: draw on it, crop it, undo, and every change is a step under it",
+      "where": "[data-pastepic-picture]",
+      "in": "Builder workspace, paste a picture",
+      "open": [],
+      "demo": "pastepic",
+      "explain": "The picture you pasted, over your workspace. The C-Panel stays free beside it, so you can still type and send."
+    },
+    {
+      "words": "Ask Gemini about the open picture: type what to change under it (or leave it empty to use your message box's words); its answer comes back as the next step, on your own Gemini plan",
+      "where": "[data-pastepic-gemini]",
+      "in": "Builder workspace, paste a picture",
+      "open": [],
+      "demo": "pastepic"
+    },
+    {
+      "words": "While a pasted picture is open it is in your prompt: the message box shows it and Send carries it. Remove takes it off the workspace, out of the prompt, and discards it",
+      "where": "[data-pastepic-head]",
+      "in": "Builder workspace, paste a picture",
+      "open": [],
+      "demo": "pastepic"
+    },
+    {
+      "words": "What's new opens Home for a line about Home and puts Home away for every other line, opens Research and other pages as a tab, and a line with no single part to outline still opens its place",
+      "where": "[data-merge-news-card]",
+      "in": "this card",
+      "open": []
+    }
+  ],
+  "removed": [
+    {
+      "words": "A pasted picture dropping straight onto the screen at the pointer (it opens over the workspace first; Place on screen puts it there)",
+      "gone": true
+    }
+  ]
+}

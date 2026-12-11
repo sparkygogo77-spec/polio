@@ -24,6 +24,7 @@ import { CropPicker } from "@/features/studio/CropPicker";
 import { elementMap } from "@/features/markup/register";
 import { postPress } from "@/features/markup/MarkupLayer";
 import { markSent, useMarkup } from "@/features/markup/store";
+import { isOpen as pastePicOpen, openPastePic } from "@/features/studio/pastepic/store";
 import { composeLook, layerRows, OWN, rowsWithPictures, rowWords } from "./compose";
 import { addPicture, boardName, keepLayers, loadBoard, removeLayer, restack, select, toggleShown, updateLayer, usePasteup, type Layer } from "./store";
 
@@ -83,7 +84,13 @@ export function PasteLayer() {
       if (!files.length) return;
       const at = { ...pointer.current };
       if (notHere(at.x, at.y)) return;
-      window.setTimeout(() => { if (!e.defaultPrevented) take(files, at); }, 0);
+      window.setTimeout(() => {
+        if (e.defaultPrevented) return;
+        /* 🖼 PASTEPIC (J, 11 Dec): a paste in the workspace opens the picture over it, dark behind, editable and in the
+           prompt. With Mark up open it is still placed at the pointer (✏ MARKPROMPT). */
+        if (!useMarkup.getState().on || pastePicOpen()) { void openPastePic(files[0]!, "pasted", at).then((ok) => { if (!ok) setSaid("Not pasted: not a picture this browser can read."); }); return; }
+        take(files, at);
+      }, 0);
     };
     const over = (e: DragEvent) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes("Files")) e.preventDefault(); };
     /* A picture dropped on the board is still a picture part of the page (the board takes it first); with Alt held, or
@@ -98,7 +105,7 @@ export function PasteLayer() {
     };
     const key = (e: KeyboardEvent) => {
       const id = usePasteup.getState().selected;
-      if (!id || typing(e.target) || useMarkup.getState().on) return;
+      if (!id || typing(e.target) || useMarkup.getState().on || pastePicOpen()) return;
       if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); e.stopPropagation(); removeLayer(id); setCropping(null); }
       else if (e.key === "Escape") { select(null); setCropping(null); }
     };
