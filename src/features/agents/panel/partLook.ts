@@ -94,3 +94,17 @@ export function usePartLook(name: string): React.CSSProperties {
   const l = usePart((s) => s[name]);
   return React.useMemo(() => lookStyle(l), [l]);
 }
+
+/** 🔤 PANELFONT round 2: every look by name (the "el:" ones become one stylesheet, `fontboard/anyPart.ts`). */
+export function useAllPartLooks(): Record<string, PartLook> {
+  React.useEffect(load, []);
+  return usePart((s) => s);
+}
+/** 🔤 PANELFONT round 2 (J, 11 Dec: "reset the font"): every part's words back to their own look at once. */
+export function resetAllLooks(): number {
+  load();
+  const n = Object.keys(usePart.getState()).length;
+  usePart.setState({}, true);
+  try { window.localStorage.setItem(KEY, "{}"); } catch { /* shown, not kept */ }
+  return n;
+}

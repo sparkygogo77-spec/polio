@@ -8,13 +8,41 @@
  * 🔤 PANELFONT (J, 10 Dec 19:46: "this menu here should be within the right click menu"): it is the right-click menu
  * now (`fontboard/LookMenu.tsx`), opened at the right-click beside the part. The bar that confirms board looks lives
  * here too.
+ * 🔤 PANELFONT round 2 (J, 11 Dec 03:59: "i still cant customize every part of it properly and it has the background
+ * highlighted"): any words in the C-Panel take the right-click (a part with no name goes by its nearest `data-…` mark,
+ * `fontboard/anyPart.ts`), and the word the browser selects on a right-click is let go, so nothing turns highlighted.
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { LookMenu } from "./fontboard/LookMenu";
+import { LookMenu, type MenuChat } from "./fontboard/LookMenu";
 import { ConfirmBar } from "./fontboard/ConfirmBar";
+import { anyLookCss, markOf } from "./fontboard/anyPart";
+import { useAllPartLooks } from "./partLook";
 
-type Open = { name: string; pointer: { x: number; y: number }; part: DOMRect; seq: number };
+type Open = { name: string; pointer: { x: number; y: number }; part: DOMRect; seq: number; chat: MenuChat | null };
+
+/** The part a right-click names: its own `data-part-look`, else its nearest `data-…` mark inside the C-Panel. */
+function partAt(target: Element): { el: Element; name: string } | null {
+  const left = target.closest("[data-agents-left]");
+  if (!left) return null;
+  const own = target.closest("[data-part-look]");
+  if (own && left.contains(own)) return { el: own, name: own.getAttribute("data-part-look")! };
+  /* Not the bar, the inputs J types in, or the menu itself. */
+  /* Nor what has its own right-click already: a file tile's menu, a question card's pick. */
+  if (target.closest("input, textarea, [contenteditable=true], [data-panelfont-menu], [data-cpanel-files-model], [data-qcards-answer]")) return null;
+  const chain: Element[] = [];
+  for (let e: Element | null = target; e && e !== left && chain.length < 6; e = e.parentElement) chain.push(e);
+  const name = markOf(chain.map((e) => e.getAttributeNames()));
+  if (!name) return null;
+  const el = chain.find((e) => e.hasAttribute(name.slice(3))) ?? target;
+  return { el, name };
+}
+
+function AnyLooks() {
+  const looks = useAllPartLooks();
+  const css = React.useMemo(() => anyLookCss(looks), [looks]);
+  return css ? <style data-panelfont-any="">{css}</style> : null;
+}
 
 export function PartLookPanel() {
   const [open, setOpen] = React.useState<Open | null>(null);
@@ -23,11 +51,14 @@ export function PartLookPanel() {
     setReady(true);
     let seq = 0;
     const show = (e: MouseEvent) => {
-      const t = e.target instanceof Element ? e.target.closest("[data-agents-left] [data-part-look]") : null;
-      const n = t?.getAttribute("data-part-look");
-      if (!t || !n) return;
+      const hit = e.target instanceof Element ? partAt(e.target) : null;
+      if (!hit) return;
       e.preventDefault(); e.stopPropagation();
-      setOpen({ name: n, pointer: { x: e.clientX, y: e.clientY }, part: t.getBoundingClientRect(), seq: ++seq });
+      /* The browser selects the word under a right-click: let it go, the words are not highlighted. */
+      window.getSelection()?.removeAllRanges();
+      const pane = hit.name.startsWith("head:") ? hit.el.closest("[data-manager-pane]") : null;
+      const chat = pane ? { id: pane.getAttribute("data-manager-pane") ?? "", code: (hit.el.querySelector("[data-manager-name-words]")?.textContent ?? "").trim() } : null;
+      setOpen({ name: hit.name, pointer: { x: e.clientX, y: e.clientY }, part: hit.el.getBoundingClientRect(), seq: ++seq, chat: chat?.id ? chat : null });
     };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(null); };
     document.addEventListener("contextmenu", show, true);
@@ -36,5 +67,5 @@ export function PartLookPanel() {
   }, []);
   const close = React.useCallback(() => setOpen(null), []);
   if (!ready) return null;
-  return createPortal(<>{open ? <LookMenu key={open.seq} name={open.name} pointer={open.pointer} part={open.part} onClose={close} /> : null}<ConfirmBar /></>, document.body);
+  return createPortal(<><AnyLooks />{open ? <LookMenu key={open.seq} name={open.name} pointer={open.pointer} part={open.part} chat={open.chat} onClose={close} /> : null}<ConfirmBar /></>, document.body);
 }

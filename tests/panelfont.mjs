@@ -64,6 +64,18 @@ check("docked, ended chats' questions are in the coordinator's terminal, not amo
 check("the side board is gone; the right-click opens the look menu", /<LookMenu /.test(src("src/features/agents/panel/PartLookPanel.tsx")) && !/import .*FontBoard/.test(src("src/features/agents/panel/PartLookPanel.tsx")));
 check("the notes are a part the right-click reaches", /data-part-look="notes"/.test(src("src/features/agents/coordpanel/NoteStack.tsx")));
 
+/* 6b. Round 2 (J, 11 Dec 03:59): every part takes a right-click; reset; icons; asking; no highlight. */
+const { markOf, anyLookCss, selectorOf } = await import("../src/features/agents/panel/fontboard/anyPart.ts");
+check("an unnamed part goes by its nearest own mark", markOf([["class", "data-state"], ["data-manager-cube", "title"]]) === "el:data-manager-cube");
+check("state marks never name a part", markOf([["data-state", "data-open"]]) === null);
+const css = anyLookCss({ "el:data-manager-cube": { color: "#ff0000", font: "'Goldman', sans-serif", weight: 900, stroke: 0.8, size: 16 }, "head:x": { color: "#00ff00" } });
+check("its look reaches every part with that mark, over their own styles", css.includes("[data-agents-left] [data-manager-cube] *{") && /font-family:'Goldman', sans-serif!important/.test(css) && /-webkit-text-stroke:0.8px/.test(css) && !css.includes("head:x"));
+check("a bad mark makes no rule", selectorOf("el:data-x;}body{") === null);
+const plp = src("src/features/agents/panel/PartLookPanel.tsx"), lm = src("src/features/agents/panel/fontboard/LookMenu.tsx");
+check("a right-click lets go of the word the browser selected", /removeAllRanges\(\)/.test(plp));
+check("the menu has Reset every font, the chat's icon and an ask line", /data-panelfont-reset-all/.test(lm) && /<EmojiRow chat=\{chat\}/.test(lm) && /<AskRow /.test(lm) && /resetAllLooks/.test(src("src/features/agents/panel/partLook.ts")));
+check("file tiles and question cards keep their own right-click", /data-cpanel-files-model\], \[data-qcards-answer\]/.test(plp));
+
 /* 7. Browser: the right-click menu at the pointer beside the part, the reel turns per scroll, Thickness reaches the words. */
 const URL_BASE = process.argv[2];
 if (URL_BASE) {

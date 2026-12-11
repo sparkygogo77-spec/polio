@@ -39,6 +39,12 @@
       "in": "C-Panel → the terminal"
     },
     {
+      "words": "Any words in the C-Panel take the right-click now, and a right-click no longer leaves them highlighted",
+      "explain": "A part with no name of its own is styled together with every part like it. The menu also has Reset every font, a chat's icon (type to find one) and a line to ask for something new about what you right-clicked.",
+      "where": "[data-panelfont-reset-all]",
+      "in": "C-Panel → right-click anything"
+    },
+    {
       "words": "Your notes above the terminal line take a right-click too: font, thickness and size for all of them",
       "explain": "Each note keeps its letter's colour.",
       "where": "[data-note-stack]",

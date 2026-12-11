@@ -9,13 +9,17 @@
  */
 import * as React from "react";
 import { BLUE_FACE, BLUE_RIM } from "@/features/studio/radial/popupPlace";
-import { getPartLook, setPartLook, usePartLookRaw, thicknessOf, thicknessLook, THICK_MAX, type PartLook } from "../partLook";
+import { getPartLook, setPartLook, usePartLookRaw, thicknessOf, thicknessLook, THICK_MAX, resetAllLooks, type PartLook } from "../partLook";
+import { HELPER_ORIGIN } from "../../context";
+import { searchEmoji } from "../../naming/names";
 import { FONT_LIST, stackOf, familyIn, type FontKind } from "./fontList";
 import { loadFamily } from "./loadFont";
 import { Spectrum } from "./Spectrum";
 import { PICK_GROUPS, REEL, reelIndex, reelStack, reelStep, J_PICKS } from "./picks";
 
 const W = 292;
+/** A chat whose name was right-clicked: its icon can change here. */
+export type MenuChat = { id: string; code: string };
 const NAME_WORDS = (n: string) => n.replace(/^[a-z]+:/, (m) => `${m.slice(0, -1)} · `).replace(/local_[0-9a-f-]+/, "this chat");
 const THICK_WORD = ["", "Hairline", "Thin", "Light", "Regular", "Medium", "Semi-bold", "Bold", "Extra bold", "Black", "Black +", "Black ++", "Black +++"];
 const KINDS: { id: FontKind | "all"; label: string }[] = [{ id: "all", label: "All" }, { id: "sans", label: "Sans" }, { id: "serif", label: "Serif" }, { id: "display", label: "Display" }, { id: "hand", label: "Hand" }, { id: "mono", label: "Mono" }];
@@ -49,7 +53,7 @@ function FontRow({ f, on, pick }: { f: (typeof FONT_LIST)[number]; on: boolean; 
   );
 }
 
-export function LookMenu({ name, pointer, part, onClose }: { name: string; pointer: { x: number; y: number }; part: DOMRect; onClose: () => void }) {
+export function LookMenu({ name, pointer, part, chat = null, onClose }: { name: string; pointer: { x: number; y: number }; part: DOMRect; chat?: MenuChat | null; onClose: () => void }) {
   const look = usePartLookRaw(name) ?? getPartLook(name) ?? {};
   const set = (c: PartLook) => setPartLook(name, c);
   const me = React.useRef<HTMLDivElement>(null);
@@ -158,8 +162,70 @@ export function LookMenu({ name, pointer, part, onClose }: { name: string; point
             </div>
           </>
         ) : null}
+        {chat ? <EmojiRow chat={chat} /> : null}
+        <AskRow name={name} chat={chat} />
         <button type="button" data-part-look-reset="" onClick={() => setPartLook(name, null)} style={{ alignSelf: "flex-start", fontSize: 11, color: "#ffb3b3", border: "1px solid rgba(255,179,179,.5)", borderRadius: 6, padding: "1px 8px" }}>Back to its own look</button>
+        <button type="button" data-panelfont-reset-all="" onClick={() => { if (window.confirm("Put every part of the C-Panel back to its own font, size and colour?")) resetAllLooks(); }} style={{ alignSelf: "flex-start", fontSize: 11, color: "#ffb3b3", border: "1px dashed rgba(255,179,179,.5)", borderRadius: 6, padding: "1px 8px" }}>Reset every font</button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 🔤 PANELFONT round 2 (J, 11 Dec 03:59: "i cant change emojis to anything yet"): on a chat's name, its icon. Type to
+ * find one; a press renames the chat with it through the Helper (the code word stays).
+ */
+function EmojiRow({ chat }: { chat: MenuChat }) {
+  const [q, setQ] = React.useState("");
+  const [said, setSaid] = React.useState("");
+  const found = React.useMemo(() => searchEmoji(q, null, [], 24), [q]);
+  const pick = async (emoji: string) => {
+    setSaid("…");
+    try {
+      const r = await fetch(`${HELPER_ORIGIN}/lanes/name`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", body: JSON.stringify({ id: chat.id, code: chat.code, emoji }) });
+      const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      setSaid(r.ok && j?.ok ? `${emoji} is its icon now` : `Not changed: ${j?.error ?? r.status}`);
+    } catch { setSaid("Not changed: the Helper on your PC did not answer."); }
+  };
+  return (
+    <div data-panelfont-emoji={chat.id} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <span style={{ fontSize: 11, color: "#cfe9f5" }}>Icon of {chat.code || "this chat"}</span>
+      <input data-panelfont-emoji-find="" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find an icon (wasp, fire, robot…)" spellCheck={false}
+        style={{ background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.3)", borderRadius: 6, fontSize: 12, padding: "3px 8px" }} />
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
+        {found.map((e) => <button key={e.emoji} type="button" data-panelfont-emoji-pick={e.emoji} title={e.name} onClick={() => void pick(e.emoji)} style={{ fontSize: 17, lineHeight: "24px", width: 26, borderRadius: 5, background: "transparent" }}>{e.emoji}</button>)}
+      </div>
+      {said ? <span data-panelfont-emoji-said="" style={{ fontSize: 10.5, color: "#9fd8ee" }}>{said}</span> : null}
+    </div>
+  );
+}
+
+/**
+ * 🔤 PANELFONT round 2 (J, 11 Dec 03:59: "or request new things on right click"): one line to ask for something new
+ * about what was right-clicked. It goes to the coordinators as J's words (a "say" press naming the part).
+ */
+function AskRow({ name, chat }: { name: string; chat: MenuChat | null }) {
+  const [text, setText] = React.useState("");
+  const [said, setSaid] = React.useState("");
+  const send = async () => {
+    const t = text.trim();
+    if (!t) return;
+    setSaid("…");
+    try {
+      const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store",
+        body: JSON.stringify({ kind: "say", target: (chat ? chat.id : `part:${name}`).slice(0, 120), text: `[right-click on ${name}] ${t}`.slice(0, 1900) }) });
+      const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (r.ok && j?.ok) { setText(""); setSaid("Sent to your coordinator."); } else setSaid(`Not sent: ${j?.error ?? r.status}`);
+    } catch { setSaid("Not sent: the Helper on your PC did not answer."); }
+  };
+  return (
+    <div data-panelfont-ask="" style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+      <span style={{ display: "flex", gap: 4 }}>
+        <input data-panelfont-ask-words="" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") void send(); }} placeholder="Ask for something new here…"
+          style={{ flex: 1, minWidth: 0, background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.3)", borderRadius: 6, fontSize: 12, padding: "3px 8px" }} />
+        <button type="button" data-panelfont-ask-send="" disabled={!text.trim()} onClick={() => void send()} style={{ fontSize: 11, fontWeight: 800, padding: "0 9px", borderRadius: 6, color: "#04121c", background: BLUE_FACE, opacity: text.trim() ? 1 : 0.5 }}>Ask</button>
+      </span>
+      {said ? <span data-panelfont-ask-said="" style={{ fontSize: 10.5, color: "#9fd8ee" }}>{said}</span> : null}
     </div>
   );
 }
