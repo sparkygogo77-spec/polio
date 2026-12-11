@@ -48,6 +48,10 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="140"><r
 const { chromium } = await import("playwright-core");
 const AT = process.env.PLAYWRIGHT_CHROMIUM ?? "/opt/pw-browsers/chromium";
 const browser = await chromium.launch({ args: ["--no-sandbox"], ...(existsSync(AT) ? { executablePath: AT } : {}) });
+/* The browser line can take longer than a quiet dev server is let live: a runner may start the server only once this
+   says the browser is ready; the test then waits (up to 6 min) for the server to answer. */
+console.log("BROWSER-READY");
+for (let i = 0; i < 180; i++) { try { const r = await fetch(`${BASE}/api/version`); if (r.ok) break; } catch { /* not up yet */ } await new Promise((ok) => setTimeout(ok, 2000)); }
 const errors = [];
 const L = "[data-agents-left]";
 async function open() {
@@ -97,6 +101,8 @@ try {
   await shot(page, "1-folded.png");
 
   /* 2. One press opens the whole pane, another closes it. */
+  /* The head off the name (the name is a link to the chat): three quarters across, on the status words. */
+  const headPress = async () => { const h = page.locator(`${G} [data-manager-pane-head]`).first(); const b = await h.boundingBox(); await h.click({ position: { x: Math.round(b.width * 0.75), y: Math.min(9, b.height / 2) } }); };
   const hit = await page.locator(`${G} [data-chat-box="shut"]`).first().evaluate((el) => { const r = el.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return t ? `${t.tagName}.${[...t.attributes].map((a) => a.name).join(",")}` : "none"; });
   await page.locator(`${G} [data-chat-box="shut"]`).first().click();
   await page.waitForTimeout(300);
@@ -109,10 +115,10 @@ try {
   await page.locator(`${G} [data-card-terminal]`).first().click({ position: { x: 30, y: 6 } });
   await page.waitForTimeout(300);
   const s2 = await state();
-  await page.locator(`${G} [data-manager-pane-head]`).first().click({ position: { x: 4, y: 6 } });
+  await headPress();
   await page.waitForTimeout(300);
   const s3 = await state();
-  await page.locator(`${G} [data-manager-pane-head]`).first().click({ position: { x: 4, y: 6 } });
+  await headPress();
   await page.waitForTimeout(300);
   const s4 = await state();
   check("2 a press on the status lines opens the whole pane; a press on it again closes it; the head too; typing keeps it open",
@@ -176,7 +182,7 @@ try {
 
   /* 6. Draw is in Mark up. */
   const drawTop = await page.locator("[data-drawpad-button]").count();
-  await page.locator("[data-markup-button]").first().click();
+  await page.locator("[data-markup-button]").first().evaluate((e) => e.click());
   await page.waitForSelector("[data-markup-drawpad]", { timeout: 8000 }).catch(() => {});
   const padKey = await page.locator("[data-markup-drawpad]").count();
   check("6 no Draw button on the top bar; the drawing pad is a key in Mark up's bar", drawTop === 0 && padKey >= 1, JSON.stringify({ drawTop, padKey }));

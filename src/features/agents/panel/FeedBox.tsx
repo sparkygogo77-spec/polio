@@ -58,7 +58,8 @@ function Typed({ text, on }: { text: string; on: boolean }) {
 export const SAID_FONTS = ["Georgia, 'Times New Roman', serif", "'Palatino Linotype', Palatino, serif", "'Segoe Print', 'Comic Sans MS', cursive", "'Cascadia Mono', Consolas, monospace"] as const;
 const SAID_KEY = "polio-said-font";
 export function saidFont(): string { try { return SAID_FONTS[Number(localStorage.getItem(SAID_KEY)) % SAID_FONTS.length] ?? SAID_FONTS[0]; } catch { return SAID_FONTS[0]; } }
-function swapSaidFont() { try { localStorage.setItem(SAID_KEY, String((Number(localStorage.getItem(SAID_KEY)) + 1) % SAID_FONTS.length)); window.dispatchEvent(new Event("polio-said-font")); } catch { /* no store: the face stays */ } }
+/* 🧩 PANELCLICK (J, 11 Dec 08:56: "clicking directly on the chat pane doesnt do anything"): a press on a Said line no longer
+   swaps its face (it swallowed the pane's press); its font is the right-click menu's now, like every other line. */
 
 /** The mm:ss of a turn. */
 export const turnClock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
@@ -87,7 +88,7 @@ function Row({ l, i, of, open, done, fresh }: { l: FeedLine; i: number; of: numb
       {/* 🖥 CPANEL6b (J, 7 Dec 00:40: remove the two message-mark svgs): a Said line has no mark; its words are the one thing to press (swaps the face). */}
       {l.kind === "message" ? null : <FeedMark kind={l.kind} lit={newest} count={l.count} />}
       {l.kind === "message" ? null : <b className="shrink-0" style={{ color: k.ink, fontSize: 10, minWidth: l.depth ? 0 : 54 }}>{k.word}</b>}
-      <span data-one-words="" data-said-font={l.kind === "message" ? "" : undefined} title={l.kind === "message" ? "Press to swap the font of its Said lines" : undefined} onClick={l.kind === "message" ? (e) => { e.stopPropagation(); swapSaidFont(); } : undefined} className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ ...J_WORDS, color: l.kind === "you" ? "#fff" : l.kind === "message" ? J_SAID_INK : "#e8e3f6", fontWeight: newest ? 700 : 600, ...(l.kind === "message" ? { fontFamily: `var(--pane-font-own, ${saidFont()})`, fontStyle: "italic", fontSize: "calc(11.5px * var(--pane-scale, 1))", cursor: "pointer" } : {}), ...look, overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{(l as Chained).file && !l.files ? <FileWords words={l.words} file={(l as Chained).file!} /> : newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
+      <span data-one-words="" data-said-font={l.kind === "message" ? "" : undefined} className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ ...J_WORDS, color: l.kind === "you" ? "#fff" : l.kind === "message" ? J_SAID_INK : "#e8e3f6", fontWeight: newest ? 700 : 600, ...(l.kind === "message" ? { fontFamily: `var(--pane-font-own, ${saidFont()})`, fontStyle: "italic", fontSize: "calc(11.5px * var(--pane-scale, 1))" } : {}), ...look, overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{(l as Chained).file && !l.files ? <FileWords words={l.words} file={(l as Chained).file!} /> : newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
       <ChainEnds ends={(l as Chained).ends} />
       {l.meta ? (l.href ? <a data-one-meta="" data-one-jump={l.href} href={l.href} target={l.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" onClick={(e) => e.stopPropagation()} className="shrink-0" style={{ color: "#9fd8ff", fontSize: 10, fontWeight: 700, textDecoration: "underline dotted", cursor: "pointer" }}>{l.meta}</a> : <span data-one-meta="" className="shrink-0" style={{ color: DIM, fontSize: 10, fontWeight: 600 }}>{l.meta}</span>) : null}
     </li>

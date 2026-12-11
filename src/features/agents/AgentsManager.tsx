@@ -525,7 +525,8 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   const age = ageOf(chat.lastSeen || chat.sentAt, now), steps = stepsOf(chat);
   /* 📡 FEEDLINE 2 (J, 26 Nov, AGENTS mark 1: "clicking on the box it becomes way too large for nothing in it"): the
      pointer over a card, or a press on it, no longer swells it with its whole words and timeline; "▸ more" does. */
-  const full = open || pinned;
+  /* 🧩 PANELCLICK: only J opens a pane whole; a pinned one (its question open in the workspace) is lit, not opened. */
+  const full = open;
   /* 📡 FEEDLINE 2 (J, 26 Nov, AGENTS mark 1: "clicking on the box it becomes way too large for nothing in it"): a press
      on the head only folds or opens the card; the terminal box opens from the terminal line alone. */
   const flipHere = () => onFlip();
@@ -1722,7 +1723,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     setOpened(null);
     setTermOpen(false);
     setProducts(false);
-    setFlipped((f) => (f[owner] === false ? { ...f, [owner]: true } : f));
+    /* 🧩 PANELCLICK: its questions drop down under the status lines; the pane itself stays as J left it. */
     setReveals((r) => ({ ...r, [owner]: (r[owner] ?? 0) + 1 }));
     setTimeout(() => document.querySelector(`[data-qbox="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 250);
     return true;
@@ -1752,7 +1753,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     if (x && col.panes.some((y) => y.id === x.id)) {
       setOpened(null);
       setInPane((m) => ({ ...m, [x.id]: id }));
-      setFlipped((f) => (f[x.id] === false ? { ...f, [x.id]: true } : f));
       setNudges((n) => ({ ...n, [x.id]: (n[x.id] ?? 0) + 1 }));
       return;
     }
