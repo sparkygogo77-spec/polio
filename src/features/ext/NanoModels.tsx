@@ -59,7 +59,9 @@ export function NanoModels({ onPick, onClose }: { onPick: (m: PickedModel) => vo
     const got = await pictureOf(previewUrl(proj.id, path));
     setGetting(null);
     if (!got) { setSaid("That model has no picture yet (Blender could not draw it): try another, or add a screenshot."); return; }
-    const name = `${folder.split(" / ").filter((x) => x && x.toLowerCase() !== "creatures").slice(-1)[0] ?? ""} ${title}`.trim();
+    /* the folder's animal first, unless the file's own name already starts with it ("Spider · spider look r3 7" → "spider look r3 7") */
+    const animal = folder.split(" / ").filter((x) => x && x.toLowerCase() !== "creatures").slice(-1)[0] ?? "";
+    const name = animal && !title.toLowerCase().startsWith(animal.toLowerCase()) ? `${animal} ${title}` : title;
     onPick({ name, ...got });
   };
 
