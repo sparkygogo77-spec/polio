@@ -53,7 +53,7 @@ export function count(r: number, players: number, n: ZombieNumbers): number {
   if (r >= R.count_mult_from) mult *= r * R.count_round_mult;
   let max = R.base_count + (p === 1 ? Math.floor(R.solo_share * R.per_player * mult) : Math.floor((p - 1) * R.per_player * mult));
   const early = p === 1 ? R.early_solo : R.early_coop;
-  if (r >= 1 && r <= early.length) max = Math.floor(max * early[r - 1]);
+  if (r >= 1 && r <= early.length) max = Math.floor(max * (early[r - 1] ?? 1));
   return max;
 }
 
@@ -110,7 +110,7 @@ export function rollZombie(r: number, rand: () => number, n: ZombieNumbers): Zom
 export function withTier(tier: Tier, rand: () => number, n: ZombieNumbers, roll = 0): ZombieRoll {
   const info = n.speed.tiers[tier];
   const speed = info.blocks_per_s * (1 + (rand() * 2 - 1) * n.speed.spread);
-  const clip = info.clips[Math.floor(rand() * info.clips.length) % info.clips.length];
+  const clip = info.clips[Math.floor(rand() * info.clips.length) % info.clips.length] ?? tier;
   return { roll, tier, speed: Math.round(speed * 1000) / 1000, clip };
 }
 
@@ -221,7 +221,7 @@ export function zombieDied(d: Director, n: ZombieNumbers, points = n.points.kill
   d.teamPoints += points;
   if (d.teamPoints >= d.dropBar && d.dropsThisRound < n.drops.max_per_round) {
     const kinds = n.drops.kinds;
-    out.push({ kind: "drop", round: d.round, what: kinds[d.dropIndex % kinds.length] });
+    out.push({ kind: "drop", round: d.round, what: kinds[d.dropIndex % kinds.length] ?? "drop" });
     d.dropIndex += 1; d.dropsThisRound += 1;
     d.dropBar = d.teamPoints + Math.round(nextBarStep(d, n));
   }
