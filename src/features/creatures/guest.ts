@@ -22,7 +22,7 @@ import { registerSettings } from "@/features/tune/registry";
 import { Stitch, chainOpening, pairsOpening } from "./stitch";
 import { BITE, biteStyleOf, startBite, stepBite, type Bite } from "./bite";
 import { LegStand } from "./legReach";
-import { Patrol, mayBe, sheetOf, type Sheet } from "./behave";
+import { Patrol, mayBe, sheetOf, type Sheet, isItem } from "./behave";
 import { Ragdoll } from "./ragdoll";
 import { Drips } from "./drip";
 
@@ -447,6 +447,8 @@ export class Guest {
   pace = 1;
   /** Off: it stands still and only does what the pane asks. */
   auto = true;
+  /** 🌫 SANDREAL3: a held thing (a lantern, a ring), not an animal: it never thinks, wanders or follows. */
+  readonly item: boolean;
   /** 🌊 SIMVIEW3: it lives in water (a shark, a fish, a crab of the sea floor): placed in water and kept there. */
   readonly water: boolean;
   /** 🦖 BEHAVE: its researched behaviour sheet (`behave.ts`), its patrol round, its ragdoll once dead, the water running off it. */
@@ -498,6 +500,9 @@ export class Guest {
     this.root = root;
     /* 🦖 BEHAVE: its behaviour sheet; one of the water (a reef crab: J, "shouldnt be able to leave water") is never let out of it. */
     this.sheet = sheetOf(name + " " + url);
+    /* 🌫 SANDREAL3: a lantern, a ring, an item: no mind of its own (`behave.ts` ITEM). */
+    this.item = isItem(name, url);
+    if (this.item) this.auto = false;
     this.water = water || this.sheet?.habitat === "water";
     this.breath = new Breath(id);
     clips = mergeParts(clips);
@@ -1238,6 +1243,7 @@ export class Guest {
   piecesShown(): number { let n = 0; this.root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && STAGE_PIECE.test(o.name)) n++; }); return n; }
   /** What it is thinking, in a line (its pane and the label over it). */
   thinks(): string {
+    if (this.item) return "";
     if (this.status.dead) return "dead";
     if (this.state === "fall") return "falling";
     if (this.scene && this.mind.held) return this.why || this.scene;
