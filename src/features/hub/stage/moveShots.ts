@@ -13,21 +13,23 @@
  *  square the move's reach fills (1 = edge to edge). `aim`: the body's middle, or toward the head (a bite, a roar). */
 export type Shot = { id: string; label: string; az: number; el: number; fill: number; aim: "body" | "head" };
 
+/* 🦕 MODELFLOOR (J, 11 Dec: "the angles are inconsistent i want to see the front of the mob usually these are
+   unnecessary behind it"): every shot stands in the front half (at most 45° round from its nose). */
 const SHOTS: readonly [RegExp, Shot][] = [
   /* The order matters: "death_roll" is a death, "stomp walk" a walk, "claw swipe" a swing. */
   [/death|die|dead/i, { id: "fall", label: "From above the fall", az: 42, el: 36, fill: 0.8, aim: "body" }],
   [/sleep|rest_lie|nap/i, { id: "rest", label: "From above, resting", az: 40, el: 34, fill: 0.84, aim: "body" }],
   [/hurt|hit|flinch|stagger/i, { id: "flinch", label: "Front quarter, the flinch", az: 30, el: 12, fill: 0.82, aim: "body" }],
-  [/swim/i, { id: "swim", label: "Side on, the whole stroke", az: 74, el: 8, fill: 0.84, aim: "body" }],
-  [/run|sprint|gallop|charge|ram/i, { id: "run", label: "Side on, the stride", az: 72, el: 8, fill: 0.84, aim: "body" }],
-  [/walk|crawl|step|stalk/i, { id: "walk", label: "Side quarter, the feet", az: 62, el: 10, fill: 0.86, aim: "body" }],
+  [/swim/i, { id: "swim", label: "Front quarter, the whole stroke", az: 44, el: 10, fill: 0.84, aim: "body" }],
+  [/run|sprint|gallop|charge|ram/i, { id: "run", label: "Front quarter, the stride", az: 42, el: 9, fill: 0.84, aim: "body" }],
+  [/walk|crawl|step|stalk/i, { id: "walk", label: "Front quarter, the feet", az: 38, el: 10, fill: 0.86, aim: "body" }],
   [/bite|lunge|snap|jaw|teeth|(^|[_\s])eat|feed|drink/i, { id: "bite", label: "Low at the jaws", az: 26, el: 4, fill: 1.25, aim: "head" }],
   [/roar|threat|rear|trumpet|hiss|display/i, { id: "roar", label: "Low in front, looking up", az: 18, el: 2, fill: 1.05, aim: "head" }],
   [/stomp|slam/i, { id: "stomp", label: "High quarter, the feet land", az: 40, el: 30, fill: 0.84, aim: "body" }],
   [/swipe|claw|slash|strike|attack|tusk|swing/i, { id: "swing", label: "Front quarter, the whole swing", az: 38, el: 16, fill: 0.8, aim: "body" }],
   [/grab|squeeze|strangle|coil|constrict/i, { id: "grab", label: "High quarter, the hold", az: 45, el: 30, fill: 0.82, aim: "body" }],
-  [/throw|spit|web|silk/i, { id: "throw", label: "Side quarter, the throw", az: 52, el: 12, fill: 0.78, aim: "body" }],
-  [/jump|leap|pounce|bound/i, { id: "leap", label: "Side on, the whole leap", az: 70, el: 6, fill: 0.7, aim: "body" }],
+  [/throw|spit|web|silk/i, { id: "throw", label: "Front quarter, the throw", az: 36, el: 12, fill: 0.78, aim: "body" }],
+  [/jump|leap|pounce|bound/i, { id: "leap", label: "Front quarter, the whole leap", az: 44, el: 8, fill: 0.7, aim: "body" }],
   [/turn/i, { id: "turn", label: "High quarter, the turn", az: 40, el: 32, fill: 0.8, aim: "body" }],
   [/idle|breath/i, { id: "idle", label: "Front quarter", az: 40, el: 14, fill: 0.88, aim: "body" }],
 ];

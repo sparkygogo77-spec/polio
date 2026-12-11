@@ -42,7 +42,15 @@ const side = (v: number) => Math.max(0.25, Math.min(256, Math.round(v * 4) / 4))
 
 type Hook = { state: () => unknown; seek: (t: number) => void; play: (on: boolean) => void };
 
-export function CoursePanel({ model, tint, compact = false }: { model: { id: string; name: string; url: string }; tint: string; compact?: boolean }) {
+/** What the floor's pane (🦕 MODELFLOOR) holds of a course: where it is now, and a hand on its time line. */
+export type CourseControl = { seek: (t: number, pause?: boolean) => void };
+
+export function CoursePanel({ model, tint, compact = false, lean = false, tall: tallPx, onNow, control }: {
+  model: { id: string; name: string; url: string }; tint: string; compact?: boolean;
+  /** 🦕 MODELFLOOR: beside the live animation map, which stands for the list of moves: the list is left off. */ lean?: boolean;
+  /** The picture's height, when the place it stands in gives one. */ tall?: number;
+  onNow?: (course: Course | null, t: number, playing: boolean) => void; control?: React.MutableRefObject<CourseControl | null>;
+}) {
   const kept = useCourse();
   const seed = useGroundSeed();
   const markOn = useMarkup((s) => s.on);
@@ -138,7 +146,9 @@ export function CoursePanel({ model, tint, compact = false }: { model: { id: str
   const frozen = !playing || markOn;
   const drag = React.useRef<{ x: number; y: number } | null>(null);
   const when = seed.at ? new Date(seed.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-  const tall = compact ? 230 : 380;
+  const tall = tallPx ?? (compact ? 230 : 380);
+  React.useEffect(() => { onNow?.(course, t, !frozen); }, [course, t, frozen]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => { if (!control) return; control.current = { seek: (x, pause = false) => seek(x, pause) }; return () => { control.current = null; }; });
 
   return (
     <section data-anim-course={model.id} data-course-scenario={kept.scenario} data-course-status={waits ? "asks-size" : status} data-course-frozen={frozen ? "" : undefined}
@@ -237,7 +247,7 @@ export function CoursePanel({ model, tint, compact = false }: { model: { id: str
               onChange={(e) => seek(Number(e.target.value))} style={{ width: "100%", margin: 0, accentColor: tint }} />
           </div>
 
-          {course?.legs.length ? (
+          {course?.legs.length && !lean ? (
             <details data-course-moves="" open={kept.moves} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; if (o !== kept.moves) kept.set({ moves: o }); }}>
               <summary style={{ cursor: "pointer", color: DIM, font: `700 11px ${SANS}`, letterSpacing: ".06em", textTransform: "uppercase" }}>{course.legs.length} moves, {clock(course.seconds)} · press one to go to it</summary>
               <div data-markup-pass="" style={{ display: "flex", flexWrap: "wrap", gap: 4, paddingTop: 6 }}>
@@ -250,7 +260,7 @@ export function CoursePanel({ model, tint, compact = false }: { model: { id: str
               </div>
             </details>
           ) : null}
-          {course?.out.length ? (
+          {course?.out.length && !lean ? (
             <details data-course-out={course.out.length}>
               <summary style={{ cursor: "pointer", color: DIM, font: `600 11px ${SANS}` }}>{course.out.length} clips are not on the course</summary>
               <ul style={{ margin: "4px 0 0", paddingLeft: 18, color: DIM, font: `500 11px ${SANS}` }}>{course.out.map((o) => <li key={o.clip}><span style={{ fontFamily: "ui-monospace, monospace" }}>{o.clip}</span>: {o.why}</li>)}</ul>
