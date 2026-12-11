@@ -89,6 +89,7 @@ import { ChatRoom, StuckMark } from "./limits/ChatRoom";
 import { ChatSize } from "./limits/ChatSize";
 import { useSeatPick } from "./limits/SeatSwitch";
 import { RunningOnPc } from "./running/RunningOnPc";
+import { TimelineKey } from "./panel/timeline/TimelineKey";
 import type { Who } from "./running/running";
 import { WatchLine } from "./watch/WatchLine";
 import { isStartLine, jobsOf, summaryOf, terminalOf } from "./watch/watch";
@@ -2373,6 +2374,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               </span>
                               {/* 📈 GRAPHS (J, 28 Nov): chat lengths over time and what each chat spent, in the workspace beside the panel. */}
                               <GraphsKey lit={lit} feed={feed} />
+                              {/* 🎛 STUDIO (J, 10 Dec): Live, every chat's steps as they happen, in a pane on its own line under the head. */}
+                              <TimelineKey lit={lit} />
                               {/* 📊 USAGEPANES (J, 9 Dec): one button, every chat's usage at once, right of the panel. */}
                               <UsageAllKey lit={lit} owner={col.coord?.id ?? ""} />
                               {/* 🛞 DRIVE: Stop halts every chat acting in this Builder at once (the cursors obey LIVEWORK's switch beside it). */}

@@ -16,7 +16,7 @@
  *    its legs fall loose against its body.
  * F. "water being carried up over it as it comes out the water" (J, 02:00): as the sea drops away from a crab, drops run
  *    off it while it is wet, and stop once it has dried.
- * G. Prey: a T-rex gets duckbills set out round it; one killed topples over and lies on the ground.
+ * G. Prey: a T-rex finds the game's cows, pigs or sheep spawned round it (🌫 SANDREAL2); one killed topples over and lies on the ground.
  *
  * Covers: src/features/creatures/behave.ts, src/features/creatures/mind.ts, src/features/creatures/guest.ts,
  * src/features/creatures/prey.ts, src/features/creatures/ragdoll.ts, src/features/creatures/drip.ts
@@ -167,15 +167,15 @@ else {
   const hunter = { id: "t", name: "trex_r1_t1", at: new THREE.Vector3(0, 0, 0), radius: 3, dead: false };
   f?.sync([hunter], world);
   const c = f?.census() ?? {};
-  const one = f?.list[0];
+  const one = f?.list.find((p) => p.mob?.habitat === "land");
   let tipped = 0, lowest = 1;
   if (one) {
     for (let i = 0; i < 20 && !one.dead; i++) one.hurt(3);
     for (let i = 0; i < 180; i++) f.step(1 / 60, world, [hunter]);
     tipped = one.tip; one.mesh.updateMatrixWorld(true); lowest = new THREE.Box3().setFromObject(one.mesh).min.y;
   }
-  check("G. a T-rex gets duckbills set out round it to find; one killed falls over and lies on the ground",
-    (c.duckbill?.alive ?? 0) >= 3 && !!one?.dead && tipped >= 0.99 && Math.abs(lowest) < 0.3,
+  check("G. a T-rex finds the game's cows, pigs or sheep round it; one killed falls over and lies on the ground",
+    ["cow", "pig", "sheep"].reduce((a, k) => a + (c[k]?.alive ?? 0), 0) >= 3 && !!one?.dead && tipped >= 0.99 && Math.abs(lowest) < 0.3,
     `${JSON.stringify(c)} · killed one tipped ${tipped.toFixed(2)} · lowest point ${lowest.toFixed(2)}`);
 }
 

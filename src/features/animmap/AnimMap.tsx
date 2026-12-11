@@ -29,6 +29,7 @@ import { SoundTrack } from "@/features/sound/SoundTrack";
 import { openDock, useAgents } from "@/features/agents/store";
 import { IconOf } from "./icons";
 import { loadMapInPanel, setMapInPanel, useMapInPanel } from "./place";
+import { CoursePanel } from "./course/CoursePanel";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -236,6 +237,8 @@ function MapBody({ tint: modTint, one = false }: { tint: string; one?: boolean }
           {thing.label} has no animation map yet: its animations are not recorded with their in-betweens.
         </div>
       )}
+      {/* 🎞 ANIMCOURSE: the mob walks every move it has, end to end, then lives a day on its home ground. */}
+      {model ? <CoursePanel key={model.url} model={model} tint={tint} compact={one} /> : null}
       {model ? <div data-animmap-moves={thing.id}><MovesScreen key={model.url} models={[model]} fixed={model.id} tint={tint} cell={one ? 170 : 200} /></div> : null}
       <QueueBar tint={tint} model={map && model ? { map, model } : null} />
     </>

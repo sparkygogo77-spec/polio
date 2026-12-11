@@ -15,6 +15,18 @@
  *   and finishes at the same time, different speeds but all finishing in like .8s": a press on the line types every
  *   note in again, each at its own speed, all done at 0.8 s.
  * - "let me change the note font colors": a press on a note's letter opens the colour picker for that letter (kept).
+ *
+ * 📝 NOTES2 (J, 10 Dec 2026):
+ * - "it should honestly save as a note instead of me sending it away into oblivion … they need to stack here and not
+ *   reset on each send": every line sent from the line stays a note here (`sentNotes`), after the marks and model notes
+ *   and before the lines still being written; × drops one.
+ * - "the submitted note … would generate character by character in 1 second … the whole stack of notes above it is
+ *   moved up all by one line at a time": a fresh note shows only what is typed so far, so the stack climbs a line each
+ *   time it wraps.
+ * - "when they all load in at once it should be in the same position … not affected by the ones below generating in":
+ *   the typing-in on a press keeps every note's whole room; the letters not typed yet are see-through.
+ * - "when clicking off the prompt box the notes should disappear": the stack shows only while the line (or the stack
+ *   itself) has the focus; a mark still waiting for its words stays.
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
@@ -28,6 +40,7 @@ import { ModelCube } from "@/features/markup/model/ModelCube";
 import type { Mark3d } from "@/features/markup/model/session";
 import { partsOf } from "../panel/inlineTokens";
 import { TokenChip, isRefToken } from "../panel/mention/TokenChip";
+import { dropSentNote, loadSentNotes, typedCount, useSentNotes, TYPE_MS, type SentNote } from "./sentNotes";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 /** The time every note takes to type itself in, whatever its length (J: "all finishing in like .8s"). */
@@ -47,15 +60,54 @@ function useModelNotes() {
  * Where each kind's letters start: Builder marks from A, then model notes, then the typed lines. Both the stack and the
  * box's own colours read it, so the line being typed wears the next letter's colour.
  */
-export function useStackBase(): { marks: number; lines: number } {
+export function useStackBase(): { marks: number; sent: number; lines: number } {
   const marks = useKept((s) => s.edits.length);
   const sessions = useModelNotes();
   const model = sessions.reduce((m, s) => Math.max(m, ...s.corrections.map((c) => c.n)), 0);
+  React.useEffect(() => loadSentNotes(), []);
+  const sent = useSentNotes((s) => s.list.length);
   React.useEffect(() => {
     const was = useNoteBase.getState();
     if (was.marks !== marks || was.model !== model) useNoteBase.setState({ marks, model });
   }, [marks, model]);
-  return { marks, lines: marks + model };
+  return { marks, sent: marks + model, lines: marks + model + sent };
+}
+
+/** Re-renders every frame while `on`; the time now (read at each render, so it is never a stale frame's). */
+function useFrames(on: boolean): number {
+  const [, setNow] = React.useState(0);
+  React.useEffect(() => {
+    if (!on) return;
+    let raf = 0;
+    const tick = () => { setNow(performance.now()); raf = requestAnimationFrame(tick); };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [on]);
+  return typeof performance !== "undefined" ? performance.now() : 0;
+}
+
+/**
+ * Whether J is in the terminal line or the stack (the stack shows only then). A press anywhere else hides it even where
+ * the board keeps the focus from moving (it stops the press's default); typing in the line shows it again.
+ */
+const IN_LINE = "[data-terminal-line],[data-note-stack]";
+function useLineFocus(): boolean {
+  const [on, setOn] = React.useState(false);
+  React.useEffect(() => {
+    const read = () => { const a = document.activeElement as Element | null; setOn(!!a?.closest?.(IN_LINE)); };
+    const later = () => requestAnimationFrame(read);
+    const press = (e: PointerEvent) => { const t = e.target as Element | null; if (t?.closest?.(IN_LINE)) later(); else setOn(false); };
+    read();
+    document.addEventListener("focusin", read);
+    document.addEventListener("focusout", later);
+    document.addEventListener("pointerdown", press, true);
+    document.addEventListener("input", read, true);
+    return () => {
+      document.removeEventListener("focusin", read); document.removeEventListener("focusout", later);
+      document.removeEventListener("pointerdown", press, true); document.removeEventListener("input", read, true);
+    };
+  }, []);
+  return on;
 }
 
 /** 0 → 1 over REVEAL_MS from `at` (performance.now() of the press); 1 when no press is running. */
@@ -102,6 +154,11 @@ function LineWords({ text, tone }: { text: string; tone: string }) {
 }
 
 const shown = (words: string, p: number) => (p >= 1 ? words : words.slice(0, Math.ceil(words.length * p)));
+/** Typing in on a press: what is typed so far, then the rest see-through, so every note keeps its place from the start. */
+const Held = ({ words, p }: { words: string; p: number }) => {
+  const k = shown(words, p).length;
+  return <>{words.slice(0, k)}<span data-stack-untyped="" style={{ color: "transparent", textShadow: "none" }}>{words.slice(k)}</span></>;
+};
 
 export function NoteStack({ tone, floating, lines, onPick, revealAt }: { tone: string; floating: boolean; lines: TypedLine[]; onPick: (row: number) => void; revealAt: number }) {
   const edits = useKept((s) => s.edits);
@@ -109,41 +166,66 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt }: { tone: s
   const base = useStackBase();
   const ink = useInk();
   const p = useReveal(revealAt);
+  const sent = useSentNotes((s) => s.list);
+  const typing = useSentNotes((s) => s.typing);
+  const focused = useLineFocus();
   const anchor = React.useRef<HTMLSpanElement>(null);
   const items = React.useMemo(() => {
-    const out: ({ i: number; kind: "mark"; e: Edit } | { i: number; kind: "model"; s: Mark3d; n: number; words: string } | { i: number; kind: "line"; row: number; text: string })[] = [];
+    const out: ({ i: number; kind: "mark"; e: Edit } | { i: number; kind: "model"; s: Mark3d; n: number; words: string } | { i: number; kind: "sent"; note: SentNote } | { i: number; kind: "line"; row: number; text: string })[] = [];
     edits.forEach((e, k) => out.push({ i: k, kind: "mark", e }));
     for (const s of sessions) for (const c of s.corrections) out.push({ i: base.marks + c.n - 1, kind: "model", s, n: c.n, words: ownWords(c) });
+    sent.forEach((note, k) => out.push({ i: base.sent + k, kind: "sent", note }));
     lines.forEach((l) => out.push({ i: base.lines + l.n - 1, kind: "line", row: l.row, text: l.text }));
     return out;
-  }, [edits, sessions, lines, base.marks, base.lines]);
+  }, [edits, sessions, sent, lines, base.marks, base.sent, base.lines]);
+  /* A fresh sent note types itself in: frames run until the last one is done. */
+  const typingUntil = Object.values(typing).reduce((m, t) => Math.max(m, t + TYPE_MS), 0);
+  const now = useFrames(typingUntil > (typeof performance !== "undefined" ? performance.now() : 0));
+  const fresh = typingUntil > now;
+  /* Shown while J is in the line (or the stack); a mark still waiting for its words stays. */
+  const visible = focused || fresh || edits.some((e) => !(e.note ?? "").trim());
+  /* The newest note sits on the line: the list stays at its bottom while one types in or one is added. */
+  const ol$ = React.useRef<HTMLOListElement>(null);
+  React.useLayoutEffect(() => { const el = ol$.current; if (el) el.scrollTop = el.scrollHeight; }, [sent.length, visible, fresh ? now : 0]);
   /* What `@` offers: the stack as it stands, by letter. */
   React.useEffect(() => {
-    const list: StackNote[] = items.map((x) => ({ i: x.i, kind: x.kind, words: x.kind === "mark" ? (x.e.note || rowWords(x.e)) : x.kind === "model" ? x.words : x.text }));
+    const list: StackNote[] = items.map((x) => ({ i: x.i, kind: x.kind === "sent" ? "line" : x.kind, words: x.kind === "mark" ? (x.e.note || rowWords(x.e)) : x.kind === "model" ? x.words : x.kind === "sent" ? x.note.text : x.text }));
     useStackNotes.setState({ list });
   }, [items]);
   React.useEffect(() => () => useStackNotes.setState({ list: [] }), []);
   const float = useFloatBox(anchor, floating && items.length > 0);
   const anchorEl = floating ? <span ref={anchor} aria-hidden data-note-anchor="" style={{ display: "block", height: 0 }} /> : null;
-  if (!items.length) return anchorEl;
+  if (!items.length || !visible) return anchorEl;
   if (floating && !float) return anchorEl;
   const field: React.CSSProperties = { flex: "1 1 auto", minWidth: 0, padding: 0, border: 0, background: "transparent", font: `600 12.5px/1.35 ${mono}`, outline: "none", textShadow: floating ? EDGE : undefined };
   const ol = (
-    <ol data-note-stack={items.length} data-note-stack-float={floating ? "" : undefined} data-note-stack-reveal={p < 1 ? "" : undefined} aria-label="Your notes, A to Z, above the line"
+    <ol ref={ol$} tabIndex={-1}
+      /* A press on a note's keys (×, a typed line) leaves the focus in the line, so the stack does not shut under it. */
+      onMouseDown={(e) => { if (!(e.target as Element).closest("input")) e.preventDefault(); }}
+      data-note-stack={items.length} data-note-stack-fresh={fresh ? "" : undefined} data-note-stack-float={floating ? "" : undefined} data-note-stack-reveal={p < 1 ? "" : undefined} aria-label="Your notes, A to Z, above the line"
       style={{ listStyle: "none", margin: 0, display: "flex", flexDirection: "column", gap: 3, font: `600 12.5px/1.35 ${mono}`,
         ...(floating && float ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float.bottom, maxHeight: float.max, overflowY: "auto", padding: "6px 10px 6px 8px", background: "transparent", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent` }
           : { maxHeight: 240, overflowY: "auto", padding: "4px 10px 4px 0" }) }}>
       {items.map((x) => {
         const c = ink(x.i), l = letterOf(x.i);
-        const words = x.kind === "mark" ? x.e.note : x.kind === "model" ? x.words : x.text;
+        const words = x.kind === "mark" ? x.e.note : x.kind === "model" ? x.words : x.kind === "sent" ? x.note.text : x.text;
+        /* A sent note still typing in: only what is typed so far (the stack climbs as it wraps); not started yet, not shown. */
+        const start = x.kind === "sent" ? typing[x.note.id] : undefined;
+        const typed = start === undefined ? -1 : typedCount(words.length, now - start);
+        if (typed === 0) return null;
+        const growing = typed > 0 && typed < words.length;
         return (
-          <li key={x.kind === "mark" ? `m${x.e.id}` : x.kind === "model" ? `s${x.n}:${x.s.model?.name ?? ""}` : `l${x.row}`} data-stack-note={l} data-stack-kind={x.kind} data-stack-ink={c}
+          <li key={x.kind === "mark" ? `m${x.e.id}` : x.kind === "model" ? `s${x.n}:${x.s.model?.name ?? ""}` : x.kind === "sent" ? `n${x.note.id}` : `l${x.row}`} data-stack-note={l} data-stack-kind={x.kind} data-stack-ink={c} data-stack-sent={x.kind === "sent" ? x.note.id : undefined} data-stack-growing={growing ? "" : undefined}
             style={{ display: "flex", alignItems: "baseline", gap: 7, minWidth: 0, color: c }}>
             <Letter i={x.i} ink={c} />
             {x.kind === "model" ? <button type="button" data-stack-cube={x.n} aria-label={`Note ${l} on ${x.s.model?.name ?? "the model"}: show it`} onClick={() => x.s.select(x.n)} style={{ flex: "none", alignSelf: "center", display: "inline-flex", padding: 0, border: 0, background: "transparent" }}><ModelCube size={14} /></button> : null}
             {x.kind === "mark" ? <span aria-hidden title={markWord(x.e)} style={{ flex: "none", alignSelf: "center", width: 5, height: 5, borderRadius: 9, background: c, opacity: 0.7 }} /> : null}
-            {p < 1 ? (
-              <span data-stack-typing="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{shown(words || "", p)}</span>
+            {growing ? (
+              <span data-stack-typing="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{words.slice(0, typed)}</span>
+            ) : p < 1 ? (
+              <span data-stack-typing="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Held words={words || ""} p={p} /></span>
+            ) : x.kind === "sent" ? (
+              <span data-stack-sent-words="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: c }}><LineWords text={x.note.text} tone={tone} /></span>
             ) : x.kind === "line" ? (
               /* A typed line: a press takes it back into the line to change it (the line holds one prompt at a time). */
               <button type="button" data-stack-line={x.row} title="Press to change this line in the box" onClick={() => onPick(x.row)}
@@ -159,7 +241,7 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt }: { tone: s
                 style={{ ...field, color: c, caretColor: c }} />
             )}
             {x.kind !== "line" ? (
-              <button type="button" data-stack-remove={l} aria-label={`Drop note ${l}`} title="Drop this note" onClick={() => (x.kind === "mark" ? removeKept(x.e.id) : x.s.remove(x.n))}
+              <button type="button" data-stack-remove={l} aria-label={`Drop note ${l}`} title="Drop this note" onClick={() => (x.kind === "mark" ? removeKept(x.e.id) : x.kind === "sent" ? dropSentNote(x.note.id) : x.s.remove(x.n))}
                 style={{ flex: "none", alignSelf: "center", width: 16, height: 16, padding: 0, borderRadius: 4, color: "#9aa6b8", fontWeight: 900, lineHeight: "14px", background: "transparent", border: 0, textShadow: floating ? EDGE : undefined }}>×</button>
             ) : null}
           </li>

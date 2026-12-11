@@ -82,10 +82,12 @@ const P = "[data-agents-left] ";
 const line = page.locator(P + "[data-terminal-line]");
 try {
   await page.waitForTimeout(1200);
+  /* 📝 NOTES2: the stack shows while the line has the focus. */
+  await line.click();
+  await page.waitForTimeout(1000);
   const marks = await page.evaluate(() => [...document.querySelectorAll("[data-note-stack] [data-stack-note]")].map((e) => [e.getAttribute("data-stack-note"), e.getAttribute("data-stack-kind")]));
   check("B1. the two marks stand above the line as A and B", JSON.stringify(marks) === JSON.stringify([["A", "mark"], ["B", "mark"]]), JSON.stringify(marks));
   check("B1. no +N key on the line", (await page.locator(P + "[data-line-edits]").count()) === 0);
-  await line.click();
   await page.keyboard.type("make the shark bigger");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.type("teeth sharper");

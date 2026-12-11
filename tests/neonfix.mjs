@@ -51,7 +51,8 @@ if (bits) {
   check("A2. Gemini's two squares are in the grid, one over the other", GRID.includes("gemini") && GRID.includes("create") && at("gemini")[1] === at("create")[1] && at("gemini")[0] === 0 && at("create")[0] === 1);
   check("A2. the six keys J placed keep their places (+ bottom right, Iterations left of it, Notes on it)", GRID.length === GRID_COLUMNS * GRID_ROWS && at("plus")[0] === 1 && at("plus")[1] === GRID_COLUMNS - 1 && at("iterations")[1] === GRID_COLUMNS - 2 && at("notes")[0] === 0 && at("notes")[1] === at("plus")[1]);
   check("A2. every key its own colour", new Set(Object.values(CELL_COLOUR)).size === GRID.length);
-  check("A2. at rest a square is as before; a taller line grows it, up to a cap", fillSize(32, 0) === cellSize(32) && fillSize(32, 32) === cellSize(32) && fillSize(32, 60) > cellSize(32) && fillSize(32, 60) === cellSize(60) && fillSize(32, 400) === CELL_MAX);
+  /* 📝 NOTES2 (J, 10 Dec 18:50: "i dont want it any bigger than these so in between the two sizes"): one size now, bigger than the old resting square. */
+  check("A2. the squares keep one size, bigger than the line's resting square, under the cap", fillSize(32, 0) > cellSize(32) && fillSize(32, 60) === fillSize(32, 0) && fillSize(32, 400) === fillSize(32, 0) && fillSize(32, 0) < CELL_MAX);
 } else check("A2. the grid's rules load", false);
 const tok = await load("../src/features/agents/panel/inlineTokens.ts");
 if (tok) {
@@ -65,7 +66,7 @@ if (tok) {
 } else check("A2. the chips' rules load", false);
 const mv = src("src/features/agents/panel/MessageVoid.tsx"), grid = src("src/features/agents/panel/LineGrid.tsx");
 check("A2. the message box hands both keys to the grid", /gemini: <GeminiKey job="audit"/.test(mv) && /create: <GeminiKey job="create"/.test(mv));
-check("A2. the grid reads the line's real height", /ResizeObserver/.test(grid) && /fillSize\(height, rowH\)/.test(grid));
+check("A2. the grid takes its one size", /fillSize\(height, 0\)/.test(grid));
 
 /* job 3 */
 const rules = await load("../src/features/agents/icons/iconRules.ts");
