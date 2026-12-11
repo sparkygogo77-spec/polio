@@ -29,7 +29,7 @@ export const PAGE_GROUPS: PageGroup[] = [
       { id: "compare", name: "Compare", icon: "⚖", what: "Two sites at the same width, scrolling as one.", open: { route: "/builder/compare" } },
       { id: "preview", name: "Live preview", icon: "👁", what: "The site as a visitor sees it, with no Builder around it.", open: { route: "/builder/preview" } },
       { id: "audit", name: "Audit and optimize", icon: "🩺", what: "Every feature on one dated line, what each costs a deployment, and the cuts on offer.", open: { route: "/builder/audit" } },
-      { id: "draw", name: "Draw", icon: "🖌", what: "A drawing pad: pen, colours, shapes, text and undo; save a drawing or send it to a chat.", open: { route: "/draw" } },
+      { id: "draw", name: "Draw", icon: "🖌", what: "Draw over what is on screen: pen, colours, shapes, text and undo; Done puts it in your prompt.", open: { route: "/draw" } },
       { id: "choices", name: "Choices lab", icon: "🧪", what: "Nine ways to see options and pick from them, tried on example fruits.", open: { route: "/choices-lab" } },
     ],
   },
