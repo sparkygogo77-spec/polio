@@ -22,12 +22,12 @@ import { Glow } from "./glow";
 export type SelectMode = "select" | "draw";
 
 /** One rung of what the pointer could select: a world thing (blocks) or a scene object (a creature or a part of it). */
-type Rung = { what: string; kind: string; size: string; box: THREE.Box3; blocks?: number; thing?: Thing; obj?: THREE.Object3D; parts?: string[] };
+export type Rung = { what: string; kind: string; size: string; box: THREE.Box3; blocks?: number; thing?: Thing; obj?: THREE.Object3D; parts?: string[] };
 
 const plainName = (n: string) => n.replace(/\.(glb|gltf|blend)$/i, "").replace(/[_\-.]+/g, " ").replace(/\s+/g, " ").trim();
 
 /** The scene objects that are creatures (or the person): each with the name it goes by. */
-function bodies(st: ModelStage, model: string): { root: THREE.Object3D; name: string }[] {
+export function bodies(st: ModelStage, model: string): { root: THREE.Object3D; name: string }[] {
   const out: { root: THREE.Object3D; name: string }[] = [];
   if (st.root) out.push({ root: st.root, name: plainName(model) || "model" });
   for (const g of st.guests ?? []) out.push({ root: g.root, name: plainName(g.name) || "creature" });
@@ -37,16 +37,16 @@ function bodies(st: ModelStage, model: string): { root: THREE.Object3D; name: st
   return out;
 }
 
-const shown = (o: THREE.Object3D | null) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+export const shown = (o: THREE.Object3D | null) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
 
-function boxOfObj(o: THREE.Object3D): THREE.Box3 {
+export function boxOfObj(o: THREE.Object3D): THREE.Box3 {
   let verts = 0;
   o.traverse((x) => { const g = (x as THREE.Mesh).geometry; if (g?.attributes?.position) verts += g.attributes.position.count; });
   return new THREE.Box3().setFromObject(o, verts < 30000);
 }
 
 /** The rungs for a mesh the pointer met: the part, the bigger parts it sits in, the whole creature. */
-function objectRungs(mesh: THREE.Object3D, body: { root: THREE.Object3D; name: string }): Rung[] {
+export function objectRungs(mesh: THREE.Object3D, body: { root: THREE.Object3D; name: string }): Rung[] {
   const out: Rung[] = [];
   let last = 0;
   const chain: THREE.Object3D[] = [];
@@ -73,13 +73,13 @@ function objectRungs(mesh: THREE.Object3D, body: { root: THREE.Object3D; name: s
   return out;
 }
 
-function thingRung(t: Thing): Rung {
+export function thingRung(t: Thing): Rung {
   const box = new THREE.Box3(new THREE.Vector3(...t.box.min), new THREE.Vector3(...t.box.max));
   return { what: t.what, kind: t.kind, size: sizeWords(t), box, blocks: t.count, thing: t };
 }
 
 /** The box's outline on the screen (client px): the rectangle round its corners in front of the camera. */
-function outline(st: ModelStage, b: THREE.Box3): [number, number][] {
+export function outline(st: ModelStage, b: THREE.Box3): [number, number][] {
   const xs: number[] = [], ys: number[] = [];
   for (let i = 0; i < 8; i++) {
     const s = st.toScreen(new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z));
@@ -252,8 +252,8 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
   if (!on || (!r && !flash) || !box) return null;
   return (
     <div data-sandselect-label={r ? r.kind : "flash"} aria-live="polite" className="pointer-events-none absolute rounded-md px-2 py-1 text-[11.5px] leading-tight"
-      style={{ left: Math.min((lit?.x ?? box.left + box.width / 2) - box.left + 14, box.width - 230), top: Math.max(4, (lit?.y ?? box.top + 60) - box.top + 16), maxWidth: 220, zIndex: 6, background: "rgba(10,6,20,.88)", border: `1px solid #ffe14d88`, color: "#fff", fontFamily: "Inter, system-ui, sans-serif" }}>
-      {flash ? <b className="block" data-sandselect-flash="" style={{ color: "#ffe14d" }}>{flash}</b> : null}
+      style={{ left: Math.min((lit?.x ?? box.left + box.width / 2) - box.left + 14, box.width - 230), top: Math.max(4, (lit?.y ?? box.top + 60) - box.top + 16), maxWidth: 220, zIndex: 6, background: "rgba(10,6,20,.88)", border: `1px solid #3d8bff88`, color: "#fff", fontFamily: "Inter, system-ui, sans-serif" }}>
+      {flash ? <b className="block" data-sandselect-flash="" style={{ color: "#3d8bff" }}>{flash}</b> : null}
       {r ? (
         <>
           <b className="block">{r.what}</b>
@@ -269,7 +269,7 @@ export function SelectChips({ mode, set }: { mode: SelectMode; set: (m: SelectMo
   const chip = (m: SelectMode, label: string, title: string) => (
     <button type="button" data-sandselect-mode={m} aria-pressed={mode === m} title={title} onClick={() => set(m)}
       className="tactile inline-flex items-center gap-1 rounded-md px-2 text-[11.5px] font-semibold"
-      style={{ height: 24, color: "#fff", background: mode === m ? (m === "select" ? "rgba(255,225,77,.3)" : "rgba(255,59,107,.35)") : "rgba(255,255,255,.08)", border: `1px solid ${mode === m ? (m === "select" ? "#ffe14d" : "#ff3b6b") : "rgba(255,255,255,.2)"}` }}>{label}</button>
+      style={{ height: 24, color: "#fff", background: mode === m ? (m === "select" ? "rgba(61,139,255,.3)" : "rgba(255,59,107,.35)") : "rgba(255,255,255,.08)", border: `1px solid ${mode === m ? (m === "select" ? "#3d8bff" : "#ff3b6b") : "rgba(255,255,255,.2)"}` }}>{label}</button>
   );
   return (
     <div data-sandselect-chips={mode} role="group" aria-label="Select or draw" className="flex items-center gap-1">

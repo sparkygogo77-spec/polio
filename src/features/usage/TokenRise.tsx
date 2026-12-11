@@ -16,15 +16,17 @@
 import * as React from "react";
 import { create } from "zustand";
 import { useTokenStore, useTokensLive } from "../agents/graph/useTokens";
-import { tok, type TokenChat } from "../agents/graph/tokenLay";
+import { tok, type TokenChat, type TokenTurn } from "../agents/graph/tokenLay";
 import { HELPER_ORIGIN } from "../agents/context";
 import { readRunningNow } from "../agents/running/RunningOnPc";
 import type { RunningNow } from "../agents/running/running";
 import type { UsageChat } from "../agents/graphs/model";
+import { activeMs, isSpan, minutesWords, modelName, perMinute, SPANS, toolColour, turnGroups, type SpanId } from "./usageFacts";
 import { cpuWords, heaviest, memWords, partsWords, ringFrac, riseLay, spentLately, SPIKE_TOKENS, stepChat, totalOf, type LoadPart, type RiseChat, type RiseView, type Stretch } from "./riseMath";
 
 const INK = "#ece6ff", MUTED = "#a99fc4", GRID = "rgba(190,170,255,0.14)", HOT = "#ff7a59", CPU = "#5fe1ff";
-const GH = 300, BAND_H = 16, AXIS_H = 18, PANE_ROOM = 200, PANE_W = 260;
+const GH = 300, BAND_H = 16, AXIS_H = 18, PANE_ROOM = 200, PANE_W = 260, PANE_WIDE = 360;
+const SPAN_KEY = "polio.usage.span";
 /** 📈 TOKENRISE2: memory and CPU are read this often (the Helper shares one look for 2 s). */
 export const LOAD_MS = 3_000;
 const TICK_MS = 2_000;
@@ -127,6 +129,12 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
   const [one, setOne] = React.useState<string | null>(null);
   const [hover, setHover] = React.useState<string | null>(null);
   const [pin, setPin] = React.useState<string | null>(null);
+  /* 📈 USAGEGRAPH (J, 11 Dec: "i need a slower time chart"): the clock's span, kept on this browser. */
+  const [span, setSpanNow] = React.useState<SpanId>(() => { try { const v = localStorage.getItem(SPAN_KEY); return isSpan(v) ? v : "all"; } catch { return "all"; } });
+  const setSpan = (v: SpanId) => { setSpanNow(v); try { localStorage.setItem(SPAN_KEY, v); } catch { /* private window */ } };
+  const spanMs = SPANS.find((x) => x.id === span)?.ms ?? null;
+  const [turnAt, setTurnAt] = React.useState<number | null>(null);
+  React.useEffect(() => setTurnAt(null), [pin]);
   React.useEffect(() => {
     (window as unknown as { __tokenrise?: unknown }).__tokenrise = { seed: (s: Seed) => useRiseSeed.setState({ seed: { ...useRiseSeed.getState().seed, ...s } }) };
     const t = window.setInterval(() => setNow(Date.now()), TICK_MS);
@@ -163,9 +171,11 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
   const ids = React.useMemo(() => [...all].sort((a, b) => spentLately(b, clock) - spentLately(a, clock) || totalOf(b) - totalOf(a)).map((c) => c.id), [all, clock]);
   const cur = view === "one" ? (one && ids.includes(one) ? one : pin && ids.includes(pin) ? pin : ids[0] ?? null) : null;
   const shown = view === "one" ? all.filter((c) => c.id === cur) : all;
-  const rowsOfBands = Math.max(1, ...riseLay([], stretches, w, GH, clock).bands.map((b) => b.row + 1));
+  const l = React.useMemo(() => riseLay(shown, stretches, w, GH, clock, spanMs), [shown, stretches, w, clock, spanMs]);
+  const rowsOfBands = Math.max(1, ...l.bands.map((b) => b.row + 1));
   const top = rowsOfBands * BAND_H + 6;
-  const l = React.useMemo(() => riseLay(shown, stretches, w, GH, clock), [shown, stretches, w, clock]);
+  const usageById = React.useMemo(() => new Map(rows.map((u) => [u.id, u])), [rows]);
+  const tcById = React.useMemo(() => new Map((read && read.ok ? read.chats : []).map((c) => [c.id, c])), [read]);
   const byId = new Map(all.map((c) => [c.id, c]));
   const spiking = all.filter((c) => spentLately(c, clock) >= SPIKE_TOKENS).sort((a, b) => spentLately(b, clock) - spentLately(a, clock));
   const heavy = heaviest(all.filter((c) => c.live));
@@ -187,6 +197,10 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
             <button type="button" data-rise-step="1" aria-label="Next chat" style={btn(false)} onClick={() => setOne(stepChat(ids, cur, 1))}>▶</button>
           </>
         ) : null}
+        <span data-rise-spans="" className="flex items-center" style={{ gap: 4 }}>
+          <span>Clock:</span>
+          {SPANS.map((x) => <button key={x.id} type="button" data-rise-span={x.id} aria-pressed={span === x.id} style={btn(span === x.id)} onClick={() => setSpan(x.id)}>{x.label}</button>)}
+        </span>
         <span data-rise-spiking={spiking.length} style={{ marginLeft: "auto" }}>
           {!read ? "Reading every chat's steps…" : !read.ok ? read.error : spiking.length
             ? <>Spiking now: {spiking.slice(0, 4).map((c) => <b key={c.id} style={{ color: HOT, marginLeft: 6 }}>{c.emoji} {c.label} +{tok(spentLately(c, clock))}</b>)}<span> in 10 min</span></>
@@ -251,13 +265,16 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
             </button>
           );
         })}
-        {oi && oc ? (
+        {oi && oc ? (() => { const pw = Math.min(pin === oc.id ? PANE_WIDE : PANE_W, w), pt = top + oi.y + oi.r + 6; return (
           <div data-rise-pane={oc.id} style={{
-            position: "absolute", zIndex: 5, width: Math.min(PANE_W, w), top: top + oi.y + oi.r + 6, left: Math.max(0, Math.min(w - Math.min(PANE_W, w), oi.x - Math.min(PANE_W, w) / 2)),
+            position: "absolute", zIndex: 5, width: pw, top: pt, left: Math.max(0, Math.min(w - pw, oi.x - pw / 2)),
+            maxHeight: Math.max(120, top + GH + AXIS_H + PANE_ROOM - pt), overflowY: "auto",
             padding: "9px 11px", borderRadius: 10, background: "rgba(14,6,30,0.96)", border: `1px solid ${oc.colour}`, boxShadow: `0 6px 22px rgba(0,0,0,.5)`, fontSize: 12, lineHeight: 1.45, pointerEvents: pin === oc.id ? "auto" : "none",
           }}>
             <div style={{ fontWeight: 800, fontSize: 13 }}>{oc.emoji} {oc.label} <span style={{ color: MUTED, fontWeight: 600 }}>· {oi.done ? "finished, stopped here" : "working"}</span></div>
+            <ModelLine u={usageById.get(oc.id)} />
             <div><span style={{ color: MUTED }}>Tokens</span> <b data-rise-pane-tokens="">{tok(oi.total)}</b> · <span style={{ color: oi.spike >= SPIKE_TOKENS ? HOT : MUTED }}>+{tok(oi.spike)} in the last 10 min</span></div>
+            <RateLine steps={oc.steps} total={oi.total} />
             <div><span style={{ color: MUTED }}>Memory on this PC</span> <b data-rise-pane-mem="">{memWords(oc.mb)}</b></div>
             {partsWords(oc.ownMb, oc.parts) ? <div data-rise-pane-parts="" style={{ color: MUTED, fontSize: 11 }}>{partsWords(oc.ownMb, oc.parts)}</div> : null}
             {oc.mb != null ? (
@@ -266,10 +283,67 @@ export function TokenRise({ usage }: { usage: UsageChat[] }) {
               </div>
             ) : null}
             <div style={{ color: MUTED }}>{oc.steps.length} steps · {oc.kind === "coordinator" ? "coordinator" : oc.runBy ? `run by ${byId.get(oc.runBy)?.label ?? "its coordinator"}` : "lane"}{oc.steps.length ? ` · last step ${time(Math.max(...oc.steps.map((s) => s.at)))}` : ""}</div>
+            {pin === oc.id && tcById.get(oc.id) ? <TurnSteps tc={tcById.get(oc.id)!} at={turnAt} onAt={setTurnAt} /> : pin !== oc.id ? <div style={{ color: MUTED, fontSize: 11, marginTop: 3 }}>Click the icon to keep this open and see each turn's steps in order.</div> : null}
             {pin === oc.id ? <div style={{ color: MUTED, fontSize: 11, marginTop: 3 }}>Kept open: click the icon again or the empty graph to close.</div> : null}
           </div>
-        ) : null}
+        ); })() : null}
       </div>
+    </div>
+  );
+}
+
+/* ── 📈 USAGEGRAPH (J, 11 Dec: "show model and effort"; "an avg of tokens per min of its active run time"). ── */
+function ModelLine({ u }: { u: UsageChat | undefined }) {
+  return (
+    <div data-rise-pane-model={u?.model ?? ""} data-rise-pane-effort={u?.effort ?? ""}>
+      <span style={{ color: MUTED }}>Model</span> <b>{modelName(u?.model)}</b> · <span style={{ color: MUTED }}>effort</span> <b>{u?.effort || "not known"}</b>
+    </div>
+  );
+}
+function RateLine({ steps, total }: { steps: { at: number }[]; total: number }) {
+  const ms = activeMs(steps.map((s) => s.at));
+  if (!ms) return null;
+  return (
+    <div data-rise-pane-rate={Math.round(perMinute(total, ms))}>
+      <span style={{ color: MUTED }}>Average</span> <b>{tok(perMinute(total, ms))} a minute</b> <span style={{ color: MUTED }}>over {minutesWords(ms)} of run time (gaps over 5 min left out)</span>
+    </div>
+  );
+}
+
+/* ── 📈 USAGEGRAPH (J, 11 Dec: "i want the status lines to be interwoven into its token updates so we can get a better
+   idea of what every token is for … group the same function or make each turn a list or infograph of what it did in
+   order"): one turn at a time, ◀ ▶ through them; a strip cut by what each run of steps did, as wide as its tokens,
+   then the same runs as a numbered list. ── */
+function TurnSteps({ tc, at, onAt }: { tc: TokenChat; at: number | null; onAt: (n: number) => void }) {
+  const turns: TokenTurn[] = tc.turns.length ? tc.turns : [...new Set(tc.steps.map((s) => s.turn))].map((n) => ({ n, at: 0, by: "wake" as const, tokens: 0, steps: 0 }));
+  if (!turns.length) return null;
+  const i = at === null ? turns.length - 1 : Math.max(0, Math.min(turns.length - 1, at));
+  const t = turns[i]!;
+  const steps = tc.steps.filter((s) => s.turn === t.n);
+  const groups = turnGroups(steps);
+  const sum = Math.max(1, groups.reduce((a, g) => a + g.tokens, 0));
+  const nav: React.CSSProperties = { width: 22, height: 20, borderRadius: 6, border: `1px solid ${GRID}`, background: "rgba(10,4,24,0.5)", color: INK, cursor: "pointer", fontSize: 10, padding: 0 };
+  const woke = t.by === "J" ? "your message" : t.wake ? `a wake (${t.wake.kind})` : "a wake";
+  return (
+    <div data-rise-turn={t.n} style={{ marginTop: 6, paddingTop: 6, borderTop: `1px solid ${GRID}` }}>
+      <div className="flex items-center" style={{ gap: 6 }}>
+        <button type="button" data-rise-turn-step="-1" aria-label="Turn before" style={nav} disabled={i === 0} onClick={() => onAt(i - 1)}>◀</button>
+        <b>Turn {t.n}</b><span style={{ color: MUTED }}>of {turns.length} · {woke}</span>
+        <button type="button" data-rise-turn-step="1" aria-label="Turn after" style={{ ...nav, marginLeft: "auto" }} disabled={i === turns.length - 1} onClick={() => onAt(i + 1)}>▶</button>
+      </div>
+      <div style={{ color: MUTED, fontSize: 11 }}>{tok(sum)} tokens in {steps.length} steps{steps.length ? ` · ${minutesWords(activeMs(steps.map((s) => s.at)))}` : ""}</div>
+      <div data-rise-turn-strip={groups.length} style={{ display: "flex", height: 10, borderRadius: 4, overflow: "hidden", margin: "5px 0", background: "rgba(255,255,255,0.05)" }}>
+        {groups.map((g, k) => <span key={k} title={`${g.tool} ×${g.n}: ${tok(g.tokens)}`} style={{ width: `${(g.tokens / sum) * 100}%`, minWidth: 2, background: toolColour(g.tool), opacity: 0.85, borderRight: "1px solid rgba(0,0,0,0.4)" }} />)}
+      </div>
+      <ol data-rise-turn-list="" style={{ margin: 0, paddingLeft: 18, fontSize: 11.5, lineHeight: 1.45 }}>
+        {groups.map((g, k) => (
+          <li key={k} data-rise-turn-group={g.tool}>
+            <span style={{ display: "inline-block", width: 7, height: 7, borderRadius: 7, background: toolColour(g.tool), marginRight: 5 }} />
+            <b>{g.tool}{g.n > 1 ? ` ×${g.n}` : ""}</b> <span style={{ color: MUTED }}>· {tok(g.tokens)}{g.thought ? ` · thought ${g.thought === g.n ? "first" : `first ${g.thought}×`}` : ""}</span>
+            {g.names.length ? <div style={{ color: MUTED, fontSize: 10.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.names.join(" · ")}</div> : null}
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

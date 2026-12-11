@@ -1,0 +1,43 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T11:00:00Z",
+  "added": [
+    {
+      "words": "Builder pages: every page of the Builder as a grid of keys, each saying where its own key lives; pages with no designated area are pointed out in orange, and one press shows only those",
+      "where": "[data-builder-pages]",
+      "in": "The bar's ⋯ → Builder pages"
+    },
+    {
+      "words": "Usage is one graph: pick the clock (10 min, 1 hour, 6 hours, whole day) for a slower chart; a chat's pane shows its model and effort and its average tokens a minute over the time it actually ran",
+      "where": "[data-token-rise]",
+      "in": "C-Panel head → Usage, or Builder pages → Usage"
+    },
+    {
+      "words": "Click a chat on the Usage graph to keep its pane: each turn's steps in order as a coloured strip and a list, runs of the same tool folded (Read ×4, Edit, Bash …), ◀ ▶ through its turns",
+      "where": "[data-rise-turn]",
+      "in": "Usage → click a chat's icon"
+    },
+    {
+      "words": "Past chats grouped by model and effort (not by coordinator), with each group's average a chat and its kits",
+      "where": "[data-usage-fold=\"models\"]",
+      "in": "Usage → Past chats by model and effort"
+    },
+    {
+      "words": "The bar's ⋯ over Usage: a key in it now opens its page instead of landing hidden under Usage",
+      "where": "[data-topbar-more]",
+      "in": "The bar's ⋯"
+    }
+  ],
+  "removed": [
+    {
+      "words": "Home's Graphs key and its trip through the old whole-screen manager: Usage opens on its own, and Coordinator panel opens the docked C-Panel",
+      "where": "[data-home-pages]",
+      "in": "Home → Every page"
+    },
+    {
+      "words": "Every Usage section open at once: all but the one graph are folds, shut until pressed",
+      "where": "[data-usage-fold]",
+      "in": "Usage"
+    }
+  ]
+}

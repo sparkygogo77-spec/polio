@@ -137,7 +137,7 @@ export function findJobs(snap: Snapshot, selfPid = 0): Omit<Job, "lastUsed" | "s
     for (let q = parentOf(root), i = 0; q && i < 64; q = parentOf(q), i++) up.push(q);
     if (up.some((q) => q.pid === selfPid)) return; // the Helper's own jobs are the Helper's business
     const label = labels.find((l) => pids.includes(Number(l.pid)) || up.some((q) => q.pid === Number(l.pid) && !isChatProgram(q)))
-      || labels.find((l) => l.port && ports.has(Number(l.port)) && (l.session_id || l.session));
+      || labels.find((l) => l.port && ports.has(Number(l.port)) && (l.session_id || l.session || l.chat));
     let owner = up.find((q) => liveChats.has(q.pid) || isChatProgram(q))?.pid ?? null;
     if (owner === null && label) owner = chatOfLabel(sessions, label)?.pid ?? null;
     const keepUntil = Number(label?.keepUntil) || 0;

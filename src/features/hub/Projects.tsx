@@ -20,6 +20,7 @@ import { ask } from "@/features/home/kinds";
 import { leaveHome } from "@/features/home/store";
 import { create } from "zustand";
 import { MobConsole } from "@/features/mobmaker/MobConsole";
+import { OpenInSandbox } from "./sandui/OpenInSandbox";
 import { openMobMaker, useMobMaker } from "@/features/mobmaker/store";
 import { LanternFace } from "./LanternFace";
 import { HelperConnect, useHelperProjects } from "./HelperConnect";
@@ -272,6 +273,7 @@ export function ProjectsTier() {
       {connected ? null : <HelperConnect width="100%" height={64} wide />}
       {body[take]}
       {newOpen ? <NewSheet /> : null}
+      {mobOpen ? <OpenInSandbox id="mob" onOpened={() => openMobMaker(false)} style={{ padding: "4px 0" }} /> : null}
       {mobOpen ? <MobConsole /> : null}
     </section>
   );

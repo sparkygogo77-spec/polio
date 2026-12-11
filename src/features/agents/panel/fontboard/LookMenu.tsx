@@ -6,6 +6,11 @@
  * (never over it), in the right-click wheel's blue. Its first row is the font reel: the mouse wheel over it steps
  * through the faces and the part wears each one as it comes. Below: Thickness (weights, then an outline past the
  * heaviest), Size, the colour spectrum, and every one of the 500+ faces behind one press.
+ *
+ * 🧩 PANELCLICK (J, 11 Dec 09:04: "still cant edit the highlighted color of the font, need all the settings like i had for
+ * websites before within my wheel menu"): the spectrum paints the words or their highlight (the colour behind them, or
+ * none), with the colours used last as swatches; and the website font popup's Letter spacing and Line height, plus
+ * Italic, Underline and capitals, are here too.
  */
 import * as React from "react";
 import { BLUE_FACE, BLUE_RIM } from "@/features/studio/radial/popupPlace";
@@ -16,8 +21,13 @@ import { FONT_LIST, stackOf, familyIn, type FontKind } from "./fontList";
 import { loadFamily } from "./loadFont";
 import { Spectrum } from "./Spectrum";
 import { PICK_GROUPS, REEL, reelIndex, reelStack, reelStep, J_PICKS } from "./picks";
+import { NotesGround } from "../../coordpanel/NotesGround";
+import { elementAt, partToPrompt } from "@/features/studio/interface/pick/toPrompt";
 
 const W = 292;
+const RECENT_KEY = "polio.partLook.recent";
+const readRecent = (): string[] => { try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(v) ? v.filter((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)).slice(0, 8) : []; } catch { return []; } };
+const isHex = (c: string | undefined): c is string => /^#[0-9a-f]{6}$/i.test(c ?? "");
 /** A chat whose name was right-clicked: its icon can change here. */
 export type MenuChat = { id: string; code: string };
 const NAME_WORDS = (n: string) => n.replace(/^[a-z]+:/, (m) => `${m.slice(0, -1)} · `).replace(/local_[0-9a-f-]+/, "this chat");
@@ -62,6 +72,17 @@ export function LookMenu({ name, pointer, part, chat = null, onClose }: { name: 
   const [every, setEvery] = React.useState(false);
   const [q, setQ] = React.useState("");
   const [kind, setKind] = React.useState<FontKind | "all">("all");
+  /* 🧩 PANELCLICK: what the spectrum paints, the words or their highlight; and the colours used last. */
+  const [paint, setPaint] = React.useState<"words" | "mark">("words");
+  const [recent, setRecent] = React.useState<string[]>([]);
+  React.useEffect(() => setRecent(readRecent()), []);
+  const lastPainted = paint === "mark" ? look.mark : look.color;
+  React.useEffect(() => {
+    if (!isHex(lastPainted)) return;
+    const id = window.setTimeout(() => setRecent((r) => { const n = [lastPainted, ...r.filter((c) => c.toLowerCase() !== lastPainted.toLowerCase())].slice(0, 8); try { localStorage.setItem(RECENT_KEY, JSON.stringify(n)); } catch { /* shown, not kept */ } return n; }), 700);
+    return () => window.clearTimeout(id);
+  }, [lastPainted]);
+  const putColour = (hex: string) => set(paint === "mark" ? { mark: hex } : { color: hex });
   React.useLayoutEffect(() => {
     const el = me.current;
     if (!el) return;
@@ -120,6 +141,14 @@ export function LookMenu({ name, pointer, part, chat = null, onClose }: { name: 
         <button type="button" data-huefont-close="" aria-label="Close" onClick={onClose} style={{ fontSize: 13, color: "#e6f7ff", padding: "0 4px" }}>✕</button>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 9, padding: "9px 11px 11px" }}>
+        {/* 📝 NOTES4 (J, 11 Dec 08:39: "right click import interfaces as chips … right click thumbs up or down designs and
+            prompt the issue"): this part into the prompt line as a chip, or with a thumb before it. */}
+        <div data-notes4-to-prompt="" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          {([["", "⌖ Into the prompt"], ["up", "👍"], ["down", "👎"]] as const).map(([v, label]) => (
+            <button key={v || "chip"} type="button" data-notes4-ui-chip={v || "chip"} title={v === "up" ? "Into the prompt with a thumbs up" : v === "down" ? "Into the prompt with a thumbs down: type what is wrong after it" : "This part, named, as a chip in the C-Panel's line"}
+              onClick={() => { const el = elementAt(pointer.x, pointer.y); onClose(); void partToPrompt(el, v || undefined); }} style={chip(false)}>{label}</button>
+          ))}
+        </div>
         {/* The reel: the face before, the one worn, the face after; scroll to turn it. */}
         <div ref={reel} data-panelfont-reel={now?.name ?? ""} title="Scroll to go through the fonts" style={{ borderRadius: 10, background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.14)", padding: "4px 6px", cursor: "ns-resize", userSelect: "none" }}>
           <button type="button" data-panelfont-step="-1" onClick={() => step(-1)} style={{ display: "block", width: "100%", textAlign: "center", fontSize: 13, lineHeight: "20px", fontFamily: reelStack(prev), color: "rgba(255,255,255,.45)", whiteSpace: "nowrap", overflow: "hidden" }}>{prev.name}</button>
@@ -146,7 +175,41 @@ export function LookMenu({ name, pointer, part, chat = null, onClose }: { name: 
             ))}
           </span>
         </div>
-        <Spectrum value={/^#[0-9a-f]{6}$/i.test(look.color ?? "") ? look.color : undefined} onChange={(hex) => set({ color: hex })} />
+        <div style={lab}>Style
+          <span style={{ display: "flex", gap: 4 }}>
+            <button type="button" data-panelfont-italic="" aria-pressed={!!look.italic} onClick={() => set({ italic: look.italic ? undefined : true })} style={{ ...chip(!!look.italic), fontStyle: "italic" }}>Italic</button>
+            <button type="button" data-panelfont-underline="" aria-pressed={!!look.underline} onClick={() => set({ underline: look.underline ? undefined : true })} style={{ ...chip(!!look.underline), textDecoration: "underline" }}>Underline</button>
+            {(["upper", "lower", "title"] as const).map((c) => (
+              <button key={c} type="button" data-panelfont-caps={c} aria-pressed={look.caps === c} title={c === "upper" ? "All capitals" : c === "lower" ? "All small letters" : "A capital to start each word"} onClick={() => set({ caps: look.caps === c ? undefined : c })} style={chip(look.caps === c)}>{c === "upper" ? "AB" : c === "lower" ? "ab" : "Ab"}</button>
+            ))}
+          </span>
+        </div>
+        <label style={lab}>Letter spacing <span style={{ color: "#fff" }}>{typeof look.spacing === "number" ? look.spacing.toFixed(2) : "its own"}</span>
+          <input data-panelfont-spacing="" type="range" min={-5} max={30} step={1} value={Math.round((look.spacing ?? 0) * 100)} onChange={(e) => set({ spacing: Number(e.target.value) / 100 })} style={{ width: 110, accentColor: BLUE_FACE }} />
+        </label>
+        <label style={lab}>Line height <span style={{ color: "#fff" }}>{typeof look.leading === "number" ? `${Math.round(look.leading * 100)}%` : "its own"}</span>
+          <input data-panelfont-leading="" type="range" min={90} max={200} step={5} value={Math.round((look.leading ?? 1.35) * 100)} onChange={(e) => set({ leading: Number(e.target.value) / 100 })} style={{ width: 110, accentColor: BLUE_FACE }} />
+        </label>
+        <div style={lab}>Colour of
+          <span style={{ display: "flex", gap: 4 }}>
+            <button type="button" data-panelfont-paint="words" aria-pressed={paint === "words"} onClick={() => setPaint("words")} style={chip(paint === "words")}>
+              <span aria-hidden style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, marginRight: 4, background: look.color ?? "#e8e3f6", verticalAlign: "-1px" }} />Words</button>
+            <button type="button" data-panelfont-paint="mark" aria-pressed={paint === "mark"} onClick={() => setPaint("mark")} style={chip(paint === "mark")}>
+              <span aria-hidden style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, marginRight: 4, background: look.mark && look.mark !== "none" ? look.mark : "transparent", border: "1px dashed rgba(255,255,255,.5)", verticalAlign: "-1px" }} />Highlight</button>
+          </span>
+        </div>
+        {paint === "mark" ? (
+          <span style={{ display: "flex", gap: 4 }}>
+            <button type="button" data-panelfont-mark-none="" aria-pressed={look.mark === "none"} onClick={() => set({ mark: "none" })} style={chip(look.mark === "none")}>No highlight</button>
+            <button type="button" data-panelfont-mark-own="" aria-pressed={!look.mark} onClick={() => set({ mark: undefined })} style={chip(!look.mark)}>Its own</button>
+          </span>
+        ) : null}
+        {recent.length ? (
+          <span data-panelfont-recent="" style={{ display: "flex", gap: 4, flexWrap: "wrap" }} title="Colours you used last">
+            {recent.map((c) => <button key={c} type="button" data-panelfont-recent-pick={c} aria-label={`Colour ${c}`} title={c} onClick={() => putColour(c)} style={{ width: 20, height: 20, borderRadius: 5, background: c, border: "1px solid rgba(255,255,255,.35)", cursor: "pointer" }} />)}
+          </span>
+        ) : null}
+        <Spectrum key={paint} value={isHex(lastPainted) ? lastPainted : undefined} onChange={putColour} />
         <input data-part-look-colour="" type="color" hidden readOnly value={/^#[0-9a-f]{6}$/i.test(look.color ?? "") ? look.color : "#e8e3f6"} />
         <button type="button" data-panelfont-every="" aria-expanded={every} onClick={() => setEvery((o) => !o)} style={{ ...chip(every), alignSelf: "flex-start" }}>{every ? "▾" : "▸"} Every font ({FONT_LIST.length})</button>
         {every ? (
@@ -162,6 +225,8 @@ export function LookMenu({ name, pointer, part, chat = null, onClose }: { name: 
             </div>
           </>
         ) : null}
+        {/* 📝 NOTES4: the notes' own ground is theirs to change here too. */}
+        {name === "notes" ? <NotesGround accent={BLUE_FACE} /> : null}
         {chat ? <EmojiRow chat={chat} /> : null}
         <AskRow name={name} chat={chat} />
         <button type="button" data-part-look-reset="" onClick={() => setPartLook(name, null)} style={{ alignSelf: "flex-start", fontSize: 11, color: "#ffb3b3", border: "1px solid rgba(255,179,179,.5)", borderRadius: 6, padding: "1px 8px" }}>Back to its own look</button>

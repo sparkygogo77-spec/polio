@@ -14,6 +14,8 @@ import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, Pen
 import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { IterPick } from "./IterPick";
 import { SelectChips, SelectTool, type SelectMode } from "../select/SelectTool";
+import { SandUi } from "@/features/hub/sandui/SandUi";
+import { useSandUi } from "@/features/hub/sandui/sandStore";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
 import { ClipSounds } from "@/features/sound/ClipSounds";
@@ -340,6 +342,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
      own scene; another view (another interface) starts with only its own model. */
   React.useEffect(() => { if (ctrl && m.url) useSandbox.getState().bind(m.id, m.url, m.name); }, [ctrl, m.id, m.url, m.name]);
   const inSandbox = ctrl && !!m.url && sbView === m.id;
+  /* 🧭 SANDUI: the Interfaces list stands where the map is: the map steps aside while it is open */
+  const sandLauncher = useSandUi((s) => s.launcher);
   /* 🎯 SANDSELECT: in the sandbox Mark models opens on Select; on a lone model, on Draw (Select one press away). */
   // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useEffect(() => { if (panel) setSelMode(inSandbox ? "select" : "draw"); }, [panel]);
@@ -528,7 +532,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {paneOn && !rigOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}
       {/* 🗺 MINIMAP (J, 3 Dec): who rules the area, in the sandbox's corner; it also keeps the faint status rims on the models. */}
       {/* 🧰 SANDPANELS: right of the panel icons, and out of the way while a big tool is pulled over the sandbox */}
-      {inSandbox && session && sandbox && !(iconsOn && wideOn) ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: iconsOn && paneOn ? 50 : 8 }} side={mapSide(boxSize, paneOn)} /> : null}
+      {inSandbox && session && sandbox && !(iconsOn && wideOn) && !sandLauncher ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: iconsOn && paneOn ? 50 : 8 }} side={mapSide(boxSize, paneOn)} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the front`} title={`${m.name}: press to bring it to the front (Alt + ← / → turns the ring)`}
@@ -581,6 +585,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       ))}
       {said ? <p className="absolute inset-x-2 bottom-2 text-center text-[11px] text-white/70">{said}</p> : null}
       <SelectTool on={ctrl && !!session && panel && selMode === "select"} stage={getStage} mark={session} wrap={wrap} model={m.name} />
+      {/* 🧭 SANDUI: the sandbox's right-click menu, its pop-up interfaces, placed buttons and new models coming in */}
+      {ctrl && inSandbox && session ? <SandUi stage={getStage} wrap={wrap} model={m.name} mainUrl={m.url!} right={paneOn ? paneWidth + 16 : 8} /> : null}
       {ctrl && marks.count ? (
         <div data-float-focus-head="" className="absolute" style={{ top: 38, right: paneOn ? paneWidth + 16 : 8 }} onPointerDown={(e) => e.stopPropagation()}>
           <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} />
@@ -607,6 +613,12 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
             <button type="button" data-model-board-markup-open="" aria-pressed={panel} aria-label="Mark up for the modeller" title="Mark up: draw on the model, then send it to the coordinator"
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: panel ? "rgba(255,59,107,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
               onClick={() => { if (panel) { setPanel(false); closeMarkup(); } else { setDesk(false); setPanel(true); openMarkup("model"); } }}><PenLine className="size-3.5" />Mark models</button>
+          ) : null}
+          {/* 🧭 SANDUI: the sandbox's interfaces in every panel layout (the icon column has it too in the icons layout) */}
+          {session && inSandbox ? (
+            <button type="button" data-sandui-foot-interfaces="" aria-pressed={sandLauncher} title="Interfaces: Builder pages that pop up over the sandbox (New mob, Questions …), and Place a button"
+              className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: sandLauncher ? "rgba(127,232,255,.3)" : "rgba(255,255,255,.08)", border: `1px solid ${sandLauncher ? "#7fe8ff" : "rgba(255,255,255,.2)"}` }}
+              onClick={() => useSandUi.getState().setLauncher(!sandLauncher)}><span aria-hidden>🪟</span>Interfaces</button>
           ) : null}
           <button type="button" data-model-round-desk-open="" aria-pressed={desk && !panel} aria-label="Round: pick a part, recolour it, mix and submit" title="Round: press a part to pick it, recolour it, put it in your mix, submit the round"
             className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: desk && !panel ? "rgba(79,240,143,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}

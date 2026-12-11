@@ -59,6 +59,7 @@ import { EmojiDrop } from "./coordpanel/EmojiDrop";
 import { LanesBoard } from "./LanesBoard";
 import { ExtColumns, ExtDock } from "../ext/ExtSlot";
 import { paneShown, useRingView } from "./ringView";
+import { OpenInSandbox } from "@/features/hub/sandui/OpenInSandbox";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, type OnAnswer } from "./RoundSwap";
 import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
@@ -170,7 +171,7 @@ const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 const ICON: React.CSSProperties = { width: 13, height: 13 };
 const EDGE = "0 1px 2px rgba(0,0,0,.95), 0 0 3px rgba(0,0,0,.7)";
 const RED = STATE_COLOUR.need;
-const GONE_KEY = "polio.manager.gone", MODEL_KEY = "polio.manager.models", OPEN_KEY = "polio.manager.open";
+const GONE_KEY = "polio.manager.gone", MODEL_KEY = "polio.manager.models", OPEN_KEY = "polio.manager.open.v2";
 /** BAM: the questions J has opened here (what "new since you last looked" is measured from), and what J typed in the terminal. */
 /** 🧩 SETPICK: the choices J pressed in several-set rounds, a round id to { set: option }, until the feed says the same. */
 const SET_PICKS_KEY = "polio.manager.setPicks";
@@ -475,9 +476,10 @@ type PaneProps = {
 
 /** 💬 QHUB5 Part 2: questions no longer draw in a chat's pane (J, 29 Nov); the one card is in the coordinator's chat. */
 const QUESTIONS_IN_PANES = false;
+/** 🧩 PANELCLICK: what keeps its own press inside a pane (the rest of the pane opens or closes it). */
+const PANE_KEEPS = 'button, a, input, textarea, select, summary, details, form, label, [role="button"], [role="slider"], [role="tooltip"], [contenteditable="true"], [data-one-line="ask"], [data-pane-asks-under], [data-manager-meta], [data-no-flip]';
 
 function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, reveal = 0, width = 300, onFlip, onPoint, onAsk, onCube, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek, picsFor, questionCard = null }: PaneProps) {
-  const [past, setPast] = React.useState(false);
   const [shares, setShares] = React.useState<CostKind | "all" | null>(null);
   /* 🪪 CARD (J, 24 Nov: "unnecessary bottomless pit of death"): the terminal is a box of its own height that scrolls,
      no longer stretched to the foot of the column (POLISH2 mark 13). */
@@ -524,7 +526,8 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   const age = ageOf(chat.lastSeen || chat.sentAt, now), steps = stepsOf(chat);
   /* 📡 FEEDLINE 2 (J, 26 Nov, AGENTS mark 1: "clicking on the box it becomes way too large for nothing in it"): the
      pointer over a card, or a press on it, no longer swells it with its whole words and timeline; "▸ more" does. */
-  const full = open || pinned;
+  /* 🧩 PANELCLICK: only J opens a pane whole; a pinned one (its question open in the workspace) is lit, not opened. */
+  const full = open;
   /* 📡 FEEDLINE 2 (J, 26 Nov, AGENTS mark 1: "clicking on the box it becomes way too large for nothing in it"): a press
      on the head only folds or opens the card; the terminal box opens from the terminal line alone. */
   const flipHere = () => onFlip();
@@ -571,7 +574,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
     ...mine.map((m, i) => ({ key: `y${i}`, at: Date.parse(m.at), who: "you" as const, text: m.text, kind: m.kind === "note" ? "note" : "you" })),
   ].sort((a, b) => a.at - b.at), [earlier, mine]);
   const keptMine = (kind: string, words: string) => { keepMine({ at: new Date().toISOString(), kind, text: words, to: chat.id }); setMineAt(Date.now()); };
-  React.useEffect(() => { const el = termRef.current; if (el) el.scrollTop = el.scrollHeight; }, [past, termLines.length]);
+  React.useEffect(() => { const el = termRef.current; if (el) el.scrollTop = el.scrollHeight; }, [open, pinned, termLines.length]);
   /* 📡 FEEDLINE 3 (J, 2 Dec: "converge all of them so they update in order"): its helpers' lines, the black box of steps
      and the three newest status lines are one feed now, oldest first, newest at the bottom, every line with its mark. */
   const feedLines = React.useMemo(() => oneFeed({
@@ -649,7 +652,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   /* 🪧 PANESTATUS item 1 (J, 7 Dec: "why is this old status rotating line here instead of the new updating 3"): no
      rotating line any more; with no feed lines the head's status sentence says it. */
   const newsLine = shutLines.length || feedAsk
-    ? <FeedBox lines={shutLines} open={false} working={glow === "work"} ask={feedAsk} onOpen={words ? () => setPast((p) => !p) : undefined} />
+    ? <FeedBox lines={shutLines} open={false} working={glow === "work"} ask={feedAsk} />
     : null;
   /* 🪧 PANESTATUS item 1: the one status sentence on the head (what J must do, else its newest real step, else its job). */
   const status = React.useMemo(() => {
@@ -671,9 +674,9 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
     <>
           {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
               a box; Note, New chat and Answer are one picture button each, named on hover, beside the send mark. */}
-          <form data-manager-bar="" className="flex items-center" style={{ height: 20, background: "transparent", borderRadius: 0, padding: "0 3px 0 9px", gap: 1, textShadow: "none" }} onClick={(e) => { e.stopPropagation(); setPast(true); }} onSubmit={(e) => { e.preventDefault(); void say(); }}>
+          <form data-manager-bar="" className="flex items-center" style={{ height: 20, background: "transparent", borderRadius: 0, padding: "0 3px 0 9px", gap: 1, textShadow: "none" }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void say(); }}>
             <span aria-hidden style={{ color: DIM, fontSize: 11.5, fontFamily: mono }}>›</span>
-            <input data-manager-say="" aria-label={`Say something to ${chat.name}`} value={text} onChange={(e) => box.change(e.target.value)} onFocus={() => setPast(true)} {...box.keys}
+            <input data-manager-say="" aria-label={`Say something to ${chat.name}`} value={text} onChange={(e) => box.change(e.target.value)} {...box.keys}
               onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
               className="min-w-0 flex-1" style={{ boxSizing: "border-box", height: 18, padding: "0 6px", border: 0, background: "transparent", color: "#fff", font: `11.5px ${mono}` }} />
             {box.strip}
@@ -703,7 +706,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   const body = (
     <>
       {/* The head row, as drawn: name, dot, pill, question, cube at the left; the age always at the right of the first line. */}
-      <div data-manager-pane-head="" role="button" tabIndex={0} aria-expanded={full} onClick={flipHere} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); flipHere(); } }}
+      <div data-manager-pane-head="" role="button" tabIndex={0} aria-expanded={full} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); flipHere(); } }}
         onMouseEnter={() => peekAt(true)} onMouseLeave={() => peekAt(false)} onFocus={() => peekAt(true)} onBlur={() => peekAt(false)}
         className="flex cursor-pointer items-stretch gap-x-2">
         <span data-manager-head-line={full ? "open" : "one"} className={cn("flex min-w-0 flex-1 items-center gap-x-1.5 gap-y-1", full ? "flex-wrap" : "flex-nowrap overflow-hidden")} style={{ minHeight: 20 }}>
@@ -732,7 +735,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
               press again shuts both. PANEQ2's ? toggle folded into it; the ? stays only where a pane has no boxes. */}
           {boxes ? null : <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} />}
           <CubeButton count={cube} checks={checks} label={chat.name} shown={boxes ? !qHide && full : undefined}
-            onOpen={() => { const r = onCube(); if (!boxes) return; if (r === "shut") setQHide(true); else { setQHide(false); if (!full) onFlip(); } }} />
+            onOpen={() => { const r = onCube(); if (!boxes) return; if (r === "shut") setQHide(true); else setQHide(false); }} />
           {/* 🪧 PANESTATUS item 1: one status sentence, one line, the whole of it on hover. */}
           <StatusSentence item={status} />
         </span>
@@ -750,8 +753,11 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           shouldn't be there unless I open it), and make the boxes the same, just the expanded version"): one box. Shut,
           its status lines only; pressed, the same box grows: history above, the news at its foot, then the input line
           and the chat's options. */}
-      {words && past ? (
-        <div data-chat-box="open" className="flex min-w-0 flex-col" style={{ gap: 4 }} onClick={(e) => e.stopPropagation()}>
+      {/* 🧩 PANELCLICK (J, 11 Dec 08:56: "clicking lower on it did this and it cant be reclosed, give me only one expand option
+          thats for the whole pane"): the box no longer opens on its own from the status lines; it is the open pane's, and a
+          press anywhere on the pane (not on a key or the line J types in) opens or closes the whole pane. */}
+      {words && full ? (
+        <div data-chat-box="open" className="flex min-w-0 flex-col" style={{ gap: 4 }}>
           {/* 📡 FEEDLINE 3: open, the same feed whole (it scrolls, newest at the bottom), its PC use at its foot. */}
           <div style={chatTextStyle(textPrefs, 11 / 13)} data-card-terminal="" data-manager-pane-past={feedLines.length}>
             <FeedBox lines={feedLines} open working={glow === "work"} ask={feedAsk} maxHeight={TERMINAL_H + 60} tail={<li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>} />
@@ -766,8 +772,9 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
       {/* 🗳 ROUNDTIDY (J, 9 Dec: "tnis little dropdown is usless, make a pane that is clickable do one thing, close the
           questions or open them, status line should always be visible"): one bar the width of the pane, under the status
           lines (which never fold away); a press anywhere on it opens or closes this chat's questions, nothing else. */}
-      {full && boxes ? <QuestionsBar count={cube} open={!qHide} onFlip={() => setQHide((h) => !h)} /> : null}
-      {full && boxes && !qHide ? <div data-pane-asks-under="status">{boxes}</div> : null}
+      {/* 🧩 PANELCLICK (J, 11 Dec: "otherwise questions should be the cube button that extends them down"): the cube is the
+          one way in; its questions drop down under the status lines, the pane open or folded. The pink bar is gone. */}
+      {boxes && !qHide ? <div data-pane-asks-under="status">{boxes}</div> : null}
       {/* ✨ NEWSHOVER (J, 8 Dec: "whats new updates ... from the chat panes that on hover ... highlights the changed part"). */}
       <PaneAdds code={chat.code || chat.lane} />
       {/* 🎨 PANERIM (J, 4 Dec: "two icons ... keep the one at the top"): no second icon row; the kit badge after the name is the one. */}
@@ -834,8 +841,18 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   };
   const tell = { "data-pane-look": looks.pane, "data-manager-pane": chat.id, "data-chat-tone": own ?? colour, "data-state": chat.state, "data-glow": glow, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
+  /* 🧩 PANELCLICK (J, 11 Dec 08:56: "clicking directly on the chat pane doesnt do anything"): one press anywhere on the pane
+     opens or closes it whole; keys, links, the line J types in, the questions and words being selected keep their own press. */
+  const paneClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.button !== 0) return;
+    const t = e.target instanceof Element ? e.target : null;
+    const own = t?.closest(PANE_KEEPS);
+    if (own && own !== e.currentTarget && e.currentTarget.contains(own) && !own.hasAttribute("data-manager-pane-head")) return;
+    if ((window.getSelection()?.toString() ?? "").trim()) return;
+    flipHere();
+  };
   /* 🪟 PANEPOLISH (J, 29 Nov: "these gray panels need to go"): every state has a glowing face; a parked or idle chat is no grey slab. */
-  return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} fill={oppositeDark(headLook.color ?? own)} seed={chat.id} at={at} {...tell} {...point} style={frame}>{rimPrefs.on ? <span aria-hidden style={{ position: "absolute", inset: full ? "-10px -12px" : "-7px -12px", pointerEvents: "none", zIndex: 0 }}><RimLight state={glow} lastSeen={chat.lastSeen} sentAt={chat.sentAt} prefs={rimPrefs} now={now} id={chat.id} /></span> : null}{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
+  return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} fill={oppositeDark(headLook.color ?? own)} seed={chat.id} at={at} {...tell} {...point} onClick={paneClick} data-pane-press={full ? "close" : "open"} style={{ ...frame, cursor: "pointer" }}>{rimPrefs.on ? <span aria-hidden style={{ position: "absolute", inset: full ? "-10px -12px" : "-7px -12px", pointerEvents: "none", zIndex: 0 }}><RimLight state={glow} lastSeen={chat.lastSeen} sentAt={chat.sentAt} prefs={rimPrefs} now={now} id={chat.id} /></span> : null}{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
 }
 
 /**
@@ -864,20 +881,6 @@ function askSlide(a: Ask, chat: LaneChat, feed: LanesFeed | null, slides: Slide[
   if (sl) return sl;
   const who = (feed ? chatsAbout(feed, a.kind === "round" ? a.r.lane : (a.d.askedBy || a.d.about))[0] : undefined) ?? chat;
   return a.kind === "question" ? { kind: "question", id: a.id, title: a.d.question, who: who.name, chat: who, d: a.d } : { kind: "round", id: a.id, title: a.r.title, who: who.name, chat: who, r: a.r };
-}
-
-/** 🗳 ROUNDTIDY: the pane-wide bar that opens or closes a chat's questions (its whole width is the button). */
-function QuestionsBar({ count, open, onFlip }: { count: number; open: boolean; onFlip: () => void }) {
-  const words = `${count} ${count === 1 ? "question" : "questions"} for you`;
-  return (
-    <button type="button" data-pane-asks-bar={open ? "open" : "shut"} aria-expanded={open} title={open ? "Close these questions" : "Open these questions"}
-      onClick={(e) => { e.stopPropagation(); onFlip(); }}
-      className="flex w-full min-w-0 items-center gap-2 rounded-md text-left"
-      style={{ minHeight: 26, padding: "3px 9px", cursor: "pointer", fontFamily: "Inter, system-ui, sans-serif", fontSize: 11.5, fontWeight: 800, color: "#ffd6f3", background: open ? "rgba(255,111,216,.16)" : "rgba(255,111,216,.08)", border: "1px solid rgba(255,111,216,.45)", borderLeft: "3px solid #ff6fd8" }}>
-      <span className="min-w-0 flex-1 truncate">{words}</span>
-      <span className="shrink-0" style={{ fontSize: 10.5, color: "#ff9fe6" }}>{open ? "Close ▴" : "Open ▾"}</span>
-    </button>
-  );
 }
 
 /** ❓ PANEQ (J, 8 Dec 02:03: "put these questions fit into each chat pane"): one box per open question or round of this chat. */
@@ -1216,6 +1219,8 @@ function Slides({ slides, at, base, onStep, onBack, onChoose, onAnswer, onDelete
         {/* 🪐 SKY round 2, item 9: one press grows the stage over nearly the whole nebula, the coordinator too; the same press shrinks it. */}
         {expand ? <button type="button" data-manager-slides-expand={expand.on ? "on" : "off"} aria-pressed={expand.on} style={small} title={expand.on ? "Back to the board's place" : "Over the whole nebula"} onClick={expand.toggle}>{expand.on ? "⤡ Smaller" : "⤢ Expand"}</button> : null}
         <SwapButton slide={s} base={base} onChoose={onChoose} onAnswer={onAnswer} style={small} />
+        {/* 🧭 SANDUI (J, 11 Dec): this question interface, popped up in the sandbox (where it is the sandbox's own once dropped in) */}
+        <OpenInSandbox id="questions" compact onOpened={onBack} />
         <span className="flex-1" />
         <DeleteButton id={s.id} what={s.kind === "round" ? "picture round" : "question"} onDelete={onDelete} />
         <span data-manager-slide-count="" style={{ fontSize: 12, color: SOFT }}>{s.who} · picture round {at + 1} of {slides.length}</span>
@@ -1721,7 +1726,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     setOpened(null);
     setTermOpen(false);
     setProducts(false);
-    setFlipped((f) => (f[owner] === false ? { ...f, [owner]: true } : f));
+    /* 🧩 PANELCLICK: its questions drop down under the status lines; the pane itself stays as J left it. */
     setReveals((r) => ({ ...r, [owner]: (r[owner] ?? 0) + 1 }));
     setTimeout(() => document.querySelector(`[data-qbox="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 250);
     return true;
@@ -1751,7 +1756,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     if (x && col.panes.some((y) => y.id === x.id)) {
       setOpened(null);
       setInPane((m) => ({ ...m, [x.id]: id }));
-      setFlipped((f) => (f[x.id] === false ? { ...f, [x.id]: true } : f));
       setNudges((n) => ({ ...n, [x.id]: (n[x.id] ?? 0) + 1 }));
       return;
     }
@@ -2199,11 +2203,13 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     return "open";
   };
   const openCube = (colId: string, chat: string) => { if (isDocked) return cubeHere(chat); setOpened({ col: colId, kind: "cube", chat }); };
+  /* 🧩 PANELCLICK: a row of the Everything list wears its first picture. */
+  const firstPic = (opts: { picture?: string }[]) => { const p = opts.find((o) => o.picture && pictureKind(o.picture) === "image")?.picture; return p && base ? pictureUrl(base, p) : undefined; };
   const allAsks = (): AllAsk[] => {
     const every = cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]);
     return [...cubes.entries()].flatMap(([owner, list]) => list.map((a): AllAsk => {
       const x = every.find((y) => y.id === owner);
-      return { id: a.id, kind: a.kind, title: bareQuestion(a.kind === "question" ? a.d.question : a.r.title, x?.code ?? ""), code: x ? x.code || x.name : "", at: askTime(a), tone: (x && tones.get(x.id)) || "#ff6fd8", mine: owner === allFor };
+      return { id: a.id, kind: a.kind, title: bareQuestion(a.kind === "question" ? a.d.question : a.r.title, x?.code ?? ""), code: x ? x.code || x.name : "", at: askTime(a), tone: (x && tones.get(x.id)) || "#ff6fd8", mine: owner === allFor, pic: firstPic(a.kind === "question" ? a.d.options : a.r.options) };
     }));
   };
   const openFromAll = (id: string) => {
@@ -2481,7 +2487,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           these are here not real chat panes"): a prepared chat that never started is a start card only (the ⇅ Start cards page). */}
                       {(startSwap ? [] : steadyPanes(col.id, col.panes, over === col.id)).filter((x) => !x.id.startsWith("pending:") && paneShown(x, ringView) && !rimHidden({ state: x.state, lastSeen: x.lastSeen, sentAt: x.sentAt, asks: Math.max(feed ? asksOf(feed, col, x).length : 0, cubes.get(x.id)?.length ?? 0), stuck: x.stuck }, now, rimAll)).map((x, i) => {
                         /* Mark 20: a pane opens at its full size unless J folded it. */
-                        const openNow = flipped[x.id] ?? true;
+                        const openNow = flipped[x.id] ?? false;
                         const asks = feed ? asksOf(feed, col, x) : [];
                         /* Mark 27: its newest question open first, unless J folded it or opened another. */
                         const was = inPane[x.id];
@@ -2501,7 +2507,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       {isDocked ? null : carried}
                       {/* 🧹 PANEL3 (J's 23:53 mark 9, line 10): Fold every chat and Open every chat as one toggle at the list's foot. */}
                       {col.panes.length > 1 ? (() => {
-                        const anyOpen = col.panes.some((x) => flipped[x.id] ?? true);
+                        const anyOpen = col.panes.some((x) => flipped[x.id] ?? false);
                         const words = anyOpen ? "Fold every chat" : "Open every chat";
                         return (
                           <button type="button" data-manager-fold-toggle={anyOpen ? "fold" : "open"} aria-pressed={!anyOpen} title={words} aria-label={words}
