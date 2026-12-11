@@ -21,6 +21,7 @@ import { OptionIcon, chooseIcon, startIconLibrary, useIconLibrary } from "./chos
 import { GROUPS, SLOTS, VARIANTS, optionsFor, roundWords, shownFor, variationsOf, type NeonAsk, type Option, type SlotId } from "./iconRules";
 import { askNeon, dropAsk } from "./neonLink";
 import { geminiToken, insertAt } from "../panel/inlineTokens";
+import { ShapeEditor } from "./ShapeEditor";
 import { changeBox } from "../panel/mention/focus";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", TONE = "#31e3d2", GEM = "#5b8cff", WARN = "#ff9f6b";
@@ -51,6 +52,7 @@ export function IconShelf() {
   const choices = useIconLibrary((s) => s.choices);
   const index = useIconLibrary((s) => s.index);
   const neon = useIconLibrary((s) => s.neon);
+  const shapes = useIconLibrary((s) => s.shapes);
   const [slot, setSlot] = React.useState<SlotId>("files");
   const now = shownFor(slot, choices, index, neon.icons);
   /* The option being looked at: a press on one shows its variations; nothing is kept until a variation is pressed. */
@@ -97,7 +99,7 @@ export function IconShelf() {
           return (
             <button key={s.id} type="button" data-icon-slot={s.id} data-icon-slot-shows={r.option.id} data-icon-slot-variant={r.variant} aria-pressed={slot === s.id} title={s.says} onClick={() => setSlot(s.id)}
               style={{ ...tile(slot === s.id), flexShrink: 0, flexDirection: "row", justifyContent: "flex-start", gap: 8, padding: "6px 8px" }}>
-              <OptionIcon option={r.option} variant={r.variant} size={28} Built={BUILT[s.id]} />
+              <OptionIcon option={r.option} variant={r.variant} shape={shapes[s.id] ?? null} size={28} Built={BUILT[s.id]} />
               <span style={{ fontSize: 12.5, fontWeight: 800, textAlign: "left", flex: "1 1 auto" }}>{s.name}</span>
               {busy ? <span data-icon-slot-busy="" title="Neon is drawing for this icon" aria-hidden style={{ width: 8, height: 8, borderRadius: "50%", background: GEM, boxShadow: `0 0 6px ${GEM}` }} /> : null}
             </button>
@@ -159,6 +161,8 @@ export function IconShelf() {
             })}
           </div>
         </div>
+        {/* 🔷 BOXEDIT: the icon in use, edited as a vector in place: stretch, turn, flip. */}
+        <ShapeEditor slot={slot} option={now.option} variant={now.variant} Built={Built} name={name} />
       </div>
     </div>
   );

@@ -1,0 +1,28 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T17:00:00Z",
+  "added": [
+    {
+      "words": "Every box can be sized: hold Alt over any box and drag its right edge (width), bottom edge (height) or corner (the box and its words together). Kept at once; double-click a handle to put the box back",
+      "where": "[data-agents-left]",
+      "in": "Anywhere in the Builder, holding Alt"
+    },
+    {
+      "words": "Icons can be edited as vectors: Library → Icons has a square shape editor under the variations. Stretch across, stretch down, grow, turn (Shift for 15° steps) and flip; the shape shows wherever that icon is drawn",
+      "where": "[data-icon-shape-editor]",
+      "in": "C-Panel → Library → Icons"
+    },
+    {
+      "words": "Each model in the sandbox has its own icon button in Mark up's status row: a blocky sign, one colour per creature and its own pattern for every take; the name and status are on hover",
+      "where": "[data-mark-statuses]",
+      "in": "A creature's sandbox → Mark up"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The name and mood words on each status chip in Mark up (now on hover)",
+      "where": "[data-mark-statuses]",
+      "in": "A creature's sandbox → Mark up"
+    }
+  ]
+}
