@@ -126,6 +126,8 @@ export type RunnerLike = {
 
 export const BUILDER_ORIGIN = "https://polio-two.vercel.app";
 export const HELPER_PORT = 47821;
+/** 🎞 ANIMCOURSE (J, 10 Dec: "every time the helper is restarted generate new simulated environments of the mobs"): when this Helper started. `/health` says it, and the Builder makes each mob's home ground from it, so a restart is a new place. */
+export const HELPER_STARTED = Date.now();
 const MAX_BODY = 1 << 20;
 const SITE_OPS = ["read", "outline", "picked", "at", "select", "shot", "apply"];
 /** How long a site call waits for the Builder before it says so. */
@@ -437,7 +439,7 @@ export async function startHelperServer(opts: {
         return send(res, 405, { ok: false, error: "no such mobmaker door" }, cors);
       }
       if (path === "/feed/status" && method === "GET") return send(res, 200, opts.feed ? { ok: true, ...opts.feed.status() } : { ok: false, error: "this Helper does not send the feed" }, cors);
-      if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired, version: opts.installed?.version ?? null, commit: opts.installed?.commit ?? null, doors: DOORS, presses: PRESS_EXTRA }, cors);
+      if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired, version: opts.installed?.version ?? null, commit: opts.installed?.commit ?? null, doors: DOORS, presses: PRESS_EXTRA, started: HELPER_STARTED }, cors);
       if (path === "/lanes" && method === "GET") return send(res, 200, opts.lanes ? readLanes(opts.lanes) : { feed: null, beats: [], now: Date.now() }, cors);
       /* 🌱 GROW: the coordinator's grouping of J's Mark up sends, read-only. */
       if (path === "/lanes/marks" && method === "GET") {
