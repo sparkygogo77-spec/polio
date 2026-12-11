@@ -132,7 +132,7 @@ export async function homeFor(it: { in?: string; open?: readonly string[] }): Pr
  */
 const PAGE_WORDS: Record<string, string> = {
   research: "research", "research library": "research", "research page": "research", lanterns: "mod", "lanterns page": "mod", "lantern ring": "mod",
-  animations: "animmap", "animations page": "animmap", studio: "live-studio", "usage page": "usage", "graphs page": "graphs", "draw pad": "draw", "drawing pad": "draw",
+  animations: "animmap", "animations page": "animmap", studio: "live-studio", "usage page": "usage", "graphs page": "usage", graphs: "usage", "draw pad": "draw", "drawing pad": "draw",
 };
 /** The mod's own pages show inside Home. */
 const IN_HOME = new Set(["mod", "sandbox", "animmap", "modfeed", "modquestions", "console", "tray"]);
