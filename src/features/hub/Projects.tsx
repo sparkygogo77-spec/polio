@@ -8,7 +8,7 @@ import * as React from "react";
 import { openPage } from "@/core/shell/workspacePages";
 import {
   AppWindow, Box, Brush, Clapperboard, Dna, Flame, Gem, Globe, Image as ImageIcon, Lamp, Map as MapIcon, Menu, MonitorDot, Music, Plus,
-  Settings2, SquareTerminal, Volume2, Wand2, X,
+  Scissors, Settings2, SquareTerminal, Volume2, Wand2, X,
   BookOpen,
 } from "lucide-react";
 import { useBuilds, kindOf } from "@/features/builds/store";
@@ -28,7 +28,10 @@ import { useFloatModels } from "@/features/models/float/store";
 import { modelUrl } from "@/features/agents/coordpanel/files/data";
 import { openInView } from "./ModPage";
 import { ProjectRings, type RingProject } from "./rings/ProjectRings";
-import { ringModels, type RingModel } from "./rings/ringPlan";
+import { isNewProject, ringModels, ringOrder, unpruned, type RingModel } from "./rings/ringPlan";
+import { markOpened, prune, putBack, togglePruning, useHomeMarks } from "./rings/homeMarks";
+import { setMapModels } from "@/features/animmap/mapModels";
+import { usePanels } from "./pane/panels";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -50,6 +53,7 @@ const Pic = ({ name, size }: { name: string; size: number }) => { const P = PICS
 
 /** What a press on a project does: it opens that project where it lives today (its own page comes with the hub). */
 function openProject(p: HubProject) {
+  markOpened(p.id);
   const [kind, id] = [p.id.slice(0, p.id.indexOf(":")), p.id.slice(p.id.indexOf(":") + 1)];
   /* A mod opens its own page here in Home (brief item 2); its files stay in the C-Panel's Files too. */
   if (kind === "mod") { openInterface(null); return openMod(id); }
@@ -62,11 +66,14 @@ function openProject(p: HubProject) {
 }
 
 /** 🔌 HELPERPROJ: mods come only from this browser's Helper (asked on load only once this browser has met it). */
-function useMyProjects(): { list: HubProject[]; connected: boolean } {
+function useMyProjects(): { list: HubProject[]; connected: boolean; cut: HubProject[] } {
   const builds = useBuilds((s) => s.projects);
   const { list } = useHelperProjects();
-  const projects = React.useMemo(() => myProjects(list?.projects ?? null, builds.filter((b) => kindOf(b) === "site"), colourOf), [builds, list]);
-  return { list: projects, connected: !!list };
+  const pruned = useHomeMarks((s) => s.pruned);
+  const all = React.useMemo(() => myProjects(list?.projects ?? null, builds.filter((b) => kindOf(b) === "site"), colourOf), [builds, list]);
+  const projects = React.useMemo(() => unpruned(all, pruned), [all, pruned]);
+  const cut = React.useMemo(() => all.filter((p) => pruned.has(p.id)), [all, pruned]);
+  return { list: projects, connected: !!list, cut };
 }
 
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, border-color 120ms ease, box-shadow 120ms ease" };
@@ -114,42 +121,53 @@ function TakeP1({ list }: { list: HubProject[] }) {
   return <div className="no-bars" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>{list.map((p) => <Card key={p.id} p={p} />)}<NewCard w={176} h={118} /></div>;
 }
 
-/* P2 · Rings (🏠 HOMEHUB5, J 10 Dec: "act the same as our chat ring make each ring a project"): New the sun, one lit
-   ring per project round it, six of its newest models orbiting on each in 3D (rings/ProjectRings.tsx). */
+/* P2 · Rings (🏠 HOMEHUB5, J 10-11 Dec: "act the same as our chat ring make each ring a project"): New in the middle,
+   one ring per project round it, the biggest outermost, six of its models (one per family) walking round each in 3D,
+   its presentation model first (rings/ProjectRings.tsx, rings/ringPlan.ts). */
 function useRingProjects(list: HubProject[]): RingProject[] {
   const floats = useFloatModels((s) => s.models);
+  const opened = useHomeMarks((s) => s.opened);
   const { list: helper } = useHelperProjects();
   return React.useMemo(() => {
     const newest = [...floats].reverse();
-    return list.map((p) => {
+    const made = list.map((p) => {
       const [kind, id] = [p.id.slice(0, p.id.indexOf(":")), p.id.slice(p.id.indexOf(":") + 1)];
       const mod = kind === "mod" ? helper?.projects.find((m) => m.id === id) ?? null : null;
-      const lib = mod ? modLibrary(mod.groups).models.map((m) => ({ name: m.name, at: m.at, cover: m.cover, files: [...(m.cover ? [m.cover] : []), ...m.anims.flatMap((a) => a.files)] })) : null;
+      const lib = mod ? modLibrary(mod.groups).models.map((m) => ({ id: m.id, name: m.name, at: m.at, cover: m.cover, files: [...(m.cover ? [m.cover] : []), ...m.anims.flatMap((a) => a.files)] })) : null;
       const models = ringModels(p.id, newest, lib, (path) => modelUrl(id, path), p.id === "ui:builder");
+      /* J, 11 Dec: "each model individually in the sandbox with the animation map so i can see all of its information in one panel". */
       const onModel = (m: RingModel) => {
+        markOpened(p.id);
         if (m.from === "float" && m.floatId) return leaveHome(() => focusFloating(m.floatId!));
         if (m.path && mod) {
           const all = lib?.flatMap((x) => x.files) ?? [];
           const fileOf = (path: string) => all.find((f) => f.path === path) ?? { name: m.name, path, ext: "glb" as const, at: m.at };
+          setMapModels([{ id: m.modelId ?? `model:${m.name}`, name: m.name, url: m.url }, ...models.filter((x) => x.key !== m.key && x.from === "file").map((x) => ({ id: x.modelId ?? `model:${x.name}`, name: x.name, url: x.url }))]);
+          usePanels.getState().load();
+          usePanels.getState().setWide("animmap");
           openInView(id, mod.name, fileOf(m.path), (m.set ?? [m.path]).map(fileOf));
         }
       };
-      const mark = p.icon === "lantern" ? <LanternFace size={40} /> : <span style={{ display: "grid", placeItems: "center", width: 40, height: 40, borderRadius: 20, color: p.colour, background: `radial-gradient(circle at 35% 30%, ${p.colour}44, rgba(10,8,26,0.9) 72%)`, border: `1px solid ${p.colour}88`, boxShadow: `0 0 14px ${p.colour}44` }}><Pic name={p.icon} size={19} /></span>;
-      return { id: p.id, name: p.name, colour: p.colour, models, mark, title: `${p.what} · ${p.hint}`, onOpen: () => openProject(p), onModel };
+      const mark = <span style={{ display: "grid", placeItems: "center", width: 34, height: 34, borderRadius: 17, color: p.colour, background: "rgba(10,8,26,0.85)", border: `1px solid ${p.colour}88` }}><Pic name={p.icon === "lantern" ? "lantern" : p.icon} size={17} /></span>;
+      const ring: RingProject & { size: number } = { id: p.id, name: p.name, colour: p.colour, models, mark, title: `${p.what} · ${p.hint}`, isNew: isNewProject(p.id, opened), onOpen: () => openProject(p), onModel,
+        size: p.id === "mod:lanterns" ? Number.MAX_SAFE_INTEGER : (p.count ?? 0) + models.length / 100 };
+      return ring;
     });
-  }, [list, floats, helper]);
+    return ringOrder(made);
+  }, [list, floats, helper, opened]);
 }
 
 function TakeP2({ list }: { list: HubProject[] }) {
   const rings = useRingProjects(list);
+  const pruning = useHomeMarks((s) => s.pruning);
+  /* J, 11 Dec: "make the new button in the middle smaller and more basic". */
   const sun = (
     <button type="button" data-hub-new="" title="Make something new" onClick={toggleNew} {...down}
-      style={{ ...press, position: "relative", width: 104, height: 104, borderRadius: 52, border: "none", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, background: "radial-gradient(circle at 45% 40%, #fff3c4, #ffcf6a 38%, #ff9238 70%, rgba(255,146,56,0.2))", boxShadow: "0 0 48px rgba(255,190,90,0.45)", color: "#140b02" }}>
-      <NewRim radius={52} />
-      <Plus size={28} strokeWidth={3} /><span style={{ font: `800 14px ${SANS}` }}>New</span>
+      style={{ ...press, width: 58, height: 58, borderRadius: 29, border: "1.5px solid #ffcf6a", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, background: "rgba(10,8,26,0.85)", color: "#ffcf6a" }}>
+      <Plus size={18} strokeWidth={2.5} /><span style={{ font: `700 10.5px ${SANS}` }}>New</span>
     </button>
   );
-  return <ProjectRings rings={rings} sun={sun} />;
+  return <ProjectRings rings={rings} sun={sun} pruning={pruning} onPrune={prune} />;
 }
 
 /* P3 · Big tiles: a grid of wide equal tiles with room for what each holds; New is the first tile. */
@@ -223,7 +241,8 @@ export function ProjectsTier() {
   const take = useProjectsTier((s) => s.take);
   const newOpen = useProjectsTier((s) => s.newOpen);
   const mobOpen = useMobMaker((s) => s.open);
-  const { list, connected } = useMyProjects();
+  const { list, connected, cut } = useMyProjects();
+  const pruning = useHomeMarks((s) => s.pruning);
   const body: Record<ProjectTake, React.ReactNode> = { P1: <TakeP1 list={list} />, P2: <TakeP2 list={list} />, P3: <TakeP3 list={list} />, P4: <TakeP4 list={list} /> };
   return (
     <section data-hub-projects="" data-take={take} style={{ display: "flex", flexDirection: "column", gap: 12, padding: "16px 36px 6px" }}>
@@ -236,6 +255,19 @@ export function ProjectsTier() {
               style={{ ...press, minWidth: 28, height: 22, borderRadius: 6, border: `1px solid ${t === take ? "#ffcf6a" : EDGE}`, background: "transparent", color: t === take ? "#ffcf6a" : DIM, font: `800 11px ${SANS}` }}>{t}</button>
           ))}
         </span>
+        {take === "P2" ? (
+          <button type="button" data-hub-prune-key="" aria-pressed={pruning} title={pruning ? "Done cutting" : "Prune: cut rings (projects) off Home; Put back brings them again"} onClick={togglePruning} {...down}
+            style={{ ...press, display: "inline-flex", alignItems: "center", gap: 5, height: 22, padding: "0 8px", borderRadius: 6, border: `1px solid ${pruning ? "#ff6b6b" : EDGE}`, background: pruning ? "rgba(255,107,107,0.12)" : "transparent", color: pruning ? "#ff8a8a" : DIM, font: `700 11px ${SANS}` }}>
+            <Scissors size={12} />{pruning ? "Done" : "Prune"}
+          </button>
+        ) : null}
+        {cut.length ? (
+          <span data-hub-cut={cut.length} style={{ display: "inline-flex", alignItems: "center", gap: 6, color: DIM, font: `600 11px ${SANS}` }}>
+            {cut.length} cut
+            <button type="button" data-hub-put-back="" title={`Put back ${cut.map((p) => p.name).join(", ")}`} onClick={() => putBack()} {...down}
+              style={{ ...press, height: 22, padding: "0 8px", borderRadius: 6, border: `1px solid ${EDGE}`, background: "transparent", color: INK, font: `700 11px ${SANS}` }}>Put back</button>
+          </span>
+        ) : null}
       </div>
       {connected ? null : <HelperConnect width="100%" height={64} wide />}
       {body[take]}
