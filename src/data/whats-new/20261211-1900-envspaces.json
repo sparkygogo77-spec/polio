@@ -1,0 +1,17 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T19:00:00Z",
+  "added": [
+    {
+      "words": "Environments: a new Builder page of workspaces. Name what you want in a world in your own words (a spider and some villagers) and Generate makes a world that is sure to hold it: a desert village with the villagers round the well and the spider in the cave nearest to straight under it",
+      "where": "[data-envspaces]",
+      "in": "Builder → bar's ⋯ → Environments"
+    },
+    {
+      "words": "Each generated world shows in 3D cut through the cave, so the village on top and the spider underneath are seen at once, with a list of everything it holds and where; Another world rolls a new one",
+      "where": "[data-env-panel=\"view\"]",
+      "in": "Builder → Environments"
+    }
+  ],
+  "removed": []
+}
