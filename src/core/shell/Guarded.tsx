@@ -19,6 +19,7 @@
  * ones that get missed.
  */
 import * as React from "react";
+import { keepCrash } from "./crashLog";
 
 interface Props {
   /** What this is, so the console line names it. */
@@ -38,6 +39,7 @@ export class Guarded extends React.Component<Props, { dead: boolean }> {
 
   componentDidCatch(error: unknown, info: React.ErrorInfo) {
     console.error(`[shell] "${this.props.id}" threw and was dropped from the bar.`, error, info?.componentStack);
+    keepCrash(`bar:${this.props.id}`, error, info?.componentStack);
   }
 
   render() {
