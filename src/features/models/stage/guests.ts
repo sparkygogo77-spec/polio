@@ -13,6 +13,7 @@ import { separate, spots, type Body } from "@/features/creatures/herd";
 import { ModelStage } from "../viewer";
 import { preyFieldOf } from "@/features/creatures/prey";
 import { beamIn } from "@/features/hub/sandui/beam";
+import { landNow, pastEdge, roomForGiants } from "./places";
 
 
 /**
@@ -134,7 +135,12 @@ export function stepGuests(this: ModelStage, dt: number) {
   /* 👁 SENSES: each notices only what it sees, hears or feels; a fighter strikes with its real striking part. */
   this.feedShapes();
   /* 👀 LOOKCURSOR (J: "make them look at the cursor … dont consider my camera at all"): the pointer's ground spot, unless sent somewhere */
-  for (const g of this.guests) { g.lookAt = () => this.gazeOf(g.id); g.others = () => this.perceivedBy(g.id); g.foeOf ??= (id) => this.foe(id); g.step(dt, ground); }
+  /* 🪂 SANDGROUND: the endless world is drawn big enough for its biggest creature; nobody walks off the land. */
+  roomForGiants.call(this);
+  const land = landNow.call(this);
+  const was = this.guests.map((g) => [g.base.x, g.base.z] as const);
+  const mainWas = this.world ? [this.world.base.x, this.world.base.z] as const : null;
+  for (const g of this.guests) { g.lookAt = () => this.gazeOf(g.id); g.others = () => this.perceivedBy(g.id); g.foeOf ??= (id) => this.foe(id); g.pastEdge ??= (x, z) => pastEdge.call(this, x, z, g.radius); g.step(dt, ground); }
   const w = this.world;
   /* ⚔ FIGHTS: what they sent out (hits, dodges, footfalls) shakes the camera and rings out; the first model is carried
      by a knockback; bodies that touch are pushed apart by weight (the lighter further), never through each other. */
@@ -165,6 +171,17 @@ export function stepGuests(this: ModelStage, dt: number) {
     for (const g of this.guests) { const b = bodies[i++]!; g.base.x = b.x; g.base.z = b.z; g.root.position.x = b.x; g.root.position.z = b.z; }
   }
   this.touchApart();
+  /* 🪂 SANDGROUND: whatever moved it this frame (its walk, a fight, a knockback, a push apart), a body that went further
+     past the land's edge goes back to where it stood (one already out may still come in). */
+  if (land) {
+    this.guests.forEach((g, i) => {
+      const [x0, z0] = was[i]!;
+      if (g.item || pastEdge.call(this, g.base.x, g.base.z, g.radius, land) <= pastEdge.call(this, x0, z0, g.radius, land) + 1e-6) return;
+      g.base.x = x0; g.base.z = z0; g.root.position.x = x0; g.root.position.z = z0; if (g.fighter) { g.fighter.x = x0; g.fighter.z = z0; }
+    });
+    const r = this.mainR * this.sized;
+    if (w && mainWas && pastEdge.call(this, w.base.x, w.base.z, r, land) > pastEdge.call(this, mainWas[0], mainWas[1], r, land) + 1e-6) { w.base.x = mainWas[0]; w.base.z = mainWas[1]; this.mainKnock = [0, 0]; }
+  }
   /* The camera goes with the selected guest as it goes with the first model (only what it travels, not its sway). */
   if (led && from && !this.flyer?.on) { const d = led.base.clone().sub(from); this.camera.position.add(d); this.controls.target.add(d); }
   this.record(dt);

@@ -6,6 +6,7 @@ import { sizeCalls } from "@/features/creatures/sizes";
 import { spawnAsk } from "../../spawn";
 import type { HookCtx } from "../FloatModels";
 import { preyFieldOf } from "@/features/creatures/prey";
+import { landNow, pastEdge } from "../../stage/places";
 
 export function sandboxHooks(c: HookCtx) {
   const { live, page, toSandbox } = c;
@@ -63,6 +64,13 @@ export function sandboxHooks(c: HookCtx) {
     hurtMember: (id: string, member: string) => { const st = live.get(id)?.stage; return member === "main" ? st?.hurt() ?? false : st?.guest(member)?.hurt() ?? false; },
     revive: (id: string, member: string) => { const st = live.get(id)?.stage; if (member === "main") st?.revive(); else st?.guest(member)?.revive(); },
     spawn: (take: { name: string; url: string }, clip: string) => spawnAsk(take, clip),
+    /* 🪂 SANDGROUND (tests/sandground-live.mjs): the land the creatures live on, and how far each one's middle is past its edge. */
+    edgeState: (id: string) => {
+      const st = live.get(id)?.stage, w = st?.world;
+      if (!st || !w) return null;
+      const land = landNow.call(st), r = (v: number) => Math.round(v * 10) / 10;
+      return { box: land, out: Object.fromEntries([["main", r(pastEdge.call(st, w.base.x, w.base.z, 0, land))], ...st.guests.map((g) => [g.id, r(pastEdge.call(st, g.base.x, g.base.z, 0, land))])]) };
+    },
     feet: (id: string) => { const st = live.get(id)?.stage; return st ? { main: st.feetNow(), guests: st.guestFeet() } : null; },
     /* 🐊 CROCWALK (tests/crocwalk-live.mjs): how high each model's root stands over the ground under it, and its heading. */
     standing: (id: string) => {
