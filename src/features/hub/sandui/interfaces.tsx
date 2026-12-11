@@ -12,7 +12,7 @@ import type { Wide } from "../pane/panels";
 
 const MobConsole = React.lazy(() => import("@/features/mobmaker/MobConsole").then((m) => ({ default: m.MobConsole })));
 const BuilderQuestions = React.lazy(() => import("./Questions").then((m) => ({ default: m.BuilderQuestions })));
-const SandQuestions = React.lazy(() => import("./Questions").then((m) => ({ default: m.SandQuestions })));
+const SandQuestions = React.lazy(() => import("./SandQuestions").then((m) => ({ default: m.SandQuestions })));
 
 export type Iface = {
   id: string;
@@ -28,7 +28,7 @@ export type Iface = {
   /** whether it has a sandbox version of its own once dropped in (else the same page shows in both) */
   ownVersion?: boolean;
   size?: { w: number; h: number };
-  render?: (p: { owner: "builder" | "sandbox"; close: () => void; look: (id: string) => void }) => React.ReactNode;
+  render?: (p: { owner: "builder" | "sandbox"; close: () => void; look: (id: string) => void; /** ❓ SANDQ: a member does a clip now */ play: (id: string, clip: string) => void }) => React.ReactNode;
 };
 
 export const IFACES: Iface[] = [
@@ -45,7 +45,7 @@ export const IFACES: Iface[] = [
     sandbox: "Sandbox › Interfaces › Questions (its own, separate from the Builder's)",
     ownVersion: true,
     size: { w: 720, h: 600 },
-    render: ({ owner, look }) => (owner === "sandbox" ? <SandQuestions look={look} /> : <BuilderQuestions />),
+    render: ({ owner, look, play }) => (owner === "sandbox" ? <SandQuestions look={look} play={play} /> : <BuilderQuestions />),
   },
   { id: "bull", name: "Rage Bull lab", emoji: "🐂", colour: "#ff3b3b", builder: "Builder › Home › Rage Bull", sandbox: "Sandbox › tools (left side)", wide: "bull" },
   { id: "animmap", name: "Animation map", emoji: "🕸️", colour: "#9fa8ff", builder: "Builder › Home › Animation map", sandbox: "Sandbox › tools (left side)", wide: "animmap" },
