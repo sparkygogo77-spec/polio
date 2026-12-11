@@ -169,27 +169,49 @@ export function followHelpers(st: ModelStage): void {
     if (!at || !m) continue;
     if (key.startsWith("hit:")) { const r = st.radiusOf(id); o.position.set(at[0], at[1] + 0.05, at[2]); o.scale.set(r, 1, r); }
     else if (key === "sizebox") {
-      const b = o.userData.box as SizeBox, box = new THREE.Box3().setFromObject(m.root);
-      const side = isFinite(box.max.x) ? (box.max.x - box.min.x) / 2 + b.w / 2 + 0.5 : b.w;
+      const b = o.userData.box as SizeBox, box = bodyBox(m.root);
+      const side = box ? (box.max.x - box.min.x) / 2 + b.w / 2 + 0.5 : b.w;
       o.position.set(at[0] + side, at[1] + b.h / 2, at[2]);
     }
   }
   st.dirty = true;
 }
 
+/** Its body's box: visible meshes only, none shrunk away by the clip (a prey, a shed skin kept at scale 0.001 until its moment). */
+function bodyBox(root: THREE.Object3D): THREE.Box3 | null {
+  root.updateMatrixWorld(true);
+  const out = new THREE.Box3(), part = new THREE.Box3(), sc = new THREE.Vector3(), rs = root.getWorldScale(new THREE.Vector3()).x || 1;
+  root.traverseVisible((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.geometry || o.name.startsWith("sandlab_")) return;
+    if (o.getWorldScale(sc).x / rs < 0.02) return;
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    part.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld); out.union(part);
+  });
+  return isFinite(out.max.x) ? out : null;
+}
+
 /** The creature's own size in blocks (its box now), for "Fit the box to it". */
 export function boxOfMob(st: ModelStage, id: string): SizeBox | null {
   const m = mobOf(st, id); if (!m) return null;
-  const b = new THREE.Box3().setFromObject(m.root); if (!isFinite(b.max.x)) return null;
+  const b = bodyBox(m.root); if (!b) return null;
   const s = b.getSize(new THREE.Vector3());
   return { w: r2(s.x), h: r2(s.y), d: r2(s.z) };
 }
 
 /* ---------- relations: sides ---------- */
 export type Side = "none" | "own" | "A" | "B";
-export function sideOf(st: ModelStage, id: string): Side { const t = st.teams.get(id); return !t ? "none" : t === "A" || t === "B" ? t : "own"; }
-/** Its side in the sandbox: two sides or more start a fight at once (the Fights panel's own sides). */
+/** J's picks, kept here: the sandbox drops its sides when fewer than two are left (a fight over), his picks stay. */
+const SIDES = new WeakMap<ModelStage, Map<string, Side>>();
+function sides(st: ModelStage) { let m = SIDES.get(st); if (!m) SIDES.set(st, (m = new Map())); return m; }
+export const sideOf = (st: ModelStage, id: string): Side => sides(st).get(id) ?? "none";
+/** Its side in the sandbox: once two sides or more are picked, the sandbox's own sides take them and the fight starts. */
 export function setSide(st: ModelStage, id: string, s: Side): void {
-  if (s === "none") st.teams.delete(id); else st.teams.set(id, s === "own" ? id : s);
-  st.teamLeft = 0; if (st.teams.size) st.stepTeams(1); st.wakeFights();
+  const m = sides(st);
+  if (s === "none") m.delete(id); else m.set(id, s);
+  const here = new Set(mobIds(st).map((x) => x.id));
+  const picked = [...m].filter(([k]) => here.has(k)).map(([k, v]) => [k, v === "own" ? k : v] as const);
+  st.teams.clear();
+  if (new Set(picked.map(([, v]) => v)).size >= 2) { for (const [k, v] of picked) st.teams.set(k, v); st.teamLeft = 0; st.stepTeams(1); }
+  st.wakeFights();
 }

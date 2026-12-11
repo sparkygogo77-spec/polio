@@ -25,19 +25,19 @@ const H = "http://127.0.0.1:47821/projects/model?project=lanterns&path=";
 const LANTERNS = process.env.LANTERNS ?? "C:/Users/Josh/Documents/LanternLive";
 const SHOTS = process.env.SHOTS ?? "";
 const { check, done } = checker();
-/* With $START_DEV set: the dev server starts only now, after the browser queue's turn (a server left waiting through the
+const browser = await chromium.launch();
+/* With $START_DEV set: the dev server starts only now, after the browser queue's turn (at launch) (a server left waiting through the
    queue is stopped by the PC guard when memory runs low). */
 const up = () => fetch(`${BASE}/api/version`).then((r) => r.ok, () => false);
 if (process.env.START_DEV && !(await up())) {
   const { spawn } = await import("node:child_process");
   const port = new URL(BASE).port;
   const log = fs.openSync(path.resolve("../agents/running", `${port}.log`), "w");
-  const p = spawn("npx", ["next", "dev", "--webpack", "-p", port], { shell: true, stdio: ["ignore", log, log], env: { ...process.env, POLIO_TURBO_ROOT: "C:/Users/Josh/Downloads" } });
+  const p = spawn(`npx next dev --webpack -p ${port}`, { shell: true, stdio: ["ignore", log, log], env: { ...process.env, POLIO_TURBO_ROOT: "C:/Users/Josh/Downloads" } });
   fs.writeFileSync(path.resolve("../agents/running", `sandlab-${port}.json`), JSON.stringify({ pid: p.pid, session: "SANDLAB", purpose: `Builder dev server for lane SANDLAB, port ${port} (tests/sandlab.mjs)`, port: Number(port), log: `agents/running/${port}.log`, created: Date.now() }, null, 2));
   for (let i = 0; i < 120 && !(await up()); i++) await new Promise((r) => setTimeout(r, 2000));
   for (let i = 0; i < 2; i++) await fetch(`${BASE}/builder`).catch(() => {});
 }
-const browser = await chromium.launch();
 const watchdog = setTimeout(() => { console.log("watchdog: 1500 s"); void browser.close(); process.exit(1); }, 1_500_000);
 const errors = [];
 const page = await browser.newPage({ viewport: { width: 1500, height: 900 } });
@@ -57,20 +57,20 @@ await page.goto(`${BASE}/api/version`, { waitUntil: "load", timeout: 300_000 });
 await seedBoard(page, readBoard("pst"));
 await page.evaluate(() => { for (const k of ["polio.sandbox.v1", "polio.sandbox.sizes.v1", "polio.sandbox.panels.v1", "polio.sandlab.ring.v1", "polio.newmodel.sizebox.v1", "polio.sandbox.senses.v1"]) localStorage.removeItem(k); localStorage.setItem("polio.sandbox.layout.v1", "icons"); });
 await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded", timeout: 300_000 });
-await page.evaluate(() => window.__home?.leave?.());
-await page.waitForFunction(() => !!window.__floatModels?.view, null, { timeout: 300_000 });
+await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels?.view; }, null, { timeout: 400_000, polling: 2000 }).catch(async (e) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/00-no-builder.png` }).catch(() => {}); throw e; });
 await page.waitForTimeout(1500);
 const take = (name, p) => ({ name, url: H + encodeURIComponent(p), ext: "glb" });
 const F = (fn, ...a) => page.evaluate(([f, a]) => window.__floatModels[f](...a), [fn, a]);
 const sid = await F("sandbox", [take("spider_clips", "creatures/spider/clips/spider_clips.glb"), take("croc_r1_t1", "creatures/croc/croc_r1_t1.glb")]);
-const ok0 = await page.waitForFunction((i) => { const s = window.__floatModels.sandboxState(i); return s && s.guests.length === 1 && s.mainAt; }, sid, { timeout: 300_000, polling: 1000 }).then(() => true).catch(() => false);
+const ok0 = await page.waitForFunction((i) => { const s = window.__floatModels.sandboxState(i); return s && s.guests.length === 1 && s.mainAt; }, sid, { timeout: 480_000, polling: 1000 }).then(() => true).catch(() => false);
 check("0. The sandbox opens (spider with clips, croc)", ok0);
 await page.waitForSelector("[data-sandbox-panels]", { timeout: 60_000 }).catch(() => {});
 await page.waitForTimeout(2500);
 const tap = (sel) => page.click(sel, { noWaitAfter: true, timeout: 120_000 });
 const shot = async (n) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${n}.png` }); };
 const val = (g) => page.$eval(`[data-mob-group-value="${g}"]`, (e) => e.textContent ?? "").catch(() => "");
-const typeIn = async (k, v) => { await page.fill(`[data-mob-knob-n="${k}"]`, String(v)); await page.waitForTimeout(700); };
+/* the value set as a typed one lands (React reads the input event); the box redraws a few times a second */
+const typeIn = async (k, v) => { await page.$eval(`[data-mob-knob-n="${k}"]`, (e, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, String(v)); e.dispatchEvent(new Event("input", { bubbles: true })); }, v); await page.waitForTimeout(700); };
 const overlaps = () => page.evaluate(() => {
   const sel = ["[data-sandbox-panels]", "[data-behaviour-pane]", "[data-sandbox-wide]", "[data-minimap]", "[data-float-focus-head]", "[data-model-bar]"];
   const boxes = sel.flatMap((s) => [...document.querySelectorAll(s)].filter((e) => e.getClientRects().length && getComputedStyle(e).display !== "none").map((e) => { const r = e.getBoundingClientRect(); return { s, x: r.x, y: r.y, r: r.right, b: r.bottom }; }));
@@ -110,8 +110,8 @@ const body = await val("body");
 check("3. Damage, health, size and hitbox change the creature", /^3× · \d+\/40$/.test(fight) && / 1\.5×$/.test(look) && /^hit 2×/.test(body), `${fight} | ${look} | ${body} | guest size ${gsize}`);
 
 /* 4 */
-await page.click('[data-mob-toggle="hitbox-ring"]');
-await page.click('[data-mob-toggle="bones"]');
+await tap('[data-mob-toggle="hitbox-ring"]');
+await tap('[data-mob-toggle="bones"]');
 await page.waitForTimeout(600);
 const four = await page.evaluate(() => ({ ring: document.querySelector('[data-mob-toggle="hitbox-ring"]')?.checked, bones: document.querySelector('[data-mob-toggle="bones"]')?.checked }));
 await tap('[data-mob-group="look"]');
@@ -129,7 +129,7 @@ await tap('[data-mob-chip="side-main:B"]');
 await page.waitForTimeout(1500);
 const rel = await val("relations");
 const teams = await page.evaluate((i) => { const f = window.__floatModels.fightState?.(i); return f?.teams ?? null; }, sid).catch(() => null);
-check("5. Relations: two sides set, side shown", rel === "side A", `${rel} teams ${JSON.stringify(teams)}`);
+check("5. Relations: two sides set, the sandbox takes them (their fight starts)", rel === "side A" && teams && Object.keys(teams).length === 2, `${rel} teams ${JSON.stringify(teams)}`);
 await tap('[data-mob-chip="side:none"]');
 await tap('[data-mob-chip="side-main:none"]');
 
@@ -152,12 +152,13 @@ if (await page.$("[data-mob-let-live]")) await tap("[data-mob-let-live]");
 
 /* 7 */
 await tap('[data-mob-group="sizebox"]');
-await page.click('[data-mob-toggle="sizebox"]');
+await tap('[data-mob-toggle="sizebox"]');
 await tap("[data-mob-box-fit]");
 await page.waitForTimeout(700);
 const box = await page.evaluate(() => JSON.parse(localStorage.getItem("polio.newmodel.sizebox.v1") ?? "null"));
 const sb = await val("sizebox");
-check("7. The size box shows, fits the creature and is kept for the next new model", sb === "shown" && box && box.w > 0 && box.h > 0 && box.d > 0, `${sb} ${JSON.stringify(box)}`);
+const mainR = await page.evaluate((i) => window.__floatModels.fightState(i)?.fighters?.find((f) => f.id === "main")?.r ?? null, sid).catch(() => null);
+check("7. The size box shows, fits the creature (its body: its longer side about twice the sandbox's own radius for it) and is kept for the next new model", sb === "shown" && box && [box.w, box.h, box.d].every((v) => v > 0) && (!mainR || (Math.max(box.w, box.d) > 1.4 * mainR && Math.max(box.w, box.d) < 3.2 * mainR)), `${sb} ${JSON.stringify(box)} radius ${mainR}`);
 await shot("7-size-box");
 const bad7 = await overlaps();
 check("8. Nothing overlaps with a group open", !bad7.length, bad7.join(", "));

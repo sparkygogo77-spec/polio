@@ -42,9 +42,12 @@ export function MobPage() {
   /* a few times a second: values that move by themselves (health, what it plays), the ring and box follow it */
   React.useEffect(() => { const t = window.setInterval(() => { const s = c?.stage(); if (s) followHelpers(s); redraw(); }, 400); return () => window.clearInterval(t); }, [c]);
   if (!c || !st) return <span data-mob-page="" style={{ color: DIM }}>Open a sandbox with a world in it: this page sets the creatures standing there.</span>;
-  const ids = mobIds(st);
+  /* the names the sandbox gave them (the main file's root node is often "… root") */
+  const named = (m: { id: string; name: string }) => { const n = c.sandbox?.members.find((x) => x.id === m.id)?.name; return n ? n.replace(/\.(glb|gltf|bbmodel)$/i, "").replace(/[_-]+/g, " ").trim() || m.name : m.name; };
+  const ids = mobIds(st).map((m) => ({ ...m, name: named(m) }));
   const id = pick && ids.some((m) => m.id === pick) ? pick : c.sel && ids.some((m) => m.id === c.sel) ? c.sel : ids[0]?.id;
-  const mob = id ? mobOf(st, id) : null;
+  const found = id ? mobOf(st, id) : null;
+  const mob = found ? { ...found, name: ids.find((m) => m.id === found.id)?.name ?? found.name } : null;
   if (!mob) return <span data-mob-page="" style={{ color: DIM }}>No creature stands in this sandbox yet: add a model (Models here).</span>;
   const tint = tintOf(mob.root);
   const ss = st.senseState(mob.id);
@@ -97,7 +100,7 @@ function Slider({ label, k, min, max, step, value, unit = "×", set }: { label: 
     <label className="grid items-center gap-1.5" style={{ gridTemplateColumns: "92px 1fr 64px", color: DIM }}>
       <span>{label}</span>
       <input type="range" data-mob-knob={k} min={min} max={max} step={step} value={Math.min(max, Math.max(min, value))} onChange={(e) => set(Number(e.target.value))} />
-      <input type="number" data-mob-knob-n={k} min={min} max={max} step={step} value={value} onChange={(e) => { const v = Number(e.target.value); if (isFinite(v)) set(v); }}
+      <input type="number" data-mob-knob-n={k} min={min} max={max} step={step} value={value} onChange={(e) => { if (e.target.value.trim() === "") return; const v = Number(e.target.value); if (isFinite(v)) set(Math.min(max, Math.max(min, v))); }}
         title={unit} style={{ width: 64, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, borderRadius: 5, font: "inherit", padding: "1px 4px" }} />
     </label>
   );
