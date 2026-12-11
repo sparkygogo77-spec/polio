@@ -1,0 +1,48 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T09:30:00Z",
+  "added": [
+    {
+      "words": "📝 Notes are N1, N2, N3 now, and a picture in a note is a red picture icon with its number: hover shows it big, a click takes it out",
+      "explain": "Letters are left for chats' codes. A sent note keeps its pictures (in the browser's big store), and while a note types itself in its chips come in whole, never as [pic 12]. In the line, @n3 names note N3 and @p2 names picture 2 again.",
+      "where": "[data-note-stack]",
+      "in": "C-Panel → the notes above the line"
+    },
+    {
+      "words": "Each sent note shows what it carries (the model, files, @, research, Gemini, iterations) instead of the coordinator's tag, and a ✓ once its chat answered",
+      "explain": "The chat it went to is still on hover.",
+      "where": "[data-stack-kinds]",
+      "in": "C-Panel → a sent note's right end"
+    },
+    {
+      "words": "The notes sit on a dark ground, and the chat panels move up clear of them, also while your line grows as you type",
+      "explain": "Right-click the notes to pick their ground and how solid it is (⚙ still has the rest).",
+      "where": "[data-note-stack]",
+      "in": "C-Panel → the notes above the line"
+    },
+    {
+      "words": "The line's name (N2) and the answered ring sit right of the box, so the words get the whole width; no half line shows at the box's top with two prompts",
+      "explain": "",
+      "where": "[data-void-line-details]",
+      "in": "C-Panel → the terminal line"
+    },
+    {
+      "words": "Any part of the Builder into your prompt as a chip: the crosshair's Shift+Enter, or a right-click's Into the prompt, 👍 or 👎",
+      "explain": "The chip carries the part's name and its code file to the chat; with 👎 type what is wrong after it. The crosshair's 'pick a kind to try it' box no longer opens.",
+      "where": "[data-terminal-line]",
+      "in": "Right-click anywhere, or the crosshair in the top bar"
+    },
+    {
+      "words": "Selecting in the sandbox lights the creature's own skin blue instead of an empty yellow box",
+      "explain": "",
+      "where": "[data-sandselect-mode]",
+      "in": "Sandbox → Mark models → Select"
+    },
+    {
+      "words": "A question open in the workspace leaves one slim line in its chat pane, not a big empty box",
+      "explain": "",
+      "where": "[data-qbox-slot]",
+      "in": "C-Panel → a chat pane's questions"
+    }
+  ]
+}
