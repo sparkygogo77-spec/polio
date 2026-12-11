@@ -108,7 +108,7 @@ async function openReal(link: Link, deps: NanoDeps): Promise<NanoPage> {
   const dir = profileDir(env);
   mkdirSync(dir, { recursive: true });
   const child = spawn(exe, [`--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check",
-    "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", deps.url ?? GEMINI_URL] /* no throttling: a minimised Gemini keeps working */, { detached: true, stdio: "ignore" });
+    "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", deps.url ?? GEMINI_URL] /* no throttling: a minimised Gemini keeps working */, { detached: true, stdio: "ignore", windowsHide: false });
   child.unref();
   link.port = port;
   try { mkdirSync(nanoDir(link.pleo), { recursive: true }); writeAtomic(windowFile(link.pleo), JSON.stringify({ port, at: new Date().toISOString() }) + "\n"); } catch { /* still works, just not across restarts */ }

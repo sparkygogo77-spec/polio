@@ -29,7 +29,8 @@ const places = (root: string): Places => ({ root, ...(process.env.POLIO_PACK_HOM
 function show(folder: string) {
   if (process.env.POLIO_PACK_NO_OPEN) return;
   const [cmd, args] = process.platform === "win32" ? ["explorer.exe", [folder]] : process.platform === "darwin" ? ["open", [folder]] : ["xdg-open", [folder]];
-  spawn(cmd, args, { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+  // windowsHide: false on purpose: the file manager is the window J asked for.
+  spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: false }).on("error", () => {}).unref();
 }
 
 /** 📊 STATUSLINE: a chat's folder, `work-<lane>` in the project folder; a name is a plain code word, never a path. */

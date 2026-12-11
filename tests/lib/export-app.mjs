@@ -12,8 +12,8 @@
  *   const app = await buildApp("tokens-mochi3", files);
  *   app.ok, app.log, app.dir, app.css()   // the built stylesheets, joined
  */
-import { mkdirSync, rmSync, writeFileSync, readdirSync, readFileSync, existsSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync, readdirSync, readFileSync, existsSync, statSync, lstatSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 
@@ -28,6 +28,19 @@ const DEFAULTS = {
     include: ["next-env.d.ts", "**/*.ts", "**/*.tsx"], exclude: ["node_modules"],
   }, null, 2),
 };
+
+/**
+ * `next build`'s extra words for an app inside this checkout: `--webpack` when node_modules is a junction or link
+ * (every lane checkout on J's PC borrows one), which Turbopack refuses with "FATAL: An unexpected Turbopack error"
+ * (base health, 8 Dec: tokens-out and build-runs red for that alone). EXPORT_BUILD_WEBPACK=1 forces it, =0 forbids it.
+ */
+export function buildFlags() {
+  const say = process.env.EXPORT_BUILD_WEBPACK;
+  if (say === "0") return [];
+  if (say) return ["--webpack"];
+  const nm = join(ROOT, "node_modules");
+  try { return realpathSync(nm) !== resolve(nm) || lstatSync(nm).isSymbolicLink() ? ["--webpack"] : []; } catch { return []; }
+}
 
 /** Writes the files (each `{ path, content }`, content a string or bytes) and builds them. */
 export async function buildApp(tag, files, { keepDefaults = [] } = {}) {
@@ -48,8 +61,7 @@ export async function buildApp(tag, files, { keepDefaults = [] } = {}) {
   const next = join(ROOT, "node_modules", "next", "dist", "bin", "next");
   const log = await new Promise((done) => {
     let out = "";
-    /* EXPORT_BUILD_WEBPACK: a checkout whose node_modules is a junction, which Turbopack refuses. */
-    const p = spawn(process.execPath, [next, "build", ...(process.env.EXPORT_BUILD_WEBPACK ? ["--webpack"] : [])], { cwd: dir, env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", NODE_OPTIONS: "--max-old-space-size=4096" } });
+    const p = spawn(process.execPath, [next, "build", ...buildFlags()], { cwd: dir, env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", NODE_OPTIONS: "--max-old-space-size=4096" } });
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (out += d));
     p.on("close", (code) => done({ code, out }));

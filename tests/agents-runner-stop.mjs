@@ -70,7 +70,8 @@ if (J) {
     await a.job.stop();
     await b.job.stop();
     outsider.kill();
-    rmSync(dir, { recursive: true, force: true });
+    // The stopped trees can hold the folder a moment longer on Windows (EPERM): retry, and never fail the run on cleanup.
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch (e) { console.log(`  (left ${dir}: ${e.code})`); }
   }
 }
 
