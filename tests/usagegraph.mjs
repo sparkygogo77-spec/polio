@@ -73,6 +73,7 @@ if (URL_BASE) {
     const keys = await page.locator("[data-builder-pages-grid] [data-home-page]").count();
     const flags = await page.locator("[data-builder-pages-grid] [data-page-no-door]").count();
     check("grid: every page is a key, those with no area pointed out", n > 30 && keys === n && flags === lost && lost > 0, `${keys} keys, ${flags} with no area`);
+    if (await page.locator("[data-topbar-more][data-open]").count()) await page.locator("[data-topbar-more-toggle]").click();
     await page.locator('[data-builder-pages-only="lost"]').click();
     check("grid: one press shows only the pages with no area", (await page.locator("[data-builder-pages-grid] [data-home-page]").count()) === lost);
     nav.add("ok");
@@ -109,7 +110,7 @@ if (URL_BASE) {
     const bad = overlaps(await panelBoxes(page, [["race", '[data-usage-section="rise"]'], ...["models", "tokens", "chatgraph", "now", "cost", "running", "kits", "lengths"].map((f) => [f, `[data-usage-fold="${f}"]`])]));
     check("Usage: no part sits on another", !bad.length, describe(bad));
   } catch (e) {
-    check(nav.size ? "the Usage page" : "the ⋯ and the pages grid", false, String(e).slice(0, 300));
+    check(nav.size ? "the Usage page" : "the ⋯ and the pages grid", false, String(e).slice(0, 900));
   } finally { await close(); }
 }
 const bad = results.filter((r) => !r).length;

@@ -70,7 +70,10 @@ function GraphsStage({ feed }: { feed: LanesFeed | null }) {
     const box = document.createElement("div");
     box.setAttribute("data-graphs-stage", "");
     Object.assign(box.style, { position: "fixed", zIndex: "46", overflow: "auto" });
-    document.body.append(box);
+    /* 📈 USAGEGRAPH (J, 11 Dec: "the 3 dots dont work over the usage"): the whole app is one stacking layer (AppShell's
+       z-[1] box), so a stage on <body> at 46 sat over all of it, the bar's ⋯ popup too: drawn through, never pressed.
+       Inside that layer, beside the top bar (z-56), the stage stays over the board's pane and under the bar and its ⋯. */
+    (document.querySelector("[data-app-topbar]")?.parentElement ?? document.body).append(box);
     const veil = document.createElement("style");
     veil.setAttribute("data-graphs-veil", "");
     veil.textContent = "[data-studio-scroll]{visibility:hidden!important}";
