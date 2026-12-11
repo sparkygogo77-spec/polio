@@ -46,6 +46,7 @@ import { SpeciesPicker, speciesWords, useSpecies } from "./SpeciesPicker";
 import { clipSources } from "@/features/creatures/clipshare";
 import { ModelGrid, useBoxResize } from "./ModelGridAdd";
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
+import { iconOf, mentionLines, promptKey, useMentions } from "./sandui/mentions";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.86)";
 
@@ -275,6 +276,8 @@ function StatusGrid({ s, who, onMood, onHurt, onRevive }: { s: Status; who: stri
   );
 }
 
+const NO_CHIPS: never[] = [];
+
 /** 🌊 SIMVIEW2 step 0: J's words about one model, sent to the coordinator as a Builder send (which model, which file). */
 function PromptBox({ name, url, others }: { name: string; url: string; others: string[] }) {
   const [words, setWords] = useDraft(`sandbox:${url}`);
@@ -284,21 +287,38 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
   /* 🧊 ONESANDBOX (J, 8 Dec: "i should be able to request iteration count from this prompt"): attempts asked for. */
   const [iters, setIters] = React.useState<Iterations>(0);
   React.useEffect(() => { setSaid(""); }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* 🧭 SANDUI: the things J pointed at from the sandbox's right-click menu, as chips above the words */
+  React.useEffect(() => { useMentions.getState().load(); }, []);
+  const chips = useMentions((s) => s.byKey[promptKey(url)]) ?? NO_CHIPS;
   const send = async () => {
-    if (!words.trim() || busy) return;
+    if ((!words.trim() && !chips.length) || busy) return;
     setBusy(true); setSaid("Sending…");
-    const r = await postPress(pp.press({ kind: "say", target: "coordinator", text: withIterations(promptText(name, pathOf(url), words, others), iters) }) as never);
+    const about = mentionLines(chips);
+    const body = about ? (words.trim() ? `${words.trim()}\n\n${about}` : about) : words;
+    const r = await postPress(pp.press({ kind: "say", target: "coordinator", text: withIterations(promptText(name, pathOf(url), body, others), iters) }) as never);
     setBusy(false);
-    if (r) setSaid(r); else { setWords(""); pp.clear(); setIters(0); setSaid(`Sent: the coordinator gets it with ${name} named${iters ? `, ${iters} attempts asked for` : ""}.`); }
+    if (r) setSaid(r); else { setWords(""); pp.clear(); setIters(0); useMentions.getState().clear(promptKey(url)); setSaid(`Sent: the coordinator gets it with ${name} named${iters ? `, ${iters} attempts asked for` : ""}.`); }
   };
   return (
     <form data-sandbox-prompt={name} className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }} {...pp.field}>
+      {chips.length ? (
+        <div data-sandbox-prompt-chips={chips.length} className="flex flex-wrap gap-1">
+          {chips.map((c) => (
+            <span key={c.id} data-sandbox-mention={c.what} className="inline-flex items-center gap-1 rounded-full" title={`${c.what} · ${c.size} · at ${c.where}`}
+              style={{ padding: "1px 4px 1px 8px", fontSize: 11.5, color: INK, background: "rgba(255,225,77,.14)", border: "1px solid #ffe14d88" }}>
+              <span aria-hidden>{iconOf(c.kind)}</span><span className="max-w-[160px] truncate">{c.what}</span>
+              <button type="button" data-sandbox-mention-x={c.what} aria-label={`Take ${c.what} out of the prompt`} onClick={() => useMentions.getState().remove(promptKey(url), c.id)}
+                className="tactile grid place-items-center rounded-full" style={{ width: 16, height: 16, color: DIM, background: "transparent", border: 0 }}>×</button>
+            </span>
+          ))}
+        </div>
+      ) : null}
       <div className="flex items-end gap-1">
         <textarea data-sandbox-prompt-words="" rows={2} value={words} placeholder={`Your words for ${name}: what to change…`} onChange={(e) => setWords(e.target.value)}
           onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}
           className="min-w-0 flex-1 resize-y rounded-md" style={{ padding: "3px 6px", color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, font: "inherit" }} />
-        <button type="submit" data-sandbox-prompt-send="" disabled={!words.trim() || busy} title="Send these words about this model to the coordinator"
-          className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-2" style={{ height: 26, color: "#04121c", background: words.trim() ? "#7fd4ff" : "rgba(127,212,255,.35)", border: 0, font: "inherit", fontWeight: 800 }}><Send className="size-3.5" />Send</button>
+        <button type="submit" data-sandbox-prompt-send="" disabled={(!words.trim() && !chips.length) || busy} title="Send these words about this model to the coordinator"
+          className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-2" style={{ height: 26, color: "#04121c", background: words.trim() || chips.length ? "#7fd4ff" : "rgba(127,212,255,.35)", border: 0, font: "inherit", fontWeight: 800 }}><Send className="size-3.5" />Send</button>
       </div>
       <IterPick value={iters} set={setIters} where="sandbox-prompt" />
       {pp.row}

@@ -22,7 +22,8 @@ import { useStudio } from "@/features/studio/board/store";
 import { FocusBar } from "../focus/FocusBar";
 import { ScreenList } from "./ScreenList";
 import { PartWords } from "./PartWords";
-import { controlOf, LiveControl, openLiveControl } from "@/features/markup/LiveControl";
+import { LiveControl } from "@/features/markup/LiveControl";
+import { partToPrompt } from "./toPrompt";
 import { codeOf, landPending, loadHooks, movesText, nameOf, partAt, takePart, type CodeTie } from "./dissect";
 
 export const usePick = create<{ on: boolean; busy: boolean; set: (on: boolean) => void }>()((set) => ({
@@ -63,7 +64,7 @@ function Outline({ seen, depth }: { seen: Seen; depth: number }) {
         {seen.el.closest("[data-own-board]") ? <span data-dissect-board={seen.el.closest("[data-own-board]")!.getAttribute("data-own-board") ?? ""} className="mr-1.5 rounded px-1 opacity-90" style={{ background: "#3b2c6b" }}>floating panel</span> : null}
         <b data-dissect-name="">{seen.name}</b>
         <span className="ml-2 opacity-80" data-dissect-code={f ? where : ""} data-sure={seen.code.sure}>{where}{f && seen.code.sure !== "MEASURED" ? " (around it)" : ""}</span>
-        <span className="ml-2 opacity-60">{depth ? `${depth} out · ` : ""}↑ bigger · ↓ smaller · click takes it · Esc stops</span>
+        <span className="ml-2 opacity-60">{depth ? `${depth} out · ` : ""}↑ bigger · ↓ smaller · click takes it · Shift+Enter into the prompt · Esc stops</span>
       </div>
     </div>
   );
@@ -108,17 +109,20 @@ function PickLayer() {
       setSeen({ el, name: nameOf(el, idx.noise), code: codeOf(el, idx), box: el.getBoundingClientRect() });
     };
     const current = () => trail.current[trail.current.length - 1] ?? null;
+    /* 📝 NOTES4 (J, 11 Dec 07:57: "shift enter should add the exact thing i select to the prompt as a chip for the
+       interface"): Shift+Enter or Shift+click puts the outlined part in the prompt line as a chip, and picking stops. */
+    const chip = async () => {
+      const el = current();
+      if (!el) return;
+      setSeen(null);
+      off();
+      if (await partToPrompt(el)) publish({ key: "dissect", title: `${nameOf(el, idx?.noise ?? /^$/)} is in the prompt`, body: "A chip in the C-Panel's line: Send spells out which part it is and its code file.", level: "success", source: "dissect" });
+    };
     const take = async () => {
       const el = current();
       if (!el || usePick.getState().busy) return;
-      /* 🎚️ MARKLIVE: a control under the crosshair (not a bigger part taken with ↑) stays live, with its swap card beside it. */
-      const ctl = trail.current.length === 1 ? controlOf(point.current) : null;
-      if (ctl) {
-        setSeen(null);
-        off();
-        openLiveControl(ctl, (idx ? codeOf(ctl, idx).files : []).map((x) => `${x.file}${x.line ? `:${x.line}` : ""}`));
-        return;
-      }
+      /* 📝 NOTES4 (J, 11 Dec 07:57: "remove this bo xthat comes up ill never use it"): a control is taken like any
+         part; MARKLIVE's swap card ("a slider, live: use it") no longer opens. */
       usePick.setState({ busy: true });
       setSeen(null);
       off();
@@ -152,13 +156,13 @@ function PickLayer() {
         /* A press with nothing outlined yet takes what is under it. */
         if (!trail.current.length) aim(e.clientX, e.clientY);
         swallowRestOfPress();
-        void take();
+        if (e.shiftKey) void chip(); else void take();
       }
     };
     const key = (e: KeyboardEvent) => {
       if (!idx) return;
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); off(); return; }
-      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); void take(); return; }
+      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) void chip(); else void take(); return; }
       if (e.key === "ArrowUp") {
         e.preventDefault(); e.stopPropagation();
         const el = current();

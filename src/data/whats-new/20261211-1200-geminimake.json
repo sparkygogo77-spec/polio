@@ -1,0 +1,16 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T12:00:00Z",
+  "added": [
+    {
+      "words": "🍌 Nano Banana: Add a model puts one of our model designs in the prompt as a picture, then Polish, Variations or New ideas asks Gemini for a polished version, 4 variations or 4 completely new designs from it (no words needed)",
+      "where": "body",
+      "in": "C-Panel → 🍌 Nano Banana → Add a model"
+    },
+    {
+      "words": "Pick the Gemini chat Make sends into: a new chat, the same chat as last time, or any earlier chat; Use this chat on every result; and one line under Make says exactly what it will do before you press it",
+      "where": "body",
+      "in": "C-Panel → 🍌 Nano Banana → Chat"
+    }
+  ]
+}

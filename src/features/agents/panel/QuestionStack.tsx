@@ -344,7 +344,7 @@ export function QuestionStack({ boxes, open, away = null, onOpenOne, onChoose, o
            another one swaps them: that one goes to the workspace, this one comes back). */
         <div key={b.id} data-qbox={b.id} data-qbox-slot="1" data-qbox-kind={b.kind} role="button" tabIndex={0} title="Open in the workspace. Press to bring it back here."
           onClick={() => { shownId.current = null; onPin?.(b.id); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPin?.(b.id); } }}
-          className="flex min-w-0 items-center gap-2 rounded-md" style={{ minHeight: tall.current.get(b.id), padding: "4px 8px", cursor: "pointer", border: `1px dashed ${look.edgeHot}`, background: "rgba(255,111,216,.06)", fontSize: 11, color: "rgba(255,255,255,.75)" }}>
+          className="flex min-w-0 items-center gap-2 rounded-md" style={{ /* 📝 NOTES4 (J, 11 Dec 08:29: "remove this big waste of space box"): one slim line, not the question's whole height. */ height: 24, padding: "0 8px", cursor: "pointer", border: `1px dashed ${look.edgeHot}`, background: "rgba(255,111,216,.06)", fontSize: 11, color: "rgba(255,255,255,.75)" }}>
           <span aria-hidden style={{ color: look.caret, fontWeight: 900 }}>↗</span>
           <span data-qbox-lines="" className="min-w-0 flex-1 truncate">{bareQuestion(b.title, b.code)}</span>
           <span className="shrink-0" style={{ fontSize: 10, fontWeight: 700, color: look.caret }}>in the workspace</span>

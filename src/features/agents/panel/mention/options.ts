@@ -58,7 +58,7 @@ export function allOptions(said: readonly SaidLike[], chats: readonly ChatLike[]
 export interface StackLike { i: number; words: string }
 export interface QuestionLike { id: string; question?: string; about?: string; askedAt?: string; asked?: string; answer?: string; closed?: boolean }
 export interface NoteMenuOption {
-  kind: "note" | "question";
+  kind: "note" | "question" | "picture";
   /** `[note 3]` (note C: its place + 1) or `[question 2]`. */
   token: string;
   /** The note's place (0 = A), or the question's number (1 = newest). */
@@ -66,22 +66,30 @@ export interface NoteMenuOption {
   label: string;
   words: string;
 }
-const letterAt = (i: number) => { let s = "", k = Math.max(0, Math.floor(i)) + 1; while (k > 0) { k -= 1; s = String.fromCharCode(65 + (k % 26)) + s; k = Math.floor(k / 26); } return s; };
+/** 📝 NOTES4 (J, 11 Dec 07:43): notes are N1 N2 N3, pictures P1 P2 ("allow me to @ the pictures … like @ p1 or p2"). */
+const letterAt = (i: number) => `N${Math.max(0, Math.floor(i)) + 1}`;
+/** A picture in the prompt, by its number (the one on its red chip). */
+export interface PicLike { tag: number; name?: string }
 
-export function noteMenu(stack: readonly StackLike[], questions: readonly QuestionLike[], query: string, max = 12): NoteMenuOption[] {
+export function noteMenu(stack: readonly StackLike[], questions: readonly QuestionLike[], query: string, max = 12, pics: readonly PicLike[] = []): NoteMenuOption[] {
   const notes: NoteMenuOption[] = [...stack].sort((a, b) => a.i - b.i).map((s) => ({ kind: "note", token: `[note ${s.i + 1}]`, n: s.i, label: letterAt(s.i), words: clip(oneLine(s.words)) || "(no words yet)" }));
+  const seenPic = new Set<number>();
+  const pictures: NoteMenuOption[] = pics.filter((p) => p && Number.isFinite(p.tag) && !seenPic.has(p.tag) && seenPic.add(p.tag))
+    .map((p) => ({ kind: "picture", token: `[pic ${p.tag}]`, n: p.tag, label: `P${p.tag}`, words: p.name ? `picture ${p.tag}: ${p.name}` : `picture ${p.tag}` }));
   const open = questions.filter((q) => q && !String(q.answer ?? "").trim() && !q.closed)
     .map((q) => ({ q, t: Date.parse(q.askedAt || q.asked || "") || 0 }))
     .sort((a, b) => b.t - a.t)
     .map(({ q }, k): NoteMenuOption => ({ kind: "question", token: `[question ${k + 1}]`, n: k + 1, label: String(k + 1), words: clip(oneLine(q.question || q.about || q.id)) }));
-  const all = [...notes, ...open];
+  const all = [...notes, ...pictures, ...open];
   const q = String(query ?? "").trim().toLowerCase();
   if (!q) return all.slice(0, max);
   if (/^\d+$/.test(q)) return open.filter((o) => String(o.n).startsWith(q)).slice(0, max);
-  if (/^[a-z]{1,2}$/.test(q)) {
-    const exact = notes.filter((o) => o.label.toLowerCase() === q);
-    const words = all.filter((o) => !exact.includes(o) && o.words.toLowerCase().includes(q));
-    return [...exact, ...(exact.length ? [] : words)].slice(0, max);
+  /* `@n` lists the notes, `@n3` is N3; `@p` the pictures, `@p2` is P2. */
+  const named = /^([np])(\d{0,3})$/.exec(q);
+  if (named) {
+    const pool = named[1] === "n" ? notes : pictures;
+    const hit = named[2] ? pool.filter((o) => o.label.toLowerCase() === q) : pool;
+    if (hit.length || named[2]) return hit.slice(0, max);
   }
   return all.filter((o) => o.words.toLowerCase().includes(q)).slice(0, max);
 }

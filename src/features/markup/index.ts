@@ -8,6 +8,7 @@ import { FREEZE_SETTING } from "./freeze";
 import { MARKUP_KEY, PICK_KEY } from "./startKeys";
 import { readKept, universalEntries } from "./menu";
 import { togglePick } from "@/features/studio/interface/pick/PickMode";
+import { promptEntries } from "@/features/studio/interface/pick/toPrompt";
 
 const onSiteRoutes = ["/builder", "/builder/*", "/studio", "/studio/*"];
 
@@ -36,6 +37,8 @@ export const markup = defineFeature({
   ],
   /* ✏️ MARKUP3: the one right-click menu ends, everywhere, with Mark up, the crosshair and J's kept controls (menu.ts). */
   contextMenus: [
+    /* 📝 NOTES4 (J, 11 Dec 08:39): any part into the prompt as a chip, or with a thumbs up or down. */
+    { scope: "*", order: 890, items: () => promptEntries() },
     { scope: "*", order: 900, items: () => universalEntries(readKept(), { markup: () => openMarkup(), pick: togglePick }) },
   ],
   commands: [

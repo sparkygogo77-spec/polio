@@ -1,0 +1,18 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T09:00:00Z",
+  "added": [
+    {
+      "words": "⭐ Rate every option 1 to 10: point along the ten pips and the face changes (💀 Bin it … 🔥 Perfect), one press sends it",
+      "explain": "It takes the place of Bad attempt and Try again. A 9 or 10 throws sparks; a 1 to 3 shudders. With the row focused, the keys 1 to 9 and 0 (for 10) rate too. A high score is good feedback on its own, no Pick needed; Pick stays beside it for the one you choose.",
+      "where": "[data-rate10]",
+      "in": "Any option or take → the pips under it"
+    },
+    {
+      "words": "Your tags save on each option: ticked ones stay on that option, after a press and after a reload, and reach the chat with its rating",
+      "explain": "A new tag needs only its name now, and one you typed and clicked away from is kept.",
+      "where": "[data-tag-chips]",
+      "in": "Any option → point at it → the tags under it"
+    }
+  ]
+}
