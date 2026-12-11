@@ -6,8 +6,10 @@
 import { create } from "zustand";
 
 export interface NoteBox { ground: string; solid: number; size: number; lead: number }
-export const BOX_KEY = "polio.noteBox.v1";
-export const BOX_DEFAULT: NoteBox = { ground: "#000000", solid: 0, size: 12.5, lead: 18 };
+/* 📝 NOTES4 (J, 11 Dec 07:44: "lets make the panel the notes sits on a littlebetter of a color"): a dark blue-black ground
+   by default, nearly solid, and a wider lead so the chats stay clear of the notes; a new key so the new look shows. */
+export const BOX_KEY = "polio.noteBox.v2";
+export const BOX_DEFAULT: NoteBox = { ground: "#0b1020", solid: 0.9, size: 12.5, lead: 26 };
 export const BOX_LIMITS = { solid: [0, 1], size: [10, 18], lead: [0, 60] } as const;
 
 const clamp = (v: unknown, [lo, hi]: readonly [number, number], d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);

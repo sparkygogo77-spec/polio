@@ -8,11 +8,12 @@ export const DEFAULT_INKS: readonly string[] = [
   "#80ffd8", "#f0c0ff", "#ffe8a3", "#9ef0ff", "#ffb0f0", "#c8ff70",
 ];
 
-/** A note's letter by its place (0 = A … 25 = Z, then AA, AB as a spreadsheet's columns). */
+/**
+ * A note's name by its place: N1, N2, N3 … (📝 NOTES4, J 11 Dec 07:43: "maybe this is how notes should work? N1 N2 N3
+ * because abcd could be used for codes to @ instead"). Pictures are P1, P2 the same way.
+ */
 export function letterOf(i: number): string {
-  let s = "", k = Math.max(0, Math.floor(i)) + 1;
-  while (k > 0) { k -= 1; s = String.fromCharCode(65 + (k % 26)) + s; k = Math.floor(k / 26); }
-  return s;
+  return `N${Math.max(0, Math.floor(i)) + 1}`;
 }
 
 /** A letter's colour: J's own pick for it, else the default (letters past Z wear A-Z's colours again). */
@@ -21,11 +22,8 @@ export function inkAt(i: number, own: Readonly<Record<number, string>> = {}): st
   return own[k] ?? DEFAULT_INKS[k]!;
 }
 
-/** The place of a letter typed after `@` ("c" → 2), or -1. */
+/** The place of a note typed after `@` ("n3" → 2), or -1. */
 export function placeOfLetter(s: string): number {
-  const t = String(s ?? "").trim().toUpperCase();
-  if (!/^[A-Z]{1,2}$/.test(t)) return -1;
-  let n = 0;
-  for (const ch of t) n = n * 26 + (ch.charCodeAt(0) - 64);
-  return n - 1;
+  const m = /^n(\d{1,3})$/i.exec(String(s ?? "").trim());
+  return m ? Number(m[1]) - 1 : -1;
 }

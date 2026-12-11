@@ -6,7 +6,7 @@
  *
  * Import-free, so node runs it in tests/panelfont.mjs.
  */
-export type AnyLook = { color?: string; font?: string; size?: number; scale?: number; weight?: number; stroke?: number; align?: string };
+export type AnyLook = { color?: string; font?: string; size?: number; scale?: number; weight?: number; stroke?: number; align?: string; mark?: string; spacing?: number; leading?: number; italic?: boolean; underline?: boolean; caps?: string };
 
 /* Marks that say nothing about what a part is (state, layout, React's own): never a name. */
 const SKIP = /^data-(state|open|shown|pinned|peek|glow|chat-tone|one-depth|part-atomic|radix|slot|side|align|orientation|disabled|highlighted|testid|checked|pick|tour|reveal|lit|on|kind|n|i|key|count)$/;
@@ -36,7 +36,14 @@ export function anyLookCss(looks: Record<string, AnyLook | undefined>): string {
     else if (typeof l.scale === "number" && l.scale !== 1) d.push(`font-size:${l.scale}em!important`);
     if (typeof l.stroke === "number" && l.stroke > 0) d.push(`-webkit-text-stroke:${l.stroke}px currentColor!important`, "paint-order:stroke fill!important");
     if (l.align && /^(left|center|right|justify)$/.test(l.align)) d.push(`text-align:${l.align}!important`);
+    if (typeof l.spacing === "number") d.push(`letter-spacing:${l.spacing}em!important`);
+    if (typeof l.leading === "number") d.push(`line-height:${l.leading}!important`);
+    if (l.italic) d.push("font-style:italic!important");
+    if (l.underline) d.push("text-decoration:underline!important");
+    if (l.caps && /^(upper|lower|title)$/.test(l.caps)) d.push(`text-transform:${l.caps === "upper" ? "uppercase" : l.caps === "lower" ? "lowercase" : "capitalize"}!important`);
     if (d.length) out.push(`${sel},${sel} *{${d.join(";")}}`);
+    /* 🧩 PANELCLICK: the highlight sits behind the part and the words in it (its keys and pictures keep their own ground). */
+    if (l.mark && (l.mark === "none" || /^#[0-9a-f]{3,8}$|^rgb/i.test(l.mark))) { const bg = l.mark === "none" ? "transparent" : l.mark; out.push(`${sel},${sel} span,${sel} b{background:${bg}!important}`); }
   }
   return out.join("\n");
 }
