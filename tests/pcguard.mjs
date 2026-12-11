@@ -11,7 +11,11 @@
  */
 import { decide, freshMemo, DEFAULTS } from "../helper/pcguard/decide.ts";
 import { HeavyQueue } from "../helper/pcguard/queue.ts";
-import { PcGuard, DEAD_MS } from "../helper/pcguard/guard.ts";
+import { PcGuard, DEAD_MS, readLabels } from "../helper/pcguard/guard.ts";
+import { findJobs } from "../helper/pcguard/decide.ts";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { readRunning, guardWords, waitingWords, lastStopWords, watcherWords, worthALook } from "../src/features/agents/running/running.ts";
 
 let failed = 0, passed = 0;
@@ -180,6 +184,20 @@ const DEAD = new Set([999, 998, 997]);
   const ok = readRunning({ ...raw, guard: { ...raw.guard, freeMb: 20600, paused: false, queue: { slots: 2, used: 1, waiting: [] } } });
   check("normal memory: free, the floor and the heavy count", guardWords(ok.guard) === "Memory 20.1 GB free (the Helper steps in under 3.0 GB) · heavy jobs 1 of 2", guardWords(ok.guard));
   check("an older Helper (no guard) keeps the old words", readRunning({ ...raw, guard: undefined }).guard === null);
+}
+
+/* ------------------------------------------- labels written by PowerShell (C84, 11 Dec) */
+{
+  // A lane labelled its hidden dev server from PowerShell: the file starts with a BOM and names the chat by its app id.
+  const dir = mkdtempSync(join(tmpdir(), "pcguard-"));
+  writeFileSync(join(dir, "9440.json"), "\uFEFF" + JSON.stringify({ pid: 9440, port: 3316, chat: "local_2aa67544", keep: "tests queued" }));
+  const labels = readLabels(dir);
+  check("a label with a BOM is read", labels.length === 1 && labels[0].port === 3316, JSON.stringify(labels));
+  const procs = [proc(100, 1, "claude.exe", "claude"), proc(700, 996, "node.exe", "node next dev -p 3316", { mb: 3600 })];
+  const sessions = [{ pid: 100, sessionId: "a2ab3af5", chat: "local_2aa67544", name: "🧭 SANDUI: sandbox", status: "busy", since: T0 }];
+  const jobs = findJobs({ now: T0, procs, socks: [{ pid: 700, port: 3316, state: "Listen" }], sessions, labels, freeMb: 9000, totalMb: 32000, alive: (p) => p === 100 });
+  const j = jobs.find((x) => x.port === 3316);
+  check("its server, started hidden, belongs to the live chat named only by chat id", j?.owner === 100 && j?.orphan === false, JSON.stringify(j));
 }
 
 console.log(failed ? `${failed} failed, ${passed} passed` : `${passed}/${passed} passed`);
