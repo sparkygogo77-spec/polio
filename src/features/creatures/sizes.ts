@@ -33,6 +33,27 @@ export function saveSize(url: string, size: number) {
   } catch { /* this visit only */ }
 }
 
+/**
+ * 🌫 SANDREAL3 (J, 11 Dec: "my size and all these settings should autosave for me"): the rest of a model's sandbox
+ * settings (pace, glow), kept the same way as its size, per model file, the moment they change; the sandbox puts them
+ * all back when the model comes in (the size was only put back while its pane happened to be open).
+ */
+const SETTINGS = "polio.sandbox.settings.v1";
+export type ModelSettings = { pace?: number; glow?: number };
+export function savedSettings(url: string): ModelSettings {
+  if (typeof localStorage === "undefined") return {};
+  try { const v = (JSON.parse(localStorage.getItem(SETTINGS) ?? "{}") as Record<string, ModelSettings>)[sizeKey(url)]; return v && typeof v === "object" ? v : {}; } catch { return {}; }
+}
+export function saveSetting(url: string, key: keyof ModelSettings, v: number) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}") as Record<string, ModelSettings>, k = sizeKey(url);
+    const one = { ...(all[k] ?? {}) };
+    if (Math.abs(v - 1) < 1e-3) delete one[key]; else one[key] = Math.round(v * 100) / 100;
+    if (Object.keys(one).length) all[k] = one; else delete all[k];
+    localStorage.setItem(SETTINGS, JSON.stringify(all));
+  } catch { /* this visit only */ }
+}
+
 /** The line the modelling lane reads for the next takes of this model. */
 export function sizeLine(name: string, url: string, size: number): string {
   return `size: ${sizeKey(url)} ${size.toFixed(2)}× (J's size for "${name}" in the sandbox; build its next iterations at this size: detail, proportions and clips scaled to it)`;

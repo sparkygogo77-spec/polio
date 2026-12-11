@@ -23,7 +23,8 @@ const { check, done } = checker();
 const ids = ["croc_walk", "croc_run", "croc_bite", "theropod_claw_swipe", "croc_death_roll", "godzilla_heavy_stomp", "croc_threat_rear", "croc_idle", "odd_thing"].map((c) => shotFor(c).id);
 check("1. each kind of move has its own shot: a walk, a run, a bite, a swing, a death, a stomp, a roar, an idle", ids.join(" ") === "walk run bite swing fall stomp roar idle quarter", ids.join(" "));
 const walk = shotFor("croc_walk"), bite = shotFor("croc_bite");
-check("1a. a walk is seen from the side, a bite low and close at the head", walk.az > 55 && walk.aim === "body" && bite.el < 8 && bite.aim === "head" && bite.fill > walk.fill, JSON.stringify({ walk, bite }));
+/* 🦕 MODELFLOOR (J, 11 Dec: "i want to see the front of the mob usually these are unnecessary behind it"): a walk is seen from its front quarter now, not its side. */
+check("1a. a walk is seen from its front quarter, a bite low and close at the head", walk.az > 25 && walk.az <= 45 && walk.aim === "body" && bite.el < 8 && bite.aim === "head" && bite.fill > walk.fill, JSON.stringify({ walk, bite }));
 const d0 = shotDir(0, 0, 0, 1), d90 = shotDir(90, 0, 0, 1), up = shotDir(OVERHEAD.az, OVERHEAD.el, 0, 1);
 check("1b. the shot's direction: 0° is in front, 90° at its side, Overhead above", Math.abs(d0[2] - 1) < 1e-6 && Math.abs(Math.abs(d90[0]) - 1) < 1e-6 && Math.abs(d90[2]) < 1e-6 && up[1] > 0.99, JSON.stringify({ d0, d90, up }));
 check("1c. a drag never takes the camera under the floor or past straight down", turned(walk, { az: 400, el: 500 }).el === 89 && turned(walk, { az: 0, el: -500 }).el === -10);

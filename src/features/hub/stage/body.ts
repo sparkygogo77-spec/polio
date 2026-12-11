@@ -14,7 +14,9 @@ import { bodyBox, lightFor } from "@/features/models/poseTile";
 import { OVERHEAD, shotDir, shotDistance, shotFor, turned, type BoxSize, type Shot } from "./moveShots";
 
 export const STAGE_FOV = 30;
-const HEAD = /head|skull|jaw|snout/i;
+const HEAD = /head|skull|jaw|snout|face|mouth|beak|fang|mandible|chelicer|nose/i;
+/** 🦕 MODELFLOOR: a head that is not the body's own (the spider crab's prey shark) does not say where its front is. */
+const NOT_ITS_OWN = /prey|chunk|fish|crab_bit|victim|carcass/i;
 
 export type GridView = "best" | "overhead";
 
@@ -40,7 +42,7 @@ export function makeBody(gltf: GLTF, clip: string): Body {
   const rest = bodyBox(root);
   const size = rest.getSize(new THREE.Vector3()), mid = rest.getCenter(new THREE.Vector3());
   let head: THREE.Object3D | null = null;
-  root.traverse((o) => { if (!head && HEAD.test(o.name)) head = o; });
+  root.traverse((o) => { if (!head && HEAD.test(o.name) && !NOT_ITS_OWN.test(o.name)) head = o; });
   const hp = head ? (head as THREE.Object3D).getWorldPosition(new THREE.Vector3()) : null;
   let fx = hp ? hp.x - mid.x : 0, fz = hp ? hp.z - mid.z : 0;
   if (Math.hypot(fx, fz) < 1e-6) { fx = c && size.x > size.z ? 1 : 0; fz = fx ? 0 : 1; }

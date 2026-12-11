@@ -1,0 +1,43 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T07:00:00Z",
+  "added": [
+    {
+      "words": "Models is one floor: your mobs stand in one line on block-sized squares, biggest to smallest (Godzilla first), each at its size in the game and showing its front, a player beside the one in focus. The wheel (or the arrows) brings the next one into focus; only the one before and the one after stay, and the camera comes down and in for a small mob. Keep in view holds one while you move on; Whole line shows every one",
+      "where": "[data-model-floor]",
+      "in": "Home → a mod → Models"
+    },
+    {
+      "words": "Press the mob in focus: its pane opens on its right with its course in 3D (drag to look round it), the time line, and a chip of this very moment to drag into a prompt. The pane follows you along the line",
+      "where": "[data-floor-pane]",
+      "in": "Home → a mod → Models"
+    },
+    {
+      "words": "The animation map is live: bare icons that light as the mob does each move on its course, one walk icon for every kind of walking, words only on hover, the icons placed by the best of 64 tried layouts. Press an icon to go to that move",
+      "where": "[data-live-map]",
+      "in": "Home → a mod → Models → a mob's pane"
+    },
+    {
+      "words": "Items come onto a bench instead of the line: an anvil seen from a player's eyes, a ring dropped on the ground like a dropped item, a lantern set on the anvil, the sun on its face. Each slides or drops in as you cycle",
+      "where": "[data-floor-mode='items']",
+      "in": "Home → a mod → Models → Items"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The grid of model cards as the first thing in Models (it is one press away: Cards)",
+      "where": "[data-floor-cards]",
+      "in": "Home → a mod → Models"
+    },
+    {
+      "words": "The boxes and words round every move in the screen of moves (the model alone, its icon, words on hover), and camera shots from beside or behind a mob (every shot shows its front)",
+      "where": "[data-move-grid]",
+      "in": "Home → a mod → Animations"
+    },
+    {
+      "words": "A creature tile in a mod's Feed taking you to the board: it opens that mob on the floor",
+      "where": "[data-feed-creature]",
+      "in": "Home → a mod → Feed"
+    }
+  ]
+}

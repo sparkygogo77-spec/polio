@@ -12,9 +12,8 @@
 import * as React from "react";
 import type { RouteProps } from "@/core/types";
 import { type Clip, type Take, SLOTS, sampleTake } from "./clip";
-import { LabRig, type Grip, type View } from "./stage";
+import { LabRig, type Grip, type PlayHost, type View } from "./stage";
 import { Playtest } from "@/features/playtest/Playtest";
-import type { PlayStage } from "@/features/playtest/PlayStage";
 import lanternCharge from "./clips/lantern-charge.json";
 import ringConstruct from "./clips/ring-construct.json";
 import gripDefaults from "./grips.json";
@@ -62,7 +61,8 @@ export function FpLab(_props: RouteProps) {
 }
 
 /** The held-item panel docked in Play: item, grip, clips, takes and verdicts, 1st / 3rd person. */
-export function LabPanel({ play }: { play: PlayStage }) {
+/** 🌫 SANDREAL3: `play` is any Play the lab can ride: Play's old block world or the creature sandbox's own Play. */
+export function LabPanel({ play }: { play: PlayHost }) {
   const stage = React.useRef<LabRig | null>(null);
   const [rig, setRig] = React.useState<LabRig | null>(null);
   const [view, setView] = React.useState<View>("fp");

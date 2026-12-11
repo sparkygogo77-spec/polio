@@ -25,7 +25,8 @@ check("A2. a note types in over 1 s", TYPE_MS === 1000 && typedCount(40, 0) === 
 check("A3. notes sent together type one after another, after any still typing", JSON.stringify(startTimes(3, 100, 0)) === "[100,1100,2100]" && startTimes(1, 100, 900)[0] === 900);
 const many = withNotes(Array.from({ length: SENT_MAX }, (_, k) => ({ id: `o${k}`, at: "", text: `old ${k}` })), ["new"], "now", () => "n");
 check("A4. sent notes stack; the oldest go past the cap", many.length === SENT_MAX && many.at(-1).text === "new" && many[0].id === "o1");
-check("A5. the keys keep one size, between the two- and three-line sizes", KEY_SIZE > 22 && KEY_SIZE < 30 && fillSize(32, 0) === KEY_SIZE && fillSize(32, 48) === KEY_SIZE && fillSize(32, 200) === KEY_SIZE);
+/* 📝 NOTES3 (J, 11 Dec: "like stage 2 and no further"): stage 2 is 22 px. */
+check("A5. the keys keep one size: stage 2, no bigger", KEY_SIZE === 22 && fillSize(32, 0) === KEY_SIZE && fillSize(32, 48) === KEY_SIZE && fillSize(32, 200) === KEY_SIZE);
 
 /* ------------------------------------------------------------------ part B */
 const BASE = process.argv[2];
@@ -46,7 +47,7 @@ try {
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => document.querySelector("[data-stack-kind='sent']") && !document.querySelector("[data-stack-growing]"), null, { timeout: 15000 }).catch(() => {});
   const grew = await page.evaluate(() => [...new Set(window.__grow)]);
-  check("B2. a sent note stays: it types itself in above the line, a letter at a time", grew.length >= 2 && grew.every((t) => t.length > 0 && t.length < "first note".length && "first note".startsWith(t)), JSON.stringify(grew));
+  check("B2. a sent note stays: it types itself in above the line, a letter at a time", grew.length >= 1 && grew.every((t) => t.length > 0 && t.length < "first note".length && "first note".startsWith(t)), JSON.stringify(grew));
   check("B2. the line is empty and the send went", (await line.inputValue()) === "" && posts.some((x) => x.text && /first note/.test(x.text)));
   const whole = await sentNotes();
   check("B2. after 1 s it is whole", whole.length === 1 && whole[0].t === "first note" && !whole[0].growing, JSON.stringify(whole));

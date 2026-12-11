@@ -65,6 +65,9 @@ check("4. Mark models (the sandbox's own) shows no Builder tool row", (await pag
 
 /* 3. draw a mark on the sandbox, then delete it from its chip and from its timeline card */
 const draw = async () => {
+  /* 🎯 SANDSELECT: Mark models in the sandbox opens on Select; the pen is under Draw */
+  const pen = page.locator('[data-sandselect-mode="draw"]');
+  if (await pen.count() && (await pen.getAttribute("aria-pressed")) !== "true") { await pen.click(); await page.waitForTimeout(400); }
   const c = await page.locator("[data-float-canvas] canvas").first().boundingBox();
   const x = c.x + c.width * 0.45, y = c.y + c.height * 0.4;
   await page.mouse.move(x, y); await page.mouse.down();

@@ -10,7 +10,7 @@
  */
 import * as React from "react";
 import { useDraft, DRAFT_PREFIX } from "@/features/agents/park/promptPictures";
-import { keepSentNotes } from "../coordpanel/sentNotes";
+import { keepSentNotes, answeredOf, useSentNotes, type NoteTo } from "../coordpanel/sentNotes";
 import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { HELPER_ORIGIN } from "../context";
 import { appLink, newCoordinatorPrompt } from "../queue/queue";
@@ -105,6 +105,17 @@ function adoptSeatDraft(id: string | undefined) {
       if (localStorage.getItem(`${DRAFT_PREFIX}${LINE_DRAFT}${end}`) === old) localStorage.removeItem(`${DRAFT_PREFIX}void:${id}${end}`);
     }
   } catch { /* storage shut: the seat's own draft stays where it is */ }
+}
+
+/** 📝 NOTES3: how many of J's sent prompts their chats have answered, as a ring that fills, and "x/y". */
+function AnsweredRing({ done, of, tone }: { done: number; of: number; tone: string }) {
+  const r = 6, c = 2 * Math.PI * r, k = of ? done / of : 0;
+  return (
+    <span data-void-answered={`${done}/${of}`} title={`Answered: ${done} of the ${of} prompts you sent`} style={{ flex: "none", alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 3, font: `800 9.5px/1 ${mono}`, color: k >= 1 ? "#3dffae" : "#c9d2e3" }}>
+      <svg aria-hidden width={16} height={16} viewBox="0 0 16 16"><circle cx={8} cy={8} r={r} fill="none" stroke="#ffffff22" strokeWidth={2.4} /><circle cx={8} cy={8} r={r} fill="none" stroke={k >= 1 ? "#3dffae" : tone} strokeWidth={2.4} strokeLinecap="round" strokeDasharray={`${c * k} ${c}`} transform="rotate(-90 8 8)" /></svg>
+      {done}/{of}
+    </span>
+  );
 }
 
 const readSaid = (): SaidLine[] => { try { const v = JSON.parse(localStorage.getItem(SAID_KEY) ?? "[]"); return Array.isArray(v) ? (v as SaidLine[]) : []; } catch { return []; } };
@@ -261,10 +272,14 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const toBottom = () => { const el = list.current; if (!el) return; stuck.current = true; el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); setUnseen(0); seenCount.current = lines.length; };
 
   adoptSeatDraft(coord?.id);
-  const [text, setText] = useDraft(coord ? LINE_DRAFT : null);
+  /* 📝 NOTES3 (J, 11 Dec: "helper disconnecting deleted my prompt?"): the draft does not hang on a coordinator being
+     there: with the Helper gone (no coordinator in the feed) the words stay in the line. */
+  const [text, setText] = useDraft(LINE_DRAFT);
   /* 📝 NOTES2 (J, 10 Dec: "it should honestly save as a note instead of me sending it away into oblivion"): a send keeps
      what was in the line as notes in the stack above it (coordpanel/sentNotes), then empties the line. */
-  const sentText = () => { keepSentNotes(textRef.current); setText(""); };
+  /* 📝 NOTES3 (J, 11 Dec: "my tags are missing"): each note keeps the tag of the chat it went to. */
+  const coordTo: NoteTo | undefined = coord ? { id: coord.id, label: [coord.emoji, coord.code || name || coord.name].filter(Boolean).join(" ") } : undefined;
+  const sentText = (to: NoteTo | null | undefined = coordTo) => { keepSentNotes(textRef.current, to ?? undefined); setText(""); };
   /* 📝 NOTES: each line wears its letter's colour, the letters running on after the marks and model notes above it. */
   const stackBase = useStackBase();
   const ink = useInk();
@@ -355,7 +370,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       window.location.href = appLink(newCoordinatorPrompt({ oldId: coord?.id ?? "", oldN: n, model: model ?? "", effort: effort ?? "", words, mode: toNew }));
       const row: SaidLine = { at: new Date().toISOString(), kind: "new-coordinator", text: words, to: coord?.id ?? "" };
       const next = [...readSaid(), row].slice(-60);
-      keepSaid(next); setSaid(readSaid()); sentText(); setToNew(false); setBusy(false);
+      keepSaid(next); setSaid(readSaid()); sentText(null); setToNew(false); setBusy(false);
       setSays(`Opened in the app: pick ${model} if it shows another, then press Send. It runs the hand-over itself.`);
       return;
     }
@@ -364,7 +379,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (!r.ok) { setSays(`${r.says} Your words are kept.`); return; }
     const row: SaidLine = { at: new Date().toISOString(), kind: "new-coordinator", text: words, to: coord?.id ?? "" };
     const next = [...readSaid(), row].slice(-60);
-    keepSaid(next); setSaid(readSaid()); sentText(); setToNew(false);
+    keepSaid(next); setSaid(readSaid()); sentText(null); setToNew(false);
     stuck.current = true;
     setSays("Saved: the coordinator starts a new coordinator with it on its next turn.");
     /* 🏷️ NAMETAG: the new coordinator gets its naming card, as the old New coordinator box gave it. */
@@ -376,7 +391,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   /* ✉ MSGBOX (J, 27 Nov: "i wanted to add a 2nd image from another interface in the same prompt"): a picture pasted,
      dropped or picked joins the prompt being written, on the line being typed (the caret's line). Nothing folds or
      parks on its own; only Park parks. Each picture keeps its line as lines are added or taken out above it. */
-  const [drop, setDrop] = useDraft<LinePic[]>(coord ? `${LINE_DRAFT}:pics` : null, []);
+  const [drop, setDrop] = useDraft<LinePic[]>(`${LINE_DRAFT}:pics`, []);
   const caretRef = React.useRef(0); caretRef.current = caretLine;
   /* ✏ MARKPROMPT (J, 29 Nov: "insert it relevantly directly in between the text like I would want it here"): a picture
      pasted or dropped on the words goes in at the caret as `[pic N]`, drawn as the picture; the words stay around it. */
@@ -583,7 +598,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
     const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: toChat.chat.id } as SaidLine].slice(-60);
-    keepSaid(next); setSaid(readSaid()); sentText();
+    keepSaid(next); setSaid(readSaid()); sentText({ id: toChat.chat.id, label: [toChat.chat.emoji, chatCode].filter(Boolean).join(" ") });
     setSays(`Sent. The coordinator relays it to ${chatCode}.`);
   };
   React.useEffect(() => { if (toChat?.focus) typing.current?.focus(); }, [toChat?.focus]);
@@ -666,6 +681,16 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const pickRow = (row: number) => { const el = typing.current; if (!el) return; const at = el.value.split("\n").slice(0, row + 1).join("\n").length; el.focus(); el.setSelectionRange(at, at); setCaretLine(row); };
   const curN = lineColoured.slice(0, caretLine).filter((l) => l.n).length + 1;
   const curInk = ink(stackBase.lines + curN - 1);
+  /* 📝 NOTES3 (J, 11 Dec: "all the prompts im prompting need to show in some kind of answered x/x questions progress
+     indicator"): a sent note is answered once its chat has written after it; the line shows how many are. */
+  const lastAt = React.useCallback((id: string): string => {
+    if (coord && id === coord.id) return lastThem;
+    const c = feed?.coordinators.flatMap((x) => x.chats).find((x) => x.id === id) as { messages?: { at?: string }[] } | undefined;
+    const m = c?.messages;
+    return m && m.length ? String(m[m.length - 1]?.at ?? "") : "";
+  }, [coord, lastThem, feed]);
+  const sentList = useSentNotes((st) => st.list);
+  const [answered, sentTo] = answeredOf(sentList, lastAt);
   const gridKeys = React.useMemo(() => ({
     research: <ResearchKey tone={colour.outer} ink={INK} edge={EDGE} square={side} />,
     iterations: <IterSquare size={side} />,
@@ -680,6 +705,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {bare ? lineStart : null}
           {bare ? <NanoBox count={iterN} on={hasNano} onToggle={toggleNano} tone={colour.outer} /> : null}
           {/* 📝 NOTES ("the coordinator should remember which prompt im on A-z"): the line's own letter, in its colour. */}
+          {bare && sentTo ? <AnsweredRing done={answered} of={sentTo} tone={colour.outer} /> : null}
           {bare ? <span data-void-letter={letterOf(stackBase.lines + curN - 1)} aria-hidden title={`You are writing note ${letterOf(stackBase.lines + curN - 1)}`} style={{ flex: "none", alignSelf: "center", minWidth: 12, textAlign: "right", font: `900 14px/1 ${mono}`, color: curInk }}>{letterOf(stackBase.lines + curN - 1)}</span> : null}
           {bare ? null : <OrbColumn text={text} />}
           {/* 🔤 CHATTEXT Part 2, P2.4 (J, 27 Nov: "change the font color for each line prompt and cycle some good colors"):
@@ -810,7 +836,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {toChat ? <QuestionAttached about={toChat.about} chat={toChat.chat} /> : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         {/* 📝 NOTES: docked, one stack of A-Z prompts (marks, model notes and the lines not being typed) above the line. */}
-        {bare ? <NoteStack tone={colour.outer} floating={!open} lines={stackLines} onPick={pickRow} revealAt={revealAt} /> : <NotePrompt tone={colour.outer} />}
+        {bare ? <NoteStack tone={colour.outer} floating={!open} lines={stackLines} onPick={pickRow} revealAt={revealAt} lastAt={lastAt} /> : <NotePrompt tone={colour.outer} />}
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
         {/* 📍 MARKTIME: marks on a moving model are pins on its timeline now; only a still model's marks are lines here. */}
         {bare ? null : <ModelLines stillOnly />}

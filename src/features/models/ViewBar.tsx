@@ -27,6 +27,8 @@ const ON = "rgba(63,182,255,.38)";
 /** 🎮 PLAYTEST: the playable web swing, loaded only when Play is pressed. */
 const Playtest = React.lazy(() => import("@/features/playtest/Playtest").then((m) => ({ default: m.Playtest })));
 /** 🦴 RIGBENCH: Rig mode (pick a bone, pose it, key a clip), loaded only when Rig is pressed. */
+/** 🌫 SANDREAL3: the first-person lab's panel (item, grip, clips, takes), docked on the sandbox's own Held view. */
+const LabPanel = React.lazy(() => import("@/features/fplab/FpLab").then((m) => ({ default: m.LabPanel })));
 const RigBench = React.lazy(() => import("@/features/rig/RigBench").then((m) => ({ default: m.RigBench })));
 const key: React.CSSProperties = { height: 22, padding: "0 6px", borderRadius: 5, fontSize: 11, fontWeight: 600, color: "#fff", border: "1px solid rgba(255,255,255,.2)", whiteSpace: "nowrap" };
 
@@ -81,6 +83,10 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   const [rings, setRings] = React.useState(false);
   /* 🌍 ONEWORLD: Held in a sandbox walks the one player through this sandbox's own world (read from the stage). */
   const [hand, setHand] = React.useState(false);
+  /* 🌫 SANDREAL3 (J, 11 Dec: "the first person lab is seperate from the other sandbox, import it into the other sandbox"):
+     Held in a sandbox brings the lab with it: its panel at the right of this view, its rig riding on this world's Play. */
+  const labStage = hand ? stage() : null;
+  const labHost = React.useMemo(() => labStage?.labHost() ?? null, [labStage]);
   /* 🎞 ANIMAUDIT: the right-click menu while you play (cursor mode, common buttons in the middle of the view). */
   const [playMenu, setPlayMenu] = React.useState(false);
   /* The stage can leave a game camera by itself (a numpad view, Reset): the keys read it. */
@@ -301,6 +307,12 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
             );
           })()}
         </>
+      ) : null}
+      {hand && labHost && labStage?.renderer.domElement.parentElement ? createPortal(
+        <div data-sandbox-lab="" className="absolute bottom-0 right-0 top-0" style={{ zIndex: 3 }} onKeyDown={(e) => e.stopPropagation()}>
+          <React.Suspense fallback={null}><LabPanel play={labHost} /></React.Suspense>
+        </div>,
+        labStage.renderer.domElement.parentElement,
       ) : null}
       {playing ? <React.Suspense fallback={null}><Playtest key={held ? "held" : "play"} take={held ? null : takeOver} lab={held} onClose={() => setPlaying(false)} /></React.Suspense> : null}
       <button type="button" data-model-still="" aria-label="Keep a still of this view" title="Keep a still of this view, with its camera, as a reference" disabled={busy}

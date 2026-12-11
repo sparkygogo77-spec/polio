@@ -45,6 +45,7 @@ import * as look from "./stage/look";
 import * as life from "./stage/life";
 import * as thoughts from "./stage/thoughts";
 import * as flycam from "./stage/flycam";
+import * as labride from "./stage/labride";
 import * as guests from "./stage/guests";
 import * as fights from "./stage/fights";
 import * as senses from "./stage/senses";
@@ -680,9 +681,13 @@ export class ModelStage {
     }
     this.shadeFrame();
     this.chargeFrame();
+    /* 🌫 SANDREAL3: the first-person lab riding on this sandbox's Play poses its item, arm and camera, then draws its hand pass. */
+    const rider = this.flyer?.on ? this.labRider() : null;
+    if (rider) { rider.view3(this.camera); this.camera.updateMatrixWorld(); this.isDirty = true; }
     if (this.light) this.light.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
     this.chargeOverlay();
+    rider?.overlay(this.renderer);
     if (shaking) this.camera.position.sub(this.shakeOff);
   }
   /** 🌿 SHADELOOK: before each frame of a sandbox world: the sky, wind and motes; the grade on; a step down when slow. */
@@ -720,6 +725,8 @@ export class ModelStage {
   playHid: boolean | null = null;
   chargeFrame(...a: Parameters<typeof flycam.chargeFrame>) { return flycam.chargeFrame.call(this, ...a); }
   chargeOverlay(...a: Parameters<typeof flycam.chargeOverlay>) { return flycam.chargeOverlay.call(this, ...a); }
+  labHost(...a: Parameters<typeof labride.labHost>) { return labride.labHost.call(this, ...a); }
+  labRider(...a: Parameters<typeof labride.labRider>) { return labride.labRider.call(this, ...a); }
   chargeRig(...a: Parameters<typeof flycam.chargeRig>) { return flycam.chargeRig.call(this, ...a); }
   playDress(...a: Parameters<typeof flycam.playDress>) { return flycam.playDress.call(this, ...a); }
   setPlayFov(...a: Parameters<typeof flycam.setPlayFov>) { return flycam.setPlayFov.call(this, ...a); }

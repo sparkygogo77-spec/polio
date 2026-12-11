@@ -27,6 +27,13 @@
  *   the typing-in on a press keeps every note's whole room; the letters not typed yet are see-through.
  * - "when clicking off the prompt box the notes should disappear": the stack shows only while the line (or the stack
  *   itself) has the focus; a mark still waiting for its words stays.
+ *
+ * 📝 NOTES3 (J, 11 Dec 2026):
+ * - "lets not force them over chat panels lets briefly hide them while notes come up, like it pushes the chat panels up
+ *   and out of view smoothly, ahead of where the font is coming up": while the notes float over the shut panel, the chat
+ *   panels slide up by the notes' height and a lead (J's, in the box settings), and come back when the notes go.
+ * - "let me customize the box": ⚙ on the box sets its ground colour and strength, the words' size and the lead (noteBox).
+ * - "my tags are missing": each sent note wears the tag of the chat it went to, ✓ once that chat has written since.
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
@@ -40,7 +47,8 @@ import { ModelCube } from "@/features/markup/model/ModelCube";
 import type { Mark3d } from "@/features/markup/model/session";
 import { partsOf } from "../panel/inlineTokens";
 import { TokenChip, isRefToken } from "../panel/mention/TokenChip";
-import { dropSentNote, loadSentNotes, typedCount, useSentNotes, TYPE_MS, type SentNote } from "./sentNotes";
+import { dropSentNote, loadSentNotes, typedCount, useSentNotes, isAnswered, TYPE_MS, type SentNote } from "./sentNotes";
+import { loadNoteBox, setNoteBox, useNoteBox, groundOf, BOX_LIMITS } from "./noteBox";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 /** The time every note takes to type itself in, whatever its length (J: "all finishing in like .8s"). */
@@ -153,6 +161,39 @@ function LineWords({ text, tone }: { text: string; tone: string }) {
   );
 }
 
+/**
+ * 📝 NOTES3: the chat panels of the docked stage move up by the notes' height plus `lead` while `list` is shown (smoothly,
+ * and back down when it goes). The stage clips them while they are up.
+ */
+function useLiftPanels(host: HTMLElement | null, list: React.RefObject<HTMLOListElement | null> | null, lead: number) {
+  const [h, setH] = React.useState(0);
+  React.useLayoutEffect(() => {
+    const el = list?.current;
+    if (!el || typeof ResizeObserver === "undefined") { setH(0); return; }
+    const read = () => setH(el.offsetHeight);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+  const lift = list && h ? Math.round(h + lead) : 0;
+  React.useEffect(() => {
+    const body = host?.querySelector<HTMLElement>("[data-manager-column-body]");
+    if (!host || !body) return;
+    body.style.transition = "transform .35s cubic-bezier(.2,.8,.2,1)";
+    body.style.transform = lift ? `translateY(${-lift}px)` : "";
+    body.dataset.notesLift = String(lift);
+    if (lift) { host.style.overflow = "hidden"; return; }
+    const t = setTimeout(() => { if (body.dataset.notesLift === "0") host.style.overflow = ""; }, 400);
+    return () => clearTimeout(t);
+  }, [host, lift]);
+  React.useEffect(() => () => {
+    const body = host?.querySelector<HTMLElement>("[data-manager-column-body]");
+    if (body) { body.style.transform = ""; body.dataset.notesLift = "0"; }
+    if (host) host.style.overflow = "";
+  }, [host]);
+}
+
 const shown = (words: string, p: number) => (p >= 1 ? words : words.slice(0, Math.ceil(words.length * p)));
 /** Typing in on a press: what is typed so far, then the rest see-through, so every note keeps its place from the start. */
 const Held = ({ words, p }: { words: string; p: number }) => {
@@ -160,7 +201,28 @@ const Held = ({ words, p }: { words: string; p: number }) => {
   return <>{words.slice(0, k)}<span data-stack-untyped="" style={{ color: "transparent", textShadow: "none" }}>{words.slice(k)}</span></>;
 };
 
-export function NoteStack({ tone, floating, lines, onPick, revealAt }: { tone: string; floating: boolean; lines: TypedLine[]; onPick: (row: number) => void; revealAt: number }) {
+/** ⚙'s row: the box's ground colour and strength, the words' size, the lead the chat panels move ahead by. */
+function BoxSettings({ tone }: { tone: string }) {
+  const box = useNoteBox((s) => s.box);
+  const range = (key: "solid" | "size" | "lead", step: number, label: string) => (
+    <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{label}
+      <input type="range" data-note-box={key} min={BOX_LIMITS[key][0]} max={BOX_LIMITS[key][1]} step={step} value={box[key]} onChange={(e) => setNoteBox({ [key]: Number(e.target.value) })} {...keepKeys} style={{ width: 64, accentColor: tone }} />
+    </label>
+  );
+  return (
+    <li data-note-box-settings="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, padding: "4px 6px", borderRadius: 6, background: "#05070dcc", border: `1px solid ${tone}66`, font: `700 10.5px/1.2 ${mono}`, color: "#c9d2e3", textShadow: "none" }}>
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>ground
+        <input type="color" data-note-box="ground" value={box.ground} onChange={(e) => setNoteBox({ ground: e.target.value })} {...keepKeys} style={{ width: 22, height: 16, padding: 0, border: 0, background: "transparent" }} />
+      </label>
+      {range("solid", 0.05, "solid")}
+      {range("size", 0.5, "size")}
+      {range("lead", 2, "lead")}
+      <button type="button" data-note-box="reset" onClick={() => setNoteBox(null)} style={{ padding: "0 6px", borderRadius: 4, border: `1px solid ${tone}88`, color: "#c9d2e3", background: "transparent" }}>reset</button>
+    </li>
+  );
+}
+
+export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt }: { tone: string; floating: boolean; lines: TypedLine[]; onPick: (row: number) => void; revealAt: number; lastAt?: (id: string) => string }) {
   const edits = useKept((s) => s.edits);
   const sessions = useModelNotes();
   const base = useStackBase();
@@ -169,6 +231,9 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt }: { tone: s
   const sent = useSentNotes((s) => s.list);
   const typing = useSentNotes((s) => s.typing);
   const focused = useLineFocus();
+  React.useEffect(() => loadNoteBox(), []);
+  const box = useNoteBox((s) => s.box);
+  const [tuning, setTuning] = React.useState(false);
   const anchor = React.useRef<HTMLSpanElement>(null);
   const items = React.useMemo(() => {
     const out: ({ i: number; kind: "mark"; e: Edit } | { i: number; kind: "model"; s: Mark3d; n: number; words: string } | { i: number; kind: "sent"; note: SentNote } | { i: number; kind: "line"; row: number; text: string })[] = [];
@@ -194,18 +259,27 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt }: { tone: s
   }, [items]);
   React.useEffect(() => () => useStackNotes.setState({ list: [] }), []);
   const float = useFloatBox(anchor, floating && items.length > 0);
+  /* 📝 NOTES3: floating over the shut panel, the chat panels move up out of the notes' way, a lead ahead of the words. */
+  const lifted = floating && !!float && items.length > 0 && visible;
+  useLiftPanels(float?.host ?? null, lifted ? ol$ : null, box.lead);
   const anchorEl = floating ? <span ref={anchor} aria-hidden data-note-anchor="" style={{ display: "block", height: 0 }} /> : null;
   if (!items.length || !visible) return anchorEl;
   if (floating && !float) return anchorEl;
-  const field: React.CSSProperties = { flex: "1 1 auto", minWidth: 0, padding: 0, border: 0, background: "transparent", font: `600 12.5px/1.35 ${mono}`, outline: "none", textShadow: floating ? EDGE : undefined };
+  const font = `600 ${box.size}px/1.35 ${mono}`;
+  const field: React.CSSProperties = { flex: "1 1 auto", minWidth: 0, padding: 0, border: 0, background: "transparent", font, outline: "none", textShadow: floating && box.solid < 0.5 ? EDGE : undefined };
   const ol = (
     <ol ref={ol$} tabIndex={-1}
       /* A press on a note's keys (×, a typed line) leaves the focus in the line, so the stack does not shut under it. */
       onMouseDown={(e) => { if (!(e.target as Element).closest("input")) e.preventDefault(); }}
       data-note-stack={items.length} data-note-stack-fresh={fresh ? "" : undefined} data-note-stack-float={floating ? "" : undefined} data-note-stack-reveal={p < 1 ? "" : undefined} aria-label="Your notes, A to Z, above the line"
-      style={{ listStyle: "none", margin: 0, display: "flex", flexDirection: "column", gap: 3, font: `600 12.5px/1.35 ${mono}`,
-        ...(floating && float ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float.bottom, maxHeight: float.max, overflowY: "auto", padding: "6px 10px 6px 8px", background: "transparent", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent` }
+      style={{ listStyle: "none", margin: 0, display: "flex", flexDirection: "column", gap: 3, font, background: groundOf(box),
+        ...(floating && float ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float.bottom, maxHeight: float.max, overflowY: "auto", padding: "6px 10px 6px 8px", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent` }
           : { maxHeight: 240, overflowY: "auto", padding: "4px 10px 4px 0" }) }}>
+      <li data-note-box-head="" style={{ display: "flex", justifyContent: "flex-end", height: 16 }}>
+        <button type="button" data-note-box-open="" aria-expanded={tuning} title="The box: its ground, the words' size, how far ahead the chat panels move" onClick={() => setTuning((v) => !v)}
+          style={{ width: 16, height: 16, padding: 0, border: 0, borderRadius: 4, fontSize: 11, lineHeight: "16px", color: tuning ? tone : "#9aa6b8", background: "transparent", textShadow: EDGE, opacity: tuning ? 1 : 0.7 }}>⚙</button>
+      </li>
+      {tuning ? <BoxSettings tone={tone} /> : null}
       {items.map((x) => {
         const c = ink(x.i), l = letterOf(x.i);
         const words = x.kind === "mark" ? x.e.note : x.kind === "model" ? x.words : x.kind === "sent" ? x.note.text : x.text;
@@ -240,6 +314,11 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt }: { tone: s
                 onFocus={() => x.s.current !== x.n && x.s.select(x.n)} onChange={(ev) => x.s.setWords(x.n, ev.target.value)} {...keepKeys}
                 style={{ ...field, color: c, caretColor: c }} />
             )}
+            {x.kind === "sent" && x.note.to ? (() => {
+              const done = !!lastAt && isAnswered(x.note, lastAt);
+              return <span data-stack-to={x.note.to.id} data-stack-answered={done ? "" : undefined} title={done ? `${x.note.to.label} has answered since` : `Sent to ${x.note.to.label}, not answered yet`}
+                style={{ flex: "none", alignSelf: "center", padding: "0 5px", borderRadius: 999, font: `800 9.5px/15px ${mono}`, whiteSpace: "nowrap", color: done ? "#06080f" : c, background: done ? c : "transparent", border: `1px solid ${c}88`, textShadow: "none" }}>{done ? "✓ " : ""}{x.note.to.label}</span>;
+            })() : null}
             {x.kind !== "line" ? (
               <button type="button" data-stack-remove={l} aria-label={`Drop note ${l}`} title="Drop this note" onClick={() => (x.kind === "mark" ? removeKept(x.e.id) : x.kind === "sent" ? dropSentNote(x.note.id) : x.s.remove(x.n))}
                 style={{ flex: "none", alignSelf: "center", width: 16, height: 16, padding: 0, borderRadius: 4, color: "#9aa6b8", fontWeight: 900, lineHeight: "14px", background: "transparent", border: 0, textShadow: floating ? EDGE : undefined }}>×</button>

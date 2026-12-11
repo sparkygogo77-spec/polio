@@ -100,7 +100,8 @@ export function playDress(this: ModelStage) {
     kit.onControl = (c) => controlHandlers.get(this)?.(c);
   }
   if (kit) {
-    kit.show(playing);
+    /* 🌫 SANDREAL3: while the first-person lab rides on this Play, its arm is the one on screen. */
+    kit.show(playing && !this.labRider());
     if (this.flyer) this.flyer.kit = playing ? kit : null;
   }
   if (kit && playing && this.flyer) {
@@ -134,7 +135,7 @@ export function playDress(this: ModelStage) {
 }
 /** 🏮 CHARGE: after the look is set and before the world is drawn: the charge rig poses the player and lantern. */
 export function chargeFrame(this: ModelStage) {
-  const f = this.flyer, kit = kits.get(this), playing = !!f?.on && f.play && !!kit;
+  const f = this.flyer, kit = kits.get(this), playing = !!f?.on && f.play && !!kit && !this.labRider();
   let rig = charges.get(this);
   if (!rig && playing) {
     rig = new ChargeRig(this.scene, this.camera);
