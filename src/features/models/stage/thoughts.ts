@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { tagSpot } from "@/features/creatures/guest";
 import { sayPlain } from "@/features/creatures/plainName";
 import type { ModelStage } from "../viewer";
+import { isItem } from "@/features/creatures/behave";
 
 export function drawThoughts(this: ModelStage) {
   const w = this.world;
@@ -25,8 +26,9 @@ export function drawThoughts(this: ModelStage) {
     this.tagSpots.set(id, { at, t: clock });
     return at;
   };
-  all.push({ id: "main", at: spot("main", () => (this.root ? tagSpot(this.root, w.look, w.props) : null), w.base, Math.max(1.5, this.mainR * this.sized * 1.8)), text: this.status.dead ? "dead" : this.mainWhy || "waking up" });
-  for (const g of this.guests) all.push({ id: g.id, at: spot(g.id, () => g.tagAt(), g.base, Math.max(1.5, g.radius * 1.8)), text: g.thinks() });
+  /* 🌫 SANDREAL3: an item (a lantern) thinks nothing: no words over it. */
+  if (!(this.life && !this.life.auto && isItem(`${w.look.name} ${this.name}`, this.src ?? ""))) all.push({ id: "main", at: spot("main", () => (this.root ? tagSpot(this.root, w.look, w.props) : null), w.base, Math.max(1.5, this.mainR * this.sized * 1.8)), text: this.status.dead ? "dead" : this.mainWhy || "waking up" });
+  for (const g of this.guests) if (!g.item) all.push({ id: g.id, at: spot(g.id, () => g.tagAt(), g.base, Math.max(1.5, g.radius * 1.8)), text: g.thinks() });
   /* 🎬 ANIMPLAY (J, 3 Dec, on "winding up at creatures-croc-croc-r1-t1-glb"): thoughts say words, never file names. */
   const names: Record<string, string> = { main: this.name };
   for (const g of this.guests) names[g.id] = g.name;
