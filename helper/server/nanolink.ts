@@ -11,7 +11,11 @@
  *   through Gemini's own upload input, the words in its box, Send; the Helper waits for the answer and saves every
  *   picture Gemini made under agents/ext/nano/pics/. "Keep going" sends the next job in the same Gemini chat, which is how
  *   Gemini edits a picture: send it back with the change in words.
- *   Chats: agents/ext/nano/jobs/<id>.json {prompt, pictures?: [paths], fresh?} → <id>.answer.json {ok, pictures, text}
+ *   Which chat (🤖 GEMINIMAKE, J 11 Dec: "use the same chat for it or allow me to select chats … im not sure what its going
+ *   to do when i press make"): a job may name a Gemini chat link (`chatUrl`, one of Gemini's own /app/<id> links, e.g.
+ *   a chat an earlier run made); the Helper opens that chat first and sends into it. No link: fresh = a new chat, else
+ *   whichever chat the window shows.
+ *   Chats: agents/ext/nano/jobs/<id>.json {prompt, pictures?: [paths], fresh?, chatUrl?} → <id>.answer.json {ok, pictures, text}
  *   (agents/nano.mjs writes one and waits). One job at a time; the rest wait their turn.
  *
  *   Background (J, 9 Dec: "i would want it to seamlessly run in the back within builder"): on by default. The window is
@@ -38,6 +42,8 @@ export type NanoPage = import("playwright-core").Page;
 export type NanoRun = {
   id: string; at: string; prompt: string; picturesIn: string[]; fresh: boolean; from: string;
   state: "waiting" | "working" | "done" | "failed"; step?: string; pictures: string[]; text?: string; error?: string; chatUrl?: string; ms?: number;
+  /** 🤖 GEMINIMAKE: the chat this run was asked to go into (its link), when J or a chat picked one. */
+  intoChat?: string;
 };
 
 export const nanoDir = (pleo: string) => join(pleo, "agents", "ext", "nano");
@@ -170,9 +176,12 @@ const EDITOR = "rich-textarea .ql-editor, .ql-editor[contenteditable=true], [rol
 const RESPONSE = "model-response, [data-test-id=model-response], .model-response";
 
 /** Runs one job on Gemini's page and returns the pictures it made as bytes, plus its words. */
-export async function driveOnce(page: NanoPage, job: { prompt: string; pictures: string[]; fresh: boolean }, url: string, setStep: (s: string) => void): Promise<{ pictures: { mime: string; data: Buffer }[]; text: string; chatUrl: string }> {
+export async function driveOnce(page: NanoPage, job: { prompt: string; pictures: string[]; fresh: boolean; chatUrl?: string }, url: string, setStep: (s: string) => void): Promise<{ pictures: { mime: string; data: Buffer }[]; text: string; chatUrl: string }> {
   setStep("opening Gemini");
-  if (job.fresh || !page.url().includes(new URL(url).host)) await page.goto(url, { waitUntil: "domcontentloaded" });
+  const into = job.chatUrl ? chatLink(job.chatUrl, url) : null;
+  if (job.chatUrl && !into) throw new Error("that chat link is not one of Gemini's chats");
+  if (into) { if (sameChat(page.url(), into)) { /* already there */ } else { setStep("opening the chat you picked"); await page.goto(into, { waitUntil: "domcontentloaded" }); } }
+  else if (job.fresh || !page.url().includes(new URL(url).host)) await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.waitForSelector(EDITOR, { timeout: 30_000 }).catch(() => { throw new Error("Gemini's typing box is not on the page (signed in?)"); });
   if (!(await signedIn(page))) throw new Error("not signed in: sign in to Google in the Gemini window, then try again");
   const before = await page.locator(RESPONSE).count();
@@ -266,6 +275,18 @@ async function attach(page: NanoPage, files: string[]): Promise<void> {
   while ((await previews()) < had + 1 && Date.now() < until) await page.waitForTimeout(400);
 }
 
+/* ---------- which chat (🤖 GEMINIMAKE) ---------- */
+/** A Gemini chat link, cleaned (no query or hash), when it is one of Gemini's own chats on the same site as `base`; else null. */
+export function chatLink(u: unknown, base: string = GEMINI_URL): string | null {
+  if (typeof u !== "string" || u.length > 400) return null;
+  try {
+    const x = new URL(u), b = new URL(base);
+    if (x.origin !== b.origin || !/^(\/u\/\d{1,2})?\/app\/[A-Za-z0-9_-]{4,80}$/.test(x.pathname)) return null;
+    return x.origin + x.pathname;
+  } catch { return null; }
+}
+const sameChat = (a: string, b: string) => { try { const x = new URL(a), y = new URL(b); return x.origin === y.origin && x.pathname === y.pathname; } catch { return false; } };
+
 /* ---------- the queue ---------- */
 const newId = (d: Date) => `${d.toISOString().replace(/[-:T]/g, "").slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`;
 const extOf = (mime: string) => (/jpe?g/.test(mime) ? "jpg" : /webp/.test(mime) ? "webp" : "png");
@@ -307,10 +328,11 @@ export function savePasted(pleo: string, id: string, pics: unknown): string[] {
 }
 
 /** Queues one job; resolves when it is done or failed. */
-export function queueNano(pleo: string, job: { prompt: string; pictures: string[]; fresh: boolean; from: string; id?: string }, deps: NanoDeps = {}): { run: NanoRun; done: Promise<NanoRun> } {
+export function queueNano(pleo: string, job: { prompt: string; pictures: string[]; fresh: boolean; from: string; id?: string; chatUrl?: string }, deps: NanoDeps = {}): { run: NanoRun; done: Promise<NanoRun> } {
   const link = linkFor(pleo);
   const now = (deps.now ?? (() => new Date()))();
-  const run: NanoRun = { id: job.id ?? newId(now), at: now.toISOString(), prompt: job.prompt.slice(0, NANO_PROMPT_MAX), picturesIn: job.pictures.map((p) => (normalize(p).toLowerCase().startsWith(normalize(pleo).toLowerCase() + sep) ? rel(pleo, p) : p)), fresh: job.fresh, from: job.from, state: "waiting", pictures: [] };
+  const run: NanoRun = { id: job.id ?? newId(now), at: now.toISOString(), prompt: job.prompt.slice(0, NANO_PROMPT_MAX), picturesIn: job.pictures.map((p) => (normalize(p).toLowerCase().startsWith(normalize(pleo).toLowerCase() + sep) ? rel(pleo, p) : p)), fresh: job.chatUrl ? false : job.fresh, from: job.from, state: "waiting", pictures: [] };
+  if (job.chatUrl) run.intoChat = job.chatUrl;
   link.queue.push(run);
   const done = new Promise<NanoRun>((resolve) => { (run as NanoRun & { _done?: (r: NanoRun) => void })._done = resolve; });
   void pump(pleo, deps);
@@ -329,7 +351,7 @@ async function pump(pleo: string, deps: NanoDeps): Promise<void> {
     const page = await nanoPage(pleo, deps);
     if (nanoBackground(pleo) && !link.hidden) await tuck(link, page);
     const abs = run.picturesIn.map((p) => checkPicture(pleo, p)).filter((p): p is string => !!p);
-    const got = await driveOnce(page, { prompt: run.prompt, pictures: abs, fresh: run.fresh }, deps.url ?? GEMINI_URL, (s) => { run.step = s; });
+    const got = await driveOnce(page, { prompt: run.prompt, pictures: abs, fresh: run.fresh, chatUrl: run.intoChat }, deps.url ?? GEMINI_URL, (s) => { run.step = s; });
     link.signedIn = true;
     const dir = join(nanoDir(pleo), "pics");
     mkdirSync(dir, { recursive: true });
@@ -358,6 +380,8 @@ export async function nanoState(pleo: string, deps: NanoDeps = {}, check = false
   return {
     ok: true as const, open, signedIn: link.signedIn, background: nanoBackground(pleo), hidden: open && link.hidden, browser: !!(deps.openPage || browserExe(deps.env ?? process.env)),
     now: link.current ? strip(link.current) : null, waiting: link.queue.map(strip), runs: readRuns(pleo), said: link.said,
+    /* 🤖 GEMINIMAKE: this Helper sends into a chat J picks (a Builder seeing no `chats` says to update the Helper), and the chat the window shows now. */
+    chats: true as const, chatNow: open ? chatLink(link.page!.url(), deps.url ?? GEMINI_URL) : null,
   };
 }
 
@@ -389,13 +413,15 @@ export function watchNanoJobs(pleo: string, deps: NanoDeps = {}, everyMs = 3000)
       const m = /^([a-z0-9-]{1,60})\.json$/i.exec(n);
       if (!m || n.endsWith(".answer.json") || taken.has(m[1]!) || existsSync(join(dir, `${m[1]}.answer.json`))) continue;
       taken.add(m[1]!);
-      let j: { prompt?: unknown; pictures?: unknown; fresh?: unknown; from?: unknown } = {};
+      let j: { prompt?: unknown; pictures?: unknown; fresh?: unknown; from?: unknown; chatUrl?: unknown } = {};
       try { j = JSON.parse(readFileSync(join(dir, n), "utf8")); } catch { writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: false, error: "the job file is not JSON" })); continue; }
       const prompt = typeof j.prompt === "string" ? j.prompt.trim() : "";
       const pics = Array.isArray(j.pictures) ? j.pictures.map((p) => checkPicture(pleo, String(p))) : [];
       if (!prompt) { writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: false, error: "no prompt" })); continue; }
       if (pics.some((p) => !p)) { writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: false, error: "a picture path is missing, too big or not a picture" })); continue; }
-      const { done } = queueNano(pleo, { prompt, pictures: pics as string[], fresh: j.fresh !== false, from: typeof j.from === "string" ? j.from.slice(0, 40) : "a chat" }, deps);
+      const into = j.chatUrl === undefined || j.chatUrl === "" ? undefined : chatLink(j.chatUrl, deps.url ?? GEMINI_URL);
+      if (into === null) { writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: false, error: "chatUrl is not one of Gemini's chats" })); continue; }
+      const { done } = queueNano(pleo, { prompt, pictures: pics as string[], fresh: j.fresh !== false, from: typeof j.from === "string" ? j.from.slice(0, 40) : "a chat", chatUrl: into }, deps);
       void done.then((r) => writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: r.state === "done", id: r.id, pictures: r.pictures.map((p) => join(pleo, p)), text: r.text ?? "", chatUrl: r.chatUrl ?? "", error: r.error, ms: r.ms }, null, 2)));
     }
   };
