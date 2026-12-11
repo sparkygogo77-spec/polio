@@ -11,6 +11,11 @@
       "words": "Terminals inside the Builder: open up to four PowerShells in the Pleo folder or any work checkout, type commands and watch the output beside the model. Behind the Helper's pairing, so only you can type into them",
       "where": "[data-studio-terms]",
       "in": "Side nav → Studio → New terminal"
+    },
+    {
+      "words": "Live: one key in the coordinator's head opens every chat's steps as they happen, newest at the bottom: each command with why it runs, each edit and message, and every browser or screen step with what that chat was doing just before. Needs Update Polio Helper once",
+      "where": "[data-timeline-key]",
+      "in": "C-Panel → the coordinator's head → the list key"
     }
   ],
   "removed": []
