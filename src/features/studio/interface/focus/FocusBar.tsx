@@ -22,6 +22,7 @@ import { Tooltip } from "@/core/ui/tooltip";
 import { useBuilds } from "@/features/builds/store";
 import { useStudio, type StudioNode } from "@/features/studio/board/store";
 import { useInterfaceOpen } from "../onBoard";
+import { useHome } from "@/features/home/store";
 import { OWN_SIZE, focusOwnSized, outerOf, standsAlone, useFocus } from "./focus";
 
 const CSS = `
@@ -104,7 +105,9 @@ export function FocusBar() {
   }, [focused, live.length]);
 
   const picked = selection.length ? outerOf(nodes, selection[0]!) : null;
-  const show = iface && design && (focused || !!picked || live.length > 0);
+  /* 🏠 HOMEHUB5 (J, 10 Dec: "overlapping here"): Home covers the board, so the board's bar waits until Home is put away. */
+  const home = useHome((s) => s.open);
+  const show = iface && design && !home && (focused || !!picked || live.length > 0);
   const box = usePaneBox(show);
   if (!iface) return null;
   const current = ring[at];

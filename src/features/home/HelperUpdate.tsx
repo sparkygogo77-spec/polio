@@ -9,11 +9,15 @@
  *   back     it answered again on the live commit
  *   old      behind, and too old to have the door: the shortcut once, then one press from here on
  *   failed   the press was refused or it was not back in time; the button tries again
- * No Helper on this PC: the strip is not shown at all.
+ * No Helper answering: one Install the Helper key (its setup file; running it again also updates one in place).
+ * 🏠 HOMEHUB5 (J, 10 Dec: "i need button for the helper"): every state has a key. Too old for the one-press door, the
+ * key downloads the setup for the live commit (one double-click updates the Helper in place, settings and pairing kept),
+ * instead of words asking for the shortcut. The strip stands in its own row, clear of anything at the top.
  */
 import * as React from "react";
-import { Check, RefreshCw } from "lucide-react";
+import { Check, Download, RefreshCw } from "lucide-react";
 import { HELPER_ORIGIN } from "@/features/agents/context";
+import { INSTALLER_HREF } from "@/features/agents/connect/InstallHelper";
 
 type Health = { commit: string | null; doors: string[] };
 type State =
@@ -82,17 +86,23 @@ export function HelperUpdate() {
     fail("it was not back on the live version within 5 minutes: try again, or use the Update Polio Helper shortcut");
   };
 
-  if (s.k === "none") return null;
   const chip = (colour: string): React.CSSProperties => ({
     display: "inline-flex", alignItems: "center", gap: 8, height: 28, padding: "0 12px", borderRadius: 8, fontSize: 12.5, fontFamily: SANS,
     border: `1px solid ${colour}55`, background: `${colour}14`, color: colour, whiteSpace: "nowrap",
   });
+  const setup = (words: string, title: string) => (
+    <a data-helper-setup="" href={INSTALLER_HREF} download title={title}
+      style={{ ...chip(GLOW), cursor: "pointer", fontWeight: 600, textDecoration: "none", boxShadow: `0 0 0 1px ${GLOW}66, 0 0 14px ${GLOW}88`, animation: "helper-update-glow 1.6s ease-in-out infinite" }}>
+      <Download size={14} />{words}
+    </a>
+  );
   let body: React.ReactNode;
-  if (s.k === "current") body = <span style={chip(GREEN)}><Check size={14} />Polio Helper is up to date · {short(s.helper)}</span>;
+  if (s.k === "none") body = <><span style={chip(DIM)}>Polio Helper is not answering on this PC</span>{setup("Install the Helper", "Polio Helper Setup.cmd: double-click it once downloaded. It installs the Helper, or updates the one here in place.")}</>;
+  else if (s.k === "current") body = <span style={chip(GREEN)}><Check size={14} />Polio Helper is up to date · {short(s.helper)}</span>;
   else if (s.k === "back") body = <span style={chip(GREEN)}><Check size={14} />Polio Helper is back and up to date · {short(s.live)}</span>;
   else if (s.k === "nolive") body = <span style={chip(DIM)}>Polio Helper · {short(s.helper)}</span>;
   else if (s.k === "updating") body = <span style={chip(GLOW)}><RefreshCw size={14} className="helper-update-spin" />{s.down ? "Updating… the Helper is restarting" : "Updating…"}</span>;
-  else if (s.k === "old") body = <span style={chip(GLOW)} title="This Helper is from before the one-press update. Run the Update Polio Helper shortcut once; after that, update from here.">Polio Helper {short(s.helper)} is behind {short(s.live)} · run the Update Polio Helper shortcut once</span>;
+  else if (s.k === "old") body = <><span style={chip(DIM)} title="This Helper is from before the one-press update: this one time it updates from its setup file; after that, from here in one press.">Polio Helper {short(s.helper)} is behind {short(s.live)}</span>{setup(`Update Polio Helper · ${short(s.live)}`, "Downloads Polio Helper Setup.cmd for the live Builder: double-click it once and the Helper updates in place (settings and pairing kept). After that, updates are one press here.")}</>;
   else {
     const live = s.live;
     body = (
@@ -106,7 +116,7 @@ export function HelperUpdate() {
     );
   }
   return (
-    <div data-helper-update="" data-state={s.k} style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "12px 56px 0 36px" }}>
+    <div data-helper-update="" data-state={s.k} style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "12px 56px 0 36px", position: "relative", zIndex: 1 }}>
       <style>{"@keyframes helper-update-glow{0%,100%{box-shadow:0 0 0 1px #ffcf6a66,0 0 6px #ffcf6a55}50%{box-shadow:0 0 0 1px #ffcf6aaa,0 0 18px #ffcf6acc}}@keyframes helper-update-spin{to{transform:rotate(360deg)}}.helper-update-spin{animation:helper-update-spin 1s linear infinite}"}</style>
       {body}
     </div>
