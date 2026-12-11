@@ -122,7 +122,7 @@ export function playDress(this: ModelStage) {
     const fk = feelOf(this), body = f.player.body;
     const felt = fk.feel.advance(Math.min(0.25, (now - last) / 1000), () => fk.watch.tick(body));
     const fs = fk.feel.sample(felt);
-    f.feelFov = fovModifier(1, fs);
+    f.feelFov = fovModifier(1, fs) * kit.zoom();
     applyFeel(this.camera, fs);
     this.camera.updateMatrixWorld();
     const host = this.renderer.domElement.parentElement;
@@ -150,7 +150,12 @@ export function chargeFrame(this: ModelStage) {
   if (rig.frame(playing ? { kit: kit!, flyer: f!, motes: this.shade?.motes ?? null } : null)) rig.wake();
 }
 /** 🏮 CHARGE: after the world: the hand pass. */
-export function chargeOverlay(this: ModelStage) { charges.get(this)?.overlay(this.renderer); }
+export function chargeOverlay(this: ModelStage) {
+  charges.get(this)?.overlay(this.renderer);
+  /* 🔫 GUN1911B: the gun in your hand, its own pass after the world (only while you Play in first person). */
+  const kit = kits.get(this);
+  if (kit && this.flyer?.on && this.flyer.play && !this.labRider()) kit.overlay(this.renderer);
+}
 /** 🏮 CHARGE: the rig, for the pane and tests. */
 export function chargeRig(this: ModelStage): ChargeRig | null { return charges.get(this) ?? null; }
 const charges = new WeakMap<ModelStage, ChargeRig>();

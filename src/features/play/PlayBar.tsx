@@ -6,14 +6,14 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Bird, Bone, Camera, CircleDot, Flashlight, Globe, LogOut, PenLine, Sun, Undo2 } from "lucide-react";
+import { Bird, Bone, Camera, CircleDot, Crosshair, Flashlight, Globe, LogOut, PenLine, Sun, Undo2 } from "lucide-react";
 import { ITEMS, SLOTS, type Control } from "./hotbar";
 
 const ICONS: Record<Exclude<Control, "item">, React.ComponentType<{ style?: React.CSSProperties }>> = {
   markup: PenLine, still: Camera, rings: CircleDot, free: Bird, shaders: Sun, rig: Bone, back: Undo2, oldworld: Globe, leave: LogOut,
 };
 
-export type HotbarState = { item: string; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean } | null;
+export type HotbarState = { item: string; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean; ammo?: string | null } | null;
 
 export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () => HotbarState; press: (slot: number) => void }) {
   const [s, setS] = React.useState<HotbarState>(null);
@@ -50,7 +50,7 @@ export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () 
   return createPortal(
     <div ref={self} data-play-hotbar="" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
       style={{ position: "absolute", left: "calc((100% - var(--pane-right, 0px) - var(--lab-w, 0px)) / 2)", bottom: lift, transform: "translateX(-50%)", zIndex: 4, display: "flex", flexDirection: "column", alignItems: "center", gap: 4, fontFamily: "Inter, system-ui, sans-serif", userSelect: "none" }}>
-      <div data-play-item-name="" style={{ fontSize: 11, fontWeight: 600, color: "#fff", textShadow: "0 1px 2px #000", height: 14 }}>{item.label}{s.breaking ? ` · breaking ${Math.round((s.breaking.t / Math.max(0.01, s.breaking.total)) * 100)}%` : ""}</div>
+      <div data-play-item-name="" style={{ fontSize: 11, fontWeight: 600, color: "#fff", textShadow: "0 1px 2px #000", height: 14 }}>{item.label}{s.ammo ? ` · ${s.ammo}` : ""}{s.breaking ? ` · breaking ${Math.round((s.breaking.t / Math.max(0.01, s.breaking.total)) * 100)}%` : ""}</div>
       <div style={{ display: "flex", padding: 2, background: "rgba(0,0,0,.45)", border: "2px solid rgba(40,40,40,.9)", borderRadius: 2 }}>
         {SLOTS.map((sl, i) => {
           const on = s.selected === i;
@@ -62,6 +62,7 @@ export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () 
               {sl.control === "item" ? (
                 item.kind === "block"
                   ? <span aria-hidden style={{ width: 20, height: 20, background: item.colour, borderTop: `6px solid ${item.top ?? item.colour}`, transform: "rotate(45deg) scale(.85)", boxShadow: "inset -3px -3px 0 rgba(0,0,0,.25)" }} />
+                  : item.kind === "gun" ? <Crosshair style={{ width: 20, height: 20, color: "#d9dde3" }} />
                   : <Flashlight style={{ width: 20, height: 20, color: "#5dffa8" }} />
               ) : Icon ? <Icon style={{ width: 18, height: 18, color: "#f2f2f2" }} /> : null}
               <span style={{ position: "absolute", right: 2, bottom: 0, fontSize: 10, fontWeight: 700, color: "#fff", textShadow: "1px 1px 0 #3f3f3f" }}>{sl.key}</span>
