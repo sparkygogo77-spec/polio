@@ -108,29 +108,31 @@ await page.locator(`${O("shelf-order", "a")} [data-tag="life stages"]`).click();
 await page.mouse.move(5, 5);
 await page.waitForTimeout(300);
 check("off hover only the chosen tag stays (no + Tag)", (await page.locator(`${O("shelf-order", "a")} [data-tag-add]`).count()) === 0 && (await page.locator(`${O("shelf-order", "a")} [data-tag]`).count()) === 1);
-await page.locator(`${O("shelf-order", "a")} [data-verdict-button="bad"]`).click();
+await page.locator(`${O("shelf-order", "a")} [data-rate-pip="3"]`).click();
 await page.waitForFunction(() => document.querySelector('[data-inbox-question="shelf-order"] [data-inbox-option="a"] [data-verdict]')?.getAttribute("data-verdict-level") === "bad", null, { timeout: 8000 }).catch(() => {});
 let p = presses();
 check("ONE click on Bad attempt sent the verdict, with the chosen tag, no box and no second button", p.length === 1 && p[0].kind === "verdict" && p[0].level === "bad" && p[0].option === "a" && p[0].tags?.[0]?.name === "life stages", JSON.stringify(p));
 check("the words box did not open on its own", (await page.locator(`${O("shelf-order", "a")} [data-verdict-words]`).count()) === 0);
-check("an undo is there", (await page.locator(`${O("shelf-order", "a")} [data-verdict-clear]`).count()) === 1);
+/* 🗳 ROUNDTIDY2 (J, 10 Dec) took the take-back button away: a new press changes the mark. */
+check("no take-back button (a new press changes it)", (await page.locator(`${O("shelf-order", "a")} [data-verdict-clear]`).count()) === 0);
 await page.locator(`${O("shelf-order", "a")} [data-verdict-why]`).click();
 await page.waitForSelector(`${O("shelf-order", "a")} [data-verdict-words]`, { timeout: 4000 }).catch(async () => { const h = await page.locator(`${O("shelf-order", "a")} [data-verdict]`).evaluate((e) => e.outerHTML); console.log("DEBUG why-count", (h.match(/data-verdict-why/g) || []).length, "line", (h.match(/data-verdict-line/g) || []).length, "TAIL", h.replace(/ style="[^"]*"/g, "").slice(-900)); });
 await page.locator(`${O("shelf-order", "a")} [data-verdict-words]`).fill("the jump is too slow");
 await page.keyboard.press("Enter");
 await page.waitForFunction(() => document.querySelectorAll('[data-verdict-words]').length === 0, null, { timeout: 8000 }).catch(() => {});
 p = presses();
-check("'say why' opens the optional box and sends the same verdict again with his words", p.length === 2 && p[1].level === "bad" && p[1].text === "the jump is too slow", JSON.stringify(p.slice(1)));
+check("'say why' opens the optional box and sends the same verdict again with his words", p.length === 2 && p[1].level === "bad" && /^Rated 3\/10 \(Nope\): the jump is too slow$/.test(p[1].text ?? ""), JSON.stringify(p.slice(1)));
 
 /* the icon round: no mob tags, and nothing rides on from another card */
 await page.locator(O("iconsets-questions", "a")).hover();
 await page.waitForSelector(`${O("iconsets-questions", "a")} [data-tag-chips]`, { timeout: 5000 }).catch(() => {});
 const iconTags = await page.evaluate((sel) => [...document.querySelectorAll(sel + " [data-tag], " + sel + " [data-tag-auto]")].map((e) => e.getAttribute("data-tag") ?? e.getAttribute("data-tag-auto")), O("iconsets-questions", "a"));
 check("an icon round offers no mob tag (no life stages, no Biome)", iconTags.length === 0, JSON.stringify(iconTags));
-await page.locator(`${O("iconsets-questions", "b")} [data-verdict-button="bad"]`).click();
+await page.mouse.move(5, 5); await page.waitForTimeout(300); /* the hovered card folds its tag row first, so the pips below stop moving */
+await page.locator(`${O("iconsets-questions", "b")} [data-rate-pip="3"]`).click();
 await page.waitForFunction(() => document.querySelector('[data-inbox-question="iconsets-questions"] [data-inbox-option="b"] [data-verdict]')?.getAttribute("data-verdict-level") === "bad", null, { timeout: 8000 }).catch(() => {});
 p = presses();
-check("Bad attempt on an icon carries no tags", p.length === 3 && p[2].option === "b" && !("tags" in p[2]), JSON.stringify(p[2]));
+check("Bad attempt on an icon carries no tags", p.length === 3 && p[2].option === "b" && !("tags" in p[2]), JSON.stringify(p.slice(1)));
 
 /* 3 new + polish this: on an option already picked */
 const RB = `${O("shelf-order", "b")}`;
@@ -140,7 +142,8 @@ const n0 = presses().length;
 await page.locator(`${RB} [data-verdict-iterate]`).first().click();
 await page.waitForTimeout(2500);
 const last = presses().at(-1);
-check("one press sent it: with this Helper (no iterate kind yet) a note naming the original polished + 3 new", presses().length === n0 + 1 && last?.kind === "note" && /Iterate: B/.test(last.text) && /3 new types/.test(last.text), JSON.stringify(last));
+/* The Helper takes the iterate press itself since 🌉 HELPER2; an older one gets the note. */
+check("one press sent it: the iterate press (or, with an older Helper, a note) for the original polished + 3 new", presses().length === n0 + 1 && ((last?.kind === "iterate" && last.option === "b" && last.new === 3 && last.polishOriginal === true) || (last?.kind === "note" && /Iterate: B/.test(last.text) && /3 new types/.test(last.text))), JSON.stringify(last));
 check("…and the button says it was asked", /asked/.test((await page.locator(`${RB} [data-verdict-iterate]`).first().textContent()) ?? ""));
 
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));

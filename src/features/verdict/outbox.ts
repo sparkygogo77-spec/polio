@@ -14,6 +14,8 @@ export type VLevel = "pick" | "bad" | "again";
 export interface VTag { name: string; means: string }
 export interface Outgoing {
   id: string; at: number; question: string; option: string; level: VLevel; words: string; tags: VTag[];
+  /** ⭐ RATE10: the 1 to 10 J gave, when this row is a rating. */
+  score?: number;
   /** A Pick on a question also answers it; false for a round's take. */
   answer: boolean;
   /** The press landed; only the question's answer is left (a Pick). */
@@ -33,8 +35,8 @@ export function iterateRow(question: string, option: string, tags: readonly VTag
 
 export const readList = <T>(raw: string | null): T[] => { try { const v = JSON.parse(raw ?? "[]"); return Array.isArray(v) ? (v as T[]) : []; } catch { return []; } };
 
-export function outgoing(question: string, option: string, level: VLevel, words: string, tags: readonly VTag[], answer: boolean, now: number): Outgoing {
-  return { id: `${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`, at: now, question, option, level, words: words.trim(), tags: [...tags], answer, tries: 0 };
+export function outgoing(question: string, option: string, level: VLevel, words: string, tags: readonly VTag[], answer: boolean, now: number, score?: number): Outgoing {
+  return { id: `${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`, at: now, question, option, level, words: words.trim(), tags: [...tags], answer, tries: 0, ...(score ? { score } : {}) };
 }
 
 /** One step's reply from the Helper: landed, refused (it answered, but no), or not reached (off, not paired, timed out). */
