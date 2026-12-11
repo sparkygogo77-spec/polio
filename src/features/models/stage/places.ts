@@ -3,7 +3,7 @@
  * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
-import { deadZone, keepInBox, outOfBox, type V3 } from "@/features/hub/simRules";
+import { deadZone, keepInBox, type V3 } from "@/features/hub/simRules";
 import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
 import { GenWorld } from "../genWorld";
@@ -11,7 +11,7 @@ import { PlaceWorld } from "../placeWorld";
 import { LOOK } from "../gameLook";
 import { savedSettings, savedSize } from "@/features/creatures/sizes";
 import type { PlaceFile } from "@/features/creatures/place";
-import { EFFECT, HeadLook, bodyRadius, footGap, mergeParts, ownBox, setPieces, shrunk } from "@/features/creatures/guest";
+import { HeadLook, bodyRadius, footGap, mergeParts, setPieces, shrunk } from "@/features/creatures/guest";
 import { wearJSpider } from "@/features/creatures/looks";
 import { isSpider, pickSpider, slotOf, wearLook, type Pick, type SpiderTable } from "@/features/creatures/spiderBiome";
 import SPIDER_TABLE from "@/data/spider-biomes.json";
@@ -306,17 +306,11 @@ export function rideWorld(this: ModelStage, dt = 0) {
   w.follow = deadZone(was, here.toArray() as V3, w.sway);
   const d = new THREE.Vector3(w.follow[0] - was[0], w.follow[1] - was[1], w.follow[2] - was[2]);
   if (d.lengthSq() > 1e-8 && this.followId === "main" && !this.flyer?.on) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
-  /* J (same picture): the camera never goes inside a creature: out of its box, along the way it looks from. */
-  /* 🦅 PLAYIN: while you fly or walk the camera is yours (no follow, no push out of a body). */
-  if (root && !this.flyer?.on) {
-    const own = new THREE.Box3();
-    /* 🌫 SANDREAL: each part's own box, effects and parts a clip has shrunk away left out. Every part's box took in all
-       the parts below it, so with the beam out "the body" was 235 blocks wide and the camera was thrown out of that. */
-    const one = new THREE.Box3();
-    root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && !EFFECT.test(o.name) && !shrunk(o, root) && !w.props.some((p) => p === o || p.getObjectById(o.id))) { ownBox(o, one); if (!one.isEmpty()) own.union(one); } });
-    const out = own.isEmpty() ? null : outOfBox(this.camera.position.toArray() as V3, { min: own.min.toArray() as V3, max: own.max.toArray() as V3 }, 0.4);
-    if (out) { this.camera.position.set(...out); this.dirty = true; }
-  }
+  /* J (same picture): the camera never goes inside a creature. 🎥 SANDCAM: nor inside any guest, a block, a tree or
+     under the world; out along the line from what it looks at (stage/camclear.ts). The old push out of the first
+     model's whole box threw the camera to the top of Godzilla (43 blocks up) in every view.
+     🦅 PLAYIN: while you fly or walk the camera is yours (no follow, no push out of a body). */
+  if (root && !this.flyer?.on) this.clearCamera();
   if (here.distanceToSquared(w.last) > 1e-8) this.dirty = true;
   const step = here.clone().sub(w.last);
   w.last.copy(here);
