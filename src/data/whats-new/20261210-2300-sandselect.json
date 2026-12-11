@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T23:00:00Z",
+  "added": [
+    {
+      "words": "Mark models in the sandbox starts on Select: the smallest thing under the pointer lights up (a block, a leaf, a creature's part); scroll down for the bigger thing it is part of (the trunk, the tree, the wood; the lake, its bed, the lake with its bed; the whole creature), up for smaller; click marks it. Draw gives the pen back",
+      "where": "[data-sandselect-chips]",
+      "in": "A creature's sandbox → Mark models"
+    }
+  ],
+  "removed": []
+}
