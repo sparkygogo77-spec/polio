@@ -22,7 +22,11 @@ export interface TokenStep { at: number; tokens: number; out: number; kind: Step
 export type WakeKind = "report" | "message" | "merge" | "job" | "other";
 export interface TurnWake { kind: WakeKind; from: string[] }
 export interface TokenTurn { n: number; at: number; by: "J" | "wake"; tokens: number; steps: number; wake?: TurnWake }
-export interface TokenChat { id: string; total: number; out: number; at: number; turns: TokenTurn[]; steps: TokenStep[] }
+/** 🧭 COORDFLOW: one line of a chat's own task list (its update_plan calls), in its own short words. */
+export type PlanState = "pending" | "in_progress" | "completed";
+export interface PlanItem { content: string; status: PlanState }
+export interface ChatPlan { at: number; items: PlanItem[]; done: boolean }
+export interface TokenChat { id: string; total: number; out: number; at: number; turns: TokenTurn[]; steps: TokenStep[]; plan?: ChatPlan }
 export type TokensRead = { ok: true; now: number; chats: TokenChat[] } | { ok: false; error: string };
 export type TokenDirs = { pleo: string; projects: string };
 
@@ -42,7 +46,7 @@ const base = (p: unknown) => str(p, 300).split(/[\\/]/).pop() ?? "";
 
 /* ------------------------------------------------------------ one transcript, folded line by line */
 
-export interface Fold { steps: TokenStep[]; turns: TokenTurn[]; byId: Map<string, number>; turn: number; mid?: boolean }
+export interface Fold { steps: TokenStep[]; turns: TokenTurn[]; byId: Map<string, number>; turn: number; mid?: boolean; plan?: ChatPlan }
 export const newFold = (): Fold => ({ steps: [], turns: [], byId: new Map(), turn: 0 });
 
 const ID = "local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -79,6 +83,43 @@ export function toolWords(name: string, input: Record<string, unknown> | undefin
 }
 
 type Row = { type?: unknown; isMeta?: unknown; isSidechain?: unknown; timestamp?: unknown; message?: { id?: unknown; content?: unknown; usage?: Record<string, unknown> } };
+
+/**
+ * 🧭 COORDFLOW (J, 8 Dec: "I want to see this list of thinking in the coordinator pane … as a floating dotted list of
+ * its tasks to complete"): the task list the app pins under a chat's message, rebuilt from its update_plan calls
+ * (items = a new list; advance = the next step; done / start = by number) and closed by wrap_up. Only the short step
+ * words the chat wrote for a person leave the PC.
+ */
+export function foldPlan(f: Fold, name: string, input: Record<string, unknown> | undefined, at: number): void {
+  const tool = name.replace(/^mcp__.*?__/, "");
+  const i = input ?? {};
+  if (tool === "wrap_up") { if (f.plan) f.plan = { at, done: true, items: f.plan.items.map((x) => ({ ...x, status: "completed" })) }; return; }
+  if (tool !== "update_plan") return;
+  if (Array.isArray(i.items)) {
+    const items = (i.items as unknown[]).slice(0, 12).flatMap((x) => {
+      const o = x as { content?: unknown; status?: unknown } | null;
+      const content = plainWords(str(o?.content, 90));
+      const status: PlanState = o?.status === "completed" || o?.status === "in_progress" ? o.status : "pending";
+      return content ? [{ content, status }] : [];
+    });
+    f.plan = { at, done: false, items };
+    return;
+  }
+  if (!f.plan) return;
+  const items = f.plan.items.map((x) => ({ ...x }));
+  const cur = items.findIndex((x) => x.status === "in_progress");
+  if (i.advance === true) {
+    if (cur >= 0) items[cur]!.status = "completed";
+    const next = items.findIndex((x, k) => k > cur && x.status === "pending");
+    if (next >= 0) items[next]!.status = "in_progress";
+  }
+  for (const n of Array.isArray(i.done) ? (i.done as unknown[]) : []) if (typeof n === "number" && items[n - 1]) items[n - 1]!.status = "completed";
+  if (typeof i.start === "number" && items[i.start - 1]) {
+    for (const x of items) if (x.status === "in_progress") x.status = "completed";
+    items[i.start - 1]!.status = "in_progress";
+  }
+  f.plan = { at, done: f.plan.done, items };
+}
 
 /** Fold one transcript line into the steps and turns. */
 export function foldLine(f: Fold, line: string): void {
@@ -124,6 +165,7 @@ export function foldLine(f: Fold, line: string): void {
     else if (c.type === "tool_use") {
       if (s.kind !== "think") s.kind = "tool";
       const name = str(c.name, 80), w = toolWords(name, c.input as Record<string, unknown> | undefined);
+      foldPlan(f, name, c.input as Record<string, unknown> | undefined, at);
       const quiet = QUIET.test(name), wasQuiet = QUIET.test(s.what.split(":")[0]!.split(" + ")[0]!);
       const more = (x: string) => (x.includes(" + ") ? x.replace(/\+ (\d+) more$/, (_, n) => `+ ${Number(n) + 1} more`) : `${x} + 1 more`);
       /* The step is named by what it did: bookkeeping (the plan, the wrap-up, loading a tool) only when nothing else. */
@@ -208,6 +250,7 @@ export function readTokens(dirs: TokenDirs, now = Date.now(), only: string[] | n
     byRow.set(row, {
       id: row, at: got.at, total: steps.reduce((a, s) => a + s.tokens, 0), out: steps.reduce((a, s) => a + s.out, 0),
       turns: got.fold.turns.filter((t) => t.steps > 0).map((t) => ({ ...t })), steps: thin(steps),
+      ...(got.fold.plan ? { plan: { ...got.fold.plan, items: got.fold.plan.items.map((x) => ({ ...x })) } } : {}),
     });
   }
   return { ok: true, now, chats: [...byRow.values()].sort((a, b) => (a.steps[0]?.at ?? 0) - (b.steps[0]?.at ?? 0)) };
