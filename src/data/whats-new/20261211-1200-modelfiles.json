@@ -1,0 +1,43 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T12:00:00Z",
+  "added": [
+    {
+      "words": "Your models in folders: All models › Lanterns › Red. The first visit puts each kind in its own folder (and the red lanterns together inside Lanterns); New folder makes your own, named in place; a double press on a folder's name renames it",
+      "where": "[data-files-bar]",
+      "in": "Home → Lanterns → Models → Cards"
+    },
+    {
+      "words": "Drag a card by its edge (anywhere but the picture, so the model never turns) onto a folder, or onto a step of the path to move it back up; drag a folder into another the same way",
+      "where": "[data-files-card]",
+      "in": "Home → Lanterns → Models → Cards"
+    },
+    {
+      "words": "The folder button on each card: move it to any folder, or make a folder for that one item (\"A folder for Red Lantern\" gathers its takes, each still its own card)",
+      "where": "[data-files-move]",
+      "in": "Home → Lanterns → Models → Cards"
+    },
+    {
+      "words": "The bin on a folder deletes it: an empty one at once, a full one asks first and its models move up a level (no model is ever deleted). A first-visit folder you empty goes by itself",
+      "where": "[data-files-del]",
+      "in": "Home → Lanterns → Models → Cards"
+    },
+    {
+      "words": "Animations has the same folders: open one and only its models' animations show",
+      "where": "[data-hub-animations]",
+      "in": "Home → Lanterns → Animations"
+    },
+    {
+      "words": "Select in the sandbox's Mark models turns the thing under your pointer blue, skin and all, in place of the empty yellow box",
+      "where": "[data-sandselect]",
+      "in": "Sandbox → Mark models → Select"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The kind chips over the cards (Lanterns 18, Constructs 3 …): they are folders now; a card's kind icon opens its kind's folder",
+      "where": "[data-files-bar]",
+      "in": "Home → Lanterns → Models → Cards"
+    }
+  ]
+}
