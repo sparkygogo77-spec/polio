@@ -9,6 +9,7 @@ import type { ContextTarget, MenuEntry } from "@/core/types";
 import { MenuEntries, wheelContentClass, type MenuPrimitives } from "@/core/ui/menu-entries";
 import { getCtxData } from "./ctx";
 import { MenuGuard } from "./MenuGuard";
+import { keepCrash } from "@/core/shell/crashLog";
 
 const prims: MenuPrimitives = {
   Item: D.Item,
@@ -79,7 +80,7 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
       const list: MenuEntry[] = [];
       /* ♊ NEONFIX: one scope's items throwing (a part with a field its menu did not expect) drops that scope's items, not the menu. */
       const itemsOf = (c: { items: (t: ContextTarget, x: typeof ctx) => MenuEntry[] }, t: ContextTarget): MenuEntry[] => {
-        try { return c.items(t, ctx) ?? []; } catch (err) { console.error(`[menu] the items for "${t.scope}" threw and were left out.`, err); return []; }
+        try { return c.items(t, ctx) ?? []; } catch (err) { console.error(`[menu] the items for "${t.scope}" threw and were left out.`, err); keepCrash(`menu-items:${t.scope}`, err); return []; }
       };
       for (const t of stack) {
         for (const c of registry.contextMenus.get(t.scope) ?? []) {
