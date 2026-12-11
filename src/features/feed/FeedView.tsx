@@ -144,7 +144,7 @@ function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["fro
   );
 }
 
-export function FeedView({ tint, pcCreatures }: { tint: string; pcCreatures: PcCreature[] }) {
+export function FeedView({ tint, pcCreatures, onCreature }: { tint: string; pcCreatures: PcCreature[]; /** 🦕 MODELFLOOR: opens this PC's creature where the page shows its models (the floor); false = not there. */ onCreature?: (id: string) => boolean }) {
   const { items, state, creatures, base } = useFeed();
   const [filter, setFilter] = React.useState<string>("all");
   const [say, setSay] = React.useState("");
@@ -161,6 +161,7 @@ export function FeedView({ tint, pcCreatures }: { tint: string; pcCreatures: PcC
   const list = items.filter((x) => filter === "all" || x.project === filter);
   const openTile = async (t: (typeof tiles)[number]) => {
     if (!t.model) return setSay(`${t.name}: no model yet.`);
+    if (!snap && onCreature?.(t.id)) return;
     if (!snap) return openModel(t.name, t.model, tint);
     const u = await snapFile(t.model, "model/gltf-binary");
     if (u) openModel(t.name, u, tint); else setSay(`${t.name}: its model did not come with the snapshot.`);

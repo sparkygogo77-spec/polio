@@ -11,7 +11,7 @@
  */
 import * as React from "react";
 import { useDraft } from "@/features/agents/park/promptPictures";
-import { ArrowLeft, Box, Check, Clapperboard, Lamp, MessageCircleQuestion, Mountain, Play, Plus, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, Box, Check, Clapperboard, Lamp, Layers3, MessageCircleQuestion, Mountain, Play, Plus, Trash2, Undo2 } from "lucide-react";
 import { scrap, unscrap, useScrapped } from "./scrap";
 import { DeleteQuestion } from "@/features/agents/inbox/DeleteQuestion";
 import { useDismissed } from "@/features/agents/inbox/dismiss";
@@ -54,6 +54,7 @@ import { KindBadge, KindBar, useKindPick } from "./polish/KindBar";
 import { inGroup } from "./polish/kinds";
 import { SUN_TILE } from "./polish/sun";
 import { firstClip, playableClips, playableTakes, SCENE_WORD, takeLabel } from "./cardPlay";
+import { ModelFloor, openOnFloor } from "./floor/ModelFloor";
 
 const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
 
@@ -523,6 +524,11 @@ export function ModPage() {
   const pick = useKindPick();
   const shownModels = React.useMemo(() => notScrapped(lib.models, scrapped), [lib, scrapped]);
   const [lab, setLab] = React.useState<string | null>(null);
+  /* 🦕 MODELFLOOR (J, 11 Dec: "completely reformat the model grid … this will be one view"): Models is the floor; the
+     cards (takes, finish, scrap) are one press away. */
+  const [cards, setCards] = React.useState(false);
+  const floorMobs = React.useMemo(() => (mod ? shownModels.filter((m) => m.kind === "Creature").flatMap((m) => { const f = sandboxFile(m); return f ? [{ id: m.id, name: m.name, url: modelUrl(mod, f.path) }] : []; }) : []), [mod, shownModels]);
+  const floorItems = React.useMemo(() => (mod ? shownModels.filter((m) => m.kind === "Item").flatMap((m) => { const f = glbOf(m); return f ? [{ id: m.id, name: m.name, url: modelUrl(mod, f.path) }] : []; }) : []), [mod, shownModels]);
   /* 🏠 HOMEHUB2: every creature with a .glb: the animation map plays them, the moves screen lists them, and the sandbox swaps between them. */
   const swap = React.useMemo(() => swapSet(shownModels), [shownModels]);
   const screenModels = React.useMemo(() => (mod ? shownModels.filter((m) => m.kind === "Creature").flatMap((m) => { const f = sandboxFile(m); return f ? [{ id: m.id, name: m.name, url: modelUrl(mod, f.path) }] : []; }) : []), [mod, shownModels]);
@@ -572,10 +578,18 @@ export function ModPage() {
         <React.Suspense fallback={<span style={{ color: DIM, font: `600 13px ${SANS}` }}>Opening the bull…</span>}>
           <ConstructLab id={lab} onBack={() => setLab(null)} />
         </React.Suspense>
+      ) : section === "models" && !cards && (floorMobs.length || floorItems.length) ? (
+        <ModelFloor mobs={floorMobs} items={floorItems} tint={tint} onCards={() => setCards(true)}
+          onSandbox={(id) => { const m = shownModels.find((x) => x.id === id); if (m) openSandbox(mod, name, m, null, swap); }}
+          tools={(id) => { const m = shownModels.find((x) => x.id === id); return m ? <PolishBar project={name} model={{ id: m.id, name: m.name, path: shownFile(m)?.path ?? m.cover?.path ?? null }} tint={tint} onMap={() => { useMovesScreen.getState().set({ model: m.id }); useMod.setState({ section: "animations" }); }} /> : null; }} />
       ) : section === "models" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <style>{LOOK_CSS}</style>
         <LookBar>
+          {floorMobs.length || floorItems.length ? (
+            <button type="button" data-hub-floor="" title="Back to the floor: every model in one line, biggest to smallest" onClick={() => setCards(false)} {...down}
+              style={{ ...press, display: "flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 7, border: `1px solid ${tint}`, background: `${tint}22`, color: INK, font: `700 12px ${SANS}` }}><Layers3 size={12} />The floor</button>
+          ) : null}
           {scrapped.length ? (
             <div data-hub-trash="" data-open={trash ? "" : undefined} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <button type="button" data-hub-trash-toggle="" aria-expanded={trash} onClick={() => setTrash(!trash)} {...down}
@@ -607,7 +621,7 @@ export function ModPage() {
         </div>
       ) : section === "feed" ? (
         <React.Suspense fallback={<span style={{ color: DIM, font: `600 13px ${SANS}` }}>Opening the Feed…</span>}>
-          <FeedView tint={tint} pcCreatures={lib.models.filter((m) => m.kind === "Creature").map((m) => ({ id: m.id, name: m.name, note: `${m.anims.length} animation sets · ${m.count} files`, url: m.cover ? modelUrl(mod, m.cover.path) : null, picture: m.cover ? previewUrl(mod, m.cover.path) : null }))} />
+          <FeedView tint={tint} onCreature={(id) => { if (!floorMobs.some((m) => m.id === id)) return false; setCards(false); openOnFloor(id); useMod.setState({ section: "models" }); return true; }} pcCreatures={lib.models.filter((m) => m.kind === "Creature").map((m) => ({ id: m.id, name: m.name, note: `${m.anims.length} animation sets · ${m.count} files`, url: m.cover ? modelUrl(mod, m.cover.path) : null, picture: m.cover ? previewUrl(mod, m.cover.path) : null }))} />
         </React.Suspense>
       ) : section === "questions" ? (
         <QuestionsFeed projectId={`mod:${mod}`} name={name} tint={tint} />

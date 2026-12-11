@@ -123,16 +123,14 @@ export function MoveGrid({ url, only, view = "best", tint, cell = 220, box = nul
       {file.names.map((clip) => {
         const shot = view === "overhead" ? OVERHEAD : shotFor(clip);
         return (
-          <figure key={clip} data-move-cell={clip || "still"} data-shot={shot.id} style={{ margin: 0, display: "flex", flexDirection: "column", gap: 6, minWidth: 0, padding: 6, borderRadius: 12, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.5)" }}>
+          <figure key={clip} data-move-cell={clip || "still"} data-shot={shot.id} title={`${clip ? clipLabel(clip) : "still"} · ${shot.label}`} style={{ position: "relative", margin: 0, minWidth: 0 }}>
             <canvas ref={(el) => { canvases.current[clip] = el; }} data-move-canvas={clip || "still"} width={cell} height={cell} onPointerDown={drag(clip)} onDoubleClick={back(clip)}
-              title="Drag to turn it; double-click puts the shot back"
-              style={{ display: "block", width: "100%", aspectRatio: "1 / 1", borderRadius: 9, background: SKY, cursor: "grab", touchAction: "none" }} />
-            <figcaption style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-              <span style={{ display: "grid", placeItems: "center", width: 26, height: 26, flex: "none", borderRadius: 13, border: `1px solid ${tint}66`, background: "rgba(8,6,20,0.5)" }}><IconOf icon={clip ? clipIcon(clip) : "idle"} size={13} colour={INK} /></span>
-              <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                <span data-move-name="" style={{ color: INK, font: `700 13px ${SANS}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{clip ? clipLabel(clip) : "still"}</span>
-                <span data-move-shot="" style={{ color: DIM, font: `500 10.5px ${SANS}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{shot.label}</span>
-              </span>
+              aria-label={`${clip ? clipLabel(clip) : "still"}: drag to turn it; double-click puts the shot back`}
+              style={{ display: "block", width: "100%", aspectRatio: "1 / 1", background: "transparent", cursor: "grab", touchAction: "none" }} />
+            {/* 🦕 MODELFLOOR (J, 11 Dec: "I want to see the models alone no boxes in the animation map and no text only icons
+                to represent and text appears on hover if at all"): the move's icon alone; its words are the hover's. */}
+            <figcaption data-move-name={clip ? clipLabel(clip) : "still"} data-move-shot={shot.label} aria-label={clip ? clipLabel(clip) : "still"} style={{ position: "absolute", left: 4, bottom: 4, display: "grid", placeItems: "center", width: 22, height: 22, pointerEvents: "none" }}>
+              <IconOf icon={clip ? clipIcon(clip) : "idle"} size={15} colour={INK} />
             </figcaption>
           </figure>
         );
