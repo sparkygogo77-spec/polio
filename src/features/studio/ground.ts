@@ -244,6 +244,8 @@ export function useGround(
     const embersField: { current: SparkField | null } = { current: null };
     let size = { w: 0, h: 0 };
     let raf = 0;
+    /* Under another ground or a 3D view (see `grounds`, `lookCovered`). */
+    let covered = false;
     let clock = 0;
     let last = performance.now();
     let nextSpark = 0;
@@ -322,6 +324,9 @@ export function useGround(
        * back between the pixels and quietly give all of this away.
        */
       layer.style.animation = still ? "none" : `ground-drift ${secs}s steps(${Math.round(period)}, end) infinite`;
+      /* 🖼 SANDFRAME (🧫 SIMTEST bug 12: "a hidden canvas 3,192 to 4,480 px wide ... drawn every frame"): the shorthand above
+         set the slide running again, so a window resized under the sandbox restarted the clouds nobody sees. Still stays still. */
+      if (covered) layer.style.animationPlayState = "paused";
     };
 
     const fit = () => {
@@ -372,7 +377,6 @@ export function useGround(
     }
 
     /* Under another ground: still, as in a hidden tab (see `grounds`). */
-    let covered = false;
     let coverAt = 0;
     const lookCovered = (t: number) => {
       if (t - coverAt < COVER_CHECK_MS) return covered;
@@ -381,6 +385,9 @@ export function useGround(
       if (now !== covered) {
         covered = now;
         layer.style.animationPlayState = now ? "paused" : "";
+        /* 🖼 SANDFRAME: and not drawn at all while covered (a hidden layer still holds its pixels on the graphics card). */
+        layer.style.display = now ? "none" : "";
+        sp.style.display = now ? "none" : "";
         box.toggleAttribute("data-ground-covered", now);
       }
       return covered;

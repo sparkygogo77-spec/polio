@@ -12,6 +12,7 @@ import type { ModelStage } from "@/features/models/viewer";
 import { askText, newModelId, roundPress, sizeInBlocks, type NewModel } from "./pipe";
 import { press } from "./send";
 import { keepModel } from "./store";
+import { barsRise, modelBox } from "@/features/models/float/clear";
 
 type Pt = [number, number];
 const r3 = (v: number[]) => v.map((x) => Math.round(x * 1000) / 1000);
@@ -44,6 +45,8 @@ function webp(url: string, maxW = 1000): Promise<{ mime: string; data: string } 
 
 export function NewOverlay({ stage, onClose }: { stage: ModelStage; onClose: (said?: string) => void }) {
   const [box] = React.useState(() => stage.renderer.domElement.getBoundingClientRect());
+  /* 🖼 SANDFRAME (🧫 SIMTEST bug 13): the words box stands just above the sandbox's bars, never on them. */
+  const [lift] = React.useState(() => barsRise(modelBox(stage.renderer.domElement), box.bottom, "[data-rig-timeline]"));
   const canvas = React.useRef<HTMLCanvasElement>(null);
   const strokes = React.useRef<Pt[][]>([]);
   const [count, setCount] = React.useState(0);
@@ -131,7 +134,7 @@ export function NewOverlay({ stage, onClose }: { stage: ModelStage; onClose: (sa
       onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}>
       <canvas ref={canvas} data-modelpipe-ink={count} width={box.width} height={box.height} style={{ display: "block", cursor: "crosshair", touchAction: "none" }}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-      <div style={{ position: "absolute", left: "50%", bottom: 10, transform: "translateX(-50%)", display: "flex", gap: 6, alignItems: "center", padding: 6, borderRadius: 10, background: "rgba(10,6,20,.9)", border: "1px solid rgba(160,140,255,.5)", whiteSpace: "nowrap" }}>
+      <div data-modelpipe-form="" style={{ position: "absolute", left: "50%", bottom: lift + 10, transform: "translateX(-50%)", display: "flex", gap: 6, alignItems: "center", padding: 6, borderRadius: 10, background: "rgba(10,6,20,.9)", border: "1px solid rgba(160,140,255,.5)", whiteSpace: "nowrap" }}>
         <input data-modelpipe-words="" autoFocus value={words} onChange={(e) => setWords(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void send(); }}
           placeholder="Draw it, then name it" style={{ ...btn, width: 220, fontWeight: 500 }} />
         <label style={{ ...btn, display: "inline-flex", alignItems: "center", gap: 5 }}><input data-modelpipe-realism="" type="checkbox" checked={realism} onChange={(e) => setRealism(e.target.checked)} />Realism</label>

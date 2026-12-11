@@ -41,7 +41,10 @@ type Props<C extends GridCreature & { choices: { path: string; name: string }[] 
 
 const icon = (on = false): React.CSSProperties => ({ display: "inline-grid", placeItems: "center", width: 22, height: 22, padding: 0, borderRadius: 7, color: on ? INK : DIM, background: on ? "rgba(127,212,255,.22)" : "rgba(255,255,255,.06)", border: 0, cursor: "pointer" });
 const tile: React.CSSProperties = { display: "flex", flexDirection: "column", alignItems: "center", gap: 2, width: "100%", padding: 0, border: 0, background: "transparent", color: INK, font: "600 10.5px Inter, system-ui, sans-serif", cursor: "pointer" };
-const glow = (on: boolean): React.CSSProperties => ({ borderRadius: 12, transition: "transform .12s, filter .12s", transform: on ? "scale(1.04)" : undefined, filter: on ? "drop-shadow(0 0 8px rgba(127,212,255,.75))" : "drop-shadow(0 3px 6px rgba(0,0,0,.55))" });
+const glow = (on: boolean): React.CSSProperties => ({ borderRadius: 12, transition: "transform .12s, filter .12s", transform: on ? "scale(1.04)" : undefined, filter: on ? "drop-shadow(0 0 8px rgba(127,212,255,.75))" : "drop-shadow(0 3px 6px rgba(0,0,0,.55))", display: "grid", background: LIFT });
+/* 🖼 SANDFRAME (🧫 SIMTEST bug 16: Batmancreature, Shark, Titanoboa, Spider crab "dark shapes on dark"): a soft pale light
+   behind each picture (the pictures are see-through), so a black model stands out as its own shape on the dark pane. */
+export const LIFT = "radial-gradient(circle at 50% 45%, rgba(214,226,246,.62), rgba(120,138,168,.34) 58%, rgba(40,48,66,.2) 100%)";
 const label: React.CSSProperties = { width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" };
 
 export function ModelGrid<C extends GridCreature & { choices: { path: string; name: string }[] }>(p: Props<C>) {

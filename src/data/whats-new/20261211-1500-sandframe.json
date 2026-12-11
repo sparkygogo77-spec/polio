@@ -1,0 +1,27 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T15:00:00Z",
+  "added": [
+    {
+      "words": "The sandbox reaches the bottom of the window: the black strip under it is gone, and the board's sky behind it stops drawing while the sandbox is up",
+      "where": "[data-model-focus-stage]",
+      "in": "A creature's sandbox"
+    },
+    {
+      "words": "Rig's key timeline and New model's words box stand above the sandbox's bar instead of on it; in Rig the map steps aside for the bone list, and the Rig pane has ← Back to the world to get World, Place and the creature's settings back in one press",
+      "where": "[data-rig-pane-leave]",
+      "in": "A creature's sandbox → Rig, or New model"
+    },
+    {
+      "words": "Lakes and the sea have no white glare spot in the middle of the view any more: the water has a soft sheen instead",
+      "where": "[data-float-canvas]",
+      "in": "A creature's sandbox, by water"
+    },
+    {
+      "words": "Dark models (Batmancreature, Shark, Titanoboa, Spider crab) show in Add a model: every picture stands on a soft pale light",
+      "where": "[data-model-grid]",
+      "in": "A creature's sandbox → Add a model"
+    }
+  ],
+  "removed": []
+}
