@@ -227,6 +227,16 @@ function pressableNamed(names: readonly string[]): HTMLElement | null {
   return best?.el ?? null;
 }
 
+/**
+ * 🖼 PASTEPIC2: with Home up, Home's own key of that name wins over a Builder page of the same name ("Home → a mod →
+ * Models" is the mod's Models tab, not the Models page, which would put Home away).
+ */
+function homeKey(part: string): HTMLElement | null {
+  if (!useHome.getState().open) return null;
+  const el = pressableNamed(inNames(part));
+  return el?.closest("[data-home-layer]") ? el : null;
+}
+
 /** Follow J's `in` words until `target` is drawn; true when it is. */
 export async function followIn(line: string, target: string | undefined): Promise<boolean> {
   if (target && drawn(target)) return true;
@@ -234,8 +244,9 @@ export async function followIn(line: string, target: string | undefined): Promis
   if (!target) {
     let did = false;
     for (const part of inParts(line)) {
-      const step = inStep(part), page = inPage(part);
+      const step = inStep(part), key = step ? null : homeKey(part), page = key ? null : inPage(part);
       if (step === "esc") continue;
+      if (key) { key.click(); did = true; await wait(350); continue; }
       if (page && !step) { await openInPage(page); did = true; continue; }
       if (step === "questions") { await STEPS.agents!({ demo: false }); const q = await until('[data-head-open="questions"]', 1500); if (q && q.getAttribute("aria-pressed") !== "true") { (q as HTMLElement).click(); await wait(300); } did = did || !!q; continue; }
       if (step) { did = (await STEPS[step]!({ demo: false })) || did; continue; }
@@ -260,6 +271,9 @@ export async function followIn(line: string, target: string | undefined): Promis
       await STEPS.agents!({ demo: false });
       const el = await until('[data-head-open="questions"]', 1500);
       if (el && el.getAttribute("aria-pressed") !== "true") { (el as HTMLElement).click(); await wait(300); }
+    } else if (!step && homeKey(part)) {
+      const key = homeKey(part)!;
+      key.click(); await wait(350); reach(key);
     } else if (!step && inPage(part)) {
       await openInPage(inPage(part)!);
     } else if (step) {

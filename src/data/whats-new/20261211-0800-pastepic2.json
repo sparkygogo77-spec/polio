@@ -1,0 +1,26 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T08:00:00Z",
+  "added": [
+    {
+      "words": "What's new shows a made-up example when the real thing is not on your PC right now: a question waiting, a note, a chat at work or a creature in the sandbox, the line's own kind lit first, labelled Demo",
+      "where": "[data-merge-news-sample]",
+      "in": "this card → press a line about a question, a note, a chat or a creature",
+      "open": [],
+      "demo": "sample",
+      "explain": "A made-up feed, one of each kind. The line you pressed is lit, with its words under it; clearing the card takes it away."
+    },
+    {
+      "words": "A line about one of a mod's tabs (Home → a mod → Models) presses that tab on Home, not a Builder page with the same name",
+      "where": "[data-merge-news-card]",
+      "in": "this card",
+      "open": []
+    }
+  ],
+  "removed": [
+    {
+      "words": "Most question, note, chat and sandbox lines ending at a dashed \"nearest place\" when none was on the PC",
+      "gone": true
+    }
+  ]
+}

@@ -122,6 +122,10 @@ try {
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForFunction(() => document.querySelectorAll("[data-pasteup-layer] img").length >= 2 && [...document.querySelectorAll("[data-pasteup-layer] img")].every((i) => i.naturalWidth > 0), null, { timeout: 60_000 }).catch(() => {});
   const back = await boxes(page);
+  /* 🖼 PASTEPIC2: a reload lands on Home (the Builder's first page), which veils the board and its top bar's Mark up:
+     go back to the board the way J does, with Home's own "Back to what was open". */
+  /* (The pasted pictures float over Home's key, as over everything: press it the way the page does.) */
+  if (await page.locator("[data-home-close]").isVisible().catch(() => false)) { await page.evaluate(() => document.querySelector("[data-home-close]")?.click()); await page.waitForTimeout(800); }
   const loadedPics = await page.evaluate(() => [...document.querySelectorAll("[data-pasteup-layer] img")].map((i) => i.naturalWidth));
   check("5: after a reload the layers come back where they were, pictures and all", back.length === 2 && shape.every((s) => back.some((x) => x.id === s.id && x.x === s.x && x.y === s.y && x.w === s.w && x.h === s.h)) && loadedPics.sort().join() === "400,900", `${JSON.stringify(back)} pics ${loadedPics}`);
 
@@ -146,6 +150,8 @@ try {
 
   /* ---- 4 (Snapshot): Mark up's 📸 carries the pasted layers too. */
   posts.length = 0;
+  /* 🖼 PASTEPIC2: Mark up sits in the top bar's ⋯ now (folded away until ⋯ is pressed): open it first, as J does. */
+  if (!(await page.locator("[data-markup-button]").first().isVisible().catch(() => false))) await page.locator("[data-topbar-more-toggle]").first().click();
   await page.locator("[data-markup-button]").first().click();
   await page.waitForTimeout(800);
   if (!(await page.locator("[data-markup-snapshot]").count())) await page.locator("[data-markup-more]").first().click().catch(() => {});
@@ -169,7 +175,7 @@ try {
 
   check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) {
-  check("ran to the end", false, String(e?.message ?? e).split("\n")[0]);
+  check("ran to the end", false, String(e?.message ?? e).split("\n").filter((x) => /intercepts|waiting for|locator\(|Timeout/.test(x)).slice(-4).join(" · "));
 } finally {
   await browser?.close();
 }

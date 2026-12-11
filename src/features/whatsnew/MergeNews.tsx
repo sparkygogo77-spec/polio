@@ -31,7 +31,7 @@ import { autoAllowed } from "./store";
 import { MERGES, ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, type MergeEntry, type Removed, type Show } from "./merges";
 import { drawn, runPath, tipSpot } from "./show";
 import { STEPS, followIn, homeFor, isHomeLine, placeReached, resetReached, runSteps, undoSteps, until, walkingIn } from "./open";
-import { DEMOS } from "./demos";
+import { DEMOS, sampleKind, type DemoFor } from "./demos";
 
 export const MERGE_NEWS_EVENT = "studio:whats-new";
 const START_MS = 1200;
@@ -140,10 +140,13 @@ export function MergeNews() {
   const [opened, setOpened] = React.useState<string[]>([]);
   /* 🖼 PASTEPIC: a line whose own part is not on this PC ends at the nearest place it lives (how far its press got). */
   const nearEl = React.useRef(new Map<string, Element>());
+  /* 🖼 PASTEPIC2: the line the made-up feed is showing (its frame is that line's part while it shows). */
+  const [demoIt, setDemoIt] = React.useState<(DemoFor & { key: string }) | null>(null);
   /* After a press the card's lines shift under a still pointer; the pressed line keeps the focus until the pointer really moves. */
   const stick = React.useRef(false);
   const demoOff = React.useCallback(() => {
     setDemo((d) => { if (d) { try { DEMOS[d]?.off?.(); } catch { /* already gone */ } } return null; });
+    setDemoIt(null);
   }, []);
   const reduced = React.useMemo(() => (typeof window === "undefined" ? false : prefersReduced()), []);
 
@@ -161,8 +164,10 @@ export function MergeNews() {
   React.useEffect(() => {
     /* 📰 WHATSNEW: `detail.merge` (a test, or a link) asks for that one merge instead of the last few. */
     const go = (e: Event) => {
-      const want = (e as CustomEvent<{ merge?: number } | null>).detail?.merge;
-      const one = want == null ? [] : MERGES.filter((m) => m.merge === want);
+      const d = (e as CustomEvent<{ merge?: number; list?: MergeEntry[] } | null>).detail;
+      const want = d?.merge;
+      /* 🖼 PASTEPIC2: a test may hand the card its own made-up entries. */
+      const one = Array.isArray(d?.list) && d.list.length ? d.list : want == null ? [] : MERGES.filter((m) => m.merge === want);
       setLeaving(false);
       setRun({ list: one.length ? one : lastFew(3), replay: true });
     };
@@ -200,7 +205,9 @@ export function MergeNews() {
     if (!it) { setSpot(null); return; }
     let scrolled = false;
     const look = () => {
-      const own = spotOf(it);
+      const frame = demoIt?.key === it.key ? document.querySelector("[data-merge-news-demo-frame]") : null;
+      const fr = frame?.getBoundingClientRect();
+      const own = spotOf(it) ?? (frame && fr && fr.width >= 1 ? { el: frame, box: { left: fr.left, top: fr.top, width: fr.width, height: fr.height } } : null);
       const nearAt = own ? null : nearEl.current.get(it.key) ?? null;
       const nr = nearAt?.isConnected ? nearAt.getBoundingClientRect() : null;
       const s = own ?? (nearAt && nr && nr.width >= 1 && nr.height >= 1 ? { el: nearAt, box: { left: nr.left, top: nr.top, width: nr.width, height: nr.height } } : null);
@@ -216,7 +223,7 @@ export function MergeNews() {
     const t = window.setInterval(look, 120);
     window.addEventListener("scroll", look, true);
     return () => { window.clearInterval(t); window.removeEventListener("scroll", look, true); };
-  }, [run, focus, going, reduced]);
+  }, [run, focus, going, reduced, demoIt]);
 
   /* A press on a line: take me there. Runs the line's path (open the panel, the tab...), then the hover outlines it. */
   /* ✨ NEWSGO: open what shows it (`open`), else the old `path`, else a labelled demo; a line that finds nothing says so. */
@@ -254,6 +261,12 @@ export function MergeNews() {
         await d.on?.();
         if (it.open?.length) await runSteps(it.open, { demo: true });
         ok = !!(await until(target, 3000));
+      }
+      /* 🖼 PASTEPIC2: a question, a note, a chat at work or a creature, with none here right now: the made-up feed. */
+      if (!ok && !d && it.kind === "added" && sampleKind(it)) {
+        setDemo("sample");
+        setDemoIt({ key: it.key, words: it.words, in: it.in, where: it.where });
+        ok = true;
       }
       if (!ok) {
         const place = placeReached();
@@ -350,7 +363,7 @@ export function MergeNews() {
           className="pointer-events-none fixed z-[95] rounded-lg border border-dashed p-3"
           style={{ left: room ? room.left + room.width / 2 : window.innerWidth / 2, top: room ? room.top + Math.min(140, room.height / 4) : 140, transform: "translateX(-50%)", background: VOID.face, borderColor: "var(--accent)", color: VOID.text, boxShadow: VOID.drop }}
         >
-          <shown.View />
+          <shown.View it={demoIt ?? undefined} />
         </div>
       ) : null}
       {shown ? (
@@ -360,7 +373,7 @@ export function MergeNews() {
           className="pointer-events-none fixed z-[98] rounded-full border border-dashed px-3 py-1 text-small"
           style={{ left: "50%", top: 64, transform: "translateX(-50%)", background: VOID.face, borderColor: "var(--accent)", color: VOID.text, boxShadow: VOID.drop }}
         >
-          <b style={{ color: "var(--accent)" }}>Demo</b> · {shown.label}
+          <b style={{ color: "var(--accent)" }}>Demo</b> · {typeof shown.label === "function" ? shown.label(demoIt ?? { words: "" }) : shown.label}
         </div>
       ) : null}
       {placed.map((p) =>
