@@ -8,6 +8,7 @@ import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } fro
 import * as THREE from "three";
 import { GenWorld } from "../genWorld";
 import { PlaceWorld } from "../placeWorld";
+import { LOOK } from "../gameLook";
 import type { PlaceFile } from "@/features/creatures/place";
 import { EFFECT, HeadLook, bodyRadius, footGap, mergeParts, ownBox, setPieces, shrunk } from "@/features/creatures/guest";
 import { wearJSpider } from "@/features/creatures/looks";
@@ -257,6 +258,19 @@ function dimLights(scene: THREE.Scene, dim: number) {
 }
 
 /** Each frame while a world is on: the camera moves with the body, the water's fog when under it, props only in use. */
+/** A beam out on any creature: a beam/laser/ray part, every parent shown, drawn at size (not shrunk away by its clip). */
+const BEAM = /(^|_)(beam|laser|lazer|ray)(_|\d|$)/i;
+function beamOut(this: ModelStage): boolean {
+  const u = this.scene.userData as { beams?: THREE.Object3D[]; beamsAt?: number };
+  const now = performance.now();
+  if (!u.beams || now - (u.beamsAt ?? 0) > 2000) {
+    const list: THREE.Object3D[] = [];
+    for (const r of [this.root, ...this.guests.map((g) => g.root)]) r?.traverse((o) => { if ((o as THREE.Mesh).isMesh && BEAM.test(o.name)) list.push(o); });
+    u.beams = list; u.beamsAt = now;
+  }
+  return u.beams.some((o) => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return !!o.parent && !shrunk(o); });
+}
+
 export function rideWorld(this: ModelStage, dt = 0) {
   const w = this.world;
   if (!w) return;
@@ -310,18 +324,25 @@ export function rideWorld(this: ModelStage, dt = 0) {
   const clear = !!this.scene.userData.clearWater;
   const dark = under && !clear ? deepDark(-this.camera.position.y) : 0;
   if (under) { w.under.color.copy(w.deep).lerp(ABYSS, dark); w.under.density = clear ? 0.004 : 0.014 + dark * 0.04; }
-  dimLights(this.scene, 1 - 0.8 * dark);
+  /* 🌫 SANDREAL2 (J: "simulate the black hole area light dimming effects that godzillas beam should have"): while a beam
+     is out (a beam, laser or ray part drawn at size), the light is pulled down round it, eased in and out over ~0.4 s. */
+  const u = this.scene.userData as { beamDim?: number };
+  const beam = LOOK.beamDark && beamOut.call(this) ? 1 : 0;
+  u.beamDim = (u.beamDim ?? 0) + (beam - (u.beamDim ?? 0)) * Math.min(1, (dt || 0.016) * 5);
+  if (u.beamDim < 0.01 && !beam) u.beamDim = 0;
+  if (u.beamDim > 0) this.dirty = true;
+  dimLights(this.scene, (1 - 0.8 * dark) * (1 - 0.65 * u.beamDim));
   /* 🕷 SPIDERACT (J, 3 Dec: "when i get far i can hardly see anything, i dont want fog like this … i want the bckground i
      actually choose in the top right!!"): on the board the canvas stays clear above water, so the background J picks
      (top right) shows behind the world, and there is no haze over land; under water keeps its deep colour and murk. */
   /* 🌿 SHADELOOK (J, 3 Dec, his game as the reference): the game sky with its border haze in Play/Fly/Held (or always,
      as the World pane says); on the board without it, the background J picks still shows, with no haze over land. */
   const skyUp = !under && !!this.shade?.skyOn(!!this.flyer?.on || !!this.follow);
-  if (skyUp && this.shade) this.shade.setReach(this.gen ? this.gen.radius * 32 + 16 : 160);
+  if (skyUp && this.shade) this.shade.setReach(this.gen ? this.gen.radius * 32 + 16 : 160, this.flyer?.on ? 0 : this.camera.position.distanceTo(this.controls.target));
   this.skyUp = skyUp;
   const bg = under ? w.under.color : skyUp || this.floating ? null : w.sky;
   if (bg ? !(this.scene.background instanceof THREE.Color) || !this.scene.background.equals(bg) : this.scene.background !== null) { this.scene.background = bg ? bg.clone() : null; this.dirty = true; }
-  const fog = under ? w.under : skyUp ? this.shade!.haze : null;
+  const fog = under ? w.under : skyUp && this.shade!.fogOn() ? this.shade!.haze : null;
   if (this.scene.fog !== fog) { this.scene.fog = fog; this.dirty = true; }
   if (w.props.length && this.mixer) {
     const acts = (m: THREE.AnimationMixer) => (m as unknown as { _actions: THREE.AnimationAction[] })._actions;

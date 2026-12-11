@@ -31,7 +31,10 @@ globalThis.localStorage ??= globalThis.window.localStorage;
 const LIB = join(homedir(), "Documents", "LanternLive", "creatures");
 const G = await import("../src/features/creatures/guest.ts");
 const T = await import("../src/features/creatures/terrain.ts");
-const ground = (x, z) => T.heightAt("land", Math.floor(x), Math.floor(z));
+const hills = (x, z) => T.heightAt("land", Math.floor(x), Math.floor(z));
+/* 🌫 SANDREAL2: the land rolls now (it was flat at 0 round this spot); E is about the shrunk specks, so it lies on level ground. */
+const level = () => 0;
+let ground = hills;
 
 /** Runs a model 5 s by itself, then `clip` held for `hold` frames; each frame: how high it stands and how far any part moved. */
 async function run(file, clip, hold = 300) {
@@ -80,7 +83,9 @@ else {
 const boa = join(LIB, "titanoboa", "titanoboa_r1_t1_a100.glb");
 if (!existsSync(boa)) console.log("E. skipped: no titanoboa_r1_t1_a100.glb on this PC");
 else {
+  ground = level;
   const b = await run(boa, "titanoboa_swim");
+  ground = hills;
   check("E. the titanoboa, its swim played on land: its body lies on the ground", max(b.held.slice(45).map((r) => r.seg)) < 0.35 && max(b.rows.slice(30, 150).map((r) => r.seg)) < 0.35,
     `its middle segment at most ${f(max(b.held.slice(45).map((r) => r.seg)))} over the ground on the swim · ${f(max(b.rows.slice(30, 150).map((r) => r.seg)))} slithering`);
 }

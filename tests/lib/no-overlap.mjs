@@ -80,3 +80,9 @@ export function overlaps(boxes, slack = 2) {
 
 /** A readable line per overlapping pair, for a check's detail. */
 export const describe = (bad) => bad.map((p) => `${p.a} × ${p.b} (${p.w}×${p.h}px)`).join("; ");
+
+/** 🎛 STUDIO: the Studio tab's two sides and the model side's parts (Builder → Studio). */
+export const STUDIO_PANELS = [
+  ["model", "[data-studio-model]"],
+  ["terminals", "[data-studio-terms]"],
+];

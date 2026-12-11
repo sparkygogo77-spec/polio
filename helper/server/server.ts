@@ -76,6 +76,7 @@
  */
 import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
 import { heavyLockFor, readRenders, renderDirFor, renderPictureAt } from "./renders.ts";
+import { readStudio, studioPictureAt, TermHub } from "./studio.ts";
 import { readUsage } from "./usage.ts";
 import { readTokens } from "../feeds/tokens.ts";
 import { doorDeps, handleExt, pleoFor, type ExtCtx, type Spawner } from "./ext.ts";
@@ -132,6 +133,8 @@ const SITE_OPS = ["read", "outline", "picked", "at", "select", "shot", "apply"];
 /** How long a site call waits for the Builder before it says so. */
 export const SITE_WAIT_MS = 60_000;
 const DOCK_PAGE = fileURLToPath(new URL("../dock/index.html", import.meta.url));
+/** 🎛 STUDIO: the dock's terminal page (studio.ts), framed in the Builder's Studio tab. */
+const TERM_PAGE = fileURLToPath(new URL("../dock/term.html", import.meta.url));
 /** One plain file name inside helper/dock: no folders, no dot-dot. */
 const DOCK_FILE = /^\/dock\/[a-z0-9-]+\.(ts|css|js|mjs|svg)$/;
 /** The pure parts of helper/pc the dock's "Everything Claude is doing" imports (never read.ts, stop.ts or watch.ts). */
@@ -156,6 +159,8 @@ export async function startHelperServer(opts: {
   tickets?: SiteTickets; siteWaitMs?: number;
   /** 🛞 DRIVE: chats acting in the open Builder (drive.ts); made here when not given. */
   drive?: DriveHub;
+  /** 🎛 STUDIO: J's terminals (studio.ts); made here, in the Pleo folder, when not given. */
+  terms?: TermHub;
   /** Where every site call is kept; without one, refusals still reach an open dock. */
   siteLog?: BridgeLog;
   /** The lanes board's files; without them GET /lanes answers with no feed. */
@@ -190,6 +195,7 @@ export async function startHelperServer(opts: {
   const builder = opts.builderOrigin ?? BUILDER_ORIGIN;
   let port = opts.port ?? HELPER_PORT;
   const streams = new Set<ServerResponse>();
+  const terms = opts.terms ?? (opts.lanes ? new TermHub(pleoFor(opts.lanes.file)) : null);
   /** 🔌 HELPERPROJ: which browser's token opened each stream, so one browser's Unpair ends only its own. */
   const streamToken = new Map<ServerResponse, string>();
   /** Site calls waiting for the Builder, by the id the helper gave them. */
@@ -269,6 +275,15 @@ export async function startHelperServer(opts: {
       return void createReadStream(at.file).on("error", () => res.destroy()).pipe(res);
     }
 
+    // 🎛 STUDIO: one picture a modelling chat made in the last day, its newest or an iteration (studio.ts); an <img> sends no Origin.
+    if (method === "GET" && /^\/lanes\/studio\/[^/]+\/(latest|\d{1,6})\.png$/.test(path)) {
+      const [, , , lane = "", file = ""] = path.split("/");
+      const at = opts.lanes ? studioPictureAt(renderDirFor(opts.lanes.file), lane, file.slice(0, -4)) : null;
+      if (!at) return refuse(res, 404, "no such picture");
+      res.writeHead(200, { ...lanesFileHeaders("image/png", builder), "content-length": String(at.size), ...(who === "builder" ? { "access-control-allow-origin": builder, vary: "Origin" } : {}) });
+      return void createReadStream(at.file).on("error", () => res.destroy()).pipe(res);
+    }
+
     // 🌉 HELPER2 (🏡 MODHOME): one built jar from LanternLive\jars, always as an attachment (a link sends no Origin).
     if (method === "GET" && path.startsWith("/jars/") && path !== "/jars/log") {
       let name = "";
@@ -300,7 +315,7 @@ export async function startHelperServer(opts: {
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
@@ -443,6 +458,8 @@ export async function startHelperServer(opts: {
       /* 👾 LIVEWORK: what each chat is changing now, for the Builder's live cursors (livework.ts). */
       if (path === "/lanes/live" && method === "GET") return opts.lanes ? send(res, 200, readLive(liveFileFor(opts.lanes.file), Date.now(), pressesFileFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 🎬 LIVE RENDERS: each running modelling job's lane, what it makes, frame n of m, minutes (renders.ts). */
+      /* 🎛 STUDIO: each modelling chat's iterations and the part it is looking at (studio.ts). */
+      if (path === "/lanes/studio" && method === "GET") return opts.lanes ? send(res, 200, readStudio(renderDirFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/renders" && method === "GET") return opts.lanes ? send(res, 200, readRenders(renderDirFor(opts.lanes.file), Date.now(), heavyLockFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/pc" && method === "GET") {
         if (!opts.pc) return send(res, 404, { ok: false, error: "this helper doesn't read the PC" }, cors);
@@ -541,6 +558,15 @@ export async function startHelperServer(opts: {
     if (method === "GET" && path === "/favicon.ico") {
       res.writeHead(204, { "cache-control": "max-age=86400" });
       return res.end();
+    }
+    if (method === "GET" && path === "/dock/term") {
+      if (!existsSync(TERM_PAGE)) return refuse(res, 404, "no such file");
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff",
+        "content-security-policy": `frame-ancestors ${builder}; default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:`,
+        "referrer-policy": "no-referrer",
+      });
+      return res.end(readFileSync(TERM_PAGE, "utf8"));
     }
     if (method === "GET" && (path === "/dock/" || DOCK_FILE.test(path) || PC_FILE.test(path) || path === "/contract.ts" || path === "/fake.ts")) {
       const file = path === "/dock/" ? DOCK_PAGE : fileURLToPath(new URL(`..${path}`, import.meta.url));
@@ -676,6 +702,18 @@ export async function startHelperServer(opts: {
       if (path === "/api/pc/stop-idle" && m.kind === "pc-stop-idle") return send(res, 200, await opts.pc.stopIdle(m.minutes as number));
       return refuse(res, 400, "wrong message for this path");
     }
+    // 🎛 STUDIO: J's terminals, from the dock's terminal page only (studio.ts).
+    if (path === "/studio/term" || path.startsWith("/studio/term/")) {
+      if (!terms) return refuse(res, 404, "this helper has no Pleo folder to open a terminal in");
+      const [, , , id = "", act = ""] = path.split("/");
+      if (method === "GET" && !id) return send(res, 200, { ok: true, folders: terms.folders(), terms: terms.list() });
+      if (method === "GET" && id && !act) { const r = terms.read(id, Number(new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams.get("after") ?? 0)); return send(res, r.ok ? 200 : r.status, r); }
+      if (method !== "POST") return refuse(res, 405, "GET or POST");
+      const b = (await body(req)) as Record<string, unknown>;
+      if (b?.by !== "j") return refuse(res, 403, "terminals are J's");
+      const r = !id ? terms.start(b.folder) : act === "in" ? terms.write(id, b.text) : act === "stop" ? terms.stop(id) : { ok: false as const, status: 404, error: "no such thing" };
+      return send(res, r.ok ? 200 : r.status, r);
+    }
     if (method === "POST" && path === "/control") {
       const b = (await body(req)) as Record<string, unknown>;
       // Whoever holds the dock is J. A control from the dock that claims to
@@ -703,6 +741,7 @@ export async function startHelperServer(opts: {
     server, port,
     close: () => new Promise<void>((resolve) => {
       if (keeping) clearInterval(keeping);
+      terms?.close();
       stopJobs?.();
       stopNano?.();
       unsubscribe();

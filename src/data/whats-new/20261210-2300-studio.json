@@ -1,0 +1,17 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T23:00:00Z",
+  "added": [
+    {
+      "words": "Studio: watch a modelling chat work without reloading. Its newest picture updates live, the part it is looking at is outlined and named, and every iteration it made lines up underneath (press one to hold it, Live to follow again). Needs Update Polio Helper once",
+      "where": "[data-studio-model]",
+      "in": "Side nav → Studio"
+    },
+    {
+      "words": "Terminals inside the Builder: open up to four PowerShells in the Pleo folder or any work checkout, type commands and watch the output beside the model. Behind the Helper's pairing, so only you can type into them",
+      "where": "[data-studio-terms]",
+      "in": "Side nav → Studio → New terminal"
+    }
+  ],
+  "removed": []
+}
