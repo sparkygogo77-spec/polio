@@ -28,7 +28,7 @@ const last = (id) => ({ c: "2026-12-11T02:00:00Z", w: "" })[id] ?? "";
 check("A1. a note is answered once its chat wrote after it", isAnswered(notes[0], last) && !isAnswered(notes[1], last) && !isAnswered(notes[2], last) && !isAnswered(notes[3], last));
 check("A1. answered x/y counts the notes that went to a chat", JSON.stringify(answeredOf(notes, last)) === "[1,3]");
 check("A2. the box: J's pick kept, nonsense falls back field by field", JSON.stringify(boxOf({ ground: "#FF0000", solid: 2, size: "x", lead: 30 })) === JSON.stringify({ ground: "#ff0000", solid: 1, size: BOX_DEFAULT.size, lead: 30 }) && JSON.stringify(boxOf(null)) === JSON.stringify(BOX_DEFAULT));
-check("A2. the ground at its strength; none at 0", groundOf({ ...BOX_DEFAULT, ground: "#102030", solid: 0.5 }) === "#10203080" && groundOf(BOX_DEFAULT) === "transparent");
+check("A2. the ground at its strength; none at 0", groundOf({ ...BOX_DEFAULT, ground: "#102030", solid: 0.5 }) === "#10203080" && groundOf({ ...BOX_DEFAULT, solid: 0 }) === "transparent");
 check("A3. the keys stop at stage 2 (22 px)", KEY_SIZE === 22 && fillSize(32, 400) === 22);
 const mv = readFileSync(new URL("../src/features/agents/panel/MessageVoid.tsx", import.meta.url), "utf8");
 check("A4. the line's draft does not hang on a coordinator (the Helper gone keeps the prompt)", /useDraft\(LINE_DRAFT\)/.test(mv) && /useDraft<LinePic\[\]>\(`\$\{LINE_DRAFT\}:pics`, \[\]\)/.test(mv) && !/useDraft\(coord \?/.test(mv));
@@ -48,7 +48,7 @@ try {
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => document.querySelector("[data-stack-kind='sent']") && !document.querySelector("[data-stack-growing]"), null, { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(500);
-  const tag = await page.evaluate(() => ({ to: document.querySelector("[data-stack-kind='sent'] [data-stack-to]")?.textContent ?? "", answered: document.querySelector("[data-void-answered]")?.getAttribute("data-void-answered") ?? "" }));
+  const tag = await page.evaluate(() => ({ to: document.querySelector("[data-stack-kind='sent'] [data-stack-to]")?.getAttribute("title") ?? "", answered: document.querySelector("[data-void-answered]")?.getAttribute("data-void-answered") ?? "" }));
   check("B2. the sent note wears its chat's tag; the line shows answered 0/1", /C25/.test(tag.to) && tag.answered === "0/1", JSON.stringify(tag));
   const float = (await page.locator("[data-note-stack-float]").count()) > 0;
   const up = await lift();
@@ -65,7 +65,7 @@ try {
   await page.locator("[data-note-box='size']").fill("16");
   await page.locator("[data-note-box='solid']").fill("0.6");
   await page.waitForTimeout(300);
-  const look = await page.evaluate(() => { const ol = document.querySelector("[data-note-stack]"); const w = document.querySelector("[data-stack-sent-words]"); return { size: w ? getComputedStyle(w).fontSize : "", ground: ol ? getComputedStyle(ol).backgroundColor : "", kept: localStorage.getItem("polio.noteBox.v1") }; });
+  const look = await page.evaluate(() => { const ol = document.querySelector("[data-note-stack]"); const w = document.querySelector("[data-stack-sent-words]"); return { size: w ? getComputedStyle(w).fontSize : "", ground: ol ? getComputedStyle(ol).backgroundColor : "", kept: localStorage.getItem("polio.noteBox.v2") }; });
   check("B5. ⚙ sets the words' size and the box's ground, kept", look.size === "16px" && look.ground !== "rgba(0, 0, 0, 0)" && /"size":16/.test(look.kept ?? ""), JSON.stringify(look));
   await shoot("2-box");
   /* Click off: the notes go and the panels come back. */

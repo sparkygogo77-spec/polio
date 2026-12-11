@@ -23,7 +23,10 @@ export type SelectMode = "select" | "draw";
 /** One rung of what the pointer could select: a world thing (blocks) or a scene object (a creature or a part of it). */
 type Rung = { what: string; kind: string; size: string; box: THREE.Box3; blocks?: number; thing?: Thing; obj?: THREE.Object3D; parts?: string[] };
 
-const GLOW = 0xffe14d;
+/* 📝 NOTES4 (J, 11 Dec 08:01: "the select boxes should make the skin blue instead of this empty yellow box"): blue, and a
+   creature or its part wears it on its own skin (`Glow.tint`) instead of an empty box round it. */
+const GLOW = 0x3d8bff;
+const TINT = "__sandselect_tint";
 const plainName = (n: string) => n.replace(/\.(glb|gltf|blend)$/i, "").replace(/[_\-.]+/g, " ").replace(/\s+/g, " ").trim();
 
 /** The scene objects that are creatures (or the person): each with the name it goes by. */
@@ -83,6 +86,8 @@ class Glow {
   readonly group = new THREE.Group();
   private skin: THREE.InstancedMesh;
   private edges: THREE.LineSegments;
+  private tinted: THREE.Object3D[] = [];
+  private tintMat = new THREE.MeshBasicMaterial({ color: GLOW, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   constructor() {
     this.group.name = "__sandselect";
     this.skin = new THREE.InstancedMesh(new THREE.BoxGeometry(1.04, 1.04, 1.04), new THREE.MeshBasicMaterial({ color: GLOW, transparent: true, opacity: 0.28, depthWrite: false }), CAP * 2);
@@ -97,8 +102,29 @@ class Glow {
     this.group.add(this.skin, this.edges);
     this.group.visible = false;
   }
+  /** The skin of what is lit, blue: a copy of each of its meshes in the glow's colour, riding on the mesh (and its bones). */
+  private tint(obj: THREE.Object3D | undefined) {
+    for (const t of this.tinted) t.removeFromParent();
+    this.tinted = [];
+    if (!obj) return;
+    const meshes: THREE.Mesh[] = [];
+    obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !(m as unknown as THREE.InstancedMesh).isInstancedMesh && !m.name.startsWith("__") && shown(m) && meshes.length < 400) meshes.push(m); });
+    for (const m of meshes) {
+      const sk = m as THREE.SkinnedMesh;
+      let t: THREE.Mesh;
+      if (sk.isSkinnedMesh) { const k = new THREE.SkinnedMesh(sk.geometry, this.tintMat); k.bind(sk.skeleton, sk.bindMatrix); t = k; }
+      else t = new THREE.Mesh(m.geometry, this.tintMat);
+      t.name = TINT; t.renderOrder = 997; t.frustumCulled = false; t.raycast = () => {};
+      m.add(t);
+      this.tinted.push(t);
+    }
+  }
+  hide() { this.group.visible = false; this.tint(undefined); }
   show(r: Rung | null) {
     this.group.visible = !!r;
+    this.tint(r?.obj);
+    /* A creature or its part: its skin is lit, no box round it; a world thing (blocks) keeps its box. */
+    this.edges.visible = !r?.obj;
     if (!r) return;
     const m = new THREE.Matrix4();
     const cells = r.thing?.cells ?? [];
@@ -116,6 +142,8 @@ class Glow {
     pos.needsUpdate = true;
   }
   dispose() {
+    this.tint(undefined);
+    this.tintMat.dispose();
     this.group.removeFromParent();
     this.skin.geometry.dispose(); (this.skin.material as THREE.Material).dispose();
     this.edges.geometry.dispose(); (this.edges.material as THREE.Material).dispose();
@@ -212,7 +240,7 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       const r = l?.rungs[l.at];
       if (!l || !r || !mk) return false;
       const box = r.obj ? boxOfObj(r.obj) : r.box;
-      glow.group.visible = false;
+      glow.hide();
       const made = mk.addPick({ what: r.what, kind: r.kind, box, blocks: r.blocks, parts: r.parts }, outline(st, box));
       setFlash(made ? `Marked ${r.what}` : "Mark up is full (30 marks): send first");
       window.setTimeout(() => setFlash(""), 1600);
@@ -295,8 +323,8 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
   if (!on || (!r && !flash) || !box) return null;
   return (
     <div data-sandselect-label={r ? r.kind : "flash"} aria-live="polite" className="pointer-events-none absolute rounded-md px-2 py-1 text-[11.5px] leading-tight"
-      style={{ left: Math.min((lit?.x ?? box.left + box.width / 2) - box.left + 14, box.width - 230), top: Math.max(4, (lit?.y ?? box.top + 60) - box.top + 16), maxWidth: 220, zIndex: 6, background: "rgba(10,6,20,.88)", border: `1px solid #ffe14d88`, color: "#fff", fontFamily: "Inter, system-ui, sans-serif" }}>
-      {flash ? <b className="block" data-sandselect-flash="" style={{ color: "#ffe14d" }}>{flash}</b> : null}
+      style={{ left: Math.min((lit?.x ?? box.left + box.width / 2) - box.left + 14, box.width - 230), top: Math.max(4, (lit?.y ?? box.top + 60) - box.top + 16), maxWidth: 220, zIndex: 6, background: "rgba(10,6,20,.88)", border: `1px solid #3d8bff88`, color: "#fff", fontFamily: "Inter, system-ui, sans-serif" }}>
+      {flash ? <b className="block" data-sandselect-flash="" style={{ color: "#3d8bff" }}>{flash}</b> : null}
       {r ? (
         <>
           <b className="block">{r.what}</b>
@@ -312,7 +340,7 @@ export function SelectChips({ mode, set }: { mode: SelectMode; set: (m: SelectMo
   const chip = (m: SelectMode, label: string, title: string) => (
     <button type="button" data-sandselect-mode={m} aria-pressed={mode === m} title={title} onClick={() => set(m)}
       className="tactile inline-flex items-center gap-1 rounded-md px-2 text-[11.5px] font-semibold"
-      style={{ height: 24, color: "#fff", background: mode === m ? (m === "select" ? "rgba(255,225,77,.3)" : "rgba(255,59,107,.35)") : "rgba(255,255,255,.08)", border: `1px solid ${mode === m ? (m === "select" ? "#ffe14d" : "#ff3b6b") : "rgba(255,255,255,.2)"}` }}>{label}</button>
+      style={{ height: 24, color: "#fff", background: mode === m ? (m === "select" ? "rgba(61,139,255,.3)" : "rgba(255,59,107,.35)") : "rgba(255,255,255,.08)", border: `1px solid ${mode === m ? (m === "select" ? "#3d8bff" : "#ff3b6b") : "rgba(255,255,255,.2)"}` }}>{label}</button>
   );
   return (
     <div data-sandselect-chips={mode} role="group" aria-label="Select or draw" className="flex items-center gap-1">

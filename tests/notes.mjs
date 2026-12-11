@@ -27,10 +27,11 @@ const done = () => { const bad = results.filter((x) => !x).length; console.log(`
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
 /* ------------------------------------------------------------------ part A */
-check("A1. letters run A..Z then AA", letterOf(0) === "A" && letterOf(2) === "C" && letterOf(25) === "Z" && letterOf(26) === "AA" && letterFor(3) === "C");
+/* 📝 NOTES4 (J, 11 Dec): notes are N1, N2, N3 now. */
+check("A1. notes are named N1, N2 … N27", letterOf(0) === "N1" && letterOf(2) === "N3" && letterOf(26) === "N27" && letterFor(3) === "N3");
 check("A1. 26 colours, all different, A is not red", DEFAULT_INKS.length === 26 && new Set(DEFAULT_INKS).size === 26 && !/^#ff[0-3]/i.test(DEFAULT_INKS[0]));
 check("A1. J's own colour for a letter wins, the same every time", inkAt(2, { 2: "#123456" }) === "#123456" && inkAt(28, { 2: "#123456" }) === "#123456" && inkAt(3) === DEFAULT_INKS[3]);
-check("A1. a letter after @ finds its place", placeOfLetter("c") === 2 && placeOfLetter("aa") === 26 && placeOfLetter("1") === -1);
+check("A1. a note's name after @ finds its place", placeOfLetter("n3") === 2 && placeOfLetter("N27") === 26 && placeOfLetter("c") === -1 && placeOfLetter("1") === -1);
 
 const stack = [{ i: 0, words: "the shark bigger" }, { i: 1, words: "teeth sharper" }, { i: 2, words: "a calmer sky" }];
 const qs = [
@@ -39,10 +40,10 @@ const qs = [
   { id: "q-done", question: "Done one", askedAt: "2026-12-10T08:00:00Z", answer: "A" },
 ];
 const all = noteMenu(stack, qs, "");
-check("A2. @ alone: the A-Z notes first, then the open questions newest as 1", all.map((o) => o.label).join(" ") === "A B C 1 2" && all[3].words === "Which sky?" && all[0].token === "[note 1]", all.map((o) => `${o.label}:${o.words}`).join(" | "));
-check("A2. @c is note C only (no chats, no 60 old lines)", noteMenu(stack, qs, "c").map((o) => o.label).join() === "C");
+check("A2. @ alone: the notes first, then the open questions newest as 1", all.map((o) => o.label).join(" ") === "N1 N2 N3 1 2" && all[3].words === "Which sky?" && all[0].token === "[note 1]", all.map((o) => `${o.label}:${o.words}`).join(" | "));
+check("A2. @n3 is note N3 only (no chats, no 60 old lines)", noteMenu(stack, qs, "n3").map((o) => o.label).join() === "N3");
 check("A2. @2 is the second newest question", noteMenu(stack, qs, "2").map((o) => o.words).join() === "Which wasp?");
-check("A2. words search notes and questions", noteMenu(stack, qs, "sky").map((o) => o.label).join(" ") === "C 1");
+check("A2. words search notes and questions", noteMenu(stack, qs, "sky").map((o) => o.label).join(" ") === "N3 1");
 
 const m1 = setLineModel("one\ntwo", 6, { model: "Fable", effort: "high" });
 check("A3. the model chip goes on the caret's line", m1.text === "one\n[model Fable high] two", JSON.stringify(m1));
@@ -52,7 +53,7 @@ check("A3. Default takes it out", setLineModel(m2.text, m2.text.length, null).te
 check("A3. the send spells out the model", expandRefs("[model Opus max] go", {}) === "[run this prompt on Opus · max] go");
 const n1 = setOneToken("make 9 wasps [iterations 9]", 5, NANO_TOKEN, true);
 check("A4. Nano Banana chip on, spelled out on send, off again", /\[nano banana\]/.test(n1.text) && /Nano Banana/.test(expandRefs(n1.text, {})) && !setOneToken(n1.text, 0, NANO_TOKEN, false).text.includes(NANO_TOKEN));
-check("A4. a note picked with @ is named by its letter on send", expandRefs("see [note 3]", { "[note 3]": "a calmer sky" }) === 'see [note C: "a calmer sky"]');
+check("A4. a note picked with @ is named by its letter on send", expandRefs("see [note 3]", { "[note 3]": "a calmer sky" }) === 'see [note N3: "a calmer sky"]');
 check("A4. a dropped folder's words go with the send", /J dropped this in: mod/.test(expandRefs(`look ${filesToken(7)}`, { [filesToken(7)]: "mod (2 files)" })));
 
 const f1 = await textFileOf("mod/a.json", { name: "a.json", type: "application/json", size: 9, text: async () => '{"a": 1}' });
@@ -86,7 +87,7 @@ try {
   await line.click();
   await page.waitForTimeout(1000);
   const marks = await page.evaluate(() => [...document.querySelectorAll("[data-note-stack] [data-stack-note]")].map((e) => [e.getAttribute("data-stack-note"), e.getAttribute("data-stack-kind")]));
-  check("B1. the two marks stand above the line as A and B", JSON.stringify(marks) === JSON.stringify([["A", "mark"], ["B", "mark"]]), JSON.stringify(marks));
+  check("B1. the two marks stand above the line as A and B", JSON.stringify(marks) === JSON.stringify([["N1", "mark"], ["N2", "mark"]]), JSON.stringify(marks));
   check("B1. no +N key on the line", (await page.locator(P + "[data-line-edits]").count()) === 0);
   await page.keyboard.type("make the shark bigger");
   await page.keyboard.press("Shift+Enter");
@@ -104,7 +105,7 @@ try {
   }, P);
   const lines = st.notes.filter((n) => n.k === "line");
   check("B2. the lines not being typed stand above as C and D, whole", lines.map((n) => n.l).join() === "C,D" && /make the shark bigger/.test(lines[0]?.t ?? "") && /teeth sharper/.test(lines[1]?.t ?? ""), JSON.stringify(st.notes));
-  check("B2. the line holds one prompt (one line tall) and is note E", st.h <= 34 && st.letter === "E" && st.value.split("\n").length === 3, `${st.h}px ${st.letter}`);
+  check("B2. the line holds one prompt (one line tall) and is note N5", st.h <= 34 && st.letter === "N5" && st.value.split("\n").length === 3, `${st.h}px ${st.letter}`);
   check("B2. the stack sits above the line", st.stackBottom !== null && st.stackBottom <= st.top + 2, `${st.stackBottom} vs ${st.top}`);
   check("B2. every note its own colour", new Set(st.notes.map((n) => n.ink)).size === st.notes.length);
   await shoot("1-stack");
@@ -112,7 +113,7 @@ try {
   await page.locator("[data-stack-line='0']").click();
   await page.waitForTimeout(250);
   const back = await page.evaluate((p) => ({ letter: document.querySelector(p + "[data-void-letter]")?.getAttribute("data-void-letter"), lines: [...document.querySelectorAll("[data-note-stack] [data-stack-kind='line']")].map((e) => e.getAttribute("data-stack-note")) }), P);
-  check("B3. a press on C brings it into the line; E goes up", back.letter === "C" && back.lines.join() === "D,E", JSON.stringify(back));
+  check("B3. a press on N3 brings it into the line; N5 goes up", back.letter === "N3" && back.lines.join() === "N4,N5", JSON.stringify(back));
   /* Typing in: blur, then a press on the line; mid-way the notes are typing, by 0.8 s all whole. */
   await page.locator("body").click({ position: { x: 1200, y: 400 } });
   await page.waitForTimeout(200);

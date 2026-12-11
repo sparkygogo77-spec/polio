@@ -11,6 +11,7 @@
 import * as React from "react";
 import { useDraft, DRAFT_PREFIX } from "@/features/agents/park/promptPictures";
 import { keepSentNotes, answeredOf, useSentNotes, type NoteTo } from "../coordpanel/sentNotes";
+import { keepNotePics, picKey } from "../coordpanel/noteKeep";
 import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { HELPER_ORIGIN } from "../context";
 import { appLink, newCoordinatorPrompt } from "../queue/queue";
@@ -279,7 +280,16 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
      what was in the line as notes in the stack above it (coordpanel/sentNotes), then empties the line. */
   /* 📝 NOTES3 (J, 11 Dec: "my tags are missing"): each note keeps the tag of the chat it went to. */
   const coordTo: NoteTo | undefined = coord ? { id: coord.id, label: [coord.emoji, coord.code || name || coord.name].filter(Boolean).join(" ") } : undefined;
-  const sentText = (to: NoteTo | null | undefined = coordTo) => { keepSentNotes(textRef.current, to ?? undefined); setText(""); };
+  /* 📝 NOTES4 (J, 11 Dec 07:58: "it needs to be inline and shown and hoverable again"): each sent note keeps its pictures,
+     shrunk, in the browser's big store, so its red picture chips still show them big on hover. */
+  const dropRef = React.useRef<LinePic[]>([]);
+  const sentText = (to: NoteTo | null | undefined = coordTo) => {
+    const notes = keepSentNotes(textRef.current, to ?? undefined);
+    const pics = dropRef.current;
+    setText("");
+    const want = notes.flatMap((n) => tokensIn(n.text).flatMap((t) => { const p = t.kind === "pic" ? pics.find((x) => x.tag === t.tag) : undefined; return p ? [{ key: picKey(n.id, t.kind === "pic" ? t.tag : 0), p }] : []; }));
+    if (want.length) void Promise.all(want.map(async (w) => [w.key, await thumbOf(w.p, 640)] as const)).then((got) => keepNotePics(Object.fromEntries(got.filter(([, v]) => !!v))));
+  };
   /* 📝 NOTES: each line wears its letter's colour, the letters running on after the marks and model notes above it. */
   const stackBase = useStackBase();
   const ink = useInk();
@@ -392,6 +402,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
      dropped or picked joins the prompt being written, on the line being typed (the caret's line). Nothing folds or
      parks on its own; only Park parks. Each picture keeps its line as lines are added or taken out above it. */
   const [drop, setDrop] = useDraft<LinePic[]>(`${LINE_DRAFT}:pics`, []);
+  dropRef.current = drop;
   const caretRef = React.useRef(0); caretRef.current = caretLine;
   /* ✏ MARKPROMPT (J, 29 Nov: "insert it relevantly directly in between the text like I would want it here"): a picture
      pasted or dropped on the words goes in at the caret as `[pic N]`, drawn as the picture; the words stay around it. */
@@ -677,6 +688,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     putTokens(insertAt(textRef.current, caret, tok));
   };
   /* The lines J is not typing, for the stack above; a press on one brings it back into the line. */
+  const draftPic = (tag: number) => { const p = drop.find((x) => x.tag === tag); return p ? picSrc(p) : undefined; };
   const stackLines: TypedLine[] = lineColoured.flatMap((l, row) => (l.n && row !== caretLine ? [{ row, n: l.n, text: l.text }] : []));
   const pickRow = (row: number) => { const el = typing.current; if (!el) return; const at = el.value.split("\n").slice(0, row + 1).join("\n").length; el.focus(); el.setSelectionRange(at, at); setCaretLine(row); };
   const curN = lineColoured.slice(0, caretLine).filter((l) => l.n).length + 1;
@@ -704,9 +716,6 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         <span data-void-type="" data-terminal-row={bare ? "" : undefined} style={{ position: "relative", display: "flex", alignItems: bare ? "flex-end" : "flex-start", gap: bare ? 4 : 6, ...(bare ? { minHeight: lineH } : {}) }}>
           {bare ? lineStart : null}
           {bare ? <NanoBox count={iterN} on={hasNano} onToggle={toggleNano} tone={colour.outer} /> : null}
-          {/* 📝 NOTES ("the coordinator should remember which prompt im on A-z"): the line's own letter, in its colour. */}
-          {bare && sentTo ? <AnsweredRing done={answered} of={sentTo} tone={colour.outer} /> : null}
-          {bare ? <span data-void-letter={letterOf(stackBase.lines + curN - 1)} aria-hidden title={`You are writing note ${letterOf(stackBase.lines + curN - 1)}`} style={{ flex: "none", alignSelf: "center", minWidth: 12, textAlign: "right", font: `900 14px/1 ${mono}`, color: curInk }}>{letterOf(stackBase.lines + curN - 1)}</span> : null}
           {bare ? null : <OrbColumn text={text} />}
           {/* 🔤 CHATTEXT Part 2, P2.4 (J, 27 Nov: "change the font color for each line prompt and cycle some good colors"):
               each line in its own colour, the same colour its note keeps once sent; the words show from a coloured copy
@@ -717,7 +726,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           <div ref={tint} aria-hidden data-void-line-colours={lineColoured.length}
             style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", paddingRight: (bare ? 6 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff" }}>
             {lineColoured.map((l, i) => bare
-              ? <div key={i} data-void-row={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} tone={colour.outer} />{"\u200b"}</div>
+              ? <div key={i} data-void-row={i} data-void-typed-line={l.n || undefined} data-void-row-off={i !== caretLine && lineColoured.length > 1 ? "" : undefined} style={{ color: l.colour, visibility: i !== caretLine && lineColoured.length > 1 ? "hidden" : undefined }}><InlineParts line={l.text} pics={drop} tone={colour.outer} />{"\u200b"}</div>
               : <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} tone={colour.outer} />{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{bare ? null : "\u200b"}
           </div>
           <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={toChat ? `Say something to ${chatCode}` : question ? `Answer, or say something to ${who}` : `Say something to ${who}`} data-void-to={toChat ? toChat.chat.id : undefined}
@@ -753,7 +762,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               {boxRows.map((row, i) => {
                 const on = boxPics.filter((x) => x.line === i);
                 return (
-                  <div key={i} data-void-box-line={i} style={{ position: "relative" }}>
+                  <div key={i} data-void-box-line={i} style={{ position: "relative", visibility: bare && i !== caretLine && boxRows.length > 1 ? "hidden" : undefined }}>
                     {row || "\u200b"}
                     {on.length ? (
                       <span data-void-line-pics={i} style={{ position: "absolute", top: 0, right: -gutter, width: gutter, display: "flex", justifyContent: "flex-end", gap: 3, paddingRight: 3, boxSizing: "border-box" }}>
@@ -773,6 +782,15 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {/* ✉ MSGBOX Part 3, P3.2 (J, 28 Nov: "the iterations button which Id prefer stayed to the right of the prompt
               since its unnecessarily on top of it … a button that has a sphere cone and cube icon the three in one"): at
               the line's right; the glyph is a placeholder until 🔵 ICONS draws the real one. */}
+          {/* 📝 NOTES ("the coordinator should remember which prompt im on"): the line's own name, in its colour. 📝 NOTES4 (J,
+              11 Dec 07:39: "move the details of the prompt such as the 0/2 and C to the right side instead of it being in
+              between and forcing a strip of text to type into"): the answered ring and the name sit right of the box. */}
+          {bare ? (
+            <span data-void-line-details="" style={{ flex: "none", alignSelf: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+              <span data-void-letter={letterOf(stackBase.lines + curN - 1)} aria-hidden title={`You are writing note ${letterOf(stackBase.lines + curN - 1)}`} style={{ font: `900 11.5px/1 ${mono}`, color: curInk, whiteSpace: "nowrap" }}>{letterOf(stackBase.lines + curN - 1)}</span>
+              {sentTo ? <AnsweredRing done={answered} of={sentTo} tone={colour.outer} /> : null}
+            </span>
+          ) : null}
           {bare ? null : <IterKey iter={iter} tone={colour.outer} />}
           {bare ? <LineKeys.Provider value={gridKeys}>{lineEnd}</LineKeys.Provider> : null}
         </span>
@@ -836,7 +854,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {toChat ? <QuestionAttached about={toChat.about} chat={toChat.chat} /> : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         {/* 📝 NOTES: docked, one stack of A-Z prompts (marks, model notes and the lines not being typed) above the line. */}
-        {bare ? <NoteStack tone={colour.outer} floating={!open} lines={stackLines} onPick={pickRow} revealAt={revealAt} lastAt={lastAt} /> : <NotePrompt tone={colour.outer} />}
+        {bare ? <NoteStack tone={colour.outer} floating={!open} lines={stackLines} onPick={pickRow} revealAt={revealAt} lastAt={lastAt} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
         {/* 📍 MARKTIME: marks on a moving model are pins on its timeline now; only a still model's marks are lines here. */}
         {bare ? null : <ModelLines stillOnly />}
