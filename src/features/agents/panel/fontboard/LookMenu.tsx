@@ -16,6 +16,8 @@ import { FONT_LIST, stackOf, familyIn, type FontKind } from "./fontList";
 import { loadFamily } from "./loadFont";
 import { Spectrum } from "./Spectrum";
 import { PICK_GROUPS, REEL, reelIndex, reelStack, reelStep, J_PICKS } from "./picks";
+import { NotesGround } from "../../coordpanel/NotesGround";
+import { elementAt, partToPrompt } from "@/features/studio/interface/pick/toPrompt";
 
 const W = 292;
 /** A chat whose name was right-clicked: its icon can change here. */
@@ -120,6 +122,14 @@ export function LookMenu({ name, pointer, part, chat = null, onClose }: { name: 
         <button type="button" data-huefont-close="" aria-label="Close" onClick={onClose} style={{ fontSize: 13, color: "#e6f7ff", padding: "0 4px" }}>✕</button>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 9, padding: "9px 11px 11px" }}>
+        {/* 📝 NOTES4 (J, 11 Dec 08:39: "right click import interfaces as chips … right click thumbs up or down designs and
+            prompt the issue"): this part into the prompt line as a chip, or with a thumb before it. */}
+        <div data-notes4-to-prompt="" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          {([["", "⌖ Into the prompt"], ["up", "👍"], ["down", "👎"]] as const).map(([v, label]) => (
+            <button key={v || "chip"} type="button" data-notes4-ui-chip={v || "chip"} title={v === "up" ? "Into the prompt with a thumbs up" : v === "down" ? "Into the prompt with a thumbs down: type what is wrong after it" : "This part, named, as a chip in the C-Panel's line"}
+              onClick={() => { const el = elementAt(pointer.x, pointer.y); onClose(); void partToPrompt(el, v || undefined); }} style={chip(false)}>{label}</button>
+          ))}
+        </div>
         {/* The reel: the face before, the one worn, the face after; scroll to turn it. */}
         <div ref={reel} data-panelfont-reel={now?.name ?? ""} title="Scroll to go through the fonts" style={{ borderRadius: 10, background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.14)", padding: "4px 6px", cursor: "ns-resize", userSelect: "none" }}>
           <button type="button" data-panelfont-step="-1" onClick={() => step(-1)} style={{ display: "block", width: "100%", textAlign: "center", fontSize: 13, lineHeight: "20px", fontFamily: reelStack(prev), color: "rgba(255,255,255,.45)", whiteSpace: "nowrap", overflow: "hidden" }}>{prev.name}</button>
@@ -162,6 +172,8 @@ export function LookMenu({ name, pointer, part, chat = null, onClose }: { name: 
             </div>
           </>
         ) : null}
+        {/* 📝 NOTES4: the notes' own ground is theirs to change here too. */}
+        {name === "notes" ? <NotesGround accent={BLUE_FACE} /> : null}
         {chat ? <EmojiRow chat={chat} /> : null}
         <AskRow name={name} chat={chat} />
         <button type="button" data-part-look-reset="" onClick={() => setPartLook(name, null)} style={{ alignSelf: "flex-start", fontSize: 11, color: "#ffb3b3", border: "1px solid rgba(255,179,179,.5)", borderRadius: 6, padding: "1px 8px" }}>Back to its own look</button>
