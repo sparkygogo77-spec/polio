@@ -1,0 +1,36 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T06:00:00Z",
+  "added": [
+    {
+      "words": "📝 Your notes no longer lie over the chat panels: the panels slide up out of view, a little ahead of the words, and come back when the notes go",
+      "explain": "With the send screen shut, the notes take their own room above the line.",
+      "where": "[data-note-stack]",
+      "in": "C-Panel → above the terminal line"
+    },
+    {
+      "words": "⚙ on the notes box: its ground colour and how solid it is, the words' size, and how far ahead the panels move",
+      "explain": "Kept in this browser; reset puts it back.",
+      "where": "[data-note-box-open]",
+      "in": "C-Panel → the notes box, top right"
+    },
+    {
+      "words": "Each sent note wears the tag of the chat it went to, ticked once that chat has written back; the line shows answered x/y",
+      "explain": "The ring at the line's left fills as your prompts are answered.",
+      "where": "[data-void-answered]",
+      "in": "C-Panel → the terminal line's left"
+    },
+    {
+      "words": "The Helper dropping no longer empties the line: what you were writing stays",
+      "explain": "The line's draft no longer waits for a coordinator to be there.",
+      "where": "[data-terminal-line]",
+      "in": "C-Panel → the terminal line"
+    },
+    {
+      "words": "The line's keys stop at their stage 2 size",
+      "explain": "They keep that one size however much you write.",
+      "where": "[data-line-grid]",
+      "in": "C-Panel → the keys at the line's right"
+    }
+  ]
+}

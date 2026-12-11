@@ -49,8 +49,9 @@ export const CELL_MAX = 40;
  * naturally this size atleast … in between the next stage actually i dont want it any bigger than these so in between
  * the two sizes"): the keys keep one size whatever the words do: between their two-line (22 px) and three-line (30 px)
  * sizes. They no longer grow with the line (♊ NEONFIX's fill).
+ * 📝 NOTES3 (J, 11 Dec 00:09: "the icons get way too big they should be like stage 2 and no further"): stage 2, 22 px.
  */
-export const KEY_SIZE = 26;
+export const KEY_SIZE = 22;
 /** One square's side in the line's grid: always KEY_SIZE (the arguments are kept for the callers). */
 export const fillSize = (_height: number, _rowHeight: number) => KEY_SIZE;
 

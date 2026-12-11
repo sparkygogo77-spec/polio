@@ -1,0 +1,43 @@
+/**
+ * 📝 NOTES3 (J, 11 Dec 2026: "let me customize the box"): how the box of notes above the C-Panel line looks, J's own
+ * pick, kept in this browser: its ground colour and how solid it is, the words' size, and how far ahead of the words
+ * the chat panels move up. Only zustand here, so the test reads it under Node.
+ */
+import { create } from "zustand";
+
+export interface NoteBox { ground: string; solid: number; size: number; lead: number }
+export const BOX_KEY = "polio.noteBox.v1";
+export const BOX_DEFAULT: NoteBox = { ground: "#000000", solid: 0, size: 12.5, lead: 18 };
+export const BOX_LIMITS = { solid: [0, 1], size: [10, 18], lead: [0, 60] } as const;
+
+const clamp = (v: unknown, [lo, hi]: readonly [number, number], d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+/** A kept box read back; anything that is not one falls back to the default, field by field. */
+export function boxOf(raw: unknown): NoteBox {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Partial<NoteBox>;
+  return {
+    ground: typeof v.ground === "string" && /^#[0-9a-f]{6}$/i.test(v.ground) ? v.ground.toLowerCase() : BOX_DEFAULT.ground,
+    solid: clamp(v.solid, BOX_LIMITS.solid, BOX_DEFAULT.solid),
+    size: clamp(v.size, BOX_LIMITS.size, BOX_DEFAULT.size),
+    lead: clamp(v.lead, BOX_LIMITS.lead, BOX_DEFAULT.lead),
+  };
+}
+/** The box's ground as a CSS colour: the colour at \`solid\` strength (0 is none). */
+export function groundOf(b: NoteBox): string {
+  if (b.solid <= 0) return "transparent";
+  const a = Math.round(b.solid * 255).toString(16).padStart(2, "0");
+  return `${b.ground}${a}`;
+}
+
+export const useNoteBox = create<{ box: NoteBox; loaded: boolean }>(() => ({ box: BOX_DEFAULT, loaded: false }));
+export function loadNoteBox() {
+  if (useNoteBox.getState().loaded || typeof localStorage === "undefined") return;
+  let box = BOX_DEFAULT;
+  try { box = boxOf(JSON.parse(localStorage.getItem(BOX_KEY) ?? "null")); } catch { /* the default */ }
+  useNoteBox.setState({ box, loaded: true });
+}
+export function setNoteBox(change: Partial<NoteBox> | null) {
+  loadNoteBox();
+  const box = change ? boxOf({ ...useNoteBox.getState().box, ...change }) : BOX_DEFAULT;
+  useNoteBox.setState({ box });
+  try { localStorage.setItem(BOX_KEY, JSON.stringify(box)); } catch { /* this visit only */ }
+}
