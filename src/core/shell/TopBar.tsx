@@ -24,7 +24,9 @@ export function TopBar() {
   const topTabs = useSettingValue<boolean>("appearance.topTabs");
   const router = useRouter();
   /* Only what belongs on this page: the open site's controls stay in the Builder. */
-  const items = registry.topBarItems.filter((i) => i.shows(pathname));
+  /* 🖼 PASTEPIC2: `/home` is the Builder with Home up (every reload lands there), so the Builder's own items (Mark up…)
+     belong on it too: without this, putting Home away after a reload left the board with no Mark up at all. */
+  const items = registry.topBarItems.filter((i) => i.shows(pathname === "/home" ? "/builder" : pathname));
   const tabs = registry.nav.filter((n) => n.placement !== "side");
   const ownSearch = !!resolveRoute(pathname)?.route.ownSearch;
   const dark = mode !== "light";

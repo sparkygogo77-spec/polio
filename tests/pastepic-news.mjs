@@ -11,7 +11,8 @@
  *   gone     a removed thing with nothing left: said plainly.
  * `nothing` is the failure: a press that leaves J where he was with no outline.
  *   1. no line ends in nothing;
- *   2. a line about Home ends with Home up; a line about the board ends with Home put away;
+ *   2. a line about Home ends with Home up (or on a page Home opened that lives outside it); a line about the board
+ *      ends with Home put away;
  *   3. most lines end at their own part (printed; the count is in the handover).
  *
  *   npx next dev --webpack -p 3312
@@ -81,7 +82,9 @@ try {
     console.log(`  ${r.how.padEnd(7)} ${l.key} ${l.words.slice(0, 60)}${r.how === "nothing" || r.how === "near" ? ` — ${l.in ?? "(no place named)"}` : ""}`);
     if (r.how === "nothing") nothing.push(`${l.key} (${r.says.slice(0, 60)})`);
     const homeLine = /^\s*home\b/i.test(l.in ?? "") || (l.open ?? []).includes("home");
-    if (l.kind === "added" && l.where && r.how !== "nothing" && homeLine && !r.home) homeBad.push(`${l.key}: Home not up`);
+    /* 🖼 PASTEPIC2: a page Home lists may live outside it (Home → a mod → Models opens the sandbox's model floor): Home put
+       away is right then, as long as the press ended on something in view. */
+    if (l.kind === "added" && l.where && r.how !== "nothing" && homeLine && !r.home && !r.spot && !r.near) homeBad.push(`${l.key}: Home not up`);
     if (l.kind === "added" && r.how === "real" && !homeLine && r.home && r.veiled) homeBad.push(`${l.key}: Home still up over its part`);
   }
   const total = lines.length;
