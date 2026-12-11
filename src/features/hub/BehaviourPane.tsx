@@ -23,7 +23,7 @@ import { SheetLines } from "@/features/creatures/SheetPane";
 import { PaneLayout, PanelIcons, useLayout, useOpenCount } from "./pane/PaneLayout";
 import { WideTool } from "./pane/WideTool";
 import { Advanced } from "./pane/Advanced";
-import { savedSize } from "@/features/creatures/sizes";
+import { savedSize, saveSetting } from "@/features/creatures/sizes";
 import { postPress } from "@/features/markup/MarkupLayer";
 import { withIterations, type Iterations } from "@/features/markup/store";
 import { IterPick } from "@/features/models/float/IterPick";
@@ -181,15 +181,15 @@ function Controls({ stage, world, listed, onHurt, url, name, hurtShown = true }:
     /* The size J last gave this model, in any sandbox. */
     const keep = url && world ? savedSize(url) : null;
     if (keep && st && Math.abs(st.sizeNow() - keep) > 1e-3) st.setSize(keep);
-    setSize(st?.sizeNow?.() ?? 1); setPace(st?.paceNow?.() ?? 1);
+    setSize(st?.sizeNow?.() ?? 1); setPace(st?.paceNow?.() ?? 1); if (st && st.glowNow() !== null) setGlow(st.glowNow() ?? 1);
   }, [st, url, world]);
   return (
     <div data-pane-controls="" className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
       <SizeSlider attr="size" value={size} apply={(v) => stage()?.setSize(v)} url={world ? url : undefined} name={name} />
       {/* 🗂 PANE3: pace (and glow) are rare: under Advanced */}
       <Advanced id="controls" note={st && st.glowNow() !== null ? "pace, glow" : "pace"}>
-        {st && st.glowNow() !== null ? <Slider label="Glow" attr="glow" min={0} max={3} step={0.05} value={glow} shown={`${glow.toFixed(2)}×`} set={(v) => { setGlow(v); stage()?.setGlow(v); }} /> : null}
-        <Slider label="Pace" attr="pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); stage()?.setPace(v); }} />
+        {st && st.glowNow() !== null ? <Slider label="Glow" attr="glow" min={0} max={3} step={0.05} value={glow} shown={`${glow.toFixed(2)}×`} set={(v) => { setGlow(v); stage()?.setGlow(v); if (url && world) saveSetting(url, "glow", v); }} /> : null}
+        <Slider label="Pace" attr="pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); stage()?.setPace(v); if (url && world) saveSetting(url, "pace", v); }} />
       </Advanced>
       {st && st.shatterState().blocks ? (
         /* 🎬 SIMONE part 4 (J: "the wall shatter should be instant on collision"): the model's loose blocks burst the moment it touches them. */

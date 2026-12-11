@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { GenWorld } from "../genWorld";
 import { PlaceWorld } from "../placeWorld";
 import { LOOK } from "../gameLook";
+import { savedSettings, savedSize } from "@/features/creatures/sizes";
 import type { PlaceFile } from "@/features/creatures/place";
 import { EFFECT, HeadLook, bodyRadius, footGap, mergeParts, ownBox, setPieces, shrunk } from "@/features/creatures/guest";
 import { wearJSpider } from "@/features/creatures/looks";
@@ -112,6 +113,14 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
   if (!this.life) {
     const first = this.world.clips.find((c) => /swim|walk|idle|roam|crawl/i.test(c.name)) ?? this.world.clips[0];
     if (first) this.playOnly(first.name);
+  }
+  /* 🌫 SANDREAL3 (J: "my size and all these settings should autosave for me"): the size, pace and glow J last gave
+     this model come back with it, pane open or not. */
+  if (this.src) {
+    const size = savedSize(this.src), kept = savedSettings(this.src);
+    if (size && Math.abs(this.sizeNow() - size) > 1e-3) this.setSize(size);
+    if (kept.pace !== undefined) this.setPace(kept.pace);
+    if (kept.glow !== undefined && this.glowNow() !== null) this.setGlow(kept.glow);
   }
   this.rideWorld();
   this.spawnFish(w.anchor[0], w.anchor[2]);

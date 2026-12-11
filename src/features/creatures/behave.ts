@@ -127,6 +127,20 @@ export const SHEETS: Sheet[] = [
   },
 ];
 
+/**
+ * 🌫 SANDREAL3 (J, 11 Dec: "my lantern models are acting like mobs lol"): a held thing, not an animal: his lanterns and
+ * rings, an item, a tool or a weapon (by its name or file). It has no mind: it stands where it is put and plays only what
+ * it is asked; no thought over it, no wandering, no following its kind, and the creatures do not take it for kin or prey.
+ */
+export const ITEM = /lantern|(^|[\s_/.-])(ring|item|tool|sword|weapon|shield|staff|wand)s?([\s_/.-]|$)/i;
+/** By the model's name and its file's own name only: never the folders (J's whole library sits in "LanternLive" and
+ *  the Helper's project is "lanterns"). */
+export function isItem(name: string, url = ""): boolean {
+  const path = (() => { try { return new URL(url, "http://x").searchParams.get("path") ?? url; } catch { return url; } })();
+  const file = decodeURIComponent(path.split(/[?#]/)[0] ?? "").split(/[\\/]/).pop() ?? "";
+  return ITEM.test(name) || ITEM.test(file);
+}
+
 /** The sheet for a model (by its name and file), or null: it lives by its plain needs. */
 export function sheetOf(name: string): Sheet | null {
   for (const s of SHEETS) if (s.match.test(name)) return s;
