@@ -1,0 +1,600 @@
+/**
+ * 🔫 GUN1911B (J, 11 Dec 2026: "id want a nice silver or standard clean looking metal looking 1911 that has 1st person
+ * full effects while shooting"): the 1911 in your hand in sandbox Play.
+ *
+ * - Drawn in its own first-person pass after the world (depth cleared, a fixed 70° hand view, its own studio light and
+ *   reflections so the silver reads as metal), with your blocky arm holding the grip. A wall in front never cuts it.
+ * - Left click: one shot per pull (a 1911 is semi-automatic). The take's own clips play: the trigger, the hammer snapping,
+ *   the slide cycling back and the case thrown out, the slide locking back on the last round. Right click held: aim down
+ *   the sights (the view closes in, the kick shrinks). R: reload (with a round chambered, or the empty reload that drops
+ *   the slide). T: look the gun over. Pulling on an empty gun clicks.
+ * - Each shot: the take's shot sound, a muzzle flash in the hand and a flash of light on the world around you, a puff of
+ *   smoke, the spent case flying out to the right and tinkling on the ground, the view kicking up and settling, a
+ *   tracer, and where the bullet lands: sparks, dust and a bullet hole on a block, or a hit on a creature (marker and
+ *   damage by distance from the card's falloff).
+ * - On screen: a crosshair that opens with spread, the rounds (chamber + magazine / reserve), hit markers.
+ * The numbers live in gunRules.ts (import-free, tested as it is).
+ */
+import * as THREE from "three";
+import { armRest, GameArm } from "@/features/playtest/arm";
+import { GUN_1911, GUN_TAKES, GunState, Recoil, damageAt, spreadDeg, type GunAct } from "./gunRules.ts";
+
+const D = THREE.MathUtils.degToRad;
+/** The hand view's width (the game draws the hand at 70° whatever the FOV setting is). */
+const HAND_FOV = 70;
+/** The model is real size (0.216 blocks long); in the hand it is drawn this much bigger, as the game draws held items. */
+const VIEW_SCALE = 2.6;
+/** Points on the model (glTF axes: +x muzzle, +y up, -z its left side), metres. */
+const GRIP = new THREE.Vector3(0.0236, 0.052, 0);
+const REAR_SIGHT = new THREE.Vector3(0.010, 0.133, 0);
+const MUZZLE = new THREE.Vector3(0.199, 0.114, 0);
+const PORT = new THREE.Vector3(0.083, 0.12, 0.012);
+/** Where the rear sight sits in the hand view: from the hip, and aiming down the sights. */
+const HIP = { at: new THREE.Vector3(0.27, -0.16, -0.78), yaw: 5.5, roll: 0 };
+const ADS = { at: new THREE.Vector3(0, -0.012 * VIEW_SCALE, -0.8), yaw: 0, roll: 0 };
+const ACT_CLIP: Record<Exclude<GunAct, null>, string> = { fire: "g_fire", fire_last: "g_fire_last", dry: "g_dry", reload: "g_reload", reload_empty: "g_reload_empty", inspect: "g_inspect" };
+const SOUNDS = ["shot", "dry_click", "case_eject", "mag_release", "mag_out", "mag_in", "slide_release", "slide_home", "slide_lock"];
+
+export type GunTarget = { id: string; root: THREE.Object3D; hurt: (dir: [number, number]) => void };
+export type GunCtx = {
+  dt: number;
+  camera: THREE.PerspectiveCamera;
+  scene: THREE.Scene;
+  worldRoot: THREE.Object3D | null;
+  extraRoots: THREE.Object3D[];
+  heightAt: (x: number, z: number) => number;
+  creatures: () => GunTarget[];
+  /** The hand's sway and bob (radians, blocks), as the arm gets them. */
+  sway: [number, number];
+  bob: { x: number; y: number };
+  moving: boolean;
+};
+
+type Fx = { obj: THREE.Object3D; t: number; life: number; vel?: THREE.Vector3; spin?: THREE.Vector3; grow?: number; fade?: boolean; bounced?: number; kind: string };
+
+function canvasTex(size: number, draw: (g: CanvasRenderingContext2D, s: number) => void, nearest = false) {
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  draw(c.getContext("2d")!, size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (nearest) { t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; }
+  return t;
+}
+
+/** The muzzle flash: a blocky star, white-hot in the middle (pixel art, as the models are). */
+function flashTexture() {
+  return canvasTex(16, (g, s) => {
+    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+      const dx = x - 7.5, dy = y - 7.5, r = Math.hypot(dx, dy), arm = Math.min(Math.abs(dx), Math.abs(dy));
+      const v = Math.max(0, 1 - r / 3.2) + (arm < 1.1 ? Math.max(0, 1 - r / 8) : 0) + (Math.abs(Math.abs(dx) - Math.abs(dy)) < 1 ? Math.max(0, 0.6 - r / 9) : 0);
+      if (v <= 0.05) continue;
+      const k = Math.min(1, v);
+      g.fillStyle = `rgba(255,${Math.round(150 + 105 * k)},${Math.round(60 + 170 * k * k)},${k})`;
+      g.fillRect(x, y, 1, 1);
+    }
+  }, true);
+}
+function dotTexture(rgb: string) {
+  return canvasTex(8, (g) => { g.fillStyle = rgb; g.fillRect(2, 2, 4, 4); g.globalAlpha = 0.5; g.fillRect(1, 3, 6, 2); g.fillRect(3, 1, 2, 6); }, true);
+}
+function puffTexture() {
+  return canvasTex(16, (g, s) => {
+    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+      const r = Math.hypot(x - 7.5, y - 7.5) / 7.5;
+      if (r > 1) continue;
+      const n = 0.75 + 0.25 * Math.sin(x * 2.3 + y * 1.7);
+      g.fillStyle = `rgba(255,255,255,${((1 - r) * n).toFixed(3)})`;
+      g.fillRect(x, y, 1, 1);
+    }
+  }, true);
+}
+function holeTexture() {
+  return canvasTex(8, (g) => {
+    g.fillStyle = "rgba(40,36,32,.55)"; g.fillRect(1, 1, 6, 6);
+    g.fillStyle = "rgba(10,9,8,.95)"; g.fillRect(2, 2, 4, 4);
+    g.fillStyle = "rgba(0,0,0,1)"; g.fillRect(3, 3, 2, 2);
+  }, true);
+}
+
+/** The gun's sounds (the take's set), played through one AudioContext made on the first pull. */
+class GunAudio {
+  private ctx: AudioContext | null = null;
+  private sets = new Map<string, Map<string, AudioBuffer>>();
+  private loading = new Set<string>();
+  played: string[] = [];
+  private ensure() {
+    if (this.ctx || typeof window === "undefined") return this.ctx;
+    const AC = (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext);
+    if (!AC) return null;
+    try { this.ctx = new AC(); } catch { this.ctx = null; }
+    return this.ctx;
+  }
+  load(set: string) {
+    const ctx = this.ensure();
+    if (!ctx || this.sets.has(set) || this.loading.has(set)) return;
+    this.loading.add(set);
+    const m = new Map<string, AudioBuffer>();
+    void Promise.all(SOUNDS.map((n) => fetch(`/sounds/gun1911b/${set}/${n}.wav`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => ctx.decodeAudioData(b)).then((buf) => { m.set(n, buf); }).catch(() => {}))).then(() => { this.sets.set(set, m); this.loading.delete(set); });
+  }
+  play(set: string, name: string, gain = 1, rate = 1) {
+    this.played.push(name);
+    if (this.played.length > 30) this.played.shift();
+    const ctx = this.ensure();
+    if (!ctx) return;
+    if (ctx.state === "suspended") void ctx.resume();
+    this.load(set);
+    const buf = this.sets.get(set)?.get(name);
+    if (!buf) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g).connect(ctx.destination);
+    src.start();
+  }
+  dispose() { void this.ctx?.close().catch(() => {}); this.ctx = null; }
+}
+
+export class GunPlay {
+  readonly state = new GunState(GUN_1911);
+  readonly recoil = new Recoil();
+  /** The take in hand (A..F). */
+  take = "";
+  /** 0 from the hip, 1 aiming down the sights. */
+  aim = 0;
+  private aimWant = false;
+  private trigger = false;
+  hits: { id: string; dist: number; damage: number; at: number }[] = [];
+  impacts = 0;
+  private quick = 0;
+  private lastStart = -1;
+  /* the hand pass */
+  private handScene = new THREE.Scene();
+  private handCam = new THREE.PerspectiveCamera(HAND_FOV, 1, 0.01, 20);
+  private view = new THREE.Group();
+  private holder = new THREE.Group();
+  private arm = new GameArm(false);
+  private fistAt = new THREE.Vector3(-1 / 16, 9 / 16, 0).applyMatrix4(armRest());
+  private model: THREE.Object3D | null = null;
+  private mixer: THREE.AnimationMixer | null = null;
+  private actions = new Map<string, THREE.AnimationAction>();
+  private playing = "";
+  private cache = new Map<string, Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] }>>();
+  private flash: THREE.Group;
+  private flashLight = new THREE.PointLight(0xffc070, 0, 3, 2);
+  private envFor: THREE.WebGLRenderer | null = null;
+  /* the world's side */
+  private fx = new THREE.Group();
+  private worldLight = new THREE.PointLight(0xffb560, 0, 14, 2);
+  private live: Fx[] = [];
+  private holes: THREE.Mesh[] = [];
+  private tex = { spark: dotTexture("#ffd27a"), blood: dotTexture("#c0392b"), puff: puffTexture(), hole: holeTexture(), flash: flashTexture() };
+  private caseGeo = new THREE.BoxGeometry(0.03, 0.03, 0.065);
+  private caseMat = new THREE.MeshStandardMaterial({ color: 0xd1a54a, metalness: 0.85, roughness: 0.32 });
+  private holeGeo = new THREE.PlaneGeometry(0.07, 0.07);
+  private holeMat: THREE.MeshBasicMaterial;
+  readonly audio = new GunAudio();
+  private hud: HTMLDivElement | null = null;
+  private hudHost: HTMLElement | null = null;
+  private flashUntil = 0;
+  /** The flash shows on at least this many drawn frames (a slow page still sees it). */
+  private flashFrames = 0;
+  private hitUntil = 0;
+  private clock = 0;
+  shown = false;
+  private last: GunCtx | null = null;
+  onChange: (() => void) | null = null;
+
+  constructor() {
+    this.handScene.name = "gun_hand_pass";
+    this.handScene.add(this.view);
+    this.view.add(this.holder);
+    this.view.add(this.arm.group);
+    this.handScene.add(new THREE.HemisphereLight(0xdfe8ff, 0x403a34, 1.1));
+    const key = new THREE.DirectionalLight(0xffffff, 1.6);
+    key.position.set(-0.6, 1, 0.4);
+    this.handScene.add(key);
+    const rim = new THREE.DirectionalLight(0xbfd4ff, 0.7);
+    rim.position.set(1, 0.3, -1);
+    this.handScene.add(rim);
+    this.handScene.add(this.handCam);
+    /* the flash: two crossed planes and one facing you, at the muzzle, in the gun's own space (so it kicks with it) */
+    this.flash = new THREE.Group();
+    const fm = new THREE.MeshBasicMaterial({ map: this.tex.flash, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const long = new THREE.PlaneGeometry(0.16, 0.07);
+    const a = new THREE.Mesh(long, fm); a.position.x = 0.07;
+    const b = new THREE.Mesh(long, fm); b.position.x = 0.07; b.rotation.x = Math.PI / 2;
+    const c = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.09), fm); c.rotation.y = Math.PI / 2;
+    this.flash.add(a, b, c);
+    this.flash.visible = false;
+    this.flash.position.copy(MUZZLE);
+    this.flash.add(this.flashLight);
+    this.holder.add(this.flash);
+    this.fx.name = "gun_world_fx";
+    this.fx.add(this.worldLight);
+    this.holeMat = new THREE.MeshBasicMaterial({ map: this.tex.hole, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  }
+
+  /** Take take `t` in hand (A..F): its model and its sounds. Full rounds again. */
+  setTake(t: string, url: string) {
+    if (t === this.take && this.model) return;
+    this.take = t;
+    this.state.refill();
+    this.audio.load(this.soundSet());
+    let p = this.cache.get(url);
+    if (!p) {
+      p = import("three/examples/jsm/loaders/GLTFLoader.js").then(({ GLTFLoader }) => new GLTFLoader().loadAsync(url)).then((g) => ({ scene: g.scene, clips: g.animations }));
+      this.cache.set(url, p);
+    }
+    void p.then(({ scene, clips }) => {
+      if (this.take !== t) return;
+      if (this.model) this.holder.remove(this.model);
+      this.mixer?.stopAllAction();
+      this.model = scene;
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.frustumCulled = false;
+        const mats = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[];
+        for (const mt of mats) { mt.envMapIntensity = 1.15; mt.needsUpdate = true; }
+      });
+      this.holder.add(scene);
+      this.mixer = new THREE.AnimationMixer(scene);
+      this.actions.clear();
+      for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
+      this.playing = "";
+      this.onChange?.();
+    }).catch(() => { /* the model is missing: the hand shows alone */ });
+  }
+  soundSet() { return GUN_TAKES.find((g) => g.take === this.take)?.sounds ?? "D"; }
+
+  /** Left button. A press is a pull. */
+  pull(down: boolean, ctx: GunCtx | null) {
+    this.trigger = down;
+    if (!down || !ctx) return;
+    const r = this.state.pull();
+    if (r === "wait") return;
+    if (r === "dry") return;   /* the dry clip plays its click */
+    this.shoot(ctx, r === "last");
+  }
+  /** Right button held: aim down the sights. */
+  aimDown(on: boolean) { this.aimWant = on; }
+  reload() { const ok = this.state.reload(); if (ok) this.aimWant = false; return ok; }
+  inspect() { return !this.aimWant && this.state.inspect(); }
+  /** The world view's narrowing while aiming (a multiplier on the FOV). */
+  zoom() { return 1 - 0.2 * this.aim; }
+
+  private shoot(ctx: GunCtx, last: boolean) {
+    const set = this.soundSet();
+    this.audio.play(set, "shot", 0.9, 0.97 + Math.random() * 0.06);
+    this.recoil.kick(this.aim);
+    this.quick = Math.min(6, this.quick + 1);
+    this.flashUntil = this.clock + 0.05;
+    this.flashFrames = 2;
+    this.flash.rotation.x = Math.random() * Math.PI;
+    this.flash.scale.setScalar(0.85 + Math.random() * 0.4);
+    /* where the muzzle and the port are in the world (the hand pass is its own view: go through the screen) */
+    this.holder.updateMatrixWorld(true);
+    const muzzle = this.toWorld(MUZZLE, ctx.camera, 0.9), port = this.toWorld(PORT, ctx.camera, 0.55);
+    this.worldLight.position.copy(muzzle);
+    /* the bullet: from the eye along the look, strayed by the spread */
+    const cam = ctx.camera;
+    cam.updateMatrixWorld();
+    const eye = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+    const dir = new THREE.Vector3(0, 0, -1).transformDirection(cam.matrixWorld);
+    const sp = D(spreadDeg(this.aim, ctx.moving, this.quick - 1));
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * sp;
+    const right = new THREE.Vector3(1, 0, 0).transformDirection(cam.matrixWorld), up = new THREE.Vector3(0, 1, 0).transformDirection(cam.matrixWorld);
+    dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
+    const hit = this.cast(eye, dir, ctx);
+    const end = hit ? hit.point : eye.clone().addScaledVector(dir, 80);
+    this.tracer(muzzle, end);
+    this.smoke(muzzle, dir);
+    this.casing(port, cam);
+    if (hit?.creature) {
+      const n = Math.hypot(dir.x, dir.z) || 1;
+      hit.creature.hurt([dir.x / n, dir.z / n]);
+      const dmg = damageAt(hit.dist, this.state.w);
+      this.hits.push({ id: hit.creature.id, dist: Math.round(hit.dist * 10) / 10, damage: dmg, at: performance.now() });
+      if (this.hits.length > 20) this.hits.shift();
+      this.hitUntil = this.clock + 0.15;
+      this.burst(hit.point, dir.clone().negate(), this.tex.blood, 7, 2.2);
+      this.popDamage(dmg);
+    } else if (hit) {
+      this.impacts++;
+      this.burst(hit.point, hit.normal, this.tex.spark, 9, 4.5);
+      this.dust(hit.point, hit.normal);
+      this.hole(hit.point, hit.normal);
+    }
+    this.onChange?.();
+  }
+
+  /** A point on the model, through the hand view's screen and out into the world, `dist` blocks from the eye. */
+  private toWorld(p: THREE.Vector3, cam: THREE.PerspectiveCamera, dist: number) {
+    const v = this.holder.localToWorld(p.clone());
+    v.project(this.handCam);
+    const w = new THREE.Vector3(v.x, v.y, 0.5).unproject(cam);
+    const eye = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+    return eye.clone().add(w.sub(eye).normalize().multiplyScalar(dist));
+  }
+
+  private cast(eye: THREE.Vector3, dir: THREE.Vector3, ctx: GunCtx): { point: THREE.Vector3; normal: THREE.Vector3; dist: number; creature?: GunTarget } | null {
+    const ray = new THREE.Raycaster(eye, dir, 0.05, 150);
+    let best: { point: THREE.Vector3; normal: THREE.Vector3; dist: number; creature?: GunTarget } | null = null;
+    const roots = [ctx.worldRoot, ...ctx.extraRoots].filter((r): r is THREE.Object3D => !!r && r.visible);
+    for (const root of roots) {
+      const h = ray.intersectObject(root, true).find((x) => (x.object as THREE.Mesh).isMesh && x.object.visible);
+      if (h && (!best || h.distance < best.dist)) {
+        const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : dir.clone().negate();
+        best = { point: h.point.clone(), normal: n, dist: h.distance };
+      }
+    }
+    const box = new THREE.Box3(), at = new THREE.Vector3();
+    for (const c of ctx.creatures()) {
+      c.root.updateMatrixWorld(true);
+      box.setFromObject(c.root);
+      if (box.isEmpty()) continue;
+      const h = ray.ray.intersectBox(box, at);
+      if (!h) continue;
+      const d = h.distanceTo(eye);
+      if (d < (best?.dist ?? 150)) best = { point: h.clone(), normal: dir.clone().negate(), dist: d, creature: c };
+    }
+    return best;
+  }
+
+  private add(f: Fx) { this.fx.add(f.obj); this.live.push(f); if (this.live.length > 160) { const o = this.live.shift()!; o.obj.removeFromParent(); } }
+  private sprite(map: THREE.Texture, additive: boolean, color = 0xffffff, opacity = 1) {
+    return new THREE.Sprite(new THREE.SpriteMaterial({ map, color, transparent: true, opacity, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: true }));
+  }
+  private tracer(from: THREE.Vector3, to: THREE.Vector3) {
+    const g = new THREE.BufferGeometry().setFromPoints([from, to]);
+    const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffe2a0, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.add({ obj: l, t: 0, life: 0.05, kind: "tracer", fade: true });
+  }
+  private smoke(at: THREE.Vector3, dir: THREE.Vector3) {
+    for (let i = 0; i < 3; i++) {
+      const s = this.sprite(this.tex.puff, false, 0xcfcfcf, 0.32);
+      s.position.copy(at).addScaledVector(dir, 0.05 + i * 0.06);
+      s.scale.setScalar(0.08 + i * 0.03);
+      this.add({ obj: s, t: 0, life: 0.9 + i * 0.3, vel: dir.clone().multiplyScalar(0.6 - i * 0.15).add(new THREE.Vector3(0, 0.35, 0)), grow: 0.35, fade: true, kind: "smoke" });
+    }
+  }
+  private casing(at: THREE.Vector3, cam: THREE.PerspectiveCamera) {
+    const m = new THREE.Mesh(this.caseGeo, this.caseMat);
+    m.position.copy(at);
+    m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    const right = new THREE.Vector3(1, 0, 0).transformDirection(cam.matrixWorld), fwd = new THREE.Vector3(0, 0, -1).transformDirection(cam.matrixWorld);
+    const vel = right.multiplyScalar(2.2 + Math.random() * 0.8).add(new THREE.Vector3(0, 2.4 + Math.random() * 0.7, 0)).addScaledVector(fwd, -0.4 + Math.random() * 0.3);
+    this.add({ obj: m, t: 0, life: 6, vel, spin: new THREE.Vector3(14 * Math.random(), 20, 9 * Math.random()), kind: "case", bounced: 0 });
+  }
+  private burst(at: THREE.Vector3, normal: THREE.Vector3, map: THREE.Texture, n: number, speed: number) {
+    for (let i = 0; i < n; i++) {
+      const s = this.sprite(map, map === this.tex.spark);
+      s.position.copy(at).addScaledVector(normal, 0.02);
+      s.scale.setScalar(0.035 + Math.random() * 0.03);
+      const v = normal.clone().multiplyScalar(speed * (0.4 + Math.random() * 0.6)).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).multiplyScalar(speed * 0.8));
+      this.add({ obj: s, t: 0, life: 0.25 + Math.random() * 0.25, vel: v, fade: true, kind: "spark" });
+    }
+  }
+  private dust(at: THREE.Vector3, normal: THREE.Vector3) {
+    const s = this.sprite(this.tex.puff, false, 0xb9ab95, 0.55);
+    s.position.copy(at).addScaledVector(normal, 0.06);
+    s.scale.setScalar(0.12);
+    this.add({ obj: s, t: 0, life: 0.7, vel: normal.clone().multiplyScalar(0.5).add(new THREE.Vector3(0, 0.15, 0)), grow: 0.6, fade: true, kind: "dust" });
+  }
+  private hole(at: THREE.Vector3, normal: THREE.Vector3) {
+    const m = new THREE.Mesh(this.holeGeo, this.holeMat);
+    m.position.copy(at).addScaledVector(normal, 0.004);
+    m.lookAt(at.clone().add(normal));
+    m.rotateZ(Math.random() * Math.PI);
+    this.fx.add(m);
+    this.holes.push(m);
+    if (this.holes.length > 40) this.holes.shift()!.removeFromParent();
+  }
+
+  /** One drawn frame (after the eye is placed): clips, kick on the view, effects. True while something moves. */
+  frame(ctx: GunCtx): boolean {
+    const dt = Math.min(0.1, ctx.dt);
+    this.last = ctx;
+    this.clock += dt;
+    if (this.fx.parent !== ctx.scene) ctx.scene.add(this.fx);
+    this.quick = Math.max(0, this.quick - dt * 2.5);
+    /* rounds, clip sounds */
+    for (const s of this.state.step(dt)) this.audio.play(this.soundSet(), s, 0.7);
+    /* the clip on the model */
+    const want = this.state.act ? ACT_CLIP[this.state.act] : this.state.slideLocked ? "g_empty" : "g_idle";
+    const started = this.state.starts;
+    if (want !== this.playing || (this.state.act && started !== this.lastStart)) {
+      this.lastStart = started;
+      const next = this.actions.get(want);
+      if (next) {
+        for (const [, a] of this.actions) if (a !== next) a.stop();
+        next.reset();
+        const loop = want === "g_idle" || want === "g_empty";
+        next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+        next.clampWhenFinished = true;
+        next.play();
+        this.playing = want;
+      }
+    }
+    this.mixer?.update(dt);
+    /* aim */
+    const aimTo = this.aimWant && !this.state.busy() ? 1 : 0;
+    this.aim += (aimTo - this.aim) * (1 - Math.exp(-dt * 14));
+    if (Math.abs(this.aim - aimTo) < 1e-3) this.aim = aimTo;
+    /* the kick */
+    const kicking = this.recoil.step(dt);
+    const cam = ctx.camera;
+    cam.rotateX(D(this.recoil.pitch * 0.09));
+    cam.rotateY(D(this.recoil.yaw * 0.09));
+    /* the gun in the hand view */
+    const k = this.aim, e = k * k * (3 - 2 * k);
+    const at = HIP.at.clone().lerp(ADS.at, e);
+    const sway = 1 - 0.7 * e;
+    this.view.position.set(ctx.bob.x * sway, ctx.bob.y * sway, 0);
+    this.view.rotation.set(-ctx.sway[0] * sway, -ctx.sway[1] * sway, 0, "ZXY");
+    this.holder.scale.setScalar(VIEW_SCALE);
+    this.holder.rotation.set(0, Math.PI / 2 + D(HIP.yaw * (1 - e)), 0, "YXZ");
+    this.holder.rotateZ(D(this.recoil.pitch * 0.25 + this.recoil.up * 4));
+    this.holder.rotateX(D(this.recoil.roll * 0.05));
+    const rs = REAR_SIGHT.clone().multiplyScalar(VIEW_SCALE).applyQuaternion(this.holder.quaternion);
+    this.holder.position.copy(at).sub(rs).add(new THREE.Vector3(0, this.recoil.up * 0.03, this.recoil.back * 0.05));
+    /* the arm: its fist on the grip */
+    this.holder.updateMatrix();
+    const grip = GRIP.clone().applyMatrix4(this.holder.matrix);
+    this.arm.group.position.copy(grip).sub(this.fistAt).add(new THREE.Vector3(0.02, -0.03, 0.02));
+    this.arm.group.rotation.set(0, 0, 0);
+    /* flash */
+    this.flash.visible = this.clock < this.flashUntil || this.flashFrames > 0;
+    this.flashFrames = Math.max(0, this.flashFrames - 1);
+    this.flashLight.intensity = this.flash.visible ? 2.5 : 0;
+    this.worldLight.intensity = this.flash.visible || this.clock < this.flashUntil + 0.02 ? 5 : 0;
+    /* effects in the world */
+    const g = -9.8;
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      const f = this.live[i]!;
+      f.t += dt;
+      if (f.t >= f.life) { f.obj.removeFromParent(); this.live.splice(i, 1); continue; }
+      if (f.vel) {
+        if (f.kind === "case" || f.kind === "spark") f.vel.y += g * dt;
+        if (f.kind === "smoke" || f.kind === "dust") f.vel.multiplyScalar(Math.exp(-dt * 2.2));
+        f.obj.position.addScaledVector(f.vel, dt);
+      }
+      if (f.spin) { f.obj.rotation.x += f.spin.x * dt; f.obj.rotation.y += f.spin.y * dt; f.obj.rotation.z += f.spin.z * dt; }
+      if (f.kind === "case" && f.vel) {
+        const floor = ctx.heightAt(f.obj.position.x, f.obj.position.z) + 0.015;
+        if (f.obj.position.y < floor && f.vel.y < 0) {
+          f.obj.position.y = floor;
+          f.vel.y = -f.vel.y * 0.35; f.vel.x *= 0.55; f.vel.z *= 0.55;
+          if (f.spin) f.spin.multiplyScalar(0.5);
+          if ((f.bounced ?? 0) < 2 && Math.abs(f.vel.y) > 0.25) {
+            const d = f.obj.position.distanceTo(new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld));
+            this.audio.play(this.soundSet(), "case_eject", Math.max(0.05, 0.5 - d * 0.08), 1 + (f.bounced ?? 0) * 0.15);
+          }
+          f.bounced = (f.bounced ?? 0) + 1;
+          if (Math.abs(f.vel.y) < 0.1) { f.vel.y = 0; if (f.spin) f.spin.set(0, 0, 0); }
+        }
+      }
+      if (f.grow) f.obj.scale.multiplyScalar(1 + f.grow * dt * 2);
+      if (f.fade) {
+        const mm = (f.obj as THREE.Sprite).material as THREE.Material & { opacity: number };
+        if (mm) mm.opacity = Math.max(0, (mm.userData.o0 ??= mm.opacity) * (1 - f.t / f.life));
+      }
+    }
+    this.drawHud();
+    return kicking || this.live.some((f) => f.kind !== "case" || (f.vel?.lengthSq() ?? 0) > 0) || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.quick > 0 || this.trigger;
+  }
+
+  /** After the world: the hand pass (depth cleared), at 70°, with the studio light and reflections. */
+  overlay(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
+    if (!this.shown) return;
+    if (this.envFor !== renderer) {
+      this.envFor = renderer;
+      void import("three/examples/jsm/environments/RoomEnvironment.js").then(({ RoomEnvironment }) => {
+        const pm = new THREE.PMREMGenerator(renderer);
+        this.handScene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+        pm.dispose();
+        this.onChange?.();
+      }).catch(() => {});
+    }
+    this.hudHost = renderer.domElement.parentElement;
+    this.handCam.aspect = camera.aspect;
+    this.handCam.fov = HAND_FOV * (1 - 0.12 * this.aim);
+    this.handCam.updateProjectionMatrix();
+    const auto = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(this.handScene, this.handCam);
+    renderer.autoClear = auto;
+  }
+
+  show(on: boolean) {
+    this.shown = on;
+    this.fx.visible = on;
+    if (!on) { this.trigger = false; this.aimWant = false; this.aim = 0; }
+    if (this.hud) this.hud.style.display = on ? "" : "none";
+  }
+
+  private popDamage(n: number) {
+    if (!this.hud) return;
+    const d = document.createElement("div");
+    d.textContent = String(n);
+    d.setAttribute("data-gun-damage", "");
+    d.style.cssText = "position:absolute;left:calc(50% + 14px);top:calc(50% - 26px);font:700 15px Inter,system-ui,sans-serif;color:#ffe08a;text-shadow:0 1px 2px #000;transition:transform .6s ease-out,opacity .6s;pointer-events:none";
+    this.hud.appendChild(d);
+    requestAnimationFrame(() => { d.style.transform = "translate(10px,-22px)"; d.style.opacity = "0"; });
+    setTimeout(() => d.remove(), 700);
+  }
+
+  private drawHud() {
+    const host = this.hudHost;
+    if (!host || typeof document === "undefined") return;
+    if (!this.hud || this.hud.parentElement !== host) {
+      this.hud?.remove();
+      const h = document.createElement("div");
+      h.setAttribute("data-gun-hud", "");
+      h.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:3;font-family:Inter,system-ui,sans-serif";
+      h.innerHTML = `<div data-gun-cross style="position:absolute;left:50%;top:50%;width:0;height:0">${[0, 1, 2, 3].map((i) => `<i data-bar="${i}" style="position:absolute;background:#fff;box-shadow:0 0 1px #000;${i < 2 ? "width:2px;height:7px;left:-1px" : "width:7px;height:2px;top:-1px"}"></i>`).join("")}</div>`
+        + `<div data-gun-hit style="position:absolute;left:50%;top:50%;width:0;height:0;display:none">${[45, 135, 225, 315].map((r) => `<i style="position:absolute;left:-1px;top:-11px;width:2px;height:6px;background:#fff;transform-origin:1px 11px;transform:rotate(${r}deg)"></i>`).join("")}</div>`
+        + `<div data-gun-ammo style="position:absolute;right:18px;bottom:96px;text-align:right;color:#fff;text-shadow:0 1px 3px #000"></div>`;
+      host.appendChild(h);
+      this.hud = h;
+    }
+    const h = this.hud;
+    h.style.display = this.shown ? "" : "none";
+    const cross = h.querySelector<HTMLElement>("[data-gun-cross]");
+    if (cross) {
+      const gap = 5 + spreadDeg(this.aim, false, this.quick) * 9 + this.recoil.pitch * 0.12;
+      cross.style.opacity = String(Math.max(0, 1 - this.aim * 1.6));
+      const bars = cross.querySelectorAll<HTMLElement>("i");
+      bars.forEach((b, i) => {
+        if (i === 0) b.style.top = `${-gap - 7}px`;
+        if (i === 1) b.style.top = `${gap}px`;
+        if (i === 2) b.style.left = `${-gap - 7}px`;
+        if (i === 3) b.style.left = `${gap}px`;
+      });
+    }
+    const hit = h.querySelector<HTMLElement>("[data-gun-hit]");
+    if (hit) hit.style.display = this.clock < this.hitUntil ? "" : "none";
+    const ammo = h.querySelector<HTMLElement>("[data-gun-ammo]");
+    if (ammo) {
+      const s = this.state;
+      const txt = `${s.loaded}|${s.reserve}|${s.act ?? ""}`;
+      if (ammo.dataset.k !== txt) {
+        ammo.dataset.k = txt;
+        const low = s.loaded === 0;
+        ammo.innerHTML = `<div style="font:800 30px/1 ui-monospace,Consolas,monospace;color:${low ? "#ff8a7a" : "#fff"}">${s.loaded}<span style="font-size:17px;opacity:.75"> / ${s.reserve}</span></div>`
+          + `<div style="font-size:11px;font-weight:600;opacity:.85;margin-top:3px">${s.act === "reload" || s.act === "reload_empty" ? "reloading…" : low ? (s.reserve > 0 ? "empty · R to reload" : "empty · press 1 for a fresh gun") : "R reload · T inspect · right mouse aims"}</div>`;
+      }
+    }
+  }
+
+  /** Tests and the bar. */
+  info() {
+    const s = this.state;
+    return {
+      take: this.take, loaded: s.loaded, mag: s.mag, chambered: s.chambered, reserve: s.reserve, slideLocked: s.slideLocked, act: s.act, shots: s.shots,
+      aim: Math.round(this.aim * 1000) / 1000, clip: this.playing, modelLoaded: !!this.model, clips: [...this.actions.keys()],
+      kick: Math.round(this.recoil.pitch * 1000) / 1000, flash: this.flash.visible, light: this.worldLight.intensity,
+      fx: this.live.length, cases: this.live.filter((f) => f.kind === "case").length, holes: this.holes.length, impacts: this.impacts,
+      hits: this.hits.length, lastHit: this.hits[this.hits.length - 1] ?? null, sounds: this.audio.played.slice(-8),
+      /* each creature's box middle (for tests that aim at one) */
+      targets: (this.last?.creatures() ?? []).map((c) => { const b = new THREE.Box3().setFromObject(c.root), m = b.getCenter(new THREE.Vector3()); return { id: c.id, at: [m.x, m.y, m.z].map((v) => Math.round(v * 100) / 100) }; }),
+    };
+  }
+
+  dispose() {
+    for (const f of this.live) f.obj.removeFromParent();
+    this.live = [];
+    for (const h of this.holes) h.removeFromParent();
+    this.holes = [];
+    this.fx.removeFromParent();
+    this.hud?.remove();
+    this.hud = null;
+    this.arm.dispose();
+    this.audio.dispose();
+  }
+}
+

@@ -23,6 +23,9 @@ export function flyHooks(c: HookCtx) {
     playSlot: (id: string, i: number) => live.get(id)?.stage.playKit()?.slot(i) ?? null,
     playAttack: (id: string, down: boolean) => { const st = live.get(id)?.stage; st?.playKit()?.attack(down); st?.rest(false); return !!st; },
     playUse: (id: string) => { const st = live.get(id)?.stage, f = st?.flyer; return f ? st!.playKit()?.use({ x: f.player.x, feet: f.player.y - 1.62, z: f.player.z }) ?? false : false; },
+    /* 🔫 GUN1911B (tests/gun1911b-live.mjs): hold or let go of the right button with a gun in hand (aim down the sights), and the gun's keys. */
+    playAim: (id: string, on: boolean) => { const st = live.get(id)?.stage, k = st?.playKit(); if (!k) return false; if (on) { const f = st!.flyer; if (f) k.use({ x: f.player.x, feet: f.player.y - 1.62, z: f.player.z }); } else k.useUp(); st!.rest(false); return true; },
+    playKey: (id: string, code: string) => { const st = live.get(id)?.stage; const took = st?.playKit()?.key(code) ?? false; st?.rest(false); return took; },
     playLook: (id: string, yaw: number, pitch: number) => { const f = live.get(id)?.stage.flyer; if (!f) return false; f.player.yaw = yaw; f.player.pitch = pitch; live.get(id)?.stage.rest(false); return true; },
     playPlace: (id: string, x: number, y: number, z: number, yaw: number, pitch: number) => { const f = live.get(id)?.stage.flyer; if (!f) return false; f.player.place(x, y, z, yaw, pitch); live.get(id)?.stage.rest(false); return true; },
     playTurn: (id: string, dx: number, dy: number) => { const f = live.get(id)?.stage.flyer; if (!f) return false; f.player.look(dx, dy); live.get(id)?.stage.rest(false); return true; },
