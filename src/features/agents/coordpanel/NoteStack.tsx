@@ -34,6 +34,19 @@
  *   panels slide up by the notes' height and a lead (J's, in the box settings), and come back when the notes go.
  * - "let me customize the box": ⚙ on the box sets its ground colour and strength, the words' size and the lead (noteBox).
  * - "my tags are missing": each sent note wears the tag of the chat it went to, ✓ once that chat has written since.
+ *
+ * 📝 NOTES4 (J, 11 Dec 2026):
+ * - "N1 N2 N3 because abcd could be used for codes to @": notes are named N1, N2 … (noteLetters).
+ * - "a picture icon but colored red … the number on it is the picture"; "inline and shown and hoverable again and click to
+ *   remove": a picture in a note is a red numbered chip (PicChip); hover shows it big, a click takes it out of the note.
+ *   While a note types itself in, its chips come in whole (never as "[pic 12]").
+ * - "instead of the redundant C83 mark, show … the symbols for each type of doc or file imported … research, gemini,
+ *   iterations": each note shows the kinds it carries (KindIcons), a ✓ once its chat answered.
+ * - "make sure that the chat is a little more clear of the notes"; "it also pushes the chats while im typing in the bottom
+ *   prompt line": the chat panels move up until their bottom is a lead above the notes' top, measured, so a line that
+ *   grows as J types pushes them too.
+ * - "lets make the panel the notes sits on a littlebetter of a color or it should be right click customizable": a dark
+ *   ground by default (noteBox v2); its colour and strength are on the notes' right-click menu too (NotesGround).
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
@@ -48,7 +61,12 @@ import type { Mark3d } from "@/features/markup/model/session";
 import { partsOf } from "../panel/inlineTokens";
 import { usePartLook } from "../panel/partLook";
 import { TokenChip, isRefToken } from "../panel/mention/TokenChip";
-import { dropSentNote, loadSentNotes, typedCount, useSentNotes, isAnswered, TYPE_MS, type SentNote } from "./sentNotes";
+import { dropSentNote, dropNotePicture, loadSentNotes, typedCount, useSentNotes, isAnswered, onSentWrite, adoptBackup, TYPE_MS, type SentNote } from "./sentNotes";
+import { backupNotes, readBackup, loadNotePics, useNotePics, dropNotePic, picKey } from "./noteKeep";
+import { PicChip } from "./PicChip";
+import { cutAtChips, kindsOf } from "./noteChips";
+import { GeminiGlyph, CreateGlyph, ResearchGlyph } from "../panel/mention/TokenChip";
+import { ModelIcon, type ModelKind } from "../icons";
 import { loadNoteBox, setNoteBox, useNoteBox, groundOf, BOX_LIMITS } from "./noteBox";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -141,7 +159,7 @@ function Letter({ i, ink }: { i: number; ink: string }) {
   const l = letterOf(i);
   return (
     <label data-stack-letter={l} title={`Note ${l}: press to change ${l}'s colour (kept for every note ${l})`}
-      style={{ position: "relative", flex: "none", minWidth: 16, textAlign: "right", fontWeight: 900, fontSize: 14, lineHeight: 1, color: ink, cursor: "pointer" }}>
+      style={{ position: "relative", flex: "none", minWidth: 24, textAlign: "right", fontWeight: 900, fontSize: 12.5, lineHeight: 1, color: ink, cursor: "pointer", whiteSpace: "nowrap" }}>
       {l}
       <input type="color" data-stack-letter-colour={l} aria-label={`Colour of note ${l}`} value={ink} onChange={(e) => setNoteInk(i, e.target.value)} {...keepKeys}
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", padding: 0, border: 0 }} />
@@ -149,16 +167,42 @@ function Letter({ i, ink }: { i: number; ink: string }) {
   );
 }
 
-/** A typed line as the box shows it: its words, and its chips drawn as the box draws them. */
-function LineWords({ text, tone }: { text: string; tone: string }) {
+
+/**
+ * A typed line as the box shows it: its words, and its chips drawn as the box draws them. 📝 NOTES4: a picture is a red
+ * numbered chip (`picOf` gives its picture for the hover, `onPic` takes it out of the note).
+ */
+function LineWords({ text, tone, picOf, onPic }: { text: string; tone: string; picOf?: (tag: number) => string | undefined; onPic?: (tag: number) => void }) {
   return (
     <>
       {partsOf(text).map((p, k) => {
         if (p.kind === "text") return <React.Fragment key={k}>{p.text}</React.Fragment>;
         if (isRefToken(p)) return <TokenChip key={k} part={p} tone={tone} />;
-        return <span key={k} data-stack-chip={p.kind} style={{ padding: "0 4px", borderRadius: 4, fontSize: 10.5, fontWeight: 800, color: "#04121c", background: tone }}>{p.kind === "pic" ? `picture ${p.tag}` : `×${p.n}`}</span>;
+        if (p.kind === "pic") return <PicChip key={k} n={p.tag} src={picOf?.(p.tag)} onRemove={onPic ? () => onPic(p.tag) : undefined} />;
+        return <span key={k} data-stack-chip={p.kind} style={{ padding: "0 4px", borderRadius: 4, fontSize: 10.5, fontWeight: 800, color: "#04121c", background: tone }}>{`×${p.n}`}</span>;
       })}
     </>
+  );
+}
+
+function KindIcons({ text, ink }: { text: string; ink: string }) {
+  const kinds = kindsOf(text);
+  if (!kinds.length) return null;
+  return (
+    <span data-stack-kinds={kinds.join(" ")} style={{ display: "inline-flex", alignItems: "center", gap: 3, color: ink }}>
+      {kinds.map((k) => {
+        const [kind, a, b] = k.split(":");
+        const t = { model: `Runs on ${a} · ${b}`, files: "Files you dropped in", at: "Mentions (@)", research: "Research", gemini: `Gemini ${a}`, iterations: "Iterations", pic: "Pictures", nano: "Nano Banana", ui: "A part of the Builder" }[kind!] ?? kind;
+        return (
+          <span key={k} data-stack-kind={kind} title={t} style={{ display: "inline-flex", alignItems: "center", font: "900 11px/1 ui-monospace, Menlo, monospace" }}>
+            {kind === "model" ? <ModelIcon kind={a!.toLowerCase() as ModelKind} effort={b} size={12} />
+              : kind === "files" ? "📁" : kind === "at" ? "@" : kind === "research" ? <ResearchGlyph w={12} h={11} />
+              : kind === "gemini" ? (a === "create" ? <CreateGlyph w={11} h={11} /> : <GeminiGlyph w={11} h={11} />)
+              : kind === "iterations" ? "⟳" : kind === "pic" ? null : kind === "nano" ? "🍌" : kind === "ui" ? "⌖" : "•"}
+          </span>
+        );
+      })}
+    </span>
   );
 }
 
@@ -167,17 +211,28 @@ function LineWords({ text, tone }: { text: string; tone: string }) {
  * and back down when it goes). The stage clips them while they are up.
  */
 function useLiftPanels(host: HTMLElement | null, list: React.RefObject<HTMLOListElement | null> | null, lead: number) {
-  const [h, setH] = React.useState(0);
+  const [lift, setLift] = React.useState(0);
+  /* 📝 NOTES4: measured: the panels' bottom (as it would be unmoved) goes a lead above the notes' top, so the notes never
+     lie over a chat and a line that grows as J types pushes the chats up with it. */
   React.useLayoutEffect(() => {
     const el = list?.current;
-    if (!el || typeof ResizeObserver === "undefined") { setH(0); return; }
-    const read = () => setH(el.offsetHeight);
+    const body = host?.querySelector<HTMLElement>("[data-manager-column-body]");
+    if (!el || !host || !body || typeof ResizeObserver === "undefined") { setLift(0); return; }
+    const read = () => {
+      const moved = Number(body.dataset.notesLift || 0);
+      const bottom = Math.min(body.getBoundingClientRect().bottom + moved, host.getBoundingClientRect().bottom);
+      const want = Math.max(0, Math.round(bottom - el.getBoundingClientRect().top + lead));
+      setLift((v) => (Math.abs(v - want) < 2 ? v : want));
+    };
     read();
     const ro = new ResizeObserver(read);
-    ro.observe(el);
-    return () => ro.disconnect();
-  });
-  const lift = list && h ? Math.round(h + lead) : 0;
+    ro.observe(el); ro.observe(host);
+    const form = el.ownerDocument.querySelector<HTMLElement>("[data-docked-stage] [data-void-input]") ?? host.querySelector<HTMLElement>("[data-void-input]");
+    if (form) ro.observe(form);
+    window.addEventListener("resize", read);
+    document.addEventListener("input", read, true);
+    return () => { ro.disconnect(); window.removeEventListener("resize", read); document.removeEventListener("input", read, true); };
+  }, [host, list, lead]);
   React.useEffect(() => {
     const body = host?.querySelector<HTMLElement>("[data-manager-column-body]");
     if (!host || !body) return;
@@ -197,9 +252,9 @@ function useLiftPanels(host: HTMLElement | null, list: React.RefObject<HTMLOList
 
 const shown = (words: string, p: number) => (p >= 1 ? words : words.slice(0, Math.ceil(words.length * p)));
 /** Typing in on a press: what is typed so far, then the rest see-through, so every note keeps its place from the start. */
-const Held = ({ words, p }: { words: string; p: number }) => {
-  const k = shown(words, p).length;
-  return <>{words.slice(0, k)}<span data-stack-untyped="" style={{ color: "transparent", textShadow: "none" }}>{words.slice(k)}</span></>;
+const Held = ({ words, p, tone, picOf }: { words: string; p: number; tone: string; picOf?: (tag: number) => string | undefined }) => {
+  const k = cutAtChips(words, shown(words, p).length);
+  return <><LineWords text={words.slice(0, k)} tone={tone} picOf={picOf} /><span data-stack-untyped="" style={{ visibility: "hidden" }}><LineWords text={words.slice(k)} tone={tone} /></span></>;
 };
 
 /** ⚙'s row: the box's ground colour and strength, the words' size, the lead the chat panels move ahead by. */
@@ -223,7 +278,7 @@ function BoxSettings({ tone }: { tone: string }) {
   );
 }
 
-export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt }: { tone: string; floating: boolean; lines: TypedLine[]; onPick: (row: number) => void; revealAt: number; lastAt?: (id: string) => string }) {
+export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt, draftPic }: { tone: string; floating: boolean; lines: TypedLine[]; onPick: (row: number) => void; revealAt: number; lastAt?: (id: string) => string; draftPic?: (tag: number) => string | undefined }) {
   const edits = useKept((s) => s.edits);
   const sessions = useModelNotes();
   const base = useStackBase();
@@ -233,6 +288,14 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt }: {
   const typing = useSentNotes((s) => s.typing);
   const focused = useLineFocus();
   React.useEffect(() => loadNoteBox(), []);
+  /* 📝 NOTES4: the second copy of the notes and their pictures, in the browser's big store. */
+  React.useEffect(() => {
+    loadNotePics();
+    onSentWrite((list) => backupNotes(list));
+    void readBackup().then((b) => adoptBackup(b));
+    return () => onSentWrite(null);
+  }, []);
+  const notePics = useNotePics((s) => s.pics);
   const box = useNoteBox((s) => s.box);
   const [tuning, setTuning] = React.useState(false);
   const anchor = React.useRef<HTMLSpanElement>(null);
@@ -278,7 +341,7 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt }: {
     <ol ref={ol$} tabIndex={-1} data-part-look="notes"
       /* A press on a note's keys (×, a typed line) leaves the focus in the line, so the stack does not shut under it. */
       onMouseDown={(e) => { if (!(e.target as Element).closest("input")) e.preventDefault(); }}
-      data-note-stack={items.length} data-note-stack-fresh={fresh ? "" : undefined} data-note-stack-float={floating ? "" : undefined} data-note-stack-reveal={p < 1 ? "" : undefined} aria-label="Your notes, A to Z, above the line"
+      data-note-stack={items.length} data-note-stack-fresh={fresh ? "" : undefined} data-note-stack-float={floating ? "" : undefined} data-note-stack-reveal={p < 1 ? "" : undefined} aria-label="Your notes, N1, N2 …, above the line"
       style={{ listStyle: "none", margin: 0, display: "flex", flexDirection: "column", gap: 3, font, background: groundOf(box),
         ...(floating && float ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float.bottom, maxHeight: float.max, overflowY: "auto", padding: "6px 10px 6px 8px", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent` }
           : { maxHeight: 240, overflowY: "auto", padding: "4px 10px 4px 0" }) }}>
@@ -295,6 +358,8 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt }: {
         const typed = start === undefined ? -1 : typedCount(words.length, now - start);
         if (typed === 0) return null;
         const growing = typed > 0 && typed < words.length;
+        /* A note's picture: kept with the sent note, or still in the line's draft. */
+        const picOf = (tag: number) => (x.kind === "sent" ? notePics[picKey(x.note.id, tag)] : undefined) ?? draftPic?.(tag);
         return (
           <li key={x.kind === "mark" ? `m${x.e.id}` : x.kind === "model" ? `s${x.n}:${x.s.model?.name ?? ""}` : x.kind === "sent" ? `n${x.note.id}` : `l${x.row}`} data-stack-note={l} data-stack-kind={x.kind} data-stack-ink={c} data-stack-sent={x.kind === "sent" ? x.note.id : undefined} data-stack-growing={growing ? "" : undefined}
             style={{ display: "flex", alignItems: "baseline", gap: 7, minWidth: 0, color: c }}>
@@ -302,15 +367,15 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt }: {
             {x.kind === "model" ? <button type="button" data-stack-cube={x.n} aria-label={`Note ${l} on ${x.s.model?.name ?? "the model"}: show it`} onClick={() => x.s.select(x.n)} style={{ flex: "none", alignSelf: "center", display: "inline-flex", padding: 0, border: 0, background: "transparent" }}><ModelCube size={14} /></button> : null}
             {x.kind === "mark" ? <span aria-hidden title={markWord(x.e)} style={{ flex: "none", alignSelf: "center", width: 5, height: 5, borderRadius: 9, background: c, opacity: 0.7 }} /> : null}
             {growing ? (
-              <span data-stack-typing="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{words.slice(0, typed)}</span>
+              <span data-stack-typing="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><LineWords text={words.slice(0, cutAtChips(words, typed))} tone={tone} picOf={picOf} /></span>
             ) : p < 1 ? (
-              <span data-stack-typing="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Held words={words || ""} p={p} /></span>
+              <span data-stack-typing="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Held words={words || ""} p={p} tone={tone} picOf={picOf} /></span>
             ) : x.kind === "sent" ? (
-              <span data-stack-sent-words="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: c }}><LineWords text={x.note.text} tone={tone} /></span>
+              <span data-stack-sent-words="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: c }}><LineWords text={x.note.text} tone={tone} picOf={picOf} onPic={(tag) => { dropNotePicture(x.note.id, tag); dropNotePic(picKey(x.note.id, tag)); }} /></span>
             ) : x.kind === "line" ? (
               /* A typed line: a press takes it back into the line to change it (the line holds one prompt at a time). */
               <button type="button" data-stack-line={x.row} title="Press to change this line in the box" onClick={() => onPick(x.row)}
-                style={{ ...field, textAlign: "left", whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: c, cursor: "text" }}><LineWords text={x.text} tone={tone} /></button>
+                style={{ ...field, textAlign: "left", whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: c, cursor: "text" }}><LineWords text={x.text} tone={tone} picOf={picOf} /></button>
             ) : x.kind === "mark" ? (
               <input data-stack-input={l} {...noteShotField(x.e.id)} aria-label={`Note ${l}, on the ${markWord(x.e)}`} value={x.e.note} placeholder={`what to change here (${markWord(x.e)})`}
                 onChange={(ev) => { const v = ev.target.value; setEdits((all) => all.map((y) => (y.id === x.e.id ? { ...y, note: v } : y))); }}
@@ -321,10 +386,14 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt }: {
                 onFocus={() => x.s.current !== x.n && x.s.select(x.n)} onChange={(ev) => x.s.setWords(x.n, ev.target.value)} {...keepKeys}
                 style={{ ...field, color: c, caretColor: c }} />
             )}
-            {x.kind === "sent" && x.note.to ? (() => {
-              const done = !!lastAt && isAnswered(x.note, lastAt);
-              return <span data-stack-to={x.note.to.id} data-stack-answered={done ? "" : undefined} title={done ? `${x.note.to.label} has answered since` : `Sent to ${x.note.to.label}, not answered yet`}
-                style={{ flex: "none", alignSelf: "center", padding: "0 5px", borderRadius: 999, font: `800 9.5px/15px ${mono}`, whiteSpace: "nowrap", color: done ? "#06080f" : c, background: done ? c : "transparent", border: `1px solid ${c}88`, textShadow: "none" }}>{done ? "✓ " : ""}{x.note.to.label}</span>;
+            {x.kind === "sent" ? (() => {
+              const done = !!x.note.to && !!lastAt && isAnswered(x.note, lastAt);
+              const kinds = kindsOf(x.note.text).filter((k) => k !== "pic");
+              if (!kinds.length && !done && !x.note.to) return null;
+              /* 📝 NOTES4: what the note carries, as symbols, instead of the chat's tag (kept on hover); ✓ once answered. */
+              return <span data-stack-to={x.note.to?.id} data-stack-answered={done ? "" : undefined} title={x.note.to ? (done ? `${x.note.to.label} has answered since` : `Sent to ${x.note.to.label}, not answered yet`) : undefined}
+                style={{ flex: "none", alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 3, minHeight: 15, padding: kinds.length || done ? "0 4px" : 0, borderRadius: 999, font: `800 9.5px/15px ${mono}`, whiteSpace: "nowrap", color: done ? "#06080f" : c, background: done ? c : "transparent", border: kinds.length || done ? `1px solid ${c}88` : 0, textShadow: "none" }}>
+                {kinds.length ? <KindIcons text={x.note.text} ink={done ? "#06080f" : c} /> : null}{done ? "✓" : null}</span>;
             })() : null}
             {x.kind !== "line" ? (
               <button type="button" data-stack-remove={l} aria-label={`Drop note ${l}`} title="Drop this note" onClick={() => (x.kind === "mark" ? removeKept(x.e.id) : x.kind === "sent" ? dropSentNote(x.note.id) : x.s.remove(x.n))}

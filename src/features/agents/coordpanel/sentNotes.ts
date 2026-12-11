@@ -65,7 +65,36 @@ const read = (): SentNote[] => {
     return Array.isArray(v) ? v.filter((x): x is SentNote => !!x && typeof x.id === "string" && typeof x.text === "string" && typeof x.at === "string") : [];
   } catch { return []; }
 };
-const write = (list: SentNote[]) => { try { localStorage.setItem(SENT_KEY, JSON.stringify(list)); } catch { /* too full: kept for this visit */ } };
+/**
+ * 📝 NOTES4 (J, 11 Dec 08:01: "all my notes are gone and idk if they saved"): the small store can be full (the line's
+ * pictures live there too); every write also goes to a second copy in the big store (`noteKeep.ts`, set by the stack
+ * through `onSentWrite`), and `adoptBackup` reads that copy back when the small store lost notes.
+ */
+let mirror: ((list: SentNote[]) => void) | null = null;
+export const onSentWrite = (fn: ((list: SentNote[]) => void) | null) => { mirror = fn; };
+/** Whether the last write reached the small store (false: only the big store's copy has it). */
+export let lastWriteKept = true;
+const write = (list: SentNote[]) => {
+  try { localStorage.setItem(SENT_KEY, JSON.stringify(list)); lastWriteKept = true; } catch { lastWriteKept = false; }
+  try { mirror?.(list); } catch { /* the small store's copy stands */ }
+};
+/** The notes from the big store's copy, merged in by id when the small store has fewer (its newest kept). */
+export function mergeBackup(list: readonly SentNote[], backup: readonly unknown[]): SentNote[] {
+  const ok = backup.filter((x): x is SentNote => !!x && typeof (x as SentNote).id === "string" && typeof (x as SentNote).text === "string" && typeof (x as SentNote).at === "string");
+  const have = new Set(list.map((n) => n.id));
+  const extra = ok.filter((n) => !have.has(n.id));
+  if (!extra.length) return [...list];
+  return [...extra, ...list].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-SENT_MAX);
+}
+export function adoptBackup(backup: readonly unknown[] | null) {
+  if (!backup?.length) return;
+  loadSentNotes();
+  const s = useSentNotes.getState();
+  const list = mergeBackup(s.list, backup);
+  if (list.length === s.list.length) return;
+  write(list);
+  useSentNotes.setState({ list });
+}
 
 /** The sent notes, and when each fresh one started typing (performance.now()). */
 export const useSentNotes = create<{ list: SentNote[]; loaded: boolean; typing: Record<string, number> }>(() => ({ list: [], loaded: false, typing: {} }));
@@ -77,9 +106,9 @@ export function loadSentNotes() {
 
 let seq = 0;
 /** Keep what J just sent as notes; they type themselves in at the bottom of the stack. */
-export function keepSentNotes(text: string, to?: NoteTo) {
+export function keepSentNotes(text: string, to?: NoteTo): SentNote[] {
   const lines = notesOf(text);
-  if (!lines.length) return;
+  if (!lines.length) return [];
   loadSentNotes();
   const now = typeof performance !== "undefined" ? performance.now() : Date.now();
   const s = useSentNotes.getState();
@@ -92,6 +121,15 @@ export function keepSentNotes(text: string, to?: NoteTo) {
   list.slice(-lines.length).forEach((n, k) => { typing[n.id] = starts[k]!; });
   write(list);
   useSentNotes.setState({ list, typing });
+  return list.slice(-lines.length);
+}
+/** A note's words without one picture's chip (J clicked the picture out of the note). */
+export const withoutPic = (text: string, tag: number) => String(text ?? "").replace(new RegExp(`\\s?\\[pic ${Math.floor(tag)}\\]`, "g"), "").replace(/^\s+/, "");
+export function dropNotePicture(id: string, tag: number) {
+  loadSentNotes();
+  const list = useSentNotes.getState().list.map((n) => (n.id === id ? { ...n, text: withoutPic(n.text, tag) } : n)).filter((n) => n.text.trim());
+  write(list);
+  useSentNotes.setState({ list });
 }
 
 /** J's × on a sent note. */

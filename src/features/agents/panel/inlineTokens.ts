@@ -26,12 +26,15 @@ export type Token =
   | { kind: "nano"; raw: string; at: number }
   | { kind: "files"; n: number; raw: string; at: number }
   | { kind: "question"; n: number; raw: string; at: number }
-  | { kind: "gemini"; job: GeminiJob; raw: string; at: number };
+  | { kind: "gemini"; job: GeminiJob; raw: string; at: number }
+  /* 📝 NOTES4 (J, 11 Dec 07:57: "shift enter should add the exact thing i select to the prompt as a chip for the interface"):
+     a part of the Builder, by its number and name (`[ui 3 Frame]`); what it is and its code file are kept in refs. */
+  | { kind: "ui"; n: number; name: string; raw: string; at: number };
 /** ♊ NEONFIX: the two Gemini keys of the C-Panel's grid: its audit of the Builder, and its Create from research. */
 export type GeminiJob = "audit" | "create" | "icons";
 export type Part = { kind: "text"; text: string } | Token;
 
-const RE = /\[(?:(pic|iterations|note|files|question) (\d{1,4})|line ([A-Za-z0-9-]{1,24})|(research)|model (Fable|Opus|Sonnet|Haiku) (low|medium|high|xhigh|max)|(nano banana)|gemini (audit|create|icons))\]/g;
+const RE = /\[(?:(pic|iterations|note|files|question) (\d{1,4})|line ([A-Za-z0-9-]{1,24})|(research)|model (Fable|Opus|Sonnet|Haiku) (low|medium|high|xhigh|max)|(nano banana)|gemini (audit|create|icons)|ui (\d{1,4})(?: ([^\[\]\n]{1,40}))?)\]/g;
 
 /** 📝 NOTES: the model chip, `[model Opus medium]`; the Nano Banana chip; a dropped file or folder; a question picked with `@`. */
 export const modelToken = (model: string, effort: string) => `[model ${String(model).split(" ")[0]} ${effort}]`;
@@ -40,9 +43,8 @@ export const filesToken = (n: number) => `[files ${n}]`;
 export const questionToken = (n: number) => `[question ${n}]`;
 /** 📝 NOTES: a note's letter by its number (1 = A), as `markup/noteLetters` names it (copied: this file stays import-free). */
 export function letterFor(n: number): string {
-  let s = "", k = Math.max(1, Math.floor(n));
-  while (k > 0) { k -= 1; s = String.fromCharCode(65 + (k % 26)) + s; k = Math.floor(k / 26); }
-  return s;
+  /* 📝 NOTES4 (J, 11 Dec): notes are N1, N2, N3 now (letters are left for chats' codes). */
+  return `N${Math.max(1, Math.floor(n))}`;
 }
 export const NANO_ASK ="[iterations: prepare them first as pictures with Nano Banana (J's subscription), then build the best]";
 
@@ -52,6 +54,8 @@ export const noteToken = (n: number) => `[note ${n}]`;
 export const lineToken = (code: string) => `[line ${code.replace(/[^A-Za-z0-9-]/g, "").slice(0, 24)}]`;
 export const RESEARCH_TOKEN = "[research]";
 export const geminiToken = (job: GeminiJob) => `[gemini ${job}]`;
+/** 📝 NOTES4: a Builder part's chip; its name cut to what the chip can hold, no brackets. */
+export const uiToken = (n: number, name: string) => { const w = String(name ?? "").replace(/[\[\]\n\r]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40).trim(); return w ? `[ui ${n} ${w}]` : `[ui ${n}]`; };
 /** 🔠 QBOARD: an answer whose pictures went ahead as a note names each one where it stood, so no bare `[pic N]` is left. */
 export const answerWithPictures = (text: string): string => text.replace(/\[pic (\d{1,4})\]\s*/g,"[picture $1, in the note sent with this answer] ").trim();
 
@@ -65,6 +69,7 @@ export function tokensIn(text: string): Token[] {
     else if (m[5]) out.push({ kind: "model", model: m[5], effort: m[6]!, raw, at });
     else if (m[7]) out.push({ kind: "nano", raw, at });
     else if (m[8]) out.push({ kind: "gemini", job: m[8] as GeminiJob, raw, at });
+    else if (m[9]) out.push({ kind: "ui", n: Number(m[9]), name: (m[10] ?? "").trim(), raw, at });
     else {
       const n = Number(m[2]);
       out.push(m[1] === "pic" ? { kind: "pic", tag: n, raw, at } : m[1] === "note" ? { kind: "note", n, raw, at } : m[1] === "files" ? { kind: "files", n, raw, at } : m[1] === "question" ? { kind: "question", n, raw, at } : { kind: "iterations", n, raw, at });
@@ -207,7 +212,8 @@ export const GEMINI_ASK: Record<GeminiJob, string> = {
 };
 export function expandRefs(text: string, refs: ReadonlyMap<string, string> | Readonly<Record<string, string>> = refSource()): string {
   const get = (k: string) => (refs instanceof Map ? refs.get(k) : (refs as Record<string, string>)[k]);
-  return String(text ?? "").replace(RE, (raw, kind: string | undefined, n: string | undefined, code: string | undefined, research: string | undefined, model: string | undefined, effort: string | undefined, nano: string | undefined, gemini: string | undefined) => {
+  return String(text ?? "").replace(RE, (raw, kind: string | undefined, n: string | undefined, code: string | undefined, research: string | undefined, model: string | undefined, effort: string | undefined, nano: string | undefined, gemini: string | undefined, ui: string | undefined, uiName: string | undefined) => {
+    if (ui) { const w = get(raw); return `[the Builder's part "${(uiName ?? "").trim() || `part ${ui}`}"${w ? `: ${w}` : ""}]`; }
     if (research) return RESEARCH_ASK;
     if (nano) return NANO_ASK;
     if (gemini) return GEMINI_ASK[gemini as GeminiJob];

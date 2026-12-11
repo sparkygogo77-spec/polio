@@ -341,7 +341,8 @@ export function readLabels(dir: string): Label[] {
   let names: string[] = [];
   try { names = readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)); } catch { return []; }
   const out: Label[] = [];
-  for (const n of names) { try { out.push({ ...(JSON.parse(readFileSync(join(dir, n), "utf8")) as object), file: n }); } catch { /* skip */ } }
+  // PowerShell writes labels with a BOM: unstripped, JSON.parse failed, the label was skipped and a live chat's server was stopped as orphaned (C84, 11 Dec)
+  for (const n of names) { try { out.push({ ...(JSON.parse(readFileSync(join(dir, n), "utf8").replace(/^\uFEFF/, "")) as object), file: n }); } catch { /* skip */ } }
   return out;
 }
 
