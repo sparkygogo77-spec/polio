@@ -65,6 +65,30 @@
     "per_extra_player": 500,
     "bar_mult": 1.14,
     "max_per_round": 4,
-    "kinds": ["clear_all", "double_points", "one_shot", "full_ammo", "boards_back"]
+    "kinds": ["clear_all", "double_points", "one_shot", "full_ammo", "boards_back"],
+    "lasts_s": 30,
+    "stays_s": 26
+  },
+  "zombie": {
+    "reach": 1.6,
+    "swipe_every": 1.0,
+    "leg_share": 0.25,
+    "rise_s": 1.0,
+    "head_from": 0.78,
+    "legs_below": 0.36
+  },
+  "start_gun": {
+    "card": "gun1911",
+    "magazine": 8,
+    "reserve": 32,
+    "damage": 40,
+    "damage_min": 25,
+    "falloff_start_blocks": 12,
+    "falloff_end_blocks": 30,
+    "headshot_x": 2,
+    "sound_range_blocks": 48,
+    "rpm_max": 625,
+    "reload_s": 1.6,
+    "reload_clips": ["mag_release", "mag_out", "mag_in", "slide_release"]
   }
 }

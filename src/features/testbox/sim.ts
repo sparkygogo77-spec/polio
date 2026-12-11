@@ -6,23 +6,28 @@
  * turn, the web line's grab / swing / let go, and a mob sent to a spot. It is a picture of what the test does, not the
  * game's own physics: the box says "simulated" on it, and the game's own result stays the one shown in the list.
  *
- * No imports, so Node 24 runs it directly (tests/testbox.mjs).
+ * 🧟 ZOMBIESAND: a script with zombies words (handovers/open/zombiemod/words.md) also plays a zombies game
+ * (`zombieSim.ts`), given the round mode's numbers (`zombies.json`) as the second argument.
+ *
+ * Imports only zombieSim.ts and rules.ts (with their extensions), so Node 24 runs it directly (tests/testbox.mjs).
  */
+import { usesZombies, zombieWorld, ZOMBIE_STEPS, type ZombieView } from "./zombieSim.ts";
+import type { ZombieNumbers } from "../zombies/rules.ts";
 
 export type Vec3 = [number, number, number];
 export type SceneBox = { from: Vec3; to: Vec3; block: string };
 export type Step = { at?: number; from?: number; to?: number | Vec3; do: string; mob?: string; target?: Vec3; [k: string]: unknown };
-export type Check = { at: number | "end"; what: string; value?: number; mob?: string; why?: string };
+export type Check = { at: number | "end"; what: string; value?: number; mob?: string; why?: string; [k: string]: unknown };
 export type TestScript = {
   title: string; lane?: string; ticks: number; scene: SceneBox[];
-  standin: { at: Vec3; yaw?: number; hold?: string; mode?: string };
+  standin: { at: Vec3; yaw?: number; pitch?: number; hold?: string; mode?: string };
   mobs?: { name: string; id: string; at: Vec3; egg?: boolean }[];
   steps: Step[]; checks?: Check[];
   camera?: { at: Vec3; look: Vec3 };
 };
 /** One tick as the box draws it. `yaw` in Minecraft degrees (0 faces +Z, -90 faces +X). */
-export type MobState = { name: string; id: string; p: Vec3; alive: boolean; held: boolean; thrown: boolean; speed: number };
-export type Frame = { tick: number; p: Vec3; yaw: number; pitch: number; ground: boolean; air: number; held: string | null; mobs: MobState[]; did: string[] };
+export type MobState = { name: string; id: string; p: Vec3; alive: boolean; held: boolean; thrown: boolean; speed: number; /** 🧟 a zombie's facing, tier, legs gone, ticks left rising */ yaw?: number; tier?: string; crawl?: boolean; rise?: number };
+export type Frame = { tick: number; p: Vec3; yaw: number; pitch: number; ground: boolean; air: number; held: string | null; mobs: MobState[]; did: string[]; /** 🧟 the zombies game, when the test plays one */ zm?: ZombieView };
 export type CheckResult = { tick: number; what: string; why: string; ok: boolean; saw: string };
 export type Run = { frames: Frame[]; checks: CheckResult[]; result: "pass" | "fail" };
 
@@ -62,9 +67,11 @@ export function stepsAt(script: TestScript, t: number): Step[] {
 }
 
 /** Plays the script: frame 0 is the start, frame n is after tick n. */
-export function simulate(script: TestScript): Run {
+export function simulate(script: TestScript, zombieNumbers?: ZombieNumbers): Run {
   const scene = script.scene ?? [];
   let p: Vec3 = [...script.standin.at];
+  /* 🧟 ZOMBIESAND: the test's zombies game, when it uses zombies words (and the numbers came with it). */
+  const zw = usesZombies(script) && zombieNumbers ? zombieWorld(scene, zombieNumbers, () => p, script.standin.mode ?? "", script.standin.hold ?? "") : null;
   let yaw = script.standin.yaw ?? 0, pitch = 0, vy = 0, air = 0, mostAir = 0, blocked = 0;
   let held: string | null = null;
   const mobs: (MobState & { start: Vec3; v: Vec3 })[] = (script.mobs ?? []).map((m) => ({ name: m.name, id: m.id, p: [...m.at], start: [...m.at], v: [0, 0, 0], alive: true, held: false, thrown: false, speed: 0 }));
@@ -74,12 +81,15 @@ export function simulate(script: TestScript): Run {
     if (g > -Infinity && p[1] - g < 1.05 && vy <= 0) { p[1] = g; vy = 0; return true; }
     return false;
   };
-  const frame = (tick: number, did: string[]): Frame => ({ tick, p: [r2(p[0]), r2(p[1]), r2(p[2])], yaw: r2(yaw), pitch: r2(pitch), ground: onGround(), air, held, mobs: mobs.map(({ name, id, p: mp, alive, held: h, thrown, speed }) => ({ name, id, p: [r2(mp[0]), r2(mp[1]), r2(mp[2])], alive, held: h, thrown, speed: r2(speed) })), did });
+  const frame = (tick: number, did: string[]): Frame => ({ tick, p: [r2(p[0]), r2(p[1]), r2(p[2])], yaw: r2(yaw), pitch: r2(pitch), ground: onGround(), air, held, mobs: [...mobs.map(({ name, id, p: mp, alive, held: h, thrown, speed }) => ({ name, id, p: [r2(mp[0]), r2(mp[1]), r2(mp[2])] as Vec3, alive, held: h, thrown, speed: r2(speed) })), ...(zw ? zw.mobs() : [])], did, ...(zw ? { zm: zw.view() } : {}) });
   const frames: Frame[] = [frame(0, [])];
   const checks: CheckResult[] = [];
   let swing: number[] = [];
 
   const check = (c: Check, t: number) => {
+    /* 🧟 a zombies check goes to the zombies game. */
+    const z = zw?.check(c);
+    if (z) { checks.push({ tick: t, what: c.what, why: c.why ?? c.what, ok: z.ok, saw: z.saw }); return; }
     const mob = mobs.find((m) => m.name === c.mob);
     const v = c.value ?? 0;
     let ok = false, saw = "";
@@ -104,6 +114,7 @@ export function simulate(script: TestScript): Run {
     let slid = false, moved = false;
     for (const s of stepsAt(script, t)) {
       did.push(s.do);
+      if (zw && ZOMBIE_STEPS.includes(s.do)) { zw.step(s, t); continue; }
       switch (s.do) {
         case "slide": {
           slid = true;
@@ -174,6 +185,8 @@ export function simulate(script: TestScript): Run {
         if (m.p[1] < -20) m.v = [0, 0, 0];
       }
     }
+    /* 🧟 one game tick of the zombies game (0.05 s), after the steps and before the checks, as the game's runner does. */
+    zw?.tick(t);
     for (const c of (script.checks ?? []).filter((c) => c.at === t)) check(c, t);
     if (t === script.ticks) for (const c of (script.checks ?? []).filter((c) => c.at === "end")) check(c, t);
     frames.push(frame(t, did));
@@ -183,6 +196,13 @@ export function simulate(script: TestScript): Run {
 
 /** Plain words for a frame: what the box writes under the picture. */
 export function frameWords(f: Frame): string {
+  /* 🧟 a zombies game: its round, points, health and gun first; many zombies are counted, not listed. */
+  if (f.zm) {
+    const z = f.zm, up = f.mobs.filter((m) => m.alive && m.tier);
+    const game = `round ${z.round} · ${z.points} points · health ${z.hp}${z.down ? " (down)" : ""} · 1911 ${z.mag} / ${z.reserve}${z.boards.length ? ` · boards ${z.boards.map((b) => b.boards).join(", ")}` : ""}`;
+    const who = up.length > 4 ? `${up.length} zombies up` : up.map((m) => `${m.name} (${m.rise ? "rising" : m.crawl ? "crawling" : m.tier} ${m.speed} b/s) at ${m.p.map((n) => n.toFixed(1)).join(", ")}`).join(" · ");
+    return `tick ${f.tick} · ${game}${f.did.length ? ` · ${f.did.join(", ")}` : ""}${who ? ` · ${who}` : ""}`;
+  }
   const mobs = f.mobs.map((m) => `${m.name}${m.held ? " (held)" : m.thrown ? " (thrown)" : ""} at ${m.p.map((n) => n.toFixed(1)).join(", ")}`).join(" · ");
   return `tick ${f.tick} · stand-in at ${f.p.map((n) => n.toFixed(1)).join(", ")}${f.ground ? "" : " (in the air)"}${f.did.length ? ` · ${f.did.join(", ")}` : ""}${mobs ? ` · ${mobs}` : ""}`;
 }

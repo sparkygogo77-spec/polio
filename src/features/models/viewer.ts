@@ -268,6 +268,8 @@ export class ModelStage {
       if (this.mixer && !held) { this.mainBend?.undo(); this.mainStitch?.undo(); this.mixer.update(real); this.knitMain(); this.dirty = true; }
       if (this.life && !held) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
       if (this.guests.length && !held) this.stepGuests(real);
+      /* 🧟 ZOMBIESAND: the Zombies mode (rounds, zombies, the 1911), when it is on. */
+      if (this.zombieMode?.on && !held) { this.zombieMode.step(real); this.isDirty = true; }
       if (this.world && (this.ringIds.size || this.waves.length || this.shakeAmp > 0.001)) this.drawFightRings(held ? 0 : real);
       if (this.loose.length) this.stepLoose(this.paused ? 0 : real * (this.mixer?.timeScale ?? 1));
       if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
@@ -417,6 +419,8 @@ export class ModelStage {
   /* ------------------------------------------------------------------ 🌊 SIMVIEW2 step 0: the sandbox's other models */
 
   guests: Guest[] = [];
+  /** 🧟 ZOMBIESAND: the sandbox's Zombies mode (stage/zombies.ts), null while it is off. */
+  zombieMode: import("./stage/zombies").ZombieMode | null = null;
   guestChain: Promise<unknown> = Promise.resolve();
   /** The first model's radius on the ground at size 1 (set with its world). */
   mainR = 1;
