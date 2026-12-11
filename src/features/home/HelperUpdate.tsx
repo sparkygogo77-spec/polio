@@ -18,6 +18,7 @@ import * as React from "react";
 import { Check, Download, RefreshCw } from "lucide-react";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { INSTALLER_HREF } from "@/features/agents/connect/InstallHelper";
+import { Pocket } from "./pocket/Pocket";
 
 type Health = { commit: string | null; doors: string[] };
 type State =
@@ -118,7 +119,8 @@ export function HelperUpdate() {
   return (
     <div data-helper-update="" data-state={s.k} style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "12px 56px 0 36px", position: "relative", zIndex: 1 }}>
       <style>{"@keyframes helper-update-glow{0%,100%{box-shadow:0 0 0 1px #ffcf6a66,0 0 6px #ffcf6a55}50%{box-shadow:0 0 0 1px #ffcf6aaa,0 0 18px #ffcf6acc}}@keyframes helper-update-spin{to{transform:rotate(360deg)}}.helper-update-spin{animation:helper-update-spin 1s linear infinite}"}</style>
-      {body}
+      {/* J, 11 Dec: "take interfaces you create and make them buttons": the strip folds into a button J places. */}
+      <Pocket id="helper" name="Polio Helper" icon="refresh"><span style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>{body}</span></Pocket>
     </div>
   );
 }

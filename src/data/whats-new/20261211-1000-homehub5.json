@@ -1,0 +1,43 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T10:00:00Z",
+  "added": [
+    {
+      "words": "Home's rings: the mobs walk round where their project's ring is (a creature plays its walk, an item floats along); the ring's line shows only when you point at it, and a press on the line opens the project. Lanterns, the biggest, is the outermost ring",
+      "where": "[data-hub-rings]",
+      "in": "Home → My projects → P2"
+    },
+    {
+      "words": "The Dark Lantern walks Lanterns' ring as its presentation model, charging as it goes; it glows on hover and a press opens the Lanterns project. Any other model opens in the sandbox with the animation map",
+      "where": "[data-hub-ring-model][data-present]",
+      "in": "Home → My projects → P2"
+    },
+    {
+      "words": "A NEW mark on every project you have not opened yet",
+      "where": "[data-hub-new-mark]",
+      "in": "Home → My projects → P2"
+    },
+    {
+      "words": "Prune: cut rings (projects) off Home; Put back brings them again",
+      "where": "[data-hub-prune-key]",
+      "in": "Home → My projects → P2"
+    },
+    {
+      "words": "Fold an interface into a button: the small key in the Helper strip's corner folds it into a round button you drag anywhere and give your own icon; a press opens the strip right there, every time. Unfold puts it back",
+      "where": "[data-pocket-fold]",
+      "in": "Home → the Helper strip's corner"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The dots on the rings, the always-on ring lines, and the big glowing New sun (New is a small plain key now)",
+      "where": "[data-hub-rings]",
+      "in": "Home → My projects → P2"
+    },
+    {
+      "words": "The same model twice on a ring: one per model, whatever round of iterations",
+      "where": "[data-hub-rings]",
+      "in": "Home → My projects → P2"
+    }
+  ]
+}
