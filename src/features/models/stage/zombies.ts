@@ -1,0 +1,335 @@
+/**
+ * 🧟 ZOMBIESAND (J, 11 Dec 2026: "I want my bo3 zombies mechanics in the game, i want zombies to move with varying
+ * speed"): the sandbox's Zombies mode, the same round mode as the game's (🧟 ZOMBIEMOD), from the same rules and
+ * numbers (`src/features/zombies/rules.ts`, `zombies.json`).
+ *
+ * Turned on, it starts round 1 round the player (the 1.8-block person, or you when you Play or fly): six spawn spots at
+ * the sandbox's edge, 20 blocks out; the round director sends zombies in at its spawn gap, at most 24 up at once; each
+ * comes in from its feet up (the sandbox's teleport-in) and rises for a second, then walks at its own rolled speed (walk,
+ * run, sprint; crawl once its legs are shot off) along a flow field over the block grid toward the player, swiping
+ * within reach. A click on a zombie fires the 1911 (the card's damage at that distance, head ×2, a damage number over
+ * it, points); R or the HUD's button reloads. The last kill ends the round; after the pause the next one starts.
+ *
+ * Zombies are blocky cube figures (`zombies/figure.ts`) until the zombie model round lands. Far ones (out of the camera's
+ * view) are not drawn; the sandbox keeps running with them.
+ */
+import * as THREE from "three";
+import * as R from "@/features/zombies/rules";
+import { ZOMBIES } from "@/features/zombies/numbers";
+import { buildFlow, flowDir, flowStale, groundKey, type Flow } from "@/features/zombies/flow";
+import { poseFigure, zombieFigure, ZOMBIE_TALL, type Figure } from "@/features/zombies/figure";
+import { beamIn, beaming } from "@/features/hub/sandui/beam";
+import type { ModelStage } from "../viewer";
+
+const SPAWN_OUT = 20;
+const FLOW_RADIUS = 32;
+const HALF = 0.3;
+const EYE = 1.62;
+
+/** What J sets with the HUD's sliders (sandbox only; the game reads zombies.json). */
+export type ZombieTune = { startRound: number; players: number; gameSpeed: number };
+export const TUNE_DEFAULT: ZombieTune = { startRound: 1, players: 1, gameSpeed: 1 };
+
+type Z = {
+  id: number; fig: Figure; roll: R.ZombieRoll; tier: R.Tier; speed: number; body: R.Body; p: THREE.Vector3; yaw: number;
+  alive: boolean; rise: number; swipeCd: number; swipeT: number; dieT: number; moved: number; hitFlash: number; beamed: boolean;
+};
+type Label = { sprite: THREE.Sprite; t: number; from: THREE.Vector3 };
+/** One moment for the HUD's big words (round start, round over, down, a power-up), with its own enter and leave. */
+export type Moment = { key: number; text: string; sub: string; at: number };
+
+export type ZombieState = {
+  on: boolean; round: number; total: number; spawned: number; alive: number; points: number; teamPoints: number; hp: number; down: boolean;
+  mag: number; reserve: number; reloading: boolean; phase: "spawning" | "pause"; pauseLeft: number; drops: number; tune: ZombieTune;
+  zombies: { id: number; tier: string; speed: number; hp: number; x: number; y: number; z: number; rising: boolean; beaming: boolean; beamed: boolean; crawl: boolean }[];
+  moment: Moment | null; lastShot: { damage: number; part: string; points: number; killed: boolean } | null;
+  /** The damage numbers floating over hits now, and every one made since the mode went on. */
+  damageNumbers: string[]; damageMade: string[];
+};
+
+export class ZombieMode {
+  readonly N = ZOMBIES;
+  on = true;
+  tune: ZombieTune;
+  d: R.Director;
+  player: R.PlayerState;
+  points: number;
+  gun: { mag: number; reserve: number; reload: number; refire: number; locked: boolean };
+  zs: Z[] = [];
+  spawners: THREE.Vector3[] = [];
+  flow: Flow | null = null;
+  flowKey = 0;
+  flowCheck = 0;
+  labels: Label[] = [];
+  group = new THREE.Group();
+  moment: Moment | null = null;
+  lastShot: ZombieState["lastShot"] = null;
+  private nextId = 1;
+  private made: string[] = [];
+  private clock = 0;
+  private onDown = (e: PointerEvent) => this.click(e);
+  private onKey = (e: KeyboardEvent) => { if ((e.key === "r" || e.key === "R") && !e.shiftKey && !(e.target as Element | null)?.closest?.("input, textarea, [contenteditable=true]")) this.reload(); };
+
+  constructor(readonly stage: ModelStage, tune: Partial<ZombieTune> = {}) {
+    this.tune = { ...TUNE_DEFAULT, ...tune };
+    this.group.name = "__zombies";
+    stage.scene.add(this.group);
+    this.d = R.newDirector(this.N, this.tune.players, (Date.now() & 0xffff) || 1, this.tune.startRound).d;
+    this.player = R.freshPlayer(this.N);
+    this.points = this.N.points.start;
+    const G = this.N.start_gun;
+    this.gun = { mag: G.magazine, reserve: G.reserve, reload: 0, refire: 0, locked: false };
+    this.placeSpawners();
+    this.say(`Round ${this.d.round}`, `${this.d.total} zombies`);
+    stage.renderer.domElement.addEventListener("pointerdown", this.onDown, { capture: true });
+    window.addEventListener("keydown", this.onKey);
+  }
+
+  /** Where the player stands: you when you Play or fly, else the sandbox's 1.8-block person, else what the view looks at. */
+  playerAt(): THREE.Vector3 {
+    const s = this.stage;
+    if (s.flyer?.on) return new THREE.Vector3(s.camera.position.x, s.camera.position.y - EYE, s.camera.position.z);
+    if (s.world?.person) return s.world.person.position.clone();
+    return s.controls.target.clone();
+  }
+  private ground(x: number, z: number): number | null { return this.stage.groundAt(x, z); }
+  private wet(x: number, z: number): boolean { const g = this.stage.gen; if (!g || !("waterAt" in g)) return false; const w = (g as { waterAt: (x: number, z: number) => number | null }).waterAt(x, z); const h = this.ground(x, z); return w !== null && h !== null && w > h + 0.3; }
+
+  /** Six spawn spots on a ring at the sandbox's edge round the player, each on dry ground. */
+  placeSpawners() {
+    const p = this.playerAt();
+    this.spawners = [];
+    for (let i = 0; i < 6; i++) {
+      for (let r = SPAWN_OUT; r >= 8; r -= 2) {
+        const a = (i / 6) * Math.PI * 2 + 0.3, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, y = this.ground(x, z);
+        if (y !== null && !this.wet(x, z)) { this.spawners.push(new THREE.Vector3(x, y, z)); break; }
+      }
+    }
+    if (!this.spawners.length) this.spawners.push(new THREE.Vector3(p.x + SPAWN_OUT, p.y, p.z));
+  }
+
+  private say(text: string, sub = "") { this.moment = { key: (this.moment?.key ?? 0) + 1, text, sub, at: performance.now() }; }
+
+  /** A tick of the mode: `real` seconds of the sandbox's clock (times the game-speed slider). */
+  step(real: number) {
+    if (!this.on) return;
+    let left = Math.min(0.25, real) * this.tune.gameSpeed;
+    /* In steps of at most a game tick, so a slow frame or a fast game speed plays the same game. */
+    while (left > 1e-6) { const dt = Math.min(0.05, left); this.tick(dt); left -= dt; }
+    this.drawFrame(real);
+  }
+
+  private tick(dt: number) {
+    const N = this.N;
+    this.clock += dt;
+    if (!this.player.down) {
+      for (const e of R.stepDirector(this.d, dt, N)) {
+        if (e.kind === "spawn") this.spawn(e.zombie, e.hp);
+        if (e.kind === "round_start") this.say(`Round ${e.round}`, `${e.total} zombies`);
+      }
+    }
+    R.stepPlayer(this.player, dt, N);
+    if (this.gun.refire > 0) this.gun.refire -= dt;
+    if (this.gun.reload > 0) {
+      this.gun.reload -= dt;
+      if (this.gun.reload <= 0) { [this.gun.mag, this.gun.reserve] = R.reloadInto(this.gun.mag, this.gun.reserve, N.start_gun.magazine); this.gun.locked = false; this.gun.reload = 0; }
+    }
+    const me = this.playerAt();
+    /* The flow field: again when the player crosses a cell or the ground under it changes (checked each second). */
+    this.flowCheck -= dt;
+    if (!this.flow || flowStale(this.flow, me.x, me.z) || (this.flowCheck <= 0 && groundKey(this.flow, (x, z) => this.ground(x, z)) !== this.flowKey)) {
+      this.flow = buildFlow(me.x, me.z, FLOW_RADIUS, (x, z) => this.ground(x, z), { water: (x, z) => this.wet(x, z) });
+      this.flowKey = groundKey(this.flow, (x, z) => this.ground(x, z));
+      this.flowCheck = 1;
+    } else if (this.flowCheck <= 0) this.flowCheck = 1;
+    const live = this.zs.filter((z) => z.alive);
+    for (const z of live) {
+      z.moved = 0;
+      if (z.rise > 0) { z.rise = Math.max(0, z.rise - dt); continue; }
+      if (z.swipeT > 0) z.swipeT = Math.max(0, z.swipeT - dt * 2.5);
+      const dx = me.x - z.p.x, dz = me.z - z.p.z, gap = Math.hypot(dx, dz);
+      const reach = N.zombie.reach;
+      if (gap > reach - 0.05) {
+        /* Along the field (round walls and up steps), straight on once close or when the field has no way. */
+        const dir = gap < 2.5 ? [dx / gap, dz / gap] : (this.flow ? flowDir(this.flow, z.p.x, z.p.z) : null) ?? [dx / gap, dz / gap];
+        const want = Math.min(z.speed * dt, gap - (reach - 0.05));
+        let nx = z.p.x + dir[0]! * want, nz = z.p.z + dir[1]! * want;
+        /* Keep 0.6 apart: no zombie walks into another. */
+        for (const o of live) {
+          if (o === z) continue;
+          const ox = nx - o.p.x, oz = nz - o.p.z, od = Math.hypot(ox, oz);
+          if (od < 2 * HALF && od > 1e-6) { nx = o.p.x + (ox / od) * 2 * HALF; nz = o.p.z + (oz / od) * 2 * HALF; }
+        }
+        const gy = this.ground(nx, nz);
+        /* Up a block at most, down three at most, never into water. */
+        if (gy !== null && gy - z.p.y <= 1.05 && z.p.y - gy <= 3.05 && !this.wet(nx, nz)) {
+          z.moved = Math.hypot(nx - z.p.x, nz - z.p.z);
+          z.p.set(nx, gy, nz);
+        }
+        z.yaw = Math.atan2(-dir[0]!, dir[1]!) * (180 / Math.PI);
+      } else {
+        z.yaw = Math.atan2(-dx, dz) * (180 / Math.PI);
+        if (!this.player.down) {
+          z.swipeCd -= dt;
+          if (z.swipeCd <= 1e-9) {
+            z.swipeCd = N.zombie.swipe_every; z.swipeT = 1;
+            if (R.swipe(this.player, N)) { this.say("Down", `round ${this.d.round} · ${this.points} points`); }
+            this.stage.shakeAmp = Math.max(this.stage.shakeAmp ?? 0, 0.25);
+          }
+        }
+      }
+    }
+    for (const z of this.zs) if (!z.alive && z.dieT < 1) z.dieT = Math.min(1, z.dieT + dt * 1.6);
+    /* The fallen fade out after their fall. */
+    this.zs = this.zs.filter((z) => { if (!z.alive && z.dieT >= 1) { z.fig.root.removeFromParent(); return false; } return true; });
+  }
+
+  private spawn(roll: R.ZombieRoll, hp: number) {
+    const at = this.spawners[(this.d.spawned - 1) % this.spawners.length]!;
+    const fig = zombieFigure();
+    const p = at.clone();
+    p.x += (Math.random() - 0.5) * 1.2; p.z += (Math.random() - 0.5) * 1.2;
+    p.y = this.ground(p.x, p.z) ?? at.y;
+    fig.root.position.copy(p);
+    this.group.add(fig.root);
+    this.stage.sun?.dress?.(fig.root);
+    const z: Z = { id: this.nextId++, fig, roll, tier: roll.tier, speed: roll.speed, body: R.freshBody(hp, this.N), p, yaw: 0, alive: true, rise: this.N.zombie.rise_s, swipeCd: 0, swipeT: 0, dieT: 0, moved: 0, hitFlash: 0, beamed: false };
+    fig.root.userData.zombie = z.id;
+    this.zs.push(z);
+    /* 🧭 SANDUI's teleport-in: built from its feet up. */
+    z.beamed = beamIn(this.stage as never, fig.root);
+  }
+
+  /** Pose and place every figure; only those in the camera's view are drawn (three culls the rest). */
+  private drawFrame(real: number) {
+    for (const z of this.zs) {
+      const f = z.fig;
+      f.root.position.copy(z.p);
+      f.root.rotation.set(0, (-z.yaw * Math.PI) / 180, 0);
+      if (!z.alive) { f.root.rotation.x = -z.dieT * (Math.PI / 2) * 0.98; continue; }
+      /* It comes in by the teleport-in (feet up), then stands its rise out still: no sinking into the ground here. */
+      poseFigure(f, { tier: z.tier, moved: z.moved, crawl: z.body.crawling, rise: 0, swipe: z.swipeT > 0 ? 1 - z.swipeT : 0, t: this.clock });
+      if (z.hitFlash > 0) z.hitFlash = Math.max(0, z.hitFlash - real * 4);
+    }
+    for (const l of this.labels) {
+      l.t += real;
+      l.sprite.position.set(l.from.x, l.from.y + l.t * 0.9, l.from.z);
+      (l.sprite.material as THREE.SpriteMaterial).opacity = Math.max(0, 1 - l.t / 1.1);
+    }
+    this.labels = this.labels.filter((l) => { if (l.t >= 1.1) { l.sprite.removeFromParent(); (l.sprite.material as THREE.SpriteMaterial).map?.dispose(); l.sprite.material.dispose(); return false; } return true; });
+  }
+
+  /** A click on a zombie fires the 1911 at it (left button, no Shift: Shift-click stays the lantern charge). */
+  private click(e: PointerEvent) {
+    if (!this.on || e.button !== 0 || e.shiftKey) return;
+    const rect = this.stage.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.stage.camera);
+    const hit = ray.intersectObject(this.group, true).find((h) => this.zombieOf(h.object)?.alive);
+    if (!hit) return;
+    e.preventDefault(); e.stopPropagation();
+    const z = this.zombieOf(hit.object)!;
+    this.fireAt(z, this.partOf(z, hit.point), hit.point);
+  }
+  private zombieOf(o: THREE.Object3D | null): Z | undefined {
+    for (let x: THREE.Object3D | null = o; x; x = x.parent) if (typeof x.userData.zombie === "number") return this.zs.find((z) => z.id === x!.userData.zombie);
+    return undefined;
+  }
+  private partOf(z: Z, at: THREE.Vector3): R.Part {
+    if (z.body.crawling) return "body";
+    const share = (at.y - z.p.y) / ZOMBIE_TALL;
+    const local = at.clone().sub(z.p).applyAxisAngle(new THREE.Vector3(0, 1, 0), (z.yaw * Math.PI) / 180);
+    return R.partAt(share, local.x >= 0 ? -1 : 1, this.N);
+  }
+
+  /** One shot of the 1911 at a zombie's part: the card's damage at the distance, points, maybe a kill. Null when it cannot fire. */
+  fireAt(z: Z, part: R.Part, at?: THREE.Vector3): ZombieState["lastShot"] {
+    const G = this.N.start_gun;
+    if (this.gun.reload > 0 || this.gun.refire > 0 || this.player.down) return null;
+    if (this.gun.mag <= 0) { this.reload(); return null; }
+    this.gun.mag -= 1; this.gun.refire = 60 / (G.rpm_max ?? 625);
+    if (this.gun.mag === 0) this.gun.locked = true;
+    const hitAt = at ?? new THREE.Vector3(z.p.x, z.p.y + (part === "head" ? 0.89 : part === "body" ? 0.57 : 0.18) * ZOMBIE_TALL, z.p.z);
+    const eye = this.stage.flyer?.on ? this.stage.camera.position.clone() : this.playerAt().add(new THREE.Vector3(0, EYE, 0));
+    const dmg = R.damageAt(eye.distanceTo(hitAt), G, part === "head");
+    const r = R.shotOn(z.body, part, dmg, this.N);
+    this.points += r.points;
+    if (r.legsLost) { const c = R.withTier("crawl", Math.random, this.N); z.tier = "crawl"; z.speed = c.speed; }
+    if (r.killed) {
+      z.alive = false;
+      for (const e of R.zombieDied(this.d, this.N, r.points)) {
+        if (e.kind === "drop") this.say(e.what.replace(/_/g, " "), "power-up");
+        if (e.kind === "round_end") this.say(`Round ${e.round} over`, `next in ${this.N.rounds.pause_between} s`);
+      }
+    }
+    z.hitFlash = 1;
+    this.label(hitAt, `${dmg}${part === "head" ? "!" : ""}`, part === "head" ? "#ffd84d" : "#ffffff");
+    this.lastShot = { damage: dmg, part, points: r.points, killed: r.killed };
+    this.stage.isDirty = true;
+    return this.lastShot;
+  }
+
+  reload() {
+    const G = this.N.start_gun;
+    if (this.gun.reload > 0 || this.gun.mag >= G.magazine || this.gun.reserve <= 0) return;
+    this.gun.reload = G.reload_s;
+  }
+
+  /** A damage number that floats up over the hit and fades. */
+  private label(at: THREE.Vector3, text: string, colour: string) {
+    const c = document.createElement("canvas");
+    c.width = 128; c.height = 64;
+    const g = c.getContext("2d")!;
+    g.font = "900 44px Inter, system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.lineWidth = 8; g.strokeStyle = "rgba(10,6,20,.85)"; g.strokeText(text, 64, 34);
+    g.fillStyle = colour; g.fillText(text, 64, 34);
+    const t = new THREE.CanvasTexture(c);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+    sprite.scale.set(0.9, 0.45, 1);
+    sprite.renderOrder = 999;
+    sprite.userData.damage = text;
+    this.made.push(text);
+    this.group.add(sprite);
+    this.labels.push({ sprite, t: 0, from: at.clone().add(new THREE.Vector3(0, 0.3, 0)) });
+  }
+
+  setTune(t: Partial<ZombieTune>) { this.tune = { ...this.tune, ...t }; }
+
+  /** Starts again from the tune's round (the HUD's ↺). */
+  restart() {
+    for (const z of this.zs) z.fig.root.removeFromParent();
+    this.zs = [];
+    this.d = R.newDirector(this.N, this.tune.players, (Date.now() & 0xffff) || 1, this.tune.startRound).d;
+    this.player = R.freshPlayer(this.N);
+    this.points = this.N.points.start;
+    const G = this.N.start_gun;
+    this.gun = { mag: G.magazine, reserve: G.reserve, reload: 0, refire: 0, locked: false };
+    this.placeSpawners();
+    this.flow = null;
+    this.say(`Round ${this.d.round}`, `${this.d.total} zombies`);
+  }
+
+  state(): ZombieState {
+    return {
+      on: this.on, round: this.d.round, total: this.d.total, spawned: this.d.spawned, alive: this.d.alive, points: this.points, teamPoints: this.d.teamPoints,
+      hp: Math.round(this.player.hp), down: this.player.down, mag: this.gun.mag, reserve: this.gun.reserve, reloading: this.gun.reload > 0,
+      phase: this.d.phase, pauseLeft: Math.max(0, this.d.pauseLeft), drops: this.d.dropsThisRound, tune: { ...this.tune },
+      zombies: this.zs.filter((z) => z.alive).map((z) => ({ id: z.id, tier: z.tier, speed: z.speed, hp: z.body.hp, x: z.p.x, y: z.p.y, z: z.p.z, rising: z.rise > 0, beaming: beaming(z.fig.root) === "in", beamed: z.beamed, crawl: z.body.crawling })),
+      moment: this.moment, lastShot: this.lastShot, damageNumbers: this.labels.map((l) => String(l.sprite.userData.damage)), damageMade: this.made.slice(-20),
+    };
+  }
+
+  /** For a test or a script: a shot at the n-th zombie up (by id order) on a part. */
+  shootNth(n: number, part: R.Part = "body") { const z = this.zs.filter((x) => x.alive && x.rise <= 0)[n]; return z ? this.fireAt(z, part) : null; }
+
+  dispose() {
+    this.on = false;
+    this.stage.renderer.domElement.removeEventListener("pointerdown", this.onDown, { capture: true });
+    window.removeEventListener("keydown", this.onKey);
+    for (const l of this.labels) { (l.sprite.material as THREE.SpriteMaterial).map?.dispose(); l.sprite.material.dispose(); }
+    this.group.removeFromParent();
+    this.zs = []; this.labels = [];
+    this.stage.isDirty = true;
+  }
+}
