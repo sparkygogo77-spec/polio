@@ -395,6 +395,8 @@ export class PreyField {
     return o;
   }
   dispose() { for (const p of this.list) p.dispose(); this.list = []; this.seen.clear(); this.group.removeFromParent(); }
+  /** 💬 SANDWORDS: a new place is loaded: the animals of the old ground go, and its chunks load afresh (their packs come in). */
+  reset() { for (const p of this.list) { this.group.remove(p.mesh); p.dispose(); } this.list = []; this.seen.clear(); }
 }
 
 /** One field per sandbox scene. */

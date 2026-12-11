@@ -106,7 +106,7 @@ export async function applyGuests(this: ModelStage, list: { id: string; name: st
 export function sandboxOthers(this: ModelStage): Other[] {
   const w = this.world, out: Other[] = [];
   const hunter = (key: string, name: string, r: number) => { let h = this.hunterOf.get(key); if (h === undefined) { h = natureOf(name, r).hunter; this.hunterOf.set(key, h); } return h; };
-  if (w) { const n = w.look.name || "main"; out.push({ id: "main", name: n, at: w.base.clone(), radius: this.mainR * this.sized, dead: this.status.dead, hunter: hunter("main:" + n, n, this.mainR) }); }
+  if (w) { const n = this.mainName(); out.push({ id: "main", name: n, at: w.base.clone(), radius: this.mainR * this.sized, dead: this.status.dead, hunter: hunter("main:" + n, n, this.mainR) }); }
   /* 🌫 SANDREAL3: an item (a lantern) is no creature: nobody takes it for kin, prey or a threat. */
   for (const g of this.guests) if (!g.item) out.push({ id: g.id, name: g.name, at: g.base.clone(), radius: g.radius, dead: g.status.dead, hunter: hunter(g.id + g.url, g.name + " " + g.url, g.radius) });
   /* 🦖 BEHAVE: the prey animals set out for the hunters (`prey.ts`). */
@@ -120,7 +120,7 @@ export function stepPrey(this: ModelStage, dt: number) {
   if (!gen) return;
   const world = { ground: (x: number, z: number) => this.groundAt(x, z), water: (x: number, z: number) => gen.waterAt(x, z), onMap: (x: number, z: number) => gen.onMap(x, z) };
   const w = this.world;
-  const hunters = [...(w ? [{ id: "main", name: w.look.name || "main", at: w.base, radius: this.mainR * this.sized, dead: this.status.dead }] : []), ...this.guests.map((g) => ({ id: g.id, name: g.name + " " + g.url, at: g.base, radius: g.radius, dead: g.status.dead }))];
+  const hunters = [...(w ? [{ id: "main", name: this.mainName(), at: w.base, radius: this.mainR * this.sized, dead: this.status.dead }] : []), ...this.guests.map((g) => ({ id: g.id, name: g.name + " " + g.url, at: g.base, radius: g.radius, dead: g.status.dead }))];
   if (!pf.list.length || Math.random() < dt) pf.sync(hunters, world);
   pf.step(dt, world, hunters, this.camera.position);
 }
