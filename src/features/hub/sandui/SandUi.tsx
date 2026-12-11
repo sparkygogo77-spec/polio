@@ -317,7 +317,7 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
   return (
     <div data-sandui="" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 5 }}>
       <PlacedButtons box={box} say={say} />
-      <Windows box={box} right={right} wrap={wrap} look={(id) => stage()?.lookAtMember(id)} say={say} />
+      <Windows box={box} right={right} wrap={wrap} look={(id) => stage()?.lookAtMember(id)} play={(id, clip) => stage()?.startWith(id, clip)} say={say} />
       <Launcher box={box} placeAt={placeAt} clearPlaceAt={() => setPlaceAt(null)} say={say} />
       {menu ? (
         <>
@@ -365,12 +365,12 @@ export function openIface(f: Iface, box: { w: number; h: number }, owner: "build
 
 /* ---- 2. the pop-ups ---- */
 
-function Windows({ box, right, wrap, look, say }: { box: { w: number; h: number }; right: number; wrap: React.RefObject<HTMLDivElement | null>; look: (id: string) => void; say: (t: string) => void }) {
+function Windows({ box, right, wrap, look, play, say }: { box: { w: number; h: number }; right: number; wrap: React.RefObject<HTMLDivElement | null>; look: (id: string) => void; play: (id: string, clip: string) => void; say: (t: string) => void }) {
   const wins = useSandUi((s) => s.windows);
-  return <>{wins.map((w) => <Window key={w.id} w={w} box={box} right={right} wrap={wrap} look={look} say={say} />)}</>;
+  return <>{wins.map((w) => <Window key={w.id} w={w} box={box} right={right} wrap={wrap} look={look} play={play} say={say} />)}</>;
 }
 
-function Window({ w, box, right, wrap, look, say }: { w: Win; box: { w: number; h: number }; right: number; wrap: React.RefObject<HTMLDivElement | null>; look: (id: string) => void; say: (t: string) => void }) {
+function Window({ w, box, right, wrap, look, play, say }: { w: Win; box: { w: number; h: number }; right: number; wrap: React.RefObject<HTMLDivElement | null>; look: (id: string) => void; play: (id: string, clip: string) => void; say: (t: string) => void }) {
   const f = ifaceOf(w.id);
   const ui = useSandUi.getState;
   const [ghost, setGhost] = React.useState<{ x: number; y: number; over: boolean } | null>(null);
@@ -437,7 +437,7 @@ function Window({ w, box, right, wrap, look, say }: { w: Win; box: { w: number; 
         </header>
         <div data-sandui-window-body="" className="relative min-h-0 flex-1" style={{ overflow: "auto", padding: f.id === "mob" ? 0 : 10 }}>
           <React.Suspense fallback={<span style={{ color: DIM, padding: 10, display: "block" }}>Opening…</span>}>
-            {f.render({ owner: w.owner, close: () => ui().close(w.id), look })}
+            {f.render({ owner: w.owner, close: () => ui().close(w.id), look, play })}
           </React.Suspense>
         </div>
         <div aria-hidden data-sandui-window-size="" onPointerDown={(e) => drag(e, "size")} style={{ position: "absolute", right: 0, bottom: 0, width: 16, height: 16, cursor: "nwse-resize", background: `linear-gradient(135deg, transparent 50%, ${EDGE} 50%)` }} />

@@ -229,9 +229,9 @@ try {
   const bq = await page.evaluate(() => { const w = document.querySelector('[data-sandui-window="questions"]'); return w ? { owner: w.getAttribute("data-owner"), builder: !!w.querySelector("[data-sandui-builder-questions]"), text: w.textContent.slice(0, 140) } : null; });
   await press('[data-sandui-drop-in="questions"]');
   await page.waitForFunction(() => [...document.querySelectorAll('[data-sandui-question]')].some((x) => x.textContent.includes('SANDUI test: two croc takes')), null, { timeout: 120_000 }).catch(() => {});
-  const sq = await page.evaluate(() => { const w = document.querySelector('[data-sandui-window="questions"]'); const all = w ? [...w.querySelectorAll("[data-sandui-question]")] : []; const q = all.find((x) => x.textContent.includes("SANDUI test: two croc takes")); return w ? { owner: w.getAttribute("data-owner"), sand: !!w.querySelector("[data-sandui-sand-questions]"), takes: q ? [...q.querySelectorAll("[data-sandui-take]")].map((t) => t.getAttribute("data-sandui-take")) : [], verdicts: q ? q.querySelectorAll("[data-sandui-verdict]").length : 0, ids: all.map((x) => x.getAttribute("data-sandui-question")).slice(0, 12) } : null; });
+  const sq = await page.evaluate(() => { const w = document.querySelector('[data-sandui-window="questions"]'); const all = w ? [...w.querySelectorAll("[data-sandui-question]")] : []; const takes = w ? [...w.querySelectorAll('[data-sandq-take^="sandui-test-round:"]')] : []; return w ? { owner: w.getAttribute("data-owner"), sand: !!w.querySelector("[data-sandui-sand-questions]"), takes: takes.map((t) => t.getAttribute("data-sandui-take")), verdicts: w.querySelectorAll('[data-sandq-tick^="sandui-test-round:"]').length, ids: all.map((x) => x.getAttribute("data-sandui-question")).slice(0, 12) } : null; });
   const g0 = await page.evaluate(() => window.__sandui.guests().length), b0 = await page.evaluate(() => window.__sandui.beams());
-  await press('[data-sandui-bring="croc_r2_t1"]').catch(() => {});
+  await press('[data-sandui-take="croc_r2_t1"]').catch(() => {});
   await page.waitForFunction((n) => window.__sandui.guests().length > n, g0, { timeout: 180_000, polling: 500 }).catch(() => {});
   await page.waitForTimeout(400);
   const g1 = await page.evaluate(() => window.__sandui.guests().length), b1 = await page.evaluate(() => window.__sandui.beams());
