@@ -36,7 +36,7 @@ export function mainFighter(this: ModelStage): Fighter | null {
   const w = this.world;
   if (!w) return null;
   const r = this.mainR * this.sized;
-  return { ...makeFighter({ id: "main", name: w.look.name || "creature", x: w.base.x, z: w.base.z, heading: this.life?.heading ?? 0, r, walk: 0, hp: this.status.hp, maxHp: this.status.maxHp, fear: 0.15, anger: 0.5 }, () => 0.5), phase: this.status.dead ? "dead" : this.mainTask?.winding ? "windup" : "circle" };
+  return { ...makeFighter({ id: "main", name: `${this.mainName()} ${this.src ?? ""}`, x: w.base.x, z: w.base.z, heading: this.life?.heading ?? 0, r, walk: 0, hp: this.status.hp, maxHp: this.status.maxHp, fear: 0.15, anger: 0.5 }, () => 0.5), phase: this.status.dead ? "dead" : this.mainTask?.winding ? "windup" : "circle" };
 }
 
 /** A blow on the first model: health, the knockback, and (not busy) it turns on the one that hit it. */

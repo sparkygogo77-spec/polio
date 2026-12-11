@@ -12,6 +12,7 @@ import { HandMotion, type HandPose } from "./hand.ts";
 import { Hotbar, type Control, type HeldItem } from "./hotbar.ts";
 import { BlockEdits, type Target } from "./blocks.ts";
 import { bobView, shakeView } from "../playtest/physics.ts";
+import { GunPlay } from "./gun.ts";
 
 const D = THREE.MathUtils.degToRad;
 /** The lantern's place in the view (70° hand pass, metres in front of the eye), measured off J's screenshot: lower
@@ -57,6 +58,8 @@ export class PlayKit {
   private bobOn = { x: 0, y: 0, rz: 0, rx: 0 };
   onControl: ((c: Control) => void) | null = null;
   private ctx: PlayCtx | null = null;
+  /** 🔫 GUN1911B: the 1911 when one is in your hand (its own hand pass, shots, effects). */
+  readonly gun = new GunPlay();
 
   constructor() {
     this.hand.name = "play_hand";
@@ -77,11 +80,24 @@ export class PlayKit {
     if (this.hand.parent !== camera) camera.add(this.hand);
     if (this.edits.group.parent !== scene) scene.add(this.edits.group);
   }
-  show(on: boolean) { this.hand.visible = on; this.edits.group.visible = on; if (!on) { this.attacking = false; this.edits.stopDig(); this.edits.show(null); } }
+  show(on: boolean) { this.hand.visible = on; this.edits.group.visible = on; this.gun.show(on && this.holdsGun()); if (!on) { this.attacking = false; this.edits.stopDig(); this.edits.show(null); } }
+  /** 🔫 GUN1911B: a gun is in your hand. */
+  holdsGun() { return this.hotbar.held.kind === "gun"; }
 
   /** Puts the item in your hand: a lantern lower left (loaded once), a block in the fist. */
   setItem(item: HeldItem) {
     this.fistItem.clear();
+    /* 🔫 GUN1911B: a gun is drawn in its own pass with its own arm; this hand's arm and lantern step aside. */
+    const gun = item.kind === "gun";
+    this.arm.group.visible = !gun;
+    this.gun.show(gun && this.hand.visible);
+    if (gun) {
+      this.lantern.visible = false;
+      this.attacking = false;
+      this.edits.stopDig();
+      this.gun.setTake(item.take ?? "D", item.url ?? `/models/gun1911b_${item.take ?? "D"}.glb`);
+      return;
+    }
     if (item.kind === "block") {
       const mats = [0, 1, 2, 3, 4, 5].map((f) => new THREE.MeshLambertMaterial({ color: f === 2 && item.top ? item.top : item.colour, depthTest: false, depthWrite: false, fog: false, transparent: item.id === "glass", opacity: item.id === "glass" ? 0.55 : 1 }));
       const b = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), mats);
@@ -123,6 +139,7 @@ export class PlayKit {
 
   /** Left button down / up. Down swings at once (and hits a creature in reach); held, it digs the block looked at. */
   attack(down: boolean, ctx: Pick<PlayCtx, "camera" | "creatures"> | null = this.ctx) {
+    if (this.holdsGun()) { this.gun.pull(down, this.gunCtx()); return; }
     this.attacking = down;
     if (!down) { this.edits.stopDig(); return; }
     this.motion.swing();
@@ -130,9 +147,34 @@ export class PlayKit {
   }
   /** Right button: places the held block. False when the hand holds nothing placeable (the cursor menu then opens). */
   use(body: { x: number; feet: number; z: number }): boolean {
+    if (this.holdsGun()) { this.gun.aimDown(true); return true; }
     if (!this.hotbar.placeable()) return false;
     if (this.edits.place(this.aim, this.hotbar.held, body)) this.motion.swing();
     return true;
+  }
+
+  /** 🔫 GUN1911B: the right button let go (stops aiming down the sights). */
+  useUp() { if (this.holdsGun()) this.gun.aimDown(false); }
+  /** 🔫 GUN1911B: R reloads, T inspects while a gun is in hand. True when the key was the gun's. */
+  key(code: string): boolean {
+    if (!this.holdsGun()) return false;
+    if (code === "KeyR") { this.gun.reload(); return true; }
+    if (code === "KeyT") { this.gun.inspect(); return true; }
+    return false;
+  }
+  /** 🔫 GUN1911B: after the world is drawn: the gun's hand pass. */
+  overlay(renderer: THREE.WebGLRenderer) { const c = this.ctx?.camera; if (c && this.holdsGun() && this.hand.visible) this.gun.overlay(renderer, c); }
+  /** 🔫 GUN1911B: the world view narrows while you aim down the sights. */
+  zoom() { return this.holdsGun() ? this.gun.zoom() : 1; }
+  private gunCtx(ctx: PlayCtx | null = this.ctx) {
+    if (!ctx) return null;
+    const p = this.pose;
+    return {
+      dt: ctx.dt, camera: ctx.camera, scene: ctx.scene, worldRoot: ctx.worldRoot, extraRoots: [this.edits.group],
+      heightAt: (x: number, z: number) => ctx.world.heightAt(x, z), creatures: ctx.creatures,
+      sway: (p ? [p.sway[0], p.sway[1]] : [0, 0]) as [number, number], bob: p ? { x: p.bob.x, y: p.bob.y } : { x: 0, y: 0 },
+      moving: this.motion.walk > 0.02,
+    };
   }
 
   private hitCreature(ctx: Pick<PlayCtx, "camera" | "creatures">): boolean {
@@ -175,8 +217,9 @@ export class PlayKit {
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir);
     this.aim = this.edits.target(ctx.world, ctx.eye, dir);
-    this.edits.show(this.aim);
-    if (this.attacking) {
+    const gun = this.holdsGun();
+    this.edits.show(gun ? null : this.aim);
+    if (this.attacking && !gun) {
       if (!this.motion.swinging()) { this.motion.swing(); this.hitCreature(ctx); }
       this.edits.dig(ctx.world, this.aim, dt);
     }
@@ -204,9 +247,12 @@ export class PlayKit {
     camera.translateX(vb.x); camera.translateY(vb.y);
     camera.rotateZ(vb.rz); camera.rotateX(vb.rx);
     if (ctx.shake && ctx.shake.deg > 0) { const s = shakeView(ctx.shake.t, ctx.shake.deg); camera.rotateX(s.rx); camera.rotateZ(s.rz); }
+    /* 🔫 GUN1911B: the gun's clips, kick on the view and its effects in the world. */
+    this.gun.show(gun && this.hand.visible);
+    const gunBusy = gun ? this.gun.frame(this.gunCtx(ctx)!) : false;
     camera.updateMatrixWorld();
     const settling = Math.abs(p.sway[0]) + Math.abs(p.sway[1]) > 1e-4 || Math.abs(p.lantern[0]) + Math.abs(p.lantern[1]) > 1e-3 || p.swing > 0 || this.motion.bob > 1e-3;
-    return settling || busyBlocks || this.attacking;
+    return settling || busyBlocks || this.attacking || gunBusy;
   }
 
   /** Where the lantern is on screen (−1..1 across and up): its box's corners projected. Null when not shown. */
@@ -232,8 +278,9 @@ export class PlayKit {
       aim: this.aim ? { at: this.aim.at, face: this.aim.face, kind: this.aim.kind, dist: r(this.aim.dist) } : null,
       breaking: this.edits.breaking ? { t: r(this.edits.breaking.t), total: this.edits.breaking.total } : null,
       ...this.edits.stats, own: this.edits.own.size, hits: this.hits.length,
+      gun: this.holdsGun() ? this.gun.info() : null,
     };
   }
 
-  dispose() { this.hand.removeFromParent(); this.arm.dispose(); this.edits.dispose(); }
+  dispose() { this.hand.removeFromParent(); this.arm.dispose(); this.edits.dispose(); this.gun.dispose(); }
 }

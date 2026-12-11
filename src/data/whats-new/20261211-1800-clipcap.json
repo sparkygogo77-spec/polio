@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T18:00:00Z",
+  "added": [
+    {
+      "words": "A clip key on the Helper: Ctrl+Alt+C records your screen at 120 fps straight on the graphics card (like ShadowPlay, the processor stays free), Ctrl+Alt+C again stops it (15 s at most). The clip lands above the coordinator's message box as a ticked chip of six frames, ready to go with your next prompt; the whole clip is in Videos\\Polio clips. Needs ffmpeg once (winget install Gyan.FFmpeg)",
+      "where": "[data-clip-strip]",
+      "open": [],
+      "in": "Helper (tray key) and the C-Panel"
+    }
+  ],
+  "removed": []
+}

@@ -166,7 +166,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   }, [stage, play.on, toggleFly]);
   const readHotbar = React.useCallback(() => {
     const h = stage()?.playHand();
-    return h ? { item: h.item, selected: h.selected, breaking: h.breaking, sprinting: h.sprinting } : null;
+    return h ? { item: h.item, selected: h.selected, breaking: h.breaking, sprinting: h.sprinting, ammo: h.gun ? `${h.gun.loaded} / ${h.gun.reserve}` : null } : null;
   }, [stage]);
   const shoot = async () => {
     const st = stage();

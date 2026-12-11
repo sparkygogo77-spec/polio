@@ -1,0 +1,19 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T22:00:00Z",
+  "added": [
+    {
+      "words": "Zombies in your sandbox: press 🧟 Zombies in the sandbox's bottom bar and round 1 starts round you. Zombies come in from the sandbox's edge, each built from its feet up, each at its own speed (shamblers and walkers first, runners and sprinters as the rounds go up), and find their way to you over the blocks. Click a zombie to shoot it with the 1911 (a damage number shows over it, head shots double), R reloads. The top left shows the round, your points, your health and your rounds; kill them all and the next round comes after a short pause. ⚙ has sliders for the start round, players and game speed",
+      "where": "Sandbox, bottom bar: 🧟 Zombies",
+      "open": [],
+      "in": "Builder"
+    },
+    {
+      "words": "The Test box plays the 15 zombies tests (rounds, speeds, the 1911's fall-off, windows and boards, points, going down, reloading, crowds), the same files the game runs, with the zombies drawn as blocky figures",
+      "where": "Test box (command menu: Test box), the zm_ tests",
+      "open": [],
+      "in": "Builder"
+    }
+  ],
+  "removed": []
+}

@@ -25,7 +25,7 @@
  *   when he presses Approve on that lane.
  * - The tray (helper/install/tray.ps1) runs this with its stdin and stdout
  *   piped: it reads `@pair <code>` and `@ready <port>`, and writes
- *   `pause-all`, `resume-all` and `quit` (with --tray, the helper also quits
+ *   `pause-all`, `resume-all`, `clip` and `quit` (with --tray, the helper also quits
  *   when the tray's pipe closes).
  * - A PC lane gets the site tools (helper/mcp/site.ts, through --mcp-config)
  *   and its own lane ticket, so it can read and change the site J has open,
@@ -66,6 +66,7 @@ import { readInstalled } from "../install/version.ts";
 import { PhoneLink } from "./phone.ts";
 import { startHelperServer, HELPER_PORT, type RunnerLike } from "./server.ts";
 import { BridgeLog } from "./bridgeLog.ts";
+import { ClipRecorder } from "../clip/recorder.ts";
 import { SiteTickets, siteMcpConfig, withSiteTickets } from "./tickets.ts";
 
 // ---- after green: merge, then the live check ---------------------------------
@@ -246,7 +247,7 @@ export function realBrowser(shotsDir: string) {
  * Pause all pauses every working lane and remembers them; Resume all resumes
  * those. `deny` is the code window's Deny: the waiting pairing code ends.
  */
-export function trayCommands(runner: RunnerLike, quit: () => void, pairing?: Pick<Pairing, "deny">) {
+export function trayCommands(runner: RunnerLike, quit: () => void, pairing?: Pick<Pairing, "deny">, clip?: () => unknown) {
   const pausedByTray = new Set<string>();
   const control = (lane: string, d: "pause" | "resume") => runner.control({ v, kind: "control", lane, do: d, by: "j" } as Control);
   return async (line: string) => {
@@ -260,6 +261,8 @@ export function trayCommands(runner: RunnerLike, quit: () => void, pairing?: Pic
       for (const lane of pausedByTray) await control(lane, "resume");
       pausedByTray.clear();
     } else if (cmd === "deny") pairing?.deny();
+    // 🎥 CLIPCAP: the tray's Ctrl+Alt+C: start a screen clip, or stop the one recording.
+    else if (cmd === "clip") await clip?.();
     else if (cmd === "quit") quit();
   };
 }
@@ -376,8 +379,10 @@ if (import.meta.main) {
   guard.start();
   const keepGuard = setInterval(() => { try { guard.check(); } catch { /* the next minute looks again */ } }, 60_000);
   keepGuard.unref();
+  // 🎥 CLIPCAP (J, 8 Dec): the clip key's recorder; nothing runs until the key is pressed.
+  const clips = new ClipRecorder({ ffmpeg: process.env.POLIO_FFMPEG || null });
   const helper = await startHelperServer({
-    guard,
+    guard, clips,
     feed: { status: () => feedSync.status },
     runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir), phone,
     // 🔄 HELPERBUTTON: Home's one-press update runs this install's update.ps1 (only an install made by setup has one).
@@ -408,7 +413,7 @@ if (import.meta.main) {
   process.on("SIGINT", quit);
   process.on("SIGTERM", quit);
   // The tray pipes stdin; from a terminal these lines can be typed too.
-  const tray = trayCommands(runner, () => void quit(), pairing);
+  const tray = trayCommands(runner, () => void quit(), pairing, () => clips.toggle());
   const lines = createInterface({ input: process.stdin }).on("line", (l) => void tray(l));
   // Started by the tray: when the tray goes, so does the helper (and its lanes).
   if (values.tray) lines.on("close", () => void quit());

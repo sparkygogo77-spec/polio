@@ -1,0 +1,17 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T16:00:00Z",
+  "added": [
+    {
+      "words": "A saved prompt of the wrong kind no longer takes the whole Builder down on every reload: it reads as empty, and the C-Panel's line is there to type in",
+      "where": "[data-agents-left] [data-void-text-input]",
+      "in": "Builder → C-Panel"
+    },
+    {
+      "words": "Anything that hits an error while the page draws (a right-click menu, a part, the C-Panel) no longer turns the Builder into the black \"This page couldn't load\" page: the page is drawn again at once, with what you typed still in the line, and a short note says it happened",
+      "where": "[data-agents-left] [data-void-text-input]",
+      "in": "Builder"
+    }
+  ],
+  "removed": []
+}

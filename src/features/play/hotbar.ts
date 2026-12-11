@@ -9,13 +9,20 @@
  * No imports: tests/playhand.mjs runs this file as it is.
  */
 
-export type HeldItem = { id: string; label: string; kind: "lantern" | "block"; url?: string; colour?: string; top?: string };
+export type HeldItem = { id: string; label: string; kind: "lantern" | "block" | "gun"; url?: string; colour?: string; top?: string; take?: string };
+
+/** 🔫 GUN1911B (J, 11 Dec 2026: "a nice silver or standard clean looking metal looking 1911 that has 1st person full
+ *  effects while shooting"): the six 1911 takes of round gun1911b-1, each one you can hold and fire. */
+export const GUNS: HeldItem[] = [
+  ["A", "Big blocks"], ["B", "Fine blocks"], ["C", "Micro blocks"], ["D", "Sharp plates"], ["E", "Chamfered plates"], ["F", "Rounded plates"],
+].map(([t, name]) => ({ id: `gun1911b_${t}`, label: `1911 · ${t} · ${name}`, kind: "gun" as const, url: `/models/gun1911b_${t}.glb`, take: t }));
 
 /** The items under test, in the order key 1 goes through them. */
 export const ITEMS: HeldItem[] = [
   { id: "dark_lantern", label: "Dark Lantern", kind: "lantern", url: "/models/dark_lantern.glb" },
   { id: "dark_lantern_g3", label: "Dark Lantern (G3)", kind: "lantern", url: "/models/dark_lantern_g3.glb" },
   { id: "dark_lantern_L1", label: "Dark Lantern (L1)", kind: "lantern", url: "/models/dark_lantern_L1.glb" },
+  ...GUNS,
   { id: "grass", label: "Grass block", kind: "block", colour: "#8b5a2b", top: "#5f9f35" },
   { id: "stone", label: "Stone", kind: "block", colour: "#8a8a8a" },
   { id: "planks", label: "Oak planks", kind: "block", colour: "#b8945f" },

@@ -30,6 +30,7 @@ export const SANDBOX_PANELS = [
   ["big tool (Every setting, lab, map)", "[data-sandbox-wide]"], // 🐂 SANDLAB
   ["panel icons", "[data-sandbox-panels]"],
   ["new model words", "[data-modelpipe-form]"], // 🧭 SANDUI (the pop-ups float over on purpose: J, "it should popup over")
+  ["zombies HUD", "[data-zombies-hud]"], // 🧟 ZOMBIESAND: round, points, health, the 1911
 ];
 
 /** 📈 TOKENRISE2: the Usage page's sections, one under the other (Builder → C-Panel → Usage). */
@@ -109,4 +110,12 @@ export const FLOOR_PANELS = [
   ["floor stage", "[data-floor-stage]"],
   ["floor pane", "[data-floor-pane]"],
   ["floor line", "[data-floor-line]"],
+];
+
+/** 🗂 ENVSPACES: the Environments page (Builder → Environments): workspaces beside the ask, the holds list and the 3D view. */
+export const ENV_PANELS = [
+  ["workspaces", '[data-env-panel="workspaces"]'],
+  ["ask", '[data-env-panel="ask"]'],
+  ["holds", '[data-env-panel="holds"]'],
+  ["view", '[data-env-panel="view"]'],
 ];

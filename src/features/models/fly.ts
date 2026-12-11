@@ -165,6 +165,8 @@ export class Flyer {
       /* 🎥 THIRDVIEW: F5 swaps the view while you Play (the page is not reloaded). */
       if (e.code === "F5" && this.play && !e.ctrlKey && !e.shiftKey && this.viewKey) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.viewKey(); this.wake(); return; }
       if (e.code === "KeyR" && e.shiftKey && this.play && !e.repeat && this.lanternKey?.()) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
+      /* 🔫 GUN1911B: R reloads and T inspects while a gun is in your hand. */
+      if (this.play && this.kit && !e.ctrlKey && !e.shiftKey && (e.code === "KeyR" || e.code === "KeyT") && this.kit.holdsGun()) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit.key(e.code); this.wake(); return; }
       const slot = this.play && this.kit && !e.ctrlKey ? slotOfCode(e.code) : -1;
       if (slot >= 0) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit!.slot(slot); this.wake(); return; }
       if (!MOVE_KEYS.has(e.code)) return;
@@ -203,7 +205,7 @@ export class Flyer {
       this.look(e.clientX - this.drag.x, e.clientY - this.drag.y);
       this.drag = { x: e.clientX, y: e.clientY };
     };
-    const release = (e?: PointerEvent) => { this.drag = null; if (!e || e.button === 0) this.kit?.attack(false); if (!e || e.button === 2 || e.button === 0) { this.charge?.(false, { left: !!e && (e.buttons & 1) === 1, right: !!e && (e.buttons & 2) === 2 }); this.wake(); } };
+    const release = (e?: PointerEvent) => { this.drag = null; if (!e || e.button === 0) this.kit?.attack(false); if (!e || e.button === 2) this.kit?.useUp(); if (!e || e.button === 2 || e.button === 0) { this.charge?.(false, { left: !!e && (e.buttons & 1) === 1, right: !!e && (e.buttons & 2) === 2 }); this.wake(); } };
     const wheel = (e: WheelEvent) => {
       e.preventDefault(); e.stopPropagation();
       this.speed = Math.max(1, Math.min(400, this.speed * (e.deltaY < 0 ? 1.25 : 0.8)));

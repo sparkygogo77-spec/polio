@@ -165,8 +165,9 @@ export function stepMainTask(this: ModelStage, dt: number) {
 export function stepMainMind(this: ModelStage, t: number) {
   const L = this.life, w = this.world;
   if (!L || !w) return;
-  if (!this.mainMind) this.mainMind = new Mind(natureOf(w.look.name || "creature", this.mainR), rng(41));
+  if (!this.mainMind) this.mainMind = new Mind(natureOf(`${this.mainName()} ${w.look.name}`, this.mainR), rng(41));
   const M = this.mainMind;
+  M.mood = this.status.mood;
   if (!this.guests.length) { stepPrey.call(this, t); this.othersNow = this.sandboxOthers(); }
   const arrived = this.mainWas === "move" && L.state === "rest";
   this.mainWas = L.state;
@@ -655,6 +656,9 @@ export function setMood(this: ModelStage, m: Mood) {
   this.status.mood = m;
   const L = this.life;
   if (L) { if (L.state === "rest") L.restLeft = Math.min(L.restLeft, restBy(m, 3)); L.actLeft = Math.min(L.actLeft, actBy(m, 4)); }
+  /* 💬 SANDWORDS: its mind takes the mood at once; enraged, a rest or a sleep is cut short (it picks again). */
+  const M = this.mainMind;
+  if (M) { M.mood = m; if (m === "enraged" && (M.action === "rest" || M.action === "sleep") && !M.held) M.left = 0; }
   this.dirty = true;
 }
 

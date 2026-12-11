@@ -24,7 +24,11 @@ export type ZombieNumbers = {
   points: { hit: number; kill: number; kill_head: number; kill_melee: number; board: number; board_cap_per_round: number; start: number };
   player: { health: number; swipe: number; regen_after: number; regen_per_s: number };
   barricade: { boards: number; tear_every: number; repair_every: number };
-  drops: { first_at: number; per_extra_player: number; bar_mult: number; max_per_round: number; kinds: string[] };
+  drops: { first_at: number; per_extra_player: number; bar_mult: number; max_per_round: number; kinds: string[]; lasts_s: number; stays_s: number };
+  /** 🧟 ZOMBIEMOD: one zombie's reach and swipe pace, each leg's share of its health, the rise out of the ground, where a shot counts as head or legs (share of its height). */
+  zombie: { reach: number; swipe_every: number; leg_share: number; rise_s: number; head_from: number; legs_below: number };
+  /** 🧟 ZOMBIEMOD: the gun every player starts with: 🔫 GUN1911's card numbers, plus its reload time and clip order. */
+  start_gun: Weapon & { card: string; reload_s: number; reload_clips: string[] };
 };
 /** The gun card's `weapon` block (🔫 GUN1911's cards: creatures/gun1911/gun1911_<T>.card.json). */
 export type Weapon = {
@@ -134,6 +138,40 @@ export const heard = (dist: number, w: Weapon) => dist <= w.sound_range_blocks;
 
 /** Shots it takes to kill `hp` at `dmg` a shot. */
 export const shotsToKill = (hp: number, dmg: number) => Math.ceil(hp / Math.max(1e-9, dmg));
+
+/* ---------- a shot on a zombie's body (🧟 ZOMBIEMOD) ---------- */
+export type Part = "head" | "body" | "leg_l" | "leg_r";
+/** The part a shot lands on, from how far up the zombie it lands (0 feet, 1 top) and its side (below 0 = its left). */
+export function partAt(share: number, side: number, n: ZombieNumbers): Part {
+  return share >= n.zombie.head_from ? "head" : share < n.zombie.legs_below ? (side < 0 ? "leg_l" : "leg_r") : "body";
+}
+export type Body = { hp: number; legL: number; legR: number; crawling: boolean };
+/** A new zombie's body: its round's health, each leg leg_share of it. */
+export function freshBody(hp: number, n: ZombieNumbers): Body {
+  const leg = Math.round(hp * n.zombie.leg_share * 100) / 100;
+  return { hp, legL: leg, legR: leg, crawling: false };
+}
+/** One shot: the body loses the damage, a leg too when hit there; both legs gone and it crawls. The points it earns: a kill's (head or body) or a hit's. */
+export function shotOn(b: Body, part: Part, dmg: number, n: ZombieNumbers, double = false): { killed: boolean; points: number; legsLost: boolean } {
+  b.hp = Math.max(0, Math.round((b.hp - dmg) * 100) / 100);
+  if (part === "leg_l") b.legL = Math.max(0, Math.round((b.legL - dmg) * 100) / 100);
+  if (part === "leg_r") b.legR = Math.max(0, Math.round((b.legR - dmg) * 100) / 100);
+  const killed = b.hp <= 0;
+  let legsLost = false;
+  if (!killed && !b.crawling && b.legL <= 0 && b.legR <= 0) { b.crawling = true; legsLost = true; }
+  const points = pointsFor(killed ? (part === "head" ? "kill_head" : "kill") : "hit", n, double);
+  return { killed, points, legsLost };
+}
+
+/** A reload: what moves from the reserve into the magazine. [magazine, reserve] after. */
+export function reloadInto(mag: number, reserve: number, size: number): [number, number] {
+  const take = Math.max(0, Math.min(size - mag, reserve));
+  return [mag + take, reserve - take];
+}
+/** The reload's clips in order: the slide is only let go when it was locked back (the magazine ran dry). */
+export function reloadClips(locked: boolean, n: ZombieNumbers): string[] {
+  return n.start_gun.reload_clips.filter((c) => locked || c !== "slide_release");
+}
 
 /* ---------- points ---------- */
 export type PointEvent = "hit" | "kill" | "kill_head" | "kill_melee" | "board";

@@ -10,6 +10,7 @@
  */
 import * as React from "react";
 import { publish } from "@/core/toasts/store";
+import { keepCrash } from "@/core/shell/crashLog";
 
 interface Props {
   /** What this is, for the console line. */
@@ -35,6 +36,7 @@ export class MenuGuard extends React.Component<Props, { deadAt: unknown; dead: b
 
   componentDidCatch(error: unknown, info: React.ErrorInfo) {
     console.error(`[menu] "${this.props.id}" threw while drawing and was closed.`, error, info?.componentStack);
+    keepCrash(`menu:${this.props.id}`, error, info?.componentStack);
     this.setState({ deadAt: this.props.resetKey ?? "" });
     try { this.props.onError(); } catch { /* closing is best effort */ }
     try {

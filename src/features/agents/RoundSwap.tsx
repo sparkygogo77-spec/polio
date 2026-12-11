@@ -40,6 +40,18 @@ import { diffOf, followWant, tweakAnswer, type DiffPart } from "./askRow";
 import { setAskTakes } from "./askStore";
 import { DiffNote, DIFF_GLOW_CSS } from "./DiffNote";
 import { QuestionRow } from "./QuestionRow";
+import { askTime } from "./inbox/inbox.ts";
+import { ageWords } from "./panel/paneQuestionText";
+
+/** 🧩 CPANELLEFT (J, 8 Dec: "i should be able to see the age of the question"): how long ago the question in view was asked, kept fresh. */
+function AskAge({ at, tone }: { at: number; tone: string }) {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
+  const age = ageWords(at, now);
+  if (!age) return null;
+  return <span data-swap-age={age} title={`Asked ${age === "now" ? "just now" : `${age} ago`} (${new Date(at).toLocaleString()})`}
+    style={{ marginLeft: 8, padding: "0 6px", borderRadius: 5, fontSize: 11, fontWeight: 800, color: "#04121c", background: tone, verticalAlign: "1px", whiteSpace: "nowrap" }}>{age === "now" ? "just now" : `${age} ago`}</span>;
+}
 import { askLines, clearPicks, flipPick, modelTake, picksAnswer, setShownOption, usePicks, useWantOption } from "./shownOption";
 import { setColumns } from "@/features/models/float/store";
 import { LockedView, OverheadKey } from "@/features/hub/stage/LockedView";
@@ -641,7 +653,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
       <div ref={consoleRef} data-swap-console="" role="status" aria-label="What the chat wants to know" className="absolute flex flex-col"
         style={{ left: SIDE, right: SIDE, top: inStage ? 4 : 8, zIndex: 2, gap: 2, padding: "7px 12px", borderRadius: 9, background: "rgba(10,6,18,.94)", border: `1px solid ${tone}`, fontSize: 13, lineHeight: 1.35, color: SOFT, visibility: "visible" }}>
         {asks.map((l, i) => <div key={i} data-swap-console-line={i === 0 ? "ask" : /^(What|Why|How):/.test(l) ? l.slice(0, l.indexOf(":")).toLowerCase() : o && i === asks.length - (slide.kind === "question" ? 2 : 1) ? "option" : "note"}
-          style={i === 0 ? { color: INK, fontWeight: 800, fontSize: 14.5 } : undefined}>{l}</div>)}
+          style={i === 0 ? { color: INK, fontWeight: 800, fontSize: 14.5 } : undefined}>{l}{i === 0 ? <AskAge at={askTime(slide)} tone={tone} /> : null}</div>)}
         {o && dif.length ? <DiffNote key={o.key} what={o.key.toUpperCase()} says={dif.map((d) => d.says)} attrs={{ "data-swap-diff": o.key }} /> : null}
         <QuestionRow style={{ marginTop: 4 }} />
       </div>

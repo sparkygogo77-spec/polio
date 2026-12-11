@@ -12,6 +12,7 @@ import { FALL_FROM, bodyParts, clipFor, fallDamage, groundClip, inPart, type Sce
 import { wearJSpider } from "./looks";
 import { Mind, natureOf, type Choice, type Needs, type Sense } from "./mind";
 import { mcStatsFor } from "./mc";
+import { doingWords } from "./plainName";
 import { GETUP_S } from "./charge";
 import { accelOf, makeFighter, massOf, stepFight, takeDodge, takeHit, turnRateOf, windUpOf, type FightEvent, type Fighter } from "./fight";
 import { fillClips, swimsHere, swimBob } from "./clipshare";
@@ -770,7 +771,7 @@ export class Guest {
     return true;
   }
 
-  setMood(m: Mood) { this.status.mood = m; if (this.state === "rest") this.restLeft = Math.min(this.restLeft, restBy(m, 3)); this.actLeft = Math.min(this.actLeft, actBy(m, 4)); }
+  setMood(m: Mood) { this.status.mood = m; this.mind.mood = m; if (m === "enraged" && (this.mind.action === "rest" || this.mind.action === "sleep") && !this.mind.held) this.mind.left = 0; if (this.state === "rest") this.restLeft = Math.min(this.restLeft, restBy(m, 3)); this.actLeft = Math.min(this.actLeft, actBy(m, 4)); }
 
   /**
    * A hit (J: "instant damage … like in game"): its hurt clip once; at no health its death clip, then it lies still.
@@ -1234,6 +1235,7 @@ export class Guest {
     /* Its mind: needs drift; when what it does is over it picks again (a weighted random draw), and says why. */
     if (this.auto && this.state !== "fall" && !this.task) {
       if (this.mind.held && this.state === "rest" && (this.restLeft -= t) <= 0) { this.mind.held = false; this.scene = ""; this.mind.left = 0; }
+      this.mind.mood = this.status.mood;
       const c = this.mind.tick(t, this.sense(), this.arrived);
       this.arrived = false;
       if (c) this.enact(c);
@@ -1298,7 +1300,7 @@ export class Guest {
     if (this.status.dead) return "dead";
     if (this.state === "fall") return "falling";
     if (this.scene && this.mind.held) return this.why || this.scene;
-    return this.why || "waking up";
+    return this.why || doingWords(this.state, this.baseName);
   }
 
   /** Where its head looks now (tests): the turn added to the clip's own, radians. */

@@ -18,6 +18,7 @@ import { LookMenu, type MenuChat } from "./fontboard/LookMenu";
 import { ConfirmBar } from "./fontboard/ConfirmBar";
 import { anyLookCss, markOf } from "./fontboard/anyPart";
 import { useAllPartLooks } from "./partLook";
+import { MenuGuard } from "@/core/context-menu/MenuGuard";
 
 type Open = { name: string; pointer: { x: number; y: number }; part: DOMRect; seq: number; chat: MenuChat | null };
 
@@ -67,5 +68,6 @@ export function PartLookPanel() {
   }, []);
   const close = React.useCallback(() => setOpen(null), []);
   if (!ready) return null;
-  return createPortal(<><AnyLooks />{open ? <LookMenu key={open.seq} name={open.name} pointer={open.pointer} part={open.part} chat={open.chat} onClose={close} /> : null}<ConfirmBar /></>, document.body);
+  return createPortal(<><AnyLooks />{/* 🖱 RIGHTCRASH: the look menu draws inside the right-click menus' guard: if it throws, it closes, the C-Panel stands. */}
+    {open ? <MenuGuard id="look" resetKey={open.seq} onError={close}><LookMenu key={open.seq} name={open.name} pointer={open.pointer} part={open.part} chat={open.chat} onClose={close} /></MenuGuard> : null}<ConfirmBar /></>, document.body);
 }
