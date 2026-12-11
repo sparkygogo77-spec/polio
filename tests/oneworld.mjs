@@ -41,6 +41,9 @@ const T0 = await old("src/features/creatures/terrain.ts", "terrain.ts");
 await old("src/features/creatures/place.ts", "place.ts");
 const P0 = await import(pathToFileURL(join(tmp, "place.ts")).href);
 const B0 = await old("src/features/creatures/biomegen.ts", "biomegen.ts");
+/* 🌫 SANDREAL2 made the land roll as the game's plains do (J: "make it 1 to 1"): the land world is held to this
+   checkout's terrain.ts (World must still give exactly what it gives); the sea is still held to base's. */
+const TNOW = await import(new URL("src/features/creatures/terrain.ts", ROOT).href);
 
 let r = 12345;
 const rnd = () => { r = (Math.imul(r, 1103515245) + 12345) >>> 0; return r / 4294967296; };
@@ -50,12 +53,13 @@ for (const [ground, seed] of [["sea", 5], ["land", 5], ["land", 77]]) {
   const w = W.genWorld(ground, seed);
   let bad = 0, wet = 0, first = "";
   for (const [x, z] of pts(200, 600)) {
-    const a = w.heightAt(x, z), b = T0.heightAt(ground, Math.floor(x), Math.floor(z), seed);
-    const wa = w.waterAt(x, z), wb = T0.waterAt(ground, x, z, seed);
+    const T1 = ground === "land" ? TNOW : T0;
+    const a = w.heightAt(x, z), b = T1.heightAt(ground, Math.floor(x), Math.floor(z), seed);
+    const wa = w.waterAt(x, z), wb = T1.waterAt(ground, x, z, seed);
     if (wa !== null) wet++;
     if (a !== b || wa !== wb) { bad++; first ||= `${x.toFixed(1)},${z.toFixed(1)}: ${a}/${b} water ${wa}/${wb}`; }
   }
-  check(`2. ${ground} world (seed ${seed}): 200 heights and waters through World match base's terrain.ts`, bad === 0, bad ? `${bad} differ, first ${first}` : `${wet} of 200 wet`);
+  check(`2. ${ground} world (seed ${seed}): 200 heights and waters through World match ${ground === "land" ? "terrain.ts" : "base's terrain.ts"}`, bad === 0, bad ? `${bad} differ, first ${first}` : `${wet} of 200 wet`);
 }
 
 const gp = B0.generatePlace(4242, 300, -180, 64);
@@ -93,7 +97,12 @@ for (let i = 0; i < 200; i++) p.step(1 / 60, land);
 check("5. The player stands on heightAt with its eyes 1.62 up", p.onGround && Math.abs(p.y - (land.heightAt(p.x, p.z) + EYE)) < 1e-6, `y ${p.y.toFixed(3)} ground ${land.heightAt(p.x, p.z)}`);
 p.held = new Set(["KeyW"]);
 let floating = 0;
-for (let i = 0; i < 240; i++) { p.step(1 / 60, land); if (p.onGround && Math.abs(p.y - (land.heightAt(p.x, p.z) + EYE)) > 1e-6 && !p.swimming) floating++; }
+/* On rolling land the box (0.6 across) may stand on the edge of a higher block, as in the game: its feet on the top of
+   one of the columns under its box. Stepping off a block it settles down over a few frames (Play's step down): that
+   is not floating; held over the ground for more than 4 frames in a row is. */
+const under = (x, z) => [-0.3, 0.3].flatMap((a) => [-0.3, 0.3].map((b) => land.heightAt(x + a * 0.999, z + b * 0.999)));
+let run = 0;
+for (let i = 0; i < 240; i++) { p.step(1 / 60, land); const off = p.onGround && !under(p.x, p.z).some((h) => Math.abs(p.y - (h + EYE)) < 1e-3) && !p.swimming; run = off ? run + 1 : 0; if (run > 4) floating++; }
 p.held = new Set();
 check("6. Walking 4 s over hills it never floats over the ground (eyes 1.62 over heightAt every step)", floating === 0 && p.moved > 10, `moved ${p.moved.toFixed(1)}, off ${floating}`);
 

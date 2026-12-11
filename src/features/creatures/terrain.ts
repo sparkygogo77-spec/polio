@@ -43,9 +43,17 @@ export function heightAt(ground: Ground, x: number, z: number, seed = 5): number
     if (s < 22) return Math.round(1 + s * 0.06 + dune);
     return Math.round(2 + Math.min(3, (s - 22) * 0.12) + (mid - 0.5) * 3 + (small - 0.5) + Math.max(0, dune * (1 - (s - 22) / 10)));
   }
-  const h = Math.max(0, Math.round((big - 0.5) * 9 + (mid - 0.5) * 3 + (small - 0.5)));
-  const f = lakeAt(x, z, seed);
-  return f > 0 ? Math.min(h, -1 - Math.round(f * 6)) : h;
+  /* 🌫 SANDREAL2 (J, 10 Dec: "this geography doesnt feel accurately generated enough … make it 1 to 1"): the game's
+     plains roll a few blocks up and down everywhere; the land was cut flat at 0 (half of it dead level). Now it rolls
+     round y 3; water lies only in its lakes. */
+  const h = Math.round(3 + (big - 0.5) * 8 + (mid - 0.5) * 3 + (small - 0.5) * 1.2);
+  const g = lakeRaw(x, z, seed);
+  /* A lake's bed is a bowl with a ragged floor (not rings of steps), and the land round it slopes down to its water
+     over a few blocks (it stood up to 6 blocks over the water in one sheer step). */
+  if (g > 0) return Math.min(h, -1 - Math.max(0, Math.round(ease(g) * 5 + (small - 0.5) * 1.6 + (mid - 0.5) * 1.2)));
+  if (g > -0.6 && h > 0) return Math.min(h, Math.round(-g * 12));
+  /* away from the lakes the land keeps above their water (a hollow is dry ground, not a puddle) */
+  return Math.max(0, h);
 }
 
 /**
@@ -55,10 +63,12 @@ export function heightAt(ground: Ground, x: number, z: number, seed = 5): number
  */
 export const LAKE_AT: readonly [number, number] = [0, 50];
 export const LAND_WATER = -0.4;
-export function lakeAt(x: number, z: number, seed = 5): number {
+export function lakeAt(x: number, z: number, seed = 5): number { return Math.max(0, Math.min(1, lakeRaw(x, z, seed))); }
+/** Under 0: how far out of a lake (its shore slope is the band down to -0.35). */
+function lakeRaw(x: number, z: number, seed: number): number {
   const near = 1.25 - Math.hypot(x - LAKE_AT[0], z - LAKE_AT[1]) / 28 + (noise(x / 9, z / 9, seed + 23) - 0.5) * 0.5;
   const far = (noise(x / 46, z / 46, seed + 21) - 0.66) / 0.3 + (noise(x / 9, z / 9, seed + 23) - 0.5) * 0.3;
-  return Math.max(0, Math.min(1, Math.max(near, far)));
+  return Math.max(near, far);
 }
 /** How far a spot is inland of the sea world's shore (blocks; < 0 = out to sea). The shore wanders round x 60. */
 export const SHORE_X = 60;
@@ -87,7 +97,10 @@ export function blockAt(ground: Ground, x: number, z: number, seed = 5): Block {
   const n = noise(x / 12, z / 12, seed + 7);
   if (ground === "sea") { const s = shoreAt(x, z, seed); return s > 22 + n * 6 ? "grass" : s > -40 ? "sand" : n < 0.62 ? "sand" : n < 0.82 ? "gravel" : "clay"; }
   if (lakeAt(x, z, seed) > 0) return n < 0.7 ? "sand" : "clay";
-  return heightAt(ground, x, z, seed) > 3 && n > 0.7 ? "stone" : "grass";
+  const y = heightAt(ground, x, z, seed);
+  /* the game's lake and pond edges: sand and a little gravel where the land meets the water */
+  if (y <= 0 && lakeRaw(x, z, seed) > -0.12) return n < 0.8 ? "sand" : "gravel";
+  return y > 8 && n > 0.7 ? "stone" : "grass";
 }
 export const COLOURS: Record<Block, string> = { sand: "#d9cc93", gravel: "#857f7b", clay: "#9aa3b2", grass: "#5f9b3c", dirt: "#7a5636", stone: "#7d7d7d" };
 
@@ -133,7 +146,9 @@ export function treesOf(ground: Ground, cx: number, cz: number, seed = 5): Tree[
   for (let i = 2; i < CHUNK - 2; i++) for (let k = 2; k < CHUNK - 2; k++) {
     const x = cx * CHUNK + i, z = cz * CHUNK + k;
     const wood = noise(x / 40, z / 40, seed + 51);
-    const p = wood > 0.62 ? 0.03 : 0.0025;
+    /* 🌫 SANDREAL2: the game's plains grow a lone tree in about one chunk of 16 × 16 in twenty (0.05 a chunk, 0.0002 a
+       column); lone trees were 0.0025 a column, about 13 times that. Woods (forest: ~10 a chunk) stay in patches. */
+    const p = wood > 0.62 ? 0.03 : 0.0002;
     if (hash(x, z, seed + 53) >= p) continue;
     if (blockAt(ground, x, z, seed) !== "grass") continue;
     const y = heightAt(ground, x, z, seed);
