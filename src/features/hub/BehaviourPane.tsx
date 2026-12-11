@@ -562,7 +562,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
       const id = sel;
       return (
         <>
-          <Thoughts who={id} needs={st.needs} action={st.action} thinks={st.thinks} />
+          <Thoughts who={id} needs={st.needs} action={st.action} thinks={stage()?.thoughtOf?.(id) || st.thinks} />
           {g ? <SheetLines name={g.name + " " + g.url} /> : null}
           <Scenes who={id} parts={st.parts} now={st.scene} why="" onScene={(sc, part) => sandbox.scene?.(id, sc, part)} />
         </>
@@ -570,7 +570,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
     }
     return (
       <>
-            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={mn.why || "waking up"} /><SheetLines name={stage()?.world?.look.name ?? ""} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
+            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={stage()!.thoughtOf("main")} /><SheetLines name={stage()?.world?.look.name ?? ""} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
       </>
     );
   }
