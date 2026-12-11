@@ -304,9 +304,9 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
       {chips.length ? (
         <div data-sandbox-prompt-chips={chips.length} className="flex flex-wrap gap-1">
           {chips.map((c) => (
-            <span key={c.id} data-sandbox-mention={c.what} className="inline-flex items-center gap-1 rounded-full" title={`${c.what} · ${c.size} · at ${c.where}`}
+            <span key={c.id} data-sandbox-mention={c.what} className="inline-flex items-center gap-1 rounded-full" title={c.line ?? `${c.what} · ${c.size} · at ${c.where}`}
               style={{ padding: "1px 4px 1px 8px", fontSize: 11.5, color: INK, background: "rgba(255,225,77,.14)", border: "1px solid #ffe14d88" }}>
-              <span aria-hidden>{iconOf(c.kind)}</span><span className="max-w-[160px] truncate">{c.what}</span>
+              <span aria-hidden>{c.icon || iconOf(c.kind)}</span><span className="max-w-[160px] truncate">{c.what}</span>
               <button type="button" data-sandbox-mention-x={c.what} aria-label={`Take ${c.what} out of the prompt`} onClick={() => useMentions.getState().remove(promptKey(url), c.id)}
                 className="tactile grid place-items-center rounded-full" style={{ width: 16, height: 16, color: DIM, background: "transparent", border: 0 }}>×</button>
             </span>
@@ -562,7 +562,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
       const id = sel;
       return (
         <>
-          <Thoughts who={id} needs={st.needs} action={st.action} thinks={st.thinks} />
+          <Thoughts who={id} needs={st.needs} action={st.action} thinks={stage()?.thoughtOf?.(id) || st.thinks} />
           {g ? <SheetLines name={g.name + " " + g.url} /> : null}
           <Scenes who={id} parts={st.parts} now={st.scene} why="" onScene={(sc, part) => sandbox.scene?.(id, sc, part)} />
         </>
@@ -570,7 +570,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
     }
     return (
       <>
-            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={mn.why || "waking up"} /><SheetLines name={stage()?.world?.look.name ?? ""} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
+            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={stage()!.thoughtOf("main")} /><SheetLines name={stage()?.world?.look.name ?? ""} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
       </>
     );
   }

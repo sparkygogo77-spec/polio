@@ -13,6 +13,7 @@
  */
 import * as React from "react";
 import { publish } from "@/core/toasts/store";
+import { keepCrash } from "@/core/shell/crashLog";
 
 interface Box { id: string; x: number; y: number; w: number; h: number; label?: unknown }
 interface Props { raw: Box; place?: { x: number; y: number; w?: number; h?: number } | null; children: React.ReactNode }
@@ -34,6 +35,7 @@ export class PartGuard extends React.Component<Props, State> {
 
   componentDidCatch(error: unknown, info: React.ErrorInfo) {
     console.error(`[board] part "${this.props.raw.id}" threw while drawing and is shown as a box.`, error, info?.componentStack);
+    keepCrash(`part:${this.props.raw.id}`, error, info?.componentStack);
     this.setState({ deadRaw: this.props.raw });
     try {
       publish({ key: "part-guard", title: "A part could not be drawn", body: "It is shown as a dashed box where it stands. Everything else is as it was; delete it, or mark it up so it gets fixed.", level: "warn", source: "builder" });

@@ -62,6 +62,17 @@ export function PasteLayer() {
   const [busy, setBusy] = React.useState(false);
   const pointer = React.useRef({ x: 0, y: 0 });
   const grip = React.useRef<Grip | null>(null);
+  /* ✏️ MARKSNAP (J, 8 Dec 02:16: "stuck right side box that shouldnt exist"): what the last press did says so for 8 s,
+     then the bar goes with it when no pictures are left (it stayed up for good after a send). */
+  React.useEffect(() => {
+    if (!said || busy) return;
+    const t = window.setTimeout(() => setSaid(""), 8000);
+    return () => window.clearTimeout(t);
+  }, [said, busy]);
+  /* ✏️ MARKSNAP: the picture last picked keeps the dim on while Mark up is open (a stroke un-picks it), never an old
+     picture nobody touched this time. */
+  const [focus, setFocus] = React.useState<string | null>(null);
+  React.useEffect(() => { if (selected) setFocus(selected); else if (!marking) setFocus(null); }, [selected, marking]);
 
   /* 5: the board's layers come back; a new board brings its own. */
   React.useEffect(() => {
@@ -210,6 +221,18 @@ export function PasteLayer() {
     <>
       {!shown ? <style data-pasteup-hidden="">{`${OVER_SCREENS} { visibility: hidden !important; }`}</style> : null}
       <div data-pasteup-layers={layers.length} data-pasteup-shown={shown ? "1" : "0"} className="pointer-events-none fixed inset-0" style={{ zIndex: LAYERS.pasteup, display: shown ? undefined : "none" }}>
+        {/* ✏️ MARKSNAP (J, 8 Dec 19:58: "the import of the snapshot is fine … when it opens it should darken the area around
+            it so i can mark it up"): while a pasted picture is picked, or Mark up is on, all around the pictures dims. */}
+        {(sel || (marking && focus && layers.some((l) => l.id === focus))) && layers.length ? (
+          <svg data-pasteup-dim={sel ? "picked" : "marking"} aria-hidden className="pointer-events-none absolute inset-0" width="100%" height="100%">
+            {/* A mask, not an even-odd path: two pictures that overlap stay clear where they meet. */}
+            <mask id="pasteup-dim-mask">
+              <rect width="100%" height="100%" fill="#fff" />
+              {order.map((l) => <rect key={l.id} x={l.x} y={l.y} width={l.w} height={l.h} fill="#000" />)}
+            </mask>
+            <rect width="100%" height="100%" fill="rgba(0,0,0,.58)" mask="url(#pasteup-dim-mask)" />
+          </svg>
+        ) : null}
         {order.map((l) => {
           const c = l.crop ?? { x: 0, y: 0, w: 1, h: 1 };
           const on = l.id === selected;

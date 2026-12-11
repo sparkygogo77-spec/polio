@@ -1,0 +1,17 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T18:00:00Z",
+  "added": [
+    {
+      "words": "New round from Neon in the Icons tab: Neon (Gemini on your plan, in its own Brave window) draws six new icons for the one you picked, and they land first in its options",
+      "where": "[data-icon-round]",
+      "in": "Builder → C-Panel → Library → Icons"
+    },
+    {
+      "words": "Pick one of Neon's icons and Neon draws six variations of it underneath; the one you press becomes that icon everywhere in the Builder from then on",
+      "where": "[data-icon-variants]",
+      "in": "Builder → C-Panel → Library → Icons"
+    }
+  ],
+  "removed": []
+}

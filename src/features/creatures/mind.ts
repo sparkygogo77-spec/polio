@@ -57,6 +57,12 @@ export class Mind {
   t = 0;
   /** Off while a scenario button or a click drives it; it picks again when that is over. */
   held = false;
+  /**
+   * 💬 SANDWORDS (🧫 SIMTEST, 10 Dec: the croc showed calm while it thought "angry 0.64 → hunt"; an enraged T-rex lay
+   * down): the mood set in its pane (calm, hunting, enraged) holds its anger where the mood says, and an enraged one
+   * does not lie down.
+   */
+  mood: "calm" | "hunting" | "enraged" = "calm";
   readonly nature: Nature;
   private r: () => number;
   constructor(nature: Nature, r: () => number, start?: Partial<Needs>) {
@@ -77,6 +83,9 @@ export class Mind {
     if (a === "eat") N.hunger = clamp(N.hunger - 0.09 * dt);
     /* A hunt vents its anger, found prey or not. */
     if (a === "hunt") N.aggression = clamp(N.aggression - 0.03 * dt);
+    /* 💬 SANDWORDS: the mood holds its anger (calm low, hunting at least half, enraged high). */
+    if (this.mood === "calm") N.aggression = Math.min(N.aggression, 0.35);
+    else N.aggression = Math.max(N.aggression, this.mood === "enraged" ? 0.8 : 0.5);
   }
 
   /** Events: a hit (fear, or anger in a big hunter), a meal, a bigger one near. */
@@ -121,7 +130,7 @@ export class Mind {
   /** The reason for an action, from its strongest need. */
   reason(a: Action): string {
     const N = this.needs, f = (k: Need) => `${k === "tiredness" ? "tired" : k === "hunger" ? "hungry" : k === "fear" ? "afraid" : k === "curiosity" ? "curious" : "angry"} ${N[k].toFixed(2)}`;
-    const by: Record<Action, Need> = { wander: "curiosity", explore: "curiosity", rest: "tiredness", sleep: "tiredness", look: N.fear > N.curiosity ? "fear" : "curiosity", hunt: N.hunger > N.aggression ? "hunger" : "aggression", eat: "hunger", flee: "fear", follow: "curiosity" };
+    const by: Record<Action, Need> = { wander: "curiosity", explore: "curiosity", rest: "tiredness", sleep: "tiredness", look: N.fear > N.curiosity ? "fear" : "curiosity", hunt: N.hunger > N.aggression || this.mood === "calm" ? "hunger" : "aggression", eat: "hunger", flee: "fear", follow: "curiosity" };
     const sh = this.nature.sheet;
     if (sh && a === "wander") return N.hunger > 0.45 && sh.food.length ? `${f("hunger")} → patrols for ${sh.food[0]}` : `${f("curiosity")} → patrols its ground`;
     if (sh && a === "sleep" && sh.patrol.nest) return `${f("tiredness")} → sleeps at its nest`;
@@ -131,6 +140,7 @@ export class Mind {
   /** Weighted draw: each action by its score with a random term; the last one weighs a third (no loops). */
   choose(s: Sense): Choice {
     const sc = this.scores(s);
+    if (this.mood === "enraged") { sc.rest = 0; sc.sleep = 0; sc.hunt *= 2; }
     const w = ACTIONS.map((a) => { let v = sc[a] * (0.55 + this.r() * 0.9); if (a === this.action) v *= 0.33; else if (a === this.before) v *= 0.6; return [a, Math.max(0, v) ** 2] as const; });
     const total = w.reduce((t, [, v]) => t + v, 0);
     let pickAt = this.r() * total, action: Action = "rest";

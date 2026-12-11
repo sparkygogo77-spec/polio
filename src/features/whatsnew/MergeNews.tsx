@@ -32,6 +32,7 @@ import { MERGES, ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, typ
 import { drawn, runPath, tipSpot } from "./show";
 import { STEPS, followIn, homeFor, isHomeLine, placeReached, resetReached, runSteps, undoSteps, until, walkingIn } from "./open";
 import { DEMOS, sampleKind, type DemoFor } from "./demos";
+import { FixLine } from "./FixLine";
 
 export const MERGE_NEWS_EVENT = "studio:whats-new";
 const START_MS = 1200;
@@ -43,15 +44,15 @@ let showing = false;
 /** Whether the merge card is up (the older one-tip-at-a-time pointer waits while it is). */
 export function mergeNewsShowing(): boolean { return showing; }
 
-interface Item extends Show { key: string; kind: "added" | "removed"; words: string; merge: number; where?: string; removed?: Removed }
+interface Item extends Show { key: string; kind: "added" | "removed"; words: string; merge: number; where?: string; removed?: Removed; /** 🧩 CPANELLEFT: the entry file it came from (names the lane that made it). */ entry?: string }
 interface Box { left: number; top: number; width: number; height: number }
 interface Placed { item: Item; box: Box; order: number }
 
 function itemsOf(list: MergeEntry[]): Item[] {
   const out: Item[] = [];
   for (const m of list) {
-    m.added.forEach((a, i) => out.push({ key: `${m.merge}+${i}`, kind: "added", words: a.words, merge: m.merge, where: a.where, explain: a.explain, path: a.path, in: a.in, open: a.open, demo: a.demo }));
-    m.removed.forEach((r, i) => out.push({ key: `${m.merge}-${i}`, kind: "removed", words: r.words, merge: m.merge, where: r.where, removed: r, explain: r.explain, path: r.path, in: r.in, open: r.open, demo: r.demo }));
+    m.added.forEach((a, i) => out.push({ key: `${m.merge}+${i}`, kind: "added", words: a.words, merge: m.merge, entry: m.id, where: a.where, explain: a.explain, path: a.path, in: a.in, open: a.open, demo: a.demo }));
+    m.removed.forEach((r, i) => out.push({ key: `${m.merge}-${i}`, kind: "removed", words: r.words, merge: m.merge, entry: m.id, where: r.where, removed: r, explain: r.explain, path: r.path, in: r.in, open: r.open, demo: r.demo }));
   }
   return out;
 }
@@ -422,6 +423,7 @@ export function MergeNews() {
             {added.map((it) => (
               <li key={it.key} {...lineProps(it)} data-lit={restKeys.has(it.key) ? "0" : "1"}>
                 <span style={{ color: "var(--accent)" }}>+ </span>{it.words}
+                <FixLine entry={it.entry} line={it.words} />
                 {whereLine(it)}
               </li>
             ))}
@@ -432,6 +434,7 @@ export function MergeNews() {
             {removed.map((it) => (
               <li key={it.key} {...lineProps(it)} style={{ color: VOID.muted }}>
                 − <span className="line-through">{it.words}</span>
+                <FixLine entry={it.entry} line={`Taken away: ${it.words}`} />
                 {whereLine(it)}
               </li>
             ))}

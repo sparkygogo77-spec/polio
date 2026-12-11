@@ -35,6 +35,7 @@ import { SenseView } from "@/features/creatures/sensesView";
 import { Mind } from "@/features/creatures/mind";
 import { type Fish, type School } from "@/features/creatures/fish";
 import { freshStatus, hit, type Status } from "@/features/creatures/status";
+import { mcStatsFor } from "@/features/creatures/mc";
 import { Flyer } from "./fly";
 import type { GameArm } from "@/features/playtest/arm";
 import { type Look, type FollowCode, type ReplayFrame } from "./stage/common";
@@ -50,6 +51,7 @@ import * as guests from "./stage/guests";
 import * as fights from "./stage/fights";
 import * as senses from "./stage/senses";
 import * as gaze from "./stage/gaze";
+import * as camclear from "./stage/camclear";
 import { comfortAmount } from "@/features/playtest/feel/comfort";
 export { type ViewName, type Look, type CameraInfo, type FollowCode, FOLLOWS, type TakeTime, takeTimeOf, EYE, type CarriedView, FIRST_FOV, THIRD, followOfName, fpsOfTimes, partName, fitBox } from "./stage/common";
 
@@ -277,7 +279,7 @@ export class ModelStage {
       if (this.follow) this.ride();
       /* 🦅 PLAYIN: flying or walking in the sandbox moves the camera; everything else keeps living. */
       if (this.flyer?.on) { this.flyer.step(dt, this.camera, this.controls.target, this.oneWorld()); if (this.flyer.busy()) this.isDirty = true; }
-      if (this.world) this.rideWorld(this.paused ? 0 : real);
+      if (this.world) { this.weighMain(); this.rideWorld(this.paused ? 0 : real); }
       if (this.pingMark) this.stepPing(real);
       if (this.guests.length) this.cullFar();
       /* 🌊 SIMVIEW3: its head turns to face you (or what it fights); the fish school round it. */
@@ -394,6 +396,8 @@ export class ModelStage {
   canvasAt: { t: number; left: number; top: number; width: number; height: number } | null = null;
   canvasBox(...a: Parameters<typeof life.canvasBox>) { return life.canvasBox.call(this, ...a); }
   private drawThoughts(...a: Parameters<typeof thoughts.drawThoughts>) { return thoughts.drawThoughts.call(this, ...a); }
+  /** 💬 SANDWORDS: what one creature ("main" or a guest's id) thinks, in words (its pane and the tag over it say the same). */
+  thoughtOf(...a: Parameters<typeof thoughts.thoughtOf>) { return thoughts.thoughtOf.call(this, ...a); }
   showcaseState(...a: Parameters<typeof flycam.showcaseState>) { return flycam.showcaseState.call(this, ...a); }
   playOnly(...a: Parameters<typeof life.playOnly>) { return life.playOnly.call(this, ...a); }
   holdClip(...a: Parameters<typeof life.holdClip>) { return life.holdClip.call(this, ...a); }
@@ -579,7 +583,22 @@ export class ModelStage {
   /* ------------------------------------------------------------------ 🌊 SIMVIEW2: the Creatures room's statuses */
 
   status: Status = freshStatus();
-  statusNow(): Status { return { ...this.status }; }
+  statusNow(): Status { this.weighMain(); return { ...this.status }; }
+  /**
+   * 💬 SANDWORDS (🧫 SIMTEST, 10 Dec: the sandbox's own croc had 20/20 health, the same croc added as a guest 100/100):
+   * the first creature goes by its file's name like a guest ("Scene" and "croc root" are only nodes in the file).
+   */
+  mainName(): string { return this.name || this.world?.look.name || "creature"; }
+  private weighed = "";
+  /** Its health from its Minecraft mob and its size, as a guest's (`guest.ts` weigh); a hurt one keeps its share. */
+  weighMain() {
+    if (!this.world) return;
+    const r = this.mainR * this.sized, key = `${this.mainName()} ${this.src ?? ""}|${r.toFixed(3)}`;
+    if (key === this.weighed) return;
+    this.weighed = key;
+    const max = mcStatsFor(`${this.mainName()} ${this.src ?? ""}`, r).health, s = this.status, share = s.maxHp ? s.hp / s.maxHp : 1;
+    s.maxHp = max; s.hp = s.dead ? 0 : Math.max(1, Math.round(max * share));
+  }
   setMood(...a: Parameters<typeof life.setMood>) { return life.setMood.call(this, ...a); }
   dieNow(...a: Parameters<typeof life.dieNow>) { return life.dieNow.call(this, ...a); }
   revive(...a: Parameters<typeof life.reviveStage>) { return life.reviveStage.call(this, ...a); }
@@ -792,6 +811,13 @@ export class ModelStage {
   ride(...a: Parameters<typeof flycam.ride>) { return flycam.ride.call(this, ...a); }
   aimShots(...a: Parameters<typeof flycam.aimShots>) { return flycam.aimShots.call(this, ...a); }
   rideNow(...a: Parameters<typeof flycam.rideNow>) { return flycam.rideNow.call(this, ...a); }
+  /* 🎥 SANDCAM: the sandbox camera out of bodies and blocks, the game cameras on the creature followed. */
+  clearCamera(...a: Parameters<typeof camclear.clearCamera>) { return camclear.clearCamera.call(this, ...a); }
+  solidAt(...a: Parameters<typeof camclear.solidAt>) { return camclear.solidAt.call(this, ...a); }
+  inBody(...a: Parameters<typeof camclear.inBody>) { return camclear.inBody.call(this, ...a); }
+  cameraCheck(...a: Parameters<typeof camclear.cameraCheck>) { return camclear.cameraCheck.call(this, ...a); }
+  rideCreature(...a: Parameters<typeof camclear.rideCreature>) { return camclear.rideCreature.call(this, ...a); }
+  followRoot(...a: Parameters<typeof camclear.followRoot>) { return camclear.followRoot.call(this, ...a); }
   leaveFollow(...a: Parameters<typeof flycam.leaveFollow>) { return flycam.leaveFollow.call(this, ...a); }
   seek(...a: Parameters<typeof life.seek>) { return life.seek.call(this, ...a); }
 

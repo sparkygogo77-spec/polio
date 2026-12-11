@@ -1,0 +1,27 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T17:00:00Z",
+  "added": [
+    {
+      "words": "Thoughts are plain words: \"hungry, so it hunts the pig\", \"killed a pig\", \"sleeping\", with no codes, numbers or arrows, and the tag over a creature hides when a panel covers it",
+      "where": "[data-thinks]",
+      "in": "A creature's sandbox → its pane → Thinking"
+    },
+    {
+      "words": "The mood you set is the mood it acts: a calm creature is never angry, an enraged one never lies down",
+      "where": "[data-status-grid]",
+      "in": "A creature's sandbox → its pane → mood"
+    },
+    {
+      "words": "The sandbox's own creature goes by its name on the map and in the statuses your markup sends, and has the same health as that animal added as a guest",
+      "where": "[data-minimap]",
+      "in": "A creature's sandbox → the map"
+    },
+    {
+      "words": "Each place shows only its own: Spider by biome only with a spider there, \"lives here\" lists who really walks there, a cave has no villagers, and every place gets its own animals",
+      "where": "[data-place-select]",
+      "in": "A creature's sandbox → World → Place"
+    }
+  ],
+  "removed": []
+}

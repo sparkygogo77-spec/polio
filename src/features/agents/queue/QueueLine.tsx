@@ -27,6 +27,7 @@ import { iconOf } from "../chatLook";
 import { PANE_DEEP, paneFill } from "../panel/paneFill";
 import { ModelIcon } from "../icons";
 import { InfoTip } from "./InfoTip";
+import { ModelChips } from "./ModelChips";
 import { codeOf, followOns, isWorkingChat, modelKind, modelWords, preparedOf, preparedWords, queueWords, startCardsOf, startLink, startPress, stopPress, workingOf, type QueueChat, type QueueFeed } from "./queue";
 
 /** "Opus 5.5" medium → "O5.5M" (J: small letter codes). Kept for the words of a hover; the boxes show the mark. */
@@ -114,6 +115,8 @@ export function QueueLine({ feed }: { feed: QueueFeed | null }) {
           ⇅ {swap ? "Chats" : "Start cards"}
         </button>
       </InfoTip>
+      {/* 🧭 COORDFLOW: model chips: where the prepared briefs queue, two to a chat, ▶ starts the next on that model. */}
+      <ModelChips prepared={prepared} />
       {prepared.map((x) => <StartBox key={x.id} x={x} said={said[codeOf(x)]} onSaid={(c, w) => setSaid((m) => ({ ...m, [c]: w }))} />)}
       {Object.keys(said).length ? <span data-queue-said="" style={{ fontSize: 10.5, color: "#c9f7ff", whiteSpace: "nowrap", flexShrink: 0 }}>{Object.entries(said).map(([c, w]) => `${c}: ${w}`).join(" · ")}</span> : null}
     </div>

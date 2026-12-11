@@ -4,6 +4,7 @@ import { asNote } from "../panel/notePress";
 import { pressFor, readPicture, picSrc, type LinePic } from "./park";
 import { LinePicture } from "../panel/LinePicture";
 import { HELPER_ORIGIN } from "../context";
+import { draftOf } from "./draftShape";
 
 /**
  * 🖼 PROMPTPICS (J, 6 Dec 2026: "i should beable to input images in EVERY prompt box in the builder like in the cpanel
@@ -70,7 +71,8 @@ export function useDraft<T = string>(key: string | null, empty: T = "" as T): [T
   const blank = React.useRef(empty).current;
   const read = (k: string | null): T => {
     if (!k || typeof window === "undefined") return blank;
-    try { const v = localStorage.getItem(DRAFT_PREFIX + k); return v === null ? blank : (JSON.parse(v) as T); } catch { return blank; }
+    /* 🖱 RIGHTCRASH: only a draft of the box's own kind comes back (a number kept for a words box took the Builder down). */
+    try { const v = localStorage.getItem(DRAFT_PREFIX + k); return v === null ? blank : draftOf(JSON.parse(v), blank); } catch { return blank; }
   };
   const [held, setHeld] = React.useState<{ key: string | null; v: T }>({ key: null, v: blank });
   const keyRef = React.useRef(key); keyRef.current = key;
@@ -78,7 +80,7 @@ export function useDraft<T = string>(key: string | null, empty: T = "" as T): [T
   const set = React.useCallback((next: T | ((was: T) => T)) => {
     const k = keyRef.current;
     setHeld((was) => {
-      const v = typeof next === "function" ? (next as (w: T) => T)(was.key === k ? was.v : read(k)) : next;
+      const v = draftOf(typeof next === "function" ? (next as (w: T) => T)(was.key === k ? was.v : read(k)) : next, blank);
       if (k) try {
         if (v === "" || v === null || (Array.isArray(v) && !v.length)) localStorage.removeItem(DRAFT_PREFIX + k);
         else localStorage.setItem(DRAFT_PREFIX + k, JSON.stringify(v));

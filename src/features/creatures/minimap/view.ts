@@ -28,13 +28,21 @@ export function reach(r: Rect, x: number, z: number): number {
 }
 export function corners(r: Rect): [number, number][] { return [[r.x0, r.z0], [r.x1, r.z0], [r.x0, r.z1], [r.x1, r.z1]]; }
 
-/** A view with the world's whole square inside the map, however it turns (`zoom` 1 = all of it; 2, 4 = closer in). */
+/**
+ * 🧩 CPANELLEFT (J, 8 Dec: "make the map fil the whole box or make the box shrink only to the generated map"): the world
+ * fills the whole box at every heading, no dark border. The box's corners reach `size/2·√2` px from its middle, so that
+ * circle is kept inside the world's square: at `zoom` 1 it is the world's own inner circle (the map sits on the world's
+ * middle and your arrow moves over it); at 2 and 4 the map follows you and stops at the world's edge, where the arrow
+ * leaves the middle. `x, z` is the map's middle; where you stand is `project(v, cam.x, cam.z)`.
+ */
 export function viewOf(r: Rect, cam: { x: number; z: number; tx: number; tz: number }, size: number, zoom = 1): View {
-  const far = Math.max(1, reach(r, cam.x, cam.z));
-  return { x: cam.x, z: cam.z, heading: headingOf(cam), k: ((size / 2) * 0.96 * zoom) / far, size };
+  const w = r.x1 - r.x0, h = r.z1 - r.z0, half = Math.max(0.5, Math.min(w, h) / 2), z = Math.max(1, zoom);
+  const k = ((size / 2) * Math.SQRT2 * z) / half, rw = half / z;
+  const clamp = (v: number, a: number, b: number) => (a > b ? (a + b) / 2 : Math.min(b, Math.max(a, v)));
+  return { x: clamp(cam.x, r.x0 + rw, r.x1 - rw), z: clamp(cam.z, r.z0 + rw, r.z1 - rw), heading: headingOf(cam), k, size };
 }
 
-/** Where a spot of the world lands on the map: the viewer in the middle, the way he looks UP. */
+/** Where a spot of the world lands on the map: the map's middle at (v.x, v.z), the way the viewer looks UP. */
 export function project(v: View, x: number, z: number): [number, number] {
   const dx = x - v.x, dz = z - v.z, s = Math.sin(v.heading), c = Math.cos(v.heading);
   /* forward = (s, c); screen right = (-c, s) (looking along +z, right is -x). */

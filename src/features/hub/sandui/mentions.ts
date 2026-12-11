@@ -7,7 +7,7 @@
  */
 import { create } from "zustand";
 
-export type Mention = { id: string; what: string; kind: string; size: string; where: string; /** the camera it was picked from: where it stood and what it looked at */ seen?: { at: number[]; look: number[] } };
+export type Mention = { id: string; what: string; kind: string; size: string; where: string; /** the camera it was picked from: where it stood and what it looked at */ seen?: { at: number[]; look: number[] }; /** ❓ SANDQ: its own icon (an open question's chat emoji) and its own line in the send */ icon?: string; line?: string };
 
 const KEY = "polio.sandbox.mentions.v1";
 type Saved = Record<string, Mention[]>;
@@ -46,5 +46,5 @@ export const iconOf = (kind: string) => ICON[kind] ?? "📍";
 export function mentionLines(list: readonly Mention[]): string {
   if (!list.length) return "";
   const r = (v: number[]) => v.map((n) => Math.round(n)).join(", ");
-  return list.map((m) => `About: ${m.what} (${m.size}) at ${m.where}${m.seen ? `, seen from ${r(m.seen.at)} looking at ${r(m.seen.look)}` : ""}`).join("\n");
+  return list.map((m) => m.line ? m.line : `About: ${m.what} (${m.size}) at ${m.where}${m.seen ? `, seen from ${r(m.seen.at)} looking at ${r(m.seen.look)}` : ""}`).join("\n");
 }

@@ -81,7 +81,7 @@ let hideNew = true;
 const ROUND = { id: "sandui-test-round", lane: "sandui", title: "SANDUI test: two croc takes", pick: "", chosen: "", sets: [], at: new Date().toISOString(),
   options: [{ key: "a", label: "croc r2", glb: `${LIVE}croc_r2_t1.glb`, model: "croc_r2_t1" }, { key: "b", label: "croc r3", glb: `${LIVE}croc_r3_t1.glb`, model: "croc_r3_t1" }] };
 /* the feed with the test round first, whichever server gives it (the Builder's /api/lanes or the Helper's /lanes) */
-await page.route(/\/api\/lanes(\?.*)?$/, async (route) => { try { const r = await route.fetch(); const j = await r.json(); if (j?.feed) j.feed.rounds = [ROUND, ...(j.feed.rounds ?? []).filter((x) => x.id !== ROUND.id)]; await route.fulfill({ response: r, json: j }); } catch { await route.continue(); } });
+await page.route(/\/api\/lanes(\?.*)?$/, async (route) => { try { const r = await route.fetch(); const j = await r.json(); if (j?.feed) j.feed.iterations = [ROUND, ...(j.feed.iterations ?? []).filter((x) => x.id !== ROUND.id)]; await route.fulfill({ response: r, json: j }); } catch { await route.continue(); } });
 await page.route(`${HELPER}/**`, async (route) => {
   const req = route.request(), url = new URL(req.url());
   const cors = { "access-control-allow-origin": "*", "content-type": "application/json" };
@@ -90,7 +90,7 @@ await page.route(`${HELPER}/**`, async (route) => {
   try {
     const r = await fetch(req.url(), { method: req.method(), headers: { Origin: "https://polio-two.vercel.app" } });
     let body = Buffer.from(await r.arrayBuffer());
-    if (url.pathname === "/lanes" && r.ok) { const j = JSON.parse(body.toString()); j.feed.rounds = [ROUND, ...(j.feed.rounds ?? [])]; body = Buffer.from(JSON.stringify(j)); }
+    if (url.pathname === "/lanes" && r.ok) { const j = JSON.parse(body.toString()); j.feed.iterations = [ROUND, ...(j.feed.iterations ?? []).filter((x) => x.id !== ROUND.id)]; body = Buffer.from(JSON.stringify(j)); }
     /* once shown, it is as new as a chat's model: made now */
     if (url.pathname === "/projects/models" && r.ok && !hideNew) { const j = JSON.parse(body.toString()); for (const p of j.projects ?? []) for (const g of p.groups ?? []) for (const m of g.models) if (String(m.path).toLowerCase().startsWith(NEW.replace(/.glb$/, ""))) m.at = Date.now(); body = Buffer.from(JSON.stringify(j)); }
     if (url.pathname === "/projects/models" && r.ok && hideNew) { const j = JSON.parse(body.toString()); for (const p of j.projects ?? []) for (const g of p.groups ?? []) g.models = g.models.filter((m) => !String(m.path).toLowerCase().startsWith(NEW.replace(/\.glb$/, ""))); body = Buffer.from(JSON.stringify(j)); }
@@ -229,9 +229,9 @@ try {
   const bq = await page.evaluate(() => { const w = document.querySelector('[data-sandui-window="questions"]'); return w ? { owner: w.getAttribute("data-owner"), builder: !!w.querySelector("[data-sandui-builder-questions]"), text: w.textContent.slice(0, 140) } : null; });
   await press('[data-sandui-drop-in="questions"]');
   await page.waitForFunction(() => [...document.querySelectorAll('[data-sandui-question]')].some((x) => x.textContent.includes('SANDUI test: two croc takes')), null, { timeout: 120_000 }).catch(() => {});
-  const sq = await page.evaluate(() => { const w = document.querySelector('[data-sandui-window="questions"]'); const all = w ? [...w.querySelectorAll("[data-sandui-question]")] : []; const q = all.find((x) => x.textContent.includes("SANDUI test: two croc takes")); return w ? { owner: w.getAttribute("data-owner"), sand: !!w.querySelector("[data-sandui-sand-questions]"), takes: q ? [...q.querySelectorAll("[data-sandui-take]")].map((t) => t.getAttribute("data-sandui-take")) : [], verdicts: q ? q.querySelectorAll("[data-sandui-verdict]").length : 0, ids: all.map((x) => x.getAttribute("data-sandui-question")).slice(0, 12) } : null; });
+  const sq = await page.evaluate(() => { const w = document.querySelector('[data-sandui-window="questions"]'); const all = w ? [...w.querySelectorAll("[data-sandui-question]")] : []; const takes = w ? [...w.querySelectorAll('[data-sandq-take^="sandui-test-round:"]')] : []; return w ? { owner: w.getAttribute("data-owner"), sand: !!w.querySelector("[data-sandui-sand-questions]"), takes: takes.map((t) => t.getAttribute("data-sandui-take")), verdicts: w.querySelectorAll('[data-sandq-tick^="sandui-test-round:"]').length, ids: all.map((x) => x.getAttribute("data-sandui-question")).slice(0, 12) } : null; });
   const g0 = await page.evaluate(() => window.__sandui.guests().length), b0 = await page.evaluate(() => window.__sandui.beams());
-  await press('[data-sandui-bring="croc_r2_t1"]').catch(() => {});
+  await press('[data-sandui-take="croc_r2_t1"]').catch(() => {});
   await page.waitForFunction((n) => window.__sandui.guests().length > n, g0, { timeout: 180_000, polling: 500 }).catch(() => {});
   await page.waitForTimeout(400);
   const g1 = await page.evaluate(() => window.__sandui.guests().length), b1 = await page.evaluate(() => window.__sandui.beams());
