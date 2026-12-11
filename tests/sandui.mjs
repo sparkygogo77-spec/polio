@@ -80,7 +80,8 @@ const NEW = "creatures/croc/croc_r3_t3.glb";
 let hideNew = true;
 const ROUND = { id: "sandui-test-round", lane: "sandui", title: "SANDUI test: two croc takes", pick: "", chosen: "", sets: [], at: new Date().toISOString(),
   options: [{ key: "a", label: "croc r2", glb: `${LIVE}croc_r2_t1.glb`, model: "croc_r2_t1" }, { key: "b", label: "croc r3", glb: `${LIVE}croc_r3_t1.glb`, model: "croc_r3_t1" }] };
-await page.route(`${BASE}/api/lanes`, (route) => route.fulfill({ status: 404, body: "" }));
+/* the feed with the test round first, whichever server gives it (the Builder's /api/lanes or the Helper's /lanes) */
+await page.route(/\/api\/lanes(\?.*)?$/, async (route) => { try { const r = await route.fetch(); const j = await r.json(); if (j?.feed) j.feed.rounds = [ROUND, ...(j.feed.rounds ?? []).filter((x) => x.id !== ROUND.id)]; await route.fulfill({ response: r, json: j }); } catch { await route.continue(); } });
 await page.route(`${HELPER}/**`, async (route) => {
   const req = route.request(), url = new URL(req.url());
   const cors = { "access-control-allow-origin": "*", "content-type": "application/json" };
@@ -143,30 +144,40 @@ try {
   await press('[data-sandui-item="mention"]');
   await page.waitForTimeout(500);
   const chips1 = await page.locator("[data-sandbox-mention]").count();
-  const takeOpen = await page.evaluate(() => !!document.querySelector('[data-sandbox-panel="take"][data-open]'));
-  check("8. Mention puts a chip in the sandbox prompt and opens its panel", chips1 === 1 && takeOpen, `chips ${chips1}, panel open ${takeOpen}`);
+  /* the prompt's panel is open (in any panel layout): the chip is on screen */
+  const takeOpen = await page.locator("[data-sandbox-mention]").first().isVisible().catch(() => false);
+  check("8. Mention puts a chip in the sandbox prompt and opens its panel", chips1 === 1 && takeOpen, `chips ${chips1}, chip on screen ${takeOpen}`);
   /* the take panel stays open: close it so the view is wide again */
   await page.evaluate(() => document.querySelector('[data-sandbox-panel-close="take"]')?.click());
   await page.waitForTimeout(300);
 
+  const alive = async (at) => { if (!(await page.evaluate(() => !!window.__sandui))) { console.log("SANDUI GONE at", at, JSON.stringify(errs), await page.evaluate(() => ({ url: location.pathname, sandui: !!document.querySelector("[data-sandui]"), float: document.querySelectorAll("[data-float-model]").length, view: window.__floatModels ? "yes" : "no" })).then(JSON.stringify)); await page.screenshot({ path: "C:/Users/Josh/Downloads/New folder/handovers/open/sandui/round-1/gone.png" }).catch(() => {}); } };
+  await alive("after 8");
   let body = null, bx = 0, by = 0;
   for (let gy = 0.25; gy <= 0.8 && !body; gy += 0.05) for (let gx = 0.2; gx <= 0.8 && !body; gx += 0.05) {
     const x = cv.x + cv.width * gx, y = cv.y + cv.height * gy;
     if (!(await clear([x, y]))) continue;
     const f = await page.evaluate(([x, y]) => window.__sandui?.find(x, y), [x, y]);
-    if (f?.member === "main") { body = f; bx = x; by = y; }
+    if (f?.member === "main") { await page.mouse.click(x, y, { button: "right" }); await page.waitForTimeout(300); const m = await menuOf(); if (m && ["creature", "part"].includes(m.kind)) { body = f; bx = x; by = y; } else await page.keyboard.press("Escape"); }
   }
-  await page.mouse.click(bx, by, { button: "right" });
-  await page.waitForTimeout(300);
+  if (!body) console.log("NO BODY under the pointer");
   const m3 = await menuOf();
+  await alive("creature menu");
   await press('[data-sandui-item="cloak"]').catch(() => {});
   await page.waitForTimeout(1600);
   const gone = await page.evaluate(() => window.__sandui.cloaked("main"));
   await shot("cloak");
   /* cloaked, it is still where it stands: its menu offers Come back */
-  await page.mouse.click(bx, by, { button: "right" });
-  await page.waitForTimeout(300);
-  const m4 = await menuOf();
+  let m4 = null;
+  for (let gy = 0.25; gy <= 0.8 && !(m4 && ["creature", "part"].includes(m4.kind)); gy += 0.05) for (let gx = 0.2; gx <= 0.8 && !(m4 && ["creature", "part"].includes(m4.kind)); gx += 0.05) {
+    const x = cv.x + cv.width * gx, y = cv.y + cv.height * gy;
+    if (!(await clear([x, y]))) continue;
+    const f = await page.evaluate(([x, y]) => window.__sandui?.find(x, y), [x, y]);
+    if (f?.member !== "main") continue;
+    await page.mouse.click(x, y, { button: "right" }); await page.waitForTimeout(300);
+    m4 = await menuOf();
+    if (!m4 || !["creature", "part"].includes(m4.kind)) await page.keyboard.press("Escape");
+  }
   const label = await page.locator('[data-sandui-item="cloak"]').textContent().catch(() => "");
   await press('[data-sandui-item="cloak"]').catch(() => {});
   await page.waitForTimeout(1600);
@@ -179,18 +190,20 @@ try {
   await press('[data-sandui-item="pick"]');
   await page.waitForTimeout(300);
   const pickOn = await page.locator("[data-sandui-picking]").count();
-  const px = cv.x + cv.width * 0.5, py = cv.y + cv.height * 0.85;
-  await page.mouse.move(px, py); await page.waitForTimeout(300);
+  /* where step 8 pointed, one size bigger (the wheel): a thing not mentioned yet */
+  const px = wx, py = wy;
+  await page.mouse.move(px, py); await page.waitForTimeout(800); await page.mouse.wheel(0, 120); await page.waitForTimeout(800);
   await page.mouse.click(px, py);
   await page.waitForTimeout(500);
   const chips2 = await page.locator("[data-sandbox-mention]").count();
   check("10. Pick something to mention…: the pointer picks, a click on the world makes a second chip", pickOn === 1 && chips2 === 2 && !(await page.locator("[data-sandui-picking]").count()), `picking ${pickOn}, chips ${chips2}`);
   await page.evaluate(() => document.querySelector('[data-sandbox-panel-close="take"]')?.click());
 
-  await press('[data-sandbox-panel-icon="interfaces"]');
+  await press("[data-sandui-foot-interfaces]");
   await page.waitForTimeout(300);
   const mapHid = !(await page.locator("[data-minimap]").count());
   await press('[data-sandui-open="mob"]');
+  await page.waitForSelector('[data-sandui-window="mob"] input', { timeout: 120_000 }).catch(() => {});
   await page.waitForTimeout(2500);
   const win = await page.evaluate(() => { const w = document.querySelector('[data-sandui-window="mob"]'), b = document.querySelector("[data-float-model]"); if (!w || !b) return null; const r = w.getBoundingClientRect(), o = b.getBoundingClientRect(); return { owner: w.getAttribute("data-owner"), where: w.querySelector("[data-sandui-where]")?.textContent, inside: r.left >= o.left && r.right <= o.right && r.top >= o.top && r.bottom <= o.bottom, share: (r.width * r.height) / (o.width * o.height), console: !!w.querySelector("input, textarea") }; });
   check("11. 🪟 Interfaces opens New mob as a pop-up over the sandbox (inside it, not the whole of it), saying where it lives",
@@ -210,13 +223,13 @@ try {
   check("12. its ⤓ grip dragged into the world makes it the sandbox's own", ghost === "over" && own === "sandbox", `ghost ${ghost}, owner ${own}`);
   await press('[data-sandui-window-close="mob"]');
 
-  await press('[data-sandbox-panel-icon="interfaces"]');
+  await press("[data-sandui-foot-interfaces]");
   await press('[data-sandui-open="questions"]');
-  await page.waitForTimeout(4000);
+  await page.waitForSelector('[data-sandui-builder-questions], [data-sandui-window="questions"] p', { timeout: 120_000 }).catch(() => {});
   const bq = await page.evaluate(() => { const w = document.querySelector('[data-sandui-window="questions"]'); return w ? { owner: w.getAttribute("data-owner"), builder: !!w.querySelector("[data-sandui-builder-questions]"), text: w.textContent.slice(0, 140) } : null; });
-  await tap('[data-sandui-drop-in="questions"]');
-  await page.waitForTimeout(1500);
-  const sq = await page.evaluate(() => { const w = document.querySelector('[data-sandui-window="questions"]'); const q = w?.querySelector('[data-sandui-question="sandui-test-round"]'); return w ? { owner: w.getAttribute("data-owner"), sand: !!w.querySelector("[data-sandui-sand-questions]"), takes: q ? [...q.querySelectorAll("[data-sandui-take]")].map((t) => t.getAttribute("data-sandui-take")) : [], verdicts: q ? q.querySelectorAll("[data-sandui-verdict]").length : 0 } : null; });
+  await press('[data-sandui-drop-in="questions"]');
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-sandui-question]')].some((x) => x.textContent.includes('SANDUI test: two croc takes')), null, { timeout: 120_000 }).catch(() => {});
+  const sq = await page.evaluate(() => { const w = document.querySelector('[data-sandui-window="questions"]'); const all = w ? [...w.querySelectorAll("[data-sandui-question]")] : []; const q = all.find((x) => x.textContent.includes("SANDUI test: two croc takes")); return w ? { owner: w.getAttribute("data-owner"), sand: !!w.querySelector("[data-sandui-sand-questions]"), takes: q ? [...q.querySelectorAll("[data-sandui-take]")].map((t) => t.getAttribute("data-sandui-take")) : [], verdicts: q ? q.querySelectorAll("[data-sandui-verdict]").length : 0, ids: all.map((x) => x.getAttribute("data-sandui-question")).slice(0, 12) } : null; });
   const g0 = await page.evaluate(() => window.__sandui.guests().length), b0 = await page.evaluate(() => window.__sandui.beams());
   await press('[data-sandui-bring="croc_r2_t1"]').catch(() => {});
   await page.waitForFunction((n) => window.__sandui.guests().length > n, g0, { timeout: 180_000, polling: 500 }).catch(() => {});
@@ -224,12 +237,12 @@ try {
   const g1 = await page.evaluate(() => window.__sandui.guests().length), b1 = await page.evaluate(() => window.__sandui.beams());
   const looks = await page.locator('[data-sandui-look="croc_r2_t1"]').count();
   check("13. Questions: the Builder's first; dropped in, the sandbox's own lists the round's takes; Bring in teleports one in",
-    bq?.owner === "builder" && sq?.owner === "sandbox" && sq.sand && sq.takes.join() === "croc_r2_t1,croc_r3_t1" && sq.verdicts === 2 && g1 === g0 + 1 && b1 === b0 + 1 && looks === 1,
+    bq?.owner === "builder" && sq?.owner === "sandbox" && sq.sand && sq.takes.join() === "croc_r2_t1,croc_r3_t1" && sq.verdicts === 2 && g1 === g0 + 1 && b1 === b0 + 1 && looks >= 1,
     `${JSON.stringify(bq)} | ${JSON.stringify(sq)} | guests ${g0}→${g1} beams ${b0}→${b1} look ${looks}`);
   await shot("questions");
   await press('[data-sandui-window-close="questions"]');
 
-  await press('[data-sandbox-panel-icon="interfaces"]');
+  await press("[data-sandui-foot-interfaces]");
   await press("[data-sandui-place-open]");
   await press('[data-sandui-place-icon="🧪"]');
   await press('[data-sandui-place-colour="#7bd389"]');

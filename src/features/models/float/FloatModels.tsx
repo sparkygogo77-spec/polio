@@ -614,6 +614,12 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: panel ? "rgba(255,59,107,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
               onClick={() => { if (panel) { setPanel(false); closeMarkup(); } else { setDesk(false); setPanel(true); openMarkup("model"); } }}><PenLine className="size-3.5" />Mark models</button>
           ) : null}
+          {/* 🧭 SANDUI: the sandbox's interfaces in every panel layout (the icon column has it too in the icons layout) */}
+          {session && inSandbox ? (
+            <button type="button" data-sandui-foot-interfaces="" aria-pressed={sandLauncher} title="Interfaces: Builder pages that pop up over the sandbox (New mob, Questions …), and Place a button"
+              className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: sandLauncher ? "rgba(127,232,255,.3)" : "rgba(255,255,255,.08)", border: `1px solid ${sandLauncher ? "#7fe8ff" : "rgba(255,255,255,.2)"}` }}
+              onClick={() => useSandUi.getState().setLauncher(!sandLauncher)}><span aria-hidden>🪟</span>Interfaces</button>
+          ) : null}
           <button type="button" data-model-round-desk-open="" aria-pressed={desk && !panel} aria-label="Round: pick a part, recolour it, mix and submit" title="Round: press a part to pick it, recolour it, put it in your mix, submit the round"
             className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: desk && !panel ? "rgba(79,240,143,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
             onClick={() => { if (desk && !panel) setDesk(false); else { if (panel) { setPanel(false); closeMarkup(); } setDesk(true); } }}><Palette className="size-3.5" />Round</button>
