@@ -1,0 +1,22 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T15:00:00Z",
+  "added": [
+    {
+      "words": "Creatures stand on their feet in every place: a tail over a ledge or a head over a hill no longer lifts the whole body into the air, and a loaded place sets each creature down where all of it has room on even ground",
+      "where": "[data-place-select]",
+      "in": "A creature's sandbox → World → Place"
+    },
+    {
+      "words": "Nobody walks off the world any more: every creature turns back at the edge of the land, its whole body kept on it",
+      "where": "[data-world-size]",
+      "in": "A creature's sandbox"
+    },
+    {
+      "words": "A giant gets room: the world grows to at least six of its biggest creature's radii across (Godzilla's is about 290 blocks), and your World size is kept when it is bigger",
+      "where": "[data-world-size]",
+      "in": "A creature's sandbox → World → World size"
+    }
+  ],
+  "removed": []
+}
