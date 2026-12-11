@@ -13,7 +13,7 @@ export const LEVEL_WORDS: Record<Level, string> = { pick: "Pick", bad: "Bad atte
 /** What the prompt line asks under each button. */
 export const LEVEL_ASK: Record<Level, string> = { pick: "Why this one? (optional)", bad: "What is wrong with it? (optional)", again: "What should change? (optional)" };
 
-export interface Verdict { level: Level; words: string; at: string }
+export interface Verdict { level: Level; words: string; at: string; /** ⭐ RATE10: J's 1 to 10 for the option, when he rated it. */ score?: number }
 /** Question (or round) id → option key → its verdict. */
 export type Verdicts = Record<string, Record<string, Verdict>>;
 
@@ -23,14 +23,41 @@ export const isLevel = (v: unknown): v is Level => v === "pick" || v === "bad" |
  * J's verdict on one option, returned as a new map. A Pick takes the pick off every other option of the same question
  * (they go back to no verdict, J's other Bad attempt / Try again marks stay). `level` null clears the option.
  */
-export function giveVerdict(all: Verdicts, question: string, option: string, level: Level | null, words = "", at = new Date().toISOString()): Verdicts {
+export function giveVerdict(all: Verdicts, question: string, option: string, level: Level | null, words = "", at = new Date().toISOString(), score?: number): Verdicts {
   const mine: Record<string, Verdict> = { ...(all[question] ?? {}) };
-  if (level === "pick") for (const [k, v] of Object.entries(mine)) if (k !== option && v.level === "pick") delete mine[k];
-  if (level) mine[option] = { level, words: words.trim(), at }; else delete mine[option];
+  /* ⭐ RATE10: an option that loses the pick keeps its rating (as that rating), else it goes back to no verdict. */
+  if (level === "pick") for (const [k, v] of Object.entries(mine)) if (k !== option && v.level === "pick") { if (isScore(v.score)) mine[k] = { ...v, level: levelOfScore(v.score) }; else delete mine[k]; }
+  /* A Pick keeps the rating the option already had; a rating sets it. */
+  const sc = isScore(score) ? score : level === "pick" ? all[question]?.[option]?.score : undefined;
+  if (level) mine[option] = { level, words: words.trim(), at, ...(isScore(sc) ? { score: sc } : {}) }; else delete mine[option];
   const out = { ...all };
   if (Object.keys(mine).length) out[question] = mine; else delete out[question];
   return out;
 }
+
+/**
+ * ⭐ RATE10 (J, 11 Dec 2026: "give me a new way to rate instead of pick bad or try again, let me give it a 1/10 rating
+ * each in a fun and interactive way each option"; and "I should be able to give positive feedback without having to
+ * pick"): every option can take a 1 to 10. The Helper's verdict row still carries a level (pick, bad, again), so a
+ * rating rides as "bad" (1 to 4) or "again" (5 to 10) with the score first in its words: "Rated 9/10 (Love it)".
+ */
+export const SCORES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+export const isScore = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 10;
+export const levelOfScore = (n: number): Level => (n <= 4 ? "bad" : "again");
+/** Each score's face and word, shown as J points at it. */
+export const SCORE_FACE: Record<number, { face: string; word: string }> = {
+  1: { face: "💀", word: "Bin it" }, 2: { face: "🤢", word: "Yuck" }, 3: { face: "😬", word: "Nope" }, 4: { face: "😕", word: "Not yet" },
+  5: { face: "😐", word: "Meh" }, 6: { face: "🙂", word: "Okay" }, 7: { face: "😊", word: "Good" }, 8: { face: "😄", word: "Great" },
+  9: { face: "🤩", word: "Love it" }, 10: { face: "🔥", word: "Perfect" },
+};
+/** The colour of a score: red through amber to green, and gold for a 10. */
+export const scoreColour = (n: number): string => (n >= 10 ? "#ffd23f" : `hsl(${Math.round(((Math.max(1, n) - 1) / 8) * 130)} 85% 60%)`);
+/** The rating as it leads J's words to the chat. */
+export const scoreLine = (n: number): string => `Rated ${n}/10 (${SCORE_FACE[n]?.word ?? ""})`;
+/** J's words with the rating first, when there is one. */
+export const withScore = (words: string, score?: number): string => { const w = words.trim(); return isScore(score) ? (w ? `${scoreLine(score)}: ${w}` : scoreLine(score)) : w; };
+/** A rating typed as a key: 1 to 9, and 0 for 10. */
+export const scoreOfKey = (key: string): number | null => (/^[0-9]$/.test(key) ? (key === "0" ? 10 : Number(key)) : null);
 
 /** The one picked option of a question, or "". */
 export const pickOf = (all: Verdicts, question: string): string => Object.entries(all[question] ?? {}).find(([, v]) => v.level === "pick")?.[0] ?? "";
@@ -48,7 +75,8 @@ export const SEED_TAGS: readonly Tag[] = [
 /** A tag as J typed it, tidied, or null when it has no name or what it means. */
 export function cleanTag(name: string, means: string): Tag | null {
   const n = name.replace(/\s+/g, " ").trim().slice(0, TAG_NAME_MAX), m = means.replace(/\s+/g, " ").trim().slice(0, TAG_MEANS_MAX);
-  return n && m ? { name: n, means: m } : null;
+  /* ⭐ RATE10 (J, 11 Dec: "all the tags are the same my custom ones didnt save"): a name alone keeps the tag. */
+  return n ? { name: n, means: m || `Do this: ${n}.` } : null;
 }
 /** J's tag list with a new (or changed) one: the same name (any case) is replaced in place, a new one goes first. */
 export function addTag(list: readonly Tag[], tag: Tag): Tag[] {
@@ -181,15 +209,16 @@ export const tagsOrSeed = (kept: Tag[] | null): Tag[] => (Array.isArray(kept) ? 
 export const tagsLine = (tags: readonly Tag[]): string => (tags.length ? `Tags (do these): ${tags.map((t) => `${t.name} = ${t.means}`).join("; ")}` : "");
 
 /** The Helper press row for one verdict (`kind: "verdict"` in console-presses.json). */
-export function verdictPress(question: string, option: string, level: Level, words: string, tags: readonly Tag[] = []): Record<string, unknown> {
-  const w = words.trim();
+export function verdictPress(question: string, option: string, level: Level, words: string, tags: readonly Tag[] = [], score?: number): Record<string, unknown> {
+  const w = withScore(words, score);
   return { kind: "verdict", target: question, option, level, ...(w ? { text: w } : {}), ...(tags.length ? { tags: tags.map((t) => ({ name: t.name, means: t.means })) } : {}) };
 }
 
 /** The same verdict as plain words: the note an older Helper (one with no `verdict` press) is sent instead. */
-export function verdictNote(option: string, level: Level, words: string, tags: readonly Tag[] = []): string {
+export function verdictNote(option: string, level: Level, words: string, tags: readonly Tag[] = [], score?: number): string {
   const w = words.trim(), t = tagsLine(tags);
-  return `${LEVEL_WORDS[level]}: ${option.toUpperCase()}${w ? `. ${w}` : ""}${t ? `\n${t}` : ""}`;
+  const head = isScore(score) ? `${scoreLine(score)}: ${option.toUpperCase()}` : `${LEVEL_WORDS[level]}: ${option.toUpperCase()}`;
+  return `${head}${w ? `. ${w}` : ""}${t ? `\n${t}` : ""}`;
 }
 
 /** The answer a Pick writes on its question: the option's key, then J's words when he gave some. */

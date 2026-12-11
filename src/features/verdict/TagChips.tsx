@@ -10,6 +10,9 @@
  *   · the model's biome comes first as a tag of its own, ticked for him (`auto`); a press unticks it;
  *   · his commands as ideas (dashed, under + Tag): a press keeps one and ticks it;
  *   · × on a kept tag deletes it; a drag puts it somewhere else in the row.
+ *
+ * ⭐ RATE10 (J, 11 Dec: "all the tags are the same my custom ones didnt save"): a new tag needs only its name (what it
+ * means is optional), and one typed and left (a click away, the card's hover gone) is kept, not lost.
  */
 import * as React from "react";
 import { cleanTag, suggestTags, tagsFor, TAG_MEANS_MAX, TAG_NAME_MAX, type RoundKind, type Tag } from "./verdictRules";
@@ -37,6 +40,10 @@ export function TagChips({ ticked, onTicked, font = 11, auto = null, kind = "mob
     onTicked([...ticked.filter((x) => x.name.toLowerCase() !== t.name.toLowerCase()), t]);
     setName(""); setMeans(""); setMaking(false);
   };
+  /* A tag still being typed when the row goes away (the card's hover gone) is kept, not lost. */
+  const draft = React.useRef({ name: "", means: "" });
+  draft.current = { name, means };
+  React.useEffect(() => () => { const t = cleanTag(draft.current.name, draft.current.means); if (t) keepTag(t); }, []);
   const field: React.CSSProperties = { padding: "2px 6px", fontSize: font, color: "#fff", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.25)", borderRadius: 6 };
   const chip = (lit: boolean, c: string, dashed = false): React.CSSProperties => ({ padding: "1px 8px", fontSize: font, cursor: "pointer", color: lit ? "#04121c" : c, background: lit ? c : "transparent", border: `1px ${dashed ? "dashed" : "solid"} ${c}` });
   /* 🎯 ROUNDS3 (J, 6 Dec: "they should only show up on hover so theres not so much clutter"): off hover, only the chosen tags. */
@@ -74,7 +81,7 @@ export function TagChips({ ticked, onTicked, font = 11, auto = null, kind = "mob
         </span>
       ))}
       {making ? (
-        <span data-tag-new="" className="flex flex-wrap items-center gap-1">
+        <span data-tag-new="" className="flex flex-wrap items-center gap-1" onBlur={(e) => { if (e.currentTarget.contains(e.relatedTarget as Node | null)) return; if (cleanTag(name, means)) keep(); }}>
           {/* Ideas fold under + Tag (a long row of them pushed the note out of reach). */}
           {ideas.map((t) => (
             <button key={`idea:${t.name}`} type="button" data-tag-idea={t.name} title={`Keep "${t.name}" as a tag: ${t.means}`}
@@ -83,7 +90,7 @@ export function TagChips({ ticked, onTicked, font = 11, auto = null, kind = "mob
           ))}
           <input data-tag-new-name="" aria-label="Tag name" placeholder="tag, e.g. life stages" maxLength={TAG_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} style={{ ...field, width: 120 }}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); keep(); } if (e.key === "Escape") { e.stopPropagation(); setMaking(false); } }} />
-          <input data-tag-new-means="" aria-label="What the tag means: what the chat must do" placeholder="what it makes the chat do" maxLength={TAG_MEANS_MAX} value={means} onChange={(e) => setMeans(e.target.value)} style={{ ...field, flex: "1 1 160px", minWidth: 120 }}
+          <input data-tag-new-means="" aria-label="What the tag means: what the chat must do" placeholder="what it makes the chat do (optional)" maxLength={TAG_MEANS_MAX} value={means} onChange={(e) => setMeans(e.target.value)} style={{ ...field, flex: "1 1 160px", minWidth: 120 }}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); keep(); } if (e.key === "Escape") { e.stopPropagation(); setMaking(false); } }} />
           <button type="button" data-tag-keep="" disabled={!cleanTag(name, means)} onClick={keep} className="rounded-md font-black" style={{ padding: "1px 8px", fontSize: font, color: "#04121c", background: TAG, opacity: cleanTag(name, means) ? 1 : 0.5 }}>Keep tag</button>
         </span>
