@@ -6,8 +6,12 @@
  */
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "@/features/agents/context";
-import { SAMPLE_TESTS } from "./samples";
+import { SAMPLE_TESTS as TESTVIEW_SAMPLES } from "./samples";
+import { ZOMBIE_TESTS } from "./zombieSamples";
 import type { TestEntry } from "./types";
+
+/** The box's own list: 🎥 TESTVIEW's three, then 🧟 ZOMBIEMOD's 15 zombies tests. */
+const SAMPLE_TESTS: TestEntry[] = [...TESTVIEW_SAMPLES, ...ZOMBIE_TESTS];
 
 export type Rect = { x: number; y: number; w: number; h: number };
 type State = {

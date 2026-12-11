@@ -4,6 +4,7 @@
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
 import { deadZone, keepInBox, type V3 } from "@/features/hub/simRules";
+import { preyFieldOf } from "@/features/creatures/prey";
 import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
 import { GenWorld } from "../genWorld";
@@ -136,6 +137,8 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
   const w = this.world, root = this.root;
   if (!w || !root) return false;
   this.gen?.dispose();
+  /* 💬 SANDWORDS (🧫 SIMTEST: every loaded place had creepers and villagers only, no animals): the old ground's animals go */
+  preyFieldOf(this.scene).reset();
   const gen = file ? new PlaceWorld(file, kinds) : new GenWorld(w.water ? "sea" : "land");
   this.gen = gen;
   this.scene.add(gen.group);

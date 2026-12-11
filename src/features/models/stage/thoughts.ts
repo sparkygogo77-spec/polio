@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { tagSpot } from "@/features/creatures/guest";
-import { sayPlain } from "@/features/creatures/plainName";
+import { doingWords, sayPlain } from "@/features/creatures/plainName";
 import type { ModelStage } from "../viewer";
 import { isItem } from "@/features/creatures/behave";
 
@@ -27,11 +27,10 @@ export function drawThoughts(this: ModelStage) {
     return at;
   };
   /* 🌫 SANDREAL3: an item (a lantern) thinks nothing: no words over it. */
-  if (!(this.life && !this.life.auto && isItem(`${w.look.name} ${this.name}`, this.src ?? ""))) all.push({ id: "main", at: spot("main", () => (this.root ? tagSpot(this.root, w.look, w.props) : null), w.base, Math.max(1.5, this.mainR * this.sized * 1.8)), text: this.status.dead ? "dead" : this.mainWhy || "waking up" });
+  if (!(this.life && !this.life.auto && isItem(`${w.look.name} ${this.name}`, this.src ?? ""))) all.push({ id: "main", at: spot("main", () => (this.root ? tagSpot(this.root, w.look, w.props) : null), w.base, Math.max(1.5, this.mainR * this.sized * 1.8)), text: mainThinks.call(this) });
   for (const g of this.guests) if (!g.item) all.push({ id: g.id, at: spot(g.id, () => g.tagAt(), g.base, Math.max(1.5, g.radius * 1.8)), text: g.thinks() });
   /* 🎬 ANIMPLAY (J, 3 Dec, on "winding up at creatures-croc-croc-r1-t1-glb"): thoughts say words, never file names. */
-  const names: Record<string, string> = { main: this.name };
-  for (const g of this.guests) names[g.id] = g.name;
+  const names = thoughtNames.call(this);
   for (const m of all) m.text = sayPlain(m.text, names, m.id);
   const fov = THREE.MathUtils.degToRad(this.camera.fov);
   const seen = new Set<string>();
@@ -50,12 +49,47 @@ export function drawThoughts(this: ModelStage) {
     const p = m.at.clone().project(this.camera);
     /* the game's tag is a fixed size in the world (~0.3 block of text): it shrinks with distance, kept readable */
     const px = Math.max(8, Math.min(22, (0.3 / (2 * Math.max(0.1, dist) * Math.tan(fov / 2))) * r.height * 2.2));
-    const behind = p.z > 1 || p.z < -1;
+    const x = r.left + ((p.x + 1) / 2) * r.width, y = r.top + ((1 - p.y) / 2) * r.height;
+    /* 💬 SANDWORDS (🧫 SIMTEST: thoughts showed through the side panel): a tag whose spot a panel covers is not drawn
+       (looked up a few times a second, not every frame). */
+    const behind = p.z > 1 || p.z < -1 || covered.call(this, m.id, x, y, clock);
     d.style.display = behind ? "none" : "block";
     d.style.fontSize = `${px.toFixed(1)}px`;
-    d.style.left = `${r.left + ((p.x + 1) / 2) * r.width}px`;
-    d.style.top = `${r.top + ((1 - p.y) / 2) * r.height}px`;
+    d.style.left = `${x}px`;
+    d.style.top = `${y}px`;
     if (d.textContent !== m.text) d.textContent = m.text;
   }
   for (const [id, d] of this.labels) if (!seen.has(id)) { d.remove(); this.labels.delete(id); }
+}
+
+/** 💬 SANDWORDS: the first creature's thought, never "waking up" over one asleep for minutes: what it does, in words. */
+export function mainThinks(this: ModelStage): string {
+  if (this.status.dead) return "dead";
+  return this.mainWhy || (this.life ? doingWords(this.life.state, this.life.baseName) : "resting");
+}
+
+/** Every id in the sandbox to the name it goes by (the first creature by its file, like a guest). */
+function thoughtNames(this: ModelStage): Record<string, string> {
+  const names: Record<string, string> = { main: this.mainName() };
+  for (const g of this.guests) names[g.id] = g.name;
+  return names;
+}
+
+/** 💬 SANDWORDS: what one creature thinks, in words: the same line its pane shows and the tag over it. */
+export function thoughtOf(this: ModelStage, id: string): string {
+  const raw = id === "main" ? mainThinks.call(this) : this.guest(id)?.thinks() ?? "";
+  return sayPlain(raw, thoughtNames.call(this), id);
+}
+
+const covers = new WeakMap<ModelStage, Map<string, { t: number; hid: boolean }>>();
+/** True when something other than the sandbox (a panel, the bar) is on top at this spot. */
+function covered(this: ModelStage, id: string, x: number, y: number, clock: number): boolean {
+  let m = covers.get(this);
+  if (!m) { m = new Map(); covers.set(this, m); }
+  const k = m.get(id);
+  if (k && clock - k.t < 250) return k.hid;
+  const top = typeof document !== "undefined" ? document.elementFromPoint(x, y) : null;
+  const hid = !!top && !this.host.contains(top) && !top.contains(this.host);
+  m.set(id, { t: clock, hid });
+  return hid;
 }

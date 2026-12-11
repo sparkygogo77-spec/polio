@@ -17,6 +17,7 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { useMarkup } from "@/features/markup/store";
 import { LAYERS } from "@/core/layers";
 import { frameWords, simulate } from "./sim";
+import { ZOMBIES } from "@/features/zombies/numbers";
 import { AVOID, freeSpot, panelBoxes } from "./place";
 import { closeTestBox, frameUrl, pickTest, refreshTests, setFull, setRect, useTestBox, type Rect } from "./store";
 import { View3D, type View3DHandle } from "./View3D";
@@ -140,7 +141,7 @@ function Corner({ rect }: { rect: Rect }) {
 
 /** One test played: the picture, what it is, the timeline, Mark up. */
 function Player({ test }: { test: TestEntry }) {
-  const run = useMemo(() => simulate(test.script), [test.script]);
+  const run = useMemo(() => simulate(test.script, ZOMBIES), [test.script]);
   const ticks = test.script.ticks;
   const recorded = useMemo(() => (test.recorded ?? []).filter((n) => n >= 0 && n <= ticks).sort((a, b) => a - b), [test.recorded, ticks]);
   const [useRec, setUseRec] = useState(recorded.length > 0);

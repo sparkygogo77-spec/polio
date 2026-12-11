@@ -141,6 +141,35 @@ check("7 six boards; one gone every 1.2 s; all gone at 7.2 s", Z.boardsAfterTear
   check("9c each drop raises the bar", steps.every((b, i) => i === 0 || b > steps[i - 1]));
 }
 
+/* 11. 🧟 ZOMBIEMOD: the same seeded zombies in the game (ZombieRulesTest.java checks these very numbers). */
+{
+  const r = Z.seeded(42);
+  check("11 seeded(42) gives 0.6011037519201636, 0.44829055899754167, 0.8524657934904099", [r(), r(), r()].join() === "0.6011037519201636,0.44829055899754167,0.8524657934904099");
+  const a = Z.seeded(42);
+  const four = Array.from({ length: 4 }, () => Z.rollZombie(12, a, N)).map((z) => `${z.roll}:${z.tier}:${z.speed}:${z.clip}`).join(" ");
+  check("11b round 12, seed 42: run 3.15, sprint 4.512, run 3.32, run 2.96", four === "69:run:3.15:zm_run_b 71:sprint:4.512:zm_sprint_b 57:run:3.32:zm_run_b 64:run:2.96:zm_run_b", four);
+  const b = Z.seeded(7);
+  const three = Array.from({ length: 3 }, () => Z.rollZombie(5, b, N)).map((z) => `${z.roll}:${z.tier}:${z.speed}:${z.clip}`).join(" ");
+  check("11c round 5, seed 7: shamble 1.143, walk 1.584, walk 1.484", three === "20:shamble:1.143:zm_shamble_b 38:walk:1.584:zm_walk_a 39:walk:1.484:zm_walk_a", three);
+}
+
+/* 12. 🧟 ZOMBIEMOD: shots on a body, legs, reloads. */
+{
+  check("12 head from 78 % up, legs under 36 %, left by side", Z.partAt(0.9, 1, N) === "head" && Z.partAt(0.5, 1, N) === "body" && Z.partAt(0.2, -1, N) === "leg_l" && Z.partAt(0.2, 1, N) === "leg_r");
+  const b = Z.freshBody(150, N);
+  check("12b each leg holds a quarter of the health", b.legL === 37.5 && b.legR === 37.5);
+  const s1 = Z.shotOn(b, "leg_l", 40, N), s2 = Z.shotOn(b, "leg_r", 40, N);
+  check("12c both legs shot off at 40 a shot: it crawls, alive, +10 a hit", !s1.legsLost && s2.legsLost && b.crawling && !s2.killed && b.hp === 70 && s1.points === 10);
+  const k = Z.shotOn(b, "head", 80, N);
+  check("12d a head shot that kills gives 100", k.killed && k.points === 100);
+  const body = Z.freshBody(40, N);
+  check("12e a body kill gives 50, double points 100", Z.shotOn(body, "body", 40, N, true).points === 100);
+  check("12f reload 0 / 32 into 8: 8 / 24; 5 / 2: 7 / 0", Z.reloadInto(0, 32, 8).join() === "8,24" && Z.reloadInto(5, 2, 8).join() === "7,0");
+  check("12g the slide is let go only when it locked back", Z.reloadClips(true, N).join() === "mag_release,mag_out,mag_in,slide_release" && Z.reloadClips(false, N).join() === "mag_release,mag_out,mag_in");
+  const G = N.start_gun;
+  check("12h the starting gun is the 1911 card: 8 / 32, 40 to 25 from 12 to 30 blocks, head ×2, heard to 48", G.magazine === 8 && G.reserve === 32 && Z.damageAt(21, G) === 32.5 && Z.heard(48, G) && !Z.heard(49, G));
+}
+
 /* 10. The game and the Builder share one file. */
 {
   const r = spawnSync(process.execPath, [fileURLToPath(new URL("../src/features/zombies/sync.mjs", import.meta.url)), "--check"], { encoding: "utf8" });

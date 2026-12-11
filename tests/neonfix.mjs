@@ -148,9 +148,9 @@ try {
   check("B3. the variation pressed is the Questions icon in the C-Panel's head at once", !!h1 && h1.id === opt && h1.variant === "neon" && /^\/icons\/questions\//.test(h1.src ?? "") && h1.filter !== "none" && h1.w === 22, JSON.stringify(h1));
   check("B3. …and the library says so", (await page.locator('[data-icon-slot="questions"]').getAttribute("data-icon-slot-shows")) === opt && (await page.locator('[data-icon-variant-pick="neon"]').getAttribute("aria-pressed")) === "true");
   /* a new round through Gemini: the ask goes in the coordinator's line */
-  await page.locator("[data-icon-round]").click();
+  await page.locator("[data-icon-round-chat]").click();
   await page.waitForTimeout(200);
-  check("B3. New round from Gemini puts the ask in the coordinator's line", (await line.inputValue()) === "[gemini icons] a new round for the Questions icon");
+  check("B3. Ask a chat puts the ask in the coordinator's line", (await line.inputValue()) === "[gemini icons] a new round for the Questions icon");
   await line.fill("");
   /* no overlap: the shelf's parts each have their own pixels */
   const { overlaps } = await import("./lib/no-overlap.mjs");

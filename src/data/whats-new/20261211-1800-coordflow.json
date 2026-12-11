@@ -1,0 +1,30 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T18:00:00Z",
+  "added": [
+    {
+      "words": "🧭 The coordinator's task list stands on its bar as dots: done, the one it is on, and what comes next, with what it is doing this minute",
+      "explain": "The same list the app pins under the coordinator's message, read live from the coordinator itself. Press the head to fold it.",
+      "where": "[data-coord-tasks]",
+      "in": "C-Panel → just above the terminal line"
+    },
+    {
+      "words": "The merge is the last task: press ⤵ Merge everything and the coordinator merges every ready request, one at a time, then checks the live site",
+      "explain": "It counts how many merges are ready.",
+      "where": "[data-coord-merge-press]",
+      "in": "C-Panel → the last dot above the terminal line"
+    },
+    {
+      "words": "＋ Model puts a model chip on the queue line: prepared briefs queue on it, two to a chat, and ▶ starts the next one at once on that model",
+      "explain": "Each brief goes to the chip of the model it asked for, else to the chip with the least work; × takes a chip out.",
+      "where": "[data-model-chips]",
+      "in": "C-Panel → the top queue line"
+    },
+    {
+      "words": "Every chat of the column on one live token graph, under its panes",
+      "explain": "One line per chat in its pane's colour; each bump a step, thinking a bright ring; hover a bump to name it.",
+      "where": "[data-column-graph]",
+      "in": "C-Panel → under the chat panes"
+    }
+  ]
+}

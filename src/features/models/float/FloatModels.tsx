@@ -15,6 +15,7 @@ import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type
 import { IterPick } from "./IterPick";
 import { SelectChips, SelectTool, type SelectMode } from "../select/SelectTool";
 import { SandUi } from "@/features/hub/sandui/SandUi";
+import { ZombiesHud, ZombiesToggle, ZombiesTune } from "@/features/zombies/ZombiesHud";
 import { useSandUi } from "@/features/hub/sandui/sandStore";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
@@ -587,6 +588,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       <SelectTool on={ctrl && !!session && panel && selMode === "select"} stage={getStage} mark={session} wrap={wrap} model={m.name} />
       {/* 🧭 SANDUI: the sandbox's right-click menu, its pop-up interfaces, placed buttons and new models coming in */}
       {ctrl && inSandbox && session ? <SandUi stage={getStage} wrap={wrap} model={m.name} mainUrl={m.url!} right={paneOn ? paneWidth + 16 : 8} /> : null}
+      {/* 🧟 ZOMBIESAND: the Zombies mode's HUD (round, points, health, the 1911) and its big round words */}
+      {ctrl && inSandbox && session ? <ZombiesHud stage={getStage} /> : null}
       {ctrl && marks.count ? (
         <div data-float-focus-head="" className="absolute" style={{ top: 38, right: paneOn ? paneWidth + 16 : 8 }} onPointerDown={(e) => e.stopPropagation()}>
           <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} />
@@ -620,6 +623,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: sandLauncher ? "rgba(127,232,255,.3)" : "rgba(255,255,255,.08)", border: `1px solid ${sandLauncher ? "#7fe8ff" : "rgba(255,255,255,.2)"}` }}
               onClick={() => useSandUi.getState().setLauncher(!sandLauncher)}><span aria-hidden>🪟</span>Interfaces</button>
           ) : null}
+          {/* 🧟 ZOMBIESAND: rounds of zombies in this sandbox */}
+          {session && inSandbox ? <ZombiesToggle /> : null}
           <button type="button" data-model-round-desk-open="" aria-pressed={desk && !panel} aria-label="Round: pick a part, recolour it, mix and submit" title="Round: press a part to pick it, recolour it, put it in your mix, submit the round"
             className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: desk && !panel ? "rgba(79,240,143,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
             onClick={() => { if (desk && !panel) setDesk(false); else { if (panel) { setPanel(false); closeMarkup(); } setDesk(true); } }}><Palette className="size-3.5" />Round</button>
@@ -652,6 +657,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: asks ? "rgba(127,212,255,.25)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}>Questions {askCount}</button>
           ) : null}
           {asks ? <QuestionRow style={{ flexBasis: "100%" }} /> : null}
+          {session && inSandbox ? <ZombiesTune /> : null}
         </div>
       ) : null}
       {ctrl && session && panel ? (

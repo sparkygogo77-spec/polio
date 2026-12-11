@@ -32,6 +32,17 @@ export const usePick = create<{ on: boolean; busy: boolean; set: (on: boolean) =
   set: (on) => set({ on }),
 }));
 
+/**
+ * ✏️ MARKSNAP: the docked C-Panel itself, when the pick is the panel, one of its columns or a chat's pane (anything that
+ * holds a chat pane); a button or a line inside it is still a part like any other. Never the floating twin.
+ */
+export function livePanelPick(el: Element): Element | null {
+  const panel = el.closest("[data-agents-docked]");
+  if (!panel || el.closest("[data-agents-twin], [data-float-panel]")) return null;
+  const big = el === panel || el.matches("[data-manager-column], [data-manager-column-body]") || !!el.querySelector("[data-manager-column], [data-pane-asks], [data-qbox]");
+  return big ? panel : null;
+}
+
 /** Pick mode on or off, from a command or a key. */
 export const togglePick = () => usePick.getState().set(!usePick.getState().on);
 
@@ -123,6 +134,20 @@ function PickLayer() {
       if (!el || usePick.getState().busy) return;
       /* 📝 NOTES4 (J, 11 Dec 07:57: "remove this bo xthat comes up ill never use it"): a control is taken like any
          part; MARKLIVE's swap card ("a slider, live: use it") no longer opens. */
+      /* ✏️ MARKSNAP (J, 8 Dec 02:18: "how this imported coordinator chat looks … one is also inaccurate"): a copy of the
+         C-Panel's parts never reads like the panel. Picking the panel, one of its columns or a chat's pane floats the
+         live panel there instead (🪟 FLOAT's twin: the same chats and presses, drawn by the same code), at that place and size. */
+      const whole = livePanelPick(el);
+      if (whole) {
+        setSeen(null);
+        off();
+        const r = whole.getBoundingClientRect();
+        const box = { x: Math.round(r.left + 24), y: Math.round(r.top + 24), w: Math.max(300, Math.round(r.width)), h: Math.max(260, Math.round(r.height)) };
+        /* Loaded on use: the panel's file is large and imports half the Builder (this file is in its import chain). */
+        void import("@/features/agents/FloatPanel").then((f) => { f.setFloat(true); f.useFloat.setState({ box }); });
+        publish({ key: "dissect", title: "The coordinator panel floats, live", body: "Not a copy: the real panel, the same chats and presses. Drag its head to move it, its corner to size it; × puts it away.", level: "success", source: "dissect" });
+        return;
+      }
       usePick.setState({ busy: true });
       setSeen(null);
       off();

@@ -69,7 +69,7 @@ const said = plain ? [
   plain.plainName("spiderlegs_orb_weaver"), plain.plainName("megalodon_r3_t1.glb"), plain.plainName("stone_golem_r2_t1.glb"),
 ] : [];
 check("13. A thought names the other creature in words, never by its file",
-  said[0] === "winding up at the croc" && said[1] === "hit by the spider crab: fighting back" && said[2] === "the titanoboa dodged" && said[3] === "curious 0.41 → explore"
+  said[0] === "winding up at the croc" && said[1] === "hit by the spider crab: fighting back" && said[2] === "the titanoboa dodged" && said[3] === "curious, so it goes exploring"
   && said[4] === "the spider" && said[5] === "the megalodon" && said[6] === "the stone golem", JSON.stringify(said));
 const thoughts = read("src/features/models/stage/thoughts.ts") || stage;
 check("14. The labels over their heads go through it", thoughts.includes("sayPlain(m.text, names, m.id)"));

@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import { Bot, User } from "lucide-react";
-import { CHAT_FONTS, FONT_ORDER, SIZE_MAX, SIZE_MIN, SIZE_STEP, TELL_PICKS, TELL_WORDS, NOTE_LABELS, clearOwnText, loadOwnText, setOwnText, useOwnText, type ChatFont, YOU_TINT, lineColour, loadChatText, noteLines, setChatText, useChatText, type ChatTextPrefs } from "./textPrefs";
+import { CHAT_FONTS, FONT_ORDER, SIZE_MAX, SIZE_MIN, SIZE_STEP, TELL_PICKS, TELL_WORDS, NOTE_LABELS, clearOwnText, loadOwnText, setOwnText, useOwnText, type ChatFont, YOU_TINT, lineColour, loadChatText, noteLines, pictureRuns, setChatText, useChatText, type ChatTextPrefs } from "./textPrefs";
 import { SECTION_INK, boldRuns, sectionsOf } from "./sections";
 import { BigPicture } from "./LinePicture";
 import { noteLabel } from "../park/lines";
@@ -103,15 +103,24 @@ export function ChatTextKey({ tone = "#9fe3ff", compact = false, chatId }: { ton
  * should clearly have its pictures on the same line just aligned right"): every line is whole until he presses it to
  * fold it (and again to open it); the pictures that went with a line sit at that line's right end.
  */
-function SentPicture({ src, name }: { src: string; name?: string }) {
+function SentPicture({ src, name, n, inline }: { src: string; name?: string; n?: number; inline?: boolean }) {
   const [big, setBig] = React.useState(false);
+  /* 🧩 CPANELLEFT: a press keeps it open full size over the workspace (another press, or Escape, puts it away). */
+  const [kept, setKept] = React.useState(false);
+  React.useEffect(() => {
+    if (!kept) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setKept(false); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [kept]);
   return (
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img data-you-pic="" src={src} alt={name ? `Picture: ${name}` : "Picture"} title={name ?? "Picture"} draggable={false}
+      <img data-you-pic={n ?? ""} data-you-pic-inline={inline ? "" : undefined} data-you-pic-kept={kept ? "" : undefined} src={src} alt={name ? `Picture: ${name}` : n ? `Picture ${n}` : "Picture"} title={`${name ?? (n ? `Picture ${n}` : "Picture")}: hover to see it full size, press to keep it open`} draggable={false}
         onMouseEnter={() => setBig(true)} onMouseLeave={() => setBig(false)}
-        style={{ width: 30, height: 22, objectFit: "cover", borderRadius: 3, border: "1px solid rgba(255,255,255,.35)" }} />
-      {big ? <BigPicture src={src} edge="rgba(255,255,255,.6)" /> : null}
+        onClick={(e) => { e.stopPropagation(); setKept((k) => !k); }}
+        style={{ width: inline ? 44 : 30, height: inline ? 30 : 22, objectFit: "cover", borderRadius: 3, border: "1px solid rgba(255,255,255,.35)", cursor: "zoom-in", ...(inline ? { display: "inline-block", verticalAlign: "middle", margin: "0 3px" } : {}) }} />
+      {big || kept ? <BigPicture src={src} edge="rgba(255,255,255,.6)" n={n} /> : null}
     </>
   );
 }
@@ -120,16 +129,20 @@ export function NoteLines({ text, tint: _tint, pics = [] }: { text: string; tint
   const lines = React.useMemo(() => noteLines(text), [text]);
   const abc = useNoteAbc();
   const [folded, setFolded] = React.useState<Set<number>>(() => new Set());
-  /* Which line each picture sits on: the line that holds its row (a row folded into the line before goes with it). */
+  /* 🧩 CPANELLEFT: each line's words cut at its `[picture N]`, the N-th picture of the message drawn there instead. */
+  const runs = React.useMemo(() => lines.map((l) => pictureRuns(l.text, (n) => !!pics[n - 1])), [lines, pics]);
+  const inlined = React.useMemo(() => new Set(runs.flatMap((r) => r.flatMap((x) => ("pic" in x ? [x.pic - 1] : [])))), [runs]);
+  /* Which line each other picture sits on: the line that holds its row (a row folded into the line before goes with it). */
   const picsOf = React.useMemo(() => {
     const by = new Map<number, { src: string; name?: string }[]>();
-    for (const p of pics) {
+    for (const [k, p] of pics.entries()) {
+      if (inlined.has(k)) continue;
       let at = 0;
       lines.forEach((l, i) => { if (l.row <= p.line) at = i; });
       by.set(at, [...(by.get(at) ?? []), p]);
     }
     return by;
-  }, [lines, pics]);
+  }, [lines, pics, inlined]);
   if (!lines.length) return null;
   const many = lines.length > 1;
   return (
@@ -142,7 +155,7 @@ export function NoteLines({ text, tint: _tint, pics = [] }: { text: string; tint
             onClick={(e) => { e.stopPropagation(); setFolded((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; }); }}
             data-you-colour={lineColour(i)} style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0, width: "100%", padding: 0, border: 0, background: "transparent", color: lineColour(i), font: "inherit", textAlign: "left", cursor: "pointer" }}>
             {many ? <b data-you-n="" style={{ flexShrink: 0, minWidth: "1.4em", textAlign: "right", color: lineColour(i), opacity: 0.75 }}>{noteLabel(l.n, abc)}</b> : null}
-            <span data-you-text="" style={whole ? { flex: "1 1 auto", minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.text}</span>
+            <span data-you-text="" style={whole ? { flex: "1 1 auto", minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{runs[i]!.map((r, k) => ("pic" in r ? <SentPicture key={k} src={pics[r.pic - 1]!.src} name={pics[r.pic - 1]!.name} n={r.pic} inline /> : <React.Fragment key={k}>{r.text}</React.Fragment>))}</span>
             {own.length ? (
               <span data-you-line-pics={own.length} style={{ flexShrink: 0, alignSelf: "flex-start", display: "inline-flex", gap: 3, marginLeft: "auto", paddingLeft: 6 }}>
                 {/* 💬 QHUB7: hover shows a sent picture big over the workspace, as the prompt box's pictures do. */}

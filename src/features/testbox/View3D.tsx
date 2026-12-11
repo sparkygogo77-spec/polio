@@ -7,16 +7,17 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import * as THREE from "three";
 import type { Frame, TestScript } from "./sim";
+import { poseFigure, zombieFigure, type Figure } from "@/features/zombies/figure";
 
 export type View3DHandle = { canvas: () => HTMLCanvasElement | null };
 
-const BLOCK_COLOURS: Record<string, number> = { stone: 0x8a8d91, grass_block: 0x6aa84f, dirt: 0x8b5a2b, oak_planks: 0xb8945f, sand: 0xdbcf8e, water: 0x3f76e4, glass: 0xcfe8ff };
+const BLOCK_COLOURS: Record<string, number> = { stone_bricks: 0x7b7e83, zm_window: 0x6b4a2b, stone: 0x8a8d91, grass_block: 0x6aa84f, dirt: 0x8b5a2b, oak_planks: 0xb8945f, sand: 0xdbcf8e, water: 0x3f76e4, glass: 0xcfe8ff };
 const MOB_COLOURS: Record<string, number> = { cow: 0x5b3a29, rage_cat: 0xe0782f, zombie: 0x4f8a3c, pig: 0xf0a0a0, sheep: 0xeeeeee };
 const colourOf = (id: string, table: Record<string, number>, d: number) => table[id.split(":").pop() ?? ""] ?? d;
 
 export const View3D = forwardRef<View3DHandle, { script: TestScript; frame: Frame | null }>(function View3D({ script, frame }, ref) {
   const host = useRef<HTMLDivElement>(null);
-  const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; standin: THREE.Group; mobs: Map<string, THREE.Mesh>; draw: () => void; orbit: { yaw: number; pitch: number; dist: number; look: THREE.Vector3 } } | null>(null);
+  const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; standin: THREE.Group; mobs: Map<string, THREE.Mesh>; draw: () => void; orbit: { yaw: number; pitch: number; dist: number; look: THREE.Vector3 }; zombies: Map<string, Figure & { tick: number }>; windows: Map<string, THREE.Mesh[]> } | null>(null);
 
   useImperativeHandle(ref, () => ({ canvas: () => st.current?.renderer.domElement ?? null }), []);
 
@@ -37,7 +38,24 @@ export const View3D = forwardRef<View3DHandle, { script: TestScript; frame: Fram
     sun.position.set(6, 12, 4);
     scene.add(sun);
     const geos: THREE.BufferGeometry[] = [], mats: THREE.Material[] = [];
+    /* 🧟 a window's boards, drawn one plank each so a torn one goes (the frame says how many are left). */
+    const windows = new Map<string, THREE.Mesh[]>();
+    const plankMat = new THREE.MeshStandardMaterial({ color: 0x8a6a42, roughness: 0.9 });
     for (const b of script.scene ?? []) {
+      if (/(^|:)(air|cave_air)$/.test(b.block)) continue;
+      if (/zm_window$/.test(b.block)) {
+        for (let x = Math.min(b.from[0], b.to[0]); x <= Math.max(b.from[0], b.to[0]); x++) for (let y = Math.min(b.from[1], b.to[1]); y <= Math.max(b.from[1], b.to[1]); y++) for (let z = Math.min(b.from[2], b.to[2]); z <= Math.max(b.from[2], b.to[2]); z++) {
+          const planks: THREE.Mesh[] = [];
+          for (let i = 0; i < 6; i++) {
+            const p = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.2, 0.9), plankMat);
+            p.position.set(x + 0.5, y + 0.14 + i * 0.24, z + 0.5);
+            p.rotation.y = (i % 2 ? 0.08 : -0.08);
+            scene.add(p); planks.push(p);
+          }
+          windows.set(`${x},${y},${z}`, planks);
+        }
+        continue;
+      }
       const lo = b.from.map((v, i) => Math.min(v, b.to[i]!)), hi = b.from.map((v, i) => Math.max(v, b.to[i]!) + 1);
       const g = new THREE.BoxGeometry(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!);
       const m = new THREE.MeshStandardMaterial({ color: colourOf(b.block, BLOCK_COLOURS, 0x9a9a9a), roughness: 0.95 });
@@ -78,7 +96,7 @@ export const View3D = forwardRef<View3DHandle, { script: TestScript; frame: Fram
       camera.lookAt(look);
       renderer.render(scene, camera);
     };
-    st.current = { renderer, scene, camera, standin, mobs, draw, orbit };
+    st.current = { renderer, scene, camera, standin, mobs, draw, orbit, zombies: new Map(), windows };
     /* Drag turns, wheel moves in: only when not marking (the pen layer sits over the canvas then). */
     let drag: { x: number; y: number } | null = null;
     const cv = renderer.domElement;
@@ -113,6 +131,19 @@ export const View3D = forwardRef<View3DHandle, { script: TestScript; frame: Fram
       mesh.visible = m.alive;
       mesh.position.set(m.p[0], m.p[1] + 0.45, m.p[2]);
     }
+    /* 🧟 the zombies of a zombies test: blocky figures, each posed by its tier, rising, crawling. */
+    for (const m of frame.mobs) {
+      if (!m.tier) continue;
+      let z = s.zombies.get(m.name);
+      if (!z) { z = { ...zombieFigure(), tick: frame.tick }; s.zombies.set(m.name, z); s.scene.add(z.root); z.root.position.set(m.p[0], m.p[1], m.p[2]); }
+      const moved = frame.tick === z.tick + 1 ? Math.hypot(m.p[0] - z.root.position.x, m.p[2] - z.root.position.z) : 0;
+      z.tick = frame.tick;
+      z.root.visible = m.alive;
+      z.root.position.set(m.p[0], m.p[1], m.p[2]);
+      z.root.rotation.y = (-(m.yaw ?? 0) * Math.PI) / 180;
+      poseFigure(z, { tier: m.tier, moved, crawl: !!m.crawl, rise: (m.rise ?? 0) / 20, t: frame.tick / 20 });
+    }
+    for (const b of frame.zm?.boards ?? []) { const pl = s.windows.get(b.at.join(",")); pl?.forEach((p, i) => { p.visible = i < b.boards; }); }
     s.draw();
   }, [frame]);
 

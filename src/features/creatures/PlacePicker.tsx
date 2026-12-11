@@ -15,6 +15,18 @@ import { BIOME_COLOUR, generatePlace, heightAt, seedAtlas, seedOf, SEA } from ".
 import { useSandbox } from "./sandbox";
 import { ARENA_SPOTS } from "./arenas";
 import { DEEPSEA_SPOTS, generateDeepSea, takeOf } from "./deepsea";
+import { preyFieldOf } from "./prey";
+
+/**
+ * 💬 SANDWORDS (🧫 SIMTEST, 10 Dec: Big cave said "lives here: spider" and set down creepers and villagers): who walks
+ * in the loaded place now, from the place itself (its mobs) and the animals that came in with its chunks.
+ */
+export function livesNow(st: ModelStage | null): string[] {
+  if (!st) return [];
+  const gen = st.gen as unknown as { mobs?: { list?: readonly { kind: string }[] } } | null;
+  const kinds = [...(gen?.mobs?.list ?? []).map((m) => m.kind), ...preyFieldOf(st.scene).list.filter((p) => !p.dead).map((p) => p.kind)];
+  return [...new Set(kinds)];
+}
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
 export const DEFAULT_SEED = "18";
@@ -63,6 +75,14 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
   const [clear, setClear] = React.useState(() => !!stage()?.scene.userData.clearWater);
   const unclear = () => { if (clear) { setClear(false); stage()?.setClearWater(false); } };
   const [pick, setPick] = React.useState<Pick | null>(() => stage()?.spiderPick ?? null);
+  const [lives, setLives] = React.useState<string[]>([]);
+  React.useEffect(() => {
+    if (!now) { setLives([]); return; }
+    const step = () => setLives((was) => { const n = livesNow(stage()); return n.join() === was.join() ? was : n; });
+    step();
+    const t = window.setInterval(step, 2000);
+    return () => window.clearInterval(t);
+  }, [now, stage]);
   React.useEffect(() => { let on = true; void loadAtlas().then((a) => { if (on) setReal(a); }); return () => { on = false; }; }, []);
   /* 💾 another scene opened in this view: its seed and size come with it */
   const rev = useSandbox((x) => x.rev), sceneSeed = useSandbox((x) => x.picks.seed), scenePlace = useSandbox((x) => x.picks.place);
@@ -101,7 +121,10 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
     else if (view.real || arena) f = await loadPlaceFile(id);
     else {
       const cave = s.group === "cave", sd = seedOf(view.seed);
-      f = generatePlace(view.seed, s.x, s.z, size, { id: `${view.seed}:${id}`, name: s.name, note: s.note, floor: cave ? Math.min(SEA - 20, heightAt(sd, s.x, s.z) - 60) : undefined });
+      const g = generatePlace(view.seed, s.x, s.z, size, { id: `${view.seed}:${id}`, name: s.name, note: s.note, floor: cave ? Math.min(SEA - 20, heightAt(sd, s.x, s.z) - 60) : undefined });
+      /* 💬 SANDWORDS: no villagers down a cave (the mountain's top set them there) */
+      if (cave) g.mobs = g.mobs.filter((m) => m.kind !== "villager");
+      f = g;
     }
     /* ♊ NEONFIX: a newer pick (or "Generated world") came while this file loaded: it owns the stage and the busy line. */
     if (mine !== goSeq.current) return;
@@ -145,7 +168,7 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
         </Advanced>
       ) : null}
       {busy ? <div style={{ color: DIM }}>Building {view.spots.find((s) => s.id === busy)?.name}…</div>
-        : spot ? <div data-place-note="" style={{ color: DIM }}>{spot.note}{spot.group === "arena" ? " · 192 x 192 blocks" : spot.group === "deepsea" ? ` · ${size} x ${size} blocks, about 110 deep` : ` · at ${spot.x}, ${spot.z}`}{spot.mobs.length ? ` · lives here: ${spot.mobs.join(", ")}` : ""}</div> : null}
+        : spot ? <div data-place-note="" style={{ color: DIM }}>{spot.note}{spot.group === "arena" ? " · 192 x 192 blocks" : spot.group === "deepsea" ? ` · ${size} x ${size} blocks, about 110 deep` : ` · at ${spot.x}, ${spot.z}`}{lives.length ? <span data-place-lives={lives.join(",")}>{` · lives here: ${lives.join(", ")}`}</span> : null}</div> : null}
       {spot?.group === "deepsea" ? (
         /* 🌊 DEEPSEA2: the deep sea is near black down there; this lifts the murk to look over the whole floor */
         <label data-place-clear="" className="flex items-center gap-2" style={{ color: DIM }} title="Lift the murk and the dark to see the whole generated sea floor (off: as dark as it is down there)">
@@ -153,7 +176,8 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
           Clear water (see the whole floor)
         </label>
       ) : null}
-      <SpiderSlots pick={pick} />
+      {/* 💬 SANDWORDS: only with a spider in the place (it showed in croc and T-rex sandboxes) */}
+      {pick ? <SpiderSlots pick={pick} /> : null}
       {map && view.map ? (
         <div data-place-map="" style={{ position: "relative", width: "100%", aspectRatio: "1", borderRadius: 6, overflow: "hidden", border: `1px solid ${EDGE}` }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
