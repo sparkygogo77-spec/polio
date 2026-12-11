@@ -30,6 +30,7 @@ import { CostGraph } from "./CostGraph";
 import { ChatTree } from "./ChatTree";
 import { uptimeMs } from "./cost";
 import { nowStacks, type RunInfo } from "./now";
+import { byModelEffort, type ModelRow } from "../../usage/usageFacts";
 import { chatLabel, colourOfChat, coordLabel, type UsageChat, missing, peaks, rows, says, short, trend, type Point, type Row, type Trend, type UsageRead } from "./model";
 
 export const useGraphs = create<{ open: boolean }>(() => ({ open: false }));
@@ -69,7 +70,10 @@ function GraphsStage({ feed }: { feed: LanesFeed | null }) {
     const box = document.createElement("div");
     box.setAttribute("data-graphs-stage", "");
     Object.assign(box.style, { position: "fixed", zIndex: "46", overflow: "auto" });
-    document.body.append(box);
+    /* 📈 USAGEGRAPH (J, 11 Dec: "the 3 dots dont work over the usage"): the whole app is one stacking layer (AppShell's
+       z-[1] box), so a stage on <body> at 46 sat over all of it, the bar's ⋯ popup too: drawn through, never pressed.
+       Inside that layer, beside the top bar (z-56), the stage stays over the board's pane and under the bar and its ⋯. */
+    (document.querySelector("[data-app-topbar]")?.parentElement ?? document.body).append(box);
     const veil = document.createElement("style");
     veil.setAttribute("data-graphs-veil", "");
     veil.textContent = "[data-studio-scroll]{visibility:hidden!important}";
@@ -105,12 +109,19 @@ function GraphsStage({ feed }: { feed: LanesFeed | null }) {
     setEl(box);
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") openGraphs(false); };
     window.addEventListener("keydown", esc);
-    return () => { cancelAnimationFrame(raf); sizes.disconnect(); changes.disconnect(); window.removeEventListener("resize", soon); window.removeEventListener("transitionend", soon); window.removeEventListener("keydown", esc); veil.remove(); box.remove(); };
+    /* 📈 USAGEGRAPH (J, 11 Dec: "the 3 dots dont work over the usage"): what the bar's ⋯ opens shows in the pane this
+       stage covers (and veils), so a press on one of its keys puts Usage away first and the page it opened shows. */
+    const more = (e: MouseEvent) => {
+      const k = (e.target as Element | null)?.closest?.("[data-topbar-more] button, [data-topbar-more] a");
+      if (k) window.setTimeout(() => openGraphs(false), 0);
+    };
+    window.addEventListener("click", more, true);
+    return () => { window.removeEventListener("click", more, true); cancelAnimationFrame(raf); sizes.disconnect(); changes.disconnect(); window.removeEventListener("resize", soon); window.removeEventListener("transitionend", soon); window.removeEventListener("keydown", esc); veil.remove(); box.remove(); };
   }, []);
   return el ? createPortal(<GraphsPage feed={feed} />, el) : null;
 }
 
-export function GraphsPage({ feed = null }: { feed?: LanesFeed | null }) {
+export function GraphsPage({ feed = null, onClose = () => openGraphs(false) }: { feed?: LanesFeed | null; onClose?: () => void }) {
   const [got, setGot] = React.useState<UsageRead | null>(null);
   const [running, setRunning] = React.useState<RunningNow | null>(null);
   React.useEffect(() => {
@@ -133,6 +144,7 @@ export function GraphsPage({ feed = null }: { feed?: LanesFeed | null }) {
   const pts = React.useMemo(() => peaks(chats), [chats]);
   const t = React.useMemo(() => trend(pts), [pts]);
   const rs = React.useMemo(() => rows(chats), [chats]);
+  const byModel = React.useMemo(() => byModelEffort(chats.map((c) => ({ id: c.id, label: c.kind === "coordinator" ? coordLabel(c) : chatLabel(c), emoji: c.emoji, colour: colourOfChat(c), tokens: c.tokens, model: c.model, effort: c.effort, kit: c.kit, kind: c.kind }))), [chats]);
   const gaps = React.useMemo(() => missing(chats), [chats]);
   const uptime = React.useMemo(() => { const by = new Map(chats.map((c) => [c.id, c])); return (id: string) => { const c = by.get(id); return c ? uptimeMs(c.from, c.to, c.live) : null; }; }, [chats]);
   const [stacks, allStacks] = React.useMemo(() => {
@@ -167,35 +179,41 @@ export function GraphsPage({ feed = null }: { feed?: LanesFeed | null }) {
         <ChartLine style={{ width: 18, height: 18, color: TREND }} />
         <h2 className="m-0" style={{ fontSize: 17, fontWeight: 800, letterSpacing: 0.2 }}>Usage</h2>
         {got?.ok && got.updated ? <span style={{ fontSize: 11, color: MUTED }}>read {new Date(got.updated).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span> : null}
-        <button type="button" data-graphs-close="" aria-label="Close" title="Close (Esc)" onClick={() => openGraphs(false)} style={{ marginLeft: "auto", width: 28, height: 28, borderRadius: 8, border: `1px solid ${LINE}`, background: "rgba(10,4,24,0.6)", color: INK, display: "grid", placeItems: "center", cursor: "pointer" }}><X style={{ width: 14, height: 14 }} /></button>
+        <button type="button" data-graphs-close="" aria-label="Close" title="Close (Esc)" onClick={onClose} style={{ marginLeft: "auto", width: 28, height: 28, borderRadius: 8, border: `1px solid ${LINE}`, background: "rgba(10,4,24,0.6)", color: INK, display: "grid", placeItems: "center", cursor: "pointer" }}><X style={{ width: 14, height: 14 }} /></button>
       </div>
       {!got ? <p style={{ color: MUTED, fontSize: 13 }}>Reading…</p> : !got.ok ? <p data-graphs-error="" style={{ color: MUTED, fontSize: 13 }}>{got.error}</p> : (
         <>
+          {/* 📈 USAGEGRAPH (J, 11 Dec: "compact all of our usage information into the one graph we have all in one … make
+              sure theyre not always open but are kept as info"): the race is the one graph, open; everything else is a
+              fold, shut until pressed, with its one-line fact on the fold. */}
           <section data-usage-section="rise">
-            <h3 className="m-0" style={{ marginTop: 10, fontSize: 14, fontWeight: 800 }}>Race: every chat climbs with its tokens, grows with its memory</h3>
+            <h3 className="m-0" style={{ marginTop: 10, fontSize: 14, fontWeight: 800 }}>Every chat on one graph: tokens over time, model and effort, tokens a minute, each turn's steps</h3>
             <TokenRise usage={chats} />
           </section>
-          <section data-usage-section="tokens">
-            <h3 className="m-0" style={{ marginTop: 10, fontSize: 14, fontWeight: 800 }}>Live: every chat's tokens, step by step</h3>
+          <Fold id="models" title="Past chats by model and effort" fact={byModel.length ? `${byModel.length} groups · biggest: ${byModel[0]!.key}` : "none read yet"}>
+            <ModelRows rows={byModel} />
+          </Fold>
+          <Fold id="tokens" title="Every step as a line" fact="each bump a step, hover to name it">
             <TokenGraph nameOf={(id) => { const c = chats.find((x) => x.id === id); return c ? { label: chatLabel(c), emoji: c.emoji, colour: colourOfChat(c) } : null; }} />
-          </section>
-          <section data-usage-section="chatgraph">
-            <h3 className="m-0" style={{ marginTop: 10, fontSize: 14, fontWeight: 800 }}>Who started or woke which chat, and what each wake cost</h3>
+          </Fold>
+          <Fold id="chatgraph" title="Who started or woke which chat" fact="and what each wake cost">
             <ChatGraph chats={chatInfo} />
-          </section>
-          <section data-usage-section="now">
-            <h3 className="m-0" style={{ marginTop: 10, fontSize: 14, fontWeight: 800 }}>Now: every chat under each coordinator</h3>
+          </Fold>
+          <Fold id="now" title="Now: every chat under each coordinator" fact={`${stacks.length} coordinators`}>
             <ChatTree bar={treeFor?.bar ?? null} coord={treeFor?.coord ?? ""} pinned={!!pickChat} onUnpin={() => setPickChat(null)} />
             <NowGraph stacks={stacks} picked={treeFor?.bar.id ?? null} onHover={setHoverChat} onPick={(id) => setPickChat((p) => (p === id ? null : id))} />
-          </section>
-          <section data-usage-section="cost" style={{ marginTop: 18 }}>
-            <h3 className="m-0" style={{ fontSize: 14, fontWeight: 800 }}>Is each coordinator getting cheaper?</h3>
+          </Fold>
+          <Fold id="cost" title="Is each coordinator getting cheaper?" fact={says(t)}>
             <CostGraph stacks={allStacks} />
-          </section>
-          <RunningSection running={running} chats={chats} />
-          <KitsSection feed={feed} addOns={addOns} />
+          </Fold>
+          <Fold id="running" title="Running on this PC" fact={running ? `${running.chats.length} chat programs` : "needs the Polio Helper"}>
+            <RunningSection running={running} chats={chats} />
+          </Fold>
+          <Fold id="kits" title="Kits" fact="what each is, and the chats on it now">
+            <KitsSection feed={feed} addOns={addOns} />
+          </Fold>
+          <Fold id="lengths" title="Chat lengths over time, and each coordinator's chats" fact={says(t)}>
           <section data-usage-section="lengths">
-          <h3 className="m-0" style={{ marginTop: 22, fontSize: 14, fontWeight: 800 }}>Chat lengths over time</h3>
           <p data-graphs-says="" className="m-0" style={{ marginTop: 8, fontSize: 15, fontWeight: 700 }}>{says(t)}</p>
           <Peaks3D pts={pts} t={t} />
           {gaps.length ? <ul data-graphs-missing="" className="m-0" style={{ padding: "0 0 0 16px", fontSize: 11.5, color: MUTED, lineHeight: 1.5 }}>{gaps.map((g) => <li key={g}>{g}</li>)}</ul> : null}
@@ -203,8 +221,56 @@ export function GraphsPage({ feed = null }: { feed?: LanesFeed | null }) {
           <p className="m-0" style={{ fontSize: 11.5, color: MUTED }}>Tokens each chat spent in all; the tallest bar in a row is that row's biggest chat, and the numbers compare across rows. Newest coordinator on top.</p>
           <Bars rs={rs} />
           </section>
+          </Fold>
         </>
       )}
+    </div>
+  );
+}
+
+/* ── 📈 USAGEGRAPH: a fold, shut until pressed (its open state stays on this browser), its one-line fact beside the title. ── */
+const FOLD_KEY = "polio.usage.folds";
+function Fold({ id, title, fact, children }: { id: string; title: string; fact: string; children: React.ReactNode }) {
+  const [open, setOpen] = React.useState(() => { try { return (JSON.parse(localStorage.getItem(FOLD_KEY) || "[]") as string[]).includes(id); } catch { return false; } });
+  const flip = () => setOpen((v) => {
+    try { const all = new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || "[]") as string[]); if (v) all.delete(id); else all.add(id); localStorage.setItem(FOLD_KEY, JSON.stringify([...all])); } catch { /* private window */ }
+    return !v;
+  });
+  return (
+    <section data-usage-fold={id} data-open={open ? "1" : "0"} style={{ marginTop: 8, borderTop: `1px solid ${LINE}` }}>
+      <button type="button" data-usage-fold-key={id} aria-expanded={open} onClick={flip}
+        style={{ display: "flex", alignItems: "baseline", gap: 8, width: "100%", padding: "7px 2px", background: "transparent", border: 0, color: INK, cursor: "pointer", textAlign: "left" }}>
+        <span style={{ width: 10, color: MUTED, fontSize: 11 }}>{open ? "▾" : "▸"}</span>
+        <b style={{ fontSize: 13 }}>{title}</b>
+        <span style={{ color: MUTED, fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{fact}</span>
+      </button>
+      {open ? <div style={{ paddingBottom: 8 }}>{children}</div> : null}
+    </section>
+  );
+}
+
+/* ── 📈 USAGEGRAPH (J, 11 Dec: "its pointless to group them by coordinator … group chats by model and effort to see
+   correlations and kits"): one row per model and effort, biggest spend first, its chats as bars on one shared scale. ── */
+function ModelRows({ rows: rs }: { rows: ModelRow[] }) {
+  if (!rs.length) return <p style={{ color: MUTED, fontSize: 13 }}>No chat has been read yet.</p>;
+  const most = Math.max(1, ...rs.flatMap((r) => r.chats.map((c) => c.tokens ?? 0)));
+  return (
+    <div data-usage-model-rows={rs.length} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {rs.map((r) => (
+        <div key={r.key} data-usage-model-row={r.key} style={{ display: "grid", gridTemplateColumns: "minmax(150px, 210px) 1fr", gap: 10, alignItems: "end" }}>
+          <div style={{ fontSize: 12 }}>
+            <b>{r.model}</b> <span style={{ color: MUTED }}>· {r.effort}</span>
+            <div style={{ color: MUTED, fontSize: 11 }}>{r.chats.length} chat{r.chats.length === 1 ? "" : "s"} · {short(r.tokens)} in all · {short(r.avg)} a chat</div>
+            {r.kits.length ? <div style={{ color: MUTED, fontSize: 10.5 }}>kits: {r.kits.slice(0, 5).join(", ")}{r.kits.length > 5 ? "…" : ""}</div> : null}
+          </div>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 3, overflowX: "auto", minWidth: 0, height: 64, paddingBottom: 2 }}>
+            {r.chats.map((c) => (
+              <span key={c.id} data-usage-model-bar={c.label} title={`${c.emoji} ${c.label}: ${(c.tokens ?? 0).toLocaleString()} tokens${c.kit ? ` · ${c.kit}` : ""}`}
+                style={{ flex: "0 0 auto", width: 9, height: Math.max(2, Math.round(((c.tokens ?? 0) / most) * 60)), borderRadius: "3px 3px 0 0", background: c.colour, opacity: c.kind === "coordinator" ? 1 : 0.8 }} />
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

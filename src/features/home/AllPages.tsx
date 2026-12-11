@@ -12,12 +12,10 @@ import { useSandbox } from "@/features/creatures/sandbox";
 import { openWideInSandbox } from "@/features/hub/pane/panels";
 import { openMod, useMod } from "@/features/hub/ModPage";
 import { openInterface } from "@/features/hub/InterfacePage";
-import { openManager } from "@/features/agents/store";
+import { openDock, useAgents } from "@/features/agents/store";
 import { openMarkup } from "@/features/markup/store";
-import { openGraphs } from "@/features/agents/graphs/GraphsPage";
-import { openUsage } from "@/features/usage/UsageStrip";
 import { leaveHome } from "./store";
-import { PAGE_GROUPS, otherRoutes, type BuilderPage, type PageOpen } from "./pages";
+import { PAGE_GROUPS, doorOf, otherRoutes, type BuilderPage, type PageGroup, type PageOpen } from "./pages";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -44,19 +42,18 @@ function openOf(o: PageOpen) {
     case "modfeed": return modAt("feed");
     case "modquestions": return modAt("questions");
     case "console": case "tray": openMod(null); return openInterface(o.view);
-    case "manager": return leaveHome(() => openManager());
+    /* 📈 USAGEGRAPH (J, 11 Dec: "it took me to this old page that shouldnt exist"): the docked C-Panel, never the old whole-screen manager. */
+    case "manager": return leaveHome(() => { if (!useAgents.getState().open) openDock(); useAgents.setState({ manager: false }); });
     case "markup": return leaveHome(() => openMarkup());
-    case "graphs": return leaveHome(() => { openManager(); openGraphs(true); });
-    case "usage": return leaveHome(() => { openManager(); openUsage("all"); });
   }
 }
 
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, border-color 120ms ease, background 120ms ease" };
 const down = { onPointerDown: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "scale(0.97)"; }, onPointerUp: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; }, onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; } };
 
-function PageKey({ p, colour }: { p: BuilderPage; colour: string }) {
+function PageKey({ p, colour, door }: { p: BuilderPage; colour: string; door?: string | null }) {
   return (
-    <button type="button" data-home-page={p.id} title={p.what} onClick={() => openOf(p.open)} {...down}
+    <button type="button" data-home-page={p.id} data-page-door={door === undefined ? undefined : door ?? ""} title={p.what} onClick={() => openOf(p.open)} {...down}
       onMouseEnter={(e) => { e.currentTarget.style.borderColor = colour; e.currentTarget.style.background = `${colour}14`; }}
       onMouseLeave={(e) => { e.currentTarget.style.borderColor = EDGE; e.currentTarget.style.background = "rgba(8,6,20,0.5)"; }}
       style={{ ...press, display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 10px", borderRadius: 10, border: `1px solid ${EDGE}`, background: "rgba(8,6,20,0.5)", color: INK, textAlign: "left", minWidth: 0 }}>
@@ -64,17 +61,27 @@ function PageKey({ p, colour }: { p: BuilderPage; colour: string }) {
       <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
         <span style={{ font: `700 13px ${SANS}` }}>{p.name}</span>
         <span style={{ color: DIM, font: `500 11px ${SANS}`, lineHeight: 1.35 }}>{p.what}</span>
+        {door === undefined ? null : door
+          ? <span style={{ color: colour, font: `600 10.5px ${SANS}` }}>Its key: {door}</span>
+          : <span data-page-no-door="" style={{ alignSelf: "flex-start", marginTop: 2, padding: "1px 6px", borderRadius: 6, background: "rgba(255,122,89,0.16)", border: "1px solid #ff7a59", color: "#ffb09a", font: `700 10.5px ${SANS}` }}>No designated area yet: only Home and this grid open it</span>}
       </span>
     </button>
   );
 }
 
+/** Every group, with any route Home does not list yet under "Other pages". */
+function useGroups(): PageGroup[] {
+  return React.useMemo(() => {
+    const others = otherRoutes(registry.routes);
+    return others.length
+      ? [...PAGE_GROUPS, { id: "other", label: "Other pages", colour: "#a9b6c8", pages: others.map((r) => ({ id: `route:${r.path}`, name: r.title, icon: "📄", what: r.path, open: { route: r.path } as PageOpen })) }]
+      : PAGE_GROUPS;
+  }, []);
+}
+
 /** Every page, in its category: one tier on Home under My projects. */
 export function AllPages() {
-  const others = React.useMemo(() => otherRoutes(registry.routes), []);
-  const groups = others.length
-    ? [...PAGE_GROUPS, { id: "other", label: "Other pages", colour: "#a9b6c8", pages: others.map((r) => ({ id: `route:${r.path}`, name: r.title, icon: "📄", what: r.path, open: { route: r.path } as PageOpen })) }]
-    : PAGE_GROUPS;
+  const groups = useGroups();
   return (
     <section data-home-pages="" style={{ display: "flex", flexDirection: "column", gap: 12, padding: "10px 36px 6px" }}>
       <span style={{ color: DIM, font: `700 11px ${SANS}`, letterSpacing: 1.2, textTransform: "uppercase" }}>Every page</span>
@@ -85,6 +92,40 @@ export function AllPages() {
             {g.pages.map((p) => <PageKey key={p.id} p={p} colour={g.colour} />)}
           </div>
         ))}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * 🔲 USAGEGRAPH (J, 11 Dec 2026: "i need every page in the builder to be accessible in a grid of buttons so i can
+ * manage the builder itself better, put them all under builder tho"; "every page that doesnt have a designated area to
+ * be pointed out"): /builder/pages. Every page as one key in a grid, grouped as on Home, each saying where its own key
+ * lives; a page with none says so in orange, and the count of those sits at the top.
+ */
+export function BuilderPagesGrid() {
+  const groups = useGroups();
+  const nav = React.useMemo(() => new Set(registry.nav.map((n) => n.href)), []);
+  const all = groups.flatMap((g) => g.pages.map((p) => ({ p, g, door: doorOf(p, nav) })));
+  const lost = all.filter((x) => !x.door);
+  const [only, setOnly] = React.useState(false);
+  const shown = only ? lost : all;
+  return (
+    <section data-builder-pages={all.length} data-builder-pages-lost={lost.length} style={{ display: "flex", flexDirection: "column", gap: 12, padding: "16px 22px 24px", color: INK }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+        <h2 style={{ margin: 0, font: `800 17px ${SANS}` }}>Builder pages</h2>
+        <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{all.length} pages · <b style={{ color: lost.length ? "#ffb09a" : DIM }}>{lost.length} with no designated area</b></span>
+        <span style={{ marginLeft: "auto", display: "inline-flex", gap: 6 }}>
+          {[false, true].map((v) => (
+            <button key={String(v)} type="button" data-builder-pages-only={v ? "lost" : "all"} aria-pressed={only === v} onClick={() => setOnly(v)} {...down}
+              style={{ ...press, height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${only === v ? INK : EDGE}`, background: only === v ? "rgba(255,255,255,0.1)" : "transparent", color: INK, font: `700 12px ${SANS}` }}>
+              {v ? "Only those with no area" : "Every page"}
+            </button>
+          ))}
+        </span>
+      </div>
+      <div data-builder-pages-grid="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 8 }}>
+        {shown.map(({ p, g, door }) => <PageKey key={p.id} p={p} colour={g.colour} door={door} />)}
       </div>
     </section>
   );
