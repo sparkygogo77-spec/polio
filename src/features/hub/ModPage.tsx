@@ -50,11 +50,12 @@ const ConstructLab = React.lazy(() => import("@/features/constructlab/ConstructL
 import { CARD_PX, poseTile } from "@/features/models/poseTile";
 import { CardPlayer, hoverCard, leaveCard, playOnCard, useCardPlay } from "./CardPlayer";
 import { PolishBar } from "./polish/PolishBar";
-import { KindBadge, KindBar, useKindPick } from "./polish/KindBar";
-import { inGroup } from "./polish/kinds";
+import { KindBadge } from "./polish/KindBar";
 import { SUN_TILE } from "./polish/sun";
 import { firstClip, playableClips, playableTakes, SCENE_WORD, takeLabel } from "./cardPlay";
 import { ModelFloor, openOnFloor } from "./floor/ModelFloor";
+import { FolderBar, FolderChips, FolderTiles, MoveTo, openFolder, RIM_CSS, rimDrag, useModFiles } from "./folders/ModelFolders";
+import type { Files, Thing } from "./folders/folderRules";
 
 const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
 
@@ -207,7 +208,7 @@ function Orbit({ mod, models, tint }: { mod: string; models: LibModel[]; tint: s
   );
 }
 
-function ModelCard({ mod, modName, m, tint, done, look, swap }: { mod: string; modName: string; m: LibModel; tint: string; done: boolean; look: CardLook; /** 🏠 HOMEHUB2: the other creatures' files, to swap to in the sandbox. */ swap: readonly LibFile[] }) {
+function ModelCard({ mod, modName, m, tint, done, look, swap, files, things, onKind }: { mod: string; modName: string; m: LibModel; tint: string; done: boolean; look: CardLook; /** 🏠 HOMEHUB2: the other creatures' files, to swap to in the sandbox. */ swap: readonly LibFile[]; /** 🗂 MODELFILES: the mod's folders and every card's thing. */ files: Files; things: readonly Thing[]; onKind: (kind: string) => void }) {
   const poster = look.style === "poster";
   const inner = Math.max(0, look.round - (poster ? 0 : 4));
   const glb = glbOf(m);
@@ -234,11 +235,11 @@ function ModelCard({ mod, modName, m, tint, done, look, swap }: { mod: string; m
   const hoverFile = shown?.ext === "glb" ? shown : glb;
   const onMark = (e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); markModel(mod, { id: m.id, name: m.name, ...(m.cover ? { path: m.cover.path } : {}) }, modName); };
   return (
-    <div data-hub-model={m.id} data-card-style={look.style} data-marked={marked ? "" : undefined} data-done={done ? "" : undefined} onContextMenu={onMark}
+    <div data-hub-model={m.id} data-files-card="" {...rimDrag(m.id)} data-card-style={look.style} data-marked={marked ? "" : undefined} data-done={done ? "" : undefined} onContextMenu={onMark}
       onPointerEnter={() => { if (hoverFile) hoverCard(m.id, modelUrl(mod, hoverFile.path)); }} onPointerLeave={() => leaveCard(m.id)} data-hover-loop={hoverFile ? "" : undefined}
-      title={marked ? "Marked for your prompt: right-click to unmark" : "Right-click to mark it for a prompt (several at once)"}
+      title={marked ? "Marked for your prompt: right-click to unmark" : "Right-click to mark it for a prompt (several at once); hold its edge to drag it into a folder"}
       style={{ ...frameOf(look), opacity: done ? 0.7 : 1, ...(marked ? { borderColor: LAMP, boxShadow: `0 0 0 2px ${LAMP}, 0 0 22px ${LAMP}66` } : {}) }}>
-      <button type="button" data-hub-model-open={m.id} disabled={!m.cover} title={m.cover ? `Open ${m.name} in the Model view` : `${m.name}: no file yet`} onClick={() => shown && openInView(mod, modName, shown, m.anims.flatMap((a) => a.files).length ? m.anims.flatMap((a) => a.files) : [shown])} {...down}
+      <button type="button" data-hub-model-open={m.id} data-card-pic="" disabled={!m.cover} title={m.cover ? `Open ${m.name} in the Model view` : `${m.name}: no file yet`} onClick={() => shown && openInView(mod, modName, shown, m.anims.flatMap((a) => a.files).length ? m.anims.flatMap((a) => a.files) : [shown])} {...down}
         style={{ ...press, position: "relative", padding: 0, border: "none", background: "transparent", cursor: m.cover ? "pointer" : "default", borderRadius: inner, overflow: "hidden" }}>
         <span data-card-still="" style={{ display: "block", visibility: drawn || frozen ? "hidden" : "visible" }}><CardPic mod={mod} f={shown} tint={tint} /></span>
         {frozen && !drawn ? <span data-card-frozen="" style={{ position: "absolute", inset: 0, borderRadius: 12, overflow: "hidden", background: PIC_SKY }}><img src={frozen.img} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /></span> : null}
@@ -252,13 +253,14 @@ function ModelCard({ mod, modName, m, tint, done, look, swap }: { mod: string; m
         ) : null}
       </button>
       <div style={{ display: "flex", alignItems: "center", gap: 8, ...(poster ? { padding: "8px 10px 10px" } : {}) }}>
-        <KindBadge thing={{ name: m.name, kind: m.kind, path: shown?.path ?? m.cover?.path }} />
+        <KindBadge thing={{ name: m.name, kind: m.kind, path: shown?.path ?? m.cover?.path }} onPick={onKind} />
         <span style={{ display: poster ? "none" : "flex", flexDirection: "column", minWidth: 0 }}>
           <span style={{ color: INK, font: `800 16px ${SANS}` }}>{m.name}</span>
           <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{m.kind}{m.count ? ` · ${m.count} files` : " · not started"}</span>
         </span>
         <button type="button" data-hub-done={m.id} aria-pressed={done} title={done ? "Marked finished: press to put it back up top" : "Mark finished: it moves down the list"} onClick={() => toggleDone(m.id)} {...down}
           style={{ ...press, marginLeft: "auto", display: "flex", alignItems: "center", gap: 4, height: 24, padding: "0 8px", borderRadius: 7, border: `1px solid ${done ? "#7dff8a" : EDGE}`, background: "transparent", color: done ? "#7dff8a" : DIM, font: `700 11px ${SANS}` }}><Check size={12} />{done ? "Finished" : "Finish"}</button>
+        <MoveTo mod={mod} t={things.find((t) => t.id === m.id) ?? { id: m.id, name: m.name, kind: m.kind }} things={things} files={files} tint={tint} />
         <button type="button" data-hub-scrap={m.id} title={`Scrap ${m.name}: it goes to the Trash (its files stay; put it back any time)`} aria-label={`Scrap ${m.name}`} onClick={() => setSure(true)} {...down}
           style={{ ...press, display: "grid", placeItems: "center", width: 24, height: 24, borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM }}><Trash2 size={12} /></button>
       </div>
@@ -369,8 +371,9 @@ function AnimGroupCard({ mod, modName, g, tint, open, onOpen, fpItem }: { mod: s
   );
 }
 
-function AnimGroups({ mod, modName, lib, tint }: { mod: string; modName: string; lib: { models: LibModel[]; animations: AnimSet[] }; tint: string }) {
-  const groups = React.useMemo(() => groupAnimations(lib.models, lib.animations), [lib]);
+function AnimGroups({ mod, modName, lib, tint, only }: { mod: string; modName: string; lib: { models: LibModel[]; animations: AnimSet[] }; tint: string; /** 🗂 MODELFILES: the open folder's models (null: every one). */ only?: Set<string> | null }) {
+  const all = React.useMemo(() => groupAnimations(lib.models, lib.animations), [lib]);
+  const groups = React.useMemo(() => (only ? all.filter((g) => only.has(g.id)) : all), [all, only]);
   const [open, setOpen] = React.useState<string | null>(null);
   return (
     <div data-hub-animations="" data-groups={groups.length} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 10 }}>
@@ -521,7 +524,6 @@ export function ModPage() {
   const scrapped = useScrapped((s) => s.list);
   const [trash, setTrash] = React.useState(false);
   const look = useLook();
-  const pick = useKindPick();
   const shownModels = React.useMemo(() => notScrapped(lib.models, scrapped), [lib, scrapped]);
   const [lab, setLab] = React.useState<string | null>(null);
   /* 🦕 MODELFLOOR (J, 11 Dec: "completely reformat the model grid … this will be one view"): Models is the floor; the
@@ -531,6 +533,12 @@ export function ModPage() {
   const floorItems = React.useMemo(() => (mod ? shownModels.filter((m) => m.kind === "Item").flatMap((m) => { const f = glbOf(m); return f ? [{ id: m.id, name: m.name, url: modelUrl(mod, f.path) }] : []; }) : []), [mod, shownModels]);
   /* 🏠 HOMEHUB2: every creature with a .glb: the animation map plays them, the moves screen lists them, and the sandbox swaps between them. */
   const swap = React.useMemo(() => swapSet(shownModels), [shownModels]);
+  /* 🗂 MODELFILES: the models as a file system (folders J makes, moves and deletes; the first visit's by kind and colour). */
+  const things = React.useMemo<Thing[]>(() => shownModels.map((m) => ({ id: m.id, name: m.name, kind: m.kind, ...(m.cover?.path ? { path: m.cover.path } : {}) })), [shownModels]);
+  const fs = useModFiles(mod ?? "", things);
+  const hereIds = React.useMemo(() => new Set(fs.here.map((t) => t.id)), [fs.here]);
+  const underIds = React.useMemo(() => (fs.open == null ? null : new Set(fs.under.map((t) => t.id))), [fs.open, fs.under]);
+  const kindFolder = (kind: string) => { const f = fs.files.folders.find((x) => x.auto === `kind:${kind}`); if (mod && f) openFolder(mod, f.id); };
   const screenModels = React.useMemo(() => (mod ? shownModels.filter((m) => m.kind === "Creature").flatMap((m) => { const f = sandboxFile(m); return f ? [{ id: m.id, name: m.name, url: modelUrl(mod, f.path) }] : []; }) : []), [mod, shownModels]);
   React.useEffect(() => { if (screenModels.length) setMapModels(screenModels); }, [screenModels]);
   /* The Feed's creature tiles open a model too: the same swap list rides with them (their own addresses). */
@@ -601,9 +609,13 @@ export function ModPage() {
             </div>
           ) : null}
         </LookBar>
-        <KindBar list={shownModels.map((m) => ({ name: m.name, kind: m.kind, path: m.cover?.path }))} tint={tint} />
-        <div data-hub-models="" data-card-size={look.size} style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, ${look.size}px)`, gap: 14 }}>
-          {shownModels.filter((m) => inGroup({ name: m.name, kind: m.kind, path: m.cover?.path }, pick)).map((m) => <ModelCard key={m.id} mod={mod} modName={name} m={m} tint={LAMP} done={done.includes(m.id)} look={look} swap={swap} />)}
+        {/* 🗂 MODELFILES (J, 11 Dec): the kind chips became folders he runs: the path bar, then the folders, then the cards in the open one. */}
+        <style>{RIM_CSS}</style>
+        <FolderBar mod={mod} files={fs.files} open={fs.open} tint={tint} count={fs.under.length} />
+        <div data-hub-models="" data-card-size={look.size} data-folder={fs.open ?? ""} style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, ${look.size}px)`, gap: 14 }}>
+          <FolderTiles mod={mod} files={fs.files} folders={fs.folders} things={things} tint={tint} round={look.round}
+            picOf={(id) => { const m = shownModels.find((x) => x.id === id); return m ? <Pic mod={mod} f={shownFile(m)} size="100%" tint={tint} /> : null; }} />
+          {shownModels.filter((m) => hereIds.has(m.id)).map((m) => <ModelCard key={m.id} mod={mod} modName={name} m={m} tint={LAMP} done={done.includes(m.id)} look={look} swap={swap} files={fs.files} things={things} onKind={kindFolder} />)}
         </div>
         </div>
       ) : section === "animations" ? (
@@ -617,7 +629,11 @@ export function ModPage() {
           ) : <AnimMap tint={tint} />}
           {/* 🏠 HOMEHUB2 (J, 10 Dec 06:27): a screen of every animation a model has, each from its best angle. */}
           {screenModels.length ? <MovesScreen models={screenModels} tint={tint} onSandbox={(sm) => { const m = shownModels.find((x) => x.id === sm.id); if (m) openSandbox(mod, name, m, null, swap); }} /> : null}
-          <AnimGroups mod={mod} modName={name} lib={lib} tint={tint} />
+          {/* 🗂 MODELFILES: the same folders narrow the animal cards. */}
+          <FolderBar mod={mod} files={fs.files} open={fs.open} tint={tint} count={fs.under.length}>
+            <FolderChips mod={mod} folders={fs.folders} files={fs.files} things={things} tint={tint} />
+          </FolderBar>
+          <AnimGroups mod={mod} modName={name} lib={lib} tint={tint} only={underIds} />
         </div>
       ) : section === "feed" ? (
         <React.Suspense fallback={<span style={{ color: DIM, font: `600 13px ${SANS}` }}>Opening the Feed…</span>}>
