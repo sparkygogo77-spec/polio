@@ -23,7 +23,11 @@ export const SANDBOX_PANELS = [
   ["map", "[data-minimap]"],
   ["picker", "[data-sim-swap-list]"],
   ["play menu", "[data-model-play-menu]"],
-  ["placed button", "[data-sandui-placed]"], // 🧭 SANDUI (the pop-ups float over on purpose: J, "it should popup over")
+  ["placed button", "[data-sandui-placed]"],
+  ["rig timeline", "[data-rig-timeline]"], // 🖼 SANDFRAME: Rig and New model have their own places too
+  ["rig pane", "[data-rig-pane]"],
+  ["rig bone list", "[data-rig-bone]"],
+  ["new model words", "[data-modelpipe-form]"], // 🧭 SANDUI (the pop-ups float over on purpose: J, "it should popup over")
 ];
 
 /** 📈 TOKENRISE2: the Usage page's sections, one under the other (Builder → C-Panel → Usage). */
