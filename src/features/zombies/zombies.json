@@ -1,0 +1,70 @@
+{
+  "about": "🧟 ZOMBIES: the round mode's numbers, one file for the game and the Builder. Starting values follow BO3's round curve (handovers/open/zombies.md § 1); every number is a slider J sets. The mod reads the same file (assets/lanternring/zombies.json); sync.mjs keeps the two byte for byte.",
+  "version": 1,
+  "rounds": {
+    "health_start": 150,
+    "health_add": 100,
+    "health_mult_from": 10,
+    "health_mult": 0.1,
+    "health_cap": 2147483647,
+    "base_count": 24,
+    "per_player": 6,
+    "solo_share": 0.5,
+    "count_div": 5,
+    "count_mult_from": 10,
+    "count_round_mult": 0.15,
+    "early_solo": [0.25, 0.3, 0.5, 0.7, 0.9],
+    "early_coop": [0.2, 0.4, 0.6, 0.8],
+    "alive_max": 24,
+    "spawn_gap": 2.0,
+    "spawn_gap_mult": 0.95,
+    "spawn_gap_min": 0.08,
+    "pause_between": 10
+  },
+  "speed": {
+    "per_round": 4,
+    "roll_width": 35,
+    "walk_up_to": 40,
+    "run_up_to": 70,
+    "spread": 0.15,
+    "tiers": {
+      "crawl": { "blocks_per_s": 0.6, "clips": ["zm_crawl"] },
+      "shamble": { "blocks_per_s": 1.0, "clips": ["zm_shamble_a", "zm_shamble_b"] },
+      "walk": { "blocks_per_s": 1.6, "clips": ["zm_walk_a", "zm_walk_b", "zm_walk_c"] },
+      "run": { "blocks_per_s": 3.2, "clips": ["zm_run_a", "zm_run_b"] },
+      "sprint": { "blocks_per_s": 5.0, "clips": ["zm_sprint_a", "zm_sprint_b"] },
+      "super_sprint": { "blocks_per_s": 6.0, "clips": ["zm_super_sprint"] }
+    },
+    "shamble_share": 0.2,
+    "super_sprint_on": false,
+    "super_sprint_share": 0.1,
+    "tier_up_on_noise": 0.15
+  },
+  "points": {
+    "hit": 10,
+    "kill": 50,
+    "kill_head": 100,
+    "kill_melee": 130,
+    "board": 10,
+    "board_cap_per_round": 500,
+    "start": 500
+  },
+  "player": {
+    "health": 100,
+    "swipe": 50,
+    "regen_after": 3,
+    "regen_per_s": 50
+  },
+  "barricade": {
+    "boards": 6,
+    "tear_every": 1.2,
+    "repair_every": 0.8
+  },
+  "drops": {
+    "first_at": 2000,
+    "per_extra_player": 500,
+    "bar_mult": 1.14,
+    "max_per_round": 4,
+    "kinds": ["clear_all", "double_points", "one_shot", "full_ammo", "boards_back"]
+  }
+}
