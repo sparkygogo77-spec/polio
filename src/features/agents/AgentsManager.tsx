@@ -1962,8 +1962,10 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
        picture question on the board and leaving takes it away again; a press opens it for good (model takes in the model
        view), a press again closes it. Model-take questions preview inside their own box only (a live model there). */
     pinned: pinnedAsk,
+    /* ✏️ MARKSNAP (J, 8 Dec 02:13: "the floating panel is opening this screen for some reason?"): the floating twin sits
+       over the workspace, so pointing at its questions never swaps the workspace behind it; a press still opens one. */
     onPreview: (id: string | null) => {
-      if (pinnedAsk) return;
+      if (pinnedAsk || twin) return;
       if (id === null) { const was = previewed.current; if (was) shutLater(was, () => setSlideAt(null)); return; }
       const sl = slides.find((x) => x.id === id);
       if (!sl || hasTakes(optionsOf(sl))) return;
@@ -1974,7 +1976,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
        panes … expand or stay open on click"): pointing at a pane's question box opens its full view, model takes too
        (the round's view in the workspace); leaving takes it away unless a press kept it (onOpen). */
     onHover: (sl: Slide, on: boolean) => {
-      if (pinnedAsk) return;
+      if (pinnedAsk || twin) return;
       const takes = hasTakes(optionsOf(sl));
       if (!on) {
         if (previewed.current !== sl.id) return;
