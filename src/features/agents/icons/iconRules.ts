@@ -124,3 +124,46 @@ export function shownFor(slot: SlotId, choices: Choices, index: readonly IndexIc
 
 /** The words that ask for a new round of a slot's icon, for the coordinator's box (the `[gemini icons]` chip leads them). */
 export const roundWords = (slot: SlotId) => `a new round for the ${SLOTS.find((s) => s.id === slot)!.name} icon`;
+
+/* ---- 🔷 BOXEDIT (J, 8 Dec 2026 17:44: "icons become EDITABLE as they should since i want vectoring stretching all of
+ * the above all in one symbol editors within our current workspaces"): each icon's SHAPE, on top of its option and
+ * variation. The icon stays a vector (a transform of the drawing, never a picture of it), so it stays sharp at any size. */
+export interface Shape { sx: number; sy: number; rot: number; flipX: boolean; flipY: boolean }
+export type Shapes = Partial<Record<SlotId, Shape>>;
+export const SHAPES_KEY = "polio.icon-shapes.v1";
+export const PLAIN_SHAPE: Shape = { sx: 1, sy: 1, rot: 0, flipX: false, flipY: false };
+export const SHAPE_MIN = 0.3, SHAPE_MAX = 2.5;
+const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const stretch = (v: number) => Math.round(Math.min(SHAPE_MAX, Math.max(SHAPE_MIN, v)) * 100) / 100;
+/** A turn kept between -180 and 180, snapped to whole degrees (and to 15° steps when `snap`). */
+export const turn = (deg: number, snap = false) => { let d = ((deg % 360) + 540) % 360 - 180; if (snap) d = Math.round(d / 15) * 15; return Math.round(d) === -180 ? 180 : Math.round(d); };
+/** A shape made sound: stretches inside their limits, a turn in degrees, flips as yes or no. */
+export function shapeOf(v: unknown): Shape | null {
+  if (!v || typeof v !== "object") return null;
+  const s = v as Record<string, unknown>;
+  if (!fin(s.sx) || !fin(s.sy) || !fin(s.rot)) return null;
+  return { sx: stretch(s.sx), sy: stretch(s.sy), rot: turn(s.rot), flipX: s.flipX === true, flipY: s.flipY === true };
+}
+export const isPlain = (s: Shape | null | undefined) => !s || (s.sx === 1 && s.sy === 1 && s.rot === 0 && !s.flipX && !s.flipY);
+export function readShapes(raw: string | null | undefined): Shapes {
+  let v: unknown;
+  try { v = raw ? JSON.parse(raw) : null; } catch { return {}; }
+  if (!v || typeof v !== "object") return {};
+  const out: Shapes = {};
+  for (const [k, s] of Object.entries(v as Record<string, unknown>)) { const sh = shapeOf(s); if (isSlot(k) && sh && !isPlain(sh)) out[k] = sh; }
+  return out;
+}
+/** The CSS transform that draws a shape ("" for the plain one). */
+export function shapeTransform(s: Shape | null | undefined): string {
+  if (isPlain(s)) return "";
+  const t = s!;
+  return [t.rot ? `rotate(${t.rot}deg)` : "", `scale(${(t.flipX ? -1 : 1) * t.sx}, ${(t.flipY ? -1 : 1) * t.sy})`].filter(Boolean).join(" ");
+}
+/** Where a drag on the editor's handle leaves a shape: the right edge stretches across, the bottom down, the corner both
+ *  alike; `dx`/`dy` are in units of the icon's own half-size (1 = the drag went as far again as the icon is wide). */
+export function pullShape(s: Shape, handle: "x" | "y" | "xy", dx: number, dy: number): Shape {
+  if (handle === "x") return { ...s, sx: stretch(s.sx + dx) };
+  if (handle === "y") return { ...s, sy: stretch(s.sy + dy) };
+  const k = 1 + (dx + dy) / 2;
+  return { ...s, sx: stretch(s.sx * k), sy: stretch(s.sy * k) };
+}

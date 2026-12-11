@@ -17,6 +17,7 @@ import { ALL_BUILT as BUILT } from "./built";
 import { OptionIcon, chooseIcon, startIconLibrary, useIconLibrary } from "./chosen";
 import { GROUPS, SLOTS, VARIANTS, optionsFor, roundWords, shownFor, type SlotId } from "./iconRules";
 import { geminiToken, insertAt } from "../panel/inlineTokens";
+import { ShapeEditor } from "./ShapeEditor";
 import { changeBox } from "../panel/mention/focus";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", TONE = "#31e3d2", GEM = "#5b8cff";
@@ -27,6 +28,7 @@ export function IconShelf() {
   React.useEffect(() => startIconLibrary(), []);
   const choices = useIconLibrary((s) => s.choices);
   const index = useIconLibrary((s) => s.index);
+  const shapes = useIconLibrary((s) => s.shapes);
   const [slot, setSlot] = React.useState<SlotId>("files");
   const now = shownFor(slot, choices, index);
   /* The option being looked at: a press on one shows its variations; nothing is kept until a variation is pressed. */
@@ -59,7 +61,7 @@ export function IconShelf() {
           return (
             <button key={s.id} type="button" data-icon-slot={s.id} data-icon-slot-shows={r.option.id} data-icon-slot-variant={r.variant} aria-pressed={slot === s.id} title={s.says} onClick={() => setSlot(s.id)}
               style={{ ...tile(slot === s.id), flexShrink: 0, flexDirection: "row", justifyContent: "flex-start", gap: 8, padding: "6px 8px" }}>
-              <OptionIcon option={r.option} variant={r.variant} size={28} Built={BUILT[s.id]} />
+              <OptionIcon option={r.option} variant={r.variant} shape={shapes[s.id] ?? null} size={28} Built={BUILT[s.id]} />
               <span style={{ fontSize: 12.5, fontWeight: 800, textAlign: "left" }}>{s.name}</span>
             </button>
           );
@@ -101,6 +103,8 @@ export function IconShelf() {
             })}
           </div>
         </div>
+        {/* 🔷 BOXEDIT: the icon in use, edited as a vector in place: stretch, turn, flip. */}
+        <ShapeEditor slot={slot} option={now.option} variant={now.variant} Built={Built} name={name} />
       </div>
     </div>
   );
