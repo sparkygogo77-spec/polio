@@ -190,7 +190,10 @@ else {
     await page.locator("[data-course-mark]").click();
     await page.waitForSelector("[data-markup-layer]", { timeout: 20_000 }).catch(() => {});
     await page.waitForTimeout(600);
-    const through = await page.evaluate(() => { const hit = (sel) => { const e = document.querySelector(sel); if (!e) return false; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!top && (top === e || e.contains(top)); }; return { slider: hit("[data-course-slider]"), back: hit("[data-course-nudge=back]"), layer: !!document.querySelector("[data-markup-layer]") }; });
+    /* Scrolled to first, then a moment for Mark up to cut its holes again where the keys now are. */
+    await page.locator("[data-course-keys]").scrollIntoViewIfNeeded().catch(() => {});
+    await page.waitForTimeout(900);
+    const through = await page.evaluate(() => { const hit = (sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!top && (top === e || e.contains(top)); }; return { slider: hit("[data-course-slider]"), back: hit("[data-course-nudge=back]"), layer: !!document.querySelector("[data-markup-layer]") }; });
     await page.waitForTimeout(300);
     const m0 = await st();
     { const r = await page.locator("[data-course-nudge=back]").boundingBox(); await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await page.waitForTimeout(150); await page.mouse.down(); await page.mouse.up(); }
