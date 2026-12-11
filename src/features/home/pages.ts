@@ -53,6 +53,7 @@ export const PAGE_GROUPS: PageGroup[] = [
     id: "lanterns", label: "Lantern Ring mod", colour: "#ffcf6a", pages: [
       { id: "mod", name: "Lantern Ring mod", icon: "🏮", what: "The mod's models as cards: play their moves, mark them, finish them.", open: { view: "mod" }, door: "Home → Lantern Ring mod" },
       { id: "sandbox", name: "Sandbox", icon: "⛰", what: "The one world with the game's rules: put a creature in, fight, tune its sliders and settings.", open: { view: "sandbox" }, door: "Home → Lantern Ring mod" },
+      { id: "environments", name: "Environments", icon: "🗂", what: "Workspaces that generate a world holding what you ask for: a spider and villagers make a village with the spider in the cave under it.", open: { route: "/builder/environments" }, door: "The bar's ⋯ (Builder)" },
       { id: "animmap", name: "Animation map", icon: "🗺", what: "Every move a model has and which can follow which, with the camera on each.", open: { view: "animmap" }, door: "Home → Lantern Ring mod" },
       { id: "fplab", name: "First-person lab", icon: "🔦", what: "Hold an item in 1st and 3rd person and play its animations: the Dark Lantern's charge first.", open: { route: "/fplab" }, door: "Lantern Ring mod → first-person key" },
       { id: "testbox", name: "Test box", icon: "🧪", what: "Watch a game test: resize, full screen, freeze, step tick by tick, mark up.", open: { route: "/testbox" } },
