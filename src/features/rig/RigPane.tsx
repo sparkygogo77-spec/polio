@@ -22,6 +22,10 @@ export function RigPane({ name }: { name: string }) {
     <div data-rig-pane="" data-model-pane="" className="absolute right-2 flex flex-col gap-1.5" style={{ top: 44, zIndex: 4, width: paneWidth, maxHeight: "calc(100% - 52px)", overflowY: "auto", overflowX: "hidden", padding: 8, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <b className="truncate" style={{ fontSize: 13 }} title={name}>Rig · {name}</b>
+      {/* 🖼 SANDFRAME (🧫 SIMTEST bug 13: "Place and the creature's settings cannot be reached until Rig is pressed again"): one press back to them. */}
+      <button type="button" data-rig-pane-leave="" title="Leave Rig: the World, Place and creature settings come back here" className="tactile self-start rounded-md px-2"
+        style={{ height: 24, color: INK, background: "rgba(127,212,255,.18)", border: "1px solid rgba(127,212,255,.5)", fontWeight: 600 }}
+        onClick={(e) => e.currentTarget.closest("[data-float-model]")?.querySelector<HTMLElement>("[data-model-rig]")?.click()}>← Back to the world</button>
       <span style={{ color: DIM }}>Hover a leg and turn the wheel: one notch, one section (down toward the foot, up toward the body).</span>
       {list.map((s) => {
         const v = s.get();

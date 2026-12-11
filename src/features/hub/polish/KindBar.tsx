@@ -56,15 +56,15 @@ export function KindBar({ list, tint }: { list: readonly Thing[]; tint: string }
   );
 }
 
-/** The kind's icon on a card (its colour as a dot); a press shows only that kind. */
-export function KindBadge({ thing }: { thing: Thing }) {
+/** The kind's icon on a card (its colour as a dot); a press shows only that kind (🗂 MODELFILES: `onPick` opens its folder). */
+export function KindBadge({ thing, onPick }: { thing: Thing; onPick?: (kind: ThingKind) => void }) {
   const k = kindOf(thing);
   const Icon = KIND_ICON[k.kind];
   const col = k.colour ? COLOURS.find((c) => c.id === k.colour) : null;
   const label = `${col ? `${col.label} ` : ""}${KINDS.find((x) => x.id === k.kind)!.label.toLowerCase()}`;
   return (
-    <button type="button" data-hub-kind-badge={k.kind} data-colour={k.colour ?? ""} title={`${label}: press to show only the ${KINDS.find((x) => x.id === k.kind)!.many.toLowerCase()}`} aria-label={`Show only the ${KINDS.find((x) => x.id === k.kind)!.many.toLowerCase()}`}
-      onClick={(e) => { e.stopPropagation(); pickKind(k.kind); }} className="tactile"
+    <button type="button" data-hub-kind-badge={k.kind} data-colour={k.colour ?? ""} title={`${label}: press to show only the ${KINDS.find((x) => x.id === k.kind)!.many.toLowerCase()}${onPick ? " (their folder)" : ""}`} aria-label={`Show only the ${KINDS.find((x) => x.id === k.kind)!.many.toLowerCase()}`}
+      onClick={(e) => { e.stopPropagation(); if (onPick) onPick(k.kind); else pickKind(k.kind); }} className="tactile"
       style={{ position: "relative", display: "grid", placeItems: "center", width: 26, height: 24, flex: "none", borderRadius: 7, cursor: "pointer", border: `1px solid ${col ? `${col.hex}88` : EDGE}`, background: "rgba(8,6,20,0.55)", color: col?.hex ?? INK }}>
       <Icon size={13} />
     </button>

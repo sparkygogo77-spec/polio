@@ -26,8 +26,11 @@ export const WATER_TOP: THREE.BufferGeometry = new THREE.PlaneGeometry(1, 1).rot
  * 🖼 SHOWCASE (J, 2 Dec ~22:45: "also the water isnt the same"): the one water look, the ocean sandbox's, used by every
  * world (the generated sea and land, and every Load place): see-through blue, smooth on top, seen from both sides.
  */
-export const WATER = { color: "#2f7fb0", opacity: 0.55, roughness: 0.15 } as const;
-export const waterMaterial = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: WATER.color, transparent: true, opacity: WATER.opacity, roughness: WATER.roughness, side: THREE.DoubleSide, depthWrite: false });
+/* 🖼 SANDFRAME (🧫 SIMTEST bug 14: "a white glare blob near the middle of every lake view"): at roughness 0.15 the flat
+   top mirrored the sky light (and the light that rides with the camera) as one hard white spot. Matte enough that the
+   shine spreads into a soft sheen, and the sky's reflection kept faint, as the game's own water has no glare. */
+export const WATER = { color: "#2f7fb0", opacity: 0.55, roughness: 0.6, sky: 0.3 } as const;
+export const waterMaterial = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: WATER.color, transparent: true, opacity: WATER.opacity, roughness: WATER.roughness, envMapIntensity: WATER.sky, side: THREE.DoubleSide, depthWrite: false });
 /** The plants' material (both sides, matte, tinted per instance). */
 /* 🌿 SHADELOOK: a cut-out grass tuft that sways (flowers have their own, `mcLook.ts` flowerMaterial). */
 export const plantMaterial = (): THREE.MeshStandardMaterial => tuftMaterial();

@@ -6,7 +6,7 @@
 import { actAfter, auditFacts, factsOf, inPlaceTravel, isLimb, kindOf, pick, restFor, rng, sortClips, strideOf, turnTo, wanderTo, type ClipFacts } from "@/features/creatures/life";
 import * as THREE from "three";
 import { chargeOf, ChargePlayer } from "../float/charge";
-import { Bend, bodyTall, contactGap, depthFor, footGap, keepUnder, surfaceGap, type Foe, type Other } from "@/features/creatures/guest";
+import { Bend, bodyTall, contactGap, depthFor, keepUnder, standGap, surfaceGap, type Foe, type Other } from "@/features/creatures/guest";
 import { LegStand } from "@/features/creatures/legReach";
 import { Stitch } from "@/features/creatures/stitch";
 import { CONTACT, accelOf, closeGap, contactOf, knockOf, makeFighter, massOf, reachNow, tipOf, windUpOf, type FightEvent } from "@/features/creatures/fight";
@@ -24,6 +24,8 @@ import type { ModelStage } from "../viewer";
 import { Patrol, isItem, mayBe, sheetOf } from "@/features/creatures/behave";
 import { preyFieldOf } from "@/features/creatures/prey";
 import { stepPrey } from "./guests";
+import { landNow, pastEdge } from "./places";
+import { keepOnLand } from "@/features/world/world";
 
 /** J (03:16: "can i have realistically populated fish simmed"): schools by the water there is, one instanced mesh. */
 export function spawnFish(this: ModelStage, x: number, z: number) {
@@ -480,6 +482,8 @@ export function lifeMove(this: ModelStage, name?: string) {
     for (let k = 0; k < p.stops.length; k++) { const s = p.next(); if (ok(s[0], s[1])) { L.target = s; break; } }
   }
   if (L.target && !ok(L.target[0], L.target[1])) { const gen = this.gen; const wet = (sh?.habitat === "water" || w.water) && gen ? gen.nearestWater(L.target[0], L.target[1], mainNeed.call(this)) ?? gen.nearestWater(L.target[0], L.target[1], 1.5) : null; L.target = wet && ok(wet[0], wet[1]) ? wet : [w.base.x, w.base.z]; }
+  /* 🪂 SANDGROUND: a spot past the land's edge is pulled back onto it (its whole body on the land) */
+  { const land = landNow.call(this); if (land && L.target) L.target = keepOnLand(land, L.target[0], L.target[1], this.mainR * this.sized); }
   this.setBase(m);
 }
 
@@ -606,7 +610,10 @@ export function stepLife(this: ModelStage, dt: number) {
       const nx = p.x + Math.sin(L.heading) * go, nz = p.z + Math.cos(L.heading) * go;
       /* 🦖 BEHAVE: it never steps where it may not be (out of the water for a crab, into the sea for a land animal). */
       /* 🐾 MOBWALK: one of the water caught in water too shallow for it may only head out into deeper water. */
-      if (mainMay.call(this, nx, nz) || (!mainMay.call(this, p.x, p.z) && (!mainOfWater.call(this) || mainDepth.call(this, nx, nz) >= mainDepth.call(this, p.x, p.z)))) { p.x = nx; p.z = nz; L.travelled += go; } else this.lifeMove();
+      /* 🪂 SANDGROUND: never a step further past the land's edge (it turns and picks somewhere else) */
+      const r = this.mainR * this.sized, off = pastEdge.call(this, nx, nz, r);
+      if (off > 0 && off > pastEdge.call(this, p.x, p.z, r) - 1e-6) this.lifeMove();
+      else if (mainMay.call(this, nx, nz) || (!mainMay.call(this, p.x, p.z) && (!mainOfWater.call(this) || mainDepth.call(this, nx, nz) >= mainDepth.call(this, p.x, p.z)))) { p.x = nx; p.z = nz; L.travelled += go; } else this.lifeMove();
       if (L.floor && !this.fallMain) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
     }
   } else if (L.auto && !this.gen) { L.restLeft -= t; if (L.restLeft <= 0) this.lifeMove(); }
@@ -639,8 +646,8 @@ export function stepLife(this: ModelStage, dt: number) {
 export function feetNow(this: ModelStage): number | null {
   const w = this.world, root = this.root;
   if (!w || !root || !this.gen) return null;
-  const g = this.gen.groundAt(w.base.x, w.base.z);
-  return Math.round((root.position.y + footGap(root, w.look, w.props) - g) * 100) / 100;
+  /* 🪂 SANDGROUND: against the ground under its low parts (its feet), not under its middle */
+  return standGap(root, w.look, w.props, (x, z) => this.groundAt(x, z));
 }
 
 export function setMood(this: ModelStage, m: Mood) {

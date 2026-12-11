@@ -94,6 +94,8 @@ export async function post(url: string, body: Record<string, unknown>, newer = f
 const LINE_DRAFT = "void:line";
 /** 🖼 PASTEPIC: the picture open over the workspace, as one of the box's pictures. */
 const PASTEPIC_ID = "pastepic-open";
+/** The picture editor's ✓ Done (`studio/pastepic/PastePic.tsx`, TO_PROMPT): its picture joins the words at the caret. */
+const PASTEPIC_TO_PROMPT = "pastepic:to-prompt";
 const adopted = new Set<string>();
 function adoptSeatDraft(id: string | undefined) {
   if (!id || adopted.has(id) || typeof window === "undefined") return;
@@ -424,6 +426,14 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     } else setDrop((d) => [...d, ...got]);
     return got.length;
   };
+  /* 🖼 PASTEPIC3 (J, 11 Dec: "i plan to draw, copy the image into the prompt and close it usually"): the picture
+     editor's ✓ Done puts its picture here at the caret, as a picture of the prompt's own, and closes. */
+  const addRef = React.useRef(addPictures); addRef.current = addPictures;
+  React.useEffect(() => {
+    const take = (e: Event) => { const d = (e as CustomEvent<{ file: File; taken: boolean }>).detail; if (!d?.file || d.taken) return; d.taken = true; void addRef.current([d.file], true); };
+    window.addEventListener(PASTEPIC_TO_PROMPT, take);
+    return () => window.removeEventListener(PASTEPIC_TO_PROMPT, take);
+  }, []);
   /* 📎 CLIP: the picks J ticked in the strip above the box ride with the message as pasted pictures do, each on the
      line that was being typed when it was picked. */
   const clipPicks = useClip((s) => s.picks);

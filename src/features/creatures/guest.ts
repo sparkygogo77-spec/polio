@@ -167,9 +167,31 @@ function groundUnder(b: THREE.Box3, ground: Ground): number | null {
  * each against the ground under that part, not under the origin. 0 = the lowest contact touches; null = no ground found.
  */
 export function contactGap(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], ground: Ground, fresh = false): number | null {
+  const parts = partBoxes(root, body, skip, fresh);
   let best = Infinity;
-  for (const b of partBoxes(root, body, skip, fresh)) { const g = groundUnder(b, ground); if (g !== null) best = Math.min(best, b.min.y - g); }
+  const band = contactBand(parts);
+  for (const b of parts) { if (b.min.y > band) continue; const g = groundUnder(b, ground); if (g !== null) best = Math.min(best, b.min.y - g); }
   return best === Infinity ? null : best;
+}
+/**
+ * 🪂 SANDGROUND (🧫 SIMTEST, 10 Dec: the T-rex 19 blocks over the ground in Big cave, Godzilla 1 to 3 up on bumpy land):
+ * the parts it stands on are the ones low on its body as posed now (feet, a belly, a tail on the ground): the bottom
+ * 15% of its height, at least a third of a block. Every part counted, a tail held over a ledge or a raised head over a
+ * hill set the height of the whole body, so the feet hung in the air.
+ */
+function contactBand(parts: readonly THREE.Box3[]): number {
+  let lo = Infinity, hi = -Infinity;
+  for (const b of parts) { if (b.min.y < lo) lo = b.min.y; if (b.max.y > hi) hi = b.max.y; }
+  return lo + Math.max(0.35, (hi - lo) * 0.15);
+}
+/**
+ * 🪂 SANDGROUND: how far its lowest part stands over the ground under that part, as posed now (tests and the pane:
+ * 0 = standing on it; negative = in it). The ground under its own middle was asked before, so a T-rex on a slope
+ * read 19 blocks up while its feet stood on the rise.
+ */
+export function standGap(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], ground: Ground): number | null {
+  const g = contactGap(root, body, skip, ground);
+  return g === null ? null : Math.round(g * 100) / 100;
 }
 /**
  * ⚡ SANDPERF2 (J, 6 Dec: "optimize" the sandbox): lifts a creature whose world matrices are up to date by `dy` and keeps
@@ -460,6 +482,8 @@ export class Guest {
   private drips: Drips | null = null;
   /** The world's water (set by the viewer). */
   wet: Wet | null = null;
+  /** 🪂 SANDGROUND: how far its body at a spot would be past the edge of the land (0: on it); the stage sets it. */
+  pastEdge: ((x: number, z: number) => number) | null = null;
   /** 🕷 MOBSET: its air under water (a creature of the land; `breath.ts`). */
   readonly breath: Breath;
   /** What it fights, chases or flees (a scenario or a click while its pane is open), and until when. */
@@ -632,8 +656,8 @@ export class Guest {
   /** Its lowest foot's height above the ground under it now (tests: 0 = standing on it). */
   feet(ground: (x: number, z: number) => number | null): number | null {
     if (!this.floor) return null;
-    const g = ground(this.base.x, this.base.z);
-    return g === null ? null : Math.round((this.root.position.y + footGap(this.root, this.body, this.props) - g) * 100) / 100;
+    /* 🪂 SANDGROUND: against the ground under its low parts (its feet), not under its middle */
+    return standGap(this.root, this.body, this.props, ground);
   }
 
   private inPlaceOf(name: string): THREE.AnimationClip | null {
@@ -884,7 +908,7 @@ export class Guest {
   private wanderSpot(free = false): [number, number] {
     /* 🦖 BEHAVE: with a sheet it walks its patrol, stop after stop (a nest at the end of each round), never a random spot. */
     if (this.sheet && !free && this.sort.moves.length) {
-      const ok = (x: number, z: number) => !this.wet || !this.groundFn || mayBe(this.sheet!.habitat, this.depthAt(x, z, this.groundFn), this.deepNeed, !this.keepsDry);
+      const ok = (x: number, z: number) => this.onLand(x, z) && (!this.wet || !this.groundFn || mayBe(this.sheet!.habitat, this.depthAt(x, z, this.groundFn), this.deepNeed, !this.keepsDry));
       this.patrol ??= new Patrol(this.base.toArray(), this.radius, this.sheet, this.r, ok);
       /* A stop not yet reached stays its goal (a fresh choice of "patrol" does not skip it). */
       const g = this.patrolGoal;
@@ -894,12 +918,22 @@ export class Guest {
     const reach = Math.max(6, this.radius * 4);
     for (let k = 0; k < 8; k++) {
       const s = wanderTo(this.r, this.base.toArray(), this.base.toArray(), { min: [-1e4, -1e4, -1e4], max: [1e4, 1e4, 1e4] }, 1, reach);
+      if (!this.onLand(s[0], s[1])) continue;
       if (!this.wet || !this.groundFn) return s;
       const d = this.depthAt(s[0], s[1], this.groundFn);
       if (this.water ? d >= this.deepNeed : !this.keepsDry || d < 0.5) return s;
     }
     /* 🐾 MOBWALK: no water deep enough for all of it anywhere near: the deepest it finds will do (the bed takes the rest). */
     return this.water ? this.wet?.nearest(this.base.x, this.base.z, this.deepNeed) ?? this.wet?.nearest(this.base.x, this.base.z, Math.max(2, Math.min(4, this.radius * 0.5))) ?? [this.base.x, this.base.z] : [this.base.x, this.base.z];
+  }
+
+  /** 🪂 SANDGROUND: is all of it on the land at a spot? */
+  private onLand(x: number, z: number): boolean { return !this.pastEdge || this.pastEdge(x, z) <= 0; }
+  /** 🪂 SANDGROUND: a step that takes it further past the land's edge is not taken (one already out may come back). */
+  private stepOff(x: number, z: number): boolean {
+    if (!this.pastEdge) return false;
+    const to = this.pastEdge(x, z);
+    return to > 0 && to > this.pastEdge(this.base.x, this.base.z) - 1e-6;
   }
 
   /** What it notices round it now: smaller ones to hunt, bigger hunters near, its own kind. */
@@ -1170,7 +1204,7 @@ export class Guest {
         /* A creature of the water never swims onto land: it turns back and picks somewhere else. */
         /* 🐾 MOBWALK: one caught in water too shallow for it may still head out (no shallower) toward deeper water. */
         const dn = this.wet && this.water ? this.depthAt(nx, nz, ground) : 0, deeper = this.water && dn >= this.depthAt(p.x, p.z, ground) - 1e-3;
-        if (this.wet && (this.water ? dn < this.deepNeed * 0.75 && !deeper : this.keepsDry && this.depthAt(nx, nz, ground) > 0.5)) { if (!this.task) { const [x, z] = this.wanderSpot(); this.target = [x, z]; } }
+        if (this.stepOff(nx, nz) || (this.wet && (this.water ? dn < this.deepNeed * 0.75 && !deeper : this.keepsDry && this.depthAt(nx, nz, ground) > 0.5))) { if (!this.task) { const [x, z] = this.wanderSpot(); this.target = [x, z]; } }
         else { p.x = nx; p.z = nz; this.travelled += go; }
         /* A walker that reaches the water swaps to its swim (and back on land). */
         if (!this.then && this.baseName && this.baseName !== this.pressed && !this.movesHere(ground).includes(this.baseName)) { const m = moveFor(this.movesHere(ground), this.sort.speed, fastMove(this.status.mood) || !!this.task); if (m) this.setBase(m); }
