@@ -13,6 +13,7 @@ import type { LaneChat, LanesFeed } from "../lanes";
 import { STATE_COLOUR } from "../lanes";
 import { CORE, changedLabel, mayWords, setLiveKits, useKits, usesOf, wordsLabel, type Kit, type KitId, type KitRead } from "./kits";
 import { KitIcon } from "./KitIcon";
+import { postPress } from "@/features/markup/MarkupLayer";
 import { closeSkillTree, openKitNode, setLook, useSkillTree, type TreeLook } from "./store";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee";
@@ -125,6 +126,7 @@ export function SkillTreePage({ feed }: { feed: LanesFeed | null }) {
   const addOns = useKits((st) => st.addOns);
   const kits = React.useMemo(() => [CORE, ...known], [known]);
   const uses = React.useMemo(() => usesOf(feed, addOns), [feed, addOns, known]); // eslint-disable-line react-hooks/exhaustive-deps
+  const live = React.useMemo(() => liveChats(feed), [feed]);
   const lay = layoutOf(look === "page" ? "tree" : look, known);
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") (useSkillTree.getState().openKit ? openKitNode(null) : closeSkillTree()); };
@@ -136,7 +138,7 @@ export function SkillTreePage({ feed }: { feed: LanesFeed | null }) {
   return createPortal(
     look === "page" ? (
       <div data-skilltree="" data-skilltree-look="page" className="absolute inset-0" style={{ fontFamily: SANS, color: INK }}>
-        <KitsPage kits={kits} uses={uses} openKit={openKit} />
+        <KitsPage kits={kits} uses={uses} openKit={openKit} chats={live} />
         <Corner look={look} />
       </div>
     ) : (
@@ -185,7 +187,7 @@ type Use = { now: LaneChat[]; before: LaneChat[] };
  * 🧰 KITSPAGE: every kit on one page, in plain words: what it does, what it may change, the chats on it now, and when
  * its file last changed. A "Started with kit X" line opens the page at X (lit and scrolled to).
  */
-function KitsPage({ kits, uses, openKit }: { kits: Kit[]; uses: Record<string, Use>; openKit: string | null }) {
+function KitsPage({ kits, uses, openKit, chats }: { kits: Kit[]; uses: Record<string, Use>; openKit: string | null; chats: LaneChat[] }) {
   const box = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (!openKit) return;
@@ -195,13 +197,13 @@ function KitsPage({ kits, uses, openKit }: { kits: Kit[]; uses: Record<string, U
   return (
     <div ref={box} data-kitspage="" className="absolute inset-0 overflow-y-auto" style={{ padding: "44px 20px 28px" }}>
       <div className="mx-auto grid" style={{ maxWidth: 1080, gap: 10, gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))" }}>
-        {order.map((k) => <KitCard key={k.id} k={k} kits={kits} use={uses[k.id] ?? { now: [], before: [] }} lit={openKit === k.id} />)}
+        {order.map((k) => <KitCard key={k.id} k={k} kits={kits} use={uses[k.id] ?? { now: [], before: [] }} lit={openKit === k.id} chats={chats} />)}
       </div>
     </div>
   );
 }
 
-function KitCard({ k, kits, use, lit }: { k: Kit; kits: Kit[]; use: Use; lit: boolean }) {
+function KitCard({ k, kits, use, lit, chats }: { k: Kit; kits: Kit[]; use: Use; lit: boolean; chats: LaneChat[] }) {
   const may = mayWords(k.may);
   const parents = (k.extends ?? []).map((p) => kits.find((x) => x.id === p)?.name ?? p);
   const kind = k.id === "core" ? "Under every kit" : k.extends ? `Add-on${parents.length ? ` to ${parents.join(", ")}` : ""}` : "Kit";
@@ -228,10 +230,63 @@ function KitCard({ k, kits, use, lit }: { k: Kit; kits: Kit[]; use: Use; lit: bo
           <span key={c.id} data-skilltree-chat={c.id} title={c.title || c.name} className="inline-flex items-center" style={{ gap: 3, padding: "1px 6px", borderRadius: 6, fontSize: 11.5, fontWeight: 700, background: `${STATE_COLOUR[c.state]}22`, border: `1px solid ${STATE_COLOUR[c.state]}` }}>{chip(c) || "💬"}</span>
         )) : <span style={{ fontSize: 11.5, color: SOFT }}>none now</span>}
       </div>
+      {k.id === "core" ? null : <GiveKit k={k} chats={chats} on={use.now} />}
     </section>
   );
 }
 
+
+/** The chats J can hand a kit to: every live one under a coordinator still at work (not finished, parked or archived). */
+export function liveChats(feed: LanesFeed | null): LaneChat[] {
+  if (!feed) return [];
+  const seen = new Set<string>(), out: LaneChat[] = [];
+  for (const co of feed.coordinators) {
+    if (co.retired) continue;
+    for (const c of co.chats) {
+      if (seen.has(c.id) || c.archived || c.state === "done" || c.state === "park") continue;
+      seen.add(c.id); out.push(c);
+    }
+  }
+  return out;
+}
+
+/** The note the coordinator gets when J hands a kit to a chat himself. */
+export const giveWords = (k: Pick<Kit, "id" | "name">, c: LaneChat) =>
+  `J gives the ${k.name} kit (skill kit-${k.id}) to ${chip(c) || c.name} (${c.id}) himself, from the Kits page: tell that chat to call kit-${k.id} and work by it from its next turn, and put it on its brief's Kit line.`;
+
+/**
+ * ✏️ MARKSNAP (J, 8 Dec 19:58: "give me the option to get familiar with my kits to assign them myself if it is at all more
+ * efficient"): under each kit, the live chats not on it yet; pick one and Give: the coordinator gets one note naming the kit
+ * and the chat, and hands it over (a kit is a skill the chat calls, so its coordinator starts it on one).
+ */
+function GiveKit({ k, chats, on }: { k: Kit; chats: LaneChat[]; on: LaneChat[] }) {
+  const free = chats.filter((c) => !on.some((o) => o.id === c.id));
+  const [to, setTo] = React.useState("");
+  const [said, setSaid] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const c = free.find((x) => x.id === to);
+  const give = async () => {
+    if (!c || busy) return;
+    setBusy(true); setSaid("");
+    const bad = await postPress({ kind: "note", target: "coordinator", text: giveWords(k, c) });
+    setBusy(false);
+    setSaid(bad ? `Not sent: ${bad}` : `Sent: your coordinator gives ${chip(c) || c.name} the ${k.name} kit.`);
+    if (!bad) setTo("");
+  };
+  return (
+    <div data-kit-give={k.id} className="flex flex-wrap items-center" style={{ gap: 5, marginTop: 9 }}>
+      <span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".05em", color: SOFT }}>GIVE IT TO</span>
+      <select data-kit-give-to="" aria-label={`Give the ${k.name} kit to a chat`} value={to} onChange={(e) => { setTo(e.target.value); setSaid(""); }} disabled={!free.length}
+        style={{ flex: "1 1 120px", minWidth: 0, height: 24, borderRadius: 6, background: "#120c20", color: INK, border: `1px solid ${k.colour}88`, fontSize: 12, padding: "0 4px" }}>
+        <option value="">{free.length ? "a chat at work…" : "no other chat at work"}</option>
+        {free.map((x) => <option key={x.id} value={x.id}>{chip(x) || x.name}</option>)}
+      </select>
+      <button type="button" data-kit-give-send="" disabled={!c || busy} onClick={() => void give()} title="Your coordinator hands this kit to that chat"
+        style={{ height: 24, padding: "0 10px", borderRadius: 6, fontSize: 12, fontWeight: 800, color: c ? "#04121c" : SOFT, background: c ? k.colour : "transparent", border: `1px solid ${k.colour}`, cursor: c ? "pointer" : "default" }}>Give</button>
+      {said ? <span data-kit-give-said="" role="status" style={{ flexBasis: "100%", fontSize: 11.5, color: /^Not/.test(said) ? "#ffb4b4" : "#b8f5c8" }}>{said}</span> : null}
+    </div>
+  );
+}
 
 const chip = (c: LaneChat) => `${(c.emoji ?? "").trim()} ${(c.code ?? c.name ?? "").toUpperCase()}`.trim();
 

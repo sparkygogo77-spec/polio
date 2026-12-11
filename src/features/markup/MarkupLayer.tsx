@@ -121,7 +121,13 @@ function disjoint(boxes: Box[]): Box[] {
 /** ✏️ MARKUP3 (J, 8 Dec 16:08: "i cannot mark onto this console which is what i want to do"): in a console only its
  *  keys, boxes and sliders take presses through the layer; the rest of it takes ink like any other part of the page. */
 export const PASS_KEYS = "button, a[href], input, textarea, select, label, [role=button], [role=slider], [role=radio], [role=menuitem], [contenteditable=true], [data-markup-press]";
+/** ✏️ MARKSNAP (J, 8 Dec 17:37: "I cant delete things on the sandbox or that open from a always on menu like the markup console
+ *  to edit with my markup button"): while Mark up of the Builder holds a part tool (✥ Move with its ✕ Remove, Edges, Rename),
+ *  the consoles over the sandbox are parts like any other: no key in them takes the press, so they can be picked, moved and removed. */
+let partPick = false;
+export const pickingParts = () => partPick;
 function passHoles(holes: Box[]) {
+  if (partPick) return;
   for (const el of document.querySelectorAll<HTMLElement>("[data-markup-pass]")) {
     if (!uncovered(el)) continue;
     if (el.dataset.markupPass === "whole") { const r = rectOf(el); if (r) holes.push(r); continue; }
@@ -585,6 +591,7 @@ function Layer() {
   const [tool, setToolNow] = React.useState<Tool>("auto");
   const [recent, setRecent] = React.useState<Tool[]>(() => readRecent());
   const setTool = (t: Tool) => { setToolNow(t); setRecent(keepRecent(t)); };
+  React.useEffect(() => { partPick = mode === "builder" && (tool === "move" || tool === "edges" || tool === "rename"); return () => { partPick = false; }; }, [tool, mode]);
   /* 🕹 CONSOLE3 (One Draw): a console key that marks names Mark up's tool (`console:mark-tool`); Mark up takes it up. */
   React.useEffect(() => {
     const take = (e: Event) => { const t = (e as CustomEvent<string>).detail; if (TOOLS_BY_ID.includes(t as Tool)) setTool(t as Tool); };
