@@ -1,0 +1,54 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T21:30:00Z",
+  "added": [
+    {
+      "words": "🔤 Right-click any words in the C-Panel and the look menu opens right there, beside them, in the right-click menu's blue",
+      "explain": "The side board is gone. Scroll over the font in the menu's top row and the words wear each font as it passes; the arrows above and below step one at a time. Every one of the 500+ fonts is still one press away.",
+      "where": "[data-panelfont-reel]",
+      "in": "C-Panel → right-click a chat's name or a line"
+    },
+    {
+      "words": "Thickness: one slider from hairline to heavier than the font's own heaviest",
+      "explain": "Steps 1 to 9 are the font's weights; past 9 an outline in the words' own colour thickens even a font that has one weight.",
+      "where": "[data-panelfont-thick]",
+      "in": "C-Panel → right-click → Thickness"
+    },
+    {
+      "words": "Your four name fonts are the defaults, each with a family of look-alikes, plus two new families (Creature and Pixel)",
+      "explain": "A chat's name gets the face its icon calls for at your 18 px: a bug the script, a beast the poster face, a tool the tech face, a game the pixel face. A name you styled keeps your look.",
+      "where": "[data-manager-name]",
+      "in": "C-Panel → a chat's name"
+    },
+    {
+      "words": "Each chat pane's ground is the opposite colour of its name, faded and dark, so the name pops",
+      "explain": "In place of the one dark blue behind every pane.",
+      "where": "[data-manager-pane]",
+      "in": "C-Panel → chat panes"
+    },
+    {
+      "words": "👎 on a chat's name: thumbs it down and offers three new names",
+      "explain": "Hover the name on a pane or a start card. Thumbed-down names never come back in a naming round, and the coordinators see the thumb.",
+      "where": "[data-name-thumb]",
+      "in": "C-Panel → hover a chat's name"
+    },
+    {
+      "words": "Questions of chats that ended sit in the coordinator's terminal now, not among the chats",
+      "explain": "Open the terminal line: they are under the coordinator's newest message.",
+      "where": "[data-coord-carried]",
+      "in": "C-Panel → the terminal"
+    },
+    {
+      "words": "Any words in the C-Panel take the right-click now, and a right-click no longer leaves them highlighted",
+      "explain": "A part with no name of its own is styled together with every part like it. The menu also has Reset every font, a chat's icon (type to find one) and a line to ask for something new about what you right-clicked.",
+      "where": "[data-panelfont-reset-all]",
+      "in": "C-Panel → right-click anything"
+    },
+    {
+      "words": "Your notes above the terminal line take a right-click too: font, thickness and size for all of them",
+      "explain": "Each note keeps its letter's colour.",
+      "where": "[data-note-stack]",
+      "in": "C-Panel → right-click a note"
+    }
+  ]
+}

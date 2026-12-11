@@ -17,6 +17,7 @@
  * its next turn, and the button says so.
  */
 import * as React from "react";
+import { NameThumb } from "../naming/NameThumb";
 import { HELPER_ORIGIN } from "../context";
 import { post } from "../panel/MessageVoid";
 import { NextIcon } from "./next/NextCard";
@@ -129,7 +130,7 @@ function StartCard({ x, said, onSaid }: { x: QueueChat; said?: string; onSaid: (
         style={{ minHeight: 40, padding: "6px 8px", borderRadius: 12, background: ground, border: "1px solid rgba(255,255,255,.22)", color: "#f6f1ff", textShadow: "0 1px 2px rgba(0,0,0,.95)" }}>
         <span aria-hidden data-start-emoji="" style={{ fontSize: 15, lineHeight: 1, padding: "3px 1px", textShadow: "none" }}>{iconOf(x.emoji, "🧩")}</span>
         <span className="flex min-w-0 flex-1 flex-col">
-          <b data-start-code="" style={{ fontSize: 12.5, fontWeight: 800, color: tone, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{code}</b>
+          <b data-start-code="" style={{ fontSize: 12.5, fontWeight: 800, color: tone, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{code}</b><NameThumb id={x.id} code={code} task={x.title ?? x.name ?? ""} coordinator={x.runBy ?? ""} rename={!x.id.startsWith("pending:")} size={11} />
           {x.title ? <span style={{ fontSize: 11, color: "#d9d4ee", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{x.title}</span> : null}
         </span>
         <Model x={x} />

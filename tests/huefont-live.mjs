@@ -31,7 +31,10 @@ try {
   const brd = page.locator("[data-huefont-board]");
   await brd.waitFor({ timeout: 10000 });
   const side = await page.evaluate(() => { const a = document.querySelector("[data-agents-left]").getBoundingClientRect(), b = document.querySelector("[data-huefont-board]").getBoundingClientRect(); return { a: [a.left, a.right], b: [b.left, b.right] }; });
-  check("the board opens beside the C-Panel, not over it", side.b[0] >= side.a[1] - 1 || side.b[1] <= side.a[0] + 1, JSON.stringify(side));
+  /* 🔤 PANELFONT (J, 10 Dec: "this menu here should be within the right click menu"): it opens at the right-click, beside the words, never over them. */
+  const wb = await words.boundingBox(), bb = await brd.boundingBox();
+  check("the menu opens beside the words, not over them", bb.x >= wb.x + wb.width - 1 || bb.x + bb.width <= wb.x + 1 || bb.y >= wb.y + wb.height - 1 || bb.y + bb.height <= wb.y + 1, JSON.stringify({ wb, bb, side }));
+  await brd.locator("[data-panelfont-every]").click();
   check("it offers hundreds of fonts", (await brd.locator("[data-huefont-family]").count()) >= 300);
   await brd.locator("[data-huefont-search]").fill("Lobster");
   await brd.locator('[data-huefont-family="Lobster"]').click();

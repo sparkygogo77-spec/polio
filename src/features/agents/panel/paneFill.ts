@@ -55,3 +55,25 @@ export function paneFill(kitColour: string | null | undefined, most = 0.5): stri
   }
   return NO_KIT_FILL;
 }
+
+/**
+ * 🔤 PANELFONT (J, 10 Dec 19:46: "give me backgrounds of each chat panes within the indicator ring instead of this blue
+ * background that is a faded dark color of the opposite color spectrum of this font that contrasts well but its dark
+ * like the current blue we have to allow things to pop on it"): the ground of a chat pane is the name's colour turned
+ * to the opposite side of the wheel, faded and darkened to the old blue's depth, so the name and white words pop on it.
+ */
+export function oppositeDark(nameColour: string | null | undefined): string {
+  const c = nameColour ? rgbOf(nameColour) : null;
+  if (!c) return NO_KIT_FILL;
+  const [r, g, b] = c.map((v) => v / 255) as Rgb;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  if (d < 0.08) return NO_KIT_FILL;
+  let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + 540) % 360;
+  /* Faded (low saturation) and dark: the old ground's lightness, about 7 %. */
+  const s = 0.45, l = 0.085;
+  const k = (n: number) => (n + h / 30) % 12;
+  const f = (n: number) => Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+  const fill: Rgb = [f(0), f(8), f(4)];
+  return contrast([255, 255, 255], fill) >= WORDS_RATIO ? `rgb(${fill.join(", ")})` : NO_KIT_FILL;
+}

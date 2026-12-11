@@ -46,6 +46,7 @@ import { ownWords } from "@/features/markup/model/correction";
 import { ModelCube } from "@/features/markup/model/ModelCube";
 import type { Mark3d } from "@/features/markup/model/session";
 import { partsOf } from "../panel/inlineTokens";
+import { usePartLook } from "../panel/partLook";
 import { TokenChip, isRefToken } from "../panel/mention/TokenChip";
 import { dropSentNote, loadSentNotes, typedCount, useSentNotes, isAnswered, TYPE_MS, type SentNote } from "./sentNotes";
 import { loadNoteBox, setNoteBox, useNoteBox, groundOf, BOX_LIMITS } from "./noteBox";
@@ -262,13 +263,19 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt }: {
   /* 📝 NOTES3: floating over the shut panel, the chat panels move up out of the notes' way, a lead ahead of the words. */
   const lifted = floating && !!float && items.length > 0 && visible;
   useLiftPanels(float?.host ?? null, lifted ? ol$ : null, box.lead);
+  /* 🔤 PANELFONT (J, 10 Dec: "tried to right click the font of the notes above the terminal line"; 18:50: "thicker font
+     options i want when my right click wheel begins working on that text"): the notes are one part, "notes": a
+     right-click on them opens the look menu, and its face, thickness and size reach every note (each keeps its ink). */
+  const look = usePartLook("notes");
+  const face: React.CSSProperties = { fontFamily: look.fontFamily, fontWeight: look.fontWeight, fontSize: look.fontSize, WebkitTextStroke: look.WebkitTextStroke, paintOrder: look.paintOrder };
+  for (const k of Object.keys(face) as (keyof React.CSSProperties)[]) if (face[k] === undefined) delete face[k];
   const anchorEl = floating ? <span ref={anchor} aria-hidden data-note-anchor="" style={{ display: "block", height: 0 }} /> : null;
   if (!items.length || !visible) return anchorEl;
   if (floating && !float) return anchorEl;
   const font = `600 ${box.size}px/1.35 ${mono}`;
-  const field: React.CSSProperties = { flex: "1 1 auto", minWidth: 0, padding: 0, border: 0, background: "transparent", font, outline: "none", textShadow: floating && box.solid < 0.5 ? EDGE : undefined };
+  const field: React.CSSProperties = { flex: "1 1 auto", minWidth: 0, padding: 0, border: 0, background: "transparent", font, ...face, outline: "none", textShadow: floating && box.solid < 0.5 ? EDGE : undefined };
   const ol = (
-    <ol ref={ol$} tabIndex={-1}
+    <ol ref={ol$} tabIndex={-1} data-part-look="notes"
       /* A press on a note's keys (×, a typed line) leaves the focus in the line, so the stack does not shut under it. */
       onMouseDown={(e) => { if (!(e.target as Element).closest("input")) e.preventDefault(); }}
       data-note-stack={items.length} data-note-stack-fresh={fresh ? "" : undefined} data-note-stack-float={floating ? "" : undefined} data-note-stack-reveal={p < 1 ? "" : undefined} aria-label="Your notes, A to Z, above the line"
