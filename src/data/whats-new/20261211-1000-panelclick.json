@@ -1,0 +1,36 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T10:00:00Z",
+  "added": [
+    {
+      "words": "🧩 Press anywhere on a chat pane to open it whole; press it again to close it",
+      "explain": "Open, the pane shows its whole feed, the line you type in and its model. The status lines no longer open a second box of their own that would not close. Panes start folded.",
+      "where": "[data-pane-press]",
+      "in": "C-Panel → any chat pane"
+    },
+    {
+      "words": "The cube drops a chat's questions down under its status lines",
+      "explain": "The pink 'questions for you' bar is gone: the cube by the name is the one way to show or hide a chat's questions, folded pane or open.",
+      "where": "[data-manager-cube]",
+      "in": "C-Panel → a chat's cube"
+    },
+    {
+      "words": "Everything is redone: three tabs, newest questions first with their pictures, the whole question beside the row you point at",
+      "explain": "A thin edge in place of the thick blue frame. Questions sit in age groups (only the newest open), and the search shows how many it finds on each tab.",
+      "where": "[data-all-in-one]",
+      "in": "C-Panel → the coordinator's cube"
+    },
+    {
+      "words": "The right-click menu paints the highlight behind the words, and has letter spacing, line height, italic, underline and capitals",
+      "explain": "Pick Highlight above the spectrum to colour what sits behind the words (or No highlight); the colours you used last wait as swatches. The same settings your websites have.",
+      "where": "[data-panelfont-paint]",
+      "in": "C-Panel → right-click any words"
+    },
+    {
+      "words": "Draw is in Mark up now: the 🖌 key in its bar opens the drawing pad",
+      "explain": "One button less on the top bar.",
+      "where": "[data-markup-drawpad]",
+      "in": "Top bar → Mark up → 🖌"
+    }
+  ]
+}

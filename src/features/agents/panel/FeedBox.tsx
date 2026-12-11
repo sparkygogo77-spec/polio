@@ -81,7 +81,7 @@ function Row({ l, i, of, open, done, fresh }: { l: FeedLine; i: number; of: numb
   const look = usePartLook(`line:${l.kind}`);
   return (
     <li data-one-line={l.kind} data-part-atomic="" data-part-look={`line:${l.kind}`} data-one-depth={l.depth} data-one-newest={newest ? "" : undefined} title={l.hover}
-      className="flex min-w-0 items-center" style={{ gap: 5, opacity: fade, cursor: "help", ...(l.kind === "edit" ? J_CHANGING : l.kind === "message" ? J_SAID : {}) }}>
+      className="flex min-w-0 items-center" style={{ gap: 5, opacity: fade, cursor: "help", ...(l.kind === "edit" ? J_CHANGING : l.kind === "message" ? J_SAID : {}), ...(look.background ? { background: look.background } : {}) }}>
       {/* 🖥 CPANEL7: a step that came of the one above it hangs under it by a line, like a sub-file. */}
       <ChainGuide depth={l.depth} />
       {/* 🖥 CPANEL6b (J, 7 Dec 00:40: remove the two message-mark svgs): a Said line has no mark; its words are the one thing to press (swaps the face). */}
