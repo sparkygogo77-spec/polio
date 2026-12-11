@@ -149,7 +149,8 @@ else {
     const stretch = await page.locator("[data-course-stretch]").count(), moves = await page.locator("[data-course-move]").count();
     check("11a. the time line has one stretch a move and every move is a key by its words (no icon each)", stretch === s0?.legs && moves === s0?.legs && (await page.locator("[data-course-move] svg").count()) === 0, `${stretch} stretches, ${moves} keys`);
 
-    /* Plays by itself: a little later it is further on. */
+    /* Plays by itself (while it is on screen: off screen it rests): a little later it is further on. */
+    await page.locator("[data-course-box]").scrollIntoViewIfNeeded().catch(() => {});
     await page.waitForFunction((t) => window.__animCourse.state().t > t + 0.15, s0?.t ?? 0, { timeout: 60_000 }).catch(() => {});
     const s1 = await st();
     check("12. it plays by itself: the course's clock runs and the picture is drawn again", s1.t > s0.t && s1.frames > s0.frames, `t ${s0.t} → ${s1.t}, frames ${s0.frames} → ${s1.frames}`);
@@ -214,10 +215,11 @@ else {
     const askW = Number(await page.locator("[data-course-size-side=w]").inputValue().catch(() => "0"));
     check("17. the home ground of a cave mob asks its size in the game first (the model's own size filled in), and digs nothing before", (await page.locator("[data-anim-course][data-course-status=asks-size]").count()) === 1 && askW > 0 && (await st()).scenario === "course", `wide ${askW}`);
     await page.locator("[data-course-size-side=d]").fill("12");
+    const sizeW = Number(await page.locator("[data-course-size-side=w]").inputValue());
     await page.locator("[data-course-size-go]").click();
     await page.waitForFunction(() => window.__animCourse.state().scenario === "home" && window.__animCourse.state().blocks > 0, null, { timeout: 60_000 }).catch(() => {});
     const h0 = await st();
-    check("18. then its cave is dug to that size with hammocks slung in it, and the Spider is shown at that size", h0.habitat === "cave" && h0.blocks > 300 && h0.hammocks >= 1 && h0.strands > 40 && Math.abs(h0.scale * h0.size.d - 12) < 0.05 && h0.clear.half * 2 > 12 && h0.clear.high > h0.size.h * h0.scale * 1.5, JSON.stringify({ blocks: h0.blocks, hammocks: h0.hammocks, strands: h0.strands, scale: h0.scale, clear: h0.clear }));
+    check("18. then its cave is dug to that size with hammocks slung in it, and the Spider is shown at that size", h0.habitat === "cave" && h0.blocks > 300 && h0.hammocks >= 1 && h0.strands > 40 && Math.abs(h0.scale * h0.size.d - 12) < 0.05 && Math.abs(sizeW / 12 - h0.size.w / h0.size.d) < 0.05 && h0.clear.half * 2 > 12 && h0.clear.high > h0.size.h * h0.scale * 1.5, JSON.stringify({ blocks: h0.blocks, hammocks: h0.hammocks, strands: h0.strands, scale: h0.scale, clear: h0.clear }));
     const seedSays = await page.locator("[data-course-seed]").getAttribute("data-course-seed-from");
     check("18a. the ground is made from the Helper's start, and says so", seedSays === "helper" && h0.seed > 0 && /Helper started at/.test(await page.locator("[data-course-seed]").innerText()), `${seedSays} seed ${h0.seed}`);
     /* The Helper restarts: asked again, a new ground. */

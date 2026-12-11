@@ -145,11 +145,11 @@ export function CoursePanel({ model, tint, compact = false }: { model: { id: str
       style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 14, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.45)", minWidth: 0 }}>
       <div data-course-head="" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <span style={{ color: INK, font: `800 16px ${SANS}` }}>{model.name} walks its moves</span>
-        <span role="group" aria-label="Scenario" style={{ display: "flex", gap: 4 }}>
+        <span role="group" aria-label="Scenario" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
           {SCENARIOS.map((s) => <button key={s.id} type="button" data-course-pick={s.id} aria-pressed={kept.scenario === s.id} title={s.words} onClick={() => kept.set({ scenario: s.id })} style={key(kept.scenario === s.id, tint)}>{s.label}</button>)}
         </span>
         <span style={{ flex: 1 }} />
-        <span role="group" aria-label="Camera" style={{ display: "flex", gap: 4 }}>
+        <span role="group" aria-label="Camera" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
           <button type="button" data-course-view="follow" aria-pressed={view === "follow"} title="The camera stays with the mob; drag the picture to look round it" onClick={() => { setView("follow"); stage.current?.setView("follow"); }} style={key(view === "follow", tint)}>With it</button>
           <button type="button" data-course-view="whole" aria-pressed={view === "whole"} title="The whole course from above, the mob somewhere on it" onClick={() => { setView("whole"); stage.current?.setView("whole"); }} style={key(view === "whole", tint)}>Whole course</button>
           <button type="button" data-course-zoom="in" aria-label="Closer" title="Closer" onClick={() => stage.current?.zoom(0.8)} style={round(false, tint)}><Plus size={13} /></button>
@@ -170,14 +170,14 @@ export function CoursePanel({ model, tint, compact = false }: { model: { id: str
         const one = (k: keyof Size, label: string) => (
           <label style={{ display: "flex", alignItems: "center", gap: 4, color: DIM, font: `600 12px ${SANS}` }}>
             {label}
-            <input type="number" data-course-size-side={k} min={0.25} max={256} step={0.25} value={d[k]} onChange={(e) => setDraft({ ...d, [k]: side(Number(e.target.value) || 0.25) })}
+            <input type="number" data-course-size-side={k} min={0.25} max={256} step={0.25} value={d[k]} onChange={(e) => { /* The model keeps its shape: one side changed, the other two follow. */ const v = side(Number(e.target.value) || 0.25), f = v / d[k]; setDraft({ w: side(d.w * f), h: side(d.h * f), d: side(d.d * f), [k]: v }); }}
               style={{ width: 70, height: 28, padding: "0 6px", borderRadius: 7, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.35)", color: INK, font: `700 13px ${SANS}` }} />
           </label>
         );
         return (
           <div data-course-size-ask={model.id} style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 12, border: `1px dashed ${tint}88`, background: "rgba(0,0,0,.22)" }}>
             <span style={{ color: INK, font: `800 14px ${SANS}` }}>How big is {model.name} in the game?</span>
-            <span style={{ color: DIM, font: `500 12px ${SANS}` }}>Its cave is dug to fit this, wider and higher than a cave made by the world, and {model.name} is shown at this size in it. In blocks.{own ? ` The model as made is ${side(own.w)} wide × ${side(own.h)} tall × ${side(own.d)} long.` : status === "loading" ? " Opening its model to read its own size…" : ""}</span>
+            <span style={{ color: DIM, font: `500 12px ${SANS}` }}>Its cave is dug to fit this, wider and higher than a cave made by the world, and {model.name} is shown at this size in it. In blocks; change one side and the others follow its shape.{own ? ` The model as made is ${side(own.w)} wide × ${side(own.h)} tall × ${side(own.d)} long.` : status === "loading" ? " Opening its model to read its own size…" : ""}</span>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               {one("w", "Wide")}{one("h", "Tall")}{one("d", "Long")}
               <button type="button" data-course-size-go="" disabled={status !== "ready"} onClick={() => kept.set({ sizes: { ...kept.sizes, [model.id]: d } })} style={{ ...key(true, tint), opacity: status === "ready" ? 1 : 0.5 }}>Dig its cave at this size</button>
