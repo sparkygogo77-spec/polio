@@ -6,7 +6,11 @@
 #   - the helper prints "@pair <code>": a small window shows the code, so only
 #     someone at this PC can pair the Builder;
 #   - "@ready <port>": the icon says it's running (and -Open opens the dock);
-#   - the tray writes "pause-all", "resume-all", "deny" or "quit" to the helper.
+#   - the tray writes "pause-all", "resume-all", "deny", "clip" or "quit" to the helper.
+# CLIPCAP: Ctrl+Alt+C anywhere (and "Record a clip" on the menu) sends "clip":
+# the helper starts a short screen clip, or stops the one recording
+# (helper/clip/). Its "@clip" lines turn the icon red while it records and show
+# a note when the clip is saved (it is then a chip in the C-Panel).
 # Every other line goes to logs\helper.log, except the pairing code: "@pair"
 # lines are never written, and the log is kept under 1 MB (its newest half is
 # kept when it would grow past that).
@@ -94,6 +98,32 @@ public class PolioHelperChild {
   }
 }
 '@
+Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition @'
+using System;
+// CLIPCAP: one global key (Ctrl+Alt+C), heard by a hidden window; a press is queued for the tray's timer.
+public class PolioClipKey : System.Windows.Forms.NativeWindow, IDisposable {
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+  int presses;
+  // One queued press, if there is one (the tray's timer takes them one by one).
+  public bool Take() {
+    int n;
+    do { n = presses; if (n <= 0) return false; } while (System.Threading.Interlocked.CompareExchange(ref presses, n - 1, n) != n);
+    return true;
+  }
+  public readonly bool Ok;
+  public PolioClipKey() {
+    CreateHandle(new System.Windows.Forms.CreateParams());
+    // MOD_ALT 1 | MOD_CONTROL 2 | MOD_NOREPEAT 0x4000; 0x43 is C.
+    Ok = RegisterHotKey(Handle, 0x4350, 0x4003, 0x43);
+  }
+  protected override void WndProc(ref System.Windows.Forms.Message m) {
+    if (m.Msg == 0x0312) System.Threading.Interlocked.Increment(ref presses);
+    base.WndProc(ref m);
+  }
+  public void Dispose() { UnregisterHotKey(Handle, 0x4350); DestroyHandle(); }
+}
+'@
 
 $logs = if ($config.logs) { [string]$config.logs } else { Join-Path $Root 'logs' }
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
@@ -127,12 +157,23 @@ $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::Fr
 $g.FillEllipse([System.Drawing.Brushes]::White, 5, 5, 6, 6)
 $g.Dispose()
 
+# CLIPCAP: the same icon with a red middle, while a clip records.
+$recBmp = New-Object System.Drawing.Bitmap 16, 16
+$g = [System.Drawing.Graphics]::FromImage($recBmp)
+$g.SmoothingMode = 'AntiAlias'
+$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 99, 102, 241))), 1, 1, 14, 14)
+$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 255, 59, 48))), 4, 4, 8, 8)
+$g.Dispose()
+
 $icon = New-Object System.Windows.Forms.NotifyIcon
-$icon.Icon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
+$plainIcon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
+$recIcon = [System.Drawing.Icon]::FromHandle($recBmp.GetHicon())
+$icon.Icon = $plainIcon
 $icon.Text = 'Polio Helper: starting'
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $openItem = $menu.Items.Add('Open')
 $pauseItem = $menu.Items.Add('Pause all')
+$clipItem = $menu.Items.Add('Record a clip (Ctrl+Alt+C)')
 [void]$menu.Items.Add('-')
 $quitItem = $menu.Items.Add('Quit')
 $icon.ContextMenuStrip = $menu
@@ -144,6 +185,10 @@ $pauseItem.add_Click({
   if ($script:paused) { $script:child.Say('resume-all'); $pauseItem.Text = 'Pause all'; $script:paused = $false }
   else { $script:child.Say('pause-all'); $pauseItem.Text = 'Resume all'; $script:paused = $true }
 })
+$clipItem.add_Click({ $script:child.Say('clip') })
+$clipKey = New-Object PolioClipKey
+if (-not $clipKey.Ok) { $clipItem.Text = 'Record a clip (Ctrl+Alt+C is taken)' }
+
 function Stop-All {
   if ($script:quitting) { return }
   $script:quitting = $true
@@ -152,6 +197,7 @@ function Stop-All {
     $script:child.Say('quit')
     if (-not $script:child.P.WaitForExit(20000)) { try { $script:child.P.Kill() } catch { } }
   }
+  $clipKey.Dispose()
   $icon.Visible = $false
   $icon.Dispose()
   [System.Windows.Forms.Application]::Exit()
@@ -184,9 +230,17 @@ $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 500
 $timer.add_Tick({
   if ($quitEvent.WaitOne(0)) { Stop-All; return }
+  while ($clipKey.Take()) { $script:child.Say('clip') }
   $line = $null
   while ($script:child.Lines.TryDequeue([ref]$line)) {
     if ($line -match '^@pair (\d{6})$') { Show-Code $Matches[1] }
+    elseif ($line -match '^@clip recording') { $icon.Icon = $recIcon; $icon.Text = 'Polio Helper: recording a clip (Ctrl+Alt+C stops)'; $clipItem.Text = 'Stop the clip (Ctrl+Alt+C)' }
+    elseif ($line -match '^@clip (saved|none) ?(.*)$') {
+      $icon.Icon = $plainIcon; $icon.Text = 'Polio Helper: running'; $clipItem.Text = 'Record a clip (Ctrl+Alt+C)'
+      $what = $Matches[1]; $rest = $Matches[2]
+      if ($what -eq 'saved') { $icon.ShowBalloonTip(3000, 'Clip saved', 'It is in the C-Panel, ticked for your next prompt.', 'Info') }
+      elseif ($rest) { $icon.ShowBalloonTip(8000, 'No clip', $rest, 'Warning') }
+    }
     elseif ($line -match '^@ready (\d+)$') {
       $icon.Text = 'Polio Helper: running'
       if ($Open) { Start-Process $config.dock; $script:Open = $false }
