@@ -27,6 +27,7 @@ import { ownWords } from "@/features/markup/model/correction";
 import { ModelCube } from "@/features/markup/model/ModelCube";
 import type { Mark3d } from "@/features/markup/model/session";
 import { partsOf } from "../panel/inlineTokens";
+import { usePartLook } from "../panel/partLook";
 import { TokenChip, isRefToken } from "../panel/mention/TokenChip";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -124,12 +125,18 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt }: { tone: s
   }, [items]);
   React.useEffect(() => () => useStackNotes.setState({ list: [] }), []);
   const float = useFloatBox(anchor, floating && items.length > 0);
+  /* 🔤 PANELFONT (J, 10 Dec: "tried to right click the font of the notes above the terminal line"; 18:50: "thicker font
+     options i want when my right click wheel begins working on that text"): the notes are one part, "notes": a
+     right-click on them opens the look menu, and its face, thickness and size reach every note (each keeps its ink). */
+  const look = usePartLook("notes");
+  const face: React.CSSProperties = { fontFamily: look.fontFamily, fontWeight: look.fontWeight, fontSize: look.fontSize, WebkitTextStroke: look.WebkitTextStroke, paintOrder: look.paintOrder };
+  for (const k of Object.keys(face) as (keyof React.CSSProperties)[]) if (face[k] === undefined) delete face[k];
   const anchorEl = floating ? <span ref={anchor} aria-hidden data-note-anchor="" style={{ display: "block", height: 0 }} /> : null;
   if (!items.length) return anchorEl;
   if (floating && !float) return anchorEl;
-  const field: React.CSSProperties = { flex: "1 1 auto", minWidth: 0, padding: 0, border: 0, background: "transparent", font: `600 12.5px/1.35 ${mono}`, outline: "none", textShadow: floating ? EDGE : undefined };
+  const field: React.CSSProperties = { flex: "1 1 auto", minWidth: 0, padding: 0, border: 0, background: "transparent", font: `600 12.5px/1.35 ${mono}`, ...face, outline: "none", textShadow: floating ? EDGE : undefined };
   const ol = (
-    <ol data-note-stack={items.length} data-note-stack-float={floating ? "" : undefined} data-note-stack-reveal={p < 1 ? "" : undefined} aria-label="Your notes, A to Z, above the line"
+    <ol data-part-look="notes" data-note-stack={items.length} data-note-stack-float={floating ? "" : undefined} data-note-stack-reveal={p < 1 ? "" : undefined} aria-label="Your notes, A to Z, above the line"
       style={{ listStyle: "none", margin: 0, display: "flex", flexDirection: "column", gap: 3, font: `600 12.5px/1.35 ${mono}`,
         ...(floating && float ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float.bottom, maxHeight: float.max, overflowY: "auto", padding: "6px 10px 6px 8px", background: "transparent", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent` }
           : { maxHeight: 240, overflowY: "auto", padding: "4px 10px 4px 0" }) }}>

@@ -79,7 +79,10 @@ import { loadMapInPanel, useMapInPanel } from "@/features/animmap/place";
 /* 🐂 BULLMAP: the animation map, loaded only once J puts it in the C-Panel. */
 const AnimMapInPanel = React.lazy(() => import("@/features/animmap/AnimMap").then((m) => ({ default: m.AnimMapInPanel })));
 import { KitBadge } from "./skilltree/KitIcon";
-import { PANE_DEEP, paneFill } from "./panel/paneFill";
+import { oppositeDark } from "./panel/paneFill";
+import { nameFontFor } from "./panel/fontboard/picks";
+import { loadStack } from "./panel/fontboard/loadFont";
+import { NameThumb } from "./naming/NameThumb";
 import { kitById, kitsOf, useKits } from "./skilltree/kits";
 import { KitText } from "./skilltree/KitText";
 import { useFiles } from "./coordpanel/files/store";
@@ -387,12 +390,12 @@ function Emoji({ e, size, tone }: { e: string; size: number; tone?: string | nul
   return <span data-manager-emoji="" data-chat-tone={tone ?? ""} aria-hidden className="inline-flex shrink-0 items-center justify-center" style={{ fontSize: size + 2, lineHeight: 1, padding: "2px 1px", textShadow: "none", verticalAlign: "middle" }}>{iconOf(e)}</span>;
 }
 /** "🎛️ STAGE · Console stage", the emoji on its chip. */
-function NameLabel({ x, size, href, ink }: { x: LaneChat; size: number; href?: string | null; ink?: string }) {
+function NameLabel({ x, size, href, ink, heavy }: { x: LaneChat; size: number; href?: string | null; ink?: string; /** 🔤 PANELFONT: the look's Thickness. */ heavy?: React.CSSProperties["fontWeight"] }) {
   const p = labelParts(x);
   const tone = useChatColour(x);
   /* 🟡 GOLDTEXT (J, 8 Dec 21:09: "remove the color for each chat and instead make the font thicker and color matched
      instead of the indicator"): no colour chip or pane fill; the name itself wears the chat's colour, heavier. */
-  const words = <span data-manager-name-words="" data-chat-tone={tone ?? ""} style={{ color: ink ?? tone ?? undefined, fontWeight: 800 }}>{p.words}</span>;
+  const words = <span data-manager-name-words="" data-chat-tone={tone ?? ""} style={{ color: ink ?? tone ?? undefined, fontWeight: heavy ?? 800 }}>{p.words}</span>;
   /* 💠 POLISH2 (16:42, mark 8): the chat's own icon opens it in the desktop app; there is no separate "Open" link. */
   if (href) return <><a data-manager-open-chat="" href={href} title="Open this chat in the desktop app" aria-label={`Open ${x.name} in the desktop app`} onClick={(e) => e.stopPropagation()} style={{ textDecoration: "none", cursor: "pointer" }}><Emoji e={p.emoji || (x.emoji ?? "").trim() || "💬"} size={size} tone={tone} /></a>{" "}{words}</>;
   return <>{p.emoji ? <><Emoji e={p.emoji} size={size} tone={tone} />{" "}</> : null}{words}</>;
@@ -526,6 +529,10 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   const flipHere = () => onFlip();
   /* 🖥 CPANEL7: the pane's name wears its look (colour, font) by name, live: the right-click hue / font menu writes it. */
   const headLook = usePartLook(`head:${chat.id}`);
+  /* 🔤 PANELFONT (J, 10 Dec: "i picked the ones i liked and sized and colored them appropriately, make them the default …
+     match the name of the font to the icon"): a name with no look of J's own wears one of his faces, picked by its icon. */
+  const nameFace = React.useMemo(() => nameFontFor(labelParts(chat).emoji, chat.code ?? chat.lane ?? chat.name), [chat]);
+  React.useEffect(() => { if (!headLook.fontFamily) loadStack(nameFace.fontFamily); }, [nameFace.fontFamily, headLook.fontFamily]);
   const peekAt = (on: boolean) => {
     if (!onPeek) return;
     const el = me.current, col = el?.closest("[data-manager-column]");
@@ -699,8 +706,10 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
         onMouseEnter={() => peekAt(true)} onMouseLeave={() => peekAt(false)} onFocus={() => peekAt(true)} onBlur={() => peekAt(false)}
         className="flex cursor-pointer items-stretch gap-x-2">
         <span data-manager-head-line={full ? "open" : "one"} className={cn("flex min-w-0 flex-1 items-center gap-x-1.5 gap-y-1", full ? "flex-wrap" : "flex-nowrap overflow-hidden")} style={{ minHeight: 20 }}>
-          <b data-manager-name="" data-part-look={`head:${chat.id}`} data-manager-product={productNow(chat).code ?? ""} className={cn("min-w-0", !full && "shrink-0 whitespace-nowrap")} style={{ fontSize: 14, color: "#fff", overflowWrap: full ? "anywhere" : undefined, ...headLook }}
-            onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCard({ x: r.left, y: r.bottom + 4 }); }} onMouseLeave={() => setCard(null)}><NameLabel x={productNow(chat, priv)} size={14} href={link} ink={headLook.color} /><KitBadge kit={chat.kit} />
+          <b data-manager-name="" data-part-look={`head:${chat.id}`} data-manager-product={productNow(chat).code ?? ""} className={cn("min-w-0", !full && "shrink-0 whitespace-nowrap")} style={{ color: "#fff", overflowWrap: full ? "anywhere" : undefined, ...nameFace, lineHeight: 1.1, ...headLook }}
+            onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCard({ x: r.left, y: r.bottom + 4 }); }} onMouseLeave={() => setCard(null)}><NameLabel x={productNow(chat, priv)} size={14} href={link} ink={headLook.color} heavy={headLook.fontWeight} /><KitBadge kit={chat.kit} />
+            {/* 🔤 PANELFONT: 👎 on a name, shown while the pointer is on it. */}
+            {card && !chat.helper ? <NameThumb id={chat.id} code={(chat.code ?? chat.lane ?? "").toUpperCase()} task={summaryOf(chat).job ?? ""} coordinator={chat.runBy ?? ""} /> : null}
             {/* 🧾 PRODUCTS (J, 20 Nov): what the chat made before, oldest first, small icons right after its name (on its line); the name on hover. */}
             {productsBefore(chat).map((p, k) => {
               const said = priv ? `${p.emoji} ${p.code.toUpperCase()}`.trim() : [`${p.emoji} ${p.code}`.trim(), p.title].filter(Boolean).join(" · ");
@@ -825,7 +834,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   const tell = { "data-pane-look": looks.pane, "data-manager-pane": chat.id, "data-chat-tone": own ?? colour, "data-state": chat.state, "data-glow": glow, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
   /* 🪟 PANEPOLISH (J, 29 Nov: "these gray panels need to go"): every state has a glowing face; a parked or idle chat is no grey slab. */
-  return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} fill={paneFill(null, PANE_DEEP)} seed={chat.id} at={at} {...tell} {...point} style={frame}>{rimPrefs.on ? <span aria-hidden style={{ position: "absolute", inset: full ? "-10px -12px" : "-7px -12px", pointerEvents: "none", zIndex: 0 }}><RimLight state={glow} lastSeen={chat.lastSeen} sentAt={chat.sentAt} prefs={rimPrefs} now={now} id={chat.id} /></span> : null}{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
+  return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} fill={oppositeDark(headLook.color ?? own)} seed={chat.id} at={at} {...tell} {...point} style={frame}>{rimPrefs.on ? <span aria-hidden style={{ position: "absolute", inset: full ? "-10px -12px" : "-7px -12px", pointerEvents: "none", zIndex: 0 }}><RimLight state={glow} lastSeen={chat.lastSeen} sentAt={chat.sentAt} prefs={rimPrefs} now={now} id={chat.id} /></span> : null}{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
 }
 
 /**
@@ -2273,6 +2282,35 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           /* Docked, the foot is one press to the page of what this coordinator made (line 10), not the list. */
           const foot = isDocked ? false : footOpen[col.id] ?? true;
           const ages = col.foot.map((x) => ageOf(x.lastSeen || x.sentAt, now)).filter(Boolean);
+          /* 🔤 PANELFONT (J, 10 Dec 08:13: "these questions couldnt have just been put in the coordinator? i dont want them
+             with chats put it in the coordinators part of the terminal"): docked, the questions of chats that ended sit in
+             the coordinator's terminal (its open message box), under its newest message; never among the chat panes. */
+          const carried = col.carried.length ? (
+                    <>
+                      {col.carried.length ? (
+                        <button type="button" data-manager-carried-fold={col.carried.length} aria-expanded={!!carriedOpen[col.id]} onClick={() => setCarriedOpen((m) => ({ ...m, [col.id]: !m[col.id] }))}
+                          className="flex shrink-0 items-center gap-2 rounded-lg text-left" style={{ padding: "5px 10px", fontSize: 12, fontWeight: 700, color: "#ffd0d0", background: "rgba(40,6,10,.55)", border: `1px solid ${RED}66`, fontFamily: SANS_Q }}>
+                          <span aria-hidden>{carriedOpen[col.id] ? "▾" : "▸"}</span>
+                          <span className="min-w-0 flex-1 truncate">{col.carried.length === 1 ? "1 question" : `${col.carried.length} questions`} from chats that ended</span>
+                        </button>
+                      ) : null}
+                      {(carriedOpen[col.id] ? col.carried : []).map(({ d, from }) => (
+                        <div key={d.id} data-manager-carried={d.id} className="flex flex-col gap-1.5 rounded-lg" style={{ border: `2px dashed ${RED}`, padding: "8px 10px", background: "rgba(40,6,10,.55)" }}>
+                          <span className="flex flex-wrap items-center gap-2" style={{ fontSize: 11.5, color: "#ffd0d0" }}>
+                            <b>Carried from <NameLabel x={from} size={11.5} /></b><span style={{ color: SOFT }}>· that chat has ended; the question stays with {col.label}</span>
+                            <button type="button" data-manager-continue={d.id} className="ml-auto rounded-md font-black" style={{ height: 22, padding: "0 10px", fontSize: 11, color: "#04121c", background: "#fff", textShadow: "none" }}
+                              onClick={() => void continueIn(d).then(setSaid)}>Continue in a new chat</button>
+                          </span>
+                          {!inPane[`carried:${d.id}`] ? (
+                            <button type="button" data-manager-carried-open={d.id} className="text-left font-bold" style={{ fontSize: 12.5, color: "#fff", overflowWrap: "anywhere" }} onClick={() => setInPane((m) => ({ ...m, [`carried:${d.id}`]: d.id }))}>{d.question}</button>
+                          ) : (
+                            <QuestionPage d={d} at={0} of={1} label={from.code || from.name} who={labelOf(from)} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad) - 30} back="▴ Fold"
+                              onBack={() => setInPane((m) => ({ ...m, [`carried:${d.id}`]: null }))} onStep={() => {}} onAnswered={() => setTimeout(() => void readLanes(), 300)} onDelete={deleteItem} />
+                          )}
+                        </div>
+                      ))}
+                    </>
+          ) : null;
           const groups = feed ? questionGroups(feed, col.questions, seenIds, now) : null;
           const qList = q && page?.kind === "question" ? page.list.map((id) => col.questions.find((d) => d.id === id)).filter((d): d is Decision => !!d) : [];
           const areas = areasIn(col.panes);
@@ -2457,28 +2495,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       {/* 🧩 CPANELQ (J, 9 Dec: "panels at the bottom of all my chat panes they shouldnt be here in the c panel as tex[t]
                           … too many and they arent quality information"): carried questions fold into one line; a press lists them,
                           one line each (the question and the chat it came from), and a line opens its question. */}
-                      {col.carried.length ? (
-                        <button type="button" data-manager-carried-fold={col.carried.length} aria-expanded={!!carriedOpen[col.id]} onClick={() => setCarriedOpen((m) => ({ ...m, [col.id]: !m[col.id] }))}
-                          className="flex shrink-0 items-center gap-2 rounded-lg text-left" style={{ padding: "5px 10px", fontSize: 12, fontWeight: 700, color: "#ffd0d0", background: "rgba(40,6,10,.55)", border: `1px solid ${RED}66`, fontFamily: SANS_Q }}>
-                          <span aria-hidden>{carriedOpen[col.id] ? "▾" : "▸"}</span>
-                          <span className="min-w-0 flex-1 truncate">{col.carried.length === 1 ? "1 question" : `${col.carried.length} questions`} from chats that ended</span>
-                        </button>
-                      ) : null}
-                      {(carriedOpen[col.id] ? col.carried : []).map(({ d, from }) => (
-                        <div key={d.id} data-manager-carried={d.id} className="flex flex-col gap-1.5 rounded-lg" style={{ border: `2px dashed ${RED}`, padding: "8px 10px", background: "rgba(40,6,10,.55)" }}>
-                          <span className="flex flex-wrap items-center gap-2" style={{ fontSize: 11.5, color: "#ffd0d0" }}>
-                            <b>Carried from <NameLabel x={from} size={11.5} /></b><span style={{ color: SOFT }}>· that chat has ended; the question stays with {col.label}</span>
-                            <button type="button" data-manager-continue={d.id} className="ml-auto rounded-md font-black" style={{ height: 22, padding: "0 10px", fontSize: 11, color: "#04121c", background: "#fff", textShadow: "none" }}
-                              onClick={() => void continueIn(d).then(setSaid)}>Continue in a new chat</button>
-                          </span>
-                          {!inPane[`carried:${d.id}`] ? (
-                            <button type="button" data-manager-carried-open={d.id} className="text-left font-bold" style={{ fontSize: 12.5, color: "#fff", overflowWrap: "anywhere" }} onClick={() => setInPane((m) => ({ ...m, [`carried:${d.id}`]: d.id }))}>{d.question}</button>
-                          ) : (
-                            <QuestionPage d={d} at={0} of={1} label={from.code || from.name} who={labelOf(from)} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad) - 30} back="▴ Fold"
-                              onBack={() => setInPane((m) => ({ ...m, [`carried:${d.id}`]: null }))} onStep={() => {}} onAnswered={() => setTimeout(() => void readLanes(), 300)} onDelete={deleteItem} />
-                          )}
-                        </div>
-                      ))}
+                      {isDocked ? null : carried}
                       {/* 🧹 PANEL3 (J's 23:53 mark 9, line 10): Fold every chat and Open every chat as one toggle at the list's foot. */}
                       {col.panes.length > 1 ? (() => {
                         const anyOpen = col.panes.some((x) => flipped[x.id] ?? true);
@@ -2519,7 +2536,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                             plus={<PlusKey height={TERM_LINE_H} open={termOpen} onClick={() => setTermOpen((o) => !o)} />} />
                         </>
                       )}
-                      card={col.current && !isDocked ? cardFor(askedAll, cc.outer, true) : null}
+                      card={col.current && !isDocked ? cardFor(askedAll, cc.outer, true) : isDocked && carried ? <div data-coord-carried={col.carried.length} className="flex flex-col gap-1.5">{carried}</div> : null}
                       answerTo={col.current && openSlide?.kind === "question" ? { id: openSlide.id } : null}
                       toChat={col.current && openSlide?.chat ? { chat: openSlide.chat, about: { id: openSlide.id, title: openSlide.title }, focus: lineFocus } : col.current && liveChat ? { chat: liveChat, about: { id: "livework", title: liveTalk.file || "what it is doing now" }, focus: liveTalk.focus } : null}
                       coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: termOpen ? 1 : "0 0 auto", minHeight: 0 }} />

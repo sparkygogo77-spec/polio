@@ -43,10 +43,11 @@ try {
   await pnl.waitFor({ timeout: 10000 });
   check("a right-click on a C-Panel part opens the edit panel for that part", (await pnl.getAttribute("data-part-look-panel")) === "line:" + kind);
   await pnl.locator("[data-part-look-size]").fill("20");
-  await pnl.locator("[data-part-look-font]").selectOption("mono");
+  /* 🔤 PANELFONT: the font is the look menu's reel now (a step is the next face). */
+  await pnl.locator('[data-panelfont-step="1"]').click();
   await page.waitForTimeout(200);
   const ed = await line.locator("[data-one-words]").first().evaluate((el) => ({ s: getComputedStyle(el).fontSize, f: getComputedStyle(el).fontFamily }));
-  check("the panel's size and font change that line's words at once", ed.s === "20px" && /mono/i.test(ed.f), JSON.stringify(ed));
+  check("the panel's size and font change that line's words at once", ed.s === "20px" && /Goldman/i.test(ed.f), JSON.stringify(ed));
   await pnl.locator("[data-part-look-reset]").click();
   await page.keyboard.press("Escape");
   const name = pane.locator("[data-manager-name]").first();
