@@ -85,10 +85,13 @@ export function memWords(mb: number | null): string {
 export const totalOf = (c: Pick<RiseChat, "steps">) => c.steps.reduce((a, s) => a + s.tokens, 0);
 export const spentLately = (c: Pick<RiseChat, "steps">, now: number, ms = SPIKE_MS) => c.steps.filter((s) => s.at > now - ms).reduce((a, s) => a + s.tokens, 0);
 
-/** Lay every chat out in a w × h box. */
-export function riseLay(chats: RiseChat[], stretches: Stretch[], w: number, h: number, now: number): RiseLay {
+/** Lay every chat out in a w × h box. 📈 USAGEGRAPH: `span` (ms) shows only the last stretch of the clock (a slower
+ *  chart); a chat that stopped before it is left out, one that ran across its start enters at its total then. */
+export function riseLay(chats: RiseChat[], stretches: Stretch[], w: number, h: number, now: number, span: number | null = null): RiseLay {
+  if (span) chats = chats.filter((c) => c.live || c.steps.some((s) => s.at >= now - span));
   const ats = chats.flatMap((c) => c.steps.map((s) => s.at)).filter((t) => t > 0);
-  const t0 = ats.length ? Math.min(...ats) : now - 3600_000;
+  const first = ats.length ? Math.min(...ats) : now - 3600_000;
+  const t0 = span ? Math.max(first, now - span) : first;
   const t1 = Math.max(now, ats.length ? Math.max(...ats) : now, t0 + 60_000);
   const top = Math.max(1, ...chats.map(totalOf));
   const pad = MAX_R; /* room so the biggest icon at the top or the right edge stays in the box */
@@ -97,8 +100,10 @@ export function riseLay(chats: RiseChat[], stretches: Stretch[], w: number, h: n
   const icons: RiseIcon[] = chats.map((c) => {
     const steps = [...c.steps].sort((a, b) => a.at - b.at);
     let cum = 0;
-    const trail = [{ x: X(steps[0]?.at ?? t0), y: h }];
-    for (const s of steps) { cum += s.tokens; trail.push({ x: X(s.at), y: Y(cum) }); }
+    const before = steps.filter((s) => s.at < t0).reduce((a, s) => a + s.tokens, 0);
+    const trail = [{ x: X(Math.max(t0, steps[0]?.at ?? t0)), y: before ? Y(before) : h }];
+    cum = before;
+    for (const s of steps) { if (s.at < t0) continue; cum += s.tokens; trail.push({ x: X(s.at), y: Y(cum) }); }
     const done = !c.live;
     const last = trail[trail.length - 1]!;
     if (!done) trail.push({ x: X(t1), y: last.y });
