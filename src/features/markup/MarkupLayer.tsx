@@ -43,6 +43,8 @@ import { landOnModels } from "@/features/models/float/store";
 import { canvasesIn } from "./canvasShots";
 import { layerPaints, rowsWithPictures, rowWords as pasteRowWords } from "@/features/pasteup/compose";
 import { markTarget } from "./markTarget";
+import { openPage } from "@/core/shell/workspacePages";
+import { DRAW_PATH } from "@/features/drawpad/DrawButton";
 import { bigEnough, clampTo, createAt, CREATE_FILL, dragBox, hueHex, NEUTRALS, shiftCreate, sizeCreate, SPECTRUM } from "./create";
 
 type Tool = "auto" | "arrow" | "area" | "create" | "move" | "focus" | "rename" | "edges";
@@ -1338,6 +1340,10 @@ function Layer() {
               <button type="button" data-markup-focus-clear="" style={btn} title="Leave Focus: the whole screen again" aria-label="Leave Focus" onClick={() => { setZoom(false); setFocus(null); }}>{home ? "×" : "× Focus"}</button>
             </>
           ) : null}
+          {/* 🧩 PANELCLICK (J, 11 Dec 08:57, on the top bar's Draw: "should we merge this setting with markup"): the drawing pad is one
+              of Mark up's keys now, so the top bar has one button less. */}
+          <button type="button" data-markup-drawpad="" style={btn} title="Drawing pad: pen, colours, shapes and text in your workspace; save it or send it to a chat" aria-label="Drawing pad"
+            onClick={() => { openPage(DRAW_PATH, "Draw"); if (!window.location.pathname.startsWith("/builder")) void import("@/core/actions").then(({ getActions }) => getActions().navigate("/builder")); }}>{home ? "🖌" : "🖌 Pad"}</button>
           <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} title="Undo: take the last edit back" aria-label="Undo" onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>↶</button>
           {docked ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)"
             style={{ width: 200, height: 22, background: "#000", color: "#fff", border: `1px solid ${LINE}`, borderRadius: 6, padding: "0 7px", fontSize: 11 }} />}

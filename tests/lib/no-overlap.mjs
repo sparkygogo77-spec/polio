@@ -23,6 +23,7 @@ export const SANDBOX_PANELS = [
   ["map", "[data-minimap]"],
   ["picker", "[data-sim-swap-list]"],
   ["play menu", "[data-model-play-menu]"],
+  ["placed button", "[data-sandui-placed]"], // 🧭 SANDUI (the pop-ups float over on purpose: J, "it should popup over")
 ];
 
 /** 📈 TOKENRISE2: the Usage page's sections, one under the other (Builder → C-Panel → Usage). */

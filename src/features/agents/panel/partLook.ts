@@ -20,6 +20,10 @@ export type PartLook = {
   weight?: number; align?: "left" | "center" | "right" | "justify";
   /** 🔤 PANELFONT: an outline in the words' own colour, px, past the font's heaviest weight ("thicker font options"). */
   stroke?: number;
+  /** 🧩 PANELCLICK (J, 11 Dec 09:04: "still cant edit the highlighted color of the font, need all the settings like i had
+   *  for websites before"): the colour behind the words ("none" takes the highlight away), the website font popup's letter
+   *  spacing (em) and line height, and italic, underline and capitals. */
+  mark?: string; spacing?: number; leading?: number; italic?: boolean; underline?: boolean; caps?: "upper" | "lower" | "title";
 };
 
 export { THICK_MAX, thicknessOf, thicknessLook } from "./fontboard/picks";
@@ -72,7 +76,8 @@ export function confirmStaged(): number {
 /** Forget the waiting looks (the board keeps them; they wait again on its next change). */
 export const dropStaged = () => useStaged.setState({}, true);
 
-/** The style that puts a part's own look on its words: colour, font, weight, size and align, never a fill. */
+/** The style that puts a part's own look on its words: colour, font, weight, size, align, spacing, line height, italic,
+ *  underline, capitals, and its highlight (the colour behind the words) when J set one. */
 export function lookStyle(l: PartLook | undefined): React.CSSProperties {
   const s: React.CSSProperties = {};
   if (l?.color) { s.color = l.color; s.WebkitTextFillColor = l.color; }
@@ -82,6 +87,12 @@ export function lookStyle(l: PartLook | undefined): React.CSSProperties {
   if (l?.size) s.fontSize = l.size;
   else if (l?.scale && l.scale !== 1) s.fontSize = `${l.scale}em`;
   if (l?.align) s.textAlign = l.align;
+  if (l?.mark) s.background = l.mark === "none" ? "transparent" : l.mark;
+  if (typeof l?.spacing === "number") s.letterSpacing = `${l.spacing}em`;
+  if (typeof l?.leading === "number") s.lineHeight = l.leading;
+  if (l?.italic) s.fontStyle = "italic";
+  if (l?.underline) s.textDecoration = "underline";
+  if (l?.caps) s.textTransform = l.caps === "upper" ? "uppercase" : l.caps === "lower" ? "lowercase" : "capitalize";
   return s;
 }
 /** The look as given (not as a style): for the panel that edits it. */
