@@ -40,10 +40,19 @@ export function TagChips({ ticked, onTicked, font = 11, auto = null, kind = "mob
     onTicked([...ticked.filter((x) => x.name.toLowerCase() !== t.name.toLowerCase()), t]);
     setName(""); setMeans(""); setMaking(false);
   };
-  /* A tag still being typed when the row goes away (the card's hover gone) is kept, not lost. */
-  const draft = React.useRef({ name: "", means: "" });
-  draft.current = { name, means };
-  React.useEffect(() => () => { const t = cleanTag(draft.current.name, draft.current.means); if (t) keepTag(t); }, []);
+  /* A tag still being typed when the row folds (the card's hover gone) or goes away is kept and ticked, not lost. */
+  const draft = React.useRef({ name: "", means: "", ticked, onTicked });
+  draft.current = { name, means, ticked, onTicked };
+  const keepDraft = () => {
+    const d = draft.current, t = cleanTag(d.name, d.means);
+    if (!t) return;
+    keepTag(t);
+    d.onTicked([...d.ticked.filter((x) => x.name.toLowerCase() !== t.name.toLowerCase()), t]);
+    draft.current = { ...d, name: "", means: "" };
+    setName(""); setMeans(""); setMaking(false);
+  };
+  React.useEffect(() => { if (only) keepDraft(); }, [only]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => () => keepDraft(), []); // eslint-disable-line react-hooks/exhaustive-deps
   const field: React.CSSProperties = { padding: "2px 6px", fontSize: font, color: "#fff", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.25)", borderRadius: 6 };
   const chip = (lit: boolean, c: string, dashed = false): React.CSSProperties => ({ padding: "1px 8px", fontSize: font, cursor: "pointer", color: lit ? "#04121c" : c, background: lit ? c : "transparent", border: `1px ${dashed ? "dashed" : "solid"} ${c}` });
   /* 🎯 ROUNDS3 (J, 6 Dec: "they should only show up on hover so theres not so much clutter"): off hover, only the chosen tags. */
@@ -81,7 +90,7 @@ export function TagChips({ ticked, onTicked, font = 11, auto = null, kind = "mob
         </span>
       ))}
       {making ? (
-        <span data-tag-new="" className="flex flex-wrap items-center gap-1" onBlur={(e) => { if (e.currentTarget.contains(e.relatedTarget as Node | null)) return; if (cleanTag(name, means)) keep(); }}>
+        <span data-tag-new="" className="flex flex-wrap items-center gap-1" onBlur={(e) => { if (e.currentTarget.contains(e.relatedTarget as Node | null)) return; keepDraft(); }}>
           {/* Ideas fold under + Tag (a long row of them pushed the note out of reach). */}
           {ideas.map((t) => (
             <button key={`idea:${t.name}`} type="button" data-tag-idea={t.name} title={`Keep "${t.name}" as a tag: ${t.means}`}
