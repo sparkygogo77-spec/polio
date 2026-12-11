@@ -16,17 +16,14 @@ import * as THREE from "three";
 import type { ModelStage } from "../viewer";
 import { partName } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
-import { CAP, cellsOf, ladder, march, sizeWords, type Cells, type Thing } from "./things";
+import { cellsOf, ladder, march, sizeWords, type Cells, type Thing } from "./things";
+import { Glow } from "./glow";
 
 export type SelectMode = "select" | "draw";
 
 /** One rung of what the pointer could select: a world thing (blocks) or a scene object (a creature or a part of it). */
 export type Rung = { what: string; kind: string; size: string; box: THREE.Box3; blocks?: number; thing?: Thing; obj?: THREE.Object3D; parts?: string[] };
 
-/* 📝 NOTES4 (J, 11 Dec 08:01: "the select boxes should make the skin blue instead of this empty yellow box"): blue, and a
-   creature or its part wears it on its own skin (`Glow.tint`) instead of an empty box round it. */
-const GLOW = 0x3d8bff;
-const TINT = "__sandselect_tint";
 const plainName = (n: string) => n.replace(/\.(glb|gltf|blend)$/i, "").replace(/[_\-.]+/g, " ").replace(/\s+/g, " ").trim();
 
 /** The scene objects that are creatures (or the person): each with the name it goes by. */
@@ -79,75 +76,6 @@ export function objectRungs(mesh: THREE.Object3D, body: { root: THREE.Object3D; 
 export function thingRung(t: Thing): Rung {
   const box = new THREE.Box3(new THREE.Vector3(...t.box.min), new THREE.Vector3(...t.box.max));
   return { what: t.what, kind: t.kind, size: sizeWords(t), box, blocks: t.count, thing: t };
-}
-
-/** The glow on what is lit: its blocks (a see-through skin) and its box's edges, drawn over everything. */
-export class Glow {
-  readonly group = new THREE.Group();
-  private skin: THREE.InstancedMesh;
-  private edges: THREE.LineSegments;
-  private tinted: THREE.Object3D[] = [];
-  private tintMat = new THREE.MeshBasicMaterial({ color: GLOW, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  constructor() {
-    this.group.name = "__sandselect";
-    this.skin = new THREE.InstancedMesh(new THREE.BoxGeometry(1.04, 1.04, 1.04), new THREE.MeshBasicMaterial({ color: GLOW, transparent: true, opacity: 0.28, depthWrite: false }), CAP * 2);
-    this.skin.count = 0;
-    this.skin.frustumCulled = false;
-    this.skin.renderOrder = 998;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(new Array(72).fill(0), 3));
-    this.edges = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: GLOW, depthTest: false, transparent: true, opacity: 0.95 }));
-    this.edges.frustumCulled = false;
-    this.edges.renderOrder = 999;
-    this.group.add(this.skin, this.edges);
-    this.group.visible = false;
-  }
-  /** The skin of what is lit, blue: a copy of each of its meshes in the glow's colour, riding on the mesh (and its bones). */
-  private tint(obj: THREE.Object3D | undefined) {
-    for (const t of this.tinted) t.removeFromParent();
-    this.tinted = [];
-    if (!obj) return;
-    const meshes: THREE.Mesh[] = [];
-    obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !(m as unknown as THREE.InstancedMesh).isInstancedMesh && !m.name.startsWith("__") && shown(m) && meshes.length < 400) meshes.push(m); });
-    for (const m of meshes) {
-      const sk = m as THREE.SkinnedMesh;
-      let t: THREE.Mesh;
-      if (sk.isSkinnedMesh) { const k = new THREE.SkinnedMesh(sk.geometry, this.tintMat); k.bind(sk.skeleton, sk.bindMatrix); t = k; }
-      else t = new THREE.Mesh(m.geometry, this.tintMat);
-      t.name = TINT; t.renderOrder = 997; t.frustumCulled = false; t.raycast = () => {};
-      m.add(t);
-      this.tinted.push(t);
-    }
-  }
-  hide() { this.group.visible = false; this.tint(undefined); }
-  show(r: Rung | null) {
-    this.group.visible = !!r;
-    this.tint(r?.obj);
-    /* A creature or its part: its skin is lit, no box round it; a world thing (blocks) keeps its box. */
-    this.edges.visible = !r?.obj;
-    if (!r) return;
-    const m = new THREE.Matrix4();
-    const cells = r.thing?.cells ?? [];
-    this.skin.count = Math.min(cells.length, CAP * 2);
-    for (let i = 0; i < this.skin.count; i++) { const [x, y, z] = cells[i]!; this.skin.setMatrixAt(i, m.makeTranslation(x + 0.5, y + 0.5, z + 0.5)); }
-    this.skin.instanceMatrix.needsUpdate = true;
-    this.box(r.box);
-  }
-  box(b: THREE.Box3) {
-    const { min: a, max: c } = b;
-    const p = (i: number, j: number, k: number) => [i ? c.x : a.x, j ? c.y : a.y, k ? c.z : a.z];
-    const e = [[0, 0, 0, 1, 0, 0], [1, 0, 0, 1, 0, 1], [1, 0, 1, 0, 0, 1], [0, 0, 1, 0, 0, 0], [0, 1, 0, 1, 1, 0], [1, 1, 0, 1, 1, 1], [1, 1, 1, 0, 1, 1], [0, 1, 1, 0, 1, 0], [0, 0, 0, 0, 1, 0], [1, 0, 0, 1, 1, 0], [1, 0, 1, 1, 1, 1], [0, 0, 1, 0, 1, 1]];
-    const pos = this.edges.geometry.attributes.position as THREE.BufferAttribute;
-    e.forEach((s, i) => { pos.setXYZ(i * 2, ...(p(s[0]!, s[1]!, s[2]!) as [number, number, number])); pos.setXYZ(i * 2 + 1, ...(p(s[3]!, s[4]!, s[5]!) as [number, number, number])); });
-    pos.needsUpdate = true;
-  }
-  dispose() {
-    this.tint(undefined);
-    this.tintMat.dispose();
-    this.group.removeFromParent();
-    this.skin.geometry.dispose(); (this.skin.material as THREE.Material).dispose();
-    this.edges.geometry.dispose(); (this.edges.material as THREE.Material).dispose();
-  }
 }
 
 /** The box's outline on the screen (client px): the rectangle round its corners in front of the camera. */
@@ -240,7 +168,8 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       const r = l?.rungs[l.at];
       if (!l || !r || !mk) return false;
       const box = r.obj ? boxOfObj(r.obj) : r.box;
-      glow.hide();
+      glow.group.visible = false;
+      glow.tint(null);
       const made = mk.addPick({ what: r.what, kind: r.kind, box, blocks: r.blocks, parts: r.parts }, outline(st, box));
       setFlash(made ? `Marked ${r.what}` : "Mark up is full (30 marks): send first");
       window.setTimeout(() => setFlash(""), 1600);
@@ -297,7 +226,7 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
     window.addEventListener("pointerup", pup, true);
     (window as unknown as { __sandselect?: unknown }).__sandselect = {
       hover: (x: number, y: number) => { hover(x, y); const l = litRef.current; return l ? l.rungs.map((r) => ({ what: r.what, kind: r.kind, size: r.size, blocks: r.blocks ?? null })) : null; },
-      lit: () => { const l = litRef.current; return l ? { at: l.at, of: l.rungs.length, what: l.rungs[l.at]?.what, glow: glow.group.visible } : null; },
+      lit: () => { const l = litRef.current; return l ? { at: l.at, of: l.rungs.length, what: l.rungs[l.at]?.what, glow: glow.group.visible, blue: glow.blueCount() } : null; },
       step, pick,
     };
     return () => {

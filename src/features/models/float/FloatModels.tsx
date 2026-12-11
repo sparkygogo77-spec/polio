@@ -528,11 +528,11 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     >
       <div ref={host} data-float-canvas="" className="h-full w-full" />
       {/* 🎬 SIMONE (J: "too many views we need to merge"): ONE right-hand pane for every model in view: picker, source, verdict, controls, behaviour. */}
-      {paneOn && rigOn ? <RigPane name={m.name} /> : null}
+      {paneOn && rigOn ? <RigPane name={m.name} /> : null /* 🖼 SANDFRAME: its "Back to the world" gives the World pane back */}
       {paneOn && !rigOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}
       {/* 🗺 MINIMAP (J, 3 Dec): who rules the area, in the sandbox's corner; it also keeps the faint status rims on the models. */}
       {/* 🧰 SANDPANELS: right of the panel icons, and out of the way while a big tool is pulled over the sandbox */}
-      {inSandbox && session && sandbox && !(iconsOn && wideOn) && !sandLauncher ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: iconsOn && paneOn ? 50 : 8 }} side={mapSide(boxSize, paneOn)} /> : null}
+      {inSandbox && session && sandbox && !(iconsOn && wideOn) && !sandLauncher && !rigOn /* 🖼 SANDFRAME: Rig's bone list has that corner */ ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: iconsOn && paneOn ? 50 : 8 }} side={mapSide(boxSize, paneOn)} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the front`} title={`${m.name}: press to bring it to the front (Alt + ← / → turns the ring)`}
@@ -747,7 +747,12 @@ function useFocusStage(on: boolean): { stage: HTMLDivElement | null; strip: HTML
       const pane = document.querySelector<HTMLElement>("[data-studio-scroll]");
       if (pane !== watched) { if (watched) ro.unobserve(watched); watched = pane; if (pane) ro.observe(pane); }
       const r = pane?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
-      const below = parseFloat(getComputedStyle(pane ?? document.documentElement).getPropertyValue("--console-h")) || 0;
+      /* 🖼 SANDFRAME (🧫 SIMTEST bug 12: "a black strip 168 px tall under the sandbox"): the console's height is kept free only
+         while the console is drawn; under the sandbox it is hidden, so the view (and the Mark the Builder strip under it) reach
+         the window's bottom. */
+      const con = document.querySelector<HTMLElement>("[data-control-console]");
+      const drawn = !!con && (con.checkVisibility ? con.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : getComputedStyle(con).visibility !== "hidden");
+      const below = drawn ? parseFloat(getComputedStyle(pane ?? document.documentElement).getPropertyValue("--console-h")) || 0 : 0;
       const h = Math.max(80, Math.round(r.height - below)), res = stripReserve;
       const now = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${h - res},${res}`;
       if (now !== was) {
