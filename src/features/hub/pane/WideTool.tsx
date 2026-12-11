@@ -12,6 +12,7 @@ import { useBarRoom, usePanels } from "./panels";
 import { WIDE_TOOLS } from "./PaneLayout";
 
 const ConstructLab = React.lazy(() => import("@/features/constructlab/ConstructLab"));
+const MobPage = React.lazy(() => import("../mob/MobPage").then((m) => ({ default: m.MobPage })));
 const AnimMapInSandbox = React.lazy(() => import("@/features/animmap/AnimMap").then((m) => ({ default: m.AnimMapInSandbox })));
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
@@ -25,17 +26,17 @@ export function WideTool({ right }: { right: number }) {
   if (!wide) return <span ref={ref} hidden />;
   const tool = WIDE_TOOLS.find((w) => w.id === wide)!;
   return (
-    <div ref={ref} data-sandbox-wide={wide} className="absolute flex flex-col" style={{ left: 50, top: 44, bottom: room, width: `min(${wide === "bull" ? 640 : 600}px, calc(100% - ${50 + right + 180}px))`, minWidth: 300, zIndex: 4, borderRadius: 10, background: "rgba(10,8,26,0.9)", border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif", overflow: "hidden" }}
+    <div ref={ref} data-sandbox-wide={wide} className="absolute flex flex-col" style={{ left: 50, top: 44, bottom: room, width: `min(${wide === "animmap" ? 600 : 640}px, calc(100% - ${50 + right + 180}px))`, minWidth: 300, zIndex: 4, borderRadius: 10, background: "rgba(10,8,26,0.9)", border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif", overflow: "hidden" }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <div className="flex items-center gap-2" style={{ padding: "6px 8px", borderBottom: `1px solid ${EDGE}` }}>
-        {tool.mark}<b style={{ fontSize: 13 }}>{wide === "bull" ? "Rage Bull lab" : "Animation map"}</b>
+        {tool.mark}<b style={{ fontSize: 13 }}>{wide === "mob" ? "Every setting" : wide === "bull" ? "Rage Bull lab" : "Animation map"}</b>
         <span className="truncate" style={{ color: DIM }}>over the sandbox: it keeps running beside</span>
         <button type="button" data-sandbox-wide-close="" aria-label="Shut this tool" title="Shut it (its icon at the top left opens it again)" onClick={() => setWide(null)}
           className="tactile ml-auto grid place-items-center rounded-md" style={{ width: 26, height: 26, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
       </div>
       <div className="min-h-0 flex-1" style={{ overflowY: "auto", overflowX: "hidden", padding: 10 }}>
         <React.Suspense fallback={<span style={{ color: DIM }}>Opening…</span>}>
-          {wide === "bull" ? <ConstructLab id="rage_bull" onBack={() => setWide(null)} compact /> : <AnimMapInSandbox />}
+          {wide === "mob" ? <MobPage /> : wide === "bull" ? <ConstructLab id="rage_bull" onBack={() => setWide(null)} compact /> : <AnimMapInSandbox />}
         </React.Suspense>
       </div>
     </div>

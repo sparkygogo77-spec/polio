@@ -27,6 +27,8 @@ export const SANDBOX_PANELS = [
   ["rig timeline", "[data-rig-timeline]"], // 🖼 SANDFRAME: Rig and New model have their own places too
   ["rig pane", "[data-rig-pane]"],
   ["rig bone list", "[data-rig-bone]"],
+  ["big tool (Every setting, lab, map)", "[data-sandbox-wide]"], // 🐂 SANDLAB
+  ["panel icons", "[data-sandbox-panels]"],
   ["new model words", "[data-modelpipe-form]"], // 🧭 SANDUI (the pop-ups float over on purpose: J, "it should popup over")
 ];
 

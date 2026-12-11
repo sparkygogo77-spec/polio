@@ -55,12 +55,17 @@ async function send(body: NewModelRequest | Record<string, unknown>): Promise<st
   }
 }
 
+/** 🐂 SANDLAB: the size box goes with the prompt as one plain line. */
+export const withBox = (prompt: string, box: { w: number; h: number; d: number } | null): string => (box ? `${prompt}${prompt.trim() ? "\n" : ""}Size: fit it in a box ${box.w} wide × ${box.h} tall × ${box.d} long (blocks), and make its animations for that size.` : prompt);
+
 export function NewModel({ base, onOpenBase, onClose }: { base: string | null; onOpenBase: () => void; onClose: () => void }) {
   const kept = React.useMemo(() => { try { return JSON.parse(localStorage.getItem(DRAFT) ?? "null") as { with?: Companion[]; prompt?: string } | null; } catch { return null; } }, []);
   const [list, setList] = React.useState<Companion[]>(kept?.with ?? []);
   const [prompt, setPrompt] = React.useState(kept?.prompt ?? "");
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  /* 🐂 SANDLAB (J, 10 Dec: "a 3d hollow selection box to size new models so the animations are made for that size on the first go"): the box set in the sandbox's Every-setting page goes with the request. */
+  const [box, setBox] = React.useState<{ w: number; h: number; d: number } | null>(() => { try { const v = JSON.parse(localStorage.getItem("polio.newmodel.sizebox.v1") ?? "null") as { w: number; h: number; d: number } | null; return v && v.w > 0 ? v : null; } catch { return null; } });
   const pp = usePromptPictures(prompt, setPrompt, "newmodel");
   React.useEffect(() => { try { localStorage.setItem(DRAFT, JSON.stringify({ with: list, prompt })); } catch { /* not kept */ } }, [list, prompt]);
   const add = (kind: Companion["kind"]) => setList((l) => [...l, { kind, what: "", blocks: kind === "structure" || kind === "dragon" ? 12 : 3, side: "in front", facing: "toward me", size: 1 }]);
@@ -74,7 +79,7 @@ export function NewModel({ base, onOpenBase, onClose }: { base: string | null; o
       const bad = await send(pp.press({ kind: "note", target: "coordinator", text: `Pictures for my new-model prompt: ${prompt}` }));
       if (bad) { setBusy(false); setSaid(bad); return; }
     }
-    const body = newModelRequest({ ready: !!base, with: list, prompt: pp.count ? answerWithPictures(prompt) : prompt });
+    const body = newModelRequest({ ready: !!base, with: list, prompt: withBox(pp.count ? answerWithPictures(prompt) : prompt, box) });
     (window as unknown as { __newModelLast?: unknown }).__newModelLast = body;
     const r = await send(body);
     setBusy(false);
@@ -111,6 +116,7 @@ export function NewModel({ base, onOpenBase, onClose }: { base: string | null; o
       <textarea data-new-model-prompt="" aria-label="What the new model is" placeholder="What is the new model? (Mark up the base after opening it; this goes with it)" value={prompt} onChange={(e) => setPrompt(e.target.value)} {...pp.field}
         style={{ minHeight: 48, borderRadius: 6, border: "1px solid rgba(255,255,255,.22)", background: "rgba(255,255,255,.05)", color: INK, fontSize: 12.5, padding: 6 }} />
       {pp.row}
+      {box ? <span data-new-model-box={`${box.w}x${box.h}x${box.d}`} className="flex items-center gap-2" style={{ color: DIM, fontSize: 11.5 }}>📦 Sized to the box from the sandbox: {box.w} × {box.h} × {box.d} blocks (wide × tall × long)<button type="button" aria-label="Leave the box out" title="Leave the box out of this request" className="rounded p-0.5 hover:bg-white/10" onClick={() => setBox(null)}><X style={{ width: 12, height: 12 }} /></button></span> : null}
       <div className="flex items-center gap-2">
         <span data-new-model-said="" style={{ flex: 1, color: DIM, fontSize: 11.5 }}>{said}</span>
         <button type="button" data-new-model-send="" disabled={busy} className="tactile inline-flex items-center gap-1 rounded px-2" style={{ height: 24, fontSize: 12, fontWeight: 700, color: "#1a0d02", background: "#ff9238", border: 0 }} onClick={() => void go()}><Send style={{ width: 12, height: 12 }} />Send to the builder</button>
