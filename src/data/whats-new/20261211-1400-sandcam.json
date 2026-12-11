@@ -1,0 +1,22 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T14:00:00Z",
+  "added": [
+    {
+      "words": "The sandbox camera stays in open air: it never goes inside a creature (any of them, not only the first), a block, a tree or under the world, whatever you zoom or drag; a tree between you and the creature brings the camera in front of it, and your zoom comes back once the way is clear",
+      "where": "[data-model-follow=free]",
+      "in": "A creature's sandbox → Free"
+    },
+    {
+      "words": "1st person sees from the creature's own eyes, looking the way its head looks; 3rd back and 3rd front stand far enough off to see a big creature whole. With another creature's panel open, the cameras ride that one",
+      "where": "[data-model-follow=\"1P\"]",
+      "in": "A creature's sandbox → 1st, 3rd back, 3rd front"
+    },
+    {
+      "words": "Fly, Held and Rig start in open air, never inside a block",
+      "where": "[data-model-fly]",
+      "in": "A creature's sandbox → Fly"
+    }
+  ],
+  "removed": []
+}

@@ -1,0 +1,27 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T16:00:00Z",
+  "added": [
+    {
+      "words": "The sandbox's own Questions keeps the questions and the animations apart: questions on the left, every model and animation on the right as one icon button. Press one and it comes into the world you are in and plays; what it is shows only then",
+      "where": "[data-sandq-animations]",
+      "in": "A creature's sandbox → 🪟 → Questions → ⤓ Into the sandbox"
+    },
+    {
+      "words": "Nothing leaves until you tick it: Pick and the 1 to 10 rating are held in the sandbox, and only the check box sends. The box shows when you hover an animation; one you have not ticked glows red on hover",
+      "where": "[data-sandq-tick]",
+      "in": "The sandbox's Questions → hover an animation"
+    },
+    {
+      "words": "A question you started stays until every animation of it is ticked, even when the Builder closes it after one pick; ticked ones move to Finished",
+      "where": "[data-sandq-finished-list]",
+      "in": "The sandbox's Questions"
+    },
+    {
+      "words": "💬 on a question puts its chat's icon in the sandbox prompt as a chip, so your words go to that open question",
+      "where": "[data-sandq-prompt]",
+      "in": "The sandbox's Questions → 💬"
+    }
+  ],
+  "removed": []
+}

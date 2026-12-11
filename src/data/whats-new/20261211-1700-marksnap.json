@@ -1,0 +1,52 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T17:00:00Z",
+  "added": [
+    {
+      "words": "A pasted picture you pick darkens everything around it, and stays that way while Mark up is open, so you can mark it up",
+      "where": "[data-pasteup-dim]",
+      "in": "Mark up on, paste a picture (Ctrl+V)",
+      "open": []
+    },
+    {
+      "words": "Each option in a question keeps its own notes: its Judge row, tags and words open right under that option, and pointing at another option no longer takes them over",
+      "where": "[data-qbox-judge-under]",
+      "in": "A chat pane's question → press an option",
+      "open": []
+    },
+    {
+      "words": "A model mark carries its own controls in the scene: drag ↔x, ↔y or ↔z to stretch the marked part (double-click puts it back), and the colour well proposes its colour",
+      "where": "[data-mark-on-model]",
+      "in": "Sandbox → Mark models → draw a mark",
+      "open": []
+    },
+    {
+      "words": "Mark up's Move can pick the menus over the sandbox (its foot bar and buttons) to move or remove them, like any other part",
+      "where": "[data-model-board-foot]",
+      "in": "Sandbox → Mark the Builder → ✥ Move",
+      "open": []
+    },
+    {
+      "words": "Picking the coordinator panel with the crosshair floats the live panel there, not a copy of its parts",
+      "where": "[data-float-panel]",
+      "in": "Crosshair → point at the C-Panel → take it",
+      "open": []
+    },
+    {
+      "words": "Every kit on the Kits page has Give it to: pick a chat at work and your coordinator hands it that kit",
+      "where": "[data-kit-give]",
+      "in": "Skill tree → Kits page",
+      "open": []
+    }
+  ],
+  "removed": [
+    {
+      "words": "The paste bar staying on screen for good after Send this look (its line now goes after 8 s)",
+      "gone": true
+    },
+    {
+      "words": "The floating coordinator panel opening a question's view in the workspace when you only point at it (a press still opens it)",
+      "gone": true
+    }
+  ]
+}

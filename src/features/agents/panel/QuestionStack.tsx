@@ -224,6 +224,16 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
                 <span aria-hidden style={{ color: look.caret, fontWeight: 900 }}>›</span><span className="truncate">Judge {x.key.toUpperCase()} or say something about it…</span>
               </button>
             ) : null}
+            {/* ✏️ MARKSNAP (J, 8 Dec 02:16: "i have C selected here and once i stop hovering D becomes the one it wants me to make
+                a note for … make it within its box instead of all sharing the same"): an option's Judge row, its tags and its
+                words sit right under that option, never in one row at the box's foot that follows the pointer. */}
+            {at === x.key && (!x.take || talk === x.key) ? (
+              <li data-qbox-judge={x.key} data-qbox-judge-under={x.key} className="flex flex-wrap items-center gap-1" style={{ fontSize: 11, color: SOFT, margin: "0 6px 2px 30px", padding: "4px 6px", borderRadius: 6, borderLeft: `2px solid ${look.caret}`, background: "rgba(255,255,255,.04)" }} onClick={(e) => e.stopPropagation()}>
+                <span>Judge <b style={{ color: "#fff" }}>{x.key.toUpperCase()}</b>:</span>
+                <button type="button" data-qbox-tags-shut="" aria-label="Put these tags away" title="Put these tags away" onClick={() => closeTags()} style={{ marginLeft: "auto", order: 99, border: 0, background: "transparent", color: SOFT, cursor: "pointer", fontSize: 12, padding: "0 4px" }}>×</button>
+                <VerdictButtons question={b.id} option={x.key} answer={false} size="tiny" subject={`${b.title} ${x.label}`} />
+              </li>
+            ) : null}
             </React.Fragment>
           );
         })}
@@ -244,13 +254,6 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
             <div style={{ fontSize: 10.5, color: SOFT, marginTop: 8 }}>{picks.includes(x.key) ? "Picked. Press it again to un-pick." : "Press it to pick it (several OK), then send."}</div>
           </div>, document.body);
       })() : null}
-      {at && (!b.options.find((o) => o.key === at)?.take || talk === at) ? (
-        <div data-qbox-judge={at} className="flex flex-wrap items-center gap-1" style={{ fontSize: 11, color: SOFT }} onClick={(e) => e.stopPropagation()}>
-          <span>Judge <b style={{ color: "#fff" }}>{at.toUpperCase()}</b>:</span>
-          <button type="button" data-qbox-tags-shut="" aria-label="Put these tags away" title="Put these tags away" onClick={() => closeTags()} style={{ marginLeft: "auto", order: 99, border: 0, background: "transparent", color: SOFT, cursor: "pointer", fontSize: 12, padding: "0 4px" }}>×</button>
-          <VerdictButtons question={b.id} option={at} answer={false} size="tiny" subject={`${b.title} ${b.options.find((x) => x.key === at)?.label ?? ""}`} />
-        </div>
-      ) : null}
       {extra ? <button type="button" data-qbox-more={extra} aria-expanded={more} onClick={() => setMore((m) => !m)} style={{ ...btn(false), alignSelf: "flex-start" }}>{more ? "Fewer" : `More (${extra})`}</button> : null}
       <form data-qbox-controls="" className="flex min-w-0 items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (own.trim()) { const w = own.trim(); void send(async () => (await onChoose(w)) || (await sendPicturesAfter(pp, b.chat, `Pictures with J's answer to "${b.title}": ${w}`)), "Answered in your words."); } else if (picks.length) void send(() => onChoose(answer), `Sent ${answer}.`); }}>
         <span data-qbox-terminal="" className="flex min-w-0 flex-1 items-center gap-1 rounded-md" onClick={() => { if (!own) setWide((w) => !w); }}

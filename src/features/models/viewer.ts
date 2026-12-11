@@ -51,6 +51,7 @@ import * as guests from "./stage/guests";
 import * as fights from "./stage/fights";
 import * as senses from "./stage/senses";
 import * as gaze from "./stage/gaze";
+import * as camclear from "./stage/camclear";
 import { comfortAmount } from "@/features/playtest/feel/comfort";
 export { type ViewName, type Look, type CameraInfo, type FollowCode, FOLLOWS, type TakeTime, takeTimeOf, EYE, type CarriedView, FIRST_FOV, THIRD, followOfName, fpsOfTimes, partName, fitBox } from "./stage/common";
 
@@ -806,6 +807,13 @@ export class ModelStage {
   ride(...a: Parameters<typeof flycam.ride>) { return flycam.ride.call(this, ...a); }
   aimShots(...a: Parameters<typeof flycam.aimShots>) { return flycam.aimShots.call(this, ...a); }
   rideNow(...a: Parameters<typeof flycam.rideNow>) { return flycam.rideNow.call(this, ...a); }
+  /* 🎥 SANDCAM: the sandbox camera out of bodies and blocks, the game cameras on the creature followed. */
+  clearCamera(...a: Parameters<typeof camclear.clearCamera>) { return camclear.clearCamera.call(this, ...a); }
+  solidAt(...a: Parameters<typeof camclear.solidAt>) { return camclear.solidAt.call(this, ...a); }
+  inBody(...a: Parameters<typeof camclear.inBody>) { return camclear.inBody.call(this, ...a); }
+  cameraCheck(...a: Parameters<typeof camclear.cameraCheck>) { return camclear.cameraCheck.call(this, ...a); }
+  rideCreature(...a: Parameters<typeof camclear.rideCreature>) { return camclear.rideCreature.call(this, ...a); }
+  followRoot(...a: Parameters<typeof camclear.followRoot>) { return camclear.followRoot.call(this, ...a); }
   leaveFollow(...a: Parameters<typeof flycam.leaveFollow>) { return flycam.leaveFollow.call(this, ...a); }
   seek(...a: Parameters<typeof life.seek>) { return life.seek.call(this, ...a); }
 
