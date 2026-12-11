@@ -1,0 +1,27 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T23:30:00Z",
+  "added": [
+    {
+      "words": "A mob walks its moves: pick a mob and it plays every move it has, once, end to end, each one starting where the last left it, with the file's own travel (nothing steered, no speed guessed), so a sliding foot or a jump between two moves shows. A gate stands where each move begins",
+      "where": "[data-anim-course]",
+      "in": "Home → Lantern Ring mod → Animations → Mobs → a mob with a model"
+    },
+    {
+      "words": "A time line under it: one stretch a move in its kind's colour, a slider, back a move, back a frame, play, on a frame, on a move, ¼× to 2×. The same second is always the same frame, so you can pause and back up. Every move is also a small key by its words: no icon for each one",
+      "where": "[data-course-line]",
+      "in": "Animations → a mob → under the picture"
+    },
+    {
+      "words": "Note this frame: freezes the course and opens Mark up. The slider and the keys still work under Mark up, and your mark is told the mob, the move, its clip and the second",
+      "where": "[data-course-mark]",
+      "in": "Animations → a mob → the keys under the picture"
+    },
+    {
+      "words": "Home ground: the same mob living a day where it would be in the game (a cave, the sea, a river bank, snow, jungle, plains, a coast), a new place at every Helper restart. A cave asks you the mob's size in the game first, is dug to fit it, and a spider's has silk hammocks slung wall to wall. Needs Update Polio Helper once for the restart part",
+      "where": "[data-course-pick=home]",
+      "in": "Animations → a mob → Home ground"
+    }
+  ],
+  "removed": []
+}
