@@ -377,7 +377,7 @@ function Window({ w, box, right, wrap, look, say }: { w: Win; box: { w: number; 
   if (!f || !f.render) return null;
   const fit = box.w ? fitWindow(w, box) : w;
   const sandbox = w.owner === "sandbox";
-  /* drag by the head */
+  /* drag by the head (the window hears the pointer first, in capture: the sandbox's view stops pointer-up bubbling) */
   const drag = (e: React.PointerEvent, kind: "move" | "size") => {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
@@ -387,9 +387,9 @@ function Window({ w, box, right, wrap, look, say }: { w: Win; box: { w: number; 
       const dx = ev.clientX - sx, dy = ev.clientY - sy;
       ui().move(w.id, kind === "move" ? fitWindow({ ...start, x: start.x + dx, y: start.y + dy }, box) : fitWindow({ ...start, w: start.w + dx, h: start.h + dy }, box));
     };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    const up = () => { window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
   };
   /* ⤓ the grip: dragged into the world (anywhere outside this window, over the sandbox's view), it becomes the sandbox's own */
   const dropIn = (e: React.PointerEvent) => {
@@ -407,7 +407,7 @@ function Window({ w, box, right, wrap, look, say }: { w: Win; box: { w: number; 
     };
     const move = (ev: PointerEvent) => { const r = el.getBoundingClientRect(); setGhost({ x: ev.clientX - r.left, y: ev.clientY - r.top, over: overWorld(ev.clientX, ev.clientY) }); };
     const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true);
       setGhost(null);
       const moved = Math.hypot(ev.clientX - sx, ev.clientY - sy) > 6;
       if (!moved || overWorld(ev.clientX, ev.clientY)) {
@@ -415,8 +415,8 @@ function Window({ w, box, right, wrap, look, say }: { w: Win; box: { w: number; 
         say(f.ownVersion ? `${f.emoji} ${f.name} is the sandbox's own now (the Builder keeps its own)` : `${f.emoji} ${f.name} is a sandbox interface now`);
       }
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
   };
   return (
     <>
@@ -432,7 +432,7 @@ function Window({ w, box, right, wrap, look, say }: { w: Win; box: { w: number; 
           </span>
           {sandbox
             ? (f.ownVersion ? <button type="button" data-sandui-builders={w.id} onPointerDown={(e) => e.stopPropagation()} onClick={() => ui().open(w.id, "builder")} title="Show the Builder's own instead (this one stays the sandbox's)" className="tactile shrink-0 rounded-md px-2" style={headBtn}>Builder's</button> : null)
-            : <button type="button" data-sandui-drop-in={w.id} onPointerDown={dropIn} title="Drag this into the world (or press it): it becomes the sandbox's own interface" className="tactile shrink-0 rounded-md px-2" style={{ ...headBtn, cursor: "grab", color: "#04121c", background: "#7fe8ff", border: 0, fontWeight: 800 }}>⤓ Into the sandbox</button>}
+            : <button type="button" data-sandui-drop-in={w.id} onPointerDown={dropIn} onClick={() => { if (!useSandUi.getState().own.includes(w.id)) { ui().makeOwn(w.id); say(`${f.emoji} ${f.name} is the sandbox's own now`); } }} title="Drag this into the world (or press it): it becomes the sandbox's own interface" className="tactile shrink-0 rounded-md px-2" style={{ ...headBtn, cursor: "grab", color: "#04121c", background: "#7fe8ff", border: 0, fontWeight: 800 }}>⤓ Into the sandbox</button>}
           <button type="button" data-sandui-window-close={w.id} aria-label={`Shut ${f.name}`} title="Shut it (right-click the world › Open an interface brings it back)" onPointerDown={(e) => e.stopPropagation()} onClick={() => ui().close(w.id)} className="tactile grid shrink-0 place-items-center rounded-md" style={{ width: 26, height: 26, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
         </header>
         <div data-sandui-window-body="" className="relative min-h-0 flex-1" style={{ overflow: "auto", padding: f.id === "mob" ? 0 : 10 }}>
@@ -557,11 +557,11 @@ function PlacedButton({ b, box, say, menu, setMenu }: { b: Placed; box: { w: num
       ui().moveButton(b.id, x0 + dx / box.w, y0 + dy / box.h);
     };
     const up = () => {
-      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true);
       if (!moved && f) openIface(f, box);
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
   };
   return (
     <>
