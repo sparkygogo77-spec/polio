@@ -1,0 +1,37 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T13:00:00Z",
+  "added": [
+    {
+      "words": "Right-click in the sandbox opens a menu about the thing under the pointer (a block, a tree, a lake, a creature, its part), named at its top; − and + (or the wheel) make it the smaller or bigger thing it is part of. Select, Recolour and Mention in the prompt; on a creature also Look, Its panel, Cloak and Take it out; on the ground Send the selected one here",
+      "where": "[data-sandui-menu]",
+      "in": "A creature's sandbox → right-click the world"
+    },
+    {
+      "words": "Pick something to mention…: the pointer lights what it is on and a click puts it in the sandbox prompt as a chip (what it is, where, and the view you saw it from); the chips go with the words when you send",
+      "where": "[data-sandbox-mention]",
+      "in": "A creature's sandbox → right-click → Pick something to mention"
+    },
+    {
+      "words": "Builder pages pop up over the sandbox instead of taking the screen: New mob and Questions from the 🪟 icon, each saying where it lives in the Builder and in the sandbox; drag one into the world by its ⤓ grip and it becomes the sandbox's own. The sandbox's Questions is its own: each take comes into the world you are in",
+      "where": "[data-sandui-window]",
+      "in": "A creature's sandbox → 🪟 under the panel icons"
+    },
+    {
+      "words": "Open in the sandbox on the New mob page and on a picture round: it opens there as a pop-up, the world running under it",
+      "where": "[data-open-in-sandbox-go]",
+      "in": "New mob; C-Panel → a picture round"
+    },
+    {
+      "words": "Place a button: choose what it opens, its icon and colour, drag it where you want it in the sandbox; it stays, and the coordinator is told to make it for good",
+      "where": "[data-sandui-placed]",
+      "in": "A creature's sandbox → 🪟 → Place a button, or right-click → Place a button here"
+    },
+    {
+      "words": "Every model that joins the sandbox is built from its feet up, as if it teleported in; a model a chat makes while the sandbox is open comes in by itself (switch it off under 🪟). Cloak makes a creature invisible from the feet up and Come back brings it back",
+      "where": "[data-sandui-newin]",
+      "in": "A creature's sandbox"
+    }
+  ],
+  "removed": []
+}

@@ -59,6 +59,7 @@ import { EmojiDrop } from "./coordpanel/EmojiDrop";
 import { LanesBoard } from "./LanesBoard";
 import { ExtColumns, ExtDock } from "../ext/ExtSlot";
 import { paneShown, useRingView } from "./ringView";
+import { OpenInSandbox } from "@/features/hub/sandui/OpenInSandbox";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, type OnAnswer } from "./RoundSwap";
 import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
@@ -1218,6 +1219,8 @@ function Slides({ slides, at, base, onStep, onBack, onChoose, onAnswer, onDelete
         {/* 🪐 SKY round 2, item 9: one press grows the stage over nearly the whole nebula, the coordinator too; the same press shrinks it. */}
         {expand ? <button type="button" data-manager-slides-expand={expand.on ? "on" : "off"} aria-pressed={expand.on} style={small} title={expand.on ? "Back to the board's place" : "Over the whole nebula"} onClick={expand.toggle}>{expand.on ? "⤡ Smaller" : "⤢ Expand"}</button> : null}
         <SwapButton slide={s} base={base} onChoose={onChoose} onAnswer={onAnswer} style={small} />
+        {/* 🧭 SANDUI (J, 11 Dec): this question interface, popped up in the sandbox (where it is the sandbox's own once dropped in) */}
+        <OpenInSandbox id="questions" compact onOpened={onBack} />
         <span className="flex-1" />
         <DeleteButton id={s.id} what={s.kind === "round" ? "picture round" : "question"} onDelete={onDelete} />
         <span data-manager-slide-count="" style={{ fontSize: 12, color: SOFT }}>{s.who} · picture round {at + 1} of {slides.length}</span>
