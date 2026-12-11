@@ -80,8 +80,9 @@ const RID = "sandq-test-round";
 let dropRound = false;
 const ROUND = { id: RID, lane: "sandq", title: "SANDQ test: two croc animations", pick: "", chosen: "", sets: [], at: new Date().toISOString(),
   options: [{ key: "a", label: "croc r2", glb: `${LIVE}croc_r2_t1.glb`, model: "croc_r2_t1" }, { key: "b", label: "croc r3", glb: `${LIVE}croc_r3_t1.glb`, model: "croc_r3_t1" }] };
+const seen = { api: 0, helper: 0 };
 const withRound = (rounds) => [...(dropRound ? [] : [ROUND]), ...(rounds ?? []).filter((x) => x.id !== RID)];
-await page.route(/\/api\/lanes(\?.*)?$/, async (route) => { try { const r = await route.fetch(); const j = await r.json(); if (j?.feed) j.feed.rounds = withRound(j.feed.rounds); await route.fulfill({ response: r, json: j }); } catch { await route.continue(); } });
+await page.route(/\/api\/lanes(\?.*)?$/, async (route) => { try { const r = await route.fetch(); const j = await r.json(); seen.api++; if (j?.feed) j.feed.iterations = withRound(j.feed.iterations); await route.fulfill({ response: r, json: j }); } catch { await route.continue(); } });
 await page.route(`${HELPER}/**`, async (route) => {
   const req = route.request(), url = new URL(req.url());
   const cors = { "access-control-allow-origin": "*", "content-type": "application/json" };
@@ -90,7 +91,7 @@ await page.route(`${HELPER}/**`, async (route) => {
   try {
     const r = await fetch(req.url(), { method: req.method(), headers: { Origin: "https://polio-two.vercel.app" } });
     let body = Buffer.from(await r.arrayBuffer());
-    if (url.pathname === "/lanes" && r.ok) { const j = JSON.parse(body.toString()); j.feed.rounds = withRound(j.feed.rounds); body = Buffer.from(JSON.stringify(j)); }
+    if (url.pathname === "/lanes" && r.ok) { seen.helper++; const j = JSON.parse(body.toString()); j.feed.iterations = withRound(j.feed.iterations); body = Buffer.from(JSON.stringify(j)); }
     await route.fulfill({ status: r.status, headers: { ...cors, "content-type": r.headers.get("content-type") ?? "application/octet-stream" }, body });
   } catch { await route.abort(); }
 });
@@ -114,7 +115,8 @@ try {
   await page.waitForSelector(`${W} [data-sandui-drop-in="questions"]`, { timeout: 60_000 });
   await press('[data-sandui-drop-in="questions"]');
   await page.waitForSelector(`${W} [data-sandui-question="${RID}"]`, { timeout: 120_000 }).catch(() => {});
-  const lay = await page.evaluate(([w, rid]) => { const el = document.querySelector(w); if (!el) return null; const q = el.querySelector(`[data-sandui-question="${rid}"]`); const anim = el.querySelector("[data-sandq-animations]"); return { owner: el.getAttribute("data-owner"), q: !!q, takesInQ: q ? q.querySelectorAll("[data-sandq-take]").length : -1, inAnim: anim ? anim.querySelectorAll(`[data-sandq-take^="${rid}:"]`).length : 0, imgs: el.querySelectorAll("img").length, apart: !!el.querySelector("[data-sandq-questions]") && !el.querySelector("[data-sandq-questions] [data-sandq-animations]") }; }, [W, RID]);
+  const lay = await page.evaluate(([w, rid]) => { const el = document.querySelector(w); if (!el) return null; const q = el.querySelector(`[data-sandui-question="${rid}"]`); const anim = el.querySelector("[data-sandq-animations]"); return { owner: el.getAttribute("data-owner"), q: !!q, takesInQ: q ? q.querySelectorAll("[data-sandq-take]").length : -1, inAnim: anim ? anim.querySelectorAll(`[data-sandq-take^="${rid}:"]`).length : 0, imgs: el.querySelectorAll("img").length, apart: !!el.querySelector("[data-sandq-questions]") && !el.querySelector("[data-sandq-questions] [data-sandq-animations]"), ids: [...el.querySelectorAll("[data-sandui-question]")].map((x) => x.getAttribute("data-sandui-question")).slice(0, 8), text: el.textContent.slice(0, 300) }; }, [W, RID]);
+  if (!lay?.q) console.log("feed seen by the test:", JSON.stringify(seen));
   check("4. the sandbox's own Questions: questions on one side, every animation on the other as one icon button, no pictures",
     lay?.owner === "sandbox" && lay.q && lay.takesInQ === 0 && lay.inAnim === 2 && lay.imgs === 0 && lay.apart, JSON.stringify(lay));
   await shot("1-questions");
@@ -136,7 +138,7 @@ try {
   await page.waitForTimeout(300);
   const held = await page.evaluate((t) => document.querySelector(t)?.parentElement?.getAttribute("data-sandq-held"), TA);
   const g1 = await page.evaluate(() => window.__sandui.guests().length);
-  check("6. pressing an animation brings it in with its info; Pick is held, nothing sent", g1 === g0 + 1 && held === "pick" && presses.length === p0, `guests ${g0}→${g1} held ${held} presses ${presses.length - p0}`);
+  check("6. pressing an animation brings it in with its info; Pick is held, nothing sent", g1 === g0 + 1 && held === "pick" && presses.length === p0, `guests ${g0}→${g1} held ${held} presses ${presses.length - p0} said ${await page.locator("[data-sandq-said]").textContent().catch(() => "")} store ${await page.evaluate((i) => JSON.stringify(window.__floatModels.sandboxState(i)), id)}`);
 
   await press(`[data-sandq-prompt="${RID}"]`);
   await page.waitForSelector("[data-sandbox-mention]", { timeout: 30_000 }).catch(() => {});
@@ -153,9 +155,9 @@ try {
 
   dropRound = true;
   await page.evaluate(() => window.__lanes?.read?.()).catch(() => {});
-  await page.waitForTimeout(12_000);
+  await page.waitForFunction(([w, rid]) => document.querySelector(`${w} [data-sandui-question="${rid}"]`)?.hasAttribute("data-sandq-back"), [W, RID], { timeout: 60_000, polling: 1000 }).catch(() => {});
   const back = await page.evaluate(([w, rid]) => { const q = document.querySelector(`${w} [data-sandui-question="${rid}"]`); return q ? q.hasAttribute("data-sandq-back") : null; }, [W, RID]);
-  check("9. the feed drops the round after that one pick: the question comes back, marked so", back === true, String(back));
+  check("9. the feed drops the round after that one pick: the question comes back, marked so", back === true, `${back} feed reads ${JSON.stringify(seen)}`);
 
   const p1 = presses.length;
   await page.hover(TB).catch(() => {});
