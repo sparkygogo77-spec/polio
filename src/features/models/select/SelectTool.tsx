@@ -21,7 +21,7 @@ import { CAP, cellsOf, ladder, march, sizeWords, type Cells, type Thing } from "
 export type SelectMode = "select" | "draw";
 
 /** One rung of what the pointer could select: a world thing (blocks) or a scene object (a creature or a part of it). */
-type Rung = { what: string; kind: string; size: string; box: THREE.Box3; blocks?: number; thing?: Thing; obj?: THREE.Object3D; parts?: string[] };
+export type Rung = { what: string; kind: string; size: string; box: THREE.Box3; blocks?: number; thing?: Thing; obj?: THREE.Object3D; parts?: string[] };
 
 /* 📝 NOTES4 (J, 11 Dec 08:01: "the select boxes should make the skin blue instead of this empty yellow box"): blue, and a
    creature or its part wears it on its own skin (`Glow.tint`) instead of an empty box round it. */
@@ -30,7 +30,7 @@ const TINT = "__sandselect_tint";
 const plainName = (n: string) => n.replace(/\.(glb|gltf|blend)$/i, "").replace(/[_\-.]+/g, " ").replace(/\s+/g, " ").trim();
 
 /** The scene objects that are creatures (or the person): each with the name it goes by. */
-function bodies(st: ModelStage, model: string): { root: THREE.Object3D; name: string }[] {
+export function bodies(st: ModelStage, model: string): { root: THREE.Object3D; name: string }[] {
   const out: { root: THREE.Object3D; name: string }[] = [];
   if (st.root) out.push({ root: st.root, name: plainName(model) || "model" });
   for (const g of st.guests ?? []) out.push({ root: g.root, name: plainName(g.name) || "creature" });
@@ -40,16 +40,16 @@ function bodies(st: ModelStage, model: string): { root: THREE.Object3D; name: st
   return out;
 }
 
-const shown = (o: THREE.Object3D | null) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+export const shown = (o: THREE.Object3D | null) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
 
-function boxOfObj(o: THREE.Object3D): THREE.Box3 {
+export function boxOfObj(o: THREE.Object3D): THREE.Box3 {
   let verts = 0;
   o.traverse((x) => { const g = (x as THREE.Mesh).geometry; if (g?.attributes?.position) verts += g.attributes.position.count; });
   return new THREE.Box3().setFromObject(o, verts < 30000);
 }
 
 /** The rungs for a mesh the pointer met: the part, the bigger parts it sits in, the whole creature. */
-function objectRungs(mesh: THREE.Object3D, body: { root: THREE.Object3D; name: string }): Rung[] {
+export function objectRungs(mesh: THREE.Object3D, body: { root: THREE.Object3D; name: string }): Rung[] {
   const out: Rung[] = [];
   let last = 0;
   const chain: THREE.Object3D[] = [];
@@ -76,13 +76,13 @@ function objectRungs(mesh: THREE.Object3D, body: { root: THREE.Object3D; name: s
   return out;
 }
 
-function thingRung(t: Thing): Rung {
+export function thingRung(t: Thing): Rung {
   const box = new THREE.Box3(new THREE.Vector3(...t.box.min), new THREE.Vector3(...t.box.max));
   return { what: t.what, kind: t.kind, size: sizeWords(t), box, blocks: t.count, thing: t };
 }
 
 /** The glow on what is lit: its blocks (a see-through skin) and its box's edges, drawn over everything. */
-class Glow {
+export class Glow {
   readonly group = new THREE.Group();
   private skin: THREE.InstancedMesh;
   private edges: THREE.LineSegments;
@@ -151,7 +151,7 @@ class Glow {
 }
 
 /** The box's outline on the screen (client px): the rectangle round its corners in front of the camera. */
-function outline(st: ModelStage, b: THREE.Box3): [number, number][] {
+export function outline(st: ModelStage, b: THREE.Box3): [number, number][] {
   const xs: number[] = [], ys: number[] = [];
   for (let i = 0; i < 8; i++) {
     const s = st.toScreen(new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z));

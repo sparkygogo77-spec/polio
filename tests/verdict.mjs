@@ -49,7 +49,7 @@ check("the note an older Helper gets says it in words", V.verdictNote("b", "agai
 check("the answer a Pick writes: the key, then the words", V.pickAnswer("b", "") === "b" && V.pickAnswer("b", " warmer ") === "b: warmer");
 check("tags: one seeded, \"life stages\", meaning the four stages", V.tagsOrSeed(null).length === 1 && V.tagsOrSeed(null)[0].name === "life stages" && /baby, young, adolescent and adult/.test(V.tagsOrSeed(null)[0].means) && V.tagsOrSeed([]).length === 0);
 const T = V.addTag(V.tagsOrSeed(null), V.cleanTag("  four   legs ", "walks on four legs"));
-check("a new tag goes first, one of the same name replaces it, an empty one is refused", T.map((t) => t.name).join() === "four legs,life stages" && V.addTag(T, { name: "Four Legs", means: "x" })[0].means === "x" && V.addTag(T, { name: "Four Legs", means: "x" }).length === 2 && V.cleanTag("x", " ") === null);
+check("a new tag goes first, one of the same name replaces it, an empty one is refused", T.map((t) => t.name).join() === "four legs,life stages" && V.addTag(T, { name: "Four Legs", means: "x" })[0].means === "x" && V.addTag(T, { name: "Four Legs", means: "x" }).length === 2 && V.cleanTag(" ", "x") === null);
 check("ticked tags ride on the press and in the older Helper's note", JSON.stringify(V.verdictPress("q", "a", "again", "", [T[0]]).tags) === JSON.stringify([{ name: "four legs", means: "walks on four legs" }]) && /Tags \(do these\): four legs = walks on four legs/.test(V.verdictNote("a", "again", "", [T[0]])));
 check("three buttons, in this order, no other scale", V.LEVELS.join() === "pick,bad,again" && V.LEVELS.map((l) => V.LEVEL_WORDS[l]).join() === "Pick,Bad attempt,Try again");
 

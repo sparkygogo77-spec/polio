@@ -188,7 +188,7 @@ if (BASE && h) {
       const made = await until(async () => (await panel.locator("[data-nano-run='done']").count()) > before && (await panel.locator("[data-nano-run='done']").first().locator("img").count()) > 0, 30_000);
       check("B Make: the result shows with its picture, newest first", !!made && /kraken on magma floor/.test(await panel.locator("[data-nano-run]").first().innerText()));
       await panel.locator("[data-nano-edit]").first().click();
-      check("B Edit this: the picture goes in the tray and Keep going is picked", (await panel.locator("[data-nano-tray='1']").count()) === 1 && (await panel.locator("[data-nano-fresh='0']").getAttribute("aria-checked")) === "true");
+      check("B Edit this: the picture goes in the tray and the same chat is picked", (await panel.locator("[data-nano-tray='1']").count()) === 1 && (await panel.locator("[data-nano-chat]").getAttribute("data-nano-chat")) !== "new");
       check("B the background switch is there and on, and the state says so", (await panel.locator("[data-nano-background]").isChecked()) && (await page.locator("[data-nano-state='ready · in the background']").count()) === 1);
       const box = await panel.boundingBox();
       check("B the panel sits inside the window", !!box && box.x >= 0 && box.x + box.width <= 1500 && box.width > 300, JSON.stringify(box));

@@ -12,6 +12,7 @@ import { savedSize } from "@/features/creatures/sizes";
 import { separate, spots, type Body } from "@/features/creatures/herd";
 import { ModelStage } from "../viewer";
 import { preyFieldOf } from "@/features/creatures/prey";
+import { beamIn } from "@/features/hub/sandui/beam";
 
 
 /**
@@ -94,6 +95,8 @@ export async function applyGuests(this: ModelStage, list: { id: string; name: st
       this.camera.position.copy(t).addScaledVector(dir, Math.max(need, this.camera.position.distanceTo(t)));
     }
   }
+  /* 🧭 SANDUI (J, 11 Dec: "generated from its feet up like it teleported in"): each one that joins is built from its feet up, where it stands. */
+  for (const g of added) beamIn(this, g.root);
   this.sun.stale = true;
   this.dirty = true;
   return errors;
