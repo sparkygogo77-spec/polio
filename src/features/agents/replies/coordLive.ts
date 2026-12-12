@@ -77,9 +77,11 @@ export const alreadySaid = (said: string, messages: readonly string[]) => !!said
 
 /* ------------------------------------------------------------ where a sent note is */
 
-export interface NoteRead { at: string; readAt?: string; took: string[] }
+/** 📝 NOTEANSWER: what a chat made of the note (`helper/feeds/notesRead.ts`); `said` from its last words, `working` still at it. */
+export interface NoteLed { code: string; words: string; state: "live" | "built" | "doc" | "said" | "working"; at?: string; doc?: string; pr?: number }
+export interface NoteRead { at: string; readAt?: string; took: string[]; led?: NoteLed[] }
 export type NoteStage = "sent" | "read" | "taken";
-export interface NoteWhere { stage: NoteStage; readAt: string; took: string[] }
+export interface NoteWhere { stage: NoteStage; readAt: string; took: string[]; led?: NoteLed[]; /** The Helper follows its press. */ known?: true }
 
 /**
  * The press a note went as: the Helper stamps it just before the browser keeps the note (a send with pictures may take
@@ -90,8 +92,28 @@ export function noteWhere(at: string, notes: readonly NoteRead[] | undefined): N
   let hit: NoteRead | null = null;
   for (const n of notes ?? []) { const p = Date.parse(n.at); if (p >= t - 25_000 && p <= t + 250 && (!hit || p > Date.parse(hit.at))) hit = n; }
   if (!hit) return { stage: "sent", readAt: "", took: [] };
-  return { stage: hit.took.length ? "taken" : hit.readAt ? "read" : "sent", readAt: hit.readAt ?? "", took: hit.took };
+  return { stage: hit.took.length ? "taken" : hit.readAt ? "read" : "sent", readAt: hit.readAt ?? "", took: hit.took, known: true, ...(hit.led?.length ? { led: hit.led } : {}) };
 }
+type LedChat = { code?: string; state?: string; report?: string; last?: string; messages?: readonly { text?: string }[] };
+const bareCode = (s: string | undefined) => (s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const youGet = (t: string | undefined) => /You get\b[*\s:·-]*([\s\S]+?)(?=\n|\*{0,2}Look at\b|$)/i.exec(t ?? "")?.[1]?.replace(/[*`#]+/g, "").replace(/\s+/g, " ").trim().slice(0, 300) ?? "";
+/**
+ * One line per chat that took the note: the Helper's closing line, else the chat's own "You get" in the feed (an older
+ * Helper sends none), else what was kept before, else that it is still at it and its newest words.
+ */
+export function ledOf(w: NoteWhere, chats: readonly LedChat[], kept: readonly NoteLed[] = []): NoteLed[] {
+  const codes = [...new Set([...w.took, ...kept.map((k) => k.code)])];
+  return codes.map((code): NoteLed => {
+    const have = w.led?.find((l) => bareCode(l.code) === bareCode(code));
+    if (have) return have;
+    const c = chats.find((x) => bareCode(x.code) === bareCode(code));
+    const said = youGet(c?.report) || [...(c?.messages ?? [])].reverse().map((m) => youGet(m.text)).find(Boolean) || "";
+    if (said) return { code, words: said, state: "said" };
+    const was = kept.find((k) => bareCode(k.code) === bareCode(code));
+    return was ?? { code, words: (c?.last ?? "").replace(/\s+/g, " ").trim().slice(0, 200), state: "working" };
+  });
+}
+export const LED_WORD: Record<NoteLed["state"], string> = { live: "live", built: "built, waiting to go live", doc: "written", said: "finished", working: "working on it" };
 /**
  * Whether a sent note still waits for the coordinator (a piece of the note mass): its press is neither read nor taken. A
  * note with no press in the feed waits only for the moment it takes the feed to bring it.

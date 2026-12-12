@@ -8,12 +8,16 @@
  * - taken: a lane's brief (handovers/open/<lane>-brief.md) quotes the note by its time, or the row names its lane
  *   (`routedTo`). The briefs are read, never written.
  *
- * Only times and chats' code words leave the PC, never the words of a note. Both files are read again only when changed.
+ * Only times, chats' code words and the chats' own "You get" lines (no paths) leave the PC, never the words of a note. Both files are read again only when changed.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-export interface NoteRead { at: string; readAt?: string; took: string[] }
+/** 📝 NOTEANSWER (J, 12 Dec: "hook in a finalizing line or two from the chat that the note was delegated to … so i can see what
+ *  my note led to"): what a chat that took the note made, in its own "You get" line: `live` once merged, `built` while the
+ *  merge waits, `doc` when it left a written page and no code. */
+export interface NoteLed { code: string; words: string; state: "live" | "built" | "doc"; at?: string; doc?: string; pr?: number }
+export interface NoteRead { at: string; readAt?: string; took: string[]; led?: NoteLed[] }
 
 /** How long a sent note is followed. */
 export const NOTES_KEEP_MS = 3 * 24 * 3600_000;
@@ -36,6 +40,70 @@ export function notesOf(rows: readonly unknown[], briefs: ReadonlyMap<string, Re
     out.push({ at: r.at, ...(typeof r.readAt === "string" && r.readAt ? { readAt: r.readAt } : {}), took: [...took].sort() });
   }
   return out;
+}
+
+const LED_MAX = 300;
+/** A chat's closing words fit to show: one line, no markdown, no path on this PC. */
+export function ledWords(text: string): string {
+  const t = text.replace(/[A-Za-z]:[\\/][^\s"'`)]+/g, "a file").replace(/[*`#]+/g, "").replace(/\s+/g, " ").trim();
+  return t.length <= LED_MAX ? t : `${t.slice(0, LED_MAX).replace(/\s+\S*$/, "")} …`;
+}
+/** The "You get" line of a handover, or "". */
+export const youGetOf = (md: string): string => ledWords(/(?:^|\n)[\s>*#-]*You get\b[*\s:·-]*([^\n]+)/i.exec(md)?.[1] ?? "");
+
+const requests = { dir: "", mtime: 0, asked: 0, files: new Map<string, { mtime: number; code: string; led: NoteLed }>() };
+/** The newest merge request of each code word. */
+function requestsOf(pleo: string): Map<string, NoteLed> {
+  const dir = join(pleo, "handovers", "merge-requests");
+  try {
+    const mtime = statSync(dir).mtimeMs;
+    if (requests.dir !== dir) { requests.dir = dir; requests.mtime = 0; requests.files.clear(); }
+    if (requests.mtime !== mtime || Date.now() - requests.asked > 20_000) { // a "merged" stamp written in place does not touch the folder's time
+      requests.asked = Date.now();
+      const names = readdirSync(dir).filter((n) => n.endsWith(".json"));
+      for (const n of names) {
+        const at = join(dir, n);
+        try {
+          const m = statSync(at).mtimeMs;
+          if (requests.files.get(n)?.mtime === m) continue;
+          const j = JSON.parse(readFileSync(at, "utf8").replace(/^\uFEFF/, "")) as Record<string, unknown>;
+          const words = ledWords(String(j.youGet ?? "")), pr = Number(j.merges ?? j.pr);
+          if (typeof j.code !== "string" || !words) continue;
+          requests.files.set(n, { mtime: m, code: j.code.toUpperCase(), led: { code: j.code.toUpperCase(), words, state: j.merged ? "live" : "built", at: String(j.merged || j.at || ""), ...(Number.isInteger(pr) && pr > 0 ? { pr } : {}) } });
+        } catch { /* half written: the next read has it */ }
+      }
+      for (const n of requests.files.keys()) if (!names.includes(n)) requests.files.delete(n);
+      requests.mtime = mtime;
+    }
+  } catch { /* none yet */ }
+  const out = new Map<string, NoteLed>();
+  for (const { code, led } of requests.files.values()) { const was = out.get(code); if (!was || (led.at ?? "") > (was.at ?? "")) out.set(code, led); }
+  return out;
+}
+const pages = new Map<string, { mtime: number; words: string }>();
+function pageOf(pleo: string, code: string): { words: string; doc: string; at: string } | null {
+  if (!/^[A-Z0-9-]{2,24}$/.test(code)) return null;
+  const doc = `${code.toLowerCase()}.md`, at = join(pleo, "handovers", "open", doc);
+  try {
+    const mtime = statSync(at).mtimeMs;
+    let kept = pages.get(at);
+    if (!kept || kept.mtime !== mtime) { kept = { mtime, words: youGetOf(readFileSync(at, "utf8")) }; pages.set(at, kept); }
+    return { words: kept.words, doc, at: new Date(mtime).toISOString() };
+  } catch { return null; }
+}
+/** Each note with what its chats made after it was sent (a code word used before for another job says nothing here). */
+export function withLed(notes: readonly NoteRead[], pleo: string): NoteRead[] {
+  if (!notes.some((n) => n.took.length)) return [...notes];
+  const asked = requestsOf(pleo);
+  return notes.map((n) => {
+    const led = n.took.flatMap((code): NoteLed[] => {
+      const r = asked.get(code.toUpperCase()), p = pageOf(pleo, code.toUpperCase());
+      const doc = p && p.at > n.at ? { doc: p.doc } : {};
+      if (r && (r.at ?? "") > n.at) return [{ ...r, ...doc }];
+      return p && p.at > n.at && p.words ? [{ code, words: p.words, state: "doc", at: p.at, doc: p.doc }] : [];
+    });
+    return led.length ? { ...n, led } : n;
+  });
 }
 
 let presses: { file: string; mtime: number; rows: unknown[] } | null = null;
@@ -66,5 +134,5 @@ export function readNotes(pleo: string, now = Date.now()): NoteRead[] {
       if (kept.times.size) briefs.set(n.slice(0, -"-brief.md".length).toUpperCase(), kept.times);
     } catch { /* taken away meanwhile */ }
   }
-  return notesOf(presses.rows, briefs, now);
+  return withLed(notesOf(presses.rows, briefs, now), pleo);
 }

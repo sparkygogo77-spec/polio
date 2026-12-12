@@ -29,13 +29,15 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { shootBoard, type Crop } from "@/features/agents/shot";
 import { wordsElement } from "@/features/studio/WordsInPlace";
 import { BoardChip, CHIP, chipColour, chipKind } from "./Chip";
-import { areaHolding, boxOfEdit, doOrder, isPartEdit, lineWords, nextOf, pressEdits, reorder, RESHAPES, reshapeWords, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type CreateEdit, type Edit, type EdgeAction, type Reshape, type StrokeEdit } from "./edits";
+import { areaHolding, boxOfEdit, doOrder, isPartEdit, lineWords, nextOf, pressEdits, RESHAPES, reshapeWords, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type CreateEdit, type Edit, type EdgeAction, type Reshape, type StrokeEdit } from "./edits";
 import { edgeAt, edgeLines, lookOf, type EdgeFind, type Side } from "./looks";
 import { keepSent } from "./pending";
 import { clearKept, shownN, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setViewPic, setZoom, sigOf, useKept, withNoteShots, withoutRenames, type Pic, type Pics } from "./kept";
 import { noteShotField } from "./NotePrompt";
 import { PartMenu, type PartAct } from "./PartMenu";
-import { boardParents, boxOfEl, copyOf, landingAt, holderOf, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
+import { onCopy } from "@/features/editbatch/onCopy";
+import { GRIP_TITLE, INDENT, useRowDrag } from "@/features/editbatch/useRowDrag";
+import { boardParents, boxOfEl, copyOf, landingAt, holderOf, landingFrom, partOf, pickAt, refOf, scaleOf, type Over } from "./moves";
 import { boardFrame, boxOf, describe, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
 import { nameOf } from "./edits";
 import { closeMarkup, markSent, useMarkup, withIterations } from "./store";
@@ -127,6 +129,8 @@ export const PASS_KEYS = "button, a[href], input, textarea, select, label, [role
 let partPick = false;
 export const pickingParts = () => partPick;
 function passHoles(holes: Box[]) {
+  /* 🧮 EDITBATCH: the ⠿ of the notes over the line, whatever tool is in hand: on Home that list is the only one, and a press there drew a mark. */
+  for (const g of document.querySelectorAll<HTMLElement>("[data-note-grip]")) { const r = uncovered(g) ? rectOf(g) : null; if (r) holes.push(r); }
   if (partPick) return;
   for (const el of document.querySelectorAll<HTMLElement>("[data-markup-pass]")) {
     if (!uncovered(el)) continue;
@@ -141,10 +145,6 @@ function findHome(): Home | null {
   if (!dock) return null;
   const hole = rectOf(dock)!;
   const holes = [hole];
-  /* Folded, "⋯" pops the list up above the strip: it takes presses too. */
-  const pop = dock.querySelector("[data-markup-list]");
-  const popBox = pop && dock.dataset.markupDock !== "open" ? rectOf(pop) : null;
-  if (popBox) holes.push(popBox);
   /* 🏮 MODELBOARD 2: a model's slim bar and its Mark up panel take presses through the layer (Send, ×, Rec, Play). */
   passHoles(holes);
   const typing = typingHoles(holes);
@@ -605,7 +605,6 @@ function Layer() {
   const [busy, setBusy] = React.useState(false);
   const [editing, setEditing] = React.useState<number | null>(null);
   const [drag, setDrag] = React.useState<Drag | null>(null);
-  const [rowDrag, setRowDrag] = React.useState<{ from: number; to: number } | null>(null);
   const newId = () => nextIdOf(useKept.getState().edits);
   const pointer = React.useRef<number | null>(null);
   /* The parts each move or swap picked up, by edit id: the copies are drawn from them. */
@@ -811,26 +810,29 @@ function Layer() {
     const d: Drag = { id, el, start: [e.clientX, e.clientY], at: [e.clientX, e.clientY], grab: [e.clientX - at.x, e.clientY - at.y], size: { w: from.w, h: from.h }, over: null };
     setDrag(d);
     let last = d;
-    const mv = (ev: PointerEvent) => { last = { ...last, at: [ev.clientX, ev.clientY], over: landingAt(ev.clientX, ev.clientY, el) }; setDrag(last); };
+    /* 🧮 EDITBATCH: let go on the copy of a part already moved, it lands beside that part's new place. */
+    const myRef = refOf(partOf(el));
+    const copyAt = (ev: PointerEvent) => onCopy(editsRef.current, ev.clientX, ev.clientY, { id, ref: myRef }, el);
+    const mv = (ev: PointerEvent) => { last = { ...last, at: [ev.clientX, ev.clientY], over: copyAt(ev)?.over ?? landingAt(ev.clientX, ev.clientY, el) }; setDrag(last); };
     const up = (ev: PointerEvent) => {
       off();
       setDrag(null);
-      const over = landingAt(ev.clientX, ev.clientY, el);
+      const copy = copyAt(ev), over = copy?.over ?? landingAt(ev.clientX, ev.clientY, el);
       if (Math.hypot(ev.clientX - last.start[0], ev.clientY - last.start[1]) < 4 || !over) {
         if (Math.hypot(ev.clientX - last.start[0], ev.clientY - last.start[1]) >= 4) { if (!over) setSaid("Not moved: drop it on a part, or before or after one."); return; }
         /* A press without a drag holds the part; on the part already held, the one around it. */
         if (id === undefined) { const was = lastHeld.current; const up = was?.el === el || was?.from === el ? holderOf(was.el) : null; const next = up && up !== document.body ? up : el; lastHeld.current = { el: next, from: el }; setHover({ el: next, box: boxOfEl(next), name: nameOf(describe(next, "near")) }); setHeld(true); }
         return;
       }
-      drop(el, over, [ev.clientX - last.grab[0], ev.clientY - last.grab[1]], id);
+      drop(el, over, [ev.clientX - last.grab[0], ev.clientY - last.grab[1]], id, copy?.by);
     };
     const off = dragListen(mv, up);
   };
-  const drop = (el: Element, over: Over, at: Pt, id?: number) => {
+  const drop = (el: Element, over: Over, at: Pt, id?: number, by?: number) => {
     const old = id === undefined ? undefined : editsRef.current.find((x) => x.id === id);
     const target = old && (old.kind === "move" || old.kind === "swap") ? old.target : partOf(el);
     const from = old && (old.kind === "move" || old.kind === "swap") ? old.from : boxOfEl(el);
-    const keep = old ? { id: old.id, note: old.note, after: old.after } : null;
+    const keep = old || by !== undefined ? { id: old?.id ?? newId(), note: old?.note ?? "", after: [...new Set([...(old?.after ?? []), ...(by !== undefined ? [by] : [])])] } : null;
     const next: Edit = over.relation === "swap"
       ? { kind: "swap", target, other: over.part, from, drop: boxOfEl(over.el), ...(keep ?? { id: newId(), note: "", after: [] }) }
       : { kind: "move", target, from, drop: { x: Math.round(at[0]), y: Math.round(at[1]), w: from.w, h: from.h }, landing: landingFrom(over), ...(keep ?? { id: newId(), note: "", after: [] }) };
@@ -1106,23 +1108,7 @@ function Layer() {
   };
 
   /* ---------------------------------------------------------------- the list: drag a row to change the order */
-  const gripRow = (e: React.PointerEvent, from: number) => {
-    e.preventDefault(); e.stopPropagation();
-    let to = from;
-    setRowDrag({ from, to });
-    const mv = (ev: PointerEvent) => {
-      const rows = [...(list.current?.querySelectorAll<HTMLElement>("[data-markup-row]") ?? [])];
-      const i = rows.findIndex((r) => ev.clientY < r.getBoundingClientRect().top + r.getBoundingClientRect().height / 2);
-      to = i < 0 ? rows.length - 1 : i > from ? i - 1 : i;
-      setRowDrag({ from, to });
-    };
-    const up = () => {
-      off();
-      setRowDrag(null);
-      if (to !== from) setEdits((all) => reorder(all, from, to));
-    };
-    const off = dragListen(mv, up);
-  };
+  const rowDrag = useRowDrag(list);
 
   /* 🧰 MBAR: above the message box, the words typed in the box are the note; floating, the row has its own. */
   const wordsNow = () => withIterations((home?.typing ? useMarkup.getState().words : note).trim());
@@ -1190,8 +1176,12 @@ function Layer() {
   const place = (ui: React.ReactNode) => mode === "model" ? null : home
     ? createPortal(<div data-markup-ui="dock" style={{ position: "relative", display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>{ui}</div>, home.slot)
     : <div data-markup-ui="floating" className="absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5" style={{ top: "calc(var(--topbar-h, 48px) + 44px)", maxWidth: "calc(100% - 16px)", cursor: "default" }}>{ui}</div>;
+  /* 🧮 EDITBATCH: docked, the list opens above the tool row and over everything: inside the Add strip the control console
+     covered its lower rows, so their grips could not be pressed. Over the layer it needs no hole either. */
+  const overAll = (ui: React.ReactNode) => !home ? ui
+    : createPortal(<div data-markup-ui="list" data-markup-slot="" style={{ position: "fixed", zIndex: 91, width: 460, maxWidth: "calc(100vw - 16px)", left: Math.max(8, Math.min(home.hole.x + home.hole.w, view.w - 8) - 460), bottom: view.h - home.hole.y + 6 }}>{ui}</div>, document.body);
   const strokesNow = edits.filter((e): e is StrokeEdit => e.kind === "stroke");
-  const shown = rowDrag ? reorder(edits, rowDrag.from, rowDrag.to) : edits;
+  const shown = rowDrag.rows.map((r) => r.edit);
 
   /* 🕹 CONSOLE3 (J, 28 Nov 2026: "it doesnt go over whatever im drawing on apparently the strokes are there just
      invisible"): the layer cuts holes for the panel's line and keys, and the cut hid any stroke drawn across them. The
@@ -1389,17 +1379,18 @@ function Layer() {
       {/* 🧰 MBAR: the edit list and, under it, the tool row: above the coordinator's message box (floating under the top bar only when that box is not on screen). */}
       {place(<>
         {/* 🧹 PANEL3 (J's 23:53 mark 2): docked, the edits queue as symbols on the panel's terminal line, so the list opens only from ⋯. */}
-        {edits.length && (home ? more : !coordOn) ? (
-          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ ...(home ? { position: "absolute", right: 0, bottom: "calc(100% + 6px)", width: 460, zIndex: 1 } : {}), maxHeight: 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
-            {shown.map((e) => {
-              const k = shown.indexOf(e), n = shownN(k, first), earlier = shown.slice(0, k);
-              const chips = [...earlier.slice(-4), ...earlier.slice(0, -4).filter((x) => e.after.includes(x.id))].sort((a, b) => shown.indexOf(a) - shown.indexOf(b));
+        {edits.length && (home ? more : !coordOn) ? overAll(
+          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ maxHeight: 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
+            {rowDrag.rows.map(({ edit: e, depth }, k) => {
+              const n = shownN(k, first), earlier = shown.slice(0, k);
+              /* 🧮 EDITBATCH: where a row sits says what it waits for, so the "after" keys show only on the row pointed at. */
+              const chips = pointed !== e.id ? [] : [...earlier.slice(-4), ...earlier.slice(0, -4).filter((x) => e.after.includes(x.id))].sort((a, b) => shown.indexOf(a) - shown.indexOf(b));
               const later = e.after.filter((a) => !earlier.some((x) => x.id === a));
               return (
-                <div key={e.id} data-markup-row={n} data-markup-row-id={e.id} className="flex items-center gap-1.5" onPointerEnter={() => setPointed(e.id)} onPointerLeave={() => setPointed((p) => (p === e.id ? null : p))} style={{ opacity: rowDrag && shown[rowDrag.to]?.id === e.id ? 0.55 : 1, minHeight: 22, flexWrap: "wrap", flexShrink: 0 }}>
-                  <span data-markup-grip={n} title="Drag to change the order" style={{ cursor: "grab", color: "#a9b6c8", userSelect: "none", padding: "0 2px" }} onPointerDown={(ev) => gripRow(ev, edits.indexOf(e))}>⠿</span>
-                  <b style={{ color: chipColour(chipKind(e)), width: 18, textAlign: "right" }}>{n}</b>
-                  <span data-markup-row-words="" style={{ flex: "0 1 auto", minWidth: 40, maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rowWords(e)}</span>
+                <div key={e.id} data-markup-row={n} data-markup-row-id={e.id} data-edit-row={e.id} data-edit-depth={depth} className="flex items-center gap-1.5" onPointerEnter={() => setPointed(e.id)} onPointerLeave={() => setPointed((p) => (p === e.id ? null : p))} style={{ paddingLeft: depth * INDENT, opacity: rowDrag.dragging === e.id ? 0.55 : 1, height: 22, flexWrap: "nowrap", flexShrink: 0 /* one line always: a row that grew when pointed at moved its grip out from under the mouse */ }}>
+                  <span data-markup-grip={n} title={GRIP_TITLE} style={{ cursor: "grab", color: "#a9b6c8", userSelect: "none", touchAction: "none", padding: "0 2px" }} onPointerDown={(ev) => rowDrag.grip(ev, e.id)}>⠿</span>
+                  <b style={{ color: chipColour(chipKind(e)), width: 18, flex: "none", textAlign: "right" }}>{n}</b>
+                  <span data-markup-row-words="" title={rowWords(e)} style={{ flex: "0 1 auto", minWidth: 40, maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rowWords(e)}</span>
                   {editing === e.id && !home ? (
                     <input data-markup-edit-note={n} {...noteShotField(e.id)} autoFocus value={e.note} placeholder="A note (Enter)"
                       onChange={(ev) => { const v = ev.target.value; patch(e.id, (x) => ({ ...x, note: v })); }}
@@ -1407,16 +1398,17 @@ function Layer() {
                       onBlur={() => setEditing(null)}
                       style={{ width: home ? 150 : 200, background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.35)", borderRadius: 4, padding: "1px 5px", fontSize: 11.5 }} />
                   ) : (
-                    <button type="button" data-markup-row-note={n} style={{ color: e.note ? "#fff" : "#a9b6c8", maxWidth: home ? 130 : 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => (home ? noteFor(e.id) : setEditing(e.id))}>{e.note ? `“${e.note}”` : "+ note"}</button>
+                    <button type="button" data-markup-row-note={n} style={{ color: e.note ? "#fff" : "#a9b6c8", flex: "0 1 auto", minWidth: 0, maxWidth: home ? 130 : 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => (home ? noteFor(e.id) : setEditing(e.id))}>{e.note ? `“${e.note}”` : "+ note"}</button>
                   )}
-                  <span className="ml-auto flex items-center gap-1">
+                  <span className="ml-auto flex items-center gap-1" style={{ flex: "none", whiteSpace: "nowrap" }}>
+                    {chips.length || later.length ? <span style={{ fontSize: 10.5, color: "#a9b6c8" }}>after</span> : null}
                     {chips.map((x) => {
                       const on = e.after.includes(x.id), m = shownN(shown.indexOf(x), first);
                       return <button key={x.id} type="button" data-markup-after={`${n}:${m}`} aria-pressed={on} title={on ? `Edit ${n} waits for edit ${m}: click to clear` : `Edit ${n} only makes sense once edit ${m} is done`}
                         style={{ fontSize: 10.5, padding: "0 5px", borderRadius: 9, border: `1px solid ${on ? AMBER : "rgba(255,255,255,.25)"}`, color: on ? "#04121c" : "#a9b6c8", background: on ? AMBER : "transparent" }}
-                        onClick={() => setEdits((all) => toggleAfter(all, e.id, x.id))}>after #{m}</button>;
+                        onClick={() => setEdits((all) => toggleAfter(all, e.id, x.id))}>#{m}</button>;
                     })}
-                    {later.map((a) => <button key={a} type="button" data-markup-after={`${n}:${nOf(a)}`} aria-pressed title="Waits for an edit listed below it: click to clear" style={{ fontSize: 10.5, padding: "0 5px", borderRadius: 9, color: "#04121c", background: AMBER }} onClick={() => setEdits((all) => toggleAfter(all, e.id, a))}>after #{nOf(a)}</button>)}
+                    {later.map((a) => <button key={a} type="button" data-markup-after={`${n}:${nOf(a)}`} aria-pressed title="Waits for an edit listed below it: click to clear" style={{ fontSize: 10.5, padding: "0 5px", borderRadius: 9, color: "#04121c", background: AMBER }} onClick={() => setEdits((all) => toggleAfter(all, e.id, a))}>#{nOf(a)}</button>)}
                     <button type="button" data-markup-row-remove={n} aria-label={`Take back edit ${n}`} title="Take this edit back" style={{ color: SOFT, fontWeight: 900, padding: "0 3px" }} onClick={() => remove(e.id)}>×</button>
                   </span>
                 </div>

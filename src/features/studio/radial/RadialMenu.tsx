@@ -93,6 +93,7 @@ import { openSection } from "../panels/PartTreePanel";
 import { openAsk } from "@/features/agents/store";
 import { PULL_FROM, PULL_LOCK, TRAY_DROP, PullStage, Pull, SlotId, Slot, SLOTS, GREEN, ANIM_SLAB, Choice, choicesFor, bgSlots, bgChoicesFor, motionOptions } from "./choices";
 import { MarkWheelHost } from "./MarkWheel";
+import { emptyQuad } from "./wheelLayout";
 import { PullLine, PullEnds, RingPiece, inkOn, Ring, HueSwatch, textureWear, AuraSwatch, Editor } from "./ring";
 
 /* ------------------------------------------------------------------ */
@@ -121,7 +122,15 @@ function PartWheel() {
   const heldLook = useLookClip((st) => st.look);
   const nodes = useStudio((s) => s.nodes);
   const shape = useStudio((s) => s.menuShape);
-  const spin = useStudio((s) => s.menuSpin);
+  /* 🎡 WHEELBACK (J, 12 Dec: "with the empty quadrant toward the cursor depending on its orientation around the epicenter of the
+     click"): each opening turns by whole quarters, so the empty one faces the middle of the window, or the hand when the wheel was
+     pushed in from an edge. J's own turn of the wheel stays on top of it. */
+  const facing = React.useMemo(() => {
+    if (!open) return 0;
+    const want = (emptyQuad(open.hand, open, { w: window.innerWidth, h: window.innerHeight }) + 0.5) / 4;
+    return Math.round((want - 0.875 - useStudio.getState().menuSpin) * 4) / 4;
+  }, [open?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  const spin = useStudio((s) => s.menuSpin) + facing;
   const format = useStudio((s) => s.format);
   const look = useStudio((s) => s.look);
   const palette = React.useMemo(() => resolvePalette(format, look), [format, look]);

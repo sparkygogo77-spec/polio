@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T10:00:00Z",
+  "added": [
+    { "words": "Each note shows what it led to: the chat that took it and its closing line, live or still waiting. Point at the note for the whole of it", "where": "[data-terminal-line]", "open": ["agents"], "in": "Builder → C-Panel → your notes" },
+    { "words": "Your tags group your notes: press # on a note, or drag its number into a tag", "where": "[data-terminal-line]", "open": ["agents"], "in": "Builder → C-Panel → Notes" },
+    { "words": "Fonts, tags and the What's new you have seen now stay after a reload, even when the browser's storage is full", "where": "[data-terminal-line]", "open": ["agents"], "in": "Builder → C-Panel" },
+    { "words": "What a chat is thinking sits on its bottom line; point at a cut line for the whole sentence", "where": "[data-manager-pane]", "open": ["agents"], "in": "Builder → C-Panel → a chat" },
+    { "words": "Press the document key on a chat's line to keep the change open, then scroll it; the chat no longer opens or closes under it", "where": "[data-manager-pane]", "open": ["agents"], "in": "Builder → C-Panel → a chat" }
+  ],
+  "removed": [
+    { "words": "The sent and read ticks on notes, and the light that passed over a chat's words", "where": "[data-terminal-line]", "open": ["agents"], "gone": true }
+  ]
+}

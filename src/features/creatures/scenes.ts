@@ -39,7 +39,8 @@ export function clipFor(scene: Scene | "strike", names: readonly string[]): stri
     case "sleep": return pick(/sleep|dormant|rest|lie/i, /wall|ceiling|drop_from|hall|tunnel|nook|shaft|wake/i) ?? pick(/idle|breath/i);
     case "strike": case "fight": {
       /* The plainest strike first (a strike, an attack, a bite), the showy ones (a charge, a pounce) last. */
-      for (const w of ["strike", "attack", "bite", "swipe", "snap", "lunge", "pinch", "grab", "crush", "tusk", "ram", "charge", "pounce"]) { const n = pick(new RegExp(w, "i"), OFF_GROUND); if (n) return n; }
+      /* 🐺 PACKHUNT: a plain tusk swing before a swipe made for a prop (the mammoth's "swipe_tree" brings a spruce). */
+      for (const w of ["strike", "tusk_swing", "attack", "bite", "swipe", "snap", "lunge", "pinch", "grab", "crush", "tusk", "ram", "charge", "pounce"]) { const n = pick(new RegExp(w, "i"), OFF_GROUND); if (n) return n; }
       return null;
     }
     default: return null;

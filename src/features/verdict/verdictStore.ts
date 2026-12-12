@@ -7,6 +7,7 @@
  */
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "@/features/agents/context";
+import { restoreSmall, saveSmall } from "@/core/keepSmall";
 import { iteratePress, iterateNote, addTag, moveTag, removeTag, giveVerdict, pickAnswer, tagsLine, tagsOrSeed, verdictNote, verdictPress, type Level, type Tag, type Verdicts } from "./verdictRules";
 import { iterateRow, keepSent, OUTBOX_KEY, outgoing, readList, SENT_KEY, sendOne, type Outgoing, type SentRow, type Step } from "./outbox";
 
@@ -22,11 +23,11 @@ export const useTags = create<{ tags: Tag[] }>()(() => ({ tags: readTags() }));
 export function keepTag(tag: Tag) {
   const tags = addTag(useTags.getState().tags, tag);
   useTags.setState({ tags });
-  try { localStorage.setItem(TAGS_KEY, JSON.stringify(tags)); } catch { /* this page only */ }
+  saveSmall(TAGS_KEY, JSON.stringify(tags));
 }
 function keepTags(tags: Tag[]) {
   useTags.setState({ tags });
-  try { localStorage.setItem(TAGS_KEY, JSON.stringify(tags)); } catch { /* this page only */ }
+  saveSmall(TAGS_KEY, JSON.stringify(tags));
 }
 /** 🗂 SHELF (J, 1 Dec: "allow me to delete tags too"): a tag off every later prompt. */
 export const dropTag = (name: string) => keepTags(removeTag(useTags.getState().tags, name));
@@ -62,7 +63,7 @@ export function setTicked(question: string, option: string, tags: readonly Tag[]
   const keys = Object.keys(all);
   for (const old of keys.slice(0, Math.max(0, keys.length - TICKED_MAX))) delete all[old];
   useTicked.setState({ all });
-  try { localStorage.setItem(TICKED_KEY, JSON.stringify(all)); } catch { /* this page only */ }
+  saveSmall(TICKED_KEY, JSON.stringify(all));
 }
 
 /** 🧺 LEFTOVERS: J's repeated phrases the Helper found in console-presses.json (set by the lanes read). */
@@ -76,7 +77,7 @@ export const useVerdicts = create<{ all: Verdicts }>()(() => ({ all: read() }));
 
 function keep(all: Verdicts) {
   useVerdicts.setState({ all });
-  try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* this page only */ }
+  saveSmall(KEY, JSON.stringify(all));
 }
 
 async function post(path: string, body: Record<string, unknown>): Promise<Step> {
@@ -99,8 +100,8 @@ const store = (k: string) => { try { return typeof window === "undefined" ? null
 const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* this page only */ } };
 export const useVerdictLog = create<{ outbox: Outgoing[]; sent: SentRow[]; sending: boolean }>()(() => ({ outbox: readList<Outgoing>(store(OUTBOX_KEY)), sent: readList<SentRow>(store(SENT_KEY)), sending: false }));
 const setLog = (p: { outbox?: Outgoing[]; sent?: SentRow[] }) => { useVerdictLog.setState(p); if (p.outbox) save(OUTBOX_KEY, p.outbox); if (p.sent) save(SENT_KEY, p.sent); };
-const verdictBody = (o: Outgoing) => o.iterate ? iteratePress(o.question, o.option, o.tags) : verdictPress(o.question, o.option, o.level, o.words, o.tags, o.score);
-const noteBody = (o: Outgoing) => ({ kind: "note", target: o.question, text: o.iterate ? iterateNote(o.option, o.tags) : verdictNote(o.option, o.level, o.words, o.tags, o.score) });
+const verdictBody = (o: Outgoing) => o.iterate ? iteratePress(o.question, o.option, o.tags) : verdictPress(o.question, o.option, o.level, o.words, o.tags, o.score, o.more);
+const noteBody = (o: Outgoing) => ({ kind: "note", target: o.question, text: o.iterate ? iterateNote(o.option, o.tags) : verdictNote(o.option, o.level, o.words, o.tags, o.score, o.more) });
 const answerOf = (o: Outgoing) => ({ id: o.question, answer: [pickAnswer(o.option, o.words), tagsLine(o.tags)].filter(Boolean).join("\n") });
 const press = (b: Record<string, unknown>) => post("/lanes/press", b);
 const answerPost = (b: Record<string, unknown>) => post("/lanes/answer", b);
@@ -128,15 +129,19 @@ export async function flushVerdicts(): Promise<number> {
   return useVerdictLog.getState().outbox.length;
 }
 
+/** ⭐ RATEPLUS: what an option's scales, reasons and parts say; `rounds/rates.ts` fills it in (no import back). */
+let moreOf: (question: string, option: string) => string = () => "";
+export const setMoreOf = (f: typeof moreOf) => { moreOf = f; };
+
 /**
  * Gives J's verdict on one option and sends it. Returns "" when it went, else the words to show (it stays in the outbox
  * and goes again on its own). The verdict is kept in this browser either way, so the buttons show it. `answer: false`
  * for a round's take (its pick goes through the round).
  */
-export async function sendVerdict(question: string, option: string, level: Level, words: string, opts: { answer?: boolean; tags?: readonly Tag[]; score?: number } = {}): Promise<string> {
+export async function sendVerdict(question: string, option: string, level: Level, words: string, opts: { answer?: boolean; tags?: readonly Tag[]; score?: number; /** ⭐ RATEPLUS: the option's scales, reasons and parts (left out: as they are kept now). */ more?: string } = {}): Promise<string> {
   keep(giveVerdict(useVerdicts.getState().all, question, option, level, words, undefined, opts.score));
   const score = useVerdicts.getState().all[question]?.[option]?.score;
-  const o = outgoing(question, option, level, words, opts.tags ?? [], opts.answer !== false, Date.now(), score);
+  const o = outgoing(question, option, level, words, opts.tags ?? [], opts.answer !== false, Date.now(), score, opts.more ?? moreOf(question, option));
   setLog({ outbox: [...useVerdictLog.getState().outbox, o] });
   return deliver(o);
 }
@@ -163,5 +168,8 @@ export function clearVerdict(question: string, option: string) {
 }
 
 if (typeof window !== "undefined") {
+  restoreSmall(TAGS_KEY, (t) => { try { useTags.setState({ tags: tagsOrSeed(JSON.parse(t) as Tag[]) }); } catch { /* none */ } });
+  restoreSmall(TICKED_KEY, (t) => { try { useTicked.setState({ all: JSON.parse(t) as Record<string, Tag[]> }); } catch { /* none */ } });
+  restoreSmall(KEY, (t) => { try { useVerdicts.setState({ all: JSON.parse(t) as Verdicts }); } catch { /* none */ } });
   window.addEventListener("storage", (e) => { if (e.key === KEY) useVerdicts.setState({ all: read() }); if (e.key === TAGS_KEY) useTags.setState({ tags: readTags() }); if (e.key === TICKED_KEY) useTicked.setState({ all: readTicked() }); });
 }

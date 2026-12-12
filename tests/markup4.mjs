@@ -70,7 +70,9 @@ const NEW_EDITS = [
   { id: 4, kind: "edge", note: "too bright", after: [], target: part("l", "Panel"), box: B, line: { kind: "inner highlight", side: "top", css: "box-shadow: rgba(255, 255, 255, 0.4) 0px 1px 0px 0px inset", box: B }, action: "remove" },
 ];
 if (E) {
-  const sum = E.summaryOf(NEW_EDITS).split("\n");
+  /* 🧮 EDITBATCH: an edit that waits for another is written under it (3 under 1), each line indented by how deep it sits. */
+  const all = E.summaryOf(NEW_EDITS).split("\n"), sum = [1, 2, 3, 4].map((n) => all.find((x) => x.trim().startsWith(`${n}. `))?.trim() ?? "");
+  check("an edit that waits for another sits right under it", all.findIndex((x) => x.startsWith("   3. ")) === all.findIndex((x) => x.startsWith("1. ")) + 1, all.join(" | "));
   check("1: a copied look reads \"Make B look like A\" with A's look", sum[0].startsWith("1. Make \"Buy button\" (row 2 of 3 in \"Hero\") look like \"Sign up\": colours rgb(255, 255, 255) on rgb(20, 30, 40); border none; corner radius 12px"), sum[0]);
   check("2: a remove reads \"Remove 'X' (row 2 of 5 in 'Y')\"", sum[1] === "2. Remove \"Price\" (row 2 of 5 in \"Plans\")", sum[1]);
   check("2: a reshape reads its pick, and keeps its after mark", sum[2] === "3. Reshape \"Plans\" as a table — after #1", sum[2]);

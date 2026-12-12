@@ -358,7 +358,7 @@ export class ModelStage {
   foe(...a: Parameters<typeof life.foeStage>) { return life.foeStage.call(this, ...a); }
   nearest(...a: Parameters<typeof life.nearest>) { return life.nearest.call(this, ...a); }
 
-  mainTask: { kind: "fight" | "chase" | "flee"; foe: Foe; left: number; strike: number; winding?: boolean } | null = null;
+  mainTask: { kind: "fight" | "chase" | "flee"; foe: Foe; left: number; strike: number; winding?: boolean; /** 🐺 PACKHUNT: time left of the swing its blow is in (s): its tusks sweep (`pack.ts`). */ swing?: number } | null = null;
   attack(...a: Parameters<typeof life.attack>) { return life.attack.call(this, ...a); }
   private stepMainTask(...a: Parameters<typeof life.stepMainTask>) { return life.stepMainTask.call(this, ...a); }
   mainWhy = "";

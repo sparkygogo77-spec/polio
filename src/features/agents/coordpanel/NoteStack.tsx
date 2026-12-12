@@ -56,6 +56,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { GRIP_TITLE, INDENT, useRowDrag } from "@/features/editbatch/useRowDrag";
 import { removeKept, setEdits, useKept } from "@/features/markup/kept";
 import { rowWords, markWord, type Edit } from "@/features/markup/edits";
 import { useFloatBox, noteShotField } from "@/features/markup/NotePrompt";
@@ -69,8 +70,10 @@ import { usePartLook } from "../panel/partLook";
 import { TokenChip, isRefToken } from "../panel/mention/TokenChip";
 import { EditWords } from "./EditWords";
 import { NoteTicks } from "../replies/NoteTicks";
+import { pointBack } from "../replies/coordLive";
+import { keepRef } from "../panel/mention/refs";
 import { hiddenOf, wantsNotes, LEAVE_MS, SLIDE_MS } from "./noteOpen";
-import { dropSentNote, dropNotePicture, editSentNote, withoutPic, loadSentNotes, typedCount, useSentNotes, isAnswered, onSentWrite, adoptBackup, TYPE_MS, type SentNote } from "./sentNotes";
+import { dropSentNote, dropNotePicture, editSentNote, withoutPic, loadSentNotes, typedCount, useSentNotes, onSentWrite, adoptBackup, TYPE_MS, type SentNote } from "./sentNotes";
 import { backupNotes, readBackup, loadNotePics, useNotePics, dropNotePic, picKey } from "./noteKeep";
 import { PicChip } from "./PicChip";
 import { cutAtChips, kindsOf } from "./noteChips";
@@ -142,7 +145,7 @@ function useNotesOpen(anchor: React.RefObject<HTMLSpanElement | null>, list: Rea
     };
     const move = (e: PointerEvent) => {
       const row = anchor.current?.closest("form")?.querySelector<HTMLElement>("[data-terminal-row]");
-      const box = row?.querySelector("[data-void-type-grow]") ?? row?.querySelector("[data-void-type-box]");
+      const box = row?.querySelector("[data-void-type-box]");
       if (!row || !box) return;
       const open = now.current.at > 0 && !now.current.leaving;
       const held = open && (!!list.current?.contains(document.activeElement) || !!document.querySelector("[data-part-look-panel='notes']"));
@@ -309,16 +312,20 @@ function BoxSettings({ tone }: { tone: string }) {
   );
 }
 
-/** `onLine`: a typed line changed where it stands; `onBack`: the caret back to the line; `over`: how far the line's own words rise above it (px). */
-export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack, over = 0, lastAt, draftPic }: { tone: string; floating: boolean; /** 💬 COORDCHAT: the chat is open, its notes are the mass in it (replies/NoteMass); nothing stands over its words. */ quiet?: boolean; lines: TypedLine[]; onLine: (row: number, text: string) => void; onBack: () => void; over?: number; lastAt?: (id: string) => string; draftPic?: (tag: number) => string | undefined }) {
-  const edits = useKept((s) => s.edits);
+/** A `^` typed in note `i` is the chip of the note before it, as in the line. */
+export const pointFrom = (i: number, list: readonly { i: number; words: string }[]) => (before: string, next: string, caret: number) => { const p = pointBack(before, next, caret, i, list); if (p) keepRef(p.token, p.words); return p; };
+
+/** `onLine`: a typed line changed where it stands; `onBack`: the caret back to the line. */
+export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack, draftPic }: { tone: string; floating: boolean; /** 💬 COORDCHAT: the chat is open, its notes are the mass in it (replies/NoteMass); nothing stands over its words. */ quiet?: boolean; lines: TypedLine[]; onLine: (row: number, text: string) => void; onBack: () => void; draftPic?: (tag: number) => string | undefined }) {
+  const ol$ = React.useRef<HTMLOListElement>(null);
+  /* 🧮 EDITBATCH: the marks in the order to do them; J drags them by ⠿, and one that builds on another sits under it. */
+  const rowDrag = useRowDrag(ol$), marks = rowDrag.rows;
   const sessions = useModelNotes();
   const base = useStackBase();
   const ink = useInk();
   const sent = useSentNotes((s) => s.list);
   const typing = useSentNotes((s) => s.typing);
   const anchor = React.useRef<HTMLSpanElement>(null);
-  const ol$ = React.useRef<HTMLOListElement>(null);
   const { at: openAt, leaving } = useNotesOpen(anchor, ol$);
   const p = useReveal(openAt);
   React.useEffect(() => loadNoteBox(), []);
@@ -333,13 +340,13 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
   const box = useNoteBox((s) => s.box);
   const [tuning, setTuning] = React.useState(false);
   const items = React.useMemo(() => {
-    const out: ({ i: number; kind: "mark"; e: Edit } | { i: number; kind: "model"; s: Mark3d; n: number; words: string } | { i: number; kind: "sent"; note: SentNote } | { i: number; kind: "line"; row: number; text: string })[] = [];
-    edits.forEach((e, k) => out.push({ i: k, kind: "mark", e }));
+    const out: ({ i: number; kind: "mark"; e: Edit; depth: number } | { i: number; kind: "model"; s: Mark3d; n: number; words: string } | { i: number; kind: "sent"; note: SentNote } | { i: number; kind: "line"; row: number; text: string })[] = [];
+    marks.forEach((m, k) => out.push({ i: k, kind: "mark", e: m.edit, depth: m.depth }));
     for (const s of sessions) for (const c of s.corrections) out.push({ i: base.marks + c.n - 1, kind: "model", s, n: c.n, words: ownWords(c) });
     sent.forEach((note, k) => out.push({ i: base.sent + k, kind: "sent", note }));
     lines.forEach((l) => out.push({ i: base.lines + l.n - 1, kind: "line", row: l.row, text: l.text }));
     return out;
-  }, [edits, sessions, sent, lines, base.marks, base.sent, base.lines]);
+  }, [marks, sessions, sent, lines, base.marks, base.sent, base.lines]);
   /* A fresh sent note types itself in: frames run until the last one is done. */
   const typingUntil = Object.values(typing).reduce((m, t) => Math.max(m, t + TYPE_MS), 0);
   const now = useFrames(typingUntil > (typeof performance !== "undefined" ? performance.now() : 0));
@@ -378,8 +385,8 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
       style={{ listStyle: "none", margin: 0, display: "flex", flexDirection: "column", gap: 3, font, background: groundOf(box), overscrollBehavior: "contain",
         /* Sliding down, what is past the line is cut off, so they go behind it and never over it. */
         transform: leaving ? "translateY(100%)" : "none", clipPath: leaving ? "inset(0 0 100% 0)" : "inset(0)", transition: leaving ? `transform ${SLIDE_MS}ms ease-in, clip-path ${SLIDE_MS}ms ease-in` : "none", pointerEvents: leaving ? "none" : undefined,
-        ...(floating && float ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float.bottom + over, maxHeight: Math.max(0, float.max - over), overflowY: "auto", padding: "6px 10px 6px 8px", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent` }
-          : { maxHeight: 240, overflowY: "auto", padding: "4px 10px 4px 0", marginBottom: over }) }}>
+        ...(floating && float ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float.bottom, maxHeight: Math.max(0, float.max), overflowY: "auto", padding: "6px 10px 6px 8px", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent` }
+          : { maxHeight: 240, overflowY: "auto", padding: "4px 10px 4px 0" }) }}>
       <li data-note-box-head="" style={{ display: "flex", justifyContent: "flex-end", height: 16 }}>
         <button type="button" data-note-box-open="" aria-expanded={tuning} title="The box: its ground, the words' size, how far ahead the chat panels move" onClick={() => setTuning((v) => !v)}
           style={{ width: 16, height: 16, padding: 0, border: 0, borderRadius: 4, fontSize: 11, lineHeight: "16px", color: tuning ? tone : "#9aa6b8", background: "transparent", textShadow: EDGE, opacity: tuning ? 1 : 0.7 }}>⚙</button>
@@ -396,8 +403,10 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
         /* A note's picture: kept with the sent note, or still in the line's draft. */
         const picOf = (tag: number) => (x.kind === "sent" ? notePics[picKey(x.note.id, tag)] : undefined) ?? draftPic?.(tag);
         return (
-          <li key={x.kind === "mark" ? `m${x.e.id}` : x.kind === "model" ? `s${x.n}:${x.s.model?.name ?? ""}` : x.kind === "sent" ? `n${x.note.id}` : `l${x.row}`} data-stack-note={l} data-stack-kind={x.kind} data-stack-ink={c} data-stack-sent={x.kind === "sent" ? x.note.id : undefined} data-stack-growing={growing ? "" : undefined}
-            style={{ display: "flex", alignItems: "baseline", gap: 7, minWidth: 0, color: c }}>
+          <li data-led-row="" key={x.kind === "mark" ? `m${x.e.id}` : x.kind === "model" ? `s${x.n}:${x.s.model?.name ?? ""}` : x.kind === "sent" ? `n${x.note.id}` : `l${x.row}`} data-stack-note={l} data-stack-kind={x.kind} data-stack-ink={c} data-stack-sent={x.kind === "sent" ? x.note.id : undefined} data-stack-growing={growing ? "" : undefined} data-edit-row={x.kind === "mark" ? x.e.id : undefined} data-edit-depth={x.kind === "mark" ? x.depth : undefined}
+            style={{ display: "flex", flexDirection: "column", minWidth: 0, ...(x.kind === "mark" ? { paddingLeft: x.depth * INDENT, opacity: rowDrag.dragging === x.e.id ? 0.55 : 1 } : {}) }}>
+            <span style={{ display: "flex", alignItems: "baseline", gap: 7, minWidth: 0, color: c }}>
+              {x.kind === "mark" && marks.length > 1 ? <span data-note-grip={l} aria-hidden title={GRIP_TITLE} onPointerDown={(ev) => rowDrag.grip(ev, x.e.id)} style={{ flex: "none", alignSelf: "center", cursor: "grab", userSelect: "none", touchAction: "none", color: "#9aa6b8", fontSize: 12, lineHeight: 1 }}>⠿</span> : null}
             <Letter i={x.i} ink={c} />
             {x.kind === "model" ? <button type="button" data-stack-cube={x.n} aria-label={`Note ${l} on ${x.s.model?.name ?? "the model"}: show it`} onClick={() => x.s.select(x.n)} style={{ flex: "none", alignSelf: "center", display: "inline-flex", padding: 0, border: 0, background: "transparent" }}><ModelCube size={14} /></button> : null}
             {x.kind === "mark" ? <span aria-hidden title={markWord(x.e)} style={{ flex: "none", alignSelf: "center", width: 5, height: 5, borderRadius: 9, background: c, opacity: 0.7 }} /> : null}
@@ -406,12 +415,12 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
             ) : p < 1 ? (
               <span data-stack-typing="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Held words={words} hidden={hidden[at]!} tone={tone} picOf={picOf} /></span>
             ) : x.kind === "sent" ? (
-              <EditWords data-stack-sent-words="" label={`Note ${l}: press to change it here`} lines text={x.note.text} onText={(t) => editSentNote(x.note.id, t)} onDone={onBack}
+              <EditWords data-stack-sent-words="" label={`Note ${l}: press to change it here`} lines text={x.note.text} onText={(t) => editSentNote(x.note.id, t)} onDone={onBack} point={pointFrom(x.i, useStackNotes.getState().list)}
                 style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: c, caretColor: c }}
                 draw={(t) => <LineWords text={t} tone={tone} picOf={picOf} onPic={(tag) => { dropNotePicture(x.note.id, tag); dropNotePic(picKey(x.note.id, tag)); }} />} />
             ) : x.kind === "line" ? (
               /* 📝 NOTELINE: a typed line not sent yet is changed here too; the draft in the line follows. */
-              <EditWords data-stack-line={x.row} label={`Note ${l}, not sent yet: press to change it here`} text={x.text} onText={(t) => onLine(x.row, t.replace(/\n/g, " "))} onDone={onBack}
+              <EditWords data-stack-line={x.row} label={`Note ${l}, not sent yet: press to change it here`} text={x.text} onText={(t) => onLine(x.row, t.replace(/\n/g, " "))} onDone={onBack} point={pointFrom(x.i, useStackNotes.getState().list)}
                 style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: c, caretColor: c }}
                 draw={(t) => <LineWords text={t} tone={tone} picOf={picOf} onPic={(tag) => onLine(x.row, withoutPic(x.text, tag))} />} />
             ) : x.kind === "mark" ? (
@@ -425,20 +434,20 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
                 style={{ ...field, color: c, caretColor: c }} />
             )}
             {x.kind === "sent" ? (() => {
-              const done = !!x.note.to && !!lastAt && isAnswered(x.note, lastAt);
               const kinds = kindsOf(x.note.text).filter((k) => k !== "pic");
-              if (!kinds.length && !done && !x.note.to) return null;
-              /* 📝 NOTES4: what the note carries, as symbols, instead of the chat's tag (kept on hover); ✓ once answered. */
-              return <span data-stack-to={x.note.to?.id} data-stack-answered={done ? "" : undefined} title={x.note.to ? (done ? `${x.note.to.label} has answered since` : `Sent to ${x.note.to.label}, not answered yet`) : undefined}
-                style={{ flex: "none", alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 3, minHeight: 15, padding: kinds.length || done ? "0 4px" : 0, borderRadius: 999, font: `800 9.5px/15px ${mono}`, whiteSpace: "nowrap", color: done ? "#06080f" : c, background: done ? c : "transparent", border: kinds.length || done ? `1px solid ${c}88` : 0, textShadow: "none" }}>
-                {kinds.length ? <KindIcons text={x.note.text} ink={done ? "#06080f" : c} /> : null}{done ? "✓" : null}</span>;
+              if (!kinds.length) return null;
+              /* 📝 NOTES4: what the note carries, as symbols, instead of the chat's tag (kept on hover). What it led to is the line under it. */
+              return <span
+                style={{ flex: "none", alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 3, minHeight: 15, padding: "0 4px", borderRadius: 999, font: `800 9.5px/15px ${mono}`, whiteSpace: "nowrap", color: c, border: `1px solid ${c}88`, textShadow: "none" }}>
+                <KindIcons text={x.note.text} ink={c} /></span>;
             })() : null}
-            {/* 💬 COORDCHAT: sent, read by the coordinator, and the chat that took it, live. */}
-            {x.kind === "sent" && x.note.to ? <span style={{ flex: "none", alignSelf: "center", display: "inline-flex" }}><NoteTicks at={x.note.at} /></span> : null}
             {x.kind !== "line" ? (
               <button type="button" data-stack-remove={l} aria-label={`Drop note ${l}`} title="Drop this note" onClick={() => (x.kind === "mark" ? removeKept(x.e.id) : x.kind === "sent" ? dropSentNote(x.note.id) : x.s.remove(x.n))}
                 style={{ flex: "none", alignSelf: "center", width: 16, height: 16, padding: 0, borderRadius: 4, color: "#9aa6b8", fontWeight: 900, lineHeight: "14px", background: "transparent", border: 0, textShadow: floating ? EDGE : undefined }}>×</button>
             ) : null}
+            </span>
+            {/* 📝 NOTEANSWER: what the note led to, in the closing words of the chat that took it. */}
+            {x.kind === "sent" && x.note.to && !growing ? <span data-stack-to={x.note.to.id} title={`Sent to ${x.note.to.label}`} style={{ display: "block", paddingLeft: 30 }}><NoteTicks at={x.note.at} id={x.note.id} kept={x.note.led} to={x.note.to.label} /></span> : null}
           </li>
         );
       })}

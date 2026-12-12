@@ -2,6 +2,8 @@
 import * as React from "react";
 import { Box, Clapperboard, FileText, PanelsTopLeft, type LucideIcon } from "lucide-react";
 import { CHANGE_KINDS, type Change } from "./chain.ts";
+import { ChangeCard, useReachCard } from "./StepBits";
+import type { StepChange } from "./stepChanges";
 
 /** 🖥 CPANEL7: the line that hangs a step under the one it came of: an elbow at its own level, space for the levels above. */
 export function ChainGuide({ depth }: { depth: number }) {
@@ -39,14 +41,34 @@ const ICON: Record<Change, { Icon: LucideIcon; ink: string; word: string }> = {
 };
 
 /** At the end of a chain: one small vivid icon per kind of thing it changed; hover says how many, and which. */
-export function ChainEnds({ ends }: { ends?: Record<Change, string[]> }) {
+export function ChainEnds({ ends, events = [], chat }: { ends?: Record<Change, string[]>; events?: readonly StepChange[]; chat?: string | null }) {
   if (!ends) return null;
   return (
     <span data-chain-ends="" className="flex shrink-0 items-center" style={{ gap: 3 }}>
       {CHANGE_KINDS.filter((k) => ends[k].length).map((k) => {
-        const { Icon, ink, word } = ICON[k], n = ends[k].length;
-        return <span key={k} data-chain-end={k} data-count={n} title={`${n} ${word}${n === 1 ? "" : "s"} changed: ${ends[k].map((p) => p.split("/").pop()).join(", ")}`} style={{ color: ink, display: "inline-flex", alignItems: "center", gap: 1, fontSize: 10, fontWeight: 800 }}><Icon aria-hidden style={{ width: 12, height: 12 }} />{n > 1 ? n : null}</span>;
+        return <ChainEnd key={k} kind={k} paths={ends[k]} events={events} chat={chat} />;
       })}
     </span>
   );
+}
+const nameOf = (p: string) => p.replace(/\\/g, "/").split("/").pop() ?? p;
+/** 📝 NOTEANSWER: one kind's key. Hover or press shows what was written in its files, newest first; the pane stays as it is. */
+function ChainEnd({ kind, paths, events, chat }: { kind: Change; paths: string[]; events: readonly StepChange[]; chat?: string | null }) {
+  const { Icon, ink, word } = ICON[kind], n = paths.length;
+  const { at, keys, card } = useReachCard();
+  const change = at ? oneCard(paths, events.filter((e) => !chat || e.chat === chat)) : null;
+  return (
+    <>
+      <span data-chain-end={kind} data-count={n} {...keys} aria-label={`${n} ${word}${n === 1 ? "" : "s"} changed: ${paths.map(nameOf).join(", ")}. Press to read`}
+        style={{ color: ink, display: "inline-flex", alignItems: "center", gap: 1, padding: "2px 3px", margin: "-2px 0", borderRadius: 4, fontSize: 10, fontWeight: 800, cursor: "pointer" }}><Icon aria-hidden style={{ width: 12, height: 12 }} />{n > 1 ? n : null}</span>
+      {at && change ? <ChangeCard change={change} at={at} reach={card} /> : null}
+    </>
+  );
+}
+/** The files of one key as one card: each file's newest written lines under its name (its path when nothing was kept). */
+export function oneCard(paths: readonly string[], events: readonly StepChange[]): StepChange {
+  const found = paths.map((p) => ({ p, e: [...events].reverse().find((e) => e.file && e.kind !== "run" && nameOf(e.file) === nameOf(p)) }));
+  if (found.length === 1 && found[0]!.e) return found[0]!.e;
+  const add = found.map(({ p, e }) => (e?.add ? `${nameOf(p)}\n${e.add}` : p)).join("\n\n");
+  return { at: "", chat: "", kind: "edit", file: found.length === 1 ? found[0]!.p : `${found.length} files`, add, lines: add.split("\n").length, gone: 0 };
 }

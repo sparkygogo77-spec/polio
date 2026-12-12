@@ -202,7 +202,7 @@ function PickLayer() {
       if (up) { trail.current.push(up); show(up); }
     }
     const move = (e: PointerEvent) => aim(e.clientX, e.clientY);
-    const ours = (t: EventTarget | null) => t instanceof Element && !!t.closest("[data-dissect-ui], [data-dissect-press]");
+    const ours = (t: EventTarget | null) => t instanceof Element && !!t.closest("[data-dissect-ui], [data-dissect-press], [data-line-crosshair]");
     const press = (e: PointerEvent | MouseEvent) => {
       if (ours(e.target)) return;
       e.preventDefault();
