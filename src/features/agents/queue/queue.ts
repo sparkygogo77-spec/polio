@@ -95,14 +95,19 @@ export const modelWords = (model?: string, effort?: string) => (model ? `${model
 const kitSkill =(kit?: string) => (kit ? (kit.startsWith("kit-") ? kit : `kit-${kit.replace(/\s.*$/, "")}`) : "kit-builder-lane");
 const briefOf = (x: QueueChat) => `handovers/open/${(x.lane || codeOf(x)).toLowerCase()}-brief.md`;
 
+/** The link cannot set the app's model (it reads only the words and the folder): the first line and the pressed card say it. */
+const modelLine = (model: string, effort?: string) => `[${model}${effort ? ` ${effort}` : ""}: pick it in the model menu, then Send]`;
+/** What a pressed card says. */
+export const pickWords = (model?: string, effort?: string) => (model ? `In the app: pick ${model}${effort ? ` ${effort}` : ""}, then Send` : "In the app: press Send");
+
 /** The first message a prepared chat gets: the same three lines a coordinator sends when it starts one. */
 export function startPrompt(x: QueueChat): string {
   const code = codeOf(x);
   return [
+    ...(x.model ? [modelLine(x.model, x.effort)] : []),
     `You are lane ${code} (${x.emoji ?? "🧩"}) of Polio${x.title ? `: ${x.title}` : ""}. J started you from the C-Panel's queue (no coordinator turn).`,
     `First call the skill \`${kitSkill(x.kit)}\`, then run \`node agents/start.mjs ${code} < /dev/null\` from \`${PLEO_FOLDER}\`, then \`node agents/start-lane.mjs --started ${code} $CLAUDE_CODE_HOST_SESSION_ID < /dev/null\` (puts your id on the row); your brief is \`${briefOf(x)}\`.`,
-    `Done = what the brief says, tests green; your last message is three lines for J (You get · Look at · Not done); handover \`handovers/open/${(x.lane || code).toLowerCase()}.md\`. At hand-over run \`node agents/queue/successor.mjs ${code} <NEXT>\` if jobs are left, then \`node agents/queue/last.mjs ${code}\`.`,
-    ...(x.model ? [`Run on ${x.model}${x.effort ? ` ${x.effort}` : ""} (pick it in the app's model menu before Send if it is not).`] : []),
+    `Done = what the brief says, tests green; your last message is three lines for J (You get · Look at · Not done); handover \`handovers/open/${(x.lane || code).toLowerCase()}.md\`. End with \`node agents/finish.mjs ${code}\`.`,
   ].join("\n");
 }
 
@@ -114,17 +119,42 @@ export const startLink = (x: QueueChat, folder = PLEO_FOLDER) => appLink(startPr
 export const startPress = (x: QueueChat) => ({ kind: "continue", target: `pending:${codeOf(x)}`, text: `Start the prepared chat ${x.emoji ?? ""} ${codeOf(x)} now (J pressed Start in the C-Panel queue): start_session with its brief ${briefOf(x)}.`.replace(/\s+/g, " ") });
 
 /** Stop: words to the chat itself, relayed by the coordinator; the chat ends cleanly with its handover. */
-export const STOP_WORDS = "⏹ Stop (J pressed Stop in the C-Panel): finish the line you are on, write your handover with ## Not done, run agents/queue/successor.mjs if jobs are left, and stop.";
+export const STOP_WORDS = "⏹ Stop (J pressed Stop in the C-Panel): finish the line you are on, write your handover with ## Not done, and stop.";
 export const stopPress = (x: QueueChat) => ({ kind: "say", target: x.id, text: STOP_WORDS });
+
+/**
+ * 🚀 STARTPAGE (J, 11 Dec 2026: "always be able to start a coordinator that is not an extension of the previous one or
+ * attached at all"; "tell it to check builder notes, start the first 5 solid lanes which should be opus 5.5 med or high"):
+ * a coordinator of its own. Its first command takes it a seat and carries nothing over.
+ */
+export function startCoordinatorPrompt(o: { model: string; effort: string; words?: string }): string {
+  return [
+    modelLine(o.model, o.effort),
+    "You are a new coordinator of Polio, started by J from the Start page. You are not a continuation of the last coordinator: do not read its chat or handout.",
+    `Your first command, from \`${PLEO_FOLDER}\`: \`node agents/handover.mjs --fresh < /dev/null\`. It gives you your own seat and prints what to do; do it at once, starting with the skill \`kit-coordinator\`.`,
+    "Check J's Builder notes, start the first 5 solid ones on Opus 5.5 (medium or high as you judge), and leave start cards for the rest: at least 8, 20 at most.",
+    ...(o.words?.trim() ? ["", "J's words, whole:", o.words.trim()] : []),
+  ].join("\n");
+}
+
+/** The merge card: needs no prepared row (its first command writes its own), so the card is always there. */
+export function mergePrompt(o: { model: string; effort: string }): string {
+  return [
+    modelLine(o.model, o.effort),
+    "You are a merge chat of Polio, started by J from the Start page's merge card.",
+    `First call the skill \`kit-builder-lane\`, then run \`node agents/queue/merge-start.mjs < /dev/null\` from \`${PLEO_FOLDER}\`: it puts you on the board and prints your brief. Decide yourself what merges; do not ask J.`,
+  ].join("\n");
+}
 
 /**
  * 🚀 STARTER line 5: New coordinator, complete on its own: the link starts the next coordinator, whose first act is
  * the mechanical hand-over (`agents/handover.mjs <old id> <old n>`) and the rest of NEW-COORDINATOR-SEQUENCE.md.
  */
 export function newCoordinatorPrompt(o: { oldId: string; oldN: number | null; model: string; effort: string; words?: string; mode?: "carry" | "fresh" }): string {
+  if (o.mode === "fresh") return startCoordinatorPrompt(o);
   const n = o.oldN ?? "<n>";
   return [
-    `You are the new coordinator of Polio, started by J from the C-Panel's New coordinator button (${o.mode === "fresh" ? "fresh: J's words only" : "carry the old coordinator's work"}).`,
+    `You are the new coordinator of Polio, started by J from the C-Panel's New coordinator button (carry the old coordinator's work).`,
     `First call the skill \`kit-coordinator\`. Then run \`node agents/handover.mjs ${o.oldId || "<old id>"} ${n} < /dev/null\` from \`${PLEO_FOLDER}\` (the mechanical hand-over: handout, watchers, lane list) and do the rest of \`handovers/NEW-COORDINATOR-SEQUENCE.md\` at once, no questions.`,
     `J picked ${o.model} ${o.effort} for you: if the app's model menu shows another, say so in one line.`,
     ...(o.words?.trim() ? ["", "J's words, whole:", o.words.trim()] : []),

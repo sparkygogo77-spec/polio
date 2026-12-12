@@ -21,7 +21,9 @@ const boxOfEl = (el: Element): Box => { const r = el.getBoundingClientRect(); re
 /** The thing J presses on, under the layer. */
 export function pickAt(x: number, y: number): Element | null {
   const top = document.elementsFromPoint(x, y).find((e) => !inLayer(e));
-  return subjectOf(top ?? null);
+  /* 🎯 CROSSCHIP: the drawing inside a key is the key: taking out only its icon is never what was meant. */
+  const key = top?.closest("svg")?.closest("button, a, [role=button]") ?? null;
+  return key && !key.closest("[data-node-id]") ? key : subjectOf(top ?? null);
 }
 
 /*

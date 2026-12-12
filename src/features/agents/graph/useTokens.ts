@@ -20,8 +20,9 @@ export function seedTokens(read: TokensRead) {
   useTokenStore.setState({ read, byId: read.ok ? Object.fromEntries(read.chats.map((c) => [c.id, c])) : {} });
 }
 
+const seeded = () => typeof window !== "undefined" && !!(window as unknown as { __tokengraphSeeded?: boolean }).__tokengraphSeeded;
 async function pull() {
-  if (busy || (typeof window !== "undefined" && (window as unknown as { __tokengraphSeeded?: boolean }).__tokengraphSeeded)) return;
+  if (busy || seeded()) return;
   busy = true;
   try {
     /* 📊 USAGEPANES (J, 9 Dec: "the failing usage live chart"): the live Builder's own route answers "no chats" (it has
@@ -33,6 +34,7 @@ async function pull() {
         const r = await fetch(url, { cache: "no-store" });
         if (!r.ok) continue;
         const j = (await r.json()) as TokensRead;
+        if (seeded()) return; // a test put its own read in while this one was on its way
         if (j && j.ok && j.chats.length) { seedTokens(j); return; }
         if (j && j.ok) empty = j;
       } catch { /* the next door */ }

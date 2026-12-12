@@ -51,14 +51,15 @@ try {
   ok((await call(P, "POST", "/helper/update", { origin: "https://evil.example" })).status === 403, "another origin is refused");
   ok((await call(P, "POST", "/helper/update", { origin: null })).status !== 200, "no origin is refused");
   ok((await call(P, "POST", "/helper/update", { host: "localhost:1" })).status === 421, "a wrong Host is refused");
-  ok((await call(P, "GET", "/helper/update")).status === 405, "GET does not start it");
+  const look = await call(P, "GET", "/helper/update");
+  ok(look.status === 200 && look.body.state === "idle", "GET only says how it is going, and starts nothing");
   ok(started.length === 0, "none of those started anything");
 
   const r = await call(P, "POST", "/helper/update");
   ok(r.status === 200 && r.body.ok && r.body.started === true && r.headers["access-control-allow-origin"] === B, "the Builder's press starts the update");
   ok(started.length === 1, "update.ps1 is started once");
   const a = started[0]?.args ?? [];
-  ok(started[0]?.file === "powershell.exe" && a.includes("-File") && a[a.indexOf("-File") + 1] === join(dir, "update.ps1") && a.includes("-NoWait") && a.includes("Hidden"), "it runs the install's own update.ps1, hidden, with -NoWait");
+  ok(started[0]?.file === "powershell.exe" && a.at(-1).includes(`'${join(dir, "update.ps1")}'`) && /-NoWait/.test(a.at(-1)) && /-WindowStyle Hidden/.test(a.at(-1)), "it runs the install's own update.ps1, hidden, with -NoWait");
 
   const again = await call(P, "POST", "/helper/update");
   ok(again.status === 200 && again.body.started === false && started.length === 1, "a second press while it runs starts nothing");

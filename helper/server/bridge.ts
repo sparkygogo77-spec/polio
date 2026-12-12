@@ -146,5 +146,5 @@ export function testFrameAt(dir: string, id: string, n: string): { path: string;
 }
 
 /** The doors this Helper has, on `/health`: a Builder tells an older Helper by a door missing here, never by a guess. */
-export const DOORS = ["lanes", "lanes/file", "lanes/press", "lanes/start", "lanes/stop", "lanes/running", "jars", "jars/log", "testview/runs", "sessions", "helper/update"] as const;
+export const DOORS = ["lanes", "lanes/file", "lanes/press", "lanes/start", "lanes/stop", "lanes/running", "jars", "jars/log", "testview/runs", "sessions", "helper/update", "live/lag"] as const;
 export const PRESS_EXTRA = ["iterate", "session-start"] as const;

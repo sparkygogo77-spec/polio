@@ -74,8 +74,9 @@ import { RenameLabel } from "./coordpanel/RenameLabel";
 import { setOrbitEmpty, useOrbitState } from "./coordpanel/orbit";
 import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
-import { PaneQueue, QueueLine, StartCards, useStartSwap } from "./queue/QueueLine";
-import { CoordTasks } from "./coordpanel/CoordTasks";
+import { PaneQueue, QueueLine, StartCards } from "./queue/QueueLine";
+import { StartPage } from "./queue/start/StartPage";
+import { useStartSwap } from "./queue/start/swap";
 import { ColumnGraph } from "./graphs/ColumnGraph";
 import { FilesPanel } from "./coordpanel/files/FilesPanel";
 import { loadMapInPanel, useMapInPanel } from "@/features/animmap/place";
@@ -92,6 +93,7 @@ import { useFiles } from "./coordpanel/files/store";
 import { useWorkspaceSlot } from "./workspace";
 import { PanelCycler } from "./coordpanel/cycler/Cycler";
 import { ChatRoom, StuckMark } from "./limits/ChatRoom";
+import { BrowserRoom } from "./limits/BrowserRoom";
 import { ChatSize } from "./limits/ChatSize";
 import { useSeatPick } from "./limits/SeatSwitch";
 import { RunningOnPc } from "./running/RunningOnPc";
@@ -2441,6 +2443,10 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 </Block>
                 {/* 🗂️ HEADER (J, 23 Nov: "remove these boxes"; Part 3: "delete the pane these buttons all came from"): no shelf
                     row and no tab row; the head's buttons open what they held on the right. */}
+                {/* 🎚 USAGELIVE (J, 11 Dec: "make this the slider in my c panel"): browser tests at once, who runs, who waits. */}
+                {isDocked && !twin ? <BrowserRoom tone={cc.inner} /> : null}
+                {/* 📈 USAGELIVE: the live usage chart, a small box under the head that its own key folds away. */}
+                {isDocked && !twin && !startSwap ? <ColumnGraph tone={cc.inner} chats={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => !x.id.startsWith("pending:")).map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} /> : null}
                 {/* 📊 USAGEPANES: every chat's usage card (or one pane's), right of the panel. */}
                 {isDocked ? <UsageStrip owner={col.coord?.id ?? ""} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} tone={cc.inner} /> : null}
                 {isDocked ? <RightSpace feed={feed} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} base={base} now={now} tone={cc.inner} onAnswered={() => setTimeout(() => void readLanes(), 300)}
@@ -2482,13 +2488,13 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           ❓ PANEQ2 job 3 (J, 8 Dec 02:19: "these questions should be removed … here is where ill interact with
                           the coordinator alone"): docked, no such list; those questions are in the cube's all-in-one list. */}
                       {/* 🧭 COORDFLOW: on the whole screen the coordinator's task dots head its column. */}
-                      {col.coord && !isDocked ? <div data-coord-tasks-box="" className="shrink-0 rounded-lg" style={{ border: `1px dotted ${cc.outer}`, background: "rgba(0,0,0,.35)" }}><CoordTasks coordId={col.coord.id} merges={feed?.merges} tone={cc.inner} /></div> : null}
                       {col.coord && !isDocked && paneAsks(col.coord) ? <div data-coord-asks={col.coord.id} className="flex shrink-0 flex-col gap-1.5 rounded-lg" style={{ padding: "8px 9px", border: `2px solid ${cc.outer}`, background: "rgba(0,0,0,.3)" }}>
                         <b style={{ fontSize: 13, color: cc.inner }}>{coordName(col)}</b>{paneAsks(col.coord)}
                       </div> : null}
                       {/* 💠 POLISH2 (16:42, marks 5 and 6): no area chips; every chat shows, and the head's folders say the builds. */}
                       {/* 🔀 STARTSWAP: swapped, the column shows its prepared chats as start cards, newest at the bottom, in place of its panes. */}
-                      {startSwap ? <StartCards chats={[...col.panes, ...col.foot]} /> : null}
+                      {/* 🚀 STARTPAGE: docked, that is the Start page: coordinator, merge, every card; nothing of the chats under it. */}
+                      {!startSwap ? null : isDocked ? <StartPage feed={feed} coordId={col.coord?.id ?? ""} /> : <StartCards chats={[...col.panes, ...col.foot]} />}
                       {/* 🧩 CPANELQ (J, 9 Dec: "we have an excess amount of these the cards should be put in a toggle able page not whatever
                           these are here not real chat panes"): a prepared chat that never started is a start card only (the ⇅ Start cards page). */}
                       {(startSwap ? [] : steadyPanes(col.id, col.panes, over === col.id)).filter((x) => !x.id.startsWith("pending:") && paneShown(x, ringView) && !rimHidden({ state: x.state, lastSeen: x.lastSeen, sentAt: x.sentAt, asks: Math.max(feed ? asksOf(feed, col, x).length : 0, cubes.get(x.id)?.length ?? 0), stuck: x.stuck }, now, rimAll)).map((x, i) => {
@@ -2512,7 +2518,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           one line each (the question and the chat it came from), and a line opens its question. */}
                       {isDocked ? null : carried}
                       {/* 🧹 PANEL3 (J's 23:53 mark 9, line 10): Fold every chat and Open every chat as one toggle at the list's foot. */}
-                      {col.panes.length > 1 ? (() => {
+                      {col.panes.length > 1 && !(startSwap && isDocked) ? (() => {
                         const anyOpen = col.panes.some((x) => flipped[x.id] ?? false);
                         const words = anyOpen ? "Fold every chat" : "Open every chat";
                         return (
@@ -2524,8 +2530,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         );
                       })() : null}
                       {/* 🧭 COORDFLOW: every chat of this column (the coordinator first) one line of one live token graph, under the panes. */}
-                      <ColumnGraph tone={cc.inner} chats={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => !x.id.startsWith("pending:")).map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} />
-                      {!col.panes.length ? <p data-manager-no-panes="" className="m-0 px-1 py-2" style={{ fontSize: 12, color: SOFT }}>No chat is working under {col.label} just now.</p> : null}
+                      {isDocked ? null : <ColumnGraph tone={cc.inner} chats={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => !x.id.startsWith("pending:")).map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} />}
+                      {!col.panes.length && !(startSwap && isDocked) ? <p data-manager-no-panes="" className="m-0 px-1 py-2" style={{ fontSize: 12, color: SOFT }}>No chat is working under {col.label} just now.</p> : null}
                     </>
                   )}
                 </div>
@@ -2542,8 +2548,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         Part 3 (J's Builder note, 23 Nov: "this textbox im currently texting from should actually be the bottom
                         terminal line"): the message box is always here and its typing row IS the line: a click types at once,
                         the chevron opens the messages above it, Esc shuts them. Edits fold into +N at the line's left. */}
-                    {/* 🧭 COORDFLOW: the coordinator's task list as dots standing on its bar, the merge the last dot (J's to press). */}
-                    {col.coord && !termOpen ? <CoordTasks coordId={col.coord.id} merges={feed?.merges} tone={cc.inner} /> : null}
                     <MessageVoid bare open={termOpen} onEscape={() => setTermOpen(false)} onOpen={() => setTermOpen(true)} lineH={TERM_LINE_H}
                       lineStart={null /* 📝 NOTES: the notes always stand above the line now; the +N key that folded them is gone (undo: put <EditsButton tone={cc.outer} /> back) */}
                       lineEnd={(

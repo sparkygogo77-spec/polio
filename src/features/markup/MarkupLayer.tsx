@@ -34,17 +34,17 @@ import { edgeAt, edgeLines, lookOf, type EdgeFind, type Side } from "./looks";
 import { keepSent } from "./pending";
 import { clearKept, shownN, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setViewPic, setZoom, sigOf, useKept, withNoteShots, withoutRenames, type Pic, type Pics } from "./kept";
 import { noteShotField } from "./NotePrompt";
-import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
+import { PartMenu, type PartAct } from "./PartMenu";
+import { boardParents, boxOfEl, copyOf, landingAt, holderOf, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
 import { boardFrame, boxOf, describe, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
 import { nameOf } from "./edits";
-import { askNote, closeMarkup, markSent, useMarkup, withIterations } from "./store";
+import { closeMarkup, markSent, useMarkup, withIterations } from "./store";
 import { holdOutside, unfreeze } from "./freeze";
 import { landOnModels } from "@/features/models/float/store";
 import { canvasesIn } from "./canvasShots";
 import { layerPaints, rowsWithPictures, rowWords as pasteRowWords } from "@/features/pasteup/compose";
 import { markTarget } from "./markTarget";
-import { openPage } from "@/core/shell/workspacePages";
-import { DRAW_PATH } from "@/features/drawpad/DrawButton";
+import { openDraw } from "@/features/drawpad/DrawButton";
 import { bigEnough, clampTo, createAt, CREATE_FILL, dragBox, hueHex, NEUTRALS, shiftCreate, sizeCreate, SPECTRUM } from "./create";
 
 type Tool = "auto" | "arrow" | "area" | "create" | "move" | "focus" | "rename" | "edges";
@@ -620,6 +620,18 @@ function Layer() {
   const [hover, setHover] = React.useState<{ el: Element; box: Box; name: string } | null>(null);
   const [shapes, setShapes] = React.useState(false);
   const holdTag = React.useRef(false);
+  /* 🎯 CROSSCHIP (J, 11 Dec 20:11: deleting through Mark up "is a better way i want but doesnt always work that way"): the tag moved on
+     to whatever part the pointer crossed on its way to ✕ Remove. A press on a part now holds it there (again: the part around it). */
+  const [held, setHeld] = React.useState(false);
+  const heldRef = React.useRef(held); heldRef.current = held;
+  const hoverRef = React.useRef(hover); hoverRef.current = hover;
+  /* The right press's list, the crosshair's own (`PartMenu`), on any part with any tool. */
+  const [menu, setMenu] = React.useState<{ x: number; y: number; el: Element } | null>(null);
+  const menuRef = React.useRef(menu); menuRef.current = menu;
+  const act = React.useRef<(what: PartAct) => void>(() => {});
+  /* The mark being written about in the row's box: the one asked for, else the newest. */
+  const [about, setAbout] = React.useState<number | null>(null);
+  const promptBox = React.useRef<HTMLInputElement>(null);
   const [lookDrag, setLookDrag] = React.useState<{ el: Element; at: Pt; grab: Pt; size: { w: number; h: number }; over: Element | null } | null>(null);
   const [edge, setEdge] = React.useState<(EdgeFind & { at: Pt; pinned: boolean; name: string }) | null>(null);
   const [litLine, setLitLine] = React.useState<number | null>(null);
@@ -706,10 +718,12 @@ function Layer() {
       if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.closest("input, textarea, select, [contenteditable='true']"))) return;
-      const all = useKept.getState().edits;
-      if (!all.length) return;
+      /* 🎯 CROSSCHIP (J, 22:40: "im trying to prompt … theres no box anywhere"): the key lands in the row's box (it was asked of a line the panel no longer draws). */
+      const box = promptBox.current;
+      if (!box) return;
       e.preventDefault(); e.stopPropagation();
-      askNote(Math.max(...all.map((x) => x.id)), e.key);
+      box.focus(); box.setRangeText(e.key, box.value.length, box.value.length, "end");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
@@ -721,6 +735,8 @@ function Layer() {
     setFree((was) => (was.length === own.length && was.every((h, i) => h.x === own[i]!.x && h.y === own[i]!.y && h.w === own[i]!.w && h.h === own[i]!.h) ? was : own));
     setCoordOn([...document.querySelectorAll("[data-void-input]")].some((f) => { const r = f.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight; }));
     setBoxSend(!!boxSendOnScreen());
+    /* The part in hand can slide (the panes rise as the notes grow): its outline goes with it. */
+    if (!holdTag.current) setHover((h) => { if (!h) return h; if (!h.el.isConnected) return null; const b = boxOfEl(h.el); return near(b, h.box) ? h : { ...h, box: b }; });
   }, [zoomed]);
   React.useLayoutEffect(() => {
     look();
@@ -749,7 +765,14 @@ function Layer() {
   focusRef.current = focusOnScreen;
   /* Escape leaves; the board's own keys never see what is typed here. */
   React.useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !(e.target as HTMLElement)?.closest?.("input,textarea")) { e.preventDefault(); closeMarkup(); } };
+    const k = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && menuRef.current) { e.preventDefault(); e.stopPropagation(); setMenu(null); return; }
+      if ((e.target as HTMLElement)?.closest?.("input,textarea")) return;
+      if (e.key === "Escape") { e.preventDefault(); if (heldRef.current) { setHeld(false); setHover(null); } else closeMarkup(); return; }
+      /* Delete takes out the part in hand: the one held, pointed at with ✥, or under the list. */
+      const el = menuRef.current?.el ?? hoverRef.current?.el;
+      if ((e.key === "Delete" || e.key === "Backspace") && el) { e.preventDefault(); e.stopPropagation(); setMenu(null); removeNow.current(el); }
+    };
     window.addEventListener("keydown", k, true);
     return () => window.removeEventListener("keydown", k, true);
   }, []);
@@ -779,7 +802,9 @@ function Layer() {
   const remove = (id: number) => { setEdits((all) => without(all, id)); parts.current.delete(id); setEditing(null); };
 
   /* ---------------------------------------------------------------- a part picked up and dropped */
+  const lastHeld = React.useRef<{ el: Element; from: Element } | null>(null);
   const startDrag = (e: React.PointerEvent, el: Element, id?: number) => {
+    if (!heldRef.current) lastHeld.current = null;
     const ed = id === undefined ? undefined : editsRef.current.find((x) => x.id === id);
     const at = ed && (ed.kind === "move" || ed.kind === "swap") ? ed.kind === "move" ? ed.drop : ed.from : boxOfEl(el);
     const from = id === undefined ? boxOfEl(el) : at;
@@ -792,7 +817,9 @@ function Layer() {
       setDrag(null);
       const over = landingAt(ev.clientX, ev.clientY, el);
       if (Math.hypot(ev.clientX - last.start[0], ev.clientY - last.start[1]) < 4 || !over) {
-        if (!over && Math.hypot(ev.clientX - last.start[0], ev.clientY - last.start[1]) >= 4) setSaid("Not moved: drop it on a part, or before or after one.");
+        if (Math.hypot(ev.clientX - last.start[0], ev.clientY - last.start[1]) >= 4) { if (!over) setSaid("Not moved: drop it on a part, or before or after one."); return; }
+        /* A press without a drag holds the part; on the part already held, the one around it. */
+        if (id === undefined) { const was = lastHeld.current; const up = was?.el === el || was?.from === el ? holderOf(was.el) : null; const next = up && up !== document.body ? up : el; lastHeld.current = { el: next, from: el }; setHover({ el: next, box: boxOfEl(next), name: nameOf(describe(next, "near")) }); setHeld(true); }
         return;
       }
       drop(el, over, [ev.clientX - last.grab[0], ev.clientY - last.grab[1]], id);
@@ -828,6 +855,17 @@ function Layer() {
       patch(a.id, (x) => (x.kind === "area" ? { ...x, elements: r.elements.map((el) => ({ ...el, how: "in-area" as const })) } : x));
     };
     const off = dragListen(mv, up);
+  };
+
+  /** 🎯 CROSSCHIP: the area leaves Mark up's list, becomes a chip in the prompt and opens in the picture editor; with no prompt line open it stays as it was. */
+  const rearrange = async (a: AreaEdit) => {
+    const { areaChip } = await import("@/features/studio/interface/pick/toPrompt");
+    const c = await areaChip(a.box);
+    if (!c) return;
+    const ready = await c.ready;
+    remove(a.id);
+    closeMarkup();
+    if (ready) { const { openChip } = await import("@/features/studio/pastepic/store"); await openChip(c.token); }
   };
 
   /* ---------------------------------------------------------------- ✏️ MARKCREATE: a new item's space: drag it out, move it by its bar, size it by its corner */
@@ -892,7 +930,31 @@ function Layer() {
   };
 
   /* ---------------------------------------------------------------- 🖍️ MARKUP4: copy a look, remove, reshape, an edge's lines */
-  const noteFor = (id: number) => (docked ? askNote(id) : setEditing(id));
+  const noteFor = (id: number) => { if (!docked) { setEditing(id); return; } setAbout(id); window.setTimeout(() => promptBox.current?.focus(), 0); };
+  /* Docked, what is typed before the first mark goes on that mark; a new mark is the one written about. */
+  const newest = edits.length ? Math.max(...edits.map((e) => e.id)) : null;
+  React.useEffect(() => {
+    setAbout(null);
+    if (newest === null || !docked || !note.trim()) return;
+    patch(newest, (e) => (e.note ? e : { ...e, note }));
+    setNote("");
+  }, [newest]); // eslint-disable-line react-hooks/exhaustive-deps
+  const aboutEdit = edits.find((e) => e.id === about) ?? edits.find((e) => e.id === newest);
+  /* Any right press while marking, on the C-Panel's own keys too (the layer is cut open over those). */
+  React.useEffect(() => {
+    if (mode !== "builder") return;
+    const open = (e: MouseEvent) => {
+      const t = e.target as Element | null;
+      if (t?.closest("[data-part-menu], [data-markup-ui], input, textarea")) return;
+      e.preventDefault(); e.stopPropagation();
+      const el = pickAt(e.clientX, e.clientY) ?? underAt(e.clientX, e.clientY);
+      if (!el || el === document.body || el === document.documentElement) { setMenu(null); return; }
+      setHover(null); setHeld(false);
+      setMenu({ x: e.clientX, y: e.clientY, el });
+    };
+    window.addEventListener("contextmenu", open, true);
+    return () => window.removeEventListener("contextmenu", open, true);
+  }, [mode]);
   const findEdge = (x: number, y: number) => {
     const f = edgeAt(x, y, (el) => !!el.closest(LAYER));
     return f ? { ...f, at: [x, y] as Pt, pinned: false, name: nameOf(describe(f.el, "edge-of")) } : null;
@@ -902,14 +964,14 @@ function Layer() {
     if (looking.current) cancelAnimationFrame(looking.current);
     looking.current = requestAnimationFrame(() => {
       looking.current = 0;
-      if (tool === "move" && !drag && !lookDrag && !holdTag.current) {
+      if (tool === "move" && !drag && !lookDrag && !holdTag.current && !heldRef.current && !menuRef.current) {
         const el = pickAt(x, y);
         setHover((h) => (h?.el === el ? h : el ? { el, box: boxOfEl(el), name: nameOf(describe(el, "near")) } : null));
       }
       if (tool === "edges") setEdge((was) => { if (was?.pinned) return was; const f = findEdge(x, y); if (f && was && f.el === was.el && f.side === was.side) return { ...was, at: f.at }; return f ?? was; });
     });
   };
-  React.useEffect(() => { setHover(null); setShapes(false); holdTag.current = false; if (tool !== "edges") setEdge(null); }, [tool, moveMode]);
+  React.useEffect(() => { setHover(null); setHeld(false); setShapes(false); holdTag.current = false; if (tool !== "edges") setEdge(null); }, [tool, moveMode]);
   React.useEffect(() => () => cancelAnimationFrame(looking.current), []);
   const copyLook = (a: Element, b: Element) => {
     const cs = getComputedStyle(a);
@@ -932,8 +994,33 @@ function Layer() {
     };
     const off = dragListen(mv, up);
   };
-  const doneTag = () => { setHover(null); setShapes(false); holdTag.current = false; };
-  const removePart = (el: Element) => { add({ kind: "remove", target: partOf(el, "removed"), box: boxOfEl(el) }); doneTag(); };
+  const doneTag = () => { setHover(null); setHeld(false); setShapes(false); holdTag.current = false; };
+  const removePart = (el: Element) => {
+    const box = boxOfEl(el);
+    /* Pressed twice on one part: one mark. */
+    if (!editsRef.current.some((x) => x.kind === "remove" && x.box.x === box.x && x.box.y === box.y && x.box.w === box.w && x.box.h === box.h)) add({ kind: "remove", target: partOf(el, "removed"), box });
+    doneTag();
+  };
+  const removeNow = React.useRef(removePart); removeNow.current = removePart;
+  act.current = (what) => {
+    const el = menu?.el;
+    if (!el) return;
+    if (what === "bigger") { const up = holderOf(el) ?? el.parentElement; if (up && up !== document.body) setMenu({ ...menu, el: up }); return; }
+    setMenu(null);
+    if (what === "stop") closeMarkup();
+    else if (what === "other") { closeMarkup(); void import("@/features/studio/interface/pick/PickMode").then((m) => m.usePick.getState().set(true)); }
+    else if (what === "remove") removePart(el);
+    else if (what === "note") noteFor(add({ kind: "reshape", target: partOf(el, "reshaped"), box: boxOfEl(el), shape: "note" }));
+    else if (what === "chip") void import("@/features/studio/interface/pick/toPrompt").then((m) => m.partToPrompt(el));
+    else if (what === "board") { closeMarkup(); void import("@/features/studio/interface/pick/dissect").then((m) => m.takePart(el)).catch(() => undefined); }
+    else void (async () => {
+      const c = await (await import("@/features/studio/interface/pick/toPrompt")).partChip(el);
+      if (!c) return;
+      const ready = await c.ready;
+      closeMarkup();
+      if (ready) await (await import("@/features/studio/pastepic/store")).openChip(c.token);
+    })();
+  };
   const reshapePart = (el: Element, shape: Reshape) => { const id = add({ kind: "reshape", target: partOf(el, "reshaped"), box: boxOfEl(el), shape }); doneTag(); if (shape === "note") noteFor(id); };
   const edgeEdit = (f: EdgeFind, i: number, action: EdgeAction) => { const id = add({ kind: "edge", target: partOf(f.el, "edge-of"), box: f.box, line: f.lines[i]!, action }); if (action === "note") noteFor(id); };
 
@@ -941,6 +1028,7 @@ function Layer() {
   const down = (e: React.PointerEvent) => {
     if (e.button !== 0 || busy) return;
     e.preventDefault();
+    if (menu) { setMenu(null); return; }
     /* ✍️ WORDS (J, 18 Nov 2026: Mark up's buttons "are then inaccessible" while marking): a press on a ✍️ Mark up
        button under the layer leaves Mark up, as the button says. With ✥ Move it is a part like any other, to drag. */
     if (tool !== "move" && markupButtonAt(e.clientX, e.clientY)) { closeMarkup(); return; }
@@ -959,7 +1047,7 @@ function Layer() {
     }
     if (tool === "move") {
       const el = pickAt(e.clientX, e.clientY);
-      if (el) { setHover(null); if (moveMode === "look") startLook(e, el); else startDrag(e, el); }
+      if (el) { setHover(null); setHeld(false); if (moveMode === "look") startLook(e, el); else startDrag(e, el); }
       return;
     }
     /* 🔍 A click holds what the lens shows (its list can then be pointed at); a click elsewhere looks again there. */
@@ -1146,6 +1234,13 @@ function Layer() {
             <div key={k} data-markup-corner={k} className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-white" style={{ left: `${fx * 100}%`, top: `${fy * 100}%`, background: AMBER, cursor: k === "nw" || k === "se" ? "nwse-resize" : "nesw-resize" }}
               onPointerDown={(e) => gripArea(e, { id: a.id, kind: "corner", ax, ay, dx: 0, dy: 0, from: a.box })} />
           )) : null}
+          {/* 🎯 CROSSCHIP (J, 16 Nov: "select and reduce to a small area for changes that arent limited to strokes just re arrangement"):
+              the area's own parts, there to drag, in the one picture editor; it is a chip in the prompt. */}
+          {a.box.w >= 24 && a.box.h >= 24 ? (
+            <button type="button" data-markup-rearrange={nOf(a.id)} title="Move what is in this area: it opens over the workspace, its parts there to drag, size, remove and draw on" className="pointer-events-auto absolute"
+              style={{ ...btn, right: 0, ...(a.box.y > 30 ? { bottom: "calc(100% + 5px)" } : { top: "calc(100% + 5px)" }), color: "#04121c", background: AMBER, borderColor: AMBER }}
+              onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); void rearrange(a); }}>✥ Move what's in it</button>
+          ) : null}
         </div>
       ))}
       {/* ✏️ MARKCREATE: each new item's space: its colour, the ink inside it, a bar to move it and a corner to size it (with ⊞ Create). */}
@@ -1225,12 +1320,12 @@ function Layer() {
       {/* ✥ pointed at a part: its outline, and its tag with ✕ Remove and Reshape (a short pick plus "+ note"). */}
       {tool === "move" && hover && !drag && !lookDrag ? (
         <>
-          <div data-markup-hover="" className="pointer-events-none absolute" style={{ left: hover.box.x, top: hover.box.y, width: hover.box.w, height: hover.box.h, outline: `1.5px dashed ${moveMode === "look" ? CHIP.green : "rgba(255,255,255,.8)"}` }} />
+          <div data-markup-hover="" className="pointer-events-none absolute" style={{ left: hover.box.x, top: hover.box.y, width: hover.box.w, height: hover.box.h, outline: `${held ? "2px solid" : "1.5px dashed"} ${moveMode === "look" ? CHIP.green : "rgba(255,255,255,.8)"}` }} />
           {moveMode === "move" ? (
-            <div data-markup-part-tag={hover.name} className="absolute flex items-center" style={{ left: Math.max(4, Math.min(view.w - 250, hover.box.x)), top: Math.max(4, hover.box.y - 26), gap: 3, padding: "2px 4px", borderRadius: 6, background: "rgba(10,6,18,.95)", border: `1px solid ${LINE}`, color: "#f6f1ff", font: "700 10.5px ui-monospace, monospace", cursor: "default", zIndex: 4 }}
+            <div data-markup-part-tag={hover.name} data-held={held ? "1" : "0"} className="absolute flex items-center" style={{ left: Math.max(4, Math.min(view.w - 250, hover.box.x)), top: Math.max(4, hover.box.y - 26), gap: 3, padding: "2px 4px", borderRadius: 6, background: "rgba(10,6,18,.95)", border: `1px solid ${LINE}`, color: "#f6f1ff", font: "700 10.5px ui-monospace, monospace", cursor: "default", zIndex: 4 }}
               onPointerEnter={() => { holdTag.current = true; }} onPointerLeave={() => { holdTag.current = false; setShapes(false); }} onPointerDown={(e) => e.stopPropagation()}>
               <span style={{ maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: SOFT }}>{hover.name}</span>
-              <button type="button" data-markup-remove="" title="Remove this part (greyed and crossed out here; the board is not changed)" style={{ ...btn, color: CHIP.red, borderColor: CHIP.red }} onClick={() => removePart(hover.el)}>✕ Remove</button>
+              <button type="button" data-markup-remove="" title="Remove this part (Delete): greyed and crossed out here; the board is not changed. Press a part to hold it" style={{ ...btn, color: CHIP.red, borderColor: CHIP.red }} onClick={() => removePart(hover.el)}>✕ Remove</button>
               <span style={{ position: "relative" }}>
                 <button type="button" data-markup-reshape="" aria-expanded={shapes} title="Reshape: list, table, cards, one row, smaller, bigger" style={{ ...btn, ...(shapes ? lit : {}) }} onClick={() => setShapes((s) => !s)}>Reshape ▾</button>
                 {shapes ? (
@@ -1243,6 +1338,12 @@ function Layer() {
           ) : null}
         </>
       ) : null}
+      {menu ? (() => { const b = boxOfEl(menu.el); return (
+        <>
+          <div data-markup-menu-part="" className="pointer-events-none absolute" style={{ left: b.x, top: b.y, width: b.w, height: b.h, outline: "2px solid #7c5cff", background: "rgba(124,92,255,.10)" }} />
+          {createPortal(<PartMenu at={menu} name={nameOf(describe(menu.el, "near"))} tool="markup" run={(w) => act.current(w)} />, document.body)}
+        </>
+      ); })() : null}
       {/* ⧉ Copy look: A's see-through copy follows the pointer; the part it would restyle is outlined in green. */}
       {lookDrag ? (
         <>
@@ -1306,7 +1407,7 @@ function Layer() {
                       onBlur={() => setEditing(null)}
                       style={{ width: home ? 150 : 200, background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.35)", borderRadius: 4, padding: "1px 5px", fontSize: 11.5 }} />
                   ) : (
-                    <button type="button" data-markup-row-note={n} style={{ color: e.note ? "#fff" : "#a9b6c8", maxWidth: home ? 130 : 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => (home ? askNote(e.id) : setEditing(e.id))}>{e.note ? `“${e.note}”` : "+ note"}</button>
+                    <button type="button" data-markup-row-note={n} style={{ color: e.note ? "#fff" : "#a9b6c8", maxWidth: home ? 130 : 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => (home ? noteFor(e.id) : setEditing(e.id))}>{e.note ? `“${e.note}”` : "+ note"}</button>
                   )}
                   <span className="ml-auto flex items-center gap-1">
                     {chips.map((x) => {
@@ -1349,15 +1450,35 @@ function Layer() {
           ) : null}
           {/* 🧩 PANELCLICK (J, 11 Dec 08:57, on the top bar's Draw: "should we merge this setting with markup"): the drawing pad is one
               of Mark up's keys now, so the top bar has one button less. */}
-          <button type="button" data-markup-drawpad="" style={btn} title="Drawing pad: pen, colours, shapes and text in your workspace; save it or send it to a chat" aria-label="Drawing pad"
-            onClick={() => { openPage(DRAW_PATH, "Draw"); if (!window.location.pathname.startsWith("/builder")) void import("@/core/actions").then(({ getActions }) => getActions().navigate("/builder")); }}>{home ? "🖌" : "🖌 Pad"}</button>
+          <button type="button" data-markup-drawpad="" style={btn} title="Draw on blank paper over your workspace: pen, colours, shapes and text; Done puts it in your prompt (your marks are kept)" aria-label="Drawing pad"
+            onClick={() => { closeMarkup(); openDraw(); }}>{home ? "🖌" : "🖌 Pad"}</button>
           <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} title="Undo: take the last edit back" aria-label="Undo" onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>↶</button>
+          {/* 🎯 CROSSCHIP (J, 11 Dec 22:40, marking with the C-Panel open: "theres no box anywhere"): the place to type, always in the row. Docked it is
+              the note of the mark just drawn (its number beside it), or of the one asked for; the message box's Send takes them all. */}
+          {docked ? (
+            <label data-markup-prompt-for={aboutEdit ? nOf(aboutEdit.id) : ""} className="flex items-center" style={{ flex: "1 1 340px", minWidth: 260, maxWidth: 520, height: 22, margin: "0 3px", borderRadius: 6, background: "#000", border: "1px solid #9fe3ff", overflow: "hidden" }}>
+              <b aria-hidden style={{ flex: "none", padding: "0 6px", fontSize: 11, color: "#9fe3ff" }}>{aboutEdit ? nOf(aboutEdit.id) : "✎"}</b>
+              <input ref={promptBox} data-markup-prompt="" {...(aboutEdit ? noteShotField(aboutEdit.id) : {})} value={aboutEdit ? aboutEdit.note : note}
+                aria-label={aboutEdit ? `What to change at mark ${nOf(aboutEdit.id)}` : "What to change: draw where after, or before"}
+                placeholder={aboutEdit ? "What to change here" : "What to change (then mark where)"} title={BUNDLE_WORDS}
+                onChange={(e) => { const v = e.target.value; if (aboutEdit) patch(aboutEdit.id, (x) => ({ ...x, note: v })); else setNote(v); }}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Escape") { e.preventDefault(); e.currentTarget.blur(); return; }
+                  if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  /* Enter: this one is said. Ctrl+Enter: send every mark. */
+                  if (e.ctrlKey || e.metaKey) { const go = boxSendOnScreen(); if (go instanceof HTMLElement) go.click(); else void send(); } else e.currentTarget.blur();
+                }}
+                style={{ flex: "1 1 auto", minWidth: 0, height: "100%", padding: "0 7px 0 0", border: 0, outline: "none", background: "transparent", color: "#fff", fontSize: 11.5 }} />
+            </label>
+          ) : null}
           {docked ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)"
             style={{ width: 200, height: 22, background: "#000", color: "#fff", border: `1px solid ${LINE}`, borderRadius: 6, padding: "0 7px", fontSize: 11 }} />}
           {boxSend ? null : <button type="button" data-markup-send={edits.length} data-markup-again={failed ? "" : undefined} disabled={!edits.length || busy} title={home?.typing ? "Send every edit to the coordinator, with the words in its message box" : "Send every edit to the coordinator"} style={{ ...btn, marginLeft: home ? "auto" : undefined, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>{failed ? "Send again" : "Send"}{edits.length ? ` · ${edits.length}` : ""}</button>}
           {home ? <button type="button" data-markup-more="" aria-pressed={more} style={{ ...btn, ...(more ? lit : {}) }} title={more ? "Fewer: only the tools you used last" : "Every tool, and the list of edits"} aria-label="More tools" onClick={() => setMore((m) => !m)}>⋯</button> : null}
           {/* 🧹 PANEL3 (J, 19 Nov: bundling): one quiet line by Send. */}
-          {edits.length && !said ? <span data-markup-bundle="" title={BUNDLE_WORDS} style={{ fontSize: 10.5, color: SOFT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flex: "0 1 auto", padding: "0 4px" }}>{BUNDLE_WORDS}</span> : null}
+          {edits.length && !said && !docked ? <span data-markup-bundle="" title={BUNDLE_WORDS} style={{ fontSize: 10.5, color: SOFT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flex: "0 1 auto", padding: "0 4px" }}>{BUNDLE_WORDS}</span> : null}
           {home?.folded && !more ? null : <button type="button" data-markup-snapshot="" disabled={busy} style={btn} title="Save the whole view and every element on it, for the coordinator to publish for your comments" aria-label="Snapshot" onClick={() => void snapshot()}>📸</button>}
           <button type="button" data-markup-close="" style={btn} title="Leave mark-up (Esc)" onClick={closeMarkup}>Done</button>
           {said ? <span data-markup-said="" role="status" title={said} style={{ fontSize: 10.5, color: SOFT, ...(home?.folded ? { maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : { flexBasis: "100%" }) }}>{said}</span> : null}

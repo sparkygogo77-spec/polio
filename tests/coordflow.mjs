@@ -3,7 +3,7 @@
  * chips that queue briefs two to a chat, and the token feed's empty answer on the live site. No server.
  *
  *   node tests/coordflow.mjs
- * Covers: helper/feeds/tokens.ts (foldPlan), src/features/agents/coordpanel/taskDots.ts, CoordTasks.tsx,
+ * Covers: helper/feeds/tokens.ts (foldPlan), src/features/agents/coordpanel/taskDots.ts,
  *   src/features/agents/queue/chips.ts, ModelChips.tsx, src/features/agents/graphs/ColumnGraph.tsx,
  *   src/app/api/lanes/tokens/route.ts, src/features/agents/AgentsManager.tsx
  */
@@ -98,9 +98,9 @@ ok("model chips: briefs packed two to a chat, follow-ons ride along, dealt to th
   assert.equal(C.chipWords("Haiku 5.5", []), "Haiku 5.5: nothing queued here yet");
 });
 
-ok("the Builder draws them: dots on the bar, chips on the queue line, the graph in the column", () => {
+ok("the Builder draws them: no tasks box, chips on the queue line, the graph in the column", () => {
   const m = src("src/features/agents/AgentsManager.tsx");
-  assert.match(m, /<CoordTasks coordId=\{col\.coord\.id\}/);
+  assert.doesNotMatch(m, /CoordTasks/); /* 📝 NOTELINE (J, 11 Dec: "delete this box") */
   assert.match(m, /<ColumnGraph tone=/);
   assert.match(src("src/features/agents/queue/QueueLine.tsx"), /<ModelChips prepared=\{prepared\} \/>/);
 });

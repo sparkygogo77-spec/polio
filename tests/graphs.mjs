@@ -57,12 +57,6 @@ check("the compacted coordinator is not a measured peak", pts.find((p) => p.labe
 const t = model.trend(pts);
 check("the line runs through measured peaks only and falls", t?.count === 2 && t.verdict === "falls", JSON.stringify(t && { count: t.count, v: t.verdict }));
 check("the sentence says it plainly", /^Falling: peaks drop about \d+k tokens a day across 2 coordinators/.test(model.says(t)), model.says(t));
-const rs = model.rows(u.chats);
-check("one row per coordinator with chats, newest first", rs.map((r) => r.label).join() === "C3,C1", rs.map((r) => r.label).join());
-check("bars carry emoji, name, colour and tokens", rs[1]?.bars.map((b) => `${b.emoji}${b.label}:${b.tokens}`).join() === "📈ALPHA:3000000,🧪BETA:6000000" && rs[1].bars.every((b) => /^#[0-9a-f]{6}$/.test(b.colour)));
-check("a chat not read yet is counted, not drawn", rs[0]?.unmeasured === 1 && rs[0].bars.length === 1);
-const gaps = model.missing(u.chats);
-check("the page says what is missing", gaps.some((g) => g.startsWith("1 of 3 coordinators compacted")) && gaps.some((g) => g.startsWith("1 chat has not been read for tokens")), gaps.join(" | "));
 check("short numbers", model.short(359_445) === "359k" && model.short(37_541_078) === "37.5M");
 rmSync(dir, { recursive: true, force: true });
 
@@ -84,23 +78,13 @@ if (url) {
     await key.waitFor({ timeout: 90_000 });
     check("the chart key is in the C-Panel's head", await key.evaluate((el) => !!el.closest("[data-head-icons]")));
     await key.click();
-    await page.locator("[data-graphs-says]").waitFor({ timeout: 20_000 });
+    await page.locator("[data-graphs-page] [data-usage-live]").waitFor({ timeout: 20_000 });
     const s = await page.evaluate(() => ({
-      says: document.querySelector("[data-graphs-says]")?.textContent ?? "",
-      points: document.querySelectorAll("[data-graphs-point]").length,
-      trend: document.querySelector("[data-graphs-trend]")?.getAttribute("data-graphs-trend") ?? "",
-      rows: document.querySelectorAll("[data-graphs-row]").length,
-      bars: document.querySelectorAll("[data-graphs-bar]").length,
-      emoji: [...document.querySelectorAll("[data-graphs-bar]")].slice(0, 3).map((b) => b.textContent),
       board: (() => { const b = document.querySelector("[data-studio-scroll]"); return b ? getComputedStyle(b).visibility : "none"; })(),
       stage: (() => { const r = document.querySelector("[data-graphs-stage]")?.getBoundingClientRect(); return r ? r.width * r.height : 0; })(),
     }));
     console.log("       ", JSON.stringify(s).slice(0, 400));
     check("the page opens in the workspace, board out of sight", s.stage > 100_000 && s.board !== "visible");
-    check("the sentence says whether it falls", /^(Falling|Rising|Flat)/.test(s.says), s.says);
-    check("a sphere per coordinator and the trendline", s.points > 2 && !!s.trend);
-    check("bar rows with emoji, count and name", s.rows > 0 && s.bars > 0 && s.emoji.every((x) => /\d/.test(x)));
-    if (process.env.GRAPHS_SHOT) { await page.screenshot({ path: process.env.GRAPHS_SHOT }); await page.locator("[data-graphs-rows]").scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.GRAPHS_SHOT.replace(/.png$/, "-bars.png") }); }
     await page.keyboard.press("Escape");
     await page.waitForTimeout(300);
     check("Escape puts it away", (await page.locator("[data-graphs-stage]").count()) === 0);

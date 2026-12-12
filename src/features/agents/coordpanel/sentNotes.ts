@@ -132,6 +132,14 @@ export function dropNotePicture(id: string, tag: number) {
   useSentNotes.setState({ list });
 }
 
+/** 📝 NOTELINE (J, 11 Dec: "i should be able to edit the notes inthe place they are"): a sent note's words, changed in the stack. */
+export function editSentNote(id: string, text: string) {
+  loadSentNotes();
+  const list = useSentNotes.getState().list.map((n) => (n.id === id ? { ...n, text } : n));
+  write(list);
+  useSentNotes.setState({ list });
+}
+
 /** J's × on a sent note. */
 export function dropSentNote(id: string) {
   loadSentNotes();

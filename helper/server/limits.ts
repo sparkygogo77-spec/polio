@@ -6,8 +6,12 @@
  * MIN to MAX) and changes that one key: every other key (heavySlots, testLevel, …) is kept as it was, `updated` and
  * `by` say when and that it was J's slider, and the file is written to a temp name and renamed, so a reader never
  * catches it half written.
+ *
+ * 🎚 USAGELIVE (J, 11 Dec: "if i lower the setting to 2 … the 1st one that finishes should wait again until the one of 2
+ * slots frees up, make this the slider in my c panel", "its the browser runs"): `browserSlots` the same way, 1 to 4, and
+ * the line itself: who runs a test browser now and who waits, read from agents/browser-queue (shared/pw-args.mjs writes it).
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const CHAT_SLOTS_MIN = 1;
@@ -17,7 +21,14 @@ export const CHAT_SLOTS_MAX = 5;
 export const CHAT_SLOTS_DEFAULT = 5;
 export const SLIDER_BY = "J, Builder slider";
 
-export type LimitsResult = { ok: true; chatSlots: number; min: number; max: number } | { ok: false; status: number; error: string };
+export const BROWSER_SLOTS_MIN = 1;
+export const BROWSER_SLOTS_MAX = 4;
+/** What shared/pw-args.mjs runs while the file has no (or a broken) `browserSlots`. */
+export const BROWSER_SLOTS_DEFAULT = 1;
+
+export type BrowserRun = { lane: string; what: string; forMin: number };
+export type BrowserLine = { slots: number; min: number; max: number; running: BrowserRun[]; waiting: BrowserRun[] };
+export type LimitsResult = { ok: true; chatSlots: number; min: number; max: number; browser: BrowserLine } | { ok: false; status: number; error: string };
 
 /** `<Pleo>/agents/limits.json`, from `<Pleo>/handovers/lanes.json`. */
 export const limitsFileFor = (lanesFile: string) => join(dirname(dirname(lanesFile)), "agents", "limits.json");
@@ -34,26 +45,55 @@ const slotsOf = (raw: Record<string, unknown>) => {
   const n = raw.chatSlots;
   return typeof n === "number" && Number.isInteger(n) && n >= CHAT_SLOTS_MIN ? Math.min(n, CHAT_SLOTS_MAX) : CHAT_SLOTS_DEFAULT;
 };
-const ok = (chatSlots: number): LimitsResult => ({ ok: true, chatSlots, min: CHAT_SLOTS_MIN, max: CHAT_SLOTS_MAX });
+const browserSlotsOf = (raw: Record<string, unknown>) => {
+  const n = Math.round(Number(raw.browserSlots));
+  return n >= BROWSER_SLOTS_MIN && n <= BROWSER_SLOTS_MAX ? n : BROWSER_SLOTS_DEFAULT;
+};
+
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
+const word = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max) : "");
+
+/** The tickets in agents/browser-queue, oldest first: one with `since` runs, one without waits. A dead test's ticket is not shown. */
+export function readBrowserLine(file: string, slots: number, now = Date.now()): BrowserLine {
+  const line: BrowserLine = { slots, min: BROWSER_SLOTS_MIN, max: BROWSER_SLOTS_MAX, running: [], waiting: [] };
+  const dir = join(dirname(file), "browser-queue");
+  let names: string[] = [];
+  try { names = readdirSync(dir).filter((n) => /^\d+-\d+\.json$/.test(n)).sort(); } catch { return line; }
+  for (const n of names) {
+    if (!alive(Number(n.split("-")[1]!.replace(".json", "")))) continue;
+    let t: { lane?: unknown; what?: unknown; since?: unknown; joined?: unknown };
+    try { t = JSON.parse(readFileSync(join(dir, n), "utf8")) as typeof t; } catch { continue; }
+    const runs = typeof t.since === "number";
+    const from = runs ? (t.since as number) : typeof t.joined === "number" ? t.joined : now;
+    (runs ? line.running : line.waiting).push({ lane: word(t.lane, 40) || "A TEST", what: word(t.what, 120), forMin: Math.max(0, Math.floor((now - from) / 60_000)) });
+  }
+  return line;
+}
+
+const ok = (file: string, raw: Record<string, unknown>): LimitsResult => ({ ok: true, chatSlots: slotsOf(raw), min: CHAT_SLOTS_MIN, max: CHAT_SLOTS_MAX, browser: readBrowserLine(file, browserSlotsOf(raw)) });
 
 export function readLimits(file: string): LimitsResult {
   const raw = readRaw(file);
   if (!raw) return { ok: false, status: 500, error: "limits.json isn't readable JSON" };
-  return ok(slotsOf(raw));
+  return ok(file, raw);
 }
 
-export function setChatSlots(file: string, body: unknown, now = new Date()): LimitsResult {
-  const n = (body as { chatSlots?: unknown } | null)?.chatSlots;
-  if (typeof n !== "number" || !Number.isInteger(n) || n < CHAT_SLOTS_MIN || n > CHAT_SLOTS_MAX) {
-    return { ok: false, status: 400, error: `chatSlots must be a whole number from ${CHAT_SLOTS_MIN} to ${CHAT_SLOTS_MAX}` };
+/** One key a call: `{chatSlots: n}` or `{browserSlots: n}`. */
+export function setLimit(file: string, body: unknown, now = new Date()): LimitsResult {
+  const b = (body ?? {}) as { chatSlots?: unknown; browserSlots?: unknown };
+  const key = b.browserSlots !== undefined && b.chatSlots === undefined ? "browserSlots" : "chatSlots";
+  const [min, max] = key === "browserSlots" ? [BROWSER_SLOTS_MIN, BROWSER_SLOTS_MAX] : [CHAT_SLOTS_MIN, CHAT_SLOTS_MAX];
+  const n = b[key];
+  if (typeof n !== "number" || !Number.isInteger(n) || n < min || n > max) {
+    return { ok: false, status: 400, error: `${key} must be a whole number from ${min} to ${max}` };
   }
   const raw = readRaw(file);
   if (!raw) return { ok: false, status: 500, error: "limits.json isn't readable JSON: not changed" };
-  const next = { ...raw, chatSlots: n, updated: now.toISOString().slice(0, 10), by: SLIDER_BY };
+  const next = { ...raw, [key]: n, updated: now.toISOString().slice(0, 10), by: SLIDER_BY };
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     writeFileSync(tmp, JSON.stringify(next, null, 1) + "\n");
     renameSync(tmp, file);
   } catch (e) { return { ok: false, status: 500, error: `limits.json not written: ${(e as Error).message}` }; }
-  return ok(n);
+  return ok(file, next);
 }
