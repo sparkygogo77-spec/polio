@@ -74,7 +74,9 @@ import { RenameLabel } from "./coordpanel/RenameLabel";
 import { setOrbitEmpty, useOrbitState } from "./coordpanel/orbit";
 import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
-import { PaneQueue, QueueLine, StartCards, useStartSwap } from "./queue/QueueLine";
+import { PaneQueue, QueueLine, StartCards } from "./queue/QueueLine";
+import { StartPage } from "./queue/start/StartPage";
+import { useStartSwap } from "./queue/start/swap";
 import { CoordTasks } from "./coordpanel/CoordTasks";
 import { ColumnGraph } from "./graphs/ColumnGraph";
 import { FilesPanel } from "./coordpanel/files/FilesPanel";
@@ -2488,7 +2490,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       </div> : null}
                       {/* 💠 POLISH2 (16:42, marks 5 and 6): no area chips; every chat shows, and the head's folders say the builds. */}
                       {/* 🔀 STARTSWAP: swapped, the column shows its prepared chats as start cards, newest at the bottom, in place of its panes. */}
-                      {startSwap ? <StartCards chats={[...col.panes, ...col.foot]} /> : null}
+                      {/* 🚀 STARTPAGE: docked, that is the Start page: coordinator, merge, every card; nothing of the chats under it. */}
+                      {!startSwap ? null : isDocked ? <StartPage feed={feed} coordId={col.coord?.id ?? ""} /> : <StartCards chats={[...col.panes, ...col.foot]} />}
                       {/* 🧩 CPANELQ (J, 9 Dec: "we have an excess amount of these the cards should be put in a toggle able page not whatever
                           these are here not real chat panes"): a prepared chat that never started is a start card only (the ⇅ Start cards page). */}
                       {(startSwap ? [] : steadyPanes(col.id, col.panes, over === col.id)).filter((x) => !x.id.startsWith("pending:") && paneShown(x, ringView) && !rimHidden({ state: x.state, lastSeen: x.lastSeen, sentAt: x.sentAt, asks: Math.max(feed ? asksOf(feed, col, x).length : 0, cubes.get(x.id)?.length ?? 0), stuck: x.stuck }, now, rimAll)).map((x, i) => {
@@ -2512,7 +2515,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           one line each (the question and the chat it came from), and a line opens its question. */}
                       {isDocked ? null : carried}
                       {/* 🧹 PANEL3 (J's 23:53 mark 9, line 10): Fold every chat and Open every chat as one toggle at the list's foot. */}
-                      {col.panes.length > 1 ? (() => {
+                      {col.panes.length > 1 && !(startSwap && isDocked) ? (() => {
                         const anyOpen = col.panes.some((x) => flipped[x.id] ?? false);
                         const words = anyOpen ? "Fold every chat" : "Open every chat";
                         return (
@@ -2524,8 +2527,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         );
                       })() : null}
                       {/* 🧭 COORDFLOW: every chat of this column (the coordinator first) one line of one live token graph, under the panes. */}
-                      <ColumnGraph tone={cc.inner} chats={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => !x.id.startsWith("pending:")).map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} />
-                      {!col.panes.length ? <p data-manager-no-panes="" className="m-0 px-1 py-2" style={{ fontSize: 12, color: SOFT }}>No chat is working under {col.label} just now.</p> : null}
+                      {startSwap && isDocked ? null : <ColumnGraph tone={cc.inner} chats={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => !x.id.startsWith("pending:")).map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} />}
+                      {!col.panes.length && !(startSwap && isDocked) ? <p data-manager-no-panes="" className="m-0 px-1 py-2" style={{ fontSize: 12, color: SOFT }}>No chat is working under {col.label} just now.</p> : null}
                     </>
                   )}
                 </div>

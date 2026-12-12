@@ -36,7 +36,7 @@ ok("a finished pane's next", () => { const f = sample(); assert.deepEqual(follow
 // Line 2c: Start writes the right thing.
 ok("start line: kit, start.mjs, --started, brief", () => {
   const p = startPrompt(sample().coordinators[0].chats[4]);
-  for (const w of ["kit-builder-lane", "node agents/start.mjs WEB4", "start-lane.mjs --started WEB4", "handovers/open/web4-brief.md", "successor.mjs WEB4", "last.mjs WEB4", "Opus 5.5 medium"]) assert.ok(p.includes(w), w);
+  for (const w of ["kit-builder-lane", "node agents/start.mjs WEB4", "start-lane.mjs --started WEB4", "handovers/open/web4-brief.md", "finish.mjs WEB4", "Opus 5.5 medium"]) assert.ok(p.includes(w), w);
 });
 ok("start link: the app's new-chat link, folder Pleo", () => {
   const u = new URL(startLink(sample().coordinators[0].chats[5]));
@@ -54,7 +54,7 @@ ok("new coordinator line: handover.mjs with the old id and number, the model, J'
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "starter-"));
 fs.mkdirSync(path.join(tmp, "open"));
 const lanes = path.join(tmp, "lanes.json");
-const run = (script, args, lanesJson) => { if (lanesJson) fs.writeFileSync(lanes, JSON.stringify(lanesJson)); return spawnSync(process.execPath, [path.join(PLEO, "agents", "queue", script), ...args], { env: { ...process.env, LANES_FILE: lanes }, encoding: "utf8", input: "" }); };
+const run = (script, args, lanesJson) => { if (lanesJson) fs.writeFileSync(lanes, JSON.stringify(lanesJson)); return spawnSync(process.execPath, [path.join(PLEO, "agents", "queue", script), ...args], { env: { ...process.env, LANES_FILE: lanes, SPENT_TEST: JSON.stringify({ context: 600_000, tokens: 12_000_000 }) }, encoding: "utf8", input: "" }); };
 try {
   ok("successor.mjs on a copy of web3.md makes a WEB4 brief and row", () => {
     fs.copyFileSync(path.join(PLEO, "handovers", "open", "web3.md"), path.join(tmp, "open", "web3.md"));

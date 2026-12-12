@@ -9,7 +9,7 @@ import { useLive } from "../feed";
 import { chatColour } from "../chatLook";
 import { ChatColours } from "../chatTone";
 import { openDock, setDockTab, useAgents } from "../store";
-import { setStartSwap } from "../queue/QueueLine";
+import { setStartSwap } from "../queue/start/swap";
 import { chatOfCode, type PointLine } from "./pointLines";
 
 const paneSel = (id: string) => `[data-manager-pane="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id.replace(/"/g, '\\"')}"]`;
