@@ -20,7 +20,7 @@ import { TrueLight } from "./float/light";
 import { ChargePlayer } from "./float/charge";
 import { AimOverlay } from "./aimOverlay";
 import { type AimShot } from "@/features/playtest/aim";
-import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
+import { Pace, Sun, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
 import { PlaceWorld } from "./placeWorld";
 import { GameLook, LOOK, fogState, type LookState } from "./gameLook";
@@ -53,6 +53,8 @@ import * as senses from "./stage/senses";
 import * as gaze from "./stage/gaze";
 import * as camclear from "./stage/camclear";
 import * as anvil from "./stage/anvil";
+import { RoundStand } from "@/features/sandrounds/stand";
+import { Companion } from "@/features/creatures/companion/companion";
 import type { HeldItem } from "@/features/play/hotbar";
 import { comfortAmount } from "@/features/playtest/feel/comfort";
 export { type ViewName, type Look, type CameraInfo, type FollowCode, FOLLOWS, type TakeTime, takeTimeOf, EYE, type CarriedView, FIRST_FOV, THIRD, followOfName, fpsOfTimes, partName, fitBox } from "./stage/common";
@@ -102,6 +104,8 @@ export class ModelStage {
    */
   isDirty = true;
   get dirty() { return this.isDirty; }
+  /** Draw again without saying a body moved (the caller says when shadows are stale). */
+  isDirtyNow() { this.isDirty = true; }
   set dirty(v: boolean) { this.isDirty = v; if (v && this.sun) this.sun.stale = true; }
   /** ⚙ ENGINE: the one sun (engine/sun.ts), its light and shadows. */
   readonly sun: Sun;
@@ -327,7 +331,7 @@ export class ModelStage {
 
   /** ⚙ ENGINE (tests/engine.mjs): what the view did: loop turns, frames drawn, shadow maps drawn, how sharp, in frame. */
   engineStats() {
-    return { ...this.counts, inFrame: this.inFrame, ratio: this.pace.ratio, sun: this.sun.stats(), sunDir: SUN_DIR.toArray(), near: this.camera.near, far: this.camera.far, calls: this.renderer.info.render.calls };
+    return { ...this.counts, inFrame: this.inFrame, ratio: this.pace.ratio, sun: this.sun.stats(), sunDir: this.sun.dir.toArray(), near: this.camera.near, far: this.camera.far, calls: this.renderer.info.render.calls };
   }
   pixelAt(...a: Parameters<typeof camera.pixelAt>) { return camera.pixelAt.call(this, ...a); }
   /**
@@ -354,7 +358,7 @@ export class ModelStage {
   foe(...a: Parameters<typeof life.foeStage>) { return life.foeStage.call(this, ...a); }
   nearest(...a: Parameters<typeof life.nearest>) { return life.nearest.call(this, ...a); }
 
-  mainTask: { kind: "fight" | "chase" | "flee"; foe: Foe; left: number; strike: number; winding?: boolean } | null = null;
+  mainTask: { kind: "fight" | "chase" | "flee"; foe: Foe; left: number; strike: number; winding?: boolean; /** 🐺 PACKHUNT: time left of the swing its blow is in (s): its tusks sweep (`pack.ts`). */ swing?: number } | null = null;
   attack(...a: Parameters<typeof life.attack>) { return life.attack.call(this, ...a); }
   private stepMainTask(...a: Parameters<typeof life.stepMainTask>) { return life.stepMainTask.call(this, ...a); }
   mainWhy = "";
@@ -748,8 +752,20 @@ export class ModelStage {
   anvilOf() { return anvil.anvilOf.call(this); }
   anvilSpot() { anvil.anvilSpot.call(this); }
   anvilMain() { anvil.anvilMain.call(this); }
-  holdItem() { return anvil.holdItem.call(this); }
-  stepAnvil(dt: number) { anvil.stepAnvil.call(this, dt); anvil.stepPerson.call(this, dt); }
+  /** 🔨 ANVILFORGE: the next item taken in hand comes up aimed. */
+  aimNext = false;
+  holdItem(aim = false) { return anvil.holdItem.call(this, aim); }
+  /** 🧱 SANDROUNDS: the round out in the sandbox (its grid and the one on the anvil), and the person who lives here. */
+  rounds: RoundStand | null = null;
+  person: Companion | null = null;
+  roundStand() { return (this.rounds ??= new RoundStand(this)); }
+  stepAnvil(dt: number) {
+    anvil.stepAnvil.call(this, dt);
+    this.rounds?.step(Math.min(dt, 0.1));
+    const p = this.world?.person;
+    if (p && p.userData.body && this.person?.person !== p) { this.person?.dispose(); this.person = new Companion(this, p as THREE.Group); }
+    if (!this.paused) this.person?.step(dt);
+  }
   anvilHere() { return anvil.anvilHere.call(this); }
   anvilState() { return anvil.anvilState.call(this); }
   /** In a sandbox world (Play walks in it; without one Play opens its own block world). */
@@ -917,6 +933,7 @@ export class ModelStage {
   snapshot(...a: Parameters<typeof camera.snapshot>) { return camera.snapshot.call(this, ...a); }
 
   dispose() {
+    this.anvil?.forge.dispose(); this.rounds?.dispose(); this.person?.dispose();
     this.flyer?.end();
     this.playArm?.dispose();
     for (const d of this.labels.values()) d.remove();

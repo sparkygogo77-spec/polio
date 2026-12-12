@@ -1,0 +1,56 @@
+[
+ {
+  "id": "monarch",
+  "name": "The Iron Monarch",
+  "mask": "Riveted steel face",
+  "why": "The classic: a riveted steel mask with a hard brow and a grille for a mouth, deep green hood, gold clasps, steel arms and boots, and a long green cape."
+ },
+ {
+  "id": "villain",
+  "name": "The Villain on the Mic",
+  "mask": "Street metal face",
+  "why": "The rapper's kind: a polished metal face with long cheek guards over a grey hoodie and an olive field jacket, a heavy gold rope, a microphone in the fist. His cape is a checked shirt tied at the waist."
+ },
+ {
+  "id": "regent",
+  "name": "The Copper Regent",
+  "mask": "Half rusted green",
+  "why": "Left out in the rain for a hundred years: the mask is raw copper on one half and green rust on the other, one lens, one slit. The hood is patched leather and the cape is torn through."
+ },
+ {
+  "id": "netherking",
+  "name": "The Nether King",
+  "mask": "Cracked netherite, fire behind",
+  "why": "Netherite that has split, with lava showing through the cracks and the mouth. A crown of basalt spikes grows out of the hood, and the cape is burning away from the bottom."
+ },
+ {
+  "id": "lanterntyrant",
+  "name": "The Lantern Tyrant",
+  "mask": "Black jade lit from inside",
+  "why": "Yours alone: a mask of black jade that your ring's light leaks out of along every seam. The armour is dark and quiet, and the cape is no cloth at all, it is a construct."
+ },
+ {
+  "id": "deepdark",
+  "name": "The Deep Dark",
+  "mask": "Split by sculk",
+  "why": "Something grew through him. The deepslate mask is split corner to corner by sculk, two long feelers listen from the hood, his ribs hold the glow, and the cape blinks back at you."
+ },
+ {
+  "id": "porcelain",
+  "name": "The Three Faced Emperor",
+  "mask": "Porcelain mended with gold",
+  "why": "White porcelain that was smashed and mended with gold. Pull his hood down and there is a second face on the back of his head; a third one floats by his shoulder, laughing. White robe, black lining."
+ },
+ {
+  "id": "furnace",
+  "name": "The Furnace",
+  "mask": "An iron door with fire behind it",
+  "why": "He is a machine: the mask is a furnace door, the fire behind it breathes, gears turn on his shoulders, two stacks stand on his back, and the cape is sheets of riveted iron that hang and clank."
+ },
+ {
+  "id": "nobody",
+  "name": "Nobody",
+  "mask": "Five pieces round an empty hood",
+  "why": "There is no one in there. The hood is full of stars, the mask is five broken pieces that float round one violet eye, and from the knees down he and his cape come apart into the night."
+ }
+]

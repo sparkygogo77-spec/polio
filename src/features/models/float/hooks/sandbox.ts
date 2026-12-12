@@ -1,5 +1,6 @@
 /** 🧩 STAGESPLIT: window.__floatModels hooks for the sandbox: its members, scenes, attacks, fish, statuses, moods, feet, a creature's world and life. Moved out of FloatModels.tsx unchanged. */
-import { type FloatSource, viewModel } from "../store";
+import { type FloatSource, useFloatModels, viewModel } from "../store";
+import { wantRound } from "@/features/sandrounds/store";
 import { useSandbox } from "@/features/creatures/sandbox";
 import { type Scene } from "@/features/creatures/scenes";
 import { sizeCalls } from "@/features/creatures/sizes";
@@ -21,7 +22,11 @@ export function sandboxHooks(c: HookCtx) {
     glow: (id: string) => live.get(id)?.stage.glowNow() ?? null,
     /* 🌫 SANDREAL2 (tests/sandreal2-live.mjs): the game's mobs round the creatures (by kind, alive and dead, and the nearest
        few), the light now (1 = full; under 1 while a beam is out) and the haze. */
-    mobs: (id: string) => { const st = live.get(id)?.stage; if (!st) return null; const f = preyFieldOf(st.scene), c = st.controls.target; return { census: f.census(), near: f.list.filter((p) => !p.dead).map((p) => ({ kind: p.kind, d: Math.round(Math.hypot(p.at.x - c.x, p.at.z - c.z)), x: Math.round(p.at.x), z: Math.round(p.at.z), shown: p.mesh.visible })).sort((x, y) => x.d - y.d).slice(0, 8), light: (st.scene.userData as { dimNow?: number }).dimNow ?? 1, eye: Math.round(st.camera.position.distanceTo(c)), fog: st.scene.fog ? { near: Math.round((st.scene.fog as { near?: number }).near ?? 0), far: Math.round((st.scene.fog as { far?: number }).far ?? 0) } : null }; },
+    /* 🐺 PACKHUNT: the camera at a spot, looking at another (a filmed take). */
+    lookFrom: (id: string, p: [number, number, number], t: [number, number, number]) => { const st = live.get(id)?.stage; if (!st) return false; st.camera.position.set(...p); st.controls.target.set(...t); st.camera.lookAt(...t); st.rest(false); return true; },
+    /* 🐺 PACKHUNT (tests/packhunt-live.mjs): a wolf pack sent now after one creature, hunting in this style (`pack.ts` PACK_STYLES). */
+    pack: (id: string, prey: string, style?: string) => { const st = live.get(id)?.stage; if (!st?.gen) return false; const gen = st.gen; return preyFieldOf(st.scene).wolves.send({ id: prey, name: "mammoth", busy: false, foe: () => st.foe(prey), turnOn: () => {} }, { ground: (x, z) => st.groundAt(x, z), water: (x, z) => gen.waterAt(x, z), onMap: (x, z) => gen.onMap(x, z) }, style); },
+    mobs: (id: string) => { const st = live.get(id)?.stage; if (!st) return null; const f = preyFieldOf(st.scene), c = st.controls.target; return { census: f.census(), packs: f.wolves.state(), near: f.list.filter((p) => !p.dead).map((p) => ({ kind: p.kind, d: Math.round(Math.hypot(p.at.x - c.x, p.at.z - c.z)), x: Math.round(p.at.x), z: Math.round(p.at.z), shown: p.mesh.visible })).sort((x, y) => x.d - y.d).slice(0, 8), light: (st.scene.userData as { dimNow?: number }).dimNow ?? 1, eye: Math.round(st.camera.position.distanceTo(c)), fog: st.scene.fog ? { near: Math.round((st.scene.fog as { near?: number }).near ?? 0), far: Math.round((st.scene.fog as { far?: number }).far ?? 0) } : null }; },
     glowShown: (id: string) => live.get(id)?.stage.glowShown() ?? null,
     playOnly: (id: string, name: string) => live.get(id)?.stage.playOnly(name),
     moves: (id: string) => live.get(id)?.stage.clipMoves() ?? {},
@@ -32,6 +37,15 @@ export function sandboxHooks(c: HookCtx) {
     /* 🌊 SIMVIEW2 step 0 (J: "each round just put all of the models into the same sandbox"): the first opens in view, the
        rest stand beside it in its world; the sandbox's models, where each stands and what each does (tests/simview2-live.mjs). */
     sandbox: (list: FloatSource[]) => { const [first, ...rest] = list; if (!first?.url) return null; useSandbox.getState().open(first.url, rest.filter((x) => !!x.url).map((x) => ({ name: x.name, url: x.url! }))); return viewModel(first, page()); },
+    /* 🧱 SANDROUNDS: a round comes out in the sandbox in view, or in one opened on its first take (tests/sandrounds-live.mjs). */
+    round: (list: FloatSource[]) => {
+      const urls = list.flatMap((x) => (x.url ? [x.url] : [])); if (!urls.length) return null;
+      wantRound(urls);
+      const at = useSandbox.getState().view, here = useFloatModels.getState().models.find((m) => m.id === at);
+      return here && live.get(here.id) ? viewModel(here, page()) : viewModel(list[0]!, page());
+    },
+    roundState: (id: string) => live.get(id)?.stage.rounds?.state() ?? null,
+    personState: (id: string) => live.get(id)?.stage.person?.state() ?? null,
     /* 🌿 SHADELOOK (tests/shadelook.mjs): the game look's switches (a patch changes them) and what the world is drawn with */
     shadeLook: (id: string, patch?: Parameters<NonNullable<ReturnType<typeof live.get>>["stage"]["setGameLook"]>[0]) => { const st = live.get(id)?.stage; if (!st) return null; if (patch) st.setGameLook(patch); return st.shadeFacts(); },
     /* 🐾 MOBWALK (tests/mobwalk-probe.mjs): each model's highest part under the water's top (negative: out of it). */

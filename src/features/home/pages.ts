@@ -14,7 +14,7 @@
 /** How a page opens: a route address, or one of the Builder's own views (resolved in `AllPages.tsx`). */
 export type PageOpen =
   | { route: string }
-  | { view: "mod" | "sandbox" | "animmap" | "modfeed" | "modquestions" | "console" | "tray" | "manager" | "markup" | "board" };
+  | { view: "mod" | "models" | "sandbox" | "animmap" | "modfeed" | "modquestions" | "console" | "tray" | "manager" | "markup" | "board" };
 
 /**
  * 📈 USAGEGRAPH (J, 11 Dec 2026: "i need every page that doesnt have a designated area to be pointed out"): `door` is
@@ -41,12 +41,14 @@ export const PAGE_GROUPS: PageGroup[] = [
   },
   {
     id: "models", label: "Models and animation", colour: "#ffb454", pages: [
-      { id: "models", name: "Models", icon: "📦", what: "A 3D model from every side, Blender's way, to mark up for the modeller.", open: { route: "/models" }, door: "A chat's download card, and Gemini's door" },
+      { id: "models", name: "Models", icon: "📦", what: "A 3D model from every side, Blender's way, to mark up for the modeller.", open: { view: "models" }, door: "A chat's download card, and Gemini's door" },
       { id: "mob", name: "New mob", icon: "🧬", what: "Tick a new mob's kind, behaviour, look and style, then start its modelling chat.", open: { route: "/mob" } },
       { id: "loadout", name: "Loadout", icon: "🎒", what: "A create-a-class menu with the chosen item floating over a workbench.", open: { route: "/loadout" } },
       { id: "live-studio", name: "Studio", icon: "🎛", what: "Watch a modelling chat's iterations and the part it is looking at, beside your own terminals.", open: { route: "/live-studio" } },
       { id: "renders", name: "Live renders", icon: "🎬", what: "Each Blender job a modelling chat runs: its newest frame, frame n of m and minutes.", open: { route: "/renders" } },
       { id: "sound", name: "Sound studio", icon: "🔊", what: "Creature sound effects from tracks on a timeline, heard on the model, saved into the mod.", open: { route: "/sound" } },
+      { id: "samples", name: "Samples", icon: "🖼", what: "One of everything a chat can make from a picture, each in its own interface, to rate.", open: { route: "/builder/samples" }, door: "The bar's ⋯ (Builder)" },
+      { id: "skins", name: "Skins", icon: "🎭", what: "Open a Minecraft skin, paint it on the body or laid flat, and save the file you wear.", open: { route: "/builder/skins" }, door: "The bar's ⋯ (Builder)" },
     ],
   },
   {
@@ -87,7 +89,7 @@ export const PAGE_GROUPS: PageGroup[] = [
 ];
 
 /** Addresses that are the same page as one listed (aliases) or are Home itself: never shown under "Other pages". */
-const SAME_AS_LISTED = new Set(["/", "/home", "/builder", "/studio", "/studio/design", "/studio/models", "/builder/preview/*"]);
+const SAME_AS_LISTED = new Set(["/", "/home", "/builder", "/studio", "/studio/design", "/models", "/studio/models", "/builder/preview/*"]);
 
 /** Every route address listed above. */
 export const LISTED_ROUTES: ReadonlySet<string> = new Set(PAGE_GROUPS.flatMap((g) => g.pages.flatMap((p) => ("route" in p.open ? [p.open.route] : []))));

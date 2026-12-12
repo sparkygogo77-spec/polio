@@ -1,0 +1,9 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T18:00:00Z",
+  "added": [
+    { "words": "Skins: open a Minecraft skin, paint it right on the body or laid flat, and save the file you wear. Every stroke is kept in this browser", "where": "[data-skins]", "open": [], "in": "Builder" },
+    { "words": "Nine masked villains to start from, from an iron king to an empty hood full of stars", "where": "[data-skin-design]", "open": [], "in": "Builder → Skins" }
+  ],
+  "removed": []
+}

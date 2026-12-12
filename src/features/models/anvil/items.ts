@@ -17,14 +17,19 @@ export function baseName(url: string): string {
 
 /** What an item is, or null for anything that lives (or a whole scene). */
 export function itemKind(name: string, url = ""): ItemKind | null {
-  if (!isItem(name, url)) return null;
-  const s = `${name} ${baseName(url)}`;
-  return /gun|pistol|revolver|rifle|1911/i.test(s) ? "gun" : /lantern/i.test(s) ? "lantern" : "thing";
+  /* 🔨 ANVILFORGE: its folder says it too (creatures/gun1911b/attach/on_fitted.glb is a gun) */
+  const folder = (() => { try { return new URL(url, "http://x").searchParams.get("path") ?? ""; } catch { return ""; } })();
+  const own = /^creatures\/([^/]+)\//i.exec(folder)?.[1];
+  if (!isItem(name, url) && !(own && isItem(own))) return null;
+  const s = `${name} ${baseName(url)} ${own ?? ""}`;
+  return /gun|pistol|revolver|rifle|1911|deagle|an94|awm|fiveseven/i.test(s) ? "gun" : /lantern/i.test(s) ? "lantern" : "thing";
 }
 /** It goes on the anvil: an item that is not in a creature's own folder (that one has its own scene). */
 export function onAnvil(name: string, url = ""): boolean {
   const path = (() => { try { return new URL(url, "http://x").searchParams.get("path") ?? ""; } catch { return ""; } })();
-  return !/^creatures\//i.test(path) && itemKind(name, url) !== null;
+  /* 🧱 SANDROUNDS: the model chats keep their guns under creatures/ too (creatures/gundepth/…): a folder of items is no creature's */
+  const own = /^creatures\/([^/]+)\//i.exec(path)?.[1];
+  return (own ? isItem(own) : !/^creatures\//i.test(path)) && itemKind(name, url) !== null;
 }
 
 /**

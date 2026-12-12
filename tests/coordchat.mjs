@@ -140,8 +140,8 @@ try {
   /* Notes: sent, read, taken; and ^. */
   const line = page.locator(P + "[data-terminal-line]");
   await line.focus(); await page.keyboard.type("make the slate grey"); await page.keyboard.press("Enter"); await page.waitForTimeout(700);
-  const mine = page.locator(P + "[data-void-line=you]", { hasText: "make the slate grey" }).locator("[data-note-ticks]");
-  check("B6. a sent note has one tick in the chat", (await mine.getAttribute("data-note-ticks")) === "sent");
+  const mine = page.locator(P + "[data-void-line=you]", { hasText: "make the slate grey" }).locator("xpath=following-sibling::li[1]").locator("[data-note-ticks]");
+  check("B6. a sent note says it waits, under it in the chat", (await mine.getAttribute("data-note-ticks")) === "sent");
   const at = await page.evaluate(() => JSON.parse(localStorage.getItem("polio.sentNotes.v1")).at(-1).at);
   check("B9. with the chat open no notes box stands over its words", (await page.locator("[data-note-stack]").count()) === 0);
   const mass = page.locator(P + "[data-note-mass]");
@@ -184,5 +184,5 @@ try {
   await page.waitForTimeout(6000);
   check("B8. its turn over, the list folds to one line", /3 of 3 done/.test(await page.locator(P + "[data-coord-live]").innerText()) && (await n("[data-coord-doing]")) === 0);
   check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
-} catch (e) { check("ran to the end", false, String(e).slice(0, 400)); await shoot("fail"); } finally { await browser.close(); }
+} catch (e) { check("ran to the end", false, String(e).slice(0, 1600)); await shoot("fail"); } finally { await browser.close(); }
 done();

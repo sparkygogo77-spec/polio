@@ -60,7 +60,9 @@ import { LanesBoard } from "./LanesBoard";
 import { ExtColumns, ExtDock } from "../ext/ExtSlot";
 import { paneShown, useRingView } from "./ringView";
 import { OpenInSandbox } from "@/features/hub/sandui/OpenInSandbox";
-import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, type OnAnswer } from "./RoundSwap";
+import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, rateKey, slideKind, type OnAnswer } from "./RoundSwap";
+import { tally } from "@/features/rounds/rateRules";
+import type { AllAsk } from "./panel/PaneQuestionAll";
 import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { HeadControlsKey, HeadTasks, HeadTasksKey, useHeadControls } from "./replies/HeadTasks";
@@ -152,7 +154,7 @@ import { GenFeed } from "./gen/GenFeed";
 import { FeedKey, FeedLine, useFeedPicks, useFeeds } from "./panel/FeedLine";
 import { calmLine, isHousekeeping, plainWords, runningLine } from "./panel/feedWords";
 import { newsOf, statusSentence } from "./panel/ticker";
-import { StatusSentence, StopSign } from "./panel/TickerBits";
+import { StatusSentence, StopSign, ThinkingLine } from "./panel/TickerBits";
 import { isWorkingChat, stopPress } from "./queue/queue";
 import { InfoLine, ModelMark } from "./panel/InfoLine";
 import { ChatLine, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
@@ -252,6 +254,8 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number, 
 const Block = ThemedBlock;
 const SANS_Q = "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif";
 
+/** 📝 NOTEANSWER (J, 12 Dec: "is it accurate? … im not even running that many chats"): the numbers are programs, and say so. */
+const kindTitle = (k: { kind: CostKind; count: number }) => `${k.count} ${KIND_WORD[k.kind]} program${k.count === 1 ? "" : "s"} running on your PC (programs, not chats: one chat starts several)`;
 const KIND_ICON: Record<CostKind, typeof Circle> = { shell: SquareTerminal, host: AppWindow, node: Hexagon, browser: Globe, other: Circle };
 const KIND_TINT: Record<CostKind, string> = { shell: "#6fb6ff", host: "#e8e2f6", node: "#6ee58a", browser: "#ffc94d", other: "#b9b3c9" };
 
@@ -275,7 +279,7 @@ function Cost({ cost, heaviest, now, priv, onShares }: { cost: OwnerCost; heavie
       {cost.kinds.map((k) => {
         const Icon = KIND_ICON[k.kind];
         return (
-          <span key={k.kind} data-manager-kind={k.kind} tabIndex={0} aria-label={`${KIND_WORD[k.kind]}${k.count > 1 ? `, ${k.count}` : ""}`} className="inline-flex shrink-0 items-center" style={{ color: KIND_TINT[k.kind], cursor: "help", fontSize: 10 }}
+          <span key={k.kind} data-manager-kind={k.kind} tabIndex={0} title={kindTitle(k)} aria-label={`${KIND_WORD[k.kind]}${k.count > 1 ? `, ${k.count}` : ""}`} className="inline-flex shrink-0 items-center" style={{ color: KIND_TINT[k.kind], cursor: "help", fontSize: 10 }}
             onMouseEnter={() => onShares(k.kind)} onFocus={() => onShares(k.kind)} onBlur={() => onShares(null)}>
             <Icon style={{ width: 14, height: 14 }} />{k.count > 1 ? <b>{k.count}</b> : null}
           </span>
@@ -643,7 +647,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
             {cost ? cost.kinds.map((k) => {
               const Icon = KIND_ICON[k.kind];
               return (
-                <span key={k.kind} data-manager-kind={k.kind} tabIndex={0} aria-label={`${KIND_WORD[k.kind]}${k.count > 1 ? `, ${k.count}` : ""}`} className="inline-flex shrink-0 items-center" style={{ color: KIND_TINT[k.kind], cursor: "help", fontSize: 10 }}
+                <span key={k.kind} data-manager-kind={k.kind} tabIndex={0} title={kindTitle(k)} aria-label={`${KIND_WORD[k.kind]}${k.count > 1 ? `, ${k.count}` : ""}`} className="inline-flex shrink-0 items-center" style={{ color: KIND_TINT[k.kind], cursor: "help", fontSize: 10 }}
                   onMouseEnter={() => setShares(k.kind)} onMouseLeave={() => setShares(null)} onFocus={() => setShares(k.kind)} onBlur={() => setShares(null)}>
                   <Icon style={{ width: 14, height: 14 }} />{k.count > 1 ? <b>{k.count}</b> : null}
                 </span>
@@ -682,10 +686,12 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
               a box; Note, New chat and Answer are one picture button each, named on hover, beside the send mark. */}
           <form data-manager-bar="" className="flex items-center" style={{ height: 20, background: "transparent", borderRadius: 0, padding: "0 3px 0 9px", gap: 1, textShadow: "none" }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void say(); }}>
-            <span aria-hidden style={{ color: DIM, fontSize: 11.5, fontFamily: mono }}>›</span>
+            {/* 📝 NOTEANSWER: where the › was, what the chat is thinking, until J types here. */}
+            <ThinkingLine item={status} typing={!!text}>
             <input data-manager-say="" aria-label={`Say something to ${chat.name}`} value={text} onChange={(e) => box.change(e.target.value)} {...box.keys}
               onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
-              className="min-w-0 flex-1" style={{ boxSizing: "border-box", height: 18, padding: "0 6px", border: 0, background: "transparent", color: "#fff", font: `11.5px ${mono}` }} />
+              className="min-w-0 flex-1" style={{ boxSizing: "border-box", height: 18, padding: 0, border: 0, background: "transparent", color: "#fff", font: `11.5px ${mono}` }} />
+            </ThinkingLine>
             {box.strip}
             <IconKey data-manager-say-as="note" label="Save as a note" look={{ ink: "oklch(0.9500 0.1400 0.00)", edge: "oklch(0.9800 0.1600 278.00)", fill: "oklch(0.8200 0.2600 336.00)" }} on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
               onClick={() => { const w = text.trim(); const withPics = box.press(w, chat.id, chat.name, true); void (withPics ? sendPress(withPics) : onPress!("note", w)).then((r) => { setSaid(r || SAY_WHEN); if (!r) { setText(""); box.clear(); keptMine("note", w); } }); }}><StickyNote style={{ width: 12, height: 12 }} /></IconKey>
@@ -744,7 +750,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           <CubeButton count={cube} checks={checks} label={chat.name} shown={boxes ? !qHide && full : undefined}
             onOpen={() => { const r = onCube(); if (!boxes) return; if (r === "shut") setQHide(true); else setQHide(false); }} />
           {/* 🪧 PANESTATUS item 1: one status sentence, one line, the whole of it on hover. */}
-          <StatusSentence item={status} />
+          {/* 📝 NOTEANSWER (J, 12 Dec: "put the thinking line on the top on the bottom"): the status sentence is the pane's bottom line now. */}
         </span>
       </div>
       {/* 📡 FEEDLINE (J, 26 Nov: "collapsed or not i should always see a line from the terminal describing its work"): one
@@ -773,7 +779,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           {said ? <div data-manager-said="" role="status" style={{ fontSize: 10.5, color: DIM }}>{said}</div> : null}
           {meta}
         </div>
-      ) : <div data-chat-box="shut" className="flex min-w-0 flex-col">{newsLine}</div>}
+      ) : <div data-chat-box="shut" className="flex min-w-0 flex-col">{newsLine}{/* The thinking line, unless the newest step says the same words. */}{status.words && !feedAsk && shutLines[shutLines.length - 1]?.words.trim() !== status.words.trim() ? <span className="flex min-w-0"><StatusSentence item={status} /></span> : null}</div>}
       {/* ❓ PANEQ2 job 2 (J, 02:59: "more integrated with the status lines above it though so it doesnt look like a whole new
           box"): the questions sit right under the status lines. */}
       {/* 🗳 ROUNDTIDY (J, 9 Dec: "tnis little dropdown is usless, make a pane that is clickable do one thing, close the
@@ -1624,6 +1630,18 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     for (const c of cols) for (const { d, from } of c.carried) if (!out.has(d.id)) out.set(d.id, { kind: "question", id: d.id, title: d.question, who: from.name, chat: from, d });
     return [...out.values()];
   }, [askedAll, cubes, cols, feed, slides]);
+  /* ⭐ RATEPLUS (J, 12 Dec: "put an indicator of how many of the questions of a chat are answered"): what each chat asked, open and
+     answered, under the name its open ones show. */
+  const askTally = React.useMemo(() => {
+    const nameOf = new Map<string, string>(), who = (x: Slide) => (x.chat ? x.chat.code || x.chat.name : x.who);
+    for (const x of smallAsks) nameOf.set((x.kind === "question" ? x.d.about : x.r.lane).toLowerCase(), who(x));
+    const open = new Set(smallAsks.map((x) => x.id));
+    return tally([
+      ...smallAsks.map((x) => ({ id: x.id, who: who(x), open: true })),
+      ...(feed?.rounds ?? []).filter((r) => r.chosen && !open.has(r.id)).map((r) => ({ id: r.id, who: nameOf.get(r.lane.toLowerCase()) ?? "", open: false })),
+      ...(feed?.questions ?? []).filter((d) => (d.answer || d.answeredAt) && !open.has(d.id)).map((d) => ({ id: d.id, who: nameOf.get(d.about.toLowerCase()) ?? "", open: false })),
+    ]);
+  }, [smallAsks, feed]);
   const pc: PcCost | null = cost.pc;
   const everyChat = React.useMemo(() => cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]), [cols]);
   /* 🧹 SWEEP: a chat program on the PC, by its chat id: its badge, in its coordinator's colour. */
@@ -2250,9 +2268,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           /* 📑 PROPERPAGES: what the page keys and the Notes, Questions and Usage pages read (docked only). */
           const pageChats = isDocked ? col.panes.filter((x) => !x.id.startsWith("pending:")) : [];
           /* 💬 COORDCHAT: the Questions page lists what the coordinator's chat lists, once each. */
-          const pageAsks = isDocked ? smallAsks.map((x) => {
+          const pageAsks = isDocked ? smallAsks.map((x): AllAsk => {
             const opts = x.kind === "question" ? x.d.options : x.r.options, p = opts.find((o) => o.picture && pictureKind(o.picture) === "image")?.picture;
-            return { id: x.id, kind: x.kind, title: x.title, code: x.chat ? x.chat.code || x.chat.name : x.who, at: Date.parse((x.kind === "question" ? x.d.askedAt || x.d.asked : x.r.at) ?? "") || 0, tone: (x.chat && tones.get(x.chat.id)) || "#ff6fd8", mine: false, ...(p && base ? { pic: pictureUrl(base, p) } : {}) };
+            return { id: x.id, kind: x.kind, title: x.title, code: x.chat ? x.chat.code || x.chat.name : x.who, at: Date.parse((x.kind === "question" ? x.d.askedAt || x.d.asked : x.r.at) ?? "") || 0, tone: (x.chat && tones.get(x.chat.id)) || "#ff6fd8", mine: false, about: slideKind(x), options: optionsOf(x).map((o) => [rateKey(x, o), o.key]), chatDone: askTally.get(x.chat ? x.chat.code || x.chat.name : x.who), ...(p && base ? { pic: pictureUrl(base, p) } : {}) };
           }) : [];
           const pageLast = lastWrote([...(col.coord ? [col.coord] : []), ...everyChat]);
           const cpage = isDocked && cpages.open !== "chats" && cpages.open !== "start" ? cpages.open : null;

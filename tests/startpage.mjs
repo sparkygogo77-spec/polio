@@ -98,7 +98,7 @@ try {
   check("20 cards: scrolled to the end, the last one stands clear above the line", end);
 
   const fable = await pressed('[data-start-coordinator="fable"]');
-  check("Fable starts at once: a new coordinator, not tied to the last", fable?.to === "claude:code/new" && /--fresh/.test(fable.q) && /not a continuation/.test(fable.q) && /^\[Fable 5\.2 medium/.test(fable.q) && !fable.q.includes(C.id), fable?.q.slice(0, 90));
+  check("Fable starts at once: a new coordinator, one command that takes the last hand-over", fable?.to === "claude:code/new" && /--fresh/.test(fable.q) && /Do what it prints\.$/.test(fable.q.trim()) && !/do not read/.test(fable.q) && /^\[Fable 5\.2 medium/.test(fable.q) && !fable.q.includes(C.id), fable?.q.slice(0, 90));
   check("the card says what to do in the app", /pick Fable 5\.2 medium, then Send/.test(await page.locator('[data-start-standing="Start coordinator"]').innerText()));
   const before = links.length;
   await page.locator('[data-start-coordinator="opus"]').click();

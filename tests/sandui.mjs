@@ -69,7 +69,7 @@ const browser = await chromium.launch({ args: ["--enable-gpu", "--use-angle=d3d1
 const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
 /* WebGL draws on the processor in test browsers: every step waits longer; buttons are pressed in the page (no wait on frames) */
 page.setDefaultTimeout(180_000);
-const press = (sel) => page.evaluate((s) => { const e = document.querySelector(s); if (!e) throw new Error("not there: " + s); e.click(); }, sel);
+const press = (sel) => page.evaluate((s) => { const e = document.querySelector(s); if (!e) throw new Error("not there: " + s); e.click ? e.click() : e.dispatchEvent(new MouseEvent("click", { bubbles: true })); }, sel);
 const tap = async (sel) => { const b = await page.locator(sel).first().boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); };
 const presses = [];
 const errs = [];
@@ -122,18 +122,18 @@ try {
     const f = await page.evaluate(([x, y]) => window.__sandui?.find(x, y), [x, y]);
     if (f && !f.member && f.rungs.length > 1) { wx = x; wy = y; world = f; break; }
   }
-  const menuOf = () => page.evaluate(() => { const m = document.querySelector("[data-sandui-menu]"); return m ? { kind: m.getAttribute("data-sandui-menu"), what: m.getAttribute("data-sandui-what"), head: m.querySelector("[data-sandui-menu-head]")?.textContent ?? "", items: [...m.querySelectorAll("[data-sandui-item]")].map((b) => b.getAttribute("data-sandui-item")), wheel: !!document.querySelector("[data-rightmenu]") } : null; });
+  const menuOf = () => page.evaluate(() => { const m = document.querySelector("[data-sandui-menu]"); return m ? { kind: m.getAttribute("data-sandui-menu"), what: m.getAttribute("data-sandui-what"), head: m.querySelector("[data-sandui-menu-head]")?.textContent ?? "", items: [...m.querySelectorAll("[data-shard]")].map((b) => b.getAttribute("data-shard")), wheel: !!document.querySelector("[data-rightmenu]") } : null; });
   await page.mouse.click(wx, wy, { button: "right" });
   await page.waitForTimeout(400);
   const m1 = await menuOf();
   check("5. a right-click on the world opens the sandbox's menu about the thing under it (not the Builder's wheel)",
-    !!world && m1?.what === world.rungs[0].what && !m1.wheel && ["select", "colour", "mention", "pick", "open", "place"].every((k) => m1.items.includes(k)), `${JSON.stringify(m1)} | ${world?.rungs.map((r) => r.what).join(" < ")}`);
+    !!world && m1?.what === world.rungs[0].what && !m1.wheel && ["select", "colour", "held", "prompt", "open", "place"].every((k) => m1.items.includes(k)), `${JSON.stringify(m1)} | ${world?.rungs.map((r) => r.what).join(" < ")}`);
   await shot("menu");
   await press("[data-sandui-bigger]");
   await page.waitForTimeout(200);
   const m2 = await menuOf();
   check("6. + makes it the bigger thing it is part of", m2?.what === world?.rungs[1]?.what && /2 of/.test(m2.head), `${m2?.what} | ${m2?.head}`);
-  await press('[data-sandui-item="colour"]');
+  await press('[data-shard="colour"]'); await page.waitForTimeout(300);
   await press('[data-sandui-swatch="#ff4d6d"]');
   await page.waitForTimeout(300);
   const coats = await page.evaluate(() => window.__sandui.coats());
@@ -141,7 +141,7 @@ try {
 
   await page.mouse.click(wx, wy, { button: "right" });
   await page.waitForTimeout(300);
-  await press('[data-sandui-item="mention"]');
+  await press('[data-shard="prompt"]'); await page.waitForTimeout(300); await press('[data-shard="mention"]');
   await page.waitForTimeout(500);
   const chips1 = await page.locator("[data-sandbox-mention]").count();
   /* the prompt's panel is open (in any panel layout): the chip is on screen */
@@ -161,9 +161,10 @@ try {
     if (f?.member === "main") { await page.mouse.click(x, y, { button: "right" }); await page.waitForTimeout(300); const m = await menuOf(); if (m && ["creature", "part"].includes(m.kind)) { body = f; bx = x; by = y; } else await page.keyboard.press("Escape"); }
   }
   if (!body) console.log("NO BODY under the pointer");
+  await press('[data-shard="creature"]').catch(() => {}); await page.waitForTimeout(300);
   const m3 = await menuOf();
   await alive("creature menu");
-  await press('[data-sandui-item="cloak"]').catch(() => {});
+  await press('[data-shard="cloak"]').catch(() => {});
   await page.waitForTimeout(1600);
   const gone = await page.evaluate(() => window.__sandui.cloaked("main"));
   await shot("cloak");
@@ -178,8 +179,9 @@ try {
     m4 = await menuOf();
     if (!m4 || !["creature", "part"].includes(m4.kind)) await page.keyboard.press("Escape");
   }
-  const label = await page.locator('[data-sandui-item="cloak"]').textContent().catch(() => "");
-  await press('[data-sandui-item="cloak"]').catch(() => {});
+  await press('[data-shard="creature"]').catch(() => {}); await page.waitForTimeout(300);
+  const label = await page.locator('[data-shard="cloak"]').getAttribute("aria-label").catch(() => "");
+  await press('[data-shard="cloak"]').catch(() => {});
   await page.waitForTimeout(1600);
   const backNow = await page.evaluate(() => window.__sandui.cloaked("main"));
   check("9. on the creature: its own items (Look, Its panel, Cloak); Cloak takes it out of view from the feet up, Come back returns it",
@@ -187,7 +189,7 @@ try {
 
   await page.mouse.click(wx, wy, { button: "right" });
   await page.waitForTimeout(300);
-  await press('[data-sandui-item="pick"]');
+  await press('[data-shard="prompt"]'); await page.waitForTimeout(300); await press('[data-shard="pick"]');
   await page.waitForTimeout(300);
   const pickOn = await page.locator("[data-sandui-picking]").count();
   /* where step 8 pointed, one size bigger (the wheel): a thing not mentioned yet */

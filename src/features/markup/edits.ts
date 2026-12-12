@@ -13,16 +13,18 @@ import type { Box, Pt } from "./geometry";
 import type { Registered, Shape } from "./register";
 import type { EdgeKind, Line, Look, LookKey } from "./looks";
 import { createWords } from "./create";
+import { batchWords, buildsOn, type Row } from "../editbatch/batch";
 
 export type Relation = "before" | "after" | "inside";
 /** A part as the press names it: what `register.ts` read, plus where it sat among the parts beside it. */
-export type Part = Registered & { place?: string };
+/** 🧮 EDITBATCH: `row`: the parts beside it as they stood (in a landing: the parts where it lands), so the edits can be played one after another. */
+export type Part = Registered & { place?: string; row?: Row };
 /**
  * 🧰 MBAR (J's send of 17 Nov, 5:19 pm: three drops at the far left of the top bar all read "at its end"): a drop
  * inside a part that holds parts also says where among them it fell: before or after the part nearest the pointer.
  */
 export type Spot = { relation: "before" | "after"; of: string; ofName: string; edge?: "start" | "end" };
-export type Landing = { relation: Relation; of: string; ofName?: string; words: string; beside?: Spot };
+export type Landing = { relation: Relation; of: string; ofName?: string; words: string; beside?: Spot; row?: Row };
 
 /**
  * 🖍️ PICKMARK (J, 26 Nov: "the edits moves deletes i make on the interface screen itself should be 1 to 1 and
@@ -260,7 +262,10 @@ export function areaHolding(e: Edit, edits: readonly Edit[]): AreaEdit | undefin
  */
 export function summaryOf(edits: readonly Edit[], first = 1): string {
   const nOf = (id: number) => { const i = edits.findIndex((e) => e.id === id); return i < 0 ? 0 : i + first; };
-  const lines = edits.map((e, i) => `${i + first}. ${editWords(e, nOf, (() => { const a = areaHolding(e, edits); return a ? nOf(a.id) : undefined; })(), edits)}`);
+  const wordsOf = (e: Edit) => editWords(e, nOf, (() => { const a = areaHolding(e, edits); return a ? nOf(a.id) : undefined; })(), edits);
+  /* 🧮 EDITBATCH: edits that build on each other go as steps, each with how the parts stand after it. */
+  if (buildsOn(edits)) return batchWords(edits, wordsOf, nOf);
+  const lines = edits.map((e, i) => `${i + first}. ${wordsOf(e)}`);
   const order = doOrder(edits).map((i) => i + first);
   const listed = order.every((n, i) => n === i + first);
   lines.push(`Order: ${listed ? "as listed." : `${order.join(" → ")}.`}`);

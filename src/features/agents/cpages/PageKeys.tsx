@@ -8,6 +8,7 @@
 import * as React from "react";
 import { Ellipsis, LayoutGrid } from "lucide-react";
 import { InfoTip } from "../queue/InfoTip";
+import { useAnswered } from "../coordpanel/answered";
 import { LOOKS, LOOK_NAME, PAGE, PAGE_IDS, shownPages, type LookId, type PageId, type PagesState } from "./pages";
 import { goHome, hideCPage, openCPage, setCLook, showCPage } from "./store";
 import { Thumb, type ThumbFacts } from "./Thumb";
@@ -15,6 +16,19 @@ import { usePageFacts, type FactsFrom } from "./usePageFacts";
 
 const INK = "#f6f1ff", SOFT = "#b9b2cf", GROUND = "rgb(12, 10, 24)";
 const SANS = "Inter, system-ui, sans-serif";
+
+/** 🎡 WHEELBACK (J, 12 Dec: "move the indicator below it to the question thing you just made"): how many of J's sent prompts their chats have answered; it stood on the panel's line before. */
+function AnsweredRing({ size = 13 }: { size?: number }) {
+  const { done, of } = useAnswered();
+  if (!of) return null;
+  const c = 2 * Math.PI * 6, k = done / of, full = k >= 1;
+  return (
+    <span data-void-answered={`${done}/${of}`} title={`Answered: ${done} of the ${of} prompts you sent`} style={{ display: "inline-flex", alignItems: "center", gap: 2, flex: "none", color: full ? "#3dffae" : "#c9d2e3", fontSize: 9, lineHeight: "12px", fontWeight: 800, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+      <svg aria-hidden width={size} height={size} viewBox="0 0 16 16"><circle cx={8} cy={8} r={6} fill="none" stroke="#ffffff2e" strokeWidth={2.6} /><circle cx={8} cy={8} r={6} fill="none" stroke="#3dffae" strokeWidth={2.6} strokeLinecap="round" strokeDasharray={`${c * k} ${c}`} transform="rotate(-90 8 8)" /></svg>
+      {done}/{of}
+    </span>
+  );
+}
 
 /** A page's key. `shape`: tile (picture over its name), side (narrow tile), chip (the thin line), big (front page). */
 function Key({ page, on, shape, facts, count, last, onPick }: { page: PageId; on: boolean; shape: "tile" | "side" | "chip" | "big"; facts: ThumbFacts; count: string; last: boolean; onPick: () => void }) {
@@ -32,13 +46,14 @@ function Key({ page, on, shape, facts, count, last, onPick }: { page: PageId; on
           className="flex w-full min-w-0 transition-transform active:scale-[.97]"
           style={{ flexDirection: row ? "row" : "column", alignItems: row ? "center" : "stretch", gap: row ? 6 : 3, padding: row ? "3px 5px" : shape === "big" ? 8 : "4px 4px 3px", borderRadius: shape === "big" ? 10 : 7, cursor: "pointer", fontFamily: SANS, color: INK,
             background: on ? `linear-gradient(${p.colour}2e, ${p.colour}14), ${GROUND}` : GROUND, border: `1px solid ${on ? p.colour : "rgba(255,255,255,.16)"}`, boxShadow: on ? `0 0 7px ${p.colour}55` : "none" }}>
-          <span style={{ display: "block", position: "relative", minWidth: 0, opacity: on || shape === "big" ? 1 : 0.85, ...thumb }}><Thumb page={page} facts={facts} />{inPicture ? number : null}</span>
+          <span style={{ display: "block", position: "relative", minWidth: 0, opacity: on || shape === "big" ? 1 : 0.85, ...thumb }}><Thumb page={page} facts={facts} />{inPicture ? number : null}{page === "questions" && inPicture ? <span style={{ position: "absolute", left: -1, top: -1, padding: "0 3px", borderRadius: "2px 0 5px 0", background: GROUND }}><AnsweredRing size={10} /></span> : null}</span>
           {named ? (
             <span className="flex min-w-0 items-baseline" style={{ flex: row ? "1 1 auto" : undefined, gap: 4, fontSize: shape === "big" ? 13 : shape === "side" ? 8.5 : 10.5, lineHeight: "13px", fontWeight: 700, justifyContent: row ? "flex-start" : inPicture ? "center" : "space-between" }}>
               <span className="min-w-0 truncate" style={{ color: on ? "#fff" : SOFT }}>{p.name}</span>
               {inPicture ? null : number}
             </span>
           ) : null}
+          {page === "questions" && !inPicture ? <AnsweredRing /> : null}
         </button>
       </InfoTip>
       {last ? null : (

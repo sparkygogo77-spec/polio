@@ -105,6 +105,8 @@ export function playDress(this: ModelStage) {
   }
   /* 🔨 ANVIL: 1st person on an item: it is in your hand from the first frame. */
   if (kit && playing && this.holding && held.get(this) !== this.holding) { held.set(this, this.holding); kit.hotbar.pick(this.holding.id); kit.setItem(kit.hotbar.held); }
+  /* 🔨 ANVILFORGE: Aim: the sights come up with the gun */
+  if (this.aimNext && kit && playing && this.holding) { this.aimNext = false; if (kit.holdsGun()) kit.gun.lockAim(); }
   if (!playing) held.delete(this);
   if (kit) {
     /* 🌫 SANDREAL3: while the first-person lab rides on this Play, its arm is the one on screen. */

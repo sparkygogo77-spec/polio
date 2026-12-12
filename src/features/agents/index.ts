@@ -1,10 +1,11 @@
-import { Bot, Flag } from "lucide-react";
+import { AppWindow, Bot, Flag, LineChart, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { openPage } from "@/core/shell/workspacePages";
 import { defineFeature, type MenuEntry } from "@/core/types";
 import { useStudio } from "@/features/studio/board/store";
 import { AgentsHost, ACTION_ICONS } from "./AgentsLeft";
 import { ACTION_WORDS, PART_ACTIONS } from "./context";
 import { NamingLayer } from "./naming/NamingLayer";
-import { openDock } from "./store";
+import { closeDock, openDock, useAgents } from "./store";
 import { toggleFloat } from "./FloatPanel";
 
 const onSiteRoutes = ["/builder", "/builder/*", "/studio", "/studio/*"];
@@ -34,6 +35,18 @@ export const agents = defineFeature({
     { id: "agents.naming", order: 98.8, component: NamingLayer, routes: onSiteRoutes },
   ],
   contextMenus: [
+    /* 🧯 AUDITFIX: the coordinator key on the bar had the board's wheel (Add a part here, Strip the background). Its own now. */
+    { scope: "agents-key", order: 10, items: () => {
+      const a = useAgents.getState();
+      return [
+        { type: "label", label: "Coordinator panel" },
+        a.open && !a.manager
+          ? { id: "agents.key.close", label: "Close the panel", icon: PanelLeftClose, onSelect: () => closeDock() }
+          : { id: "agents.key.open", label: "Open the panel", icon: PanelLeftOpen, onSelect: () => openDock() },
+        { id: "agents.key.float", label: "Float it over the board", icon: AppWindow, onSelect: () => toggleFloat() },
+        { id: "agents.key.usage", label: "Every chat's usage", icon: LineChart, onSelect: () => openPage("/builder/usage") },
+      ];
+    } },
     /* A part in Live: its right-click is the list menu, not the wheel. On the board the wheel's tray has it (RadialMenu.tsx). */
     { scope: "studio-live-node", order: 50, items: (target) => (target.data && typeof (target.data as { id?: unknown }).id === "string" ? [{ type: "separator" }, askMenu((target.data as { id: string }).id)] : []) },
   ],

@@ -16,6 +16,7 @@ import { picSrc, readPicture } from "@/features/agents/park/park";
 import { LinePicture } from "@/features/agents/panel/LinePicture";
 import { createPortal } from "react-dom";
 import { CHIP, chipKind, MoveChip, ChipMark } from "./Chip";
+import { GRIP_TITLE, INDENT, useRowDrag } from "@/features/editbatch/useRowDrag";
 import { markWord, nextOf, rowWords, type Edit } from "./edits";
 import { removeKept, setEdits, shownN, useKept } from "./kept";
 import { noteAsked, useEditStack, useNoteAsk } from "./store";
@@ -111,6 +112,8 @@ export function NotePrompt({ tone, stacked = false, floating = false }: { tone: 
   const inputs = React.useRef(new Map<number, HTMLInputElement>());
   const anchor = React.useRef<HTMLSpanElement>(null);
   const list = React.useRef<HTMLOListElement>(null);
+  /* 🧮 EDITBATCH: the same list J drags into order, an edit that builds on another under it. */
+  const rowDrag = useRowDrag(list);
   const float = useFloatBox(anchor, stacked && floating && edits.length > 0);
   /* 🌈 NOTELINES ("the notes move a lot and dont stick with where i originally put them"): the list keeps where J scrolled
      it. It goes to the newest line only when it opens or a note is added while he was already at the bottom. */
@@ -154,11 +157,12 @@ export function NotePrompt({ tone, stacked = false, floating = false }: { tone: 
       style={{ listStyle: "none", margin: 0, ...(floats ? {} : { padding: stacked ? "6px 10px 4px 0" : "2px 0" }), display: "flex", flexDirection: "column", gap: 4, fontFamily: mono, fontSize: 12.5, lineHeight: 1.4,
         ...(floats ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float!.bottom, maxHeight: float!.max, overflowY: "auto", padding: "6px 10px 4px 8px", background: "transparent", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent`, visibility: shown ? "visible" : "hidden", pointerEvents: shown ? "auto" : "none" }
           : stacked ? { maxHeight: 220, overflowY: "auto", borderBottom: `1px solid ${tone}33` } : {}) }}>
-      {edits.map((e, i) => {
+      {rowDrag.rows.map(({ edit: e, depth }, i) => {
         const n = shownN(i), c = noteTint(n), linked = nextOf(e, edits);
         return (
-          <li key={e.id} data-note-line={n} data-note-id={e.id} data-note-colour={c} data-note-next={linked !== undefined ? nOf(linked) : undefined} title={`${markWord(e)}: ${rowWords(e)}`}
-            style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, textShadow: edge }}>
+          <li key={e.id} data-note-line={n} data-note-id={e.id} data-edit-row={e.id} data-edit-depth={depth} data-note-colour={c} data-note-next={linked !== undefined ? nOf(linked) : undefined} title={`${markWord(e)}: ${rowWords(e)}`}
+            style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, textShadow: edge, paddingLeft: depth * INDENT, opacity: rowDrag.dragging === e.id ? 0.55 : 1 }}>
+            {edits.length > 1 ? <span data-note-grip={n} title={GRIP_TITLE} aria-hidden onPointerDown={(ev) => rowDrag.grip(ev, e.id)} style={{ flex: "none", cursor: "grab", userSelect: "none", touchAction: "none", color: DIM, fontSize: 12, lineHeight: 1, marginRight: -2 }}>⠿</span> : null}
             {/* 🌈 NOTELINES: the number (or letter) in the note's own colour; the kind's colour is a small dot beside it. */}
             <span data-note-tag={n} data-note-label={noteLabel(n, abc)} data-note-kind={e.kind} aria-hidden style={{ flex: "none", minWidth: 16, textAlign: "right", fontSize: 15, fontWeight: 900, lineHeight: 1, color: c, background: "transparent" }}>{noteLabel(n, abc)}</span>
             <span data-note-kind-dot={e.kind} aria-hidden title={markWord(e)} style={{ flex: "none", width: 5, height: 5, borderRadius: 9, background: tagOf(e) }} />

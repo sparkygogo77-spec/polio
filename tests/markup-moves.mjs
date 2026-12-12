@@ -48,8 +48,8 @@ if (E) {
   const swapped = E.reorder(chain, 2, 0);
   check("3: the order to do them in puts each edit past what it waits for", E.doOrder(chain).join() === "0,1,2" && E.doOrder(swapped).map((i) => swapped[i].id).join() === "1,2,3");
   const sum = E.summaryOf(chain);
-  check("the summary reads as the format says: one line per edit, after marks, then the order", sum.split("\n")[1] === "2. Move \"Logo\" (row 1 of 3 in \"Header\") to after \"Footer links\" — after #1" && sum.split("\n")[0].includes("to inside \"Header\" (at its end)") && sum.endsWith("Order: as listed."), sum);
-  check("the summary of a list reordered past its marks gives the order to do them in", E.summaryOf(swapped).endsWith("Order: 2 → 3 → 1."), E.summaryOf(swapped).split("\n").at(-1));
+  check("the summary reads as the format says: one line per edit, after marks, then the order", sum.split("\n")[2] === "   2. Move \"Logo\" (row 1 of 3 in \"Header\") to after \"Footer links\" — after #1" && sum.split("\n")[1].includes("to inside \"Header\" (at its end)") && sum.split("\n")[3].startsWith("      3. "), sum);
+  check("the summary of a list reordered past its marks gives the order to do them in", E.summaryOf(swapped).split("\n").slice(1).map((x) => x.trim()[0]).join() === "2,3,1", E.summaryOf(swapped));
   const area = { id: 9, kind: "area", note: "too cramped", after: [], box: { x: 0, y: 0, w: 520, h: 310 }, elements: [part("p", "Plans"), part("q", "Price")] };
   const stroke = { id: 10, kind: "stroke", note: "bigger", after: [], shape: "circle", points: [[10, 10], [60, 10], [60, 50], [10, 50], [10, 12]], elements: [part("q", "Price")], near: [] };
   const rows = E.pressEdits([area, stroke, ...chain]);
@@ -254,9 +254,10 @@ async function onBoard(browser, label, open) {
     await dragTo(page, [g3.x + g3.width / 2, g3.y + g3.height / 2], [g3.x + g3.width / 2, r1.y + 2], 8);
     all = await edits(page);
     check(`${label} 3: dragging a row in the list changes the order`, all.map((x) => x.id).join() === [ids[2], ids[0], ids[1], ...ids.slice(3)].join(), `${ids} → ${all.map((x) => x.id)}`);
+    await page.locator("[data-markup-row='3']").hover(); /* 🧮 EDITBATCH: the "after" keys show on the row pointed at */
     await page.locator("[data-markup-after='3:2']").click();
     const p = await pressNow(page);
-    check(`${label} 3: "after #n" is one click on a chip, and reaches the press`, p?.edits?.[2]?.after?.join() === "2" && p.summary.split("\n")[2].endsWith("— after #2"), p?.summary);
+    check(`${label} 3: "after #n" is one click on a chip, and reaches the press`, p?.edits?.[2]?.after?.join() === "2" && /^ +3\. .*— after #2/m.test(p.summary), p?.summary);
   } else check(`${label} 3: three edits to order`, false, String(all?.length));
   check(`${label} 3: no note box opened by itself`, (await page.locator("[data-markup-edit-note]").count()) === 0);
   await page.locator("[data-markup-row-note='1']").click();
@@ -272,7 +273,7 @@ async function onBoard(browser, label, open) {
   await page.waitForFunction(() => /Sent|Not saved/.test(document.querySelector("[data-markup-said]")?.textContent ?? ""), null, { timeout: 90000 }).catch(() => {});
   const sent = posts.find((x) => x.kind === "markup");
   const said = await page.locator("[data-markup-said]").textContent().catch(() => "");
-  check(`${label} 4: Send sends every edit as one press and says how many`, !!sent && sent.format === 3 && sent.edits.length === count && sent.order.length === count && sent.summary.split("\n").length === count + 1 && new RegExp(`^Sent ${count} edits? to the coordinator`).test(said), said);
+  check(`${label} 4: Send sends every edit as one press and says how many`, !!sent && sent.format === 3 && sent.edits.length === count && sent.order.length === count && sent.summary.split("\n").filter((x) => /^\s*\d+\. /.test(x)).length === count && new RegExp(`^Sent ${count} edits? to the coordinator`).test(said), said);
   if (sent && areaBox) {
     const ai = sent.edits.findIndex((x) => x.kind === "area"), si = sent.edits.findIndex((x) => x.kind === "stroke");
     const inArea = (x) => { const cx = x.box.x + x.box.w / 2, cy = x.box.y + x.box.h / 2; return cx >= areaBox.x && cx <= areaBox.x + areaBox.w && cy >= areaBox.y && cy <= areaBox.y + areaBox.h; };

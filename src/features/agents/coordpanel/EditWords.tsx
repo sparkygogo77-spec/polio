@@ -22,8 +22,31 @@ export function wordsIn(node: Node): string {
   return out.replace(/[​ ]/g, (c) => (c === "​" ? "" : " "));
 }
 
-export function EditWords({ text, draw, onText, onDone, lines = false, label, style, ...rest }: {
+/** 📝 NOTEANSWER: the caret's place in the words (chips counted as their `[…]`), and the caret put back at one. */
+export function caretIn(root: HTMLElement): number {
+  const s = window.getSelection();
+  if (!s?.rangeCount || !root.contains(s.focusNode)) return wordsIn(root).length;
+  const r = document.createRange();
+  r.setStart(root, 0); r.setEnd(s.focusNode!, s.focusOffset);
+  return wordsIn(r.cloneContents()).length;
+}
+export function caretTo(root: HTMLElement, at: number) {
+  let left = at;
+  const r = document.createRange();
+  r.selectNodeContents(root); r.collapse(false);
+  for (const n of [...root.childNodes]) {
+    const len = n.nodeType === 3 ? (n.nodeValue ?? "").length : n instanceof HTMLElement ? (n.dataset.raw ?? wordsIn(n)).length : 0;
+    if (n.nodeType === 3 && left <= len) { r.setStart(n, left); r.collapse(true); break; }
+    left -= len;
+    if (left <= 0 && n.nextSibling?.nodeType !== 3) { r.setStartAfter(n); r.collapse(true); break; }
+  }
+  const s = window.getSelection();
+  s?.removeAllRanges(); s?.addRange(r);
+}
+
+export function EditWords({ text, draw, onText, onDone, point, lines = false, label, style, ...rest }: {
   text: string; draw: (text: string) => React.ReactNode; onText: (text: string) => void; onDone?: () => void;
+  /** 📝 NOTEANSWER (J, 12 Dec: "this only works if i put chips in my prompt box instead of directly in my notes"): what a typed `^` turns into, as in the line. */ point?: (before: string, next: string, caret: number) => { text: string; caret: number } | null;
   /** Shift+Enter makes a new line. */ lines?: boolean; label: string; style?: React.CSSProperties;
 } & Omit<React.HTMLAttributes<HTMLSpanElement>, "onInput">) {
   const now = React.useRef(text);
@@ -34,6 +57,10 @@ export function EditWords({ text, draw, onText, onDone, lines = false, label, st
   /* Changed from outside (a picture clicked out of it): drawn afresh. */
   React.useEffect(() => { if (text === now.current) return; now.current = text; touched.current = false; setSeed((k) => k + 1); }, [text]);
   const act = React.useRef({ onText, onDone }); act.current = { onText, onDone };
+  const me = React.useRef<HTMLSpanElement>(null);
+  const put = React.useRef<number | null>(null);
+  /* A chip put in while J types: the words are drawn afresh, and his caret goes after it. */
+  React.useLayoutEffect(() => { const el = me.current; if (put.current === null || !el) return; el.focus(); caretTo(el, put.current); put.current = null; }, [seed]);
   const finish = () => {
     if (!touched.current) return;
     touched.current = false;
@@ -42,8 +69,10 @@ export function EditWords({ text, draw, onText, onDone, lines = false, label, st
     setSeed((k) => k + 1);
   };
   const el = (
-    <span key={seed} {...rest} data-stack-edit="" role="textbox" aria-multiline={lines} aria-label={label} contentEditable="plaintext-only" suppressContentEditableWarning spellCheck={false}
-      onInput={(e) => { touched.current = true; const v = wordsIn(e.currentTarget); now.current = v; if (v.trim()) act.current.onText(v); }}
+    <span key={seed} ref={me} {...rest} data-stack-edit="" role="textbox" aria-multiline={lines} aria-label={label} contentEditable="plaintext-only" suppressContentEditableWarning spellCheck={false}
+      onInput={(e) => { const was = now.current, v = wordsIn(e.currentTarget), chip = point?.(was, v, caretIn(e.currentTarget)) ?? null;
+        if (chip) { put.current = chip.caret; now.current = chip.text; touched.current = false; act.current.onText(chip.text); setSeed((k) => k + 1); return; }
+        touched.current = true; now.current = v; if (v.trim()) act.current.onText(v); }}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.nativeEvent.isComposing) return;

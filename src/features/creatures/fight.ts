@@ -221,6 +221,10 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
   if (f.phase === "dead") return out;
   if (f.phase === "down" || f.phase === "getup") {
     f.t -= dt; f.speed = 0; f.inv = Math.max(0, f.inv - dt);
+    /* 🐺 PACKHUNT (J: "i want it to be realer"): it lands with the speed it was thrown at and skids to a stop. */
+    f.x += f.vx * dt; f.z += f.vz * dt;
+    const drag = Math.exp(-SKID_DRAG * dt); f.vx *= drag; f.vz *= drag;
+    if (f.phase === "getup") f.vx = f.vz = 0;
     if (f.phase === "down" && f.t <= 0) { f.phase = "getup"; f.t = GETUP_S; }
     else if (f.phase === "getup" && f.t <= 0) { f.phase = "recover"; f.t = 0.25; }
     f.tumble = f.phase === "down" ? Math.PI / 2 : f.phase === "getup" ? (Math.PI / 2) * (f.t / GETUP_S) : 0;
@@ -345,19 +349,21 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
   return out;
 }
 
+/** 🐺 PACKHUNT: the part of its speed a thrown body keeps along the ground when it crashes, and how fast the ground takes it. */
+export const SKID_KEEP = 0.6, SKID_DRAG = 5;
 /** 🎬 MOBMOVE2: one step of a thrown body: along its arc, rolling, until it crashes and lies there. */
 function fly(f: Fighter, dt: number, out: FightEvent[]) {
   const a = f.air!, step = Math.min(dt, a.time - a.t);
   a.t += step; f.x += a.vx * step; f.z += a.vz * step;
   f.y = heightAt(a, a.t); f.tumble = rollAt(a, a.t); f.onGround = false; f.speed = 0;
   if (a.t < a.time - 1e-6) return;
-  f.air = undefined; f.y = 0; f.vy = 0; f.vx = f.vz = 0; f.peak = 0; f.onGround = true; f.tumble = Math.PI / 2;
+  f.air = undefined; f.y = 0; f.vy = 0; f.vx = a.vx * SKID_KEEP; f.vz = a.vz * SKID_KEEP; f.peak = 0; f.onGround = true; f.tumble = Math.PI / 2;
   if (f.phase !== "dead") { f.phase = "down"; f.t = DOWN_S; }
   out.push({ kind: "land", from: f.id, at: [f.x, f.z], mass: f.mass, speed: a.vy });
 }
 
 /** Turns toward `want` and eases its speed toward `wantSpeed`, by its weight; carried by any knockback; counts strides. */
-function move(f: Fighter, want: number, wantSpeed: number, dt: number, turnK: number, accelK: number, out: FightEvent[]) {
+export function move(f: Fighter, want: number, wantSpeed: number, dt: number, turnK: number, accelK: number, out: FightEvent[]) {
   const turn = turnTo(f.heading, want), most = turnRateOf(f.mass) * turnK * dt;
   f.heading += clamp(turn, -most, most);
   /* A sharp turn wants a slower step (a heavy one swings round before it goes). */

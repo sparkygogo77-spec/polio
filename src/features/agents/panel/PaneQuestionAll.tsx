@@ -13,8 +13,10 @@
 import * as React from "react";
 import { X, HelpCircle, Images, LayoutGrid, MousePointerClick, ChevronRight } from "lucide-react";
 import { ageWords } from "./paneQuestionText";
+import type { Kind } from "@/features/rounds/rateRules";
+import { AskPic } from "@/features/rounds/AskPic";
 
-export type AllAsk = { id: string; title: string; code: string; kind: "question" | "round"; at: number; tone: string; mine: boolean; /** 🧩 PANELCLICK: its first picture, when it has one. */ pic?: string };
+export type AllAsk = { id: string; title: string; code: string; kind: "question" | "round"; at: number; tone: string; mine: boolean; /** 🧩 PANELCLICK: its first picture, when it has one. */ pic?: string; /** ⭐ RATEPLUS: what it is about, its options in the ratings' store (question, option), and how many its chat has answered of all it asked. */ about?: Kind; options?: [string, string][]; chatDone?: { done: number; of: number } };
 type PageItem = { path: string; title: string; workspace: boolean };
 type ButtonItem = { id: string; label: string; group: string; run: () => void };
 type Tab = "asks" | "pages" | "buttons";
@@ -118,7 +120,7 @@ export function PaneQuestionAll({ asks, now, onAsk, onClose }: { asks: AllAsk[];
                   onMouseEnter={(e) => { e.currentTarget.style.background = HOVER; showCard(a, e.currentTarget); }} onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                   onFocus={(e) => showCard(a, e.currentTarget)} onBlur={() => setCard(null)}>
                   <span aria-hidden data-all-ask-face="" className="grid shrink-0 place-items-center overflow-hidden" style={{ width: 46, height: 34, borderRadius: 7, background: "rgba(0,0,0,.45)", boxShadow: `inset 0 0 0 1.5px ${a.tone}` }}>
-                    {a.pic ? <img src={a.pic} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : a.kind === "round" ? <Images size={16} color={a.tone} /> : <HelpCircle size={16} color={a.tone} />}
+                    {a.pic ? <AskPic src={a.pic} kind={a.about} style={{ width: "100%", height: "100%" }} /> : a.kind === "round" ? <Images size={16} color={a.tone} /> : <HelpCircle size={16} color={a.tone} />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center" style={{ gap: 6, fontSize: 10.5, fontWeight: 800, color: a.tone }}>{a.code || "?"}<span style={{ color: DIM, fontWeight: 600 }}>{a.kind === "round" ? "round" : "question"}</span><span data-all-ask-age="" style={{ marginLeft: "auto", color: DIM, fontWeight: 600 }}>{ageWords(a.at, now)}</span></span>

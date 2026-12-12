@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T02:30:00Z",
+  "added": [
+    { "words": "Every round of models opens in your one sandbox: up to 20 in a grid over the anvil. Press one and it comes down onto the anvil while the rest go up into the sky. ← → steps the options, ↑ ↓ the questions: the old models slide off, the new ones slide in", "where": "[data-sandrounds-bar]", "open": [], "in": "Builder" },
+    { "words": "What is new on a model glows on its surface. Small moving cards stand beside it (flash, slide, shell, bullet, hammer, kick, how far and how loud it is heard, its sound) and each closes with ×. Every move is a button floating under the model: one click plays it and the view stands still", "where": "[data-sandrounds-card]", "open": [], "in": "Builder" },
+    { "words": "Mix and match: ◂ ▸ on a card puts another option's kick, flash or sound on the model you see; its letter pins it for every option. Your mix and your marks stay with the round and go along with your pick", "where": "[data-sandrounds-pin]", "open": [], "in": "Builder" },
+    { "words": "Chud lives in the sandbox: he fells trees, makes planks, builds a house and looks for food. Give (or Q while you Play) drops him a thing and he uses it: shoots a gun at a target, holds up a lantern, wears the gauntlet, eats, builds. See his hands through his eyes, from behind or from the front", "where": "[data-sandrounds-person]", "open": [], "in": "Builder" }
+  ],
+  "removed": [
+    { "words": "A round of models no longer stands about the sandbox as a crowd of mobs", "where": "Sandbox", "open": [], "in": "Builder" }
+  ]
+}

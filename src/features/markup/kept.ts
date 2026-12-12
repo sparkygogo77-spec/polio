@@ -15,6 +15,7 @@
 import { create } from "zustand";
 import { doOrder, pressEdits, summaryOf, type Edit } from "./edits.ts";
 import type { Box } from "./geometry.ts";
+import { arranged } from "../editbatch/batch.ts";
 import { readRestarts } from "../agents/park/lines.ts";
 
 export type Pic = { mime: string; data: string };
@@ -108,7 +109,8 @@ useKept.subscribe(() => {
 });
 
 export const setEdits = (f: (all: Edit[]) => Edit[]) => useKept.setState((s) => {
-  const edits = f(s.edits);
+  /* 🧮 EDITBATCH: an edit that builds on another sits under it, so the list is always in the order to do it. */
+  const edits = arranged(f(s.edits), s.edits);
   const ids = new Set(edits.map((e) => e.id));
   const pics = Object.fromEntries(Object.entries(s.pics).filter(([k]) => ids.has(Number(k))));
   return { edits, pics };

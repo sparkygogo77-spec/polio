@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T05:00:00Z",
+  "added": [
+    { "words": "Home's bottom cards are clear: the board's Add bar, Phone window and Chats' context graph no longer show through them", "where": "[data-home-pages]", "in": "Home → Every page" },
+    { "words": "Models on Home opens every model as a card; it used to bring you straight back to Home", "where": "[data-home-page=\"models\"]", "in": "Home → Every page → Models" },
+    { "words": "The Home key always shows Home, with the pages you left open in its Open now row", "where": "[data-home-key]", "in": "Builder → the top bar" },
+    { "words": "Audit and optimize shows its newest audit on the live site", "where": "[data-home-page=\"audit\"]", "in": "Home → Every page → Audit and optimize" },
+    { "words": "Right-click the coordinator key for its own menu: open or close the panel, float it, or every chat's usage", "where": "[data-agents-key]", "in": "Builder → the top bar" }
+  ],
+  "removed": []
+}
