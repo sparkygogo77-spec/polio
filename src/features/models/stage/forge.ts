@@ -58,6 +58,8 @@ export class Forge {
   private beam: THREE.Mesh | null = null;
   /** The last gun he was given in this round (another option of it brings only its new part). */
   private lastRound = "";
+  private cut: { name: string; steps: string[]; t: number; at: number } | null = null;
+  private making = "";
   strikes = 0;
   given = 0;
 
@@ -78,9 +80,11 @@ export class Forge {
     if (this.placedAt.distanceToSquared(g) < 1e-6) return;
     this.placedAt.copy(g);
     let best = Infinity;
+    /* on the far side from where he looks: the smith never stands between J and the gun */
+    const c = this.st.camera.position, look = Math.atan2(c.x - g.x, c.z - g.z);
     for (let i = 0; i < 8; i++) {
       const turn = (i * Math.PI) / 4;
-      let cost = i ? 0.05 : 0;
+      const off = turn - look; let cost = 0.6 * Math.abs(Math.atan2(Math.sin(off), Math.cos(off)));
       for (const s of [STAND, POOL, OWN]) { const p = this.spot(s, turn); cost += Math.abs((this.st.groundAt(p.x, p.z) ?? g.y - 3) - g.y); }
       if (cost < best - 1e-6) { best = cost; this.turn = turn; }
     }
@@ -103,6 +107,9 @@ export class Forge {
   private read() {
     const root = this.a.now?.root ?? null;
     if (root === this.forRoot) return;
+    /* the same model set down again while he is at it (a round puts its own copy there): he goes on where he was */
+    if (this.jobs.length) this.cut = { name: this.making, steps: this.jobs.map((j) => j.what), t: this.jobs[0]!.t, at: performance.now() };
+    const view = this.view && !this.view.back ? { ...this.view } : null;
     this.finish(false);
     this.together();
     this.forRoot = root; this.parts = []; this.lampOff();
@@ -124,7 +131,9 @@ export class Forge {
     });
     /* rails hold a light or a laser: the bone's own pieces say which */
     for (const p of this.parts) if (p.group === "rail" && p.nodes.some((n) => { let beam = false; n.o.traverse((c) => { if (/^a_beam/i.test(c.name)) beam = true; }); return beam; })) p.kind = "Laser";
-    this.plan(url);
+    const cut = this.cut && this.cut.name === baseName(url) && performance.now() - this.cut.at < 20_000 ? this.cut : null;
+    this.cut = null;
+    if (cut) { this.make(cut.steps, false); this.jobs[0]!.t = Math.min(cut.t, startOf("pull")); if (view) this.view = view; else if (cut.steps[0] === "whole" && this.a.state === "up") this.stepBack(); if (this.st.rounds?.id) this.lastRound = this.st.rounds.id; } else this.plan(url);
     for (const p of this.parts) this.show(p);
     this.tune();
     bumpAnvil();
@@ -144,6 +153,7 @@ export class Forge {
   again() { if (!this.a.now) return; this.finish(false); this.together(); this.make(["whole", ...this.parts.filter((p) => p.on).map((p) => p.group)], true); }
   private make(steps: string[], wide: boolean) {
     this.settle();
+    this.making = baseName(this.a.now!.url);
     this.group.visible = this.smith.body.root.visible = true;
     for (const p of this.parts) if (steps.includes(p.group)) { p.owed = true; this.show(p); }
     this.jobs = steps.map((what) => ({ what, t: 0, speed: what === "whole" ? 1 : 1.9, started: false, show: null, skin: null }));

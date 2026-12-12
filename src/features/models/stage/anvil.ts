@@ -307,7 +307,11 @@ export function holdItem(this: ModelStage, aim = false): boolean {
   a.leave(false);
   if (this.follow) this.setFollow(null);
   if (this.flyer?.on) this.land();
-  const p = a.group.position, x = p.x, z = p.z + 2.2;
+  /* on the side he looked from: the smith works on the other */
+  const p = a.group.position, side = new THREE.Vector3().subVectors(this.camera.position, p).setY(0);
+  if (side.lengthSq() < 1e-4) side.set(0, 0, 1);
+  side.normalize().multiplyScalar(2.2);
+  const x = p.x + side.x, z = p.z + side.z;
   this.camera.position.set(x, (this.groundAt(x, z) ?? p.y) + EYE, z);
   this.camera.lookAt(p.x, p.y + 1.2, p.z);
   this.camera.updateMatrixWorld();
@@ -315,7 +319,7 @@ export function holdItem(this: ModelStage, aim = false): boolean {
   this.holding = item;
   this.fly("walk");
   /* 🔨 ANVILFORGE (J: "i need to be able to aim the gun firstly"): the sights come up at once; a right press takes over */
-  if (aim && item.kind === "gun") this.flyer?.kit?.gun.lockAim();
+  this.aimNext = aim && item.kind === "gun";
   return true;
 }
 /** Each frame: the anvil steps, hides what is in your hand, and stands in your way. */

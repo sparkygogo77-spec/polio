@@ -69,6 +69,16 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     return () => window.clearInterval(t);
   }, [up, wrap]);
 
+  /* 🔨 ANVILFORGE: Play's own line stands under the rounds' bar, never behind it */
+  React.useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const fit = () => { const b = el.querySelector("[data-sandrounds-bar]")?.getBoundingClientRect(); el.style.setProperty("--rounds-foot", `${b && b.height > 4 ? Math.round(b.bottom - el.getBoundingClientRect().top) + 6 : 8}px`); };
+    fit();
+    const t = window.setInterval(fit, 400);
+    return () => { window.clearInterval(t); el.style.removeProperty("--rounds-foot"); };
+  }, [wrap]);
+
   /* ---- up: turn it, come nearer, pick a part, put it down ---- */
   React.useEffect(() => {
     const el = wrap.current, st = stage();

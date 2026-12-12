@@ -752,6 +752,8 @@ export class ModelStage {
   anvilOf() { return anvil.anvilOf.call(this); }
   anvilSpot() { anvil.anvilSpot.call(this); }
   anvilMain() { anvil.anvilMain.call(this); }
+  /** 🔨 ANVILFORGE: the next item taken in hand comes up aimed. */
+  aimNext = false;
   holdItem(aim = false) { return anvil.holdItem.call(this, aim); }
   /** 🧱 SANDROUNDS: the round out in the sandbox (its grid and the one on the anvil), and the person who lives here. */
   rounds: RoundStand | null = null;

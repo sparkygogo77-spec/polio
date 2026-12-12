@@ -42,7 +42,8 @@ function usePartFacts(stage: () => ModelStage | null) {
   const a = stage()?.anvil ?? null, now = a?.now ?? null, forge = a?.forge ?? null;
   const round = useRoundOf(now?.id ?? "", now?.url ?? "");
   useTune((s) => s.all);
-  const facts = (forge?.parts ?? []).map((p) => {
+  /* (between two options the anvil is empty for a moment: no parts to speak of) */
+  const facts = (now ? forge?.parts ?? [] : []).map((p) => {
     const hit = round ? optionOfPart(p.group, round.shown, round.options) : null, o = hit?.option ?? null;
     const kind: PartKind = hit && /^laser/i.test(hit.id) ? "Laser" : hit && /^light/i.test(hit.id) ? "Light" : p.kind;
     const label = o ? shortLabel(o.label) : NAME[p.group] ?? p.group, words = o ? `${shortLabel(o.label)}. ${o.fresh ?? ""}` : partWords(now!.url, p.group);

@@ -269,9 +269,12 @@ export class GunPlay {
     this.shoot(ctx, r === "last");
   }
   /** Right button held: aim down the sights. */
-  aimDown(on: boolean) { this.aimWant = on; }
+  aimDown(on: boolean) { this.aimWant = on; this.locked = false; }
   /** 🔨 ANVILFORGE: the sights stay up until the right button is pressed and let go. */
-  lockAim() { this.aimWant = true; }
+  lockAim() { this.locked = true; }
+  private locked = false;
+  /** Where the eye looks through: the iron sights, or the dot of a sight that is on. */
+  private eyeAt = REAR_SIGHT.clone();
   /** 🔨 ANVILFORGE: the set from the anvil on this gun (again when he changes it). */
   wear() {
     this.worn = wearSet(this.model, this.url);
@@ -279,6 +282,10 @@ export class GunPlay {
     w.magazine = Math.round(t.rounds); w.reserve = w.magazine * 4; w.damage = t.damage; w.damage_min = Math.round(t.damage * 0.625); w.rpm_max = t.rate;
     if (full || this.state.mag > w.magazine) this.state.mag = w.magazine;
     this.lamp.set(this.fx, this.shown ? this.worn.light : null);
+    this.eyeAt.copy(REAR_SIGHT);
+    const dot = this.worn.dot;
+    /* the front sight's own drop is in ADS: taken back out, so the dot itself is in the middle */
+    if (dot) this.eyeAt.y = dot.y + 0.012;
     this.onChange?.();
   }
   reload() { const ok = this.state.reload(); if (ok) this.aimWant = false; return ok; }
@@ -442,7 +449,7 @@ export class GunPlay {
     }
     this.mixer?.update(dt * pace);
     /* aim */
-    const aimTo = this.aimWant && !this.state.busy() ? 1 : 0;
+    const aimTo = (this.aimWant || this.locked) && !this.state.busy() ? 1 : 0;
     this.aim += (aimTo - this.aim) * (1 - Math.exp(-dt * 14 * this.worn.tune.aim));
     if (Math.abs(this.aim - aimTo) < 1e-3) this.aim = aimTo;
     /* the kick */
@@ -464,7 +471,7 @@ export class GunPlay {
     this.holder.rotation.set(0, Math.PI / 2 + D(HIP.yaw * (1 - e)), 0, "YXZ");
     this.holder.rotateZ(D(this.recoil.pitch * 0.25 + this.recoil.up * 4));
     this.holder.rotateX(D(this.recoil.roll * 0.05));
-    const rs = REAR_SIGHT.clone().multiplyScalar(VIEW_SCALE).applyQuaternion(this.holder.quaternion);
+    const rs = REAR_SIGHT.clone().lerp(this.eyeAt, e).multiplyScalar(VIEW_SCALE).applyQuaternion(this.holder.quaternion);
     this.holder.position.copy(at).sub(rs).add(new THREE.Vector3(0, this.recoil.up * 0.03, this.recoil.back * 0.05));
     /* the arm: its fist on the grip */
     this.holder.updateMatrix();
@@ -536,6 +543,8 @@ export class GunPlay {
   }
 
   show(on: boolean) {
+    /* put away after it was out: the lock goes with it (it is set before the gun is in the hand) */
+    if (this.shown && !on) this.locked = false;
     if (this.shown !== on) this.lamp.set(this.fx, on ? this.worn.light : null);
     this.shown = on;
     this.fx.visible = on;
@@ -603,7 +612,7 @@ export class GunPlay {
     return {
       take: this.take, loaded: s.loaded, mag: s.mag, chambered: s.chambered, reserve: s.reserve, slideLocked: s.slideLocked, act: s.act, shots: s.shots,
       aim: Math.round(this.aim * 1000) / 1000, clip: this.playing, modelLoaded: !!this.model, clips: [...this.actions.keys()],
-      set: this.worn.tune, lamp: this.lamp.on, locked: this.aimWant,
+      set: this.worn.tune, lamp: this.lamp.on, locked: this.locked,
       kick: Math.round(this.recoil.pitch * 1000) / 1000, flash: this.flash.visible, light: this.worldLight.intensity,
       fx: this.live.length, cases: this.live.filter((f) => f.kind === "case").length, holes: this.holes.length, impacts: this.impacts,
       hits: this.hits.length, lastHit: this.hits[this.hits.length - 1] ?? null, sounds: this.audio.played.slice(-8),
