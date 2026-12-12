@@ -108,6 +108,7 @@ import { benchRoute } from "./bench.ts";
 import { limitsFileFor, readLimits, setLimit } from "./limits.ts";
 import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, freshen, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
 import type { Pairing } from "./pairing.ts";
+import type { LookRead } from "./looks.ts";
 import { watchDirsFor } from "./watch.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
@@ -334,7 +335,7 @@ export async function startHelperServer(opts: {
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
@@ -473,6 +474,14 @@ export async function startHelperServer(opts: {
       /* 🌳 SKILLTREE: the kits and the add-ons each brief names, read only (kits.ts). */
       if (path === "/lanes/kits" && method === "GET") return opts.lanes ? sendRead(res, "kits", opts.lanes.file, cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 👁️ WATCH: tokens spent, helpers and background jobs, as sums, times and short words (watch.ts). */
+      /* 📝 NOTELINE: the pictures each working chat opened in the last hour, for its status lines (looks.ts). */
+      if ((path === "/lanes/looks" || path === "/lanes/looks/pic") && method === "GET") {
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+        if (path === "/lanes/looks") return sendRead(res, "looks", opts.lanes.file, cors);
+        const q = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams;
+        const r = await reads.value<LookRead>("look", { file: opts.lanes.file, chat: q.get("chat") ?? "", id: q.get("id") ?? "" });
+        return send(res, r.ok ? 200 : 404, r, cors);
+      }
       if (path === "/lanes/watch" && method === "GET") return opts.lanes ? sendRead(res, "watch", opts.lanes.file, cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 📈 GRAPHS: each chat's context and tokens from handovers/usage.json, names and sums only (usage.ts). */
       /* 📈 TOKENGRAPH: each chat's tokens step by step, its turns and what each step did; sums and short words only (feeds/tokens.ts). */
