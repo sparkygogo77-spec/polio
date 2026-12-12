@@ -12,6 +12,9 @@
  * back; each box and card wears its chat's colour as its pane does (a very dark ground of the colour round its icon), the
  * model is its mark (`ModelIcon`), and every word more is on the hover (`InfoTip`, the look of the part it opens from).
  *
+ * 🚀 STARTPAGE (J, 11 Dec: "put all my start cards in its own page away from chat panes"): the cards live on the Start
+ * page (`start/StartPage`), not in boxes along this line; the line keeps the count, the page's button and the model chips.
+ *
  * Start opens the desktop app's own new-chat link with the chat's start line typed in (J presses Send there; no
  * coordinator turn). On a phone the link cannot reach the PC: Start leaves a press the coordinator carries out on
  * its next turn, and the button says so.
@@ -28,13 +31,14 @@ import { PANE_DEEP, paneFill } from "../panel/paneFill";
 import { ModelIcon } from "../icons";
 import { InfoTip } from "./InfoTip";
 import { ModelChips } from "./ModelChips";
-import { codeOf, followOns, isWorkingChat, modelKind, modelWords, preparedOf, preparedWords, queueWords, startCardsOf, startLink, startPress, stopPress, workingOf, type QueueChat, type QueueFeed } from "./queue";
+import { setStartSwap, useStartSwap } from "./start/swap";
+import { codeOf, followOns, isWorkingChat, modelKind, modelWords, pickWords, preparedOf, preparedWords, queueWords, startCardsOf, startLink, startPress, stopPress, workingOf, type QueueChat, type QueueFeed } from "./queue";
 
 /** "Opus 5.5" medium → "O5.5M" (J: small letter codes). Kept for the words of a hover; the boxes show the mark. */
 export const modelCode = (model?: string, effort?: string) => (model ? `${model.trim()[0] ?? ""}${(/\d+(\.\d+)?/.exec(model) ?? [""])[0]}${(effort?.trim()[0] ?? "").toUpperCase()}` : "");
-const onPhone = () => typeof navigator !== "undefined" && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+export const onPhone = () => typeof navigator !== "undefined" && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 
-const go: React.CSSProperties = { height: 16, padding: "0 6px", borderRadius: 5, fontSize: 10.5, fontWeight: 800, color: "#06210f", background: "#5dff9c", border: "none", cursor: "pointer", flexShrink: 0 };
+export const go: React.CSSProperties = { height: 16, padding: "0 6px", borderRadius: 5, fontSize: 10.5, fontWeight: 800, color: "#06210f", background: "#5dff9c", border: "none", cursor: "pointer", flexShrink: 0 };
 const START_HOW = "Start opens a new chat in the app with its brief; press Send there";
 
 type Said = Record<string, string>;
@@ -44,19 +48,11 @@ const hear = new Set<() => void>();
 const share = (f: QueueFeed | null) => { if (f !== shared) { shared = f; hear.forEach((h) => h()); } };
 const useShared = () => React.useSyncExternalStore((h) => { hear.add(h); return () => { hear.delete(h); }; }, () => shared, () => null);
 
-/** 🔀 STARTSWAP: panes or start cards, one switch for every column, kept in this browser. */
-export const SWAP_KEY = "polio.queue.startSwap";
-let swapped: boolean | null = null;
-const swapHear = new Set<() => void>();
-const swapNow = () => { if (swapped === null) { try { swapped = localStorage.getItem(SWAP_KEY) === "1"; } catch { swapped = false; } } return swapped; };
-export const setStartSwap = (on: boolean) => { swapped = on; try { localStorage.setItem(SWAP_KEY, on ? "1" : "0"); } catch { /* private window: still swaps */ } swapHear.forEach((h) => h()); };
-export const useStartSwap = () => React.useSyncExternalStore((h) => { swapHear.add(h); return () => { swapHear.delete(h); }; }, swapNow, () => false);
-
 /** One press of Start: the app's link on the PC, else the coordinator's press. Returns the words the button shows. */
 export async function startChat(x: QueueChat): Promise<string> {
   if (!onPhone()) {
     window.location.href = startLink(x);
-    return "Send it in the app";
+    return pickWords(x.model, x.effort);
   }
   const r = await post(`${HELPER_ORIGIN}/lanes/press`, startPress(x), true);
   return r.ok ? "on the coordinator's next turn" : r.says;
@@ -103,28 +99,25 @@ export function QueueLine({ feed }: { feed: QueueFeed | null }) {
   React.useEffect(() => share(feed), [feed]);
   const prepared = React.useMemo(() => preparedOf(feed), [feed]);
   const swap = useStartSwap();
-  const [said, setSaid] = React.useState<Said>({});
   return (
     <div data-queue-line="" className="relative z-10 flex shrink-0 items-center gap-1.5 overflow-x-auto px-2" style={{ height: 30, scrollbarWidth: "thin" }}>
       <span data-queue-words="" style={{ fontSize: 11.5, fontWeight: 800, color: "#f6f1ff", whiteSpace: "nowrap", flexShrink: 0, textShadow: "0 1px 2px rgba(0,0,0,.9)" }}>
         🚀 {preparedWords(prepared.length)}
       </span>
-      <InfoTip words={swap ? "Back to the chat panes" : "Swap every chat pane for the start cards (the newest at the bottom); press again to swap back"}>
-        <button type="button" data-queue-swap="" aria-pressed={swap} aria-label={swap ? "Show the chat panes" : "Show the start cards"} onClick={() => setStartSwap(!swap)}
+      <InfoTip words={swap ? "Back to the chat panes" : "The Start page: a new coordinator, the merge, and every start card"}>
+        <button type="button" data-queue-swap="" aria-pressed={swap} aria-label={swap ? "Show the chat panes" : "Open the Start page"} onClick={() => setStartSwap(!swap)}
           style={{ height: 22, padding: "0 7px", borderRadius: 7, fontSize: 11, fontWeight: 800, flexShrink: 0, cursor: "pointer", color: swap ? "#06210f" : "#f6f1ff", background: swap ? "#5dff9c" : "rgba(12,10,24,.85)", border: `1px solid ${swap ? "#5dff9c" : "rgba(255,255,255,.3)"}` }}>
-          ⇅ {swap ? "Chats" : "Start cards"}
+          ⇅ {swap ? "Chats" : "Start page"}
         </button>
       </InfoTip>
       {/* 🧭 COORDFLOW: model chips: where the prepared briefs queue, two to a chat, ▶ starts the next on that model. */}
       <ModelChips prepared={prepared} />
-      {prepared.map((x) => <StartBox key={x.id} x={x} said={said[codeOf(x)]} onSaid={(c, w) => setSaid((m) => ({ ...m, [c]: w }))} />)}
-      {Object.keys(said).length ? <span data-queue-said="" style={{ fontSize: 10.5, color: "#c9f7ff", whiteSpace: "nowrap", flexShrink: 0 }}>{Object.entries(said).map(([c, w]) => `${c}: ${w}`).join(" · ")}</span> : null}
     </div>
   );
 }
 
 /** One start card: a prepared chat as its pane would look, its emoji on its colour, its code and what it is for, its model, Start. */
-function StartCard({ x, said, onSaid }: { x: QueueChat; said?: string; onSaid: (code: string, words: string) => void }) {
+export function StartCard({ x, said, onSaid }: { x: QueueChat; said?: string; onSaid: (code: string, words: string) => void }) {
   const code = codeOf(x);
   const { tone, ground } = usePaneLook(x);
   return (
@@ -133,8 +126,8 @@ function StartCard({ x, said, onSaid }: { x: QueueChat; said?: string; onSaid: (
         style={{ minHeight: 40, padding: "6px 8px", borderRadius: 12, background: ground, border: "1px solid rgba(255,255,255,.22)", color: "#f6f1ff", textShadow: "0 1px 2px rgba(0,0,0,.95)" }}>
         <span aria-hidden data-start-emoji="" style={{ fontSize: 15, lineHeight: 1, padding: "3px 1px", textShadow: "none" }}>{iconOf(x.emoji, "🧩")}</span>
         <span className="flex min-w-0 flex-1 flex-col">
-          <b data-start-code="" style={{ fontSize: 12.5, fontWeight: 800, color: tone, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{code}</b><NameThumb id={x.id} code={code} task={x.title ?? x.name ?? ""} coordinator={x.runBy ?? ""} rename={!x.id.startsWith("pending:")} size={11} />
-          {x.title ? <span style={{ fontSize: 11, color: "#d9d4ee", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{x.title}</span> : null}
+          <span className="flex min-w-0 items-center gap-1.5"><b data-start-code="" style={{ fontSize: 12.5, fontWeight: 800, color: tone, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{code}</b><NameThumb id={x.id} code={code} task={x.title ?? x.name ?? ""} coordinator={x.runBy ?? ""} rename={!x.id.startsWith("pending:")} size={11} /></span>
+          {said ? <span data-start-says="said" role="status" style={{ fontSize: 11, color: "#ffd86b" }}>{said}</span> : x.title ? <span style={{ fontSize: 11, color: "#d9d4ee", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{x.title}</span> : null}
         </span>
         <Model x={x} />
         <button type="button" data-start-card-start={code} style={{ ...go, height: 22, padding: "0 9px", fontSize: 11.5, ...(said ? { background: "#ffd86b" } : {}) }}

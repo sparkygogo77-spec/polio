@@ -31,8 +31,8 @@ ok("1. one button in the queue line swaps every column's panes for its start car
   const line = src("src/features/agents/queue/QueueLine.tsx"), am = src("src/features/agents/AgentsManager.tsx");
   assert.match(line, /data-queue-swap=""[^]{0,200}?aria-pressed=\{swap\}[^]{0,200}?setStartSwap\(!swap\)/);
   assert.match(am, /const startSwap = useStartSwap\(\);/);
-  assert.match(am, /\{startSwap \? <StartCards chats=\{\[\.\.\.col\.panes, \.\.\.col\.foot\]\} \/> : null\}/);
-  assert.match(am, /\(startSwap \? \[\] : col\.panes\)\.filter\(/);
+  assert.match(am, /\{!startSwap \? null : isDocked \? <StartPage feed=\{feed\}[^]{0,80}?\/> : <StartCards chats=\{\[\.\.\.col\.panes, \.\.\.col\.foot\]\} \/>\}/);
+  assert.match(am, /\(startSwap \? \[\] : steadyPanes\(/);
 });
 
 ok("2. no working count; the model is its mark, its words on the hover", () => {
