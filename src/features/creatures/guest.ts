@@ -332,7 +332,7 @@ export class Scenery {
 export function propsOf(root: THREE.Object3D, body: THREE.Object3D): THREE.Object3D[] {
   const prefix = body.name.split("_")[0] ?? "";
   if (!prefix) return [];
-  const re = new RegExp(`^${prefix}_(prey|chunk|crab|splash|fish|boat|rowboat|shark)`, "i");
+  const re = new RegExp(`^${prefix}_(prey|chunk|crab|splash|fish|boat|rowboat|shark|boulder|wolf)`, "i");
   const out: THREE.Object3D[] = [];
   root.traverse((o) => { if (o !== body && re.test(o.name) && !(o.parent && re.test(o.parent.name))) out.push(o); });
   return out;
@@ -538,7 +538,7 @@ export class Guest {
     /* A creature is drawn as a shell (J, 1 Dec: no inner box faces when the camera comes near). */
     root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; for (const mat of (Array.isArray(m.material) ? m.material : [m.material])) if (mat && mat.side !== THREE.FrontSide) { mat.side = THREE.FrontSide; mat.needsUpdate = true; } });
     /* 🐺 PACKHUNT: no round boulder, no sculpted wolf among its props. */
-    blockProps(root);
+    blockProps(root, clips);
     /* J (03:25: "what happened to my spider recolor?"): every spider wears his colours. */
     wearJSpider(root as unknown as Parameters<typeof wearJSpider>[0]);
     let look: THREE.Object3D | null = null;

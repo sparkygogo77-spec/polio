@@ -102,7 +102,12 @@ const square = (root) => { let drawn = 0, odd = 0; root.traverse((m) => { const 
   const round = places.filter((p) => existsSync(p) && /(Sphere|Icosahedron|Dodecahedron|Octahedron|Capsule)Geometry\(/.test(readFileSync(p, "utf8")));
   check("E. no round boulder: a model's boulder and wolf become blocks, and no place builds a ball", was.odd > 0 && n === 2 && twice === 0 && now.odd === 0 && now.drawn > 100 && size.x > 1 && size.x < 2 && wolf.children.length === 1 && !round.length, `${was.odd} round corners before, ${now.odd} after; rock ${size.toArray().map((v) => v.toFixed(2)).join(" x ")}; balls in ${round.join(", ") || "none"}`);
   const g = readFileSync("src/features/creatures/guest.ts", "utf8"), pl = readFileSync("src/features/models/stage/places.ts", "utf8");
-  check("E2. both ways into the sandbox swap them (a creature that joins, and the one it opened on)", /blockProps\(root\)/.test(g) && /blockProps\(root\)/.test(pl));
+  check("E2. both ways into the sandbox swap them (a creature that joins, and the one it opened on)", /blockProps\(root, /.test(g) && /blockProps\(root, /.test(pl));
+  const speck = new THREE.Group(); speck.name = "mammoth_boulder"; speck.scale.setScalar(0.001);
+  const fling = new THREE.AnimationClip("fling", 1, [new THREE.VectorKeyframeTrack("mammoth_boulder.position", [0, 1], [0, 0, 0, 5, 0, 0])]), walk = new THREE.AnimationClip("walk", 1, []);
+  const top = new THREE.Group(); top.add(speck); B.blockProps(top, [fling, walk]); B.blockProps(top, [fling, walk]);
+  const mix = new THREE.AnimationMixer(top), a = mix.clipAction(fling).play(); mix.update(0.5); const shown = speck.scale.x; a.stop(); mix.update(0.1);
+  check("E3. the rock is full size while its clip plays, and a speck again after", shown === 1 && speck.scale.x < 0.01 && fling.tracks.length === 2 && walk.tracks.length === 0, `${shown} then ${speck.scale.x}`);
 }
 
 /* F */

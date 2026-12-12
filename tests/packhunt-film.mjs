@@ -1,6 +1,6 @@
 // 🐺 PACKHUNT: films the wolf pack on J's mammoth: the sandbox's own creature, wolf and fight code on a plain block field.
 //   node --import ../shared/pw-args.mjs tests/packhunt-film.mjs
-//   SHOTS=<dir> TAKES=again:3,once:2,behind:5,rush:1,boulder SECONDS_EACH=18 LIB=<the creatures folder's parent>
+//   SHOTS=<dir> TAKES=again:3,once:2,behind:5,rush:1,boulder,swipe SECONDS_EACH=18 LIB=<the creatures folder's parent>
 // (The Builder's whole world draws about a frame a minute on a PC whose test browser has no graphics card; this takes
 //  under a second a frame. It is for looking; tests/packhunt.mjs checks the rules, tests/packhunt-live.mjs the Builder.)
 import { createServer } from "node:http";
@@ -48,18 +48,18 @@ async function stage() {
   const quarry = [{ id: "mam", name: "mammoth", busy: false, foe: () => me, turnOn: (w) => { const f = field.foe(w); if (f && (!g.foe || g.foe.id.startsWith("prey:wolf"))) g.go("fight", f); } }];
   let eye = null;
   window.film = {
-    ready: (style, seed) => { if (style === "boulder") { g.hold("mammoth_swat_boulder"); return "rock"; } field.seed = seed * 7919 + 1; return field.wolves.send(quarry[0], world, style) ? "sent" : "no room"; },
+    ready: (style, seed) => { if (style === "boulder" || style === "swipe") { g.hold(style === "boulder" ? "mammoth_swat_boulder" : "mammoth_swipe_wolf"); return "rock"; } field.seed = seed * 7919 + 1; return field.wolves.send(quarry[0], world, style) ? "sent" : "no room"; },
     frame: (style, dt, draw = true) => {
       for (let i = 0; i < 2; i++) {
         const h = dt / 2;
-        for (const e of style === "boulder" ? [] : field.hunt(h, quarry, world)) void e;
+        for (const e of style === "boulder" || style === "swipe" ? [] : field.hunt(h, quarry, world)) void e;
         if (g.fighter) shaped(g.fighter);
         g.step(h, ground); g.events.length = 0; field.step(h, world, []);
       }
       g.root.updateMatrixWorld(true);
       if (draw) {
       const p = g.base; eye = eye ? eye.lerp(p, 0.12) : p.clone();
-      const R = Math.max(13, g.radius * 3.6); camera.position.set(eye.x + R * 0.85, eye.y + R * 0.48, eye.z + R * 0.75); camera.lookAt(eye.x, eye.y + g.radius * 0.35, eye.z);
+      const R = Math.max(13, g.radius * 3.6); const turn = style === "boulder" || style === "swipe" ? -1 : 1; camera.position.set(eye.x + R * 0.85, eye.y + R * 0.48, eye.z + R * 0.75 * turn); camera.lookAt(eye.x, eye.y + g.radius * 0.35, eye.z);
       sun.position.set(eye.x + 14, 34, eye.z + 18); sun.target.position.copy(eye); renderer.render(scene, camera);
       }
       const s = field.wolves.state()[0];
@@ -106,13 +106,13 @@ for (const t of TAKES) {
   if (failed) { console.log("stage failed:", failed); break; }
   console.log(t, await page.evaluate(([s, n]) => window.film.ready(s, n), [style, Number(seed)]));
   const dir = join(SHOTS, style); mkdirSync(dir, { recursive: true });
-  let last = null; const began = Date.now(), n = Math.round((style === "boulder" ? 7 : SECS) * 12);
+  let last = null; const began = Date.now(), n = Math.round((style === "boulder" || style === "swipe" ? 7 : SECS) * 12);
   for (let i = 0; i < n; i++) {
     const now = await page.evaluate(([s, d]) => window.film.frame(s, 1 / 12, d), [style, !process.env.SCAN]);
     if (now.notes) last = now;
     if (!process.env.SCAN) await page.screenshot({ path: join(dir, `${String(i).padStart(4, "0")}.jpg`), type: "jpeg", quality: 88 });
     if (i % 24 === 0 && !process.env.SCAN) console.log(i, now.mood, now.hp, now.clip, now.why, (now.wolves ?? []).join(" "));
-    if (style !== "boulder" && last && !now.notes) break;
+    if (last && !now.notes) break;
   }
   console.log(`${t}: ${((Date.now() - began) / n).toFixed(0)} ms a frame · radius ${last?.r} · ${(last?.notes ?? []).map((x) => `${x.t}:${x.id.split(":").pop()}:${x.what}`).join(" ")}`);
   writeFileSync(join(dir, "notes.json"), JSON.stringify(last, null, 1));

@@ -21,8 +21,17 @@ export function blockRock(size: number): THREE.Group {
   return g;
 }
 
-/** Swaps a loaded model's round boulders and sculpted wolf for block ones. Safe to call twice. Returns how many. */
-export function blockProps(root: THREE.Object3D): number {
+/**
+ * Swaps a loaded model's round boulders and sculpted wolf for block ones. Safe to call twice. Returns how many.
+ * `clips`: the file keeps these at a thousandth of their size until their clip, and its clips move them but never say
+ * how big they are (the export left that out), so the fling had no rock at all: each such clip now draws them full size.
+ */
+export function blockProps(root: THREE.Object3D, clips: readonly THREE.AnimationClip[] = []): number {
+  root.traverse((o) => {
+    if (o.scale.x > 0.01 || !(BOULDER.test(o.name) || WOLF.test(o.name))) return;
+    const n = THREE.PropertyBinding.sanitizeNodeName(o.name);
+    for (const c of clips) if (c.tracks.some((t) => t.name === `${n}.position`) && !c.tracks.some((t) => t.name === `${n}.scale`)) c.tracks.push(new THREE.VectorKeyframeTrack(`${n}.scale`, [0], [1, 1, 1]));
+  });
   const found: THREE.Mesh[] = [];
   root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.blocked && (BOULDER.test(m.name) || WOLF.test(m.name) || BOULDER.test(m.parent?.name ?? "") || WOLF.test(m.parent?.name ?? ""))) found.push(m); });
   for (const m of found) {
@@ -30,7 +39,7 @@ export function blockProps(root: THREE.Object3D): number {
     const box = m.geometry.boundingBox!, size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
     const rock = BOULDER.test(m.name) || BOULDER.test(m.parent?.name ?? "");
     const look = rock ? blockRock(Math.max(size.x, size.y, size.z)) : wolfBody();
-    if (rock) look.position.copy(mid); else look.position.set(mid.x, box.min.y, mid.z);
+    if (rock) look.position.copy(mid); else { look.position.set(mid.x, box.min.y, mid.z); look.rotation.y = Math.PI; /* his wolf's nose is to -z */ }
     /* The old mesh stays as the holder its clips know, with nothing of its own to draw. */
     m.geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(0), 3));
     m.userData.blocked = true;

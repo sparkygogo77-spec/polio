@@ -73,7 +73,7 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
   root.traverse((o) => { if (!look && o.name.toLowerCase().endsWith(w.look)) look = o; });
   const body: THREE.Object3D = look ?? root;
   const prefix = body.name.split("_")[0] ?? "";
-  const propRe = new RegExp(`^${prefix}_(prey|chunk|crab|splash|fish)`, "i");
+  const propRe = new RegExp(`^${prefix}_(prey|chunk|crab|splash|fish|boulder|wolf)`, "i");
   const props: THREE.Object3D[] = [];
   if (prefix) root.traverse((o) => { if (o !== body && propRe.test(o.name) && !(o.parent && propRe.test(o.parent.name))) props.push(o); });
   /* Endless: the box is far out (nothing reaches it); the light and the far plane reach round the camera's spot. */
@@ -85,7 +85,7 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
   /* J, 1 Dec ~19:45 (camera inside the mammoth, "a mess of inner box faces … just the shell?"): a creature is drawn as a shell, front faces only. */
   if (!item) root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const mat of (Array.isArray(m.material) ? m.material : [m.material])) if (mat && mat.side !== THREE.FrontSide) { mat.side = THREE.FrontSide; mat.needsUpdate = true; } });
   /* 🐺 PACKHUNT: no round boulder, no sculpted wolf among its props. */
-  blockProps(root);
+  blockProps(root, [...this.allClips, ...this.clips]);
   const restAt = body.getWorldPosition(new THREE.Vector3());
   const own = new THREE.Box3().setFromObject(root);
   const span = own.getSize(new THREE.Vector3());
