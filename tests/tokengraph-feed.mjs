@@ -68,8 +68,8 @@ if (!has("helper/feeds/tokens.ts") || !has("src/features/agents/graph/tokenLay.t
   check("each line ends at its chat's total, the graph carries the sum", la.total === 300 && lb.total === 150 && g.total === 450);
 }
 
-const graph = src("src/features/agents/graph/TokenGraph.tsx"), page = src("src/features/agents/graphs/GraphsPage.tsx"), server = src("helper/server/server.ts");
-check("the Usage page opened from the coordinator panel shows the live token graph", /<TokenGraph\b/.test(page) && /data-token-graph/.test(graph));
+const page = src("src/features/agents/graphs/GraphsPage.tsx"), server = src("helper/server/server.ts");
+check("the Usage page opened from the coordinator panel shows the live chart", /<UsageLive\b/.test(page));
 check("the helper and the Builder both serve /lanes/tokens", /path === "\/lanes\/tokens" && method === "GET"/.test(server) && has("src/app/api/lanes/tokens/route.ts"));
 
 const bad = results.filter((r) => !r).length;

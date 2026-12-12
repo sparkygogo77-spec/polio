@@ -33,16 +33,6 @@ export function minutesWords(ms: number): string {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
 }
 
-/** The spans of the clock J picks between: a longer span is a slower chart. `null` is everything the feed holds. */
-export const SPANS = [
-  { id: "10m", label: "10 min", ms: 10 * 60_000 },
-  { id: "1h", label: "1 hour", ms: 60 * 60_000 },
-  { id: "6h", label: "6 hours", ms: 6 * 60 * 60_000 },
-  { id: "all", label: "Whole day", ms: null },
-] as const;
-export type SpanId = (typeof SPANS)[number]["id"];
-export const isSpan = (v: unknown): v is SpanId => SPANS.some((s) => s.id === v);
-
 /** One step as the token feed gives it. */
 export interface FactStep { at: number; tokens: number; kind: "think" | "tool" | "reply"; what: string; turn: number }
 /** A run of steps doing the same kind of thing, in order: "Read ×4", with their tokens and a few of their names. */
