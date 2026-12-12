@@ -17,13 +17,21 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 /* Its turn at the browser has come: whoever runs it starts the server now (READY), and this waits for it. */
 if (process.env.READY) writeFileSync(process.env.READY, "1");
 for (let i = 0; i < 150; i++) { try { if ((await fetch(`${BASE}/api/version`)).ok) break; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 2000)); }
+let now = null;
 async function film(style) {
   const page = await browser.newPage({ viewport: { width: 720, height: 460 } });
   page.setDefaultTimeout(300_000);
-  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("pageerror", (e) => { errors.push(e.message); console.log("page error:", (e.stack ?? e.message).slice(0, 500)); });
+  page.on("framenavigated", (f) => { if (f === page.mainFrame()) console.log("at", f.url().slice(0, 120)); });
+  now = page;
   await page.route("http://127.0.0.1:47821/**", async (route) => {
     const path = new URL(route.request().url()).searchParams.get("path");
-    if (!path?.startsWith("creatures/")) return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "{}" });
+    const open = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+    if (!path?.startsWith("creatures/")) {
+      /* Writes are answered here, never sent; reads go to the Helper with the live Builder's origin. */
+      if (route.request().method() !== "GET") return route.fulfill({ status: 200, contentType: "application/json", headers: open, body: JSON.stringify({ ok: true }) });
+      try { const r = await fetch(route.request().url(), { headers: { Origin: "https://polio-two.vercel.app" }, signal: AbortSignal.timeout(20_000) }); return await route.fulfill({ status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/octet-stream", ...open }, body: Buffer.from(await r.arrayBuffer()) }); } catch { return route.abort().catch(() => {}); }
+    }
     try { await route.fulfill({ status: 200, headers: { "content-type": "model/gltf-binary", "access-control-allow-origin": "*" }, body: readFileSync(LIB + path) }); } catch { await route.abort(); }
   });
   await page.goto(`${BASE}/api/version`, { waitUntil: "load" });
@@ -36,7 +44,7 @@ async function film(style) {
   const F = (fn, ...a) => page.evaluate(([f, a]) => window.__floatModels[f](...a), [fn, a]);
   const take = { name: "mammoth_r2_t1", url: "http://127.0.0.1:47821/projects/model?project=lanterns&path=" + encodeURIComponent("creatures/mammoth/mammoth_r2_t1.glb"), ext: "glb" };
   const id = await F("sandbox", [take]);
-  await page.waitForFunction((i) => window.__floatModels.sandboxState(i)?.mainAt, id, { polling: 1000 });
+  await page.waitForFunction((i) => window.__floatModels?.sandboxState(i)?.mainAt, id, { polling: 1000 });
   await page.waitForTimeout(3000);
   await F("shadeLook", id, { on: false }).catch(() => {});
   await page.clock.install(); await page.clock.pauseAt(Date.now() + 60_000);
@@ -65,7 +73,7 @@ async function film(style) {
   await page.close();
 }
 /* A take that trips is tried once more, in the same turn at the browser. */
-for (const style of TAKES) for (let go = 0; go < 3; go++) { try { await film(style); break; } catch (e) { console.log(style, "try", go + 1, e.message.split("\n")[0]); if (go === 2) check(`${style} filmed`, false); } }
+for (const style of TAKES) for (let go = 0; go < 3; go++) { try { await film(style); break; } catch (e) { console.log(style, "try", go + 1, e.message.split("\n")[0]); if (SHOTS) await now?.screenshot({ path: `${SHOTS}/stuck-${style}-${go}.png`, timeout: 60_000 }).catch(() => {}); await now?.close().catch(() => {}); if (go === 2) check(`${style} filmed`, false); } }
 check("no page error", !errors.length, errors.slice(0, 3).join(" | "));
 clearTimeout(watchdog); await browser.close();
 done();

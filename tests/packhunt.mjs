@@ -10,6 +10,7 @@
  * B. One wolf followed from its throw: lands, skids, gets up, and strikes again.
  * C. Fleeing is together: nobody left lying, all the same way.
  * D. Bites land only at contact; no wolf walks through the mammoth.
+ * D3. The tusks' swing throws a wolf in front of it, never one behind.
  * E. No round boulder: the boulder and the wolf in a mammoth file become blocks (right angles only); nor any other rock.
  * F. In the sandbox's field: a pack of four comes for a mammoth, never for a croc; its wolves are cubes.
  *
@@ -35,7 +36,7 @@ function hunt(seed, { n = 3, seconds = 90, style = "mixed" } = {}) {
   const pack = new K.Pack(Array.from({ length: n }, (_, i) => `w${i}`), 0, 22, K.PACK_STYLES[style], r);
   const bites = [], track = []; let inside = 0, spread = null;
   for (let t = 0; t < seconds && !pack.gone; t += dt) {
-    for (const e of pack.step(dt, mam)) if (e.kind === "hit") { bites.push(e); F.takeHit(mam, e); }
+    for (const e of pack.step(dt, mam)) if (e.kind === "hit" && e.to === mam.id) { bites.push(e); F.takeHit(mam, e); }
     const foe = pack.threat(mam);
     if (foe && mam.phase !== "dead") for (const e of F.stepFight(mam, foe.f, dt, r)) {
       if (e.kind === "hit") pack.hurt(e.to, e.damage, e); else if (e.kind === "dodge") pack.dodge(e.to, mam);
@@ -74,6 +75,19 @@ check("D. bites land only at contact, and no wolf walks through it", worst <= 0.
 const only = (s) => Array.from({ length: 10 }, (_, i) => after(hunt(i + 100, { style: s, n: 4 })));
 const once = only("once"), back = only("again");
 check("D2. the takes differ: 'once' always runs after a hit, 'again' mostly comes back", once.every((x) => x === "flee") && back.filter((x) => x === "again").length >= 7, `once ${once.join(" ")} · again ${back.join(" ")}`);
+
+/* D3: its tusks sweep what is in front of it; a wolf at its back is safe. */
+{
+  const thrown = { front: 0, back: 0 };
+  for (let s = 1; s <= 20; s++) {
+    const r = rng(s), mam = { ...F.makeFighter({ id: "mammoth", name: "mammoth", x: 0, z: 0, r: 3, walk: 2.4 }, r), phase: "strike" };
+    const pack = new K.Pack(["front", "back"], 0, 0, K.PACK_STYLES.mixed, r);
+    Object.assign(pack.wolf("front").f, { x: 0.5, z: 4 }); Object.assign(pack.wolf("back").f, { x: 0.5, z: -4 });
+    pack.step(1 / 30, mam);
+    for (const id of ["front", "back"]) if (pack.wolf(id).f.air) thrown[id]++;
+  }
+  check("D3. the tusks' swing throws a wolf in front (it may dodge), never one behind", thrown.front >= 12 && thrown.front < 20 && thrown.back === 0, JSON.stringify(thrown));
+}
 
 /* E */
 /** Every drawn face square to its mesh's own axes: blocks, not a ball. */

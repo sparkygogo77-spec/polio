@@ -91,11 +91,12 @@ export class Pack {
   }
   dodge(id: string, from: { x: number; z: number }) { const w = this.wolf(id); if (w) takeDodge(w.f, from, this.rand); }
 
-  /** One step. Its bites on `prey` come back as "hit" events: the caller lands them. */
+  /** One step. Its bites come back as "hit" events to the prey: the caller lands them (a hit on a wolf has already landed). */
   step(dt: number, prey: Fighter | null): FightEvent[] {
     const out: FightEvent[] = [];
     if (dt <= 0) return out;
     this.clock += dt; this.left -= dt;
+    if (prey) this.sweep(prey, out);
     this.think(prey);
     for (const w of this.wolves) this.stepWolf(w, prey, dt, out);
     /* Nor in the big animal: the wolf gives way (a copy of it is pushed, never itself). */
@@ -109,6 +110,26 @@ export class Pack {
       a.x -= (dx / d) * k; a.z -= (dz / d) * k; b.x += (dx / d) * k; b.z += (dz / d) * k;
     }
     return out;
+  }
+
+  /**
+   * Its tusks sweep a whole arc in front of it, not one point: while its blow swings, any wolf in that arc is caught and
+   * thrown off along the swing (J's S5: the tusks catch a leaping wolf). Behind it, or under its belly, they are safe.
+   */
+  private swung = new Set<string>();
+  private sweep(prey: Fighter, out: FightEvent[]) {
+    if (prey.phase !== "strike" || prey.mass < WOLF.mass * THROWS_AT) { this.swung.clear(); return; }
+    const reach = Math.max(prey.r, Math.hypot(...(prey.tip ?? [0, prey.r]))) + 1.3;
+    for (const w of this.alive) {
+      const dx = w.f.x - prey.x, dz = w.f.z - prey.z, d = Math.hypot(dx, dz), side = wrap(Math.atan2(dx, dz) - prey.heading);
+      if (this.swung.has(w.f.id) || w.role === "thrown" || w.f.air || d > reach || Math.abs(side) > 1.15) continue;
+      this.swung.add(w.f.id);
+      if (this.rand() < 0.2) { this.dodge(w.f.id, prey); continue; }
+      const a = Math.atan2(dx, dz) + (side >= 0 ? 0.6 : -0.6);
+      const e: Hit = { kind: "hit", from: prey.id, to: w.f.id, at: [w.f.x, w.f.z], gap: 0, damage: prey.mc.damage, knock: 1, dir: [Math.sin(a), Math.cos(a)], mass: prey.mass, speed: Math.max(5, prey.speed), blocked: false };
+      if (this.hurt(w.f.id, e.damage, e)) out.push({ ...e, damage: w.f.lastTaken }, { kind: "death", from: prey.id, to: w.f.id, at: e.at });
+      else if (w.f.air) out.push({ ...e, damage: w.f.lastTaken });
+    }
   }
 
   /** What the pack does next. */

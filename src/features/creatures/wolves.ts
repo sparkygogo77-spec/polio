@@ -62,12 +62,14 @@ export class Wolves {
         for (const v of h.pack.wolves) v.f.gy = w.ground(v.f.x, v.f.z) ?? v.f.gy;
         for (const e of h.pack.step(dt / n, prey)) {
           out.push(e);
-          if (e.kind === "hit" && foe) { const parts = foe.parts?.() ?? []; if (foe.hurt(e.damage, { from: e.from, part: parts[Math.floor(this.rand() * parts.length)], hit: e })) out.push({ kind: "death", from: e.from, to: h.prey, at: e.at }); }
+          if (e.kind === "hit" && e.to === h.prey && foe) { const parts = foe.parts?.() ?? []; if (foe.hurt(e.damage, { from: e.from, part: parts[Math.floor(this.rand() * parts.length)], hit: e })) out.push({ kind: "death", from: e.from, to: h.prey, at: e.at }); }
           else if (e.kind === "dodge") foe?.dodge?.({ x: e.at[0], z: e.at[1] });
         }
         h.pack.wolves.forEach((v, k) => keepOnLand(v.f, was[k]!, w));
       }
-      if (q && prey) { const t = h.pack.threat(prey); if (t && !q.busy && t.f.id !== h.facing) { h.facing = t.f.id; q.turnOn(t.f.id); } }
+      if (q && prey) { const t = h.pack.threat(prey); /* It finishes the blow it has begun before it turns on the next one. */
+        const swinging = ["windup", "strike", "charge", "impact"].includes(prey.phase);
+        if (t && !q.busy && !swinging && t.f.id !== h.facing) { h.facing = t.f.id; q.turnOn(t.f.id); } }
       for (const v of h.pack.wolves) {
         const a = h.animals.get(v.f.id);
         if (!a || a.dead) continue;
