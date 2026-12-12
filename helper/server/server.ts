@@ -105,7 +105,7 @@ import { DOORS, PRESS_EXTRA, jarFileAt, jarsDirDefault, readJarsIndex, readJarsw
 import { readScenes, saveScene, SCENE_MAX_BODY } from "./scenes.ts";
 import { handlePack } from "../pack/route.ts";
 import { benchRoute } from "./bench.ts";
-import { limitsFileFor, readLimits, setChatSlots } from "./limits.ts";
+import { limitsFileFor, readLimits, setLimit } from "./limits.ts";
 import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, freshen, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
 import type { Pairing } from "./pairing.ts";
 import { readWatch, watchDirsFor } from "./watch.ts";
@@ -349,7 +349,7 @@ export async function startHelperServer(opts: {
         if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
         let lb: unknown = null;
         if (method === "POST") { try { lb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); } }
-        const r = method === "POST" ? setChatSlots(limitsFileFor(opts.lanes.file), lb) : method === "GET" ? readLimits(limitsFileFor(opts.lanes.file)) : { ok: false as const, status: 405, error: "GET or POST" };
+        const r = method === "POST" ? setLimit(limitsFileFor(opts.lanes.file), lb) : method === "GET" ? readLimits(limitsFileFor(opts.lanes.file)) : { ok: false as const, status: 405, error: "GET or POST" };
         return send(res, r.ok ? 200 : r.status, r, cors);
       }
       /* 🧹 SWEEP: every Claude chat program on this PC (GET), and J's Stop on one row (POST …/stop {pid}). */

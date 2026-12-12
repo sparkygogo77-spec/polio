@@ -15,7 +15,7 @@ const file = join(mkdtempSync(join(tmpdir(), "qhub4-slots-")), "limits.json");
 writeFileSync(file, JSON.stringify({ chatSlots: 9 }));
 const r = lim.readLimits(file);
 assert.equal(r.ok && r.chatSlots, 5, "limits.json saying 9 reads as 5");
-assert.equal(lim.setChatSlots(file, { chatSlots: 6 }).ok, false, "6 is refused");
+assert.equal(lim.setLimit(file, { chatSlots: 6 }).ok, false, "6 is refused");
 const ui = readFileSync(new URL("../src/features/agents/limits/ChatRoom.tsx", import.meta.url), "utf8");
 assert.match(ui, /clampSlots\(r\.chatSlots\)/, "the slider clamps what the Helper says");
 console.log("qhub4-slots: all checks passed");
