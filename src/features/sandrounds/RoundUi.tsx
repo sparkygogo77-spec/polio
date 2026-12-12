@@ -230,10 +230,12 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     const fit = () => {
       const el = wrap.current?.getBoundingClientRect(); if (!el) return;
       const box = (s: string) => { const b = wrap.current?.querySelector(s)?.getBoundingClientRect(); return b && b.width > 4 && b.height > 4 ? b : null; };
-      const map = box("[data-minimap]"), foot = box("[data-model-board-foot]"), anvil = box("[data-anvil-bar]"), panel = box("[data-model-board-markup]") ?? box("[data-model-round-desk]"), head = box("[data-float-focus-head]"), me = bar.current?.getBoundingClientRect();
+      const map = box("[data-minimap]"), foot = box("[data-model-board-foot]"), anvil = box("[data-anvil-bar]"), marks = box("[data-model-board-markup]") ?? box("[data-model-round-desk]"), head = box("[data-float-focus-head]"), me = bar.current?.getBoundingClientRect();
+      /* Mark models is a bar along the bottom on most widths, a pane on the right on others */
+      const beside = !!marks && marks.left > el.left + el.width * 0.5, panel = beside ? marks : null, under = beside ? null : marks;
       const n: Free = {
         left: Math.round(Math.max(left, map ? map.right - el.left + 8 : 0)), right: Math.round(Math.max(right, panel ? el.right - panel.left + 8 : 0, head ? el.right - head.left + 8 : 0)),
-        top: Math.round((me ? me.bottom - el.top : 60) + 10), bottom: Math.round(Math.max(foot ? el.bottom - foot.top : 50, anvil ? el.bottom - anvil.top : 0) + 8), w: Math.round(el.width), h: Math.round(el.height),
+        top: Math.round((me ? me.bottom - el.top : 60) + 10), bottom: Math.round(Math.max(foot ? el.bottom - foot.top : 50, anvil ? el.bottom - anvil.top : 0, under ? el.bottom - under.top : 0) + 8), w: Math.round(el.width), h: Math.round(el.height),
       };
       setFree((f) => (Object.keys(n) as (keyof Free)[]).some((k) => Math.abs(f[k] - n[k]) > 1) ? n : f);
     };

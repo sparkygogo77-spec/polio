@@ -245,7 +245,10 @@ export class Companion {
       const y = this.st.groundAt(x, z); if (y === null || y - me.y > 1.25 || me.y - y > 3.2) return false;
       const w = this.st.gen?.waterAt(x, z); if (w != null && w > y + 0.9) return false;
       const a = this.st.anvil?.group.position; if (a && Math.max(Math.abs(x - a.x), Math.abs(z - a.z)) < 0.8) return false;
-      const s = this.site; return !(s && this.built > 0 && Math.max(Math.abs(x - s.x), Math.abs(z - s.z)) < 2.85);
+      /* round his house; caught inside its walls, any step outward will do */
+      const s = this.site; if (!s || !this.built) return true;
+      const far = (u: number, v: number) => Math.max(Math.abs(u - s.x), Math.abs(v - s.z)), r = far(x, z);
+      return r >= 2.85 || r > far(me.x, me.z) + 0.05;
     };
     let a = 0;
     for (const t of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3]) { const c = Math.cos(t), s = Math.sin(t); if (ok(me.x + (dx * c - dz * s) * 0.6, me.z + (dx * s + dz * c) * 0.6)) { a = t; break; } if (t === -2.3) a = 9; }
@@ -417,6 +420,9 @@ export class Companion {
     for (const d of this.drops) {
       d.t += dt; d.box.rotation.y += dt * 1.6;
       const p = d.box.position, g = (this.st.groundAt(p.x, p.z) ?? 0) + 0.28;
+      /* it comes the last steps to him, as a dropped item does in the game; one that fell behind a wall or a rise comes all the way */
+      const me = this.person.position, near = this.far(p);
+      if (d.down && this.doing === "fetch" && near > 0.5 && (near < 1.6 || d.t > 4)) { const v = Math.min(1, (dt * 5) / near); p.x += (me.x - p.x) * v; p.z += (me.z - p.z) * v; }
       if (!d.down) { d.v.y -= 18 * dt; p.addScaledVector(d.v, dt); if (p.y <= g && d.v.y < 0) { p.y = g; d.down = true; d.t = 0; this.think = 0; } }
       else p.y = g + 0.06 + Math.sin(d.t * 2.6) * 0.06;
       this.st.dirty = true;

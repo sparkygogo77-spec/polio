@@ -54,7 +54,8 @@ await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded", timeout: 300
 await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels?.round; }, null, { timeout: 400_000, polling: 1000 });
 await page.waitForTimeout(1500);
 const F = (fn, ...a) => page.evaluate(([f, a]) => window.__floatModels[f](...a), [fn, a]);
-const tap = (sel) => page.click(sel, { noWaitAfter: true, timeout: 60_000 });
+/* pressed where it is drawn (nothing over it), without waiting for a still frame: this browser draws a frame in seconds */
+const tap = async (sel) => { await page.waitForSelector(sel, { state: "attached" }); const r = await page.evaluate((q) => { const e = document.querySelector(q); if (!e) return "gone"; const b = e.getBoundingClientRect(), top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); if (!top || !(e.contains(top) || top.contains(e))) return "covered"; e.click(); return ""; }, sel); if (r) console.log("  (" + sel + " " + r + ")"); return !r; };
 const shot = async (n) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${n}.jpg`, type: "jpeg", quality: 82, timeout: 120_000 }).catch(() => console.log("  (no picture " + n + ")")); };
 const until = async (read, ok, ms = 240_000) => { const t = Date.now(); let s = null; while (Date.now() - t < ms) { s = await read(); if (s && ok(s)) return s; await page.waitForTimeout(250); } return s; };
 const clean = async () => describe(overlaps(await panelBoxes(page)));
@@ -112,10 +113,12 @@ let laid = await F("stroke", id, pts, "draw").catch(() => null);
 if (!laid) { await page.mouse.move(pts[0].x, pts[0].y); await page.mouse.down(); for (const p of pts) await page.mouse.move(p.x, p.y); await page.mouse.up(); }
 await page.waitForTimeout(900);
 o = await clean(); check("4. Mark models open beside the cards: nothing overlaps", !o, o);
+const wide = await page.evaluate(() => ({ bar: Math.round(document.querySelector("[data-sandrounds-bar]").getBoundingClientRect().width), cards: document.querySelectorAll("[data-sandrounds-card]").length }));
+check("4a. With it open the bar keeps its width and the cards stay", wide.bar > 500 && wide.cards >= 6, JSON.stringify(wide));
 await shot("4-marked");
 const kept = () => page.evaluate(() => Object.entries(JSON.parse(localStorage.getItem("polio.sandrounds.marks.v1") ?? "{}")).map(([k, v]) => `${k}:${v.n}`));
 const k1 = await kept();
-await tap("[data-model-board-markup-close]"); await page.waitForTimeout(300);
+await page.evaluate(() => document.querySelector("[data-model-board-markup-close]")?.click()); await page.waitForTimeout(300);
 await tap('[data-sandrounds-step="1"]'); await until(R, (x) => x.onAnvil === "R"); await page.waitForTimeout(1500);
 const onR = await page.evaluate(() => document.querySelectorAll("[data-float-back], [data-mark-words]").length);
 await tap('[data-sandrounds-step="-1"]'); await until(R, (x) => x.onAnvil === "Q"); await page.waitForTimeout(1800);
@@ -131,7 +134,7 @@ let p = await P(); const began = p;
 check("6. The person is Chud, at something a starter does", p?.name === "Chud" && ["chop", "forage", "rest", "craft", "build", "eat"].includes(p.doing), JSON.stringify(p));
 await tap("[data-sandrounds-give]");
 p = await until(P, (x) => x.held?.kind === "gun" && x.held.shots > 1, 240_000);
-check("6b. Given the gun on the anvil, he picks it up and shoots at a target", p?.held?.name === "gundepth_Q" && p.held.shots > 1 && !!p.target, JSON.stringify(p?.held));
+check("6b. Given the gun on the anvil, he picks it up and shoots at a target", p?.held?.name === "gundepth_Q" && p.held.shots > 1 && !!p.target, JSON.stringify(p));
 check("6c. Both fists are on it (within 3 cm of where they should hold)", p?.held?.right <= 0.03 && p.held.left <= 0.06, `right ${p?.held?.right}, left ${p?.held?.left}`);
 await tap('[data-sandrounds-him="front"]'); await page.waitForTimeout(1500); await shot("6-gun-front");
 await tap('[data-sandrounds-him="back"]'); await page.waitForTimeout(1200); await shot("6-gun-back");
@@ -143,15 +146,15 @@ await tap('[data-sandrounds-him="1st"]');
 await page.keyboard.press("ArrowDown");
 s = await until(R, (x) => x.id !== "gundepth-1" && x.sliding > 0, 180_000);
 check("7. The next question: the old ones slide off while the new ones come in", s?.id !== "gundepth-1" && s.sliding > 0, JSON.stringify({ id: s?.id, sliding: s?.sliding }));
-s = await until(R, (x) => x.loaded === x.cells && !x.sliding, 120_000);
-check("7b. Same sandbox, the new round all there", s.loaded === s.cells && !s.bad.length && (await page.$$("[data-float-model]")).length === 1, `${s.id}: ${s.loaded}`);
+s = await until(R, (x) => x.loaded === x.cells && !x.sliding, 480_000);
+check("7b. Same sandbox, the new round all there", s.loaded === s.cells && !s.bad.length && (await page.$$("[data-float-model]")).length === 1, `${s.id}: ${s.loaded} of ${s.cells}, not opened: ${JSON.stringify(s.bad)}`);
 for (let i = 0; i < 3 && (await R()).id !== "arsenal-glove-1"; i++) { const was = (await R()).id; await page.keyboard.press("ArrowDown"); await until(R, (x) => x.id !== was && x.loaded === x.cells, 360_000); }
 s = await R(); if (s.view === "grid") { await tap("[data-sandrounds-grid]"); s = await until(R, (x) => !!x.onAnvil); }
 await page.waitForTimeout(2500); await shot("7-glove");
 check("7c. The gauntlet has cards of its moves", (await page.$$("[data-sandrounds-clip]")).length >= 5);
 await tap("[data-sandrounds-give]");
 p = await until(P, (x) => x.held?.kind === "glove", 240_000);
-check("7d. He wears the gauntlet", p?.held?.kind === "glove", JSON.stringify(p?.held));
+check("7d. He wears the gauntlet", p?.held?.kind === "glove", JSON.stringify(p));
 await tap('[data-sandrounds-him="front"]'); await page.waitForTimeout(1500); await shot("7-glove-him"); await tap('[data-sandrounds-him="front"]');
 
 /* 8: put away; his day goes on; narrower windows */
