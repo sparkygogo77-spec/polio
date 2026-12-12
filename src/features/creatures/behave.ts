@@ -133,7 +133,7 @@ export const SHEETS: Sheet[] = [
  * it is asked; no thought over it, no wandering, no following its kind, and the creatures do not take it for kin or prey.
  */
 /* 🔨 ANVIL (J, 11 Dec 2026: "the guns are in the sand box acting like mobs"): a gun is an item too (gun1911b_F). */
-export const ITEM = /lantern|(^|[\s_/.-])(ring|item|tool|sword|weapon|shield|staff|wand)s?([\s_/.-]|$)|(^|[\s_/.-])(gun|pistol|revolver|rifle|shotgun)s?(\d|[\s_/.-]|$)|(^|[^\d])1911/i;
+export const ITEM = /lantern|(^|[\s_/.-])(ring|item|tool|sword|weapon|shield|staff|wand)s?([\s_/.-]|$)|(^|[\s_/.-])(gun|pistol|revolver|rifle|shotgun)s?(\d|[\s_/.-]|$)|(^|[^\d])1911|(^|[\s_/.-])(gundepth|arsenal)([\s_/.-]|$)|(^|[\s_/.-])gun1911/i;
 /** By the model's name and its file's own name only: never the folders (J's whole library sits in "LanternLive" and
  *  the Helper's project is "lanterns"). */
 export function isItem(name: string, url = ""): boolean {

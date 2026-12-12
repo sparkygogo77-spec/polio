@@ -901,7 +901,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           ↓ {unseen} new
         </button>
       ) : null}
-      {question && open ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
+      {question && open && !toChat ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
       <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
         style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", padding: bare ? (open ? "4px 0 0 10px" : 0) : "8px 10px 9px", gap: bare && !open ? 0 : 6, background: bare ? "#000" : "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
         {/* 🪟 BEZEL part 3: shut, the panel is its line alone (and the edit stack when asked); the rest shows open. */}
@@ -914,14 +914,15 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {/* 🪟 BEZEL part 2: every mark not yet sent is a line of the prompt here, its note typed in place. */}
         {/* 🪟 BEZEL part 3: docked, they fold into the line's +N and stack up from the line when it is pointed at or pressed. */}
         {/* 🧩 SETPICK 4 part F1: who this box talks to now, and that chat's newest line (whole on hover), above the box. */}
+        {/* ⭐ RATEPLUS (J, 12 Dec: "there are two question tiles on top the prompt line when i have a question open"): one tile, the
+            chat's chip with the option in view, and that chat's newest line beside it, its marks (**, #) taken off. */}
         {toChat ? (
           <span data-void-chat={toChat.chat.id} title={chatLast ? chatLast.text : `No messages from ${chatCode} yet.`}
-            style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0, paddingRight: 10, fontSize: 11.5, color: SOFT_LINE, textShadow: EDGE }}>
-            <b style={{ flexShrink: 0, color: "#fff" }}>{[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")}</b>
-            <span data-void-chat-last="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatLast ? scrub(priv, chatLast.text) : "no messages yet"}</span>
+            style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, paddingRight: 10, fontSize: 11.5, color: SOFT_LINE, textShadow: EDGE }}>
+            <QuestionAttached about={toChat.about} chat={toChat.chat} />
+            <span data-void-chat-last="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatLast ? scrub(priv, plainLine(chatLast.text)) : "no messages yet"}</span>
           </span>
         ) : null}
-        {toChat ? <QuestionAttached about={toChat.about} chat={toChat.chat} /> : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         {/* 📝 NOTES: docked, one stack of A-Z prompts (marks, model notes and the lines not being typed) above the line. */}
         {bare ? <NoteStack tone={colour.outer} floating={!open} quiet={open} lines={stackLines} onLine={changeRow} onBack={backToLine} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
@@ -1008,7 +1009,7 @@ function InlineParts({ line, pics, tone }: { line: string; pics: readonly LinePi
             {p.raw}
             <span style={{ position: "absolute", inset: "0 1px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, borderRadius: 4, overflow: "hidden", fontSize: 10.5, fontWeight: 800, color: "#04121c",
               ...(p.kind === "pic"
-                ? { background: pic ? `#111 url("${picSrc(pic)}") center / cover no-repeat` : "#333", boxShadow: `0 0 0 1px ${tone}` }
+                ? { background: pic ? /* ⭐ RATEPLUS (J, 12 Dec: "importing an image looks like this, fix it"): the whole picture, not a thin strip cut out of its middle */ `#111 url("${picSrc(pic)}") center / contain no-repeat` : "#333", boxShadow: `0 0 0 1px ${tone}` }
                 : { background: tone }) }}>
               {p.kind === "iterations" ? <><IterGlyph w={16} h={11} />{p.n}</> : null}
             </span>
@@ -1069,6 +1070,9 @@ function ModelPick({ now, asked, onModel, onSays }: { now: { model: string; effo
     </select>
   );
 }
+
+/** A message as one plain line: no **bold**, `code`, list or heading marks. */
+const plainLine = (s: string) => s.replace(/[*`]+/g, "").replace(/(^|\n)\s*(#+|[-•])\s+/g, "$1").replace(/\s+/g, " ").trim();
 
 /** 🎯 PANELPICKS (CARDLINE part 5): a small chip in the prompt line saying the open question (and the option on screen) goes with what J types. */
 /* 📝 NOTES (J, 10 Dec: "when a question is open put the icon of the chat in the prompt as a chip"): the chip wears the asking chat's emoji and code word. */

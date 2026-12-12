@@ -100,8 +100,8 @@ const store = (k: string) => { try { return typeof window === "undefined" ? null
 const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* this page only */ } };
 export const useVerdictLog = create<{ outbox: Outgoing[]; sent: SentRow[]; sending: boolean }>()(() => ({ outbox: readList<Outgoing>(store(OUTBOX_KEY)), sent: readList<SentRow>(store(SENT_KEY)), sending: false }));
 const setLog = (p: { outbox?: Outgoing[]; sent?: SentRow[] }) => { useVerdictLog.setState(p); if (p.outbox) save(OUTBOX_KEY, p.outbox); if (p.sent) save(SENT_KEY, p.sent); };
-const verdictBody = (o: Outgoing) => o.iterate ? iteratePress(o.question, o.option, o.tags) : verdictPress(o.question, o.option, o.level, o.words, o.tags, o.score);
-const noteBody = (o: Outgoing) => ({ kind: "note", target: o.question, text: o.iterate ? iterateNote(o.option, o.tags) : verdictNote(o.option, o.level, o.words, o.tags, o.score) });
+const verdictBody = (o: Outgoing) => o.iterate ? iteratePress(o.question, o.option, o.tags) : verdictPress(o.question, o.option, o.level, o.words, o.tags, o.score, o.more);
+const noteBody = (o: Outgoing) => ({ kind: "note", target: o.question, text: o.iterate ? iterateNote(o.option, o.tags) : verdictNote(o.option, o.level, o.words, o.tags, o.score, o.more) });
 const answerOf = (o: Outgoing) => ({ id: o.question, answer: [pickAnswer(o.option, o.words), tagsLine(o.tags)].filter(Boolean).join("\n") });
 const press = (b: Record<string, unknown>) => post("/lanes/press", b);
 const answerPost = (b: Record<string, unknown>) => post("/lanes/answer", b);
@@ -129,15 +129,19 @@ export async function flushVerdicts(): Promise<number> {
   return useVerdictLog.getState().outbox.length;
 }
 
+/** ⭐ RATEPLUS: what an option's scales, reasons and parts say; `rounds/rates.ts` fills it in (no import back). */
+let moreOf: (question: string, option: string) => string = () => "";
+export const setMoreOf = (f: typeof moreOf) => { moreOf = f; };
+
 /**
  * Gives J's verdict on one option and sends it. Returns "" when it went, else the words to show (it stays in the outbox
  * and goes again on its own). The verdict is kept in this browser either way, so the buttons show it. `answer: false`
  * for a round's take (its pick goes through the round).
  */
-export async function sendVerdict(question: string, option: string, level: Level, words: string, opts: { answer?: boolean; tags?: readonly Tag[]; score?: number } = {}): Promise<string> {
+export async function sendVerdict(question: string, option: string, level: Level, words: string, opts: { answer?: boolean; tags?: readonly Tag[]; score?: number; /** ⭐ RATEPLUS: the option's scales, reasons and parts (left out: as they are kept now). */ more?: string } = {}): Promise<string> {
   keep(giveVerdict(useVerdicts.getState().all, question, option, level, words, undefined, opts.score));
   const score = useVerdicts.getState().all[question]?.[option]?.score;
-  const o = outgoing(question, option, level, words, opts.tags ?? [], opts.answer !== false, Date.now(), score);
+  const o = outgoing(question, option, level, words, opts.tags ?? [], opts.answer !== false, Date.now(), score, opts.more ?? moreOf(question, option));
   setLog({ outbox: [...useVerdictLog.getState().outbox, o] });
   return deliver(o);
 }

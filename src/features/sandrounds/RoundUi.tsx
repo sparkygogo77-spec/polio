@@ -1,0 +1,424 @@
+"use client";
+/**
+ * 🧱 SANDROUNDS (J, 12 Dec 2026): every round in the one sandbox.
+ *
+ *   the bar      above the anvil: ◂ question ▸, ◂ option ▸, the grid, Pick, Give, and the person's own line
+ *   the cards    beside the model, each a little moving picture with a line to its part ("i need little cards extending to
+ *                show that better instead of this fat text chunk … dynamic explanation inforgraph cards put aside my model").
+ *                ◂ ▸ on a card puts another option's quality on this model; its letter pins it for every option; × closes it
+ *   the marks    each option keeps its own, laid again when it comes back
+ *   the rating   ⭐ RATEPLUS: up the right side, 1 to 10, with the scales, the reasons and each part on its sheet, and the
+ *                ways to hold it first (J: "wont be rating some of the guns … until i have them in proper first person view")
+ *   the kind     which kind of question it is; a press shows only the next kind. A round of several types shows one at a time
+ */
+import * as React from "react";
+import * as THREE from "three";
+import { Check, ChevronLeft, ChevronRight, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, X } from "lucide-react";
+import type { ModelStage } from "@/features/models/viewer";
+import type { Mark3d } from "@/features/markup/model/session";
+import { HELPER_ORIGIN } from "@/features/agents/context";
+import { aboutOf, optionsOf, rateKey, slideKind } from "@/features/agents/RoundSwap";
+import { modelTake } from "@/features/agents/shownOption";
+import type { Slide } from "@/features/agents/manager";
+import { submitRound } from "@/features/models/deskstore";
+import { chooseIn, sameUrl, useSlides } from "@/features/hub/sandui/Questions";
+import { useAnvil } from "@/features/models/anvil/store";
+import { QUALITIES, hasQuality, mixed, pageOf, partName, roundNote, sayQuality, shortNew, wrap as turn, type Feel, type Mix, type Quality } from "./rules";
+import type { StandItem } from "./stand";
+import { KINDS, KIND, groupOf, groupsOf, type Kind } from "@/features/rounds/rateRules";
+import { setRoundAbout } from "@/features/rounds/rates";
+import { RAIL_W, SHEET_W, RateRail } from "@/features/rounds/RateRail";
+import { TypeTabs } from "@/features/rounds/TypeTabs";
+import { closeRound, keepMarksOf, markKey, openCards, pressMix, shutCard, useSandRounds } from "./store";
+
+const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", BG = "rgba(10,8,26,0.94)", NEW = "#46e6ff", MIXED = "#ffd166";
+const FONT = "600 11.5px Inter, system-ui, sans-serif";
+const NO_MIX: Mix = {};
+const key: React.CSSProperties = { height: 24, minWidth: 24, padding: "0 6px", borderRadius: 6, color: "#fff", background: "rgba(255,255,255,.09)", border: `1px solid ${EDGE}`, font: FONT, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4, whiteSpace: "nowrap" };
+const stop = { onPointerDown: (e: React.SyntheticEvent) => e.stopPropagation(), onPointerUp: (e: React.SyntheticEvent) => e.stopPropagation(), onWheel: (e: React.SyntheticEvent) => e.stopPropagation() };
+
+/** A slide's options that are models, with what is new on each. */
+function itemsOf(s: Slide): StandItem[] {
+  const raw = s.kind === "round" ? s.r.options : [];
+  return optionsOf(s).flatMap((o) => {
+    const t = modelTake(o, HELPER_ORIGIN), r = raw.find((x) => x.key === o.key) as { fresh?: string; feel?: unknown; why?: string } | undefined;
+    const words = r?.fresh ?? o.diff?.map((d) => d.says).join(", ") ?? "";
+    return t ? [{ key: o.key, label: o.label, name: t.name, url: t.url, words, why: r?.why ?? o.desc, ...(r?.feel ? { feel: r.feel } : {}) }] : [];
+  });
+}
+const plain = (label: string, k: string) => label.replace(new RegExp(`^${k}\\s*[·:-]\\s*`, "i"), "");
+
+/* ------------------------------------------------------------------------------------------------ the little pictures */
+
+/** One quality as a moving picture, sized by `n` (0..1 of the most in this round). */
+function Pic({ q, n, f }: { q: Quality; n: number; f: Feel }) {
+  const k = Math.max(0.12, Math.min(1, n)), gun = <path d="M4 15h22v6H14l-2 9H6l1-9H4z" fill="#8b95b5" />;
+  const loop = (attr: string, values: string, dur = "1.4s") => <animate attributeName={attr} values={values} dur={dur} repeatCount="indefinite" />;
+  const move = (values: string, type = "translate", dur = "1.4s") => <animateTransform attributeName="transform" type={type as "translate"} values={values} dur={dur} repeatCount="indefinite" />;
+  let art: React.ReactNode = null;
+  if (q === "flash") art = <>{gun}<g transform="translate(27 18)"><polygon points="0,-9 3,-3 12,0 3,3 0,9 -2,3 -5,0 -2,-3" fill="#ffb347">{move(`0;${0.3 + k};0;0`, "scale", "1s")}</polygon><circle r="2.5" fill="#fff6cf">{loop("r", `0;${2 + 3 * k};0;0`, "1s")}</circle></g></>;
+  if (q === "slide") art = <><path d="M8 21h18v3H15l-2 8H7z" fill="#6b7595" /><g><rect x="8" y="13" width="24" height="7" rx="1" fill="#cfd8f5" />{move(`0 0;${-7 * k} 0;0 0;0 0`)}</g><path d={`M33 10h${-9 * k}`} stroke={NEW} strokeWidth="1.5" /></>;
+  if (q === "shell") art = <>{gun}<rect x="-2" y="-4" width="4" height="8" rx="1" fill="#e0b04c">{move(`16 14;${22 + 6 * k} ${10 - 8 * k};${28 + 10 * k} 30;${28 + 10 * k} 30`)}{loop("opacity", "1;1;1;0")}</rect><path d={`M16 14Q${24 + 5 * k} ${2 - 4 * k} ${28 + 10 * k} 30`} fill="none" stroke="#e0b04c" strokeOpacity=".5" strokeDasharray="2 2" /></>;
+  if (q === "bullet") art = <><g transform="translate(-4 0)">{gun}</g><path d="M-5 -2h6l4 2-4 2h-6z" fill="#ffd9a0">{move("26 18;46 18;46 18")}{loop("opacity", "1;0;0")}</path></>;
+  if (q === "hammer") art = <><path d="M16 22h22v6H26l-2 8h-7z" fill="#6b7595" /><g transform="translate(16 24)"><g><rect x="-2" y="-14" width="4" height="15" rx="1" fill="#cfd8f5" /><rect x="-6" y="-15" width="8" height="4" rx="1" fill="#cfd8f5" />{move(`${-f.hammer};0;0;${-f.hammer}`, "rotate")}</g></g></>;
+  if (q === "kick") art = <g transform="translate(10 8)"><g>{gun}{move(`0 6 20;${-32 * k} 6 20;0 6 20;0 6 20`, "rotate", "1.1s")}</g></g>;
+  if (q === "reach") art = <g transform="translate(22 20)">{[0.34, 0.67, 1].map((r, i) => <circle key={r} r={r * 18} fill="none" stroke={NEW} strokeOpacity={r <= k + 0.01 ? 0.9 : 0.15} strokeWidth="1.5">{r <= k + 0.01 ? <animate attributeName="stroke-opacity" values=".2;1;.2" begin={`${i * 0.25}s`} dur="1.4s" repeatCount="indefinite" /> : null}</circle>)}<circle r={18 * k} fill={NEW} fillOpacity=".14" /><circle r="2.5" fill="#fff" /></g>;
+  if (q === "volume") art = <g>{Array.from({ length: 7 }, (_, i) => { const on = i < Math.round(k * 7), h = 6 + i * 4; return <rect key={i} x={3 + i * 5.7} y={36 - h} width="4" height={h} rx="1" fill={on ? (i > 4 ? "#ff6b6b" : i > 2 ? MIXED : "#4ff08f") : "rgba(255,255,255,.13)"}>{on ? <animate attributeName="opacity" values="1;.55;1" begin={`${i * 0.06}s`} dur=".9s" repeatCount="indefinite" /> : null}</rect>; })}</g>;
+  if (q === "type") {
+    /* the shape of the sound: a boom rolls on, a crack is one spike */
+    const tail = /boom|deep|tail|heavy/i.test(f.type) ? 0.09 : /crack|sharp|snap/i.test(f.type) ? 0.3 : 0.17, amp = /quiet|silenc|suppress|soft/i.test(f.type) ? 6 : 17;
+    const d = Array.from({ length: 40 }, (_, i) => `${i ? "L" : "M"}${2 + i} ${(20 + (i < 4 ? 0 : Math.sin(i * (tail > 0.2 ? 2.6 : 1.5)) * amp * Math.exp(-(i - 4) * tail))).toFixed(1)}`).join("");
+    art = <path d={d} fill="none" stroke="#c9a6ff" strokeWidth="1.8" strokeDasharray="120">{loop("stroke-dashoffset", "120;0;0", "1.3s")}</path>;
+  }
+  return <svg aria-hidden width="44" height="40" viewBox="0 0 44 40" style={{ flex: "none", overflow: "hidden", display: "block" }}>{art}</svg>;
+}
+const amount = (q: Quality, f: Feel) => (q === "flash" ? f.flash : q === "slide" ? f.slide : q === "shell" ? f.shell : q === "bullet" ? f.bullet : q === "hammer" ? f.hammer : q === "kick" ? f.kick : q === "reach" ? f.reach : q === "volume" ? Math.max(0, f.volume - 120) : 1);
+
+/* ------------------------------------------------------------------------------------------------------------ the page */
+
+type Free = { left: number; right: number; top: number; bottom: number; w: number; h: number };
+
+export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, left }: {
+  stage: () => ModelStage | null; wrap: React.RefObject<HTMLDivElement | null>; mark: Mark3d; mainUrl: string; marking: boolean; marks: number; /** taken at the right by the pane, and at the left by the panel icons */ right: number; left: number;
+}) {
+  const { slides } = useSlides();
+  const { open, key: at, view, want, mix: mixes, marks: kept, shut, type: typed } = useSandRounds();
+  const [only, setOnly] = React.useState<Kind | null>(null);
+  const [sheet, setSheet] = React.useState(false);
+  useAnvil((s) => s.rev);
+  const [, again] = React.useReducer((n: number) => n + 1, 0);
+  const [said, setSaid] = React.useState("");
+  React.useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), 5000); return () => clearTimeout(t); }, [said]);
+
+  const every = React.useMemo(() => slides.map((s) => ({ s, items: itemsOf(s), kind: slideKind(s) })).filter((r) => r.items.length), [slides]);
+  const rounds = React.useMemo(() => (only ? every.filter((r) => r.kind === only) : every), [every, only]);
+  const kinds = React.useMemo(() => KINDS.filter((k) => every.some((r) => r.kind === k)), [every]);
+  const ri = rounds.findIndex((r) => r.s.id === open), round = rounds[ri] ?? null;
+  /* the feed is read again every few seconds: the round out stays as it came out */
+  const out = React.useRef<{ id: string; all: StandItem[]; items: StandItem[]; title: string; s: Slide } | null>(null);
+  /* ⭐ RATEPLUS: of a round with several types of thing, the type the option is in ("" is all of them) */
+  const ofType = (id: string, all: StandItem[], k: string) => (useSandRounds.getState().type[id] === "" ? all : groupOf(groupsOf(all), k)?.options ?? all);
+  if (!open) out.current = null; else if (round && out.current?.id !== open) out.current = { id: open, all: round.items, items: ofType(open, round.items, at), title: round.s.title, s: round.s };
+  const now = out.current, whole = now?.all ?? [], types = React.useMemo(() => groupsOf(whole), [whole]), items = now?.items ?? [], oi = items.findIndex((x) => x.key === at);
+  const stand = stage()?.rounds ?? null, cell = open ? stand?.cell(at) ?? null : null;
+  const mix = (open && mixes[open]) || NO_MIX;
+
+  /* ---- his marks, kept with each option ---- */
+  const laid = React.useRef("");
+  const stow = React.useCallback(() => {
+    const st = stage(), id = laid.current; laid.current = "";
+    if (!id || !st?.anvil) return;
+    const [r, k] = [id.slice(0, id.lastIndexOf("/")), id.slice(id.lastIndexOf("/") + 1)];
+    keepMarksOf(r, k, { saved: mark.saved(), n: mark.corrections.length, turn: st.anvil.turn.toArray() });
+    mark.clear();
+  }, [mark, stage]);
+  const onAnvil = view === "one" && stand?.shown ? `${open}/${at}` : "";
+  React.useEffect(() => {
+    if (!onAnvil) return;
+    const t = window.setTimeout(() => {
+      const st = stage(), c = st?.rounds?.shown;
+      if (!st?.anvil || !c || c.item.key !== at) return;
+      const k = useSandRounds.getState().marks[onAnvil];
+      /* marks are laid on the model as it was turned when they were drawn */
+      if (k) { st.anvil.turn.fromArray(k.turn as [number, number, number, number]); st.anvil.holder.quaternion.copy(st.anvil.turn); }
+      st.anvil.holder.position.copy(st.anvil.top).add(new THREE.Vector3(0, 0.34, 0)); st.anvil.holder.updateMatrixWorld(true);
+      mark.setModel({ name: c.item.name });
+      if (k) try { mark.restore(k.saved as Parameters<Mark3d["restore"]>[0]); } catch { /* a mark that no longer lays is left out */ }
+      laid.current = onAnvil;
+      again();
+    }, 900);
+    return () => window.clearTimeout(t);
+  }, [onAnvil, at, mark, stage]);
+  React.useEffect(() => { if (laid.current) { const id = laid.current, [r, k] = [id.slice(0, id.lastIndexOf("/")), id.slice(id.lastIndexOf("/") + 1)]; keepMarksOf(r, k, { saved: mark.saved(), n: marks, turn: stage()?.anvil?.turn.toArray() ?? [0, 0, 0, 1] }); } }, [marks, mark, stage]);
+
+  /* ---- what is out ---- */
+  const goTo = React.useCallback((id: string, k: string, v: "grid" | "one", dir = 1) => {
+    const r = every.find((x) => x.s.id === id), st = stage(); if (!r || !st) return;
+    stow(); openCards();
+    const items = ofType(id, r.items, k);
+    out.current = { id, all: r.items, items, title: r.s.title, s: r.s };
+    setRoundAbout(aboutOf(r.s));
+    useSandRounds.setState({ open: id, key: k, view: v });
+    const s = st.roundStand(); s.onChange = again;
+    const i = Math.max(0, items.findIndex((x) => x.key === k));
+    void s.open(id, pageOf(items, i), k, v, dir);
+  }, [every, stage, stow]);
+  const pickType = (name: string) => {
+    if (!open) return;
+    const all = name === "", first = all ? at : types.find((g) => g.name === name)?.options[0]?.key;
+    useSandRounds.setState((s) => { const type = { ...s.type }; if (all) type[open] = ""; else delete type[open]; return { type }; });
+    if (first) goTo(open, first, all ? "grid" : view);
+  };
+  const show = React.useCallback((k: string, v: "grid" | "one") => {
+    const s = stage()?.rounds, o = out.current; if (!s || !o) return;
+    stow();
+    useSandRounds.setState({ key: k, view: v });
+    /* past the twentieth: the next twenty slide in */
+    if (!s.cell(k)) void s.open(o.id, pageOf(o.items, o.items.findIndex((x) => x.key === k)), k, v); else s.show(k, v);
+    again();
+  }, [stage, stow]);
+  const shut1 = React.useCallback(() => {
+    stow(); stage()?.rounds?.close(); closeRound();
+    /* the marks of the sandbox's own model work on it again */
+    const st = stage(); if (st?.root) mark.setModel({ name: st.name });
+  }, [stow, stage, mark]);
+  /* another panel over the view takes this one away for a while: the round stays out; a new view starts with none */
+  React.useEffect(() => { const st = stage(); if (useSandRounds.getState().open && !st?.rounds?.id) closeRound(); else if (st?.rounds) st.rounds.onChange = again; return () => stow(); }, [stow, stage]);
+  React.useEffect(() => {
+    if (!want || Date.now() - want.at > 900_000 || !every.length) return;
+    const has = (r: { items: StandItem[] }, u: string) => r.items.some((x) => sameUrl(x.url, u));
+    /* the round that holds most of the takes asked for (two rounds may show the same file) */
+    const named = want.id ? every.find((r) => r.s.id === want.id) : undefined;
+    const best = named ? { r: named, n: 1 } : every.map((r) => ({ r, n: want.urls.filter((u) => has(r, u)).length / Math.max(r.items.length, want.urls.length) })).sort((a, b) => b.n - a.n)[0];
+    if (!best?.n) return;
+    const first = best.r.items.find((x) => x.key === want.key) ?? best.r.items.find((x) => sameUrl(x.url, want.urls[0]!)) ?? best.r.items[0]!;
+    let n = 0;
+    const t = window.setInterval(() => { const st = stage(); if (n++ > 120) return window.clearInterval(t); if (!st?.world) return; window.clearInterval(t); useSandRounds.setState({ want: null }); goTo(best.r.s.id, want.urls.length > 1 ? best.r.items[0]!.key : first.key, want.urls.length > 1 ? "grid" : "one"); }, 250);
+    return () => window.clearInterval(t);
+  }, [want, every, goTo, stage]);
+
+  /* ---- the numbers on the model ---- */
+  const feelAt = React.useCallback((k: string) => stage()?.rounds?.cell(k)?.feel ?? null, [stage]);
+  const own = cell?.feel ?? null, want1 = own ? mixed(own, mix, feelAt) : null;
+  if (cell?.shot && want1) cell.shot.want = want1;
+  const feels = stand?.cells.flatMap((c) => (c.feel ? [c.feel] : [])) ?? [];
+  const most = (q: Quality) => Math.max(1e-6, ...feels.map((f) => amount(q, f)));
+  const shoots = !!cell?.shot?.fireClip();
+  const stepQ = (q: Quality, by: number) => {
+    if (!open || !own) return;
+    const from = mix[q] ?? at, list = items.filter((x) => feelAt(x.key) && hasQuality(q, feelAt(x.key)!)), say = sayQuality(q, feelAt(from) ?? own);
+    /* the next option whose number is another one */
+    for (let i = 1, p = list.findIndex((x) => x.key === from); i <= list.length; i++) { const x = list[turn(p + by * i, list.length)]!; if (sayQuality(q, feelAt(x.key)!) !== say) { if (x.key === at && mix[q]) pressMix(open, q, mix[q]!); else pressMix(open, q, x.key); window.setTimeout(() => stage()?.rounds?.cell(at)?.shot?.fire(1), 60); return; } }
+  };
+
+  /* ---- keys: ← → the option, ↑ ↓ the question ---- */
+  const live = React.useRef({ step: (_: number) => {}, ask: (_: number) => {} });
+  live.current = {
+    step: (by) => { if (items.length) show(items[turn(Math.max(0, oi) + by, items.length)]!.key, view); },
+    ask: (by) => { const r = rounds[turn(ri < 0 ? 0 : ri + by, rounds.length)]; if (r) goTo(r.s.id, r.items[0]!.key, open ? view : "grid", by); },
+  };
+  React.useEffect(() => {
+    if (!open) return;
+    const k = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || stage()?.flyer?.on) return;
+      const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2 }[e.key];
+      if (!by) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (Math.abs(by) === 1) live.current.step(by); else live.current.ask(by / 2);
+    };
+    window.addEventListener("keydown", k, true);
+    return () => window.removeEventListener("keydown", k, true);
+  }, [open, stage]);
+
+  /* a press on a model in the grid (the sandbox hands it on: `pressRound`) */
+  const self = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => { const el = self.current; if (!el) return; const f = (e: Event) => show((e as CustomEvent<string>).detail, "one"); el.addEventListener("sandrounds:pick", f); return () => el.removeEventListener("sandrounds:pick", f); }, [show]);
+
+  /* ---- the person ---- */
+  const him = stage()?.person ?? null;
+  const [, beat] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => { const t = window.setInterval(beat, 700); return () => window.clearInterval(t); }, []);
+  const give = React.useCallback(async () => {
+    const st = stage(), p = st?.person; if (!st || !p) return;
+    const c = st.rounds?.shown, n = st.anvil?.now, f = st.flyer, playing = !!f?.on && f.play, held = playing ? (f.kit as unknown as { hotbar?: { held: { kind: string; label: string; url?: string; colour?: string; top?: string } } } | null)?.hotbar?.held : null;
+    const from = playing ? st.camera.position.clone() : st.anvil ? st.anvil.top.clone().setY(st.anvil.top.y + 0.35) : p.person.position.clone().setY(p.person.position.y + 2);
+    const gift = playing ? (held && held.kind !== "hand" ? { name: held.kind === "block" ? `${held.label} block` : held.label, url: held.url, colour: held.colour, top: held.top } : null)
+      : c ? { name: c.item.name, url: c.item.url, feel: c.feel && c.shot ? { own: c.feel, want: c.shot.want } : null } : n ? { name: n.name, url: n.url } : null;
+    if (!gift) { setSaid("Nothing to give: put a thing on the anvil first."); return; }
+    setSaid((await p.give(gift, from)) ? "" : "That file did not open.");
+    beat();
+  }, [stage]);
+  /* Q drops what is in your hand, as in the game */
+  React.useEffect(() => {
+    const q = (e: KeyboardEvent) => { const f = stage()?.flyer; if (e.code !== "KeyQ" || e.repeat || e.ctrlKey || !f?.on || !f.play) return; e.preventDefault(); e.stopImmediatePropagation(); void give(); };
+    window.addEventListener("keydown", q, true);
+    return () => window.removeEventListener("keydown", q, true);
+  }, [give, stage]);
+
+  const pick = async () => {
+    if (!now || !open) return;
+    const counts = Object.fromEntries(whole.map((x) => [x.key, kept[markKey(open, x.key)]?.n ?? 0]));
+    const text = roundNote({ title: now.title, pick: at, mix, say: (q, k) => { const f = feelAt(k); return f ? sayQuality(q, f) : ""; }, marks: counts });
+    const why = now.s.kind === "question" ? await chooseIn(now.s, at) : await submitRound(now.s.id, at, text);
+    setSaid(why || `${at} is sent${Object.keys(mix).length ? " with your mix" : ""}.`);
+  };
+
+  /* ---- its own pixels: right of the map and the icons, left of the pane, over the bars at the bottom ---- */
+  const bar = React.useRef<HTMLDivElement>(null), [barTop, setBarTop] = React.useState(8);
+  const [free, setFree] = React.useState<Free>({ left, right, top: 90, bottom: 120, w: 1200, h: 800 });
+  React.useEffect(() => {
+    const fit = () => {
+      const el = wrap.current?.getBoundingClientRect(); if (!el) return;
+      const box = (s: string) => { const b = wrap.current?.querySelector(s)?.getBoundingClientRect(); return b && b.width > 4 && b.height > 4 ? b : null; };
+      const map = box("[data-minimap]"), foot = box("[data-model-board-foot]"), anvil = box("[data-anvil-bar]"), marks = box("[data-model-board-markup]") ?? box("[data-model-round-desk]"), head = box("[data-float-focus-head]"), charge = box("[data-charge-pane]"), me = bar.current?.getBoundingClientRect();
+      /* while he walks the Play line stands at the top: the bar goes under it */
+      const mode = box("[data-model-play-mode]"); setBarTop(mode ? Math.round(mode.bottom - el.top + 5) : 8);
+      /* Mark models is a bar along the bottom on most widths, a pane on the right on others */
+      const beside = !!marks && marks.left > el.left + el.width * 0.5, panel = beside ? marks : null, under = beside ? null : marks;
+      const n: Free = {
+        left: Math.round(Math.max(left, map ? map.right - el.left + 8 : 0)), right: Math.round(Math.max(right, panel ? el.right - panel.left + 8 : 0, head ? el.right - head.left + 8 : 0, charge && charge.left > el.left + el.width * 0.5 ? el.right - charge.left + 8 : 0)),
+        top: Math.round((me ? me.bottom - el.top : 60) + 10), bottom: Math.round(Math.max(foot ? el.bottom - foot.top : 50, anvil ? el.bottom - anvil.top : 0, under ? el.bottom - under.top : 0) + 8), w: Math.round(el.width), h: Math.round(el.height),
+      };
+      setFree((f) => (Object.keys(n) as (keyof Free)[]).some((k) => Math.abs(f[k] - n[k]) > 1) ? n : f);
+    };
+    fit(); const t = window.setInterval(fit, 300), see = new ResizeObserver(fit); if (bar.current) see.observe(bar.current);
+    return () => { window.clearInterval(t); see.disconnect(); };
+  }, [left, right, wrap]);
+  /* ⭐ RATEPLUS: the rating's own pixels, right of the cards; its sheet takes the right cards' place while it is open */
+  const railOn = !!open && view === "one" && !!items[oi], edge = free.right + (railOn ? RAIL_W + 8 : 0);
+  React.useEffect(() => { stage()?.rounds?.fit({ left: free.left, right: edge, top: free.top, bottom: free.bottom }); }, [free, edge, stage, open, view]);
+
+  /* ---- the cards ---- */
+  /* ⭐ RATEPLUS: while he walks with it in his hand, the anvil's cards are away; the rating stays */
+  const inHand = !!stage()?.flyer?.on;
+  const shown = view === "one" && !inHand ? stand?.shown ?? null : null;
+  const fresh = shown?.item.words ? shortNew(shown.item.words) : (shown?.fresh ?? []).join(", ");
+  type Card = { id: string; part: string; body: React.ReactNode };
+  const cards: Card[] = [];
+  if (shown && own && want1) {
+    if (fresh) cards.push({ id: "new", part: shown.fresh[0] ?? "root", body: <><button type="button" data-sandrounds-lit={stand!.lit ? "1" : "0"} aria-pressed={stand!.lit} title="Light what is new on the model" onClick={() => stand!.setLit(!stand!.lit)} style={{ width: 22, height: 22, borderRadius: 6, flex: "none", cursor: "pointer", border: `1px solid ${NEW}`, background: stand!.lit ? "rgba(70,230,255,.45)" : "transparent" }} /><span style={{ font: FONT, lineHeight: "14px", minWidth: 0 }}><b style={{ color: NEW }}>New </b>{fresh}</span></> });
+    if (shoots) for (const q of QUALITIES) {
+      if (!hasQuality(q.id, own) && !mix[q.id]) continue;
+      const from = mix[q.id], k = sayQuality(q.id, want1);
+      cards.push({ id: q.id, part: q.part, body: <>
+        <button type="button" data-sandrounds-play={q.id} title={`${q.label}: ${k}. Press to see it`} onClick={() => stand?.shown?.shot?.fire(1)} style={{ padding: 0, background: "transparent", border: 0, cursor: "pointer" }}><Pic q={q.id} n={amount(q.id, want1) / most(q.id)} f={want1} /></button>
+        <span style={{ minWidth: 0, flex: 1 }}>
+          <span data-sandrounds-value={k} title={k} style={{ display: "block", font: "700 11.5px Inter, system-ui, sans-serif", color: from && from !== at ? MIXED : INK, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{k}</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 1, marginTop: 2 }}>
+            <button type="button" data-sandrounds-from={`${q.id}:-1`} aria-label={`${q.label} from the option before`} title="Another option's" onClick={() => stepQ(q.id, -1)} style={small}><ChevronLeft size={12} /></button>
+            <button type="button" data-sandrounds-pin={q.id} aria-pressed={!!from} title={from ? `${q.label} from ${from} is on every option. Press: each its own again` : `Put ${at}'s ${q.label.toLowerCase()} on every option`} onClick={() => open && pressMix(open, q.id, from ?? at)}
+              style={{ ...small, minWidth: 22, color: from ? "#1b1400" : "#fff", background: from ? MIXED : "rgba(255,255,255,.12)" }}>{from ?? at}</button>
+            <button type="button" data-sandrounds-from={`${q.id}:1`} aria-label={`${q.label} from the next option`} title="Another option's" onClick={() => stepQ(q.id, 1)} style={small}><ChevronRight size={12} /></button>
+          </span>
+        </span></> });
+    }
+  }
+  const room = free.w - free.left - edge, slim = room < 560, cw = slim ? 112 : 142, tall = free.h - free.top - free.bottom;
+  const cardsNow = room > 380 ? cards.filter((c) => !shut.includes(c.id)) : [];
+  const per = Math.max(1, Math.floor(tall / 60)), L = cardsNow.slice(0, Math.min(per, Math.ceil(cardsNow.length / 2))), R = cardsNow.slice(L.length, L.length + per);
+
+  /* J, 12 Dec: "the shot animation being displayed should be a dynamic button placed inthe sandbox off the object that lets
+     me play the animation in a click, it shouldnt jolt the camera": each move is a button under the model */
+  const clips = shown ? (shown.shot?.clips ?? []).filter((c) => !/idle|_hold$|_empty$/i.test(c.name) || /reload_empty$/i.test(c.name)).slice(0, 10) : [];
+  const moves = React.useRef<HTMLDivElement>(null);
+  const playClip = (name: string) => { const sh = stand?.shown?.shot; if (!sh) return; if (sh.fireClip()?.name === name) sh.fire(1); else sh.play(name); stage()?.wakeFights(); };
+
+  /* a thin line from each card to its part, drawn every frame */
+  const lines = React.useRef(new Map<string, SVGLineElement>()), tags = React.useRef(new Map<string, HTMLDivElement>());
+  const cardKeys = [...L, ...R].map((c) => c.id).join();
+  React.useEffect(() => {
+    if (!open) return;
+    let raf = 0; const v = new THREE.Vector3();
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      const st = stage(), s = st?.rounds, el = wrap.current?.getBoundingClientRect(); if (!st || !s || !el) return;
+      const px = (p: THREE.Vector3) => { v.copy(p).project(st.camera); return { x: ((v.x + 1) / 2) * el.width, y: ((1 - v.y) / 2) * el.height, on: v.z < 1 }; };
+      for (const [id, l] of lines.current) {
+        const p = s.spotOf(l.dataset.part!), c = wrap.current!.querySelector<HTMLElement>(`[data-sandrounds-card="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+        if (!p || !c) { l.style.display = "none"; continue; }
+        const q = px(p), west = c.left - el.left < q.x;
+        l.style.display = q.on ? "" : "none";
+        l.setAttribute("x1", String(west ? c.right - el.left : c.left - el.left)); l.setAttribute("y1", String(c.top - el.top + c.height / 2)); l.setAttribute("x2", String(q.x)); l.setAttribute("y2", String(q.y));
+      }
+      const row = moves.current, a = st.anvil;
+      if (row && a?.now) {
+        const d = a.now.dims, q = px(v.copy(a.holder.position).setY(a.holder.position.y - Math.max(d.x, d.y, d.z) * a.holder.scale.x * 0.5 - 0.03).clone()), hw = row.offsetWidth / 2;
+        row.style.transform = `translate(${Math.max(free.left + cw + 10 + hw, Math.min(el.width - edge - cw - 10 - hw, q.x))}px,${Math.max(free.top + 60, Math.min(el.height - free.bottom - row.offsetHeight, q.y))}px) translate(-50%,0)`;
+      }
+      for (const [k, t] of tags.current) {
+        const c = s.cell(k); if (!c) { t.style.display = "none"; continue; }
+        const q = px(v.copy(c.box.position).setY(c.box.position.y - 0.2).clone());
+        const ok = q.on && s.view === "grid" && q.x > free.left && q.x < el.width - free.right && q.y > free.top - 6 && q.y < el.height - free.bottom;
+        t.style.display = ok ? "" : "none"; if (ok) t.style.transform = `translate(${q.x}px,${q.y}px) translate(-50%,0)`;
+      }
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, [open, stage, wrap, cardKeys, free, edge, cw]);
+
+  const item = items[oi] ?? null, food = him ? Math.round(him.needs.food / 2) : 0;
+  const loaded = stand?.cells.filter((c) => c.root || c.bad).length ?? 0, count = stand?.cells.length ?? 0;
+  const col = (list: Card[], side: "left" | "right") => (
+    <div data-sandrounds-cards={side} style={{ position: "absolute", top: free.top, [side]: side === "left" ? free.left : edge, width: cw, display: "flex", flexDirection: "column", gap: 6, pointerEvents: "none" }}>
+      {list.map((c) => (
+        <div key={c.id} data-sandrounds-card={c.id} {...stop} className="group" style={{ pointerEvents: "auto", position: "relative", minHeight: c.id === "new" || !shoots ? 30 : 52, display: "flex", alignItems: "center", gap: 6, padding: "4px 6px", borderRadius: 9, background: BG, border: `1px solid ${c.id === "new" ? NEW : mix[c.id as Quality] ? MIXED : EDGE}`, color: INK }}>
+          {c.body}
+          <button type="button" data-sandrounds-shut={c.id} aria-label="Close this card" title="Close this card" onClick={() => shutCard(c.id)} className="tactile opacity-40 hover:opacity-100" style={{ position: "absolute", top: 1, right: 1, width: 16, height: 16, padding: 0, display: "grid", placeItems: "center", color: "#fff", background: "transparent", border: 0, cursor: "pointer" }}><X size={11} /></button>
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <div ref={self} data-sandrounds="" data-round={open ?? ""} data-option={at} data-view={open ? view : ""} data-main={partName(mainUrl)} style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 5 }}>
+      {shown && cardsNow.length ? <svg aria-hidden style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>{[...L, ...R].map((c) => <line key={c.id} data-part={c.part} ref={(e) => { if (e) lines.current.set(c.id, e); else lines.current.delete(c.id); }} stroke={c.id === "new" ? NEW : mix[c.id as Quality] ? MIXED : "#fff"} strokeOpacity={c.id === "new" ? 0.9 : 0.35} strokeWidth={c.id === "new" ? 1.5 : 1} />)}</svg> : null}
+      {open && view === "grid" ? items.map((x) => (
+        <div key={x.key} data-sandrounds-tag={x.key} ref={(e) => { if (e) tags.current.set(x.key, e); else tags.current.delete(x.key); }} style={{ position: "absolute", left: 0, top: 0, display: "none", padding: "1px 7px", borderRadius: 8, font: "700 12px Inter, system-ui, sans-serif", color: x.key === at ? "#04212a" : INK, background: x.key === at ? NEW : BG, border: `1px solid ${kept[markKey(open, x.key)] ? "#ff5b87" : EDGE}` }}>{x.key}</div>
+      )) : null}
+      {shown && cardsNow.length ? <>{col(L, "left")}{sheet ? null : col(R, "right")}</> : null}
+      {railOn && item && now && free.h - free.top - free.bottom > 150 && room + RAIL_W > SHEET_W ? (
+        <RateRail key={`${open}:${item.key}`} question={rateKey(now.s, optionsOf(now.s).find((x) => x.key === item.key) ?? {})} option={item.key} label={plain(item.label, item.key)} desc={item.why} fresh={item.words} meshes={cell ? Object.keys(cell.shape) : undefined} kind={slideKind(now.s)} about={aboutOf(now.s)} onOpen={setSheet}
+          see={<div data-rate-see="" className="flex items-center" style={{ gap: 4 }}>
+            <span style={{ color: DIM, fontSize: 11, marginRight: "auto" }}>See it first</span>
+            {cell?.shot?.fireClip() || /lantern/i.test(item.name) ? <button type="button" data-rate-see-view="1st" title="1st person: in your hand, you walk and play (Esc comes back)" style={key} onClick={() => { if (!stage()?.holdItem()) setSaid("It is still coming down: press again in a moment."); beat(); }}><Eye size={14} />1st</button> : null}
+            {him ? <button type="button" data-rate-see-view="3rd" title={`3rd person: in ${him.name}'s hands, from behind him`} style={key} onClick={() => { void give().then(() => { if (him.view !== "back") him.look1("back"); beat(); }); }}><UserRound size={14} />3rd</button> : null}
+            <button type="button" data-rate-see-view="anvil" title="Back on the anvil" style={key} onClick={() => { if (him?.view) him.look1(him.view); stage()?.land(); if (open) goTo(open, item.key, "one"); }}>Anvil</button>
+          </div>}
+          style={{ zIndex: 6, top: free.top, bottom: free.bottom, right: free.right }} />
+      ) : null}
+
+      {clips.length && !marking ? (
+        <div ref={moves} data-sandrounds-moves="" {...stop} className="flex flex-wrap justify-center" style={{ position: "absolute", left: 0, top: 0, gap: 4, maxWidth: Math.max(130, room - cw * 2 - 24), pointerEvents: "none" }}>
+          {clips.map((c) => <button key={c.name} type="button" data-sandrounds-clip={c.name} title={`Play ${c.name}: the view stands still`} onClick={() => playClip(c.name)} className="tactile" style={{ ...key, height: 22, pointerEvents: "auto", background: BG, borderColor: "rgba(70,230,255,.5)", borderRadius: 11 }}><span aria-hidden style={{ color: NEW, fontSize: 9 }}>▶</span>{c.name.replace(/^[a-z]+_/i, "").replace(/[_-]+/g, " ")}</button>)}
+        </div>
+      ) : null}
+
+      <div style={{ position: "absolute", left: free.left, right: free.right, top: barTop, display: "flex", justifyContent: "center" }}>
+        <div ref={bar} data-sandrounds-bar="" data-markup-pass="" {...stop} className="flex flex-wrap items-center justify-center" style={{ pointerEvents: "auto", gap: "4px 6px", maxWidth: "100%", padding: "4px 6px", borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT }}>
+          {rounds.length || open ? (
+            <span className="flex min-w-0 items-center" style={{ gap: 3 }} role="group" aria-label="Questions">
+              <button type="button" data-sandrounds-ask="-1" aria-label="The question before" title="The question before (↑)" style={key} onClick={() => live.current.ask(-1)}><ChevronLeft size={14} /></button>
+              <button type="button" data-sandrounds-open="" title={now ? `${now.title}\nPress for the grid` : "Bring the newest round out over the anvil"} onClick={() => (open ? show(at, "grid") : live.current.ask(0))} style={{ ...key, maxWidth: slim ? 120 : 230, background: "rgba(255,209,102,.16)" }}><span className="truncate">{now ? now.title : "Rounds"}</span><span style={{ color: DIM }}>{open ? `${Math.max(0, ri) + 1}/${rounds.length}` : rounds.length}</span></button>
+              <button type="button" data-sandrounds-ask="1" aria-label="The next question" title="The next question (↓)" style={key} onClick={() => live.current.ask(open ? 1 : 0)}><ChevronRight size={14} /></button>
+            </span>
+          ) : null}
+          {!inHand && (kinds.length > 1 || (open && now)) ? (() => { const k = only ?? (now ? slideKind(now.s) : null), next = kinds[(only ? kinds.indexOf(only) : -1) + 1] ?? null; return (
+            <button type="button" data-sandrounds-kind={k ?? "all"} data-only={only ?? ""} aria-pressed={!!only} title={`${only ? `Only ${KIND[only].many.toLowerCase()} now` : "Every kind of question"}. Press for ${next ? `only ${KIND[next].many.toLowerCase()}` : "every kind"}`} style={{ ...key, color: k ? KIND[k].colour : "#fff", borderColor: k ? `${KIND[k].colour}88` : EDGE, background: only && k ? `${KIND[k].colour}33` : key.background }}
+              onClick={() => { setOnly(next); const r = next ? every.find((x) => x.kind === next) : null; if (r && open && slideKind(now!.s) !== next) goTo(r.s.id, r.items[0]!.key, view); }}><span aria-hidden>{k ? KIND[k].icon : "◇"}</span>{k ? KIND[k].name : "All kinds"}</button>); })() : null}
+          {open && types.length && !inHand ? <TypeTabs groups={types.length > 1 ? [...types, { name: "All", options: whole }] : types} on={typed[open] === "" ? "All" : groupOf(types, at)?.name ?? ""} onPick={(n) => pickType(n === "All" ? "" : n)} style={{ maxWidth: Math.max(120, free.w - free.left - free.right - 40) }} /> : null}
+          {open && item ? <>
+            <span className="flex min-w-0 items-center" style={{ gap: 3 }} role="group" aria-label="Options">
+              <button type="button" data-sandrounds-step="-1" aria-label="The option before" title="The option before (←)" style={key} onClick={() => live.current.step(-1)}><ChevronLeft size={14} /></button>
+              <b data-sandrounds-name={item.key} title={item.label} className="truncate" style={{ maxWidth: slim ? 110 : 210, padding: "0 3px" }}><span style={{ color: NEW }}>{item.key}</span> {plain(item.label, item.key)}</b>
+              <span style={{ color: DIM }}>{oi + 1}/{items.length}</span>
+              <button type="button" data-sandrounds-step="1" aria-label="The next option" title="The next option (→)" style={key} onClick={() => live.current.step(1)}><ChevronRight size={14} /></button>
+            </span>
+            <button type="button" data-sandrounds-grid="" aria-pressed={view === "grid"} title={view === "grid" ? "One at a time, on the anvil" : "All of them, in the grid"} style={{ ...key, background: view === "grid" ? "rgba(70,230,255,.3)" : key.background }} onClick={() => show(at, view === "grid" ? "one" : "grid")}><Grid3x3 size={14} />{loaded < count ? `${loaded}/${count}` : null}</button>
+            <button type="button" data-sandrounds-pick={item.key} title={`Pick ${item.key}${Object.keys(mix).length ? ", with your mix" : ""}: the chat that made it gets it, with your marks`} style={{ ...key, color: "#06210f", background: "#4ff08f", border: 0 }} onClick={() => void pick()}><Check size={14} />{item.key}</button>
+            {shut.length ? <button type="button" data-sandrounds-cards-back="" title="The closed cards back" style={key} onClick={openCards}>+{shut.length}</button> : null}
+            <button type="button" data-sandrounds-close="" aria-label="Put the round away" title="Put the round away" style={key} onClick={shut1}><X size={14} /></button>
+          </> : null}
+          {him && !inHand && !stage()?.world?.water ? (
+            <span data-sandrounds-person={him.name} className="flex min-w-0 items-center" style={{ gap: 4 }}>
+              <span title={`Food ${him.needs.food.toFixed(0)} of 20 · ${him.needs.logs} logs · ${him.needs.planks} planks`} className="truncate" style={{ maxWidth: slim ? 120 : 250 }}><b>{him.name}</b> <span data-sandrounds-doing={him.doing} style={{ color: DIM }}>{him.says()}</span> <span aria-hidden style={{ color: food < 4 ? "#ff6b6b" : "#e0a04c", letterSpacing: -1 }}>{"▮".repeat(food)}</span></span>
+              <button type="button" data-sandrounds-give="" title={`Drop what is on the anvil to ${him.name} (Q drops what is in your hand while you Play)`} style={{ ...key, background: "rgba(79,240,143,.2)" }} onClick={() => void give()}><HandHelping size={14} />Give</button>
+              {([["1st", Eye, "Through his eyes"], ["back", UserRound, "Behind him"], ["front", PersonStanding, "In front of him"]] as const).map(([v, Icon, t]) => <button key={v} type="button" data-sandrounds-him={v} aria-pressed={him.view === v} aria-label={t} title={t} style={{ ...key, background: him.view === v ? "rgba(70,230,255,.35)" : key.background }} onClick={() => { him.look1(v); beat(); }}><Icon size={14} /></button>)}
+            </span>
+          ) : null}
+          {said ? <span role="status" data-sandrounds-said="" style={{ color: "#b8f5c8" }}>{said}</span> : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+const small: React.CSSProperties = { height: 18, minWidth: 16, padding: "0 2px", borderRadius: 5, color: "#fff", background: "rgba(255,255,255,.07)", border: 0, font: "700 11px Inter, system-ui, sans-serif", display: "inline-grid", placeItems: "center", cursor: "pointer" };
+
+/** A press on a model of the grid brings it down onto the anvil. True while the grid is up: the ground takes no pings. */
+export function pressRound(st: ModelStage, x: number, y: number): boolean {
+  const s = st.rounds;
+  if (!s?.id || s.view !== "grid") return false;
+  const k = s.hit(st.rayAt(x, y));
+  if (k) st.renderer.domElement.closest("[data-float-model]")?.querySelector("[data-sandrounds]")?.dispatchEvent(new CustomEvent("sandrounds:pick", { detail: k }));
+  return true;
+}

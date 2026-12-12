@@ -1,5 +1,6 @@
 /** 🧩 STAGESPLIT: window.__floatModels hooks for the sandbox: its members, scenes, attacks, fish, statuses, moods, feet, a creature's world and life. Moved out of FloatModels.tsx unchanged. */
-import { type FloatSource, viewModel } from "../store";
+import { type FloatSource, useFloatModels, viewModel } from "../store";
+import { wantRound } from "@/features/sandrounds/store";
 import { useSandbox } from "@/features/creatures/sandbox";
 import { type Scene } from "@/features/creatures/scenes";
 import { sizeCalls } from "@/features/creatures/sizes";
@@ -36,6 +37,15 @@ export function sandboxHooks(c: HookCtx) {
     /* 🌊 SIMVIEW2 step 0 (J: "each round just put all of the models into the same sandbox"): the first opens in view, the
        rest stand beside it in its world; the sandbox's models, where each stands and what each does (tests/simview2-live.mjs). */
     sandbox: (list: FloatSource[]) => { const [first, ...rest] = list; if (!first?.url) return null; useSandbox.getState().open(first.url, rest.filter((x) => !!x.url).map((x) => ({ name: x.name, url: x.url! }))); return viewModel(first, page()); },
+    /* 🧱 SANDROUNDS: a round comes out in the sandbox in view, or in one opened on its first take (tests/sandrounds-live.mjs). */
+    round: (list: FloatSource[]) => {
+      const urls = list.flatMap((x) => (x.url ? [x.url] : [])); if (!urls.length) return null;
+      wantRound(urls);
+      const at = useSandbox.getState().view, here = useFloatModels.getState().models.find((m) => m.id === at);
+      return here && live.get(here.id) ? viewModel(here, page()) : viewModel(list[0]!, page());
+    },
+    roundState: (id: string) => live.get(id)?.stage.rounds?.state() ?? null,
+    personState: (id: string) => live.get(id)?.stage.person?.state() ?? null,
     /* 🌿 SHADELOOK (tests/shadelook.mjs): the game look's switches (a patch changes them) and what the world is drawn with */
     shadeLook: (id: string, patch?: Parameters<NonNullable<ReturnType<typeof live.get>>["stage"]["setGameLook"]>[0]) => { const st = live.get(id)?.stage; if (!st) return null; if (patch) st.setGameLook(patch); return st.shadeFacts(); },
     /* 🐾 MOBWALK (tests/mobwalk-probe.mjs): each model's highest part under the water's top (negative: out of it). */
