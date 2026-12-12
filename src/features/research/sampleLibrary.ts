@@ -1,3 +1,5 @@
+import { SAMPLES } from "./sample.ts";
+
 /**
  * Opened only by its address (/research/sample-library-report): not in the list.
  *
@@ -59,3 +61,6 @@ export const SAMPLE_LIBRARY = {
   events: [], eras: [], matrix: { scale: "time", group: "era", depth: 3, axis: "down" },
   closing: { summary: "Sample summary: the harness and the model both matter.", consensus: "Sample consensus: an eval is needed to know which.", thesis: "Sample thesis: the harness is where a small team can still move the score." },
 };
+
+/** 🧯 AUDITFIX: the built-in report or timeline of this id, or null: the page and the server's route answer the same ones. */
+export const sampleOf = (id: string): unknown => [...SAMPLES, SAMPLE_LIBRARY].find((d) => (d as { id?: string }).id === id) ?? null;

@@ -4,7 +4,7 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { readDoc, type ResearchDoc } from "./format";
 import type { ResearchRow } from "./disk";
 import { SAMPLES } from "./sample";
-import { SAMPLE_LIBRARY } from "./sampleLibrary.ts";
+import { sampleOf } from "./sampleLibrary.ts";
 
 /**
  * A report or timeline, read again every 2 s while its chat works (every 15 s
@@ -24,7 +24,7 @@ export async function fetchDoc(id: string): Promise<ResearchDoc | null> {
   if (own?.doc) return readDoc(own.doc);
   const viaHelper = await get(`${HELPER_ORIGIN}/lanes/file/open/research/${encodeURIComponent(id)}.json`);
   if (viaHelper) return readDoc(viaHelper);
-  const s = [...SAMPLES, SAMPLE_LIBRARY].find((d) => (d as { id?: string }).id === id);
+  const s = sampleOf(id);
   return s ? readDoc(s) : null;
 }
 
@@ -53,8 +53,14 @@ export function useResearchDoc(id: string): { doc: ResearchDoc | null; reached: 
 /** ♊ NEONFIX: how often the list of reports is read again while the page is on screen. */
 export const LIST_EVERY_MS = 20_000;
 
+/** The built-in samples as list rows, without the ones a chat's own file has replaced. */
+const sampleRows = (seen: ReadonlySet<string>): ResearchRow[] => SAMPLES.map(readDoc).filter((d): d is ResearchDoc => !!d && !seen.has(d.id))
+  .map((d) => ({ id: d.id, kind: d.kind, title: d.title, status: d.status, updatedAt: d.updatedAt, progress: 1, by: d.by, question: d.question, thesis: d.closing.thesis }));
+
 export function useResearchList(): ResearchRow[] {
-  const [rows, setRows] = useState<ResearchRow[]>([]);
+  /* 🧯 AUDITFIX: the samples are in this file, so they are listed from the first paint; the Library said "Reading…" until
+     the server and then the Helper had answered or given up (up to 6 s, longer on a busy page). */
+  const [rows, setRows] = useState<ResearchRow[]>(() => sampleRows(new Set()));
   useEffect(() => {
     let live = true;
     /* ♊ NEONFIX: the list is read again every 20 s while the page is on screen and when it comes back on screen (one
@@ -71,9 +77,7 @@ export function useResearchList(): ResearchRow[] {
         /* A later read that reached nothing keeps the list already shown. */
         if (!live || (had && !answered)) return;
         const seen = new Set(list.map((r) => r.id));
-        const samples = SAMPLES.map(readDoc).filter((d): d is ResearchDoc => !!d && !seen.has(d.id))
-          .map((d) => ({ id: d.id, kind: d.kind, title: d.title, status: d.status, updatedAt: d.updatedAt, progress: 1, by: d.by, question: d.question, thesis: d.closing.thesis }));
-        const next = [...list, ...samples];
+        const next = [...list, ...sampleRows(seen)];
         const key = JSON.stringify(next);
         had = true;
         if (key !== shown) { shown = key; setRows(next); }

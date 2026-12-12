@@ -10,6 +10,7 @@
  * swap lifts the veil: nothing is built again.
  */
 import { create } from "zustand";
+import { showPages, useWorkspacePages } from "@/core/shell/workspacePages";
 
 /* J kept layout C (homepage-1) and then its take C3 (7 Dec: "already made my choice"): Home has that one look. */
 const OPEN_KEY = "polio.home.open";
@@ -22,8 +23,12 @@ export const useHome = create<{ open: boolean; kind: string | null; lastSwapMs: 
   lastSwapMs: null,
 }));
 
-/** What Home veils while it is up: the board's pane and every model view (floating or in columns). */
-export const VEIL_CSS = "[data-studio-pane],[data-model-focus-stage],[data-model-stage],[data-float-model]{visibility:hidden!important}";
+/**
+ * What Home veils while it is up: the board's pane and every model view (floating or in columns). 🧯 AUDITFIX: and what
+ * stands on the board for the board only, the Add bar, the Phone window and the console's graphs ("Chats' context"), which
+ * showed through Home's bottom page cards.
+ */
+export const VEIL_CSS = "[data-studio-pane],[data-model-focus-stage],[data-model-stage],[data-float-model],[data-studio-band],[data-console-outputs],[data-preview-window]{visibility:hidden!important}";
 
 let veil: HTMLStyleElement | null = null;
 function setVeil(on: boolean) {
@@ -45,9 +50,15 @@ function keepAddress(open: boolean) {
   } catch { /* the address stays */ }
 }
 
-export function openHome() {
+/**
+ * 🧯 AUDITFIX: a page open in the workspace stands over Home, so Home asked for puts the pages away first (their tabs
+ * stay, in Home's "Open now"). `under`: Home only waits under a page that is open, and the address stays the page's.
+ */
+export function openHome(under = false) {
   setVeil(true);
   useHome.setState({ open: true });
+  if (under) return;
+  if (useWorkspacePages.getState().shown) showPages(false);
   keepAddress(true);
 }
 
@@ -62,6 +73,8 @@ export function leaveHome(then?: () => void) {
   requestAnimationFrame(() => requestAnimationFrame(() => useHome.setState({ lastSwapMs: Math.round((performance.now() - t0) * 10) / 10 })));
 }
 
+/** Home is what is on screen: up, and no page over it. */
+export const homeShows = () => useHome.getState().open && !useWorkspacePages.getState().shown;
 export const toggleHome = () => (useHome.getState().open ? leaveHome() : openHome());
 export const pickKind = (kind: string | null) => useHome.setState((s) => ({ kind: s.kind === kind ? null : kind }));
 

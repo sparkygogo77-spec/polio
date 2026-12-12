@@ -13,18 +13,19 @@ import { KINDS, type Kind } from "./kinds";
 import { ProjectsTier } from "@/features/hub/Projects";
 import { ModPage, useMod } from "@/features/hub/ModPage";
 import { InterfacePage, useInterfacePage } from "@/features/hub/InterfacePage";
-import { leaveHome, openHome, toggleHome, useHome } from "./store";
+import { homeShows, leaveHome, openHome, toggleHome, useHome } from "./store";
+import { pickPage, useWorkspacePages } from "@/core/shell/workspacePages";
 import { boardEmpty, somethingUnder, startPlace } from "./place";
 import { useStudio } from "@/features/studio/board/store";
 import { HelperUpdate } from "./HelperUpdate";
-import { AllPages } from "./AllPages";
+import { AllPages, openBuilderPage } from "./AllPages";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
 const ICONS: Record<string, React.ReactNode> = {
   graphics: <ImageIcon size={22} />, sites: <Globe size={22} />, models: <Box size={22} />, animations: <Clapperboard size={22} />, anything: <Sparkles size={22} />,
 };
-const BOARD = "#38d6ff", MODEL = "#ffb454";
+const BOARD = "#38d6ff", MODEL = "#ffb454", PAGE = "#b28cff";
 
 /** One thing that is open now, and the press that brings it forward. */
 type OpenThing = { id: string; label: string; what: string; colour: string; go: () => void; now?: boolean };
@@ -34,15 +35,18 @@ function useOpenThings(): OpenThing[] {
   const activeId = useBuilds((s) => s.activeId);
   const models = useFloatModels((s) => s.models);
   const focused = useFloatModels((s) => s.focused);
+  const tabs = useWorkspacePages((s) => s.tabs);
   return React.useMemo(() => {
     const out: OpenThing[] = [];
     const active = projects.find((p) => p.id === activeId);
     out.push({ id: "board", label: active?.name ?? "Screens", what: active ? KIND_WORDS[kindOf(active)] : "Screens", colour: BOARD, now: !focused, go: () => leaveHome(() => focusFloating(null)) });
     for (const m of [...models].reverse()) out.push({ id: `model:${m.id}`, label: m.name, what: "Model", colour: m.project?.colour ?? MODEL, now: m.id === focused, go: () => leaveHome(() => focusFloating(m.id)) });
+    /* 🧯 AUDITFIX: the pages opened earlier, put away while Home shows: one press brings one back. */
+    for (const t of tabs) out.push({ id: `page:${t.path}`, label: t.title, what: "Page", colour: PAGE, go: () => leaveHome(() => pickPage(t.path)) });
     const others = projects.filter((p) => p.id !== activeId).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 4);
     for (const p of others) out.push({ id: `build:${p.id}`, label: p.name, what: KIND_WORDS[kindOf(p)], colour: BOARD, go: () => leaveHome(() => { focusFloating(null); void useBuilds.getState().open(p.id); }) });
     return out;
-  }, [projects, activeId, models, focused]);
+  }, [projects, activeId, models, focused, tabs]);
 }
 
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, background 120ms ease, border-color 120ms ease" };
@@ -119,9 +123,11 @@ function LayoutC3({ things }: { things: OpenThing[] }) {
 
 /** The Home key, for the bar: lit while Home is up. */
 export function HomeKey() {
-  const open = useHome((s) => s.open);
+  const up = useHome((s) => s.open);
+  const page = useWorkspacePages((s) => s.shown);
+  const open = up && !page;
   return (
-    <button type="button" data-home-key="" aria-label="Home" title="Home: start something new, or swap to what is open" onClick={() => (useHome.getState().open ? somethingUnder() && toggleHome() : toggleHome())} {...down}
+    <button type="button" data-home-key="" aria-label="Home" title="Home: start something new, or swap to what is open" onClick={() => (homeShows() ? somethingUnder() && toggleHome() : openHome())} {...down}
       style={{ ...press, display: "grid", placeItems: "center", width: 28, height: 28, borderRadius: 8, border: `1px solid ${open ? "#ffcf6a" : EDGE}`, background: open ? "rgba(255,207,106,0.14)" : "transparent", color: open ? "#ffcf6a" : INK }}>
       <Home size={15} />
     </button>
@@ -137,7 +143,11 @@ export function HomeLayer() {
   thingsRef.current = things;
 
   /* 🏠 HOMEFALL: land on Home, or where J was (place.ts); /home always opens on Home. */
-  React.useEffect(() => { startPlace(); if (window.location.pathname === "/home") openHome(); }, []);
+  React.useEffect(() => {
+    const asked = startPlace();
+    if (window.location.pathname === "/home") openHome();
+    if (asked === "models") openBuilderPage({ view: "models" });
+  }, []);
   /* Something to go back to: a model in view, or a site page with something on it. Nothing: Home stays. */
   const columns = useFloatModels((s) => s.columns.length);
   const filled = useStudio(() => !boardEmpty());
@@ -149,7 +159,7 @@ export function HomeLayer() {
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (!useHome.getState().open) return;
+      if (!homeShows()) return;
       if (e.key === "Escape") { e.preventDefault(); if (somethingUnder()) leaveHome(); return; }
       const n = Number(e.key);
       if (n >= 1 && n <= 9) { const th = thingsRef.current[n - 1]; if (th) { e.preventDefault(); th.go(); } }
