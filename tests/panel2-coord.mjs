@@ -89,8 +89,8 @@ try {
   check("5. with a slight glow", !!border && /px/.test(border.glow) && border.glow !== "none", border?.glow);
 
   /* 6. The age on the slider's line. */
-  const line = await page.evaluate(() => { const s = document.querySelector("[data-agents-left] [data-chat-room-slider]")?.getBoundingClientRect(), a = document.querySelector("[data-agents-left] [data-manager-head] [data-manager-age]")?.getBoundingClientRect(); return s && a ? { dy: Math.round(Math.abs((s.top + s.height / 2) - (a.top + a.height / 2)) * 10) / 10, gap: Math.round(a.left - s.right) } : null; });
-  check("6. the age sits on the slider's line, right after it", !!line && line.dy <= 2 && line.gap >= 0 && line.gap <= 40, JSON.stringify(line));
+  const line = await page.evaluate(() => { const s = document.querySelector("[data-agents-left] [data-chat-room-count]")?.getBoundingClientRect(), a = document.querySelector("[data-agents-left] [data-manager-head] [data-manager-age]")?.getBoundingClientRect(); return s && a ? { dy: Math.round(Math.abs((s.top + s.height / 2) - (a.top + a.height / 2)) * 10) / 10, gap: Math.round(a.left - s.right) } : null; });
+  check("6. the age sits on the counter's line, right after it", !!line && line.dy <= 2 && line.gap >= 0 && line.gap <= 40, JSON.stringify(line));
 
   /* 2. The queue bars. */
   const bars = await page.evaluate(() => {
