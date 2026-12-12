@@ -48,9 +48,9 @@ export function makeSunDisc(): THREE.Mesh {
   return disc;
 }
 /** Out far along the sun's direction from wherever the camera is, facing it, the same size in the sky at any distance. */
-export function placeSunDisc(disc: THREE.Object3D, camera: THREE.PerspectiveCamera) {
+export function placeSunDisc(disc: THREE.Object3D, camera: THREE.PerspectiveCamera, dir: THREE.Vector3 = SUN_DIR) {
   const far = camera.far * 0.9;
-  disc.position.copy(camera.position).addScaledVector(SUN_DIR, far);
+  disc.position.copy(camera.position).addScaledVector(dir, far);
   disc.quaternion.copy(camera.quaternion);
   /* The bright core is the inner 0.32 of the square. */
   disc.scale.setScalar((far * Math.tan(THREE.MathUtils.degToRad(DISC_DEG / 2))) / 0.32);
@@ -62,6 +62,8 @@ export const SHADOW_GAP = 50;
 export type SunStats ={ shadowDraws: number; mapSize: number; half: number; casting: number };
 
 export class Sun {
+  /** Towards this view's sun (`SUN_DIR` until the sandbox's hour moves it: 🔨 ANVILFORGE, engine/day.ts). */
+  readonly dir = SUN_DIR.clone();
   readonly light = new THREE.DirectionalLight(0xffffff, 1);
   /** The disc in the sky: it rides with the camera, so it is always "out far". */
   readonly disc: THREE.Mesh;
@@ -87,8 +89,18 @@ export class Sun {
     this.light.shadow.radius = 2;
     this.disc = makeSunDisc();
     /* Its own basis: sideways and up across the light, for moving the box in whole texels. */
-    this.right.crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize();
-    this.upv.crossVectors(SUN_DIR, this.right).normalize();
+    this.basis();
+  }
+  private basis() { this.right.crossVectors(new THREE.Vector3(0, 1, 0), this.dir).normalize(); this.upv.crossVectors(this.dir, this.right).normalize(); }
+  /** The sun (or the moon) somewhere else in the sky: the light, its shadows and the disc go with it. */
+  aim(dir: THREE.Vector3, colour: THREE.Color, moon = false) {
+    this.dir.copy(dir).normalize(); this.basis();
+    this.half = 0; /* the shadow box is fitted again */
+    this.light.position.copy(this.light.target.position).addScaledVector(this.dir, Math.max(1, this.depth));
+    this.light.updateMatrixWorld();
+    const u = (this.disc.material as THREE.ShaderMaterial).uniforms;
+    (u.tint!.value as THREE.Color).copy(colour); u.power!.value = moon ? 1.4 : 9;
+    this.stale = true;
   }
 
   /** Adds the light, its target and the disc to a scene. */
@@ -132,17 +144,17 @@ export class Sun {
     /* Sizes in steps of a quarter, so zooming a little does not redraw the map every frame. */
     const h = Math.max(1, 2 ** (Math.ceil(Math.log2(Math.max(half, 0.01)) * 4) / 4));
     const texel = (2 * h) / this.mapSize;
-    const x = Math.round(centre.dot(this.right) / texel) * texel, y = Math.round(centre.dot(this.upv) / texel) * texel, z = centre.dot(SUN_DIR);
-    const c = this.tmp.set(0, 0, 0).addScaledVector(this.right, x).addScaledVector(this.upv, y).addScaledVector(SUN_DIR, z);
+    const x = Math.round(centre.dot(this.right) / texel) * texel, y = Math.round(centre.dot(this.upv) / texel) * texel, z = centre.dot(this.dir);
+    const c = this.tmp.set(0, 0, 0).addScaledVector(this.right, x).addScaledVector(this.upv, y).addScaledVector(this.dir, z);
     const depth = Math.max(reach, h) * 2 + 2;
     /* Along the light it only matters when it has gone a tenth of the depth: the picture is the same. */
-    const same = h === this.half && Math.abs(depth - this.depth) < 1e-6 && Math.abs(x - this.centre.dot(this.right)) < texel / 2 && Math.abs(y - this.centre.dot(this.upv)) < texel / 2 && Math.abs(z - this.centre.dot(SUN_DIR)) < depth * 0.1;
+    const same = h === this.half && Math.abs(depth - this.depth) < 1e-6 && Math.abs(x - this.centre.dot(this.right)) < texel / 2 && Math.abs(y - this.centre.dot(this.upv)) < texel / 2 && Math.abs(z - this.centre.dot(this.dir)) < depth * 0.1;
     if (same) return;
     this.half = h; this.depth = depth; this.centre.copy(c);
     cam.left = -h; cam.right = h; cam.top = h; cam.bottom = -h; cam.near = 0.5; cam.far = depth * 2 + 1;
     cam.updateProjectionMatrix();
     this.light.target.position.copy(c);
-    this.light.position.copy(c).addScaledVector(SUN_DIR, depth);
+    this.light.position.copy(c).addScaledVector(this.dir, depth);
     this.light.target.updateMatrixWorld();
     this.light.updateMatrixWorld();
     this.stale = true;
@@ -150,7 +162,7 @@ export class Sun {
 
   /** Before a frame: the disc out far where the camera looks from, and whether the shadow map is drawn again. */
   frame(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
-    placeSunDisc(this.disc, camera);
+    placeSunDisc(this.disc, camera, this.dir);
     renderer.shadowMap.autoUpdate = false;
     /* 🧹 SANDFIX (J, 6 Dec: "find whats making the sandbox so laggy its not even many creatures"): the map was drawn
        again on every frame something moved (a second full pass of the world and every body, 60 times a second). It is

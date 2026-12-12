@@ -39,6 +39,19 @@ export function portRow(idOrUrl: string): PortRow | null {
   return hit ? PORTS[hit]! : null;
 }
 
+/**
+ * 🔨 ANVILFORGE (J, 12 Dec 2026: "lantern is backwards its real in game orientation last time i checked"): how far to turn
+ * a lantern's file so its port looks at you (+z), as the game does ("Lens toward the camera", LanternFirstPerson.java: the
+ * 180° before the lantern is drawn). The files are drawn front = -z; the ones here were made the other way round. A
+ * file with its own `port` node says it itself (`portZ`).
+ */
+const FACES_YOU = /^dark_lantern_l1$/i;
+export function faceTurn(idOrUrl: string, portZ?: number | null): number {
+  if (portZ !== undefined && portZ !== null && Math.abs(portZ) > 1e-4) return portZ < 0 ? Math.PI : 0;
+  const id = decodeURIComponent(idOrUrl.split(/[?&]path=/).pop()!.split("&")[0]!).split("/").pop()!.replace(/\.glb$/i, "");
+  return FACES_YOU.test(id) ? 0 : Math.PI;
+}
+
 /** A row's port in the hand's item space: metres, the model scaled to `height` tall, bottom at 0, centred. */
 export function portLocal(row: PortRow, height: number): V3 {
   const k = height / row.top;
