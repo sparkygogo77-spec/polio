@@ -1,0 +1,9 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T05:00:00Z",
+  "added": [
+    { "words": "Press Research and its choices slide out onto the keys beside it: Gemini, or Claude, then Fable or Opus, then low, medium or high; the last press sets it", "where": "[data-research-square]", "in": "Builder → C-Panel → the keys at the line's right end" },
+    { "words": "Press Iterations and Gemini, Fable and Opus slide out the same way; press Iterations again while they are out for 6, 9, then off", "where": "[data-iter-square]", "in": "Builder → C-Panel → the keys at the line's right end" }
+  ],
+  "removed": []
+}
