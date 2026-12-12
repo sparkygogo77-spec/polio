@@ -20,14 +20,15 @@ import { pressWithPictures } from "../park/promptPictures";
 import { LinePicture } from "./LinePicture";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
-const SOURCES = "[data-message-void], [data-manager-pane]";
-const SELECTABLE = "[data-message-void] [data-void-text], [data-manager-pane] [data-manager-line], [data-manager-pane] [data-manager-pane-past] li, [data-manager-pane] [data-manager-pane-question] { user-select: text; -webkit-user-select: text; cursor: text; }";
+/* 💬 COORDCHAT (J, 11 Dec: "select parts of its prompt to make notes on"): a question's words too, for the chat that asks. */
+const SOURCES = "[data-small-ask-chat], [data-message-void], [data-manager-pane]";
+const SELECTABLE = "[data-message-void] [data-void-text], [data-message-void] [data-chat-line], [data-message-void] [data-small-ask-title], [data-message-void] [data-small-ask-more], [data-manager-pane] [data-manager-line], [data-manager-pane] [data-manager-pane-past] li, [data-manager-pane] [data-manager-pane-question] { user-select: text; -webkit-user-select: text; cursor: text; }";
 
 /** Which chat a node's words belong to, and its name as the feed has it. */
 function chatOf(node: Node | null): { chat: string; name: string } | null {
   const el = (node && (node.nodeType === 1 ? (node as Element) : node.parentElement))?.closest(SOURCES);
   if (!el) return null;
-  const chat = el.getAttribute("data-message-void") || el.getAttribute("data-manager-pane") || "";
+  const chat = el.getAttribute("data-small-ask-chat") || el.getAttribute("data-message-void") || el.getAttribute("data-manager-pane") || "";
   if (!chat) return null;
   const feed = useLive.getState().lanes.feed;
   const row = feed?.coordinators.flatMap((c) => c.chats).find((x) => x.id === chat);
