@@ -41,7 +41,8 @@ const LAB_TOP = 72;
 
 export function ChargePane({ host, rig }: { host: HTMLElement; rig: () => ChargeRig | null }) {
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
-  const [folded, setFolded] = React.useState(false);
+  /* 🎡 WHEELBACK (J, 12 Dec: "why is the menu doing this on the right"): shut until pressed; its settings are the wheel's Held. */
+  const [folded, setFolded] = React.useState(true);
   /* 🧱 SANDFIX2 (J: "overlapping layouts should be an instant no no"): the lab has its own slot, the column left of the take
      pane (`--pane-right` on the model's box), under the focus head. It tells the box how wide it is (`--lab-w`: the hotbar
      centres in what is left) and stops short of the bars along the bottom, so it never lies over another panel. */

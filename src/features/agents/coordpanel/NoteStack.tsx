@@ -144,7 +144,7 @@ function useNotesOpen(anchor: React.RefObject<HTMLSpanElement | null>, list: Rea
     };
     const move = (e: PointerEvent) => {
       const row = anchor.current?.closest("form")?.querySelector<HTMLElement>("[data-terminal-row]");
-      const box = row?.querySelector("[data-void-type-grow]") ?? row?.querySelector("[data-void-type-box]");
+      const box = row?.querySelector("[data-void-type-box]");
       if (!row || !box) return;
       const open = now.current.at > 0 && !now.current.leaving;
       const held = open && (!!list.current?.contains(document.activeElement) || !!document.querySelector("[data-part-look-panel='notes']"));
@@ -314,8 +314,8 @@ function BoxSettings({ tone }: { tone: string }) {
 /** A `^` typed in note `i` is the chip of the note before it, as in the line. */
 export const pointFrom = (i: number, list: readonly { i: number; words: string }[]) => (before: string, next: string, caret: number) => { const p = pointBack(before, next, caret, i, list); if (p) keepRef(p.token, p.words); return p; };
 
-/** `onLine`: a typed line changed where it stands; `onBack`: the caret back to the line; `over`: how far the line's own words rise above it (px). */
-export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack, over = 0, draftPic }: { tone: string; floating: boolean; /** 💬 COORDCHAT: the chat is open, its notes are the mass in it (replies/NoteMass); nothing stands over its words. */ quiet?: boolean; lines: TypedLine[]; onLine: (row: number, text: string) => void; onBack: () => void; over?: number; draftPic?: (tag: number) => string | undefined }) {
+/** `onLine`: a typed line changed where it stands; `onBack`: the caret back to the line. */
+export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack, draftPic }: { tone: string; floating: boolean; /** 💬 COORDCHAT: the chat is open, its notes are the mass in it (replies/NoteMass); nothing stands over its words. */ quiet?: boolean; lines: TypedLine[]; onLine: (row: number, text: string) => void; onBack: () => void; draftPic?: (tag: number) => string | undefined }) {
   const edits = useKept((s) => s.edits);
   const sessions = useModelNotes();
   const base = useStackBase();
@@ -383,8 +383,8 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
       style={{ listStyle: "none", margin: 0, display: "flex", flexDirection: "column", gap: 3, font, background: groundOf(box), overscrollBehavior: "contain",
         /* Sliding down, what is past the line is cut off, so they go behind it and never over it. */
         transform: leaving ? "translateY(100%)" : "none", clipPath: leaving ? "inset(0 0 100% 0)" : "inset(0)", transition: leaving ? `transform ${SLIDE_MS}ms ease-in, clip-path ${SLIDE_MS}ms ease-in` : "none", pointerEvents: leaving ? "none" : undefined,
-        ...(floating && float ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float.bottom + over, maxHeight: Math.max(0, float.max - over), overflowY: "auto", padding: "6px 10px 6px 8px", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent` }
-          : { maxHeight: 240, overflowY: "auto", padding: "4px 10px 4px 0", marginBottom: over }) }}>
+        ...(floating && float ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float.bottom, maxHeight: Math.max(0, float.max), overflowY: "auto", padding: "6px 10px 6px 8px", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent` }
+          : { maxHeight: 240, overflowY: "auto", padding: "4px 10px 4px 0" }) }}>
       <li data-note-box-head="" style={{ display: "flex", justifyContent: "flex-end", height: 16 }}>
         <button type="button" data-note-box-open="" aria-expanded={tuning} title="The box: its ground, the words' size, how far ahead the chat panels move" onClick={() => setTuning((v) => !v)}
           style={{ width: 16, height: 16, padding: 0, border: 0, borderRadius: 4, fontSize: 11, lineHeight: "16px", color: tuning ? tone : "#9aa6b8", background: "transparent", textShadow: EDGE, opacity: tuning ? 1 : 0.7 }}>⚙</button>

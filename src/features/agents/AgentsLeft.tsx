@@ -22,6 +22,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { Bot, ChevronDown, Code2, Download, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
+import { ctxProps } from "@/core/context-menu/ctx";
 import { moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { Tooltip } from "@/core/ui/tooltip";
 import { play } from "@/core/audio/engine";
@@ -124,7 +125,7 @@ export function AgentsKey() {
   /* 📶 QBAR: the colour menu off the key (a right-click on it, or its small ▾). */
   const told = `Agents · ${who}${waiting ? ` · ${waiting} ${waiting === 1 ? "question waits" : "questions wait"} on you` : ""}. ${sendWords(helper.state, pair)}, ${heard}. ${shownId === (first?.id ?? "") && open ? "Press to give the site panel back." : "Press to open its panel on the left."}`;
   return (
-    <span data-agents-keys={cols.length} data-agents-tabs={rest.length} className="relative ml-1 inline-flex shrink-0 items-center pr-1">
+    <span {...ctxProps("agents-key", "key")} data-agents-keys={cols.length} data-agents-tabs={rest.length} className="relative ml-1 inline-flex shrink-0 items-center pr-1">
       <Tooltip content={told}>
         <button
           type="button"

@@ -29,7 +29,7 @@ export async function partB(BASE, shots, check) {
       const box = r("[data-void-type-box]"), det = r("[data-void-line-details]");
       return { box: box && { l: Math.round(box.left), r: Math.round(box.right) }, det: det && { l: Math.round(det.left), r: Math.round(det.right) }, name: document.querySelector(p + "[data-void-letter]")?.getAttribute("data-void-letter") };
     }, P);
-    check("B1. the line's name (N2) sits right of the box, not left of the words", !!g.box && !!g.det && g.det.l >= g.box.r - 1 && g.name === "N2", JSON.stringify(g));
+    check("B1. the line keeps its name (N2) with no strip of its own (🎡 WHEELBACK)", !!g.box && !g.det && g.name === "N2", JSON.stringify(g));
     /* B2 */
     const rows = await page.evaluate((p) => [...document.querySelectorAll(p + "[data-void-row]")].map((e) => getComputedStyle(e).visibility), P);
     check("B2. the prompt not being typed is hidden in the box (no half row at its top)", rows.length === 2 && rows[0] === "hidden" && rows[1] === "visible", JSON.stringify(rows));
@@ -110,7 +110,7 @@ export async function partB(BASE, shots, check) {
       await target.click({ button: "right", position: { x: 40, y: 10 } });
       await page.waitForTimeout(500);
       if (await page.locator('[data-shard="prompt"]').count()) await page.locator('[data-shard="prompt"]').click();
-      const down = page.locator("[data-notes4-ui-chip='down']");
+      const down = page.locator('[data-shard="prompt-down"]');
       if (await down.count()) await down.click();
       await page.waitForTimeout(1500);
     }

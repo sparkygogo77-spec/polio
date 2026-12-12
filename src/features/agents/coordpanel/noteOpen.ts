@@ -47,10 +47,3 @@ export function hiddenOf(lengths: readonly number[], p: number): number[] {
   }
   return out;
 }
-
-/** The line box: as tall as its words up to two lines; what does not fit rises over the line, at most `max` px in all. */
-export function fitLine(words: number, lineHeight: number, pad: number, min: number, max: number): { slot: number; shown: number } {
-  const two = Math.ceil(lineHeight * 2 + pad);
-  const slot = Math.min(Math.max(min, words), Math.max(min, two));
-  return { slot, shown: Math.max(slot, Math.min(words, max)) };
-}

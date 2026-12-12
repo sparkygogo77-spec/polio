@@ -12,7 +12,7 @@
 import { besideFloating, focusFloating, removeFloating, setColumns, useFloatModels, viewModel, type Column } from "@/features/models/float/store";
 import { useBuilds } from "@/features/builds/store";
 import { useStudio } from "@/features/studio/board/store";
-import { leaveHome, openHome, useHome } from "@/features/home/store";
+import { leaveHome, openHome, useHome, homeShows } from "@/features/home/store";
 import { isWorkspacePath } from "@/core/shell/workspacePages";
 import { PAGE_GROUPS, type BuilderPage } from "@/features/home/pages";
 import { openBuilderPage } from "@/features/home/AllPages";
@@ -135,7 +135,7 @@ const PAGE_WORDS: Record<string, string> = {
   animations: "animmap", "animations page": "animmap", studio: "live-studio", "usage page": "usage", "graphs page": "usage", graphs: "usage", "draw pad": "draw", "drawing pad": "draw",
 };
 /** The mod's own pages show inside Home. */
-const IN_HOME = new Set(["mod", "sandbox", "animmap", "modfeed", "modquestions", "console", "tray"]);
+const IN_HOME = new Set(["mod", "models", "sandbox", "animmap", "modfeed", "modquestions", "console", "tray"]);
 export function inPage(part: string): BuilderPage | null {
   const all = PAGE_GROUPS.flatMap((g) => g.pages);
   for (const n of inNames(part)) {
@@ -155,7 +155,7 @@ async function openInPage(p: BuilderPage): Promise<void> {
 
 export const STEPS: Record<string, (o: { demo: boolean }) => Promise<boolean>> = {
   /** 🖼 PASTEPIC: Home, the layer over the Builder. */
-  home: async () => { if (!useHome.getState().open) openHome(); return !!(await until("[data-home-layer]")); },
+  home: async () => { if (!homeShows()) openHome(); return !!(await until("[data-home-layer]")); },
   /** The coordinator panel (the C-Panel), on the left of the board. */
   agents: () => ensure(PANEL, "[data-agents-button]"),
   /** Its terminal: the coordinator's conversation, where questions sit. */

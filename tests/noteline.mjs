@@ -10,7 +10,7 @@
  * src/features/agents/panel/{MessageVoid.tsx,FeedBox.tsx,StepBits.tsx,stepChanges.ts,PartLookPanel.tsx,fontboard/LookMenu.tsx},
  * src/features/studio/radial/{SmallWheel.tsx,MarkWheel.tsx,RadialMenu.tsx,choices.ts}.
  */
-import { wantsNotes, hiddenOf, fitLine } from "../src/features/agents/coordpanel/noteOpen.ts";
+import { wantsNotes, hiddenOf } from "../src/features/agents/coordpanel/noteOpen.ts";
 import { changeOf, looksByLine, readLooks } from "../src/features/agents/panel/stepChanges.ts";
 import { BEATING, FEED, checker, openPanel } from "./lib/bezel-panel.mjs";
 
@@ -22,7 +22,6 @@ const at = (x, y, open) => wantsNotes({ x, y }, tbox, row, open ? stack : null, 
 check("A1. the line's box opens them; its keys and the chats above do not", at(50, 840, false) && !at(450, 840, false) && !at(50, 780, false));
 check("A1. open, the notes and the row keep them; elsewhere does not", at(50, 520, true) && at(450, 840, true) && !at(900, 600, true));
 check("A2. the last note's end is written first, then the note above", hiddenOf([10, 10], 0.25).join() === "10,5" && hiddenOf([10, 10], 0.75).join() === "5,0" && hiddenOf([10, 10], 1).join() === "0,0", hiddenOf([10, 10], 0.25).join());
-check("A3. the line is two lines at most, the rest rises, half the panel at most", JSON.stringify([fitLine(25, 17, 8, 26, 400), fitLine(42, 17, 8, 26, 400), fitLine(160, 17, 8, 26, 400), fitLine(900, 17, 8, 26, 400)]) === JSON.stringify([{ slot: 26, shown: 26 }, { slot: 42, shown: 42 }, { slot: 42, shown: 160 }, { slot: 42, shown: 400 }]));
 const t0 = Date.now(), iso = (ms) => new Date(ms).toISOString();
 const ev = (o) => ({ at: iso(t0), chat: "a", kind: "edit", file: "src/x/Wheel.tsx", add: "", lines: 7, gone: 1, ...o });
 check("A4. a Changing line finds its own chat's change of that file", changeOf([ev({ chat: "b" }), ev({ at: iso(t0 + 900) }), ev({ file: "src/Other.tsx" })], "a", { at: t0, words: "Edited Wheel.tsx" })?.at === iso(t0 + 900) && changeOf([ev({ at: iso(t0 - 60_000) })], "a", { at: t0, words: "Edited Wheel.tsx" }) === null);
@@ -117,14 +116,14 @@ try {
   await page.keyboard.type("short"); const r0 = await row();
   await page.keyboard.type(" and then a very long prompt that goes on and on ".repeat(8)); await page.waitForTimeout(300);
   const r1 = await row();
-  const long = await page.evaluate((p) => { const g = document.querySelector(p + "[data-void-type-grow]")?.getBoundingClientRect(), o = document.querySelector(p + "[data-void-over]"), r = document.querySelector(p + "[data-terminal-row]").getBoundingClientRect(); const x = g && document.elementFromPoint(g.left + 20, g.top + 8); return { up: g && Math.round(r.top - g.top), ground: o && getComputedStyle(o).backgroundColor, hit: x?.matches("[data-terminal-line]") }; }, P);
+  const long = await page.evaluate((p) => { const b = document.querySelector(p + "[data-void-type-box]").getBoundingClientRect(), r = document.querySelector(p + "[data-terminal-row]").getBoundingClientRect(); return { top: Math.round(b.top - r.top), foot: Math.round(r.bottom - b.bottom), tall: Math.round(b.height) }; }, P);
   check("B7. a long prompt leaves the line where it is", Math.abs(r0.y - r1.y) < 1 && Math.abs(r0.h - r1.h) < 1, JSON.stringify({ r0, r1 }));
-  check("B7. what does not fit stands over the line, on the ground, and takes the mouse", long.up > 40 && !/, 0\)$/.test(long.ground ?? "") && long.hit === true, JSON.stringify(long));
+  check("B7. the words keep to the row, against its top and bottom (🎡 WHEELBACK)", Math.abs(long.top) <= 1 && Math.abs(long.foot) <= 1 && long.tall <= 50, JSON.stringify(long));
   await shoot("3-long-prompt");
   await page.keyboard.type(" even longer words ".repeat(120)); await page.waitForTimeout(300);
   const top = () => box.evaluate((e) => e.scrollTop);
-  const s0 = await top(); const g = await rectOf(P + "[data-void-type-grow]");
-  await page.mouse.move(g.x + 40, g.y + 60); await page.mouse.wheel(0, -300); await page.waitForTimeout(200);
+  const s0 = await top(); const g = await rectOf(P + "[data-void-type-box]");
+  await page.mouse.move(g.x + 40, g.y + 20); await page.mouse.wheel(0, -300); await page.waitForTimeout(200);
   check("B7. past that it scrolls up", s0 > 0 && (await top()) < s0, `${s0} → ${await top()}`);
   await page.keyboard.press("Control+a"); await page.keyboard.press("Delete");
 

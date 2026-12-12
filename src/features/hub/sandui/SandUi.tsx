@@ -35,6 +35,7 @@ import { SWATCHES, clearBlocks, coatCount, paintBlocks, paintObject, isPainted }
 import { beamCount, beaming, cloak, isCloaked } from "./beam";
 import { iconOf, promptKey, useMentions } from "./mentions";
 import { IFACES, ifaceOf, type Iface } from "./interfaces";
+import { SandWheel, type SandWheelProps } from "./SandWheel";
 import { buttonNote, fitWindow, placeNew, useSandUi, type Placed, type Win } from "./sandStore";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)";
@@ -42,7 +43,7 @@ const FONT = "500 12px Inter, system-ui, sans-serif";
 /** what in the sandbox's box is a control (its own right-click, if any, is the Builder's): never the world */
 const CONTROL = "button, a, input, textarea, select, label, [role], aside, [data-model-bar], [data-model-board-markup], [data-behaviour-pane], [data-minimap], [data-markup-press], [data-sandui]";
 
-type Menu = { x: number; y: number; cx: number; cy: number; found: Found | null; at: number; sub: "" | "colour" | "open" };
+type Menu = { x: number; y: number; cx: number; cy: number; found: Found | null; at: number };
 
 export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => ModelStage | null; wrap: React.RefObject<HTMLDivElement | null>; model: string; mainUrl: string; /** the px the right-hand panels take */ right: number }) {
   const [menu, setMenu] = React.useState<Menu | null>(null);
@@ -111,7 +112,7 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
       if (st && onTheAnvil(st, e.clientX, e.clientY)) { openAnvil({ x: e.clientX - r.left + 4, y: e.clientY - r.top + 4 }); return; }
       const found = st ? findAt(st, model, e.clientX, e.clientY) : null;
       setPicking(false);
-      setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, cx: e.clientX, cy: e.clientY, found, at: 0, sub: "" });
+      setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, cx: e.clientX, cy: e.clientY, found, at: 0 });
     };
     el.addEventListener("pointerdown", pdown, true);
     el.addEventListener("contextmenu", ctx, true);
@@ -253,6 +254,7 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
   const memberRoot = (id: string | undefined): THREE.Object3D | null => (!st || !id ? null : id === "main" ? st.root : st.guests.find((g) => g.id === id)?.root ?? null);
   const nameOfMember = (id: string) => (id === "main" ? model : useSandbox.getState().guests.find((g) => g.id === id)?.name ?? id);
   const shut = () => setMenu(null);
+  const wheelAt = React.useMemo(() => ({ x: menu?.cx ?? 0, y: menu?.cy ?? 0 }), [menu?.cx, menu?.cy]);
   const step = (by: number) => setMenu((m) => (m && m.found ? { ...m, at: Math.max(0, Math.min(m.found.rungs.length - 1, m.at + by)) } : m));
   const colour = (hex: string | null) => {
     if (!st || !r) return;
@@ -268,56 +270,37 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
     return [c.x, c.z];
   };
 
-  const items: React.ReactNode[] = [];
-  const item = (key: string, label: React.ReactNode, run: () => void, title?: string, extra?: Record<string, string>) => items.push(
-    <button key={key} type="button" role="menuitem" data-sandui-item={key} title={title} onClick={run} {...extra}
-      className="tactile flex w-full items-center gap-2 rounded-md px-2 text-left" style={{ height: 28, color: INK, background: "transparent", border: 0, font: FONT, cursor: "pointer" }}>{label}</button>,
-  );
-  const line = (key: string) => items.push(<div key={key} role="separator" style={{ height: 1, margin: "3px 4px", background: EDGE }} />);
-  if (menu && menu.sub === "") {
-    if (r && menu.found) {
-      item("select", <>🎯 Select {r.kind === "creature" ? "it" : "this"}</>, () => {
-        chosen.current = { found: menu.found!, at: menu.at };
-        if (member && r.obj) useSandbox.getState().select(member);
-        say(`Selected ${r.what} (Esc lets go)`);
-        shut();
-      }, "Light it and keep it lit; a creature's panel turns to it");
-      item("colour", <>🎨 Recolour ▸</>, () => setMenu({ ...menu, sub: "colour" }), "Give it a colour here in the sandbox");
-      item("mention", <>💬 Mention in the prompt</>, () => { mention(menu.found!, menu.at); shut(); }, "A chip in the sandbox prompt naming it, where it is and the view you saw it from");
-      if (member && r.obj) {
-        line("l1");
-        item("look", <>👁 Look at {nameOfMember(member)}</>, () => { st?.lookAtMember(member); shut(); });
-        item("panel", <>🐾 Its panel</>, () => { useSandbox.getState().select(member); const pn = usePanels.getState(); pn.load(); if (!pn.open.includes("creature")) pn.flip("creature"); shut(); });
-        const root = memberRoot(member);
-        if (root && st) item("cloak", isCloaked(root) ? <>✨ Come back into view</> : <>👻 Cloak (invisible, feet up)</>, () => { const on = !isCloaked(root); cloak(st, root, on); say(on ? `${nameOfMember(member)} goes invisible from the feet up` : `${nameOfMember(member)} comes back`); shut(); }, "The lizardman's cloak as J picked it (B: feet up to head); it works on any creature");
-        if (member !== "main") item("out", <>⤒ Take it out of the sandbox</>, () => { useSandbox.getState().remove(member); shut(); });
-      } else if (!r.obj) {
-        const sel = useSandbox.getState().selected;
-        const g = groundAt();
-        if (g && st) item("send", <>🚩 Send {nameOfMember(sel)} here</>, () => { st.ping(sel, g[0], g[1]); say(`${nameOfMember(sel)} heads there`); shut(); });
-      }
-      line("l2");
-    } else if (menu) items.push(<p key="none" style={{ color: DIM, padding: "4px 8px", margin: 0 }}>Nothing under the pointer here (the sky).</p>);
-    item("pick", <>🖱 Pick something to mention…</>, () => { shut(); setPicking(true); }, "The pointer lights what it is on (wheel: bigger or smaller); a click makes the chip");
-    item("open", <>🪟 Open an interface ▸</>, () => setMenu({ ...menu, sub: "open" }));
-    item("place", <>📌 Place a button here</>, () => { const m = menu; shut(); setPlaceAt({ x: m.x / Math.max(1, box.w), y: m.y / Math.max(1, box.h) }); useSandUi.getState().setPlacing(true); }, "A button of your own here: its icon, colour and what it opens; the coordinator makes it for good next turn");
-  }
-  if (menu && menu.sub === "colour" && r) {
-    items.push(
-      <div key="sw" data-sandui-swatches="" className="grid gap-1 p-1" style={{ gridTemplateColumns: "repeat(5, 1fr)" }}>
+  const swatches = () => (
+    <>
+      <div data-sandui-swatches="" className="grid gap-1 p-1" style={{ gridTemplateColumns: "repeat(5, 1fr)" }}>
         {SWATCHES.map((c) => <button key={c} type="button" data-sandui-swatch={c} aria-label={`Colour ${c}`} title={c} onClick={() => colour(c)} className="tactile rounded-md" style={{ height: 26, background: c, border: "1px solid rgba(255,255,255,.35)" }} />)}
-      </div>,
-    );
-    items.push(<label key="own" className="flex items-center gap-2 px-2" style={{ height: 28, color: DIM }}>Any colour <input type="color" data-sandui-colour-any="" onChange={(e) => colour(e.target.value)} style={{ width: 36, height: 22, background: "transparent", border: 0 }} /></label>);
-    if (r.obj ? isPainted(r.obj) : true) item("own-colours", <>↺ {r.obj ? "Its own colours" : "Back to its blocks"}</>, () => colour(null));
-    item("back", <>◂ Back</>, () => setMenu({ ...menu, sub: "" }));
-  }
-  if (menu && menu.sub === "open") {
-    for (const f of IFACES) item(`open-${f.id}`, <><span aria-hidden>{f.emoji}</span> {f.name}</>, () => { openIface(f, box); shut(); }, f.builder);
-    item("back", <>◂ Back</>, () => setMenu({ ...menu, sub: "" }));
-  }
+      </div>
+      <label className="flex items-center gap-2 px-2" style={{ height: 28, color: DIM }}>Any colour <input type="color" data-sandui-colour-any="" onChange={(e) => colour(e.target.value)} style={{ width: 36, height: 22, background: "transparent", border: 0 }} /></label>
+      {!r?.obj || isPainted(r.obj) ? <button type="button" data-sandui-item="own-colours" onClick={() => colour(null)} className="tactile rounded-md px-2" style={{ height: 26, color: INK, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}`, font: FONT }}>↺ {r?.obj ? "Its own colours" : "Back to its blocks"}</button> : null}
+    </>
+  );
+  /* 🎡 WHEELBACK: what the wheel can do about the thing under the pointer. */
+  const about = (): SandWheelProps["act"] => {
+    const root = member && r?.obj ? memberRoot(member) : null, sel = useSandbox.getState().selected, g = r && !r.obj ? groundAt() : null;
+    return {
+      pick: () => setPicking(true),
+      place: () => { if (!menu) return; setPlaceAt({ x: menu.x / Math.max(1, box.w), y: menu.y / Math.max(1, box.h) }); useSandUi.getState().setPlacing(true); },
+      open: (f) => openIface(f, box),
+      ...(r && menu?.found ? {
+        select: () => { chosen.current = { found: menu.found!, at: menu.at }; if (member && r.obj) useSandbox.getState().select(member); glow(chosen.current); say(`Selected ${r.what} (Esc lets go)`); },
+        colour: swatches,
+        mention: () => mention(menu.found!, menu.at),
+      } : {}),
+      ...(member && r?.obj ? {
+        look: () => st?.lookAtMember(member),
+        panel: () => { useSandbox.getState().select(member); const pn = usePanels.getState(); pn.load(); if (!pn.open.includes("creature")) pn.flip("creature"); },
+        ...(root && st ? { cloak: { on: isCloaked(root), run: () => { const on = !isCloaked(root); cloak(st, root, on); say(on ? `${nameOfMember(member)} goes invisible from the feet up` : `${nameOfMember(member)} comes back`); } } } : {}),
+        ...(member !== "main" ? { out: () => useSandbox.getState().remove(member) } : {}),
+      } : {}),
+      ...(g && st ? { send: { who: nameOfMember(sel), run: () => { st.ping(sel, g[0], g[1]); say(`${nameOfMember(sel)} heads there`); } } } : {}),
+    };
+  };
 
-  const menuW = 250;
   return (
     <div data-sandui="" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 5 }}>
       <PlacedButtons box={box} say={say} />
@@ -326,19 +309,15 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
       {menu ? (
         <>
           <div data-sandui-menu-shade="" style={{ position: "absolute", inset: 0, pointerEvents: "auto" }} onPointerDown={(e) => { e.stopPropagation(); shut(); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); shut(); }} />
-          <div role="menu" aria-label={r ? `About ${r.what}` : "The sandbox"} data-sandui-menu={r?.kind ?? "none"} data-sandui-what={r?.what ?? ""}
-            onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => { e.stopPropagation(); if (menu.found) step(e.deltaY > 0 ? 1 : -1); }}
-            style={{ position: "absolute", left: Math.max(4, Math.min(menu.x + 4, box.w - menuW - 4)), top: Math.max(4, Math.min(menu.y + 4, box.h - 380)), width: menuW, maxHeight: Math.max(160, box.h - 8), overflowY: "auto", pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 10, padding: 4, color: INK, font: FONT, boxShadow: "0 10px 30px rgba(0,0,0,.5)" }}>
-            {r && menu.found ? (
-              <div data-sandui-menu-head="" className="flex items-center gap-1" style={{ padding: "4px 6px 6px", borderBottom: `1px solid ${EDGE}`, marginBottom: 3 }}>
-                <span aria-hidden style={{ fontSize: 16 }}>{iconOf(r.kind)}</span>
-                <span className="min-w-0 flex-1"><b className="block truncate" title={r.what}>{r.what}</b><span style={{ color: DIM, fontSize: 11 }}>{r.blocks ? sizeWords({ count: r.blocks, capped: r.thing?.capped }) : r.size} · {menu.at + 1} of {menu.found.rungs.length}</span></span>
+          <SandWheel at={wheelAt} kind={r?.kind ?? "none"} what={r?.what ?? ""} title={r ? `About ${r.what}` : "The sandbox"} step={step} onClose={shut} act={about()}
+            head={r && menu.found ? (
+              <div data-sandui-menu-head="" className="flex items-center gap-1" style={{ font: FONT, color: INK }}>
+                <span aria-hidden style={{ fontSize: 15 }}>{iconOf(r.kind)}</span>
+                <span className="min-w-0 flex-1"><b className="block truncate" title={r.what}>{r.what}</b><span style={{ color: DIM, fontSize: 10.5 }}>{r.blocks ? sizeWords({ count: r.blocks, capped: r.thing?.capped }) : r.size} · {menu.at + 1} of {menu.found.rungs.length}</span></span>
                 <button type="button" data-sandui-smaller="" aria-label="The smaller thing" title="Smaller (wheel up)" disabled={menu.at <= 0} onClick={() => step(-1)} className="tactile rounded-md" style={stepBtn}>−</button>
                 <button type="button" data-sandui-bigger="" aria-label="The bigger thing it is part of" title="Bigger: what it is part of (wheel down)" disabled={menu.at >= menu.found.rungs.length - 1} onClick={() => step(1)} className="tactile rounded-md" style={stepBtn}>+</button>
               </div>
-            ) : null}
-            {items}
-          </div>
+            ) : null} />
         </>
       ) : null}
       {picking ? (
