@@ -9,7 +9,7 @@
  * No imports: tests/playhand.mjs runs this file as it is.
  */
 
-export type HeldItem = { id: string; label: string; kind: "lantern" | "block" | "gun"; url?: string; colour?: string; top?: string; take?: string };
+export type HeldItem = { id: string; label: string; kind: "lantern" | "block" | "gun" | "hand"; url?: string; colour?: string; top?: string; take?: string };
 
 /** 🔫 GUN1911B (J, 11 Dec 2026: "a nice silver or standard clean looking metal looking 1911 that has 1st person full
  *  effects while shooting"): the six 1911 takes of round gun1911b-1, each one you can hold and fire. */
@@ -51,19 +51,24 @@ export function slotOfCode(code: string): number {
   return i;
 }
 
+/** 🔨 ANVIL: nothing in your hand: bare fists. */
+export const HAND: HeldItem = { id: "hand", label: "Empty hand", kind: "hand" };
+
 /** What is in your hand and which slot is chosen. */
 export class Hotbar {
+  /** 🔨 ANVIL: the item put away (H). */
+  stowed = false;
   item = 0;
   selected = 0;
   /** 🏮 CHARGE: take this item in hand (an id not in the list leaves it as it is). */
-  pick(id: string) { const i = ITEMS.findIndex((x) => x.id === id); if (i >= 0) this.item = i; }
-  get held(): HeldItem { return ITEMS[this.item]!; }
+  pick(id: string) { const i = ITEMS.findIndex((x) => x.id === id); if (i >= 0) { this.item = i; this.stowed = false; } }
+  get held(): HeldItem { return this.stowed ? HAND : ITEMS[this.item]!; }
   /** A press of slot `i` (0-based). Returns the control to run; every press of slot 1 moves to the next item. */
   press(i: number): Control | null {
     const s = SLOTS[i];
     if (!s) return null;
     if (s.control === "item") {
-      this.item = (this.item + 1) % ITEMS.length;
+      if (this.stowed) this.stowed = false; else this.item = (this.item + 1) % ITEMS.length;
       this.selected = 0;
       return "item";
     }

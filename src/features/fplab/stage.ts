@@ -367,7 +367,10 @@ export class LabRig implements PlayRider {
         if (!mesh.isMesh) return;
         const list = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => {
           const c = (m as THREE.Material).clone() as THREE.MeshStandardMaterial;
-          if ("emissive" in c) { c.emissive = GLOW.clone(); c.emissiveIntensity = 0; this.itemMats.push(c); }
+          /* 🔨 ANVIL (J, 11 Dec, on the floating Dark Lantern: "it doesnt look like it does in game yet"): its body stayed
+             black and brass in the game while here the whole of it shone green. Only the parts that glow do; the body
+             takes a trace of the light. */
+          if ("emissive" in c) { c.userData.shine = /glow|swirl|flame|core|lens/i.test(`${mesh.name} ${c.name}`) ? 1 : 0.03; c.userData.shell = /^(glow|swirl)/i.test(mesh.name); c.emissive = GLOW.clone(); c.emissiveIntensity = 0; this.itemMats.push(c); }
           return c;
         });
         mesh.material = Array.isArray(mesh.material) ? list : list[0]!;
@@ -606,7 +609,7 @@ export class LabRig implements PlayRider {
     this.light.position.copy(lamp);
     this.light.intensity = 3 * g;
     this.handLight.intensity = 0.6 * g;
-    for (const m of this.itemMats) m.emissiveIntensity = 0.6 * g;
+    for (const m of this.itemMats) { const shine = (m.userData.shine as number | undefined) ?? 1; m.emissiveIntensity = 0.6 * g * shine; if (m.userData.shell) m.visible = g > 0.85; }
     for (const r of [this.ringFp, this.ringTp]) {
       const gem = r.getObjectByName("gem") as THREE.Mesh | undefined;
       if (gem) (gem.material as THREE.MeshBasicMaterial).color.copy(HARD_LIGHT).multiplyScalar(0.55 + 0.3 * Math.min(3, g));

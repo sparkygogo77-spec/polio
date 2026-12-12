@@ -31,6 +31,7 @@ import { modelUrl } from "@/features/agents/coordpanel/files/data";
 import { openInView } from "./ModPage";
 import { ProjectRings, type RingProject } from "./rings/ProjectRings";
 import { isNewProject, ringModels, ringOrder, unpruned, type RingModel } from "./rings/ringPlan";
+import { onAnvil } from "@/features/models/anvil/items";
 import { markOpened, prune, putBack, togglePruning, useHomeMarks } from "./rings/homeMarks";
 import { setMapModels } from "@/features/animmap/mapModels";
 import { usePanels } from "./pane/panels";
@@ -146,7 +147,8 @@ function useRingProjects(list: HubProject[]): RingProject[] {
           const fileOf = (path: string) => all.find((f) => f.path === path) ?? { name: m.name, path, ext: "glb" as const, at: m.at };
           setMapModels([{ id: m.modelId ?? `model:${m.name}`, name: m.name, url: m.url }, ...models.filter((x) => x.key !== m.key && x.from === "file").map((x) => ({ id: x.modelId ?? `model:${x.name}`, name: x.name, url: x.url }))]);
           usePanels.getState().load();
-          usePanels.getState().setWide("animmap");
+          /* 🔨 ANVIL (J, 11 Dec: "tried opening the gun from the home rings and this is what i get": the Webshooters' map): an item opens on its anvil, with no map over it. */
+          usePanels.getState().setWide(onAnvil(m.name, m.url) ? null : "animmap");
           openInView(id, mod.name, fileOf(m.path), (m.set ?? [m.path]).map(fileOf));
         }
       };
