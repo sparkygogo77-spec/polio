@@ -118,3 +118,11 @@ export const ENV_PANELS = [
   ["holds", '[data-env-panel="holds"]'],
   ["view", '[data-env-panel="view"]'],
 ];
+
+/** 📑 PROPERPAGES: the coordinator panel's page keys, the page, the head and the line. */
+export const CPAGE_PANELS = [
+  ["panel head", "[data-agents-left] [data-manager-head]"],
+  ["page keys", "[data-agents-left] [data-cpage-keys]"],
+  ["page", "[data-agents-left] [data-cpages] [data-cpage-page]"],
+  ["message line", '[data-agents-left] [data-panel-slot="void"]'],
+];
