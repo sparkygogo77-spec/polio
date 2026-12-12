@@ -24,14 +24,17 @@ export type SelectMode = "select" | "draw";
 /** One rung of what the pointer could select: a world thing (blocks) or a scene object (a creature or a part of it). */
 export type Rung = { what: string; kind: string; size: string; box: THREE.Box3; blocks?: number; thing?: Thing; obj?: THREE.Object3D; parts?: string[] };
 
-const plainName = (n: string) => n.replace(/\.(glb|gltf|blend)$/i, "").replace(/[_\-.]+/g, " ").replace(/\s+/g, " ").trim();
+const plainName = (n: string) => n.replace(/\.(glb|gltf|blend)$/i, "").replace(/[_\-.]+/g, " ").replace(/ mesh$/i, "").replace(/\s+/g, " ").trim();
 
 /** The scene objects that are creatures (or the person): each with the name it goes by. */
 export function bodies(st: ModelStage, model: string): { root: THREE.Object3D; name: string }[] {
   const out: { root: THREE.Object3D; name: string }[] = [];
   if (st.root) out.push({ root: st.root, name: plainName(model) || "model" });
   for (const g of st.guests ?? []) out.push({ root: g.root, name: plainName(g.name) || "creature" });
-  if (st.world?.person) out.push({ root: st.world.person, name: "person (1.8 blocks)" });
+  /* 🔨 ANVIL: the anvil, and what lies on it when it is not the view's own model */
+  if (st.anvil?.now && st.anvil.now.root !== st.root) out.push({ root: st.anvil.now.root, name: plainName(st.anvil.now.name) || "item" });
+  if (st.anvil) out.push({ root: st.anvil.block, name: "anvil" });
+  if (st.world?.person) out.push({ root: st.world.person, name: st.world.person.userData.name ? `villager ${st.world.person.userData.name}` : "person (1.8 blocks)" });
   const mobs = (st.gen as unknown as { mobs?: { list: { kind: string; root: THREE.Object3D }[] } } | null)?.mobs;
   for (const s of mobs?.list ?? []) out.push({ root: s.root, name: plainName(s.kind) });
   return out;

@@ -97,6 +97,8 @@ const siteGone = (s, step) => {
 
 /* 1. The site. */
 await page.goto(`${BASE}/builder`, { waitUntil: "networkidle" });
+await page.waitForFunction(() => !!window.__home && !!document.querySelector("[data-home-layer]"), null, { timeout: 60_000 });
+await page.evaluate(() => window.__home.leave()); /* the Builder lands on Home; the site is under it */
 await page.waitForSelector("[data-node-id]", { timeout: 30000 }).catch(() => {});
 await settle();
 const site0 = await seen();

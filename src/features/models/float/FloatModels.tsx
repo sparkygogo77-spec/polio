@@ -26,6 +26,8 @@ import { paneWidth } from "@/features/hub/simRules";
 import { Minimap } from "@/features/creatures/minimap/Minimap";
 import { MarkStatuses } from "@/features/creatures/minimap/MarkStatuses";
 import { ViewBar } from "../ViewBar";
+import { AnvilUi, pressAnvil } from "../anvil/AnvilUi";
+import { onAnvil } from "../anvil/items";
 import { CloseMenu } from "../split/CloseMenu";
 import { readCycle, stepFrom } from "../CycleBar";
 import { RoundDesk, useTakeRound, type PickedPart } from "../RoundDesk";
@@ -220,6 +222,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         if (gone) return;
         /* 🏠 HUB 5: a creature opens in its own scene (ocean, steppe), shaded like every model here. */
         const sim = m.url ? simFor(m.url) : null;
+        /* 🔨 ANVIL (J, 11 Dec, on a lantern alone: "why is it in the dark i need it on the anvil in a real simulated environment"). */
+        const item = !sim && onAnvil(m.name, m.url ?? "");
+        if (item) await stage.setWorld({ envUrl: "", water: false, anchor: [0, 0, 0], floor: true, person: [2.6, 0, -1.4], look: "_root" }).catch(() => { if (!gone) setSaid("The sandbox did not load: the item shows alone"); });
         if (sim) await stage.setWorld(sim.world).catch(() => { if (!gone) setSaid(`${sim.label} did not load: the ${sim.name} shows alone`); });
         if (gone) return;
         /* 🎬 SIMONE part 3 (J: the lantern's glow "should be put in here with the model's controls"): its glow file, on it. */
@@ -254,10 +259,11 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       });
       /* 🎥 KEEPZOOM: stepped to from another file: J's zoom, angle and aim come with him. */
       const carry = takeCarried(m.id);
-      if (carry) stage.applyView(carry);
+      /* 🔨 ANVIL: an item's view is the one over its anvil. */
+      if (carry && !stage.anvil?.has(stage.root)) stage.applyView(carry);
       if (back?.markup) { setPanel(true); openMarkup("model"); }
       if (back) {
-        if (back.cam) stage.setViewAt(back.cam.p, back.cam.t);
+        if (back.cam && !stage.anvil?.has(stage.root)) stage.setViewAt(back.cam.p, back.cam.t);
         if (typeof back.frame === "number") stage.seek((back.frame - 1) / (stage.fps() ?? 24));
         if (back.paused) stage.paused = true;
       }
@@ -319,7 +325,12 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const at = m.url ? cycle.findIndex((x) => x.url === m.url) : -1;
   const step = React.useCallback((by: number) => {
     const next = m.url ? stepFrom(cycle, m.url, by) : null;
-    if (next) stepModel(m.id, { ...next, project: m.project, ext: m.ext }, pageNow());
+    if (!next) return;
+    /* 🔨 ANVIL (J, 11 Dec: "the button i imported doesnt work"): the sandbox goes with the step. Its scene still named the
+       model before, so the view was put straight back on it. */
+    const sb = useSandbox.getState();
+    if (sb.view === m.id) sb.setMain(next.url);
+    stepModel(m.id, { ...next, project: m.project, ext: m.ext }, pageNow());
   }, [m.id, m.url, m.project, m.ext, cycle]);
   /* 📡 FEEDIN 4: the Source card's ‹ ›: the next take of this round that has a model, through the Helper's Lanterns project. */
   const stepRound = React.useCallback((by: number) => {
@@ -328,7 +339,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     for (let i = 1; i <= opts.length; i++) {
       const o = opts[(((at + by * i) % opts.length) + opts.length) % opts.length]!;
       const t = modelTake(o, HELPER_ORIGIN);
-      if (t && o !== round.option) { stepModel(m.id, { name: t.name, url: t.url, project: m.project, ext: "glb" }, pageNow()); return; }
+      if (t && o !== round.option) { const sb = useSandbox.getState(); if (sb.view === m.id) sb.setMain(t.url); stepModel(m.id, { name: t.name, url: t.url, project: m.project, ext: "glb" }, pageNow()); return; }
     }
   }, [round, m.id, m.project]);
   /* 🎬 SIMONE: the one right-hand pane, except while Round fills that side. 🗺 MINIMAP (J, 3 Dec: "my markup shouldnt hid
@@ -389,7 +400,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   }, [guestKey, session, getStage]);
   React.useEffect(() => { if (inSandbox && session) getStage()?.lookAtMember(sbSel); }, [inSandbox, sbSel, session, getStage]);
   const sandbox: Sandbox | undefined = ctrl && m.url ? {
-    members: [{ id: "main", name: m.name, url: m.url }, ...(inSandbox ? sbGuests : [])],
+    /* 🔨 ANVIL: the items are the anvil's (right-click it), not creatures of the sandbox */
+    members: [{ id: "main", name: m.name, url: m.url }, ...(inSandbox ? sbGuests.filter((g) => !onAnvil(g.name, g.url)) : [])],
     selected: inSandbox ? sbSel : "main",
     select: (id) => useSandbox.getState().select(id),
     add: (src) => { useSandbox.getState().add(src); },
@@ -399,7 +411,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     remove: (id) => {
       const sb = useSandbox.getState();
       if (id !== "main") { sb.remove(id); return; }
-      const next = inSandbox ? sb.guests[0] : undefined;
+      const next = inSandbox ? sb.guests.find((g) => !onAnvil(g.name, g.url)) ?? sb.guests[0] : undefined;
       if (!next) { removeFloating(m.id); return; }
       sb.remove(next.id);
       sb.setMain(next.url);
@@ -451,7 +463,10 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
      the ground sends the selected one there. */
   const sandboxClick = (e: React.PointerEvent, d: { x: number; y: number } | null) => {
     if (!paneOn || rigOn || !d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
-    const st = getStage(), hit = st?.who(e.clientX, e.clientY);
+    const st = getStage();
+    /* 🔨 ANVIL: a press on the anvil lifts its item for a look; while it is up the ground takes no pings. */
+    if (st && e.target === st.renderer.domElement && pressAnvil(st, e.clientX, e.clientY)) return;
+    const hit = st?.who(e.clientX, e.clientY);
     if (!st || !hit) return;
     /* 🌊 SIMVIEW3 (J, 03:28: "if i click on something while on its pane it should attack and try to kill it"): a click on
        another creature sends the one whose pane is open at it; Shift-click (or its picture in the strip) opens its pane. */
@@ -588,6 +603,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       <SelectTool on={ctrl && !!session && panel && selMode === "select"} stage={getStage} mark={session} wrap={wrap} model={m.name} />
       {/* 🧭 SANDUI: the sandbox's right-click menu, its pop-up interfaces, placed buttons and new models coming in */}
       {ctrl && inSandbox && session ? <SandUi stage={getStage} wrap={wrap} model={m.name} mainUrl={m.url!} right={paneOn ? paneWidth + 16 : 8} /> : null}
+      {ctrl && inSandbox && session ? <AnvilUi stage={getStage} wrap={wrap} model={m.name} mark={session} marks={marks.count} marking={panel} onMark={() => { setDesk(false); setPanel(true); openMarkup("model"); }} folder={cycle} right={paneOn ? paneWidth + 16 : 8} /> : null}
       {/* 🧟 ZOMBIESAND: the Zombies mode's HUD (round, points, health, the 1911) and its big round words */}
       {ctrl && inSandbox && session ? <ZombiesHud stage={getStage} /> : null}
       {ctrl && marks.count ? (
