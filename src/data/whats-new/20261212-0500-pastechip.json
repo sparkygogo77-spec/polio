@@ -1,0 +1,23 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T05:00:00.000Z",
+  "added": [
+    {
+      "words": "A picture pasted in a prompt line goes in as a picture chip and opens nothing. Pasted in the workspace, it opens in the picture editor.",
+      "where": "textarea[data-terminal-line]",
+      "open": []
+    },
+    {
+      "words": "Copy in the picture editor, or Ctrl+C: your picture with its drawing, to paste yourself. A copied picture no longer goes with the prompt on its own, so it is never sent twice.",
+      "where": "[data-pastepic-copy]",
+      "open": []
+    }
+  ],
+  "removed": [
+    {
+      "words": "The picture editor opening when you paste in a prompt line.",
+      "where": "textarea[data-terminal-line]",
+      "open": []
+    }
+  ]
+}
