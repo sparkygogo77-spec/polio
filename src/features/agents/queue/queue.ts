@@ -125,14 +125,14 @@ export const stopPress = (x: QueueChat) => ({ kind: "say", target: x.id, text: S
 /**
  * 🚀 STARTPAGE (J, 11 Dec 2026: "always be able to start a coordinator that is not an extension of the previous one or
  * attached at all"; "tell it to check builder notes, start the first 5 solid lanes which should be opus 5.5 med or high"):
- * a coordinator of its own. Its first command takes it a seat and carries nothing over.
+ * a coordinator of its own. 🧭 HANDOVERFIX (J, 12 Dec 2026: "you should take its handover every time"): one command,
+ * which takes it a seat, folds the last hand-over and prints every step. Say nothing here that the command prints.
  */
 export function startCoordinatorPrompt(o: { model: string; effort: string; words?: string }): string {
   return [
     modelLine(o.model, o.effort),
-    "You are a new coordinator of Polio, started by J from the Start page. You are not a continuation of the last coordinator: do not read its chat or handout.",
-    `Your first command, from \`${PLEO_FOLDER}\`: \`node agents/handover.mjs --fresh < /dev/null\`. It gives you your own seat and prints what to do; do it at once, starting with the skill \`kit-coordinator\`.`,
-    "Check J's Builder notes, start the first 5 solid ones on Opus 5.5 (medium or high as you judge), and leave start cards for the rest: at least 8, 20 at most.",
+    "You are a new coordinator of Polio, started by J from the Start page.",
+    `Your first command, from \`${PLEO_FOLDER}\`: \`node agents/handover.mjs --fresh < /dev/null\`. Do what it prints.`,
     ...(o.words?.trim() ? ["", "J's words, whole:", o.words.trim()] : []),
   ].join("\n");
 }
