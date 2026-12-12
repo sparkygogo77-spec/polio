@@ -115,7 +115,9 @@ try {
   await page.waitForFunction(() => window.__workspace?.who() === "model").catch(() => {});
   s = await see();
   const last = await page.evaluate(() => JSON.parse(localStorage.getItem("polio.workspace.last") ?? "null"));
-  check("with no last thing, his newest sandbox opens", !s.home && quiet(s) && last?.kind === "model" && /spider\.glb/.test(last.url ?? ""), JSON.stringify({ ...s, last }));
+  check("with no last thing, his newest sandbox opens", !s.home && quiet(s) && last?.kind === "model" && /spider\.glb/.test(last.url ?? ""), JSON.stringify({ ...s, last, board: await page.evaluate(() => window.__boardShows()) }));
+  const flips = await page.evaluate(() => window.__boardShows().flips);
+  check("the board comes and goes only as he moves, never flickering", flips <= 8, `${flips} changes`);
   check("no page errors", errors.length === 0, errors.join(" | ").slice(0, 300));
 } catch (e) { check("ran to the end", false, e.message.slice(0, 500)); await shot("failed"); }
 await browser.close();

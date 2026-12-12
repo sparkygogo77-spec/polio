@@ -91,7 +91,7 @@ function refresh(swapping = false) {
   if (isFree && !swapping && filled()) held = buildId();
   const use = held !== null && held === buildId();
   const shows = isFree && use;
-  if (useBoardShows.getState().shows !== shows) useBoardShows.setState({ shows });
+  if (useBoardShows.getState().shows !== shows) { flips += 1; useBoardShows.setState({ shows }); }
   const bare = isFree && !use;
   setCloak(bare);
   if (!bare) { if (timer !== null) { window.clearTimeout(timer); timer = null; } return; }
@@ -113,6 +113,10 @@ function land() {
   /* Its file is gone: Home, never a bare nebula. */
   window.setTimeout(() => { if (free() && !useBoardShows.getState().shows) openHome(); }, 4000);
 }
+
+/** For the check (tests/screensgate.mjs): how often the board came and went, so a flicker shows. */
+let flips = 0;
+if (typeof window !== "undefined") (window as unknown as { __boardShows?: unknown }).__boardShows = () => ({ ...useBoardShows.getState(), flips, held, filled: filled(), build: buildId() });
 
 let started = false;
 /** Once per document, after Home has landed. `cameForIt`: J pressed a build on another page to get here. */
