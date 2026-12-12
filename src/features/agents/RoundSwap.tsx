@@ -72,7 +72,7 @@ type Option = { /** 🧩 CPANELQ: the clip its model take plays. */ clip?: strin
 
 /* 💬 QHUB4 (J, 29 Nov 06:54: "i would prefer to see the three in model view options instead of the video loops"): an
    option's model take opens in the board's model view (pause and slider); all of them open side by side. */
-type FloatHook = { add: (list: { name: string; url: string; ext?: "glb" }[]) => string[]; view?: (src: { name: string; url: string; ext?: "glb" }) => string | null; sandbox?: (list: { name: string; url: string; ext?: "glb" }[]) => string | null };
+type FloatHook = { add: (list: { name: string; url: string; ext?: "glb" }[]) => string[]; view?: (src: { name: string; url: string; ext?: "glb" }) => string | null; sandbox?: (list: { name: string; url: string; ext?: "glb" }[]) => string | null; /** 🧱 SANDROUNDS: the round in the one sandbox. */ round?: (list: { name: string; url: string; ext?: "glb" }[]) => string | null };
 const floatHook = () => (typeof window === "undefined" ? null : (window as unknown as { __floatModels?: FloatHook }).__floatModels ?? null);
 export function openTake(o: Option): string {
   const t = modelTake(o, HELPER_ORIGIN), f = floatHook();
@@ -109,6 +109,8 @@ export function openAllTakes(options: Option[]): string {
   if (!f) return "The model view is on the Builder's board: open the Builder, then press again.";
   /* 🌊 SIMVIEW2 step 0 (J, 2 Dec: "each round just put all of the models into the same sandbox and make me pick and attach
      prompts to them in the simulation there"): every take of the round stands in ONE sandbox, each with its own pane. */
+  /* 🧱 SANDROUNDS (J, 12 Dec: "find a way to include every round in the one sandbox … i only view one at a time"): a grid over the anvil. */
+  if (f.round) { toWorkspace(); f.round(takes.map((t) => ({ ...t, ext: "glb" as const }))); return ""; }
   if (f.sandbox) { f.sandbox(takes.map((t) => ({ ...t, ext: "glb" as const }))); return ""; }
   const ids = f.add(takes.map((t) => ({ ...t, ext: "glb" as const })));
   if (ids.length) setColumns(ids.map((id) => ({ kind: "model" as const, id })));
