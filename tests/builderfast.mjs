@@ -48,15 +48,17 @@ try {
   await page.route("http://127.0.0.1:47821/**", (r) => { asked.push(r.request().url()); return r.abort(); });
   await page.addInitScript(() => {
     localStorage.setItem("polio.helper.seen", "1");
+    localStorage.setItem("polio.home.projects", "P2");
     window.__restMs = { calm: 4000, still: 4000 };
     window.__frames = 0;
     const raf = window.requestAnimationFrame;
     window.requestAnimationFrame = (fn) => { window.__frames++; return raf.call(window, fn); };
   });
-  await page.goto(`${BASE}/home`, { waitUntil: "load", timeout: 300_000 });
+  await page.goto(`${BASE}/home`, { waitUntil: "domcontentloaded", timeout: 300_000 });
   await page.locator("[data-home-layer]").waitFor();
   const endless = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations === Infinity).length);
   const frames = async (ms) => { const a = await page.evaluate(() => window.__frames); await page.waitForTimeout(ms); return (await page.evaluate(() => window.__frames)) - a; };
+  await page.locator("[data-hub-rings] canvas").waitFor();
   await page.waitForTimeout(8000);
   await page.mouse.move(700, 500); await page.mouse.move(705, 505);
   const awake = await endless();
@@ -72,7 +74,7 @@ try {
   check("2: the first move wakes every glow", woke >= awake, `${woke} running`);
 
   await page.evaluate(() => { localStorage.setItem("polio.workspace.pages", JSON.stringify({ tabs: [{ path: "/showcase", title: "Showcase" }], active: "/showcase", shown: true })); });
-  await page.reload({ waitUntil: "load" });
+  await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("[data-workspace-page]").waitFor();
   await page.locator("[data-home-layer]").waitFor({ state: "attached" });
   const seen = () => page.evaluate(() => [...document.querySelectorAll("[data-home-layer], [data-home-layer] *")].filter((e) => getComputedStyle(e).visibility === "visible").length);

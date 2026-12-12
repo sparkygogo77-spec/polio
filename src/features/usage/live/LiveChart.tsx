@@ -18,6 +18,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { AlarmClock, Bot, CornerUpLeft, FilePen, GitMerge, MessageCircle, MessageSquareText, Search, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
+import { atRest, onRest } from "@/core/lib/atRest";
 import { tok } from "../../agents/graph/tokenLay";
 import { activeMs, modelName, perMinute, toolColour, turnGroups } from "../usageFacts";
 import { at, clockOf, handoffs, linesOf, modelCode, roomy, stepAt, weekWords, type Handoff, type LiveChat, type LiveLine, type LiveMark, type WeekStep } from "./liveMath";
@@ -109,8 +110,15 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
     const ticks = [...root.querySelectorAll<HTMLElement>("[data-live-tick]")];
     const note = root.querySelector<HTMLElement>("[data-live-note]");
     let raf = 0, last = 0, drew = { ...drawn }, drewAt = 0;
+    /* ⚡ BUILDERFAST: with nobody here, or folded out of sight, the lines hold (each new read still draws once); the first
+       move lets them rise on to where the numbers are. */
+    let seen = true;
+    const wake = () => { if (!raf) raf = requestAnimationFrame(fr); };
+    const unrest = onRest("calm", (rest) => { if (!rest) wake(); });
+    const io = typeof IntersectionObserver === "function" ? new IntersectionObserver((es) => { for (const e of es) seen = e.isIntersecting; if (seen) wake(); }) : null;
+    io?.observe(root);
     const fr = (ts: number) => {
-      raf = requestAnimationFrame(fr);
+      raf = last && (!seen || atRest("calm")) ? 0 : requestAnimationFrame(fr);
       if (ts - last < FRAME_MS || document.hidden) return;
       const dt = last ? Math.min(250, ts - last) : 1000;
       last = ts;
@@ -189,7 +197,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
       }
     };
     raf = requestAnimationFrame(fr);
-    return () => cancelAnimationFrame(raf);
+    return () => { cancelAnimationFrame(raf); unrest(); io?.disconnect(); };
   }, [data, w, W, H, drawn, focus, fly, endNow, lineOf]);
 
   /* ── moving: drag, two-finger sideways, Ctrl + wheel ── */

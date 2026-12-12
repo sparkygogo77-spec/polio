@@ -101,7 +101,7 @@ const open = {
     await openBoard(page, BASE, "solface");
     await page.evaluate(() => window.__home?.leave?.());
     await page.waitForTimeout(1500);
-    if (!(await page.locator("[data-agents-left]").count())) await page.locator("[data-agents-key]").first().click({ timeout: 60_000 });
+    if (!(await page.locator("[data-agents-left]").count())) await page.locator("[data-agents-key]").first().click({ timeout: 300_000 });
     await page.locator("[data-agents-left]").waitFor({ timeout: 60_000 });
   },
   async sandbox(page) {
@@ -128,7 +128,7 @@ try {
       /* As on J's PC: this browser has met the Helper. BF_REST=1: resting after 5 s, as the Builder does by itself once
          nobody touches it (a test browser never rests unless asked, `core/lib/atRest.ts`). */
       await page.addInitScript((rest) => {
-        try { localStorage.setItem("polio.helper.seen", "1"); } catch { /* a frame with no store */ }
+        try { localStorage.setItem("polio.helper.seen", "1"); localStorage.setItem("polio.home.projects", "P2"); } catch { /* a frame with no store */ }
         if (rest) window.__restMs = { calm: 5000, still: 5000 };
       }, !!process.env.BF_REST);
       await ctx.route("**/*", (r) => {
