@@ -61,6 +61,7 @@ import { readGithubToken } from "../merge/token.ts";
 import { FeedSync } from "./feedSnapshot.ts";
 import { findInstall, selfRemover } from "../remove/self-remove.ts";
 import { SelfUpdate } from "./selfUpdate.ts";
+import { LiveLag } from "./liveLag.ts";
 import { Pairing } from "./pairing.ts";
 import { readInstalled } from "../install/version.ts";
 import { PhoneLink } from "./phone.ts";
@@ -373,6 +374,9 @@ if (import.meta.main) {
   // 📡 FEEDIN: the Feed for the laptop, on a private branch, and the laptop's picks back (feedSnapshot.ts).
   const feedSync = new FeedSync({ lanesFile: join(handoversDir, "lanes.json") });
   feedSync.start();
+  // 🧰 HELPERHOME: every 5 minutes, is the live site behind what is merged; Home says so.
+  const liveLag = new LiveLag({ branch: baseName });
+  liveLag.start();
   // 🛡 PCGUARD (J, 8 Dec: "i need an automated system that stops these processes at appropraite times and routes my
   // processes"): the Helper's own stopper and heavy-job line, inside this program (helper/pcguard). Not Pleo's idle watch.
   const guard = (await import("../pcguard/guard.ts")).realGuard(agentsDir);
@@ -386,7 +390,8 @@ if (import.meta.main) {
     feed: { status: () => feedSync.status },
     runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir), phone,
     // 🔄 HELPERBUTTON: Home's one-press update runs this install's update.ps1 (only an install made by setup has one).
-    update: new SelfUpdate({ installDir: install?.root ?? null }),
+    update: new SelfUpdate({ installDir: install?.root ?? null, stateDir }),
+    liveLag: () => liveLag.status,
     remove: install ? selfRemover({ root: install.root, program: install.name, script: fileURLToPath(new URL("../install/uninstall.ps1", import.meta.url)) }) : undefined,
     lanes: { file: join(handoversDir, "lanes.json"), beats: join(agentsDir, "lanes") },
     // 🪶 HELPERLIGHT (J, 8 Dec: "whatever this idle watcher is i dont think it does shit so i dont want it running with
@@ -409,7 +414,7 @@ if (import.meta.main) {
   });
   console.log(`Polio Helper on http://127.0.0.1:${helper.port} (on your plan, ${coordinator.atOnce} lanes at once, at most ${caps.tokensPerDay} tokens a day)\n@ready ${helper.port}`);
 
-  const quit = async () => { clearInterval(every); clearInterval(keepGuard); guard.close(); feedSync.stop(); await coordinator.stopAll(); await helper.close(); watch?.close(); process.exit(0); };
+  const quit = async () => { clearInterval(every); clearInterval(keepGuard); guard.close(); feedSync.stop(); liveLag.stop(); await coordinator.stopAll(); await helper.close(); watch?.close(); process.exit(0); };
   process.on("SIGINT", quit);
   process.on("SIGTERM", quit);
   // The tray pipes stdin; from a terminal these lines can be typed too.
