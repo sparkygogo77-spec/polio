@@ -18,7 +18,7 @@
 import { create } from "zustand";
 import { DOCK_URL, HELPER_ORIGIN } from "./context";
 import { PRIVATE_KEY, readPrivate } from "./privacy";
-import { HELPER_POLL_MS, POLL_MS, helperStateOf, readFeed, withBeats, type HelperState, type LaneBeat, type LanesFeed } from "./lanes";
+import { HELPER_POLL_MS, POLL_MS, helperStateOf, readFeed, steadyState, withBeats, type HelperState, type LaneBeat, type LanesFeed } from "./lanes";
 import { readCost, type PcCost } from "./manager";
 import { onAccessChange, readAccess } from "./panel/connect";
 import { setInbox } from "./inbox/store";
@@ -26,7 +26,8 @@ import { foldAnswers } from "../../../helper/server/answered.ts";
 import { HERE_KEY, addHere, herePresses, readHere, type ChoosePress } from "../hub/askState";
 import { setTagWords } from "@/features/verdict/verdictStore";
 
-const WAIT_MS = 2500;
+/** 🫀 HELPERSTEADY: the PC at 100% answers late, not never; a Helper that is off refuses at once and is not waited for. */
+const WAIT_MS = 15_000, HEALTH_WAIT_MS = 8_000;
 const SEEN_KEY = "polio.helper.seen";
 const HEARD_KEY = "polio.helper.heard";
 const KEEP_KEY = "polio.lanes.last";
@@ -48,9 +49,9 @@ export const useLive = create<Live>(() => ({
   cost: { pc: null, asked: false },
 }));
 
-async function get(url: string, init: RequestInit = {}): Promise<Response | null> {
+async function get(url: string, init: RequestInit = {}, wait = WAIT_MS, late?: () => void): Promise<Response | null> {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), WAIT_MS);
+  const timer = setTimeout(() => { late?.(); stop.abort(); }, wait);
   try { return await fetch(url, { cache: "no-store", signal: stop.signal, ...init }); } catch { return null; } finally { clearTimeout(timer); }
 }
 
@@ -63,19 +64,25 @@ function hearAccess() {
   onAccessChange((v) => { if (v === "granted") { void readHelper(); void readLanes(); } });
 }
 
+let missedSince = 0;
 /** One read of the helper. `/health` answers the live Builder with whether a dock is paired; any other Builder gets a refusal, which still says something listens. */
 export async function readHelper(): Promise<HelperNow> {
   hearAccess();
-  const r = await get(`${HELPER_ORIGIN}/health`);
+  let slow = false;
+  const r = await get(`${HELPER_ORIGIN}/health`, {}, HEALTH_WAIT_MS, () => { slow = true; });
   let health: { paired?: unknown } | null = null;
   if (r?.ok) health = (await r.json().catch(() => null)) as { paired?: unknown } | null;
-  const answered = !!r || !!(await get(DOCK_URL, { mode: "no-cors" }));
-  const state = helperStateOf({ health, answered });
+  const answered = !!r || (!slow && !!(await get(DOCK_URL, { mode: "no-cors" }, HEALTH_WAIT_MS, () => { slow = true; })));
+  const read = helperStateOf({ health, answered }), was = useLive.getState().helper;
   const now = Date.now();
-  const lastHeard = state === "off" ? Number(store(HEARD_KEY)) || useLive.getState().helper.lastHeard : now;
-  if (state !== "off") { put(HEARD_KEY, String(now)); put(SEEN_KEY, "1"); }
+  /* The first miss in a row; a tab that was away for a while starts counting again. */
+  if (read !== "off") missedSince = 0; else if (!missedSince || now - was.askedAt > 30_000) missedSince = now;
+  const kept = Number(store(HEARD_KEY)) || was.lastHeard;
+  const state = steadyState({ read, slow, was: was.state, since: missedSince || now, heard: kept, now });
+  const lastHeard = read === "off" ? kept : now;
+  if (read !== "off") { put(HEARD_KEY, String(now)); put(SEEN_KEY, "1"); }
   else void readAccess();
-  const helper: HelperNow = { state, paired: health ? health.paired === true : null, lastHeard: lastHeard || null, askedAt: now };
+  const helper: HelperNow = { state, paired: health ? health.paired === true : read === "off" && state !== "off" ? was.paired : null, lastHeard: lastHeard || null, askedAt: now };
   useLive.setState({ helper });
   return helper;
 }

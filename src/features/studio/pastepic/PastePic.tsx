@@ -31,7 +31,7 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { COLOURS, SIZES, TOOLS, blank, compose, fontPx, hasMoves, paint, paintOne, partsAfter, partsUnder, worthKeeping, type Box, type Mark, type PartBox, type Pt, type Tool } from "@/features/drawpad/sketch";
 import { roomNow, type Room } from "./room";
 import {
-  addMark, asked, canRedo, canUndo, clearMarks, currentStep, discardPastePic, finishOpen, flatten, openPastePic, removeOpen, redoStep, restorePastePic, showStep, undoStep, usePastePic, wholeForGemini,
+  addMark, asked, canRedo, canUndo, clearMarks, currentStep, discardPastePic, finishOpen, flatten, markCopied, openPastePic, removeOpen, redoStep, restorePastePic, showStep, undoStep, usePastePic, wholeForGemini,
 } from "./store";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", LIT = "#7fd3ff", BAN = "#facc15", GOOD = "#3ddc84", BAD = "#ff8a9a";
@@ -76,6 +76,7 @@ export function PastePic() {
   const paper = usePastePic((s) => s.paper);
   const chip = usePastePic((s) => s.chip);
   const inPrompt = usePastePic((s) => !!s.pic || !!s.chip);
+  const copied = usePastePic((s) => s.copied);
   const undoable = usePastePic(canUndo);
   const redoable = usePastePic(canRedo);
   const step = steps[at];
@@ -174,6 +175,7 @@ export function PastePic() {
     setText(null);
   }, [colour, width, k]);
 
+  const copyRef = React.useRef<() => Promise<boolean>>(async () => false);
   /* Its own keys while it is open (never while typing): the tools' letters, Undo, Redo, Delete. */
   React.useEffect(() => {
     if (!open) return;
@@ -185,6 +187,7 @@ export function PastePic() {
       if (e.key === "Escape" && pickedRef.current) { stop(); setPicked(null); return; }
       if ((e.ctrlKey || e.metaKey) && c === "z") { stop(); if (e.shiftKey) redoStep(); else undoStep(); return; }
       if ((e.ctrlKey || e.metaKey) && c === "y") { stop(); redoStep(); return; }
+      if ((e.ctrlKey || e.metaKey) && c === "c" && !e.shiftKey && !window.getSelection()?.toString()) { stop(); void copyRef.current(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const hit = TOOLS.find((x) => x.key === c);
       if (hit) { stop(); setTool(hit.id); }
@@ -275,10 +278,12 @@ export function PastePic() {
     try {
       const png = f.type === "image/png" ? f : await new Promise<Blob>((ok, no) => { createImageBitmap(f).then((b) => { const c = document.createElement("canvas"); c.width = b.width; c.height = b.height; c.getContext("2d")!.drawImage(b, 0, 0); c.toBlob((x) => (x ? ok(x) : no(new Error("png"))), "image/png"); }, no); });
       await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-      setSaid({ text: "Copied: paste it wherever you want it (Ctrl+V)." });
+      markCopied();
+      setSaid({ text: "Copied with your marks: paste it wherever you want it (Ctrl+V)." });
       return true;
     } catch { setSaid({ text: "This browser would not copy the picture: use ✓ Done to put it in your message box.", bad: true }); return false; }
   };
+  copyRef.current = copy;
   /* ✓ Done: into the message box at the caret, as a picture of its own, and the editor closes. */
   const done = async () => {
     if (text) finishText();
@@ -341,8 +346,8 @@ export function PastePic() {
       className="fixed flex flex-col" style={{ zIndex: LAYERS.pasteup - 1, left: room.left, top: room.top, width: room.width, height: room.height, boxSizing: "border-box", padding: 12, gap: 8, background: "rgba(4,2,10,.82)", backdropFilter: "blur(1.5px)", color: INK, fontSize: 12 }}>
       <header data-pastepic-head="" className="flex shrink-0 flex-wrap items-center" style={{ gap: 5 }}>
         <b style={{ fontSize: 13, marginRight: 2 }}>{paper ? "✏ Drawing" : chip ? <span title={step.what} style={{ display: "inline-block", maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", verticalAlign: "bottom" }}>⌖ {step.what}</span> : "🖼 Pasted picture"}</b>
-        <span data-pastepic-in-prompt={inPrompt ? "1" : "0"} title="While this picture is open it goes with what you send from the message box" className="rounded-full px-2"
-          style={{ fontSize: 10.5, fontWeight: 800, color: "#04121c", background: inPrompt ? GOOD : DIM, flex: "none" }}>{inPrompt ? "in your prompt" : "reading…"}</span>
+        <span data-pastepic-in-prompt={inPrompt ? "1" : "0"} title={copied ? "Copied: it goes only where you paste it" : "While this picture is open it goes with what you send from the message box"} className="rounded-full px-2"
+          style={{ fontSize: 10.5, fontWeight: 800, color: "#04121c", background: inPrompt ? GOOD : DIM, flex: "none" }}>{inPrompt ? "in your prompt" : copied ? "copied" : "reading…"}</span>
         {sep}
         <span data-pastepic-tools="" className="flex flex-wrap items-center" style={{ gap: 3 }}>
           {TOOLS.map((x) => {
@@ -360,7 +365,7 @@ export function PastePic() {
           <button type="button" data-pastepic-clear="" aria-label="Clear the marks" disabled={blank(step.ink.marks)} title="Clear the marks on this picture (Undo brings them back)" style={{ ...btn, padding: 0, opacity: blank(step.ink.marks) ? 0.4 : 1 }} onClick={() => clearMarks()}><Trash2 size={15} /></button>
         </span>
         <span className="ml-auto flex items-center" style={{ gap: 5 }}>
-          <button type="button" data-pastepic-copy="" title="Copy the picture with your marks (to paste anywhere)" style={btn} onClick={() => void copy()}><Copy size={14} />Copy</button>
+          <button type="button" data-pastepic-copy="" title="Copy the picture with your marks, to paste anywhere (Ctrl+C)" style={btn} onClick={() => void copy()}><Copy size={14} />Copy</button>
           <button type="button" data-pastepic-done="" title={chip ? "Done: your changes stay in its chip in the prompt" : "Done: put it in your message box as a picture, and close"} style={{ ...btn, color: "#04121c", background: GOOD, borderColor: GOOD }} onClick={() => void done()}><Check size={14} />Done</button>
           <button type="button" data-pastepic-remove="" title="Remove: off your workspace, out of your prompt, discarded (Delete)" style={{ ...btn, borderColor: "#ff5a6e", color: BAD }} onClick={() => removeOpen()}><X size={14} />Remove</button>
         </span>

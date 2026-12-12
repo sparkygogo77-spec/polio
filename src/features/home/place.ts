@@ -17,6 +17,7 @@ import { useFloatModels } from "@/features/models/float/store";
 import { showPages, useWorkspacePages } from "@/core/shell/workspacePages";
 import { useWorkspace } from "@/features/agents/workspace";
 import { useStudio } from "@/features/studio/board/store";
+import { somethingLast, startBoardShows } from "./boardShows";
 
 export type Place = "home" | "board" | "model";
 const PLACE_KEY = "polio.home.place";
@@ -41,8 +42,8 @@ export function boardEmpty(): boolean {
   return !s.nodes.some((n) => n.pageId === id) && !s.shapes.some((x) => x.pageId === id) && !s.spaces.some((x) => x.pageId === id);
 }
 
-/** Something to go back to from Home: a model in view, or a board with something on it. */
-export const somethingUnder = () => useFloatModels.getState().columns.length > 0 || !boardEmpty();
+/** Something to go back to from Home: a model in view, a board with something on it, or what he last used (📑 PROPERPAGES 2). */
+export const somethingUnder = () => useFloatModels.getState().columns.length > 0 || !boardEmpty() || somethingLast();
 
 /**
  * 🧯 AUDITFIX: an address that asks for one page gets that page, not Home. /studio and /studio/design are the board's old
@@ -80,12 +81,14 @@ export function startPlace(): Asked | null {
      press away in "Open now". Only a press that came here on purpose from another page (Builds) goes to the board. */
   const asked = takeAsked();
   const pages = useWorkspacePages.getState();
+  const toHome = asked !== "board" && (!onBoardAddress || loadedOnBuilder());
   /* A page open in the workspace: Home waits under it (closing the page shows it), except on /home itself. */
-  if (asked === "board") { if (pages.shown) showPages(false); writePlace("board"); }
-  else if (!onBoardAddress || loadedOnBuilder()) openHome(onBoardAddress && pages.shown && pages.tabs.length > 0);
-  else writePlace("board");
+  if (toHome) openHome(onBoardAddress && pages.shown && pages.tabs.length > 0);
+  else { if (asked === "board" && pages.shown) showPages(false); writePlace("board"); }
   settle();
   track();
+  /* /studio with nothing on the board goes where an empty board goes (📑 PROPERPAGES 2): never the bare Screens page. */
+  startBoardShows(!toHome && asked !== "board");
   return asked;
 }
 

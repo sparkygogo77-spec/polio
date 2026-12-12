@@ -109,14 +109,13 @@ async function partTwo(BASE) {
     await page.waitForFunction(() => !document.querySelector("[data-chat-room] [data-stuck-mark]"), null, { timeout: 45_000 }).catch(() => {});
     check("clearing the row's stuck takes the mark away", (await room.locator("[data-stuck-mark]").count()) === 0);
     /* The cap: the file says 9 (written before), the panel shows 5 and the slider cannot go past it. */
-    const slider = room.locator("[data-chat-room-slider]");
     await page.waitForFunction(() => document.querySelector('[data-agents-docked] [data-manager-column="local_c35"] [data-chat-room]')?.getAttribute("data-chat-room-can") === "yes", null, { timeout: 20_000 }).catch(() => {});
-    check("the slider's top is 5", (await slider.getAttribute("max")) === "5");
     check("a limits.json saying 9 shows 5", (await room.getAttribute("data-chat-slots")) === "5", await room.getAttribute("data-chat-slots"));
-    await slider.focus();
-    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+    await room.locator("[data-chat-room-count]").click();
+    check("the top number is 5", (await page.locator("[data-chat-room-set]").last().getAttribute("data-chat-room-set")) === "5");
+    await page.locator('[data-chat-room-set="5"]').click();
     await page.waitForTimeout(800);
-    check("pushing it right from 5 stays at 5", (await room.getAttribute("data-chat-slots")) === "5" && ((await room.locator("[data-chat-room-count]").textContent()) ?? "").trim().endsWith("/ 5"), ((await room.locator("[data-chat-room-count]").textContent()) ?? "").trim());
+    check("pressing 5 stays at 5", (await room.getAttribute("data-chat-slots")) === "5" && ((await room.locator("[data-chat-room-count]").textContent()) ?? "").trim().endsWith("/ 5"), ((await room.locator("[data-chat-room-count]").textContent()) ?? "").trim());
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } finally {
     await browser.close();

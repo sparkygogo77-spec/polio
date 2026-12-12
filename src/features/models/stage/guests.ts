@@ -13,6 +13,7 @@ import { separate, spots, type Body } from "@/features/creatures/herd";
 import { ModelStage } from "../viewer";
 import { preyFieldOf } from "@/features/creatures/prey";
 import { beamIn } from "@/features/hub/sandui/beam";
+import { onAnvil } from "../anvil/items";
 import { landNow, pastEdge, roomForGiants } from "./places";
 
 
@@ -31,8 +32,12 @@ export function setGuests(this: ModelStage, list: { id: string; name: string; ur
 
 export async function applyGuests(this: ModelStage, list: { id: string; name: string; url: string; floor: boolean; y: number; water?: boolean }[]): Promise<string[]> {
   if (!this.root || this.disposed) return [];
-  if (list.length && !this.world) await this.setWorld({ envUrl: "", water: false, anchor: [0, 0, 0], floor: true, person: [4, 0, 4], look: "_root" });
+  /* 🔨 ANVIL (J: "the guns are in the sand box acting like mobs"): items go on the anvil, never among the creatures. */
+  const items = list.filter((x) => onAnvil(x.name, x.url)), all = list.length;
+  list = list.filter((x) => !onAnvil(x.name, x.url));
+  if (all && !this.world) await this.setWorld({ envUrl: "", water: false, anchor: [0, 0, 0], floor: true, person: [4, 0, 4], look: "_root" });
   const errors: string[] = [];
+  if (items.length || this.anvil?.shelf.length) errors.push(...((await this.anvilOf()?.setShelf(items.map(({ id, name, url }) => ({ id, name, url })))) ?? []));
   const want = new Map(list.map((g) => [g.id, g]));
   const kept = new Map<string, { x: number; z: number; heading: number; size: number }>();
   for (const g of [...this.guests]) {
@@ -106,7 +111,8 @@ export async function applyGuests(this: ModelStage, list: { id: string; name: st
 export function sandboxOthers(this: ModelStage): Other[] {
   const w = this.world, out: Other[] = [];
   const hunter = (key: string, name: string, r: number) => { let h = this.hunterOf.get(key); if (h === undefined) { h = natureOf(name, r).hunter; this.hunterOf.set(key, h); } return h; };
-  if (w) { const n = this.mainName(); out.push({ id: "main", name: n, at: w.base.clone(), radius: this.mainR * this.sized, dead: this.status.dead, hunter: hunter("main:" + n, n, this.mainR) }); }
+  /* 🔨 ANVIL: nor the view's own model when it is one. */
+  if (w && !this.mainIsItem()) { const n = this.mainName(); out.push({ id: "main", name: n, at: w.base.clone(), radius: this.mainR * this.sized, dead: this.status.dead, hunter: hunter("main:" + n, n, this.mainR) }); }
   /* 🌫 SANDREAL3: an item (a lantern) is no creature: nobody takes it for kin, prey or a threat. */
   for (const g of this.guests) if (!g.item) out.push({ id: g.id, name: g.name, at: g.base.clone(), radius: g.radius, dead: g.status.dead, hunter: hunter(g.id + g.url, g.name + " " + g.url, g.radius) });
   /* 🦖 BEHAVE: the prey animals set out for the hunters (`prey.ts`). */
@@ -120,7 +126,7 @@ export function stepPrey(this: ModelStage, dt: number) {
   if (!gen) return;
   const world = { ground: (x: number, z: number) => this.groundAt(x, z), water: (x: number, z: number) => gen.waterAt(x, z), onMap: (x: number, z: number) => gen.onMap(x, z) };
   const w = this.world;
-  const hunters = [...(w ? [{ id: "main", name: this.mainName(), at: w.base, radius: this.mainR * this.sized, dead: this.status.dead }] : []), ...this.guests.map((g) => ({ id: g.id, name: g.name + " " + g.url, at: g.base, radius: g.radius, dead: g.status.dead }))];
+  const hunters = [...(w && !this.mainIsItem() ? [{ id: "main", name: this.mainName(), at: w.base, radius: this.mainR * this.sized, dead: this.status.dead }] : []), ...this.guests.map((g) => ({ id: g.id, name: g.name + " " + g.url, at: g.base, radius: g.radius, dead: g.status.dead }))];
   if (!pf.list.length || Math.random() < dt) pf.sync(hunters, world);
   pf.step(dt, world, hunters, this.camera.position);
 }
@@ -164,7 +170,8 @@ export function stepGuests(this: ModelStage, dt: number) {
     }
   }
   this.stepTeams(dt);
-  const bodies: Body[] = [...(w ? [{ x: w.base.x, z: w.base.z, r: this.apartR("main", this.mainR * this.sized), fixed: !this.life }] : []), ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: this.apartR(g.id, g.radius) }))];
+  const av = this.anvil && !this.anvil.has(this.root) ? this.anvil.group.position : null;
+  const bodies: Body[] = [...(w ? [{ x: w.base.x, z: w.base.z, r: this.apartR("main", this.mainR * this.sized), fixed: !this.life }] : []), ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: this.apartR(g.id, g.radius) })), /* nobody walks through the anvil */ ...(av ? [{ x: av.x, z: av.z, r: 0.6, fixed: true }] : [])];
   if (separate(bodies)) {
     let i = 0;
     if (w) { const b = bodies[i++]!; w.base.x = b.x; w.base.z = b.z; }
@@ -294,6 +301,8 @@ export function lookAtMember(this: ModelStage, id: string) {
   const at = this.whereIs(id);
   if (!at) return;
   this.followId = id;
+  /* 🔨 ANVIL: an item is looked at on its anvil; up for a look, the view is already over it. */
+  if (id === "main" && this.anvil?.has(this.root)) { if (this.anvil.state === "up") return; at[1] = this.anvil.top.y; }
   const lift = id === "main" ? 0 : Math.min(3, (this.guest(id)?.radius ?? 1) * 0.6);
   const d = new THREE.Vector3(at[0], at[1] + lift, at[2]).sub(this.controls.target);
   this.camera.position.add(d);

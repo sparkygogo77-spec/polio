@@ -35,6 +35,7 @@ export function PagesHost() {
   const tabs = useWorkspacePages((s) => s.tabs);
   const active = useWorkspacePages((s) => s.active);
   const shown = useWorkspacePages((s) => s.shown);
+  const home = useHome((s) => s.open);
 
   React.useEffect(() => {
     /* Opening a page puts the coordinator column beside it. */
@@ -74,12 +75,11 @@ export function PagesHost() {
 
   /* The tabs are read from this browser: drawn after the first paint, so the server's page and the first client one match. */
   const [mounted, setMounted] = React.useState(false);
-  const home = useHome((s) => s.open);
   React.useEffect(() => setMounted(true), []);
 
   if (!tabs.length || !mounted) return null;
   if (!shown) {
-    /* 🧯 AUDITFIX: on Home the pages are in its "Open now" row; the pill would sit on the Helper's banner. */
+    /* 📑 PROPERPAGES 2: on Home its own × stands here, and goes back to the page. */
     if (home) return null;
     return (
       <button type="button" data-workspace-pages-back="" onClick={() => showPages(true)} title="Bring the open pages back into the workspace"

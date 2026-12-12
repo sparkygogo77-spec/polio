@@ -76,7 +76,7 @@ import { PicChip } from "./PicChip";
 import { cutAtChips, kindsOf } from "./noteChips";
 import { GeminiGlyph, CreateGlyph, ResearchGlyph } from "../panel/mention/TokenChip";
 import { ModelIcon, type ModelKind } from "../icons";
-import { loadNoteBox, setNoteBox, useNoteBox, groundOf, BOX_LIMITS } from "./noteBox";
+import { loadNoteBox, setNoteBox, useNoteBox, groundOf, edgeOn, BOX_LIMITS } from "./noteBox";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 /** The time every note takes to type itself in, whatever its length (J: "all finishing in like .8s"). */
@@ -299,7 +299,7 @@ function BoxSettings({ tone }: { tone: string }) {
   return (
     <li data-note-box-settings="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, padding: "4px 6px", borderRadius: 6, background: "#05070dcc", border: `1px solid ${tone}66`, font: `700 10.5px/1.2 ${mono}`, color: "#c9d2e3", textShadow: "none" }}>
       <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>ground
-        <input type="color" data-note-box="ground" value={box.ground} onChange={(e) => setNoteBox({ ground: e.target.value })} {...keepKeys} style={{ width: 22, height: 16, padding: 0, border: 0, background: "transparent" }} />
+        <input type="color" data-note-box="ground" value={box.ground} onChange={(e) => setNoteBox({ ground: e.target.value, paint: null })} {...keepKeys} style={{ width: 22, height: 16, padding: 0, border: 0, background: "transparent" }} />
       </label>
       {range("solid", 0.05, "solid")}
       {range("size", 0.5, "size")}
@@ -369,7 +369,7 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
   const hidden = hiddenOf(items.map((x) => wordsOf(x).length), p);
   if (floating && !float) return anchorEl;
   const font = `600 ${box.size}px/1.35 ${mono}`;
-  const field: React.CSSProperties = { flex: "1 1 auto", minWidth: 0, padding: 0, border: 0, background: "transparent", font, ...face, outline: "none", textShadow: floating && box.solid < 0.5 ? EDGE : undefined };
+  const field: React.CSSProperties = { flex: "1 1 auto", minWidth: 0, padding: 0, border: 0, background: "transparent", font, ...face, outline: "none", textShadow: floating && edgeOn(box) ? EDGE : undefined };
   const ol = (
     <ol ref={ol$} tabIndex={-1} data-part-look="notes"
       /* A press on a note's keys (×, a typed line) leaves the focus in the line, so the stack does not shut under it. */

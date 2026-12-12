@@ -108,6 +108,9 @@ try {
 
   /* 3. the addresses */
   for (const path of ["/models", "/studio/models"]) { await go(path, "[data-hub-mod]"); check(`3. ${path} shows the models`, (await front()) === "models", await front()); await shot("3-models"); }
+  /* A site with something on it (an empty board is never shown: 📑 PROPERPAGES 2). */
+  await page.evaluate(() => window.__studioHistory.act("addNode", "box", 120, 120, { w: 400, h: 200, label: "Audit box" }));
+  await page.waitForTimeout(3000);
   for (const path of ["/studio", "/studio/design"]) { await go(path, "[data-page-window]"); check(`3. ${path} shows the board`, (await front()) === "board", await front()); }
   await go("/builder", "[data-home-layer]");
   check("3. /builder still lands on Home", (await front()) === "home", await front());

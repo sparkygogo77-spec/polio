@@ -15,7 +15,10 @@
  * the paste-up shelf of this browser.
  *
  * 🎯 CROSSCHIP (J, 11 Dec 2026): the one drawing tool. A part's chip opens here too (`openChip`): what is drawn or moved
- * goes straight into the chip, which stays in the prompt. A picture pasted while typing in a box goes back to that box on Done.
+ * goes straight into the chip, which stays in the prompt. 
+ * 📋 PASTECHIP (J, 12 Dec 2026: "i want it to only do that when i paste in the workspace and when i paste in the prompt line i
+ * want it to be inserted as a chip, ill copy the drawn pasted picture myself"): a picture pasted in a box stays in that box and
+ * opens nothing; one copied from here stops going along with the prompt by itself.
  */
 import { create } from "zustand";
 import { readPicture, type LinePic } from "@/features/agents/park/park";
@@ -39,9 +42,11 @@ type State = {
   paper: boolean;
   /** The prompt's chip this picture belongs to; null for a pasted picture or blank paper. */
   chip: string | null;
+  /** 📋 J copied it to paste himself: it no longer goes along with the prompt on its own, so it is never sent twice. */
+  copied: boolean;
 };
 
-export const usePastePic = create<State>(() => ({ steps: [], at: 0, pic: null, asks: 0, paper: false, chip: null }));
+export const usePastePic = create<State>(() => ({ steps: [], at: 0, pic: null, asks: 0, paper: false, chip: null, copied: false }));
 
 const KEPT = "pastepic.open";
 const FLAG = "builder.pastepic.open";
@@ -68,7 +73,7 @@ function follow(wait = 0) {
     const flat = await flatten(s);
     if (mine !== reading || !flat) return;
     if (usePastePic.getState().chip) { await intoChip(flat); return; }
-    const p = await readPicture(flat);
+    const p = usePastePic.getState().copied ? null : await readPicture(flat);
     if (mine === reading) usePastePic.setState({ pic: p ? { ...p } : null });
     void putBlob(KEPT, flat);
     try { localStorage.setItem(FLAG, usePastePic.getState().paper ? "paper" : "1"); } catch { /* this visit only */ }
@@ -93,26 +98,21 @@ export const currentStep = (): Step | undefined => { const s = usePastePic.getSt
 export const isOpen = () => usePastePic.getState().steps.length > 0;
 
 /** A picture pasted in the workspace opens over it; pasted while one is open, it becomes the next step. */
-export async function openPastePic(blob: Blob, what = "pasted", _origin?: { x: number; y: number }, from: HTMLElement | null = null): Promise<boolean> {
+export async function openPastePic(blob: Blob, what = "pasted", _origin?: { x: number; y: number }): Promise<boolean> {
   const step = await sized(blob);
   if (!step) return false;
   step.what = what;
-  if (!isOpen()) box = from;
   usePastePic.setState((s) => {
     /* Steps after the one in view are left behind, as after any undo. */
     let steps = [...s.steps.slice(0, s.steps.length ? s.at + 1 : 0), step];
     for (const gone of s.steps.slice(s.at + 1)) URL.revokeObjectURL(gone.url);
     if (steps.length > MAX_STEPS) { URL.revokeObjectURL(steps[1]!.url); steps = [steps[0]!, ...steps.slice(2)]; }
-    return { steps, at: steps.length - 1, paper: s.steps.length ? s.paper : what === "paper" };
+    return { steps, at: steps.length - 1, paper: s.steps.length ? s.paper : what === "paper", copied: false };
   });
   follow();
   return true;
 }
 
-/** The box J was typing in when he pasted: Done gives the picture back to it. */
-let box: HTMLElement | null = null;
-/** True while Done hands a picture back to its box, so that paste is the box's own (`pasteup/PasteLayer.tsx`). */
-export let givingBack = false;
 export const TO_PROMPT = "pastepic:to-prompt";
 
 /** 🎯 CROSSCHIP: a part's chip opened over the workspace, to draw on it and move what is in it. What was open is finished first. */
@@ -128,15 +128,17 @@ export async function openChip(token: string): Promise<boolean> {
   step.k = k;
   step.parts = m.parts.map((p) => ({ ...p, x: p.x * k, y: p.y * k, w: p.w * k, h: p.h * k }));
   chipWas = { moved: m.moved };
-  box = null;
-  usePastePic.setState({ steps: [step], at: 0, pic: null, asks: 0, paper: false, chip: token });
+  usePastePic.setState({ steps: [step], at: 0, pic: null, asks: 0, paper: false, chip: token, copied: false });
   return true;
 }
 
 /** After Done the caret is back in the line, so the next words typed go there. */
 const typeOn = () => document.querySelector<HTMLTextAreaElement>("textarea[data-terminal-line]")?.focus({ preventScroll: true });
 
-/** Done: a chip keeps what was drawn; anything else goes to the box it was pasted in, else the message box. False when nothing took it. */
+/** Copied to be pasted by hand: out of what the prompt carries by itself (a part's chip stays the prompt's). */
+export const markCopied = () => usePastePic.setState((s) => (s.chip ? {} : { copied: true, pic: null }));
+
+/** Done: a chip keeps what was drawn; anything else goes to the message box. False when nothing took it. */
 export async function finishOpen(): Promise<boolean> {
   const s = currentStep();
   if (!s) return true;
@@ -144,15 +146,6 @@ export async function finishOpen(): Promise<boolean> {
   if (!flat) return false;
   if (usePastePic.getState().chip) { reading++; window.clearTimeout(soon); await intoChip(flat); discardPastePic(); typeOn(); return true; }
   const file = new File([flat], usePastePic.getState().paper ? "drawing.png" : "pasted-picture.png", { type: flat.type || "image/png" });
-  if (box?.isConnected) {
-    const dt = new DataTransfer();
-    dt.items.add(file);
-    const e = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
-    givingBack = true;
-    try { box.focus({ preventScroll: true }); box.dispatchEvent(e); } finally { givingBack = false; }
-    /* The research paper's box reads the pictures without saying it took the paste. */
-    if (e.defaultPrevented || box.matches("[data-ask-text]")) { discardPastePic(); return true; }
-  }
   const detail = { file, taken: false };
   window.dispatchEvent(new CustomEvent(TO_PROMPT, { detail }));
   if (detail.taken) { discardPastePic(); typeOn(); }
@@ -222,8 +215,8 @@ export function discardPastePic() {
   for (const s of usePastePic.getState().steps) URL.revokeObjectURL(s.url);
   reading++;
   window.clearTimeout(soon);
-  box = null; chipWas = null;
-  usePastePic.setState({ steps: [], at: 0, pic: null, asks: 0, paper: false, chip: null });
+  chipWas = null;
+  usePastePic.setState({ steps: [], at: 0, pic: null, asks: 0, paper: false, chip: null, copied: false });
   try { localStorage.removeItem(FLAG); } catch { /* nothing kept */ }
   void putBlob(KEPT, new Blob([]));
 }
