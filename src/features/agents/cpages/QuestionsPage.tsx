@@ -8,8 +8,9 @@ import * as React from "react";
 import { ANSWER_URL } from "../Decisions";
 import type { Decision } from "../lanes";
 import type { AllAsk } from "../panel/PaneQuestionAll";
-import { AnsweredRing, post } from "../panel/MessageVoid";
+import { post } from "../panel/MessageVoid";
 import { AskPic } from "@/features/rounds/AskPic";
+import { ChatDone } from "@/features/rounds/ChatDone";
 import { KindChip } from "@/features/rounds/KindChip";
 import { KIND, kindCounts, type Kind } from "@/features/rounds/rateRules";
 import { hasRates } from "@/features/rounds/rateRules";
@@ -72,7 +73,7 @@ export function QuestionsPage({ asks, decisionOf, now, onRound, onAnswered }: { 
       {c.done ? (
         <div data-cpage-chat={c.code} data-answered={`${c.done.done}/${c.done.of}`} className="flex shrink-0 items-center" title={`${c.code}: ${c.done.done} of its ${c.done.of} questions answered (picked, replied or rated)`} style={{ gap: 7, padding: "4px 2px 0", fontSize: 12, fontWeight: 800, color: c.tone }}>
           <span className="min-w-0 truncate">{c.code || "?"}</span>
-          <AnsweredRing done={c.done.done} of={c.done.of} tone={c.tone} />
+          <ChatDone done={c.done.done} of={c.done.of} tone={c.tone} />
           <span style={{ color: DIM, fontWeight: 600, fontSize: 11 }}>answered</span>
         </div>
       ) : null}

@@ -76,7 +76,12 @@ export const SEED_TAGS: readonly Tag[] = [
 export function cleanTag(name: string, means: string): Tag | null {
   const n = name.replace(/\s+/g, " ").trim().slice(0, TAG_NAME_MAX), m = means.replace(/\s+/g, " ").trim().slice(0, TAG_MEANS_MAX);
   /* ⭐ RATE10 (J, 11 Dec: "all the tags are the same my custom ones didnt save"): a name alone keeps the tag. */
-  return n ? { name: n, means: m || `Do this: ${n}.` } : null;
+  if (n) return { name: n, means: m || `Do this: ${n}.` };
+  /* 📝 NOTEANSWER (J, 12 Dec: "cant keep new tags?"): his words were in the second box and the name was empty, so Keep tag
+     never lit. Words in either box make the tag; its name is then their start, whole words. */
+  if (!m) return null;
+  const cut = m.length <= TAG_NAME_MAX ? m : m.slice(0, TAG_NAME_MAX + 1).replace(/\s+\S*$/, "").slice(0, TAG_NAME_MAX);
+  return { name: cut, means: m };
 }
 /** J's tag list with a new (or changed) one: the same name (any case) is replaced in place, a new one goes first. */
 export function addTag(list: readonly Tag[], tag: Tag): Tag[] {

@@ -4,6 +4,7 @@
  * A change goes to the chat as one row when he leaves the sheet (or 12 s after his last press); a rating or a Pick takes them along at once.
  */
 import { create } from "zustand";
+import { restoreSmall, saveSmall } from "@/core/keepSmall";
 import { levelOfScore } from "@/features/verdict/verdictRules";
 import { sendVerdict, setMoreOf, tickedOf, useTicked, useVerdicts } from "@/features/verdict/verdictStore";
 import { EMPTY, hasRates, rateWords, readRates, type Kind, type RatedOption, type Rates } from "./rateRules";
@@ -43,7 +44,7 @@ export function keepRates(question: string, option: string, r: Rates) {
   const keys = Object.keys(all);
   for (const old of keys.slice(0, Math.max(0, keys.length - MOST))) delete all[old];
   useRates.setState({ all });
-  try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* this page only */ }
+  saveSmall(KEY, JSON.stringify(all)); // kept when the browser's storage is full too (📝 NOTEANSWER)
   const was = waits.get(k);
   if (was) clearTimeout(was);
   waits.set(k, setTimeout(() => void sendRates(question, option), PAUSE));
@@ -61,6 +62,7 @@ export function sendRates(question: string, option: string): Promise<string> {
 export function flushRates(question: string, option: string) { if (waits.has(id(question, option))) void sendRates(question, option); }
 
 if (typeof window !== "undefined") {
+  restoreSmall(KEY, (t) => { try { const v = JSON.parse(t) as Record<string, unknown>; useRates.setState({ all: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, readRates(x)])) }); } catch { /* none */ } });
   window.addEventListener("storage", (e) => { if (e.key === KEY) useRates.setState({ all: read() }); });
   /* leaving the page: what waits goes in the outbox now, and goes out when he is back */
   window.addEventListener("pagehide", () => { for (const k of [...waits.keys()]) { const at = k.lastIndexOf("\u0001"); void sendRates(k.slice(0, at), k.slice(at + 1)); } });

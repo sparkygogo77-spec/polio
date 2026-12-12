@@ -7,6 +7,7 @@
  */
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "@/features/agents/context";
+import { restoreSmall, saveSmall } from "@/core/keepSmall";
 import { iteratePress, iterateNote, addTag, moveTag, removeTag, giveVerdict, pickAnswer, tagsLine, tagsOrSeed, verdictNote, verdictPress, type Level, type Tag, type Verdicts } from "./verdictRules";
 import { iterateRow, keepSent, OUTBOX_KEY, outgoing, readList, SENT_KEY, sendOne, type Outgoing, type SentRow, type Step } from "./outbox";
 
@@ -22,11 +23,11 @@ export const useTags = create<{ tags: Tag[] }>()(() => ({ tags: readTags() }));
 export function keepTag(tag: Tag) {
   const tags = addTag(useTags.getState().tags, tag);
   useTags.setState({ tags });
-  try { localStorage.setItem(TAGS_KEY, JSON.stringify(tags)); } catch { /* this page only */ }
+  saveSmall(TAGS_KEY, JSON.stringify(tags));
 }
 function keepTags(tags: Tag[]) {
   useTags.setState({ tags });
-  try { localStorage.setItem(TAGS_KEY, JSON.stringify(tags)); } catch { /* this page only */ }
+  saveSmall(TAGS_KEY, JSON.stringify(tags));
 }
 /** 🗂 SHELF (J, 1 Dec: "allow me to delete tags too"): a tag off every later prompt. */
 export const dropTag = (name: string) => keepTags(removeTag(useTags.getState().tags, name));
@@ -62,7 +63,7 @@ export function setTicked(question: string, option: string, tags: readonly Tag[]
   const keys = Object.keys(all);
   for (const old of keys.slice(0, Math.max(0, keys.length - TICKED_MAX))) delete all[old];
   useTicked.setState({ all });
-  try { localStorage.setItem(TICKED_KEY, JSON.stringify(all)); } catch { /* this page only */ }
+  saveSmall(TICKED_KEY, JSON.stringify(all));
 }
 
 /** 🧺 LEFTOVERS: J's repeated phrases the Helper found in console-presses.json (set by the lanes read). */
@@ -76,7 +77,7 @@ export const useVerdicts = create<{ all: Verdicts }>()(() => ({ all: read() }));
 
 function keep(all: Verdicts) {
   useVerdicts.setState({ all });
-  try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* this page only */ }
+  saveSmall(KEY, JSON.stringify(all));
 }
 
 async function post(path: string, body: Record<string, unknown>): Promise<Step> {
@@ -167,5 +168,8 @@ export function clearVerdict(question: string, option: string) {
 }
 
 if (typeof window !== "undefined") {
+  restoreSmall(TAGS_KEY, (t) => { try { useTags.setState({ tags: tagsOrSeed(JSON.parse(t) as Tag[]) }); } catch { /* none */ } });
+  restoreSmall(TICKED_KEY, (t) => { try { useTicked.setState({ all: JSON.parse(t) as Record<string, Tag[]> }); } catch { /* none */ } });
+  restoreSmall(KEY, (t) => { try { useVerdicts.setState({ all: JSON.parse(t) as Verdicts }); } catch { /* none */ } });
   window.addEventListener("storage", (e) => { if (e.key === KEY) useVerdicts.setState({ all: read() }); if (e.key === TAGS_KEY) useTags.setState({ tags: readTags() }); if (e.key === TICKED_KEY) useTicked.setState({ all: readTicked() }); });
 }

@@ -9,6 +9,7 @@ import * as React from "react";
 import { BookOpen, Bot, Circle, CircleCheck, CircleHelp, FlaskConical, GitMerge, Hammer, Image as ImageIcon, Lock, Map as MapIcon, MessageSquare, Pencil, Server, SquareTerminal, User, type LucideIcon } from "lucide-react";
 import { FEED_KINDS, type FeedKind, type FeedLine } from "./oneFeed";
 import { usePartLook } from "./partLook";
+import { useWhole } from "./TickerBits";
 import { ChainGuide, ChainEnds, FileWords } from "./ChainBits";
 import type { Chained } from "./chain.ts";
 import { ChangeBit, LookBit, useSteps } from "./StepBits";
@@ -75,16 +76,15 @@ const J_SAID_INK = "oklch(0.9500 0.3200 269.00)";
    a Said line sits on that pink; a thin dark edge round its words keeps them readable on it. */
 const J_SAID: React.CSSProperties = { background: "oklch(0.8600 0.3200 360.00)", borderRadius: 4, padding: "0 4px", textShadow: "0 0 2px #14030f, 0 0 1px #14030f" };
 
-function Row({ l, i, of, open, done, fresh, chat, change, looks }: { l: FeedLine; i: number; of: number; open: boolean; done?: boolean; fresh?: boolean; chat: string | null; change: StepChange | null; looks?: Look[] }) {
+function Row({ l, i, of, open, done, fresh, chat, change, looks, events }: { events: StepChange[]; l: FeedLine; i: number; of: number; open: boolean; done?: boolean; fresh?: boolean; chat: string | null; change: StepChange | null; looks?: Look[] }) {
   const newest = i === of - 1;
   /* 🖥 CPANEL5b (J, 6 Dec 11:09): when a chat is done its Said line opens in full, with no press. */
   const whole = open || (newest && !!done && l.kind === "message");
   const fade = open ? 1 : newest ? 1 : i === of - 2 ? 0.74 : 0.52;
   const k = FEED_KINDS[l.kind];
   const look = usePartLook(`line:${l.kind}`);
-  /* 📝 NOTELINE: a light passes over the line it is on now (the words as drawn: a file by its short name). */
-  const file = (l as Chained).file;
-  const shine = newest && !done && !fresh && l.kind !== "you" ? (file && !l.files ? l.words.replace(file.path, file.name) : l.words) : undefined;
+  const { ref, keys, card } = useWhole(l.words, l.kind === "message" ? "#f6f1ff" : k.ink);
+  /* 📝 NOTEANSWER (J, 12 Dec: "bottom status line of each chat pane is faded, remove that effect"): no light over the words. */
   return (
     <li data-one-line={l.kind} data-part-atomic="" data-part-look={`line:${l.kind}`} data-one-depth={l.depth} data-one-newest={newest ? "" : undefined} title={l.hover}
       className="flex min-w-0 items-center" style={{ gap: 5, opacity: fade, cursor: "help", ...(l.kind === "edit" ? J_CHANGING : l.kind === "message" ? J_SAID : {}), ...(look.background ? { background: look.background } : {}) }}>
@@ -93,11 +93,12 @@ function Row({ l, i, of, open, done, fresh, chat, change, looks }: { l: FeedLine
       {/* 🖥 CPANEL6b (J, 7 Dec 00:40: remove the two message-mark svgs): a Said line has no mark; its words are the one thing to press (swaps the face). */}
       {l.kind === "message" ? null : <FeedMark kind={l.kind} lit={newest} count={l.count} />}
       {l.kind === "message" ? null : <b className="shrink-0" style={{ color: k.ink, fontSize: 10, minWidth: l.depth ? 0 : 54 }}>{k.word}</b>}
-      <span data-one-words="" data-shine={shine} data-said-font={l.kind === "message" ? "" : undefined} className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ ...J_WORDS, color: l.kind === "you" ? "#fff" : l.kind === "message" ? J_SAID_INK : "#e8e3f6", fontWeight: newest ? 700 : 600, ...(l.kind === "message" ? { fontFamily: `var(--pane-font-own, ${saidFont()})`, fontStyle: "italic", fontSize: "calc(11.5px * var(--pane-scale, 1))" } : {}), ...look, overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{(l as Chained).file && !l.files ? <FileWords words={l.words} file={(l as Chained).file!} /> : newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
+      <span ref={ref} {...keys} data-one-words="" data-said-font={l.kind === "message" ? "" : undefined} className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ ...J_WORDS, color: l.kind === "you" ? "#fff" : l.kind === "message" ? J_SAID_INK : "#e8e3f6", fontWeight: newest ? 700 : 600, ...(l.kind === "message" ? { fontFamily: `var(--pane-font-own, ${saidFont()})`, fontStyle: "italic", fontSize: "calc(11.5px * var(--pane-scale, 1))" } : {}), ...look, overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{(l as Chained).file && !l.files ? <FileWords words={l.words} file={(l as Chained).file!} /> : newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
+      {card}
       {/* 📝 NOTELINE: the change's lines in and out (hover: the code), and the pictures it looked at (hover: big). */}
       {change ? <ChangeBit change={change} /> : null}
       {chat ? (looks ?? []).slice(-3).map((x) => <LookBit key={x.id} chat={chat} look={x} />) : null}
-      <ChainEnds ends={(l as Chained).ends} />
+      <ChainEnds ends={(l as Chained).ends} events={events} chat={chat} />
       {l.meta ? (l.href ? <a data-one-meta="" data-one-jump={l.href} href={l.href} target={l.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" onClick={(e) => e.stopPropagation()} className="shrink-0" style={{ color: "#9fd8ff", fontSize: 10, fontWeight: 700, textDecoration: "underline dotted", cursor: "pointer" }}>{l.meta}</a> : <span data-one-meta="" className="shrink-0" style={{ color: DIM, fontSize: 10, fontWeight: 600 }}>{l.meta}</span>) : null}
     </li>
   );
@@ -132,7 +133,7 @@ export function FeedBox({ lines, open, ask, maxHeight = 220, onOpen, tail, worki
   return (
     <ol ref={ref} {...(open ? {} : press)} data-one-feed={open ? "open" : "shut"} data-one-count={lines.length} data-news-order="newest-last" aria-label="Its steps, helpers and messages, newest last" title={GLOW_WORDS}
       className="m-0 flex min-w-0 shrink-0 list-none flex-col" style={{ ...box, gap: 3, maxHeight: open ? maxHeight : undefined, overflowY: open ? "auto" : undefined, overscrollBehavior: "contain", cursor: open ? undefined : onOpen ? "pointer" : undefined }}>
-      {shown.map((l, i) => <Row key={l.key} l={l} i={i} of={shown.length + (ask ? 1 : 0)} open={open} done={!working} fresh={fresh} chat={chat} change={chat && l.kind === "edit" ? changeOf(steps.events, chat, l) : null} looks={looksOn.get(l.key)} />)}
+      {shown.map((l, i) => <Row key={l.key} l={l} i={i} of={shown.length + (ask ? 1 : 0)} open={open} done={!working} fresh={fresh} chat={chat} events={steps.events} change={chat && l.kind === "edit" ? changeOf(steps.events, chat, l) : null} looks={looksOn.get(l.key)} />)}
       {clockWords ? <li data-turn-clock={working ? "live" : "done"} title={working ? "How long this turn has been working" : "How long its last turn took"} className="flex items-center" style={{ gap: 4, color: working ? "#7fc8ff" : DIM, fontSize: 10, fontWeight: 700, fontVariantNumeric: "tabular-nums", justifyContent: "flex-end" }}>{working ? "● " : ""}{clockWords}</li> : null}
       {ask ? (
         <li {...(ask.props ?? {})} data-one-line="ask" data-one-depth={0} className="flex min-w-0 items-center" style={{ gap: 5, cursor: ask.props ? "pointer" : undefined }}>

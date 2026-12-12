@@ -39,7 +39,7 @@ import { useWatch, useWatching } from "../watch/store";
 import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { NotePrompt } from "@/features/markup/NotePrompt";
 import { NoteStack, useStackBase, type TypedLine } from "../coordpanel/NoteStack";
-import { fitLine } from "../coordpanel/noteOpen";
+import { setAnswered } from "../coordpanel/answered";
 import { edgeOn, groundOf, loadNoteBox, useNoteBox } from "../coordpanel/noteBox";
 import { usePartLook } from "./partLook";
 import { ModelKey, defaultRunsLine } from "../coordpanel/ModelKey";
@@ -80,6 +80,11 @@ const INK = "#f6f1ff", DIM = "#9aa6b8";
 /** A log line (one short line per step, ECHO) sits dimmer and smaller than a message. */
 const LOG = "#8f899e";
 const EDGE = "0 1px 2px #000, 0 0 4px #000";
+/** 🎡 WHEELBACK: the docked line's row, and its type: three lines of 16 px fill it from edge to edge. */
+const LINE_ROW = 48, LINE_PAD = 0;
+const LINE_TYPE = `12.5px/16px ${mono}`;
+/** A size of his own from the wheel: as many whole lines as fit, sharing the row's height. */
+const lineFit = (size: unknown) => { const px = typeof size === "number" ? size : parseFloat(String(size ?? "")); return px > 0 ? `${LINE_ROW / Math.max(1, Math.floor(LINE_ROW / (px * 1.25)))}px` : undefined; };
 const LIVE_BUILDER = "https://polio-two.vercel.app";
 
 type Reply = { ok: true; at?: string } |{ ok: false; says: string; status?: number };
@@ -119,17 +124,6 @@ function adoptSeatDraft(id: string | undefined) {
       if (localStorage.getItem(`${DRAFT_PREFIX}${LINE_DRAFT}${end}`) === old) localStorage.removeItem(`${DRAFT_PREFIX}void:${id}${end}`);
     }
   } catch { /* storage shut: the seat's own draft stays where it is */ }
-}
-
-/** 📝 NOTES3: how many of J's sent prompts their chats have answered, as a ring that fills, and "x/y". */
-export function AnsweredRing({ done, of, tone }: { done: number; of: number; tone: string }) {
-  const r = 6, c = 2 * Math.PI * r, k = of ? done / of : 0;
-  return (
-    <span data-void-answered={`${done}/${of}`} title={`Answered: ${done} of the ${of} prompts you sent`} style={{ flex: "none", alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 3, font: `800 9.5px/1 ${mono}`, color: k >= 1 ? "#3dffae" : "#c9d2e3" }}>
-      <svg aria-hidden width={16} height={16} viewBox="0 0 16 16"><circle cx={8} cy={8} r={r} fill="none" stroke="#ffffff22" strokeWidth={2.4} /><circle cx={8} cy={8} r={r} fill="none" stroke={k >= 1 ? "#3dffae" : tone} strokeWidth={2.4} strokeLinecap="round" strokeDasharray={`${c * k} ${c}`} transform="rotate(-90 8 8)" /></svg>
-      {done}/{of}
-    </span>
-  );
 }
 
 const readSaid = (): SaidLine[] => { try { const v = JSON.parse(localStorage.getItem(SAID_KEY) ?? "[]"); return Array.isArray(v) ? (v as SaidLine[]) : []; } catch { return []; } };
@@ -237,11 +231,13 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   /* 📝 NOTES (J, 10 Dec: "it should only ever contain one prompt now lines that are not being typed rest fully visual
      above the terminator line"): docked, the line is as tall as the one line being typed (the caret's), scrolled to it;
      every other line stands whole in the stack above (coordpanel/NoteStack). */
-  /* 📝 NOTELINE (J, 11 Dec: "instead of raising the terminal line upward lets make it stay how it is default … it should be
+  /* 🎡 WHEELBACK (J, 12 Dec: "this terminal shouldnt be doing this … utilize the black space its on … stretch the text all the
+     way so its always against the keys and the left and against the top and bottom with a proper font that fits"): the words fill
+     the row's black space edge to edge and never rise out of it; more than it holds scrolls inside it.
+     Before: 📝 NOTELINE (J, 11 Dec: "instead of raising the terminal line upward lets make it stay how it is default … it should be
      able to fit two long lines of text prompt before hte rest begins filling above the terminal line over the background of
      my choice"): the box in the row is never taller than two lines (`slot`); a longer prompt rises out of it over the panel,
      on the notes' ground (`shown` in all), and past half the panel it scrolls (the mouse wheel too). */
-  const [fit, setFit] = React.useState({ slot: lineH - 6, shown: lineH - 6 });
   const rowSpan = React.useRef({ top: 0, end: 0 });
   const scrollLine = React.useCallback((to: number) => {
     const el = typing.current;
@@ -257,19 +253,15 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const at = el.value.slice(0, el.selectionStart ?? el.value.length).split("\n").length - 1;
     const row = copy.querySelectorAll<HTMLElement>("[data-void-row]")[at];
     if (!row) return;
-    const top = Math.max(0, row.offsetTop - 4), tall = row.offsetHeight + 8;
+    const top = Math.max(0, row.offsetTop - LINE_PAD), tall = row.offsetHeight + 2 * LINE_PAD;
     rowSpan.current = { top, end: top + tall };
-    const room = el.closest<HTMLElement>("[data-docked-stage]")?.clientHeight ?? window.innerHeight;
-    const next = fitLine(tall, parseFloat(getComputedStyle(copy).lineHeight) || 17, 8, lineH - 6, Math.round(room / 2));
-    setFit((f) => (f.slot === next.slot && f.shown === next.shown ? f : next));
     scrollLine(el.scrollTop);
-  }, [bare, lineH, scrollLine]);
-  const over = bare ? fit.shown - fit.slot : 0;
+  }, [bare, scrollLine]);
+  /* The ground he made for his notes is behind the line too; else it is the black. */
   const lineGround = useNoteBox((s) => s.box);
   React.useEffect(() => loadNoteBox(), []);
   const lineLook = usePartLook("line");
-  const lineFace: React.CSSProperties = bare ? Object.fromEntries(Object.entries({ fontFamily: lineLook.fontFamily, fontWeight: lineLook.fontWeight, fontSize: lineLook.fontSize, letterSpacing: lineLook.letterSpacing, lineHeight: lineLook.lineHeight }).filter(([, v]) => v !== undefined)) : {};
-  React.useLayoutEffect(() => { growLine(); }, [fit, growLine]);
+  const lineFace: React.CSSProperties = bare ? Object.fromEntries(Object.entries({ fontFamily: lineLook.fontFamily, fontWeight: lineLook.fontWeight, fontSize: lineLook.fontSize, letterSpacing: lineLook.letterSpacing, lineHeight: lineLook.lineHeight ?? lineFit(lineLook.fontSize) }).filter(([, v]) => v !== undefined)) : {};
   React.useLayoutEffect(() => { growLine(); }, [growLine, lineLook.fontFamily, lineLook.fontWeight, lineLook.fontSize, lineLook.letterSpacing, lineLook.lineHeight]);
   React.useEffect(() => {
     const el = typing.current;
@@ -280,13 +272,6 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     el.addEventListener("wheel", wheel, { passive: false });
     return () => { ro.disconnect(); el.removeEventListener("wheel", wheel); };
   }, [bare, growLine, scrollLine]);
-  /* The words over the line leave the line's own box, which clips its edges otherwise. */
-  React.useLayoutEffect(() => {
-    const slot = typing.current?.closest<HTMLElement>("[data-panel-slot]");
-    if (!slot || !over || open) return;
-    slot.style.overflow = "visible";
-    return () => { slot.style.overflow = ""; };
-  }, [over, open]);
   const [said, setSaid] = React.useState<SaidLine[]>([]);
   React.useEffect(() => setSaid(readSaid()), []);
   /* 🎛 CPANELBAR (J, 8 Dec 17:49: "I want the coordinator chat text, specifically able to toggle between my notes … another
@@ -791,6 +776,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   }, [coord, lastThem, feed]);
   const sentList = useSentNotes((st) => st.list);
   const [answered, sentTo] = answeredOf(sentList, lastAt);
+  React.useEffect(() => { if (bare) setAnswered(answered, sentTo); }, [bare, answered, sentTo]);
   const gridKeys = React.useMemo(() => ({
     research: <ResearchKey tone={colour.outer} ink={INK} edge={EDGE} square={side} />,
     iterations: <IterSquare size={side} />,
@@ -801,7 +787,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     notes: <ModelKey size={side} now={lineModel} onPick={putModel} />,
   }), [colour.outer, side, lineModel?.model, lineModel?.effort]); // eslint-disable-line react-hooks/exhaustive-deps
   const typeRow = (
-        <span data-void-type="" data-terminal-row={bare ? "" : undefined} style={{ position: "relative", display: "flex", alignItems: bare ? "flex-end" : "flex-start", gap: bare ? 4 : 6, ...(bare ? { minHeight: Math.max(lineH, 48) /* room for two lines from the start, so the row never moves */ } : {}) }}>
+        <span data-void-type="" data-terminal-row={bare ? "" : undefined} style={{ position: "relative", display: "flex", alignItems: bare ? "center" : "flex-start", gap: bare ? 3 : 6, ...(bare ? { height: LINE_ROW, marginLeft: open ? -10 : 0, background: "#000" } : {}) }}>
           {bare ? lineStart : null}
           {bare ? <NanoBox count={iterN} on={hasNano} onToggle={toggleNano} tone={colour.outer} /> : null}
           {bare ? null : <OrbColumn text={text} />}
@@ -809,12 +795,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               each line in its own colour, the same colour its note keeps once sent; the words show from a coloured copy
               under the box, whose own letters are see-through (the caret stays). */}
           {/* ✏️ MARKBOX Part 2 B's row of pasted pictures is folded into ✉ MSGBOX: each picture sits at the end of its own line in the box (below), drawn the 💬 CARDLINE way (hover big, press deletes). */}
-          <span data-void-type-box="" data-part-look={bare ? "line" : undefined} style={{ position: "relative", flex: "1 1 auto", minWidth: 0, display: "flex", background: "#000", borderRadius: bare ? 5 : 7, ...(bare ? { margin: "3px 0", height: fit.slot } : {}) }}>
-          <span data-void-type-grow={over || undefined} style={bare ? { position: "absolute", left: 0, right: 0, bottom: 0, height: fit.shown, display: "flex", borderRadius: 5, zIndex: over ? 22 : undefined } : { display: "contents" }}>
-          {over ? <span aria-hidden data-void-over="" style={{ position: "absolute", left: 0, right: 0, top: 0, height: over, borderRadius: "5px 5px 0 0", background: groundOf(lineGround) }} /> : null}
+          <span data-void-type-box="" data-part-look={bare ? "line" : undefined} data-void-letter={bare ? letterOf(stackBase.lines + curN - 1) : undefined} title={bare ? `You are writing note ${letterOf(stackBase.lines + curN - 1)}` : undefined} style={{ position: "relative", flex: "1 1 auto", minWidth: 0, display: "flex", background: bare && lineGround.paint ? groundOf(lineGround) : "#000", borderRadius: bare ? 0 : 7, ...(bare ? { alignSelf: "stretch" } : {}) }}>
           {inlineBig ? <BigPicture src={inlineBig.src} n={inlineBig.n} edge={colour.inner} /> : null}
           <div ref={tint} aria-hidden data-void-line-colours={lineColoured.length}
-            style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", paddingRight: (bare ? 6 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, ...lineFace, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff", textShadow: over && edgeOn(lineGround) ? "0 0 3px #000, 0 0 6px #000, 0 1px 1px #000" : undefined }}>
+            style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "0 4px" : "5px 8px", paddingRight: (bare ? 4 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: bare ? LINE_TYPE : `12.5px/1.35 ${mono}`, ...lineFace, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff", textShadow: bare && edgeOn(lineGround) ? "0 0 3px #000, 0 0 6px #000, 0 1px 1px #000" : undefined }}>
             {lineColoured.map((l, i) => bare
               ? <div key={i} data-void-row={i} data-void-typed-line={l.n || undefined} data-void-row-off={i !== caretLine && lineColoured.length > 1 ? "" : undefined} style={{ color: lineLook.color ?? l.colour, visibility: i !== caretLine && lineColoured.length > 1 ? "hidden" : undefined }}><InlineParts line={l.text} pics={drop} tone={colour.outer} />{"\u200b"}</div>
               : <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} tone={colour.outer} />{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{bare ? null : "\u200b"}
@@ -842,12 +826,12 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             onDragOver={(e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); }}
             onDrop={(e) => { const files = [...e.dataTransfer.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); e.stopPropagation(); void addPictures(files, true); } else if (dropHasText(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); void addFiles(e.dataTransfer); } }}
             onScroll={(e) => { if (tint.current) tint.current.scrollTop = e.currentTarget.scrollTop; if (picLayer.current) picLayer.current.scrollTop = e.currentTarget.scrollTop; }}
-            style={bare ? { position: "relative", width: "100%", boxSizing: "border-box", height: "100%", resize: "none", padding: "4px 6px", paddingRight: 6 + gutter, border: 0, borderRadius: 5, background: "transparent", color: "transparent", scrollbarWidth: "none", caretColor: curInk, font: `12.5px/1.35 ${mono}`, ...lineFace, outline: "none", overflowY: "hidden" } : { position: "relative", width: "100%", boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", paddingRight: 8 + gutter, borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "transparent", color: "transparent", caretColor: colour.outer, scrollbarWidth: "none", font: `12.5px/1.35 ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
+            style={bare ? { position: "relative", width: "100%", boxSizing: "border-box", height: "100%", resize: "none", padding: "0 4px", paddingRight: 4 + gutter, border: 0, borderRadius: 0, background: "transparent", color: "transparent", scrollbarWidth: "none", caretColor: curInk, font: LINE_TYPE, ...lineFace, outline: "none", overflowY: "hidden" } : { position: "relative", width: "100%", boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", paddingRight: 8 + gutter, borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "transparent", color: "transparent", caretColor: colour.outer, scrollbarWidth: "none", font: `12.5px/1.35 ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
           {/* ✉ MSGBOX (J, 27 Nov: "each line should clearly have its pictures on the same line just aligned right"):
               a copy of the lines laid out as the box lays them out, with each line's pictures at its right end. */}
           {boxPics.length ? (
             <div ref={picLayer} data-void-line-pictures={boxPics.length}
-              style={{ position: "absolute", inset: 0, zIndex: 1, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", paddingRight: (bare ? 6 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, ...lineFace, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "transparent" }}>
+              style={{ position: "absolute", inset: 0, zIndex: 1, boxSizing: "border-box", padding: bare ? "0 4px" : "5px 8px", paddingRight: (bare ? 4 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: bare ? LINE_TYPE : `12.5px/1.35 ${mono}`, ...lineFace, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "transparent" }}>
               {boxRows.map((row, i) => {
                 const on = boxPics.filter((x) => x.line === i);
                 return (
@@ -868,19 +852,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             </div>
           ) : null}
           </span>
-          </span>
           {/* ✉ MSGBOX Part 3, P3.2 (J, 28 Nov: "the iterations button which Id prefer stayed to the right of the prompt
               since its unnecessarily on top of it … a button that has a sphere cone and cube icon the three in one"): at
               the line's right; the glyph is a placeholder until 🔵 ICONS draws the real one. */}
-          {/* 📝 NOTES ("the coordinator should remember which prompt im on"): the line's own name, in its colour. 📝 NOTES4 (J,
-              11 Dec 07:39: "move the details of the prompt such as the 0/2 and C to the right side instead of it being in
-              between and forcing a strip of text to type into"): the answered ring and the name sit right of the box. */}
-          {bare ? (
-            <span data-void-line-details="" style={{ flex: "none", alignSelf: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-              <span data-void-letter={letterOf(stackBase.lines + curN - 1)} aria-hidden title={`You are writing note ${letterOf(stackBase.lines + curN - 1)}`} style={{ font: `900 11.5px/1 ${mono}`, color: curInk, whiteSpace: "nowrap" }}>{letterOf(stackBase.lines + curN - 1)}</span>
-              {sentTo ? <AnsweredRing done={answered} of={sentTo} tone={colour.outer} /> : null}
-            </span>
-          ) : null}
           {bare ? null : <IterKey iter={iter} tone={colour.outer} />}
           {bare ? <LineKeys.Provider value={gridKeys}>{lineEnd}</LineKeys.Provider> : null}
         </span>
@@ -888,7 +862,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
 
   return (
     <section data-message-void={coord?.id ?? ""} data-void-look={look} aria-label={`Messages from ${who}`} className={className}
-      style={{ position: "relative", display: "flex", flexDirection: "column", minHeight: 0, overflow: over && !open ? "visible" : "hidden", background: "#000", color: INK, fontFamily: mono, ...style }}>
+      style={{ position: "relative", display: "flex", flexDirection: "column", minHeight: 0, overflow:  "hidden", background: "#000", color: INK, fontFamily: mono, ...style }}>
       {bare ? null : <Fade look={look} colour={colour} seed={`${coord?.id ?? "void"}:void`} />}
       {/* The words sit in the black: the list starts under the hottest part of the fire, and a line scrolled up melts into it. */}
       {/* 🧩 CPANELQ (J, 9 Dec: "the look at questions tab should push down the chat contents so it doesnt get hidden under"): the tab and its strip take their own room above the messages. */}
@@ -905,7 +879,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {lines.map((l, i) => (<React.Fragment key={l.key}>
           {logFold[i] === -1 && !logsOpen ? null : <ChatLine key={l.key} who={l.who} prefs={textPrefs} ink={INK} log={LOG} text={scrub(priv, l.text)} pics={l.pics}
             dataAttrs={{ "data-void-line": l.who, "data-void-at": l.at }}
-            head={heads[i] || (l.who === "you" && l.kind !== "answer") ? <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{heads[i] ? <span data-void-who="">{heads[i]}</span> : null}{l.who === "you" && l.kind !== "answer" ? <NoteTicks at={l.at} names /> : null}</span> : undefined} />}
+            head={heads[i] ? <span data-void-who="">{heads[i]}</span> : undefined} />}
+          {l.who === "you" && l.kind !== "answer" ? <li data-void-led={l.at} data-led-row="" style={{ listStyle: "none", marginTop: -5, paddingLeft: 12 }}><NoteTicks at={l.at} /></li> : null}
           {logFold[i]! > 0 ? <li data-void-log-more={logFold[i]} style={{ listStyle: "none", marginTop: -7 }}><button type="button" onClick={() => setLogsOpen((v) => !v)} style={{ padding: 0, border: 0, background: "transparent", font: "inherit", fontSize: 10.5, color: "#6d6779", cursor: "pointer" }}>{logsOpen ? "fewer" : `${logFold[i]} before it`}</button></li> : null}
           {l.who === "them" && coord ? <RateReply at={l.at || l.key} text={l.text} to={coord.id} newest={i === cardAfter} live={!bare || open} /> : null}
           {i === cardAfter && card ? <li data-void-card-under={l.key} style={{ listStyle: "none" }}>{card}</li> : null}
@@ -928,7 +903,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       ) : null}
       {question && open && !toChat ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
       <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
-        style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", padding: bare ? (open ? "4px 0 0 10px" : "0 0 0 10px") : "8px 10px 9px", gap: bare && !open ? 2 : 6, background: bare ? "#000" : "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
+        style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", padding: bare ? (open ? "4px 0 0 10px" : 0) : "8px 10px 9px", gap: bare && !open ? 0 : 6, background: bare ? "#000" : "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
         {/* 🪟 BEZEL part 3: shut, the panel is its line alone (and the edit stack when asked); the rest shows open. */}
         {bare && !open ? null : <ParkTray chatOf={chatOf} busy={busy} onEdit={editParked} onSend={sendParked} />}
         {/* 🪐 SKY (edit 13): three equal big boxes: Mark up's kept edits, then question pictures and rounds. */}
@@ -950,7 +925,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         ) : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         {/* 📝 NOTES: docked, one stack of A-Z prompts (marks, model notes and the lines not being typed) above the line. */}
-        {bare ? <NoteStack tone={colour.outer} floating={!open} quiet={open} lines={stackLines} onLine={changeRow} onBack={backToLine} over={over} lastAt={lastAt} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
+        {bare ? <NoteStack tone={colour.outer} floating={!open} quiet={open} lines={stackLines} onLine={changeRow} onBack={backToLine} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
         {/* 📍 MARKTIME: marks on a moving model are pins on its timeline now; only a still model's marks are lines here. */}
         {bare ? null : <ModelLines stillOnly />}
