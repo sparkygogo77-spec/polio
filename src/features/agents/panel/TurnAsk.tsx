@@ -9,6 +9,7 @@
  * leaves the read when the chat gets the answer.
  */
 import * as React from "react";
+import { SmallAsk } from "../replies/SmallAsk";
 import { ExternalLink, MessageCircleQuestion } from "lucide-react";
 import { useWatch, useWatching } from "../watch/store";
 import type { TurnAsk } from "../watch/watch";
@@ -73,51 +74,30 @@ export function useTurnAsks(who: readonly AskWho[], onAnswer: (id: string, words
   const open: AskItem[] = openAsks(chats, who, [...answered, ...done.map((d) => d.key)]).map((x) => ({ kind: "ask", key: x.key, at: x.ask.at, who: x.who, ask: x.ask }));
   const folded: DoneItem[] = done.map((d) => ({ kind: "done", key: `done:${d.key}`, at: d.at, done: d }));
   const press = async (item: AskItem, words: string) => {
-    if (busy) return;
+    if (busy) return "One answer is still going.";
     setBusy(item.key);
     const fail = await onAnswer(item.who.id, words);
     setBusy("");
-    if (fail) { setSays((s) => ({ ...s, [item.key]: fail })); return; }
+    if (fail) { setSays((s) => ({ ...s, [item.key]: fail })); return fail; }
     const next = [...readDone().filter((d) => d.key !== item.key), { key: item.key, id: item.who.id, label: item.who.label, ask: item.ask.ask, answer: words, at: item.ask.at }].slice(-40);
     try { localStorage.setItem(DONE_KEY, JSON.stringify(next)); } catch { /* folded this time only */ }
     setDone(next);
+    return "";
   };
   return { open, folded, press, says, busy };
 }
 
-/** One open question in the terminal's flow: who asks, the question, its recap and the chat's reply, every answer a button. */
-export function AskCard({ item, tone, busy, says, onPress }: { item: AskItem; tone: string; busy: string; says?: string; onPress: (item: AskItem, words: string) => void }) {
+/**
+ * One open question in the terminal's flow. 💬 COORDCHAT (J, 12 Dec: "far too big make them small like chat panes"): a
+ * small row like every other question here; its answers send on one press, or are changed first (✎).
+ */
+export function AskCard({ item, tone, busy, says, onPress }: { item: AskItem; tone: string; busy: string; says?: string; onPress: (item: AskItem, words: string) => Promise<string> | void }) {
   const { who: w, ask, key } = item;
-  /* 🖥 CPANEL7: a question line is one part, `ask:question`; its words wear the look J gave it. */
-  const look = usePartLook("ask:question");
   return (
-    <li data-turn-ask={w.id} data-turn-ask-key={key} role="group" aria-label={`${w.label} asks`}
-      style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 5, padding: "7px 9px", borderRadius: 9, background: "rgba(255,255,255,.05)", border: `1px solid ${tone}88`, boxShadow: `0 0 10px ${tone}33`, color: INK, fontSize: 12, lineHeight: 1.35, scrollMarginTop: 12 }}>
-      <span style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
-        <MessageCircleQuestion aria-hidden style={{ width: 14, height: 14, flexShrink: 0, marginTop: 1, color: tone }} />
-        <span style={{ minWidth: 0 }}>
-          <b data-turn-ask-who="" style={{ color: tone, marginRight: 6 }}>{w.label}</b>
-          <span data-turn-ask-question="" data-part-atomic="" data-part-look="ask:question" style={{ fontWeight: 700, ...look }}>{ask.ask}</span>
-          {/* P4.3: the end-of-turn recap whole, then (for a chat) its newest message, folded to two lines until pressed. */}
-          {ask.recap ? <span data-turn-ask-recap="" style={{ display: "block", marginTop: 2, fontSize: 11, color: DIM, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{ask.recap}</span> : null}
-          {w.reply ? <Reply text={w.reply} /> : null}
-        </span>
-      </span>
-      <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5 }}>
-        {ask.options.map((o, i) => (
-          <button key={o} type="button" data-turn-ask-option={o} disabled={!!busy} onClick={() => onPress(item, o)}
-            style={{ height: 24, padding: "0 10px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, cursor: "pointer", color: i === 0 ? "#04121c" : INK, background: i === 0 ? tone : "transparent", border: `1px solid ${i === 0 ? tone : "rgba(255,255,255,.3)"}`, opacity: busy && busy !== key ? 0.5 : 1 }}>
-            {o}
-          </button>
-        ))}
-        {openChatLink(w.id) ? (
-          <a data-turn-ask-open={w.id} href={openChatLink(w.id)} title="Opens this chat in the Claude app, where its buttons are: your answer reaches it at once"
-            style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 24, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, border: `1px dashed ${tone}`, textDecoration: "none" }}>
-            <ExternalLink aria-hidden style={{ width: 12, height: 12 }} />Answer now in Claude
-          </a>
-        ) : null}
-      </span>
-      <span data-turn-ask-after="" style={{ fontSize: 10.5, color: says ? "#ffc9c9" : DIM }}>{says || `${AFTER_PRESS}${ask.options.length ? " Or type your own answer below." : ""}`}</span>
+    <li data-turn-ask={w.id} data-turn-ask-key={key} aria-label={`${w.label} asks`} style={{ listStyle: "none", scrollMarginTop: 12 }}>
+      <SmallAsk id={key} chat={w.id} who={w.label} tone={tone} link={openChatLink(w.id)} title={ask.ask} more={[ask.recap, w.reply].filter(Boolean).join("\n\n")} at={item.at} instant
+        options={ask.options.map((o, i) => ({ key: o, label: o, pick: i === 0 }))} disabled={!!busy} says={says}
+        optionAttrs={(o) => ({ "data-turn-ask-option": o.key })} onAnswer={async (words) => (await onPress(item, words)) || ""} />
     </li>
   );
 }
@@ -166,16 +146,5 @@ export function AskJump({ list, count, tone, onBottom }: { list: React.RefObject
       <b data-ask-jump-count="" style={{ fontSize: 10.5, color: "#04121c", lineHeight: 1 }}>{count}</b>
       <button type="button" data-ask-jump-down="" aria-label="Down to the next question, or the newest line" title="Down to the next question, or the newest line" onClick={() => go(1)} style={key}>↓</button>
     </div>
-  );
-}
-
-function Reply({ text }: { text: string }) {
-  const [open, setOpen] = React.useState(false);
-  return (
-    <button type="button" data-turn-ask-reply={open ? "open" : "folded"} onClick={() => setOpen((v) => !v)} title={open ? "Fold its reply" : "Show its whole reply"}
-      style={{ display: "block", width: "100%", marginTop: 4, padding: "4px 7px", borderRadius: 6, border: 0, background: "rgba(0,0,0,.35)", color: INK, font: "inherit", fontSize: 11.5, fontWeight: 400, textAlign: "left", cursor: "pointer", whiteSpace: "pre-wrap", overflowWrap: "anywhere",
-        ...(open ? {} : { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" as const, overflow: "hidden" }) }}>
-      {text}
-    </button>
   );
 }
