@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T17:30:00Z",
+  "added": [
+    { "words": "Start coordinator sends a shorter message: one command, and the new coordinator always takes the last one's hand-over", "where": "[data-start-coordinator=\"fable\"]", "open": [], "in": "Builder" }
+  ],
+  "removed": []
+}
