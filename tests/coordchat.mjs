@@ -101,7 +101,14 @@ try {
   T.chats[0].plan.items[1].status = "completed"; T.chats[0].plan.items[2].status = "in_progress"; T.chats[0].live.doing = "Read: lanes.json";
   await page.waitForTimeout(6500);
   check("B2. the list ticks and the words shift as it works", (await page.locator(P + "[data-coord-live] [data-coord-task=completed]").count()) === 2 && /Reading lanes\.json/.test(await page.locator(P + "[data-coord-doing]").innerText()));
+  T.chats[0].steps = [{ at: now - 300_000, what: "Read: old.md", kind: "tool" }, { at: now - 150_000, what: "Read: lanes.json", kind: "tool" }, { at: now - 60_000, what: "Write: mkproject.mjs", kind: "tool" }].map((s) => ({ ...s, tokens: 1, out: 1, turn: 1 }));
+  await page.waitForTimeout(5600);
+  await page.locator(P + "[data-coord-steps-key]").click();
+  const st = await page.locator(P + "[data-coord-steps] > li").allInnerTexts();
+  check("B2. the arrow opens this turn's steps, no older ones", st.length === 2 && /Reading lanes\.json/.test(st[0]) && /Writing mkproject\.mjs/.test(st[1]), JSON.stringify(st));
   await shoot("1-live");
+  await page.locator(P + "[data-coord-steps-key]").click();
+  check("B2. and shuts them", (await page.locator(P + "[data-coord-steps]").count()) === 0);
 
   const hs = await page.locator(P + "[data-small-ask]").evaluateAll((l) => l.map((e) => ({ id: e.dataset.smallAsk, h: e.getBoundingClientRect().height, over: e.scrollWidth - e.clientWidth })));
   check("B3. every question is one small row (under 80 px), once", hs.length === 5 && hs.every((x) => x.h < 80 && x.over <= 0), JSON.stringify(hs));
