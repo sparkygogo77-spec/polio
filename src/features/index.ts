@@ -35,5 +35,6 @@ import { testbox } from "./testbox";
 import { usage } from "./usage";
 import { environments } from "./environments";
 import { samples } from "./samples";
+import { skins } from "./skins";
 
-export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, drawpad, pasteup, audit, models, bench, choices, research, liveRenders, studioLive, genfeed, sound, fplab, mobmaker, helix, folio, loadout, testbox, usage, environments, samples];
+export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, drawpad, pasteup, audit, models, bench, choices, research, liveRenders, studioLive, genfeed, sound, fplab, mobmaker, helix, folio, loadout, testbox, usage, environments, samples, skins];

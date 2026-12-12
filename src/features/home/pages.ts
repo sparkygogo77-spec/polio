@@ -48,6 +48,7 @@ export const PAGE_GROUPS: PageGroup[] = [
       { id: "renders", name: "Live renders", icon: "🎬", what: "Each Blender job a modelling chat runs: its newest frame, frame n of m and minutes.", open: { route: "/renders" } },
       { id: "sound", name: "Sound studio", icon: "🔊", what: "Creature sound effects from tracks on a timeline, heard on the model, saved into the mod.", open: { route: "/sound" } },
       { id: "samples", name: "Samples", icon: "🖼", what: "One of everything a chat can make from a picture, each in its own interface, to rate.", open: { route: "/builder/samples" }, door: "The bar's ⋯ (Builder)" },
+      { id: "skins", name: "Skins", icon: "🎭", what: "Open a Minecraft skin, paint it on the body or laid flat, and save the file you wear.", open: { route: "/builder/skins" }, door: "The bar's ⋯ (Builder)" },
     ],
   },
   {
