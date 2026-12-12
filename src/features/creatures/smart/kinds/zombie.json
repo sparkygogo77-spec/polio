@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "id": "zombie",
+  "label": "zombie",
+  "match": ["zombie", "undead"],
+  "lives": "land",
+  "eats": "meat",
+  "might": 0.9,
+  "fearless": true,
+  "smell": [16, 4],
+  "ears": 1.6,
+  "nightEyes": 1,
+  "remembers": 12,
+  "minutesTo": {
+    "hungry": 1,
+    "thirsty": 999,
+    "tired": 999
+  },
+  "hungryAt": 0,
+  "bold": 1,
+  "hunts": "horde",
+  "active": "night",
+  "nest": false,
+  "kills": ["villager"],
+  "fears": [],
+  "does": {
+    "herd": 0.3,
+    "lookout": 0,
+    "guardYoung": 0,
+    "hide": 0,
+    "shelter": 0,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0,
+    "ambushWater": 0,
+    "scavenge": 0,
+    "steal": 0,
+    "trail": 0,
+    "opportunist": 0,
+    "territory": 0
+  }
+}

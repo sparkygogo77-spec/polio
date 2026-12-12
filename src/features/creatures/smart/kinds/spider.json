@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "id": "spider",
+  "label": "spider",
+  "match": ["spider(?!_?crab)", "tarantula"],
+  "lives": "land",
+  "eats": "meat",
+  "might": 1.1,
+  "fearless": false,
+  "smell": [6, 2],
+  "ears": 0,
+  "nightEyes": 0.9,
+  "remembers": 25,
+  "minutesTo": {
+    "hungry": 4,
+    "thirsty": 12,
+    "tired": 7
+  },
+  "hungryAt": 0.45,
+  "bold": 0.6,
+  "hunts": "ambush",
+  "active": "night",
+  "nest": true,
+  "kills": ["wasp", "villager"],
+  "fears": ["trex", "godzilla"],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 0,
+    "hide": 0.6,
+    "shelter": 0,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0,
+    "ambushWater": 0,
+    "scavenge": 0,
+    "steal": 0,
+    "trail": 0,
+    "opportunist": 0.5,
+    "territory": 0.6
+  }
+}

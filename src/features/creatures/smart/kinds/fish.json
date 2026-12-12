@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "id": "fish",
+  "label": "fish",
+  "match": ["^cod$", "^salmon$", "^squid$", "^fish$"],
+  "lives": "water",
+  "eats": "none",
+  "might": 0.3,
+  "fearless": false,
+  "smell": [4, 1],
+  "ears": 1,
+  "nightEyes": 0.5,
+  "remembers": 6,
+  "minutesTo": {
+    "hungry": 999,
+    "thirsty": 999,
+    "tired": 999
+  },
+  "hungryAt": 0.5,
+  "bold": 0,
+  "hunts": "none",
+  "active": "any",
+  "nest": false,
+  "kills": [],
+  "fears": ["megalodon", "kraken", "croc", "crab"],
+  "does": {
+    "herd": 1,
+    "lookout": 0,
+    "guardYoung": 0,
+    "hide": 0,
+    "shelter": 0,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0,
+    "ambushWater": 0,
+    "scavenge": 0,
+    "steal": 0,
+    "trail": 0,
+    "opportunist": 0,
+    "territory": 0
+  }
+}

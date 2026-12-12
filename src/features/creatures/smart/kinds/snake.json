@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "id": "snake",
+  "label": "snake",
+  "match": ["titanoboa", "boa", "snake", "python"],
+  "lives": "shore",
+  "eats": "meat",
+  "might": 1.3,
+  "fearless": false,
+  "smell": [30, 5],
+  "ears": 0.5,
+  "nightEyes": 0.8,
+  "remembers": 60,
+  "minutesTo": {
+    "hungry": 8,
+    "thirsty": 10,
+    "tired": 5
+  },
+  "hungryAt": 0.4,
+  "bold": 0.6,
+  "hunts": "ambush",
+  "active": "any",
+  "nest": false,
+  "kills": ["croc", "grazer", "villager", "wolf"],
+  "fears": ["trex", "godzilla"],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 0,
+    "hide": 0.7,
+    "shelter": 0,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0,
+    "ambushWater": 0.7,
+    "scavenge": 0,
+    "steal": 0,
+    "trail": 0,
+    "opportunist": 0,
+    "territory": 0
+  }
+}

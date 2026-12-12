@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "id": "lizardman",
+  "label": "lizardman",
+  "match": ["lizard"],
+  "lives": "land",
+  "eats": "both",
+  "might": 1.2,
+  "fearless": false,
+  "smell": [14, 4],
+  "ears": 1,
+  "nightEyes": 0.5,
+  "remembers": 90,
+  "minutesTo": {
+    "hungry": 3.5,
+    "thirsty": 4,
+    "tired": 8
+  },
+  "hungryAt": 0.45,
+  "bold": 0.55,
+  "hunts": "pack",
+  "active": "any",
+  "nest": false,
+  "kills": ["villager", "grazer", "zombie", "wasp"],
+  "fears": ["trex", "theropod", "croc", "godzilla"],
+  "does": {
+    "herd": 0,
+    "lookout": 0.9,
+    "guardYoung": 0.7,
+    "hide": 0.9,
+    "shelter": 0.8,
+    "highGround": 0.6,
+    "drive": 1,
+    "pushThrough": 0,
+    "ambushWater": 0.5,
+    "scavenge": 0,
+    "steal": 0.6,
+    "trail": 0,
+    "opportunist": 0.8,
+    "territory": 0.7
+  }
+}

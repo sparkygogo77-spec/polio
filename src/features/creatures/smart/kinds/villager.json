@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "id": "villager",
+  "label": "villager",
+  "match": ["villager", "steve", "person"],
+  "lives": "land",
+  "eats": "plants",
+  "might": 0.5,
+  "fearless": false,
+  "smell": [4, 1],
+  "ears": 1,
+  "nightEyes": 0.2,
+  "remembers": 60,
+  "minutesTo": {
+    "hungry": 6,
+    "thirsty": 6,
+    "tired": 12
+  },
+  "hungryAt": 0.5,
+  "bold": 0.1,
+  "hunts": "none",
+  "active": "day",
+  "nest": true,
+  "kills": [],
+  "fears": ["zombie", "trex", "theropod", "wolf", "croc", "lizardman", "wasp", "godzilla", "grizzly", "bigcat", "spider", "snake"],
+  "does": {
+    "herd": 0.3,
+    "lookout": 0.2,
+    "guardYoung": 0.5,
+    "hide": 0.9,
+    "shelter": 1,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0,
+    "ambushWater": 0,
+    "scavenge": 0,
+    "steal": 0,
+    "trail": 0,
+    "opportunist": 0,
+    "territory": 0
+  }
+}

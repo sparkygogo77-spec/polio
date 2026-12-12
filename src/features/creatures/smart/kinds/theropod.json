@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "id": "theropod",
+  "label": "theropod",
+  "match": ["theropod", "raptor", "allosaur", "spinosaur", "carnotaur", "dilopho", "utah", "deinon"],
+  "lives": "land",
+  "eats": "meat",
+  "might": 1.3,
+  "fearless": false,
+  "smell": [18, 5],
+  "ears": 1.3,
+  "nightEyes": 0.5,
+  "remembers": 40,
+  "minutesTo": {
+    "hungry": 2.5,
+    "thirsty": 5,
+    "tired": 7
+  },
+  "hungryAt": 0.4,
+  "bold": 0.6,
+  "hunts": "pack",
+  "active": "any",
+  "nest": false,
+  "kills": ["lizardman", "wolf", "villager", "grazer"],
+  "fears": ["trex", "godzilla"],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 0.6,
+    "hide": 0.5,
+    "shelter": 0,
+    "highGround": 0.7,
+    "drive": 0.6,
+    "pushThrough": 0,
+    "ambushWater": 0,
+    "scavenge": 0.9,
+    "steal": 0.9,
+    "trail": 0.9,
+    "opportunist": 1,
+    "territory": 0
+  }
+}
