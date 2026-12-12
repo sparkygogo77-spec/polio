@@ -45,7 +45,7 @@ function useTyped(words: string): string {
 }
 
 /** The time now, each second while `on`. */
-function useSecond(on: boolean): number {
+export function useSecond(on: boolean): number {
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => { if (!on) return; setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [on]);
   return now;
@@ -61,7 +61,7 @@ function Mark({ state }: { state: string }) {
   );
 }
 
-function Tasks({ plan, folded }: { plan: LivePlan; folded: boolean }) {
+export function Tasks({ plan, folded }: { plan: LivePlan; folded: boolean }) {
   const [open, setOpen] = React.useState(false);
   const done = plan.items.filter((x) => x.status === "completed").length;
   if (folded && !open) return (
