@@ -16,7 +16,8 @@
  *   a chat an earlier run made); the Helper opens that chat first and sends into it. No link: fresh = a new chat, else
  *   whichever chat the window shows.
  *   Chats: agents/ext/nano/jobs/<id>.json {prompt, pictures?: [paths], fresh?, chatUrl?} → <id>.answer.json {ok, pictures, text}
- *   (agents/nano.mjs writes one and waits). One job at a time; the rest wait their turn.
+ *   (agents/nano.mjs prepares one). 🧳 GEMPACK: a chat's job is never sent from here: it waits for J's press (geminiGate.ts).
+ *   One job at a time; the rest wait their turn.
  *
  *   Background (J, 9 Dec: "i would want it to seamlessly run in the back within builder"): on by default. The window is
  *   minimised once Gemini is signed in and stays minimised while it works (started with Chromium's no-throttling switches,
@@ -30,12 +31,15 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import { homedir } from "node:os";
 import { join, normalize, sep } from "node:path";
 import { createServer } from "node:net";
+import { heldJobs, holdFile, recoverHeld } from "./geminiGate.ts";
 
 export const GEMINI_URL = "https://gemini.google.com/app";
 export const NANO_PROMPT_MAX = 30_000;
 export const NANO_PICS_MAX = 10;
 const PIC_MAX_BYTES = 15 << 20;
 const ANSWER_WAIT_MS = 5 * 60_000;
+/** With files to read (an audit of code), Gemini gets longer. */
+const FILES_WAIT_MS = 20 * 60_000;
 
 /* ---------- the page, as the driver needs it (Playwright's Page, or a test's) ---------- */
 export type NanoPage = import("playwright-core").Page;
@@ -44,6 +48,8 @@ export type NanoRun = {
   state: "waiting" | "working" | "done" | "failed"; step?: string; pictures: string[]; text?: string; error?: string; chatUrl?: string; ms?: number;
   /** 🤖 GEMINIMAKE: the chat this run was asked to go into (its link), when J or a chat picked one. */
   intoChat?: string;
+  /** 🧳 GEMPACK: a prepared prompt's name, and the text files that went with it. */
+  title?: string; filesIn?: string[];
 };
 
 export const nanoDir = (pleo: string) => join(pleo, "agents", "ext", "nano");
@@ -176,7 +182,7 @@ const EDITOR = "rich-textarea .ql-editor, .ql-editor[contenteditable=true], [rol
 const RESPONSE = "model-response, [data-test-id=model-response], .model-response";
 
 /** Runs one job on Gemini's page and returns the pictures it made as bytes, plus its words. */
-export async function driveOnce(page: NanoPage, job: { prompt: string; pictures: string[]; fresh: boolean; chatUrl?: string }, url: string, setStep: (s: string) => void): Promise<{ pictures: { mime: string; data: Buffer }[]; text: string; chatUrl: string }> {
+export async function driveOnce(page: NanoPage, job: { prompt: string; pictures: string[]; files?: string[]; fresh: boolean; chatUrl?: string }, url: string, setStep: (s: string) => void, waitMs = ANSWER_WAIT_MS): Promise<{ pictures: { mime: string; data: Buffer }[]; text: string; chatUrl: string }> {
   setStep("opening Gemini");
   const into = job.chatUrl ? chatLink(job.chatUrl, url) : null;
   if (job.chatUrl && !into) throw new Error("that chat link is not one of Gemini's chats");
@@ -189,6 +195,10 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
   if (job.pictures.length) {
     setStep(`adding ${job.pictures.length} picture${job.pictures.length > 1 ? "s" : ""}`);
     await attach(page, job.pictures);
+  }
+  if (job.files?.length) { // 🧳 GEMPACK: text files (notes, code) beside the words
+    setStep(`adding ${job.files.length} file${job.files.length > 1 ? "s" : ""}`);
+    await attach(page, job.files, "text");
   }
   setStep("typing the words");
   const box = page.locator(EDITOR).first();
@@ -208,7 +218,7 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
   await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel as string).length > (n as number), [RESPONSE, before] as const, { timeout: 60_000 }).catch(() => { throw new Error("Gemini did not start an answer"); });
   let quiet = 0, lastLen = -1;
   for (;;) {
-    if (Date.now() - t0 > ANSWER_WAIT_MS) throw new Error("Gemini took longer than five minutes");
+    if (Date.now() - t0 > waitMs) throw new Error(`Gemini took longer than ${Math.round(waitMs / 60_000)} minutes`);
     await page.waitForTimeout(1000);
     const s = await page.evaluate((sel) => {
       const all = document.querySelectorAll(sel); const last = all[all.length - 1] as HTMLElement | undefined;
@@ -224,7 +234,7 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
 
   setStep("saving the pictures");
   const last = page.locator(RESPONSE).last();
-  const text = (await last.innerText().catch(() => "")).trim().slice(0, 8000);
+  const text = (await last.innerText().catch(() => "")).trim().slice(0, 60_000);
   const imgs = last.locator("img");
   const pictures: { mime: string; data: Buffer }[] = [];
   for (let i = 0, n = await imgs.count(); i < n; i++) {
@@ -249,14 +259,14 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
 }
 
 /** Pictures in through Gemini's own upload input; a paste into the box if that input is gone. */
-async function attach(page: NanoPage, files: string[]): Promise<void> {
+async function attach(page: NanoPage, files: string[], kind: "image" | "text" = "image"): Promise<void> {
   const previews = async () => page.evaluate(() => document.querySelectorAll('uploader-file-preview, [data-test-id*="file-preview" i], .file-preview, .attachment-preview img, [class*="file-preview" i]').length).catch(() => 0);
   const had = await previews();
   const inputs = page.locator('input[type="file"]');
   let done = false;
   for (let i = 0, n = await inputs.count(); i < n && !done; i++) {
     const accept = (await inputs.nth(i).getAttribute("accept").catch(() => null)) ?? "";
-    if (accept && !/image|\*/.test(accept)) continue;
+    if (accept && !(kind === "image" ? /image|\*/ : /text|\.txt|\.md|(^|,)\s*\*/).test(accept)) continue;
     try { await inputs.nth(i).setInputFiles(files, { timeout: 5000 }); done = true; } catch { /* try the next input */ }
   }
   if (!done) { // open "Upload & tools" → "Upload files", catch the file chooser
@@ -270,9 +280,10 @@ async function attach(page: NanoPage, files: string[]): Promise<void> {
       if (fc) { await fc.setFiles(files); done = true; }
     }
   }
-  if (!done) throw new Error("Gemini's picture upload is not on the page");
+  if (!done) throw new Error("Gemini's upload is not on the page");
   const until = Date.now() + 45_000;
   while ((await previews()) < had + 1 && Date.now() < until) await page.waitForTimeout(400);
+  if (kind === "text" && (await previews()) < had + 1) throw new Error("Gemini did not take the files"); // never the words without what they are about
 }
 
 /* ---------- which chat (🤖 GEMINIMAKE) ---------- */
@@ -328,11 +339,13 @@ export function savePasted(pleo: string, id: string, pics: unknown): string[] {
 }
 
 /** Queues one job; resolves when it is done or failed. */
-export function queueNano(pleo: string, job: { prompt: string; pictures: string[]; fresh: boolean; from: string; id?: string; chatUrl?: string }, deps: NanoDeps = {}): { run: NanoRun; done: Promise<NanoRun> } {
+export function queueNano(pleo: string, job: { prompt: string; pictures: string[]; fresh: boolean; from: string; id?: string; chatUrl?: string; files?: string[]; title?: string }, deps: NanoDeps = {}): { run: NanoRun; done: Promise<NanoRun> } {
   const link = linkFor(pleo);
   const now = (deps.now ?? (() => new Date()))();
   const run: NanoRun = { id: job.id ?? newId(now), at: now.toISOString(), prompt: job.prompt.slice(0, NANO_PROMPT_MAX), picturesIn: job.pictures.map((p) => (normalize(p).toLowerCase().startsWith(normalize(pleo).toLowerCase() + sep) ? rel(pleo, p) : p)), fresh: job.chatUrl ? false : job.fresh, from: job.from, state: "waiting", pictures: [] };
   if (job.chatUrl) run.intoChat = job.chatUrl;
+  if (job.title) run.title = job.title.slice(0, 200);
+  if (job.files?.length) run.filesIn = job.files;
   link.queue.push(run);
   const done = new Promise<NanoRun>((resolve) => { (run as NanoRun & { _done?: (r: NanoRun) => void })._done = resolve; });
   void pump(pleo, deps);
@@ -351,7 +364,7 @@ async function pump(pleo: string, deps: NanoDeps): Promise<void> {
     const page = await nanoPage(pleo, deps);
     if (nanoBackground(pleo) && !link.hidden) await tuck(link, page);
     const abs = run.picturesIn.map((p) => checkPicture(pleo, p)).filter((p): p is string => !!p);
-    const got = await driveOnce(page, { prompt: run.prompt, pictures: abs, fresh: run.fresh, chatUrl: run.intoChat }, deps.url ?? GEMINI_URL, (s) => { run.step = s; });
+    const got = await driveOnce(page, { prompt: run.prompt, pictures: abs, files: run.filesIn, fresh: run.fresh, chatUrl: run.intoChat }, deps.url ?? GEMINI_URL, (s) => { run.step = s; }, run.filesIn?.length ? FILES_WAIT_MS : ANSWER_WAIT_MS);
     link.signedIn = true;
     const dir = join(nanoDir(pleo), "pics");
     mkdirSync(dir, { recursive: true });
@@ -379,6 +392,8 @@ export async function nanoState(pleo: string, deps: NanoDeps = {}, check = false
   const strip = (r: NanoRun) => { const { _done, ...x } = r as NanoRun & { _done?: unknown }; void _done; return x; };
   return {
     ok: true as const, open, signedIn: link.signedIn, background: nanoBackground(pleo), hidden: open && link.hidden, browser: !!(deps.openPage || browserExe(deps.env ?? process.env)),
+    /* 🧳 GEMPACK: what chats prepared and J has not answered yet. Sent only by his press. */
+    held: heldJobs(pleo),
     now: link.current ? strip(link.current) : null, waiting: link.queue.map(strip), runs: readRuns(pleo), said: link.said,
     /* 🤖 GEMINIMAKE: this Helper sends into a chat J picks (a Builder seeing no `chats` says to update the Helper), and the chat the window shows now. */
     chats: true as const, chatNow: open ? chatLink(link.page!.url(), deps.url ?? GEMINI_URL) : null,
@@ -403,27 +418,14 @@ export async function nanoWindow(pleo: string, b: { hide?: unknown; background?:
 }
 
 /* ---------- chats: jobs as files ---------- */
-export function watchNanoJobs(pleo: string, deps: NanoDeps = {}, everyMs = 3000): () => void {
+/** 🧳 GEMPACK: a job file a chat drops is put on J's waiting list; nothing is sent from here. */
+export function watchNanoJobs(pleo: string, everyMs = 3000): () => void {
   const dir = join(nanoDir(pleo), "jobs");
-  const taken = new Set<string>();
+  recoverHeld(pleo);
   const tick = () => {
     let names: string[] = [];
     try { names = readdirSync(dir); } catch { return; }
-    for (const n of names) {
-      const m = /^([a-z0-9-]{1,60})\.json$/i.exec(n);
-      if (!m || n.endsWith(".answer.json") || taken.has(m[1]!) || existsSync(join(dir, `${m[1]}.answer.json`))) continue;
-      taken.add(m[1]!);
-      let j: { prompt?: unknown; pictures?: unknown; fresh?: unknown; from?: unknown; chatUrl?: unknown } = {};
-      try { j = JSON.parse(readFileSync(join(dir, n), "utf8")); } catch { writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: false, error: "the job file is not JSON" })); continue; }
-      const prompt = typeof j.prompt === "string" ? j.prompt.trim() : "";
-      const pics = Array.isArray(j.pictures) ? j.pictures.map((p) => checkPicture(pleo, String(p))) : [];
-      if (!prompt) { writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: false, error: "no prompt" })); continue; }
-      if (pics.some((p) => !p)) { writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: false, error: "a picture path is missing, too big or not a picture" })); continue; }
-      const into = j.chatUrl === undefined || j.chatUrl === "" ? undefined : chatLink(j.chatUrl, deps.url ?? GEMINI_URL);
-      if (into === null) { writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: false, error: "chatUrl is not one of Gemini's chats" })); continue; }
-      const { done } = queueNano(pleo, { prompt, pictures: pics as string[], fresh: j.fresh !== false, from: typeof j.from === "string" ? j.from.slice(0, 40) : "a chat", chatUrl: into }, deps);
-      void done.then((r) => writeAtomic(join(dir, `${m[1]}.answer.json`), JSON.stringify({ ok: r.state === "done", id: r.id, pictures: r.pictures.map((p) => join(pleo, p)), text: r.text ?? "", chatUrl: r.chatUrl ?? "", error: r.error, ms: r.ms }, null, 2)));
-    }
+    for (const n of names) if (/^[a-z0-9-]{1,60}\.json$/i.test(n) && !existsSync(join(dir, n.replace(/\.json$/i, ".answer.json")))) holdFile(pleo, "nano", join(dir, n)); // half-written: next tick
   };
   const t = setInterval(tick, everyMs);
   t.unref?.();

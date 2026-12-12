@@ -78,7 +78,7 @@ import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
 import { heavyLockFor, readRenders, renderDirFor, renderPictureAt } from "./renders.ts";
 import { readStudio, studioPictureAt, TermHub } from "./studio.ts";
 import { logsDirFor, readTimeline } from "./timeline.ts";
-import { doorDeps, handleExt, pleoFor, type ExtCtx, type Spawner } from "./ext.ts";
+import { handleExt, pleoFor, type ExtCtx, type Spawner } from "./ext.ts";
 import { watchJobs } from "./gemini.ts";
 import { watchNanoJobs } from "./nanolink.ts";
 import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
@@ -768,9 +768,9 @@ export async function startHelperServer(opts: {
   });
   port = (server.address() as { port: number }).port;
   /* 🔌 GEMINIDOOR: chats hand a door model a job as a file; the Helper answers it (gemini.ts). */
-  const stopJobs = opts.lanes ? watchJobs(pleoFor(opts.lanes.file), doorDeps({ door: opts.ext?.door, env: opts.ext?.env }), opts.ext?.jobsEveryMs) : null;
-  /* 🍌 NANOLINK: chats hand Nano Banana a job (words and pictures) as a file; the Helper runs it on J's Gemini (nanolink.ts). */
-  const stopNano = opts.lanes ? watchNanoJobs(pleoFor(opts.lanes.file), opts.ext?.nano) : null;
+  const stopJobs = opts.lanes ? watchJobs(pleoFor(opts.lanes.file), opts.ext?.jobsEveryMs) : null;
+  /* 🍌 NANOLINK: chats hand Nano Banana a job (words and pictures) as a file; it waits for J's press (geminiGate.ts). */
+  const stopNano = opts.lanes ? watchNanoJobs(pleoFor(opts.lanes.file)) : null;
   return {
     server, port,
     close: () => new Promise<void>((resolve) => {

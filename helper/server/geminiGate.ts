@@ -1,0 +1,195 @@
+/**
+ * 🧳 GEMPACK (J, 11 Dec: "DO NOT prompt gemini until we have setup a proper permissory state for this through the builder
+ * or helper, thats how i want to answer questions"): the gate. Nothing a chat writes reaches Gemini by itself. Every
+ * prompt a chat prepares waits as a file under agents/ext/nano/waiting/ and is sent only when J presses Send in the
+ * Builder (🍌 Nano Banana → Waiting for your yes), where he reads the words, the pictures and the files first.
+ *
+ *   Both roads to Gemini come through here: his Brave window (nanolink.ts, road "nano") and the API models he turned on
+ *   in ＋ Models (gemini.ts, road = that agent). A job file dropped the old way (…/jobs/<id>.json) is moved here, not run.
+ *   What he saw is what goes: the press carries `rev`, a mark of the words and every attachment; a job changed since is refused.
+ *   Files: <road>--<id>.json {prompt, title?, note?, from?, at?, pictures?, files?, parts?: [{name, files}], fresh?, chatUrl?}
+ *   `parts`: one press, one new Gemini chat per part (the code audit: the same words, each with its own piece of the code).
+ *   Pressed → waiting/sent/, Not now → waiting/no/ (kept, never deleted). Answer: agents/ext/<road>/jobs/<id>.answer.json,
+ *   as before. A part that fails comes back to waiting, with the reason, and only the failed parts.
+ */
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, isAbsolute, join, normalize, sep } from "node:path";
+import { hasKey } from "./ext.ts";
+import { doorAgent, runJob, type DoorDeps } from "./gemini.ts";
+import { chatLink, checkPicture, GEMINI_URL, NANO_PROMPT_MAX, queueNano, type NanoDeps, type NanoRun } from "./nanolink.ts";
+
+const FILE_MAX = 8 << 20;
+const NAME = /^([a-z0-9-]{1,40})--([\w.-]{1,80})\.json$/i;
+const dirOf = (pleo: string) => join(pleo, "agents", "ext", "nano", "waiting");
+const writeAtomic = (file: string, text: string) => { const tmp = `${file}.${process.pid}.tmp`; writeFileSync(tmp, text); renameSync(tmp, file); };
+const words = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+type Raw = Record<string, unknown>;
+type Part = { name: string; files: string[] };
+/** One thing that would leave the PC with the words. */
+export type HeldFile = { name: string; kind: "picture" | "text"; bytes: number };
+export type Held = {
+  id: string; road: string; to: string; title: string; note: string; from: string; at: string; prompt: string; rev: string;
+  attached: HeldFile[]; parts: { name: string; attached: HeldFile[] }[]; fresh: boolean; chatUrl?: string;
+  /** Why it did not go last time. */
+  lastError?: string;
+  /** Why it cannot go now (a missing file, a key in it): Send is off. */
+  stop?: string;
+};
+
+/** A text file a prompt may carry: ours (inside the Pleo folder), plain text, not huge. */
+export function checkText(pleo: string, p: string): string | null {
+  const abs = normalize(isAbsolute(p) ? p : join(pleo, p));
+  if (!abs.toLowerCase().startsWith((normalize(pleo) + sep).toLowerCase()) || !/\.(txt|md|csv)$/i.test(abs)) return null;
+  try { const s = statSync(abs); return s.isFile() && s.size <= FILE_MAX ? abs : null; } catch { return null; }
+}
+
+const partsOf = (raw: Raw): Part[] => (Array.isArray(raw.parts) ? (raw.parts as Raw[]).map((p, i) => ({ name: words(p?.name, 80) || `part ${i + 1}`, files: strings(p?.files) })) : []);
+
+/* Reading every attachment on each 2 s poll would be slow: a file's look (key or not) is kept until it changes. */
+const looked = new Map<string, boolean>();
+function keyIn(abs: string, stamp: string): boolean {
+  const k = `${abs}|${stamp}`;
+  let hit = looked.get(k);
+  if (hit === undefined) { hit = hasKey(readFileSync(abs, "utf8")); if (looked.size > 400) looked.clear(); looked.set(k, hit); }
+  return hit;
+}
+
+function load(pleo: string, name: string): { held: Held; raw: Raw; pictures: string[]; files: string[]; parts: Part[] } | null {
+  const m = NAME.exec(name);
+  if (!m) return null;
+  let text: string, raw: Raw;
+  try { text = readFileSync(join(dirOf(pleo), name), "utf8"); raw = JSON.parse(text.replace(/^﻿/, "")) as Raw; } catch { return null; }
+  if (!raw || typeof raw !== "object") return null;
+  const road = m[1]!, agent = road === "nano" ? null : doorAgent(pleo, road);
+  const mark = createHash("sha1").update(text);
+  let stop = "";
+  const look = (list: string[], check: (pleo: string, p: string) => string | null, kind: HeldFile["kind"]) => {
+    const abs: string[] = [], shown: HeldFile[] = [];
+    for (const p of list) {
+      const a = check(pleo, p);
+      if (!a) { stop ||= `${basename(p)} is missing, too big or not a ${kind === "text" ? "text file of ours" : "picture"}`; continue; }
+      const s = statSync(a), stamp = `${s.size}:${s.mtimeMs}`;
+      mark.update(`${a}|${stamp}`);
+      if (kind === "text" && keyIn(a, stamp)) stop ||= `${basename(a)} has something that looks like a key in it`;
+      abs.push(a); shown.push({ name: basename(a), kind, bytes: s.size });
+    }
+    return { abs, shown };
+  };
+  const pics = look(strings(raw.pictures), checkPicture, "picture"), files = look(strings(raw.files), checkText, "text");
+  const parts = partsOf(raw).map((p) => ({ name: p.name, ...look(p.files, checkText, "text") }));
+  const prompt = words(raw.prompt, NANO_PROMPT_MAX);
+  if (!prompt) stop ||= "it has no words";
+  if (hasKey(prompt)) stop ||= "that looks like a key: keys never go to Gemini";
+  if (road !== "nano" && !agent) stop ||= "that model is not turned on in ＋ Models";
+  if (road !== "nano" && (pics.abs.length || files.abs.length || parts.length)) stop ||= "a model from ＋ Models takes words only";
+  const chatUrl = words(raw.chatUrl, 400);
+  const title = words(raw.title, 120);
+  return {
+    raw, pictures: pics.abs, files: files.abs, parts: parts.map((p) => ({ name: p.name, files: p.abs })),
+    held: {
+      id: name.replace(/\.json$/i, ""), road, to: agent ? agent.name : "Gemini, in your Brave", title: title || (prompt.length > 70 ? `${prompt.slice(0, 69)}…` : prompt), note: words(raw.note, 600), from: words(raw.from, 40) || "a chat", at: words(raw.at, 40), prompt, rev: mark.digest("hex").slice(0, 16),
+      attached: [...pics.shown, ...files.shown], parts: parts.map((p) => ({ name: p.name, attached: p.shown })), fresh: raw.fresh !== false && !chatUrl,
+      ...(chatUrl ? { chatUrl } : {}), ...(words(raw.lastError, 300) ? { lastError: words(raw.lastError, 300) } : {}), ...(stop ? { stop } : {}),
+    },
+  };
+}
+
+const namesIn = (dir: string) => { try { return readdirSync(dir).filter((n) => NAME.test(n)).sort(); } catch { return []; } };
+/** Every prompt waiting for J, oldest first. */
+export const heldJobs = (pleo: string): Held[] => namesIn(dirOf(pleo)).map((n) => load(pleo, n)?.held).filter((h): h is Held => !!h).sort((a, b) => a.at.localeCompare(b.at));
+export const heldCount = (pleo: string) => namesIn(dirOf(pleo)).length;
+
+/** A chat's job: it waits, whatever it says. */
+export function hold(pleo: string, road: string, id: string, raw: Raw): void {
+  mkdirSync(dirOf(pleo), { recursive: true });
+  writeAtomic(join(dirOf(pleo), `${road}--${id}.json`), JSON.stringify({ ...raw, at: words(raw.at, 40) || new Date().toISOString() }, null, 2) + "\n");
+}
+/** A job file dropped the old way is moved to the waiting list. True once it is out of the jobs folder. */
+export function holdFile(pleo: string, road: string, file: string): boolean {
+  const id = basename(file).replace(/\.json$/i, "");
+  try { hold(pleo, road, id, JSON.parse(readFileSync(file, "utf8").replace(/^﻿/, "")) as Raw); rmSync(file); return true; } catch { return false; }
+}
+
+const answerFile = (pleo: string, road: string, id: string) => join(pleo, "agents", "ext", road, "jobs", `${id}.answer.json`);
+function answer(pleo: string, road: string, id: string, body: Raw) {
+  mkdirSync(join(pleo, "agents", "ext", road, "jobs"), { recursive: true });
+  writeAtomic(answerFile(pleo, road, id), JSON.stringify(body, null, 2) + "\n");
+}
+const move = (pleo: string, name: string, to: "sent" | "no") => { const d = join(dirOf(pleo), to); mkdirSync(d, { recursive: true }); renameSync(join(dirOf(pleo), name), join(d, name)); };
+
+export type Done = { ok: true; says: string } | { ok: false; status: number; error: string };
+const no = (status: number, error: string): Done => ({ ok: false, status, error });
+const GONE = "that prompt is no longer waiting (sent or put away already)";
+
+/** J's press. The only place a chat's prompt is handed to Gemini. */
+export function sendHeld(pleo: string, b: Raw, nano: NanoDeps, door: DoorDeps): Done {
+  const name = `${String(b.id ?? "")}.json`, j = load(pleo, name), m = NAME.exec(name);
+  if (!j || !m) return no(404, GONE);
+  if (b.rev !== j.held.rev) return no(409, "it changed since you opened it: read it again, then press Send");
+  if (j.held.stop) return no(400, j.held.stop);
+  const prompt = b.prompt === undefined ? j.held.prompt : words(b.prompt, NANO_PROMPT_MAX);
+  if (!prompt) return no(400, "it has no words");
+  if (hasKey(prompt)) return no(400, "that looks like a key: keys never go to Gemini");
+  const into = j.held.chatUrl ? chatLink(j.held.chatUrl, nano.url ?? GEMINI_URL) : undefined;
+  if (into === null) return no(400, "its chat link is not one of Gemini's chats");
+  const road = m[1]!, id = m[2]!;
+  try { move(pleo, name, "sent"); } catch { return no(404, GONE); } // a second press finds nothing
+  const raw: Raw = { ...j.raw, prompt };
+  if (road !== "nano") {
+    void runJob(pleo, road, prompt, j.held.from, door, { keepChat: j.raw.fresh !== true }).then((r) => {
+      if (r.ok) answer(pleo, road, id, { ok: true, at: new Date().toISOString(), agent: road, model: r.model, text: r.text, pictures: r.saved ?? [], tokensIn: r.tokensIn, tokensOut: r.tokensOut, ms: r.ms });
+      else hold(pleo, road, id, { ...raw, lastError: r.error });
+    }).catch((e) => hold(pleo, road, id, { ...raw, lastError: String((e as Error).message ?? e) }));
+    return { ok: true, says: `Sent to ${j.held.to}.` };
+  }
+  const units = j.parts.length ? j.parts : [{ name: "", files: [] as string[] }];
+  const done = units.map((u) => queueNano(pleo, { prompt, pictures: j.pictures, files: [...j.files, ...u.files], fresh: j.parts.length ? true : j.held.fresh, from: j.held.from, title: [j.held.title, u.name].filter(Boolean).join(" · "), chatUrl: into }, nano).done);
+  void Promise.all(done).then((runs) => finish(pleo, id, raw, j.parts.length ? units : null, runs)).catch(() => undefined);
+  return { ok: true, says: units.length > 1 ? `Sending: ${units.length} Gemini chats, one after the other.` : "Sent to Gemini." };
+}
+
+type Answered = { name: string; ok: boolean; pictures: string[]; text: string; chatUrl: string; ms?: number; error?: string };
+function finish(pleo: string, id: string, raw: Raw, parts: Part[] | null, runs: NanoRun[]) {
+  const got: Answered[] = runs.map((r, i) => ({ name: parts?.[i]?.name ?? "", ok: r.state === "done", pictures: r.pictures.map((p) => join(pleo, p)), text: r.text ?? "", chatUrl: r.chatUrl ?? "", ms: r.ms, error: r.error }));
+  const failed = got.filter((g) => !g.ok);
+  if (parts) { // parts answered on an earlier press stay in the answer
+    let before: Answered[] = [];
+    try { before = (JSON.parse(readFileSync(answerFile(pleo, "nano", id), "utf8")) as { parts?: Answered[] }).parts ?? []; } catch { /* the first press */ }
+    const all = [...before.filter((x) => x.ok && !got.some((g) => g.ok && g.name === x.name)), ...got.filter((g) => g.ok)];
+    if (all.length) answer(pleo, "nano", id, { ok: !failed.length, pictures: all.flatMap((x) => x.pictures), text: all.map((x) => `## ${x.name}\n\n${x.text}`).join("\n\n"), parts: all, ...(failed.length ? { error: `${failed.length} part(s) wait for another press` } : {}) });
+  } else if (!failed.length) { const { name: _n, ...one } = got[0]!; void _n; answer(pleo, "nano", id, { ...one, id: runs[0]!.id }); }
+  if (failed.length) hold(pleo, "nano", id, { ...raw, ...(parts ? { parts: (Array.isArray(raw.parts) ? (raw.parts as Raw[]) : []).filter((_, i) => !got[i]?.ok) } : {}), lastError: failed[0]!.error ?? "it did not go" });
+}
+
+/** Not now: put away (kept in waiting/no/), and the chat that asked is told. */
+export function dropHeld(pleo: string, b: Raw): Done {
+  const name = `${String(b.id ?? "")}.json`, m = NAME.exec(name);
+  if (!m) return no(404, GONE);
+  try { move(pleo, name, "no"); } catch { return no(404, GONE); }
+  answer(pleo, m[1]!, m[2]!, { ok: false, error: "J pressed Not now: it was not sent" });
+  return { ok: true, says: "Put away. Nothing was sent." };
+}
+
+/** One attached file of a waiting prompt: only what a waiting prompt names can be read. n counts pictures, files, then each part's files. */
+export function heldFile(pleo: string, id: string, n: number): { abs: string; kind: HeldFile["kind"] } | null {
+  const j = load(pleo, `${id}.json`);
+  if (!j) return null;
+  const all = [...j.pictures.map((abs) => ({ abs, kind: "picture" as const })), ...[...j.files, ...j.parts.flatMap((p) => p.files)].map((abs) => ({ abs, kind: "text" as const }))];
+  return all[n] ?? null;
+}
+
+/** A Helper that stopped in the middle of a send: the prompt waits again, saying so. Run once when the Helper starts. */
+export function recoverHeld(pleo: string): void {
+  const sent = join(dirOf(pleo), "sent");
+  for (const n of namesIn(sent)) {
+    const m = NAME.exec(n)!;
+    if (existsSync(join(dirOf(pleo), n))) continue;
+    let done = false;
+    try { done = existsSync(answerFile(pleo, m[1]!, m[2]!)); } catch { /* not answered */ }
+    if (done) continue;
+    try { hold(pleo, m[1]!, m[2]!, { ...(JSON.parse(readFileSync(join(sent, n), "utf8")) as Raw), lastError: "the Helper stopped while this was going: look in Gemini before you send it again" }); rmSync(join(sent, n)); } catch { /* left in sent/ */ }
+  }
+}
