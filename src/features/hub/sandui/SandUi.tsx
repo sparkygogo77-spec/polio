@@ -23,6 +23,7 @@ import { X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import { Glow } from "@/features/models/select/glow";
 import { onTheAnvil } from "@/features/models/anvil/AnvilUi";
+import { openPartMenu } from "@/features/models/anvil/ForgeUi";
 import { openAnvil } from "@/features/models/anvil/store";
 import { sizeWords } from "@/features/models/select/things";
 import { useSandbox } from "@/features/creatures/sandbox";
@@ -109,6 +110,8 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
       const r = el.getBoundingClientRect();
       /* 🔨 ANVIL (J: "i walk up to it and right click to access models"): the anvil has its own list. */
       if (st && onTheAnvil(st, e.clientX, e.clientY)) { openAnvil({ x: e.clientX - r.left + 4, y: e.clientY - r.top + 4 }); return; }
+      /* 🔨 ANVILFORGE: on the lifted gun or a part of it: that part's settings (Shift: this menu) */
+      if (st && openPartMenu(st, e, r.left, r.top)) return;
       const found = st ? findAt(st, model, e.clientX, e.clientY) : null;
       setPicking(false);
       setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, cx: e.clientX, cy: e.clientY, found, at: 0, sub: "" });

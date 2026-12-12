@@ -19,6 +19,8 @@ import { bodies, boxOfObj, objectRungs, outline, type Rung } from "../select/Sel
 import { sameFile } from "../spawn";
 import { baseName, itemKind, onAnvil, type ItemRef } from "./items";
 import { openAnvil, useAnvil } from "./store";
+import { ForgeStrip, PartMenu } from "./ForgeUi";
+import { useTune } from "./tune";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)";
 const FONT = "500 12px Inter, system-ui, sans-serif";
@@ -37,6 +39,9 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
   const up = a?.state === "up", now = a?.now ?? null;
   const [part, setPart] = React.useState<{ rungs: Rung[]; at: number } | null>(null);
   const [foot, setFoot] = React.useState(80);
+  /* 🔨 ANVILFORGE: the part under the pointer (it stays while the pointer goes to the strip) */
+  const [over, setOver] = React.useState<string | null>(null);
+  React.useEffect(() => { setOver(null); }, [now?.id, now?.url]);
   const glow = React.useRef<Glow | null>(null);
   const keep = React.useRef({ marks, marking });
   keep.current = { marks, marking };
@@ -79,7 +84,14 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
       st.controls.enabled = !alone();
       if (alone()) canvas.style.cursor = "grabbing";
     };
+    let raf = 0;
+    const look = (e: PointerEvent) => {
+      if (e.target !== canvas || e.buttons || raf) return;
+      const { clientX, clientY } = e;
+      raf = requestAnimationFrame(() => { raf = 0; const f = st.anvil?.forge; if (st.disposed || !f?.parts.length || f.busy) return; const h = st.anvil!.hit(st.rayAt(clientX, clientY)), p = h?.item ? f.partAt(h.mesh) : null; if (p) setOver(p.group); canvas.style.cursor = p ? "pointer" : "grab"; });
+    };
     const move = (e: PointerEvent) => {
+      look(e);
       if (!drag || !(e.buttons & 1)) return;
       if (alone()) st.anvil?.spin(e.clientX - drag.x, e.clientY - drag.y);
       drag.x = e.clientX; drag.y = e.clientY;
@@ -89,6 +101,9 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
       st.controls.enabled = true; canvas.style.cursor = "grab";
       if (!d || e.button !== 0 || Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 4 || keep.current.marking) return;
       const h = st.anvil?.hit(st.rayAt(e.clientX, e.clientY));
+      /* 🔨 ANVILFORGE: a press on a part goes to its own option ("take me to the option it is"), when it has another */
+      const p = h?.item ? st.anvil!.forge.partAt(h.mesh) : null;
+      if (p) { setOver(p.group); const go = [...el.querySelectorAll<HTMLElement>("[data-forge-info]")].find((x) => x.dataset.forgeInfo === p.group)?.querySelector<HTMLElement>("[data-forge-option]"); if (go) { go.click(); return; } }
       const body = h?.item ? bodies(st, model).find((b) => b.root === st.anvil?.now?.root) : null;
       const rungs = body && h ? objectRungs(h.mesh, { ...body, name: st.anvil!.now!.name.replace(/[_-]+/g, " ") }) : [];
       setPart(rungs.length ? { rungs, at: 0 } : null);
@@ -101,7 +116,7 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
-      if (useAnvil.getState().menu || keep.current.marking) return;
+      if (useAnvil.getState().menu || useTune.getState().menu || keep.current.marking) return;
       if (e.code !== "Escape" && !(WALK.has(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey)) return;
       e.preventDefault(); e.stopImmediatePropagation();
       st.anvil?.leave();
@@ -112,6 +127,7 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     el.addEventListener("wheel", wheel, { capture: true, passive: false });
     window.addEventListener("keydown", key, true);
     return () => {
+      cancelAnimationFrame(raf);
       el.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", lift, true);
@@ -169,7 +185,9 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
       {up && now && !marking ? (
         <div style={{ position: "absolute", left: 60, right: right + 8, bottom: foot, display: "flex", justifyContent: "center" }}>
           <div data-anvil-bar="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} title="Drag turns it · wheel comes nearer · click a part · Esc or W A S D puts it down"
-            className="flex flex-wrap items-center justify-center gap-1.5 rounded-lg px-2 py-1" style={{ pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT, maxWidth: "100%" }}>
+            className="flex flex-col items-center gap-1 rounded-lg px-2 py-1" style={{ pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT, maxWidth: "100%" }}>
+            <ForgeStrip stage={stage} wrap={wrap} hover={over} onHover={setOver} marking={marking} />
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
             <b className="truncate" data-anvil-name="" style={{ maxWidth: 180 }}>{now.name}</b>
             {r ? <>
               <span data-anvil-part={r.what} style={{ color: "#7fe8ff" }}>{r.what.replace(/ of the .*/, "").replace(/^the /, "")}</span>
@@ -178,10 +196,13 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
             </> : null}
             <button type="button" data-anvil-items="" style={btn} onClick={() => openAnvil({ x: (box?.width ?? 400) / 2 - 130, y: 60 })}>Items</button>
             <button type="button" data-anvil-hold="" style={btn} title="1st person: in your hand" onClick={() => stage()?.holdItem()}>Hold it</button>
+            {itemKind(now.name, now.url) === "gun" ? <button type="button" data-anvil-aim="" style={{ ...btn, background: "rgba(127,232,255,.28)" }} title="In your hand with the sights up · left click fires · right click lowers them" onClick={() => stage()?.holdItem(true)}>Aim</button> : null}
             <button type="button" data-anvil-down="" style={btn} onClick={() => a?.leave()}>Put it down</button>
+            </div>
           </div>
         </div>
       ) : null}
+      <PartMenu stage={stage} wrap={wrap} right={right} />
       {menu ? <>
         <div style={{ position: "absolute", inset: 0, pointerEvents: "auto" }} onPointerDown={(e) => { e.stopPropagation(); openAnvil(null); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openAnvil(null); }} />
         <div role="menu" aria-label="Items for the anvil" data-anvil-menu="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}

@@ -20,6 +20,8 @@ import { baseName, gameScale, itemKind, layAxes, nextName, onAnvil, type ItemRef
 import { makeAnvil } from "../anvil/pixels";
 import { PersonBody } from "@/features/creatures/companion/body";
 import { bumpAnvil } from "../anvil/store";
+import { faceTurn } from "@/features/play/ports";
+import { Forge } from "./forge";
 
 type OnIt = ItemRef & { pivot: THREE.Group; root: THREE.Object3D; dims: THREE.Vector3; scale: number; mixer: THREE.AnimationMixer | null };
 const GRAVITY = 18, LIFT = 0.34, REACH = 4.5, LEAVE = 3;
@@ -42,12 +44,15 @@ export class Anvil {
   private loads = new Map<string, Promise<THREE.Object3D & { animations?: THREE.AnimationClip[] }>>();
   private wanted = "";
   private filled = false;
+  /** 🔨 ANVILFORGE: the smith beside it: he brings what is new, and keeps what comes off it. */
+  readonly forge: Forge;
   constructor(private st: ModelStage) {
     this.group.name = "anvil_spot";
     this.holder.name = "anvil_item";
     this.group.add(this.block);
     st.scene.add(this.group, this.holder);
     st.sun.dress(this.block);
+    this.forge = new Forge(st, this);
   }
   get top() { const p = this.group.position; return new THREE.Vector3(p.x, p.y + 1, p.z); }
   has(o: THREE.Object3D | null) { return !!o && this.now?.root === o; }
@@ -109,7 +114,9 @@ export class Anvil {
   /** The turn it starts with when lifted: upright, its broad side to the eye. */
   private faceUp() {
     const d = this.now!.dims, c = this.st.camera.position, yaw = Math.atan2(c.x - this.group.position.x, c.z - this.group.position.z);
-    this.turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw + (d.x < d.z ? Math.PI / 2 : 0));
+    /* 🔨 ANVILFORGE (J: "lantern is backwards its real in game orientation"): a lantern's port looks at you */
+    const lantern = itemKind(this.now!.name, this.now!.url) === "lantern";
+    this.turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw + (lantern ? faceTurn(this.now!.url) : d.x < d.z ? Math.PI / 2 : 0));
   }
 
   /** 🧱 SANDROUNDS: an option of a round that is already loaded goes on (`stand.ts` keeps its clips); the anvil emptied of it. */
@@ -291,9 +298,10 @@ export function heldFor(ref: { name: string; url: string }): HeldItem {
   return made;
 }
 /** 1st person on an item: you stand at the anvil with it in your hand. False when there is no item to hold. */
-export function holdItem(this: ModelStage): boolean {
+export function holdItem(this: ModelStage, aim = false): boolean {
   const a = this.anvil, n = a?.now;
   if (!a || !n || (n.id !== "main" && this.followId !== "main")) return false;
+  a.forge.finish(false); a.forge.setApart(false);
   const item = heldFor(n);
   if (item.kind === "lantern") setCharge({ view: "fp", model: item.id }); else setCharge({ view: "fp" });
   a.leave(false);
@@ -306,6 +314,8 @@ export function holdItem(this: ModelStage): boolean {
   this.controls.target.set(p.x, p.y + 1, p.z);
   this.holding = item;
   this.fly("walk");
+  /* 🔨 ANVILFORGE (J: "i need to be able to aim the gun firstly"): the sights come up at once; a right press takes over */
+  if (aim && item.kind === "gun") this.flyer?.kit?.gun.lockAim();
   return true;
 }
 /** Each frame: the anvil steps, hides what is in your hand, and stands in your way. */
@@ -318,8 +328,10 @@ export function stepAnvil(this: ModelStage, dt: number) {
   const held = this.holding;
   const show = !(held && a.now && heldFor(a.now).id === held.id);
   if (a.holder.visible !== show) { a.holder.visible = show; this.dirty = true; }
+  a.forge.step(this.paused ? 0 : Math.min(dt, 0.1));
   if (f?.on && f.mode === "walk") {
     const P = f.player, p = a.group.position, dx = P.x - p.x, dz = P.z - p.z, R = 0.62;
+    for (const o of a.forge.solids()) { const ox = P.x - o.x, oz = P.z - o.z; if (P.y - EYE < o.y + 0.95 && Math.abs(ox) < 0.8 && Math.abs(oz) < 0.8) { if (Math.abs(ox) > Math.abs(oz)) P.x = o.x + Math.sign(ox || 1) * 0.8; else P.z = o.z + Math.sign(oz || 1) * 0.8; } }
     if (P.y - EYE < p.y + 0.95 && Math.abs(dx) < R && Math.abs(dz) < R) { if (Math.abs(dx) > Math.abs(dz)) P.x = p.x + Math.sign(dx || 1) * R; else P.z = p.z + Math.sign(dz || 1) * R; }
   }
 }
@@ -352,5 +364,5 @@ export function anvilState(this: ModelStage) {
   if (!a) return null;
   const r = (v: THREE.Vector3) => v.toArray().map((x) => Math.round(x * 1000) / 1000);
   const b = a.now ? new THREE.Box3().setFromObject(a.holder, true).getSize(new THREE.Vector3()) : null;
-  return { at: r(a.group.position), item: a.now?.name ?? null, id: a.now?.id ?? null, state: a.state, y: Math.round((a.holder.position.y - a.group.position.y) * 1000) / 1000, box: b ? r(b) : null, turn: a.holder.quaternion.toArray().map((x) => Math.round(x * 1000) / 1000), shown: a.holder.visible, shelf: a.shelf.map((x) => x.id), holding: this.holding?.id ?? null, distance: Math.round(this.camera.position.distanceTo(this.controls.target) * 1000) / 1000, person: (this.world?.person.userData.name as string | undefined) ?? null };
+  return { at: r(a.group.position), item: a.now?.name ?? null, id: a.now?.id ?? null, state: a.state, y: Math.round((a.holder.position.y - a.group.position.y) * 1000) / 1000, box: b ? r(b) : null, turn: a.holder.quaternion.toArray().map((x) => Math.round(x * 1000) / 1000), shown: a.holder.visible, shelf: a.shelf.map((x) => x.id), holding: this.holding?.id ?? null, distance: Math.round(this.camera.position.distanceTo(this.controls.target) * 1000) / 1000, person: (this.world?.person.userData.name as string | undefined) ?? null, forge: a.forge.state() };
 }

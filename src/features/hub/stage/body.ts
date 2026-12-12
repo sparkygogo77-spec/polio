@@ -28,7 +28,20 @@ export type Body = {
   clip: string; shot: Shot; scene: THREE.Scene; root: THREE.Object3D; mixer: THREE.AnimationMixer; cam: THREE.PerspectiveCamera; seconds: number;
   grid: THREE.GridHelper; step: number; floor: number; midY: number; front: [number, number]; radius: number; head: THREE.Object3D | null;
   turn: { az: number; el: number }; seen: boolean; frames: number; rel: number[]; centre: number[]; dist: number; hollow: THREE.LineSegments | null; boxKey: string;
+  /** 🔨 ANVILFORGE: where a thing that goes nowhere stands (a gun firing on the spot); null when the clip takes it somewhere. */
+  still: [number, number] | null;
 };
+/** What flies off or flashes is not the body: the view never follows it. */
+const LOOSE = /flash|casing|shell|bullet|beam|glow|swirl|smoke|spark/i;
+function solidBox(root: THREE.Object3D): THREE.Box3 {
+  const off: THREE.Object3D[] = [];
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.visible && LOOSE.test(o.name + (o.parent?.name ?? ""))) { o.visible = false; off.push(o); } });
+  const b = bodyBox(root);
+  for (const o of off) o.visible = true;
+  return b.isEmpty() ? bodyBox(root) : b;
+}
+/** How much of a kick on the spot the view takes: a little, so it is felt. */
+export const JOLT = 0.08;
 
 /** A copy of the model playing `clip` ("" = standing still) on its own floor, with its best shot worked out. */
 export function makeBody(gltf: GLTF, clip: string): Body {
@@ -39,7 +52,7 @@ export function makeBody(gltf: GLTF, clip: string): Body {
   const scene = new THREE.Scene();
   scene.add(root);
   mixer.setTime(0);
-  const rest = bodyBox(root);
+  const rest = solidBox(root);
   const size = rest.getSize(new THREE.Vector3()), mid = rest.getCenter(new THREE.Vector3());
   let head: THREE.Object3D | null = null;
   root.traverse((o) => { if (!head && HEAD.test(o.name) && !NOT_ITS_OWN.test(o.name)) head = o; });
@@ -49,7 +62,12 @@ export function makeBody(gltf: GLTF, clip: string): Body {
   const fl = Math.hypot(fx, fz); fx /= fl; fz /= fl;
   /* The move's reach: the widest the body gets anywhere in the clip, so nothing leaves the picture. */
   let radius = size.length() / 2;
-  if (c && action) for (let k = 1; k < 8; k++) { mixer.setTime((c.duration * k) / 8); const b = bodyBox(root); if (!b.isEmpty()) radius = Math.max(radius, b.getSize(new THREE.Vector3()).length() / 2); }
+  /* 🔨 ANVILFORGE (J, 12 Dec, on a 1911 firing over and over: "the pistol firing constantly is shaking the camera way too
+     much"): the view was set on the middle of everything every frame, the thrown case and the flash with it. A move
+     that stays on the spot is now looked at from one place. */
+  let strays = 0;
+  if (c && action) for (let k = 1; k <= 16; k++) { mixer.setTime((c.duration * k) / 17); const b = solidBox(root); if (b.isEmpty()) continue; radius = Math.max(radius, b.getSize(new THREE.Vector3()).length() / 2); const m = b.getCenter(new THREE.Vector3()); strays = Math.max(strays, Math.hypot(m.x - mid.x, m.z - mid.z)); }
+  const still: [number, number] | null = strays < 0.35 * size.length() ? [mid.x, mid.z] : null;
   mixer.setTime(0);
   lightFor(scene, rest);
   const step = Math.max(0.25, Math.pow(2, Math.round(Math.log2(Math.max(size.x, size.z, 0.5) / 4))));
@@ -58,7 +76,7 @@ export function makeBody(gltf: GLTF, clip: string): Body {
   grid.position.y = rest.min.y;
   scene.add(grid);
   const cam = new THREE.PerspectiveCamera(STAGE_FOV, 1, 0.01, 1e4);
-  return { clip, shot: shotFor(clip), scene, root, mixer, cam, seconds: c?.duration ?? 0, grid, step, floor: rest.min.y, midY: mid.y, front: [fx, fz], radius, head, turn: { az: 0, el: 0 }, seen: true, frames: 0, rel: [0, 0, 0], centre: [0, 0], dist: 0, hollow: null, boxKey: "" };
+  return { clip, shot: shotFor(clip), scene, root, mixer, cam, seconds: c?.duration ?? 0, grid, step, floor: rest.min.y, midY: mid.y, front: [fx, fz], radius, head, turn: { az: 0, el: 0 }, seen: true, frames: 0, rel: [0, 0, 0], centre: [0, 0], dist: 0, hollow: null, boxKey: "", still };
 }
 
 /** The body's own size at rest, in blocks: wide = across its front, long = along it. */
@@ -88,9 +106,10 @@ export function aimBody(m: Body, view: GridView, box: BoxSize | null, tint: stri
     }
     m.boxKey = key;
   }
-  const b = bodyBox(m.root);
+  const b = m.still ? solidBox(m.root) : bodyBox(m.root);
   if (b.isEmpty()) return false;
   b.getCenter(v);
+  if (m.still) { v.x = m.still[0] + (v.x - m.still[0]) * JOLT; v.z = m.still[1] + (v.z - m.still[1]) * JOLT; }
   target.set(v.x, m.midY, v.z);
   if (m.hollow && box) m.hollow.position.set(v.x, m.floor + box.h / 2, v.z);
   const shot = view === "overhead" ? OVERHEAD : m.shot;

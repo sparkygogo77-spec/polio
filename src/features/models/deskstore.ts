@@ -93,6 +93,9 @@ export async function submitRound(round: string, pickKey: string, text: string):
   return why;
 }
 
+/** 🔨 ANVILFORGE: words for the chat that made a round, without answering it (Polish again, Send set). "" when it went. */
+export async function noteRound(round: string, text: string): Promise<string> { const why = await press({ kind: "note", target: round, text }); if (!why) void readLanes(); return why; }
+
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => {
     if (e.key === PICKS_KEY) useRoundDesk.setState({ picks: read(PICKS_KEY, {}) });

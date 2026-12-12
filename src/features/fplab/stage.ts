@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { type ConstructSpec, type LanternPose, type Take, type V3, constructTimeline, sampleTake } from "./clip";
 import gameNumbers from "./clips/game-numbers.json";
-import { portShift } from "../play/ports.ts";
+import { faceTurn, portShift } from "../play/ports.ts";
 
 export type View = "fp" | "tp";
 export interface Grip { p: V3; r: V3; s: number }
@@ -357,7 +357,10 @@ export class LabRig implements PlayRider {
     root.updateMatrixWorld(true);
     const node = root.getObjectByName("port");
     const own = node ? node.getWorldPosition(new THREE.Vector3()).sub(new THREE.Vector3(centre.x, bb.min.y, centre.z)).multiplyScalar(k).toArray() as V3 : null;
-    this.portMove.set(...portShift(url, ITEM_HEIGHT, own));
+    /* 🔨 ANVILFORGE: every lantern stands with its port to you (+z), as in the game; the rows are written front = -z */
+    const turn = faceTurn(url, own?.[2]);
+    const move = portShift(url, ITEM_HEIGHT, own ? (turn ? own : [-own[0], own[1], -own[2]]) : null);
+    this.portMove.set(-move[0], move[1], -move[2]);
     const make = () => {
       const inner = root.clone(true);
       inner.position.set(-centre.x * k, -bb.min.y * k, -centre.z * k);
@@ -376,6 +379,7 @@ export class LabRig implements PlayRider {
         mesh.material = Array.isArray(mesh.material) ? list : list[0]!;
       });
       const wrap = new THREE.Group();
+      wrap.rotation.y = turn;
       wrap.add(inner);
       return wrap;
     };

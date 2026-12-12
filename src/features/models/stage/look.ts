@@ -12,6 +12,7 @@ import { hit } from "@/features/creatures/status";
 import { type Look, bodyOf, followOfName, SOLID, partName, fitBox } from "./common";
 import { freeScene } from "./kit";
 import type { ModelStage } from "../viewer";
+import { dayFrame } from "../engine/day";
 import { GameLook, LOOK, WIND, keepLook, type SkyWhen } from "../gameLook";
 
 
@@ -446,12 +447,14 @@ export function shadeFrame(this: ModelStage) {
   const before = this.shade.quality;
   const moving = this.shade.frame(this.camera, this.skyUp, this.sun.light, this.pace.ratio <= this.pace.min + 1e-3);
   if (this.light) this.light.game = LOOK.on;
+  /* 🔨 ANVILFORGE: the sun where its hour puts it, with the light that comes through that much air */
+  const sunMoves = dayFrame(this);
   if (this.shade.quality !== before && this.gen) {
     this.gen.group.traverse((o) => { if (/_(leaves|logs)$/.test(o.name)) o.castShadow = LOOK.leafShadows; });
     this.sun.stale = true;
   }
   /* wind, clouds and motes move by themselves: keep drawing (the shadow map is not drawn again for them) */
-  if (moving) this.isDirty = true;
+  if (moving || sunMoves) this.isDirty = true;
 }
 
 export function shadeFacts(this: ModelStage) {
