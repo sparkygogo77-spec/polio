@@ -36,7 +36,7 @@ const KEPT = { edits: [
 export const BEATING = [];
 const beats = () => BEATING.map((c) => ({ session: c.id, name: c.lane, at: Date.now() }));
 
-export async function openPanel(base, shots, { kept = true, answers = {} } = {}) {
+export async function openPanel(base, shots, { kept = true, answers = {}, path = "/builder" } = {}) {
   const posts = [];
   if (shots) mkdirSync(shots, { recursive: true });
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
@@ -69,7 +69,7 @@ export async function openPanel(base, shots, { kept = true, answers = {} } = {})
   page.setDefaultNavigationTimeout(150_000 * slow); /* a dev server on a busy PC takes over 30 s to hand over the first page */
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await openBoard(page, base, "solface");
+  await openBoard(page, base, "solface", { path });
   await page.locator("[data-agents-key]").first().waitFor({ timeout: 60_000 * slow });
   await page.locator("[data-agents-key]").first().click();
   await page.locator("[data-agents-left] [data-terminal-line]").waitFor({ timeout: 60_000 * slow });

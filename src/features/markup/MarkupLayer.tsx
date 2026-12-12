@@ -129,6 +129,8 @@ export const PASS_KEYS = "button, a[href], input, textarea, select, label, [role
 let partPick = false;
 export const pickingParts = () => partPick;
 function passHoles(holes: Box[]) {
+  /* 🧮 EDITBATCH: the ⠿ of the notes over the line, whatever tool is in hand: on Home that list is the only one, and a press there drew a mark. */
+  for (const g of document.querySelectorAll<HTMLElement>("[data-note-grip]")) { const r = uncovered(g) ? rectOf(g) : null; if (r) holes.push(r); }
   if (partPick) return;
   for (const el of document.querySelectorAll<HTMLElement>("[data-markup-pass]")) {
     if (!uncovered(el)) continue;

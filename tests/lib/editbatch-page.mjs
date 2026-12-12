@@ -7,7 +7,7 @@ const why = (x) => String(x?.message ?? x).split("\n").slice(0, 4).join(" ");
 
 /** The panel with the shop on the page and the markup open. */
 async function open(base) {
-  const st = await openPanel(base, process.env.SHOTS ?? null, { kept: false });
+  const st = await openPanel(base, process.env.SHOTS ?? null, { kept: false, path: "/studio" }); /* the board itself: /builder opens on Home, which has no Add strip and so no ⋯ */
   const { page } = st;
   try {
     await page.evaluate((rows) => {
@@ -108,17 +108,27 @@ export async function run(base, check) {
     const stack = () => page.evaluate(() => [...document.querySelectorAll("[data-note-stack] [data-edit-row]")].map((r) => r.dataset.editDepth).join(""));
     check("the notes over the line show the same order, with a grip each", (await stack()) === "001010", await stack());
     await shoot("editbatch-stack");
+    const last = async () => { const b = await page.locator("[data-note-stack] [data-note-grip], [data-note-grip]").last().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    let g0 = await last(); await drag(g0, [g0[0] + 20, g0[1]]);
+    check("the same drag works in the notes over the line: in", (await stack()) === "001011", await stack());
+    g0 = await last(); await drag(g0, [g0[0] - 20, g0[1]]);
+    check("…and out", (await stack()) === "001010", await stack());
 
     const want = (await edits()).map((x) => x.id).join();
     const send = page.locator("[data-void-send='say'], [data-manager-term-send='say'], [data-markup-send]").filter({ visible: true });
     if (!(await send.count())) await page.locator("[data-terminal-plus]").first().click().catch(() => {});
+    const key = await send.first().evaluate((b) => b.outerHTML.slice(0, 140));
     await send.first().click();
-    for (let i = 0; i < 40 && !posts.some((p) => p.kind === "markup"); i++) await page.waitForTimeout(250);
+    /* Send draws each mark's picture first. */
+    for (let i = 0; i < 360 && !posts.some((p) => p.kind === "markup"); i++) await page.waitForTimeout(250);
     const sent = posts.filter((p) => p.kind === "markup"), p = sent[0];
-    check("one press sends all six, once, numbered in the order to do them", sent.length === 1 && p.edits.length === 6 && p.order.join() === "1,2,3,4,5,6" && want.split(",").length === 6, JSON.stringify(p?.order));
+    check("one press sends all six, once, numbered in the order to do them", sent.length === 1 && p.edits.length === 6 && p.order.join() === "1,2,3,4,5,6" && want.split(",").length === 6, p ? JSON.stringify(p.order) : `pressed ${key} | it says: ${await page.evaluate(() => document.querySelector("[data-markup-said]")?.textContent ?? "")} | waiting: ${(await edits()).length} | posts: ${posts.map((x) => x.kind ?? x.path).join()}`);
     const s = p?.summary ?? "";
     check("the chat reads how the parts stand after each, and at the end", s.includes("Logo · Shop · Socials · About · Search · Cart") && /At the end: .*"Header" reads: Cart · Logo · Shop · Socials · About · Search/.test(s) && s.includes("Team card · Basic card · Pro card") && s.includes('Circle round "Cart"'), s);
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
-  } catch (x) { check("ran to the end", false, why(x)); await shoot("editbatch-stopped"); }
+  } catch (x) {
+    check("ran to the end", false, why(x));
+    /* Where Mark up's tool row is, and what lies over each place it could sit in. */
+    console.log("  " + await page.evaluate(() => JSON.stringify({ bar: document.querySelector("[data-markup-bar]")?.dataset.markupBar, docks: [...document.querySelectorAll("[data-markup-dock]")].map((d) => { const r = d.getBoundingClientRect(), o = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).slice(0, 3).map((e) => e.outerHTML.slice(0, 130)); return [d.dataset.markupDock, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height), o]; }) })).catch(() => "")); await shoot("editbatch-stopped"); }
   await browser.close();
 }
