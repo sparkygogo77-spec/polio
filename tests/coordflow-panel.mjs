@@ -80,6 +80,8 @@ try {
   check("＋ Model offers the models not chipped yet", JSON.stringify(picks) === JSON.stringify(["Fable 5.2", "Haiku 5.5"]), JSON.stringify(picks));
   await page.locator("[data-model-chip-add]").click();
 
+  /* 📑 PROPERPAGES: the graph is on the Usage page. */
+  await page.locator("[data-agents-left] [data-cpage-key=\"usage\"]").click();
   const graph = page.locator("[data-agents-left] [data-column-graph]");
   await graph.scrollIntoViewIfNeeded();
   check("the column's token graph draws its three chats", (await graph.getAttribute("data-column-graph")) === "3");

@@ -135,8 +135,10 @@ try {
   check("B8. right click on the notes opens the wheel, no panel beside it", keys.length >= 8 && keys.includes("Mark up") && keys.includes("Ground") && (await page.locator("[data-small-wheel-tag]").count()) === 0, keys.join());
   await shoot("4-wheel");
   await page.locator('[data-shard="ground"]').click();
+  await page.locator('[data-shard="plain"]').click();
   await page.locator("[data-notes-ground-pick='#0d1a14']").click(); await page.waitForTimeout(200);
   check("B8. its Ground key changes the notes' ground while they show", /13, 26, 20/.test(await page.locator("[data-note-stack]").evaluate((e) => getComputedStyle(e).backgroundColor)));
+  await page.locator("[data-small-wheel-middle]").click(); await page.locator("[data-small-wheel-middle]").click();
   await page.locator('[data-shard="colour"]').click(); await page.waitForTimeout(300);
   const tag = await rectOf("[data-small-wheel-tag]");
   check("B8. a key's controls stand whole inside the window", tag.x >= 0 && tag.y >= 0 && tag.r <= 1500 && tag.b <= 950, JSON.stringify(tag));

@@ -1,0 +1,44 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T02:15:00.000Z",
+  "added": [
+    {
+      "words": "Five pages in the coordinator panel, each alone on its page: Chats, Notes, Questions, Start and Usage. Each key is a small live picture of its page with its count.",
+      "where": "[data-cpage-keys]",
+      "open": []
+    },
+    {
+      "words": "Hide any page you do not use: point at its key and press ×. The ⋯ key brings it back.",
+      "where": "[data-cpage-more]",
+      "open": []
+    },
+    {
+      "words": "Four looks for the page keys, under ⋯: a row on top, pictures down the left side, one thin line, or a front page of big pictures.",
+      "where": "[data-cpage-tray]",
+      "open": [
+        "[data-cpage-more]"
+      ]
+    },
+    {
+      "words": "A Questions page: every open question as small as a chat pane, answered right there; picture rounds open on the board.",
+      "where": "[data-cpage-page=\"questions\"]",
+      "open": [
+        "[data-cpage-key=\"questions\"]"
+      ]
+    },
+    {
+      "words": "A Notes page: every note you sent, newest first, with the chat it went to and ✓ once that chat answered. Press the words to change them.",
+      "where": "[data-cpage-page=\"notes\"]",
+      "open": [
+        "[data-cpage-key=\"notes\"]"
+      ]
+    }
+  ],
+  "removed": [
+    {
+      "words": "The live usage chart under the panel's head: it is on the Usage page now, with every chat's spending under it.",
+      "where": "[data-manager-head]",
+      "open": []
+    }
+  ]
+}

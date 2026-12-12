@@ -98,7 +98,7 @@ const measure = (page) => page.evaluate(() => {
   return {
     width: Math.round(panel.getBoundingClientRect().width), height: Math.round(panel.getBoundingClientRect().height),
     orbit: panel.getAttribute("data-agents-orbit"), stale: panel.getAttribute("data-agents-stale"),
-    card: box("[data-agents-left] [data-manager-column]"), room: box("[data-chat-room]"), row: box("[data-agents-slim-row]"), slider: box("[data-chat-room-slider]"),
+    card: box("[data-agents-left] [data-manager-column]"), room: box("[data-chat-room]"), row: box("[data-agents-slim-row]"), slider: box("[data-chat-room] input"),
     setup: box("[data-agents-setup]"), setupText: q("[data-agents-setup]")?.innerText ?? "", panelText: panel.innerText,
     orbsShown: shown("[data-manager-orbs]"), count: q("[data-chat-room-count]")?.textContent?.trim() ?? "", orbitWords: q("[data-agents-orbit-press]")?.textContent?.trim() ?? "",
     wordsShown: shown("[data-chat-room-more]"), startShown: shown("[data-agents-start]"), installShown: shown("[data-install-helper]"), retryShown: shown("[data-agents-retry]"),
@@ -116,7 +116,7 @@ try {
     check(`1 the panel is ${WIDTH} wide in a window 1167 tall`, m?.width === WIDTH, `${m?.width} × ${m?.height}`);
     check("1 connected: no Helper box at all", !m?.setup);
     check("1 the chat limit is one row under 40 px", !!m?.room && m.room.h < 40 && !!m.row && m.row.h < 40, JSON.stringify({ room: m?.room, row: m?.row }));
-    check("1 it is a counter and a short slider: \"3 / 5\", about 90 px", m?.count === "3 / 5" && !!m.slider && m.slider.w <= 100, `${m?.count} · slider ${m?.slider?.w}`);
+    check("1 it is a counter alone: \"3 / 5\", no slider (J, 12 Dec)", m?.count === "3 / 5" && !m.slider, `${m?.count}`);
     /* 🧹 ROOM STRIP (J, 24 Nov: "Remove that strip"): the words under the counter are gone; the counter's own label says them. */
     check("1 no strip of words under the counter", m?.wordsShown === false);
     await page.locator("[data-chat-room-count]").hover();
@@ -130,12 +130,10 @@ try {
     check("1 folded, the coordinator's card starts within 110 px of the panel's top", !!m?.card && m.card.top <= 110, `${m?.card?.top} px`);
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-connected.png`, clip: { x: 0, y: 0, width: 700, height: 1167 } });
 
-    await page.locator("[data-chat-room-slider]").focus();
-    /* 🚨 STUCK (J, 28 Nov): the slider stops at 5, so it saves going down. */
-    for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowLeft");
+    await page.locator("[data-chat-room-count]").click(); await page.locator('[data-chat-room-set="3"]').click();
     let f = null;
     for (let i = 0; i < 24 && f?.chatSlots !== 3; i++) { await page.waitForTimeout(250); f = JSON.parse(readFileSync(pleo.limitsFile, "utf8")); }
-    check("1 the short slider still saves: the file holds chatSlots 3, other keys kept", f?.chatSlots === 3 && f.heavySlots === 1 && f.testLevel === "ball", JSON.stringify(f));
+    check("1 pressing a number saves: the file holds chatSlots 3, other keys kept", f?.chatSlots === 3 && f.heavySlots === 1 && f.testLevel === "ball", JSON.stringify(f));
     check("1 and the counter follows: \"3 / 3\"", (await page.locator("[data-chat-room-count]").textContent())?.trim() === "3 / 3");
 
     await page.reload({ waitUntil: "load" });
@@ -165,7 +163,7 @@ try {
     check("2 one main button, Start the helper; Install and Again wait behind \"more\"", m?.startShown === true && m.installShown === false && m.retryShown === false);
     check("2 the rows are dimmed", m?.stale === "1" && m.dim !== null && m.dim < 0.7, `opacity ${m?.dim}`);
     check("2 the coordinator's card starts within 150 px of the panel's top", !!m?.card && m.card.top <= 150, `${m?.card?.top} px`);
-    check("2 the chat limit keeps its row, read-only, the reason under the counter", !(await page.locator("[data-chat-room-slider]").isEnabled()) && ((await page.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("Start the Polio Helper to change this") && !!m?.room && m.room.h < 40);
+    check("2 the chat limit keeps its row, read-only, the reason under the counter", (await page.locator("[data-chat-room-count]").getAttribute("aria-disabled")) === "true" && ((await page.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("Start the Polio Helper to change this") && !!m?.room && m.room.h < 40);
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-off.png`, clip: { x: 0, y: 0, width: 700, height: 1167 } });
     await page.locator("[data-agents-setup-more-press]").click();
     m = await measure(page);

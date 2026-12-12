@@ -46,7 +46,8 @@ await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded", timeout: 300
 await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels?.view; }, null, { timeout: 400_000, polling: 1000 });
 await page.waitForTimeout(1500);
 const F = (fn, ...a) => page.evaluate(([f, a]) => window.__floatModels[f](...a), [fn, a]);
-const tap = (sel) => page.click(sel, { noWaitAfter: true, timeout: 60_000 });
+/* a press that does not wait for a steady frame (a loaded PC draws a few a second) */
+const tap = async (sel) => { await page.waitForSelector(sel, { timeout: 120_000 }); await page.$eval(sel, (e) => e.click()); };
 const shot = async (n) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${n}.png`, timeout: 120_000 }).catch(() => console.log("  (no picture " + n + ")")); };
 const until = async (id, ok, ms = 60_000) => { const t = Date.now(); let s = null; while (Date.now() - t < ms) { s = await F("anvil", id); if (s && ok(s)) return s; await page.waitForTimeout(150); } return s; };
 const clean = async () => describe(overlaps(await panelBoxes(page)));
@@ -78,11 +79,12 @@ for (const n of ["slide_mesh", "barrel_mesh", "root_mesh"]) { const at = await F
 await shot("3-part");
 const over3 = await clean();
 check("3. A click picks a part of the gun", !!part, part ?? "none");
-if (part) { await tap("[data-anvil-mark]"); await page.waitForTimeout(4000); }
+const marks0 = !process.env.NO_MARK; /* the mark's picture is very slow without a graphics card: NO_MARK=1 leaves 3b out */
+if (part && marks0) { await tap("[data-anvil-mark]"); await page.waitForTimeout(4000); }
 const marks = await page.evaluate(() => document.querySelectorAll("[data-model-board-markup]").length);
-check("3b. Mark it puts a mark on that part and opens Mark models", marks === 1 && /1911/.test(await page.$eval("[data-float-model] ", (e) => e.textContent ?? "")), over3 || "no overlap");
+if (marks0) check("3b. Mark it puts a mark on that part and opens Mark models", marks === 1 && /1911/.test(await page.$eval("[data-float-model] ", (e) => e.textContent ?? "")), over3 || "no overlap");
 await shot("3b-marked");
-await tap("[data-model-board-markup-close]").catch(() => {});
+if (marks0) await tap("[data-model-board-markup-close]").catch(() => {});
 
 /* 4: › steps to the next gun and stays */
 await tap('[data-model-cycle-step="1"]');

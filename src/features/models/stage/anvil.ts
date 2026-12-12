@@ -224,7 +224,8 @@ export class Anvil {
       h.quaternion.slerp(this.lie, 1 - Math.exp(-dt * 11));
       if (h.position.y <= floor) {
         h.position.y = floor;
-        if (this.vy < -0.9) this.vy = -this.vy * 0.28;
+        /* one frame's own pull is not a landing (a slow frame would bounce it for ever) */
+        if (this.vy < -0.9 - GRAVITY * dt) this.vy = -this.vy * 0.28;
         else if (h.quaternion.angleTo(this.lie) < 0.02) { this.state = "lying"; this.settle(); bumpAnvil(); }
         else this.vy = 0;
       }
