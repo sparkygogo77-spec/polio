@@ -94,19 +94,31 @@ export function readGuides(handovers: string, text: string): Guide[] {
 }
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+/* 🫀 HELPERSTEADY: 1400 pictures were asked their date at every read (seconds on a busy PC). A folder is listed again only when
+   it changed, and a picture's date is asked once. */
+const folders = new Map<string, { m: number; list: { n: string; dir: boolean }[] }>(), dates = new Map<string, number>();
+function listOf(dir: string): { n: string; dir: boolean }[] {
+  const m = statSync(dir).mtimeMs, was = folders.get(dir);
+  if (was?.m === m) return was.list;
+  const list = readdirSync(dir, { withFileTypes: true }).map((e) => ({ n: e.name, dir: e.isDirectory() }));
+  /* Changed within the last moments: something may still be landing in the same tick, so it is not kept yet. */
+  if (Date.now() - m > 2000) folders.set(dir, { m, list });
+  return list;
+}
 /** The Mark up pictures, newest first: paths from `handovers/`, as the picture door serves them. */
 export function readMarkupPictures(handovers: string, max = PICTURES_MAX): InboxPicture[] {
   const out: InboxPicture[] = [];
   const walk = (dir: string, rel: string, depth: number) => {
-    let names: string[] = [];
-    try { names = readdirSync(dir); } catch { return; }
-    for (const n of names) {
+    let names: { n: string; dir: boolean }[] = [];
+    try { names = listOf(dir); } catch { return; }
+    for (const { n, dir: isDir } of names) {
       if (n.startsWith(".")) continue;
       const full = join(dir, n), at = `${rel}/${n}`;
-      let st;
-      try { st = statSync(full); } catch { continue; }
-      if (st.isDirectory()) { if (depth < 4) walk(full, at, depth + 1); }
-      else if (IMAGE.test(n)) out.push({ path: at, at: Math.round(st.mtimeMs) });
+      if (isDir) { if (depth < 4) walk(full, at, depth + 1); continue; }
+      if (!IMAGE.test(n)) continue;
+      let t = dates.get(full);
+      if (t === undefined) { try { t = Math.round(statSync(full).mtimeMs); } catch { continue; } dates.set(full, t); }
+      out.push({ path: at, at: t });
     }
   };
   walk(join(handovers, "open", "markup"), "open/markup", 0);

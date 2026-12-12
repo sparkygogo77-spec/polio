@@ -712,6 +712,20 @@ export function helperStateOf(r: HelperRead): HelperState {
   if (r.health) return r.health.paired === true ? "paired" : "answering";
   return r.answered ? "answering" : "off";
 }
+/**
+ * 🫀 HELPERSTEADY (J, 11 Dec 2026: "helper turning on n off is annoying"): one missed answer is not "off". On his busy PC it took
+ * up to 20 s to answer and was running all along. No answer in time (`slow`) means something is there and busy; refused at once
+ * means nothing listens, which an update does for a few seconds. So the state holds: OFF_AFTER_MS when refused, BUSY_OFF_MS when
+ * slow, counted from the first miss (`since`). A page that just opened and is refused says off at once, unless it was heard just now.
+ */
+export const OFF_AFTER_MS = 40_000, BUSY_OFF_MS = 180_000;
+export function steadyState(o: { read: HelperState; slow: boolean; was: HelperState; since: number; heard: number | null; now: number }): HelperState {
+  if (o.read !== "off") return o.read;
+  if (o.slow) return o.now - o.since < BUSY_OFF_MS ? (o.was === "off" || o.was === "checking" ? "answering" : o.was) : "off";
+  if (o.was === "off") return "off";
+  if (o.was === "checking" && !(o.heard && o.now - o.heard < OFF_AFTER_MS)) return "off";
+  return o.now - o.since < OFF_AFTER_MS ? o.was : "off";
+}
 export const HELPER_COLOUR: Record<HelperState, string> = { checking: "#6f7f99", paired: "#3dffae", answering: "#ffc94d", off: "#ff4d4d" };
 export function helperWords(s: HelperState, paired: boolean | null): string {
   if (s === "paired") return "Helper on, paired and answering";

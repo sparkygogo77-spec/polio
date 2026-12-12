@@ -10,7 +10,7 @@ import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { ChatLine } from "../panel/ChatText";
 import type { ChatTextPrefs } from "../panel/textPrefs";
 import { useLanded } from "./NoteMass";
-import { alreadySaid, elapsed, nowOf, type LiveChat, type LivePlan } from "./coordLive";
+import { alreadySaid, elapsed, nowOf, stepsOf, type LiveChat, type LivePlan } from "./coordLive";
 
 const CSS = `
 @keyframes coordlive-sweep { from { background-position: 120% 0 } to { background-position: -120% 0 } }
@@ -45,7 +45,7 @@ function useTyped(words: string): string {
 }
 
 /** The time now, each second while `on`. */
-function useSecond(on: boolean): number {
+export function useSecond(on: boolean): number {
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => { if (!on) return; setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [on]);
   return now;
@@ -61,7 +61,7 @@ function Mark({ state }: { state: string }) {
   );
 }
 
-function Tasks({ plan, folded }: { plan: LivePlan; folded: boolean }) {
+export function Tasks({ plan, folded }: { plan: LivePlan; folded: boolean }) {
   const [open, setOpen] = React.useState(false);
   const done = plan.items.filter((x) => x.status === "completed").length;
   if (folded && !open) return (
@@ -90,6 +90,8 @@ export function LiveReply({ id, prefs, messages, scrub, onGrow }: { id: string; 
   const said = v && !alreadySaid(v.said, messages) ? scrub(v.said) : "";
   const typed = useTyped(said);
   const landed = useLanded((s) => s.list);
+  /* J, 12 Dec 02:32, on the app's working line: "need this too": its arrow opens the turn's steps. */
+  const [steps, setSteps] = React.useState(false);
   const box = React.useRef<HTMLLIElement>(null);
   const grow = React.useRef(onGrow); grow.current = onGrow;
   React.useEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(() => grow.current()); ro.observe(el); return () => ro.disconnect(); }, [!!v]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -100,6 +102,11 @@ export function LiveReply({ id, prefs, messages, scrub, onGrow }: { id: string; 
       <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
         {typed ? <ChatLine who="them" prefs={prefs} text={typed} dataAttrs={{ "data-coord-said": "" }} /> : null}
         {v.plan ? <li><Tasks plan={v.plan} folded={!v.busy} /></li> : null}
+        {v.busy && steps ? (
+          <li><ol data-coord-steps="" aria-label="The steps of this turn" style={{ listStyle: "none", margin: 0, padding: "0 0 0 8px", borderLeft: "1px solid #ffffff22", display: "flex", flexDirection: "column", gap: 2, fontSize: "0.9em", color: "#8f899e" }}>
+            {stepsOf(chat, v.since).map((s) => <li key={`${s.at}:${s.words}`} style={{ display: "flex", gap: 8, minWidth: 0 }}><span style={{ flex: "1 1 auto", minWidth: 0, overflowWrap: "anywhere" }}>{scrub(s.words)}</span><span style={{ flex: "none", fontVariantNumeric: "tabular-nums", opacity: 0.7 }}>{elapsed(s.at - v.since)}</span></li>)}
+          </ol></li>
+        ) : null}
         {v.busy ? (
           <li data-coord-doing="" role="status" style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
             <span aria-hidden data-coord-dots="" style={{ display: "inline-flex", gap: 3, flex: "none" }}>{[0, 1, 2].map((k) => <i key={k} style={{ animationDelay: `${k * 0.16}s` }} />)}</span>
@@ -107,6 +114,8 @@ export function LiveReply({ id, prefs, messages, scrub, onGrow }: { id: string; 
             {/* The notes it just read, landed from the mass in their own colours. */}
             {landed.length ? <span data-coord-landed={landed.map((n) => n.label).join(" ")} title="The notes it just read" style={{ flex: "none", display: "inline-flex", gap: 5, fontWeight: 800 }}>{landed.slice(-4).map((n) => <span key={n.id} style={{ color: n.ink, textShadow: `0 0 8px ${n.ink}` }}>{n.label}</span>)}</span> : null}
             <span data-coord-elapsed="" style={{ flex: "none", color: "#7d7888", fontVariantNumeric: "tabular-nums" }}>{elapsed(now - v.since)}</span>
+            <button type="button" data-coord-steps-key="" aria-expanded={steps} aria-label={steps ? "Hide the steps" : "Show the steps of this turn"} title={steps ? "Hide the steps" : "Show the steps of this turn"} onClick={() => setSteps((o) => !o)}
+              style={{ flex: "none", width: 18, height: 18, padding: 0, border: 0, background: "transparent", color: "#a09ba8", fontSize: 15, lineHeight: "16px", cursor: "pointer", transform: steps ? "rotate(90deg)" : "none", transition: "transform .15s" }}>›</button>
           </li>
         ) : null}
       </ul>

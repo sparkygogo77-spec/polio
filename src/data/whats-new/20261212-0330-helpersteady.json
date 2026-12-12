@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T03:30:00.000Z",
+  "added": [
+    {
+      "words": "The Helper no longer looks off when your PC is only busy, and an update takes it away for seconds, not minutes.",
+      "where": "[data-agents-key]",
+      "open": []
+    }
+  ],
+  "removed": []
+}

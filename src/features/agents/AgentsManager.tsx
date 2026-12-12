@@ -63,6 +63,7 @@ import { OpenInSandbox } from "@/features/hub/sandui/OpenInSandbox";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, type OnAnswer } from "./RoundSwap";
 import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
+import { HeadControlsKey, HeadTasks, HeadTasksKey, useHeadControls } from "./replies/HeadTasks";
 import { SmallQuestions } from "./replies/SmallQuestions";
 import { wantSmallAsk } from "./replies/SmallAsk";
 import { Workspace } from "@/features/studio/Workspace";
@@ -1606,6 +1607,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const startSwap = useStartSwap();
   /* 📑 PROPERPAGES: which of the docked panel's five pages is open, which are hidden, and the look of their keys. */
   const cpages = useCPages();
+  const controlsOpen = useHeadControls();
   /* 🧩 SETPICK 4 part G: every open question and round on one cube, newest first; none left behind. */
   /* 🧪 SANDBOXQ (J, 6 Dec 10:51: "questions are not being added to the cube"): the cube holds every open question and round of its chat, as before QBOARD split them. */
   const cubes = React.useMemo(() => cubesOf(feed, cols), [feed, cols]);
@@ -2279,7 +2281,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         {/* 🪟 PANEPOLISH2 (J's 21:34 mark 1): the emoji first, before the C number; a press picks another. */}
                         <EmojiDrop id={col.coord.id} label={coordName(col)} emoji={col.coord.emoji ?? ""} tone={cc.inner} size={22} face={(e, s) => <Emoji e={e} size={s} />} />
                         <RenameLabel id={col.coord.id} label={coordName(col)} emoji={col.coord.emoji ?? ""} tone={cc.inner} style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }} />
-                        <ColourDrop cols={cols} col={col} />
                       </span>
                     ) : <b data-manager-cnumber="" style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }}>{coordName(col)}</b>}
                     {/* 💠 POLISH2 (16:42, mark 3): after it, a folder for each build its chats work on. */}
@@ -2289,9 +2290,10 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         that should be up here as a button"): beside Pictures and its ? (Questions & guides), the cube (models and rounds). */}
                     {isDocked && col.coord ? <span data-head-asks="" className="inline-flex shrink-0 items-center" style={{ gap: 6 }}>
                       <CubeButton count={coordCube} checks={coordChecks} label={col.name} onOpen={() => openCube(col.id, col.coord!.id)} />
+                      <HeadTasksKey id={col.coord.id} />
                     </span> : null}
                     {/* 📡 FEEDLINE: the checklist of what every chat card shows; it opens only on a press. */}
-                    <FeedKey tone={cc.inner} />
+                    {isDocked ? null : <FeedKey tone={cc.inner} />}
                     {/* ☀️ SUNMERGE (J, 18 Nov: "a merge button in the builder in the coordinator panel at the top"). */}
                     {/* J, 22 Nov: "if merges arent handled by me remove the merge inbox": no merge pill in his docked panel (the merge state still reaches the row; the whole-screen manager keeps its button). */}
                     {col.coord && !isDocked && col.current ? <MergeButton m={merge} onPress={() => void pressMerge(merge)} /> : null}
@@ -2311,8 +2313,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     </div>
                     {/* 🎨 The coordinators' colours: one dropdown box, top right of the panel. */}
                     {/* 🎛️ PANEL2 (J's e3, e9): top right, Show chats by colour and the orbit's fold (no row of their own above the panel). */}
-                    {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}>{/* 📝 NOTES (J, 10 Dec, drag mode 13: Remove "Showing the day to day coordinator"): the seat switch is gone from the head. */}{col.coord ? <span data-head-model={col.coord.id} className="inline-flex shrink-0 items-center"><ModelMark chat={col.coord} set={headMarks} asked={models[col.coord.id] ?? null} onEffort={(m, e) => askModel(col.coord!, m, e)} /></span> : null}<ChatSize tone={cc.outer} /><RingsFilter /><OrbitPress count={ringN} /></span> : null}
+                    {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}>{/* 📝 NOTES (J, 10 Dec, drag mode 13: Remove "Showing the day to day coordinator"): the seat switch is gone from the head. */}{col.coord ? <HeadControlsKey /> : <><ChatSize tone={cc.outer} /><RingsFilter /><OrbitPress count={ringN} /></>}</span> : null}
                   </div>
+                  {isDocked && col.coord ? <HeadTasks id={col.coord.id} scrub={(s) => scrub(priv, s)} /> : null}
                   {col.coord ? (
                     <>
                       {/* Marks 10 and 41: the head's details as blocks J moves himself. */}
@@ -2326,28 +2329,35 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       }} />
                       {/* 🧹 PANEL3 (J's 23:53 mark 9): the head's ⋯, its note box and Note are gone; folding every chat is
                           one toggle at the foot of the chat list (his line 10). */}
-                      <div className="mt-1 flex flex-wrap items-center gap-1" style={{ fontSize: 10.5 }}>
+                      {/* 💬 COORDCHAT (J, 12 Dec: "all of the controls should be hid behind the settings"): docked, this row shows on the one key; hidden, not unmounted, so what a control opened stays open. */}
+                      <div data-head-controls={isDocked ? (controlsOpen ? "open" : "shut") : undefined} className="mt-1 flex-wrap items-center gap-1" style={{ fontSize: 10.5, display: isDocked && !controlsOpen ? "none" : "flex" }}>
                         {/* 🗂️ HEADER Part 3 (J's Builder note, 23 Nov, edits 2 to 7): Words, Private, Made, Float and the
                             chats-at-once slider live in the head, icons only (the name on hover; lit when on). The tab row
                             they came from and its Rounds button are gone: Pictures opens the rounds now. */}
                         {isDocked ? (() => {
                           const lit = (on: boolean): React.CSSProperties => ({ ...iconTab, color: on ? "#04121c" : INK, background: on ? cc.inner : iconTab.background });
                           return (
-                            <span data-head-icons="" className="flex flex-wrap items-center gap-1">
+                            <span data-head-icons="" className="flex min-w-0 flex-wrap items-center gap-1">
+                              {/* J's marks 6 to 9, in his order: how full, the model, chats at once with its age, the colours, the orbit. */}
+                              <span data-head-first="" style={{ display: "contents" }}>
+                              <ChatSize tone={cc.outer} />
+                              {col.coord ? <span data-head-model={col.coord.id} className="inline-flex shrink-0 items-center"><ModelMark chat={col.coord} set={headMarks} asked={models[col.coord.id] ?? null} onEffort={(m, e) => askModel(col.coord!, m, e)} /></span> : null}
+                              <span data-head-room="" className="inline-flex shrink-0 items-center" style={{ gap: 6, whiteSpace: "nowrap" }}>
+                              <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} priv={priv}
+                                stuck={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => x.stuck)} />
+                              <AgeMark age={coordAge} style={{ alignSelf: "center", lineHeight: "24px" }} />
+                              </span>
+                              <ColourDrop cols={cols} col={col} />
+                              <OrbitPress count={ringN} />
+                              </span>
+                              <RingsFilter />
+                              <FeedKey tone={cc.inner} />
                               {/* 🪟 FLOAT (J's mark 4): the same panel, live, floating over the board's nebula; the twin itself has no Float. */}
                               {twin ? null : <button type="button" data-float-toggle={floatOn ? "on" : "off"} data-panel-icon="float" aria-pressed={floatOn} style={lit(floatOn)} title={floatOn ? "Put the floating panel away" : "Float this panel over the board: a live twin you can move and size, taking no board space"} aria-label="Float" onClick={toggleFloat}><PictureInPicture2 style={ICON} /></button>}
                               {/* ⚙️ CPANEL5 (J, 6 Dec: "move this settings button into the top of the c panel as a single icon cog wheel"): the cog, first in the head. */}
                               <SettingsHeadKey style={lit(false)} />
                               {/* 🧹 SWEEP: what runs on this PC, as a count; the list opens on a press. */}
                               <RunningOnPc who={whoRuns} priv={priv} keyStyle={lit(false)} />
-                              {/* 🎚️ CHATS: the chat limit; it counts this coordinator's working chats. */}
-                              {/* 🎛️ PANEL2 (J's e7, e8): the age stays on the slider's line: the two are one piece that never wraps apart. */}
-                              <span data-head-room="" className="inline-flex shrink-0 items-center" style={{ gap: 6, whiteSpace: "nowrap" }}>
-                              <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} priv={priv}
-                                stuck={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => x.stuck)} />
-                              {/* 🪪 CARD (J's move, 24 Nov): the age right after "Chats at once". */}
-                              <AgeMark age={coordAge} style={{ alignSelf: "center", lineHeight: "24px" }} />
-                              </span>
                               {/* 📈 GRAPHS (J, 28 Nov): chat lengths over time and what each chat spent, in the workspace beside the panel. */}
                               <GraphsKey lit={lit} feed={feed} />
                               {/* 🎛 STUDIO (J, 10 Dec): Live, every chat's steps as they happen, in a pane on its own line under the head. */}
@@ -2370,7 +2380,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 {/* 🗂️ HEADER (J, 23 Nov: "remove these boxes"; Part 3: "delete the pane these buttons all came from"): no shelf
                     row and no tab row; the head's buttons open what they held on the right. */}
                 {/* 🎚 USAGELIVE (J, 11 Dec: "make this the slider in my c panel"): browser tests at once, who runs, who waits. */}
-                {isDocked && !twin ? <BrowserRoom tone={cc.inner} /> : null}
+                {isDocked && !twin ? <div style={{ display: controlsOpen || !col.coord ? "block" : "none", flexShrink: 0 }}><BrowserRoom tone={cc.inner} /></div> : null}
                 {/* 📑 PROPERPAGES: the live usage chart is the Usage page's (its key's thumbnail is the last hour's line). */}
                 {/* 📊 USAGEPANES: every chat's usage card (or one pane's), right of the panel. */}
                 {isDocked ? <UsageStrip owner={col.coord?.id ?? ""} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} tone={cc.inner} /> : null}
