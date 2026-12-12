@@ -2247,7 +2247,11 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           const wideCol = opened?.kind === "cube" ? opened.col : null;
           /* 📑 PROPERPAGES: what the page keys and the Notes, Questions and Usage pages read (docked only). */
           const pageChats = isDocked ? col.panes.filter((x) => !x.id.startsWith("pending:")) : [];
-          const pageAsks = isDocked ? allAsks() : [];
+          /* 💬 COORDCHAT: the Questions page lists what the coordinator's chat lists, once each. */
+          const pageAsks = isDocked ? smallAsks.map((x) => {
+            const opts = x.kind === "question" ? x.d.options : x.r.options, p = opts.find((o) => o.picture && pictureKind(o.picture) === "image")?.picture;
+            return { id: x.id, kind: x.kind, title: x.title, code: x.chat ? x.chat.code || x.chat.name : x.who, at: Date.parse((x.kind === "question" ? x.d.askedAt || x.d.asked : x.r.at) ?? "") || 0, tone: (x.chat && tones.get(x.chat.id)) || "#ff6fd8", mine: false, ...(p && base ? { pic: pictureUrl(base, p) } : {}) };
+          }) : [];
           const pageLast = lastWrote([...(col.coord ? [col.coord] : []), ...everyChat]);
           const cpage = isDocked && cpages.open !== "chats" && cpages.open !== "start" ? cpages.open : null;
           if (wideCol && wideCol !== col.id) return null;
@@ -2405,7 +2409,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       onChoose={async (rid, key) => { const round = feed.rounds?.find((x) => x.id === rid), one = round ? await chooseInSet(round, key) : null; if (one) return one.says || "All chosen: saved for the coordinator."; const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: rid, option: key }, true); if (r.ok) notePlainPick(rid, key); if (r.ok) setTimeout(() => void readLanes(), 300); return r.ok ? "" : r.says; }} onDelete={deleteItem} />
                   ) : cpage ? (
                     cpage === "notes" ? <NotesPage lastAt={pageLast} now={now} />
-                      : cpage === "questions" ? <QuestionsPage asks={pageAsks} now={now} onRound={openFromAll} onAnswered={() => setTimeout(() => void readLanes(), 300)}
+                      : cpage === "questions" ? <QuestionsPage asks={pageAsks} now={now} onRound={(id) => openQuestionHere(id)} onAnswered={() => setTimeout(() => void readLanes(), 300)}
                         decisionOf={(id) => { for (const list of cubes.values()) for (const a of list) if (a.kind === "question" && a.id === id) return a.d; return undefined; }} />
                         : <UsagePage tone={cc.inner} now={now} chats={[...(col.coord ? [col.coord] : []), ...pageChats].map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} />
                   ) : (
