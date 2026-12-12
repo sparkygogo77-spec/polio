@@ -2,13 +2,16 @@ import { NextResponse } from "next/server";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import carried from "@/data/audit-receipt.json";
 
 /**
  * THE AUDIT SCREEN'S DOOR TO THE RUNNER (queue 75).
  *
  *   GET                       the latest receipt: AUDIT_RECEIPT, else
- *                             <cwd>/.next/audit/receipt.json. 404 in words
- *                             when there is none yet.
+ *                             <cwd>/.next/audit/receipt.json, else the one
+ *                             checked in (src/data/audit-receipt.json), so the
+ *                             live Builder always has an audit to show (🧯 AUDITFIX:
+ *                             it answered 404 there).
  *   POST { action: "run" }    runs scripts/audit-runner.mjs on AUDIT_ROOT
  *                             (default: this checkout) with AUDIT_GIT for
  *                             history, hidden, and answers the receipt.
@@ -20,8 +23,9 @@ import { basename, join, resolve } from "node:path";
  *                             name the screen gave, nothing else, never code.
  *
  * On Vercel there is no build to read and no handovers folder: run and piece
- * answer 501 saying the audit runs on the PC, and GET serves the receipt the
- * deployment carries if one was checked in as AUDIT_RECEIPT.
+ * answer 501 saying the audit runs on the PC, and GET serves the receipt
+ * checked in. Renew it after a build: node scripts/audit-runner.mjs, then copy
+ * .next/audit/receipt.json over src/data/audit-receipt.json without its "root".
  */
 export const runtime = "nodejs";
 
@@ -31,7 +35,7 @@ const onVercel = () => Boolean(process.env.VERCEL);
 
 export async function GET() {
   const at = receiptAt();
-  if (!existsSync(at)) return NextResponse.json({ ok: false, why: "No audit yet. Press Audit and optimize on the PC that builds Polio." }, { status: 404 });
+  if (!existsSync(at)) return NextResponse.json({ ok: true, receipt: carried, carried: true });
   try {
     return NextResponse.json({ ok: true, receipt: JSON.parse(readFileSync(at, "utf8")) });
   } catch (e) {
