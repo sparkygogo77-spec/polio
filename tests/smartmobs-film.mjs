@@ -79,6 +79,9 @@ const server = createServer((q, r) => {
   const path = decodeURIComponent(new URL(q.url, "http://x").pathname);
   if (path === "/") { r.setHeader("content-type", "text/html"); r.end(`<!doctype html><style>body{margin:0;overflow:hidden}</style><script>globalThis.process={env:{NODE_ENV:"development"}};Object.assign(window,${JSON.stringify(PICKS)})</script><script type="importmap">${JSON.stringify(map)}</script><body><script type="module">(${stage})().catch((e) => { window.failed = e.stack; })</script>`); return; }
   if (path === "/icons" || path === "/react") { r.setHeader("content-type", "text/javascript"); r.end(path === "/icons" ? ICONS : REACT); return; }
+  /* The whole viewer hangs on these two; the film needs one word of them. */
+  const stub = { "/src/features/models/stage/life": "export const mainNeed = () => 2;", "/src/features/models/viewer": "export class ModelStage {}" }[path.replace(/\.ts$/, "")];
+  if (stub) { r.setHeader("content-type", "text/javascript"); r.end(stub); return; }
   const base = path.startsWith("/lib/") ? join(LIB, path.slice(5)) : join(ROOT, path);
   const file = [base, base + ".ts", base + ".tsx", base + ".mjs", base + ".js", join(base, "index.ts"), join(base, "index.tsx")].find((f) => existsSync(f) && statSync(f).isFile());
   if (!file) { r.statusCode = 404; r.end(); return; }
@@ -93,9 +96,10 @@ for (const t of TAKES) {
   const page = await browser.newPage({ viewport: { width: 640, height: 380 } });
   page.setDefaultTimeout(300_000);
   page.on("pageerror", (e) => console.log("page error:", (e.stack ?? e.message).slice(0, 600)));
+  page.on("console", (m) => { if (m.type() === "error") console.log("page says:", m.text().slice(0, 300)); });
   page.on("response", (r) => { if (r.status() >= 400) console.log(r.status(), r.url()); });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  await page.waitForFunction(() => window.film || window.failed);
+  await page.waitForFunction(() => window.film || window.failed, null, { polling: 500 });
   const failed = await page.evaluate(() => window.failed);
   if (failed) { console.log("stage failed:", failed); break; }
   const secs = await page.evaluate((n) => window.film.ready(n), t), dir = join(SHOTS, t); mkdirSync(dir, { recursive: true });

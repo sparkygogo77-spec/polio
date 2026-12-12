@@ -2,20 +2,34 @@
 /**
  * 🧠 SMARTMOBS: the brains in a real Builder: a croc's sandbox with a T-rex in it.
  *
- *   PW_DEV=3779 node --import ../shared/pw-args.mjs tests/smartmobs-live.mjs http://localhost:3779      SHOTS=<dir> saves pictures
+ *   DEV=1 node --import ../shared/pw-args.mjs tests/smartmobs-live.mjs http://localhost:3779      SHOTS=<dir> saves pictures
+ *   (DEV=1: starts this checkout's own dev server on that port, once its turn at the browser has come, and stops it after)
  *
  * Covers: src/features/models/stage/smart.ts, src/features/creatures/smart/SmartPane.tsx, src/features/creatures/smart/view.ts
  */
+import { spawn, spawnSync } from "node:child_process";
+import { openSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { checker } from "./header-lib.mjs";
 import { readBoard, seedBoard } from "./lib/board.mjs";
 
-const BASE = (process.argv[2] ?? "http://localhost:3733").replace(/\/$/, "");
+const BASE = (process.argv[2] ?? "http://localhost:3779").replace(/\/$/, "");
 const H = "http://127.0.0.1:47821/projects/model?project=lanterns&path=";
 const SHOTS = process.env.SHOTS ?? "";
 const { check, done } = checker();
 const browser = await chromium.launch();
-const watchdog = setTimeout(() => { console.log("watchdog: 1200 s"); void browser.close(); process.exit(1); }, 1_200_000);
+if (process.env.DEV) {
+  const root = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, ""), port = new URL(BASE).port, log = openSync(join(tmpdir(), "smartmobs-dev.log"), "w");
+  const dev = spawn(process.execPath, [join(root, "node_modules/next/dist/bin/next"), "dev", root, "--webpack", "-p", port], { stdio: ["ignore", log, log], windowsHide: true });
+  const label = join(root, "..", "agents", "running", `${dev.pid}.json`);
+  try { writeFileSync(label, JSON.stringify({ pid: dev.pid, session: "SMARTMOBS", purpose: "dev server for tests/smartmobs-live.mjs", port: Number(port), keep: true, keepUntil: Date.now() + 3_600_000, created: Date.now() })); } catch { /* no harness here */ }
+  process.on("exit", () => { try { spawnSync("taskkill", ["/pid", String(dev.pid), "/t", "/f"], { windowsHide: true }); rmSync(label, { force: true }); } catch { /* gone */ } });
+  for (const p of ["/api/version", "/builder"]) for (let i = 0; i < 100; i++) { try { if ((await fetch(BASE + p, { signal: AbortSignal.timeout(240_000) })).status < 500) break; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 3000)); }
+}
+const watchdog = setTimeout(() => { console.log("watchdog"); void browser.close(); process.exit(1); }, 2_700_000);
 const errors = [];
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
 page.on("pageerror", (e) => errors.push(e.message));
