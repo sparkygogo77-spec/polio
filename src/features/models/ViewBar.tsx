@@ -98,12 +98,21 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
       const fl = st?.flyer?.on ? st.flyer.mode : null;
       const lk = st?.flyer?.on ? st.flyer.lookNow() : null, pl = !!st?.flyer?.on && st.flyer.play, mn = !!st?.flyer?.on && st.flyer.menu;
       const hd = !!(st?.flyer?.on && st.flyer.hand);
-      const k = `${st?.follow ?? ""}|${st?.ownCameras().join(",") ?? ""}|${fl ?? ""}|${lk ?? ""}|${pl}|${hd}|${mn}`;
-      if (k !== last) { last = k; setFollowState(st?.follow ?? null); setOwn(st?.ownCameras() ?? []); setFlying(fl); setPlay({ on: pl, look: lk }); setRings(!!st?.playRings); setHand(hd); setPlayMenu(mn); }
+      const k = `${st?.follow ?? ""}|${st?.ownCameras().join(",") ?? ""}|${fl ?? ""}|${lk ?? ""}|${pl}|${hd}|${mn}|${!!st?.holding}|${st?.playKit()?.hotbar.held.kind ?? ""}`;
+      if (k !== last) { last = k; setFollowState(st?.follow ?? null); setOwn(st?.ownCameras() ?? []); setFlying(fl); setPlay({ on: pl, look: lk }); setRings(!!st?.playRings); setHand(hd); setPlayMenu(mn); setHolding(!!st?.holding); setLantern((st?.playKit()?.hotbar.held.kind ?? "lantern") === "lantern"); }
     };
     return frameLoop(read);
   }, [stage]);
-  const pickFollow = (c: FollowCode | null) => { stage()?.setFollow(c); setFollowState(c); };
+  /* 🔨 ANVIL (J, 11 Dec: "1st person camera button literal gives me the eyes of the gun instead of someone holding and
+     weilding the gun"): 1st on an item is you, with it in your hand, at the anvil. */
+  const pickFollow = (c: FollowCode | null) => {
+    const st = stage();
+    if (c === "1P" && st?.holding) { st.land(); return; }
+    if (c === "1P" && st?.holdItem()) { setFlying("walk"); return; }
+    st?.setFollow(c); setFollowState(c);
+  };
+  const [holding, setHolding] = React.useState(false);
+  const [lantern, setLantern] = React.useState(true);
   /* 🦅 PLAYIN (J, 2 Dec 2026: "pop out like im flying looking at the landscape from the same view im watching now"):
      Fly takes the camera from exactly here; F (with the pointer over this view) flies and lands. */
   const toggleFly = React.useCallback((mode: "fly" | "walk" = "fly") => {
@@ -174,14 +183,14 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
     try { await takeRef(st, model); } finally { setBusy(false); }
   };
   return (
-    <div ref={barRef} data-model-viewbar="" role="group" aria-label="Cameras and stills" className="relative flex shrink-0 items-center gap-1" style={{ fontFamily: "Inter, system-ui, sans-serif", ...style }}
+    <div ref={barRef} data-model-viewbar="" role="group" aria-label="Cameras and stills" className="relative flex min-w-0 flex-wrap items-center gap-1" style={{ fontFamily: "Inter, system-ui, sans-serif", ...style }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
-      <button type="button" data-model-follow="free" aria-pressed={!follow} title="Free: drag to orbit round the model" className="tactile inline-flex items-center gap-1"
-        style={{ ...key, background: !follow ? ON : "rgba(255,255,255,.08)" }} onClick={() => pickFollow(null)}><Orbit style={{ width: 12, height: 12 }} />Free</button>
+      <button type="button" data-model-follow="free" aria-pressed={!follow && !holding} title="Free: drag to orbit round the model" className="tactile inline-flex items-center gap-1"
+        style={{ ...key, background: !follow && !holding ? ON : "rgba(255,255,255,.08)" }} onClick={() => pickFollow(null)}><Orbit style={{ width: 12, height: 12 }} />Free</button>
       {FOLLOWS.map((f) => (
-        <button key={f.code} type="button" data-model-follow={f.code} data-own={own.includes(f.code) ? "" : undefined} aria-pressed={follow === f.code}
+        <button key={f.code} type="button" data-model-follow={f.code} data-own={own.includes(f.code) ? "" : undefined} aria-pressed={follow === f.code || (holding && f.code === "1P")}
           title={`${f.title}${own.includes(f.code) ? " (the file's own camera)" : ""}`} className="tactile relative inline-flex items-center"
-          style={{ ...key, background: follow === f.code ? ON : "rgba(255,255,255,.08)" }} onClick={() => pickFollow(f.code)}>
+          style={{ ...key, background: follow === f.code || (holding && f.code === "1P") ? ON : "rgba(255,255,255,.08)" }} onClick={() => pickFollow(f.code)}>
           {f.label}
           {own.includes(f.code) ? <span aria-hidden style={{ position: "absolute", top: 2, right: 2, width: 4, height: 4, borderRadius: 4, background: "#ff9238" }} /> : null}
         </button>
@@ -248,8 +257,8 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
               if (wasHand) { if (st) { st.paused = true; st.dirty = true; } setTakeOver(null); setHeld(true); setPlaying(true); return; }
               setTakeOver(st?.src && tl ? { url: st.src, name: st.name, at: tl.time } : null); setHeld(false); setPlaying(true);
             }}>Old world</button>
-          <span data-model-fly-help="" style={{ fontSize: 10, color: "rgba(255,255,255,.75)", whiteSpace: "nowrap" }}>
-            {flying === "fly" ? "WASD · mouse · Space/Shift · wheel speed · Esc frees the mouse · F lands" : hand ? "Held · WASD · mouse · Space jumps · Space twice flies · Held again lands" : "WASD · mouse · Space jumps · Space twice flies · Esc or right click frees the mouse · F free cam"}
+          <span data-model-fly-help="" style={{ fontSize: 10, color: "rgba(255,255,255,.75)", minWidth: 0 }}>
+            {flying === "fly" ? "WASD · mouse · Space/Shift · wheel speed · Esc frees the mouse · F lands" : hand ? "Held · WASD · mouse · Space jumps · Space twice flies · Held again lands" : "WASD · mouse · Space jumps · Space twice flies · H bare fists · Esc or right click frees the mouse · F free cam"}
           </span>
           {play.on ? (
             <>
@@ -266,7 +275,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
           ) : null}
           {(() => {
             const host = stage()?.renderer.domElement.parentElement;
-            return host && play.on ? <><PlayHotbar host={host} read={readHotbar} press={(i) => stage()?.playKit()?.slot(i)} /><ChargePane host={host} rig={() => stage()?.chargeRig() ?? null} /></> : null;
+            return host && play.on ? <><PlayHotbar host={host} read={readHotbar} press={(i) => stage()?.playKit()?.slot(i)} />{/* 🔨 ANVIL: the lantern's lab only with a lantern in hand */}{lantern ? <ChargePane host={host} rig={() => stage()?.chargeRig() ?? null} /> : null}</> : null;
           })()}
           {/* 🎞 ANIMAUDIT (J, 3 Dec, on where the cursor is after Esc: "Pick: C. make this the right click menu instead and
               it should put me in cursor mode"): a right press while you play frees the mouse and puts the common buttons

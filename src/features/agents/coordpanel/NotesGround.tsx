@@ -17,10 +17,10 @@ export function NotesGround({ accent }: { accent: string }) {
       <span style={{ fontSize: 11, color: "#cfe9f5" }}>The notes&apos; ground</span>
       <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
         {DARKS.map((c) => (
-          <button key={c} type="button" data-notes-ground-pick={c} aria-pressed={box.ground === c} title={c} onClick={() => setNoteBox({ ground: c, solid: box.solid > 0 ? box.solid : 0.9 })}
-            style={{ width: 20, height: 20, borderRadius: 5, background: c, border: `2px solid ${box.ground === c ? accent : "rgba(255,255,255,.25)"}`, cursor: "pointer" }} />
+          <button key={c} type="button" data-notes-ground-pick={c} aria-pressed={!box.paint && box.ground === c} title={c} onClick={() => setNoteBox({ ground: c, paint: null, solid: box.solid > 0 ? box.solid : 0.9 })}
+            style={{ width: 20, height: 20, borderRadius: 5, background: c, border: `2px solid ${!box.paint && box.ground === c ? accent : "rgba(255,255,255,.25)"}`, cursor: "pointer" }} />
         ))}
-        <input type="color" data-notes-ground-any="" aria-label="Any colour for the notes' ground" value={box.ground} onChange={(e) => setNoteBox({ ground: e.target.value, solid: box.solid > 0 ? box.solid : 0.9 })}
+        <input type="color" data-notes-ground-any="" aria-label="Any colour for the notes' ground" value={box.ground} onChange={(e) => setNoteBox({ ground: e.target.value, paint: null, solid: box.solid > 0 ? box.solid : 0.9 })}
           style={{ width: 26, height: 20, padding: 0, border: 0, background: "transparent", cursor: "pointer" }} />
       </div>
       <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 11, color: "#cfe9f5" }}>Solid

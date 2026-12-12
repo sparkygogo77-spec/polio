@@ -18,6 +18,7 @@ import { openMod } from "./ModPage";
 import { openInterface } from "./InterfacePage";
 import { ask } from "@/features/home/kinds";
 import { leaveHome } from "@/features/home/store";
+import { enterBoard } from "@/features/home/boardShows";
 import { create } from "zustand";
 import { MobConsole } from "@/features/mobmaker/MobConsole";
 import { OpenInSandbox } from "./sandui/OpenInSandbox";
@@ -30,6 +31,7 @@ import { modelUrl } from "@/features/agents/coordpanel/files/data";
 import { openInView } from "./ModPage";
 import { ProjectRings, type RingProject } from "./rings/ProjectRings";
 import { isNewProject, ringModels, ringOrder, unpruned, type RingModel } from "./rings/ringPlan";
+import { onAnvil } from "@/features/models/anvil/items";
 import { markOpened, prune, putBack, togglePruning, useHomeMarks } from "./rings/homeMarks";
 import { setMapModels } from "@/features/animmap/mapModels";
 import { usePanels } from "./pane/panels";
@@ -58,7 +60,7 @@ function openProject(p: HubProject) {
   const [kind, id] = [p.id.slice(0, p.id.indexOf(":")), p.id.slice(p.id.indexOf(":") + 1)];
   /* A mod opens its own page here in Home (brief item 2); its files stay in the C-Panel's Files too. */
   if (kind === "mod") { openInterface(null); return openMod(id); }
-  if (kind === "site") return leaveHome(() => { focusFloating(null); void useBuilds.getState().open(id); });
+  if (kind === "site") return leaveHome(() => { focusFloating(null); enterBoard(id); void useBuilds.getState().open(id); });
   if (id === "research") return leaveHome(() => openPage("/research"));
   if (id === "builder") return leaveHome(() => focusFloating(null));
   /* 🏠 HOMEFIX item 4: the Console helper and the tray icon open their own page here, not what was under Home. */
@@ -145,7 +147,8 @@ function useRingProjects(list: HubProject[]): RingProject[] {
           const fileOf = (path: string) => all.find((f) => f.path === path) ?? { name: m.name, path, ext: "glb" as const, at: m.at };
           setMapModels([{ id: m.modelId ?? `model:${m.name}`, name: m.name, url: m.url }, ...models.filter((x) => x.key !== m.key && x.from === "file").map((x) => ({ id: x.modelId ?? `model:${x.name}`, name: x.name, url: x.url }))]);
           usePanels.getState().load();
-          usePanels.getState().setWide("animmap");
+          /* 🔨 ANVIL (J, 11 Dec: "tried opening the gun from the home rings and this is what i get": the Webshooters' map): an item opens on its anvil, with no map over it. */
+          usePanels.getState().setWide(onAnvil(m.name, m.url) ? null : "animmap");
           openInView(id, mod.name, fileOf(m.path), (m.set ?? [m.path]).map(fileOf));
         }
       };

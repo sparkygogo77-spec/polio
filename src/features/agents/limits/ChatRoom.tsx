@@ -20,6 +20,9 @@
  *     this panel's chats, a small red mark with the count sits right after the counter; hovering it shows a short card
  *     per stuck chat (emoji and code word, what stopped it in plain words, the fix). The chat's own card has the same
  *     mark. Red here means stuck only.
+ *   · 🔢 NO SLIDER (J, 12 Dec: "this little slider is constantly flickering end to end lol i think we might need to
+ *     completely remove it"): the slider took whatever width its row had left, so it moved whenever a neighbour changed. The
+ *     counter is the control now, always as wide: press it, press a number (1 to 5).
  */
 import * as React from "react";
 import { shownInterval } from "@/core/lib/atRest";
@@ -117,18 +120,28 @@ export function ChatRoom({ here, tone = "#35c8ff", stuck = [], priv = false }: {
   const [slots, setSlots] = React.useState<number>(SLOTS_DEFAULT);
   const [can, setCan] = React.useState<Can>("checking");
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const dragging = React.useRef(false);
+  /* Counts J's picks: an answer to a read that left before the newest pick is old and changes nothing. */
+  const picks = React.useRef(0), saving = React.useRef(false);
+  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
+  const pop = React.useRef<HTMLSpanElement>(null), count = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (!at) return;
+    const away = (e: PointerEvent) => { if (!pop.current?.contains(e.target as Node) && !count.current?.contains(e.target as Node)) setAt(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setAt(null); count.current?.focus(); } };
+    window.addEventListener("pointerdown", away, true); window.addEventListener("keydown", esc, true);
+    return () => { window.removeEventListener("pointerdown", away, true); window.removeEventListener("keydown", esc, true); };
+  }, [at]);
 
   React.useEffect(() => { const k = kept(); if (k) setSlots(k); }, []);
 
   const read = React.useCallback(async () => {
     if (helper === "off") { setCan(reach === "off" ? "no-helper" : "no-reach"); return; }
     if (helper === "checking") return;
-    const r = await call();
+    const mine = picks.current, r = await call();
     /* The Helper answers /health but not /limits: an older Helper refuses the path with no CORS, so the read fails. */
     if (!r || r.chatSlots === null) { setCan("old-helper"); return; }
     setCan("yes");
-    if (!dragging.current) { const n = clampSlots(r.chatSlots); setSlots(n); keep(n); }
+    if (!saving.current && mine === picks.current) { const n = clampSlots(r.chatSlots); setSlots(n); keep(n); }
   }, [helper, reach]);
 
   React.useEffect(() => {
@@ -138,10 +151,13 @@ export function ChatRoom({ here, tone = "#35c8ff", stuck = [], priv = false }: {
   }, [read]);
 
   const save = (n: number) => {
+    const mine = ++picks.current;
+    saving.current = true; setSlots(n); setAt(null); count.current?.focus();
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
       const r = await call({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chatSlots: n }) });
-      dragging.current = false;
+      if (mine !== picks.current) return;
+      saving.current = false;
       if (r?.chatSlots != null) { setSlots(r.chatSlots); keep(r.chatSlots); } else void read();
     }, SAVE_AFTER_MS);
   };
@@ -149,26 +165,28 @@ export function ChatRoom({ here, tone = "#35c8ff", stuck = [], priv = false }: {
 
   const editable = can === "yes";
   const why = can === "no-helper" ? NO_HELPER_WORDS : can === "no-reach" ? CHROME_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
-  /* 🪶 SLIM (J, 22 Nov: "the slider chat should be very small and maybe just a number counter with a small slider"):
-     one row, the counter and a short slider. 🧹 ROOM STRIP (J, 24 Nov): nothing opens under the counter any more. */
+  /* 🪶 SLIM, 🧹 ROOM STRIP, 🔢 NO SLIDER: one counter and nothing else; the numbers show only while J picks one. */
   const mine = working === null ? null : here ?? working;
   return (
     <section data-chat-room="" data-chat-slots={slots} data-chat-working={working ?? ""} data-chat-here={mine ?? ""} data-chat-room-can={can} aria-label="Chats at once"
       onClick={(e) => e.stopPropagation()}
       className="relative flex h-6 shrink-0 items-center gap-1.5 text-[11.5px]" style={{ color: "#d9f3ff" }}>
-      <span role="img" data-chat-room-count="" aria-label={`${[workingWords(mine, slots), roomWords(working, slots), why].filter(Boolean).join(". ")}`}
-        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 font-bold tabular-nums" style={{ background: "rgba(6,20,32,.6)", border: "1px solid rgba(53,200,255,.35)", opacity: editable ? 1 : 0.6 }}>
+      <button type="button" ref={count} data-chat-room-count="" aria-haspopup="true" aria-expanded={!!at} aria-disabled={!editable} title={why ?? "Chats at once: press to change"}
+        onClick={() => { if (!editable) return; const r = count.current!.getBoundingClientRect(); setAt((v) => (v ? null : { x: Math.max(8, Math.min(r.left, window.innerWidth - 150)), y: r.bottom + 4 })); }}
+        aria-label={`${[workingWords(mine, slots), roomWords(working, slots), why].filter(Boolean).join(". ")}`}
+        className="inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 font-bold tabular-nums" style={{ minWidth: 54, color: "inherit", background: "rgba(6,20,32,.6)", border: "1px solid rgba(53,200,255,.35)", cursor: editable ? "pointer" : "default" }}>
         <Users aria-hidden className="size-3 shrink-0" style={{ color: tone }} />
         {mine === null ? slots : `${Math.min(mine, slots)} / ${slots}`}
-      </span>
+      </button>
       <StuckMark chats={stuck} priv={priv} />
-      <label className="flex items-center">
-        <span className="sr-only">Chats at once</span>
-        <input type="range" data-chat-room-slider="" min={SLOTS_MIN} max={SLOTS_MAX} step={1} value={slots} disabled={!editable}
-          aria-valuetext={`${slots} chats at once`}
-          onChange={(e) => { const n = clampSlots(Number(e.target.value)); dragging.current = true; setSlots(n); save(n); }}
-          className="h-1.5 cursor-pointer disabled:cursor-default disabled:opacity-50" style={{ width: 90, accentColor: tone }} />
-      </label>
+      {at ? createPortal(
+        <span ref={pop} role="group" aria-label="Chats at once" data-chat-room-pick="" onClick={(e) => e.stopPropagation()}
+          style={{ position: "fixed", zIndex: 95, left: at.x, top: at.y, display: "flex", gap: 3, padding: 4, borderRadius: 8, background: "rgba(6,20,32,.97)", border: `1px solid ${tone}` }}>
+          {Array.from({ length: SLOTS_MAX - SLOTS_MIN + 1 }, (_, i) => SLOTS_MIN + i).map((n) => (
+            <button key={n} type="button" data-chat-room-set={n} aria-pressed={n === slots} aria-label={`${n} chat${n === 1 ? "" : "s"} at once`} onClick={() => save(n)}
+              style={{ width: 24, height: 24, borderRadius: 6, border: 0, cursor: "pointer", fontSize: 12, fontWeight: 800, color: n === slots ? "#06141f" : "#d9f3ff", background: n === slots ? tone : "rgba(255,255,255,.08)" }}>{n}</button>
+          ))}
+        </span>, document.body) : null}
     </section>
   );
 }

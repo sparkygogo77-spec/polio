@@ -41,12 +41,14 @@ export function BrowserRoom({ tone = "#35c8ff" }: { tone?: string }) {
   const [old, setOld] = React.useState(false);
   const [drag, setDrag] = React.useState<number | null>(null);
   const dragging = React.useRef(false);
+  /* An answer to a read that left before the newest drag is old: it would throw the knob back (J, 12 Dec: "flickering"). */
+  const picks = React.useRef(0);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const read = React.useCallback(async () => {
     if (helper === "off" || helper === "checking" || document.hidden) return;
-    const l = await call();
-    if (dragging.current) return;
+    const mine = picks.current, l = await call();
+    if (dragging.current || mine !== picks.current) return;
     setOld(l === null);
     if (l) setLine(l);
   }, [helper]);
@@ -58,10 +60,12 @@ export function BrowserRoom({ tone = "#35c8ff" }: { tone?: string }) {
   React.useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   const save = (n: number) => {
+    const mine = ++picks.current;
     dragging.current = true; setDrag(n);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
       const l = await call({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ browserSlots: n }) });
+      if (mine !== picks.current) return;
       dragging.current = false; setDrag(null);
       if (l) setLine(l); else void read();
     }, SAVE_AFTER_MS);
@@ -81,15 +85,16 @@ export function BrowserRoom({ tone = "#35c8ff" }: { tone?: string }) {
     <section data-browser-room="" data-browser-slots={slots ?? ""} data-browser-running={running.length} data-browser-waiting={waiting.length} aria-label="Browser tests at once"
       onClick={(e) => e.stopPropagation()} className="relative flex h-7 shrink-0 items-center gap-1.5 px-2 text-[11.5px]" style={{ color: "#d9f3ff" }}>
       <span role="img" data-browser-room-count="" aria-label={why ? `${label}. ${why}` : label} title={why ? `${label}. ${why}` : label}
-        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 font-bold tabular-nums" style={{ background: "rgba(6,20,32,.6)", border: "1px solid rgba(53,200,255,.35)", opacity: editable ? 1 : 0.6 }}>
+        className="inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 font-bold tabular-nums" style={{ minWidth: 54, background: "rgba(6,20,32,.6)", border: "1px solid rgba(53,200,255,.35)", opacity: editable ? 1 : 0.6 }}>
         <AppWindow aria-hidden className="size-3 shrink-0" style={{ color: tone }} />
         {slots === null ? "–" : `${running.length} / ${slots}`}
       </span>
-      <label className="flex shrink-0 items-center">
+      {/* No knob until the number is known: it would start at 1 and jump. */}
+      {slots === null ? null : <label className="flex shrink-0 items-center">
         <span className="sr-only">Browser tests at once</span>
-        <input type="range" data-browser-room-slider="" min={line?.min ?? 1} max={line?.max ?? 4} step={1} value={slots ?? 1} disabled={!editable} aria-valuetext={`${slots ?? 1} browser tests at once`}
+        <input type="range" data-browser-room-slider="" min={line?.min ?? 1} max={line?.max ?? 4} step={1} value={slots} disabled={!editable} aria-valuetext={`${slots} browser tests at once`}
           onChange={(e) => save(Number(e.target.value))} className="h-1.5 cursor-pointer disabled:cursor-default disabled:opacity-50" style={{ width: 72, accentColor: tone }} />
-      </label>
+      </label>}
       {why ? <span data-browser-room-why="" className="min-w-0 truncate" style={{ color: "#8fb3c7" }}>{why}</span> : (
         <span data-browser-room-line="" className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto whitespace-nowrap" style={{ scrollbarWidth: "none" }}>
           {running.map((r, i) => chip(r, i, false))}

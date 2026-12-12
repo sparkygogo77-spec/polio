@@ -53,6 +53,8 @@ import * as fights from "./stage/fights";
 import * as senses from "./stage/senses";
 import * as gaze from "./stage/gaze";
 import * as camclear from "./stage/camclear";
+import * as anvil from "./stage/anvil";
+import type { HeldItem } from "@/features/play/hotbar";
 import { comfortAmount } from "@/features/playtest/feel/comfort";
 export { type ViewName, type Look, type CameraInfo, type FollowCode, FOLLOWS, type TakeTime, takeTimeOf, EYE, type CarriedView, FIRST_FOV, THIRD, followOfName, fpsOfTimes, partName, fitBox } from "./stage/common";
 
@@ -280,7 +282,7 @@ export class ModelStage {
       if (this.follow) this.ride();
       /* 🦅 PLAYIN: flying or walking in the sandbox moves the camera; everything else keeps living. */
       if (this.flyer?.on) { this.flyer.step(dt, this.camera, this.controls.target, this.oneWorld()); if (this.flyer.busy()) this.isDirty = true; }
-      if (this.world) { this.weighMain(); this.rideWorld(this.paused ? 0 : real); }
+      if (this.world) { this.weighMain(); this.stepAnvil(real); this.rideWorld(this.paused ? 0 : real); }
       if (this.pingMark) this.stepPing(real);
       if (this.guests.length) this.cullFar();
       /* 🌊 SIMVIEW3: its head turns to face you (or what it fights); the fish school round it. */
@@ -746,6 +748,17 @@ export class ModelStage {
   fly(...a: Parameters<typeof flycam.fly>) { return flycam.fly.call(this, ...a); }
   land(...a: Parameters<typeof flycam.land>) { return flycam.land.call(this, ...a); }
   flyState() { return this.flyer?.state() ?? null; }
+  /** 🔨 ANVIL: the anvil every sandbox has (the item on it, stage/anvil.ts), and the item you hold in 1st person. */
+  anvil: anvil.Anvil | null = null;
+  holding: HeldItem | null = null;
+  mainIsItem() { return anvil.mainIsItem.call(this); }
+  anvilOf() { return anvil.anvilOf.call(this); }
+  anvilSpot() { anvil.anvilSpot.call(this); }
+  anvilMain() { anvil.anvilMain.call(this); }
+  holdItem() { return anvil.holdItem.call(this); }
+  stepAnvil(dt: number) { anvil.stepAnvil.call(this, dt); anvil.stepPerson.call(this, dt); }
+  anvilHere() { return anvil.anvilHere.call(this); }
+  anvilState() { return anvil.anvilState.call(this); }
   /** In a sandbox world (Play walks in it; without one Play opens its own block world). */
   get sandboxed() { return !!this.world; }
   cameraPose(...a: Parameters<typeof flycam.cameraPose>) { return flycam.cameraPose.call(this, ...a); }

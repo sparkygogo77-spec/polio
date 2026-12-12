@@ -41,6 +41,8 @@ export class PlayKit {
   readonly hand = new THREE.Group();
   readonly arm = new GameArm(true);
   private armInner: THREE.Object3D;
+  /** 🔨 ANVIL: the other fist (the same arm, mirrored), up only while your hands are bare. */
+  private other = new GameArm(true);
   private armTail: THREE.Matrix4;
   /** The block in the fist (inside the arm). */
   private fistItem = new THREE.Group();
@@ -66,7 +68,8 @@ export class PlayKit {
     this.armInner = this.arm.group.children[0]!;
     /* armRest = T(0.64, −0.6, −0.72) · RotY(45°) · tail: keep the tail, the swing moves the head. */
     this.armTail = new THREE.Matrix4().makeRotationY(D(45)).invert().multiply(new THREE.Matrix4().makeTranslation(-0.64000005, 0.6, 0.71999997)).multiply(armRest());
-    this.hand.add(this.arm.group);
+    this.hand.add(this.arm.group, this.other.group);
+    this.other.group.visible = false;
     /* The fist: the arm's hand end (−1, 9..10 px along the arm). */
     this.fistItem.position.set(-1 / 16, 10.5 / 16, 0);
     this.fistItem.name = "play_fist_item";
@@ -87,6 +90,12 @@ export class PlayKit {
   /** Puts the item in your hand: a lantern lower left (loaded once), a block in the fist. */
   setItem(item: HeldItem) {
     this.fistItem.clear();
+    /* 🔨 ANVIL: bare hands: both fists up, they punch. */
+    const bare = item.kind === "hand";
+    this.motion.fists = bare;
+    this.other.group.visible = bare;
+    this.arm.group.position.set(0, 0, 0); this.arm.group.rotation.set(0, 0, 0);
+    if (bare) { this.arm.group.visible = true; this.gun.show(false); this.lantern.visible = false; return; }
     /* 🔫 GUN1911B: a gun is drawn in its own pass with its own arm; this hand's arm and lantern step aside. */
     const gun = item.kind === "gun";
     this.arm.group.visible = !gun;
@@ -127,6 +136,9 @@ export class PlayKit {
       }).catch(() => { /* the model is missing: the hand shows alone */ });
     }
   }
+
+  /** 🔨 ANVIL: H: the item away (bare fists), or back in your hand. */
+  stow() { this.hotbar.stowed = !this.hotbar.stowed; this.attack(false); this.setItem(this.hotbar.held); }
 
   /** A key 1..0 (0-based slot). */
   slot(i: number) {
@@ -229,6 +241,12 @@ export class PlayKit {
     const k = handScale(camera.fov);
     this.hand.scale.set(k, k, 1);
     this.arm.group.scale.set(1, 1, 1);
+    /* 🔨 ANVIL: the fist thrown goes out toward the middle of the view; the other holds its guard. */
+    if (this.motion.fists) {
+      const throwOut = (g: THREE.Group, side: 1 | -1, out: number) => { g.scale.set(side, 1, 1); g.position.set(side * -0.34 * out, 0.2 * out, -0.5 * out); g.rotation.set(0.16 * out, 0, side * 0.1 * out); };
+      throwOut(this.arm.group, 1, p.punch.left ? 0 : p.punch.out);
+      throwOut(this.other.group, -1, p.punch.left ? p.punch.out : 0);
+    }
     this.hand.position.set(p.bob.x, p.bob.y, 0);
     this.hand.rotation.set(-p.sway[0] + p.bob.rx + p.aim[1], -p.sway[1] + p.aim[0], p.bob.rz, "ZXY");
     const head = new THREE.Matrix4().makeTranslation(0.64000005 + p.arm.x, -0.6 + p.arm.y, -0.71999997 + p.arm.z)
@@ -273,7 +291,7 @@ export class PlayKit {
     const p = this.pose;
     return {
       item: this.hotbar.held.id, itemKind: this.hotbar.held.kind, selected: this.hotbar.selected, placeable: this.hotbar.placeable(),
-      swing: p ? r(p.swing) : 0, swings: this.motion.swings, sway: p ? p.sway.map(r) : [0, 0], bob: p ? r(this.motion.bob) : 0, walk: r(this.motion.walk),
+      swing: p ? r(p.swing) : 0, swings: this.motion.swings, punches: this.motion.punches, punch: p ? r(p.punch.out) : 0, fists: this.motion.fists, sway: p ? p.sway.map(r) : [0, 0], bob: p ? r(this.motion.bob) : 0, walk: r(this.motion.walk),
       lantern: p ? p.lantern.map(r) : [0, 0], lanternLoaded: this.lantern.children.length > 0, lanternShown: this.lantern.visible, lanternAt: this.lanternOnScreen(),
       aim: this.aim ? { at: this.aim.at, face: this.aim.face, kind: this.aim.kind, dist: r(this.aim.dist) } : null,
       breaking: this.edits.breaking ? { t: r(this.edits.breaking.t), total: this.edits.breaking.total } : null,
@@ -282,5 +300,5 @@ export class PlayKit {
     };
   }
 
-  dispose() { this.hand.removeFromParent(); this.arm.dispose(); this.edits.dispose(); this.gun.dispose(); }
+  dispose() { this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); }
 }

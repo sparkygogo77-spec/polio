@@ -1,0 +1,18 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T05:00:00.000Z",
+  "added": [
+    {
+      "words": "Chats at once is a plain number: press it, then press 1 to 5.",
+      "where": "[data-chat-room-count]",
+      "open": []
+    }
+  ],
+  "removed": [
+    {
+      "words": "The little chats slider that kept flickering in the C-Panel's head.",
+      "where": "[data-chat-room]",
+      "open": []
+    }
+  ]
+}

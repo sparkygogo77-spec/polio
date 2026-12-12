@@ -101,7 +101,7 @@ function shell(root: THREE.Object3D): Shelled {
 /** Each creature's body and status: the main one, then the guests. */
 function bodies(st: ModelStage): { id: string; root: THREE.Object3D; status: Status }[] {
   const out: { id: string; root: THREE.Object3D; status: Status }[] = [];
-  if (st.world && st.root) out.push({ id: "main", root: st.root, status: st.status });
+  if (st.world && st.root && !st.mainIsItem()) out.push({ id: "main", root: st.root, status: st.status });
   for (const g of st.guests) out.push({ id: g.id, root: g.root, status: g.status });
   return out;
 }
@@ -169,7 +169,8 @@ export function minimapNow(st: ModelStage): { dots: Dot[]; cam: { x: number; z: 
   if (!w) return null;
   const dots: Dot[] = [];
   const s = st.status;
-  dots.push({ id: "main", name: st.mainName(), x: w.base.x, z: w.base.z, r: st.mainR * st.sized, mood: s.mood, hp: s.hp, maxHp: s.maxHp, dead: s.dead, heading: st.life?.heading ?? 0 });
+  /* 🔨 ANVIL: an item rules nothing: it is not on the map of who does */
+  if (!st.mainIsItem()) dots.push({ id: "main", name: st.mainName(), x: w.base.x, z: w.base.z, r: st.mainR * st.sized, mood: s.mood, hp: s.hp, maxHp: s.maxHp, dead: s.dead, heading: st.life?.heading ?? 0 });
   for (const g of st.guests) dots.push({ id: g.id, name: g.name, x: g.base.x, z: g.base.z, r: g.radius, mood: g.status.mood, hp: g.status.hp, maxHp: g.status.maxHp, dead: g.status.dead, heading: g.heading });
   const c = st.camera.position, t = st.controls.target;
   return { dots, cam: { x: c.x, z: c.z, tx: t.x, tz: t.z }, world: worldOf(st) };
