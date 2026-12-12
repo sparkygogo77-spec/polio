@@ -82,10 +82,10 @@ try {
   await page.mouse.move(A.cx, A.cy);
   await wait(() => !!document.querySelector("[data-dissect-outline]"));
   await page.mouse.click(A.cx, A.cy, { button: "right" });
-  const acts = await page.locator("[data-pick-act]").evaluateAll((l) => l.map((e) => e.dataset.pickAct));
-  await page.locator("[data-pick-act='remove']").click();
+  const acts = await page.locator("[data-part-act]").evaluateAll((l) => l.map((e) => e.dataset.partAct));
+  await page.locator("[data-part-act='remove']").click();
   await wait((s) => /remove this/.test(document.querySelector(s).value), LINE);
-  check("2. a right press while picking lists what to do; Remove it goes in the prompt", acts.join() === "chip,remove,edit,board,stop" && /\[ui\s\d+[^\]]*\] remove this/.test(await line()), `${acts} ${await line()}`);
+  check("2. a right press while picking lists what to do; Remove it goes in the prompt", acts.join() === "note,remove,edit,chip,bigger,board,other,stop" && /\[ui\s\d+[^\]]*\] remove this/.test(await line()), `${acts} ${await line()}`);
   await page.keyboard.press("Escape");
   await wait(() => !document.querySelector("[data-dissect-outline]"));
 
@@ -192,6 +192,61 @@ try {
   check("8. Mark up leaves the key grid as it is", k0.split("|").length >= 6 && k0 === k1, `${k0}\n      ${k1}`);
   check("8. its tools are on screen all the same", await page.locator("[data-markup-bar] [data-markup-tool='area']").count() + await page.locator("[data-markup-more]").count() > 0);
   await shoot?.("crosschip-8-markup");
+  /* ---- 10: the three J asked for again */
+  const marks = () => page.evaluate(() => window.__markup.edits().map((e) => ({ kind: e.kind, shape: e.shape, note: e.note, name: e.target?.name || e.target?.text || "", box: e.box })));
+  const prompt = page.locator("[data-markup-prompt]");
+  check("10. marking with the C-Panel open, there is a box to type in", await prompt.isVisible() && (await boxOf("[data-markup-prompt]")).w >= 120, JSON.stringify(await boxOf("[data-markup-prompt]")));
+  await page.mouse.move(700, 560); await page.mouse.down(); await page.mouse.move(900, 600, { steps: 10 }); await page.mouse.up();
+  await page.waitForTimeout(300);
+  await page.keyboard.type("make this blue");
+  let m = await marks();
+  check("10. draw, then type: the words are that mark's", m.length === 1 && m[0].kind === "stroke" && m[0].note === "make this blue" && await prompt.inputValue() === "make this blue", JSON.stringify(m));
+  await page.keyboard.press("Enter");
+  await shoot?.("crosschip-10-box");
+  const M = await boxOf("[data-line-crosshair]");
+  const right = async (x, y) => { await page.mouse.move(x, y); await page.mouse.click(x, y, { button: "right" }); await page.locator("[data-part-menu]").waitFor({ timeout: 4000 }).catch(() => {}); };
+  await right(M.cx, M.cy);
+  const same = (await page.locator("[data-part-act]").evaluateAll((l) => l.map((e) => e.dataset.partAct))).join();
+  check("10. a right press in Mark up opens the crosshair's own list, on the C-Panel's keys too", same === acts.join() && await page.locator("[data-part-menu='markup']").count() === 1, same);
+  await page.locator("[data-part-act='remove']").click();
+  m = await marks();
+  check("10. Remove it marks that part, with the pen still in hand", m.length === 2 && m[1].kind === "remove" && Math.abs(m[1].box.x - M.x) <= 1 && Math.abs(m[1].box.y - M.y) <= 1, JSON.stringify(m[1]));
+  await right(700, 620);
+  const n1 = await page.locator("[data-part-menu]").getAttribute("data-part-menu-name");
+  await page.locator("[data-part-act='bigger']").click();
+  const n2 = await page.locator("[data-part-menu]").getAttribute("data-part-menu-name");
+  await page.locator("[data-part-act='note']").click();
+  await page.waitForTimeout(200);
+  await page.keyboard.type("smaller please");
+  m = await marks();
+  check("10. the part around it, then say what to change there", n1 !== n2 && m.length === 3 && m[2].shape === "note" && m[2].note === "smaller please" && m[0].note === "make this blue", JSON.stringify({ n1, n2, m: m.map((x) => [x.kind, x.note]) }));
+  await page.keyboard.press("Enter");
+  /* The tag: every visible chat and head part, pressed, then the pointer taken across other parts to ✕ Remove. */
+  if (!(await page.locator("[data-markup-tool='move']").count())) await page.locator("[data-markup-more]").click();
+  await page.locator("[data-markup-tool='move']").first().click();
+  const spots = [[200, 320], [200, 420], [480, 168], [600, 230], [700, 560], [960, 640], [80, 206], [42, 115]];
+  const missed = [];
+  for (const [x, y] of spots) {
+    const before = (await marks()).length;
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up();
+    await page.waitForTimeout(900);
+    const name = await page.locator("[data-markup-part-tag]").getAttribute("data-markup-part-tag", { timeout: 2000 }).catch(() => null);
+    const btn = await boxOf("[data-markup-remove]"), held = await boxOf("[data-markup-hover]");
+    if (!btn) { missed.push([x, y, "no tag"]); continue; }
+    await page.mouse.move(btn.cx, btn.cy, { steps: 25 });
+    await page.waitForTimeout(80);
+    const still = await page.locator("[data-markup-part-tag]").getAttribute("data-markup-part-tag", { timeout: 1000 }).catch(() => null);
+    await page.mouse.down(); await page.mouse.up();
+    const now = await marks(), got = now.at(-1);
+    if (now.length !== before + 1 || got.kind !== "remove" || still !== name || Math.abs(got.box.x - held.x) > 1 || Math.abs(got.box.y - held.y) > 1) missed.push([x, y, name, still, now.length - before, got.kind, got.box, held]);
+  }
+  check(`10. Remove takes out the very part pressed, ${spots.length} of ${spots.length} times`, missed.length === 0, JSON.stringify(missed));
+  let c0 = (await marks()).length;
+  await page.mouse.move(850, 320); await page.waitForTimeout(150); await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(100);
+  await page.keyboard.press("Delete");
+  check("10. so does the Delete key", (await marks()).length === c0 + 1 && (await marks()).at(-1).kind === "remove");
+  for (let i = 0; i < 20 && (await marks()).length; i++) await page.locator("[data-markup-undo]").click();
+
   if (!(await page.locator("[data-markup-tool='area']").count())) await page.locator("[data-markup-more]").click();
   await page.locator("[data-markup-tool='area']").first().click();
   const bar = await boxOf("[data-app-topbar]");

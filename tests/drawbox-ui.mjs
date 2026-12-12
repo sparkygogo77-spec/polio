@@ -34,6 +34,7 @@ try {
   log("builder"); await page.evaluate(() => { window.__home?.leave?.(); }); log("left home");
   const button = page.locator("[data-drawbox-button]").first();
   await page.locator("[data-markup-button]").first().waitFor({ state: "attached", timeout: 120_000 }); await page.waitForTimeout(1500);
+  await page.evaluate(() => { window.__home?.leave?.(); }); await page.waitForTimeout(500);
   /* 🎯 CROSSCHIP (J, 11 Dec: one drawing tool): no button of its own until a box is drawn; its command starts it. */
   check("no Draw a box button in the top bar with no boxes waiting", (await button.count()) === 0);
   /* The key works once the page is live: pressed until the palette is there. */
@@ -76,7 +77,7 @@ try {
   await page.locator("[data-drawbox-toggle]").click();
   await page.locator('[data-drawbox-layer="draft"]').waitFor({ timeout: 5000 });
   await page.reload({ waitUntil: "load" });
-  await page.evaluate(() => window.__home?.leave?.());
+  await page.waitForTimeout(3000); await page.evaluate(() => window.__home?.leave?.()); await page.waitForTimeout(500);
   await page.locator('[data-drawbox-box="2"]').waitFor({ timeout: 60_000 });
   check("the boxes stay as a draft through a reload", (await page.locator("[data-drawbox-box]").count()) === 2);
 
