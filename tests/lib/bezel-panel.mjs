@@ -32,7 +32,7 @@ const KEPT = { edits: [
   { id: 2, kind: "area", note: "", after: [], box: { x: 80, y: 40, w: 90, h: 60 }, elements: [] },
 ], pics: {}, focus: null, zoom: false, failed: "" };
 
-export async function openPanel(base, shots, { kept = true } = {}) {
+export async function openPanel(base, shots, { kept = true, answers = {} } = {}) {
   const posts = [];
   if (shots) mkdirSync(shots, { recursive: true });
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
@@ -43,6 +43,7 @@ export async function openPanel(base, shots, { kept = true } = {}) {
     const cors = { "access-control-allow-origin": origin, vary: "Origin" };
     const json = (b) => r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
     if (method === "OPTIONS") return r.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" }, body: "" });
+    if (method === "GET" && answers[u.pathname]) return json(answers[u.pathname]);
     if (u.pathname === "/health") return json({ helper: true, paired: true });
     if (u.pathname === "/lanes/pc") return json({ ok: true, at: Date.now(), memTotal: 0, owners: [] });
     if (method === "POST") { posts.push({ path: u.pathname, ...JSON.parse(r.request().postData() ?? "{}") }); return json({ ok: true, at: new Date().toISOString() }); }
@@ -60,6 +61,7 @@ export async function openPanel(base, shots, { kept = true } = {}) {
   await ctx.addInitScript((kept) => { try { localStorage.setItem("polio.helper.seen", "1"); localStorage.setItem("polio.markup.kept.v1", JSON.stringify(kept)); } catch {} }, kept ? KEPT : { edits: [], pics: {}, focus: null, zoom: false, failed: "" });
   const page = await ctx.newPage();
   page.setDefaultTimeout(30_000);
+  page.setDefaultNavigationTimeout(150_000); /* a dev server on a busy PC takes over 30 s to hand over the first page */
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await openBoard(page, base, "solface");

@@ -163,20 +163,30 @@ try {
   const line = page.locator(`${G} [data-one-line] [data-one-words]`).first();
   await line.click({ button: "right" });
   await page.waitForSelector("[data-panelfont-menu]", { timeout: 5000 }).catch(() => {});
-  const has = await page.evaluate(() => ["data-panelfont-paint", "data-panelfont-spacing", "data-panelfont-leading", "data-panelfont-italic", "data-panelfont-underline", "data-panelfont-caps"].filter((a) => !document.querySelector(`[${a}]`)));
+  /* 📝 NOTELINE: the settings are sorted under the wheel's keys; each is looked for under its own. */
+  const missing = [];
+  for (const [k, marks] of [["size", ["data-panelfont-spacing", "data-panelfont-leading"]], ["style", ["data-panelfont-italic", "data-panelfont-underline", "data-panelfont-caps"]], ["colour", ["data-panelfont-paint"]]]) {
+    await page.locator(`[data-shard="${k}"]`).click();
+    for (const a of marks) if (!(await page.locator(`[${a}]`).count())) missing.push(a);
+  }
   await page.locator('[data-panelfont-paint="mark"]').click();
   await page.locator("[data-huefont-hex]").fill("#00ff00");
+  await page.locator('[data-shard="size"]').click();
   await page.locator("[data-panelfont-spacing]").fill("10");
+  await page.locator('[data-shard="style"]').click();
   await page.locator("[data-panelfont-italic]").click();
   await page.waitForTimeout(300);
   await shot(page, "5-menu.png");
   const lineLook = await page.locator(`${G} [data-one-line] [data-one-words]`).first().evaluate((el) => { const li = el.closest("[data-one-line]"), a = getComputedStyle(el), b = getComputedStyle(li); return { words: a.backgroundColor, line: b.backgroundColor, italic: a.fontStyle, spacing: a.letterSpacing }; });
+  await page.locator('[data-shard="colour"]').click();
+  if (!(await page.locator("[data-panelfont-mark-none]").count())) await page.locator('[data-panelfont-paint="mark"]').click();
   await page.locator("[data-panelfont-mark-none]").click();
   await page.waitForTimeout(200);
   const noneLook = await page.locator(`${G} [data-one-line] [data-one-words]`).first().evaluate((el) => getComputedStyle(el).backgroundColor);
   check("5 the right-click menu paints the highlight behind the words (or none), with letter spacing, line height, italic, underline and capitals",
-    has.length === 0 && lineLook.words === "rgb(0, 255, 0)" && lineLook.line === "rgb(0, 255, 0)" && lineLook.italic === "italic" && lineLook.spacing !== "normal" && noneLook === "rgba(0, 0, 0, 0)",
-    JSON.stringify({ missing: has, lineLook, noneLook }));
+    missing.length === 0 && lineLook.words === "rgb(0, 255, 0)" && lineLook.line === "rgb(0, 255, 0)" && lineLook.italic === "italic" && lineLook.spacing !== "normal" && noneLook === "rgba(0, 0, 0, 0)",
+    JSON.stringify({ missing, lineLook, noneLook }));
+  await page.locator('[data-shard="more"]').click();
   await page.locator("[data-part-look-reset]").click().catch(() => {});
   await page.keyboard.press("Escape");
 

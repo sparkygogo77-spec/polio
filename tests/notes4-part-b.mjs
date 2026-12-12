@@ -93,6 +93,7 @@ export async function partB(BASE, shots, check) {
     const words = page.locator("[data-stack-kind='sent'] [data-stack-sent-words]").last();
     await words.click({ button: "right" });
     await page.waitForTimeout(500);
+    await page.locator('[data-shard="ground"]').click();
     const ground = page.locator("[data-notes-ground]");
     const hasGround = (await ground.count()) > 0;
     if (hasGround) await page.locator("[data-notes-ground-pick='#0d1a14']").click();
@@ -108,6 +109,7 @@ export async function partB(BASE, shots, check) {
     if (await target.count()) {
       await target.click({ button: "right", position: { x: 40, y: 10 } });
       await page.waitForTimeout(500);
+      if (await page.locator('[data-shard="prompt"]').count()) await page.locator('[data-shard="prompt"]').click();
       const down = page.locator("[data-notes4-ui-chip='down']");
       if (await down.count()) await down.click();
       await page.waitForTimeout(1500);

@@ -32,7 +32,9 @@ try {
   await brd.waitFor({ timeout: 10000 });
   const side = await page.evaluate(() => { const a = document.querySelector("[data-agents-left]").getBoundingClientRect(), b = document.querySelector("[data-huefont-board]").getBoundingClientRect(); return { a: [a.left, a.right], b: [b.left, b.right] }; });
   /* 🔤 PANELFONT (J, 10 Dec: "this menu here should be within the right click menu"): it opens at the right-click, beside the words, never over them. */
-  const wb = await words.boundingBox(), bb = await brd.boundingBox();
+  await page.locator('[data-shard="font"]').click();
+  await page.waitForTimeout(250);
+  const wb = await words.boundingBox(), bb = await page.locator("[data-small-wheel-tag]").boundingBox();
   check("the menu opens beside the words, not over them", bb.x >= wb.x + wb.width - 1 || bb.x + bb.width <= wb.x + 1 || bb.y >= wb.y + wb.height - 1 || bb.y + bb.height <= wb.y + 1, JSON.stringify({ wb, bb, side }));
   await brd.locator("[data-panelfont-every]").click();
   check("it offers hundreds of fonts", (await brd.locator("[data-huefont-family]").count()) >= 300);
@@ -41,14 +43,18 @@ try {
   await page.waitForFunction(() => document.fonts.check("16px Lobster"), null, { timeout: 20000 }).catch(() => {});
   const f = await words.evaluate((el) => ({ f: getComputedStyle(el).fontFamily, loaded: document.fonts.check("16px Lobster") }));
   check("a picked font is on the words and loads", /Lobster/.test(f.f) && f.loaded, JSON.stringify(f));
+  await page.locator('[data-shard="colour"]').click();
+  await page.waitForTimeout(250);
   const sv = await brd.locator("[data-huefont-sv]").boundingBox();
   await page.mouse.click(sv.x + sv.width * 0.9, sv.y + sv.height * 0.1);
   const hex = await brd.locator("[data-huefont-hex]").inputValue();
   const c = await words.evaluate((el) => getComputedStyle(el).color);
   const rgb = hex.length === 7 ? `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})` : "?";
   check("a press on the spectrum colours the words", c === rgb, `${c} vs ${hex}`);
+  await page.locator('[data-shard="style"]').click();
   await brd.locator('[data-huefont-align="center"]').click();
   check("align centres the words", (await words.evaluate((el) => getComputedStyle(el).textAlign)) === "center");
+  await page.locator('[data-shard="more"]').click();
   await brd.locator("[data-part-look-reset]").click();
   await page.keyboard.press("Escape");
   check("Esc closes it", (await brd.count()) === 0);

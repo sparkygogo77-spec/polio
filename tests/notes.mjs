@@ -109,11 +109,11 @@ try {
   check("B2. the stack sits above the line", st.stackBottom !== null && st.stackBottom <= st.top + 2, `${st.stackBottom} vs ${st.top}`);
   check("B2. every note its own colour", new Set(st.notes.map((n) => n.ink)).size === st.notes.length);
   await shoot("1-stack");
-  /* A press on a line takes it back into the box. */
+  /* 📝 NOTELINE (J, 11 Dec: "i should be able to edit the notes inthe place they are"): a press on a line edits it there. */
   await page.locator("[data-stack-line='0']").click();
   await page.waitForTimeout(250);
-  const back = await page.evaluate((p) => ({ letter: document.querySelector(p + "[data-void-letter]")?.getAttribute("data-void-letter"), lines: [...document.querySelectorAll("[data-note-stack] [data-stack-kind='line']")].map((e) => e.getAttribute("data-stack-note")) }), P);
-  check("B3. a press on N3 brings it into the line; N5 goes up", back.letter === "N3" && back.lines.join() === "N4,N5", JSON.stringify(back));
+  const back = await page.evaluate((p) => ({ letter: document.querySelector(p + "[data-void-letter]")?.getAttribute("data-void-letter"), inNote: !!document.activeElement?.matches("[data-stack-line='0']") }), P);
+  check("B3. a press on N3 puts the caret in it where it stands; the line keeps N5", back.inNote && back.letter === "N5", JSON.stringify(back));
   /* Typing in: blur, then a press on the line; mid-way the notes are typing, by 0.8 s all whole. */
   await page.locator("body").click({ position: { x: 1200, y: 400 } });
   await page.waitForTimeout(200);
