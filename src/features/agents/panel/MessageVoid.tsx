@@ -15,6 +15,7 @@ import { keepNotePics, picKey } from "../coordpanel/noteKeep";
 import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { HELPER_ORIGIN } from "../context";
 import { appLink, newCoordinatorPrompt } from "../queue/queue";
+import { StartPageKey } from "../queue/start/StartPageKey";
 import { ANSWER_URL } from "../Decisions";
 import { STATE_COLOUR, isOpen, whenOf, type Decision, type LanesFeed } from "../lanes";
 import { CircleHelp } from "lucide-react";
@@ -879,6 +880,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           <IterPick tone={colour.outer} ink={INK} edge={EDGE} />
           {/* 📎 NOTEAT: Research beside Iterations; it also holds the page's `@` list of notes and status lines. */}
           <ResearchKey tone={colour.outer} ink={INK} edge={EDGE} />
+          {/* 🚀 STARTPAGE: the Start page, from the coordinator's +. */}
+          {bare ? <StartPageKey tone={colour.outer} ink={INK} edge={EDGE} onOpened={onEscape} /> : null}
           <span style={{ flex: "1 1 auto" }} />
           <span data-void-near-line="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {toNew ? (
