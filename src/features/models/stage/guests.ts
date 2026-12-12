@@ -128,6 +128,10 @@ export function stepPrey(this: ModelStage, dt: number) {
   const w = this.world;
   const hunters = [...(w && !this.mainIsItem() ? [{ id: "main", name: this.mainName(), at: w.base, radius: this.mainR * this.sized, dead: this.status.dead }] : []), ...this.guests.map((g) => ({ id: g.id, name: g.name + " " + g.url, at: g.base, radius: g.radius, dead: g.status.dead }))];
   if (!pf.list.length || Math.random() < dt) pf.sync(hunters, world);
+  /* 🐺 PACKHUNT: a wolf pack comes for a mammoth; it turns on the wolf that comes in (unless you set it on something). */
+  const turn = (id: string, on: string | undefined) => (wolf: string) => { if (!on || on.startsWith("prey:wolf:")) this.attack(id, wolf); };
+  const quarry = hunters.map((h) => { const g = h.id === "main" ? null : this.guest(h.id); return { id: h.id, name: h.name, busy: h.id === "main" ? this.mainHold > 0 : !!g?.holding, foe: () => this.foe(h.id), turnOn: turn(h.id, h.id === "main" ? this.mainTask?.foe.id : g?.foe?.id) }; });
+  for (const e of pf.hunt(dt, quarry, world)) this.fightEvent(e);
   pf.step(dt, world, hunters, this.camera.position);
 }
 
