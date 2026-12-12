@@ -1,0 +1,22 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T05:50:00Z",
+  "added": [
+    {
+      "words": "Wolves hunt the mammoth as a pack: four circle it, run in and bite. One it throws lands, skids, gets up limping and goes back in first. After a hit the pack gathers and strikes again, or flees together",
+      "where": "body",
+      "in": "Sandbox → any mammoth on land, about ten seconds after it is there"
+    },
+    {
+      "words": "Anything thrown in a fight lands with its speed and skids to a stop, instead of stopping dead where it crashed",
+      "where": "body",
+      "in": "Sandbox → a fight"
+    },
+    {
+      "words": "No round boulders: the rock the mammoth flings is a stack of stone blocks, and the wolf in its own clips is a cube wolf",
+      "where": "body",
+      "in": "Sandbox → a mammoth"
+    }
+  ],
+  "removed": []
+}
