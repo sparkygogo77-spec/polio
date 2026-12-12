@@ -8,6 +8,7 @@ import { readLanes, type LanesFiles } from "../lanes.ts";
 import { readKitsFor } from "../kits.ts";
 import { readUsage } from "../usage.ts";
 import { readWatch, watchDirsFor } from "../watch.ts";
+import { readLook, readLooks } from "../looks.ts";
 import { readTokens } from "../../feeds/tokens.ts";
 import { buildSnapshot } from "../feedSnapshot.ts";
 
@@ -17,6 +18,9 @@ export const JOBS = {
   usage: (file: string) => readUsage(dirname(file)),
   watch: (file: string) => readWatch(watchDirsFor(file)),
   tokens: (file: string) => readTokens(watchDirsFor(file)),
+  looks: (file: string) => readLooks(watchDirsFor(file)),
+  /** One picture, handed back as it is and never kept: the reader would hold every picture J opens. */
+  look: (a: { file: string; chat: string; id: string }) => readLook(watchDirsFor(a.file), a.chat, a.id),
   /** Not for the Builder: the Feed's copy, handed back as it is (a Map of files, a Set). */
   snapshot: (a: { file: string; modelHome?: string; now: number }) => buildSnapshot(a.file, a.modelHome, a.now),
 };

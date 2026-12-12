@@ -10,7 +10,7 @@
  *   change it (Gemini's edit system, with pictures you add beside it).
  *   Background (J, 9 Dec: "seamlessly run in the back within builder"): on by default; Gemini's window stays minimised
  *   behind the Builder and comes forward only to sign in or when J presses Show.
- *   Chats do the same with `node agents/nano.mjs "words" --pic file`; their runs show here too.
+ *   Chats prepare theirs with `node agents/nano.mjs "words" --pic file`; each waits at the top for J's Send (🧳 GEMPACK, GeminiWaiting.tsx).
  *   🤖 GEMINIMAKE (J, 11 Dec: "add a model design we have for a polish design, new variations, or new designs for completely
  *   new ideas … use the same chat for it or allow me to select chats … im not sure what its going to do when i press
  *   make"): Add a model (our models as pictures, NanoModels.tsx); Just my words · Polish · Variations · New ideas (the
@@ -20,6 +20,7 @@
 import * as React from "react";
 import { HELPER_ORIGIN } from "../agents/context";
 import { NanoModels } from "./NanoModels";
+import { GeminiWaiting, type Held } from "./GeminiWaiting";
 import { KINDS, canMake, chatOptions, chatUrlFor, fullPrompt, makeWill, type ChatOption, type ChatPick, type MakeKind } from "./nanoMake";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", BAN = "#facc15", GOOD = "#3ef08a", WARN = "#ffb020";
@@ -27,8 +28,8 @@ const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const chip: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.28)", cursor: "pointer", whiteSpace: "nowrap" };
 const field: React.CSSProperties = { boxSizing: "border-box", fontFamily: mono, fontSize: 12.5, color: INK, background: "rgba(0,0,0,.45)", border: "1px solid rgba(255,255,255,.22)", borderRadius: 6, padding: "6px 8px" };
 
-type Run = { id: string; at: string; prompt: string; picturesIn: string[]; fresh: boolean; from: string; state: "waiting" | "working" | "done" | "failed"; step?: string; pictures: string[]; text?: string; error?: string; ms?: number; chatUrl?: string; intoChat?: string };
-type NanoState = { ok: boolean; error?: string; open: boolean; signedIn: boolean | null; browser: boolean; background: boolean; hidden: boolean; now: Run | null; waiting: Run[]; runs: Run[]; chats?: boolean; chatNow?: string | null };
+type Run = { id: string; at: string; prompt: string; picturesIn: string[]; fresh: boolean; from: string; state: "waiting" | "working" | "done" | "failed"; step?: string; pictures: string[]; text?: string; error?: string; ms?: number; chatUrl?: string; intoChat?: string; title?: string };
+type NanoState = { ok: boolean; error?: string; open: boolean; signedIn: boolean | null; browser: boolean; background: boolean; hidden: boolean; now: Run | null; waiting: Run[]; runs: Run[]; chats?: boolean; chatNow?: string | null; held?: Held[] };
 /** `model`: the name of our model whose picture this is (Add a model). */
 type Pic = { key: string; mime: string; data?: string; path?: string; src: string; model?: string };
 
@@ -132,6 +133,7 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2.5">
+        {st?.held ? <GeminiWaiting held={st.held} call={call} onSaid={setSaid} onChanged={() => void read()} /> : null}
         <div data-nano-ask="" className="flex shrink-0 flex-col gap-2">
           <textarea data-nano-prompt="" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} aria-label="What Nano Banana should make"
             placeholder="What to make (paste or drop pictures anywhere here)…" style={{ ...field, resize: "vertical", width: "100%" }}
@@ -185,7 +187,7 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
                 <b style={{ color: r.state === "failed" ? WARN : r.state === "done" ? GOOD : BAN }}>{r.state === "working" ? r.step ?? "working" : r.state === "waiting" ? "waiting its turn" : r.state === "failed" ? "failed" : `${r.pictures.length} picture${r.pictures.length === 1 ? "" : "s"}`}</b>
                 <span style={{ color: DIM }}>{r.from} · {new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}{r.ms ? ` · ${Math.round(r.ms / 1000)}s` : ""}{r.fresh ? " · new chat" : r.intoChat ? " · a chat you picked" : " · same chat"}{r.picturesIn.length ? ` · ${r.picturesIn.length} picture${r.picturesIn.length === 1 ? "" : "s"} in` : ""}</span>
               </span>
-              <span style={{ fontSize: 12, color: INK, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 64, overflow: "hidden" }} title={r.prompt}>{r.prompt}</span>
+              <span style={{ fontSize: 12, color: INK, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 64, overflow: "hidden" }} title={r.prompt}>{r.title ?? r.prompt}</span>
               {r.error ? <span style={{ fontSize: 11.5, color: WARN }}>{r.error}</span> : null}
               {r.chatUrl && r.state === "done" && helperPicks ? (
                 <span className="flex flex-wrap gap-1.5">

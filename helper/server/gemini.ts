@@ -17,8 +17,9 @@
  * own files above, all under the Pleo folder (dirname of handovers/).
  */
 import { execFile } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { holdFile } from "./geminiGate.ts";
 
 export const KEY_TARGET = "PolioHelper:gemini";
 export const API_BASE = "https://generativelanguage.googleapis.com";
@@ -264,35 +265,22 @@ export async function runJob(pleo: string, agent: string, prompt: string, from: 
   return r;
 }
 
-/** Chats' jobs: agents/ext/<agent>/jobs/<id>.json → <id>.answer.json. One at a time per agent; returns how many ran. */
-export async function runJobFiles(pleo: string, deps: DoorDeps): Promise<number> {
+/** Chats' jobs: agents/ext/<agent>/jobs/<id>.json. 🧳 GEMPACK: never run from here; each waits for J's press in the Builder
+ *  (geminiGate.ts), which then writes <id>.answer.json. Returns how many were put on the waiting list. */
+export function holdJobFiles(pleo: string): number {
   let n = 0;
-  await loadKey(deps.store, deps.env);
   for (const a of doorAgents(pleo)) {
-    if (busy.has(a.agent)) continue;
     const dir = join(pleo, "agents", "ext", a.agent, "jobs");
     let names: string[] = [];
     try { names = readdirSync(dir).filter((f) => /^[\w.-]{1,80}\.json$/.test(f) && !f.endsWith(".answer.json")).sort(); } catch { continue; }
-    for (const f of names) {
-      const id = f.replace(/\.json$/, ""), out = join(dir, `${id}.answer.json`);
-      if (existsSync(out)) continue;
-      const job = readJson(join(dir, f)) as { prompt?: unknown; from?: unknown; fresh?: unknown } | null;
-      try { if (!job && Date.now() - statSync(join(dir, f)).mtimeMs < 5000) continue; } catch { continue; } // still being written
-      const prompt = typeof job?.prompt === "string" ? job.prompt.slice(0, PROMPT_MAX) : "";
-      const from = typeof job?.from === "string" && /^[\w -]{1,40}$/.test(job.from) ? job.from : "a chat";
-      const r = prompt.trim() ? await runJob(pleo, a.agent, prompt, from, deps, { keepChat: job?.fresh !== true ? true : false }) : { ok: false as const, model: a.model, error: "a job is {prompt}", ms: 0 };
-      const images = r.ok ? ((r as { saved?: string[] }).saved ?? []) : [];
-      writeAtomic(out, JSON.stringify(r.ok ? { ok: true, at: isoNow(), agent: a.agent, model: r.model, text: r.text, pictures: images, tokensIn: r.tokensIn, tokensOut: r.tokensOut, ms: r.ms } : { ok: false, at: isoNow(), agent: a.agent, model: r.model, error: r.error }, null, 2) + "\n");
-      n++;
-    }
+    for (const f of names) if (!existsSync(join(dir, f.replace(/\.json$/, ".answer.json"))) && holdFile(pleo, a.agent, join(dir, f))) n++;
   }
   return n;
 }
 
 /** The Helper's watch for chats' job files: every few seconds while it runs. */
-export function watchJobs(pleo: string, deps: DoorDeps, everyMs = 3000): () => void {
-  let going = false;
-  const t = setInterval(() => { if (going) return; going = true; void runJobFiles(pleo, deps).catch(() => 0).finally(() => { going = false; }); }, everyMs);
+export function watchJobs(pleo: string, everyMs = 3000): () => void {
+  const t = setInterval(() => { try { holdJobFiles(pleo); } catch { /* next tick */ } }, everyMs);
   t.unref();
   return () => clearInterval(t);
 }

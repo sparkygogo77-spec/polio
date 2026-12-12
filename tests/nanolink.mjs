@@ -8,7 +8,7 @@
  *   2. Make with two pasted pictures: both reach Gemini's upload, the words are typed, the picture it made is saved and
  *      served to an <img>
  *   3. Keep going with that picture (Edit this): same Gemini chat (no reload), the picture goes back in
- *   4. a chat's job file with a picture path gets an answer file with the picture made
+ *   4. a chat's job file with a picture path waits for J's Send, then gets an answer file with the picture made
  *   6. background (J: "seamlessly run in the back within builder"): on by default, a job tucks the window away, Hide and
  *      the switch are kept
  *   5. a signed-out page fails with "not signed in"; a key-like prompt and another origin are refused
@@ -123,14 +123,17 @@ try {
   await call(p, "POST", "/ext/nano/window", { background: true });
 
   // 4
+  /* 🧳 GEMPACK: a chat's job waits for J's press (tests/gempack.mjs); press Send as he would. */
+  const pressSend = async (id) => { const x = await until(async () => (await call(p, "GET", "/ext/nano")).body?.held?.find((y) => y.id === id), 15_000); return call(p, "POST", "/ext/nano/send", { id, rev: x?.rev }); };
   const jobs = join(pleo, "agents", "ext", "nano", "jobs"); mkdirSync(jobs, { recursive: true });
   const ref = join(pleo, "spider.png"); writeFileSync(ref, PNG);
   writeFileSync(join(jobs, "chat-1.json"), JSON.stringify({ prompt: "glacier crystal spider from this", pictures: [ref], fresh: true, from: "NANODESIGN" }));
+  await pressSend("nano--chat-1");
   const ans = await until(() => existsSync(join(jobs, "chat-1.answer.json")) && JSON.parse(readFileSync(join(jobs, "chat-1.answer.json"), "utf8")), 30_000);
   check("4 a chat's job file with a picture gets an answer file with the picture made", ans?.ok && ans.pictures?.length === 1 && existsSync(ans.pictures[0]) && /got 1 pictures: glacier/.test(ans.text), JSON.stringify(ans)?.slice(0, 200));
   writeFileSync(join(jobs, "chat-2.json"), JSON.stringify({ prompt: "x", pictures: [join(pleo, "nope.png")] }));
-  const bad = await until(() => existsSync(join(jobs, "chat-2.answer.json")) && JSON.parse(readFileSync(join(jobs, "chat-2.answer.json"), "utf8")), 10_000);
-  check("4 a missing picture path is refused in the answer file", bad && bad.ok === false && /picture/.test(bad.error), JSON.stringify(bad));
+  const bad = await pressSend("nano--chat-2");
+  check("4 a missing picture path cannot be sent", bad.status === 400 && /picture/.test(bad.body?.error ?? ""), bad.text);
 
   // 5
   const out = await gctx.newPage(); await out.goto(GURL + "?out=1");

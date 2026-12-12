@@ -24,8 +24,8 @@ export type ExtAgent = {
 export type BenchRow = { agent: string; name: string; model: string; seconds: number | null; costUSD: number | null; steps: number | null; faces: number | null; errors: number | null; error: string; pictures: string[] };
 export type Bench = { rows: BenchRow[]; task: string; round: string; at: number | null };
 
-type Store = { agents: ExtAgent[]; briefs: string[]; readAt: number; reached: boolean; bench: Bench | null };
-export const useExt = create<Store>(() => ({ agents: [], briefs: [], readAt: 0, reached: false, bench: null }));
+type Store = { agents: ExtAgent[]; briefs: string[]; readAt: number; reached: boolean; bench: Bench | null; /** 🧳 GEMPACK: prompts for Gemini waiting for J's press. */ geminiWaits: number };
+export const useExt = create<Store>(() => ({ agents: [], briefs: [], readAt: 0, reached: false, bench: null, geminiWaits: 0 }));
 
 /** Plain fields only; anything odd is dropped, so a half-written file never breaks the panel. */
 export function agentsOf(j: unknown): ExtAgent[] {
@@ -38,7 +38,7 @@ export async function readExt(origin = HELPER_ORIGIN) {
     const r = await fetch(`${origin}/ext`, { cache: "no-store" });
     if (!r.ok) { useExt.setState({ reached: false, readAt: Date.now() }); return; }
     const j = await r.json();
-    useExt.setState({ agents: agentsOf(j), briefs: Array.isArray(j?.briefs) ? j.briefs.filter((b: unknown) => typeof b === "string") : [], reached: true, readAt: Date.now() });
+    useExt.setState({ agents: agentsOf(j), briefs: Array.isArray(j?.briefs) ? j.briefs.filter((b: unknown) => typeof b === "string") : [], reached: true, readAt: Date.now(), geminiWaits: typeof j?.geminiWaits === "number" ? j.geminiWaits : 0 });
   } catch { useExt.setState({ reached: false, readAt: Date.now() }); }
 }
 export async function readBench(origin = HELPER_ORIGIN) {
