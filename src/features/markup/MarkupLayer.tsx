@@ -143,10 +143,6 @@ function findHome(): Home | null {
   if (!dock) return null;
   const hole = rectOf(dock)!;
   const holes = [hole];
-  /* Folded, "⋯" pops the list up above the strip: it takes presses too. */
-  const pop = dock.querySelector("[data-markup-list]");
-  const popBox = pop && dock.dataset.markupDock !== "open" ? rectOf(pop) : null;
-  if (popBox) holes.push(popBox);
   /* 🏮 MODELBOARD 2: a model's slim bar and its Mark up panel take presses through the layer (Send, ×, Rec, Play). */
   passHoles(holes);
   const typing = typingHoles(holes);
@@ -1178,6 +1174,10 @@ function Layer() {
   const place = (ui: React.ReactNode) => mode === "model" ? null : home
     ? createPortal(<div data-markup-ui="dock" style={{ position: "relative", display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>{ui}</div>, home.slot)
     : <div data-markup-ui="floating" className="absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5" style={{ top: "calc(var(--topbar-h, 48px) + 44px)", maxWidth: "calc(100% - 16px)", cursor: "default" }}>{ui}</div>;
+  /* 🧮 EDITBATCH: docked, the list opens above the tool row and over everything: inside the Add strip the control console
+     covered its lower rows, so their grips could not be pressed. Over the layer it needs no hole either. */
+  const overAll = (ui: React.ReactNode) => !home ? ui
+    : createPortal(<div data-markup-ui="list" data-markup-slot="" style={{ position: "fixed", zIndex: 91, width: 460, maxWidth: "calc(100vw - 16px)", left: Math.max(8, Math.min(home.hole.x + home.hole.w, view.w - 8) - 460), bottom: view.h - home.hole.y + 6 }}>{ui}</div>, document.body);
   const strokesNow = edits.filter((e): e is StrokeEdit => e.kind === "stroke");
   const shown = rowDrag.rows.map((r) => r.edit);
 
@@ -1377,18 +1377,18 @@ function Layer() {
       {/* 🧰 MBAR: the edit list and, under it, the tool row: above the coordinator's message box (floating under the top bar only when that box is not on screen). */}
       {place(<>
         {/* 🧹 PANEL3 (J's 23:53 mark 2): docked, the edits queue as symbols on the panel's terminal line, so the list opens only from ⋯. */}
-        {edits.length && (home ? more : !coordOn) ? (
-          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ ...(home ? { position: "absolute", right: 0, bottom: "calc(100% + 6px)", width: 460, zIndex: 1 } : {}), maxHeight: 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
+        {edits.length && (home ? more : !coordOn) ? overAll(
+          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ maxHeight: 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
             {rowDrag.rows.map(({ edit: e, depth }, k) => {
               const n = shownN(k, first), earlier = shown.slice(0, k);
               /* 🧮 EDITBATCH: where a row sits says what it waits for, so the "after" keys show only on the row pointed at. */
               const chips = pointed !== e.id ? [] : [...earlier.slice(-4), ...earlier.slice(0, -4).filter((x) => e.after.includes(x.id))].sort((a, b) => shown.indexOf(a) - shown.indexOf(b));
               const later = e.after.filter((a) => !earlier.some((x) => x.id === a));
               return (
-                <div key={e.id} data-markup-row={n} data-markup-row-id={e.id} data-edit-row={e.id} data-edit-depth={depth} className="flex items-center gap-1.5" onPointerEnter={() => setPointed(e.id)} onPointerLeave={() => setPointed((p) => (p === e.id ? null : p))} style={{ paddingLeft: depth * INDENT, opacity: rowDrag.dragging === e.id ? 0.55 : 1, minHeight: 22, flexWrap: "wrap", flexShrink: 0 }}>
+                <div key={e.id} data-markup-row={n} data-markup-row-id={e.id} data-edit-row={e.id} data-edit-depth={depth} className="flex items-center gap-1.5" onPointerEnter={() => setPointed(e.id)} onPointerLeave={() => setPointed((p) => (p === e.id ? null : p))} style={{ paddingLeft: depth * INDENT, opacity: rowDrag.dragging === e.id ? 0.55 : 1, height: 22, flexWrap: "nowrap", flexShrink: 0 /* one line always: a row that grew when pointed at moved its grip out from under the mouse */ }}>
                   <span data-markup-grip={n} title={GRIP_TITLE} style={{ cursor: "grab", color: "#a9b6c8", userSelect: "none", touchAction: "none", padding: "0 2px" }} onPointerDown={(ev) => rowDrag.grip(ev, e.id)}>⠿</span>
-                  <b style={{ color: chipColour(chipKind(e)), width: 18, textAlign: "right" }}>{n}</b>
-                  <span data-markup-row-words="" style={{ flex: "0 1 auto", minWidth: 40, maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rowWords(e)}</span>
+                  <b style={{ color: chipColour(chipKind(e)), width: 18, flex: "none", textAlign: "right" }}>{n}</b>
+                  <span data-markup-row-words="" title={rowWords(e)} style={{ flex: "0 1 auto", minWidth: 40, maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rowWords(e)}</span>
                   {editing === e.id && !home ? (
                     <input data-markup-edit-note={n} {...noteShotField(e.id)} autoFocus value={e.note} placeholder="A note (Enter)"
                       onChange={(ev) => { const v = ev.target.value; patch(e.id, (x) => ({ ...x, note: v })); }}
@@ -1396,16 +1396,17 @@ function Layer() {
                       onBlur={() => setEditing(null)}
                       style={{ width: home ? 150 : 200, background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.35)", borderRadius: 4, padding: "1px 5px", fontSize: 11.5 }} />
                   ) : (
-                    <button type="button" data-markup-row-note={n} style={{ color: e.note ? "#fff" : "#a9b6c8", maxWidth: home ? 130 : 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => (home ? noteFor(e.id) : setEditing(e.id))}>{e.note ? `“${e.note}”` : "+ note"}</button>
+                    <button type="button" data-markup-row-note={n} style={{ color: e.note ? "#fff" : "#a9b6c8", flex: "0 1 auto", minWidth: 0, maxWidth: home ? 130 : 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => (home ? noteFor(e.id) : setEditing(e.id))}>{e.note ? `“${e.note}”` : "+ note"}</button>
                   )}
-                  <span className="ml-auto flex items-center gap-1">
+                  <span className="ml-auto flex items-center gap-1" style={{ flex: "none", whiteSpace: "nowrap" }}>
+                    {chips.length || later.length ? <span style={{ fontSize: 10.5, color: "#a9b6c8" }}>after</span> : null}
                     {chips.map((x) => {
                       const on = e.after.includes(x.id), m = shownN(shown.indexOf(x), first);
                       return <button key={x.id} type="button" data-markup-after={`${n}:${m}`} aria-pressed={on} title={on ? `Edit ${n} waits for edit ${m}: click to clear` : `Edit ${n} only makes sense once edit ${m} is done`}
                         style={{ fontSize: 10.5, padding: "0 5px", borderRadius: 9, border: `1px solid ${on ? AMBER : "rgba(255,255,255,.25)"}`, color: on ? "#04121c" : "#a9b6c8", background: on ? AMBER : "transparent" }}
-                        onClick={() => setEdits((all) => toggleAfter(all, e.id, x.id))}>after #{m}</button>;
+                        onClick={() => setEdits((all) => toggleAfter(all, e.id, x.id))}>#{m}</button>;
                     })}
-                    {later.map((a) => <button key={a} type="button" data-markup-after={`${n}:${nOf(a)}`} aria-pressed title="Waits for an edit listed below it: click to clear" style={{ fontSize: 10.5, padding: "0 5px", borderRadius: 9, color: "#04121c", background: AMBER }} onClick={() => setEdits((all) => toggleAfter(all, e.id, a))}>after #{nOf(a)}</button>)}
+                    {later.map((a) => <button key={a} type="button" data-markup-after={`${n}:${nOf(a)}`} aria-pressed title="Waits for an edit listed below it: click to clear" style={{ fontSize: 10.5, padding: "0 5px", borderRadius: 9, color: "#04121c", background: AMBER }} onClick={() => setEdits((all) => toggleAfter(all, e.id, a))}>#{nOf(a)}</button>)}
                     <button type="button" data-markup-row-remove={n} aria-label={`Take back edit ${n}`} title="Take this edit back" style={{ color: SOFT, fontWeight: 900, padding: "0 3px" }} onClick={() => remove(e.id)}>×</button>
                   </span>
                 </div>

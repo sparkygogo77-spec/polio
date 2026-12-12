@@ -41,11 +41,21 @@ export function useRowDrag(list: React.RefObject<HTMLElement | null>): { rows: (
       const to = Math.abs(y - y0) < 8 ? home : others.filter((m) => m < y).length;
       return { id, to, steps: Math.round((ev.clientX - x0) / INDENT) };
     };
-    const mv = (ev: PointerEvent) => { ev.preventDefault(); last = at(ev); setDrag(last); };
-    const off = () => { window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", cancel, true); stop.current = null; };
+    /* Held near the top or bottom edge, a list longer than its box scrolls along. */
+    let held: PointerEvent | null = null, timer = 0;
+    const scroll = () => {
+      const l = list.current; if (!l || !held) return;
+      const b = l.getBoundingClientRect(), by = held.clientY < b.top + 16 ? -6 : held.clientY > b.bottom - 16 ? 6 : 0, was = l.scrollTop;
+      if (!by || Math.abs(held.clientY - y0) < 8) return;
+      l.scrollTop += by;
+      if (l.scrollTop !== was) { last = at(held); setDrag(last); }
+    };
+    const mv = (ev: PointerEvent) => { ev.preventDefault(); held = ev; last = at(ev); setDrag(last); };
+    const off = () => { window.clearInterval(timer); window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", cancel, true); stop.current = null; };
     const up = (ev: PointerEvent) => { last = at(ev); off(); setDrag(null); if (last.to !== home || last.steps) setEdits((all) => dragged(all, last.id, last.to, last.steps)); };
     const cancel = () => { off(); setDrag(null); };
     window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", cancel, true);
+    timer = window.setInterval(scroll, 30);
     stop.current = off;
     setDrag(last);
   };

@@ -35,6 +35,7 @@ async function open(base) {
 export async function run(base, check) {
   /* A dev server on a busy PC hands over the first page with pieces missing (they were still compiling): opened again, they are there. */
   let st = null;
+  if (/localhost|127\.0\.0\.1/.test(base)) { const warm = await open(base).catch(() => null); if (warm) { await warm.page.waitForTimeout(45_000); await warm.browser.close(); } }
   for (let i = 1; i <= 4 && !st; i++) st = await open(base).catch((x) => { console.log(`  opening it, try ${i}: ${x.message.slice(0, 900)}`); return null; });
   if (!st) { check("the Builder opened with the markup on", false); return; }
   const { browser, page, errors, posts } = st;
@@ -77,9 +78,20 @@ export async function run(base, check) {
     if (!(await page.locator("[data-markup-list]").count())) await page.locator("[data-markup-more]").click();
     await page.locator("[data-markup-list]").waitFor();
     check("the list shows what builds on what", (await rows()) === "Socials -About Cart -Cart Team card Address", await rows());
-    const grip = (n) => page.evaluate((n) => { const r = document.querySelector(`[data-markup-grip="${n}"]`).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, n);
-    const g6 = await grip(6), g1 = await grip(1);
-    await drag(g6, [g6[0], g1[1] - 14]);
+    const grip = async (n) => {
+      const [x, y, on, box] = await page.evaluate((n) => {
+        const g = document.querySelector(`[data-markup-grip="${n}"]`); g.scrollIntoView({ block: "nearest" });
+        const r = g.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, hit = document.elementFromPoint(x, y), l = g.closest("[data-markup-list]"), b = l.getBoundingClientRect();
+        return [x, y, hit === g ? "" : hit?.outerHTML.slice(0, 160) ?? "nothing", `list ${[b.x, b.y, b.width, b.height].map(Math.round)} scroll ${l.scrollTop}/${l.scrollHeight} path ${location.pathname}`];
+      }, n);
+      if (on) console.log(`  grip ${n} at ${Math.round(x)},${Math.round(y)} has something over it: ${on} | ${box}`);
+      return [x, y];
+    };
+    const stood = await grip(6); await page.mouse.move(...stood); await page.waitForTimeout(400);
+    const still = await grip(6);
+    check("pointing at a row does not move its grip", Math.abs(still[0] - stood[0]) < 2 && Math.abs(still[1] - stood[1]) < 2, `${stood.map(Math.round)} then ${still.map(Math.round)}`);
+    const g6 = still, top = await page.evaluate(() => { const l = document.querySelector("[data-markup-list]"); return Math.max(l.getBoundingClientRect().y + 2, l.querySelector("[data-edit-row]").getBoundingClientRect().y - 2); });
+    await page.mouse.move(...g6); await page.mouse.down(); await page.mouse.move(g6[0], top, { steps: 12 }); await page.waitForTimeout(1200); await page.mouse.up(); await page.waitForTimeout(300);
     check("a row dragged to the top is first", (await rows()) === "Address Socials -About Cart -Cart Team card", await rows());
     const g = await grip(6);
     await drag(g, [g[0] + 20, g[1]]);
@@ -98,12 +110,14 @@ export async function run(base, check) {
     await shoot("editbatch-stack");
 
     const want = (await edits()).map((x) => x.id).join();
-    await page.locator("[data-agents-left] [data-void-send='say'], [data-agents-left] [data-manager-term-send='say']").first().click({ force: true });
+    const send = page.locator("[data-void-send='say'], [data-manager-term-send='say'], [data-markup-send]").filter({ visible: true });
+    if (!(await send.count())) await page.locator("[data-terminal-plus]").first().click().catch(() => {});
+    await send.first().click();
     for (let i = 0; i < 40 && !posts.some((p) => p.kind === "markup"); i++) await page.waitForTimeout(250);
     const sent = posts.filter((p) => p.kind === "markup"), p = sent[0];
     check("one press sends all six, once, numbered in the order to do them", sent.length === 1 && p.edits.length === 6 && p.order.join() === "1,2,3,4,5,6" && want.split(",").length === 6, JSON.stringify(p?.order));
     const s = p?.summary ?? "";
-    check("the chat reads how the parts stand after each, and at the end", s.includes("Logo · Shop · Socials · About · Search · Cart") && /At the end: .*"Header" reads: Cart · Logo · Shop · Socials · About · Search/.test(s) && s.includes("Team card · Basic card · Pro card") && s.includes("Circle round \"Cart\"") | s.includes("Circle on \"Cart\""), s);
+    check("the chat reads how the parts stand after each, and at the end", s.includes("Logo · Shop · Socials · About · Search · Cart") && /At the end: .*"Header" reads: Cart · Logo · Shop · Socials · About · Search/.test(s) && s.includes("Team card · Basic card · Pro card") && s.includes('Circle round "Cart"'), s);
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } catch (x) { check("ran to the end", false, why(x)); await shoot("editbatch-stopped"); }
   await browser.close();
