@@ -14,6 +14,7 @@ import { cn } from "@/core/lib/cn";
 import { headSlotRef } from "./headSlots";
 import { AgentsKey } from "@/features/agents/AgentsLeft";
 import { CycleSwitch } from "@/features/builds/switcher/CycleSwitch";
+import { useBoardShows } from "@/features/home/boardShows";
 import { ctxProps } from "@/core/context-menu/ctx";
 import { play } from "@/core/audio/engine";
 import { Button } from "@/core/ui/button";
@@ -37,14 +38,16 @@ export function SiteHead() {
   const activeId = useBuilds((s) => s.activeId);
   const project = projects.find((p) => p.id === activeId) ?? null;
   const name = brief.name.trim() || project?.name?.trim() || "This site";
+  /* 📑 PROPERPAGES 2 (J, 11 Dec: "i shouldnt be seeing … the cycler in the top bar if im not in a website or putting interfaces on a board"). */
+  const onBoard = useBoardShows((s) => s.shows);
   return (
     /* 🏠 HOMEHUB2 (J's drag mode, 10 Dec): the Outside models keys before the build cycle, Focus's three keys after
        it; with Focus's card here the build's own name gives way to it (his move 8), so nothing is said twice. */
     <span data-site-head="" className="contents [&:has([data-focus-cycler])_[data-site-build]]:hidden">
       <span ref={headSlotRef("before")} data-head-slot="before" className="flex shrink-0 items-center gap-1.5 empty:hidden" />
-      <CycleSwitch name={name} />
+      {onBoard ? <CycleSwitch name={name} /> : null}
       <span ref={headSlotRef("after")} data-head-slot="after" className="flex shrink-0 items-center empty:hidden" />
-      <KindHop />
+      {onBoard ? <KindHop /> : null}
     </span>
   );
 }
@@ -182,12 +185,13 @@ export function PageChips() {
   const [open, setOpen] = React.useState(false);
   const panelsOpen = usePanelsPageOpen();
   const iface = useInterfaceOpen();
+  const onBoard = useBoardShows((s) => s.shows);
   /* ← → step the declared scenes; the States button that carried this is gone (J: Panels and Page state cover it, `PanelsMore.tsx`). */
   useSceneKeys(activeId);
   const count = (id: string) => nodes.filter((n) => n.pageId === id).length;
   const current = pages.find((p) => p.id === activeId) ?? pages[0];
   /* 🔀 SWITCH (J, 19 Nov 2026): an Interface has no site pages or Panels; its screens are the board. */
-  if (!current || iface) return null;
+  if (!current || iface || !onBoard) return null;
   const here = count(current.id);
   return (
     // One control, not a row of buttons with a stray plus after it: the pages

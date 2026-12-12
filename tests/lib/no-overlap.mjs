@@ -30,6 +30,8 @@ export const SANDBOX_PANELS = [
   ["big tool (Every setting, lab, map)", "[data-sandbox-wide]"], // 🐂 SANDLAB
   ["panel icons", "[data-sandbox-panels]"],
   ["new model words", "[data-modelpipe-form]"], // 🧭 SANDUI (the pop-ups float over on purpose: J, "it should popup over")
+  ["anvil bar", "[data-anvil-bar]"], // 🔨 ANVIL
+  ["play mode", "[data-model-play-mode]"],
   ["zombies HUD", "[data-zombies-hud]"], // 🧟 ZOMBIESAND: round, points, health, the 1911
 ];
 

@@ -25,6 +25,7 @@ import { loadFamily } from "./loadFont";
 import { Spectrum } from "./Spectrum";
 import { PICK_GROUPS, REEL, reelIndex, reelStack, reelStep, J_PICKS } from "./picks";
 import { NotesGround } from "../../coordpanel/NotesGround";
+import { groundKeys } from "@/features/texmake/groundKeys";
 import { elementAt, partToPrompt } from "@/features/studio/interface/pick/toPrompt";
 
 const RECENT_KEY = "polio.partLook.recent";
@@ -187,7 +188,7 @@ export function LookMenu({ name, pointer, chat = null, onClose }: { name: string
         <input data-part-look-colour="" type="color" hidden readOnly value={/^#[0-9a-f]{6}$/i.test(look.color ?? "") ? look.color : "#e8e3f6"} />
       </Rows>
     ) },
-    ...(name === "notes" || name === "line" ? [{ id: "ground", label: "Ground", icon: PaintBucket, panel: () => <NotesGround accent={BLUE_FACE} /> }] : []),
+    ...(name === "notes" || name === "line" ? [{ id: "ground", label: "Ground", icon: PaintBucket, keys: groundKeys(() => <NotesGround accent={BLUE_FACE} />) }] : []),
     ...(chat ? [{ id: "icon", label: "Icon", icon: Smile, panel: () => <EmojiRow chat={chat} /> }] : []),
     MARK_KEY,
     { id: "prompt", label: "To prompt", icon: Crosshair, panel: () => (
