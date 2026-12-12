@@ -15,6 +15,7 @@
  */
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { readNotes, type NoteRead } from "./notesRead.ts";
 
 export type StepKind = "think" | "tool" | "reply";
 export interface TokenStep { at: number; tokens: number; out: number; kind: StepKind; what: string; turn: number }
@@ -26,8 +27,13 @@ export interface TokenTurn { n: number; at: number; by: "J" | "wake"; tokens: nu
 export type PlanState = "pending" | "in_progress" | "completed";
 export interface PlanItem { content: string; status: PlanState }
 export interface ChatPlan { at: number; items: PlanItem[]; done: boolean }
-export interface TokenChat { id: string; total: number; out: number; at: number; turns: TokenTurn[]; steps: TokenStep[]; plan?: ChatPlan }
-export type TokensRead = { ok: true; now: number; chats: TokenChat[] } | { ok: false; error: string };
+/**
+ * 💬 COORDCHAT (J, 12 Dec 2026: "give me this view in the coordinator chat so the active shifting of text makes it seem
+ * more live"): what the chat wrote last, whole, what it is doing now, and whether its turn is still running.
+ */
+export interface ChatNow { said: string; saidAt: number; doing: string; doingAt: number; turnAt: number; busy: boolean }
+export interface TokenChat { id: string; total: number; out: number; at: number; turns: TokenTurn[]; steps: TokenStep[]; plan?: ChatPlan; live?: ChatNow }
+export type TokensRead = { ok: true; now: number; chats: TokenChat[]; notes?: NoteRead[] } | { ok: false; error: string };
 export type TokenDirs = { pleo: string; projects: string };
 
 /** How many steps one chat sends at most: older ones in the same turn are joined in pairs until it fits. */
@@ -46,7 +52,7 @@ const base = (p: unknown) => str(p, 300).split(/[\\/]/).pop() ?? "";
 
 /* ------------------------------------------------------------ one transcript, folded line by line */
 
-export interface Fold { steps: TokenStep[]; turns: TokenTurn[]; byId: Map<string, number>; turn: number; mid?: boolean; plan?: ChatPlan }
+export interface Fold { steps: TokenStep[]; turns: TokenTurn[]; byId: Map<string, number>; turn: number; mid?: boolean; plan?: ChatPlan; live?: ChatNow }
 export const newFold = (): Fold => ({ steps: [], turns: [], byId: new Map(), turn: 0 });
 
 const ID = "local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -121,6 +127,20 @@ export function foldPlan(f: Fold, name: string, input: Record<string, unknown> |
   f.plan = { at, done: f.plan.done, items };
 }
 
+/** The words a chat wrote, its lines kept, at most this long. */
+const SAID_MAX = 1200;
+/** 💬 COORDCHAT: fold one assistant line into what the chat said last and is doing now. Bookkeeping calls change neither. */
+export function foldNow(f: Fold, content: unknown, at: number, ended: boolean): void {
+  const n: ChatNow = f.live ? { ...f.live } : { said: "", saidAt: 0, doing: "", doingAt: at, turnAt: at, busy: true };
+  for (const c of Array.isArray(content) ? (content as Record<string, unknown>[]) : []) {
+    if (c.type === "text" && typeof c.text === "string" && c.text.trim()) { n.said = plainWords(c.text.trim().slice(0, SAID_MAX)); n.saidAt = at; n.doing = ""; n.doingAt = at; }
+    else if (c.type === "thinking" || c.type === "redacted_thinking") { n.doing = "think"; n.doingAt = at; }
+    else if (c.type === "tool_use" && !QUIET.test(str(c.name, 80))) { n.doing = toolWords(str(c.name, 80), c.input as Record<string, unknown> | undefined); n.doingAt = at; }
+  }
+  n.busy = !ended;
+  f.live = n;
+}
+
 /** Fold one transcript line into the steps and turns. */
 export function foldLine(f: Fold, line: string): void {
   if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) return;
@@ -139,10 +159,13 @@ export function foldLine(f: Fold, line: string): void {
     f.turn += 1;
     f.mid = false;
     f.turns.push({ n: f.turn, at, by: who.by, tokens: 0, steps: 0, ...(who.wake ? { wake: who.wake } : {}) });
+    f.live = { said: f.live?.said ?? "", saidAt: f.live?.saidAt ?? 0, doing: "", doingAt: at, turnAt: at, busy: true };
     return;
   }
   if (row.type !== "assistant") return;
-  f.mid = (row.message as { stop_reason?: unknown } | undefined)?.stop_reason === "tool_use";
+  const stop = (row.message as { stop_reason?: unknown } | undefined)?.stop_reason;
+  f.mid = stop === "tool_use";
+  foldNow(f, content, at, typeof stop === "string" && stop !== "tool_use");
   const id = str(row.message?.id, 80), u = row.message?.usage;
   if (!id || !u) return;
   if (!f.turns.length) { f.turn = 1; f.turns.push({ n: 1, at, by: "J", tokens: 0, steps: 0 }); }
@@ -251,7 +274,9 @@ export function readTokens(dirs: TokenDirs, now = Date.now(), only: string[] | n
       id: row, at: got.at, total: steps.reduce((a, s) => a + s.tokens, 0), out: steps.reduce((a, s) => a + s.out, 0),
       turns: got.fold.turns.filter((t) => t.steps > 0).map((t) => ({ ...t })), steps: thin(steps),
       ...(got.fold.plan ? { plan: { ...got.fold.plan, items: got.fold.plan.items.map((x) => ({ ...x })) } } : {}),
+      ...(got.fold.live ? { live: { ...got.fold.live } } : {}),
     });
   }
-  return { ok: true, now, chats: [...byRow.values()].sort((a, b) => (a.steps[0]?.at ?? 0) - (b.steps[0]?.at ?? 0)) };
+  const notes = only ? [] : readNotes(dirs.pleo, now);
+  return { ok: true, now, chats: [...byRow.values()].sort((a, b) => (a.steps[0]?.at ?? 0) - (b.steps[0]?.at ?? 0)), ...(notes.length ? { notes } : {}) };
 }

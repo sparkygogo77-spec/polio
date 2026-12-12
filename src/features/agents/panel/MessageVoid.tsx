@@ -45,7 +45,7 @@ import { usePartLook } from "./partLook";
 import { ModelKey, defaultRunsLine } from "../coordpanel/ModelKey";
 import { NanoBox } from "../coordpanel/NanoBox";
 import { dropHasText, readDrop } from "../coordpanel/dropFiles";
-import { letterOf, useInk } from "@/features/markup/noteInks";
+import { letterOf, useInk, useStackNotes } from "@/features/markup/noteInks";
 import { keepRef } from "./mention/refs";
 import { filesNameKey } from "./mention/TokenChip";
 import { chipPicsIn } from "@/features/studio/interface/pick/chipStore";
@@ -57,6 +57,12 @@ import { lineAfter, loadPark, park, picSrc, pressFor, readPicture, saidPicsOf, t
 import { clearClip, tickClip, titleOf, useClip } from "../clip/clip";
 import { ChatLine, ChatTextKey, chatTextStyle, useChatTextPrefs } from "./ChatText";
 import { asNote } from "./notePress";
+import { LiveReply } from "../replies/LiveReply";
+import { NoteMass } from "../replies/NoteMass";
+import { foldLogs } from "../replies/massShape";
+import { NoteTicks } from "../replies/NoteTicks";
+import { RateReply } from "../replies/RateReply";
+import { pointBack } from "../replies/coordLive";
 import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type DoneItem } from "./TurnAsk";
 import { StripDrop } from "./StripDrop";
 import { BigPicture, LinePicture } from "./LinePicture";
@@ -698,10 +704,17 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     return out;
   }, [lines, asks.open, asks.folded]);
   const askRow = (it: AskItem | DoneItem) => it.kind === "ask"
-    ? <AskCard key={it.key} item={it} tone={colour.outer} busy={asks.busy} says={asks.says[it.key]} onPress={(item, words) => void asks.press(item, words)} />
+    ? <AskCard key={it.key} item={it} tone={colour.outer} busy={asks.busy} says={asks.says[it.key]} onPress={asks.press} />
     : <AskDone key={it.key} item={it} tone={colour.outer} />;
   /* A new open question keeps the list at the bottom only while it was there already (as a new line does). */
   const openCount = asks.open.length;
+  /* 💬 COORDCHAT: the live foot of the chat grows as it types; the chat stays at its foot while J is there. */
+  const atFoot = React.useCallback(() => { const el = list.current; if (el && stuck.current) el.scrollTop = el.scrollHeight; }, []);
+  const themTexts = React.useMemo(() => lines.filter((l) => l.who === "them").slice(-3).map((l) => l.text), [lines]);
+  /* 💬 COORDCHAT (J, 12 Dec: "i cant read shit right now"): a run of log lines ("Wrote x", "Wrote y") is its newest line and a count. */
+  const logFold = React.useMemo(() => foldLogs(lines.map((l) => l.who)), [lines]);
+  const [logsOpen, setLogsOpen] = React.useState(false);
+  const hide = React.useCallback((s: string) => scrub(priv, s), [priv]);
   React.useLayoutEffect(() => { const el = list.current; if (el && stuck.current) el.scrollTop = el.scrollHeight; }, [openCount, asks.folded.length]);
   const chatLast = toChat ? [...(toChat.chat.messages ?? [])].pop() ?? null : null;
   const key = (kind: "say" | "note" | "new-chat" | "answer", words: string, primary = false) => {
@@ -761,6 +774,12 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   };
   const curN = lineColoured.slice(0, caretLine).filter((l) => l.n).length + 1;
   const curInk = ink(stackBase.lines + curN - 1);
+  /* 💬 COORDCHAT (J, 11 Dec: "^ should connect me to the previous note instead of forward"): a `^` becomes the note before's chip. */
+  const typedOn = (el: HTMLTextAreaElement) => {
+    const back = pointBack(textRef.current, el.value, el.selectionStart ?? el.value.length, stackBase.lines + curN - 1, useStackNotes.getState().list);
+    if (back) { keepRef(back.token, back.words); changeText(back.text); putCaret(back.caret); return; }
+    changeText(el.value); lineOf(el);
+  };
   /* 📝 NOTES3 (J, 11 Dec: "all the prompts im prompting need to show in some kind of answered x/x questions progress
      indicator"): a sent note is answered once its chat has written after it; the line shows how many are. */
   const lastAt = React.useCallback((id: string): string => {
@@ -801,7 +820,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           </div>
           <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={toChat ? `Say something to ${chatCode}` : question ? `Answer, or say something to ${who}` : `Say something to ${who}`} data-void-to={toChat ? toChat.chat.id : undefined}
             placeholder={toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
-            value={text} rows={bare ? 1 : 2} onChange={(e) => { changeText(e.target.value); lineOf(e.target); }} onSelect={(e) => lineOf(e.currentTarget)}
+            value={text} rows={bare ? 1 : 2} onChange={(e) => typedOn(e.target)} onSelect={(e) => lineOf(e.currentTarget)}
             onMouseMove={(e) => pointAt(e.clientX, e.clientY)} onMouseLeave={() => setInlineBig(null)}
             onKeyDown={(e) => {
               e.stopPropagation();
@@ -872,9 +891,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       {bare ? null : <Fade look={look} colour={colour} seed={`${coord?.id ?? "void"}:void`} />}
       {/* The words sit in the black: the list starts under the hottest part of the fire, and a line scrolled up melts into it. */}
       {/* 🧩 CPANELQ (J, 9 Dec: "the look at questions tab should push down the chat contents so it doesnt get hidden under"): the tab and its strip take their own room above the messages. */}
-      {bare && !open ? null : <StripDrop count={pictures.length} tone={colour.outer}>{<Boxes items={boxItems([], {}, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />}</StripDrop>}
+      {/* 💬 COORDCHAT (J, 12 Dec: "take the questions out the coordinator panel"): docked, no strip; its questions are the small rows in the chat. */}
+      {bare ? null : <StripDrop count={pictures.length} tone={colour.outer}>{<Boxes items={boxItems([], {}, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />}</StripDrop>}
       <ol ref={list} data-void-lines={lines.length} onScroll={onScroll}
-        style={bare ? { ...listLook, margin: 0, padding: "10px 14px 12px", maskImage: BARE_MASK, WebkitMaskImage: BARE_MASK, ...(open ? {} : { display: "none" }) } : { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 24px`, display: "flex", flexDirection: "column", gap: 9, ...chatTextStyle(textPrefs), scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
+        style={bare ? { ...listLook, margin: 0, padding: openCount ? "10px 38px 12px 14px" /* 💬 COORDCHAT: the jump key has its own strip, never over a row */ : "10px 14px 12px", maskImage: BARE_MASK, WebkitMaskImage: BARE_MASK, ...(open ? {} : { display: "none" }) } : { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 24px`, display: "flex", flexDirection: "column", gap: 9, ...chatTextStyle(textPrefs), scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
         {/* The list's first child pushes the lines to the bottom while they are few. */}
         <li aria-hidden style={{ flex: "1 1 auto" }} />
         {!lines.length ? <li data-void-empty="" style={{ color: DIM, textShadow: EDGE }}>{coord ? "Nothing from the coordinator yet. Its messages land here as it writes them." : "No live coordinator."}</li> : null}
@@ -882,13 +902,17 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             his lines numbered, each folded to one line until pressed. */}
         {(askAfter.get(-1) ?? []).map(askRow)}
         {lines.map((l, i) => (<React.Fragment key={l.key}>
-          <ChatLine key={l.key} who={l.who} prefs={textPrefs} ink={INK} log={LOG} text={scrub(priv, l.text)} pics={l.pics}
+          {logFold[i] === -1 && !logsOpen ? null : <ChatLine key={l.key} who={l.who} prefs={textPrefs} ink={INK} log={LOG} text={scrub(priv, l.text)} pics={l.pics}
             dataAttrs={{ "data-void-line": l.who, "data-void-at": l.at }}
-            head={heads[i] ? <span data-void-who="">{heads[i]}</span> : undefined} />
+            head={heads[i] || (l.who === "you" && l.kind !== "answer") ? <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{heads[i] ? <span data-void-who="">{heads[i]}</span> : null}{l.who === "you" && l.kind !== "answer" ? <NoteTicks at={l.at} names /> : null}</span> : undefined} />}
+          {logFold[i]! > 0 ? <li data-void-log-more={logFold[i]} style={{ listStyle: "none", marginTop: -7 }}><button type="button" onClick={() => setLogsOpen((v) => !v)} style={{ padding: 0, border: 0, background: "transparent", font: "inherit", fontSize: 10.5, color: "#6d6779", cursor: "pointer" }}>{logsOpen ? "fewer" : `${logFold[i]} before it`}</button></li> : null}
+          {l.who === "them" && coord ? <RateReply at={l.at || l.key} text={l.text} to={coord.id} newest={i === cardAfter} live={!bare || open} /> : null}
           {i === cardAfter && card ? <li data-void-card-under={l.key} style={{ listStyle: "none" }}>{card}</li> : null}
           {(askAfter.get(i) ?? []).map(askRow)}
         </React.Fragment>))}
         {cardAfter < 0 && card ? <li data-void-card-under="" style={{ listStyle: "none" }}>{card}</li> : null}
+        {coord && (!bare || open) ? <LiveReply id={coord.id} prefs={textPrefs} messages={themTexts} scrub={hide} onGrow={atFoot} /> : null}
+        {bare && open ? <NoteMass coordId={coord?.id ?? ""} lastAt={lastAt} onGrow={atFoot} /> : null}
       </ol>
       {/* 🔤 CHATTEXT Part 2, P2.2 (J, 27 Nov: "remove the queue line of images/questions to the very top of the black
           terminal box … a collapsible dropdown from the top that floats over the terminal instead of shoving space for
@@ -924,7 +948,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {toChat ? <QuestionAttached about={toChat.about} chat={toChat.chat} /> : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         {/* 📝 NOTES: docked, one stack of A-Z prompts (marks, model notes and the lines not being typed) above the line. */}
-        {bare ? <NoteStack tone={colour.outer} floating={!open} lines={stackLines} onLine={changeRow} onBack={backToLine} over={over} lastAt={lastAt} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
+        {bare ? <NoteStack tone={colour.outer} floating={!open} quiet={open} lines={stackLines} onLine={changeRow} onBack={backToLine} over={over} lastAt={lastAt} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
         {/* 📍 MARKTIME: marks on a moving model are pins on its timeline now; only a still model's marks are lines here. */}
         {bare ? null : <ModelLines stillOnly />}
