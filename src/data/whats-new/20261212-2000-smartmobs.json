@@ -1,0 +1,9 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T20:00:00Z",
+  "added": [
+    { "words": "Mobs think: they see, hear and smell, remember where things were, and hunt, hide, drink, herd, steal scraps and take turns by what they sensed. Point at one to read why", "where": "[data-smart]", "open": [], "in": "Sandbox → Mind" },
+    { "words": "Show senses: sight on the ground, a ring for the sound each makes, and its scent drifting on the wind. Rain sends some to shelter", "where": "[data-smart-switch]", "open": [], "in": "Sandbox → Mind" }
+  ],
+  "removed": []
+}
