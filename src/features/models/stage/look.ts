@@ -234,8 +234,9 @@ export function rig(this: ModelStage) {
 
 export function meshes(this: ModelStage): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
-  this.root?.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh);
+  /* 🧱 SANDROUNDS: with a round's model up on the anvil, that is the one picked, marked and recoloured */
+  (this.rounds?.shown?.root ?? this.root)?.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && o.name !== "__sandselect") out.push(o as THREE.Mesh);
   });
   return out;
 }

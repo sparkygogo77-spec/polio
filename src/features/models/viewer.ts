@@ -53,6 +53,8 @@ import * as senses from "./stage/senses";
 import * as gaze from "./stage/gaze";
 import * as camclear from "./stage/camclear";
 import * as anvil from "./stage/anvil";
+import { RoundStand } from "@/features/sandrounds/stand";
+import { Companion } from "@/features/creatures/companion/companion";
 import type { HeldItem } from "@/features/play/hotbar";
 import { comfortAmount } from "@/features/playtest/feel/comfort";
 export { type ViewName, type Look, type CameraInfo, type FollowCode, FOLLOWS, type TakeTime, takeTimeOf, EYE, type CarriedView, FIRST_FOV, THIRD, followOfName, fpsOfTimes, partName, fitBox } from "./stage/common";
@@ -749,7 +751,17 @@ export class ModelStage {
   anvilSpot() { anvil.anvilSpot.call(this); }
   anvilMain() { anvil.anvilMain.call(this); }
   holdItem() { return anvil.holdItem.call(this); }
-  stepAnvil(dt: number) { anvil.stepAnvil.call(this, dt); anvil.stepPerson.call(this, dt); }
+  /** 🧱 SANDROUNDS: the round out in the sandbox (its grid and the one on the anvil), and the person who lives here. */
+  rounds: RoundStand | null = null;
+  person: Companion | null = null;
+  roundStand() { return (this.rounds ??= new RoundStand(this)); }
+  stepAnvil(dt: number) {
+    anvil.stepAnvil.call(this, dt);
+    this.rounds?.step(Math.min(dt, 0.1));
+    const p = this.world?.person;
+    if (p && p.userData.body && this.person?.person !== p) { this.person?.dispose(); this.person = new Companion(this, p as THREE.Group); }
+    if (!this.paused) this.person?.step(dt);
+  }
   anvilHere() { return anvil.anvilHere.call(this); }
   anvilState() { return anvil.anvilState.call(this); }
   /** In a sandbox world (Play walks in it; without one Play opens its own block world). */
@@ -917,6 +929,7 @@ export class ModelStage {
   snapshot(...a: Parameters<typeof camera.snapshot>) { return camera.snapshot.call(this, ...a); }
 
   dispose() {
+    this.rounds?.dispose(); this.person?.dispose();
     this.flyer?.end();
     this.playArm?.dispose();
     for (const d of this.labels.values()) d.remove();

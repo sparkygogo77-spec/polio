@@ -31,6 +31,9 @@ export const SANDBOX_PANELS = [
   ["panel icons", "[data-sandbox-panels]"],
   ["new model words", "[data-modelpipe-form]"], // 🧭 SANDUI (the pop-ups float over on purpose: J, "it should popup over")
   ["anvil bar", "[data-anvil-bar]"], // 🔨 ANVIL
+  ["rounds bar", "[data-sandrounds-bar]"], // 🧱 SANDROUNDS: the question and option cycler, the person's line
+  ["round card", "[data-sandrounds-card]"],
+  ["round moves", "[data-sandrounds-moves]"],
   ["play mode", "[data-model-play-mode]"],
   ["zombies HUD", "[data-zombies-hud]"], // 🧟 ZOMBIESAND: round, points, health, the 1911
 ];

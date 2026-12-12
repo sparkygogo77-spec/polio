@@ -17,7 +17,8 @@ import { ITEMS, type HeldItem } from "@/features/play/hotbar";
 import { savedSize } from "@/features/creatures/sizes";
 import type { ModelStage } from "../viewer";
 import { baseName, gameScale, itemKind, layAxes, nextName, onAnvil, type ItemRef } from "../anvil/items";
-import { makeAnvil, makeVillager } from "../anvil/pixels";
+import { makeAnvil } from "../anvil/pixels";
+import { PersonBody } from "@/features/creatures/companion/body";
 import { bumpAnvil } from "../anvil/store";
 
 type OnIt = ItemRef & { pivot: THREE.Group; root: THREE.Object3D; dims: THREE.Vector3; scale: number; mixer: THREE.AnimationMixer | null };
@@ -111,10 +112,16 @@ export class Anvil {
     this.turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw + (d.x < d.z ? Math.PI / 2 : 0));
   }
 
+  /** 🧱 SANDROUNDS: an option of a round that is already loaded goes on (`stand.ts` keeps its clips); the anvil emptied of it. */
+  bring(ref: ItemRef, root: THREE.Object3D) { this.wanted = ref.id; this.put(ref, root, [], false); }
+  clear() { if (!this.now) return; this.now.pivot.removeFromParent(); this.now.mixer?.stopAllAction(); this.now = null; this.wanted = ""; this.state = "lying"; this.st.dirty = true; bumpAnvil(); }
+
   /** The sandbox's items now; the view's own model (when it is one) is already loaded as the stage's root. */
   async setShelf(list: ItemRef[]): Promise<string[]> {
     const was = new Set(this.shelf.map((x) => x.id)), bad: string[] = [];
     this.shelf = [...this.shelf.filter((x) => x.id === "main"), ...list];
+    /* 🧱 SANDROUNDS: a round is out: its model stays on the anvil, the list is kept for after */
+    if (this.now?.id.startsWith("round:")) { this.filled = true; bumpAnvil(); return bad; }
     const fresh = list.filter((x) => !was.has(x.id));
     const gone = this.now && !this.shelf.some((x) => x.id === this.now!.id && x.url === this.now!.url);
     /* the first fill never takes the view's own item off the anvil */
@@ -278,7 +285,7 @@ export function heldFor(ref: { name: string; url: string }): HeldItem {
   const id = baseName(ref.url) || ref.name, known = ITEMS.find((i) => i.id.toLowerCase() === id.toLowerCase());
   if (known) return known;
   const kind = itemKind(ref.name, ref.url);
-  const made: HeldItem = { id, label: ref.name, kind: kind === "gun" ? "gun" : "lantern", url: ref.url, ...(kind === "gun" ? { take: "D" } : {}) };
+  const made: HeldItem = { id, label: ref.name, kind: kind === "gun" ? "gun" : "lantern", url: ref.url, ...(kind === "gun" ? { take: id } : {}) };
   ITEMS.push(made);
   return made;
 }
@@ -328,32 +335,15 @@ export function anvilHere(this: ModelStage): boolean {
 const NAME_KEY = "polio.sandbox.villager.v1";
 /** The stand-in person: a villager with a name (Chud first, then a new one with every sandbox). */
 export function makePerson(): THREE.Group {
-  const g = makeVillager();
+  /* 🧱 SANDROUNDS: one person, with arms that hold things and a day of his own (creatures/companion) */
+  const body = new PersonBody(), g = body.root;
   let last: string | null = null;
   try { last = localStorage.getItem(NAME_KEY); } catch { /* this visit only */ }
   const name = nextName(last, Math.random());
   try { localStorage.setItem(NAME_KEY, name); } catch { /* this visit only */ }
   g.name = "sim_person_1_8";
-  g.userData.name = name;
+  g.userData.name = name; g.userData.body = body; g.userData.head = body.head;
   return g;
-}
-/** He breathes and his head follows you, as a villager's does. */
-export function stepPerson(this: ModelStage, dt: number) {
-  const p = this.world?.person, head = p?.userData.head as THREE.Object3D | undefined;
-  if (!p || !head || dt <= 0) return;
-  const c = this.camera.position, d = Math.hypot(c.x - p.position.x, c.z - p.position.z);
-  let want = 0, up = 0;
-  if (d < 16) {
-    const yaw = Math.atan2(c.x - p.position.x, c.z - p.position.z) - p.rotation.y;
-    want = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-    if (Math.abs(want) > 1.3) p.rotation.y += want * Math.min(1, dt * 2);
-    want = Math.max(-1.3, Math.min(1.3, want));
-    up = -Math.max(-0.5, Math.min(0.5, Math.atan2(c.y - p.position.y - 1.7, d)));
-  }
-  if (Math.abs(want - head.rotation.y) + Math.abs(up - head.rotation.x) > 0.004) this.dirty = true;
-  const k = Math.min(1, dt * 6), t = performance.now() / 1000;
-  head.rotation.y += (want - head.rotation.y) * k; head.rotation.x += (up - head.rotation.x) * k;
-  (p.userData.arms as THREE.Object3D).position.y = 22 / 16 + Math.sin(t * 1.6) * 0.006;
 }
 /** What the anvil holds and how it lies (the panels, tests). */
 export function anvilState(this: ModelStage) {

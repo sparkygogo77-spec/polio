@@ -369,7 +369,7 @@ export function rideWorld(this: ModelStage, dt = 0) {
      (top right) shows behind the world, and there is no haze over land; under water keeps its deep colour and murk. */
   /* 🌿 SHADELOOK (J, 3 Dec, his game as the reference): the game sky with its border haze in Play/Fly/Held (or always,
      as the World pane says); on the board without it, the background J picks still shows, with no haze over land. */
-  const skyUp = !under && !!this.shade?.skyOn(!!this.flyer?.on || !!this.follow);
+  const skyUp = !under && !!this.shade?.skyOn(!!this.flyer?.on || !!this.follow || /* 🧱 SANDROUNDS (J, 12 Dec: "this also is a worse light … or even the sandbox"): a round is looked at in daylight */ !!this.rounds?.id || !!this.person?.view);
   if (skyUp && this.shade) this.shade.setReach(this.gen ? this.gen.radius * 32 + 16 : 160, this.flyer?.on ? 0 : this.camera.position.distanceTo(this.controls.target));
   this.skyUp = skyUp;
   const bg = under ? w.under.color : skyUp || this.floating ? null : w.sky;
