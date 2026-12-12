@@ -9,6 +9,7 @@ import { readBoard, seedBoard } from "./lib/board.mjs";
 const BASE = (process.argv[2] ?? "http://localhost:3690").replace(/\/$/, "");
 const LIB = process.env.LIB ?? "C:/Users/Josh/Documents/LanternLive/";
 const SHOTS = process.env.SHOTS ?? "", TAKES = (process.env.TAKES ?? "again,once").split(","), SECS = Number(process.env.SECONDS_EACH ?? 20);
+const STEP = Number(process.env.STEP ?? 84); /* ms a frame: up to 900 on a PC with no graphics card (a frame there takes about a minute) */
 const { check, done } = checker();
 const browser = await chromium.launch();
 const watchdog = setTimeout(() => { console.log("watchdog"); void browser.close(); process.exit(1); }, 5_400_000);
@@ -54,17 +55,18 @@ async function film(style) {
   const dir = SHOTS && `${SHOTS}/${style}`; if (dir) mkdirSync(dir, { recursive: true });
   const box = await page.evaluate(() => { const c = [...document.querySelectorAll("canvas")].map((x) => x.getBoundingClientRect()).sort((a, b) => b.width * b.height - a.width * a.height)[0], x = Math.max(0, c.x), y = Math.max(0, c.y); return { x, y, width: Math.min(innerWidth, c.right) - x, height: Math.min(innerHeight, c.bottom) - y }; });
   let last = null, at = null; const seen = new Set();
-  for (let i = 0; i < (rock ? 7 : SECS) * 12; i++) {
+  for (let i = 0; i < (rock ? 7 : SECS) * 1000 / STEP; i++) {
     const m = (await F("fightState", id)).fighters[0], p = m.at;
     at = at ? at.map((v, k) => v + (p[k] - v) * 0.15) : p;
     const R = Math.max(14, m.r * 4.2);
     await F("lookFrom", id, [at[0] + R * 0.8, at[1] + R * 0.5, at[2] + R * 0.75], [at[0], at[1] + m.r * 0.5, at[2]]);
-    await page.clock.fastForward(84); /* one draw a frame */
+    await page.clock.fastForward(STEP); /* one draw a frame */
     if (dir) await page.screenshot({ path: `${dir}/${String(i).padStart(4, "0")}.jpg`, type: "jpeg", quality: 88, clip: box });
     last = (await F("mobs", id)).packs[0] ?? last;
     for (const w of last?.wolves ?? []) seen.add(w.phase);
   }
   if (rock) { await page.close(); return; }
+  if (process.env.SHOT_LAST) await page.screenshot({ path: process.env.SHOT_LAST, type: "jpeg", quality: 85 });
   const what = (last?.notes ?? []).map((n) => n.what), me = (await F("fightState", id)).fighters[0];
   console.log(style, "sent", sent, "r", me.r, "hp", me.hp, "phases", [...seen].join(" "));
   console.log((last?.notes ?? []).map((n) => `${n.t}:${n.id.split(":").pop()}:${n.what}`).join(" "));

@@ -39,7 +39,7 @@ export function blockProps(root: THREE.Object3D, clips: readonly THREE.Animation
     const box = m.geometry.boundingBox!, size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
     const rock = BOULDER.test(m.name) || BOULDER.test(m.parent?.name ?? "");
     const look = rock ? blockRock(Math.max(size.x, size.y, size.z)) : wolfBody();
-    if (rock) look.position.copy(mid); else { look.position.set(mid.x, box.min.y, mid.z); look.rotation.y = Math.PI; /* his wolf's nose is to -z */ }
+    if (rock) look.position.set(mid.x, box.min.y + look.scale.y / 2, mid.z); /* its lowest block where the round one touched the ground */ else { look.position.set(mid.x, box.min.y, mid.z); look.rotation.y = Math.PI; /* his wolf's nose is to -z */ }
     /* The old mesh stays as the holder its clips know, with nothing of its own to draw. */
     m.geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(0), 3));
     m.userData.blocked = true;
