@@ -27,7 +27,7 @@ function buildStamp(): string {
 }
 
 const nextConfig: NextConfig = {
-  reactStrictMode: true, typescript: { ignoreBuildErrors: true },
+  reactStrictMode: true,
   /*
    * Source maps for the browser's scripts, only when asked for: they are how
    * `scripts/route-script.mjs --modules` says which source files make up the
