@@ -32,6 +32,7 @@ import { FlagCheck } from "@/features/studio/DrawQueue";
 import { SideEdge } from "@/features/studio/page/side";
 import { startAsked } from "@/features/builds/start";
 import { INSTALLER_KIND, KindIcon, Ways, installerWays } from "./kinds";
+import { useHeadSlot } from "@/features/studio/page/headSlots";
 import { InstallHelper } from "./connect/InstallHelper";
 import { ACTION_WORDS, DOCK_URL, HELPER_ORIGIN, PART_ACTIONS, START_LINK, checkContext, contextFor, installLine, uninstallLine, type AgentsContext, type PartAction, type PartLike, type SystemLike } from "./context";
 import { readOrbit, useOrbitState } from "./coordpanel/orbit";
@@ -232,6 +233,11 @@ function StartHelper() {
   const stale = rowsStale(kept, now);
   const words = blocked ? blockedWords(name) : ask ? askWords(after, name) : OFF_WORDS;
   const [more, setMore] = React.useState(false);
+  /* 💬 COORDCHAT (J's mark-up, 12 Dec 02:29, marks 2 and 3): the strip is one small pill in the top bar, before Models; what
+     "more" holds drops under it. With no top bar place (a phone-width bar) it stays the panel's row. */
+  const bar = useHeadSlot("before");
+  const pill = React.useRef<HTMLDivElement>(null);
+  const spot = more && bar && pill.current ? pill.current.getBoundingClientRect() : null;
   /* The one main button fits the case: Chrome's Allow when Chrome has not allowed; Install for a browser that has
      never heard a Helper (nothing to start yet); Start the helper otherwise. The other one waits under "more". */
   const allow = ask && after !== "open-in-chrome";
@@ -239,13 +245,13 @@ function StartHelper() {
   const mainIs: "allow" | "install" | "start" = allow ? "allow" : never && !ask ? "install" : "start";
   const installInRow = never;
   const start = (main: boolean) => (
-    <a data-agents-start="" href={START_LINK} className={cn("inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2", main ? "font-bold" : "")} style={main ? { background: "#fff", color: "#04121c" } : { border: "1px solid rgba(255,255,255,.3)" }}><Play className="size-3" /> Start the helper</a>
+    <a data-agents-start="" href={START_LINK} className={cn("inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2", main ? "font-bold" : "")} style={main ? { background: "#fff", color: "#04121c" } : { border: "1px solid rgba(255,255,255,.3)" }}><Play className="size-3" /> {bar ? "Start" : "Start the helper"}</a>
   );
-  return (
-    <div data-agents-setup="" data-agents-reach={why} data-agents-setup-more={more ? "1" : "0"} className="flex shrink-0 flex-col px-3 py-1 text-[11.5px]" style={{ borderBottom: `1px solid ${ask ? "rgba(255,201,77,.45)" : "rgba(255,120,120,.35)"}`, background: ask ? "rgba(60,40,6,.6)" : "rgba(60,8,14,.55)", color: ask ? "#ffe9b8" : "#ffd9d9" }}>
+  const strip = (
+    <div ref={pill} data-agents-setup="" data-agents-setup-at={bar ? "bar" : "panel"} data-agents-reach={why} data-agents-setup-more={more ? "1" : "0"} className={cn("flex shrink-0 flex-col", bar ? "rounded-full px-2 text-[11px]" : "px-3 py-1 text-[11.5px]")} style={{ ...(bar ? { order: -1, height: 26, justifyContent: "center", whiteSpace: "nowrap", maxWidth: 300, border: `1px solid ${ask ? "rgba(255,201,77,.45)" : "rgba(255,120,120,.35)"}` } : {}), borderBottom: `1px solid ${ask ? "rgba(255,201,77,.45)" : "rgba(255,120,120,.35)"}`, background: ask ? "rgba(60,40,6,.6)" : "rgba(60,8,14,.55)", color: ask ? "#ffe9b8" : "#ffd9d9" }}>
       <span data-agents-setup-row="" className="flex min-h-6 items-center gap-2">
         <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: ask ? HELPER_COLOUR.answering : HELPER_COLOUR.off }} />
-        <span className="min-w-0 flex-1">
+        <span className={cn("min-w-0 flex-1", bar && "truncate")}>
           <span data-agents-blocked={blocked ? "1" : "0"} data-agents-ask-words={ask ? after : undefined} className="font-semibold">{words}</span>
           {/* The age, once: of the rows under this line when this browser kept some, else of the Helper itself. */}
           {stale ? <span data-agents-kept-as-of="" className="opacity-80"> · {rowsFromWords(heardWords(kept, now).replace("last heard from ", ""))}</span>
@@ -260,7 +266,7 @@ function StartHelper() {
           className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md" style={{ border: "1px solid rgba(255,255,255,.3)" }}><ChevronDown className={cn("size-3.5 transition-transform", more ? "rotate-180" : "")} /></button>
       </span>
       {/* Behind the one "more" press; kept in the page so a link to a step still finds it. */}
-      <div data-agents-setup-rest="" hidden={!more} className="flex-col gap-1.5 pb-1 pt-1.5" style={{ display: more ? "flex" : "none" }}>
+      <div data-agents-setup-rest="" hidden={!more} className="flex-col gap-1.5 pb-1 pt-1.5" style={{ display: more ? "flex" : "none", ...(spot ? { position: "fixed", zIndex: 90, left: Math.max(8, Math.min(spot.left, window.innerWidth - 348)), top: spot.bottom + 6, width: 340, maxHeight: "70vh", overflowY: "auto", whiteSpace: "normal", padding: 10, borderRadius: 10, background: "#16060b", border: "1px solid rgba(255,120,120,.45)" } : {}) }}>
         <span className="flex flex-wrap items-center gap-2">
           {mainIs === "start" ? null : start(false)}
           {/* 🧰 HELPERKIT: the installer, wherever the Builder says the Helper is not connected. */}
@@ -291,6 +297,7 @@ function StartHelper() {
       </div>
     </div>
   );
+  return bar ? createPortal(strip, bar) : strip;
 }
 
 /* 🪶 SLIM: the orbit (the ring board at the top of the coordinator's column) folds to its name and a count. The
