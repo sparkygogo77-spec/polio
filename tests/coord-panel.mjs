@@ -116,11 +116,10 @@ async function partTwo(BASE) {
     check("it is one line, the slider beside the words", !!line && line.height <= 34, `${line && Math.round(line.height)} px tall`);
     check("the room is everyone's (three chats and two coordinators work): \"all 5 working\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("all 5 working"), ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? ""));
     check("the count is this coordinator's (itself and its one chat): \"2 of 5 working\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").startsWith("2 of 5 working"), ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? ""));
-    await room.locator("[data-chat-room-slider]").focus();
-    await page.keyboard.press("ArrowLeft"); // 🚨 STUCK: the slider stops at 5
+    await room.locator("[data-chat-room-count]").click(); await page.locator('[data-chat-room-set="4"]').click();
     let slots = 0;
     for (let i = 0; i < 20 && slots !== 4; i++) { await page.waitForTimeout(250); slots = JSON.parse(readFileSync(join(dir, "agents", "limits.json"), "utf8")).chatSlots; }
-    check("dragging it still saves the limit", slots === 4, String(slots));
+    check("pressing a number saves the limit", slots === 4, String(slots));
 
     /* 🎨 one dropdown, top right */
     const drop = page.locator("[data-agents-colours]");

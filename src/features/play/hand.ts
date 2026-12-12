@@ -63,6 +63,8 @@ export type HandPose = {
   arm: { x: number; y: number; z: number; ry: number; rz: number };
   /** The swing turned the way the look was going: extra turn (radians) about y and x. */
   aim: [number, number];
+  /** 🔨 ANVIL: a punch: how far out it is (0..1) and which fist throws it. */
+  punch: { out: number; left: boolean };
   /** The lantern's hang: its tilt (radians) about x (forward/back) and z (side). */
   lantern: [number, number];
 };
@@ -81,12 +83,17 @@ export class HandMotion {
   private pend = { ax: 0, vx: 0, az: 0, vz: 0 };
   private lastV: [number, number] = [0, 0];
   swings = 0;
+  /** 🔨 ANVIL (J, 11 Dec: "i need hand swinging and punching motions"): bare fists punch instead of swinging, right then left. */
+  fists = false;
+  punches = 0;
+  private left = true;
 
   /** Starts a swing (a press, or every 6 ticks while the button is held). Returns true when a new one started. */
   swing(): boolean {
     if (this.swingT >= 0 && this.swingT < SWING_TICKS / 2) return false;
     this.swingT = 0;
     this.swings++;
+    if (this.fists) { this.punches++; this.left = !this.left; this.swingAim = [0, 0]; return true; }
     const [vy, vp] = this.lookV, n = Math.hypot(vy, vp);
     /* A look moving faster than ~40°/s turns the swing its way (at most 35°). */
     this.swingAim = n > 0.7 ? [(-vy / n) * Math.min(1, n / 4) * 35 * D, (vp / n) * Math.min(1, n / 4) * 35 * D] : [0, 0];
@@ -115,6 +122,8 @@ export class HandMotion {
     if (this.swingT >= 0) { this.swingT += dt / TICK; if (this.swingT >= SWING_TICKS) this.swingT = -1; }
     const p = this.swingT >= 0 ? this.swingT / SWING_TICKS : 0;
     const f = Math.sqrt(p);
+    /* A punch snaps out in the first third of the swing's six ticks and draws back over the rest. */
+    const out = !this.fists ? 0 : p < 0.34 ? Math.sin((p / 0.34) * Math.PI / 2) : Math.pow(1 - (p - 0.34) / 0.66, 1.6);
     /* Pendulum: pushed by the look's turning and the walk's speed change, pulled back by gravity, damped. */
     if (dt > 0) {
       const vx = moved.dx / dt, vz = moved.dz / dt;
@@ -137,7 +146,8 @@ export class HandMotion {
       sway: [(look.pitch - this.pitchBob) * 0.1, (look.yaw - this.yawBob) * 0.1],
       bob: { x: Math.sin(dw) * b * 0.5, y: -Math.abs(Math.cos(dw) * b), rz: Math.sin(dw) * b * 3 * D, rx: Math.abs(Math.cos(dw - 0.2) * b) * 5 * D },
       swing: p,
-      arm: {
+      punch: { out: p > 0 ? out : 0, left: this.left },
+      arm: this.fists ? { x: 0, y: 0, z: 0, ry: 0, rz: 0 } : {
         x: -0.3 * Math.sin(f * Math.PI),
         y: 0.4 * Math.sin(f * 2 * Math.PI),
         z: -0.4 * Math.sin(p * Math.PI),

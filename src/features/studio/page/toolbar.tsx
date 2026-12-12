@@ -12,6 +12,7 @@ import { ProcessCounter } from "../DrawQueue";
 import { cn } from "@/core/lib/cn";
 import { play } from "@/core/audio/engine";
 import { HomeKey } from "@/features/home/HomeLayer";
+import { useBoardShows } from "@/features/home/boardShows";
 import { Button } from "@/core/ui/button";
 import { Tooltip } from "@/core/ui/tooltip";
 import { Popover } from "@/core/ui/popover";
@@ -146,11 +147,12 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
   /* 🧭 ONEBAR (J, 2 Dec 2026: "convert the two top bars we have into one"): on a wide window the bar's navigation
      stands in the centre of the app's one bar and every other tool in that bar's ⋯ (`core/shell/TopBar.tsx`); no
      second row is drawn. Below md (phones) the row stays as it was. */
+  const onBoard = useBoardShows((s) => s.shows);
   const centre = (
     <>
         <HomeKey />
         <SiteHead />
-        <span className="mx-1 hidden h-4 w-px bg-border md:block" />
+        {onBoard ? <span className="mx-1 hidden h-4 w-px bg-border md:block" /> : null}
         <PageChips />
     </>
   );
