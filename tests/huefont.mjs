@@ -25,16 +25,6 @@ check("the copy puts the words look on every element inside the part", /el\.quer
 const real = fs.readFileSync(new URL("../src/features/studio/interface/pick/realParts.ts", import.meta.url), "utf8");
 check("the live part's look waits for Confirm (staged, not set)", /stagePartLook\(name, l/.test(real) && !/setPartLook\(name, \{ color/.test(real));
 
-const C = await tryImport("../src/features/studio/radial/clearSpot.ts");
-const part = { left: 600, top: 400, right: 800, bottom: 440 }, board = { left: 400, top: 100, right: 1000, bottom: 800 };
-const scr = { w: 1600, h: 1000, below: 220 }, R = 195;
-const at = C.clearSpot?.({ x: 620, y: 420 }, part, board, R, scr) ?? [620, 420];
-const overlaps = (r, [x, y]) => x + R > r.left && x - R < r.right && y + R > r.top && y - R < r.bottom;
-check("the wheel opens clear of the part it is about", !overlaps(part, at), JSON.stringify(at));
-check("…and outside the board's edge when there is room", !overlaps(board, at), JSON.stringify(at));
-const tight = C.clearSpot?.({ x: 620, y: 420 }, part, { left: 0, top: 0, right: 1600, bottom: 1000 }, R, scr) ?? [620, 420];
-check("a board that fills the screen: the wheel still stands clear of the part", !overlaps(part, tight), JSON.stringify(tight));
-
 const F = await tryImport("../src/features/agents/panel/fontboard/fontList.ts");
 check("the side board offers hundreds of families", (F.FONT_LIST?.length ?? 0) >= 300, String(F.FONT_LIST?.length ?? F.missing));
 check("a family's stack names it first", F.stackOf?.({ name: "Lobster", kind: "display" })?.startsWith("'Lobster',") && F.familyIn?.("'Lobster', Impact")?.name === "Lobster");

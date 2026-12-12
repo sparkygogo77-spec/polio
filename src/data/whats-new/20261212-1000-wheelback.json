@@ -1,0 +1,17 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T10:00:00Z",
+  "added": [
+    { "words": "Your original right-click wheel is back: three quarters of keys opening round the click, one quarter left empty toward your cursor, and another wheel inside for the options", "where": "[data-agents-left] [data-terminal-line]", "open": [], "in": "C-Panel → right-click any words, or the line" },
+    { "words": "The crosshair has the quarter Delete had: press it and its options open", "where": "[data-agents-left] [data-terminal-line]", "open": [], "in": "Right-click wheel → To prompt" },
+    { "words": "Settings are in the wheel: they open in its empty quarter, and scrolling over Font or Size changes it there and then", "where": "[data-agents-left] [data-terminal-line]", "open": [], "in": "Right-click wheel" },
+    { "words": "The sandbox's right click is the same wheel, with the lantern's light, timing, arm and view under Held", "where": "[data-model-game]", "open": [], "in": "Sandbox → right-click the world" },
+    { "words": "Pressing the crosshair a second time turns it off, without picking itself or opening a board", "where": "[data-line-crosshair]", "open": [] },
+    { "words": "The terminal line fills its black space to the edges and no longer rises over the panel; a longer prompt scrolls inside it", "where": "[data-agents-left] [data-terminal-row]", "open": [] },
+    { "words": "How many of your prompts are answered now shows on the Questions page's key", "where": "[data-cpage-key='questions']", "open": [] }
+  ],
+  "removed": [
+    { "words": "The N count and the answered ring beside the terminal line are gone", "where": "[data-agents-left] [data-terminal-row]", "open": [] },
+    { "words": "The lantern's Charge panel starts shut instead of standing open over the sandbox", "where": "[data-charge-pane]", "open": [], "in": "Sandbox → Play" }
+  ]
+}
