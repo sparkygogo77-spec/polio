@@ -1,0 +1,23 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T03:45:00.000Z",
+  "added": [
+    {
+      "words": "Leaving Home with no board in use opens what you last used: a page, a model or your newest sandbox.",
+      "where": "[data-home-key]",
+      "open": []
+    }
+  ],
+  "removed": [
+    {
+      "words": "The empty Screens page. The board shows only on a website, or with interfaces on it.",
+      "where": "[data-home-key]",
+      "open": []
+    },
+    {
+      "words": "The build cycle and page chips in the top bar, unless you are on a website or a board in use.",
+      "where": "[data-home-key]",
+      "open": []
+    }
+  ]
+}

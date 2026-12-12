@@ -15,9 +15,10 @@ import { ModPage, useMod } from "@/features/hub/ModPage";
 import { InterfacePage, useInterfacePage } from "@/features/hub/InterfacePage";
 import { leaveHome, openHome, toggleHome, useHome } from "./store";
 import { boardEmpty, somethingUnder, startPlace } from "./place";
+import { setWhenNothing, somethingLast } from "./boardShows";
 import { useStudio } from "@/features/studio/board/store";
 import { HelperUpdate } from "./HelperUpdate";
-import { AllPages } from "./AllPages";
+import { AllPages, openBuilderPage } from "./AllPages";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -34,15 +35,17 @@ function useOpenThings(): OpenThing[] {
   const activeId = useBuilds((s) => s.activeId);
   const models = useFloatModels((s) => s.models);
   const focused = useFloatModels((s) => s.focused);
+  const filled = useStudio(() => !boardEmpty());
   return React.useMemo(() => {
     const out: OpenThing[] = [];
     const active = projects.find((p) => p.id === activeId);
-    out.push({ id: "board", label: active?.name ?? "Screens", what: active ? KIND_WORDS[kindOf(active)] : "Screens", colour: BOARD, now: !focused, go: () => leaveHome(() => focusFloating(null)) });
+    /* 📑 PROPERPAGES 2 (J, 11 Dec): an empty board is not something open. */
+    if (filled) out.push({ id: "board", label: active?.name ?? "Screens", what: active ? KIND_WORDS[kindOf(active)] : "Screens", colour: BOARD, now: !focused, go: () => leaveHome(() => focusFloating(null)) });
     for (const m of [...models].reverse()) out.push({ id: `model:${m.id}`, label: m.name, what: "Model", colour: m.project?.colour ?? MODEL, now: m.id === focused, go: () => leaveHome(() => focusFloating(m.id)) });
     const others = projects.filter((p) => p.id !== activeId).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 4);
     for (const p of others) out.push({ id: `build:${p.id}`, label: p.name, what: KIND_WORDS[kindOf(p)], colour: BOARD, go: () => leaveHome(() => { focusFloating(null); void useBuilds.getState().open(p.id); }) });
     return out;
-  }, [projects, activeId, models, focused]);
+  }, [projects, activeId, models, focused, filled]);
 }
 
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, background 120ms ease, border-color 120ms ease" };
@@ -137,11 +140,11 @@ export function HomeLayer() {
   thingsRef.current = things;
 
   /* 🏠 HOMEFALL: land on Home, or where J was (place.ts); /home always opens on Home. */
-  React.useEffect(() => { startPlace(); if (window.location.pathname === "/home") openHome(); }, []);
+  React.useEffect(() => { startPlace(); setWhenNothing(() => openBuilderPage({ view: "sandbox" })); if (window.location.pathname === "/home") openHome(); }, []);
   /* Something to go back to: a model in view, or a site page with something on it. Nothing: Home stays. */
   const columns = useFloatModels((s) => s.columns.length);
   const filled = useStudio(() => !boardEmpty());
-  const canLeave = columns > 0 || filled;
+  const canLeave = columns > 0 || filled || (open && somethingLast());
 
   /* Escape leaves Home, 1–9 swap to what is open (never while typing). */
   React.useEffect(() => {
