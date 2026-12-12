@@ -14,8 +14,9 @@
 #      ~\.local\bin\claude.exe, else claude on PATH, else the Claude desktop
 #      app's own copy (%APPDATA%\Claude\claude-code\<version>\<hash>\claude.exe,
 #      the newest version). It says which one it chose;
-#   2. stops this install's helper and tray if they are running (only this
-#      install's: each install has its own lock and quit signal);
+#   2. downloads the new code and packages while the old helper still runs, then
+#      stops this install's helper and tray (only this install's: each has its own
+#      lock and quit signal), swaps the new code in and starts it: seconds;
 #   3. puts everything in ONE program folder, -Root, by default
 #      %LOCALAPPDATA%\Programs\Polio Helper:
 #        polio\          the helper's code: a clone of the polio repo held at -Commit
@@ -212,23 +213,6 @@ else { Say 'Claude Code was not found. Install it and run "claude" once to sign 
 
 if ($Commit -and $Commit -notmatch '^[0-9a-fA-F]{7,40}$') { throw "-Commit must be a commit id (7 to 40 hex digits), not '$Commit'." }
 
-# ---- 2. stop this install's helper ----------------------------------------------
-Step 'stop' "this install's helper and tray, if running (an update)"
-$quitName = "Local\PolioHelperQuit$Instance"
-$trayName = "Local\PolioHelperTray$Instance"
-$wasRunning = $false
-if (-not $DryRun) {
-  $quit = $null
-  if ([System.Threading.EventWaitHandle]::TryOpenExisting($quitName, [ref]$quit)) {
-    $wasRunning = $true
-    [void]$quit.Set()
-    $until = (Get-Date).AddSeconds(30)
-    $m = $null
-    while ((Get-Date) -lt $until -and [System.Threading.Mutex]::TryOpenExisting($trayName, [ref]$m)) { $m.Dispose(); Start-Sleep -Milliseconds 500 }
-    Say 'stopped; it starts again at the end'
-  } else { Say 'not running' }
-}
-
 # ---- 3. the program folder ------------------------------------------------------
 Step 'folder' "the program folder: $Root"
 if (-not $DryRun) { foreach ($d in @($Root, $StateDir, $Logs)) { if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d | Out-Null } } }
@@ -258,27 +242,80 @@ if (-not $DryRun) {
   }
   # The helper runs from this checkout, so it is held at one commit: the one
   # the line names. Lanes branch from origin/<branch>, never from here.
+  # HELPERSTEADY: here it is only read; it is put in place after the stop below.
   $at = if ($Commit) { $Commit } else { "origin/$Branch" }
-  & $Git -C $Repo -c advice.detachedHead=false checkout -q --detach $at
-  if ($LASTEXITCODE -ne 0) { throw "Git couldn't check out $at (exit $LASTEXITCODE). Is it a commit of $Branch?" }
-  $head = (& $Git -C $Repo rev-parse HEAD | Out-String).Trim()
-  $stamp = (& $Git -C $Repo log -1 --format=%cd --date=format:%Y.%m.%d HEAD | Out-String).Trim()
-  Say "into $Repo, held at $head"
-} else { Say "into $Repo" }
+  $head = ((& $Git -C $Repo rev-parse -q --verify "$at^{commit}" 2>$null) | Out-String).Trim()
+  if (-not $head) { throw "Git couldn't check out $at. Is it a commit of $Branch?" }
+  $stamp = (& $Git -C $Repo log -1 --format=%cd --date=format:%Y.%m.%d $head | Out-String).Trim()
+}
+Say "into $Repo"
 # Windows shows this in Installed apps: the date of the commit, then the commit.
 $DisplayVersion = if ($stamp) { "$Version.$stamp" } else { "$Version.0" }
 
 Step 'deps' 'the packages and the live-check browser'
+# HELPERSTEADY (J: "helper turning on n off is annoying"): the same package list as the one installed needs nothing
+# (it changes about twice a month); a new one is installed beside, in next\, and swapped in after the stop.
+$Next = Join-Path $Root 'next'
+$OldModules = Join-Path $Root 'old-modules'
+$Modules = Join-Path $Repo 'node_modules'
+$swapModules = $false
+function Lock([string]$rev) { ((& $Git -C $Repo rev-parse -q --verify "${rev}:package-lock.json" 2>$null) | Out-String).Trim() }
 if ($NoDeps) { Say 'skipped (-NoDeps)' }
+elseif (-not $DryRun -and (Test-Path (Join-Path $Modules '.package-lock.json')) -and (Lock $head) -and (Lock $head) -eq (Lock 'HEAD')) { Say 'the same packages as now: nothing to install' }
 elseif (-not $DryRun) {
   $npm = Join-Path (Split-Path $Node) 'npm.cmd'
-  Push-Location $Repo
+  $into = $Repo
+  if (Test-Path $Modules) {
+    $swapModules = $true; $into = $Next
+    foreach ($d in @($Next, $OldModules)) { if (Test-Path $d) { Remove-Item -Recurse -Force $d } }
+    New-Item -ItemType Directory -Path $Next | Out-Null
+    $zip = Join-Path $Next 'lists.zip'
+    & $Git -C $Repo archive --format=zip -o $zip $head package.json package-lock.json
+    if ($LASTEXITCODE -ne 0) { throw "Git couldn't read the package list of $head." }
+    Expand-Archive -Path $zip -DestinationPath $Next -Force
+  } else {
+    # A first install: nothing runs from here yet, so the code goes in place now.
+    & $Git -C $Repo -c advice.detachedHead=false checkout -q --detach $head
+    if ($LASTEXITCODE -ne 0) { throw "Git couldn't check out $head (exit $LASTEXITCODE)." }
+  }
+  Push-Location $into
   try {
     & $npm ci --no-audit --no-fund --loglevel=error
     if ($LASTEXITCODE -ne 0) { throw "npm ci failed (exit $LASTEXITCODE)." }
+    if (-not (Test-Path (Join-Path $into 'node_modules'))) { New-Item -ItemType Directory -Path (Join-Path $into 'node_modules') | Out-Null }
     & $Node node_modules/playwright-core/cli.js install chromium-headless-shell
     if ($LASTEXITCODE -ne 0) { Say 'The live-check browser did not install; merges still work, the live check says it did not run.' }
   } finally { Pop-Location }
+}
+
+# ---- stop this install's helper, put the new code in, start it again ------------
+# HELPERSTEADY: everything slow (the download, the packages) is done by now, while the old one still answered.
+$downFrom = Get-Date
+Step 'stop' "this install's helper and tray, if running (an update)"
+$quitName = "Local\PolioHelperQuit$Instance"
+$trayName = "Local\PolioHelperTray$Instance"
+$wasRunning = $false
+if (-not $DryRun) {
+  $quit = $null
+  if ([System.Threading.EventWaitHandle]::TryOpenExisting($quitName, [ref]$quit)) {
+    $wasRunning = $true
+    [void]$quit.Set()
+    $until = (Get-Date).AddSeconds(30)
+    $m = $null
+    while ((Get-Date) -lt $until -and [System.Threading.Mutex]::TryOpenExisting($trayName, [ref]$m)) { $m.Dispose(); Start-Sleep -Milliseconds 500 }
+    Say 'stopped; it starts again at the end'
+  } else { Say 'not running' }
+}
+if (-not $DryRun) {
+  if ($swapModules) {
+    # A rename, not a copy. A program that still holds a file gets 15 s to let go.
+    $until = (Get-Date).AddSeconds(15)
+    while ($true) { try { [IO.Directory]::Move($Modules, $OldModules); break } catch { if ((Get-Date) -gt $until) { throw "The old packages are in use by another program: $($_.Exception.Message)" }; Start-Sleep -Milliseconds 500 } }
+    try { [IO.Directory]::Move((Join-Path $Next 'node_modules'), $Modules) } catch { [IO.Directory]::Move($OldModules, $Modules); throw }
+  }
+  & $Git -C $Repo -c advice.detachedHead=false checkout -q --detach $head
+  if ($LASTEXITCODE -ne 0) { throw "Git couldn't check out $head (exit $LASTEXITCODE). Is it a commit of $Branch?" }
+  Say "the code is in place, held at $head"
 }
 
 # ---- 4. settings ----------------------------------------------------------------
@@ -412,6 +449,18 @@ if (-not $DryRun) {
 }
 $uninstallCmd = "`"$PowerShell`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Uninstaller`" -Root `"$Root`""
 
+# HELPERSTEADY: an update starts the new one here; what is left only writes names for Windows. A first install starts at the end
+# (installed.json has to be there for the helper to know its folder).
+$started = $false
+function Start-Now {
+  if ($script:started) { return }
+  Step 'start' 'the tray icon: Open, Pause all, Quit'
+  if ($NoStart -or $DryRun) { Say 'not started now' }
+  else { Start-Process -FilePath $Wscript -ArgumentList "`"$Launcher`"", 'start'; if ($wasRunning) { Say "it was away for $([int]((Get-Date) - $downFrom).TotalSeconds) s" } }
+  $script:started = $true
+}
+if ($before) { Start-Now }
+
 # ---- 6. registered the normal Windows way -------------------------------------
 Step 'link' "the ${Link}:// link, for you only"
 $key = Join-Path $ClassesKey $Link
@@ -520,9 +569,8 @@ if (-not $DryRun) {
 }
 
 # ---- 7. start it -----------------------------------------------------------------
-Step 'start' 'the tray icon: Open, Pause all, Quit'
-if ($NoStart -or $DryRun) { Say 'not started now' }
-else { Start-Process -FilePath $Wscript -ArgumentList "`"$Launcher`"", 'start' }
+Start-Now
+foreach ($d in @($Next, $OldModules)) { if (-not $DryRun -and (Test-Path $d)) { try { Remove-Item -Recurse -Force $d } catch { Say "$d is still in use; the next update removes it" } } }
 
 Write-Host ''
 if ($DryRun) { Write-Host 'Dry run: nothing was changed.' }
