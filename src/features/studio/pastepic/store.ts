@@ -133,15 +133,18 @@ export async function openChip(token: string): Promise<boolean> {
   return true;
 }
 
+/** After Done the caret is back in the line, so the next words typed go there. */
+const typeOn = () => document.querySelector<HTMLTextAreaElement>("textarea[data-terminal-line]")?.focus({ preventScroll: true });
+
 /** Done: a chip keeps what was drawn; anything else goes to the box it was pasted in, else the message box. False when nothing took it. */
 export async function finishOpen(): Promise<boolean> {
   const s = currentStep();
   if (!s) return true;
   const flat = await flatten(s);
   if (!flat) return false;
-  if (usePastePic.getState().chip) { reading++; window.clearTimeout(soon); await intoChip(flat); discardPastePic(); return true; }
+  if (usePastePic.getState().chip) { reading++; window.clearTimeout(soon); await intoChip(flat); discardPastePic(); typeOn(); return true; }
   const file = new File([flat], usePastePic.getState().paper ? "drawing.png" : "pasted-picture.png", { type: flat.type || "image/png" });
-  if (box?.isConnected && !box.matches("[data-void-text-input]")) {
+  if (box?.isConnected) {
     const dt = new DataTransfer();
     dt.items.add(file);
     const e = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
@@ -152,7 +155,7 @@ export async function finishOpen(): Promise<boolean> {
   }
   const detail = { file, taken: false };
   window.dispatchEvent(new CustomEvent(TO_PROMPT, { detail }));
-  if (detail.taken) discardPastePic();
+  if (detail.taken) { discardPastePic(); typeOn(); }
   return detail.taken;
 }
 

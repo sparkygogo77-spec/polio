@@ -13,6 +13,8 @@ import { BigPicture } from "../panel/LinePicture";
 import { openPastePic } from "@/features/studio/pastepic/store";
 
 export const PIC_RED = "#ff4d5e";
+/** Asked of a chip by a right press on it. */
+export const CHIP_OUT = "polio:chip-out";
 
 /** A small framed picture (a hill and a sun), in red. */
 export function PicGlyph({ size = 14 }: { size?: number }) {
@@ -27,14 +29,22 @@ export function PicGlyph({ size = 14 }: { size?: number }) {
 
 export function PicChip({ n, src, onRemove, edge = PIC_RED }: { n: number; src?: string; onRemove?: () => void; edge?: string }) {
   const [big, setBig] = React.useState(false);
+  /* The right press itself is the chip layer's (`pick/ChipLayer.tsx`): the C-Panel's look menu would take it before this button. */
+  const me = React.useRef<HTMLButtonElement>(null);
+  const gone = React.useRef(onRemove); gone.current = onRemove;
+  React.useEffect(() => {
+    const el = me.current;
+    const out = () => { setBig(false); gone.current?.(); };
+    el?.addEventListener(CHIP_OUT, out);
+    return () => el?.removeEventListener(CHIP_OUT, out);
+  }, []);
   return (
-    <button type="button" data-pic-chip={n} data-pic-chip-src={src ? "" : undefined}
+    <button ref={me} type="button" data-pic-chip={n} data-pic-chip-out={onRemove ? "" : undefined} data-pic-chip-src={src ? "" : undefined}
       aria-label={`Picture ${n}${src ? ": press to open it" : ""}${onRemove ? "; right press takes it out of this note" : ""}`}
       title={[`P${n}`, src ? "hover to see it big · press to draw on it" : "", onRemove ? "right press takes it out" : ""].filter(Boolean).join(" · ")}
       onMouseEnter={() => setBig(true)} onMouseLeave={() => setBig(false)}
       onMouseDown={(e) => e.preventDefault()}
       onClick={(e) => { e.stopPropagation(); setBig(false); if (src) void fetch(src).then((r) => r.blob()).then((b) => openPastePic(b, `P${n}`)).catch(() => undefined); }}
-      onContextMenu={(e) => { if (!onRemove) return; e.preventDefault(); e.stopPropagation(); setBig(false); onRemove(); }}
       style={{ display: "inline-flex", alignItems: "center", gap: 2, verticalAlign: "-2px", margin: "0 2px", padding: "0 4px 0 3px", height: 16, borderRadius: 4, border: `1px solid ${PIC_RED}`, background: "rgba(255,77,94,.16)", color: PIC_RED, font: "900 10.5px/1 ui-monospace, Menlo, Consolas, monospace", textShadow: "none", cursor: src || onRemove ? "pointer" : "default" }}>
       <PicGlyph size={13} />
       <span data-pic-chip-n="">{n}</span>

@@ -17,6 +17,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { useMarkup } from "@/features/markup/store";
 import { openChip, openPastePic, usePastePic } from "@/features/studio/pastepic/store";
+import { CHIP_OUT } from "@/features/agents/coordpanel/PicChip";
 import { DocOver, useDocOver } from "@/features/agents/coordpanel/files/DocOver";
 import { chipMeta, useChips, wantPicture } from "./chipStore";
 import { dropChip } from "./dropChip";
@@ -105,6 +106,8 @@ export function ChipLayer() {
       const hit = chipAt(e.clientX, e.clientY, e.target);
       const line = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-void-line-pics] [data-void-picture]") : null;
       if (line) { e.preventDefault(); e.stopPropagation(); line.click(); return; }
+      const noted = e.target instanceof Element ? e.target.closest("[data-pic-chip-out]") : null;
+      if (noted) { e.preventDefault(); e.stopPropagation(); noted.dispatchEvent(new Event(CHIP_OUT)); return; }
       if (!hit?.box || !hit.raw) return;
       e.preventDefault(); e.stopPropagation();
       setOn(null);

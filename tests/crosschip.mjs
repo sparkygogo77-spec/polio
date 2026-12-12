@@ -166,7 +166,9 @@ try {
   await page.locator("[data-pastepic-done]").click();
   await wait((s) => /\[pic \d+\]/.test(document.querySelector(s).value), LINE);
   check("7. Done puts the picture in the line at the caret", /^\[pic \d+\]$/.test((await line()).trim()) && await page.locator("[data-pastepic]").count() === 0, await line());
-  at = await chipBox((await line()).trim());
+  await page.keyboard.type(" and on");
+  check("7. and typing goes on in the line after it", /^\[pic \d+\] and on$/.test((await line()).trim()), await line());
+  at = await chipBox(/\[pic \d+\]/.exec(await line())[0]);
   await page.mouse.click(at.cx, at.cy);
   await page.locator("[data-pastepic]").waitFor({ timeout: 8000 }).catch(() => {});
   check("7. left click on that picture opens it again", await page.locator("[data-pastepic]").count() === 1 && !/\[pic/.test(await line()), await line());

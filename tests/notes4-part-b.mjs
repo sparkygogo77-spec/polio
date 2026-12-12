@@ -13,9 +13,6 @@
  */
 import { openPanel } from "./lib/bezel-panel.mjs";
 
-/* A small red picture (8x6 png). */
-const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAFklEQVR4nGP4z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==";
-
 export async function partB(BASE, shots, check) {
   const { browser, page, errors, shoot } = await openPanel(BASE, shots, { kept: false });
   const P = "[data-agents-left] ";
@@ -43,12 +40,13 @@ export async function partB(BASE, shots, check) {
     /* B3: a picture pasted into the line, then sent. */
     await line.click();
     await page.keyboard.type("look ", { delay: 10 });
-    await page.evaluate(async ({ p, png }) => {
-      const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+    await page.evaluate(async ({ p }) => {
+      const c = document.createElement("canvas"); c.width = 80; c.height = 60; const g = c.getContext("2d"); g.fillStyle = "#f00"; g.fillRect(0, 0, 80, 60);
+      const bytes = await new Promise((ok) => c.toBlob(ok, "image/png"));
       const dt = new DataTransfer();
       dt.items.add(new File([bytes], "red.png", { type: "image/png" }));
       document.querySelector(p + "[data-terminal-line]").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-    }, { p: P, png: PNG });
+    }, { p: P });
     /* 🎯 CROSSCHIP: a paste opens the picture editor first; Done puts it at the caret. */
     await page.locator("[data-pastepic-done]").click();
     await page.waitForTimeout(800);
@@ -115,7 +113,7 @@ export async function partB(BASE, shots, check) {
       await page.waitForTimeout(1500);
     }
     const v6 = await line.inputValue();
-    check("B6. 👎 from the right-click puts the part in the line with the thumb", /👎 \[ui \d+/.test(v6), JSON.stringify(v6));
+    check("B6. 👎 from the right-click puts the part in the line with the thumb", /👎 \[ui\s\d+/.test(v6), JSON.stringify(v6));
     await shoot("5-thumb-chip");
     await line.click(); await page.keyboard.press("Control+a"); await page.keyboard.press("Delete");
 

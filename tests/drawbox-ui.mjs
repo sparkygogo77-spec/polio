@@ -33,11 +33,12 @@ try {
   await page.goto(`${BASE}/builder`, { waitUntil: "load", timeout: 300_000 });
   log("builder"); await page.evaluate(() => { window.__home?.leave?.(); }); log("left home");
   const button = page.locator("[data-drawbox-button]").first();
-  await page.locator("[data-app-topbar]").first().waitFor({ timeout: 120_000 });
+  await page.locator("[data-markup-button]").first().waitFor({ state: "attached", timeout: 120_000 }); await page.waitForTimeout(1500);
   /* 🎯 CROSSCHIP (J, 11 Dec: one drawing tool): no button of its own until a box is drawn; its command starts it. */
   check("no Draw a box button in the top bar with no boxes waiting", (await button.count()) === 0);
-  await page.keyboard.press("Control+k"); await page.waitForTimeout(600);
-  await page.keyboard.type("draw a box"); await page.waitForTimeout(600);
+  /* The key works once the page is live: pressed until the palette is there. */
+  for (let i = 0; i < 20 && !(await page.locator("[cmdk-input]").isVisible().catch(() => false)); i++) { await page.keyboard.press("Control+k"); await page.waitForTimeout(1500); }
+  await page.keyboard.type("Draw a box: prompt inside it"); await page.waitForTimeout(600);
   await page.keyboard.press("Enter"); log("tool on");
   await page.locator('[data-drawbox-layer="on"]').waitFor({ timeout: 10_000 });
 
