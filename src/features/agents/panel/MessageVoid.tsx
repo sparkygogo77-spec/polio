@@ -47,6 +47,7 @@ import { NanoBox } from "../coordpanel/NanoBox";
 import { dropHasText, readDrop } from "../coordpanel/dropFiles";
 import { letterOf, useInk, useStackNotes } from "@/features/markup/noteInks";
 import { keepRef } from "./mention/refs";
+import { LineHistory, caretAfter } from "./lineUndo";
 import { filesNameKey } from "./mention/TokenChip";
 import { chipPicsIn } from "@/features/studio/interface/pick/chipStore";
 import { ModelLines } from "@/features/markup/model/ModelLines";
@@ -725,6 +726,21 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   /* 📝 NOTES: the model chip of the line being typed, put in or changed in place like the Iterations chip. */
   const caretRow = boxRows[caretLine] ?? "";
   const lineModel = (() => { const t = tokensIn(caretRow).find((x) => x.kind === "model"); return t && t.kind === "model" ? { model: t.model, effort: t.effort } : null; })();
+  /* 📄 DOCOPEN (J, 12 Dec: "i cant undo yet"): Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) in the box, its pictures with their words, a send too. */
+  const history = React.useRef<LineHistory<LinePic> | null>(null);
+  const historyOn = React.useRef(false);
+  React.useEffect(() => { const t = setTimeout(() => { historyOn.current = true; }, 0); return () => { clearTimeout(t); historyOn.current = false; }; }, []);
+  React.useEffect(() => {
+    history.current ??= new LineHistory<LinePic>({ text, pics: drop });
+    if (historyOn.current) history.current.saw({ text, pics: drop }, Date.now()); else history.current.start({ text, pics: drop });
+  }, [text, drop]);
+  const stepBack = (way: "undo" | "redo") => {
+    const before = textRef.current, to = history.current?.[way]();
+    if (!to) return;
+    const n = tokensIn(to.text).flatMap((t) => (t.kind === "iterations" ? [t.n] : []))[0] ?? 0;
+    textRef.current = to.text; setText(to.text); setDrop([...to.pics]); putCaret(caretAfter(before, to.text));
+    if (n !== useIterations.getState().n && (n || tokensIn(before).some((t) => t.kind === "iterations"))) useIterations.setState((s) => ({ n: n as Iterations, at: s.at + 1 }));
+  };
   const putTokens = (at: { text: string; caret: number }) => { if (at.text === textRef.current) return; textRef.current = at.text; setText(at.text); putCaret(at.caret); };
   const putModel = (pick: { model: string; effort: string } | null) => { putTokens(setLineModel(textRef.current, typing.current?.selectionStart ?? textRef.current.length, pick)); typing.current?.focus(); };
   const iterN = (() => { const t = tokensIn(text).find((x) => x.kind === "iterations"); return t && t.kind === "iterations" ? t.n : 0; })();
@@ -810,6 +826,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.key === "Escape" && bare && onEscape) { e.preventDefault(); onEscape(); return; }
+              const k = e.key.toLowerCase();
+              if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === "z" || k === "y")) { e.preventDefault(); stepBack(k === "y" || e.shiftKey ? "redo" : "undo"); return; }
               if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
               /* 🧩 SETPICK 4: to the open round's chat, Enter sends (as its line box did); Shift+Enter writes on. */
               if (forChat && !e.shiftKey) { e.preventDefault(); void sendToChat(); return; }

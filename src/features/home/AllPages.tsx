@@ -42,7 +42,7 @@ function openOf(o: PageOpen) {
     case "animmap": return openWideInSandbox("animmap", sandboxUp) ? leaveHome() : modAt("animations");
     case "modfeed": return modAt("feed");
     case "modquestions": return modAt("questions");
-    case "console": case "tray": openMod(null); return openInterface(o.view);
+    case "console": case "tray": case "docs": openMod(null); return openInterface(o.view);
     /* 📈 USAGEGRAPH (J, 11 Dec: "it took me to this old page that shouldnt exist"): the docked C-Panel, never the old whole-screen manager. */
     case "manager": return leaveHome(() => { if (!useAgents.getState().open) openDock(); useAgents.setState({ manager: false }); });
     case "markup": return leaveHome(() => openMarkup());

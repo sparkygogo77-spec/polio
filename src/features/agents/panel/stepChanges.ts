@@ -8,7 +8,7 @@
  *
  * Import-free, so node runs it in tests/noteline.mjs.
  */
-export interface StepChange { at: string; chat: string; kind: string; file: string; add: string; lines: number; gone: number }
+export interface StepChange { at: string; chat: string; kind: string; file: string; add: string; lines: number; gone: number; /** The lane's checkout it is in ("" is the Polio folder itself). */ folder?: string }
 export interface Look { id: string; at: number; what: string }
 
 const base = (p: string) => p.replace(/\\/g, "/").split("/").pop() ?? "";
