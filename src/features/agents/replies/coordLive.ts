@@ -59,6 +59,18 @@ export function nowOf(c: LiveChat | null | undefined, now: number): NowView | nu
   };
 }
 
+export interface StepLine { at: number; words: string }
+/** The steps of the turn running now, oldest first, each in plain words; the same words twice in a row are one line. */
+export function stepsOf(c: LiveChat | null | undefined, since: number, max = 40): StepLine[] {
+  const out: StepLine[] = [];
+  for (const s of c?.steps ?? []) {
+    if (s.at < since) continue;
+    const words = s.what.startsWith("said: ") ? s.what.slice(6) : doingWords(s.what) || (s.kind === "think" ? "Thinking" : "");
+    if (words && out.at(-1)?.words !== words) out.push({ at: s.at, words });
+  }
+  return out.slice(-max);
+}
+
 const flat = (s: string) => s.replace(/[\s*`#]+/g, " ").trim().slice(0, 60);
 /** Whether its newest words already stand in the chat as a message of their own. */
 export const alreadySaid = (said: string, messages: readonly string[]) => !!said && messages.some((m) => flat(m) === flat(said));
