@@ -94,6 +94,7 @@ import { useFiles } from "./coordpanel/files/store";
 import { useWorkspaceSlot } from "./workspace";
 import { PanelCycler } from "./coordpanel/cycler/Cycler";
 import { ChatRoom, StuckMark } from "./limits/ChatRoom";
+import { BrowserRoom } from "./limits/BrowserRoom";
 import { ChatSize } from "./limits/ChatSize";
 import { useSeatPick } from "./limits/SeatSwitch";
 import { RunningOnPc } from "./running/RunningOnPc";
@@ -2443,6 +2444,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 </Block>
                 {/* 🗂️ HEADER (J, 23 Nov: "remove these boxes"; Part 3: "delete the pane these buttons all came from"): no shelf
                     row and no tab row; the head's buttons open what they held on the right. */}
+                {/* 🎚 USAGELIVE (J, 11 Dec: "make this the slider in my c panel"): browser tests at once, who runs, who waits. */}
+                {isDocked && !twin ? <BrowserRoom tone={cc.inner} /> : null}
                 {/* 📊 USAGEPANES: every chat's usage card (or one pane's), right of the panel. */}
                 {isDocked ? <UsageStrip owner={col.coord?.id ?? ""} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} tone={cc.inner} /> : null}
                 {isDocked ? <RightSpace feed={feed} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} base={base} now={now} tone={cc.inner} onAnswered={() => setTimeout(() => void readLanes(), 300)}

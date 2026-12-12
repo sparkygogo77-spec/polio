@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T01:10:00.000Z",
+  "added": [
+    {
+      "words": "A slider for browser tests at once, under the C-Panel's head, with who runs and who waits beside it. Lower it and nothing is cut off: the next test starts only when fewer than your number run.",
+      "where": "[data-browser-room]",
+      "open": []
+    }
+  ],
+  "removed": []
+}

@@ -88,7 +88,8 @@ export class PcGuard {
       alive: deps.alive,
       clock: deps.clock,
       // heavy jobs running without a ticket take a slot too (an idle gradle daemon does not)
-      outside: (granted) => this.jobs.filter((j) => j.kind !== "bash" && (j.kind !== "gradle" || j.inUse)
+      // a test browser does not either: it has its own line and its own number (agents/browser-queue, J's slider)
+      outside: (granted) => this.jobs.filter((j) => j.kind !== "bash" && j.kind !== "browser" && (j.kind !== "gradle" || j.inUse)
         && !granted.some((t) => t.pid !== null && (j.pids.includes(t.pid) || j.up.includes(t.pid)))).length,
     });
     const sample = deps.sample;
