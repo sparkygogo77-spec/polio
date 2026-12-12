@@ -11,6 +11,7 @@
  * (size, pace, Hurt it), which are always shown; then each animal's behaviour, folding on its own.
  */
 import * as React from "react";
+import { viewInterval } from "@/core/lib/atRest";
 import { Box, ChevronDown, ChevronRight, ChevronsDownUp, Plus, Send, Trash2, X } from "lucide-react";
 import type { Guest } from "@/features/creatures/guest";
 import { clipLine, clipReadout, type ClipNow } from "@/features/creatures/moveTune";
@@ -484,7 +485,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
   const sized = useBoxResize("behaviour-pane", { w: paneWidth, h: null });
   const [swapping, setSwapping] = React.useState<string | null>(null);
   const [, tick] = React.useReducer((x: number) => x + 1, 0);
-  React.useEffect(() => { const t = window.setInterval(tick, 400); return () => window.clearInterval(t); }, []);
+  React.useEffect(() => { const t = viewInterval(tick, 400); return () => window.clearInterval(t); }, []);
   React.useEffect(() => setPicking(false), [swap?.url]);
   const s = useSwapList(swap, sandbox?.members[0]?.url);
   const any = animals.some((a) => open[a.sim.id]);

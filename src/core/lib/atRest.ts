@@ -51,6 +51,9 @@ function start() {
   window.setInterval(look, LOOK_MS);
 }
 
+/** Somebody is here though no hand moved (a chat is working in J's Builder): as good as a touch. */
+export function stir() { start(); touch(); }
+
 /** Is it resting now? */
 export function atRest(r: Rest): boolean { start(); return resting[r]; }
 /** Told on every change; returns how to stop listening. */
@@ -95,6 +98,19 @@ export function installAtRest(): () => void {
   s.textContent = HOLD_CSS;
   document.head.append(s);
   return () => s.remove();
+}
+
+/** A frame loop that stands while the Builder rests and goes on with the first move. Returns how to end it. */
+export function frameLoop(fn: (now: number) => void, r: Rest = "still"): () => void {
+  let raf = 0, gone = false;
+  const go = (now: number) => { raf = 0; if (gone) return; fn(now); if (!raf && !gone && !atRest(r)) raf = requestAnimationFrame(go); };
+  const off = onRest(r, (rest) => { if (!rest && !raf && !gone) raf = requestAnimationFrame(go); });
+  raf = requestAnimationFrame(go);
+  return () => { gone = true; cancelAnimationFrame(raf); off(); };
+}
+/** `setInterval` for a panel of a model view: it stands while the view does (a hidden tab included). */
+export function viewInterval(fn: () => void, ms: number): number {
+  return window.setInterval(() => { if (!atRest("still")) fn(); }, ms);
 }
 
 /**

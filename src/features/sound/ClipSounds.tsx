@@ -7,6 +7,7 @@
  * off, and it shows only when the model on screen has a sound.
  */
 import * as React from "react";
+import { frameLoop } from "@/core/lib/atRest";
 import { Volume2, VolumeX } from "lucide-react";
 import { cueClip, cueCrossed } from "./synth";
 import { playSound } from "./player";
@@ -26,10 +27,9 @@ export function ClipSounds({ stage, model, className, style }: { stage: () => St
   const live = React.useRef({ sounds, on, model });
   live.current = { sounds, on, model };
   React.useEffect(() => {
-    let raf = 0, seen = "";
+    let seen = "";
     const prev = new Map<string, number>();
     const tick = () => {
-      raf = requestAnimationFrame(tick);
       const st = stage();
       const line = st?.timeline() ?? null;
       if (!st || !line) { if (seen) { seen = ""; setTied([]); } prev.clear(); return; }
@@ -51,8 +51,7 @@ export function ClipSounds({ stage, model, className, style }: { stage: () => St
       const k = has.join(",");
       if (k !== seen) { seen = k; setTied(has); }
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return frameLoop(tick);
   }, [stage]);
   if (!tied.length) return null;
   const names = sounds.filter((s) => tied.includes(s.id)).map((s) => s.name.toLowerCase()).join(", ");

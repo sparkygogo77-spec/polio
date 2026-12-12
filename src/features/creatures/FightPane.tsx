@@ -10,6 +10,7 @@
  * - Each fighter's health as a bar.
  */
 import * as React from "react";
+import { viewInterval } from "@/core/lib/atRest";
 import type { ModelStage } from "@/features/models/viewer";
 import type { ShakeMode } from "./fight";
 
@@ -27,7 +28,7 @@ export function FightPane({ stage, members }: { stage: () => ModelStage | null; 
   const [side, setSide] = React.useState<Record<string, "A" | "B">>({});
   const [fs, setFs] = React.useState<FS | null>(null);
   React.useEffect(() => {
-    const t = window.setInterval(() => { const st = stage(); if (st?.fightState) setFs(st.fightState()); }, 300);
+    const t = viewInterval(() => { const st = stage(); if (st?.fightState) { const now = st.fightState(); setFs((was) => (JSON.stringify(now) === JSON.stringify(was) ? was : now)); } }, 300);
     return () => window.clearInterval(t);
   }, [stage]);
   const [settings, setSettings] = React.useState(false);

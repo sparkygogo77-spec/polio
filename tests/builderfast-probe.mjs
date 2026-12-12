@@ -169,4 +169,5 @@ try {
     } catch (e) { console.log(`## ${state}: FAILED ${String(e.message).slice(0, 400)}`); }
     await ctx.close().catch(() => {});
   }
-} finally { await browser.close(); }
+} finally { await browser.close(); server?.kill(); }
+process.exit(0);
