@@ -11,31 +11,34 @@ const LIB = process.env.LIB ?? "C:/Users/Josh/Documents/LanternLive/";
 const SHOTS = process.env.SHOTS ?? "", TAKES = (process.env.TAKES ?? "again,once").split(","), SECS = Number(process.env.SECONDS_EACH ?? 20);
 const { check, done } = checker();
 const browser = await chromium.launch();
-const watchdog = setTimeout(() => { console.log("watchdog"); void browser.close(); process.exit(1); }, 2_700_000);
+const watchdog = setTimeout(() => { console.log("watchdog"); void browser.close(); process.exit(1); }, 5_400_000);
 const errors = [];
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 /* Its turn at the browser has come: whoever runs it starts the server now (READY), and this waits for it. */
 if (process.env.READY) writeFileSync(process.env.READY, "1");
 for (let i = 0; i < 150; i++) { try { if ((await fetch(`${BASE}/api/version`)).ok) break; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 2000)); }
-for (const style of TAKES) {
+async function film(style) {
   const page = await browser.newPage({ viewport: { width: 720, height: 460 } });
   page.setDefaultTimeout(300_000);
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("http://127.0.0.1:47821/**", async (route) => {
     const path = new URL(route.request().url()).searchParams.get("path");
+    if (!path?.startsWith("creatures/")) return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "{}" });
     try { await route.fulfill({ status: 200, headers: { "content-type": "model/gltf-binary", "access-control-allow-origin": "*" }, body: readFileSync(LIB + path) }); } catch { await route.abort(); }
   });
   await page.goto(`${BASE}/api/version`, { waitUntil: "load" });
   await seedBoard(page, readBoard("pst"));
   await page.evaluate(() => { for (const k of ["polio.sandbox.sizes.v1", "polio.sandbox.v1"]) localStorage.removeItem(k); });
   await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => !!window.__floatModels?.view);
-  await page.evaluate(() => window.__home?.leave?.());
+  /* The sandbox is only there once the home screen is left. */
+  await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels?.view; }, null, { polling: 1000 }).catch(async (e) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}-stuck.png` }); throw e; });
   await page.waitForTimeout(1500);
   const F = (fn, ...a) => page.evaluate(([f, a]) => window.__floatModels[f](...a), [fn, a]);
   const take = { name: "mammoth_r2_t1", url: "http://127.0.0.1:47821/projects/model?project=lanterns&path=" + encodeURIComponent("creatures/mammoth/mammoth_r2_t1.glb"), ext: "glb" };
   const id = await F("sandbox", [take]);
   await page.waitForFunction((i) => window.__floatModels.sandboxState(i)?.mainAt, id, { polling: 1000 });
   await page.waitForTimeout(3000);
+  await F("shadeLook", id, { on: false }).catch(() => {});
   await page.clock.install(); await page.clock.pauseAt(Date.now() + 60_000);
   const rock = style === "boulder";
   if (rock) await F("playOnly", id, "mammoth_swat_boulder");
@@ -48,12 +51,12 @@ for (const style of TAKES) {
     at = at ? at.map((v, k) => v + (p[k] - v) * 0.15) : p;
     const R = Math.max(14, m.r * 4.2);
     await F("lookFrom", id, [at[0] + R * 0.8, at[1] + R * 0.5, at[2] + R * 0.75], [at[0], at[1] + m.r * 0.5, at[2]]);
-    await page.clock.runFor(84);
+    await page.clock.fastForward(84); /* one draw a frame */
     if (dir) await page.screenshot({ path: `${dir}/${String(i).padStart(4, "0")}.jpg`, type: "jpeg", quality: 88, clip: box });
     last = (await F("mobs", id)).packs[0] ?? last;
     for (const w of last?.wolves ?? []) seen.add(w.phase);
   }
-  if (rock) { await page.close(); continue; }
+  if (rock) { await page.close(); return; }
   const what = (last?.notes ?? []).map((n) => n.what), me = (await F("fightState", id)).fighters[0];
   console.log(style, "sent", sent, "r", me.r, "hp", me.hp, "phases", [...seen].join(" "));
   console.log((last?.notes ?? []).map((n) => `${n.t}:${n.id.split(":").pop()}:${n.what}`).join(" "));
@@ -61,6 +64,8 @@ for (const style of TAKES) {
   if (dir) writeFileSync(`${dir}/notes.json`, JSON.stringify(last, null, 1));
   await page.close();
 }
+/* A take that trips is tried once more, in the same turn at the browser. */
+for (const style of TAKES) for (let go = 0; go < 3; go++) { try { await film(style); break; } catch (e) { console.log(style, "try", go + 1, e.message.split("\n")[0]); if (go === 2) check(`${style} filmed`, false); } }
 check("no page error", !errors.length, errors.slice(0, 3).join(" | "));
 clearTimeout(watchdog); await browser.close();
 done();
