@@ -1,0 +1,23 @@
+{
+  "title": "Village over a spider's cave",
+  "line": "A desert village of three sandstone towers stands on a cut-open cliff. A few blocks under it, a spider waits in a lit cave.",
+  "sections": [
+    { "head": "What is in the picture", "body": "Three square towers with notched tops sit on sand. Dark-trunked acacia trees stand on the grass behind and to the left. The front of the land is cut away, so the layers show: grass, dirt or sand, then grey stone all the way down." },
+    { "head": "The cave", "body": "The cave is a low, wide pocket in the stone, left of centre. A warm light sits at its right end. The spider stands under that light, and a dashed line runs from it up to the middle tower." },
+    { "head": "What could happen next", "body": "The roof of the cave is thin. If the spider digs along the dashed line it comes up beside the middle tower, so that tower is the one to guard first." }
+  ],
+  "slides": [
+    { "head": "Village over a spider's cave", "points": ["One picture, read as a place"] },
+    { "head": "Above", "points": ["Three sandstone towers", "Acacia trees on the grass", "Water at the far right"] },
+    { "head": "Below", "points": ["Sand and dirt, then stone", "One low cave, left of centre", "A spider under the light"] },
+    { "head": "Guard first", "points": ["The middle tower", "The dashed line from the spider ends there"] }
+  ],
+  "plan": [
+    "Lay the stone base, 36 long and 14 deep",
+    "Cover it with dirt on the left and sand on the right",
+    "Leave the cave open at the front",
+    "Raise the three towers",
+    "Plant the trees",
+    "Hang the light, then put the spider under it"
+  ]
+}

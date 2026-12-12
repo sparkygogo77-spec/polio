@@ -1,0 +1,9 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T14:00:00Z",
+  "added": [
+    { "words": "Samples: one of everything a chat can make from a picture, 34 kinds from your village over a spider's cave, each in its own interface, each with a rating that goes to the chat", "where": "[data-samples]", "open": [], "in": "Builder" },
+    { "words": "Could not make: the kinds left out, why, and what stands in for each", "where": "[data-samples-group=not]", "open": [], "in": "Builder" }
+  ],
+  "removed": []
+}

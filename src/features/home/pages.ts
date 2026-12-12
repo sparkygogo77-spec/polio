@@ -47,6 +47,7 @@ export const PAGE_GROUPS: PageGroup[] = [
       { id: "live-studio", name: "Studio", icon: "🎛", what: "Watch a modelling chat's iterations and the part it is looking at, beside your own terminals.", open: { route: "/live-studio" } },
       { id: "renders", name: "Live renders", icon: "🎬", what: "Each Blender job a modelling chat runs: its newest frame, frame n of m and minutes.", open: { route: "/renders" } },
       { id: "sound", name: "Sound studio", icon: "🔊", what: "Creature sound effects from tracks on a timeline, heard on the model, saved into the mod.", open: { route: "/sound" } },
+      { id: "samples", name: "Samples", icon: "🖼", what: "One of everything a chat can make from a picture, each in its own interface, to rate.", open: { route: "/builder/samples" }, door: "The bar's ⋯ (Builder)" },
     ],
   },
   {
