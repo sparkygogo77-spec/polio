@@ -95,12 +95,12 @@ try {
   await page.waitForTimeout(2500);
 
   check("B2. its words typed in whole", /sending the running chats their additions\.$/.test(await page.locator(P + "[data-coord-said]").innerText()));
-  check("B2. its task list: one ticked, one turning, one waiting", (await page.locator(P + "[data-coord-task]").evaluateAll((l) => l.map((e) => e.dataset.coordTask).join())) === "completed,in_progress,pending");
+  check("B2. its task list: one ticked, one turning, one waiting", (await page.locator(P + "[data-coord-live] [data-coord-task]").evaluateAll((l) => l.map((e) => e.dataset.coordTask).join())) === "completed,in_progress,pending");
   const t1 = await page.locator(P + "[data-coord-elapsed]").innerText(); await page.waitForTimeout(1200);
   check("B2. what it does now, with the time running", /Messaging another chat/.test(await page.locator(P + "[data-coord-doing]").innerText()) && t1 !== (await page.locator(P + "[data-coord-elapsed]").innerText()), t1);
   T.chats[0].plan.items[1].status = "completed"; T.chats[0].plan.items[2].status = "in_progress"; T.chats[0].live.doing = "Read: lanes.json";
   await page.waitForTimeout(6500);
-  check("B2. the list ticks and the words shift as it works", (await page.locator(P + "[data-coord-task=completed]").count()) === 2 && /Reading lanes\.json/.test(await page.locator(P + "[data-coord-doing]").innerText()));
+  check("B2. the list ticks and the words shift as it works", (await page.locator(P + "[data-coord-live] [data-coord-task=completed]").count()) === 2 && /Reading lanes\.json/.test(await page.locator(P + "[data-coord-doing]").innerText()));
   await shoot("1-live");
 
   const hs = await page.locator(P + "[data-small-ask]").evaluateAll((l) => l.map((e) => ({ id: e.dataset.smallAsk, h: e.getBoundingClientRect().height, over: e.scrollWidth - e.clientWidth })));

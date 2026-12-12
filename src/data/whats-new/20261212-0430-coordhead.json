@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T04:30:00Z",
+  "added": [
+    { "words": "The coordinator's task list opens right under the top row of the panel, with what it is doing now; its key (1/5) folds it", "where": "[data-agents-left]", "in": "Builder → C-Panel → the head" },
+    { "words": "Every control of the panel (how full a chat gets, the model, chats at once, colours, the orbit and the rest) is behind one key at the top right", "where": "[data-head-controls-key]", "in": "Builder → C-Panel → the head" },
+    { "words": "Helper off is a small pill in the top bar, before Models, instead of a row in the panel", "where": "[data-agents-setup]", "in": "Builder → the top bar, while the Helper is off" }
+  ],
+  "removed": []
+}
