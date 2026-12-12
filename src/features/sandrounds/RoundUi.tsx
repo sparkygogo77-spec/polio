@@ -246,30 +246,34 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   };
 
   /* ---- its own pixels: right of the map and the icons, left of the pane, over the bars at the bottom ---- */
-  const bar = React.useRef<HTMLDivElement>(null);
+  const bar = React.useRef<HTMLDivElement>(null), [barTop, setBarTop] = React.useState(8);
   const [free, setFree] = React.useState<Free>({ left, right, top: 90, bottom: 120, w: 1200, h: 800 });
   React.useEffect(() => {
     const fit = () => {
       const el = wrap.current?.getBoundingClientRect(); if (!el) return;
       const box = (s: string) => { const b = wrap.current?.querySelector(s)?.getBoundingClientRect(); return b && b.width > 4 && b.height > 4 ? b : null; };
-      const map = box("[data-minimap]"), foot = box("[data-model-board-foot]"), anvil = box("[data-anvil-bar]"), marks = box("[data-model-board-markup]") ?? box("[data-model-round-desk]"), head = box("[data-float-focus-head]"), me = bar.current?.getBoundingClientRect();
+      const map = box("[data-minimap]"), foot = box("[data-model-board-foot]"), anvil = box("[data-anvil-bar]"), marks = box("[data-model-board-markup]") ?? box("[data-model-round-desk]"), head = box("[data-float-focus-head]"), charge = box("[data-charge-pane]"), me = bar.current?.getBoundingClientRect();
+      /* while he walks the Play line stands at the top: the bar goes under it */
+      const mode = box("[data-model-play-mode]"); setBarTop(mode ? Math.round(mode.bottom - el.top + 5) : 8);
       /* Mark models is a bar along the bottom on most widths, a pane on the right on others */
       const beside = !!marks && marks.left > el.left + el.width * 0.5, panel = beside ? marks : null, under = beside ? null : marks;
       const n: Free = {
-        left: Math.round(Math.max(left, map ? map.right - el.left + 8 : 0)), right: Math.round(Math.max(right, panel ? el.right - panel.left + 8 : 0, head ? el.right - head.left + 8 : 0)),
+        left: Math.round(Math.max(left, map ? map.right - el.left + 8 : 0)), right: Math.round(Math.max(right, panel ? el.right - panel.left + 8 : 0, head ? el.right - head.left + 8 : 0, charge && charge.left > el.left + el.width * 0.5 ? el.right - charge.left + 8 : 0)),
         top: Math.round((me ? me.bottom - el.top : 60) + 10), bottom: Math.round(Math.max(foot ? el.bottom - foot.top : 50, anvil ? el.bottom - anvil.top : 0, under ? el.bottom - under.top : 0) + 8), w: Math.round(el.width), h: Math.round(el.height),
       };
       setFree((f) => (Object.keys(n) as (keyof Free)[]).some((k) => Math.abs(f[k] - n[k]) > 1) ? n : f);
     };
-    fit(); const t = window.setInterval(fit, 300);
-    return () => window.clearInterval(t);
+    fit(); const t = window.setInterval(fit, 300), see = new ResizeObserver(fit); if (bar.current) see.observe(bar.current);
+    return () => { window.clearInterval(t); see.disconnect(); };
   }, [left, right, wrap]);
   /* ⭐ RATEPLUS: the rating's own pixels, right of the cards; its sheet takes the right cards' place while it is open */
   const railOn = !!open && view === "one" && !!items[oi], edge = free.right + (railOn ? RAIL_W + 8 : 0);
   React.useEffect(() => { stage()?.rounds?.fit({ left: free.left, right: edge, top: free.top, bottom: free.bottom }); }, [free, edge, stage, open, view]);
 
   /* ---- the cards ---- */
-  const shown = view === "one" ? stand?.shown ?? null : null;
+  /* ⭐ RATEPLUS: while he walks with it in his hand, the anvil's cards are away; the rating stays */
+  const inHand = !!stage()?.flyer?.on;
+  const shown = view === "one" && !inHand ? stand?.shown ?? null : null;
   const fresh = shown?.item.words ? shortNew(shown.item.words) : (shown?.fresh ?? []).join(", ");
   type Card = { id: string; part: string; body: React.ReactNode };
   const cards: Card[] = [];
@@ -357,7 +361,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
         <RateRail key={`${open}:${item.key}`} question={rateKey(now.s, optionsOf(now.s).find((x) => x.key === item.key) ?? {})} option={item.key} label={plain(item.label, item.key)} desc={item.why} fresh={item.words} meshes={cell ? Object.keys(cell.shape) : undefined} kind={slideKind(now.s)} about={aboutOf(now.s)} onOpen={setSheet}
           see={<div data-rate-see="" className="flex items-center" style={{ gap: 4 }}>
             <span style={{ color: DIM, fontSize: 11, marginRight: "auto" }}>See it first</span>
-            <button type="button" data-rate-see-view="1st" title="1st person: in your hand, you walk and play (Esc comes back)" style={key} onClick={() => { if (!stage()?.holdItem()) setSaid("It is still coming down: press again in a moment."); }}><Eye size={14} />1st</button>
+            {cell?.shot?.fireClip() || /lantern/i.test(item.name) ? <button type="button" data-rate-see-view="1st" title="1st person: in your hand, you walk and play (Esc comes back)" style={key} onClick={() => { if (!stage()?.holdItem()) setSaid("It is still coming down: press again in a moment."); beat(); }}><Eye size={14} />1st</button> : null}
             {him ? <button type="button" data-rate-see-view="3rd" title={`3rd person: in ${him.name}'s hands, from behind him`} style={key} onClick={() => { void give().then(() => { if (him.view !== "back") him.look1("back"); beat(); }); }}><UserRound size={14} />3rd</button> : null}
             <button type="button" data-rate-see-view="anvil" title="Back on the anvil" style={key} onClick={() => { if (him?.view) him.look1(him.view); stage()?.land(); if (open) goTo(open, item.key, "one"); }}>Anvil</button>
           </div>}
@@ -370,7 +374,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
         </div>
       ) : null}
 
-      <div style={{ position: "absolute", left: free.left, right: free.right, top: 8, display: "flex", justifyContent: "center" }}>
+      <div style={{ position: "absolute", left: free.left, right: free.right, top: barTop, display: "flex", justifyContent: "center" }}>
         <div ref={bar} data-sandrounds-bar="" data-markup-pass="" {...stop} className="flex flex-wrap items-center justify-center" style={{ pointerEvents: "auto", gap: "4px 6px", maxWidth: "100%", padding: "4px 6px", borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT }}>
           {rounds.length || open ? (
             <span className="flex min-w-0 items-center" style={{ gap: 3 }} role="group" aria-label="Questions">
@@ -379,10 +383,10 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
               <button type="button" data-sandrounds-ask="1" aria-label="The next question" title="The next question (↓)" style={key} onClick={() => live.current.ask(open ? 1 : 0)}><ChevronRight size={14} /></button>
             </span>
           ) : null}
-          {kinds.length > 1 || (open && now) ? (() => { const k = only ?? (now ? slideKind(now.s) : null), next = kinds[(only ? kinds.indexOf(only) : -1) + 1] ?? null; return (
+          {!inHand && (kinds.length > 1 || (open && now)) ? (() => { const k = only ?? (now ? slideKind(now.s) : null), next = kinds[(only ? kinds.indexOf(only) : -1) + 1] ?? null; return (
             <button type="button" data-sandrounds-kind={k ?? "all"} data-only={only ?? ""} aria-pressed={!!only} title={`${only ? `Only ${KIND[only].many.toLowerCase()} now` : "Every kind of question"}. Press for ${next ? `only ${KIND[next].many.toLowerCase()}` : "every kind"}`} style={{ ...key, color: k ? KIND[k].colour : "#fff", borderColor: k ? `${KIND[k].colour}88` : EDGE, background: only && k ? `${KIND[k].colour}33` : key.background }}
               onClick={() => { setOnly(next); const r = next ? every.find((x) => x.kind === next) : null; if (r && open && slideKind(now!.s) !== next) goTo(r.s.id, r.items[0]!.key, view); }}><span aria-hidden>{k ? KIND[k].icon : "◇"}</span>{k ? KIND[k].name : "All kinds"}</button>); })() : null}
-          {open && types.length ? <TypeTabs groups={types.length > 1 ? [...types, { name: "All", options: whole }] : types} on={typed[open] === "" ? "All" : groupOf(types, at)?.name ?? ""} onPick={(n) => pickType(n === "All" ? "" : n)} style={{ maxWidth: Math.max(120, free.w - free.left - free.right - 40) }} /> : null}
+          {open && types.length && !inHand ? <TypeTabs groups={types.length > 1 ? [...types, { name: "All", options: whole }] : types} on={typed[open] === "" ? "All" : groupOf(types, at)?.name ?? ""} onPick={(n) => pickType(n === "All" ? "" : n)} style={{ maxWidth: Math.max(120, free.w - free.left - free.right - 40) }} /> : null}
           {open && item ? <>
             <span className="flex min-w-0 items-center" style={{ gap: 3 }} role="group" aria-label="Options">
               <button type="button" data-sandrounds-step="-1" aria-label="The option before" title="The option before (←)" style={key} onClick={() => live.current.step(-1)}><ChevronLeft size={14} /></button>
@@ -395,7 +399,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
             {shut.length ? <button type="button" data-sandrounds-cards-back="" title="The closed cards back" style={key} onClick={openCards}>+{shut.length}</button> : null}
             <button type="button" data-sandrounds-close="" aria-label="Put the round away" title="Put the round away" style={key} onClick={shut1}><X size={14} /></button>
           </> : null}
-          {him && !stage()?.world?.water ? (
+          {him && !inHand && !stage()?.world?.water ? (
             <span data-sandrounds-person={him.name} className="flex min-w-0 items-center" style={{ gap: 4 }}>
               <span title={`Food ${him.needs.food.toFixed(0)} of 20 · ${him.needs.logs} logs · ${him.needs.planks} planks`} className="truncate" style={{ maxWidth: slim ? 120 : 250 }}><b>{him.name}</b> <span data-sandrounds-doing={him.doing} style={{ color: DIM }}>{him.says()}</span> <span aria-hidden style={{ color: food < 4 ? "#ff6b6b" : "#e0a04c", letterSpacing: -1 }}>{"▮".repeat(food)}</span></span>
               <button type="button" data-sandrounds-give="" title={`Drop what is on the anvil to ${him.name} (Q drops what is in your hand while you Play)`} style={{ ...key, background: "rgba(79,240,143,.2)" }} onClick={() => void give()}><HandHelping size={14} />Give</button>

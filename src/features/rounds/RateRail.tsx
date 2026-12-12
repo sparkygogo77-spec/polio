@@ -10,7 +10,7 @@ import { SCORES, SCORE_FACE, levelOfScore, scoreColour } from "@/features/verdic
 import { sendVerdict, tickedOf, useTicked, useVerdictLog, useVerdicts } from "@/features/verdict/verdictStore";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { hasRates, type Kind } from "./rateRules";
-import { ratesOf, useRates, type RoundAbout } from "./rates";
+import { flushRates, ratesOf, useRates, type RoundAbout } from "./rates";
 import { RateScales } from "./RateScales";
 import { KindChip } from "./KindChip";
 
@@ -29,7 +29,7 @@ export function RateRail({ question, option, label, desc, fresh, meshes, kind, a
   const [open, setOpen] = React.useState(false);
   const root = React.useRef<HTMLDivElement>(null), shut = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const told = React.useRef(onOpen); told.current = onOpen;
-  React.useEffect(() => { told.current?.(open); }, [open]);
+  React.useEffect(() => { told.current?.(open); if (!open) return; return () => flushRates(question, option); }, [open, question, option]);
   React.useEffect(() => () => { if (shut.current) clearTimeout(shut.current); told.current?.(false); }, []);
   const stay = () => { if (shut.current) clearTimeout(shut.current); shut.current = null; };
   const enter = () => { stay(); setOpen(true); };

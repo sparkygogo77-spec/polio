@@ -1034,7 +1034,7 @@ function InlineParts({ line, pics, tone }: { line: string; pics: readonly LinePi
             {p.raw}
             <span style={{ position: "absolute", inset: "0 1px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, borderRadius: 4, overflow: "hidden", fontSize: 10.5, fontWeight: 800, color: "#04121c",
               ...(p.kind === "pic"
-                ? { background: pic ? `#111 url("${picSrc(pic)}") center / cover no-repeat` : "#333", boxShadow: `0 0 0 1px ${tone}` }
+                ? { background: pic ? /* ⭐ RATEPLUS (J, 12 Dec: "importing an image looks like this, fix it"): the whole picture, not a thin strip cut out of its middle */ `#111 url("${picSrc(pic)}") center / contain no-repeat` : "#333", boxShadow: `0 0 0 1px ${tone}` }
                 : { background: tone }) }}>
               {p.kind === "iterations" ? <><IterGlyph w={16} h={11} />{p.n}</> : null}
             </span>

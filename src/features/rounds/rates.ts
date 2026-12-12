@@ -1,14 +1,14 @@
 "use client";
 /**
  * ⭐ RATEPLUS: the scales, reasons and parts J gave each option, kept in this browser, and sent with the option's rating.
- * A change goes to the chat 2.5 s after his last press, as one row; a rating or a Pick takes them along at once.
+ * A change goes to the chat as one row when he leaves the sheet (or 12 s after his last press); a rating or a Pick takes them along at once.
  */
 import { create } from "zustand";
 import { levelOfScore } from "@/features/verdict/verdictRules";
 import { sendVerdict, setMoreOf, tickedOf, useTicked, useVerdicts } from "@/features/verdict/verdictStore";
 import { EMPTY, hasRates, rateWords, readRates, type Kind, type RatedOption, type Rates } from "./rateRules";
 
-const KEY = "polio.rounds.rates.v1", MOST = 800, PAUSE = 2500;
+const KEY = "polio.rounds.rates.v1", MOST = 800, PAUSE = 12_000;
 const id = (question: string, option: string) => `${question}\u0001${option}`;
 function read(): Record<string, Rates> {
   if (typeof window === "undefined") return {};
@@ -56,6 +56,9 @@ export function sendRates(question: string, option: string): Promise<string> {
   const level = m?.level ?? (given.length ? levelOfScore(Math.round(given.reduce((a, b) => a + b, 0) / given.length)) : "again");
   return sendVerdict(question, option, level, m?.words ?? "", { answer: false, score: m?.score, tags: tickedOf(useTicked.getState().all, question, option) });
 }
+
+/** He is done with this option: what still waits goes now. */
+export function flushRates(question: string, option: string) { if (waits.has(id(question, option))) void sendRates(question, option); }
 
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => { if (e.key === KEY) useRates.setState({ all: read() }); });

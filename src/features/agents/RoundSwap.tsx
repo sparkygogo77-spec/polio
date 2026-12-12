@@ -41,7 +41,7 @@ import { setAskTakes } from "./askStore";
 import { DiffNote, DIFF_GLOW_CSS } from "./DiffNote";
 import { QuestionRow } from "./QuestionRow";
 import { sendVerdict, tickedOf, useTicked, useVerdicts } from "@/features/verdict/verdictStore";
-import { RAIL_W, RateRail } from "@/features/rounds/RateRail";
+import { RAIL_W, SHEET_W, RateRail } from "@/features/rounds/RateRail";
 import { KindChip } from "@/features/rounds/KindChip";
 import { TypeTabs } from "@/features/rounds/TypeTabs";
 import { bareLabel, groupOf, groupsOf, kindOf, type Kind } from "@/features/rounds/rateRules";
@@ -520,6 +520,8 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   /* ⭐ RATEPLUS (J, 12 Dec: "that question board above is squeezing my sandbox pane"): the board is three slim lines; all of its
      words open over the view on a press and never move it. */
   const [wordy, setWordy] = React.useState(false);
+  /* with the rating's sheet open the picture slides aside by half of it, so what he rates stays in view */
+  const [sheet, setSheet] = React.useState(false);
   const types = React.useMemo(() => (setsOf(slide).length ? [] : groupsOf(options)), [slide, options]);
   const TYPES_H = types.length ? 34 : 0;
   const kind = slideKind(slide), about = React.useMemo(() => aboutOf(slide), [slide]);
@@ -713,7 +715,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         onPointerDown={(e) => { if (zv.z <= 1 || e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { px: e.clientX, py: e.clientY, x: zv.x, y: zv.y }; }}
         onPointerMove={(e) => { const d = drag.current; if (d) setView((v) => ({ ...v, x: d.x + e.clientX - d.px, y: d.y + e.clientY - d.py })); }}
         onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-        <div data-swap-pan="" className="absolute inset-0" style={{ transform: `translate(${zv.x}px, ${zv.y}px) scale(${zv.z})`, transformOrigin: "50% 50%", transition: drag.current ? "none" : "transform .12s ease-out" }}>
+        <div data-swap-pan="" className="absolute inset-0" style={{ transform: `translate(${zv.x - (sheet ? SHEET_W / 2 : 0)}px, ${zv.y}px) scale(${zv.z})`, transformOrigin: "50% 50%", transition: drag.current ? "none" : "transform .12s ease-out" }}>
         <style>{DIFF_GLOW_CSS}</style>
         {size.w > 0 && o ? (() => {
           const x = o, kind = pictureKind(x.picture), src = kind ? pictureUrl(base, x.picture) : "";
@@ -741,7 +743,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         {zv.z > 1 ? <button type="button" data-swap-zoom-reset="" title="Back to fit (0, or a double-click)" onClick={() => setView({ z: 1, x: 0, y: 0 })} onPointerDown={(e) => e.stopPropagation()}
           className="absolute right-2 top-2 rounded-full font-bold" style={{ padding: "2px 10px", fontSize: 11.5, color: "#04121c", background: "#fff", border: 0 }}>{Math.round(zv.z * 100)} % · fit</button> : null}
       </div>
-      {o && consoleSize.h ? <RateRail key={`${slide.id}:${o.key}`} question={rateKey(slide, o)} option={o.key} label={bareLabel(o)} desc={o.desc} kind={kind} about={about} disabled={busy}
+      {o && consoleSize.h ? <RateRail key={`${slide.id}:${o.key}`} question={rateKey(slide, o)} option={o.key} label={bareLabel(o)} desc={o.desc} kind={kind} about={about} disabled={busy} onOpen={setSheet}
         see={hasTakes([o]) ? <div className="flex items-center" style={{ gap: 5 }}><span style={{ color: SOFT, fontSize: 11 }}>See it in your hands first</span><button type="button" data-rate-see="sandbox" title="Opens the round in the sandbox, with this one on the anvil: first person, behind, and in front" onClick={() => { const r = openAllTakes([o]); askRoundFor(slide.id, o.key); setSaid(r); }} style={{ ...modelKey, marginLeft: "auto" }}>▶ Sandbox</button></div> : null}
         style={{ zIndex: 3, visibility: "visible", right: SIDE, top: consoleSize.h + (inStage ? 10 : 16), bottom: STRIP_H + ANSWER_H + TYPES_H + 4 }} /> : null}
       {types.length ? <div data-swap-types="" className="absolute flex items-center" style={{ left: SIDE, right: SIDE, bottom: STRIP_H + ANSWER_H, height: TYPES_H, visibility: "visible" }}><TypeTabs groups={types} on={(o && groupOf(types, o.key)?.name) || ""} onPick={(name) => { const k = types.find((g) => g.name === name)?.options[0]?.key; const i = options.findIndex((x) => x.key === k); if (i >= 0) { setHeld(false); go(i); } }} /></div> : null}

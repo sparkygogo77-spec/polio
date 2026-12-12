@@ -69,6 +69,8 @@ const page = await ctx.newPage();
 page.setDefaultTimeout(120_000);
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
+const said = [];
+page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text())) said.push(m.text().slice(0, 500)); });
 const shot = async (n) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${n}.jpg`, type: "jpeg", quality: 80, timeout: 120_000 }).catch(() => console.log(`  (no picture ${n})`)); };
 const until = async (read, ok, ms = 60_000) => { const t = Date.now(); let s = null; while (Date.now() - t < ms) { s = await read(); if (s && ok(s)) return s; await page.waitForTimeout(250); } return s; };
 /** Is every one of these drawn where it says, with nothing over its middle? */
@@ -109,7 +111,7 @@ try {
   await page.locator(L + '[data-cpage-ask="attach1911-1"] > button').click();
   await page.locator("[data-swap], [data-round-types]").first().waitFor();
   await page.waitForTimeout(1500);
-  if (!(await page.locator("[data-swap]").count())) { await shot("2-grid"); await page.locator("[data-round-open]").first().click(); }
+  if (!(await page.locator("[data-swap]").count())) { await shot("2-grid"); await page.locator("[data-swap-open]").first().click(); }
   await page.locator("[data-rate-rail]").waitFor();
   await page.waitForTimeout(2500);
   const types = await page.$$eval("[data-swap-types] [data-round-type]", (l) => l.map((e) => e.textContent.trim()));
@@ -147,7 +149,7 @@ try {
   await step("concept", 9); await step("execution", 7); await step("detail", 2);
   await page.locator('[data-rate-sheet] [data-rate-reason="manyboxes"]').click(); await step("part:Magazine", 9);
   await page.waitForTimeout(400); await shot("3-sheet");
-  await page.waitForTimeout(3500);
+  await page.mouse.move(700, 5); await page.waitForTimeout(2500); // he leaves the sheet
   const more = posts.slice(before).filter((p) => p.kind === "verdict").slice(1);
   check("3c. The scales, the reason and the part go as one row with the rating", more.length === 1 && /^Rated 8\/10/.test(more[0].text) && /concept 9\/10, execution 7\/10, detail: a bit too busy \(\+2; 0 is best\)/.test(more[0].text) && /Too much: too many boxes/.test(more[0].text) && /magazine 9\/10/.test(more[0].text) && more[0].text.includes(`magazine from ${key}`), JSON.stringify(more));
   const other = await page.evaluate(() => [...document.querySelectorAll("[data-swap-letter]")].find((e) => e.getAttribute("aria-pressed") !== "true").dataset.swapLetter);
@@ -155,6 +157,9 @@ try {
   check("3d. The next option has none of it", (await page.locator("[data-rate-rail]").getAttribute("data-rate-score")) === "");
   await page.locator(`[data-swap-letter="${key}"]`).click(); await page.waitForTimeout(500);
   check("3e. Back on it, all is kept", (await page.locator("[data-rate-rail]").getAttribute("data-rate-score")) === "8" && (await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("polio.rounds.rates.v1") ?? "{}")).length)) === 1);
+
+  const now = await page.locator(L + '[data-cpage-chat="ATTACH1911"]').getAttribute("data-answered");
+  check("3f. A rated question counts as answered for its chat, and its row says how many he rated", /^1\//.test(now) && (await page.locator(L + '[data-cpage-ask="attach1911-1"] [data-cpage-rated="1/22"]').count()) === 1, now);
 
   /* 4. the prompt line */
   await page.locator(L + "[data-terminal-line]").click(); await page.waitForTimeout(700);
@@ -167,8 +172,8 @@ try {
     document.querySelector("[data-agents-left] [data-terminal-line]").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
   });
   await page.waitForTimeout(1800);
-  const got = await page.evaluate(() => { const box = document.querySelector("[data-agents-left] [data-void-input]"); return { words: document.querySelector("[data-agents-left] [data-terminal-line]").value, pics: [...box.querySelectorAll("img")].map((i) => ({ w: Math.round(i.getBoundingClientRect().width), h: Math.round(i.getBoundingClientRect().height), ok: i.naturalWidth > 0 })) }; });
-  check("4b. A picture pasted in the line shows as that picture", got.pics.some((i) => i.ok && i.w >= 16 && i.h >= 10), JSON.stringify(got));
+  const got = await page.evaluate(() => { const box = document.querySelector("[data-agents-left] [data-void-input]"); return { words: document.querySelector("[data-agents-left] [data-terminal-line]").value, pics: [...box.querySelectorAll('[data-void-inline="pic"] > span')].map((i) => ({ w: Math.round(i.getBoundingClientRect().width), h: Math.round(i.getBoundingClientRect().height), ok: /url\(/.test(getComputedStyle(i).backgroundImage) && getComputedStyle(i).backgroundSize === "contain" })) }; });
+  check("4b. A picture pasted in the line shows as that whole picture", got.pics.some((i) => i.ok && i.w >= 16 && i.h >= 10), JSON.stringify(got));
   await shot("4-line");
 
   /* 5. the sandbox */
@@ -187,10 +192,11 @@ try {
     o = describe(overlaps((await panelBoxes(page)).filter((b) => !/^round rating( |$)/.test(b.name ?? "") || /sheet/.test(b.name ?? "")))); check("5d. …nor with it open", !o, o); await shot("5-sheet");
     await page.locator('[data-rate-see-view="1st"]').evaluate((e) => e.click()); await page.waitForTimeout(6000);
     const st = await page.evaluate((i) => window.__floatModels.personState?.(i) ?? null, id);
-    check("5e. 1st person from the sheet, and the rating is still there", (await page.locator("[data-rate-rail]").count()) === 1 && st !== undefined); await shot("5-first-person");
+    check("5e. 1st person from the sheet, and the rating is still there", (await page.locator("[data-rate-rail]").count()) === 1 && st !== undefined); o = await clean(); check("5f. Nothing over anything in 1st person", !o, o); await shot("5-first-person");
   }
 } catch (e) { check("the run", false, String(e?.stack ?? e).slice(0, 600)); await shot("x-stopped"); }
 check("6. No page errors", !errors.length, errors.slice(0, 3).join(" | "));
+console.log(`console errors (${said.length}): ${[...new Set(said)].slice(0, 4).join("\n  ")}`);
 await browser.close();
 const bad = results.filter((x) => !x).length;
 console.log(bad ? `\n${bad} of ${results.length} failed` : `\nall ${results.length} ok`);

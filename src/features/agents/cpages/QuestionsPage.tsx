@@ -58,7 +58,7 @@ export function QuestionsPage({ asks, decisionOf, now, onRound, onAnswered }: { 
   const [only, setOnly] = React.useState<Kind | null>(null);
   const kinds = kindCounts(asks.map((a) => a.about ?? "words")), on = only && kinds.some((k) => k.kind === only) ? only : null;
   const list = [...asks].filter((a) => !on || (a.about ?? "words") === on).sort((a, b) => b.at - a.at);
-  const chats = [...new Set(list.map((a) => a.code))].map((code) => { const mine = list.filter((a) => a.code === code); return { code, mine, done: mine[0]!.chatDone, tone: mine[0]!.tone }; });
+  const chats = [...new Set(list.map((a) => a.code))].map((code) => { const mine = list.filter((a) => a.code === code); const d = mine[0]!.chatDone; /* one he rated counts as answered: it stays here until its chat closes it */ return { code, mine, done: d ? { done: d.done + asks.filter((a) => a.code === code && ratedOf(a)).length, of: d.of } : undefined, tone: mine[0]!.tone }; });
   if (!list.length) return <List name="questions"><Quiet>Nothing waits for you.</Quiet></List>;
   return (
     <List name="questions">
@@ -70,7 +70,7 @@ export function QuestionsPage({ asks, decisionOf, now, onRound, onAnswered }: { 
       ) : null}
       {chats.map((c) => (<React.Fragment key={c.code}>
       {c.done ? (
-        <div data-cpage-chat={c.code} data-answered={`${c.done.done}/${c.done.of}`} className="flex shrink-0 items-center" title={`${c.code}: ${c.done.done} of its ${c.done.of} questions answered`} style={{ gap: 7, padding: "4px 2px 0", fontSize: 12, fontWeight: 800, color: c.tone }}>
+        <div data-cpage-chat={c.code} data-answered={`${c.done.done}/${c.done.of}`} className="flex shrink-0 items-center" title={`${c.code}: ${c.done.done} of its ${c.done.of} questions answered (picked, replied or rated)`} style={{ gap: 7, padding: "4px 2px 0", fontSize: 12, fontWeight: 800, color: c.tone }}>
           <span className="min-w-0 truncate">{c.code || "?"}</span>
           <AnsweredRing done={c.done.done} of={c.done.of} tone={c.tone} />
           <span style={{ color: DIM, fontWeight: 600, fontSize: 11 }}>answered</span>

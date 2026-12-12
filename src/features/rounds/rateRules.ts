@@ -21,7 +21,7 @@ export const KIND: Record<Kind, { name: string; many: string; icon: string; colo
   attachment: { name: "Attachment", many: "Attachments", icon: "🔩", colour: "#ffd23f" },
   effect: { name: "Effect", many: "Effects", icon: "✨", colour: "#b58cff" },
   sound: { name: "Sound", many: "Sounds", icon: "🔊", colour: "#4ff08f" },
-  look: { name: "Look", many: "Looks", icon: "🪟", colour: "#8fb4ff" },
+  look: { name: "Look", many: "Looks", icon: "🖼️", colour: "#8fb4ff" },
   words: { name: "Question", many: "Questions", icon: "💬", colour: "#f6f1ff" },
 };
 
