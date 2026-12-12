@@ -1,0 +1,129 @@
+"use client";
+/**
+ * 📑 PROPERPAGES (J, 11 Dec 2026: "we need proper pages"): the keys of the panel's five pages, each a live thumbnail of
+ * its page, and the frame that gives them their own pixels beside the page (never over it). Point at a key and × hides
+ * that page; ⋯ brings hidden ones back and swaps the look. Four looks: a row on top, pictures down the left side, one
+ * thin line, or a front page of big pictures.
+ */
+import * as React from "react";
+import { Ellipsis, LayoutGrid } from "lucide-react";
+import { InfoTip } from "../queue/InfoTip";
+import { LOOKS, LOOK_NAME, PAGE, PAGE_IDS, shownPages, type LookId, type PageId, type PagesState } from "./pages";
+import { goHome, hideCPage, openCPage, setCLook, showCPage } from "./store";
+import { Thumb, type ThumbFacts } from "./Thumb";
+import { usePageFacts, type FactsFrom } from "./usePageFacts";
+
+const INK = "#f6f1ff", SOFT = "#b9b2cf", GROUND = "rgb(12, 10, 24)";
+const SANS = "Inter, system-ui, sans-serif";
+
+/** A page's key. `shape`: tile (picture over its name), side (narrow tile), chip (the thin line), big (front page). */
+function Key({ page, on, shape, facts, count, last, onPick }: { page: PageId; on: boolean; shape: "tile" | "side" | "chip" | "big"; facts: ThumbFacts; count: string; last: boolean; onPick: () => void }) {
+  const p = PAGE[page];
+  const thumb = { tile: { height: 24 }, side: { height: 26 }, chip: { width: 30, height: 18, flex: "none" }, big: { height: 64 } }[shape] as React.CSSProperties;
+  const row = shape === "chip";
+  const named = !row || on;
+  /* A narrow key has no room for its name and its count side by side: the count sits in the picture's corner. */
+  const inPicture = shape === "tile" || shape === "side";
+  const number = count ? <b data-cpage-count={page} style={{ color: p.colour, fontWeight: 800, whiteSpace: "nowrap", ...(inPicture ? { position: "absolute", right: -1, bottom: -1, padding: "0 3px", borderRadius: "5px 0 2px 0", fontSize: 10, lineHeight: "12px", background: GROUND } : {}) }}>{count}</b> : null;
+  return (
+    <span data-cpage-key-box={page} className="group relative flex min-w-0" style={{ flex: row ? (on ? "1 1 auto" : "0 0 auto") : shape === "tile" ? "1 1 0" : "none" }}>
+      <InfoTip words={p.about}>
+        <button type="button" data-cpage-key={page} aria-pressed={on} aria-label={`${p.name}${count ? `, ${count}` : ""}`} onClick={onPick}
+          className="flex w-full min-w-0 transition-transform active:scale-[.97]"
+          style={{ flexDirection: row ? "row" : "column", alignItems: row ? "center" : "stretch", gap: row ? 6 : 3, padding: row ? "3px 5px" : shape === "big" ? 8 : "4px 4px 3px", borderRadius: shape === "big" ? 10 : 7, cursor: "pointer", fontFamily: SANS, color: INK,
+            background: on ? `linear-gradient(${p.colour}2e, ${p.colour}14), ${GROUND}` : GROUND, border: `1px solid ${on ? p.colour : "rgba(255,255,255,.16)"}`, boxShadow: on ? `0 0 7px ${p.colour}55` : "none" }}>
+          <span style={{ display: "block", position: "relative", minWidth: 0, opacity: on || shape === "big" ? 1 : 0.85, ...thumb }}><Thumb page={page} facts={facts} />{inPicture ? number : null}</span>
+          {named ? (
+            <span className="flex min-w-0 items-baseline" style={{ flex: row ? "1 1 auto" : undefined, gap: 4, fontSize: shape === "big" ? 13 : shape === "side" ? 8.5 : 10.5, lineHeight: "13px", fontWeight: 700, justifyContent: row ? "flex-start" : inPicture ? "center" : "space-between" }}>
+              <span className="min-w-0 truncate" style={{ color: on ? "#fff" : SOFT }}>{p.name}</span>
+              {inPicture ? null : number}
+            </span>
+          ) : null}
+        </button>
+      </InfoTip>
+      {last ? null : (
+        <button type="button" data-cpage-hide={page} aria-label={`Hide ${p.name}`} title={`Hide ${p.name}: ⋯ brings it back`} onClick={() => hideCPage(page)}
+          className="absolute opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          style={{ top: 2, right: 2, width: 15, height: 15, borderRadius: 5, fontSize: 11, lineHeight: "13px", fontWeight: 900, color: INK, background: "#05030a", border: "1px solid rgba(255,255,255,.35)", cursor: "pointer" }}>×</button>
+      )}
+    </span>
+  );
+}
+
+/** A look in miniature: where the keys stand (light) and where the page does (dim). */
+function LookGlyph({ look }: { look: LookId }) {
+  const k = "currentColor";
+  return (
+    <svg aria-hidden viewBox="0 0 16 16" width={14} height={14}>
+      <rect x={0.5} y={0.5} width={15} height={15} rx={2.5} fill="none" stroke={k} opacity={0.5} />
+      {look === "row" ? [2, 6.3, 10.6].map((x) => <rect key={x} x={x} y={2} width={3.4} height={4.4} rx={0.8} fill={k} />)
+        : look === "side" ? [2, 6.3, 10.6].map((y) => <rect key={y} x={2} y={y} width={3.6} height={3.4} rx={0.8} fill={k} />)
+          : look === "line" ? <rect x={2} y={2.2} width={12} height={2} rx={1} fill={k} />
+            : [[2.2, 2.2], [8.6, 2.2], [2.2, 8.6], [8.6, 8.6]].map(([x, y]) => <rect key={`${x}${y}`} x={x} y={y} width={5.2} height={5.2} rx={1} fill={k} />)}
+    </svg>
+  );
+}
+
+const small: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4, height: 22, padding: "0 6px", borderRadius: 6, fontFamily: SANS, fontSize: 10.5, fontWeight: 700, color: INK, background: GROUND, border: "1px solid rgba(255,255,255,.2)", cursor: "pointer" };
+
+/** What ⋯ opens, on its own line: the hidden pages (a press brings one back) and the four looks. */
+function Tray({ s }: { s: PagesState }) {
+  return (
+    <div data-cpage-tray="" className="flex shrink-0 flex-wrap items-center" style={{ gap: 4, padding: "0 6px 5px" }}>
+      {PAGE_IDS.filter((p) => s.hidden.includes(p)).map((p) => (
+        <button key={p} type="button" data-cpage-show={p} title={`Bring ${PAGE[p].name} back`} onClick={() => showCPage(p)} style={{ ...small, borderStyle: "dashed", borderColor: PAGE[p].colour, color: PAGE[p].colour }}>+ {PAGE[p].name}</button>
+      ))}
+      <span style={{ flex: 1 }} />
+      {LOOKS.map((l) => (
+        <button key={l} type="button" data-cpage-look={l} aria-pressed={s.look === l} aria-label={LOOK_NAME[l]} title={LOOK_NAME[l]} onClick={() => setCLook(l)}
+          style={{ ...small, width: 24, padding: 0, color: s.look === l ? "#06080f" : INK, background: s.look === l ? "#f6f1ff" : GROUND }}><LookGlyph look={l} /></button>
+      ))}
+    </div>
+  );
+}
+
+/** The panel's page area: the keys in the chosen look, and the page (`children`) beside them. `away`: another view stands in the panel. `covered`: the messages are open over it. */
+export function PagesFrame({ on, ...rest }: FrameProps & { on: boolean }) {
+  return on ? <Frame {...rest} /> : <>{rest.children}</>;
+}
+interface FrameProps { s: PagesState; from: FactsFrom; away: boolean; covered: boolean; children: React.ReactNode }
+
+function Frame({ s, from, away, covered, children }: FrameProps) {
+  const [tray, setTray] = React.useState(false);
+  const { facts, counts } = usePageFacts(from);
+  const shown = shownPages(s.hidden);
+  const keys = (shape: "tile" | "side" | "chip" | "big") => shown.map((p) => <Key key={p} page={p} shape={shape} on={!s.home && s.open === p} facts={facts} count={counts[p]} last={shown.length < 2} onPick={() => openCPage(p)} />);
+  const more = (
+    <button type="button" data-cpage-more="" aria-expanded={tray} aria-label="Hidden pages and looks" title={s.hidden.length ? `${s.hidden.length} hidden. Bring pages back, or change how the keys look` : "Change how the page keys look"} onClick={() => setTray((t) => !t)}
+      style={{ ...small, width: 20, height: s.look === "row" ? 47 : s.look === "side" ? 20 : 24, padding: 0, flex: "none", flexDirection: "column", color: tray ? "#06080f" : s.hidden.length ? "#fff" : SOFT, background: tray ? "#f6f1ff" : GROUND }}>
+      <Ellipsis style={{ width: 13, height: 13 }} />{s.hidden.length ? <span data-cpage-hidden-count="" style={{ fontSize: 9, lineHeight: "9px" }}>{s.look === "row" ? s.hidden.length : null}</span> : null}
+    </button>
+  );
+  const side = s.look === "side", front = s.look === "home" && s.home;
+  const gone = { hidden: covered || undefined };
+  const p = PAGE[s.open];
+  return (
+    <div data-cpages={s.look} data-cpage-open={s.home ? "home" : s.open} hidden={away} className={`${away ? "" : "flex"} min-h-0 min-w-0 flex-1 ${side ? "flex-row" : "flex-col"}`}>
+      {side ? (
+        <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} no-bars shrink-0 flex-col overflow-y-auto`} style={{ width: 58, gap: 4, padding: "6px 0 6px 6px", marginBottom: "var(--void-h, 40px)" }}>{keys("side")}<span className="self-center">{more}</span></nav>
+      ) : s.look === "home" ? (
+        <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} shrink-0 items-center`} style={{ gap: 6, padding: "5px 6px" }}>
+          <button type="button" data-cpage-home="" aria-pressed={s.home} onClick={goHome} title="Every page as a picture" style={{ ...small, height: 24, flex: "none" }}><LayoutGrid style={{ width: 13, height: 13 }} />Pages</button>
+          {front ? <span style={{ flex: 1 }} /> : <b className="min-w-0 flex-1 truncate" style={{ fontFamily: SANS, fontSize: 13, color: p.colour }}>{p.name} <span style={{ color: SOFT, fontWeight: 600 }}>{counts[s.open]}</span></b>}
+          {more}
+        </nav>
+      ) : (
+        <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} shrink-0 items-stretch`} style={{ gap: 4, padding: s.look === "row" ? "6px 6px 5px" : "4px 6px" }}>{keys(s.look === "row" ? "tile" : "chip")}{more}</nav>
+      )}
+      {side ? (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{tray && !covered ? <div style={{ paddingTop: 6 }}><Tray s={s} /></div> : null}{children}</div>
+      ) : (
+        <>
+          {tray && !covered ? <Tray s={s} /> : null}
+          {front ? <div data-cpage-front="" className="grid min-h-0 flex-1 content-start overflow-y-auto" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, padding: "2px 6px calc(var(--void-h, 40px) + 6px)" }}>{keys("big")}</div> : null}
+          <div data-cpage-body="" hidden={front} className={`${front ? "" : "flex"} min-h-0 flex-1 flex-col overflow-hidden`}>{children}</div>
+        </>
+      )}
+    </div>
+  );
+}
