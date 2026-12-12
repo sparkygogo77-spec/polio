@@ -6,6 +6,7 @@
  * pushed it over its last whole percents (agents/usage-week.mjs works that out on the PC; GET /lanes/usage carries it).
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "../../agents/context";
 import { useTokenStore, useTokensLive } from "../../agents/graph/useTokens";
@@ -37,7 +38,7 @@ const pull = async () => { if (document.hidden || useUsage.getState().seeded) re
 function useUsageLive() {
   React.useEffect(() => {
     (window as unknown as { __usagelive?: unknown }).__usagelive = { seed: (s: { chats: UsageChat[]; week?: WeekRead | null }) => useUsage.setState({ chats: s.chats, week: s.week ?? null, seeded: true }) };
-    if (++users === 1) { void pull(); timer = window.setInterval(() => void pull(), READ_MS); }
+    if (++users === 1) { void pull(); timer = shownInterval(() => void pull(), READ_MS); }
     return () => { if (--users === 0) window.clearInterval(timer); };
   }, []);
   return useUsage();

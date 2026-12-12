@@ -30,6 +30,8 @@ function PageBody({ path }: { path: string }) {
   return <C path={path} params={hit.params} />;
 }
 
+const PAGES_VEIL_CSS = "[data-home-layer],[data-home-layer] *,[data-model-focus-stage]:not([data-workspace-pages] *){visibility:hidden!important}";
+
 export function PagesHost() {
   const tabs = useWorkspacePages((s) => s.tabs);
   const active = useWorkspacePages((s) => s.active);
@@ -74,6 +76,18 @@ export function PagesHost() {
   /* The tabs are read from this browser: drawn after the first paint, so the server's page and the first client one match. */
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
+
+  /* ⚡ BUILDERFAST: a page covers the whole column, so Home and the models under it are hidden, not only covered: their
+     rings, glows and worlds stop (`watchInFrame` sees this style come and go) and are there again when it shuts. */
+  const covers = mounted && shown && tabs.length > 0;
+  React.useLayoutEffect(() => {
+    if (!covers) return;
+    const veil = document.createElement("style");
+    veil.setAttribute("data-pages-veil", "");
+    veil.textContent = PAGES_VEIL_CSS;
+    document.head.append(veil);
+    return () => veil.remove();
+  }, [covers]);
 
   if (!tabs.length || !mounted) return null;
   if (!shown) {

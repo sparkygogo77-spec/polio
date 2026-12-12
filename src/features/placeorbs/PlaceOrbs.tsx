@@ -8,6 +8,7 @@
  * next update builds the feature there. A sent square stays as a soft outline until the coordinator gives it a place.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { postPress } from "@/features/markup/MarkupLayer";
@@ -34,7 +35,7 @@ function useOrbs(): Orb[] | null {
       } catch { /* no Helper here: no orbs */ }
     };
     void read();
-    const t = window.setInterval(read, 60_000);
+    const t = shownInterval(read, 60_000);
     const back = () => { if (document.visibilityState === "visible") void read(); };
     document.addEventListener("visibilitychange", back);
     return () => { live = false; window.clearInterval(t); document.removeEventListener("visibilitychange", back); };

@@ -1,0 +1,17 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T03:30:00.000Z",
+  "added": [
+    {
+      "words": "The Builder rests when you leave it alone: rings, glows and the orbit hold after 20 seconds, a model view after 3 minutes (45 seconds while you type in another window). Move the mouse and everything goes on from where it stood.",
+      "where": "[data-hub-rings]",
+      "open": ["home"]
+    },
+    {
+      "words": "The C-Panel sorts your chats and questions in a moment instead of holding the page still.",
+      "where": "[data-agents-left]",
+      "open": ["panel"]
+    }
+  ],
+  "removed": []
+}

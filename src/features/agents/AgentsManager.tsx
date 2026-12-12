@@ -31,6 +31,7 @@
  * The rules, with sizes: Pleo/handovers/open/columns-rules.md.
  */
 import { useLiveTalk } from "./livework/talk";
+import { useClock } from "@/core/lib/useClock";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { AppWindow, Archive, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Circle, CornerDownLeft, Crosshair, EyeOff, Globe, Hexagon, Images, MessageSquarePlus, Package, PanelLeft, Pencil, PictureInPicture2, Plus, Reply, SquareTerminal, StickyNote, Type, Undo2, X } from "lucide-react";
@@ -224,11 +225,7 @@ export const RING_TOP_H = 190;
 /** 🪐 SKY round 2: the terminal shut is one line this tall at the foot of the panel. */
 export const TERM_LINE_H = 32;
 
-function useNow(ms = 1000): number {
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
-  return now;
-}
+const useNow = useClock;
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number, number] {
   const ref = React.useRef<T>(null);
   const [w, setW] = React.useState(0);

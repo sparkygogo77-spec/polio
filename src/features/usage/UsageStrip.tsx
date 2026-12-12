@@ -12,6 +12,7 @@
  * space: Questions, Pictures, Library or the Usage page close it, and it closes them.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { create } from "zustand";
 import { ChartLine, Gauge, X } from "lucide-react";
 import { useTokenStore, useTokensLive } from "../agents/graph/useTokens";
@@ -73,7 +74,7 @@ function Cards({ open, chats, tone }: { open: string; chats: LaneChat[]; tone: s
   const read = useTokenStore((s) => s.read);
   const load = useLoadLive();
   const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 5_000); return () => window.clearInterval(t); }, []);
+  React.useEffect(() => { const t = shownInterval(() => setNow(Date.now()), 5_000); return () => window.clearInterval(t); }, []);
   const one = open === "all" ? null : open;
   const shown = cardOrder(chats, one);
   const facts = shown.map((c) => ({ c, f: cardFacts(byId[c.id], load?.by.get(c.id) ?? null, now) }));

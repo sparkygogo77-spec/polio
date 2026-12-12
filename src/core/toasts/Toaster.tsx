@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { CORNER_MAX, LAYERS, cornerRoom, setCornerSlot, useCorner, type CornerRoom } from "@/core/layers";
 import { AlertTriangle, Bell, CheckCircle2, ChevronDown, ChevronUp, X, XCircle } from "lucide-react";
@@ -171,7 +172,7 @@ function useRoom(stack: React.RefObject<HTMLDivElement | null>): CornerRoom {
       setRoom((was) => (was.lift === next.lift && was.ceil === next.ceil ? was : next));
     };
     read();
-    const id = window.setInterval(read, 400);
+    const id = shownInterval(read, 400);
     window.addEventListener("resize", read);
     /* A card arriving (or leaving) changes the stack's size: placed at once. */
     const ro = stack.current ? new ResizeObserver(() => read()) : null;

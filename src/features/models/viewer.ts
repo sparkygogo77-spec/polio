@@ -10,6 +10,7 @@
  * +Z here, Blender right (+X) is +X, and Blender top (+Z) is +Y.
  */
 import { hurtRed, type V3 } from "@/features/hub/simRules";
+import { atRest, onRest } from "@/core/lib/atRest";
 import { rng, sortClips } from "@/features/creatures/life";
 import { MOVE_TUNE } from "@/features/creatures/moveTune";
 import { seeded, type Vec } from "@/features/hub/shatter";
@@ -311,7 +312,13 @@ export class ModelStage {
       this.isDirty = true;
       if (!this.raf) this.raf = requestAnimationFrame(tick);
     };
-    this.unwatch = watchInFrame(host, (on) => {
+    /* ⚡ BUILDERFAST: a view left alone for minutes holds its world until the first move (core/lib/atRest.ts). */
+    let seen = true;
+    const unrest = onRest("still", (rest) => show(seen && !rest));
+    const unwatch = watchInFrame(host, (on) => { seen = on; show(on && !atRest("still")); });
+    this.unwatch = () => { unwatch(); unrest(); };
+    const show = (on: boolean) => {
+      if (on === this.inFrame) return;
       this.inFrame = on;
       if (!on || this.disposed) return;
       /* Back in frame: at once, from where the clock is (nothing to load, nothing to compile). */
@@ -320,7 +327,7 @@ export class ModelStage {
       last = performance.now();
       this.isDirty = true;
       if (!this.raf) this.raf = requestAnimationFrame(tick);
-    });
+    };
   }
 
   /** ⚙ ENGINE (tests/engine.mjs): what the view did: loop turns, frames drawn, shadow maps drawn, how sharp, in frame. */

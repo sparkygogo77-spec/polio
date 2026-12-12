@@ -18,6 +18,7 @@
  *      stretches, crops and deletes while marking. Over a model view or a question it is left to them.
  */
 import { createPortal } from "react-dom";
+import { shownInterval } from "@/core/lib/atRest";
 import { LAYERS } from "@/core/layers";
 import * as React from "react";
 import { CropPicker } from "@/features/studio/CropPicker";
@@ -78,7 +79,7 @@ export function PasteLayer() {
   React.useEffect(() => {
     pointer.current = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     void loadBoard();
-    const t = window.setInterval(() => { if (boardName() !== usePasteup.getState().board) void loadBoard(); }, 2000);
+    const t = shownInterval(() => { if (boardName() !== usePasteup.getState().board) void loadBoard(); }, 2000);
     return () => window.clearInterval(t);
   }, []);
 

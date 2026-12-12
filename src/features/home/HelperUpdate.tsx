@@ -15,6 +15,7 @@
  * instead of words asking for the shortcut. The strip stands in its own row, clear of anything at the top.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { Check, Download, RefreshCw } from "lucide-react";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { INSTALLER_HREF } from "@/features/agents/connect/InstallHelper";
@@ -82,7 +83,7 @@ export function HelperUpdate() {
 
   React.useEffect(() => {
     void look();
-    const t = window.setInterval(() => void look(), IDLE_LOOK_MS);
+    const t = shownInterval(() => void look(), IDLE_LOOK_MS);
     const f = () => void look();
     window.addEventListener("focus", f);
     return () => { window.clearInterval(t); window.removeEventListener("focus", f); };

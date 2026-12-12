@@ -11,6 +11,7 @@
  *   · running chats are bright, waiting ones dim after the hourglass; what each tests is on the hover.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { AppWindow, Hourglass } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
 import { useLive } from "../feed";
@@ -51,7 +52,7 @@ export function BrowserRoom({ tone = "#35c8ff" }: { tone?: string }) {
   }, [helper]);
   React.useEffect(() => {
     void read();
-    const t = setInterval(() => void read(), READ_EVERY_MS);
+    const t = shownInterval(() => void read(), READ_EVERY_MS);
     return () => clearInterval(t);
   }, [read]);
   React.useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);

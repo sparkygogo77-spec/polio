@@ -18,6 +18,7 @@
  * of sight, and shown at the top of the panel only while a part's Ask agents is open.
  */
 import { useOfferSettings, useSettingsDoor } from "@/features/console/settingsKey";
+import { useClock } from "@/core/lib/useClock";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Bot, ChevronDown, Code2, Download, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
@@ -72,11 +73,7 @@ function hand(frame: HTMLIFrameElement | null, ctx: AgentsContext) {
 }
 
 /** "12 s ago", ticking while it shows. */
-function useNow(ms = 1000): number {
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
-  return now;
-}
+const useNow = useClock;
 export const heardWords = (at: number | null, now: number) => {
   if (!at) return "never heard from in this browser";
   const s = Math.max(0, Math.round((now - at) / 1000));

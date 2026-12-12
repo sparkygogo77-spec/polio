@@ -19,6 +19,8 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { clone as cloneRig } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { bodyBox } from "@/features/models/poseTile";
 import { chargeOf, ChargePlayer } from "@/features/models/float/charge";
+import { watchInFrame } from "@/features/models/engine/sun";
+import { atRest, onRest } from "@/core/lib/atRest";
 import { markAngle, PER_RING, ringRadius, ringSpeed, slotAngle, type RingModel } from "./ringPlan";
 
 const SANS = "Inter, system-ui, sans-serif";
@@ -103,7 +105,7 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x2a1840, 1.7));
     const key = new THREE.DirectionalLight(0xfff1d6, 2.2); key.position.set(4, 8, 6); scene.add(key);
     const board = new THREE.Group(); scene.add(board);
-    let gone = false, raf = 0, last = performance.now(), t = 0, shown = true;
+    let gone = false, raf = 0, last = performance.now(), t = 0, go = 1, shown = true;
     const grown = new THREE.Vector3();
 
     const n = list.length;
@@ -165,7 +167,12 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
     const frame = (now: number) => {
       raf = 0;
       if (gone) return;
-      const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+      const real = Math.min(0.05, (now - last) / 1000); last = now;
+      /* ⚡ BUILDERFAST: nobody here: the walk slows to a stand over a second, and then no frame is drawn at all. */
+      const rest = atRest("calm") && !view.current.drag;
+      go = rest ? Math.max(0, go - real) : Math.min(1, go + real * 3);
+      const dt = real, walk = real * go;
+      t += walk;
       const vw = view.current;
       if (!vw.drag) {
         vw.yaw += vw.vyaw * dt; vw.tilt = Math.min(TILT_MAX, Math.max(TILT_MIN, vw.tilt + vw.vtilt * dt));
@@ -203,10 +210,11 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
         r.lm.color.set(cut && i === lit ? "#ff6b6b" : list[i]!.colour); r.gm.color.copy(r.lm.color);
         r.line.visible = r.shown > 0.01; (r.gm as THREE.Material).visible = r.shown > 0.01;
       });
-      el.dataset.hoverRing = lit >= 0 ? list[lit]!.id : "";
-      el.style.cursor = on >= 0 ? "pointer" : vw.drag ? "grabbing" : "grab";
+      const ringId = lit >= 0 ? list[lit]!.id : "", cur = on >= 0 ? "pointer" : vw.drag ? "grabbing" : "grab";
+      if (el.dataset.hoverRing !== ringId) el.dataset.hoverRing = ringId;
+      if (el.style.cursor !== cur) el.style.cursor = cur;
 
-      for (const m of mixers) m.update(dt);
+      for (const m of mixers) m.update(walk);
       const ppu = Hh / (2 * Math.tan(half));
       for (const s of slots) {
         const r = ringRadius(s.ring, n, INNER, outer);
@@ -217,7 +225,7 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
         /* Facing the way it walks round (a model's front is its +Z). */
         const tx = -Math.sin(a) * dir, tz = Math.cos(a) * dir;
         s.holder.rotation.y = s.walking ? Math.atan2(tx, tz) : Math.atan2(tx, tz) + Math.sin(t * 0.8 + s.slot) * 0.5;
-        if (s.charge) { s.charge.tick(dt * (s.hover ? 1.6 : 1)); el.dataset.charge = String((s.charge.state() as { time?: number }).time ?? ""); }
+        if (s.charge) { s.charge.tick(walk * (s.hover ? 1.6 : 1)); el.dataset.charge = String((s.charge.state() as { time?: number }).time ?? ""); }
         if (s.light) s.light.intensity += ((s.hover ? 6 : 0.6) - s.light.intensity) * Math.min(1, dt * 8);
         const grow = s.hover ? 1.25 : 1;
         s.holder.scale.lerp(grown.setScalar(grow), Math.min(1, dt * 12));
@@ -228,9 +236,10 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
           v.project(camera);
           const px = Math.max(26, (s.size * ppu) / dist * 1.1);
           const x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * Hh;
-          hit.style.transform = `translate(${x - px / 2}px, ${y - px / 2}px)`;
-          hit.style.width = hit.style.height = `${px}px`;
-          hit.style.zIndex = String(10 + Math.round((1 - v.z) * 400));
+          /* ⚡ BUILDERFAST: sized by its transform (30 px, scaled): a new width on 36 buttons laid the page out again on every frame. */
+          hit.style.transform = `translate(${(x - px / 2).toFixed(1)}px, ${(y - px / 2).toFixed(1)}px) scale(${(px / 30).toFixed(3)})`;
+          const z = String(10 + Math.round((1 - v.z) * 400));
+          if (hit.style.zIndex !== z) hit.style.zIndex = z;
         }
       }
       list.forEach((_, i) => {
@@ -243,12 +252,12 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
       place(0, 0);
       if (sunRef.current) sunRef.current.style.transform = `translate(${(v.x * 0.5 + 0.5) * W}px, ${(-v.y * 0.5 + 0.5) * Hh}px) translate(-50%, -50%)`;
       renderer.render(scene, camera);
-      if (shown && !document.hidden) raf = requestAnimationFrame(frame);
+      if (shown && !document.hidden && !(rest && go === 0)) raf = requestAnimationFrame(frame);
     };
     const wake = () => { if (!raf && shown && !document.hidden && !gone) { last = performance.now(); raf = requestAnimationFrame(frame); } };
-    const io = new IntersectionObserver(([e]) => { shown = !!e?.isIntersecting; wake(); });
-    io.observe(el);
-    document.addEventListener("visibilitychange", wake);
+    /* ⚡ BUILDERFAST: also told when a page stands over Home (hidden by a style, which an observer alone does not see). */
+    const unwatch = watchInFrame(el, (on) => { shown = on; wake(); });
+    const unrest = onRest("calm", (r) => { if (!r) wake(); });
     el.__slots = slots;
     el.__rings = ringsOut;
     /* For the checks: where on screen a point of ring `i` is, at angle `a` (board turn included). */
@@ -257,8 +266,7 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
     return () => {
       gone = true;
       if (raf) cancelAnimationFrame(raf);
-      io.disconnect();
-      document.removeEventListener("visibilitychange", wake);
+      unwatch(); unrest();
       for (const m of mixers) m.stopAllAction();
       for (const g of geos) g.dispose();
       for (const m of mats) m.dispose();
@@ -332,7 +340,7 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
               onPointerEnter={(e) => { via(i); const s = slotOf(m.key); if (s) s.hover = true; const r = e.currentTarget.getBoundingClientRect(), o = wrap.current!.getBoundingClientRect(); setHover({ name: m.from === "present" ? `${m.name} · ${p.name}` : m.name, x: r.left - o.left + r.width / 2, y: r.bottom - o.top + 2 }); }}
               onPointerLeave={() => { via(-1); const s = slotOf(m.key); if (s) s.hover = false; setHover(null); }}
               onFocus={() => { const s = slotOf(m.key); if (s) s.hover = true; }} onBlur={() => { const s = slotOf(m.key); if (s) s.hover = false; }}
-              style={{ position: "absolute", left: 0, top: 0, width: 30, height: 30, borderRadius: "50%", border: "none", background: "transparent", padding: 0, cursor: "pointer", outlineOffset: 2 }} />
+              style={{ position: "absolute", left: 0, top: 0, width: 30, height: 30, transformOrigin: "0 0", borderRadius: "50%", border: "none", background: "transparent", padding: 0, cursor: "pointer", outlineOffset: 2 }} />
           ))}
         </React.Fragment>
       ))}
