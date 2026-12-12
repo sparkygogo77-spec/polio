@@ -53,6 +53,7 @@ else {
 const c0 = await until(async () => { const c = await C(); return c?.on ? c : null; }, 90000);
 if (!c0) { check("0. Play starts with the lantern", false); await browser.close(); process.exit(1); }
 const pane = page.locator("[data-charge-pane]:visible").first();
+if ((await pane.locator("[data-charge-fold]").getAttribute("aria-expanded")) === "false") await pane.locator("[data-charge-fold]").click(); /* 🎡 WHEELBACK: shut until pressed */
 
 /* Job 1: F5 puts the camera over the right shoulder: right of and behind the body, never centred. */
 await tap("F5");

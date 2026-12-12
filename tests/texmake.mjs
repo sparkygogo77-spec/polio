@@ -40,7 +40,7 @@ if (!BASE) done();
 const { browser, page, errors, shoot, rectOf } = await openPanel(BASE, process.argv[3] ?? null, { kept: false });
 const P = "[data-agents-left] ";
 const box = page.locator(P + "[data-terminal-line]");
-const ground = (sel = P + "[data-void-over]") => page.locator(sel).first().evaluate((e) => getComputedStyle(e).backgroundImage);
+const ground = (sel = P + "[data-void-type-box]") => page.locator(sel).first().evaluate((e) => getComputedStyle(e).backgroundImage);
 const key = (id) => page.locator(`[data-small-wheel] [data-shard="${id}"]`).click();
 const back = () => page.locator("[data-small-wheel-middle]").click();
 const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem("polio.noteBox.v2") ?? "{}").paint);
