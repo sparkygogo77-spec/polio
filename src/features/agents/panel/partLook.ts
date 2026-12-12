@@ -13,6 +13,7 @@
 import * as React from "react";
 import { create } from "zustand";
 import { loadStack } from "./fontboard/loadFont";
+import { restoreSmall, saveSmall } from "@/core/keepSmall";
 
 export type PartLook = {
   color?: string; font?: string; /** Text size in px. */ size?: number;
@@ -36,6 +37,7 @@ function load() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
   try { const v = JSON.parse(window.localStorage.getItem(KEY) ?? "null"); if (v && typeof v === "object") { usePart.setState(v); for (const l of Object.values(v as Record<string, PartLook>)) loadStack(l?.font); } } catch { /* none */ }
+  restoreSmall(KEY, (t) => { try { const v = JSON.parse(t) as Record<string, PartLook>; usePart.setState(v, true); for (const l of Object.values(v)) loadStack(l?.font); } catch { /* none */ } });
   window.addEventListener("storage", (e) => { if (e.key === KEY) { try { usePart.setState(JSON.parse(e.newValue ?? "{}"), true); } catch { /* keep */ } } });
 }
 export function setPartLook(name: string, change: PartLook | null) {
@@ -44,7 +46,7 @@ export function setPartLook(name: string, change: PartLook | null) {
   if (change === null) delete cur[name]; else cur[name] = { ...cur[name], ...change };
   loadStack(change?.font);
   usePart.setState(cur, true);
-  try { window.localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* shown, not kept */ }
+  saveSmall(KEY, JSON.stringify(cur));
 }
 export const getPartLook = (name: string): PartLook | undefined => { load(); return usePart.getState()[name]; };
 
@@ -68,7 +70,7 @@ export function confirmStaged(): number {
     load();
     const cur = { ...usePart.getState(), [name]: clean };
     usePart.setState(cur, true);
-    try { window.localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* shown, not kept */ }
+    saveSmall(KEY, JSON.stringify(cur));
   }
   useStaged.setState({}, true);
   return all.length;
@@ -116,6 +118,6 @@ export function resetAllLooks(): number {
   load();
   const n = Object.keys(usePart.getState()).length;
   usePart.setState({}, true);
-  try { window.localStorage.setItem(KEY, "{}"); } catch { /* shown, not kept */ }
+  saveSmall(KEY, "{}");
   return n;
 }

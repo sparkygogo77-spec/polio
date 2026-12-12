@@ -905,7 +905,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {lines.map((l, i) => (<React.Fragment key={l.key}>
           {logFold[i] === -1 && !logsOpen ? null : <ChatLine key={l.key} who={l.who} prefs={textPrefs} ink={INK} log={LOG} text={scrub(priv, l.text)} pics={l.pics}
             dataAttrs={{ "data-void-line": l.who, "data-void-at": l.at }}
-            head={heads[i] || (l.who === "you" && l.kind !== "answer") ? <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{heads[i] ? <span data-void-who="">{heads[i]}</span> : null}{l.who === "you" && l.kind !== "answer" ? <NoteTicks at={l.at} names /> : null}</span> : undefined} />}
+            head={heads[i] ? <span data-void-who="">{heads[i]}</span> : undefined} />}
+          {l.who === "you" && l.kind !== "answer" ? <li data-void-led={l.at} data-led-row="" style={{ listStyle: "none", marginTop: -5, paddingLeft: 12 }}><NoteTicks at={l.at} /></li> : null}
           {logFold[i]! > 0 ? <li data-void-log-more={logFold[i]} style={{ listStyle: "none", marginTop: -7 }}><button type="button" onClick={() => setLogsOpen((v) => !v)} style={{ padding: 0, border: 0, background: "transparent", font: "inherit", fontSize: 10.5, color: "#6d6779", cursor: "pointer" }}>{logsOpen ? "fewer" : `${logFold[i]} before it`}</button></li> : null}
           {l.who === "them" && coord ? <RateReply at={l.at || l.key} text={l.text} to={coord.id} newest={i === cardAfter} live={!bare || open} /> : null}
           {i === cardAfter && card ? <li data-void-card-under={l.key} style={{ listStyle: "none" }}>{card}</li> : null}
@@ -949,7 +950,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {toChat ? <QuestionAttached about={toChat.about} chat={toChat.chat} /> : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         {/* 📝 NOTES: docked, one stack of A-Z prompts (marks, model notes and the lines not being typed) above the line. */}
-        {bare ? <NoteStack tone={colour.outer} floating={!open} quiet={open} lines={stackLines} onLine={changeRow} onBack={backToLine} over={over} lastAt={lastAt} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
+        {bare ? <NoteStack tone={colour.outer} floating={!open} quiet={open} lines={stackLines} onLine={changeRow} onBack={backToLine} over={over} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
         {/* 📍 MARKTIME: marks on a moving model are pins on its timeline now; only a still model's marks are lines here. */}
         {bare ? null : <ModelLines stillOnly />}

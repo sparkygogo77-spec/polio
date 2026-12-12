@@ -164,8 +164,8 @@ try {
   await shoot("7-change-hover");
   await pane.locator("[data-step-look]").first().hover({ timeout: 15_000 });
   check("B10. the picture it looked at, big on hover", (await page.locator("[data-void-picture-big]").count()) === 1);
-  const shine = await pane.evaluate((e) => { const w = e.querySelector("[data-shine]"); return { words: w && getComputedStyle(w, "::after").animationName, pane: getComputedStyle(e, "::after").animationName }; });
-  check("B11. a light passes over the working words and their pane", shine.words === "noteline-shine" && shine.pane === "noteline-shine", JSON.stringify({ ...shine, glow: await pane.getAttribute("data-glow") }));
+  const shine = await pane.evaluate((e) => { const w = e.querySelector("[data-shine]"); return { words: !!w, pane: getComputedStyle(e, "::after").animationName }; });
+  check("B11. a light passes over the working pane, never over its words (J, 12 Dec)", !shine.words && shine.pane === "noteline-shine", JSON.stringify({ ...shine, glow: await pane.getAttribute("data-glow") }));
   await shoot("8-picture-hover");
 
   /* The board's own wheel: Write holds Mark up, which turns into its tools. */

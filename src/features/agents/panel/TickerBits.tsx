@@ -59,20 +59,42 @@ export function Timers({ row, now }: { row: TimerRow; now: number }) {
  * green when it is done news, else the pane's plain ink.
  */
 export function StatusSentence({ item }: { item: NewsItem }) {
-  const ref = React.useRef<HTMLSpanElement>(null);
-  const place = React.useCallback((r: DOMRect) => (ref.current && ref.current.scrollWidth > ref.current.clientWidth + 1 ? { x: r.left - 6, y: r.top - 4, w: Math.max(r.width + 12, 240) } : null), []);
-  const { at, keys } = useHoverCard(ref, place);
   const tint = item.kind === "ask" ? NEWS_INK.ask : item.kind === "done" ? NEWS_INK.done : SOFT;
+  const { ref, keys, card } = useWhole(item.words, tint);
   return (
     <>
       <span ref={ref} data-pane-status={item.kind} tabIndex={0} aria-label={item.words} {...keys}
         className="min-w-0 flex-1 truncate" style={{ color: tint, fontFamily: SANS, fontSize: 11.5, fontWeight: 600, lineHeight: "20px", cursor: "default" }}>{item.words}</span>
-      {at && typeof document !== "undefined" ? createPortal(
-        <div data-pane-status-whole="" role="tooltip" className="pointer-events-none" style={{ position: "fixed", left: Math.max(8, Math.min(at.x, window.innerWidth - Math.min(at.w, 420) - 8)), top: at.y, width: Math.min(at.w, 420), zIndex: 90, background: "rgba(8,10,18,.97)", border: "1px solid rgba(255,255,255,.28)", borderRadius: 6, padding: "4px 6px", color: tint, font: `600 11.5px/1.4 ${SANS}`, boxShadow: "0 6px 20px rgba(0,0,0,.55)", overflowWrap: "anywhere" }}>
-          {item.words}
-        </div>, document.body) : null}
+      {card}
     </>
   );
+}
+/** 📝 NOTEANSWER (J, 12 Dec: "put the thinking line on the top on the bottom replacing that arrow pointing to the right where
+ *  the terminal line is"): what the chat is thinking, lying in its line until J types there. */
+export function ThinkingLine({ item, typing, children }: { item: NewsItem; typing: boolean; children: React.ReactNode }) {
+  const box = React.useRef<HTMLSpanElement>(null);
+  const tint = item.kind === "ask" ? NEWS_INK.ask : item.kind === "done" ? NEWS_INK.done : SOFT;
+  const { ref, keys, card } = useWhole(item.words, tint, box);
+  return (
+    <span ref={box} data-say-line="" onMouseEnter={typing ? undefined : keys.onMouseEnter} onMouseLeave={keys.onMouseLeave} className="relative flex min-w-0 flex-1 items-center">
+      <style>{"[data-say-line]:focus-within [data-say-thinking]{visibility:hidden}"}</style>
+      {children}
+      {typing ? null : <span data-say-thinking="" className="pointer-events-none absolute inset-0 flex min-w-0 items-center"><span ref={ref} data-pane-status={item.kind} className="min-w-0 flex-1 truncate" style={{ color: tint, fontFamily: SANS, fontSize: 11.5, fontWeight: 600, lineHeight: "18px" }}>{item.words}</span></span>}
+      {card}
+    </span>
+  );
+}
+/** 📝 NOTEANSWER (J, 12 Dec: "when i hover the line it shows me hte full sentence if it doesnt fit (it should)"): the whole
+ *  of a cut line, over it, while the pointer is on it. */
+export function useWhole(words: string, tint: string, /** The pointer is watched on this box instead (the words lie under a field). */ box?: React.RefObject<HTMLElement | null>) {
+  const ref = React.useRef<HTMLSpanElement>(null);
+  const place = React.useCallback((r: DOMRect) => (ref.current && ref.current.scrollWidth > ref.current.clientWidth + 1 ? { x: r.left - 6, y: r.top - 4, w: Math.max(r.width + 12, 240) } : null), []);
+  const { at, keys } = useHoverCard<HTMLElement, { x: number; y: number; w: number }>(box ?? ref, place);
+  const card = at && typeof document !== "undefined" ? createPortal(
+        <div data-pane-status-whole="" role="tooltip" className="pointer-events-none" style={{ position: "fixed", left: Math.max(8, Math.min(at.x, window.innerWidth - Math.min(at.w, 420) - 8)), top: at.y, width: Math.min(at.w, 420), zIndex: 90, background: "rgba(8,10,18,.97)", border: "1px solid rgba(255,255,255,.28)", borderRadius: 6, padding: "4px 6px", color: tint, font: `600 11.5px/1.4 ${SANS}`, boxShadow: "0 6px 20px rgba(0,0,0,.55)", overflowWrap: "anywhere" }}>
+          {words}
+        </div>, document.body) : null;
+  return { ref, keys, card };
 }
 
 /**
