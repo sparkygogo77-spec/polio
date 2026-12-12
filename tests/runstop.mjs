@@ -233,14 +233,16 @@ if (process.argv[2]) {
     });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
-    page.setDefaultTimeout(60_000);
+    page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(300_000); // the first dev compile of the Builder takes minutes on a busy PC
     await openBoard(page, BASE, "solface");
     const box = page.locator("[data-running-on-pc]").first();
     /* a press before the page wakes does nothing: press again until the Agents area shows */
-    await page.locator("[data-agents-key]").first().waitFor({ timeout: 30_000 });
+    await page.locator("[data-agents-key]").first().waitFor({ timeout: 180_000 });
     for (let i = 0; i < 3 && !(await box.count()); i++) { await page.locator("[data-agents-key]").first().click(); await box.waitFor({ timeout: 15_000 }).catch(() => {}); }
     if (!(await box.count()) && process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(/\.png$/, "-nokey.png") });
     await page.waitForFunction(() => document.querySelector("[data-running-on-pc]")?.getAttribute("data-running-can") === "yes", null, { timeout: 30_000 }).catch(() => {});
+    /* docked, the head's controls start folded: open them, or the key is there but hidden */
+    if (!(await box.locator("[data-running-key]").isVisible())) await page.locator("[data-head-controls-key]").first().click();
     await box.locator("[data-running-key]").click();
     const list = page.locator("[data-running-list]");
     await list.waitFor({ timeout: 10_000 });

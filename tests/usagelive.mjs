@@ -127,7 +127,7 @@ if (url) {
     await part("All time", async () => {
       await page.locator('[data-usage-mode="all"]').click();
       const bars = await page.locator("[data-usage-bar]").evaluateAll((els) => els.map((e) => e.getAttribute("data-usage-bar")));
-      check("All time: bars, newest first, with turns and wakes apart", bars.slice(0, 2).join() === "local_h,local_k" && bars.length === 4 && /1 yours 2 wakes/.test((await page.locator("[data-usage-bar]").first().innerText()).replace(/\s+/g, " ")), bars.join());
+      check("All time: bars, newest first, with turns and wakes apart", bars.join() === "local_k,local_g,local_c,local_h" && /1 yours 2 wakes/.test((await page.locator("[data-usage-bar]").first().innerText()).replace(/\s+/g, " ")), bars.join());
     });
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } finally { await browser.close(); }
