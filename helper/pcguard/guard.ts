@@ -16,7 +16,7 @@
  *     gone, its reader stuck) and is started again at once. "started" is said for that one check only.
  */
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { cpus, freemem, homedir, totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULTS, HEAVY_KINDS, decide, freshMemo, isChatProgram, type Config, type Job, type Label, type Memo, type Proc, type Session, type Snapshot, type Sock, type Stop } from "./decide.ts";
@@ -58,6 +58,8 @@ export type GuardDeps = {
   sample?(pids: number[]): Promise<LoadSample[] | null>;
   /** Logical processors, for CPU as a share of the whole PC. */
   cores?: number;
+  /** 📊 USAGELINES: how many helpers (subagents) of a session are still writing. */
+  helpers?(sessionId: string): number;
 };
 
 export class PcGuard {
@@ -99,8 +101,9 @@ export class PcGuard {
   /** 📈 TOKENRISE2: each chat program (sessions read now) with the jobs the last look saw it own. */
   trees(): ChatTree[] { return chatTrees(this.deps.sessions(), this.jobs, this.chatPids); }
   /** 🛑 RUNSTOP: every chat's status file read now, the chat pids the last look saw alive (null before one), and the pids J just stopped. */
-  liveChats(): { sessions: Session[]; alive: Set<number> | null; gone: Set<number> } {
-    return { sessions: this.deps.sessions(), alive: this.lastLook ? new Set(this.chatPids) : null, gone: new Set(this.handStopped) };
+  liveChats(): { sessions: (Session & { helpers?: number })[]; alive: Set<number> | null; gone: Set<number> } {
+    const sessions = this.deps.sessions().map((s) => (s.status === "idle" && s.sessionId && this.deps.helpers ? { ...s, helpers: this.deps.helpers(s.sessionId) } : s));
+    return { sessions, alive: this.lastLook ? new Set(this.chatPids) : null, gone: new Set(this.handStopped) };
   }
   /** 🛑 RUNSTOP: J stopped this pid (POST /lanes/chats/stop): gone from the list and the jobs now. */
   forget(pid: number) { this.handStopped.add(pid); this.chatPids.delete(pid); this.jobs = this.jobs.filter((j) => j.pid !== pid && !j.up.includes(pid)); }
@@ -338,6 +341,29 @@ export function readSessions(dir = join(homedir(), ".claude", "sessions")): Sess
   return out;
 }
 
+/**
+ * 📊 USAGELINES: a chat that ended its turn while its helpers work says "idle" and has no program of its own running: its
+ * helpers are files (`<project>/<session>/subagents/agent-*.jsonl`), still written to while one works.
+ */
+export const HELPER_FRESH_MS = 3 * 60_000;
+const helperDirs = new Map<string, string>();
+export function helpersWorking(sessionId: string, projects = join(homedir(), ".claude", "projects"), now = Date.now()): number {
+  if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) return 0;
+  const ls = (d: string) => { try { return readdirSync(d); } catch { return []; } };
+  const key = projects + sessionId;
+  let dir = helperDirs.get(key);
+  if (!dir) {
+    dir = ls(projects).map((p) => join(projects, p, sessionId, "subagents")).find((d) => existsSync(d));
+    if (!dir) return 0;
+    helperDirs.set(key, dir);
+  }
+  return ls(dir).filter((n) => {
+    if (!/^agent-[A-Za-z0-9]+\.jsonl$/.test(n)) return false;
+    try { if (now - statSync(join(dir, n)).mtimeMs > HELPER_FRESH_MS) return false; } catch { return false; }
+    try { return (JSON.parse(readFileSync(join(dir, n.replace(/\.jsonl$/, ".meta.json")), "utf8")) as { finished?: unknown }).finished !== true; } catch { return true; }
+  }).length;
+}
+
 export function readLabels(dir: string): Label[] {
   let names: string[] = [];
   try { names = readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)); } catch { return []; }
@@ -383,6 +409,7 @@ export function realGuard(agentsDir: string): PcGuard {
     close: () => reader.close(),
     sample: (pids) => reader.load(pids),
     cores: cpus().length || 1,
+    helpers: (id) => helpersWorking(id),
   });
 }
 

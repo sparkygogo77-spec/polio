@@ -1,0 +1,28 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T09:00:00.000Z",
+  "added": [
+    {
+      "words": "Point anywhere on the usage graph: that chat's turns, and what a turn costs it on average.",
+      "where": "[data-live-chart]",
+      "open": []
+    },
+    {
+      "words": "Each line of the usage graph is coloured in lengths by what the chat was doing, in the chat panes' own colours. Modelling is light orange. Right-click a length or its name under the graph to change a colour; the panes follow.",
+      "where": "[data-live-keys]",
+      "open": []
+    },
+    {
+      "words": "Usage bars grow from the left by tokens, newest first, in the chat's colour with its icon. The arrow on a bar opens what the chat did in order, with the files it changed and the steep parts marked.",
+      "where": "[data-usage-bar]",
+      "open": []
+    }
+  ],
+  "removed": [
+    {
+      "words": "Stop all idle no longer stops a chat that waits on its own command, server or helper, or one whose turn ended a moment ago. Needs Update Polio Helper for the full check.",
+      "where": "[data-running-on-pc]",
+      "open": []
+    }
+  ]
+}

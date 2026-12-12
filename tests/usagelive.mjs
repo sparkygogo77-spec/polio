@@ -33,7 +33,7 @@ check("chats one coordinator started together start at one x", line("local_g").p
 const back = line("local_k").pickups[0];
 check("a chat woken again starts from the tokens it was at, with a way back", back?.kind === "woke" && back.cum === 200_000 && back.back < back.u);
 check("J's turn and a wake are different marks, and the wake says why", line("local_k").marks.filter((m) => m.kind === "J").length === 1 && line("local_k").marks.find((m) => m.kind === "wake")?.what === "job");
-check("thinking makes no mark of its own: two thoughts are one stretch", line("local_c").thinks.length === 1 && line("local_c").thinks[0][1] - line("local_c").thinks[0][0] === 2 && line("local_c").marks.filter((m) => m.kind === "run").map((m) => m.what).join() === "Read,Bash,Edit");
+check("thinking makes no mark of its own: they are in the length of what they led to", line("local_c").lengths.map((s) => s.status).join() === "read,edit" && line("local_c").marks.filter((m) => m.kind === "run").map((m) => m.what).join() === "Read,Bash,Edit");
 check("the chat that pushed the week over carries the percent", line("local_k").marks.some((m) => m.kind === "week" && m.what === "47"));
 check("running: only the one with a step just now", lines.filter((l) => l.running).map((l) => l.id).join() === "local_g");
 check("a line never runs backwards", lines.every((l) => l.pts.every((p, i) => !i || (p.u >= l.pts[i - 1].u && p.cum >= l.pts[i - 1].cum))));
@@ -127,7 +127,7 @@ if (url) {
     await part("All time", async () => {
       await page.locator('[data-usage-mode="all"]').click();
       const bars = await page.locator("[data-usage-bar]").evaluateAll((els) => els.map((e) => e.getAttribute("data-usage-bar")));
-      check("All time: bars, biggest first, with turns and wakes apart", bars[0] === "local_h" && bars.length === 4 && /1 yours 2 wakes/.test((await page.locator("[data-usage-bar]").first().innerText()).replace(/\s+/g, " ")), bars.join());
+      check("All time: bars, newest first, with turns and wakes apart", bars.join() === "local_k,local_g,local_c,local_h" && /1 yours 2 wakes/.test((await page.locator("[data-usage-bar]").first().innerText()).replace(/\s+/g, " ")), bars.join());
     });
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } finally { await browser.close(); }
