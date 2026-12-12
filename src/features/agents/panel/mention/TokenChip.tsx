@@ -12,6 +12,8 @@ import { letterFor, type Token } from "../inlineTokens";
 import { useInk } from "@/features/markup/noteInks";
 import { ModelIcon, type ModelKind } from "../../icons";
 import { readRefs } from "./refs";
+import { ChipFace } from "@/features/studio/interface/pick/ChipLayer";
+import { DocGlyph } from "../../coordpanel/files/DocOver";
 
 export type RefToken = Extract<Token, { kind: "note" | "line" | "research" | "model" | "nano" | "files" | "question" | "gemini" | "ui" }>;
 export const isRefToken = (t: Token): t is RefToken => t.kind === "note" || t.kind === "line" || t.kind === "research" || t.kind === "model" || t.kind === "nano" || t.kind === "files" || t.kind === "question" || t.kind === "gemini" || t.kind === "ui";
@@ -59,9 +61,9 @@ export function TokenChip({ part, tone }: { part: RefToken; tone: string }) {
           : part.kind === "line" ? <>@{part.code}</>
           : part.kind === "model" ? <><ModelIcon kind={part.model.toLowerCase() as ModelKind} effort={part.effort} size={12} />{part.model} {part.effort}</>
           : part.kind === "nano" ? <>🍌 Nano Banana</>
-          : part.kind === "files" ? <>📁 {filesName}</>
+          : part.kind === "files" ? <><DocGlyph />{filesName}</>
           : part.kind === "question" ? <>? {part.n}</>
-          : part.kind === "ui" ? <>⌖ {part.name || `part ${part.n}`}</>
+          : part.kind === "ui" ? <ChipFace token={part.raw} name={part.name} n={part.n} />
           : part.kind === "gemini" ? (part.job === "create" ? <><CreateGlyph w={10} h={10} />gemini create</> : <><GeminiGlyph w={10} h={10} />gemini {part.job}</>)
           : <><ResearchGlyph />research</>}
       </span>

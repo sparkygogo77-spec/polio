@@ -45,13 +45,34 @@ async function readLive(): Promise<string | null> {
   try { const j = await (await fetch("/api/version", { cache: "no-store" })).json(); return typeof j?.commit === "string" && j.commit ? j.commit : null; } catch { return null; }
 }
 
+/** 🧰 HELPERHOME: how the update is going, in the updater's own words; null from a Helper too old to say. */
+async function readUpdate(): Promise<{ state: string; says?: string; at?: number } | null> {
+  try {
+    const r = await fetch(`${HELPER_ORIGIN}/helper/update`, { cache: "no-store" });
+    const j = r.ok ? await r.json() : null;
+    return typeof j?.state === "string" ? j : null;
+  } catch { return null; }
+}
+type Lag = { merges: number; since: number; vercel: string | null };
+/** 🧰 HELPERHOME: merges that are on GitHub but not on the live site yet (helper/server/liveLag.ts); null when none wait. */
+async function readLag(): Promise<Lag | null> {
+  try {
+    const r = await fetch(`${HELPER_ORIGIN}/live/lag`, { cache: "no-store" });
+    const j = r.ok ? await r.json() : null;
+    return j?.ok && j.late && typeof j.since === "number" ? { merges: j.merges, since: j.since, vercel: typeof j.vercel === "string" ? j.vercel : null } : null;
+  } catch { return null; }
+}
+
 export function HelperUpdate() {
   const [s, setS] = React.useState<State>({ k: "none" });
+  const [lag, setLag] = React.useState<Lag | null>(null);
   const busy = React.useRef(false);
 
   const look = React.useCallback(async () => {
     if (busy.current) return;
     const [h, live] = await Promise.all([readHealth(), readLive()]);
+    if (busy.current) return;
+    setLag(h?.doors.includes("live/lag") ? await readLag() : null);
     if (busy.current) return;
     if (!h) return setS({ k: "none" });
     if (!live) return setS({ k: "nolive", helper: h.commit });
@@ -77,12 +98,18 @@ export function HelperUpdate() {
       if (!r.ok || !j?.ok) return fail(typeof j?.error === "string" ? j.error : `the Helper said ${r.status}`);
     } catch { return fail("the Helper did not answer the press"); }
     const until = Date.now() + BACK_WITHIN_MS;
+    const before = (await readUpdate())?.at ?? 0;
     let down = false;
     while (Date.now() < until) {
       await new Promise((ok) => window.setTimeout(ok, LOOK_EVERY_MS));
       const h = await readHealth();
       if (!h) { if (!down) { down = true; setS({ k: "updating", live, down: true }); } continue; }
       if (h.commit === live) { busy.current = false; setS({ k: "back", live }); return; }
+      const u = await readUpdate();
+      if (u && (u.at ?? 0) >= before) {
+        if (u.state === "failed") return fail(u.says || "the updater stopped");
+        if (u.state === "done" && /newer/.test(u.says ?? "")) return fail(`nothing to do, your Helper is ${u.says}`);
+      }
     }
     fail("it was not back on the live version within 5 minutes: try again, or use the Update Polio Helper shortcut");
   };
@@ -119,6 +146,11 @@ export function HelperUpdate() {
   return (
     <div data-helper-update="" data-state={s.k} style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "12px 56px 0 36px", position: "relative", zIndex: 1 }}>
       <style>{"@keyframes helper-update-glow{0%,100%{box-shadow:0 0 0 1px #ffcf6a66,0 0 6px #ffcf6a55}50%{box-shadow:0 0 0 1px #ffcf6aaa,0 0 18px #ffcf6acc}}@keyframes helper-update-spin{to{transform:rotate(360deg)}}.helper-update-spin{animation:helper-update-spin 1s linear infinite}"}</style>
+      {lag ? (
+        <span data-live-lag="" style={{ ...chip(GLOW), whiteSpace: "normal", height: "auto", minHeight: 28, padding: "4px 12px" }}>
+          {lag.merges} {lag.merges === 1 ? "change is" : "changes are"} merged but not on the site yet, since {new Date(lag.since).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{lag.vercel ? `. Vercel says: ${lag.vercel}` : ""}
+        </span>
+      ) : null}
       {/* J, 11 Dec: "take interfaces you create and make them buttons": the strip folds into a button J places. */}
       <Pocket id="helper" name="Polio Helper" icon="refresh"><span style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>{body}</span></Pocket>
     </div>

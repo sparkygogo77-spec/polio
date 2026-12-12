@@ -85,6 +85,7 @@ import { watchJobs } from "./gemini.ts";
 import { watchNanoJobs } from "./nanolink.ts";
 import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
 import type { SelfUpdate } from "./selfUpdate.ts";
+import type { LagStatus } from "./liveLag.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -104,7 +105,7 @@ import { DOORS, PRESS_EXTRA, jarFileAt, jarsDirDefault, readJarsIndex, readJarsw
 import { readScenes, saveScene, SCENE_MAX_BODY } from "./scenes.ts";
 import { handlePack } from "../pack/route.ts";
 import { benchRoute } from "./bench.ts";
-import { limitsFileFor, readLimits, setChatSlots } from "./limits.ts";
+import { limitsFileFor, readLimits, setLimit } from "./limits.ts";
 import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, freshen, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
 import type { Pairing } from "./pairing.ts";
 import { readWatch, watchDirsFor } from "./watch.ts";
@@ -192,6 +193,8 @@ export async function startHelperServer(opts: {
   ext?: { spawn?: Spawner; env?: NodeJS.ProcessEnv; home?: string; door?: ExtCtx["door"]; nano?: ExtCtx["nano"]; jobsEveryMs?: number };
   /** 🔄 HELPERBUTTON: this install's update (selfUpdate.ts); without it POST /helper/update says there is none. */
   update?: SelfUpdate;
+  /** 🧰 HELPERHOME: the live site against what is merged (liveLag.ts). */
+  liveLag?: () => LagStatus;
   /** 🎥 CLIPCAP: the clip key's recorder (helper/clip/). */
   clips?: ClipRecorder;
 }): Promise<HelperServer> {
@@ -327,11 +330,15 @@ export async function startHelperServer(opts: {
       }
       /* 🔄 HELPERBUTTON: Home's Update press starts this install's update.ps1, hidden and detached (selfUpdate.ts). */
       if (path === "/helper/update") {
-        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
-        if (method !== "POST") return send(res, 405, { ok: false, error: "POST" }, cors);
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        /* 🧰 HELPERHOME: how the update is going, from the file update.ps1 writes. Starts nothing. */
+        if (method === "GET") return send(res, 200, { ok: true, ...(opts.update ? opts.update.status() : { state: "idle" }) }, cors);
+        if (method !== "POST") return send(res, 405, { ok: false, error: "GET or POST" }, cors);
         const r = opts.update ? opts.update.start() : { ok: false as const, status: 404, error: "this Helper has no update to run" };
         return send(res, r.ok ? 200 : r.status, r, cors);
       }
+      /* 🧰 HELPERHOME: is the live site behind what is merged, since when, and what Vercel says (liveLag.ts). */
+      if (path === "/live/lag" && method === "GET") return send(res, 200, opts.liveLag ? { ok: true, ...opts.liveLag() } : { ok: false, error: "this Helper does not watch the live site" }, cors);
       /* 📱 PHONE 2: the phone link's state, J's switch and a new pairing code (phone.ts), the Builder only. */
       if (opts.phone && path.startsWith("/phone/")) { if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); } const r = await opts.phone.builderRoute(path, method, () => body(req)); if (r) return send(res, r.status, r.body, cors); }
       /* 📊 BENCH: what is using the PC, names and sums only, reading only (helper/server/bench.ts). */
@@ -342,7 +349,7 @@ export async function startHelperServer(opts: {
         if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
         let lb: unknown = null;
         if (method === "POST") { try { lb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); } }
-        const r = method === "POST" ? setChatSlots(limitsFileFor(opts.lanes.file), lb) : method === "GET" ? readLimits(limitsFileFor(opts.lanes.file)) : { ok: false as const, status: 405, error: "GET or POST" };
+        const r = method === "POST" ? setLimit(limitsFileFor(opts.lanes.file), lb) : method === "GET" ? readLimits(limitsFileFor(opts.lanes.file)) : { ok: false as const, status: 405, error: "GET or POST" };
         return send(res, r.ok ? 200 : r.status, r, cors);
       }
       /* 🧹 SWEEP: every Claude chat program on this PC (GET), and J's Stop on one row (POST …/stop {pid}). */

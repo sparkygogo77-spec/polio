@@ -3,6 +3,7 @@ import { defineFeature } from "@/core/types";
 import { MarkupButton } from "./MarkupButton";
 import { MarkupLayer } from "./MarkupLayer";
 import { DrawboxButton } from "@/features/drawbox/DrawboxButton";
+import { toggleDrawbox } from "@/features/drawbox/store";
 import { openMarkup } from "./store";
 import { FREEZE_SETTING } from "./freeze";
 import { MARKUP_KEY, PICK_KEY } from "./startKeys";
@@ -42,6 +43,7 @@ export const markup = defineFeature({
     { scope: "*", order: 900, items: () => universalEntries(readKept(), { markup: () => openMarkup(), pick: togglePick }) },
   ],
   commands: [
+    { id: "markup.drawbox", label: "Draw a box: prompt inside it", group: "Builder", icon: PenLine, keywords: ["drawbox", "box", "draw"], run: () => toggleDrawbox() },
     { id: "markup.open", label: "Mark up: draw what is wrong", group: "Builder", icon: PenLine, keywords: ["mark", "draw", "snapshot", "annotate", "coordinator"], run: () => openMarkup() },
   ],
 });
