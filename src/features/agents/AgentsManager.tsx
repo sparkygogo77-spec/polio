@@ -78,6 +78,8 @@ import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { PaneQueue, QueueLine, StartCards } from "./queue/QueueLine";
 import { StartPage } from "./queue/start/StartPage";
+import { startCardsOf } from "./queue/queue";
+import { NotesPage, PagesFrame, QuestionsPage, UsagePage, lastWrote, useCPages } from "./cpages";
 import { useStartSwap } from "./queue/start/swap";
 import { ColumnGraph } from "./graphs/ColumnGraph";
 import { FilesPanel } from "./coordpanel/files/FilesPanel";
@@ -1602,6 +1604,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const toneOf = (x?: { id: string } | null) => (x ? tones.get(x.id) ?? null : null);
   /* 🔀 STARTSWAP: one button (on the queue line) swaps every column's panes for its start cards, and back. */
   const startSwap = useStartSwap();
+  /* 📑 PROPERPAGES: which of the docked panel's five pages is open, which are hidden, and the look of their keys. */
+  const cpages = useCPages();
   /* 🧩 SETPICK 4 part G: every open question and round on one cube, newest first; none left behind. */
   /* 🧪 SANDBOXQ (J, 6 Dec 10:51: "questions are not being added to the cube"): the cube holds every open question and round of its chat, as before QBOARD split them. */
   const cubes = React.useMemo(() => cubesOf(feed, cols), [feed, cols]);
@@ -2241,6 +2245,11 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           const qList = q && page?.kind === "question" ? page.list.map((id) => col.questions.find((d) => d.id === id)).filter((d): d is Decision => !!d) : [];
           const areas = areasIn(col.panes);
           const wideCol = opened?.kind === "cube" ? opened.col : null;
+          /* 📑 PROPERPAGES: what the page keys and the Notes, Questions and Usage pages read (docked only). */
+          const pageChats = isDocked ? col.panes.filter((x) => !x.id.startsWith("pending:")) : [];
+          const pageAsks = isDocked ? allAsks() : [];
+          const pageLast = lastWrote([...(col.coord ? [col.coord] : []), ...everyChat]);
+          const cpage = isDocked && cpages.open !== "chats" && cpages.open !== "start" ? cpages.open : null;
           if (wideCol && wideCol !== col.id) return null;
           if (isDocked && col.id !== dockedId) return null;
           /* Mark 45: the cube's column takes all the room left of the rail. */
@@ -2358,8 +2367,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     row and no tab row; the head's buttons open what they held on the right. */}
                 {/* 🎚 USAGELIVE (J, 11 Dec: "make this the slider in my c panel"): browser tests at once, who runs, who waits. */}
                 {isDocked && !twin ? <BrowserRoom tone={cc.inner} /> : null}
-                {/* 📈 USAGELIVE: the live usage chart, a small box under the head that its own key folds away. */}
-                {isDocked && !twin && !startSwap ? <ColumnGraph tone={cc.inner} chats={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => !x.id.startsWith("pending:")).map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} /> : null}
+                {/* 📑 PROPERPAGES: the live usage chart is the Usage page's (its key's thumbnail is the last hour's line). */}
                 {/* 📊 USAGEPANES: every chat's usage card (or one pane's), right of the panel. */}
                 {isDocked ? <UsageStrip owner={col.coord?.id ?? ""} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} tone={cc.inner} /> : null}
                 {isDocked ? <RightSpace feed={feed} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} base={base} now={now} tone={cc.inner} onAnswered={() => setTimeout(() => void readLanes(), 300)}
@@ -2382,6 +2390,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <ProductsPage coord={col.coord} feed={feed} colour={cc} priv={priv} base={base || undefined} onBack={() => setProducts(false)} style={{ flex: 1, minHeight: 0 }} />
                   </div>
                 ) : null}
+                <PagesFrame on={isDocked} s={cpages} away={products || filesOpen || mapHere} covered={termOpen}
+                  from={{ chats: pageChats, tones, asks: pageAsks, start: startCardsOf([...col.panes, ...col.foot]).length, lastAt: pageLast, now }}>
                 <div data-manager-column-body="" data-fifth={isDocked ? "" : undefined} hidden={isDocked && (products || filesOpen || settingsHere || mapHere)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? (termOpen ? TERM_LINE_H + RING.pad : `calc(var(--void-h, ${TERM_LINE_H}px) + ${RING.pad}px)`) : RING.pad }}>
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} chat={chatsAbout(feed, q.about)[0]} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
@@ -2393,6 +2403,11 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                   ) : cubeChat && feed ? (
                     <CubePage feed={feed} chat={cubeChat} asks={cubes.get(cubeChat.id) ?? []} onAsk={(id) => openQuestionHere(id)} base={base} away={isDocked} slides={slides} picked={shownCheck?.id ?? null} onPick={setCheckPick} onBack={() => setOpened(null)} onSlide={(id) => { const at = slides.findIndex((s) => s.id === id); if (at >= 0) { if (isDocked) setOpened(null); setSlideAt(at); } }} onCheck={check}
                       onChoose={async (rid, key) => { const round = feed.rounds?.find((x) => x.id === rid), one = round ? await chooseInSet(round, key) : null; if (one) return one.says || "All chosen: saved for the coordinator."; const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: rid, option: key }, true); if (r.ok) notePlainPick(rid, key); if (r.ok) setTimeout(() => void readLanes(), 300); return r.ok ? "" : r.says; }} onDelete={deleteItem} />
+                  ) : cpage ? (
+                    cpage === "notes" ? <NotesPage lastAt={pageLast} now={now} />
+                      : cpage === "questions" ? <QuestionsPage asks={pageAsks} now={now} onRound={openFromAll} onAnswered={() => setTimeout(() => void readLanes(), 300)}
+                        decisionOf={(id) => { for (const list of cubes.values()) for (const a of list) if (a.kind === "question" && a.id === id) return a.d; return undefined; }} />
+                        : <UsagePage tone={cc.inner} now={now} chats={[...(col.coord ? [col.coord] : []), ...pageChats].map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} />
                   ) : (
                     <>
                       {peek && feed ? <Pane key={`peek:${peek.id}`} peek chat={peek} asks={[]} cube={0} cost={costOf(pc, peek)} heaviest={heaviest} now={now} priv={priv} at={0} open shown pinned={pin === peek.id} asked={models[peek.id] ?? null}
@@ -2446,6 +2461,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     </>
                   )}
                 </div>
+                </PagesFrame>
                 {/* VOID's slot (⬛ VOID lane), as 🪐 SKY round 2 has it: one line at the foot; pressed, it rises over the chats. */}
                 {/* 📎 CLIP: with the terminal shut, what J picked on the board stands just above its line, over the chats. */}
                 {/* J, 22 Nov: his changes are chips at the right of the bottom line (LineQueue); a pressed one opens here, over the line, as its own picture or details. Nothing lies over the messages unasked. */}
