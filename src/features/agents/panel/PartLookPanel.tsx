@@ -18,9 +18,10 @@ import { LookMenu, type MenuChat } from "./fontboard/LookMenu";
 import { ConfirmBar } from "./fontboard/ConfirmBar";
 import { anyLookCss, markOf } from "./fontboard/anyPart";
 import { useAllPartLooks } from "./partLook";
+import { ShineCss } from "./StepBits";
 import { MenuGuard } from "@/core/context-menu/MenuGuard";
 
-type Open = { name: string; pointer: { x: number; y: number }; part: DOMRect; seq: number; chat: MenuChat | null };
+type Open = { name: string; pointer: { x: number; y: number }; seq: number; chat: MenuChat | null };
 
 /** The part a right-click names: its own `data-part-look`, else its nearest `data-…` mark inside the C-Panel. */
 function partAt(target: Element): { el: Element; name: string } | null {
@@ -59,15 +60,13 @@ export function PartLookPanel() {
       window.getSelection()?.removeAllRanges();
       const pane = hit.name.startsWith("head:") ? hit.el.closest("[data-manager-pane]") : null;
       const chat = pane ? { id: pane.getAttribute("data-manager-pane") ?? "", code: (hit.el.querySelector("[data-manager-name-words]")?.textContent ?? "").trim() } : null;
-      setOpen({ name: hit.name, pointer: { x: e.clientX, y: e.clientY }, part: hit.el.getBoundingClientRect(), seq: ++seq, chat: chat?.id ? chat : null });
+      setOpen({ name: hit.name, pointer: { x: e.clientX, y: e.clientY }, seq: ++seq, chat: chat?.id ? chat : null });
     };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(null); };
     document.addEventListener("contextmenu", show, true);
-    window.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("contextmenu", show, true); window.removeEventListener("keydown", esc); };
+    return () => document.removeEventListener("contextmenu", show, true);
   }, []);
   const close = React.useCallback(() => setOpen(null), []);
   if (!ready) return null;
-  return createPortal(<><AnyLooks />{/* 🖱 RIGHTCRASH: the look menu draws inside the right-click menus' guard: if it throws, it closes, the C-Panel stands. */}
-    {open ? <MenuGuard id="look" resetKey={open.seq} onError={close}><LookMenu key={open.seq} name={open.name} pointer={open.pointer} part={open.part} chat={open.chat} onClose={close} /></MenuGuard> : null}<ConfirmBar /></>, document.body);
+  return createPortal(<><AnyLooks /><ShineCss />{/* 🖱 RIGHTCRASH: the look menu draws inside the right-click menus' guard: if it throws, it closes, the C-Panel stands. */}
+    {open ? <MenuGuard id="look" resetKey={open.seq} onError={close}><LookMenu key={open.seq} name={open.name} pointer={open.pointer} chat={open.chat} onClose={close} /></MenuGuard> : null}<ConfirmBar /></>, document.body);
 }

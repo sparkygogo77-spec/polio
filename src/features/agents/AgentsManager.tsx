@@ -77,7 +77,6 @@ import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { PaneQueue, QueueLine, StartCards } from "./queue/QueueLine";
 import { StartPage } from "./queue/start/StartPage";
 import { useStartSwap } from "./queue/start/swap";
-import { CoordTasks } from "./coordpanel/CoordTasks";
 import { ColumnGraph } from "./graphs/ColumnGraph";
 import { FilesPanel } from "./coordpanel/files/FilesPanel";
 import { loadMapInPanel, useMapInPanel } from "@/features/animmap/place";
@@ -2487,7 +2486,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           ❓ PANEQ2 job 3 (J, 8 Dec 02:19: "these questions should be removed … here is where ill interact with
                           the coordinator alone"): docked, no such list; those questions are in the cube's all-in-one list. */}
                       {/* 🧭 COORDFLOW: on the whole screen the coordinator's task dots head its column. */}
-                      {col.coord && !isDocked ? <div data-coord-tasks-box="" className="shrink-0 rounded-lg" style={{ border: `1px dotted ${cc.outer}`, background: "rgba(0,0,0,.35)" }}><CoordTasks coordId={col.coord.id} merges={feed?.merges} tone={cc.inner} /></div> : null}
                       {col.coord && !isDocked && paneAsks(col.coord) ? <div data-coord-asks={col.coord.id} className="flex shrink-0 flex-col gap-1.5 rounded-lg" style={{ padding: "8px 9px", border: `2px solid ${cc.outer}`, background: "rgba(0,0,0,.3)" }}>
                         <b style={{ fontSize: 13, color: cc.inner }}>{coordName(col)}</b>{paneAsks(col.coord)}
                       </div> : null}
@@ -2548,8 +2546,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         Part 3 (J's Builder note, 23 Nov: "this textbox im currently texting from should actually be the bottom
                         terminal line"): the message box is always here and its typing row IS the line: a click types at once,
                         the chevron opens the messages above it, Esc shuts them. Edits fold into +N at the line's left. */}
-                    {/* 🧭 COORDFLOW: the coordinator's task list as dots standing on its bar, the merge the last dot (J's to press). */}
-                    {col.coord && !termOpen ? <CoordTasks coordId={col.coord.id} merges={feed?.merges} tone={cc.inner} /> : null}
                     <MessageVoid bare open={termOpen} onEscape={() => setTermOpen(false)} onOpen={() => setTermOpen(true)} lineH={TERM_LINE_H}
                       lineStart={null /* 📝 NOTES: the notes always stand above the line now; the +N key that folded them is gone (undo: put <EditsButton tone={cc.outer} /> back) */}
                       lineEnd={(

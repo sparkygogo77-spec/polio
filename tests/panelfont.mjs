@@ -101,9 +101,12 @@ if (URL_BASE) {
     const menu = page.locator("[data-panelfont-menu]");
     await menu.waitFor({ timeout: 5000 }).catch(() => {});
     check("a right-click opens the look menu for that part", (await menu.getAttribute("data-part-look-panel").catch(() => null)) === part, String(part));
-    const m = await menu.boundingBox().catch(() => null), pr = await name.boundingBox();
+    /* 📝 NOTELINE (J, 11 Dec): the menu is a wheel at the pointer; each key opens its few controls beside the ring. */
+    await page.locator('[data-shard="font"]').click();
+    await page.waitForTimeout(250);
+    const m = await page.locator("[data-small-wheel-tag]").boundingBox().catch(() => null), pr = await name.boundingBox();
     const over = m && pr && !(m.x >= pr.x + pr.width - 1 || m.x + m.width <= pr.x + 1 || m.y >= pr.y + pr.height - 1 || m.y + m.height <= pr.y + 1);
-    check("it opens beside the part, never over it", !!m && !over, JSON.stringify(m));
+    check("a key's controls open beside the part, never over it", !!m && !over, JSON.stringify(m));
     await shoot("1-menu");
     const reel = page.locator("[data-panelfont-reel]");
     const rb = await reel.boundingBox();
@@ -117,6 +120,7 @@ if (URL_BASE) {
     check("each scroll notch puts the next face on the part", new Set(faces).size === 3, faces.join(" | "));
     await page.waitForTimeout(1500);
     await shoot("2-scrolled");
+    await page.locator('[data-shard="size"]').click();
     await page.locator("[data-panelfont-thick]").fill("12");
     await page.waitForTimeout(200);
     const st = await name.evaluate((el) => { const s = getComputedStyle(el.querySelector("[data-manager-name-words]") ?? el); return [s.fontWeight, s.webkitTextStrokeWidth]; });

@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T23:59:00Z",
+  "added": [
+    { "words": "Your notes open only while you point at the terminal line: they write themselves in from the last one up, stay while your pointer is on them or the line, and slide away when you take it off", "where": "[data-terminal-line]", "in": "Builder → C-Panel" },
+    { "words": "Click any note to change its words right where it stands", "where": "[data-note-stack]", "in": "Builder → C-Panel" },
+    { "words": "Right click in the C-Panel opens a wheel at your pointer (font, size, colour, ground, Mark up's tools) instead of a side panel; the board's wheel has Mark up under Write", "where": "[data-small-wheel]", "in": "Builder → C-Panel" },
+    { "words": "The terminal line stays where it is: two lines, and a longer prompt rises over it on your own ground and scrolls", "where": "[data-void-type-box]", "in": "Builder → C-Panel" },
+    { "words": "A chat's Changing lines show green and red line counts; hover one to see the code, and a light passes over the chats at work", "where": "[data-step-change]", "in": "Builder → C-Panel" }
+  ],
+  "removed": [
+    { "words": "The Tasks box over the terminal line, with its Merge everything key", "in": "Builder → C-Panel" }
+  ]
+}
