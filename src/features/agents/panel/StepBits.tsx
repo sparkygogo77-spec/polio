@@ -2,7 +2,7 @@
 /**
  * 📝 NOTELINE: what a status line shows at its end (words and why: `stepChanges.ts`): the green and red line counts of a
  * change, a small page for a document, the pictures the chat looked at. Hover opens the change or the picture big.
- * `ShineCss`: the light that passes over a working chat's words and pane (J: "while fonts are working, give them a shine
+ * `ShineCss`: the light that passes over a working chat's pane (its words lost theirs: 📝 NOTEANSWER, J 12 Dec) (J: "while fonts are working, give them a shine
  * over them periodically to show that its active, along with the status panes").
  */
 import * as React from "react";
@@ -49,18 +49,59 @@ const NONE: Look[] = [];
 
 /* ------------------------------------------------------------ the change */
 type Spot = { left: number; top: number };
-function ChangeCard({ change, at }: { change: StepChange; at: Spot }) {
+const spotBy = (el: HTMLElement): Spot => {
+  const r = el.getBoundingClientRect(), panel = el.closest("[data-agents-left]")?.getBoundingClientRect();
+  return { left: Math.max(12, Math.min((panel?.right ?? r.right) + 10, window.innerWidth - 472)), top: r.top - 12 };
+};
+/**
+ * 📝 NOTEANSWER (J, 12 Dec: "moving off the coordinator should allow me to scroll into the pane that hovers"; "i should be
+ * able to click the key of the document in the chat pane that made the change here, it should ignore the chat pane expand
+ * click box"): the card waits a moment, so the pointer can go from the key into it and scroll; a press on the key keeps it
+ * open (press again, Esc or anywhere else shuts it) and never reaches the pane.
+ */
+const LEAVE_MS = 700;
+export function useReachCard() {
+  const [at, setAt] = React.useState<Spot | null>(null);
+  const [held, setHeld] = React.useState(false);
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stay = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
+  const shut = React.useCallback(() => { stay(); setAt(null); setHeld(false); }, []);
+  const leave = () => { stay(); if (!held) timer.current = setTimeout(shut, LEAVE_MS); };
+  React.useEffect(() => stay, []);
+  React.useEffect(() => {
+    if (!held) return;
+    const off = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.("[data-step-card],[data-reach-key]")) shut(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); shut(); } };
+    window.addEventListener("pointerdown", off, true);
+    window.addEventListener("keydown", esc, true);
+    return () => { window.removeEventListener("pointerdown", off, true); window.removeEventListener("keydown", esc, true); };
+  }, [held, shut]);
+  const open = (el: HTMLElement) => { stay(); if (!held) setAt(spotBy(el)); };
+  const flip = (el: HTMLElement) => { if (held) shut(); else { stay(); setAt(spotBy(el)); setHeld(true); } };
+  return {
+    at, held,
+    keys: {
+      "data-reach-key": held ? "held" : "", role: "button", tabIndex: 0, "aria-expanded": !!at,
+      onMouseEnter: (e: React.MouseEvent<HTMLElement>) => open(e.currentTarget), onMouseLeave: leave,
+      onClick: (e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); e.stopPropagation(); flip(e.currentTarget); },
+      onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => { if (e.key !== "Enter" && e.key !== " ") return; e.preventDefault(); e.stopPropagation(); flip(e.currentTarget); },
+    },
+    card: { onMouseEnter: stay, onMouseLeave: leave, onClick: (e: React.MouseEvent) => e.stopPropagation(), onWheel: (e: React.WheelEvent) => e.stopPropagation() },
+  };
+}
+type Reach = ReturnType<typeof useReachCard>["card"];
+export function ChangeCard({ change, at, reach }: { change: StepChange; at: Spot; reach: Reach }) {
   const me = React.useRef<HTMLDivElement>(null);
   const [top, setTop] = React.useState(at.top);
   React.useLayoutEffect(() => { const h = me.current?.offsetHeight ?? 0; setTop(Math.max(8, Math.min(at.top, window.innerHeight - h - 8))); }, [at]);
   const rows = change.add ? change.add.split("\n") : [];
   const more = change.lines - rows.length, doc = isDoc(change.file);
   return createPortal(
-    <div ref={me} data-step-card={change.file} style={{ position: "fixed", left: at.left, top, zIndex: 2147482000, width: 460, maxWidth: "calc(100vw - 24px)", pointerEvents: "none", borderRadius: 10, overflow: "hidden", border: "1px solid rgba(160,170,200,.45)", background: doc ? "#fbfaf6" : "#0b0f17", boxShadow: "0 16px 40px rgba(0,0,0,.6)", font: `12px/1.5 ${MONO}` }}>
-      <div style={{ display: "flex", gap: 8, padding: "5px 10px", background: "#151b28", color: "#dfe6f5", fontWeight: 700 }}>
+    <div ref={me} data-step-card={change.file} {...reach} style={{ position: "fixed", left: at.left, top, zIndex: 2147482000, width: 460, maxWidth: "calc(100vw - 24px)", maxHeight: "min(78vh, 760px)", display: "flex", flexDirection: "column", borderRadius: 10, overflow: "hidden", border: "1px solid rgba(160,170,200,.45)", background: doc ? "#fbfaf6" : "#0b0f17", boxShadow: "0 16px 40px rgba(0,0,0,.6)", font: `12px/1.5 ${MONO}` }}>
+      <div style={{ flex: "none", display: "flex", gap: 8, padding: "5px 10px", background: "#151b28", color: "#dfe6f5", fontWeight: 700 }}>
         <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{change.file}</span><Counts change={change} />
       </div>
-      <div style={{ padding: doc ? "10px 14px" : "6px 0", color: doc ? "#22252c" : "#d5f7e2", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+      <div data-step-card-scroll="" tabIndex={-1} style={{ minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", scrollbarWidth: "thin", padding: doc ? "10px 14px" : "6px 0", color: doc ? "#22252c" : "#d5f7e2", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
         {rows.map((r, i) => doc ? <div key={i}>{r || " "}</div> : <div key={i} style={{ padding: "0 10px", background: "rgba(78,224,138,.1)" }}><span style={{ color: GREEN }}>+ </span>{r}</div>)}
         {rows.length ? null : <div style={{ padding: "0 10px", color: doc ? "#555" : "#9aa6b8" }}>No words to show for this file.</div>}
         {more > 0 ? <div style={{ padding: "2px 10px", color: doc ? "#555" : "#9aa6b8" }}>and {more} more {more === 1 ? "line" : "lines"}</div> : null}
@@ -75,24 +116,18 @@ const Counts = ({ change }: { change: StepChange }) => (
 );
 
 export function ChangeBit({ change }: { change: StepChange }) {
-  const [at, setAt] = React.useState<Spot | null>(null);
-  const open = (el: HTMLElement) => {
-    const r = el.getBoundingClientRect(), panel = el.closest("[data-agents-left]")?.getBoundingClientRect();
-    const left = (panel?.right ?? r.right) + 10;
-    setAt({ left: Math.max(12, Math.min(left, window.innerWidth - 472)), top: r.top - 12 });
-  };
+  const { at, keys, card } = useReachCard();
   return (
-    <span data-step-change={change.file} tabIndex={0} aria-label={`${change.lines} lines in, ${change.gone} out: ${change.file}`} className="inline-flex shrink-0 items-center"
-      onMouseEnter={(e) => open(e.currentTarget)} onMouseLeave={() => setAt(null)} onFocus={(e) => open(e.currentTarget)} onBlur={() => setAt(null)}
-      style={{ gap: 4, padding: "1px 5px", borderRadius: 5, background: "#0b0f17", border: "1px solid rgba(160,170,200,.35)", cursor: "zoom-in" }}>
+    <><span data-step-change={change.file} {...keys} aria-label={`${change.lines} lines in, ${change.gone} out: ${change.file}`} className="inline-flex shrink-0 items-center"
+      style={{ gap: 4, padding: "1px 5px", borderRadius: 5, background: "#0b0f17", border: "1px solid rgba(160,170,200,.35)", cursor: "pointer" }}>
       {isDoc(change.file) ? (
         <span aria-hidden data-step-page="" style={{ width: 15, height: 18, borderRadius: 2, background: "#fbfaf6", overflow: "hidden", display: "block", boxShadow: "0 0 0 1px rgba(0,0,0,.4)" }}>
           <span style={{ display: "block", width: 150, padding: 10, boxSizing: "border-box", transform: "scale(.1)", transformOrigin: "0 0", font: "700 14px/1.3 system-ui, sans-serif", color: "#22252c", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{change.add.slice(0, 260)}</span>
         </span>
       ) : null}
       <Counts change={change} />
-      {at ? <ChangeCard change={change} at={at} /> : null}
     </span>
+    {at ? <ChangeCard change={change} at={at} reach={card} /> : null}</>
   );
 }
 
@@ -122,10 +157,9 @@ export function LookBit({ chat, look }: { chat: string; look: Look }) {
 /* ------------------------------------------------------------ the light over working words and panes */
 const SHINE = `
 @keyframes noteline-shine{0%{background-position:130% 0}32%,100%{background-position:-60% 0}}
-[data-shine]{position:relative}
 [data-shine]::after{content:attr(data-shine);position:absolute;inset:0;pointer-events:none;overflow:hidden;white-space:inherit;text-overflow:inherit;-webkit-text-fill-color:transparent;-webkit-background-clip:text;background-clip:text;background-image:linear-gradient(105deg,transparent 42%,#fff 50%,transparent 58%);background-size:220% 100%;background-repeat:no-repeat;background-position:130% 0;animation:noteline-shine 4.2s ease-in-out infinite}
 [data-manager-pane][data-glow="work"]{position:relative}
 [data-manager-pane][data-glow="work"]::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background-image:linear-gradient(105deg,transparent 42%,rgba(255,255,255,.16) 50%,transparent 58%);background-size:220% 100%;background-repeat:no-repeat;background-position:130% 0;animation:noteline-shine 6.5s ease-in-out infinite}
-@media (prefers-reduced-motion:reduce){[data-shine]::after,[data-manager-pane][data-glow="work"]::after{animation:none}}
+@media (prefers-reduced-motion:reduce){[data-manager-pane][data-glow="work"]::after{animation:none}}
 `;
 export const ShineCss = () => <style data-noteline-shine="">{SHINE}</style>;
