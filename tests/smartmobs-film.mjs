@@ -20,6 +20,7 @@ async function stage() {
   const P = await import("/src/features/creatures/prey.ts");
   const { GenWorld } = await import("/src/features/models/genWorld.ts");
   const S = await import("/src/features/models/stage/smart.ts");
+  console.log("modules in");
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; document.body.append(renderer.domElement);
   const scene = new THREE.Scene(); scene.background = new THREE.Color("#a9cbe6"); scene.fog = new THREE.Fog("#a9cbe6", 60, 130);
@@ -27,6 +28,7 @@ async function stage() {
   scene.add(new THREE.HemisphereLight("#dcecff", "#6b7a66", 1.5));
   const sun = new THREE.DirectionalLight("#fff3dc", 2.2); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, far: 130 }); scene.add(sun, sun.target);
   const gen = new GenWorld("land", 5); scene.add(gen.group);
+  console.log("land in");
   const prey = P.preyFieldOf(scene), ground = (x, z) => gen.groundAt(x, z), w = { ground, water: (x, z) => gen.waterAt(x, z), onMap: (x, z) => gen.onMap(x, z) };
   const st = { scene, host: document.body, renderer, camera, guests: [], senseOver: {}, life: null, zombieMode: null, person: null, world: { base: new THREE.Vector3(), person: null, water: false }, gen, cursor: null, mainIsItem: () => true, wakeFights() {},
     foe(id) { if (id.startsWith("prey:")) return prey.foe(id); const g = st.guests.find((x) => x.id === id); return g ? { id, at: () => g.base.clone(), radius: () => g.radius, hurt: (by, b) => g.hurt(by, b?.part, b), dead: () => g.status.dead, fighter: () => g.fighter, parts: () => g.parts(), dodge: (f) => g.dodge(f) } : null; } };
@@ -75,7 +77,9 @@ const REACT = `const module = { exports: {} }, exports = module.exports;\n${read
 const TYPE = { ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".glb": "model/gltf-binary", ".png": "image/png", ".wasm": "application/wasm" };
 const first = (...l) => l.find((p) => existsSync(join(LIB, "creatures", p))) ?? l[0];
 const PICKS = { THEROPOD: process.env.THEROPOD ?? first("theropods/theropod_r1_t1.glb", "trex/trex_r1_t1.glb"), ZOMBIE: process.env.ZOMBIE ?? first("zombie/zombie_A.glb", "zombie/zombie_A.baked.glb") };
+let asked = 0, lastAsked = ""; if (process.env.TALK) setInterval(() => console.log("asked", asked, lastAsked), 5000).unref();
 const server = createServer((q, r) => {
+  asked++; lastAsked = q.url;
   const path = decodeURIComponent(new URL(q.url, "http://x").pathname);
   if (path === "/") { r.setHeader("content-type", "text/html"); r.end(`<!doctype html><style>body{margin:0;overflow:hidden}</style><script>globalThis.process={env:{NODE_ENV:"development"}};Object.assign(window,${JSON.stringify(PICKS)})</script><script type="importmap">${JSON.stringify(map)}</script><body><script type="module">(${stage})().catch((e) => { window.failed = e.stack; })</script>`); return; }
   if (path === "/icons" || path === "/react") { r.setHeader("content-type", "text/javascript"); r.end(path === "/icons" ? ICONS : REACT); return; }
@@ -96,7 +100,7 @@ for (const t of TAKES) {
   const page = await browser.newPage({ viewport: { width: 640, height: 380 } });
   page.setDefaultTimeout(300_000);
   page.on("pageerror", (e) => console.log("page error:", (e.stack ?? e.message).slice(0, 600)));
-  page.on("console", (m) => { if (m.type() === "error") console.log("page says:", m.text().slice(0, 300)); });
+  page.on("console", (m) => { if (m.type() === "error" || process.env.TALK) console.log("page says:", m.text().slice(0, 300)); });
   page.on("response", (r) => { if (r.status() >= 400) console.log(r.status(), r.url()); });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.waitForFunction(() => window.film || window.failed, null, { polling: 500 });
