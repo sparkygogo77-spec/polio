@@ -311,7 +311,7 @@ export function holdItem(this: ModelStage, aim = false): boolean {
   const p = a.group.position, side = new THREE.Vector3().subVectors(this.camera.position, p).setY(0);
   if (side.lengthSq() < 1e-4) side.set(0, 0, 1);
   side.normalize().multiplyScalar(2.2);
-  const x = p.x + side.x, z = p.z + side.z;
+  const clear = a.forge.standAt(), x = clear?.x ?? p.x + side.x, z = clear?.z ?? p.z + side.z;
   this.camera.position.set(x, (this.groundAt(x, z) ?? p.y) + EYE, z);
   this.camera.lookAt(p.x, p.y + 1.2, p.z);
   this.camera.updateMatrixWorld();

@@ -77,7 +77,7 @@ export class Forge {
   /** Of eight ways round, the one with the flattest ground under the smith and his two blocks. */
   private settle() {
     const g = this.a.group.position;
-    if (this.placedAt.distanceToSquared(g) < 1e-6) return;
+    if (this.placedAt.distanceToSquared(g) < 1e-6 && !this.inTheWay()) return;
     this.placedAt.copy(g);
     let best = Infinity;
     /* on the far side from where he looks: the smith never stands between J and the gun */
@@ -95,6 +95,10 @@ export class Forge {
     this.group.updateMatrixWorld(true);
     this.st.sun.stale = true;
   }
+  /** J has gone round to the smith's side since: he sets up on the far side again. */
+  private inTheWay() { const g = this.a.group.position, c = this.st.camera.position, d = Math.atan2(c.x - g.x, c.z - g.z) - this.turn; return this.a.state === "up" && Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) > 1.2; }
+  /** Where J stands with the gun in his hand: before his anvil, clear of the smith. */
+  standAt(): THREE.Vector3 | null { return this.group.visible ? this.spot(new THREE.Vector3(1.1, 0, 2), this.turn) : null; }
   private spot(s: THREE.Vector3, turn: number) { return s.clone().applyAxisAngle(UP, turn).add(this.a.group.position); }
   /** The ground there, when it is near the anvil's own; else the anvil's (a forge is never down a hole or up a tree). */
   private level(x: number, z: number) { const y = this.a.group.position.y, g = this.st.groundAt(x, z); return g !== null && Math.abs(g - y) < 0.6 ? g : y; }
@@ -399,6 +403,7 @@ export class Forge {
   }
   private idle(dt: number) {
     const b = this.smith.body, c = this.st.camera.position;
+    if (!this.st.flyer?.on && this.inTheWay()) this.settle();
     if (c.distanceToSquared(b.root.position) > 400) return;
     const rest = this.over(this.own, 0.25 + Math.sin(this.clock * 1.5) * 0.008);
     this.tip.lerp(rest, 1 - Math.exp(-dt * 5));

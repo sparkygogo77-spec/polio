@@ -322,7 +322,7 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
 
   const menuW = 250;
   return (
-    <div data-sandui="" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 5 }}>
+    <div data-sandui="" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 7 }}>
       <PlacedButtons box={box} say={say} />
       <Windows box={box} right={right} wrap={wrap} look={(id) => stage()?.lookAtMember(id)} play={(id, clip) => stage()?.startWith(id, clip)} say={say} />
       <Launcher box={box} placeAt={placeAt} clearPlaceAt={() => setPlaceAt(null)} say={say} />

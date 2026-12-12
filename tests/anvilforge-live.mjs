@@ -51,7 +51,7 @@ await page.goto(`${BASE}/api/version`, { waitUntil: "load", timeout: 300_000 });
 await seedBoard(page, readBoard("pst"));
 await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (/^polio\.(sand|anvil)/.test(k)) localStorage.removeItem(k); localStorage.setItem("polio.sandbox.layout.v1", "icons"); });
 /* FROM=2: he has had this gun before, so nothing is forged and the parts are looked at straight away */
-const FROM = Number(process.env.FROM ?? 1);
+const FROM = Number(process.env.FROM ?? 1), STEPS = (process.env.STEPS ?? "2,3,4,5,6,7").split(",");
 if (FROM > 1) await page.evaluate(() => localStorage.setItem("polio.anvil.seen.v1", '["on_fitted"]'));
 await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded", timeout: 300_000 });
 await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels?.round; }, null, { timeout: 400_000, polling: 1000 });
@@ -81,7 +81,7 @@ await page.waitForTimeout(3500); await shot("1f-all-on");
 o = await clean(); check("1g. Nothing overlaps", !o, o);
 } else { await until(G, (x) => x.parts.length === 6, 900_000); await until(() => F("roundState", id), (x) => x.loaded === x.cells && x.onAnvil === "A", 600_000); await page.waitForTimeout(3000); }
 
-try {
+if (STEPS.includes("2")) try {
 /* 2: hover, its option, off and on, apart */
 await tap("[data-forge-apart]"); await until(G, (x) => x.parts.every((p) => p.out === 1)); await page.waitForTimeout(600); await shot("2-apart");
 const at = await F("anvilPartAt", id, "mag_mesh"); await page.mouse.move(at[0] - 3, at[1]); await page.mouse.move(at[0], at[1]);
@@ -96,7 +96,7 @@ check("2d. And goes back on", s.parts.find((p) => p.group === "mag").on);
 await tap("[data-forge-apart]"); await until(G, (x) => x.parts.every((p) => p.out === 0));
 } catch (e) { check("2x. This step ran to its end", false, e.message.slice(0, 200)); }
 
-try {
+if (STEPS.includes("3")) try {
 /* 3: right click: the light's settings */
 const la = await F("anvilPartAt", id, "rail_mesh"); await page.mouse.click(la[0], la[1], { button: "right" });
 await page.waitForSelector("[data-forge-menu]"); const which = await page.getAttribute("[data-forge-menu]", "data-forge-menu");
@@ -110,7 +110,7 @@ check("3c. Polish again goes to the round's chat with his words and numbers, and
 await shot("3-settings"); await page.keyboard.press("Escape");
 } catch (e) { check("3x. This step ran to its end", false, e.message.slice(0, 200)); }
 
-try {
+if (STEPS.includes("4")) try {
 /* 4: a new option while he looks: ready from the smith, only its new part forged */
 feed.iterations = [whole]; feed.updated = new Date().toISOString();
 const ready = await page.waitForSelector("[data-forge-ready]", { timeout: 120_000 }).then((e) => e.getAttribute("data-forge-ready")).catch(() => null);
@@ -119,10 +119,10 @@ if (ready) { await tap("[data-forge-ready]"); s = await until(G, (x) => x.busy &
 await page.waitForTimeout(1500);
 } catch (e) { check("4x. This step ran to its end", false, e.message.slice(0, 200)); }
 
-try {
+if (STEPS.includes("5")) try {
 /* 5: aim */
 await tap("[data-anvil-aim]");
-for (let i = 0; i < 80 && !((await F("playHand", id))?.gun?.aim > 0.95); i++) await page.waitForTimeout(1500);
+for (let i = 0; i < 80 && !(await F("playHand", id).then((x) => x?.gun?.aim > 0.95 && x.gun.modelLoaded)); i++) await page.waitForTimeout(1500);
 h = await F("playHand", id);
 check("5. Aim: the gun in his hand with the sights up", h?.gun?.aim > 0.95 && h.gun.modelLoaded, JSON.stringify({ aim: h?.gun?.aim, item: h?.item, set: h?.gun?.set }));
 await page.waitForTimeout(1500); await shot("5-aim");
@@ -130,7 +130,7 @@ o = await clean(); check("5b. Nothing overlaps", !o, o);
 await tap('[data-model-follow="free"]').catch(() => {}); await page.waitForTimeout(1500);
 } catch (e) { check("5x. This step ran to its end", false, e.message.slice(0, 200)); }
 
-try {
+if (STEPS.includes("6")) try {
 /* 6: the sun: its own panel, evening then night */
 const dir = async () => (await F("engine", id)).sunDir, d0 = await dir();
 await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().endsWith("Interfaces"))?.click());
@@ -146,13 +146,15 @@ if (panel) {
 } else check("6. The sun's panel opens", false);
 } catch (e) { check("6x. This step ran to its end", false, e.message.slice(0, 200)); }
 
-try {
+if (STEPS.includes("7")) try {
 /* 7: the lantern in his hand, its face to him */
 await tap('[data-sandui-window-close="sun"]').catch(() => {}); await tap("[data-sandrounds-close]").catch(() => {}); await page.waitForTimeout(2500);
-await page.mouse.click(...(await F("anvilAt", id, 0.75)), { button: "right" });
-await tap('[data-anvil-item="Dark Lantern"]').catch((e) => console.log("  lantern", e.message.slice(0, 160)));
-await until(() => F("anvil", id), (x) => x.item === "Dark Lantern" && !x.forge.busy, 120_000); await page.waitForTimeout(3000); await shot("7-lantern-anvil");
-await tap('[data-model-follow="1P"]').catch(() => {}); await page.waitForTimeout(6000); await shot("7b-lantern-hand");
+const lid = await F("view", { name: "dark_lantern", url: `${BASE}/models/dark_lantern.glb`, ext: "glb" });
+const L = await until(() => F("anvil", lid), (x) => x.item === "dark_lantern" && x.state === "up" && !x.forge.busy, 400_000);
+await page.waitForTimeout(6000); await shot("7-lantern-anvil");
+await tap("[data-anvil-hold]"); await page.waitForTimeout(30000); await shot("7b-lantern-hand");
+const lh = await F("playHand", lid);
+check("7. The lantern goes from the anvil into his hand (the pictures show its face)", L?.item === "dark_lantern" && !L.forge.busy && /dark_lantern/.test(lh?.item ?? ""), JSON.stringify({ up: L?.item, busy: L?.forge?.busy, hand: lh?.item }));
 } catch (e) { check("7x. This step ran to its end", false, e.message.slice(0, 200)); }
 
 check("9. No page errors", !errors.length, errors.slice(0, 3).join(" | "));

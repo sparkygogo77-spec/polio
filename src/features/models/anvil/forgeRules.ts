@@ -17,7 +17,7 @@ export type PartKind = "Magazine" | "Light" | "Laser" | "Silencer" | "Sight" | "
 export type V3 = [number, number, number];
 /** The gun's axes (the model chats' rule): +x the muzzle, +y up, z its sides. `pull` is in gun lengths. */
 const SLOTS: { slot: string; kind: PartKind; pull: V3 }[] = [
-  { slot: "mag", kind: "Magazine", pull: [-0.14, -0.36, 0] },
+  { slot: "mag", kind: "Magazine", pull: [0.1, -0.24, 0] },
   { slot: "rail", kind: "Light", pull: [0.34, -0.2, 0] },
   { slot: "guard", kind: "Laser", pull: [0.1, -0.4, 0] },
   { slot: "side", kind: "Laser", pull: [0.12, -0.1, 0.4] },
