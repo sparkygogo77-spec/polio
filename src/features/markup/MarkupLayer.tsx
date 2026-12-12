@@ -43,8 +43,7 @@ import { landOnModels } from "@/features/models/float/store";
 import { canvasesIn } from "./canvasShots";
 import { layerPaints, rowsWithPictures, rowWords as pasteRowWords } from "@/features/pasteup/compose";
 import { markTarget } from "./markTarget";
-import { openPage } from "@/core/shell/workspacePages";
-import { DRAW_PATH } from "@/features/drawpad/DrawButton";
+import { openDraw } from "@/features/drawpad/DrawButton";
 import { bigEnough, clampTo, createAt, CREATE_FILL, dragBox, hueHex, NEUTRALS, shiftCreate, sizeCreate, SPECTRUM } from "./create";
 
 type Tool = "auto" | "arrow" | "area" | "create" | "move" | "focus" | "rename" | "edges";
@@ -830,6 +829,17 @@ function Layer() {
     const off = dragListen(mv, up);
   };
 
+  /** 🎯 CROSSCHIP: the area leaves Mark up's list, becomes a chip in the prompt and opens in the picture editor; with no prompt line open it stays as it was. */
+  const rearrange = async (a: AreaEdit) => {
+    const { areaChip } = await import("@/features/studio/interface/pick/toPrompt");
+    const c = await areaChip(a.box);
+    if (!c) return;
+    const ready = await c.ready;
+    remove(a.id);
+    closeMarkup();
+    if (ready) { const { openChip } = await import("@/features/studio/pastepic/store"); await openChip(c.token); }
+  };
+
   /* ---------------------------------------------------------------- ✏️ MARKCREATE: a new item's space: drag it out, move it by its bar, size it by its corner */
   const gripCreate = (e: React.PointerEvent, how: "draw" | "move" | "corner", id?: number) => {
     e.preventDefault(); e.stopPropagation();
@@ -1146,6 +1156,13 @@ function Layer() {
             <div key={k} data-markup-corner={k} className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-white" style={{ left: `${fx * 100}%`, top: `${fy * 100}%`, background: AMBER, cursor: k === "nw" || k === "se" ? "nwse-resize" : "nesw-resize" }}
               onPointerDown={(e) => gripArea(e, { id: a.id, kind: "corner", ax, ay, dx: 0, dy: 0, from: a.box })} />
           )) : null}
+          {/* 🎯 CROSSCHIP (J, 16 Nov: "select and reduce to a small area for changes that arent limited to strokes just re arrangement"):
+              the area's own parts, there to drag, in the one picture editor; it is a chip in the prompt. */}
+          {a.box.w >= 24 && a.box.h >= 24 ? (
+            <button type="button" data-markup-rearrange={nOf(a.id)} title="Move what is in this area: it opens over the workspace, its parts there to drag, size, remove and draw on" className="pointer-events-auto absolute"
+              style={{ ...btn, right: 0, ...(a.box.y > 30 ? { bottom: "calc(100% + 5px)" } : { top: "calc(100% + 5px)" }), color: "#04121c", background: AMBER, borderColor: AMBER }}
+              onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); void rearrange(a); }}>✥ Move what's in it</button>
+          ) : null}
         </div>
       ))}
       {/* ✏️ MARKCREATE: each new item's space: its colour, the ink inside it, a bar to move it and a corner to size it (with ⊞ Create). */}
@@ -1349,8 +1366,8 @@ function Layer() {
           ) : null}
           {/* 🧩 PANELCLICK (J, 11 Dec 08:57, on the top bar's Draw: "should we merge this setting with markup"): the drawing pad is one
               of Mark up's keys now, so the top bar has one button less. */}
-          <button type="button" data-markup-drawpad="" style={btn} title="Drawing pad: pen, colours, shapes and text in your workspace; save it or send it to a chat" aria-label="Drawing pad"
-            onClick={() => { openPage(DRAW_PATH, "Draw"); if (!window.location.pathname.startsWith("/builder")) void import("@/core/actions").then(({ getActions }) => getActions().navigate("/builder")); }}>{home ? "🖌" : "🖌 Pad"}</button>
+          <button type="button" data-markup-drawpad="" style={btn} title="Draw on blank paper over your workspace: pen, colours, shapes and text; Done puts it in your prompt (your marks are kept)" aria-label="Drawing pad"
+            onClick={() => { closeMarkup(); openDraw(); }}>{home ? "🖌" : "🖌 Pad"}</button>
           <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} title="Undo: take the last edit back" aria-label="Undo" onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>↶</button>
           {docked ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)"
             style={{ width: 200, height: 22, background: "#000", color: "#fff", border: `1px solid ${LINE}`, borderRadius: 6, padding: "0 7px", fontSize: 11 }} />}

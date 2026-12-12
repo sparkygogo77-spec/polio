@@ -33,11 +33,12 @@ try {
   await page.goto(`${BASE}/builder`, { waitUntil: "load", timeout: 300_000 });
   log("builder"); await page.evaluate(() => { window.__home?.leave?.(); }); log("left home");
   const button = page.locator("[data-drawbox-button]").first();
-  await button.waitFor({ state: "attached", timeout: 120_000 });
-  /* At narrower widths the Builder's tools sit in the top bar's More menu, Mark up's pencil with them. */
-  if (!(await button.isVisible())) await page.locator("[data-topbar-more-toggle]").first().click();
-  check("the Draw a box button is in the top bar beside Mark up", await button.isVisible() && Math.abs((await button.boundingBox()).y - (await page.locator("[data-markup-button]").first().boundingBox()).y) < 4);
-  await button.click(); log("tool on");
+  await page.locator("[data-app-topbar]").first().waitFor({ timeout: 120_000 });
+  /* 🎯 CROSSCHIP (J, 11 Dec: one drawing tool): no button of its own until a box is drawn; its command starts it. */
+  check("no Draw a box button in the top bar with no boxes waiting", (await button.count()) === 0);
+  await page.keyboard.press("Control+k"); await page.waitForTimeout(600);
+  await page.keyboard.type("draw a box"); await page.waitForTimeout(600);
+  await page.keyboard.press("Enter"); log("tool on");
   await page.locator('[data-drawbox-layer="on"]').waitFor({ timeout: 10_000 });
 
   /* 1. Centre-out drag. */

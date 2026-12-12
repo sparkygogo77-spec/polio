@@ -24,7 +24,7 @@ import { CropPicker } from "@/features/studio/CropPicker";
 import { elementMap } from "@/features/markup/register";
 import { postPress } from "@/features/markup/MarkupLayer";
 import { markSent, useMarkup } from "@/features/markup/store";
-import { isOpen as pastePicOpen, openPastePic } from "@/features/studio/pastepic/store";
+import { givingBack, isOpen as pastePicOpen, openPastePic } from "@/features/studio/pastepic/store";
 import { composeLook, layerRows, OWN, rowsWithPictures, rowWords } from "./compose";
 import { addPicture, boardName, keepLayers, loadBoard, removeLayer, restack, select, toggleShown, updateLayer, usePasteup, type Layer } from "./store";
 
@@ -94,7 +94,8 @@ export function PasteLayer() {
       const files = imagesIn(e.clipboardData?.files);
       if (!files.length) return;
       const at = { ...pointer.current };
-      if (notHere(at.x, at.y)) return;
+      /* Only a picture placed at the pointer (Mark up open) is kept off a model view or a question; the editor opens over either. */
+      if (useMarkup.getState().on && notHere(at.x, at.y)) return;
       window.setTimeout(() => {
         if (e.defaultPrevented) return;
         /* 🖼 PASTEPIC (J, 11 Dec): a paste in the workspace opens the picture over it, dark behind, editable and in the
@@ -103,6 +104,18 @@ export function PasteLayer() {
         take(files, at);
       }, 0);
     };
+    /* 🎯 CROSSCHIP (J, 11 Dec 21:53, with the caret in the C-Panel's line: "my ctrl v paste is not pulling a editable port over the
+       screen here, it should do it where ever i am"): a picture pasted while typing opens the editor too; Done puts it in the box
+       it was pasted in. Words copied with a picture (a table, a page) still paste as words, and Mark up's notes keep theirs. */
+    const typedPaste = (e: ClipboardEvent) => {
+      const el = (typing(e.target) ? e.target : document.activeElement) as HTMLElement | null;
+      if (givingBack || !typing(el) || useMarkup.getState().on) return;
+      const files = imagesIn(e.clipboardData?.files);
+      if (!files.length || e.clipboardData?.getData("text/plain").trim()) return;
+      e.preventDefault(); e.stopPropagation();
+      void openPastePic(files[0]!, "pasted", undefined, el!.closest("[data-pastepic]") ? null : el).then((ok) => { if (!ok) setSaid("Not pasted: not a picture this browser can read."); });
+    };
+    window.addEventListener("paste", typedPaste, true);
     const over = (e: DragEvent) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes("Files")) e.preventDefault(); };
     /* A picture dropped on the board is still a picture part of the page (the board takes it first); with Alt held, or
        dropped anywhere else, it is a pasted layer. */
@@ -133,6 +146,7 @@ export function PasteLayer() {
       window.removeEventListener("pointermove", track);
       window.removeEventListener("pointerdown", away, true);
       window.removeEventListener("paste", paste);
+      window.removeEventListener("paste", typedPaste, true);
       window.removeEventListener("dragover", over);
       window.removeEventListener("drop", drop);
       window.removeEventListener("drop", altDrop, true);

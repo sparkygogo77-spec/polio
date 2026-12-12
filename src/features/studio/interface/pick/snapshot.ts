@@ -105,7 +105,7 @@ function asData(el: Element): string | null {
 }
 
 /** The copy: same tree, every element's worked-out style written on it. */
-function copyOf(src: Element, families: Set<string>, flow = false, parent: CSSStyleDeclaration | null = null): Node | null {
+function copyOf(src: Element, families: Set<string>, flow = false, parent: CSSStyleDeclaration | null = null, clip: Crop | null = null): Node | null {
   if (SKIP_TAGS.has(src.tagName) || src.hasAttribute("data-dissect-ui")) return null;
   const cs = getComputedStyle(src);
   if (cs.display === "none") return null;
@@ -124,13 +124,14 @@ function copyOf(src: Element, families: Set<string>, flow = false, parent: CSSSt
     if (src instanceof HTMLTextAreaElement) out.textContent = src.value;
     /* 🎨 CHATLOOK: a part the pick found hidden behind something solid (`covered.ts`) keeps its place in the copy and
        draws nothing: no panes under the coordinator's messages. */
-    const hidden = src.hasAttribute(COVERED);
+    /* 🎯 CROSSCHIP: outside a boxed area's picture an element keeps its place and copies nothing inside it. */
+    const hidden = src.hasAttribute(COVERED) || (!!clip && outside(src, clip));
     const before = src instanceof SVGElement || hidden ? null : pseudoCopy(src, "::before", flow);
     if (before) out.appendChild(before);
     if (!hidden) for (const child of src.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) out.appendChild(child.cloneNode(false));
       else if (child.nodeType === Node.ELEMENT_NODE) {
-        const c = copyOf(child as Element, families, flow, cs);
+        const c = copyOf(child as Element, families, flow, cs, clip);
         if (c) out.appendChild(c);
       }
     }
@@ -262,6 +263,14 @@ async function inlineUrls(xhtml: string): Promise<string> {
 }
 
 export interface Snapshot { blob: Blob; w: number; h: number }
+/** A box on screen, in screen pixels. */
+export interface Crop { x: number; y: number; w: number; h: number }
+/** Nothing of `e` can show in the box: it is off it, and it clips what hangs out of it (or holds nothing). */
+function outside(e: Element, c: Crop): boolean {
+  const r = e.getBoundingClientRect();
+  if (!r.width || !r.height) return false;
+  return (r.right <= c.x || r.left >= c.x + c.w || r.bottom <= c.y || r.top >= c.y + c.h) && (!e.childElementCount || getComputedStyle(e).overflow !== "visible");
+}
 
 const clear = (c: string) => !c || c === "transparent" || /^rgba\(.*,\s*0\)$/.test(c);
 
@@ -280,20 +289,24 @@ function behind(el: Element): string {
  * `ground: false`: nothing painted behind the part (a part laid over its piece on the board, 🧲 DRAGIMG), where a
  * whole pick is drawn on the page's own colour.
  */
-export async function snapshot(el: Element, { ground = true }: { ground?: boolean } = {}): Promise<Snapshot> {
+export async function snapshot(el: Element, { ground = true, scale: want, crop }: { ground?: boolean; scale?: number; crop?: Crop } = {}): Promise<Snapshot> {
   const r = el.getBoundingClientRect();
-  const w = Math.max(1, Math.round(r.width));
-  const h = Math.max(1, Math.round(r.height));
+  const fullW = Math.max(1, Math.round(r.width)), fullH = Math.max(1, Math.round(r.height));
+  /* 🎯 CROSSCHIP: `crop` draws only that box of the part; `scale` asks for more pixels than the screen's own. */
+  const w = crop ? Math.max(1, Math.round(crop.w)) : fullW;
+  const h = crop ? Math.max(1, Math.round(crop.h)) : fullH;
   const families = new Set<string>();
-  const copy = copyOf(el, families) as HTMLElement | null;
+  const copy = copyOf(el, families, false, null, crop ?? null) as HTMLElement | null;
   if (!copy) throw new Error("That part is not drawn, so it has no picture.");
   /* The part where it stands, not where the page put it. */
   copy.style.margin = "0";
   copy.style.position = "relative";
   copy.style.inset = "auto";
   copy.style.transform = "none";
-  copy.style.width = `${w}px`;
-  copy.style.height = `${h}px`;
+  /* A transform, so a fixed part inside the copy is placed from the copy too, not from the picture's corner. */
+  if (crop) copy.style.transform = `translate(${r.left - crop.x}px, ${r.top - crop.y}px)`;
+  copy.style.width = `${fullW}px`;
+  copy.style.height = `${fullH}px`;
   copy.style.boxSizing = "border-box";
   /* Read before the first wait: a caller that hides parts for this picture puts them back as soon as it returns. */
   const page = ground ? behind(el) : "transparent";
@@ -302,12 +315,14 @@ export async function snapshot(el: Element, { ground = true }: { ground?: boolea
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px;overflow:hidden;background:${page}">${fonts ? `<style>${fonts}</style>` : ""}${xhtml}</div></foreignObject></svg>`;
   const svgBlob = new Blob([svg], { type: "image/svg+xml" });
   try {
-    const url = URL.createObjectURL(svgBlob);
+    /* 🎯 CROSSCHIP: Chrome will not give back the pixels of an SVG page drawn from a blob address, only from a data one; where real
+       pixels are asked for (a chip's picture, to cut and move), it is read from data. */
+    const url = want ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : URL.createObjectURL(svgBlob);
     try {
       const img = new Image();
       img.src = url;
       await Promise.race([img.decode(), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 8000))]);
-      const scale = Math.min(2, window.devicePixelRatio || 1, 8192 / Math.max(w, h));
+      const scale = Math.min(want ?? Math.min(2, window.devicePixelRatio || 1), 8192 / Math.max(w, h));
       const c = document.createElement("canvas");
       c.width = Math.round(w * scale);
       c.height = Math.round(h * scale);
@@ -317,7 +332,7 @@ export async function snapshot(el: Element, { ground = true }: { ground?: boolea
       const png = await new Promise<Blob | null>((done) => c.toBlob(done, "image/png"));
       if (png) return { blob: png, w, h };
     } finally {
-      URL.revokeObjectURL(url);
+      if (!want) URL.revokeObjectURL(url);
     }
   } catch { /* the browser would not draw it: the SVG is the picture */ }
   return { blob: svgBlob, w, h };

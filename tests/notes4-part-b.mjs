@@ -49,6 +49,8 @@ export async function partB(BASE, shots, check) {
       dt.items.add(new File([bytes], "red.png", { type: "image/png" }));
       document.querySelector(p + "[data-terminal-line]").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
     }, { p: P, png: PNG });
+    /* 🎯 CROSSCHIP: a paste opens the picture editor first; Done puts it at the caret. */
+    await page.locator("[data-pastepic-done]").click();
     await page.waitForTimeout(800);
     await page.keyboard.type(" here", { delay: 10 });
     const typed = await line.inputValue();
@@ -66,10 +68,10 @@ export async function partB(BASE, shots, check) {
     await page.waitForTimeout(400);
     check("B3. hover shows the picture big", (await page.locator("[data-void-picture-big]").count()) > 0);
     await shoot("2-picture-hover");
-    await chip.click();
+    await chip.click({ button: "right" });
     await page.waitForTimeout(500);
     const after = await page.evaluate(() => [...document.querySelectorAll("[data-stack-kind='sent'] [data-stack-sent-words]")].map((e) => e.textContent ?? "").pop());
-    check("B3. a click takes the picture out, the words stay", (await page.locator("[data-stack-kind='sent'] [data-pic-chip]").count()) === 0 && /look/.test(after ?? "") && /here/.test(after ?? ""), JSON.stringify(after));
+    check("B3. a right click takes the picture out, the words stay", (await page.locator("[data-stack-kind='sent'] [data-pic-chip]").count()) === 0 && /look/.test(after ?? "") && /here/.test(after ?? ""), JSON.stringify(after));
 
     /* B4 */
     await line.click();
@@ -127,10 +129,12 @@ export async function partB(BASE, shots, check) {
       await page.waitForTimeout(1500);
       await page.keyboard.press("Shift+Enter");
       await page.waitForTimeout(1500);
+      /* 🎯 CROSSCHIP: picking goes on after a Shift pick. */
+      await page.keyboard.press("Escape");
     }
     const v7 = await line.inputValue();
     const card = await page.locator("[data-live-control], [data-marklive]").count();
-    check("B7. the crosshair's Shift+Enter puts the part in the line as a chip; no swap card", /\[ui \d+/.test(v7) && card === 0, JSON.stringify({ v7, card, press: await press.count() }));
+    check("B7. the crosshair's Shift+Enter puts the part in the line as a chip; no swap card", /\[ui\s\d+/.test(v7) && card === 0, JSON.stringify({ v7, card, press: await press.count() }));
     await shoot("6-crosshair-chip");
 
     /* B8 */
