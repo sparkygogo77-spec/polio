@@ -167,10 +167,10 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
     const frame = (now: number) => {
       raf = 0;
       if (gone) return;
-      const real = Math.min(0.05, (now - last) / 1000); last = now;
+      const gap = Math.max(0, (now - last) / 1000), real = Math.min(0.05, gap); last = now;
       /* ⚡ BUILDERFAST: nobody here: the walk slows to a stand over a second, and then no frame is drawn at all. */
       const rest = atRest("calm") && !view.current.drag;
-      go = rest ? Math.max(0, go - real) : Math.min(1, go + real * 3);
+      go = rest ? Math.max(0, go - gap) : Math.min(1, go + real * 3);
       const dt = real, walk = real * go;
       t += walk;
       const vw = view.current;

@@ -73,7 +73,7 @@ async function helper(route) {
   const f = CACHE && join(CACHE, createHash("sha1").update(u.href).digest("hex"));
   try {
     if (!f || !fs.existsSync(f)) {
-      const x = await fetch(r.url(), { headers: { Origin: "https://polio-two.vercel.app" }, signal: AbortSignal.timeout(20_000) });
+      const x = await fetch(r.url(), { headers: { Origin: "https://polio-two.vercel.app" }, signal: AbortSignal.timeout(180_000) });
       const body = Buffer.from(await x.arrayBuffer()), type = x.headers.get("content-type") ?? "application/octet-stream";
       if (!f) return route.fulfill({ status: x.status, headers: cors, contentType: type, body });
       fs.writeFileSync(f, body); fs.writeFileSync(f + ".json", JSON.stringify({ status: x.status, type, url: u.href }));
@@ -113,7 +113,7 @@ const open = {
     await page.waitForFunction((i) => window.__floatModels.sandboxState(i)?.mainAt, id, { timeout: 700_000, polling: 1000 });
   },
   async showcase(page) { await page.goto(`${BASE}/showcase`, { waitUntil: "load", timeout: 240_000 }); },
-  async under(page) { await open.home(page); await page.evaluate(() => { history.pushState(null, "", "/showcase"); dispatchEvent(new PopStateEvent("popstate")); }); },
+  async under(page) { await page.addInitScript(() => localStorage.setItem("polio.workspace.pages", JSON.stringify({ tabs: [{ path: "/showcase", title: "Showcase" }], active: "/showcase", shown: true }))); await open.home(page); await page.locator("[data-workspace-page]").waitFor({ timeout: 120_000 }); },
 };
 
 try {

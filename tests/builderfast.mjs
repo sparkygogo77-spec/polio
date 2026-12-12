@@ -61,6 +61,12 @@ try {
   await page.locator("[data-hub-rings] canvas").waitFor();
   await page.waitForTimeout(8000);
   await page.mouse.move(700, 500); await page.mouse.move(705, 505);
+  await page.evaluate(() => {
+    const s = document.createElement("style");
+    s.textContent = "@keyframes bf-spin{to{rotate:360deg}} [data-mode='board'] [data-bf].bf{animation:bf-spin 2s linear infinite;animation-play-state:running!important}";
+    document.head.append(s);
+    const b = document.createElement("div"); b.dataset.mode = "board"; b.innerHTML = "<i data-bf class='bf' style='position:fixed;width:9px;height:9px'></i>"; document.body.append(b);
+  });
   const awake = await endless();
   check("1: Home's glows run while somebody is there", awake > 0, `${awake} running`);
   await page.waitForFunction(() => document.querySelectorAll("[data-rest-hold]").length > 0, null, { timeout: 40_000 }).catch(() => {});

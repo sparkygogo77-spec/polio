@@ -83,7 +83,9 @@ function hold() {
     else { a.pause(); paused.add(a); }
   }
 }
-export const HOLD_CSS = `[${HOLD}],[${HOLD}]::before,[${HOLD}]::after{animation-play-state:paused!important}`;
+/* The `:not(#…)` only adds weight: the board's own "these parts play" rule is `!important` too (`BOARD_MOTION_CSS`). */
+const STRONG = `[${HOLD}]:not(#rest#rest#rest)`;
+export const HOLD_CSS = `${STRONG},${STRONG}::before,${STRONG}::after{animation-play-state:paused!important}`;
 
 /** The shell starts it, with the one style rule it needs. */
 export function installAtRest(): () => void {
