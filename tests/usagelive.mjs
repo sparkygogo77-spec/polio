@@ -83,23 +83,24 @@ if (url) {
     await part("the climb", async () => {
       const before = await pos();
       const g2 = moved(G2);
+      await head.locator("[data-live-count]").evaluate((e) => { window.__counts = []; new MutationObserver(() => window.__counts.push(e.textContent)).observe(e, { childList: true, characterData: true, subtree: true }); });
       await seed([C, G1, K].map((c) => token(moved(c))).concat(token(g2, [{ at: Date.now(), tokens: 2_000_000, out: 10, kind: "tool", what: "Edit: d", turn: 1 }])));
-      const seen = [];
-      for (let i = 0; i < 10; i++) { await page.waitForTimeout(350); seen.push((await pos()).n); }
-      check("new tokens: the icon climbs through the numbers between, it does not jump", new Set(seen).size >= 4 && before.n === "2.3M" && seen.at(-1) !== before.n, `${before.n} → ${seen.join(" ")}`);
+      await page.waitForTimeout(5000);
+      const seen = await page.evaluate(() => window.__counts), num = seen.map(parseFloat);
+      check("new tokens: the icon climbs through the numbers between, it does not jump", before.n === "2.3M" && num.filter((n) => n > 2.3 && n < 4).length >= 4 && num.every((n, i) => !i || n >= num[i - 1]) && num.at(-1) > 4, `${before.n} → ${seen.join(" ")}`);
     });
     await part("the card", async () => {
       const p = await pos();
       await page.mouse.move(box.x + p.x - 40, box.y + p.y); await page.waitForTimeout(200);
       for (let dy = 0; dy < 200 && !(await page.locator("[data-live-card-of]").count()); dy += 12) await page.mouse.move(box.x + p.x - 25, box.y + p.y + dy);
       const card = (await page.locator("[data-live-card]").innerText()).replace(/\s+/g, " ");
-      check("pointing at a line says the model, the effort, whose turn and what it did", /GODZILLA2/.test(card) && /Opus 5\.5 medium/.test(card) && /a wake, another chat's message/.test(card) && /0\.6% of the week/.test(card), card);
+      check("pointing at a line says the model, the effort, whose turn and what it did", /GODZILLA2/.test(card) && /Opus 5\.5 medium/.test(card) && /a wake, another chat's message/.test(card) && /0\.6% of the week/.test(card) && /a minute/.test(card) && /Read › Bash › Edit/.test(card), card);
       if (process.env.SHOT) await chart.screenshot({ path: process.env.SHOT });
     });
     await part("the note", async () => {
       await page.locator('[data-live-hand="new"]').first().click();
       const note = page.locator("[data-live-note]");
-      await note.waitFor();
+      await note.waitFor({ state: "attached" });
       const at = () => note.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).e);
       const n0 = await at(); await page.waitForTimeout(900); const n1 = await at().catch(() => null);
       check("a note flies from the coordinator to the chat that took it, with J's words", n1 !== null && Math.abs(n1 - n0) > 5, `${n0} → ${n1}`);
@@ -112,6 +113,12 @@ if (url) {
       check("zoomed in and dragged back, it stops following until Live is pressed", (await page.locator("[data-live-chart]").getAttribute("data-live-follow")) === "0", `at full width: ${start}`);
       await page.locator("[data-live-follow-key]").click();
       check("Live follows again", (await page.locator("[data-live-chart]").getAttribute("data-live-follow")) === "1");
+    });
+    await part("names", async () => {
+      const same = ["local_c", "local_g", "local_k"].map((id, i) => token({ id, turns: [{ n: 1, at: Date.now() - 3 * MIN, by: "J" }], steps: steps(Date.now() - 2.5 * MIN + i, 1, ["Read: a", "Edit: a", "Bash: t"]) }));
+      await seed(same); await page.waitForTimeout(9000);
+      const tops = (await page.locator("[data-live-name]").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }))).sort((a, b) => a.top - b.top);
+      check("three chats with the same total: their names stand apart", tops.length === 3 && tops.every((t, i) => !i || t.top >= tops[i - 1].top + 11), JSON.stringify(tops.map((t) => Math.round(t.top))));
     });
     await part("overlaps", async () => {
       const wide = overlaps(await panelBoxes(page, [["bar", "[data-usage-live-bar]"], ["stage", "[data-live-stage]"], ["card", "[data-live-card]"], ["models", '[data-usage-fold="models"]']]));

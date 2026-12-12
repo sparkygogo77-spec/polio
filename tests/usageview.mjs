@@ -84,7 +84,7 @@ if (url) {
       strip: document.querySelectorAll("[data-now-kit]").length,
     }));
     console.log("       ", JSON.stringify(s).slice(0, 300));
-    check("one workspace holds now, running and kits", ["now", "running", "kits"].every((x) => s.sections.includes(x)), s.sections.join(","));
+    check("one workspace holds running and kits beside the chart", ["rise", "running", "kits"].every((x) => s.sections.includes(x)), s.sections.join(","));
     check("the now graph has stacks with bars wearing kit icons", s.stacks > 0 && s.bars.length > 0 && s.kitsOnBars > 0);
     const first = page.locator("[data-now-kit]").first();
     if (await first.count()) {

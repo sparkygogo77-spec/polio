@@ -6,7 +6,7 @@
  * and effort"; "a slower time chart"; "an avg of tokens per min of its active run time"; "show model and effort"; "make
  * each turn a list or infograph of what it did in order".
  *
- * Part 1, no browser: usage/usageFacts.ts, usage/riseMath.ts (span), home/pages.ts (doors).
+ * Part 1, no browser: usage/usageFacts.ts, home/pages.ts (doors).
  * Part 2 (with a Builder URL): /builder/pages, /builder/usage fed made-up chats, and the ⋯ over the C-Panel's Usage.
  *
  *   node tests/usagegraph.mjs
@@ -18,7 +18,6 @@ const check = (name, ok, detail = "") => { results.push(!!ok); console.log(`${ok
 const M = 60_000, now = Date.parse("2026-12-11T09:00:00Z");
 
 const F = await import(new URL("../src/features/usage/usageFacts.ts", import.meta.url).href);
-const R = await import(new URL("../src/features/usage/riseMath.ts", import.meta.url).href);
 const P = await import(new URL("../src/features/home/pages.ts", import.meta.url).href);
 
 /* Run time leaves idle gaps out; tokens a minute over it. */
@@ -39,13 +38,6 @@ const rows = F.byModelEffort([mc("a", "claude-opus-5-5", "medium", 10e6, "builde
 check("by model and effort: one row each, biggest spend first", rows.map((r) => r.key).join(" | ") === "Fable 5.2 · low | Opus 5.5 · medium | Model not known · effort not known", rows.map((r) => r.key).join(" | "));
 check("by model and effort: average a chat and its kits", rows[1].avg === 7e6 && rows[1].kits.join() === "builder-lane,modelling-lane");
 
-/* A slower chart: the span cuts the clock, a chat that stopped before it leaves. */
-const rc = (id, live, from, n) => ({ id, label: id, emoji: "x", colour: "#fff", kind: "lane", runBy: null, live, mb: null, steps: Array.from({ length: n }, (_, i) => ({ at: from + i * M, tokens: 1000 })) });
-const chats = [rc("live", true, now - 30 * M, 30), rc("old", false, now - 200 * M, 10)];
-const all = R.riseLay(chats, [], 900, 300, now), ten = R.riseLay(chats, [], 900, 300, now, 10 * M);
-check("span: the whole day shows both chats", all.icons.length === 2);
-check("span: 10 min drops the chat that stopped hours ago and starts the clock 10 min back", ten.icons.length === 1 && ten.t0 === now - 10 * M, `${ten.icons.length} icons`);
-check("span: a chat running across the span's start enters at its total then", ten.icons[0].trail[0].y < 300 && ten.icons[0].total === 30_000);
 
 /* Doors: every page says where its key lives, or is pointed out. */
 const pages = P.PAGE_GROUPS.flatMap((x) => x.pages);
@@ -80,7 +72,7 @@ if (URL_BASE) {
 
     /* The Usage page on its own. */
     await page.goto(`${URL_BASE}/builder/usage`);
-    await page.locator("[data-usage-live]").first().waitFor({ timeout: 120_000 });
+    await page.locator("[data-graphs-page] [data-usage-live]").waitFor({ timeout: 120_000 });
     const folds = await page.locator("[data-usage-fold]").count(), shut = await page.locator('[data-usage-fold][data-open="0"]').count();
     check("Usage: one graph open, every other part folded shut", folds >= 6 && shut === folds, `${shut}/${folds} shut`);
     await page.locator('[data-usage-fold-key="models"]').click();
