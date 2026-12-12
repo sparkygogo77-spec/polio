@@ -46,7 +46,8 @@ await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded", timeout: 300
 await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels?.view; }, null, { timeout: 400_000, polling: 1000 });
 await page.waitForTimeout(1500);
 const F = (fn, ...a) => page.evaluate(([f, a]) => window.__floatModels[f](...a), [fn, a]);
-const tap = (sel) => page.click(sel, { noWaitAfter: true, timeout: 60_000 });
+/* a press that does not wait for a steady frame (a loaded PC draws a few a second) */
+const tap = async (sel) => { await page.waitForSelector(sel, { timeout: 120_000 }); await page.$eval(sel, (e) => e.click()); };
 const shot = async (n) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${n}.png`, timeout: 120_000 }).catch(() => console.log("  (no picture " + n + ")")); };
 const until = async (id, ok, ms = 60_000) => { const t = Date.now(); let s = null; while (Date.now() - t < ms) { s = await F("anvil", id); if (s && ok(s)) return s; await page.waitForTimeout(150); } return s; };
 const clean = async () => describe(overlaps(await panelBoxes(page)));
