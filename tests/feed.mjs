@@ -101,8 +101,11 @@ try {
     if (path === `/contents/picks?ref=${F.PICKS_BRANCH}`) return reply(200, [...pickFiles.keys()].map((p) => ({ name: p.slice(6), path: p, sha: "s" })));
     if (path.startsWith("/contents/picks/") && m === "GET") { const p = decodeURIComponent(path.slice(10).split("?")[0]); return reply(200, { content: Buffer.from(pickFiles.get(p)).toString("base64") }); }
     if (path.startsWith("/contents/picks/") && m === "DELETE") { pickFiles.delete(decodeURIComponent(path.slice(10))); return reply(200, {}); }
+    if (path === `/contents/vercel.json?ref=${F.PICKS_BRANCH}`) return quiet ? reply(200, {}) : reply(404, {});
+    if (path === "/contents/vercel.json" && m === "PUT") { assert.equal(body.branch, F.PICKS_BRANCH); quiet = Buffer.from(body.content, "base64").toString(); return reply(201, {}); }
     return reply(404, { message: `stand-in has no ${m} ${path}` });
   };
+  let quiet = null;
   const sync = new S.FeedSync({ lanesFile, modelHome: join(dir, "nohome"), token: async () => "t0ken", fetch: gh, api: "https://gh.test", repo: "o/r" });
 
   const st = await sync.tick(now);
@@ -111,6 +114,9 @@ try {
   const tree = trees.get(commits.get(refs.get(F.SNAPSHOT_BRANCH)).tree);
   const index = JSON.parse(blobs.get(tree.find((e) => e.path === "feed.json").sha).toString());
   assert.equal(index.at, now);
+  /* 🧰 HELPERHOME: no copy of the Feed may cost a Vercel deploy (they used up the day's, 11 Dec). */
+  const noDeploy = (b) => assert.equal(JSON.parse(b).git.deploymentEnabled, false);
+  noDeploy(blobs.get(tree.find((e) => e.path === "vercel.json").sha).toString());
   assert.equal(index.items[0].id, "r-spider-legs");
   const pic = index.items[0].options[0].picture;
   assert.match(pic, /^pictures\//, "the picture travels with the snapshot");
@@ -134,6 +140,7 @@ try {
   const lanes = JSON.parse(readFileSync(lanesFile, "utf8"));
   assert.match(lanes.decisions.find((d) => d.id === "r-spider-legs").answer, /Answered in the Feed: b \(Thick\)/, "the round's question reads answered everywhere");
   assert.equal(sync.status.applied, 1);
+  noDeploy(quiet ?? "{}");
   console.log("2. snapshot and picks: ok");
 } finally { rmSync(dir, { recursive: true, force: true }); }
 

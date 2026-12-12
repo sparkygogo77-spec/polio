@@ -1,0 +1,19 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T00:30:00Z",
+  "added": [
+    {
+      "words": "Update Polio Helper really updates: the press used to start nothing. If it can't finish, it says why in plain words and starts your Helper again",
+      "where": "[data-helper-update]",
+      "open": [],
+      "in": "Builder → Home"
+    },
+    {
+      "words": "When something is merged but not on the site after 20 minutes, Home says how many changes wait, since when, and what Vercel says",
+      "where": "[data-live-lag]",
+      "open": [],
+      "in": "Builder → Home, beside the Polio Helper strip"
+    }
+  ],
+  "removed": []
+}
