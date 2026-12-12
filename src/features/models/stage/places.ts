@@ -4,6 +4,7 @@
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
 import { deadZone, keepInBox, type V3 } from "@/features/hub/simRules";
+import { blockProps } from "@/features/creatures/blockprops";
 import { preyFieldOf } from "@/features/creatures/prey";
 import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
@@ -83,6 +84,8 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
   /* 🎬 SIMSTUDIO part 2: the box it lives in (the scene's), how far its centre sits above its lowest point, the camera's still spot. */
   /* J, 1 Dec ~19:45 (camera inside the mammoth, "a mess of inner box faces … just the shell?"): a creature is drawn as a shell, front faces only. */
   if (!item) root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const mat of (Array.isArray(m.material) ? m.material : [m.material])) if (mat && mat.side !== THREE.FrontSide) { mat.side = THREE.FrontSide; mat.needsUpdate = true; } });
+  /* 🐺 PACKHUNT: no round boulder, no sculpted wolf among its props. */
+  blockProps(root);
   const restAt = body.getWorldPosition(new THREE.Vector3());
   const own = new THREE.Box3().setFromObject(root);
   const span = own.getSize(new THREE.Vector3());

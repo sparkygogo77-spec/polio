@@ -1,0 +1,66 @@
+// 🐺 PACKHUNT: the wolf pack on a mammoth in a real sandbox, filmed frame by frame on a held clock (a take per style).
+//   node --import ../shared/pw-args.mjs tests/packhunt-live.mjs http://localhost:3690
+//   SHOTS=<dir> saves the frames; TAKES=again,once,behind,rush,boulder (its own clip, for the rock); SECONDS_EACH=20; LIB=<the creatures folder's parent>
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chromium } from "playwright-core";
+import { checker } from "./header-lib.mjs";
+import { readBoard, seedBoard } from "./lib/board.mjs";
+
+const BASE = (process.argv[2] ?? "http://localhost:3690").replace(/\/$/, "");
+const LIB = process.env.LIB ?? "C:/Users/Josh/Documents/LanternLive/";
+const SHOTS = process.env.SHOTS ?? "", TAKES = (process.env.TAKES ?? "again,once").split(","), SECS = Number(process.env.SECONDS_EACH ?? 20);
+const { check, done } = checker();
+const browser = await chromium.launch();
+const watchdog = setTimeout(() => { console.log("watchdog"); void browser.close(); process.exit(1); }, 2_700_000);
+const errors = [];
+/* Its turn at the browser has come: whoever runs it starts the server now (READY), and this waits for it. */
+if (process.env.READY) writeFileSync(process.env.READY, "1");
+for (let i = 0; i < 150; i++) { try { if ((await fetch(`${BASE}/api/version`)).ok) break; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 2000)); }
+for (const style of TAKES) {
+  const page = await browser.newPage({ viewport: { width: 720, height: 460 } });
+  page.setDefaultTimeout(300_000);
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("http://127.0.0.1:47821/**", async (route) => {
+    const path = new URL(route.request().url()).searchParams.get("path");
+    try { await route.fulfill({ status: 200, headers: { "content-type": "model/gltf-binary", "access-control-allow-origin": "*" }, body: readFileSync(LIB + path) }); } catch { await route.abort(); }
+  });
+  await page.goto(`${BASE}/api/version`, { waitUntil: "load" });
+  await seedBoard(page, readBoard("pst"));
+  await page.evaluate(() => { for (const k of ["polio.sandbox.sizes.v1", "polio.sandbox.v1"]) localStorage.removeItem(k); });
+  await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !!window.__floatModels?.view);
+  await page.evaluate(() => window.__home?.leave?.());
+  await page.waitForTimeout(1500);
+  const F = (fn, ...a) => page.evaluate(([f, a]) => window.__floatModels[f](...a), [fn, a]);
+  const take = { name: "mammoth_r2_t1", url: "http://127.0.0.1:47821/projects/model?project=lanterns&path=" + encodeURIComponent("creatures/mammoth/mammoth_r2_t1.glb"), ext: "glb" };
+  const id = await F("sandbox", [take]);
+  await page.waitForFunction((i) => window.__floatModels.sandboxState(i)?.mainAt, id, { polling: 1000 });
+  await page.waitForTimeout(3000);
+  await page.clock.install(); await page.clock.pauseAt(Date.now() + 60_000);
+  const rock = style === "boulder";
+  if (rock) await F("playOnly", id, "mammoth_swat_boulder");
+  const sent = rock || await F("pack", id, "main", style);
+  const dir = SHOTS && `${SHOTS}/${style}`; if (dir) mkdirSync(dir, { recursive: true });
+  const box = await page.evaluate(() => { const c = [...document.querySelectorAll("canvas")].map((x) => x.getBoundingClientRect()).sort((a, b) => b.width * b.height - a.width * a.height)[0], x = Math.max(0, c.x), y = Math.max(0, c.y); return { x, y, width: Math.min(innerWidth, c.right) - x, height: Math.min(innerHeight, c.bottom) - y }; });
+  let last = null, at = null; const seen = new Set();
+  for (let i = 0; i < (rock ? 7 : SECS) * 12; i++) {
+    const m = (await F("fightState", id)).fighters[0], p = m.at;
+    at = at ? at.map((v, k) => v + (p[k] - v) * 0.15) : p;
+    const R = Math.max(14, m.r * 4.2);
+    await F("lookFrom", id, [at[0] + R * 0.8, at[1] + R * 0.5, at[2] + R * 0.75], [at[0], at[1] + m.r * 0.5, at[2]]);
+    await page.clock.runFor(84);
+    if (dir) await page.screenshot({ path: `${dir}/${String(i).padStart(4, "0")}.jpg`, type: "jpeg", quality: 88, clip: box });
+    last = (await F("mobs", id)).packs[0] ?? last;
+    for (const w of last?.wolves ?? []) seen.add(w.phase);
+  }
+  if (rock) { await page.close(); continue; }
+  const what = (last?.notes ?? []).map((n) => n.what), me = (await F("fightState", id)).fighters[0];
+  console.log(style, "sent", sent, "r", me.r, "hp", me.hp, "phases", [...seen].join(" "));
+  console.log((last?.notes ?? []).map((n) => `${n.t}:${n.id.split(":").pop()}:${n.what}`).join(" "));
+  check(`${style}: the pack came, struck and was answered`, sent && what.includes("strike") && (what.includes("bite") || what.includes("thrown")), what.join(" "));
+  if (dir) writeFileSync(`${dir}/notes.json`, JSON.stringify(last, null, 1));
+  await page.close();
+}
+check("no page error", !errors.length, errors.slice(0, 3).join(" | "));
+clearTimeout(watchdog); await browser.close();
+done();
