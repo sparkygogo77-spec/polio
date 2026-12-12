@@ -51,7 +51,8 @@ async function film(style) {
   await page.clock.install(); await page.clock.pauseAt(Date.now() + 60_000);
   const rock = style === "boulder";
   if (rock) await F("playOnly", id, "mammoth_swat_boulder");
-  const sent = rock || await F("pack", id, "main", style);
+  /* Or the sandbox has sent its own by now (ten seconds after the mammoth is there). */
+  const sent = rock || await F("pack", id, "main", style) || (await F("mobs", id)).packs.length > 0;
   const dir = SHOTS && `${SHOTS}/${style}`; if (dir) mkdirSync(dir, { recursive: true });
   const box = await page.evaluate(() => { const c = [...document.querySelectorAll("canvas")].map((x) => x.getBoundingClientRect()).sort((a, b) => b.width * b.height - a.width * a.height)[0], x = Math.max(0, c.x), y = Math.max(0, c.y); return { x, y, width: Math.min(innerWidth, c.right) - x, height: Math.min(innerHeight, c.bottom) - y }; });
   let last = null, at = null; const seen = new Set();
@@ -71,6 +72,7 @@ async function film(style) {
   console.log(style, "sent", sent, "r", me.r, "hp", me.hp, "phases", [...seen].join(" "));
   console.log((last?.notes ?? []).map((n) => `${n.t}:${n.id.split(":").pop()}:${n.what}`).join(" "));
   check(`${style}: the pack came, struck and was answered`, sent && what.includes("strike") && (what.includes("bite") || what.includes("thrown")), what.join(" "));
+  check(`${style}: the mammoth the sandbox opened on throws one`, what.includes("thrown"), what.join(" "));
   if (dir) writeFileSync(`${dir}/notes.json`, JSON.stringify(last, null, 1));
   await page.close();
 }

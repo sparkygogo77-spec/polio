@@ -130,6 +130,7 @@ export function stepMainTask(this: ModelStage, dt: number) {
   const T = this.mainTask, L = this.life, w = this.world;
   if (!T || !L || !w) return;
   T.left -= dt;
+  if (T.swing) T.swing = Math.max(0, T.swing - dt);
   const at = T.foe.at();
   if (!at || T.left <= 0 || this.status.dead || (T.kind !== "flee" && T.foe.dead())) { this.mainTask = null; this.mainWhy = at && T.foe.dead() ? `killed ${T.foe.id}` : ""; return; }
   const dx = at.x - w.base.x, dz = at.z - w.base.z, far = Math.hypot(dx, dz);
@@ -138,7 +139,8 @@ export function stepMainTask(this: ModelStage, dt: number) {
   if (meF) this.shaped("main", meF);
   const reach = meF && themF ? reachNow(meF) : CONTACT, close = meF && themF ? closeGap(meF, themF) : far - this.mainR * this.sized - T.foe.radius();
   if (T.kind === "flee") { const k = 12 / Math.max(0.1, far); this.walkTo("main", w.base.x - dx * k, w.base.z - dz * k); this.mainWhy = `fleeing ${T.foe.id}`; return; }
-  if (close > reach) { if (L.state !== "move" || !L.target || Math.hypot(L.target[0] - at.x, L.target[1] - at.z) > 1) this.walkTo("main", at.x, at.z); this.mainWhy = `${T.kind === "fight" ? "going for" : "chasing"} ${T.foe.id}`; return; }
+  /* 🐺 PACKHUNT: it winds up at a wolf running in, not once it is bitten (the swing then sweeps all in front of it). */
+  if (close > reach + (T.foe.id.startsWith("prey:wolf:") ? 3 : 0)) { if (L.state !== "move" || !L.target || Math.hypot(L.target[0] - at.x, L.target[1] - at.z) > 1) this.walkTo("main", at.x, at.z); this.mainWhy = `${T.kind === "fight" ? "going for" : "chasing"} ${T.foe.id}`; return; }
   if (T.kind !== "fight") return;
   if (L.state === "move") this.lifeRest(30);
   L.heading += Math.max(-0.2, Math.min(0.2, turnTo(L.heading, Math.atan2(dx, dz))));
@@ -147,7 +149,7 @@ export function stepMainTask(this: ModelStage, dt: number) {
   if (T.strike <= 0 && !T.winding) { T.winding = true; T.strike = wind; const s = clipFor("strike", (w.clips ?? []).map((c) => c.name)); if (s) this.layerClip(s); this.mainWhy = `winding up at ${T.foe.id}`; return; }
   T.strike -= dt;
   if (T.strike <= 0 && T.winding) {
-    T.winding = false; T.strike = 0.4 + wind * 0.6;
+    T.winding = false; T.strike = 0.4 + wind * 0.6; T.swing = 0.45;
     const them = T.foe.fighter?.(), tm = them?.mass ?? massOf(T.foe.radius()), n = Math.max(1e-6, far);
     /* 👁 SENSES: the blow lands only if its striking part touches the foe's body now (it may have moved away). */
     const me = this.mainFighter(); if (me) { this.shaped("main", me); me.heading = Math.atan2(dx, dz); }
