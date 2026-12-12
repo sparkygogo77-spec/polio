@@ -40,7 +40,7 @@ import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMar
 import { NotePrompt } from "@/features/markup/NotePrompt";
 import { NoteStack, useStackBase, type TypedLine } from "../coordpanel/NoteStack";
 import { fitLine } from "../coordpanel/noteOpen";
-import { groundOf, useNoteBox } from "../coordpanel/noteBox";
+import { edgeOn, groundOf, loadNoteBox, useNoteBox } from "../coordpanel/noteBox";
 import { usePartLook } from "./partLook";
 import { ModelKey, defaultRunsLine } from "../coordpanel/ModelKey";
 import { NanoBox } from "../coordpanel/NanoBox";
@@ -266,6 +266,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   }, [bare, lineH, scrollLine]);
   const over = bare ? fit.shown - fit.slot : 0;
   const lineGround = useNoteBox((s) => s.box);
+  React.useEffect(() => loadNoteBox(), []);
   const lineLook = usePartLook("line");
   const lineFace: React.CSSProperties = bare ? Object.fromEntries(Object.entries({ fontFamily: lineLook.fontFamily, fontWeight: lineLook.fontWeight, fontSize: lineLook.fontSize, letterSpacing: lineLook.letterSpacing, lineHeight: lineLook.lineHeight }).filter(([, v]) => v !== undefined)) : {};
   React.useLayoutEffect(() => { growLine(); }, [fit, growLine]);
@@ -813,7 +814,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {over ? <span aria-hidden data-void-over="" style={{ position: "absolute", left: 0, right: 0, top: 0, height: over, borderRadius: "5px 5px 0 0", background: groundOf(lineGround) }} /> : null}
           {inlineBig ? <BigPicture src={inlineBig.src} n={inlineBig.n} edge={colour.inner} /> : null}
           <div ref={tint} aria-hidden data-void-line-colours={lineColoured.length}
-            style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", paddingRight: (bare ? 6 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, ...lineFace, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff" }}>
+            style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", paddingRight: (bare ? 6 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, ...lineFace, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff", textShadow: over && edgeOn(lineGround) ? "0 0 3px #000, 0 0 6px #000, 0 1px 1px #000" : undefined }}>
             {lineColoured.map((l, i) => bare
               ? <div key={i} data-void-row={i} data-void-typed-line={l.n || undefined} data-void-row-off={i !== caretLine && lineColoured.length > 1 ? "" : undefined} style={{ color: lineLook.color ?? l.colour, visibility: i !== caretLine && lineColoured.length > 1 ? "hidden" : undefined }}><InlineParts line={l.text} pics={drop} tone={colour.outer} />{"\u200b"}</div>
               : <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} tone={colour.outer} />{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{bare ? null : "\u200b"}
