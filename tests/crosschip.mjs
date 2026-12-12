@@ -10,7 +10,7 @@
  *   4  left click: the picture opens over the workspace; a part in it is dragged; Done keeps it in the chip, the move in words
  *   5  Send carries each chip's picture and its words
  *   6  right click takes a chip out
- *   7  Ctrl+V with the caret in the line, and in another box, opens the editor; Done gives the picture back
+ *   7  a picture pasted in the line is a chip there and opens nothing (📋 PASTECHIP); left click on it opens it
  *   8  Mark up leaves the key grid alone; an area's parts open to be moved
  *   9  a dropped document: hover shows it whole, a press keeps it open to edit
  *
@@ -161,11 +161,8 @@ try {
   /* ---- 7 */
   await page.locator(LINE).fill("");
   await pasteInto(LINE);
-  await page.locator("[data-pastepic]").waitFor({ timeout: 8000 }).catch(() => {});
-  check("7. Ctrl+V with the caret in the line opens the editor", await page.locator("[data-pastepic]").count() === 1 && !/\[pic/.test(await line()));
-  await page.locator("[data-pastepic-done]").click();
   await wait((s) => /\[pic \d+\]/.test(document.querySelector(s).value), LINE);
-  check("7. Done puts the picture in the line at the caret", /^\[pic \d+\]$/.test((await line()).trim()) && await page.locator("[data-pastepic]").count() === 0, await line());
+  check("7. a picture pasted in the line is a chip there, and no editor opens", /^\[pic \d+\]$/.test((await line()).trim()) && await page.locator("[data-pastepic]").count() === 0, await line());
   await page.keyboard.type(" and on");
   check("7. and typing goes on in the line after it", /^\[pic \d+\] and on$/.test((await line()).trim()), await line());
   at = await chipBox(/\[pic \d+\]/.exec(await line())[0]);
@@ -173,14 +170,6 @@ try {
   await page.locator("[data-pastepic]").waitFor({ timeout: 8000 }).catch(() => {});
   check("7. left click on that picture opens it again", await page.locator("[data-pastepic]").count() === 1 && !/\[pic/.test(await line()), await line());
   await page.locator("[data-pastepic-remove]").click();
-  await page.evaluate(() => { const t = document.createElement("textarea"); t.id = "other-box"; t.style.cssText = "position:fixed;right:10px;bottom:10px;z-index:10"; t.addEventListener("paste", (e) => { if (e.clipboardData.files.length) { e.preventDefault(); t.value = `got ${e.clipboardData.files[0].name}`; } }); document.body.append(t); });
-  await pasteInto("#other-box");
-  await page.locator("[data-pastepic]").waitFor({ timeout: 8000 }).catch(() => {});
-  const early = await page.locator("#other-box").inputValue();
-  await page.locator("[data-pastepic-done]").click();
-  await wait(() => document.querySelector("#other-box").value !== "");
-  check("7. pasted in another box: the editor first, then Done gives it to that box", early === "" && await page.locator("#other-box").inputValue() === "got pasted-picture.png" && !/\[pic/.test(await line()));
-  await page.evaluate(() => document.querySelector("#other-box").remove());
 
   /* ---- 8 */
   const keys = () => page.evaluate(() => [...document.querySelectorAll("[data-agents-left] [data-void-type] button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => { const r = b.getBoundingClientRect(); return `${b.getAttribute("aria-label")?.replace(/^(Leave Mark up|Mark up the Builder)$/, "Mark up")}@${Math.round(r.x)},${Math.round(r.y)}`; }).join("|"));

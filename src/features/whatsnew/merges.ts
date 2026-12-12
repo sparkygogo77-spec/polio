@@ -11,6 +11,7 @@
  * reads the same JSON.
  */
 import data from "@/data/whats-new.json";
+import { saveSmall } from "@/core/keepSmall";
 import { gather, seenAfter, unseenOf } from "./gather";
 
 /**
@@ -79,8 +80,8 @@ export function readSeen(): number | null {
 export function writeSeen(run: MergeEntry[]) {
   try {
     const next = seenAfter(run, readSeen(), readSeenIds());
-    if (next.number != null) localStorage.setItem(SEEN_KEY, String(next.number));
-    localStorage.setItem(SEEN_IDS_KEY, JSON.stringify(next.ids));
+    if (next.number != null) saveSmall(SEEN_KEY, String(next.number));
+    saveSmall(SEEN_IDS_KEY, JSON.stringify(next.ids));
   } catch { /* kept for this visit only */ }
 }
 

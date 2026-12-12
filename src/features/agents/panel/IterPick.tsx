@@ -15,12 +15,18 @@
  * grid's Iterations key. Each press goes icon → 3 → 6 → 9 → icon, no menu; the count is the chip in the box J typed in
  * last (the coordinator's line through the store, as before), so it goes with that prompt and leaves with it. Six looks
  * for J's round (`polio.iterlook`).
+ *
+ * 🪭 KEYFAN (J, 11 Dec 23:52: "make iterations open a gemini icon and 2 keys of fable and opus and clicking opus extends
+ * keys of low med high, same for fable"): a press also slides out who makes them (`keyfan/KeyFan`). On the square the
+ * first press is 3 takes with the choices out; while they are out, each press goes on to 6, 9, off. Shut, a press on a
+ * count only opens them, so changing who makes the takes never changes how many.
  */
 import * as React from "react";
 import { useIterations, type Iterations } from "@/features/markup/store";
 import { ITER_STEPS, iterCost } from "../askRow";
 import { setIterations, tokensIn } from "./inlineTokens";
 import { changeBox, isCoordinatorBox, lastPromptBox, watchPromptFocus } from "./mention/focus";
+import { KeyFan } from "../keyfan/KeyFan";
 import { CELL_COLOUR, ITER_LOOK_KEY, isIterLook, nextIter, type IterLook } from "./cpanelBits";
 
 /** The Iterations count in a box's words (0 when it has no chip). */
@@ -34,9 +40,10 @@ export function IterPick({ tone, ink, edge, glyph = false, buttonStyle, children
   React.useEffect(() => { watchPromptFocus(); }, []);
   const iter = (other ? countIn(other) : stored) as Iterations;
   const box = React.useRef<HTMLSpanElement>(null);
+  const key = React.useRef<HTMLButtonElement>(null), menu = React.useRef<HTMLSpanElement>(null);
   React.useEffect(() => {
     if (!open) return;
-    const off = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const off = (e: PointerEvent) => { const t = e.target as Element; if (!box.current?.contains(t) && !t.closest?.("[data-keyfan]")) setOpen(false); };
     window.addEventListener("pointerdown", off);
     return () => window.removeEventListener("pointerdown", off);
   }, [open]);
@@ -51,7 +58,7 @@ export function IterPick({ tone, ink, edge, glyph = false, buttonStyle, children
   };
   return (
     <span ref={box} data-void-iter-pick={open ? "open" : "shut"} style={{ position: "relative", display: "inline-flex", ...(glyph ? { alignSelf: "flex-end" } : {}) }}>
-      <button type="button" data-void-iter={iter} aria-pressed={iter > 0} aria-expanded={open}
+      <button ref={key} type="button" data-void-iter={iter} aria-pressed={iter > 0} aria-expanded={open}
         title={iter ? `Iterations: ${iter} takes, ${iterCost(iter)} estimated. Press to change.` : "Iterations: off. Press to pick 3, 6 or 9 takes, from close to bold"}
         onClick={toggle} data-void-iter-to={other ? "typed-box" : "coordinator"}
         data-void-iter-glyph-key={glyph ? "" : undefined}
@@ -59,7 +66,7 @@ export function IterPick({ tone, ink, edge, glyph = false, buttonStyle, children
         {children ?? <>Iterations{iter ? ` · ${iter} · ${iterCost(iter)}` : ""}</>}
       </button>
       {open ? (
-        <span role="menu" data-void-iter-menu="" style={{ position: "absolute", bottom: "calc(100% + 4px)", ...(glyph ? { right: 0 } : { left: 0 }), zIndex: 30, display: "flex", gap: 4, padding: 4, borderRadius: 8, background: "rgba(8,6,16,.97)", border: `1px solid ${tone}`, whiteSpace: "nowrap" }}>
+        <span ref={menu} role="menu" data-void-iter-menu="" style={{ position: "absolute", bottom: "calc(100% + 4px)", ...(glyph ? { right: 0 } : { left: 0 }), zIndex: 30, display: "flex", gap: 4, padding: 4, borderRadius: 8, background: "rgba(8,6,16,.97)", border: `1px solid ${tone}`, whiteSpace: "nowrap" }}>
           {ITER_STEPS.filter((n) => n > 0).map((n) => (
             <button key={n} type="button" role="menuitemradio" aria-checked={iter === n} data-void-iter-step={n} title={`${n} takes from close to bold: ${iterCost(n)} estimated (≈40k a take)`} onClick={() => pick(n)}
               style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", minWidth: 58, padding: "3px 8px", borderRadius: 6, fontSize: 13, fontWeight: 900, lineHeight: 1.15, color: iter === n ? "#04121c" : "#fff", background: iter === n ? tone : "rgba(255,255,255,.08)", border: `1px solid ${iter === n ? tone : "rgba(255,255,255,.22)"}`, cursor: "pointer" }}>
@@ -70,6 +77,7 @@ export function IterPick({ tone, ink, edge, glyph = false, buttonStyle, children
             style={{ padding: "3px 8px", borderRadius: 6, fontSize: 11.5, fontWeight: 800, color: "#fff", background: "transparent", border: "1px solid rgba(255,255,255,.22)", cursor: "pointer" }}>Off</button>
         </span>
       ) : null}
+      {open ? <KeyFan kind="iterations" anchor={key} avoid={menu} onShut={() => setOpen(false)} /> : null}
     </span>
   );
 }
@@ -110,6 +118,8 @@ export function IterSquare({ size }: { size: number }) {
   const stored = useIterations((s) => s.n);
   const [look, setLook] = React.useState<IterLook>("i1");
   const [shown, setShown] = React.useState<number>(0);
+  const [out, setOut] = React.useState(false);
+  const key = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
     watchPromptFocus(); setLook(readIterLook());
     const read = () => { const box = lastPromptBox(); setShown(box && !isCoordinatorBox(box) ? countIn(box) : useIterations.getState().n); };
@@ -120,6 +130,9 @@ export function IterSquare({ size }: { size: number }) {
   }, []);
   React.useEffect(() => { const box = lastPromptBox(); if (!box || isCoordinatorBox(box)) setShown(stored); }, [stored]);
   const press = () => {
+    /* 🪭 KEYFAN: shut with a count on, a press only slides the choices out. */
+    if (!out && shown) { setOut(true); return; }
+    setOut(nextIter(shown) > 0);
     const box = lastPromptBox();
     if (box && !isCoordinatorBox(box) && box.isConnected) {
       const n = nextIter(countIn(box)) as Iterations;
@@ -131,9 +144,10 @@ export function IterSquare({ size }: { size: number }) {
     useIterations.setState((s) => ({ n, at: s.at + 1 }));
     setShown(n);
   };
-  const said = shown ? `Iterations: ${shown} takes (${iterCost(shown as Iterations)} estimated) on the prompt you typed in last. Press for ${nextIter(shown) || "off"}.` : "Iterations: press for 3 takes on the prompt you typed in last; press again for 6, 9, then off";
+  const said = shown ? `Iterations: ${shown} takes (${iterCost(shown as Iterations)} estimated) on the prompt you typed in last. ${out ? `Press for ${nextIter(shown) || "off"}, or pick who makes them.` : "Press to pick who makes them."}` : "Iterations: press for 3 takes on the prompt you typed in last and pick who makes them; press again for 6, 9, then off";
   return (
-    <button type="button" data-void-iter={shown} data-iter-square={look} aria-pressed={shown > 0} aria-label={said} title={said}
+    <>
+    <button ref={key} type="button" data-void-iter={shown} data-iter-square={look} aria-pressed={shown > 0} aria-expanded={out} aria-label={said} title={said}
       onPointerDown={(e) => e.preventDefault()} onClick={press} style={iterSquareStyle(look, size, shown)}>
       {shown ? (
         look === "i6"
@@ -141,5 +155,7 @@ export function IterSquare({ size }: { size: number }) {
           : <span data-iter-n={shown} style={{ fontSize: Math.round(size * 0.68) }}>{shown}</span>
       ) : <IterGlyphMark size={size - 3} />}
     </button>
+    {out ? <KeyFan kind="iterations" anchor={key} onShut={() => setOut(false)} /> : null}
+    </>
   );
 }

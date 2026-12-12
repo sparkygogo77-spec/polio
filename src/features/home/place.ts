@@ -14,9 +14,10 @@
  */
 import { useHome, openHome } from "./store";
 import { useFloatModels } from "@/features/models/float/store";
-import { useWorkspacePages } from "@/core/shell/workspacePages";
+import { showPages, useWorkspacePages } from "@/core/shell/workspacePages";
 import { useWorkspace } from "@/features/agents/workspace";
 import { useStudio } from "@/features/studio/board/store";
+import { somethingLast, startBoardShows } from "./boardShows";
 
 export type Place = "home" | "board" | "model";
 const PLACE_KEY = "polio.home.place";
@@ -41,8 +42,20 @@ export function boardEmpty(): boolean {
   return !s.nodes.some((n) => n.pageId === id) && !s.shapes.some((x) => x.pageId === id) && !s.spaces.some((x) => x.pageId === id);
 }
 
-/** Something to go back to from Home: a model in view, or a board with something on it. */
-export const somethingUnder = () => useFloatModels.getState().columns.length > 0 || !boardEmpty();
+/** Something to go back to from Home: a model in view, a board with something on it, or what he last used (📑 PROPERPAGES 2). */
+export const somethingUnder = () => useFloatModels.getState().columns.length > 0 || !boardEmpty() || somethingLast();
+
+/**
+ * 🧯 AUDITFIX: an address that asks for one page gets that page, not Home. /studio and /studio/design are the board's old
+ * names; /models with no model in it is written down by `ModelsRedirect` before it opens the Builder.
+ */
+export type Asked = "board" | "models";
+const ASKED_KEY = "polio.home.asked";
+export function askFor(what: Asked) { try { sessionStorage.setItem(ASKED_KEY, what); } catch { /* Home, as before */ } }
+function takeAsked(): Asked | null {
+  if (/^\/studio(\/design)?\/?$/.test(window.location.pathname)) return "board";
+  try { const v = sessionStorage.getItem(ASKED_KEY); sessionStorage.removeItem(ASKED_KEY); return v === "board" || v === "models" ? v : null; } catch { return null; }
+}
 
 /** Was this document loaded straight onto the Builder (a reload, the Reload banner, a typed address)? */
 function loadedOnBuilder(): boolean {
@@ -54,9 +67,9 @@ function loadedOnBuilder(): boolean {
 }
 
 let started = false;
-/** Once per document, from the Builder's first mount: land, then keep track. */
-export function startPlace() {
-  if (started || typeof window === "undefined") return;
+/** Once per document, from the Builder's first mount: land, then keep track. Says what the address asked for. */
+export function startPlace(): Asked | null {
+  if (started || typeof window === "undefined") return null;
   started = true;
   /* No place kept yet: HOMEPAGE's "Home was up" flag says Home; otherwise the board, if it has something on it. */
   let was = readPlace();
@@ -66,10 +79,17 @@ export function startPlace() {
   /* 🏠 HOMEHUB (J, 10 Dec: "i dont like this being the default page lets make it the home"): every load of the
      Builder lands on Home, whatever was up before (a site's slides, a model); what he left stays open under it, one
      press away in "Open now". Only a press that came here on purpose from another page (Builds) goes to the board. */
-  if (!onBoardAddress || loadedOnBuilder()) openHome();
-  else writePlace("board");
+  const asked = takeAsked();
+  const pages = useWorkspacePages.getState();
+  const toHome = asked !== "board" && (!onBoardAddress || loadedOnBuilder());
+  /* A page open in the workspace: Home waits under it (closing the page shows it), except on /home itself. */
+  if (toHome) openHome(onBoardAddress && pages.shown && pages.tabs.length > 0);
+  else { if (asked === "board" && pages.shown) showPages(false); writePlace("board"); }
   settle();
   track();
+  /* /studio with nothing on the board goes where an empty board goes (📑 PROPERPAGES 2): never the bare Screens page. */
+  startBoardShows(!toHome && asked !== "board");
+  return asked;
 }
 
 /** The board is drawn from the first time it is really shown, and kept from then on (instant swaps, HOMEPAGE). */
@@ -101,7 +121,8 @@ function track() {
   useWorkspacePages.subscribe((s, prev) => {
     const was = prev.shown && prev.tabs.length > 0;
     const now = s.shown && s.tabs.length > 0;
-    if (!was || now || useHome.getState().open || useFloatModels.getState().columns.length) return;
+    if (was && !now && useHome.getState().open) { openHome(); return; }
+    if (!was || now || useFloatModels.getState().columns.length) return;
     if (heldByOther("page")) return;
     /* The last page closed (or the pages were put away) over the board: an empty or unchosen board falls back to Home. */
     if (kept.base !== "board" || boardEmpty()) openHome();

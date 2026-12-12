@@ -126,25 +126,29 @@ async function partTwo(BASE) {
     if (process.env.SHOT) await room.screenshot({ path: process.env.SHOT });
     check("the counter says \"2 more chats can start\"", words.includes("2 more chats can start"), words);
     check("and \"of 5 working\"", / of 5 working/.test(working), working);
-    check("the slider can be dragged", await room.locator("[data-chat-room-slider]").isEnabled());
+    check("no slider: the counter is the control", (await room.locator("input").count()) === 0 && (await room.locator("[data-chat-room-count]").getAttribute("aria-disabled")) === "false");
     check("no line about the app's 5 at 5", (await room.locator("[data-chat-room-app]").count()) === 0);
     check("no cost line and no strip under the counter (J, 24 Nov)", (await room.locator("[data-chat-room-cost], [data-chat-room-more]").count()) === 0);
 
-    /* Drag to 4: the keyboard walks the range the way a hand does, one step at a time. */
-    await room.locator("[data-chat-room-slider]").focus();
-    for (let i = 0; i < 1; i++) await page.keyboard.press("ArrowLeft");
+    const wide = () => room.evaluate((e) => e.getBoundingClientRect().width), w0 = await wide();
+    await room.locator("[data-chat-room-count]").click(); await page.locator('[data-chat-room-set="4"]').click();
+    check("picking closes the numbers and the counter keeps its width", (await page.locator("[data-chat-room-pick]").count()) === 0 && Math.abs((await wide()) - w0) < 1);
     await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-slots") === "4", null, { timeout: 10_000 }).catch(() => {});
     let f = null;
     for (let i = 0; i < 20 && f?.chatSlots !== 4; i++) { await page.waitForTimeout(250); f = JSON.parse(readFileSync(limitsFile, "utf8")); }
-    check("dragging to 4 saves: the file holds chatSlots 4", f?.chatSlots === 4, JSON.stringify(f));
+    check("pressing 4 saves: the file holds chatSlots 4", f?.chatSlots === 4, JSON.stringify(f));
     check("with the other keys kept", f?.heavySlots === 1 && f?.testLevel === "ball" && f?.by === "J, Builder slider");
     check("the words follow: \"1 more chat can start\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("1 more chat can start"));
     check("still no strip under the counter (J, 24 Nov)", (await room.locator("[data-chat-room-app], [data-chat-room-more]").count()) === 0);
 
     /* No Helper: read-only, with its line. */
     await helper.close(); helper = null;
-    await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-room-can") === "no-helper", null, { timeout: 20_000 }).catch(() => {});
-    check("with no Helper the slider is read-only", !(await room.locator("[data-chat-room-slider]").isEnabled()));
+    /* 🫀 HELPERSTEADY (J, 11 Dec: "helper turning on n off is annoying"): away for 20 s, as an update is, it is still shown as on. */
+    await page.waitForTimeout(20_000);
+    check("20 s without the Helper (an update): the Builder does not say off", (await room.getAttribute("data-chat-room-can")) === "yes");
+    await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-room-can") === "no-helper", null, { timeout: 60_000 }).catch(() => {});
+    await room.locator("[data-chat-room-count]").click();
+    check("with no Helper a press opens nothing", (await page.locator("[data-chat-room-pick]").count()) === 0);
     check("with the line \"Start the Polio Helper to change this\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("Start the Polio Helper to change this"));
     check("it still shows the number it knew", (await room.getAttribute("data-chat-slots")) === "4");
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));

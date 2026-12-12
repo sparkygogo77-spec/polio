@@ -21,7 +21,11 @@ export function sandboxHooks(c: HookCtx) {
     glow: (id: string) => live.get(id)?.stage.glowNow() ?? null,
     /* 🌫 SANDREAL2 (tests/sandreal2-live.mjs): the game's mobs round the creatures (by kind, alive and dead, and the nearest
        few), the light now (1 = full; under 1 while a beam is out) and the haze. */
-    mobs: (id: string) => { const st = live.get(id)?.stage; if (!st) return null; const f = preyFieldOf(st.scene), c = st.controls.target; return { census: f.census(), near: f.list.filter((p) => !p.dead).map((p) => ({ kind: p.kind, d: Math.round(Math.hypot(p.at.x - c.x, p.at.z - c.z)), x: Math.round(p.at.x), z: Math.round(p.at.z), shown: p.mesh.visible })).sort((x, y) => x.d - y.d).slice(0, 8), light: (st.scene.userData as { dimNow?: number }).dimNow ?? 1, eye: Math.round(st.camera.position.distanceTo(c)), fog: st.scene.fog ? { near: Math.round((st.scene.fog as { near?: number }).near ?? 0), far: Math.round((st.scene.fog as { far?: number }).far ?? 0) } : null }; },
+    /* 🐺 PACKHUNT: the camera at a spot, looking at another (a filmed take). */
+    lookFrom: (id: string, p: [number, number, number], t: [number, number, number]) => { const st = live.get(id)?.stage; if (!st) return false; st.camera.position.set(...p); st.controls.target.set(...t); st.camera.lookAt(...t); st.rest(false); return true; },
+    /* 🐺 PACKHUNT (tests/packhunt-live.mjs): a wolf pack sent now after one creature, hunting in this style (`pack.ts` PACK_STYLES). */
+    pack: (id: string, prey: string, style?: string) => { const st = live.get(id)?.stage; if (!st?.gen) return false; const gen = st.gen; return preyFieldOf(st.scene).wolves.send({ id: prey, name: "mammoth", busy: false, foe: () => st.foe(prey), turnOn: () => {} }, { ground: (x, z) => st.groundAt(x, z), water: (x, z) => gen.waterAt(x, z), onMap: (x, z) => gen.onMap(x, z) }, style); },
+    mobs: (id: string) => { const st = live.get(id)?.stage; if (!st) return null; const f = preyFieldOf(st.scene), c = st.controls.target; return { census: f.census(), packs: f.wolves.state(), near: f.list.filter((p) => !p.dead).map((p) => ({ kind: p.kind, d: Math.round(Math.hypot(p.at.x - c.x, p.at.z - c.z)), x: Math.round(p.at.x), z: Math.round(p.at.z), shown: p.mesh.visible })).sort((x, y) => x.d - y.d).slice(0, 8), light: (st.scene.userData as { dimNow?: number }).dimNow ?? 1, eye: Math.round(st.camera.position.distanceTo(c)), fog: st.scene.fog ? { near: Math.round((st.scene.fog as { near?: number }).near ?? 0), far: Math.round((st.scene.fog as { far?: number }).far ?? 0) } : null }; },
     glowShown: (id: string) => live.get(id)?.stage.glowShown() ?? null,
     playOnly: (id: string, name: string) => live.get(id)?.stage.playOnly(name),
     moves: (id: string) => live.get(id)?.stage.clipMoves() ?? {},
@@ -53,6 +57,11 @@ export function sandboxHooks(c: HookCtx) {
     scene: (id: string, member: string, s: Scene, part?: string) => live.get(id)?.stage.doScene(member, s, part) ?? false,
     attack: (id: string, member: string, target: string, kind?: "fight" | "chase" | "flee") => live.get(id)?.stage.attack(member, target, kind) ?? false,
     fish: (id: string) => live.get(id)?.stage.fishState() ?? null,
+    /* 🔨 ANVIL (tests/anvil-live.mjs): the anvil, what lies on it, and where a point of it is on screen. */
+    anvil: (id: string) => live.get(id)?.stage.anvilState() ?? null,
+    anvilSee: (id: string, at: [number, number, number], look: [number, number, number]) => live.get(id)?.stage.setViewAt(at, look),
+    anvilAt: (id: string, up = 0.5) => { const st = live.get(id)?.stage, a = st?.anvil; if (!st || !a) return null; const p = a.group.position.clone(); p.y += up; const s = st.toScreen(p); return [Math.round(s.x), Math.round(s.y)]; },
+    anvilPartAt: (id: string, name: string) => { const st = live.get(id)?.stage, r = st?.anvil?.now?.root.getObjectByName(name); if (!st || !r) return null; r.updateWorldMatrix(true, true); const b = r as import("three").Mesh; b.geometry.computeBoundingBox(); const s = st.toScreen(b.geometry.boundingBox!.getCenter(st.center.clone()).applyMatrix4(b.matrixWorld)); return [Math.round(s.x), Math.round(s.y)]; },
     mainNow: (id: string) => live.get(id)?.stage.mainNow() ?? null,
     sizeCalls: () => sizeCalls(),
     ping: (id: string, member: string, x: number, z: number) => live.get(id)?.stage.ping(member, x, z) ?? 0,

@@ -11,7 +11,9 @@ import { create } from "zustand";
 
 /** Who a note went to (📝 NOTES3, J 11 Dec: "my tags are missing"): the chat's id and its tag as the line showed it. */
 export interface NoteTo { id: string; label: string }
-export interface SentNote { id: string; at: string; text: string; to?: NoteTo }
+/** What a chat made of the note, kept with it (📝 NOTEANSWER), so it stands after the Helper stops following the note. */
+export interface KeptLed { code: string; words: string; state: "live" | "built" | "doc" | "said" | "working"; at?: string; doc?: string; pr?: number }
+export interface SentNote { id: string; at: string; text: string; to?: NoteTo; led?: KeptLed[]; /** J's own tags on it. */ tags?: string[] }
 
 export const SENT_KEY = "polio.sentNotes.v1";
 /** How many sent notes are kept (the oldest go first). */
@@ -138,6 +140,31 @@ export function editSentNote(id: string, text: string) {
   const list = useSentNotes.getState().list.map((n) => (n.id === id ? { ...n, text } : n));
   write(list);
   useSentNotes.setState({ list });
+}
+
+/** 📝 NOTEANSWER: the closing lines of the chats that took a note, kept with it. */
+export function keepLed(id: string, led: readonly KeptLed[]) {
+  loadSentNotes();
+  const done = led.filter((l) => l.state !== "working");
+  const was = useSentNotes.getState().list.find((n) => n.id === id);
+  if (!was || !done.length || JSON.stringify(was.led ?? []) === JSON.stringify(done)) return;
+  const list = useSentNotes.getState().list.map((n) => (n.id === id ? { ...n, led: done } : n));
+  write(list);
+  useSentNotes.setState({ list });
+}
+/** 📝 NOTEANSWER (J, 12 Dec: "put my tags here in the notes part … being able to group things at once"): a note's tags. */
+export function tagNote(id: string, change: (tags: string[]) => string[]) {
+  loadSentNotes();
+  const list = useSentNotes.getState().list.map((n) => { if (n.id !== id) return n; const tags = [...new Set(change(n.tags ?? []))]; const { tags: _was, ...rest } = n; return tags.length ? { ...rest, tags } : rest; });
+  write(list);
+  useSentNotes.setState({ list });
+}
+/** The notes under each of their tags (in `order`, then as met), and those with none. */
+export function groupsOf<T extends { tags?: string[] }>(notes: readonly T[], order: readonly string[] = []): { groups: { tag: string; notes: T[] }[]; loose: T[] } {
+  const by = new Map<string, T[]>();
+  for (const n of notes) for (const t of n.tags ?? []) by.set(t, [...(by.get(t) ?? []), n]);
+  const place = (t: string) => { const i = order.indexOf(t); return i < 0 ? order.length : i; };
+  return { groups: [...by].map(([tag, list]) => ({ tag, notes: list })).sort((a, b) => place(a.tag) - place(b.tag)), loose: notes.filter((n) => !n.tags?.length) };
 }
 
 /** J's × on a sent note. */

@@ -16,6 +16,8 @@
 import * as THREE from "three";
 import { sheetOf } from "./behave";
 import type { Foe, Other } from "./guest";
+import { Wolves, type Quarry } from "./wolves";
+import type { FightEvent } from "./fight";
 
 export type PreyKind = { habitat: "land" | "water"; size: number; speed: number; colour: number; shape: "walker" | "fish" | "shell" | "lump"; hp: number };
 /** Not a mob in the game: set round the hunters that eat them; sizes are against the hunter's own radius. */
@@ -34,6 +36,8 @@ export const MOBS: Record<string, Mob> = {
   chicken: { habitat: "land", w: 0.4, h: 0.7, long: 0.5, hp: 4, walk: 1.25, panic: 1.75, pack: [4, 4], weight: 10 },
   cod: { habitat: "water", w: 0.5, h: 0.3, long: 0.6, hp: 3, walk: 1.0, panic: 2.0, pack: [3, 6], weight: 15 },
   salmon: { habitat: "water", w: 0.7, h: 0.4, long: 0.8, hp: 3, walk: 1.2, panic: 2.4, pack: [1, 5], weight: 5 },
+  /* 🐺 PACKHUNT: never set out by a chunk (weight 0): a pack comes for a mammoth (`wolves.ts`). */
+  wolf: { habitat: "land", w: 0.6, h: 0.85, long: 1.3, hp: 8, walk: 2.4, panic: 6.2, pack: [4, 4], weight: 0 },
   squid: { habitat: "water", w: 0.8, h: 0.8, long: 0.8, hp: 10, walk: 0.8, panic: 1.6, pack: [1, 4], weight: 4 },
 };
 /** The game's numbers: a chunk, the chance a new chunk gets a pack, the passive and water caps, the refill time. */
@@ -44,7 +48,7 @@ export type Hunter = { id: string; name: string; at: THREE.Vector3; radius: numb
 
 /* ---- the mobs' looks: boxes in sixteenths of a block, a pixel skin on each ---- */
 const mats = new Map<string, THREE.Material>();
-function skin(base: string, spot?: string, share = 0, clump = 1): THREE.Material {
+export function skin(base: string, spot?: string, share = 0, clump = 1): THREE.Material {
   const key = `${base}|${spot}|${share}|${clump}`;
   let m = mats.get(key);
   if (m) return m;
@@ -74,7 +78,7 @@ function skin(base: string, spot?: string, share = 0, clump = 1): THREE.Material
   return m;
 }
 const P = 1 / 16;
-function cube(to: THREE.Object3D, m: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) {
+export function cube(to: THREE.Object3D, m: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) {
   const b = new THREE.Mesh(new THREE.BoxGeometry(w * P, h * P, d * P), m);
   b.position.set(x * P, y * P, z * P); b.castShadow = b.receiveShadow = true;
   to.add(b);
@@ -86,6 +90,19 @@ function leg(to: THREE.Object3D, legs: THREE.Object3D[], m: THREE.Material, w: n
   hip.position.set(x * P, h * P, z * P);
   cube(hip, m, w, h, w, 0, -h / 2, 0);
   to.add(hip); legs.push(hip);
+}
+/** 🐺 PACKHUNT: the game's wolf: grey, a thick mane, a pale snout, red eyes (it is angry). Feet at 0, nose to +z. */
+export function wolfBody(g = new THREE.Group(), legs: THREE.Object3D[] = []): THREE.Group {
+  const fur = skin("#a9a39c", "#8d867e", 0.35), mane = skin("#948c84", "#787069", 0.4), pale = skin("#d8cfc2", "#c4b8a8", 0.25), dark = skin("#2a2624"), eye = skin("#c81e1e");
+  cube(g, fur, 6, 6, 9, 0, 11, -4);
+  cube(g, mane, 8, 7, 6, 0, 11.5, 3);
+  cube(g, fur, 6, 6, 4, 0, 13, 8);
+  cube(g, pale, 3, 3, 4, 0, 11.5, 12);
+  cube(g, dark, 1.2, 1, 0.4, 0, 12.6, 14.1);
+  for (const s of [-1, 1]) { cube(g, mane, 2, 2, 1, s * 2, 17, 8); cube(g, eye, 1, 1, 0.2, s * 2, 13.8, 10.1); }
+  cube(g, fur, 2, 2, 8, 0, 12, -12);
+  for (const [x, z] of [[-1.7, 4], [1.7, 4], [-1.7, -7], [1.7, -7]]) leg(g, legs, pale, 2, 8, x!, z!);
+  return g;
 }
 /** The game's models, near enough: feet at 0, nose to +z. */
 function mobBody(kind: string, g: THREE.Group, legs: THREE.Object3D[]) {
@@ -117,6 +134,8 @@ function mobBody(kind: string, g: THREE.Group, legs: THREE.Object3D[]) {
     cube(g, wattle, 2, 2, 1, 0, 10.5, 6);
     for (const s of [-1, 1]) cube(g, white, 1, 4, 6, s * 3.5, 8.5, -1);
     for (const x of [-1.5, 1.5]) leg(g, legs, beak, 1.5, 5, x, 0);
+  } else if (kind === "wolf") {
+    wolfBody(g, legs);
   } else if (kind === "cod") {
     const body = skin("#b49b6c", "#8c7a52", 0.35), belly = skin("#ddd0b0"), fin = skin("#8c7a52");
     cube(g, body, 2, 4, 7, 0, 0, 0);
@@ -192,6 +211,7 @@ export class PreyAnimal {
    * hunter's small food runs from a hunter near it. Dead: topples onto its side (land), or sinks to the bed (water).
    */
   step(dt: number, w: World, hunters: readonly Hunter[], r: () => number) {
+    if (this.kind === "wolf" && !this.dead) return;
     const p = this.mesh.position, g = w.ground(p.x, p.z) ?? p.y, top = w.water(p.x, p.z);
     if (this.dead) {
       this.deadFor += dt;
@@ -258,6 +278,22 @@ export class PreyAnimal {
       l.rotation.x += (want - l.rotation.x) * Math.min(1, dt * 12);
     });
   }
+  /** 🐺 PACKHUNT: a wolf is moved by its pack: set where it is, its legs at its pace, rolled over its own middle when thrown. */
+  drive(dt: number, o: { x: number; y: number; z: number; heading: number; speed: number; tumble: number; leaping: boolean }) {
+    this.heading = o.heading;
+    const s = Math.sin(o.tumble), c = Math.cos(o.tumble), mid = 0.65, up = mid - 0.4 * Math.abs(s);
+    this.mesh.rotation.set(0, o.heading, o.tumble);
+    this.mesh.position.set(o.x + s * Math.cos(o.heading) * mid, o.y + up - c * mid, o.z - s * Math.sin(o.heading) * mid);
+    this.stride += dt * (2 + o.speed * 3.2);
+    const gallop = o.speed > 3.5, swing = o.speed > 0.15 ? Math.sin(this.stride) * Math.min(0.9, 0.35 + o.speed * 0.1) : 0;
+    this.legs.forEach((l, i) => {
+      /* A walk crosses its legs; a gallop and a leap throw the front pair out and the back pair behind. */
+      const front = i < 2, want = o.leaping ? (front ? -1 : 1) : gallop ? (front ? swing : -swing) : i % 2 === (i >> 1) % 2 ? swing : -swing;
+      l.rotation.x += (want - l.rotation.x) * Math.min(1, dt * 16);
+    });
+  }
+  /** 🐺 PACKHUNT: a wolf its pack lost: from here it is a carcass like any other (already on its side when it was thrown). */
+  fall(lying: boolean) { this.hp = 0; this.dead = true; this.goal = null; this.spin = 0.4; this.tip = lying ? 1 : 0; }
   dispose() {
     this.mesh.removeFromParent();
     this.mesh.traverse((o) => { const mm = o as THREE.Mesh; if (mm.isMesh) { mm.geometry.dispose(); const mat = mm.material as THREE.Material; if (!mat.userData.shared) mat.dispose(); } });
@@ -279,6 +315,13 @@ export class PreyField {
   /** How many of each small food a hunter keeps round it. */
   static PER = 3;
   constructor() { this.group.name = "sim_prey"; }
+  /** 🐺 PACKHUNT: the wolf packs out hunting. */
+  readonly wolves = new Wolves(
+    (id, x, y, z) => { const p = new PreyAnimal(id, "wolf", null, MOBS.wolf!.long / 2, "pack", x, y, z); this.group.add(p.mesh); this.list.push(p); return p; },
+    (a) => { a.dispose(); this.list = this.list.filter((p) => p !== a); },
+    () => this.r(),
+  );
+  hunt(dt: number, quarry: readonly Quarry[], w: World): FightEvent[] { return this.wolves.step(dt, quarry, w); }
 
   /** Loads the chunks round each creature (their packs come in) and keeps the hunters' small food topped up. */
   sync(hunters: readonly Hunter[], w: World) {
@@ -300,7 +343,7 @@ export class PreyField {
     }
     /* The game's natural spawns: every 20 s while fewer than the cap are about, a pack 24 to 64 blocks off a creature. */
     if (live.length) {
-      const about = (hab: "land" | "water") => this.list.filter((p) => !p.dead && p.mob?.habitat === hab && live.some((h) => Math.hypot(h.at.x - p.at.x, h.at.z - p.at.z) < 128)).length;
+      const about = (hab: "land" | "water") => this.list.filter((p) => !p.dead && p.kind !== "wolf" && p.mob?.habitat === hab && live.some((h) => Math.hypot(h.at.x - p.at.x, h.at.z - p.at.z) < 128)).length;
       for (const hab of ["land", "water"] as const) {
         const last = hab === "land" ? this.lastLand : this.lastWater;
         if (this.clock - last < SPAWN.every || about(hab) >= (hab === "land" ? SPAWN.landCap : SPAWN.waterCap)) continue;
@@ -339,7 +382,7 @@ export class PreyField {
   }
   /** The kind for a pack, by the game's weights for where it is. */
   private pick(hab: "land" | "water"): string {
-    const list = Object.entries(MOBS).filter(([, m]) => m.habitat === hab), sum = list.reduce((a, [, m]) => a + m.weight, 0);
+    const list = Object.entries(MOBS).filter(([, m]) => m.habitat === hab && m.weight > 0), sum = list.reduce((a, [, m]) => a + m.weight, 0);
     let roll = this.r() * sum;
     for (const [k, m] of list) { roll -= m.weight; if (roll <= 0) return k; }
     return list[0]![0];
@@ -386,6 +429,8 @@ export class PreyField {
   foe(id: string): Foe | null {
     const p = this.list.find((x) => x.id === id);
     if (!p) return null;
+    const wolf = p.kind === "wolf" ? this.wolves.foe(id, p) : null;
+    if (wolf) return wolf;
     return { id, at: () => (this.list.includes(p) ? p.at.clone() : null), radius: () => p.radius, hurt: (by) => p.hurt(by), dead: () => p.dead, parts: () => ["body"] };
   }
   /** Tests and the pane: how many, alive and dead, by kind. */
@@ -394,9 +439,9 @@ export class PreyField {
     for (const p of this.list) { const c = (o[p.kind] ??= { alive: 0, dead: 0 }); if (p.dead) c.dead++; else c.alive++; }
     return o;
   }
-  dispose() { for (const p of this.list) p.dispose(); this.list = []; this.seen.clear(); this.group.removeFromParent(); }
+  dispose() { this.wolves.reset(); for (const p of this.list) p.dispose(); this.list = []; this.seen.clear(); this.group.removeFromParent(); }
   /** 💬 SANDWORDS: a new place is loaded: the animals of the old ground go, and its chunks load afresh (their packs come in). */
-  reset() { for (const p of this.list) { this.group.remove(p.mesh); p.dispose(); } this.list = []; this.seen.clear(); }
+  reset() { this.wolves.reset(); for (const p of this.list) { this.group.remove(p.mesh); p.dispose(); } this.list = []; this.seen.clear(); }
 }
 
 /** One field per sandbox scene. */

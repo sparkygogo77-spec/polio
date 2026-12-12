@@ -35,7 +35,8 @@ function openOf(o: PageOpen) {
   const modAt = (section: "models" | "animations" | "feed" | "questions") => { openInterface(null); openMod(MOD); useMod.setState({ section }); };
   switch (o.view) {
     case "board": return leaveHome(() => focusFloating(null));
-    case "mod": return modAt("models");
+    /* 🧯 AUDITFIX: Models was /models, which came straight back to Home: every model as a card; a press opens it in the workspace. */
+    case "mod": case "models": return modAt("models");
     /* The sandbox opens round a creature: up already → show it; else the mod's cards, whose Open puts one in it. */
     case "sandbox": return sandboxUp ? leaveHome() : modAt("models");
     case "animmap": return openWideInSandbox("animmap", sandboxUp) ? leaveHome() : modAt("animations");

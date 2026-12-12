@@ -112,7 +112,7 @@ try {
   const dry = ps("install.ps1", [...common, "-DryRun"]);
   const steps = dry.stdout.split(/\r?\n/).filter((l) => l.startsWith("STEP ")).map((l) => l.split(" ")[1]);
   check("dry run: it succeeds", dry.status === 0, dry.stderr.trim().split("\n")[0]);
-  check("dry run: the steps, in order", steps.join(",") === "check-node,check-git,check-claude,stop,folder,fetch,deps,config,version,launcher,programs,link,apps,startmenu,logon,start", steps.join(","));
+  check("dry run: the steps, in order", steps.join(",") === "check-node,check-git,check-claude,folder,fetch,deps,stop,config,version,launcher,programs,link,apps,startmenu,logon,start", steps.join(","));
   const addsDry = listed(dry.stdout, "ADD");
   check("dry run: it says what it would add (Installed apps, folder, link, Start menu, state; no log-on task by default)",
     JSON.stringify(addsDry.map((a) => a.split(" ")[0])) === JSON.stringify(["apps", "folder", "registry", "startmenu", "state"]), addsDry.join(" | "));

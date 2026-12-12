@@ -49,6 +49,7 @@ const C = () => F("charge", id);
 await page.locator("[data-model-game]:visible").first().click();
 const c0 = await until(async () => { const c = await C(); return c?.on ? c : null; }, 90000);
 const pane = page.locator("[data-charge-pane]:visible").first();
+if ((await pane.locator("[data-charge-fold]").getAttribute("aria-expanded")) === "false") await pane.locator("[data-charge-fold]").click(); /* 🎡 WHEELBACK: shut until pressed */
 check("1. Play shows the slim charge pane with its sliders", !!c0 && (await pane.count()) === 1 && (await pane.locator("input[type=range]").count()) >= 15, JSON.stringify(c0));
 if (!c0) { await browser.close(); process.exit(1); }
 const box = await pane.boundingBox();

@@ -52,10 +52,11 @@ function DoorChip({ onClick, on }: { onClick: () => void; on?: boolean }) {
 
 /** 🍌 NANOLINK: Nano Banana 3 on J's own Gemini plan (NanoPanel.tsx). */
 function NanoChip({ onClick, on }: { onClick: () => void; on?: boolean }) {
+  const waits = useExt((s) => s.geminiWaits);
   return (
     <button type="button" data-ext-nano-chip="" aria-pressed={!!on} title="Nano Banana 3: make and edit pictures on your own Gemini plan, with pictures in the prompt" onClick={onClick}
       className="tactile flex shrink-0 items-center gap-1 self-start rounded-full px-2.5" style={{ height: 26, fontFamily: "ui-monospace, Menlo, Consolas, monospace", fontSize: 11.5, fontWeight: 800, color: on ? "#04121c" : "#f6f1ff", background: on ? "#facc15" : "rgba(6,3,14,.82)", border: "1px solid #facc15" }}>
-      🍌 Nano Banana
+      🍌 Nano Banana{waits ? <span data-gemini-waits={waits} title={`${waits} prompt${waits > 1 ? "s" : ""} for Gemini waiting for your yes`} className="rounded-full px-1.5" style={{ fontSize: 10.5, color: "#04121c", background: on ? "#fff" : "#facc15" }}>{waits}</span> : null}
     </button>
   );
 }

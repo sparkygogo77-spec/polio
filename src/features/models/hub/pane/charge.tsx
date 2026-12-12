@@ -41,7 +41,8 @@ const LAB_TOP = 72;
 
 export function ChargePane({ host, rig }: { host: HTMLElement; rig: () => ChargeRig | null }) {
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
-  const [folded, setFolded] = React.useState(false);
+  /* 🎡 WHEELBACK (J, 12 Dec: "why is the menu doing this on the right"): shut until pressed; its settings are the wheel's Held. */
+  const [folded, setFolded] = React.useState(true);
   /* 🧱 SANDFIX2 (J: "overlapping layouts should be an instant no no"): the lab has its own slot, the column left of the take
      pane (`--pane-right` on the model's box), under the focus head. It tells the box how wide it is (`--lab-w`: the hotbar
      centres in what is left) and stops short of the bars along the bottom, so it never lies over another panel. */
@@ -82,7 +83,8 @@ export function ChargePane({ host, rig }: { host: HTMLElement; rig: () => Charge
               onChange={(e) => act((c) => c.scrub(take, s, Number(e.target.value)))} onPointerUp={(e) => e.currentTarget.blur()} />
           </div>
           <Slide id="speed" label="Speed" value={s.speed} unit="×" />
-          <span style={row} data-charge-controls="">Charge as in the game: hold left + right click together (playtest/controls.ts)</span>
+          {/* 🔨 ANVIL (J, 11 Dec: "lets fix the menu layout here there is a ton of overlap"): these words wrap, so the row is as tall as they are */}
+          <span style={{ display: "block", lineHeight: 1.3, padding: "2px 0 4px", opacity: 0.85 }} data-charge-controls="">Charge as in the game: hold left + right click together</span>
           <label style={row}><span style={name}>Take</span>
             <select data-charge="take" value={take.id} style={{ flex: 1, minWidth: 0, background: "#141b20" }} onChange={(e) => { act((c) => c.stop()); setCharge({ take: e.target.value, charge: null, hold: null, release: null }); e.target.blur(); }}>
               {TAKES.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}

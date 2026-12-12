@@ -39,7 +39,8 @@ if (ss) {
 }
 const am = src("AgentsManager.tsx");
 const head = am.slice(am.indexOf("data-manager-pane-head"), am.indexOf("📡 FEEDLINE (J, 26 Nov"));
-check("1: the sentence sits in the head, after the name", /data-manager-name[^]*<StatusSentence item=\{status\} \/>/.test(head));
+/* 📝 NOTEANSWER (J, 12 Dec): the sentence is the pane's bottom line, shut and open, no longer on the head. */
+check("1: the sentence is at the bottom, not on the head", !/<StatusSentence/.test(head) && /data-chat-box="shut"[^\n]*<StatusSentence item=\{status\} \/>/.test(am) && /<ThinkingLine item=\{status\}/.test(am));
 check("1: the old rotating line is gone (no FeedLine fallback)", !/<FeedLine chat=\{chat\}/.test(am));
 check("1: the sentence at the bottom is gone", !/data-manager-line="1"/.test(am) && !/data-manager-line="2"/.test(am));
 

@@ -246,12 +246,16 @@ $timer.add_Tick({
       if ($Open) { Start-Process $config.dock; $script:Open = $false }
     }
   }
+  # HELPERSTEADY: it comes back by itself, always. Three stops in 10 minutes: one note, then a try every 2 minutes.
   if (-not $script:quitting -and $script:child.P.HasExited) {
-    if ($script:starts.Count -lt 3) { $icon.Text = 'Polio Helper: restarting'; Start-Helper }
-    else {
-      $icon.Text = 'Polio Helper: stopped'
-      $icon.ShowBalloonTip(8000, 'Polio Helper stopped', "It stopped 3 times in 10 minutes. The log is $log", 'Warning')
-      $timer.Stop()
+    if ($script:saidExit -ne $script:child) { $script:saidExit = $script:child; [void][PolioHelperChild]::Keep($log, "The helper ended by itself (code $($script:child.P.ExitCode)); starting it again") }
+    $recent = @($script:starts | Where-Object { $_ -gt (Get-Date).AddMinutes(-10) })
+    if ($recent.Count -lt 3) { $icon.Text = 'Polio Helper: restarting'; Start-Helper }
+    elseif ($recent[-1] -lt (Get-Date).AddMinutes(-2)) { Start-Helper }
+    elseif (-not $script:toldStops) {
+      $script:toldStops = $true
+      $icon.Text = 'Polio Helper: trying again every 2 minutes'
+      $icon.ShowBalloonTip(8000, 'Polio Helper keeps stopping', "It tries again every 2 minutes. The log is $log", 'Warning')
     }
   }
 })

@@ -127,8 +127,11 @@ try {
   r = await call(p, "POST", "/ext/nano/make", { prompt: "x", chatUrl: "https://evil.example/app/abcd1234" });
   check("H a link that is not one of Gemini's chats is refused", r.status === 400 && /not one of Gemini's chats/.test(r.body?.error ?? ""), r.text.slice(0, 120));
 
+  /* 🧳 GEMPACK: a chat's job waits for J's press (tests/gempack.mjs); press Send as he would. */
+  const pressSend = async (id) => { const x = await until(async () => (await call(p, "GET", "/ext/nano")).body?.held?.find((y) => y.id === id), 15_000); return call(p, "POST", "/ext/nano/send", { id, rev: x?.rev }); };
   const jobs = join(pleo, "agents", "ext", "nano", "jobs"); mkdirSync(jobs, { recursive: true });
   writeFileSync(join(jobs, "chat-1.json"), JSON.stringify({ prompt: "from a chat, into the kraken chat", chatUrl: b?.chatUrl, from: "GEMINIMAKE" }));
+  await pressSend("nano--chat-1");
   const ans = await until(() => existsSync(join(jobs, "chat-1.answer.json")) && JSON.parse(readFileSync(join(jobs, "chat-1.answer.json"), "utf8")), 30_000);
   check("H a chat's job file can name a chat too", ans?.ok && ans.chatUrl === b?.chatUrl && /seen 1 before/.test(ans.text), JSON.stringify(ans)?.slice(0, 200));
 } catch (e) { check("part H ran", false, String(e?.stack ?? e).slice(0, 400)); }

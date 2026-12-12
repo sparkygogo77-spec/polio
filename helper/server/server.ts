@@ -78,15 +78,15 @@ import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
 import { heavyLockFor, readRenders, renderDirFor, renderPictureAt } from "./renders.ts";
 import { readStudio, studioPictureAt, TermHub } from "./studio.ts";
 import { logsDirFor, readTimeline } from "./timeline.ts";
-import { readUsage } from "./usage.ts";
-import { readTokens } from "../feeds/tokens.ts";
-import { doorDeps, handleExt, pleoFor, type ExtCtx, type Spawner } from "./ext.ts";
+import { handleExt, pleoFor, type ExtCtx, type Spawner } from "./ext.ts";
 import { watchJobs } from "./gemini.ts";
 import { watchNanoJobs } from "./nanolink.ts";
 import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
 import type { SelfUpdate } from "./selfUpdate.ts";
 import type { LagStatus } from "./liveLag.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
+import { Reader } from "./reads/reader.ts";
+import type { JobName } from "./reads/jobs.ts";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { dirname, extname, join } from "node:path";
@@ -99,7 +99,7 @@ import type { FeedStatus } from "./feedSnapshot.ts";
 import { readRefs } from "./refs.ts";
 import { tuneAsksAfter, tuneDirFor, tuneReply } from "./tune.ts";
 import { answerPick, MOB_MAX_BODY, openPicks, resizeModel, startMob } from "./mobmaker.ts";
-import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
+import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import { DOORS, PRESS_EXTRA, jarFileAt, jarsDirDefault, readJarsIndex, readJarswapLog, readRunning, readTestRun, readTestRuns, startLane, stopLane, testFrameAt, testviewDirFor, type AgentsLister, type Opener } from "./bridge.ts";
 import { readScenes, saveScene, SCENE_MAX_BODY } from "./scenes.ts";
@@ -108,8 +108,8 @@ import { benchRoute } from "./bench.ts";
 import { limitsFileFor, readLimits, setLimit } from "./limits.ts";
 import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, freshen, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
 import type { Pairing } from "./pairing.ts";
-import { readWatch, watchDirsFor } from "./watch.ts";
-import { readKitsFor } from "./kits.ts";
+import type { LookRead } from "./looks.ts";
+import { watchDirsFor } from "./watch.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
 import { saveTake, TAKE_MAX } from "./takes.ts";
@@ -159,6 +159,8 @@ type Who = "builder" | "dock" | "none";
 
 export async function startHelperServer(opts: {
   runner: RunnerLike; pairing: Pairing; port?: number; builderOrigin?: string;
+  /** 🫀 HELPERSTEADY: the reading thread, when main.ts shares its own. */
+  reads?: Reader;
   /** Lane tickets for POST /site; without them the relay refuses every call. */
   tickets?: SiteTickets; siteWaitMs?: number;
   /** 🛞 DRIVE: chats acting in the open Builder (drive.ts); made here when not given. */
@@ -216,6 +218,13 @@ export async function startHelperServer(opts: {
     res.end(JSON.stringify(body));
   };
   const refuse = (res: ServerResponse, status: number, error: string) => send(res, status, { ok: false, error });
+  /* 🫀 HELPERSTEADY: the long reads run in a thread of their own, so /health and every press are answered meanwhile. */
+  const reads = opts.reads ?? new Reader();
+  const sendRead = async (res: ServerResponse, name: JobName, arg: unknown, extra: Record<string, string>) => {
+    const r = await reads.read(name, arg);
+    res.writeHead(r.bad ? 404 : 200, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra });
+    res.end(r.text);
+  };
 
   const whoIs = (req: IncomingMessage): Who | null => {
     const o = req.headers.origin;
@@ -260,6 +269,8 @@ export async function startHelperServer(opts: {
     if (who === null) return refuse(res, 403, "this origin may not use the helper");
     const path = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).pathname;
     const method = req.method ?? "GET";
+    /* Whatever was not a plain read may have changed a file: the next read is a new one, also once this is done. */
+    if (method !== "GET" && method !== "OPTIONS") { reads.wrote(); res.once("finish", () => reads.wrote()); }
 
     if (path === "/drive" || path.startsWith("/drive/")) return handleDrive(req, res, { who, builder, method, path, hub: drive, key: driveKeyNow, paired: opts.pairing.paired, lanesFile: opts.lanes?.file ?? null, grantsFile: opts.lanes ? driveGrantsFileFor(opts.lanes.file) : null }); // 🛞 DRIVE: all of it in drive.ts
     if (path === "/pack" || path.startsWith("/pack/")) return handlePack(req, res, { who, builder, method, path, lanesFile: opts.lanes?.file }); // 📦 GO: all of it in helper/pack/
@@ -324,7 +335,7 @@ export async function startHelperServer(opts: {
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
@@ -453,7 +464,7 @@ export async function startHelperServer(opts: {
       }
       if (path === "/feed/status" && method === "GET") return send(res, 200, opts.feed ? { ok: true, ...opts.feed.status() } : { ok: false, error: "this Helper does not send the feed" }, cors);
       if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired, version: opts.installed?.version ?? null, commit: opts.installed?.commit ?? null, doors: DOORS, presses: PRESS_EXTRA, started: HELPER_STARTED }, cors);
-      if (path === "/lanes" && method === "GET") return send(res, 200, opts.lanes ? readLanes(opts.lanes) : { feed: null, beats: [], now: Date.now() }, cors);
+      if (path === "/lanes" && method === "GET") return opts.lanes ? sendRead(res, "lanes", { file: opts.lanes.file, beats: opts.lanes.beats }, cors) : send(res, 200, { feed: null, beats: [], now: Date.now() }, cors);
       /* 🌱 GROW: the coordinator's grouping of J's Mark up sends, read-only. */
       if (path === "/lanes/marks" && method === "GET") {
         if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
@@ -461,13 +472,21 @@ export async function startHelperServer(opts: {
         return send(res, m.status, m.body, cors);
       }
       /* 🌳 SKILLTREE: the kits and the add-ons each brief names, read only (kits.ts). */
-      if (path === "/lanes/kits" && method === "GET") return opts.lanes ? send(res, 200, readKitsFor(opts.lanes.file), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+      if (path === "/lanes/kits" && method === "GET") return opts.lanes ? sendRead(res, "kits", opts.lanes.file, cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 👁️ WATCH: tokens spent, helpers and background jobs, as sums, times and short words (watch.ts). */
-      if (path === "/lanes/watch" && method === "GET") return opts.lanes ? send(res, 200, readWatch(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+      /* 📝 NOTELINE: the pictures each working chat opened in the last hour, for its status lines (looks.ts). */
+      if ((path === "/lanes/looks" || path === "/lanes/looks/pic") && method === "GET") {
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+        if (path === "/lanes/looks") return sendRead(res, "looks", opts.lanes.file, cors);
+        const q = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams;
+        const r = await reads.value<LookRead>("look", { file: opts.lanes.file, chat: q.get("chat") ?? "", id: q.get("id") ?? "" });
+        return send(res, r.ok ? 200 : 404, r, cors);
+      }
+      if (path === "/lanes/watch" && method === "GET") return opts.lanes ? sendRead(res, "watch", opts.lanes.file, cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 📈 GRAPHS: each chat's context and tokens from handovers/usage.json, names and sums only (usage.ts). */
       /* 📈 TOKENGRAPH: each chat's tokens step by step, its turns and what each step did; sums and short words only (feeds/tokens.ts). */
-      if (path === "/lanes/tokens" && method === "GET") return opts.lanes ? send(res, 200, readTokens(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
-      if (path === "/lanes/usage" && method === "GET") { if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors); const u = readUsage(dirname(opts.lanes.file)); return send(res, u.ok ? 200 : 404, u, cors); }
+      if (path === "/lanes/tokens" && method === "GET") return opts.lanes ? sendRead(res, "tokens", opts.lanes.file, cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+      if (path === "/lanes/usage" && method === "GET") { if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors); return sendRead(res, "usage", opts.lanes.file, cors); }
       /* 👾 LIVEWORK: what each chat is changing now, for the Builder's live cursors (livework.ts). */
       if (path === "/lanes/live" && method === "GET") return opts.lanes ? send(res, 200, readLive(liveFileFor(opts.lanes.file), Date.now(), pressesFileFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 🎬 LIVE RENDERS: each running modelling job's lane, what it makes, frame n of m, minutes (renders.ts). */
@@ -749,9 +768,9 @@ export async function startHelperServer(opts: {
   });
   port = (server.address() as { port: number }).port;
   /* 🔌 GEMINIDOOR: chats hand a door model a job as a file; the Helper answers it (gemini.ts). */
-  const stopJobs = opts.lanes ? watchJobs(pleoFor(opts.lanes.file), doorDeps({ door: opts.ext?.door, env: opts.ext?.env }), opts.ext?.jobsEveryMs) : null;
-  /* 🍌 NANOLINK: chats hand Nano Banana a job (words and pictures) as a file; the Helper runs it on J's Gemini (nanolink.ts). */
-  const stopNano = opts.lanes ? watchNanoJobs(pleoFor(opts.lanes.file), opts.ext?.nano) : null;
+  const stopJobs = opts.lanes ? watchJobs(pleoFor(opts.lanes.file), opts.ext?.jobsEveryMs) : null;
+  /* 🍌 NANOLINK: chats hand Nano Banana a job (words and pictures) as a file; it waits for J's press (geminiGate.ts). */
+  const stopNano = opts.lanes ? watchNanoJobs(pleoFor(opts.lanes.file)) : null;
   return {
     server, port,
     close: () => new Promise<void>((resolve) => {
@@ -759,6 +778,7 @@ export async function startHelperServer(opts: {
       terms?.close();
       stopJobs?.();
       stopNano?.();
+      if (!opts.reads) reads.close();
       unsubscribe();
       for (const s of streams) s.end();
       server.close(() => resolve());

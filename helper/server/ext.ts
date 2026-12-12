@@ -34,6 +34,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, normalize, sep } from "node:path";
 import { doorAgent, handleDoor, keyNow, loadKey, runJob, windowsKeyStore, type DoorDeps } from "./gemini.ts";
 import { benchState, PRICE, runBench, type StartRunner } from "./geminiBench.ts";
+import { dropHeld, heldCount, heldFile, sendHeld } from "./geminiGate.ts";
 import { chatLink, GEMINI_URL, nanoOpen, nanoWindow, nanoPicAllowed, nanoState, NANO_PROMPT_MAX, queueNano, savePasted, type NanoDeps } from "./nanolink.ts";
 
 export const AGENT_RE = /^[a-z][a-z0-9_-]{0,23}$/;
@@ -171,7 +172,7 @@ const briefFile = (pleo: string, name: string) => {
 
 export function readExt(pleo: string, env: NodeJS.ProcessEnv = process.env, home?: string) {
   const ext = join(pleo, "agents", "ext");
-  return { ok: true as const, now: Date.now(), agents: listAgents(ext).map((a) => readAgent(pleo, a, env, home)), briefs: listBriefs(pleo) };
+  return { ok: true as const, now: Date.now(), agents: listAgents(ext).map((a) => readAgent(pleo, a, env, home)), briefs: listBriefs(pleo), geminiWaits: heldCount(pleo) };
 }
 
 /* ---------- the benchmark ---------- */
@@ -359,6 +360,8 @@ export async function handleExt(req: IncomingMessage, res: ServerResponse, c: Ex
     const abs = normalize(join(pleo, p));
     return picture(p && !p.includes("..") && nanoPicAllowed(pleo, abs) ? abs : null);
   }
+  const heldAt = (): ReturnType<typeof heldFile> => heldFile(pleo, c.url.searchParams.get("id") ?? "", Number(c.url.searchParams.get("n") ?? -1));
+  if (c.method === "GET" && c.path === "/ext/nano/held/pic") { const f = heldAt(); return picture(f?.kind === "picture" ? f.abs : null); } // 🧳 GEMPACK: a picture a waiting prompt would send
   if (c.who !== "builder") return c.send(res, 403, { ok: false, error: "the Builder only" });
   if (c.method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return void res.end(); }
   const deps = doorDeps(c);
@@ -381,6 +384,13 @@ export async function handleExt(req: IncomingMessage, res: ServerResponse, c: Ex
     const nd = c.nano ?? {};
     try {
       if (c.method === "GET" && parts.length === 2) return c.send(res, 200, await nanoState(pleo, nd, c.url.searchParams.has("check")), cors);
+      /* 🧳 GEMPACK: what chats prepared. J reads it, then Send or Not now. */
+      if (c.method === "GET" && c.path === "/ext/nano/held/text") { const f = heldAt(); return f?.kind === "text" ? c.send(res, 200, { ok: true, text: readFileSync(f.abs, "utf8") }, cors) : c.send(res, 404, { ok: false, error: "no such file in a waiting prompt" }, cors); }
+      if (c.method === "POST" && (parts[2] === "send" || parts[2] === "no") && parts.length === 3) {
+        const b = ((await c.body(req)) ?? {}) as Record<string, unknown>;
+        const r = parts[2] === "send" ? sendHeld(pleo, b, nd, deps) : dropHeld(pleo, b);
+        return c.send(res, r.ok ? 200 : r.status, r, cors);
+      }
       if (c.method === "POST" && parts[2] === "open" && parts.length === 3) { const b = ((await c.body(req)) ?? {}) as { show?: unknown }; return c.send(res, 200, await nanoOpen(pleo, nd, b.show !== false), cors); }
       if (c.method === "POST" && parts[2] === "window" && parts.length === 3) { const r = await nanoWindow(pleo, ((await c.body(req)) ?? {}) as Record<string, unknown>); return c.send(res, r.ok ? 200 : 400, r, cors); }
       if (c.method === "POST" && parts[2] === "make" && parts.length === 3) {

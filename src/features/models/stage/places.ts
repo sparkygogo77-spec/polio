@@ -4,6 +4,7 @@
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
 import { deadZone, keepInBox, type V3 } from "@/features/hub/simRules";
+import { blockProps } from "@/features/creatures/blockprops";
 import { preyFieldOf } from "@/features/creatures/prey";
 import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
@@ -18,6 +19,7 @@ import { isSpider, pickSpider, slotOf, wearLook, type Pick, type SpiderTable } f
 import SPIDER_TABLE from "@/data/spider-biomes.json";
 import { hit } from "@/features/creatures/status";
 import type { ModelStage } from "../viewer";
+import { makePerson } from "./anvil";
 import { keepOnLand, landOf, looseWorld, nearestRoom, roomFor, type Land, type World } from "@/features/world/world";
 
 
@@ -62,19 +64,16 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
   const ground = (x: number, z: number): number | null => gen.groundAt(x, z);
   root.position.set(w.anchor[0], w.floor ? ground(w.anchor[0], w.anchor[2]) ?? w.anchor[1] : w.anchor[1], w.anchor[2]);
   root.updateMatrixWorld(true);
-  const person = new THREE.Group();
-  person.name = "sim_person_1_8";
-  const mat = (c: string) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 });
-  const box = (wd: number, h: number, d: number, y: number, m: THREE.Material, x = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(wd, h, d), m); b.position.set(x, y, 0); b.castShadow = b.receiveShadow = true; person.add(b); };
-  const legs = mat("#2b2f5a");
-  box(0.25, 0.75, 0.25, 0.375, legs, -0.13); box(0.25, 0.75, 0.25, 0.375, legs, 0.13); box(0.5, 0.65, 0.25, 1.075, mat("#3f7fd0")); box(0.4, 0.4, 0.4, 1.6, mat("#e0b48c"));
+  /* 🔨 ANVIL (J, 11 Dec, on the plain stand-in: "give me a named villager that the simulation renames each time"). */
+  const person = makePerson();
+  const item = this.mainIsItem();
   person.position.set(w.person[0], w.floor ? ground(w.person[0], w.person[2]) ?? w.person[1] : w.person[1], w.person[2]);
   this.scene.add(person);
   let look: THREE.Object3D | null = null;
   root.traverse((o) => { if (!look && o.name.toLowerCase().endsWith(w.look)) look = o; });
   const body: THREE.Object3D = look ?? root;
   const prefix = body.name.split("_")[0] ?? "";
-  const propRe = new RegExp(`^${prefix}_(prey|chunk|crab|splash|fish)`, "i");
+  const propRe = new RegExp(`^${prefix}_(prey|chunk|crab|splash|fish|boulder|wolf)`, "i");
   const props: THREE.Object3D[] = [];
   if (prefix) root.traverse((o) => { if (o !== body && propRe.test(o.name) && !(o.parent && propRe.test(o.parent.name))) props.push(o); });
   /* Endless: the box is far out (nothing reaches it); the light and the far plane reach round the camera's spot. */
@@ -84,13 +83,15 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
   const sky = new THREE.Color("#9cc8e8"), deep = new THREE.Color("#0b3550");
   /* 🎬 SIMSTUDIO part 2: the box it lives in (the scene's), how far its centre sits above its lowest point, the camera's still spot. */
   /* J, 1 Dec ~19:45 (camera inside the mammoth, "a mess of inner box faces … just the shell?"): a creature is drawn as a shell, front faces only. */
-  root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const mat of (Array.isArray(m.material) ? m.material : [m.material])) if (mat && mat.side !== THREE.FrontSide) { mat.side = THREE.FrontSide; mat.needsUpdate = true; } });
+  if (!item) root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const mat of (Array.isArray(m.material) ? m.material : [m.material])) if (mat && mat.side !== THREE.FrontSide) { mat.side = THREE.FrontSide; mat.needsUpdate = true; } });
+  /* 🐺 PACKHUNT: no round boulder, no sculpted wolf among its props. */
+  blockProps(root, [...this.allClips, ...this.clips]);
   const restAt = body.getWorldPosition(new THREE.Vector3());
   const own = new THREE.Box3().setFromObject(root);
   const span = own.getSize(new THREE.Vector3());
   const bounds = { min: all.min.toArray() as V3, max: all.max.toArray() as V3 };
   /* J (2 Dec: "the spider should be freeroaming"): the clip's set pieces (a cave, a web no clip moves) are dropped. */
-  for (const p of setPieces(root, body, [...this.allClips, ...this.clips])) p.visible = false;
+  if (!item) for (const p of setPieces(root, body, [...this.allClips, ...this.clips])) p.visible = false;
   /* 🌊 SIMVIEW3 (J, 03:25: "what happened to my spider recolor?"): a spider in its world wears J's colours; its head looks at you. */
   wearJSpider(root as unknown as Parameters<typeof wearJSpider>[0]);
   this.mainHead = new HeadLook(body);
@@ -107,18 +108,20 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
   this.camera.updateProjectionMatrix();
   this.controls.maxDistance = Math.max(this.controls.maxDistance, this.whole.radius * 2);
   /* 🌊 SIMVIEW: it lives here: one move or rest at a time (never the file's clips heaped together), acts on top. */
-  this.startLife(w.floor);
+  /* 🔨 ANVIL: an item has no life: it lies on the anvil. */
+  if (!item) this.startLife(w.floor);
   /* J (2 Dec: "why is the spider still floating"): its lowest foot on the ground, whatever height the file's origin is at. */
   this.footLift = 0;
-  if (w.floor && this.mixer) { this.mixer.update(0); root.position.copy(this.world.base); this.footLift = -footGap(root, body, props); }
+  if (!item && w.floor && this.mixer) { this.mixer.update(0); root.position.copy(this.world.base); this.footLift = -footGap(root, body, props); }
   if (!this.life) {
-    const first = this.world.clips.find((c) => /swim|walk|idle|roam|crawl/i.test(c.name)) ?? this.world.clips[0];
+    const first = this.world.clips.find((c) => (item ? /idle|rest/i : /swim|walk|idle|roam|crawl/i).test(c.name)) ?? (item ? undefined : this.world.clips[0]);
     if (first) this.playOnly(first.name);
   }
+  if (item) { if (!this.life && this.mixer && !this.world.clips.some((c) => /idle|rest/i.test(c.name))) this.mixer.stopAllAction(); this.anvilMain(); } else this.anvilOf();
   /* 🌫 SANDREAL3 (J: "my size and all these settings should autosave for me"): the size, pace and glow J last gave
      this model come back with it, pane open or not. */
   if (this.src) {
-    const size = savedSize(this.src), kept = savedSettings(this.src);
+    const was = savedSize(this.src), size = was && item ? Math.max(0.5, Math.min(2, was)) : was, kept = savedSettings(this.src);
     if (size && Math.abs(this.sizeNow() - size) > 1e-3) this.setSize(size);
     if (kept.pace !== undefined) this.setPace(kept.pace);
     if (kept.glow !== undefined && this.glowNow() !== null) this.setGlow(kept.glow);
@@ -172,6 +175,7 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
     g.place(x, z, ground);
   });
   if (this.life) this.life.home.copy(w.base);
+  if (this.anvil) { if (this.anvil.has(root)) root.position.set(0, 0, 0); this.anvilSpot(); }
   this.controls.target.set(mx, w.base.y + 1, mz);
   /* a view from above and aside, so the place shows round the creature (not a tree trunk in the face) */
   let over = w.base.y + 22;
@@ -317,8 +321,8 @@ export function rideWorld(this: ModelStage, dt = 0) {
   if (this.gen instanceof PlaceWorld && dt > 0) { const t = this.controls.target; this.gen.step(Math.min(dt, 0.1), { x: w.person.position.x, z: w.person.position.z }, [{ x: w.base.x, z: w.base.z }, ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z }))], { x: t.x, z: t.z }); }
   /* 🎬 SIMSTUDIO part 2 (J: "every model is bound by its display box (sea floor, walls)"): the clip moves the body, the
      box pulls it back in: the root is shifted by however far the body went out, so it slides along a wall or the floor. */
-  const root = this.root;
-  if (root) {
+  const root = this.root, laid = !!this.anvil?.has(root);
+  if (root && !laid) {
     root.position.copy(w.base);
     root.position.y += this.footLift * this.sized;
     root.updateMatrixWorld(true);
@@ -333,12 +337,12 @@ export function rideWorld(this: ModelStage, dt = 0) {
   const was = w.follow;
   w.follow = deadZone(was, here.toArray() as V3, w.sway);
   const d = new THREE.Vector3(w.follow[0] - was[0], w.follow[1] - was[1], w.follow[2] - was[2]);
-  if (d.lengthSq() > 1e-8 && this.followId === "main" && !this.flyer?.on) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
+  if (d.lengthSq() > 1e-8 && this.followId === "main" && !this.flyer?.on && !laid) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
   /* J (same picture): the camera never goes inside a creature. 🎥 SANDCAM: nor inside any guest, a block, a tree or
      under the world; out along the line from what it looks at (stage/camclear.ts). The old push out of the first
      model's whole box threw the camera to the top of Godzilla (43 blocks up) in every view.
      🦅 PLAYIN: while you fly or walk the camera is yours (no follow, no push out of a body). */
-  if (root && !this.flyer?.on) this.clearCamera();
+  if (root && !this.flyer?.on && this.anvil?.state !== "up") this.clearCamera();
   if (here.distanceToSquared(w.last) > 1e-8) this.dirty = true;
   const step = here.clone().sub(w.last);
   w.last.copy(here);
@@ -415,7 +419,8 @@ export function groundAt(this: ModelStage, x: number, z: number): number | null 
 export function setSize(this: ModelStage, f: number) {
   if (!this.root) return;
   const k = Math.max(0.05, f);
-  this.root.scale.multiplyScalar(k / this.sized);
+  /* 🔨 ANVIL: on the anvil its holder carries the size */
+  if (!this.anvil?.has(this.root)) this.root.scale.multiplyScalar(k / this.sized);
   this.sized = k;
   this.root.updateMatrixWorld(true);
   this.dirty = true;

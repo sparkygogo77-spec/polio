@@ -60,8 +60,21 @@ export const PRESENTATION: Record<string, { name: string; url: string }> = {
 };
 
 /**
+ * 🔨 ANVIL (J, 11 Dec: "i think the most polished models should be walking in the rings cause seeing unfinished ones is
+ * funny"): a name that says it is not done never walks; the rest go by how many rounds they have been through.
+ */
+export const UNFINISHED = /(^|[\s_.-])(wip|test|tmp|temp|draft|rough|block ?out|proto(type)?|probe|broken|untitled|scratch|debug)([\s_.\d-]|$)/i;
+export const unfinished = (name: string) => UNFINISHED.test(name);
+/** How worked-over each family of models is: its files and rounds, counted together. */
+export function roundsOf(lib: readonly LibLite[] | null): Map<string, number> {
+  const n = new Map<string, number>();
+  for (const m of lib ?? []) { const f = familyOf(m.name); n.set(f, (n.get(f) ?? 0) + Math.max(1, m.files?.length ?? 1)); }
+  return n;
+}
+
+/**
  * The (at most) six models of one project's ring: its presentation model first, then the models J opened last
- * (`floats` newest first), then the mod's newest files (`lib`), one per family. A .glb is drawn as it is; a model
+ * (`floats` newest first), then the mod's most worked-over files (`lib`, the newest of equals), one per family. A .glb is drawn as it is; a model
  * with only a .blend is left off (turning it into a .glb starts Blender, not something six rings may do at once).
  */
 export function ringModels(
@@ -86,11 +99,12 @@ export function ringModels(
   for (const f of floats) {
     if (out.length >= PER_RING) break;
     const mine = f.project ? tags.has(f.project.id) : untagged;
-    if (!mine || !f.url || f.ext === "blend" || /^blob:/.test(f.url)) continue;
+    if (!mine || !f.url || f.ext === "blend" || /^blob:/.test(f.url) || unfinished(f.name)) continue;
     if (!take(f.name, f.url)) continue;
     out.push({ key: `float:${f.id}`, name: f.name, url: f.url, at: Number.MAX_SAFE_INTEGER - out.length, from: "float", floatId: f.id });
   }
-  const files = [...(lib ?? [])].filter((m) => m.cover?.ext === "glb").sort((a, b) => b.at - a.at);
+  const rounds = roundsOf(lib), worked = (m: LibLite) => rounds.get(familyOf(m.name)) ?? 1;
+  const files = [...(lib ?? [])].filter((m) => m.cover?.ext === "glb" && !unfinished(m.name)).sort((a, b) => worked(b) - worked(a) || b.at - a.at);
   for (const m of files) {
     if (out.length >= PER_RING) break;
     const u = url(m.cover!.path);

@@ -98,7 +98,7 @@ const strip = (page) => page.evaluate((sel) => {
   const r = document.querySelector(sel), panel = document.querySelector("[data-agents-left]");
   const text = panel?.innerText ?? "";
   return { room: !!r, more: document.querySelectorAll("[data-chat-room-more]").length, cost: /faster, not cheaper/i.test(text), drag: /drag up for more room/i.test(text),
-    count: !!r?.querySelector("[data-chat-room-count]"), slider: !!r?.querySelector("[data-chat-room-slider]") };
+    count: !!r?.querySelector("[data-chat-room-count]"), slider: !!r?.querySelector("input") };
 }, ROOM);
 
 try {
@@ -112,7 +112,7 @@ try {
   await page.waitForTimeout(300);
   const pressed = await strip(page);
   check("1: pressing it opens none either", pressed.more === 0 && !pressed.cost && !pressed.drag, JSON.stringify(pressed));
-  check("2: the counter and its slider stay", pressed.count && pressed.slider, JSON.stringify(pressed));
+  check("2: the counter stays, the slider is gone (J, 12 Dec)", pressed.count && !pressed.slider, JSON.stringify(pressed));
   await ctx.close();
   check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) {

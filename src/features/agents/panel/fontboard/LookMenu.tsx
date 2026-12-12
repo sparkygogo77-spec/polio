@@ -13,9 +13,9 @@
  * Italic, Underline and capitals, are here too.
  */
 import * as React from "react";
-import { ALargeSmall, Crosshair, Ellipsis, Italic, PaintBucket, Palette, Smile, Type } from "lucide-react";
+import { ALargeSmall, Crosshair, Ellipsis, Italic, MessageSquarePlus, PaintBucket, Palette, Smile, ThumbsDown, ThumbsUp, Type } from "lucide-react";
 import { BLUE_FACE } from "@/features/studio/radial/popupPlace";
-import { SmallWheel, type WheelKey } from "@/features/studio/radial/SmallWheel";
+import { SmallWheel, rangeDial, type WheelKey } from "@/features/studio/radial/SmallWheel";
 import { MARK_KEY } from "@/features/studio/radial/MarkWheel";
 import { getPartLook, setPartLook, usePartLookRaw, thicknessOf, thicknessLook, THICK_MAX, resetAllLooks, type PartLook } from "../partLook";
 import { HELPER_ORIGIN } from "../../context";
@@ -25,6 +25,8 @@ import { loadFamily } from "./loadFont";
 import { Spectrum } from "./Spectrum";
 import { PICK_GROUPS, REEL, reelIndex, reelStack, reelStep, J_PICKS } from "./picks";
 import { NotesGround } from "../../coordpanel/NotesGround";
+import { groundKeys } from "@/features/texmake/groundKeys";
+import { togglePick, usePick } from "@/features/studio/interface/pick/PickMode";
 import { elementAt, partToPrompt } from "@/features/studio/interface/pick/toPrompt";
 
 const RECENT_KEY = "polio.partLook.recent";
@@ -115,7 +117,7 @@ export function LookMenu({ name, pointer, chat = null, onClose }: { name: string
   /* 📝 NOTELINE (J, 11 Dec 2026: "stil dont have my right click wheel menu instead of another side panel"): the long panel
      is a wheel at the pointer now; each key holds a few of its controls. */
   const keys: WheelKey[] = [
-    { id: "font", label: "Font", icon: Type, panel: () => (
+    { id: "font", label: "Font", icon: Type, dial: { word: now?.name ?? worn ?? "its own", turn: (by) => step(-by) }, panel: () => (
       <Rows>
         {/* The reel: the face before, the one worn, the face after; scroll to turn it. */}
         <div ref={setReel} data-panelfont-reel={now?.name ?? ""} title="Scroll to go through the fonts" style={{ borderRadius: 10, background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.14)", padding: "4px 6px", cursor: "ns-resize", userSelect: "none" }}>
@@ -146,7 +148,7 @@ export function LookMenu({ name, pointer, chat = null, onClose }: { name: string
         ) : null}
       </Rows>
     ) },
-    { id: "size", label: "Size", icon: ALargeSmall, panel: () => (
+    { id: "size", label: "Size", icon: ALargeSmall, dial: rangeDial(look.size ?? 13, [8, 32], 1, (v) => set({ size: v, scale: undefined }), look.size ? String(look.size) : "its own"), panel: () => (
       <Rows>
         <label style={lab}>Size <span style={{ color: "#fff" }}>{look.size ?? "its own"}</span>
           <input data-part-look-size="" type="range" min={8} max={32} step={1} value={look.size ?? 13} onChange={(e) => set({ size: Number(e.target.value), scale: undefined })} style={{ width: 130, accentColor: BLUE_FACE }} />
@@ -162,7 +164,7 @@ export function LookMenu({ name, pointer, chat = null, onClose }: { name: string
         </label>
       </Rows>
     ) },
-    { id: "colour", label: "Colour", icon: Palette, panel: () => (
+    { id: "colour", label: "Colour", icon: Palette, swatch: look.color, panel: () => (
       <Rows>
         <div style={lab}>Colour of
           <span style={{ display: "flex", gap: 4 }}>
@@ -187,20 +189,16 @@ export function LookMenu({ name, pointer, chat = null, onClose }: { name: string
         <input data-part-look-colour="" type="color" hidden readOnly value={/^#[0-9a-f]{6}$/i.test(look.color ?? "") ? look.color : "#e8e3f6"} />
       </Rows>
     ) },
-    ...(name === "notes" || name === "line" ? [{ id: "ground", label: "Ground", icon: PaintBucket, panel: () => <NotesGround accent={BLUE_FACE} /> }] : []),
-    ...(chat ? [{ id: "icon", label: "Icon", icon: Smile, panel: () => <EmojiRow chat={chat} /> }] : []),
-    MARK_KEY,
-    { id: "prompt", label: "To prompt", icon: Crosshair, panel: () => (
-      <Rows>
-        <div data-notes4-to-prompt="" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-          {([["", "⌖ Into the prompt"], ["up", "👍"], ["down", "👎"]] as const).map(([v, label]) => (
-            <button key={v || "chip"} type="button" data-notes4-ui-chip={v || "chip"} title={v === "up" ? "Into the prompt with a thumbs up" : v === "down" ? "Into the prompt with a thumbs down: type what is wrong after it" : "This part, named, as a chip in the C-Panel's line"}
-              onClick={() => { const el = elementAt(pointer.x, pointer.y); onClose(); void partToPrompt(el, v || undefined); }} style={chip(false)}>{label}</button>
-          ))}
-        </div>
-      </Rows>
-    ) },
-    { id: "style", label: "Style", icon: Italic, panel: () => (
+    ...(name === "notes" || name === "line" ? [{ id: "ground", label: "Ground", icon: PaintBucket, inner: true, keys: groundKeys(() => <NotesGround accent={BLUE_FACE} />) }] : []),
+    ...(chat ? [{ id: "icon", label: "Icon", icon: Smile, inner: true, panel: () => <EmojiRow chat={chat} /> }] : []),
+    { ...MARK_KEY },
+    /* 🎡 WHEELBACK (J, 12 Dec: "the delete button maybe becoming the crosshair button? with its options opening after pressing it"). */
+    { id: "prompt", label: "To prompt", icon: Crosshair, whole: true, keys: [
+      ...([["", "This part", MessageSquarePlus, "This part, named, as a chip in the C-Panel's line"], ["up", "I like it", ThumbsUp, "Into the prompt with a thumbs up"], ["down", "Not this", ThumbsDown, "Into the prompt with a thumbs down: type what is wrong after it"]] as const).map(([v, label, icon, title]): WheelKey => ({
+        id: `prompt-${v || "chip"}`, label, icon, title, act: () => { void partToPrompt(elementAt(pointer.x, pointer.y), v || undefined); } })),
+      { id: "prompt-pick", label: "Pick another", icon: Crosshair, title: "The crosshair: pick any part of the Builder", act: () => { if (!usePick.getState().on) togglePick(); } },
+    ] },
+    { id: "style", label: "Style", icon: Italic, inner: true, panel: () => (
       <Rows>
         <div style={lab}>Align
           <span style={{ display: "flex", gap: 4 }}>
@@ -220,7 +218,7 @@ export function LookMenu({ name, pointer, chat = null, onClose }: { name: string
         </div>
       </Rows>
     ) },
-    { id: "more", label: "More", icon: Ellipsis, panel: () => (
+    { id: "more", label: "More", icon: Ellipsis, inner: true, panel: () => (
       <Rows>
         <AskRow name={name} chat={chat} />
         <button type="button" data-part-look-reset="" onClick={() => setPartLook(name, null)} style={{ alignSelf: "flex-start", fontSize: 11, color: "#ffb3b3", border: "1px solid rgba(255,179,179,.5)", borderRadius: 6, padding: "1px 8px" }}>Back to its own look</button>
