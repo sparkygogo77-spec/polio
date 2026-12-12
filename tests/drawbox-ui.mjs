@@ -77,7 +77,7 @@ try {
   await page.locator("[data-drawbox-toggle]").click();
   await page.locator('[data-drawbox-layer="draft"]').waitFor({ timeout: 5000 });
   await page.reload({ waitUntil: "load" });
-  await page.evaluate(() => window.__home?.leave?.());
+  await page.waitForTimeout(3000); await page.evaluate(() => window.__home?.leave?.()); await page.waitForTimeout(500);
   await page.locator('[data-drawbox-box="2"]').waitFor({ timeout: 60_000 });
   check("the boxes stay as a draft through a reload", (await page.locator("[data-drawbox-box]").count()) === 2);
 
