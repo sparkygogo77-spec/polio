@@ -1,0 +1,87 @@
+"use client";
+/**
+ * 🎡 WHEELBACK (J, 12 Dec 2026: "the right click wheel in the sandbox, for a regular loadout"; on the Charge panel: "why is the
+ * menu doing this on the right"): the sandbox's right click is the quadrant wheel, about the thing under the pointer. Its
+ * crosshair quarter puts that thing in the prompt; Held is what is in his hand: the lantern's settings as slices he scrolls
+ * or drags, so no panel has to stand over the view.
+ */
+import * as React from "react";
+import { createPortal } from "react-dom";
+import { AppWindow, ArrowLeftRight, ArrowUpDown, Axis3d, Bug, CircleHelp, Clock, Crosshair, Dna, Eye, EyeOff, Flag, Gauge, Hand, Hourglass, Lamp, LampDesk, LogOut, MessageSquarePlus, MousePointerClick, Network, Palette, PanelRight, Pin, RotateCcw, Ruler, Sparkles, SunMedium, Target, Timer, Video, Vibrate, type LucideIcon } from "lucide-react";
+import { SmallWheel, rangeDial, type WheelKey } from "@/features/studio/radial/SmallWheel";
+import { MODELS, TAKES } from "@/features/play/chargeRig";
+import { RANGES, chargeSettings, gameValues, onCharge, setCharge, times } from "@/features/play/charge";
+import { IFACES, type Iface } from "./interfaces";
+
+type Num = keyof typeof RANGES;
+const IFACE_ICON: Record<string, LucideIcon> = { mob: Dna, questions: CircleHelp, bull: Bug, animmap: Network };
+
+/** What is in his hand: today the lantern, by the same saved numbers as the Charge panel. */
+export function heldKeys(): WheelKey[] {
+  const s = chargeSettings(), take = TAKES.find((t) => t.id === s.take) ?? TAKES[0]!, t = times(take, s);
+  const num = (id: Num, label: string, icon: LucideIcon, value: number, digits = 2, unit = ""): WheelKey => ({
+    id: `held-${id}`, label, icon, dial: rangeDial(value, RANGES[id], RANGES[id][1] - RANGES[id][0] > 20 ? 1 : 0.01, (v) => setCharge({ [id]: v }), `${value.toFixed(digits)}${unit}`),
+  });
+  const cycle = <T extends { id: string }>(list: readonly T[], now: string, by: number) => list[(Math.max(0, list.findIndex((x) => x.id === now)) + by + list.length) % list.length]!.id;
+  const nextTake = (by: 1 | -1) => setCharge({ take: cycle(TAKES, s.take, by), charge: null, hold: null, release: null });
+  const nextModel = (by: 1 | -1) => setCharge({ model: cycle(MODELS, s.model, by) });
+  return [
+    { id: "held-light", label: "Light", icon: SunMedium, keys: [
+      num("glow", "Glow", SunMedium, s.glow, 2, "×"),
+      { id: "held-colour", label: "Colour", icon: Palette, swatch: s.colour, panel: () => <input type="color" data-held-colour="" aria-label="The light's colour" value={s.colour} onChange={(e) => setCharge({ colour: e.target.value })} style={{ width: "100%", height: 46, background: "transparent", border: 0, cursor: "pointer" }} /> },
+      num("reach", "Reach", Ruler, s.reach, 0), num("motes", "Motes", Sparkles, s.motes),
+    ] },
+    { id: "held-time", label: "Timing", icon: Timer, keys: [num("charge", "Charge", Hourglass, t.charge, 1, "s"), num("hold", "Hold", Clock, t.hold, 1, "s"), num("release", "Release", Timer, t.release, 1, "s"), num("speed", "Speed", Gauge, s.speed, 2, "×")] },
+    { id: "held-arm", label: "Arm", icon: Hand, keys: [num("shake", "Shake", Vibrate, s.shake, 2, "×"), num("raise", "Raise", ArrowUpDown, s.raise), num("gripX", "Grip across", ArrowLeftRight, s.gripX), num("gripY", "Grip up", ArrowUpDown, s.gripY), num("gripZ", "Grip deep", Axis3d, s.gripZ), num("turn", "Turn", RotateCcw, s.turn, 0, "°")] },
+    { id: "held-view", label: "View", icon: Video, keys: [
+      { id: "held-eye", label: "From", icon: Eye, stay: true, act: () => setCharge({ view: s.view === "fp" ? "shoulder" : "fp" }), dial: { word: s.view === "fp" ? "your eyes" : "shoulder", turn: () => setCharge({ view: s.view === "fp" ? "shoulder" : "fp" }) } },
+      num("dist", "Distance", Ruler, s.dist, 1), num("side", "Side", ArrowLeftRight, s.side),
+    ] },
+    { id: "held-model", label: "Lantern", icon: Lamp, stay: true, act: () => nextModel(1), dial: { word: MODELS.find((m) => m.id === s.model)?.label ?? s.model, turn: nextModel } },
+    { id: "held-take", label: "Take", icon: LampDesk, stay: true, act: () => nextTake(1), dial: { word: take.label, turn: nextTake } },
+    { id: "held-game", label: "As in game", icon: RotateCcw, stay: true, act: gameValues },
+  ];
+}
+
+export interface SandWheelProps {
+  at: { x: number; y: number };
+  kind: string; what: string; title: string;
+  head: React.ReactNode;
+  /** One thing smaller (-1) or bigger (1). */ step: (by: number) => void;
+  onClose: () => void;
+  act: {
+    select?: () => void; colour?: () => React.ReactNode; mention?: () => void; pick: () => void; place: () => void; open: (f: Iface) => void;
+    look?: () => void; panel?: () => void; cloak?: { on: boolean; run: () => void }; out?: () => void; send?: { who: string; run: () => void };
+  };
+}
+
+export function SandWheel({ at, kind, what, title, head, step, onClose, act }: SandWheelProps) {
+  const [, tick] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => onCharge(tick), []);
+  const creature: WheelKey[] = [
+    ...(act.look ? [{ id: "look", label: "Look at it", icon: Eye, act: act.look }] : []),
+    ...(act.panel ? [{ id: "panel", label: "Its panel", icon: PanelRight, act: act.panel }] : []),
+    ...(act.cloak ? [{ id: "cloak", label: act.cloak.on ? "Come back" : "Cloak", icon: act.cloak.on ? Eye : EyeOff, title: act.cloak.on ? "Come back into view" : "Invisible, from the feet up", act: act.cloak.run }] : []),
+    ...(act.out ? [{ id: "out", label: "Take out", icon: LogOut, title: "Take it out of the sandbox", act: act.out }] : []),
+  ];
+  const keys: WheelKey[] = [
+    ...(act.select ? [{ id: "select", label: "Select", icon: Target, title: "Light it and keep it lit; a creature's panel turns to it", act: act.select }] : []),
+    ...(act.colour ? [{ id: "colour", label: "Recolour", icon: Palette, panel: act.colour }] : []),
+    ...(creature.length ? [{ id: "creature", label: "Creature", icon: Bug, keys: creature }] : []),
+    { id: "held", label: "Held", icon: Lamp, title: "What is in your hand: its light, timing, arm and view", keys: heldKeys() },
+    { id: "open", label: "Open", icon: AppWindow, title: "Open an interface over the sandbox", inner: !!creature.length, keys: IFACES.map((f) => ({ id: `open-${f.id}`, label: f.name, title: f.builder, icon: IFACE_ICON[f.id] ?? AppWindow, act: () => act.open(f) })) },
+    { id: "place", label: "Place a button here", icon: Pin, inner: true, act: act.place },
+    ...(act.send ? [{ id: "send", label: `Send ${act.send.who} here`, icon: Flag, inner: true, act: act.send.run }] : []),
+    { id: "prompt", label: "To prompt", icon: Crosshair, whole: true, keys: [
+      ...(act.mention ? [{ id: "mention", label: "Mention it", icon: MessageSquarePlus, title: "A chip in the sandbox prompt naming it, where it is and the view you saw it from", act: act.mention }] : []),
+      { id: "pick", label: "Pick another", icon: MousePointerClick, title: "The pointer lights what it is on (wheel: bigger or smaller); a click makes the chip", act: act.pick },
+    ] },
+  ];
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  return createPortal(
+    <div style={{ display: "contents" }} onPointerDown={stop} onPointerUp={stop} onClick={stop} onKeyDown={stop} onWheel={(e) => { e.stopPropagation(); if ((e.target as Element).closest("[data-sandui-menu-head]")) step(e.deltaY > 0 ? 1 : -1); }}>
+      <SmallWheel data-sandui-menu={kind} data-sandui-what={what} at={at} keys={keys} title={title} head={head} onClose={onClose} />
+    </div>,
+    document.fullscreenElement ?? document.body,
+  );
+}
