@@ -1,7 +1,14 @@
 import { Box } from "lucide-react";
 import { defineFeature } from "@/core/types";
 import { ModelsRedirect } from "./ModelsRedirect";
-import { WORKSPACE_PATH } from "./float/open";
+import { openHome } from "@/features/home/store";
+
+/** 🧯 AUDITFIX: these opened the Builder, which is Home: every model's card now, in place when the Builder is up. */
+function goModels(ctx: { navigate: (path: string) => void }) {
+  if (!document.querySelector("[data-studio-root]")) { ctx.navigate("/models"); return; }
+  openHome();
+  void import("@/features/home/AllPages").then((m) => m.openBuilderPage({ view: "models" }));
+}
 
 /**
  * Models: a Blender-like 360° viewer for .glb / .gltf passes, with markup for the modeller. 🧭 ONEBAR (J, 2 Dec
@@ -26,8 +33,8 @@ export const models = defineFeature({
       group: "Builds",
       icon: Box,
       keywords: ["3d", "glb", "gltf", "blender", "model", "orbit", "turntable", "viewer"],
-      run: (ctx) => ctx.navigate(WORKSPACE_PATH),
+      run: goModels,
     },
   ],
-  shortcuts: [{ keys: "g m", label: "Go to the workspace (models)", group: "Navigate", run: (c) => c.navigate(WORKSPACE_PATH) }],
+  shortcuts: [{ keys: "g m", label: "Go to the workspace (models)", group: "Navigate", run: goModels }],
 });
