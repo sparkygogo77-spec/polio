@@ -1,0 +1,26 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T07:00:00Z",
+  "added": [
+    {
+      "words": "🍌 Nano Banana: Waiting for your yes lists every prompt a chat has prepared for Gemini; open one to read or change its words and read every file that would go with it, then press Send or Not now. Nothing a chat writes goes to Gemini until you press Send",
+      "where": "[data-gemini-waiting]",
+      "open": [
+        "[data-ext-nano-chip]"
+      ],
+      "in": "C-Panel → 🍌 Nano Banana → top"
+    },
+    {
+      "words": "The 🍌 Nano Banana key shows how many prompts are waiting for your yes",
+      "where": "[data-ext-nano-chip]",
+      "open": []
+    }
+  ],
+  "removed": [
+    {
+      "words": "Chats can no longer send prompts to Gemini by themselves",
+      "where": "[data-ext-nano-chip]",
+      "open": []
+    }
+  ]
+}

@@ -124,8 +124,11 @@ try {
   check("3 J's line in its panel is taken", r.body?.ok && r.body?.answering === true, r.text.slice(0, 120));
   const answered = await until(async () => { const j = (await call(p, "GET", "/ext")).body; const x = j?.agents?.find((y) => y.agent === agent); return x?.log?.some((l) => /gemini-4-neon says: hello neon/.test(l.text)) && x.state === "idle" ? x : null; });
   check("3 the answer lands in its panel's log, tokens counted", !!answered && answered.tokensIn === 7 && answered.tokensOut === 5, answered ? "" : "no answer in the log");
+  /* 🧳 GEMPACK: a chat's job waits for J's press (tests/gempack.mjs); press Send as he would. */
+  const pressSend = async (id) => { const x = await until(async () => (await call(p, "GET", "/ext/nano")).body?.held?.find((y) => y.id === id), 15_000); return call(p, "POST", "/ext/nano/send", { id, rev: x?.rev }); };
   mkdirSync(join(pleo, "agents", "ext", agent, "jobs"), { recursive: true });
   writeFileSync(join(pleo, "agents", "ext", agent, "jobs", "job-1.json"), JSON.stringify({ prompt: "write one line", from: "PANEQ" }));
+  await pressSend(`${agent}--job-1`);
   const ans = await until(() => { try { return JSON.parse(readFileSync(join(pleo, "agents", "ext", agent, "jobs", "job-1.answer.json"), "utf8")); } catch { return null; } });
   check("3 a chat's job file round-trips: the answer file (with the talk so far)", ans?.ok && /gemini-4-neon says: write one line/.test(ans.text) && /turns 3/.test(ans.text), JSON.stringify(ans));
   r = await call(p, "GET", "/ext");
