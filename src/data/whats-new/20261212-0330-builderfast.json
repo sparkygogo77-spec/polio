@@ -10,7 +10,7 @@
     {
       "words": "The C-Panel sorts your chats and questions in a moment instead of holding the page still.",
       "where": "[data-agents-left]",
-      "open": ["panel"]
+      "open": ["agents"]
     }
   ],
   "removed": []

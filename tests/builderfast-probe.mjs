@@ -10,6 +10,7 @@
  * The Helper's answers are read once from J's real one (reads only) and kept in BF_CACHE, so a run before and a run after
  * a change see the same chats, at the same time of day.
  */
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { join } from "node:path";
@@ -83,6 +84,13 @@ async function helper(route) {
 }
 
 const browser = await chromium.launch({});
+/* BF_START=<port>: this folder's production build is served only while the probe has its turn (a server that waits in line is stopped). */
+let server = null;
+if (process.env.BF_START) {
+  server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", process.env.BF_START], { stdio: "ignore", windowsHide: true });
+  for (let i = 0; i < 90; i++) { if (await fetch(`${BASE}/api/version`).then((r) => r.ok, () => false)) break; await new Promise((r) => setTimeout(r, 2000)); }
+}
+process.on("exit", () => server?.kill());
 const sys = await browser.newBrowserCDPSession();
 const cpu = async () => (await sys.send("SystemInfo.getProcessInfo")).processInfo.reduce((s, p) => s + p.cpuTime, 0);
 const H = `${HELPER}/projects/model?project=lanterns&path=`;
@@ -101,8 +109,8 @@ const open = {
     await page.waitForTimeout(3000);
     await page.evaluate(() => window.__home?.leave?.());
     await page.waitForFunction(() => !!window.__floatModels?.sandbox, null, { timeout: 180_000 });
-    const id = await page.evaluate((t) => window.__floatModels.sandbox(t), [take("spider_clips", "creatures/spider/clips/spider_clips.glb")]);
-    await page.waitForFunction((i) => window.__floatModels.sandboxState(i)?.mainAt, id, { timeout: 300_000, polling: 1000 });
+    const id = await page.evaluate((t) => window.__floatModels.sandbox(t), [take("spider_clips", "creatures/spider/clips/spider_clips.glb"), take("croc_r1_t1", "creatures/croc/croc_r1_t1.glb")]);
+    await page.waitForFunction((i) => window.__floatModels.sandboxState(i)?.mainAt, id, { timeout: 700_000, polling: 1000 });
   },
   async showcase(page) { await page.goto(`${BASE}/showcase`, { waitUntil: "load", timeout: 240_000 }); },
   async under(page) { await open.home(page); await page.evaluate(() => { history.pushState(null, "", "/showcase"); dispatchEvent(new PopStateEvent("popstate")); }); },
@@ -117,6 +125,12 @@ try {
       page.on("pageerror", (e) => console.log("PAGEERROR", String(e.message).slice(0, 200)));
       page.setDefaultTimeout(120_000);
       await page.addInitScript(INIT, SHIFT);
+      /* As on J's PC: this browser has met the Helper. BF_REST=1: resting after 5 s, as the Builder does by itself once
+         nobody touches it (a test browser never rests unless asked, `core/lib/atRest.ts`). */
+      await page.addInitScript((rest) => {
+        try { localStorage.setItem("polio.helper.seen", "1"); } catch { /* a frame with no store */ }
+        if (rest) window.__restMs = { calm: 5000, still: 5000 };
+      }, !!process.env.BF_REST);
       await ctx.route("**/*", (r) => {
         if (r.request().url().startsWith(HELPER)) return helper(r);
         if (["GET", "HEAD", "OPTIONS"].includes(r.request().method())) return r.continue();
