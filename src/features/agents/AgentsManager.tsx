@@ -2358,6 +2358,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     row and no tab row; the head's buttons open what they held on the right. */}
                 {/* 🎚 USAGELIVE (J, 11 Dec: "make this the slider in my c panel"): browser tests at once, who runs, who waits. */}
                 {isDocked && !twin ? <BrowserRoom tone={cc.inner} /> : null}
+                {/* 📈 USAGELIVE: the live usage chart, a small box under the head that its own key folds away. */}
+                {isDocked && !twin && !startSwap ? <ColumnGraph tone={cc.inner} chats={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => !x.id.startsWith("pending:")).map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} /> : null}
                 {/* 📊 USAGEPANES: every chat's usage card (or one pane's), right of the panel. */}
                 {isDocked ? <UsageStrip owner={col.coord?.id ?? ""} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} tone={cc.inner} /> : null}
                 {isDocked ? <RightSpace feed={feed} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} base={base} now={now} tone={cc.inner} onAnswered={() => setTimeout(() => void readLanes(), 300)}
@@ -2439,7 +2441,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         );
                       })() : null}
                       {/* 🧭 COORDFLOW: every chat of this column (the coordinator first) one line of one live token graph, under the panes. */}
-                      {startSwap && isDocked ? null : <ColumnGraph tone={cc.inner} chats={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => !x.id.startsWith("pending:")).map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} />}
+                      {isDocked ? null : <ColumnGraph tone={cc.inner} chats={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => !x.id.startsWith("pending:")).map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} />}
                       {!col.panes.length && !(startSwap && isDocked) ? <p data-manager-no-panes="" className="m-0 px-1 py-2" style={{ fontSize: 12, color: SOFT }}>No chat is working under {col.label} just now.</p> : null}
                     </>
                   )}

@@ -21,7 +21,7 @@ import { STATE_COLOUR, type LaneChat } from "../agents/lanes";
 import { closeInbox, useInbox } from "../agents/inbox/store";
 import { Stage } from "../agents/inbox/HeadButtons";
 import { openGraphs, useGraphs } from "../agents/graphs/GraphsPage";
-import { useLoadLive } from "./TokenRise";
+import { useLoadLive } from "./load";
 import { cpuWords, memWords } from "./riseMath";
 import { cardFacts, cardOrder, cardSpark, spanWords, type CardFacts } from "./cardFacts";
 

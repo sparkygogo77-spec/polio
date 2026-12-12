@@ -1,0 +1,28 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T02:30:00.000Z",
+  "added": [
+    {
+      "words": "One live usage chart under the C-Panel's head: every chat a line that rises smoothly with its tokens, with its model beside it. Your turns are a speech mark, wakes an alarm. Press a line to fill the chart; drag to go back.",
+      "where": "[data-column-graph]",
+      "open": []
+    },
+    {
+      "words": "Notes fly from the coordinator into the chats that take them, on the chart, as it happens. Press the coloured tag on a line to see it again.",
+      "where": "[data-live-stage]",
+      "open": []
+    },
+    {
+      "words": "How full your week is, and which chats pushed it over each percent. Hover it for the list. All time turns the chart into bars, biggest chat first.",
+      "where": "[data-usage-live-bar]",
+      "open": []
+    }
+  ],
+  "removed": [
+    {
+      "words": "The two older token charts and the chat lengths graph on the Usage page: the live chart is the one chart now.",
+      "where": "[data-usage-live]",
+      "open": []
+    }
+  ]
+}

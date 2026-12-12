@@ -74,6 +74,7 @@ if (url) {
     await key.waitFor({ timeout: 90_000 });
     check("one usage key in the C-Panel's head", (await key.getAttribute("aria-label")) === "Usage");
     await key.click();
+    for (const f of ["now", "running", "kits"]) await page.locator(`[data-usage-fold-key="${f}"]`).click(); // shut until pressed since 📈 USAGEGRAPH
     await page.locator("[data-usage-now]").waitFor({ timeout: 20_000 });
     const s = await page.evaluate(() => ({
       sections: [...document.querySelectorAll("[data-usage-section]")].map((x) => x.getAttribute("data-usage-section")),
@@ -81,12 +82,10 @@ if (url) {
       bars: [...document.querySelectorAll("[data-now-bar]")].map((b) => Number(b.getAttribute("data-tokens"))),
       kitsOnBars: document.querySelectorAll("[data-now-bar] [data-bar-kit]").length,
       strip: document.querySelectorAll("[data-now-kit]").length,
-      says: document.querySelector("[data-graphs-says]")?.textContent ?? "",
     }));
     console.log("       ", JSON.stringify(s).slice(0, 300));
-    check("one workspace holds now, running, kits and the long-term graph", ["now", "running", "kits", "lengths"].every((x) => s.sections.includes(x)), s.sections.join(","));
+    check("one workspace holds running and kits beside the chart", ["rise", "running", "kits"].every((x) => s.sections.includes(x)), s.sections.join(","));
     check("the now graph has stacks with bars wearing kit icons", s.stacks > 0 && s.bars.length > 0 && s.kitsOnBars > 0);
-    check("the long-term graph is still there", /^(Falling|Rising|Flat|Not enough)/.test(s.says), s.says);
     const first = page.locator("[data-now-kit]").first();
     if (await first.count()) {
       await first.hover();
