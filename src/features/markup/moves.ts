@@ -12,6 +12,7 @@
  */
 import { useStudio, type StudioNode } from "@/features/studio/board/store";
 import { parentOf } from "@/features/studio/owner";
+import { refOf, type Row } from "@/features/editbatch/batch";
 import { landingOf, landingWords, nameOf, placeWords, type Landing, type Part, type Relation, type Spot } from "./edits";
 import { describe, LAYER, nameable, subjectOf, type Box, type Registered } from "./register";
 
@@ -93,19 +94,30 @@ export function besideOf(el: Element): { list: Element[]; across: boolean } {
   return { list, across };
 }
 
+/** 🧮 EDITBATCH: a holder's parts in order, as they stand: none on a long row, or with two parts that cannot be told apart. */
+function rowOf(holder: Element | null, list: readonly Element[]): Row | undefined {
+  if (!list.length || list.length > 24 || (!holder && !idOf(list[0]!))) return undefined;
+  const seats = list.map((e) => { const p = describe(e, "near"); return { ref: refOf(p), name: nameOf(p) }; });
+  if (new Set(seats.map((s) => s.ref)).size !== seats.length) return undefined;
+  const h = holder ? describe(holder, "near") : null;
+  return { in: h ? refOf(h) : "page", inName: h ? nameOf(h) : "", seats };
+}
+
 /** A part as the press names it, with where it sits among the parts beside it. */
 export function partOf(el: Element, how: Registered["how"] = "moved"): Part {
   const d: Part = describe(el, how);
   const { list, across } = besideOf(el);
   const holder = holderOf(el);
+  const row = rowOf(holder, list);
+  if (row) d.row = row;
   if (list.length > 1 || holder) d.place = placeWords(list.indexOf(el), list.length, holder ? nameOf(describe(holder, "near")) : undefined, across);
   return d;
 }
 
 /** How a part is pointed at in a landing: its node id on the board, else its own attribute, else its words. */
-export const refOf = (p: Registered) => p.nodeId ?? p.attr ?? p.name ?? p.text ?? p.tag;
+export { refOf };
 
-export type Over = { el: Element; part: Part; relation: Relation | "swap"; line: Box; words: string; spot?: Spot; mark?: Box };
+export type Over = { el: Element; part: Part; relation: Relation | "swap"; line: Box; words: string; spot?: Spot; mark?: Box; row?: Row };
 
 /** The parts a part holds, as J sees them, without the one being moved. */
 function kidsOf(el: Element, moving: Element): Element[] {
@@ -120,7 +132,7 @@ function kidsOf(el: Element, moving: Element): Element[] {
  * 🧰 MBAR: where inside a part a drop falls: beside the held part nearest the pointer, before it when the pointer
  * is on its near half (left of its middle in a row, above it in a column), after it otherwise.
  */
-function spotIn(el: Element, x: number, y: number, moving: Element): { spot: Spot; mark: Box } | null {
+function spotIn(el: Element, x: number, y: number, moving: Element): { spot: Spot; mark: Box; row?: Row } | null {
   const kids = kidsOf(el, moving);
   if (!kids.length) return null;
   const far = (e: Element) => { const r = e.getBoundingClientRect(); return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)); };
@@ -135,7 +147,8 @@ function spotIn(el: Element, x: number, y: number, moving: Element): { spot: Spo
   const d = describe(near, "near");
   const b = boxOfEl(near), t = 3;
   const mark: Box = across ? { x: relation === "before" ? b.x - t : b.x + b.w, y: b.y, w: t, h: b.h } : { x: b.x, y: relation === "before" ? b.y - t : b.y + b.h, w: b.w, h: t };
-  return { spot: { relation, of: refOf(d), ofName: nameOf(d), ...(relation === "before" && i === 0 ? { edge: "start" as const } : relation === "after" && i === order.length - 1 ? { edge: "end" as const } : {}) }, mark };
+  const row = rowOf(el, order);
+  return { ...(row ? { row } : {}), spot: { relation, of: refOf(d), ofName: nameOf(d), ...(relation === "before" && i === 0 ? { edge: "start" as const } : relation === "after" && i === order.length - 1 ? { edge: "end" as const } : {}) }, mark };
 }
 
 /** Where the part `moving` would land if dropped at (x, y): what is under the pointer, other than the part itself and what is in it. */
@@ -164,7 +177,7 @@ export function landingAt(x: number, y: number, moving: Element): Over | null {
 }
 
 /** The landing a drop records. */
-export const landingFrom = (o: Over): Landing => ({ relation: o.relation as Relation, of: refOf(o.part), ofName: nameOf(o.part), words: o.words, ...(o.spot ? { beside: o.spot } : {}) });
+export const landingFrom = (o: Over): Landing => ({ relation: o.relation as Relation, of: refOf(o.part), ofName: nameOf(o.part), words: o.words, ...(o.spot ? { beside: o.spot } : {}), ...((r) => (r ? { row: r } : {}))(o.relation === "inside" ? o.row : o.part.row) });
 
 /** A copy of a part for the layer: the same look, nothing in it that the page could mistake for the part itself. */
 export function copyOf(el: Element): HTMLElement {

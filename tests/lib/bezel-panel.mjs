@@ -64,14 +64,15 @@ export async function openPanel(base, shots, { kept = true, answers = {} } = {})
     : r.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "not here" })));
   await ctx.addInitScript((kept) => { try { localStorage.setItem("polio.helper.seen", "1"); localStorage.setItem("polio.markup.kept.v1", JSON.stringify(kept)); } catch {} }, kept ? KEPT : { edits: [], pics: {}, focus: null, zoom: false, failed: "" });
   const page = await ctx.newPage();
-  page.setDefaultTimeout(30_000);
-  page.setDefaultNavigationTimeout(150_000); /* a dev server on a busy PC takes over 30 s to hand over the first page */
+  const slow = Number(process.env.SLOW) || 1; /* SLOW=4: every wait four times as long, for a PC with many chats at work */
+  page.setDefaultTimeout(30_000 * slow);
+  page.setDefaultNavigationTimeout(150_000 * slow); /* a dev server on a busy PC takes over 30 s to hand over the first page */
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await openBoard(page, base, "solface");
-  await page.locator("[data-agents-key]").first().waitFor({ timeout: 60_000 });
+  await page.locator("[data-agents-key]").first().waitFor({ timeout: 60_000 * slow });
   await page.locator("[data-agents-key]").first().click();
-  await page.locator("[data-agents-left] [data-terminal-line]").waitFor({ timeout: 60_000 });
+  await page.locator("[data-agents-left] [data-terminal-line]").waitFor({ timeout: 60_000 * slow });
   await page.waitForTimeout(1200);
   const shoot = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
   const rectOf = (sel) => page.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, b: r.bottom, r: r.right }; }, sel);
