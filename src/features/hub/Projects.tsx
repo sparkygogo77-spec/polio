@@ -18,6 +18,7 @@ import { openMod } from "./ModPage";
 import { openInterface } from "./InterfacePage";
 import { ask } from "@/features/home/kinds";
 import { leaveHome } from "@/features/home/store";
+import { enterBoard } from "@/features/home/boardShows";
 import { create } from "zustand";
 import { MobConsole } from "@/features/mobmaker/MobConsole";
 import { OpenInSandbox } from "./sandui/OpenInSandbox";
@@ -58,7 +59,7 @@ function openProject(p: HubProject) {
   const [kind, id] = [p.id.slice(0, p.id.indexOf(":")), p.id.slice(p.id.indexOf(":") + 1)];
   /* A mod opens its own page here in Home (brief item 2); its files stay in the C-Panel's Files too. */
   if (kind === "mod") { openInterface(null); return openMod(id); }
-  if (kind === "site") return leaveHome(() => { focusFloating(null); void useBuilds.getState().open(id); });
+  if (kind === "site") return leaveHome(() => { focusFloating(null); enterBoard(id); void useBuilds.getState().open(id); });
   if (id === "research") return leaveHome(() => openPage("/research"));
   if (id === "builder") return leaveHome(() => focusFloating(null));
   /* 🏠 HOMEFIX item 4: the Console helper and the tray icon open their own page here, not what was under Home. */

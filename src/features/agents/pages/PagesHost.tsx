@@ -20,6 +20,7 @@ import {
 } from "@/core/shell/workspacePages";
 import { useRingKeys } from "@/core/ui/focusRing";
 import { openDock, useAgents } from "../store";
+import { useHome } from "@/features/home/store";
 import { Workspace } from "@/features/studio/Workspace";
 
 /** The page a tab shows, drawn by its route's own component. */
@@ -34,6 +35,7 @@ export function PagesHost() {
   const tabs = useWorkspacePages((s) => s.tabs);
   const active = useWorkspacePages((s) => s.active);
   const shown = useWorkspacePages((s) => s.shown);
+  const home = useHome((s) => s.open);
 
   React.useEffect(() => {
     /* Opening a page puts the coordinator column beside it. */
@@ -77,6 +79,8 @@ export function PagesHost() {
 
   if (!tabs.length || !mounted) return null;
   if (!shown) {
+    /* 📑 PROPERPAGES 2: on Home its own × stands here, and goes back to the page. */
+    if (home) return null;
     return (
       <button type="button" data-workspace-pages-back="" onClick={() => showPages(true)} title="Bring the open pages back into the workspace"
         style={{ position: "absolute", top: 8, right: 10, zIndex: 46, padding: "4px 10px", borderRadius: 999, border: "1px solid var(--border, rgba(255,255,255,0.18))", background: "var(--bg)", color: "var(--fg)", fontSize: 12, cursor: "pointer" }}>
