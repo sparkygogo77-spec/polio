@@ -23,6 +23,8 @@ import { FocusBar } from "../focus/FocusBar";
 import { ScreenList } from "./ScreenList";
 import { PartWords } from "./PartWords";
 import { LiveControl } from "@/features/markup/LiveControl";
+import { PartMenu, type PartAct } from "@/features/markup/PartMenu";
+import { openMarkup } from "@/features/markup/store";
 import { partChip, type Verdict } from "./toPrompt";
 import { openChip } from "@/features/studio/pastepic/store";
 import { codeOf, landPending, loadHooks, movesText, nameOf, partAt, takePart, type CodeTie } from "./dissect";
@@ -61,25 +63,6 @@ export async function copyMoves(): Promise<string> {
 }
 
 interface Seen { el: Element; name: string; code: CodeTie; box: DOMRect }
-
-type MenuAct = "chip" | "remove" | "edit" | "board" | "stop";
-const ACTS: [MenuAct, string, string][] = [
-  ["chip", "⌖ Into the prompt", "Its picture as a chip; picking goes on (Shift+click)"],
-  ["remove", "✕ Remove it", "Into the prompt, asking for it to be taken out of the Builder"],
-  ["edit", "✥ Move or draw on it", "Opens its picture over the workspace, its parts there to move"],
-  ["board", "▦ Onto a board", "Cut into its parts on an Interface board"],
-  ["stop", "Stop picking", "Esc"],
-];
-/** 🎯 The right press's list while picking: what to do with the outlined part. */
-function PickMenu({ at, name, run }: { at: { x: number; y: number }; name: string; run: (what: MenuAct) => void }) {
-  return (
-    <div data-dissect-ui="" data-pick-menu="" role="menu" aria-label={name} className="fixed flex flex-col" style={{ zIndex: 2147483001, left: Math.min(at.x, window.innerWidth - 190), top: Math.min(at.y, window.innerHeight - 150), width: 180, padding: 4, borderRadius: 8, background: "#1d1530", border: "1px solid #7c5cff", boxShadow: "0 10px 30px rgba(0,0,0,.6)" }}>
-      {ACTS.map(([id, label, title]) => (
-        <button key={id} type="button" role="menuitem" data-pick-act={id} title={title} onClick={() => run(id)} className="rounded px-2 py-1 text-left text-[12px] font-semibold text-white hover:bg-white/15" style={{ cursor: "pointer" }}>{label}</button>
-      ))}
-    </div>
-  );
-}
 
 function Outline({ seen, depth, added }: { seen: Seen; depth: number; added: number }) {
   const b = seen.box;
@@ -133,7 +116,7 @@ function PickLayer() {
   const count = React.useRef(0);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   const menuRef = React.useRef(menu); menuRef.current = menu;
-  const act = React.useRef<(what: MenuAct) => void>(() => {});
+  const act = React.useRef<(what: PartAct) => void>(() => {});
 
   React.useEffect(() => {
     let alive = true;
@@ -162,7 +145,11 @@ function PickLayer() {
       return got;
     };
     act.current = (what) => {
+      if (what === "bigger") { bigger(); return; }
       setMenu(null);
+      if (what === "other") { off(); openMarkup("builder"); return; }
+      /* The chip goes in and the caret is right after it. */
+      if (what === "note") { void chip(true); return; }
       if (what === "stop") { off(); return; }
       if (what === "board") { void take(); return; }
       if (what === "edit") { void chip(true).then(async (c) => { if (c && (await c.ready)) await openChip(c.token); }); return; }
@@ -209,6 +196,11 @@ function PickLayer() {
       trail.current = part ? [part] : [];
       show(part);
     }
+    function bigger() {
+      const el = current();
+      const up = el?.parentElement && idx ? partAt(el.parentElement, idx) : null;
+      if (up) { trail.current.push(up); show(up); }
+    }
     const move = (e: PointerEvent) => aim(e.clientX, e.clientY);
     const ours = (t: EventTarget | null) => t instanceof Element && !!t.closest("[data-dissect-ui], [data-dissect-press]");
     const press = (e: PointerEvent | MouseEvent) => {
@@ -233,9 +225,7 @@ function PickLayer() {
       if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) void chip(); else if (count.current) void chip(true); else void take(); return; }
       if (e.key === "ArrowUp") {
         e.preventDefault(); e.stopPropagation();
-        const el = current();
-        const up = el?.parentElement ? partAt(el.parentElement, idx) : null;
-        if (up) { trail.current.push(up); show(up); }
+        bigger();
       }
       if (e.key === "ArrowDown") {
         e.preventDefault(); e.stopPropagation();
@@ -261,7 +251,7 @@ function PickLayer() {
     };
   }, [off]);
 
-  return seen ? createPortal(<><Outline seen={seen} depth={trail.current.length - 1} added={added} />{menu ? <PickMenu at={menu} name={seen.name} run={(w) => act.current(w)} /> : null}</>, document.body) : null;
+  return seen ? createPortal(<><Outline seen={seen} depth={trail.current.length - 1} added={added} />{menu ? <PartMenu at={menu} name={seen.name} tool="crosshair" run={(w) => act.current(w)} /> : null}</>, document.body) : null;
 }
 
 /** The top bar's press, the layer while picking, and a pick that waited for its build to open. */
