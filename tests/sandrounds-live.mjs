@@ -49,7 +49,7 @@ await page.route("http://127.0.0.1:47821/**", async (route) => {
 });
 await page.goto(`${BASE}/api/version`, { waitUntil: "load", timeout: 300_000 });
 await seedBoard(page, readBoard("pst"));
-await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (/^polio\.sand/.test(k)) localStorage.removeItem(k); localStorage.setItem("polio.sandbox.layout.v1", "icons"); });
+await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (/^polio\.sand/.test(k)) localStorage.removeItem(k); localStorage.setItem("polio.sandbox.layout.v1", "icons"); /* 🎭 SKINFIT: this test is about the anvil and its cards */ localStorage.setItem("polio.sandrounds.three.v1", "false"); });
 await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded", timeout: 300_000 });
 await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels?.round; }, null, { timeout: 400_000, polling: 1000 });
 await page.waitForTimeout(1500);

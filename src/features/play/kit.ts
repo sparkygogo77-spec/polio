@@ -14,6 +14,7 @@ import { BlockEdits, type Target } from "./blocks.ts";
 import { bobView, shakeView } from "../playtest/physics.ts";
 import { GunPlay } from "./gun.ts";
 import { faceTurn } from "./ports.ts";
+import { HeldPlay, type Mirror } from "./held.ts";
 
 const D = THREE.MathUtils.degToRad;
 /** The lantern's place in the view (70° hand pass, metres in front of the eye), measured off J's screenshot: lower
@@ -43,7 +44,7 @@ export class PlayKit {
   readonly arm = new GameArm(true);
   private armInner: THREE.Object3D;
   /** 🔨 ANVIL: the other fist (the same arm, mirrored), up only while your hands are bare. */
-  private other = new GameArm(true);
+  private other = new GameArm(true, true);
   private armTail: THREE.Matrix4;
   /** The block in the fist (inside the arm). */
   private fistItem = new THREE.Group();
@@ -63,6 +64,8 @@ export class PlayKit {
   private ctx: PlayCtx | null = null;
   /** 🔫 GUN1911B: the 1911 when one is in your hand (its own hand pass, shots, effects). */
   readonly gun = new GunPlay();
+  /** 🎭 SKINFIT: a gauntlet, a ring or any other thing, in its own hand pass. */
+  readonly worn = new HeldPlay();
 
   constructor() {
     this.hand.name = "play_hand";
@@ -84,9 +87,13 @@ export class PlayKit {
     if (this.hand.parent !== camera) camera.add(this.hand);
     if (this.edits.group.parent !== scene) scene.add(this.edits.group);
   }
-  show(on: boolean) { this.hand.visible = on; this.edits.group.visible = on; this.gun.show(on && this.holdsGun()); if (!on) { this.attacking = false; this.edits.stopDig(); this.edits.show(null); } }
+  show(on: boolean) { this.hand.visible = on; this.edits.group.visible = on; this.gun.show(on && this.holdsGun()); this.worn.shown = on && this.holdsWorn(); if (!on) { this.attacking = false; this.edits.stopDig(); this.edits.show(null); } }
   /** 🔫 GUN1911B: a gun is in your hand. */
   holdsGun() { return this.hotbar.held.kind === "gun"; }
+  /** 🎭 SKINFIT: something worn or wielded that is no gun, lantern or block. */
+  holdsWorn() { const k = this.hotbar.held.kind; return k === "glove" || k === "ring" || k === "thing"; }
+  /** 🎭 SKINFIT: what the body in third person holds and does (null: bare hands, a block or a lantern). */
+  mirror(): Mirror | null { return this.holdsGun() ? this.gun.mirror() : this.holdsWorn() ? this.worn.mirror() : null; }
 
   /** Puts the item in your hand: a lantern lower left (loaded once), a block in the fist. */
   setItem(item: HeldItem) {
@@ -96,7 +103,10 @@ export class PlayKit {
     this.motion.fists = bare;
     this.other.group.visible = bare;
     this.arm.group.position.set(0, 0, 0); this.arm.group.rotation.set(0, 0, 0);
+    const worn = item.kind === "glove" || item.kind === "ring" || item.kind === "thing";
+    this.worn.shown = worn && this.hand.visible;
     if (bare) { this.arm.group.visible = true; this.gun.show(false); this.lantern.visible = false; return; }
+    if (worn) { this.arm.group.visible = false; this.gun.show(false); this.lantern.visible = false; this.attacking = false; this.edits.stopDig(); this.worn.take(item.url ?? "", item.label); return; }
     /* 🔫 GUN1911B: a gun is drawn in its own pass with its own arm; this hand's arm and lantern step aside. */
     const gun = item.kind === "gun";
     this.arm.group.visible = !gun;
@@ -156,6 +166,7 @@ export class PlayKit {
   /** Left button down / up. Down swings at once (and hits a creature in reach); held, it digs the block looked at. */
   attack(down: boolean, ctx: Pick<PlayCtx, "camera" | "creatures"> | null = this.ctx) {
     if (this.holdsGun()) { this.gun.pull(down, this.gunCtx()); return; }
+    if (this.holdsWorn()) { this.worn.use(down); if (down && ctx) this.hitCreature(ctx); return; }
     this.attacking = down;
     if (!down) { this.edits.stopDig(); return; }
     this.motion.swing();
@@ -164,22 +175,24 @@ export class PlayKit {
   /** Right button: places the held block. False when the hand holds nothing placeable (the cursor menu then opens). */
   use(body: { x: number; feet: number; z: number }): boolean {
     if (this.holdsGun()) { this.gun.aimDown(true); return true; }
+    if (this.holdsWorn()) { this.worn.raise(true); return true; }
     if (!this.hotbar.placeable()) return false;
     if (this.edits.place(this.aim, this.hotbar.held, body)) this.motion.swing();
     return true;
   }
 
   /** 🔫 GUN1911B: the right button let go (stops aiming down the sights). */
-  useUp() { if (this.holdsGun()) this.gun.aimDown(false); }
+  useUp() { if (this.holdsGun()) this.gun.aimDown(false); else if (this.holdsWorn()) this.worn.raise(false); }
   /** 🔫 GUN1911B: R reloads, T inspects while a gun is in hand. True when the key was the gun's. */
   key(code: string): boolean {
+    if (this.holdsWorn()) return this.worn.key(code);
     if (!this.holdsGun()) return false;
     if (code === "KeyR") { this.gun.reload(); return true; }
     if (code === "KeyT") { this.gun.inspect(); return true; }
     return false;
   }
   /** 🔫 GUN1911B: after the world is drawn: the gun's hand pass. */
-  overlay(renderer: THREE.WebGLRenderer) { const c = this.ctx?.camera; if (c && this.holdsGun() && this.hand.visible) this.gun.overlay(renderer, c); }
+  overlay(renderer: THREE.WebGLRenderer) { const c = this.ctx?.camera; if (!c) return; if (this.holdsGun() && (this.hand.visible || this.gun.outside)) this.gun.overlay(renderer, c); else if (this.holdsWorn() && this.hand.visible) this.worn.overlay(renderer, c.aspect); }
   /** 🔫 GUN1911B: the world view narrows while you aim down the sights. */
   zoom() { return this.holdsGun() ? this.gun.zoom() : 1; }
   private gunCtx(ctx: PlayCtx | null = this.ctx) {
@@ -271,7 +284,7 @@ export class PlayKit {
     if (ctx.shake && ctx.shake.deg > 0) { const s = shakeView(ctx.shake.t, ctx.shake.deg); camera.rotateX(s.rx); camera.rotateZ(s.rz); }
     /* 🔫 GUN1911B: the gun's clips, kick on the view and its effects in the world. */
     this.gun.show(gun && this.hand.visible);
-    const gunBusy = gun ? this.gun.frame(this.gunCtx(ctx)!) : false;
+    const gunBusy = gun ? this.gun.frame(this.gunCtx(ctx)!) : this.holdsWorn() ? this.worn.frame({ dt, sway: p.sway, bob: p.bob }) : false;
     camera.updateMatrixWorld();
     const settling = Math.abs(p.sway[0]) + Math.abs(p.sway[1]) > 1e-4 || Math.abs(p.lantern[0]) + Math.abs(p.lantern[1]) > 1e-3 || p.swing > 0 || this.motion.bob > 1e-3;
     return settling || busyBlocks || this.attacking || gunBusy;
@@ -300,9 +313,9 @@ export class PlayKit {
       aim: this.aim ? { at: this.aim.at, face: this.aim.face, kind: this.aim.kind, dist: r(this.aim.dist) } : null,
       breaking: this.edits.breaking ? { t: r(this.edits.breaking.t), total: this.edits.breaking.total } : null,
       ...this.edits.stats, own: this.edits.own.size, hits: this.hits.length,
-      gun: this.holdsGun() ? this.gun.info() : null,
+      gun: this.holdsGun() ? this.gun.info() : null, worn: this.holdsWorn() ? this.worn.info() : null,
     };
   }
 
-  dispose() { this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); }
+  dispose() { this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); this.worn.dispose(); }
 }

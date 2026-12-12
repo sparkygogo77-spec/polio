@@ -3,13 +3,13 @@ import * as React from "react";
 import type { RouteProps } from "@/core/types";
 import { DIM, EDGE, INK, Key, Row, SANS } from "@/features/samples/ui";
 import { SIDES, SIZE, parts, rectOf, spotAt, type Layer, type PartId } from "./layout";
-import { blank, colourAt, coloursOf, dab, fromPicture, line, looksSlim, toSave, type Px, type Tool } from "./pixels";
+import { blank, colourAt, coloursOf, dab, line, looksSlim, toSave, type Px, type Tool } from "./pixels";
+import { KEEP, readPicture, readStore, setWorn, useWorn, wearNow, type Kept, type Store } from "./worn";
+import { PEOPLE } from "./people";
 import { SkinView } from "./SkinView";
 import designs from "./designs.json";
 
-const GOLD = "#ffd84d", TEAL = "#4be3c8", KEEP = "polio.skins.v1";
-interface Kept { id: string; name: string; slim: boolean; png: string; at: number }
-interface Store { open: string | null; mine: Kept[] }
+const GOLD = "#ffd84d", TEAL = "#4be3c8";
 
 const TOOLS: { id: Tool; icon: string; name: string; key: string; what: string }[] = [
   { id: "draw", icon: "✏️", name: "Draw", key: "B", what: "Paint pixels" }, { id: "rub", icon: "🧽", name: "Rub out", key: "E", what: "Clear clothes, or go back to bare skin" },
@@ -19,19 +19,11 @@ const TOOLS: { id: Tool; icon: string; name: string; key: string; what: string }
 
 /* ---- files ---- */
 function canvasOf(px: Px): HTMLCanvasElement { const c = document.createElement("canvas"); c.width = c.height = SIZE; c.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(px), SIZE, SIZE), 0, 0); return c; }
-async function readPicture(src: string): Promise<{ px: Px; slim: boolean } | { wrong: string }> {
-  const im = new Image(); im.src = src;
-  try { await im.decode(); } catch { return { wrong: "That file is not a picture this browser can open." }; }
-  if (im.naturalWidth > 4096 || im.naturalHeight > 4096) return { wrong: "That picture is far too big to be a skin." };
-  const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext("2d", { willReadFrequently: true })!; g.drawImage(im, 0, 0);
-  return fromPicture(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
-}
-const readStore = (): Store => { try { const v = JSON.parse(localStorage.getItem(KEEP) ?? "") as Store; return Array.isArray(v.mine) ? v : { open: null, mine: [] }; } catch { return { open: null, mine: [] }; } };
 const writeStore = (s: Store): boolean => { try { localStorage.setItem(KEEP, JSON.stringify(s)); return true; } catch { return false; } };
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** A skin's face, hood and all, as its little picture. */
-function Head({ src, size = 38 }: { src: string; size?: number }) {
+export function Head({ src, size = 38 }: { src: string; size?: number }) {
   const k = size / 8, cut = (x: number): React.CSSProperties => ({ position: "absolute", inset: 0, backgroundImage: `url(${src})`, backgroundSize: `${64 * k}px ${64 * k}px`, backgroundPosition: `${-x * k}px ${-8 * k}px`, imageRendering: "pixelated" });
   return <span aria-hidden style={{ position: "relative", width: size, height: size, flex: "none", borderRadius: 5, overflow: "hidden", display: "block" }}><span style={cut(8)} /><span style={cut(40)} /></span>;
 }
@@ -84,6 +76,10 @@ export function SkinEditor(_: RouteProps) {
   const [layer, setLayer] = React.useState<Layer>("over"), [clothes, setClothes] = React.useState(true), [hidden, setHidden] = React.useState<PartId[]>([]), [walk, setWalk] = React.useState(false), [face, setFace] = React.useState({ yaw: 0, n: 0 });
   const past = React.useRef<Px[]>([]), next = React.useRef<Px[]>([]), start = React.useRef<Px | null>(null), was = React.useRef<[number, number] | null>(null), file = React.useRef<HTMLInputElement>(null), [drag, setDrag] = React.useState(false);
   const ready = React.useRef(false);
+  /* 🎭 SKINFIT: the shelf's skin this came from, and the one you wear in the rounds and the sandbox */
+  const [from, setFrom] = React.useState(""), on = useWorn((s) => s.id);
+  const asWorn = id ? `mine:${id}` : PEOPLE.some((p) => p.id === from) ? from : from ? `design:${from}` : "", wearing = !!asWorn && on === asWorn;
+  const wearIt = () => { setWorn(asWorn || `mine:${keep(name, slim, null)}`); setSay(`You wear ${name.trim() || "it"} now: your arm in first person and your body in third, in the rounds and the sandbox.`); };
 
   const show = (p: Px, s: boolean, n: string, as: string | null) => { px.current = p; past.current = []; next.current = []; setSlim(s); setName(n); setId(as); bump(); };
   /** Keeps what is open, in this browser. A design is only kept once something on it changed. */
@@ -91,10 +87,10 @@ export function SkinEditor(_: RouteProps) {
     const one: Kept = { id: as ?? newId(), name: n, slim: s, png: canvasOf(toSave(px.current, s)).toDataURL("image/png"), at: Date.now() };
     const old = readStore().mine, list = old.some((m) => m.id === one.id) ? old.map((m) => (m.id === one.id ? one : m)) : [one, ...old];
     if (!writeStore({ open: one.id, mine: list })) setSay("This browser is full, so this skin is not kept here. Save the file now.");
-    setMine(list); setId(one.id); return one.id;
+    setMine(list); setId(one.id); void wearNow(); return one.id;
   }, []);
 
-  const openDesign = async (d: (typeof designs)[number]) => { const r = await readPicture(`/skins/${d.id}.png`); if ("wrong" in r) { setSay("That design did not load. Try it again."); return; } show(r.px, false, d.name, null); setSay(d.why); const s = readStore(); writeStore({ ...s, open: `design:${d.id}` }); };
+  const openDesign = async (d: { id: string; name: string; why: string }) => { const r = await readPicture(`/skins/${d.id}.png`); if ("wrong" in r) { setSay("That design did not load. Try it again."); return; } show(r.px, false, d.name, null); setSay(d.why); setFrom(d.id); const s = readStore(); writeStore({ ...s, open: `design:${d.id}` }); };
   const openMine = async (m: Kept) => { const r = await readPicture(m.png); if ("wrong" in r) { setSay(r.wrong); return; } show(r.px, m.slim, m.name, m.id); setSay(""); const s = readStore(); writeStore({ ...s, open: m.id }); };
   const openFile = async (f: File | undefined) => {
     if (!f) return; const url = URL.createObjectURL(f), r = await readPicture(url); URL.revokeObjectURL(url);
@@ -102,7 +98,7 @@ export function SkinEditor(_: RouteProps) {
     const n = f.name.replace(/\.[a-z]+$/i, "") || "My skin"; show(r.px, r.slim, n, null); keep(n, r.slim, null); setSay(`${n} is open${r.slim ? ", with slim arms" : ""}.`);
   };
   const openers = React.useRef({ openDesign, openMine }); openers.current = { openDesign, openMine };
-  React.useEffect(() => { if (ready.current) return; ready.current = true; const s = readStore(); setMine(s.mine); const m = s.mine.find((x) => x.id === s.open); if (m) void openers.current.openMine(m); else void openers.current.openDesign(designs.find((d) => `design:${d.id}` === s.open) ?? designs[0]!); }, []);
+  React.useEffect(() => { if (ready.current) return; ready.current = true; const s = readStore(); setMine(s.mine); const m = s.mine.find((x) => x.id === s.open); if (m) void openers.current.openMine(m); else void openers.current.openDesign([...designs, ...PEOPLE].find((d) => `design:${d.id}` === s.open) ?? designs[0]!); }, []);
 
   /* ---- painting ---- */
   const paint = (x: number, y: number, first: boolean) => {
@@ -142,13 +138,15 @@ export function SkinEditor(_: RouteProps) {
       <style>{CSS}</style>
       <div data-skin-in="">
         <aside data-skin-panel="shelf" style={panel}>
-          <Row><Key data-skin-open="" colour={TEAL} onClick={() => file.current?.click()}>Open a skin</Key><Key data-skin-new="" onClick={() => { show(blank(slim), slim, "My skin", null); setLayer("base"); setSay("A bare body. Paint the skin, then Clothes over it."); }}>New</Key></Row>
+          <Row><Key data-skin-open="" colour={TEAL} onClick={() => file.current?.click()}>Open a skin</Key><Key data-skin-new="" onClick={() => { setFrom(""); show(blank(slim), slim, "My skin", null); setLayer("base"); setSay("A bare body. Paint the skin, then Clothes over it."); }}>New</Key></Row>
           <input ref={file} data-skin-file="" type="file" accept="image/png" hidden onChange={(e) => { void openFile(e.target.files?.[0]); e.target.value = ""; }} />
           <div data-skin-list="" style={{ display: "grid", gap: 3, alignContent: "start" }}>
             {mine.length ? <h2 style={{ ...head, color: TEAL, gridColumn: "1/-1" }}>Yours</h2> : null}
             {mine.map((m) => <div key={m.id} style={{ display: "flex", gap: 2, minWidth: 0 }}><Key data-skin-mine={m.id} on={id === m.id} colour={TEAL} onClick={() => void openMine(m)} style={row(id === m.id)}><Head src={m.png} size={30} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</span></Key><Key aria-label={`Remove ${m.name}`} title="Remove" onClick={() => drop(m)} style={{ borderColor: "transparent", padding: "3px 8px", color: DIM }}>×</Key></div>)}
             {gone ? <Key data-skin-back="" colour={GOLD} on onClick={back} style={{ gridColumn: "1/-1", justifySelf: "start" }}>Bring back {gone.name}</Key> : null}
-            <h2 style={{ ...head, color: GOLD, gridColumn: "1/-1", marginTop: mine.length ? 8 : 0 }}>Masked villains</h2>
+            <h2 style={{ ...head, color: GOLD, gridColumn: "1/-1", marginTop: mine.length ? 8 : 0 }}>Plain people</h2>
+            {PEOPLE.map((d) => <Key key={d.id} data-skin-person={d.id} title={d.why} on={!id && from === d.id} colour={GOLD} onClick={() => void openDesign(d)} style={row(!id && from === d.id)}><Head src={`/skins/${d.id}.png`} /><span style={{ minWidth: 0 }}>{d.name}</span></Key>)}
+            <h2 style={{ ...head, color: GOLD, gridColumn: "1/-1", marginTop: 8 }}>Masked villains</h2>
             {designs.map((d) => <Key key={d.id} data-skin-design={d.id} title={d.why} on={!id && name === d.name} colour={GOLD} onClick={() => void openDesign(d)} style={row(!id && name === d.name)}><Head src={`/skins/${d.id}.png`} /><span style={{ minWidth: 0 }}>{d.name}</span></Key>)}
           </div>
         </aside>
@@ -156,7 +154,7 @@ export function SkinEditor(_: RouteProps) {
         <main data-skin-panel="figure" style={{ ...panel, gridTemplateRows: "auto minmax(0,1fr) auto", alignContent: "stretch" }}>
           <Row style={{ justifyContent: "space-between" }}>
             <input data-skin-name="" aria-label="Name of this skin" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} onBlur={() => { if (id) keep(name.trim() || "My skin", slim, id); }} style={{ flex: "1 1 140px", minWidth: 0, background: "transparent", border: 0, borderBottom: `1px solid ${EDGE}`, color: INK, font: `800 17px ${SANS}`, padding: "3px 2px" }} />
-            <Row><Key data-skin-undo="" disabled={!past.current.length} onClick={undo} title="Ctrl+Z">Undo</Key><Key data-skin-redo="" disabled={!next.current.length} onClick={redo} title="Ctrl+Y">Redo</Key><Key data-skin-save="" on colour="#7dff9a" onClick={save}>Save file</Key></Row>
+            <Row><Key data-skin-undo="" disabled={!past.current.length} onClick={undo} title="Ctrl+Z">Undo</Key><Key data-skin-redo="" disabled={!next.current.length} onClick={redo} title="Ctrl+Y">Redo</Key><Key data-skin-wear={asWorn} on={wearing} colour={TEAL} title="Wear it in the rounds and in the sandbox" onClick={wearIt}>{wearing ? "You wear it" : "Wear it"}</Key><Key data-skin-save="" on colour="#7dff9a" onClick={save}>Save file</Key></Row>
           </Row>
           <SkinView px={now} version={version} slim={slim} layer={layer} over={clothes} hidden={hidden} walk={walk} face={face} onPaint={paint} onDone={done} />
           <div style={{ display: "grid", gap: 7 }}>
