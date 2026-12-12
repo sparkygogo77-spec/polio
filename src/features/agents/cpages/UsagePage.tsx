@@ -1,16 +1,18 @@
 "use client";
 /**
  * 📑 PROPERPAGES, the Usage page: the live chart (📈 USAGELIVE's own, moved here from under the head), then one small
- * row per chat, the biggest spender first: its line, what it spent in all and in the last 10 minutes. A press opens the
- * chat's whole card right of the panel, as a pane's token line does.
+ * bar per chat (📊 USAGELINES, J 12 Dec: "sized from the left based on token count and listed by recency"): as long as its
+ * tokens, in its colour, the newest first, its turns and the average along it. A press opens the chat's whole card right of
+ * the panel, as a pane's token line does; ▾ opens what it did, in order.
  */
 import * as React from "react";
-import { cardFacts, cardSpark } from "../../usage/cardFacts";
+import { cardFacts } from "../../usage/cardFacts";
+import { TokenBar } from "../../usage/live/Bars";
 import { openUsage } from "../../usage/UsageStrip";
 import { ColumnGraph } from "../graphs/ColumnGraph";
 import { tok } from "../graph/tokenLay";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
-import { DIM, List, Quiet, rowLook } from "./parts";
+import { List, Quiet } from "./parts";
 
 export interface UsageChat { id: string; label: string; emoji: string; colour: string }
 
@@ -18,17 +20,15 @@ export function UsagePage({ chats, tone, now }: { chats: readonly UsageChat[]; t
   useTokensLive();
   const byId = useTokenStore((s) => s.byId);
   const read = useTokenStore((s) => s.read);
-  const rows = chats.map((c) => ({ c, f: cardFacts(byId[c.id], null, now) })).sort((a, b) => b.f.total - a.f.total);
+  const rows = chats.map((c) => ({ c, f: cardFacts(byId[c.id], null, now) })).sort((a, b) => (byId[b.c.id]?.steps.at(-1)?.at ?? 0) - (byId[a.c.id]?.steps.at(-1)?.at ?? 0));
+  const most = Math.max(1, ...rows.map((r) => r.f.total));
   return (
     <List name="usage">
       <ColumnGraph chats={chats} tone={tone} />
       {read && !read.ok ? <Quiet>Start the Polio Helper on this PC to see each chat&apos;s tokens.</Quiet> : null}
       {rows.map(({ c, f }) => (
-        <button key={c.id} type="button" data-cpage-usage={c.id} title={`${c.label}: open its whole card`} onClick={() => openUsage(c.id)} className="flex shrink-0 items-center text-left" style={{ ...rowLook(c.colour), gap: 8, cursor: "pointer" }}>
-          <span className="min-w-0 truncate" style={{ flex: "1 1 80px", fontWeight: 700 }}>{c.label}</span>
-          <svg aria-hidden viewBox="0 -1 70 20" preserveAspectRatio="none" style={{ flex: "1 1 60px", minWidth: 30, height: 18 }}><polyline points={cardSpark(byId[c.id], 70, 18).line} fill="none" stroke={c.colour} strokeWidth={1.5} vectorEffect="non-scaling-stroke" /></svg>
-          <span style={{ flex: "none", minWidth: 62, textAlign: "right" }}><b style={{ color: c.colour }}>{f.has ? tok(f.total) : "–"}</b><span style={{ display: "block", fontSize: 10, lineHeight: "12px", color: f.spiking ? "#ff9a7d" : DIM }}>{f.recent ? `+${tok(f.recent)} in 10m` : "quiet"}</span></span>
-        </button>
+        <TokenBar key={c.id} chat={{ ...c, tokens: f.total, steps: byId[c.id]?.steps ?? null }} most={most} press={c.id} title={`${c.label}: open its whole card`} onCard={() => openUsage(c.id)}
+          info={f.has ? <>{f.turns} turn{f.turns === 1 ? "" : "s"} · {tok(f.turns ? f.total / f.turns : 0)} a turn · <span style={{ color: f.spiking ? "#ff9a7d" : undefined }}>{f.recent ? `+${tok(f.recent)} in 10m` : "quiet"}</span></> : "no step in the last day"} />
       ))}
       {!rows.length ? <Quiet>No chat in this panel.</Quiet> : null}
     </List>

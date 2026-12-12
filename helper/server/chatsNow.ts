@@ -36,7 +36,9 @@ export const watcherLogFor = (lanesFile: string) => join(pleoOf(lanesFile), "age
  * 🛑 RUNSTOP: `since` = when its last step began or ended (the chat's own status time), so the Builder can put the most
  * recent first; `coord` = a coordinator (🧭 or "Coordinator" in its name), never stopped from the list.
  */
-export type ChatProgram = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; startedAt: string | null; stopsAt: string | null; since?: string | null; coord?: boolean };
+export type ChatProgram = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; startedAt: string | null; stopsAt: string | null; since?: string | null; coord?: boolean;
+  /** 📊 USAGELINES: what an idle chat still has going ("shell", "test server", "helper"): it is waiting on it, not done. */
+  background?: string[] };
 /**
  * 🧹 SWEEP3: one test server = one tree (its starter, the server and its build workers), `pid` its top, `mb` all of it.
  * `owner` is the chat program's pid when the watch knows whose it is; `stopsAt` when the watch will stop it.
@@ -69,7 +71,24 @@ export const isCoordinatorName = (name: string) => /🧭|\bcoordinator\b/i.test(
 /** Only an idle chat may be stopped from the list; a busy or waiting one is working. */
 export const isWorking = (status: string) => status !== "idle";
 /** One chat program's own status file, as the guard reads it (helper/pcguard/guard.ts readSessions). */
-export type LiveSession = { pid: number; chat: string | null; name: string; status: string; since: number };
+export type LiveSession = { pid: number; chat: string | null; name: string; status: string; since: number; /** 📊 USAGELINES: helpers (subagents) still writing. */ helpers?: number };
+/**
+ * 📊 USAGELINES (J, 12 Dec 2026: "stop all idle stopped all my running chats and failed their background commands"): a chat
+ * program says "idle" the moment its turn ends, also while a command it left running is about to wake it. So an idle chat
+ * with a job, a shell or a helper of its own is waiting on that work, and "Stop all idle" leaves it. Its other children
+ * (its tools' node programs, the console's own little reads) come and go on their own and are not its work.
+ */
+const JOB_WORD: Record<JobKind, string> = { server: "test server", build: "build", gradle: "Minecraft build", browser: "test browser", bash: "shell" };
+export function backgroundOf(c: { pid: number; running: string[] }, jobs: Pick<ChatJob, "kind" | "owner">[] = [], servers: Pick<TestServer, "owner">[] = [], helpers = 0): string[] {
+  const out = new Set<string>(jobs.filter((j) => j.owner === c.pid).map((j) => JOB_WORD[j.kind]));
+  if (servers.some((s) => s.owner === c.pid)) out.add(JOB_WORD.server);
+  if (!out.size && c.running.some((n) => /^(bash|sh)(\.exe)?$/i.test(n))) out.add(JOB_WORD.bash);
+  if (helpers > 0) out.add("helper");
+  return [...out];
+}
+/** A chat whose turn ended this recently may be between two turns: "Stop all idle" leaves it. */
+export const RESTED_MIN = 2;
+
 /**
  * What the Helper knows now: every chat's status file read this moment, which pids its last look saw alive (null before
  * the first look), and the pids J stopped since that look (gone at once, without waiting for the next look).
@@ -97,6 +116,7 @@ export function freshen(base: ChatsNow, live: LiveChats, now = base.now): ChatsN
       idleMin: status === "idle" && s.since ? Math.max(0, Math.floor((now - s.since) / 60_000)) : 0,
       mb: row?.mb ?? 0, running: row?.running ?? [], startedAt: row?.startedAt ?? null, stopsAt: null,
       since: s.since ? new Date(s.since).toISOString() : null, coord: isCoordinatorName(s.name),
+      background: backgroundOf({ pid: s.pid, running: row?.running ?? [] }, (base.jobs ?? []).filter((j) => !live.gone.has(j.pid)), base.servers.filter((x) => !live.gone.has(x.pid)), s.helpers ?? 0),
     });
   }
   const kept = <T extends { pid: number; owner: number | null }>(x: T) => !live.gone.has(x.pid) && !(x.owner !== null && live.gone.has(x.owner));
@@ -217,7 +237,7 @@ export class WatcherKeeper {
 
 /** One process as looked at now; null when it is gone. */
 export type Looked = { name: string; path: string | null; cmd: string | null } | null;
-export type StopDeps = { look(pid: number): Promise<Looked>; stop(pid: number): Promise<boolean>; /** 🛑 RUNSTOP: many pids in one look (one PowerShell, not one each). */ lookMany?(pids: number[]): Promise<Map<number, Looked>> };
+export type StopDeps = { look(pid: number): Promise<Looked>; stop(pid: number): Promise<boolean>; /** 🛑 RUNSTOP: many pids in one look (one PowerShell, not one each). */ lookMany?(pids: number[]): Promise<Map<number, Looked>>; /** 📊 USAGELINES: which of these chat programs have a command of their own running this moment. */ working?(pids: number[]): Promise<Set<number>> };
 export type StopResult =
   | { ok: true; pid: number; kind: "chat" | "server" | "job"; stopped: boolean; gone: boolean }
   | { ok: true; many: true; results: OneStop[]; stopped: number }
@@ -264,7 +284,25 @@ const lookManyNow = (pids: number[]) => new Promise<Map<number, Looked>>((done) 
     done(out);
   });
 });
-export const REAL_STOP: StopDeps = { look: lookNow, stop: stopTree, lookMany: lookManyNow };
+/**
+ * 📊 USAGELINES: a command started since the last look is on no list yet, so the programs right under each chat are read
+ * again as J presses: a shell is a command of the chat's; a PowerShell or node that runs a mod's or a skill's script is the
+ * console's. Not readable: every one counts as working, so nothing is stopped by mistake.
+ */
+export const isChatCommand = (name: string, cmd: string) => /^(bash|sh)\.exe$/i.test(name) || (/^(powershell|pwsh|cmd)\.exe$/i.test(name) && !/[\\/]\.claude[\\/](mods|skills|plugins)[\\/]/i.test(cmd));
+const workingNow = (pids: number[]) => new Promise<Set<number>>((done) => {
+  if (process.platform !== "win32" || !pids.length) return done(new Set());
+  const filter = pids.map((p) => `ParentProcessId=${p}`).join(" OR ");
+  const ps = `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -ErrorAction Stop -Filter "${filter}" | Select-Object ParentProcessId,Name,CommandLine)`;
+  execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true, maxBuffer: 8 << 20 }, (err, text) => {
+    if (err) return done(new Set(pids));
+    try {
+      const rows = JSON.parse(text.trim() || "[]") as { ParentProcessId?: number; Name?: string; CommandLine?: string | null }[];
+      done(new Set(rows.filter((r) => isChatCommand(r.Name ?? "", r.CommandLine ?? "")).map((r) => r.ParentProcessId!)));
+    } catch { done(new Set(pids)); }
+  });
+});
+export const REAL_STOP: StopDeps = { look: lookNow, stop: stopTree, lookMany: lookManyNow, working: workingNow };
 
 /** A list as stopProgram sees it: the file, or the chats read now (🛑 RUNSTOP). */
 export type StopList = Pick<ChatsNow, "chats" | "servers" | "jobs">;
@@ -273,6 +311,8 @@ export type OneStop = { ok: true; pid: number; kind: "chat" | "server" | "job"; 
 /** 🛑 RUNSTOP: the words a refused Stop answers with, the same the Builder shows on the greyed key. */
 export const WORKING_WORDS = "working: stop it from its chat";
 export const COORDINATOR_WORDS = "a coordinator: stop it from its chat";
+export const BACKGROUND_WORDS = "waiting on its own background work: kept";
+export const RESTED_WORDS = "its turn ended a moment ago: kept";
 
 /**
  * J's Stop on one row ({pid}) or on every idle row at once ({pids: [...]}, 🛑 RUNSTOP "Stop all idle"). Each pid has to be
@@ -287,7 +327,8 @@ export async function stopProgram(lanesFile: string, body: unknown, deps: StopDe
   if (!asked.length || asked.length > 64) return { ok: false, status: 400, error: "pids must be 1 to 64 whole numbers" };
   const rows = list ?? readRaw(chatsNowFileFor(lanesFile));
   const ok = asked.filter((p): p is number => p !== null);
-  const looked = many && deps.lookMany ? await deps.lookMany(ok) : null;
+  const chatPids = many ? ok.filter((p) => rows?.chats.some((c) => c.pid === p)) : [];
+  const [looked, working] = await Promise.all([many && deps.lookMany ? deps.lookMany(ok) : null, chatPids.length && deps.working ? deps.working(chatPids) : new Set<number>()]);
   const one = async (pid: number | null): Promise<OneStop> => {
     if (pid === null) return { ok: false, pid, status: 400, error: "pid must be a whole number" };
     if (pid === process.pid || pid === process.ppid) return { ok: false, pid, status: 409, error: "that is the Helper itself: not stopped" };
@@ -295,6 +336,9 @@ export async function stopProgram(lanesFile: string, body: unknown, deps: StopDe
     if (!chat && !server && !job) return { ok: false, pid, status: 404, error: "that program isn't on the list" };
     if (chat && (chat.coord || isCoordinatorName(chat.name))) return { ok: false, pid, status: 409, error: COORDINATOR_WORDS };
     if (chat && isWorking(chat.status)) return { ok: false, pid, status: 409, error: WORKING_WORDS };
+    /* Only J's press on that one row stops a chat that waits on its own work; "all idle" never does. */
+    if (many && chat && (working.has(pid) || (chat.background ?? backgroundOf(chat, rows?.jobs, rows?.servers)).length)) return { ok: false, pid, status: 409, error: BACKGROUND_WORDS };
+    if (many && chat && chat.idleMin < RESTED_MIN) return { ok: false, pid, status: 409, error: RESTED_WORDS };
     const kind = chat ? "chat" as const : server ? "server" as const : "job" as const;
     const p = looked ? looked.get(pid) ?? null : await deps.look(pid);
     if (!p) { onStopped?.(pid); return { ok: true, pid, kind, stopped: false, gone: true }; }

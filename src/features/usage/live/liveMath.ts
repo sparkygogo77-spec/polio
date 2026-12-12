@@ -8,6 +8,7 @@
  * A line is one chat, or a chat and the ones that carried it on (GODZILLA, GODZILLA2), one total after the other.
  */
 import { toolOf, type FactStep } from "../usageFacts.ts";
+import { statusOf, type LineStatus } from "./lineStatus.ts";
 
 export interface LiveTurn { n: number; at: number; by: "J" | "wake"; wake?: { kind: string; from: string[] } }
 export interface LiveChat {
@@ -62,7 +63,9 @@ export interface LiveMark {
   /** A wake's kind (job, message, report …), a run's tool, or the weekly % it passed. */
   what: string; turn: number; tokens: number; n: number;
 }
-export interface LiveLine { id: string; chats: string[]; pts: LivePt[]; segs: Seg[]; pickups: Pickup[]; marks: LiveMark[]; thinks: [number, number][]; total: number; running: boolean; lastAt: number }
+/** 📊 USAGELINES: a length of the line one status fills (point `from` to point `to`). */
+export interface Length { from: number; to: number; status: LineStatus }
+export interface LiveLine { id: string; chats: string[]; pts: LivePt[]; segs: Seg[]; pickups: Pickup[]; marks: LiveMark[]; lengths: Length[]; total: number; running: boolean; lastAt: number }
 
 const split = (label: string) => { const m = /^(.*[^\d\s])\s*(\d{1,2})$/.exec(label.trim().toUpperCase()); return m ? { base: m[1]!, n: Number(m[2]) } : { base: label.trim().toUpperCase(), n: 1 }; };
 /** The chat each chat carries on: GODZILLA2 ← GODZILLA, C85 ← C84. Only one that had already started, the newest such. */
@@ -83,7 +86,7 @@ export function linesOf(chats: LiveChat[], clock: Clock, now: number, week: Week
   const firsts = chats.filter((c) => c.steps.length).map((c) => ({ by: c.runBy ?? "J", at: c.steps[0]!.at - FIRST_MS })).sort((a, b) => a.at - b.at);
   const startOf = (c: LiveChat) => { const at = c.steps[0]!.at - FIRST_MS; return firsts.find((f) => f.by === (c.runBy ?? "J") && at - f.at <= TOGETHER_MS && f.at <= at)?.at ?? at; };
   return chains(chats).map((chain) => {
-    const l: LiveLine = { id: chain[0]!.id, chats: chain.map((c) => c.id), pts: [], segs: [], pickups: [], marks: [], thinks: [], total: 0, running: false, lastAt: 0 };
+    const l: LiveLine = { id: chain[0]!.id, chats: chain.map((c) => c.id), pts: [], segs: [], pickups: [], marks: [], lengths: [], total: 0, running: false, lastAt: 0 };
     let cum = 0;
     chain.forEach((c, nth) => {
       const prevEnd = l.pts[l.pts.length - 1];
@@ -115,8 +118,9 @@ export function linesOf(chats: LiveChat[], clock: Clock, now: number, week: Week
         cum += s.tokens;
         l.pts.push({ at: s.at, u, cum, chat: c.id, i });
         const k = l.pts.length - 1;
-        /* Thinking never makes a mark: it runs along the line (`thinks`) and stays in the run it belongs to. */
-        if (s.kind === "think") { const last = l.thinks[l.thinks.length - 1]; if (last && last[1] === k - 1) last[1] = k; else l.thinks.push([k - 1, k]); }
+        /* Every step colours its own piece of the line; thinking makes no mark, it is in the length it led to. */
+        const status = statusOf(s), last = l.lengths[l.lengths.length - 1];
+        if (last && last.to === k - 1 && last.status === status) last.to = k; else l.lengths.push({ from: k - 1, to: k, status });
         const tool = toolOf(s);
         if (tool !== "Step" && (!run || run.what !== tool)) { run = { u, cum, chat: c.id, i, kind: "run", what: tool, turn: s.turn, tokens: 0, n: 0 }; l.marks.push(run); }
         if (run) { run.tokens += s.tokens; run.n += 1; }
@@ -138,6 +142,12 @@ export function at(l: Pick<LiveLine, "pts">, u: number): { u: number; cum: numbe
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (p[m]!.u <= u) lo = m; else hi = m - 1; }
   const a = p[lo]!, b = p[lo + 1];
   return !b || b.u === a.u ? { u: Math.min(u, a.u), cum: a.cum } : { u, cum: a.cum + ((u - a.u) / (b.u - a.u)) * (b.cum - a.cum) };
+}
+/** The length of the line an uptime falls in; past the last one, the last. */
+export function lengthAt(l: LiveLine, u: number): Length | null {
+  let best: Length | null = null;
+  for (const s of l.lengths) { if (best && l.pts[s.from]!.u >= u) break; best = s; }
+  return best;
 }
 /** The last real step at or before an uptime. */
 export function stepAt(l: LiveLine, u: number): LivePt | null {

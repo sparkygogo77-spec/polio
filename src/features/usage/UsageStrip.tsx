@@ -23,6 +23,7 @@ import { Stage } from "../agents/inbox/HeadButtons";
 import { openGraphs, useGraphs } from "../agents/graphs/GraphsPage";
 import { useLoadLive } from "./load";
 import { cpuWords, memWords } from "./riseMath";
+import { WhatItDid } from "./live/Bars";
 import { cardFacts, cardOrder, cardSpark, spanWords, type CardFacts } from "./cardFacts";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", HOT = "#ff7a59";
@@ -123,6 +124,7 @@ function Card({ chat, f, tc, big }: { chat: LaneChat; f: CardFacts; tc: TokenCha
   const chips: [string, string][] = f.has ? [
     ["recent", f.recent ? `+${tok(f.recent)} in 10 min` : f.quiet ? `quiet ${spanWords(f.idleMs)}` : "working"],
     ["turns", `${f.turns} turn${f.turns === 1 ? "" : "s"} · ${f.steps} steps`],
+    ["avg", `${tok(f.turns ? f.total / f.turns : 0)} a turn`],
     ["who", `you ${f.byJ} · woke ${f.woke}`],
     ["up", `worked ${spanWords(f.upMs)}`],
   ] : [];
@@ -149,6 +151,7 @@ function Card({ chat, f, tc, big }: { chat: LaneChat; f: CardFacts; tc: TokenCha
         </div>
       ) : null}
       {f.last ? <div data-usage-card-last="" title={f.last} className="truncate" style={{ fontSize: 11, color: DIM, marginTop: 4 }}>Last: {f.last}</div> : null}
+      {big && tc?.steps.length ? <WhatItDid steps={tc.steps} height={420} /> : null}
     </article>
   );
 }

@@ -542,7 +542,7 @@ export function colourRow(file: string, id: string, value: string): { ok: true }
 type CostKind = "shell" | "host" | "node" | "browser" | "other";
 const COST_KIND: Record<string, CostKind> = { shell: "shell", "terminal-tab": "shell", console: "host", node: "node", "dev-server": "node", build: "node", test: "node", npm: "node", browser: "browser" };
 type PcLike = { at?: unknown; memory?: { totalBytes?: unknown }; groups?: unknown };
-type ItemLike = { kind?: unknown; cpu?: unknown; memBytes?: unknown; created?: unknown; startedBy?: unknown };
+type ItemLike = { kind?: unknown; cpu?: unknown; memBytes?: unknown; created?: unknown; startedBy?: unknown; pid?: unknown; parentPid?: unknown };
 export type CostOwner = { key: string; title: string; memBytes: number; cpu: number | null; startedAt: number; kinds: { kind: CostKind; count: number; memBytes: number; cpu: number | null }[] };
 /**
  * The PC view (helper/pc) as the Builder's manager gets it: one row per
@@ -556,7 +556,7 @@ export function costFor(pc: unknown): { at: number; memTotal: number; owners: Co
   const p = (pc ?? {}) as PcLike;
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
   const owners = new Map<string, CostOwner>();
-  const add = (key: string, title: string, it: ItemLike) => {
+  const add = (key: string, title: string, it: ItemLike, part: boolean) => {
     let o = owners.get(key);
     if (!o) { o = { key, title, memBytes: 0, cpu: null, startedAt: 0, kinds: [] }; owners.set(key, o); }
     const kind = COST_KIND[String(it.kind)] ?? "other", mem = num(it.memBytes), cpu = typeof it.cpu === "number" ? num(it.cpu) : null, at = num(it.created);
@@ -565,17 +565,22 @@ export function costFor(pc: unknown): { at: number; memTotal: number; owners: Co
     if (at && (!o.startedAt || at < o.startedAt)) o.startedAt = at;
     let k = o.kinds.find((x) => x.kind === kind);
     if (!k) { k = { kind, count: 0, memBytes: 0, cpu: null }; o.kinds.push(k); }
-    k.count++; k.memBytes += mem;
+    /* 📊 USAGELINES (J, 12 Dec: "is it accurate? it says 9 19 16 43 and 48 and im not even running that many"): one test
+       browser is 5 to 11 Windows programs. What a program of the same kind started is a part of it, not one more. */
+    if (!part || !k.count) k.count++;
+    k.memBytes += mem;
     if (cpu !== null) k.cpu = (k.cpu ?? 0) + cpu;
   };
   for (const g of Array.isArray(p.groups) ? (p.groups as { id?: unknown; kind?: unknown; title?: unknown; items?: unknown }[]) : []) {
     if (!g || !Array.isArray(g.items)) continue;
+    const kindBy = new Map((g.items as ItemLike[]).filter((it) => typeof it?.pid === "number").map((it) => [it.pid, COST_KIND[String(it.kind)] ?? "other"]));
+    const partOf = (it: ItemLike) => it.parentPid !== it.pid && kindBy.get(it.parentPid) === (COST_KIND[String(it.kind)] ?? "other");
     for (const it of g.items as ItemLike[]) {
       if (!it) continue;
       /* A labelled job inside a session's tree still counts under its label's word when that is a badge of its own. */
-      if (g.kind === "session" && typeof g.id === "string") add(g.id, typeof g.title === "string" ? g.title : "", it);
+      if (g.kind === "session" && typeof g.id === "string") add(g.id, typeof g.title === "string" ? g.title : "", it, partOf(it));
       /* Left running: a labelled job belongs to its label's session word; an unlabelled orphan to nobody by name. */
-      else if (g.kind === "left") add(typeof it.startedBy === "string" && !/^no session/i.test(it.startedBy) ? it.startedBy : "unlabelled", "", it);
+      else if (g.kind === "left") add(typeof it.startedBy === "string" && !/^no session/i.test(it.startedBy) ? it.startedBy : "unlabelled", "", it, partOf(it));
     }
   }
   for (const o of owners.values()) o.kinds.sort((a, b) => b.memBytes - a.memBytes);
