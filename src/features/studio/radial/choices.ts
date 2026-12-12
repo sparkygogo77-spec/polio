@@ -1,4 +1,4 @@
-import { Box, Boxes, Brush, Crosshair, Monitor, ChevronsDown, ChevronsUp, CircleDashed, ClipboardPaste, Copy, Paintbrush, Database, Ellipsis, Eraser, Eye, Flag, Gauge, Grid2x2, ImagePlus, Link2, ListTree, Orbit, Palette as PaletteIcon, Pencil, Pipette, Play, SlidersHorizontal, Sparkles, SquareDashed, Sun, Tag, Trash2, Type, Wand2, Wind } from "lucide-react";
+import { Box, Boxes, Brush, Crosshair, Monitor, ChevronsDown, ChevronsUp, CircleDashed, ClipboardPaste, Copy, Paintbrush, Database, Ellipsis, Eraser, Eye, Flag, Gauge, Grid2x2, ImagePlus, Link2, ListTree, Orbit, Palette as PaletteIcon, PenLine, Pencil, Pipette, Play, SlidersHorizontal, Sparkles, SquareDashed, Sun, Tag, Trash2, Type, Wand2, Wind } from "lucide-react";
 import { type StudioNode } from "../board/store";
 import { getFeature, MOTION_OPTION_IDS } from "../shelf";
 import {
@@ -10,6 +10,7 @@ import { closeRadial, current, useRadial } from "./open";
 import { choosePictures, interfaceOpen } from "../interface/onBoard";
 import { togglePick } from "../interface/pick/PickMode";
 import { openScreenList } from "../interface/pick/ScreenList";
+import { openMarkWheel } from "./MarkWheel";
 
 /**
  * The pull: where the line starts showing, and how far out either end is.
@@ -158,6 +159,7 @@ export function choicesFor(group: SlotId, node: StudioNode, hands?: WheelHands):
         return [
           { id: "say", label: "Say it", icon: Wand2 },
           { id: "more", label: "More", icon: Ellipsis, act: () => hands?.more?.() },
+          markUp(),
         ];
       }
       return [
@@ -236,6 +238,9 @@ export const SLOTS_BG: Record<Exclude<SlotId, "edit">, Slot> = {
 export const SLOT_IFACE_ADD: Slot = { id: "duplicate", label: "Add a screen", icon: Monitor, hue: 205, kind: "group" };
 export const bgSlots = (): Record<Exclude<SlotId, "edit">, Slot> => (interfaceOpen() ? { ...SLOTS_BG, duplicate: SLOT_IFACE_ADD } : SLOTS_BG);
 
+/** 📝 NOTELINE (J, 11 Dec 2026: "markup setting should be in the right click wheel"): the ring turns into Mark up's tools. */
+const markUp = (): Choice => ({ id: "mark-up", label: "Mark up", icon: PenLine, act: thenClose((x, y) => openMarkWheel(x, y)) });
+
 /** Close the wheel, then do it: a list or a chooser opens where the wheel was. */
 const thenClose = (go: (x: number, y: number) => void) => () => {
   const o = current;
@@ -298,6 +303,7 @@ export function bgChoicesFor(group: SlotId, at: { x: number; y: number } | null)
         { id: "page-words", label: "Words", icon: Wand2 },
         { id: "page-name", label: "Name", icon: Tag },
         { id: "page-path", label: "Address", icon: Link2 },
+        markUp(),
       ];
     default:
       return [];

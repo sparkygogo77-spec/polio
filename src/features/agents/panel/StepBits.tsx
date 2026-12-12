@@ -1,0 +1,131 @@
+"use client";
+/**
+ * 📝 NOTELINE: what a status line shows at its end (words and why: `stepChanges.ts`): the green and red line counts of a
+ * change, a small page for a document, the pictures the chat looked at. Hover opens the change or the picture big.
+ * `ShineCss`: the light that passes over a working chat's words and pane (J: "while fonts are working, give them a shine
+ * over them periodically to show that its active, along with the status panes").
+ */
+import * as React from "react";
+import { createPortal } from "react-dom";
+import { create } from "zustand";
+import { HELPER_ORIGIN } from "../context";
+import { useLive } from "../feed";
+import { useLiveWork, watchLive } from "../livework/live";
+import { BigPicture } from "./LinePicture";
+import { isDoc, readLooks, type Look, type StepChange } from "./stepChanges";
+
+const GREEN = "#4ee08a", RED = "#ff6b6b", MONO = "ui-monospace, Menlo, Consolas, monospace";
+const asking = () => document.visibilityState !== "hidden" && useLive.getState().helper.state !== "off";
+
+/* ------------------------------------------------------------ the two reads, one timer each for the whole page */
+const useLooks = create<{ chats: Record<string, Look[]>; pics: Record<string, string> }>(() => ({ chats: {}, pics: {} }));
+const LOOKS_MS = 6000, OLD_HELPER_MS = 300_000;
+let users = 0, timer: ReturnType<typeof setTimeout> | null = null;
+async function askLooks() {
+  let next = LOOKS_MS;
+  if (asking()) {
+    try {
+      const r = await fetch(`${HELPER_ORIGIN}/lanes/looks`, { cache: "no-store" });
+      if (r.ok) useLooks.setState({ chats: readLooks(await r.json()) }); else next = OLD_HELPER_MS;
+    } catch { next = OLD_HELPER_MS; /* an older Helper refuses the path */ }
+  }
+  if (users > 0) timer = setTimeout(() => void askLooks(), next);
+}
+/** This chat's changes and the pictures it looked at, read while a feed is on screen. */
+export function useSteps(chat: string | null): { events: StepChange[]; looks: Look[] } {
+  React.useEffect(() => {
+    const stop = watchLive(HELPER_ORIGIN, asking);
+    users += 1;
+    if (users === 1 && !timer) void askLooks();
+    return () => { stop(); users -= 1; if (users <= 0 && timer) { clearTimeout(timer); timer = null; } };
+  }, []);
+  /* The list is read anew every 2 s: the feed draws again only when this chat changed something. */
+  const sign = useLiveWork((s) => s.events.filter((e) => e.chat === chat).map((e) => e.at).join());
+  const events = React.useMemo(() => useLiveWork.getState().events.filter((e) => e.chat === chat), [sign, chat]); // eslint-disable-line react-hooks/exhaustive-deps
+  const looks = useLooks((s) => (chat ? s.chats[chat] : undefined));
+  return { events, looks: looks ?? NONE };
+}
+const NONE: Look[] = [];
+
+/* ------------------------------------------------------------ the change */
+type Spot = { left: number; top: number };
+function ChangeCard({ change, at }: { change: StepChange; at: Spot }) {
+  const me = React.useRef<HTMLDivElement>(null);
+  const [top, setTop] = React.useState(at.top);
+  React.useLayoutEffect(() => { const h = me.current?.offsetHeight ?? 0; setTop(Math.max(8, Math.min(at.top, window.innerHeight - h - 8))); }, [at]);
+  const rows = change.add ? change.add.split("\n") : [];
+  const more = change.lines - rows.length, doc = isDoc(change.file);
+  return createPortal(
+    <div ref={me} data-step-card={change.file} style={{ position: "fixed", left: at.left, top, zIndex: 2147482000, width: 460, maxWidth: "calc(100vw - 24px)", pointerEvents: "none", borderRadius: 10, overflow: "hidden", border: "1px solid rgba(160,170,200,.45)", background: doc ? "#fbfaf6" : "#0b0f17", boxShadow: "0 16px 40px rgba(0,0,0,.6)", font: `12px/1.5 ${MONO}` }}>
+      <div style={{ display: "flex", gap: 8, padding: "5px 10px", background: "#151b28", color: "#dfe6f5", fontWeight: 700 }}>
+        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{change.file}</span><Counts change={change} />
+      </div>
+      <div style={{ padding: doc ? "10px 14px" : "6px 0", color: doc ? "#22252c" : "#d5f7e2", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+        {rows.map((r, i) => doc ? <div key={i}>{r || " "}</div> : <div key={i} style={{ padding: "0 10px", background: "rgba(78,224,138,.1)" }}><span style={{ color: GREEN }}>+ </span>{r}</div>)}
+        {rows.length ? null : <div style={{ padding: "0 10px", color: doc ? "#555" : "#9aa6b8" }}>No words to show for this file.</div>}
+        {more > 0 ? <div style={{ padding: "2px 10px", color: doc ? "#555" : "#9aa6b8" }}>and {more} more {more === 1 ? "line" : "lines"}</div> : null}
+        {change.gone ? <div style={{ padding: "2px 10px", color: RED }}>− {change.gone} {change.gone === 1 ? "line" : "lines"} taken out</div> : null}
+      </div>
+    </div>, document.body);
+}
+const Counts = ({ change }: { change: StepChange }) => (
+  <span data-step-counts="" style={{ display: "inline-flex", gap: 3, font: `900 10.5px/1 ${MONO}`, alignItems: "center" }}>
+    {change.lines ? <span style={{ color: GREEN }}>+{change.lines}</span> : null}{change.gone ? <span style={{ color: RED }}>-{change.gone}</span> : null}
+  </span>
+);
+
+export function ChangeBit({ change }: { change: StepChange }) {
+  const [at, setAt] = React.useState<Spot | null>(null);
+  const open = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect(), panel = el.closest("[data-agents-left]")?.getBoundingClientRect();
+    const left = (panel?.right ?? r.right) + 10;
+    setAt({ left: Math.max(12, Math.min(left, window.innerWidth - 472)), top: r.top - 12 });
+  };
+  return (
+    <span data-step-change={change.file} tabIndex={0} aria-label={`${change.lines} lines in, ${change.gone} out: ${change.file}`} className="inline-flex shrink-0 items-center"
+      onMouseEnter={(e) => open(e.currentTarget)} onMouseLeave={() => setAt(null)} onFocus={(e) => open(e.currentTarget)} onBlur={() => setAt(null)}
+      style={{ gap: 4, padding: "1px 5px", borderRadius: 5, background: "#0b0f17", border: "1px solid rgba(160,170,200,.35)", cursor: "zoom-in" }}>
+      {isDoc(change.file) ? (
+        <span aria-hidden data-step-page="" style={{ width: 15, height: 18, borderRadius: 2, background: "#fbfaf6", overflow: "hidden", display: "block", boxShadow: "0 0 0 1px rgba(0,0,0,.4)" }}>
+          <span style={{ display: "block", width: 150, padding: 10, boxSizing: "border-box", transform: "scale(.1)", transformOrigin: "0 0", font: "700 14px/1.3 system-ui, sans-serif", color: "#22252c", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{change.add.slice(0, 260)}</span>
+        </span>
+      ) : null}
+      <Counts change={change} />
+      {at ? <ChangeCard change={change} at={at} /> : null}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------ the pictures */
+const asked = new Set<string>();
+export function LookBit({ chat, look }: { chat: string; look: Look }) {
+  const key = `${chat}/${look.id}`;
+  const src = useLooks((s) => s.pics[key]);
+  const [big, setBig] = React.useState(false);
+  React.useEffect(() => {
+    if (src || asked.has(key)) return;
+    asked.add(key);
+    void fetch(`${HELPER_ORIGIN}/lanes/looks/pic?chat=${encodeURIComponent(chat)}&id=${encodeURIComponent(look.id)}`, { cache: "no-store" }).then(async (r) => {
+      const j = r.ok ? (await r.json()) as { mime?: string; data?: string } : null;
+      if (j?.data && /^image\/[a-z+]+$/.test(j.mime ?? "")) useLooks.setState((s) => ({ pics: { ...s.pics, [key]: `data:${j.mime};base64,${j.data}` } }));
+    }).catch(() => { asked.delete(key); });
+  }, [chat, key, look.id, src]);
+  if (!src) return null;
+  return (
+    <span data-step-look={look.id} title={look.what || "A picture this chat looked at"} className="inline-flex shrink-0" onMouseEnter={() => setBig(true)} onMouseLeave={() => setBig(false)}
+      style={{ width: 26, height: 18, borderRadius: 3, border: "1px solid #ff9fd6", background: `#111 url("${src}") center / cover no-repeat`, cursor: "zoom-in" }}>
+      {big ? <BigPicture src={src} edge="#ff9fd6" /> : null}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------ the light over working words and panes */
+const SHINE = `
+@keyframes noteline-shine{0%{background-position:130% 0}32%,100%{background-position:-60% 0}}
+[data-shine]{position:relative}
+[data-shine]::after{content:attr(data-shine);position:absolute;inset:0;pointer-events:none;overflow:hidden;white-space:inherit;text-overflow:inherit;-webkit-text-fill-color:transparent;-webkit-background-clip:text;background-clip:text;background-image:linear-gradient(105deg,transparent 42%,#fff 50%,transparent 58%);background-size:220% 100%;background-repeat:no-repeat;background-position:130% 0;animation:noteline-shine 4.2s ease-in-out infinite}
+[data-manager-pane][data-glow="work"]{position:relative}
+[data-manager-pane][data-glow="work"]::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background-image:linear-gradient(105deg,transparent 42%,rgba(255,255,255,.16) 50%,transparent 58%);background-size:220% 100%;background-repeat:no-repeat;background-position:130% 0;animation:noteline-shine 6.5s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){[data-shine]::after,[data-manager-pane][data-glow="work"]::after{animation:none}}
+`;
+export const ShineCss = () => <style data-noteline-shine="">{SHINE}</style>;

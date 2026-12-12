@@ -92,6 +92,7 @@ import { hasOwnHover, hoverFill, hoverLift } from "../hoverLook";
 import { openSection } from "../panels/PartTreePanel";
 import { openAsk } from "@/features/agents/store";
 import { PULL_FROM, PULL_LOCK, TRAY_DROP, PullStage, Pull, SlotId, Slot, SLOTS, GREEN, ANIM_SLAB, Choice, choicesFor, bgSlots, bgChoicesFor, motionOptions } from "./choices";
+import { MarkWheelHost } from "./MarkWheel";
 import { PullLine, PullEnds, RingPiece, inkOn, Ring, HueSwatch, textureWear, AuraSwatch, Editor } from "./ring";
 
 /* ------------------------------------------------------------------ */
@@ -99,6 +100,10 @@ import { PullLine, PullEnds, RingPiece, inkOn, Ring, HueSwatch, textureWear, Aur
 /* ------------------------------------------------------------------ */
 
 export function RadialMenu() {
+  return <><PartWheel /><MarkWheelHost /></>;
+}
+
+function PartWheel() {
   const open = useRadial();
   const ctx = useActions();
   const [picked, setPicked] = React.useState<SlotId | null>(null);
