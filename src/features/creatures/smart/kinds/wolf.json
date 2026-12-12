@@ -16,6 +16,7 @@
     "thirsty": 5,
     "tired": 8
   },
+  "runsFor": 60,
   "hungryAt": 0.4,
   "bold": 0.5,
   "hunts": "pack",

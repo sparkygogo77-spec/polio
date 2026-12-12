@@ -27,6 +27,7 @@ import { preyFieldOf } from "@/features/creatures/prey";
 import { stepPrey } from "./guests";
 import { landNow, pastEdge } from "./places";
 import { keepOnLand } from "@/features/world/world";
+import { smartMain, smartOn } from "./smart";
 
 /** J (03:16: "can i have realistically populated fish simmed"): schools by the water there is, one instanced mesh. */
 export function spawnFish(this: ModelStage, x: number, z: number) {
@@ -173,6 +174,8 @@ export function stepMainMind(this: ModelStage, t: number) {
   if (!this.guests.length) { stepPrey.call(this, t); this.othersNow = this.sandboxOthers(); }
   const arrived = this.mainWas === "move" && L.state === "rest";
   this.mainWas = L.state;
+  /* 🧠 SMARTMOBS: its brain's order first; its own quiet day when there is none. */
+  if (smartMain.call(this, t)) return;
   if (this.mainTask || this.fallMain) { M.held = true; return; }
   if (this.mainHold > 0) { this.mainHold -= t; if (arrived) this.mainHold = Math.min(this.mainHold, 6); /* 🐊 CROCWALK: sent, it stays on the spot a moment */ M.tick(t, this.mainSense()); if (this.mainHold > 0) return; this.mainScene = ""; M.left = 0; }
   M.held = false;
@@ -185,6 +188,7 @@ export function mainSense(this: ModelStage) {
   const list = this.othersNow.filter((o) => o.id !== "main" && !o.dead);
   const near = (o: Other, d: number) => Math.hypot(o.at.x - w.base.x, o.at.z - w.base.z) < d;
   const names = w.clips.map((c) => c.name);
+  if (smartOn(this)) return { prey: false, threat: false, kin: false, canEat: !!clipFor("eat", names), canSleep: L.sort.rests.length > 0, canMove: L.sort.moves.length > 0 };
   return { prey: list.some((o) => o.radius < me * 1.3 && near(o, 60)), threat: list.some((o) => o.hunter > 0.5 && o.radius > me * 1.5 && near(o, 14 + o.radius * 2)), kin: false, canEat: !!clipFor("eat", names), canSleep: L.sort.rests.length > 0, canMove: L.sort.moves.length > 0 };
 }
 

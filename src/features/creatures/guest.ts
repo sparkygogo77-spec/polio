@@ -10,6 +10,7 @@ import { actAfter, auditFacts, factsOf, inPlaceTravel, kindOf, pick, strideOf, r
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "./status";
 import { FALL_FROM, bodyParts, clipFor, fallDamage, groundClip, inPart, type Scene } from "./scenes";
 import { wearJSpider } from "./looks";
+import type { Order as SmartOrder } from "./smart/field";
 import { Mind, natureOf, type Choice, type Needs, type Sense } from "./mind";
 import { mcStatsFor } from "./mc";
 import { doingWords } from "./plainName";
@@ -512,6 +513,53 @@ export class Guest {
   others: (() => Other[]) | null = null;
   foeOf: ((id: string) => Foe | null) | null = null;
   private arrived = false;
+  /** 🧠 SMARTMOBS: what its brain (`smart/field.ts`) last told it to do: a new one about four times a second; null: it
+   *  lives by its plain mind as before. While the order is "free" that mind picks its patrols, rests and looks. */
+  smart: SmartOrder | null = null;
+  private smartDone: SmartOrder | null = null;
+  private hurry = 0;
+  private smartAs = "";
+  /** It does what its brain says now (not a click, a scenario or a clip J pressed). */
+  get minded() { return !!this.smart && this.auto && !this.mind.held && !this.holding && !this.status.dead && this.state !== "fall"; }
+  /** One order acted out with its own clips: fight, go there (creeping, walking, running), or stand and eat, drink, sleep, watch. True: its plain mind waits. */
+  private obey(t: number): boolean {
+    const o = this.smart!, f = this.fighter, fresh = o !== this.smartDone;
+    if (f && (f.air || this.bite || f.phase === "down" || f.phase === "getup" || f.phase === "launched" || f.phase === "strike" || f.phase === "impact")) return true;
+    this.smartDone = o;
+    if (fresh && o.act === "attack" && o.target) {
+      if (this.task?.kind === "fight" && this.foe?.id === o.target) { this.task.left = Math.max(this.task.left, 4); return true; }
+      const foe = this.foeOf?.(o.target) ?? null;
+      if (foe && !foe.dead() && foe.at()) { this.hurry = 0; this.go("fight", foe, true); this.task!.left = 6; this.why = o.say; this.smartAs = "attack"; return true; }
+    }
+    if (o.act === "attack" && this.task) return true;
+    /* Its brain thought better of the fight. */
+    if (this.task) { this.task = null; this.foe = null; this.fighter = null; this.scene = ""; this.fightPhase = ""; this.restNow(1); }
+    if (o.act === "free") { if (this.smartAs) { this.smartAs = ""; this.hurry = 0; this.mind.left = 0; this.why = ""; } if (o.say) this.why = o.say; return false; }
+    if (o.say) this.why = o.say;
+    const to = o.via ?? o.goal, names = () => this.clips.map((c) => c.name);
+    if (o.pace !== "still" && to && Math.hypot(to[0] - this.base.x, to[1] - this.base.z) > Math.max(0.6, this.radius * 0.5)) {
+      const hurry = o.pace === "run" ? 2 : o.pace === "creep" ? 0.6 : 1;
+      if (this.state !== "move" || this.hurry !== hurry) { this.hurry = hurry; if (!this.walkTo(to[0], to[1])) this.restNow(5); }
+      else if (fresh) this.target = [to[0], to[1]];
+      this.smartAs = "go";
+      return true;
+    }
+    this.hurry = 0;
+    /* Standing: the clip that goes with it, once or round and round; its body turned to what it watches. */
+    const as = o.act === "drink" && /^lifts/.test(o.say) ? "look" : o.act;
+    if (this.smartAs !== as || this.state === "move" || (this.state === "rest" && (as === "eat" || as === "drink") && clipFor("eat", names()))) {
+      const eat = as === "eat" || as === "drink" ? clipFor("eat", names()) : null, roar = as === "roar" && this.smartAs !== "roar" ? names().find((n) => /roar|trumpet|bellow|howl|threat/i.test(n) && groundClip(n)) ?? null : null;
+      if (eat || roar) { this.state = "act"; this.target = null; this.setBase((eat ?? roar)!, true); }
+      else if (this.state !== "rest" || this.smartAs !== as) this.restNow(1e9, as === "sleep" ? clipFor("sleep", names()) ?? undefined : undefined);
+      this.smartAs = as;
+    }
+    if (o.face) {
+      const turn = turnTo(this.heading, Math.atan2(o.face[0] - this.base.x, o.face[1] - this.base.z)), most = Math.min((1.3 * t) / Math.sqrt(this.size), turnRateOf(this.mass) * 0.6 * t);
+      if (Math.abs(turn) > 0.12) this.heading += Math.max(-most, Math.min(most, turn));
+      this.lookSpot = new THREE.Vector3(o.face[0], this.base.y + 1, o.face[1]);
+    } else this.lookSpot = null;
+    return true;
+  }
   private lookSpot: THREE.Vector3 | null = null;
   private threatSeen = false;
   /** ⚔ FIGHTS: its side of a fight (the engine in `fight.ts`), what it sent out this frame (hits, steps: the viewer
@@ -656,7 +704,7 @@ export class Guest {
     this.restTall = hs[Math.floor(hs.length / 2)]!;
   }
   /** A walker with no swim stays out of water deeper than its knees. */
-  private get keepsDry() { return !this.water && !this.sort.moves.some((n) => SWIM.test(n)); }
+  get keepsDry() { return !this.water && !this.sort.moves.some((n) => SWIM.test(n)); }
 
   /** Stands it at a spot (the ground found there when it walks on the floor; mid water when it swims). */
   place(x: number, z: number, ground: (x: number, z: number) => number | null) {
@@ -764,12 +812,12 @@ export class Guest {
     if (this.status.dead || this.state === "fall") return false;
     /* A creature of the water goes to the water nearest the spot: never onto land. */
     if (this.water && this.wet && this.wet.water(x, z) === null) { const w = this.wet.nearest(x, z, this.deepNeed); if (!w) return false; [x, z] = w; }
-    const fast = fastMove(this.status.mood) || !!this.task;
+    const fast = fastMove(this.status.mood) || !!this.task || this.hurry > 1;
     /* 🏃 MOBMOVE (J: "its speed should be depending on distance"): a swimmer not told which swim picks it by how far. */
     const swim = !move && this.swims ? swimFor(this.movesHere(this.groundFn), this.sort.speed, Math.hypot(x - this.base.x, z - this.base.z)) : null;
     const m = move ?? swim?.move ?? moveFor(this.movesHere(this.groundFn), this.sort.speed, fast);
     if (!m) { this.target = null; return false; }
-    this.state = "move"; this.speed = (swim?.speed ?? this.sort.speed[m] ?? 1) * speedBy(this.status.mood) * (this.task ? 1.25 : 1); this.target = [x, z];
+    this.state = "move"; this.speed = (swim?.speed ?? this.sort.speed[m] ?? 1) * speedBy(this.status.mood) * (this.task || this.hurry > 1 ? 1.25 : this.hurry > 0 && this.hurry < 1 ? this.hurry : 1); this.target = [x, z];
     if (this.baseName !== m || this.action?.loop !== THREE.LoopRepeat) this.setBase(m);
     return true;
   }
@@ -959,6 +1007,8 @@ export class Guest {
 
   /** What it notices round it now: smaller ones to hunt, bigger hunters near, its own kind. */
   private sense(): Sense {
+    /* 🧠 SMARTMOBS: prey, danger and its own kind are its brain's business; the plain mind only fills the quiet. */
+    if (this.smart) { const n = this.clips.map((c) => c.name); return { prey: false, threat: false, kin: false, canEat: !!clipFor("eat", n), canSleep: this.sort.rests.length > 0, canMove: this.sort.moves.length > 0 }; }
     const list = (this.others?.() ?? []).filter((o) => !o.dead && o.id !== this.id);
     const me = this.radius, near = (o: Other, d: number) => Math.hypot(o.at.x - this.base.x, o.at.z - this.base.z) < d;
     const kind = (n: string) => (n.split(/[_\s-]/)[0] ?? "").replace(/\d+/g, "").toLowerCase();
@@ -1059,8 +1109,11 @@ export class Guest {
     /* 🐊 BITEFIGHT: its jaw is in: it holds and rolls, or shakes, instead of fighting on */
     if (this.bite && this.biting(f, them, foe, t)) return;
     /* In small steps, so a slow frame never carries a lunge through the foe (and a hit still needs contact). */
+    /* 🧠 SMARTMOBS: at something tiny next to it it does not circle and draw back for a second and a half: it runs it down and snaps. */
+    const tiny = this.minded && !f.air && foe.radius() < this.radius * 0.4;
     const n = Math.min(20, Math.ceil(t / 0.04)), out: FightEvent[] = [];
-    for (let k = 0; k < n && f.phase !== "dead"; k++) out.push(...stepFight(f, them, t / n, this.r));
+    if (tiny) out.push(...this.snap(f, foe, them, t));
+    else for (let k = 0; k < n && f.phase !== "dead"; k++) out.push(...stepFight(f, them, t / n, this.r));
     for (const e of out) {
       this.events.push(e);
       if (e.kind === "hit") {
@@ -1079,6 +1132,28 @@ export class Guest {
     this.base.x = f.x; this.base.z = f.z; this.heading = f.heading; this.travelled += Math.hypot(f.x - was[0]!, f.z - was[1]!);
     this.state = "act"; this.target = null;
     this.fightClips(f);
+  }
+
+  /** 🧠 SMARTMOBS: prey far smaller than itself: straight after it at its run, and a quick bite once its jaws are over it (none when it is not in front of them). */
+  private snap(f: Fighter, foe: Foe, them: Fighter, t: number): FightEvent[] {
+    const dx = them.x - f.x, dz = them.z - f.z, d = Math.max(1e-6, Math.hypot(dx, dz)), need = f.r + them.r, turn = turnTo(f.heading, Math.atan2(dx, dz));
+    f.t -= t; f.charging = false;
+    const most = Math.max(0.9, turnRateOf(f.mass)) * t;
+    f.heading += Math.max(-most, Math.min(most, turn));
+    const out: FightEvent[] = [];
+    if (f.phase === "windup") {
+      if (f.t <= 0) {
+        f.phase = "strike"; f.t = 0.25;
+        if (d < need + 1.2 && Math.abs(turn) < 0.7) out.push({ kind: "hit", from: this.id, to: foe.id, at: [them.x, them.z], gap: 0, damage: Math.max(1, f.mc.damage), knock: 1.5, dir: [dx / d, dz / d], mass: f.mass, speed: Math.abs(f.speed), blocked: false });
+        else out.push({ kind: "whiff", from: this.id, to: foe.id, at: [f.x + (dx / d) * f.r, f.z + (dz / d) * f.r] });
+      }
+    } else if (f.phase === "strike") { if (f.t <= 0) { f.phase = "recover"; f.t = 0.5; } }
+    else if (f.phase === "recover") { if (f.t <= 0) f.phase = "approach"; }
+    else { f.phase = "approach"; if (d < need + 0.5 && Math.abs(turn) < 0.5) { f.phase = "windup"; f.t = 0.25; } }
+    const want = f.phase === "recover" ? 0 : d < need * 0.8 ? 0 : f.walk * (Math.abs(turn) > 1 ? 0.4 : 1), acc = Math.max(4, accelOf(f.mass)) * t;
+    f.speed += Math.max(-acc * 2, Math.min(acc, want - f.speed));
+    f.x += Math.sin(f.heading) * f.speed * t; f.z += Math.cos(f.heading) * f.speed * t;
+    return out;
   }
 
   /** 🐊 BITEFIGHT: the bite it is in now (`bite.ts`), and the tears it made (tests). */
@@ -1236,7 +1311,8 @@ export class Guest {
       this.restLeft -= t;
     }
     /* Its mind: needs drift; when what it does is over it picks again (a weighted random draw), and says why. */
-    if (this.auto && this.state !== "fall" && !this.task) {
+    if (this.minded && this.obey(t)) { this.arrived = false; this.mind.left = Math.min(this.mind.left, 0.5); }
+    else if (this.auto && this.state !== "fall" && !this.task) {
       if (this.mind.held && this.state === "rest" && (this.restLeft -= t) <= 0) { this.mind.held = false; this.scene = ""; this.mind.left = 0; }
       this.mind.mood = this.status.mood;
       const c = this.mind.tick(t, this.sense(), this.arrived);

@@ -16,6 +16,7 @@
     "thirsty": 999,
     "tired": 999
   },
+  "runsFor": 9999,
   "hungryAt": 0,
   "bold": 1,
   "hunts": "horde",

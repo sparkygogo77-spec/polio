@@ -8,6 +8,7 @@
  *   smell        blocks: [at any size, more per block of its radius]    ears      1 = ordinary, 0 = deaf
  *   nightEyes    share of its sight left in the dark                    remembers seconds it keeps in mind where one was
  *   minutesTo    minutes until it is hungry, thirsty, tired             hungryAt  how hungry before it hunts (0..1)
+ *   runsFor      seconds it can run before it is out of breath
  *   bold         0 runs early … 1 stands                                hunts     chase, pack, swarm, ambush, horde, none
  *   active       day, night, dusk or any                                nest      has a home it goes back to
  *   does         how much it does of each trick, 0 (never) … 1 (always)
@@ -38,7 +39,7 @@ export type Kind = {
   v: number; id: string; label: string; match: string[];
   lives: "land" | "water" | "shore" | "air"; eats: "meat" | "plants" | "both" | "none";
   might: number; fearless: boolean; smell: number[]; ears: number; nightEyes: number; remembers: number;
-  minutesTo: { hungry: number; thirsty: number; tired: number }; hungryAt: number; bold: number;
+  minutesTo: { hungry: number; thirsty: number; tired: number }; runsFor: number; hungryAt: number; bold: number;
   hunts: "chase" | "pack" | "swarm" | "ambush" | "horde" | "none"; active: "day" | "night" | "dusk" | "any"; nest: boolean;
   kills: string[]; fears: string[]; does: Record<Trick, number>;
 };

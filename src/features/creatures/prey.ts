@@ -173,19 +173,23 @@ export class PreyAnimal {
   fleeing = false;
   /** Seconds of panic left (the game: an animal runs for 5 s after a hit). */
   panic = 0;
+  /** 🧠 SMARTMOBS: where its brain sends it and how (null: it strolls and panics the game's way). */
+  order: { goal: [number, number] | null; pace: "still" | "creep" | "walk" | "run"; face: [number, number] | null } | null = null;
+  /** Blocks a second it went this frame. */
+  pace = 0;
   /** The game's mob it is, or null for a hunter's own small food. */
   readonly mob: Mob | null;
   private legs: THREE.Object3D[] = [];
   private stride = 0;
   readonly k: PreyKind;
-  constructor(readonly id: string, readonly kind: string, k: PreyKind | null, readonly radius: number, readonly owner: string, x: number, y: number, z: number) {
+  constructor(readonly id: string, readonly kind: string, k: PreyKind | null, readonly radius: number, readonly owner: string, x: number, y: number, z: number, readonly young = false) {
     this.mob = MOBS[kind] ?? null;
     const m = this.mob;
     this.k = k ?? { habitat: m!.habitat, size: 1, speed: m!.walk, colour: 0xffffff, shape: m!.habitat === "water" ? "fish" : "walker", hp: m!.hp };
     this.hp = this.k.hp;
     this.mesh.name = `prey_${kind}`;
     this.mesh.position.set(x, y, z);
-    if (m) { mobBody(kind, this.mesh, this.legs); return; }
+    if (m) { mobBody(kind, this.mesh, this.legs); if (young) this.mesh.scale.setScalar(0.5); return; }
     const mat = new THREE.MeshStandardMaterial({ color: this.k.colour, roughness: 0.85 }), dark = new THREE.MeshStandardMaterial({ color: new THREE.Color(this.k.colour).multiplyScalar(0.6), roughness: 0.9 });
     const box = (w: number, h: number, l: number, x0: number, y0: number, z0: number, mm = mat) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mm); b.position.set(x0, y0, z0); b.castShadow = b.receiveShadow = true; this.mesh.add(b); return b; };
     const r = radius;
@@ -228,8 +232,12 @@ export class PreyAnimal {
     const m = this.mob;
     if (m) {
       this.panic = Math.max(0, this.panic - dt);
-      this.fleeing = this.panic > 0;
-      if (this.fleeing) {
+      this.fleeing = this.order ? this.order.pace === "run" : this.panic > 0;
+      if (this.order) {
+        this.goal = this.order.pace === "still" ? null : this.order.goal; speed = this.order.pace === "run" ? m.panic : this.order.pace === "creep" ? m.walk * 0.6 : m.walk;
+        const f = this.goal ? null : this.order.face;
+        if (f) { let turn = Math.atan2(f[0] - p.x, f[1] - p.z) - this.heading; while (turn > Math.PI) turn -= Math.PI * 2; while (turn < -Math.PI) turn += Math.PI * 2; this.heading += Math.max(-2 * dt, Math.min(2 * dt, turn)); }
+      } else if (this.fleeing) {
         /* The game's panic: a new spot up to 5 blocks off whenever it gets there, at its panic speed. */
         if (!this.goal) { const a = r() * Math.PI * 2, d = 2 + r() * 3; this.goal = [p.x + Math.sin(a) * d, p.z + Math.cos(a) * d]; }
         speed = m.panic;
@@ -266,6 +274,7 @@ export class PreyAnimal {
         if (ok) { p.x = nx; p.z = nz; moved = speed; } else { this.goal = null; this.pause = 0.5; }
       }
     }
+    this.pace = moved;
     const g2 = w.ground(p.x, p.z) ?? g, t2 = w.water(p.x, p.z) ?? top;
     if (this.k.habitat === "water" && t2 !== null) p.y += (g2 + (t2 - g2) * (m ? 0.5 : 0.4) - p.y) * Math.min(1, dt * 2);
     else p.y += (g2 - p.y) * Math.min(1, dt * 8);
@@ -375,6 +384,8 @@ export class PreyField {
     }
   }
   /** The same chunk always rolls the same (a world seed of 1). */
+  /** 🧠 SMARTMOBS: with the brains on, about one in four of a herd is young (half the size, as in the game). */
+  babies = false;
   private chunkRand(a: number, b: number): number {
     let s = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ 0x5bd1e995) >>> 0;
     s = Math.imul(s ^ (s >>> 15), 2246822507) >>> 0; s = Math.imul(s ^ (s >>> 13), 3266489909) >>> 0;
@@ -397,7 +408,8 @@ export class PreyField {
       const fits = g !== null && (!w.onMap || w.onMap(px, pz)) && (hab === "land" ? top === null || top - g < 0.2 : top !== null && top - g > m.h * 2);
       if (fits) {
         const y = hab === "land" ? g! : g! + (top! - g!) * 0.5;
-        const p = new PreyAnimal(`prey:${kind}:${++this.n}`, kind, null, Math.max(m.w, m.long) / 2, "world", px, y, pz);
+        const baby = this.babies && hab === "land" && made === size - 1 && size > 2 && this.n % 4 !== 3;
+        const p = new PreyAnimal(`prey:${kind}:${++this.n}`, kind, null, (Math.max(m.w, m.long) / 2) * (baby ? 0.5 : 1), "world", px, y, pz, baby);
         p.heading = this.r() * Math.PI * 2;
         this.group.add(p.mesh); this.list.push(p); made++;
       }

@@ -28,6 +28,12 @@ export type Body = {
   driven?: boolean;
   /** Cannot be hurt (the person of the sandbox): nobody hunts it. */
   safe?: boolean;
+  /** What it is called in a sentence ("cow"); else its kind's word. */
+  label?: string;
+  /** Where this one really lives, when its model says so (a croc with no swim keeps to land). */
+  lives?: Kind["lives"];
+  /** The mood J set: hunting makes it hungry, enraged takes its fear away too. */
+  mood?: "calm" | "hunting" | "enraged";
   /** Lying down or asleep: it wins back its strength. */
   resting?: boolean;
   /** The water it needs to swim in (a creature of the water). */
@@ -56,13 +62,13 @@ export type Needs = { hunger: number; thirst: number; tired: number; fear: numbe
 export type Sound = { x: number; z: number; loud: number; kind: "alarm" | "roar" | "fight"; from: string; fromKind: string; about: Mem | null; at: number; hop: number };
 
 export type Mob = {
-  id: string; b: Body; kind: Kind; label: string; senses: Senses; needs: Needs; mind: Map<string, Mem>;
+  id: string; b: Body; kind: Kind; lives: Kind["lives"]; label: string; senses: Senses; needs: Needs; mind: Map<string, Mem>;
   order: Order; home: [number, number]; young: boolean; old: boolean; nextAt: number; hpWas: number;
   /** Where it was hurt, and when: it keeps off that ground. */
   bad: { x: number; z: number; t: number }[];
   water: { at: [number, number] | null; t: number; from: [number, number] } | null;
   /** When it last called, climbed, struck (seconds of the field's time). */
-  last: Record<string, number>; spots: Map<string, { t: number; at: [number, number] | null }>; rest: number; /** What it is after, and since when. */ chase: { id: string; t: number } | null; seed: number; heardCalls: Set<string>;
+  last: Record<string, number>; spots: Map<string, { t: number; at: [number, number] | null }>; rest: number; /** What it is after, and since when. */ chase: { id: string; t: number } | null; /** Breath left (0..1), and whether it is getting it back. */ breath: number; winded: boolean; seed: number; heardCalls: Set<string>;
 };
 /** A hunt shared by a pack: who is in it and since when all were ready. */
 export type Hunt = { key: string; target: string; members: Map<string, number>; ready: number | null; t: number };
@@ -111,6 +117,7 @@ export class SmartField {
       m.nextAt = this.t + SmartField.EVERY * (0.85 + (m.seed % 7) * 0.05);
       this.sense(m);
       const was = m.order, o = decide(this, m);
+      if (m.winded && o.pace === "run") { o.pace = "walk"; if (!/out of breath/.test(o.say)) o.say += ", out of breath"; }
       o.since = was.act === o.act && was.target === o.target ? was.since : this.t;
       o.via = o.goal && o.pace !== "still" ? this.route(m, o.goal, o.act === "flee" || o.act === "attack") : null;
       m.order = o;
@@ -125,9 +132,9 @@ export class SmartField {
     const grown = kind.id === "grazer" || kind.id === "fish" ? b.name.toLowerCase() : kind.label;
     const r = (n: number) => ((seed >>> n) % 100) / 100;
     return {
-      id: b.id, b, kind, label: grown, senses: b.senses ?? sensesOf(named, b.r), needs: { hunger: 0.2 + r(2) * 0.4, thirst: 0.1 + r(5) * 0.3, tired: r(8) * 0.3, fear: 0 },
+      id: b.id, b, kind, lives: b.lives ?? kind.lives, label: b.label ?? grown, senses: b.senses ?? sensesOf(named, b.r), needs: { hunger: 0.2 + r(2) * 0.4, thirst: 0.1 + r(5) * 0.3, tired: r(8) * 0.3, fear: 0 },
       mind: new Map(), order: { ...FREE }, home: [b.x, b.z], young: b.young ?? YOUNG.test(named), old: b.old ?? OLD.test(named), nextAt: this.t + r(3) * SmartField.EVERY, hpWas: b.hp,
-      bad: [], water: null, last: {}, spots: new Map(), rest: 0, chase: null, seed, heardCalls: new Set(),
+      bad: [], water: null, last: {}, spots: new Map(), rest: 0, chase: null, breath: 1, winded: false, seed, heardCalls: new Set(),
     };
   }
 
@@ -139,6 +146,11 @@ export class SmartField {
     N.thirst = clamp(N.thirst + (dt / (K.thirsty * 60)) * work);
     N.tired = clamp(N.tired + (o.act === "sleep" || b.resting ? -dt / 40 : o.act === "rest" || o.act === "shelter" ? -dt / 90 : (dt / (K.tired * 60)) * work));
     N.fear = clamp(N.fear - dt * 0.07);
+    const ran = o.pace === "run" && b.speed > 0.5;
+    m.breath = clamp(m.breath + (ran ? -dt / m.kind.runsFor : dt / 12));
+    if (m.breath <= 0) m.winded = true; else if (m.breath > 0.4) m.winded = false;
+    if (b.mood === "hunting") N.hunger = Math.max(N.hunger, 0.7);
+    if (b.mood === "enraged") { N.hunger = Math.max(N.hunger, 0.9); N.fear = 0; }
     if (o.act === "drink" && o.pace === "still") N.thirst = clamp(N.thirst - dt * 0.12);
     if (o.act === "eat" && o.pace === "still" && o.target) {
       const left = this.food.get(o.target) ?? 0, bite = Math.min(left, dt * 0.05 * Math.max(0.5, m.b.r));
@@ -241,7 +253,7 @@ export class SmartField {
   private keep(m: Mob, b: Body, how: How, upwind: boolean) {
     const had = m.mind.get(b.id), of = this.mobs.get(b.id), kind = of?.kind ?? had?.kind ?? kindFor(b.name, b.url), named = `${b.name} ${b.url ?? ""}`;
     m.mind.set(b.id, {
-      id: b.id, kind, label: of?.label ?? had?.label ?? (kind.id === "grazer" || kind.id === "fish" ? b.name.toLowerCase() : kind.label), x: b.x, y: b.y, z: b.z, r: b.r, hp: b.hp, dead: b.dead, young: of?.young ?? b.young ?? YOUNG.test(named), old: of?.old ?? b.old ?? OLD.test(named),
+      id: b.id, kind, label: of?.label ?? b.label ?? had?.label ?? (kind.id === "grazer" || kind.id === "fish" ? b.name.toLowerCase() : kind.label), x: b.x, y: b.y, z: b.z, r: b.r, hp: b.hp, dead: b.dead, young: of?.young ?? b.young ?? YOUNG.test(named), old: of?.old ?? b.old ?? OLD.test(named),
       speed: b.speed, heading: b.heading, busy: b.busy ?? null, safe: !!b.safe, food: this.food.get(b.id) ?? (b.dead ? meals(b.r) : 0), how, at: this.t, first: had && this.t - had.at < 5 ? had.first : this.t, upwind,
     });
   }
@@ -255,7 +267,7 @@ export class SmartField {
   stands(m: Mob, x: number, z: number, from?: { x: number; z: number }): boolean {
     const L = this.land, g = L.ground(x, z);
     if (g === null || (L.onMap && !L.onMap(x, z))) return false;
-    const d = this.depth(x, z), r = m.b.r, lives = m.kind.lives;
+    const d = this.depth(x, z), r = m.b.r, lives = m.lives;
     if (lives === "water") return d >= (m.b.deep ?? Math.max(0.6, Math.min(4, r * 0.5)));
     if (lives === "air") return true;
     if (lives === "land" && d > 0.5) return false;
@@ -267,7 +279,7 @@ export class SmartField {
   route(m: Mob, goal: [number, number], urgent = false): [number, number] {
     const b = m.b, dx = goal[0] - b.x, dz = goal[1] - b.z, far = Math.hypot(dx, dz);
     if (far < 0.5) return goal;
-    const want = Math.atan2(dx, dz), probe = Math.min(far, Math.max(2.5, b.r * 1.4 + 2)), push = m.kind.does.pushThrough > 0.4 && b.r > 1.5, flies = m.kind.lives === "air" || m.kind.lives === "water";
+    const want = Math.atan2(dx, dz), probe = Math.min(far, Math.max(2.5, b.r * 1.4 + 2)), push = m.kind.does.pushThrough > 0.4 && b.r > 1.5, flies = m.lives === "air" || m.lives === "water";
     let best: [number, number] | null = null, cost = Infinity;
     for (const off of OFFS) {
       const a = want + off, sx = Math.sin(a), cz = Math.cos(a);

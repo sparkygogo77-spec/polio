@@ -19,7 +19,7 @@ export function decide(f: SmartField, m: Mob): Order {
   const mates = near.filter((x) => !x.young && x.hp > 0.35);
   const mine = f.powerOf(m) + mates.reduce((s, x) => s + f.power(x), 0);
   const out: Opt[] = [];
-  const meat = K.eats === "meat" || K.eats === "both", small = b.r < 1.6, swims = K.lives === "water";
+  const meat = K.eats === "meat" || K.eats === "both", small = b.r < 1.6, swims = m.lives === "water", fearless = K.fearless || b.mood === "enraged";
   const the = (x: Mem) => (x.kind.id === "godzilla" ? "Godzilla" : `the ${x.young ? "young " : ""}${x.label}`);
   const now = (x: Mem) => t - x.at < 1;
   const since = (k: string) => t - (m.last[k] ?? -999);
@@ -67,7 +67,7 @@ export function decide(f: SmartField, m: Mob): Order {
   };
 
   /* ---- 1. who is dangerous ---- */
-  const threats = K.fearless ? [] : live.filter((x) => { if (x.kind.eats === "none" && x.kind.id !== "godzilla") return false; const v = f.beats(m, x); return v === "loses" || v === "avoids"; });
+  const threats = fearless ? [] : live.filter((x) => { if (x.kind.eats === "none" && x.kind.id !== "godzilla") return false; const v = f.beats(m, x); return v === "loses" || v === "avoids"; });
   const worry = (x: Mem) => 9 + x.r * 3 + (1 - K.bold) * 9 + N.fear * 8;
   const close = threats.filter((x) => dist(x) < worry(x) * (x.busy && x.busy !== m.id ? 0.4 : 1)).sort((x, y) => dist(x) - dist(y));
   const bane = close[0] ?? null;
@@ -109,14 +109,18 @@ export function decide(f: SmartField, m: Mob): Order {
       /* Enough of them: they drive it off together. */
       out.push({ score: 0.95, act: "attack", pace: "run", goal: at(bane), target: bane.id, say: `${mates.length + 1} against one: drives ${the(bane)} off with the others`, wants: `${the(bane)} gone` });
     }
-  } else if (N.fear > 0.6 && since("hurt") < 6 && !K.fearless) {
+  } else if (N.fear > 0.6 && since("hurt") < 6 && !fearless) {
     const p = m.bad[m.bad.length - 1]; if (p) out.push({ score: 0.8, act: "flee", pace: "run", goal: away(b, { x: 2 * b.x - p.x + 0.01, z: 2 * b.z - p.z }, 12), say: "was hurt here: gets away from it", wants: "to get away" });
   }
   /* Badly hurt it breaks off a fight. */
-  if (b.busy && b.hp < 0.3 && !K.fearless && K.bold < 0.95) { const o = m.mind.get(b.busy); if (o && o.hp > b.hp) out.push({ score: 1.7, act: "flee", pace: "run", goal: away(b, { x: 2 * b.x - o.x, z: 2 * b.z - o.z }, 16), target: o.id, say: `is badly hurt: breaks off from ${the(o)}`, wants: "to live" }); }
+  if (b.busy && b.hp < 0.3 && !fearless && K.bold < 0.95) { const o = m.mind.get(b.busy); if (o && o.hp > b.hp) out.push({ score: 1.7, act: "flee", pace: "run", goal: away(b, { x: 2 * b.x - o.x, z: 2 * b.z - o.z }, 16), target: o.id, say: `is badly hurt: breaks off from ${the(o)}`, wants: "to live" }); }
+
+  /* Something goes for it and it is no weakling (or its young are there, or it is cornered): it fights back. */
+  const foe = live.filter((x) => x.busy === m.id && !x.safe && now(x) && dist(x) < 5 + b.r).sort((x, y) => dist(x) - dist(y))[0];
+  if (foe && since("hurt") < 5 && !m.young && b.hp >= 0.3 && (mine > side(foe) * 0.55 || K.bold > 0.8) && K.bold > 0.3) out.push({ score: 1.5, act: "attack", pace: "run", goal: at(foe), target: foe.id, say: `turns on ${the(foe)}, which went for it`, wants: `${the(foe)} off it` });
 
   /* ---- 2. rivals: it sizes up their numbers ---- */
-  if (!K.fearless && K.hunts !== "none") {
+  if (!fearless && K.hunts !== "none") {
     const rival = live.filter((x) => x.kind.id !== K.id && f.beats(m, x) !== "loses" && !threats.includes(x) && x.kind.hunts !== "none" && dist(x) < 14).sort((x, y) => side(y) - side(x))[0];
     if (rival && side(rival) > mine * 1.3 && rival.kind.bold > 0.2) { const n = live.filter((o) => o.kind.id === rival.kind.id && gap(o, rival) < 14).length; out.push({ score: 0.9 * (1.2 - K.bold * 0.5), act: "flee", pace: "walk", goal: away(b, { x: 2 * b.x - rival.x, z: 2 * b.z - rival.z }, 12), target: rival.id, say: n > 1 ? `counts ${n} of them: backs off` : `sizes up ${the(rival)}: backs off`, wants: "no fight it would lose" }); }
   }
@@ -137,7 +141,7 @@ export function decide(f: SmartField, m: Mob): Order {
   if (meat && N.hunger > 0.2 && (D.scavenge > 0 || hungry)) {
     for (const c of mind) {
       if (!c.dead || c.food <= 0.02 || (c.kind.id === K.id)) continue;
-      if (!swims && f.depth(c.x, c.z) > 1 && K.lives !== "shore" && K.lives !== "air") continue;
+      if (!swims && f.depth(c.x, c.z) > 1 && m.lives !== "shore" && m.lives !== "air") continue;
       const at_ = live.filter((x) => gap(x, c) < 4 + x.r + c.r && x.id !== m.id && (x.kind.eats === "meat" || x.kind.eats === "both"));
       const boss = at_.filter((x) => x.kind.id !== K.id && side(x) > mine * 0.95).sort((x, y) => y.r - x.r)[0], weak = at_.filter((x) => x.kind.id !== K.id && side(x) <= mine * 0.95)[0];
       const d = gap(c, b), base = 0.5 + N.hunger * 0.6 + D.scavenge * 0.15 - d / 160;
@@ -161,7 +165,7 @@ export function decide(f: SmartField, m: Mob): Order {
     if (m.chase && (after ? after.dead || dist(after) < 2.5 || m.chase.id !== after.id : t - m.chase.t > 40)) m.chase = null;
     else if (after && !after.dead && !m.chase && (m.order.act === "attack" || m.order.act === "drive")) m.chase = { id: after.id, t };
     if (after && m.chase && !K.fearless && t - m.chase.t > 12) { m.chase = null; f.quit.set(`${m.id}>${after.id}`, t); m.last.gaveUp = t; }
-    const prized = prey.filter((x) => !f.quit.has(`${m.id}>${x.id}`)).filter((x) => swims ? f.depth(x.x, x.z) > 1 : K.lives !== "land" || f.depth(x.x, x.z) < 1.2).map((x) => {
+    const prized = prey.filter((x) => !f.quit.has(`${m.id}>${x.id}`)).filter((x) => swims ? f.depth(x.x, x.z) > 1 : m.lives !== "land" || f.depth(x.x, x.z) < 1.2).map((x) => {
       const herd = live.filter((o) => o.id !== x.id && o.kind.id === x.kind.id && gap(o, x) < 9).length, others = live.filter((o) => o.kind.id === x.kind.id).length;
       const strayed = others >= 2 && herd === 0, theirs = side(x), risk = Math.max(0, theirs / Math.max(0.01, mine) - 0.9);
       const busy = !!x.busy && x.busy !== m.id;
@@ -192,8 +196,9 @@ export function decide(f: SmartField, m: Mob): Order {
           else hunt("flank", d > 14 ? "walk" : "run", slot, alone ? `was hit: drops back to the ring round ${the(x)}` : h.ready === null ? `circles round ${the(x)} with the pack${starved}` : `closes off ${the(x)}'s way while another goes in`, 0.1);
         }
       } else {
-        const trap = D.drive > 0.3 && d < 26 ? trapBy(f, m, x, mates) : null, quiet = x.speed < 1.2 && d > 6 + b.r * 1.5 && K.hunts !== "horde";
+        const trap = D.drive > 0.3 && d < 26 && (since("drove") > 25 || since("drove") < 9) ? trapBy(f, m, x, mates) : null, quiet = x.speed < 1.2 && d > 6 + b.r * 1.5 && K.hunts !== "horde";
         const behind = trap ? away(x, { x: 2 * x.x - trap.x, z: 2 * x.z - trap.z }, x.r + b.r + 4) : null;
+        if (trap && d > 3 && since("drove") > 25) m.last.drove = t;
         if (trap && behind && d > 3 && Math.hypot(behind[0] - b.x, behind[1] - b.z) > 3 + b.r && sideOf(b, x, trap) < 0.5) hunt("drive", "run", behind, `gets behind ${the(x)} to run it toward ${trap.word}`, 0.08);
         else if (trap && d > 3) hunt("drive", "run", at(x), `runs ${the(x)} toward ${trap.word}`, 0.08);
         else if (quiet) { const [wx, wz] = f.land.wind ?? [1, 0], w = Math.max(0.05, Math.hypot(wx, wz)), lee: P = gap(x, b) > 14 ? [x.x + (wx / w) * 7, x.z + (wz / w) * 7] : at(x); hunt("stalk", d > 22 ? "walk" : "creep", lee, `${nose ? `${nose}: ` : ""}creeps up on ${the(x)}${gap(x, b) > 14 ? " from down the wind" : ""}${reason}`); }
@@ -206,7 +211,7 @@ export function decide(f: SmartField, m: Mob): Order {
       if (hit && hungry && K.hunts === "ambush") out.push({ score: 1.15 + N.hunger * 0.2, act: "attack", pace: "run", goal: at(hit.x), target: hit.x.id, say: `${the(hit.x)} came close: bursts out at it`, wants: `to eat ${the(hit.x)}` });
       else {
         const thirsty = prized[0]?.x, w = swims ? null : (thirsty && f.land.nearestWater?.(thirsty.x, thirsty.z, 1)) || waterAt();
-        const spot = w ? (K.lives === "shore" ? w : coverNear(12, null, true) ?? dry(w)) : swims && thirsty ? null : coverNear(12, null, true) ?? at(b);
+        const spot = w ? (m.lives === "shore" ? w : coverNear(12, null, true) ?? dry(w)) : swims && thirsty ? null : coverNear(12, null, true) ?? at(b);
         if (spot) { const there = Math.hypot(spot[0] - b.x, spot[1] - b.z) < 2 + b.r; out.push({ score: 0.42 + N.hunger * 0.3 * Math.max(D.ambushWater, 0.6), act: "ambush", pace: there ? "still" : "walk", goal: spot, face: thirsty ? at(thirsty) : null, say: there ? (w ? "lies still at the water: waits for something to come and drink" : "lies in wait") : "goes to the water to lie in wait", wants: "something to come close" }); }
         else if (thirsty && hungry) out.push({ score: 0.5 + N.hunger * 0.3, act: "stalk", pace: dist(thirsty) > 20 ? "walk" : "creep", goal: at(thirsty), target: thirsty.id, say: `comes up slowly under ${the(thirsty)}`, wants: `to eat ${the(thirsty)}` });
       }
@@ -230,7 +235,7 @@ export function decide(f: SmartField, m: Mob): Order {
 
   /* ---- 6. shelter and sleep ---- */
   const offHours = K.active === "day" ? f.night : K.active === "night" ? !f.dusk : K.active === "dusk" ? !f.dusk && N.tired > 0.4 : false;
-  if (D.shelter > 0.2 && (offHours || rain) && !K.fearless) {
+  if (D.shelter > 0.2 && (offHours || rain) && !fearless) {
     const s = K.nest ? m.home : (m.order.act === "shelter" || m.order.act === "sleep") && m.order.goal ? m.order.goal : coverNear(16, null, false) ?? null;
     if (s) { const there = Math.hypot(s[0] - b.x, s[1] - b.z) < 1.6 + b.r * 0.6; out.push({ score: (offHours ? 0.58 : 0.54) * (0.7 + 0.3 * D.shelter), act: there && offHours ? "sleep" : "shelter", pace: there ? "still" : "walk", goal: s, say: there ? (offHours ? (K.nest ? "sleeps at home until morning" : "sleeps under cover") : "shelters from the rain") : offHours ? "it gets dark: goes to shelter" : "it rains: looks for shelter", wants: offHours ? "a safe night" : "to keep dry" }); }
   }
