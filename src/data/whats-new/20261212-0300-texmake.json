@@ -1,0 +1,9 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T03:00:00Z",
+  "added": [
+    { "words": "Make your own ground: right click the terminal line or your notes, Ground, then Spectrum (slide colours along a bar) or Texture (twelve patterns, or paint your own 16 by 16 tile); it is behind your long prompt and notes at once and stays", "where": "[data-terminal-line]", "in": "Builder → C-Panel" },
+    { "words": "Keep puts a ground in Mine, on the same wheel, to wear again with one press", "where": "[data-terminal-line]", "in": "Builder → C-Panel" }
+  ],
+  "removed": []
+}

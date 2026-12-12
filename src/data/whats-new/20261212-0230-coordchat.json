@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T02:30:00Z",
+  "added": [
+    { "words": "The coordinator's chat moves as it works: its words type themselves in, its task list ticks, and one line says what it is doing now and for how long", "where": "[data-terminal-plus]", "in": "Builder → C-Panel → + → the foot of the chat" },
+    { "words": "Every question is one small row in the coordinator's chat; press it for the rest, press an answer to choose it, or ✎ to change an answer before it goes", "where": "[data-terminal-plus]", "in": "Builder → C-Panel → +" },
+    { "words": "Each note you send shows one tick when sent, two blue ticks once the coordinator has read it, then the icon of the chat that took it", "where": "[data-terminal-line]", "in": "Builder → C-Panel → your notes over the line, and your lines in the chat" },
+    { "words": "Type ^ in the line to point at the note before; ^ again goes one further back", "where": "[data-terminal-line]", "in": "Builder → C-Panel" },
+    { "words": "Rate the coordinator's replies 1 to 10 (Alt+1 to Alt+9, Alt+0 for 10) and say why; it reads that before its next reply", "where": "[data-terminal-plus]", "in": "Builder → C-Panel → +" }
+  ],
+  "removed": [
+    { "words": "Questions on the chats' panes, the red dashed box and the Everything page in the C-Panel: a chat's cube now opens its question in the coordinator's chat", "in": "Builder → C-Panel" }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-11T23:50:00Z",
+  "added": [
+    { "words": "Guns and lanterns sit on an anvil in your sandbox, at their game size, in daylight. Opened, an item is up over the anvil: a drag turns it alone, the wheel comes nearer, a click picks a part and Mark it marks it. Esc or W A S D walks away and it drops flat on the anvil", "where": "[data-anvil-bar]", "open": [], "in": "Builder" },
+    { "words": "Right click the anvil (in Play too) for every item: the sandbox's own, the folder's, the six 1911s and the lanterns", "where": "[data-anvil-menu]", "open": [], "in": "Builder" },
+    { "words": "1st on a gun or lantern is you holding it. H empties your hand: bare fists punch, right then left", "where": "[data-model-follow=\"1P\"]", "open": [], "in": "Builder" },
+    { "words": "The stand-in person is a villager with a name over his head: Chud first, then someone new every sandbox", "where": "Sandbox, beside the anvil", "open": [], "in": "Builder" },
+    { "words": "Home's rings walk each project's most worked-over models; nothing named test or wip walks", "where": "[data-hub-rings]", "open": [], "in": "Builder" }
+  ],
+  "removed": [
+    { "words": "Items no longer walk round and think like mobs, and pressing a gun on a ring no longer opens the Webshooters' map", "where": "Sandbox", "open": [], "in": "Builder" }
+  ]
+}

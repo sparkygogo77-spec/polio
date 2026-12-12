@@ -78,7 +78,8 @@ function heldBy(dirs: LookDirs, now: number): Map<string, Held[]> {
 export function readLooks(dirs: LookDirs, now = Date.now()) {
   return { ok: true as const, chats: Object.fromEntries([...heldBy(dirs, now)].filter(([, v]) => v.length).map(([k, v]) => [k, v.map(({ id, at, what }) => ({ id, at, what }))])) };
 }
-export function readLook(dirs: LookDirs, chat: string, id: string, now = Date.now()) {
+export type LookRead = { ok: true; mime: string; data: string } | { ok: false; error: string };
+export function readLook(dirs: LookDirs, chat: string, id: string, now = Date.now()): LookRead {
   const l = heldBy(dirs, now).get(chat)?.find((x) => x.id === id);
   return l ? { ok: true as const, mime: l.mime, data: l.data } : { ok: false as const, error: "no such picture" };
 }

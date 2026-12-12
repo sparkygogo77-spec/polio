@@ -18,6 +18,7 @@ import { applyFeel, comfortAmount, feelIfAny, feelOf, viewAxes, WindStreaks } fr
 import { fovModifier } from "@/features/playtest/feel/feel";
 import { type FollowCode, EYE, type CarriedView, FIRST_FOV, ARM_PART, bodyOf, HEAD_PART, HEAD_SIZE, isEffect, THIRD } from "./common";
 import type { ModelStage } from "../viewer";
+import { openAnvil } from "../anvil/store";
 
 
 /** 🖼 SHOWCASE (tests): the water being drawn (colour, see-through, both sides, tinted per block, has sides) and each
@@ -102,6 +103,9 @@ export function playDress(this: ModelStage) {
     if (!this.camera.parent) this.scene.add(this.camera);
     kit.onControl = (c) => controlHandlers.get(this)?.(c);
   }
+  /* 🔨 ANVIL: 1st person on an item: it is in your hand from the first frame. */
+  if (kit && playing && this.holding && held.get(this) !== this.holding) { held.set(this, this.holding); kit.hotbar.pick(this.holding.id); kit.setItem(kit.hotbar.held); }
+  if (!playing) held.delete(this);
   if (kit) {
     /* 🌫 SANDREAL3: while the first-person lab rides on this Play, its arm is the one on screen. */
     kit.show(playing && !this.labRider());
@@ -111,9 +115,10 @@ export function playDress(this: ModelStage) {
     const now = performance.now(), last = lastFrame.get(this) ?? now;
     lastFrame.set(this, now);
     const f = this.flyer;
+    f.onUse = () => { if (!this.anvilHere()) return false; f.freeMouse(); const r = this.renderer.domElement.getBoundingClientRect(); openAnvil({ x: r.width / 2, y: r.height / 2 }); return true; };
     const creatures = (): Creature[] => {
       const out: Creature[] = [];
-      if (this.root && this.world && !this.status.dead) out.push({ id: "main", root: this.root, hurt: (d) => { this.mainKnock[0] += d[0] * 0.4; this.mainKnock[1] += d[1] * 0.4; this.hurt(1); } });
+      if (this.root && this.world && !this.status.dead && !this.mainIsItem()) out.push({ id: "main", root: this.root, hurt: (d) => { this.mainKnock[0] += d[0] * 0.4; this.mainKnock[1] += d[1] * 0.4; this.hurt(1); } });
       for (const g of this.guests) out.push({ id: g.id, root: g.root, hurt: (d) => { g.hurt(1, undefined, { from: "you", hit: { kind: "hit", from: "you", to: g.id, at: [g.root.position.x, g.root.position.z], gap: 0, damage: 1, knock: 0.4, dir: d, mass: 70, speed: 4, blocked: false } }); } });
       return out;
     };
@@ -158,6 +163,7 @@ export function chargeOverlay(this: ModelStage) {
 }
 /** 🏮 CHARGE: the rig, for the pane and tests. */
 export function chargeRig(this: ModelStage): ChargeRig | null { return charges.get(this) ?? null; }
+const held = new WeakMap<ModelStage, object>();
 const charges = new WeakMap<ModelStage, ChargeRig>();
 const kits = new WeakMap<ModelStage, PlayKit>();
 const winds = new WeakMap<ModelStage, WindStreaks>();

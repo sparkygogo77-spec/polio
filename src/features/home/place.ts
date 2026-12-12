@@ -17,6 +17,7 @@ import { useFloatModels } from "@/features/models/float/store";
 import { useWorkspacePages } from "@/core/shell/workspacePages";
 import { useWorkspace } from "@/features/agents/workspace";
 import { useStudio } from "@/features/studio/board/store";
+import { somethingLast, startBoardShows } from "./boardShows";
 
 export type Place = "home" | "board" | "model";
 const PLACE_KEY = "polio.home.place";
@@ -41,8 +42,8 @@ export function boardEmpty(): boolean {
   return !s.nodes.some((n) => n.pageId === id) && !s.shapes.some((x) => x.pageId === id) && !s.spaces.some((x) => x.pageId === id);
 }
 
-/** Something to go back to from Home: a model in view, or a board with something on it. */
-export const somethingUnder = () => useFloatModels.getState().columns.length > 0 || !boardEmpty();
+/** Something to go back to from Home: a model in view, a board with something on it, or what he last used (📑 PROPERPAGES 2). */
+export const somethingUnder = () => useFloatModels.getState().columns.length > 0 || !boardEmpty() || somethingLast();
 
 /** Was this document loaded straight onto the Builder (a reload, the Reload banner, a typed address)? */
 function loadedOnBuilder(): boolean {
@@ -66,10 +67,12 @@ export function startPlace() {
   /* 🏠 HOMEHUB (J, 10 Dec: "i dont like this being the default page lets make it the home"): every load of the
      Builder lands on Home, whatever was up before (a site's slides, a model); what he left stays open under it, one
      press away in "Open now". Only a press that came here on purpose from another page (Builds) goes to the board. */
-  if (!onBoardAddress || loadedOnBuilder()) openHome();
+  const toHome = !onBoardAddress || loadedOnBuilder();
+  if (toHome) openHome();
   else writePlace("board");
   settle();
   track();
+  startBoardShows(!toHome);
 }
 
 /** The board is drawn from the first time it is really shown, and kept from then on (instant swaps, HOMEPAGE). */

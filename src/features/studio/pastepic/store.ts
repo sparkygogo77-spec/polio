@@ -13,13 +13,22 @@
  *
  * Kept through a reload (J, 7 Dec: "prompts shouldnt delete on reload"): the step in view with its marks drawn in, in
  * the paste-up shelf of this browser.
+ *
+ * 🎯 CROSSCHIP (J, 11 Dec 2026): the one drawing tool. A part's chip opens here too (`openChip`): what is drawn or moved
+ * goes straight into the chip, which stays in the prompt. 
+ * 📋 PASTECHIP (J, 12 Dec 2026: "i want it to only do that when i paste in the workspace and when i paste in the prompt line i
+ * want it to be inserted as a chip, ill copy the drawn pasted picture myself"): a picture pasted in a box stays in that box and
+ * opens nothing; one copied from here stops going along with the prompt by itself.
  */
 import { create } from "zustand";
 import { readPicture, type LinePic } from "@/features/agents/park/park";
 import { getBlob, putBlob } from "@/features/pasteup/store";
-import { PAPER, add, blank, clear, paint, redo, shown, undo, type History, type Mark } from "@/features/drawpad/sketch";
+import { PAPER, add, blank, clear, compose, hasMoves, moveWords, paint, partsAfter, redo, shown, undo, type History, type Mark, type PartBox } from "@/features/drawpad/sketch";
+import { chipBlob, chipMeta, keepMeta, setChipPicture } from "@/features/studio/interface/pick/chipStore";
+import { dropChip } from "@/features/studio/interface/pick/dropChip";
 
-export interface Step { blob: Blob; url: string; w: number; h: number; what: string; ink: History }
+/** `parts`: what can be picked up on it, in its own pixels; `k`: its pixels per screen pixel. */
+export interface Step { blob: Blob; url: string; w: number; h: number; what: string; ink: History; parts?: PartBox[]; k?: number }
 
 type State = {
   steps: Step[];
@@ -31,9 +40,13 @@ type State = {
   asks: number;
   /** Opened by Draw on blank paper (true) or by a paste (false). */
   paper: boolean;
+  /** The prompt's chip this picture belongs to; null for a pasted picture or blank paper. */
+  chip: string | null;
+  /** 📋 J copied it to paste himself: it no longer goes along with the prompt on its own, so it is never sent twice. */
+  copied: boolean;
 };
 
-export const usePastePic = create<State>(() => ({ steps: [], at: 0, pic: null, asks: 0, paper: false }));
+export const usePastePic = create<State>(() => ({ steps: [], at: 0, pic: null, asks: 0, paper: false, chip: null, copied: false }));
 
 const KEPT = "pastepic.open";
 const FLAG = "builder.pastepic.open";
@@ -59,12 +72,26 @@ function follow(wait = 0) {
     if (!s) { usePastePic.setState({ pic: null }); return; }
     const flat = await flatten(s);
     if (mine !== reading || !flat) return;
-    const p = await readPicture(flat);
+    if (usePastePic.getState().chip) { await intoChip(flat); return; }
+    const p = usePastePic.getState().copied ? null : await readPicture(flat);
     if (mine === reading) usePastePic.setState({ pic: p ? { ...p } : null });
     void putBlob(KEPT, flat);
     try { localStorage.setItem(FLAG, usePastePic.getState().paper ? "paper" : "1"); } catch { /* this visit only */ }
   };
   if (wait) soon = window.setTimeout(() => void go(), wait); else void go();
+}
+
+/** The editor's chip as it was opened: its words of earlier moves, added to by this visit's. */
+let chipWas: { moved: string } | null = null;
+/** 🎯 CROSSCHIP: the step in view, drawn and moved, as the chip's picture; the moves in words beside it. */
+async function intoChip(flat: Blob) {
+  const { chip, steps, at } = usePastePic.getState();
+  const s = steps[at], m = chip ? chipMeta(chip) : undefined;
+  if (!chip || !s || !m) return;
+  const now = steps.slice(0, at + 1).map((x) => moveWords(x.ink.marks, x.k ?? 1)).filter(Boolean);
+  const k = s.k ?? s.w / m.w;
+  keepMeta({ ...m, w: Math.round(s.w / k), h: Math.round(s.h / k), parts: partsAfter(s.parts ?? [], s.ink.marks).map((p) => ({ ...p, x: p.x / k, y: p.y / k, w: p.w / k, h: p.h / k })), moved: [chipWas?.moved, ...now].filter(Boolean).join("; ") });
+  await setChipPicture(chip, flat);
 }
 
 export const currentStep = (): Step | undefined => { const s = usePastePic.getState(); return s.steps[s.at]; };
@@ -80,10 +107,56 @@ export async function openPastePic(blob: Blob, what = "pasted", _origin?: { x: n
     let steps = [...s.steps.slice(0, s.steps.length ? s.at + 1 : 0), step];
     for (const gone of s.steps.slice(s.at + 1)) URL.revokeObjectURL(gone.url);
     if (steps.length > MAX_STEPS) { URL.revokeObjectURL(steps[1]!.url); steps = [steps[0]!, ...steps.slice(2)]; }
-    return { steps, at: steps.length - 1, paper: s.steps.length ? s.paper : what === "paper" };
+    return { steps, at: steps.length - 1, paper: s.steps.length ? s.paper : what === "paper", copied: false };
   });
   follow();
   return true;
+}
+
+export const TO_PROMPT = "pastepic:to-prompt";
+
+/** 🎯 CROSSCHIP: a part's chip opened over the workspace, to draw on it and move what is in it. What was open is finished first. */
+export async function openChip(token: string): Promise<boolean> {
+  if (usePastePic.getState().chip === token) return true;
+  const m = chipMeta(token), blob = await chipBlob(token);
+  if (!m || !blob?.size) return false;
+  if (isOpen() && !(await finishOpen())) return false;
+  const step = await sized(blob);
+  if (!step) return false;
+  const k = step.w / Math.max(1, m.w);
+  step.what = m.name;
+  step.k = k;
+  step.parts = m.parts.map((p) => ({ ...p, x: p.x * k, y: p.y * k, w: p.w * k, h: p.h * k }));
+  chipWas = { moved: m.moved };
+  usePastePic.setState({ steps: [step], at: 0, pic: null, asks: 0, paper: false, chip: token, copied: false });
+  return true;
+}
+
+/** After Done the caret is back in the line, so the next words typed go there. */
+const typeOn = () => document.querySelector<HTMLTextAreaElement>("textarea[data-terminal-line]")?.focus({ preventScroll: true });
+
+/** Copied to be pasted by hand: out of what the prompt carries by itself (a part's chip stays the prompt's). */
+export const markCopied = () => usePastePic.setState((s) => (s.chip ? {} : { copied: true, pic: null }));
+
+/** Done: a chip keeps what was drawn; anything else goes to the message box. False when nothing took it. */
+export async function finishOpen(): Promise<boolean> {
+  const s = currentStep();
+  if (!s) return true;
+  const flat = await flatten(s);
+  if (!flat) return false;
+  if (usePastePic.getState().chip) { reading++; window.clearTimeout(soon); await intoChip(flat); discardPastePic(); typeOn(); return true; }
+  const file = new File([flat], usePastePic.getState().paper ? "drawing.png" : "pasted-picture.png", { type: flat.type || "image/png" });
+  const detail = { file, taken: false };
+  window.dispatchEvent(new CustomEvent(TO_PROMPT, { detail }));
+  if (detail.taken) { discardPastePic(); typeOn(); }
+  return detail.taken;
+}
+
+/** Remove (or Delete): off the workspace and out of the prompt, a part's chip too. */
+export function removeOpen() {
+  const chip = usePastePic.getState().chip;
+  discardPastePic();
+  if (chip) dropChip(chip);
 }
 
 /** Draw: the same editor on blank paper the size of the room it opens in. A picture already open stays as it is. */
@@ -137,12 +210,13 @@ export const canUndo = (st: State) => !!st.steps[st.at]?.ink.marks.length || st.
 export const canRedo = (st: State) => !!st.steps[st.at]?.ink.undone.length || st.at < st.steps.length - 1;
 export const hasMarks = (s: Step | undefined) => !!s && !blank(s.ink.marks);
 
-/** Remove it: off the workspace, out of the prompt, every step forgotten. */
+/** Off the workspace, every step forgotten (a pasted picture is out of the prompt with it; a chip stays as it was last kept). */
 export function discardPastePic() {
   for (const s of usePastePic.getState().steps) URL.revokeObjectURL(s.url);
   reading++;
   window.clearTimeout(soon);
-  usePastePic.setState({ steps: [], at: 0, pic: null, asks: 0, paper: false });
+  chipWas = null;
+  usePastePic.setState({ steps: [], at: 0, pic: null, asks: 0, paper: false, chip: null, copied: false });
   try { localStorage.removeItem(FLAG); } catch { /* nothing kept */ }
   void putBlob(KEPT, new Blob([]));
 }
@@ -164,6 +238,7 @@ export async function flatten(step: Step): Promise<Blob | null> {
   if (!shown(step.ink.marks).length) return step.blob;
   try {
     const img = await createImageBitmap(step.blob);
+    if (hasMoves(step.ink.marks)) { const made = compose(img, step.w, step.h, step.ink.marks); return await new Promise<Blob | null>((ok) => made.toBlob((x) => ok(x), usePastePic.getState().chip ? "image/webp" : "image/png", 0.92)); }
     const c = document.createElement("canvas");
     c.width = step.w; c.height = step.h;
     const g = c.getContext("2d")!;
@@ -173,7 +248,8 @@ export async function flatten(step: Step): Promise<Blob | null> {
     ink.width = step.w; ink.height = step.h;
     paint(ink.getContext("2d")!, step.ink.marks);
     g.drawImage(ink, 0, 0);
-    return await new Promise<Blob | null>((ok) => c.toBlob((x) => ok(x), "image/png"));
+    /* A chip's picture is kept light (WebP); a pasted one stays a png for the clipboard. */
+    return await new Promise<Blob | null>((ok) => c.toBlob((x) => ok(x), usePastePic.getState().chip ? "image/webp" : "image/png", 0.92));
   } catch { return null; }
 }
 

@@ -90,11 +90,12 @@ export function PasteLayer() {
     };
     const paste = (e: ClipboardEvent) => {
       /* 🖼 PROMPTPICS2 (J, 7 Dec): a paste into any text box belongs to that box, Mark up open or not. */
-      if ((typing(e.target) || typing(document.activeElement))) return;
+      if (typing(e.target) || typing(document.activeElement)) return;
       const files = imagesIn(e.clipboardData?.files);
       if (!files.length) return;
       const at = { ...pointer.current };
-      if (notHere(at.x, at.y)) return;
+      /* Only a picture placed at the pointer (Mark up open) is kept off a model view or a question; the editor opens over either. */
+      if (useMarkup.getState().on && notHere(at.x, at.y)) return;
       window.setTimeout(() => {
         if (e.defaultPrevented) return;
         /* 🖼 PASTEPIC (J, 11 Dec): a paste in the workspace opens the picture over it, dark behind, editable and in the
@@ -103,6 +104,30 @@ export function PasteLayer() {
         take(files, at);
       }, 0);
     };
+    /* 📋 PASTECHIP (J, 12 Dec 02:29: "i want it to only do that when i paste in the workspace and when i paste in the prompt
+       line i want it to be inserted as a chip"; replaces CROSSCHIP's editor for a paste in a box): a box keeps its own paste and
+       nothing opens. Two pastes are still the editor's: one typed in the editor's own boxes (its next step), and one after a press
+       in the workspace that left the caret behind in a box (a model view holds the press, so the box never loses the caret). */
+    let leftIn: Element | null = null;
+    /* Read at the press, not after it: a quick Ctrl+V comes before any timer. If the press does take the caret away, the box
+       is no longer the one typed in and `paste` below opens the editor. */
+    const pressed = (e: PointerEvent) => {
+      const t = e.target as Element | null, el = document.activeElement;
+      leftIn = typing(el) && !!t && !el!.contains(t) && !t.closest("[data-agents-left], label, button, form, [role=dialog], [data-studio-bar], [data-app-topbar]") ? el : null;
+    };
+    const stayed = () => { leftIn = null; };
+    const typedPaste = (e: ClipboardEvent) => {
+      const el = (typing(e.target) ? e.target : document.activeElement) as HTMLElement | null;
+      if (!typing(el) || useMarkup.getState().on || !(el!.closest("[data-pastepic]") || leftIn === el)) return;
+      const files = imagesIn(e.clipboardData?.files);
+      if (!files.length || e.clipboardData?.getData("text/plain").trim()) return;
+      e.preventDefault(); e.stopPropagation();
+      void openPastePic(files[0]!, "pasted").then((ok) => { if (!ok) setSaid("Not pasted: not a picture this browser can read."); });
+    };
+    window.addEventListener("pointerdown", pressed, true);
+    window.addEventListener("focusin", stayed);
+    window.addEventListener("input", stayed, true);
+    window.addEventListener("paste", typedPaste, true);
     const over = (e: DragEvent) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes("Files")) e.preventDefault(); };
     /* A picture dropped on the board is still a picture part of the page (the board takes it first); with Alt held, or
        dropped anywhere else, it is a pasted layer. */
@@ -133,6 +158,10 @@ export function PasteLayer() {
       window.removeEventListener("pointermove", track);
       window.removeEventListener("pointerdown", away, true);
       window.removeEventListener("paste", paste);
+      window.removeEventListener("paste", typedPaste, true);
+      window.removeEventListener("pointerdown", pressed, true);
+      window.removeEventListener("focusin", stayed);
+      window.removeEventListener("input", stayed, true);
       window.removeEventListener("dragover", over);
       window.removeEventListener("drop", drop);
       window.removeEventListener("drop", altDrop, true);

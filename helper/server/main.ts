@@ -35,6 +35,9 @@
  * - Ctrl+C, `quit` or the tray's Quit stops every lane the helper started,
  *   and nothing else.
  */
+import { constants, setPriority } from "node:os";
+import { Reader } from "./reads/reader.ts";
+import { watchStalls } from "./stalls.ts";
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -372,7 +375,8 @@ if (import.meta.main) {
   const phone = new PhoneLink({ stateDir, lanesFile: join(handoversDir, "lanes.json") });
   void phone.resume();
   // 📡 FEEDIN: the Feed for the laptop, on a private branch, and the laptop's picks back (feedSnapshot.ts).
-  const feedSync = new FeedSync({ lanesFile: join(handoversDir, "lanes.json") });
+  const reads = new Reader();
+  const feedSync = new FeedSync({ lanesFile: join(handoversDir, "lanes.json"), build: (now) => reads.value("snapshot", { file: join(handoversDir, "lanes.json"), now }) });
   feedSync.start();
   // 🧰 HELPERHOME: every 5 minutes, is the live site behind what is merged; Home says so.
   const liveLag = new LiveLag({ branch: baseName });
@@ -386,7 +390,7 @@ if (import.meta.main) {
   // 🎥 CLIPCAP (J, 8 Dec): the clip key's recorder; nothing runs until the key is pressed.
   const clips = new ClipRecorder({ ffmpeg: process.env.POLIO_FFMPEG || null });
   const helper = await startHelperServer({
-    guard, clips,
+    guard, clips, reads,
     feed: { status: () => feedSync.status },
     runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir), phone,
     // 🔄 HELPERBUTTON: Home's one-press update runs this install's update.ps1 (only an install made by setup has one).
@@ -414,7 +418,11 @@ if (import.meta.main) {
   });
   console.log(`Polio Helper on http://127.0.0.1:${helper.port} (on your plan, ${coordinator.atOnce} lanes at once, at most ${caps.tokensPerDay} tokens a day)\n@ready ${helper.port}`);
 
-  const quit = async () => { clearInterval(every); clearInterval(keepGuard); guard.close(); feedSync.stop(); liveLag.stop(); await coordinator.stopAll(); await helper.close(); watch?.close(); process.exit(0); };
+  // 🫀 HELPERSTEADY (J, 11 Dec: "helper turning on n off is annoying"): with every core busy, Windows gives the Helper its turn
+  // first (it uses little; builds and tests are the load), and any time it could not answer goes in the log.
+  try { setPriority(0, constants.priority.PRIORITY_ABOVE_NORMAL); } catch { /* it runs as it is */ }
+  const stopStalls = watchStalls((l) => console.log(l));
+  const quit = async () => { console.log("Stopping: asked to quit"); stopStalls(); reads.close(); clearInterval(every); clearInterval(keepGuard); guard.close(); feedSync.stop(); liveLag.stop(); await coordinator.stopAll(); await helper.close(); watch?.close(); process.exit(0); };
   process.on("SIGINT", quit);
   process.on("SIGTERM", quit);
   // The tray pipes stdin; from a terminal these lines can be typed too.

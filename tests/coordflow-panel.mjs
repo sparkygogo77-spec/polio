@@ -4,7 +4,7 @@
  * briefs to a chat, the token graph sits in the column, and nothing overlaps.
  *
  *   node tests/coordflow-panel.mjs [url] [shots folder]
- * Covers: src/features/agents/coordpanel/CoordTasks.tsx, src/features/agents/queue/ModelChips.tsx,
+ * Covers: src/features/agents/queue/ModelChips.tsx,
  *   src/features/agents/graphs/ColumnGraph.tsx, src/features/agents/AgentsManager.tsx
  */
 import { mkdirSync } from "node:fs";
@@ -67,31 +67,11 @@ try {
   await page.locator("[data-agents-key]").first().waitFor({ timeout: 60_000 });
   await page.locator("[data-agents-key]").first().click();
   await page.locator("[data-agents-left] [data-terminal-line]").waitFor({ timeout: 60_000 });
-  await page.locator("[data-coord-tasks]").first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1500);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/panel.png` });
 
-  const dots = await page.$$eval("[data-agents-left] [data-coord-task]", (els) => els.map((e) => e.getAttribute("data-coord-task")));
-  check("the coordinator's four tasks are dots, the merge the last one", JSON.stringify(dots) === JSON.stringify(["completed", "completed", "in_progress", "pending", "merge"]), JSON.stringify(dots));
-  const inSlot = await page.evaluate(() => !!document.querySelector('[data-panel-slot="void"] [data-coord-tasks]'));
-  check("the dots stand on the coordinator's bar (in the bar's slot)", inSlot);
-  /* The column keeps room for the slot, so no pane lies under the dots. */
-  const overlap = await page.evaluate(() => {
-    const t = document.querySelector('[data-panel-slot="void"] [data-coord-tasks]')?.getBoundingClientRect();
-    if (!t) return "no list";
-    const body = document.querySelector("[data-agents-left] [data-manager-column-body]");
-    if (!body) return "no column body";
-    body.scrollTop = body.scrollHeight;
-    const last = [...body.children].filter((c) => c.getBoundingClientRect().height > 0).at(-1)?.getBoundingClientRect();
-    return last && last.bottom > t.top + 1 ? `the column ends at ${Math.round(last.bottom)}, the list starts at ${Math.round(t.top)}` : "";
-  });
-  check("scrolled to its end, the column stops above the dots", overlap === "", overlap);
-  const merge = page.locator("[data-agents-left] [data-coord-merge-press]");
-  check("the merge dot counts what is ready", (await merge.textContent())?.includes("2 ready") === true, await merge.textContent());
-  await merge.click();
-  await page.locator("[data-agents-left] [data-coord-merge-said]").waitFor({ timeout: 5000 });
-  const press = posts.find((p) => p.path === "/lanes/press" && p.kind === "continue");
-  check("Merge leaves the coordinator a press naming both ready merges", !!press && press.target === C.id && /961/.test(press.text) && /960/.test(press.text), JSON.stringify(press ?? null).slice(0, 200));
+  /* 📝 NOTELINE (J, 11 Dec: "delete this box"): the tasks and their merge key are gone from over the line. */
+  check("no tasks box over the line", (await page.locator("[data-coord-tasks]").count()) === 0);
 
   const chipJobs = await page.$$eval("[data-model-chip]", (els) => els.map((e) => `${e.getAttribute("data-model-chip")}:${e.getAttribute("data-chip-runs")}/${e.getAttribute("data-chip-jobs")}`));
   check("model chips: Opus takes the two panel jobs as one chat, Sonnet the research one", JSON.stringify(chipJobs) === JSON.stringify(["Opus 5.5:1/2", "Sonnet 5.5:1/1"]), JSON.stringify(chipJobs));
@@ -100,6 +80,8 @@ try {
   check("＋ Model offers the models not chipped yet", JSON.stringify(picks) === JSON.stringify(["Fable 5.2", "Haiku 5.5"]), JSON.stringify(picks));
   await page.locator("[data-model-chip-add]").click();
 
+  /* 📑 PROPERPAGES: the graph is on the Usage page. */
+  await page.locator("[data-agents-left] [data-cpage-key=\"usage\"]").click();
   const graph = page.locator("[data-agents-left] [data-column-graph]");
   await graph.scrollIntoViewIfNeeded();
   check("the column's token graph draws its three chats", (await graph.getAttribute("data-column-graph")) === "3");

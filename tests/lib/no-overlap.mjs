@@ -30,26 +30,25 @@ export const SANDBOX_PANELS = [
   ["big tool (Every setting, lab, map)", "[data-sandbox-wide]"], // 🐂 SANDLAB
   ["panel icons", "[data-sandbox-panels]"],
   ["new model words", "[data-modelpipe-form]"], // 🧭 SANDUI (the pop-ups float over on purpose: J, "it should popup over")
+  ["anvil bar", "[data-anvil-bar]"], // 🔨 ANVIL
+  ["play mode", "[data-model-play-mode]"],
   ["zombies HUD", "[data-zombies-hud]"], // 🧟 ZOMBIESAND: round, points, health, the 1911
 ];
 
 /** 📈 TOKENRISE2: the Usage page's sections, one under the other (Builder → C-Panel → Usage). */
 export const USAGE_PANELS = [
-  ["race", '[data-usage-section="rise"]'],
-  ["live tokens", '[data-usage-section="tokens"]'],
+  ["live chart", '[data-usage-section="rise"]'],
   ["chat graph", '[data-usage-section="chatgraph"]'], // 🕸 CHATGRAPH
   ["now", '[data-usage-section="now"]'],
   ["cost", '[data-usage-section="cost"]'],
-  ["lengths", '[data-usage-section="lengths"]'],
   ["running", '[data-usage-section="running"]'],
   ["kits", '[data-usage-section="kits"]'],
 ];
-/** 📈 TOKENRISE2: the race's own parts. Its chat pane opens under the hovered icon (J asked for that), inside the race's
- *  stage: compare it with the bar and the legend here, and check it stays inside the stage box. */
-export const RISE_PANELS = [
-  ["race bar", "[data-rise-bar]"],
-  ["race legend", "[data-rise-legend]"],
-  ["race stage", "[data-rise-stage]"],
+/** 📈 USAGELIVE: the live chart's own parts; on the Usage page what it says on hover has a place of its own under it. */
+export const LIVE_PANELS = [
+  ["live bar", "[data-usage-live-bar]"],
+  ["live stage", "[data-live-stage]"],
+  ["live card", "[data-live-card]"],
 ];
 
 /** 📊 USAGEPANES: every chat's usage cards extend out right of the C-Panel, never over it. */
@@ -118,4 +117,12 @@ export const ENV_PANELS = [
   ["ask", '[data-env-panel="ask"]'],
   ["holds", '[data-env-panel="holds"]'],
   ["view", '[data-env-panel="view"]'],
+];
+
+/** 📑 PROPERPAGES: the coordinator panel's page keys, the page, the head and the line. */
+export const CPAGE_PANELS = [
+  ["panel head", "[data-agents-left] [data-manager-head]"],
+  ["page keys", "[data-agents-left] [data-cpage-keys]"],
+  ["page", "[data-agents-left] [data-cpages] [data-cpage-page]"],
+  ["message line", '[data-agents-left] [data-panel-slot="void"]'],
 ];

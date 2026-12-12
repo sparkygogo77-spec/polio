@@ -1,0 +1,22 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T02:00:00Z",
+  "added": [
+    {
+      "words": "Right press any part, with the crosshair or in Mark up: the same list in both (say what to change, remove it, move or draw on it, into the prompt, the part around it, onto a board, the other tool)",
+      "where": "[data-line-markup]",
+      "in": "Crosshair and Mark up"
+    },
+    {
+      "words": "Mark up always has a box to type in, in its row: it is the note of the mark you just drew, so draw and type. Enter is done, Ctrl+Enter sends",
+      "where": "[data-line-markup]",
+      "in": "Mark up"
+    },
+    {
+      "words": "Mark up's Move: press a part and it stays in hand while you reach for Remove, or press Delete; press it again for the part around it",
+      "where": "[data-line-markup]",
+      "in": "Mark up → Move"
+    }
+  ],
+  "removed": []
+}

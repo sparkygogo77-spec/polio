@@ -22,6 +22,8 @@ import * as THREE from "three";
 import { X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import { Glow } from "@/features/models/select/glow";
+import { onTheAnvil } from "@/features/models/anvil/AnvilUi";
+import { openAnvil } from "@/features/models/anvil/store";
 import { sizeWords } from "@/features/models/select/things";
 import { useSandbox } from "@/features/creatures/sandbox";
 import { readModelList, modelUrl, useModelList } from "@/features/agents/coordpanel/files/data";
@@ -105,6 +107,8 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
       if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 5) return;
       const st = stage();
       const r = el.getBoundingClientRect();
+      /* 🔨 ANVIL (J: "i walk up to it and right click to access models"): the anvil has its own list. */
+      if (st && onTheAnvil(st, e.clientX, e.clientY)) { openAnvil({ x: e.clientX - r.left + 4, y: e.clientY - r.top + 4 }); return; }
       const found = st ? findAt(st, model, e.clientX, e.clientY) : null;
       setPicking(false);
       setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, cx: e.clientX, cy: e.clientY, found, at: 0, sub: "" });

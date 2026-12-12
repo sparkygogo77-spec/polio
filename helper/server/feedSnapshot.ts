@@ -144,7 +144,7 @@ export class FeedSync {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private busy = false;
   private picksQuiet = false;
-  private o: { lanesFile: string; modelHome?: string; token?: () => Promise<string | null>; fetch?: Fetch; api?: string; everyMs?: number; repo?: string };
+  private o: { lanesFile: string; modelHome?: string; token?: () => Promise<string | null>; fetch?: Fetch; api?: string; everyMs?: number; repo?: string; /** 🫀 HELPERSTEADY: the copy made in the reading thread. */ build?: (now: number) => Promise<ReturnType<typeof buildSnapshot>> };
   constructor(o: FeedSync["o"]) { this.o = o; }
 
   private async gh(t: string, path: string, method = "GET", body?: unknown) {
@@ -165,7 +165,7 @@ export class FeedSync {
       if (!t) { this.status = { ...this.status, on: false, error: "no GitHub key on this PC (Git's sign-in or PolioHelper:github)" }; return this.status; }
       this.status.on = true;
       await this.pullPicks(t);
-      const { snap, files, shrink } = buildSnapshot(this.o.lanesFile, this.o.modelHome, now);
+      const { snap, files, shrink } = this.o.build ? await this.o.build(now) : buildSnapshot(this.o.lanesFile, this.o.modelHome, now);
       const hash = createHash("sha1").update(JSON.stringify({ ...snap, at: 0 })).digest("hex");
       if (hash !== this.lastHash || !this.status.pushedAt || now - this.status.pushedAt > ALIVE_MS) await this.push(t, snap, files, shrink, hash, now);
       this.status = { ...this.status, checkedAt: now, error: null, skipped: snap.skipped };

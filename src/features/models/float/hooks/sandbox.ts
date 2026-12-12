@@ -53,6 +53,11 @@ export function sandboxHooks(c: HookCtx) {
     scene: (id: string, member: string, s: Scene, part?: string) => live.get(id)?.stage.doScene(member, s, part) ?? false,
     attack: (id: string, member: string, target: string, kind?: "fight" | "chase" | "flee") => live.get(id)?.stage.attack(member, target, kind) ?? false,
     fish: (id: string) => live.get(id)?.stage.fishState() ?? null,
+    /* 🔨 ANVIL (tests/anvil-live.mjs): the anvil, what lies on it, and where a point of it is on screen. */
+    anvil: (id: string) => live.get(id)?.stage.anvilState() ?? null,
+    anvilSee: (id: string, at: [number, number, number], look: [number, number, number]) => live.get(id)?.stage.setViewAt(at, look),
+    anvilAt: (id: string, up = 0.5) => { const st = live.get(id)?.stage, a = st?.anvil; if (!st || !a) return null; const p = a.group.position.clone(); p.y += up; const s = st.toScreen(p); return [Math.round(s.x), Math.round(s.y)]; },
+    anvilPartAt: (id: string, name: string) => { const st = live.get(id)?.stage, r = st?.anvil?.now?.root.getObjectByName(name); if (!st || !r) return null; r.updateWorldMatrix(true, true); const b = r as import("three").Mesh; b.geometry.computeBoundingBox(); const s = st.toScreen(b.geometry.boundingBox!.getCenter(st.center.clone()).applyMatrix4(b.matrixWorld)); return [Math.round(s.x), Math.round(s.y)]; },
     mainNow: (id: string) => live.get(id)?.stage.mainNow() ?? null,
     sizeCalls: () => sizeCalls(),
     ping: (id: string, member: string, x: number, z: number) => live.get(id)?.stage.ping(member, x, z) ?? 0,

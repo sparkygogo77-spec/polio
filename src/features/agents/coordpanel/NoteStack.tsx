@@ -47,6 +47,12 @@
  *   grows as J types pushes them too.
  * - "lets make the panel the notes sits on a littlebetter of a color or it should be right click customizable": a dark
  *   ground by default (noteBox v2); its colour and strength are on the notes' right-click menu too (NotesGround).
+ *
+ * 📝 NOTELINE (J, 11 Dec 2026; replaces "shown while the line has the focus" and the all-at-once typing-in above):
+ * - the notes open only while J points at the line, and slide down and away when he points off or clicks off
+ *   (`noteOpen.ts`); a mark with no words yet no longer holds them open, and their scroll never moves the chat panes.
+ * - they write themselves in from the end of the last note up (`hiddenOf`), every note keeping its place.
+ * - every note is edited where it stands (`EditWords`), not brought down into the line.
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
@@ -61,13 +67,16 @@ import type { Mark3d } from "@/features/markup/model/session";
 import { partsOf } from "../panel/inlineTokens";
 import { usePartLook } from "../panel/partLook";
 import { TokenChip, isRefToken } from "../panel/mention/TokenChip";
-import { dropSentNote, dropNotePicture, loadSentNotes, typedCount, useSentNotes, isAnswered, onSentWrite, adoptBackup, TYPE_MS, type SentNote } from "./sentNotes";
+import { EditWords } from "./EditWords";
+import { NoteTicks } from "../replies/NoteTicks";
+import { hiddenOf, wantsNotes, LEAVE_MS, SLIDE_MS } from "./noteOpen";
+import { dropSentNote, dropNotePicture, editSentNote, withoutPic, loadSentNotes, typedCount, useSentNotes, isAnswered, onSentWrite, adoptBackup, TYPE_MS, type SentNote } from "./sentNotes";
 import { backupNotes, readBackup, loadNotePics, useNotePics, dropNotePic, picKey } from "./noteKeep";
 import { PicChip } from "./PicChip";
 import { cutAtChips, kindsOf } from "./noteChips";
 import { GeminiGlyph, CreateGlyph, ResearchGlyph } from "../panel/mention/TokenChip";
 import { ModelIcon, type ModelKind } from "../icons";
-import { loadNoteBox, setNoteBox, useNoteBox, groundOf, BOX_LIMITS } from "./noteBox";
+import { loadNoteBox, setNoteBox, useNoteBox, groundOf, edgeOn, BOX_LIMITS } from "./noteBox";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 /** The time every note takes to type itself in, whatever its length (J: "all finishing in like .8s"). */
@@ -114,27 +123,48 @@ function useFrames(on: boolean): number {
 }
 
 /**
- * Whether J is in the terminal line or the stack (the stack shows only then). A press anywhere else hides it even where
- * the board keeps the focus from moving (it stops the press's default); typing in the line shows it again.
+ * 📝 NOTELINE: whether the notes stand: when they opened (performance.now(), 0 = shut), and whether they are sliding away.
+ * The pointer alone decides, never the typing; an edit under way or the notes' own right-click wheel holds them.
  */
-const IN_LINE = "[data-terminal-line],[data-note-stack]";
-function useLineFocus(): boolean {
-  const [on, setOn] = React.useState(false);
+const THEIRS = "[data-terminal-row],[data-note-stack],[data-part-look-panel='notes']";
+function useNotesOpen(anchor: React.RefObject<HTMLSpanElement | null>, list: React.RefObject<HTMLOListElement | null>): { at: number; leaving: boolean } {
+  const [is, setIs] = React.useState({ at: 0, leaving: false });
+  const now = React.useRef(is);
   React.useEffect(() => {
-    const read = () => { const a = document.activeElement as Element | null; setOn(!!a?.closest?.(IN_LINE)); };
-    const later = () => requestAnimationFrame(read);
-    const press = (e: PointerEvent) => { const t = e.target as Element | null; if (t?.closest?.(IN_LINE)) later(); else setOn(false); };
-    read();
-    document.addEventListener("focusin", read);
-    document.addEventListener("focusout", later);
-    document.addEventListener("pointerdown", press, true);
-    document.addEventListener("input", read, true);
-    return () => {
-      document.removeEventListener("focusin", read); document.removeEventListener("focusout", later);
-      document.removeEventListener("pointerdown", press, true); document.removeEventListener("input", read, true);
+    let soon: ReturnType<typeof setTimeout> | null = null, gone: ReturnType<typeof setTimeout> | null = null;
+    const put = (v: { at: number; leaving: boolean }) => { now.current = v; setIs(v); };
+    const stay = () => { if (soon) { clearTimeout(soon); soon = null; } };
+    const leave = () => {
+      stay();
+      if (!now.current.at || now.current.leaving) return;
+      put({ at: now.current.at, leaving: true });
+      gone = setTimeout(() => { gone = null; put({ at: 0, leaving: false }); }, SLIDE_MS);
     };
-  }, []);
-  return on;
+    const move = (e: PointerEvent) => {
+      const row = anchor.current?.closest("form")?.querySelector<HTMLElement>("[data-terminal-row]");
+      const box = row?.querySelector("[data-void-type-grow]") ?? row?.querySelector("[data-void-type-box]");
+      if (!row || !box) return;
+      const open = now.current.at > 0 && !now.current.leaving;
+      const held = open && (!!list.current?.contains(document.activeElement) || !!document.querySelector("[data-part-look-panel='notes']"));
+      if (held || wantsNotes({ x: e.clientX, y: e.clientY }, box.getBoundingClientRect(), row.getBoundingClientRect(), list.current?.getBoundingClientRect() ?? null, open)) {
+        stay();
+        if (open) return;
+        if (gone) { clearTimeout(gone); gone = null; }
+        put({ at: performance.now(), leaving: false });
+      } else if (open && !soon) soon = setTimeout(leave, LEAVE_MS);
+    };
+    /* A press off them sends them away at once, even where the board keeps the focus from moving. */
+    const press = (e: PointerEvent) => {
+      if ((e.target as Element | null)?.closest?.(THEIRS)) { move(e); return; }
+      const a = document.activeElement;
+      if (a instanceof HTMLElement && list.current?.contains(a)) a.blur();
+      leave();
+    };
+    document.addEventListener("pointermove", move, true);
+    document.addEventListener("pointerdown", press, true);
+    return () => { stay(); if (gone) clearTimeout(gone); document.removeEventListener("pointermove", move, true); document.removeEventListener("pointerdown", press, true); };
+  }, [anchor, list]);
+  return is;
 }
 
 /** 0 → 1 over REVEAL_MS from `at` (performance.now() of the press); 1 when no press is running. */
@@ -172,14 +202,16 @@ function Letter({ i, ink }: { i: number; ink: string }) {
  * A typed line as the box shows it: its words, and its chips drawn as the box draws them. 📝 NOTES4: a picture is a red
  * numbered chip (`picOf` gives its picture for the hover, `onPic` takes it out of the note).
  */
-function LineWords({ text, tone, picOf, onPic }: { text: string; tone: string; picOf?: (tag: number) => string | undefined; onPic?: (tag: number) => void }) {
+export function LineWords({ text, tone, picOf, onPic }: { text: string; tone: string; picOf?: (tag: number) => string | undefined; onPic?: (tag: number) => void }) {
   return (
     <>
       {partsOf(text).map((p, k) => {
         if (p.kind === "text") return <React.Fragment key={k}>{p.text}</React.Fragment>;
-        if (isRefToken(p)) return <TokenChip key={k} part={p} tone={tone} />;
-        if (p.kind === "pic") return <PicChip key={k} n={p.tag} src={picOf?.(p.tag)} onRemove={onPic ? () => onPic(p.tag) : undefined} />;
-        return <span key={k} data-stack-chip={p.kind} style={{ padding: "0 4px", borderRadius: 4, fontSize: 10.5, fontWeight: 800, color: "#04121c", background: tone }}>{`×${p.n}`}</span>;
+        /* 📝 NOTELINE: `data-raw` is the chip's own words, read back when the note is edited in place. */
+        const chip = isRefToken(p) ? <TokenChip part={p} tone={tone} />
+          : p.kind === "pic" ? <PicChip n={p.tag} src={picOf?.(p.tag)} onRemove={onPic ? () => onPic(p.tag) : undefined} />
+          : <span data-stack-chip={p.kind} style={{ padding: "0 4px", borderRadius: 4, fontSize: 10.5, fontWeight: 800, color: "#04121c", background: tone }}>{`×${p.n}`}</span>;
+        return <span key={k} data-raw={p.raw} contentEditable={false} suppressContentEditableWarning>{chip}</span>;
       })}
     </>
   );
@@ -250,11 +282,10 @@ function useLiftPanels(host: HTMLElement | null, list: React.RefObject<HTMLOList
   }, [host]);
 }
 
-const shown = (words: string, p: number) => (p >= 1 ? words : words.slice(0, Math.ceil(words.length * p)));
-/** Typing in on a press: what is typed so far, then the rest see-through, so every note keeps its place from the start. */
-const Held = ({ words, p, tone, picOf }: { words: string; p: number; tone: string; picOf?: (tag: number) => string | undefined }) => {
-  const k = cutAtChips(words, shown(words, p).length);
-  return <><LineWords text={words.slice(0, k)} tone={tone} picOf={picOf} /><span data-stack-untyped="" style={{ visibility: "hidden" }}><LineWords text={words.slice(k)} tone={tone} /></span></>;
+/** 📝 NOTELINE: writing itself in from its end: the start not written yet is see-through, so the note keeps its place. */
+const Held = ({ words, hidden, tone, picOf }: { words: string; hidden: number; tone: string; picOf?: (tag: number) => string | undefined }) => {
+  const k = hidden ? cutAtChips(words, hidden) : 0;
+  return <>{k ? <span data-stack-untyped={k} style={{ visibility: "hidden" }}><LineWords text={words.slice(0, k)} tone={tone} /></span> : null}<LineWords text={words.slice(k)} tone={tone} picOf={picOf} /></>;
 };
 
 /** ⚙'s row: the box's ground colour and strength, the words' size, the lead the chat panels move ahead by. */
@@ -268,7 +299,7 @@ function BoxSettings({ tone }: { tone: string }) {
   return (
     <li data-note-box-settings="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, padding: "4px 6px", borderRadius: 6, background: "#05070dcc", border: `1px solid ${tone}66`, font: `700 10.5px/1.2 ${mono}`, color: "#c9d2e3", textShadow: "none" }}>
       <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>ground
-        <input type="color" data-note-box="ground" value={box.ground} onChange={(e) => setNoteBox({ ground: e.target.value })} {...keepKeys} style={{ width: 22, height: 16, padding: 0, border: 0, background: "transparent" }} />
+        <input type="color" data-note-box="ground" value={box.ground} onChange={(e) => setNoteBox({ ground: e.target.value, paint: null })} {...keepKeys} style={{ width: 22, height: 16, padding: 0, border: 0, background: "transparent" }} />
       </label>
       {range("solid", 0.05, "solid")}
       {range("size", 0.5, "size")}
@@ -278,15 +309,18 @@ function BoxSettings({ tone }: { tone: string }) {
   );
 }
 
-export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt, draftPic }: { tone: string; floating: boolean; lines: TypedLine[]; onPick: (row: number) => void; revealAt: number; lastAt?: (id: string) => string; draftPic?: (tag: number) => string | undefined }) {
+/** `onLine`: a typed line changed where it stands; `onBack`: the caret back to the line; `over`: how far the line's own words rise above it (px). */
+export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack, over = 0, lastAt, draftPic }: { tone: string; floating: boolean; /** 💬 COORDCHAT: the chat is open, its notes are the mass in it (replies/NoteMass); nothing stands over its words. */ quiet?: boolean; lines: TypedLine[]; onLine: (row: number, text: string) => void; onBack: () => void; over?: number; lastAt?: (id: string) => string; draftPic?: (tag: number) => string | undefined }) {
   const edits = useKept((s) => s.edits);
   const sessions = useModelNotes();
   const base = useStackBase();
   const ink = useInk();
-  const p = useReveal(revealAt);
   const sent = useSentNotes((s) => s.list);
   const typing = useSentNotes((s) => s.typing);
-  const focused = useLineFocus();
+  const anchor = React.useRef<HTMLSpanElement>(null);
+  const ol$ = React.useRef<HTMLOListElement>(null);
+  const { at: openAt, leaving } = useNotesOpen(anchor, ol$);
+  const p = useReveal(openAt);
   React.useEffect(() => loadNoteBox(), []);
   /* 📝 NOTES4: the second copy of the notes and their pictures, in the browser's big store. */
   React.useEffect(() => {
@@ -298,7 +332,6 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt, dra
   const notePics = useNotePics((s) => s.pics);
   const box = useNoteBox((s) => s.box);
   const [tuning, setTuning] = React.useState(false);
-  const anchor = React.useRef<HTMLSpanElement>(null);
   const items = React.useMemo(() => {
     const out: ({ i: number; kind: "mark"; e: Edit } | { i: number; kind: "model"; s: Mark3d; n: number; words: string } | { i: number; kind: "sent"; note: SentNote } | { i: number; kind: "line"; row: number; text: string })[] = [];
     edits.forEach((e, k) => out.push({ i: k, kind: "mark", e }));
@@ -311,10 +344,8 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt, dra
   const typingUntil = Object.values(typing).reduce((m, t) => Math.max(m, t + TYPE_MS), 0);
   const now = useFrames(typingUntil > (typeof performance !== "undefined" ? performance.now() : 0));
   const fresh = typingUntil > now;
-  /* Shown while J is in the line (or the stack); a mark still waiting for its words stays. */
-  const visible = focused || fresh || edits.some((e) => !(e.note ?? "").trim());
+  const visible = openAt > 0;
   /* The newest note sits on the line: the list stays at its bottom while one types in or one is added. */
-  const ol$ = React.useRef<HTMLOListElement>(null);
   React.useLayoutEffect(() => { const el = ol$.current; if (el) el.scrollTop = el.scrollHeight; }, [sent.length, visible, fresh ? now : 0]);
   /* What `@` offers: the stack as it stands, by letter. */
   React.useEffect(() => {
@@ -324,7 +355,7 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt, dra
   React.useEffect(() => () => useStackNotes.setState({ list: [] }), []);
   const float = useFloatBox(anchor, floating && items.length > 0);
   /* 📝 NOTES3: floating over the shut panel, the chat panels move up out of the notes' way, a lead ahead of the words. */
-  const lifted = floating && !!float && items.length > 0 && visible;
+  const lifted = floating && !!float && items.length > 0 && visible && !leaving;
   useLiftPanels(float?.host ?? null, lifted ? ol$ : null, box.lead);
   /* 🔤 PANELFONT (J, 10 Dec: "tried to right click the font of the notes above the terminal line"; 18:50: "thicker font
      options i want when my right click wheel begins working on that text"): the notes are one part, "notes": a
@@ -332,27 +363,31 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt, dra
   const look = usePartLook("notes");
   const face: React.CSSProperties = { fontFamily: look.fontFamily, fontWeight: look.fontWeight, fontSize: look.fontSize, WebkitTextStroke: look.WebkitTextStroke, paintOrder: look.paintOrder };
   for (const k of Object.keys(face) as (keyof React.CSSProperties)[]) if (face[k] === undefined) delete face[k];
-  const anchorEl = floating ? <span ref={anchor} aria-hidden data-note-anchor="" style={{ display: "block", height: 0 }} /> : null;
-  if (!items.length || !visible) return anchorEl;
+  const anchorEl = <span ref={anchor} aria-hidden data-note-anchor="" style={{ display: "block", height: 0 }} />;
+  if (quiet || !items.length || !visible) return anchorEl;
+  const wordsOf = (x: (typeof items)[number]) => (x.kind === "mark" ? x.e.note : x.kind === "model" ? x.words : x.kind === "sent" ? x.note.text : x.text) || "";
+  const hidden = hiddenOf(items.map((x) => wordsOf(x).length), p);
   if (floating && !float) return anchorEl;
   const font = `600 ${box.size}px/1.35 ${mono}`;
-  const field: React.CSSProperties = { flex: "1 1 auto", minWidth: 0, padding: 0, border: 0, background: "transparent", font, ...face, outline: "none", textShadow: floating && box.solid < 0.5 ? EDGE : undefined };
+  const field: React.CSSProperties = { flex: "1 1 auto", minWidth: 0, padding: 0, border: 0, background: "transparent", font, ...face, outline: "none", textShadow: floating && edgeOn(box) ? EDGE : undefined };
   const ol = (
     <ol ref={ol$} tabIndex={-1} data-part-look="notes"
       /* A press on a note's keys (×, a typed line) leaves the focus in the line, so the stack does not shut under it. */
-      onMouseDown={(e) => { if (!(e.target as Element).closest("input")) e.preventDefault(); }}
+      onMouseDown={(e) => { if (!(e.target as Element).closest("input,[data-stack-edit]")) e.preventDefault(); }}
       data-note-stack={items.length} data-note-stack-fresh={fresh ? "" : undefined} data-note-stack-float={floating ? "" : undefined} data-note-stack-reveal={p < 1 ? "" : undefined} aria-label="Your notes, N1, N2 …, above the line"
-      style={{ listStyle: "none", margin: 0, display: "flex", flexDirection: "column", gap: 3, font, background: groundOf(box),
-        ...(floating && float ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float.bottom, maxHeight: float.max, overflowY: "auto", padding: "6px 10px 6px 8px", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent` }
-          : { maxHeight: 240, overflowY: "auto", padding: "4px 10px 4px 0" }) }}>
+      style={{ listStyle: "none", margin: 0, display: "flex", flexDirection: "column", gap: 3, font, background: groundOf(box), overscrollBehavior: "contain",
+        /* Sliding down, what is past the line is cut off, so they go behind it and never over it. */
+        transform: leaving ? "translateY(100%)" : "none", clipPath: leaving ? "inset(0 0 100% 0)" : "inset(0)", transition: leaving ? `transform ${SLIDE_MS}ms ease-in, clip-path ${SLIDE_MS}ms ease-in` : "none", pointerEvents: leaving ? "none" : undefined,
+        ...(floating && float ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float.bottom + over, maxHeight: Math.max(0, float.max - over), overflowY: "auto", padding: "6px 10px 6px 8px", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent` }
+          : { maxHeight: 240, overflowY: "auto", padding: "4px 10px 4px 0", marginBottom: over }) }}>
       <li data-note-box-head="" style={{ display: "flex", justifyContent: "flex-end", height: 16 }}>
         <button type="button" data-note-box-open="" aria-expanded={tuning} title="The box: its ground, the words' size, how far ahead the chat panels move" onClick={() => setTuning((v) => !v)}
           style={{ width: 16, height: 16, padding: 0, border: 0, borderRadius: 4, fontSize: 11, lineHeight: "16px", color: tuning ? tone : "#9aa6b8", background: "transparent", textShadow: EDGE, opacity: tuning ? 1 : 0.7 }}>⚙</button>
       </li>
       {tuning ? <BoxSettings tone={tone} /> : null}
-      {items.map((x) => {
+      {items.map((x, at) => {
         const c = ink(x.i), l = letterOf(x.i);
-        const words = x.kind === "mark" ? x.e.note : x.kind === "model" ? x.words : x.kind === "sent" ? x.note.text : x.text;
+        const words = wordsOf(x);
         /* A sent note still typing in: only what is typed so far (the stack climbs as it wraps); not started yet, not shown. */
         const start = x.kind === "sent" ? typing[x.note.id] : undefined;
         const typed = start === undefined ? -1 : typedCount(words.length, now - start);
@@ -369,13 +404,16 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt, dra
             {growing ? (
               <span data-stack-typing="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><LineWords text={words.slice(0, cutAtChips(words, typed))} tone={tone} picOf={picOf} /></span>
             ) : p < 1 ? (
-              <span data-stack-typing="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Held words={words || ""} p={p} tone={tone} picOf={picOf} /></span>
+              <span data-stack-typing="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Held words={words} hidden={hidden[at]!} tone={tone} picOf={picOf} /></span>
             ) : x.kind === "sent" ? (
-              <span data-stack-sent-words="" style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: c }}><LineWords text={x.note.text} tone={tone} picOf={picOf} onPic={(tag) => { dropNotePicture(x.note.id, tag); dropNotePic(picKey(x.note.id, tag)); }} /></span>
+              <EditWords data-stack-sent-words="" label={`Note ${l}: press to change it here`} lines text={x.note.text} onText={(t) => editSentNote(x.note.id, t)} onDone={onBack}
+                style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: c, caretColor: c }}
+                draw={(t) => <LineWords text={t} tone={tone} picOf={picOf} onPic={(tag) => { dropNotePicture(x.note.id, tag); dropNotePic(picKey(x.note.id, tag)); }} />} />
             ) : x.kind === "line" ? (
-              /* A typed line: a press takes it back into the line to change it (the line holds one prompt at a time). */
-              <button type="button" data-stack-line={x.row} title="Press to change this line in the box" onClick={() => onPick(x.row)}
-                style={{ ...field, textAlign: "left", whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: c, cursor: "text" }}><LineWords text={x.text} tone={tone} picOf={picOf} /></button>
+              /* 📝 NOTELINE: a typed line not sent yet is changed here too; the draft in the line follows. */
+              <EditWords data-stack-line={x.row} label={`Note ${l}, not sent yet: press to change it here`} text={x.text} onText={(t) => onLine(x.row, t.replace(/\n/g, " "))} onDone={onBack}
+                style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: c, caretColor: c }}
+                draw={(t) => <LineWords text={t} tone={tone} picOf={picOf} onPic={(tag) => onLine(x.row, withoutPic(x.text, tag))} />} />
             ) : x.kind === "mark" ? (
               <input data-stack-input={l} {...noteShotField(x.e.id)} aria-label={`Note ${l}, on the ${markWord(x.e)}`} value={x.e.note} placeholder={`what to change here (${markWord(x.e)})`}
                 onChange={(ev) => { const v = ev.target.value; setEdits((all) => all.map((y) => (y.id === x.e.id ? { ...y, note: v } : y))); }}
@@ -395,6 +433,8 @@ export function NoteStack({ tone, floating, lines, onPick, revealAt, lastAt, dra
                 style={{ flex: "none", alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 3, minHeight: 15, padding: kinds.length || done ? "0 4px" : 0, borderRadius: 999, font: `800 9.5px/15px ${mono}`, whiteSpace: "nowrap", color: done ? "#06080f" : c, background: done ? c : "transparent", border: kinds.length || done ? `1px solid ${c}88` : 0, textShadow: "none" }}>
                 {kinds.length ? <KindIcons text={x.note.text} ink={done ? "#06080f" : c} /> : null}{done ? "✓" : null}</span>;
             })() : null}
+            {/* 💬 COORDCHAT: sent, read by the coordinator, and the chat that took it, live. */}
+            {x.kind === "sent" && x.note.to ? <span style={{ flex: "none", alignSelf: "center", display: "inline-flex" }}><NoteTicks at={x.note.at} /></span> : null}
             {x.kind !== "line" ? (
               <button type="button" data-stack-remove={l} aria-label={`Drop note ${l}`} title="Drop this note" onClick={() => (x.kind === "mark" ? removeKept(x.e.id) : x.kind === "sent" ? dropSentNote(x.note.id) : x.s.remove(x.n))}
                 style={{ flex: "none", alignSelf: "center", width: 16, height: 16, padding: 0, borderRadius: 4, color: "#9aa6b8", fontWeight: 900, lineHeight: "14px", background: "transparent", border: 0, textShadow: floating ? EDGE : undefined }}>×</button>

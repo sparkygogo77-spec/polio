@@ -80,7 +80,7 @@ async function partThree(BASE) {
     await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-room-can") === "no-reach", null, { timeout: 20_000 }).catch(() => {});
     const why = ((await page.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? ""); /* 🧹 ROOM STRIP (J, 24 Nov: "Remove that strip"): the words under the counter are gone; the counter's own label says them. */
     check("the slider says Chrome has to let the Builder reach the PC, not Start the Polio Helper", /Chrome/.test(why) && !/Start the Polio Helper/.test(why), why);
-    check("and stays read-only", !(await page.locator("[data-chat-room-slider]").isEnabled()));
+    check("and stays read-only", (await page.locator("[data-chat-room-count]").getAttribute("aria-disabled")) === "true");
   } finally { await browser.close(); }
 }
 

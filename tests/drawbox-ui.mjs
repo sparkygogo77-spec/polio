@@ -33,11 +33,14 @@ try {
   await page.goto(`${BASE}/builder`, { waitUntil: "load", timeout: 300_000 });
   log("builder"); await page.evaluate(() => { window.__home?.leave?.(); }); log("left home");
   const button = page.locator("[data-drawbox-button]").first();
-  await button.waitFor({ state: "attached", timeout: 120_000 });
-  /* At narrower widths the Builder's tools sit in the top bar's More menu, Mark up's pencil with them. */
-  if (!(await button.isVisible())) await page.locator("[data-topbar-more-toggle]").first().click();
-  check("the Draw a box button is in the top bar beside Mark up", await button.isVisible() && Math.abs((await button.boundingBox()).y - (await page.locator("[data-markup-button]").first().boundingBox()).y) < 4);
-  await button.click(); log("tool on");
+  await page.locator("[data-markup-button]").first().waitFor({ state: "attached", timeout: 120_000 }); await page.waitForTimeout(1500);
+  await page.evaluate(() => { window.__home?.leave?.(); }); await page.waitForTimeout(500);
+  /* 🎯 CROSSCHIP (J, 11 Dec: one drawing tool): no button of its own until a box is drawn; its command starts it. */
+  check("no Draw a box button in the top bar with no boxes waiting", (await button.count()) === 0);
+  /* The key works once the page is live: pressed until the palette is there. */
+  for (let i = 0; i < 20 && !(await page.locator("[cmdk-input]").isVisible().catch(() => false)); i++) { await page.keyboard.press("Control+k"); await page.waitForTimeout(1500); }
+  await page.keyboard.type("Draw a box: prompt inside it"); await page.waitForTimeout(600);
+  await page.keyboard.press("Enter"); log("tool on");
   await page.locator('[data-drawbox-layer="on"]').waitFor({ timeout: 10_000 });
 
   /* 1. Centre-out drag. */
@@ -74,7 +77,7 @@ try {
   await page.locator("[data-drawbox-toggle]").click();
   await page.locator('[data-drawbox-layer="draft"]').waitFor({ timeout: 5000 });
   await page.reload({ waitUntil: "load" });
-  await page.evaluate(() => window.__home?.leave?.());
+  await page.waitForTimeout(3000); await page.evaluate(() => window.__home?.leave?.()); await page.waitForTimeout(500);
   await page.locator('[data-drawbox-box="2"]').waitFor({ timeout: 60_000 });
   check("the boxes stay as a draft through a reload", (await page.locator("[data-drawbox-box]").count()) === 2);
 
