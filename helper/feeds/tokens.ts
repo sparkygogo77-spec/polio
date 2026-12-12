@@ -18,7 +18,9 @@ import { join } from "node:path";
 import { readNotes, type NoteRead } from "./notesRead.ts";
 
 export type StepKind = "think" | "tool" | "reply";
-export interface TokenStep { at: number; tokens: number; out: number; kind: StepKind; what: string; turn: number }
+/** 📊 USAGELINES: a file a step changed, by its short name, with its lines in and out. */
+export interface StepFile { f: string; add: number; gone: number }
+export interface TokenStep { at: number; tokens: number; out: number; kind: StepKind; what: string; turn: number; files?: StepFile[] }
 /** 🕸 CHATGRAPH: what woke a turn: a finished lane's report, a message from another chat, a merge, the chat's own job. */
 export type WakeKind = "report" | "message" | "merge" | "job" | "other";
 export interface TurnWake { kind: WakeKind; from: string[] }
@@ -86,6 +88,32 @@ export function toolWords(name: string, input: Record<string, unknown> | undefin
   const i = input ?? {};
   const said = str(i.description, 80) || str(i.action_summary, 80) || base(i.file_path) || str(i.skill, 60) || str(i.title, 60) || str(i.query, 60) || str(i.pattern, 40);
   return plainWords(said ? `${tool}: ${said}` : tool);
+}
+
+/**
+ * 📊 USAGELINES (J, 12 Dec 2026: "i want my dropdown of changed files as a summary of everthing that happened, in order of
+ * along the line"): the file an editing call changed and how many lines went in and came out (the lines both texts share at
+ * their start and end are not a change). The short name only, as the step's words already carry it.
+ */
+export function fileOf(name: string, input: Record<string, unknown> | undefined): StepFile | null {
+  const i = input ?? {}, f = plainWords(base(i.file_path ?? i.notebook_path)).slice(0, 80);
+  if (!f || !/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) return null;
+  const lines = (v: unknown) => (typeof v === "string" && v ? v.replace(/\r/g, "").replace(/\n$/, "").split("\n") : []);
+  const diff = (a: string[], b: string[]) => {
+    let s = 0, e = 0;
+    while (s < a.length && s < b.length && a[s] === b[s]) s++;
+    while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
+    return { add: b.length - s - e, gone: a.length - s - e };
+  };
+  const one = (x: Record<string, unknown>) => diff(lines(x.old_string), lines(x.new_string ?? x.content ?? x.new_source));
+  return (Array.isArray(i.edits) ? (i.edits as Record<string, unknown>[]).filter((x) => x && typeof x === "object").map(one) : [one(i)])
+    .reduce<StepFile>((a, d) => ({ f, add: a.add + d.add, gone: a.gone + d.gone }), { f, add: 0, gone: 0 });
+}
+/** The same file twice is one, its lines added up. */
+export function joinFiles(a: StepFile[] = [], b: StepFile[] = []): StepFile[] {
+  const out = a.map((x) => ({ ...x }));
+  for (const x of b) { const had = out.find((y) => y.f === x.f); if (had) { had.add += x.add; had.gone += x.gone; } else out.push({ ...x }); }
+  return out;
 }
 
 type Row = { type?: unknown; isMeta?: unknown; isSidechain?: unknown; timestamp?: unknown; message?: { id?: unknown; content?: unknown; usage?: Record<string, unknown> } };
@@ -189,6 +217,8 @@ export function foldLine(f: Fold, line: string): void {
       if (s.kind !== "think") s.kind = "tool";
       const name = str(c.name, 80), w = toolWords(name, c.input as Record<string, unknown> | undefined);
       foldPlan(f, name, c.input as Record<string, unknown> | undefined, at);
+      const file = fileOf(name, c.input as Record<string, unknown> | undefined);
+      if (file) s.files = joinFiles(s.files, [file]);
       const quiet = QUIET.test(name), wasQuiet = QUIET.test(s.what.split(":")[0]!.split(" + ")[0]!);
       const more = (x: string) => (x.includes(" + ") ? x.replace(/\+ (\d+) more$/, (_, n) => `+ ${Number(n) + 1} more`) : `${x} + 1 more`);
       /* The step is named by what it did: bookkeeping (the plan, the wrap-up, loading a tool) only when nothing else. */
@@ -209,7 +239,7 @@ export function thin(steps: TokenStep[], max = STEPS_MAX): TokenStep[] {
       const a = out[i]!, b = out[i + 1];
       if (b && b.turn === a.turn && next.length + (out.length - i) > max) {
         const big = b.tokens > a.tokens ? b : a;
-        next.push({ at: b.at, tokens: a.tokens + b.tokens, out: a.out + b.out, kind: a.kind === "think" || b.kind === "think" ? "think" : big.kind, what: big.what, turn: a.turn });
+        next.push({ at: b.at, tokens: a.tokens + b.tokens, out: a.out + b.out, kind: a.kind === "think" || b.kind === "think" ? "think" : big.kind, what: big.what, turn: a.turn, ...(a.files || b.files ? { files: joinFiles(a.files, b.files) } : {}) });
         i++;
       } else next.push(a);
     }

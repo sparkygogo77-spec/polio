@@ -63,8 +63,8 @@ console.log("Part 1: the Builder's order, protection and words");
   check("states said plainly", R.stateNow(byPid(WORK), null) === "working now" && R.stateNow(byPid(WAIT), null) === "waiting for you" && R.stateNow(byPid(IDLE_OLD), null) === "idle 2 h" && R.stateNow(byPid(DONE), who("done")) === "finished · idle 2 h");
   check("a finished chat: \"still using 312 MB\"", R.memNow(312, who("done"), byPid(DONE)) === "still using 312 MB");
   const all = R.idleToStop(g.chats, who);
-  check("Stop all idle takes the three idle lane chats, not the working ones or the coordinator", all.pids.sort().join(",") === [IDLE_NEW, IDLE_OLD, DONE].sort().join(","), all.pids.join(","));
-  check("and says what it frees, a chat's test server included", R.stopAllWords(all.pids.length, all.mb) === "Stop all 3 idle · frees 2.9 GB", R.stopAllWords(all.pids.length, all.mb));
+  check("Stop all idle takes the two idle chats with nothing running, not the one with a test server up (📊 USAGELINES), the working ones or the coordinator", all.pids.sort().join(",") === [IDLE_OLD, DONE].sort().join(","), all.pids.join(","));
+  check("and says what it frees", R.stopAllWords(all.pids.length, all.mb) === "Stop all 2 idle · frees 580 MB", R.stopAllWords(all.pids.length, all.mb));
   const old = R.readRunning({ now: NOW, stale: true, updated: new Date(min(90)).toISOString(), watcher: "started", chats: [], servers: [] });
   check("an old Helper's 90-minute-old list says so", R.staleWords(old) === "This list is 1 h old: run Update Polio Helper for a live one. Stop still works.", R.staleWords(old));
   check("a live list says nothing about age", R.staleWords(now) === "");
@@ -134,7 +134,7 @@ const CLAUDE = { name: "claude.exe", path: "C:\\Users\\J\\AppData\\Roaming\\Clau
     const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
     const realList = { chats: [{ pid: parent.pid, chat: "t", name: "a test chat", status: "idle", idleMin: 3, mb: 40, running: [], startedAt: null, stopsAt: null }], servers: [] };
     const t1 = Date.now();
-    const s = await C.stopProgram(join(tmpdir(), "no-pleo", "handovers", "lanes.json"), { pids: [parent.pid] }, { ...C.REAL_STOP, look: async () => CLAUDE, lookMany: async (pids) => new Map(pids.map((p) => [p, CLAUDE])) }, realList);
+    const s = await C.stopProgram(join(tmpdir(), "no-pleo", "handovers", "lanes.json"), { pids: [parent.pid] }, { ...C.REAL_STOP, look: async () => CLAUDE, lookMany: async (pids) => new Map(pids.map((p) => [p, CLAUDE])), working: async () => new Set() }, realList);
     let gone = false;
     while (Date.now() - t1 < 2000) { if (!alive(parent.pid) && kids.every((k) => !alive(k))) { gone = true; break; } await new Promise((r) => setTimeout(r, 50)); }
     const took = Date.now() - t1;
@@ -233,14 +233,16 @@ if (process.argv[2]) {
     });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
-    page.setDefaultTimeout(60_000);
+    page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(300_000); // the first dev compile of the Builder takes minutes on a busy PC
     await openBoard(page, BASE, "solface");
     const box = page.locator("[data-running-on-pc]").first();
     /* a press before the page wakes does nothing: press again until the Agents area shows */
-    await page.locator("[data-agents-key]").first().waitFor({ timeout: 30_000 });
+    await page.locator("[data-agents-key]").first().waitFor({ timeout: 180_000 });
     for (let i = 0; i < 3 && !(await box.count()); i++) { await page.locator("[data-agents-key]").first().click(); await box.waitFor({ timeout: 15_000 }).catch(() => {}); }
     if (!(await box.count()) && process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(/\.png$/, "-nokey.png") });
     await page.waitForFunction(() => document.querySelector("[data-running-on-pc]")?.getAttribute("data-running-can") === "yes", null, { timeout: 30_000 }).catch(() => {});
+    /* docked, the head's controls start folded: open them, or the key is there but hidden */
+    if (!(await box.locator("[data-running-key]").isVisible())) await page.locator("[data-head-controls-key]").first().click();
     await box.locator("[data-running-key]").click();
     const list = page.locator("[data-running-list]");
     await list.waitFor({ timeout: 10_000 });
@@ -248,9 +250,9 @@ if (process.argv[2]) {
     const ranks = order.map((o) => o[1]).join("");
     check("the panel: working first, idle after, finished last, never mixed", /^0+1+2$/.test(ranks), ranks);
     check("idle most recent first: 22 min at the top of idle, 134 min last, finished GOLDTEXT at the very bottom", order.find((o) => o[1] === "1")?.[0] === 7009 && order.at(-2)?.[0] === 7002 && order.at(-1)?.[0] === 7007, order.map((o) => o[0]).join(","));
-    check("every working chat and both coordinators wear a greyed Stop", order.filter((o) => o[1] === "0" || o[0] === 7006 || o[0] === 7012).every((o) => o[2]) && (await list.locator("[data-running-stop][data-running-kept='1']:not([disabled])").count()) === 0);
+    check("every working chat and both coordinators wear a greyed Stop", order.filter((o) => (o[1] === "0" && o[0] !== 7005) || o[0] === 7006 || o[0] === 7012).every((o) => o[2]) && (await list.locator("[data-running-stop][data-running-kept='1']:not([disabled])").count()) === 0);
     const all = list.locator("[data-running-stop-all]");
-    check("Stop all idle at the top: 6 idle, what it frees", (await all.getAttribute("data-running-stop-all")) === "6" && /^Stop all 6 idle · frees 5\.\d GB$/.test((await all.textContent()) ?? ""), await all.textContent());
+    check("Stop all idle at the top: the 5 with nothing running, what it frees", (await all.getAttribute("data-running-stop-all")) === "5" && /^Stop all 5 idle · frees 1\.\d GB$/.test((await all.textContent()) ?? ""), await all.textContent());
     if (process.env.SHOT) await list.screenshot({ path: process.env.SHOT });
     const t2 = Date.now();
     await all.click();
@@ -258,8 +260,8 @@ if (process.argv[2]) {
     const left = await list.locator("[data-running-row=chat][data-running-rank='1']").evaluateAll((els) => els.map((e) => e.getAttribute("data-running-pid")));
     check("pressed: the idle rows go at once, the idle coordinator stays", left.join(",") === "7006", `${Date.now() - t2} ms, left ${left.join(",")}`);
     await new Promise((r) => setTimeout(r, 600));
-    check("the Helper was asked for exactly those six", stopped.sort().join(",") === "7002,7003,7005,7007,7009,7011", stopped.join(","));
-    check("and its test server went with its chat", (await list.locator("[data-running-pid='7101']").count()) === 0);
+    check("the Helper was asked for exactly those five", stopped.sort().join(",") === "7002,7003,7007,7009,7011", stopped.join(","));
+    check("the chat with a test server up stays, with its server", (await list.locator("[data-running-pid='7101']").count()) === 1 && (await list.locator("[data-running-pid='7005'][data-running-rank='0']").count()) === 1);
     if (process.env.SHOT) await list.screenshot({ path: process.env.SHOT.replace(/\.png$/, "-after.png") });
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } finally { await browser.close(); await helper.close(); rmSync(dir, { recursive: true, force: true }); }

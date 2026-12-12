@@ -34,7 +34,7 @@ export function minutesWords(ms: number): string {
 }
 
 /** One step as the token feed gives it. */
-export interface FactStep { at: number; tokens: number; kind: "think" | "tool" | "reply"; what: string; turn: number }
+export interface FactStep { at: number; tokens: number; kind: "think" | "tool" | "reply"; what: string; turn: number; files?: { f: string; add: number; gone: number }[] }
 /** A run of steps doing the same kind of thing, in order: "Read ×4", with their tokens and a few of their names. */
 export interface StepGroup { tool: string; n: number; tokens: number; thought: number; names: string[]; from: number; to: number }
 

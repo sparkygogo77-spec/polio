@@ -8,7 +8,7 @@
  */
 
 export type StepKind = "think" | "tool" | "reply";
-export interface TokenStep { at: number; tokens: number; out: number; kind: StepKind; what: string; turn: number }
+export interface TokenStep { at: number; tokens: number; out: number; kind: StepKind; what: string; turn: number; /** 📊 USAGELINES: the files it changed (absent from an older Helper). */ files?: { f: string; add: number; gone: number }[] }
 /** 🕸 CHATGRAPH: what woke a turn and which chats it came from (helper/feeds/tokens.ts; absent on an older Helper). */
 export type WakeKind = "report" | "message" | "merge" | "job" | "other";
 export interface TurnWake { kind: WakeKind; from: string[] }
