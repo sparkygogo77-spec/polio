@@ -368,7 +368,8 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
           style={{ zIndex: 6, top: free.top, bottom: free.bottom, right: free.right }} />
       ) : null}
 
-      {clips.length && !marking ? (
+      {/* 🔨 ANVILFORGE: none while you Play: the hotbar has those pixels */}
+      {clips.length && !marking && !stage()?.flyer?.on ? (
         <div ref={moves} data-sandrounds-moves="" {...stop} className="flex flex-wrap justify-center" style={{ position: "absolute", left: 0, top: 0, gap: 4, maxWidth: Math.max(130, room - cw * 2 - 24), pointerEvents: "none" }}>
           {clips.map((c) => <button key={c.name} type="button" data-sandrounds-clip={c.name} title={`Play ${c.name}: the view stands still`} onClick={() => playClip(c.name)} className="tactile" style={{ ...key, height: 22, pointerEvents: "auto", background: BG, borderColor: "rgba(70,230,255,.5)", borderRadius: 11 }}><span aria-hidden style={{ color: NEW, fontSize: 9 }}>▶</span>{c.name.replace(/^[a-z]+_/i, "").replace(/[_-]+/g, " ")}</button>)}
         </div>

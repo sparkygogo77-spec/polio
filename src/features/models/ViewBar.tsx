@@ -306,7 +306,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
             if (!host || !play.look) return null;
             const free = play.look !== "mouse";
             return createPortal(
-              <div data-model-play-mode={play.look} className="pointer-events-none" style={{ position: "absolute", left: "50%", top: 8, transform: "translateX(-50%)", zIndex: 4, padding: "3px 9px", borderRadius: 7, background: "rgba(10,6,20,.78)", border: `1px solid ${free ? "rgba(255,207,93,.7)" : "rgba(93,255,168,.6)"}`, color: "#fff", fontSize: 11.5, whiteSpace: "nowrap", fontFamily: "Inter, system-ui, sans-serif" }}>
+              <div data-model-play-mode={play.look} className="pointer-events-none" style={{ position: "absolute", left: "50%", top: "var(--rounds-foot, 8px)", transform: "translateX(-50%)", zIndex: 4, padding: "3px 9px", borderRadius: 7, background: "rgba(10,6,20,.78)", border: `1px solid ${free ? "rgba(255,207,93,.7)" : "rgba(93,255,168,.6)"}`, color: "#fff", fontSize: 11.5, whiteSpace: "nowrap", fontFamily: "Inter, system-ui, sans-serif" }}>
                 {play.look === "mouse" ? <><b style={{ color: "#5dffa8" }}>Mouse look</b> · Esc frees the mouse</>
                   : play.look === "cursor" ? <><b style={{ color: "#ffcf5d" }}>Cursor free</b> · the view holds still · Esc or a press on the view looks again</>
                   : <><b style={{ color: "#ffcf5d" }}>Cursor free</b> · press the view to look with the mouse</>}

@@ -1,0 +1,15 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T13:30:00Z",
+  "added": [
+    { "words": "A smith by your anvil: a new model comes out of an anvil full of lava in his tongs, he beats it on his own anvil and sets it on yours, then brings its parts one at a time. Skip has it all there at once", "where": "[data-forge-strip]", "open": [], "in": "Builder" },
+    { "words": "Parts come off and go back on, or pull the whole gun apart. Point at a part to see what it is and open its own option. Send set sends what is on it to the chat that made it", "where": "[data-forge-keys]", "open": [], "in": "Builder" },
+    { "words": "Right click the gun or a part for its own settings: light distance and power, bullets, reload speed, loudness, zoom, kick, shine and texture. Polish again sends it back to its chat with your words, for the end of the same turn", "where": "[data-forge-menu]", "open": [], "in": "Builder" },
+    { "words": "Aim on the anvil's bar: the gun in your hand with the sights up, wearing what you set. Its torch lights the world", "where": "[data-anvil-aim]", "open": [], "in": "Builder" },
+    { "words": "A real sun in the sandbox: low, long and orange in the evening, the moon at night. Interfaces, then Sun", "where": "[data-day-panel]", "open": [], "in": "Builder" }
+  ],
+  "removed": [
+    { "words": "The view no longer shakes while a gun in a round fires over and over", "where": "Questions", "open": [], "in": "Builder" },
+    { "words": "The Dark Lantern no longer hangs with its back to you", "where": "Sandbox", "open": [], "in": "Builder" }
+  ]
+}

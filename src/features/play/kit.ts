@@ -13,6 +13,7 @@ import { Hotbar, type Control, type HeldItem } from "./hotbar.ts";
 import { BlockEdits, type Target } from "./blocks.ts";
 import { bobView, shakeView } from "../playtest/physics.ts";
 import { GunPlay } from "./gun.ts";
+import { faceTurn } from "./ports.ts";
 
 const D = THREE.MathUtils.degToRad;
 /** The lantern's place in the view (70° hand pass, metres in front of the eye), measured off J's screenshot: lower
@@ -130,9 +131,12 @@ export class PlayKit {
         root.scale.setScalar(k);
         /* Handle (the top) at the pivot. */
         root.position.set(-c.x * k, -bb.max.y * k, -c.z * k);
-        root.rotation.y = D(25);
         root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.frustumCulled = false; m.renderOrder = 998; } });
-        this.lantern.add(root);
+        /* 🔨 ANVILFORGE: its port looks at you, as in the game (it hung with its back to you) */
+        const turn = new THREE.Group(), port = root.getObjectByName("port");
+        root.updateMatrixWorld(true);
+        turn.rotation.y = faceTurn(url, port ? port.getWorldPosition(new THREE.Vector3()).z : null);
+        turn.add(root); this.lantern.add(turn);
       }).catch(() => { /* the model is missing: the hand shows alone */ });
     }
   }
