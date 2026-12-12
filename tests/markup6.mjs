@@ -31,7 +31,7 @@ if (E) {
   const ed = [{ id: 1, kind: "remove", note: "", after: [], target: part("a", "A"), box: { x: 0, y: 0, w: 1, h: 1 } }, { id: 2, kind: "remove", note: "", after: [1], target: part("b", "B"), box: { x: 0, y: 0, w: 1, h: 1 } }];
   const sum = E.summaryOf(ed, 13);
   const rows = E.pressEdits(ed, undefined, 13);
-  check("1: with 12 edits sent before, the summary reads 13 and 14, and \"after #13\"", sum.startsWith("13. Remove \"A\"\n14. Remove \"B\" — after #13"), sum.split("\n").slice(0, 2).join(" | "));
+  check("1: with 12 edits sent before, the summary reads 13 and 14, and \"after #13\"", sum.includes("\n13. Remove \"A\"\n   14. Remove \"B\" — after #13"), sum);
   check("1: the press keeps 1 and 2 for the Helper's checks, and carries the numbers J sees", rows[1].n === 2 && rows[1].after.join() === "1" && rows[1].shown === 14);
 }
 

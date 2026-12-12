@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T05:00:00Z",
+  "added": [
+    { "words": "Drag your waiting Mark up edits into order by ⠿; to the right puts an edit under the one it builds on, to the left takes it out", "where": "[data-markup-more]", "open": ["[data-line-markup]"], "in": "Builder → C-Panel → Mark up → ⋯, and your notes over the line" },
+    { "words": "An edit drawn on something you already moved goes under that move by itself, and one Send tells the chat how things stand after each edit", "where": "[data-line-markup]", "open": [], "in": "Builder → C-Panel → Mark up" },
+    { "words": "Let a part go on the see-through copy of one you moved, and it lands beside that part's new place", "where": "[data-line-markup]", "open": [], "in": "Builder → C-Panel → Mark up → ✥ Move" }
+  ],
+  "removed": []
+}
