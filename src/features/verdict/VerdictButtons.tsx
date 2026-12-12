@@ -24,6 +24,9 @@ import { sendIterate, sendVerdict, setTicked as keepTicked, tickedOf, useTicked,
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { answerWithPictures } from "@/features/agents/panel/inlineTokens";
 import { postPress } from "@/features/markup/MarkupLayer";
+import { RateScales } from "@/features/rounds/RateScales";
+import { hasRates, kindOf } from "@/features/rounds/rateRules";
+import { ratesOf, useRates } from "@/features/rounds/rates";
 
 export const LEVEL_COLOUR: Record<Level, string> = { pick: "#3dffae", bad: "#ff8a8a", again: "#ffd166" };
 
@@ -46,9 +49,13 @@ export interface VerdictButtonsProps {
   subject?: string;
   /** 🧺 LEFTOVERS: the line opens above the buttons (a fixed bottom strip, like the swap view's). */
   up?: boolean;
+  /** ⭐ RATEPLUS: beside the vertical rating (RateRail) only the words, the tags and what was sent: the numbers and Pick are drawn there. */
+  bare?: boolean;
+  /** ⭐ RATEPLUS: where the card has no room for the scales, its Why key opens them elsewhere (the big view's rail). */
+  onWhy?: () => void;
 }
 
-export function VerdictButtons({ question, option, answer, disabled, onSent, pickAttrs, size = "small", subject = "", up = false, toggle }: VerdictButtonsProps) {
+export function VerdictButtons({ question, option, answer, disabled, onSent, pickAttrs, size = "small", subject = "", up = false, toggle, bare = false, onWhy }: VerdictButtonsProps) {
   const mine = useVerdicts((s) => s.all[question]?.[option]);
   const [open, setOpen] = useDraft<Level | null>(`verdict:${question}:${option}:open`, null);
   const [words, setWords] = useDraft(`verdict:${question}:${option}`);
@@ -71,9 +78,12 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
   /* ❓ QFIX item 6: what the last press did, said plainly until the next one, and the day's list one press away. */
   const [went, setWent] = React.useState<"" | "sent" | "kept">("");
   const [iterated, setIterated] = React.useState(false);
+  /* ⭐ RATEPLUS: concept, execution, detail, the checklist and the parts, one press away on every card. */
+  const [scales, setScales] = React.useState(false);
+  const scored = useRates((s) => hasRates(ratesOf(s.all, question, option)));
   /* 🎯 ROUNDS3: hover of the card this sits in (or focus inside it) brings the tag row up. */
   const root = React.useRef<HTMLSpanElement>(null);
-  const [hot, setHot] = React.useState(false);
+  const [hot, setHot] = React.useState(bare);
   React.useEffect(() => {
     const el = root.current?.parentElement ?? root.current;
     if (!el) return;
@@ -81,11 +91,11 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
     const on = () => setHot(true), off = (e: Event) => {
       if (e.type === "focusout") { const to = (e as FocusEvent).relatedTarget as Node | null; if ((to && el.contains(to)) || el.matches(":hover")) return; } // focus leaving while the pointer is still on the card keeps the row
       else if (el.contains(document.activeElement) && (document.activeElement as HTMLElement).tagName === "INPUT") return;
-      setHot(false);
+      if (!bare) setHot(false);
     };
     el.addEventListener("pointerenter", on); el.addEventListener("pointerleave", off); el.addEventListener("focusin", on); el.addEventListener("focusout", off);
     return () => { el.removeEventListener("pointerenter", on); el.removeEventListener("pointerleave", off); el.removeEventListener("focusin", on); el.removeEventListener("focusout", off); };
-  }, []);
+  }, [bare]);
   /* One piece serves several options in turn (a question page): what was ticked or typed for one never rides on to the next. */
   React.useEffect(() => { setWent(""); setSaid(""); setIterated(false); }, [question, option]);
   const waiting = useVerdictLog((s) => s.outbox.filter((o) => o.question === question && o.option === option).length);
@@ -129,7 +139,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
   const pad = size === "tiny" ? "2px 6px" : "4px 9px", font = size === "tiny" ? 10.5 : 11.5;
   return (
     <span ref={root} data-verdict={option} data-verdict-for={question} data-verdict-level={mine?.level ?? ""} className={`flex min-w-0 ${up ? "flex-col-reverse" : "flex-col"} gap-1`} onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
-      <span className="flex flex-wrap items-center gap-1.5">
+      {bare ? null : <span className="flex flex-wrap items-center gap-1.5">
         <RateTen score={mine?.score} onRate={rate} disabled={disabled || busy} size={size} label={option.toUpperCase()} />
         {(["pick"] as const).map((l) => {
           const picks = l === "pick" ? toggle : undefined;
@@ -151,7 +161,10 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
             </button>
           );
         })}
-      </span>
+        {hot || scored || scales ? <button type="button" data-rate-more={option} aria-expanded={scales} title="Concept, execution, detail, a checklist of reasons, and each part on its own" onClick={() => (onWhy ? onWhy() : setScales((v) => !v))} className="shrink-0 rounded-md font-black"
+          style={{ padding: pad, fontSize: font, whiteSpace: "nowrap", cursor: "pointer", color: scored ? "#04121c" : "#cfd6ff", background: scored ? "#8fd0ff" : "rgba(255,255,255,.07)", border: "1px solid #8fd0ff88" }}>{scales ? "Why ▴" : "Why ▾"}</button> : null}
+      </span>}
+      {scales && !bare ? <RateScales question={question} option={option} label={subject} kind={kindOf({ id: question, title: subject, options: [{ picture: "x" }] })} /> : null}
       {open ? (
         <span className="flex flex-col gap-1">{/* 🎛 CPANELBAR (J, 8 Dec 20:35: "i dont have to press it twice to send the note right it auto saves?"): words typed here save on their own when he clicks away or presses Esc; Add is only the quick way. */}<form data-verdict-line={open} data-verdict-autosave="" className="flex gap-1" onSubmit={(e) => { e.preventDefault(); void send(open, words, true, boxScore); }}
           onBlur={(e) => { if (e.currentTarget.contains(e.relatedTarget as Node | null)) return; if (words.trim() && !busy) void send(open, words, true, boxScore); }}>

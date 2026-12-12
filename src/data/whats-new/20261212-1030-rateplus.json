@@ -1,0 +1,15 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T10:30:00Z",
+  "added": [
+    { "words": "The rating stands up the right side of the picture, 1 to 10, with 10 at the top. It has its own place, so Tweak, Pick and Add are never under it", "where": "[data-rate-rail]", "open": [], "in": "Builder" },
+    { "words": "Point at the rating and its sheet opens: concept, execution, and detail with the middle as best; a checklist of what is good, bad or too much (too many boxes and so on); and each part rated on its own. It all reaches the chat with your rating, with your best parts to start the next one from and the box count to aim for", "where": "[data-rate-sheet]", "open": [], "in": "Builder" },
+    { "words": "Every question says what kind it is: model, animation, texture, attachment, effect or look. On the Questions page one press shows one kind, and each chat shows how many of its questions you have answered", "where": "[data-cpage-kinds]", "open": [], "in": "Builder" },
+    { "words": "A round of many things opens one type at a time (Sight, Light, Magazine …) in place of A to V", "where": "[data-round-types]", "open": [], "in": "Builder" },
+    { "words": "In the sandbox, See it first puts the model in your own hand (1st person) or in Chud's (3rd person) before you rate it", "where": "[data-rate-see]", "open": [], "in": "Builder" }
+  ],
+  "removed": [
+    { "words": "The question board no longer grows down over the view: three slim lines, and All opens every word", "where": "[data-swap-console]", "open": [], "in": "Builder" },
+    { "words": "The second question tile over the prompt line", "where": "[data-void-chat]", "open": [], "in": "Builder" }
+  ]
+}

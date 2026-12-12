@@ -214,14 +214,14 @@ export const tagsOrSeed = (kept: Tag[] | null): Tag[] => (Array.isArray(kept) ? 
 export const tagsLine = (tags: readonly Tag[]): string => (tags.length ? `Tags (do these): ${tags.map((t) => `${t.name} = ${t.means}`).join("; ")}` : "");
 
 /** The Helper press row for one verdict (`kind: "verdict"` in console-presses.json). */
-export function verdictPress(question: string, option: string, level: Level, words: string, tags: readonly Tag[] = [], score?: number): Record<string, unknown> {
-  const w = withScore(words, score);
+export function verdictPress(question: string, option: string, level: Level, words: string, tags: readonly Tag[] = [], score?: number, /** ⭐ RATEPLUS: his scales, reasons and parts, after his words. */ more = ""): Record<string, unknown> {
+  const w = [withScore(words, score), more.trim()].filter(Boolean).join("\n");
   return { kind: "verdict", target: question, option, level, ...(w ? { text: w } : {}), ...(tags.length ? { tags: tags.map((t) => ({ name: t.name, means: t.means })) } : {}) };
 }
 
 /** The same verdict as plain words: the note an older Helper (one with no `verdict` press) is sent instead. */
-export function verdictNote(option: string, level: Level, words: string, tags: readonly Tag[] = [], score?: number): string {
-  const w = words.trim(), t = tagsLine(tags);
+export function verdictNote(option: string, level: Level, words: string, tags: readonly Tag[] = [], score?: number, more = ""): string {
+  const w = words.trim(), t = [more.trim(), tagsLine(tags)].filter(Boolean).join("\n");
   const head = isScore(score) ? `${scoreLine(score)}: ${option.toUpperCase()}` : `${LEVEL_WORDS[level]}: ${option.toUpperCase()}`;
   return `${head}${w ? `. ${w}` : ""}${t ? `\n${t}` : ""}`;
 }
