@@ -19,13 +19,15 @@ export function useAskTone(): string | null {
   return chipOf(chips, on)?.tone ?? null;
 }
 
-export function QuestionRow({ style }: { style?: React.CSSProperties }) {
+export function QuestionRow({ style, line = false }: { style?: React.CSSProperties; /** ⭐ RATEPLUS: one line that slides sideways, so many chats never push the view down. */ line?: boolean }) {
   const chips = useAsks((s) => s.chips), on = useAsks((s) => s.on);
+  const row = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => { if (!line) return; const el = row.current, lit = el?.querySelector<HTMLElement>("[aria-pressed=true]"); if (el && lit) el.scrollLeft = Math.max(0, lit.offsetLeft - el.offsetLeft - 80); }, [line, on, chips.length]);
   if (!chips.length) return null;
   const now = chipOf(chips, on);
   return (
-    <div data-question-row={chips.length} data-question-row-on={now?.chat ?? ""} role="group" aria-label="Questions from the chats" onPointerDown={(e) => e.stopPropagation()}
-      style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, flexWrap: "wrap", paddingLeft: 7, borderLeft: `3px solid ${now?.tone ?? "rgba(255,255,255,.25)"}`, ...style }}>
+    <div ref={row} data-question-row-line={line ? "" : undefined} onWheel={line ? (e) => { e.currentTarget.scrollLeft += e.deltaY || e.deltaX; } : undefined} data-question-row={chips.length} data-question-row-on={now?.chat ?? ""} role="group" aria-label="Questions from the chats" onPointerDown={(e) => e.stopPropagation()}
+      style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, ...(line ? { flexWrap: "nowrap" as const, overflowX: "auto" as const, scrollbarWidth: "none" as const, flex: "none" } : { flexWrap: "wrap" as const }), paddingLeft: 7, borderLeft: `3px solid ${now?.tone ?? "rgba(255,255,255,.25)"}`, ...style }}>
       <span style={{ fontSize: 10.5, fontWeight: 700, color: "#a9b6c8", marginRight: 2, whiteSpace: "nowrap" }}>Questions</span>
       {chips.map((c) => {
         const lit = now?.chat === c.chat;

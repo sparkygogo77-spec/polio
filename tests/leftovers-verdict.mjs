@@ -2,7 +2,7 @@
  * 🧺 LEFTOVERS item 1 (👍 VERDICT's "Not done"): the places that still had the old one-press Choose now carry the shared
  * Pick · Bad attempt · Try again (VerdictButtons), each keeping its old selector on the Pick button so older callers find it.
  *   1. the in-chat question (QuestionInChat)        data-chat-question-choose
- *   2. the swap view's bottom strip (RoundSwap)     data-swap-choose, its line opening above the strip (up)
+ *   2. the swap view's bottom strip (RoundSwap)     data-swap-choose, Pick alone; the rating is the rail (⭐ RATEPLUS)
  *   3. the Feed tiles (FeedView, on the PC)         data-feed-pick
  *   4. the hub's question box (ModPage)             data-hub-choose
  *   5. the C-Panel round boxes (AgentsManager)      data-manager-round-choose
@@ -18,7 +18,6 @@ const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), "utf8")
 
 const places = [
   ["1. in-chat question", "src/features/agents/coordpanel/QuestionInChat.tsx", "data-chat-question-choose"],
-  ["2. swap view strip", "src/features/agents/RoundSwap.tsx", "data-swap-choose"],
   ["3. Feed tiles", "src/features/feed/FeedView.tsx", "data-feed-pick"],
   ["4. hub question", "src/features/hub/ModPage.tsx", "data-hub-choose"],
   ["5. C-Panel round boxes", "src/features/agents/AgentsManager.tsx", "data-manager-round-choose"],
@@ -30,7 +29,9 @@ for (const [name, file, attr] of places) {
   check(`${name}: Pick · Bad attempt · Try again, Pick keeps ${attr}`, re.test(src), file);
 }
 check("5. the round box has no one-press Choose button left", !/data-manager-round-choose=\{o\.key\}/.test(read("src/features/agents/AgentsManager.tsx")));
-check("2. the swap strip's verdict line opens upward", /<VerdictButtons[^]{0,40}?\bup\b/.test(read("src/features/agents/RoundSwap.tsx")));
+/* ⭐ RATEPLUS (J, 12 Dec: "this ends up covering my tweak button"): the strip keeps Pick alone; the rating is the rail beside the picture. */
+const swap = read("src/features/agents/RoundSwap.tsx");
+check("2. the swap strip has Pick alone, and the rating stands beside the picture", /data-verdict-button="pick" data-swap-choose=/.test(swap) && /<RateRail\b/.test(swap) && !/<VerdictButtons[^]{0,40}?\bup\b/.test(swap));
 const vb = read("src/features/verdict/VerdictButtons.tsx");
 check("7. VerdictButtons takes up (flex-col-reverse)", /up\?: boolean/.test(vb) && /flex-col-reverse/.test(vb));
 

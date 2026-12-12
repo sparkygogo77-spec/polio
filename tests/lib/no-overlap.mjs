@@ -34,6 +34,8 @@ export const SANDBOX_PANELS = [
   ["rounds bar", "[data-sandrounds-bar]"], // 🧱 SANDROUNDS: the question and option cycler, the person's line
   ["round card", "[data-sandrounds-card]"],
   ["round moves", "[data-sandrounds-moves]"],
+  ["round rating", "[data-rate-rail]"], // ⭐ RATEPLUS
+  ["round rating sheet", "[data-rate-sheet]"],
   ["play mode", "[data-model-play-mode]"],
   ["zombies HUD", "[data-zombies-hud]"], // 🧟 ZOMBIESAND: round, points, health, the 1911
 ];

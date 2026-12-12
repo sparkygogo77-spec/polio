@@ -60,7 +60,9 @@ import { LanesBoard } from "./LanesBoard";
 import { ExtColumns, ExtDock } from "../ext/ExtSlot";
 import { paneShown, useRingView } from "./ringView";
 import { OpenInSandbox } from "@/features/hub/sandui/OpenInSandbox";
-import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, type OnAnswer } from "./RoundSwap";
+import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, rateKey, slideKind, type OnAnswer } from "./RoundSwap";
+import { tally } from "@/features/rounds/rateRules";
+import type { AllAsk } from "./panel/PaneQuestionAll";
 import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { HeadControlsKey, HeadTasks, HeadTasksKey, useHeadControls } from "./replies/HeadTasks";
@@ -1624,6 +1626,18 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     for (const c of cols) for (const { d, from } of c.carried) if (!out.has(d.id)) out.set(d.id, { kind: "question", id: d.id, title: d.question, who: from.name, chat: from, d });
     return [...out.values()];
   }, [askedAll, cubes, cols, feed, slides]);
+  /* ⭐ RATEPLUS (J, 12 Dec: "put an indicator of how many of the questions of a chat are answered"): what each chat asked, open and
+     answered, under the name its open ones show. */
+  const askTally = React.useMemo(() => {
+    const nameOf = new Map<string, string>(), who = (x: Slide) => (x.chat ? x.chat.code || x.chat.name : x.who);
+    for (const x of smallAsks) nameOf.set((x.kind === "question" ? x.d.about : x.r.lane).toLowerCase(), who(x));
+    const open = new Set(smallAsks.map((x) => x.id));
+    return tally([
+      ...smallAsks.map((x) => ({ id: x.id, who: who(x), open: true })),
+      ...(feed?.rounds ?? []).filter((r) => r.chosen && !open.has(r.id)).map((r) => ({ id: r.id, who: nameOf.get(r.lane.toLowerCase()) ?? "", open: false })),
+      ...(feed?.questions ?? []).filter((d) => (d.answer || d.answeredAt) && !open.has(d.id)).map((d) => ({ id: d.id, who: nameOf.get(d.about.toLowerCase()) ?? "", open: false })),
+    ]);
+  }, [smallAsks, feed]);
   const pc: PcCost | null = cost.pc;
   const everyChat = React.useMemo(() => cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]), [cols]);
   /* 🧹 SWEEP: a chat program on the PC, by its chat id: its badge, in its coordinator's colour. */
@@ -2250,9 +2264,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           /* 📑 PROPERPAGES: what the page keys and the Notes, Questions and Usage pages read (docked only). */
           const pageChats = isDocked ? col.panes.filter((x) => !x.id.startsWith("pending:")) : [];
           /* 💬 COORDCHAT: the Questions page lists what the coordinator's chat lists, once each. */
-          const pageAsks = isDocked ? smallAsks.map((x) => {
+          const pageAsks = isDocked ? smallAsks.map((x): AllAsk => {
             const opts = x.kind === "question" ? x.d.options : x.r.options, p = opts.find((o) => o.picture && pictureKind(o.picture) === "image")?.picture;
-            return { id: x.id, kind: x.kind, title: x.title, code: x.chat ? x.chat.code || x.chat.name : x.who, at: Date.parse((x.kind === "question" ? x.d.askedAt || x.d.asked : x.r.at) ?? "") || 0, tone: (x.chat && tones.get(x.chat.id)) || "#ff6fd8", mine: false, ...(p && base ? { pic: pictureUrl(base, p) } : {}) };
+            return { id: x.id, kind: x.kind, title: x.title, code: x.chat ? x.chat.code || x.chat.name : x.who, at: Date.parse((x.kind === "question" ? x.d.askedAt || x.d.asked : x.r.at) ?? "") || 0, tone: (x.chat && tones.get(x.chat.id)) || "#ff6fd8", mine: false, about: slideKind(x), options: optionsOf(x).map((o) => [rateKey(x, o), o.key]), chatDone: askTally.get(x.chat ? x.chat.code || x.chat.name : x.who), ...(p && base ? { pic: pictureUrl(base, p) } : {}) };
           }) : [];
           const pageLast = lastWrote([...(col.coord ? [col.coord] : []), ...everyChat]);
           const cpage = isDocked && cpages.open !== "chats" && cpages.open !== "start" ? cpages.open : null;

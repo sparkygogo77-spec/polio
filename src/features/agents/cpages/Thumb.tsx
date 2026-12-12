@@ -7,6 +7,7 @@
 import * as React from "react";
 import { STATE_COLOUR, type LaneChat } from "../lanes";
 import { paneFill } from "../panel/paneFill";
+import { AskPic } from "@/features/rounds/AskPic";
 import { PAGE, linePoints, type PageId } from "./pages";
 
 export interface ThumbFacts {
@@ -35,7 +36,7 @@ export function Thumb({ page, facts }: { page: PageId; facts: ThumbFacts }) {
   }
   if (page === "questions") {
     const list = facts.asks.slice(0, 3);
-    return !list.length ? none : <span aria-hidden style={grid(list.length, 3)}>{list.map((a) => <i key={a.id} className="grid place-items-center" style={{ ...cell, background: paneFill(a.tone), border: `1px solid ${a.tone}`, color: "#fff", font: "900 10px/1 Inter, system-ui, sans-serif" }}>{a.pic ? <img src={a.pic} alt="" loading="lazy" draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : "?"}</i>)}</span>;
+    return !list.length ? none : <span aria-hidden style={grid(list.length, 3)}>{list.map((a) => <i key={a.id} className="grid place-items-center" style={{ ...cell, background: paneFill(a.tone), border: `1px solid ${a.tone}`, color: "#fff", font: "900 10px/1 Inter, system-ui, sans-serif" }}>{a.pic ? <AskPic src={a.pic} style={{ width: "100%", height: "100%" }} /> : "?"}</i>)}</span>;
   }
   if (page === "start") {
     const n = Math.min(MOST, facts.start);

@@ -122,7 +122,7 @@ function adoptSeatDraft(id: string | undefined) {
 }
 
 /** 📝 NOTES3: how many of J's sent prompts their chats have answered, as a ring that fills, and "x/y". */
-function AnsweredRing({ done, of, tone }: { done: number; of: number; tone: string }) {
+export function AnsweredRing({ done, of, tone }: { done: number; of: number; tone: string }) {
   const r = 6, c = 2 * Math.PI * r, k = of ? done / of : 0;
   return (
     <span data-void-answered={`${done}/${of}`} title={`Answered: ${done} of the ${of} prompts you sent`} style={{ flex: "none", alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 3, font: `800 9.5px/1 ${mono}`, color: k >= 1 ? "#3dffae" : "#c9d2e3" }}>
@@ -926,7 +926,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           ↓ {unseen} new
         </button>
       ) : null}
-      {question && open ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
+      {question && open && !toChat ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
       <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
         style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", padding: bare ? (open ? "4px 0 0 10px" : "0 0 0 10px") : "8px 10px 9px", gap: bare && !open ? 2 : 6, background: bare ? "#000" : "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
         {/* 🪟 BEZEL part 3: shut, the panel is its line alone (and the edit stack when asked); the rest shows open. */}
@@ -939,14 +939,15 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {/* 🪟 BEZEL part 2: every mark not yet sent is a line of the prompt here, its note typed in place. */}
         {/* 🪟 BEZEL part 3: docked, they fold into the line's +N and stack up from the line when it is pointed at or pressed. */}
         {/* 🧩 SETPICK 4 part F1: who this box talks to now, and that chat's newest line (whole on hover), above the box. */}
+        {/* ⭐ RATEPLUS (J, 12 Dec: "there are two question tiles on top the prompt line when i have a question open"): one tile, the
+            chat's chip with the option in view, and that chat's newest line beside it, its marks (**, #) taken off. */}
         {toChat ? (
           <span data-void-chat={toChat.chat.id} title={chatLast ? chatLast.text : `No messages from ${chatCode} yet.`}
-            style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0, paddingRight: 10, fontSize: 11.5, color: SOFT_LINE, textShadow: EDGE }}>
-            <b style={{ flexShrink: 0, color: "#fff" }}>{[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")}</b>
-            <span data-void-chat-last="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatLast ? scrub(priv, chatLast.text) : "no messages yet"}</span>
+            style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, paddingRight: 10, fontSize: 11.5, color: SOFT_LINE, textShadow: EDGE }}>
+            <QuestionAttached about={toChat.about} chat={toChat.chat} />
+            <span data-void-chat-last="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatLast ? scrub(priv, plainLine(chatLast.text)) : "no messages yet"}</span>
           </span>
         ) : null}
-        {toChat ? <QuestionAttached about={toChat.about} chat={toChat.chat} /> : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         {/* 📝 NOTES: docked, one stack of A-Z prompts (marks, model notes and the lines not being typed) above the line. */}
         {bare ? <NoteStack tone={colour.outer} floating={!open} quiet={open} lines={stackLines} onLine={changeRow} onBack={backToLine} over={over} lastAt={lastAt} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
@@ -1094,6 +1095,9 @@ function ModelPick({ now, asked, onModel, onSays }: { now: { model: string; effo
     </select>
   );
 }
+
+/** A message as one plain line: no **bold**, `code`, list or heading marks. */
+const plainLine = (s: string) => s.replace(/[*`]+/g, "").replace(/(^|\n)\s*(#+|[-•])\s+/g, "$1").replace(/\s+/g, " ").trim();
 
 /** 🎯 PANELPICKS (CARDLINE part 5): a small chip in the prompt line saying the open question (and the option on screen) goes with what J types. */
 /* 📝 NOTES (J, 10 Dec: "when a question is open put the icon of the chat in the prompt as a chip"): the chip wears the asking chat's emoji and code word. */

@@ -680,7 +680,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
             <button type="button" data-model-questions-toggle={askCount} aria-expanded={asks} title={asks ? "Fold the chats' questions" : "Show the chats' questions"} onClick={() => setAsks(!asks)}
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: asks ? "rgba(127,212,255,.25)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}>Questions {askCount}</button>
           ) : null}
-          {asks ? <QuestionRow style={{ flexBasis: "100%" }} /> : null}
+          {asks ? <QuestionRow line style={{ flexBasis: "100%" }} /> : null}
           {session && inSandbox ? <ZombiesTune /> : null}
         </div>
       ) : null}
