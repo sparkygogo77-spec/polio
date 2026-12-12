@@ -13,7 +13,7 @@ interface Store { open: string | null; mine: Kept[] }
 
 const TOOLS: { id: Tool; icon: string; name: string; key: string; what: string }[] = [
   { id: "draw", icon: "✏️", name: "Draw", key: "B", what: "Paint pixels" }, { id: "rub", icon: "🧽", name: "Rub out", key: "E", what: "Clear clothes, or go back to bare skin" },
-  { id: "fill", icon: "🪣", name: "Fill", key: "F", what: "Fill one patch of one colour" }, { id: "pick", icon: "💧", name: "Pick", key: "I", what: "Take a colour off the skin" },
+  { id: "fill", icon: "🎨", name: "Fill", key: "F", what: "Fill one patch of one colour" }, { id: "pick", icon: "💧", name: "Pick", key: "I", what: "Take a colour off the skin" },
   { id: "light", icon: "☀️", name: "Lighter", key: "L", what: "Lift what is there" }, { id: "dark", icon: "🌑", name: "Darker", key: "D", what: "Shade what is there" }, { id: "speckle", icon: "✨", name: "Speckle", key: "S", what: "Rough up a flat colour" },
 ];
 
