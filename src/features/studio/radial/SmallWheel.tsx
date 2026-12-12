@@ -76,17 +76,17 @@ export function SmallWheel({ at, keys, title, onClose, className, ...rest }: { a
   const top = !open && !path.length;
   return (
     <div ref={me} {...rest} data-small-wheel={[...path, open].filter(Boolean).join("/")} role="dialog" aria-label={title} className={className} onContextMenu={(e) => e.preventDefault()}
-      style={{ position: "fixed", left: 0, top: 0, width: 0, height: 0, zIndex: 2147483000, font: "12px system-ui, sans-serif" }}>
-      <div style={{ position: "absolute", left: spot.x, top: spot.y, filter: "drop-shadow(0 10px 18px rgba(0,0,0,.55))" }}>
+      style={{ position: "fixed", left: spot.x - RINGS.reach, top: spot.y - RINGS.reach, width: 2 * RINGS.reach, height: 2 * RINGS.reach, pointerEvents: "none", zIndex: 2147483000, font: "12px system-ui, sans-serif" }}>
+      <div style={{ position: "absolute", left: RINGS.reach, top: RINGS.reach, filter: "drop-shadow(0 10px 18px rgba(0,0,0,.55))" }}>
         <Ring key={path.join("/")} pieces={pieces} spin={0} shape="round" />
         <button type="button" data-small-wheel-middle="" aria-label={top ? "Close the wheel" : "Back"} title={top ? title : "Back"} onClick={back}
-          style={{ position: "absolute", left: -19, top: -19, width: 38, height: 38, borderRadius: 99, display: "grid", placeItems: "center", color: "#fff", background: "oklch(0.2 0.05 225)", border: `2px solid ${BLUE_RIM}`, outline: `1px solid ${BLUE_FACE}`, cursor: "pointer" }}>
+          style={{ pointerEvents: "auto", position: "absolute", left: -19, top: -19, width: 38, height: 38, borderRadius: 99, display: "grid", placeItems: "center", color: "#fff", background: "oklch(0.2 0.05 225)", border: `2px solid ${BLUE_RIM}`, outline: `1px solid ${BLUE_FACE}`, cursor: "pointer" }}>
           {top ? <X size={16} /> : <ChevronLeft size={18} />}
         </button>
       </div>
       {shown?.panel ? (
         <div ref={tag} data-small-wheel-tag={shown.id} role="group" aria-label={shown.label}
-          style={{ ...frameStyle("main", TAG_W), boxSizing: "border-box", position: "fixed", left: place?.x ?? 0, top: place?.y ?? 0, visibility: place ? "visible" : "hidden", maxHeight: "calc(100vh - 16px)", overflowY: "auto" }}>
+          style={{ ...frameStyle("main", TAG_W), boxSizing: "border-box", pointerEvents: "auto", position: "fixed", left: place?.x ?? 0, top: place?.y ?? 0, visibility: place ? "visible" : "hidden", maxHeight: "calc(100vh - 16px)", overflowY: "auto" }}>
           <b style={{ display: "block", padding: "7px 0 6px", fontSize: 12 }}>{shown.label}</b>
           {shown.panel()}
         </div>

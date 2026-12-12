@@ -32,6 +32,10 @@ const KEPT = { edits: [
   { id: 2, kind: "area", note: "", after: [], box: { x: 80, y: 40, w: 90, h: 60 }, elements: [] },
 ], pics: {}, focus: null, zoom: false, failed: "" };
 
+/** Chats at work now (rows of FEED a test pushes here): each sends a fresh beat, and so glows. */
+export const BEATING = [];
+const beats = () => BEATING.map((c) => ({ session: c.id, name: c.lane, at: Date.now() }));
+
 export async function openPanel(base, shots, { kept = true, answers = {} } = {}) {
   const posts = [];
   if (shots) mkdirSync(shots, { recursive: true });
@@ -47,12 +51,12 @@ export async function openPanel(base, shots, { kept = true, answers = {} } = {})
     if (u.pathname === "/health") return json({ helper: true, paired: true });
     if (u.pathname === "/lanes/pc") return json({ ok: true, at: Date.now(), memTotal: 0, owners: [] });
     if (method === "POST") { posts.push({ path: u.pathname, ...JSON.parse(r.request().postData() ?? "{}") }); return json({ ok: true, at: new Date().toISOString() }); }
-    if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
+    if (u.pathname === "/lanes") return json({ feed: FEED, beats: beats(), now: Date.now() });
     if (/\/open\/real\/\w+\.png$/.test(u.pathname)) return r.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: PNG });
     if (/\.png$/.test(u.pathname)) return r.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "not here" });
     return r.fulfill({ status: 200, contentType: "text/html", headers: { "access-control-allow-origin": "*" }, body: "<!doctype html><body>helper" });
   });
-  await ctx.route("**/api/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feed: FEED, beats: [], now: Date.now() }) }));
+  await ctx.route("**/api/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feed: FEED, beats: beats(), now: Date.now() }) }));
   await ctx.route(/https:\/\/api\.(github|vercel)\.com\/.*/, (r) => r.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
   /* The round pictures, wherever the feed's door is (the Helper, or the Builder's own lanes route): the real round's are there, the rest 404. */
   await ctx.route(/\/open\/(void|real)\/[\w-]+\.png(\?.*)?$/, (r) => (/\/open\/real\//.test(r.request().url())

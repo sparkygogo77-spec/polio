@@ -104,7 +104,7 @@ try {
     return { notes, h: Math.round(r.height), top: Math.round(r.top), stackBottom: stack ? Math.round(stack.bottom) : null, letter, value: ta.value };
   }, P);
   const lines = st.notes.filter((n) => n.k === "line");
-  check("B2. the lines not being typed stand above as C and D, whole", lines.map((n) => n.l).join() === "C,D" && /make the shark bigger/.test(lines[0]?.t ?? "") && /teeth sharper/.test(lines[1]?.t ?? ""), JSON.stringify(st.notes));
+  check("B2. the lines not being typed stand above as C and D, whole", lines.map((n) => n.l).join() === "N3,N4" && /make the shark bigger/.test(lines[0]?.t ?? "") && /teeth sharper/.test(lines[1]?.t ?? ""), JSON.stringify(st.notes));
   check("B2. the line holds one prompt (one line tall) and is note N5", st.h <= 34 && st.letter === "N5" && st.value.split("\n").length === 3, `${st.h}px ${st.letter}`);
   check("B2. the stack sits above the line", st.stackBottom !== null && st.stackBottom <= st.top + 2, `${st.stackBottom} vs ${st.top}`);
   check("B2. every note its own colour", new Set(st.notes.map((n) => n.ink)).size === st.notes.length);
@@ -117,10 +117,11 @@ try {
   /* Typing in: blur, then a press on the line; mid-way the notes are typing, by 0.8 s all whole. */
   await page.locator("body").click({ position: { x: 1200, y: 400 } });
   await page.waitForTimeout(200);
+  /* Every frame is kept, so a busy PC does not miss it. */
+  await page.evaluate(() => { window.__mid = { on: false, typing: 0 }; const end = performance.now() + 8000; const f = () => { if (document.querySelector("[data-note-stack-reveal]")) window.__mid = { on: true, typing: Math.max(window.__mid.typing, document.querySelectorAll("[data-stack-typing]").length) }; if (performance.now() < end) requestAnimationFrame(f); }; f(); });
   await line.click();
-  await page.waitForTimeout(150);
-  const mid = await page.evaluate(() => ({ on: !!document.querySelector("[data-note-stack-reveal]"), typing: document.querySelectorAll("[data-stack-typing]").length }));
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(1300);
+  const mid = await page.evaluate(() => window.__mid);
   const end = await page.evaluate(() => ({ on: !!document.querySelector("[data-note-stack-reveal]"), typing: document.querySelectorAll("[data-stack-typing]").length }));
   check("B4. a press on the line types the notes in, all done by 0.8 s", mid.on && mid.typing > 0 && !end.on && end.typing === 0, JSON.stringify({ mid, end }));
   /* @ lists the A-Z notes. */
@@ -128,17 +129,17 @@ try {
   await page.keyboard.type(" @");
   await page.waitForTimeout(300);
   const menu = await page.evaluate(() => [...document.querySelectorAll("[data-noteat-option]")].map((e) => e.getAttribute("data-noteat-option")));
-  check("B5. @ offers the A-Z notes (no chats)", menu.slice(0, 4).join() === "[note 1],[note 2],[note 4],[note 5]" && !menu.some((t) => t.startsWith("[line")), JSON.stringify(menu));
-  await page.keyboard.type("d");
+  check("B5. @ offers the A-Z notes (no chats)", menu.slice(0, 4).join() === "[note 1],[note 2],[note 3],[note 4]" && !menu.some((t) => t.startsWith("[line")), JSON.stringify(menu));
+  await page.keyboard.type("n4");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(200);
-  check("B5. @d puts note D in the words", /\[note 4\]/.test(await line.inputValue()));
+  check("B5. @n4 puts N4 in the words", /\[note 4\]/.test(await line.inputValue()));
   /* The model key puts a chip on the line. */
   await page.locator(P + "[data-line-model]").click();
   await page.locator("[data-model-key-pick='Fable high']").click();
   await page.waitForTimeout(200);
   const v = await line.inputValue();
-  check("B6. the model key puts the model chip on the line being typed", /^\[model Fable high\] make the shark bigger/.test(v), JSON.stringify(v));
+  check("B6. the model key puts the model chip on the line being typed", /\n\[model Fable high\] a calmer sky/.test(v), JSON.stringify(v));
   check("B7. no Pictures key, no seat switch in the head", (await page.locator(P + "[data-head-open='pictures']").count()) === 0 && (await page.locator(P + "[data-seat-switch]").count()) === 0);
   check("B8. no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
 } finally {

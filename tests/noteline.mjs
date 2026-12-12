@@ -12,7 +12,7 @@
  */
 import { wantsNotes, hiddenOf, fitLine } from "../src/features/agents/coordpanel/noteOpen.ts";
 import { changeOf, looksByLine, readLooks } from "../src/features/agents/panel/stepChanges.ts";
-import { FEED, checker, openPanel } from "./lib/bezel-panel.mjs";
+import { BEATING, FEED, checker, openPanel } from "./lib/bezel-panel.mjs";
 
 const { check, done } = checker();
 
@@ -34,7 +34,7 @@ if (!BASE) done();
 /* ------------------------------------------------------------------ part B */
 const works = FEED.coordinators[0].chats.find((c) => c.code === "POLISH2");
 const editAt = new Date(Date.now() - 20_000).toISOString();
-works.lastSeen = new Date().toISOString(); works.sentAt = Date.now() - 60_000;
+BEATING.push(works);
 works.log = [{ at: new Date(Date.now() - 40_000).toISOString(), text: "Look at the wheel", kind: "run" }, { at: editAt, text: "Edited Wheel.tsx", kind: "edit" }];
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAFklEQVR4nGP4z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==";
 /* What the Helper answers: the chat's change, and the picture it looked at. */
@@ -163,7 +163,7 @@ try {
   await pane.locator("[data-step-look]").first().hover({ timeout: 15_000 });
   check("B10. the picture it looked at, big on hover", (await page.locator("[data-void-picture-big]").count()) === 1);
   const shine = await pane.evaluate((e) => { const w = e.querySelector("[data-shine]"); return { words: w && getComputedStyle(w, "::after").animationName, pane: getComputedStyle(e, "::after").animationName }; });
-  check("B11. a light passes over the working words and their pane", shine.words === "noteline-shine" && shine.pane === "noteline-shine", JSON.stringify(shine));
+  check("B11. a light passes over the working words and their pane", shine.words === "noteline-shine" && shine.pane === "noteline-shine", JSON.stringify({ ...shine, glow: await pane.getAttribute("data-glow") }));
   await shoot("8-picture-hover");
 
   /* The board's own wheel: Write holds Mark up, which turns into its tools. */
