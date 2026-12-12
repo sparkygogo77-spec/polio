@@ -143,7 +143,10 @@ async function partTwo(BASE) {
 
     /* No Helper: read-only, with its line. */
     await helper.close(); helper = null;
-    await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-room-can") === "no-helper", null, { timeout: 20_000 }).catch(() => {});
+    /* 🫀 HELPERSTEADY (J, 11 Dec: "helper turning on n off is annoying"): away for 20 s, as an update is, it is still shown as on. */
+    await page.waitForTimeout(20_000);
+    check("20 s without the Helper (an update): the Builder does not say off", (await room.getAttribute("data-chat-room-can")) === "yes");
+    await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-room-can") === "no-helper", null, { timeout: 60_000 }).catch(() => {});
     check("with no Helper the slider is read-only", !(await room.locator("[data-chat-room-slider]").isEnabled()));
     check("with the line \"Start the Polio Helper to change this\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("Start the Polio Helper to change this"));
     check("it still shows the number it knew", (await room.getAttribute("data-chat-slots")) === "4");
