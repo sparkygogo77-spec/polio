@@ -63,7 +63,7 @@ async function shelf<T>(mode: IDBTransactionMode, act: (s: IDBObjectStore) => ID
 }
 export const putBlob = (id: string, blob: Blob) => shelf<IDBValidKey>("readwrite", (s) => s.put(blob, id));
 export const getBlob = (id: string) => shelf<Blob>("readonly", (s) => s.get(id));
-const dropBlob = (id: string) => shelf<undefined>("readwrite", (s) => s.delete(id));
+export const dropBlob = (id: string) => shelf<undefined>("readwrite", (s) => s.delete(id));
 
 function save() {
   const { board, layers } = usePasteup.getState();

@@ -45,6 +45,7 @@ import { dropHasText, readDrop } from "../coordpanel/dropFiles";
 import { letterOf, useInk } from "@/features/markup/noteInks";
 import { keepRef } from "./mention/refs";
 import { filesNameKey } from "./mention/TokenChip";
+import { chipPicsIn } from "@/features/studio/interface/pick/chipStore";
 import { ModelLines } from "@/features/markup/model/ModelLines";
 import { OrbColumn } from "./orb/Orb";
 import { ventures } from "./orb/size";
@@ -531,7 +532,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setSays("Saved: back in the box to change. Park or Send when it is right.");
     typing.current?.focus();
   };
-  const sendParked = async (items: Parked[], note = false): Promise<boolean> => {
+  const sendParked = async (parked: Parked[], note = false): Promise<boolean> => {
+    /* 🎯 CROSSCHIP: a part's chip sends its picture (a parked prompt's are found in its words; the draft brings its own). */
+    const items = parked.map((p) => { const chips = chipPicsIn(p.text); return chips.length ? { ...p, pictures: [...p.pictures, ...chips] } : p; });
     if (busy || !items.length) return false;
     setBusy(true); setSays("");
     const made = pressFor(items, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname });
@@ -563,17 +566,20 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const chip = tokensIn(typed).find((t) => t.kind === "iterations");
     const runs = tokensIn(typed).some((t) => t.kind === "model") ? "" : defaultRunsLine();
     const words = withIterations(expandRefs(runs ? `${runs} ${typed}` : typed), (chip && chip.kind === "iterations" ? chip.n : 0) as Iterations);
+    /* 🎯 CROSSCHIP: the pictures of the part chips in the line go with it (a new coordinator takes none yet: it gets the words). */
+    const chips = toNew ? [] : chipPicsIn(typed);
+    const whole = () => { const d = draftOf(); return d ? { ...d, pictures: [...d.pictures, ...chips] } : null; };
     /* 🖍️ PICKMARK 2: the folded lines go first, each with its own pictures, then what is in the box: one message. */
     if ((kind === "say" || kind === "note") && foldedLines.length && coord && !busy && !toNew) {
-      const d = draftOf();
+      const d = whole();
       if (await sendParked([...foldedLines, ...(d ? [{ id: "draft", at: "", ...d, text: words }] : [])], kind === "note")) { unpark(foldedLines.map((p) => p.id)); sentText(); clearKept(); clearPictures(); }
       return;
     }
     /* 🔠 QBOARD (J's answer to spiderhunt-3, 1 Dec 18:31, came in as "[pic 1]…" with no picture): an answer with
        pictures pasted in sends them first, as a note on the question, then the answer naming them. */
-    if (kind === "answer" && pictureCount && coord && !busy) {
+    if (kind === "answer" && (pictureCount || chips.length) && coord && !busy) {
       const aid = answerId ?? question?.id ?? null;
-      const d = draftOf();
+      const d = whole();
       if (!aid || !d) return;
       if (!(await sendParked([{ id: "draft", at: "", ...d, text: `Pictures for my answer to ${aid}: ${words}` }], true))) return;
       const r = await post(ANSWER_URL, { id: aid, answer: answerWithPictures(words) });
@@ -583,9 +589,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       return;
     }
     /* 🅿️ PARK: pictures pasted on the box go with the words (and any kept edits) as one message. */
-    if ((kind === "say" || kind === "note") && pictureCount && coord && !busy) {
+    if ((kind === "say" || kind === "note") && (pictureCount || chips.length) && coord && !busy) {
       if (toNew && kind === "say") { setSays("Pictures pasted here can't start a new coordinator yet: untick the box, or remove them."); return; }
-      if (await sendParked([{ id: "draft", at: "", ...draftOf()!, text: words }], kind === "note")) { sentText(); clearKept(); clearPictures(); }
+      if (await sendParked([{ id: "draft", at: "", ...whole()!, text: words }], kind === "note")) { sentText(); clearKept(); clearPictures(); }
       return;
     }
     if (kind === "say" && toNew && !kept.length) return sendNewCoordinator(words);
