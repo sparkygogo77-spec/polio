@@ -1,0 +1,36 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T01:00:00Z",
+  "added": [
+    {
+      "words": "Crosshair: Shift+click adds a part to your prompt as its own sharp little picture and keeps picking; once one is in, a plain click adds the last and stops. Right click while picking: into the prompt, remove it, move or draw on it, onto a board",
+      "where": "[data-line-crosshair]",
+      "in": "C-Panel's line → the crosshair"
+    },
+    {
+      "words": "Chips in the prompt: hover shows the part's picture (drag its corner to size it) and lights up where it is in the Builder; left click opens it over the workspace to draw on and move its parts; right click takes it out. Pictures you paste work the same way, and a dropped document shows whole on hover and opens to edit",
+      "where": "[data-void-text-input]",
+      "in": "C-Panel's line"
+    },
+    {
+      "words": "Ctrl+V opens the picture editor wherever you are, with the caret in a box too: Done puts the picture back in that box",
+      "where": "[data-void-text-input]",
+      "in": "Anywhere"
+    },
+    {
+      "words": "The picture editor has Move (V): drag a part, or Shift+drag a box round anything and drag that; its corner sizes it, Delete takes it out",
+      "where": "[data-line-crosshair]",
+      "in": "Any picture open over the workspace"
+    },
+    {
+      "words": "Mark up leaves the C-Panel's keys where they are, and a boxed Area has a key that opens what is in it to move",
+      "where": "[data-line-markup]",
+      "in": "Mark up → Area"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The top bar's Draw a box button (Mark up's Create does it; it shows again while old boxes wait)"
+    }
+  ]
+}

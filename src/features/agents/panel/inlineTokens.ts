@@ -34,7 +34,10 @@ export type Token =
 export type GeminiJob = "audit" | "create" | "icons";
 export type Part = { kind: "text"; text: string } | Token;
 
-const RE = /\[(?:(pic|iterations|note|files|question) (\d{1,4})|line ([A-Za-z0-9-]{1,24})|(research)|model (Fable|Opus|Sonnet|Haiku) (low|medium|high|xhigh|max)|(nano banana)|gemini (audit|create|icons)|ui (\d{1,4})(?: ([^\[\]\n]{1,40}))?)\]/g;
+const RE = /\[(?:(pic|iterations|note|files|question) (\d{1,4})|line ([A-Za-z0-9-]{1,24})|(research)|model (Fable|Opus|Sonnet|Haiku) (low|medium|high|xhigh|max)|(nano banana)|gemini (audit|create|icons)|ui[ \u00a0](\d{1,4})(?:[ \u00a0]([^\[\]\n]{1,40}))?)\]/g;
+/** 🎯 CROSSCHIP: a part's chip in the line has hard spaces, so the line never breaks inside it (its picture is drawn over it whole). */
+const soft = (s: string | undefined) => (s ?? "").replace(/\u00a0/g, " ").trim();
+export const unbroken = (token: string) => token.replace(/ /g, "\u00a0");
 
 /** 📝 NOTES: the model chip, `[model Opus medium]`; the Nano Banana chip; a dropped file or folder; a question picked with `@`. */
 export const modelToken = (model: string, effort: string) => `[model ${String(model).split(" ")[0]} ${effort}]`;
@@ -69,7 +72,7 @@ export function tokensIn(text: string): Token[] {
     else if (m[5]) out.push({ kind: "model", model: m[5], effort: m[6]!, raw, at });
     else if (m[7]) out.push({ kind: "nano", raw, at });
     else if (m[8]) out.push({ kind: "gemini", job: m[8] as GeminiJob, raw, at });
-    else if (m[9]) out.push({ kind: "ui", n: Number(m[9]), name: (m[10] ?? "").trim(), raw, at });
+    else if (m[9]) out.push({ kind: "ui", n: Number(m[9]), name: soft(m[10]), raw, at });
     else {
       const n = Number(m[2]);
       out.push(m[1] === "pic" ? { kind: "pic", tag: n, raw, at } : m[1] === "note" ? { kind: "note", n, raw, at } : m[1] === "files" ? { kind: "files", n, raw, at } : m[1] === "question" ? { kind: "question", n, raw, at } : { kind: "iterations", n, raw, at });
@@ -213,7 +216,7 @@ export const GEMINI_ASK: Record<GeminiJob, string> = {
 export function expandRefs(text: string, refs: ReadonlyMap<string, string> | Readonly<Record<string, string>> = refSource()): string {
   const get = (k: string) => (refs instanceof Map ? refs.get(k) : (refs as Record<string, string>)[k]);
   return String(text ?? "").replace(RE, (raw, kind: string | undefined, n: string | undefined, code: string | undefined, research: string | undefined, model: string | undefined, effort: string | undefined, nano: string | undefined, gemini: string | undefined, ui: string | undefined, uiName: string | undefined) => {
-    if (ui) { const w = get(raw); return `[the Builder's part "${(uiName ?? "").trim() || `part ${ui}`}"${w ? `: ${w}` : ""}]`; }
+    if (ui) { const w = get(raw); return `[the Builder's part "${soft(uiName) || `part ${ui}`}"${w ? `: ${w}` : ""}]`; }
     if (research) return RESEARCH_ASK;
     if (nano) return NANO_ASK;
     if (gemini) return GEMINI_ASK[gemini as GeminiJob];

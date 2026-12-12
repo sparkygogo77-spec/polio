@@ -23,7 +23,8 @@ import { FocusBar } from "../focus/FocusBar";
 import { ScreenList } from "./ScreenList";
 import { PartWords } from "./PartWords";
 import { LiveControl } from "@/features/markup/LiveControl";
-import { partToPrompt } from "./toPrompt";
+import { partChip, type Verdict } from "./toPrompt";
+import { openChip } from "@/features/studio/pastepic/store";
 import { codeOf, landPending, loadHooks, movesText, nameOf, partAt, takePart, type CodeTie } from "./dissect";
 
 export const usePick = create<{ on: boolean; busy: boolean; set: (on: boolean) => void }>()((set) => ({
@@ -61,7 +62,26 @@ export async function copyMoves(): Promise<string> {
 
 interface Seen { el: Element; name: string; code: CodeTie; box: DOMRect }
 
-function Outline({ seen, depth }: { seen: Seen; depth: number }) {
+type MenuAct = "chip" | "remove" | "edit" | "board" | "stop";
+const ACTS: [MenuAct, string, string][] = [
+  ["chip", "⌖ Into the prompt", "Its picture as a chip; picking goes on (Shift+click)"],
+  ["remove", "✕ Remove it", "Into the prompt, asking for it to be taken out of the Builder"],
+  ["edit", "✥ Move or draw on it", "Opens its picture over the workspace, its parts there to move"],
+  ["board", "▦ Onto a board", "Cut into its parts on an Interface board"],
+  ["stop", "Stop picking", "Esc"],
+];
+/** 🎯 The right press's list while picking: what to do with the outlined part. */
+function PickMenu({ at, name, run }: { at: { x: number; y: number }; name: string; run: (what: MenuAct) => void }) {
+  return (
+    <div data-dissect-ui="" data-pick-menu="" role="menu" aria-label={name} className="fixed flex flex-col" style={{ zIndex: 2147483001, left: Math.min(at.x, window.innerWidth - 190), top: Math.min(at.y, window.innerHeight - 150), width: 180, padding: 4, borderRadius: 8, background: "#1d1530", border: "1px solid #7c5cff", boxShadow: "0 10px 30px rgba(0,0,0,.6)" }}>
+      {ACTS.map(([id, label, title]) => (
+        <button key={id} type="button" role="menuitem" data-pick-act={id} title={title} onClick={() => run(id)} className="rounded px-2 py-1 text-left text-[12px] font-semibold text-white hover:bg-white/15" style={{ cursor: "pointer" }}>{label}</button>
+      ))}
+    </div>
+  );
+}
+
+function Outline({ seen, depth, added }: { seen: Seen; depth: number; added: number }) {
   const b = seen.box;
   const f = seen.code.files[0];
   const where = f ? `${f.file}${f.line ? `:${f.line}` : ""}` : "no known code file";
@@ -75,7 +95,7 @@ function Outline({ seen, depth }: { seen: Seen; depth: number }) {
         {seen.el.closest("[data-own-board]") ? <span data-dissect-board={seen.el.closest("[data-own-board]")!.getAttribute("data-own-board") ?? ""} className="mr-1.5 rounded px-1 opacity-90" style={{ background: "#3b2c6b" }}>floating panel</span> : null}
         <b data-dissect-name="">{seen.name}</b>
         <span className="ml-2 opacity-80" data-dissect-code={f ? where : ""} data-sure={seen.code.sure}>{where}{f && seen.code.sure !== "MEASURED" ? " (around it)" : ""}</span>
-        <span className="ml-2 opacity-60">{depth ? `${depth} out · ` : ""}↑ bigger · ↓ smaller · click takes it · Shift+Enter into the prompt · Esc stops</span>
+        <span className="ml-2 opacity-60">{depth ? `${depth} out · ` : ""}↑ bigger · ↓ smaller · {added ? `${added} in the prompt · click adds the last · Shift+click adds more` : "click takes it · Shift+click into the prompt"} · right click for more · Esc stops</span>
       </div>
     </div>
   );
@@ -108,6 +128,12 @@ function PickLayer() {
   const trail = React.useRef<Element[]>([]);
   const point = React.useRef<Element | null>(null);
   const off = React.useCallback(() => usePick.getState().set(false), []);
+  /* 🎯 CROSSCHIP: how many parts this pick has put in the prompt, and the right press's list. */
+  const [added, setAdded] = React.useState(0);
+  const count = React.useRef(0);
+  const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
+  const menuRef = React.useRef(menu); menuRef.current = menu;
+  const act = React.useRef<(what: MenuAct) => void>(() => {});
 
   React.useEffect(() => {
     let alive = true;
@@ -121,13 +147,26 @@ function PickLayer() {
     };
     const current = () => trail.current[trail.current.length - 1] ?? null;
     /* 📝 NOTES4 (J, 11 Dec 07:57: "shift enter should add the exact thing i select to the prompt as a chip for the
-       interface"): Shift+Enter or Shift+click puts the outlined part in the prompt line as a chip, and picking stops. */
-    const chip = async () => {
+       interface"): Shift+Enter or Shift+click puts the outlined part in the prompt line as a chip.
+       🎯 CROSSCHIP (J, 11 Dec 19:16: "shift clicking when crosshair importing shouldnt close the feature it should let me
+       add multiple things to the prompt line for every shift click and a regular click sends the final one"): picking goes
+       on after each; once one is in, a plain click puts the last one in and stops. */
+    const chip = async (last = false, verdict?: Verdict) => {
       const el = current();
-      if (!el) return;
-      setSeen(null);
-      off();
-      if (await partToPrompt(el)) publish({ key: "dissect", title: `${nameOf(el, idx?.noise ?? /^$/)} is in the prompt`, body: "A chip in the C-Panel's line: Send spells out which part it is and its code file.", level: "success", source: "dissect" });
+      if (!el) return null;
+      if (last) { setSeen(null); off(); }
+      const got = await partChip(el, verdict);
+      if (!got) return null;
+      count.current++;
+      if (alive) setAdded(count.current);
+      return got;
+    };
+    act.current = (what) => {
+      setMenu(null);
+      if (what === "stop") { off(); return; }
+      if (what === "board") { void take(); return; }
+      if (what === "edit") { void chip(true).then(async (c) => { if (c && (await c.ready)) await openChip(c.token); }); return; }
+      void chip(false, what === "remove" ? "remove" : undefined);
     };
     const take = async () => {
       const el = current();
@@ -162,7 +201,7 @@ function PickLayer() {
       }
     };
     function aim(x: number, y: number) {
-      if (!idx) return;
+      if (!idx || menuRef.current) return;
       const under = document.elementFromPoint(x, y);
       if (under === point.current) return;
       point.current = under;
@@ -177,17 +216,21 @@ function PickLayer() {
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
+      /* 🎯 (J, 19:16: "right click gives me settings to delete options or move buttons maybe like markup does") */
+      if (e.type === "contextmenu") { if (!trail.current.length) aim(e.clientX, e.clientY); if (current()) setMenu({ x: e.clientX, y: e.clientY }); return; }
       if (e.type === "pointerdown" && (e as PointerEvent).button === 0) {
+        if (menuRef.current) { setMenu(null); return; }
         /* A press with nothing outlined yet takes what is under it. */
         if (!trail.current.length) aim(e.clientX, e.clientY);
+        if (e.shiftKey) { void chip(); return; }
         swallowRestOfPress();
-        if (e.shiftKey) void chip(); else void take();
+        if (count.current) void chip(true); else void take();
       }
     };
     const key = (e: KeyboardEvent) => {
       if (!idx) return;
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); off(); return; }
-      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) void chip(); else void take(); return; }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (menuRef.current) setMenu(null); else off(); return; }
+      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) void chip(); else if (count.current) void chip(true); else void take(); return; }
       if (e.key === "ArrowUp") {
         e.preventDefault(); e.stopPropagation();
         const el = current();
@@ -218,7 +261,7 @@ function PickLayer() {
     };
   }, [off]);
 
-  return seen ? createPortal(<Outline seen={seen} depth={trail.current.length - 1} />, document.body) : null;
+  return seen ? createPortal(<><Outline seen={seen} depth={trail.current.length - 1} added={added} />{menu ? <PickMenu at={menu} name={seen.name} run={(w) => act.current(w)} /> : null}</>, document.body) : null;
 }
 
 /** The top bar's press, the layer while picking, and a pick that waited for its build to open. */
