@@ -80,34 +80,15 @@ if (URL_BASE) {
 
     /* The Usage page on its own. */
     await page.goto(`${URL_BASE}/builder/usage`);
-    await page.locator("[data-token-rise]").first().waitFor({ timeout: 120_000 });
+    await page.locator("[data-usage-live]").first().waitFor({ timeout: 120_000 });
     const folds = await page.locator("[data-usage-fold]").count(), shut = await page.locator('[data-usage-fold][data-open="0"]').count();
-    check("Usage: one graph open, every other part folded shut", folds >= 7 && shut === folds, `${shut}/${folds} shut`);
-    const steps = (from, list) => list.map((what, i) => ({ at: from + i * M, tokens: 200_000, out: 100, kind: i === 0 ? "think" : what ? "tool" : "reply", what, turn: 1 }));
-    const a = steps(now - 8 * M, ["Read: a.ts", "Read: b.ts", "Edit: a.ts", "Bash: npm test", ""]);
-    const b = steps(now - 300 * M, ["Read: x", "Edit: x"]);
-    const t = (id, s) => ({ id, total: s.reduce((x, y) => x + y.tokens, 0), out: 0, at: s.at(-1).at, turns: [{ n: 1, at: s[0].at, by: "J", tokens: 0, steps: s.length }], steps: s });
-    const u = (id, code, live, model, effort) => ({ id, kind: "lane", n: null, code, name: code, emoji: "🅰️", colour: "#ff6bd6", runBy: null, from: new Date(now - 400 * M).toISOString(), to: null, contextEnd: null, contextPeak: null, compactions: 0, tokens: 1e6, live, model, effort });
-    await page.evaluate(({ r, us }) => { window.__tokengraph.seed(r); window.__tokenrise.seed({ usage: us, mb: {} }); }, { r: { ok: true, now, chats: [t("local_a", a), t("local_b", b)] }, us: [u("local_a", "ALPHA", true, "claude-opus-5-5", "medium"), u("local_b", "BETA", false, "claude-fable-5-2", "low")] });
-    await page.locator('[data-rise-icon="local_b"]').waitFor({ timeout: 10_000 });
-    await page.locator('[data-rise-span="10m"]').click();
-    await page.waitForTimeout(300);
-    check("slower or faster: 10 min leaves out the chat that stopped hours ago", (await page.locator('[data-rise-icon="local_b"]').count()) === 0 && (await page.locator('[data-rise-icon="local_a"]').count()) === 1);
-    await page.locator('[data-rise-span="all"]').click();
-    await page.locator('[data-rise-icon="local_a"]').click();
-    const pane = page.locator('[data-rise-pane="local_a"]');
-    await pane.waitFor({ timeout: 5000 });
-    const text = await pane.innerText();
-    check("pane: model and effort", /Opus 5\.5/.test(text) && /medium/.test(text), text.split("\n").slice(0, 3).join(" / "));
-    check("pane: tokens a minute over its run time", Number(await pane.locator("[data-rise-pane-rate]").getAttribute("data-rise-pane-rate")) > 0 && /a minute/.test(text));
-    const groups = await pane.locator("[data-rise-turn-group]").evaluateAll((els) => els.map((e) => e.getAttribute("data-rise-turn-group")));
-    check("pane: the turn's steps in order, runs folded, with a strip", groups.join(" ") === "Read Edit Bash Reply" && (await pane.locator("[data-rise-turn-strip]").count()) === 1, groups.join(" "));
+    check("Usage: one graph open, every other part folded shut", folds >= 6 && shut === folds, `${shut}/${folds} shut`);
     await page.locator('[data-usage-fold-key="models"]').click();
     const mrows = await page.locator("[data-usage-model-row]").evaluateAll((els) => els.map((e) => e.getAttribute("data-usage-model-row")));
     check("a fold opens on a press: past chats grouped by model and effort", mrows.length >= 1, mrows.join(" | "));
     /* No overlaps among the page's parts. */
     const { panelBoxes, overlaps, describe } = await import("./lib/no-overlap.mjs");
-    const bad = overlaps(await panelBoxes(page, [["race", '[data-usage-section="rise"]'], ...["models", "tokens", "chatgraph", "now", "cost", "running", "kits", "lengths"].map((f) => [f, `[data-usage-fold="${f}"]`])]));
+    const bad = overlaps(await panelBoxes(page, [["race", '[data-usage-section="rise"]'], ...["models", "chatgraph", "now", "cost", "running", "kits"].map((f) => [f, `[data-usage-fold="${f}"]`])]));
     check("Usage: no part sits on another", !bad.length, describe(bad));
   } catch (e) {
     check(nav.size ? "the Usage page" : "the ⋯ and the pages grid", false, String(e).slice(0, 900));

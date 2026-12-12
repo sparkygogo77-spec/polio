@@ -35,21 +35,18 @@ export const SANDBOX_PANELS = [
 
 /** 📈 TOKENRISE2: the Usage page's sections, one under the other (Builder → C-Panel → Usage). */
 export const USAGE_PANELS = [
-  ["race", '[data-usage-section="rise"]'],
-  ["live tokens", '[data-usage-section="tokens"]'],
+  ["live chart", '[data-usage-section="rise"]'],
   ["chat graph", '[data-usage-section="chatgraph"]'], // 🕸 CHATGRAPH
   ["now", '[data-usage-section="now"]'],
   ["cost", '[data-usage-section="cost"]'],
-  ["lengths", '[data-usage-section="lengths"]'],
   ["running", '[data-usage-section="running"]'],
   ["kits", '[data-usage-section="kits"]'],
 ];
-/** 📈 TOKENRISE2: the race's own parts. Its chat pane opens under the hovered icon (J asked for that), inside the race's
- *  stage: compare it with the bar and the legend here, and check it stays inside the stage box. */
-export const RISE_PANELS = [
-  ["race bar", "[data-rise-bar]"],
-  ["race legend", "[data-rise-legend]"],
-  ["race stage", "[data-rise-stage]"],
+/** 📈 USAGELIVE: the live chart's own parts; on the Usage page what it says on hover has a place of its own under it. */
+export const LIVE_PANELS = [
+  ["live bar", "[data-usage-live-bar]"],
+  ["live stage", "[data-live-stage]"],
+  ["live card", "[data-live-card]"],
 ];
 
 /** 📊 USAGEPANES: every chat's usage cards extend out right of the C-Panel, never over it. */
