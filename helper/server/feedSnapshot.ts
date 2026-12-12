@@ -113,6 +113,13 @@ export async function shrinkPicture(abs: string): Promise<Buffer | null> {
   } catch { return null; }
 }
 
+/**
+ * 🧰 HELPERHOME (11 Dec 2026): Vercel builds every pushed branch unless the pushed commit's own vercel.json says no, and
+ * counts each one against the day's deploys. These branches carried no vercel.json, so the Feed's copies (one every 15
+ * minutes at the least) used up the day and the live site got no more deploys. Every commit here carries this file.
+ */
+export const NO_DEPLOY = JSON.stringify({ $schema: "https://openapi.vercel.sh/vercel.json", git: { deploymentEnabled: false } }, null, 2) + "\n";
+
 /** Git's blob id for these bytes, so a file already on GitHub is not sent again. */
 export const blobSha = (b: Buffer) => createHash("sha1").update(`blob ${b.length}\0`).update(b).digest("hex");
 
@@ -136,6 +143,7 @@ export class FeedSync {
   private lastHash = "";
   private timer: ReturnType<typeof setTimeout> | null = null;
   private busy = false;
+  private picksQuiet = false;
   private o: { lanesFile: string; modelHome?: string; token?: () => Promise<string | null>; fetch?: Fetch; api?: string; everyMs?: number; repo?: string };
   constructor(o: FeedSync["o"]) { this.o = o; }
 
@@ -184,6 +192,9 @@ export class FeedSync {
     const index = await this.gh(t, "/git/blobs", "POST", { content: Buffer.from(JSON.stringify(snap)).toString("base64"), encoding: "base64" });
     if (!index.ok) throw new Error(`GitHub refused the feed (${index.status})`);
     tree.push({ path: "feed.json", mode: "100644", type: "blob", sha: index.data.sha });
+    const quiet = await this.gh(t, "/git/blobs", "POST", { content: Buffer.from(NO_DEPLOY).toString("base64"), encoding: "base64" });
+    if (!quiet.ok) throw new Error(`GitHub refused vercel.json (${quiet.status})`);
+    tree.push({ path: "vercel.json", mode: "100644", type: "blob", sha: quiet.data.sha });
     const tr = await this.gh(t, "/git/trees", "POST", { tree });
     if (!tr.ok) throw new Error(`GitHub refused the tree (${tr.status})`);
     const cm = await this.gh(t, "/git/commits", "POST", { message: `Feed snapshot ${new Date(now).toISOString()}`, tree: tr.data.sha, parents: [] });
@@ -196,6 +207,12 @@ export class FeedSync {
     /* The picks branch starts at the first snapshot (a branch needs a commit); after that only the laptop adds to it. */
     const picks = await this.gh(t, `/git/ref/heads/${PICKS_BRANCH}`);
     if (picks.status === 404) await this.gh(t, "/git/refs", "POST", { ref: `refs/heads/${PICKS_BRANCH}`, sha: cm.data.sha });
+    else if (picks.ok && !this.picksQuiet) {
+      /* A picks branch from before NO_DEPLOY: give it the file once, or every pick costs a deploy too. */
+      const has = await this.gh(t, `/contents/vercel.json?ref=${PICKS_BRANCH}`);
+      if (has.status === 404) await this.gh(t, "/contents/vercel.json", "PUT", { message: "No deploys from this branch", content: Buffer.from(NO_DEPLOY).toString("base64"), branch: PICKS_BRANCH });
+      this.picksQuiet = true;
+    }
     this.lastHash = hash;
     this.status = { ...this.status, pushedAt: now, files: tree.length, bytes };
   }
