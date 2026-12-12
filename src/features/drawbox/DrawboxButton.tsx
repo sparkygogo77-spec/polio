@@ -9,6 +9,9 @@ import { toggleDrawbox, useDrawbox } from "./store";
 export function DrawboxButton() {
   const on = useDrawbox((s) => s.on);
   const n = useDrawbox((s) => s.boxes.length);
+  /* 🎯 CROSSCHIP (J, 11 Dec 22:40: "make sure our multiple drawing systems are compacted to the best one"): Mark up's ⊞ Create and the
+     picture editor do this now; the key shows only while boxes drawn before are still waiting, or from its command. */
+  if (!on && !n) return null;
   return (
     <>
       <Tooltip content={on ? "Stop drawing boxes (they stay until sent)" : "Draw a box: press where an icon or interface should live, drag out, and say what goes in it"}>
