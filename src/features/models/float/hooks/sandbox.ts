@@ -50,6 +50,8 @@ export function sandboxHooks(c: HookCtx) {
     shadeLook: (id: string, patch?: Parameters<NonNullable<ReturnType<typeof live.get>>["stage"]["setGameLook"]>[0]) => { const st = live.get(id)?.stage; if (!st) return null; if (patch) st.setGameLook(patch); return st.shadeFacts(); },
     /* 🐾 MOBWALK (tests/mobwalk-probe.mjs): each model's highest part under the water's top (negative: out of it). */
     waterGaps: (id: string) => live.get(id)?.stage.waterGaps() ?? null,
+    /* 🧠 SMARTMOBS (tests/smartmobs-live.mjs): the sandbox's brains: who does what and why. */
+    smart: (id: string) => live.get(id)?.stage ?? null,
     sandboxState: (id: string) => { const st = live.get(id)?.stage; const sb = useSandbox.getState(); return st ? { main: sb.main, selected: sb.selected, members: sb.guests.map((g) => g.id), mainAt: st.whereIs("main"), mainRadius: st.mainRadius(), guests: st.guestsState() } : null; },
     /* 💾 SCENEFILE: the scene in view, the saved list, Save as / Open / rename (tests/scenefile-live.mjs). */
     sceneNow: () => { const sb = useSandbox.getState(); return { view: sb.view, scene: sb.scene() }; },
