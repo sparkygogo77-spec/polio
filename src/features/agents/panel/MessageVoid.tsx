@@ -732,7 +732,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   React.useEffect(() => { const t = setTimeout(() => { historyOn.current = true; }, 0); return () => { clearTimeout(t); historyOn.current = false; }; }, []);
   React.useEffect(() => {
     history.current ??= new LineHistory<LinePic>({ text, pics: drop });
-    if (historyOn.current) history.current.saw({ text, pics: drop }, Date.now()); else history.current.start({ text, pics: drop });
+    if (historyOn.current) history.current.saw({ text, pics: drop }); else history.current.start({ text, pics: drop });
   }, [text, drop]);
   const stepBack = (way: "undo" | "redo") => {
     const before = textRef.current, to = history.current?.[way]();

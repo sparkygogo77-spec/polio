@@ -37,13 +37,16 @@ const { check, done } = checker();
 }
 {
   const h = new LineHistory({ text: "", pics: [] });
-  let t = 0;
-  for (const x of ["h", "hi", "hi!"]) h.saw({ text: x, pics: [] }, (t += 100));
-  h.saw({ text: "hi![pic 1]", pics: [{ tag: 1 }] }, (t += 100));
-  h.saw({ text: "", pics: [] }, (t += 100));
+  for (const x of ["h", "hi", "hi!"]) h.saw({ text: x, pics: [] });
+  h.saw({ text: "hi![pic 1]", pics: [{ tag: 1 }] });
+  h.saw({ text: "", pics: [] });
   const back = [h.undo(), h.undo(), h.undo(), h.undo()];
   check("A4. a send, a picture, then a run of typing come back one by one", back.map((b) => b?.text).join("|") === "hi![pic 1]|hi!||" && back[0].pics.length === 1 && back[3] === null, JSON.stringify(back));
-  check("A4. and forward again; a new word ends that", h.redo().text === "hi!" && (h.saw({ text: "hi!?", pics: [] }, t + 5000), h.redo() === null) && h.undo().text === "hi!");
+  check("A4. and forward again; a new word ends that", h.redo().text === "hi!" && (h.saw({ text: "hi!?", pics: [] }), h.redo() === null) && h.undo().text === "hi!");
+  const w = new LineHistory({ text: "", pics: [] }), all = "one two three";
+  for (let i = 1; i <= all.length; i++) w.saw({ text: all.slice(0, i), pics: [] });
+  for (const x of ["one two thre", "one two thr"]) w.saw({ text: x, pics: [] });
+  check("A4. typing comes back a word at a time, however slowly it was typed; letters deleted together", [w.undo(), w.undo(), w.undo(), w.undo(), w.undo()].map((b) => b?.text ?? "-").join("|") === "one two three|one two |one ||-");
   check("A4. the caret lands where the change was", caretAfter("a [x] b", "a  b") === 2 && caretAfter("ab", "abcd") === 4);
 }
 
@@ -96,13 +99,13 @@ try {
   check("B4. Escape shuts it", await words.count() === 0 && await pane.isVisible());
 
   const line = page.locator("[data-agents-left] [data-terminal-line]");
-  await line.click(); await page.keyboard.type("one two"); await page.waitForTimeout(1000); await page.keyboard.type(" three");
+  await line.click(); await page.keyboard.type("one two three");
   await page.evaluate(() => { const el = document.querySelector("[data-agents-left] [data-terminal-line]"), dt = new DataTransfer(); dt.items.add(new File(["x words"], "n.txt", { type: "text/plain" })); el.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true })); });
   await page.waitForFunction(() => /\[files/.test(document.querySelector("[data-agents-left] [data-terminal-line]").value));
   const seen = [];
   await line.focus();
   for (const press of ["Control+z", "Control+z", "Control+z", "Control+Shift+z", "Control+y"]) { await page.keyboard.press(press); await page.waitForTimeout(80); seen.push(await line.inputValue()); }
-  check("B5. the prompt box undoes a chip and typing, and redoes", seen.join("|") === "one two three|one two||one two|one two three", seen.join("|"));
+  check("B5. the prompt box undoes a chip and typing, and redoes", seen.join("|") === "one two three|one two |one |one two |one two three", seen.join("|"));
 
   await page.waitForTimeout(500);
   await page.goto(`${BASE}/home`);
