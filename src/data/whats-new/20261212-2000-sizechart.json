@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T20:00:00Z",
+  "added": [
+    { "words": "Size chart: every mob you have on one ground line at true size, with Steve, a villager and a block. Drag one up or down, or type its height in blocks; its length and width follow. Undo, and Reset to the size its model came with", "where": "[data-sizechart-line]", "open": [], "in": "Builder" },
+    { "words": "Who kills whom, beside it: a grid and a ladder. Faint is a guess from size, weapons and numbers; change a square and say why, and it is yours for good. A new size only changes the guesses, and names them", "where": "[data-apex-grid]", "open": [], "in": "Builder" },
+    { "words": "Stand two together: press two mobs and they stand side by side in the sandbox at your sizes. A size you change is worn at once by the ones already in there", "where": "[data-sizechart-two]", "open": [], "in": "Builder" }
+  ],
+  "removed": []
+}

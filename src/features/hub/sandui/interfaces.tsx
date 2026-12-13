@@ -11,6 +11,7 @@ import * as React from "react";
 import type { Wide } from "../pane/panels";
 
 const MobConsole = React.lazy(() => import("@/features/mobmaker/MobConsole").then((m) => ({ default: m.MobConsole })));
+const SizeChart = React.lazy(() => import("@/features/sizechart/SizeChart").then((m) => ({ default: m.SizeChart })));
 const BuilderQuestions = React.lazy(() => import("./Questions").then((m) => ({ default: m.BuilderQuestions })));
 const DayPanel = React.lazy(() => import("./DayPanel").then((m) => ({ default: m.DayPanel })));
 const SandQuestions = React.lazy(() => import("./SandQuestions").then((m) => ({ default: m.SandQuestions })));
@@ -39,6 +40,14 @@ export const IFACES: Iface[] = [
     sandbox: "Sandbox › Interfaces › New mob",
     size: { w: 760, h: 620 },
     render: ({ close }) => <MobConsole onClose={close} />,
+  },
+  {
+    /* 📏 SIZECHART: every mob at true size beside who kills whom; a size changed over the world is worn in it at once */
+    id: "mobs", name: "Size chart", emoji: "📏", colour: "#ffcf5d",
+    builder: "Builder › Home › All pages › Size chart (its own tab)",
+    sandbox: "Sandbox › Interfaces › Size chart",
+    size: { w: 1080, h: 660 },
+    render: () => <SizeChart />,
   },
   {
     id: "questions", name: "Questions", emoji: "❓", colour: "#ffd166",

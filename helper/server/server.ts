@@ -104,6 +104,7 @@ import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadH
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import { DOORS, PRESS_EXTRA, jarFileAt, jarsDirDefault, readJarsIndex, readJarswapLog, readRunning, readTestRun, readTestRuns, startLane, stopLane, testFrameAt, testviewDirFor, type AgentsLister, type Opener } from "./bridge.ts";
 import { readScenes, saveScene, SCENE_MAX_BODY } from "./scenes.ts";
+import { readMobs, saveMobs } from "./mobs.ts";
 import { handlePack } from "../pack/route.ts";
 import { benchRoute } from "./bench.ts";
 import { limitsFileFor, readLimits, setLimit } from "./limits.ts";
@@ -425,7 +426,7 @@ export async function startHelperServer(opts: {
         const r = path === "/lanes/start" ? await startLane(opts.lanes.file, sb, opts.opener) : stopLane(opts.lanes.file, sb);
         return send(res, r.ok ? 200 : r.status, r, cors);
       }
-      const WRITES = ["/lanes/answer", "/lanes/ask", "/lanes/archive", "/lanes/press", "/lanes/name", "/lanes/tune", "/lanes/scene"];
+      const WRITES = ["/lanes/answer", "/lanes/ask", "/lanes/archive", "/lanes/press", "/lanes/name", "/lanes/tune", "/lanes/scene", "/lanes/mobs"];
       if (WRITES.includes(path) && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" });
         return res.end();
@@ -433,7 +434,7 @@ export async function startHelperServer(opts: {
       if (WRITES.includes(path) && method === "POST") {
         if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
         let b: unknown;
-        try { b = await body(req, path === "/lanes/press" ? MARKUP_MAX_BODY : path === "/lanes/scene" ? SCENE_MAX_BODY : MAX_BODY); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+        try { b = await body(req, path === "/lanes/press" ? MARKUP_MAX_BODY : path === "/lanes/scene" || path === "/lanes/mobs" ? SCENE_MAX_BODY : MAX_BODY); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
         const r = path === "/lanes/tune" ? tuneReply(tuneDirFor(opts.lanes.file), b)
           : path === "/lanes/ask" ? askLanes(opts.lanes.file, b)
           : path === "/lanes/archive" ? archiveLanes(opts.lanes.file, b)
@@ -441,6 +442,8 @@ export async function startHelperServer(opts: {
           : path === "/lanes/press" ? pressLanes(join(dirname(opts.lanes.file), "console-presses.json"), b)
           /* 💾 SCENEFILE: a saved sandbox, kept in handovers/scenes/ */
           : path === "/lanes/scene" ? saveScene(dirname(opts.lanes.file), b)
+          /* 📏 SIZECHART: the mobs' sizes and who kills whom, kept in handovers/mobs/ */
+          : path === "/lanes/mobs" ? saveMobs(dirname(opts.lanes.file), b)
           : answerLanes(opts.lanes.file, b);
         return send(res, r.ok ? 200 : r.status, r, cors);
       }
@@ -448,6 +451,7 @@ export async function startHelperServer(opts: {
       if (path === "/lanes/tune" && method === "GET") return send(res, 200, opts.lanes ? tuneAsksAfter(tuneDirFor(opts.lanes.file), Number(new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams.get("after") ?? 0)) : { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 📡 FEEDIN 3: the reference pictures chats use (handovers/open/<lane>/refs/), as paths for /lanes/file/. */
       if (path === "/lanes/scenes" && method === "GET") return send(res, 200, opts.lanes ? { ok: true, scenes: readScenes(dirname(opts.lanes.file)) } : { ok: false, error: "this helper has no lanes.json" }, cors);
+      if (path === "/lanes/mobs" && method === "GET") return send(res, 200, opts.lanes ? { ok: true, file: readMobs(dirname(opts.lanes.file)) } : { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/refs" && method === "GET") return send(res, 200, opts.lanes ? { ok: true, refs: readRefs(dirname(opts.lanes.file)) } : { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 🧬 MOBMAKER: the New mob console's Start, and the live 3-card picks a modelling chat waits on. */
       if (path.startsWith("/mobmaker/")) {

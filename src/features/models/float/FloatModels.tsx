@@ -69,6 +69,7 @@ import { takesHooks } from "./hooks/takes";
 import { fightsHooks } from "./hooks/fights";
 import { sensesHooks } from "./hooks/senses";
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
+import { useChartLive } from "@/features/sizechart/live";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -393,6 +394,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     st.onPicks = (p) => useSandbox.getState().capture(p);
     return () => { if (st.onPicks) st.onPicks = undefined; };
   }, [inSandbox, session, sbRev, getStage]);
+  /* 📏 SIZECHART: a size changed on the chart is worn at once here; a pair he asked for stands side by side */
+  useChartLive(getStage, inSandbox && session ? m.url : undefined);
   const guestKey = inSandbox ? JSON.stringify(sbGuests) : "[]";
   React.useEffect(() => {
     const st = getStage();
