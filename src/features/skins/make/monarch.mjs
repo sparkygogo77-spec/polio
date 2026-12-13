@@ -5,6 +5,7 @@
 import { hash, hex, ramp } from "./kit.mjs";
 import { bold } from "./bold.mjs";
 import { sculpt } from "./mask.mjs";
+import { sharp } from "./sharp.mjs";
 import { Figure, capeSheet, CH, CW } from "./voxel.mjs";
 
 export const PASSES = [
@@ -58,7 +59,7 @@ function fine(f, mask) {
   }
 }
 
-export function monarch(level = 12) {
+export function monarch(level = 12, cut = null) {
   const L = (n) => level >= n, f = new Figure([], 0.35 + Math.min(1, level / 9) * 0.65), wave = (x) => Math.sin(x);
   const fold = L(4) ? (a, s) => wave(a * 3.4 + s * 0.5 + 0.7 * wave(s * 0.45 + a)) * 0.13 : (a, s) => wave(a * 9 + s) * 0.2 + (hash(Math.floor(a * 6), Math.floor(s)) - 0.5) * 0.2;
   const brushed = (P) => (L(10) && !L(12) ? (hash(Math.floor(P[0] * 2), Math.floor(P[1] * 0.7), Math.floor(P[2] * 2), 8) - 0.5) * 0.07 : 0), ang = (P) => Math.atan2(P[2] + 0.01, P[0]);
@@ -77,11 +78,11 @@ export function monarch(level = 12) {
 
   /* ---- head: the man under it ---- */
   const FACE = ["hhhhhhhh", "hssssssh", "sasssscs", "skwsswks", "ssscasss", "sacsscss", "sskkkkss", "asssssca"];
-  f.part("head", [-4, 24, -4], [4, 32, 4]).fill([-4, 24, -4], [4, 32, 4], (x, y, z) => { if (Math.abs(x) > 3.5 && Math.abs(z) > 3.5) return 0; if (L(11) && z > 0 && (z > 4 - Math.max(0, Math.abs(x) - 2.4) * 1.5 || (y < 26 && Math.abs(x) > 2.6 + (y - 24) * 0.5))) return 0; if (z > 3.4) { const c = FACE[Math.min(7, Math.floor(32 - y))][Math.min(7, Math.floor(x + 4))]; return { h: M.hair, s: M.skin, a: [M.skin, -0.2], c: M.scar, k: M.hole, w: L(11) && !L(12) ? M.brown : L(3) ? M.iris : M.white }[c]; } return y > 25.5 || z < 0 ? M.hair : M.skin; });
+  f.part("head", [-4, 24, -4], [4, 32, 4]).fill([-4, 24, -4], [4, 32, 4], (x, y, z) => { if (Math.abs(x) > 3.5 && Math.abs(z) > 3.5) return 0; if (cut && z > 0 && y < 28.5 && Math.abs(x) > 0.9 + (y - 24) * 0.72) return 0; if (L(11) && z > 0 && (z > 4 - Math.max(0, Math.abs(x) - 2.4) * 1.5 || (y < 26 && Math.abs(x) > 2.6 + (y - 24) * 0.5))) return 0; if (z > 3.4) { const c = FACE[Math.min(7, Math.floor(32 - y))][Math.min(7, Math.floor(x + 4))]; return { h: M.hair, s: M.skin, a: [M.skin, -0.2], c: M.scar, k: M.hole, w: L(11) && !L(12) ? M.brown : L(3) ? M.iris : M.white }[c]; } return y > 25.5 || z < 0 ? M.hair : M.skin; });
 
   /* ---- mask ---- */
-  const top = 33.5, mask = f.part("mask", [-4.5, 22.5, 0], [4.5, 34, 8], L(12) ? [0.25, 0.25, 0.25] : L(11) ? [0.125, 0.125, 0.125] : L(10) ? [0.25, 0.25, 0.25] : [0.5, 0.5, 0.25]);
-  if (L(12)) bold(mask, M); else if (L(11)) sculpt(mask, M); else if (L(10)) fine(f, mask); else DEEP.forEach((row, r) => { for (let i = 0; i < 16; i++) {
+  const top = 33.5, mask = f.part("mask", [-4.5, 22.5, 0], [4.5, 34, cut ? 10 : 8], cut ? [0.125, 0.125, 0.125] : L(12) ? [0.25, 0.25, 0.25] : L(11) ? [0.125, 0.125, 0.125] : L(10) ? [0.25, 0.25, 0.25] : [0.5, 0.5, 0.25]);
+  if (cut) sharp(mask, M, cut); else if (L(12)) bold(mask, M); else if (L(11)) sculpt(mask, M); else if (L(10)) fine(f, mask); else DEEP.forEach((row, r) => { for (let i = 0; i < 16; i++) {
     const c = i < 8 ? i : 15 - i, ch = row[c], x = -4 + i * 0.5, y = top - (r + 1) * 0.5, k = `${r},${c}`, lo = [x, y, 4], put = (d, m) => mask.fill(lo, [x + 0.5, y + 0.5, 4 + d * 0.25], m);
     if (ch === "." || ch === ":") { const eye = ch === "." && L(3); if (!eye) { put(1, M.hole); continue; } put(1, M.hole); if (r === EYES && c > 2 && c < 6) put(L(10) ? 2 : 3, c === 4 ? M.iris : M.white); continue; }
     let d = parseInt(ch, 16), m = L(2) ? M.mask : M.steel, lift = 0;
