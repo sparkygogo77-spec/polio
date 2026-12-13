@@ -22,9 +22,14 @@ export type StepKind = "think" | "tool" | "reply";
 export interface StepFile { f: string; add: number; gone: number }
 export interface TokenStep { at: number; tokens: number; out: number; kind: StepKind; what: string; turn: number; files?: StepFile[] }
 /** 🕸 CHATGRAPH: what woke a turn: a finished lane's report, a message from another chat, a merge, the chat's own job. */
-export type WakeKind = "report" | "message" | "merge" | "job" | "other";
-export interface TurnWake { kind: WakeKind; from: string[] }
-export interface TokenTurn { n: number; at: number; by: "J" | "wake"; tokens: number; steps: number; wake?: TurnWake }
+/** ⏰ WAKEWHY: "alarm" is the chat's own ScheduleWakeup, "start" the chat that started it writing its first message. */
+export type WakeKind = "report" | "message" | "merge" | "job" | "alarm" | "start" | "other";
+export type WakeJob = "build" | "test" | "wait" | "watch" | "helper" | "command";
+export type WakeEnd = "ok" | "failed" | "stopped";
+/** `job`: what kind of command ended; `cmd`: which one, in the chat's own short words, never its command line. */
+export interface TurnWake { kind: WakeKind; from: string[]; job?: WakeJob; cmd?: string; ended?: WakeEnd }
+/** ⏰ WAKEWHY: `first` is what its first request read again (the whole chat so far), `read` what all its requests read, `idle` a wake that changed nothing. */
+export interface TokenTurn { n: number; at: number; by: "J" | "wake"; tokens: number; steps: number; wake?: TurnWake; first?: number; read?: number; idle?: boolean }
 /** 🧭 COORDFLOW: one line of a chat's own task list (its update_plan calls), in its own short words. */
 export type PlanState = "pending" | "in_progress" | "completed";
 export interface PlanItem { content: string; status: PlanState }
@@ -54,7 +59,11 @@ const base = (p: unknown) => str(p, 300).split(/[\\/]/).pop() ?? "";
 
 /* ------------------------------------------------------------ one transcript, folded line by line */
 
-export interface Fold { steps: TokenStep[]; turns: TokenTurn[]; byId: Map<string, number>; turn: number; mid?: boolean; plan?: ChatPlan; live?: ChatNow }
+export interface Fold {
+  steps: TokenStep[]; turns: TokenTurn[]; byId: Map<string, number>; turn: number; mid?: boolean; plan?: ChatPlan; live?: ChatNow;
+  /** ⏰ WAKEWHY: each command by its call id (what a job's note names); the last alarm set; turns that did something; what each request read. */
+  jobs?: Map<string, { job: WakeJob; cmd: string }>; alarm?: { prompt: string; why: string }; did?: Set<number>; reads?: Map<string, number>;
+}
 export const newFold = (): Fold => ({ steps: [], turns: [], byId: new Map(), turn: 0 });
 
 const ID = "local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -63,8 +72,10 @@ const ID = "local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
  * command or a paste is J; a tag the app puts there is a wake, and the wake says what it was and which chats (their
  * `local_` ids) it came from. Only the kind and the ids leave the PC, never the words.
  */
-export function wakeOf(text: string): { by: "J" | "wake"; wake?: TurnWake } {
+export function wakeOf(text: string, jobs?: Fold["jobs"]): { by: "J" | "wake"; wake?: TurnWake } {
   const body = text.replace(/<system-reminder>[^]*?<\/system-reminder>/g, "").trimStart();
+  if (body.startsWith("Background (from the session that started this one)")) return { by: "wake", wake: { kind: "start", from: [] } };
+  if (/^(?:[^<]{0,80})<agent-message\b/.test(body)) return { by: "wake", wake: { kind: "job", from: [], job: "helper", ended: "ok" } };
   const msg = body.match(/^(?:[^<]{0,80})<cross-session-message\b([^>]*)>([^]*?)(?:<\/cross-session-message>|$)/);
   if (msg) {
     const from = msg[1]!.match(new RegExp(`from="(${ID})"`))?.[1];
@@ -78,8 +89,62 @@ export function wakeOf(text: string): { by: "J" | "wake"; wake?: TurnWake } {
     return { by: "wake", wake: { kind: "report", from } };
   }
   if (body.startsWith("<ci-monitor-event")) return { by: "wake", wake: { kind: "merge", from: [] } };
-  if (body.startsWith("<task-notification")) return { by: "wake", wake: { kind: "job", from: [] } };
+  if (body.startsWith("<task-notification")) return { by: "wake", wake: { kind: "job", from: [], ...jobOf(body, jobs) } };
   return { by: "wake", wake: { kind: "other", from: [] } };
+}
+
+/* ------------------------------------------------------------ ⏰ WAKEWHY: which command woke it, and whether it was worth it */
+
+/** A command line's program, the only part of it that leaves the PC: its script, its npm script, else its first word. */
+export function programOf(line: string): string {
+  const s = line.replace(/\b[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s*;?/g, " ").replace(/\bcd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)?/g, " ").trim();
+  const npm = s.match(/\bnpm run ([\w:-]+)/)?.[1] ?? s.match(/\b((?:next|gradlew?|tsc)\b(?:\.bat)?(?: (?:build|dev))?)/)?.[1];
+  const script = s.replace(/--(?:import|require|loader)[ =]\S+/g, " ").match(/([\w.-]+\.(?:mjs|cjs|js|ts|ps1|sh|py))\b/)?.[1];
+  return plainWords(script ?? npm ?? s.match(/^(?!(?:for|while|until|if|do)\b)[\w.-]+/)?.[0] ?? "").slice(0, 60);
+}
+const lineLike = (s: string) => /[;&|=$]|[\\/]\w|^\w+ ["'-]/.test(s);
+export function jobKind(words: string, line = ""): WakeJob {
+  for (const s of [words, line]) {
+    if (/^(?:wait|poll|sleep)\b/i.test(s.trim()) || (s === line && /\bsleep \d/.test(s))) return "wait";
+    if (/\b(?:tests?|type ?-?check|tsc|playwright|lint)\b/i.test(s)) return "test";
+    if (/\b(?:(?:re)?builds?|building|compiles?|gradlew?)\b/i.test(s)) return "build";
+  }
+  return "command";
+}
+/** What a job's note says ended: the chat's own words for that command when the call is known, else the note's. */
+function jobOf(body: string, jobs?: Fold["jobs"]): Pick<TurnWake, "job" | "cmd" | "ended"> {
+  const known = jobs?.get(body.match(/<tool-use-id>([\w-]+)</)?.[1] ?? "");
+  const sum = body.match(/<summary>([^]*?)<\/summary>/)?.[1] ?? "", status = body.match(/<status>(\w+)</)?.[1] ?? "";
+  const q = (sum.match(/"([^]*)"/)?.[1] ?? "").replace(/&quot;/g, '"').replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&").trim();
+  const ended: WakeEnd | undefined = status === "completed" ? "ok" : status === "failed" ? "failed" : status ? "stopped" : undefined;
+  const cmd = known?.cmd || (lineLike(q) ? programOf(q) : plainWords(str(q, 80)));
+  const job: WakeJob = /^Monitor/.test(sum) ? "watch" : /^Agent/.test(sum) ? "helper" : known?.job ?? jobKind(lineLike(q) ? "" : q, lineLike(q) ? q : "");
+  return { job, ...(cmd ? { cmd } : {}), ...(ended ? { ended } : {}) };
+}
+
+const LOOKS = /^(?:Read|Grep|Glob|LS|TaskOutput|TaskList|TaskGet|ScheduleWakeup|Monitor|CronCreate|read_terminal|list_sessions|get_session|get_status)$/;
+const LOOK_WORDS = /^(?:wait|poll|sleep|check|read|show|list|see|look|print|view|tail|count|inspect|grep|find)\b/i;
+const LOOK_PROGRAMS = /^(?:cd|cat|tail|head|grep|rg|ls|wc|echo|printf|cut|sort|uniq|find|stat|date|sleep|ps|tasklist|netstat|jq|for|do|done|while|until|if|then|else|fi|test|\[|\[\[|true|break|sed -n|curl -s\S*|git (?:-C \S+ )?(?:status|log|diff|show|fetch|rev-parse|branch)|node \S*heavy-lock\.mjs status)(?:\s|$)/;
+/** A command line whose every part only reads: nothing unknown in it, and nothing written to a file. */
+export function looksOnly(line: string): boolean {
+  const s = line.replace(/\\\n/g, " ").replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, "Q").replace(/\d?>{1,2}\s*(?:\/dev\/null|&\d)/g, " ");
+  if (!s.trim() || s.includes(">") || s.includes("$(") || s.includes("`")) return false;
+  return s.split(/[;\n|&]+/).map((x) => x.trim().replace(/^(?:do|then|else|if|while|until|!)\s+/, "").replace(/^(?:[A-Za-z_]\w*=\S*\s*)+/, "")).filter(Boolean).every((x) => LOOK_PROGRAMS.test(x));
+}
+/**
+ * A call that only looked, or went back to waiting (a command left running in the background, the next alarm). J (12 Dec)
+ * asks which wakes nobody needed: the ones where a chat reads its whole self again to say "still in line".
+ */
+export function onlyLooks(name: string, input: Record<string, unknown> | undefined): boolean {
+  const tool = name.replace(/^mcp__.*?__/, "");
+  return QUIET.test(name) || LOOKS.test(tool) || (/^(?:Bash|PowerShell)$/.test(tool) && (input?.run_in_background === true || LOOK_WORDS.test(str(input?.description, 80)) || (typeof input?.command === "string" && looksOnly(input.command))));
+}
+/** A wake with at most this many requests, each one only looking or answering, changed nothing. */
+export const IDLE_STEPS = 6;
+/** The turns as they are sent: a wake that changed nothing is marked, except the chat's newest turn (it may still run, and its last word is wanted). */
+export function turnsOf(f: Fold): TokenTurn[] {
+  const t = f.turns.filter((x) => x.steps > 0);
+  return t.map((x, k) => ({ ...x, ...(x.by === "wake" && x.wake?.kind !== "start" && k < t.length - 1 && x.steps <= IDLE_STEPS && !f.did?.has(x.n) ? { idle: true } : {}) }));
 }
 
 /** What a tool call did, in the chat's own short words (its description), else the file or skill it names. */
@@ -116,7 +181,7 @@ export function joinFiles(a: StepFile[] = [], b: StepFile[] = []): StepFile[] {
   return out;
 }
 
-type Row = { type?: unknown; isMeta?: unknown; isSidechain?: unknown; timestamp?: unknown; message?: { id?: unknown; content?: unknown; usage?: Record<string, unknown> } };
+type Row = { wakeupSource?: unknown; turnOrigin?: unknown; type?: unknown; isMeta?: unknown; isSidechain?: unknown; timestamp?: unknown; message?: { id?: unknown; content?: unknown; usage?: Record<string, unknown> } };
 
 /**
  * 🧭 COORDFLOW (J, 8 Dec: "I want to see this list of thinking in the coordinator pane … as a floating dotted list of
@@ -169,6 +234,15 @@ export function foldNow(f: Fold, content: unknown, at: number, ended: boolean): 
   f.live = n;
 }
 
+/** ⏰ WAKEWHY: remember what a later note may name (a command, an alarm), and whether the turn did more than look. */
+function noteCall(f: Fold, turn: number, name: string, id: string, i: Record<string, unknown> = {}): void {
+  if (!onlyLooks(name, i)) (f.did ??= new Set()).add(turn);
+  if (name === "ScheduleWakeup" && typeof i.prompt === "string") f.alarm = { prompt: i.prompt.trim(), why: plainWords(str(i.reason, 100)) };
+  if (!id || !/^(?:Bash|PowerShell|Monitor|Agent|Task)$/.test(name)) return;
+  const said = plainWords(str(i.description, 80)), line = typeof i.command === "string" ? i.command.slice(0, 2000) : "";
+  (f.jobs ??= new Map()).set(id, { job: name === "Monitor" ? "watch" : /^(?:Agent|Task)$/.test(name) ? "helper" : jobKind(said, line), cmd: said || programOf(line) });
+}
+
 /** Fold one transcript line into the steps and turns. */
 export function foldLine(f: Fold, line: string): void {
   if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) return;
@@ -181,9 +255,14 @@ export function foldLine(f: Fold, line: string): void {
     const text = typeof content === "string" ? content : Array.isArray(content) && content.length && content.every((c) => c && (c as { type?: unknown }).type === "text") ? content.map((c) => String((c as { text?: unknown }).text ?? "")).join("\n") : null;
     if (text === null) return;
     /* 🕸 CHATGRAPH: another chat's message arrives as a meta line; it opens a turn unless it lands mid-turn (a tool call waiting). */
-    if (row.isMeta === true && (!text.includes("<cross-session-message") || f.mid)) return;
+    /* ⏰ WAKEWHY: so do a helper's hand-back and the chat's own alarm, whose words are the ones it set. */
+    const rings = !!f.alarm && text.trim() === f.alarm.prompt;
+    const alarm = row.wakeupSource !== undefined || row.turnOrigin === "scheduled" || rings;
+    if (row.isMeta === true && ((!alarm && !/<(?:cross-session|agent)-message\b/.test(text)) || f.mid)) return;
+    /* The summary after a full chat is the same turn going on, not a new one. */
+    if (f.turns.length && text.startsWith("This session is being continued from a previous conversation")) return;
     /* A wake is a turn no person started: it opens on a tag (a session's note, a job ending), once the system notes are set aside. */
-    const who = wakeOf(text);
+    const who: ReturnType<typeof wakeOf> = alarm ? { by: "wake", wake: { kind: "alarm", from: [], ...(f.alarm?.why ? { cmd: f.alarm.why } : {}) } } : wakeOf(text, f.jobs);
     f.turn += 1;
     f.mid = false;
     f.turns.push({ n: f.turn, at, by: who.by, tokens: 0, steps: 0, ...(who.wake ? { wake: who.wake } : {}) });
@@ -210,6 +289,8 @@ export function foldLine(f: Fold, line: string): void {
   /* One request is split over several lines (a line a block), each carrying its usage: keep the largest. */
   const t = f.turns.find((x) => x.n === s.turn);
   if (tokens > s.tokens) { if (t) t.tokens += tokens - s.tokens; s.tokens = tokens; }
+  const reads = (f.reads ??= new Map()), read = tokens - num(u.output_tokens), had = reads.get(id) ?? 0;
+  if (t && read > had) { reads.set(id, read); t.read = (t.read ?? 0) + read - had; if (f.steps[i - 1]?.turn !== s.turn) t.first = read; }
   s.out = Math.max(s.out, num(u.output_tokens));
   for (const c of Array.isArray(content) ? (content as Record<string, unknown>[]) : []) {
     if (c.type === "thinking" || c.type === "redacted_thinking") s.kind = "think";
@@ -217,6 +298,7 @@ export function foldLine(f: Fold, line: string): void {
       if (s.kind !== "think") s.kind = "tool";
       const name = str(c.name, 80), w = toolWords(name, c.input as Record<string, unknown> | undefined);
       foldPlan(f, name, c.input as Record<string, unknown> | undefined, at);
+      noteCall(f, s.turn, name, str(c.id, 80), c.input as Record<string, unknown> | undefined);
       const file = fileOf(name, c.input as Record<string, unknown> | undefined);
       if (file) s.files = joinFiles(s.files, [file]);
       const quiet = QUIET.test(name), wasQuiet = QUIET.test(s.what.split(":")[0]!.split(" + ")[0]!);
@@ -302,7 +384,7 @@ export function readTokens(dirs: TokenDirs, now = Date.now(), only: string[] | n
     const steps = got.fold.steps;
     byRow.set(row, {
       id: row, at: got.at, total: steps.reduce((a, s) => a + s.tokens, 0), out: steps.reduce((a, s) => a + s.out, 0),
-      turns: got.fold.turns.filter((t) => t.steps > 0).map((t) => ({ ...t })), steps: thin(steps),
+      turns: turnsOf(got.fold), steps: thin(steps),
       ...(got.fold.plan ? { plan: { ...got.fold.plan, items: got.fold.plan.items.map((x) => ({ ...x })) } } : {}),
       ...(got.fold.live ? { live: { ...got.fold.live } } : {}),
     });
