@@ -19,7 +19,7 @@ assert.doesNotMatch(mv, /\{bare \? null : card\}/, "no card over the typing box"
 // 2. One place: right under the coordinator's newest message, every open question there (word-only ones too).
 assert.match(mv, /const cardAfter = React\.useMemo\(\(\) => lastFrom\(lines, "them"\)/);
 assert.match(mv, /\{i === cardAfter && card \? <li data-void-card-under=/, "under the newest coordinator line");
-assert.match(am, /card=\{col\.current && !isDocked \? cardFor\(askedAll, cc\.outer, true\) : null\}/, "off the docked panel, every open question goes to that one card");
+assert.match(am, /card=\{col\.current && !isDocked \? cardFor\(askedAll, cc\.outer, true\) : isDocked \? <SmallQuestions slides=\{smallAsks\}/, "off the docked panel, every open question goes to that one card; docked (COORDCHAT, 12 Dec), to the small rows in the same place");
 assert.ok(mv.includes("if (lines[i]!.who === who) return i; return -1;"), "the newest line by who");
 const { withWordQuestions } = await import("../src/features/agents/shownOption.ts");
 const all = withWordQuestions([{ id: "pic" }], [{ id: "pic", question: "P?", about: "X" }, { id: "w", question: "Which?", about: "WEBSWING7" }], (d) => (d.about === "WEBSWING7" ? { name: "webswing7" } : undefined));

@@ -9,7 +9,7 @@
  *   2. no zoom-in magnifier on the pictures;
  *   3. the manager's one-take open shows that key (`showInChat(at, key)`, a model take through `openTake`), never
  *      `showInChat(at, null)` (which opens every take);
- *   4. the line passes it through by round id and key.
+ *   4. the round's small row in the coordinator's chat (COORDCHAT, 12 Dec) passes its own round and key through.
  *
  *   node tests/cpanel-one-take.mjs
  *
@@ -30,8 +30,10 @@ check("its press opens that take only (onOpenOne with its key)", /onClick=\{\(e\
 check("no zoom-in magnifier on it", !/zoom-in/.test(thumb));
 const one = man.match(/onOpenOne: \(sl: Slide, key: string\) => \{[^]{0,400}?\n {4}\},/)?.[0] ?? "";
 check("the manager's one-take open shows the pressed key", /showInChat\(at, key\)/.test(one) && /showWordQuestion\(sl, key\)/.test(one) && !/showInChat\(at, null\)/.test(one), one.slice(0, 80));
-/* ❓ PANEQ (7 Dec): the boxes moved into the chat's pane (PaneAsks), which looks the slide up as of(id). */
-check("the round's line passes id and key through", /onOpenOne=\{\(id, key\) => \{[^}]*stack\.onOpenOne\(of\(id\), key\)/.test(man));
+/* 💬 COORDCHAT (J, 12 Dec: "take the questions out the coordinator panel"): a round is a small row in the coordinator's chat; its letter opens that take. */
+const small = read("src/features/agents/replies/SmallQuestions.tsx");
+check("a small row's letter passes its own round and key", /onSee=\{\(k\) => onShow\(s, k\)\}/.test(small));
+check("the manager opens that round at that key, never every take", /<SmallQuestions [^]{0,400}?onShow=\{\(s, key\) => \{[^}]*y\.id === s\.id\)[^}]*showInChat\(at, key\); else showWordQuestion\(s, key\); \}\}/.test(man));
 
 const failed = results.filter((x) => !x).length;
 console.log(failed ? `\n${failed} of ${results.length} failed` : `\nall ${results.length} passed`);

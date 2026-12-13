@@ -18,6 +18,10 @@ export async function stopNow(pids: number[]): Promise<{ ended: number[]; failed
   } else {
     for (const pid of pids) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
   }
-  for (let i = 0; i < 20 && pids.some(alive); i++) await new Promise((ok) => setTimeout(ok, 100));
+  const gone = async () => { for (let i = 0; i < 20 && pids.some(alive); i++) await new Promise((ok) => setTimeout(ok, 100)); };
+  await gone();
+  /* taskkill asks Windows for its process list too, and on a busy PC gives up without ending anything: what is left is ended straight. */
+  const left = pids.filter(alive);
+  if (left.length && process.platform === "win32") { for (const pid of left) { try { process.kill(pid, "SIGKILL"); } catch { /* gone by now, or not ours to end */ } } await gone(); }
   return { ended: pids.filter((p) => !alive(p)), failed: pids.filter(alive) };
 }

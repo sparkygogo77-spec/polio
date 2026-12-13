@@ -11,7 +11,9 @@ const now = readRunning({ now: 1, watcher: "on", servers: [], chats: [{ pid: 1, 
 check("a chat's MB is the sum of its programs", mbOfChat(now, "a") === 300 && mbOfChat(now, "b") === 100);
 check("a chat with no program shows no MB", mbOfChat(now, "zz") === null && mbOfChat(null, "a") === null);
 const mgr = rd("src/features/agents/AgentsManager.tsx");
-check("every pane draws its MB chip", /useRunMb\(chat\.id\)/.test(mgr) && (/data-manager-mb=/.test(mgr) || (/<MbChip /.test(mgr) && /data-manager-mb=/.test(rd("src/features/agents/panel/TickerBits.tsx"))))); // 🪧 PANESTATUS: the chip is MbChip on the head now
+// 🧩 CPANELQ (J, 9 Dec: "on hover of that stop button i wanna see MB used or process mini task manager"): the MB is on the stop square's hover, the total and each program.
+const bits = rd("src/features/agents/panel/TickerBits.tsx");
+check("every pane's stop square says its MB on hover", /useRunParts\(chat\.id\)/.test(mgr) && /<StopSign [^]{0,160}?parts=\{runParts\}/.test(mgr) && /data-pane-stop-total=""/.test(bits) && /data-pane-stop-part=/.test(bits) && !/<MbChip /.test(mgr));
 
 // 1. font + always-on customising
 check("default chat font is no longer Mono", DEFAULT_PREFS.font !== "mono" && "round" in CHAT_FONTS && "clear" in CHAT_FONTS);

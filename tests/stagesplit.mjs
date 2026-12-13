@@ -21,16 +21,16 @@ const cwd = fileURLToPath(ROOT);
 const src = (p) => { try { return readFileSync(new URL(p, ROOT), "utf8"); } catch { return ""; } };
 const git = (c) => { try { return execSync(`git ${c}`, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
 const VIEWER = "src/features/models/viewer.ts", FLOAT = "src/features/models/float/FloatModels.tsx";
-/* The commit before the split: the parent of the first commit whose viewer.ts imports ./stage/common (HEAD if not committed yet). */
-const splitAt = git(`log --format=%H --reverse -S"./stage/common" -- ${VIEWER}`).split("\n")[0];
-const before = splitAt ? `${splitAt}~1` : "HEAD"; // ~1, not ^: cmd.exe eats a bare ^ on Windows (it read the split commit itself)
+/* The commit before the split: the parent of the first commit whose viewer.ts imports ./stage/common. */
+/* Named, not searched for: `git log -S` fetches every old version one by one in a light clone (2 minutes and a time-out on the checkout base health reads). */
+const before = "772af9c5d915a282444c49dbf7b9e023e7bb28fe~1"; // ~1, not ^: cmd.exe eats a bare ^ on Windows (it read the split commit itself)
 const old = (p) => git(`show ${before}:${p}`);
 
 const viewer = src(VIEWER);
 const lines = viewer.split("\n").length;
 check(`1. viewer.ts is under 900 lines (${lines})`, lines < 900);
 
-const PARTS = ["kit", "life", "guests", "fights", "senses", "places", "flycam", "thoughts", "look", "camera", "common", "gaze"];
+const PARTS = ["kit", "life", "guests", "fights", "senses", "places", "flycam", "thoughts", "look", "camera", "common", "gaze", "camclear", "labride", "smart", "turn"];
 const missing = PARTS.filter((p) => !existsSync(new URL(`src/features/models/stage/${p}.ts`, ROOT)));
 check(`2. Each part exists in stage/ (${missing.join(", ") || "all"}${missing.length ? " missing" : ""})`, !missing.length);
 
@@ -44,12 +44,14 @@ const was = methodsOf(oldViewer), now = methodsOf(viewer);
 const lost = [...was].filter((n) => !now.has(n));
 check(`3. ModelStage keeps every public method it had (${was.size} before; ${lost.length ? `lost: ${lost.join(", ")}` : "none lost"})`, was.size > 100 && !lost.length);
 
-/* Every stand-in calls a function its part exports, and every part function has a stand-in. */
+/* Every stand-in calls a function its part exports, and every part function is reached: by a stand-in, or by another part. */
 const partFns = PARTS.filter((p) => p !== "common" && p !== "kit").flatMap((p) =>
   [...src(`src/features/models/stage/${p}.ts`).matchAll(/^export (?:async )?function (\w+)\(this: ModelStage/gm)].map((m) => `${p}.${m[1]}`));
 const calls = new Set([...viewer.matchAll(/return (\w+\.\w+)\.call\(this, \.\.\.a\)/g)].map((m) => m[1]));
-const noStandIn = partFns.filter((f) => !calls.has(f)), noFn = [...calls].filter((c) => !partFns.includes(c));
-check(`4. Each part function has its stand-in on ModelStage (${partFns.length} functions; ${[...noStandIn, ...noFn].join(", ") || "all matched"})`,
+/* Parts may call each other straight (`mainNeed.call(this)`), so a newer helper needs no stand-in; one that is reached neither way is lost. */
+const named = PARTS.map((p) => src(`src/features/models/stage/${p}.ts`)).join("\n") + viewer + readdirSync(new URL("src/features/models/float/hooks/", ROOT)).map((f) => src(`src/features/models/float/hooks/${f}`)).join("\n");
+const noStandIn = partFns.filter((f) => !calls.has(f) && !new RegExp(`\\b${f.split(".")[1]}\\.call\\(`).test(named)), noFn = [...calls].filter((c) => !partFns.includes(c));
+check(`4. Each part function is reached, by its stand-in on ModelStage or by another part (${partFns.length} functions; ${[...noStandIn, ...noFn].join(", ") || "all matched"})`,
   partFns.length > 100 && !noStandIn.length && !noFn.length);
 
 /* Hook keys: entries at four spaces inside the hook object (base) / inside each group's returned object (now). */

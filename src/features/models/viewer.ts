@@ -11,7 +11,6 @@
  */
 import { hurtRed, type V3 } from "@/features/hub/simRules";
 import { rng, sortClips } from "@/features/creatures/life";
-import { MOVE_TUNE } from "@/features/creatures/moveTune";
 import { seeded, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
 import { type PartPalette } from "./partPalette";
@@ -39,7 +38,7 @@ import { mcStatsFor } from "@/features/creatures/mc";
 import { Flyer } from "./fly";
 import type { GameArm } from "@/features/playtest/arm";
 import { type Look, type FollowCode, type ReplayFrame } from "./stage/common";
-import { type Kit, takeKit, giveKit, freeScene } from "./stage/kit";
+import { type Kit, takeKit } from "./stage/kit";
 import * as camera from "./stage/camera";
 import * as places from "./stage/places";
 import * as look from "./stage/look";
@@ -54,10 +53,10 @@ import * as gaze from "./stage/gaze";
 import * as camclear from "./stage/camclear";
 import * as anvil from "./stage/anvil";
 import * as smart from "./stage/smart";
+import * as turn from "./stage/turn";
 import { RoundStand } from "@/features/sandrounds/stand";
 import { Companion } from "@/features/creatures/companion/companion";
 import type { HeldItem } from "@/features/play/hotbar";
-import { comfortAmount } from "@/features/playtest/feel/comfort";
 export { type ViewName, type Look, type CameraInfo, type FollowCode, FOLLOWS, type TakeTime, takeTimeOf, EYE, type CarriedView, FIRST_FOV, THIRD, followOfName, fpsOfTimes, partName, fitBox } from "./stage/common";
 
 
@@ -94,7 +93,7 @@ export class ModelStage {
   radius = 1;
   center = new THREE.Vector3();
   raf = 0;
-  private ro: ResizeObserver;
+  ro: ResizeObserver;
   ray = new THREE.Raycaster();
   disposed = false;
   /** What is drawn on the model (🎯 MARK3D): kept across a model change; the mark-up clears it. */
@@ -121,9 +120,9 @@ export class ModelStage {
   wakeLoop: () => void = () => {};
   rest(...a: Parameters<typeof life.rest>) { return life.rest.call(this, ...a); }
   get resting() { return this.restLeft >= 0; }
-  private unwatch: () => void = () => {};
+  unwatch: () => void = () => {};
   pace: Pace;
-  private lastDrawn = 0;
+  lastDrawn = 0;
   counts = { ticks: 0, drawn: 0, woke: 0, warmed: 0 };
   /** Everything in the model (flat ground too): how far the sun's shadows and the far plane must reach. */
   whole = { center: new THREE.Vector3(), radius: 1 };
@@ -142,7 +141,7 @@ export class ModelStage {
   /** 💡 LIGHTLOOP: a floating model's light as Blender renders it (Standard, compositor Bloom), `float/light.ts`. */
   readonly light: TrueLight | null = null;
   /** 🐢 STUTTER: the GPU half, borrowed and handed on (`takeKit`). */
-  private kit: Kit;
+  kit: Kit;
   /** The file's own glTF animations, playing on a loop by themselves. */
   mixer: THREE.AnimationMixer | null = null;
   /** 🏠 HUB 5: the creature's own scene round it (`setWorld`), or null. */
@@ -176,7 +175,7 @@ export class ModelStage {
   clips: THREE.AnimationClip[] = [];
   /** 🎬 SIMONE: every clip the file carries (`clips` is what plays now). */
   allClips: THREE.AnimationClip[] = [];
-  private lastPlay = 0;
+  lastPlay = 0;
   /**
    * 🏮 MODELBOARD (J, 28 Nov 2026: "I should be able to press play to play the animation sequences and pause"): held
    * still on its frame while true; `seek` moves it by hand. Plays on a loop by itself until J pauses it.
@@ -263,53 +262,7 @@ export class ModelStage {
       this.counts.ticks++;
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      if (this.turntable) this.spin(this.turntableSpeed * dt);
-      /* What plays keeps the clock's time even when frames come slowly (the 0.1 s cap is for the turntable's steps). */
-      const clock = performance.now();
-      const real = Math.min(1, (clock - (this.lastPlay || clock)) / 1000) * this.slowBy;
-      this.lastPlay = clock;
-      /* ⚔ FIGHTS: a replay of the last hit holds the sandbox and plays what was recorded, slowly. */
-      if (this.replaying) this.stepReplay(real / this.slowBy);
-      this.mainHead?.restore();
-      const held = this.paused || !!this.replaying;
-      if (this.mixer && !held) { this.mainBend?.undo(); this.mainStitch?.undo(); this.mixer.update(real); this.knitMain(); this.dirty = true; }
-      /* 🧠 SMARTMOBS: everyone here senses and thinks before anyone moves. */
-      if (this.world && !held) smart.stepSmart.call(this, real);
-      if (this.life && !held) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
-      if (this.guests.length && !held) this.stepGuests(real);
-      /* 🧟 ZOMBIESAND: the Zombies mode (rounds, zombies, the 1911), when it is on. */
-      if (this.zombieMode?.on && !held) { this.zombieMode.step(real); this.isDirty = true; }
-      if (this.world && (this.ringIds.size || this.waves.length || this.shakeAmp > 0.001)) this.drawFightRings(held ? 0 : real);
-      if (this.loose.length) this.stepLoose(this.paused ? 0 : real * (this.mixer?.timeScale ?? 1));
-      if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
-      if (this.glowLoop && this.glowLayer && !this.paused) this.stepGlowLoop(real);
-      /* 🎥 TAKEVIEW: a side take plays its climax round and round. */
-      if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
-      if (this.follow) this.ride();
-      /* 🦅 PLAYIN: flying or walking in the sandbox moves the camera; everything else keeps living. */
-      if (this.flyer?.on) { this.flyer.step(dt, this.camera, this.controls.target, this.oneWorld()); if (this.flyer.busy()) this.isDirty = true; }
-      if (this.world) { this.weighMain(); this.stepAnvil(real); this.rideWorld(this.paused ? 0 : real); }
-      if (this.pingMark) this.stepPing(real);
-      if (this.guests.length) this.cullFar();
-      /* 🌊 SIMVIEW3: its head turns to face you (or what it fights); the fish school round it. */
-      /* 🌫 SANDREAL (J, 10 Dec: "when i pause in between animations it teleports the mob? shouldnt be possible"): paused,
-         the head keeps the turn it had (no time passes for it). Its turn was taken off every frame and only put back
-         while playing, so on pause the head, and with it the jaw and the beam, swung back to the clip's own pose. */
-      if (this.world && this.mainHead && this.life) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, this.paused ? 0 : real * MOVE_TUNE.animSpeed); if (this.mainHead.yaw) this.mainStitch?.rejoin(this.mainHead.head); }
-      if (this.thoughts) this.drawThoughts();
-      if (this.world) smart.drawSmart.call(this, held ? 0 : real);
-      if (this.fish && !this.paused) this.stepFishNow(real);
-      /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
-      const moved = this.controls.update();
-      /* 🔮 FABLEVIEW: new things in the scene get their shaders compiled off the main thread first; the page stays alive. */
-      if ((moved || this.isDirty) && this.warmUp()) this.isDirty = true;
-      else if (moved || this.isDirty) {
-        this.isDirty = false;
-        /* Keeps the frame rate: a view that runs slow for a while is drawn a step less sharp, and sharp again when it can. */
-        if (this.pace.tick(this.lastDrawn ? now - this.lastDrawn : 0)) { this.renderer.setPixelRatio(this.pace.ratio); this.resize(); this.isDirty = false; }
-        this.lastDrawn = now;
-        this.draw();
-      } else this.lastDrawn = 0;
+      this.stepTurn(now, dt);
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
@@ -357,14 +310,14 @@ export class ModelStage {
   fish: { list: Fish[]; schools: School[]; mesh: THREE.InstancedMesh; r: () => number; at: THREE.Vector3; fleeing: number } | null = null;
   spawnFish(...a: Parameters<typeof life.spawnFish>) { return life.spawnFish.call(this, ...a); }
   placeFish(...a: Parameters<typeof life.placeFish>) { return life.placeFish.call(this, ...a); }
-  private stepFishNow(...a: Parameters<typeof life.stepFishNow>) { return life.stepFishNow.call(this, ...a); }
+  stepFishNow(...a: Parameters<typeof life.stepFishNow>) { return life.stepFishNow.call(this, ...a); }
   fishState(...a: Parameters<typeof life.fishState>) { return life.fishState.call(this, ...a); }
   foe(...a: Parameters<typeof life.foeStage>) { return life.foeStage.call(this, ...a); }
   nearest(...a: Parameters<typeof life.nearest>) { return life.nearest.call(this, ...a); }
 
   mainTask: { kind: "fight" | "chase" | "flee"; foe: Foe; left: number; strike: number; winding?: boolean; /** 🐺 PACKHUNT: time left of the swing its blow is in (s): its tusks sweep (`pack.ts`). */ swing?: number; /** 🧠 SMARTMOBS: it chose this itself (its brain may change its mind). */ own?: boolean } | null = null;
   attack(...a: Parameters<typeof life.attack>) { return life.attack.call(this, ...a); }
-  private stepMainTask(...a: Parameters<typeof life.stepMainTask>) { return life.stepMainTask.call(this, ...a); }
+  stepMainTask(...a: Parameters<typeof life.stepMainTask>) { return life.stepMainTask.call(this, ...a); }
   mainWhy = "";
   /** The first model's mind (in a generated world); held while a scenario, a task or a click drives it. */
   mainMind: Mind | null = null;
@@ -376,8 +329,8 @@ export class ModelStage {
   freeUntil = new Map<string, number>();
   /* 🌫 SANDREAL (J, 10 Dec: "the heads of the models are affected by my camera position find if thats a flaw"): it was:
      dragging to turn the camera moves the pointer too, so every head followed the drag. A drag is not a look. */
-  private onMove = (e: PointerEvent) => { if (e.buttons) return; this.setCursor(e.clientX, e.clientY); };
-  private onLeave = () => { this.setCursor(null); };
+  onMove = (e: PointerEvent) => { if (e.buttons) return; this.setCursor(e.clientX, e.clientY); };
+  onLeave = () => { this.setCursor(null); };
   stepMainMind(...a: Parameters<typeof life.stepMainMind>) { return life.stepMainMind.call(this, ...a); }
   mainNeed() { return life.mainNeed.call(this); }
   waterGaps() { return life.waterGaps.call(this); }
@@ -386,14 +339,14 @@ export class ModelStage {
   mainScene = "";
   fallMain: { from: number; vy: number } | null = null;
   doScene(...a: Parameters<typeof life.doScene>) { return life.doScene.call(this, ...a); }
-  private stepMainFall(...a: Parameters<typeof life.stepMainFall>) { return life.stepMainFall.call(this, ...a); }
+  stepMainFall(...a: Parameters<typeof life.stepMainFall>) { return life.stepMainFall.call(this, ...a); }
   mainNow(...a: Parameters<typeof life.mainNow>) { return life.mainNow.call(this, ...a); }
 
   /**
    * 🌊 SIMVIEW3 (J, 03:32: "i want to see the status of what its thinking"): a small label over each creature with what
    * it is thinking now ("hungry 0.80 → hunt"); the pane's "Thoughts over them" turns them off.
    */
-  private thoughts = true;
+  thoughts = true;
   labels = new Map<string, HTMLDivElement>();
   /** 🧹 SANDFIX: where each name tag floats (world spot), measured at most every 60 ms: boxing every body part per frame was a top cost. */
   tagSpots = new Map<string, { at: THREE.Vector3; t: number }>();
@@ -405,7 +358,7 @@ export class ModelStage {
    */
   canvasAt: { t: number; left: number; top: number; width: number; height: number } | null = null;
   canvasBox(...a: Parameters<typeof life.canvasBox>) { return life.canvasBox.call(this, ...a); }
-  private drawThoughts(...a: Parameters<typeof thoughts.drawThoughts>) { return thoughts.drawThoughts.call(this, ...a); }
+  drawThoughts(...a: Parameters<typeof thoughts.drawThoughts>) { return thoughts.drawThoughts.call(this, ...a); }
   /** 💬 SANDWORDS: what one creature ("main" or a guest's id) thinks, in words (its pane and the tag over it say the same). */
   thoughtOf(...a: Parameters<typeof thoughts.thoughtOf>) { return thoughts.thoughtOf.call(this, ...a); }
   showcaseState(...a: Parameters<typeof flycam.showcaseState>) { return flycam.showcaseState.call(this, ...a); }
@@ -424,7 +377,7 @@ export class ModelStage {
   lifeRest(...a: Parameters<typeof life.lifeRest>) { return life.lifeRest.call(this, ...a); }
   layerClip(...a: Parameters<typeof life.layerClip>) { return life.layerClip.call(this, ...a); }
   doClip(...a: Parameters<typeof life.doClip>) { return life.doClip.call(this, ...a); }
-  private stepLife(...a: Parameters<typeof life.stepLife>) { return life.stepLife.call(this, ...a); }
+  stepLife(...a: Parameters<typeof life.stepLife>) { return life.stepLife.call(this, ...a); }
 
   /* ------------------------------------------------------------------ 🌊 SIMVIEW2 step 0: the sandbox's other models */
 
@@ -456,7 +409,7 @@ export class ModelStage {
   othersNow: Other[] = [];
   hunterOf = new Map<string, number>();
   sandboxOthers(...a: Parameters<typeof guests.sandboxOthers>) { return guests.sandboxOthers.call(this, ...a); }
-  private stepGuests(...a: Parameters<typeof guests.stepGuests>) { return guests.stepGuests.call(this, ...a); }
+  stepGuests(...a: Parameters<typeof guests.stepGuests>) { return guests.stepGuests.call(this, ...a); }
 
   /* ⚔ FIGHTS ─────────────────────────────────────────────────────────────────────────────────────────────────────────
      J (2 Dec): "give me good fights". J (1 Dec): "I need a camera shake setting and a radius around each mob that shows
@@ -471,7 +424,7 @@ export class ModelStage {
   shakeMode: ShakeMode = (() => { try { const v = localStorage.getItem("polio.sandbox.shake.v1"); return (SHAKE_MODES as string[]).includes(v ?? "") ? (v as ShakeMode) : "full"; } catch { return "full"; } })();
   shakeAmp = 0;
   shakeT = 0;
-  private shakeOff = new THREE.Vector3();
+  shakeOff = new THREE.Vector3();
   fightLog: (FightEvent & { t: number; shake: number; dist: number })[] = [];
   fightClock = 0;
   slowBy = 1;
@@ -550,7 +503,7 @@ export class ModelStage {
   wave(...a: Parameters<typeof fights.wave>) { return fights.wave.call(this, ...a); }
   ringLayer(...a: Parameters<typeof fights.ringLayer>) { return fights.ringLayer.call(this, ...a); }
   static RING_LOOK: [keyof ReturnType<typeof ringsOf>, number][] = [["sees", 0x7fd4ff], ["hears", 0x5dffa8], ["heard", 0xffd479], ["wave", 0xff7a2a]];
-  private drawFightRings(...a: Parameters<typeof fights.drawFightRings>) { return fights.drawFightRings.call(this, ...a); }
+  drawFightRings(...a: Parameters<typeof fights.drawFightRings>) { return fights.drawFightRings.call(this, ...a); }
   matchup(...a: Parameters<typeof fights.matchup>) { return fights.matchup.call(this, ...a); }
   brawl(...a: Parameters<typeof fights.brawl>) { return fights.brawl.call(this, ...a); }
   /** Stops the matchup (they go back to their own minds when their fight ends). */
@@ -564,7 +517,7 @@ export class ModelStage {
   pose(...a: Parameters<typeof fights.pose>) { return fights.pose.call(this, ...a); }
   markHit(...a: Parameters<typeof fights.markHit>) { return fights.markHit.call(this, ...a); }
   hitView: { p: THREE.Vector3; t: THREE.Vector3 } | null = null;
-  private stepReplay(...a: Parameters<typeof fights.stepReplay>) { return fights.stepReplay.call(this, ...a); }
+  stepReplay(...a: Parameters<typeof fights.stepReplay>) { return fights.stepReplay.call(this, ...a); }
   contactNow(...a: Parameters<typeof fights.contactNow>) { return fights.contactNow.call(this, ...a); }
   fightState(...a: Parameters<typeof fights.fightState>) { return fights.fightState.call(this, ...a); }
   guest(...a: Parameters<typeof guests.guest>) { return guests.guest.call(this, ...a); }
@@ -582,14 +535,14 @@ export class ModelStage {
   pingMark: { group: THREE.Group; left: number } | null = null;
   ping(...a: Parameters<typeof guests.ping>) { return guests.ping.call(this, ...a); }
   pingState(): { at: number[]; left: number } | null { const p = this.pingMark; return p ? { at: p.group.position.toArray(), left: Math.round(p.left * 10) / 10 } : null; }
-  private stepPing(...a: Parameters<typeof guests.stepPing>) { return guests.stepPing.call(this, ...a); }
+  stepPing(...a: Parameters<typeof guests.stepPing>) { return guests.stepPing.call(this, ...a); }
   /**
    * 🦅 PLAYIN (J, 2 Dec 19:54: "dont force far away mobs to render, also the world should always be moving"): a creature
    * far from the camera is not drawn, but it goes on living (its mind, moves and fights still step).
    */
   static FAR_DRAW = 256;
   farHidden = new Set<Guest>();
-  private cullFar(...a: Parameters<typeof guests.cullFar>) { return guests.cullFar.call(this, ...a); }
+  cullFar(...a: Parameters<typeof guests.cullFar>) { return guests.cullFar.call(this, ...a); }
   farState(): { hidden: string[]; drawn: string[] } { return { hidden: [...this.farHidden].map((g) => g.id), drawn: this.guests.filter((g) => g.root.visible).map((g) => g.id) }; }
   whereIs(...a: Parameters<typeof guests.whereIs>) { return guests.whereIs.call(this, ...a); }
   lookAtMember(...a: Parameters<typeof guests.lookAtMember>) { return guests.lookAtMember.call(this, ...a); }
@@ -699,36 +652,14 @@ export class ModelStage {
    */
   warmKey = "";
   warming = 0;
-  private warmUp(...a: Parameters<typeof look.warmUp>) { return look.warmUp.call(this, ...a); }
+  warmUp(...a: Parameters<typeof look.warmUp>) { return look.warmUp.call(this, ...a); }
   /** Test hook: how many times the scene's programs were compiled ahead of the frame, and whether one is under way. */
   warmState(): { warmed: number; warming: boolean; drawn: number } { return { warmed: this.counts.warmed, warming: !!this.warming, drawn: this.counts.drawn }; }
 
-  /** Draws one frame: through the true light when floating. */
-  draw() {
-    this.prepare();
-    this.playDress();
-    this.counts.drawn++;
-    /* ⚔ FIGHTS: the camera shake, a jolt that dies away (up and down more than sideways, like a heavy footfall). */
-    /* 🌪 PLAYFEEL2: motion comfort (Feel Calm halves it, Off stops it). */
-    const shaking = this.shakeAmp > 0.001 && comfortAmount() > 0;
-    if (shaking) {
-      const a = comfortAmount() * this.shakeAmp * 0.12 * Math.max(0.5, Math.min(4, this.camera.position.distanceTo(this.controls.target) / 10)), t = this.shakeT * 38;
-      this.shakeOff.set(Math.sin(t * 1.3) * a * 0.6, Math.sin(t * 1.9 + 1) * a, Math.sin(t * 1.1 + 2) * a * 0.6);
-      this.camera.position.add(this.shakeOff);
-    }
-    this.shadeFrame();
-    this.chargeFrame();
-    /* 🌫 SANDREAL3: the first-person lab riding on this sandbox's Play poses its item, arm and camera, then draws its hand pass. */
-    const rider = this.flyer?.on ? this.labRider() : null;
-    if (rider) { rider.view3(this.camera); this.camera.updateMatrixWorld(); this.isDirty = true; }
-    if (this.light) this.light.render(this.scene, this.camera);
-    else this.renderer.render(this.scene, this.camera);
-    this.chargeOverlay();
-    rider?.overlay(this.renderer);
-    if (shaking) this.camera.position.sub(this.shakeOff);
-  }
+  stepTurn(...a: Parameters<typeof turn.stepTurn>) { return turn.stepTurn.call(this, ...a); }
+  draw(...a: Parameters<typeof turn.drawStage>) { return turn.drawStage.call(this, ...a); }
   /** 🌿 SHADELOOK: before each frame of a sandbox world: the sky, wind and motes; the grade on; a step down when slow. */
-  private shadeFrame(...a: Parameters<typeof look.shadeFrame>) { return look.shadeFrame.call(this, ...a); }
+  shadeFrame(...a: Parameters<typeof look.shadeFrame>) { return look.shadeFrame.call(this, ...a); }
   /** 🌿 SHADELOOK (the pane and tests): the look's switches, frame time and what is on screen. */
   gameLookState(): LookState | null { return this.shade?.state() ?? (this.world ? { on: LOOK.on, sky: LOOK.sky, skyShown: false, sway: LOOK.sway, glow: LOOK.glow, leafShadows: LOOK.leafShadows, quality: "full", ms: 0, fps: 0, haze: null, beamDark: LOOK.beamDark, fog: fogState() } : null); }
   /** 🌿 SHADELOOK (tests): the look's state, plus what the world's leaves, plants, blocks and sky are drawn with now. */
@@ -912,7 +843,7 @@ export class ModelStage {
   clearMark(...a: Parameters<typeof camera.clearMark>) { return camera.clearMark.call(this, ...a); }
   frame(...a: Parameters<typeof camera.frame>) { return camera.frame.call(this, ...a); }
 
-  private onWheel = (e: WheelEvent) => {
+  onWheel = (e: WheelEvent) => {
     if (!e.shiftKey) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -926,55 +857,20 @@ export class ModelStage {
    * the board under it never sees the press). It kept the first pointer for ever and ignored every later drag: one
    * turn, then stuck. The end is handed to it here, on the canvas, before anything can stop it.
    */
-  private onUp = (e: PointerEvent) => {
+  onUp = (e: PointerEvent) => {
     const c = this.controls as unknown as { _pointers?: number[]; _onPointerUp?: (e: PointerEvent) => void };
     if (c._pointers?.includes(e.pointerId)) c._onPointerUp?.(e);
   };
 
-  private onDouble = (e: MouseEvent) => {
+  onDouble = (e: MouseEvent) => {
     const hit = this.pick(e.clientX, e.clientY);
     if (hit) this.frame(hit.mesh);
   };
 
-  private resize(...a: Parameters<typeof camera.resize>) { return camera.resize.call(this, ...a); }
+  resize(...a: Parameters<typeof camera.resize>) { return camera.resize.call(this, ...a); }
   private lightUp(...a: Parameters<typeof look.lightUp>) { return look.lightUp.call(this, ...a); }
   snapshot(...a: Parameters<typeof camera.snapshot>) { return camera.snapshot.call(this, ...a); }
 
-  dispose() {
-    this.anvil?.forge.dispose(); this.rounds?.dispose(); this.person?.dispose(); smart.freeSmart(this);
-    this.flyer?.end();
-    this.playArm?.dispose();
-    for (const d of this.labels.values()) d.remove();
-    this.labels.clear();
-    this.disposed = true;
-    cancelAnimationFrame(this.raf);
-    this.unwatch();
-    /* The sun goes on with the renderer to the next view: out of this scene before the scene is freed. */
-    this.sun.light.removeFromParent(); this.sun.light.target.removeFromParent(); this.sun.disc.removeFromParent();
-    /* 🌊 SIMVIEW: shaders back on for the next view that borrows this sun. */
-    this.sun.light.castShadow = true; this.sun.disc.visible = true;
-    this.life?.layer.stopAllAction();
-    for (const g of this.guests) g.dispose();
-    this.guests = [];
-    this.gen?.dispose(); this.gen = null;
-    /* 🌿 SHADELOOK: the sun and the glow passes go on to the next view: their own colour and Standard grade back */
-    this.shade?.dispose(this.sun.light); this.shade = null;
-    if (this.light) this.light.game = false;
-    this.aimOverlay?.dispose();
-    this.mixer?.stopAllAction();
-    if (this.root) this.mixer?.uncacheRoot(this.root);
-    this.ro.disconnect();
-    this.renderer.domElement.removeEventListener("wheel", this.onWheel, { capture: true });
-    this.renderer.domElement.removeEventListener("dblclick", this.onDouble);
-    this.renderer.domElement.removeEventListener("pointerup", this.onUp);
-    this.renderer.domElement.removeEventListener("pointermove", this.onMove);
-    this.renderer.domElement.removeEventListener("pointerleave", this.onLeave);
-    this.controls.dispose();
-    this.restoreLooks();
-    freeScene(this.scene, this.kit.env);
-    this.scene.environment = null;
-    this.scene.clear();
-    giveKit(this.kit);
-  }
+  dispose(...a: Parameters<typeof turn.disposeStage>) { return turn.disposeStage.call(this, ...a); }
   restoreLooks(...a: Parameters<typeof look.restoreLooks>) { return look.restoreLooks.call(this, ...a); }
 }

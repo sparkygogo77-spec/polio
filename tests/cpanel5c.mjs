@@ -19,5 +19,6 @@ check("uptime: steps count as life too", lastSaidAt({ messages: [{ at: hour(4) }
 check("uptime: with nothing newer the newest message stands", timersOf({ messages: [{ at: hour(2) }] }, t).since === "2h");
 
 const box = fs.readFileSync(new URL("../src/features/agents/panel/FeedBox.tsx", import.meta.url), "utf8");
-check("Said lines have no 'Said' word and a swappable font", /l\.kind === "message" \? null : <b/.test(box) && /swapSaidFont/.test(box));
+/* 🧩 PANELCLICK (J, 11 Dec): a press on a Said line is the pane's own press again, so it no longer swaps the face; the right-click font menu does (--pane-font-own). */
+check("Said lines have no 'Said' word and their own font, changed from the pane's font menu", /l\.kind === "message" \? null : <b/.test(box) && /--pane-font-own, \$\{saidFont\(\)\}/.test(box) && !/swapSaidFont/.test(box));
 process.exit(bad ? 1 : 0);

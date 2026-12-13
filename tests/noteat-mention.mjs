@@ -42,13 +42,14 @@ check("only one research chip", (r2?.text.match(/\[research\]/g) ?? []).length =
 check("off takes it out", !/\[research\]/.test(tok.setResearch?.(r1?.text ?? "", 0, false)?.text ?? "[research]"));
 
 /* 5. Send spells the chips out: a note's words, a line's words, research's ask; an unknown one stays. */
+/* 📝 NOTES4 (J, 11 Dec): a note is sent as N3. */
 const refs = { "[note 3]": "the sky looks flat", "[line HUB]": "Building the cards" };
 const sent = tok.expandRefs?.("like [note 3] and [line HUB] [research] [note 9]", refs) ?? "";
-check("a note is sent with its words", sent.includes('[note 3: "the sky looks flat"]'), sent);
+check("a note is sent with its words", sent.includes('[note N3: "the sky looks flat"]'), sent);
 check("a line is sent with the chat's words", sent.includes('[status line of HUB: "Building the cards"]'), sent);
 check("research is sent as the ask for a research chat", sent.includes("research chat") && sent.includes("Kit: research-chat"), sent);
 check("a chip it does not know stays as typed", sent.includes("[note 9]"), sent);
-check("parked sends spell them out too (numberPics)", (tok.numberPics?.("a [note 3] [pic 4]", new Map([[4, 1]]), refs) ?? "") === 'a [note 3: "the sky looks flat"] [picture 1]', tok.numberPics?.("a [note 3] [pic 4]", new Map([[4, 1]]), refs));
+check("parked sends spell them out too (numberPics)", (tok.numberPics?.("a [note 3] [pic 4]", new Map([[4, 1]]), refs) ?? "") === 'a [note N3: "the sky looks flat"] [picture 1]', tok.numberPics?.("a [note 3] [pic 4]", new Map([[4, 1]]), refs));
 
 /* 6. The @ list: notes newest first by number, status lines by code word, narrowed by what is typed. */
 let opt = null;
@@ -71,7 +72,7 @@ check("Iterations goes to the box typed in last", /lastPromptBox\(\)/.test(iter)
 const mv = src("src/features/agents/panel/MessageVoid.tsx");
 check("Research key beside Iterations", /<IterPick tone=\{colour\.outer\}[^]{0,200}<ResearchKey /.test(mv));
 check("the box draws note, line and research chips", /isRefToken\(p\)[^]{0,80}<TokenChip /.test(mv));
-check("Send spells the chips out", /withIterations\(expandRefs\(typed\)/.test(mv));
+check("Send spells the chips out", /withIterations\(expandRefs\((?:runs \? `\$\{runs\} \$\{typed\}` : )?typed\)/.test(mv));
 
 console.log(fails ? `\n${fails} failed` : "\nall passed");
 process.exit(fails ? 1 : 0);

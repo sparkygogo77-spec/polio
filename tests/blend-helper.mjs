@@ -26,6 +26,8 @@ const Sv = await import("../helper/server/server.ts");
 const Pa = await import("../helper/server/pairing.ts");
 const P = await import("../helper/server/projects.ts");
 const B = "https://builder.test";
+/** Asks again while the Helper says it is still drawing (202), 15 s at most: on a busy PC a fixed 100 ms was sometimes too short. */
+const drawn = async (ask) => { for (let i = 0; ; i++) { const r = await ask(); if (r.status !== 202 || i >= 150) return r; await new Promise((done) => setTimeout(done, 100)); } };
 
 const home = mkdtempSync(join(tmpdir(), "cpfiles-"));
 const root = join(home, "Documents", "LanternLive");
@@ -99,8 +101,7 @@ try {
   const before = runs.length;
   const first = await get("/projects/preview?project=lanterns&path=constructs/wall.blend");
   ok(first.status === 202, "the first ask: Blender is drawing it (202)", String(first.status));
-  await new Promise((r) => setTimeout(r, 100));
-  const pic = await get("/projects/preview?project=lanterns&path=constructs/wall.blend");
+  const pic = await drawn(() => get("/projects/preview?project=lanterns&path=constructs/wall.blend"));
   ok(pic.status === 200 && pic.headers.get("content-type") === "image/png" && (await pic.text()) === "PNG-PREVIEW", "then the picture", String(pic.status));
   const pr = runs.slice(before);
   ok(pr.length === 1 && pr[0][0] === "-b" && /BLENDER_WORKBENCH/.test(pr[0][pr[0].indexOf("--python-expr") + 1]) && pr[0].some((a) => a.endsWith("wall.blend")), "drawn once, by Blender in the background, from the .blend itself", String(pr.length));
@@ -130,8 +131,7 @@ console.log("7. a picture Blender cannot draw says so, once");
   try {
     const u = `http://127.0.0.1:${h.port}/projects/preview?project=lanterns&path=root_scene.blend`;
     const a = await fetch(u, { headers: { origin: B } });
-    await new Promise((r) => setTimeout(r, 100));
-    const b = await fetch(u, { headers: { origin: B } });
+    const b = await drawn(() => fetch(u, { headers: { origin: B } }));
     const j = await b.json();
     await fetch(u, { headers: { origin: B } });
     ok(a.status === 202 && b.status === 404 && /cannot read file/.test(j.error) && tries === 1, "404 in words, never tried again", `${a.status} ${b.status} ${tries} ${j.error}`);

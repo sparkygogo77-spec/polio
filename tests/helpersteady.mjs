@@ -8,6 +8,8 @@
  *  5. Windows: a real update into a temp folder, with a stand-in tray that writes when it starts and stops: it runs through the
  *     download and the packages, and is away for seconds. The same package list installs nothing.
  *
+ * Runs alone: part 5 is a real update with npm (about 2.5 minutes on J's PC alone) and times how long the Helper is away.
+ *
  *   node tests/helpersteady.mjs          (no browser; part 5 starts and stops only its own stand-in)
  * Covers: helper/server/reads/, helper/server/server.ts, helper/server/inbox.ts, helper/install/install.ps1, src/features/agents/lanes.ts
  */
@@ -93,7 +95,9 @@ Note 'start'; [void]$q.WaitOne(300000); Note 'stop'; $m.ReleaseMutex()
   const common = ["-Name", name, "-Root", root, "-Pleo", join(tmp, "Pleo"), "-ClassesKey", `${key}\\Classes`, "-AppsKey", `${key}\\Apps`, "-TaskName", `PolioHelperSteady-${process.pid}`, "-StartupDir", join(tmp, "Startup"), "-StartMenuDir", join(tmp, "Menu"), "-DesktopDir", join(tmp, "Desktop"),
     "-OldRoot", join(tmp, "none"), "-OldState", join(tmp, "none"), "-Node", process.execPath, "-Git", git, "-UserHome", tmp, "-Claude", join(tmp, "claude.exe"), "-From", origin, "-NoTask"];
   const setup = join(ROOT, "helper", "install", "install.ps1");
-  const lines = () => (existsSync(life) ? readFileSync(life, "utf8").trim().split(/\r?\n/).map((l) => l.replace(/^﻿/, "").split(" ")) : []);
+  /* The tray writes this file as we read it: while Windows says it is busy, try again (2 s at most). */
+  const readLife = () => { for (let i = 0; ; i++) { try { return readFileSync(life, "utf8"); } catch (e) { if (e.code !== "EBUSY" || i >= 100) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); } } };
+  const lines = () => (existsSync(life) ? readLife().trim().split(/\r?\n/).map((l) => l.replace(/^﻿/, "").split(" ")) : []);
   const has = async (w, n) => { for (let i = 0; i < 240; i++) { const l = lines().find((x) => x[0] === w && x[1] === String(n)); if (l) return Number(l[2]); await wait(250); } return 0; };
   try {
     const a = run(setup, [...common, "-Commit", v1]);

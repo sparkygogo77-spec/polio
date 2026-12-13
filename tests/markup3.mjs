@@ -28,7 +28,7 @@ await ok("1. ink over a console on a model stays on the console: only points whe
 
 await ok("1. a console takes ink: only its keys and boxes are holes in Mark up's layer", () => {
   assert.match(layer, /PASS_KEYS = "button/);
-  assert.match(layer, /function passHoles[^]{0,400}?querySelectorAll<HTMLElement>\(PASS_KEYS\)/);
+  assert.match(layer, /function passHoles(?:(?!\n\}\n)[^])*?querySelectorAll<HTMLElement>\(PASS_KEYS\)/);
 });
 
 await ok("1. a right-click that stays put opens the menu over the sandbox; the extra box and x/y/z are gone", () => {

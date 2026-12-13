@@ -37,7 +37,7 @@ check("1. the manager hands in its slide opener", /<RightSpace[^]{0,600}?onOpen=
 const lp = src("panel/LinePicture.tsx"), mv = src("panel/MessageVoid.tsx"), ct = src("panel/ChatText.tsx");
 check("2. one big view for any chat picture", /export function BigPicture/.test(lp) && lp.includes("data-void-picture-big") && /workspaceBox\(\)/.test(lp));
 check("2. a picture set in the typed words shows big on hover", /onMouseMove=\{\(e\) => pointAt\(e\.clientX, e\.clientY\)\}/.test(mv) && /onMouseLeave=\{\(\) => setInlineBig\(null\)\}/.test(mv) && /\[data-void-inline="pic"\]/.test(mv) && /<BigPicture src=\{inlineBig\.src\}/.test(mv));
-check("2. a picture on a sent line shows big on hover", /data-you-pic=""[^]{0,300}?onMouseEnter=\{\(\) => setBig\(true\)\}/.test(ct) && /<BigPicture /.test(ct));
+check("2. a picture on a sent line shows big on hover", /<img data-you-pic=\{[^]{0,700}?onMouseEnter=\{\(\) => setBig\(true\)\}/.test(ct) && /<BigPicture /.test(ct));
 
 const pass = results.filter(Boolean).length;
 console.log(`\n${pass}/${results.length} passed`);

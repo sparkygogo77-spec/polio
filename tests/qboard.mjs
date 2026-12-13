@@ -76,16 +76,17 @@ check("a round of models is not a scene", T.isScene(r3) === false);
 check("picture takes with no model stay one each", T.groupTakes([{ key: "a", label: "A" }, { key: "b", label: "B" }]).length === 2);
 const rf = src("src/features/agents/coordpanel/files/RoundFiles.tsx");
 check("Takes by round draws model entries with clip chips and a Scene mark", /groupTakes\(r\.takes\)/.test(rf) && /data-cpanel-round-clip=/.test(rf) && /data-cpanel-round-kind=/.test(rf));
-check("the feed keeps each take's clip", /clip: words\(o\?\.clip\)\.trim\(\)/.test(src("src/features/agents/lanes.ts")) && /o\.clip \? \{ clip: o\.clip \}/.test(src("src/features/agents/askRow.ts")));
+check("the feed keeps each take's clip", /clip: words\(o\?\.clip\)\.trim\(\)/.test(src("src/features/agents/lanes.ts")) && /o\.clip && o\.glb \? \{ clip: o\.clip \}/.test(src("src/features/agents/askRow.ts")));
 
 /* QBOARD 2 (C55, from J's answer to spiderhunt-3 "[pic 1]i should be able to delete my line here"). */
 const IT = await import("../src/features/agents/panel/inlineTokens.ts");
 check("an answer's [pic N] names its picture, not a bare token", IT.answerWithPictures("[pic 1]i should be able to delete my line here") === "[picture 1, in the note sent with this answer] i should be able to delete my line here", IT.answerWithPictures("[pic 1]i should be able to delete my line here"));
 const mv = src("src/features/agents/panel/MessageVoid.tsx");
-check("an answer with pictures sends them first, as a note", /kind === "answer" && pictureCount[^]{0,400}?sendParked\([^]{0,200}?, true\)[^]{0,200}?answerWithPictures\(words\)/.test(mv));
+check("an answer with pictures sends them first, as a note", /kind === "answer" && \(pictureCount \|\| chips\.length\)[^]{0,400}?sendParked\([^]{0,200}?, true\)[^]{0,200}?answerWithPictures\(words\)/.test(mv));
 const vb = src("src/features/verdict/VerdictButtons.tsx");
 check("a verdict line has a × that closes it", /data-verdict-close=\{open\}[^]{0,300}?setOpen\(null\); setWords\(""\)/.test(vb));
-check("a given verdict can be deleted", /data-verdict-clear=\{option\}[^]{0,400}?clearVerdict\(question, option\)/.test(vb));
+/* 🗳 ROUNDTIDY2 (10 Dec) took the take-back key out (roundtidy2-panes.mjs holds that); a given verdict is changed by the next press or rating. */
+check("a given verdict has no take-back key; the next press changes it", !/data-verdict-clear=/.test(vb) && /data-verdict-button=\{l\}/.test(vb) && /<RateTen /.test(vb));
 const { textZoom } = await import("../src/features/agents/inbox/qboardLook.ts");
 check("text zoom is 1 at the default size", textZoom(DEFAULT_LOOK) === 1, textZoom(DEFAULT_LOOK));
 check("text zoom grows with A+", textZoom({ ...DEFAULT_LOOK, size: 1.5 }) === 1.25, textZoom({ ...DEFAULT_LOOK, size: 1.5 }));

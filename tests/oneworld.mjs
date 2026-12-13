@@ -13,6 +13,7 @@
  *
  *   node tests/oneworld.mjs
  */
+import { withParts } from "./stagesplit-src.mjs";
 import { execSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -138,7 +139,7 @@ p.held = new Set();
 
 /* one mesher, one controller, the stage's World, Held */
 const gw = read("src/features/models/genWorld.ts"), plw = read("src/features/models/placeWorld.ts"), fly = read("src/features/models/fly.ts"), vb = read("src/features/models/ViewBar.tsx");
-const vw = read("src/features/models/viewer.ts"), places = read("src/features/models/stage/places.ts");
+const vw = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts"), places = read("src/features/models/stage/places.ts");
 check("10. genWorld.ts and placeWorld.ts draw a World and share one mesher (no CROSS of their own)",
   !/const CROSS =/.test(gw) && !/const CROSS =/.test(plw) && gw.includes("@/features/world/mesh") && plw.includes("@/features/world/mesh") && /this\.world = genWorld\(/.test(gw) && /this\.world = placeWorld\(/.test(plw));
 check("11. models/fly.ts walks the one Player (no double-Space or gravity of its own)", fly.includes("new Player()") && !fly.includes("lastSpace") && !/GRAVITY|JUMP_V/.test(fly));

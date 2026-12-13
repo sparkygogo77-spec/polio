@@ -65,9 +65,9 @@ check("21. A value set apart at the right (Save)", s1.rows[1].right && s1.rows[1
 check("22. A thin coloured line is a bar", s2.rows.some((x) => x.kind === "bar"), s2.rows.map((x) => x.kind).join());
 check("23. The editable list has a line per row, words empty for J", editRows(d).length === s1.rows.length + s2.rows.length && editRows(d).every((e) => e.words === ""));
 
-/* ---- it is in the pane J drew: the head row's right side */
+/* ---- 🧩 CPANELQ (J, 9 Dec) took the context bar off the pane's head: the head stays clear, the pane itself is kept. */
 const mgr = readFileSync(new URL("../src/features/agents/AgentsManager.tsx", import.meta.url), "utf8");
-check("24. The pane's head carries the context key", /<PaneContextKey[^>]*chat=\{chat\}/.test(mgr));
+check("24. The pane's head has no context bar; the key and its pane are still there to place", !/<PaneContextKey/.test(mgr) && /export function PaneContextKey\(/.test(readFileSync(new URL("../src/features/agents/panel/context/PaneContext.tsx", import.meta.url), "utf8")));
 const pane = readFileSync(new URL("../src/features/agents/panel/context/PaneContext.tsx", import.meta.url), "utf8");
 check("25. The pane has the four lists and the picture tool", ["data-pane-context-part", "data-pane-context-env", "data-pane-context-connector", "data-pane-context-output", "PictureToInterface"].every((k) => pane.includes(k)));
 

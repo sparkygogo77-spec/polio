@@ -4,7 +4,7 @@
  * full-size preview route both render this, and it is the shape Stage 5's
  * generated runtime takes.
  */
-import { linkOpens } from "../board/press";
+import { linkOpens } from "../board";
 import * as React from "react";
 import { holdersFirst } from "../paintOrder";
 import { Block } from "../blocks";
