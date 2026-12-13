@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "grazer",
+  "label": "animal",
+  "match": ["^cow$", "^pig$", "^sheep$", "^chicken$", "deer", "bison"],
+  "lives": "land",
+  "eats": "plants",
+  "might": 0.5,
+  "fearless": false,
+  "smell": [12, 4],
+  "ears": 1.4,
+  "nightEyes": 0.3,
+  "remembers": 25,
+  "minutesTo": {
+    "hungry": 5,
+    "thirsty": 3,
+    "tired": 9
+  },
+  "runsFor": 14,
+  "hungryAt": 0.5,
+  "bold": 0.1,
+  "hunts": "none",
+  "active": "day",
+  "nest": false,
+  "kills": [],
+  "fears": ["trex", "theropod", "wolf", "croc", "lizardman", "godzilla", "grizzly", "bigcat", "snake"],
+  "does": {
+    "herd": 1,
+    "lookout": 1,
+    "guardYoung": 1,
+    "hide": 0,
+    "shelter": 0.6,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0,
+    "ambushWater": 0,
+    "scavenge": 0,
+    "steal": 0,
+    "trail": 0,
+    "opportunist": 0,
+    "territory": 0
+  }
+}

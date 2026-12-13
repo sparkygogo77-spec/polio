@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "wasp",
+  "label": "wasp",
+  "match": ["wasp", "hornet"],
+  "lives": "air",
+  "eats": "both",
+  "might": 1.1,
+  "fearless": false,
+  "smell": [20, 4],
+  "ears": 0.4,
+  "nightEyes": 0.1,
+  "remembers": 20,
+  "minutesTo": {
+    "hungry": 2,
+    "thirsty": 8,
+    "tired": 9
+  },
+  "runsFor": 40,
+  "hungryAt": 0.6,
+  "bold": 0.75,
+  "hunts": "swarm",
+  "active": "day",
+  "nest": true,
+  "kills": ["villager", "spider"],
+  "fears": ["godzilla"],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 0.5,
+    "hide": 0,
+    "shelter": 1,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0,
+    "ambushWater": 0,
+    "scavenge": 0.8,
+    "steal": 0,
+    "trail": 0,
+    "opportunist": 0,
+    "territory": 1
+  }
+}

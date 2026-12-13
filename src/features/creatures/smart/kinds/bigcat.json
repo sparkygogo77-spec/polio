@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "bigcat",
+  "label": "big cat",
+  "match": ["tiger", "lion", "leopard", "jaguar", "smilodon"],
+  "lives": "land",
+  "eats": "meat",
+  "might": 1.5,
+  "fearless": false,
+  "smell": [16, 5],
+  "ears": 1.5,
+  "nightEyes": 1,
+  "remembers": 60,
+  "minutesTo": {
+    "hungry": 4,
+    "thirsty": 5,
+    "tired": 5
+  },
+  "runsFor": 12,
+  "hungryAt": 0.45,
+  "bold": 0.65,
+  "hunts": "chase",
+  "active": "dusk",
+  "nest": false,
+  "kills": ["grazer", "villager", "wolf"],
+  "fears": ["trex", "godzilla", "mammoth"],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 0,
+    "hide": 0.8,
+    "shelter": 0.5,
+    "highGround": 0.5,
+    "drive": 0.4,
+    "pushThrough": 0,
+    "ambushWater": 0.8,
+    "scavenge": 0,
+    "steal": 0.5,
+    "trail": 0,
+    "opportunist": 0.7,
+    "territory": 0
+  }
+}

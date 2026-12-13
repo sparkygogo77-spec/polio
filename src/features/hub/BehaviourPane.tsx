@@ -20,6 +20,7 @@ import type { Scene } from "@/features/creatures/scenes";
 import { Scenes, SizeSlider, Thoughts } from "@/features/creatures/ScenesPane";
 import { SceneHead } from "@/features/creatures/SceneHead";
 import { SheetLines } from "@/features/creatures/SheetPane";
+import { SmartPane } from "@/features/creatures/smart/SmartPane";
 import { PaneLayout, PanelIcons, useLayout, useOpenCount } from "./pane/PaneLayout";
 import { WideTool } from "./pane/WideTool";
 import { Advanced } from "./pane/Advanced";
@@ -563,6 +564,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
       return (
         <>
           <Thoughts who={id} needs={st.needs} action={st.action} thinks={stage()?.thoughtOf?.(id) || st.thinks} />
+          <SmartPane stage={stage} who={id} />
           {g ? <SheetLines name={g.name + " " + g.url} /> : null}
           <Scenes who={id} parts={st.parts} now={st.scene} why="" onScene={(sc, part) => sandbox.scene?.(id, sc, part)} />
         </>
@@ -570,7 +572,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
     }
     return (
       <>
-            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={stage()!.thoughtOf("main")} /><SheetLines name={stage()?.world?.look.name ?? ""} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
+            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={stage()!.thoughtOf("main")} /><SmartPane stage={stage} who="main" /><SheetLines name={stage()?.world?.look.name ?? ""} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
       </>
     );
   }

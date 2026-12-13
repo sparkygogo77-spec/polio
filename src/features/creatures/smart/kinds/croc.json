@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "croc",
+  "label": "crocodile",
+  "match": ["croc", "gator", "alligator", "deinosuchus"],
+  "lives": "shore",
+  "eats": "meat",
+  "might": 1.4,
+  "fearless": false,
+  "smell": [12, 4],
+  "ears": 1.1,
+  "nightEyes": 0.8,
+  "remembers": 60,
+  "minutesTo": {
+    "hungry": 5,
+    "thirsty": 60,
+    "tired": 6
+  },
+  "runsFor": 5,
+  "hungryAt": 0.3,
+  "bold": 0.7,
+  "hunts": "ambush",
+  "active": "any",
+  "nest": true,
+  "kills": ["grazer", "wolf", "villager", "lizardman", "zombie", "fish"],
+  "fears": ["trex", "megalodon", "godzilla"],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 0,
+    "hide": 0,
+    "shelter": 0,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0,
+    "ambushWater": 1,
+    "scavenge": 0.7,
+    "steal": 0.5,
+    "trail": 0,
+    "opportunist": 0.7,
+    "territory": 0.5
+  }
+}

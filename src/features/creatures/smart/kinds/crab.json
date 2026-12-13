@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "crab",
+  "label": "crab",
+  "match": ["crab", "lobster"],
+  "lives": "water",
+  "eats": "both",
+  "might": 0.9,
+  "fearless": false,
+  "smell": [18, 4],
+  "ears": 0,
+  "nightEyes": 0.9,
+  "remembers": 20,
+  "minutesTo": {
+    "hungry": 4,
+    "thirsty": 999,
+    "tired": 7
+  },
+  "runsFor": 8,
+  "hungryAt": 0.5,
+  "bold": 0.4,
+  "hunts": "ambush",
+  "active": "night",
+  "nest": false,
+  "kills": ["fish"],
+  "fears": ["megalodon", "kraken", "godzilla"],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 0,
+    "hide": 0.6,
+    "shelter": 0,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0,
+    "ambushWater": 0,
+    "scavenge": 1,
+    "steal": 0,
+    "trail": 0.6,
+    "opportunist": 0,
+    "territory": 0
+  }
+}
