@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-13T06:40:00Z",
+  "added": [
+    {
+      "words": "Every chip has one look now: its symbol in an arrow, its word on a line. Right click a chip to change how it looks, or to take it out",
+      "where": "[data-chip-kind]",
+      "open": [],
+      "in": "C-Panel"
+    }
+  ],
+  "removed": []
+}

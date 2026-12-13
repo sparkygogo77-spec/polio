@@ -77,7 +77,8 @@ import { dropSentNote, dropNotePicture, editSentNote, withoutPic, loadSentNotes,
 import { backupNotes, readBackup, loadNotePics, useNotePics, dropNotePic, picKey } from "./noteKeep";
 import { PicChip } from "./PicChip";
 import { cutAtChips, kindsOf } from "./noteChips";
-import { GeminiGlyph, CreateGlyph, ResearchGlyph } from "../panel/mention/TokenChip";
+import { Chip } from "../panel/chips/Chip";
+import { ChipGlyph, CreateGlyph, GeminiGlyph, ResearchGlyph } from "../panel/chips/glyphs";
 import { ModelIcon, type ModelKind } from "../icons";
 import { loadNoteBox, setNoteBox, useNoteBox, groundOf, edgeOn, BOX_LIMITS } from "./noteBox";
 
@@ -129,7 +130,9 @@ function useFrames(on: boolean): number {
  * 📝 NOTELINE: whether the notes stand: when they opened (performance.now(), 0 = shut), and whether they are sliding away.
  * The pointer alone decides, never the typing; an edit under way or the notes' own right-click wheel holds them.
  */
-const THEIRS = "[data-terminal-row],[data-note-stack],[data-part-look-panel='notes']";
+/* 🏷 CHIPSNEXT: the looks of a chip in a note hold them too. */
+const HOLDS = "[data-part-look-panel='notes'],[data-chip-menu]";
+const THEIRS = `[data-terminal-row],[data-note-stack],${HOLDS}`;
 function useNotesOpen(anchor: React.RefObject<HTMLSpanElement | null>, list: React.RefObject<HTMLOListElement | null>): { at: number; leaving: boolean } {
   const [is, setIs] = React.useState({ at: 0, leaving: false });
   const now = React.useRef(is);
@@ -148,7 +151,7 @@ function useNotesOpen(anchor: React.RefObject<HTMLSpanElement | null>, list: Rea
       const box = row?.querySelector("[data-void-type-box]");
       if (!row || !box) return;
       const open = now.current.at > 0 && !now.current.leaving;
-      const held = open && (!!list.current?.contains(document.activeElement) || !!document.querySelector("[data-part-look-panel='notes']"));
+      const held = open && (!!list.current?.contains(document.activeElement) || !!document.querySelector(HOLDS));
       if (held || wantsNotes({ x: e.clientX, y: e.clientY }, box.getBoundingClientRect(), row.getBoundingClientRect(), list.current?.getBoundingClientRect() ?? null, open)) {
         stay();
         if (open) return;
@@ -211,9 +214,9 @@ export function LineWords({ text, tone, picOf, onPic }: { text: string; tone: st
       {partsOf(text).map((p, k) => {
         if (p.kind === "text") return <React.Fragment key={k}>{p.text}</React.Fragment>;
         /* 📝 NOTELINE: `data-raw` is the chip's own words, read back when the note is edited in place. */
-        const chip = isRefToken(p) ? <TokenChip part={p} tone={tone} />
+        const chip = isRefToken(p) ? <TokenChip part={p} loose />
           : p.kind === "pic" ? <PicChip n={p.tag} src={picOf?.(p.tag)} onRemove={onPic ? () => onPic(p.tag) : undefined} />
-          : <span data-stack-chip={p.kind} style={{ padding: "0 4px", borderRadius: 4, fontSize: 10.5, fontWeight: 800, color: "#04121c", background: tone }}>{`×${p.n}`}</span>;
+          : <Chip kind="iter" attrs={{ "data-stack-chip": p.kind }}>{`×${p.n}`}</Chip>;
         return <span key={k} data-raw={p.raw} contentEditable={false} suppressContentEditableWarning>{chip}</span>;
       })}
     </>
@@ -231,9 +234,9 @@ function KindIcons({ text, ink }: { text: string; ink: string }) {
         return (
           <span key={k} data-stack-kind={kind} title={t} style={{ display: "inline-flex", alignItems: "center", font: "900 11px/1 ui-monospace, Menlo, monospace" }}>
             {kind === "model" ? <ModelIcon kind={a!.toLowerCase() as ModelKind} effort={b} size={12} />
-              : kind === "files" ? "📁" : kind === "at" ? "@" : kind === "research" ? <ResearchGlyph w={12} h={11} />
+              : kind === "files" ? <ChipGlyph kind="file" /> : kind === "at" ? "@" : kind === "research" ? <ResearchGlyph w={12} h={11} />
               : kind === "gemini" ? (a === "create" ? <CreateGlyph w={11} h={11} /> : <GeminiGlyph w={11} h={11} />)
-              : kind === "iterations" ? "⟳" : kind === "pic" ? null : kind === "nano" ? "🍌" : kind === "ui" ? "⌖" : "•"}
+              : kind === "iterations" ? <ChipGlyph kind="iter" /> : kind === "pic" ? null : kind === "nano" ? <ChipGlyph kind="nano" /> : kind === "ui" ? <ChipGlyph kind="ui" /> : "•"}
           </span>
         );
       })}

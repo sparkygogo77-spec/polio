@@ -1,0 +1,99 @@
+/* 🏷 CHIPSNEXT: every chip of the Builder, in nine looks (names and reasons: look.ts). Sizes are in em, so a chip follows the
+   words it sits in. `--c` is the chip's colour. <span class="pchip"><i>symbol</i><b>word</b></span> */
+.pchip {
+  --c: #7cc7ff; --dark: #07090f; --tip: .55em;
+  position: relative; display: inline-flex; align-items: center; box-sizing: border-box; height: 1.6em; max-width: 100%; overflow: hidden;
+  vertical-align: middle; white-space: nowrap; font-weight: 800; line-height: 1; text-shadow: none; letter-spacing: 0; text-align: left;
+  color: color-mix(in srgb, var(--c) 45%, #fff);
+}
+.pchip > i { flex: none; display: inline-flex; align-items: center; justify-content: center; height: 100%; font-style: normal; color: var(--c); }
+.pchip > i svg, .pchip > i img { display: block; height: 1.05em; width: auto; }
+.pchip > b { flex: 1 1 auto; display: flex; align-items: center; gap: .3em; min-width: 0; height: 100%; box-sizing: border-box; font-weight: inherit; }
+.pchip > b > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: .12em 0; }
+.pchip > b > img { flex: none; min-width: 0; max-width: 55%; height: calc(100% - .3em); object-fit: cover; object-position: left top; border-radius: .15em; }
+/* A chip drawn over its own letters in a prompt box, as wide as they are. */
+.pchip[data-chip-over] { position: absolute; inset: 0 1px; display: flex; height: auto; max-width: none; font-size: 11px; }
+/* A picture chip in the prompt: the picture is the background of what is left between symbol and number. */
+.pchip[data-chip-art] { padding: 1px .65em 2px 1.6em; background-origin: content-box; background-clip: content-box; background-repeat: no-repeat; background-position: left center; background-size: contain; }
+.pchip[data-chip-art] > i { position: absolute; left: 0; top: 0; }
+.pchip[data-chip-art][data-look] > i { padding: 0 .48em 0 .1em; }
+.pchip[data-chip-art]:not([data-look="a"], [data-look="i"])[data-look] > i { padding: 0 .12em; }
+.pchip[data-chip-art] > b { position: absolute; right: .1em; top: 0; padding: 0; }
+.pchip[data-chip-art]::after { content: none; }
+
+.pchip[data-chip-art] > i svg { height: .9em; }
+.pchip[data-chip-art] > b { font-size: .92em; }
+
+/* A: the symbol is the arrow, the word stands on the line. */
+.pchip[data-look="a"] { box-shadow: inset 0 -.16em 0 var(--c); }
+.pchip[data-look="a"] > i, .pchip[data-look="i"] > i { background: var(--c); color: var(--dark); padding: 0 .75em 0 .32em; clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%); }
+.pchip[data-look="a"] > b { padding: 0 .3em .1em .22em; }
+
+/* B: the symbol is a solid block on the line. */
+.pchip[data-look="b"] { box-shadow: inset 0 -.16em 0 var(--c); color: #fff; }
+.pchip[data-look="b"] > i { background: var(--c); color: var(--dark); padding: 0 .3em; border-radius: .22em .22em 0 0; }
+.pchip[data-look="b"] > b { padding: 0 .3em .1em .38em; }
+
+/* C: the line ends in an arrowhead. */
+.pchip[data-look="c"] { color: var(--c); background-image: linear-gradient(var(--c), var(--c)); background-size: calc(100% - .4em) .16em; background-position: left calc(100% - .2em); background-repeat: no-repeat; }
+.pchip[data-look="c"]::after { content: ""; position: absolute; right: 0; bottom: 0; width: .55em; height: .56em; background: var(--c); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.pchip[data-look="c"] > i { padding: 0 .28em .25em .1em; }
+.pchip[data-look="c"] > b { padding: 0 .6em .25em 0; }
+
+/* D: the line grown to half the word. */
+.pchip[data-look="d"] { color: #fff; background-image: linear-gradient(color-mix(in srgb, var(--c) 62%, #05070d), color-mix(in srgb, var(--c) 62%, #05070d)); background-size: 100% 46%; background-position: left bottom; background-repeat: no-repeat; }
+.pchip[data-look="d"] > i { padding: 0 .28em 0 .22em; color: color-mix(in srgb, var(--c) 80%, #fff); }
+.pchip[data-look="d"] > b { padding-right: .35em; }
+
+/* E, F, H and G's orders: the whole chip is the arrow. */
+.pchip[data-look="e"], .pchip[data-look="f"], .pchip[data-look="h"], .pchip[data-look="g2"] { background-color: var(--c); color: var(--dark); clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%); }
+.pchip[data-look="f"] > i, .pchip[data-look="h"] > i, .pchip[data-look="g2"] > i { color: var(--dark); padding: 0 .3em 0 .4em; }
+.pchip[data-look="e"] > b, .pchip[data-look="f"] > b, .pchip[data-look="h"] > b, .pchip[data-look="g2"] > b { padding-right: .8em; }
+.pchip[data-look="e"] { background-color: color-mix(in srgb, var(--c) 30%, #05070d); color: #fff; }
+.pchip[data-look="e"] > i { background: var(--c); color: var(--dark); padding: 0 .3em; }
+.pchip[data-look="e"] > b { padding-left: .4em; }
+.pchip[data-look="f"] { clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%, var(--tip) 50%); }
+.pchip[data-look="f"] > i { padding-left: .85em; }
+.pchip[data-look="h"] > b > span { box-shadow: inset 0 -.13em 0 var(--dark); padding-bottom: .22em; }
+
+/* G: what J points at is underlined. */
+.pchip[data-look="g1"] { color: var(--c); box-shadow: inset 0 -.16em 0 var(--c); }
+.pchip[data-look="g1"] > i { padding: 0 .28em .1em .1em; }
+.pchip[data-look="g1"] > b { padding: 0 .2em .1em 0; }
+
+/* I: the word on its line, the symbol the arrow at the end. */
+.pchip[data-look="i"] { flex-direction: row-reverse; }
+.pchip[data-look="i"] > b { padding: 0 .35em .1em .2em; box-shadow: inset 0 -.16em 0 var(--c); }
+
+/* The background belongs to the picture on a picture chip, so a line drawn with one becomes a plain line. */
+.pchip[data-chip-art][data-look="c"], .pchip[data-chip-art][data-look="d"] { background-size: contain; background-position: left center; box-shadow: inset 0 -.16em 0 var(--c); }
+.pchip[data-chip-art][data-look="e"], .pchip[data-chip-art][data-look="f"], .pchip[data-chip-art][data-look="h"] { background-clip: border-box; padding-right: 1.4em; }
+.pchip[data-chip-art][data-look="e"] > b, .pchip[data-chip-art][data-look="f"] > b, .pchip[data-chip-art][data-look="h"] > b { padding-right: .6em; }
+.pchip[data-chip-art][data-look="i"] { padding: 1px 1.85em 2px .85em; box-shadow: inset 0 -.16em 0 var(--c); }
+.pchip[data-chip-art][data-look="i"] > i { left: auto; right: 0; }
+.pchip[data-chip-art][data-look="i"] > b { right: auto; left: 0; box-shadow: none; }
+/* A picture itself in a sent message: the chip is as tall as the picture. */
+.pchip[data-chip-tall] { height: auto; overflow: visible; align-items: stretch; margin: 2px 3px; }
+.pchip[data-chip-tall] > i { height: auto; }
+.pchip[data-chip-tall] > b { height: auto; padding-top: 2px; padding-bottom: 3px; }
+.pchip[data-chip-tall] > b > img { max-width: none; border: 0 !important; height: auto; margin: 0 !important; }
+
+/* The menu of looks a right press opens. */
+.pchip-menu { position: fixed; z-index: 2147483000; box-sizing: border-box; width: 316px; padding: 8px; border-radius: 10px; background: #0a0813; border: 1px solid #ffffff3a; box-shadow: 0 12px 34px #000a; color: #f6f1ff; font: 700 12px/1.2 'Segoe UI Variable Text', 'Segoe UI', sans-serif; user-select: none; }
+.pchip-menu button { font: inherit; color: inherit; cursor: pointer; }
+.pchip-menu-looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.pchip-menu-looks button { display: flex; align-items: center; justify-content: center; height: 34px; min-width: 0; padding: 0 4px; border-radius: 7px; border: 1px solid transparent; background: #000; font-size: 13px; }
+.pchip-menu-looks button:hover { background: #1b1730; }
+.pchip-menu-looks button[aria-pressed="true"] { border-color: #fff; }
+.pchip-menu-row { display: flex; align-items: center; gap: 4px; margin-bottom: 7px; }
+.pchip-menu-row button { height: 24px; padding: 0 9px; border-radius: 6px; border: 0; background: #1b1730; }
+.pchip-menu-row button[aria-pressed="true"] { background: #f6f1ff; color: #07090f; }
+.pchip-menu-ink { position: relative; margin-left: auto; width: 24px; height: 24px; border-radius: 6px; cursor: pointer; overflow: hidden; }
+.pchip-menu-ink input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.pchip-menu-out { display: block; width: 100%; height: 28px; margin-top: 7px; border: 0; border-radius: 7px; background: #ff4d5e2e; }
+.pchip-menu-out:hover { background: #ff4d5e; color: #07090f !important; }
+
+/* In the prompt line a chip has only its letters' width: a narrow face and a tighter arrow, so the word is whole. */
+.pchip[data-chip-over] { font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-size: 10.5px; }
+.pchip[data-chip-over][data-look="a"]:not([data-chip-art]) > i { padding: 0 .52em 0 .12em; }
+.pchip[data-chip-over][data-look="a"]:not([data-chip-art]) > b { padding: 0 0 .1em .14em; }

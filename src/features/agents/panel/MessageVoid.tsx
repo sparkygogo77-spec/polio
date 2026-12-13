@@ -72,6 +72,7 @@ import { NANO_TOKEN, answerWithPictures, expandRefs, filesToken, healTokens, ins
 import { ResearchKey } from "./mention/ResearchKey";
 import { GeminiKey } from "./mention/GeminiKey";
 import { TokenChip, isRefToken } from "./mention/TokenChip";
+import { Chip } from "./chips/Chip";
 import "./mention/refs";
 import { questionContext, useShownOption } from "../shownOption";
 
@@ -816,8 +817,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           <div ref={tint} aria-hidden data-void-line-colours={lineColoured.length}
             style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "0 4px" : "5px 8px", paddingRight: (bare ? 4 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: bare ? LINE_TYPE : `12.5px/1.35 ${mono}`, ...lineFace, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff", textShadow: bare && edgeOn(lineGround) ? "0 0 3px #000, 0 0 6px #000, 0 1px 1px #000" : undefined }}>
             {lineColoured.map((l, i) => bare
-              ? <div key={i} data-void-row={i} data-void-typed-line={l.n || undefined} data-void-row-off={i !== caretLine && lineColoured.length > 1 ? "" : undefined} style={{ color: lineLook.color ?? l.colour, visibility: i !== caretLine && lineColoured.length > 1 ? "hidden" : undefined }}><InlineParts line={l.text} pics={drop} tone={colour.outer} />{"\u200b"}</div>
-              : <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} tone={colour.outer} />{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{bare ? null : "\u200b"}
+              ? <div key={i} data-void-row={i} data-void-typed-line={l.n || undefined} data-void-row-off={i !== caretLine && lineColoured.length > 1 ? "" : undefined} style={{ color: lineLook.color ?? l.colour, visibility: i !== caretLine && lineColoured.length > 1 ? "hidden" : undefined }}><InlineParts line={l.text} pics={drop} />{"\u200b"}</div>
+              : <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} />{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{bare ? null : "\u200b"}
           </div>
           <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={toChat ? `Say something to ${chatCode}` : question ? `Answer, or say something to ${who}` : `Say something to ${who}`} data-void-to={toChat ? toChat.chat.id : undefined}
             placeholder={toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
@@ -1000,37 +1001,22 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   );
 }
 
-/** ✏ MARKPROMPT: the Iterations key's own glyph, for the key and for its chip in the words. */
-function IterGlyph({ w = 20, h = 14 }: { w?: number; h?: number }) {
-  return (
-    <svg aria-hidden data-iter-glyph="" width={w} height={h} viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
-      <circle cx="4.5" cy="9" r="3.6" />
-      <path d="M10 1.6 L13.6 12.4 L6.4 12.4 Z" />
-      <path d="M13.2 5.6 h4.6 v6.8 h-4.6 z M13.2 5.6 l1.4 -1.4 h4.6 l-1.4 1.4 M19.2 4.2 v6.8 l-1.4 1.4" />
-    </svg>
-  );
-}
-
 /**
  * ✏ MARKPROMPT: one typed line as the box draws it under the see-through words. A `[pic N]` keeps its letters (so the
  * caret lines up) but they are hidden under the picture; an `[iterations N]` is the Iterations key's glyph and count.
  */
-function InlineParts({ line, pics, tone }: { line: string; pics: readonly LinePic[]; tone: string }) {
+function InlineParts({ line, pics }: { line: string; pics: readonly LinePic[] }) {
   return (
     <>
       {partsOf(line).map((p, k) => {
         if (p.kind === "text") return <React.Fragment key={k}>{p.text}</React.Fragment>;
-        if (isRefToken(p)) return <TokenChip key={k} part={p} tone={tone} />;
+        if (isRefToken(p)) return <TokenChip key={k} part={p} />;
         const pic = p.kind === "pic" ? pics.find((x) => x.tag === p.tag) : undefined;
         return (
-          <span key={k} data-void-inline={p.kind} data-void-inline-tag={p.kind === "pic" ? p.tag : p.n} style={{ position: "relative", color: "transparent" }}>
+          <span key={k} data-void-inline={p.kind} data-void-inline-tag={p.kind === "pic" ? p.tag : p.n} data-chip-raw={p.raw} style={{ position: "relative", color: "transparent" }}>
             {p.raw}
-            <span style={{ position: "absolute", inset: "0 1px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, borderRadius: 4, overflow: "hidden", fontSize: 10.5, fontWeight: 800, color: "#04121c",
-              ...(p.kind === "pic"
-                ? { background: pic ? /* ⭐ RATEPLUS (J, 12 Dec: "importing an image looks like this, fix it"): the whole picture, not a thin strip cut out of its middle */ `#111 url("${picSrc(pic)}") center / contain no-repeat` : "#333", boxShadow: `0 0 0 1px ${tone}` }
-                : { background: tone }) }}>
-              {p.kind === "iterations" ? <><IterGlyph w={16} h={11} />{p.n}</> : null}
-            </span>
+            {/* ⭐ RATEPLUS (J, 12 Dec: "importing an image looks like this, fix it"): the whole picture, not a thin strip cut out of its middle. */}
+            {p.kind === "pic" ? <Chip kind="pic" over art={pic ? picSrc(pic) : undefined}>{String(p.tag)}</Chip> : <Chip kind="iter" over>{`×${p.n}`}</Chip>}
           </span>
         );
       })}
