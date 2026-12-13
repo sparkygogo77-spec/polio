@@ -21,7 +21,7 @@ const { check, done } = checker();
 const all = JSON.parse(fs.readFileSync(process.env.LANES ?? path.join(HANDOVERS, "lanes.json"), "utf8"));
 const want = ["gundepth-1", "blockset-an94-1", "blockset-glove-1", "ringmodels-2", "lanternpolish-classic-lantern-1"];
 const FEED = { updated: new Date().toISOString(), lanes: [], decisions: [], coordinators: [], merges: [], checks: [], iterations: want.map((id) => { const r = { ...all.iterations.find((x) => x.id === id), chosen: "" }; delete r.answer; r.options = r.options.slice(0, 3); return r; }) };
-const browser = await chromium.launch();
+const browser = await chromium.launch({ timeout: 0 });
 const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 } }), posts = [];
 await ctx.route("http://127.0.0.1:47821/**", (r) => {
   const u = new URL(r.request().url()), m = r.request().method(), headers = { "access-control-allow-origin": new URL(BASE).origin, vary: "Origin", "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET, POST" }, json = (b) => r.fulfill({ status: 200, contentType: "application/json", headers, body: JSON.stringify(b) });

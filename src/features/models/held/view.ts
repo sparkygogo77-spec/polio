@@ -66,7 +66,7 @@ export class HeldStage {
   /** Going through every move by itself. */
   touring = true;
   paused = false;
-  side: Side = "behind";
+  side: Side = "front";
   panes: Pane[] = [];
   /** How each view was turned: round him, and the thing alone. */
   private orbit = { yaw: 0, tilt: 0, far: 1 };
@@ -196,7 +196,7 @@ export class HeldStage {
     /* the shot's flash on you and the grass; a charging lantern's light */
     const firing = kind === "gun" && /fire|burst/i.test(now.clip ?? "") && this.t < 0.09, muzzle = this.man.root.position;
     this.flash.intensity = firing ? 14 : 0; this.flash.position.set(muzzle.x, 1.4, muzzle.z + 0.9);
-    this.glow.intensity = ease(this.glow.intensity, lit ? 10 : kind === "ring" && /fire|beam|charge|power_on/i.test(now.clip ?? "") ? 6 : 0, 6);
+    this.glow.intensity = ease(this.glow.intensity, lit ? 10 : kind === "ring" && /fire|beam|charge|power_on/i.test(now.clip ?? "") ? 2.5 : 0, 6);
     this.glow.color.set(kind === "ring" ? 0x58ff86 : /blue/i.test(this.model.url) ? 0x6fb7ff : /red/i.test(this.model.url) ? 0xff6a55 : 0x9dffb0); this.glow.position.set(kind === "ring" ? -0.25 : 0.25, 1.35, 0.65);
     if (!this.look.own) this.look.yaw += dt * 0.35;
   }
@@ -221,7 +221,7 @@ export class HeldStage {
         /* a narrow view shows less to the sides than a screen does: the hands keep their place by widening */
         this.hand.render(r, a, a < 1.25 ? (2 * Math.atan(Math.tan((35 * Math.PI) / 180) * Math.min(1.5, 1.25 / a)) * 180) / Math.PI : 70, () => { this.dirty = true; this.wake(); });
       } else {
-        const yaw = (this.side === "behind" ? Math.PI + 0.62 : -0.62) + this.orbit.yaw, tilt = (this.side === "behind" ? 0.24 : 0.1) + this.orbit.tilt, far = (a < 0.75 ? 2.75 / Math.max(0.5, a / 0.75) : 2.75) * this.orbit.far, at = new THREE.Vector3(0, 1.12, 0.18);
+        const yaw = (this.side === "behind" ? Math.PI + 1.05 : -0.62) + this.orbit.yaw, tilt = (this.side === "behind" ? 0.24 : 0.1) + this.orbit.tilt, far = (a < 0.75 ? 3.1 / Math.max(0.5, a / 0.75) : 3.1) * this.orbit.far, at = new THREE.Vector3(0, 1.04, 0.18);
         this.cam.position.set(at.x + Math.sin(yaw) * Math.cos(tilt) * far, Math.max(0.1, at.y + Math.sin(tilt) * far), at.z + Math.cos(yaw) * Math.cos(tilt) * far); this.cam.lookAt(at); this.cam.aspect = a; this.cam.updateProjectionMatrix();
         r.render(this.yard, this.cam);
       }

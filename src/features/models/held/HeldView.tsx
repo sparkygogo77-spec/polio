@@ -57,7 +57,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
         {list.map((p) => (
           <div key={p.id} data-held-pane={p.id} style={{ position: "absolute", left: p.x, top: p.y, width: p.w, height: p.h, pointerEvents: "none", borderRadius: 7, boxShadow: `inset 0 0 0 1px ${EDGE}` }}>
             <span style={{ position: "absolute", left: 7, top: 6, padding: "2px 7px", borderRadius: 6, background: "rgba(10,8,26,.72)", font: FONT }}>{NAMES[p.id]}</span>
-            {p.id === "third" ? <button type="button" data-held-side={s?.side ?? "behind"} title={s?.side === "front" ? "See him from behind" : "See him from the front"} onClick={() => s?.setSide(s.side === "front" ? "behind" : "front")} className="tactile" style={{ ...key, position: "absolute", right: 6, top: 5, height: 22, padding: "0 7px", pointerEvents: "auto", background: "rgba(10,8,26,.72)" }}>{s?.side === "front" ? "Front" : "Behind"}</button> : null}
+            {p.id === "third" ? <button type="button" data-held-side={s?.side ?? "front"} title={s?.side === "front" ? "See him from behind" : "See him from the front"} onClick={() => s?.setSide(s.side === "front" ? "behind" : "front")} className="tactile" style={{ ...key, position: "absolute", right: 6, top: 5, height: 22, padding: "0 7px", pointerEvents: "auto", background: "rgba(10,8,26,.72)" }}>{s?.side === "front" ? "Front" : "Behind"}</button> : null}
           </div>
         ))}
         {bad || busy ? <span role="status" data-held-said="" style={{ position: "absolute", left: 10, bottom: 8, padding: "3px 9px", borderRadius: 7, background: "rgba(10,8,26,.85)", color: bad ? "#ffc9c9" : DIM }}>{bad || "Opening…"}</span> : null}

@@ -18,11 +18,14 @@ const STILL: Kick = { pitch: 0, back: 0, up: 0, roll: 0 };
 const HIP = { short: v3([0.273, -0.371, -0.815]), long: v3([0.25, -0.33, -0.56]) }, ADS = { short: v3([0, -0.0312, -0.8]), long: v3([0, -0.026, -0.4]) };
 const FROM = { right: v3([0.56, -0.86, -0.02]), left: v3([-0.5, -0.86, -0.06]) }, UP = new THREE.Vector3(0, 1, 0), AWAY = v3([-0.62, -1.05, -0.5]);
 
-/** A gun in the view: at the hip, coming up to the eye as `e` goes 0 to 1. `eye`: another point to look through (a dot). */
-export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight) {
-  const hip = f.long ? HIP.long : HIP.short, ads = f.long ? ADS.long : ADS.short, k = f.long ? 0.6 : 1;
+/** In a reload it comes up before you, nearer the middle, tipped so the magazine shows. */
+const LOAD = { short: v3([0.13, -0.17, -0.78]), long: v3([0.16, -0.2, -0.62]) };
+/** A gun in the view: at the hip, coming up to the eye as `e` goes 0 to 1. `eye`: another point to look through (a dot).
+ *  `load`: how far into a reload's hold it is. */
+export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight, load = 0) {
+  const hip = (f.long ? HIP.long : HIP.short).clone().lerp(f.long ? LOAD.long : LOAD.short, load), ads = f.long ? ADS.long : ADS.short, k = f.long ? 0.6 : 1;
   holder.scale.setScalar(f.scale);
-  holder.rotation.set(0, Math.PI / 2 + D(5.5 * (1 - e)), 0, "YXZ");
+  holder.rotation.set(0, Math.PI / 2 + D(5.5 * (1 - e) + 22 * load), 0, "YXZ"); holder.rotateZ(D(14 * load));
   holder.rotateZ(D((kick.pitch * 0.25 + kick.up * 4) * k)); holder.rotateX(D(kick.roll * 0.05));
   const at = (p: V3 | THREE.Vector3) => (Array.isArray(p) ? v3(p) : p.clone()).multiplyScalar(f.scale).applyQuaternion(holder.quaternion);
   const a = hip.clone().sub(at(f.grip)), b = ads.clone().sub(at(eye));
@@ -54,6 +57,7 @@ export class FpHands {
   item: HeldCopy | null = null;
   private on: THREE.Object3D | null = null;
   private at = { left: AWAY.clone() };
+  private load = 0;
   constructor() { this.group.name = "first person hands"; this.group.add(this.right.group, this.left.group, this.holder); }
   /** Takes a copy in hand (its own: it is let go of with the next one). */
   hold(c: HeldCopy | null) {
@@ -72,7 +76,7 @@ export class FpHands {
     this.left.group.visible = true;
     const idle = () => this.right.reach(v3([0.5, -0.5 + 0.1 * s, -0.82 - 0.2 * s]), FROM.right, UP);
     if (!c) { idle(); this.left.group.visible = false; return; }
-    if (c.kind === "gun" && c.m.gun) { placeGun(this.holder, c.m.gun, e, i.kick); gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, this.at, i.dt > 0 ? k : 1); return; }
+    if (c.kind === "gun" && c.m.gun) { this.load += ((/reload/i.test(c.shot.now) ? 1 : 0) - this.load) * (1 - Math.exp(-i.dt * 8)); placeGun(this.holder, c.m.gun, e, i.kick, c.m.gun.sight, this.load); gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, this.at, i.dt > 0 ? k : 1); return; }
     this.holder.quaternion.identity(); this.holder.scale.setScalar(1);
     if (c.kind === "glove") {
       /* his own left hand: down beside him, then held up before his eyes with its back to him */
@@ -84,7 +88,8 @@ export class FpHands {
       this.left.group.visible = false;
     } else if (c.kind === "lantern") {
       const at = mix([-0.44, -0.04, -0.95], [-0.2, 0.12, -0.82], e).add(v3([0, 0.07 * s, 0]));
-      this.left.reach(at, FROM.left.clone().add(v3([-0.12, 0, 0])), v3([0.4, 0.6, 0.6]));
+      /* the arm comes in from the side, so it is over the lantern and never before it */
+      this.left.reach(at, mix([-1.35, -0.16, -0.62], [-1.2, -0.02, -0.5], e), v3([0.2, 0.9, 0.4]));
       this.holder.position.copy(at); this.holder.rotation.set(i.hang?.[0] ?? 0, 0, i.hang?.[1] ?? 0); c.glow(!!i.lit); idle();
     } else {
       const at = mix([0.34, -0.36, -0.78], [0.08, -0.3, -0.7], e).add(v3([-0.2 * s, 0.12 * s, -0.16 * s]));

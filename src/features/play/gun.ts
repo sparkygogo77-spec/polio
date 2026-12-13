@@ -169,6 +169,8 @@ export class GunPlay {
   /** 🎭 SKINFIT: where the hands go on this gun, and how its own clips carry those points. */
   fit: GunFit = FIT_1911;
   private follow: Follow | null = null;
+  /** How far the gun has come up for a reload. */
+  private load = 0;
   /** Seen from outside (F5): where a point of the gun in the body's hands is in the world. */
   outside: ((p: readonly [number, number, number]) => THREE.Vector3 | null) | null = null;
   private model: THREE.Object3D | null = null;
@@ -480,7 +482,8 @@ export class GunPlay {
     const sway = 1 - 0.7 * e;
     this.view.position.set(ctx.bob.x * sway, ctx.bob.y * sway, 0);
     this.view.rotation.set(-ctx.sway[0] * sway, -ctx.sway[1] * sway, 0, "ZXY");
-    placeGun(this.holder, this.fit, e, this.recoil, this.eyeAt);
+    this.load += ((this.state.busy() ? 1 : 0) - this.load) * (1 - Math.exp(-dt * 8));
+    placeGun(this.holder, this.fit, e, this.recoil, this.eyeAt, this.load);
     /* both hands on it, in your skin: the left one under a rifle, round a pistol's grip while you aim, on the magazine in a reload */
     if (this.follow) gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, this.leftAt, 1 - Math.exp(-dt * 14));
     /* flash */

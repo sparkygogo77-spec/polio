@@ -64,7 +64,7 @@ export class SkinArm {
   }
   private wear(w: Wear) {
     if (this.limb) { free(this.limb); this.limb.removeFromParent(); }
-    this.c ??= coat(w, this.over);
+    if (!this.c) { this.c = coat(w, this.over); /* the hand's own pass is lit for metal: skin in it keeps its colour */ if (!this.over) for (const m of [this.c.inner, this.c.outer] as THREE.MeshLambertMaterial[]) m.color.setScalar(0.66); }
     this.limb = slab(parts(w.slim).find((p) => p.id === (this.side < 0 ? "rightArm" : "leftArm"))!, this.c, 0, 12, 2, this.group.name);
     this.limb.position.x = this.across * (w.slim ? 0.5 : 1);
     if (this.over) this.limb.children.forEach((m, i) => { m.renderOrder = 999 + i * 0.5; });
