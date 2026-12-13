@@ -61,14 +61,17 @@ ok("Create is a Mark up tool and a kind of edit that is sent, pictured and named
   assert.match(edits, /if \(e\.kind === "create"\) \{ row\.fill = e\.fill; row\.ink = e\.ink; \}/);
 });
 
-ok("Mark up sits on top of the coordinator's +; marking, the tool row takes the line and the + is Back", () => {
+/* 🎯 CROSSCHIP (J, 11 Dec 23:28: "markup gets rid of my key grid, instead it shouldnt change anything around it"): the tool row
+   no longer takes the line and the + stays the +; Mark up's own key is lit and leaves it. 🎛 CPANELBAR: the keys are one grid. */
+ok("Mark up and the crosshair sit in the coordinator's key grid with the +; marking changes none of them, its own key leaves it", () => {
   const line = read("src/features/markup/LineMark.tsx"), mgr = read("src/features/agents/AgentsManager.tsx"), layer = read("src/features/markup/MarkupLayer.tsx");
-  assert.match(mgr, /<LineMarkKeys tint=\{cc\.outer\}[^]{0,300}?plus=\{<IconKey data-terminal-toggle=""/);
-  assert.match(line, /data-line-markup=""[^]{0,400}?openMarkup\("builder"\)/);
-  assert.match(line, /if \(marking\) \{[^]{0,300}?data-markup-dock="line"[^]{0,600}?data-line-mark-back=""[^]{0,300}?closeMarkup\(\)/);
+  assert.match(mgr, /<LineMarkKeys tint=\{cc\.outer\}[^]{0,300}?plus=\{<PlusKey height=\{TERM_LINE_H\} open=\{termOpen\} onClick=\{\(\) => setTermOpen/);
+  assert.match(line, /const press = \(\) => \(marking \? closeMarkup\(\) : openMarkup\("builder"\)\);/);
+  assert.match(line, /data-line-markup="" aria-pressed=\{marking\}[^]{0,700}?onPointerDown=\{\(e\) => \{[^}]*press\(\); \}\}/);
+  assert.doesNotMatch(line.slice(line.indexOf("export function LineMarkKeys")), /if \(marking\)|data-markup-dock="line"|data-line-mark-back=""/);
   assert.match(layer, /docks\.filter\(\(d\) => d\.dataset\.markupDock === "line"\)/);
-  // the crosshair comes first in the line's end, right after the Iterations key
-  assert.ok(line.indexOf("data-line-crosshair") < line.indexOf("{queue}"));
+  // the line's own chips, then the grid: crosshair, Mark up, and the + the manager gives it
+  assert.match(line, /\{queue\}\s*<LineGrid height=\{height\} cells=\{\{\s*crosshair: \([^]*?data-line-crosshair=""[^]*?markup: \([^]*?data-line-markup=""[^]*?\n\s*plus,\n/);
 });
 
 ok("Mark the Builder leaves the Mark models pane open", () => {

@@ -92,7 +92,8 @@ ok("model chips: briefs packed two to a chat, follow-ons ride along, dealt to th
   assert.deepEqual(dealt.get("Opus 5.5").map((r) => r[0].code), ["A"]);
   const words = C.runPrompt(runs[0], "Opus 5.5");
   assert.match(words, /one chat for 2 lanes/);
-  assert.match(words, /Run on Opus 5\.5/);
+  /* 🚀 STARTPAGE (11 Dec): the model is the prompt's first line, in brackets, with what to press. */
+  assert.match(words, /\[Opus 5\.5[^\]\n]*: pick it in the model menu, then Send\]/);
   assert.match(C.runLink(runs[2], "Sonnet 5.5"), /^claude:\/\/code\/new\?q=/);
   assert.deepEqual(C.readChips('["Opus 5.5","Nope","Opus 5.5"]'), ["Opus 5.5"]);
   assert.equal(C.chipWords("Haiku 5.5", []), "Haiku 5.5: nothing queued here yet");

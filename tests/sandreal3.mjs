@@ -16,6 +16,7 @@
  * Covers: src/features/creatures/behave.ts, src/features/creatures/guest.ts, src/features/creatures/sizes.ts, src/features/models/stage/labride.ts
  */
 import "./lib/node-ts.mjs";
+import { withParts } from "./stagesplit-src.mjs";
 import * as THREE from "three";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -93,7 +94,7 @@ const S = await import("../src/features/creatures/sizes.ts");
   const off = R.labRider.call(fake) === null;
   /* the sandbox's draw and hand read the rider (viewer.ts draw, flycam.ts playDress / chargeFrame) */
   const { readFileSync } = await import("node:fs");
-  const viewer = readFileSync(new URL("../src/features/models/viewer.ts", import.meta.url), "utf8"), fly = readFileSync(new URL("../src/features/models/stage/flycam.ts", import.meta.url), "utf8"), bar = readFileSync(new URL("../src/features/models/ViewBar.tsx", import.meta.url), "utf8");
+  const viewer = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts"), fly = readFileSync(new URL("../src/features/models/stage/flycam.ts", import.meta.url), "utf8"), bar = readFileSync(new URL("../src/features/models/ViewBar.tsx", import.meta.url), "utf8");
   const wired = /rider\.view3\(this\.camera\)/.test(viewer) && /rider\?\.overlay\(this\.renderer\)/.test(viewer) && /kit\.show\(playing && !this\.labRider\(\)\)/.test(fly) && /data-sandbox-lab/.test(bar) && /<LabPanel play=\{labHost\}/.test(bar);
   check("D. the first-person lab rides on the creature sandbox's Play (rider slot, the player's feet and look; its hand steps aside)",
     rides && off && fake.flyer.player.pitch === 0 && feet[0] === 3 && Math.abs(feet[1] - 10) < 1e-9 && feet[2] === -4 && wired,

@@ -47,16 +47,19 @@ ok("2. no working count; the model is its mark, its words on the hover", () => {
   assert.match(icons, /export function ModelIcon/);
 });
 
-ok("2-3. boxes and cards wear their chat's colour as its pane does", () => {
+/* 🟡 GOLDTEXT: no fill or edge in the chat's colour; its code word wears it, on the one dark ground. */
+ok("2-3. boxes and cards wear their chat's colour on its code word, on the one dark ground", () => {
   const line = src("src/features/agents/queue/QueueLine.tsx");
-  assert.match(line, /const tone = useChatColour\(x\)[^]{0,120}?ground: paneFill\(tone, PANE_DEEP\)/);
-  assert.match(line, /data-start-card=\{code\}[^]{0,300}?background: ground, border: `2px solid \$\{tone\}`/);
-  assert.match(line, /data-queue-box=\{code\}[^]{0,300}?background: ground, border: `1px solid \$\{tone\}`/);
+  assert.match(line, /const tone = useChatColour\(x\)[^]{0,120}?return \{ tone, ground: paneFill\(null, PANE_DEEP\) \}/);
+  assert.match(line, /data-start-card=\{code\}[^]{0,300}?background: ground, border: "1px solid rgba\(255,255,255,\.22\)"/);
+  assert.match(line, /data-queue-box=\{code\}[^]{0,300}?background: ground, border: "1px solid rgba\(255,255,255,\.22\)"/);
+  assert.match(line, /data-queue-code="" style=\{\{ color: tone/);
 });
 
-ok("3. a pane's ground is a very dark shade of the colour round its icon (not its kit's)", () => {
+/* 🔤 PANELFONT (J, 10 Dec): the ground is the dark opposite of the name's colour, so the name pops on it. */
+ok("3. a pane's ground is the very dark opposite of its name's colour (not its kit's)", () => {
   const am = src("src/features/agents/AgentsManager.tsx");
-  assert.match(am, /fill=\{paneFill\(own \?\? kitTone, PANE_DEEP\)\}/);
+  assert.match(am, /fill=\{oppositeDark\(headLook\.color \?\? own\)\}/);
   assert.doesNotMatch(am, /fill=\{paneFill\(kitTone\)\}/);
   for (const c of ["#4fb2ff", "#ff6b9a", "#ffd23f", "#5dff9c", "#9b6bff"]) {
     const deep = rgbOf(paneFill(c, PANE_DEEP).replace(/^rgb\((\d+), (\d+), (\d+)\)$/, (_, r, g, b) => "#" + [r, g, b].map((v) => Number(v).toString(16).padStart(2, "0")).join("")));

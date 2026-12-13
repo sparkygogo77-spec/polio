@@ -4,6 +4,7 @@
  * camera moves while a 1911 fires over and over, now and as it was.
  *   node --import ./tests/lib/ts-alias.mjs tests/anvilforge-shake.mjs [more.glb …]
  */
+import "./lib/ts-alias.mjs"; // "@/…" in the Builder's own files, also when run as plain node
 import fs from "node:fs";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";

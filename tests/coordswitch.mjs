@@ -64,7 +64,8 @@ check("6. an answer with no sizes is none", readSizes({ ok: true, chatSlots: 5 }
 
 const mgr = readFileSync(new URL("../src/features/agents/AgentsManager.tsx", import.meta.url), "utf8");
 const left = readFileSync(new URL("../src/features/agents/AgentsLeft.tsx", import.meta.url), "utf8");
-check("7. the head draws the switch and the size key", /data-head-right=""[^]{0,200}?<SeatSwitch cols=\{cols\} \/><ChatSize/.test(mgr));
+/* 📝 NOTES (J, 10 Dec, drag mode 13: Remove "Showing the day to day coordinator"): the switch left the head. 💬 COORDCHAT (11 Dec): the size key sits with the controls. */
+check("7. the head draws the size key and no seat switch; the seat kept is still the one shown", !/<SeatSwitch /.test(mgr) && /data-head-icons=""[^]{0,700}?<ChatSize tone=\{cc\.outer\} \/>/.test(mgr) && /const seat = useSeatPick\(\)/.test(mgr));
 check("7. the panel's columns take the seat", /columnsOf\(feed, gone, seat\)/.test(mgr) && /columnsOf\([^;]*, \{\}, seat\)/.test(left));
 console.log(bad ? `\n${bad} failed` : "\nall passed");
 process.exit(bad ? 1 : 0);

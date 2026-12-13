@@ -8,6 +8,8 @@
  *  5. Windows: a real update into a temp folder, with a stand-in tray that writes when it starts and stops: it runs through the
  *     download and the packages, and is away for seconds. The same package list installs nothing.
  *
+ * Runs alone: part 5 is a real update with npm (about 2.5 minutes on J's PC alone) and times how long the Helper is away.
+ *
  *   node tests/helpersteady.mjs          (no browser; part 5 starts and stops only its own stand-in)
  * Covers: helper/server/reads/, helper/server/server.ts, helper/server/inbox.ts, helper/install/install.ps1, src/features/agents/lanes.ts
  */

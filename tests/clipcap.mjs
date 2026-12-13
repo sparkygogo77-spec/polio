@@ -93,11 +93,18 @@ $errs = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile
 $m = "-ReferencedAssemblies System.Windows.Forms -TypeDefinition @'"; $i = $t.IndexOf($m) + $m.Length; $j = $t.IndexOf("'@", $i)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition $t.Substring($i, $j - $i)
-$k = New-Object PolioClipKey; $took = $k.Take(); $k.Dispose()
-"parse=$($errs.Count) key=$($k.Ok) took=$took"`);
+$k = New-Object PolioClipKey; $took = $k.Take(); $k.Dispose(); $held = 0; $other = $false
+if (-not $k.Ok) {
+  # Is it only that another program (the real tray) holds the key? Windows says 1409; the same class then has to get a key nobody holds.
+  Add-Type -Namespace Clip -Name Ask -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(System.IntPtr h, int id, uint mods, uint vk); public static int Why() { return RegisterHotKey(System.IntPtr.Zero, 1, 0x4003, 0x43) ? 0 : System.Runtime.InteropServices.Marshal.GetLastWin32Error(); }'
+  $held = [Clip.Ask]::Why()
+  Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition $t.Substring($i, $j - $i).Replace('PolioClipKey', 'PolioClipKeyFree').Replace('0x4003, 0x43', '0x4007, 0x86')
+  $f = New-Object PolioClipKeyFree; $other = $f.Ok; $took = $f.Take(); $f.Dispose()
+}
+"parse=$($errs.Count) key=$($k.Ok) took=$took held=$held other=$other"`);
   const out = execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps, "-Tray", join(import.meta.dirname, "..", "helper", "install", "tray.ps1")], { encoding: "utf8" }).trim();
   ok(/parse=0 /.test(out), "tray.ps1 parses", out);
-  ok(/key=True took=False/.test(out), "the key compiles and Windows takes Ctrl+Alt+C (while the real tray runs, it holds it: run with the tray stopped)", out);
+  ok(/key=True took=False/.test(out) || /key=False took=False held=1409 other=True/.test(out), "the key compiles and Windows takes Ctrl+Alt+C (or, while the real tray holds it, the same code takes a free key)", out);
 }
 
 console.log("5. a real clip");

@@ -205,7 +205,16 @@ if (-not $DryRun -and -not $NoQuit) {
 # what it started. -NoQuit (and a dry run) only names them.
 Write-Host 'STEP leftovers : end what still runs out of the program folder'
 $hosts = @('node.exe', 'powershell.exe', 'pwsh.exe', 'wscript.exe', 'cscript.exe')
-$all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+# A busy PC can answer with only part of the list, and an error PowerShell keeps
+# quiet about: a list that failed, or that this script is not in, is asked for again.
+$all = @(); $whole = $false
+for ($try = 0; $try -lt 8 -and -not $whole; $try++) {
+  if ($try) { Start-Sleep -Milliseconds 1500 }
+  $bad = $null
+  $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue -ErrorVariable bad)
+  $whole = -not $bad -and @($all | Where-Object { $_.ProcessId -eq $PID }).Count -eq 1
+}
+if (-not $whole) { Write-Host "  Windows gave only part of its list of running programs ($($all.Count)), so something of this one may still be running." }
 $mine = @{}
 foreach ($p in $all) { if ($p.ProcessId -ne $PID -and $hosts -contains ([string]$p.Name).ToLowerInvariant() -and (Into ([string]$p.CommandLine))) { $mine[[int]$p.ProcessId] = $p } }
 do {

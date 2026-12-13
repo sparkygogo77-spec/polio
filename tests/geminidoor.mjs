@@ -70,8 +70,8 @@ await new Promise((r) => fake.listen(0, "127.0.0.1", r));
 const apiBase = `http://127.0.0.1:${fake.address().port}`;
 
 /* A fake key store: what Windows Credential Manager would hold. */
-const vault = { value: null };
-const store = { read: async () => vault.value, write: async (k) => { vault.value = k; return true; }, clear: async () => { vault.value = null; return true; } };
+const keyKept = { value: null };
+const store = { read: async () => keyKept.value, write: async (k) => { keyKept.value = k; return true; }, clear: async () => { keyKept.value = null; return true; } };
 
 const pleo = mkdtempSync(join(tmpdir(), "geminidoor-"));
 let h = null;
@@ -97,9 +97,9 @@ try {
   let r = await call(p, "GET", "/ext/door");
   check("1 door answers: no key yet", r.status === 200 && r.body?.keySet === false, r.text.slice(0, 120));
   r = await call(p, "POST", "/ext/door/key", { key: WRONG });
-  check("1 a wrong key is tested, not saved, and says why", r.body?.works === false && vault.value === null && /not valid/.test(r.body?.says ?? ""), r.body?.says);
+  check("1 a wrong key is tested, not saved, and says why", r.body?.works === false && keyKept.value === null && /not valid/.test(r.body?.says ?? ""), r.body?.says);
   r = await call(p, "POST", "/ext/door/key", { key: KEY });
-  check("1 the right key: works, kept in the store, used at once", r.body?.works === true && r.body?.saved === true && vault.value === KEY && r.body?.keySet === true && r.body?.keyFrom === "store", r.body?.says);
+  check("1 the right key: works, kept in the store, used at once", r.body?.works === true && r.body?.saved === true && keyKept.value === KEY && r.body?.keySet === true && r.body?.keyFrom === "store", r.body?.says);
   check("1 the key is never echoed back", !r.text.includes(KEY) && !(await call(p, "GET", "/ext/door")).text.includes(KEY) && !(await call(p, "GET", "/ext")).text.includes(KEY));
   r = await call(p, "POST", "/ext/door/test", {});
   check("1 Test says works", r.body?.works === true && /Works/.test(r.body?.says ?? ""), r.body?.says);
@@ -175,7 +175,7 @@ try {
   r = await call(p, "POST", "/ext/door/on", { model: "gemini-4-neon", on: false });
   check("off: it leaves the door's list", r.body?.ok && !r.body.agents.length);
   r = await call(p, "POST", "/ext/door/forget", {});
-  check("forget: the store is empty, no key", r.body?.keySet === false && vault.value === null);
+  check("forget: the store is empty, no key", r.body?.keySet === false && keyKept.value === null);
 } catch (e) { check("part 1 ran", false, String(e?.stack ?? e).slice(0, 300)); }
 
 /* Part 2: the Builder (docked C-Panel), its /ext calls sent to the test Helper above (fake Google behind it). */
@@ -224,7 +224,7 @@ if (BASE && h) {
       await page.locator("[data-door-key-input]").fill(KEY);
       await page.locator("[data-door-key-save]").click();
       await page.locator("[data-door-model='gemini-4-hydrogen']").waitFor({ timeout: 10_000 }).catch(() => {});
-      check("B the key typed in the door works at once", vault.value === KEY && /Works/.test(await page.locator("[data-door-said]").innerText().catch(() => "")));
+      check("B the key typed in the door works at once", keyKept.value === KEY && /Works/.test(await page.locator("[data-door-said]").innerText().catch(() => "")));
       check("B the door says key set and lists Neon and Hydrogen", (await page.locator("[data-door-key='store']").count()) === 1 && (await page.locator("[data-door-model='gemini-4-neon']").count()) === 1 && (await page.locator("[data-door-model='gemini-4-hydrogen']").count()) === 1);
       check("B the key field is a password field and empty", (await page.locator("[data-door-key-input]").getAttribute("type")) === "password" && (await page.locator("[data-door-key-input]").inputValue()) === "");
       await page.locator("[data-door-agent='gemini-4-neon']").click();

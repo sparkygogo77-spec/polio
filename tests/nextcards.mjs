@@ -100,7 +100,9 @@ ok("rating: four ways, saved as the answer with the note", () => {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "nextcards-"));
 fs.mkdirSync(path.join(tmp, "open"));
 const lanes = path.join(tmp, "lanes.json");
-const run = (args, j) => { if (j) fs.writeFileSync(lanes, JSON.stringify(j)); return spawnSync(process.execPath, [path.join(PLEO, "agents", "queue", "successor.mjs"), ...args], { env: { ...process.env, LANES_FILE: lanes }, encoding: "utf8", input: "" }); };
+/* 🚀 STARTPAGE (J, 11 Dec): only a spent chat hands on; SPENT_TEST stands in for measuring this one. */
+const SPENT = '{"context":600000,"tokens":12000000}';
+const run = (args, j, spent = SPENT) => { if (j) fs.writeFileSync(lanes, JSON.stringify(j)); return spawnSync(process.execPath, [path.join(PLEO, "agents", "queue", "successor.mjs"), ...args], { env: { ...process.env, LANES_FILE: lanes, SPENT_TEST: spent }, encoding: "utf8", input: "" }); };
 try {
   fs.writeFileSync(path.join(tmp, "open", "demo.md"), "# DEMO\n\n## Not done\n- **Helper routes**: start and stop.\n- Start both at once.\n\n## Lessons\n- x\n");
   fs.writeFileSync(path.join(tmp, "open", "demo-brief.md"), "Kit: builder-lane · Files: work-demo/src/** · Port: 3999 · Budget: 120\n\n# DEMO\n");
@@ -118,6 +120,11 @@ try {
     // and the card reads what the script wrote
     const cards = nextCards(j, rows[0]);
     assert.deepEqual(cards.map((x) => [x.code, isAlt(x, cards)]), [["DEMO2", false], ["DEMOB", true]]);
+  });
+  ok("a chat that is not spent gets no follow-on (exit 7), and nothing is written", () => {
+    const r = run(["DEMO", "DEMO4"], base, '{"context":100000,"tokens":2000000}');
+    assert.equal(r.status, 7, r.stderr);
+    assert.deepEqual(JSON.parse(fs.readFileSync(lanes, "utf8")), base);
   });
   ok("successor.mjs refuses --alt without a title or with the same code", () => {
     assert.equal(run(["DEMO", "DEMO3", "--alt", "DEMOC"], base).status, 1);
