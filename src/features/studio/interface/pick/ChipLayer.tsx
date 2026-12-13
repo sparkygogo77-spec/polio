@@ -9,7 +9,8 @@
  *   hover       a Builder part: its picture over the chip (drag its corner: the size is kept) and the part lit up where it is;
  *               a dropped document: the whole of it over the workspace
  *   left click  a part or a picture opens in the picture editor over the workspace; a document stays open to edit
- *   right click takes the chip out of the prompt
+ *   right click opens the chip's looks, with "Take it out" next to the chip; a second right click on the chip takes it out
+ *               (🏷 CHIPSNEXT, 12 Dec: J's 11 Dec "right click delete" stays, one press on)
  *
  * A prompt box draws its chips under see-through letters that take no pointer, so a chip is found by its place.
  */
@@ -23,6 +24,8 @@ import { chipMeta, useChips, wantPicture } from "./chipStore";
 import { dropChip } from "./dropChip";
 import { findPart } from "./partPicture";
 import { usePick } from "./PickMode";
+import { ChipMenu, useChipMenu } from "@/features/agents/panel/chips/ChipMenu";
+import { CHIP_KINDS } from "@/features/agents/panel/chips/look";
 
 const BOX = "textarea[data-void-text-input]";
 const CHIP = "[data-void-inline]";
@@ -39,11 +42,11 @@ function chipAt(x: number, y: number, target: EventTarget | null): Hit | null {
   const at = (el: HTMLElement) => [...el.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
   const el = box ? [...(box.parentElement?.querySelectorAll<HTMLElement>(CHIP) ?? [])].find((e) => getComputedStyle(e).visibility !== "hidden" && at(e)) : t.closest<HTMLElement>(CHIP);
   if (!el) return null;
-  return { raw: el.firstChild?.nodeType === Node.TEXT_NODE ? el.firstChild.textContent ?? "" : "", kind: el.dataset.voidInline ?? "", el, box: box ?? null };
+  return { raw: el.dataset.chipRaw ?? "", kind: el.dataset.voidInline ?? "", el, box: box ?? null };
 }
 
 /** The picture a chip's face shows (a pasted picture is drawn as its face's background). */
-const faceOf = (el: HTMLElement): string => /url\("([^"]+)"\)/.exec(el.querySelector<HTMLElement>(":scope > span")?.style.background ?? "")?.[1] ?? "";
+const faceOf = (el: HTMLElement): string => /url\("([^"]+)"\)/.exec(el.querySelector<HTMLElement>(":scope > span")?.style.backgroundImage ?? "")?.[1] ?? "";
 /** A picture that is not a part of the prompt yet, opened as a paste is: Done puts it at the caret. */
 const openCopy = async (src: string) => { if (src) await openPastePic(await (await fetch(src)).blob(), "from the prompt"); };
 
@@ -106,13 +109,21 @@ export function ChipLayer() {
       const hit = chipAt(e.clientX, e.clientY, e.target);
       const line = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-void-line-pics] [data-void-picture]") : null;
       if (line) { e.preventDefault(); e.stopPropagation(); line.click(); return; }
-      const noted = e.target instanceof Element ? e.target.closest("[data-pic-chip-out]") : null;
-      if (noted) { e.preventDefault(); e.stopPropagation(); noted.dispatchEvent(new Event(CHIP_OUT)); return; }
-      if (!hit?.box || !hit.raw) return;
+      /* Every chip there is: in a box (found by its place), a note, a sent message, a round's answer, a picture row. */
+      const drawn = hit?.el.querySelector<HTMLElement>("[data-chip-kind]") ?? (e.target instanceof Element ? e.target.closest<HTMLElement>("[data-chip-kind]") : null);
+      const kind = CHIP_KINDS.find((k) => k === drawn?.dataset.chipKind);
+      if (!drawn || !kind || drawn.closest("[data-chip-menu]")) return;
       e.preventDefault(); e.stopPropagation();
       setOn(null);
-      if (useDocOver.getState().token === hit.raw) useDocOver.setState({ token: null, pinned: false });
-      dropChip(hit.raw, hit.box);
+      if (useDocOver.getState().token && !useDocOver.getState().pinned) useDocOver.setState({ token: null });
+      const noted = drawn.closest("[data-pic-chip-out]"), row = drawn.closest("[data-prompt-pic]")?.querySelector<HTMLElement>("[data-void-picture]");
+      const out = noted ? () => void noted.dispatchEvent(new Event(CHIP_OUT))
+        : row ? () => row.click()
+        : hit?.box && hit.raw ? () => { if (useDocOver.getState().token === hit.raw) useDocOver.setState({ token: null, pinned: false }); dropChip(hit.raw, hit.box); }
+        : null;
+      const was = useChipMenu.getState().menu;
+      if (was?.el === drawn && was.out) { was.out(); useChipMenu.setState({ menu: null }); return; }
+      useChipMenu.setState({ menu: { el: drawn, kind, word: drawn.querySelector("b")?.textContent?.trim() ?? "", ink: drawn.style.getPropertyValue("--c"), x: e.clientX, y: e.clientY, out } });
     };
     const away = () => setOn(null);
     window.addEventListener("pointermove", move, { passive: true, capture: true });
@@ -137,6 +148,7 @@ export function ChipLayer() {
     <>
       {on ? createPortal(<ChipCard key={on.raw} token={on.raw} at={on.at} hold={card} />, document.body) : null}
       <DocOver />
+      <ChipMenu />
     </>
   );
 }
@@ -201,8 +213,8 @@ export function ChipFace({ token, name, n }: { token: string; name: string; n: n
   React.useEffect(() => wantPicture(token), [token]);
   return (
     <>
-      {url ? <img data-uichip-thumb="" src={url} alt="" draggable={false} style={{ flex: "none", minWidth: 0, maxWidth: "64%", height: "100%", objectFit: "cover", objectPosition: "left top", borderRadius: 3 }} /> : <>⌖</>}
-      <span style={{ flex: "0 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{name || `part ${n}`}</span>
+      {url ? <img data-uichip-thumb="" src={url} alt="" draggable={false} /> : null}
+      <span>{name || `part ${n}`}</span>
     </>
   );
 }

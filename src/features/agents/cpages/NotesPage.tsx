@@ -23,6 +23,7 @@ import { keepTag, useTags } from "@/features/verdict/verdictStore";
 import { saveSmall } from "@/core/keepSmall";
 import { partsOf } from "../panel/inlineTokens";
 import { TokenChip, isRefToken } from "../panel/mention/TokenChip";
+import { Chip } from "../panel/chips/Chip";
 import { PAGE, ago } from "./pages";
 import { DIM, List, Part, Quiet, rowLook } from "./parts";
 
@@ -33,7 +34,7 @@ function Words({ text, picOf, onPic }: { text: string; picOf: (tag: number) => s
   return (
     <>{partsOf(text).map((p, k) => (p.kind === "text" ? <React.Fragment key={k}>{p.text}</React.Fragment> : (
       <span key={k} data-raw={p.raw} contentEditable={false} suppressContentEditableWarning>
-        {isRefToken(p) ? <TokenChip part={p} tone={C} /> : p.kind === "pic" ? <PicChip n={p.tag} src={picOf(p.tag)} onRemove={() => onPic(p.tag)} /> : <b style={{ color: C }}>×{p.n}</b>}
+        {isRefToken(p) ? <TokenChip part={p} loose /> : p.kind === "pic" ? <PicChip n={p.tag} src={picOf(p.tag)} onRemove={() => onPic(p.tag)} /> : <Chip kind="iter">{`×${p.n}`}</Chip>}
       </span>
     )))}</>
   );
@@ -52,7 +53,7 @@ function TagDrop({ tag, count, open, onFlip, onNote, children }: { tag: string; 
       onDrop={(e) => { setOver(false); const [id, from = ""] = e.dataTransfer.getData(DRAG).split("|"); if (id) { e.preventDefault(); onNote(id, from); } }}>
       <button type="button" data-note-tag-head={tag || "none"} aria-expanded={open} onClick={onFlip} className="flex w-full items-center text-left"
         style={{ gap: 6, padding: "4px 8px", borderRadius: 8, border: `1px solid ${tag ? TAG : "rgba(255,255,255,.25)"}66`, background: "rgba(8,10,20,.72)", color: tag ? TAG : DIM, font: "800 11.5px/16px Inter, system-ui, sans-serif", cursor: "pointer" }}>
-        <span aria-hidden style={{ width: 10, transform: open ? "rotate(90deg)" : "none", transition: "transform .12s" }}>▸</span><span className="min-w-0 flex-1 truncate">{tag ? `# ${tag}` : "No tag"}</span><span>{count}</span>
+        <span aria-hidden style={{ width: 10, transform: open ? "rotate(90deg)" : "none", transition: "transform .12s" }}>▸</span><span className="flex min-w-0 flex-1">{tag ? <Chip kind="tag">{tag}</Chip> : "No tag"}</span><span>{count}</span>
       </button>
       {open ? children : null}
     </section>
@@ -65,7 +66,7 @@ function TagTarget({ tag, onNote }: { tag: string; onNote: (id: string, from: st
   return (
     <span data-note-tag-target={tag} title="Drag a note here" onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG)) { e.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { setOver(false); const [id, from = ""] = e.dataTransfer.getData(DRAG).split("|"); if (id) { e.preventDefault(); onNote(id, from); } }}
-      style={{ padding: "0 8px", borderRadius: 999, border: `1px dashed ${TAG}`, background: over ? `${TAG}44` : "transparent", color: TAG, font: "700 10.5px/17px Inter, system-ui, sans-serif" }}># {tag}</span>
+      style={{ display: "inline-flex", borderRadius: 4, outline: over ? `2px dashed ${TAG}` : undefined, outlineOffset: 2, fontSize: 11.5 }}><Chip kind="tag">{tag}</Chip></span>
   );
 }
 
@@ -115,7 +116,7 @@ export function NotesPage({ now }: { lastAt?: (id: string) => string; now: numbe
           <NoteTicks at={n.at} id={n.id} kept={n.led} to={n.to?.label} lines={3} />
           <div className="flex flex-wrap items-center" style={{ gap: 5, marginTop: 2, fontSize: 10.5, color: DIM }}>
             <span>{ago(Date.parse(n.at), now)}</span>
-            <button type="button" data-note-tag-key="" aria-expanded={picking === n.id} title="Tags" onClick={() => setPicking((p) => (p === n.id ? "" : n.id))} style={{ padding: "0 4px", border: 0, background: "transparent", color: TAG, fontWeight: 800, cursor: "pointer" }}>#{n.tags?.length ? ` ${n.tags.join(", ")}` : " tag"}</button>
+            <button type="button" data-note-tag-key="" aria-expanded={picking === n.id} title="Tags" onClick={() => setPicking((p) => (p === n.id ? "" : n.id))} style={{ padding: "0 4px", border: 0, background: "transparent", color: TAG, fontWeight: 800, cursor: "pointer", display: "inline-flex", flexWrap: "wrap", gap: 4, font: "inherit" }}>{n.tags?.length ? n.tags.map((t) => <Chip key={t} kind="tag">{t}</Chip>) : "# tag"}</button>
           </div>
           {picking === n.id ? <TagPick note={n} onDone={() => setPicking("")} /> : null}
         </div>

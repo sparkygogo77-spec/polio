@@ -47,8 +47,9 @@ export async function partB(BASE, shots, check) {
       dt.items.add(new File([bytes], "red.png", { type: "image/png" }));
       document.querySelector(p + "[data-terminal-line]").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
     }, { p: P });
-    /* 🎯 CROSSCHIP: a paste opens the picture editor first; Done puts it at the caret. */
-    await page.locator("[data-pastepic-done]").click();
+    /* A paste may open the picture editor first (🎯 CROSSCHIP); where it does, Done puts it at the caret. */
+    await page.waitForTimeout(1000);
+    if (await page.locator("[data-pastepic-done]").count()) await page.locator("[data-pastepic-done]").click();
     await page.waitForTimeout(800);
     await page.keyboard.type(" here", { delay: 10 });
     const typed = await line.inputValue();
@@ -66,7 +67,9 @@ export async function partB(BASE, shots, check) {
     await page.waitForTimeout(400);
     check("B3. hover shows the picture big", (await page.locator("[data-void-picture-big]").count()) > 0);
     await shoot("2-picture-hover");
+    /* 🏷 CHIPSNEXT: a right press opens the chip's looks, with Take it out. */
     await chip.click({ button: "right" });
+    await page.locator("[data-chip-menu-out]").click();
     await page.waitForTimeout(500);
     const after = await page.evaluate(() => [...document.querySelectorAll("[data-stack-kind='sent'] [data-stack-sent-words]")].map((e) => e.textContent ?? "").pop());
     check("B3. a right click takes the picture out, the words stay", (await page.locator("[data-stack-kind='sent'] [data-pic-chip]").count()) === 0 && /look/.test(after ?? "") && /here/.test(after ?? ""), JSON.stringify(after));

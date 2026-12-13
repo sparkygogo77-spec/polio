@@ -3,6 +3,7 @@ import { insertAt, lineOfTag, numberPics, picTags, picToken, removeToken } from 
 import { asNote } from "../panel/notePress";
 import { pressFor, readPicture, picSrc, type LinePic } from "./park";
 import { LinePicture } from "../panel/LinePicture";
+import { Chip } from "../panel/chips/Chip";
 import { HELPER_ORIGIN } from "../context";
 import { draftOf } from "./draftShape";
 
@@ -111,7 +112,7 @@ export function PictureRow({ pics, onDrop, attrs }: { pics: readonly { tag: numb
     <span data-prompt-pics={pics.length} {...attrs} className="flex flex-wrap items-center gap-1">
       {pics.map((p, i) => (
         <span key={p.tag} data-prompt-pic={p.tag} title={`Picture ${i + 1} (${picToken(p.tag)}): it goes with the words`} style={{ position: "relative", display: "inline-block", lineHeight: 0 }}>
-          <LinePicture src={picSrc(p)} n={i + 1} edge="rgba(255,255,255,.3)" onDelete={() => onDrop(p.tag)} />
+          <Chip kind="pic" tall><LinePicture src={picSrc(p)} n={i + 1} edge="transparent" onDelete={() => onDrop(p.tag)} /><span>{i + 1}</span></Chip>
         </span>
       ))}
     </span>
@@ -176,7 +177,7 @@ export function usePromptPictures(text: string, setText: (v: string) => void, ke
     <span data-prompt-pics={pics.length} className="flex flex-wrap items-center gap-1" style={{ marginTop: 3 }}>
       {pics.map((p, i) => (
         <span key={p.tag} data-prompt-pic={p.tag} title={`Picture ${i + 1} (${picToken(p.tag!)}): it goes with the words`} style={{ position: "relative", display: "inline-block", lineHeight: 0 }}>
-          <LinePicture src={picSrc(p)} n={i + 1} edge="rgba(255,255,255,.3)" onDelete={() => drop(p.tag!)} />
+          <Chip kind="pic" tall><LinePicture src={picSrc(p)} n={i + 1} edge="transparent" onDelete={() => drop(p.tag!)} /><span>{i + 1}</span></Chip>
         </span>
       ))}
     </span>

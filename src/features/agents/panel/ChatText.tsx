@@ -12,6 +12,8 @@ import { BigPicture } from "./LinePicture";
 import { noteLabel } from "../park/lines";
 import { pointLinesOf } from "./pointLines";
 import { PointLines } from "./PointAnswer";
+import { Chip, WordChip } from "./chips/Chip";
+import { sentRuns } from "./chips/sentChips";
 
 const INK = "#f6f1ff", DIM = "#9aa6b8";
 const MENU_W = 214;
@@ -125,6 +127,11 @@ function SentPicture({ src, name, n, inline }: { src: string; name?: string; n?:
   );
 }
 
+/** 🏷 CHIPSNEXT: a sent line's words with the chips J put in them (the send spelled them out for the chat). */
+function SentWords({ text }: { text: string }) {
+  return <>{sentRuns(text).map((r, k) => ("chip" in r ? <WordChip key={k} chip={r.chip} /> : <React.Fragment key={k}>{r.text}</React.Fragment>))}</>;
+}
+
 export function NoteLines({ text, tint: _tint, pics = [] }: { text: string; tint: string; pics?: readonly { line: number; src: string; name?: string }[] }) {
   const lines = React.useMemo(() => noteLines(text), [text]);
   const abc = useNoteAbc();
@@ -155,7 +162,7 @@ export function NoteLines({ text, tint: _tint, pics = [] }: { text: string; tint
             onClick={(e) => { e.stopPropagation(); setFolded((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; }); }}
             data-you-colour={lineColour(i)} style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0, width: "100%", padding: 0, border: 0, background: "transparent", color: lineColour(i), font: "inherit", textAlign: "left", cursor: "pointer" }}>
             {many ? <b data-you-n="" style={{ flexShrink: 0, minWidth: "1.4em", textAlign: "right", color: lineColour(i), opacity: 0.75 }}>{noteLabel(l.n, abc)}</b> : null}
-            <span data-you-text="" style={whole ? { flex: "1 1 auto", minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{runs[i]!.map((r, k) => ("pic" in r ? <SentPicture key={k} src={pics[r.pic - 1]!.src} name={pics[r.pic - 1]!.name} n={r.pic} inline /> : <React.Fragment key={k}>{r.text}</React.Fragment>))}</span>
+            <span data-you-text="" style={whole ? { flex: "1 1 auto", minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{runs[i]!.map((r, k) => ("pic" in r ? <Chip key={k} kind="pic" tall attrs={{ "data-sent-chip": "pic" }}><SentPicture src={pics[r.pic - 1]!.src} name={pics[r.pic - 1]!.name} n={r.pic} inline /><span>{r.pic}</span></Chip> : <SentWords key={k} text={r.text} />))}</span>
             {own.length ? (
               <span data-you-line-pics={own.length} style={{ flexShrink: 0, alignSelf: "flex-start", display: "inline-flex", gap: 3, marginLeft: "auto", paddingLeft: 6 }}>
                 {/* 💬 QHUB7: hover shows a sent picture big over the workspace, as the prompt box's pictures do. */}

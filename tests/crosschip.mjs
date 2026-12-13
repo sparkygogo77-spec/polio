@@ -154,9 +154,11 @@ try {
   await page.locator(LINE).fill(`look ${one} here`);
   await page.waitForTimeout(300);
   at = await chipBox(one);
+  /* 🏷 CHIPSNEXT: the first right press opens the chip's looks, a second takes it out. */
+  await page.mouse.click(at.cx, at.cy, { button: "right" }); await page.locator("[data-chip-menu]").waitFor();
   await page.mouse.click(at.cx, at.cy, { button: "right" });
   await wait((s) => !/\[ui\s/.test(document.querySelector(s).value), LINE);
-  check("6. right click takes the chip out, the words stay, no menu", (await line()) === "look here" && await page.locator("[data-rightmenu]").count() === 0, await line());
+  check("6. a second right click takes the chip out, the words stay, no other menu", (await line()) === "look here" && await page.locator("[data-rightmenu]").count() === 0, await line());
 
   /* ---- 7 */
   await page.locator(LINE).fill("");

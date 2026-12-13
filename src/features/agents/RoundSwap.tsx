@@ -24,6 +24,7 @@
  * behind "Your drawing".
  */
 import * as React from "react";
+import { Chip } from "./panel/chips/Chip";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { PlainOption } from "@/features/verdict/OptionCard";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
@@ -755,11 +756,11 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
           <span data-swap-answer-icon="" aria-hidden className="inline-flex items-center justify-center" style={{ fontSize: 14, lineHeight: 1, padding: "2px 3px", borderRadius: 6, background: "rgba(255,255,255,.86)" }}>{(chat?.emoji ?? "").trim() || "💬"}</span>
           {chat?.code || slide.who}
         </span>
-        {saved.map((k) => <span key={`s:${k}`} data-swap-answer-chip={k} data-saved="1" className="shrink-0 rounded-full font-bold" style={{ padding: "2px 9px", fontSize: 12, color: "#04140b", background: "#3dffae" }}>✓ {k.toUpperCase()}</span>)}
+        {saved.map((k) => <span key={`s:${k}`} data-swap-answer-chip={k} data-saved="1" className="inline-flex shrink-0" title="Saved as your answer"><Chip kind="ask" ink="#3dffae">{`${k.toUpperCase()} ✓`}</Chip></span>)}
         {staged.map((k, i) => (
           <React.Fragment key={`a:${k}`}>
             {i ? <span aria-hidden style={{ color: SOFT }}>+</span> : null}
-            <button type="button" data-swap-answer-chip={k} data-saved="0" title="Take it off your answer" onClick={() => setStaged((x) => x.filter((y) => y !== k))} className="shrink-0 rounded-full font-bold" style={{ padding: "2px 9px", fontSize: 12, color: "#04121c", background: "#fff", border: 0, cursor: "pointer" }}>{k.toUpperCase()} ✕</button>
+            <button type="button" data-swap-answer-chip={k} data-saved="0" title="Take it off your answer" onClick={() => setStaged((x) => x.filter((y) => y !== k))} className="inline-flex shrink-0" style={{ padding: 0, border: 0, background: "transparent", cursor: "pointer" }}><Chip kind="ask">{`${k.toUpperCase()} ✕`}</Chip></button>
           </React.Fragment>
         ))}
         {canAdd ? (
