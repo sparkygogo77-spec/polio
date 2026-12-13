@@ -9,13 +9,14 @@ import { openPage } from "@/core/shell/workspacePages";
 import {
   AppWindow, Box, Brush, Clapperboard, Dna, Flame, Gem, Globe, Image as ImageIcon, Lamp, Map as MapIcon, Menu, MonitorDot, Music, Plus,
   Scissors, Settings2, SquareTerminal, Volume2, Wand2, X,
-  BookOpen,
+  BookOpen, FileText,
 } from "lucide-react";
 import { useBuilds, kindOf } from "@/features/builds/store";
 import { focusFloating } from "@/features/models/float/store";
 import { colourOf } from "@/features/agents/coordpanel/files/folders";
 import { openMod } from "./ModPage";
 import { openInterface } from "./InterfacePage";
+import { openDraw } from "@/features/drawpad/DrawButton";
 import { ask } from "@/features/home/kinds";
 import { leaveHome } from "@/features/home/store";
 import { enterBoard } from "@/features/home/boardShows";
@@ -48,7 +49,7 @@ export const setProjectTake = (take: ProjectTake) => { useProjectsTier.setState(
 const toggleNew = () => useProjectsTier.setState((s) => ({ newOpen: !s.newOpen }));
 
 const PICS: Record<string, React.ComponentType<{ size?: number }>> = {
-  lantern: Lamp, mod: Gem, site: Globe, builder: AppWindow, console: SquareTerminal, tray: MonitorDot, research: BookOpen,
+  lantern: Lamp, mod: Gem, site: Globe, builder: AppWindow, console: SquareTerminal, tray: MonitorDot, research: BookOpen, docs: FileText,
   model: Box, animation: Clapperboard, sound: Volume2, vfx: Wand2, menu: Menu, settings: Settings2, texture: Brush, music: Music,
   item: Gem, world: MapIcon, poster: ImageIcon, fire: Flame, mob: Dna,
 };
@@ -64,7 +65,8 @@ function openProject(p: HubProject) {
   if (id === "research") return leaveHome(() => openPage("/research"));
   if (id === "builder") return leaveHome(() => focusFloating(null));
   /* 🏠 HOMEFIX item 4: the Console helper and the tray icon open their own page here, not what was under Home. */
-  if (id === "console" || id === "tray") { openMod(null); return openInterface(id); }
+  if (id === "draw") return leaveHome(() => { focusFloating(null); openDraw(); });
+  if (id === "console" || id === "tray" || id === "docs") { openMod(null); return openInterface(id); }
   return ask(`Change ${p.name}: `)();
 }
 

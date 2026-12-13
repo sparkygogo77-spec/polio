@@ -1,8 +1,7 @@
 "use client";
 /**
  * 📈 USAGELIVE (J, 11 Dec 2026): the one usage chart, on the Usage page and under the C-Panel's head. Live is LiveChart;
- * "All time" is J's "toggle usage to see instead a row of bars that extend from left to right of token count and some
- * information … sort them in equal width": every past chat, biggest first. Over both, how full the week is and which chats
+ * "All time" is every past chat as a bar from the left, as long as its tokens, the newest first (📊 USAGELINES, J 12 Dec). Over both, how full the week is and which chats
  * pushed it over its last whole percents (agents/usage-week.mjs works that out on the PC; GET /lanes/usage carries it).
  */
 import * as React from "react";
@@ -13,6 +12,8 @@ import { tok } from "../../agents/graph/tokenLay";
 import { chatLabel, colourOfChat, coordLabel, type UsageChat, type UsageRead, type WeekRead } from "../../agents/graphs/model";
 import { useLoadLive } from "../load";
 import { LiveChart, type ChartChat } from "./LiveChart";
+import { TokenBar } from "./Bars";
+import { turnFacts } from "./lineStatus";
 import { modelCode, weekWords, type WeekStep } from "./liveMath";
 
 const INK = "#ece6ff", MUTED = "#b9b0d6", GRID = "rgba(190,170,255,0.16)", AMBER = "#ffc46b", WEEK = "#ff8ad8";
@@ -88,27 +89,23 @@ export function UsageLive({ only = null, compact = false }: { only?: readonly Na
 }
 const when = (iso: string) => { const d = new Date(iso); return `${d.getDate()} ${d.toLocaleString("en", { month: "short" })} ${String(d.getHours()).padStart(2, "0")} ${String(d.getMinutes()).padStart(2, "0")}`; };
 
-/** Every chat, biggest first: its bar is its tokens; beside it the model, J's turns and the wakes, the $ and its part of the week. */
+/** Every chat, the newest first: its bar is its tokens; along it the model, J's turns and the wakes, the average a turn, the $ and its part of the week. */
 function AllBars({ usage, week, compact }: { usage: UsageChat[]; week: WeekRead | null; compact: boolean }) {
-  const rows = React.useMemo(() => usage.filter((u) => u.tokens).sort((a, b) => b.tokens! - a.tokens!), [usage]);
-  const most = rows[0]?.tokens ?? 1;
+  const byId = useTokenStore((s) => s.byId);
+  const rows = React.useMemo(() => usage.map((u) => {
+    const live = byId[u.id], sum = live ? live.steps.reduce((a, s) => a + s.tokens, 0) : 0;
+    return { u, steps: live?.steps ?? null, turns: live ? turnFacts(live).turns : (u.turnsJ ?? 0) + (u.wakes ?? 0), tokens: Math.max(u.tokens ?? 0, sum), at: live?.steps.at(-1)?.at ?? (Date.parse(u.to || u.lastSeen || u.from || "") || 0) };
+  }).filter((r) => r.tokens).sort((a, b) => b.at - a.at), [usage, byId]);
+  const most = Math.max(1, ...rows.map((r) => r.tokens));
   if (!rows.length) return <p className="m-0" style={{ color: MUTED, fontSize: 12 }}>No chat has been read yet.</p>;
   return (
-    <div data-usage-bars={rows.length} style={{ maxHeight: compact ? 170 : 472, overflowY: "auto" }}>
-      {rows.map((u) => {
-        const c = colourOfChat(u), name = u.kind === "coordinator" ? coordLabel(u) : chatLabel(u), w = week?.chats[u.id]?.pct;
+    <div data-usage-bars={rows.length} className="flex flex-col" style={{ gap: 4, maxHeight: compact ? 240 : 560, overflowY: "auto" }}>
+      {rows.map(({ u, steps, turns, tokens }) => {
+        const name = u.kind === "coordinator" ? coordLabel(u) : chatLabel(u);
         return (
-          <div key={u.id} data-usage-bar={u.id} title={`${name}: ${u.tokens!.toLocaleString()} tokens${u.from ? `, ${when(u.from)}` : ""}`} style={{ display: "grid", gridTemplateColumns: compact ? "92px 1fr 48px" : "140px 1fr 56px 60px 118px 62px 118px", gap: 8, alignItems: "center", height: 20, fontSize: 11.5, contentVisibility: "auto", containIntrinsicSize: "auto 20px" }}>
-            <b style={{ color: c, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{u.emoji} {name}</b>
-            <span style={{ height: 10, borderRadius: 4, width: `${Math.max(0.5, (u.tokens! / most) * 100)}%`, background: c }} />
-            <b style={{ textAlign: "right" }}>{tok(u.tokens!)}</b>
-            {compact ? null : <>
-              <span style={{ color: MUTED }}>{modelCode(u.model ?? "", u.effort ?? "")}</span>
-              <span>{u.turnsJ ?? 0} yours <span style={{ color: AMBER }}>{u.wakes ?? 0} wakes</span></span>
-              <span style={{ textAlign: "right" }}>{u.cost != null ? `$${u.cost.toFixed(2)}` : ""}</span>
-              <span style={{ color: WEEK }}>{weekWords(w)}</span>
-            </>}
-          </div>
+          <TokenBar key={u.id} chat={{ id: u.id, label: name, emoji: u.emoji, colour: colourOfChat(u), tokens, steps }} most={most}
+            title={`${name}: ${tokens.toLocaleString()} tokens${u.from ? `, ${when(u.from)}` : ""}`}
+            info={<>{turns ? `${tok(tokens / turns)} a turn · ` : ""}{u.turnsJ ?? 0} yours <span style={{ color: AMBER }}>{u.wakes ?? 0} wakes</span>{[modelCode(u.model ?? "", u.effort ?? ""), u.cost != null ? `$${u.cost.toFixed(2)}` : "", weekWords(week?.chats[u.id]?.pct)].filter(Boolean).map((w) => ` · ${w}`).join("")}</>} />
         );
       })}
     </div>

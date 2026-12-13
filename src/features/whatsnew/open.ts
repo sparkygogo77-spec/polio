@@ -135,7 +135,7 @@ const PAGE_WORDS: Record<string, string> = {
   animations: "animmap", "animations page": "animmap", studio: "live-studio", "usage page": "usage", "graphs page": "usage", graphs: "usage", "draw pad": "draw", "drawing pad": "draw",
 };
 /** The mod's own pages show inside Home. */
-const IN_HOME = new Set(["mod", "models", "sandbox", "animmap", "modfeed", "modquestions", "console", "tray"]);
+const IN_HOME = new Set(["mod", "models", "sandbox", "animmap", "modfeed", "modquestions", "console", "tray", "docs"]);
 export function inPage(part: string): BuilderPage | null {
   const all = PAGE_GROUPS.flatMap((g) => g.pages);
   for (const n of inNames(part)) {

@@ -40,7 +40,7 @@ import {
   GONE_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, STOPPED_WORDS, TITLE, groupRunning, keyWords, mbWords, nameWords, readRunning, stopsWords,
   type RunJob, BIG_WORDS, JOB_STOP_WORDS, LOOSE_WORDS, barShare, isBig, jobName, jobWords, namesWords,
   totalWords, underWords, watcherWords, worthALook, guardWords, waitingWords, lastStopWords, type RunningNow, type Who,
-  idleToStop, keptWhy, keptWords, memNow, orderChats, rankOf, staleWords, stateNow, stopAllWords,
+  idleToStop, keptWhy, keptWords, memNow, orderChats, rankOf, staleWords, stateNow, stopAllWords, BACKGROUND_TIP, isWorkingChat, onItsOwnWork,
 } from "./running";
 
 const READ_EVERY_MS = 15_000, READ_OPEN_MS = 4_000;
@@ -219,7 +219,7 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
           {idle.pids.length ? (
             <div className="flex px-3 py-1.5" style={{ borderBottom: "1px solid rgba(255,255,255,.12)" }}>
               <button type="button" data-running-stop-all={idle.pids.length} data-running-stop-all-mb={Math.round(idle.mb)} onClick={() => void press(idle.pids)}
-                title="Stops every idle chat program at once. Working chats and coordinators are kept. Each chat stays in the sidebar and starts again when you type in it."
+                title="Stops every chat that is done and has nothing running. Working chats, chats waiting on a command or server of their own, and coordinators are kept. Each chat stays in the sidebar and starts again when you type in it."
                 className="w-full rounded-md font-black" style={{ padding: "4px 10px", fontSize: 12, color: "#fff", background: "rgba(255,90,90,.34)", border: "1px solid rgba(255,120,120,.7)" }}>
                 {priv ? `Stop all ${idle.pids.length} idle` : stopAllWords(idle.pids.length, idle.mb)}
               </button>
@@ -239,7 +239,7 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
                       <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: 12, lineHeight: 1.35 }}>
                         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                           <b data-running-name="" className="min-w-0 truncate" style={{ color: w?.colour ?? "#fff", maxWidth: "100%" }} title={priv ? undefined : c.name}>{name}</b>
-                          <span data-running-state="" className="shrink-0 font-bold" style={{ color: rank === 2 ? DONE_TINT : STATE_TINT[c.status] ?? SOFT }}>{stateNow(c, w)}</span>
+                          <span data-running-state="" className="shrink-0 font-bold" style={{ color: rank === 2 ? DONE_TINT : isWorkingChat(c) && c.status === "idle" ? STATE_TINT.busy : STATE_TINT[c.status] ?? SOFT }}>{stateNow(c, w)}</span>
                           {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }} title={jobs.length ? `the chat ${mbWords(c.mb)}, what it started ${mbWords(mb - c.mb)}` : undefined}>{memNow(mb, w, c)}</span>}
                           {stops ? <span data-running-stops="" className="shrink-0" style={{ color: AMBER }}>{stops}</span> : null}
                         </span>
@@ -248,7 +248,7 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
                         {bar(mb, w?.colour ?? "rgba(255,255,255,.35)")}
                         {said[c.pid]?.bad ? <span data-running-said={c.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[c.pid]?.words}</span> : null}
                       </span>
-                      {stopKey(c.pid, name, keptWords(kept))}
+                      {stopKey(c.pid, name, keptWords(kept), onItsOwnWork(c) ? BACKGROUND_TIP : undefined)}
                     </span>
                     {jobs.map((j) => jobRow(j, true))}
                   </li>

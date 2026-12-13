@@ -6,7 +6,9 @@
  */
 
 /** 🛑 RUNSTOP: `since` = when its last step began or ended (ms; null from an older Helper), `coord` = a coordinator's program. */
-export type RunChat = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; stopsAt: number | null; since?: number | null; coord?: boolean };
+export type RunChat = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; stopsAt: number | null; since?: number | null; coord?: boolean;
+  /** 📊 USAGELINES: what an idle chat still has going ("shell", "test server", "helper"); from the Helper, else read off its jobs. */
+  background?: string[] };
 /**
  * 🧹 SWEEP3 (J, 27 Nov: "Yes, group them"): one test server is one row: its starter, the server and its build workers,
  * `mb` all of them. `owner` = the chat program's pid when the watch knows whose it is; `stopsAt` = when the watch stops it.
@@ -52,7 +54,7 @@ export function readRunning(raw: unknown): RunningNow | null {
     const p = pid(x?.pid);
     if (p === null) continue;
     const stops = Date.parse(text(x.stopsAt)), since = Date.parse(text(x.since));
-    chats.push({ pid: p, chat: text(x.chat) || null, name: text(x.name) || "(unnamed)", status: text(x.status) || "unknown", idleMin: Math.floor(num(x.idleMin)), mb: num(x.mb), running: Array.isArray(x.running) ? x.running.filter((n): n is string => typeof n === "string" && !!n) : [], stopsAt: Number.isFinite(stops) ? stops : null, since: Number.isFinite(since) ? since : null, coord: x.coord === true || isCoordName(text(x.name)) });
+    chats.push({ pid: p, chat: text(x.chat) || null, name: text(x.name) || "(unnamed)", status: text(x.status) || "unknown", idleMin: Math.floor(num(x.idleMin)), mb: num(x.mb), running: Array.isArray(x.running) ? x.running.filter((n): n is string => typeof n === "string" && !!n) : [], stopsAt: Number.isFinite(stops) ? stops : null, since: Number.isFinite(since) ? since : null, coord: x.coord === true || isCoordName(text(x.name)), ...(Array.isArray(x.background) ? { background: x.background.filter((n): n is string => typeof n === "string" && !!n).slice(0, 8) } : {}) });
   }
   const servers: RunServer[] = [];
   for (const x of r.servers as Record<string, unknown>[]) {
@@ -68,6 +70,7 @@ export function readRunning(raw: unknown): RunningNow | null {
   const w = text(r.watcher);
   const updated = Date.parse(text(r.updated));
   const jobs = Array.isArray(r.jobs) ? readJobs(r.jobs as Record<string, unknown>[], servers) : servers.map(serverJob);
+  for (const c of chats) c.background ??= backgroundOf(c, jobs);
   return { jobs, now: num(r.now) || Date.now(), stale: r.stale === true, live: r.live === true, updated: Number.isFinite(updated) ? updated : null, watcher: w === "on" || w === "started" || w === "rest" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers, guard: readGuard(r.guard) };
 }
 
@@ -221,7 +224,7 @@ export function watcherWords(r: Pick<RunningNow, "watcher" | "idleLimitMin" | "i
   return `An idle program stops after ${r.idleLimitMin} min (${r.idleWithWorkLimitMin} with something still running under it). The chat stays; it starts again when you type in it.`;
 }
 /** Anything J would want to see without opening the list: an idle program, a server left behind, low memory or a job waiting. */
-export const worthALook = (r: Pick<RunningNow, "chats" | "servers" | "watcher" | "guard"> & Partial<Pick<RunningNow, "jobs">>) => r.watcher === "off" || r.chats.some((c) => c.status === "idle") || r.servers.some((x) => x.orphan) || !!r.jobs?.some((j) => j.orphan || isBig(j)) || !!r.guard?.paused || !!r.guard?.waiting.length;
+export const worthALook = (r: Pick<RunningNow, "chats" | "servers" | "watcher" | "guard"> & Partial<Pick<RunningNow, "jobs">>) => r.watcher === "off" || r.chats.some((c) => !isWorkingChat(c)) || r.servers.some((x) => x.orphan) || !!r.jobs?.some((j) => j.orphan || isBig(j)) || !!r.guard?.paused || !!r.guard?.waiting.length;
 
 /** "20.1 GB free · heavy jobs 1 of 2"; under the floor: "Memory low: 2.1 GB free (under 3.0 GB) · new heavy jobs wait". */
 export function guardWords(g: GuardNow): string {
@@ -263,21 +266,34 @@ export function mbOfChat(now: RunningNow | null, chatId: string): number | null 
 
 /** A coordinator by its name (🧭 or "Coordinator"), for a Helper that does not say. */
 export const isCoordName = (name: string) => /🧭|coordinator/i.test(name);
-/** Working = a turn running now or waiting on J: anything but idle. */
-export const isWorkingChat = (c: Pick<RunChat, "status">) => c.status !== "idle";
+/**
+ * 📊 USAGELINES (J, 12 Dec 2026: "stop all idle stopped all my running chats and failed their background commands"): a chat
+ * says "idle" as soon as its turn ends, also while a command it left running is about to wake it. Such a chat is working.
+ */
+export function backgroundOf(c: Pick<RunChat, "pid" | "running">, jobs: Pick<RunJob, "kind" | "owner">[]): string[] {
+  const out = new Set(jobs.filter((j) => j.owner === c.pid).map((j) => KIND_WORDS[j.kind]));
+  if (!out.size && c.running.some((n) => /^(bash|sh)(\.exe)?$/i.test(n))) out.add(KIND_WORDS.bash);
+  return [...out];
+}
+export const onItsOwnWork = (c: Pick<RunChat, "status" | "background">) => c.status === "idle" && !!c.background?.length;
+/** Working = a turn running now, waiting on J, or waiting on a command, server or helper of its own. */
+export const isWorkingChat = (c: Pick<RunChat, "status" | "background">) => c.status !== "idle" || onItsOwnWork(c);
+/** A chat whose turn ended this recently may be between two turns: "Stop all idle" leaves it. */
+export const RESTED_MIN = 2;
+export const BACKGROUND_TIP = "It waits on work of its own: Stop ends that work too.";
 export const WORKING_WORDS = "working: stop it from its chat";
 export const COORD_WORDS = "a coordinator: stop it from its chat";
 export type Kept = "working" | "coordinator" | null;
 /** Why a chat is kept (its Stop greyed), or null when J may stop it. */
 export function keptWhy(c: Pick<RunChat, "status" | "name" | "coord">, who: Who | null): Kept {
   if (c.coord || who?.coord || isCoordName(c.name)) return "coordinator";
-  if (isWorkingChat(c)) return "working";
+  if (c.status !== "idle") return "working";
   return null;
 }
 export const keptWords = (k: Kept) => (k === "coordinator" ? COORD_WORDS : k === "working" ? WORKING_WORDS : "");
 
 /** Its place: 0 working, 1 idle, 2 finished (idle, its chat done on the board). */
-export function rankOf(c: Pick<RunChat, "status">, who: Who | null): 0 | 1 | 2 { return isWorkingChat(c) ? 0 : who?.done ? 2 : 1; }
+export function rankOf(c: Pick<RunChat, "status" | "background">, who: Who | null): 0 | 1 | 2 { return isWorkingChat(c) ? 0 : who?.done ? 2 : 1; }
 /** When it last moved (ms): its own status time, else now less its idle minutes. */
 const lastMoved = (c: Pick<RunChat, "since" | "idleMin">, now: number) => c.since ?? now - c.idleMin * 60_000;
 /** Working chats first, then idle, then finished; most recent first inside each. */
@@ -285,17 +301,18 @@ export function orderChats<G extends { chat: RunChat }>(groups: G[], who: (chat:
   return groups.map((g) => ({ g, r: rankOf(g.chat, who(g.chat.chat)), t: lastMoved(g.chat, now) })).sort((a, b) => a.r - b.r || b.t - a.t || a.g.chat.pid - b.g.chat.pid).map((x) => x.g);
 }
 /** The row's state: "working now", "waiting for you", "idle 23 min", "finished · idle 2 h". */
-export function stateNow(c: Pick<RunChat, "status" | "idleMin">, who: Who | null): string {
+export function stateNow(c: Pick<RunChat, "status" | "idleMin" | "background">, who: Who | null): string {
   if (c.status === "busy") return "working now";
   if (c.status === "waiting") return "waiting for you";
   if (c.status !== "idle") return c.status;
+  if (onItsOwnWork(c)) return `waiting on its ${c.background!.join(", ")}`;
   return who?.done ? `finished · idle ${span(c.idleMin)}` : `idle ${span(c.idleMin)}`;
 }
 /** What one row holds, said plainly: "still using 300 MB" for a finished chat, else the memory alone. */
 export const memNow = (mb: number, who: Who | null, c: Pick<RunChat, "status">) => (who?.done && c.status === "idle" ? `still using ${mbWords(mb)}` : mbWords(mb));
-/** Every chat J may stop now (idle, not a coordinator), with what stopping them all frees (their test servers too). */
+/** Every chat J may stop now (idle for a while, nothing of its own running, not a coordinator), with what stopping them all frees (their test servers too). */
 export function idleToStop(groups: ChatGroup[], who: (chat: string | null) => Who | null): { pids: number[]; mb: number } {
-  const pick = groups.filter((g) => keptWhy(g.chat, who(g.chat.chat)) === null);
+  const pick = groups.filter((g) => keptWhy(g.chat, who(g.chat.chat)) === null && !isWorkingChat(g.chat) && !g.jobs.length && g.chat.idleMin >= RESTED_MIN);
   return { pids: pick.map((g) => g.chat.pid), mb: pick.reduce((a, g) => a + g.mb, 0) };
 }
 /** "Stop all 21 idle · frees 6.2 GB". */
