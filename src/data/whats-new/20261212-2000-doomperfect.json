@@ -1,0 +1,11 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T20:00:00Z",
+  "added": [
+    { "words": "The Iron Monarch, live: walk, run, jump and fly him. His cape is real cloth that only his movement and the wind move", "where": "[data-skins-view=live]", "open": [], "in": "Builder → Skins" },
+    { "words": "Four powers with black dots boiling in the light: a gauntlet beam, a twin beam, a sphere you throw and a burst. They break stone; the energy is any colour you like", "where": "[data-doom-power]", "open": ["[data-skins-view=live]"], "in": "Builder → Skins" },
+    { "words": "Dye: one press recolours everything of one kind, all his greens say, and keeps the shading", "where": "[data-skin-tool=dye]", "open": ["[data-skins-view=paint]"], "in": "Builder → Skins" },
+    { "words": "The Iron Monarch's skin file is redrawn: a cleaner mask, clasps and chain, banded steel, a cape with folds", "where": "[data-skin-design=monarch]", "open": ["[data-skins-view=paint]"], "in": "Builder → Skins" }
+  ],
+  "removed": []
+}
