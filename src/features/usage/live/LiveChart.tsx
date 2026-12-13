@@ -18,13 +18,14 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { AlarmClock, Bot, CornerUpLeft, FilePen, GitMerge, MessageCircle, MessageSquareText, Search, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
+import { AlarmClock, Bot, ChevronLeft, ChevronRight, CornerUpLeft, Eye, FilePen, FlaskConical, GitMerge, Hammer, Hourglass, Mail, MessageCircle, Play, X, MessageSquareText, Search, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
 import { tok } from "../../agents/graph/tokenLay";
 import { activeMs, modelName, perMinute, toolColour, turnGroups } from "../usageFacts";
 import { WhatItDid } from "./Bars";
 import { useInkMenu, useStatusInk, type InkOf } from "./StatusInk";
 import { STATUS, STATUS_ORDER, spanOf, turnFacts, type LineStatus } from "./lineStatus";
-import { at, clockOf, handoffs, lengthAt, linesOf, modelCode, roomy, stepAt, weekWords, type Handoff, type LiveChat, type LiveLine, type LiveMark, type WeekStep } from "./liveMath";
+import { at, clockOf, handoffs, lengthAt, linesOf, modelCode, roomy, stepAt, unshown, weekWords, type Handoff, type LiveChat, type LiveLine, type LiveMark, type WeekStep } from "./liveMath";
+import { CAUSE, IDLE_WORDS, causeOf, costWords, isWake, whyOf, type Cause } from "./wakes";
 
 export type ChartChat = LiveChat & { model: string; effort: string; weekPct: number | null; mb?: number | null; notes?: { at: string; words: string }[] };
 
@@ -34,10 +35,11 @@ const MIN_SPAN = 60_000, START_SPAN = 45 * 60_000, FLY_MS = 2600, FRAME_MS = 33;
 /** Newer than this when the chart sees it, a hand-over flies on its own. */
 const FRESH_MS = 60_000;
 
-const WAKE_WORDS: Record<string, string> = { job: "its own background job ended", message: "another chat's message", report: "a chat it started finished", merge: "a merge", other: "the app" };
-function iconOf(m: LiveMark): { Icon: LucideIcon; colour: string } {
+/** ⏰ WAKEWHY: a wake wears its cause. */
+const WAKE_ICON: Record<Cause, LucideIcon> = { test: FlaskConical, build: Hammer, command: SquareTerminal, wait: Hourglass, watch: Eye, helper: Bot, report: CornerUpLeft, coordinator: Mail, message: Mail, alarm: AlarmClock, merge: GitMerge, app: AlarmClock };
+function iconOf(m: LiveMark, cause: Cause | null): { Icon: LucideIcon; colour: string } {
   if (m.kind === "J") return { Icon: MessageCircle, colour: "#ffffff" };
-  if (m.kind === "wake") return { Icon: m.what === "merge" ? GitMerge : AlarmClock, colour: AMBER };
+  if (m.kind === "wake") return cause ? { Icon: WAKE_ICON[cause], colour: CAUSE[cause].ink } : { Icon: Play, colour: AMBER };
   const t = m.what.toLowerCase(), colour = toolColour(m.what);
   if (/^(read|grep|glob|ls|cat|find|web|get_page|read_)/.test(t)) return { Icon: Search, colour };
   if (/^(edit|write|multiedit|notebook)/.test(t)) return { Icon: FilePen, colour };
@@ -46,8 +48,7 @@ function iconOf(m: LiveMark): { Icon: LucideIcon; colour: string } {
   if (t === "reply") return { Icon: MessageSquareText, colour };
   return { Icon: Wrench, colour };
 }
-export const markWords = (m: LiveMark) => (m.kind === "J" ? `Turn ${m.turn}: your message` : m.kind === "wake" ? `Turn ${m.turn}: a wake, ${WAKE_WORDS[m.what] ?? WAKE_WORDS.other}`
-  : m.kind === "week" ? `Pushed the week to ${m.what}%` : `${m.what}${m.n > 1 ? ` ×${m.n}` : ""}: ${tok(m.tokens)}`);
+export const markWords = (m: LiveMark) => (m.kind === "week" ? `Pushed the week to ${m.what}%` : `${m.what}${m.n > 1 ? ` ×${m.n}` : ""}: ${tok(m.tokens)}`);
 
 type View = { end: number; span: number; top: number; follow: boolean };
 type Head = { cum: number; seen: { t: number; cum: number }[] };
@@ -57,8 +58,10 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
   const plot = React.useRef<SVGGElement>(null);
   const [w, setW] = React.useState(0);
   const [focus, setFocus] = React.useState<string | null>(null);
-  const [hover, setHover] = React.useState<{ line: string; u: number } | null>(null);
+  const [hover, setHover] = React.useState<{ line: string; u: number; /** On a mark: its chat and turn, which start where the step before ended. */ mark?: { chat: string; i: number } } | null>(null);
   const [live, setLive] = React.useState(true);
+  /* ⏰ WAKEWHY: the turn whose mark was pressed, open under the chart. */
+  const [told, setTold] = React.useState<{ chat: string; turn: number } | null>(null);
   /* The scale React last drew marks for; frames in between only move them. */
   const [drawn, setDrawn] = React.useState({ start: 0, span: START_SPAN, top: 1 });
   const [fly, setFly] = React.useState<{ h: Handoff; n: number; t0: number } | null>(null);
@@ -259,7 +262,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
   const focused = focus ? data.lines.find((l) => l.id === focus) ?? null : null;
   const few = data.lines.filter((l) => l.running).length <= 4 || !!focus;
   const abs: React.CSSProperties = { position: "absolute", left: 0, top: 0, willChange: "transform" };
-  const card = hl && hover ? <Card line={hl} u={hover.u} ink={ink} chat={byId.get(stepAt(hl, hover.u)?.chat ?? hl.chats[0]!)!} /> : null;
+  const card = hl && hover ? <Card line={hl} u={hover.u} mark={hover.mark} who={(id) => byId.get(id)} ink={ink} chat={byId.get(hover.mark?.chat ?? stepAt(hl, hover.u)?.chat ?? hl.chats[0]!)!} /> : null;
   const side = compact && card && box.current ? box.current.closest("[data-agents-left], [data-agents-docked]")?.getBoundingClientRect() ?? box.current.getBoundingClientRect() : null;
 
   return (
@@ -268,7 +271,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         onPointerDown={(e) => { if (e.button || (e.target as HTMLElement).closest("button")) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, end: v.current.end, moved: false }; }}
         onPointerMove={(e) => {
           const d = drag.current;
-          if (!d) { const n = nearest(e); setHover((was) => (was?.line === n?.line && was?.u === n?.u ? was : n)); return; }
+          if (!d) { if ((e.target as HTMLElement).closest("[data-live-turn]")) return; const n = nearest(e); setHover((was) => was?.mark ? n : (was?.line === n?.line && was?.u === n?.u ? was : n)); return; }
           if (Math.abs(e.clientX - d.x) > 3) d.moved = true;
           if (d.moved) { v.current.end = d.end - ((e.clientX - d.x) / W) * v.current.span; hold(); }
         }}
@@ -304,9 +307,20 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         </svg>
         {data.lines.flatMap((l) => {
           const c = tail(l), dim = hover && hover.line !== l.id;
+          const near = l.marks.filter((m) => { const px = scaleX(m.u); return px > -W * 0.1 && px < W * 1.1; }), kept = roomy(near, scaleX, few ? 26 : 40, few || hover?.line === l.id), small = unshown(near, kept);
           return [
-            ...roomy(l.marks.filter((m) => { const px = scaleX(m.u); return px > -W * 0.1 && px < W * 1.1; }), scaleX, few ? 26 : 40, few || hover?.line === l.id).map((m) => {
-              const { Icon, colour } = iconOf(m);
+            ...[...small, ...kept].map((m) => {
+              const t = m.kind === "wake" || m.kind === "J" ? byId.get(m.chat)?.turns.find((q) => q.n === m.turn) : undefined;
+              const { Icon, colour } = iconOf(m, isWake(t) ? causeOf(t!, (id) => byId.get(id)) : null);
+              if (t) {
+                const words = `${byId.get(m.chat)!.label}: ${m.kind === "J" ? "your message" : `woke, ${whyOf(t, (id) => byId.get(id))}`}`, dot = small.includes(m), on = told?.chat === m.chat && told.turn === m.turn;
+                return (
+                  <span key={`${l.id}:${m.kind}:${m.chat}:${m.i}`} data-live-mark={m.kind} data-cause={t.by === "J" ? "you" : isWake(t) ? causeOf(t, (id) => byId.get(id)) : "start"} data-u={m.u} data-cum={m.cum} style={{ ...abs, zIndex: dot ? 1 : 2, opacity: dim ? 0.25 : l.running ? 1 : 0.65 }}>
+                    <button type="button" data-live-turn={m.turn} data-dot={dot ? "1" : undefined} aria-label={`${words}. Press for what it did.`} onPointerEnter={() => setHover({ line: l.id, u: m.u, mark: { chat: m.chat, i: m.i } })} onFocus={() => setHover({ line: l.id, u: m.u, mark: { chat: m.chat, i: m.i } })} onClick={() => setTold(on ? null : { chat: m.chat, turn: m.turn })}
+                      style={{ position: "absolute", transform: "translate(-50%, -50%)", display: "grid", placeItems: "center", width: dot ? 8 : 18, height: dot ? 8 : 18, padding: 0, borderRadius: dot ? "50%" : 5, background: dot ? colour : "#0d0620", border: `1px ${t.idle ? "dashed" : "solid"} ${on ? "#fff" : colour}`, cursor: "pointer" }}>{dot ? null : <Icon aria-hidden style={{ width: 11, height: 11, color: colour }} />}</button>
+                  </span>
+                );
+              }
               return (
                 <span key={`${l.id}:${m.kind}:${m.chat}:${m.i}:${m.what}`} data-live-mark={m.kind} data-u={m.u} data-cum={m.cum} title={markWords(m)} style={{ ...abs, zIndex: 1, opacity: dim ? 0.25 : l.running ? 1 : 0.65, pointerEvents: "none" }}>
                   {m.kind === "week"
@@ -363,7 +377,8 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
       {menu}
       {compact
         ? side && card ? createPortal(<div data-live-card="" style={{ position: "fixed", zIndex: 90, left: Math.min(side.right + 8, window.innerWidth - 308), top: Math.max(8, Math.min(box.current!.getBoundingClientRect().top, window.innerHeight - 190)), width: 300, padding: "9px 11px", borderRadius: 10, background: "rgba(13,6,32,.97)", border: `1px solid ${tail(hl!).colour}`, pointerEvents: "none" }}>{card}</div>, document.body) : null
-        : <div data-live-card="" style={{ height: 130, padding: "8px 2px", overflow: "hidden", borderTop: `1px solid ${GRID}` }}>{card ?? <span style={{ color: MUTED, fontSize: 12 }}>Point at a line for what it was doing. Press it to fill the chart. Drag to move, Ctrl + wheel to zoom.</span>}</div>}
+        : <div data-live-card="" style={{ height: 150, padding: "8px 2px", overflow: "hidden", borderTop: `1px solid ${GRID}` }}>{card ?? <span style={{ color: MUTED, fontSize: 12 }}>Point at a line for what it was doing. Press it to fill the chart. Drag to move, Ctrl + wheel to zoom.</span>}</div>}
+      {told && byId.get(told.chat) ? <TurnTold chat={byId.get(told.chat)!} turn={told.turn} who={(id) => byId.get(id)} onTurn={(n) => setTold(n === null ? null : { chat: told.chat, turn: n })} /> : null}
       {focused && !compact ? <WhatItDid steps={byId.get(focused.chats[focused.chats.length - 1]!)!.steps} onPoint={(t) => { const p = t === null ? null : focused.pts.find((q) => q.at === t); setHover(p ? { line: focused.id, u: p.u } : null); }} /> : null}
     </div>
   );
@@ -374,20 +389,44 @@ function handWords(h: Handoff, byId: Map<string, ChartChat>): string {
   return h.kind === "message" ? `${a?.label} sent ${b?.label} a message` : `${a?.label} started ${b?.label}${notes.length ? ` with ${notes.length} of your notes:\n${notes.slice(0, 6).map((n) => `• ${n.words}`).join("\n")}` : ""}`;
 }
 
+/** ⏰ WAKEWHY: one turn, opened by its mark: why it began, what it cost, what it did in order. The arrows go to the chat's other turns. */
+function TurnTold({ chat, turn, who, onTurn }: { chat: ChartChat; turn: number; who: (id: string) => ChartChat | undefined; onTurn: (n: number | null) => void }) {
+  const k = chat.turns.findIndex((t) => t.n === turn), t = chat.turns[k], steps = chat.steps.filter((s) => s.turn === turn);
+  if (!t) return null;
+  const key: React.CSSProperties = { flex: "none", display: "grid", placeItems: "center", width: 24, height: 24, padding: 0, borderRadius: 6, border: `1px solid ${GRID}`, background: "rgba(8,4,16,.6)", color: INK, cursor: "pointer" };
+  const go = (d: number) => chat.turns[k + d]?.n;
+  return (
+    <div data-live-told={`${chat.id}:${turn}`} style={{ marginTop: 6, padding: "7px 9px", borderRadius: 10, border: `1px solid ${chat.colour}`, background: "rgba(8,4,16,.6)", fontSize: 12, lineHeight: 1.45, color: INK }}>
+      <div style={{ display: "flex", gap: 5, alignItems: "flex-start" }}>
+        <div style={{ flex: "1 1 0", minWidth: 0, overflowWrap: "anywhere" }}>
+          <b style={{ color: chat.colour }}>{chat.emoji} {chat.label}</b> turn {k + 1} of {chat.turns.length}, {new Date(t.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }).replace(":", " ")}
+          <div data-live-told-why=""><b style={{ color: isWake(t) ? CAUSE[causeOf(t, who)].ink : INK }}>{isWake(t) ? "Woke: " : "Began: "}{whyOf(t, who)}</b></div>
+          <div data-live-told-cost="" style={{ color: MUTED }}>{costWords(chat, t)}{t.idle ? <span style={{ color: "#ff8a8a" }}> · not needed: it {IDLE_WORDS}</span> : null}</div>
+        </div>
+        <button type="button" aria-label="The turn before" disabled={k < 1} style={{ ...key, opacity: k < 1 ? 0.4 : 1 }} onClick={() => onTurn(go(-1)!)}><ChevronLeft aria-hidden style={{ width: 14, height: 14 }} /></button>
+        <button type="button" aria-label="The next turn" disabled={k >= chat.turns.length - 1} style={{ ...key, opacity: k >= chat.turns.length - 1 ? 0.4 : 1 }} onClick={() => onTurn(go(1)!)}><ChevronRight aria-hidden style={{ width: 14, height: 14 }} /></button>
+        <button type="button" data-live-told-shut="" aria-label="Close" style={key} onClick={() => onTurn(null)}><X aria-hidden style={{ width: 14, height: 14 }} /></button>
+      </div>
+      {steps.length ? <WhatItDid steps={steps} /> : null}
+    </div>
+  );
+}
+
 /** What a line was doing at one place: the chat, its model and effort, whose turn it was, the step and the thinking round it. */
-function Card({ line, u, chat, ink }: { line: LiveLine; u: number; chat: ChartChat; ink: InkOf }) {
-  const p = stepAt(line, u), s = p ? chat.steps[p.i] : undefined;
+function Card({ line, u, mark, chat, ink, who }: { line: LiveLine; u: number; mark?: { chat: string; i: number }; chat: ChartChat; ink: InkOf; who: (id: string) => ChartChat | undefined }) {
+  const p = (mark && line.pts.findLast((q) => q.chat === mark.chat && q.i === mark.i)) || stepAt(line, u), s = p ? chat.steps[p.i] : undefined;
   const turn = s ? chat.turns.find((t) => t.n === s.turn) : undefined;
   const mine = s ? chat.steps.filter((q) => q.turn === s.turn) : [];
   const thought = mine.filter((q) => q.kind === "think");
   const rate = perMinute(chat.steps.reduce((a, q) => a + q.tokens, 0), activeMs(chat.steps.map((q) => q.at)));
-  const facts = turnFacts(chat), len = lengthAt(line, u), from = len && line.pts[len.from]!, to = len && line.pts[len.to]!;
+  const facts = turnFacts(chat), len = lengthAt(line, mark && p ? p.u : u), from = len && line.pts[len.from]!, to = len && line.pts[len.to]!;
   const near = p && s ? thought.reduce<(typeof thought)[number] | null>((a, b) => (!a || Math.abs(b.at - s.at) < Math.abs(a.at - s.at) ? b : a), null) : null;
   return (
     <div data-live-card-of={chat.id} style={{ fontSize: 12, lineHeight: 1.45, color: INK }}>
       <div><b style={{ color: chat.colour }}>{chat.emoji} {chat.label}</b> <b data-live-card-model="">{modelName(chat.model)}{chat.effort ? ` ${chat.effort}` : ""}</b> <span style={{ color: MUTED }}>{[tok(at(line, u).cum), rate ? `${tok(rate)} a minute` : "", weekWords(chat.weekPct)].filter(Boolean).join(" · ")}</span></div>
       <div data-live-card-turns={facts.turns}><b>{facts.turns} turn{facts.turns === 1 ? "" : "s"}</b> · <b>{tok(facts.avg)}</b> a turn on average</div>
-      {s ? <div data-live-card-turn={turn?.by ?? "wake"} style={{ color: turn?.by === "J" ? "#fff" : AMBER }}>Turn {facts.nth(s.turn)}: {turn?.by === "J" ? "your message" : `a wake, ${WAKE_WORDS[turn?.wake?.kind ?? "other"] ?? WAKE_WORDS.other}`} <span style={{ color: MUTED }}>· {tok(mine.reduce((a, q) => a + q.tokens, 0))} in {mine.length} steps</span></div> : null}
+      {s ? <div data-live-card-turn={turn?.by ?? "wake"} style={{ color: turn?.by === "J" ? "#fff" : AMBER }}>Turn {facts.nth(s.turn)}: {turn?.by === "J" ? "your message" : turn ? `${isWake(turn) ? "woke, " : ""}${whyOf(turn, who)}` : "a wake"}</div> : null}
+      {s && turn ? <div data-live-card-cost="" style={{ color: MUTED }}>{costWords(chat, turn)}{turn.idle ? <span style={{ color: "#ff8a8a" }}> · {IDLE_WORDS}</span> : null}</div> : null}
       {s && len && from && to ? <div data-live-card-status={len.status} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b style={{ color: ink(len.status) }}>{STATUS[len.status].word}</b> <span style={{ color: MUTED }}>{tok(to.cum - from.cum)} in {spanOf(to.u - from.u)} ·</span> {s.what || "Thinking"}</div> : null}
       {mine.length > 1 ? <div data-live-card-steps="" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{turnGroups(mine).map((g, k) => <React.Fragment key={k}>{k ? <span style={{ color: MUTED }}> › </span> : null}<span style={{ color: toolColour(g.tool), fontWeight: s && s.at >= g.from && s.at <= g.to ? 800 : 400 }}>{g.tool}{g.n > 1 ? ` ×${g.n}` : ""}</span></React.Fragment>)}</div> : null}
       {near ? <div data-live-card-think="" style={{ color: MUTED, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Thought {thought.length === 1 ? "once" : `${thought.length} times`} this turn{near.what ? `, here before: ${near.what}` : ""}</div> : null}

@@ -27,6 +27,8 @@
  *
  * Red on base: there is no helper/remove/self-remove.ts and no /remove route.
  *
+ * Runs alone: it installs and removes a whole Helper and reads every running program (about a minute).
+ *
  *   node tests/helper-remove.mjs
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -348,7 +350,7 @@ console.log("5. the removal");
   check("its start-with-Windows shortcut is gone", !existsSync(join(startup, "Polio Helper Test.lnk")));
   check("the polio-helper:// link is gone", !regHas(`${classes}\\polio-helper`));
   check("the Installed apps entry is gone", !regHas(`${apps}\\PolioHelper-${instance}`));
-  check("what was running out of the folder is ended", !alive(ours.pid));
+  check("what was running out of the folder is ended", !alive(ours.pid), `node ${ours.pid}: ${text.split(/\r?\n/).filter((l) => /^(END process|  Windows gave only part)/.test(l)).join(" / ")}`);
   check("it checked each thing itself: GONE for all, STILL for none", /^GONE folder /m.test(text) && /^GONE desktop /m.test(text) && /^GONE apps /m.test(text) && !/^STILL /m.test(text), text.split(/\r?\n/).filter((l) => /^STILL /.test(l)).join(" | "));
   check("the copy that did it deleted itself", !existsSync(join(dirname(receipt), "remove.ps1")), readdirSync(dirname(receipt)).join(" "));
 

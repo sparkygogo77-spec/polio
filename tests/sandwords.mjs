@@ -11,6 +11,7 @@
  *         src/features/models/stage/places.ts src/features/hub/BehaviourPane.tsx src/features/models/stage/outline.ts
  */
 import "./lib/node-ts.mjs";
+import { withParts } from "./stagesplit-src.mjs";
 import { readFileSync } from "node:fs";
 import { checker } from "./header-lib.mjs";
 
@@ -59,12 +60,12 @@ const life = read("src/features/models/stage/life.ts"), guest = read("src/featur
 check("9. The pane's mood reaches the mind (first creature and guests)", life.includes("M.mood = this.status.mood") && life.includes("M.mood = m;") && guest.includes("this.mind.mood = this.status.mood") && guest.includes("this.mind.mood = m;"));
 
 /* 3. The first creature named and healthed like a guest. */
-const viewer = read("src/features/models/viewer.ts"), outline = read("src/features/models/stage/outline.ts"), guests = read("src/features/models/stage/guests.ts");
+const viewer = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts"), outline = read("src/features/models/stage/outline.ts"), guests = read("src/features/models/stage/guests.ts");
 check("10. The map, the markup's status line and the others see it by its file's name (not \"Scene\", \"main\" or \"croc root\")",
   viewer.includes("mainName(): string { return this.name ||") && outline.includes('name: st.mainName()') && guests.includes("const n = this.mainName()") && !outline.includes('name: w.look.name || "main"'));
 const mc = await import("../src/features/creatures/mc.ts");
 check("11. Its health comes from its Minecraft mob and size, as a guest's (the croc is not 20 while a guest croc is 100)",
-  viewer.includes("mcStatsFor(`${this.mainName()} ${this.src ?? \"\"}`, r).health") && viewer.includes("this.weighMain(); this.rideWorld") && guest.includes("mcStatsFor(this.name + \" \" + this.url, this.radius).health"),
+  viewer.includes("mcStatsFor(`${this.mainName()} ${this.src ?? \"\"}`, r).health") && viewer.includes("if (this.world) { this.weighMain(); this.stepAnvil(real); this.rideWorld(") && guest.includes("mcStatsFor(this.name + \" \" + this.url, this.radius).health"),
   `croc r2: ${mc.mcStatsFor("croc_r3_t1", 2).health}`);
 
 /* 4. The place's own panels and mobs. */

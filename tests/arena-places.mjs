@@ -36,5 +36,5 @@ for (const s of spots) {
   check(`5. ${s.name}: open air and solid ground`, air > n * 0.2 && solid > n * 0.1, `${air} air, ${solid} solid`);
 }
 const picker = readFileSync(new URL("../src/features/creatures/PlacePicker.tsx", import.meta.url), "utf8");
-check("6. The picker lists the arenas and loads them as files", /ARENA_SPOTS/.test(picker) && /group === "arena"[^]{0,200}?loadPlaceFile/.test(picker));
+check("6. The picker lists the arenas and loads them as files", /ARENA_SPOTS/.test(picker) && /const arena = s\.group === "arena";/.test(picker) && /else if \(view\.real \|\| arena\) f = await loadPlaceFile\(id\);/.test(picker));
 process.exit(done());

@@ -10,9 +10,10 @@
 export type StepKind = "think" | "tool" | "reply";
 export interface TokenStep { at: number; tokens: number; out: number; kind: StepKind; what: string; turn: number; /** 📊 USAGELINES: the files it changed (absent from an older Helper). */ files?: { f: string; add: number; gone: number }[] }
 /** 🕸 CHATGRAPH: what woke a turn and which chats it came from (helper/feeds/tokens.ts; absent on an older Helper). */
-export type WakeKind = "report" | "message" | "merge" | "job" | "other";
-export interface TurnWake { kind: WakeKind; from: string[] }
-export interface TokenTurn { n: number; at: number; by: "J" | "wake"; tokens: number; steps: number; wake?: TurnWake }
+export type WakeKind = "report" | "message" | "merge" | "job" | "alarm" | "start" | "other";
+/** ⏰ WAKEWHY: `job`, `cmd`, `ended`: which command's end woke it (absent on an older Helper, as are a turn's first, read and idle). */
+export interface TurnWake { kind: WakeKind; from: string[]; job?: "build" | "test" | "wait" | "watch" | "helper" | "command"; cmd?: string; ended?: "ok" | "failed" | "stopped" }
+export interface TokenTurn { n: number; at: number; by: "J" | "wake"; tokens: number; steps: number; wake?: TurnWake; first?: number; read?: number; idle?: boolean }
 export interface TokenChat { id: string; total: number; out: number; at: number; turns: TokenTurn[]; steps: TokenStep[] }
 export type TokensRead = { ok: true; now: number; chats: TokenChat[] } | { ok: false; error: string };
 export type ChatName = { label: string; emoji: string; colour: string };

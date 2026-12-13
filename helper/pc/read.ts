@@ -17,16 +17,28 @@ import type { PidLabel, RawProc, SessionInfo } from "./types.ts";
 
 export type Sample = { procs: RawProc[]; ports: Record<number, number[]> };
 
+/**
+ * 🛡 BASEGREEN (12 Dec 2026, measured: lists of 18 and 518 programs where about 1,500 ran): a busy PC can answer with only
+ * part of its list, and an error PowerShell keeps quiet about. A list that failed, or that the reading PowerShell itself is
+ * not in, is asked for again, four times at most. `row` is what is kept of each process (it needs `pid`).
+ */
+export const wholeList = (row: string) => `for ($n = 0; $n -lt 4; $n++) {
+    if ($n) { Start-Sleep -Milliseconds 400 }
+    $bad = $null
+    $p = @(Get-CimInstance Win32_Process -ErrorVariable bad | ForEach-Object {
+${row}
+    })
+    if (-not $bad -and $p.pid -contains $PID) { break }
+  }`;
+
 // One answer per line read: every process, then every listening port.
 const PS_LOOP = `
 $ErrorActionPreference = 'SilentlyContinue'
 while ($null -ne ($line = [Console]::In.ReadLine())) {
-  $p = @(Get-CimInstance Win32_Process | ForEach-Object {
-    $c = $_.CreationDate
+  ${wholeList(`    $c = $_.CreationDate
     @{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; name = $_.Name; cmd = $_.CommandLine;
        created = $(if ($c) { ([DateTimeOffset]$c).ToUnixTimeMilliseconds() } else { 0 });
-       memBytes = [int64]$_.WorkingSetSize; cpuMs = [int64](($_.KernelModeTime + $_.UserModeTime) / 10000) }
-  })
+       memBytes = [int64]$_.WorkingSetSize; cpuMs = [int64](($_.KernelModeTime + $_.UserModeTime) / 10000) }`)}
   $l = @(Get-NetTCPConnection -State Listen | ForEach-Object { @{ pid = [int]$_.OwningProcess; port = [int]$_.LocalPort } })
   [Console]::Out.WriteLine((@{ procs = $p; ports = $l } | ConvertTo-Json -Depth 3 -Compress))
   [Console]::Out.Flush()

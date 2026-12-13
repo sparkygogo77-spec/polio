@@ -98,10 +98,10 @@ ok(JSON.stringify(strip(a)) === JSON.stringify(strip(b)), "every other line, col
 const saved = path.join(ROOT, "src/features/mirror/programs/polio-tray.map.json");
 ok(fs.existsSync(saved) && fs.readFileSync(saved, "utf8") === JSON.stringify(map, null, 1) + "\n", "programs/polio-tray.map.json is the parser's map of the code (node scripts/mirror.mjs map)");
 
-// the Helper's own tray (helper/install/tray.ps1) reads too: Open, Pause all, Quit, unedited round trip identical
+// the Helper's own tray (helper/install/tray.ps1) reads too: Open, Pause all, Record a clip (CLIPCAP, 11 Dec), Quit, unedited round trip identical
 const hsrc = fs.readFileSync(path.join(ROOT, "helper/install/tray.ps1"), "utf8");
 const hm = parseTray(hsrc, "helper/install/tray.ps1", "Helper tray");
-ok(hm.items.map((i) => i.label.value).join() === "Open,Pause all,Quit" && exportPs1(hsrc, hm, {}) === hsrc, "the Helper's own tray: Open, Pause all, Quit; unedited export identical");
+ok(hm.items.map((i) => i.label.value).join() === "Open,Pause all,Record a clip (Ctrl+Alt+C),Quit" && exportPs1(hsrc, hm, {}) === hsrc, "the Helper's own tray: Open, Pause all, Record a clip, Quit; unedited export identical");
 const hq = hm.items.find((i) => i.label.value === "Quit");
 const hx = exportPs1(hsrc, hm, { items: { [hq.id]: { label: "Stop", action: hm.actions.find((x) => x.raw.includes("$config.dock")).id } } });
 ok(hx.includes("$quitItem = $menu.Items.Add('Stop')") && hx.includes("$quitItem.add_Click({ Start-Process $config.dock })"), "the Helper's tray: Quit renamed Stop and rebound to open the dock");

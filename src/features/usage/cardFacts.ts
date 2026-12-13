@@ -46,7 +46,7 @@ export function cardFacts(c: TokenChat | null | undefined, load: CardLoad | null
     turns: c.turns.length,
     steps: c.steps.length,
     byJ: c.turns.filter((t) => t.by === "J").length,
-    woke: c.turns.filter((t) => t.by === "wake").length,
+    woke: c.turns.filter((t) => t.by === "wake" && t.wake?.kind !== "start").length,
     thinks: c.steps.filter((s) => s.kind === "think").length,
     upMs: Math.max(0, lastAt - first),
     idleMs: Math.max(0, now - lastAt),

@@ -9,8 +9,9 @@
  */
 import { toolOf, type FactStep } from "../usageFacts.ts";
 import { statusOf, type LineStatus } from "./lineStatus.ts";
+import type { WakeTurn } from "./wakes.ts";
 
-export interface LiveTurn { n: number; at: number; by: "J" | "wake"; wake?: { kind: string; from: string[] } }
+export type LiveTurn = WakeTurn;
 export interface LiveChat {
   id: string; label: string; emoji: string; colour: string; kind: "coordinator" | "lane"; runBy: string | null;
   steps: FactStep[]; turns: LiveTurn[];
@@ -166,6 +167,9 @@ export function roomy(marks: LiveMark[], x: (u: number) => number, gap = 24, run
   }
   return kept.sort((a, b) => a.u - b.u);
 }
+
+/** ⏰ WAKEWHY: the wakes `roomy` left out, so every one can still be pointed at (a dot instead of an icon). */
+export const unshown = (marks: LiveMark[], kept: LiveMark[]): LiveMark[] => marks.filter((m) => m.kind === "wake" && !kept.includes(m));
 
 /** Work handed over: a chat started by another, or a message from one chat that woke another. */
 export interface Handoff { key: string; at: number; from: string; to: string; kind: "new" | "message" }

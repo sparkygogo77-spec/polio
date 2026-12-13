@@ -45,10 +45,12 @@ check("1: the old rotating line is gone (no FeedLine fallback)", !/<FeedLine cha
 check("1: the sentence at the bottom is gone", !/data-manager-line="1"/.test(am) && !/data-manager-line="2"/.test(am));
 
 /* 2. stop sign and MB on the head */
-check("2: MB and the stop sign are in the head", /<MbChip mb=\{mbNow\}/.test(head) && /\{stopSign\}/.test(head));
+/* 🧩 CPANELQ (J, 9 Dec): the stop square sits after the newest-message time, only while the chat runs; the MB is on its hover. */
+check("2: the stop square ends the pane's info line, only while the chat works", /const stopSign = stopsNow \? \(/.test(am) && /const stopsNow = isWorkingChat\(chat\)/.test(am) && /<InfoLine [^\n]*end=\{stopSign\}/.test(am) && !/\{stopSign\}/.test(head));
+check("2: its hover says the MB", /<StopSign [^]{0,160}?parts=\{runParts\}/.test(am) && /data-pane-stop-total=""/.test(src("panel/TickerBits.tsx")));
 check("2: the open-only row has no End and no second Stop", !/data-manager-end=/.test(am) && /<PaneQueue chat=\{chat\} noStop \/>/.test(am));
 const tb = src("panel/TickerBits.tsx");
-check("2: the stop sign is an octagon, brighter red on hover and press", /polygon points="7,1 17,1 23,7/.test(tb) && /:hover[^}]*--stop-fill:#ff2a4a/.test(tb) && /:active\{--stop-fill:#ff4d66;transform:scale/.test(tb));
+check("2: the stop sign is a red square, brighter on hover and press", /data-pane-stop=""[^]{0,900}?width: 12, height: 12, borderRadius: 2, background: "var\(--stop-fill, #e0202f\)"/.test(tb) && /:hover[^}]*--stop-fill:#ff2a4a/.test(tb) && /:active\{--stop-fill:#ff4d66;transform:scale/.test(tb));
 check("2: MB is read every 10 s", /EVERY_MS = 10_000/.test(src("running/useRunMb.ts")));
 
 /* 3. the turn clock */

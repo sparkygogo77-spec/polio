@@ -33,12 +33,17 @@ const part = (text, from, to) => { const a = text.indexOf(from); const b = a < 0
 /* ------------------------------------------------------------------ 2. Mark up's drags let go on unmount */
 {
   const layer = src("features/markup/MarkupLayer.tsx");
-  const grips = ["startDrag", "gripArea", "gripCreate", "gripFocus", "startLook", "gripRow"];
+  const grips = ["startDrag", "gripArea", "gripCreate", "gripFocus", "startLook"];
   const bodies = grips.map((g) => part(layer, `  const ${g} = (`, "\n  };\n"));
   const all = bodies.every((b) => /const off = dragListen\(mv, up\);/.test(b) && /\n\s+off\(\);/.test(b) && !/window\.addEventListener\("pointer/.test(b));
   const unmount = /React\.useEffect\(\(\) => \{ const offs = dragOffs\.current; return \(\) => \{ for \(const off of \[\.\.\.offs\]\) off\(\); \}; \}, \[\]\);/.test(layer);
   const listen = part(layer, "const dragListen = (", "\n  };\n");
-  check("2 MarkupLayer: all six drags listen through one kept cleanup, run on unmount",
+  /* 🧮 EDITBATCH (12 Dec): the rows' drag is its own hook now, shared by the three edit lists; the same rule holds there. */
+  const row = src("features/editbatch/useRowDrag.ts");
+  check("2 useRowDrag: the rows' drag takes its listeners and its timer off when its list goes",
+    /React\.useEffect\(\(\) => \(\) => stop\.current\?\.\(\), \[\]\);/.test(row) && /stop\.current = off;/.test(row) && /const off = \(\) => \{ window\.clearInterval\(timer\);/.test(row)
+    && (row.match(/removeEventListener\("pointer(move|up|cancel)", (mv|up|cancel), true\)/g) ?? []).length === 3 && !/gripRow/.test(layer));
+  check("2 MarkupLayer: all five drags listen through one kept cleanup, run on unmount",
     all && unmount && /dragOffs\.current\.add\(off\)/.test(listen) && /dragOffs\.current\.delete\(off\)/.test(listen) && (listen.match(/removeEventListener\("pointer(move|up|cancel)", (mv|up), true\)/g) ?? []).length === 3,
     `drags ${bodies.map((b, i) => `${grips[i]}:${/dragListen/.test(b)}`).join(" ")} unmount ${unmount}`);
 }
