@@ -2,9 +2,10 @@
  * 🎭 DOOMSKIN: painting on a skin's pixels. Pure sums on a 64 x 64 x 4 buffer, so a Node test runs the same code the
  * editor does. A colour is "#rrggbb".
  */
+import { dye } from "./dye.ts";
 import { SIDES, SIZE, mirrorOf, parts, rectOf, spotAt, type Layer } from "./layout.ts";
 
-export type Tool = "draw" | "rub" | "fill" | "pick" | "light" | "dark" | "speckle";
+export type Tool = "draw" | "rub" | "fill" | "pick" | "light" | "dark" | "speckle" | "dye";
 export type Px = Uint8ClampedArray;
 export interface Brush { tool: Tool; colour: string; size: number; both: boolean; slim: boolean; layer: Layer }
 
@@ -23,6 +24,7 @@ export function blank(slim = false): Px {
 export function dab(b: Px, px: number, py: number, o: Brush, noise: () => number = Math.random): number {
   const at = spotAt(px, py, o.slim);
   if (!at || at.layer !== o.layer || o.tool === "pick") return 0;
+  if (o.tool === "dye") { const from = colourAt(b, px, py); return from ? dye(b, from, o.colour) : 0; }
   let n = 0;
   const { rect } = at, done = new Set<number>();
   const one = (x: number, y: number) => {

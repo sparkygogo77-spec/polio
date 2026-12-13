@@ -53,6 +53,7 @@ import * as senses from "./stage/senses";
 import * as gaze from "./stage/gaze";
 import * as camclear from "./stage/camclear";
 import * as anvil from "./stage/anvil";
+import * as smart from "./stage/smart";
 import { RoundStand } from "@/features/sandrounds/stand";
 import { Companion } from "@/features/creatures/companion/companion";
 import type { HeldItem } from "@/features/play/hotbar";
@@ -272,6 +273,8 @@ export class ModelStage {
       this.mainHead?.restore();
       const held = this.paused || !!this.replaying;
       if (this.mixer && !held) { this.mainBend?.undo(); this.mainStitch?.undo(); this.mixer.update(real); this.knitMain(); this.dirty = true; }
+      /* 🧠 SMARTMOBS: everyone here senses and thinks before anyone moves. */
+      if (this.world && !held) smart.stepSmart.call(this, real);
       if (this.life && !held) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
       if (this.guests.length && !held) this.stepGuests(real);
       /* 🧟 ZOMBIESAND: the Zombies mode (rounds, zombies, the 1911), when it is on. */
@@ -294,6 +297,7 @@ export class ModelStage {
          while playing, so on pause the head, and with it the jaw and the beam, swung back to the clip's own pose. */
       if (this.world && this.mainHead && this.life) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, this.paused ? 0 : real * MOVE_TUNE.animSpeed); if (this.mainHead.yaw) this.mainStitch?.rejoin(this.mainHead.head); }
       if (this.thoughts) this.drawThoughts();
+      if (this.world) smart.drawSmart.call(this, held ? 0 : real);
       if (this.fish && !this.paused) this.stepFishNow(real);
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
       const moved = this.controls.update();
@@ -358,7 +362,7 @@ export class ModelStage {
   foe(...a: Parameters<typeof life.foeStage>) { return life.foeStage.call(this, ...a); }
   nearest(...a: Parameters<typeof life.nearest>) { return life.nearest.call(this, ...a); }
 
-  mainTask: { kind: "fight" | "chase" | "flee"; foe: Foe; left: number; strike: number; winding?: boolean; /** 🐺 PACKHUNT: time left of the swing its blow is in (s): its tusks sweep (`pack.ts`). */ swing?: number } | null = null;
+  mainTask: { kind: "fight" | "chase" | "flee"; foe: Foe; left: number; strike: number; winding?: boolean; /** 🐺 PACKHUNT: time left of the swing its blow is in (s): its tusks sweep (`pack.ts`). */ swing?: number; /** 🧠 SMARTMOBS: it chose this itself (its brain may change its mind). */ own?: boolean } | null = null;
   attack(...a: Parameters<typeof life.attack>) { return life.attack.call(this, ...a); }
   private stepMainTask(...a: Parameters<typeof life.stepMainTask>) { return life.stepMainTask.call(this, ...a); }
   mainWhy = "";
@@ -460,6 +464,10 @@ export class ModelStage {
      shake based on its movements". The engine is `creatures/fight.ts`; here: the shake, the rings and waves, who fights
      whom (a matchup, a brawl), slow motion and a replay of the last hit. */
   mainKnock: [number, number] = [0, 0];
+  /** 🧠 SMARTMOBS: the brains of this sandbox (`stage/smart.ts`): their switches, why one does what it does, what thinking costs. */
+  smartSwitch(...a: Parameters<typeof smart.smartSwitch>) { return smart.smartSwitch.call(this, ...a); }
+  smartReport(...a: Parameters<typeof smart.smartReport>) { return smart.smartReport.call(this, ...a); }
+  smartState() { return smart.smartState.call(this); }
   shakeMode: ShakeMode = (() => { try { const v = localStorage.getItem("polio.sandbox.shake.v1"); return (SHAKE_MODES as string[]).includes(v ?? "") ? (v as ShakeMode) : "full"; } catch { return "full"; } })();
   shakeAmp = 0;
   shakeT = 0;
@@ -933,7 +941,7 @@ export class ModelStage {
   snapshot(...a: Parameters<typeof camera.snapshot>) { return camera.snapshot.call(this, ...a); }
 
   dispose() {
-    this.anvil?.forge.dispose(); this.rounds?.dispose(); this.person?.dispose();
+    this.anvil?.forge.dispose(); this.rounds?.dispose(); this.person?.dispose(); smart.freeSmart(this);
     this.flyer?.end();
     this.playArm?.dispose();
     for (const d of this.labels.values()) d.remove();

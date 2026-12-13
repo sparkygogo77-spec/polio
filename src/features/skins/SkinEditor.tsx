@@ -14,7 +14,7 @@ interface Store { open: string | null; mine: Kept[] }
 const TOOLS: { id: Tool; icon: string; name: string; key: string; what: string }[] = [
   { id: "draw", icon: "✏️", name: "Draw", key: "B", what: "Paint pixels" }, { id: "rub", icon: "🧽", name: "Rub out", key: "E", what: "Clear clothes, or go back to bare skin" },
   { id: "fill", icon: "🎨", name: "Fill", key: "F", what: "Fill one patch of one colour" }, { id: "pick", icon: "💧", name: "Pick", key: "I", what: "Take a colour off the skin" },
-  { id: "light", icon: "☀️", name: "Lighter", key: "L", what: "Lift what is there" }, { id: "dark", icon: "🌑", name: "Darker", key: "D", what: "Shade what is there" }, { id: "speckle", icon: "✨", name: "Speckle", key: "S", what: "Rough up a flat colour" },
+  { id: "light", icon: "☀️", name: "Lighter", key: "L", what: "Lift what is there" }, { id: "dark", icon: "🌑", name: "Darker", key: "D", what: "Shade what is there" }, { id: "speckle", icon: "✨", name: "Speckle", key: "S", what: "Rough up a flat colour" }, { id: "dye", icon: "🧪", name: "Dye", key: "Y", what: "Recolour everything of one kind, all his greens say, and keep the shading" },
 ];
 
 /* ---- files ---- */
@@ -77,6 +77,7 @@ const CSS = `[data-skin-in]{display:grid;grid-template-columns:214px minmax(0,1f
 @container (max-width:680px){[data-skin-in]{grid-template-columns:minmax(0,1fr)}[data-skin-panel=figure]{height:440px}}`;
 
 export function SkinEditor(_: RouteProps) {
+  const keepTool = (t: Tool) => (t === "fill" || t === "dye" ? t : "draw");
   const px = React.useRef<Px>(blank()), [version, bump] = React.useReducer((n: number) => n + 1, 0);
   const [id, setId] = React.useState<string | null>(null), [name, setName] = React.useState("My skin"), [slim, setSlim] = React.useState(false);
   const [mine, setMine] = React.useState<Kept[]>([]), [say, setSay] = React.useState(""), [gone, setGone] = React.useState<Kept | null>(null), [over, setOver] = React.useState("");
@@ -108,7 +109,7 @@ export function SkinEditor(_: RouteProps) {
   const paint = (x: number, y: number, first: boolean) => {
     if (tool === "pick") { const c = colourAt(px.current, x, y) ?? null; if (c && first) { setColour(c); setTool("draw"); } return; }
     if (first) { start.current = px.current.slice(); was.current = null; }
-    if (!first && (tool === "fill" || (was.current && was.current[0] === x && was.current[1] === y))) return; // shading goes once over each pixel it crosses, not once a frame
+    if (!first && (tool === "fill" || tool === "dye" || (was.current && was.current[0] === x && was.current[1] === y))) return; // shading goes once over each pixel it crosses, not once a frame
     was.current = [x, y];
     if (dab(px.current, x, y, { tool, colour, size, both, slim, layer })) bump();
   };
@@ -169,8 +170,8 @@ export function SkinEditor(_: RouteProps) {
           <Row>{TOOLS.map((t) => <Key key={t.id} data-skin-tool={t.id} on={tool === t.id} colour={GOLD} title={`${t.what} (${t.key})`} onClick={() => setTool(t.id)} style={{ padding: "3px 9px" }}><span aria-hidden>{t.icon}</span> {t.name}</Key>)}</Row>
           <Row><span style={{ color: DIM }}>Brush</span>{[1, 2, 3].map((n) => <Key key={n} on={size === n} colour={GOLD} onClick={() => setSize(n)} aria-label={`Brush ${n} wide`}>{n}</Key>)}<Key data-skin-both="" on={both} colour={GOLD} title="What you paint on one half goes on the other" onClick={() => setBoth(!both)}>Both halves</Key></Row>
           <div style={{ display: "flex", gap: 10 }}>
-            <label title="Any colour" style={{ position: "relative", width: 52, height: 52, flex: "none", borderRadius: 9, background: colour, border: `1px solid ${INK}`, cursor: "pointer" }}><input data-skin-colour="" type="color" aria-label="Colour" value={colour} onChange={(e) => { setColour(e.target.value); if (tool !== "fill") setTool("draw"); }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer" }} /></label>
-            <div aria-label="Colours in this skin" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, 24px)", gap: 3, flex: 1, alignContent: "start" }}>{used.map((c) => <button key={c} type="button" data-skin-swatch={c} aria-label={`Colour ${c}`} aria-pressed={c === colour} onClick={() => { setColour(c); if (tool !== "fill") setTool("draw"); }} className="active:scale-90" style={{ width: 24, height: 24, borderRadius: 5, background: c, cursor: "pointer", border: c === colour ? `2px solid ${INK}` : `1px solid ${EDGE}` }} />)}</div>
+            <label title="Any colour" style={{ position: "relative", width: 52, height: 52, flex: "none", borderRadius: 9, background: colour, border: `1px solid ${INK}`, cursor: "pointer" }}><input data-skin-colour="" type="color" aria-label="Colour" value={colour} onChange={(e) => { setColour(e.target.value); setTool(keepTool); }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer" }} /></label>
+            <div aria-label="Colours in this skin" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, 24px)", gap: 3, flex: 1, alignContent: "start" }}>{used.map((c) => <button key={c} type="button" data-skin-swatch={c} aria-label={`Colour ${c}`} aria-pressed={c === colour} onClick={() => { setColour(c); setTool(keepTool); }} className="active:scale-90" style={{ width: 24, height: 24, borderRadius: 5, background: c, cursor: "pointer", border: c === colour ? `2px solid ${INK}` : `1px solid ${EDGE}` }} />)}</div>
           </div>
           <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
             <Doll hidden={hidden} flip={(p) => setHidden((h) => (h.includes(p) ? h.filter((x) => x !== p) : [...h, p]))} />

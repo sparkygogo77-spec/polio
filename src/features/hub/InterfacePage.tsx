@@ -7,13 +7,14 @@
  * change" writes the start of a message in the line beside it, and Home stays.
  */
 import * as React from "react";
-import { ArrowLeft, MessageSquarePlus, MonitorDot, SquareTerminal } from "lucide-react";
+import { ArrowLeft, FileText, MessageSquarePlus, MonitorDot, SquareTerminal } from "lucide-react";
 import { create } from "zustand";
 import { sayInLine } from "@/features/home/kinds";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { MirrorTray } from "@/features/mirror/MirrorTray";
+import { DocsList } from "@/features/docs/DocsList";
 
-export type InterfaceId = "console" | "tray";
+export type InterfaceId = "console" | "tray" | "docs";
 export const useInterfacePage = create<{ open: InterfaceId | null }>()(() => ({ open: null }));
 export const openInterface = (open: InterfaceId | null) => useInterfacePage.setState({ open });
 
@@ -22,6 +23,12 @@ const SANS = "Inter, system-ui, sans-serif";
 
 type Page = { name: string; colour: string; where: string; what: string; parts: { name: string; what: string }[]; ask: string };
 const PAGES: Record<InterfaceId, Page> = {
+  docs: {
+    name: "Documents", colour: "#7fd3ff", ask: "Change the Documents editor: ",
+    where: "Over the workspace, beside your chats.",
+    what: "Every document you opened, in the editor a chat's document opens in. What you type is kept in your copy; the file itself is not touched.",
+    parts: [],
+  },
   console: {
     name: "Console helper", colour: "#b28cff", ask: "Change the Console helper: ",
     where: "Beside the chats in the Claude app (the polio-console mod).",
@@ -61,7 +68,7 @@ export function InterfacePage() {
   const up = useHelperUp();
   if (!id) return null;
   const p = PAGES[id];
-  const Icon = id === "console" ? SquareTerminal : MonitorDot;
+  const Icon = id === "console" ? SquareTerminal : id === "docs" ? FileText : MonitorDot;
   const btn: React.CSSProperties = { cursor: "pointer", display: "flex", alignItems: "center", gap: 6, height: 28, padding: "0 12px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 12px ${SANS}` };
   return (
     <section data-hub-interface={id} aria-label={p.name} style={{ padding: "18px 28px 40px", display: "flex", flexDirection: "column", gap: 16, color: INK, fontFamily: SANS, maxWidth: id === "tray" ? 1320 : 900 }}>
@@ -77,7 +84,7 @@ export function InterfacePage() {
       <p data-hub-interface-helper={up === null ? "checking" : up ? "up" : "down"} style={{ margin: 0, font: `600 12.5px ${SANS}`, color: up ? "#3dffae" : up === null ? DIM : "#ffb3b3" }}>
         {up === null ? "Asking the Helper…" : up ? "The Helper on this PC is answering." : "The Helper on this PC is not answering (start it from the tray icon, or the dock's Connect)."}
       </p>
-      {id === "tray" ? <div data-hub-interface-parts={p.parts.length}><MirrorTray /></div> : <ul data-hub-interface-parts={p.parts.length} style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 }}>
+      {id === "docs" ? <DocsList /> : id === "tray" ? <div data-hub-interface-parts={p.parts.length}><MirrorTray /></div> : <ul data-hub-interface-parts={p.parts.length} style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 }}>
         {p.parts.map((x) => (
           <li key={x.name} style={{ padding: "10px 12px", borderRadius: 10, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.5)", boxShadow: `inset 0 2px 0 ${p.colour}` }}>
             <b style={{ display: "block", font: `700 13px ${SANS}` }}>{x.name}</b>

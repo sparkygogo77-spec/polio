@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "godzilla",
+  "label": "Godzilla",
+  "match": ["godzilla", "gojira", "kaiju"],
+  "lives": "shore",
+  "eats": "none",
+  "might": 3,
+  "fearless": true,
+  "smell": [20, 2],
+  "ears": 1.5,
+  "nightEyes": 1,
+  "remembers": 60,
+  "minutesTo": {
+    "hungry": 999,
+    "thirsty": 999,
+    "tired": 20
+  },
+  "runsFor": 60,
+  "hungryAt": 1.1,
+  "bold": 1,
+  "hunts": "none",
+  "active": "any",
+  "nest": false,
+  "kills": ["trex", "theropod", "mammoth", "kraken", "megalodon", "croc"],
+  "fears": [],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 0,
+    "hide": 0,
+    "shelter": 0,
+    "highGround": 0.3,
+    "drive": 0,
+    "pushThrough": 1,
+    "ambushWater": 0,
+    "scavenge": 0,
+    "steal": 0,
+    "trail": 0,
+    "opportunist": 0,
+    "territory": 1
+  }
+}

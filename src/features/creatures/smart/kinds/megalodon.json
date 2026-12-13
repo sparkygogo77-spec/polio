@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "megalodon",
+  "label": "megalodon",
+  "match": ["megalodon", "shark"],
+  "lives": "water",
+  "eats": "meat",
+  "might": 1.5,
+  "fearless": false,
+  "smell": [50, 8],
+  "ears": 1.4,
+  "nightEyes": 0.8,
+  "remembers": 30,
+  "minutesTo": {
+    "hungry": 2.5,
+    "thirsty": 999,
+    "tired": 60
+  },
+  "runsFor": 25,
+  "hungryAt": 0.4,
+  "bold": 0.85,
+  "hunts": "chase",
+  "active": "any",
+  "nest": false,
+  "kills": ["fish", "croc", "crab", "villager"],
+  "fears": ["godzilla"],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 0,
+    "hide": 0,
+    "shelter": 0,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0,
+    "ambushWater": 0,
+    "scavenge": 1,
+    "steal": 0.8,
+    "trail": 0,
+    "opportunist": 1,
+    "territory": 0
+  }
+}

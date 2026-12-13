@@ -17,6 +17,9 @@ export const OWN_INTERFACES: readonly HubProject[] = [
   { id: "ui:builder", name: "Builder", what: "Interface", icon: "builder", colour: "#38d6ff", hint: "This Builder: its bars, panels and board" },
   { id: "ui:console", name: "Console helper", what: "Interface", icon: "console", colour: "#b28cff", hint: "The console beside the chats in the Claude app" },
   { id: "ui:tray", name: "Helper tray icon", what: "Interface", icon: "tray", colour: "#7dff8a", hint: "The Polio icon by the clock and its menu" },
+  /* 📄 DOCOPEN (J, 12 Dec: "interfaces i open should be the official ones in the home under projects"): the editors a chat's document or picture opens in. */
+  { id: "ui:docs", name: "Documents", what: "Interface", icon: "docs", colour: "#7fd3ff", hint: "Your document editor: what you opened, its font and its colours" },
+  { id: "ui:draw", name: "Picture editor", what: "Interface", icon: "poster", colour: "#ff9fd6", hint: "Your picture editor, on blank paper: pen, colours, shapes and text" },
 ];
 
 /*
