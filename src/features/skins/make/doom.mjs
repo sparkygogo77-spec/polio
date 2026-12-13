@@ -8,28 +8,17 @@ import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { CLIPS, solve } from "../doom/rig.ts";
-import { COLS, Cape, LENGTH, N, PINS, ROWS } from "../doom/cape.ts";
+import { COLS, LENGTH, N, PINS, ROWS } from "../doom/cape.ts";
+import { cloth } from "./cloth.mjs";
 import { draw, glb } from "./voxel.mjs";
 import { PASSES, monarch } from "./monarch.mjs";
+import { WORN } from "./sharp.mjs";
 import { wearable } from "./wearable.mjs";
 
 const arg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : null; }, has = (n) => process.argv.includes(n);
 const levels = (arg("--levels") ?? "1,2,3,4,5,6,7,8,9,10,11,12").split(",").map(Number), FILES = arg("--files"), SHOTS = arg("--shots"), PUB = path.join(import.meta.dirname, "../../../../public/skins");
 for (const d of [FILES, SHOTS]) if (d) fs.mkdirSync(d, { recursive: true });
 
-/** Cloth under a move, one sheet a frame at 24 a second. A loop runs until it settles, then its end is eased into its start. */
-function cloth(c) {
-  const FPS = 24, n = Math.round(c.seconds * FPS), cape = new Cape(), air = (c.air ?? [0, 0, 0]).map((v) => v * 16), out = [];
-  const one = (i) => { for (let k = 1; k <= 3; k++) cape.step(1 / FPS / 3, solve(c.pose((i - 1 + k / 3) / n)), air); };
-  cape.hang(solve(c.pose(0)));
-  if (c.loop) {
-    for (let i = 0; i < Math.ceil(5 / c.seconds) * n; i++) one((i % n) + 1);
-    const tail = []; out.push(cape.x.slice()); for (let i = 1; i <= n; i++) { one(i); out.push(cape.x.slice()); } for (let i = 1; i <= n; i++) { one(i); tail.push(cape.x.slice()); }
-    const w = Math.max(4, Math.round(n * 0.45)), first = out.map((x) => x.slice()); // ease the second time round into the first
-    for (let i = 0; i < w; i++) { const k = i / w; for (let j = 0; j < N * 3; j++) out[i][j] = (i ? tail[i - 1][j] : first[n][j]) * (1 - k) + first[i][j] * k; } out[n] = out[0].slice();
-  } else { const at = solve(c.pose(0)); for (let i = 0; i < 90; i++) cape.step(1 / 30, at, air); out.push(cape.x.slice()); for (let i = 1; i <= n; i++) { one(i); out.push(cape.x.slice()); } }
-  return out;
-}
 /** Before pass 5 the cape was four stiff boards: the same sheet, bent the old way. */
 function board(c) {
   const n = Math.round(c.seconds * 24); return Array.from({ length: n + 1 }, (_, i) => { const t = i / n, M = solve(c.pose(t)), tilt = { walk: 30, run: 42, fly_fast: 10, cape_throw: 7 + 40 * Math.sin(Math.PI * t), turn: 7 + 14 * Math.sin(Math.PI * t) }[c.name] ?? 7, x = new Float32Array(N * 3);
@@ -48,7 +37,7 @@ for (const l of levels) {
   } else console.log(id, `${f.quads.length} faces, sheet ${f.used}/${f.size}`);
   if (SHOTS) { const out = async (n, im) => (await im).png().toFile(path.join(SHOTS, `${id}${n}.png`)); await out("", shot("walk", 0.25, HERO)); await out("_face", shot("idle", 0, FACE)); await out("_back", shot("walk", 0.25, BACK)); await out("_front", shot("idle", 0, FRONT)); }
   if (l === 12 && has("--live")) {
-    fs.writeFileSync(path.join(PUB, "monarch-live.glb"), await glb(f, [], f.cloth, "monarch", { bare: true })); await sharp(Buffer.from(f.cloth.px), { raw: { width: f.cloth.w, height: f.cloth.h, channels: 4 } }).png({ compressionLevel: 9 }).toFile(path.join(PUB, "monarch-cape.png"));
+    fs.writeFileSync(path.join(PUB, "monarch-live.glb"), await glb(monarch(12, WORN), [], f.cloth, "monarch", { bare: true })); await sharp(Buffer.from(f.cloth.px), { raw: { width: f.cloth.w, height: f.cloth.h, channels: 4 } }).png({ compressionLevel: 9 }).toFile(path.join(PUB, "monarch-cape.png"));
     const skin = await sharp(Buffer.from(wearable(f)), { raw: { width: 64, height: 64, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer(); fs.writeFileSync(path.join(PUB, "monarch.png"), skin); if (FILES) fs.writeFileSync(path.join(FILES, "skin_monarch.png"), skin);
   }
   if (l === 12 && SHOTS && has("--moves")) for (const c of clips) {

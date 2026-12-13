@@ -73,11 +73,11 @@ export class Figure {
     jobs.sort((a, b) => b.h - a.h || b.w - a.w); let x = 0, y = 0, row = 0;
     this.quads = [];
     for (const j of jobs) {
-      if (x + j.w > S) { y += row; x = 0; row = 0; } if (y + j.h > S) throw new Error("sheet full");
-      j.px.forEach((q, i) => { const k = (y + Math.floor(i / j.w)) * S + x + (i % j.w); T.px.set([q.c[0], q.c[1], q.c[2], 255], k * 4); T.glow[k] = q.c[4] ?? 0; T.metal[k] = q.metal; });
+      if (x + j.w + 2 > S) { y += row; x = 0; row = 0; } if (y + j.h + 2 > S) throw new Error("sheet full"); x++; y++; // a border of its own colours round every face, so no neighbour shows through at the seams
+      for (let b = -1; b <= j.h; b++) for (let a = -1; a <= j.w; a++) { const q = j.px[Math.max(0, Math.min(j.h - 1, b)) * j.w + Math.max(0, Math.min(j.w - 1, a))], k = (y + b) * S + x + a; T.px.set([q.c[0], q.c[1], q.c[2], 255], k * 4); T.glow[k] = q.c[4] ?? 0; T.metal[k] = q.metal; }
       const uv = [[x, y], [x + j.w, y], [x + j.w, y + j.h], [x, y + j.h]]; let { v } = j, t = uv;
       const e = (a, b) => a.map((c, i) => c - b[i]), A = e(v[3], v[0]), B = e(v[2], v[0]), nn = [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]]; if (nn[0] * j.n[0] + nn[1] * j.n[1] + nn[2] * j.n[2] < 0) { v = [v[1], v[0], v[3], v[2]]; t = [t[1], t[0], t[3], t[2]]; }
-      this.quads.push({ bone: j.bone, ln: j.ln, n: j.n, side: j.side, v, uv: t }); x += j.w; row = Math.max(row, j.h);
+      this.quads.push({ bone: j.bone, ln: j.ln, n: j.n, side: j.side, v, uv: t }); x += j.w + 1; y--; row = Math.max(row, j.h + 2);
     }
     this.sheet = T; this.used = y + row; return this;
   }

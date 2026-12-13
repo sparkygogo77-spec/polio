@@ -41,7 +41,7 @@ try {
     await aim(-0.5, 0.12); const dark = await look(`${p}-before`); await go(0.3); if (p !== "nova") await atStone(); await go(hold, `S.power='${p}';S.fire(true)`); const held = await look(p), a = await read(); ok(a.k > 0.9 && held.bright > dark.bright + 900, `${p}: it lights the picture (${held.bright - dark.bright} bright pixels)`); if (after) { await go(after, "S.fire(false)"); const out = await look(`${p}-go`); ok(out.bright > dark.bright + 900, `${p}: and goes off (${out.bright - dark.bright})`); }
     await go(2.2, "S.fire(false)"); const end = await read(); ok(end.k < 0.05 && !(await page.evaluate(() => S.beam.mesh.visible || S.shots.length || S.bursts.length)), `${p}: and lets go clean`);
   }
-  ok((await read()).hits > 0, `stone broke (${(await read()).hits} blocks)`); await go(1.4, "S.toggleHood()"); await go(0.2, "S.view.yaw=S.yaw+.35;S.view.dist=78"); await go(1.2); await look("hood");
+  ok((await read()).hits > 0, `stone broke (${(await read()).hits} blocks)`); await go(1.4, "S.toggleHood()"); await go(0.2, "S.view.yaw=S.yaw+.35;S.view.dist=52"); await go(1.2); await look("hood");
   await go(0.1, "S.settings={...S.settings,cloth:'#7a1f8f',energy:'#c238ff',core:'#ffe9a8'};S.tint();S.recolour();S.toggleHood()"); await go(1.5); await go(1.2, "S.power='twin';S.fire(true)"); await look("dyed"); ok(calm.black >= 0 && !errs.length, `no errors ${errs.slice(0, 2).join(" | ")}`);
 } finally { await browser.close(); server.close(); }
 console.log(fail ? `\n${fail} failed` : "\nall passed"); process.exit(fail ? 1 : 0);
