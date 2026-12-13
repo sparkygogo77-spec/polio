@@ -2,7 +2,7 @@
 import * as React from "react";
 import { Box, Clapperboard, FileText, PanelsTopLeft, type LucideIcon } from "lucide-react";
 import { CHANGE_KINDS, type Change } from "./chain.ts";
-import { ChangeCard, useReachCard } from "./StepBits";
+import { ChangeCard, docPress, useReachCard } from "./StepBits";
 import type { StepChange } from "./stepChanges";
 
 /** 🖥 CPANEL7: the line that hangs a step under the one it came of: an elbow at its own level, space for the levels above. */
@@ -55,13 +55,13 @@ const nameOf = (p: string) => p.replace(/\\/g, "/").split("/").pop() ?? p;
 /** 📝 NOTEANSWER: one kind's key. Hover or press shows what was written in its files, newest first; the pane stays as it is. */
 function ChainEnd({ kind, paths, events, chat }: { kind: Change; paths: string[]; events: readonly StepChange[]; chat?: string | null }) {
   const { Icon, ink, word } = ICON[kind], n = paths.length;
-  const { at, keys, card } = useReachCard();
-  const change = at ? oneCard(paths, events.filter((e) => !chat || e.chat === chat)) : null;
+  const change = oneCard(paths, events.filter((e) => !chat || e.chat === chat));
+  const { at, keys, card } = useReachCard(docPress(change));
   return (
     <>
       <span data-chain-end={kind} data-count={n} {...keys} aria-label={`${n} ${word}${n === 1 ? "" : "s"} changed: ${paths.map(nameOf).join(", ")}. Press to read`}
         style={{ color: ink, display: "inline-flex", alignItems: "center", gap: 1, padding: "2px 3px", margin: "-2px 0", borderRadius: 4, fontSize: 10, fontWeight: 800, cursor: "pointer" }}><Icon aria-hidden style={{ width: 12, height: 12 }} />{n > 1 ? n : null}</span>
-      {at && change ? <ChangeCard change={change} at={at} reach={card} /> : null}
+      {at ? <ChangeCard change={change} at={at} reach={card} /> : null}
     </>
   );
 }

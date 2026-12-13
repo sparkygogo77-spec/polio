@@ -21,7 +21,7 @@ for (const d of DESIGNS) {
   if (only && !only.includes(d.key)) continue;
   const s = new Skin(); d.paint(s);
   const png = await sharp(Buffer.from(s.px), { raw: { width: 64, height: 64, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer();
-  fs.writeFileSync(path.join(PUB, `${d.id}.png`), png);
+  if (d.id !== "monarch") fs.writeFileSync(path.join(PUB, `${d.id}.png`), png); // the Monarch's own file comes from doom.mjs
   const plain = new Costume(s).bake(), // in the game a plain skin does not glow, so its picture does not either
     worn = new Skin(); plain.sheet.glow.fill(0);
   d.paint(worn); under(worn, d);

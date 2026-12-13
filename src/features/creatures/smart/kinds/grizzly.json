@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "grizzly",
+  "label": "grizzly",
+  "match": ["grizzly", "bear"],
+  "lives": "land",
+  "eats": "both",
+  "might": 1.6,
+  "fearless": false,
+  "smell": [40, 8],
+  "ears": 1.2,
+  "nightEyes": 0.5,
+  "remembers": 60,
+  "minutesTo": {
+    "hungry": 3,
+    "thirsty": 5,
+    "tired": 7
+  },
+  "runsFor": 20,
+  "hungryAt": 0.5,
+  "bold": 0.8,
+  "hunts": "chase",
+  "active": "any",
+  "nest": false,
+  "kills": ["grazer", "wolf", "villager", "fish"],
+  "fears": ["trex", "godzilla"],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 1,
+    "hide": 0,
+    "shelter": 0.5,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0.5,
+    "ambushWater": 0,
+    "scavenge": 1,
+    "steal": 1,
+    "trail": 0,
+    "opportunist": 0,
+    "territory": 0
+  }
+}

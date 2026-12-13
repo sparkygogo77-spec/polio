@@ -17,7 +17,7 @@ const colour = (id) => `#${id.length.toString(16).padStart(6, "0")}`;
 const off = myProjects(null, [{ id: "a", name: "Old site", updatedAt: 1 }, { id: "b", name: "New site", updatedAt: 9 }], colour);
 check("1. No mod shows with the Helper off", !off.some((p) => p.what === "Mod"), off.map((p) => p.id).join(", "));
 check("2. Each website is a project, newest first", off[0]?.id === "site:b" && off[1]?.id === "site:a", off.map((p) => p.id).join(", "));
-check("3. Builder, Console helper and Helper tray icon are projects", ["ui:builder", "ui:console", "ui:tray"].every((id) => off.some((p) => p.id === id)) && OWN_INTERFACES.length === 3);
+check("3. Builder, Console helper, Helper tray icon, Documents and Picture editor are projects", ["ui:builder", "ui:console", "ui:tray"].every((id) => off.some((p) => p.id === id)) && ["ui:docs", "ui:draw"].every((id) => off.some((p) => p.id === id)) && OWN_INTERFACES.length === 5);
 
 /* 2. Helper on: its mods (Lanterns with its model count). */
 const on = myProjects([{ id: "lanterns", name: "Lanterns", count: 387 }], [], colour);

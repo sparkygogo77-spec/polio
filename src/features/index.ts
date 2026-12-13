@@ -12,6 +12,7 @@ import { bench } from "./bench";
 import { builds } from "./builds";
 import { choices } from "./choices";
 import { mobmaker } from "./mobmaker";
+import { sizechart } from "./sizechart";
 import { keys } from "./keys";
 import { markup } from "./markup";
 import { pasteup } from "./pasteup";
@@ -37,4 +38,4 @@ import { environments } from "./environments";
 import { samples } from "./samples";
 import { skins } from "./skins";
 
-export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, drawpad, pasteup, audit, models, bench, choices, research, liveRenders, studioLive, genfeed, sound, fplab, mobmaker, helix, folio, loadout, testbox, usage, environments, samples, skins];
+export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, drawpad, pasteup, audit, models, bench, choices, research, liveRenders, studioLive, genfeed, sound, fplab, mobmaker, sizechart, helix, folio, loadout, testbox, usage, environments, samples, skins];

@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "trex",
+  "label": "T-rex",
+  "match": ["t-?rex", "tyranno"],
+  "lives": "land",
+  "eats": "meat",
+  "might": 1.6,
+  "fearless": false,
+  "smell": [24, 8],
+  "ears": 1.2,
+  "nightEyes": 0.7,
+  "remembers": 45,
+  "minutesTo": {
+    "hungry": 3,
+    "thirsty": 6,
+    "tired": 6
+  },
+  "runsFor": 14,
+  "hungryAt": 0.45,
+  "bold": 0.9,
+  "hunts": "chase",
+  "active": "any",
+  "nest": true,
+  "kills": ["theropod", "mammoth", "croc", "lizardman", "wolf", "villager", "zombie", "grazer", "bigcat"],
+  "fears": ["godzilla"],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 0.8,
+    "hide": 0,
+    "shelter": 0,
+    "highGround": 0,
+    "drive": 0.8,
+    "pushThrough": 1,
+    "ambushWater": 0,
+    "scavenge": 0.8,
+    "steal": 1,
+    "trail": 0,
+    "opportunist": 0.6,
+    "territory": 0.4
+  }
+}

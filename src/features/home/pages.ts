@@ -14,7 +14,7 @@
 /** How a page opens: a route address, or one of the Builder's own views (resolved in `AllPages.tsx`). */
 export type PageOpen =
   | { route: string }
-  | { view: "mod" | "models" | "sandbox" | "animmap" | "modfeed" | "modquestions" | "console" | "tray" | "manager" | "markup" | "board" };
+  | { view: "mod" | "models" | "sandbox" | "animmap" | "modfeed" | "modquestions" | "console" | "tray" | "docs" | "manager" | "markup" | "board" };
 
 /**
  * 📈 USAGEGRAPH (J, 11 Dec 2026: "i need every page that doesnt have a designated area to be pointed out"): `door` is
@@ -56,6 +56,7 @@ export const PAGE_GROUPS: PageGroup[] = [
       { id: "mod", name: "Lantern Ring mod", icon: "🏮", what: "The mod's models as cards: play their moves, mark them, finish them.", open: { view: "mod" }, door: "Home → Lantern Ring mod" },
       { id: "sandbox", name: "Sandbox", icon: "⛰", what: "The one world with the game's rules: put a creature in, fight, tune its sliders and settings.", open: { view: "sandbox" }, door: "Home → Lantern Ring mod" },
       { id: "environments", name: "Environments", icon: "🗂", what: "Workspaces that generate a world holding what you ask for: a spider and villagers make a village with the spider in the cave under it.", open: { route: "/builder/environments" }, door: "The bar's ⋯ (Builder)" },
+      { id: "mobs", name: "Size chart", icon: "📏", what: "Every mob at true size beside who kills whom: drag one taller, change who wins, stand two together.", open: { route: "/mobs" } },
       { id: "animmap", name: "Animation map", icon: "🗺", what: "Every move a model has and which can follow which, with the camera on each.", open: { view: "animmap" }, door: "Home → Lantern Ring mod" },
       { id: "fplab", name: "First-person lab", icon: "🔦", what: "Hold an item in 1st and 3rd person and play its animations: the Dark Lantern's charge first.", open: { route: "/fplab" }, door: "Lantern Ring mod → first-person key" },
       { id: "testbox", name: "Test box", icon: "🧪", what: "Watch a game test: resize, full screen, freeze, step tick by tick, mark up.", open: { route: "/testbox" } },
@@ -66,6 +67,7 @@ export const PAGE_GROUPS: PageGroup[] = [
   {
     id: "research", label: "Research and writing", colour: "#b28cff", pages: [
       { id: "research", name: "Library", icon: "📚", what: "Live reports and timelines the research chats compile as they think.", open: { route: "/research" }, door: "Home → My projects" },
+      { id: "docs", name: "Documents", icon: "📄", what: "Your document editor: every document you opened, its font and its colours.", open: { view: "docs" }, door: "Home → My projects" },
       { id: "folio", name: "Folio", icon: "📓", what: "One small paper file, read as a page, as slides, or as a 3D object.", open: { route: "/folio" } },
       { id: "helix", name: "Helix", icon: "🧬", what: "A research report's sources as rungs on a turning 3D helix.", open: { route: "/helix" } },
       { id: "showcase", name: "Showcase", icon: "🖼", what: "Every component in one page: buttons, menus, sound board, effects, lists.", open: { route: "/showcase" } },

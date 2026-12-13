@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "mammoth",
+  "label": "mammoth",
+  "match": ["mammoth", "elephant", "mastodon"],
+  "lives": "land",
+  "eats": "plants",
+  "might": 1.3,
+  "fearless": false,
+  "smell": [26, 6],
+  "ears": 1.4,
+  "nightEyes": 0.5,
+  "remembers": 120,
+  "minutesTo": {
+    "hungry": 5,
+    "thirsty": 3.5,
+    "tired": 14
+  },
+  "runsFor": 25,
+  "hungryAt": 0.5,
+  "bold": 0.6,
+  "hunts": "none",
+  "active": "any",
+  "nest": false,
+  "kills": ["wolf"],
+  "fears": ["trex", "godzilla"],
+  "does": {
+    "herd": 1,
+    "lookout": 0.8,
+    "guardYoung": 1,
+    "hide": 0,
+    "shelter": 0,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 1,
+    "ambushWater": 0,
+    "scavenge": 0,
+    "steal": 0,
+    "trail": 0,
+    "opportunist": 0,
+    "territory": 0.2
+  }
+}

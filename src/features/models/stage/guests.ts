@@ -9,6 +9,7 @@ import { Guest, type Other } from "@/features/creatures/guest";
 import { massOf } from "@/features/creatures/fight";
 import { natureOf } from "@/features/creatures/mind";
 import { savedSize } from "@/features/creatures/sizes";
+import { standing } from "@/features/sizechart/measure";
 import { separate, spots, type Body } from "@/features/creatures/herd";
 import { ModelStage } from "../viewer";
 import { preyFieldOf } from "@/features/creatures/prey";
@@ -64,7 +65,7 @@ export async function applyGuests(this: ModelStage, list: { id: string; name: st
     const first = this.startClips.get(g.id);
     if (first) { this.startClips.delete(g.id); window.setTimeout(() => g.play(first), 60); }
     /* 🌊 SIMVIEW3 (J: "size needs to be saved"): the size J last gave this model, in any sandbox. */
-    const saved = savedSize(g.url);
+    const saved = savedSize(g.url, () => standing(g.root, g.clips)?.dims ?? null); /* 📏 SIZECHART: at the size chart's size */
     if (saved) g.setSize(saved);
     const k = kept.get(g.id);
     if (k) { g.setSize(k.size); g.heading = k.heading; g.place(k.x, k.z, ground); } else added.push(g);

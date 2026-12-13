@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "kraken",
+  "label": "kraken",
+  "match": ["kraken", "squid_?giant", "architeuth"],
+  "lives": "water",
+  "eats": "meat",
+  "might": 1.6,
+  "fearless": false,
+  "smell": [16, 3],
+  "ears": 0.6,
+  "nightEyes": 1,
+  "remembers": 60,
+  "minutesTo": {
+    "hungry": 3.5,
+    "thirsty": 999,
+    "tired": 9
+  },
+  "runsFor": 10,
+  "hungryAt": 0.35,
+  "bold": 0.8,
+  "hunts": "ambush",
+  "active": "night",
+  "nest": false,
+  "kills": ["fish", "megalodon", "crab", "villager"],
+  "fears": ["godzilla"],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 0,
+    "hide": 0,
+    "shelter": 0,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0,
+    "ambushWater": 0.8,
+    "scavenge": 0.4,
+    "steal": 0,
+    "trail": 0,
+    "opportunist": 0.9,
+    "territory": 0.7
+  }
+}

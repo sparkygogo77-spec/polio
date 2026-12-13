@@ -5,7 +5,11 @@
  * to the modelling lane as a press (`sizeLine`), the line the modelling lanes read for the next takes.
  */
 
-const KEY = "polio.sandbox.sizes.v1";
+/* 📏 SIZECHART: a mob J sized on the size chart stands at that size everywhere (the slider in a sandbox still wins for its own file). */
+import { chartScale, type Dims } from "../sizechart/chart.ts";
+
+export const SIZES_KEY = "polio.sandbox.sizes.v1";
+const KEY = SIZES_KEY;
 
 /** A model's key: its file's name without the folder, the query or the extension (one take = one size). */
 export function sizeKey(url: string): string {
@@ -17,9 +21,16 @@ function read(): Record<string, number> {
   try { const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, number>; return v && typeof v === "object" ? v : {}; } catch { return {}; }
 }
 
-/** The size saved for a model (null: never set, or set back to 1). */
-export function savedSize(url: string): number | null {
+/** The size saved for a model: this file's own slider, else 📏 the size chart's (null: never set, or set back to 1). `measure`: this file's own size, asked only when the chart needs it. */
+export function savedSize(url: string, measure?: () => Dims | null): number | null {
   if (typeof localStorage === "undefined") return null;
+  const own = ownSize(url);
+  if (own) return own;
+  const v = chartScale(url, measure);
+  return v && Math.abs(v - 1) > 1e-3 ? v : null;
+}
+/** Only what this file's own slider was set to. */
+export function ownSize(url: string): number | null {
   const v = read()[sizeKey(url)];
   return typeof v === "number" && v > 0 && Math.abs(v - 1) > 1e-3 ? v : null;
 }

@@ -38,6 +38,11 @@ export class Companion {
   private heading = 0;
   private speed = 0;
   private work = 0;
+  /** 🧠 SMARTMOBS: something dangerous is near: he drops what he is at and runs (or hides) there; null: his own day. */
+  scare: { x: number; z: number; still: boolean } | null = null;
+  private scared = false;
+  /** How fast he goes now. */
+  get going() { return this.speed; }
   private think = 0;
   private tree: Tree | null = null;
   private trees: Tree[] = [];
@@ -254,7 +259,7 @@ export class Companion {
     for (const t of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3]) { const c = Math.cos(t), s = Math.sin(t); if (ok(me.x + (dx * c - dz * s) * 0.6, me.z + (dx * s + dz * c) * 0.6)) { a = t; break; } if (t === -2.3) a = 9; }
     if (a === 9) { this.stuck += dt; this.speed = 0; if (this.stuck > 2.5) { this.go = null; this.stuck = 0; if (this.doing === "chop" && this.tree) { this.bad.add(`${Math.floor(this.tree.x)},${Math.floor(this.tree.z)}`); this.trees = this.trees.filter((t) => t !== this.tree); this.tree = null; } } return false; }
     const c = Math.cos(a), s = Math.sin(a), vx = dx * c - dz * s, vz = dx * s + dz * c;
-    const v = this.doing === "fetch" ? SPEED * 1.4 : SPEED;
+    const v = this.scared ? SPEED * 2 : this.doing === "fetch" ? SPEED * 1.4 : SPEED;
     this.speed += (Math.min(v, d * 3 + 0.6) - this.speed) * Math.min(1, dt * 8);
     me.x += vx * this.speed * dt; me.z += vz * this.speed * dt;
     this.face(Math.atan2(vx, vz), dt);
@@ -275,10 +280,13 @@ export class Companion {
     this.seen -= dt; this.think -= dt;
     if (this.seen <= 0) { this.seen = 5; this.look(); }
     if (this.think <= 0) { this.think = 0.4; this.decide(); }
+    const scare = this.view === null ? this.scare : null;
+    if (scare) { this.scared = true; this.go = scare.still ? null : { x: scare.x, z: scare.z, near: 0.5 }; }
+    else if (this.scared) { this.scared = false; this.go = null; this.think = 0; }
     const there = this.walk(dt);
     let reach: THREE.Vector3 | null = null, swing = 0;
     const ray = new THREE.Vector3();
-    switch (this.doing) {
+    if (!scare) switch (this.doing) {
       case "fetch": { const d = this.drops.find((x) => x.down); if (d && this.far(d.box.position) < 0.9) { this.drops = this.drops.filter((x) => x !== d); this.take(d); this.go = null; this.think = 0; } break; }
       case "chop": {
         const t = this.tree; if (!t) break;

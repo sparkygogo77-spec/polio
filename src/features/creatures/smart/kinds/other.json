@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "other",
+  "label": "creature",
+  "match": [],
+  "lives": "land",
+  "eats": "both",
+  "might": 1,
+  "fearless": false,
+  "smell": [10, 4],
+  "ears": 1,
+  "nightEyes": 0.5,
+  "remembers": 30,
+  "minutesTo": {
+    "hungry": 4,
+    "thirsty": 5,
+    "tired": 8
+  },
+  "runsFor": 15,
+  "hungryAt": 0.5,
+  "bold": 0.5,
+  "hunts": "chase",
+  "active": "any",
+  "nest": false,
+  "kills": [],
+  "fears": [],
+  "does": {
+    "herd": 0,
+    "lookout": 0,
+    "guardYoung": 0,
+    "hide": 0.3,
+    "shelter": 0,
+    "highGround": 0,
+    "drive": 0,
+    "pushThrough": 0,
+    "ambushWater": 0,
+    "scavenge": 0.4,
+    "steal": 0,
+    "trail": 0,
+    "opportunist": 0,
+    "territory": 0
+  }
+}

@@ -23,7 +23,7 @@ export type LiveRead = { ok: true; now: number; events: LiveEvent[]; asks?: AskP
 
 export const liveFileFor = (lanesFile: string) => join(dirname(dirname(lanesFile)), "agents", "running", "livework.jsonl");
 
-const KEY_SHAPED = /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|vc[pk]_[A-Za-z0-9]{20,}|Bearer\s+\S{10,})/g;
+export const KEY_SHAPED = /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|vc[pk]_[A-Za-z0-9]{20,}|Bearer\s+\S{10,})/g;
 const words = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u0009\u000b-\u001f]/g, " ").slice(0, max).replace(KEY_SHAPED, "•••") : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(Math.round(v), 1_000_000) : 0);
 /** A file from a checkout's or Pleo's root: forward slashes, no drive, no climbing out. */

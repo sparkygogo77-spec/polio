@@ -43,7 +43,7 @@ export function mainFighter(this: ModelStage): Fighter | null {
 export function hurtMain(this: ModelStage, by: number, blow?: Blow): boolean {
   if (blow?.hit) { this.mainKnock[0] += blow.hit.dir[0] * blow.hit.knock; this.mainKnock[1] += blow.hit.dir[1] * blow.hit.knock; }
   if (this.hurt(by) && blow?.hit) { const part = blow.part ?? nearestPart(this.root, blow.hit.at); if (part) hitPart(this.status, part, by); }
-  if (!this.status.dead && blow && !this.mainTask && this.life) { this.attack("main", blow.from); this.mainWhy = `hit by ${blow.from}: fighting back`; }
+  if (!this.status.dead && blow && !this.mainTask && this.life) { this.attack("main", blow.from); const task = this.mainTask as ModelStage["mainTask"]; if (task) task.own = true; this.mainWhy = `hit by ${blow.from}: fighting back`; }
   return this.status.dead;
 }
 
