@@ -45,12 +45,12 @@ export class Figure {
       const near = (x, y, z) => { let n = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) if (p.has(x + a, y + b, z + c)) n++; return n / 27; };
       const paint = (x, y, z, d) => {
         const k = p.i(x, y, z), m = this.mats[p.g[k]], P = [x, y, z].map((v, i) => p.lo[i] + (v + 0.5) * p.s[i]); let D = DIRS[d]; if (m.flat) { const c = m.flat(P, D); return { c, metal: 0 }; }
-        const D0 = D; D = m.sculpt && D[m.sculpt === 1 ? 2 : 0] >= 0 && d !== 1 ? [0, 0, 1] : D; // a sculpted plate is lit as one surface, not as steps
+        const D0 = D; D = m.sculpt && D[2] >= 0 ? [0, 0, 1] : D; // a sculpted plate is lit as one surface, not as steps
         let n = slope(x, y, z); const dn = n[0] * D[0] + n[1] * D[1] + n[2] * D[2]; if (dn < 0.1) n = D; n = n.map((v, i) => v * 0.6 + D[i] * 0.4);
         let open = 0, all = 0; const from = P.map((v, i) => v + D[i] * (p.s[i] / 2 + 0.28));
         for (const r of RAYS) { const w = r[0] * D[0] + r[1] * D[1] + r[2] * D[2]; if (w < 0.12) continue; all += w; let hit = 0; for (const q of [0.5, 1.1, 1.9, 3, 4.4]) if (at(from[0] + r[0] * q, from[1] + r[1] * q, from[2] + r[2] * q)) { hit = 1 - q * 0.15; break; } open += w * (1 - hit); }
         const ao = open / all, lit = n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2], edge = Math.max(0, 0.62 - near(x, y, z)), b = this.bake;
-        let t = m.t(P, D) + p.lift[k] + (m.sculpt ? (D0[1] > 0 ? 0.07 : D0[1] < 0 ? -0.14 : D0[0] ? -0.07 : 0) : 0) + b * ((ao - 0.8) * (m.deep ?? 0.75) + (lit - 0.25) * (m.curve ?? 0.2) + edge * (m.wear ?? 0.2));
+        let t = m.t(P, D) + p.lift[k] + (m.sculpt ? (m.sculpt === 2 ? 0 : D0[1] > 0 ? 0.07 : D0[1] < 0 ? -0.14 : D0[0] ? -0.07 : 0) : 0) + b * ((ao - 0.8) * (m.deep ?? 0.75) + (lit - 0.25) * (m.curve ?? 0.2) + edge * (m.wear ?? 0.2));
         if (m.grain) t += (hash(Math.floor(P[0] * 2), Math.floor(P[1] * 2), Math.floor(P[2] * 2), 3) - 0.5) * m.grain;
         return { c: m.glow ? [...tone(m.ramp, t).slice(0, 3), 255, m.glow] : tone(m.ramp, t), metal: m.metal ? 1 : 0 };
       };
@@ -65,7 +65,7 @@ export class Figure {
             for (let j = 0; j < H; j++) mask.fill(0, (b + j) * U + a, (b + j) * U + a + W);
             const px = []; for (let j = H - 1; j >= 0; j--) for (let i = 0; i < W; i++) { c[w] = l; c[u] = a + i; c[v] = b + j; px.push(paint(...c, d)); }
             const q = (i, j) => { const o = [0, 0, 0]; o[w] = p.lo[w] + (l + (D[w] > 0 ? 1 : 0)) * p.s[w]; o[u] = p.lo[u] + (a + i) * p.s[u]; o[v] = p.lo[v] + (b + j) * p.s[v]; return o; };
-            jobs.push({ bone: p.bone, n: D, side: SIDE[d], v: [q(0, H), q(W, H), q(W, 0), q(0, 0)], w: W, h: H, px });
+            const mid = [0, 1, 2].map((k) => (q(0, 0)[k] + q(W, H)[k]) / 2 - D[k] * 0.06); jobs.push({ ln: p.normal && D[2] >= 0 ? p.normal(mid) : D, bone: p.bone, n: D, side: SIDE[d], v: [q(0, H), q(W, H), q(W, 0), q(0, 0)], w: W, h: H, px });
           }
         }
       }
@@ -77,7 +77,7 @@ export class Figure {
       j.px.forEach((q, i) => { const k = (y + Math.floor(i / j.w)) * S + x + (i % j.w); T.px.set([q.c[0], q.c[1], q.c[2], 255], k * 4); T.glow[k] = q.c[4] ?? 0; T.metal[k] = q.metal; });
       const uv = [[x, y], [x + j.w, y], [x + j.w, y + j.h], [x, y + j.h]]; let { v } = j, t = uv;
       const e = (a, b) => a.map((c, i) => c - b[i]), A = e(v[3], v[0]), B = e(v[2], v[0]), nn = [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]]; if (nn[0] * j.n[0] + nn[1] * j.n[1] + nn[2] * j.n[2] < 0) { v = [v[1], v[0], v[3], v[2]]; t = [t[1], t[0], t[3], t[2]]; }
-      this.quads.push({ bone: j.bone, n: j.n, side: j.side, v, uv: t }); x += j.w; row = Math.max(row, j.h);
+      this.quads.push({ bone: j.bone, ln: j.ln, n: j.n, side: j.side, v, uv: t }); x += j.w; row = Math.max(row, j.h);
     }
     this.sheet = T; this.used = y + row; return this;
   }
@@ -110,7 +110,7 @@ export async function draw(fig, pose, cape, cloth, cam, W = 420, H = 560, bg = [
   const shine = (n) => 0.62 + 0.46 * Math.max(0, dot(n, key)) + 0.24 * Math.max(0, dot(n, rim)) + 0.05 * n[1], M = solve(pose), V = fwd.map((v) => -v), half = (() => { const q = key.map((v, i) => v + V[i]), l = Math.hypot(...q); return q.map((v) => v / l); })();
   for (const q of fig.quads) {
     const m = M[q.bone], v = q.v.map((c) => place(m, c)), n = rot(m.q, q.n); if (dot(n, v[0].map((c, i) => c - eye[i])) >= 0) continue;
-    const s = v.map(proj), xs = q.uv.map((c) => c[0]), ys = q.uv.map((c) => c[1]), lim = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], sp = 46 * Math.max(0, dot(n, half)) ** 9, l = shine(n);
+    const s = v.map(proj), xs = q.uv.map((c) => c[0]), ys = q.uv.map((c) => c[1]), lim = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], sp = 46 * Math.max(0, dot(rot(m.q, q.ln), half)) ** 9, ln = rot(m.q, q.ln), l = shine(ln);
     tri(s[0], s[1], s[2], q.uv[0], q.uv[1], q.uv[2], fig.sheet, l, sp, lim); tri(s[0], s[2], s[3], q.uv[0], q.uv[2], q.uv[3], fig.sheet, l, sp, lim);
   }
   if (cape) {
@@ -134,7 +134,7 @@ export async function glb(fig, clips, cloth, name, { bare = false } = {}) {
   for (const b of names) {
     const [parent, piv] = BONES[b], P = parent ? BONES[parent][1] : [0, 0, 0], node = { name: b, translation: piv.map((v, i) => (v - P[i]) * U) }, kids = names.filter((k) => BONES[k][0] === b).map((k) => names.indexOf(k)); if (kids.length) node.children = kids;
     const prims = []; for (const metal of [0, 1]) {
-      const pos = [], nor = [], uv = [], idx = []; for (const q of fig.quads) { if (q.bone !== b || T.metal[Math.min(...q.uv.map((c) => c[1])) * T.size + Math.min(...q.uv.map((c) => c[0]))] !== metal) continue; const o = pos.length / 3; for (let i = 0; i < 4; i++) { pos.push(...q.v[i].map((c, k) => (c - piv[k]) * U)); nor.push(...q.n); uv.push(q.uv[i][0] / T.size, q.uv[i][1] / T.size); } idx.push(o, o + 2, o + 1, o, o + 3, o + 2); }
+      const pos = [], nor = [], uv = [], idx = []; for (const q of fig.quads) { if (q.bone !== b || T.metal[Math.min(...q.uv.map((c) => c[1])) * T.size + Math.min(...q.uv.map((c) => c[0]))] !== metal) continue; const o = pos.length / 3; for (let i = 0; i < 4; i++) { pos.push(...q.v[i].map((c, k) => (c - piv[k]) * U)); nor.push(...q.ln); uv.push(q.uv[i][0] / T.size, q.uv[i][1] / T.size); } idx.push(o, o + 2, o + 1, o, o + 3, o + 2); }
       if (idx.length) prims.push({ attributes: { POSITION: acc(pos, "VEC3", 5126, 34962, true), NORMAL: acc(nor, "VEC3", 5126, 34962), TEXCOORD_0: acc(uv, "VEC2", 5126, 34962) }, indices: acc(idx, "SCALAR", pos.length / 3 > 65535 ? 5125 : 5123, 34963), material: metal });
     }
     if (prims.length) { node.mesh = meshes.length; meshes.push({ name: `${b}_blocks`, primitives: prims }); } nodes.push(node);
