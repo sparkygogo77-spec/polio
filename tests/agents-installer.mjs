@@ -19,6 +19,8 @@
  * HKCU\Software\PolioHelperTest-*, removed at the end, and no task, shortcut,
  * tray or helper is started. The Windows parts are skipped elsewhere.
  *
+ * Runs alone: a whole real install, start and uninstall (past a batch's 2 minutes on a busy PC).
+ *
  *   node tests/agents-installer.mjs
  */
 import { execFileSync, spawnSync } from "node:child_process";

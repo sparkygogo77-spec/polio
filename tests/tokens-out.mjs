@@ -19,6 +19,8 @@
  *      uses the token classes, and the built CSS draws them from the
  *      variables.
  *
+ * Runs alone: it makes a real `next build` (past a batch's 2 minutes on a busy PC).
+ *
  *   node tests/tokens-out.mjs [capture folder ...]
  *
  * With no folder: sol face, mochi and sunkcoin from capture/sites (copy them

@@ -36,6 +36,8 @@
  * No browser, no token, nothing leaves the machine: the key is a STANDIN
  * placeholder the stand-in never reads.
  *
+ * Runs alone: part 5 is a real `next build` (past a batch's 2 minutes on a busy PC).
+ *
  *   node tests/build-runs.mjs
  *
  * Covers: src/features/studio/scaffolding/app.ts, src/features/studio/scaffolding/scaffold.ts, src/features/studio/scaffolding/pages.ts, src/features/studio/scaffolding/jsx.ts, src/features/studio/scaffolding/frameMesh.ts, src/features/studio/scaffolding/shell.ts, src/features/studio/scaffolding/contract.ts, src/features/studio/send-out/buildRecord.ts, src/features/studio/send-out/goLive.ts, src/app/api/studio/publish/route.ts, src/features/studio/loop/agent.ts, src/features/studio/scaffoldRun.ts, src/features/studio/repoRun.ts, src/features/studio/BriefDialog.tsx

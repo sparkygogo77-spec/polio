@@ -27,10 +27,11 @@ try {
   if (process.platform === "win32") {
     const inst = join(dir, "Polio Helper"); mkdirSync(inst);
     const mark = join(inst, "ran.txt");
-    writeFileSync(join(inst, "update.ps1"), "param([switch]$NoWait)\nStart-Sleep 2\nSet-Content (Join-Path $PSScriptRoot 'ran.txt') \"nowait=$NoWait\"\n");
+    writeFileSync(join(inst, "update.ps1"), "param([switch]$NoWait)\nSet-Content (Join-Path $PSScriptRoot 'begun.txt') 1\nStart-Sleep 2\nSet-Content (Join-Path $PSScriptRoot 'ran.txt') \"nowait=$NoWait\"\n");
     const url = new URL("../helper/server/selfUpdate.ts", import.meta.url).href;
     const parent = join(dir, "parent.mjs");
-    writeFileSync(parent, `const U = await import(${JSON.stringify(url)});\nconst r = new U.SelfUpdate({ installDir: ${JSON.stringify(inst)} }).start();\nif (!r.started) process.exit(3);\nsetTimeout(() => process.exit(0), 1500);\n`);
+    /* The stand-in Helper leaves as the real one does: once update.ps1 has begun (that is what tells it to quit), not after a fixed time. */
+    writeFileSync(parent, `import { existsSync } from "node:fs";\nconst U = await import(${JSON.stringify(url)});\nconst r = new U.SelfUpdate({ installDir: ${JSON.stringify(inst)} }).start();\nif (!r.started) process.exit(3);\nconst end = Date.now() + 90000;\nsetInterval(() => { if (existsSync(${JSON.stringify(join(inst, "begun.txt"))})) process.exit(0); if (Date.now() > end) process.exit(4); }, 50);\n`);
     assert.equal(await run(process.execPath, ["--experimental-strip-types", parent]), 0);
     assert.ok(await wait(() => existsSync(mark)), "the press really runs update.ps1, and it outlives the Helper");
     assert.match(readFileSync(mark, "utf8"), /nowait=True/);
