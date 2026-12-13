@@ -19,6 +19,7 @@
 import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { stopTree } from "../pcguard/stopTree.ts";
 
 /** Older than this, the watch is taken as not running. */
 export const STALE_MS = 3 * 60_000;
@@ -261,11 +262,6 @@ const lookNow =(pid: number) => new Promise<Looked>((done) => {
       done(typeof p?.Name === "string" ? { name: p.Name, path: typeof p.ExecutablePath === "string" ? p.ExecutablePath : null, cmd: typeof p.CommandLine === "string" ? p.CommandLine : null } : null);
     } catch { done(null); }
   });
-});
-/** The program and everything under it, as the idle watch stops one. */
-const stopTree = (pid: number) => new Promise<boolean>((done) => {
-  if (process.platform !== "win32") return done(false);
-  execFile("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }, (err) => done(!err));
 });
 /** 🛑 RUNSTOP: every pid asked for in one PowerShell call (a pid missing from the map is gone). */
 const lookManyNow = (pids: number[]) => new Promise<Map<number, Looked>>((done) => {
