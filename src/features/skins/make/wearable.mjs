@@ -8,8 +8,8 @@ import { hex, tone } from "./kit.mjs";
 import { R } from "./monarch.mjs";
 
 const OF = { head: { base: ["mask", "head"], over: ["hood"] }, body: { base: ["body"], over: ["body"] }, rightArm: { base: ["rightArm"], over: ["rightArm"] }, leftArm: { base: ["leftArm"], over: ["leftArm"] }, rightLeg: { base: ["rightLeg"], over: ["skirtFR", "skirtBR"] }, leftLeg: { base: ["leftLeg"], over: ["skirtFL", "skirtBL"] } };
-const S = { 0: "0c0f14", 1: "252e38", 2: "384450", 3: "4f5d6a", 4: "697885", 5: "8794a0", 6: "a8b4be", 7: "cbd5db", 8: "eef4f6", E: "5a3320", W: "cfc6bd", k: "050609" };
-const FACE = ["36744763", "58766785", "13655631", "1WE77EW1", "57388375", "46277264", "35kkkk53", "3k6776k3"];
+const S = { 0: "0c0f14", 1: "252e38", 2: "384450", 3: "4f5d6a", 4: "697885", 5: "8794a0", 6: "a8b4be", 7: "cbd5db", 8: "eef4f6", E: "8ff08a", W: "e6ebe2", k: "050609" };
+const FACE = ["57766654", "88766775", "87266265", "1WE86EW1", "67588455", "66377344", "55kkkk44", "4k8766k3"];
 
 export function wearable(f) {
   const out = new Uint8Array(64 * 64 * 4), T = f.sheet, put = (x, y, c) => out.set([c[0], c[1], c[2], 255], (y * 64 + x) * 4);
@@ -31,7 +31,7 @@ export function wearable(f) {
   const face = at("head", "base", "front"); FACE.forEach((row, y) => [...row].forEach((c, x) => put(face.x + x, face.y + y, hex(S[c]))));
   const open = at("head", "over", "front"); for (let y = 1; y < 8; y++) for (let x = 1; x < 7; x++) clear(open.x + x, open.y + y); // the hood's opening
   // by hand from here: what eight pixels across cannot photograph
-  const g = (t) => tone(R.green, t), au = (t) => tone(R.gold, t), le = (t) => tone(R.leather, t), art = (id, layer, side, x0, y0, rows, pal) => { const r = at(id, layer, side); rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === "_") clear(r.x + x0 + x, r.y + y0 + y); else if (pal[ch]) put(r.x + x0 + x, r.y + y0 + y, pal[ch]); })); };
+  const g = (t) => tone(R.green, t + 0.1), au = (t) => tone(R.gold, t), le = (t) => tone(R.leather, t), art = (id, layer, side, x0, y0, rows, pal) => { const r = at(id, layer, side); rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === "_") clear(r.x + x0 + x, r.y + y0 + y); else if (pal[ch]) put(r.x + x0 + x, r.y + y0 + y, pal[ch]); })); };
   const pal = { 1: g(0.18), 2: g(0.32), 3: g(0.44), 4: g(0.56), 5: g(0.68), 6: g(0.8), a: au(0.24), b: au(0.5), c: au(0.72), d: au(1), l: le(0.3), m: le(0.5), n: le(0.72), k: hex("050609") };
   art("head", "over", "front", 0, 0, ["45666654", "5______5", "5______5", "4______4", "4______4", "4______4", "3______3", "3______3"], pal);
   art("head", "over", "top", 0, 0, ["22333322", "23344332", "33455433", "33455433", "34455443", "34566543", "45566554", "45666654"], pal);

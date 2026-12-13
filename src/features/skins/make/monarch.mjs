@@ -3,6 +3,7 @@
  * after that pass, so every pass can be looked at beside the one before it. Original work: no logos, no copied art.
  */
 import { hash, hex, ramp } from "./kit.mjs";
+import { bold } from "./bold.mjs";
 import { sculpt } from "./mask.mjs";
 import { Figure, capeSheet, CH, CW } from "./voxel.mjs";
 
@@ -18,16 +19,18 @@ export const PASSES = [
   ["Light in every crease", "Shadow is baked into each fold and joint and edges are rubbed bright. A chain between the clasps, stitched hems, a lined cape."],
   ["Finished", "The mask sculpted again at double the detail: smooth steel, fine seams, small rivets, pupils in his eyes, a few old scratches. Each material is one family of colour, so one press of Dye recolours it, and the skin file is redrawn by hand to match."],
   ["The mask from your pictures", "Sculpted again from your two pictures at four times the detail of the rest of him: an oval face, a V up the forehead, two riveted brows, framed eye holes with a man's brown eyes behind them, a long wedge of a nose, cheek plates, jaw straps, a wide stepped mouth and an arched chin, in polished steel."],
+  ["Bold and bright", "Big clean plates in place of fine detail: a dozen flat facets, five tones of bright steel, hard edges, one cut line each side and a few rivets. The rest of him is cleaner and brighter too."],
 ];
 
 export const R = {
+  bold: ramp("10151b 2b3640 4d5c69 7b8b99 a6b4bf cbd6dd f2f7fa"),
   polish: ramp("06080b 0d1116 161c22 212930 2e3841 3d4954 4e5c68 61707d 778692 8f9da8 a8b5be c2cdd4 dde5e9 f7fbfc"),
   steel: ramp("0c0f14 171d25 252e38 384450 4f5d6a 697885 8794a0 a8b4be cbd5db eef4f6"), dark: ramp("08090c 101318 191d24 232932 303844 414b58 566270"),
   green: ramp("05110a 0a1c10 102a18 173a21 1f4c2b 296037 367545 4a8d57 65a66f"), gold: ramp("33200a 5b390d 8a5a14 b98123 dba63a f2ca62 fde79c fff7cf"),
   leather: ramp("120a06 22140b 351f10 4d2e17 683f20 86552d a3703f"), lining: ramp("060907 0a100c 0f1812 152219 1c2d21 253a2b"), hair: ramp("090706 120e0b 1d1611 2a2018"), skin: ramp("3a211a 5a3528 7a4b38 9a6650 b98269"),
   black: ramp("020203 050609 0a0c11"),
 };
-const M = { polish: 22, eyeWhite: 23, brown: 24, lid: 25, mask: 21, steel: 1, rivet: 2, seam: 3, hole: 4, white: 5, iris: 6, green: 7, hem: 8, gold: 9, goldDark: 10, leather: 11, stitch: 12, dark: 13, lining: 14, hair: 15, skin: 16, sole: 17, scar: 18, glint: 19, inner: 20 };
+const M = { bold: 26, polish: 22, eyeWhite: 23, brown: 24, lid: 25, mask: 21, steel: 1, rivet: 2, seam: 3, hole: 4, white: 5, iris: 6, green: 7, hem: 8, gold: 9, goldDark: 10, leather: 11, stitch: 12, dark: 13, lining: 14, hair: 15, skin: 16, sole: 17, scar: 18, glint: 19, inner: 20 };
 
 /* Half the mask, outer edge to centre line, top to bottom. How far each pixel stands out, in quarters of a skin pixel. */
 const DEEP = ["01233344", "13445555", "24556666", "25667777", "26788888", "37899998", "38aaaaa9", "38...bba", "38....bb", "4777889b", "4789987c", "3789987d", "3688876d", "35777655", "35666666", "356:6:6:", "356:6:6:", "356:6:6:", "35666677", "24566777", "13455566"];
@@ -55,30 +58,30 @@ function fine(f, mask) {
   }
 }
 
-export function monarch(level = 11) {
+export function monarch(level = 12) {
   const L = (n) => level >= n, f = new Figure([], 0.35 + Math.min(1, level / 9) * 0.65), wave = (x) => Math.sin(x);
   const fold = L(4) ? (a, s) => wave(a * 3.4 + s * 0.5 + 0.7 * wave(s * 0.45 + a)) * 0.13 : (a, s) => wave(a * 9 + s) * 0.2 + (hash(Math.floor(a * 6), Math.floor(s)) - 0.5) * 0.2;
-  const brushed = (P) => (L(10) ? (hash(Math.floor(P[0] * 2), Math.floor(P[1] * 0.7), Math.floor(P[2] * 2), 8) - 0.5) * 0.07 : 0), ang = (P) => Math.atan2(P[2] + 0.01, P[0]);
-  const weave = (P) => (L(9) ? ((Math.floor(P[0] * 2) + Math.floor(P[1] * 2) + Math.floor(P[2] * 2)) % 2 ? 0.012 : -0.012) : 0);
+  const brushed = (P) => (L(10) && !L(12) ? (hash(Math.floor(P[0] * 2), Math.floor(P[1] * 0.7), Math.floor(P[2] * 2), 8) - 0.5) * 0.07 : 0), ang = (P) => Math.atan2(P[2] + 0.01, P[0]);
+  const weave = (P) => (L(9) && !L(12) ? ((Math.floor(P[0] * 2) + Math.floor(P[1] * 2) + Math.floor(P[2] * 2)) % 2 ? 0.012 : -0.012) : 0);
   f.mats = [null,
-    { ramp: R.steel, t: (P) => (L(9) ? 0.45 : 0.54) + brushed(P), metal: 1, wear: 0.3, curve: 0.36, deep: 0.85 }, { ramp: R.steel, t: () => 0.74, metal: 1, wear: 0.1, deep: 0.35 }, { ramp: R.steel, t: () => 0.2, metal: 1, wear: 0, deep: 0.4 },
+    { ramp: R.steel, t: (P) => (L(12) ? 0.62 : L(9) ? 0.45 : 0.54) + brushed(P), metal: 1, wear: L(12) ? 0.16 : 0.3, curve: 0.36, deep: L(12) ? 0.5 : 0.85 }, { ramp: R.steel, t: () => 0.74, metal: 1, wear: 0.1, deep: 0.35 }, { ramp: R.steel, t: () => 0.2, metal: 1, wear: 0, deep: 0.4 },
     { ramp: R.black, t: () => 0.5, wear: 0 }, { flat: () => hex(L(10) ? "b9c0b4" : "d8ddd2") }, { flat: () => hex(L(10) ? "a6ff9a" : "8ff08a", L(10) ? 1 : 0.8) },
-    { ramp: R.green, t: (P) => 0.5 + fold(ang(P) * 1.2, P[1]) * (P[1] < 20 ? 0.8 : 1) + weave(P), wear: 0.16, curve: 0.3, deep: 0.8 }, { ramp: R.green, t: (P) => 0.68 + weave(P), wear: 0.14, curve: 0.2, deep: 0.6 },
+    { ramp: R.green, t: (P) => (L(12) ? 0.62 : 0.5) + fold(ang(P) * 1.2, P[1]) * (P[1] < 20 ? 0.8 : 1) + weave(P), wear: 0.16, curve: 0.3, deep: 0.8 }, { ramp: R.green, t: (P) => (L(12) ? 0.8 : 0.68) + weave(P), wear: 0.14, curve: 0.2, deep: 0.6 },
     { ramp: R.gold, t: () => 0.58, metal: 1, wear: 0.38, curve: 0.3, deep: 0.6 }, { ramp: R.gold, t: () => 0.24, metal: 1, wear: 0, deep: 0.4 },
     { ramp: R.leather, t: (P) => 0.5 + (hash(Math.floor(P[0]), Math.floor(P[1] * 2), Math.floor(P[2]), 5) - 0.5) * 0.14, wear: 0.36, curve: 0.2 }, { ramp: R.leather, t: () => 0.95, wear: 0, deep: 0.2 },
-    { ramp: R.dark, t: (P) => 0.5 + brushed(P), metal: 1, wear: 0.36, curve: 0.3 }, { ramp: R.lining, t: () => 0.55, wear: 0.1 }, { ramp: R.hair, t: (P) => 0.5 + (hash(Math.floor(P[0] * 2), 0, Math.floor(P[2] * 2)) - 0.5) * 0.5 }, { ramp: R.skin, t: () => 0.5, wear: 0.1, curve: 0.2 },
+    { ramp: R.dark, t: (P) => (L(12) ? 0.72 : 0.5) + brushed(P), metal: 1, wear: 0.36, curve: 0.3 }, { ramp: R.lining, t: () => 0.55, wear: 0.1 }, { ramp: R.hair, t: (P) => 0.5 + (hash(Math.floor(P[0] * 2), 0, Math.floor(P[2] * 2)) - 0.5) * 0.5 }, { ramp: R.skin, t: () => 0.5, wear: 0.1, curve: 0.2 },
     { ramp: R.dark, t: () => 0.16, wear: 0.1 }, { ramp: R.skin, t: () => 0.85, wear: 0 }, { ramp: R.steel, t: () => 0.88, metal: 1, wear: 0, deep: 0.1 }, { ramp: R.green, t: (P) => 0.2 + fold(ang(P), P[1]) * 0.4, wear: 0.05, curve: 0.15 },
     { ramp: R.steel, t: () => (L(10) ? 0.43 : 0.49), metal: 1, wear: 0, curve: 0.6, deep: 0.95, sculpt: 1 },
-    { ramp: R.polish, t: () => 0.06, metal: 1, wear: 0, curve: 0, deep: 0.3, sculpt: 2 }, { flat: () => hex("cfc6bd") }, { flat: () => hex("5a3320") }, { ramp: R.skin, t: () => 0.3, wear: 0, curve: 0, deep: 0.5 },
+    { ramp: R.polish, t: () => 0.06, metal: 1, wear: 0, curve: 0, deep: 0.3, sculpt: 2 }, { flat: () => hex("cfc6bd") }, { flat: () => hex("5a3320") }, { ramp: R.skin, t: () => 0.3, wear: 0, curve: 0, deep: 0.5 }, { ramp: R.bold, t: () => 0, metal: 1, wear: 0, curve: 0, deep: 0, sculpt: 2 },
   ];
 
   /* ---- head: the man under it ---- */
   const FACE = ["hhhhhhhh", "hssssssh", "sasssscs", "skwsswks", "ssscasss", "sacsscss", "sskkkkss", "asssssca"];
-  f.part("head", [-4, 24, -4], [4, 32, 4]).fill([-4, 24, -4], [4, 32, 4], (x, y, z) => { if (Math.abs(x) > 3.5 && Math.abs(z) > 3.5) return 0; if (L(11) && z > 0 && (z > 4 - Math.max(0, Math.abs(x) - 2.4) * 1.5 || (y < 26 && Math.abs(x) > 2.6 + (y - 24) * 0.5))) return 0; if (z > 3.4) { const c = FACE[Math.min(7, Math.floor(32 - y))][Math.min(7, Math.floor(x + 4))]; return { h: M.hair, s: M.skin, a: [M.skin, -0.2], c: M.scar, k: M.hole, w: L(11) ? M.brown : L(3) ? M.iris : M.white }[c]; } return y > 25.5 || z < 0 ? M.hair : M.skin; });
+  f.part("head", [-4, 24, -4], [4, 32, 4]).fill([-4, 24, -4], [4, 32, 4], (x, y, z) => { if (Math.abs(x) > 3.5 && Math.abs(z) > 3.5) return 0; if (L(11) && z > 0 && (z > 4 - Math.max(0, Math.abs(x) - 2.4) * 1.5 || (y < 26 && Math.abs(x) > 2.6 + (y - 24) * 0.5))) return 0; if (z > 3.4) { const c = FACE[Math.min(7, Math.floor(32 - y))][Math.min(7, Math.floor(x + 4))]; return { h: M.hair, s: M.skin, a: [M.skin, -0.2], c: M.scar, k: M.hole, w: L(11) && !L(12) ? M.brown : L(3) ? M.iris : M.white }[c]; } return y > 25.5 || z < 0 ? M.hair : M.skin; });
 
   /* ---- mask ---- */
-  const top = 33.5, mask = f.part("mask", [-4.5, 22.5, 0], [4.5, 34, 8], L(11) ? [0.125, 0.125, 0.125] : L(10) ? [0.25, 0.25, 0.25] : [0.5, 0.5, 0.25]);
-  if (L(11)) sculpt(mask, M); else if (L(10)) fine(f, mask); else DEEP.forEach((row, r) => { for (let i = 0; i < 16; i++) {
+  const top = 33.5, mask = f.part("mask", [-4.5, 22.5, 0], [4.5, 34, 8], L(12) ? [0.25, 0.25, 0.25] : L(11) ? [0.125, 0.125, 0.125] : L(10) ? [0.25, 0.25, 0.25] : [0.5, 0.5, 0.25]);
+  if (L(12)) bold(mask, M); else if (L(11)) sculpt(mask, M); else if (L(10)) fine(f, mask); else DEEP.forEach((row, r) => { for (let i = 0; i < 16; i++) {
     const c = i < 8 ? i : 15 - i, ch = row[c], x = -4 + i * 0.5, y = top - (r + 1) * 0.5, k = `${r},${c}`, lo = [x, y, 4], put = (d, m) => mask.fill(lo, [x + 0.5, y + 0.5, 4 + d * 0.25], m);
     if (ch === "." || ch === ":") { const eye = ch === "." && L(3); if (!eye) { put(1, M.hole); continue; } put(1, M.hole); if (r === EYES && c > 2 && c < 6) put(L(10) ? 2 : 3, c === 4 ? M.iris : M.white); continue; }
     let d = parseInt(ch, 16), m = L(2) ? M.mask : M.steel, lift = 0;
@@ -152,11 +155,11 @@ export function monarch(level = 11) {
   const G = R.green, I = R.lining, pick = (m, t) => m[Math.max(0, Math.min(m.length - 1, Math.round(t * (m.length - 1))))];
   f.cloth = capeSheet((x, y, lining) => {
     const edge = Math.min(x, CW - 1 - x), low = CH - 1 - y, v = y / CH, w = 0, broad = 0;
-    if (lining) return pick(I, 0.5 + broad + w * 0.7 + (L(9) && (edge === 1 || low === 1) ? 0.4 : 0));
+    if (lining) return pick(I, (L(12) ? 0.85 : 0.5) + broad + w * 0.7 + (L(9) && (edge === 1 || low === 1) ? 0.4 : 0));
     if (!L(5)) return pick(G, 0.5 + (hash(Math.floor(x / 2), Math.floor(y / 7)) - 0.5) * 0.4);
     if (L(9) && (edge < 2 || low < 3)) return pick(G, low === 1 || edge === 0 ? 0.78 : (x + y) % 4 === 0 && (low === 2 || edge === 1) ? 0.9 : 0.62);
     if (L(9) && (edge === 2 || low === 3)) return pick(G, 0.26);
-    return pick(G, 0.54 + broad + w - v * 0.1 );
+    return pick(G, (L(12) ? 0.66 : 0.54) + broad + w - v * 0.1 );
   });
   return f;
 }
