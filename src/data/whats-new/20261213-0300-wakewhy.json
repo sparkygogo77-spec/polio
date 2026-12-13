@@ -1,0 +1,22 @@
+{
+  "commit": "lane",
+  "at": "2026-12-13T03:00:00.000Z",
+  "added": [
+    {
+      "words": "Every wake on the usage graph wears its cause: a test, a build, its own alarm, another chat, the coordinator. Point at one for which command it was and what waking cost; press it to see what the chat did in that turn.",
+      "where": "[data-live-chart]",
+      "open": []
+    },
+    {
+      "words": "One line over the graph counts the day's wakes and the share of tokens nobody needed. Open it for every cause and every chat.",
+      "where": "[data-wakes-fold]",
+      "open": []
+    },
+    {
+      "words": "A chat that wakes more than 6 times in an hour is named across the top with the reason. The number is yours to change in that same line.",
+      "where": "[data-wakes-fold]",
+      "open": []
+    }
+  ],
+  "removed": []
+}
