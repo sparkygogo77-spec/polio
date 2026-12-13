@@ -22,6 +22,8 @@
  * Red on base: install.ps1 has no -Name, writes no Installed apps entry and
  * no version.json, and /health has no version.
  *
+ * Runs alone: it installs, updates and removes a whole Helper (1.7 minutes on J's PC, close to a batch's time limit).
+ *
  *   node tests/helper-install-setup.mjs
  */
 import { execFileSync, spawnSync } from "node:child_process";

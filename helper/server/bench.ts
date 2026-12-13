@@ -16,7 +16,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { cpus, freemem, totalmem } from "node:os";
-import { procReader } from "../pc/read.ts";
+import { procReader, wholeList } from "../pc/read.ts";
 
 export type BenchApp = { name: string; count: number; cpu: number | null; memBytes: number; gpu: number | null };
 /** 📊 BENCH2: one Claude chat program and everything under it (its shells, Node, servers, browsers); chat null is "other Claude". */
@@ -141,10 +141,8 @@ export function chatPidsFrom(file: string | null): ChatPids {
 const PS_LOOP = `
 $ErrorActionPreference = 'SilentlyContinue'
 while ($null -ne ($line = [Console]::In.ReadLine())) {
-  $p = @(Get-CimInstance Win32_Process | ForEach-Object {
-    @{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; name = $_.Name; cmd = $(if ($_.Name -eq 'node.exe') { $_.CommandLine } else { $null });
-       memBytes = [int64]$_.WorkingSetSize; cpuMs = [int64](($_.KernelModeTime + $_.UserModeTime) / 10000) }
-  })
+  ${wholeList(`    @{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; name = $_.Name; cmd = $(if ($_.Name -eq 'node.exe') { $_.CommandLine } else { $null });
+       memBytes = [int64]$_.WorkingSetSize; cpuMs = [int64](($_.KernelModeTime + $_.UserModeTime) / 10000) }`)}
   $g = $null
   if ($line -eq 'gpu') {
     $g = @{}

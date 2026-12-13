@@ -10,6 +10,7 @@
  *         src/features/models/ViewBar.tsx src/features/creatures/plainName.ts
  */
 import { readFileSync } from "node:fs";
+import { withParts } from "./stagesplit-src.mjs";
 import { checker } from "./header-lib.mjs";
 
 const { check, done } = checker();
@@ -41,7 +42,7 @@ check("6. Play's menu has the field of view slider", menu.includes("data-playtes
 /* 3. Play in the sandbox (the stage's walk). */
 const fly = read("src/features/models/fly.ts");
 const cam = read("src/features/models/stage/flycam.ts") || read("src/features/models/viewer.ts");
-const stage = read("src/features/models/viewer.ts");
+const stage = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts");
 check("7. Play in a sandbox is seen through the kept field of view (it kept the orbit camera's 40°)",
   cam.includes('this.flyer.fov = mode === "walk" ? keptFov() : null') && (fly.includes("cam.fov = this.fov") || fly.includes("fovFor(this.fov")));
 /* ✋ PLAYHAND: the arm now rides in the play kit (play/kit.ts), on the camera through its swaying hand. */
