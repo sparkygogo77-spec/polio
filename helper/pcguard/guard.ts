@@ -21,6 +21,7 @@ import { cpus, freemem, homedir, totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULTS, HEAVY_KINDS, decide, freshMemo, isChatProgram, type Config, type Job, type Label, type Memo, type Proc, type Session, type Snapshot, type Sock, type Stop } from "./decide.ts";
 import { HeavyQueue, SLOTS_DEFAULT, type QueueView } from "./queue.ts";
+import { stopTree } from "./stopTree.ts";
 import { LiveLoad, chatTrees, type ChatTree, type LoadSample, type LoadView } from "./load.ts";
 
 export const BUSY_EVERY_MS = 30_000;
@@ -374,10 +375,6 @@ export function readLabels(dir: string): Label[] {
 }
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
-const stopTree = (pid: number) => new Promise<boolean>((done) => {
-  if (process.platform !== "win32") return done(false);
-  execFile("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }, (err) => done(!err));
-});
 
 /** `memFloorMb` and `heavySlots` from Pleo's agents/limits.json; J's slider sets heavySlots. */
 export function readGuardLimits(file: string): { slots: number; floorMb: number } {

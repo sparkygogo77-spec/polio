@@ -14,7 +14,7 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
 export async function stopNow(pids: number[]): Promise<{ ended: number[]; failed: number[] }> {
   if (!pids.length) return { ended: [], failed: [] };
   if (process.platform === "win32") {
-    await new Promise<void>((ok) => execFile("taskkill.exe", ["/F", ...pids.flatMap((p) => ["/PID", String(p)])], { windowsHide: true }, () => ok()));
+    await new Promise<void>((ok) => execFile("taskkill.exe", ["/F", ...pids.flatMap((p) => ["/PID", String(p)])], { windowsHide: true, timeout: 15_000 }, () => ok()));
   } else {
     for (const pid of pids) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
   }
