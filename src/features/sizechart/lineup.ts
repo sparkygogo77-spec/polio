@@ -91,13 +91,22 @@ export class Lineup {
     const rim = new THREE.DirectionalLight(0x9fc8ff, 0.9); rim.position.set(-1, 0.5, -0.6); this.scene.add(rim);
   }
   /** Who stands here, in this order. New ones appear in place; the rest glide to theirs (`still`: at once). */
-  set(list: Figure[], still = false) {
+  set(list: Figure[], still = false, hold: string | null = null) {
+    /* the one he is working on stays where it is on his screen; the line moves round it */
+    const held = hold ? this.figures.find((f) => f.id === hold) : undefined, px = held ? this.toPx(held.at, 0)[0] : 0;
     for (const f of this.figures) if (!list.includes(f)) this.scene.remove(f.group);
     const fresh = list.filter((f) => !this.figures.includes(f));
     for (const f of fresh) this.scene.add(f.group);
     this.figures = list;
     this.line();
     for (const f of still ? list : fresh) f.at = f.x;
+    if (held && !still && list.includes(held)) {
+      const by = held.x - held.at;
+      for (const f of list) if (!fresh.includes(f) && f !== held) f.at += by;
+      held.at = held.x; this.view = { ...this.view, x: held.x - px / this.view.ppb };
+      /* grown past the top, or off to the side: seen whole again */
+      if (held.came.h * held.k * this.view.ppb > this.height - GROUND - 20 || px < 0 || px > this.width) this.close([held.id]);
+    }
     this.draw();
   }
   /** Each one's place on the ground line, by its width now. */

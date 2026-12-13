@@ -137,7 +137,7 @@ export const TRAITS: Record<string, Traits> = {
   mammoth: T(1.1, 2, "land", "tusks"), croc: T(1.6, 1, "both", "its jaws"), titanoboa: T(1.4, 1, "both", "its squeeze"), spider: T(1.5, 1, "land", "venom"),
   spidercrab: T(1.2, 1, "both", "its claws"), wasp: T(1.8, 1, "air", "its sting"), zombie: T(0.7, 4, "land", "its bite"), lizardman: T(1.5, 3, "both", "weapons it holds"),
   bigfoot: T(1.1, 1, "land", "its fists"), orangutan: T(0.9, 1, "land", "its grip"), nightbat: T(1.3, 1, "air", "its talons"), horse: T(0.4, 1, "land", "its kick"),
-  tiger: T(1.6, 1, "land", "claws and jaws"), grizzly: T(1.5, 1, "land", "claws"),
+  wolf: T(1.4, 5, "land", "its bite"), tiger: T(1.6, 1, "land", "claws and jaws"), grizzly: T(1.5, 1, "land", "claws"),
 };
 export const traitsOf = (id: string): Traits => TRAITS[id] ?? T(1, 1, "land", "its bite");
 const meets = (a: Traits["lives"], b: Traits["lives"]) => a === b || a === "both" || b === "both" || (a !== "water" && b !== "water");

@@ -22,6 +22,10 @@ export function ApexChart({ project, onStand }: { project: string | null; onStan
   const pair = over ?? held;
   const live = pair && name.has(pair[0]) && name.has(pair[1]) ? pair : null;
   const mine = Object.keys(chart.picks).length;
+  /* the squares fill the room there is, never smaller than a finger can hit */
+  const body = React.useRef<HTMLDivElement>(null), [room, setRoom] = React.useState<[number, number]>([0, 0]);
+  React.useEffect(() => { const el = body.current; if (!el) return; const seen = new ResizeObserver(() => setRoom([el.clientWidth, el.clientHeight])); seen.observe(el); return () => seen.disconnect(); }, []);
+  const sq = Math.max(17, Math.min(34, Math.floor(Math.min((room[0] - 122) / Math.max(1, all.length), (room[1] - 92) / Math.max(1, all.length))) - 1));
   const told = [...changes].sort((a, b) => Number(a.yours) - Number(b.yours));
 
   return (
@@ -32,11 +36,11 @@ export function ApexChart({ project, onStand }: { project: string | null; onStan
         <span style={{ color: DIM, marginLeft: "auto" }} title="Faint letters are guesses from size, weapons and numbers. Solid ones are yours: a new size never changes them">faint: a guess · solid: yours{mine ? ` (${mine})` : ""}</span>
       </div>
 
-      <div data-apex-body={way} style={{ flex: 1, minHeight: 190, overflow: "auto", padding: "0 10px 8px" }} onPointerLeave={() => setOver(null)}>
+      <div ref={body} data-apex-body={way} style={{ flex: 1, minHeight: 190, overflow: "auto", padding: "0 10px 8px" }} onPointerLeave={() => setOver(null)}>
         {way === "grid" ? (
           <table data-apex-grid={all.length} style={{ borderCollapse: "separate", borderSpacing: 1, font: `700 10.5px ${SANS}` }}>
             <thead>
-              <tr><th />{all.map((b) => <th key={b.id} scope="col" style={{ height: 74, width: 17, padding: 0, verticalAlign: "bottom", color: live?.[1] === b.id ? GOLD : DIM }}><span style={{ display: "block", width: 17, writingMode: "vertical-rl", transform: "rotate(180deg)", whiteSpace: "nowrap", lineHeight: "17px" }}>{b.name}</span></th>)}</tr>
+              <tr><th />{all.map((b) => <th key={b.id} scope="col" style={{ height: 74, width: sq, padding: 0, verticalAlign: "bottom", color: live?.[1] === b.id ? GOLD : DIM }}><span style={{ display: "block", width: sq, writingMode: "vertical-rl", transform: "rotate(180deg)", whiteSpace: "nowrap", lineHeight: `${sq}px` }}>{b.name}</span></th>)}</tr>
             </thead>
             <tbody>
               {all.map((a) => (
@@ -50,7 +54,7 @@ export function ApexChart({ project, onStand }: { project: string | null; onStan
                       <td key={b.id} style={{ padding: 0 }}>
                         <button type="button" data-apex-cell={`${a.id}>${b.id}`} data-is={c.is} data-by={c.by} data-flipped={flipped.has(pairKey(a.id, b.id)) || undefined} data-differs={c.now ? "" : undefined} aria-label={`${a.name} ${k.word} ${b.name}`} aria-pressed={held?.[0] === a.id && held[1] === b.id}
                           onPointerEnter={() => setOver([a.id, b.id])} onFocus={() => setOver([a.id, b.id])} onClick={() => { setHeld([a.id, b.id]); setOver(null); }}
-                          style={{ display: "block", width: 17, height: 17, borderRadius: 3, cursor: "pointer", font: `800 10px/15px ${SANS}`, padding: 0, color: you ? "#0a0714" : k.colour, background: you ? k.colour : `${k.colour}1f`, border: `1px solid ${on ? "#fff" : flipped.has(pairKey(a.id, b.id)) ? GOLD : "transparent"}`, boxShadow: c.now ? "inset 0 -3px 0 #0a0714" : undefined }}>{k.letter}</button>
+                          style={{ display: "block", width: sq, height: sq, boxSizing: "border-box", borderRadius: 3, cursor: "pointer", font: `800 ${sq > 24 ? 12 : 10}px/${sq - 2}px ${SANS}`, padding: 0, color: you ? "#0a0714" : k.colour, background: you ? k.colour : `${k.colour}1f`, border: `1px solid ${on ? "#fff" : flipped.has(pairKey(a.id, b.id)) ? GOLD : "transparent"}`, boxShadow: c.now ? "inset 0 -3px 0 #0a0714" : undefined }}>{k.letter}</button>
                       </td>
                     );
                   })}
@@ -113,7 +117,7 @@ function PairCard({ project, pair, held, name, onStand }: { project: string | nu
           <>
             <div data-apex-says="" style={{ font: `800 14px/18px ${SANS}` }}>{name.get(a)} <span style={{ color: CELL[c.is].colour }}>{CELL[c.is].word}</span> {name.get(b)}</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-              {CELLS.map((x) => <button type="button" key={x} data-apex-set={x} aria-pressed={c.by === "you" && c.is === x} onClick={() => pick(x)} {...tap} style={{ ...key(), height: 25, padding: "0 8px", ...(c.is === x ? c.by === "you" ? { background: CELL[x].colour, color: "#0a0714" } : { borderColor: CELL[x].colour, color: CELL[x].colour } : {}) }}>{x === "depends" ? "Depends" : x[0]!.toUpperCase() + x.slice(1)}</button>)}
+              {CELLS.map((x) => <button type="button" key={x} data-apex-set={x} aria-pressed={c.by === "you" && c.is === x} onClick={() => pick(x)} {...tap} style={{ ...key(), height: 25, padding: "0 8px", ...(c.is === x ? c.by === "you" ? { background: CELL[x].colour, color: "#0a0714" } : { border: `1px solid ${CELL[x].colour}`, color: CELL[x].colour } : {}) }}>{x === "depends" ? "Depends" : x[0]!.toUpperCase() + x.slice(1)}</button>)}
             </div>
             <Why key={`${a}>${b}`} text={c.by === "you" ? c.why : ""} hint={c.by === "you" ? "Say why" : `Guess: ${c.why}`} onSay={(why) => setPick(a, b, { is: c.is, why })} />
             {c.now ? <div data-apex-differs="" style={{ color: DIM }}>The sizes now say it {CELL[c.now.is].word === "could go either way with" ? "could go either way" : `${CELL[c.now.is].word} it`}</div> : null}
@@ -135,7 +139,7 @@ function Why({ text, hint, onSay }: { text: string; hint: string; onSay: (why: s
   return (
     <textarea data-apex-why="" aria-label="Why" rows={2} value={v} placeholder={hint} title={hint} onChange={(e) => setV(e.target.value)} onBlur={send}
       onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); } else if (e.key === "Escape") { e.stopPropagation(); setV(was.current); } }}
-      style={{ width: "100%", resize: "none", borderRadius: 7, border: `1px solid ${EDGE}`, background: "#100b1e", color: INK, padding: "5px 7px", font: `500 12px/16px ${SANS}` }} />
+      style={{ width: "100%", boxSizing: "border-box", resize: "none", borderRadius: 7, border: `1px solid ${EDGE}`, background: "#100b1e", color: INK, padding: "5px 7px", font: `500 12px/16px ${SANS}` }} />
   );
 }
 

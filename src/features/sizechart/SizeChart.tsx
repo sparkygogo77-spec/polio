@@ -96,12 +96,14 @@ export function SizeChart() {
 
   /* who stands there, smallest to biggest, at their sizes */
   const { figures, loaded } = lib;
+  const selNow = React.useRef<string | null>(null);
+  selNow.current = sel;
   React.useEffect(() => {
     const l = line.current;
     if (!l) return;
     const all = [...fixed.current, ...figures.current.values()];
     for (const f of all) { const m = chart.mobs[f.id]; f.k = m ? timesOf(m) : 1; }
-    l.set(all.sort((a, b) => a.came.h * a.k - b.came.h * b.k || a.id.localeCompare(b.id)), !mine.current);
+    l.set(all.sort((a, b) => a.came.h * a.k - b.came.h * b.k || a.id.localeCompare(b.id)), !mine.current, selNow.current);
     if (!mine.current) l.fit();
   }, [chart, loaded, figures, noGl]);
 
@@ -235,7 +237,7 @@ function RulerLines({ l }: { l: Lineup }) {
 
 /** Names under the line where there is room (the one in hand always), and the height over the one he is on. */
 function Names({ l, names, sel, hover, two, drag }: { l: Lineup; names: Map<string, string>; sel: string | null; hover: string | null; two: string[] | null; drag: { id: string; h: number } | null }) {
-  const first = [drag?.id, hover, sel, ...(two ?? [])].filter(Boolean) as string[];
+  const first = [drag?.id, hover, sel, ...(two ?? []), "steve"].filter(Boolean) as string[];
   const spots = l.figures.map((f) => ({ f, x: l.toPx(f.at, 0)[0], half: ((names.get(f.id)?.length ?? 4) * 6.4) / 2 + 5 })).filter((s) => s.x > s.half - 8 && s.x < l.width - s.half + 8);
   spots.sort((a, b) => (first.indexOf(b.f.id) >= 0 ? 1 : 0) - (first.indexOf(a.f.id) >= 0 ? 1 : 0) || b.f.wide * b.f.k - a.f.wide * a.f.k);
   const put: typeof spots = [];

@@ -10,6 +10,7 @@
  * the two · 6 two pressed stand together in the sandbox at their sizes · no panel over another.
  *
  *   START_DEV=1 node --import ../shared/pw-args.mjs tests/sizechart.mjs http://localhost:3780     (RULES=1: no browser)
+ *   LIGHT=1: no server at all, the page and the sandbox's stage bundled alone (a PC short of memory; it does not prove the Builder round them)
  *   SHOTS=<dir> keeps the pictures · ONLY=trex,wasp loads fewer mobs · PAIR=0 leaves the sandbox out
  * Covers: src/features/sizechart/**, src/features/creatures/sizes.ts, src/features/models/stage/guests.ts, src/features/models/stage/places.ts, helper/server/mobs.ts
  */
@@ -73,6 +74,8 @@ const only = (process.env.ONLY ?? "").split(",").filter(Boolean), models = [];
 const walk = (p) => { for (const n of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, n.name); if (n.isDirectory()) walk(f); else if (/\.(glb|blend)$/i.test(n.name)) { const q = path.relative(LIB, f).replaceAll("\\", "/"), id = C.mobOf(q)?.id; if (!only.length || only.includes(id)) models.push({ name: n.name.replace(/\.\w+$/, ""), path: q, ext: n.name.split(".").pop().toLowerCase(), at: Math.round(fs.statSync(f).mtimeMs), size: fs.statSync(f).size }); } } };
 walk(path.join(LIB, "creatures"));
 const want = C.mobsIn(models);
+const LIGHT = process.env.LIGHT ? await (await import("./lib/light-page.mjs")).bundle("tests/lib/sizechart-light.tsx") : "", SITE = LIGHT ? "http://sizechart.test" : BASE;
+if (LIGHT) console.log(`  (the page alone, ${Math.round(LIGHT.length / 1e6)} MB: no Builder round it)`);
 const browser = await chromium.launch({ timeout: 900_000 }); // a busy PC takes minutes
 const errors = [], posts = [];
 /* START_DEV=1: this folder's dev server, started once the test's turn has come and stopped with it (one waiting in the line is stopped by the PC guard) */
@@ -80,7 +83,7 @@ const up = (p, ms = 240_000) => fetch(BASE + p, { signal: AbortSignal.timeout(ms
 if (process.env.START_DEV && !(await up("/api/version", 4000))) {
   const { spawn, spawnSync } = await import("node:child_process");
   const port = new URL(BASE).port, log = fs.openSync(path.resolve(`../agents/running/sizechart-${port}.log`), "w");
-  const srv = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--turbopack", "-p", port], { windowsHide: true, stdio: ["ignore", log, log], env: { ...process.env, NODE_OPTIONS: "", POLIO_TURBO_ROOT: "C:/Users/Josh/Downloads" } });
+  const srv = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--webpack", "-p", port], { windowsHide: true, stdio: ["ignore", log, log], env: { ...process.env, NODE_OPTIONS: "", POLIO_TURBO_ROOT: "C:/Users/Josh/Downloads" } });
   spawnSync(process.execPath, [path.resolve("../agents/hooks/label.mjs"), String(srv.pid), "SIZECHART", "Builder dev server for tests/sizechart.mjs", port], { cwd: path.resolve("..") });
   process.on("exit", () => { spawnSync("taskkill", ["/PID", String(srv.pid), "/T", "/F"], { windowsHide: true }); });
   for (const p of ["/api/version", "/mobs"]) { const t0 = Date.now(); let ok = false; while (!ok && Date.now() - t0 < 5_400_000 && srv.exitCode === null) { ok = await up(p); if (!ok) await new Promise((r) => setTimeout(r, 2000)); } console.log(`  (warm ${p}: ${ok} after ${Math.round((Date.now() - t0) / 1000)} s)`); }
@@ -97,9 +100,12 @@ try {
     if (r.request().method() === "POST") return json({ ok: true });
     return r.fulfill({ status: 404, headers: cors, body: "" });
   });
+  if (LIGHT) await ctx.route(SITE + "/**", (r) => (r.request().url().endsWith("/page.js") ? r.fulfill({ status: 200, contentType: "text/javascript", body: LIGHT }) : r.request().resourceType() === "document" ? r.fulfill({ status: 200, contentType: "text/html", body: '<!doctype html><meta charset="utf-8"><body style="margin:0;background:#06030c;height:100vh"><div id="root"></div><script src="/page.js"></script>' }) : r.fulfill({ status: 404, body: "" })));
   await ctx.addInitScript(() => addEventListener("DOMContentLoaded", () => { const s = document.createElement("style"); s.textContent = "nextjs-portal{display:none!important}"; document.head.append(s); }));
   const page = await ctx.newPage();
-  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("pageerror", (e) => { errors.push(e.message); if (errors.length < 4) console.log("  page error: " + String(e.stack).slice(0, 500)); });
+  page.on("crash", () => console.log("  the page crashed"));
+  page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) console.log("  console: " + m.text().slice(0, 300)); });
   page.setDefaultTimeout(240_000);
   const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${n}.jpg`), type: "jpeg", quality: 84, timeout: 120_000 }).catch((e) => console.log("  (no picture " + n + ": " + e.message.slice(0, 80) + ")")); };
   const until = async (fn, arg, ms = 240_000) => page.waitForFunction(fn, arg, { timeout: ms, polling: 200 }).then(() => true, () => false);
@@ -108,8 +114,8 @@ try {
   const still = () => until(() => window.__sizechart.figures.every((f) => Math.abs(f.x - f.at) < 1e-6));
   const cell = (a, b) => page.evaluate((k) => { const e = document.querySelector(`[data-apex-cell="${k}"]`); return e ? { is: e.dataset.is, by: e.dataset.by, flipped: "flipped" in e.dataset, differs: "differs" in e.dataset } : null; }, `${a}>${b}`);
 
-  await page.goto(`${BASE}/mobs`, { waitUntil: "domcontentloaded", timeout: 900_000 });
-  await page.waitForSelector("[data-sizechart]", { timeout: 900_000 });
+  await page.goto(`${SITE}/mobs`, { waitUntil: "domcontentloaded", timeout: 900_000 });
+  await page.waitForSelector("[data-sizechart]", { timeout: LIGHT ? 180_000 : 900_000 });
   await until((n) => Number(document.querySelector("[data-sizechart]")?.dataset.sizechart) >= n, want.length, 900_000);
   await until((n) => window.__sizechart?.figures.length >= n + 3, want.length, 300_000);
   await still();
@@ -163,8 +169,9 @@ try {
   await page.click('[data-apex-way="grid"]');
 
   /* 5: a new size re-suggests the guesses, never his */
-  await page.click(`[data-sizechart-mob="${A}"]`); await page.fill("[data-sizechart-height]", "0.6"); await page.keyboard.press("Enter"); await page.waitForTimeout(400);
+  await page.click(`[data-sizechart-mob="${A}"]`); await page.fill("[data-sizechart-height]", "0.4"); await page.keyboard.press("Enter"); await page.waitForTimeout(400);
   const flips = await page.locator("[data-apex-cell][data-flipped]").count(), told = await page.getAttribute("[data-apex-changes]", "data-apex-changes").catch(() => "0"), s1 = await cell(A, "steve"), his = await cell(A, B);
+  check("2f. the mob he is working on stays in view whole when its place in the line changes", await page.evaluate((i) => { const l = window.__sizechart, f = l.figures.find((x) => x.id === i), p = l.toPx(f.at, f.came.h * f.k); return p[0] > 0 && p[0] < l.width && p[1] > 0; }, A));
   check("5a. a T-rex made tiny: the guesses that flip are outlined and named; his own pick stays", flips >= 2 && Number(told) >= 1 && s1.is === "loses" && s1.by === "guess" && his.is === "loses" && his.by === "you", `${told} changed`);
   await page.waitForTimeout(400); await shot("resized");
   await page.click(`[data-sizechart-mob="${A}"]`); await page.fill("[data-sizechart-height]", "200"); await page.keyboard.press("Enter"); await page.waitForTimeout(300);

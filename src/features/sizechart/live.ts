@@ -11,7 +11,7 @@ import { useSandbox } from "@/features/creatures/sandbox";
 import { savedSize } from "@/features/creatures/sizes";
 import { CAME_KEY, CHART_EVENT, CHART_KEY, pathIn } from "./chart";
 import { useChart } from "./store";
-import { restClip, standing } from "./measure";
+import { noseOf, restClip, standing } from "./measure";
 
 /** Every creature here at the size it should be now. Says how many changed. */
 export function wearSizes(st: ModelStage, mainUrl: string): number {
@@ -27,6 +27,13 @@ export function wearSizes(st: ModelStage, mainUrl: string): number {
   return n;
 }
 
+/** Which way a creature in the world is really looking (its face, else the heading it walks by). */
+function facing(root: THREE.Object3D, heading: number): number {
+  root.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(root), s = b.getSize(new THREE.Vector3()), n = noseOf(root, b.getCenter(new THREE.Vector3()), Math.max(s.x, s.z));
+  return n ? Math.atan2(n.x, n.y) : heading;
+}
+
 /** The first model and one guest beside it, both still, seen from the front. False while either is not there yet. */
 export function standTogether(st: ModelStage, mainUrl: string, guestUrl: string): boolean {
   const w = st.world, g = st.guests.find((x) => pathIn(x.url) === pathIn(guestUrl));
@@ -37,9 +44,13 @@ export function standTogether(st: ModelStage, mainUrl: string, guestUrl: string)
   const rest = restClip(g.clips)?.name ?? st.guestsState().find((x) => x.id === g.id)?.rests[0];
   if (rest) g.hold(rest); else g.auto = false;
   /* shoulder to shoulder, looking the same way */
-  const face = st.life.heading, side: [number, number] = [Math.cos(face), -Math.sin(face)];
+  const face = st.root ? facing(st.root, st.life.heading) : st.life.heading, side: [number, number] = [Math.cos(face), -Math.sin(face)];
+  /* on the side the anvil is not */
+  const av = st.anvil?.group.position;
+  if (av && (av.x - w.base.x) * side[0] + (av.z - w.base.z) * side[1] > 0) { side[0] = -side[0]; side[1] = -side[1]; }
   const gap = st.mainRadius() + g.radius + Math.max(0.5, Math.min(st.mainRadius(), g.radius) * 0.3);
-  g.heading = face;
+  g.heading += face - facing(g.root, g.heading);
+  g.why = st.mainWhy = "standing still for you to compare: press Let it live to free it";
   g.place(w.base.x + side[0] * gap, w.base.z + side[1] * gap, (x, z) => st.groundAt(x, z));
   if (st.root) st.root.updateMatrixWorld(true);
   const box = new THREE.Box3();
