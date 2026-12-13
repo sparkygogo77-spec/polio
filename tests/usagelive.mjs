@@ -94,7 +94,7 @@ if (url) {
       await page.mouse.move(box.x + p.x - 40, box.y + p.y); await page.waitForTimeout(200);
       for (let dy = 0; dy < 200 && !(await page.locator("[data-live-card-of]").count()); dy += 12) await page.mouse.move(box.x + p.x - 25, box.y + p.y + dy);
       const card = (await page.locator("[data-live-card]").innerText()).replace(/\s+/g, " ");
-      check("pointing at a line says the model, the effort, whose turn and what it did", /GODZILLA2/.test(card) && /Opus 5\.5 medium/.test(card) && /a wake, another chat's message/.test(card) && /0\.6% of the week/.test(card) && /a minute/.test(card) && /Read › Bash › Edit/.test(card), card);
+      check("pointing at a line says the model, the effort, whose turn and what it did", /GODZILLA2/.test(card) && /Opus 5\.5 medium/.test(card) && /woke, the coordinator sent it a message: .{1,4}C85/.test(card) && /0\.6% of the week/.test(card) && /a minute/.test(card) && /Read › Bash › Edit/.test(card), card);
       if (process.env.SHOT) await chart.screenshot({ path: process.env.SHOT });
     });
     await part("the note", async () => {

@@ -13,6 +13,7 @@ import { chatLabel, colourOfChat, coordLabel, type UsageChat, type UsageRead, ty
 import { useLoadLive } from "../load";
 import { LiveChart, type ChartChat } from "./LiveChart";
 import { TokenBar } from "./Bars";
+import { WakeStrip } from "./WakeStrip";
 import { turnFacts } from "./lineStatus";
 import { modelCode, weekWords, type WeekStep } from "./liveMath";
 
@@ -72,6 +73,7 @@ export function UsageLive({ only = null, compact = false }: { only?: readonly Na
 
   return (
     <div data-usage-live={mode} style={{ color: INK }}>
+      {read?.ok ? <WakeStrip chats={chats} now={read.now} compact={compact} /> : null}
       <div data-usage-live-bar="" className="flex flex-wrap items-center" style={{ gap: 6, fontSize: 12, marginBottom: 6 }}>
         <button type="button" data-usage-mode="live" aria-pressed={mode === "live"} style={key(mode === "live")} onClick={() => pick("live")}>Live</button>
         <button type="button" data-usage-mode="all" aria-pressed={mode === "all"} style={key(mode === "all")} onClick={() => pick("all")}>All time</button>

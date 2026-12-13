@@ -80,7 +80,7 @@ export function chatGraph(all: GraphChat[], w: number): ChatGraph {
   for (const c of chats) {
     if (c.runBy && at.has(c.runBy) && c.runBy !== c.id) raw.push({ type: "start", from: c.runBy, to: c.id, at: c.from ?? 0, tokens: 0, wake: null, turn: null });
     for (const t of c.turns) {
-      if (t.by !== "wake") continue;
+      if (t.by !== "wake" || t.wake?.kind === "start") continue;
       const from = (t.wake?.from ?? []).filter((f) => at.has(f) && f !== c.id);
       for (const f of from.length ? from : [c.id]) raw.push({ type: "wake", from: f, to: c.id, at: t.at, tokens: t.tokens, wake: t.wake?.kind ?? null, turn: t.n });
     }
@@ -159,6 +159,8 @@ export const WAKE_WORDS: Record<WakeKind, string> = {
   message: "a message",
   merge: "a merge",
   job: "its own job ending",
+  alarm: "its own alarm",
+  start: "the chat that started it",
   other: "a note from the app",
 };
 
