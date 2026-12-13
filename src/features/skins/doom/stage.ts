@@ -42,9 +42,9 @@ export class Stage {
   private time = 0; private last = 0; private raf = 0; private dead = false; private frame = 0; private hits = 0; private tapW = -9; private tapS = -9; private drag: { x: number; y: number } | null = null; private off: (() => void)[] = []; private seen = true;
 
   constructor(private el: HTMLElement) {
-    const r = (this.r = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" })); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.12;
-    const s = this.scene; s.background = new THREE.Color(0x0a0a18); s.fog = new THREE.Fog(0x0a0a18, 420, 1150);
-    s.add(new THREE.HemisphereLight(0x9fb2e8, 0x4a4468, 2.5)); const sun = (this.sun = new THREE.DirectionalLight(0xfff0d8, 2.7)); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0012; sun.shadow.normalBias = 1.1; Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 10, far: 420 }); s.add(sun, sun.target); const back = new THREE.DirectionalLight(0x8fa8ff, 0.8); back.position.set(80, 60, -120); s.add(back);
+    const r = (this.r = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" })); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.5;
+    const s = this.scene; s.background = new THREE.Color(0x232848); s.fog = new THREE.Fog(0x232848, 420, 1150);
+    s.add(new THREE.HemisphereLight(0x9fb2e8, 0x6a6488, 3.1)); const sun = (this.sun = new THREE.DirectionalLight(0xfff0d8, 2.7)); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0012; sun.shadow.normalBias = 1.1; Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 10, far: 420 }); s.add(sun, sun.target); const back = new THREE.DirectionalLight(0x8fa8ff, 0.8); back.position.set(80, 60, -120); s.add(back);
     for (const g of this.glow) { g.decay = 1.7; g.distance = 420; s.add(g); }
     // the courtyard
     const floorT = blockTexture(["#23222e", "#34333f", "#3b3a47", "#42414f", "#4a4958"], true); floorT.repeat.set(110, 110); const floor = new THREE.Mesh(new THREE.PlaneGeometry(1760, 1760), new THREE.MeshStandardMaterial({ map: floorT, roughness: 0.95 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
