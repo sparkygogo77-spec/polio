@@ -14,7 +14,7 @@
 /** How a page opens: a route address, or one of the Builder's own views (resolved in `AllPages.tsx`). */
 export type PageOpen =
   | { route: string }
-  | { view: "mod" | "models" | "sandbox" | "animmap" | "modfeed" | "modquestions" | "console" | "tray" | "manager" | "markup" | "board" };
+  | { view: "mod" | "models" | "sandbox" | "animmap" | "modfeed" | "modquestions" | "console" | "tray" | "docs" | "manager" | "markup" | "board" };
 
 /**
  * 📈 USAGEGRAPH (J, 11 Dec 2026: "i need every page that doesnt have a designated area to be pointed out"): `door` is
@@ -66,6 +66,7 @@ export const PAGE_GROUPS: PageGroup[] = [
   {
     id: "research", label: "Research and writing", colour: "#b28cff", pages: [
       { id: "research", name: "Library", icon: "📚", what: "Live reports and timelines the research chats compile as they think.", open: { route: "/research" }, door: "Home → My projects" },
+      { id: "docs", name: "Documents", icon: "📄", what: "Your document editor: every document you opened, its font and its colours.", open: { view: "docs" }, door: "Home → My projects" },
       { id: "folio", name: "Folio", icon: "📓", what: "One small paper file, read as a page, as slides, or as a 3D object.", open: { route: "/folio" } },
       { id: "helix", name: "Helix", icon: "🧬", what: "A research report's sources as rungs on a turning 3D helix.", open: { route: "/helix" } },
       { id: "showcase", name: "Showcase", icon: "🖼", what: "Every component in one page: buttons, menus, sound board, effects, lists.", open: { route: "/showcase" } },

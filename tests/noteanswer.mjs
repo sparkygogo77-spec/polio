@@ -95,8 +95,8 @@ try {
   await page.mouse.move((k.x + k.width + c.x) / 2, k.y + 4, { steps: 3 }); await page.mouse.move(c.x + 80, c.y + 120, { steps: 5 }); await page.waitForTimeout(700);
   await page.mouse.wheel(0, 300); await page.waitForTimeout(300); await shoot("2-card-scrolled");
   check("B2. the pointer can leave the panel for the card and scroll it", (await card.locator("[data-step-card-scroll]").evaluate((e) => e.scrollTop)) > 100);
-  await page.mouse.move(1300, 900); await card.waitFor({ state: "detached" });
-  await key.click(); await page.mouse.move(1300, 900); await page.waitForTimeout(800);
+  /* 📄 DOCOPEN: the card is up to 920 px wide now: right of it. */ await page.mouse.move(1460, 900); await card.waitFor({ state: "detached" });
+  await key.click(); await page.mouse.move(1460, 900); await page.waitForTimeout(800);
   check("B2. a press keeps it open and leaves the pane as it was", (await card.count()) === 1 && (await open()) === was);
   await page.keyboard.press("Escape"); await page.waitForTimeout(150);
   check("B2. Esc shuts it", (await card.count()) === 0);

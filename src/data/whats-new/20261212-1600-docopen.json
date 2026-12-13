@@ -1,0 +1,31 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T16:00:00Z",
+  "added": [
+    {
+      "words": "A chat's document opens its preview from the top of the workspace, twice as wide, with the whole document in it",
+      "where": "[data-step-change]",
+      "open": [],
+      "in": "Builder"
+    },
+    {
+      "words": "Press a document in a chat pane and it opens in your document editor beside the pane: type in it, and pick its font, size, background and word colours, or white on black",
+      "where": "[data-step-change]",
+      "open": [],
+      "in": "Builder"
+    },
+    {
+      "words": "Documents and Picture editor are projects on Home: the same editors your chats' documents and pictures open in",
+      "where": "[data-hub-project='ui:docs']",
+      "open": [],
+      "in": "Home"
+    },
+    {
+      "words": "Ctrl+Z works in your prompt box, pictures and sent words too; Ctrl+Shift+Z puts it back",
+      "where": "[data-terminal-line]",
+      "open": [],
+      "in": "Builder"
+    }
+  ],
+  "removed": []
+}
