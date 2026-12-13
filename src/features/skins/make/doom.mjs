@@ -14,7 +14,7 @@ import { PASSES, monarch } from "./monarch.mjs";
 import { wearable } from "./wearable.mjs";
 
 const arg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : null; }, has = (n) => process.argv.includes(n);
-const levels = (arg("--levels") ?? "1,2,3,4,5,6,7,8,9,10").split(",").map(Number), FILES = arg("--files"), SHOTS = arg("--shots"), PUB = path.join(import.meta.dirname, "../../../../public/skins");
+const levels = (arg("--levels") ?? "1,2,3,4,5,6,7,8,9,10,11").split(",").map(Number), FILES = arg("--files"), SHOTS = arg("--shots"), PUB = path.join(import.meta.dirname, "../../../../public/skins");
 for (const d of [FILES, SHOTS]) if (d) fs.mkdirSync(d, { recursive: true });
 
 /** Cloth under a move, one sheet a frame at 24 a second. A loop runs until it settles, then its end is eased into its start. */
@@ -47,11 +47,11 @@ for (const l of levels) {
     console.log(id, `${f.quads.length} faces, sheet ${f.used}/${f.size}, ${Math.round(file.length / 1024)} KB`);
   } else console.log(id, `${f.quads.length} faces, sheet ${f.used}/${f.size}`);
   if (SHOTS) { const out = async (n, im) => (await im).png().toFile(path.join(SHOTS, `${id}${n}.png`)); await out("", shot("walk", 0.25, HERO)); await out("_face", shot("idle", 0, FACE)); await out("_back", shot("walk", 0.25, BACK)); await out("_front", shot("idle", 0, FRONT)); }
-  if (l === 10 && has("--live")) {
+  if (l === 11 && has("--live")) {
     fs.writeFileSync(path.join(PUB, "monarch-live.glb"), await glb(f, [], f.cloth, "monarch", { bare: true })); await sharp(Buffer.from(f.cloth.px), { raw: { width: f.cloth.w, height: f.cloth.h, channels: 4 } }).png({ compressionLevel: 9 }).toFile(path.join(PUB, "monarch-cape.png"));
     const skin = await sharp(Buffer.from(wearable(f)), { raw: { width: 64, height: 64, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer(); fs.writeFileSync(path.join(PUB, "monarch.png"), skin); if (FILES) fs.writeFileSync(path.join(FILES, "skin_monarch.png"), skin);
   }
-  if (l === 10 && SHOTS && has("--moves")) for (const c of clips) {
+  if (l === 11 && SHOTS && has("--moves")) for (const c of clips) {
     const T = c.loop ? [0, 0.25, 0.5, 0.75] : [0.15, 0.4, 0.65, 1], fly = /fly/.test(c.name), cam = { yaw: /walk|run|fly_fast|cast/.test(c.name) ? -66 : /throw|turn/.test(c.name) ? -140 : -24, pitch: 7, dist: c.name === "fly_fast" ? 150 : 132, look: c.name === "fly_fast" ? [0, 26, 4] : [0, fly ? 23 : 17, -3] }, cells = [];
     for (const t of T) cells.push(await (await draw(f, c.pose(t), c.cape[Math.round(t * (c.cape.length - 1))], f.cloth, cam, 300, 340)).toBuffer());
     await sharp({ create: { width: 1200, height: 340, channels: 3, background: "#0b0a14" } }).composite(cells.map((input, i) => ({ input, left: i * 300, top: 0 }))).png().toFile(path.join(SHOTS, `move_${c.name}.png`));

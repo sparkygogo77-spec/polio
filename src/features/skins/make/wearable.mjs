@@ -8,8 +8,8 @@ import { hex, tone } from "./kit.mjs";
 import { R } from "./monarch.mjs";
 
 const OF = { head: { base: ["mask", "head"], over: ["hood"] }, body: { base: ["body"], over: ["body"] }, rightArm: { base: ["rightArm"], over: ["rightArm"] }, leftArm: { base: ["leftArm"], over: ["leftArm"] }, rightLeg: { base: ["rightLeg"], over: ["skirtFR", "skirtBR"] }, leftLeg: { base: ["leftLeg"], over: ["skirtFL", "skirtBL"] } };
-const S = { 0: "0c0f14", 1: "252e38", 2: "384450", 3: "4f5d6a", 4: "697885", 5: "8794a0", 6: "a8b4be", 7: "cbd5db", 8: "eef4f6", E: "a6ff9a", W: "b9c0b4", k: "050609" };
-const FACE = ["24666642", "35777753", "46866864", "2kE55Ek2", "35648465", "46377364", "3k6kk6k3", "24655642"].map((r, i) => (i === 4 ? "35488453" : r));
+const S = { 0: "0c0f14", 1: "252e38", 2: "384450", 3: "4f5d6a", 4: "697885", 5: "8794a0", 6: "a8b4be", 7: "cbd5db", 8: "eef4f6", E: "5a3320", W: "cfc6bd", k: "050609" };
+const FACE = ["36744763", "58766785", "13655631", "1WE77EW1", "57388375", "46277264", "35kkkk53", "3k6776k3"];
 
 export function wearable(f) {
   const out = new Uint8Array(64 * 64 * 4), T = f.sheet, put = (x, y, c) => out.set([c[0], c[1], c[2], 255], (y * 64 + x) * 4);
