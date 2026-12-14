@@ -50,6 +50,8 @@ import { ModelGrid, useBoxResize } from "./ModelGridAdd";
 import { usePanels } from "./pane/panels";
 import { GUNS, ITEMS } from "@/features/play/hotbar";
 import { itemKind } from "@/features/models/anvil/items";
+import { UPDATES } from "@/features/version/updates";
+import { versionOf } from "@/features/version/version";
 import { plainName, withoutTwins, type Kind } from "@/features/models/modelGrid";
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { iconOf, mentionLines, promptKey, useMentions } from "./sandui/mentions";
@@ -359,15 +361,17 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
 }
 
 /** Every model standing in the sandbox, one press selects its pane; Add a model brings any animal's take in. */
-function SandboxStrip({ sb, s, adding, onAdd, swapOpen, onSwap, onTakes }: { sb: Sandbox; s: ReturnType<typeof useSwapList>; adding: boolean; onAdd: () => void; swapOpen: string | null; onSwap: (id: string) => void; onTakes: (c: SwapCreature) => void }) {
+const NO_TIMES: string[] = [];
+function SandboxStrip({ sb, s, adding, onAdd, swapOpen, onSwap, onTakes, onMainVersion }: { onMainVersion?: (t: SwapChoice) => void; sb: Sandbox; s: ReturnType<typeof useSwapList>; adding: boolean; onAdd: () => void; swapOpen: string | null; onSwap: (id: string) => void; onTakes: (c: SwapCreature) => void }) {
   const species = useSpecies(s?.all, s?.project ?? "");
+  const times = useLive((x) => x.lanes.feed?.roundTimes) ?? NO_TIMES;
   return (
     <div data-sandbox-strip={sb.members.length} data-adding={adding ? "" : undefined} className="flex flex-col gap-1" style={{ padding: "2px 2px 4px" }}>
       <div className="flex items-start gap-1">
         {/* 💾 SCENEFILE: the sandbox's name (press to rename) and its Save as / Open / Send menu. */}
         <SceneHead count={sb.members.length} snap={sb.snap} />
         <button type="button" data-sandbox-add="" aria-expanded={adding} onClick={onAdd} title="Put any model (any animal, any round) into this sandbox"
-          className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5" style={{ height: 22, color: INK, background: adding ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.08)", border: `1px solid ${adding ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}>{adding ? <X className="size-3.5" /> : <Plus className="size-3.5" />}{adding ? "Done adding" : "Add a model"}</button>
+          className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5" style={{ height: 22, color: INK, background: adding ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.08)", border: `1px solid ${adding ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}>{adding ? <X className="size-3.5" /> : <Plus className="size-3.5" />}{adding ? "Done" : "Add a model"}</button>
       </div>
       {/* 🦖 MODELGRID job 1: free tiles, a row of icons under each (close, clone, settings), each its own glyph; Add turns
          the grid into the models the sandbox does not have yet, in place (no picker on the left). */}
@@ -379,6 +383,8 @@ function SandboxStrip({ sb, s, adding, onAdd, swapOpen, onSwap, onTakes }: { sb:
         extra={GAME_ITEMS.filter((g) => !sb.members.some((m) => m.url.endsWith(g.url)))} onExtra={(x) => sb.add({ name: x.name, url: x.url })}
         onSelect={(id) => sb.select(id)} onSwap={onSwap} onRemove={(id) => sb.remove(id)}
         onClone={(m) => sb.add({ name: m.name, url: m.url })}
+        versionsOf={(m) => s.all.find((c) => c.choices.some((x) => x.path === pathOf(m.url)))?.choices ?? []}
+        onVersion={(m, t) => (m.id === "main" && onMainVersion ? onMainVersion(t) : sb.swap(m.id, { name: t.name, url: withPath(m.url, t.path) }))} versionAt={(at) => versionOf(UPDATES, times, at)}
         onAdd={(c, take) => sb.add({ name: take.name, url: withPath(s.url, take.path) })} onTakes={onTakes} /> : null}
     </div>
   );
@@ -439,11 +445,11 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
         <div data-pane-controls="" className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
           <SizeSlider attr="guest-size" value={size} apply={(v) => { setSize(v); g.setSize(v); }} url={m.url} name={m.name} />
           <Advanced id="guest" note="pace"><Slider label="Pace" attr="guest-pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); g.pace = v; }} /></Advanced>
-          <label className="flex items-center gap-2" style={{ color: DIM }} title="Off: it stands and only does what you press here">
+          {itemKind(m.name, m.url) ? null : <><label className="flex items-center gap-2" style={{ color: DIM }} title="Off: it stands and only does what you press here">
             <input type="checkbox" data-guest-auto="" checked={g.auto} onChange={(e) => { g.auto = e.target.checked; }} />Lives on its own
           </label>
           {/* 🖼 SHOWCASE: one Hurt only: the action grid's (with Hurt where) */}
-          <StatusGrid s={st.status} who={id} onMood={(md) => g.setMood(md)} onRevive={() => g.revive()} />
+          <StatusGrid s={st.status} who={id} onMood={(md) => g.setMood(md)} onRevive={() => g.revive()} /></>}
           {/* 🗂 PANE3: its thoughts and scenes are the "Thinking & scenes" section (`pane/creature.tsx` mindSection) */}
           <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{st.state === "dead" ? "dead" : st.state === "fall" ? "falling" : now ? clipWords(now.name) : st.state === "move" ? "walking" : "nothing playing"}</b>{st.water ? <span style={{ color: DIM }}> · {st.inWater ? "in water" : "out of water"}</span> : null}</span>
           <span data-clip-now="" style={{ color: DIM }}>Clip: {clipLine(g.clipNow())}</span>
@@ -527,30 +533,26 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
   const world = !!stage()?.worldState();
   const sel = sandbox && sandbox.selected !== "main" && sandbox.members.some((m) => m.id === sandbox.selected) ? sandbox.selected : null;
   React.useEffect(() => { setSwapping(null); setPicking(false); }, [sel]);
-  const swapOf = swapping && sandbox ? sandbox.members.find((m) => m.id === swapping) ?? null : null;
+  const mainVersion = swap ? (t: SwapChoice) => swap.to({ name: t.name, url: withPath(swap.url, t.path), ext: t.ext }) : undefined;
+  const now = sandbox ? sandbox.members.find((m) => m.id === (sel ?? "main")) ?? sandbox.members[0] : null;
+  const item = !!now && itemKind(now.name, now.url) !== null;
   const life = stage()?.lifeState?.() ?? null;
   /* 🧰 SANDPANELS: in a sandbox every panel is its own icon at the top left; the right-hand column holds only the open ones. */
   const layout = useLayout();
   const icons = layout === "icons" && !!sandbox;
   const models = (): React.ReactNode => sandbox ? (
     <>
-      <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
+      <SandboxStrip onMainVersion={mainVersion} sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
         swapOpen={picking ? "main" : swapping} onTakes={(c) => setTakesOf(takesOf?.id === c.id ? null : c)} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} />
       <ClipSummary sb={sandbox} stage={stage} />
     </>
   ) : null;
-  const ctx = { stage, sandbox, sel, world, tick, parts: { models: icons ? models : undefined, creature: () => creature(), take: () => take(), mind: () => mind(), behaviour: () => behaviour() } };
+  const ctx = { stage, sandbox, sel, item, world, tick, parts: { models: icons ? models : undefined, creature: () => creature(), take: () => take(), mind: () => mind(), behaviour: () => behaviour() } };
   const openCount = useOpenCount(ctx);
   const paneShown = !icons || openCount > 0;
   return (
     <>
-      {picking && s && swap && !sel ? <PickGrid s={s} swap={swap} onClose={() => setPicking(false)} /> : null}
-      {takesOf && s && sandbox ? <PickGrid s={s} list={[takesOf]} now="" title={`Add a take of ${takesOf.name}`} onPick={(x) => { sandbox.add({ name: x.name, url: withPath(s.url, x.path) }); setTakesOf(null); }} onClose={() => setTakesOf(null)} /> : null}
-      {swapOf && s && sandbox ? (() => {
-        const path = pathOf(swapOf.url);
-        const mine = s.all.filter((c) => c.choices.some((x) => x.path === path));
-        return <PickGrid s={s} list={mine.length ? mine : s.all} now={path} onPick={(x) => sandbox.swap(swapOf.id, { name: x.name, url: withPath(swapOf.url, x.path) })} onClose={() => setSwapping(null)} />;
-      })() : null}
+      {picking && s && swap && !sel && !sandbox ? <PickGrid s={s} swap={swap} onClose={() => setPicking(false)} /> : null}
       {icons ? <PanelIcons c={ctx} /> : null}
       {icons ? <WideTool right={paneShown ? sized.box.w + 16 : 8} /> : null}
       <div data-behaviour-pane="" data-model-pane="" data-markup-pass="" data-pane-for={sel ?? "main"} data-box-w={sized.box.w} className="absolute right-2 flex flex-col gap-1.5" style={{ display: paneShown ? undefined : "none", top: 44, zIndex: 4, width: sized.box.w, height: sized.box.h ?? undefined, maxHeight: "calc(100% - 52px)", overflow: "hidden", padding: 0, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
@@ -558,7 +560,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
         {/* 🦖 MODELGRID job 2: drag its left or bottom edge; kept the moment the hand lets go. */}
         {sized.handles}
         <div data-pane-scroll="" className="flex min-h-0 flex-1 flex-col gap-1.5" style={{ overflowY: "auto", overflowX: "hidden", padding: 8 }}>
-        {sandbox && !icons ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
+        {sandbox && !icons ? <SandboxStrip onMainVersion={mainVersion} sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
           swapOpen={picking ? "main" : swapping} onTakes={(c) => setTakesOf(takesOf?.id === c.id ? null : c)} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} /> : null}
         {sandbox && !icons ? <ClipSummary sb={sandbox} stage={stage} /> : null}
         <PaneLayout c={ctx} />
@@ -591,7 +593,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
 
   /** 🗂 PANE3: what the selected creature thinks now, and the scenes it can be put in. */
   function mind(): React.ReactNode {
-    if (!world || (!(sel && sandbox) && !(life && stage()?.mainNow))) return null;
+    if (item || !world || (!(sel && sandbox) && !(life && stage()?.mainNow))) return null;
     if (sel && sandbox) {
       const g = sandbox.guest(sel), st = g?.stateNow() ?? null;
       if (!st) return null;
@@ -616,10 +618,10 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
   function creature(): React.ReactNode {
     return sel && sandbox ? <GuestPane sb={sandbox} id={sel} s={s} swapping={!!swapping} onSwap={() => { setSwapping(swapping ? null : sel); setAdding(false); }} /> : (
           <>
-            {s && swap && !sandbox ? <PickButton s={s} open={picking} onOpen={() => { setPicking(!picking); setAdding(false); }} /> : <b data-pane-name="" className="truncate" style={{ fontSize: 13 }} title={name}>{name}</b>}
+            {s && swap && !sandbox ? <PickButton s={s} open={picking} onOpen={() => { setPicking(!picking); setAdding(false); }} /> : <b data-pane-name="" className="truncate" style={{ fontSize: 13 }} title={name}>{item ? plainName(name) : name}</b>}
             {/* 📡 FEEDIN 5 (J, 1 Dec: the source as one line, the controls after it): what this take recreates, when it is in a round. */}
-            <Controls stage={stage} world={world} listed={animals.length > 0} onHurt={tick} url={sandbox?.members[0]?.url} name={name} hurtShown={!(world && life)} />
-            {world && life && stage()?.statusNow ? <StatusGrid s={stage()!.statusNow()} who="main" onMood={(md) => { stage()?.setMood(md); tick(); }} onRevive={() => { stage()?.revive(); tick(); }} /> : null}
+            <Controls stage={stage} world={world} listed={animals.length > 0} onHurt={tick} url={sandbox?.members[0]?.url} name={name} hurtShown={!item && !(world && life)} />
+            {world && !item && life && stage()?.statusNow ? <StatusGrid s={stage()!.statusNow()} who="main" onMood={(md) => { stage()?.setMood(md); tick(); }} onRevive={() => { stage()?.revive(); tick(); }} /> : null}
           </>
         );
   }

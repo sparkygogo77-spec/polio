@@ -54,9 +54,13 @@ try {
   const kinds = await page.$$eval("[data-model-kind]", (l) => l.map((e) => [e.dataset.modelKind, [...e.querySelectorAll("[data-grid-missing]")].map((x) => x.textContent.trim())]));
   check("Change opens Models here, sorted: guns are not among the mobs", kinds.length === 3 && kinds[0][1].length > 2 && !kinds[0][1].some((n) => /eagle|pistol|1911|arsenal/i.test(n)) && kinds[1][1].some((n) => /1911/.test(n)), JSON.stringify(kinds).slice(0, 400));
   check("no list hangs over the sandbox", !(await page.locator("[data-anvil-menu]").count()));
+  const v = await page.getAttribute("[data-version]", "data-version");
+  check("the version shows", /^1\.\d+\.\d+$/.test(v ?? ""), v);
+  await page.locator('[data-model-kind="Mobs"] [data-grid-takes]').first().click(); await page.waitForSelector("[data-model-versions]");
+  check("versions are small models in the list, no panel beside it", (await page.locator("[data-model-version]").count()) > 1 && !(await page.locator("[data-sim-swap-list]").count()));
   await look("models here");
-  await page.locator('[data-model-kind="Guns"] [data-grid-add]').first().click(); for (let i = 0; i < 60 && /Desert Eagle 2/.test((await page.textContent("[data-anvil-name]").catch(() => "")) || "Desert Eagle 2"); i++) await page.waitForTimeout(1000);
-  check("a press there brings it in and up on the anvil", (await F("anvil", id))?.state === "up" && !/Desert Eagle 2/.test(await page.textContent("[data-anvil-name]")), await page.textContent("[data-anvil-name]"));
+  await page.locator('[data-model-kind="Guns"] [data-grid-add]').first().click(); for (let i = 0; i < 60 && /^Desert Eagle 2 · C$/.test((await page.textContent("[data-anvil-name]").catch(() => "")) || "Desert Eagle 2 · C"); i++) await page.waitForTimeout(1000);
+  check("a press there brings it in and up on the anvil", (await F("anvil", id))?.state === "up" && !/^Desert Eagle 2 · C$/.test(await page.textContent("[data-anvil-name]")), await page.textContent("[data-anvil-name]"));
   await page.locator("[data-zombies-toggle]").click(); await page.waitForSelector("[data-zombies-hud]"); await page.waitForTimeout(3000);
   await look("zombies");
   await page.locator("[data-model-game]").click(); await page.waitForSelector("[data-play-hotbar]"); await page.waitForTimeout(4000);

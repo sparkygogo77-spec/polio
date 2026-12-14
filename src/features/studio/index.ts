@@ -1,3 +1,4 @@
+import { VersionMark } from "@/features/version/VersionMark";
 import { DEFAULT_REMAKE_MODEL, REMAKE_MODEL_SETTING, REMAKE_MODELS } from "./pictures";
 import { Brush, CircleDashed, ClipboardPaste, Copy, Crosshair, Download, Eraser, Eye, EyeOff, Frame, GitBranch, Group, Layers, LayoutTemplate, Lightbulb, Link, Link2, Link2Off, Lock, MousePointer2, Palette as PaletteIcon, Pencil, Plus, Redo2, Rocket, RotateCcw, Send, Sparkles, Trash2, Undo2, Ungroup, Unlock, Upload, Wand2, ZoomIn } from "lucide-react";
 import { openLearned } from "./LearnedPanel";
@@ -218,6 +219,7 @@ export const studio = defineFeature({
        looks to find out what is happening; the repository link is a control
        and stays over with the rest of them. */
     /* Whether the board is kept, and its backups: a glance, before the work in flight (`SaveLine.tsx`). */
+    { id: "version", order: 1, slot: "status", component: VersionMark },
     { id: "studio.saved", order: 5, slot: "status", component: SaveLine, routes: onSiteRoutes },
     { id: "studio.queue", order: 10, slot: "status", component: QueueStrip },
     /* 🔄 TOPUPDATE (J, 13 Dec: "it should be in the top bar"): the Polio Helper, on every page: quiet, or glowing when it has an update. */
