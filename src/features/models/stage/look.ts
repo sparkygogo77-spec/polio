@@ -9,6 +9,7 @@ import { hexOf, partPalette, rgbOf } from "../partPalette";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { SKY } from "../float/light";
 import { hit } from "@/features/creatures/status";
+import { loadBody } from "@/features/creatures/light";
 import { type Look, bodyOf, followOfName, SOLID, partName, fitBox } from "./common";
 import { freeScene } from "./kit";
 import type { ModelStage } from "../viewer";
@@ -40,7 +41,8 @@ export async function load(this: ModelStage, src: string | File[], name?: string
     name = name ?? main.name;
   }
   try {
-    const gltf = await new GLTFLoader(manager).loadAsync(url);
+    /* 🪶 LIGHTMOBS: its light body (same parts, clips and look) when it has one. */
+    const gltf = await loadBody(new GLTFLoader(manager), url);
     this.setModel(gltf.scene, name ?? url.split("/").pop() ?? "model");
     /* 🏮 MODELBOARD: the Models page plays the file's animation too (it has Play / Pause now). */
     this.play(gltf);
