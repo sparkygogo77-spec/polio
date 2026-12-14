@@ -22,6 +22,10 @@ import { gunFit, type GunFit } from "../models/held/fit";
 import { gunArms, placeGun } from "../models/held/hands";
 import { Follow, measure } from "../models/held/item";
 import type { Mirror } from "./held.ts";
+import { LookOver, type Over } from "./lookOver.ts";
+import { Wounds } from "./wounds.ts";
+import { roundOf } from "./woundRules.ts";
+import type { HandPassNow } from "../models/select/held";
 import { HandLamp, wearSet, type Worn } from "./gunSet.ts";
 import { hear, loadThing, shoot } from "@/features/soundear/ear";
 import { GUN_CUES, isGun, thingOf } from "@/features/soundear/earRules";
@@ -40,7 +44,7 @@ const FIT_1911: GunFit = { long: false, scale: 2.6, grip: [0.0236, 0.052, 0], of
 const v3 = (a: readonly [number, number, number]) => new THREE.Vector3(...a);
 const ACT_CLIP: Record<Exclude<GunAct, null>, string> = { fire: "g_fire", fire_last: "g_fire_last", dry: "g_dry", reload: "g_reload", reload_empty: "g_reload_empty", inspect: "g_inspect" };
 
-export type GunTarget = { id: string; root: THREE.Object3D; hurt: (dir: [number, number]) => void };
+export type GunTarget = { id: string; root: THREE.Object3D; name?: string; alive?: () => boolean; hurt: (dir: [number, number], by?: number) => void };
 export type GunCtx = {
   dt: number;
   camera: THREE.PerspectiveCamera;
@@ -101,6 +105,10 @@ function holeTexture() {
     g.fillStyle = "rgba(0,0,0,1)"; g.fillRect(3, 3, 2, 2);
   }, true);
 }
+
+/** A round goes through these: they stopped it a hand's width from the barrel, where he stood in tall grass. */
+const THIN = /^gen_grass$|plant|flower|fern|reed|cane|bamboo|tall|water|vine|kelp/i;
+const seenAt = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; };
 
 /** 🔊 SOUNDEAR: the gun's sounds: its kind's own (`soundear/earRules.ts`), near or indoors by where you stand, quiet through a can. */
 class GunAudio {
@@ -177,6 +185,16 @@ export class GunPlay {
   private clock = 0;
   shown = false;
   private last: GunCtx | null = null;
+  /** 🔫 GUNHAND: the gun before your eyes; its own box; a move of its own played in the hand; what a round does to a creature. */
+  over: Over | null = null;
+  private looked = new LookOver();
+  private mid = new THREE.Vector3();
+  private size = 0.3;
+  private demo: { clip: string; left: number; from: number } | null = null;
+  private demos = 0;
+  /** (tests) the last thing of the world a round met */
+  private struck = "";
+  readonly wounds = new Wounds();
   onChange: (() => void) | null = null;
 
   constructor() {
@@ -205,7 +223,7 @@ export class GunPlay {
     this.flash.add(this.flashLight);
     this.holder.add(this.flash);
     this.fx.name = "gun_world_fx";
-    this.fx.add(this.worldLight);
+    this.fx.add(this.worldLight, this.wounds.group);
     this.holeMat = new THREE.MeshBasicMaterial({ map: this.tex.hole, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   }
 
@@ -242,6 +260,7 @@ export class GunPlay {
       /* its points are measured as it rests (the flash and the case put away) */
       const idle = this.actions.get("g_idle"); if (idle) { idle.reset().play(); this.mixer.update(0); }
       const { all, parts } = measure(scene), box = { min: all.min.toArray() as [number, number, number], max: all.max.toArray() as [number, number, number] };
+      all.getCenter(this.mid); this.size = Math.max(...all.getSize(new THREE.Vector3()).toArray()); this.demo = null;
       this.fit = /gun1911b_[a-f]\.glb/i.test(url) ? FIT_1911 : gunFit(box, parts);
       this.follow = new Follow(scene, () => this.playing);
       this.state.len = Object.fromEntries(clips.map((c) => [c.name, c.duration]));
@@ -253,7 +272,8 @@ export class GunPlay {
 
   /** Left button. A press is a pull. */
   pull(down: boolean, ctx: GunCtx | null) {
-    this.trigger = down;
+    if (down && this.over) return;
+    this.trigger = down; if (down) this.demo = null;
     if (!down || !ctx) return;
     const r = this.state.pull();
     if (r === "wait") return;
@@ -282,6 +302,18 @@ export class GunPlay {
   }
   reload() { const ok = this.state.reload(); if (ok) this.aimWant = false; return ok; }
   inspect() { return !this.aimWant && this.state.inspect(); }
+  /** 🔫 GUNHAND: one of the gun's own moves, in your hand now. The real thing where it can be done; else its clip, once. */
+  playMove(clip: string): boolean {
+    const a = this.actions.get(clip); if (!a) return false;
+    this.demo = null;
+    if (clip === "g_inspect" && this.inspect()) return true;
+    if (clip === "g_reload" && this.state.chambered && this.reload()) return true;
+    if (clip === "g_reload_empty" && !this.state.chambered && this.reload()) return true;
+    if (this.state.busy()) return false;
+    this.aimWant = false; this.demo = { clip, left: a.getClip().duration * (/idle|empty$/.test(clip) ? 2 : 1), from: ++this.demos }; this.lastStart = -1;
+    this.onChange?.(); return true;
+  }
+  file() { return this.url; }
   /** The world view's narrowing while aiming (a multiplier on the FOV). */
   zoom() { return 1 - (1 - 1 / this.worn.tune.zoom) * this.aim; }
 
@@ -313,12 +345,13 @@ export class GunPlay {
     this.casing(port, cam);
     if (hit?.creature) {
       const n = Math.hypot(dir.x, dir.z) || 1;
-      hit.creature.hurt([dir.x / n, dir.z / n]);
-      const dmg = damageAt(hit.dist, this.state.w);
+      const name = `${this.take} ${this.url}`, w = hit.mesh ? this.wounds.strike(hit.creature, hit.mesh, dir, roundOf(name, this.worn.tune.volume < 0.6)) : null;
+      /* a head gone is the end of it; a round its hide stopped takes nothing */
+      if (!w?.stopped) hit.creature.hurt([dir.x / n, dir.z / n], w?.burst ? 1e6 : w?.zone === "head" ? 2 : 1);
+      const dmg = Math.round(damageAt(hit.dist, this.state.w) * (w?.stopped ? 0 : w?.zone === "head" ? this.state.w.headshot_x : 1));
       this.hits.push({ id: hit.creature.id, dist: Math.round(hit.dist * 10) / 10, damage: dmg, at: performance.now() });
       if (this.hits.length > 20) this.hits.shift();
       this.hitUntil = this.clock + 0.15;
-      this.burst(hit.point, dir.clone().negate(), this.tex.blood, 7, 2.2);
       this.popDamage(dmg);
     } else if (hit) {
       this.impacts++;
@@ -338,15 +371,15 @@ export class GunPlay {
     return eye.clone().add(w.sub(eye).normalize().multiplyScalar(dist));
   }
 
-  private cast(eye: THREE.Vector3, dir: THREE.Vector3, ctx: GunCtx): { point: THREE.Vector3; normal: THREE.Vector3; dist: number; creature?: GunTarget } | null {
+  private cast(eye: THREE.Vector3, dir: THREE.Vector3, ctx: GunCtx): { point: THREE.Vector3; normal: THREE.Vector3; dist: number; creature?: GunTarget; mesh?: THREE.Intersection } | null {
     const ray = new THREE.Raycaster(eye, dir, 0.05, 150);
-    let best: { point: THREE.Vector3; normal: THREE.Vector3; dist: number; creature?: GunTarget } | null = null;
+    let best: { point: THREE.Vector3; normal: THREE.Vector3; dist: number; creature?: GunTarget; mesh?: THREE.Intersection } | null = null;
     const roots = [ctx.worldRoot, ...ctx.extraRoots].filter((r): r is THREE.Object3D => !!r && r.visible);
     for (const root of roots) {
-      const h = ray.intersectObject(root, true).find((x) => (x.object as THREE.Mesh).isMesh && x.object.visible);
+      const h = ray.intersectObject(root, true).find((x) => (x.object as THREE.Mesh).isMesh && x.object.visible && !THIN.test(x.object.name));
       if (h && (!best || h.distance < best.dist)) {
         const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : dir.clone().negate();
-        best = { point: h.point.clone(), normal: n, dist: h.distance };
+        best = { point: h.point.clone(), normal: n, dist: h.distance }; this.struck = h.object.name;
       }
     }
     const box = new THREE.Box3(), at = new THREE.Vector3();
@@ -356,8 +389,11 @@ export class GunPlay {
       if (box.isEmpty()) continue;
       const h = ray.ray.intersectBox(box, at);
       if (!h) continue;
-      const d = h.distanceTo(eye);
-      if (d < (best?.dist ?? 150)) best = { point: h.clone(), normal: dir.clone().negate(), dist: d, creature: c };
+      if (h.distanceTo(eye) >= (best?.dist ?? 150)) continue;
+      /* 🔫 GUNHAND: the body itself, not the box round it: a round between its legs goes by */
+      c.root.traverse((o) => { const s = o as THREE.SkinnedMesh; if (s.isSkinnedMesh) { s.computeBoundingBox(); s.computeBoundingSphere(); } });
+      const m = ray.intersectObject(c.root, true).find((x) => (x.object as THREE.Mesh).isMesh && seenAt(x.object) && !/^wound/.test(x.object.parent?.name ?? ""));
+      if (m && m.distance < (best?.dist ?? 150)) best = { point: m.point.clone(), normal: dir.clone().negate(), dist: m.distance, creature: c, mesh: m };
     }
     return best;
   }
@@ -423,9 +459,10 @@ export class GunPlay {
     const pace = this.state.busy() ? this.worn.tune.reload : 1;
     for (const s of this.state.step(dt * pace)) this.audio.play(s);
     /* the clip on the model */
-    const want = this.state.act ? ACT_CLIP[this.state.act] : this.state.slideLocked ? "g_empty" : "g_idle";
-    const started = this.state.starts;
-    if (want !== this.playing || (this.state.act && started !== this.lastStart)) {
+    if (this.demo && (this.state.act || (this.demo.left -= dt) <= 0)) this.demo = null;
+    const want = this.state.act ? ACT_CLIP[this.state.act] : this.demo ? this.demo.clip : this.state.slideLocked ? "g_empty" : "g_idle";
+    const started = this.demo ? -1 - this.demo.from : this.state.starts;
+    if (want !== this.playing || ((this.state.act || this.demo) && started !== this.lastStart)) {
       this.lastStart = started;
       const next = this.actions.get(want);
       if (next) {
@@ -457,13 +494,15 @@ export class GunPlay {
     const sway = 1 - 0.7 * e;
     this.view.position.set(ctx.bob.x * sway, ctx.bob.y * sway, 0);
     this.view.rotation.set(-ctx.sway[0] * sway, -ctx.sway[1] * sway, 0, "ZXY");
-    this.load += ((this.state.busy() ? 1 : 0) - this.load) * (1 - Math.exp(-dt * 8));
+    this.load += ((this.state.busy() || /reload/.test(this.demo?.clip ?? "") ? 1 : 0) - this.load) * (1 - Math.exp(-dt * 8));
     placeGun(this.holder, this.fit, e, this.recoil, this.eyeAt, this.load);
     /* both hands on it, in your skin: the left one under a rifle, round a pistol's grip while you aim, on the magazine in a reload */
-    if (this.follow) gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, this.leftAt, 1 - Math.exp(-dt * 14));
+    if (this.follow) gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, this.leftAt, 1 - Math.exp(-dt * 14), this.load);
+    const turning = this.looked.place(this.holder, this.mid, this.size, this.over, dt, [this.right, this.left]);
+    const falling = this.wounds.step(dt, ctx.heightAt);
     /* flash */
     this.flash.visible = this.clock < this.flashUntil || this.flashFrames > 0;
-    this.flashFrames = Math.max(0, this.flashFrames - 1);
+    if (dt > 0) this.flashFrames = Math.max(0, this.flashFrames - 1);
     this.flashLight.intensity = this.flash.visible ? 2.5 : 0;
     this.worldLight.intensity = this.flash.visible || this.clock < this.flashUntil + 0.02 ? 5 : 0;
     /* effects in the world */
@@ -498,7 +537,7 @@ export class GunPlay {
       }
     }
     this.drawHud();
-    return kicking || this.live.some((f) => f.kind !== "case" || (f.vel?.lengthSq() ?? 0) > 0) || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.quick > 0 || this.trigger;
+    return kicking || turning || falling || !!this.demo || this.live.some((f) => f.kind !== "case" || (f.vel?.lengthSq() ?? 0) > 0) || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.quick > 0 || this.trigger;
   }
 
   /** After the world: the hand pass (depth cleared), at 70°, with the studio light and reflections. */
@@ -555,8 +594,7 @@ export class GunPlay {
       h.setAttribute("data-gun-hud", "");
       h.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:3;font-family:Inter,system-ui,sans-serif";
       h.innerHTML = `<div data-gun-cross style="position:absolute;left:50%;top:50%;width:0;height:0">${[0, 1, 2, 3].map((i) => `<i data-bar="${i}" style="position:absolute;background:#fff;box-shadow:0 0 1px #000;${i < 2 ? "width:2px;height:7px;left:-1px" : "width:7px;height:2px;top:-1px"}"></i>`).join("")}</div>`
-        + `<div data-gun-hit style="position:absolute;left:50%;top:50%;width:0;height:0;display:none">${[45, 135, 225, 315].map((r) => `<i style="position:absolute;left:-1px;top:-11px;width:2px;height:6px;background:#fff;transform-origin:1px 11px;transform:rotate(${r}deg)"></i>`).join("")}</div>`
-        + `<div data-gun-ammo style="position:absolute;right:18px;bottom:96px;text-align:right;color:#fff;text-shadow:0 1px 3px #000"></div>`;
+        + `<div data-gun-hit style="position:absolute;left:50%;top:50%;width:0;height:0;display:none">${[45, 135, 225, 315].map((r) => `<i style="position:absolute;left:-1px;top:-11px;width:2px;height:6px;background:#fff;transform-origin:1px 11px;transform:rotate(${r}deg)"></i>`).join("")}</div>`;
       host.appendChild(h);
       this.hud = h;
     }
@@ -576,19 +614,11 @@ export class GunPlay {
     }
     const hit = h.querySelector<HTMLElement>("[data-gun-hit]");
     if (hit) hit.style.display = this.clock < this.hitUntil ? "" : "none";
-    const ammo = h.querySelector<HTMLElement>("[data-gun-ammo]");
-    if (ammo) {
-      const s = this.state;
-      const txt = `${s.loaded}|${s.reserve}|${s.act ?? ""}`;
-      if (ammo.dataset.k !== txt) {
-        ammo.dataset.k = txt;
-        const low = s.loaded === 0;
-        ammo.innerHTML = `<div style="font:800 30px/1 ui-monospace,Consolas,monospace;color:${low ? "#ff8a7a" : "#fff"}">${s.loaded}<span style="font-size:17px;opacity:.75"> / ${s.reserve}</span></div>`
-          + `<div style="font-size:11px;font-weight:600;opacity:.85;margin-top:3px">${s.act === "reload" || s.act === "reload_empty" ? "reloading…" : low ? (s.reserve > 0 ? "empty · R to reload" : "empty · press 1 for a fresh gun") : "R reload · T inspect · right mouse aims"}</div>`;
-      }
-    }
+    /* 🔫 GUNHAND: the rounds show once, over the hotbar (PlayBar), where nothing cuts them off */
   }
 
+  /** 🔫 GUNHAND: what Select can point at. */
+  passNow(): HandPassNow { return { scene: this.handScene, cam: this.handCam, roots: [...(this.model ? [{ root: this.model, name: "gun", kind: "gun" as const }] : []), { root: this.right.group, name: "right arm", kind: "arm" as const }, { root: this.left.group, name: "left arm", kind: "arm" as const }] }; }
   /** 🎭 SKINFIT: what the body in third person copies. */
   mirror(): Mirror { return { url: this.url, name: this.take, clip: this.playing, loop: this.playing === "g_idle" || this.playing === "g_empty", starts: this.state.starts, aim: this.state.busy() ? 0 : Math.max(this.aim, this.state.act === "fire" || this.state.act === "fire_last" ? 1 : 0), swing: 0 }; }
   /** Tests and the bar. */
@@ -600,7 +630,7 @@ export class GunPlay {
       set: this.worn.tune, lamp: this.lamp.on, locked: this.locked,
       kick: Math.round(this.recoil.pitch * 1000) / 1000, flash: this.flash.visible, light: this.worldLight.intensity,
       fit: this.fit, outside: !!this.outside,
-      fx: this.live.length, cases: this.live.filter((f) => f.kind === "case").length, holes: this.holes.length, impacts: this.impacts,
+      fx: this.live.length, cases: this.live.filter((f) => f.kind === "case").length, wounds: this.wounds.info(), over: Math.round(this.looked.k * 100) / 100, demo: this.demo?.clip ?? null, holes: this.holes.length, impacts: this.impacts, struck: this.struck,
       hits: this.hits.length, lastHit: this.hits[this.hits.length - 1] ?? null, sounds: this.audio.played.slice(-8),
       /* each creature's box middle (for tests that aim at one) */
       targets: (this.last?.creatures() ?? []).map((c) => { const b = new THREE.Box3().setFromObject(c.root), m = b.getCenter(new THREE.Vector3()); return { id: c.id, at: [m.x, m.y, m.z].map((v) => Math.round(v * 100) / 100) }; }),
@@ -616,7 +646,7 @@ export class GunPlay {
     this.fx.removeFromParent();
     this.hud?.remove();
     this.hud = null;
-    this.right.dispose(); this.left.dispose();
+    this.right.dispose(); this.left.dispose(); this.wounds.dispose();
   }
 }
 

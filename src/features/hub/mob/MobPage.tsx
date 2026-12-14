@@ -12,6 +12,9 @@ import type { ModelStage } from "@/features/models/viewer";
 import { MOODS } from "@/features/creatures/status";
 import { itemKind } from "@/features/models/anvil/items";
 import { useMobCtx } from "./mobCtx";
+import { IconFor, useHand } from "@/features/play/HandPanel";
+import { moveOf } from "@/features/play/handRules";
+import { heldKind } from "@/features/models/held/fit";
 import { AnimRing } from "./AnimRing";
 import { clipLabel } from "./ringRules";
 import {
@@ -52,6 +55,26 @@ export function MobPage() {
   const found = id ? mobOf(st, id) : null;
   const mob = found ? { ...found, name: ids.find((m) => m.id === found.id)?.name ?? found.name } : null;
   if (!mob) return <span data-mob-page="" style={{ color: DIM }}>No creature stands in this sandbox yet: add a model (Models here).</span>;
+  /* which model this page sets: on every page, a gun's too */
+  const picks = (
+      <div data-mob-pick="" className="flex flex-wrap items-center gap-1">
+        {ids.map((m) => (
+          <button key={m.id} type="button" data-mob-pick-id={m.id} aria-pressed={m.id === mob.id} onClick={() => setPick(m.id)} className="tactile rounded-md px-2"
+            style={{ height: 26, maxWidth: 170, color: m.id === mob.id ? "#04121c" : INK, background: m.id === mob.id ? TINT : "rgba(255,255,255,.06)", border: `1px solid ${m.id === mob.id ? TINT : EDGE}`, font: "inherit", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</button>
+        ))}
+      </div>
+  );
+  /* 🔫 GUNHAND: a gun is no creature: its moves with their own icons, in your hand when it is there, else on the anvil */
+  if (heldKind(mob.name, st.src ?? "") === "gun") {
+    const kit = st.playKit(), inHand = !!st.flyer?.on && !!kit?.holdsGun();
+    return (
+      <div data-mob-page="gun" className="flex flex-col gap-2">
+        {picks}
+        <div className="flex flex-wrap gap-1.5">{mob.clips.map((c) => { const m = moveOf(c), on = mob.holding === c; return <button key={c} type="button" data-gun-move={c} aria-pressed={on} onClick={() => { if (inHand) kit!.gun.playMove(c); else if (on) letLive(st, mob.id); else holdClip(st, mob.id, c); redraw(); }} className="tactile flex items-center gap-1.5 rounded-full px-2.5" style={{ height: 28, color: on ? "#1a1206" : INK, background: on ? "#ffd27a" : "rgba(255,255,255,.07)", border: `1px solid ${EDGE}`, font: "inherit", fontWeight: 600 }}><IconFor icon={m.icon} size={14} />{m.label}</button>; })}</div>
+        {inHand ? <button type="button" data-gun-settings="" onClick={() => { st.flyer?.freeMouse(); useHand.setState({ open: "gun" }); }} className="tactile rounded-full px-3" style={{ height: 28, alignSelf: "start", color: INK, background: "rgba(255,255,255,.07)", border: `1px solid ${EDGE}`, font: "inherit", fontWeight: 600 }}>Its settings (B)</button> : <span style={{ color: DIM }}>Right-click a part on the anvil for its settings, or take the gun in hand and press B.</span>}
+      </div>
+    );
+  }
   const item = itemKind(mob.name, c.sandbox?.members.find((m) => m.id === mob.id)?.url ?? "") !== null;
   const tint = tintOf(mob.root);
   const ss = st.senseState(mob.id);
@@ -68,12 +91,7 @@ export function MobPage() {
   const done = () => redraw();
   return (
     <div data-mob-page={mob.id} className="flex flex-col gap-2">
-      <div data-mob-pick="" className="flex flex-wrap items-center gap-1">
-        {ids.map((m) => (
-          <button key={m.id} type="button" data-mob-pick-id={m.id} aria-pressed={m.id === mob.id} onClick={() => setPick(m.id)} className="tactile rounded-md px-2"
-            style={{ height: 26, maxWidth: 170, color: m.id === mob.id ? "#04121c" : INK, background: m.id === mob.id ? TINT : "rgba(255,255,255,.06)", border: `1px solid ${m.id === mob.id ? TINT : EDGE}`, font: "inherit", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</button>
-        ))}
-      </div>
+      {picks}
       <div data-mob-groups="" className="grid gap-1" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(132px, 1fr))" }}>
         {/* 🪟 SANDFACE (J, 13 Dec 22:24, 22:39): a gun is an item: no health, senses, moods or sides */}
         {GROUPS.filter((g) => !item || !LIVING.has(g.id)).map((g) => (

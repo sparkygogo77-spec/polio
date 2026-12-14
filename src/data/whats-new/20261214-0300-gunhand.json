@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T03:00:00Z",
+  "added": [
+    { "words": "Press B while you play: the settings of whatever is in your hand, small and see-through at the side. They change the thing in your hand", "where": "[data-hand-panel]", "open": [], "in": "Sandbox → Play" },
+    { "words": "The eye key lifts it out of your hand to turn over with the mouse, your arms out of the way; one press puts it back", "where": "[data-hand-look]", "open": [], "in": "Sandbox → Play" },
+    { "words": "A list of what you can try. A tried one fades and is crossed off, and stays", "where": "[data-hand-tries]", "open": [], "in": "Sandbox → Play" },
+    { "words": "Mark up (2) freezes your hand and gun too, and you can select a face, a piece, a part, the gun or your arm", "where": "[data-play-slot='2']", "open": [], "in": "Sandbox → Play" },
+    { "words": "Bullets make holes by the size of the round, and a head comes apart in blocks with bone and brain inside. Zombies never bleed", "where": "[data-play-hotbar]", "open": [], "in": "Sandbox → Play" }
+  ],
+  "removed": [
+    { "words": "The second bullet counter at the bottom right, and the creature settings a gun used to show" }
+  ]
+}

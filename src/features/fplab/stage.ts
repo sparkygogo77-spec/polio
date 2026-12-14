@@ -226,7 +226,7 @@ export class LabRig implements PlayRider {
   /** The hand: at the fist, turned by the clip, scaled from the lab's old units to the game's distance. */
   private handR = new THREE.Group();
   private handL = new THREE.Group();
-  private gripFp = new THREE.Group();
+  readonly gripFp = new THREE.Group();
   private gripFpL = new THREE.Group();
   private restR = armRest(1);
   private restL = armRest(-1);
@@ -239,7 +239,7 @@ export class LabRig implements PlayRider {
   private shL = new THREE.Group();
   private tpHandR = new THREE.Group();
   private tpHandL = new THREE.Group();
-  private gripTp = new THREE.Group();
+  readonly gripTp = new THREE.Group();
   private gripTpTurn = new THREE.Quaternion();
   private gripTpPos = new THREE.Vector3();
   hang = true;

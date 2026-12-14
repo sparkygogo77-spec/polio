@@ -8,6 +8,7 @@ import * as React from "react";
 import { frameLoop } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { Hand, Bird, Bone, Camera, CircleDot, Crosshair, Flashlight, LogOut, PenLine, Sun, Undo2 } from "lucide-react";
+import { HandPanel } from "./HandPanel";
 import { HAND, ITEMS, SLOTS, type Control } from "./hotbar";
 
 const ICONS: Record<Exclude<Control, "item">, React.ComponentType<{ style?: React.CSSProperties }>> = {
@@ -62,9 +63,9 @@ export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () 
   const item = s.item === HAND.id ? HAND : ITEMS.find((i) => i.id === s.item) ?? ITEMS[0]!;
   const size = room.size;
   return createPortal(
-    <div ref={self} data-play-hotbar="" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
+    <><HandPanel /><div ref={self} data-play-hotbar="" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
       style={{ position: "absolute", left: room.left || "calc((100% - var(--pane-right, 0px) - var(--lab-w, 0px)) / 2)", bottom: lift, transform: "translateX(-50%)", zIndex: 4, display: "flex", flexDirection: "column", alignItems: "center", gap: 4, fontFamily: "Inter, system-ui, sans-serif", userSelect: "none" }}>
-      <div data-play-item-name="" style={{ fontSize: 11, fontWeight: 600, color: "#fff", textShadow: "0 1px 2px #000", height: 14 }}>{item.label}{s.ammo ? ` · ${s.ammo}` : ""}{s.breaking ? ` · breaking ${Math.round((s.breaking.t / Math.max(0.01, s.breaking.total)) * 100)}%` : ""}</div>
+      <div data-play-item-name="" style={{ fontSize: 11, fontWeight: 600, color: "#fff", textShadow: "0 1px 2px #000", height: 18, lineHeight: "18px", whiteSpace: "nowrap" }}>{item.label}{s.ammo ? <b data-gun-ammo="" style={{ marginLeft: 8, fontSize: 16, color: s.ammo.startsWith("0 ") ? "#ff8a7a" : "#fff" }}>{s.ammo}</b> : ""}{s.breaking ? ` · breaking ${Math.round((s.breaking.t / Math.max(0.01, s.breaking.total)) * 100)}%` : ""}</div>
       <div style={{ display: "flex", padding: 2, background: "rgba(0,0,0,.45)", border: "2px solid rgba(40,40,40,.9)", borderRadius: 2 }}>
         {SLOTS.map((sl, i) => {
           const on = s.selected === i;
@@ -85,7 +86,7 @@ export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () 
           );
         })}
       </div>
-    </div>,
+    </div></>,
     host,
   );
 }

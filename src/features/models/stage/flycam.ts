@@ -116,18 +116,22 @@ export function playDress(this: ModelStage) {
   if (kit && playing && this.flyer) {
     const now = performance.now(), last = lastFrame.get(this) ?? now;
     lastFrame.set(this, now);
+    /* 🔫 GUNHAND (J, 13 Dec 2026: "my in hand gun is not freezing when i press 2 it should freeze the entire in game setup"):
+       held by Mark up, no time passes for the hand, the gun, its flash, the wind or the walking feel; all still drawn. */
+    const still = this.paused, passed = still ? 0 : (now - last) / 1000;
+    kit.frozen = still;
     const f = this.flyer;
     f.onUse = () => { if (!this.anvilHere()) return false; f.freeMouse(); const r = this.renderer.domElement.getBoundingClientRect(); openAnvil({ x: r.width / 2, y: r.height / 2 }); return true; };
     const creatures = (): Creature[] => {
       const out: Creature[] = [];
-      if (this.root && this.world && !this.status.dead && !this.mainIsItem()) out.push({ id: "main", root: this.root, hurt: (d) => { this.mainKnock[0] += d[0] * 0.4; this.mainKnock[1] += d[1] * 0.4; this.hurt(1); } });
-      for (const g of this.guests) out.push({ id: g.id, root: g.root, hurt: (d) => { g.hurt(1, undefined, { from: "you", hit: { kind: "hit", from: "you", to: g.id, at: [g.root.position.x, g.root.position.z], gap: 0, damage: 1, knock: 0.4, dir: d, mass: 70, speed: 4, blocked: false } }); } });
+      if (this.root && this.world && !this.status.dead && !this.mainIsItem()) out.push({ id: "main", root: this.root, alive: () => !this.status.dead, hurt: (d, by = 1) => { this.mainKnock[0] += d[0] * 0.4; this.mainKnock[1] += d[1] * 0.4; this.hurt(by); } });
+      for (const g of this.guests) out.push({ id: g.id, root: g.root, name: g.name, alive: () => !g.status.dead, hurt: (d, by = 1) => { g.hurt(by, undefined, { from: "you", hit: { kind: "hit", from: "you", to: g.id, at: [g.root.position.x, g.root.position.z], gap: 0, damage: by, knock: 0.4, dir: d, mass: 70, speed: 4, blocked: false } }); } });
       return out;
     };
-    const moving = kit.frame({ dt: Math.min(0.1, (now - last) / 1000), camera: this.camera, scene: this.scene, worldRoot: this.gen?.group ?? null, world: this.oneWorld(), look: { yaw: f.yaw, pitch: f.pitch }, eye: f.pos, onGround: f.onGround, creatures, shake: { deg: f.player.body.shakeNow * comfortAmount(), t: f.player.body.time } });
+    const moving = kit.frame({ dt: Math.min(0.1, passed), camera: this.camera, scene: this.scene, worldRoot: this.gen?.group ?? null, world: this.oneWorld(), look: { yaw: f.yaw, pitch: f.pitch }, eye: f.pos, onGround: f.onGround, creatures, shake: { deg: f.player.body.shakeNow * comfortAmount(), t: f.player.body.time } });
     /* 🌪 PLAYFEEL2: the game's feel in the sandbox walk too (the same body, the same events): FOV, nod, roll, shake, streaks. */
     const fk = feelOf(this), body = f.player.body;
-    const felt = fk.feel.advance(Math.min(0.25, (now - last) / 1000), () => fk.watch.tick(body));
+    const felt = fk.feel.advance(Math.min(0.25, passed), () => fk.watch.tick(body));
     const fs = fk.feel.sample(felt);
     f.feelFov = fovModifier(1, fs) * kit.zoom();
     applyFeel(this.camera, fs);
@@ -136,7 +140,7 @@ export function playDress(this: ModelStage) {
     let wind = winds.get(this);
     if (!wind && host) { wind = new WindStreaks(host); winds.set(this, wind); }
     if (wind) { const ax = viewAxes(this.camera); wind.draw(fk.feel, fs.streak, body.vel, ax.fwd, ax.up, ax.left, fk.feel.clock + felt); }
-    if (moving || fk.feel.liveKinds().length || fs.streak > 0.01 || fs.slideW > 0) { this.isDirty = true; if (!this.raf) this.wakeLoop(); }
+    if (!still && (moving || fk.feel.liveKinds().length || fs.streak > 0.01 || fs.slideW > 0)) { this.isDirty = true; if (!this.raf) this.wakeLoop(); }
   } else { lastFrame.delete(this); const w = winds.get(this); if (w) { w.dispose(); winds.delete(this); } feelIfAny(this)?.feel.clear(); feelIfAny(this)?.watch.reset(); }
   const hide = playing && !this.playRings;
   /* (set every frame: the volumes' group is made the first time rings are asked for) */

@@ -17,6 +17,8 @@ import * as THREE from "three";
 import * as R from "@/features/zombies/rules";
 import { ZOMBIES } from "@/features/zombies/numbers";
 import { buildFlow, flowDir, flowStale, groundKey, type Flow } from "@/features/zombies/flow";
+import { Wounds } from "@/features/play/wounds";
+import { matterOf } from "@/features/play/woundRules";
 import { poseFigure, zombieFigure, ZOMBIE_TALL, type Figure } from "@/features/zombies/figure";
 import { beamIn, beaming } from "@/features/hub/sandui/beam";
 import type { ModelStage } from "../viewer";
@@ -70,10 +72,12 @@ export class ZombieMode {
   private onDown = (e: PointerEvent) => this.click(e);
   private onKey = (e: KeyboardEvent) => { if ((e.key === "r" || e.key === "R") && !e.shiftKey && !(e.target as Element | null)?.closest?.("input, textarea, [contenteditable=true]")) this.reload(); };
 
+  private wounds = new Wounds();
   constructor(readonly stage: ModelStage, tune: Partial<ZombieTune> = {}) {
     this.tune = { ...TUNE_DEFAULT, ...tune };
     this.group.name = "__zombies";
     stage.scene.add(this.group);
+    stage.scene.add(this.wounds.group);
     this.d = R.newDirector(this.N, this.tune.players, (Date.now() & 0xffff) || 1, this.tune.startRound).d;
     this.player = R.freshPlayer(this.N);
     this.points = this.N.points.start;
@@ -112,6 +116,7 @@ export class ZombieMode {
 
   /** A tick of the mode: `real` seconds of the sandbox's clock (times the game-speed slider). */
   step(real: number) {
+    this.wounds.step(Math.min(0.1, real), (x, z) => this.ground(x, z) ?? 0);
     if (!this.on) return;
     let left = Math.min(0.25, real) * this.tune.gameSpeed;
     /* In steps of at most a game tick, so a slow frame or a fast game speed plays the same game. */
@@ -263,6 +268,11 @@ export class ZombieMode {
         if (e.kind === "round_end") this.say(`Round ${e.round} over`, `next in ${this.N.rounds.pause_between} s`);
       }
     }
+    /* 🔫 GUNHAND: blocks come out of it (dry: zombies never bleed), and a head that takes the last shot comes apart */
+    const way = hitAt.clone().sub(eye).normalize(), head = z.fig.head;
+    if (r.killed && part === "head" && head.visible) {
+      const b = new THREE.Box3().setFromObject(head); this.wounds.scatter(b.getCenter(new THREE.Vector3()), b.getSize(new THREE.Vector3()), way, "#5d7a45", matterOf("head", "dry"), 1); head.visible = false;
+    } else this.wounds.chips(hitAt, way.clone().negate(), part === "head" ? "head" : part === "body" ? "body" : "limb", "zombie");
     z.hitFlash = 1;
     this.label(hitAt, `${dmg}${part === "head" ? "!" : ""}`, part === "head" ? "#ffd84d" : "#ffffff");
     this.lastShot = { damage: dmg, part, points: r.points, killed: r.killed };
@@ -328,7 +338,7 @@ export class ZombieMode {
     this.stage.renderer.domElement.removeEventListener("pointerdown", this.onDown, { capture: true });
     window.removeEventListener("keydown", this.onKey);
     for (const l of this.labels) { (l.sprite.material as THREE.SpriteMaterial).map?.dispose(); l.sprite.material.dispose(); }
-    this.group.removeFromParent();
+    this.group.removeFromParent(); this.wounds.dispose();
     this.zs = []; this.labels = [];
     this.stage.isDirty = true;
   }

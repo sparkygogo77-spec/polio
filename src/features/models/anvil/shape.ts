@@ -58,8 +58,10 @@ function mapOf(i: number) {
 function dye(own: THREE.Material, v: Values): THREE.Material {
   const m = own.clone() as THREE.MeshStandardMaterial, o = own as THREE.MeshStandardMaterial;
   if (!m.isMeshStandardMaterial) return m;
-  const shine = v.shine ?? 1, tex = v.tex ?? (v.tint === undefined ? -1 : 0);
-  if (tex >= 0) { m.map = mapOf(Math.min(TEXTURES.length - 1, tex)); m.normalMap = m.roughnessMap = m.metalnessMap = m.aoMap = null; m.roughness = 0.55; m.metalness = 0.35; m.color.setHex(v.tint ?? TEXTURES[Math.min(TEXTURES.length - 1, tex)]!.colour); }
+  const shine = v.shine ?? 1, mixed = v.tint !== undefined && v.much !== undefined, tex = v.tex ?? (v.tint === undefined || mixed ? -1 : 0);
+  if (tex >= 0) { m.map = mapOf(Math.min(TEXTURES.length - 1, tex)); m.normalMap = m.roughnessMap = m.metalnessMap = m.aoMap = null; m.roughness = 0.55; m.metalness = 0.35; m.color.setHex((mixed ? undefined : v.tint) ?? TEXTURES[Math.min(TEXTURES.length - 1, tex)]!.colour); }
+  /* 🔫 GUNHAND: the hand's panel says how much of the colour: the part's own picture shows through */
+  if (mixed) m.color.lerp(new THREE.Color(v.tint), Math.max(0, Math.min(1, v.much!)));
   m.roughness = Math.max(0.02, Math.min(1, (tex >= 0 ? 0.55 : o.roughness) / Math.max(0.2, shine)));
   m.metalness = Math.max(0, Math.min(1, (tex >= 0 ? 0.35 : o.metalness) * (v.metal ?? 1)));
   m.color.multiplyScalar(v.shade ?? 1);

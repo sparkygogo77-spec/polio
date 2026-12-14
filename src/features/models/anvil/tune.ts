@@ -23,6 +23,8 @@ export const partValues = (url: string, group: string): Values => of(url).on[gro
 export const partWords = (url: string, group: string): string => of(url).words[group] ?? "";
 export function setOff(url: string, group: string, off: boolean) { const k = of(url); keep({ ...useTune.getState().all, [partKey(url)]: { ...k, off: off ? [...new Set([...k.off, group])] : k.off.filter((g) => g !== group) } }); }
 export function setValue(url: string, group: string, id: string, v: number) { const k = of(url); keep({ ...useTune.getState().all, [partKey(url)]: { ...k, on: { ...k.on, [group]: { ...k.on[group], [id]: v } } } }); }
+/** Takes numbers off a part: its own again. */
+export function dropValues(url: string, group: string, ids: string[]) { const k = of(url), v = { ...k.on[group] }; for (const id of ids) delete v[id]; keep({ ...useTune.getState().all, [partKey(url)]: { ...k, on: { ...k.on, [group]: v } } }); }
 export const partBase = (url: string, group: string): Values => of(url).base[group] ?? {};
 /** What a part starts as (its option's words and numbers): kept only when it changed. */
 export function setBase(url: string, group: string, words: string, base: Values) {

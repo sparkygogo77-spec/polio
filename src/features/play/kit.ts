@@ -15,6 +15,8 @@ import { bobView, shakeView } from "../playtest/physics.ts";
 import { GunPlay } from "./gun.ts";
 import { faceTurn } from "./ports.ts";
 import { HeldPlay, type Mirror } from "./held.ts";
+import type { Over } from "./lookOver.ts";
+import type { HandPassNow, HandRoot } from "../models/select/held";
 import { DoomHands, gauntlet } from "@/features/skins/doom/hands";
 import type { Power } from "@/features/skins/doom/rig";
 
@@ -24,7 +26,7 @@ const D = THREE.MathUtils.degToRad;
 const LANTERN_AT = new THREE.Vector3(-0.46, 0.06, -1);
 const LANTERN_H = 0.42;
 
-export type Creature = { id: string; root: THREE.Object3D; hurt: (dir: [number, number]) => void };
+export type Creature = { id: string; root: THREE.Object3D; name?: string; /** false once it lies dead */ alive?: () => boolean; hurt: (dir: [number, number], by?: number) => void };
 export type PlayCtx = {
   dt: number;
   camera: THREE.PerspectiveCamera;
@@ -57,6 +59,8 @@ export class PlayKit {
   readonly hotbar = new Hotbar();
   readonly edits = new BlockEdits();
   pose: HandPose | null = null;
+  /** 🔫 GUNHAND: Mark up holds the view: nothing in the hand starts, fires or moves. */
+  frozen = false;
   attacking = false;
   aim: Target | null = null;
   hits: { id: string; at: number }[] = [];
@@ -177,6 +181,7 @@ export class PlayKit {
 
   /** Left button down / up. Down swings at once (and hits a creature in reach); held, it digs the block looked at. */
   attack(down: boolean, ctx: Pick<PlayCtx, "camera" | "creatures"> | null = this.ctx) {
+    if (this.frozen && down) return;
     if (this.holdsGun()) { this.gun.pull(down, this.gunCtx()); return; }
     if (this.holdsPower()) { this.doom.use(down); return; }
     if (this.holdsWorn()) { this.worn.use(down); if (down && ctx) this.hitCreature(ctx); return; }
@@ -187,6 +192,7 @@ export class PlayKit {
   }
   /** Right button: places the held block. False when the hand holds nothing placeable (the cursor menu then opens). */
   use(body: { x: number; feet: number; z: number }): boolean {
+    if (this.frozen) return true;
     if (this.holdsGun()) { this.gun.aimDown(true); return true; }
     if (this.holdsWorn()) { this.worn.raise(true); return true; }
     if (!this.hotbar.placeable()) return false;
@@ -198,6 +204,7 @@ export class PlayKit {
   useUp() { if (this.holdsGun()) this.gun.aimDown(false); else if (this.holdsWorn()) this.worn.raise(false); }
   /** 🔫 GUN1911B: R reloads, T inspects while a gun is in hand. True when the key was the gun's. */
   key(code: string): boolean {
+    if (this.frozen) return this.holdsGun() || this.holdsWorn() || this.holdsPower();
     if (this.holdsPower()) { if (code !== "KeyR" && code !== "KeyT") return false; this.hotbar.nextPower(); this.setItem(this.hotbar.held); return true; }
     if (this.holdsWorn()) return this.worn.key(code);
     if (!this.holdsGun()) return false;
@@ -207,6 +214,21 @@ export class PlayKit {
   }
   /** 🔫 GUN1911B: after the world is drawn: the gun's hand pass. */
   overlay(renderer: THREE.WebGLRenderer) { const c = this.ctx?.camera; if (!c) return; if (this.holdsGun() && (this.hand.visible || this.gun.outside)) this.gun.overlay(renderer, c); else if (this.holdsWorn() && this.hand.visible) this.worn.overlay(renderer, c.aspect); }
+  /** 🔫 GUNHAND: the file and the model in your hand now, whose settings the panel moves. */
+  itemNow(): { url: string; name: string; root: THREE.Object3D | null } {
+    const h = this.hotbar.held;
+    return { url: this.holdsGun() ? this.gun.file() : h.url ?? h.id, name: h.label, root: this.holdsGun() ? this.gun.passNow().roots.find((r) => r.kind === "gun")?.root ?? null : this.holdsWorn() ? this.worn.hands.item?.root ?? null : this.lantern.visible ? this.lantern : null };
+  }
+  /** 🔫 GUNHAND: what is held, before your eyes to turn over (its arms out of the way), or back in the hand. */
+  lookOver: Over | null = null;
+  /** 🔫 GUNHAND: the pass your hands are drawn in, its camera, and what is in it by name (Select aims there first). */
+  passNow(world: THREE.PerspectiveCamera): HandPassNow | null {
+    if (!this.hand.visible) return null;
+    if (this.holdsGun()) return this.gun.outside ? null : this.gun.passNow();
+    if (this.holdsWorn()) return this.worn.passNow();
+    const arms: HandRoot[] = [{ root: this.arm.group, name: "right arm", kind: "arm" }, { root: this.other.group, name: "left arm", kind: "arm" }];
+    return { scene: this.hand, cam: world, roots: this.lantern.visible ? [...arms, { root: this.lantern, name: "lantern", kind: "item" }] : arms };
+  }
   /** 🔫 GUN1911B: the world view narrows while you aim down the sights. */
   zoom() { return this.holdsGun() ? this.gun.zoom() : 1; }
   private gunCtx(ctx: PlayCtx | null = this.ctx) {
@@ -305,6 +327,7 @@ export class PlayKit {
     if (ctx.shake && ctx.shake.deg > 0) { const s = shakeView(ctx.shake.t, ctx.shake.deg); camera.rotateX(s.rx); camera.rotateZ(s.rz); }
     /* 🔫 GUN1911B: the gun's clips, kick on the view and its effects in the world. */
     this.gun.show(gun && this.hand.visible);
+    this.gun.over = this.worn.over = this.lookOver;
     const gunBusy = gun ? this.gun.frame(this.gunCtx(ctx)!) : this.holdsWorn() ? this.worn.frame({ dt, sway: p.sway, bob: p.bob }) : false;
     /* 🎭 DOOMTEN: the light leaves your palms, after the view is where it will be. */
     let doomBusy = false;
@@ -341,7 +364,7 @@ export class PlayKit {
       lantern: p ? p.lantern.map(r) : [0, 0], lanternLoaded: this.lantern.children.length > 0, lanternShown: this.lantern.visible, lanternAt: this.lanternOnScreen(),
       aim: this.aim ? { at: this.aim.at, face: this.aim.face, kind: this.aim.kind, dist: r(this.aim.dist) } : null,
       breaking: this.edits.breaking ? { t: r(this.edits.breaking.t), total: this.edits.breaking.total } : null,
-      ...this.edits.stats, own: this.edits.own.size, hits: this.hits.length,
+      ...this.edits.stats, own: this.edits.own.size, hits: this.hits.length, frozen: this.frozen, over: !!this.lookOver,
       gun: this.holdsGun() ? this.gun.info() : null, worn: this.holdsWorn() ? this.worn.info() : null, doom: this.holdsPower() ? this.doom.info() : null,
     };
   }
