@@ -171,6 +171,14 @@ export function everyone(c: Chart): { id: string; name: string; dims: Dims }[] {
 const dimsIn = (c: Chart, id: string): Dims | null => FIXED[id]?.dims ?? (c.mobs[id] ? dimsOf(c.mobs[id]!) : null);
 
 export type Answer = { is: Cell; why: string; by: "you" | "guess"; /** what the sizes say, when that is not J's pick */ now?: Guess };
+/** 🌋 GODWALK: only what J picked by hand, by the names the mobs' brain uses (none: null, the brain's own lists decide). */
+const CHART_ID: Record<string, string> = { theropod: "theropods", crab: "spidercrab" };
+export function handPick(c: Chart, a: string, b: string): "kills" | "loses" | "avoids" | "even" | null {
+  const x = CHART_ID[a] ?? a, y = CHART_ID[b] ?? b, p = c.picks[pairKey(x, y)];
+  if (!p) return null;
+  const is = x < y ? p.is : mirror(p.is);
+  return is === "depends" ? "even" : is;
+}
 /** `a`'s side of meeting `b`: J's pick always wins; until then it is a guess, and says so. */
 export function cellOf(c: Chart, a: string, b: string): Answer | null {
   const da = dimsIn(c, a), db = dimsIn(c, b);

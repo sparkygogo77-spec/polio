@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T10:30:00Z",
+  "added": [
+    { "words": "Godzilla's walk: point at the sandbox and press K. He crosses sixteen pieces of land, one per biome, with the air shimmering behind him; trees and bamboo go black, crimple and shrink to ash, the ground he steps on glows and cools black. He hunts the T-rex, which breaks free once, then fights it through a village whose houses fly apart block by block. Drag the view to take the camera; K again stops it", "where": "[data-godwalk]", "open": [], "in": "The sandbox, Mind panel" },
+    { "words": "What fits under Godzilla's foot, from your size chart, and how each one is crushed: cows flat in one step, villagers fold at the knees, spiders pop", "where": "[data-godwalk-crush]", "open": [], "in": "The sandbox, Mind panel" },
+    { "words": "Three new Godzilla and T-rex clips: it runs, it hides while his head sweeps over it, it is crushed", "where": "", "open": [], "in": "The fight's animation map" }
+  ],
+  "removed": []
+}

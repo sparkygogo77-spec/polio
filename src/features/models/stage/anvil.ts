@@ -20,6 +20,7 @@ import { baseName, gameScale, itemKind, layAxes, nextName, onAnvil, type ItemRef
 import { makeAnvil } from "../anvil/pixels";
 import { heldKind } from "../held/fit";
 import { PersonBody } from "@/features/creatures/companion/body";
+import { moveShape } from "../anvil/shape";
 import { bumpAnvil } from "../anvil/store";
 import { faceTurn } from "@/features/play/ports";
 import { Forge } from "./forge";
@@ -79,6 +80,7 @@ export class Anvil {
   private put(ref: ItemRef, root: THREE.Object3D, clips: THREE.AnimationClip[], own: boolean) {
     this.now?.pivot.removeFromParent();
     this.now?.mixer?.stopAllAction();
+    this.swing = null;
     const kind = itemKind(ref.name, ref.url) ?? "thing";
     root.removeFromParent();
     root.position.set(0, 0, 0);
@@ -211,6 +213,24 @@ export class Anvil {
     st.wakeFights();
   }
 
+  /** 🎡 PARTWHEEL (J, 13 Dec: "make things buttons to press"): one of its clips, once, over its rest. */
+  private once: { m: THREE.AnimationMixer; root: THREE.Object3D } | null = null;
+  act(name: string) {
+    const root = this.now?.root, clips = [...(root?.animations ?? []), ...(root === this.st.root ? this.st.allClips : []), ...(this.st.rounds?.cells.find((x) => x.root === root)?.shot?.clips ?? [])], c = clips.find((x) => x.name === name);
+    if (!root || !c) return false;
+    this.once?.m.stopAllAction();
+    const m = new THREE.AnimationMixer(root), a = m.clipAction(c);
+    a.setLoop(THREE.LoopOnce, 1).play();
+    m.addEventListener("finished", () => { a.stop(); if (this.once?.m === m) this.once = null; });
+    this.once = { m, root };
+    this.st.wakeFights();
+    return true;
+  }
+
+  /** 🎡 PARTWHEEL: what he rigged, going back and forth until he stops it. */
+  swing: { t: number } | null = null;
+  setSwing(on: boolean) { this.swing = on ? { t: 0 } : null; if (!on && this.now) moveShape(this.now.root, this.now.url, 0); this.st.wakeFights(); }
+
   /** Each frame: the item eases up, hangs, falls, bounces and lies; its rest clip breathes. */
   step(dt: number) {
     const n = this.now;
@@ -219,6 +239,8 @@ export class Anvil {
     if (Math.abs(this.holder.scale.x - s) > 1e-6) { this.holder.scale.setScalar(s); if (this.state === "lying") this.settle(); }
     if (this.state === "lying") return;
     n.mixer?.update(dt);
+    if (this.swing) { this.swing.t += dt; moveShape(n.root, n.url, (1 - Math.cos(this.swing.t * 2.4)) / 2); }
+    if (this.once?.root === n.root) this.once.m.update(dt); else this.once = null;
     const top = this.top, h = this.holder;
     if (this.state === "up") {
       const k = 1 - Math.exp(-dt * 12);
