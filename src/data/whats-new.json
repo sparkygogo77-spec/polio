@@ -198,7 +198,7 @@
       "commit": "lane",
       "at": "2026-11-18T10:30:00-08:00",
       "added": [
-        { "words": "🖥️ Float: the coordinator panel, live, floating over the board's nebula; drag its head to move it, its corner to size it", "where": "[data-float-panel]" },
+        { "words": "🪟 Float: the coordinator panel, live, floating over the board's nebula; drag its head to move it, its corner to size it", "where": "[data-float-panel]" },
         { "words": "Pick and Mark up name the floating panel as its own board", "where": "[data-float-toggle]" }
       ],
       "removed": []
@@ -287,7 +287,7 @@
       "commit": "lane",
       "at": "2026-11-18T18:30:00-08:00",
       "added": [
-        { "words": "Pressing Merge tells the coordinator which chat it is for, not just the number", "where": "[data-merge-button]" },
+        { "words": "🪡 Pressing Merge tells the coordinator which chat it is for, not just the number", "where": "[data-merge-button]" },
         { "words": "Previous and Next in an opened round go newest first, like the round strip", "where": "[data-manager-slide-step]" },
         { "words": "A cropped picture opens full screen at its own size, with no jump", "where": "[data-round-open]" }
       ],
@@ -717,9 +717,9 @@
       "commit": "lane",
       "at": "2026-11-23T22:30:00-08:00",
       "added": [
-        { "words": "🖥️ Focus's wheel is one title card in the top bar, after Hide the phone preview, with an arrow each side", "where": "[data-focus-cycler]", "explain": "The piece in frame is named once, up in the bar. The arrows turn the wheel; a press on the name goes between Focus and the board, or brings a picked part into Focus.", "in": "Builder → top bar (an Interface build)" },
-        { "words": "🖥️ The coordinator panel's edit lines are roomier: a larger coloured number, no (area) word, no quoted words", "where": "[data-agents-left] [data-edit-stack]", "explain": "Red is a drawing, blue a move or an edit, green the rest. Point at the +N key to see them.", "in": "Agents → the coordinator panel's bottom line", "path": ["[data-markup-button]","[data-line-edits]"] },
-        { "words": "🖥️ The current coordinator is the green seat, not the highest number", "where": "[data-agents-left]", "explain": "A second coordinator started for one job no longer takes over the chats and the terminal.", "in": "Agents" }
+        { "words": "🪟 Focus's wheel is one title card in the top bar, after Hide the phone preview, with an arrow each side", "where": "[data-focus-cycler]", "explain": "The piece in frame is named once, up in the bar. The arrows turn the wheel; a press on the name goes between Focus and the board, or brings a picked part into Focus.", "in": "Builder → top bar (an Interface build)" },
+        { "words": "🪟 The coordinator panel's edit lines are roomier: a larger coloured number, no (area) word, no quoted words", "where": "[data-agents-left] [data-edit-stack]", "explain": "Red is a drawing, blue a move or an edit, green the rest. Point at the +N key to see them.", "in": "Agents → the coordinator panel's bottom line", "path": ["[data-markup-button]","[data-line-edits]"] },
+        { "words": "🪟 The current coordinator is the green seat, not the highest number", "where": "[data-agents-left]", "explain": "A second coordinator started for one job no longer takes over the chats and the terminal.", "in": "Agents" }
       ],
       "removed": [
         { "words": "The Focus box over the board (count, side names, On its own, Take this piece off the wheel, On the board)", "where": "[data-focus-bar]", "near": "[data-focus-cycler]" },
@@ -1796,7 +1796,7 @@
       "commit": "lane",
       "at": "2026-11-29T03:00:00Z",
       "added": [
-        { "words": "🖥️ The Focus box over the board is back: the count, On its own, Take this piece off the wheel, On the board", "where": "[data-focus-bar]", "open": [], "in": "Builder → Focus (an Interface build)", "explain": "It went by mistake: the box you asked to delete was the chat's dark terminal box. The wheel and the piece's name stay up in the top bar." }
+        { "words": "🪟 The Focus box over the board is back: the count, On its own, Take this piece off the wheel, On the board", "where": "[data-focus-bar]", "open": [], "in": "Builder → Focus (an Interface build)", "explain": "It went by mistake: the box you asked to delete was the chat's dark terminal box. The wheel and the piece's name stay up in the top bar." }
       ],
       "removed": []
     },
