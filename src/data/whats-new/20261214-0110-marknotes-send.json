@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T01:10:00Z",
+  "added": [
+    {
+      "words": "Marks made with Select in the sandbox send now: the Helper refused every one of them before, so nothing you picked could go",
+      "where": "[data-mark3d-send]",
+      "open": ["[data-model-board-markup-open]"],
+      "in": "Mark models"
+    }
+  ],
+  "removed": []
+}
