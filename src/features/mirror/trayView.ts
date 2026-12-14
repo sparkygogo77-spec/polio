@@ -149,7 +149,7 @@ export function sampleState(now = Date.now()): TrayState {
   return {
     run: { at: now, jobs: [{ alive: true, file: "a", session: "MIRROR", purpose: "Builder copy, port 3360", port: 3360, created: now - 720000, pid: 1, log: "agents/running/3360.log", tail: ["ready in 4.2s"] }], unlabelled: [] },
     trees: { 1: [{ pid: 1, name: "cmd.exe", mb: 4, what: "cmd" }, { pid: 2, name: "node.exe", mb: 610, what: "next dev" }] },
-    chats: [{ id: "a", name: "Mirror lane", code: "MIRROR", emoji: "🪞", state: "work", turns: 1, last: "Reading the tray's code" }],
+    chats: [{ id: "a", name: "Mirror lane", code: "MIRROR", emoji: "🖼️", state: "work", turns: 1, last: "Reading the tray's code" }],
     merges: [], questions: 0, cpu: 23, gpu: 8, memUsed: 19.4, memTotal: 31.1, helper: "paired", lock: "", appCount: 18, appMb: 4300,
   };
 }

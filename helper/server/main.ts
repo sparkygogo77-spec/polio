@@ -65,6 +65,7 @@ import { FeedSync } from "./feedSnapshot.ts";
 import { findInstall, selfRemover } from "../remove/self-remove.ts";
 import { SelfUpdate } from "./selfUpdate.ts";
 import { LiveLag } from "./liveLag.ts";
+import { countOwn, ownFiles } from "./ownFiles.ts";
 import { Pairing } from "./pairing.ts";
 import { readInstalled } from "../install/version.ts";
 import { PhoneLink } from "./phone.ts";
@@ -379,7 +380,8 @@ if (import.meta.main) {
   const feedSync = new FeedSync({ lanesFile: join(handoversDir, "lanes.json"), build: (now) => reads.value("snapshot", { file: join(handoversDir, "lanes.json"), now }) });
   feedSync.start();
   // 🧰 HELPERHOME: every 5 minutes, is the live site behind what is merged; Home says so.
-  const liveLag = new LiveLag({ branch: baseName });
+  const mine = installed.commit ? ownFiles(repo) : null;
+  const liveLag = new LiveLag({ branch: baseName, own: installed.commit && mine ? { commit: installed.commit, count: (f) => countOwn(mine, f) } : null });
   liveLag.start();
   // 🛡 PCGUARD (J, 8 Dec: "i need an automated system that stops these processes at appropraite times and routes my
   // processes"): the Helper's own stopper and heavy-job line, inside this program (helper/pcguard). Not Pleo's idle watch.

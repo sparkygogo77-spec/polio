@@ -102,7 +102,7 @@ export const STUDIO_PANELS = [
 /** 🏠 HOMEHUB5: what stands at the top of Home (J, 10 Dec: "overlapping here"): the board's Focus bar, the Helper strip, Close, the projects' head and their rings. */
 export const HOME_PANELS = [
   ["focus bar", "[data-focus-bar]"],
-  ["helper strip", "[data-helper-update]"],
+  ["helper key", "[data-helper-key]"],
   ["close", "[data-home-close]"],
   ["projects head", "[data-hub-takes]"],
   ["project rings", "[data-hub-rings]"],

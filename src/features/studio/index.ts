@@ -32,6 +32,7 @@ import dynamic from "next/dynamic";
 /* The route's page loads with its route: a static import here put every page of the Builder in every route's script (`tests/route-split.mjs`). */
 const StudioPage = dynamic<RouteProps>(() => import("./StudioPage").then((m) => m.StudioPage));
 /* The top bar's far left on the Builder: the site's mark, Builds, the Agents key (J's Mark up, 17 Nov 2026). Loaded with the Builder, not with every route. */
+const HelperKey = dynamic(() => import("@/features/home/HelperKey").then((m) => m.HelperKey), { ssr: false });
 const BuilderLead = dynamic(() => import("./page/head").then((m) => m.BuilderLead), { ssr: false });
 const PreviewPage = dynamic<RouteProps>(() => import("./live/PreviewPage").then((m) => m.PreviewPage));
 
@@ -219,6 +220,8 @@ export const studio = defineFeature({
     /* Whether the board is kept, and its backups: a glance, before the work in flight (`SaveLine.tsx`). */
     { id: "studio.saved", order: 5, slot: "status", component: SaveLine, routes: onSiteRoutes },
     { id: "studio.queue", order: 10, slot: "status", component: QueueStrip },
+    /* 🔄 TOPUPDATE (J, 13 Dec: "it should be in the top bar"): the Polio Helper, on every page: quiet, or glowing when it has an update. */
+    { id: "home.helper", order: 15, slot: "status", component: HelperKey },
     /* Pick any part of the Builder onto an Interface board, dissected (🧬 DISSECT). */
     { id: "studio.pick", order: 19, component: PickPress },
     /* 🖍️ PICKMARK: the board's changes as one picture in the coordinator's line; only there while something is changed. */

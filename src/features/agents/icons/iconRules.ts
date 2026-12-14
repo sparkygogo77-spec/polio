@@ -36,7 +36,7 @@ export const SLOTS: readonly { id: SlotId; group: SlotGroup; name: string; says:
   { id: "model-fable", group: "models", name: "Fable", says: "The mark of a chat or a queued line on Fable", emoji: ["📖", "📗", "🧚", "🦊"] },
   { id: "model-haiku", group: "models", name: "Haiku", says: "The mark of a chat or a queued line on Haiku", emoji: ["🍃", "🍂", "🌱", "🎋"] },
   { id: "key-gemini", group: "keys", name: "Gemini audit", says: "The key that asks Gemini to look over the Builder", emoji: ["✨", "♊", "🔷", "💠"] },
-  { id: "key-create", group: "keys", name: "Gemini create", says: "The key for Gemini's Create from research", emoji: ["📄", "🧾", "🪄", "📝"] },
+  { id: "key-create", group: "keys", name: "Gemini create", says: "The key for Gemini's Create from research", emoji: ["📄", "🧾", "🎩", "📝"] },
   { id: "key-crosshair", group: "keys", name: "Crosshair", says: "The key that picks a part of the Builder onto a board", emoji: ["🎯", "➕", "🔍", "📍"] },
   { id: "key-markup", group: "keys", name: "Mark up", says: "The key that opens Mark up", emoji: ["✏️", "🖍️", "🖊️", "🖌️"] },
   { id: "key-notes", group: "keys", name: "Notes", says: "The key that shows your notes and what each cost", emoji: ["🗒️", "📋", "📒", "🧮"] },

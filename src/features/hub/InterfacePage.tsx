@@ -43,7 +43,7 @@ const PAGES: Record<InterfaceId, Page> = {
   tray: {
     name: "Helper tray icon", colour: "#7dff8a", ask: "Change the Helper tray icon: ",
     where: "The Polio icon by the clock on this PC (Windows tray).",
-    what: "Your tray menu read from its own code, 1 to 1: click a line for the code, the data and the action behind it, change any line, then Export writes the program back, working (🪞 MIRROR).",
+    what: "Your tray menu read from its own code, 1 to 1: click a line for the code, the data and the action behind it, change any line, then Export writes the program back, working (MIRROR).",
     parts: [
       { name: "Open", what: "Opens the dock" },
       { name: "Pause all / Resume all", what: "Pauses every chat the Helper runs, or lets them go on" },

@@ -148,7 +148,7 @@ const PANEL_MARK: Record<string, { emoji: string; tint: string }> = {
   models: { emoji: "🧊", tint: "#5ec8ff" }, creature: { emoji: "🐾", tint: "#ffb347" }, take: { emoji: "💬", tint: "#ff6fd8" }, mind: { emoji: "🧠", tint: "#ff8fb1" },
   behaviour: { emoji: "🎬", tint: "#b98cff" }, senses: { emoji: "👂", tint: "#ffd166" }, sight: { emoji: "👁️", tint: "#7fe0c2" }, fights: { emoji: "⚔️", tint: "#ff5a5a" },
   world: { emoji: "🌍", tint: "#4fd67a" }, place: { emoji: "🗺️", tint: "#e9c46a" }, minimap: { emoji: "👑", tint: "#ffcf3f" },
-  mob: { emoji: "🎛️", tint: "#ff8a3d" }, bull: { emoji: "🐂", tint: "#ff3b3b" }, animmap: { emoji: "🕸️", tint: "#9fa8ff" }, interfaces: { emoji: "🪟", tint: "#7fe8ff" },
+  mob: { emoji: "🎛️", tint: "#ff8a3d" }, bull: { emoji: "🐂", tint: "#ff3b3b" }, animmap: { emoji: "🕸️", tint: "#9fa8ff" }, interfaces: { emoji: "🖥️", tint: "#7fe8ff" },
 };
 const SHAPE: React.CSSProperties[] = [
   { borderRadius: 8 },

@@ -134,10 +134,10 @@ function emojiFor(words: string[], avoid: Set<string>): string[] {
 const PLAYFUL = ["ZING", "WHIZ", "POP", "SPARK", "BLIP", "GIZMO", "FIZZ", "ZAP", "WIGGLE", "BOING", "NOODLE", "PIXIE", "ROCKET", "COMET", "BUZZ", "JOLT"];
 const PLAIN = ["SCOUT", "LEDGER", "BEACON", "ANCHOR", "COMPASS", "HARBOR", "ATLAS", "FORGE", "LENS", "KEEL", "PILOT", "SIGNAL", "TALLY", "CREST", "RELAY", "SUMMIT"];
 const FRESH = ["ORBIT", "EMBER", "QUILL", "PRISM", "TIDE", "MOSAIC", "LOOM", "CIPHER", "MAPLE", "NOVA", "FABLE", "GLINT", "HALO", "KITE", "RIDDLE", "SPROUT", "VELVET", "ZENITH", "BRAMBLE", "COBALT"];
-const FRESH_EMOJI = ["🪐", "🔥", "🪶", "🔷", "🌊", "🧩", "🧵", "🔐", "🍁", "✨", "📜", "💎", "😇", "🪁", "❓", "🌱", "🎀", "⛰️", "🌿", "🫐"];
+const FRESH_EMOJI = ["🪐", "🔥", "🕊️", "🔷", "🌊", "🧩", "🧵", "🔐", "🍁", "✨", "📜", "💎", "😇", "🪁", "❓", "🌱", "🎀", "⛰️", "🌿", "🧿"];
 const COLOUR_EMOJI: Record<string, string[]> = {
   red: ["🍎", "🌹", "🔴", "🍓", "🦞", "🚒", "❤️", "🌶️"], orange: ["🍊", "🦊", "🟠", "🎃", "🥕", "🏀", "🧡", "🦁"], yellow: ["🍋", "🌻", "🟡", "⭐", "🐥", "🧀", "💛", "🌙"],
-  green: ["🍀", "🌿", "🟢", "🐸", "🥝", "🌲", "💚", "🦖"], blue: ["🫐", "🐳", "🔵", "💧", "🧊", "🦋", "💙", "🌊"], purple: ["🍇", "🔮", "🟣", "☂️", "🦄", "🍆", "💜", "🪻"],
+  green: ["🍀", "🌿", "🟢", "🐸", "🥝", "🌲", "💚", "🦖"], blue: ["🧿", "🐳", "🔵", "💧", "🧊", "🦋", "💙", "🌊"], purple: ["🍇", "🔮", "🟣", "☂️", "🦄", "🍆", "💜", "🟪"],
 };
 const IMAGE_GROUP: Record<string, string> = { object: "Objects", animal: "Animals", action: "Activities" };
 /** The one line under an option: the task, cut at a word to fit. */

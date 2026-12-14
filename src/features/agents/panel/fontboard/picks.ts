@@ -54,11 +54,11 @@ export function reelStep(stack: string | undefined, by: number): (typeof REEL)[n
 
 /* The icon's mood → the family that suits it ("match the name of the font to the icon"). */
 const MOODS: [string, string][] = [
-  ["beast", "💀👻🧟🧛🕷🕸🦇🩸⚰🪦🎃😈👹👺☠"],
-  ["poster", "🦖🦕🐊🦈🐉🐲🦍🐻🐺🦁🐯🐗🦏🦛🐘🐂🐃🦬🐍🦂🐙🦑🐋🐳🦅🦉🐓🐔🦆🦃🐄🐖🐑🐐🦌🐎🐾🔥💥⚡🌋🏔"],
-  ["script", "🐝🦋🐞🪲🦗🪳🦟🪰🐜🌸🌺🌷🌹🌼🌻💐🍃🌿🌱🍀🎀💌💗💖🪶🧚🦄🌙🌈🎵🎶"],
-  ["pixel", "🎮🕹👾🎲🧩🏁🎯🪙💾📟🕶"],
-  ["tech", "🛠🔧🔨⚙🧰🔩🖥💻⌨🖱📡🔌🔋🧪🔬🧭🗺📐📏🛰🚀🤖🧱🏗⛏🪛🛡🗜📦🔍🔎🧮🧲"],
+  ["beast", "💀👻🧟🧛🕷🕸🦇🩸⚰🎃😈👹👺☠"],
+  ["poster", "🦖🦕🐊🦈🐉🐲🦍🐻🐺🦁🐯🐗🦏🦛🐘🐂🐃🐍🦂🐙🦑🐋🐳🦅🦉🐓🐔🦆🦃🐄🐖🐑🐐🦌🐎🐾🔥💥⚡🌋🏔"],
+  ["script", "🐝🦋🐞🦗🦟🐜🌸🌺🌷🌹🌼🌻💐🍃🌿🌱🍀🎀💌💗💖🕊🧚🦄🌙🌈🎵🎶"],
+  ["pixel", "🎮🕹👾🎲🧩🏁🎯💰💾📟🕶"],
+  ["tech", "🛠🔧🔨⚙🧰🔩🖥💻⌨🖱📡🔌🔋🧪🔬🧭🗺📐📏🛰🚀🤖🧱🏗⛏🛡🗜📦🔍🔎🧮🧲"],
   ["wide", "🎨🖌🖍✏📝🔤🔠🅰💠🔷🔶🟣🟢🔴🧊🌀✨💫⭐🌟📣📢🎛🎚🎙🪐🌊🍬🍭🧁"],
 ];
 const bare = (e: string) => e.replace(/[️‍]|\p{Emoji_Modifier}/gu, "");

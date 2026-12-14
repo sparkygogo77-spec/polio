@@ -648,7 +648,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           {session && inSandbox ? (
             <button type="button" data-sandui-foot-interfaces="" aria-pressed={sandLauncher} title="Interfaces: Builder pages that pop up over the sandbox (New mob, Questions …), and Place a button"
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: sandLauncher ? "rgba(127,232,255,.3)" : "rgba(255,255,255,.08)", border: `1px solid ${sandLauncher ? "#7fe8ff" : "rgba(255,255,255,.2)"}` }}
-              onClick={() => useSandUi.getState().setLauncher(!sandLauncher)}><span aria-hidden>🪟</span>Interfaces</button>
+              onClick={() => useSandUi.getState().setLauncher(!sandLauncher)}><span aria-hidden>🖥️</span>Interfaces</button>
           ) : null}
           {/* 🧟 ZOMBIESAND: rounds of zombies in this sandbox */}
           {session && inSandbox ? <ZombiesToggle /> : null}

@@ -465,7 +465,7 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
     <div data-sandui-launcher="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
       style={{ position: "absolute", left: 48, top: 44, width: 290, maxHeight: Math.max(200, box.h - 110), overflowY: "auto", zIndex: 30, pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 10, padding: 8, color: INK, font: FONT, boxShadow: "0 10px 30px rgba(0,0,0,.5)" }}>
       <div className="flex items-center gap-2" style={{ marginBottom: 6 }}>
-        <b style={{ fontSize: 13 }}>🪟 Interfaces</b><span style={{ color: DIM }}>pop up over the sandbox</span>
+        <b style={{ fontSize: 13 }}>🖥️ Interfaces</b><span style={{ color: DIM }}>pop up over the sandbox</span>
         <button type="button" aria-label="Shut" data-sandui-launcher-close="" onClick={() => ui().setLauncher(false)} className="tactile ml-auto grid place-items-center rounded-md" style={{ width: 24, height: 24, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
       </div>
       {!placing ? (

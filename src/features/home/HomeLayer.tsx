@@ -18,7 +18,6 @@ import { pickPage, useWorkspacePages } from "@/core/shell/workspacePages";
 import { boardEmpty, somethingUnder, startPlace } from "./place";
 import { setWhenNothing, somethingLast } from "./boardShows";
 import { useStudio } from "@/features/studio/board/store";
-import { HelperUpdate } from "./HelperUpdate";
 import { AllPages, openBuilderPage } from "./AllPages";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
@@ -180,7 +179,7 @@ export function HomeLayer() {
         <X size={15} />
       </button> : null}
       {/* 🏠 HUB: My projects first, every project one tier (round hub-1); then the kinds to start from. */}
-      {iface ? <InterfacePage /> : mod ? <ModPage /> : <><HelperUpdate /><ProjectsTier /><AllPages /><LayoutC3 things={things} /></>}
+      {iface ? <InterfacePage /> : mod ? <ModPage /> : <><ProjectsTier /><AllPages /><LayoutC3 things={things} /></>}
     </div>
   );
 }
