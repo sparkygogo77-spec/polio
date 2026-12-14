@@ -5,6 +5,7 @@
  *   node tests/lightmobs.mjs
  */
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import * as THREE from "three";
 import { lightPath } from "../src/features/creatures/lightPath.ts";
 import { OneBody, drawAsOne, shownAs, lookOf } from "../src/features/creatures/oneBody.ts";
@@ -96,5 +97,20 @@ check("a creature that leaves takes its body with it", !scene.children.some((o) 
     for (let k = 0; k < a.length; k++) if (shown(a[k])) for (let e = 0; e < 16; e++) off = Math.max(off, Math.abs(a[k].matrixWorld.elements[e] - c[k].matrixWorld.elements[e]));
   }
   check("the parts' places are three.js's own, 300 changes on", off === 0, off);
+}
+/* a light body's painted colours: its own dots of the sheet, read and recoloured like the old file's corners */
+{
+  await import("./lib/ts-alias.mjs");
+  registerHooks({ load: (url, c, next) => (url.endsWith(".json") ? { format: "module", shortCircuit: true, source: `export default ${readFileSync(new URL(url), "utf8")}` } : next(url, c)) });
+  const px = new Uint8ClampedArray(8 * 4 * 4); for (let i = 0; i < 32; i++) px.set(i % 8 < 4 ? [0, 128, 0, 255] : [200, 0, 0, 255], i * 4); px[3] = 0;
+  globalThis.document = { createElement: () => { const c = { getContext: () => ({ canvas: c, drawImage() {}, getImageData: () => ({ data: px, width: 8, height: 4 }), putImageData() {} }) }; return c; } };
+  const { sheetPaint } = await import("../src/features/creatures/light.ts");
+  const map = new THREE.Texture({ width: 8, height: 4 }), mat = new THREE.MeshStandardMaterial({ map }); mat.userData.cleanCut = true;
+  const geo = new THREE.BufferGeometry(); geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, 0.5, 0, 0.5, 1, 0, 1]), 2));
+  const m = new THREE.Mesh(geo, mat), p = sheetPaint(m), v0 = map.version;
+  check("a part's dots on the sheet: its own 16, less the see-through one", p.count === 15, p?.count);
+  const c = new THREE.Color().setRGB(p.getX(3), p.getY(3), p.getZ(3)); p.setXYZ(p.spot({ x: 0.2, y: 0.6 }), 0, 0, 1); p.needsUpdate = true;
+  check("read as the old colours, and one dot painted blue", c.getHexString() === "008000" && px[(2 * 8 + 1) * 4 + 2] === 255 && px[(2 * 8 + 5) * 4] === 200 && map.version > v0, c.getHexString());
+  check("an old file's mesh is left to its corners", sheetPaint(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map }))) === null);
 }
 process.exit(done());

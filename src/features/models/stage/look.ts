@@ -9,7 +9,7 @@ import { hexOf, partPalette, rgbOf } from "../partPalette";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { SKY } from "../float/light";
 import { hit } from "@/features/creatures/status";
-import { loadBody } from "@/features/creatures/light";
+import { loadBody, sheetPaint } from "@/features/creatures/light";
 import { type Look, bodyOf, followOfName, SOLID, partName, fitBox } from "./common";
 import { freeScene } from "./kit";
 import type { ModelStage } from "../viewer";
@@ -329,8 +329,10 @@ export function meshNamed(this: ModelStage, name: string): THREE.Mesh | null {
 }
 
 export function paintOf(this: ModelStage, mesh: THREE.Mesh) {
-  const attr = mesh.geometry?.getAttribute("color") as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
-  if (!attr?.count || !this.ownMaterials(mesh).some((m) => (m as THREE.MeshStandardMaterial).vertexColors)) return null;
+  const own = mesh.geometry?.getAttribute("color") as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
+  /* 🪶 LIGHTMOBS: a light body's colours are dots on its sheet, not corners; they answer the same way. */
+  const attr = own?.count && this.ownMaterials(mesh).some((m) => (m as THREE.MeshStandardMaterial).vertexColors) ? own : sheetPaint(mesh);
+  if (!attr) return null;
   let p = this.paints.get(attr);
   if (!p) {
     const srgb = new Float32Array(attr.count * 3);

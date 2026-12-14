@@ -105,3 +105,47 @@ export async function loadBody(loader: GLTFLoader, url: string): Promise<GLTF> {
   }
   return loader.loadAsync(url);
 }
+
+/**
+ * 🚀 RENDERFIX's painted colours (a swatch for each colour of a part) on a light body: the part's own dots of the sheet,
+ * read and written like the corners' colours of the old file (linear), so the same swatches recolour it. Null when the
+ * mesh is not a light body's.
+ */
+export type SheetPaint = { count: number; getX(i: number): number; getY(i: number): number; getZ(i: number): number; setXYZ(i: number, r: number, g: number, b: number): void; needsUpdate: boolean; spot(uv: { x: number; y: number }): number };
+const sheets = new WeakMap<THREE.Texture, { x: CanvasRenderingContext2D; d: ImageData }>(), painted = new WeakMap<THREE.BufferGeometry, SheetPaint>();
+export function sheetPaint(mesh: THREE.Mesh): SheetPaint | null {
+  const mat = (Array.isArray(mesh.material) ? null : mesh.material) as THREE.MeshStandardMaterial | null, map = mat?.map, uv = mesh.geometry?.getAttribute("uv");
+  if (!map || !mat.userData.cleanCut || !uv || typeof document === "undefined") return null;
+  const had = painted.get(mesh.geometry);
+  if (had) return had;
+  let s = sheets.get(map);
+  if (!s) {
+    const img = map.image as CanvasImageSource & { width: number; height: number }, c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    if (!x) return null;
+    x.drawImage(img, 0, 0);
+    sheets.set(map, (s = { x, d: x.getImageData(0, 0, c.width, c.height) }));
+  }
+  const { x, d } = s, W = d.width, H = d.height, dots: number[] = [], at = new Map<number, number>();
+  /* four corners a sheet: its own rectangle on the picture */
+  for (let q = 0; q + 3 < uv.count; q += 4) {
+    const us = [0, 1, 2, 3].map((k) => uv.getX(q + k) * W), vs = [0, 1, 2, 3].map((k) => uv.getY(q + k) * H);
+    for (let v = Math.round(Math.min(...vs)); v < Math.round(Math.max(...vs)); v++) for (let u = Math.round(Math.min(...us)); u < Math.round(Math.max(...us)); u++) {
+      const i = v * W + u;
+      if (d.data[i * 4 + 3]! > 127 && !at.has(i)) { at.set(i, dots.length); dots.push(i); }
+    }
+  }
+  if (!dots.length) return null;
+  const c = new THREE.Color(), t = { r: 0, g: 0, b: 0 };
+  const get = (i: number, k: number) => c.setRGB(d.data[dots[i]! * 4]! / 255, d.data[dots[i]! * 4 + 1]! / 255, d.data[dots[i]! * 4 + 2]! / 255, THREE.SRGBColorSpace).toArray()[k]!;
+  const p: SheetPaint = {
+    count: dots.length, getX: (i) => get(i, 0), getY: (i) => get(i, 1), getZ: (i) => get(i, 2),
+    setXYZ: (i, r, g, b) => { c.setRGB(r, g, b).getRGB(t, THREE.SRGBColorSpace); const o = dots[i]! * 4; d.data[o] = Math.round(t.r * 255); d.data[o + 1] = Math.round(t.g * 255); d.data[o + 2] = Math.round(t.b * 255); },
+    get needsUpdate() { return false; },
+    set needsUpdate(_: boolean) { x.putImageData(d, 0, 0); map.image = x.canvas; map.needsUpdate = true; },
+    spot: (w) => at.get(Math.min(H - 1, Math.floor(w.y * H)) * W + Math.min(W - 1, Math.floor(w.x * W))) ?? 0,
+  };
+  painted.set(mesh.geometry, p);
+  return p;
+}

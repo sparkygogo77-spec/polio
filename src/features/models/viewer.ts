@@ -832,7 +832,7 @@ export class ModelStage {
   recolour(...a: Parameters<typeof look.recolour>) { return look.recolour.call(this, ...a); }
 
   /** 🚀 RENDERFIX: each painted part's colours (its vertex paint as first loaded, in sRGB) and which vertex is which. */
-  paints = new WeakMap<object, { attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute; srgb: Float32Array; pal: PartPalette; idx: Uint32Array[] }>();
+  paints = new WeakMap<object, { attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | import("@/features/creatures/light").SheetPaint; srgb: Float32Array; pal: PartPalette; idx: Uint32Array[] }>();
   meshNamed(...a: Parameters<typeof look.meshNamed>) { return look.meshNamed.call(this, ...a); }
   paintOf(...a: Parameters<typeof look.paintOf>) { return look.paintOf.call(this, ...a); }
   partColours(...a: Parameters<typeof look.partColours>) { return look.partColours.call(this, ...a); }

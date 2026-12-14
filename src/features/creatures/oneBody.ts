@@ -14,7 +14,7 @@ type Part = { mesh: THREE.Mesh; mat: THREE.Material; layers: THREE.Layers; own: 
 /** Simpler twin: its faces with, on each corner, the name index of the part it follows; `cell` is one square's width in blocks at size 1. */
 export type Far = { geometry: THREE.BufferGeometry; material: THREE.Material; names: string[]; cell: number; looks: Map<THREE.Material, string> };
 /** A material's colours now: recoloured, hurt (flashing) or glowing otherwise, the twin's own picture would be wrong. */
-export const lookOf = (m: THREE.Material) => { const s = m as THREE.MeshStandardMaterial; return `${s.color?.getHex()}|${s.emissive?.getHex()}|${s.emissiveIntensity}`; };
+export const lookOf = (m: THREE.Material) => { const s = m as THREE.MeshStandardMaterial; return `${s.color?.getHex()}|${s.emissive?.getHex()}|${s.emissiveIntensity}|${s.map?.version}`; };
 
 /** True only while the stage draws its frame: the parts step aside for the one body then, and for nobody else. */
 let drawing = false;
