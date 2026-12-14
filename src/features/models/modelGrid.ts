@@ -18,6 +18,49 @@ export function missingModels<T extends GridCreature>(all: readonly T[], memberP
   return all.filter((c) => !c.choices.some((x) => have.has(x.path)));
 }
 
+/**
+ * 🪟 SANDFACE (J, 13 Dec 22:09, 22:39: "a domino type size view … i can scroll and select … based on mobs or items or such";
+ * "seperating my items from my animals properly, and allowing me to drag the categories around"): the list's groups, in
+ * his order, and what he moved from one to another. Kept in this browser.
+ */
+export const KINDS = ["Mobs", "Guns", "Items"] as const;
+export type Kind = (typeof KINDS)[number];
+export type Sorting = { order: Kind[]; moved: Record<string, Kind> };
+export const SORT_KEY = "polio.models.sorting.v1";
+const isKind = (x: unknown): x is Kind => KINDS.includes(x as Kind);
+export function readSorting(raw: string | null | undefined): Sorting {
+  try {
+    const v = JSON.parse(raw ?? "null") as Partial<Sorting> | null;
+    const order = [...new Set((Array.isArray(v?.order) ? v!.order : []).filter(isKind))];
+    return { order: [...order, ...KINDS.filter((k) => !order.includes(k))], moved: Object.fromEntries(Object.entries(v?.moved ?? {}).filter(([, k]) => isKind(k))) as Record<string, Kind> };
+  } catch { return { order: [...KINDS], moved: {} }; }
+}
+/** Group `a` dropped on group `b`: it takes b's place. */
+export function moveKind(s: Sorting, a: Kind, b: Kind): Sorting {
+  if (a === b) return s;
+  const rest = s.order.filter((k) => k !== a), i = rest.indexOf(b) + (s.order.indexOf(a) < s.order.indexOf(b) ? 1 : 0);
+  return { ...s, order: [...rest.slice(0, i), a, ...rest.slice(i)] };
+}
+/** Every group in his order with its models; `kind` is what each is until he moves it. Empty groups stay, to drop into. */
+export function sorted<T extends { id: string }>(all: readonly T[], s: Sorting, kind: (x: T) => Kind): { kind: Kind; items: T[] }[] {
+  return s.order.map((k) => ({ kind: k, items: all.filter((x) => (s.moved[x.id] ?? kind(x)) === k) }));
+}
+
+const PLAIN: [RegExp, string][] = [[/(^| )(rn )?deagle/i, " Desert Eagle"], [/gundepth/i, "Pistol"], [/gun ?1911b?/i, "1911"], [/(^| )rn (?=\w)/i, " "]];
+/** A name he can read: "rn_deagle_2_C" → "Desert Eagle 2 · C"; a single last letter is the option. */
+export function plainName(name: string): string {
+  let s = name.replace(/\.(glb|gltf|blend)$/i, "").replace(/([_. -])baked$/i, "").replace(/[_-]+/g, " ").trim();
+  for (const [a, b] of PLAIN) s = s.replace(a, b);
+  s = s.trim().replace(/ ([A-Za-z])$/, (_, l: string) => ` · ${l.toUpperCase()}`);
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Baked twins leave the lists (the files stay): "x.baked" goes when "x" is there. */
+export function withoutTwins<T extends { path: string }>(choices: readonly T[]): T[] {
+  const stem = (p: string) => p.replace(/\.(glb|gltf|blend)$/i, "").toLowerCase(), have = new Set(choices.map((c) => stem(c.path)));
+  return choices.filter((c) => { const s = stem(c.path), own = s.replace(/[_. -]baked$/, ""); return own === s || !have.has(own); });
+}
+
 /** One glyph per model on the board: the nth member wears the nth, so two takes of one animal never look alike. */
 export const GLYPHS = ["◆", "●", "▲", "■", "★", "✚", "⬟", "⬢", "◐", "✦", "♦", "♠", "♣", "♥", "☀", "☾", "⚑", "✿", "❖", "⬤"] as const;
 /** Hues to go with the glyphs (a second member of the same glyph after 20 gets another hue). */

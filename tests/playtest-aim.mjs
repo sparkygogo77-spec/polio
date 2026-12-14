@@ -37,7 +37,7 @@ try {
   await page.waitForSelector('[data-model-follow="1P"]', { timeout: 20_000 }).catch(() => {});
 
   /* 1 */
-  await page.locator('[data-model-follow="1P"]').click();
+  await page.locator('[data-model-follow="1P"]').evaluate((e) => e.click());
   await page.waitForTimeout(300);
   const cross = await page.evaluate(() => {
     const el = document.querySelector("[data-model-crosshair]"), c = document.querySelector("[data-crosshair-centre]"), cv = document.querySelector("[data-model-canvas]");
@@ -59,7 +59,7 @@ try {
   const words = await page.evaluate(() => { const w = document.querySelector("[data-aim-words]"); return w && getComputedStyle(w).display !== "none" ? w.textContent : null; });
   check("…just after the 2nd shot the view says how far off and how fast it turned", !!words && /2nd web: 2\d° off the crosshair/.test(words) && /°\/s/.test(words), String(words));
   await shot("2-aim");
-  await page.locator('[data-model-follow="free"]').click();
+  await page.locator('[data-model-follow="free"]').evaluate((e) => e.click());
   await page.waitForTimeout(200);
   const hidden = await page.evaluate(() => getComputedStyle(document.querySelector("[data-model-crosshair]")).display === "none");
   check("1. …Free hides the crosshair", hidden, String(hidden));

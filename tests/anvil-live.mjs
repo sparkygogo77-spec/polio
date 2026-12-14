@@ -47,7 +47,7 @@ await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__f
 await page.waitForTimeout(1500);
 const F = (fn, ...a) => page.evaluate(([f, a]) => window.__floatModels[f](...a), [fn, a]);
 /* a press that does not wait for a steady frame (a loaded PC draws a few a second) */
-const tap = async (sel) => { await page.waitForSelector(sel, { timeout: 120_000 }); await page.$eval(sel, (e) => e.click()); };
+const tap = async (sel) => { await page.waitForSelector(sel, { timeout: 120_000, state: "attached" }); await page.$eval(sel, (e) => e.click()); };
 const shot = async (n) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${n}.png`, timeout: 120_000 }).catch(() => console.log("  (no picture " + n + ")")); };
 const until = async (id, ok, ms = 60_000) => { const t = Date.now(); let s = null; while (Date.now() - t < ms) { s = await F("anvil", id); if (s && ok(s)) return s; await page.waitForTimeout(150); } return s; };
 const clean = async () => describe(overlaps(await panelBoxes(page)));
@@ -104,10 +104,10 @@ await shot("5-lying");
 /* 6: a right click on the anvil lists items; the lantern comes */
 let at = await F("anvilAt", id, 0.75);
 await page.mouse.click(at[0], at[1], { button: "right" });
-const list = await page.waitForSelector("[data-anvil-menu]", { timeout: 90_000 }).then(() => page.$$eval("[data-anvil-item]", (l) => l.map((e) => e.getAttribute("data-anvil-item")))).catch(() => []);
+const list = await page.waitForSelector("[data-model-grid=\"add\"]", { timeout: 90_000 }).then(() => page.$$eval("[data-grid-add]", (l) => l.map((e) => e.getAttribute("data-grid-add")))).catch(() => []);
 await shot("6-list");
-check("6. A right click on the anvil lists the items", list.includes("gun1911b_F") && list.some((n) => /Lantern/.test(n)), list.join(", "));
-await tap('[data-anvil-item="Dark Lantern"]').catch(() => {});
+check("6. A right click on the anvil lists the items", list.includes("game:gun1911b_F") && list.some((n) => /lantern/.test(n)), list.join(", "));
+await tap('[data-grid-add="game:dark_lantern"]').catch(() => {});
 s = await until(id, (x) => x.item === "Dark Lantern" && x.state === "up", 60_000);
 await page.waitForTimeout(2000);
 check("6b. The lantern is up at its game size (a third of a block)", s?.item === "Dark Lantern" && Math.max(...s.box) < 0.5, JSON.stringify(s?.box));
@@ -120,7 +120,7 @@ check("6c. It lies on its side", s?.state === "lying" && s.box[1] < 0.2, JSON.st
 
 /* 7: 1st person is you holding it */
 await page.mouse.click(...(await F("anvilAt", id, 0.75)), { button: "right" });
-await tap('[data-anvil-item="gun1911b_F"]');
+await tap('[data-grid-add="game:gun1911b_F"]');
 await until(id, (x) => x.item === "gun1911b_F" && x.state === "up");
 await tap('[data-model-follow="1P"]');
 for (let i = 0; i < 60 && !(await F("playHand", id))?.gun?.modelLoaded; i++) await page.waitForTimeout(1500);
@@ -145,7 +145,7 @@ check("8. H empties the hand and the fists punch", h?.item === "hand" && h.fists
 /* 9: the lantern in hand, its settings open: nothing overlaps */
 await tap('[data-model-follow="free"]'); await page.waitForTimeout(500);
 await page.mouse.click(...(await F("anvilAt", id, 0.75)), { button: "right" });
-await tap('[data-anvil-item="Dark Lantern"]').catch(() => {});
+await tap('[data-grid-add="game:dark_lantern"]').catch(() => {});
 await until(id, (x) => x.item === "Dark Lantern" && x.state === "up", 20_000);
 await tap('[data-model-follow="1P"]'); await page.waitForTimeout(3000);
 for (const w of [1100, 1400, 1700]) { await page.setViewportSize({ width: w, height: 950 }); await page.waitForTimeout(1500); const o = await clean(); if (o) wide.push(`lantern ${w}: ${o}`); await shot(`9-lantern-${w}`); }

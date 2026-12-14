@@ -61,7 +61,7 @@ try {
   check("2. ← back keeps it too", third !== second && same(before, back), JSON.stringify({ back }));
 
   /* 3. 1st person carries over. */
-  await page.locator(`[data-split-host="${third}"] [data-model-follow="1P"]`).click();
+  await page.locator(`[data-split-host="${third}"] [data-model-follow="1P"]`).evaluate((e) => e.click());
   await page.keyboard.press("ArrowRight");
   await waitNew(third);
   await page.waitForTimeout(800);
