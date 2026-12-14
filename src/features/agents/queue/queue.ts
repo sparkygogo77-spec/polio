@@ -10,7 +10,7 @@
  *
  * Start (report `handovers/open/research/starter.json`): the desktop app's own link `claude://code/new?q=…&folder=…`
  * opens a NEW chat in Pleo's folder with the whole start line typed in; J presses Send. No coordinator turn, no
- * Helper. Where the link cannot open (the phone), `startPress` leaves a `continue` press the coordinator carries out.
+ * Helper. Where the link cannot open (the phone), Start copies "start <CODE>" and opens the coordinator's chat (`start/phone.ts`).
  * Stop: a `say` press to the chat ("finish the line you are on, hand over, stop"), relayed by the coordinator.
  */
 
@@ -31,6 +31,8 @@ export interface QueueChat {
   kind?: string;
   state?: string;
   after?: string;
+  /** 🚀 STARTPAGE: its short number, kept for good ("start 3 7 12"). */
+  cardNo?: number;
   runBy?: string;
   archived?: boolean;
   helper?: boolean;
@@ -106,7 +108,7 @@ export function startPrompt(x: QueueChat): string {
   return [
     ...(x.model ? [modelLine(x.model, x.effort)] : []),
     `You are lane ${code} (${x.emoji ?? "🧩"}) of Polio${x.title ? `: ${x.title}` : ""}. J started you from the C-Panel's queue (no coordinator turn).`,
-    `First call the skill \`${kitSkill(x.kit)}\`, then run \`node agents/start.mjs ${code} < /dev/null\` from \`${PLEO_FOLDER}\`, then \`node agents/start-lane.mjs --started ${code} $CLAUDE_CODE_HOST_SESSION_ID < /dev/null\` (puts your id on the row); your brief is \`${briefOf(x)}\`.`,
+    `From \`${PLEO_FOLDER}\`, first \`node agents/start-lane.mjs --started ${code} $CLAUDE_CODE_HOST_SESSION_ID < /dev/null\` (puts your id on the row); if it refuses, another chat already has this job: say so in one line and stop. Then call the skill \`${kitSkill(x.kit)}\` and run \`node agents/start.mjs ${code} < /dev/null\`; your brief is \`${briefOf(x)}\`.`,
     `Done = what the brief says, tests green; your last message is three lines for J (You get · Look at · Not done); handover \`handovers/open/${(x.lane || code).toLowerCase()}.md\`. End with \`node agents/finish.mjs ${code}\`.`,
   ].join("\n");
 }
