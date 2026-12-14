@@ -18,6 +18,7 @@ import { savedSize } from "@/features/creatures/sizes";
 import type { ModelStage } from "../viewer";
 import { baseName, gameScale, itemKind, layAxes, nextName, onAnvil, type ItemRef } from "../anvil/items";
 import { makeAnvil } from "../anvil/pixels";
+import { heldKind } from "../held/fit";
 import { PersonBody } from "@/features/creatures/companion/body";
 import { bumpAnvil } from "../anvil/store";
 import { faceTurn } from "@/features/play/ports";
@@ -292,8 +293,9 @@ export function anvilMain(this: ModelStage) {
 export function heldFor(ref: { name: string; url: string }): HeldItem {
   const id = baseName(ref.url) || ref.name, known = ITEMS.find((i) => i.id.toLowerCase() === id.toLowerCase());
   if (known) return known;
-  const kind = itemKind(ref.name, ref.url);
-  const made: HeldItem = { id, label: ref.name, kind: kind === "gun" ? "gun" : "lantern", url: ref.url, ...(kind === "gun" ? { take: id } : {}) };
+  /* 🎭 SKINFIT: a gauntlet is worn, a ring sits on the fist, anything else is held (they all hung like lanterns) */
+  const kind = heldKind(ref.name, ref.url) ?? itemKind(ref.name, ref.url) ?? "thing";
+  const made: HeldItem = { id, label: ref.name, kind, url: ref.url, ...(kind === "gun" ? { take: id } : {}) };
   ITEMS.push(made);
   return made;
 }

@@ -7,6 +7,7 @@
  * same place on screen whatever the world's field of view is.
  */
 import * as THREE from "three";
+import { SkinArm } from "@/features/skins/body";
 import { handScale } from "./fov";
 
 const D = THREE.MathUtils.degToRad;
@@ -53,9 +54,12 @@ export class GameArm {
   private mats: THREE.MeshLambertMaterial[];
   private cube: THREE.Mesh;
   private fistAt: THREE.Vector3;
+  /** 🎭 SKINFIT: the arm of the skin you wear, where the plain arm stood. */
+  private skin: SkinArm;
 
-  /** `overlay`: drawn over the world whatever is in front of the eye (a wall the arm would poke into). */
-  constructor(overlay = false) {
+  /** `overlay`: drawn over the world whatever is in front of the eye (a wall the arm would poke into). `left`: this one is
+   *  drawn mirrored, as your other arm. */
+  constructor(overlay = false, left = false) {
     const side = armTexture("side"), end = armTexture("hand"), top = armTexture("sleeve");
     this.mats = [side, side, end, top, side, side].map((t) => new THREE.MeshLambertMaterial({ map: t, depthTest: !overlay, depthWrite: !overlay, fog: false }));
     const rest = armRest();
@@ -67,7 +71,13 @@ export class GameArm {
     this.cube.position.set(-1 / 16, 4 / 16, 0);
     this.cube.frustumCulled = false;
     if (overlay) this.cube.renderOrder = 999;
+    /* the plain cube keeps the arm's place (its ends are measured on it); the skin is what shows. The game's arm hangs
+       along +y with its back to +z: ours, turned half round x. */
+    this.cube.visible = false;
     inner.add(this.cube);
+    this.skin = new SkinArm(left ? 1 : -1, overlay, (left ? 1 : -1) / 16);
+    this.skin.group.rotation.x = Math.PI;
+    const side1 = new THREE.Group(); side1.scale.x = left ? -1 : 1; side1.add(this.skin.group); inner.add(side1);
     this.group.add(inner);
     this.group.name = "first-person arm";
     this.fistAt = new THREE.Vector3(-1 / 16, 9 / 16, 0).applyMatrix4(rest);
@@ -97,6 +107,7 @@ export class GameArm {
   }
 
   dispose() {
+    this.skin.dispose();
     this.group.removeFromParent();
     this.cube.geometry.dispose();
     for (const m of this.mats) { m.map?.dispose(); m.dispose(); }

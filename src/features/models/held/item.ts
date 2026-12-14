@@ -1,0 +1,121 @@
+/** 🎭 SKINFIT: a held model, opened once and given out as copies (one for each view), with where the hands go on it. */
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { faceTurn } from "@/features/play/ports";
+import { Shot } from "@/features/sandrounds/shot";
+import { isEffect, partName } from "@/features/sandrounds/rules";
+
+import { gunFit, heldKind, type Box, type GunFit, type HeldKind, type V3 } from "./fit";
+
+export type HeldModel = { url: string; kind: HeldKind; scene: THREE.Object3D; clips: THREE.AnimationClip[]; all: THREE.Box3; gun: GunFit | null; /** the wrist of a glove, up its own length */ wrist: number };
+
+const V = new THREE.Vector3();
+const flat = (b: THREE.Box3): Box => ({ min: b.min.toArray() as V3, max: b.max.toArray() as V3 });
+/** The parts' boxes as the model rests, in its own space. A gun's grip and magazine are told from its part names. */
+export function measure(root: THREE.Object3D): { all: THREE.Box3; parts: Record<string, Box> } {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert(), all = new THREE.Box3(), boxes = new Map<string, THREE.Box3>();
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const b = new THREE.Box3().setFromObject(m, true).applyMatrix4(inv);
+    if (b.isEmpty()) return;
+    const p = partName(m.name), had = boxes.get(p);
+    if (b.getSize(V).length() > 1e-3) { if (had) had.union(b); else boxes.set(p, b.clone()); if (!isEffect(m.name) && !/^(hot|streak|cover)/i.test(m.name)) all.union(b); }
+  });
+  if (all.isEmpty()) all.setFromObject(root).applyMatrix4(inv);
+  return { all, parts: Object.fromEntries([...boxes].map(([k, b]) => [k, flat(b)])) };
+}
+
+const open = new Map<string, Promise<HeldModel>>();
+/** Opens a model (the last eight stay open, so stepping back and forth is instant). */
+export function loadHeld(url: string, name: string): Promise<HeldModel> {
+  let p = open.get(url);
+  if (p) { open.delete(url); open.set(url, p); return p; }
+  p = new GLTFLoader().loadAsync(url).then((g) => {
+    const kind = heldKind(name, url) ?? "thing", scene = g.scene as THREE.Object3D, rest = new Shot(scene, g.animations), { all, parts } = measure(scene);
+    const hand = scene.getObjectByName("h_hand");
+    rest.dispose();
+    return { url, kind, scene, clips: g.animations, all, gun: kind === "gun" ? gunFit(flat(all), parts) : null, wrist: hand ? hand.getWorldPosition(new THREE.Vector3()).y : all.min.y + (all.max.y - all.min.y) * 0.4 };
+  });
+  p.catch(() => open.delete(url));
+  open.set(url, p);
+  while (open.size > 8) { const [k, old] = open.entries().next().value!; open.delete(k); void old.then((m) => m.scene.traverse((o) => { const x = o as THREE.Mesh; x.geometry?.dispose(); for (const mt of [x.material].flat() as THREE.MeshStandardMaterial[]) if (mt) { for (const t of [mt.map, mt.metalnessMap, mt.roughnessMap, mt.emissiveMap, mt.normalMap]) t?.dispose(); mt.dispose(); } }), () => {}); }
+  return p;
+}
+
+/** Where points of a gun are while its own clip plays: the hands go with it. */
+export class Follow {
+  private mag: THREE.Object3D | null;
+  private body: THREE.Object3D | null;
+  private magRest = new THREE.Vector3();
+  private bodyRest = new THREE.Matrix4();
+  /** `root` at rest; `clip` says what plays now. */
+  constructor(private root: THREE.Object3D, private clip: () => string) {
+    const part = (n: string) => { let out: THREE.Object3D | null = null; root.traverse((o) => { if (!out && /^[gh]_/i.test(o.name) && partName(o.name) === n) out = o; }); return out as THREE.Object3D | null; };
+    this.mag = part("mag"); this.body = part("root");
+    root.updateMatrixWorld(true);
+    const inv = root.matrixWorld.clone().invert();
+    if (this.mag) this.magRest.copy(this.mag.getWorldPosition(V)).applyMatrix4(inv);
+    if (this.body) this.bodyRest.multiplyMatrices(inv, this.body.matrixWorld).invert();
+  }
+  /** A point of the resting model, where the gun's own clip has carried it (a kick, a look over). In the model's space. */
+  now(p: V3): THREE.Vector3 {
+    const v = new THREE.Vector3(...p);
+    if (!this.body) return v;
+    this.root.updateWorldMatrix(true, true);
+    return v.applyMatrix4(this.bodyRest).applyMatrix4(new THREE.Matrix4().copy(this.root.matrixWorld).invert().multiply(this.body.matrixWorld));
+  }
+  /** The magazine while it is out of the gun (the left hand goes with it), in the model's space; null while it is home. */
+  magOut(): THREE.Vector3 | null {
+    if (!this.mag || !/reload/i.test(this.clip())) return null;
+    this.root.updateWorldMatrix(true, true);
+    const at = this.root.worldToLocal(this.mag.getWorldPosition(new THREE.Vector3()));
+    return at.distanceTo(this.now(this.magRest.toArray() as V3)) > 0.006 ? at : null;
+  }
+}
+
+/** One copy of a held model, its clips its own. */
+export class HeldCopy {
+  readonly root: THREE.Object3D;
+  readonly shot: Shot;
+  readonly kind: HeldKind;
+  readonly follow: Follow;
+  constructor(readonly m: HeldModel) {
+    this.root = m.scene.clone(true); this.kind = m.kind;
+    this.root.position.set(0, 0, 0); this.root.quaternion.identity(); this.root.scale.setScalar(1);
+    this.root.traverse((o) => { o.frustumCulled = false; if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+    this.shot = new Shot(this.root, m.clips);
+    this.follow = new Follow(this.root, () => this.shot.now);
+    this.glow(false);
+  }
+  /** A lantern's light shell is a solid skin over its body: it shows only while the lantern gives light. */
+  glow(on: boolean) { if (this.kind !== "lantern") return; let body = false; const shells: THREE.Object3D[] = []; this.root.traverse((o) => { if (!(o as THREE.Mesh).isMesh) return; if (/^(glow|swirl)/i.test(o.name)) shells.push(o); else body = true; }); if (body) for (const o of shells) o.visible = on; }
+  dispose() { this.shot.dispose(); this.root.removeFromParent(); }
+}
+
+/** A glove's middle fits a 4 px arm with its sleeve on (the cards: made for 0.225 of a block). */
+const GLOVE = 1.16;
+/** Puts a glove over the end of an arm (`hand`: at the arm's end, the arm down -y, its front +z), or a ring on its fist. */
+export function wearOn(hand: THREE.Object3D, c: HeldCopy) {
+  const g = new THREE.Group(); g.name = "worn"; g.add(c.root);
+  if (c.kind === "glove") {
+    /* a left gauntlet: its fingers go on past the arm, its thumb to the front, its palm to the leg */
+    g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, -1, 0), new THREE.Vector3(-1, 0, 0)));
+    g.scale.setScalar(GLOVE); g.position.y = c.m.wrist * GLOVE;
+  } else {
+    /* a ring: one unit is one skin pixel; its stone stands off the front of the fist, its band half in the finger */
+    g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, -1, 0)));
+    g.scale.setScalar(1 / 16); g.position.set(-0.5 / 16, 1.1 / 16, (2.28 - 0.5) / 16);
+  }
+  hand.add(g);
+  return g;
+}
+export const wornArm = (k: HeldKind): "left" | "right" | null => (k === "glove" ? "left" : k === "ring" ? "right" : null);
+/** A lantern's size and turn: its handle at 0, its port to you (+z). */
+export function hang(c: HeldCopy, tall: number): THREE.Group {
+  const b = c.m.all, s = b.getSize(new THREE.Vector3()), mid = b.getCenter(new THREE.Vector3()), k = tall / Math.max(1e-6, s.y), g = new THREE.Group(), port = c.root.getObjectByName("port");
+  c.root.scale.setScalar(k); c.root.position.set(-mid.x * k, -b.max.y * k + 0.012, -mid.z * k);
+  g.rotation.y = faceTurn(c.m.url, port ? port.getWorldPosition(V).z : null); g.add(c.root);
+  const out = new THREE.Group(); out.add(g); return out;
+}

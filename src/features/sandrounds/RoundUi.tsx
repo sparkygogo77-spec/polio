@@ -13,7 +13,7 @@
  */
 import * as React from "react";
 import * as THREE from "three";
-import { Check, ChevronLeft, ChevronRight, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Columns3, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -29,7 +29,10 @@ import { KINDS, KIND, groupOf, groupsOf, type Kind } from "@/features/rounds/rat
 import { setRoundAbout } from "@/features/rounds/rates";
 import { RAIL_W, SHEET_W, RateRail } from "@/features/rounds/RateRail";
 import { TypeTabs } from "@/features/rounds/TypeTabs";
-import { closeRound, keepMarksOf, markKey, openCards, pressMix, shutCard, useSandRounds } from "./store";
+import { closeRound, keepMarksOf, markKey, openCards, pressMix, setThree, shutCard, useSandRounds } from "./store";
+import { setCharge } from "@/features/play/charge";
+import { HeldView } from "@/features/models/held/HeldView";
+import { heldKind, isHeldRound, partFile } from "@/features/models/held/fit";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", BG = "rgba(10,8,26,0.94)", NEW = "#46e6ff", MIXED = "#ffd166";
 const FONT = "600 11.5px Inter, system-ui, sans-serif";
@@ -41,9 +44,9 @@ const stop = { onPointerDown: (e: React.SyntheticEvent) => e.stopPropagation(), 
 function itemsOf(s: Slide): StandItem[] {
   const raw = s.kind === "round" ? s.r.options : [];
   return optionsOf(s).flatMap((o) => {
-    const t = modelTake(o, HELPER_ORIGIN), r = raw.find((x) => x.key === o.key) as { fresh?: string; feel?: unknown; why?: string } | undefined;
+    const t = modelTake(o, HELPER_ORIGIN), r = raw.find((x) => x.key === o.key) as { fresh?: string; feel?: unknown; why?: string; clip?: string } | undefined;
     const words = r?.fresh ?? o.diff?.map((d) => d.says).join(", ") ?? "";
-    return t ? [{ key: o.key, label: o.label, name: t.name, url: t.url, words, why: r?.why ?? o.desc, ...(r?.feel ? { feel: r.feel } : {}) }] : [];
+    return t ? [{ key: o.key, label: o.label, name: t.name, url: t.url, words, why: r?.why ?? o.desc, ...(r?.feel ? { feel: r.feel } : {}), ...(o.clip ? { clip: o.clip } : {}) }] : [];
   });
 }
 const plain = (label: string, k: string) => label.replace(new RegExp(`^${k}\\s*[·:-]\\s*`, "i"), "");
@@ -82,7 +85,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   stage: () => ModelStage | null; wrap: React.RefObject<HTMLDivElement | null>; mark: Mark3d; mainUrl: string; marking: boolean; marks: number; /** taken at the right by the pane, and at the left by the panel icons */ right: number; left: number;
 }) {
   const { slides } = useSlides();
-  const { open, key: at, view, want, mix: mixes, marks: kept, shut, type: typed } = useSandRounds();
+  const { open, key: at, view, want, mix: mixes, marks: kept, shut, type: typed, three } = useSandRounds();
   const [only, setOnly] = React.useState<Kind | null>(null);
   const [sheet, setSheet] = React.useState(false);
   useAnvil((s) => s.rev);
@@ -173,7 +176,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     if (!best?.n) return;
     const first = best.r.items.find((x) => x.key === want.key) ?? best.r.items.find((x) => sameUrl(x.url, want.urls[0]!)) ?? best.r.items[0]!;
     let n = 0;
-    const t = window.setInterval(() => { const st = stage(); if (n++ > 120) return window.clearInterval(t); if (!st?.world) return; window.clearInterval(t); useSandRounds.setState({ want: null }); goTo(best.r.s.id, want.urls.length > 1 ? best.r.items[0]!.key : first.key, want.urls.length > 1 ? "grid" : "one"); }, 250);
+    const t = window.setInterval(() => { const st = stage(); if (n++ > 120) return window.clearInterval(t); if (!st?.world) return; window.clearInterval(t); useSandRounds.setState({ want: null }); goTo(best.r.s.id, want.urls.length > 1 ? best.r.items[0]!.key : first.key, want.urls.length > 1 ? "grid" : "one"); if (want.play) live.current.play(false, first.key); }, 250);
     return () => window.clearInterval(t);
   }, [want, every, goTo, stage]);
 
@@ -192,8 +195,25 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   };
 
   /* ---- keys: ← → the option, ↑ ↓ the question ---- */
-  const live = React.useRef({ step: (_: number) => {}, ask: (_: number) => {} });
+  /* 🎭 SKINFIT (J, 12 Dec: "until i have them in proper first person view examples and third or playability"): one press and
+     it is in your hand, in the sandbox, in your skin; `outside`: seen from behind your shoulder, as F5 does. A thing still on
+     its way down to the anvil is waited for. */
+  const [, beat] = React.useReducer((n: number) => n + 1, 0);
+  const waits = React.useRef(0);
+  React.useEffect(() => () => window.clearInterval(waits.current), []);
+  const play = React.useCallback((outside: boolean, k?: string) => {
+    window.clearInterval(waits.current); let n = 0;
+    const go = () => {
+      const st = stage(), s = st?.rounds?.shown;
+      if (n++ > 480) { window.clearInterval(waits.current); setSaid("That one did not open, so there is nothing to hold."); return; }
+      if (!st || !s || s.item.key !== (k ?? at) || !st.holdItem()) return;
+      window.clearInterval(waits.current); setCharge({ view: outside ? "shoulder" : "fp" }); st.wakeFights(); beat();
+    };
+    waits.current = window.setInterval(go, 250); go();
+  }, [stage, at]);
+  const live = React.useRef({ step: (_: number) => {}, ask: (_: number) => {}, play: (_: boolean, _k?: string) => {} });
   live.current = {
+    play,
     step: (by) => { if (items.length) show(items[turn(Math.max(0, oi) + by, items.length)]!.key, view); },
     ask: (by) => { const r = rounds[turn(ri < 0 ? 0 : ri + by, rounds.length)]; if (r) goTo(r.s.id, r.items[0]!.key, open ? view : "grid", by); },
   };
@@ -218,7 +238,6 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
 
   /* ---- the person ---- */
   const him = stage()?.person ?? null;
-  const [, beat] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => { const t = window.setInterval(beat, 700); return () => window.clearInterval(t); }, []);
   const give = React.useCallback(async () => {
     const st = stage(), p = st?.person; if (!st || !p) return;
@@ -273,7 +292,9 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   /* ---- the cards ---- */
   /* ⭐ RATEPLUS: while he walks with it in his hand, the anvil's cards are away; the rating stays */
   const inHand = !!stage()?.flyer?.on;
-  const shown = view === "one" && !inHand ? stand?.shown ?? null : null;
+  /* 🎭 SKINFIT: a held thing is judged held: its three views stand where the anvil's cards do. Marks are drawn on the anvil's */
+  const heldRound = React.useMemo(() => isHeldRound(whole), [whole]), item1 = items[oi] ?? null, views = !!open && view === "one" && heldRound && three && !inHand && !marking && !!item1;
+  const shown = view === "one" && !inHand && !views ? stand?.shown ?? null : null;
   const fresh = shown?.item.words ? shortNew(shown.item.words) : (shown?.fresh ?? []).join(", ");
   type Card = { id: string; part: string; body: React.ReactNode };
   const cards: Card[] = [];
@@ -357,13 +378,19 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
         <div key={x.key} data-sandrounds-tag={x.key} ref={(e) => { if (e) tags.current.set(x.key, e); else tags.current.delete(x.key); }} style={{ position: "absolute", left: 0, top: 0, display: "none", padding: "1px 7px", borderRadius: 8, font: "700 12px Inter, system-ui, sans-serif", color: x.key === at ? "#04212a" : INK, background: x.key === at ? NEW : BG, border: `1px solid ${kept[markKey(open, x.key)] ? "#ff5b87" : EDGE}` }}>{x.key}</div>
       )) : null}
       {shown && cardsNow.length ? <>{col(L, "left")}{sheet ? null : col(R, "right")}</> : null}
+      {views && item1 && room > 200 && tall > 150 ? (
+        <HeldView url={item1.url} name={item1.name} clip={item1.clip} part={partFile(item1.url)} feel={want1 && Object.keys(mix).length ? want1 : null} label={item1.label} onPlay={() => play(false)}
+          style={{ position: "absolute", zIndex: 5, pointerEvents: "auto", left: free.left, right: edge + (sheet ? SHEET_W + 6 : 0), top: free.top, bottom: free.bottom, padding: 6, borderRadius: 12, background: BG, border: `1px solid ${EDGE}` }} />
+      ) : null}
       {railOn && item && now && free.h - free.top - free.bottom > 150 && room + RAIL_W > SHEET_W ? (
         <RateRail key={`${open}:${item.key}`} question={rateKey(now.s, optionsOf(now.s).find((x) => x.key === item.key) ?? {})} option={item.key} label={plain(item.label, item.key)} desc={item.why} fresh={item.words} meshes={cell ? Object.keys(cell.shape) : undefined} kind={slideKind(now.s)} about={aboutOf(now.s)} onOpen={setSheet}
           see={<div data-rate-see="" className="flex items-center" style={{ gap: 4 }}>
             <span style={{ color: DIM, fontSize: 11, marginRight: "auto" }}>See it first</span>
-            {cell?.shot?.fireClip() || /lantern/i.test(item.name) ? <button type="button" data-rate-see-view="1st" title="1st person: in your hand, you walk and play (Esc comes back)" style={key} onClick={() => { if (!stage()?.holdItem()) setSaid("It is still coming down: press again in a moment."); beat(); }}><Eye size={14} />1st</button> : null}
-            {him ? <button type="button" data-rate-see-view="3rd" title={`3rd person: in ${him.name}'s hands, from behind him`} style={key} onClick={() => { void give().then(() => { if (him.view !== "back") him.look1("back"); beat(); }); }}><UserRound size={14} />3rd</button> : null}
-            <button type="button" data-rate-see-view="anvil" title="Back on the anvil" style={key} onClick={() => { if (him?.view) him.look1(him.view); stage()?.land(); if (open) goTo(open, item.key, "one"); }}>Anvil</button>
+            {heldRound ? <button type="button" data-rate-see-view="three" aria-label="Three views" aria-pressed={views} title="By itself, in your hands and on you, side by side" style={{ ...key, ...(views ? { background: "rgba(70,230,255,.35)" } : null) }} onClick={() => { if (stage()?.flyer?.on) stage()?.land(); setThree(true); beat(); }}><Columns3 size={14} /></button> : null}
+            {heldKind(item.name, item.url) ? <button type="button" data-rate-see-view="1st" title="1st person: in your hand, you walk and play (Esc comes back)" style={key} onClick={() => play(false)}><Eye size={14} />1st</button> : null}
+            {heldKind(item.name, item.url) ? <button type="button" data-rate-see-view="3rd" title="3rd person: you, in your skin, with it in your hands (F5 swaps)" style={key} onClick={() => play(true)}><UserRound size={14} />3rd</button>
+              : him ? <button type="button" data-rate-see-view="3rd" title={`3rd person: in ${him.name}'s hands, from behind him`} style={key} onClick={() => { void give().then(() => { if (him.view !== "back") him.look1("back"); beat(); }); }}><UserRound size={14} />3rd</button> : null}
+            <button type="button" data-rate-see-view="anvil" title="Back on the anvil" style={key} onClick={() => { setThree(false); if (him?.view) him.look1(him.view); if (stage()?.flyer?.on) { stage()?.land(); if (open) goTo(open, item.key, "one"); } }}>Anvil</button>
           </div>}
           style={{ zIndex: 6, top: free.top, bottom: free.bottom, right: free.right }} />
       ) : null}
@@ -397,7 +424,8 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
             </span>
             <button type="button" data-sandrounds-grid="" aria-pressed={view === "grid"} title={view === "grid" ? "One at a time, on the anvil" : "All of them, in the grid"} style={{ ...key, background: view === "grid" ? "rgba(70,230,255,.3)" : key.background }} onClick={() => show(at, view === "grid" ? "one" : "grid")}><Grid3x3 size={14} />{loaded < count ? `${loaded}/${count}` : null}</button>
             <button type="button" data-sandrounds-pick={item.key} title={`Pick ${item.key}${Object.keys(mix).length ? ", with your mix" : ""}: the chat that made it gets it, with your marks`} style={{ ...key, color: "#06210f", background: "#4ff08f", border: 0 }} onClick={() => void pick()}><Check size={14} />{item.key}</button>
-            {shut.length ? <button type="button" data-sandrounds-cards-back="" title="The closed cards back" style={key} onClick={openCards}>+{shut.length}</button> : null}
+            {heldRound && view === "one" && !inHand ? <button type="button" data-sandrounds-three={three ? "1" : "0"} aria-pressed={three} title={three ? "On the anvil, with its cards" : "By itself, in your hands and on you, side by side"} style={{ ...key, background: three ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setThree(!three)}><Columns3 size={14} /></button> : null}
+            {shut.length && !views ? <button type="button" data-sandrounds-cards-back="" title="The closed cards back" style={key} onClick={openCards}>+{shut.length}</button> : null}
             <button type="button" data-sandrounds-close="" aria-label="Put the round away" title="Put the round away" style={key} onClick={shut1}><X size={14} /></button>
           </> : null}
           {him && !inHand && !stage()?.world?.water ? (
