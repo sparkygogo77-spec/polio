@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-12-12T20:30:00Z",
+  "added": [
+    { "words": "Every round of a thing you hold shows each option three ways at once: by itself, in your hands, and on you. It goes through its moves: idle, walk, aim, fire, reload, and its own", "where": "[data-held-view]", "open": [], "in": "Builder → Questions, and a round in the sandbox" },
+    { "words": "Wear a skin: Steve, a villager, a masked villain or one you painted. Your arm in first person and your body in third wear it", "where": "[data-held-skins]", "open": [], "in": "Builder → Questions" },
+    { "words": "One press plays with it in the sandbox, with it in your hand. F5 shows you from behind, both fists on it", "where": "[data-held-play]", "open": [], "in": "Builder → Questions" }
+  ],
+  "removed": []
+}
