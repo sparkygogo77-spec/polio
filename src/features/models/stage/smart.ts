@@ -22,7 +22,7 @@ import { useDay } from "../engine/day";
 import { GenWorld } from "../genWorld";
 import { PlaceWorld } from "../placeWorld";
 import { mainNeed } from "./life";
-import { freeGod, godOrders, stepGod } from "@/features/creatures/godwalk/walk";
+import { freeGod, godOrders, godState, stepGod } from "@/features/creatures/godwalk/walk";
 import { CHART_EVENT, handPick, savedChart, type Chart } from "@/features/sizechart/chart";
 import type { ModelStage } from "../viewer";
 
@@ -212,7 +212,7 @@ export function smartReport(this: ModelStage, id: string) { const s = all.get(th
 export function smartState(this: ModelStage) {
   const s = all.get(this);
   if (!s) return null;
-  return { on: s.on, show: s.show, rain: s.rain, cost: { ...s.field.cost }, thinking: [...s.field.mobs.values()].filter((m) => !m.b.driven).length, mobs: [...s.field.mobs.values()].map((m) => ({ id: m.id, kind: m.kind.id, young: m.young, act: m.order.act, target: m.order.target, say: m.order.say, at: [m.b.x, m.b.z], needs: { ...m.needs } })), hover: s.view?.over ?? null };
+  return { god: godState(this), on: s.on, show: s.show, rain: s.rain, cost: { ...s.field.cost }, thinking: [...s.field.mobs.values()].filter((m) => !m.b.driven).length, mobs: [...s.field.mobs.values()].map((m) => ({ id: m.id, kind: m.kind.id, young: m.young, act: m.order.act, target: m.order.target, say: m.order.say, at: [m.b.x, m.b.z], needs: { ...m.needs } })), hover: s.view?.over ?? null };
 }
 /** Tests and the pane: sets what one needs now (hunger, thirst, tired, fear). */
 export function smartNeeds(st: ModelStage, id: string, n: Partial<{ hunger: number; thirst: number; tired: number; fear: number }>) { const m = all.get(st)?.field.mobs.get(id); if (m) Object.assign(m.needs, n); return !!m; }

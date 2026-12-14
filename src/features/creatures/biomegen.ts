@@ -147,7 +147,7 @@ export function generatePlace(seedIn: string | number, x: number, z: number, siz
     }
     for (let y = g + 1; y <= SEA; y++) G.set(i, y, k, b === "snowy" && y === SEA && !/ocean/.test(b) ? "ice" : "water");
     /* big caves only (J 03:38: "a realistic cave scenario, bigger caves only"): wide chambers well under the ground */
-    for (let y = y0 + 1; y <= g - 7; y++) {
+    if (!opt.at) for (let y = y0 + 1; y <= g - 7; y++) {
       const n = noise3(seed + 401, wx / 22, y / 12, wz / 22);
       if (n > 0.66 || (n > 0.6 && noise3(seed + 409, wx / 9, y / 9, wz / 9) > 0.55)) G.set(i, y, k, y < y0 + 3 && y < -40 ? "lava" : "air");
     }

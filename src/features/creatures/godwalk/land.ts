@@ -14,7 +14,7 @@ export const SQUARES: readonly Square[] = [
   S("desert", "desert", 4, 2), S("steppe", "steppe", 4), S("beach", "beach", 2, 0.5), S("warm sea", "warm_ocean", -5),
   S("mountains", "mountains", 11, 5), S("taiga", "taiga", 5), S("snowy land", "snowy", 4), S("village", "plains", 3, 0),
 ];
-export const SIDE = 4, SQ = 48, SIZE = SIDE * SQ;
+export const SIDE = 4, /** his own body is some 80 blocks long: a square has to hold him */ SQ = 80, SIZE = SIDE * SQ;
 /** Column and row of the n-th square on the way (a snake: right, then back). */
 export const cellAt = (n: number): [number, number] => { const row = Math.floor(n / SIDE), c = n % SIDE; return [row % 2 ? SIDE - 1 - c : c, row]; };
 const ORDER: number[] = []; SQUARES.forEach((_, n) => { const [c, r] = cellAt(n); ORDER[r * SIDE + c] = n; });

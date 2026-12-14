@@ -26,7 +26,7 @@ type Show = { phase: "coming" | "cross" | "hunt" | "village" | "over"; n: number
 type God = {
   key: (e: KeyboardEvent) => void; move: (e: PointerEvent) => void; at: { x: number; y: number }; forget: (x: number, z: number) => void;
   view: GodView | null; debris: Debris; scorch: Scorch | null; flat: Flat[]; caught: Map<string, number>; freeUntil: Map<string, number>;
-  was: Map<string, [number, number]>; show: Show | null; t: number; every: number; haze: [number, number] | null; order: Map<string, Order>; cam: boolean;
+  was: Map<string, [number, number]>; show: Show | null; t: number; every: number; haze: [number, number] | null; order: Map<string, Order>; /** the walk moves the camera, until J takes it */ cam: boolean; dirty: Map<string, [number, number]>; tidy: number;
 };
 const all = new WeakMap<ModelStage, God>();
 const typing = (t: EventTarget | null) => { const e = t as HTMLElement | null; return !!e && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) || e.isContentEditable); };
@@ -36,7 +36,7 @@ function godOf(st: ModelStage, forget: God["forget"]): God {
   if (!g) {
     const at = { x: -1, y: -1 };
     g = {
-      at, forget, view: null, debris: new Debris(), scorch: null, flat: [], caught: new Map(), freeUntil: new Map(), was: new Map(), show: null, t: 0, every: 0, haze: null, order: new Map(), cam: false,
+      at, forget, view: null, debris: new Debris(), scorch: null, flat: [], caught: new Map(), freeUntil: new Map(), was: new Map(), show: null, t: 0, every: 0, haze: null, order: new Map(), cam: false, dirty: new Map(), tidy: 0,
       move: (e) => { at.x = e.clientX; at.y = e.clientY; },
       key: (e) => {
         if (e.code !== "KeyK" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
@@ -45,6 +45,7 @@ function godOf(st: ModelStage, forget: God["forget"]): God {
         e.preventDefault(); if (walking(st)) endWalk(st); else startWalk(st);
       },
     };
+    const mine = g; st.controls.addEventListener("start", () => { mine.cam = false; });
     window.addEventListener("keydown", g.key); window.addEventListener("pointermove", g.move);
     all.set(st, g);
   }
@@ -83,8 +84,8 @@ export function startWalk(st: ModelStage): boolean {
   useSandbox.getState().capture({ place: null });
   st.smartSwitch({ on: true });
   if (!st.loadPlace(walkPlace())) return false;
-  const here = bodies(st);
-  for (const k of ["godzilla", "trex"] as const) if (!here.some((b) => b.kind === k && !b.dead)) void bring(k);
+  const here = bodies(st), coming = useSandbox.getState().guests;
+  for (const k of ["godzilla", "trex"] as const) { const dead = here.find((b) => b.kind === k && b.dead); if (dead) { if (dead.guest) dead.guest.revive(); } else if (!here.some((b) => b.kind === k) && !coming.some((m) => kindFor(m.name, m.url).id === k)) void bring(k); }
   g.view?.clear(); g.debris.clear(); for (const f of g.flat) f.root.scale.copy(f.was); g.flat = []; g.caught.clear(); g.freeUntil.clear(); g.order.clear(); g.scorch = null; g.cam = false;
   g.show = { phase: "coming", n: 0, t: 0, far: 0, best: Infinity };
   return true;
@@ -112,7 +113,10 @@ export function godOrders(st: ModelStage, f: SmartField) {
   }
   if (s && s.phase !== "over" && s.phase !== "coming") {
     const loose = rex && (g.freeUntil.get(rex.id) ?? 0) > g.t, to = middle(s.n), hunting = !!rex && (s.phase === "hunt" || s.phase === "village") && !loose;
-    if (hunting) order(god.id, { act: "goto", pace: "run", goal: [rex.x, rex.z], face: null, target: rex.id, say: "hunts the T-rex" });
+    /* Over the village it is a fight, not a walk: he goes through the houses after it, from side to side. */
+    const tear = s.phase === "village" && !!rex && !spent(g), mid = middle(SQUARES.length - 1), side = Math.floor(s.t / 5) % 4;
+    if (tear) order(god.id, { act: "goto", pace: "run", goal: [mid[0] + [0, 9, 0, -9][side]!, mid[1] + [-9, 0, 9, 0][side]!], face: null, target: null, say: "tears through the houses after the T-rex" });
+    else if (hunting) order(god.id, { act: "goto", pace: "run", goal: [rex.x, rex.z], face: null, target: rex.id, say: "hunts the T-rex" });
     else order(god.id, { act: "goto", pace: "run", goal: to, face: null, say: s.phase === "village" ? "comes through the village" : `crosses the ${SQUARES[s.n]!.name}` });
     if (rex) {
       const v = middle(SQUARES.length - 1);
@@ -120,7 +124,7 @@ export function godOrders(st: ModelStage, f: SmartField) {
       else if (s.phase === "hunt" || loose) {
         const m = f.mobs.get(rex.id), far = Math.hypot(rex.x - god.x, rex.z - god.z), k = (far + 40) / Math.max(1, far), away: [number, number] = [god.x + (rex.x - god.x) * k, god.z + (rex.z - god.z) * k];
         order(rex.id, { act: "flee", pace: s.phase === "hunt" && s.t > 14 ? "walk" : "run", goal: g.caught.size || !m || !f.stands(m, away[0], away[1]) ? v : away, face: null, say: s.t > 14 ? "runs from Godzilla, out of breath" : "runs from Godzilla" });
-      } else if (s.phase === "village") { const a = g.t * 0.35, far = s.t > 10; order(rex.id, far ? { act: "rest", pace: "still", goal: null, face: [god.x, god.z], say: "is cornered among the houses" } : { act: "flee", pace: "run", goal: [v[0] + Math.sin(a) * 12, v[1] + Math.cos(a) * 12], face: null, say: "runs between the houses" }); }
+      } else if (s.phase === "village") { const a = g.t * 0.35; order(rex.id, spent(g) ? { act: "rest", pace: "still", goal: null, face: [god.x, god.z], say: "is cornered among the houses" } : { act: "flee", pace: "run", goal: [v[0] + Math.sin(a) * 30, v[1] + Math.cos(a) * 30], face: null, say: "runs between the houses" }); }
     }
     return;
   }
@@ -129,6 +133,8 @@ export function godOrders(st: ModelStage, f: SmartField) {
   if (m && prey && prey.kind !== "godzilla" && prey.r < god.r * 0.8) order(god.id, { act: "goto", pace: "run", goal: [prey.x, prey.z], face: null, target: prey.id, say: o!.say });
 }
 
+/** The fight over the village is spent: most of it is down, or it has gone on long enough. */
+const spent = (g: God) => g.show!.t > 24 || ((g.scorch?.done.broken ?? 0) > 420 && g.show!.t > 10);
 function crush(g: God, root: THREE.Object3D, id: string, way: Way, r: number, free: number | null) { if (!g.flat.some((f) => f.root === root)) g.flat.push({ root, was: root.scale.clone(), way, t: 0, y: root.position.y, free, id, burst: false, r }); }
 
 /** Each frame, once everyone has moved. `forget`: the brain's copy of the land is read again there. */
@@ -139,7 +145,7 @@ export function stepGod(st: ModelStage, dt: number, forget: God["forget"]) {
   if (!god && !g.flat.length && !g.debris.n) return;
   const view = (g.view ??= new GodView(st.scene));
   if (gen instanceof PlaceWorld) {
-    if (g.scorch?.gw !== gen) { g.scorch = new Scorch(gen); g.scorch.onAsh = (x, _y, z) => view.ashAt(x, gen.groundAt(x, z), z); g.scorch.onChange = (x, z) => g.forget(x, z); view.clear(); g.debris.clear(); }
+    if (g.scorch?.gw !== gen) { g.scorch = new Scorch(gen); g.scorch.onAsh = (x, _y, z) => view.ashAt(x, gen.groundAt(x, z), z); g.scorch.onChange = (x, z) => { g.dirty.set(`${Math.floor(x / 16)},${Math.floor(z / 16)}`, [x, z]); }; view.clear(); g.debris.clear(); }
   } else g.scorch = null;
   const ground = (x: number, z: number) => st.groundAt(x, z);
   if (god) {
@@ -167,6 +173,7 @@ export function stepGod(st: ModelStage, dt: number, forget: God["forget"]) {
     for (const x of b) {
       if (!x.guest || x.dead || x.kind === "godzilla" || x.r < foot * 0.5 || x.r >= god.r * 0.8 || (g.freeUntil.get(x.id) ?? 0) > g.t || g.flat.some((f) => f.id === x.id)) continue;
       const order = g.order.get(god.id);
+      if (g.show?.phase === "village" && !spent(g)) continue;
       if (order?.target !== x.id || Math.hypot(x.x - god.x, x.z - god.z) > god.r + x.r + 1.5) continue;
       const times = (g.caught.get(x.id) ?? 0) + 1; g.caught.set(x.id, times);
       crush(g, x.root, x.id, "pinned", x.r, times === 1 ? WAYS.pinned.takes * 0.55 : null);
@@ -190,8 +197,21 @@ export function stepGod(st: ModelStage, dt: number, forget: God["forget"]) {
     if (!f.burst && p.h < 0.4) { f.burst = true; for (let i = 0; i < WAYS[f.way].bits; i++) { const a = Math.random() * Math.PI * 2, v = 3 + Math.random() * 4 + f.r; g.debris.add(at.x, at.y + 0.2, at.z, Math.cos(a) * v, 3 + Math.random() * 5, Math.sin(a) * v, i % 3 ? 0x7a2a22 : 0xd8ceb4, Math.min(0.9, 0.12 + f.r * 0.12)); } if (owner && f.way === "pinned") flatten(owner); if (g.show?.phase === "village" && f.way === "pinned") { g.show.phase = "over"; g.order.clear(); } }
     if (p.done && !owner && f.t > 45) g.flat = g.flat.filter((x) => x !== f);
   }
+  /* the brain's copy of the land: one piece at a time, once its burning has settled */
+  if (g.dirty.size && (g.tidy -= dt) <= 0) { g.tidy = 0.4; const [k, v] = g.dirty.entries().next().value!; g.dirty.delete(k); g.forget(v[0], v[1]); }
+  if (god && g.cam && walking(st)) film(st, god, dt);
   g.scorch?.step(dt); g.debris.step(dt, ground); view.step(dt, g.debris);
   st.dirty = true;
+}
+/** The walk's camera: beside him and a little behind, low enough to look across the land; it swings round slowly as he turns. Any drag hands it to J. */
+function film(st: ModelStage, b: Big, dt: number) {
+  const r = b.r, a = b.heading + 2.1, far = r * 1.9 + 12, k = 1 - Math.exp(-dt * 0.9), t = st.controls.target, c = st.camera.position;
+  const x = b.x + Math.sin(a) * far, z = b.z + Math.cos(a) * far, y = Math.max(b.y + r * 0.75 + 6, (st.groundAt(x, z) ?? b.y) + 14);
+  /* round him, not through him */
+  const now = Math.atan2(c.x - b.x, c.z - b.z); let turn = a - now; turn -= Math.round(turn / (Math.PI * 2)) * Math.PI * 2;
+  const at = now + turn * k, d = Math.hypot(c.x - b.x, c.z - b.z) * (1 - k) + far * k;
+  c.set(b.x + Math.sin(at) * d, c.y + (y - c.y) * k, b.z + Math.cos(at) * d);
+  t.x += (b.x + Math.sin(b.heading) * r * 0.25 - t.x) * k; t.z += (b.z + Math.cos(b.heading) * r * 0.25 - t.z) * k; t.y += (b.y + r * 0.3 - t.y) * k;
 }
 function flatten(x: Guest) { x.status.hp = 0; x.status.dead = true; x.state = "dead"; x.target = null; x.task = null; x.foe = null; x.fighter = null; x.why = "crushed under Godzilla's foot"; }
 
@@ -204,7 +224,7 @@ function steer(st: ModelStage, g: God, b: (Big & { kind: string })[], god: Big |
     const [x, z] = middle(0); put(st, god, x, z); if (rex) { const [a, c] = middle(8); put(st, rex, a, c); }
     s.phase = "cross"; s.n = 1; s.t = 0; s.best = Infinity; g.was.clear();
     useSandbox.getState().select(god.id);
-    const r = god.r; st.controls.target.set(x, god.y + r * 0.4, z); st.camera.position.set(x - r * 0.9 - 8, god.y + r * 1.3 + 12, z + r * 1.9 + 14); st.controls.maxDistance = Math.max(st.controls.maxDistance, r * 12);
+    g.cam = true; st.controls.maxDistance = Math.max(st.controls.maxDistance, god.r * 12); film(st, { ...god, x, z }, 99);
     return;
   }
   if (!god) return;
