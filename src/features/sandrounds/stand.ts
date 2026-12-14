@@ -320,7 +320,8 @@ export class RoundStand {
   }
   /** Pixels round the view that panels take (the page says). */
   keep = { left: 60, right: 280, top: 90, bottom: 110 };
-  fit(k: RoundStand["keep"]) { const was = this.keep; this.keep = k; if (this.id && this.view === "grid" && (Object.keys(k) as (keyof typeof k)[]).some((x) => Math.abs(k[x] - was[x]) > 12)) { this.lookGrid(); this.st.wakeFights(); } }
+  /* 🔀 MERGEALL7: never while he walks in it: Play changes the bars, and standing back to see them all threw him out of Play */
+  fit(k: RoundStand["keep"]) { const was = this.keep; this.keep = k; if (this.id && !this.st.flyer?.on && this.view === "grid" && (Object.keys(k) as (keyof typeof k)[]).some((x) => Math.abs(k[x] - was[x]) > 12)) { this.lookGrid(); this.st.wakeFights(); } }
 
   /** The option under the pointer in the grid. */
   hit(ray: THREE.Ray): string | null {
