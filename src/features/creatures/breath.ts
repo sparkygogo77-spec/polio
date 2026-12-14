@@ -45,7 +45,8 @@ export class Breath {
   private puff(head: THREE.Vector3, world: THREE.Object3D | null, size: number) {
     if (!world) return;
     if (!this.pts || this.pts.parent !== world) {
-      this.pts?.removeFromParent();
+      /* ♊ NEONSAND (🌋 GODWALK): the old world's bubbles are given back, not left on the card */
+      if (this.pts) { this.pts.removeFromParent(); this.pts.geometry.dispose(); (this.pts.material as THREE.Material).dispose(); }
       const g = new THREE.BufferGeometry();
       this.pos.fill(0); this.vel.fill(0);
       for (let i = 0; i < POOL; i++) this.pos[i * 3 + 1] = -1e4;
