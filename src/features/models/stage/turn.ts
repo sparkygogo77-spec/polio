@@ -26,6 +26,7 @@ export function stepTurn(this: ModelStage, now: number, dt: number) {
   if (this.world && !held) smart.stepSmart.call(this, real);
   if (this.life && !held) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
   if (this.guests.length && !held) this.stepGuests(real);
+  if (this.world && this.gen && !held) smart.stepGodwalk.call(this, real);
   /* 🧟 ZOMBIESAND: the Zombies mode (rounds, zombies, the 1911), when it is on. */
   if (this.zombieMode?.on && !held) { this.zombieMode.step(real); this.isDirty = true; }
   if (this.world && (this.ringIds.size || this.waves.length || this.shakeAmp > 0.001)) this.drawFightRings(held ? 0 : real);
