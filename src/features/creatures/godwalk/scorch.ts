@@ -19,7 +19,7 @@ const HOUSE = /planks|door|glass|sandstone|_slab|_stairs|_wall|fence|bell|compos
 /** Seconds to catch, to blacken, to crimple away. */
 const CATCH = 0.5, CHAR = 1.3, SHRINK = 1.9;
 /** Blocks burning at once, and how many house blocks come loose in one go. */
-const MOST_BURNING = 2600, AT_ONCE = 70;
+const MOST_BURNING = 2200, AT_ONCE = 70;
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), V = new THREE.Vector3(), C = new THREE.Color();
 
 export class Scorch {
@@ -94,13 +94,19 @@ export class Scorch {
     }
   }
 
+  /** Each drawn piece moves every third frame (20 times a second), in turns: sending the pieces to the card is what burning costs. */
+  private frame = 0;
+  private due(r: Ref) { return (r.mesh.id + this.frame) % 3 === 0; }
+
   step(dt: number) {
+    this.frame++;
     let keep = 0;
     for (const b of this.burning) {
       b.t += dt;
       if (b.t < 0) { this.burning[keep++] = b; continue; }
       if (b.t >= CATCH + CHAR + SHRINK) { this.drop(b.c, b.refs); this.done.burnt++; this.onChange(b.x, b.z); if (b.a < 0.3) this.onAsh(b.x, b.y, b.z); continue; }
       this.burning[keep++] = b;
+      if (!b.refs.some((r) => this.due(r))) continue;
       const catchK = Math.min(1, b.t / CATCH), char = Math.max(0, Math.min(1, (b.t - CATCH) / CHAR)), gone = Math.max(0, (b.t - CATCH - CHAR) / SHRINK);
       C.copy(b.from).lerp(EMBER, catchK * (0.75 + 0.25 * Math.sin(b.t * 22 + b.b * 9))).lerp(BLACK, char);
       /* it crimples as it blackens (twisted, uneven), then draws in on itself and sinks */
@@ -118,6 +124,7 @@ export class Scorch {
     for (const h of this.hot) {
       h.t += dt;
       const k = Math.min(1, h.t / (3 + h.heat * 5));
+      if (k < 1 && !this.due(h.ref)) { this.hot[keep++] = h; continue; }
       C.copy(LAVA).multiplyScalar(1 + 0.25 * Math.sin(h.t * 5 + h.ref.i)).lerp(h.to, Math.max(1 - h.heat, k ** 0.6));
       this.paint(h.ref, C);
       if (k < 1) this.hot[keep++] = h;
