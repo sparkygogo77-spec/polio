@@ -37,7 +37,7 @@ for (const l of levels) {
   } else console.log(id, `${f.quads.length} faces, sheet ${f.used}/${f.size}`);
   if (SHOTS) { const out = async (n, im) => (await im).png().toFile(path.join(SHOTS, `${id}${n}.png`)); await out("", shot("walk", 0.25, HERO)); await out("_face", shot("idle", 0, FACE)); await out("_back", shot("walk", 0.25, BACK)); await out("_front", shot("idle", 0, FRONT)); }
   if (l === 12 && has("--live")) {
-    fs.writeFileSync(path.join(PUB, "monarch-live.glb"), await glb(monarch(12, WORN), [], f.cloth, "monarch", { bare: true })); await sharp(Buffer.from(f.cloth.px), { raw: { width: f.cloth.w, height: f.cloth.h, channels: 4 } }).png({ compressionLevel: 9 }).toFile(path.join(PUB, "monarch-cape.png"));
+    fs.writeFileSync(path.join(PUB, "monarch-live.glb"), await glb(monarch(12, WORN), [], f.cloth, "monarch", { bare: true })); await sharp(Buffer.from(f.cloth.px), { raw: { width: f.cloth.w, height: f.cloth.h, channels: 4 } }).png({ compressionLevel: 9 }).toFile(path.join(PUB, "monarch-cape.png")); { const c = monarch(12, { ...WORN, red: true }).cloth; await sharp(Buffer.from(c.px), { raw: { width: c.w, height: c.h, channels: 4 } }).png({ compressionLevel: 9 }).toFile(path.join(PUB, "monarch-cape-red.png")); }
     const skin = await sharp(Buffer.from(wearable(f)), { raw: { width: 64, height: 64, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer(); fs.writeFileSync(path.join(PUB, "monarch.png"), skin); if (FILES) fs.writeFileSync(path.join(FILES, "skin_monarch.png"), skin);
   }
   if (l === 12 && SHOTS && has("--moves")) for (const c of clips) {
