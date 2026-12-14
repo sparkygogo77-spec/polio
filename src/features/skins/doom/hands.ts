@@ -38,8 +38,7 @@ export class DoomHands {
   private shots: { at: THREE.Vector3; dir: THREE.Vector3; size: number; gone: number; ball: Ball }[] = [];
   private bursts: { at: THREE.Vector3; size: number; t: number; ball: Ball; seed: number }[] = [];
 
-  /** This world is drawn straight to the screen, with no last pass to turn light into screen colours: they are turned here. */
-  constructor(energy = "#1fd65a", core = "#f2ffd0") { this.look = { a: new THREE.Color(energy).convertLinearToSRGB(), b: new THREE.Color(core).convertLinearToSRGB() }; }
+  constructor(energy = "#1fd65a", core = "#f2ffd0") { this.look = { a: new THREE.Color(energy), b: new THREE.Color(core) }; }
   take(p: Power) { this.power = p; this.firing = false; this.charge = 0; this.reach = 0; }
   get held() { return this.power === "sphere" || this.power === "nova"; }
   use(down: boolean) {
@@ -61,14 +60,19 @@ export class DoomHands {
 
   /** The first thing a ray of light this wide meets. */
   private meet(c: PowerCtx, from: THREE.Vector3, dir: THREE.Vector3, far: number, wide: number) {
-    const block = c.blocks.target(c.world, from, dir, far), ray = new THREE.Ray(from, dir), box = new THREE.Box3(), at = new THREE.Vector3();
-    let dist = block?.dist ?? far, being: Being | null = null;
+    const ray = new THREE.Ray(from, dir), box = new THREE.Box3(), at = new THREE.Vector3();
+    let dist = far, being: Being | null = null;
     for (const b of c.creatures()) {
       box.setFromObject(b.root).expandByScalar(wide); if (box.isEmpty()) continue;
       const h = ray.intersectBox(box, at); if (!h) continue;
       const d = box.containsPoint(from) ? 0 : h.distanceTo(from); if (d < dist) { dist = d; being = b; }
     }
-    return { dist, being, block: being ? null : block };
+    /* grass and flowers never stop it: it burns through them */
+    let block = c.blocks.target(c.world, from, dir, dist);
+    for (let i = 0; i < 24 && block?.kind === "plant"; i++) { c.blocks.breakAt(c.world, block.at, "plant"); block = c.blocks.target(c.world, from, dir, dist); }
+    if (block?.kind === "plant") block = null;
+    if (block) { dist = block.dist; being = null; }
+    return { dist, being, block };
   }
   private hurt(b: Being, dir: THREE.Vector3, wait: number) {
     if (this.time - (this.hurtAt.get(b.id) ?? -9) < wait) return;

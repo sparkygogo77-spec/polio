@@ -34,7 +34,7 @@ export class Runes {
     for (const [i, n] of [12, 8].entries()) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ ...add, depthTest: !over, uniforms: { uMap: { value: circle(n, 11 + i * 31) }, uA: { value: look.a }, uB: { value: look.b }, uPower: { value: 0 } },
         vertexShader: "varying vec2 vU; void main(){ vU=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
-        fragmentShader: "varying vec2 vU; uniform sampler2D uMap; uniform vec3 uA,uB; uniform float uPower; void main(){ float l=texture2D(uMap,vU).a; float r=length(vU-.5)*2.; float haze=smoothstep(.55,.9,r)*(1.-smoothstep(.94,1.,r))*.16; gl_FragColor=vec4((mix(uA,uB,l*.55)*l+uA*haze)*uPower,1.); }" }));
+        fragmentShader: "varying vec2 vU; uniform sampler2D uMap; uniform vec3 uA,uB; uniform float uPower; void main(){ float l=texture2D(uMap,vU).a; float r=length(vU-.5)*2.; float haze=smoothstep(.55,.9,r)*(1.-smoothstep(.94,1.,r))*.16; gl_FragColor=vec4((mix(uA,uB,l*.55)*l+uA*haze)*uPower,1.);\n#include <colorspace_fragment>\n}" }));
       m.frustumCulled = false; m.renderOrder = over ? 1002 : 8; this.rings.push(m); this.group.add(m);
     }
     this.group.visible = false;
@@ -67,7 +67,7 @@ export class Bolts {
     g.setAttribute("position", new THREE.BufferAttribute(this.at, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute("edge", new THREE.BufferAttribute(this.edge, 1)); g.setAttribute("lit", new THREE.BufferAttribute(this.lit, 1).setUsage(THREE.DynamicDrawUsage)); g.setIndex(idx);
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ ...add, uniforms: { uA: { value: look.a }, uB: { value: look.b } },
       vertexShader: "attribute float edge,lit; varying float vE,vL; void main(){ vE=edge; vL=lit; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }",
-      fragmentShader: "varying float vE,vL; uniform vec3 uA,uB; void main(){ float d=abs(vE); float core=1.-smoothstep(.1,.24,d); float glow=exp(-d*4.5)*(1.-smoothstep(.7,1.,d)); gl_FragColor=vec4((uB*core+uA*glow*.9)*vL,1.); }" }));
+      fragmentShader: "varying float vE,vL; uniform vec3 uA,uB; void main(){ float d=abs(vE); float core=1.-smoothstep(.1,.24,d); float glow=exp(-d*4.5)*(1.-smoothstep(.7,1.,d)); gl_FragColor=vec4((uB*core+uA*glow*.9)*vL,1.);\n#include <colorspace_fragment>\n}" }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 9; this.mesh.visible = false;
   }
   strike(from: THREE.Vector3, to: THREE.Vector3, wide: number, life = 0.16) { if (this.live.length >= this.n) this.live.shift(); this.live.push({ from: from.clone(), to: to.clone(), wide, life, full: life, seed: Math.random() * 999 }); }

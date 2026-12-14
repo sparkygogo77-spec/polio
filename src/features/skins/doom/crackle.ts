@@ -50,6 +50,7 @@ export class Beam {
           float strand=fall(.16,.0,abs(y-sin(u*1.3-go*1.7+uTwist)*.2*open))*.6+fall(.12,.0,abs(y-sin(u*1.05-go*1.5+2.6+uTwist)*.24*open))*.45; heat=clamp(heat*.9+strand*.3,0.,1.);
           float fat=smoothstep(.22,.85,q)*(1.-smoothstep(1.3,1.9,q)); vec2 p=vec2(u*1.15-go*.75,y*2.5/max(taper,.4)+7.); float d=crackle(p,fat,t*2.2);
           float halo=exp(-max(q-.85,0.)*2.3)*(1.-smoothstep(.55,1.,r)); float cap=1.-smoothstep(0.,.9,over/uWide); vec4 c=ink(body*cap,heat*cap,d,halo*cap,fwidth(p.y)*.9+.012); gl_FragColor=c*uHead;
+          #include <colorspace_fragment>
           #ifdef WORLD
           float z=min(-.06,(viewMatrix*vec4(uFrom+ax*clamp(s,0.,L),1.)).z+uWide*.5); gl_FragDepth=clamp(.5+.5*(vZ.x*z+vZ.y)/-z,0.,1.);
           #endif
@@ -79,7 +80,9 @@ export class Ball {
           // the dots live on a ball: bend the flat page round it, and let them stream out (or in, while it gathers)
           float bend=mix(asin(clamp(r/1.02,0.,1.))*1.5,r*2.1,smoothstep(0.,.3,uRing)); vec2 p=dir*bend*(1.9-.5*uRing)*(1.+flow*-.05*sin(t*2.6)); float swirl=t*.35*(1.-uRing); p=mat2(cos(swirl),-sin(swirl),sin(swirl),cos(swirl))*p;
           float heat=1.-smoothstep(0.,.62,off+(fbm(p*1.2+vec2(t*.7,-t*.5))-.5)*.6); float fat=smoothstep(.2,.9,mix(q,off,smoothstep(0.,.3,uRing)))*(1.-smoothstep(1.25,1.8,q)); float d=crackle(p*1.35+uSeed,fat,t*2.4);
-          float halo=exp(-max(q-.85,0.)*2.6)*(1.-smoothstep(.6,1.,r))*smoothstep(hole*.2,hole+.001,r+.0005+(1.-uRing)); gl_FragColor=ink(body,heat,d,halo,fwidth(p.x)*1.2+.012)*smoothstep(uFloor.x,uFloor.x+uFloor.y,vY); }` }));
+          float halo=exp(-max(q-.85,0.)*2.6)*(1.-smoothstep(.6,1.,r))*smoothstep(hole*.2,hole+.001,r+.0005+(1.-uRing)); gl_FragColor=ink(body,heat,d,halo,fwidth(p.x)*1.2+.012)*smoothstep(uFloor.x,uFloor.x+uFloor.y,vY);
+          #include <colorspace_fragment>
+        }` }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 6; this.mesh.visible = false; if (flat) this.mesh.rotation.x = -Math.PI / 2;
   }
   floor(y: number, fade: number) { (this.mesh.material.uniforms.uFloor!.value as THREE.Vector2).set(y, fade); return this; }
@@ -94,7 +97,9 @@ export class Sparks {
     this.n = n; this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.life = new Float32Array(n); this.full = new Float32Array(n).fill(1); this.size = new Float32Array(n);
     const u = base(look); u.uPower.value = 1;
     this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ ...blend, uniforms: u, vertexShader: `varying vec2 vU; varying float vS; void main(){ vU=position.xy; vS=length(instanceMatrix[0].xyz); vec4 c=modelViewMatrix*vec4(instanceMatrix[3].xyz,1.); c.xy+=position.xy*vS; gl_Position=projectionMatrix*c; }`,
-      fragmentShader: FIELD + /* glsl */ `varying vec2 vU; varying float vS; void main(){ float r=length(vU); if(r>1.||vS<.002)discard; float aa=fwidth(r)*1.2; float black=fall(.46+aa,.46-aa,r); float ring=smoothstep(.4,.5,r)*exp(-max(r-.5,0.)*9.)*(1.-smoothstep(.75,1.,r)); vec3 c=mix(uA,uB,exp(-max(r-.48,0.)*16.))*ring*1.25*(1.-black); gl_FragColor=vec4(c,max(black,ring*.25)); }` }), n);
+      fragmentShader: FIELD + /* glsl */ `varying vec2 vU; varying float vS; void main(){ float r=length(vU); if(r>1.||vS<.002)discard; float aa=fwidth(r)*1.2; float black=fall(.46+aa,.46-aa,r); float ring=smoothstep(.4,.5,r)*exp(-max(r-.5,0.)*9.)*(1.-smoothstep(.75,1.,r)); vec3 c=mix(uA,uB,exp(-max(r-.48,0.)*16.))*ring*1.25*(1.-black); gl_FragColor=vec4(c,max(black,ring*.25));
+          #include <colorspace_fragment>
+        }` }), n);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 7; this.m.makeScale(0, 0, 0); for (let i = 0; i < n; i++) this.mesh.setMatrixAt(i, this.m);
   }
   throw(at: THREE.Vector3, dir: THREE.Vector3, speed: number, spread: number, size: number, life = 0.7) { const i = this.next; this.next = (i + 1) % this.n; const r = () => (Math.random() + Math.random() - 1) * spread; this.p.set([at.x, at.y, at.z], i * 3); this.v.set([(dir.x + r()) * speed, (dir.y + r()) * speed, (dir.z + r()) * speed], i * 3); this.life[i] = this.full[i] = life * (0.6 + Math.random() * 0.7); this.size[i] = size * (0.4 + Math.random() ** 2 * 1.1); }
