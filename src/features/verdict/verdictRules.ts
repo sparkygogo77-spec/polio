@@ -23,10 +23,10 @@ export const isLevel = (v: unknown): v is Level => v === "pick" || v === "bad" |
  * J's verdict on one option, returned as a new map. A Pick takes the pick off every other option of the same question
  * (they go back to no verdict, J's other Bad attempt / Try again marks stay). `level` null clears the option.
  */
-export function giveVerdict(all: Verdicts, question: string, option: string, level: Level | null, words = "", at = new Date().toISOString(), score?: number): Verdicts {
+export function giveVerdict(all: Verdicts, question: string, option: string, level: Level | null, words = "", at = new Date().toISOString(), score?: number, /** 🎚 RATESEND: several may be picked, so no other pick is taken off. */ several = false): Verdicts {
   const mine: Record<string, Verdict> = { ...(all[question] ?? {}) };
   /* ⭐ RATE10: an option that loses the pick keeps its rating (as that rating), else it goes back to no verdict. */
-  if (level === "pick") for (const [k, v] of Object.entries(mine)) if (k !== option && v.level === "pick") { if (isScore(v.score)) mine[k] = { ...v, level: levelOfScore(v.score) }; else delete mine[k]; }
+  if (level === "pick" && !several) for (const [k, v] of Object.entries(mine)) if (k !== option && v.level === "pick") { if (isScore(v.score)) mine[k] = { ...v, level: levelOfScore(v.score) }; else delete mine[k]; }
   /* A Pick keeps the rating the option already had; a rating sets it. */
   const sc = isScore(score) ? score : level === "pick" ? all[question]?.[option]?.score : undefined;
   if (level) mine[option] = { level, words: words.trim(), at, ...(isScore(sc) ? { score: sc } : {}) }; else delete mine[option];

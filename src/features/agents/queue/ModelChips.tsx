@@ -11,6 +11,7 @@ import { InfoTip } from "./InfoTip";
 import { modelKind, type QueueChat } from "./queue";
 import { CHIP_MODELS, CHIPS_KEY, chipWords, dealRuns, packRuns, readChips, runLink, type Run } from "./chips";
 import { codeOf } from "./queue";
+import { onPhone, startOnPhone } from "./start/phone";
 
 const chipBox: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 3, height: 22, padding: "0 3px 0 5px", borderRadius: 7, fontSize: 11, fontWeight: 800, color: "#f6f1ff", background: "rgba(12,10,24,.85)", border: "1px solid rgba(255,216,107,.55)", whiteSpace: "nowrap", flexShrink: 0 };
 const go: React.CSSProperties = { height: 16, padding: "0 6px", borderRadius: 5, fontSize: 10.5, fontWeight: 800, color: "#06210f", background: "#5dff9c", border: "none", cursor: "pointer" };
@@ -26,7 +27,8 @@ export function ModelChips({ prepared }: { prepared: readonly QueueChat[] }) {
   const dealt = React.useMemo(() => dealRuns(packRuns(waiting), chips), [waiting, chips]);
   const start = (model: string, run: Run) => {
     setStarted((s) => new Set([...s, ...run.map(codeOf)]));
-    window.location.href = runLink(run, model);
+    if (onPhone()) void startOnPhone(run.map(codeOf), `on ${model}${run.length > 1 ? ", one chat for all of them" : ""}`);
+    else window.location.href = runLink(run, model);
   };
   const free = CHIP_MODELS.filter((m) => !chips.includes(m));
   return (

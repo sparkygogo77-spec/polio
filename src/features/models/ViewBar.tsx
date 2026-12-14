@@ -84,6 +84,9 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   const [rings, setRings] = React.useState(false);
   /* 🌍 ONEWORLD: Held in a sandbox walks the one player through this sandbox's own world (read from the stage). */
   const [hand, setHand] = React.useState(false);
+  /* 🌳 ANIMTREE: the map's "In your hand" place takes the item up, as the Held key does */
+  const heldKey = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => { const f = () => { if (heldKey.current?.getAttribute("aria-pressed") !== "true") heldKey.current?.click(); }; window.addEventListener("polio:hold", f); return () => window.removeEventListener("polio:hold", f); }, []);
   /* 🌫 SANDREAL3 (J, 11 Dec: "the first person lab is seperate from the other sandbox, import it into the other sandbox"):
      Held in a sandbox brings the lab with it: its panel at the right of this view, its rig riding on this world's Play. */
   const labStage = hand ? stage() : null;
@@ -216,7 +219,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
         }}>
         <Gamepad2 style={{ width: 12, height: 12 }} />Play
       </button>
-      <button type="button" data-model-follow="held" data-model-held={hand ? "sandbox" : playing && held ? "old" : undefined} aria-pressed={(playing && held) || hand} title="Held: in a sandbox, 1st person in this same world (the creatures go on living; Space twice flies); the old Held world with the item's clips is behind Old world" className="tactile inline-flex items-center gap-1"
+      <button ref={heldKey} type="button" data-model-follow="held" data-model-held={hand ? "sandbox" : playing && held ? "old" : undefined} aria-pressed={(playing && held) || hand} title="Held: in a sandbox, 1st person in this same world (the creatures go on living; Space twice flies); the old Held world with the item's clips is behind Old world" className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: (playing && held) || hand ? ON : "rgba(255,255,255,.08)" }} onClick={() => {
           const st = stage();
           /* 🌍 ONEWORLD (playin.md Not done: "Held still opens Play's own block world"): in a sandbox, Held walks the one
@@ -317,7 +320,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
         </>
       ) : null}
       {hand && labHost && labStage?.renderer.domElement.parentElement ? createPortal(
-        <div data-sandbox-lab="" className="absolute bottom-0 right-0 top-0" style={{ zIndex: 3 }} onKeyDown={(e) => e.stopPropagation()}>
+        <div data-sandbox-lab="" className="pointer-events-none absolute inset-0" style={{ zIndex: 5 }} onKeyDown={(e) => e.stopPropagation()}>
           <React.Suspense fallback={null}><LabPanel play={labHost} /></React.Suspense>
         </div>,
         labStage.renderer.domElement.parentElement,

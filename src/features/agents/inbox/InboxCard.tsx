@@ -24,11 +24,11 @@ import { HELPER_ORIGIN } from "../context";
 import { dismissQuestion, undoDismiss, useDismissed } from "./dismiss";
 import { sinceParts, type SinceLine } from "./inbox";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
-import { pickAnswer } from "@/features/verdict/verdictRules";
+import { SendRound } from "@/features/verdict/SendRound";
 import { clamp2 } from "@/features/verdict/OptionCard";
 import { useBoardLook } from "./BoardLookBar";
 import { sizesOf } from "./qboardLook";
-import { modelTake, picksAnswer, togglePick } from "../shownOption";
+import { modelTake } from "../shownOption";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8", BLUE = "#9fe3ff";
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -144,7 +144,6 @@ export function QuestionCard({ d, who, colour, now, onAnswered, base = "", onPic
   const [askedFor, setAskedFor] = React.useState(d.ask);
   /* 📄 PAPERVIEW2 (J picked 3 of 4 on modelbench-q1 and one arrived): a question takes several unless it says `multi: false`. */
   const multi = d.multi !== false;
-  const [picks, setPicks] = React.useState<string[]>([]);
   const press = async (answer: string) => {
     if (busy || !answer.trim()) return;
     setBusy(true); setSaid("");
@@ -242,10 +241,10 @@ export function QuestionCard({ d, who, colour, now, onAnswered, base = "", onPic
               <span title={o.label} style={{ fontSize: z.fs(12.5), lineHeight: Math.min(z.line, 1.35), color: "#fff", ...clamp2 }}><b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-inbox-pick="" data-label="Pick mark" className="ml-1.5 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done }}>pick</span> : null}</span>
               {o.desc && full ? <span data-inbox-gives="" data-label="What it gives" title={o.desc} style={{ fontSize: z.fs(11), lineHeight: z.line, color: SOFT, ...clamp2 }}>{o.desc}</span> : null}
             </span>
-            <VerdictButtons question={d.id} option={o.key} answer={!multi} disabled={busy} pickAttrs={{ "data-inbox-choose": o.key }} toggle={multi ? { on: picks.includes(o.key), flip: () => setPicks((p) => togglePick(p, o.key)) } : undefined} onSent={(l, w) => { if (l === "pick") onAnswered(d, pickAnswer(o.key, w)); }} />
+            <VerdictButtons question={d.id} option={o.key} words={!d.options.some((x) => !!(x.picture || x.glb))} disabled={busy} subject={`${d.question} ${o.label}`} />
           </div>
         ); })}
-        {multi && picks.length ? <button type="button" data-inbox-send-picks={picksAnswer(picks, d.options.map((o) => o.key))} disabled={busy} onClick={() => { setTweak(false); void press(picksAnswer(picks, d.options.map((o) => o.key))); }} className="self-start rounded-md font-black" style={{ padding: "4px 14px", fontSize: 12.5, color: "#04121c", background: "#3dffae" }}>Choose {picksAnswer(picks, d.options.map((o) => o.key)).toUpperCase()}</button> : null}
+        <SendRound id={d.id} title={d.question} several={multi} onPicks={async (p, n) => { const said = Object.values(p).flat().join(", "), a = n ? `${said}: ${n}` : said, r = await send(ANSWER_URL, { id: d.id, answer: a }); if (!r.ok) return /^Not/.test(r.says) ? r.says : `Not sent: ${r.says}`; onAnswered(d, a); return ""; }} />
       </div>
       {pick ? (
         <p

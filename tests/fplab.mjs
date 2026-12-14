@@ -104,7 +104,7 @@ if (process.env.BASE) {
     const r = (q) => { const e = document.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
     return { canvas: r("[data-playtest-canvas]"), dock: r("[data-playtest-dock]"), panel: r("[data-fplab-panel]") };
   });
-  assert.ok(geo.canvas && geo.panel && Math.abs(geo.canvas.l - geo.dock.l) < 2 && geo.canvas.r <= geo.panel.l + 1 && Math.abs(geo.panel.r - geo.dock.r) < 2, `FPLAB4: Play's canvas in the dock, the lab panel at its right inside Play (${JSON.stringify(geo)})`);
+  assert.ok(geo.canvas && geo.panel && Math.abs(geo.canvas.l - geo.dock.l) < 2 && Math.abs(geo.canvas.r - geo.dock.r) < 2 && geo.panel.t >= geo.dock.t && geo.panel.b < (geo.dock.t + geo.dock.b) / 2, `🌳 ANIMTREE: Play's canvas fills the dock, the lab a slim strip at its top (${JSON.stringify(geo)})`);
   const arms = await page.evaluate(() => window.__fplab.arms());
   assert.ok(arms.right && !arms.left, `FPLAB3: one arm in a one-handed take (${JSON.stringify(arms)})`);
   assert.ok(arms.rightHand[0] > 0.55 && arms.rightHand[1] > 0.55, `FPLAB3: the hand in the lower right (${JSON.stringify(arms.rightHand)})`);

@@ -89,7 +89,7 @@ export function drawStage(this: ModelStage) {
 }
 
 export function disposeStage(this: ModelStage) {
-  this.anvil?.forge.dispose(); this.rounds?.dispose(); this.person?.dispose(); smart.freeSmart(this);
+  this.anvil?.forge.dispose(); this.rounds?.dispose(); this.tree?.dispose(); this.person?.dispose(); smart.freeSmart(this);
   this.flyer?.end();
   this.playArm?.dispose();
   for (const d of this.labels.values()) d.remove();

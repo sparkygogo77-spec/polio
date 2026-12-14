@@ -97,6 +97,8 @@ export async function submitRound(round: string, pickKey: string, text: string):
 export async function noteRound(round: string, text: string): Promise<string> { const why = await press({ kind: "note", target: round, text }); if (!why) void readLanes(); return why; }
 
 if (typeof window !== "undefined") {
+  /* 🎚 RATESEND: a round he took back is not sent any more. */
+  window.addEventListener("polio:took-back", (e) => { const sent = { ...useRoundDesk.getState().sent }; delete sent[(e as CustomEvent<string>).detail]; useRoundDesk.setState({ sent }); keep(SENT_KEY, sent); });
   window.addEventListener("storage", (e) => {
     if (e.key === PICKS_KEY) useRoundDesk.setState({ picks: read(PICKS_KEY, {}) });
     if (e.key === MIX_KEY) useRoundDesk.setState({ mix: read(MIX_KEY, {}) });
