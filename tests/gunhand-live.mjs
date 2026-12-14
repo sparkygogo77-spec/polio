@@ -25,7 +25,7 @@ await ctx.route("http://127.0.0.1:47821/**", (r) => {
   if (m === "POST") { posts.push(u.pathname); return json({ ok: true, at: new Date().toISOString() }); }
   if (u.pathname === "/health") return json({ helper: true, paired: true });
   if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
-  const file = u.pathname.startsWith("/lanes/file/") ? path.join(HANDOVERS, decodeURIComponent(u.pathname.slice(12)).replace(/^handovers\//, "")) : u.pathname === "/projects/model" ? path.join(LANTERNS, u.searchParams.get("path") ?? "") : "";
+  const file = u.pathname.startsWith("/lanes/file/") ? path.join(HANDOVERS, decodeURIComponent(u.pathname.slice(12)).replace(/^handovers\//, "")) : u.pathname === "/projects/model" ? path.join(LANTERNS, (u.searchParams.get("path") ?? "").replace(/^guns\//, "")) : "";
   if (file && fs.existsSync(file) && fs.statSync(file).isFile()) return r.fulfill({ status: 200, headers: { ...headers, "content-type": /glb$/.test(file) ? "model/gltf-binary" : /png$/.test(file) ? "image/png" : "image/webp" }, body: fs.readFileSync(file) });
   return r.fulfill({ status: 404, headers, body: "" });
 });
@@ -56,7 +56,7 @@ try {
   /* the sandbox on that gun, then what the Play key does */
   const hold = async (id) => {
     const glb = all.iterations.find((x) => x.id === id).options[0].glb.split("/LanternLive/")[1].replace(/\.glb$/, ".baked.glb"), file = fs.existsSync(path.join(LANTERNS, glb)) ? glb : glb.replace(".baked", "");
-    await page.evaluate(([name, url]) => { window.__floatModels.sandbox([{ name, url }]); }, [path.basename(file), "http://127.0.0.1:47821/projects/model?path=" + encodeURIComponent(file)]);
+    await page.evaluate(([name, url]) => { window.__floatModels.sandbox([{ name, url }]); }, ["gun_" + path.basename(file), "http://127.0.0.1:47821/projects/model?path=" + encodeURIComponent("guns/" + file)]);
     await until(() => st((s, n) => !!(s.src ?? "").includes(n) && !!s.anvil?.now && s.holdItem(), encodeURIComponent(path.basename(file))), (x) => x, 400_000);
     return until(gun, (g) => g.modelLoaded, 120_000);
   };
@@ -84,7 +84,7 @@ try {
     await page.waitForFunction(() => !!document.querySelector("[data-sandselect]"), null, { timeout: 60_000 }).catch(() => {});
     if (process.env.DEBUG) console.log("  select:", JSON.stringify(await page.evaluate((q) => ({ on: !!document.querySelector("[data-sandselect]"), bar: [...document.querySelectorAll("[data-markup-bar] button, [data-model-board-markup] button, [data-select-mode]")].slice(0, 12).map((b) => b.textContent || b.title), at: q.slice(0, 4).map(([x, y]) => [Math.round(x), Math.round(y), document.elementFromPoint(x, y)?.outerHTML.slice(0, 90), window.__sandselect?.hover(x, y)?.map((r) => r.what).slice(0, 7)]) }), spot ?? [])));
     for (const [x, y] of spot ?? []) { await page.mouse.move(x, y); await page.waitForTimeout(300); tip = (await read())?.tris; if (tip) { const seen = [tip]; for (let i = 0; i < 5; i++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(250); seen.push((await read())?.tris); } words = seen; break; } }
-    check(T("Select lights a face of the gun first, then bigger with the wheel"), words.length && words[0] <= 12 && words.at(-1) > words[0] && words.every((v, i) => !i || v >= words[i - 1]), words.join(" > ") + " triangles " + JSON.stringify(await lit()).slice(0, 80)); await shot(`${n}-2-select`);
+    check(T("Select lights a face of the gun first, then bigger with the wheel"), words.length && words[0] < words[1] && words.at(-1) > 400 && words.every((v, i) => !i || v >= words[i - 1]), words.join(" > ") + " triangles " + JSON.stringify(await lit()).slice(0, 80)); await shot(`${n}-2-select`);
     await page.evaluate(() => {}); await page.keyboard.press("Escape"); await page.waitForTimeout(600); if (await st((s) => s.paused)) { await page.keyboard.press("Escape"); await page.waitForTimeout(600); }
     check(T("Mark up away: it goes on"), (await st((s) => s.paused)) === false);
     /* 6, 7: settings on the thing in the hand */

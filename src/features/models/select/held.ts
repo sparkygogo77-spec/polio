@@ -19,16 +19,16 @@ const PLAIN: Record<string, string> = { magrel: "magazine release", slidestop: "
 const word = (n: string) => { const s = n.replace(/_mesh\d*$/i, "").replace(/^[ag]_/i, "").toLowerCase(); return PLAIN[s] ?? s.replace(/[_-]+/g, " ").trim(); };
 
 /** A mesh's corners now, in its own pass's space (a skin's bones and all). Kept a moment: a held view does not move. */
-const cut = new WeakMap<THREE.BufferGeometry, Int32Array>();
+const cut = new WeakMap<THREE.BufferGeometry, { piece: Int32Array; rest: Tris }>();
 function trisOf(m: THREE.Mesh): Tris {
   const g = m.geometry, ix = g.index, n = ix ? ix.count : g.attributes.position!.count, at = new Float32Array(n * 3), v = new THREE.Vector3();
   for (let i = 0; i < n; i++) { m.getVertexPosition(ix ? ix.getX(i) : i, v).applyMatrix4(m.matrixWorld); at[i * 3] = v.x; at[i * 3 + 1] = v.y; at[i * 3 + 2] = v.z; }
   return { at, count: n / 3 };
 }
 /** Pieces from the file's own corners, so a pose does not change them. */
-function piecesIn(m: THREE.Mesh): Int32Array {
+function piecesIn(m: THREE.Mesh): { piece: Int32Array; rest: Tris } {
   let p = cut.get(m.geometry);
-  if (!p) { const g = m.geometry, ix = g.index, pos = g.attributes.position!, n = ix ? ix.count : pos.count, at = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const k = ix ? ix.getX(i) : i; at[i * 3] = pos.getX(k); at[i * 3 + 1] = pos.getY(k); at[i * 3 + 2] = pos.getZ(k); } cut.set(g, (p = piecesOf({ at, count: n / 3 }))); }
+  if (!p) { const g = m.geometry, ix = g.index, pos = g.attributes.position!, n = ix ? ix.count : pos.count, at = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const k = ix ? ix.getX(i) : i; at[i * 3] = pos.getX(k); at[i * 3 + 1] = pos.getY(k); at[i * 3 + 2] = pos.getZ(k); } const rest = { at, count: n / 3 }; cut.set(g, (p = { piece: piecesOf(rest), rest })); }
   return p;
 }
 const seen = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; };
@@ -72,8 +72,9 @@ export function heldRungs(st: ModelStage, x: number, y: number): { rungs: HeldRu
     for (const h of rc.intersectObject(m, false)) if (h.faceIndex != null && (!best || h.distance < best.h.distance)) best = { h, q };
   }
   if (!best) return null;
-  const { h, q } = best, mesh = h.object as THREE.Mesh, i = h.faceIndex!, piece = piecesIn(mesh), tris = trisOf(mesh), face = faceOf(tris, piece, i), box = pieceTris(piece, i);
-  const n = new THREE.Vector3(...facing(tris, i)).transformDirection(new THREE.Matrix4().copy(q.root.matrixWorld).invert());
+  const { h, q } = best, mesh = h.object as THREE.Mesh, i = h.faceIndex!, { piece, rest } = piecesIn(mesh), tris = trisOf(mesh), face = faceOf(rest, piece, i), box = pieceTris(piece, i);
+  /* named by how it lies on the gun at rest, whatever it does now */
+  const n = facing(rest, i);
   const whole = (ms: THREE.Mesh[]): Part[] => ms.map((m) => ({ mesh: m })), out: HeldRung[] = [], add = (w: string, kind: string, parts: Part[], group: string) => out.push(rung(st, pass, w, kind, parts, group));
   if (q.kind === "arm") {
     add(`a face of your ${q.name}`, "face", [{ mesh, tris: face }], "arm");
@@ -85,7 +86,7 @@ export function heldRungs(st: ModelStage, x: number, y: number): { rungs: HeldRu
     let slot: ReturnType<typeof slotOf> = null, at: THREE.Object3D | null = null;
     for (let o: THREE.Object3D | null = mesh; o && o !== q.root; o = o.parent) { const s = slotOf(o.name); if (s) { slot = s; at = o; } }
     const part = word(mesh.name) || "body", group = slot ? slot.slot : "gun", of = q.kind === "gun" ? "the gun in your hand" : `the ${q.name} in your hand`;
-    add(`the ${sideWord(n.toArray())} face of a piece of the ${part} of ${of}`, "face", [{ mesh, tris: face }], group);
+    add(`the ${sideWord(n)} face of a piece of the ${part} of ${of}`, "face", [{ mesh, tris: face }], group);
     if (box.length > face.length && box.length < tris.count) add(`a piece of the ${part} of ${of}`, "piece", [{ mesh, tris: box }], group);
     if (q.meshes.length > 1) add(`the ${part} of ${of}`, "part", [{ mesh }], group);
     if (slot && at) { const ms = meshesIn(at); if (ms.length > 1) add(`the ${slot.kind.toLowerCase()} on ${of}`, "attachment", whole(ms), group); }

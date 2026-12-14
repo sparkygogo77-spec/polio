@@ -104,6 +104,8 @@ function holeTexture() {
   }, true);
 }
 
+/** A round goes through these: they stopped it a hand's width from the barrel, where he stood in tall grass. */
+const THIN = /^gen_grass$|plant|flower|fern|reed|cane|bamboo|tall|water|vine|kelp/i;
 const seenAt = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; };
 
 /** The gun's sounds (the take's set), played through one AudioContext made on the first pull. */
@@ -214,6 +216,8 @@ export class GunPlay {
   private size = 0.3;
   private demo: { clip: string; left: number; from: number } | null = null;
   private demos = 0;
+  /** (tests) the last thing of the world a round met */
+  private struck = "";
   readonly wounds = new Wounds();
   onChange: (() => void) | null = null;
 
@@ -397,10 +401,10 @@ export class GunPlay {
     let best: { point: THREE.Vector3; normal: THREE.Vector3; dist: number; creature?: GunTarget; mesh?: THREE.Intersection } | null = null;
     const roots = [ctx.worldRoot, ...ctx.extraRoots].filter((r): r is THREE.Object3D => !!r && r.visible);
     for (const root of roots) {
-      const h = ray.intersectObject(root, true).find((x) => (x.object as THREE.Mesh).isMesh && x.object.visible);
+      const h = ray.intersectObject(root, true).find((x) => (x.object as THREE.Mesh).isMesh && x.object.visible && !THIN.test(x.object.name));
       if (h && (!best || h.distance < best.dist)) {
         const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : dir.clone().negate();
-        best = { point: h.point.clone(), normal: n, dist: h.distance };
+        best = { point: h.point.clone(), normal: n, dist: h.distance }; this.struck = h.object.name;
       }
     }
     const box = new THREE.Box3(), at = new THREE.Vector3();
@@ -652,7 +656,7 @@ export class GunPlay {
       set: this.worn.tune, lamp: this.lamp.on, locked: this.locked,
       kick: Math.round(this.recoil.pitch * 1000) / 1000, flash: this.flash.visible, light: this.worldLight.intensity,
       fit: this.fit, outside: !!this.outside,
-      fx: this.live.length, cases: this.live.filter((f) => f.kind === "case").length, wounds: this.wounds.info(), over: Math.round(this.looked.k * 100) / 100, demo: this.demo?.clip ?? null, holes: this.holes.length, impacts: this.impacts,
+      fx: this.live.length, cases: this.live.filter((f) => f.kind === "case").length, wounds: this.wounds.info(), over: Math.round(this.looked.k * 100) / 100, demo: this.demo?.clip ?? null, holes: this.holes.length, impacts: this.impacts, struck: this.struck,
       hits: this.hits.length, lastHit: this.hits[this.hits.length - 1] ?? null, sounds: this.audio.played.slice(-8),
       /* each creature's box middle (for tests that aim at one) */
       targets: (this.last?.creatures() ?? []).map((c) => { const b = new THREE.Box3().setFromObject(c.root), m = b.getCenter(new THREE.Vector3()); return { id: c.id, at: [m.x, m.y, m.z].map((v) => Math.round(v * 100) / 100) }; }),
