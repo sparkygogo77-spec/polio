@@ -3,7 +3,7 @@
  * ⭐ RATE10 (J, 11 Dec 2026: "give me a new way to rate instead of pick bad or try again, let me give it a 1/10 rating
  * each in a fun and interactive way each option"). Ten pips in a row: pointing at one lights every pip up to it in its
  * colour (red through amber to green, gold for 10) and the face beside them changes with the word for that score; a
- * press rates the option and sends it at once (the face pops; 8 and up throws sparks, 3 and down shudders). With the
+ * press rates the option (the round's Send sends it; the face pops; 8 and up throws sparks, 3 and down shudders). With the
  * row focused, the keys 1 to 9 and 0 (for 10) rate too, and the arrow keys move along it.
  */
 import * as React from "react";
@@ -46,10 +46,10 @@ export function RateTen({ score, onRate, disabled, size = "small", label }: { sc
   const face = shown ? SCORE_FACE[shown] : null;
   const anim = burst ? (burst.n <= 3 ? "rate10-shudder .45s ease" : "rate10-pop .5s ease") : undefined;
   return (
-    <span data-rate10="" data-rate-score={score ?? ""} role="group" aria-label={`Rate ${label} from 1 to 10`} className="inline-flex shrink-0 items-center" style={{ gap: 6 }}
+    <span data-rate10="" data-rate-score={score ?? ""} role="group" aria-label={`Rate ${label} from 1 to 10`} className="inline-flex min-w-0 max-w-full flex-wrap items-center" style={{ gap: "2px 6px" }}
       onKeyDown={onKey} onPointerLeave={() => setHover(null)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHover(null); }}>
       <style>{CSS}</style>
-      <span className="inline-flex items-center" style={{ gap }}>
+      <span className="inline-flex shrink-0 items-center" style={{ gap }}>
         {SCORES.map((n) => {
           const lit = shown != null && n <= shown;
           const c = scoreColour(shown ?? n);

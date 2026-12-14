@@ -69,6 +69,7 @@ import { Toolbar } from "./toolbar";
 import { SITE_ONLY_TABS, useSideWidth } from "./side";
 import { SettingsPage } from "../settingspage/SettingsPage";
 import { AgentsLeftPanel } from "@/features/agents/AgentsLeft";
+import { SentBar } from "@/features/verdict/SendRound";
 import { MergeNews } from "@/features/whatsnew/MergeNews";
 import { openDock, useAgents } from "@/features/agents/store";
 import { PagesHost } from "@/features/agents/pages/PagesHost";
@@ -401,6 +402,7 @@ export function StudioPage() {
       {boardReady ? <Bakers /> : null}
       {/* ✨ NEWS (J, 18 Nov): what changed since the last look, glowing and fading on the Builder; one press clears it. */}
       <MergeNews />
+      <SentBar />
 
       <Toolbar libraryOpen={libraryOpen} onToggleLibrary={() => (settingsInPanel ? askSettings() : setLibraryOpen((v) => !v))} />
 

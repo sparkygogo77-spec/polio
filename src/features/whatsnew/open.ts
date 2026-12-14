@@ -4,7 +4,7 @@
  * A What's new line names what to open (`open`), in order, before its part is outlined: each name is one of the
  * STEPS below (open the coordinator panel, its terminal, its Settings, a picture round, two columns side by side), or
  * a selector to press. A step already done is skipped, so nothing open is pressed shut. When the part is still not
- * drawn after the steps, the line's `demo` (`demos.tsx`) shows a made-up one, labelled as a demo.
+ * drawn after the steps, its place stays open and the line says nothing is there (🎚 RATESEND: a line's `demo` is ignored).
  *
  * Steps press real buttons, the way J would; only `columns` calls the board's own side-by-side hook (there is no one
  * button for "two pieces beside each other").
