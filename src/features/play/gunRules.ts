@@ -59,6 +59,8 @@ export class GunState {
   private lastShot = -1e9;
   private clock = 0;
   w: GunNumbers;
+  /** 🎭 SKINFIT: this gun's own clip lengths (seconds), where they are not the 1911's; a bolt is worked before the next shot. */
+  len: Partial<Record<string, number>> = {};
   constructor(w: GunNumbers = GUN_1911) { this.w = w; this.mag = w.magazine; this.reserve = w.reserve; }
 
   /** Rounds you can fire now (the chamber and the magazine). */
@@ -69,7 +71,7 @@ export class GunState {
   /** A trigger pull. Returns what happened. */
   pull(): "shot" | "last" | "dry" | "wait" {
     if (this.busy()) return "wait";
-    if (this.clock - this.lastShot < 60 / this.w.rpm_max) return "wait";
+    if (this.clock - this.lastShot < Math.max(60 / this.w.rpm_max, (this.len.g_fire ?? 0) > 0.8 ? this.len.g_fire! : 0)) return "wait";
     if (!this.chambered) { this.start("dry"); return "dry"; }
     this.lastShot = this.clock;
     this.shots++;
@@ -115,7 +117,7 @@ export class GunState {
     }
     const slideHome = CLIP_SOUNDS[clip]?.slide_home;
     if (slideHome !== undefined && slideHome >= t0 && slideHome < t1 && this.mag > 0) { this.mag--; this.chambered = true; this.slideLocked = false; }
-    if (t1 >= (CLIP_S[clip] ?? 0)) { this.act = null; this.t = 0; }
+    if (t1 >= (this.len[clip] ?? CLIP_S[clip] ?? 0)) { this.act = null; this.t = 0; }
     return out;
   }
 }

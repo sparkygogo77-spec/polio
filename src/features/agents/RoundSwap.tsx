@@ -61,6 +61,9 @@ function AskAge({ at, tone }: { at: number; tone: string }) {
   return <span data-swap-age={age} title={`Asked ${age === "now" ? "just now" : `${age} ago`} (${new Date(at).toLocaleString()})`}
     style={{ marginLeft: 8, padding: "0 6px", borderRadius: 5, fontSize: 11, fontWeight: 800, color: "#04121c", background: tone, verticalAlign: "1px", whiteSpace: "nowrap" }}>{age === "now" ? "just now" : `${age} ago`}</span>;
 }
+import { HeldView } from "@/features/models/held/HeldView";
+import { heldKind, partFile } from "@/features/models/held/fit";
+import { setThree, useSandRounds } from "@/features/sandrounds/store";
 import { askLines, modelTake, setShownOption, useWantOption } from "./shownOption";
 import { askRoundFor } from "@/features/sandrounds/store";
 import { setColumns } from "@/features/models/float/store";
@@ -522,6 +525,7 @@ export function SwapButton({ slide, base, onChoose, onAnswer, style }: { slide: 
 
 export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose, inStage = false }: { slide: Slide; base: string; start?: number; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer; onClose: () => void; /** 🧩 SETPICK 3: fills the box it is put in (the space right of the panel) instead of the whole screen. */ inStage?: boolean }) {
   const options = React.useMemo(() => optionsOf(slide), [slide]);
+  const three = useSandRounds((s) => s.three);
   const clips = useClipFiles(roundOfSlide(slide));
   const [at, setAt] = React.useState(() => {
     /* 📋 QHUB2: a letter pressed in the coordinator chat's question card opens this view on that option. */
@@ -554,6 +558,8 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   React.useEffect(() => { setRoundAbout(about); }, [about]);
   const nat = useNatural(options.map((o) => (pictureKind(o.picture) === "image" ? pictureUrl(base, o.picture) : "")).filter(Boolean));
   const n = options.length;
+  /* 🎭 SKINFIT: one press: the sandbox, with this one in your hand. */
+  const playIt = (x: Option) => { const r = openAllTakes([x]); if (!r) askRoundFor(slide.id, x.key, true); setSaid(r); };
   const go = React.useCallback((to: number) => {
     setAt((a) => { if (to === a || to < 0 || to >= n) return a; setPrev(a); return to; });
     setSaid("");
@@ -719,6 +725,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
              body (no orbit), a drag turns it, a double-click puts the shot back, Overhead is in the strip. One model
              at a time (the shown option), so the views never run out of drawing contexts. */
           const take = modelTake(x, HELPER_ORIGIN);
+          /* 🎭 SKINFIT (J, 12 Dec: "wont be rating some of the guns … until i have them in proper first person view examples and
+             third"): a thing that is held shows by itself, in your hands and on you. */
+          if (take && on && three && heldKind(take.name, take.url)) return <div key="held" data-swap-held-view={x.key} data-on="1" style={{ position: "absolute", left: 0, top: 0, width: size.w, height: size.h }}><HeldView url={take.url} name={take.name} clip={new Set(options.map((y) => y.clip ?? "")).size > 1 ? x.clip : undefined /* only a round of moves opens on its own move; a round of looks goes through them all */} part={partFile(take.url)} label={`${x.key.toUpperCase()} ${bareLabel(x)}`} onPlay={() => playIt(x)} style={{ width: "100%", height: "100%" }} /></div>;
           if (take) return on ? <div key={x.key} data-swap-model-view={x.key} data-on="1" style={{ ...placed, /* ⭐ RATEPLUS: a model has no picture's shape to keep: it gets the whole room, not a box cut out of it */ left: 0, top: 0, width: size.w, height: size.h, background: "rgba(0,0,0,.35)", borderRadius: 6 }}><LockedView id={`swap:${x.key}`} url={take.url} wants={[x.clip ?? ""]} w={Math.floor(size.w)} h={Math.floor(size.h)} view={camView} sky={false} label={`${x.key.toUpperCase()} ${x.label}`} /></div> : null;
           return <LiveOption key={x.key} part={liveOf(slide)} variant={x.variant} w={w} h={h} attrs={{ "data-swap-live": x.key, "data-on": on ? "1" : "0" }} style={placed}
             fallback={(() => { const pic = <Pic src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} plain={{ key: x.key, label: x.label, desc: x.desc }} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }} style={placed} />;
@@ -765,7 +774,8 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         ) : null}
         {said ? <span data-swap-said="" role="status" className="truncate" style={{ maxWidth: 320, color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</span> : null}
         {o && modelTake(o, HELPER_ORIGIN) ? <button type="button" data-swap-model={o.key} title="This option in the model view (pause and slider)" onClick={() => setSaid(openTake(o))} style={modelKey}>▶ Model view</button> : null}
-        {o && modelTake(o, HELPER_ORIGIN) ? <OverheadKey view={camView} onView={setCamView} style={{ flex: "none" }} /> : null}
+        {o && heldKind(o.model ?? "", modelTake(o, HELPER_ORIGIN)?.url ?? "") && modelTake(o, HELPER_ORIGIN) ? <button type="button" data-swap-three={three ? "1" : "0"} aria-pressed={three} title={three ? "The model by itself, large" : "By itself, in your hands and on you"} onClick={() => setThree(!three)} style={{ ...modelKey, background: three ? "#46e6ff" : "#ffd479" }}>✋ {three ? "Three views" : "In your hands"}</button> : null}
+        {o && modelTake(o, HELPER_ORIGIN) && !(three && heldKind(o.model ?? "", modelTake(o, HELPER_ORIGIN)!.url)) ? <OverheadKey view={camView} onView={setCamView} style={{ flex: "none" }} /> : null}
         {o && !isRated(slide) ? <span data-swap-verdict={o.key} className="shrink-0"><VerdictButtons words question={rateKey(slide, o)} option={o.key} disabled={busy} size="small" /></span> : null}
         <button type="button" data-swap-tweak={o?.key ?? ""} aria-pressed={tweaking} onClick={() => setTweaking((t) => !t)} style={btn}>Tweak</button>
         <label data-swap-first={first ? "on" : "off"} className="flex items-center gap-1" title="Every round you open comes straight to this view" style={{ flex: "none", whiteSpace: "nowrap", fontSize: 11, color: SOFT, cursor: "pointer" }}>
