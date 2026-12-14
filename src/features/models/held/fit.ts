@@ -1,0 +1,103 @@
+/**
+ * 🎭 SKINFIT (J, 12 Dec 2026: "i want to see items like these that are used in hands in 1st person and third person views …
+ * wont be rating some of the guns … until i have them in proper first person view"): what is held, where the hands go on it,
+ * how big it is in the hand, and its moves. Read off the model's own parts, so every gun of every round fits with no table.
+ *
+ * Plain numbers, no three.js and no page: tests/skinfit.mjs runs this file as it is.
+ */
+export type V3 = [number, number, number];
+export type Box = { min: V3; max: V3 };
+export type HeldKind = "gun" | "lantern" | "glove" | "ring" | "thing";
+
+/** A model's own path in J's library, or its address. */
+export const pathOf = (url: string) => { try { const u = new URL(url, "http://x"); return decodeURIComponent(u.searchParams.get("path") ?? u.pathname); } catch { return url; } };
+/** What a model is in the hand; null for a creature, a place, or anything never held. Its name first, then its folder. */
+export function heldKind(name: string, url = ""): HeldKind | null {
+  const bits = pathOf(url).split(/[\\/]/), file = (bits.pop() ?? "").replace(/\.(glb|gltf)$/i, ""), folder = bits.slice(1).join("/");
+  const own = `${name} ${file}`.toLowerCase(), all = `${own} ${folder}`.toLowerCase();
+  if (/glove|gauntlet/.test(own)) return "glove";
+  if (/forge|construct/.test(own)) return null;
+  if (/gun(?!dam)|pistol|revolver|rifle|1911|deagle|an94|awm|five-?seven|shotgun/.test(all)) return "gun";
+  if (/lantern|battery|(^|[\s_-])(lamp|torch)/.test(own)) return "lantern";
+  if (/(^|[\s_./-])rings?([\s_./-]|\d|$)/.test(all)) return "ring";
+  if (/(^|[\s_./-])(sword|axe|pickaxe|hammer|staff|wand|shield|spear|dagger|knife|bow|tool|item)s?([\s_./-]|\d|$)/.test(own)) return "thing";
+  return null;
+}
+/** A round is of held things when most of its models are. */
+export const isHeldRound = (items: readonly { name: string; url: string }[]) => items.length > 0 && items.filter((x) => heldKind(x.name, x.url)).length * 2 > items.length;
+
+/* ------------------------------------------------------------------------------------------------------------- the guns */
+
+export type GunFit = {
+  /** a rifle: both hands along it, its stock past your shoulder */ long: boolean;
+  /** how many times its file's size it is drawn in the hand (a short gun bigger, as the game draws held items) */ scale: number;
+  /** the middle of the right fist */ grip: V3; /** the left fist: under the barrel of a rifle, round the grip of a pistol */ off: V3;
+  /** where the eye looks along the top */ sight: V3; muzzle: V3; /** where a spent case leaves */ port: V3;
+};
+const mid = (b: Box): V3 => [0, 1, 2].map((i) => (b.min[i]! + b.max[i]!) / 2) as V3;
+/** A gun's points, from its parts' boxes (+x the muzzle, +y up): the magazine is inside a pistol's grip; a rifle's grip is behind its trigger. */
+export function gunFit(all: Box, parts: Readonly<Record<string, Box>>): GunFit {
+  const length = all.max[0] - all.min[0], tall = all.max[1] - all.min[1], mz = (all.min[2] + all.max[2]) / 2, long = length > 0.5;
+  const scale = Math.round(Math.max(1, Math.min(2.6, 0.56 / Math.max(0.05, length))) * 100) / 100;
+  const trig = parts.trigger ? mid(parts.trigger) : ([all.min[0] + length * 0.35, all.min[1] + tall * 0.6, mz] as V3), mag = parts.mag;
+  const pistol = !long && mag && mag.min[0] < trig[0];
+  const grip: V3 = pistol ? [(mag.min[0] + mag.max[0]) / 2 + 0.004, mag.min[1] + (mag.max[1] - mag.min[1]) * 0.55, mz] : [Math.max(all.min[0] + 0.02, trig[0] - 0.034), Math.max(all.min[1] + 0.02, trig[1] - 0.03), mz];
+  const barrelY = parts.flash ? mid(parts.flash)[1] : parts.barrel ? mid(parts.barrel)[1] : all.max[1] - tall * 0.2;
+  const ahead = Math.max(trig[0] + 0.24, (mag && mag.min[0] > trig[0] ? mag.max[0] : trig[0]) + 0.08);
+  const off: V3 = long ? [Math.min(all.max[0] - 0.2, ahead), barrelY - 0.035, mz] : [grip[0] + 0.012, grip[1] - 0.012, mz];
+  const rear = parts.slide ?? all;
+  return {
+    long, scale, grip, off, sight: [(long ? trig[0] : rear.min[0] + 0.01), all.max[1] - 0.0035, mz], muzzle: [Math.max(parts.barrel?.max[0] ?? all.max[0], parts.slide?.max[0] ?? -9), barrelY, mz],
+    port: parts.casing ? [mid(parts.casing)[0] + 0.02, parts.casing.max[1], parts.casing.max[2] + 0.006] : [trig[0] + 0.02, barrelY + 0.01, mz + 0.012],
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------------------- its moves */
+
+/** One thing to watch: what the body does, and the item's own clip with it. */
+export type Move = { id: string; label: string; clip?: string; /** the clip goes round */ loop?: boolean; walk?: boolean; aim?: boolean; /** seconds, for a move with no clip */ for?: number; /** one of the item's own, past the five every item has */ own?: boolean };
+const say = (clip: string) => { const s = clip.replace(/^[a-z]+_/i, "").replace(/[_-]+/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
+const LOOPS = /idle|rest|_open$|hold$|_palm$|_side$|_beam$|overcharge|_low$|_empty$/i;
+/**
+ * The moves of an item, the five J asked for first (idle, walk, aim, fire or use, reload), then every clip of its own.
+ * `reload_empty` is a move; a gun's `_empty` (the slide held back) is a pose, and is left out.
+ */
+export function movesOf(kind: HeldKind, clips: readonly string[]): Move[] {
+  const find = (re: RegExp) => clips.find((c) => re.test(c)), idle = find(/idle|rest|_open$/i);
+  const at = (clip: string | undefined) => (clip ? { clip, loop: LOOPS.test(clip) && !/reload/i.test(clip) } : {});
+  const out: Move[] = [{ id: "idle", label: "Idle", ...at(idle) }, { id: "walk", label: "Walk", walk: true, ...at(idle) }];
+  const word = { gun: "Aim", lantern: "Raise", glove: "Raise", ring: "Raise", thing: "Look" }[kind];
+  const raise = kind === "glove" ? find(/_palm$/i) : kind === "ring" ? find(/_beam$/i) : undefined;
+  out.push({ id: "aim", label: word, aim: true, ...at(raise ?? idle) });
+  const use = kind === "gun" ? find(/(^|_)fire$/i) : kind === "glove" ? find(/(^|_)fist$/i) : kind === "ring" ? find(/(^|_)fire$/i) : find(/(^|_)(use|swing|charge)$/i);
+  out.push({ id: "use", label: kind === "gun" || kind === "ring" ? "Fire" : kind === "glove" ? "Fist" : kind === "lantern" && use ? "Charge" : "Use", aim: kind !== "thing", ...at(use), ...(use ? {} : { for: kind === "lantern" ? 2.2 : 0.6 }) });
+  const load = kind === "gun" ? find(/(^|_)reload$/i) : kind === "ring" ? find(/(^|_)charge$/i) : undefined;
+  if (load) out.push({ id: "reload", label: kind === "ring" ? "Charge" : "Reload", ...at(load) });
+  const used = new Set(out.map((m) => m.clip).filter(Boolean));
+  for (const c of clips) {
+    if (used.has(c) || /idle$|rest$/i.test(c) || (/_empty$/i.test(c) && !/reload/i.test(c)) || /fire_last$/i.test(c)) continue;
+    out.push({ id: c, label: say(c), own: true, aim: kind === "glove" || kind === "ring" || (kind === "gun" && /burst|fire/i.test(c)) || (kind === "lantern" && /release|charge/i.test(c)), ...at(c) });
+  }
+  return out;
+}
+/** A round of moves names the clip it is about: that one opens. */
+export const moveFor = (moves: readonly Move[], clip?: string): Move | null => (clip ? moves.find((m) => m.clip === clip && m.id !== "walk" && m.id !== "aim") ?? null : null);
+/** The whole show, one after the other: the five, a gun fired from the hip and again aimed. */
+export function tour(moves: readonly Move[]): Move[] { return moves.filter((m) => !m.own).flatMap((m) => (m.id === "use" ? [{ ...m, aim: false }, m] : [m])); }
+/** How long a move is watched before the next one. */
+export const secondsOf = (m: Move, clip: number) => (m.id === "idle" ? 1.8 : m.id === "walk" ? 3.2 : m.id === "aim" ? 1.6 : m.loop ? Math.max(2, Math.min(4, clip)) : (clip || m.for || 1) + 0.35);
+
+/* ------------------------------------------------------------------------------------------------- the three views' room */
+
+export type Pane = { id: "alone" | "first" | "third"; x: number; y: number; w: number; h: number };
+/** Three views side by side when there is room, else yours on top and the other two under it. Nothing ever overlaps. */
+export function panes(w: number, h: number, gap = 6): Pane[] {
+  if (w >= 620 && w >= h * 1.15) {
+    const u = (w - gap * 2) / 3.5, a = Math.floor(u), f = Math.floor(u * 1.4);
+    return [{ id: "alone", x: 0, y: 0, w: a, h }, { id: "first", x: a + gap, y: 0, w: f, h }, { id: "third", x: a + f + gap * 2, y: 0, w: w - a - f - gap * 2, h }];
+  }
+  const top = Math.floor((h - gap) * 0.54), half = Math.floor((w - gap) / 2);
+  return [{ id: "first", x: 0, y: 0, w, h: top }, { id: "alone", x: 0, y: top + gap, w: half, h: h - top - gap }, { id: "third", x: half + gap, y: top + gap, w: w - half - gap, h: h - top - gap }];
+}
+/** An attachment's own file beside the gun that wears it (`attach/on_sight1` → `attach/attach_sight1`): shown by itself in the first view. */
+export const partFile = (url: string): string | undefined => (/attach(%2F|\/)on_(?!fitted)[^/%]+\.glb/i.test(url) ? url.replace(/attach(%2F|\/)on_/i, "attach$1attach_") : undefined);

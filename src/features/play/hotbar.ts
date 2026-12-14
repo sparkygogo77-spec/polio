@@ -9,7 +9,7 @@
  * No imports: tests/playhand.mjs runs this file as it is.
  */
 
-export type HeldItem = { id: string; label: string; kind: "lantern" | "block" | "gun" | "hand"; url?: string; colour?: string; top?: string; take?: string };
+export type HeldItem = { id: string; label: string; kind: "lantern" | "block" | "gun" | "hand" | "glove" | "ring" | "thing"; url?: string; colour?: string; top?: string; take?: string };
 
 /** 🔫 GUN1911B (J, 11 Dec 2026: "a nice silver or standard clean looking metal looking 1911 that has 1st person full
  *  effects while shooting"): the six 1911 takes of round gun1911b-1, each one you can hold and fire. */

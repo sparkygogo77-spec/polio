@@ -14,6 +14,9 @@ import { EYE } from "../world/player.ts";
 import { chargeHeld, type LanternAt } from "../playtest/controls.ts";
 import type { Flyer } from "../models/fly.ts";
 import type { PlayKit } from "./kit.ts";
+import { ITEMS } from "./hotbar.ts";
+import { HeldMan } from "../models/held/man";
+import { HeldCopy, loadHeld } from "../models/held/item";
 import { Charger, camInPlayerSpace, chargeSettings, onCharge, poseAt, shoulderCam, times } from "./charge.ts";
 
 export const TAKES = (clip as unknown as { takes: Take[] }).takes;
@@ -24,6 +27,8 @@ export const MODELS = [
   { id: "dark_lantern_glow", label: "Glow" },
 ];
 type Grip = { p: [number, number, number]; r: [number, number, number]; s: number };
+/** 🎭 SKINFIT: a lantern from a round has its own file; one this browser no longer knows is the Dark Lantern again. */
+const fileOf = (id: string) => ITEMS.find((i) => i.id === id)?.url ?? `/models/${MODELS.some((m) => m.id === id) ? id : "dark_lantern"}.glb`;
 const GRIPS = grips as unknown as Record<string, { fp: Grip; tp: Grip }>;
 /** RingTuning lantern_summon (0.6 s): the summoned lantern floats in / breaks up over this. */
 const SUMMON_S = (gameNumbers as unknown as { numbers: Record<string, { value: number }> }).numbers.lantern_summon!.value;
@@ -43,6 +48,14 @@ export class ChargeRig {
   /** 🎥 THIRDVIEW: over the shoulder with no lantern in hand: the body alone (its grips emptied), and the yaw last drawn. */
   private bare = false;
   private yaw = 0;
+  /** 🎭 SKINFIT: you, in the skin you wear, with what you hold in both hands. */
+  private man: HeldMan | null = null;
+  private manUrl = "";
+  private manStarts = -1;
+  private manClip = "";
+  private manAt = new THREE.Vector3(NaN, 0, 0);
+  private manLast = 0;
+  private manSpeed = 0;
   /** 🏊 SAMEFEEL3 (J, 6 Dec 2026: "changing it from the floating to the one in the hand? the floating one"): where the
    *  lantern is. It starts summoned, floating, as J plays the game; Shift + R dismisses it to the off hand (the game puts
    *  it in its slot; the Builder keeps it in hand so the two-button charge stays testable) and summons it again. */
@@ -115,11 +128,13 @@ export class ChargeRig {
       if (this.charger.active) this.charger.stop();
       this.holding = false;
       this.hide();
+      if (ctx) this.manAway(ctx.kit); else if (this.man) this.man.root.visible = false;
       return false;
     }
     const s = chargeSettings(), { kit, flyer } = ctx;
+    this.manAway(kit);
     this.syncModel(kit, held.id);
-    if (this.bare) { this.bare = false; const url = `/models/${this.model}.glb`; void this.rig.setItem(url).then(() => { this.dirty = true; this.wake(); }, () => {}); }
+    if (this.bare) { this.bare = false; const url = fileOf(this.model); void this.rig.setItem(url).then(() => { this.dirty = true; this.wake(); }, () => {}); }
     const take = this.take;
     if (take.id !== this.takeId) { this.takeId = take.id; this.rig.setTake(take); this.dirty = true; }
     const now = performance.now(), dt = this.last ? Math.min(0.25, (now - this.last) / 1000) : 0;
@@ -168,7 +183,7 @@ export class ChargeRig {
     if (s.model !== this.model) {
       /* The pane picked (or the first frame): load it into the rig and put it in your hand. */
       this.model = s.model;
-      const url = `/models/${s.model}.glb`;
+      const url = fileOf(s.model);
       kit.hotbar.pick(s.model);
       this.kitItem = kit.hotbar.held.id;
       kit.setItem({ id: s.model, label: s.model, kind: "lantern", url });
@@ -224,8 +239,34 @@ export class ChargeRig {
     this.rig.light.intensity = 0;
     this.rig.handLight.intensity = 0;
     kit.hand.visible = false;
-    return false;
+    this.rig.hideBody();
+    return this.manFrame(kit, flyer);
   }
+
+  /** 🎭 SKINFIT (J, 12 Dec 2026: "third person views of steve or a villager skinned player doing the animations"): the body is
+   *  yours, in your skin, its fists on what you hold, playing the clips your first person hands play. */
+  private manFrame(kit: PlayKit, flyer: Flyer): boolean {
+    const now = performance.now(), dt = this.manLast ? Math.min(0.1, (now - this.manLast) / 1000) : 0, at = this.host.player.pos, feet = new THREE.Vector3(...at);
+    this.manLast = now;
+    if (!this.man) { this.man = new HeldMan(); this.host.scene3.add(this.man.root); }
+    const man = this.man, m = kit.mirror(), dir = flyer.dir();
+    man.root.visible = true;
+    if ((m?.url ?? "") !== this.manUrl) {
+      this.manUrl = m?.url ?? ""; man.hold(null); this.manStarts = -1;
+      if (m) { const url = m.url; void loadHeld(url, m.name).then((x) => { if (this.manUrl === url && this.man) { this.man.hold(new HeldCopy(x)); this.manStarts = -1; this.wake(); } }, () => {}); }
+    }
+    const shot = man.item?.shot;
+    if (m && shot && (this.manStarts !== m.starts || this.manClip !== m.clip)) { this.manStarts = m.starts; this.manClip = m.clip; if (m.clip) shot.play(m.clip, m.loop); else shot.rest(); }
+    shot?.step(dt);
+    if (dt > 0 && !Number.isNaN(this.manAt.x)) { const v = Math.hypot(feet.x - this.manAt.x, feet.z - this.manAt.z) / dt; this.manSpeed += (Math.min(6, v) - this.manSpeed) * (1 - Math.exp(-dt * 10)); }
+    this.manAt.copy(feet);
+    man.root.position.copy(feet); man.root.rotation.y = Math.atan2(dir.x, dir.z);
+    man.pose({ dt, speed: this.manSpeed, aim: m?.aim ?? 0, pitch: Math.asin(Math.max(-1, Math.min(1, dir.y))), swing: m?.swing || (kit.pose?.swing ?? 0) });
+    kit.gun.outside = (p) => { const c = man.item; if (!c || c.kind !== "gun") return null; man.root.updateMatrixWorld(true); return c.root.localToWorld(c.follow.now([p[0], p[1], p[2]])); };
+    return !!shot || this.manSpeed > 0.02;
+  }
+  /** Back in first person (or a lantern in hand, whose rig has its own body): he steps out of sight. */
+  private manAway(kit: PlayKit) { if (this.man) this.man.root.visible = false; kit.gun.outside = null; this.manLast = 0; }
 
   private hide() {
     this.shown = false;
@@ -249,9 +290,9 @@ export class ChargeRig {
       camera: this.host.camera.position.toArray().map(r), player: this.host.player.pos.map(r),
       /* 🎥 THIRDVIEW: the view and its offset, the camera in the player's space (x right, y up from the feet, z behind),
          and the body's right shoulder as the clip has it (degrees). */
-      third: { on: s.view === "shoulder" && this.shown, bare: this.bare, side: s.side, dist: s.dist, at: camInPlayerSpace(this.host.camera.position.toArray() as [number, number, number], this.host.player.pos, this.yaw).map(r), shoulder: this.rig.armTransform().sh.map(r) },
+      third: { on: s.view === "shoulder" && this.shown, bare: this.bare, you: this.man?.root.visible ? { skin: this.man.body.worn, holds: this.man.item?.m.url ?? null, kind: this.man.item?.kind ?? null, clip: this.man.item?.shot.now ?? "", right: r(this.man.miss.right), left: r(this.man.miss.left) } : null, side: s.side, dist: s.dist, at: camInPlayerSpace(this.host.camera.position.toArray() as [number, number, number], this.host.player.pos, this.yaw).map(r), shoulder: this.rig.armTransform().sh.map(r) },
     };
   }
 
-  dispose() { this.off(); this.rig.dispose(); }
+  dispose() { this.off(); this.man?.dispose(); this.rig.dispose(); }
 }

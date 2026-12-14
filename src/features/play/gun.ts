@@ -16,7 +16,11 @@
  * The numbers live in gunRules.ts (import-free, tested as it is).
  */
 import * as THREE from "three";
-import { armRest, GameArm } from "@/features/playtest/arm";
+import { SkinArm } from "@/features/skins/body";
+import { gunFit, type GunFit } from "../models/held/fit";
+import { gunArms, placeGun } from "../models/held/hands";
+import { Follow, measure } from "../models/held/item";
+import type { Mirror } from "./held.ts";
 import { HandLamp, wearSet, type Worn } from "./gunSet.ts";
 import { useTune } from "../models/anvil/tune";
 import { GUN_1911, GUN_TAKES, GunState, Recoil, damageAt, spreadDeg, type GunAct } from "./gunRules.ts";
@@ -24,16 +28,13 @@ import { GUN_1911, GUN_TAKES, GunState, Recoil, damageAt, spreadDeg, type GunAct
 const D = THREE.MathUtils.degToRad;
 /** The hand view's width (the game draws the hand at 70° whatever the FOV setting is). */
 const HAND_FOV = 70;
-/** The model is real size (0.216 blocks long); in the hand it is drawn this much bigger, as the game draws held items. */
-const VIEW_SCALE = 2.6;
-/** Points on the model (glTF axes: +x muzzle, +y up, -z its left side), metres. */
-const GRIP = new THREE.Vector3(0.0236, 0.052, 0);
-const REAR_SIGHT = new THREE.Vector3(0.010, 0.133, 0);
-const MUZZLE = new THREE.Vector3(0.199, 0.114, 0);
-const PORT = new THREE.Vector3(0.083, 0.12, 0.012);
-/** Where the rear sight sits in the hand view: from the hip, and aiming down the sights. */
-const HIP = { at: new THREE.Vector3(0.27, -0.16, -0.78), yaw: 5.5, roll: 0 };
-const ADS = { at: new THREE.Vector3(0, -0.012 * VIEW_SCALE, -0.8), yaw: 0, roll: 0 };
+/**
+ * 🎭 SKINFIT: points on the model (glTF axes: +x muzzle, +y up, -z its left side), metres, and how much bigger it is drawn in
+ * the hand. Read off each gun's own parts as it loads (`models/held/fit.ts`), so a rifle or a Desert Eagle sits in your hands
+ * as the 1911 does; these are the 1911's, until then. Where it stands in the view is `models/held/hands.ts`.
+ */
+const FIT_1911: GunFit = { long: false, scale: 2.6, grip: [0.0236, 0.052, 0], off: [0.0356, 0.04, 0], sight: [0.01, 0.133, 0], muzzle: [0.199, 0.114, 0], port: [0.083, 0.12, 0.012] };
+const v3 = (a: readonly [number, number, number]) => new THREE.Vector3(...a);
 const ACT_CLIP: Record<Exclude<GunAct, null>, string> = { fire: "g_fire", fire_last: "g_fire_last", dry: "g_dry", reload: "g_reload", reload_empty: "g_reload_empty", inspect: "g_inspect" };
 const SOUNDS = ["shot", "dry_click", "case_eject", "mag_release", "mag_out", "mag_in", "slide_release", "slide_home", "slide_lock"];
 
@@ -162,8 +163,16 @@ export class GunPlay {
   private handCam = new THREE.PerspectiveCamera(HAND_FOV, 1, 0.01, 20);
   private view = new THREE.Group();
   private holder = new THREE.Group();
-  private arm = new GameArm(false);
-  private fistAt = new THREE.Vector3(-1 / 16, 9 / 16, 0).applyMatrix4(armRest());
+  private right = new SkinArm(-1);
+  private left = new SkinArm(1);
+  private leftAt = { left: new THREE.Vector3(-0.62, -1.05, -0.5) };
+  /** 🎭 SKINFIT: where the hands go on this gun, and how its own clips carry those points. */
+  fit: GunFit = FIT_1911;
+  private follow: Follow | null = null;
+  /** How far the gun has come up for a reload. */
+  private load = 0;
+  /** Seen from outside (F5): where a point of the gun in the body's hands is in the world. */
+  outside: ((p: readonly [number, number, number]) => THREE.Vector3 | null) | null = null;
   private model: THREE.Object3D | null = null;
   private mixer: THREE.AnimationMixer | null = null;
   private actions = new Map<string, THREE.AnimationAction>();
@@ -198,7 +207,7 @@ export class GunPlay {
     this.handScene.name = "gun_hand_pass";
     this.handScene.add(this.view);
     this.view.add(this.holder);
-    this.view.add(this.arm.group);
+    this.view.add(this.right.group, this.left.group);
     this.handScene.add(new THREE.HemisphereLight(0xdfe8ff, 0x403a34, 1.1));
     const key = new THREE.DirectionalLight(0xffffff, 1.6);
     key.position.set(-0.6, 1, 0.4);
@@ -216,7 +225,7 @@ export class GunPlay {
     const c = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.09), fm); c.rotation.y = Math.PI / 2;
     this.flash.add(a, b, c);
     this.flash.visible = false;
-    this.flash.position.copy(MUZZLE);
+    this.flash.position.copy(v3(this.fit.muzzle));
     this.flash.add(this.flashLight);
     this.holder.add(this.flash);
     this.fx.name = "gun_world_fx";
@@ -253,11 +262,18 @@ export class GunPlay {
       this.mixer = new THREE.AnimationMixer(scene);
       this.actions.clear();
       for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
+      /* its points are measured as it rests (the flash and the case put away) */
+      const idle = this.actions.get("g_idle"); if (idle) { idle.reset().play(); this.mixer.update(0); }
+      const { all, parts } = measure(scene), box = { min: all.min.toArray() as [number, number, number], max: all.max.toArray() as [number, number, number] };
+      this.fit = /gun1911b_[a-f]\.glb/i.test(url) ? FIT_1911 : gunFit(box, parts);
+      this.follow = new Follow(scene, () => this.playing);
+      this.state.len = Object.fromEntries(clips.map((c) => [c.name, c.duration]));
+      this.flash.position.copy(v3(this.fit.muzzle));
       this.playing = "";
       this.wear();
     }).catch(() => { /* the model is missing: the hand shows alone */ });
   }
-  soundSet() { return GUN_TAKES.find((g) => g.take === this.take)?.sounds ?? "D"; }
+  soundSet() { return GUN_TAKES.find((g) => g.take === this.take)?.sounds ?? (/deagle|awm/i.test(this.take) ? "A" : /an94|rifle/i.test(this.take) ? "B" : "D"); }
 
   /** Left button. A press is a pull. */
   pull(down: boolean, ctx: GunCtx | null) {
@@ -274,7 +290,7 @@ export class GunPlay {
   lockAim() { this.locked = true; }
   private locked = false;
   /** Where the eye looks through: the iron sights, or the dot of a sight that is on. */
-  private eyeAt = REAR_SIGHT.clone();
+  private eyeAt = v3(FIT_1911.sight);
   /** 🔨 ANVILFORGE: the set from the anvil on this gun (again when he changes it). */
   wear() {
     this.worn = wearSet(this.model, this.url);
@@ -282,7 +298,7 @@ export class GunPlay {
     w.magazine = Math.round(t.rounds); w.reserve = w.magazine * 4; w.damage = t.damage; w.damage_min = Math.round(t.damage * 0.625); w.rpm_max = t.rate;
     if (full || this.state.mag > w.magazine) this.state.mag = w.magazine;
     this.lamp.set(this.fx, this.shown ? this.worn.light : null);
-    this.eyeAt.copy(REAR_SIGHT);
+    this.eyeAt.copy(v3(this.fit.sight));
     const dot = this.worn.dot;
     /* the front sight's own drop is in ADS: taken back out, so the dot itself is in the middle */
     if (dot) this.eyeAt.y = dot.y + 0.012;
@@ -301,10 +317,10 @@ export class GunPlay {
     this.flashUntil = this.clock + 0.05;
     this.flashFrames = 2;
     this.flash.rotation.x = Math.random() * Math.PI;
-    this.flash.scale.setScalar((0.85 + Math.random() * 0.4) * Math.max(0.01, this.worn.tune.flash));
+    this.flash.scale.setScalar((2.6 / this.fit.scale) * (0.85 + Math.random() * 0.4) * Math.max(0.01, this.worn.tune.flash));
     /* where the muzzle and the port are in the world (the hand pass is its own view: go through the screen) */
     this.holder.updateMatrixWorld(true);
-    const muzzle = this.toWorld(MUZZLE, ctx.camera, 0.9), port = this.toWorld(PORT, ctx.camera, 0.55);
+    const muzzle = this.outside?.(this.fit.muzzle) ?? this.toWorld(v3(this.fit.muzzle), ctx.camera, 0.9), port = this.outside?.(this.fit.port) ?? this.toWorld(v3(this.fit.port), ctx.camera, 0.55);
     this.worldLight.position.copy(muzzle);
     /* the bullet: from the eye along the look, strayed by the spread */
     const cam = ctx.camera;
@@ -463,21 +479,13 @@ export class GunPlay {
     this.lamp.aim(cam);
     /* the gun in the hand view */
     const k = this.aim, e = k * k * (3 - 2 * k);
-    const at = HIP.at.clone().lerp(ADS.at, e);
     const sway = 1 - 0.7 * e;
     this.view.position.set(ctx.bob.x * sway, ctx.bob.y * sway, 0);
     this.view.rotation.set(-ctx.sway[0] * sway, -ctx.sway[1] * sway, 0, "ZXY");
-    this.holder.scale.setScalar(VIEW_SCALE);
-    this.holder.rotation.set(0, Math.PI / 2 + D(HIP.yaw * (1 - e)), 0, "YXZ");
-    this.holder.rotateZ(D(this.recoil.pitch * 0.25 + this.recoil.up * 4));
-    this.holder.rotateX(D(this.recoil.roll * 0.05));
-    const rs = REAR_SIGHT.clone().lerp(this.eyeAt, e).multiplyScalar(VIEW_SCALE).applyQuaternion(this.holder.quaternion);
-    this.holder.position.copy(at).sub(rs).add(new THREE.Vector3(0, this.recoil.up * 0.03, this.recoil.back * 0.05));
-    /* the arm: its fist on the grip */
-    this.holder.updateMatrix();
-    const grip = GRIP.clone().applyMatrix4(this.holder.matrix);
-    this.arm.group.position.copy(grip).sub(this.fistAt).add(new THREE.Vector3(0.02, -0.03, 0.02));
-    this.arm.group.rotation.set(0, 0, 0);
+    this.load += ((this.state.busy() ? 1 : 0) - this.load) * (1 - Math.exp(-dt * 8));
+    placeGun(this.holder, this.fit, e, this.recoil, this.eyeAt, this.load);
+    /* both hands on it, in your skin: the left one under a rifle, round a pistol's grip while you aim, on the magazine in a reload */
+    if (this.follow) gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, this.leftAt, 1 - Math.exp(-dt * 14));
     /* flash */
     this.flash.visible = this.clock < this.flashUntil || this.flashFrames > 0;
     this.flashFrames = Math.max(0, this.flashFrames - 1);
@@ -522,6 +530,7 @@ export class GunPlay {
   /** After the world: the hand pass (depth cleared), at 70°, with the studio light and reflections. */
   overlay(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
     if (!this.shown) return;
+    if (this.outside) { this.hudHost = renderer.domElement.parentElement; return; }
     if (this.envFor !== renderer) {
       this.envFor = renderer;
       void import("three/examples/jsm/environments/RoomEnvironment.js").then(({ RoomEnvironment }) => {
@@ -606,6 +615,8 @@ export class GunPlay {
     }
   }
 
+  /** 🎭 SKINFIT: what the body in third person copies. */
+  mirror(): Mirror { return { url: this.url, name: this.take, clip: this.playing, loop: this.playing === "g_idle" || this.playing === "g_empty", starts: this.state.starts, aim: this.state.busy() ? 0 : Math.max(this.aim, this.state.act === "fire" || this.state.act === "fire_last" ? 1 : 0), swing: 0 }; }
   /** Tests and the bar. */
   info() {
     const s = this.state;
@@ -614,6 +625,7 @@ export class GunPlay {
       aim: Math.round(this.aim * 1000) / 1000, clip: this.playing, modelLoaded: !!this.model, clips: [...this.actions.keys()],
       set: this.worn.tune, lamp: this.lamp.on, locked: this.locked,
       kick: Math.round(this.recoil.pitch * 1000) / 1000, flash: this.flash.visible, light: this.worldLight.intensity,
+      fit: this.fit, outside: !!this.outside,
       fx: this.live.length, cases: this.live.filter((f) => f.kind === "case").length, holes: this.holes.length, impacts: this.impacts,
       hits: this.hits.length, lastHit: this.hits[this.hits.length - 1] ?? null, sounds: this.audio.played.slice(-8),
       /* each creature's box middle (for tests that aim at one) */
@@ -630,7 +642,7 @@ export class GunPlay {
     this.fx.removeFromParent();
     this.hud?.remove();
     this.hud = null;
-    this.arm.dispose();
+    this.right.dispose(); this.left.dispose();
     this.audio.dispose();
   }
 }
