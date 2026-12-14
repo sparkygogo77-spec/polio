@@ -50,7 +50,8 @@ import { keepRef } from "./mention/refs";
 import { LineHistory, caretAfter } from "./lineUndo";
 import { filesNameKey } from "./mention/TokenChip";
 import { chipPicsIn } from "@/features/studio/interface/pick/chipStore";
-import { ModelLines } from "@/features/markup/model/ModelLines";
+import { ModelLines, useLiveSessions } from "@/features/markup/model/ModelLines";
+import { sendEveryModelNote } from "@/features/markup/model/sendNotes";
 import { OrbColumn } from "./orb/Orb";
 import { ventures } from "./orb/size";
 import { ParkTray } from "../park/ParkTray";
@@ -249,6 +250,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (tint.current) tint.current.scrollTop = top;
     if (picLayer.current) picLayer.current.scrollTop = top;
   }, []);
+  const [past, setPast] = React.useState(false);
   const growLine = React.useCallback(() => {
     const el = typing.current, copy = tint.current;
     if (!bare || !el || !copy) return;
@@ -257,6 +259,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (!row) return;
     const top = Math.max(0, row.offsetTop - LINE_PAD), tall = row.offsetHeight + 2 * LINE_PAD;
     rowSpan.current = { top, end: top + tall };
+    /* 🖍 MARKNOTES (J, 13 Dec: "longer than the 3 lines it fits … immediately put lines into the box above with the notes"). */
+    setPast(tall > el.clientHeight + 4);
     scrollLine(el.scrollTop);
   }, [bare, scrollLine]);
   /* The ground he made for his notes is behind the line too; else it is the black. */
@@ -593,8 +597,19 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   /* 🎛 CPANELBAR (J, 8 Dec 17:44: the count "never stays at 6 after sending"): the count lives in the line as its chip;
      once the words are gone (sent, or cleared) the store goes back to off. */
   React.useEffect(() => { if (!tokensIn(text).some((t) => t.kind === "iterations") && useIterations.getState().n) useIterations.setState((s) => ({ n: 0 as Iterations, at: s.at + 1 })); }, [text]);
+  /* 🖍 MARKNOTES: the notes on models go with his Send (J, 13 Dec: "make them come into my prompt as notes"). */
+  const modelNotes = useLiveSessions().reduce((n, s) => n + s.corrections.length, 0);
   const send = async (kind: "say" | "note" | "new-chat" | "answer", answerId: string | null = null) => {
     const typed = text.trim();
+    if (modelNotes && kind !== "answer" && coord && !busy) {
+      setBusy(true); setSays("Sending the notes on the models…");
+      const went = await sendEveryModelNote();
+      setBusy(false);
+      /* Their words stay put until the notes are through, so nothing goes half. */
+      if (went.bad) { setSays(went.bad); return; }
+      setSays(`${went.sent === 1 ? "Your note" : `Your ${went.sent} notes`} on the model went. ${SAY_WHEN}`);
+      if (!typed && !kept.length && !pictureCount && !foldedLines.length) return;
+    }
     /* 📎 NOTEAT: note, line and research chips spelled out, so the chat reading it has their words. */
     const chip = tokensIn(typed).find((t) => t.kind === "iterations");
     const runs = tokensIn(typed).some((t) => t.kind === "model") ? "" : defaultRunsLine();
@@ -653,6 +668,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const forChat = !!toChat && !kept.length && !pictureCount && !toNew && !foldedLines.length;
   const sendToChat = async () => {
     const words = expandRefs(text.trim());
+    if (modelNotes && !busy) { const went = await sendEveryModelNote(); if (went.bad) { setSays(went.bad); return; } if (went.sent) setSays(went.sent === 1 ? "Your note on the model went." : `Your ${went.sent} notes on the model went.`); }
     if (!toChat || !words || busy) return;
     setBusy(true); setSays("");
     const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: toChat.chat.id, text: `${chatCode}, ${questionContext(toChat.about, useShownOption.getState().shown)}: ${words}` }, true);
@@ -706,7 +722,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   React.useLayoutEffect(() => { const el = list.current; if (el && stuck.current) el.scrollTop = el.scrollHeight; }, [openCount, asks.folded.length]);
   const chatLast = toChat ? [...(toChat.chat.messages ?? [])].pop() ?? null : null;
   const key = (kind: "say" | "note" | "new-chat" | "answer", words: string, primary = false) => {
-    const off = busy || !coord || (!text.trim() && !((kind === "say" || kind === "new-chat") && kept.length) && !((kind === "say" || kind === "note") && pictureCount) && !((kind === "say" || kind === "note") && foldedLines.length));
+    const off = busy || !coord || (!text.trim() && !(modelNotes && kind !== "answer") && !((kind === "say" || kind === "new-chat") && kept.length) && !((kind === "say" || kind === "note") && pictureCount) && !((kind === "say" || kind === "note") && foldedLines.length));
     return (
       <button key={kind} type="button" data-void-send={kind} disabled={off} onClick={() => void send(kind)}
         className={primary ? moltenKeyClass(colour.block) : undefined}
@@ -761,7 +777,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   };
   /* The lines J is not typing, for the stack above; a press on one brings it back into the line. */
   const draftPic = (tag: number) => { const p = drop.find((x) => x.tag === tag); return p ? picSrc(p) : undefined; };
-  const stackLines: TypedLine[] = lineColoured.flatMap((l, row) => (l.n && row !== caretLine ? [{ row, n: l.n, text: l.text }] : []));
+  const stackLines: TypedLine[] = lineColoured.flatMap((l, row) => (l.n && (row !== caretLine || past) ? [{ row, n: l.n, text: l.text }] : []));
   /* 📝 NOTELINE: a typed line changed where it stands in the stack; the caret's own line keeps its place in the box. */
   const changeRow = (row: number, words: string) => {
     const all = textRef.current.split("\n");
@@ -944,7 +960,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         ) : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         {/* 📝 NOTES: docked, one stack of A-Z prompts (marks, model notes and the lines not being typed) above the line. */}
-        {bare ? <NoteStack tone={colour.outer} floating={!open} quiet={open} lines={stackLines} onLine={changeRow} onBack={backToLine} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
+        {bare ? <NoteStack tone={colour.outer} floating={!open} quiet={open} lines={stackLines} hold={past && !!text.trim()} onLine={changeRow} onBack={backToLine} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
         {/* 📍 MARKTIME: marks on a moving model are pins on its timeline now; only a still model's marks are lines here. */}
         {bare ? null : <ModelLines stillOnly />}

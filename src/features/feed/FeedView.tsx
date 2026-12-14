@@ -18,6 +18,7 @@ import { FirstPersonCard } from "@/features/hub/FirstPerson";
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { answerWithPictures } from "@/features/agents/panel/inlineTokens";
 import { postPress } from "@/features/markup/MarkupLayer";
+import { useFloatNote } from "@/features/agents/park/floatNotes";
 import { openModel, pcModel, pcPicture, refreshFeed, saveAnswer, snapFile, useFeed, useSnap } from "./source";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)", WARN = "#ffb547", GOOD = "#3dffae";
@@ -98,6 +99,7 @@ function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["fro
   const sent = useSnap((s) => s.sent[item.id]);
   const [picks, setPicks] = React.useState<string[]>([]);
   const [note, setNote] = useDraft(`feed:${item.id}`);
+  useFloatNote(`feed:${item.id}`, `on ${item.id}`, note, setNote);
   const [line, setLine] = useDraft(`feed:${item.id}:line`);
   const [busy, setBusy] = React.useState(false);
   const snap = from === "snapshot";

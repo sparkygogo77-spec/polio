@@ -11,6 +11,7 @@
  */
 import * as React from "react";
 import { ModelCube } from "./ModelCube";
+import { KeepInput } from "./KeepInput";
 import { ownWords, sentence } from "./correction";
 import type { Mark3d } from "./session";
 import { markPictures } from "./markPictures";
@@ -45,9 +46,8 @@ export function MarkLine({ session, n, many, onEnter }: { session: Mark3d; n: nu
         <ModelCube size={16} />
       </button>
       {many ? <span style={{ flex: "none", fontSize: 10.5, color: "#9aa6b8", maxWidth: 90, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{model}</span> : null}
-      <input data-model-line-input={c.n} aria-label={`What to change at mark ${c.n} on ${model}`} value={ownWords(c)} placeholder="what to change here" maxLength={500}
+      <KeepInput who={c.n} read={() => ownWords(c)} take={(w) => session.setWords(c.n, w)} data-model-line-input={c.n} aria-label={`What to change at mark ${c.n} on ${model}`} placeholder="what to change here" maxLength={500}
         onFocus={() => session.current !== c.n && session.select(c.n)}
-        onChange={(e) => session.setWords(c.n, e.target.value)}
         {...keepKeys} {...mp.field}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && onEnter) { e.preventDefault(); onEnter(); } }}
         style={{ flex: "1 1 auto", minWidth: 0, height: 24, padding: "0 4px", border: 0, borderBottom: `1px solid ${ink}88`, background: "transparent", color: ink, caretColor: ink, font: `12px ${mono}`, outline: "none" }} />

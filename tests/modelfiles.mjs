@@ -71,13 +71,15 @@ check("A7. kept and read back whole", canon(R.readFiles(JSON.stringify(fam.files
   const g = new Glow();
   const box = new THREE.Box3().setFromObject(body);
   g.show({ box, obj: head });
-  const part = { blue: g.blueCount(), headBlue: head.material !== skin && head.material.emissive.getHex() === GLOW, tailSame: tail.material === skin, edges: g.group.children[1].visible };
+  const on = (m) => m.children.some((x) => x.name === "__sandselect");
+  const part = { skins: g.skinCount(), head: on(head), tail: on(tail), box: g.group.children[1].visible, own: head.material === skin };
   g.show({ box, obj: body });
-  const whole = { blue: g.blueCount(), tailBlue: tail.material !== skin };
+  const whole = { skins: g.skinCount(), tail: on(tail) };
   g.show(null);
-  const back = head.material === skin && tail.material === skin && g.blueCount() === 0;
-  check("C0. Select's glow turns the lit part's skin blue (no yellow box), the whole creature's when bigger, and gives it back",
-    GLOW === 0x4da6ff && part.blue === 1 && part.headBlue && part.tailSame && !part.edges && whole.blue === 2 && whole.tailBlue && back, JSON.stringify({ part, whole, back }));
+  const back = !on(head) && !on(tail) && g.skinCount() === 0;
+  /* 🖍 MARKNOTES (J, 13 Dec 23:28): the round's "New" look over the part, its own material untouched (it was turned blue). */
+  check("C0. Select lays its see-through skin on the lit part (no box, no tint), on the whole creature when bigger, and takes it off",
+    GLOW === 0x46e0ff && part.skins === 1 && part.head && !part.tail && !part.box && part.own && whole.skins === 2 && whole.tail && back, JSON.stringify({ part, whole, back }));
   g.dispose();
 }
 

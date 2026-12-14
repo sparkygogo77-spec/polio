@@ -98,12 +98,13 @@ try {
   await page.waitForTimeout(800);
   const r1 = await box.boundingBox();
   check("1. turned, the box moves with the ink and dims", !!r1 && (Math.abs(r1.x - r0.x) > 4 || Math.abs(r1.y - r0.y) > 4) && (await box.getAttribute("data-mark-words-away")) === "1", r1 ? `${Math.round(r0.x)},${Math.round(r0.y)} → ${Math.round(r1.x)},${Math.round(r1.y)}` : "gone");
-  await page.locator(`[data-float-model="${id}"] [data-mark-words-back]`).first().click({ force: true });
+  /* 🖍 MARKNOTES: its key is gone (J, 13 Dec); the way back itself stays (the timeline pins use it) */
+  await page.evaluate((m) => window.__floatModels.backTo(m, window.__floatModels.strokes(m)[0].id), id);
   await page.waitForTimeout(600);
   const back = await page.evaluate((m) => window.__floatModels.camera(m), id);
   const take1 = await page.evaluate((m) => window.__floatModels.takeTime(m), id);
   const az = (a, c) => Math.abs(((a - c + 540) % 360) - 180);
-  check("1. its key brings the view back as drawn", az(back.azimuth, drawnCam.azimuth) <= 0.5, `${back.azimuth} vs ${drawnCam.azimuth}`);
+  check("1. the way back brings the view back as drawn", az(back.azimuth, drawnCam.azimuth) <= 0.5, `${back.azimuth} vs ${drawnCam.azimuth}`);
   check("1. …and the frame it was drawn at", !hasTake || (take1 && take1.frame === take0.frame && take1.paused), hasTake ? `frame ${take1?.frame} vs ${take0?.frame}` : "still model: no take");
   check("1. the words stayed", (await page.locator(`[data-float-model="${id}"] [data-mark-words-input]`).first().inputValue()) === "brighter glass");
   const rec = await page.evaluate((m) => window.__floatModels.payload(m), id);

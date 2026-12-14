@@ -24,6 +24,8 @@ import { sendIterate, sendVerdict, setTicked as keepTicked, tickedOf, useTicked,
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { answerWithPictures } from "@/features/agents/panel/inlineTokens";
 import { postPress } from "@/features/markup/MarkupLayer";
+import { noteSent } from "@/features/markup/model/noteWords";
+import { useFloatNote } from "@/features/agents/park/floatNotes";
 import { RateScales } from "@/features/rounds/RateScales";
 import { hasRates, kindOf } from "@/features/rounds/rateRules";
 import { ratesOf, useRates } from "@/features/rounds/rates";
@@ -105,6 +107,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
   const auto = React.useMemo(() => { if (kind !== "mob") return null; const b = biomeOf(`${subject} ${question} ${option}`); return b ? biomeTag(b) : null; }, [kind, subject, question, option]);
   React.useEffect(() => { if (open) field.current?.focus(); }, [open]);
 
+  useFloatNote(`rate:${question}:${option}`, `on ${option.toUpperCase()}`, open ? words : "", setWords);
   const send = async (level: Level, text = words, fromBox = false, score?: number) => {
     if (busy) return;
     setBusy(true); setSaid("");
@@ -120,6 +123,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
     setBusy(false);
     if (why) { setSaid(why); setWent("kept"); if (fromBox) { setOpen(null); setWords(""); } return; }
     setWent("sent");
+    if (fromBox) noteSent([text]);
     /* A press that sent at once must not close a words box he opened meanwhile. */
     if (fromBox) { setOpen(null); setWords(""); }
     onSent?.(level, text.trim(), ticked);

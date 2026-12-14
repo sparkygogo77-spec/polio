@@ -39,7 +39,7 @@ import { roundCycle } from "../roundmix";
 import { useRoundDesk } from "../deskstore";
 import { isPartKey } from "../partPalette";
 import { Mark3dPanel } from "@/features/markup/model/Mark3dPanel";
-import { MarkWords3d, type WordSpot } from "@/features/markup/model/MarkWords3d";
+import { MarkWords3d, NotesWaiting, type WordSpot } from "@/features/markup/model/MarkWords3d";
 import { AdhereChips } from "@/features/markup/model/AdhereChips";
 import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
@@ -145,7 +145,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   React.useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); setBoxSize((b) => (Math.abs(b.w - r.width) < 2 && Math.abs(b.h - r.height) < 2 ? b : { w: r.width, h: r.height })); });
+    let late = 0;
+    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); setBoxSize((b) => (Math.abs(b.w - r.width) < 2 && Math.abs(b.h - r.height) < 2 ? b : { w: r.width, h: r.height })); window.clearTimeout(late); late = window.setTimeout(() => live.get(m.id)?.stage.onChange(), 120); /* 🖍 MARKNOTES: the notes' boxes are laid again beside their marks */ });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -243,7 +244,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         queued = 0;
         const r = wrap.current?.getBoundingClientRect();
         const away = mark.awayMarks().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), y: a.y - (r?.top ?? 0) }));
-        const words = mark.wordSpots().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), y: a.y - (r?.top ?? 0) }));
+        const words = mark.wordSpots().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), x0: a.x0 - (r?.left ?? 0), y: a.y - (r?.top ?? 0), y0: a.y0 - (r?.top ?? 0), y1: a.y1 - (r?.top ?? 0) }));
         setMarks({ count: mark.corrections.length, adhere: mark.adhereOf(), away, words, width: r?.width ?? 0 });
       };
       const later = () => { if (!queued && !gone) queued = requestAnimationFrame(read); };
@@ -566,7 +567,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         </button>
       ) : null}
       {/* ✏ MARKPROMPT: each mark's words in the scene beside its ink; its key is the view (and frame) it was drawn at. */}
-      {session && !side ? <MarkWords3d session={session} spots={marks.words} width={marks.width} /> : null}
+      {session && !side ? <MarkWords3d session={session} spots={marks.words} width={marks.width} height={boxSize.h} /> : null}
+      {/* 🖍 MARKNOTES (J, 13 Dec: "how am i supposed to send this just close markup?"): shut with notes waiting, it says they are kept and keeps Send in sight. */}
+      {ctrl && session && !panel ? <NotesWaiting session={session} onOpen={() => { setPanel(true); openMarkup("model"); }} /> : null}
       {/* 🪟 WORKSPACE5: a far take has no keys of its own (TAKEVIEW part 2's pause went): it sleeps until it is in front. */}
       {marks.away.map((a) => (
         <React.Fragment key={a.stroke}>
@@ -693,7 +696,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
           <header className="flex items-center gap-2">
             <b className="flex-1 text-[13px]">Mark up for the modeller</b>
-            <button type="button" data-model-board-markup-close="" aria-label="Close the mark-up panel" title="Close (Esc)" className="rounded p-0.5 hover:bg-white/10" onClick={() => { setPanel(false); closeMarkup(); }}><X className="size-3.5" /></button>
+            <button type="button" data-model-board-markup-close="" aria-label="Close the mark-up panel" title="Close (Esc): your notes are kept, not sent" className="rounded p-0.5 hover:bg-white/10" onClick={() => { setPanel(false); closeMarkup(); }}><X className="size-3.5" /></button>
           </header>
           <SelectChips mode={selMode} set={setSelMode} />
           <p data-sandselect-help="" className="m-0 text-[11.5px] text-white/60">{selMode === "select" ? "Point at anything: the smallest thing lights first. Scroll down for bigger, up for smaller; click to mark it. Then send." : "Draw with Mark up: the strokes land on the model. Then send them."}</p>

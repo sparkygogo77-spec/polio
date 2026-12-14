@@ -23,6 +23,7 @@
  * it; pictures are then of the box only), and Aa Rename types new words over a part's words without changing the
  * page ("Change 'X' to 'Y'"). The overlap with the Builder's own tools: handovers/open/markup-clip-overlap.md.
  */
+import { rememberRemoved } from "./RemovedMarks";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -204,22 +205,20 @@ function wordsOfStroke(s: Pick<StrokeEdit, "elements" | "near" | "shape">): stri
 }
 
 /** Post a press; a Helper older than renames is sent the same press with them as areas (`withoutRenames`). */
-export async function postPress(body: Record<string, unknown> & { edits?: Record<string, unknown>[] }): Promise<string> {
-  const r = await post(body);
-  return r && refusedRename(r) && body.edits ? post(withoutRenames(body as typeof body & { edits: Record<string, unknown>[] })) : r;
+export async function postPress(body: Record<string, unknown> & { edits?: Record<string, unknown>[] }, went?: (at?: string) => void): Promise<string> {
+  const r = await post(body, went);
+  return r && refusedRename(r) && body.edits ? post(withoutRenames(body as typeof body & { edits: Record<string, unknown>[] }), went) : r;
 }
 
 /** 🌱 GROW: the `at` the Helper gave the last press that went through. */
-let lastAt: string | undefined;
-async function post(body: Record<string, unknown>): Promise<string> {
-  lastAt = undefined;
+async function post(body: Record<string, unknown>, went?: (at?: string) => void): Promise<string> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 20_000);
   try {
     const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; at?: string } | null;
     /* 🌱 GROW: the press's own time, so its edits' ghosts can find their group in marks-status.json. */
-    if (r.ok && j?.ok) { lastAt = typeof j.at === "string" ? j.at : undefined; return ""; }
+    if (r.ok && j?.ok) { went?.(typeof j.at === "string" ? j.at : undefined); return ""; }
     return r.status === 403 ? "Not saved: the Helper on your PC is older than this Builder. It takes mark-ups once it is updated." : `Not saved: ${j?.error ?? `the Helper answered ${r.status}`}.`;
   } catch {
     if (window.location.origin !== LIVE_BUILDER) return "Not saved: the Helper takes presses from the live Builder only.";
@@ -597,7 +596,7 @@ function Layer() {
     const take = (e: Event) => { const t = (e as CustomEvent<string>).detail; if (TOOLS_BY_ID.includes(t as Tool)) setTool(t as Tool); };
     window.addEventListener("console:mark-tool", take);
     return () => window.removeEventListener("console:mark-tool", take);
-  });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- setTool only sets state
   /* Folded Add bar: "⋯" shows every tool and the edit list without opening the shelf (the board keeps its size). */
   const [more, setMore] = React.useState(false);
   const [note, setNote] = React.useState("");
@@ -1000,7 +999,7 @@ function Layer() {
   const removePart = (el: Element) => {
     const box = boxOfEl(el);
     /* Pressed twice on one part: one mark. */
-    if (!editsRef.current.some((x) => x.kind === "remove" && x.box.x === box.x && x.box.y === box.y && x.box.w === box.w && x.box.h === box.h)) add({ kind: "remove", target: partOf(el, "removed"), box });
+    if (!editsRef.current.some((x) => x.kind === "remove" && x.box.x === box.x && x.box.y === box.y && x.box.w === box.w && x.box.h === box.h)) rememberRemoved(add({ kind: "remove", target: partOf(el, "removed"), box }), el);
     doneTag();
   };
   const removeNow = React.useRef(removePart); removeNow.current = removePart;
@@ -1134,13 +1133,14 @@ function Layer() {
     const all = await pictureOf(whole, drawn.map(([e, i]) => paintEdit(e, shownN(i, first))), drawn.flatMap(([e]) => namedIn(e)), missing, 1100);
     /* 🪟 WORKSPACE4: marks all on one chat's page in the workspace go to that chat (the coordinator passes them on). */
     const to = markTarget(out);
-    const r = await postPress(withNoteShots({ kind: "markup", format: 3, target: to.target, note: wordsNow() || undefined, summary: summaryOf(out, first), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() }, out, first));
+    let sentAt: string | undefined; // this send's own, never another's
+    const r = await postPress(withNoteShots({ kind: "markup", format: 3, target: to.target, note: wordsNow() || undefined, summary: summaryOf(out, first), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() }, out, first), (at) => { sentAt = at; });
     setBusy(false);
     /* 💭 BUBBLE: a send that fails keeps every edit (here and in this browser) for Send again. */
     if (r) { setSaid(`${r} Your edits are kept: press Send again when it's ready.`); useKept.setState({ failed: r }); return; }
     setSaid(`Sent ${edits.length} ${edits.length === 1 ? "edit" : "edits"} ${to.target === "coordinator" ? "to the coordinator: it reads them on its next turn." : `for ${to.target}: the coordinator passes them on.`}`);
     /* 🌱 GROW: what went stays on the board as ghosts until it is built. */
-    keepSent(out, lastAt, (bx) => toPage(bx));
+    keepSent(out, sentAt, (bx) => toPage(bx));
     const said = sentWords(out, wordsNow(), first);
     clearKept(); setNote(""); markSent(said); parts.current.clear();
   };
@@ -1298,12 +1298,7 @@ function Layer() {
           )) : null}
         </div>
       ) : null}
-      {/* 🖍️ MARKUP4: a part to remove, greyed and crossed out here only (the board is untouched); a reshape and a copied look, outlined. */}
-      {edits.map((e) => e.kind !== "remove" ? null : (
-        <svg key={`x${e.id}`} data-markup-removed={nOf(e.id)} className="pointer-events-none absolute" style={{ left: e.box.x, top: e.box.y, width: e.box.w, height: e.box.h, background: "rgba(40,40,48,.62)", outline: `2px solid ${CHIP.red}` }} viewBox={`0 0 ${Math.max(1, e.box.w)} ${Math.max(1, e.box.h)}`} preserveAspectRatio="none">
-          <path d={`M0 0L${e.box.w} ${e.box.h}M${e.box.w} 0L0 ${e.box.h}`} stroke={CHIP.red} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
-        </svg>
-      ))}
+      {/* 🖍️ MARKUP4: a part to remove is greyed and crossed by RemovedMarks, on the part itself; a reshape and a copied look, outlined here. */}
       {edits.map((e) => e.kind !== "look" && e.kind !== "reshape" ? null : (
         <div key={`o${e.id}`} data-markup-outlined={e.kind} className="pointer-events-none absolute" style={{ left: e.box.x, top: e.box.y, width: e.box.w, height: e.box.h, outline: `2px ${e.kind === "look" ? "solid" : "dashed"} ${CHIP.green}`, background: "rgba(61,220,132,.06)" }} />
       ))}

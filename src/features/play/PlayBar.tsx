@@ -32,8 +32,11 @@ export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () 
         const r = host.getBoundingClientRect(), cx = r.left + r.width / 2;
         /* The highest covered spot in the view's lower third (the hotbar itself is looked through). */
         let covered = r.bottom;
-        for (let y = r.bottom - 2; y > r.bottom - r.height / 3; y -= 4) {
-          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e));
+        /* 🖍 MARKNOTES: bars that wrap (the C-Panel open) reach past the lower third, and the hotbar lay on the note box.
+           So on up to the middle, as long as each next bar starts within 24 px of the last; a note's own box is looked through. */
+        for (let y = r.bottom - 2; y > r.bottom - r.height * 0.6; y -= 4) {
+          if (y < r.bottom - r.height / 3 && covered - y > 24) break;
+          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e) && !e.closest("[data-mark-words-3d]"));
           if (el && el !== host && el.tagName !== "CANVAS") covered = y;
         }
         const want = Math.round(r.bottom - covered) + 6;
