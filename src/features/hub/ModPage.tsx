@@ -43,7 +43,7 @@ import { AnimMap } from "@/features/animmap/AnimMap";
 import { setMapModels } from "@/features/animmap/mapModels";
 import { MovesScreen, useMovesScreen } from "./stage/MovesScreen";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
-import { pickAnswer } from "@/features/verdict/verdictRules";
+import { SendRound } from "@/features/verdict/SendRound";
 import mobTable from "@/data/mobset.json";
 /* 🐂 CONSTRUCTLAB: a construct page (Lanterns → Red ring → Rage Bull), loaded when opened. */
 const ConstructLab = React.lazy(() => import("@/features/constructlab/ConstructLab"));
@@ -415,21 +415,24 @@ function AskRow({ q, look, tint, base, open, onFlip }: { q: AskedQ & Partial<Dec
   const live = look === "waiting";
   const options = q.options ?? [];
   const multi = q.multi !== false;
+  /* 🎚 RATESEND: pictures and models are rated (a 10 is the pick); words keep their answer keys. */
+  const rated = options.some((o) => !!(o.picture || o.glb));
   const keys = options.map((o) => o.key);
   const [picks, setPicks] = React.useState<string[]>([]);
   const [own, setOwn] = useDraft(`modq:${q.id}`);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
   const pick = (k: string) => setPicks((p) => (multi ? togglePick(p, k) : p[0] === k ? [] : [k]));
-  const send = async (answer: string) => {
-    if (!answer.trim() || busy) return;
+  const send = async (answer: string): Promise<string> => {
+    if (!answer.trim() || busy) return "";
     setBusy(true); setSaid("");
     const r = await post(`${HELPER_ORIGIN}/lanes/answer`, { id: q.id, answer });
     setBusy(false);
-    if (!r.ok) { setSaid(r.says); return; }
+    if (!r.ok) { setSaid(r.says); return /^Not/.test(r.says) ? r.says : `Not sent: ${r.says}`; }
     setPicks([]); setOwn("");
     setSaid(`Sent ${answer.length <= 12 ? answer.toUpperCase() : "your answer"}. ${q.about || "The chat"} hears it next.`);
     void readLanes();
+    return "";
   };
   const chosen = picksAnswer(picks, keys);
   const btn = (on: boolean): React.CSSProperties => ({ ...press, height: 28, padding: "0 11px", borderRadius: 8, border: `1px solid ${on ? "#fff" : EDGE}`, background: on ? "#fff" : "rgba(255,255,255,.08)", color: on ? "#120a20" : INK, font: `800 12px ${SANS}` });
@@ -460,7 +463,7 @@ function AskRow({ q, look, tint, base, open, onFlip }: { q: AskedQ & Partial<Dec
               {options.map((o) => {
                 const on = picks.includes(o.key);
                 return (
-                  <button key={o.key} type="button" data-hub-option={o.key} aria-pressed={on} onClick={() => pick(o.key)} title={`${multi ? "Pick" : "Choose"} ${o.key.toUpperCase()}`}
+                  <button key={o.key} type="button" data-hub-option={o.key} aria-pressed={on} onClick={() => pick(o.key)} title={`${rated ? "Rate" : "Answer"} ${o.key.toUpperCase()}`}
                     style={{ ...press, display: "flex", alignItems: "center", gap: 10, padding: "5px 8px", borderRadius: 9, border: `1px solid ${on ? tint : "transparent"}`, background: on ? `${tint}22` : "rgba(255,255,255,.04)", textAlign: "left", color: INK }}>
                     {o.picture && base && pictureKind(o.picture) === "image" ? (
                       <img data-hub-option-pic={o.key} src={pictureUrl(base, o.picture)} alt="" draggable={false} style={{ width: 84, height: 54, flex: "none", objectFit: "cover", borderRadius: 6, background: "#000" }} />
@@ -479,13 +482,9 @@ function AskRow({ q, look, tint, base, open, onFlip }: { q: AskedQ & Partial<Dec
             {options.map((o) => (
               <button key={o.key} type="button" data-hub-letter={o.key} aria-pressed={picks.includes(o.key)} onClick={() => pick(o.key)} {...down} style={{ ...btn(picks.includes(o.key)), width: 30, padding: 0 }}>{o.key.toUpperCase()}</button>
             ))}
-            {/* 🧺 LEFTOVERS (👍 VERDICT's next piece): one option chosen gets Pick · Bad attempt · Try again; Pick sends it. */}
-            {options.length && !multi && chosen ? (
-              <VerdictButtons question={q.id} option={chosen} answer={false} disabled={busy} size="tiny" subject={`${q.question ?? ""} ${options.find((o) => o.key === chosen)?.label ?? ""}`}
-                pickAttrs={{ "data-hub-choose": chosen }} onSent={(l, w) => { if (l === "pick") void send(pickAnswer(chosen, w)); }} />
-            ) : options.length ? (
-              <button type="button" data-hub-choose={chosen} disabled={!chosen || busy} onClick={() => void send(chosen)} {...down} style={{ ...btn(!!chosen), opacity: chosen ? 1 : 0.5 }}>{chosen ? `Choose ${chosen.toUpperCase()}` : multi ? "Pick one or more" : "Pick one"}</button>
-            ) : null}
+            {chosen && !multi || rated ? picks.map((k) => <VerdictButtons key={k} question={q.id} option={k} words={!rated} disabled={busy} size="tiny" subject={`${q.question ?? ""} ${options.find((o) => o.key === k)?.label ?? ""}`} />)
+              : options.length ? <button type="button" data-hub-choose={chosen} disabled={!chosen || busy} onClick={() => void send(chosen)} {...down} style={{ ...btn(!!chosen), opacity: chosen ? 1 : 0.5 }}>{chosen ? `Send ${chosen.toUpperCase()}` : "Tick an answer"}</button> : null}
+            <SendRound id={q.id} title={q.question} several={multi} onPicks={(p) => send(Object.values(p).flat().join(", "))} />
             <button type="button" data-hub-line={q.id} title="Type a line about this one" onClick={() => ask(`About "${q.question || q.id}"${q.about ? ` (${q.about})` : ""}: `)()} {...down} style={btn(false)}>+ line</button>
             <form data-hub-own={q.id} onSubmit={(e) => { e.preventDefault(); void send(own.trim()); }} style={{ display: "flex", gap: 6, flex: "1 1 220px", minWidth: 0 }}>
               <input data-hub-own-words="" aria-label={`Or type your answer to: ${q.question || q.id}`} placeholder="Or type your answer…" value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => e.stopPropagation()}

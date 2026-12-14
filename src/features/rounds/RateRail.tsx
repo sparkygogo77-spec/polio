@@ -6,36 +6,39 @@
  * sheet stays between the same top and bottom as the rail, so no button of the rows above or below is ever under it.
  */
 import * as React from "react";
-import { SCORES, SCORE_FACE, levelOfScore, scoreColour } from "@/features/verdict/verdictRules";
-import { sendVerdict, tickedOf, useTicked, useVerdictLog, useVerdicts } from "@/features/verdict/verdictStore";
+import { SCORES, SCORE_FACE, scoreColour } from "@/features/verdict/verdictRules";
+import { useVerdictLog, useVerdicts } from "@/features/verdict/verdictStore";
+import { setDraft, useDrafts } from "@/features/verdict/drafts";
+import { SendRound } from "@/features/verdict/SendRound";
+import type { RoundSend } from "@/features/verdict/roundSend";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { hasRates, type Kind } from "./rateRules";
-import { flushRates, ratesOf, useRates, type RoundAbout } from "./rates";
+import { ratesOf, useRates, type RoundAbout } from "./rates";
 import { RateScales } from "./RateScales";
 import { KindChip } from "./KindChip";
 
 export const RAIL_W = 40, SHEET_W = 262;
 const UP = [...SCORES].reverse();
 
-export function RateRail({ question, option, label, desc, fresh, meshes, kind, about, see, disabled, onOpen, style }: {
+export function RateRail({ question, option, label, desc, fresh, meshes, kind, about, see, disabled, onOpen, send, style }: {
   question: string; option: string; label: string; desc?: string; fresh?: string; meshes?: readonly string[]; kind: Kind; about?: RoundAbout;
   /** Ways to look at it before he rates it (first person, third person, play). */ see?: React.ReactNode;
-  disabled?: boolean; onOpen?: (open: boolean) => void; style?: React.CSSProperties;
+  /** 🎚 RATESEND: the round's Send, at the foot of the sheet. */ send?: RoundSend; disabled?: boolean; onOpen?: (open: boolean) => void; style?: React.CSSProperties;
 }) {
-  const mine = useVerdicts((s) => s.all[question]?.[option]);
+  const went = useVerdicts((s) => s.all[question]?.[option]), draft = useDrafts((s) => s.all[question]?.[option]), mine = draft?.score ? draft : went;
   const more = useRates((s) => hasRates(ratesOf(s.all, question, option)));
-  const waiting = useVerdictLog((s) => s.outbox.some((o) => o.question === question && o.option === option));
+  const away = useVerdictLog((s) => s.outbox.some((o) => o.question === question && o.option === option)), waiting = !!draft || away;
   const [over, setOver] = React.useState<number | null>(null);
   const [open, setOpen] = React.useState(false);
   const root = React.useRef<HTMLDivElement>(null), shut = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const told = React.useRef(onOpen); told.current = onOpen;
-  React.useEffect(() => { told.current?.(open); if (!open) return; return () => flushRates(question, option); }, [open, question, option]);
+  React.useEffect(() => { told.current?.(open); }, [open]);
   React.useEffect(() => () => { if (shut.current) clearTimeout(shut.current); told.current?.(false); }, []);
   const stay = () => { if (shut.current) clearTimeout(shut.current); shut.current = null; };
   const enter = () => { stay(); setOpen(true); };
   /* Words being typed keep it open; else it folds a moment after the pointer is gone. */
   const leave = () => { stay(); shut.current = setTimeout(() => { const a = document.activeElement as HTMLElement | null; if (a && root.current?.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName)) return; setOpen(false); setOver(null); }, 220); };
-  const rate = (n: number) => { if (!disabled) void sendVerdict(question, option, levelOfScore(n), mine && mine.level !== "pick" ? mine.words : "", { answer: false, score: n, tags: tickedOf(useTicked.getState().all, question, option) }); };
+  const rate = (n: number) => { if (!disabled) setDraft(question, option, { score: n, at: Date.now() }); };
   const at = over ?? mine?.score ?? null, face = at ? SCORE_FACE[at]! : null;
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   return (
@@ -45,7 +48,7 @@ export function RateRail({ question, option, label, desc, fresh, meshes, kind, a
       style={{ position: "absolute", width: RAIL_W, cursor: "default", pointerEvents: "auto", ...style }}>
       <div role="group" aria-label={`Rate ${option.toUpperCase()} from 1 to 10`} style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", gap: 2, padding: 4, boxSizing: "border-box", borderRadius: 9, background: "rgba(10,8,26,.94)", border: `1px solid ${mine?.score ? scoreColour(mine.score) : "rgba(190,200,255,.24)"}` }} onPointerLeave={() => setOver(null)}>
         <button type="button" data-rate-rail-face="" aria-expanded={open} title={`Rate ${option.toUpperCase()}: the number, and why`} onPointerDown={(e) => { if (e.pointerType === "touch") { e.preventDefault(); setOpen((v) => !v); } }}
-          style={{ position: "relative", flex: "none", height: 22, padding: 0, border: 0, background: "transparent", color: "#fff", fontSize: 16, lineHeight: "22px", cursor: "pointer" }}>{face ? face.face : "⭐"}{waiting || more ? <i aria-hidden title={waiting ? "Not sent yet: it goes again on its own" : "It has your reasons too"} style={{ position: "absolute", right: 1, top: 1, width: 6, height: 6, borderRadius: 3, background: waiting ? "#ff6b6b" : "#8fd0ff" }} /> : null}</button>
+          style={{ position: "relative", flex: "none", height: 22, padding: 0, border: 0, background: "transparent", color: "#fff", fontSize: 16, lineHeight: "22px", cursor: "pointer" }}>{face ? face.face : "⭐"}{waiting || more ? <i aria-hidden title={draft ? "Not sent yet: press Send on the round" : waiting ? "Sent: it arrives when the Helper is back" : "It has your reasons too"} style={{ position: "absolute", right: 1, top: 1, width: 6, height: 6, borderRadius: 3, background: waiting ? "#ff6b6b" : "#8fd0ff" }} /> : null}</button>
         {UP.map((n) => {
           const lit = at != null && n <= at, c = scoreColour(at ?? n);
           return <button key={n} type="button" data-rate-pip={n} aria-pressed={mine?.score === n} aria-label={`${n} out of 10: ${SCORE_FACE[n]!.word}`} title={`${n}/10 ${SCORE_FACE[n]!.face} ${SCORE_FACE[n]!.word}`} disabled={disabled} onPointerEnter={() => setOver(n)} onClick={() => rate(n)}
@@ -60,7 +63,8 @@ export function RateRail({ question, option, label, desc, fresh, meshes, kind, a
             </div>
             {see}
             <RateScales question={question} option={option} label={label} desc={desc} fresh={fresh} meshes={meshes} kind={kind} about={about} />
-            <VerdictButtons key={`${question}:${option}`} bare question={question} option={option} answer={false} disabled={disabled} size="tiny" subject={`${label} ${desc ?? ""}`} />
+            <VerdictButtons key={`${question}:${option}`} bare question={question} option={option} disabled={disabled} size="tiny" subject={`${label} ${desc ?? ""}`} />
+            {send ? <SendRound {...send} style={{ position: "sticky", bottom: -8, padding: "6px 0", background: "rgba(10,8,26,.97)" }} /> : null}
           </div>
         </div>
       ) : null}
