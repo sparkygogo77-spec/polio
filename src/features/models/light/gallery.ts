@@ -129,6 +129,8 @@ export class Gallery {
   private up() { if (!this.drag) return; this.drag = null; this.st.controls.enabled = true; }
   clear() { this.hold = false; if (!this.cubes.length && !this.lamps.size) return; for (const m of this.cubes) { m.removeFromParent(); m.dispose(); } this.cubes = []; for (const m of this.lamps.values()) m.removeFromParent(); this.lamps.clear(); this.key = ""; labFor(this.st).voxels.lay([]); this.st.sun.stale = true; this.st.isDirty = true; }
   /** the camera stands before the stage and does not go along with the creature (stage/places.ts) */ hold = false;
+  /** Where each lamp is on the page (the test drags one). */
+  spots() { const b = this.st.renderer.domElement.getBoundingClientRect(); return [...this.lamps].map(([id, m]) => { const v = m.position.clone().project(this.st.camera); return { id, x: b.left + ((v.x + 1) / 2) * b.width, y: b.top + ((1 - v.y) / 2) * b.height }; }); }
   /** Looks at the stage from the front (the free camera only), or close up at one take (0 to 3). */
   look(take?: number) { this.hold = true; const a = useShow.getState().at, st = this.st; if (!a || st.flyer?.on) return; const near = take !== undefined && useShow.getState().block !== "all", x = near ? a[0] - 6.5 + take! * 5 - (take! > 1 ? 1 : 0) : a[0] + 0.5; st.controls.target.set(x, a[1] + (near ? 1.9 : 2.2), a[2] + (near ? 1.2 : 1)); st.camera.position.set(x + (near ? 2.4 : 3), a[1] + (near ? 3.3 : 4.6), a[2] + (near ? 8 : 15)); st.camera.lookAt(st.controls.target); st.controls.update(); st.isDirty = true; }
   dispose() { this.un(); this.up(); for (const m of this.cubes) m.dispose(); this.group.removeFromParent(); for (const m of this.mats.values()) { m.map?.dispose(); m.dispose(); } }

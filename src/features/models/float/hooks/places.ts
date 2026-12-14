@@ -11,6 +11,7 @@ export function placesHooks(c: HookCtx) {
   return {
     /* 💎 LIGHTLAB (tests/lightlab.mjs) */
     light: (id: string) => { const st = live.get(id)?.stage; return st ? labOf(st)?.state() ?? null : null; },
+    lightSpots: (id: string) => { const st = live.get(id)?.stage; return st ? galleryOf(st)?.spots() ?? [] : []; },
     lightHour: (hour: number) => setDay({ hour }),
     lightSet: (p: { lab?: Parameters<typeof setLab>[0]; show?: Parameters<typeof setShow>[0]; look?: string; take?: number }) => { if (p.lab) setLab(p.lab); if (p.show) setShow(p.show); const st = p.look ? live.get(p.look)?.stage : null; if (st) galleryOf(st)?.look(p.take); return useShow.getState(); },
     shaders: (id: string) => live.get(id)?.stage.shadersNow() ?? null,

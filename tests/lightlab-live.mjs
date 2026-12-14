@@ -74,7 +74,12 @@ if (has && ONLY.includes("lamps")) {
   await page.evaluate(() => localStorage.setItem("x", "1")); if (!(await page.locator("[data-light-panel]").count())) await page.locator("[data-light-key]").first().click(); await page.waitForTimeout(800);
   await page.locator("[data-light-hour]").fill("22"); await page.waitForTimeout(4000); await shot("4-night"); const a = await F("light", id);
   await page.locator('[data-light-add="warm"]').click(); await page.locator('[data-light-add="green"]').click(); await page.waitForTimeout(5000); const b = await F("light", id); await shot("5-lamps");
-  check("Two lamps more light the night", b.lamps > a.lamps && (await F("lightSet", {})).puts.length === 2, `${a.lamps} then ${b.lamps}, ${(await F("lightSet", {})).puts.length} placed`); said("lamps"); await page.locator("[data-light-hour]").fill("10.5");
+  check("Two lamps more light the night", b.lamps > a.lamps && (await F("lightSet", {})).puts.length === 2, `${a.lamps} then ${b.lamps}, ${(await F("lightSet", {})).puts.length} placed`); said("lamps");
+  const was = (await F("lightSet", {})).puts, at = (await F("lightSpots", id)).find((p) => p.x > 420 && p.x < W * 0.55 && p.y > 120 && p.y < HH * 0.75);
+  if (at) { await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + 70, at.y + 10, { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(600); }
+  const now = (await F("lightSet", {})).puts, a0 = was.find((p) => p.id === at?.id), a1 = now.find((p) => p.id === at?.id); check("A lamp is dragged to another block", !!a1 && (a0.x !== a1.x || a0.z !== a1.z), at ? `${a0.x},${a0.z} to ${a1.x},${a1.z}` : "no lamp in view");
+  for (const t of ["half", "light"]) { await page.locator(`[data-light-tier="${t}"]`).click(); await page.waitForTimeout(3500); const s = await F("light", id); check(`${t}: it goes on drawing for less`, s.cost.tier === t && s.traced[0] < W * 0.6 && said(t).length === 0, `card ${s.cost.gpu} ms`); await shot(`8-${t}`); }
+  await page.locator('[data-light-tier="auto"]').click(); await page.locator("[data-light-hour]").fill("10.5");
 }
 if (has && ONLY.includes("gun")) {
   await F("lightSet", { lab: { on: process.env.GUNLAB === "1", split: false }, show: { block: null } }); if (await page.locator("[data-light-panel]").count()) await page.locator("[data-light-key]").first().click();
