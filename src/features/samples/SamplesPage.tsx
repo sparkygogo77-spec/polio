@@ -36,7 +36,7 @@ function Card({ s, colour }: { s: SampleKind; colour: string }) {
         {s.file ? <a data-sample-file="" href={s.file} {...(out ? { target: "_blank", rel: "noreferrer" } : { download: "" })} style={{ color: INK, font: `700 12.5px ${SANS}`, textDecoration: "underline", textUnderlineOffset: 3, whiteSpace: "nowrap" }}>{out ? "Open" : "Get file"}</a> : null}
       </header>
       <div style={{ display: "grid", gap: 10, alignContent: "start", flex: 1, minWidth: 0 }}><Safe><Show /></Safe></div>
-      <footer data-sample-rate={s.id} style={{ borderTop: `1px solid ${EDGE}`, paddingTop: 9 }}><VerdictButtons question={QUESTION} option={s.id} answer={false} size="small" subject={s.name} /></footer>
+      <footer data-sample-rate={s.id} style={{ borderTop: `1px solid ${EDGE}`, paddingTop: 9 }}><VerdictButtons question={QUESTION} option={s.id} size="small" subject={s.name} send={{ id: QUESTION, title: "Samples" }} /></footer>
     </article>
   );
 }

@@ -31,7 +31,6 @@ import { autoAllowed } from "./store";
 import { MERGES, ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, type MergeEntry, type Removed, type Show } from "./merges";
 import { drawn, runPath, tipSpot } from "./show";
 import { STEPS, followIn, homeFor, isHomeLine, placeReached, resetReached, runSteps, undoSteps, until, walkingIn } from "./open";
-import { DEMOS, sampleKind, type DemoFor } from "./demos";
 import { FixLine } from "./FixLine";
 
 export const MERGE_NEWS_EVENT = "studio:whats-new";
@@ -90,7 +89,7 @@ function spotOf(it: Item): { el: Element; box: Box } | null {
 
 /** Whether pressing the line has somewhere to take you. */
 /* 💬 QHUB7: every line with a part to show can be pressed; with no steps, the press follows its `in` words. */
-const canGo = (it: Item) => !!((it.kind === "added" ? it.where : it.removed?.near) && (it.open?.length || it.path?.length || it.demo || it.in || it.kind === "added")) || canOpen(it);
+const canGo = (it: Item) => !!((it.kind === "added" ? it.where : it.removed?.near) && (it.open?.length || it.path?.length || it.in || it.kind === "added")) || canOpen(it);
 /* 🖼 PASTEPIC (J, 11 Dec: "take me to every example"): a line with no part to outline still opens the place its words name. */
 const canOpen = (it: Item) => it.kind === "added" && !it.where && !!(it.in || it.open?.length);
 
@@ -99,7 +98,8 @@ function whereWords(it: Item, going: boolean, missed: boolean): string {
   if (going) return "Going there…";
   /* A removed thing with nothing left beside it: say so plainly (J: "says plainly that it is gone"). */
   if (it.kind === "removed" && (it.removed?.gone || !it.removed?.near)) return `Gone now: taken out in merge ${it.merge}, nothing of it is left to show`;
-  if (missed) return it.in ? `None on this PC right now: it shows in ${it.in}` : "None on this PC right now";
+  /* 🎚 RATESEND (J, 13 Dec: the made-up card "is broken and is another card for no reason"): an empty place is opened and said so. */
+  if (missed) return `Nothing there right now${it.in ? `: it shows in ${it.in}` : ""}. ${isHomeLine(it) ? "Home" : "The C-Panel"} is open`;
   const place = it.in ? `In ${it.in}` : "Not on this screen";
   return canGo(it) ? `${place} · press to go there` : place;
 }
@@ -134,21 +134,14 @@ export function MergeNews() {
   const [focus, setFocus] = React.useState<string | null>(null);
   const [going, setGoing] = React.useState<string | null>(null);
   const [spot, setSpot] = React.useState<{ key: string; box: Box; near?: boolean } | null>(null);
-  /* ✨ NEWSGO: the made-up example showing (its name in `DEMOS`), and lines whose press found nothing at all. */
-  const [demo, setDemo] = React.useState<string | null>(null);
+  /* Lines whose press found their place empty. */
   const [missed, setMissed] = React.useState<string[]>([]);
   /* 🖼 PASTEPIC: lines with no part to outline whose place a press opened. */
   const [opened, setOpened] = React.useState<string[]>([]);
   /* 🖼 PASTEPIC: a line whose own part is not on this PC ends at the nearest place it lives (how far its press got). */
   const nearEl = React.useRef(new Map<string, Element>());
-  /* 🖼 PASTEPIC2: the line the made-up feed is showing (its frame is that line's part while it shows). */
-  const [demoIt, setDemoIt] = React.useState<(DemoFor & { key: string }) | null>(null);
   /* After a press the card's lines shift under a still pointer; the pressed line keeps the focus until the pointer really moves. */
   const stick = React.useRef(false);
-  const demoOff = React.useCallback(() => {
-    setDemo((d) => { if (d) { try { DEMOS[d]?.off?.(); } catch { /* already gone */ } } return null; });
-    setDemoIt(null);
-  }, []);
   const reduced = React.useMemo(() => (typeof window === "undefined" ? false : prefersReduced()), []);
 
   /* On load: whatever this browser has not seen. A test browser stays clear unless it asks (`polio.whatsnew.auto`). */
@@ -206,9 +199,7 @@ export function MergeNews() {
     if (!it) { setSpot(null); return; }
     let scrolled = false;
     const look = () => {
-      const frame = demoIt?.key === it.key ? document.querySelector("[data-merge-news-demo-frame]") : null;
-      const fr = frame?.getBoundingClientRect();
-      const own = spotOf(it) ?? (frame && fr && fr.width >= 1 ? { el: frame, box: { left: fr.left, top: fr.top, width: fr.width, height: fr.height } } : null);
+      const own = spotOf(it);
       const nearAt = own ? null : nearEl.current.get(it.key) ?? null;
       const nr = nearAt?.isConnected ? nearAt.getBoundingClientRect() : null;
       const s = own ?? (nearAt && nr && nr.width >= 1 && nr.height >= 1 ? { el: nearAt, box: { left: nr.left, top: nr.top, width: nr.width, height: nr.height } } : null);
@@ -224,10 +215,10 @@ export function MergeNews() {
     const t = window.setInterval(look, 120);
     window.addEventListener("scroll", look, true);
     return () => { window.clearInterval(t); window.removeEventListener("scroll", look, true); };
-  }, [run, focus, going, reduced, demoIt]);
+  }, [run, focus, going, reduced]);
 
   /* A press on a line: take me there. Runs the line's path (open the panel, the tab...), then the hover outlines it. */
-  /* ✨ NEWSGO: open what shows it (`open`), else the old `path`, else a labelled demo; a line that finds nothing says so. */
+  /* ✨ NEWSGO: open what shows it (`open`), else the old `path`; 🎚 RATESEND: never a made-up one. An empty place is opened and says so. */
   const go = React.useCallback(async (it: Item) => {
     setFocus(it.key);
     stick.current = true;
@@ -237,7 +228,6 @@ export function MergeNews() {
     setMissed((m) => m.filter((k) => k !== it.key));
     setOpened((m) => m.filter((k) => k !== it.key));
     try {
-      if (demo && demo !== it.demo) demoOff();
       resetReached();
       nearEl.current.delete(it.key);
       /* 🖼 PASTEPIC: Home up for a Home line, away for every other (its veil hides the board and the models). */
@@ -256,31 +246,19 @@ export function MergeNews() {
       if (!ok && it.open?.length) ok = (await runSteps(it.open)) && !!(await until(target, 2500));
       if (!ok && it.path?.length) ok = !!(await runPath(target, it.path));
       if (!ok && it.in && !stuck) ok = await followIn(it.in, target);
-      const d = it.demo ? DEMOS[it.demo] : undefined;
-      if (!ok && d) {
-        setDemo(it.demo!);
-        await d.on?.();
-        if (it.open?.length) await runSteps(it.open, { demo: true });
-        ok = !!(await until(target, 3000));
-      }
-      /* 🖼 PASTEPIC2: a question, a note, a chat at work or a creature, with none here right now: the made-up feed. */
-      if (!ok && !d && it.kind === "added" && sampleKind(it)) {
-        setDemo("sample");
-        setDemoIt({ key: it.key, words: it.words, in: it.in, where: it.where });
-        ok = true;
-      }
       if (!ok) {
-        const place = placeReached();
+        const home = isHomeLine(it);
+        if (!home) await STEPS.agents!({ demo: false });
+        const place = home ? placeReached() : document.querySelector("[data-agents-left]") ?? placeReached();
         if (place && !place.closest("[data-merge-news]")) nearEl.current.set(it.key, place);
         setMissed((m) => [...m, it.key]);
       }
     } finally { setGoing(null); }
-  }, [going, demo, demoOff]);
+  }, [going]);
 
   const clear = React.useCallback(() => {
     if (!run || leaving) return;
     writeSeen(run.list);
-    demoOff();
     undoSteps();
     setMissed([]); setOpened([]); nearEl.current.clear();
     setLeaving(true);
@@ -328,9 +306,6 @@ export function MergeNews() {
     ? tipSpot(spot.box, TIP_W, TIP_H, window.innerWidth, window.innerHeight)
     : null;
   const lit = placed.filter((p) => p.item.kind === "added").length;
-  const shown = demo ? DEMOS[demo] : undefined;
-  const room = shown?.View && typeof document !== "undefined" ? document.querySelector("[data-studio-scroll]")?.getBoundingClientRect() : null;
-
   return createPortal(
     <div
       data-merge-news=""
@@ -354,27 +329,7 @@ export function MergeNews() {
           className="pointer-events-none fixed z-[98] rounded-md border p-2 text-small"
           style={{ left: tip.left, top: tip.top, width: TIP_W, background: VOID.face, borderColor: "var(--accent)", color: VOID.text, boxShadow: VOID.drop }}
         >
-          {spot?.near ? <><b data-merge-news-near-words="" style={{ color: "var(--accent)" }}>Nearest place on this PC.</b> None to show right now{focused.in ? `: it shows in ${focused.in}` : ""}.</> : focused.explain ?? focused.words}
-        </div>
-      ) : null}
-      {shown?.View ? (
-        /* The made-up example, framed on the board (under the dimming, so only the outlined part stays bright). */
-        <div
-          data-merge-news-demo-frame={demo ?? ""}
-          className="pointer-events-none fixed z-[95] rounded-lg border border-dashed p-3"
-          style={{ left: room ? room.left + room.width / 2 : window.innerWidth / 2, top: room ? room.top + Math.min(140, room.height / 4) : 140, transform: "translateX(-50%)", background: VOID.face, borderColor: "var(--accent)", color: VOID.text, boxShadow: VOID.drop }}
-        >
-          <shown.View it={demoIt ?? undefined} />
-        </div>
-      ) : null}
-      {shown ? (
-        /* Its label, always above the dimming: nobody mistakes a demo for something real. */
-        <div
-          data-merge-news-demo={demo ?? ""}
-          className="pointer-events-none fixed z-[98] rounded-full border border-dashed px-3 py-1 text-small"
-          style={{ left: "50%", top: 64, transform: "translateX(-50%)", background: VOID.face, borderColor: "var(--accent)", color: VOID.text, boxShadow: VOID.drop }}
-        >
-          <b style={{ color: "var(--accent)" }}>Demo</b> · {typeof shown.label === "function" ? shown.label(demoIt ?? { words: "" }) : shown.label}
+          {spot?.near ? <><b data-merge-news-near-words="" style={{ color: "var(--accent)" }}>Nothing there right now.</b> This is where it shows{focused.in ? `: it shows in ${focused.in}` : ""}.</> : focused.explain ?? focused.words}
         </div>
       ) : null}
       {placed.map((p) =>
