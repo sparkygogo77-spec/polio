@@ -22,7 +22,9 @@ import { leaveHome } from "@/features/home/store";
 import { enterBoard } from "@/features/home/boardShows";
 import { create } from "zustand";
 import { MobConsole } from "@/features/mobmaker/MobConsole";
-import { OpenInSandbox } from "./sandui/OpenInSandbox";
+import { OpenInSandbox, openInSandbox } from "./sandui/OpenInSandbox";
+import { useSandbox } from "@/features/creatures/sandbox";
+import { NewOrbits } from "./rings/NewOrbits";
 import { openMobMaker, useMobMaker } from "@/features/mobmaker/store";
 import { LanternFace } from "./LanternFace";
 import { HelperConnect, useHelperProjects } from "./HelperConnect";
@@ -42,9 +44,9 @@ const SANS = "Inter, system-ui, sans-serif";
 const TAKE_KEY = "polio.home.projects";
 
 const readTake = (): ProjectTake => {
-  try { const v = localStorage.getItem(TAKE_KEY); return (PROJECT_TAKES as readonly string[]).includes(v ?? "") ? (v as ProjectTake) : "P1"; } catch { return "P1"; }
+  try { const v = localStorage.getItem(TAKE_KEY); return (PROJECT_TAKES as readonly string[]).includes(v ?? "") ? (v as ProjectTake) : "P2"; } catch { return "P2"; }
 };
-export const useProjectsTier = create<{ take: ProjectTake; newOpen: boolean }>()(() => ({ take: typeof window === "undefined" ? "P1" : readTake(), newOpen: false }));
+export const useProjectsTier = create<{ take: ProjectTake; newOpen: boolean }>()(() => ({ take: typeof window === "undefined" ? "P2" : readTake(), newOpen: false }));
 export const setProjectTake = (take: ProjectTake) => { useProjectsTier.setState({ take }); try { localStorage.setItem(TAKE_KEY, take); } catch { /* this visit */ } };
 const toggleNew = () => useProjectsTier.setState((s) => ({ newOpen: !s.newOpen }));
 
@@ -156,10 +158,11 @@ function useRingProjects(list: HubProject[]): RingProject[] {
       };
       const mark = <span style={{ display: "grid", placeItems: "center", width: 34, height: 34, borderRadius: 17, color: p.colour, background: "rgba(10,8,26,0.85)", border: `1px solid ${p.colour}88` }}><Pic name={p.icon === "lantern" ? "lantern" : p.icon} size={17} /></span>;
       const ring: RingProject & { size: number } = { id: p.id, name: p.name, colour: p.colour, models, mark, title: `${p.what} · ${p.hint}`, isNew: isNewProject(p.id, opened), onOpen: () => openProject(p), onModel,
-        size: p.id === "mod:lanterns" ? Number.MAX_SAFE_INTEGER : (p.count ?? 0) + models.length / 100 };
+        /* 🏠 HOMEFLOAT: Lanterns outside, the rest always in the same order (by name), never by size or last opened. */
+        size: p.id === "mod:lanterns" ? 1 : 0 };
       return ring;
     });
-    return ringOrder(made);
+    return ringOrder(made.sort((a, b) => a.id.localeCompare(b.id)));
   }, [list, floats, helper, opened]);
 }
 
@@ -218,29 +221,8 @@ function TakeP4({ list }: { list: HubProject[] }) {
 
 /* ---- New: what can be made; J named the first seven, the rest are the ones he felt were missing ---- */
 
-function NewSheet() {
-  const go = (o: NewOption) => (o.id === "mob" ? openMobMaker() : ask(o.start)());
-  return (
-    <div data-hub-new-sheet="" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: 14, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.55)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <span style={{ color: INK, font: `800 15px ${SANS}` }}>Make something new</span>
-        <button type="button" aria-label="Close" onClick={toggleNew} style={{ ...press, marginLeft: "auto", width: 26, height: 26, borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, display: "grid", placeItems: "center" }}><X size={14} /></button>
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 }}>
-        {NEW_OPTIONS.map((o) => (
-          <button key={o.id} type="button" data-hub-new-option={o.id} data-asked={o.asked ? "" : undefined} title={o.hint} onClick={() => go(o)} {...down}
-            style={{ ...press, display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 11, border: `1px solid ${o.colour}66`, background: "rgba(8,6,20,0.55)", color: INK, textAlign: "left" }}>
-            <span style={{ color: o.colour, display: "grid", flex: "none" }}><Pic name={o.icon} size={22} /></span>
-            <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-              <span style={{ font: `700 13.5px ${SANS}` }}>{o.label}{o.asked ? null : <span title="One you felt was missing" style={{ marginLeft: 6, color: "#ffcf6a", font: `800 10px ${SANS}` }}>NEW</span>}</span>
-              <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{o.hint}</span>
-            </span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
+/** A mob is made in the sandbox when one is up; the rest start in the prompt line. */
+const pickNew = (o: NewOption) => { useProjectsTier.setState({ newOpen: false }); if (o.id !== "mob") return ask(o.start)(); if (useSandbox.getState().view) openInSandbox("mob"); else openMobMaker(); };
 
 /** The tier at the top of Home: My projects in the take J has on, the four take keys, and New's sheet when open. */
 export function ProjectsTier() {
@@ -251,9 +233,9 @@ export function ProjectsTier() {
   const pruning = useHomeMarks((s) => s.pruning);
   const body: Record<ProjectTake, React.ReactNode> = { P1: <TakeP1 list={list} />, P2: <TakeP2 list={list} />, P3: <TakeP3 list={list} />, P4: <TakeP4 list={list} /> };
   return (
-    <section data-hub-projects="" data-take={take} style={{ display: "flex", flexDirection: "column", gap: 12, padding: "16px 36px 6px" }}>
+    <section data-hub-projects="" data-take={take} style={{ display: "flex", flexDirection: "column", gap: 12, padding: "10px 12px 6px" }}>
       <style>{"@keyframes hub-spin{to{rotate:360deg}}"}</style>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, paddingRight: 190 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <span style={{ color: DIM, font: `700 11px ${SANS}`, letterSpacing: 1.2, textTransform: "uppercase" }}>My projects</span>
         <span data-hub-takes="" style={{ display: "flex", gap: 4 }}>
           {PROJECT_TAKES.map((t) => (
@@ -276,8 +258,7 @@ export function ProjectsTier() {
         ) : null}
       </div>
       {connected ? null : <HelperConnect width="100%" height={64} wide />}
-      {body[take]}
-      {newOpen ? <NewSheet /> : null}
+      {newOpen ? <NewOrbits options={NEW_OPTIONS} pic={(o) => <Pic name={o.icon} size={17} />} onPick={pickNew} onClose={toggleNew} height="clamp(250px, 52vh, 460px)" /> : body[take]}
       {mobOpen ? <OpenInSandbox id="mob" onOpened={() => openMobMaker(false)} style={{ padding: "4px 0" }} /> : null}
       {mobOpen ? <MobConsole /> : null}
     </section>

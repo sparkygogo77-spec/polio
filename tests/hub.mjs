@@ -27,12 +27,8 @@ try {
   await page.waitForSelector("[data-hub-projects]", { timeout: 30_000 }).catch(() => {});
   await page.waitForTimeout(1500);
 
-  const order = await page.evaluate(() => {
-    const t = document.querySelector("[data-hub-projects]")?.getBoundingClientRect();
-    const k = document.querySelector("[data-home-kind]")?.getBoundingClientRect();
-    return { tier: t?.top ?? null, kinds: k?.top ?? null };
-  });
-  check("1. Home starts with My projects, above the kinds to start from", order.tier !== null && order.kinds !== null && order.tier < order.kinds, JSON.stringify(order));
+  const order = await page.evaluate(() => ({ tier: !!document.querySelector("[data-hub-projects]"), tabs: [...document.querySelectorAll("[data-home-tab]")].map((e) => e.dataset.homeTab) }));
+  check("1. Home starts on My projects, the kinds to start from one pane away", order.tier && order.tabs[0] === "projects" && order.tabs.includes("start"), JSON.stringify(order));
 
   const ids = await page.evaluate(() => window.__hub.state().projects);
   check("2. Lanterns, the Builder, the Console helper and the Helper tray icon are projects", ["mod:lanterns", "ui:builder", "ui:console", "ui:tray"].every((i) => ids.includes(i)), ids.join(", "));

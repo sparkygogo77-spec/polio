@@ -57,13 +57,16 @@ try {
   const st = await page.evaluate(() => ({ ...window.__home.state(), path: location.pathname }));
   check("5. a load of the Builder lands on Home even when the board was last up", st.open && st.path === "/home", JSON.stringify(st));
 
+  /* 🏠 HOMEFLOAT: the pages are a pane, one category at a time. */
+  await page.click('[data-home-tab="pages"]', { timeout: 60_000 });
   await page.waitForSelector("[data-home-pages]", { timeout: 60_000 }).catch(() => {});
-  const pages = await page.evaluate(() => ({
+  const pages = { groups: [], list: [], lanterns: [], boxes: [] }, tabs = await page.evaluate(() => [...document.querySelectorAll("[data-home-page-tab]")].map((e) => e.dataset.homePageTab));
+  for (const t of [...tabs, "make"]) { await page.click(`[data-home-page-tab="${t}"]`); await page.waitForTimeout(120); const one = await page.evaluate(() => ({
     groups: window.__homePages?.groups() ?? [],
     list: window.__homePages?.list() ?? [],
     lanterns: [...document.querySelectorAll('[data-home-page-group="lanterns"] [data-home-page]')].map((e) => e.getAttribute("data-home-page")),
     boxes: [...document.querySelectorAll("[data-home-page]")].map((e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }),
-  }));
+  })); if (pages.groups.includes(t)) continue; const n = tabs.indexOf(t) * 10000; pages.groups.push(...one.groups); pages.list.push(...one.list); pages.lanterns.push(...one.lanterns); pages.boxes.push(...one.boxes.map(([a, b, c, d]) => [a + n, b, c + n, d])); }
   check("6. Home lists every page in categories (make, models, Lantern Ring mod, research, chats, helpers)",
     ["make", "models", "lanterns", "research", "chats", "helpers"].every((g) => pages.groups.includes(g)) && pages.list.length >= 25, `${pages.groups.join(", ")}; ${pages.list.length} pages`);
   check("6a. every registered page has a category (none left under Other pages)", !pages.groups.includes("other"), pages.groups.join(", "));
