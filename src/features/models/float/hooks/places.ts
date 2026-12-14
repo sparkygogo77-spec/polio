@@ -1,10 +1,18 @@
 /** 🧩 STAGESPLIT: window.__floatModels hooks for the place and the engine: loaded places, world size, shaders, floor, background, sun, pixels, GPU memory, warm-up, stills. Moved out of FloatModels.tsx unchanged. */
 import { type StageBg, setStageBg, useFloatModels } from "../store";
 import type { HookCtx } from "../FloatModels";
+import { labOf } from "../../light/lab";
+import { setDay } from "../../engine/day";
+import { setLab } from "../../light/store";
+import { galleryOf, setShow, useShow } from "../../light/gallery";
 
 export function placesHooks(c: HookCtx) {
   const { live } = c;
   return {
+    /* 💎 LIGHTLAB (tests/lightlab.mjs) */
+    light: (id: string) => { const st = live.get(id)?.stage; return st ? labOf(st)?.state() ?? null : null; },
+    lightHour: (hour: number) => setDay({ hour }),
+    lightSet: (p: { lab?: Parameters<typeof setLab>[0]; show?: Parameters<typeof setShow>[0]; look?: string; take?: number }) => { if (p.lab) setLab(p.lab); if (p.show) setShow(p.show); const st = p.look ? live.get(p.look)?.stage : null; if (st) galleryOf(st)?.look(p.take); return useShow.getState(); },
     shaders: (id: string) => live.get(id)?.stage.shadersNow() ?? null,
     gen: (id: string) => live.get(id)?.stage.genState() ?? null,
     /** The canvas's alpha at a fraction of its box (0 = clear). */
