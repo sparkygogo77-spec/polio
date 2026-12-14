@@ -24,6 +24,7 @@ import { FONT_LIST, stackOf, familyIn, type FontKind } from "./fontList";
 import { loadFamily } from "./loadFont";
 import { Spectrum } from "./Spectrum";
 import { PICK_GROUPS, REEL, reelIndex, reelStack, reelStep, J_PICKS } from "./picks";
+import { fontKeys } from "./fontWheels";
 import { NotesGround } from "../../coordpanel/NotesGround";
 import { groundKeys } from "@/features/texmake/groundKeys";
 import { togglePick, usePick } from "@/features/studio/interface/pick/PickMode";
@@ -226,7 +227,7 @@ export function LookMenu({ name, pointer, chat = null, onClose }: { name: string
       </Rows>
     ) },
   ];
-  return <SmallWheel data-part-look-panel={name} data-huefont-board="" data-panelfont-menu="" at={pointer} keys={keys} title={`Look · ${NAME_WORDS(name)}`} onClose={onClose} />;
+  return <SmallWheel data-part-look-panel={name} data-huefont-board="" data-panelfont-menu="" at={pointer} keys={fontKeys(keys, look, set)} title={`Look · ${NAME_WORDS(name)}`} onClose={onClose} />;
 }
 
 /**

@@ -16,7 +16,10 @@ export type Step =
   /** A face (one direction) or an edge (two) pulled; what is across from it stays. */
   | { t: "pull"; on: On; n: V3[]; by: number[] }
   /** An edge (two directions), or every edge round a face (one), taken off in stairs. */
-  | { t: "round"; on: On; n: V3[]; steps: number };
+  | { t: "round"; on: On; n: V3[]; steps: number }
+  | Rig;
+/** What a picked piece turns round (or slides along): `at` the point, `ax` the way, `far` degrees, or a slide in gun lengths. */
+export interface Rig { t: "rig"; on: On; how: "turn" | "slide"; ax: 0 | 1 | 2; at: V3; far: number }
 export interface MeshIn { name: string; pos: Float32Array; uv: Float32Array | null; index: Uint32Array }
 export interface MeshOut { pos: Float32Array; uv: Float32Array | null; index: Uint32Array; /** the block of each corner */ block: Int32Array }
 
@@ -118,6 +121,7 @@ export function shaped(meshes: readonly MeshIn[], steps: readonly Step[]): Map<s
   const work = (name: string) => { let w = works.get(name); if (!w) { const g = meshes.find((m) => m.name === name); if (!g) return null; w = { g, s: splitBlocks(g), pos: g.pos.slice(), boxes: new Map(), hit: false }; works.set(name, w); } return w; };
   const box = (w: Work, b: number) => { if (!w.boxes.has(b)) w.boxes.set(b, boxOf(w.g, w.s, b, w.pos)); return w.boxes.get(b)!; };
   for (const st of steps) {
+    if (st.t === "rig") continue;
     const on = (st.on.length ? st.on : meshes.map((m) => ({ m: m.name }) as On[number])).flatMap((x) => { const w = work(x.m); return w ? [{ w, b: x.b ? new Set(x.b) : null }] : []; });
     const reach = (n: V3) => { let lo = Infinity, hi = -Infinity; for (const { w, b } of on) for (let i = 0; i < w.s.block.length; i++) if (!b || b.has(w.s.block[i]!)) { const d = w.pos[i * 3]! * n[0] + w.pos[i * 3 + 1]! * n[1] + w.pos[i * 3 + 2]! * n[2]; if (d < lo) lo = d; if (d > hi) hi = d; } return { lo, hi, far: Math.max(1e-9, hi - lo) }; };
     const each = (put: (p: ArrayLike<number>) => V3) => {
@@ -200,12 +204,26 @@ function build(w: Work): MeshOut {
 /* ---------------------------------------------------------------------------------------------------- his list of steps */
 
 /** A step put on the list. The same dial moved again is the same step; a pull, or more stairs on the same edge, too. */
-export function addStep(steps: readonly Step[], s: Step): Step[] {
+export function addStep(steps: readonly Step[], s: Exclude<Step, Rig>): Step[] {
   const last = steps.at(-1), dirs = (n: V3[]) => n.map((v) => v.map((x) => x.toFixed(3)).join()).join("|");
-  const same = last && last.t === s.t && onKey(last.on) === onKey(s.on) && (last.t === "size" ? last.ax === (s as typeof last).ax : dirs(last.n) === dirs((s as typeof last).n));
+  const same = last && last.t !== "rig" && last.t === s.t && onKey(last.on) === onKey(s.on) && (last.t === "size" ? last.ax === (s as typeof last).ax : dirs(last.n) === dirs((s as typeof last).n));
   if (!same) return [...steps, s];
   const merged = last!.t === "pull" ? { ...last!, by: last!.by.map((x, i) => x + (s as typeof last & { by: number[] }).by[i]!) } : s;
   return [...steps.slice(0, -1), merged as Step];
+}
+export const rigOf = (steps: readonly Step[], on: On) => steps.find((s): s is Rig => s.t === "rig" && onKey(s.on) === onKey(on)) ?? null;
+/** One rig for each piece: set again, or taken off with null. */
+export const setRig = (steps: readonly Step[], on: On, rig: Rig | null): Step[] => [...steps.filter((s) => s.t !== "rig" || onKey(s.on) !== onKey(on)), ...(rig ? [rig] : [])];
+/**
+ * The piece a block belongs to, when its mesh is many things at once (a frame is grip, guard and the black run under the
+ * barrel): the blocks at its height, on its end of the gun.
+ */
+export function pieceOf(g: MeshIn, block: number): number[] {
+  const s = splitBlocks(g), lo = Array.from({ length: s.count }, () => [Infinity, Infinity]), hi = Array.from({ length: s.count }, () => [-Infinity, -Infinity]);
+  let a = Infinity, z = -Infinity;
+  for (let i = 0; i < s.block.length; i++) { const b = s.block[i]!; for (const k of [0, 1]) { const v = g.pos[i * 3 + k]!; lo[b]![k] = Math.min(lo[b]![k]!, v); hi[b]![k] = Math.max(hi[b]![k]!, v); } a = Math.min(a, g.pos[i * 3]!); z = Math.max(z, g.pos[i * 3]!); }
+  const mid = (b: number, k: number) => (lo[b]![k]! + hi[b]![k]!) / 2, tall = Math.max(hi[block]![1]! - lo[block]![1]!, (z - a) * 0.03), half = (a + z) / 2, front = mid(block, 0) > half;
+  return lo.flatMap((_, b) => (b === block || (Math.abs(mid(b, 1) - mid(block, 1)) <= tall * 0.75 && mid(b, 0) > half === front) ? [b] : []));
 }
 /** How big it is now against the maker's, that way. */
 export const sizeNow = (steps: readonly Step[], on: On, ax: number) => { const k = onKey(on); for (let i = steps.length - 1; i >= 0; i--) { const s = steps[i]!; if (s.t === "size" && s.ax === ax && onKey(s.on) === k) return s.k; } return 1; };

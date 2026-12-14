@@ -25,12 +25,6 @@ export function emptyQuad(hand: XY, spot: XY, win: { w: number; h: number }): Qu
   return quadOf(win.w / 2 - spot.x, win.h / 2 - spot.y);
 }
 
-/** Where the wheel's middle goes: on the click, moved only as far as keeps it whole. */
-export function wheelSpot(p: XY, win: { w: number; h: number }, reach: number): XY {
-  const keep = (v: number, size: number) => (size < 2 * (reach + 8) ? size / 2 : Math.max(reach + 8, Math.min(size - reach - 8, v)));
-  return { x: Math.round(keep(p.x, win.w)), y: Math.round(keep(p.y, win.h)) };
-}
-
 const cut = (ids: string[], q: Quad, band: Slice["band"]): Slice[] => ids.map((id, i) => ({ id, quad: q, band, from: q / 4 + i / ids.length / 4, to: q / 4 + (i + 1) / ids.length / 4 }));
 
 /**
@@ -52,15 +46,6 @@ export function firstWheel(keys: readonly { id: string; whole?: boolean; inner?:
 export function insideWheel(ids: readonly string[], empty: Quad): Slice[] {
   const n = ids.length, each = Math.min(0.25, 0.75 / Math.max(1, n)), start = empty / 4 + 0.25 + (0.75 - each * n) / 2;
   return ids.map((id, i) => { const from = start + each * i, to = from + each; return { id, from, to, band: "whole" as const, quad: (Math.floor((((from + to) / 2) % 1) * 4) % 4) as Quad }; });
-}
-
-/** The settings' plate, in the empty quadrant with its corner at the middle; null when that quadrant has no room for it. */
-export function plateSpot(spot: XY, empty: Quad, w: number, h: number, win: { w: number; h: number }, gap = 9): { x: number; y: number; maxH: number } | null {
-  const right = empty < 2, down = empty === 1 || empty === 2;
-  const roomX = right ? win.w - 8 - (spot.x + gap) : spot.x - gap - 8, roomY = down ? win.h - 8 - (spot.y + gap) : spot.y - gap - 8;
-  if (roomX < w || roomY < Math.min(h, 260)) return null;
-  const tall = Math.min(h, roomY);
-  return { x: right ? spot.x + gap : spot.x - gap - w, y: down ? spot.y + gap : spot.y - gap - tall, maxH: roomY };
 }
 
 /** A value's share of its range, and the value at a share, kept to its step. */

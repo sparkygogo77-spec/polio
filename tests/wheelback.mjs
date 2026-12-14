@@ -11,22 +11,21 @@
  * src/features/agents/coordpanel/answered.ts, src/features/studio/interface/pick/PickMode.tsx
  */
 import * as W from "../src/features/studio/radial/wheelLayout.ts";
-import { WHEEL_LOOKS, LOOK_KEY } from "../src/features/studio/radial/wheelLooks.ts";
+import { WHEEL_LOOKS, wheelLook } from "../src/features/studio/radial/wheelLooks.ts";
 import { checker, openPanel } from "./lib/bezel-panel.mjs";
 const { check, done } = checker();
 const win = { w: 1500, h: 950 };
 
 /* ------------------------------------------------------------------ part A */
-const open = (x, y) => { const s = W.wheelSpot({ x, y }, win, 124); return [s, W.emptyQuad({ x, y }, s, win)]; };
-check("A1. with room the wheel stands on the click, its empty quarter toward the middle of the window", JSON.stringify([open(300, 700), open(1200, 200)]) === JSON.stringify([[{ x: 300, y: 700 }, 0], [{ x: 1200, y: 200 }, 2]]), JSON.stringify([open(300, 700), open(1200, 200)]));
-check("A2. pushed in from a corner, the empty quarter faces the hand", open(1490, 940)[1] === 1 && open(5, 5)[1] === 3);
+check("A1. the wheel stands off the click, its empty quarter toward it (🎡 PARTWHEEL)", [[300, 700], [1200, 200], [1490, 940], [5, 5]].every(([x, y]) => { const o = W.offSpot({ x: x - 12, y: y - 12, w: 24, h: 24 }, win, 132, null), dx = x - o.spot.x, dy = y - o.spot.y; return Math.hypot(dx, dy) > 10 && W.quadOf(dx, dy) === o.empty; }));
+
 const keys = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }, { id: "e", inner: true }, { id: "f", inner: true }, { id: "g", whole: true }];
 const inQuad = (s, q) => { const m = (((s.from + s.to) / 2) % 1) * 4; return m > q && m < q + 1; };
 check("A3. every key has a place and none is in the empty quarter", [0, 1, 2, 3].every((q) => { const f = W.firstWheel(keys, q), i = W.insideWheel(keys.map((k) => k.id), q); return f.length === 7 && i.length === 7 && ![...f, ...i].some((s) => inQuad(s, q)); }));
 check("A4. the crosshair has the whole quarter over or under the empty one", [0, 1, 2, 3].every((q) => { const g = W.firstWheel(keys, q).find((s) => s.id === "g"); return g.quad === W.overOf(q) && g.band === "whole" && Math.abs(g.to - g.from - 0.25) < 1e-9; }));
-check("A5. settings stand in the empty quarter when it has the room, else not", W.plateSpot({ x: 300, y: 700 }, 0, 272, 300, win)?.x === 309 && W.plateSpot({ x: 1400, y: 700 }, 0, 272, 300, win) === null);
+check("A5. controls too big for a slice stand outside the wheel, off the thing", (() => { const t = { x: 300, y: 420, w: 60, h: 40 }, o = W.offSpot(t, win, 132, null), p = W.plateOff(t, o.spot, 132, 272, 300, win); return (p.x + 272 <= o.spot.x - 132 || p.x >= o.spot.x + 132 || p.y + 300 <= o.spot.y - 132 || p.y >= o.spot.y + 132) && (p.x + 272 <= t.x || p.x >= t.x + t.w || p.y + 300 <= t.y || p.y >= t.y + t.h); })());
 check("A6. along a slice: its ends and its middle", [[0, 0], [0.125, 0.5], [0.25, 1]].every(([t, want]) => Math.abs(W.alongSlice(Math.sin(t * 2 * Math.PI) * 90, -Math.cos(t * 2 * Math.PI) * 90, 0, 0.25) - want) < 1e-6) && W.valueAt(0.5, 8, 32, 1) === 20);
-check("A7. nine looks, each its own", WHEEL_LOOKS.length === 9 && new Set(WHEEL_LOOKS.map(({ id, name, ...l }) => JSON.stringify(l))).size === 9);
+check("A7. look E is the one worn, and A is off", wheelLook().id === "E" && !WHEEL_LOOKS.some((l) => l.id === "A"));
 
 const BASE = (process.argv[2] ?? "").replace(/\/$/, "");
 if (!BASE) { console.log("(B skipped: no Builder URL)"); process.exit(done()); }
@@ -46,8 +45,8 @@ try {
   const mid = async (id) => { const r = await key(id).boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
   await openWheel();
   const w = await page.evaluate(() => { const e = document.querySelector("[data-small-wheel]"), r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, empty: Number(e.dataset.wheelEmpty), ids: [...e.querySelectorAll("[data-shard]")].map((p) => p.dataset.shard), bands: Object.fromEntries([...e.querySelectorAll("[data-shard]")].map((p) => [p.dataset.shard, p.dataset.shardBand])) }; });
-  check("B1. the wheel opens round the click", Math.hypot(w.x - hand.x, w.y - hand.y) < 130 && (hand.x < 132 || hand.y < 132 || Math.hypot(w.x - hand.x, w.y - hand.y) < 2), JSON.stringify({ hand, w }));
-  check("B1. the crosshair has Delete's old quarter; the small keys the inner band", w.bands.prompt === "whole" && w.bands.style === "inner" && w.bands.font === "outer", JSON.stringify(w.bands));
+  check("B1. the click is in the empty quarter, under no key", await page.evaluate(([x, y]) => !document.elementFromPoint(x, y)?.closest("[data-shard]"), [hand.x, hand.y]), JSON.stringify({ hand, w }));
+  check("B1. the crosshair has Delete's old quarter; three keys and one small one (🎡 PARTWHEEL, wheel A)", w.bands.prompt === "whole" && w.bands.rest === "inner" && w.bands.font === "outer" && Object.keys(w.bands).length === 5, JSON.stringify(w.bands));
   const onEmpty = await page.evaluate(({ x, y, q }) => { const [sx, sy] = [[1, -1], [1, 1], [-1, 1], [-1, -1]][q]; return !!document.elementFromPoint(x + sx * 55, y + sy * 55)?.closest("[data-shard]"); }, { x: w.x, y: w.y, q: w.empty });
   check("B1. nothing stands in the empty quarter", !onEmpty);
   await shoot("1-wheel");
@@ -60,7 +59,7 @@ try {
   await key("size").click(); await page.waitForTimeout(250);
   const tag = await rectOf("[data-small-wheel-tag]");
   const where = await page.evaluate(() => { const t = document.querySelector("[data-small-wheel-tag]"), r = t.getBoundingClientRect(); return { inWheel: t.hasAttribute("data-in-wheel"), covers: [...document.querySelectorAll("[data-small-wheel] [data-shard]")].filter((p) => { const q = p.getBoundingClientRect(); return q.x + q.width / 2 > r.x && q.x + q.width / 2 < r.right && q.y + q.height / 2 > r.y && q.y + q.height / 2 < r.bottom; }).map((p) => p.dataset.shard) }; });
-  check("B3. its controls stand in the empty quarter, whole in the window, over no key", where.inWheel && !where.covers.length && tag.x >= 0 && tag.y >= 0 && tag.r <= 1500 && tag.b <= 950, JSON.stringify({ tag, where }));
+  check("B3. its controls stand whole in the window, over no key", !where.covers.length && tag.x >= 0 && tag.y >= 0 && tag.r <= 1500 && tag.b <= 950, JSON.stringify({ tag, where }));
   await shoot("2-settings-in-wheel");
   await page.keyboard.press("Escape"); await openWheel();
   await key("prompt").click(); await page.waitForTimeout(150);
@@ -88,25 +87,22 @@ try {
   await shoot("4-line");
   await page.keyboard.press("Control+a"); await page.keyboard.press("Delete");
 
-  /* Nine looks: each opens, has its keys, and stays in the window; the round's pictures. */
+  /* 🎡 PARTWHEEL: the four font wheels open whole with few sections, and everything is still reachable; the round's pictures. */
   const bad = [];
-  for (const l of WHEEL_LOOKS) {
-    await page.evaluate(([k, v]) => localStorage.setItem(k, v), [LOOK_KEY, l.id]);
+  for (const l of ["A", "B", "C", "D"]) {
+    await page.evaluate((v) => localStorage.setItem("polio.wheel.fonts", v), l);
     await openWheel();
-    const crop = { x: 0, y: Math.max(0, w.y - 210), width: 560, height: 420 };
-    await key("font").hover(); await page.waitForTimeout(200);
-    if (shots) await page.screenshot({ path: `${shots}/look-${l.id}-1.png`, clip: crop });
-    await key("mark").click(); await page.waitForTimeout(200);
-    if (shots) await page.screenshot({ path: `${shots}/look-${l.id}-2.png`, clip: crop });
-    const n = await page.locator("[data-small-wheel] [data-shard^='mark-']").count();
-    const r = await page.evaluate(() => ({ look: document.querySelector("[data-small-wheel]").dataset.wheelLook, out: [...document.querySelectorAll("[data-small-wheel] [data-shard]")].some((p) => { const q = p.getBoundingClientRect(); return q.x < 0 || q.y < 0 || q.right > innerWidth || q.bottom > innerHeight; }) }));
-    await page.keyboard.press("Escape"); await openWheel();
-    await key("size").click(); await page.waitForTimeout(250);
-    if (shots) await page.screenshot({ path: `${shots}/look-${l.id}-3.png`, clip: crop });
+    const ids = await page.$$eval("[data-small-wheel] [data-shard]", (e) => e.map((x) => x.dataset.shard)), o = await page.$eval("[data-small-wheel]", (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, out: [...e.querySelectorAll("[data-shard]")].some((p) => { const q = p.getBoundingClientRect(); return q.x < 0 || q.y < 0 || q.right > innerWidth || q.bottom > innerHeight; }) }; });
+    const clip = { x: Math.max(0, o.x - 200), y: Math.max(0, o.y - 170), width: 400, height: 340 };
+    if (shots) await page.screenshot({ path: `${shots}/font-${l}-1.png`, clip });
+    await key({ A: "rest", B: "letters", C: "tune", D: "rest" }[l]).click(); await page.waitForTimeout(250);
+    if (shots) await page.screenshot({ path: `${shots}/font-${l}-2.png`, clip });
+    const inn = await page.$$eval("[data-small-wheel] [data-shard]", (e) => e.length);
     await page.keyboard.press("Escape");
-    if (n !== 8 || r.look !== l.id || r.out) bad.push({ id: l.id, n, ...r });
+    if (ids.length > 6 || o.out || inn < 3) bad.push({ l, ids, inn, out: o.out });
   }
-  check("B7. all nine looks open whole, with Mark up's eight tools inside", !bad.length, JSON.stringify(bad));
+  await page.evaluate(() => localStorage.removeItem("polio.wheel.fonts"));
+  check("B7. four font wheels, at most five sections and the crosshair", !bad.length, JSON.stringify(bad));
   check("B8. no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) { check("ran to the end", false, String(e.stack ?? e).slice(0, 700)); await shoot("x-failed").catch(() => {}); }
 await browser.close();

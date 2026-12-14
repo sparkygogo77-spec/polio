@@ -2,11 +2,9 @@
 /**
  * 🎡 PARTWHEEL live (J, 13 Dec 2026), with the mouse alone on the real Desert Eagle: only the barrel goes shiny, the slide
  * wider, the piece under it shorter, then all of it undone. The wheel never covers what he clicked.
- *   SHOTS=<dir> START_DEV=1 node --import ../shared/pw-args.mjs tests/partwheel-live.mjs http://localhost:3820
+ *   SHOTS=<dir> PW_DEV=3820 node --import ../shared/pw-args.mjs tests/partwheel-live.mjs http://localhost:3820
  */
 import fs from "node:fs";
-import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
 import { chromium } from "playwright-core";
 import { checker } from "./header-lib.mjs";
 import { readBoard, seedBoard } from "./lib/board.mjs";
@@ -14,14 +12,6 @@ const BASE = (process.argv[2] ?? "http://localhost:3820").replace(/\/$/, ""), SH
 const GUN = process.env.GUN ?? "C:/Users/Josh/Documents/LanternLive/creatures/arsenal/rn_deagle_2_C.glb";
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const { check, done } = checker();
-const up = () => fetch(`${BASE}/api/version`, { signal: AbortSignal.timeout(60_000) }).then((r) => r.ok, () => false);
-if (process.env.START_DEV && !(await up())) {
-  const port = new URL(BASE).port, log = fs.openSync(path.resolve(`../agents/running/partwheel-${port}.log`), "w");
-  let srv; const start = () => { srv = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--turbopack", "-p", port], { windowsHide: true, stdio: ["ignore", log, log], env: { ...process.env, NODE_OPTIONS: "", POLIO_TURBO_ROOT: "C:/Users/Josh/Downloads" } }); srv.on("exit", (c) => console.log("  dev server went out:", c));
-  spawnSync(process.execPath, [path.resolve("../agents/hooks/label.mjs"), String(srv.pid), "PARTWHEEL", "Builder dev server for tests/partwheel-live.mjs", port], { cwd: path.resolve("..") }); }; start();
-  process.on("exit", () => { spawnSync("taskkill", ["/PID", String(srv.pid), "/T", "/F"], { windowsHide: true }); });
-  for (let i = 0; i < 150; i++) { if (srv.exitCode !== null) start(); if (await up()) { await new Promise((r) => setTimeout(r, 4000)); if (await up()) break; } await new Promise((r) => setTimeout(r, 2000)); }
-}
 const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1400, height: 860 } }), errors = [];
 page.setDefaultTimeout(60_000);
 page.on("pageerror", (e) => errors.push(e.message));
@@ -42,12 +32,12 @@ try {
   if (process.env.DEBUG) console.log(JSON.stringify(was).slice(0, 500), errors.slice(0, 2));
   /* a spot of this part that is really in view: the wheel says which part it took */
   const open = async (mesh) => {
-    const c = await F("anvilPartAt", id, mesh);
-    for (const [dx, dy] of [[30, -4], [0, 0], [10, 0], [-10, 0], [25, -4], [-25, -4], [45, -6], [-45, 4], [70, -8], [-70, 4], [0, -12], [0, 12], [30, 10], [-30, 10], [100, -8], [100, 4], [120, 0]]) {
+    const c = await F("anvilPartAt", id, mesh === "root_mesh" ? "barrel_mesh" : mesh);
+    for (const [dx, dy] of [...(mesh === "slide_mesh" ? [[-25, -4]] : mesh === "root_mesh" ? [[20, 45], [20, 40], [20, 50], [20, 36]] : []), [30, -4], [0, 0], [10, 0], [-10, 0], [25, -4], [-25, -4], [45, -6], [-45, 4], [70, -8], [-70, 4], [0, -12], [0, 12], [30, 10], [-30, 10], [100, -8], [100, 4], [120, 0]]) {
       await page.mouse.click(c[0] + dx, c[1] + dy, { button: "right" });
       const on = await page.waitForSelector("[data-gun-wheel]", { timeout: 25_000 }).then((e) => e.getAttribute("data-gun-wheel")).catch(() => null);
       if (process.env.DEBUG) console.log(mesh, dx, dy, on);
-      if (on === `m:${mesh}`) return { x: c[0] + dx, y: c[1] + dy };
+      if (on?.includes(`:${mesh}`)) return { x: c[0] + dx, y: c[1] + dy };
       if (await page.locator("[data-small-wheel-middle]").count()) { await page.locator("[data-small-wheel-middle]").click(); await page.waitForTimeout(150); }
     }
     throw new Error(`no spot of ${mesh}`);
@@ -64,17 +54,22 @@ try {
   await shut(); await open("slide_mesh"); await key("gun-size").click(); await scroll("gun-wide", 8); m = await M();
   check("3. the slide is wider and no longer", m.slide_mesh.size[2] > was.slide_mesh.size[2] * 1.2 && m.slide_mesh.size[0] === was.slide_mesh.size[0], JSON.stringify([was.slide_mesh.size, m.slide_mesh.size]));
   await shot("3-wider"); await shut();
-  await open("root_mesh"); await key("gun-size").click(); await scroll("gun-long", -5); m = await M();
-  check("4. the piece under it is shorter", m.root_mesh.size[0] < was.root_mesh.size[0] * 0.9, JSON.stringify([was.root_mesh.size, m.root_mesh.size]));
+  await open("root_mesh"); await key("gun-size").click(); const b0 = await F("anvilBlocks", id, "root_mesh"); await scroll("gun-long", -5); m = await M(); const b1 = await F("anvilBlocks", id, "root_mesh");
+  const moved = b0.filter((x, i) => x !== b1[i]).length;
+  check("4. the piece he clicked is shorter, the rest of the frame as it was", moved > 0 && moved < 12 && m.root_mesh.size[0] < was.root_mesh.size[0] * 0.95 && m.root_mesh.size[1] === was.root_mesh.size[1], `${moved} of ${b0.length} blocks, ${was.root_mesh.size} to ${m.root_mesh.size}`);
   await shot("4-shorter"); await page.locator("[data-small-wheel-middle]").click();
   await key("gun-stretch").click(); await page.waitForSelector("[data-gun-stretch]"); const before = JSON.stringify(await M()), c = await open2();
   async function open2() { const q = await F("anvilPartAt", id, "slide_mesh"); await page.mouse.move(q[0], q[1]); await page.mouse.down(); await page.mouse.move(q[0] + 12, q[1] - 22, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(200); return q; }
   check("5. a drag on the gun itself changes its shape", JSON.stringify(await M()) !== before); await shot("5-stretch");
   await page.mouse.click(c[0], c[1], { button: "right" }); await page.waitForSelector("[data-gun-wheel]");
-  for (let i = 0; i < 12; i++) { await key("gun-undo").click(); await page.waitForTimeout(60); }
-  check("6. undo takes all of it back", JSON.stringify(await M()) === JSON.stringify(was)); await shot("6-undone");
-  await key("gun-pick").click(); check("7. down to one block", (await page.getAttribute("[data-gun-wheel]", "data-gun-wheel")).startsWith("b:"));
+  let undone = 0; while (undone < 40 && (await key("gun-undo").getAttribute("aria-label")) !== "Undo (0)") { await key("gun-undo").click(); await page.waitForTimeout(80); undone++; }
+  check("6. undo takes all of it back", JSON.stringify(await M()) === JSON.stringify(was) && undone > 3, `${undone} presses`); await shot("6-undone");
+  for (let i = 0; i < 4 && !(await page.textContent("[data-gun-what]").catch(() => "")).startsWith("one block"); i++) { await key("gun-pick").click(); await page.waitForTimeout(150); }
+  check("7. down to one block", (await page.getAttribute("[data-gun-wheel]", "data-gun-wheel")).startsWith("b:"), await page.getAttribute("[data-gun-wheel]", "data-gun-wheel"));
   await key("gun-size").click(); await scroll("gun-round", 4); await shot("7-round"); check("7b. one block rounded", JSON.stringify(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("polio.anvil.tune.v1")))[0].steps)).includes('"round"'));
+  await page.locator("[data-small-wheel-middle]").click(); await key("gun-rig").click(); const part = (await page.getAttribute("[data-gun-wheel]", "data-gun-wheel")).replace(/^.:|#.*$/g, ""), r0 = JSON.stringify(await F("anvilBlocks", id, part));
+  await key("gun-swing").click(); await page.waitForTimeout(1500); const r1 = JSON.stringify(await F("anvilBlocks", id, part)); await shot("8-rig"); await key("gun-swing").click(); await page.waitForTimeout(500);
+  check("7c. rigged, it moves, and stops where it was", r0 !== r1 && JSON.stringify(await F("anvilBlocks", id, part)) === r0);
   check("8. no page errors", !errors.length, errors.slice(0, 2).join(" | "));
 } catch (e) { check("ran to the end", false, String(e.stack ?? e).slice(0, 500)); if (SHOTS) await page.screenshot({ path: `${SHOTS}/x.jpg`, type: "jpeg" }).catch(() => {}); }
 await browser.close();

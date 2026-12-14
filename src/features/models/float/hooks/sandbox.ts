@@ -72,6 +72,8 @@ export function sandboxHooks(c: HookCtx) {
     fish: (id: string) => live.get(id)?.stage.fishState() ?? null,
     /* 🔨 ANVIL (tests/anvil-live.mjs): the anvil, what lies on it, and where a point of it is on screen. */
     anvil: (id: string) => live.get(id)?.stage.anvilState() ?? null,
+    /** 🎡 PARTWHEEL: where each block of a mesh is */
+    anvilBlocks: (id: string, mesh: string) => { const r = live.get(id)?.stage.anvil?.now?.root, o = r && meshesOf(r).find((x) => x.g.name === mesh); return r && o ? [...new Set(o.block)].map((b) => { const x = boundsOf(r, [{ m: mesh, b: [b] }]); return [...x.min.toArray(), ...x.max.toArray()].map((v) => v.toFixed(4)).join(); }) : null; },
     /* 🎡 PARTWHEEL: each mesh on the anvil: its size in the gun's space, and how rough it is drawn */
     anvilMeshes: (id: string) => { const r = live.get(id)?.stage.anvil?.now?.root; return r ? Object.fromEntries(meshesOf(r).map((o) => { const b = boundsOf(r, [{ m: o.g.name }]); return [o.g.name, { size: [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z].map((x) => Math.round(x * 1e4) / 1e4), rough: [o.mesh.material].flat().map((m) => Math.round((m as import("three").MeshStandardMaterial).roughness * 1000) / 1000) }]; })) : null; },
     anvilSee: (id: string, at: [number, number, number], look: [number, number, number]) => live.get(id)?.stage.setViewAt(at, look),

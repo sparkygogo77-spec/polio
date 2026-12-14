@@ -4,7 +4,7 @@
  * barrel's alone. The maker's shape and material are kept beside each mesh and everything is worked out from them again.
  */
 import * as THREE from "three";
-import { splitBlocks, shaped, type MeshIn, type On, type V3 } from "./blocks";
+import { splitBlocks, shaped, type MeshIn, type On, type Rig, type V3 } from "./blocks";
 import { groupOf, slotOf, type Values } from "./forgeRules";
 import { partSteps, partValues } from "./tune";
 
@@ -75,14 +75,14 @@ export function wearShape(root: THREE.Object3D, url: string) {
     const base = { ...partValues(url, o.group), ...partValues(url, `m:${o.g.name}`) }, count = splitBlocks(o.g).count;
     const looks: { v: Values; b: Set<number> }[] = [];
     for (let b = 0; b < count; b++) { const v = partValues(url, `b:${o.g.name}#${b}`); if (Object.keys(v).length) looks.push({ v: { ...base, ...v }, b: new Set([b]) }); }
-    const s = shapes?.get(o.g.name) ?? null, sig = JSON.stringify([base, looks.map((l) => [...l.b, l.v]), s ? steps : 0]);
+    const rigged = steps.some((x) => x.t === "rig" && x.on.some((y) => y.m === o.g.name)), s = shapes?.get(o.g.name) ?? null, sig = JSON.stringify([base, looks.map((l) => [...l.b, l.v]), s ? steps : 0, rigged]);
     if (sig === o.sig) continue;
-    o.sig = sig;
+    o.sig = sig; still.delete(o.mesh.geometry);
     if (o.mesh.geometry !== o.geometry) o.mesh.geometry.dispose();
     for (const m of [o.mesh.material].flat()) if (m !== o.material) m.dispose();
     o.block = s?.block ?? splitBlocks(o.g).block;
     const painted = [base, ...looks.map((l) => l.v)].some((v) => v.tex !== undefined || v.tint !== undefined);
-    if (!s && !looks.length && !painted) o.mesh.geometry = o.geometry;
+    if (!s && !looks.length && !painted && !rigged) o.mesh.geometry = o.geometry;
     else {
       const g = new THREE.BufferGeometry(), pos = (s?.pos ?? o.g.pos).slice(), index = s?.index ?? o.g.index, v = new THREE.Vector3();
       const uv1 = new Float32Array((pos.length / 3) * 2), k = 5 / far;
@@ -107,6 +107,29 @@ export function wearShape(root: THREE.Object3D, url: string) {
     o.mesh.material = looks.length ? [dye(o.material, base), ...looks.map((l) => dye(o.material, l.v))] : Object.keys(base).some((x) => ["shine", "metal", "shade", "tint", "tex"].includes(x)) ? dye(o.material, base) : o.material;
   }
 }
+
+/** 🎡 PARTWHEEL: his rigs on the move: `k` from 0 (at rest) to 1 (all the way). At rest the corners go back exactly. */
+const still = new WeakMap<THREE.BufferGeometry, Float32Array>();
+export function moveShape(root: THREE.Object3D, url: string, k: number) {
+  const rigs = partSteps(url).filter((s): s is Rig => s.t === "rig"), own = meshesOf(root), len = boundsOfAll(own);
+  for (const o of own) {
+    const mine = rigs.filter((r) => r.on.some((x) => x.m === o.g.name)), at = o.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    if (!mine.length || o.mesh.geometry === o.geometry) continue;
+    let rest = still.get(o.mesh.geometry);
+    if (!rest) still.set(o.mesh.geometry, (rest = Float32Array.from(at.array)));
+    (at.array as Float32Array).set(rest);
+    const v = new THREE.Vector3();
+    for (const r of mine) {
+      const ax = new THREE.Vector3().setComponent(r.ax, 1), m = new THREE.Matrix4();
+      if (r.how === "turn") m.makeTranslation(...r.at).multiply(new THREE.Matrix4().makeRotationAxis(ax, THREE.MathUtils.degToRad(r.far) * k)).multiply(new THREE.Matrix4().makeTranslation(-r.at[0], -r.at[1], -r.at[2])); else { ax.multiplyScalar(r.far * len * k); m.makeTranslation(ax.x, ax.y, ax.z); }
+      m.premultiply(o.toMesh).multiply(o.toGun);
+      const b = r.on.find((x) => x.m === o.g.name)!.b;
+      for (let i = 0; i < at.count; i++) if (!b || b.includes(o.block[i]!)) v.fromBufferAttribute(at, i).applyMatrix4(m).toArray(at.array, i * 3);
+    }
+    at.needsUpdate = true; o.mesh.geometry.boundingSphere = null; o.mesh.geometry.boundingBox = null;
+  }
+}
+const boundsOfAll = (own: Own[]) => { let lo = Infinity, hi = -Infinity; for (const o of own) for (let i = 0; i < o.g.pos.length; i += 3) { lo = Math.min(lo, o.g.pos[i]!); hi = Math.max(hi, o.g.pos[i]!); } return Math.max(1e-6, hi - lo); };
 
 /* ------------------------------------------------------------------------------------------- what is under the pointer */
 

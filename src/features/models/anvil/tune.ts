@@ -37,10 +37,10 @@ export function resetPart(url: string, group: string) { const k = of(url), on = 
 export const partSteps = (url: string): Step[] => of(url).steps ?? [];
 const stateOf = (url: string) => { const k = of(url); return JSON.stringify({ off: k.off, on: k.on, steps: k.steps ?? [] }); };
 const past = new Map<string, { tag: string; at: number; state: string }[]>();
-/** Call before a change: the same control moved again within a second is one change. */
+/** Call before a change: the same control moved again within a moment is one change. */
 export function remember(url: string, tag: string) {
   const k = partKey(url), list = past.get(k) ?? [], last = list.at(-1), now = Date.now();
-  if (last && last.tag === tag && now - last.at < 1000) { last.at = now; return; }
+  if (last && last.tag === tag && now - last.at < 2500) { last.at = now; return; }
   past.set(k, [...list.slice(-79), { tag, at: now, state: stateOf(url) }]);
 }
 const putState = (url: string, state: string, more: Partial<Kept> = {}) => keep({ ...useTune.getState().all, [partKey(url)]: { ...of(url), ...(JSON.parse(state) as Pick<Kept, "off" | "on" | "steps">), ...more } });
