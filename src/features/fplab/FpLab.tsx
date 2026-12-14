@@ -11,13 +11,14 @@
  */
 import * as React from "react";
 import type { RouteProps } from "@/core/types";
-import { type Clip, type Take, SLOTS, sampleTake } from "./clip";
+import { type Clip, type Take, sampleTake } from "./clip";
 import { LabRig, type Grip, type PlayHost, type View } from "./stage";
 import { Playtest } from "@/features/playtest/Playtest";
 import lanternCharge from "./clips/lantern-charge.json";
 import ringConstruct from "./clips/ring-construct.json";
 import gripDefaults from "./grips.json";
 import { LabQueue } from "@/features/animmap/LabQueue";
+import { RateRail } from "@/features/rounds/RateRail";
 
 const CHARGE = lanternCharge as unknown as Clip;
 const RING = ringConstruct as unknown as Clip;
@@ -30,7 +31,6 @@ const ITEMS = [
 ];
 const FALLBACK: Record<View, Grip> = { fp: { p: [0, 0.02, -0.04], r: [0, 25, 0], s: 0.6 }, tp: { p: [0, -0.36, -0.04], r: [0, 0, 0], s: 1 } };
 const GRIP_KEY = "fplab.grips";
-const VERDICT_KEY = "fplab.verdicts";
 
 type Grips = Record<string, Record<View, Grip>>;
 function readJson<T>(key: string, empty: T): T {
@@ -77,12 +77,13 @@ export function LabPanel({ play }: { play: PlayHost }) {
   const [playing, setPlaying] = React.useState(false);
   const [loop, setLoop] = React.useState(true);
   const [speed, setSpeed] = React.useState(1);
-  const [verdicts, setVerdicts] = React.useState<Record<string, string>>({});
+  const [gripOn, setGripOn] = React.useState(false);
+  const root = React.useRef<HTMLDivElement>(null), room = useRoom(root);
   const [ready, setReady] = React.useState(false);
   const live = React.useRef({ t: 0, playing: false, loop: true, speed: 1, take, view });
   live.current = { ...live.current, playing, loop, speed, take, view };
 
-  React.useEffect(() => { setGrips(readJson(GRIP_KEY, {})); setVerdicts(readJson(VERDICT_KEY, {})); }, []);
+  React.useEffect(() => { setGrips(readJson(GRIP_KEY, {})); }, []);
   /* 🗃 ANIMGROUP: /fplab?clip=<id> (the First person card on the Feed and Animations) opens on that clip. */
   React.useEffect(() => { const c = CLIPS.find((k) => k.id === new URLSearchParams(window.location.search).get("clip")); if (c) { setClipId(c.id); setTakeId(c.takes[0]!.id); } }, []);
 
@@ -170,7 +171,6 @@ export function LabPanel({ play }: { play: PlayHost }) {
     setClipId(k.id); setTakeId(c.take);
     live.current.t = x;
   }, []);
-  const mark = (id: string, v: string) => { const next = { ...verdicts, [id]: verdicts[id] === v ? "" : v }; setVerdicts(next); writeJson(VERDICT_KEY, next); };
 
   const slider = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void, key?: string) => (
     <label key={key ?? label} className="flex items-center gap-2 text-[11px] text-fg-muted">
@@ -180,68 +180,68 @@ export function LabPanel({ play }: { play: PlayHost }) {
     </label>
   );
 
+  const mine = CLIPS.filter((x) => x.item === "ring" || x.item === item.replace(/_(g3|L1)$/, ""));
   return (
-      <aside data-fplab-panel="" data-fplab={ready ? "ready" : "loading"} data-fplab-view={view} className="flex h-full w-[300px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-border bg-panel p-3 text-sm">
-        <div className="text-base font-bold text-fg">🔦 First-person lab</div>
+    <div ref={root} data-fplab-room="" className="pointer-events-none absolute inset-0">
+      {/* 🌳 ANIMTREE (J, 13 Dec: "lets reformat this first person lab please into another place"): one slim strip along the
+          top, under the sandbox's own bar and clear of the hotbar, so the hand and the world stay in sight. Ratings only. */}
+      <div data-fplab-panel="" data-fplab={ready ? "ready" : "loading"} data-fplab-view={view} data-markup-pass="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
+        className="pointer-events-auto absolute flex flex-col gap-1.5 overflow-y-auto rounded-xl border border-border bg-panel p-2 text-xs text-fg" style={{ left: room.left, right: room.right + 48, top: room.top, maxWidth: 860, maxHeight: "42%", marginInline: "auto" }}>
         <LabQueue drive={driveQueue} />
-
-        <section className="flex gap-1.5" data-fplab-views="">
-          {(["fp", "tp"] as const).map((v) => (
-            <button key={v} type="button" data-fplab-viewbtn={v} aria-pressed={view === v} onClick={() => setView(v)} className={`${btn} flex-1 ${view === v ? on : ""}`}>{v === "fp" ? "1st person" : "3rd person"}</button>
+        {gripOn ? (
+          <section data-fplab-grip="" className="grid gap-x-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
+            {(["x", "y", "z"] as const).map((a, i) => slider(`Move ${a}`, grip.p[i]!, -0.6, 0.6, 0.01, (v) => editGrip("p", i, v)))}
+            {(["x", "y", "z"] as const).map((a, i) => slider(`Turn ${a}`, grip.r[i]!, -180, 180, 1, (v) => editGrip("r", i, v)))}
+            {slider("Size", grip.s, 0.2, 3, 0.05, (v) => editGrip("s", 0, v))}
+            {slider("Glow", glowStrength, 0, 3, 0.05, setGlowStrength)}
+            <button type="button" onClick={resetGrip} className={btn}>Reset the grip</button>
+          </section>
+        ) : null}
+        <section data-fplab-clips="" className="flex flex-wrap items-center gap-1">
+          {mine.map((c) => (
+            <span key={c.id} data-fplab-slot={c.slot} className="flex flex-wrap items-center gap-1">
+              <button type="button" data-fplab-clip={c.id} aria-pressed={c.id === clip.id} onClick={() => pickTake(c.id, c.takes[0]!.id)} className={`${btn} font-bold ${c.id === clip.id ? "text-fg" : ""}`}>{c.name}</button>
+              {c.id !== clip.id ? null : c.takes.map((tk) => <button key={tk.id} type="button" data-fplab-take={tk.id} aria-pressed={tk.id === take.id} title={tk.note} onClick={() => pickTake(c.id, tk.id)} className={`${btn} ${tk.id === take.id ? on : ""}`}>{tk.label}</button>)}
+            </span>
           ))}
         </section>
-
-        <section className="flex flex-col gap-1.5">
-          <div className="text-xs font-semibold text-fg">Held item</div>
-          <select data-fplab-item="" value={item} onChange={(e) => setItem(e.target.value)} className="h-7 rounded-md border border-border bg-panel px-2 text-xs text-fg">
+        <section data-fplab-player="" className="flex flex-wrap items-center gap-1.5">
+          <button type="button" data-fplab-play="" onClick={() => { if (!playing && t >= take.duration) seek(0); setPlaying(!playing); }} className={`${btn} ${playing ? on : ""}`}>{playing ? "Pause" : "Play"}</button>
+          <input data-fplab-scrub="" aria-label={`${take.label}, its time`} type="range" min={0} max={take.duration} step={0.01} value={t} onChange={(e) => { setPlaying(false); seek(Number(e.target.value)); }} className="min-w-[90px] flex-1" />
+          <span className="tabular-nums text-fg-muted">{t.toFixed(1)} / {take.duration.toFixed(1)} s</span>
+          <button type="button" data-fplab-loop="" aria-pressed={loop} onClick={() => setLoop(!loop)} className={`${btn} ${loop ? on : ""}`}>Loop</button>
+          <select data-fplab-speed="" aria-label="Speed" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="h-7 rounded-md border border-border bg-panel px-1">
+            {[0.25, 0.5, 1, 1.5, 2].map((s) => <option key={s} value={s}>{s}×</option>)}
+          </select>
+          <span className="flex gap-1" data-fplab-views="">
+            {(["fp", "tp"] as const).map((v) => <button key={v} type="button" data-fplab-viewbtn={v} aria-pressed={view === v} onClick={() => setView(v)} className={`${btn} ${view === v ? on : ""}`}>{v === "fp" ? "1st" : "3rd"}</button>)}
+          </span>
+          <select data-fplab-item="" aria-label="Held item" value={item} onChange={(e) => setItem(e.target.value)} className="h-7 rounded-md border border-border bg-panel px-1">
             {ITEMS.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
           </select>
-          {slider("Glow", glowStrength, 0, 3, 0.05, setGlowStrength)}
+          <button type="button" data-fplab-gripkey="" aria-expanded={gripOn} onClick={() => setGripOn(!gripOn)} className={`${btn} ${gripOn ? on : ""}`}>Grip</button>
         </section>
-
-        <section className="flex flex-col gap-1" data-fplab-grip="">
-          <div className="flex items-center text-xs font-semibold text-fg">Grip ({view === "fp" ? "1st" : "3rd"} person)<span className="flex-1" /><button type="button" onClick={resetGrip} className="text-[11px] font-normal text-fg-muted hover:text-fg">Reset</button></div>
-          {(["x", "y", "z"] as const).map((a, i) => slider(`Move ${a}`, grip.p[i]!,-0.6, 0.6, 0.01, (v) => editGrip("p", i, v)))}
-          {(["x", "y", "z"] as const).map((a, i) => slider(`Turn ${a}`, grip.r[i]!,-180, 180, 1, (v) => editGrip("r", i, v)))}
-          {slider("Size", grip.s, 0.2, 3, 0.05, (v) => editGrip("s", 0, v))}
-        </section>
-
-        <section className="flex flex-col gap-1.5" data-fplab-clips="">
-          <div className="text-xs font-semibold text-fg">Clips</div>
-          {SLOTS.map((slot) => {
-            const c = CLIPS.find((x) => x.slot === slot.id && (x.item === "ring" || x.item === item.replace(/_(g3|L1)$/, "")));
-            return (
-              <div key={slot.id} data-fplab-slot={slot.id} className="rounded-md border border-border p-2">
-                <div className="text-xs text-fg">{c ? c.name : slot.label}{c ? null : <span className="text-fg-muted"> · no clip yet</span>}</div>
-                {c ? (
-                  <div className="mt-1.5 flex flex-col gap-1">
-                    {c.takes.map((tk) => (
-                      <div key={tk.id} className="flex items-center gap-1">
-                        <button type="button" data-fplab-take={tk.id} aria-pressed={tk.id === take.id} title={tk.note} onClick={() => pickTake(c.id, tk.id)} className={`${btn} min-w-0 flex-1 truncate text-left ${tk.id === take.id ? on : ""}`}>{tk.label}</button>
-                        {([["pick", "Pick"], ["bad", "Bad"], ["again", "Again"]] as const).map(([v, l]) => (
-                          <button key={v} type="button" data-fplab-verdict={v} aria-pressed={verdicts[tk.id] === v} title={v === "pick" ? "Pick this take" : v === "bad" ? "Bad attempt" : "Try again"} onClick={() => mark(tk.id, v)}
-                            className={`h-7 rounded-md border px-1.5 text-[10px] ${verdicts[tk.id] === v ? (v === "pick" ? "border-green-500 text-green-400" : v === "bad" ? "border-red-500 text-red-400" : "border-amber-500 text-amber-400") : "border-border text-fg-muted hover:text-fg"}`}>{l}</button>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </section>
-
-        <section className="flex flex-col gap-1.5" data-fplab-player="">
-          <div className="text-xs font-semibold text-fg">{take.label} · {t.toFixed(2)} / {take.duration.toFixed(1)} s</div>
-          <input data-fplab-scrub="" type="range" min={0} max={take.duration} step={0.01} value={t} onChange={(e) => { setPlaying(false); seek(Number(e.target.value)); }} className="w-full" />
-          <div className="flex items-center gap-1.5">
-            <button type="button" data-fplab-play="" onClick={() => { if (!playing && t >= take.duration) seek(0); setPlaying(!playing); }} className={`${btn} ${playing ? on : ""}`}>{playing ? "Pause" : "Play"}</button>
-            <button type="button" data-fplab-loop="" aria-pressed={loop} onClick={() => setLoop(!loop)} className={`${btn} ${loop ? on : ""}`}>Loop</button>
-            <select data-fplab-speed="" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="h-7 rounded-md border border-border bg-panel px-1 text-xs text-fg">
-              {[0.25, 0.5, 1, 1.5, 2].map((s) => <option key={s} value={s}>{s}×</option>)}
-            </select>
-          </div>
-        </section>
-      </aside>
+      </div>
+      <RateRail key={take.id} question="fplab" option={take.id} label={`${clip.name}: ${take.label}`} desc={take.note} kind="animation" style={{ right: room.right, top: room.top, bottom: room.bottom, maxHeight: 360 }} />
+    </div>
   );
+}
+
+/** The free pixels round the strip: right of the panel icons, left of the models' pane, over the bars at the bottom. */
+function useRoom(root: React.RefObject<HTMLDivElement | null>) {
+  const [room, setRoom] = React.useState({ left: 56, right: 12, bottom: 60, top: 96 });
+  React.useEffect(() => {
+    const fit = () => {
+      const me = root.current, el = me?.getBoundingClientRect(); if (!me || !el?.width) return;
+      const host = me.closest("[data-float-model]") ?? me.closest("[data-playtest-dock]") ?? me.parentElement!;
+      const box = (s: string) => { const b = host.querySelector(s)?.getBoundingClientRect(); return b && b.width > 4 && b.height > 4 ? b : null; };
+      const pane = box("[data-behaviour-pane]");
+      const foot = ["[data-model-board-foot]", "[data-play-hotbar]", "[data-anvil-bar]"].flatMap((s) => box(s) ?? []).filter((b) => b.top > el.top + el.height / 2);
+      const bars = ["[data-animtree-bar]", "[data-sandrounds-bar]", "[data-model-play-mode]", "[data-charge-pane]"].flatMap((s) => box(s) ?? []).filter((b) => b.top < el.top + el.height / 3 && b.height < 90);
+      const n = { left: 56, right: pane ? Math.max(12, Math.round(el.right - pane.left + 8)) : 12, bottom: Math.round(Math.max(12, ...foot.map((b) => el.bottom - b.top + 8))), top: Math.round(Math.max(44, ...bars.map((b) => b.bottom - el.top + 8))) };
+      setRoom((r) => ((Object.keys(n) as (keyof typeof n)[]).some((k) => Math.abs(r[k] - n[k]) > 1) ? n : r));
+    };
+    fit(); const t = window.setInterval(fit, 300); return () => window.clearInterval(t);
+  }, [root]);
+  return room;
 }
