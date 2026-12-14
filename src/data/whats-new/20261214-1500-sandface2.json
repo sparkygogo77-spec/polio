@@ -1,0 +1,30 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T15:00:00Z",
+  "added": [
+    {
+      "words": "One version number for everything, from 1.1.1, in the top bar: the second number goes up with each Builder update, the third with each round a chat posts",
+      "where": "[data-version]",
+      "open": []
+    },
+    {
+      "words": "A model's versions are small models in one row under it; rounds a newer one replaced wait behind a key",
+      "where": "[data-sandbox-panel-icon=\"models\"]",
+      "open": [],
+      "in": "Sandbox → the cube → press the model again"
+    },
+    {
+      "words": "A gun or lantern has no health, moods, sides or senses in its settings any more",
+      "where": "[data-sandbox-panel-icon=\"mob\"]",
+      "open": [],
+      "in": "Sandbox → Every setting"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The panel with a Type list that opened beside Models here",
+      "where": "[data-sandbox-panel-icon=\"models\"]",
+      "open": []
+    }
+  ]
+}

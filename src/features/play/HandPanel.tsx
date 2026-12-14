@@ -12,7 +12,7 @@ import { create } from "zustand";
 import { useMobCtx } from "../hub/mob/mobCtx";
 import { groupOf, settingsFor, slotOf, type PartKind, type Values } from "../models/anvil/forgeRules";
 import { applyLook } from "../models/anvil/partLook";
-import { partBase, partOff, partValues, partWords, resetPart, setOff, setValue, useTune } from "../models/anvil/tune";
+import { dropValues, partBase, partOff, partValues, partWords, resetPart, setOff, setValue, useTune } from "../models/anvil/tune";
 import { moves as heldMoves } from "./handMoves";
 import { colourSet, DESIGNS, moveOf, triesFor, viewsFor, type HandKind } from "./handRules";
 import type { PlayKit } from "./kit";
@@ -46,7 +46,7 @@ const NAMES: Record<string, string> = { gun: "Gun", mag: "Magazine", rail: "Ligh
 function Knobs({ url, part, kind, done }: { url: string; part: string; kind: PartKind | "Gun" | "Lantern" | "Thing"; done: () => void }) {
   const all = useTune((s) => s.all), v: Values = partValues(url, part), base = partBase(url, part), list = settingsFor(kind, null, partWords(url, part));
   void all;
-  const put = (id: string, n: number) => { setValue(url, part, id, n); done(); }, hex = `#${(v.colour ?? 0xb9bcc2).toString(16).padStart(6, "0")}`;
+  const put = (id: string, n: number) => { setValue(url, part, id, n); done(); }, hex = `#${(v.tint ?? 0xb9bcc2).toString(16).padStart(6, "0")}`;
   const row = (id: string, label: string, min: number, max: number, step: number, value: number) => (
     <label key={id} style={{ display: "grid", gridTemplateColumns: "78px 1fr 34px", alignItems: "center", gap: 6, font: "500 11px Inter,system-ui,sans-serif", color: DIM, textShadow: SHADOW }}>
       <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
@@ -56,11 +56,11 @@ function Knobs({ url, part, kind, done }: { url: string; part: string; kind: Par
   return (
     <>
       <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap" }}>
-        {DESIGNS.map((d) => <button key={d.id} type="button" data-hand-design={d.id} title={d.label} aria-label={d.label} onClick={() => { for (const k of ["shine", "metal", "shade", "colour", "tint"]) setValue(url, part, k, d.values[k] ?? (k === "tint" ? 0 : k === "colour" ? 0xffffff : 1)); done(); }} style={{ width: 20, height: 20, borderRadius: 10, border: "1px solid rgba(255,255,255,.55)", background: d.show, padding: 0, cursor: "pointer" }} />)}
-        <input type="color" data-hand-colour="" title="Any colour" aria-label="Any colour" value={hex} onChange={(e) => { const c = colourSet(e.target.value, v.tint); setValue(url, part, "colour", c.colour); put("tint", c.tint); }} style={{ width: 24, height: 22, padding: 0, border: 0, background: "none", cursor: "pointer" }} />
+        {DESIGNS.map((d) => <button key={d.id} type="button" data-hand-design={d.id} title={d.label} aria-label={d.label} onClick={() => { dropValues(url, part, ["shine", "metal", "shade", "tint", "much"]); for (const [k, n] of Object.entries(d.values)) setValue(url, part, k, n); done(); }} style={{ width: 20, height: 20, borderRadius: 10, border: "1px solid rgba(255,255,255,.55)", background: d.show, padding: 0, cursor: "pointer" }} />)}
+        <input type="color" data-hand-colour="" title="Any colour" aria-label="Any colour" value={hex} onChange={(e) => { const c = colourSet(e.target.value, v.much); setValue(url, part, "much", c.much); put("tint", c.tint); }} style={{ width: 24, height: 22, padding: 0, border: 0, background: "none", cursor: "pointer" }} />
         <button type="button" data-hand-reset="" title="All its own again" aria-label="All its own again" onClick={() => { resetPart(url, part); done(); }} style={{ ...chip(false), width: 22, height: 22, marginLeft: "auto" }}><RotateCcw style={{ width: 12, height: 12 }} /></button>
       </div>
-      {v.tint ? row("tint", "Colour", 0, 1, 0.05, v.tint) : null}
+      {v.tint !== undefined ? row("much", "Colour", 0.05, 1, 0.05, v.much ?? 1) : null}
       {list.map((s) => row(s.id, s.label, s.min, s.max, s.step, v[s.id] ?? base[s.id] ?? s.value))}
     </>
   );

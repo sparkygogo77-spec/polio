@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { restoreSmall, saveSmall } from "@/core/keepSmall";
 import { readLanes, unanswerHere } from "@/features/agents/feed";
 import { scaleScore } from "@/features/rounds/rates";
+import { noteSent } from "@/features/markup/model/noteWords";
 import { clearDrafts, restoreDrafts, setTookBack, useDrafts } from "./drafts";
 import { draftWords, picksOf, rowsOf, takeBackNote, type Draft, type DraftRow } from "./draftRules";
 import { levelOfScore, type Verdict } from "./verdictRules";
@@ -54,6 +55,7 @@ export async function sendRound({ id, title = id, several = true, onPicks }: Rou
       waits = (await sendVerdict(r.question, r.option, level, r.words ?? was?.words ?? "", { answer: false, score, several, tags: tickedOf(useTicked.getState().all, r.question, r.option) })) || waits;
     }
     clearDrafts(rows);
+    noteSent([...rows.map((r) => r.words ?? ""), words]); /* 🖍 MARKNOTES: his words stay in the C-Panel's list as sent notes */
     keep([...useSentRounds.getState().list.filter((x) => x.id !== id), sent].slice(-40));
     void readLanes();
     return waits ? "Sent. The Helper on your PC is away: it arrives when it is back." : "";

@@ -5,6 +5,7 @@
  * The view's own space: x right, y up, -z ahead, at the game's 70° hand view.
  */
 import * as THREE from "three";
+import { lightHand } from "../light/hand";
 import { SkinArm } from "@/features/skins/body";
 import type { GunFit, V3 } from "./fit";
 import { hang, wearOn, type Follow, type HeldCopy } from "./item";
@@ -133,6 +134,6 @@ export class HandPass {
   render(r: THREE.WebGLRenderer, aspect: number, fov = HAND_FOV, ready?: () => void) {
     if (this.env !== r) { this.env = r; void room(r).then((t) => { this.scene.environment = t; ready?.(); }).catch(() => {}); }
     this.cam.aspect = aspect; this.cam.fov = fov; this.cam.updateProjectionMatrix();
-    const auto = r.autoClear; r.autoClear = false; r.clearDepth(); r.render(this.scene, this.cam); r.autoClear = auto;
+    const auto = r.autoClear; r.autoClear = false; r.clearDepth(); lightHand(r, this.scene, () => r.render(this.scene, this.cam)); r.autoClear = auto;
   }
 }

@@ -61,7 +61,7 @@ export function freeScene(obj: THREE.Object3D, keep?: THREE.Texture) {
   });
   for (const mat of mats) {
     if (mat === SOLID) continue;
-    for (const v of Object.values(mat)) if (v instanceof THREE.Texture && v !== keep) v.dispose();
+    for (const v of Object.values(mat)) if (v instanceof THREE.Texture && v !== keep && v !== (mat as THREE.MeshStandardMaterial).envMap) v.dispose(); /* 💎 LIGHTLAB: what metal mirrors is shared */
     mat.dispose();
   }
 }

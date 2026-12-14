@@ -79,8 +79,44 @@ export function cast(kind: Power, base: Pose, k: number, tip: number, t: number,
 /** The middle of a palm, in his resting space. */
 export const PALM: Record<"rightArm" | "leftArm", V3> = { rightArm: [-6, 9.4, 0], leftArm: [6, 9.4, 0] };
 
-const maskOff = (t: number): Pose => { const b = stand(0), up = span(t, 0.04, 0.34), away = span(t, 0.42, 0.86); return { ...b, head: { r: [1 + lerp(0, 10, up) - away * 8, up * -4 * (1 - away), 0] }, rightArm: { r: [lerp(2 - up * 130, -64, away), lerp(up * 26, 8, away), -5 * (1 - up)] }, mask: { p: [-5 * away, -11 * away, Math.sin(away * Math.PI) * 3 + 5 * away], r: [away * 34, away * -12, 0] } }; };
-const hoodDown = (t: number): Pose => { const b = stand(0), up = span(t, 0, 0.34) * (1 - span(t, 0.76, 1)), k = span(t, 0.34, 0.8); return { ...b, head: { r: [1 + up * 11, 0, 0] }, rightArm: { r: [2 - 150 * up, 0, -5 - 5 * up] }, leftArm: { r: [-3 - 147 * up, 0, 5 + 5 * up] }, hood: { r: [-98 * k, 0, 0], p: [0, -1 * k, -0.6 * k] } }; };
+/* ---- hands that go where they are sent (🎭 DOOMTEN: J gave the old mask 6, the old hood 4 and 3) ---- */
+/** The turn back out of a quaternion, in the order `quat` uses. */
+export const angles = ([x, y, z, w]: Quat): V3 => { const s = Math.max(-1, Math.min(1, 2 * (w * x - y * z))), D = 180 / Math.PI; return [Math.asin(s) * D, Math.atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y)) * D, Math.atan2(2 * (x * y + w * z), 1 - 2 * (x * x + z * z)) * D]; };
+/** An arm whose palm is on `to` (his resting space, carried by his chest). He has no elbow: what is too near is taken up in the shoulder. */
+const reach = (side: 1 | -1, to: V3): Move => { const s: V3 = [side * 5, 22, 0], d: V3 = [to[0] - s[0], to[1] - s[1], to[2] - s[2]], l = Math.hypot(...d) || 1, u: V3 = [d[0] / l, d[1] / l, d[2] / l], back = Math.max(-4.5, Math.min(1.2, l - 12.6)); return { r: [(-Math.acos(Math.max(-1, Math.min(1, -u[1]))) * 180) / Math.PI, (Math.atan2(u[0], u[2]) * 180) / Math.PI, 0], p: [u[0] * back, u[1] * back, u[2] * back] }; };
+const mixMove = (a: Move, b: Move, k: number): Move => mixPose({ a }, { a: b }, k).a!;
+/** A point that goes through places at times, easing in and out of each. */
+const path = (t: number, keys: [number, V3][]): V3 => { for (let i = 1; i < keys.length; i++) if (t <= keys[i]![0]) { const [a, p] = keys[i - 1]!, [b, q] = keys[i]!, k = span(t, a, b); return [lerp(p[0], q[0], k), lerp(p[1], q[1], k), lerp(p[2], q[2], k)]; } return keys[keys.length - 1]![1]; };
+/** Goes past the end and comes back: a heavy thing settling. */
+const settle = (t: number, a: number, b: number, over: number) => { const k = (t - a) / (b - a); return k <= 0 ? 0 : k >= 1 ? 1 : ease(Math.min(1, k * 1.5)) + over * Math.sin(Math.PI * Math.max(0, (k - 0.5) * 2)) * (1 - k) * 2; };
+
+const GRIP = 0.3;
+/** He bows into his hand, takes the steel by its edge, works it loose, draws it off and lowers it to his side, then looks up. From the grip on, the mask is in the hand and goes where the hand goes. */
+const maskOff = (t: number): Pose => {
+  const b = stand(0), at = (q: number): Pose => {
+    const go = span(q, 0, 0.2), tug = Math.sin(Math.PI * Math.max(0, Math.min(1, (q - GRIP) / 0.1))), off = span(q, 0.4, 0.56), low = span(q, 0.52, 0.84), up = settle(q, 0.6, 0.95, 0.25);
+    const hand = path(q, [[0.04, [-6.3, 11, 3]], [0.16, [-7, 20, 10]], [0.28, [-3.4, 27.6, 8.4]], [0.4, [-3.2, 27, 8.8]], [0.54, [-3.6, 25, 13.4]], [0.7, [-7.4, 18, 11]], [0.88, [-7.6, 12.6, 6.4]], [1, [-7.4, 12.4, 5.8]]]);
+    return { ...b, body: { r: [4 * go * (1 - low) + 1.5 * off * (1 - low), -5 * go * (1 - low), 0] }, head: { r: [1 + 15 * go * (1 - up) - tug * 4 - 5 * up, (-5 * go + tug * 5) * (1 - up) + 4 * up, -3 * go * (1 - up)] }, rightArm: mixMove(b.rightArm!, reach(-1, hand), span(q, 0, 0.14)), leftArm: { r: [-3 + 5 * go * (1 - low), 0, 5 + 3 * go * (1 - low)] } };
+  }, p = at(t); if (t <= GRIP) return p;
+  const held = solve(at(GRIP)), now = solve(p), free = span(t, 0.36, 0.5), inv = (q: Quat): Quat => [-q[0], -q[1], -q[2], q[3]];
+  // where the mask would be if the hand had it since the grip
+  const A = held.rightArm!, B = now.rightArm!, H = now.head!, q = qmul(B.q, qmul(inv(A.q), held.mask!.q)), point = place(B, unplace(A, held.mask!.t)), local = unplace(H, point), r = angles(qmul(inv(H.q), q)), piv = BONES.mask![1];
+  return { ...p, mask: { p: [(local[0] - piv[0]) * free, (local[1] - piv[1]) * free, (local[2] - piv[2]) * free], r: [r[0] * free, r[1] * free, r[2] * free] } };
+};
+/** Both hands take the hood by its edge at the temples and walk it back over his head; it drops the last of the way by its own weight, and he shakes it off and lifts his chin. */
+const hoodPose = (angle: number): Move => ({ r: [-angle, 0, 0], p: [0, -angle / 98, (-0.6 * angle) / 98] });
+const edge = (side: 1 | -1, angle: number, head: Move): V3 => { const M = solve({ head, hood: hoodPose(angle) }); return place(M.hood!, [side * 5.2, 31, 4.2]); };
+const hoodDown = (t: number): Pose => {
+  const b = stand(0), to = span(t, 0, 0.24), pull = span(t, 0.28, 0.56), drop = settle(t, 0.5, 0.82, 0.16), angle = t < 0.5 ? 58 * pull : Math.max(58 * pull, 58 + 40 * drop), gone = span(t, 0.54, 0.84), lift = settle(t, 0.6, 0.98, 0.3), shake = Math.sin(Math.max(0, Math.min(1, (t - 0.66) / 0.24)) * Math.PI * 2) * (1 - span(t, 0.8, 0.95));
+  const head: Move = { r: [1 + 13 * to * (1 - lift) - 4 * lift, shake * 7, 0] }, hand = (side: 1 | -1) => reach(side, edge(side, Math.min(angle, 58), head));
+  return { ...b, body: { r: [3 * to * (1 - lift) - 2 * lift * (1 - span(t, 0.85, 1)), 0, 0] }, head, hood: hoodPose(angle), rightArm: mixMove(b.rightArm!, hand(-1), to * (1 - gone)), leftArm: mixMove(b.leftArm!, hand(1), to * (1 - gone)) };
+};
+/** He reaches back for it, throws it up and over in one go, and draws the edge down over his brow. */
+const hoodUp = (t: number): Pose => {
+  const b = stand(0), to = span(t, 0, 0.26), over = span(t, 0.26, 0.54), tugs = span(t, 0.54, 0.68) * (1 - span(t, 0.7, 0.84)), angle = 98 * (1 - over) - 5 * tugs, gone = span(t, 0.7, 0.96), bow = span(t, 0.2, 0.6) * (1 - settle(t, 0.7, 0.99, 0.2));
+  const head: Move = { r: [1 + 16 * bow + 3 * tugs, 0, 0] }, hand = (side: 1 | -1) => { const e = edge(side, Math.min(angle, 64), head); return reach(side, [e[0], e[1] - 0.6 * tugs, e[2] + 0.8 * tugs]); };
+  return { ...b, body: { r: [-4 * to * (1 - over) + 4 * bow, 0, 0] }, head, hood: hoodPose(angle), rightArm: mixMove(b.rightArm!, hand(-1), to * (1 - gone)), leftArm: mixMove(b.leftArm!, hand(1), to * (1 - gone)) };
+};
 const sweep = (t: number): Pose => { const b = stand(0), a = span(t, 0, 0.22) * (1 - span(t, 0.68, 1)), w = span(t, 0.08, 0.3) * (1 - span(t, 0.66, 1)); return { ...b, body: { r: [-5 * a, -30 * w, 0] }, head: { r: [1 - 6 * a, 24 * w, 0] }, rightArm: { r: [2 + 26 * w - 20 * a, 0, -5 - 82 * a] }, leftArm: { r: [-3 - 20 * a, 0, 5 + 6 * a] }, leftLeg: { r: [3 + 9 * a, 0, 3] }, rightLeg: { r: [-3 - 8 * a, 0, -3] } }; };
 const spin = (t: number): Pose => { const b = stand(0), k = ease(t); return { ...b, root: { p: [0, 0, 0], r: [0, 180 * k, 0] }, head: { r: [1, 26 * Math.sin(Math.PI * Math.min(1, t * 1.5)), 0] }, rightArm: { r: [2 - 18 * Math.sin(Math.PI * t), 0, -5 - 16 * Math.sin(Math.PI * t)] }, leftArm: { r: [-3 + 12 * Math.sin(Math.PI * t), 0, 5 + 14 * Math.sin(Math.PI * t)] }, rightLeg: { r: [-3 - 14 * Math.sin(Math.PI * t), 0, -2] }, leftLeg: { r: [3 + 14 * Math.sin(Math.PI * t), 0, 2] } }; };
 
@@ -94,8 +130,9 @@ const RAW: Clip[] = [
   { name: "fly_still", title: "Hangs in the air", seconds: 3.2 * 2, loop: true, trigger: "flying still", air: [0.4, 1.6, -0.9], note: "Palms open, the cape rolling under him.", pose: (t) => { const p = fly(t * 6.4, 0); return { ...p, root: { ...p.root, p: [0, 9 + (p.root?.p?.[1] ?? 0), 0] } }; } },
   { name: "fly_fast", title: "Flies", seconds: 2, loop: true, trigger: "flying fast", speed: 11, air: [0, 0, -11], note: "Flat out, the cape a long rippling tail.", pose: (t) => { const p = fly(t * (2 / 1.4) * 0.5 * 1.4, 1); return { ...p, rightLeg: { r: [4 + S(t * 2) * 2, 0, -2] }, leftLeg: { r: [4 - S(t * 2) * 2, 0, 2] }, root: { r: [62, 0, 0], p: [0, 12, -6] } }; } },
   { name: "cast", title: "Fires from the gauntlet", seconds: 2, loop: false, trigger: "power 1", note: "The arm snaps up, holds against the push, and comes down.", air: [0, 0, -2], pose: (t) => cast("gauntlet", stand(0), span(t, 0.02, 0.14) * (1 - span(t, 0.78, 1)), 0, t * 2) },
-  { name: "mask_off", title: "Takes the mask off", seconds: 1.5, loop: false, trigger: "unequipping the mask", note: "A hand comes up, the mask comes away and stays in the hand.", pose: maskOff },
-  { name: "hood_down", title: "Hood down", seconds: 1.25, loop: false, trigger: "hood key", note: "Both hands push it back and it lies on his shoulders.", pose: hoodDown },
+  { name: "mask_off", title: "Takes the mask off", seconds: 2.4, loop: false, trigger: "unequipping the mask", note: "He bows into his hand, takes the mask by its edge, works it loose and lowers it to his side, then looks up. It stays in his hand all the way.", pose: maskOff },
+  { name: "hood_down", title: "Hood down", seconds: 1.7, loop: false, trigger: "hood key", note: "Both hands take its edge and walk it back; it drops the last of the way by its own weight and he shakes it off.", pose: hoodDown },
+  { name: "hood_up", title: "Hood up", seconds: 1.6, loop: false, trigger: "hood key again", note: "He reaches back, throws it over in one go and draws the edge down over his brow.", pose: hoodUp },
 ];
 /** `pose` takes 0 to 1. */
 export const CLIPS: Clip[] = RAW.map((c) => ({ ...c, pose: (t) => skirt(c.pose(t)) }));

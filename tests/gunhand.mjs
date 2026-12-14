@@ -15,7 +15,7 @@ check("3. Faces are named on a gun along +x", sideWord([1, 0, 0]) === "front" &&
 const clips = ["g_idle", "g_fire", "g_fire_last", "g_empty", "g_dry", "g_reload", "g_reload_empty", "g_inspect"];
 check("4. Each of a 1911's eight moves has an icon of its own", new Set(clips.map((c) => moveOf(c).icon)).size === 8, clips.map((c) => moveOf(c).icon).join());
 check("5. The reloads sit inside the magazine", moveOf("g_reload").part === "mag" && moveOf("g_reload_empty").part === "mag" && moveOf("g_fire").part === "gun");
-check("6. A colour picked shows at once", colourSet("#ff0000", 0).tint === 0.8 && colourSet("#ff0000", 0.3).tint === 0.3);
+check("6. A colour picked shows at once", colourSet("#ff0000", 0).much === 0.8 && colourSet("#ff0000", 0.3).much === 0.3 && colourSet("#ff0000", 0).tint === 0xff0000);
 check("7. A ring's list holds nothing only a gun does", !triesFor("ring").some((x) => x.id === "reload") && triesFor("gun").length >= 9 && viewsFor("mag").length === 2);
 check("8. A bigger round makes a bigger hole", roundOf("awm").hole > roundOf("deagle").hole && roundOf("deagle").hole > roundOf("gundepth_A").hole);
 check("9. Two 1911 rounds or one sniper round take a person's head apart; a giant's takes more", headShots(1, 0.5) === 2 && headShots(17, 0.5) === 1 && headShots(1, 2) > 4);

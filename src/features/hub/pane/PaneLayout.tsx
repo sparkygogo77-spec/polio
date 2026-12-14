@@ -10,7 +10,7 @@
  * attributes, so any control is at most two presses away: its tab (or head), then its Advanced fold.
  */
 import * as React from "react";
-import { ChevronDown, ChevronRight, Network, X } from "lucide-react";
+import { AppWindow, ChevronDown, ChevronRight, Network, X } from "lucide-react";
 import { useSandUi } from "../sandui/sandStore";
 import { useBarRoom, usePanels, type Wide } from "./panels";
 import { PANE_SECTIONS } from "./sections";
@@ -223,7 +223,7 @@ export function PanelIcons({ c }: { c: PaneCtx }) {
       })}
       <button type="button" data-sandbox-panel-icon="interfaces" aria-pressed={launcher} title="Interfaces: Builder pages that pop up over the sandbox (New mob, Questions …), and Place a button" aria-label="Interfaces"
         onClick={() => useSandUi.getState().setLauncher(!launcher)} className="tactile grid place-items-center" style={{ ...btn(launcher, "interfaces", 3), marginTop: 6 }}>
-        <PanelMark id="interfaces" />
+        <AppWindow className="size-4" />
       </button>
     </div>
   );

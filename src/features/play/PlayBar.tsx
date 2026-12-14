@@ -7,12 +7,12 @@
 import * as React from "react";
 import { frameLoop } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
-import { Hand, Bird, Bone, Camera, CircleDot, Crosshair, Flashlight, Globe, LogOut, PenLine, Sun, Undo2 } from "lucide-react";
+import { Hand, Bird, Bone, Camera, CircleDot, Crosshair, Flashlight, LogOut, PenLine, Sun, Undo2 } from "lucide-react";
 import { HandPanel } from "./HandPanel";
 import { HAND, ITEMS, SLOTS, type Control } from "./hotbar";
 
 const ICONS: Record<Exclude<Control, "item">, React.ComponentType<{ style?: React.CSSProperties }>> = {
-  markup: PenLine, still: Camera, rings: CircleDot, free: Bird, shaders: Sun, rig: Bone, back: Undo2, oldworld: Globe, leave: LogOut,
+  markup: PenLine, still: Camera, rings: CircleDot, free: Bird, shaders: Sun, rig: Bone, back: Undo2, leave: LogOut,
 };
 
 export type HotbarState = { item: string; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean; ammo?: string | null } | null;
@@ -34,8 +34,11 @@ export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () 
         const r = host.getBoundingClientRect(), cx = r.left + r.width / 2;
         /* The highest covered spot in the view's lower third (the hotbar itself is looked through). */
         let covered = r.bottom;
-        for (let y = r.bottom - 2; y > r.bottom - r.height / 3; y -= 4) {
-          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e));
+        /* 🖍 MARKNOTES: bars that wrap (the C-Panel open) reach past the lower third, and the hotbar lay on the note box.
+           So on up to the middle, as long as each next bar starts within 24 px of the last; a note's own box is looked through. */
+        for (let y = r.bottom - 2; y > r.bottom - r.height * 0.6; y -= 4) {
+          if (y < r.bottom - r.height / 3 && covered - y > 24) break;
+          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e) && !e.closest("[data-mark-words-3d]"));
           if (el && el !== host && el.tagName !== "CANVAS") covered = y;
         }
         const want = Math.round(r.bottom - covered) + 6;
@@ -45,7 +48,7 @@ export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () 
         let from = 4;
         root.querySelectorAll<HTMLElement>("[data-sandbox-panels],[data-minimap]").forEach((e) => { const b = e.getBoundingClientRect(); if (b.height > 0 && b.left - r.left < r.width / 3 && b.bottom > r.bottom - want - 70) from = Math.max(from, b.right - r.left + 6); });
         const to = r.width - px("--pane-right") - px("--lab-w") - 4;
-        const size = Math.max(22, Math.min(40, Math.floor((to - from - 10) / 10))), half = (size * 10 + 8) / 2;
+        const size = Math.max(22, Math.min(40, Math.floor((to - from - 10) / SLOTS.length))), half = (size * SLOTS.length + 8) / 2;
         const left = Math.round(Math.max(from + half, Math.min(to - half, (to + (from > 4 ? 0 : 4)) / 2)));
         setRoom((v) => (Math.abs(v.left - left) > 1 || v.size !== size ? { left, size } : v));
       }

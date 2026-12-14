@@ -178,7 +178,7 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       const box = r.obj ? boxOfObj(r.obj) : r.box;
       glow.group.visible = false;
       glow.tint(null);
-      const made = mk.addPick({ what: r.what, kind: r.kind, box, blocks: r.blocks, parts: r.parts }, heldOf(r)?.line ?? outline(st, box));
+      const made = mk.addPick({ what: r.what, kind: r.kind, box, blocks: r.blocks, parts: r.parts, obj: r.obj, cells: r.thing?.cells }, heldOf(r)?.line ?? outline(st, box));
       setFlash(made ? `Marked ${r.what}` : "Mark up is full (30 marks): send first");
       window.setTimeout(() => setFlash(""), 1600);
       set(null);
@@ -187,7 +187,9 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
 
     let frame = 0, px = 0, py = 0, down: { x: number; y: number; t: number } | null = null, acc = 0;
     /* the view: the canvas, or anything over it in the model box that is not a control or a panel (word chips, pins) */
-    const CONTROL = "button, a, input, textarea, select, label, [role], aside, [data-model-bar], [data-model-board-markup], [data-behaviour-pane], [data-minimap], [data-markup-press]";
+    const CONTROL = "button, a, input, textarea, select, label, [role], aside, [data-model-bar], [data-model-board-markup], [data-behaviour-pane], [data-minimap], [data-markup-press], [data-mark-words-3d], [data-note-stack], [data-model-notes-waiting]";
+    /* 🖍 MARKNOTES (J, 13 Dec: "it also was still trying to select things after i clicked it so i could type"): Select rests while a box has the caret. */
+    const typing = () => { const a = document.activeElement; return a instanceof HTMLElement && (a.isContentEditable || a.matches("textarea, input:not([type=range]):not([type=checkbox]):not([type=color]):not([type=button])")); };
     const onCanvas = (e: Event) => {
       const t = e.target as Element | null;
       if (t === canvas) return true;
@@ -196,13 +198,14 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       return p.clientX >= r.left && p.clientX <= r.right && p.clientY >= r.top && p.clientY <= r.bottom;
     };
     const move = (e: PointerEvent) => {
-      if (!onCanvas(e) || e.buttons) return;
+      if (!onCanvas(e) || typing() || document.pointerLockElement) { if (litRef.current) set(null); return; }
+      if (e.buttons) return;
       px = e.clientX; py = e.clientY;
       if (!frame) frame = requestAnimationFrame(() => { frame = 0; hover(px, py); });
     };
     const leave = () => { cancelAnimationFrame(frame); frame = 0; set(null); };
     const wheel = (e: WheelEvent) => {
-      if (!onCanvas(e) || e.shiftKey || e.ctrlKey || e.metaKey) return;
+      if (!onCanvas(e) || typing() || e.shiftKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
       e.stopPropagation();
       acc += Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
@@ -211,7 +214,11 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       step(acc > 0 ? 1 : -1);
       acc = 0;
     };
-    const pdown = (e: PointerEvent) => { down = onCanvas(e) && e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; };
+    const pdown = (e: PointerEvent) => {
+      /* the press that leaves the words only leaves them */
+      if (typing() && onCanvas(e)) { down = null; (document.activeElement as HTMLElement).blur(); return; }
+      down = onCanvas(e) && e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+    };
     const pup = (e: PointerEvent) => {
       const d = down;
       down = null;
@@ -219,11 +226,23 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       if (!litRef.current) hover(e.clientX, e.clientY);
       pick();
     };
+    /* playing with the mouse taken, then Select: the mouse is his again, or there is nothing to point with */
+    if (document.pointerLockElement) document.exitPointerLock();
     /* a creature moves: its glow follows it */
     let ticker = 0, tick = 0;
+    /* 🖍 MARKNOTES: the blue blocks on the grass: ground lit under a still pointer stayed lit while he walked on. The view moved: it goes out. */
+    /* Really moved (a quarter block, or about 3 degrees) since it lit: the view's own small drift is not a move. */
+    const eye = new THREE.Vector3(), way = new THREE.Vector3(), eyeNow = new THREE.Vector3(), wayNow = new THREE.Vector3();
+    let eyeOf: unknown = null;
+    const moved = () => eyeNow.distanceTo(eye) > 0.25 || wayNow.dot(way) < 0.9986;
     const follow = () => {
       ticker = requestAnimationFrame(follow);
       const l = litRef.current, r = l?.rungs[l.at];
+      st.camera.getWorldPosition(eyeNow); st.camera.getWorldDirection(wayNow);
+      if (l && (typing() || !!document.pointerLockElement)) set(null);
+      /* the view turned by itself: what is under the pointer now; he walks or flies: out */
+      else if (l && !r?.obj && eyeOf === l && moved()) { if (st.flyer?.on) set(null); else { hover(l.x, l.y); const n = litRef.current; if (n && n.at !== l.at) set({ ...n, at: Math.min(l.at, n.rungs.length - 1) }); } } // the size the wheel chose stays
+      if (l && eyeOf !== l) { eyeOf = l; eye.copy(eyeNow); way.copy(wayNow); }
       if (r?.obj && ++tick % 4 === 0) { glow.box(boxOfObj(r.obj)); st.dirty = true; }
     };
     ticker = requestAnimationFrame(follow);
@@ -234,7 +253,7 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
     window.addEventListener("pointerup", pup, true);
     (window as unknown as { __sandselect?: unknown }).__sandselect = {
       hover: (x: number, y: number) => { hover(x, y); const l = litRef.current; return l ? l.rungs.map((r) => ({ what: r.what, kind: r.kind, size: r.size, blocks: r.blocks ?? null })) : null; },
-      lit: () => { const l = litRef.current; return l ? { at: l.at, of: l.rungs.length, what: l.rungs[l.at]?.what, glow: glow.group.visible, blue: glow.blueCount() } : null; },
+      lit: () => { const l = litRef.current; return l ? { at: l.at, of: l.rungs.length, what: l.rungs[l.at]?.what, glow: glow.group.visible, skin: glow.skinCount() } : null; },
       step, pick,
     };
     return () => {

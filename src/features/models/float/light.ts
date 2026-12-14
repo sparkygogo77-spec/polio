@@ -127,6 +127,9 @@ export class TrueLight {
   /** 🌿 SHADELOOK: J's game grade on the picture (Complementary's tonemap, saturation, vignette); off: Blender's Standard. */
   set game(on: boolean) { this.compose.uniforms.game!.value = on ? 1 : 0; }
   get game(): boolean { return this.compose.uniforms.game!.value > 0.5; }
+  /** 💎 LIGHTLAB: what traces the light before the picture, what comes after it, and what is in the hand (drawn into the same light). */
+  lab: { before: (w: number, h: number) => void; after: (to: THREE.WebGLRenderTarget) => void; timed: (name: string, f: () => void) => void } | null = null;
+  hand: (() => void) | null = null;
   private w = 1;
   private h = 1;
   /** How many halvings the last frame used (for the checks). */
@@ -170,10 +173,14 @@ export class TrueLight {
     const size = r.getDrawingBufferSize(new THREE.Vector2());
     if (size.x !== this.w || size.y !== this.h || !this.levels) this.setSize(size.x, size.y);
     const clear = r.getClearAlpha(), col = r.getClearColor(new THREE.Color());
+    this.lab?.before(this.w, this.h);
     r.setClearColor(0x000000, 0);
     r.setRenderTarget(this.scene);
     r.clear();
-    r.render(scene, camera);
+    const picture = () => r.render(scene, camera);
+    if (this.lab) this.lab.timed("picture", picture); else picture();
+    this.lab?.after(this.scene);
+    if (this.hand) { r.setRenderTarget(this.scene); this.hand(); }
     const b = this.bloom, n = this.down.length;
     this.compose.uniforms.on!.value = b.strength > 0 ? 1 : 0;
     if (b.strength > 0) {

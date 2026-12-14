@@ -11,7 +11,7 @@
  */
 import { ringsOf } from "../fight";
 import { sensesOf, type Senses } from "../senses";
-import { beats, kindFor, OLD, YOUNG, type Beats, type Kind } from "./kinds";
+import { beats, handPicked, kindFor, OLD, YOUNG, type Beats, type Kind } from "./kinds";
 import { decide } from "./decide";
 
 export type Body = {
@@ -46,6 +46,8 @@ export type Land = {
   nearestWater?: (x: number, z: number, deep?: number) => [number, number] | null;
   cover?: (x: number, z: number) => Cover;
   onMap?: (x: number, z: number) => boolean;
+  /** 🌋 Houses stand here (or right beside it). */
+  village?: (x: number, z: number) => boolean;
   hour?: number; rain?: boolean;
   /** Where the wind blows to, blocks a second. */
   wind?: [number, number];
@@ -54,7 +56,7 @@ export type Land = {
 export type How = "sees" | "hears" | "smells" | "feels" | "was warned of";
 /** One thing in a mob's mind: where and how it last sensed it. */
 export type Mem = { id: string; kind: Kind; label: string; x: number; y: number; z: number; r: number; hp: number; dead: boolean; young: boolean; old: boolean; speed: number; heading: number; busy: string | null; safe: boolean; food: number; how: How; at: number; first: number; upwind: boolean };
-export type Act = "free" | "goto" | "flee" | "hide" | "attack" | "drive" | "flank" | "stalk" | "ambush" | "wait" | "eat" | "drink" | "guard" | "ring" | "lookout" | "climb" | "shelter" | "sleep" | "rest" | "herd" | "roar" | "follow";
+export type Act = "free" | "goto" | "flee" | "hide" | "attack" | "drive" | "flank" | "stalk" | "ambush" | "wait" | "eat" | "drink" | "guard" | "ring" | "lookout" | "climb" | "shelter" | "sleep" | "rest" | "herd" | "roar" | "follow" | "search";
 export type Pace = "still" | "creep" | "walk" | "run";
 export type Order = { act: Act; pace: Pace; goal: [number, number] | null; /** The next step on the way. */ via: [number, number] | null; face: [number, number] | null; target: string | null; say: string; wants: string; score: number; since: number };
 export type Needs = { hunger: number; thirst: number; tired: number; fear: number };
@@ -69,6 +71,8 @@ export type Mob = {
   water: { at: [number, number] | null; t: number; from: [number, number] } | null;
   /** When it last called, climbed, struck (seconds of the field's time). */
   last: Record<string, number>; spots: Map<string, { t: number; at: [number, number] | null }>; rest: number; /** What it is after, and since when. */ chase: { id: string; t: number } | null; /** Breath left (0..1), and whether it is getting it back. */ breath: number; winded: boolean; seed: number; heardCalls: Set<string>;
+  /** 🌋 GODWALK: the searching beam, radians off its heading (null: it looks with its eyes as usual). */
+  scan: number | null;
 };
 /** A hunt shared by a pack: who is in it and since when all were ready. */
 export type Hunt = { key: string; target: string; members: Map<string, number>; ready: number | null; t: number };
@@ -121,6 +125,7 @@ export class SmartField {
       o.since = was.act === o.act && was.target === o.target ? was.since : this.t;
       o.via = o.goal && o.pace !== "still" ? this.route(m, o.goal, o.act === "flee" || o.act === "attack") : null;
       m.order = o;
+      if (m.kind.hunts === "giants") m.scan = [...m.mind.values()].some((x) => !x.dead && this.t - x.at < 0.6 && (x.how === "sees" || x.how === "feels") && this.beats(m, x) === "kills") ? null : m.scan ?? 0;
       this.cost.thoughts++;
     }
     this.cost.last = now() - t0;
@@ -134,7 +139,7 @@ export class SmartField {
     return {
       id: b.id, b, kind, lives: b.lives ?? kind.lives, label: b.label ?? grown, senses: b.senses ?? sensesOf(named, b.r), needs: { hunger: 0.2 + r(2) * 0.4, thirst: 0.1 + r(5) * 0.3, tired: r(8) * 0.3, fear: 0 },
       mind: new Map(), order: { ...FREE }, home: [b.x, b.z], young: b.young ?? YOUNG.test(named), old: b.old ?? OLD.test(named), nextAt: this.t + r(3) * SmartField.EVERY, hpWas: b.hp,
-      bad: [], water: null, last: {}, spots: new Map(), rest: 0, chase: null, breath: 1, winded: false, seed, heardCalls: new Set(),
+      bad: [], water: null, last: {}, spots: new Map(), rest: 0, chase: null, breath: 1, winded: false, seed, heardCalls: new Set(), scan: null,
     };
   }
 
@@ -142,6 +147,7 @@ export class SmartField {
   private live(m: Mob, dt: number) {
     const N = m.needs, K = m.kind.minutesTo, b = m.b, o = m.order, work = b.busy || o.pace === "run" ? 1.6 : 1;
     if (b.senses) m.senses = b.senses;
+    if (m.scan !== null) m.scan = SWEEP * Math.sin(this.t * 0.7 + (m.seed % 7));
     N.hunger = clamp(N.hunger + (dt / (K.hungry * 60)) * work);
     N.thirst = clamp(N.thirst + (dt / (K.thirsty * 60)) * work);
     N.tired = clamp(N.tired + (o.act === "sleep" || b.resting ? -dt / 40 : o.act === "rest" || o.act === "shelter" ? -dt / 90 : (dt / (K.tired * 60)) * work));
@@ -187,6 +193,10 @@ export class SmartField {
   }
   /** Half of its whole field of view (both eyes), radians: a lookout turns its head and sees all round. */
   fovOf(m: Mob): number { return m.order.act === "lookout" ? Math.PI : Math.min(Math.PI, ((m.senses.axis + m.senses.half) * Math.PI) / 180); }
+  /** 🌋 GODWALK (J: "lighthouse searching style eyesight cone"): how far the searching beam reaches: narrow, so further. */
+  beamOf(m: Mob): number { return this.sightOf(m) * 1.6; }
+  /** 🌋 Big enough for it to care (J: "would not care about cows"); what J picked by hand in the size chart always is. */
+  minds(m: Mob, o: { kind: Kind; r: number }): boolean { return !m.kind.notices || o.r >= m.kind.notices || handPicked(m.kind, o.kind) === "kills"; }
   smellOf(m: Mob): number { return (m.kind.smell[0]! + m.kind.smell[1]! * m.b.r) * (this.land.rain ? 0.5 : 1); }
   /** How far its sound carries: louder the heavier and the faster; one lying still is near silent. */
   loudOf(b: Body): number { return ringsOf(b.r, b.speed).heard * (b.busy ? 1.6 : 1); }
@@ -214,7 +224,8 @@ export class SmartField {
   noticed(m: Mob, b: Body): How | null {
     const a = m.b, dx = b.x - a.x, dz = b.z - a.z, c = Math.hypot(dx, dz), d = c - b.r;
     if (c < a.r + b.r + 1) return "feels";
-    if (d <= this.sightOf(m) && Math.abs(turnBetween(a.heading, Math.atan2(dx, dz))) <= this.fovOf(m) && this.clear(a, b)) return "sees";
+    if (m.scan !== null) { if (d <= this.beamOf(m) && Math.abs(turnBetween(a.heading + m.scan, Math.atan2(dx, dz))) <= BEAM + Math.min(0.3, b.r / Math.max(1, c)) && this.clear(a, b)) return "sees"; }
+    else if (d <= this.sightOf(m) && Math.abs(turnBetween(a.heading, Math.atan2(dx, dz))) <= this.fovOf(m) && this.clear(a, b)) return "sees";
     if (!b.dead && d <= this.loudOf(b) * m.kind.ears) return "hears";
     if (b.speed > 0.1 && m.senses.feel > 0 && d <= m.senses.feel * Math.min(1, b.r / 2) && Math.abs(b.y - a.y) < 4) return "feels";
     /* The wind carries its scent: a long plume down the wind, only a little the other way. */
@@ -229,6 +240,7 @@ export class SmartField {
     const a = m.b, w = this.land.wind ?? [1, 0];
     for (const b of this.bodies.values()) {
       if (b.id === m.id || Math.abs(b.x - a.x) > 130 || Math.abs(b.z - a.z) > 130) continue;
+      if (m.kind.notices && b.busy !== m.id && !this.minds(m, { kind: this.mobs.get(b.id)?.kind ?? kindFor(b.name, b.url), r: b.r })) continue;
       const how = this.noticed(m, b);
       if (how) this.keep(m, b, how, -( (b.x - a.x) * w[0] + (b.z - a.z) * w[1]) > 0);
     }
@@ -290,6 +302,7 @@ export class SmartField {
         const x = b.x + sx * d, z = b.z + cz * d;
         if (!this.stands(m, x, z, { x: px, z: pz })) { if (k <= 1) ok = false; else c += 0.8; break; }
         if (!push && !flies) { const cov = this.cover(x, z); if (cov === "tree" || cov === "rock") { if (k <= 1) c += 2.5; else c += 0.6; } }
+        if (!urgent && m.kind.avoids === "villages" && this.land.village?.(x, z) && !this.land.village(b.x, b.z)) c += 4;
         for (const p of m.bad) if (!urgent && Math.hypot(p.x - x, p.z - z) < 6 && Math.hypot(p.x - b.x, p.z - b.z) > Math.hypot(p.x - x, p.z - z)) c += 1.6;
         px = x; pz = z;
       }
@@ -317,6 +330,8 @@ export class SmartField {
     return list[0]![0] > 0.45 ? list[0]![1] : "nothing much: it is content";
   }
 }
+/** 🌋 The searching beam: half its width, and how far it swings to each side (radians). */
+export const BEAM = 0.2, SWEEP = 1.25;
 const OFFS = [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2, -2, 2.6, -2.6];
 const now = () => (typeof performance === "undefined" ? 0 : performance.now());
 export const article = (w: string) => (/^[aeiou]/i.test(w) ? "an" : "a");

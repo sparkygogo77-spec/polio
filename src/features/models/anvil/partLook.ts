@@ -1,14 +1,13 @@
 /**
- * 🔨 ANVILFORGE: a part's numbers on the model itself: its shine, metal and texture brightness (the shader settings), a
- * torch's light in the world with its beam, and a laser's line.
+ * 🔨 ANVILFORGE: a torch's light in the world with its beam, and a laser's line.
  */
 import * as THREE from "three";
 import { settingsFor, type Values } from "./forgeRules";
 
 type Own = { r: number; m: number; c: THREE.Color };
-/** Puts the look numbers on every mesh under `root`; `into` says which children to go into (a gun leaves its parts alone). */
+/** Puts the look numbers on every mesh under `root` (what is in the hand and is no gun; a gun wears its own in `shape.ts`): `tint` which colour, `much` how much; `into` says which children to go into (a gun leaves its parts alone). */
 export function applyLook(root: THREE.Object3D, v: Values, into: (o: THREE.Object3D) => boolean = () => true) {
-  const shine = v.shine ?? 1, metal = v.metal ?? 1, shade = v.shade ?? 1, tint = v.colour === undefined ? 0 : Math.max(0, Math.min(1, v.tint ?? 1)), to = new THREE.Color(v.colour ?? 0xffffff), plain = shine === 1 && metal === 1 && shade === 1 && !tint;
+  const shine = v.shine ?? 1, metal = v.metal ?? 1, shade = v.shade ?? 1, tint = v.tint === undefined ? 0 : Math.max(0, Math.min(1, v.much ?? 1)), to = new THREE.Color(v.tint ?? 0xffffff), plain = shine === 1 && metal === 1 && shade === 1 && !tint;
   const go = (o: THREE.Object3D) => {
     const m = o as THREE.Mesh;
     if (m.isMesh && !m.name.startsWith("__") && !(plain && !m.userData.forgeLook)) {

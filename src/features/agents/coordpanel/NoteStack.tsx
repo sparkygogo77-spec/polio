@@ -76,6 +76,8 @@ import { hiddenOf, wantsNotes, LEAVE_MS, SLIDE_MS } from "./noteOpen";
 import { dropSentNote, dropNotePicture, editSentNote, withoutPic, loadSentNotes, typedCount, useSentNotes, onSentWrite, adoptBackup, TYPE_MS, type SentNote } from "./sentNotes";
 import { backupNotes, readBackup, loadNotePics, useNotePics, dropNotePic, picKey } from "./noteKeep";
 import { PicChip } from "./PicChip";
+import { KeepInput } from "@/features/markup/model/KeepInput";
+import { useFloatNotes, type FloatNote } from "../park/floatNotes";
 import { cutAtChips, kindsOf } from "./noteChips";
 import { Chip } from "../panel/chips/Chip";
 import { ChipGlyph, CreateGlyph, GeminiGlyph, ResearchGlyph } from "../panel/chips/glyphs";
@@ -93,7 +95,8 @@ export interface TypedLine { row: number; n: number; text: string }
 /** The model sessions whose notes stand in the stack (a moving model's notes are pins on its timeline instead). */
 function useModelNotes() {
   const all = useLiveSessions();
-  return all.filter((s) => s.corrections.length && !s.pins().length);
+  /* 🖍 MARKNOTES (J, 13 Dec: "every prompt comes in as notes"): a moving model's too; it kept them on its timeline only. */
+  return all.filter((s) => s.corrections.length);
 }
 
 /**
@@ -133,16 +136,22 @@ function useFrames(on: boolean): number {
 /* 🏷 CHIPSNEXT: the looks of a chip in a note hold them too. */
 const HOLDS = "[data-part-look-panel='notes'],[data-chip-menu]";
 const THEIRS = `[data-terminal-row],[data-note-stack],${HOLDS}`;
-function useNotesOpen(anchor: React.RefObject<HTMLSpanElement | null>, list: React.RefObject<HTMLOListElement | null>): { at: number; leaving: boolean } {
+/* 🖍 MARKNOTES: J's words being typed in a box elsewhere: the notes stand while he types, so he sees them come in. */
+const ELSEWHERE = "[data-mark-words-input],[data-mark3d-box],[data-verdict-words],[data-feed-note]";
+function useNotesOpen(anchor: React.RefObject<HTMLSpanElement | null>, list: React.RefObject<HTMLOListElement | null>, hold: boolean): { at: number; leaving: boolean } {
   const [is, setIs] = React.useState({ at: 0, leaving: false });
   const now = React.useRef(is);
+  const holds = React.useRef(hold), poke = React.useRef<() => void>(() => {});
+  holds.current = hold;
+  React.useEffect(() => { if (hold) poke.current(); }, [hold]);
   React.useEffect(() => {
+    let afar = false;
     let soon: ReturnType<typeof setTimeout> | null = null, gone: ReturnType<typeof setTimeout> | null = null;
     const put = (v: { at: number; leaving: boolean }) => { now.current = v; setIs(v); };
     const stay = () => { if (soon) { clearTimeout(soon); soon = null; } };
     const leave = () => {
       stay();
-      if (!now.current.at || now.current.leaving) return;
+      if (holds.current || afar || !now.current.at || now.current.leaving) return;
       put({ at: now.current.at, leaving: true });
       gone = setTimeout(() => { gone = null; put({ at: 0, leaving: false }); }, SLIDE_MS);
     };
@@ -151,7 +160,7 @@ function useNotesOpen(anchor: React.RefObject<HTMLSpanElement | null>, list: Rea
       const box = row?.querySelector("[data-void-type-box]");
       if (!row || !box) return;
       const open = now.current.at > 0 && !now.current.leaving;
-      const held = open && (!!list.current?.contains(document.activeElement) || !!document.querySelector(HOLDS));
+      const held = open && (holds.current || afar || !!list.current?.contains(document.activeElement) || !!document.querySelector(HOLDS));
       if (held || wantsNotes({ x: e.clientX, y: e.clientY }, box.getBoundingClientRect(), row.getBoundingClientRect(), list.current?.getBoundingClientRect() ?? null, open)) {
         stay();
         if (open) return;
@@ -166,9 +175,20 @@ function useNotesOpen(anchor: React.RefObject<HTMLSpanElement | null>, list: Rea
       if (a instanceof HTMLElement && list.current?.contains(a)) a.blur();
       leave();
     };
+    const come = () => {
+      stay();
+      if (gone) { clearTimeout(gone); gone = null; }
+      if (!now.current.at || now.current.leaving) put({ at: performance.now() - REVEAL_MS, leaving: false });
+    };
+    poke.current = come;
+    /* After the letter is in, never before: a redraw between the key and the box's own change puts the old words back ("finer" came out "ier"). */
+    const typed = (e: Event) => { if ((e.target as Element | null)?.matches?.(ELSEWHERE)) { afar = true; setTimeout(() => { if (afar) come(); }, 0); } };
+    const left = (e: Event) => { if (afar && (e.target as Element | null)?.matches?.(ELSEWHERE)) { afar = false; soon ??= setTimeout(leave, LEAVE_MS * 3); } };
+    document.addEventListener("input", typed, true);
+    document.addEventListener("focusout", left, true);
     document.addEventListener("pointermove", move, true);
     document.addEventListener("pointerdown", press, true);
-    return () => { stay(); if (gone) clearTimeout(gone); document.removeEventListener("pointermove", move, true); document.removeEventListener("pointerdown", press, true); };
+    return () => { poke.current = () => {}; document.removeEventListener("input", typed, true); document.removeEventListener("focusout", left, true); stay(); if (gone) clearTimeout(gone); document.removeEventListener("pointermove", move, true); document.removeEventListener("pointerdown", press, true); };
   }, [anchor, list]);
   return is;
 }
@@ -268,8 +288,10 @@ function useLiftPanels(host: HTMLElement | null, list: React.RefObject<HTMLOList
     const form = el.ownerDocument.querySelector<HTMLElement>("[data-docked-stage] [data-void-input]") ?? host.querySelector<HTMLElement>("[data-void-input]");
     if (form) ro.observe(form);
     window.addEventListener("resize", read);
-    document.addEventListener("input", read, true);
-    return () => { ro.disconnect(); window.removeEventListener("resize", read); document.removeEventListener("input", read, true); };
+    let soon: ReturnType<typeof setTimeout> | null = null;
+    const typed = () => { soon ??= setTimeout(() => { soon = null; read(); }, 0); }; /* 🖍 MARKNOTES: after the letter is in, as above */
+    document.addEventListener("input", typed, true);
+    return () => { ro.disconnect(); if (soon) clearTimeout(soon); window.removeEventListener("resize", read); document.removeEventListener("input", typed, true); };
   }, [host, list, lead]);
   React.useEffect(() => {
     const body = host?.querySelector<HTMLElement>("[data-manager-column-body]");
@@ -319,7 +341,7 @@ function BoxSettings({ tone }: { tone: string }) {
 export const pointFrom = (i: number, list: readonly { i: number; words: string }[]) => (before: string, next: string, caret: number) => { const p = pointBack(before, next, caret, i, list); if (p) keepRef(p.token, p.words); return p; };
 
 /** `onLine`: a typed line changed where it stands; `onBack`: the caret back to the line. */
-export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack, draftPic }: { tone: string; floating: boolean; /** 💬 COORDCHAT: the chat is open, its notes are the mass in it (replies/NoteMass); nothing stands over its words. */ quiet?: boolean; lines: TypedLine[]; onLine: (row: number, text: string) => void; onBack: () => void; draftPic?: (tag: number) => string | undefined }) {
+export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack, draftPic, hold = false }: { /** 🖍 MARKNOTES: the line being typed is longer than its box: the notes stand, it among them. */ hold?: boolean; tone: string; floating: boolean; /** 💬 COORDCHAT: the chat is open, its notes are the mass in it (replies/NoteMass); nothing stands over its words. */ quiet?: boolean; lines: TypedLine[]; onLine: (row: number, text: string) => void; onBack: () => void; draftPic?: (tag: number) => string | undefined }) {
   const ol$ = React.useRef<HTMLOListElement>(null);
   /* 🧮 EDITBATCH: the marks in the order to do them; J drags them by ⠿, and one that builds on another sits under it. */
   const rowDrag = useRowDrag(ol$), marks = rowDrag.rows;
@@ -329,7 +351,8 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
   const sent = useSentNotes((s) => s.list);
   const typing = useSentNotes((s) => s.typing);
   const anchor = React.useRef<HTMLSpanElement>(null);
-  const { at: openAt, leaving } = useNotesOpen(anchor, ol$);
+  const { at: openAt, leaving } = useNotesOpen(anchor, ol$, hold);
+  const floats = useFloatNotes((s) => s.list);
   const p = useReveal(openAt);
   React.useEffect(() => loadNoteBox(), []);
   /* 📝 NOTES4: the second copy of the notes and their pictures, in the browser's big store. */
@@ -343,13 +366,16 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
   const box = useNoteBox((s) => s.box);
   const [tuning, setTuning] = React.useState(false);
   const items = React.useMemo(() => {
-    const out: ({ i: number; kind: "mark"; e: Edit; depth: number } | { i: number; kind: "model"; s: Mark3d; n: number; words: string } | { i: number; kind: "sent"; note: SentNote } | { i: number; kind: "line"; row: number; text: string })[] = [];
+    const out: ({ i: number; kind: "mark"; e: Edit; depth: number } | { i: number; kind: "model"; s: Mark3d; n: number; words: string } | { i: number; kind: "sent"; note: SentNote } | { i: number; kind: "line"; row: number; text: string } | { i: number; kind: "float"; f: FloatNote })[] = [];
     marks.forEach((m, k) => out.push({ i: k, kind: "mark", e: m.edit, depth: m.depth }));
     for (const s of sessions) for (const c of s.corrections) out.push({ i: base.marks + c.n - 1, kind: "model", s, n: c.n, words: ownWords(c) });
     sent.forEach((note, k) => out.push({ i: base.sent + k, kind: "sent", note }));
     lines.forEach((l) => out.push({ i: base.lines + l.n - 1, kind: "line", row: l.row, text: l.text }));
+    /* the line being typed has the number after its own; the boxes elsewhere come after it */
+    const past = Math.max(lines.length, ...lines.map((l) => l.n)) + 1;
+    floats.forEach((f, k) => out.push({ i: base.lines + past + k, kind: "float", f }));
     return out;
-  }, [marks, sessions, sent, lines, base.marks, base.sent, base.lines]);
+  }, [marks, sessions, sent, lines, floats, base.marks, base.sent, base.lines]);
   /* A fresh sent note types itself in: frames run until the last one is done. */
   const typingUntil = Object.values(typing).reduce((m, t) => Math.max(m, t + TYPE_MS), 0);
   const now = useFrames(typingUntil > (typeof performance !== "undefined" ? performance.now() : 0));
@@ -359,7 +385,7 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
   React.useLayoutEffect(() => { const el = ol$.current; if (el) el.scrollTop = el.scrollHeight; }, [sent.length, visible, fresh ? now : 0]);
   /* What `@` offers: the stack as it stands, by letter. */
   React.useEffect(() => {
-    const list: StackNote[] = items.map((x) => ({ i: x.i, kind: x.kind === "sent" ? "line" : x.kind, words: x.kind === "mark" ? (x.e.note || rowWords(x.e)) : x.kind === "model" ? x.words : x.kind === "sent" ? x.note.text : x.text }));
+    const list: StackNote[] = items.map((x) => ({ i: x.i, kind: x.kind === "sent" || x.kind === "float" ? "line" : x.kind, words: x.kind === "mark" ? (x.e.note || rowWords(x.e)) : x.kind === "model" ? x.words : x.kind === "sent" ? x.note.text : x.kind === "float" ? x.f.words : x.text }));
     useStackNotes.setState({ list });
   }, [items]);
   React.useEffect(() => () => useStackNotes.setState({ list: [] }), []);
@@ -375,7 +401,7 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
   for (const k of Object.keys(face) as (keyof React.CSSProperties)[]) if (face[k] === undefined) delete face[k];
   const anchorEl = <span ref={anchor} aria-hidden data-note-anchor="" style={{ display: "block", height: 0 }} />;
   if (quiet || !items.length || !visible) return anchorEl;
-  const wordsOf = (x: (typeof items)[number]) => (x.kind === "mark" ? x.e.note : x.kind === "model" ? x.words : x.kind === "sent" ? x.note.text : x.text) || "";
+  const wordsOf = (x: (typeof items)[number]) => (x.kind === "mark" ? x.e.note : x.kind === "model" ? x.words : x.kind === "sent" ? x.note.text : x.kind === "float" ? x.f.words : x.text) || "";
   const hidden = hiddenOf(items.map((x) => wordsOf(x).length), p);
   if (floating && !float) return anchorEl;
   const font = `600 ${box.size}px/1.35 ${mono}`;
@@ -406,7 +432,7 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
         /* A note's picture: kept with the sent note, or still in the line's draft. */
         const picOf = (tag: number) => (x.kind === "sent" ? notePics[picKey(x.note.id, tag)] : undefined) ?? draftPic?.(tag);
         return (
-          <li data-led-row="" key={x.kind === "mark" ? `m${x.e.id}` : x.kind === "model" ? `s${x.n}:${x.s.model?.name ?? ""}` : x.kind === "sent" ? `n${x.note.id}` : `l${x.row}`} data-stack-note={l} data-stack-kind={x.kind} data-stack-ink={c} data-stack-sent={x.kind === "sent" ? x.note.id : undefined} data-stack-growing={growing ? "" : undefined} data-edit-row={x.kind === "mark" ? x.e.id : undefined} data-edit-depth={x.kind === "mark" ? x.depth : undefined}
+          <li data-led-row="" key={x.kind === "mark" ? `m${x.e.id}` : x.kind === "model" ? `s${x.n}:${x.s.model?.name ?? ""}` : x.kind === "sent" ? `n${x.note.id}` : x.kind === "float" ? `f${x.f.key}` : `l${x.row}`} data-stack-note={l} data-stack-kind={x.kind} data-stack-ink={c} data-stack-sent={x.kind === "sent" ? x.note.id : undefined} data-stack-growing={growing ? "" : undefined} data-edit-row={x.kind === "mark" ? x.e.id : undefined} data-edit-depth={x.kind === "mark" ? x.depth : undefined}
             style={{ display: "flex", flexDirection: "column", minWidth: 0, ...(x.kind === "mark" ? { paddingLeft: x.depth * INDENT, opacity: rowDrag.dragging === x.e.id ? 0.55 : 1 } : {}) }}>
             <span style={{ display: "flex", alignItems: "baseline", gap: 7, minWidth: 0, color: c }}>
               {x.kind === "mark" && marks.length > 1 ? <span data-note-grip={l} aria-hidden title={GRIP_TITLE} onPointerDown={(ev) => rowDrag.grip(ev, x.e.id)} style={{ flex: "none", alignSelf: "center", cursor: "grab", userSelect: "none", touchAction: "none", color: "#9aa6b8", fontSize: 12, lineHeight: 1 }}>⠿</span> : null}
@@ -426,14 +452,16 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
               <EditWords data-stack-line={x.row} label={`Note ${l}, not sent yet: press to change it here`} text={x.text} onText={(t) => onLine(x.row, t.replace(/\n/g, " "))} onDone={onBack} point={pointFrom(x.i, useStackNotes.getState().list)}
                 style={{ ...field, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: c, caretColor: c }}
                 draw={(t) => <LineWords text={t} tone={tone} picOf={picOf} onPic={(tag) => onLine(x.row, withoutPic(x.text, tag))} />} />
+            ) : x.kind === "float" ? (
+              <KeepInput who={x.f.key} read={() => x.f.words} take={(w) => x.f.set(w)} data-stack-input={l} data-stack-float-note={x.f.key} title={x.f.where} aria-label={`Note ${l}, ${x.f.where}`} {...keepKeys} style={{ ...field, color: c, caretColor: c }} />
             ) : x.kind === "mark" ? (
               <input data-stack-input={l} {...noteShotField(x.e.id)} aria-label={`Note ${l}, on the ${markWord(x.e)}`} value={x.e.note} placeholder={`what to change here (${markWord(x.e)})`}
                 onChange={(ev) => { const v = ev.target.value; setEdits((all) => all.map((y) => (y.id === x.e.id ? { ...y, note: v } : y))); }}
                 onKeyDown={(ev) => ev.stopPropagation()} onKeyUp={(ev) => ev.stopPropagation()}
                 style={{ ...field, color: c, caretColor: c }} />
             ) : (
-              <input data-stack-input={l} aria-label={`Note ${l}, on ${x.s.model?.name ?? "the model"}`} value={x.words} placeholder="what to change here" maxLength={500}
-                onFocus={() => x.s.current !== x.n && x.s.select(x.n)} onChange={(ev) => x.s.setWords(x.n, ev.target.value)} {...keepKeys}
+              <KeepInput who={x.n} read={() => x.s.get(x.n)?.words ?? ""} take={(w) => x.s.setWords(x.n, w)} data-stack-input={l} aria-label={`Note ${l}, on ${x.s.model?.name ?? "the model"}`} placeholder="what to change here" maxLength={500}
+                onFocus={() => x.s.current !== x.n && x.s.select(x.n)} {...keepKeys}
                 style={{ ...field, color: c, caretColor: c }} />
             )}
             {x.kind === "sent" ? (() => {
@@ -445,7 +473,7 @@ export function NoteStack({ tone, floating, quiet = false, lines, onLine, onBack
                 <KindIcons text={x.note.text} ink={c} /></span>;
             })() : null}
             {x.kind !== "line" ? (
-              <button type="button" data-stack-remove={l} aria-label={`Drop note ${l}`} title="Drop this note" onClick={() => (x.kind === "mark" ? removeKept(x.e.id) : x.kind === "sent" ? dropSentNote(x.note.id) : x.s.remove(x.n))}
+              <button type="button" data-stack-remove={l} aria-label={`Drop note ${l}`} title="Drop this note" onClick={() => (x.kind === "mark" ? removeKept(x.e.id) : x.kind === "sent" ? dropSentNote(x.note.id) : x.kind === "float" ? x.f.set("") : x.s.remove(x.n))}
                 style={{ flex: "none", alignSelf: "center", width: 16, height: 16, padding: 0, borderRadius: 4, color: "#9aa6b8", fontWeight: 900, lineHeight: "14px", background: "transparent", border: 0, textShadow: floating ? EDGE : undefined }}>×</button>
             ) : null}
             </span>

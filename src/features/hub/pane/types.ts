@@ -17,6 +17,8 @@ export type PaneCtx = {
   sel: string | null;
   /** A generated world is standing (World, Fights and Senses only exist then). */
   world: boolean;
+  /** 🪟 SANDFACE: what is selected is an item (a gun, a lantern), so nothing about hit points, moods or senses shows. */
+  item?: boolean;
   /** Redraw the pane now (after a press that changes the stage). */
   tick: () => void;
   /** The pane's own parts, drawn by `BehaviourPane.tsx` (the creature's head and controls, its behaviour list). */

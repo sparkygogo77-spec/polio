@@ -14,29 +14,14 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { Send, Undo2, X } from "lucide-react";
 import { Button } from "@/core/ui/button";
-import { HELPER_ORIGIN } from "@/features/agents/context";
 import { ownWords, STOPS } from "./correction";
 import type { Mark3d } from "./session";
 import { letterOf, setNoteInk, useInk, useNoteBase } from "../noteInks";
 import { keepKeys, ModelLines } from "./ModelLines";
 import { ModelCube } from "./ModelCube";
 import { markPictures } from "./markPictures";
-
-const LIVE_BUILDER = "https://polio-two.vercel.app";
-
-async function post(body: unknown): Promise<string> {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 30_000);
-  try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
-    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-    if (r.ok && j?.ok) return "";
-    return r.status === 403 ? "Not saved: the Helper on your PC is older than this Builder. It takes model mark-ups once it is updated." : `Not saved: ${j?.error ?? `the Helper answered ${r.status}`}.`;
-  } catch {
-    if (window.location.origin !== LIVE_BUILDER) return "Not saved: the Helper takes presses from the live Builder only.";
-    return "Not saved: the Helper isn't running, or is older than this Builder. Start it from the dock's Helper tab, then press again.";
-  } finally { clearTimeout(timer); }
-}
+import { KeepInput } from "./KeepInput";
+import { sendNotes } from "./sendNotes";
 
 const ANGLE_WORD: Record<(typeof STOPS)[number], string> = { front: "Front", back: "Back", left: "Left", right: "Right", top: "Top", "three-quarter": "¾" };
 
@@ -80,12 +65,11 @@ function Tools({ session }: { session: Mark3d }) {
         disabled={!session.corrections.length} onClick={() => session.undo()}
         className="tactile inline-flex size-6 shrink-0 items-center justify-center rounded-md text-white disabled:opacity-40" style={{ background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}><Undo2 className="size-3.5" /></button>
       <span className="inline-flex shrink-0" title={c ? `Note ${c.n}` : waiting ? "The next note: draw for it" : "No mark yet"} style={{ borderRadius: 4, boxShadow: live ? `0 0 0 1.5px ${ink}` : undefined, padding: 1 }}><ModelCube size={16} /></span>
-      <input ref={box} data-mark3d-box={c?.n ?? (waiting ? "next" : "")} data-mark3d-ink={ink} disabled={!live} value={waiting ? session.pendingWords : c ? ownWords(c) : ""} maxLength={500}
-        placeholder={waiting ? "the next note: type, then draw for it" : c ? "what to change here (Shift+Enter: next note)" : "draw on the model first"}
+      <KeepInput box={box} who={waiting ? "next" : c?.n ?? ""} read={() => (waiting ? session.pendingWords : c ? ownWords(c) : "")} take={(w) => { if (waiting) session.setPendingWords(w); else if (c) session.setWords(c.n, w); }} data-mark3d-box={c?.n ?? (waiting ? "next" : "")} data-mark3d-ink={ink} disabled={!live} maxLength={500}
+        placeholder={waiting ? "the next note: type, then draw for it" : c ? "what to change here (Enter sends, Shift+Enter: next note)" : "draw on the model first"}
         aria-label={waiting ? "The next note" : c ? `What to change at note ${c.n}` : "Draw on the model first"}
-        onChange={(e) => { if (waiting) session.setPendingWords(e.target.value); else if (c) session.setWords(c.n, e.target.value); }}
         onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
-        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); session.nextNote(); } }}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key !== "Enter" || e.nativeEvent.isComposing) return; e.preventDefault(); if (e.shiftKey) session.nextNote(); else void sendNotes(session); }}
         onKeyUp={keepKeys.onKeyUp} onKeyPress={keepKeys.onKeyPress} {...mp.field}
         className="min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-[12px] outline-none disabled:opacity-60"
         style={{ height: 26, color: live ? ink : "#fff", caretColor: ink, border: `1px solid ${live ? `${ink}aa` : "rgba(255,255,255,.2)"}`, boxShadow: live ? `0 0 8px ${ink}66, inset 0 0 6px ${ink}22` : undefined, textShadow: live ? `0 0 6px ${ink}55` : undefined }} />
@@ -119,8 +103,10 @@ function Tools({ session }: { session: Mark3d }) {
 function NoteStack({ session, from }: { session: Mark3d; from: HTMLElement | null }) {
   const [at, setAt] = React.useState<DOMRect | null>(null);
   React.useLayoutEffect(() => { if (from) setAt(from.getBoundingClientRect()); }, [from, session.corrections.length]);
-  if (!at || typeof document === "undefined") return null;
+  /* 🖍 MARKNOTES (J, 13 Dec: "this prompt box is force realoading my sandbnox"): this hook stood under the return below, so
+     the list's second drawing had one hook more than its first; React threw, and the whole sandbox was built again. */
   const base = useNoteBase((s) => s.marks);
+  if (!at || typeof document === "undefined") return null;
   const notes = session.corrections.map((c) => ({ n: c.n, ink: session.inkOf(c.n), words: ownWords(c), on: !session.noteNext && c.n === session.current }));
   if (session.noteNext) notes.push({ n: notes.length ? notes[notes.length - 1]!.n + 1 : 1, ink: session.nextColour(), words: session.pendingWords, on: true });
   if (!notes.length) return null;
@@ -179,15 +165,13 @@ function UnderBox({ session, from }: { session: Mark3d; from: HTMLElement | null
 
 export function Mark3dPanel({ session, note, onSent, shape }: { session: Mark3d; note: string; onSent: () => void; /** 🖼 PROMPTPICS: the note box's pictures ride on the press. */ shape?: (body: Record<string, unknown>) => Record<string, unknown> }) {
   React.useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
-  const [said, setSaid] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
+  const { said, busy } = session;
   const [host, setHost] = React.useState<HTMLDivElement | null>(null);
   const slim = !!host?.closest("[data-model-board-markup]");
   const coordOn = useCoordOnScreen();
   const m = session.meter();
   const cs = session.corrections;
 
-  React.useEffect(() => { if (said && cs.length) setSaid(""); }, [cs.length]);
   /* The play bar may wrap to two rows: the bar sits just over it, whatever its height. */
   React.useEffect(() => {
     const aside = slim ? host?.closest<HTMLElement>("[data-model-board-markup]") : null;
@@ -200,23 +184,10 @@ export function Mark3dPanel({ session, note, onSent, shape }: { session: Mark3d;
     return () => ro?.disconnect();
   }, [slim, host]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const send = async () => {
-    if (!cs.length || busy) return;
-    setBusy(true);
-    setSaid("Saving…");
-    try {
-      const made = await session.payload(note);
-      const body = shape ? (shape(made as Record<string, unknown>) as typeof made) : made;
-      (window as unknown as { __mark3dLastPress?: unknown }).__mark3dLastPress = body;
-      const r = await post(body);
-      if (r) { setSaid(r); return; }
-      /* 🗂 QCARDS: the small Mark up number on this model's answer in the Lanterns boxes. */
-      window.dispatchEvent(new CustomEvent("polio:markup-model", { detail: { name: (body as { model?: { name?: string } }).model?.name ?? "" } }));
-      setSaid(`Sent ${cs.length}: the coordinator passes ${cs.length === 1 ? "it" : "them"} to the Blender chat.`);
-      session.clear();
-      onSent();
-    } finally { setBusy(false); }
-  };
+  /* 🖍 MARKNOTES: any box of this model sends through the one road (sendNotes); while the panel is open its note and pictures go too. */
+  React.useEffect(() => { session.sendWith = { note, shape, onSent }; });
+  React.useEffect(() => () => { session.sendWith = null; }, [session]);
+  const send = () => sendNotes(session);
 
   if (slim || !host) {
     return (

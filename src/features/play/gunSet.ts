@@ -3,7 +3,8 @@
  * torch that lights the world where he looks.
  */
 import * as THREE from "three";
-import { applyLook, beamFor, lampFor } from "../models/anvil/partLook";
+import { beamFor, lampFor } from "../models/anvil/partLook";
+import { wearShape } from "../models/anvil/shape";
 import { groupOf, handTune, slotOf, type HandTune, type PartKind, type Values } from "../models/anvil/forgeRules";
 import { partBase, partOff, partValues, partWords } from "../models/anvil/tune";
 
@@ -19,11 +20,10 @@ export function wearSet(model: THREE.Object3D | null, url: string): Worn {
     if (s.kind === "Sight" && !off.includes("sight")) o.traverse((c) => { if (!dot && /^a_glow/i.test(c.name)) { const b = new THREE.Box3(), up = new THREE.Matrix4().copy(model.matrixWorld).invert(); c.updateWorldMatrix(true, true); c.traverse((x) => { const m = x as THREE.Mesh; if (m.isMesh) { m.geometry.computeBoundingBox(); b.union(m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld)); } }); if (!b.isEmpty()) dot = b.getCenter(new THREE.Vector3()).applyMatrix4(up); } });
     const g = groupOf(s.slot), values = { ...partBase(url, g), ...partValues(url, g) };
     o.visible = !off.includes(g);
-    applyLook(o, values);
     if (s.kind === "Laser") beamFor(o, values);
     if (o.visible) on.set(g, { kind: s.kind, values });
   });
-  if (model) applyLook(model, partValues(url, "gun"), (o) => !slotOf(o.name));
+  if (model) wearShape(model, url);
   const rail = [...on].find(([, p]) => p.kind === "Light" && p.values.width !== undefined) ?? [...on].find(([, p]) => p.kind === "Light");
   return { tune: handTune(partValues(url, "gun"), [...on.values()]), light: rail ? { values: rail[1].values, words: partWords(url, rail[0]) } : null, dot };
 }

@@ -15,8 +15,8 @@
  * the size is kept the moment the hand lets go, no Confirm.
  */
 import * as React from "react";
-import { Copy, Plus, Settings2, X } from "lucide-react";
-import { missingModels, memberGlyph, clampBox, readBox, saveBox, type BoxSize, type GridCreature } from "@/features/models/modelGrid";
+import { Copy, Settings2, X } from "lucide-react";
+import { SORT_KEY, missingModels, newestRounds, moveKind, plainName, readSorting, sorted, type Kind, type Sorting, memberGlyph, clampBox, readBox, saveBox, type BoxSize, type GridCreature } from "@/features/models/modelGrid";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
 
@@ -37,7 +37,36 @@ type Props<C extends GridCreature & { choices: { path: string; name: string }[] 
   onClone: (m: Member) => void;
   onAdd: (c: C, take: C["choices"][number]) => void;
   onTakes: (c: C) => void;
+  /** 🪟 SANDFACE: the game's own lanterns and guns, beside the files (they were only in the anvil's list). */
+  extra?: { id: string; name: string; url: string }[];
+  kindOf: (x: { name: string; path: string }) => Kind;
+  onExtra?: (x: { id: string; name: string; url: string }) => void;
+  urlThumb?: (url: string, size: number) => React.ReactNode;
+  /** Its other versions (the same model's files), and one of them in its place. */
+  versionsOf?: (m: Member) => C["choices"][number][];
+  onVersion?: (m: Member, take: C["choices"][number]) => void;
+  /** The version number a file's time falls in. */
+  versionAt?: (at: number) => string;
 };
+
+/**
+ * 🪟 SANDFACE (J, 13 Dec 23:01: "i dont have to have awhole panel covering my thing and a list for every single icon to be
+ * it be itself"): a model's versions as small models in one row he scrolls, newest first. Replaced rounds wait behind a key.
+ */
+function Versions({ takes, here, pic, onPick, versionAt }: { takes: { path: string; name: string; at?: number }[]; here?: string; pic: (path: string, size: number) => React.ReactNode; onPick: (path: string) => void; versionAt?: (at: number) => string }) {
+  const [old, setOld] = React.useState(false);
+  const r = newestRounds(takes), list = old ? [...r.now, ...r.old] : r.now.length ? r.now : takes;
+  return (
+    <div data-model-versions={list.length} className="flex items-center gap-1 overflow-x-auto" style={{ gridColumn: "1 / -1", padding: "2px 0 4px", scrollbarWidth: "thin" }} onWheel={(e) => { const el = e.currentTarget; if (!e.deltaX && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY; }}>
+      {list.map((t) => {
+        const on = t.path === here, n = plainName(t.name);
+        return <button type="button" key={t.path} data-model-version={t.path} data-sim-swap-to={t.path} aria-pressed={on} aria-label={n} title={`${n}${versionAt && t.at ? ` · version ${versionAt(t.at)}` : ""}`} onClick={() => onPick(t.path)} className="tactile shrink-0"
+          style={{ padding: 0, border: 0, borderBottom: `2px solid ${on ? "#7fd4ff" : "transparent"}`, background: "transparent", cursor: "pointer", filter: "drop-shadow(0 3px 4px rgba(0,0,0,.5))" }}>{pic(t.path, 46)}</button>;
+      })}
+      {r.old.length && r.now.length ? <button type="button" data-model-versions-old={r.old.length} aria-pressed={old} title="Versions a newer round replaced" onClick={() => setOld(!old)} className="tactile shrink-0" style={{ ...icon(old), width: "auto", padding: "0 6px", font: "600 11px Inter, system-ui, sans-serif" }}>{old ? "Hide older" : `${r.old.length} older`}</button> : null}
+    </div>
+  );
+}
 
 const icon = (on = false): React.CSSProperties => ({ display: "inline-grid", placeItems: "center", width: 22, height: 22, padding: 0, borderRadius: 7, color: on ? INK : DIM, background: on ? "rgba(127,212,255,.22)" : "rgba(255,255,255,.06)", border: 0, cursor: "pointer" });
 const tile: React.CSSProperties = { display: "flex", flexDirection: "column", alignItems: "center", gap: 2, width: "100%", padding: 0, border: 0, background: "transparent", color: INK, font: "600 10.5px Inter, system-ui, sans-serif", cursor: "pointer" };
@@ -50,27 +79,7 @@ const label: React.CSSProperties = { width: "100%", overflow: "hidden", textOver
 export function ModelGrid<C extends GridCreature & { choices: { path: string; name: string }[] }>(p: Props<C>) {
   const paths = p.members.map((m) => p.pathOf(m.url));
   const missing = p.adding ? missingModels(p.all, paths) : [];
-  if (p.adding) return (
-    <div data-model-grid="add" data-grid-count={missing.length} className="grid gap-x-2 gap-y-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))", paddingTop: 4 }}>
-      {missing.map((c) => {
-        const take = c.choices[0];
-        if (!take) return null;
-        return (
-          <div key={c.id} data-grid-missing={c.id} className="flex min-w-0 flex-col items-center gap-1">
-            <button type="button" data-grid-add={c.id} title={`Put ${c.name} in the sandbox (its newest take)`} onClick={() => p.onAdd(c, take)} className="tactile" style={tile}>
-              <span style={glow(false)}>{p.pathThumb(take.path, 64)}</span>
-              <span style={label}>{c.name}</span>
-            </button>
-            <span className="flex items-center gap-1">
-              <button type="button" data-grid-add-icon={c.id} aria-label={`Add ${c.name}`} title={`Add ${c.name}`} onClick={() => p.onAdd(c, take)} className="tactile" style={icon()}><Plus className="size-3.5" /></button>
-              <button type="button" data-grid-takes={c.id} aria-label={`${c.name}: pick a take`} title={`${c.name}: pick which take, type and colour to add`} onClick={() => p.onTakes(c)} className="tactile" style={icon()}><Settings2 className="size-3.5" /></button>
-            </span>
-          </div>
-        );
-      })}
-      {!missing.length ? <span data-grid-none="" style={{ color: DIM, gridColumn: "1 / -1" }}>Every model is in the sandbox already: clone one with its ⧉.</span> : null}
-    </div>
-  );
+  if (p.adding) return <DominoList missing={missing} p={p} />;
   return (
     <div data-model-grid="members" className="grid gap-x-2 gap-y-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))", paddingTop: 4 }}>
       {p.members.map((m, i) => {
@@ -78,7 +87,8 @@ export function ModelGrid<C extends GridCreature & { choices: { path: string; na
         const id = i === 0 ? "main" : m.id, open = p.swapOpen === id;
         const g = memberGlyph(i), name = p.nameOf(m);
         return (
-          <div key={m.id} data-grid-member={m.id} className="flex min-w-0 flex-col items-center gap-1">
+          <React.Fragment key={m.id}>
+          <div data-grid-member={m.id} className="flex min-w-0 flex-col items-center gap-1">
             <button type="button" data-sandbox-member={m.id} data-sandbox-swap={on && i > 0 ? m.id : undefined} data-sim-swap={on && i === 0 ? "" : undefined} aria-pressed={on} aria-expanded={on ? open : undefined}
               title={on ? `${name}: press to swap it for another take of the same animal (it keeps its place)` : `${name}: its pane (or click it in the sandbox)`} onClick={() => (on ? p.onSwap(id) : p.onSelect(m.id))} className="tactile relative" style={{ ...tile, color: on ? INK : DIM }}>
               <span style={glow(on)}>{p.memberThumb(m, 64)}</span>
@@ -91,8 +101,56 @@ export function ModelGrid<C extends GridCreature & { choices: { path: string; na
               <button type="button" data-grid-settings={m.id} aria-label={`${name}: its settings`} aria-pressed={on} title={`${name}: its pane (size, pace, moods, clips)`} onClick={() => p.onSelect(m.id)} className="tactile" style={icon(on)}><Settings2 className="size-3.5" /></button>
             </span>
           </div>
+          {open && p.versionsOf ? <Versions takes={p.versionsOf(m)} here={p.pathOf(m.url)} versionAt={p.versionAt} pic={(path, size) => p.pathThumb(path, size)} onPick={(path) => { const t = p.versionsOf!(m).find((x) => x.path === path); if (t) p.onVersion?.(m, t); }} /> : null}
+          </React.Fragment>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * 🪟 SANDFACE: every model he can bring in, as dominoes (tall, no box round them) in rows he scrolls sideways: mobs, guns,
+ * items. Drag a row's name to move the row; drag a model onto another row and it stays there. A press brings it in; with
+ * more than one version, its number opens them.
+ */
+function DominoList<C extends GridCreature & { choices: { path: string; name: string }[] }>({ missing, p }: { missing: C[]; p: Props<C> }) {
+  const [s, setS] = React.useState<Sorting>(() => readSorting(null));
+  React.useEffect(() => { try { setS(readSorting(localStorage.getItem(SORT_KEY))); } catch { /* the plain order */ } }, []);
+  const keep = (n: Sorting) => { setS(n); try { localStorage.setItem(SORT_KEY, JSON.stringify(n)); } catch { /* this visit */ } };
+  const [over, setOver] = React.useState<Kind | null>(null);
+  const drag = React.useRef<{ kind: Kind } | { id: string } | null>(null);
+  const [openId, setOpenId] = React.useState<string | null>(null);
+  type One = { id: string; name: string; path: string; at: number; n: number; add: () => void; c?: C; pic: React.ReactNode };
+  const atOf = (t: object) => Number((t as { at?: number }).at ?? 0);
+  const all: One[] = [
+    ...missing.flatMap((c): One[] => { const t = c.choices[0]; return t ? [{ id: c.id, name: plainName(c.name), path: t.path, at: atOf(t), n: newestRounds(c.choices).now.length || c.choices.length, add: () => p.onAdd(c, t), c, pic: p.pathThumb(t.path, 60) }] : []; }),
+    ...(p.extra ?? []).map((x): One => ({ id: x.id, name: plainName(x.name), path: x.url, at: 0, n: 1, add: () => p.onExtra?.(x), pic: p.urlThumb?.(x.url, 60) })),
+  ].sort((a, b) => b.at - a.at); /* by version, the newest first */
+  const opened = all.find((x) => x.id === openId)?.c ?? null;
+  const drop = (k: Kind) => { const d = drag.current; drag.current = null; setOver(null); if (!d) return; keep("id" in d ? { ...s, moved: { ...s.moved, [d.id]: k } } : moveKind(s, d.kind, k)); };
+  return (
+    <div data-model-grid="add" data-grid-count={all.length} className="flex flex-col gap-2" style={{ paddingTop: 4 }}>
+      {sorted(all, s, (x) => p.kindOf(x)).map(({ kind, items }) => (
+        <section key={kind} data-model-kind={kind} data-count={items.length} className="flex min-w-0 flex-col gap-1 rounded-lg" style={{ background: over === kind ? "rgba(127,212,255,.14)" : undefined }}
+          onDragOver={(e) => { if (!drag.current) return; e.preventDefault(); e.stopPropagation(); if (over !== kind) setOver(kind); }} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); drop(kind); }}>
+          <b data-model-kind-head={kind} draggable title="Drag to move this row" onDragStart={(e) => { drag.current = { kind }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", kind); }} onDragEnd={() => { drag.current = null; setOver(null); }}
+            style={{ cursor: "grab", font: "700 12px Inter, system-ui, sans-serif", color: INK }}>{kind} <span style={{ color: DIM, fontWeight: 500 }}>{items.length}</span></b>
+          <div className="flex gap-1.5 overflow-x-auto" style={{ paddingBottom: 4, scrollbarWidth: "thin" }} onWheel={(e) => { const el = e.currentTarget; if (!e.deltaX && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY; }}>
+            {items.map((x) => (
+              <div key={x.id} data-grid-missing={x.id} draggable onDragStart={(e) => { e.stopPropagation(); drag.current = { id: x.id }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", x.name); }} onDragEnd={() => { drag.current = null; setOver(null); }} className="relative shrink-0" style={{ width: 62 }}>
+                <button type="button" data-grid-add={x.id} title={`Put ${x.name} in the sandbox${p.versionAt && x.at ? ` · version ${p.versionAt(x.at)}` : ""}`} onClick={x.add} className="tactile" style={{ ...tile, height: 104, justifyContent: "flex-end", font: "600 11px/1.15 Inter, system-ui, sans-serif" }}>
+                  <span style={{ display: "grid", filter: "drop-shadow(0 4px 5px rgba(0,0,0,.5))" }}>{x.pic}</span>
+                  <span style={{ width: "100%", height: 26, overflow: "hidden", textAlign: "center", overflowWrap: "anywhere" }}>{x.name}</span>
+                </button>
+                {x.c && x.n > 1 ? <button type="button" data-grid-takes={x.id} aria-label={`${x.name}: ${x.n} versions`} aria-pressed={openId === x.id} title={`${x.n} versions: pick one`} onClick={() => setOpenId(openId === x.id ? null : x.id)} className="tactile absolute" style={{ ...icon(), top: 0, right: 0, width: "auto", minWidth: 22, padding: "0 4px", color: INK, font: "700 11px Inter, system-ui, sans-serif", background: "rgba(10,8,26,.7)" }}>{x.n}</button> : null}
+              </div>
+            ))}
+            {!items.length ? <span style={{ color: DIM, fontSize: 11.5 }}>Drop a model here</span> : null}
+          </div>
+          {opened && items.some((x) => x.id === openId) ? <Versions takes={opened.choices as { path: string; name: string; at?: number }[]} versionAt={p.versionAt} pic={(path, size) => p.pathThumb(path, size)} onPick={(path) => { const t = (opened.choices as C["choices"]).find((x) => x.path === path); if (t) { p.onAdd(opened, t as C["choices"][number]); setOpenId(null); } }} /> : null}
+        </section>
+      ))}
     </div>
   );
 }

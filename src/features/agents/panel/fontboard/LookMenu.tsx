@@ -24,6 +24,7 @@ import { FONT_LIST, stackOf, familyIn, type FontKind } from "./fontList";
 import { loadFamily } from "./loadFont";
 import { Spectrum } from "./Spectrum";
 import { PICK_GROUPS, REEL, reelIndex, reelStack, reelStep, J_PICKS } from "./picks";
+import { fontKeys, useFontWheel } from "./fontWheels";
 import { NotesGround } from "../../coordpanel/NotesGround";
 import { groundKeys } from "@/features/texmake/groundKeys";
 import { togglePick, usePick } from "@/features/studio/interface/pick/PickMode";
@@ -62,6 +63,7 @@ export function LookMenu({ name, pointer, chat = null, onClose }: { name: string
   const look = usePartLookRaw(name) ?? getPartLook(name) ?? {};
   const set = (c: PartLook) => setPartLook(name, c);
   const [reelEl, setReel] = React.useState<HTMLDivElement | null>(null);
+  const layout = useFontWheel((s) => s.id);
   const [every, setEvery] = React.useState(false);
   const [q, setQ] = React.useState("");
   const [kind, setKind] = React.useState<FontKind | "all">("all");
@@ -226,7 +228,7 @@ export function LookMenu({ name, pointer, chat = null, onClose }: { name: string
       </Rows>
     ) },
   ];
-  return <SmallWheel data-part-look-panel={name} data-huefont-board="" data-panelfont-menu="" at={pointer} keys={keys} title={`Look · ${NAME_WORDS(name)}`} onClose={onClose} />;
+  return <SmallWheel data-part-look-panel={name} data-huefont-board="" data-panelfont-menu="" at={pointer} keys={fontKeys(keys, look, set, layout)} title={`Look · ${NAME_WORDS(name)}`} onClose={onClose} />;
 }
 
 /**

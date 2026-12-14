@@ -11,7 +11,7 @@
  */
 import * as React from "react";
 import { frameLoop } from "@/core/lib/atRest";
-import { Bird, Bone, Camera, Download, Flashlight, Gamepad2, Orbit, Undo2, X, Sun } from "lucide-react";
+import { Bird, Bone, Camera, ChevronRight, Download, Flashlight, Gamepad2, Orbit, Undo2, X, Sun } from "lucide-react";
 import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 import { createPortal } from "react-dom";
@@ -115,6 +115,11 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
     st?.setFollow(c); setFollowState(c);
   };
   const [holding, setHolding] = React.useState(false);
+  /* 🪟 SANDFACE (J, 13 Dec: "condense or slim down the bottom console"; "some can be within others for sure"): the four
+     cameras are one key and Play, Held, Fly and Back another; a press opens the rest in the bar, a choice folds it again. */
+  const [fold, setFold] = React.useState<"cams" | "play" | null>(null);
+  const camNow = holding ? "1P" : follow, camWord = camNow ? FOLLOWS.find((f) => f.code === camNow)?.label ?? "Free" : "Free";
+  const playHelp = flying === "fly" ? "WASD · mouse · Space/Shift · wheel speed · Esc frees the mouse · F lands" : hand ? "Held · WASD · mouse · Space jumps · Space twice flies · Held again lands" : flying ? "WASD · mouse · Space jumps · Space twice flies · H bare fists · Esc or right click frees the mouse · F free cam" : "";
   const [lantern, setLantern] = React.useState(true);
   /* 🦅 PLAYIN (J, 2 Dec 2026: "pop out like im flying looking at the landscape from the same view im watching now"):
      Fly takes the camera from exactly here; F (with the pointer over this view) flies and lands. */
@@ -170,7 +175,6 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
       else if (c === "shaders") click("[data-model-sun]");
       else if (c === "rig") click("[data-model-rig]");
       else if (c === "back") click("[data-model-fly-back]");
-      else if (c === "oldworld") click("[data-model-old-world]");
       else if (c === "leave") { s.land(); setFlying(null); }
     });
     return () => { stage()?.onPlayControl(null); };
@@ -188,6 +192,8 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   return (
     <div ref={barRef} data-model-viewbar="" role="group" aria-label="Cameras and stills" className="relative flex min-w-0 flex-wrap items-center gap-1" style={{ fontFamily: "Inter, system-ui, sans-serif", ...style }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
+      <button type="button" data-model-cams={camNow ?? "free"} aria-expanded={fold === "cams"} title="Camera: free, 1st person, behind, in front" className="tactile inline-flex items-center gap-1" style={{ ...key, background: ON }} onClick={() => setFold(fold === "cams" ? null : "cams")}><Orbit style={{ width: 12, height: 12 }} />{camWord}</button>
+      <span data-model-cams-open={fold === "cams" ? "" : undefined} className="items-center gap-1" style={{ display: fold === "cams" ? "inline-flex" : "none" }} onClick={() => setFold(null)}>
       <button type="button" data-model-follow="free" aria-pressed={!follow && !holding} title="Free: drag to orbit round the model" className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: !follow && !holding ? ON : "rgba(255,255,255,.08)" }} onClick={() => pickFollow(null)}><Orbit style={{ width: 12, height: 12 }} />Free</button>
       {FOLLOWS.map((f) => (
@@ -198,6 +204,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
           {own.includes(f.code) ? <span aria-hidden style={{ position: "absolute", top: 2, right: 2, width: 4, height: 4, borderRadius: 4, background: "#ff9238" }} /> : null}
         </button>
       ))}
+      </span>
       <NewModels stage={stage} style={{ ...key, background: "rgba(255,210,63,.2)", border: "1px solid rgba(255,210,63,.6)" }} />
       <ResearchLink model={model} style={{ ...key, background: "rgba(120,170,255,.22)", border: "1px solid rgba(120,170,255,.6)" }} />
       <button type="button" data-model-sun="" data-model-shaders={shaded ? "on" : "off"} aria-pressed={shaded} aria-label={shaded ? "Shaders on: press for plain light" : "Shaders off: press for the sun, shadows and reflections"}
@@ -205,7 +212,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
         style={{ ...key, background: shaded ? "rgba(255,214,120,.2)" : "rgba(255,255,255,.08)", border: `1px solid ${shaded ? "rgba(255,214,120,.55)" : "rgba(255,255,255,.2)"}` }} onClick={() => { const st = stage(); const on = !(st ? st.shadersNow() : shaded); st?.setShaders(on); setShaded(on); }}>
         <Sun style={{ width: 12, height: 12, opacity: shaded ? 1 : 0.5 }} />
       </button>
-      <button type="button" data-model-game="" aria-pressed={playing || play.on} title="Play: in a sandbox, walk in it from right here (WASD, mouse, Space jumps, Space twice flies); else take this take over from the frame it is on" className="tactile inline-flex items-center gap-1"
+      <button type="button" data-model-game="" data-model-fly-help={playHelp || undefined} aria-pressed={playing || play.on} title={playHelp || "Play: in a sandbox, walk in it from right here (WASD, mouse, Space jumps, Space twice flies); else take this take over from the frame it is on"} className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: "rgba(93,255,168,.22)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => {
           /* 🎥 TAKEVIEW part 2 (J: "pressing play should put me in the scenario of the video loop taken over by me"): the take, at the frame it is on. */
           const st = stage(), tl = st?.timeline();
@@ -217,8 +224,10 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
           setHeld(false);
           setPlaying(true);
         }}>
-        <Gamepad2 style={{ width: 12, height: 12 }} />Play
+        <Gamepad2 style={{ width: 12, height: 12 }} />{flying === "fly" ? "Flying" : hand ? "Held" : flying ? "Playing" : "Play"}
       </button>
+      <button type="button" data-model-play-more="" aria-expanded={fold === "play"} aria-label="Held, Fly and Back" title="Held, Fly and Back" className="tactile inline-flex items-center" style={{ ...key, padding: "0 4px", marginLeft: -3, background: fold === "play" ? ON : "rgba(93,255,168,.14)" }} onClick={() => setFold(fold === "play" ? null : "play")}><ChevronRight style={{ width: 11, height: 11, transform: fold === "play" ? "rotate(180deg)" : undefined }} /></button>
+      <span data-model-play-open={fold === "play" ? "" : undefined} className="items-center gap-1" style={{ display: fold === "play" ? "inline-flex" : "none" }} onClick={() => setFold(null)}>
       <button ref={heldKey} type="button" data-model-follow="held" data-model-held={hand ? "sandbox" : playing && held ? "old" : undefined} aria-pressed={(playing && held) || hand} title="Held: in a sandbox, 1st person in this same world (the creatures go on living; Space twice flies); the old Held world with the item's clips is behind Old world" className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: (playing && held) || hand ? ON : "rgba(255,255,255,.08)" }} onClick={() => {
           const st = stage();
@@ -242,6 +251,9 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
         style={{ ...key, background: flying === "fly" ? ON : "rgba(255,255,255,.08)" }} onClick={() => toggleFly("fly")}>
         <Bird style={{ width: 12, height: 12 }} />Fly
       </button>
+      {flying ? <button type="button" data-model-fly-back="" title="Back to the view you flew from" className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,255,255,.08)" }}
+        onClick={() => { stage()?.land(true); setFlying(null); }}><Undo2 style={{ width: 12, height: 12 }} />Back</button> : null}
+      </span>
       <button type="button" data-model-rig={rigging ? "on" : "off"} aria-pressed={rigging} title="Rig: see the skeleton, pick a bone, pose it, key a clip and save it as a new take" className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: rigging ? ON : "rgba(255,255,255,.08)" }} onClick={() => { const st = stage(); if (!rigging && st?.flyer?.on) { st.land(); setFlying(null); } if (!rigging) pickFollow(null); setRigging((r) => !r); }}>
         <Bone style={{ width: 12, height: 12 }} />Rig
@@ -249,20 +261,6 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
       {rigging ? <React.Suspense fallback={null}><RigBench stage={stage} onClose={endRig} /></React.Suspense> : null}
       {flying ? (
         <>
-          <button type="button" data-model-fly-back="" title="Back to the view you flew from" className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,255,255,.08)" }}
-            onClick={() => { stage()?.land(true); setFlying(null); }}><Undo2 style={{ width: 12, height: 12 }} />Back</button>
-          <button type="button" data-model-old-world="" title="Play's own block world (flat, tower, pillars, grid, moon) with the take, as before" className="tactile inline-flex items-center" style={{ ...key, background: "rgba(255,255,255,.08)" }}
-            onClick={() => {
-              /* 🌍 ONEWORLD: from Held, Old world opens the old Held (the lab's item, clips and takes) until J retires it */
-              const st = stage(), wasHand = !!st?.flyer?.hand;
-              st?.land(); setFlying(null); setHand(false);
-              const tl = st?.timeline();
-              if (wasHand) { if (st) { st.paused = true; st.dirty = true; } setTakeOver(null); setHeld(true); setPlaying(true); return; }
-              setTakeOver(st?.src && tl ? { url: st.src, name: st.name, at: tl.time } : null); setHeld(false); setPlaying(true);
-            }}>Old world</button>
-          <span data-model-fly-help="" style={{ fontSize: 10, color: "rgba(255,255,255,.75)", minWidth: 0 }}>
-            {flying === "fly" ? "WASD · mouse · Space/Shift · wheel speed · Esc frees the mouse · F lands" : hand ? "Held · WASD · mouse · Space jumps · Space twice flies · Held again lands" : "WASD · mouse · Space jumps · Space twice flies · H bare fists · Esc or right click frees the mouse · F free cam"}
-          </span>
           {play.on ? (
             <>
               {/* 🎬 ANIMPLAY (J, 3 Dec: "Fov is wrong"): the game's field of view, 70 as in Minecraft, 30 to 110 (Quake Pro). */}
@@ -282,13 +280,13 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
           })()}
           {/* 🎞 ANIMAUDIT (J, 3 Dec, on where the cursor is after Esc: "Pick: C. make this the right click menu instead and
               it should put me in cursor mode"): a right press while you play frees the mouse and puts the common buttons
-              in the middle of the view; Look again (or Esc, or a press on the view) puts them away. */}
+              at the view's right edge (🪟 SANDFACE: never in the middle); Look again (or Esc, or a press on the view) puts them away. */}
           {(() => {
             const host = stage()?.renderer.domElement.parentElement;
             if (!host || !play.on || !playMenu) return null;
             const item: React.CSSProperties = { ...key, height: 26, padding: "0 10px", fontSize: 12, background: "rgba(255,255,255,.1)" };
             return createPortal(
-              <div data-model-play-menu="" onContextMenu={(e) => e.preventDefault()} style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", zIndex: 5, display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: 6, maxWidth: "min(360px, 90%)", padding: 10, borderRadius: 10, background: "rgba(10,6,20,.86)", border: "1px solid rgba(255,207,93,.7)", color: "#fff", fontSize: 12, fontFamily: "Inter, system-ui, sans-serif" }}>
+              <div data-model-play-menu="" onContextMenu={(e) => e.preventDefault()} style={{ position: "absolute", right: "calc(var(--pane-right, 0px) + var(--lab-w, 0px) + 8px)", top: "calc(var(--rounds-foot, 8px) + 34px)", zIndex: 5, display: "flex", flexDirection: "column", alignItems: "stretch", gap: 6, width: 176, padding: 10, borderRadius: 10, background: "rgba(10,6,20,.86)", border: "1px solid rgba(255,207,93,.7)", color: "#fff", fontSize: 12, fontFamily: "Inter, system-ui, sans-serif" }}>
                 <button type="button" data-model-play-menu-look="" className="tactile" style={{ ...item, background: "rgba(93,255,168,.25)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => stage()?.flyer?.takeMouse()}>Look again</button>
                 <button type="button" data-model-play-menu-rings="" aria-pressed={rings} className="tactile" style={{ ...item, background: rings ? ON : "rgba(255,255,255,.1)" }} onClick={() => { const on = !rings; stage()?.setPlayRings(on); setRings(on); }}>Rings</button>
                 <button type="button" data-model-play-menu-free="" className="tactile" style={item} onClick={() => toggleFly("fly")}>Free cam</button>

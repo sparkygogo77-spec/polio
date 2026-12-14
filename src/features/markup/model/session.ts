@@ -16,6 +16,7 @@ import { partName } from "@/features/models/viewer";
 import { quadBuilt, Surface, type SurfaceHit } from "./surface";
 import { disposeInk, inkObject, setInkOpacity } from "./ink";
 import { joinLines } from "./lines";
+import { pickSkin } from "@/features/models/select/skin";
 import { registerCanvasReader } from "../canvasShots";
 import { noteInk, useNoteBase } from "../noteInks";
 import {
@@ -90,6 +91,18 @@ export class Mark3d {
   noteNext = false;
   pendingWords = "";
   private gatherOnce = false;
+  /** 🖍 MARKNOTES: a send on its way, what was last said of one, and what the open panel adds to it (its note, pictures). */
+  busy = false;
+  said = "";
+  sendWith: { note: string; shape?: (body: Record<string, unknown>) => Record<string, unknown>; onSent: () => void } | null = null;
+  say(words: string) { this.said = words; this.changed(); }
+  working(on: boolean, words?: string) { this.busy = on; if (words !== undefined) this.said = words; this.changed(); }
+  /** The notes that went leave; one changed while they were on their way stays, as do words typed for the next. */
+  sentOff(went: { c: Correction; words: string; strokes: number }[], spare: string) {
+    for (const x of went) if (x.c.words === x.words && x.c.strokes.length === x.strokes) this.remove(x.c.n);
+    if (spare && this.pendingWords.trim() === spare) { this.pendingWords = ""; this.noteNext = false; }
+    if (!this.corrections.length && !this.pendingWords) this.clear(); else this.changed();
+  }
 
   constructor(stage: ModelStage) {
     this.stage = stage;
@@ -149,6 +162,7 @@ export class Mark3d {
     this.ink.clear();
     this.inked.clear();
     this.places.clear();
+    this.worn.clear();
     this.corrections = [];
     this.current = null;
     this.armed = null;
@@ -449,7 +463,7 @@ export class Mark3d {
    * round it drawn in the mark's colour, its words the thing's ("Marked the oak tree (58 blocks)"), the camera and take
    * kept as for a drawn line. `box` in the stage's space (y up); `screen` the box's outline on the screen (client px).
    */
-  addPick(p: { what: string; kind: string; box: THREE.Box3; blocks?: number; parts?: string[] }, screen: Pt[]): Stroke | null {
+  addPick(p: { what: string; kind: string; box: THREE.Box3; blocks?: number; parts?: string[]; obj?: THREE.Object3D; cells?: readonly (readonly number[])[] }, screen: Pt[]): Stroke | null {
     if (this.corrections.length >= MAX_CORRECTIONS || p.box.isEmpty()) return null;
     const el = this.stage.renderer.domElement.getBoundingClientRect();
     const a = toBlender(p.box.min), b = toBlender(p.box.max);
@@ -464,7 +478,9 @@ export class Mark3d {
     this.pendingWords = "";
     this.corrections.push(c);
     this.current = c.n;
-    /* the box's twelve edges as one line (some walked twice) */
+    /* 🖍 MARKNOTES: it wears the selection's own look (J, 13 Dec), not a wire box; laid again after a reload, its part is found by name. */
+    this.worn.set(stroke.id, { box: p.box.clone(), obj: p.obj ?? (picked.parts?.[0] ? this.stage.root?.getObjectByName(picked.parts[0]) : undefined), cells: p.cells });
+    /* the box's corners, for where the words stand */
     const { min: m, max: x } = p.box;
     const at = (i: number, j: number, k: number) => new THREE.Vector3(i ? x.x : m.x, j ? x.y : m.y, k ? x.z : m.z);
     const path = [at(0, 0, 0), at(1, 0, 0), at(1, 0, 1), at(0, 0, 1), at(0, 0, 0), at(0, 1, 0), at(1, 1, 0), at(1, 0, 0), at(1, 1, 0), at(1, 1, 1), at(1, 0, 1), at(1, 1, 1), at(0, 1, 1), at(0, 0, 1), at(0, 1, 1), at(0, 1, 0)];
@@ -476,6 +492,8 @@ export class Mark3d {
     this.changed();
     return stroke;
   }
+
+  private worn = new Map<number, Parameters<typeof pickSkin>[0]>();
 
   /* -------------------------------------------------------------- 📍 MARKTIME: the marks on the timeline */
 
@@ -672,18 +690,18 @@ export class Mark3d {
    * words box sits, client coordinates: beside its first stroke's ink, in the scene, so it turns with the model.
    * `away` while that stroke reads wrong from here (its way back is the box's own button). Off screen: left out.
    */
-  wordSpots(): { correction: number; stroke: number; x: number; y: number; color: string; away: boolean; take?: { time: number; frame: number } }[] {
-    const out: { correction: number; stroke: number; x: number; y: number; color: string; away: boolean; take?: { time: number; frame: number } }[] = [];
+  wordSpots(): { correction: number; stroke: number; x: number; y: number; x0: number; y0: number; y1: number; color: string; away: boolean; take?: { time: number; frame: number } }[] {
+    const out: { correction: number; stroke: number; x: number; y: number; x0: number; y0: number; y1: number; color: string; away: boolean; take?: { time: number; frame: number } }[] = [];
     for (const c of this.corrections) {
       const s = c.strokes[0];
       if (!s) continue;
       const pts = this.inked.get(s.id)?.lifted.length ? this.inked.get(s.id)!.lifted : this.places.get(s.id)?.drawn.lifted ?? [];
       if (!pts.length) continue;
       /* The rightmost point on screen: the box opens to its right, clear of the ink. */
-      let best: { x: number; y: number } | null = null;
-      for (const p of pts) { const sc = this.stage.toScreen(p); if (sc.front && (!best || sc.x > best.x)) best = sc; }
+      let best: { x: number; y: number } | null = null, x0 = Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const p of pts) { const sc = this.stage.toScreen(p); if (!sc.front) continue; x0 = Math.min(x0, sc.x); y0 = Math.min(y0, sc.y); y1 = Math.max(y1, sc.y); if (!best || sc.x > best.x) best = sc; }
       if (!best) continue;
-      out.push({ correction: c.n, stroke: s.id, x: best.x, y: best.y, color: this.colourOf(c.n), away: !!this.ink.get(s.id)?.userData.faded, ...(s.take ? { take: { time: s.take.time, frame: s.take.frame } } : {}) });
+      out.push({ correction: c.n, stroke: s.id, x: best.x, y: best.y, x0, y0, y1, color: this.colourOf(c.n), away: !!this.ink.get(s.id)?.userData.faded, ...(s.take ? { take: { time: s.take.time, frame: s.take.frame } } : {}) });
     }
     return out;
   }
@@ -747,12 +765,12 @@ export class Mark3d {
    * 🎯 MARKVIEW part 3: the unsent mark-up as plain data, to keep across a reload (`restore` puts it back). Each
    * stroke keeps its screen points and drawing camera, so it is laid again exactly as it was drawn.
    */
-  saved(): { corrections: Correction[]; adhere: Adhere } {
-    return { corrections: JSON.parse(JSON.stringify(this.corrections)) as Correction[], adhere: this.adhereNext };
+  saved(): { corrections: Correction[]; adhere: Adhere; pending?: string } {
+    return { corrections: JSON.parse(JSON.stringify(this.corrections)) as Correction[], adhere: this.adhereNext, ...(this.noteNext && this.pendingWords.trim() ? { pending: this.pendingWords } : {}) };
   }
 
   /** Lays a kept mark-up again: each stroke redrawn from its own camera, its added views, chips and words put back. */
-  restore(kept: { corrections: Correction[]; adhere?: Adhere } | null) {
+  restore(kept: { corrections: Correction[]; adhere?: Adhere; pending?: string } | null) {
     if (!kept?.corrections?.length || !this.surface) return;
     const st = this.stage;
     const keep = { pos: st.camera.position.clone(), target: st.controls.target.clone() };
@@ -787,7 +805,8 @@ export class Mark3d {
           if (n === null) n = this.current;
         }
         const c = n !== null ? this.get(n) : undefined;
-        if (!c) continue;
+        /* 🖍 MARKNOTES: a mark that no longer lays keeps its place in the list, its words and its data; only its ink is missing. */
+        if (!c) { if (was.strokes?.[0]?.camera) this.corrections.push({ ...was, n: this.nextN++, strokes: was.strokes.map((s) => ({ ...s, id: this.nextId++ })) }); continue; }
         if (was.verb) c.verb = was.verb;
         if (was.amount) c.amount = was.amount;
         if (was.toward && was.toward.kind !== "stroke") c.toward = was.toward;
@@ -803,6 +822,7 @@ export class Mark3d {
       this.gatherOnce = false;
       this.armed = null;
       this.adhereNext = kept.adhere ?? this.adhereNext;
+      if (kept.pending && this.corrections.length) { this.noteNext = true; this.pendingWords = kept.pending; }
       st.setView(keep.pos, keep.target);
       this.fade();
       this.changed();
@@ -856,8 +876,9 @@ export class Mark3d {
   }
 
   private draw(s: Stroke, lifted: THREE.Vector3[], n: number, onTop = false) {
-    const g = inkObject(lifted, { color: this.colourOf(n), arrow: s.shape === "arrow", closed: s.shape === "loop", head: this.radius * 0.06, onTop });
-    g.userData = { stroke: s.id, correction: n };
+    const pick = s.picked ? this.worn.get(s.id) : undefined;
+    const g = pick ? pickSkin(pick) : inkObject(lifted, { color: this.colourOf(n), arrow: s.shape === "arrow", closed: s.shape === "loop", head: this.radius * 0.06, onTop });
+    g.userData = { ...g.userData, stroke: s.id, correction: n };
     this.ink.set(s.id, g);
     this.stage.overlay.add(g);
   }
@@ -932,7 +953,7 @@ export class Mark3d {
     const c = this.get(n);
     if (!c) return;
     this.thumbs.delete(n);
-    for (const s of c.strokes) { const g = this.ink.get(s.id); if (g) { this.stage.overlay.remove(g); disposeInk(g); this.ink.delete(s.id); } this.inked.delete(s.id); }
+    for (const s of c.strokes) { const g = this.ink.get(s.id); if (g) { this.stage.overlay.remove(g); disposeInk(g); this.ink.delete(s.id); } this.inked.delete(s.id); this.places.delete(s.id); this.worn.delete(s.id); }
     this.corrections = this.corrections.filter((x) => x !== c);
     if (this.current === n) this.current = this.corrections.at(-1)?.n ?? null;
     if (this.armed?.correction === n) this.armed = null;
@@ -960,6 +981,7 @@ export class Mark3d {
       const g = this.ink.get(s.id);
       if (g) { this.stage.overlay.remove(g); disposeInk(g); this.ink.delete(s.id); }
       this.inked.delete(s.id);
+      this.places.delete(s.id);
       if (c.toward?.kind === "stroke" && c.toward.stroke === s.id) c.toward = undefined;
       if (s.role === "target" && c.toward?.kind === "direction") c.toward = undefined;
       this.changed();
@@ -1031,9 +1053,9 @@ export class Mark3d {
   }
 
   /** The whole press: the model, each correction as data with its picture, the meter. */
-  async payload(note: string) {
+  async payload(note: string, which: readonly Correction[] = this.corrections) {
     const out = [];
-    for (const c of this.corrections) {
+    for (const c of which) {
       const picture = await this.picture(c);
       /* 🎯 MARKVIEW: every view of the mark, the drawn one first, each with its camera and its own picture. */
       const views: { stroke: number; drawn: boolean; camera: Camera; screen: [number, number][]; picture: { mime: string; data: string } | null }[] = [];

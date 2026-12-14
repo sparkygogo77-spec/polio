@@ -1,0 +1,47 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T12:00:00Z",
+  "added": [
+    {
+      "words": "One place to bring in any model: Models here, sorted into mobs, guns and items in rows you scroll. Drag a row's name to move it, or drag a model to another row",
+      "where": "[data-sandbox-panel-icon=\"models\"]",
+      "open": [],
+      "in": "Sandbox → the cube → Add a model"
+    },
+    {
+      "words": "The cameras are one key and Play, Held, Fly and Back another, so the sandbox's bottom bar is shorter; its help shows when you point at Play",
+      "where": "[data-model-cams]",
+      "open": [],
+      "in": "Sandbox → bottom bar"
+    },
+    {
+      "words": "Zombies is one icon with the round on it and your health round its edge; a press opens its numbers in the bottom bar",
+      "where": "[data-zombies-hud]",
+      "open": [],
+      "in": "Sandbox → Zombies"
+    },
+    {
+      "words": "The rounds bar stays at the top while you play: it no longer slides down over the hotbar",
+      "where": "[data-sandrounds-bar]",
+      "open": [],
+      "in": "Sandbox → Play"
+    }
+  ],
+  "removed": [
+    {
+      "words": "Hotbar slot 9, Old world, is gone",
+      "where": "[data-play-hotbar]",
+      "open": []
+    },
+    {
+      "words": "The anvil's own Items list in the middle of the view is gone; Change opens Models here",
+      "where": "[data-anvil-items]",
+      "open": []
+    },
+    {
+      "words": "The Focus pill over the board moved up into the top bar",
+      "where": "[data-focus-bar]",
+      "open": []
+    }
+  ]
+}

@@ -492,7 +492,8 @@ export function lifeMove(this: ModelStage, name?: string) {
   if (L.target && !ok(L.target[0], L.target[1])) { const gen = this.gen; const wet = (sh?.habitat === "water" || w.water) && gen ? gen.nearestWater(L.target[0], L.target[1], mainNeed.call(this)) ?? gen.nearestWater(L.target[0], L.target[1], 1.5) : null; L.target = wet && ok(wet[0], wet[1]) ? wet : [w.base.x, w.base.z]; }
   /* 🪂 SANDGROUND: a spot past the land's edge is pulled back onto it (its whole body on the land) */
   { const land = landNow.call(this); if (land && L.target) L.target = keepOnLand(land, L.target[0], L.target[1], this.mainR * this.sized); }
-  this.setBase(m);
+  /* 🌋 GODWALK: a walk goes round and round, also one whose end is not its start (Godzilla's legs stopped after one cycle while he slid on) */
+  this.setBase(m, true);
 }
 
 

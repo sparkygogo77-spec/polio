@@ -42,14 +42,14 @@ export function viewsFor(part: string): View[] {
   if (part === "muzzle" || part === "rail" || part === "guard" || part === "side") return [v("side", "Side", 0, 0, 1.5), v("front", "Front", -70, 5, 1.7)];
   return [v("left", "Left", 0, 0, 1), v("right", "Right", 180, 0, 1), v("top", "Top", 0, 70, 1), v("front", "Front", -70, 10, 1.1), v("behind", "Behind", 90, 10, 1.1)];
 }
-/** Ready looks: numbers for the same sliders. `colour` 0xrrggbb, `tint` how much of it. */
+/** Ready looks: numbers for the same sliders. `tint` 0xrrggbb, `much` how much of it. */
 export const DESIGNS: { id: string; label: string; show: string; values: Record<string, number> }[] = [
   { id: "own", label: "Its own", show: "linear-gradient(135deg,#8d9096,#d7dade)", values: {} },
   { id: "polished", label: "Polished", show: "linear-gradient(135deg,#f5f7fa,#8e98a5 50%,#fff)", values: { shine: 2, metal: 1.4, shade: 1.25 } },
   { id: "satin", label: "Satin", show: "linear-gradient(135deg,#a9adb3,#8e9297)", values: { shine: 0.5, metal: 1, shade: 1.1 } },
-  { id: "black", label: "Black", show: "linear-gradient(135deg,#15171a,#3b3f45)", values: { shine: 0.8, colour: 0x2a2d32, tint: 1, shade: 0.75 } },
-  { id: "gold", label: "Gold", show: "linear-gradient(135deg,#8a5a12,#ffd86b 55%,#a87420)", values: { shine: 1.8, metal: 1.4, colour: 0xffc83d, tint: 1, shade: 1.2 } },
-  { id: "doom", label: "Green", show: "linear-gradient(135deg,#0d3b22,#37c878)", values: { colour: 0x37c878, tint: 0.8, shine: 1.2 } },
+  { id: "black", label: "Black", show: "linear-gradient(135deg,#15171a,#3b3f45)", values: { shine: 0.8, tint: 0x2a2d32, much: 1, shade: 0.75 } },
+  { id: "gold", label: "Gold", show: "linear-gradient(135deg,#8a5a12,#ffd86b 55%,#a87420)", values: { shine: 1.8, metal: 1.4, tint: 0xffc83d, much: 1, shade: 1.2 } },
+  { id: "doom", label: "Green", show: "linear-gradient(135deg,#0d3b22,#37c878)", values: { tint: 0x37c878, much: 0.8, shine: 1.2 } },
 ];
 /** A chosen colour always shows: at no strength it starts at 80%. */
-export const colourSet = (hex: string, tint: number | undefined) => ({ colour: parseInt(hex.slice(1), 16), tint: tint && tint > 0.05 ? tint : 0.8 });
+export const colourSet = (hex: string, much: number | undefined) => ({ tint: parseInt(hex.slice(1), 16), much: much && much > 0.05 ? much : 0.8 });

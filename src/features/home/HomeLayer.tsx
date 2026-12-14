@@ -5,7 +5,10 @@
  * Home and shows it, already drawn. One look: J's pick, take C3 of layout C.
  */
 import * as React from "react";
-import { Box, Clapperboard, Globe, Home, Image as ImageIcon, Sparkles, X } from "lucide-react";
+import { Box, Clapperboard, Globe, Home, Image as ImageIcon, Minimize2, Mountain, Sparkles, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { asideCss, FORM_WORDS, formRect, HOME_FORMS, type HomeForm } from "./floatPlan";
+import { Pocket, usePockets, type PocketIcon } from "./pocket/Pocket";
 import { useActions } from "@/core/actions";
 import { useBuilds, kindOf, KIND_WORDS } from "@/features/builds/store";
 import { focusFloating, useFloatModels } from "@/features/models/float/store";
@@ -16,9 +19,9 @@ import { InterfacePage, useInterfacePage } from "@/features/hub/InterfacePage";
 import { homeShows, leaveHome, openHome, toggleHome, useHome } from "./store";
 import { pickPage, useWorkspacePages } from "@/core/shell/workspacePages";
 import { boardEmpty, somethingUnder, startPlace } from "./place";
-import { setWhenNothing, somethingLast } from "./boardShows";
+import { sandboxBehind, setWhenNothing, somethingLast } from "./boardShows";
 import { useStudio } from "@/features/studio/board/store";
-import { AllPages, openBuilderPage } from "./AllPages";
+import { PagesPane, openBuilderPage } from "./AllPages";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -93,36 +96,6 @@ const KindHead = ({ k }: { k: Kind }) => (
     <span style={{ display: "flex", flexDirection: "column" }}><span style={{ color: INK, font: `800 16px ${SANS}` }}>{k.label}</span><span style={{ color: DIM, font: `500 11px ${SANS}` }}>{k.summary}</span></span>
   </div>
 );
-const OpenList = ({ things }: { things: OpenThing[] }) => (
-  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-    <Title>Open now · press or 1–9</Title>
-    <div className="no-bars" style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: "62vh", overflowY: "auto" }}>{things.map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} big />)}</div>
-  </div>
-);
-const Row = ({ k, children, top }: { k: Kind; children: React.ReactNode; top?: boolean }) => (
-  <div data-home-kind={k.id} style={{ display: "flex", alignItems: top ? "flex-start" : "center", gap: 14, padding: "12px 14px", borderRadius: 12, border: `1px solid ${EDGE}`, boxShadow: `inset 3px 0 0 ${k.colour}`, background: "rgba(10,8,26,0.42)" }}>
-    <div style={{ width: 200, flex: "none", paddingTop: top ? 4 : 0 }}><KindHead k={k} /></div>
-    {children}
-  </div>
-);
-
-/* C3 · Matrix: what is open in one strip along the top; the five kinds as five columns, every option stacked in each. */
-function LayoutC3({ things }: { things: OpenThing[] }) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "24px 36px", minHeight: "100%", justifyContent: "center" }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", paddingRight: 190 }}><Title>Open now</Title>{things.map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} />)}</div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 12 }}>
-        {KINDS.map((k) => (
-          <div key={k.id} data-home-kind={k.id} style={{ display: "flex", flexDirection: "column", gap: 12, padding: 14, borderRadius: 12, border: `1px solid ${EDGE}`, boxShadow: `inset 0 3px 0 ${k.colour}`, background: "rgba(10,8,26,0.42)" }}>
-            <KindHead k={k} />
-            <Steps kind={k} all hints />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /** The Home key, for the bar: lit while Home is up. */
 export function HomeKey() {
   const up = useHome((s) => s.open);
@@ -150,6 +123,8 @@ export function HomeLayer() {
     const asked = startPlace();
     if (window.location.pathname === "/home") openHome();
     if (asked === "models") openBuilderPage({ view: "models" });
+    /* 🏠 HOMEFLOAT: Home lands over the sandbox he kept last, not on an empty page. */
+    else if (homeShows() && useFloatModels.getState().columns.length === 0) sandboxBehind();
   }, []);
   /* Something to go back to: a model in view, or a site page with something on it. Nothing: Home stays. */
   const columns = useFloatModels((s) => s.columns.length);
@@ -163,6 +138,8 @@ export function HomeLayer() {
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (!homeShows()) return;
+      /* 🏠 HOMEFLOAT: over a running world the keys are the world's, unless the pointer is on Home. */
+      if (useFloatModels.getState().columns.length && !document.querySelector("[data-home-layer]:hover")) return;
       if (e.key === "Escape") { e.preventDefault(); if (somethingUnder()) leaveHome(); return; }
       const n = Number(e.key);
       if (n >= 1 && n <= 9) { const th = thingsRef.current[n - 1]; if (th) { e.preventDefault(); th.go(); } }
@@ -172,14 +149,79 @@ export function HomeLayer() {
   }, []);
 
   if (!open) return null;
+  return <HomeFloat things={things} over={columns > 0} canLeave={canLeave}>{iface ? <InterfacePage /> : mod ? <ModPage /> : null}</HomeFloat>;
+}
+
+/* ---- 🏠 HOMEFLOAT: Home as a panel floating over the sandbox (`floatPlan.ts` has J's words and the four versions) ---- */
+const FORM_KEY = "polio.home.form";
+const readForm = (): HomeForm => { try { const v = localStorage.getItem(FORM_KEY) as HomeForm; return HOME_FORMS.includes(v) ? v : "H1"; } catch { return "H1"; } };
+const TABS: { id: string; name: string; icon: PocketIcon }[] = [{ id: "projects", name: "Projects", icon: "star" }, { id: "open", name: "Open now", icon: "box" }, { id: "start", name: "Start", icon: "zap" }, { id: "pages", name: "Pages", icon: "archive" }];
+const small = (on: boolean): React.CSSProperties => ({ ...press, display: "grid", placeItems: "center", minWidth: 24, height: 24, padding: "0 6px", borderRadius: 7, border: `1px solid ${on ? "#ffcf6a" : EDGE}`, background: on ? "rgba(255,207,106,0.14)" : "transparent", color: on ? "#ffcf6a" : DIM, font: `700 11px ${SANS}` });
+
+function StartPane() {
+  const [at, setAt] = React.useState(KINDS[0]!.id);
+  const k = KINDS.find((x) => x.id === at)!;
   return (
-    <div data-home-layer="" data-layout="C3" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "var(--console-h, 0px)", zIndex: 40, overflow: "auto", fontFamily: SANS, visibility: "visible" }} className="no-bars">
-      {canLeave ? <button type="button" aria-label="Back to what was open" data-home-close="" onClick={() => leaveHome()} {...down}
-        style={{ ...press, position: "absolute", top: 12, right: 14, zIndex: 1, width: 28, height: 28, borderRadius: 8, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, display: "grid", placeItems: "center" }}>
-        <X size={15} />
-      </button> : null}
-      {/* 🏠 HUB: My projects first, every project one tier (round hub-1); then the kinds to start from. */}
-      {iface ? <InterfacePage /> : mod ? <ModPage /> : <><ProjectsTier /><AllPages /><LayoutC3 things={things} /></>}
+    <div data-home-kind={k.id} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{KINDS.map((x) => <button key={x.id} type="button" data-home-kind-tab={x.id} aria-pressed={x.id === at} onClick={() => setAt(x.id)} {...down} style={{ ...small(false), color: x.colour, borderColor: x.id === at ? x.colour : EDGE }}>{x.label}</button>)}</div>
+      <KindHead k={k} />
+      <Steps kind={k} all hints />
     </div>
+  );
+}
+
+function HomeFloat({ things, over, canLeave, children }: { things: OpenThing[]; over: boolean; canLeave: boolean; children: React.ReactNode }) {
+  const [form, setForm] = React.useState<HomeForm>(readForm);
+  const [folded, setFolded] = React.useState(() => readForm() === "H4");
+  const [tab, setTab] = React.useState("projects");
+  const pockets = usePockets((s) => s.all);
+  const [box, setBox] = React.useState({ l: 0, t: 0, w: 0, h: 0 });
+  /* The workspace's own box (the board's column), less the console when it is drawn. */
+  React.useEffect(() => {
+    const el = document.querySelector<HTMLElement>("[data-studio-scroll]");
+    const fit = () => {
+      const r = el?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+      const low = over ? 30 : parseFloat(getComputedStyle(el ?? document.documentElement).getPropertyValue("--console-h")) || 0;
+      const n = { l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width), h: Math.max(200, Math.round(r.height - low)) };
+      setBox((b) => (b.l === n.l && b.t === n.t && b.w === n.w && b.h === n.h ? b : n));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    if (el) ro.observe(el);
+    window.addEventListener("resize", fit);
+    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
+  }, [over]);
+  /* The orb folds itself when he goes back to the world. */
+  React.useEffect(() => {
+    if (form !== "H4" || folded || !over) return;
+    const off = (e: PointerEvent) => { if ((e.target as Element | null)?.closest?.("[data-model-focus-stage]")) setFolded(true); };
+    window.addEventListener("pointerdown", off, true);
+    return () => window.removeEventListener("pointerdown", off, true);
+  }, [form, folded, over]);
+  if (!box.w) return null;
+  const r = formRect(form, box, folded);
+  const pick = (f: HomeForm) => { setForm(f); setFolded(f === "H4"); try { localStorage.setItem(FORM_KEY, f); } catch { /* this visit */ } };
+  const pane = (id: string) => (id === "projects" ? <ProjectsTier /> : id === "start" ? <StartPane /> : id === "pages" ? <PagesPane />
+    : <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: 12 }}>{things.length ? things.slice(0, 12).map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} />) : <span style={{ color: DIM, font: `500 12px ${SANS}` }}>Nothing is open yet.</span>}</div>);
+  return createPortal(
+    <div data-home-layer="" data-layout={form} data-home-over={over ? "" : undefined} data-home-folded={folded ? "" : undefined}
+      style={{ position: "fixed", left: box.l + r.x, top: box.t + r.y, width: r.w, height: r.h, zIndex: 47, display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: folded ? 26 : 16, border: `1px solid ${EDGE}`, background: "rgba(12,9,26,0.9)", boxShadow: "0 14px 40px rgba(0,0,0,0.5)", color: INK, fontFamily: SANS, transition: "width 260ms cubic-bezier(.2,.8,.2,1), height 260ms cubic-bezier(.2,.8,.2,1), border-radius 260ms ease" }}>
+      {over ? <style data-home-aside="">{asideCss(form, r, box, folded)}</style> : null}
+      {folded ? <button type="button" data-home-unfold="" aria-label="Open Home" title="Home" onClick={() => setFolded(false)} style={{ ...press, width: "100%", height: "100%", display: "grid", placeItems: "center", border: 0, background: "transparent", color: "#ffcf6a" }}><Home size={20} /></button> : <>
+        <div data-home-head="" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 4, padding: "8px 10px", borderBottom: `1px solid ${EDGE}`, flex: "none" }}>
+          {TABS.map((t) => <button key={t.id} type="button" data-home-tab={t.id} aria-pressed={!children && tab === t.id} onClick={() => { useMod.setState({ mod: null }); useInterfacePage.setState({ open: null }); setTab(t.id); }} {...down} style={small(!children && tab === t.id)}>{t.name}</button>)}
+          <span style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
+            {over ? null : <button type="button" data-home-world="" aria-label="Sandbox behind Home" title="Bring your sandbox up behind Home" onClick={() => openBuilderPage({ view: "sandbox" })} {...down} style={small(false)}><Mountain size={13} /></button>}
+            {HOME_FORMS.map((f) => <button key={f} type="button" data-home-form={f} aria-pressed={f === form} title={FORM_WORDS[f]} onClick={() => pick(f)} {...down} style={small(f === form)}>{f}</button>)}
+            <button type="button" data-home-fold="" aria-label="Fold Home" title="Fold Home to one small button" onClick={() => setFolded(true)} {...down} style={small(false)}><Minimize2 size={13} /></button>
+            {canLeave ? <button type="button" aria-label="Back to what was open" data-home-close="" onClick={() => leaveHome()} {...down} style={small(false)}><X size={14} /></button> : null}
+          </span>
+        </div>
+        <div data-home-body="" className="no-bars" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          {children ?? TABS.filter((t) => t.id === tab || pockets[`home:${t.id}`]?.folded).map((t) => <Pocket key={t.id} id={`home:${t.id}`} name={t.name} icon={t.icon}>{pane(t.id)}</Pocket>)}
+        </div>
+      </>}
+    </div>,
+    document.body,
   );
 }

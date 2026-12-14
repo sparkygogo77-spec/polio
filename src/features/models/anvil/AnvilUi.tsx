@@ -13,21 +13,17 @@ import * as THREE from "three";
 import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import { useSandbox } from "@/features/creatures/sandbox";
-import { GUNS, ITEMS } from "@/features/play/hotbar";
+import { plainName } from "../modelGrid";
 import { Glow } from "../select/glow";
 import { bodies, boxOfObj, objectRungs, outline, type Rung } from "../select/SelectTool";
-import { sameFile } from "../spawn";
-import { baseName, itemKind, onAnvil, type ItemRef } from "./items";
+import { itemKind } from "./items";
 import { openAnvil, useAnvil } from "./store";
 import { ForgeStrip, PartMenu } from "./ForgeUi";
 import { useTune } from "./tune";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)";
 const FONT = "500 12px Inter, system-ui, sans-serif";
-const ICON = { gun: "🔫", lantern: "🏮", thing: "💍" } as const;
 const WALK = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
-/** The game's own items, always in the anvil's list. */
-const GAME = [...ITEMS.filter((i) => i.kind === "lantern"), ...GUNS].filter((i) => i.url).map((i) => ({ name: i.label, url: i.url! }));
 
 export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, folder, right }: {
   stage: () => ModelStage | null; wrap: React.RefObject<HTMLDivElement | null>; model: string; mark: Mark3d | null; /** marks on the model now */ marks: number;
@@ -148,37 +144,23 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     };
   }, [up, wrap, stage, model]);
 
-  /* ---- the anvil's list ---- */
+  /* 🪟 SANDFACE (J, 13 Dec: "we have 3 ways to bring in a gun"; "stop putting panels … dead center"): the anvil's own list
+     went; its key, a right click on it and Play's use key open Models here. An item picked there comes up on the anvil. */
+  React.useEffect(() => { if (menu) { openAnvil(null); window.dispatchEvent(new Event("polio:models-here")); } }, [menu]);
+  const chosen = useSandbox((s) => s.selected), first = React.useRef(chosen);
   React.useEffect(() => {
-    if (!menu) return;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); openAnvil(null); } };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [menu]);
-  const shelf: ItemRef[] = a?.shelf ?? [];
-  const same = (a: string, b: string) => sameFile(a, b) || baseName(a) === baseName(b);
-  const have = (url: string) => shelf.some((x) => x.url && same(x.url, url));
-  const pickHere = (id: string) => { openAnvil(null); void a?.show(id).then(() => a.lift()); };
-  const bring = (x: { name: string; url: string }) => {
-    const st = stage(), id = useSandbox.getState().add({ name: x.name, url: x.url });
-    openAnvil(null);
-    if (!id || !st) return;
-    /* it comes through the sandbox's own list, then up for a look */
+    if (first.current === chosen) return;
+    first.current = chosen;
     let n = 0;
-    const wait = window.setInterval(() => { if (st.disposed || n++ > 80) return window.clearInterval(wait); if (st.anvil?.now?.id === id) { window.clearInterval(wait); st.anvil.lift(); } }, 100);
-  };
-  const more = folder.filter((x) => onAnvil(x.name, x.url) && !have(x.url) && !GAME.some((g) => same(g.url, x.url)));
-  const row = (key: string, x: { name: string; url: string }, go: () => void, on: boolean, drop?: () => void) => (
-    <div key={key} className="flex items-center">
-      <button type="button" role="menuitemradio" aria-checked={on} data-anvil-item={x.name} onClick={go} className="tactile flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left hover:bg-white/10"
-        style={{ height: 28, color: INK, background: on ? "rgba(127,232,255,.16)" : "transparent", border: 0, font: FONT, cursor: "pointer" }}>
-        <span aria-hidden>{ICON[itemKind(x.name, x.url) ?? "thing"]}</span><span className="min-w-0 truncate">{x.name}</span>
-      </button>
-      {drop ? <button type="button" data-anvil-drop={x.name} aria-label={`Take ${x.name} off the list`} title="Take it out of the sandbox" onClick={drop} className="tactile shrink-0 rounded px-1.5" style={{ color: DIM, background: "transparent", border: 0, cursor: "pointer" }}>×</button> : null}
-    </div>
-  );
-  const head = (t: string) => <p style={{ margin: "6px 8px 2px", color: DIM, font: "600 10.5px Inter, system-ui, sans-serif" }}>{t}</p>;
-  const box = wrap.current?.getBoundingClientRect();
+    const wait = window.setInterval(() => {
+      const st = stage(), v = st?.anvil;
+      if (!st || st.disposed || n++ > 600) return window.clearInterval(wait);
+      if (!v || !v.shelf.some((x) => x.id === chosen)) return;
+      window.clearInterval(wait);
+      if (v.now?.id === chosen) v.lift(); else void v.show(chosen).then(() => v.lift());
+    }, 100);
+    return () => window.clearInterval(wait);
+  }, [chosen, stage]);
   const r = part?.rungs[part.at] ?? null;
   const btn: React.CSSProperties = { height: 24, padding: "0 8px", borderRadius: 6, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.2)", font: "600 11.5px Inter, system-ui, sans-serif", whiteSpace: "nowrap", cursor: "pointer" };
   const markPart = () => {
@@ -198,13 +180,13 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
             className="flex flex-col items-center gap-1 rounded-lg px-2 py-1" style={{ pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT, maxWidth: "100%" }}>
             <ForgeStrip stage={stage} wrap={wrap} hover={over} onHover={setOver} marking={marking} />
             <div className="flex flex-wrap items-center justify-center gap-1.5">
-            <b className="truncate" data-anvil-name="" style={{ maxWidth: 180 }}>{now.name}</b>
+            <b className="truncate" data-anvil-name="" style={{ maxWidth: 180 }}>{plainName(now.name)}</b>
             {r ? <>
               <span data-anvil-part={r.what} style={{ color: "#7fe8ff" }}>{r.what.replace(/ of the .*/, "").replace(/^the /, "")}</span>
               {part!.rungs.length > 1 ? <button type="button" data-anvil-bigger="" style={btn} title="The bigger thing it is part of" onClick={() => setPart({ ...part!, at: (part!.at + 1) % part!.rungs.length })}>{part!.at < part!.rungs.length - 1 ? "Bigger" : "Smallest"}</button> : null}
               <button type="button" data-anvil-mark="" style={{ ...btn, background: "rgba(255,59,107,.35)" }} onClick={markPart}>Mark it</button>
             </> : null}
-            <button type="button" data-anvil-items="" style={btn} onClick={() => openAnvil({ x: (box?.width ?? 400) / 2 - 130, y: 60 })}>Items</button>
+            <button type="button" data-anvil-items="" style={btn} title="Models here: bring in or change the item" onClick={() => openAnvil({ x: 0, y: 0 })}>Change</button>
             <button type="button" data-anvil-hold="" style={btn} title="1st person: in your hand" onClick={() => stage()?.holdItem()}>Hold it</button>
             {itemKind(now.name, now.url) === "gun" ? <button type="button" data-anvil-aim="" style={{ ...btn, background: "rgba(127,232,255,.28)" }} title="In your hand with the sights up · left click fires · right click lowers them" onClick={() => stage()?.holdItem(true)}>Aim</button> : null}
             <button type="button" data-anvil-down="" style={btn} onClick={() => a?.leave()}>Put it down</button>
@@ -212,16 +194,7 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
           </div>
         </div>
       ) : null}
-      <PartMenu stage={stage} wrap={wrap} right={right} />
-      {menu ? <>
-        <div style={{ position: "absolute", inset: 0, pointerEvents: "auto" }} onPointerDown={(e) => { e.stopPropagation(); openAnvil(null); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openAnvil(null); }} />
-        <div role="menu" aria-label="Items for the anvil" data-anvil-menu="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
-          style={{ position: "absolute", left: Math.max(4, Math.min(menu.x, (box?.width ?? 900) - right - 268)), top: Math.max(4, Math.min(menu.y, (box?.height ?? 600) - 360)), width: 260, maxHeight: Math.min(350, (box?.height ?? 600) - 8), overflowY: "auto", pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 10, padding: 4, color: INK, font: FONT, boxShadow: "0 10px 30px rgba(0,0,0,.5)" }}>
-          {shelf.length ? <>{head("On the anvil")}{shelf.map((x) => row(`s-${x.id}`, x, () => pickHere(x.id), now?.id === x.id, x.id === "main" ? undefined : () => useSandbox.getState().remove(x.id)))}</> : null}
-          {more.length ? <>{head("In this folder")}{more.map((x) => row(`f-${x.url}`, x, () => bring(x), false))}</> : null}
-          {head("From the game")}{GAME.filter((x) => !have(x.url)).map((x) => row(`g-${x.url}`, x, () => bring(x), false))}
-        </div>
-      </> : null}
+      <PartMenu stage={stage} wrap={wrap} />
     </div>
   );
 }
