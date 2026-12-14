@@ -11,6 +11,7 @@
  * Resized by its corner, moved by its head, full screen by its button; it opens where no panel is.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Pause, PenLine, Play, Send, Trash2, X } from "lucide-react";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -40,7 +41,7 @@ export function TestBox() {
   useEffect(() => {
     if (!open) return;
     void refreshTests();
-    const id = window.setInterval(() => void refreshTests(), 4000);
+    const id = shownInterval(() => void refreshTests(), 4000);
     return () => window.clearInterval(id);
   }, [open]);
 

@@ -7,6 +7,7 @@
  * line remappable: rename, recolour, rebind, move. Export writes the program back with the changes, working.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { Download, RotateCcw, ArrowUp, ArrowDown, Copy } from "lucide-react";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { parseTray, exportPs1, editedOrder, type MapEdits, type ProgramMap, type MapItem } from "./ps1Map";
@@ -41,7 +42,7 @@ function useLiveState(): { state: TrayState | null; up: boolean | null } {
       if (live) setGot({ state: stateFromHelper({ lanes, watch, bench, health, helperUp: true }), up: true });
     };
     void tick();
-    const t = window.setInterval(() => void tick(), 5000);
+    const t = shownInterval(() => void tick(), 5000);
     return () => { live = false; window.clearInterval(t); };
   }, []);
   return got;

@@ -53,6 +53,7 @@
  */
 import * as React from "react";
 import { isHeld } from "./board/store";
+import { atRest, onRest } from "@/core/lib/atRest";
 import {
   DRIFT_MS,
   fieldHeight,
@@ -395,8 +396,20 @@ export function useGround(
 
     /* The only clock left in the ground, and it drives the embers alone. The
        clouds are the compositor's business now. */
+    /* ⚡ BUILDERFAST: the embers are a canvas the size of the window, and a repaint of it is a repaint of everything over
+       it. With nobody here they hold and no frame is asked for; under another ground it only looks twice a second. */
+    let wait = 0;
+    const next = (soon: boolean) => {
+      if (raf || wait || atRest("calm")) return;
+      if (soon) raf = requestAnimationFrame(tick);
+      else wait = window.setTimeout(() => { wait = 0; raf = requestAnimationFrame(tick); }, COVER_CHECK_MS);
+    };
     const tick = (t: number) => {
-      raf = requestAnimationFrame(tick);
+      raf = 0;
+      draw(t);
+      next(!covered);
+    };
+    const draw = (t: number) => {
       const dt = Math.min(0.25, Math.max(0, (t - last) / 1000));
       last = t;
       /* And while a part is under the hand: thirty repaints a second of the
@@ -408,10 +421,13 @@ export function useGround(
         embers();
       }
     };
-    raf = requestAnimationFrame(tick);
+    next(true);
+    const unrest = onRest("calm", (rest) => { if (!rest) { window.clearTimeout(wait); wait = 0; next(true); } });
 
     return () => {
       unstart();
+      unrest();
+      window.clearTimeout(wait);
       cancelAnimationFrame(raf);
       ro.disconnect();
       grounds.delete(box);

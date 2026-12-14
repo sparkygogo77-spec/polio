@@ -25,6 +25,7 @@
  */
 import * as React from "react";
 import { Chip } from "./panel/chips/Chip";
+import { shownInterval } from "@/core/lib/atRest";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { PlainOption } from "@/features/verdict/OptionCard";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
@@ -53,7 +54,7 @@ import { ageWords } from "./panel/paneQuestionText";
 /** 🧩 CPANELLEFT (J, 8 Dec: "i should be able to see the age of the question"): how long ago the question in view was asked, kept fresh. */
 function AskAge({ at, tone }: { at: number; tone: string }) {
   const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
+  React.useEffect(() => { const t = shownInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
   const age = ageWords(at, now);
   if (!age) return null;
   return <span data-swap-age={age} title={`Asked ${age === "now" ? "just now" : `${age} ago`} (${new Date(at).toLocaleString()})`}

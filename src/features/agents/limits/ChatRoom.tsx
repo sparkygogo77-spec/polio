@@ -25,6 +25,7 @@
  *     counter is the control now, always as wide: press it, press a number (1 to 5).
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { OctagonAlert, Users } from "lucide-react";
 import type { LaneChat, LaneStuck } from "../lanes";
@@ -145,7 +146,7 @@ export function ChatRoom({ here, tone = "#35c8ff", stuck = [], priv = false }: {
 
   React.useEffect(() => {
     void read();
-    const t = setInterval(() => void read(), READ_EVERY_MS);
+    const t = shownInterval(() => void read(), READ_EVERY_MS);
     return () => clearInterval(t);
   }, [read]);
 

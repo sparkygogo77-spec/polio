@@ -4,6 +4,7 @@
  * unlocks audio on first gesture, and runs module onMount hooks.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { useSettings, onSettingChange, getSetting, getSettingDef, allSettingGroups } from "@/core/settings/store";
 import { installAudioUnlock } from "@/core/audio/engine";
 import { publish, useToasts } from "@/core/toasts/store";
@@ -51,7 +52,7 @@ export function AppBootstrap() {
       }
     }, 0);
 
-    const sweep = window.setInterval(() => useToasts.getState().sweep(), 500);
+    const sweep = shownInterval(() => useToasts.getState().sweep(), 500);
 
     return () => {
       unlock();
