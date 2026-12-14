@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { create } from "zustand";
 import type { ModelStage } from "../viewer";
-import { DAY_S, START_HOUR, daylight } from "./daylight";
+import { DAY_S, SKYSET, START_HOUR, daylight } from "./daylight";
 import { SKY_HORIZON, SKY_TOP } from "../gameLook";
 
 const KEY = "polio.sandbox.day.v1";
@@ -12,7 +12,7 @@ const read = (): Day => { try { const v = JSON.parse(localStorage.getItem(KEY) ?
 export const useDay = create<Day>()(() => (typeof window === "undefined" ? { hour: START_HOUR, run: false } : read()));
 export const setDay = (p: Partial<Day>) => { useDay.setState(p); try { const { hour, run } = useDay.getState(); localStorage.setItem(KEY, JSON.stringify({ hour, run })); } catch { /* this visit only */ } };
 
-type Was = { at: number; hour: number; dim: number; ambient: [THREE.Light, number][]; env: number };
+type Was = { at: number; set?: string; hour: number; dim: number; ambient: [THREE.Light, number][]; env: number };
 const was = new WeakMap<ModelStage, Was>();
 /** Before a frame of a sandbox world. True while the sun is moving (the view keeps drawing). */
 export function dayFrame(st: ModelStage): boolean {
@@ -31,6 +31,7 @@ export function dayFrame(st: ModelStage): boolean {
     if (Math.floor(next * 2) !== Math.floor(s.hour * 2)) setDay({});
   }
   w.at = now;
+  const set = `${SKYSET.turn}|${SKYSET.sky}`; if (set !== w.set) { w.set = set; w.hour = NaN; }
   const hour = useDay.getState().hour, d = daylight(hour), sun = st.sun, noon = st.floating ? 1.5 : 1.1;
   /* The light's own numbers each frame (others set them too: the look's colour, the deep sea's dark). */
   sun.light.color.setRGB(...d.colour);

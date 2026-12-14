@@ -3,6 +3,8 @@
  * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
+import { labOf } from "../light/lab";
+import { galleryOf } from "../light/gallery";
 import { deadZone, keepInBox, type V3 } from "@/features/hub/simRules";
 import { blockProps } from "@/features/creatures/blockprops";
 import { preyFieldOf } from "@/features/creatures/prey";
@@ -338,7 +340,7 @@ export function rideWorld(this: ModelStage, dt = 0) {
   const was = w.follow;
   w.follow = deadZone(was, here.toArray() as V3, w.sway);
   const d = new THREE.Vector3(w.follow[0] - was[0], w.follow[1] - was[1], w.follow[2] - was[2]);
-  if (d.lengthSq() > 1e-8 && this.followId === "main" && !this.flyer?.on && !laid) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
+  if (d.lengthSq() > 1e-8 && this.followId === "main" && !this.flyer?.on && !laid && !galleryOf(this)?.hold) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
   /* J (same picture): the camera never goes inside a creature. 🎥 SANDCAM: nor inside any guest, a block, a tree or
      under the world; out along the line from what it looks at (stage/camclear.ts). The old push out of the first
      model's whole box threw the camera to the top of Godzilla (43 blocks up) in every view.
@@ -373,7 +375,7 @@ export function rideWorld(this: ModelStage, dt = 0) {
      (top right) shows behind the world, and there is no haze over land; under water keeps its deep colour and murk. */
   /* 🌿 SHADELOOK (J, 3 Dec, his game as the reference): the game sky with its border haze in Play/Fly/Held (or always,
      as the World pane says); on the board without it, the background J picks still shows, with no haze over land. */
-  const skyUp = !under && !!this.shade?.skyOn(!!this.flyer?.on || !!this.follow || /* 🧱 SANDROUNDS (J, 12 Dec: "this also is a worse light … or even the sandbox"): a round is looked at in daylight */ !!this.rounds?.id || !!this.person?.view);
+  const skyUp = !under && !!this.shade?.skyOn(/* 💎 LIGHTLAB */ !!labOf(this)?.active || !!this.flyer?.on || !!this.follow || /* 🧱 SANDROUNDS (J, 12 Dec: "this also is a worse light … or even the sandbox"): a round is looked at in daylight */ !!this.rounds?.id || !!this.person?.view);
   if (skyUp && this.shade) this.shade.setReach(this.gen ? this.gen.radius * 32 + 16 : 160, this.flyer?.on ? 0 : this.camera.position.distanceTo(this.controls.target));
   this.skyUp = skyUp;
   const bg = under ? w.under.color : skyUp || this.floating ? null : w.sky;
