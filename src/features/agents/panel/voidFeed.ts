@@ -89,7 +89,7 @@ export interface ProductLine { chat: LaneChat; got: string; at: string; pictures
 /** The pictures of every round (iteration) that names the chat, the chosen option first in each round. */
 export function picturesOf(rounds: PictureRound[], chat: LaneChat): ProductPicture[] {
   return rounds.filter((r) => isAbout(chat, r.lane)).flatMap((r) => {
-    const pick = r.chosen || r.pick;
+    const pick = r.options.some((o) => o.key === r.chosen) ? r.chosen : r.pick; // a closed round's `chosen` may be a word ("rated"), no option
     return [...r.options].sort((a, b) => Number(b.key === pick) - Number(a.key === pick))
       .map((o) => ({ round: r.id, title: r.title, key: o.key, label: o.label, picture: o.picture, chosen: !!r.chosen && o.key === r.chosen }));
   });

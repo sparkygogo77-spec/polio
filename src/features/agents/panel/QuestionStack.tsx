@@ -26,6 +26,8 @@ import { SHOWN_OPTIONS, flipPick, judgedOf, picksWords, scrapWords, type Judge, 
 import { useVerdicts } from "../../verdict/verdictStore";
 import { VerdictButtons } from "../../verdict/VerdictButtons";
 import { SendRound } from "../../verdict/SendRound";
+import { KEYS_HINT, rateByKey, useRateKeys } from "../../rounds/rateKeys";
+import { wantOption } from "../shownOption";
 import { sameFile, spawnAsk, useSpawn } from "../../models/spawn";
 import { Q_LOOKS, ageWords, bareQuestion, lookOf, optionLabel, type QLook } from "./paneQuestionText";
 import { emoteOf } from "../../rounds/clipEmote";
@@ -122,6 +124,11 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
   /* 🎚 RATESEND (J, 13 Dec: "it never should have gone in the first place without me sending it"): nothing goes by itself
      any more, also not once every option is marked (9 Dec). A round is rated and a 10 is the pick; a question of words keeps its ticks. */
   const rated = b.kind === "round" || b.options.some((x) => !!(x.still || x.take || x.clip));
+  /* 🎚 RATESEND (J, 14 Dec): the numbers rate the option pointed at, ← → step along, and the big view follows. */
+  useRateKeys(hot && rated && shown.length > 0, {
+    rate: (n) => { const k = lit ?? at ?? shown[0]!.key; setLit(k); rateByKey(b.id, k, n); },
+    step: (by) => { const i = shown.findIndex((x) => x.key === (lit ?? at)), to = shown[i < 0 ? 0 : (i + by + shown.length) % shown.length]!.key; setLit(to); setTip(null); wantOption(b.id, to); },
+  });
   /* The words show whole when the question has no options, or once the terminal line was pressed. */
   const wordsShown = !b.options.length || wide;
   /* A hover in the box opens the full view; a press on the box (not on an option, a button or the line) keeps it. */
@@ -243,6 +250,7 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
           </div>, document.body);
       })() : null}
       {extra ? <button type="button" data-qbox-more={extra} aria-expanded={more} onClick={() => setMore((m) => !m)} style={{ ...btn(false), alignSelf: "flex-start" }}>{more ? "Fewer" : `More (${extra})`}</button> : null}
+      {rated && hot ? <span data-rate-keys-hint="" style={{ fontSize: 10.5, color: SOFT }}>{KEYS_HINT}</span> : null}
       <SendRound id={b.id} title={b.title} onPicks={(p) => onChoose(Object.values(p).flat().join(", "))} />
       <form data-qbox-controls="" className="flex min-w-0 items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (own.trim()) { const w = own.trim(); void send(async () => (await onChoose(w)) || (await sendPicturesAfter(pp, b.chat, `Pictures with J's answer to "${b.title}": ${w}`)), "Answered in your words."); } else if (picks.length) void send(() => onChoose(answer), `Sent ${answer}.`); }}>
         <span data-qbox-terminal="" className="flex min-w-0 flex-1 items-center gap-1 rounded-md" onClick={() => { if (!own) setWide((w) => !w); }}
