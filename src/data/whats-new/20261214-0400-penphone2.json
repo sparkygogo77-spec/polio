@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T04:00:00Z",
+  "added": [
+    {
+      "words": "Your phone is a drawing pad for the model open on your PC: the pen or a finger draws marks and drags parts, and both screens show it. Phone, Your phone, Turn on, then point the phone's camera at the square (after Update Helper)",
+      "where": "[data-phone-link]",
+      "open": [
+        "[data-phone-fold=\"link\"] button"
+      ],
+      "in": "Your phone page"
+    },
+    {
+      "words": "The sandbox on your phone by itself, with the PC off: polio-two.vercel.app/phone/draw. Its marks wait there until you send them to your PC",
+      "where": "[data-phone-alone]",
+      "open": [],
+      "in": "Your phone page"
+    }
+  ],
+  "removed": []
+}
