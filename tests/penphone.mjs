@@ -7,6 +7,7 @@
  * A real Helper of this branch and the Builder in one browser window, a phone-sized one beside it (127.0.0.1 stands in for
  * the Tailscale address; pen and touch come through the browser's own input, with pressure and lean):
  *  1. the square's address pairs the phone and opens the pad; the PC's picture shows there;
+ *  F. fingers only (J's S24+ has no pen layer): draw, rub out, drag a part, undo, turn, the wheel;
  *  2. the pen draws on the phone: a mark, thicker when pressed harder, on the PC;
  *  3. the pen drags a part of the 1911: it moves on the PC, its note says so; a two-finger tap undoes it;
  *  4. one finger turns the view; the side button opens the wheel; no pen: a finger draws;
@@ -48,7 +49,8 @@ const handOf = async (p) => {
   const touch = (type, pts) => c.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id, radiusX: 4, radiusY: 4 })) });
   const swipe = async (a, b) => { await touch("touchStart", [a]); for (let i = 1; i <= 12; i++) { await touch("touchMove", [[a[0] + ((b[0] - a[0]) * i) / 12, a[1] + ((b[1] - a[1]) * i) / 12]]); await p.waitForTimeout(12); } await touch("touchEnd", []); };
   const tap2 = async (a, b) => { await touch("touchStart", [a, b]); await p.waitForTimeout(40); await touch("touchEnd", []); };
-  return { pen, line, swipe, tap2 };
+  const hold = async (a, ms) => { await touch("touchStart", [a]); await p.waitForTimeout(ms); await touch("touchEnd", []); };
+  return { pen, line, swipe, tap2, hold };
 };
 const PHONE = { viewport: { width: 412, height: 880 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 const errors = [];
@@ -94,6 +96,38 @@ try {
   const steady = async () => { for (let i = 0, was = null; i < 40; i++) { const g = await gun(), s = g.parts.find((p) => p.name === "slide_mesh"); if (was && Math.hypot(s.x - was.x, s.y - was.y) < 0.002) return g; was = s; await pc.waitForTimeout(700); } return gun(); };
   const g0 = await steady();
   const mid = g0.parts.reduce((s, p) => [s[0] + p.x / g0.parts.length, s[1] + p.y / g0.parts.length], [0, 0]);
+  /* ---- J's S24+: no pen layer, fingers only, nothing but fingers has touched the glass yet */
+  const press = async (k) => { await phone.locator(`[data-pad-key="${k}"]`).click(); await until(() => phone.evaluate((x) => document.querySelector(`[data-pad-key="${x}"]`).getAttribute("aria-pressed") === "true", k)); await phone.waitForTimeout(150); };
+  const held = (g) => g.parts.filter((p) => !p.name.startsWith("__"));
+  const far = (p, q) => Math.hypot(...p.at.map((v, k) => v - q.at[k]));
+  await hand.swipe(on1(mid[0] - .06, mid[1]), on1(mid[0] + .06, mid[1] + .02));
+  check("F. one finger draws a note, no key pressed first", !!(await until(async () => (await notes()).length === 1)));
+  await press("rub");
+  await hand.swipe(on1(mid[0], mid[1] - .12), on1(mid[0], mid[1] + .12));
+  check("F. Rub out: a finger across it takes it off", !!(await until(async () => (await notes()).length === 0)));
+  await press("move");
+  const f0 = await steady(), fs0 = f0.parts.find((p) => p.name === "slide_mesh");
+  await hand.swipe(on1(fs0.x, fs0.y), on1(fs0.x + .12, fs0.y - .15));
+  await phone.waitForTimeout(1200);
+  const f1 = await gun();
+  check("F. Move: a finger drags the slide and it stays there, alone", held(f1).filter((p) => far(p, f0.parts.find((q) => q.name === p.name)) > 1e-4).map((p) => p.name).join() === "slide_mesh" && (await notes()).some((c) => /^Move the slide/.test(c.words)));
+  await shot(phone, "finger-dragged");
+  await hand.tap2(on1(.3, .3), on1(.7, .7));
+  check("F. a two-finger tap puts it back", !!(await until(async () => (await notes()).length === 0 && far((await gun()).parts.find((p) => p.name === "slide_mesh"), fs0) < 1e-4)));
+  const e0 = (await gun()).eye;
+  await press("turn");
+  await hand.swipe(on1(.3, .6), on1(.4, .6));
+  check("F. Turn: one finger turns the view and leaves no mark", !!(await until(async () => Math.hypot(...(await gun()).eye.map((v, i) => v - e0[i])) > 0.01)) && (await notes()).length === 0);
+  await hand.swipe(on1(.4, .6), on1(.3, .6));
+  await press("draw");
+  await hand.hold(on1(.5, .5), 900);
+  check("F. a finger held still opens the wheel, and leaves no mark", !!(await until(() => phone.evaluate(() => document.querySelector("#wheel").classList.contains("on")))) && (await notes()).length === 0);
+  await hand.hold(on1(.5, .5), 40);
+  check("F. a tap in its middle shuts it", !!(await until(() => phone.evaluate(() => !document.querySelector("#wheel").classList.contains("on")))));
+  check("F. every key is a full finger wide", await phone.evaluate(() => [...document.querySelectorAll("#bar > *")].every((b) => { const r = b.getBoundingClientRect(); return r.width >= 43 && r.height >= 44 && r.right <= innerWidth + 1; })));
+
+  const p0 = await steady(), mid2 = p0.parts.reduce((q, p) => [q[0] + p.x / p0.parts.length, q[1] + p.y / p0.parts.length], [0, 0]);
+  mid[0] = mid2[0]; mid[1] = mid2[1];
   await hand.line(on1(mid[0] - .06, mid[1]), on1(mid[0] + .06, mid[1] + .02), { force: 0.15 });
   const n1 = await until(async () => { const n = await notes(); return n.length === 1 ? n : null; });
   check("2. a line drawn on the phone is a note on the PC", !!n1);
@@ -136,16 +170,10 @@ try {
   for (let i = 1; i <= 6; i++) await hand.pen("mouseMoved", on1(.5, .5)[0], on1(.5, .5)[1] - i * 10, { side: true, down: true });
   await hand.pen("mouseReleased", on1(.5, .5)[0], on1(.5, .5)[1] - 60, { side: true });
   check("4. up on the wheel is Draw", !!(await until(() => phone.evaluate(() => document.querySelector('[data-pad-key="draw"]').getAttribute("aria-pressed") === "true"))));
-  await phone.locator("#finger").click();
-  await phone.waitForTimeout(700);
-  const had = (await notes()).flatMap((c) => c.strokes).length;
-  await hand.swipe(on1(mid[0] - .05, mid[1] + .05), on1(mid[0] + .08, mid[1] + .06));
-  check("4. no pen: a finger draws", !!(await until(async () => (await notes()).flatMap((c) => c.strokes).length === had + 1)));
   await phone.locator("#words").fill("finer cross hatch here");
   check("4. words typed on the phone are the note's words", !!(await until(async () => (await notes()).some((c) => c.words === "finer cross hatch here"))));
 
   /* ---- 5. how long it takes */
-  await phone.locator("#finger").click();
   await phone.waitForTimeout(700);
   await hand.swipe(on1(.3, .6), on1(.6, .62)); await hand.swipe(on1(.6, .6), on1(.3, .62));
   await phone.waitForTimeout(500);
@@ -189,10 +217,13 @@ try {
   const sh = await handOf(solo), v = await solo.locator(".pen-view").boundingBox(), slideAt = () => solo.evaluate(() => { const st = window.__penAlone.stage, o = st.root.getObjectByName("slide_mesh"); o.geometry.computeBoundingBox(); const e = st.toScreen(o.geometry.boundingBox.getCenter(st.controls.target.clone()).applyMatrix4(o.matrixWorld)); return [e.x, e.y]; });
   let c = await slideAt();
   for (let i = 0; i < 40; i++) { await solo.waitForTimeout(700); const n = await slideAt(), still = Math.hypot(n[0] - c[0], n[1] - c[1]) < 1; c = n; if (still && i > 2) break; }
-  await sh.line([c[0] - 50, c[1]], [c[0] + 50, c[1] + 8], { force: .7 });
+  const eyeAlone = () => solo.evaluate(() => window.__penAlone.stage.camera.position.toArray()), ea = await eyeAlone();
+  await sh.swipe([c[0] - 50, c[1]], [c[0] + 50, c[1] + 8]);
+  await solo.waitForTimeout(400);
+  check("7. drawing with a finger does not turn the view too", Math.hypot(...(await eyeAlone()).map((x, i) => x - ea[i])) < 0.01);
   check("7. a mark waits on the phone", !!(await until(() => solo.locator('[data-alone-send="1"]').count())));
   await solo.locator('[data-alone-key="move"]').click();
-  await sh.line(c, [c[0] + 60, c[1] - 70]);
+  await sh.swipe(c, [c[0] + 60, c[1] - 70]);
   check("7. a drag alone is a note too", !!(await until(() => solo.evaluate(() => JSON.parse(localStorage.getItem("polio.phone.waiting") ?? "[]").some((n) => /^Move the .*:/.test(n.words) && n.picture.startsWith("data:image"))))), await solo.evaluate(() => (localStorage.getItem("polio.phone.waiting") ?? "").replace(/base64,[^"]+/g, "…").slice(0, 500)));
   await shot(solo, "alone-upright");
   const fits = () => solo.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), a = r(".pen-bar"), b = r(".pen-view"), d = r(".pen-foot"), hit = (p, q) => p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1; return !hit(a, b) && !hit(b, d) && !hit(a, d) && b.width > 250 && b.height > 250 && d.bottom <= innerHeight + 1 && d.right <= innerWidth + 1; });

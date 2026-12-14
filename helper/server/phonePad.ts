@@ -18,7 +18,7 @@ import type { Duplex } from "node:stream";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-export const KEYS = ["draw", "move", "bigger", "next", "undo", "smaller"];
+export const KEYS = ["draw", "move", "bigger", "next", "undo", "smaller", "rub", "turn"];
 const MAX_MESSAGE = 3_000_000, MAX_FRAME = 2_500_000, MAX_STATE = 8_192, MAX_NOTES = 60, MAX_PICTURE = 1_400_000;
 
 type Raw = Record<string, unknown>;
@@ -48,7 +48,6 @@ export function fromPhone(text: string): Raw | null {
     return s.length ? { s, q: num(m.q, 0, 1e12) ?? 0 } : null;
   }
   if (typeof m.press === "string" && KEYS.includes(m.press)) return { press: m.press };
-  if (typeof m.finger === "boolean") return { finger: m.finger };
   if (typeof m.words === "string") return { words: m.words.slice(0, 500) };
   if (typeof m.ack === "number") return { ack: num(m.ack, 0, 1e12) };
   if (Array.isArray(m.notes)) { const notes = (m.notes as unknown[]).slice(0, MAX_NOTES).flatMap((n) => noteFrom(n) ?? []); return notes.length ? { notes } : null; }
