@@ -88,8 +88,12 @@ function useSync() {
   }, [iface]);
 }
 
+/** 🛰 WORKPEEK (NEONCPANEL): the one wait for a build to open; a newer press, or the panel going, ends it. */
+let waiting = 0;
+const stopWaiting = () => { window.clearTimeout(waiting); waiting = 0; };
 /** Bring a piece into frame, opening its build first when it is another. */
 function goTo(o: Opened) {
+  stopWaiting();
   focusFloating(null);
   const f = useFocus.getState();
   if (useBuilds.getState().activeId === o.build) {
@@ -103,13 +107,14 @@ function goTo(o: Opened) {
   const look = () => {
     const ready = useBuilds.getState().activeId === o.build && useStudio.getState().nodes.some((n) => n.id === o.piece) && useFocus.getState().ring.includes(o.piece);
     if (ready) { const g = useFocus.getState(); if (!g.on) g.back(); g.go(g.ring.indexOf(o.piece)); return; }
-    if (Date.now() < until) window.setTimeout(look, 200);
+    if (Date.now() < until) waiting = window.setTimeout(look, 200);
   };
-  window.setTimeout(look, 200);
+  waiting = window.setTimeout(look, 200);
 }
 
 export function PanelCycler() {
   useSync();
+  React.useEffect(() => stopWaiting, []);
   /* 🏠 HOMEHUB2 (J's drag mode, 10 Dec, moves 5 and 9-11): the Focus row left the C-Panel; its three keys stand in
      the top bar after the build cycle. With no top bar place (a phone-width bar) they stay here. */
   const head = useHeadSlot("after");

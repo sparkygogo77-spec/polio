@@ -66,7 +66,7 @@ import { tally } from "@/features/rounds/rateRules";
 import type { AllAsk } from "./panel/PaneQuestionAll";
 import { bigOnOpen, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
-import { HeadControlsKey, HeadTasks, HeadTasksKey, useHeadControls } from "./replies/HeadTasks";
+import { HeadControlsKey, HeadTasks, HeadTasksKey, PanePeek, useHeadControls } from "./replies/HeadTasks";
 import { SmallQuestions } from "./replies/SmallQuestions";
 import { wantSmallAsk } from "./replies/SmallAsk";
 import { Workspace } from "@/features/studio/Workspace";
@@ -758,6 +758,8 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           the watch line sits right under the head, above the tracker. */}
       {/* 🪟 PANEPOLISH3: the steps show once, in the pane's news line (J: "no need for duplicate lines"). */}
       {full ? <Tick>{(t) => <WatchLine chat={chat} now={t} priv={priv} open hide={hide} steps={false} under={false} />}</Tick> : null}
+      {/* 🛰 WORKPEEK: its task list and its background work, as the coordinator's head has them. */}
+      {full && !chat.helper && !chat.id.startsWith("pending:") ? <PanePeek id={chat.id} scrub={(s) => scrub(priv, s)} /> : null}
       {/* 📊 INFOLINE: the info line (J's pick A), then the tracker: what J must act on, else the chat's real steps. */}
       {info}
       {/* 📊 STATUSLINE parts 2 and 3: one updating line in the chat's skill colours; a press drops its full list down; its skills ^ under it. */}
@@ -2302,7 +2304,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         that should be up here as a button"): beside Pictures and its ? (Questions & guides), the cube (models and rounds). */}
                     {isDocked && col.coord ? <span data-head-asks="" className="inline-flex shrink-0 items-center" style={{ gap: 6 }}>
                       <CubeButton count={coordCube} checks={coordChecks} label={col.name} onOpen={() => openCube(col.id, col.coord!.id)} />
-                      <HeadTasksKey id={col.coord.id} />
+                      <HeadTasksKey id={col.coord.id} coord />
                     </span> : null}
                     {/* 📡 FEEDLINE: the checklist of what every chat card shows; it opens only on a press. */}
                     {isDocked ? null : <FeedKey tone={cc.inner} />}
@@ -2327,7 +2329,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {/* 🎛️ PANEL2 (J's e3, e9): top right, Show chats by colour and the orbit's fold (no row of their own above the panel). */}
                     {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}>{/* 📝 NOTES (J, 10 Dec, drag mode 13: Remove "Showing the day to day coordinator"): the seat switch is gone from the head. */}{col.coord ? <HeadControlsKey /> : <><ChatSize tone={cc.outer} /><RingsFilter /><OrbitPress count={ringN} /></>}</span> : null}
                   </div>
-                  {isDocked && col.coord ? <HeadTasks id={col.coord.id} scrub={(s) => scrub(priv, s)} /> : null}
+                  {isDocked && col.coord ? <HeadTasks coord id={col.coord.id} scrub={(s) => scrub(priv, s)} /> : null}
                   {col.coord ? (
                     <>
                       {/* Marks 10 and 41: the head's details as blocks J moves himself. */}
