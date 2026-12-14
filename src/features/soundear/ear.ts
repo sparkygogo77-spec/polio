@@ -35,7 +35,12 @@ function audio(): AudioContext | null {
     const lim = ctx.createDynamicsCompressor();
     lim.threshold.value = -6; lim.knee.value = 4; lim.ratio.value = 18; lim.attack.value = 0.002; lim.release.value = 0.16;
     out = ctx.createGain(); out.gain.value = on ? 1 : 0;
-    out.connect(lim).connect(ctx.destination);
+    /* what still gets past the limiter in its first two milliseconds is rounded off, never cut: straight to 0.8, bending to 1 */
+    const round = ctx.createWaveShaper(), bend = new Float32Array(2049);
+    for (let i = 0; i < bend.length; i++) { const x = (i / 1024 - 1) * 4, a = Math.abs(x); bend[i] = Math.sign(x) * (a < 0.8 ? a : 0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2)) * 0.99; }
+    round.curve = bend;
+    const quarter = ctx.createGain(); quarter.gain.value = 0.25;
+    out.connect(lim).connect(quarter).connect(round).connect(ctx.destination);
   }
   if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
   return ctx;
