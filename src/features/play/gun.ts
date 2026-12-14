@@ -518,7 +518,7 @@ export class GunPlay {
     this.load += ((this.state.busy() || /reload/.test(this.demo?.clip ?? "") ? 1 : 0) - this.load) * (1 - Math.exp(-dt * 8));
     placeGun(this.holder, this.fit, e, this.recoil, this.eyeAt, this.load);
     /* both hands on it, in your skin: the left one under a rifle, round a pistol's grip while you aim, on the magazine in a reload */
-    if (this.follow) gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, this.leftAt, 1 - Math.exp(-dt * 14));
+    if (this.follow) gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, this.leftAt, 1 - Math.exp(-dt * 14), this.load);
     const turning = this.looked.place(this.holder, this.mid, this.size, this.over, dt, [this.right, this.left]);
     const falling = this.wounds.step(dt, ctx.heightAt);
     /* flash */

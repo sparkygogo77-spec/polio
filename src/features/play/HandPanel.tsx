@@ -67,9 +67,11 @@ function Knobs({ url, part, kind, done }: { url: string; part: string; kind: Par
 }
 
 export function HandPanel() {
-  const c = useMobCtx((s) => s.c), { open, shape, tried } = useHand(), [, redraw] = React.useReducer((n: number) => n + 1, 0);
+  /* the sandbox hands over a new context at every redraw: kept in a ref, so the clock and the keys below are set up once */
+  const ctx = useMobCtx((s) => s.c), here = React.useRef(ctx); here.current = ctx;
+  const c = React.useMemo(() => ({ stage: () => here.current?.stage() ?? null }), []), { open, shape, tried } = useHand(), [, redraw] = React.useReducer((n: number) => n + 1, 0);
   const seen = React.useRef({ shots: 0, uses: 0, walk: 0, name: "" }), drag = React.useRef<{ x: number; y: number } | null>(null), looked = React.useRef("");
-  const st = c?.stage() ?? null, kit = st?.playKit() ?? null;
+  const st = c.stage(), kit = st?.playKit() ?? null;
   const now = React.useCallback(() => c?.stage()?.playKit() ?? null, [c]);
   const draw = React.useCallback(() => { const s = c?.stage(); if (s) s.isDirty = true; redraw(); }, [c]);
 
@@ -153,3 +155,5 @@ export function HandPanel() {
     </>
   );
 }
+/* tests, and the round's pictures */
+if (typeof window !== "undefined") (window as unknown as { __hand?: unknown }).__hand = { setShape, state: () => useHand.getState() };

@@ -363,6 +363,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const sandLauncher = useSandUi((s) => s.launcher);
   /* 🧱 SANDROUNDS: a round out has the cards where the map is */
   const roundOut = useSandRounds((s) => !!s.open);
+  /* 🔫 GUNHAND: key 2 in Play froze the view but never opened this pane, so Select was off and nothing in his hand could be picked */
+  const marksModel = useMarkup((s) => s.on && s.mode === "model");
+  React.useEffect(() => { if (marksModel && ctrl && inSandbox) { setDesk(false); setPanel(true); } }, [marksModel, ctrl, inSandbox]);
   /* 🎯 SANDSELECT: in the sandbox Mark models opens on Select; on a lone model, on Draw (Select one press away). */
   // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useEffect(() => { if (panel) setSelMode(inSandbox ? "select" : "draw"); }, [panel]);
