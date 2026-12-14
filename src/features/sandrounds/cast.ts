@@ -45,5 +45,5 @@ export class Cast {
     }
     return best;
   }
-  state() { return this.list.map(({ man, key }) => ({ key, ...man.state() })); }
+  state() { return this.list.map(({ man, key }) => { const q = this.st.toScreen(man.person.position.clone().setY(man.person.position.y + 0.5)); return { key, screen: [Math.round(q.x), Math.round(q.y)], ...man.state() }; }); }
 }

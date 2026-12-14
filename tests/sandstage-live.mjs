@@ -55,12 +55,15 @@ const until = async (read, ok, ms = 240_000) => { const t = Date.now(); let s = 
 const clean = async () => describe(overlaps(await panelBoxes(page)));
 const takes = (id) => feed.iterations.find((r) => r.id === id).options.map((o) => ({ name: o.model, ext: "glb", url: `http://127.0.0.1:47821/projects/model?project=lanterns&path=${encodeURIComponent(o.glb.split("/LanternLive/")[1])}` }));
 const el = (q) => page.evaluate((q) => { const e = document.querySelector(q); if (!e) return false; e.click(); return true; }, q);
-const id = await F("round", takes("doomperfect-1"));
+const id = await F("round", takes("gun1911b-1"));
 const R = () => F("roundState", id);
+if (process.env.HEAP) setInterval(async () => { try { const h = await page.evaluate(() => [Math.round(performance.memory.usedJSHeapSize / 1e6), document.querySelectorAll("*").length]); const s = await R(); console.log("  heap", h.join(" "), s?.id, s?.loaded, s?.arriving, s?.drifting, s?.cast?.length); } catch {} }, 2000);
+page.on("console", (m) => { if (process.env.HEAP && m.type() === "error") console.log("  !", m.text().slice(0, 300)); });
 const ONLY = process.env.ONLY ?? "";
 const go = async (name) => { for (let i = 0; i < 6; i++) { const s = await R(); if (s?.id === name) return; await el('[data-sandrounds-ask="1"]'); await page.waitForTimeout(700); } };
 
-let s = await until(R, (x) => x.id === "doomperfect-1" && x.loaded === x.cells, 600_000);
+let s = await until(R, (x) => x.id === "gun1911b-1", 300_000); await go("doomperfect-1");
+s = await until(R, (x) => x.id === "doomperfect-1" && x.loaded === x.cells, 300_000);
 check("1. The Monarchs stand on the ground, not over the anvil", s?.where === "ground" && s.loaded === 10 && !s.bad.length, JSON.stringify({ w: s?.where, l: s?.loaded, b: s?.bad }));
 await page.waitForTimeout(2000); await shot("1-monarchs");
 await page.evaluate(() => document.querySelector("[data-sandrounds]").dispatchEvent(new CustomEvent("sandrounds:pick", { detail: "J" })));
@@ -82,8 +85,9 @@ check("4. Three villagers hold the gun", s?.cast?.length === 3 && new Set(s.cast
 s = await until(R, (x) => x.cast.filter((m) => m.mag === 0 && m.clip === "g_empty").length === 3, 300_000);
 check("4b. They shoot until empty, the slide stays back", !!s && s.cast.every((m) => m.mag === 0 && m.clip === "g_empty") && s.cast.some((m) => m.held.shots >= 8), JSON.stringify(s?.cast?.map((m) => [m.mag, m.clip, m.held?.shots])));
 await shot("4-empty");
-const hit = await page.evaluate((id) => { const st = window.__floatModels.stageOf?.(id); return st ? "stage" : "none"; }, id).catch(() => "none");
-console.log("  stage handle:", hit);
+/* the man whose legs are in clear view */
+let tried = []; for (const m of s.cast) { const now = (await R()).cast.find((x) => x.name === m.name), [x, y] = now.screen; const top = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, [x, y]); tried.push([m.name, x, y, top]); if (top !== "CANVAS") continue; await page.mouse.click(x, y); const r = await until(R, (q) => q.cast.some((c) => c.mag > 0), 8000); if (r?.cast.some((c) => c.mag > 0)) break; }
+s = await R(); check("4c. A press on an empty one reloads him", s.cast.some((m) => m.mag > 0), JSON.stringify([tried, s.cast.map((m) => [m.name, m.mag, m.clip])])); await shot("4-reload");
 
 await go("mobduels-croc_wolf-1"); s = await until(R, (x) => x.id === "mobduels-croc_wolf-1" && x.where === "pond" && x.loaded === 10 && !x.sliding, 400_000);
 check("5. All ten share one pond, each on its own ledge", s?.where === "pond" && s.loaded === 10 && new Set(s.spots.map((x) => `${x[1]},${x[3]}`)).size === 10, JSON.stringify(s?.spots?.slice(0, 3)));
