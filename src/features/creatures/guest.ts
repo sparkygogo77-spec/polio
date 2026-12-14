@@ -240,6 +240,8 @@ export function keepUnder(root: THREE.Object3D, body: THREE.Object3D, skip: read
   liftFresh(root, s - keep);
   return s - keep;
 }
+/** 🔫 GUNHAND: the red of a hit, one for every creature (each hit made its own and never let it go). */
+let RED: THREE.MeshStandardMaterial | null = null;
 /**
  * 🦶 GROUNDUP: a long body made of many segments (a snake's `_seg_N` parts, siblings under one motion node) follows the
  * land: after the clip has posed it, each segment is raised or lowered by the land's rise under it (against the ground
@@ -863,7 +865,7 @@ export class Guest {
   dodge(from: { x: number; z: number }) { if (this.fighter) takeDodge(this.fighter, from, this.r); this.why = "dodged"; }
   private flash(part?: string) {
     this.unflash();
-    const red = new THREE.MeshStandardMaterial({ color: "#ff2a2a", emissive: "#a00000", roughness: 0.6 });
+    const red = (RED ??= new THREE.MeshStandardMaterial({ color: "#ff2a2a", emissive: "#a00000", roughness: 0.6 }));
     this.root.traverseVisible((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;

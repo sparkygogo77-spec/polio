@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /**
+ * GUNS=a,b: only those rounds; THINGS=lantern or ring: B on those instead (each best in a run of its own).
  * 🔫 GUNHAND live: plays with three guns in a real Builder: Mark up holds them still, a part is picked in the hand, its look
  * changes there, it reloads, floats before your eyes, and a head comes apart.
  *   PW_DEV=3817 SHOTS=<dir> node --import ../shared/pw-args.mjs tests/gunhand-live.mjs http://localhost:3817
@@ -62,7 +63,7 @@ try {
     for (let i = 0; i < 20; i++) { await page.waitForTimeout(700); const on = await st((s) => !!s.flyer?.on && s.flyer.play); if (!on) { await st((s) => s.holdItem()); i = Math.max(0, i - 4); } else if (i > 5) break; }
     return until(gun, (g) => g.modelLoaded && g.take.includes(path.basename(file, ".glb")), 120_000);
   };
-  const guns = process.env.GUNS?.split(",") ?? want;
+  const guns = process.env.GUNS?.split(",").filter(Boolean) ?? want;
   for (const [n, id] of guns.entries()) {
     const T = (x) => `${id}: ${x}`, g0 = await hold(id);
     check(T("in your hand, in Play"), !!g0?.modelLoaded, g0?.take); if (!g0?.modelLoaded) continue;
@@ -127,13 +128,22 @@ try {
     if (n === 0) for (const s of ["arc", "strip", "rail"]) { await page.evaluate((v) => { localStorage.setItem("polio.hand.shape.v1", JSON.stringify(v)); window.__hand?.setShape(v); }, s); await page.keyboard.press("b"); await page.waitForTimeout(700); await shot("panel-" + s); await page.keyboard.press("b"); await page.waitForTimeout(300); }
   }
   /* B on a lantern and a ring: the thing in the hand changes */
-  for (const [name, id] of process.env.THINGS === "0" ? [] : [["lantern", "lanternpolish-classic-lantern-1"], ["ring", "ringmodels-2"]]) {
+  for (const [name, id] of [["lantern", "lanternpolish-classic-lantern-1"], ["ring", "ringmodels-2"]].filter((x) => (process.env.THINGS ?? "").split(",").includes(x[0]))) {
     const rel = all.iterations.find((x) => x.id === id).options[0].glb.split("/LanternLive/")[1];
     await page.evaluate(([n, url]) => { window.__floatModels.sandbox([{ name: n, url }]); }, [name + "_" + path.basename(rel), "http://127.0.0.1:47821/projects/model?path=" + encodeURIComponent("things/" + rel)]);
-    const ok = await until(() => st((s, n) => !!(s.src ?? "").includes(n) && !!s.anvil?.now && s.holdItem(), encodeURIComponent(path.basename(rel))), (x) => x, 200_000); await page.waitForTimeout(6000);
+    const ok = await until(() => st((s, n) => !!(s.src ?? "").includes(n) && !!s.anvil?.now && s.holdItem(), encodeURIComponent(path.basename(rel))), (x) => x, 150_000); await page.waitForTimeout(6000);
+    if (!ok) console.log("  now:", JSON.stringify(await st((s) => ({ src: s.src, anvil: s.anvil?.now?.id ?? null, follow: s.followId ?? null, kit: s.playKit()?.itemNow()?.name ?? null }))));
     const col = () => st((s) => { const k = s.playKit(), i = k?.itemNow(), o = []; if (!i) return null; for (const r of [i.root, ...(s.chargeRig()?.itemRoots() ?? [])]) r?.traverse((m) => { const t = [].concat(m.material ?? [])[0]; if (m.isMesh && t?.isMeshStandardMaterial) o.push(t.color.getHexString()); }); return { name: i.name, o: o.join() }; });
     const c0 = await col(); await page.keyboard.press("b"); await page.waitForTimeout(700); const up = await page.locator('[data-hand-open="gun"]').count(); if (up) await press('[data-hand-design="gold"]'); await page.waitForTimeout(1500); const c1 = await col();
     check(`${name}: B brings its settings and they change it`, ok && up === 1 && c0?.o.length > 0 && c0.o !== c1?.o, JSON.stringify({ ok, up, n: c0?.name, a: c0?.o.slice(0, 20), b: c1?.o.slice(0, 20) })); await shot("t-" + name); await page.keyboard.press("b");
+  }
+  /* the Zombies mode: its heads come apart too */
+  if ((process.env.THINGS ?? "").split(",").includes("zombies")) {
+    if (!(await st((s) => !!s.world))) await hold("gundepth-1");
+    await st((s) => { if (s.flyer?.on) s.land(); }); await page.waitForTimeout(500);
+    await page.evaluate(() => document.querySelector("[data-zombies-toggle]").click()); await until(() => page.evaluate(() => !!window.__zombies), (x) => x, 20_000); await page.evaluate(() => window.__zombies.tune({ gameSpeed: 4 }));
+    const w = await until(() => page.evaluate(() => { window.__zombies.reload(); window.__zombies.shoot(0, "head"); return null; }).then(() => st((s) => { const m = s.zombieMode; return m ? { ...m.wounds.info(), headless: m.zs.filter((z) => !z.fig.head.visible).length } : null; })), (x) => x.bursts > 0, 120_000);
+    check("Zombies mode: a head shot that kills takes the head apart", w?.bursts > 0 && w.loose > 30 && w.loose <= 160, JSON.stringify(w)); await shot("t-zombies");
   }
   check("No page errors", !errors.length, errors.slice(0, 3).join(" | "));
 } catch (e) { check("the test ran to its end", false, String(e.stack ?? e).slice(0, 600)); await shot("z-fail"); }

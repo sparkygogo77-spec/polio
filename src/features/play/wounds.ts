@@ -60,13 +60,20 @@ export class Wounds {
     return { zone, stopped: false, burst: true };
   }
 
-  private burst(c: Struck, head: Head, box: THREE.Box3, size: THREE.Vector3, dir: THREE.Vector3, inside: string[], hit: THREE.Intersection, round: Round) {
-    this.bursts++; this.heads.delete(c.id);
-    const mid = box.getCenter(new THREE.Vector3()), skin = skinOf(hit), push = Math.min(7, 3 + round.force);
+  /** A head's blocks, outward and on along the shot. */
+  scatter(mid: THREE.Vector3, size: THREE.Vector3, dir: THREE.Vector3, skin: THREE.ColorRepresentation, inside: string[], force: number) {
+    this.bursts++; const push = Math.min(7, 3 + force);
     for (const b of headBlocks([size.x, size.y, size.z])) {
       const at = mid.clone().add(V.set(...b.at)), out = at.clone().sub(mid).normalize();
       this.bit(at, out.multiplyScalar(1.6 + Math.random() * 1.4).addScaledVector(dir, push * (0.3 + Math.random() * 0.7)).add(V.set(0, 1.5 + Math.random() * 1.8, 0)), b.s * 0.92, b.layer === 0 ? skin : b.layer === 1 ? inside[1] ?? skin : inside[2] ?? inside[0]!, 9 + Math.random() * 3);
     }
+  }
+  /** A few blocks out of a body that was hit. */
+  chips(at: THREE.Vector3, way: THREE.Vector3, zone: Zone, name: string) { const { stuff, blood } = madeOf(name), inside = matterOf(zone, stuff); this.spray(at, way, 5, 0.06, blood ? [blood, ...inside] : inside, 2.4); }
+  private burst(c: Struck, head: Head, box: THREE.Box3, size: THREE.Vector3, dir: THREE.Vector3, inside: string[], hit: THREE.Intersection, round: Round) {
+    this.heads.delete(c.id);
+    const mid = box.getCenter(new THREE.Vector3());
+    this.scatter(mid, size, dir, skinOf(hit), inside, round.force);
     const undo = head.hide(), stump = this.stump(head.under, new THREE.Vector3(mid.x, box.min.y, mid.z), Math.max(0.1, Math.min(size.x, size.z) * 0.5), inside);
     this.gone.push({ root: c.root, undo: () => { undo(); stump.removeFromParent(); }, alive: c.alive, died: false, t: 0 });
   }
