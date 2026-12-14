@@ -40,7 +40,8 @@ try {
   await page.evaluate(() => { window.history.pushState({}, "", "/home"); });
   await page.goto(`${BASE}/home`, { waitUntil: "networkidle" });
   await page.waitForSelector("[data-home-layer]", { timeout: 60_000 }).catch(() => {});
-  const kinds = await page.evaluate(() => [...document.querySelectorAll("[data-home-kind]")].map((k) => k.getAttribute("data-home-kind")));
+  await page.click('[data-home-tab="start"]').catch(() => {});
+  const kinds = await page.evaluate(() => [...document.querySelectorAll("[data-home-kind-tab]")].map((k) => k.getAttribute("data-home-kind-tab")));
   check("1. /home opens Home over the Builder, with Graphics, Sites, Models, Animations and Anything", ["graphics", "sites", "models", "animations", "anything"].every((k) => kinds.includes(k)), kinds.join(", "));
 
   /* Pictures of the four layouts, one model open, for J's round. */
@@ -69,7 +70,7 @@ try {
 
   /* 2. Under Home what is open is veiled, and a model view stops drawing. */
   const under = await page.evaluate((id) => ({ veiled: window.__home.state().veiled, pane: document.querySelector("[data-studio-pane]")?.checkVisibility({ visibilityProperty: true }), drawing: id ? window.__floatModels.engine(id)?.inFrame : null, address: location.pathname }), model);
-  check("2. under Home the board and the model are hidden and the model stops drawing", under.veiled && under.pane === false && (model ? under.drawing === false : true) && under.address === "/home", JSON.stringify(under));
+  check("2. under Home the board is hidden and the model in view keeps running (🏠 HOMEFLOAT: Home floats over it)", under.veiled && under.pane === false && (model ? under.drawing === true : true) && under.address === "/home", JSON.stringify(under));
 
   /* 3. A press on an open thing: Home goes, it shows at once, drawing again; nothing was built again. */
   const pressAt = await page.evaluate(() => performance.now());
