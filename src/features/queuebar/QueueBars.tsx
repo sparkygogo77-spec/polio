@@ -14,6 +14,7 @@
  * coordinator's marks-status.json through the Helper (`/lanes/marks`, 🌱 GROW); the chats from lanes.json.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { Tooltip } from "@/core/ui/tooltip";
@@ -52,7 +53,7 @@ export function QueueBars() {
   React.useEffect(() => {
     if (!here) return;
     void readStatus(HELPER_ORIGIN);
-    const t = setInterval(() => void readStatus(HELPER_ORIGIN), READ_EVERY);
+    const t = shownInterval(() => void readStatus(HELPER_ORIGIN), READ_EVERY);
     return () => clearInterval(t);
   }, [here]);
   const status = usePending((s) => s.status);

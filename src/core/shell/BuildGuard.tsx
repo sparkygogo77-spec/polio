@@ -18,6 +18,7 @@
  * minute, because a deploy can land while the tab is open.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { ageOf } from "@/features/builds/BuildMark";
 
 /** The build this code came from. Inlined at build; null on a build that did not set it. */
@@ -69,7 +70,7 @@ export function BuildGuard() {
   const s = React.useSyncExternalStore(subscribe, () => stale, () => null);
   React.useEffect(() => {
     void askServer();
-    const every = window.setInterval(() => void askServer(), 60_000);
+    const every = shownInterval(() => void askServer(), 60_000);
     const back = () => { if (document.visibilityState === "visible") void askServer(); };
     const onError = (e: ErrorEvent) => { if (CHUNK.test(String(e.message ?? "")) || CHUNK.test(String((e.error as { message?: string } | undefined)?.message ?? ""))) markStale({ why: "chunk", mine: MINE, server: null }); };
     const onReject = (e: PromiseRejectionEvent) => { const r = e.reason as { message?: string; name?: string } | undefined; if (CHUNK.test(String(r?.message ?? "")) || CHUNK.test(String(r?.name ?? ""))) markStale({ why: "chunk", mine: MINE, server: null }); };

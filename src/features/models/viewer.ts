@@ -10,6 +10,7 @@
  * +Z here, Blender right (+X) is +X, and Blender top (+Z) is +Y.
  */
 import { hurtRed, type V3 } from "@/features/hub/simRules";
+import { atRest, onRest } from "@/core/lib/atRest";
 import { rng, sortClips } from "@/features/creatures/life";
 import { seeded, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
@@ -121,6 +122,13 @@ export class ModelStage {
   rest(...a: Parameters<typeof life.rest>) { return life.rest.call(this, ...a); }
   get resting() { return this.restLeft >= 0; }
   unwatch: () => void = () => {};
+  /**
+   * ⚡ GROUNDWORK: a view moving on purpose (a camera that drifts by itself, a show to watch) never holds still, however
+   * long nobody touches it: say `moveOnPurpose(true)` when it starts and `(false)` when it ends. The turntable counts too.
+   */
+  onPurpose = false;
+  moveOnPurpose(on: boolean) { this.onPurpose = on; this.restAgain(); }
+  restAgain: () => void = () => {};
   pace: Pace;
   lastDrawn = 0;
   counts = { ticks: 0, drawn: 0, woke: 0, warmed: 0 };
@@ -274,7 +282,14 @@ export class ModelStage {
       this.isDirty = true;
       if (!this.raf) this.raf = requestAnimationFrame(tick);
     };
-    this.unwatch = watchInFrame(host, (on) => {
+    /* ⚡ BUILDERFAST: a view left alone for minutes holds its world until the first move (core/lib/atRest.ts). */
+    let seen = true;
+    this.restAgain = () => show(seen && (!atRest("still") || this.onPurpose || this.turntable));
+    const unrest = onRest("still", () => this.restAgain());
+    const unwatch = watchInFrame(host, (on) => { seen = on; this.restAgain(); });
+    this.unwatch = () => { unwatch(); unrest(); };
+    const show = (on: boolean) => {
+      if (on === this.inFrame) return;
       this.inFrame = on;
       if (!on || this.disposed) return;
       /* Back in frame: at once, from where the clock is (nothing to load, nothing to compile). */
@@ -283,7 +298,7 @@ export class ModelStage {
       last = performance.now();
       this.isDirty = true;
       if (!this.raf) this.raf = requestAnimationFrame(tick);
-    });
+    };
   }
 
   /** ⚙ ENGINE (tests/engine.mjs): what the view did: loop turns, frames drawn, shadow maps drawn, how sharp, in frame. */

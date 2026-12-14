@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Ellipsis, Eye, EyeOff, History, Link2, Link2Off, Monitor, PanelLeft, PauseCircle, PlayCircle, Search, Sparkle, Smartphone, Square, Tablet, TriangleDashed, ZoomIn, ZoomOut } from "lucide-react";
 import { HistoryControls } from "../HistoryControls";
@@ -41,7 +42,7 @@ function useOneBar(on: boolean): { centre: HTMLElement; more: HTMLElement } | nu
     };
     /* Found, then looked at again now and then: a bar drawn afresh (another route and back) gets the tools again. */
     find();
-    const id = setInterval(find, 1000);
+    const id = shownInterval(find, 1000);
     return () => clearInterval(id);
   }, [on]);
   return t;

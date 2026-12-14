@@ -1,6 +1,7 @@
 "use client";
 /** 📈 TOKENRISE2, kept by 📈 USAGELIVE: each chat's memory and CPU on this PC, from the Helper (/lanes/load, or an older Helper's /lanes/chats). */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { HELPER_ORIGIN } from "../agents/context";
 import { readRunningNow } from "../agents/running/RunningOnPc";
 import type { RunningNow } from "../agents/running/running";
@@ -75,7 +76,7 @@ export function useLoadLive(): Load | null {
       } finally { busy = false; }
     };
     void read();
-    const t = window.setInterval(() => void read(), LOAD_MS);
+    const t = shownInterval(() => void read(), LOAD_MS);
     return () => { live = false; window.clearInterval(t); };
   }, []);
   return got;

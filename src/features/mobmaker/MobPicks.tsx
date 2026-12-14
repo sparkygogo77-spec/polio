@@ -7,6 +7,7 @@
  * chat is waiting or the Helper is not running.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { pictureUrl } from "@/features/agents/lanes";
@@ -80,7 +81,7 @@ export function MobPicks() {
   const gone = usePicks((s) => s.gone);
   React.useEffect(() => {
     void readPicks();
-    const t = window.setInterval(() => void readPicks(), 4000);
+    const t = shownInterval(() => void readPicks(), 4000);
     return () => window.clearInterval(t);
   }, []);
   const shown = picks.filter((p) => !gone.includes(p.id)).slice(0, 3);

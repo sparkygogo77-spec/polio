@@ -8,8 +8,9 @@
  * No React and no imports but the board's own pure part, so
  * tests/agents-manager.mjs imports it straight.
  */
-import { byLatest, chatsAbout, isOpen, type ChatState, type Check, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type PictureRound } from "./lanes.ts";
+import { askedChats, byLatest, chatsAbout, isOpen, type ChatState, type Check, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type PictureRound } from "./lanes.ts";
 import { askTime, waitingOf, type Ask } from "./inbox/inbox.ts";
+import { plainWord as plain } from "./plainWord.ts";
 export type { Check, PictureRound, RoundOption } from "./lanes.ts";
 
 /* ------------------------------------------------------------ colour (rules §2) */
@@ -125,7 +126,6 @@ export interface Column {
   carried: { d: Decision; from: LaneChat }[];
 }
 
-const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 /** "Coordinator 7" is 7; a name with no number has none. */
 export function numberOf(name: string): number | null {
   const m = /(\d+)/.exec(name);
@@ -163,7 +163,7 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
   const open = feed.questions.filter(isOpen);
   const isGone = (x: LaneChat) => gone[x.id] ?? x.archived === true;
   /* 📥 DOWNLOAD: a finished chat with files keeps its pane, so its download card shows under its message. */
-  const todo = (x: LaneChat) => (x.files?.length ?? 0) > 0 || cubeOf(feed, x).count > 0 || open.some((d) => chatsAbout(feed, d.about).some((y) => y.id === x.id));
+  const todo = (x: LaneChat) => (x.files?.length ?? 0) > 0 || cubeOf(feed, x).count > 0 || askedChats(feed).has(x.id);
 
   const fill = (col: Column, rows: LaneChat[]) => {
     /* 🗳 ROUNDTIDY2 (J, 10 Dec: "i hover on nighbeasts and a duplicate opens below it of the exact same stuff"): the feed
@@ -281,10 +281,15 @@ export function cubeOf(feed: LanesFeed, chat: LaneChat): { checks: Check[]; roun
   /* 💬 CARDLINE item 3 (J, 29 Nov 2026, via WORKSPACE's plan): no "does it look right" confirmation checks; a chat that
      wants J's eyes asks a question or posts a round. Checks in lanes.json stay on file but no longer reach a cube. */
   /* 🧪 SANDBOXQ 3: only the lanes' own try lists (`try:` ids, from handovers/open/<lane>-try.json) reach a cube: creations the Builder never shows. */
-  const checks: Check[] = (feed.checks ?? []).filter((c) => c.id.startsWith("try:") && !c.checked && isAbout(chat, c.lane));
-  const rounds = (feed.rounds ?? []).filter((r) => !r.chosen && isAbout(chat, r.lane));
+  /* ⚡ BUILDERFAST: what is still open is picked out once per read, not again for each of the 746 chats. */
+  let left = openWork.get(feed);
+  if (!left) openWork.set(feed, left = { checks: (feed.checks ?? []).filter((c) => c.id.startsWith("try:") && !c.checked), rounds: (feed.rounds ?? []).filter((r) => !r.chosen) });
+  const checks: Check[] = left.checks.filter((c) => isAbout(chat, c.lane));
+  const rounds = left.rounds.filter((r) => isAbout(chat, r.lane));
   return { checks, rounds, count: checks.length + rounds.length };
 }
+
+const openWork = new WeakMap<LanesFeed, { checks: Check[]; rounds: PictureRound[] }>();
 
 /**
  * 🧩 SETPICK 4 part G (J, 27 Nov: "the cubes should represent any question a chat has sorted by most recent first …
@@ -523,7 +528,7 @@ export const ARCHIVE_AFTER_MS = 24 * 3600_000;
 const seen = (x: LaneChat) => { const t = Date.parse(x.lastSeen); return Number.isFinite(t) ? t : x.sentAt ?? 0; };
 export function isOldDone(feed: LanesFeed, x: LaneChat, now: number): boolean {
   if (x.state !== "done") return false;
-  if (feed.questions.some((d) => isOpen(d) && chatsAbout(feed, d.about).some((y) => y.id === x.id))) return false;
+  if (askedChats(feed).has(x.id)) return false;
   if (cubeOf(feed, x).count > 0) return false;
   const t = seen(x);
   return !t || now - t > ARCHIVE_AFTER_MS;
