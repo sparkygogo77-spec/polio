@@ -2,6 +2,7 @@
 // last.mjs, with no server. Run: node tests/starter-queue.mjs   (Node 24 runs the import-free .ts directly)
 // The scripts live in Pleo (the folder above work-*); each run uses copies in a temp folder (LANES_FILE), never J's files.
 import assert from "node:assert/strict";
+import { ALL_CHATS, doorOf, phoneWords } from "../src/features/agents/queue/start/phone.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -34,6 +35,18 @@ ok("the status line words", () => { assert.equal(queueWords(2, 2, 5), "2 prepare
 ok("a finished pane's next", () => { const f = sample(); assert.deepEqual(followOns(f, f.coordinators[0].chats[1]).map((x) => x.code), ["WEB4"]); assert.deepEqual(followOns(f, f.coordinators[0].chats[2]), []); });
 
 // Line 2c: Start writes the right thing.
+ok("the id goes on the row before any work, and a refusal stops the chat", () => {
+  const p = startPrompt(sample().coordinators[0].chats[4]);
+  assert.ok(p.indexOf("start-lane.mjs --started WEB4") < p.indexOf("node agents/start.mjs WEB4")); assert.match(p, /if it refuses, another chat already has this job/);
+});
+ok("a phone's message: the words J would write, then how it is done", () => {
+  assert.equal(phoneWords(["WEB4"]).split("\n")[0], "start WEB4");
+  assert.equal(phoneWords(["3", "7"], "make it red").split("\n").slice(0, 2).join("|"), "start 3 7|make it red");
+});
+ok("a phone is only ever sent to a chat on claude.ai", () => {
+  assert.equal(doorOf({ url: "https://claude.ai/code/session_01FvkYfABCD" }), "https://claude.ai/code/session_01FvkYfABCD");
+  for (const bad of [null, {}, { url: null }, { url: "https://evil.example/session_01FvkYfABCD" }, { url: "javascript:alert(1)" }]) assert.equal(doorOf(bad), ALL_CHATS);
+});
 ok("start line: kit, start.mjs, --started, brief", () => {
   const p = startPrompt(sample().coordinators[0].chats[4]);
   for (const w of ["kit-builder-lane", "node agents/start.mjs WEB4", "start-lane.mjs --started WEB4", "handovers/open/web4-brief.md", "finish.mjs WEB4", "Opus 5.5 medium"]) assert.ok(p.includes(w), w);
