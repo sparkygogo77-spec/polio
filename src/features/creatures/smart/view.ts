@@ -5,6 +5,7 @@
  */
 import * as THREE from "three";
 import type { Land, Mob, SmartField } from "./field";
+import { BEAM } from "./field";
 
 const RAYS = 20, MOST = 60, SEG = 40, PUFFS = 14;
 
@@ -84,10 +85,10 @@ export class SmartView {
     const cp = C.geometry.getAttribute("position") as THREE.BufferAttribute, cc = C.geometry.getAttribute("color") as THREE.BufferAttribute, rp = R.geometry.getAttribute("position") as THREE.BufferAttribute, rc = R.geometry.getAttribute("color") as THREE.BufferAttribute;
     let c = 0, q = 0;
     for (const m of mobs) {
-      const b = m.b, far = f.sightOf(m), half = f.fovOf(m), eye = b.y + b.r * 0.9 + 0.6, hunter = m.kind.hunts !== "none", col = hunter ? [1, 0.55, 0.25] : [0.35, 0.75, 1];
+      const b = m.b, beam = m.scan !== null /* 🌋 the searching beam */, far = beam ? f.beamOf(m) : f.sightOf(m), half = beam ? BEAM : f.fovOf(m), turned = b.heading + (m.scan ?? 0), eye = b.y + b.r * 0.9 + 0.6, hunter = m.kind.hunts !== "none", col = beam ? [1, 0.95, 0.5] : hunter ? [1, 0.55, 0.25] : [0.35, 0.75, 1];
       let px = 0, pz = 0;
       for (let i = 0; i <= RAYS; i++) {
-        const a = b.heading - half + (i / RAYS) * half * 2, sx = Math.sin(a), cz = Math.cos(a);
+        const a = turned - half + (i / RAYS) * half * 2, sx = Math.sin(a), cz = Math.cos(a);
         let d = b.r + 1;
         for (; d < far; d += 1) { const x = b.x + sx * d, z = b.z + cz * d, g = L.ground(x, z), v = f.cover(x, z); if ((g !== null && g > eye) || v === "tree" || v === "rock") break; }
         const x = b.x + sx * Math.min(d, far), z = b.z + cz * Math.min(d, far);

@@ -10,6 +10,8 @@
  *   minutesTo    minutes until it is hungry, thirsty, tired             hungryAt  how hungry before it hunts (0..1)
  *   runsFor      seconds it can run before it is out of breath
  *   bold         0 runs early … 1 stands                                hunts     chase, pack, swarm, ambush, horde, none
+ *   notices      🌋 blocks: anything with a smaller radius is beneath its notice (a hand pick in the size chart still wins)
+ *   avoids       🌋 "villages": walks round them, unless it is after something
  *   active       day, night, dusk or any                                nest      has a home it goes back to
  *   does         how much it does of each trick, 0 (never) … 1 (always)
  */
@@ -40,7 +42,7 @@ export type Kind = {
   lives: "land" | "water" | "shore" | "air"; eats: "meat" | "plants" | "both" | "none";
   might: number; fearless: boolean; smell: number[]; ears: number; nightEyes: number; remembers: number;
   minutesTo: { hungry: number; thirsty: number; tired: number }; runsFor: number; hungryAt: number; bold: number;
-  hunts: "chase" | "pack" | "swarm" | "ambush" | "horde" | "none"; active: "day" | "night" | "dusk" | "any"; nest: boolean;
+  hunts: "chase" | "pack" | "swarm" | "ambush" | "horde" | "giants" | "none"; /** 🌋 */ notices?: number; avoids?: "villages"; active: "day" | "night" | "dusk" | "any"; nest: boolean;
   kills: string[]; fears: string[]; does: Record<Trick, number>;
 };
 
@@ -67,6 +69,8 @@ export const OLD = /elder|old_|_old|ancient/i;
 export type Beats = "kills" | "loses" | "avoids" | "even";
 let chart: ((a: string, b: string) => Beats | null) | null = null;
 export function useApex(f: typeof chart) { chart = f; }
+/** 🌋 GODWALK: J's own pick for a pair in the size chart, if he made one. */
+export const handPicked = (a: Kind, b: Kind): Beats | null => chart?.(a.id, b.id) ?? null;
 const eatsMeat = (k: Kind) => k.eats === "meat" || k.eats === "both";
 export function beats(a: Kind, ra: number, b: Kind, rb: number): Beats {
   if (a.id === b.id) return "even";

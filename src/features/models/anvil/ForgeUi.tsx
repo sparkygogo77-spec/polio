@@ -6,7 +6,7 @@
  *
  *   the strip     over the anvil's own bar, always the same height: a key per part (lit = on), and what the part under the
  *                 pointer is, its option, off / on. While the smith works it says what he is making, with Skip
- *   the settings  a right click on the gun or a part: what to change in words, its own numbers, Polish again
+ *   the wheel     a right click on the gun or a part (`GunWheel.tsx`)
  */
 import * as React from "react";
 import type { ModelStage } from "../viewer";
@@ -16,8 +16,10 @@ import { useSandRounds } from "@/features/sandrounds/store";
 import { noteRound } from "../deskstore";
 import { baseName, itemKind } from "./items";
 import { changed, optionOfPart, polishNote, setNote, settingsFor, shortLabel, type PartKind, type PartOption, type Setting } from "./forgeRules";
+import { GunWheel } from "./GunWheel";
+import { touchAt } from "./shape";
 import { bumpAnvil, useAnvil } from "./store";
-import { partValues, partWords, resetPart, setBase, setOff, setValue, useTune } from "./tune";
+import { partValues, partWords, setBase, setOff, useTune } from "./tune";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)", HOT = "#ff9d3c";
 const FONT = "500 12px Inter, system-ui, sans-serif";
@@ -122,55 +124,20 @@ const short = (n: number) => String(Math.round(n * 100) / 100);
 /** The first two of a part's own numbers, as they stand. */
 const numbers = (list: readonly Setting[], v: Record<string, number>) => list.filter((s) => !LOOKS.has(s.id)).slice(0, 2).map((s) => `${s.label.toLowerCase()} ${short(v[s.id] ?? s.value)}${s.unit && s.unit.length > 1 ? ` ${s.unit}` : s.unit}`).join(", ");
 
-/** The settings of one part (or the gun), where the right click was. */
-export function PartMenu({ stage, wrap, right }: { stage: () => ModelStage | null; wrap: React.RefObject<HTMLDivElement | null>; right: number }) {
+/** 🎡 PARTWHEEL: the right click on the lifted gun is his wheel, about the part he clicked. */
+export function PartMenu({ stage, wrap }: { stage: () => ModelStage | null; wrap: React.RefObject<HTMLDivElement | null> }) {
   const menu = useTune((s) => s.menu);
   useAnvil((s) => s.rev);
-  const { now, forge, round, facts } = usePartFacts(stage);
-  const [words, setWordsHere] = React.useState(""), [said, setSaid] = React.useState("");
-  React.useEffect(() => { setWordsHere(""); setSaid(""); }, [menu?.group, menu?.x, menu?.y]);
-  const shut = () => useTune.setState({ menu: null });
-  React.useEffect(() => {
-    if (!menu) return;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); shut(); } };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [menu]);
-  React.useEffect(() => () => shut(), []);
-  if (!menu || !now || !forge) return null;
-  const x = facts.find((y) => y.p.group === menu.group) ?? null, kind = itemKind(now.name, now.url);
+  const { now, forge, round, facts } = usePartFacts(stage), st = stage();
+  const shut = React.useCallback(() => useTune.setState({ menu: null }), []), tune = React.useCallback(() => forge?.tune(), [forge]);
+  React.useEffect(() => shut, [shut, now?.url]);
+  if (!menu?.touch || !now || !forge || !st) return null;
+  const x = facts.find((y) => y.p.group === menu.group) ?? null, kind = itemKind(now.name, now.url), box = wrap.current?.getBoundingClientRect();
   const list = x?.settings ?? settingsFor(kind === "gun" ? "Gun" : kind === "lantern" ? "Lantern" : "Thing", round?.shown?.feel ?? null), group = x?.p.group ?? "gun";
-  const v = partValues(now.url, group), box = wrap.current?.getBoundingClientRect(), W = 272, H = Math.min(440, (box?.height ?? 600) - 8);
   const name = x?.label ?? now.name, target = x?.option ?? round?.shown ?? null;
-  const set = (s: Setting, to: number) => { setValue(now.url, group, s.id, to); forge.tune(); };
-  const polish = async () => {
-    if (!round) return;
-    const why = await noteRound(round.round, polishNote({ name, option: target?.key, words, changes: changed(list, partValues(now.url, group)) }));
-    setSaid(why || "Sent: it is polished again at the end of this turn.");
-  };
-  return (
-    <>
-      <div style={{ position: "absolute", inset: 0, pointerEvents: "auto" }} onPointerDown={(e) => { e.stopPropagation(); shut(); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); shut(); }} />
-      <div role="dialog" aria-label={`Settings of ${name}`} data-forge-menu={group} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
-        style={{ position: "absolute", left: Math.max(4, Math.min(menu.x, (box?.width ?? 900) - right - W - 8)), top: Math.max(4, Math.min(menu.y, (box?.height ?? 600) - H - 4)), width: W, maxHeight: H, overflowY: "auto", pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 10, padding: 10, color: INK, font: FONT, boxShadow: "0 10px 30px rgba(0,0,0,.5)", display: "grid", gap: 7 }}>
-        <div className="flex items-center gap-2"><b className="min-w-0 flex-1 truncate">{name}</b>{target ? <span style={{ color: DIM }}>{target.key}</span> : null}</div>
-        {round ? <>
-          <textarea data-forge-words="" aria-label="What to change" placeholder="What to change" rows={2} value={words} onChange={(e) => setWordsHere(e.target.value)} style={{ width: "100%", resize: "vertical", borderRadius: 7, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,.06)", color: INK, font: FONT, padding: 6 }} />
-          <button type="button" data-forge-polish="" style={{ ...btn, background: "rgba(255,157,60,.4)" }} title="The chat that made it gets it again, at the end of the same turn, with your words and numbers" onClick={() => void polish()}>Polish again</button>
-        </> : null}
-        {said ? <span role="status" data-forge-said="" style={{ color: "#b8f5c8" }}>{said}</span> : null}
-        {list.map((s) => { const val = v[s.id] ?? s.value, moved = Math.abs(val - s.value) > 1e-6; return (
-          <label key={s.id} style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "1px 8px", alignItems: "center" }}>
-            <span style={{ color: moved ? HOT : DIM }}>{s.label}</span><span data-forge-value={s.id} style={{ color: moved ? HOT : INK }}>{short(val)}{s.unit.length > 1 ? ` ${s.unit}` : s.unit}</span>
-            <input type="range" data-forge-set={s.id} min={s.min} max={s.max} step={s.step} value={val} onChange={(e) => set(s, Number(e.target.value))} style={{ gridColumn: "1 / -1", width: "100%", accentColor: moved ? HOT : "#7fe8ff" }} />
-          </label>); })}
-        <div className="flex flex-wrap gap-1.5">
-          {x ? <button type="button" data-forge-menu-flip="" style={btn} onClick={() => { const on = !x.p.on; setOff(now.url, group, !on); forge.wear(group, on); }}>{x.p.on ? "Take off" : "Put on"}</button> : <button type="button" data-forge-again="" style={btn} title="Out of the lava again, part by part" onClick={() => { shut(); forge.again(); bumpAnvil(); }}>Forge it again</button>}
-          <button type="button" data-forge-reset="" style={btn} onClick={() => { resetPart(now.url, group); forge.tune(); bumpAnvil(); }}>Reset</button>
-        </div>
-      </div>
-    </>
-  );
+  return <GunWheel key={`${menu.x},${menu.y},${menu.touch.name},${menu.touch.block}`} stage={st} url={now.url} name={name} touch={menu.touch} at={{ x: menu.x + (box?.left ?? 0), y: menu.y + (box?.top ?? 0) }} tune={tune} shut={shut} numbers={list} group={group}
+    polish={round ? (words) => noteRound(round.round, polishNote({ name, option: target?.key, words, changes: changed(list, { ...partValues(now.url, group), ...partValues(now.url, `m:${menu.touch!.name}`) }) })) : null}
+    flip={x ? { on: x.p.on, run: () => { const on = !x.p.on; setOff(now.url, group, !on); forge.wear(group, on); } } : null} again={() => { forge.again(); bumpAnvil(); }} />;
 }
 
 /** A right click on what is lifted off the anvil: that part's settings. With Shift the sandbox's own menu opens, as before. */
@@ -179,6 +146,8 @@ export function openPartMenu(st: ModelStage, e: { clientX: number; clientY: numb
   if (!a || a.state !== "up" || e.shiftKey) return false;
   const h = a.hit(st.rayAt(e.clientX, e.clientY));
   if (!h?.item) return false;
-  useTune.setState({ menu: { group: a.forge.partAt(h.mesh)?.group ?? "gun", x: e.clientX - left + 4, y: e.clientY - top + 4 } });
+  const touch = a.now && touchAt(a.now.root, st.rayAt(e.clientX, e.clientY));
+  if (!touch) return false;
+  useTune.setState({ menu: { group: a.forge.partAt(h.mesh)?.group ?? "gun", x: e.clientX - left, y: e.clientY - top, touch } });
   return true;
 }
