@@ -109,10 +109,12 @@ const pill = (tone: string): React.CSSProperties => ({ height: 26, padding: "0 1
 const nameOf = (c: LaneChat) => `${c.emoji ? `${c.emoji} ` : ""}${c.code || c.name}`;
 
 /** Light the pane this card belongs to (its name in the C-Panel), while the card is hovered. */
-function lightPane(id: string | null, colour: string) {
+function lightPane(id: string | null, colour: string, from?: string) {
   let s = document.querySelector<HTMLStyleElement>("style[data-usage-card-light]");
-  if (!id) { s?.remove(); return; }
-  if (!s) { s = document.createElement("style"); s.setAttribute("data-usage-card-light", ""); document.head.append(s); }
+  /* A card that leaves puts out its own light only, never the one another card just lit. */
+  if (!id) { if (!from || s?.dataset.usageCardLight === from) s?.remove(); return; }
+  if (!s) { s = document.createElement("style"); document.head.append(s); }
+  s.setAttribute("data-usage-card-light", id);
   s.textContent = `[data-part-look="head:${CSS.escape(id)}"]{outline:2px solid ${colour};outline-offset:2px;border-radius:4px}`;
 }
 
@@ -120,7 +122,7 @@ function Card({ chat, f, tc, big }: { chat: LaneChat; f: CardFacts; tc: TokenCha
   const colour = colourFor(chat.id, chat.colour);
   const W = big ? 480 : 236, H = big ? 70 : 38;
   const sp = React.useMemo(() => cardSpark(tc, W, H), [tc, W, H]);
-  React.useEffect(() => () => lightPane(null, ""), []);
+  React.useEffect(() => () => lightPane(null, "", chat.id), [chat.id]);
   const bring = () => document.querySelector(`[data-part-look="head:${CSS.escape(chat.id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   const chips: [string, string][] = f.has ? [
     ["recent", f.recent ? `+${tok(f.recent)} in 10 min` : f.quiet ? `quiet ${spanWords(f.idleMs)}` : "working"],
@@ -131,7 +133,7 @@ function Card({ chat, f, tc, big }: { chat: LaneChat; f: CardFacts; tc: TokenCha
   ] : [];
   if (f.mb !== null) chips.push(["mem", `${memWords(f.mb)}${f.cpu !== null ? ` · ${cpuWords(f.cpu)}` : ""}`]);
   return (
-    <article data-usage-card={chat.id} data-usage-spiking={f.spiking ? "1" : "0"} onMouseEnter={() => lightPane(chat.id, colour)} onMouseLeave={() => lightPane(null, "")}
+    <article data-usage-card={chat.id} data-usage-spiking={f.spiking ? "1" : "0"} onMouseEnter={() => lightPane(chat.id, colour)} onMouseLeave={() => lightPane(null, "", chat.id)}
       style={{ minWidth: 0, padding: "8px 10px", borderRadius: 10, background: "rgba(255,255,255,.05)", border: `1px solid ${f.spiking ? HOT : `${colour}66`}`, boxShadow: f.spiking ? `0 0 14px ${HOT}66` : undefined }}>
       <div className="flex items-center gap-2" style={{ minWidth: 0 }}>
         <span title={chat.state} style={{ flex: "0 0 auto", width: 9, height: 9, borderRadius: 9, background: STATE_COLOUR[chat.state] ?? DIM }} />

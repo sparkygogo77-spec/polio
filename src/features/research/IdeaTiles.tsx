@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import {
   Anchor, Archive, Baby, Bandage, BellRing, BrainCircuit, Bug, Cable, Calculator, ClipboardCheck, Coins, DatabaseBackup, DoorOpen, Drum, EyeOff, Film, Fish,
   FlaskConical, Footprints, Gamepad2, Gauge, Gavel, GitCompare, Globe, Hand, HandCoins, Languages, Layers, Lightbulb, Link2Off, ListFilter, ListPlus,
@@ -55,7 +56,7 @@ function Tiles({ ideas }: { ideas: Idea[] }) {
 }
 
 function useWake() {
-  useEffect(() => { wake(); const t = setInterval(wake, 30_000); return () => clearInterval(t); }, []);
+  useEffect(() => { wake(); const t = shownInterval(wake, 30_000); return () => clearInterval(t); }, []);
 }
 
 function Groups({ ideas }: { ideas: Idea[] }) {
@@ -89,7 +90,7 @@ export function IdeaGrid({ rows }: { rows: ResearchRow[] }) {
       if (live) setDocs(ids.split(" ").flatMap((id) => kept.get(id) ?? []));
     };
     void read();
-    const t = setInterval(() => void read(), 15_000);
+    const t = shownInterval(() => void read(), 15_000);
     return () => { live = false; clearInterval(t); };
   }, [ids]);
   /* Queued first. The order is taken from what he had queued when the page opened, so a tile never jumps from under his finger. */

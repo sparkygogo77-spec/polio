@@ -5,6 +5,7 @@
  * Slot 1 shows the item in your hand (press 1 again for the next item under test); 2 to 0 are controls.
  */
 import * as React from "react";
+import { frameLoop } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { Hand, Bird, Bone, Camera, CircleDot, Crosshair, Flashlight, Globe, LogOut, PenLine, Sun, Undo2 } from "lucide-react";
 import { HAND, ITEMS, SLOTS, type Control } from "./hotbar";
@@ -25,7 +26,7 @@ export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () 
   const [room, setRoom] = React.useState({ left: 0, size: 40 });
   const self = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
-    let raf = 0, last = "", measured = 0;
+    let last = "", measured = 0;
     const tick = () => {
       if (performance.now() - measured > 400) {
         measured = performance.now();
@@ -50,10 +51,9 @@ export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () 
       const v = read();
       const k = JSON.stringify(v);
       if (k !== last) { last = k; setS(v); }
-      raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    /* ⚡ GROUNDWORK: it stands while the view does (left alone for minutes, a hidden tab). */
+    return frameLoop(tick);
   }, [read, host]);
   if (!s) return null;
   const item = s.item === HAND.id ? HAND : ITEMS.find((i) => i.id === s.item) ?? ITEMS[0]!;

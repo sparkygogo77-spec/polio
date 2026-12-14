@@ -161,9 +161,32 @@ const add = (f) => findings.push({ id: `f${findings.length + 1}`, ...f });
       }
     }
   })(root);
+  /*
+   * ⚡ GROUNDWORK (13 Dec 2026): carrying a tool does not make it the cause. A function that holds the whole repository (its
+   * .git, docs, tests) holds every tool in it as well. So each such function's own route is read first: a path made of the
+   * project's folder and something known only at run time, with no turbopackIgnore, is the cause, and it is the one named.
+   */
+  const LOOSE = /\b(?:resolve|join)\(\s*(?:cwd|process\.cwd\(\))\s*,\s*(?:process\.env|[a-z]\w*\b(?!["'`]))/;
+  const routeOf = (fn) => ["ts", "tsx", "js", "mjs"].flatMap((e) => ["src/app", "app"].map((d) => `${d}${fn.fn.startsWith("/") ? "" : "/"}${fn.fn.replace(/^\/?app\//, "").replace(/\/route$/, "")}/route.${e}`)).find((p) => existsSync(join(root, p)));
+  const whole = functions.filter((fn) => fn.files.some((x) => /^(\.git|docs|tests)\//.test(x.rel)));
+  const loose = whole.flatMap((fn) => { const at = routeOf(fn); return at && LOOSE.test(readFileSync(join(root, at), "utf8")) ? [{ fn, at }] : []; });
+  for (const { fn, at } of loose) {
+    const before = sum(fn.files), stray = fn.files.filter((x) => /^(\.git|docs|tests|capture|public|scripts|helper|kit)\//.test(x.rel));
+    add({
+      kind: "cut",
+      what: `Mark the paths ${at} builds from the project's folder: ask for the folder through a call and put \`/* turbopackIgnore: true */\` before it.`,
+      why: `A path of the project's folder and a value known only at run time reads as "any file here", so the build copied ${[...new Set(stray.map((x) => x.rel.split("/")[0]))].join(", ")} (${mb(sum(stray))}) into ${fn.fn}.`,
+      loses: null,
+      bytes: { before, after: before - sum(stray), ceiling: true },
+      files: [at],
+      functions: [fn.fn],
+      apply: "Edit the route's path lines; build again and run tests/groundwork.mjs.",
+      pin: pinOf(at, readFileSync(join(root, at), "utf8").match(LOOSE)[0]),
+    });
+  }
   if (hits.length) {
     /* Which functions carry one of these files, and what of the project rode in with it. */
-    const carrying = functions.filter((fn) => fn.files.some((x) => hits.includes(x.rel)));
+    const carrying = functions.filter((fn) => fn.files.some((x) => hits.includes(x.rel)) && !loose.some((l) => l.fn === fn));
     const rode = (fn) => fn.files.filter((x) => x.size > 0 && !x.rel.startsWith("node_modules/") && x.rel !== "node_modules" && !x.rel.startsWith(".next/") && !x.rel.startsWith("src/") && !x.rel.startsWith("..") && !hits.includes(x.rel));
     const before = sum(carrying.flatMap((fn) => fn.files));
     const gone = carrying.reduce((s, fn) => s + sum(rode(fn)), 0);
