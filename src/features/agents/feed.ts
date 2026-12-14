@@ -121,9 +121,19 @@ function hereNow(raw?: unknown): ChoosePress[] {
   return herePresses(readHere(store(HERE_KEY), now), parse("polio.verdicts"), rounds);
 }
 const feedOf = (k: Kept, asked = true): Feed => {
-  const here = hereNow(k.raw.feed);
-  return { feed: withBeats(readFeed(here.length ? foldAnswers(k.raw.feed, here) : k.raw.feed)!, k.raw.beats, k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt, asked };
+  return { feed: checkedFeed(k.raw, hereNow(k.raw.feed), k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt, asked };
 };
+/** ⚡ BUILDERFAST: the chats checked once per text, and the very same object again while the beats change no chat's state (so no pane draws again). */
+let checked: { from: unknown; here: string; feed: LanesFeed } | null = null, drawn: { of: LanesFeed; feed: LanesFeed } | null = null;
+export function checkedFeed(raw: { feed: unknown; beats?: LaneBeat[] }, here: ChoosePress[], now: number): LanesFeed {
+  const said = JSON.stringify(here);
+  if (!checked || checked.from !== raw.feed || checked.here !== said) checked = { from: raw.feed, here: said, feed: readFeed(here.length ? foldAnswers(raw.feed, here) : raw.feed)! };
+  const of = checked.feed, next = withBeats(of, raw.beats, now);
+  const was = drawn?.of === of ? drawn.feed : null;
+  if (was && was.coordinators.every((c, i) => c.chats.every((x, j) => x.state === next.coordinators[i]!.chats[j]!.state))) return was;
+  drawn = { of, feed: next };
+  return next;
+}
 /** ❓ QFIX2: J answered or scrapped a question here: keep it, and the feed drops it at once. */
 export function answeredHere(id: string, answer: string) {
   put(HERE_KEY, JSON.stringify(addHere(readHere(store(HERE_KEY), Date.now()), { id, answer, at: Date.now() })));
@@ -132,11 +142,29 @@ export function answeredHere(id: string, answer: string) {
 }
 
 type Raw = { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown; tagWords?: unknown };
+/**
+ * ⚡ BUILDERFAST: the answer is 4.4 MB on J's PC, nearly all of it the chats, and most reads only bring new beats (a chat
+ * used a tool). The chats' own text is parsed again only when it changed: otherwise the last read's object is used, and
+ * `feedOf` knows by it that there is nothing to check again.
+ */
+let feedText = "", feedRaw: unknown = null;
+export function readRaw(text: string): Raw | null {
+  const at = text.lastIndexOf(',"beats":');
+  if (text.startsWith('{"feed":') && at > 0) {
+    const mine = text.slice(8, at);
+    try {
+      const rest = JSON.parse(`{${text.slice(at + 1)}`) as Omit<Raw, "feed">;
+      if (mine !== feedText || !feedRaw) { feedRaw = JSON.parse(mine); feedText = mine; }
+      return { ...rest, feed: feedRaw };
+    } catch { feedText = ""; feedRaw = null; /* not in that order: read whole */ }
+  }
+  return JSON.parse(text) as Raw | null;
+}
 async function json(url: string): Promise<{ raw: Raw; text: string } | null> {
   const r = await get(url);
   if (!r?.ok) return null;
   const text = await r.text().catch(() => "");
-  try { const raw = JSON.parse(text) as Raw | null; return raw ? { raw, text } : null; } catch { return null; }
+  try { const raw = readRaw(text); return raw ? { raw, text } : null; } catch { return null; }
 }
 /**
  * ⚡ CPANELPERF: the part of a read that is not the clock (`now` changes on every read). Both servers answer
@@ -152,7 +180,12 @@ export function sameParts(text: string): string {
 }
 let viaHelper = false, lastParts = "";
 /** One read of the feed: the Builder's own route on this PC, else the helper. A failed read keeps the last good feed. */
-export async function readLanes(): Promise<void> {
+let reading: Promise<void> | null = null;
+/** ⚡ BUILDERFAST: several panels ask at once; they share the one read that is under way. */
+export function readLanes(): Promise<void> {
+  return (reading ??= readNow().finally(() => { reading = null; }));
+}
+async function readNow(): Promise<void> {
   let read = viaHelper ? null : await json("/api/lanes");
   if (!read?.raw.feed) { const h = await json(`${HELPER_ORIGIN}/lanes`); if (h) { read = h; viaHelper = true; } }
   const got = read?.raw ?? null;
@@ -168,7 +201,8 @@ export async function readLanes(): Promise<void> {
   } else if (got && readFeed(got.feed)) {
     lastParts = parts;
     const k: Kept = { raw: got, base, readAt: Date.now() };
-    keep(k);
+    /* Beats alone are not worth writing 4 MB to the browser's store for. */
+    keep(k, kept?.raw.feed !== got.feed);
     setInbox(got.inbox);
     useLive.setState({ lanes: feedOf(k) });
   } else useLive.setState((s) => (s.lanes.feed ? { lanes: { ...s.lanes, asked: true } } : { lanes: { ...s.lanes, feed: null, reached: !!got, asked: true } }));

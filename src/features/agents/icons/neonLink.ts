@@ -12,6 +12,7 @@
  * Rules: iconRules.ts (readNeon, landRound, neonPrompt). The shelf lives in the library's store (chosen.tsx).
  */
 import { HELPER_ORIGIN } from "../context";
+import { shownInterval } from "@/core/lib/atRest";
 import { NEON_KEY, SLOTS, landRound, neonPrompt, readNeon, type NeonAsk, type NeonShelf, type Option, type SlotId } from "./iconRules";
 import { backgroundOf, cutSheet, liftBackground } from "./neonSheet";
 
@@ -19,7 +20,7 @@ export const ICON_PX = 128;
 type Run = { id: string; state: "waiting" | "working" | "done" | "failed"; step?: string; pictures: string[]; error?: string; text?: string };
 type Hooks = { get: () => NeonShelf; set: (s: NeonShelf) => void; inUse: () => string[] };
 let hooks: Hooks | null = null;
-let timer: ReturnType<typeof setInterval> | null = null;
+let timer: number | null = null;
 const landing = new Set<string>();
 
 export function readKept(): NeonShelf { try { return readNeon(window.localStorage.getItem(NEON_KEY)); } catch { return { icons: [], asks: [] }; } }
@@ -144,7 +145,7 @@ async function tick() {
   if (shelf !== hooks.get()) keep(shelf);
 }
 
-function watch() { if (!timer && typeof window !== "undefined") { timer = setInterval(() => void tick(), 2500); void tick(); } }
+function watch() { if (!timer && typeof window !== "undefined") { timer = shownInterval(() => void tick(), 2500); void tick(); } }
 
 /** Starts the line once per page: the shelf from this PC, and watching any ask still open. */
 export function startNeon(h: Hooks) {
