@@ -2,7 +2,7 @@
 /**
  * 📡 FEEDIN (J, 1 Dec 2026: "could not load, i expected this inside my builder"): the Feed, a section of the hub's mod
  * page on Home. A project filter, the creatures (each opens in the model view with its moves), and what waits on J:
- * open rounds and questions first, pictures, Pick (one or more), a note and Save answer. On the PC it reads and writes
+ * open rounds and questions first, pictures, a 1 to 10 each (a 10 is the pick), a note and one Send. On the PC it reads and writes
  * through Polio Helper; on the laptop through the snapshot the PC's Helper sends (source.ts). The line at the top always
  * says which, and when the snapshot was taken.
  */
@@ -10,6 +10,7 @@ import * as React from "react";
 import { useTextZoom } from "@/features/agents/inbox/BoardLookBar";
 import { PlainOption, sameSizeGrid } from "@/features/verdict/OptionCard";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
+import { SendRound } from "@/features/verdict/SendRound";
 import { Box, Check, Play, RefreshCw } from "lucide-react";
 import { Inspiration, readRefs, useRefs } from "./Inspiration";
 import { creatureWord, FEED_PROJECTS, refCreature, statusLine, type FeedItem, type FeedOption, type FeedState } from "./feedData";
@@ -71,23 +72,25 @@ function Recreates({ o, snap, base }: { o: FeedOption; snap: boolean; base: stri
   );
 }
 
-function OptionBox({ o, on, item, snap, base, tint, onPick, onVerdictPick, say }: { o: FeedOption; on: boolean; item: FeedItem; snap: boolean; base: string; tint: string; onPick: () => void; /** 🧺 LEFTOVERS: a verdict Pick answers at once. */ onVerdictPick: (answer: string) => void; say: (s: string) => void }) {
+/** A round (or a question of pictures or models) is rated; a plain word question has answer keys. */
+const feedRated = (item: FeedItem) => item.kind === "round" || item.options.some((o) => !!(o.picture || o.glb));
+
+function OptionBox({ o, on, item, snap, base, tint, onPick, say }: { o: FeedOption; on: boolean; item: FeedItem; snap: boolean; base: string; tint: string; onPick: () => void; say: (s: string) => void }) {
   const pic = o.picture ? (snap ? o.picture : pcPicture(base, o.picture)) : "";
   return (
-    <div data-feed-option={o.key} data-on={on ? "" : undefined} style={{ display: "flex", flexDirection: "column", minWidth: 0, borderRadius: 10, overflow: "hidden", border: `1px solid ${on ? GOOD : EDGE}`, boxShadow: on ? `0 0 0 1px ${GOOD}` : undefined, background: "rgba(10,8,26,0.55)" }}>
-      {pic ? <Pic src={pic} snap={snap} alt={o.label} /> : <PlainOption optionKey={o.key} label={o.label} desc={o.why} />}
+    <div data-feed-option={o.key} data-on={on ? "" : undefined} style={{ display: "flex", flexDirection: "column", minWidth: 0, borderRadius: 10, border: `1px solid ${on ? GOOD : EDGE}`, boxShadow: on ? `0 0 0 1px ${GOOD}` : undefined, background: "rgba(10,8,26,0.55)" }}>
+      <div style={{ overflow: "hidden", borderRadius: "9px 9px 0 0" }}>{pic ? <Pic src={pic} snap={snap} alt={o.label} /> : <PlainOption optionKey={o.key} label={o.label} desc={o.why} />}</div>
       <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px", flex: 1 }}>
         <span style={{ color: INK, font: `700 13px ${SANS}` }}>{o.label}</span>
         {o.why && o.why !== o.inspired ? <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{o.why}</span> : null}
         {o.ref ? <Recreates o={o} snap={snap} base={base} /> : item.options.some((x) => x.ref) ? <span data-feed-free="" style={{ color: DIM, font: `600 11px ${SANS}` }}>own idea{o.inspired ? `: ${o.inspired.replace(/^(own idea|free variation)\s*[:,-]?\s*/i, "")}` : ""}</span> : o.inspired ? <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{o.inspired}</span> : null}
-        <span style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto" }}>
+        {/* 🎚 RATESEND (J, 13 Dec: "hovering over the open in 3d button makes the pane glitch and flicker"): Open in 3D has its own line, above the rating; nothing that comes on hover can push it. */}
+        <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, marginTop: "auto" }}>
           {o.glb ? <button type="button" data-feed-3d={o.key} onClick={() => void open3d(o.label, o.glb!, snap, tint).then((w) => w && say(w))} style={btn}><Box size={12} />Open in 3D</button> : null}
-          {/* 🧺 LEFTOVERS (👍 VERDICT's next piece): on the PC (a Helper to send to) each option has Pick · Bad attempt ·
-              Try again; a Pick saves the answer. The phone copy, with no Helper, keeps its Pick and Save answer. */}
-          {item.open && !snap && !item.multi ? <VerdictButtons question={item.id} option={o.key} answer={false} size="tiny" subject={`${item.title} ${o.label}`} pickAttrs={{ "data-feed-pick": o.key }}
-            onSent={(l) => { if (l === "pick") onVerdictPick(o.key); }} /> : null}
-          {item.open && !snap && item.multi ? <VerdictButtons question={item.id} option={o.key} answer={false} size="tiny" subject={`${item.title} ${o.label}`} onSent={(l) => { if (l === "pick" && !on) onPick(); }} /> : null}
-          {item.open && (snap || (item.multi && on)) ? <button type="button" data-feed-pick={o.key} aria-pressed={on} onClick={onPick} style={{ ...btn, borderColor: on ? GOOD : EDGE, background: on ? `${GOOD}22` : "transparent" }}>{on ? <><Check size={12} />Picked</> : "Pick"}</button> : null}
+          {/* On the PC each option has its 1 to 10 (a plain word question its answer key); the card's one Send sends them. The phone
+              copy, with no Helper, only marks the winner for its Save answer. */}
+          {item.open && !snap ? <VerdictButtons question={item.id} option={o.key} words={!feedRated(item)} size="tiny" subject={`${item.title} ${o.label}`} /> : null}
+          {item.open && snap ? <button type="button" data-feed-answer={o.key} aria-pressed={on} onClick={onPick} style={{ ...btn, borderColor: on ? GOOD : EDGE, background: on ? `${GOOD}22` : "transparent" }}>{on ? <><Check size={12} />10 · winner</> : feedRated(item) ? "Give it a 10" : `Answer ${o.key.toUpperCase()}`}</button> : null}
         </span>
       </div>
     </div>
@@ -124,18 +127,18 @@ function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["fro
         <span style={{ color: INK, font: `800 15px ${SANS}`, minWidth: 0 }}>{item.title}</span>
         <span data-feed-tag={tag} style={{ padding: "2px 8px", borderRadius: 5, font: `800 10.5px ${SANS}`, letterSpacing: ".06em", textTransform: "uppercase", background: waiting ? tint : !item.open || sent ? `${GOOD}33` : EDGE, color: waiting ? "#0b0820" : INK }}>{tag}</span>
       </div>
-      <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{item.kind === "round" ? "Round" : "Question"} {item.id}{item.open && item.multi && item.options.length > 1 ? " · pick one or more" : ""}{!item.open && item.answer ? ` · you said: ${item.answer}` : ""}</span>
+      <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{item.kind === "round" ? "Round" : "Question"} {item.id}{item.open && item.multi && item.options.length > 1 ? " · rate each; every 10 is a pick" : ""}{!item.open && item.answer ? ` · you said: ${item.answer}` : ""}</span>
       {item.what ? <span style={{ color: DIM, font: `500 13px ${SANS}` }}>{item.what}</span> : null}
       {item.options.length ? (
         <div data-feed-options="" style={sameSizeGrid(210)}>
-          {item.options.map((o) => <OptionBox key={o.key} o={o} on={picks.includes(o.key)} item={item} snap={snap} base={base} tint={tint} onPick={() => pick(o.key)} onVerdictPick={(a) => { setPicks([o.key]); setBusy(true); void saveAnswer(item, [a], note, from).then((why) => { setBusy(false); setLine(why || "Saved. It shows answered everywhere in the Builder."); }); }} say={setLine} />)}
+          {item.options.map((o) => <OptionBox key={o.key} o={o} on={picks.includes(o.key)} item={item} snap={snap} base={base} tint={tint} onPick={() => pick(o.key)} say={setLine} />)}
         </div>
       ) : null}
       {item.open ? (
         <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }} {...pp.field}>
           <textarea data-feed-note="" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything to add (optional)"
             style={{ flex: 1, minWidth: 200, minHeight: 40, padding: 8, borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.3)", color: INK, font: `500 13px ${SANS}`, resize: "vertical" }} />
-          <button type="button" data-feed-save="" disabled={busy} onClick={() => void save()} style={{ ...btn, height: 32, borderColor: tint, background: `${tint}33` }}>Save answer</button>
+          {snap || pp.count ? <button type="button" data-feed-save="" disabled={busy} onClick={() => void save()} style={{ ...btn, height: 32, borderColor: tint, background: `${tint}33` }}>Save answer</button> : <SendRound id={item.id} title={item.title} several={item.multi} note={note} onPicks={(p, n) => saveAnswer(item, Object.values(p).flat(), n, from).then((w) => (w && !/^Not/.test(w) ? `Not sent: ${w}` : w))} onSent={() => setNote("")} />}
         </div>
       ) : null}
       {item.open ? pp.row : null}

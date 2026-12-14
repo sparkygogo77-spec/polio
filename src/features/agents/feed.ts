@@ -25,6 +25,8 @@ import { setInbox } from "./inbox/store";
 import { foldAnswers } from "../../../helper/server/answered.ts";
 import { HERE_KEY, addHere, herePresses, readHere, type ChoosePress } from "../hub/askState";
 import { setTagWords } from "@/features/verdict/verdictStore";
+import { tookBack } from "@/features/verdict/drafts";
+import { reopen } from "@/features/verdict/draftRules";
 
 /** 🫀 HELPERSTEADY: the PC at 100% answers late, not never; a Helper that is off refuses at once and is not waited for. */
 const WAIT_MS = 15_000, HEALTH_WAIT_MS = 8_000;
@@ -122,8 +124,11 @@ function hereNow(raw?: unknown): ChoosePress[] {
 }
 const feedOf = (k: Kept, asked = true): Feed => {
   const here = hereNow(k.raw.feed);
-  return { feed: withBeats(readFeed(here.length ? foldAnswers(k.raw.feed, here) : k.raw.feed)!, k.raw.beats, k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt, asked };
+  const raw = reopen(k.raw.feed, typeof window === "undefined" ? [] : tookBack()); // 🎚 RATESEND: a round he took back is open again
+  return { feed: withBeats(readFeed(here.length ? foldAnswers(raw, here) : raw)!, k.raw.beats, k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt, asked };
 };
+/** 🎚 RATESEND: J took his answer back: it is not answered here any more. */
+export function unanswerHere(id: string) { put(HERE_KEY, JSON.stringify(readHere(store(HERE_KEY), Date.now()).filter((r) => r.id !== id))); }
 /** ❓ QFIX2: J answered or scrapped a question here: keep it, and the feed drops it at once. */
 export function answeredHere(id: string, answer: string) {
   put(HERE_KEY, JSON.stringify(addHere(readHere(store(HERE_KEY), Date.now()), { id, answer, at: Date.now() })));

@@ -152,7 +152,7 @@ function TakeVerdict({ name }: { name: string }) {
   return (
     <div data-pane-verdict={question} className="flex flex-col gap-1">
       {chosenInRound ? <span data-pane-verdict-chosen="" style={{ color: LEVEL_COLOUR.pick, fontWeight: 800, fontSize: 11.5 }}>✓ Picked in the round</span> : null}
-      <VerdictButtons question={question} option={hit ? hit.option.key : "take"} answer={false} size="tiny" subject={name} />
+      <VerdictButtons question={question} option={hit ? hit.option.key : "take"} size="tiny" subject={name} send={{ id: question, title: name }} />
     </div>
   );
 }
