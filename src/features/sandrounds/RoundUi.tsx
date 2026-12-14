@@ -22,6 +22,7 @@ import { modelTake } from "@/features/agents/shownOption";
 import type { Slide } from "@/features/agents/manager";
 import { submitRound } from "@/features/models/deskstore";
 import { SendRound } from "@/features/verdict/SendRound";
+import { keysTaken, rateByKey, rateKeyOf } from "@/features/rounds/rateKeys";
 import { chooseIn, sameUrl, useSlides } from "@/features/hub/sandui/Questions";
 import { useAnvil } from "@/features/models/anvil/store";
 import { QUALITIES, hasQuality, mixed, pageOf, partName, roundNote, sayQuality, shortNew, wrap as turn, type Feel, type Mix, type Quality } from "./rules";
@@ -193,9 +194,11 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   };
 
   /* ---- keys: ← → the option, ↑ ↓ the question ---- */
-  const live = React.useRef({ step: (_: number) => {}, ask: (_: number) => {} });
+  const live = React.useRef({ step: (_: number) => {}, ask: (_: number) => {}, rate: (_: number) => {} });
   live.current = {
     step: (by) => { if (items.length) show(items[turn(Math.max(0, oi) + by, items.length)]!.key, view); },
+    /* 🎚 RATESEND (J, 14 Dec): 1 to 9 and 0 score the option in view */
+    rate: (n) => { const it = items[oi]; if (now && it) rateByKey(rateKey(now.s, optionsOf(now.s).find((x) => x.key === it.key) ?? {}), it.key, n); },
     ask: (by) => { const r = rounds[turn(ri < 0 ? 0 : ri + by, rounds.length)]; if (r) goTo(r.s.id, r.items[0]!.key, open ? view : "grid", by); },
   };
   React.useEffect(() => {
@@ -203,7 +206,9 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     const k = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
-      if (e.altKey || e.ctrlKey || e.metaKey || stage()?.flyer?.on) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || stage()?.flyer?.on || keysTaken()) return;
+      const score = rateKeyOf(e);
+      if (score && "score" in score) { e.preventDefault(); e.stopImmediatePropagation(); live.current.rate(score.score); return; }
       const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2 }[e.key];
       if (!by) return;
       e.preventDefault(); e.stopImmediatePropagation();
