@@ -2,6 +2,7 @@
 /** 🧠 SMARTMOBS: in the Mind panel: why this one does what it does (wants, senses), and the switches of the whole sandbox's brains. */
 import * as React from "react";
 import type { ModelStage } from "@/features/models/viewer";
+import { endWalk, startWalk, walking } from "../godwalk/walk";
 
 const INK = "#f3f0fa", DIM = "rgba(243,240,250,.62)", EDGE = "rgba(255,255,255,.12)";
 
@@ -29,6 +30,8 @@ export function SmartPane({ stage, who }: { stage: () => ModelStage | null; who:
         {flip("show", "Show senses", "Sight on the ground, rings for the sound they make, puffs for their scent on the wind")}
         {flip("rain", "Rain", "Rain: they see and smell less, and some look for shelter")}
       </div>
+      <button type="button" data-godwalk="" aria-pressed={walking(st)} className="tactile" title="Godzilla crosses every biome, hunts a T-rex and goes through a village. K with the pointer over the sandbox does the same; again stops it." onClick={() => { if (walking(st)) endWalk(st); else startWalk(st); again(); }}
+        style={{ height: 24, borderRadius: 6, fontSize: 12, fontWeight: 700, color: walking(st) ? "#16121f" : INK, background: walking(st) ? "#ff9a4a" : "rgba(255,255,255,.07)", border: `1px solid ${EDGE}` }}>Godzilla&apos;s walk (K)</button>
     </div>
   );
 }

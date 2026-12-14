@@ -119,13 +119,13 @@ const TOP: Partial<Record<Biome, [string, string]>> = { desert: ["sand", "sandst
  * One window of the seeded world: `size` blocks across round (x, z). `depth` blocks of ground under the lowest ground
  * (J: "6-7 blocks of depth"); `floor` (a Minecraft y) digs deeper, for a cave place.
  */
-export function generatePlace(seedIn: string | number, x: number, z: number, size = 96, opt: { depth?: number; floor?: number; id?: string; name?: string; note?: string } = {}): GenPlace {
+export function generatePlace(seedIn: string | number, x: number, z: number, size = 96, opt: { depth?: number; floor?: number; id?: string; name?: string; note?: string; /** 🌋 GODWALK: the land laid out by hand: each column's biome and height (Minecraft y). */ at?: (i: number, k: number) => { b: Biome; h: number }; /** 🌋 What is built on it, before its mobs. */ dress?: (G: Grid, ground: (i: number, k: number) => number) => void } = {}): GenPlace {
   const seed = seedOf(seedIn), depth = opt.depth ?? 8;
   const W = size, D = size, x0 = Math.round(x - W / 2), z0 = Math.round(z - D / 2);
   const bio: Biome[] = new Array(W * D), gh = new Int16Array(W * D);
   let lo = Infinity, hi = -Infinity;
   for (let k = 0; k < D; k++) for (let i = 0; i < W; i++) {
-    const cl = climate(seed, x0 + i, z0 + k), b = biomeOf(cl), g = heightAt(seed, x0 + i, z0 + k, cl);
+    const own = opt.at?.(i, k), cl = own ? null : climate(seed, x0 + i, z0 + k), b = own?.b ?? biomeOf(cl!), g = own ? Math.round(own.h) : heightAt(seed, x0 + i, z0 + k, cl!);
     bio[k * W + i] = b; gh[k * W + i] = g;
     lo = Math.min(lo, g); hi = Math.max(hi, g);
   }
@@ -216,7 +216,8 @@ export function generatePlace(seedIn: string | number, x: number, z: number, siz
   }
   /* structures: desert villages and shipwrecks, one chance per 192-block region, the same in every window */
   const R = 192;
-  for (let rz = Math.floor((z0 - 40) / R); rz <= Math.floor((z0 + D + 40) / R); rz++) for (let rx = Math.floor((x0 - 40) / R); rx <= Math.floor((x0 + W + 40) / R); rx++) {
+  opt.dress?.(G, (i, k) => (i >= 0 && k >= 0 && i < W && k < D ? gh[k * W + i]! : SEA + 1));
+  if (!opt.at) for (let rz = Math.floor((z0 - 40) / R); rz <= Math.floor((z0 + D + 40) / R); rz++) for (let rx = Math.floor((x0 - 40) / R); rx <= Math.floor((x0 + W + 40) / R); rx++) {
     const sx = rx * R + 40 + Math.floor(hash(seed, rx, rz, 20) * (R - 80)), sz = rz * R + 40 + Math.floor(hash(seed, rx, rz, 21) * (R - 80));
     const b = biomeAt(seed, sx, sz);
     if (b === "desert") { if (village(G, seed, sx - x0, sz - z0, (i, k) => (i >= 0 && k >= 0 && i < W && k < D ? gh[k * W + i]! : heightAt(seed, x0 + i, z0 + k)), rx, rz)) features.push(`village@${sx},${sz}`); }
@@ -245,7 +246,7 @@ export function generatePlace(seedIn: string | number, x: number, z: number, siz
   };
 }
 
-function village(G: Grid, seed: number, ci: number, ck: number, ground: (i: number, k: number) => number, rx: number, rz: number): boolean {
+export function village(G: Grid, seed: number, ci: number, ck: number, ground: (i: number, k: number) => number, rx: number, rz: number): boolean {
   const base = Math.max(SEA + 1, ground(ci, ck));
   const inWin = (i: number, k: number, pad: number) => i > -pad && k > -pad && i < G.w + pad && k < G.d + pad;
   if (!inWin(ci, ck, 40)) return false;
