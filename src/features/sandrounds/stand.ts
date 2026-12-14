@@ -61,7 +61,7 @@ export class RoundStand {
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide,
     uniforms: { t: { value: 0 }, c: { value: new THREE.Color(NEW) } },
     vertexShader: "varying vec3 n;varying vec3 v;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=normalize(-p.xyz);gl_Position=projectionMatrix*p;}",
-    fragmentShader: "uniform float t;uniform vec3 c;varying vec3 n;varying vec3 v;void main(){float rim=1.-abs(dot(normalize(n),normalize(v)));float a=(.2+.5*rim*rim)*(.72+.28*sin(t*3.2));gl_FragColor=vec4(c,a);}",
+    fragmentShader: "uniform float t;uniform vec3 c;varying vec3 n;varying vec3 v;void main(){float rim=1.-abs(dot(normalize(n),normalize(v)));float a=.035+.5*rim*rim*rim*(.8+.2*sin(t*2.));gl_FragColor=vec4(c,a);}",
   });
   /** What is new is lit on the model. */
   lit = true;
@@ -173,6 +173,7 @@ export class RoundStand {
     for (const c of this.cells) {
       if (!c.root) continue;
       const parts = Object.keys(c.shape);
+      if (isDuel(c.item.url)) { c.fresh = []; continue; }
       c.fresh = newParts(c.item.words, parts, changedParts(c.shape, this.cells.filter((x) => x !== c && x.root).map((x) => x.shape)));
     }
     const s = this.shown; if (s) this.light(s);
@@ -352,7 +353,7 @@ export class RoundStand {
     const me = ++this.ver, st = this.st, a = st.anvil;
     if (a?.state === "up") a.leave(false);
     this.id = id; this.key = key; this.view = view;
-    if (this.where === "pond") { await this.toPond(items.length, dir); if (this.ver !== me || st.disposed) return; }
+    if (this.where === "pond") { await this.toPond(items.length, dir, me); if (this.ver !== me || st.disposed) return; }
     const at = this.where === "pond" ? ledges(items.length) : [];
     this.cells = items.map((item, i) => {
       const box = new THREE.Group(), inner = new THREE.Group(), l = at[i], spot = new THREE.Vector3(l?.x ?? 0, this.level, l?.z ?? 0);
@@ -367,7 +368,9 @@ export class RoundStand {
         let f = files.get(c.item.url); const again = !!f;
         if (!f) { f = loader.loadAsync(c.item.url).then((g) => ({ scene: g.scene as THREE.Object3D, animations: g.animations })); files.set(c.item.url, f); }
         const g = await f; if (this.ver !== me || st.disposed) return;
-        this.fill(c, again ? copyOf(g.scene) : g.scene, g.animations);
+        /* several options of one file: each a copy of the file as it came */
+        const own = again || items.filter((x) => x.url === c.item.url).length > 1 ? copyOf(g.scene) : g.scene;
+        this.fill(c, own, g.animations);
         if (isDuel(c.item.url)) this.setDuel(c);
         c.box.visible = true;
       } catch (e) { c.bad = (e as Error).message; }
@@ -468,11 +471,12 @@ export class RoundStand {
   private away() { this.light(null); for (const c of this.cells) this.drop(c); this.cells = []; }
 
   /* ---- the pond: the land slides off, its own slides in */
-  private async toPond(n: number, dir: number) {
+  private async toPond(n: number, dir: number, me: number) {
     const st = this.st;
     if (!this.before) this.before = { file: st.gen instanceof PlaceWorld ? ((st.gen.place as unknown as { f: PlaceFile }).f) : null, cells: st.gen instanceof PlaceWorld ? (st.gen.place as unknown as { cells?: Uint16Array }).cells : undefined, hid: [] };
-    for (let i = 0; i < 24 && st.gen && this.id; i++) { st.gen.group.position.x -= dir * (1 + i * 0.5); st.dirty = true; st.wakeFights(); await new Promise((r) => setTimeout(r, 16)); }
-    const f = pondPlace(n); if (st.disposed || !this.id) return;
+    for (let i = 0; i < 24 && st.gen && this.ver === me; i++) { st.gen.group.position.x -= dir * (1 + i * 0.5); st.dirty = true; st.wakeFights(); await new Promise((r) => setTimeout(r, 16)); }
+    if (st.disposed || this.ver !== me || !this.before) return;
+    const f = pondPlace(n);
     st.loadPlace(f); this.level = f.level; this.met = new Set(st.guests.map((g) => g.id)); this.visits = [];
     /* this place is the crocodiles' own: what stood by him waits until he is back */
     const hide = [st.anvil?.now?.root === st.root ? null : st.root, st.anvil?.group ?? null, ...st.guests.map((g) => g.root)].filter((o): o is THREE.Object3D => !!o && o.visible);

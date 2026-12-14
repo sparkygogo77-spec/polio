@@ -16,7 +16,8 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const { check, done } = checker();
 const all = JSON.parse(fs.readFileSync(LANES, "utf8"));
 const want = ["doomperfect-1", "gun1911b-1", "mobduels-croc_wolf-1", "arsenal-glove-1"];
-const feed = { updated: new Date().toISOString(), lanes: [], decisions: [], coordinators: [], merges: [], checks: [], iterations: want.map((id) => { const r = { ...all.iterations.find((x) => x.id === id), chosen: "" }; delete r.answer; return r; }) };
+const PIC = all.iterations.filter((r) => (r.options?.length ?? 0) > 1 && r.options.every((o) => !o.glb && !o.model && /\.(png|webp|jpe?g)$/i.test(o.picture ?? ""))).at(-1).id;
+const feed = { updated: new Date().toISOString(), lanes: [], decisions: [], coordinators: [], merges: [], checks: [], iterations: [...want, PIC].map((id) => { const r = { ...all.iterations.find((x) => x.id === id), chosen: "" }; delete r.answer; return r; }) };
 
 const browser = await chromium.launch();
 /* START_DEV=1: the dev server, started once this test's turn has come (one waiting in the line is stopped by the PC guard), stopped with it */
@@ -57,7 +58,6 @@ const takes = (id) => feed.iterations.find((r) => r.id === id).options.map((o) =
 const el = (q) => page.evaluate((q) => { const e = document.querySelector(q); if (!e) return false; e.click(); return true; }, q);
 const id = await F("round", takes("gun1911b-1"));
 const R = () => F("roundState", id);
-if (process.env.HEAP) setInterval(async () => { try { const h = await page.evaluate(() => [Math.round(performance.memory.usedJSHeapSize / 1e6), document.querySelectorAll("*").length]); const s = await R(); console.log("  heap", h.join(" "), s?.id, s?.loaded, s?.arriving, s?.drifting, s?.cast?.length); } catch {} }, 2000);
 page.on("console", (m) => { if (process.env.HEAP && m.type() === "error") console.log("  !", m.text().slice(0, 300)); });
 const ONLY = process.env.ONLY ?? "";
 const go = async (name) => { for (let i = 0; i < 6; i++) { const s = await R(); if (s?.id === name) return; await el('[data-sandrounds-ask="1"]'); await page.waitForTimeout(700); } };
@@ -94,12 +94,19 @@ check("5. All ten share one pond, each on its own ledge", s?.where === "pond" &&
 await el("[data-sandrounds-grid]"); await page.waitForTimeout(600); if ((await R()).view !== "grid") await el("[data-sandrounds-grid]"); await page.waitForTimeout(3000); await shot("5-pond");
 await page.evaluate(() => document.querySelector("[data-sandrounds]").dispatchEvent(new CustomEvent("sandrounds:pick", { detail: "C" }))); await page.waitForTimeout(3000); await shot("5-ledge");
 await el("[data-sandrounds-letgo]"); await page.waitForTimeout(12000); await shot("6-let-go");
-console.log("  guests:", JSON.stringify(await F("guests", id).catch(() => null))?.slice(0, 400));
+{ const g = (await F("sandboxState", id))?.guests; check("6. Let go, a living crocodile is there", !!g?.length, JSON.stringify(g)?.slice(0, 200)); }
 await el("[data-sandrounds-close]"); await page.waitForTimeout(3000); s = await R();
-check("7. Put away: back in his own place", s?.where === "anvil" && !s.id, JSON.stringify({ w: s?.where, id: s?.id }));
+check("7. Put away: back in his own place", s?.where === "anvil" && !s.id && !/pond/.test(JSON.stringify(await F("placeState", id).catch(() => null)) ?? ""), JSON.stringify({ w: s?.where, id: s?.id }));
 await el("[data-sandrounds-greet]"); s = await until(R, (x) => x.arriving && x.loaded === x.cells && x.drifting, 300_000); await page.waitForTimeout(6000);
 check("8. The open rounds stand alive, the view drifts", !!s?.arriving && s.drifting && s.cast.length > 0, JSON.stringify({ c: s?.cells, cast: s?.cast?.length })); await shot("8-arrive");
 await page.keyboard.press("Shift"); await page.waitForTimeout(500); check("8b. Any key takes the view", (await R()).drifting === false);
+await el("[data-sandrounds-board]"); await page.waitForTimeout(700);
+check("8c. Every question is an icon", (await page.$$("[data-sandrounds-icon]")).length === feed.iterations.length, JSON.stringify(await page.$$eval("[data-sandrounds-icon]", (l) => l.map((e) => e.dataset.sandroundsIcon)))); await shot("9-icons");
+let o2 = await clean(); check("8d. The icons overlap nothing", !o2, o2);
+await el('[data-id="' + PIC + '"]'); await page.waitForTimeout(2500);
+const pb = await page.evaluate(() => { const b = document.querySelector("[data-sandrounds-picture]")?.getBoundingClientRect(); return b ? [b.left, b.right, innerWidth] : null; });
+check("8e. A round without a model floats at the side, the sandbox in view", !!pb && pb[1] < pb[2] * 0.52, JSON.stringify(pb)); await shot("10-picture");
+o2 = await clean(); check("8f. It overlaps nothing", !o2, o2); await el("[data-sandrounds-pic-close]");
 const o = await clean(); check("9. Nothing overlaps", !o, o);
 check("No errors on the page", !errors.length, errors.slice(0, 3).join(" | "));
 await browser.close(); done();

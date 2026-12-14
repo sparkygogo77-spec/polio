@@ -13,7 +13,7 @@
  */
 import * as React from "react";
 import * as THREE from "three";
-import { DoorOpen, Pause, Play as PlayIcon, ChevronLeft, ChevronRight, Columns3, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, X } from "lucide-react";
+import { LayoutGrid, DoorOpen, Pause, Play as PlayIcon, ChevronLeft, ChevronRight, Columns3, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -33,6 +33,7 @@ import { RAIL_W, SHEET_W, RateRail } from "@/features/rounds/RateRail";
 import { TypeTabs } from "@/features/rounds/TypeTabs";
 import { spawnAsk } from "@/features/models/spawn";
 import { freeCroc } from "./scene";
+import { IconGrid, PictureRound } from "./Board";
 import { closeRound, keepMarksOf, met, markKey, openCards, pressMix, setThree, shutCard, useSandRounds } from "./store";
 import { setCharge } from "@/features/play/charge";
 import { HeldView } from "@/features/models/held/HeldView";
@@ -88,8 +89,9 @@ type Free = { left: number; right: number; top: number; bottom: number; w: numbe
 export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, left }: {
   stage: () => ModelStage | null; wrap: React.RefObject<HTMLDivElement | null>; mark: Mark3d; mainUrl: string; marking: boolean; marks: number; /** taken at the right by the pane, and at the left by the panel icons */ right: number; left: number;
 }) {
-  const { slides } = useSlides();
+  const { slides, base } = useSlides();
   const { open, key: at, view, want, mix: mixes, marks: kept, shut, type: typed, three } = useSandRounds();
+  const [icons, setIcons] = React.useState(false), [pic, setPic] = React.useState<string | null>(null), picSlide = pic ? slides.find((s) => s.id === pic) ?? null : null;
   const [only, setOnly] = React.useState<Kind | null>(null);
   const [sheet, setSheet] = React.useState(false);
   useAnvil((s) => s.rev);
@@ -141,6 +143,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   /* ---- what is out ---- */
   const goTo = React.useCallback((id: string, k: string, v: "grid" | "one", dir = 1) => {
     const r = every.find((x) => x.s.id === id), st = stage(); if (!r || !st) return;
+    setPic(null); setIcons(false);
     stow(); openCards(); st.roundStand().lit = true; st.roundStand().arriving = false; setWelcome(false);
     const items = ofType(id, r.items, k);
     out.current = { id, all: r.items, items, title: r.s.title, s: r.s };
@@ -256,7 +259,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     ask: (by) => { const r = rounds[turn(ri < 0 ? 0 : ri + by, rounds.length)]; if (r) goTo(r.s.id, r.items[0]!.key, open ? view : "grid", by); },
   };
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || pic) return;
     const k = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
@@ -270,7 +273,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     };
     window.addEventListener("keydown", k, true);
     return () => window.removeEventListener("keydown", k, true);
-  }, [open, stage]);
+  }, [open, pic, stage]);
 
   /* a press on a model in the grid (the sandbox hands it on: `pressRound`) */
   const self = React.useRef<HTMLDivElement>(null);
@@ -319,7 +322,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       /* Mark models is a bar along the bottom on most widths, a pane on the right on others */
       const beside = !!marks && marks.left > el.left + el.width * 0.5, panel = beside ? marks : null, under = beside ? null : marks;
       const n: Free = {
-        left: Math.round(Math.max(left, map ? map.right - el.left + 8 : 0)), right: Math.round(Math.max(right, panel ? el.right - panel.left + 8 : 0, head ? el.right - head.left + 8 : 0, charge && charge.left > el.left + el.width * 0.5 ? el.right - charge.left + 8 : 0)),
+        left: Math.round(Math.max(left, map ? map.right - el.left + 8 : 0)), right: Math.round(Math.max(sideOf(wrap.current, el, right), panel ? el.right - panel.left + 8 : 0, head ? el.right - head.left + 8 : 0, charge && charge.left > el.left + el.width * 0.5 ? el.right - charge.left + 8 : 0)),
         top: Math.round((me ? me.bottom - el.top : 60) + 10), bottom: Math.round(Math.max(foot ? el.bottom - foot.top : 50, anvil ? el.bottom - anvil.top : 0, under ? el.bottom - under.top : 0) + 8), w: Math.round(el.width), h: Math.round(el.height),
       };
       setFree((f) => (Object.keys(n) as (keyof Free)[]).some((k) => Math.abs(f[k] - n[k]) > 1) ? n : f);
@@ -418,7 +421,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       {open && view === "grid" ? items.map((x) => (
         <div key={x.key} data-sandrounds-tag={x.key} ref={(e) => { if (e) tags.current.set(x.key, e); else tags.current.delete(x.key); }} style={{ position: "absolute", left: 0, top: 0, display: "none", padding: "1px 7px", borderRadius: 8, font: "700 12px Inter, system-ui, sans-serif", color: x.key === at ? "#04212a" : INK, background: x.key === at ? NEW : BG, border: `1px solid ${kept[markKey(open, x.key)] ? "#ff5b87" : EDGE}` }}>{x.key}</div>
       )) : null}
-      {shown && cardsNow.length ? <>{col(L, "left")}{sheet ? null : col(R, "right")}</> : null}
+      {shown && cardsNow.length && !icons ? <>{col(L, "left")}{sheet ? null : col(R, "right")}</> : null}
       {views && item1 && room > 200 && tall > 150 ? (
         <HeldView url={item1.url} name={item1.name} clip={item1.clip} part={partFile(item1.url)} feel={want1 && Object.keys(mix).length ? want1 : null} label={item1.label} onPlay={() => play(false)}
           style={{ position: "absolute", zIndex: 5, pointerEvents: "auto", left: free.left, right: edge + (sheet ? SHEET_W + 6 : 0), top: free.top, bottom: free.bottom, padding: 6, borderRadius: 12, background: BG, border: `1px solid ${EDGE}` }} />
@@ -435,6 +438,12 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
           </div>}
           style={{ zIndex: 6, top: free.top, bottom: free.bottom, right: free.right }} />
       ) : null}
+
+      {/* one bar: the sandbox's own play line waits while a round's model has its bar */}
+      {clips.length && !marking && !inHand ? <style>{"[data-float-model] [data-model-play]{display:none!important}"}</style> : null}
+      {icons && !inHand && !marking ? <IconGrid slides={slides} on={open ?? pic} room={{ w: Math.min(room, 420), h: Math.max(60, tall) }} style={{ left: free.left, top: free.top }}
+        onPick={(x) => { const r = every.find((q) => q.s.id === x.id); if (r) goTo(r.s.id, r.items[0]!.key, "grid"); else { if (open) shut1(); setIcons(false); setPic(x.id); } }} /> : null}
+      {picSlide && !icons && !inHand && !marking && room > 260 ? <PictureRound key={picSlide.id} slide={picSlide} base={base} box={{ left: free.left, top: free.top, width: Math.min(460, room * 0.42), height: tall }} onClose={() => setPic(null)} /> : null}
 
       {/* 🔨 ANVILFORGE: none while you Play: the hotbar has those pixels */}
       {clips.length && !marking && !stage()?.flyer?.on ? (
@@ -462,6 +471,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
           {!inHand && (kinds.length > 1 || (open && now)) ? (() => { const k = only ?? (now ? slideKind(now.s) : null), next = kinds[(only ? kinds.indexOf(only) : -1) + 1] ?? null; return (
             <button type="button" data-sandrounds-kind={k ?? "all"} data-only={only ?? ""} aria-pressed={!!only} title={`${only ? `Only ${KIND[only].many.toLowerCase()} now` : "Every kind of question"}. Press for ${next ? `only ${KIND[next].many.toLowerCase()}` : "every kind"}`} style={{ ...key, color: k ? KIND[k].colour : "#fff", borderColor: k ? `${KIND[k].colour}88` : EDGE, background: only && k ? `${KIND[k].colour}33` : key.background }}
               onClick={() => { setOnly(next); const r = next ? every.find((x) => x.kind === next) : null; if (r && open && slideKind(now!.s) !== next) goTo(r.s.id, r.items[0]!.key, view); }}><span aria-hidden>{k ? KIND[k].icon : "◇"}</span>{k ? KIND[k].name : "All kinds"}</button>); })() : null}
+          {slides.length && !inHand ? <button type="button" data-sandrounds-board={icons ? "1" : "0"} aria-pressed={icons} aria-label="Every open question, as icons" title="Every open question, as icons" style={{ ...key, background: icons ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setIcons(!icons)}><LayoutGrid size={14} />{slides.length}</button> : null}
           {!open && every.length && !inHand ? <span data-sandrounds-arrive={welcome ? page : ""} className="flex items-center" style={{ gap: 3 }} role="group" aria-label="Open rounds, alive">
             <button type="button" data-sandrounds-page="-1" aria-label="The rounds before these" title="The rounds before these" style={key} onClick={() => greet(turn(page - 1, pages))}><ChevronLeft size={14} /></button>
             <button type="button" data-sandrounds-greet="" title="The open rounds round the anvil, acting; press one to work on it" style={key} onClick={() => greet(page)}>{page + 1}/{pages}</button>
@@ -501,6 +511,13 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
 }
 /** A clip's name without its prefix: g_reload_empty is "reload empty". */
 const nice = (n: string) => n.replace(/^(g|h|rn|[a-z]+_[a-z]+)_(?=[a-z])/i, "").replace(/[_-]+/g, " ");
+/** 🎪 SANDSTAGE (J, 13 Dec: "leaving that rightside gap"): what really stands at the right now, not the width kept for a closed pane. */
+function sideOf(root: HTMLElement | null, el: DOMRect, kept: number): number {
+  if (!root || kept < 60) return kept;
+  let left = el.right;
+  for (const e of root.querySelectorAll<HTMLElement>("[data-model-pane],[data-sandbox-panel],[data-sim-swap-list],[data-model-grid]")) { const b = e.getBoundingClientRect(); if (b.width > 40 && b.height > 40 && b.left > el.left + el.width / 2) left = Math.min(left, b.left); }
+  return Math.round(el.right - left + 8);
+}
 const small: React.CSSProperties = { height: 18, minWidth: 16, padding: "0 2px", borderRadius: 5, color: "#fff", background: "rgba(255,255,255,.07)", border: 0, font: "700 11px Inter, system-ui, sans-serif", display: "inline-grid", placeItems: "center", cursor: "pointer" };
 
 /** A press on a model of the grid brings it down onto the anvil. True while the grid is up: the ground takes no pings. */
