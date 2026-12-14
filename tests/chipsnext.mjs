@@ -23,8 +23,8 @@ const TYPED = "make [ui 2 the line] like [note 3] and ask [line ANVIL] about [qu
   check("A1. the words between stay as typed", runs[0].text === "make " && runs.at(-1).text === " done");
   check("A1. plain words and unknown brackets are left alone", JSON.stringify(sentRuns("a [thing] and array[3]")) === JSON.stringify([{ text: "a [thing] and array[3]" }]));
   const p = withLook(CHIP_PREFS, "e", "pic");
-  check("A2. a look for one kind leaves the rest; one for every chip lets go of it", lookOf(p, "pic") === "e" && lookOf(p, "note") === "a" && lookOf(withLook(p, "c"), "pic") === "c");
-  check("A2. a colour on and off again; bad kept values are dropped", inkOf(withInk(p, "pic", "#112233"), "pic") === "#112233" && inkOf(withInk(withInk(p, "pic", "#112233"), "pic", ""), "pic") === "#ff4d5e" && JSON.stringify(cleanChipPrefs({ all: "z", kind: { pic: "b", x: "a" }, ink: { pic: "red" } })) === JSON.stringify({ all: "a", kind: { pic: "b" }, ink: {} }));
+  check("A2. a look for one kind leaves the rest; one for every chip lets go of it", lookOf(p, "pic") === "e" && lookOf(p, "note") === "h" && lookOf(withLook(p, "c"), "pic") === "c");
+  check("A2. a colour on and off again; bad kept values are dropped", inkOf(withInk(p, "pic", "#112233"), "pic") === "#112233" && inkOf(withInk(withInk(p, "pic", "#112233"), "pic", ""), "pic") === "#ff4d5e" && JSON.stringify(cleanChipPrefs({ all: "z", kind: { pic: "b", x: "a" }, ink: { pic: "red" } })) === JSON.stringify({ all: "h", kind: { pic: "b" }, ink: {} }));
   check("A2. look G: orders are arrows, the rest underlined", drawnAs("g", "model") === "g2" && drawnAs("g", "note") === "g1" && drawnAs("a", "model") === "a");
 }
 const BASE = process.argv[2]?.replace(/\/$/, "");
@@ -48,7 +48,7 @@ try {
   for (const [k, t] of [["a", "make [ui 2 the line] like [note 3] and ask [line ANVIL] about [question 4]"], ["b", "with [files 1] on [model Opus medium] [research] [gemini audit] [nano banana] [iterations 9]"]]) {
     await type(t);
     const got = await looks(`${BOX}[data-chip-over]`), want = k === "a" ? "ui note chat ask" : "file model research gem nano iter";
-    check(`1${k}. each chip in the line is the arrow and the line, with room for its word`, got.map((c) => c.kind).join(" ") === want && got.every((c) => c.look === "a" && c.word && c.h >= 14 && c.w >= 40), JSON.stringify(got));
+    check(`1${k}. each chip in the line is the arrow and the line, with room for its word`, got.map((c) => c.kind).join(" ") === want && got.every((c) => c.look === "h" && c.word && c.h >= 14 && c.w >= 40), JSON.stringify(got));
     await shoot(`1${k}-line`);
   }
   await type("look ");
@@ -60,7 +60,7 @@ try {
   await page.waitForTimeout(1200);
   if (await page.locator("[data-pastepic-done]").count()) { await page.locator("[data-pastepic-done]").click(); await page.waitForTimeout(800); }
   const pic = await page.evaluate((sel) => { const e = document.querySelector(sel); if (!e) return null; const s = getComputedStyle(e); return { bg: s.backgroundImage.slice(0, 8), size: s.backgroundSize, glyph: !!e.querySelector("i svg"), w: e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) }; }, inLine("pic"));
-  check("1c. a picture in the line: its symbol, the whole picture, its number", pic?.bg.startsWith("url(") && pic.size === "contain" && pic.glyph && pic.w >= 18, JSON.stringify(pic));
+  check("1c. a picture in the line: its symbol, the whole picture, its number", pic?.bg.startsWith("url(") && pic.size === "contain" && pic.glyph && pic.w >= 14 /* H: the arrow tip takes its share; as wide as the line is high */, JSON.stringify(pic));
   await shoot("1c-picture");
 
   /* 2. right press: the looks, by kind, for all, kept */
@@ -75,7 +75,7 @@ try {
   await page.keyboard.press("Escape");
   check("2. Esc shuts it", (await menu.count()) === 0);
   await type(`${before} [note 3]`);
-  check("2. only that kind changed", (await looks(inLine("note")))[0]?.look === "a");
+  check("2. only that kind changed", (await looks(inLine("note")))[0]?.look === "h");
   await right(inLine("note"));
   await page.locator('[data-chip-scope="every"]').click(); await page.locator('[data-chip-look-pick="c"]').click();
   await page.mouse.click(1200, 300);

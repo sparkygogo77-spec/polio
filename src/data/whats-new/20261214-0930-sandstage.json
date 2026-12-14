@@ -1,0 +1,31 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T09:30:00Z",
+  "added": [
+    {
+      "words": "You come into the sandbox with your open rounds alive round you while the view drifts slowly back; press one to work on it, any key takes the view, and the arrows bring the next six",
+      "where": "[data-sandrounds-greet]",
+      "open": [],
+      "in": "The sandbox"
+    },
+    {
+      "words": "Villagers act a gun round out: one shoots until he is empty, one carries an empty gun with the slide back; press him and he reloads",
+      "where": "[data-sandrounds-bar]",
+      "open": [],
+      "in": "The sandbox"
+    },
+    {
+      "words": "The crocodile round has a place of its own: ten in one pond, a ledge each, until you let one go. A mob you add there walks in from outside",
+      "where": "[data-sandrounds-letgo]",
+      "open": [],
+      "in": "The sandbox"
+    },
+    {
+      "words": "Every open question is an icon, and a round without a model floats at the side as a picture you can rate",
+      "where": "[data-sandrounds-board]",
+      "open": [],
+      "in": "The sandbox"
+    }
+  ],
+  "removed": []
+}

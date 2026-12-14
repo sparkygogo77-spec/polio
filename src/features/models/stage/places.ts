@@ -3,6 +3,8 @@
  * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
+import { labOf } from "../light/lab";
+import { galleryOf } from "../light/gallery";
 import { deadZone, keepInBox, type V3 } from "@/features/hub/simRules";
 import { blockProps } from "@/features/creatures/blockprops";
 import { preyFieldOf } from "@/features/creatures/prey";
@@ -339,7 +341,7 @@ export function rideWorld(this: ModelStage, dt = 0) {
   w.follow = deadZone(was, here.toArray() as V3, w.sway);
   const d = new THREE.Vector3(w.follow[0] - was[0], w.follow[1] - was[1], w.follow[2] - was[2]);
   /* 🔊 SOUNDEAR: while something is up over the anvil the view is on that: the creature walking off does not drag it away */
-  if (d.lengthSq() > 1e-8 && this.followId === "main" && !this.flyer?.on && !laid && this.anvil?.state !== "up") { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
+  if (d.lengthSq() > 1e-8 && this.followId === "main" && !this.flyer?.on && !laid && this.anvil?.state !== "up" && !galleryOf(this)?.hold) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
   /* J (same picture): the camera never goes inside a creature. 🎥 SANDCAM: nor inside any guest, a block, a tree or
      under the world; out along the line from what it looks at (stage/camclear.ts). The old push out of the first
      model's whole box threw the camera to the top of Godzilla (43 blocks up) in every view.
@@ -374,7 +376,7 @@ export function rideWorld(this: ModelStage, dt = 0) {
      (top right) shows behind the world, and there is no haze over land; under water keeps its deep colour and murk. */
   /* 🌿 SHADELOOK (J, 3 Dec, his game as the reference): the game sky with its border haze in Play/Fly/Held (or always,
      as the World pane says); on the board without it, the background J picks still shows, with no haze over land. */
-  const skyUp = !under && !!this.shade?.skyOn(!!this.flyer?.on || !!this.follow || /* 🧱 SANDROUNDS (J, 12 Dec: "this also is a worse light … or even the sandbox"): a round is looked at in daylight */ !!this.rounds?.id || !!this.person?.view);
+  const skyUp = !under && !!this.shade?.skyOn(/* 💎 LIGHTLAB */ !!labOf(this)?.active || !!this.flyer?.on || !!this.follow || /* 🧱 SANDROUNDS (J, 12 Dec: "this also is a worse light … or even the sandbox"): a round is looked at in daylight */ !!this.rounds?.id || !!this.person?.view);
   if (skyUp && this.shade) this.shade.setReach(this.gen ? this.gen.radius * 32 + 16 : 160, this.flyer?.on ? 0 : this.camera.position.distanceTo(this.controls.target));
   this.skyUp = skyUp;
   const bg = under ? w.under.color : skyUp || this.floating ? null : w.sky;
@@ -394,6 +396,16 @@ export function rideWorld(this: ModelStage, dt = 0) {
  * model) its ground by ray casts. The player (Play, Fly, Held) walks, swims and flies on it.
  */
 export function oneWorld(this: ModelStage): World {
+  /* 🎪 SANDSTAGE: the villager's house stands in the world: you bump into it and stand on its roof */
+  const p = this.person;
+  if (this.gen && p?.hasHouse) {
+    const w = this.gen.world, o = Object.create(w) as { -readonly [K in keyof World]: World[K] };
+    o.solid = (x, y, z) => p.wallAt(x, y, z) || w.solid(x, y, z);
+    o.fillAt = (x, y, z) => (p.wallAt(x, y, z) ? "solid" : w.fillAt(x, y, z));
+    o.blockAt = (x, y, z) => (p.wallAt(x, y, z) ? "oak_planks" : w.blockAt(x, y, z));
+    o.heightAt = (x, z) => Math.max(w.heightAt(x, z), p.roofAt(x, z) ?? -Infinity);
+    return o;
+  }
   if (this.gen) return this.gen.world;
   return looseWorld((x, z) => this.groundAt(x, z), () => null);
 }

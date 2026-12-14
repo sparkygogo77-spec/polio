@@ -7,11 +7,11 @@
 import * as React from "react";
 import { frameLoop } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
-import { Hand, Bird, Bone, Camera, CircleDot, Crosshair, Flashlight, Globe, LogOut, PenLine, Sun, Undo2 } from "lucide-react";
+import { Hand, Bird, Bone, Camera, CircleDot, Crosshair, Flashlight, LogOut, PenLine, Sun, Undo2 } from "lucide-react";
 import { HAND, ITEMS, SLOTS, type Control } from "./hotbar";
 
 const ICONS: Record<Exclude<Control, "item">, React.ComponentType<{ style?: React.CSSProperties }>> = {
-  markup: PenLine, still: Camera, rings: CircleDot, free: Bird, shaders: Sun, rig: Bone, back: Undo2, oldworld: Globe, leave: LogOut,
+  markup: PenLine, still: Camera, rings: CircleDot, free: Bird, shaders: Sun, rig: Bone, back: Undo2, leave: LogOut,
 };
 
 export type HotbarState = { item: string; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean; ammo?: string | null } | null;
@@ -47,7 +47,7 @@ export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () 
         let from = 4;
         root.querySelectorAll<HTMLElement>("[data-sandbox-panels],[data-minimap]").forEach((e) => { const b = e.getBoundingClientRect(); if (b.height > 0 && b.left - r.left < r.width / 3 && b.bottom > r.bottom - want - 70) from = Math.max(from, b.right - r.left + 6); });
         const to = r.width - px("--pane-right") - px("--lab-w") - 4;
-        const size = Math.max(22, Math.min(40, Math.floor((to - from - 10) / 10))), half = (size * 10 + 8) / 2;
+        const size = Math.max(22, Math.min(40, Math.floor((to - from - 10) / SLOTS.length))), half = (size * SLOTS.length + 8) / 2;
         const left = Math.round(Math.max(from + half, Math.min(to - half, (to + (from > 4 ? 0 : 4)) / 2)));
         setRoom((v) => (Math.abs(v.left - left) > 1 || v.size !== size ? { left, size } : v));
       }

@@ -16,6 +16,7 @@
  * The numbers live in gunRules.ts (import-free, tested as it is).
  */
 import * as THREE from "three";
+import { lightHand } from "@/features/models/light/hand";
 import { SkinArm } from "@/features/skins/body";
 import { gunFit, type GunFit } from "../models/held/fit";
 import { gunArms, placeGun } from "../models/held/hands";
@@ -520,7 +521,7 @@ export class GunPlay {
     const auto = renderer.autoClear;
     renderer.autoClear = false;
     renderer.clearDepth();
-    renderer.render(this.handScene, this.handCam);
+    lightHand(renderer, this.handScene, () => renderer.render(this.handScene, this.handCam));
     renderer.autoClear = auto;
   }
 

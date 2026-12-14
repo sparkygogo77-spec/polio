@@ -18,7 +18,8 @@ import { GLOW } from "@/features/creatures/deepsea";
 /** 🌿 SHADELOOK: block names drawn as flowers (stem + coloured head) rather than grass tufts. */
 const FLOWER_NAME = /poppy|dandelion|cornflower|daisy|tulip|allium|orchid|bluet|lily_of|rose_bush|sunflower|lilac|peony/;
 
-const CH = 16;
+/** 🌋 GODWALK: how many blocks across each drawn piece is. A wide place in pieces of 16 was 1300 draw calls a frame and took 15 of its 21 ms: past 200 blocks it is drawn in pieces of 64. */
+export const pieceSize = (w: number) => (w > 200 ? 64 : 16);
 
 export class PlaceWorld {
   readonly group = new THREE.Group();
@@ -51,7 +52,7 @@ export class PlaceWorld {
     this.world = placeWorld(this.place, (file as PlaceFile & { seed?: number }).seed ?? 0);
     this.group.name = `place_${file.id}`;
     this.radius = Math.ceil(this.place.half / 32);
-    const p = this.place;
+    const p = this.place, CH = pieceSize(p.w);
     for (let ck = 0; ck * CH < p.d; ck++) for (let ci = 0; ci * CH < p.w; ci++) { const c = this.build(ci, ck); this.chunks.push(c); this.group.add(c); }
     const own = (file as PlaceFile & { mobs?: { kind: string; x: number; z: number }[] }).mobs;
     let spots = own ?? [];
@@ -80,7 +81,7 @@ export class PlaceWorld {
   nearestDry(x: number, z: number): [number, number] { return this.world.nearestDry(x, z); }
 
   private build(ci: number, ck: number): THREE.Object3D {
-    const p = this.place, g = new THREE.Group();
+    const p = this.place, g = new THREE.Group(), CH = pieceSize(p.w);
     g.name = `place_chunk_${ci}_${ck}`;
     const open = (i: number, j: number, k: number) => { const kd = p.kind(i, j, k); return kd !== "solid"; };
     const glow: number[] = [], glowPlants: number[] = [], solid: number[] = [], logs: number[] = [], flowers: number[] = [], leaves: number[] = [], plants: number[] = [], water: number[] = [], grassTops: number[] = [];

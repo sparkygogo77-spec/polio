@@ -80,6 +80,7 @@ export class Shot {
   play(name: string, loop = false): number {
     const a = this.acts.get(name);
     if (!a) return 0;
+    this.paused = false;
     for (const [n, x] of this.acts) if (n !== name) x.stop();
     a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1); a.clampWhenFinished = true; a.play();
     this.now = name;
@@ -99,9 +100,24 @@ export class Shot {
     window.setTimeout(() => { if (this.want.shell > 0) playSound(this.want.set, "case_eject", 0.35 * Math.max(0, 1 - d / 12)); }, 380);
     return true;
   }
+  /* 🎪 SANDSTAGE: the bar under the view: the clip playing, its length, where it is; held, dragged, let go */
+  paused = false;
+  clock(): { name: string; at: number; long: number; fps: number } | null {
+    const a = this.acts.get(this.now); if (!a) return null;
+    const long = a.getClip().duration, ts = a.getClip().tracks.reduce<ArrayLike<number>>((m, t) => (t.times.length > m.length ? t.times : m), []);
+    const gap = ts.length > 2 ? (ts[ts.length - 1]! - ts[0]!) / (ts.length - 1) : 1 / 24;
+    return { name: this.now, at: Math.min(long, a.time), long, fps: Math.max(12, Math.min(60, Math.round(1 / Math.max(gap, 1e-3)))) };
+  }
+  seek(t: number) {
+    const a = this.acts.get(this.now); if (!a) return;
+    const long = a.getClip().duration; this.paused = true; a.paused = false; a.enabled = true;
+    a.time = Math.max(0, Math.min(long - 1e-4, t)); if (a.loop === THREE.LoopOnce) this.left = Math.max(0.01, long - a.time);
+    this.mixer.update(0);
+  }
   get busy() { return this.left > 0; }
   /** A frame. The mixer writes a part only when its value changes: what this wrote is told from what the mixer wrote. */
   step(dt: number) {
+    if (this.paused) dt = 0;
     if (this.left > 0) { this.left -= dt; if (this.left <= 0) this.rest(); }
     this.mixer.update(dt);
     if (this.ear && this.now && dt > 0) { const a = this.acts.get(this.now), own = !isGun(this.ear.thing) || this.want.set === this.own.set; if (a) this.ear.step(this.now, a.time, a.getClip().duration, { at: this.where?.(), all: !/idle|rest/i.test(this.now) || this.left > 0, silent: !own, silenced: this.want.gain > 0 && this.want.gain <= 0.5 }); }

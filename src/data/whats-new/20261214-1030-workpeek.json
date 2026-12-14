@@ -1,0 +1,11 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T10:30:00Z",
+  "added": [
+    { "words": "Watch a chat's background work live: each workflow with its phases, every agent and what it is doing now, what is next, and the commands below. Press an agent to read its last words and its result", "where": "[data-head-work-key]", "open": [], "in": "C-Panel → the flow icon by the tasks" },
+    { "words": "The task list is one line, the step it is on. Press it for the whole list in a small box that scrolls; its icon always brings it back", "where": "[data-head-tasks-key]", "open": [], "in": "C-Panel → top of the coordinator" },
+    { "words": "Every chat has both, in its opened pane", "where": "[data-pane-peek]", "open": [], "in": "C-Panel → open a chat" },
+    { "words": "Chips in a note wear the arrow on a line, the look you scored 9", "where": "[data-agents-left] [data-terminal-line]", "open": [], "in": "C-Panel → write a note" }
+  ],
+  "removed": []
+}
