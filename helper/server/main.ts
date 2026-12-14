@@ -373,7 +373,7 @@ if (import.meta.main) {
   // Only a helper that setup installed can remove itself: the folder's own installed.json has to name it.
   const install = findInstall([values.install, dirname(repo)]);
   // 📱 PHONE 2: off until J switches it on in the Builder; then only on this PC's Tailscale address (phone.ts).
-  const phone = new PhoneLink({ stateDir, lanesFile: join(handoversDir, "lanes.json") });
+  const phone = new PhoneLink({ stateDir, lanesFile: join(handoversDir, "lanes.json"), door: { helper: `http://127.0.0.1:${port}` } });
   void phone.resume();
   // 📡 FEEDIN: the Feed for the laptop, on a private branch, and the laptop's picks back (feedSnapshot.ts).
   const reads = new Reader();
