@@ -143,7 +143,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   /* ---- what is out ---- */
   const goTo = React.useCallback((id: string, k: string, v: "grid" | "one", dir = 1) => {
     const r = every.find((x) => x.s.id === id), st = stage(); if (!r || !st) return;
-    setPic(null); setIcons(false);
+    setPic(null); setIcons(false); met.add(st);
     stow(); openCards(); st.roundStand().lit = true; st.roundStand().arriving = false; setWelcome(false);
     const items = ofType(id, r.items, k);
     out.current = { id, all: r.items, items, title: r.s.title, s: r.s };
@@ -443,7 +443,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       {clips.length && !marking && !inHand ? <style>{"[data-float-model] [data-model-play]{display:none!important}"}</style> : null}
       {icons && !inHand && !marking ? <IconGrid slides={slides} on={open ?? pic} room={{ w: Math.min(room, 420), h: Math.max(60, tall) }} style={{ left: free.left, top: free.top }}
         onPick={(x) => { const r = every.find((q) => q.s.id === x.id); if (r) goTo(r.s.id, r.items[0]!.key, "grid"); else { if (open) shut1(); setIcons(false); setPic(x.id); } }} /> : null}
-      {picSlide && !icons && !inHand && !marking && room > 260 ? <PictureRound key={picSlide.id} slide={picSlide} base={base} box={{ left: free.left, top: free.top, width: Math.min(460, room * 0.42), height: tall }} onClose={() => setPic(null)} /> : null}
+      {picSlide && !icons && !inHand && !marking && room > 260 ? <PictureRound key={picSlide.id} slide={picSlide} base={base} box={{ left: free.w - free.right - Math.min(460, room * 0.42), top: free.top, width: Math.min(460, room * 0.42), height: tall }} onClose={() => setPic(null)} /> : null}
 
       {/* 🔨 ANVILFORGE: none while you Play: the hotbar has those pixels */}
       {clips.length && !marking && !stage()?.flyer?.on ? (

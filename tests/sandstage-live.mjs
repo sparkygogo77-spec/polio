@@ -40,6 +40,8 @@ await page.route("http://127.0.0.1:47821/**", async (route) => {
   if (route.request().method() === "POST") { posts.push({ path: u.pathname, body: route.request().postDataJSON() }); return route.fulfill({ status: 200, headers: cors, contentType: "application/json", body: '{"ok":true}' }); }
   const p = u.pathname === "/projects/model" ? u.searchParams.get("path") : null, file = p ? path.join(LANTERNS, p) : "";
   if (file && fs.existsSync(file)) return route.fulfill({ status: 200, headers: { ...cors, "content-type": "model/gltf-binary" }, body: fs.readFileSync(file) });
+  const pic = u.pathname.startsWith("/lanes/file/") ? path.resolve("..", decodeURIComponent(u.pathname.slice(12))) : "";
+  if (/\.(png|webp|jpe?g)$/i.test(pic) && fs.existsSync(pic)) return route.fulfill({ status: 200, headers: { ...cors, "content-type": `image/${pic.split(".").pop()}` }, body: fs.readFileSync(pic) });
   return route.abort();
 });
 await page.goto(`${BASE}/api/version`, { waitUntil: "load", timeout: 300_000 });
@@ -93,6 +95,9 @@ await go("mobduels-croc_wolf-1"); s = await until(R, (x) => x.id === "mobduels-c
 check("5. All ten share one pond, each on its own ledge", s?.where === "pond" && s.loaded === 10 && new Set(s.spots.map((x) => `${x[1]},${x[3]}`)).size === 10, JSON.stringify(s?.spots?.slice(0, 3)));
 await el("[data-sandrounds-grid]"); await page.waitForTimeout(600); if ((await R()).view !== "grid") await el("[data-sandrounds-grid]"); await page.waitForTimeout(3000); await shot("5-pond");
 await page.evaluate(() => document.querySelector("[data-sandrounds]").dispatchEvent(new CustomEvent("sandrounds:pick", { detail: "C" }))); await page.waitForTimeout(3000); await shot("5-ledge");
+await F("sandboxAdd", { name: "wolf_r1", url: takes("gun1911b-1")[0].url.replace(/path=.*/, "path=" + encodeURIComponent("creatures/wolf/wolf_r1.glb")) });
+{ const far = (x) => { const g = x?.guests?.find((q) => /wolf/.test(q.id)); return g?.at ? Math.hypot(g.at[0], g.at[2]) : null; }, read = () => F("sandboxState", id);
+  const g0 = far(await until(read, (x) => far(x) > 30, 60_000)), g1 = far(await until(read, (x) => far(x) !== null && far(x) < g0 - 6, 120_000)); check("5b. A mob he adds starts outside and walks in", g0 > 36 && g1 < g0 - 6, `${g0} to ${g1}`); }
 await el("[data-sandrounds-letgo]"); await page.waitForTimeout(12000); await shot("6-let-go");
 { const g = (await F("sandboxState", id))?.guests; check("6. Let go, a living crocodile is there", !!g?.length, JSON.stringify(g)?.slice(0, 200)); }
 await el("[data-sandrounds-close]"); await page.waitForTimeout(3000); s = await R();
@@ -105,8 +110,9 @@ check("8c. Every question is an icon", (await page.$$("[data-sandrounds-icon]"))
 let o2 = await clean(); check("8d. The icons overlap nothing", !o2, o2);
 await el('[data-id="' + PIC + '"]'); await page.waitForTimeout(2500);
 const pb = await page.evaluate(() => { const b = document.querySelector("[data-sandrounds-picture]")?.getBoundingClientRect(); return b ? [b.left, b.right, innerWidth] : null; });
-check("8e. A round without a model floats at the side, the sandbox in view", !!pb && pb[1] < pb[2] * 0.52, JSON.stringify(pb)); await shot("10-picture");
+check("8e. A round without a model floats at the side, the sandbox in view", !!pb && pb[0] > pb[2] * 0.55, JSON.stringify(pb)); await shot("10-picture");
 o2 = await clean(); check("8f. It overlaps nothing", !o2, o2); await el("[data-sandrounds-pic-close]");
+s = await F("personState", id); if (s?.built) check("10. His house is solid", s.house.length > 0 && s.house.every(Boolean), JSON.stringify([s.built, s.house])); else console.log("  (no house yet)");
 const o = await clean(); check("9. Nothing overlaps", !o, o);
 check("No errors on the page", !errors.length, errors.slice(0, 3).join(" | "));
 await browser.close(); done();

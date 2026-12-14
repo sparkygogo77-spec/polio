@@ -502,7 +502,7 @@ export class Companion {
     const spot = (v: readonly [number, number, number]) => h!.pivot.localToWorld(new THREE.Vector3(...v));
     this.person.updateMatrixWorld(true);
     return {
-      name: this.name, at: r(this.person.position), doing: this.doing, says: this.says(), needs: { ...this.needs, food: Math.round(this.needs.food * 10) / 10 }, trees: this.trees.length, built: this.built, mag: this.mag, clip: h?.shot?.now ?? "", speed: Math.round(this.speed * 100) / 100,
+      name: this.name, at: r(this.person.position), doing: this.doing, says: this.says(), needs: { ...this.needs, food: Math.round(this.needs.food * 10) / 10 }, trees: this.trees.length, built: this.built, house: [...this.laid.keys()].slice(0, 3).map((k) => { const [x, y, z] = k.split(",").map(Number) as [number, number, number]; return this.st.oneWorld().solid(x + 0.5, y + 0.5, z + 0.5); }), mag: this.mag, clip: h?.shot?.now ?? "", speed: Math.round(this.speed * 100) / 100,
       held: h ? { name: h.gift.name, kind: h.kind, scale: h.grips.scale, shots: h.shot?.shots ?? 0, shown: h.pivot.visible, /* how far each fist is from where it should hold, in blocks */ right: h.kind === "glove" ? 0 : Math.round(b.right.miss(spot(h.grips.main)) * 1000) / 1000, left: h.kind === "glove" || !h.grips.off ? null : Math.round(b.left.miss(spot(h.grips.off)) * 1000) / 1000 } : null,
       drops: this.drops.length, kept: this.kept, view: this.view, target: this.target ? r(this.target.position) : null, parts: h ? [...new Set<string>(((l: string[]) => { h.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) l.push(partName(o.name)); }); return l; })([]))] : [],
     };

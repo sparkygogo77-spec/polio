@@ -342,7 +342,7 @@ export class RoundStand {
     return {
       where: this.where, arriving: this.arriving, drifting: !!this.drift, cast: this.cast.state(), level: this.level, spots: this.cells.map((c) => [c.item.key, ...c.box.position.toArray().map((v) => Math.round(v * 10) / 10)]), time: this.shown?.shot?.clock() ?? null,
       id: this.id, key: this.key, view: this.view, cells: this.cells.length, loaded: this.cells.filter((c) => c.root).length, bad: this.cells.flatMap((c) => (c.bad ? [`${c.item.key}: ${c.bad}`] : [])),
-      sliding: this.old.length, hidden: this.cells.filter((c) => !c.box.visible).length, onAnvil: this.shown?.item.key ?? null, fresh: this.cell()?.fresh ?? [], lit: this.skin.length,
+      sliding: this.old.length, visits: this.visits.length, hidden: this.cells.filter((c) => !c.box.visible).length, onAnvil: this.shown?.item.key ?? null, fresh: this.cell()?.fresh ?? [], lit: this.skin.length,
       shots: this.shown?.shot?.shots ?? 0, want: this.shown?.shot?.want ?? null, own: this.shown?.feel ?? null, clip: this.shown?.shot?.now ?? "",
     };
   }
@@ -453,6 +453,9 @@ export class RoundStand {
       const walk = c.shot?.clips.find((x) => /(^|_)walk(_|$|ing)/i.test(x.name)), p = c.box.position;
       if (!c.go) {
         if ((c.wait -= dt) > 0 || !walk) continue;
+        /* the one he works on uses what it can do, between walks */
+        const acts = c === one ? c.shot!.clips.filter((x) => /cast|throw|fly|roar|punch|power/i.test(x.name)) : [];
+        if (acts.length && Math.random() < 0.4) { c.shot!.play(acts[Math.floor(Math.random() * acts.length)]!.name); c.wait = 1.5; continue; }
         const a = Math.random() * Math.PI * 2, r = Math.min(c === one ? 3.2 : 0.8, 0.6 + Math.random() * 3) * Math.max(1, Math.min(4, c.size.y * c.k * 0.5));
         c.go = new THREE.Vector3(c.spot.x + Math.cos(a) * r, 0, c.spot.z + Math.sin(a) * r); c.shot!.play(walk.name, true);
       }
