@@ -164,6 +164,24 @@ export const MAX_FACES = 200;
 export const meaningful = (part: string) => !!part && !/^(geometry|mesh|object|node|primitive|unnamed)[\s_-]*\d*( part)?$/i.test(part);
 
 /** Where a stroke is, in words: its zones, its named parts, and how many faces a loop holds. */
+/**
+ * 🖍 MARKNOTES (J, 13 Dec 2026: "how am i supposed to send this"): a picked thing's anchors, from its box: the middle of
+ * each of its six sides, then its eight corners, each facing out. A mark with no anchors is refused by the Helper, so
+ * every pick went nowhere. `on` is false: they stand on the box, not on the skin.
+ */
+export function boxAnchors(p: Pick<Picked, "what" | "box" | "parts">): Anchor[] {
+  const { min: a, max: b } = p.box, mid = a.map((v, i) => (v + b[i]!) / 2);
+  const part = (p.parts?.[0] ?? p.what).slice(0, 120);
+  const at = (d: V3): Anchor => {
+    const l = Math.hypot(...d) || 1;
+    return { p: round3(d.map((s, i) => (s < 0 ? a[i]! : s > 0 ? b[i]! : mid[i]!)) as V3), n: round3(d.map((s) => s / l) as V3, 3), part, tri: -1, zone: "picked box", on: false };
+  };
+  const out: Anchor[] = [];
+  for (let i = 0; i < 3; i++) for (const s of [-1, 1]) { const d: V3 = [0, 0, 0]; d[i] = s; out.push(at(d)); }
+  for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) out.push(at([x, y, z]));
+  return out;
+}
+
 export function whereWords(s: Pick<Stroke, "shape" | "zones" | "parts" | "faces" | "anchors"> & { picked?: Picked }): string {
   if (s.picked) return s.picked.blocks && s.picked.blocks > 1 ? `${s.picked.what} (${s.picked.blocks} blocks)` : s.picked.what;
   const zones = s.zones.length ? s.zones : leadingZones(s.anchors.filter((a) => a.on).map((a) => a.zone), 2);
