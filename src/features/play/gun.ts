@@ -22,6 +22,8 @@ import { gunArms, placeGun } from "../models/held/hands";
 import { Follow, measure } from "../models/held/item";
 import type { Mirror } from "./held.ts";
 import { HandLamp, wearSet, type Worn } from "./gunSet.ts";
+import { hear, loadThing, shoot } from "@/features/soundear/ear";
+import { GUN_CUES, isGun, thingOf } from "@/features/soundear/earRules";
 import { useTune } from "../models/anvil/tune";
 import { GUN_1911, GUN_TAKES, GunState, Recoil, damageAt, spreadDeg, type GunAct } from "./gunRules.ts";
 
@@ -36,7 +38,6 @@ const HAND_FOV = 70;
 const FIT_1911: GunFit = { long: false, scale: 2.6, grip: [0.0236, 0.052, 0], off: [0.0356, 0.04, 0], sight: [0.01, 0.133, 0], muzzle: [0.199, 0.114, 0], port: [0.083, 0.12, 0.012] };
 const v3 = (a: readonly [number, number, number]) => new THREE.Vector3(...a);
 const ACT_CLIP: Record<Exclude<GunAct, null>, string> = { fire: "g_fire", fire_last: "g_fire_last", dry: "g_dry", reload: "g_reload", reload_empty: "g_reload_empty", inspect: "g_inspect" };
-const SOUNDS = ["shot", "dry_click", "case_eject", "mag_release", "mag_out", "mag_in", "slide_release", "slide_home", "slide_lock"];
 
 export type GunTarget = { id: string; root: THREE.Object3D; hurt: (dir: [number, number]) => void };
 export type GunCtx = {
@@ -100,44 +101,18 @@ function holeTexture() {
   }, true);
 }
 
-/** The gun's sounds (the take's set), played through one AudioContext made on the first pull. */
+/** 🔊 SOUNDEAR: the gun's sounds: its kind's own (`soundear/earRules.ts`), near or indoors by where you stand, quiet through a can. */
 class GunAudio {
-  private ctx: AudioContext | null = null;
-  private sets = new Map<string, Map<string, AudioBuffer>>();
-  private loading = new Set<string>();
   played: string[] = [];
-  private ensure() {
-    if (this.ctx || typeof window === "undefined") return this.ctx;
-    const AC = (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext);
-    if (!AC) return null;
-    try { this.ctx = new AC(); } catch { this.ctx = null; }
-    return this.ctx;
-  }
-  load(set: string) {
-    const ctx = this.ensure();
-    if (!ctx || this.sets.has(set) || this.loading.has(set)) return;
-    this.loading.add(set);
-    const m = new Map<string, AudioBuffer>();
-    void Promise.all(SOUNDS.map((n) => fetch(`/sounds/gun1911b/${set}/${n}.wav`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => ctx.decodeAudioData(b)).then((buf) => { m.set(n, buf); }).catch(() => {}))).then(() => { this.sets.set(set, m); this.loading.delete(set); });
-  }
-  play(set: string, name: string, gain = 1, rate = 1) {
+  kind = "gun_pistol";
+  load(name: string) { this.kind = thingOf(name)?.id ?? "gun_pistol"; if (!isGun(this.kind)) this.kind = "gun_pistol"; loadThing(this.kind); }
+  play(name: string, gain = 1, rate = 1, at: THREE.Vector3 | null = null) {
     this.played.push(name);
     if (this.played.length > 30) this.played.shift();
-    const ctx = this.ensure();
-    if (!ctx) return;
-    if (ctx.state === "suspended") void ctx.resume();
-    this.load(set);
-    const buf = this.sets.get(set)?.get(name);
-    if (!buf) return;
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.playbackRate.value = rate;
-    const g = ctx.createGain();
-    g.gain.value = gain;
-    src.connect(g).connect(ctx.destination);
-    src.start();
+    /* a can brings the loudness to half or under: it has its own shot, so only what he moved from there is left to turn */
+    if (name === "shot") { const can = gain <= 0.5; shoot(this.kind, { gain: can ? Math.min(1.6, gain / 0.4) : gain / 0.9, rate, silenced: can, from: "hand" }); return; }
+    hear(`${this.kind}/${name}`, { gain, rate, at, from: "hand" });
   }
-  dispose() { void this.ctx?.close().catch(() => {}); this.ctx = null; }
 }
 
 export class GunPlay {
@@ -240,7 +215,8 @@ export class GunPlay {
     this.take = t; this.url = url;
     this.wear();
     this.state.refill();
-    this.audio.load(this.soundSet());
+    this.audio.load(`${t} ${url}`);
+    this.state.when = Object.fromEntries(Object.entries(GUN_CUES[this.audio.kind]!).map(([c, q]) => [c, Object.fromEntries(q)]));
     let p = this.cache.get(url);
     if (!p) {
       p = import("three/examples/jsm/loaders/GLTFLoader.js").then(({ GLTFLoader }) => new GLTFLoader().loadAsync(url)).then((g) => ({ scene: g.scene, clips: g.animations }));
@@ -273,7 +249,6 @@ export class GunPlay {
       this.wear();
     }).catch(() => { /* the model is missing: the hand shows alone */ });
   }
-  soundSet() { return GUN_TAKES.find((g) => g.take === this.take)?.sounds ?? (/deagle|awm/i.test(this.take) ? "A" : /an94|rifle/i.test(this.take) ? "B" : "D"); }
 
   /** Left button. A press is a pull. */
   pull(down: boolean, ctx: GunCtx | null) {
@@ -310,8 +285,7 @@ export class GunPlay {
   zoom() { return 1 - (1 - 1 / this.worn.tune.zoom) * this.aim; }
 
   private shoot(ctx: GunCtx, last: boolean) {
-    const set = this.soundSet();
-    this.audio.play(set, "shot", this.worn.tune.volume, 0.97 + Math.random() * 0.06);
+    this.audio.play("shot", this.worn.tune.volume, 0.97 + Math.random() * 0.06);
     this.recoil.kick(this.aim);
     this.quick = Math.min(6, this.quick + 1);
     this.flashUntil = this.clock + 0.05;
@@ -446,7 +420,7 @@ export class GunPlay {
     this.quick = Math.max(0, this.quick - dt * 2.5);
     /* rounds, clip sounds */
     const pace = this.state.busy() ? this.worn.tune.reload : 1;
-    for (const s of this.state.step(dt * pace)) this.audio.play(this.soundSet(), s, 0.7);
+    for (const s of this.state.step(dt * pace)) this.audio.play(s);
     /* the clip on the model */
     const want = this.state.act ? ACT_CLIP[this.state.act] : this.state.slideLocked ? "g_empty" : "g_idle";
     const started = this.state.starts;
@@ -510,8 +484,7 @@ export class GunPlay {
           f.vel.y = -f.vel.y * 0.35; f.vel.x *= 0.55; f.vel.z *= 0.55;
           if (f.spin) f.spin.multiplyScalar(0.5);
           if ((f.bounced ?? 0) < 2 && Math.abs(f.vel.y) > 0.25) {
-            const d = f.obj.position.distanceTo(new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld));
-            this.audio.play(this.soundSet(), "case_eject", Math.max(0.05, 0.5 - d * 0.08), 1 + (f.bounced ?? 0) * 0.15);
+            if (!f.bounced) this.audio.play("case_eject", 0.8, 1, f.obj.position.clone());
           }
           f.bounced = (f.bounced ?? 0) + 1;
           if (Math.abs(f.vel.y) < 0.1) { f.vel.y = 0; if (f.spin) f.spin.set(0, 0, 0); }
@@ -643,7 +616,6 @@ export class GunPlay {
     this.hud?.remove();
     this.hud = null;
     this.right.dispose(); this.left.dispose();
-    this.audio.dispose();
   }
 }
 

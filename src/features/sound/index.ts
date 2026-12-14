@@ -39,5 +39,13 @@ export const sound = defineFeature({
       keywords: ["sound", "audio", "sfx", "effect", "studio", "bite", "hiss", "spider", "shark", "mammoth", "wav", "ogg"],
       run: (ctx) => ctx.navigate(soundStudioHref()),
     },
+    {
+      id: "sound.every",
+      label: "Every sound (press to hear)",
+      group: "Builds",
+      icon: AudioLines,
+      keywords: ["sound", "ear", "gun", "shot", "reload", "roar", "bite", "creature", "missing", "hear"],
+      run: (ctx) => ctx.navigate("/sound?view=all"),
+    },
   ],
 });

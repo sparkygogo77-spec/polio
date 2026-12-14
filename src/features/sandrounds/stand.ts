@@ -12,8 +12,10 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ModelStage } from "@/features/models/viewer";
 import { changedParts, colsFor, feelOf, gridSpots, isEffect, newParts, partName, type Feel } from "./rules";
 import { Shot } from "./shot";
+import { clone as copyOf } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { hear, load } from "@/features/soundear/ear";
 
-export type StandItem = { key: string; label: string; name: string; url: string; words: string; feel?: unknown; why?: string; /** the move a round of moves asks about */ clip?: string };
+export type StandItem = { key: string; label: string; name: string; url: string; words: string; feel?: unknown; why?: string; /** the move a round of moves asks about */ clip?: string; /** 🔊 SOUNDEAR: the sound a round of sounds asks about ("trex/attack"), heard on that move */ sound?: string };
 export type Cell = {
   item: StandItem; /** in the grid: its place, size and (inside) the model, its middle at 0 */ box: THREE.Group; inner: THREE.Group;
   root: THREE.Object3D | null; shot: Shot | null; feel: Feel | null; shape: Record<string, number[]>; fresh: string[]; size: THREE.Vector3; bad?: string;
@@ -93,10 +95,13 @@ export class RoundStand {
     /* the asked one first, then the rest, three at a time */
     const queue = [...this.cells].sort((x, y) => Number(y.item.key === key) - Number(x.item.key === key));
     const loader = new GLTFLoader();
+    /* 🔊 SOUNDEAR: a round of sounds is one model many times over: its file is read once and copied, not fetched for each */
+    const files = new Map<string, ReturnType<GLTFLoader["loadAsync"]>>(), twice = (u: string) => items.filter((i) => i.url === u).length > 1;
+    const open = async (u: string) => { if (!twice(u)) return loader.loadAsync(u); let f = files.get(u); if (!f) { f = loader.loadAsync(u); files.set(u, f); } const g = await f; return { scene: copyOf(g.scene) as THREE.Group, animations: g.animations }; };
     const work = async () => {
       for (let c = queue.shift(); c; c = queue.shift()) {
         try {
-          const g = await loader.loadAsync(c.item.url);
+          const g = await open(c.item.url);
           if (this.ver !== me || this.st.disposed) return;
           this.fill(c, g.scene, g.animations);
         } catch (e) { c.bad = (e as Error).message; }
@@ -112,6 +117,8 @@ export class RoundStand {
   private fill(c: Cell, root: THREE.Object3D, clips: THREE.AnimationClip[]) {
     c.root = root;
     c.shot = new Shot(root, clips);
+    const ear = c.shot.speak(c.item.sound ? c.item.sound.split("/")[0]! : `${c.item.name} ${c.item.url}`);
+    if (ear && c.item.sound) { ear.only = { id: c.item.sound, clip: c.item.clip ?? "", heard: 0 }; void load(c.item.sound); }
     c.feel = feelOf(c.item, c.shot.measured);
     c.shot.own = c.feel; c.shot.want = c.feel;
     root.updateMatrixWorld(true);
@@ -185,9 +192,20 @@ export class RoundStand {
     a.bring({ id: `round:${c.item.key}`, name: c.item.name, url: c.item.url }, c.root);
     if (was) { a.turn.copy(turn); a.holder.position.copy(a.top).add(new THREE.Vector3(0, 1.1, 0)); a.holder.quaternion.copy(turn); } else a.lift();
     c.shot?.rest();
+    this.hear();
     this.light(c);
     this.st.sun.stale = true;
     this.onChange?.();
+  }
+  /** 🔊 SOUNDEAR: the option's sound, from the top, with the move it belongs to: each time it comes up, and at a press. */
+  hear(): boolean {
+    const c = this.shown, s = c?.shot;
+    if (!c?.item.sound || !s) return false;
+    s.ear?.again();
+    /* a move this file does not have: the sound alone */
+    if (!c.item.clip || !s.play(c.item.clip)) hear(c.item.sound, { solo: true, from: "round" });
+    this.st.wakeFights();
+    return true;
   }
   /** The one on the anvil back to its cell. */
   private takeBack() {
@@ -297,7 +315,7 @@ export class RoundStand {
     return {
       id: this.id, key: this.key, view: this.view, cells: this.cells.length, loaded: this.cells.filter((c) => c.root).length, bad: this.cells.flatMap((c) => (c.bad ? [`${c.item.key}: ${c.bad}`] : [])),
       sliding: this.old.length, hidden: this.cells.filter((c) => !c.box.visible).length, onAnvil: this.shown?.item.key ?? null, fresh: this.cell()?.fresh ?? [], lit: this.skin.length,
-      shots: this.shown?.shot?.shots ?? 0, want: this.shown?.shot?.want ?? null, own: this.shown?.feel ?? null, clip: this.shown?.shot?.now ?? "",
+      shots: this.shown?.shot?.shots ?? 0, want: this.shown?.shot?.want ?? null, own: this.shown?.feel ?? null, clip: this.shown?.shot?.now ?? "", sound: this.shown?.item.sound ?? "", heard: this.shown?.shot?.ear?.only?.heard ?? 0,
     };
   }
   dispose() { this.ver++; for (const c of [...this.cells, ...this.old.flatMap((o) => o.cells)]) this.drop(c); this.group.removeFromParent(); this.skinMat.dispose(); }

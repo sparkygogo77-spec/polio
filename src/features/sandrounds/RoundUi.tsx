@@ -13,7 +13,7 @@
  */
 import * as React from "react";
 import * as THREE from "three";
-import { Check, ChevronLeft, ChevronRight, Columns3, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Columns3, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, Volume2, X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -46,9 +46,9 @@ const stop = { onPointerDown: (e: React.SyntheticEvent) => e.stopPropagation(), 
 function itemsOf(s: Slide): StandItem[] {
   const raw = s.kind === "round" ? s.r.options : [];
   return optionsOf(s).flatMap((o) => {
-    const t = modelTake(o, HELPER_ORIGIN), r = raw.find((x) => x.key === o.key) as { fresh?: string; feel?: unknown; why?: string; clip?: string } | undefined;
+    const t = modelTake(o, HELPER_ORIGIN), r = raw.find((x) => x.key === o.key) as { fresh?: string; feel?: unknown; why?: string; clip?: string; sound?: string } | undefined;
     const words = r?.fresh ?? o.diff?.map((d) => d.says).join(", ") ?? "";
-    return t ? [{ key: o.key, label: o.label, name: t.name, url: t.url, words, why: r?.why ?? o.desc, ...(r?.feel ? { feel: r.feel } : {}), ...(o.clip ? { clip: o.clip } : {}) }] : [];
+    return t ? [{ key: o.key, label: o.label, name: t.name, url: t.url, words, why: r?.why ?? o.desc, ...(r?.feel ? { feel: r.feel } : {}), ...(o.clip ? { clip: o.clip } : {}), ...(r?.sound ? { sound: r.sound } : {}) }] : [];
   });
 }
 const plain = (label: string, k: string) => label.replace(new RegExp(`^${k}\\s*[·:-]\\s*`, "i"), "");
@@ -229,6 +229,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       if (e.altKey || e.ctrlKey || e.metaKey || stage()?.flyer?.on || keysTaken()) return;
       const score = rateKeyOf(e);
       if (score && "score" in score) { e.preventDefault(); e.stopImmediatePropagation(); live.current.rate(score.score); return; }
+      if (e.key === " " && stage()?.rounds?.hear()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2 }[e.key];
       if (!by) return;
       e.preventDefault(); e.stopImmediatePropagation();
@@ -301,7 +302,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   /* ⭐ RATEPLUS: while he walks with it in his hand, the anvil's cards are away; the rating stays */
   const inHand = !!stage()?.flyer?.on;
   /* 🎭 SKINFIT: a held thing is judged held: its three views stand where the anvil's cards do. Marks are drawn on the anvil's */
-  const heldRound = React.useMemo(() => isHeldRound(whole), [whole]), item1 = items[oi] ?? null, views = !!open && view === "one" && heldRound && three && !inHand && !marking && !!item1;
+  const heldRound = React.useMemo(() => isHeldRound(whole), [whole]), item1 = items[oi] ?? null, views = !!open && view === "one" && heldRound && three && !inHand && !marking && !!item1 && !item1.sound;
   const shown = view === "one" && !inHand && !views ? stand?.shown ?? null : null;
   const fresh = shown?.item.words ? shortNew(shown.item.words) : (shown?.fresh ?? []).join(", ");
   type Card = { id: string; part: string; body: React.ReactNode };
@@ -330,7 +331,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
 
   /* J, 12 Dec: "the shot animation being displayed should be a dynamic button placed inthe sandbox off the object that lets
      me play the animation in a click, it shouldnt jolt the camera": each move is a button under the model */
-  const clips = shown ? (shown.shot?.clips ?? []).filter((c) => !/idle|_hold$|_empty$/i.test(c.name) || /reload_empty$/i.test(c.name)).slice(0, 10) : [];
+  const clips = shown && !shown.item.sound ? (shown.shot?.clips ?? []).filter((c) => !/idle|_hold$|_empty$/i.test(c.name) || /reload_empty$/i.test(c.name)).slice(0, 10) : [];
   const moves = React.useRef<HTMLDivElement>(null);
   const playClip = (name: string) => { const sh = stand?.shown?.shot; if (!sh) return; if (sh.fireClip()?.name === name) sh.fire(1); else sh.play(name); stage()?.wakeFights(); };
 
@@ -404,6 +405,12 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       ) : null}
 
       {/* 🔨 ANVILFORGE: none while you Play: the hotbar has those pixels */}
+      {/* 🔊 SOUNDEAR: a round of sounds: one button under the model, hear it again with its move (Space too) */}
+      {shown?.item.sound && !marking && !stage()?.flyer?.on ? (
+        <div ref={moves} data-sandrounds-moves="" {...stop} style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}>
+          <button type="button" data-sandrounds-hear={shown.item.sound} title="Hear it again with its move (Space)" onClick={() => stand?.hear()} className="tactile" style={{ ...key, height: 28, padding: "0 12px", pointerEvents: "auto", background: BG, borderColor: "#4ff08f", borderRadius: 14 }}><Volume2 size={14} color="#4ff08f" />Hear it again</button>
+        </div>
+      ) : null}
       {clips.length && !marking && !stage()?.flyer?.on ? (
         <div ref={moves} data-sandrounds-moves="" {...stop} className="flex flex-wrap justify-center" style={{ position: "absolute", left: 0, top: 0, gap: 4, maxWidth: Math.max(130, room - cw * 2 - 24), pointerEvents: "none" }}>
           {clips.map((c) => <button key={c.name} type="button" data-sandrounds-clip={c.name} title={`Play ${c.name}: the view stands still`} onClick={() => playClip(c.name)} className="tactile" style={{ ...key, height: 22, pointerEvents: "auto", background: BG, borderColor: "rgba(70,230,255,.5)", borderRadius: 11 }}><span aria-hidden style={{ color: NEW, fontSize: 9 }}>▶</span>{c.name.replace(/^[a-z]+_/i, "").replace(/[_-]+/g, " ")}</button>)}

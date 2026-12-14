@@ -102,6 +102,8 @@ export class Companion {
     }
     root.removeFromParent(); root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1);
     const shot = clips.length ? new Shot(root, clips) : null;
+    /* 🔊 SOUNDEAR: what he fires is heard from where he stands */
+    if (shot) { shot.speak(`${gift.name} ${gift.url ?? ""}`); shot.where = () => root.getWorldPosition(new THREE.Vector3()); }
     const box = new THREE.Group(), b = this.boxOf(root), s = b.getSize(new THREE.Vector3()), mid = b.getCenter(new THREE.Vector3());
     const inner = new THREE.Group(); inner.add(root); inner.position.copy(mid).negate();
     box.add(inner); box.scale.setScalar(Math.min(1.8, 0.42 / Math.max(s.x, s.y, s.z, 1e-3)));

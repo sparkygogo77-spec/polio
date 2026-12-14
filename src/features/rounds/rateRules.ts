@@ -33,6 +33,7 @@ export interface KindAsk { id: string; title: string; options: readonly { label?
 export function kindOf(r: KindAsk): Kind {
   const id = r.id.toLowerCase(), all = r.title.toLowerCase(), first = all.replace(/^\W*round \d+\s*:\s*/, "").split(/[.:]\s/)[0]!;
   const takes = r.options.some((o) => !!(o.glb || o.model)), pictures = r.options.some((o) => !!o.picture);
+  if (/-sounds?(-|\d|$)/.test(id)) return "sound";
   if (/-anim(-|\d|$)|^anim\d*-|-(walk|cloak|flips)$/.test(id)) return "animation";
   if (/^attach/.test(id) || /^\W*(\w+ )?attachments?\b/.test(all)) return "attachment";
   if (/\bsounds?\b(?! studio)/.test(first) && !takes && !pictures) return "sound";
