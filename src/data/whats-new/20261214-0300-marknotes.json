@@ -1,0 +1,66 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T03:00:00Z",
+  "added": [
+    {
+      "words": "The floating note boxes in the sandbox have a Send key, and Enter sends. Shift+Enter still starts the next note",
+      "where": "[data-mark-words-send]",
+      "open": [
+        "[data-model-board-markup-open]"
+      ],
+      "in": "Mark models"
+    },
+    {
+      "words": "What you type in any floating box shows at once as a numbered note in the C-Panel, and notes on models go with your Send there",
+      "where": "[data-note-anchor]",
+      "open": [],
+      "in": "C-Panel"
+    },
+    {
+      "words": "Close Mark up with notes waiting and it says they are kept, not sent, with Send beside it",
+      "where": "[data-model-notes-waiting]",
+      "open": [],
+      "in": "Sandbox"
+    },
+    {
+      "words": "What you select wears the see-through cyan of New with a slight glint, so the texture stays readable",
+      "where": "[data-sandselect-mode=\"select\"]",
+      "open": [
+        "[data-model-board-markup-open]"
+      ],
+      "in": "Mark models"
+    },
+    {
+      "words": "In Play, picking a part with Select leaves the mouse free, so you can reach the note box. A drag still turns the view",
+      "where": "[data-mark-words-3d]",
+      "open": [
+        "[data-model-board-markup-open]"
+      ],
+      "in": "Mark models"
+    },
+    {
+      "words": "Typing q in a note while you Play writes a q. It used to hand your item to the villager",
+      "where": "[data-mark-words-input]",
+      "open": [
+        "[data-model-board-markup-open]"
+      ],
+      "in": "Sandbox"
+    },
+    {
+      "words": "Note boxes stand beside what you marked and keep off every panel, bar and key. The hotbar no longer lies over the note bar",
+      "where": "[data-mark-words-3d]",
+      "open": [
+        "[data-model-board-markup-open]"
+      ],
+      "in": "Sandbox"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The x, y and z stretch grips and the 1 ·f1 key on the note box. The angle, frame and time still go with each note",
+      "where": "[data-mark-words-3d]",
+      "open": [],
+      "in": "Mark models"
+    }
+  ]
+}

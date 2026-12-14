@@ -2,6 +2,7 @@ import { PenLine } from "lucide-react";
 import { defineFeature } from "@/core/types";
 import { MarkupButton } from "./MarkupButton";
 import { MarkupLayer } from "./MarkupLayer";
+import { RemovedMarks } from "./RemovedMarks";
 import { DrawboxButton } from "@/features/drawbox/DrawboxButton";
 import { toggleDrawbox } from "@/features/drawbox/store";
 import { openMarkup } from "./store";
@@ -33,6 +34,8 @@ export const markup = defineFeature({
     /* 🔲 DRAWBOX (J, 6 Dec 2026): drag a box where an interface or icon should live and prompt inside it. */
     { id: "markup.drawbox", order: 21.65, component: DrawboxButton, routes: onSiteRoutes },
     { id: "markup.layer", order: 98.8, component: MarkupLayer, routes: onSiteRoutes },
+    /* 🖍 MARKNOTES: a removed part is crossed on the part itself, with Mark up open or shut. */
+    { id: "markup.removed", order: 98.9, component: RemovedMarks, routes: onSiteRoutes },
     /* 🖍️ MARKUP4 Part 5 (J, 25 Nov 2026: "delete the changes live building not started floating thing entirely"): the
        sent edits' floating Queued changes box and its ghosts are gone; the queue data (pending.ts) stays. */
   ],

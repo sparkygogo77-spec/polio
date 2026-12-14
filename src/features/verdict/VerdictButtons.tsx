@@ -18,6 +18,7 @@ import { sendIterate, setTicked as keepTicked, tickedOf, useTicked, useVerdicts,
 import { usePromptPictures } from "@/features/agents/park/promptPictures";
 import { answerWithPictures } from "@/features/agents/panel/inlineTokens";
 import { postPress } from "@/features/markup/MarkupLayer";
+import { useFloatNote } from "@/features/agents/park/floatNotes";
 import { RateScales } from "@/features/rounds/RateScales";
 import { hasRates, kindOf } from "@/features/rounds/rateRules";
 import { ratesOf, useRates } from "@/features/rounds/rates";
@@ -50,6 +51,8 @@ export function VerdictButtons({ question, option, disabled, size = "small", sub
   const score = draft?.score ?? went?.score, text = draft?.words ?? went?.words ?? "";
   const [open, setOpen] = React.useState(false);
   const setWords = React.useCallback((v: string) => setDraft(question, option, { words: v }), [question, option]);
+  /* 🖍 MARKNOTES: words not sent yet stand in the C-Panel's note list too. */
+  useFloatNote(`rate:${question}:${option}`, `on ${option.toUpperCase()}`, draft?.words ?? "", setWords);
   const pp = usePromptPictures(text, setWords, `verdict:${question}:${option}`);
   /* 🖼 PROMPTPICS: pictures on the words wait for Send like the words; they go ahead of it as a note on the option. */
   const now = React.useRef({ pp, text });

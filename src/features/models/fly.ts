@@ -183,6 +183,8 @@ export class Flyer {
     const up = (e: KeyboardEvent) => { this.moves.release(e.code); if (this.player.release(e.code)) { e.stopPropagation(); } };
     const blur = () => { this.player.clear(); this.moves.clear(); this.kit?.attack(false); this.charge?.(false, { left: false, right: false }); };
     const press = (e: PointerEvent) => {
+      /* 🖍 MARKNOTES: while Select is on, a click picks a part and its note box opens: the mouse stays his (taken, he could not reach the box). A drag still turns the view. */
+      if (e.button === 0 && !this.locked() && (el.closest("[data-sandselect]") || el.querySelector("[data-sandselect]"))) { this.drag = { x: e.clientX, y: e.clientY }; this.cursor = false; return; }
       /* ✋ PLAYHAND: with a block in your hand a right press places it; with anything else it is the cursor menu (pick C). */
       if (e.button === 2 && this.play && !this.cursor && this.onUse?.()) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
       if (e.button === 2 && this.play && this.locked() && this.kit?.use({ x: this.player.x, feet: this.player.y - EYE, z: this.player.z })) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }

@@ -257,7 +257,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   }, [stage]);
   /* Q drops what is in your hand, as in the game */
   React.useEffect(() => {
-    const q = (e: KeyboardEvent) => { const f = stage()?.flyer; if (e.code !== "KeyQ" || e.repeat || e.ctrlKey || !f?.on || !f.play) return; e.preventDefault(); e.stopImmediatePropagation(); void give(); };
+    const q = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return; /* 🖍 MARKNOTES: a q in a note is a letter */ const f = stage()?.flyer; if (e.code !== "KeyQ" || e.repeat || e.ctrlKey || !f?.on || !f.play) return; e.preventDefault(); e.stopImmediatePropagation(); void give(); };
     window.addEventListener("keydown", q, true);
     return () => window.removeEventListener("keydown", q, true);
   }, [give, stage]);

@@ -37,14 +37,17 @@ const swallow = (e: Event) => {
 };
 
 /** After Mark up's layer is gone: each part the pointer is no longer over hears the leave it missed, so its popup closes. */
+let leaving: { timer: number; list: typeof held } | null = null;
 function handOn(list: typeof held) {
-  window.setTimeout(() => {
+  const timer = window.setTimeout(() => {
+    leaving = null;
     for (const { target, type, init } of list.values()) {
       if (!target.isConnected || target.matches(":hover")) continue;
       const { pointer, ...rest } = init;
       target.dispatchEvent(pointer ? new PointerEvent(type, rest) : new MouseEvent(type, rest));
     }
   }, 60);
+  leaving = { timer, list };
 }
 
 /** Copies every `:hover` rule under `list` to a twin keyed on the mark, beside it. */
@@ -79,6 +82,8 @@ export const isFrozen = () => frozen;
 export function freeze() {
   if (frozen || typeof window === "undefined" || getSetting<boolean>(FREEZE_SETTING) === false) return;
   frozen = true;
+  /* 🖍 MARKNOTES: frozen again before the last leaves were handed on: they wait for this thaw. */
+  if (leaving) { window.clearTimeout(leaving.timer); held = leaving.list; leaving = null; }
   for (const t of LEAVES) window.addEventListener(t, swallow, true);
   for (const el of document.querySelectorAll(":hover")) el.setAttribute(MARK, "");
   for (const s of [...document.styleSheets]) twin(s);
