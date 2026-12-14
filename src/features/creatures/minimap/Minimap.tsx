@@ -11,6 +11,7 @@
  * It also keeps the faint status rims on the models (`stage/outline.ts`) up to date, and holds their on/off switch.
  */
 import * as React from "react";
+import { frameLoop, viewInterval } from "@/core/lib/atRest";
 import { ChevronDown, Map as MapIcon, Minus, Plus } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import { minimapNow, outlineState, setOutlines, statusTint, stepOutlines, type MapWorld } from "@/features/models/stage/outline";
@@ -90,14 +91,13 @@ export function Minimap({ stage, urls, onPick, style, side }: { stage: () => Mod
       }
     };
     step();
-    const t = window.setInterval(step, 250);
+    const t = viewInterval(step, 250);
     return () => { alive = false; window.clearInterval(t); };
   }, [stage]);
   /* 🗺 MAP2: each frame the map turns with the camera (your view is always up, you are in the middle). Only attributes are set here, no React render. */
   React.useEffect(() => {
-    let raf = 0, last = "";
+    let last = "";
     const loop = () => {
-      raf = requestAnimationFrame(loop);
       const st = stage(), n = nowRef.current;
       if (!st || !n || !saved.open) return;
       const c = st.camera.position, t = st.controls.target, cam = { x: c.x, z: c.z, tx: t.x, tz: t.z };
@@ -120,8 +120,7 @@ export function Minimap({ stage, urls, onPick, style, side }: { stage: () => Mod
       const a = Math.atan2(ny - SIZE / 2, nx - SIZE / 2), rr = SIZE / 2 - 7;
       northRef.current?.setAttribute("transform", `translate(${(SIZE / 2 + Math.cos(a) * rr).toFixed(1)} ${(SIZE / 2 + Math.sin(a) * rr + 3).toFixed(1)})`);
     };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    return frameLoop(loop);
   }, [stage, saved.open, saved.zoom]);
   /* For tests (tests/minimap-live.mjs): the rims on the models now, and the map's numbers. */
   React.useEffect(() => {

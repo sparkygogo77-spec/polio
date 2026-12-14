@@ -6,6 +6,7 @@
  * starts with the marked models' names, so a send is the same press the Builder's line makes (`/lanes/press`).
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { create } from "zustand";
@@ -30,7 +31,7 @@ export function PromptTab() {
   React.useEffect(() => {
     if (!on) return;
     void readLanes();
-    const t = window.setInterval(() => void readLanes(), 5000);
+    const t = shownInterval(() => void readLanes(), 5000);
     return () => window.clearInterval(t);
   }, [on]);
   const col = React.useMemo(() => currentOf(columnsOf(read ?? null)), [read]);

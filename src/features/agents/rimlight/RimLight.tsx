@@ -6,6 +6,7 @@
  * defaults live in `rim.ts`; the settings page is `RimSettings.tsx`.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { create } from "zustand";
 import { DEFAULT_RIM, RIM_COLOUR, RIM_KEY, RIM_KIND, cleanRim, idleMinutes, runsOf, takeOf, waitLeft, type RimPrefs, type RimState } from "./rim";
 
@@ -35,7 +36,7 @@ export function useRimPrefs(): RimPrefs {
 /** A minute-ticking clock, so green's time runs down and a timed-out chat hides without a feed change. */
 export function useMinute(): number {
   const [n, setN] = React.useState(() => Date.now());
-  React.useEffect(() => { const t = window.setInterval(() => setN(Date.now()), 20_000); return () => window.clearInterval(t); }, []);
+  React.useEffect(() => { const t = shownInterval(() => setN(Date.now()), 20_000); return () => window.clearInterval(t); }, []);
   return n;
 }
 

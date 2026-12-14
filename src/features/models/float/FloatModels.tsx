@@ -9,6 +9,7 @@
  * it nearer (Ctrl + wheel or a pinch still zooms the board), its head moves it, its corner sizes it.
  */
 import * as React from "react";
+import { viewInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Square, X } from "lucide-react";
 import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
@@ -197,7 +198,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       const p = st.camera.position, t = st.controls.target;
       keepView({ id: m.id, name: m.name, ...(tl ? { frame: Math.floor(tl.time * 24) + 1, paused: tl.paused } : {}), cam: { p: [p.x, p.y, p.z], t: [t.x, t.y, t.z] }, ...(panelOpen.current ? { markup: true } : {}) });
     };
-    const iv = window.setInterval(save, 500);
+    const iv = viewInterval(save, 500);
     window.addEventListener("pagehide", save);
     return () => { save(); window.clearInterval(iv); window.removeEventListener("pagehide", save); };
   }, [ctrl, m.id, m.name]);
@@ -796,7 +797,7 @@ function useFocusStage(on: boolean): { stage: HTMLDivElement | null; strip: HTML
       }
     };
     fit();
-    const iv = window.setInterval(fit, 500);
+    const iv = viewInterval(fit, 500);
     window.addEventListener("resize", fit);
     setStage(el); setStrip(bar);
     return () => { window.clearInterval(iv); window.removeEventListener("resize", fit); ro.disconnect(); veil.remove(); el.remove(); bar.remove(); setStage(null); setStrip(null); };

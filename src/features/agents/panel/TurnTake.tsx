@@ -8,6 +8,7 @@
  * per address and shared (each view clones it). Everything is freed when the view goes.
  */
 import * as React from "react";
+import { atRest } from "@/core/lib/atRest";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -69,7 +70,7 @@ export function TurnTake({ url, clip = "", w, h, drag = true, label = "", spin =
       if (gone) return;
       raf = requestAnimationFrame(frame);
       const dt = Math.min(0.1, clock.getDelta());
-      if (!seen || document.hidden) return;
+      if (!seen || document.hidden || atRest("calm")) return;
       if (!held && spin) yaw += dt * 0.45;
       turn.rotation.set(pitch, yaw, 0);
       mixer?.update(dt);

@@ -6,6 +6,7 @@
 
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { BookOpen, Bot, Circle, CircleCheck, CircleHelp, FlaskConical, GitMerge, Hammer, Image as ImageIcon, Lock, Map as MapIcon, MessageSquare, Pencil, Server, SquareTerminal, User, type LucideIcon } from "lucide-react";
 import { FEED_KINDS, type FeedKind, type FeedLine } from "./oneFeed";
 import { usePartLook } from "./partLook";
@@ -109,7 +110,7 @@ export function FeedBox({ lines, open, ask, maxHeight = 220, onOpen, tail, worki
   const ref = React.useRef<HTMLOListElement>(null);
   /* 🖥 CPANEL5b (J, 6 Dec 11:09): a rolling clock of this turn only: from J's last line (else the first line) until now while it works, and the turn's length once it stops. */
   const [tick, setTick] = React.useState(() => Date.now());
-  React.useEffect(() => { if (!working) return; const id = window.setInterval(() => setTick(Date.now()), 1000); return () => window.clearInterval(id); }, [working]);
+  React.useEffect(() => { if (!working) return; const id = shownInterval(() => setTick(Date.now()), 1000); return () => window.clearInterval(id); }, [working]);
   const lastYou = [...lines].reverse().find((l) => l.kind === "you");
   const start = lastYou?.at ?? lines[0]?.at;
   const end = working ? Math.max(tick, lines[lines.length - 1]?.at ?? 0) : lines[lines.length - 1]?.at;
