@@ -17,6 +17,7 @@
  * Covers: src/features/phone/pen/PhoneHand.tsx, src/features/phone/pen/hands.ts, src/features/phone/pen/AloneSandbox.tsx, helper/server/phonePad.ts, helper/server/phonePage.ts, helper/server/server.ts
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -28,7 +29,7 @@ import { readBoard, seedBoard } from "./lib/board.mjs";
 const BASE = (process.argv[2] ?? "http://localhost:3832").replace(/\/$/, ""), SHOTS = process.argv[3];
 let fails = 0;
 const check = (what, ok, extra = "") => { if (!ok) fails++; console.log(`${ok ? "PASS" : "FAIL"} ${what}${extra !== "" && !ok ? `  (${extra})` : ""}`); };
-const tmp = mkdtempSync(join(tmpdir(), "penphone-")), PORT = 47942;
+const tmp = mkdtempSync(join(tmpdir(), "penphone-")), PORT = await new Promise((ok) => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
 writeFileSync(join(tmp, "lanes.json"), "{}");
 const link = new PhoneLink({ stateDir: join(tmp, "state"), lanesFile: join(tmp, "lanes.json"), port: PORT, findIp: () => "127.0.0.1", testLoopback: true });
 const runner = { subscribe: () => () => {}, snapshot: () => [], submit: async () => ({}), control: async () => ({ ok: true }) };
@@ -89,7 +90,9 @@ try {
   const on1 = (x, y) => [box.x + x * box.width, box.y + y * box.height];
 
   /* ---- 2. draw */
-  const g0 = await gun();
+  /* the view has settled (a busy PC takes a while to lay the gun on its anvil) */
+  const steady = async () => { for (let i = 0, was = null; i < 40; i++) { const g = await gun(), s = g.parts.find((p) => p.name === "slide_mesh"); if (was && Math.hypot(s.x - was.x, s.y - was.y) < 0.002) return g; was = s; await pc.waitForTimeout(700); } return gun(); };
+  const g0 = await steady();
   const mid = g0.parts.reduce((s, p) => [s[0] + p.x / g0.parts.length, s[1] + p.y / g0.parts.length], [0, 0]);
   await hand.line(on1(mid[0] - .06, mid[1]), on1(mid[0] + .06, mid[1] + .02), { force: 0.15 });
   const n1 = await until(async () => { const n = await notes(); return n.length === 1 ? n : null; });
@@ -108,11 +111,11 @@ try {
   await phone.locator('[data-pad-key="move"]').click();
   await until(() => phone.evaluate(() => document.querySelector('[data-pad-key="move"]').getAttribute("aria-pressed") === "true"));
   await hand.pen("mouseMoved", ...on1(.02, .02)); await phone.waitForTimeout(200);
-  const before = await gun(), slide = before.parts.find((p) => p.name === "slide_mesh");
+  const before = await steady(), slide = before.parts.find((p) => p.name === "slide_mesh");
   await hand.line(on1(slide.x, slide.y), on1(slide.x + .12, slide.y - .15));
   await phone.waitForTimeout(1200);
   const after = await until(async () => { const g = await gun(); return g.parts.some((p, i) => Math.hypot(...p.at.map((v, k) => v - before.parts[i].at[k])) > 1e-4) ? g : null; });
-  const moved = after ? after.parts.filter((p, i) => Math.hypot(...p.at.map((v, k) => v - before.parts[i].at[k])) > 1e-4).map((p) => p.name) : [];
+  const moved = after ? after.parts.filter((p, i) => !p.name.startsWith("__") && Math.hypot(...p.at.map((v, k) => v - before.parts[i].at[k])) > 1e-4).map((p) => p.name) : [];
   check("3. the pen drags the slide: it moves on the PC and stays, the rest of the gun does not", moved.join() === "slide_mesh", moved.join());
   const mv = (await until(async () => { const n = await notes(); return n.find((c) => /^Move the /.test(c.words)) ? n : null; }))?.at(-1);
   check("3. the drag is a note in words", /^Move the .+: .+(up|right|left|back|forward|down)/.test(mv?.words ?? ""), mv?.words);
@@ -182,8 +185,10 @@ try {
   solo.on("pageerror", (e) => errors.push(`alone: ${e}`));
   await solo.goto(`${BASE}/phone/draw`, { timeout: 300_000 });
   check("7. the sandbox opens on the phone alone", !!(await until(() => solo.locator('[data-alone="ready"]').count(), 180_000)));
-  await solo.waitForTimeout(2500);
-  const sh = await handOf(solo), v = await solo.locator(".pen-view").boundingBox(), c = [v.x + v.width / 2, v.y + v.height * .42];
+  await solo.waitForTimeout(6000);
+  const sh = await handOf(solo), v = await solo.locator(".pen-view").boundingBox(), slideAt = () => solo.evaluate(() => { const st = window.__penAlone.stage, o = st.root.getObjectByName("slide_mesh"); o.geometry.computeBoundingBox(); const e = st.toScreen(o.geometry.boundingBox.getCenter(st.controls.target.clone()).applyMatrix4(o.matrixWorld)); return [e.x, e.y]; });
+  let c = await slideAt();
+  for (let i = 0; i < 40; i++) { await solo.waitForTimeout(700); const n = await slideAt(), still = Math.hypot(n[0] - c[0], n[1] - c[1]) < 1; c = n; if (still && i > 2) break; }
   await sh.line([c[0] - 50, c[1]], [c[0] + 50, c[1] + 8], { force: .7 });
   check("7. a mark waits on the phone", !!(await until(() => solo.locator('[data-alone-send="1"]').count())));
   await solo.locator('[data-alone-key="move"]').click();

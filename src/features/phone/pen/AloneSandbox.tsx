@@ -101,6 +101,8 @@ export function AloneSandbox() {
       for (const k of ["contextmenu", "touchstart", "touchmove"]) el.addEventListener(k, no, { passive: false });
       const beat = window.setInterval(() => h.tick(performance.now()), 60);
       shut = () => { window.clearInterval(beat); window.clearTimeout(keeping); cancelAnimationFrame(frame); off(); for (const k of Object.keys(KIND)) el.removeEventListener(k, on as EventListener); for (const k of ["contextmenu", "touchstart", "touchmove"]) el.removeEventListener(k, no); h.dispose(); mark.dispose(); stage.dispose(); };
+      /* for tests/penphone.mjs: where a part is on the glass */
+      (window as unknown as { __penAlone?: unknown }).__penAlone = { stage, hands: h };
       setHands(h); setState(h.state()); setSaid(world ? "" : "The world did not load: the model shows alone");
     });
     return () => { gone = true; shut(); };

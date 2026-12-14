@@ -64,7 +64,7 @@ check("a note's picture must be a picture", noteFrom({ id: "abcdef1", picture: "
 check("the phone only ever hands notes to a Tailscale address", pcFrom("#pc=100.101.102.103:47822") === "100.101.102.103:47822" && ["#pc=192.168.1.4:47822", "#pc=100.1.2.3:80", "#pc=evil.test:80", "#pc=100.101.102.103:47822/x"].every((h) => pcFrom(h) === null));
 
 /* ---- 4. the door */
-const tmp = mkdtempSync(join(tmpdir(), "penphone-")), PORT = 47941, host = `127.0.0.1:${PORT}`;
+const tmp = mkdtempSync(join(tmpdir(), "penphone-")), PORT = await new Promise((ok) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); }), host = `127.0.0.1:${PORT}`;
 writeFileSync(join(tmp, "lanes.json"), "{}");
 const link = new PhoneLink({ stateDir: join(tmp, "state"), lanesFile: join(tmp, "lanes.json"), port: PORT, findIp: () => "127.0.0.1", testLoopback: true });
 const knock = (o = {}) => new Promise((done) => {
