@@ -112,6 +112,8 @@ figcaption span{flex:1;color:var(--soft);font-size:13px}
     $("#pair").classList.remove("on");
     const j = await r.json().catch(() => null);
     if (!j || !j.ok) { $("#reach").textContent = "PC not reached"; return; }
+    /* 📱 PHONEBUILD: paired, and the Builder is open to this phone: its home is the page he came for. */
+    if (j.builder && !location.pathname.endsWith("/quick")) { location.replace("/phone/home"); return; }
     $("#reach").textContent = "PC on"; $("#reach").style.color = "#7dffb0"; $("#reach").dataset.phoneReach = "ok";
     const key = JSON.stringify(j);
     if (key !== last && !document.activeElement?.closest?.("[data-phone-round]")) { last = key; draw(j); }

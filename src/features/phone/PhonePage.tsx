@@ -164,7 +164,7 @@ function Models({ on }: { on: boolean }) {
   );
 }
 
-type Link = { ok: boolean; on: boolean; tailscale: string | null; url: string | null; code: string | null; paired: boolean; error?: string };
+type Link = { ok: boolean; on: boolean; tailscale: string | null; url: string | null; code: string | null; paired: boolean; builder?: boolean; error?: string };
 /**
  * 📱 PHONE 2: J's own switch for the phone link (off until he presses it), the address to open on his phone and the
  * 6-digit code to type there. Read from this PC's Helper; a Helper from before this shows nothing.
@@ -186,7 +186,7 @@ function YourPhone() {
     <div data-phone-link={l.on ? "on" : "off"}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <span style={{ flex: 1, fontSize: 13.5 }}>{l.on ? <>On, at <b data-phone-url>{l.url}</b></> : l.tailscale ? "Off. Tailscale is on this PC." : "Off. Tailscale isn't on this PC yet."}</span>
-        <button type="button" data-phone-switch disabled={busy} onClick={() => void press("/phone/switch", { on: !l.on })} style={pressStyle(!l.on)}>{l.on ? "Turn off" : "Turn on"}</button>
+        <button type="button" data-phone-switch disabled={busy} onClick={() => { const on = !l.on; void press("/phone/switch", { on }).then(() => (on && l.builder !== undefined ? press("/phone/builder", { on }) : undefined)); }} style={pressStyle(!l.on)}>{l.on ? "Turn off" : "Turn on"}</button>
       </div>
       {l.error ? <div style={{ marginTop: 6, fontSize: 13, color: "#ff8a96" }}>{l.error}</div> : null}
       {l.on ? (
@@ -194,6 +194,12 @@ function YourPhone() {
           {l.code
             ? <div style={{ fontSize: 13, color: SOFT }}>On your phone, open the address above and type <b data-phone-code style={{ display: "block", margin: "6px 0", color: INK, font: "800 30px/1 ui-monospace, monospace", letterSpacing: "0.25em" }}>{l.code.slice(0, 3)} {l.code.slice(3)}</b>It lasts 5 minutes.</div>
             : <div style={{ fontSize: 13, color: SOFT }}>{l.paired ? "Your phone is paired." : "No code waiting."}</div>}
+          {l.builder !== undefined ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "12px 0" }}>
+              <span style={{ flex: 1, fontSize: 13.5 }}><b style={{ display: "block" }}>The Builder on your phone</b><span style={{ color: SOFT }}>{l.builder ? "On: panel, questions, models, sandbox and starting chats, at the same address." : "Off. Your phone shows pictures and chats only."}</span></span>
+              <button type="button" data-phone-builder={l.builder ? "on" : "off"} disabled={busy} onClick={() => void press("/phone/builder", { on: !l.builder })} style={pressStyle(!l.builder)}>{l.builder ? "Turn off" : "Turn on"}</button>
+            </div>
+          ) : null}
           <button type="button" data-phone-newcode disabled={busy} onClick={() => void press("/phone/code", {})} style={{ ...pressStyle(false), marginTop: 8, padding: "8px 12px", minHeight: 36, fontSize: 13 }}>{l.paired ? "Pair another code" : "New code"}</button>
         </div>
       ) : null}

@@ -15,13 +15,19 @@
  * - What the phone may do: read the rounds, checks and chats (`phoneFeed`), read a round's or check's own picture, and
  *   vote (a `choose` press on an open round's own option, or a `check` press on an open check), the same rows a
  *   Builder press writes. Writes also need Origin = this address. No prompts, no other file writes.
+ * - 📱 PHONEBUILD (14 Dec 2026): with its own switch, `builder`, off until J presses it: the paired phone may also open the
+ *   Builder through this address (`phoneDoor.ts`): the live site, and the Helper routes the live Builder itself uses.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Pairing } from "./pairing.ts";
 import { lanesFileAt, lanesFileHeaders, pressLanes } from "./lanes.ts";
+import { PhoneDoor, type DoorOpts } from "./phoneDoor.ts";
+import { homeOf } from "../../src/features/phone/home/homeFeed.ts";
 import { PHONE_PAGE } from "./phonePage.ts";
 
 export const PHONE_PORT = 47822;
@@ -97,9 +103,11 @@ function readPresses(file: string): Raw[] {
 
 /* ---------------------------------------------------------------- the switch and the listener */
 
-export interface PhoneState { on: boolean; tailscale: string | null; url: string | null; code: string | null; paired: boolean; error?: string }
+export interface PhoneState { on: boolean; tailscale: string | null; url: string | null; code: string | null; paired: boolean; builder: boolean; error?: string }
 
 export interface PhoneLinkOpts {
+  /** 📱 PHONEBUILD: where the Builder and this Helper answer (a test: its own two). */
+  door?: DoorOpts;
   stateDir: string; lanesFile: string; port?: number;
   /** Where this PC's Tailscale address comes from (a test: a fixed one). */
   findIp?: () => string | null;
@@ -113,11 +121,22 @@ export class PhoneLink {
   private code: { value: string; until: number } | null = null;
   readonly pairing: Pairing;
   private readonly opts: PhoneLinkOpts;
+  readonly door: PhoneDoor;
   constructor(opts: PhoneLinkOpts) {
+    this.door = new PhoneDoor(opts.door);
     this.opts = opts;
     this.pairing = new Pairing({ file: join(opts.stateDir, "phone-pairing.json"), show: (value) => { this.code = { value, until: Date.now() + 5 * 60_000 }; } });
   }
   private get settingsFile() { return join(this.opts.stateDir, "phone-link.json"); }
+  /** 📱 PHONEBUILD: may the phone open the Builder? Off until J's press, and off with the link. */
+  private get builderFile() { return join(this.opts.stateDir, "phone-builder.json"); }
+  get builder(): boolean { if (!this.server) return false; try { return JSON.parse(readFileSync(this.builderFile, "utf8")).on === true; } catch { return false; } }
+  setBuilder(on: boolean): PhoneState {
+    if (on && !this.server) return { ...this.state(), error: "turn the phone on first" };
+    mkdirSync(this.opts.stateDir, { recursive: true });
+    writeFileSync(this.builderFile, JSON.stringify({ on }));
+    return this.state();
+  }
   private wanted(): boolean { try { return JSON.parse(readFileSync(this.settingsFile, "utf8")).on === true; } catch { return false; } }
   get port() { return this.opts.port ?? PHONE_PORT; }
   get address() { return this.addr; }
@@ -125,7 +144,7 @@ export class PhoneLink {
   state(): PhoneState {
     const ip = this.addr ?? (this.opts.findIp ?? tailscaleIp)();
     const code = this.code && Date.now() < this.code.until ? this.code.value : null;
-    return { on: !!this.server, tailscale: ip, url: this.server && this.addr ? `http://${this.addr}:${this.port}/phone` : null, code, paired: this.pairing.paired };
+    return { on: !!this.server, tailscale: ip, url: this.server && this.addr ? `http://${this.addr}:${this.port}/phone` : null, code, paired: this.pairing.paired, builder: this.builder };
   }
 
   /** At the Helper's start: on again only if J left it on and Tailscale is here. */
@@ -136,6 +155,7 @@ export class PhoneLink {
     mkdirSync(this.opts.stateDir, { recursive: true });
     if (!on) {
       writeFileSync(this.settingsFile, JSON.stringify({ on: false }));
+      this.setBuilder(false);
       await this.stop();
       this.pairing.unpair();
       this.code = null;
@@ -172,7 +192,12 @@ export class PhoneLink {
     const url = new URL(req.url ?? "/", origin), path = url.pathname, method = req.method ?? "GET";
     /* A write must come from this page itself. */
     if (method !== "GET" && req.headers.origin !== origin) return send(403, { ok: false, error: "not from the phone page" });
-    if (method === "GET" && (path === "/" || path === "/phone")) {
+    /* 📱 PHONEBUILD: one address: a paired phone lands on its home; another page without the key lands on the code entry. */
+    const key = this.pairing.check(cookieOf(req));
+    const go = (to: string) => { res.writeHead(302, { location: to, "cache-control": "no-store" }); res.end(); };
+    if (method === "GET" && (path === "/" || path === "/phone") && key && this.builder) return go("/phone/home");
+    if (method === "GET" && !key && this.builder && /text\/html/.test(req.headers.accept ?? "") && !["/", "/phone", "/phone/quick", "/phone/pad"].includes(path)) return go("/phone");
+    if (method === "GET" && (path === "/" || path === "/phone" || path === "/phone/quick")) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY", "content-security-policy": "default-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'" });
       return res.end(PHONE_PAGE);
     }
@@ -184,8 +209,8 @@ export class PhoneLink {
       return send(200, { ok: true }, { "set-cookie": `${COOKIE}=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
     }
     /* Everything else needs the key. */
-    if (!this.pairing.check(cookieOf(req))) return send(401, { ok: false, error: "not paired: type the code the Builder shows on your PC" });
-    if (method === "GET" && path === "/phone/feed") { const f = phoneFeed(this.opts.lanesFile); return f ? send(200, { ok: true, ...f }) : send(404, { ok: false, error: "no lanes.json on this PC" }); }
+    if (!key) return send(401, { ok: false, error: "not paired: type the code the Builder shows on your PC" });
+    if (method === "GET" && path === "/phone/feed") { const f = phoneFeed(this.opts.lanesFile); return f ? send(200, { ok: true, builder: this.builder, ...f }) : send(404, { ok: false, error: "no lanes.json on this PC" }); }
     if (method === "GET" && path.startsWith("/phone/file/")) {
       let rel = "";
       try { rel = path.slice("/phone/file/".length).split("/").map(decodeURIComponent).join("/"); } catch { /* no such file */ }
@@ -215,7 +240,23 @@ export class PhoneLink {
       const r = pressLanes(presses, { kind: "check", target: check.id });
       return send(r.ok ? 200 : r.status, r);
     }
+    /* 📱 PHONEBUILD: the rest is the Builder, when J switched it on. */
+    if (this.builder && method === "GET" && path === "/phone/home/feed") return this.homeFeed(req, res, send);
+    if (this.builder) return this.door.handle(req, res, origin);
     return send(404, { ok: false, error: "the phone may read and vote, nothing else" });
+  }
+
+  /** What the phone's home shows, small; the same answer is not sent twice (its tag comes back as If-None-Match). */
+  private homeFeed(req: IncomingMessage, res: ServerResponse, send: (status: number, body: unknown, extra?: Record<string, string>) => void) {
+    let feed: unknown;
+    try { feed = JSON.parse(readFileSync(this.opts.lanesFile, "utf8")); } catch { return send(503, { ok: false, error: "the PC's list is being written: again in a moment" }); }
+    const body = JSON.stringify({ ok: true, home: homeOf(feed, readPresses(pressesFileFor(this.opts.lanesFile))) });
+    const tag = `"${createHash("sha256").update(body).digest("base64url").slice(0, 24)}"`;
+    const head = { "content-type": "application/json", etag: tag, "cache-control": "no-cache", "x-content-type-options": "nosniff" };
+    if (req.headers["if-none-match"] === tag) { res.writeHead(304, head); return void res.end(); }
+    const zip = /\bgzip\b/.test(String(req.headers["accept-encoding"]));
+    res.writeHead(200, { ...head, ...(zip ? { "content-encoding": "gzip" } : {}) });
+    res.end(zip ? gzipSync(body, { level: 5 }) : body);
   }
 
   /* ---- the Builder's side, on the 127.0.0.1 Helper (its origin only): see the state, switch, a new code */
@@ -225,6 +266,12 @@ export class PhoneLink {
       const b = (await body().catch(() => null)) as Raw | null;
       if (!b || typeof b.on !== "boolean") return { status: 400, body: { ok: false, error: "it is {on: true or false}" } };
       const s = await this.setOn(b.on);
+      return { status: s.error ? 409 : 200, body: { ok: !s.error, ...s } };
+    }
+    if (path === "/phone/builder" && method === "POST") {
+      const b = (await body().catch(() => null)) as Raw | null;
+      if (!b || typeof b.on !== "boolean") return { status: 400, body: { ok: false, error: "it is {on: true or false}" } };
+      const s = this.setBuilder(b.on);
       return { status: s.error ? 409 : 200, body: { ok: !s.error, ...s } };
     }
     if (path === "/phone/code" && method === "POST") return { status: 200, body: { ok: true, ...this.newCode() } };
