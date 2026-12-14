@@ -103,6 +103,9 @@ export function FilesPanel({ tone }: { tone: string }) {
   /* 🏮 MODELBOARD 2 (J: "sort by type of action animation, file size, length, or complexity"): an action filter and an order. */
   const [action, setAction] = React.useState("all");
   const [sortBy, setSortBy] = React.useState<SortBy>("newest");
+  /* 🛰 WORKPEEK (NEONCPANEL): another project starts unfiltered; a filter it has no model for showed it empty. */
+  const projectId = project?.id ?? "";
+  React.useEffect(() => { setType("all"); setAction("all"); setSortBy("newest"); }, [projectId]);
   const groupsShown = React.useMemo(() => (project?.kind === "models" ? project.groups.map((g) => ({ ...g, models: action === "all" ? g.models : g.models.filter((m) => actionOf(m) === action) })) : []), [project, action]);
   const actionsHere = React.useMemo(() => (project?.kind === "models" ? ACTIONS.filter((a) => project.groups.some((g) => g.models.some((m) => actionOf(m) === a.id))) : []), [project]);
   const shelves = React.useMemo(() => (project?.kind === "models" ? shelvesOf(groupsShown, type) : []), [project, groupsShown, type]);
@@ -336,7 +339,7 @@ function BuildTile({ b, tint }: { b: Project; tint: string }) {
   const active = useBuilds((s) => s.activeId === b.id);
   return (
     <button type="button" data-cpanel-files-build={b.id} aria-current={active || undefined} style={{ ...tile(tint), outline: active ? `2px solid ${tint}` : undefined }} title={`${b.name}: press to open it`}
-      onClick={() => { void useBuilds.getState().open(b.id); if (!/^\/(builder|interface)/.test(window.location.pathname)) window.location.assign("/builder"); }}>
+      onClick={async () => { try { await useBuilds.getState().open(b.id); } finally { if (!/^\/(builder|interface)/.test(window.location.pathname)) window.location.assign("/builder"); } }}>
       <FolderGlyph tint={tint} size={34} />
       <span style={nameStyle}>{b.name}</span>
       <span style={small}>{buildWords(b)} · {ageOf(b.updatedAt)}</span>
