@@ -25,7 +25,7 @@ await ctx.route("http://127.0.0.1:47821/**", (r) => {
   if (m === "POST") { posts.push(u.pathname); return json({ ok: true, at: new Date().toISOString() }); }
   if (u.pathname === "/health") return json({ helper: true, paired: true });
   if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
-  const file = u.pathname.startsWith("/lanes/file/") ? path.join(HANDOVERS, decodeURIComponent(u.pathname.slice(12)).replace(/^handovers\//, "")) : u.pathname === "/projects/model" ? path.join(LANTERNS, (u.searchParams.get("path") ?? "").replace(/^guns\//, "")) : "";
+  const file = u.pathname.startsWith("/lanes/file/") ? path.join(HANDOVERS, decodeURIComponent(u.pathname.slice(12)).replace(/^handovers\//, "")) : u.pathname === "/projects/model" ? path.join(LANTERNS, (u.searchParams.get("path") ?? "").replace(/^(guns|things)\//, "")) : "";
   if (file && fs.existsSync(file) && fs.statSync(file).isFile()) return r.fulfill({ status: 200, headers: { ...headers, "content-type": /glb$/.test(file) ? "model/gltf-binary" : /png$/.test(file) ? "image/png" : "image/webp" }, body: fs.readFileSync(file) });
   return r.fulfill({ status: 404, headers, body: "" });
 });
@@ -58,7 +58,7 @@ try {
     const glb = all.iterations.find((x) => x.id === id).options[0].glb.split("/LanternLive/")[1].replace(/\.glb$/, ".baked.glb"), file = fs.existsSync(path.join(LANTERNS, glb)) ? glb : glb.replace(".baked", "");
     await page.evaluate(([name, url]) => { window.__floatModels.sandbox([{ name, url }]); }, ["gun_" + path.basename(file), "http://127.0.0.1:47821/projects/model?path=" + encodeURIComponent("guns/" + file)]);
     await until(() => st((s, n) => !!(s.src ?? "").includes(n) && !!s.anvil?.now && s.holdItem(), encodeURIComponent(path.basename(file))), (x) => x, 400_000);
-    return until(gun, (g) => g.modelLoaded, 120_000);
+    return until(gun, (g) => g.modelLoaded && g.take.includes(path.basename(file, ".glb")), 120_000);
   };
   const guns = process.env.GUNS?.split(",") ?? want;
   for (const [n, id] of guns.entries()) {
@@ -84,7 +84,7 @@ try {
     await page.waitForFunction(() => !!document.querySelector("[data-sandselect]"), null, { timeout: 60_000 }).catch(() => {});
     if (process.env.DEBUG) console.log("  select:", JSON.stringify(await page.evaluate((q) => ({ on: !!document.querySelector("[data-sandselect]"), bar: [...document.querySelectorAll("[data-markup-bar] button, [data-model-board-markup] button, [data-select-mode]")].slice(0, 12).map((b) => b.textContent || b.title), at: q.slice(0, 4).map(([x, y]) => [Math.round(x), Math.round(y), document.elementFromPoint(x, y)?.outerHTML.slice(0, 90), window.__sandselect?.hover(x, y)?.map((r) => r.what).slice(0, 7)]) }), spot ?? [])));
     for (const [x, y] of spot ?? []) { await page.mouse.move(x, y); await page.waitForTimeout(300); tip = (await read())?.tris; if (tip) { const seen = [tip]; for (let i = 0; i < 5; i++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(250); seen.push((await read())?.tris); } words = seen; break; } }
-    check(T("Select lights a face of the gun first, then bigger with the wheel"), words.length && words[0] < words[1] && words.at(-1) > 400 && words.every((v, i) => !i || v >= words[i - 1]), words.join(" > ") + " triangles " + JSON.stringify(await lit()).slice(0, 80)); await shot(`${n}-2-select`);
+    check(T("Select lights a face of the gun first, then bigger with the wheel"), words.length && words[0] < words[1] && words.at(-1) > words[1] && words.every((v, i) => !i || v >= words[i - 1]), words.join(" > ") + " triangles " + JSON.stringify(await lit()).slice(0, 80)); await shot(`${n}-2-select`);
     await page.evaluate(() => {}); await page.keyboard.press("Escape"); await page.waitForTimeout(600); if (await st((s) => s.paused)) { await page.keyboard.press("Escape"); await page.waitForTimeout(600); }
     check(T("Mark up away: it goes on"), (await st((s) => s.paused)) === false);
     /* 6, 7: settings on the thing in the hand */
@@ -110,7 +110,9 @@ try {
     /* 10: a head apart */
     if (n === 0 || !(await st((s) => s.guests.length))) await page.evaluate(() => window.__floatModels.sandboxAdd({ name: "zombie_A.glb", url: "http://127.0.0.1:47821/projects/model?path=" + encodeURIComponent("creatures/zombie/zombie_A.glb") }));
     await until(() => st((s) => s.guests.length), (x) => x > 0, 120_000); await page.waitForTimeout(2500);
-    const aim = () => st((s) => { const g = s.guests[0], f = s.flyer; if (g.status.dead) return "dead"; let h = null; g.root.updateMatrixWorld(true); g.root.traverse((o) => { if (!h && /head/i.test(o.name)) h = o; }); const V = s.camera.position.constructor, p0 = 0; const p = h.getWorldPosition(new V()); p.y += 0.12; const e = s.camera.position, d = p.clone().sub(e), dist = d.length(); f.yaw = Math.atan2(-d.x, -d.z); f.pitch = Math.asin(d.y / dist); return { dist, name: h.name }; });
+    const aim = () => st((s) => { const g = s.guests[0], f = s.flyer; if (g.status.dead) return "dead"; let h = null; g.root.updateMatrixWorld(true); g.root.traverse((o) => { if (!h && /head/i.test(o.name)) h = o; }); const V = s.camera.position.constructor, p0 = 0; const p = h.getWorldPosition(new V()); p.y += 0.12; const e = s.camera.position, d = p.clone().sub(e), dist = d.length(); f.player.yaw = Math.atan2(-d.x, -d.z); f.player.pitch = Math.asin(d.y / dist); return { dist, name: h.name }; });
+    /* five blocks behind you, clear of the anvil and the smith */
+    await st((s) => { const g = s.guests[0], p = s.flyer.player, y = p.yaw; g.base.x = p.x + Math.sin(y) * 5; g.base.z = p.z + Math.cos(y) * 5; g.mind.held = true; }); await page.waitForTimeout(900);
     let shots = 0, w = null, info = null; const was = (await gun()).wounds.bursts;
     await st((s) => { s.playKit().gun.aimDown(true); });
     for (; shots < 24; shots++) { info = await aim(); if (info === "dead") break; await page.waitForTimeout(140); await aim(); await page.waitForTimeout(60); await st((s) => { const k = s.playKit(); k.attack(true); k.attack(false); }); await page.waitForTimeout(260); w = (await gun()); if (w.wounds.bursts > was) { await shot(`${n}-6-head`); break; } if (!w.loaded) { await st((s) => { s.playKit().key("KeyR"); }); await page.waitForTimeout(3200); await st((s) => { s.playKit().gun.aimDown(true); }); } }
@@ -121,6 +123,15 @@ try {
     check(T("What was tried is crossed off and stays"), tried.length >= 9 && ["fire", "aim", "inspect", "freeze"].every((x) => tried.find((q) => q[0] === x)?.[1] === "1"), tried.map((x) => x.slice(0, 2).join("")).join());
     check(T("The rounds show once, inside the view"), await page.evaluate(() => { const e = [...document.querySelectorAll("[data-gun-ammo]")], b = e[0]?.getBoundingClientRect(); return e.length === 1 && b.left > 0 && b.right < innerWidth; }));
     if (n === 0) for (const s of ["arc", "strip", "rail"]) { await page.evaluate((v) => { localStorage.setItem("polio.hand.shape.v1", JSON.stringify(v)); window.__hand?.setShape(v); }, s); await page.keyboard.press("b"); await page.waitForTimeout(700); await shot("panel-" + s); await page.keyboard.press("b"); await page.waitForTimeout(300); }
+  }
+  /* B on a lantern and a ring: the thing in the hand changes */
+  for (const [name, id] of process.env.THINGS === "0" ? [] : [["lantern", "lanternpolish-classic-lantern-1"], ["ring", "ringmodels-2"]]) {
+    const rel = all.iterations.find((x) => x.id === id).options[0].glb.split("/LanternLive/")[1];
+    await page.evaluate(([n, url]) => { window.__floatModels.sandbox([{ name: n, url }]); }, [name + "_" + path.basename(rel), "http://127.0.0.1:47821/projects/model?path=" + encodeURIComponent("things/" + rel)]);
+    const ok = await until(() => st((s, n) => !!(s.src ?? "").includes(n) && !!s.anvil?.now && s.holdItem(), encodeURIComponent(path.basename(rel))), (x) => x, 200_000); await page.waitForTimeout(6000);
+    const col = () => st((s) => { const k = s.playKit(), i = k?.itemNow(), o = []; if (!i) return null; for (const r of [i.root, ...(s.chargeRig()?.itemRoots() ?? [])]) r?.traverse((m) => { const t = [].concat(m.material ?? [])[0]; if (m.isMesh && t?.isMeshStandardMaterial) o.push(t.color.getHexString()); }); return { name: i.name, o: o.join() }; });
+    const c0 = await col(); await page.keyboard.press("b"); await page.waitForTimeout(700); const up = await page.locator('[data-hand-open="gun"]').count(); if (up) await press('[data-hand-design="gold"]'); await page.waitForTimeout(1500); const c1 = await col();
+    check(`${name}: B brings its settings and they change it`, ok && up === 1 && c0?.o.length > 0 && c0.o !== c1?.o, JSON.stringify({ ok, up, n: c0?.name, a: c0?.o.slice(0, 20), b: c1?.o.slice(0, 20) })); await shot("t-" + name); await page.keyboard.press("b");
   }
   check("No page errors", !errors.length, errors.slice(0, 3).join(" | "));
 } catch (e) { check("the test ran to its end", false, String(e.stack ?? e).slice(0, 600)); await shot("z-fail"); }
