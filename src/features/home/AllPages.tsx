@@ -15,6 +15,8 @@ import { openInterface } from "@/features/hub/InterfacePage";
 import { openDock, useAgents } from "@/features/agents/store";
 import { openMarkup } from "@/features/markup/store";
 import { leaveHome } from "./store";
+import { sandboxBehind } from "./boardShows";
+import { openInSandbox } from "@/features/hub/sandui/OpenInSandbox";
 import { PAGE_GROUPS, doorOf, otherRoutes, type BuilderPage, type PageGroup, type PageOpen } from "./pages";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
@@ -30,15 +32,16 @@ function go(path: string) {
 /** Open one of the Builder's pages the way its key on Home does (What's new uses it to take J to a line's place). */
 export const openBuilderPage = (o: PageOpen) => openOf(o);
 function openOf(o: PageOpen) {
-  if ("route" in o) return go(o.route);
   const sandboxUp = !!useSandbox.getState().view;
+  /* 🏠 HOMEFLOAT: model work opens in the sandbox when one is up (J: "leaving all the model, animation, item work to the sandbox"). */
+  if ("route" in o) { const inWorld = sandboxUp ? ({ "/mob": "mob", "/mobs": "mobs" } as Record<string, string>)[o.route] : undefined; if (inWorld) { openInSandbox(inWorld); return; } return go(o.route); }
   const modAt = (section: "models" | "animations" | "feed" | "questions") => { openInterface(null); openMod(MOD); useMod.setState({ section }); };
   switch (o.view) {
     case "board": return leaveHome(() => focusFloating(null));
     /* 🧯 AUDITFIX: Models was /models, which came straight back to Home: every model as a card; a press opens it in the workspace. */
     case "mod": case "models": return modAt("models");
     /* The sandbox opens round a creature: up already → show it; else the mod's cards, whose Open puts one in it. */
-    case "sandbox": return sandboxUp ? leaveHome() : modAt("models");
+    case "sandbox": if (sandboxUp) return leaveHome(); if (!sandboxBehind()) modAt("models"); return;
     case "animmap": return openWideInSandbox("animmap", sandboxUp) ? leaveHome() : modAt("animations");
     case "modfeed": return modAt("feed");
     case "modquestions": return modAt("questions");
@@ -78,6 +81,28 @@ function useGroups(): PageGroup[] {
       ? [...PAGE_GROUPS, { id: "other", label: "Other pages", colour: "#a9b6c8", pages: others.map((r) => ({ id: `route:${r.path}`, name: r.title, icon: "📄", what: r.path, open: { route: r.path } as PageOpen })) }]
       : PAGE_GROUPS;
   }, []);
+}
+
+/** 🏠 HOMEFLOAT (J: "I dont like having to scroll for the tabs below in home make them panes"): one category at a time, small keys, what each is for on hover. */
+export function PagesPane() {
+  const groups = useGroups();
+  const [at, setAt] = React.useState("lanterns");
+  const g = groups.find((x) => x.id === at) ?? groups[0]!;
+  return (
+    <section data-home-pages="" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+        {groups.map((x) => <button key={x.id} type="button" data-home-page-tab={x.id} aria-pressed={x.id === g.id} onClick={() => setAt(x.id)} {...down} style={{ ...press, height: 26, padding: "0 9px", borderRadius: 8, border: `1px solid ${x.id === g.id ? x.colour : EDGE}`, background: x.id === g.id ? `${x.colour}1c` : "transparent", color: x.id === g.id ? x.colour : DIM, font: `700 11px ${SANS}` }}>{x.label}</button>)}
+      </div>
+      <div data-home-page-group={g.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(118px, 1fr))", gap: 6 }}>
+        {g.pages.map((p) => (
+          <button key={p.id} type="button" data-home-page={p.id} title={p.what} onClick={() => openOf(p.open)} {...down}
+            style={{ ...press, display: "flex", alignItems: "center", gap: 7, height: 34, padding: "0 8px", borderRadius: 9, border: `1px solid ${EDGE}`, background: "rgba(8,6,20,0.5)", color: INK, font: `600 11.5px ${SANS}`, minWidth: 0, textAlign: "left" }}>
+            <span aria-hidden>{p.icon}</span><span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 /** Every page, in its category: one tier on Home under My projects. */

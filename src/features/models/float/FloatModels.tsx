@@ -18,6 +18,7 @@ import { SelectChips, SelectTool, type SelectMode } from "../select/SelectTool";
 import { SandUi } from "@/features/hub/sandui/SandUi";
 import { ZombiesHud, ZombiesToggle, ZombiesTune, useZombies } from "@/features/zombies/ZombiesHud";
 import { useSandUi } from "@/features/hub/sandui/sandStore";
+import { LightKey } from "../light/LightKey";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
 import { ClipSounds } from "@/features/sound/ClipSounds";
@@ -665,6 +666,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: sandLauncher ? "rgba(127,232,255,.3)" : "rgba(255,255,255,.08)", border: `1px solid ${sandLauncher ? "#7fe8ff" : "rgba(255,255,255,.2)"}` }}
               onClick={() => useSandUi.getState().setLauncher(!sandLauncher)}><AppWindow className="size-3.5" />Interfaces</button>
           ) : null}
+          {/* 💎 LIGHTLAB: the light workshop of this sandbox */}
+          {session && inSandbox ? <LightKey /> : null}
           {/* 🧟 ZOMBIESAND: rounds of zombies in this sandbox */}
           {session && inSandbox ? <ZombiesToggle /> : null}
           <button type="button" data-model-round-desk-open="" aria-pressed={desk && !panel} aria-label="Round: pick a part, recolour it, mix and submit" title="Round: press a part to pick it, recolour it, put it in your mix, submit the round"

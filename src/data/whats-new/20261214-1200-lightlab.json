@@ -1,0 +1,29 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T12:00:00Z",
+  "added": [
+    {
+      "words": "The sandbox has a light workshop: press Light in its bar. Light is traced through the world: it bounces off every block, lava and lamps light what is near them, polished blocks mirror their neighbours. Each part has a switch, a split view and its cost in milliseconds",
+      "where": "[data-light-key]",
+      "open": [],
+      "in": "A sandbox"
+    },
+    {
+      "words": "Seventeen blocks drawn anew, four takes each: diamond, iron, gold, nether bricks, blackstone, deepslate, every quartz block, and lava that moves. Pick one in the Light panel and it stands in your world",
+      "where": "[data-light-block]",
+      "open": [
+        "[data-light-key]"
+      ],
+      "in": "A sandbox"
+    },
+    {
+      "words": "What you hold is lit by the world: the gun goes orange in the evening and dark at night, and its steel mirrors what is round it",
+      "where": "[data-light-hour]",
+      "open": [
+        "[data-light-key]"
+      ],
+      "in": "A sandbox, in Play"
+    }
+  ],
+  "removed": []
+}

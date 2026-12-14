@@ -18,6 +18,10 @@ const P = "[data-agents-left] ";
 const box = (sel) => page.locator(P + sel).first().boundingBox();
 try {
   await page.context().route("**/api/lanes/tokens", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(T) }));
+  /* 🛰 WORKPEEK (J, 13 Dec): the list is one line until pressed. */
+  await page.waitForFunction(() => window.__tokengraph, null, { timeout: 60_000 });
+  await page.evaluate((t) => window.__tokengraph.seed(t), T);
+  await page.locator(P + "[data-head-step]").click({ timeout: 30_000 });
   await page.locator(P + "[data-head-tasks]").waitFor({ timeout: 30_000 });
   await page.waitForTimeout(500);
   const row = await box("[data-head-label]"), tasks = await box("[data-head-tasks]"), head = await box("[data-manager-head]"), pages = await box("[data-cpage-key]");

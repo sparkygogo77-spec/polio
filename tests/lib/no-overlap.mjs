@@ -14,6 +14,7 @@
 /** Every panel a sandbox shows over its view: [name, selector]. Add yours here when you add a panel. */
 export const SANDBOX_PANELS = [
   ["take panel", "[data-behaviour-pane]"],
+  ["Home", "[data-home-layer]"], // 🏠 HOMEFLOAT: Home floats over the sandbox; its panels move aside
   ["lab (Charge)", "[data-charge-pane]"],
   ["hotbar", "[data-play-hotbar]"],
   ["model bar", "[data-model-board-foot]"],

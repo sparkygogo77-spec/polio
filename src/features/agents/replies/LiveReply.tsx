@@ -51,7 +51,7 @@ export function useSecond(on: boolean): number {
   return now;
 }
 
-function Mark({ state }: { state: string }) {
+export function Mark({ state }: { state: string }) {
   return (
     <svg aria-hidden width={13} height={13} viewBox="0 0 14 14" fill="none" strokeWidth={1.5} style={{ flex: "none" }}>
       {state === "completed" ? <><circle cx={7} cy={7} r={6} fill="#a09ba8" /><path d="M4.3 7.2 6.3 9.1 9.8 5.2" stroke="#14121a" /></>

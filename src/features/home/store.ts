@@ -24,11 +24,12 @@ export const useHome = create<{ open: boolean; kind: string | null; lastSwapMs: 
 }));
 
 /**
- * What Home veils while it is up: the board's pane and every model view (floating or in columns). 🧯 AUDITFIX: and what
+ * What Home veils while it is up: the board's pane and what floats on it. 🏠 HOMEFLOAT: never the sandbox (the focus
+ * stage): Home floats over it and its world keeps running. 🧯 AUDITFIX: and what
  * stands on the board for the board only, the Add bar, the Phone window and the console's graphs ("Chats' context"), which
  * showed through Home's bottom page cards.
  */
-export const VEIL_CSS = "[data-studio-pane],[data-model-focus-stage],[data-model-stage],[data-float-model],[data-studio-band],[data-console-outputs],[data-preview-window]{visibility:hidden!important}";
+export const VEIL_CSS = "[data-studio-pane],[data-studio-pane] [data-float-model],[data-studio-pane] [data-model-stage],[data-studio-band],[data-console-outputs],[data-preview-window]{visibility:hidden!important}";
 
 let veil: HTMLStyleElement | null = null;
 function setVeil(on: boolean) {
