@@ -9,13 +9,13 @@ import type { ModelStage } from "@/features/models/viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { nextIdOf, setEdits, setPics, useKept } from "@/features/markup/kept";
-import { WHEEL, type Sample, type WheelKey } from "./gestures";
+import { WHEEL, type Key, type Sample } from "./gestures";
 import { Hands, type HandState } from "./hands";
 import { DRAW_EVENT, drawWanted } from "./want";
 
 
 type PhoneNote = { id: string; at: string; model: string; what: string; words: string; picture: string };
-type Line = { phone?: boolean; lost?: boolean; s?: Sample[]; q?: number; press?: WheelKey; finger?: boolean; words?: string; ack?: number; notes?: PhoneNote[] };
+type Line = { phone?: boolean; lost?: boolean; s?: Sample[]; q?: number; press?: Key; words?: string; ack?: number; notes?: PhoneNote[] };
 
 /** Marks made on the phone alone join the notes waiting in the C-Panel, each with its picture. */
 export function takeNotes(list: readonly PhoneNote[]): string[] {
@@ -112,7 +112,6 @@ export function PhoneHand({ on, stage, mark, model }: { on: boolean; stage: () =
       if (typeof m.phone === "boolean") phoneIs(m.phone);
       if (m.s) { clock = m.s.at(-1)!.t - performance.now(); hands.feed(m.s); seen = m.q ?? seen; }
       if (m.press) hands.press(m.press);
-      if (typeof m.finger === "boolean") { hands.letGo(); hands.gestures.fingerPen = m.finger; }
       if (typeof m.words === "string") hands.setWords(m.words);
       if (typeof m.ack === "number") { const t = went.get(m.ack); if (t !== undefined) { went.delete(m.ack); out = Math.max(0, out - 1); const ms = performance.now() - t; long = Math.max(SMALL, Math.min(LONG, long + (ms > 120 ? -80 : ms < 60 ? 20 : 0))); } }
       if (m.notes?.length) void post("took", JSON.stringify({ ids: takeNotes(m.notes) }));

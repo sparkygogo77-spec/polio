@@ -32,6 +32,7 @@ check("and reads open again here", !("chosen" in D.reopen({ iterations: [{ id: "
 /* ---- the stand-in Helper ---- */
 const KEYS = ["A", "B", "C", "D", "E", "F"];
 const round = { id: "ratesend-test-1", title: "Six lantern takes", about: "TEST", options: KEYS.map((key) => ({ key, label: `Take ${key}`, why: `What ${key} does`, glb: "lanterns/x/take.glb", picture: "open/x.png" })) };
+const FEED = () => ({ updated: new Date().toISOString(), coordinators: [], lanes: [], decisions: [], iterations: [round, { ...round, id: "ratesend-closed", title: "Closed takes", chosen: "rated", closedWhy: "You scored every take" }] });
 const presses = [];
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const b = await chromium.launch({ headless: true });
@@ -42,10 +43,12 @@ await ctx.route("http://127.0.0.1:47821/**", async (r) => {
   if (r.request().method() === "POST") { if (u.pathname.startsWith("/lanes/")) presses.push({ path: u.pathname, ...(r.request().postDataJSON() ?? {}) }); return r.fulfill({ json: { ok: true }, headers: cors }); }
   if (u.pathname === "/health") return r.fulfill({ json: { ok: true }, headers: cors });
   if (u.pathname === "/projects/models") return r.fulfill({ json: { ok: true, blender: false, projects: [{ id: "lanterns", name: "Lanterns", groups: [], count: 1 }] }, headers: cors });
-  if (u.pathname === "/lanes") return r.fulfill({ json: { ok: true, feed: { updated: new Date().toISOString(), coordinators: [], lanes: [], decisions: [], iterations: [round] }, beats: [], now: Date.now() }, headers: cors });
+  if (u.pathname === "/lanes") return r.fulfill({ json: { ok: true, feed: FEED(), beats: [], now: Date.now() }, headers: cors });
   if (/\.png$/.test(u.pathname)) return r.fulfill({ body: PNG, contentType: "image/png", headers: cors });
   return r.fulfill({ status: 404, json: { ok: false, error: "not in the stand-in" }, headers: cors });
 });
+/* the dev server's own copy of the real lanes file must not answer in the stand-in's place */
+await ctx.route("**/api/lanes", (r) => r.fulfill({ json: { feed: FEED(), beats: [], now: Date.now() } }));
 await ctx.addInitScript(() => localStorage.setItem("polio.helper.seen", "1")); // this browser has met its Helper
 const page = await ctx.newPage();
 const errors = [];
@@ -68,6 +71,18 @@ try {
   check("six options rated are six drafts", (await n()) === "6", String(await n()));
   check("it says they are not sent yet", /Not sent yet/.test(await card.locator("[data-not-sent]").innerText()));
   check("no Pick key on the round", (await card.getByRole("button", { name: /^(✓ )?Pick(ed)?$/ }).count()) === 0 && (await page.locator("[data-verdict-button='pick']").count()) === 0);
+  /* by keyboard, with the pointer on the card */
+  await card.locator('[data-feed-option="A"] [data-rate10]').hover();
+  await page.mouse.move(...Object.values(await card.locator('[data-feed-option="A"]').boundingBox()).slice(0, 2).map((v, i) => v + (i ? 12 : 30)), { steps: 4 });
+  const sc = (k) => card.locator(`[data-feed-option="${k}"] [data-rate10]`).getAttribute("data-rate-score");
+  await page.keyboard.press("0"); await page.waitForTimeout(150); const keyTen = await sc("A");
+  await page.keyboard.press("ArrowRight"); await page.keyboard.press("2"); await page.waitForTimeout(150); const keyB = await sc("B");
+  await page.keyboard.press("0"); await page.keyboard.press("ArrowLeft"); await page.keyboard.press("3"); await page.waitForTimeout(150);
+  check("the number keys rate the option in view, 0 is 10, ← → step", keyTen === "10" && keyB === "2" && (await sc("A")) === "3" && (await sc("B")) === "10", JSON.stringify([keyTen, keyB, await sc("A"), await sc("B")]));
+  await card.locator("[data-feed-note]").click(); await page.keyboard.type("7"); await page.waitForTimeout(150);
+  check("typing in a box never rates", (await card.locator("[data-feed-note]").inputValue()) === "7" && (await sc("A")) === "3" && (await n()) === "6");
+  await card.locator("[data-feed-note]").fill("");
+  check("a closed round says why, not the bare word", /closed: You scored every take/.test(await page.locator('[data-feed-item="ratesend-closed"]').innerText()) && !/you said: rated/.test(await page.locator('[data-feed-item="ratesend-closed"]').innerText()));
   await page.waitForTimeout(13_000);
   check("nothing goes by itself", presses.length === 0, JSON.stringify(presses).slice(0, 200));
   const b3 = card.locator('[data-feed-3d="C"]');

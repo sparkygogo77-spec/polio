@@ -5,7 +5,10 @@
  *
  * The pen is the hand: it draws, or picks and drags. Its side button, held still, opens the wheel; moved, it rubs out.
  * Fingers are the view: one turns it, two move and zoom it, a quick two-finger tap undoes. A finger that lands while the
- * pen is on or near the glass is a resting palm and does nothing. `fingerPen`: no pen, so one finger is the hand.
+ * pen is on or near the glass is a resting palm and does nothing.
+ *
+ * No pen (J's S24+ has no pen layer; a rubber-tip stylus counts as a finger): `fingerPen`, so one finger is the hand, held
+ * still it opens the wheel, and two fingers are still the view. `turning`: the Turn key, so one finger turns, whatever it is.
  */
 export type Sample = {
   k: "d" | "m" | "u" | "c";
@@ -29,16 +32,17 @@ export type Move =
   | { do: "rub"; x: number; y: number }
   | { do: "wheel"; at: "open" | "move" | "pick" | "close"; x: number; y: number };
 
-const SLIP = 0.012, TAP_MS = 320, HOLD_MS = 380, NEAR_MS = 600, PALM_W = 0.2;
+const SLIP = 0.012, TAP_MS = 320, HOLD_MS = 380, REST_MS = 520, NEAR_MS = 600, PALM_W = 0.2;
 type Finger = { x: number; y: number; x0: number; y0: number; t0: number };
 
 export class Gestures {
   fingerPen = false;
+  turning = false;
   /** Height over width of the view, so a slip is the same length both ways. */
   tall = 1;
   private fingers = new Map<number, Finger>();
   private palms = new Set<number>();
-  private hand: { id: number; mode: "wait" | "pen" | "rub" | "wheel"; x: number; y: number; x0: number; y0: number; t0: number; p: number } | null = null;
+  private hand: { id: number; mode: "wait" | "pen" | "rub" | "wheel"; x: number; y: number; x0: number; y0: number; t0: number; p: number; /** A finger that has not moved yet: it may be a hold. */ still: boolean } | null = null;
   private penNear = -1e9;
   private tap: { t0: number; moved: boolean; two: boolean } | null = null;
 
@@ -48,6 +52,7 @@ export class Gestures {
   /** Time passing, for a held side button (or a held finger standing in for the pen). */
   tick(t: number): Move[] {
     const h = this.hand;
+    if (h?.still && h.mode === "pen" && t - h.t0 >= REST_MS) { h.mode = "wheel"; return [{ do: "pen", at: "drop", x: h.x, y: h.y, p: 0 }, { do: "wheel", at: "open", x: h.x0, y: h.y0 }]; }
     if (h?.mode !== "wait" || t - h.t0 < HOLD_MS) return [];
     h.mode = "wheel";
     return [{ do: "wheel", at: "open", x: h.x0, y: h.y0 }];
@@ -57,7 +62,7 @@ export class Gestures {
     if (![s.x, s.y, s.p, s.t].every(Number.isFinite)) return [];
     const out = this.tick(s.t);
     if (s.pen) this.penNear = s.t;
-    const asHand = s.pen || (this.fingerPen && (this.hand?.id === s.id || (!this.hand && this.fingers.size === 0 && s.k === "d" && !this.palm(s))));
+    const asHand = !this.turning && (s.pen || (this.fingerPen && (this.hand?.id === s.id || (!this.hand && this.fingers.size === 0 && s.k === "d" && !this.palm(s)))));
     out.push(...(asHand ? this.pen(s) : this.finger(s)));
     return out;
   }
@@ -72,13 +77,14 @@ export class Gestures {
       for (const id of this.fingers.keys()) this.palms.add(id);
       this.fingers.clear(); this.tap = null;
       const wait = this.side(s);
-      this.hand = { id: s.id, mode: wait ? "wait" : "pen", x: s.x, y: s.y, x0: s.x, y0: s.y, t0: s.t, p: s.p };
+      this.hand = { id: s.id, mode: wait ? "wait" : "pen", x: s.x, y: s.y, x0: s.x, y0: s.y, t0: s.t, p: s.p, still: !s.pen };
       if (!wait) out.push({ do: "pen", at: "start", x: s.x, y: s.y, p: s.p });
       return out;
     }
     if (!h || h.id !== s.id) { if (s.k === "m") out.push({ do: "hover", x: s.x, y: s.y }); return out; }
     if (s.k === "m") {
       h.x = s.x; h.y = s.y; h.p = s.p;
+      if (h.still) { if (this.far({ x: h.x0, y: h.y0 }, s.x, s.y) >= SLIP) h.still = false; else if (h.mode === "pen") return out; }
       /* the button pressed after the pen came down, before it moved: the same as held from the start */
       if (h.mode === "pen" && this.side(s) && this.far({ x: h.x0, y: h.y0 }, s.x, s.y) < SLIP) { h.mode = "wait"; h.t0 = s.t; out.push({ do: "pen", at: "drop", x: s.x, y: s.y, p: 0 }); }
       if (h.mode === "wait" && this.far({ x: h.x0, y: h.y0 }, s.x, s.y) >= SLIP) { h.mode = "rub"; out.push({ do: "rub", x: h.x0, y: h.y0 }); }
@@ -158,6 +164,10 @@ export const WHEEL = [
   { id: "smaller", icon: "⬋", words: "Smaller piece" },
 ] as const;
 export type WheelKey = (typeof WHEEL)[number]["id"];
+/** Every key: the wheel's, and the two more along the edge. */
+export type Key = WheelKey | "rub" | "turn";
+/** The keys that say what one finger (or the pen) does. */
+export const TOOLS = [{ id: "draw", icon: "✎", words: "Draw" }, { id: "move", icon: "✥", words: "Move" }, { id: "rub", icon: "⌫", words: "Rub out" }, { id: "turn", icon: "⟳", words: "Turn" }] as const;
 
 /** The wheel key a spot is on: none near the middle. `tall`: the view's height over its width. */
 export function wheelAt(cx: number, cy: number, x: number, y: number, tall: number): WheelKey | null {

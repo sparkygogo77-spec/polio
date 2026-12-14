@@ -137,6 +137,17 @@ try {
   await page.locator("[data-rate-rail]").hover(); await page.locator("[data-rate-sheet]").waitFor();
   const tall = await page.$$eval("[data-rate-rail] [data-rate-pip]", (l) => l.map((e) => Math.round(e.getBoundingClientRect().top)));
   check("3. 1 to 10 stands up, 10 at the top", tall.length === 10 && tall.every((y, i) => !i || y > tall[i - 1]) && (await page.locator("[data-rate-rail] [data-rate-pip]").first().getAttribute("data-rate-pip")) === "10");
+  /* 🎚 RATESEND: by keyboard in the big view; nothing goes, and a box keeps its own digits */
+  await page.mouse.move(700, 5); await page.waitForTimeout(500);
+  const onNow = () => page.locator("[data-rate-rail]").getAttribute("data-rate-rail"), scoreNow = () => page.locator("[data-rate-rail]").getAttribute("data-rate-score");
+  const k0 = await onNow(), p0 = posts.length;
+  await page.keyboard.press("0"); await page.waitForTimeout(200); const ten = await scoreNow();
+  await page.keyboard.press("6"); await page.waitForTimeout(200); const six = await scoreNow();
+  await page.keyboard.press("ArrowRight"); await page.waitForTimeout(300); const k1 = await onNow();
+  await page.keyboard.press("ArrowLeft"); await page.waitForTimeout(300);
+  await page.locator("[data-swap-answer-line]").click(); await page.keyboard.type("49"); const typed = await page.locator("[data-swap-answer-line]").inputValue(), still = await scoreNow();
+  await page.locator("[data-swap-answer-line]").fill(""); await page.evaluate(() => document.activeElement.blur());
+  check("3a. Keys: 0 is a 10, 6 is a 6, ← → step, a box keeps its digits, nothing goes", ten === "10" && six === "6" && k1 !== k0 && (await onNow()) === k0 && typed === "49" && still === "6" && posts.length === p0, JSON.stringify({ ten, six, k0, k1, typed, still }));
   const key = await page.locator("[data-rate-rail]").getAttribute("data-rate-rail"), before = posts.length;
   await page.locator('[data-rate-rail] [data-rate-pip="8"]').click(); await page.waitForTimeout(800);
   const first = posts.slice(before).filter((p) => p.kind === "verdict");
