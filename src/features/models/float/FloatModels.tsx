@@ -56,6 +56,7 @@ import { useLayout } from "@/features/hub/pane/PaneLayout";
 import { usePanels } from "@/features/hub/pane/panels";
 import { RigPane } from "@/features/rig/RigPane";
 import { useSandbox } from "@/features/creatures/sandbox";
+import { PhoneHand } from "@/features/phone/pen/PhoneHand";
 import { fileName as sceneFileName } from "@/features/creatures/scenefile";
 import { sameFile, takeSpawn, useSpawn } from "../spawn";
 import { simFor } from "@/features/hub/hubData";
@@ -613,6 +614,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         </React.Fragment>
       ))}
       {said ? <p className="absolute inset-x-2 bottom-2 text-center text-[11px] text-white/70">{said}</p> : null}
+      {/* ✒️ PENPHONE: the paired phone's pen and fingers, on the view in control */}
+      <PhoneHand on={ctrl && !!session} stage={getStage} mark={session} model={m.name} />
       <SelectTool on={ctrl && !!session && panel && selMode === "select"} stage={getStage} mark={session} wrap={wrap} model={m.name} />
       {/* 🧭 SANDUI: the sandbox's right-click menu, its pop-up interfaces, placed buttons and new models coming in */}
       {ctrl && inSandbox && session ? <SandUi stage={getStage} wrap={wrap} model={m.name} mainUrl={m.url!} right={paneOn ? paneWidth + 16 : 8} /> : null}

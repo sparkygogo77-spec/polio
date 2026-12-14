@@ -15,6 +15,8 @@
  * - What the phone may do: read the rounds, checks and chats (`phoneFeed`), read a round's or check's own picture, and
  *   vote (a `choose` press on an open round's own option, or a `check` press on an open check), the same rows a
  *   Builder press writes. Writes also need Origin = this address. No prompts, no other file writes.
+ * - ✒️ PENPHONE (14 Dec 2026): with a second switch, `draw`, off until J presses it: the paired phone may also be the
+ *   sandbox's drawing pad (`phonePad.ts`): pen and finger moves, the wheel's keys, a note's words. Nothing else.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { spawnSync } from "node:child_process";
@@ -22,7 +24,9 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } 
 import { dirname, join } from "node:path";
 import { Pairing } from "./pairing.ts";
 import { lanesFileAt, lanesFileHeaders, pressLanes } from "./lanes.ts";
-import { PHONE_PAGE } from "./phonePage.ts";
+import { PHONE_PAGE, PAD_PAGE } from "./phonePage.ts";
+import { PhonePad } from "./phonePad.ts";
+import type { Duplex } from "node:stream";
 
 export const PHONE_PORT = 47822;
 export const COOKIE = "polio_phone";
@@ -97,7 +101,7 @@ function readPresses(file: string): Raw[] {
 
 /* ---------------------------------------------------------------- the switch and the listener */
 
-export interface PhoneState { on: boolean; tailscale: string | null; url: string | null; code: string | null; paired: boolean; error?: string }
+export interface PhoneState { on: boolean; tailscale: string | null; url: string | null; code: string | null; paired: boolean; draw: boolean; phone: boolean; error?: string }
 
 export interface PhoneLinkOpts {
   stateDir: string; lanesFile: string; port?: number;
@@ -112,20 +116,31 @@ export class PhoneLink {
   private addr: string | null = null;
   private code: { value: string; until: number } | null = null;
   readonly pairing: Pairing;
+  readonly pad: PhonePad;
   private readonly opts: PhoneLinkOpts;
   constructor(opts: PhoneLinkOpts) {
     this.opts = opts;
+    this.pad = new PhonePad(opts.stateDir);
     this.pairing = new Pairing({ file: join(opts.stateDir, "phone-pairing.json"), show: (value) => { this.code = { value, until: Date.now() + 5 * 60_000 }; } });
   }
   private get settingsFile() { return join(this.opts.stateDir, "phone-link.json"); }
-  private wanted(): boolean { try { return JSON.parse(readFileSync(this.settingsFile, "utf8")).on === true; } catch { return false; } }
+  private kept(): { on: boolean; draw: boolean } { try { const v = JSON.parse(readFileSync(this.settingsFile, "utf8")); return { on: v.on === true, draw: v.on === true && v.draw === true }; } catch { return { on: false, draw: false }; } }
+  private wanted(): boolean { return this.kept().on; }
+  /** ✒️ PENPHONE: may the phone draw in the sandbox? Off until J's press, and off with the link. */
+  get draw(): boolean { return !!this.server && this.kept().draw; }
+  setDraw(draw: boolean): PhoneState {
+    if (draw && !this.server) return { ...this.state(), error: "turn the phone on first" };
+    if (this.server) writeFileSync(this.settingsFile, JSON.stringify({ on: true, draw }));
+    if (!draw) this.pad.close();
+    return this.state();
+  }
   get port() { return this.opts.port ?? PHONE_PORT; }
   get address() { return this.addr; }
 
   state(): PhoneState {
     const ip = this.addr ?? (this.opts.findIp ?? tailscaleIp)();
     const code = this.code && Date.now() < this.code.until ? this.code.value : null;
-    return { on: !!this.server, tailscale: ip, url: this.server && this.addr ? `http://${this.addr}:${this.port}/phone` : null, code, paired: this.pairing.paired };
+    return { on: !!this.server, tailscale: ip, url: this.server && this.addr ? `http://${this.addr}:${this.port}/phone` : null, code, paired: this.pairing.paired, draw: this.draw, phone: this.pad.hasPhone };
   }
 
   /** At the Helper's start: on again only if J left it on and Tailscale is here. */
@@ -142,7 +157,7 @@ export class PhoneLink {
       return this.state();
     }
     try { await this.start(); } catch (e) { return { ...this.state(), error: (e as Error).message }; }
-    writeFileSync(this.settingsFile, JSON.stringify({ on: true }));
+    writeFileSync(this.settingsFile, JSON.stringify({ on: true, draw: this.kept().draw }));
     if (!this.pairing.paired) this.pairing.start();
     return this.state();
   }
@@ -155,13 +170,28 @@ export class PhoneLink {
     if (!ip) throw new Error("Tailscale isn't on this PC (or isn't signed in): install it and sign in, then press again");
     if (!bindAllowed(ip, this.opts.testLoopback)) throw new Error(`refused to listen on ${ip}: only a Tailscale address`);
     const server = createServer((req, res) => { void this.handle(req, res).catch(() => { if (!res.headersSent) { res.writeHead(500); res.end(); } }); });
+    server.on("upgrade", (req, socket) => this.upgrade(req, socket));
     await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(this.port, ip, () => resolve()); });
     this.server = server; this.addr = ip;
   }
   async stop(): Promise<void> {
     const s = this.server;
     this.server = null; this.addr = null;
+    this.pad.close();
     if (s) await new Promise<void>((r) => { s.closeAllConnections?.(); s.close(() => r()); });
+  }
+
+  /* ---- ✒️ PENPHONE: the pad's socket, behind every check a write has (Host, Origin, key) and its own switch */
+  private upgrade(req: IncomingMessage, socket: Duplex) {
+    socket.on("error", () => {});
+    const self = `${this.addr}:${this.port}`;
+    const no = (status: string) => { socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`); };
+    if (req.headers.host !== self) return no("421 Misdirected Request");
+    if (req.headers.origin !== `http://${self}`) return no("403 Forbidden");
+    if (req.url !== "/phone/pad/live") return no("404 Not Found");
+    if (!this.pairing.check(cookieOf(req))) return no("401 Unauthorized");
+    if (!this.draw) return no("403 Forbidden");
+    if (!this.pad.join(req, socket)) no("400 Bad Request");
   }
 
   /* ---- the phone's requests */
@@ -172,9 +202,9 @@ export class PhoneLink {
     const url = new URL(req.url ?? "/", origin), path = url.pathname, method = req.method ?? "GET";
     /* A write must come from this page itself. */
     if (method !== "GET" && req.headers.origin !== origin) return send(403, { ok: false, error: "not from the phone page" });
-    if (method === "GET" && (path === "/" || path === "/phone")) {
+    if (method === "GET" && (path === "/" || path === "/phone" || path === "/phone/pad")) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY", "content-security-policy": "default-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'" });
-      return res.end(PHONE_PAGE);
+      return res.end(path === "/phone/pad" ? PAD_PAGE : PHONE_PAGE);
     }
     if (method === "POST" && path === "/phone/pair") {
       const b = await readBody(req).catch(() => null);
@@ -185,6 +215,7 @@ export class PhoneLink {
     }
     /* Everything else needs the key. */
     if (!this.pairing.check(cookieOf(req))) return send(401, { ok: false, error: "not paired: type the code the Builder shows on your PC" });
+    if (method === "GET" && path === "/phone/pad/may") return send(200, { ok: true, draw: this.draw });
     if (method === "GET" && path === "/phone/feed") { const f = phoneFeed(this.opts.lanesFile); return f ? send(200, { ok: true, ...f }) : send(404, { ok: false, error: "no lanes.json on this PC" }); }
     if (method === "GET" && path.startsWith("/phone/file/")) {
       let rel = "";
@@ -215,7 +246,7 @@ export class PhoneLink {
       const r = pressLanes(presses, { kind: "check", target: check.id });
       return send(r.ok ? 200 : r.status, r);
     }
-    return send(404, { ok: false, error: "the phone may read and vote, nothing else" });
+    return send(404, { ok: false, error: "the phone may read, vote and draw, nothing else" });
   }
 
   /* ---- the Builder's side, on the 127.0.0.1 Helper (its origin only): see the state, switch, a new code */
@@ -225,6 +256,12 @@ export class PhoneLink {
       const b = (await body().catch(() => null)) as Raw | null;
       if (!b || typeof b.on !== "boolean") return { status: 400, body: { ok: false, error: "it is {on: true or false}" } };
       const s = await this.setOn(b.on);
+      return { status: s.error ? 409 : 200, body: { ok: !s.error, ...s } };
+    }
+    if (path === "/phone/draw" && method === "POST") {
+      const b = (await body().catch(() => null)) as Raw | null;
+      if (!b || typeof b.on !== "boolean") return { status: 400, body: { ok: false, error: "it is {on: true or false}" } };
+      const s = this.setDraw(b.on);
       return { status: s.error ? 409 : 200, body: { ok: !s.error, ...s } };
     }
     if (path === "/phone/code" && method === "POST") return { status: 200, body: { ok: true, ...this.newCode() } };
