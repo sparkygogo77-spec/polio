@@ -17,6 +17,8 @@ export function pcFrom(hash: string): string | null {
   const m = /^#pc=(100\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{2,5}))$/.exec(hash);
   return m && +m[2]! >= 64 && +m[2]! <= 127 && +m[3]! <= 255 && +m[4]! <= 255 && +m[5]! <= 65535 ? m[1]! : null;
 }
+/** Opened through this PC's own Builder door (phone-door, port 47823): the pad is on the same address. */
+export const pcHere = (at: { protocol: string; hostname: string; port: string }) => (at.protocol === "http:" && at.port === "47823" ? pcFrom(`#pc=${at.hostname}:47822`) : null);
 export const pcNow = () => { try { const v = localStorage.getItem(PC); return v && pcFrom(`#pc=${v}`) ? v : null; } catch { return null; } };
 export const keepPc = (v: string) => { try { localStorage.setItem(PC, v); } catch { /* asked again next time */ } };
 

@@ -7,9 +7,9 @@
  */
 import * as React from "react";
 import type { Hands as HandsType, HandState } from "./hands";
-import type { WheelKey } from "./gestures";
+import { TOOLS, type Key } from "./gestures";
 import { HandOver } from "./PhoneHand";
-import { giveToPc, keepPc, keepWaiting, pcFrom, pcNow, waiting, type WaitNote } from "./waiting";
+import { giveToPc, keepPc, keepWaiting, pcFrom, pcHere, pcNow, waiting, type WaitNote } from "./waiting";
 
 const MODELS = [
   { name: "1911 A", url: "/models/gun1911b_A.glb" },
@@ -27,10 +27,11 @@ html,body{overflow:hidden;overscroll-behavior:none}
 .pen-bar,.pen-foot{display:flex;gap:6px;padding:6px;align-items:center;min-width:0}
 .pen-bar{overflow-x:auto}
 .pen-app button,.pen-app select{flex:0 0 auto;min-width:44px;height:44px;padding:0 12px;border-radius:12px;border:1px solid rgba(150,170,255,.28);background:#1d1238;color:#eef1ff;font:700 14px/1 inherit}
+.pen-app .pen-key{flex:1 1 44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:48px;padding:0 2px;font-size:11px}.pen-key b{font-size:17px;line-height:1}
 .pen-app button[aria-pressed=true]{background:rgba(61,139,255,.34);border-color:#3d8bff}
 .pen-view{position:relative;overflow:hidden;touch-action:none}
 .pen-foot input{flex:1;min-width:0;height:44px;border-radius:12px;border:1px solid rgba(150,170,255,.28);background:rgba(0,0,0,.4);color:#fff;padding:0 12px;font:15px inherit;user-select:text;-webkit-user-select:text}
-@media (orientation:landscape) and (max-height:520px){.pen-app{grid-template-rows:minmax(0,1fr);grid-template-columns:128px minmax(0,1fr) 160px}.pen-bar{flex-direction:column;align-items:stretch;overflow:hidden auto}.pen-foot{flex-direction:column;align-items:stretch;justify-content:flex-end}.pen-foot input{flex:0 0 44px;width:100%}}
+@media (orientation:landscape) and (max-height:520px){.pen-app{grid-template-rows:minmax(0,1fr);grid-template-columns:128px minmax(0,1fr) 160px}.pen-bar{flex-direction:column;align-items:stretch;overflow:hidden auto}.pen-app .pen-key{flex:1 1 38px;min-height:38px}.pen-foot{flex-direction:column;align-items:stretch;justify-content:flex-end}.pen-foot input{flex:0 0 44px;width:100%}}
 `;
 const KIND: Record<string, "d" | "m" | "u" | "c"> = { pointerdown: "d", pointermove: "m", pointerup: "u", pointercancel: "c" };
 
@@ -39,15 +40,13 @@ export function AloneSandbox() {
   const [at, setAt] = React.useState(0);
   const [hands, setHands] = React.useState<HandsType | null>(null);
   const [state, setState] = React.useState<HandState | null>(null);
-  const [finger, setFinger] = React.useState(false);
   const [said, setSaid] = React.useState("Loading the sandbox…");
   const [notes, setNotes] = React.useState<WaitNote[]>([]);
   const [pc, setPc] = React.useState<string | null>(null);
-  const fingerRef = React.useRef(false);
 
   React.useEffect(() => {
     setNotes(waiting());
-    const given = pcFrom(window.location.hash);
+    const given = pcFrom(window.location.hash) ?? pcHere(window.location);
     if (given) { keepPc(given); window.history.replaceState(null, "", window.location.pathname); }
     setPc(given ?? pcNow());
   }, []);
@@ -69,7 +68,6 @@ export function AloneSandbox() {
       let frame = 0, keeping = 0;
       const paint = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (!gone) setState(h.state()); }); };
       const h = new Hands(stage, mark, m.name, paint);
-      h.gestures.fingerPen = fingerRef.current;
       stage.onChange = () => mark.look();
       /* every mark is kept as it is made, so closing the page loses none */
       const keep = async () => {
@@ -88,8 +86,10 @@ export function AloneSandbox() {
         if (keepWaiting(list)) setNotes(list); else setSaid("This phone is out of room for notes: send these to your PC");
       };
       const off = mark.subscribe(() => { paint(); if (!keeping) keeping = window.setTimeout(() => void keep(), 500); });
+      /* caught before the view's own orbit control hears it: one finger is the hand here, never both */
       const on = (e: PointerEvent) => {
         e.preventDefault();
+        e.stopPropagation();
         (document.activeElement as HTMLElement | null)?.blur?.();
         const r = stage.renderer.domElement.getBoundingClientRect();
         if (e.type === "pointerdown") try { el.setPointerCapture(e.pointerId); } catch { /* gone already */ }
@@ -97,10 +97,10 @@ export function AloneSandbox() {
         h.feed((few.length ? few : [e]).map((p) => ({ k: KIND[e.type]!, id: e.pointerId, pen: e.pointerType !== "touch", x: (p.clientX - r.left) / r.width, y: (p.clientY - r.top) / r.height, p: p.pressure, b: p.buttons, t: e.timeStamp, w: (p.width || 0) / r.width })));
       };
       const no = (e: Event) => e.preventDefault();
-      for (const k of Object.keys(KIND)) el.addEventListener(k, on as EventListener);
+      for (const k of Object.keys(KIND)) el.addEventListener(k, on as EventListener, true);
       for (const k of ["contextmenu", "touchstart", "touchmove"]) el.addEventListener(k, no, { passive: false });
       const beat = window.setInterval(() => h.tick(performance.now()), 60);
-      shut = () => { window.clearInterval(beat); window.clearTimeout(keeping); cancelAnimationFrame(frame); off(); for (const k of Object.keys(KIND)) el.removeEventListener(k, on as EventListener); for (const k of ["contextmenu", "touchstart", "touchmove"]) el.removeEventListener(k, no); h.dispose(); mark.dispose(); stage.dispose(); };
+      shut = () => { window.clearInterval(beat); window.clearTimeout(keeping); cancelAnimationFrame(frame); off(); for (const k of Object.keys(KIND)) el.removeEventListener(k, on as EventListener, true); for (const k of ["contextmenu", "touchstart", "touchmove"]) el.removeEventListener(k, no); h.dispose(); mark.dispose(); stage.dispose(); };
       /* for tests/penphone.mjs: where a part is on the glass */
       (window as unknown as { __penAlone?: unknown }).__penAlone = { stage, hands: h };
       setHands(h); setState(h.state()); setSaid(world ? "" : "The world did not load: the model shows alone");
@@ -108,7 +108,7 @@ export function AloneSandbox() {
     return () => { gone = true; shut(); };
   }, [at]);
 
-  const key = (k: WheelKey, words: string, name?: string) => <button type="button" data-alone-key={k} aria-label={name} aria-pressed={k === "draw" || k === "move" ? state?.tool === k : undefined} disabled={!hands} onClick={() => hands?.press(k)}>{words}</button>;
+  const key = (k: Key, icon: string, words: string) => <button key={k} type="button" className="pen-key" data-alone-key={k} aria-pressed={TOOLS.some((t) => t.id === k) ? state?.tool === k : undefined} disabled={!hands} onClick={() => hands?.press(k)}><b>{icon}</b>{words}</button>;
   const send = () => {
     if (!pc) { setSaid("First open the pen page on your PC’s address once, then press Alone there: this phone then knows your PC."); return; }
     const ok = giveToPc(pc, waiting(), (ids) => { for (const id of ids) given.add(id); const left = waiting().filter((n) => !ids.includes(n.id)); keepWaiting(left); setNotes(left); setSaid(ids.length ? `${ids.length} on your PC` : "Your PC has no room yet: they stay here"); });
@@ -119,9 +119,8 @@ export function AloneSandbox() {
     <main className="pen-app" data-alone={hands ? "ready" : "loading"}>
       <style>{CSS}</style>
       <div className="pen-bar">
-        {key("draw", "✎ Draw")}{key("move", "✥ Move")}{key("undo", "↶", "Undo")}
-        <button type="button" data-alone-finger="" aria-label="Use a finger as the pen" aria-pressed={finger} onClick={() => { const on = !finger; setFinger(on); fingerRef.current = on; if (hands) { hands.letGo(); hands.gestures.fingerPen = on; } }}>☝ Finger</button>
-        <select data-alone-model="" aria-label="Model" value={at} onChange={(e) => setAt(Number(e.target.value))}>{MODELS.map((m, i) => <option key={m.url} value={i}>{m.name}</option>)}</select>
+        {TOOLS.map((t) => key(t.id, t.icon, t.words))}{key("undo", "↶", "Undo")}
+        <select data-alone-model="" style={{ flex: "1 1 84px", minWidth: 0 }} aria-label="Model" value={at} onChange={(e) => setAt(Number(e.target.value))}>{MODELS.map((m, i) => <option key={m.url} value={i}>{m.name}</option>)}</select>
       </div>
       <div ref={view} className="pen-view">
         <div ref={host} style={{ position: "absolute", inset: 0 }} />

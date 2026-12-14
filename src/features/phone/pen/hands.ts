@@ -8,11 +8,13 @@
 import * as THREE from "three";
 import type { ModelStage } from "@/features/models/viewer";
 import type { Mark3d } from "@/features/markup/model/session";
-import { toBlender } from "@/features/markup/model/session";
+import { fromBlender, toBlender } from "@/features/markup/model/session";
 import { bodies, boxOfObj, objectRungs, outline, shown, type Rung } from "@/features/models/select/SelectTool";
-import { Gestures, wheelAt, type Move, type Sample, type WheelKey } from "./gestures";
+import { Gestures, wheelAt, type Move, type Key, type Sample, type WheelKey } from "./gestures";
 
-export type Tool = "draw" | "move";
+export type Tool = "draw" | "move" | "rub" | "turn";
+/** A finger has no pressure worth the name: its line is as thick as a medium press. */
+const FINGER = 0.4;
 export type HandState = { tool: Tool; what: string; size: number; of: number; wheel: { x: number; y: number; on: WheelKey | null; moved?: boolean } | null; notes: number; note: string; words: string; said: string };
 type Done = { kind: "mark"; n: number; stroke: number } | { kind: "move"; obj: THREE.Object3D; was: THREE.Vector3; n: number | null };
 type Drag = { obj: THREE.Object3D; plane: THREE.Plane; from: THREE.Vector3; was: THREE.Vector3; moved: boolean };
@@ -27,6 +29,8 @@ const way = (v: THREE.Vector3) => {
 export class Hands {
   readonly gestures = new Gestures();
   tool: Tool = "draw";
+  /** A real pen has touched this glass: from then on fingers are only the view. */
+  private pen = false;
   /** The stroke being drawn (client px and pressure), for the ink shown while the pen is down. */
   ink: { x: number; y: number; p: number }[] = [];
   private rungs: Rung[] = [];
@@ -51,7 +55,16 @@ export class Hands {
     return { tool: this.tool, what: r?.what ?? "", size: r ? this.at + 1 : 0, of: this.rungs.length, wheel: this.wheel, notes: this.mark.corrections.length, note: c ? this.mark.inkOf(c.n) : "", words: c?.words ?? "", said: this.said };
   }
 
-  feed(list: readonly Sample[]) { const r = this.el; this.gestures.tall = r.height / Math.max(1, r.width); for (const s of list) this.run(this.gestures.feed(s)); }
+  feed(list: readonly Sample[]) {
+    const r = this.el;
+    this.gestures.tall = r.height / Math.max(1, r.width);
+    for (const s of list) {
+      if (s.pen) this.pen = true;
+      this.gestures.fingerPen = !this.pen;
+      this.gestures.turning = this.tool === "turn";
+      this.run(this.gestures.feed(s.pen ? s : { ...s, p: FINGER }));
+    }
+  }
   tick(t: number) { this.run(this.gestures.tick(t)); }
   letGo() { this.run(this.gestures.letGo()); }
 
@@ -91,6 +104,8 @@ export class Hands {
       return;
     }
     if (this.tool === "draw") return this.draw(m);
+    if (this.tool === "rub") { /* not as it lands: it may be the first of two fingers */ if (m.at === "move" || m.at === "end") this.rub(m.x, m.y); return; }
+    if (this.tool === "turn") return;
     this.carry(m);
   }
 
@@ -106,8 +121,8 @@ export class Hands {
     }
   }
 
-  press(k: WheelKey) {
-    if (k === "draw" || k === "move") { this.tool = k; if (k === "draw") this.unlight(); this.said = ""; }
+  press(k: Key) {
+    if (k === "draw" || k === "move" || k === "rub" || k === "turn") { this.letGo(); this.tool = k; if (k !== "move") this.unlight(); this.said = ""; }
     else if (k === "undo") this.undo();
     else if (k === "next") { this.mark.nextNote(); this.said = "The next mark starts a new note"; }
     else { this.at = Math.max(0, Math.min(this.rungs.length - 1, this.at + (k === "bigger" ? 1 : -1))); this.light(); }
@@ -142,9 +157,9 @@ export class Hands {
     for (const g of this.stage.overlay.children) if (g.userData.stroke === stroke) g.children.forEach((l, i) => { const mat = (l as THREE.Mesh).material as { linewidth?: number }; if (mat.linewidth !== undefined) mat.linewidth = i === 0 ? 1.5 : 1.5 + hard * 9; });
   }
   private rub(fx: number, fy: number) {
-    const [x, y] = this.px(fx, fy);
+    const [x, y] = this.px(fx, fy), near0 = Math.max(16, this.el.width * (this.pen ? 0.015 : 0.035));
     for (const c of [...this.mark.corrections]) {
-      const near = c.strokes.some((s) => this.mark.inkPoints(s.id).some((p) => { const v = this.stage.toScreen(new THREE.Vector3(p[0], p[1], p[2])); return v.front && Math.hypot(v.x - x, v.y - y) < 16; }));
+      const near = c.strokes.some((s) => this.mark.inkPoints(s.id).some((p) => { const v = this.stage.toScreen(fromBlender(p)); return v.front && Math.hypot(v.x - x, v.y - y) < near0; }));
       if (!near) continue;
       this.mark.remove(c.n);
       this.done = this.done.filter((d) => d.n !== c.n || d.kind === "move");
@@ -163,8 +178,15 @@ export class Hands {
     const rungs = objectRungs(h.object, body);
     return rungs.length ? { rungs, point: h.point.clone(), key: h.object.uuid } : null;
   }
+  /** A fingertip hides a small part: what is right under it, else the nearest thing a fingertip round it. */
+  private reach(x: number, y: number) {
+    const at = this.find(x, y);
+    if (at || this.pen) return at;
+    for (const far of [0.015, 0.03]) for (let i = 0; i < 8; i++) { const a = (i / 8) * 2 * Math.PI, f = this.find(x + Math.cos(a) * far, y + (Math.sin(a) * far) / this.gestures.tall); if (f) return f; }
+    return null;
+  }
   private look(x: number, y: number) {
-    const f = this.find(x, y);
+    const f = this.reach(x, y);
     if (!f) { this.unlight(); return null; }
     if (f.key !== this.hit) { this.hit = f.key; this.rungs = f.rungs; this.at = 0; } else this.rungs = f.rungs;
     this.at = Math.min(this.at, this.rungs.length - 1);

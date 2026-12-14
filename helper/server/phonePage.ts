@@ -145,6 +145,7 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;color:va
 #app{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #bar,#foot{display:flex;gap:6px;padding:6px;align-items:center;min-width:0}
 button,a.k{min-width:44px;height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--edge);background:rgba(255,255,255,.06);color:var(--ink);font:700 14px/1 inherit;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+#bar>*{flex:1 1 44px;flex-direction:column;gap:2px;height:48px;padding:0 2px;font-size:11px}#bar b{font-size:17px;line-height:1}
 button[aria-pressed=true]{background:rgba(61,139,255,.34);border-color:#3d8bff}
 #view{position:relative;overflow:hidden;touch-action:none}
 #view canvas{position:absolute;touch-action:none}
@@ -156,10 +157,10 @@ button[aria-pressed=true]{background:rgba(61,139,255,.34);border-color:#3d8bff}
 #wheel.on{display:block}
 #wheel div{position:absolute;width:74px;height:56px;margin:-28px 0 0 -37px;border-radius:14px;border:1px solid var(--edge);background:rgba(16,9,36,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;text-align:center;line-height:1.1}
 #wheel div b{font-size:18px}#wheel div.on{background:#2f55e6;border-color:#8fb0ff}
-@media (orientation:landscape) and (max-height:520px){#app{grid-template-rows:minmax(0,1fr);grid-template-columns:auto minmax(0,1fr) auto}#bar{flex-direction:column;overflow-y:auto}#foot{flex-direction:column-reverse;width:150px}#words{flex:0 0 44px;width:100%}#what{flex:0 0 auto;width:100%;white-space:normal}#ms{order:-1}}
+@media (orientation:landscape) and (max-height:520px){#app{grid-template-rows:minmax(0,1fr);grid-template-columns:auto minmax(0,1fr) auto}#bar{flex-direction:column;overflow-y:auto;width:72px}#bar>*{flex:1 1 40px;width:100%;min-height:40px}#foot{flex-direction:column-reverse;width:150px}#words{flex:0 0 44px;width:100%}#what{flex:0 0 auto;width:100%;white-space:normal}#ms{order:-1}}
 </style></head>
 <body><div id="app">
-<div id="bar"><button data-pad-key="draw" aria-pressed="true">✎ Draw</button><button data-pad-key="move" aria-pressed="false">✥ Move</button><button data-pad-key="undo" aria-label="Undo">↶</button><button id="finger" aria-pressed="false" aria-label="Use a finger as the pen">☝ Finger</button><button id="full" aria-label="Full screen">⛶</button><a class="k" id="alone" href="https://polio-two.vercel.app/phone/draw" aria-label="Draw without the PC">Alone</a></div>
+<div id="bar"><button data-pad-key="draw" aria-pressed="true"><b>✎</b>Draw</button><button data-pad-key="move" aria-pressed="false"><b>✥</b>Move</button><button data-pad-key="rub" aria-pressed="false"><b>⌫</b>Rub out</button><button data-pad-key="turn" aria-pressed="false"><b>⟳</b>Turn</button><button data-pad-key="undo"><b>↶</b>Undo</button><button id="full"><b>⛶</b>Full</button><a class="k" id="alone" href="https://polio-two.vercel.app/phone/draw" aria-label="Draw without the PC"><b>☾</b>Alone</a></div>
 <div id="view"><canvas id="pic"></canvas><canvas id="ink"></canvas><div id="say" data-pad-say="">Reaching your PC…</div><div id="wheel"></div></div>
 <div id="foot"><input id="words" maxlength="500" placeholder="Words for this note" aria-label="Words for this note"><span id="what"></span><span id="ms"></span></div>
 </div>
@@ -168,7 +169,7 @@ button[aria-pressed=true]{background:rgba(61,139,255,.34);border-color:#3d8bff}
   const $ = (s) => document.querySelector(s), view = $("#view"), pic = $("#pic"), ink = $("#ink"), say = $("#say"), wheel = $("#wheel");
   const KEYS = [["draw","✎","Draw"],["move","✥","Move"],["bigger","⬈","Bigger piece"],["next","＋","New note"],["undo","↶","Undo"],["smaller","⬋","Smaller piece"]];
   const pg = pic.getContext("2d"), ig = ink.getContext("2d");
-  let ws = null, q = 0, sent = [], state = { tool: "draw" }, finger = false, box = { x: 0, y: 0, w: 1, h: 1 }, shape = 16 / 9, tries = 0, gone = false, lags = [], wiped = 0;
+  let ws = null, q = 0, sent = [], state = { tool: "draw" }, penSeen = false, box = { x: 0, y: 0, w: 1, h: 1 }, shape = 16 / 9, tries = 0, gone = false, lags = [], wiped = 0;
   const out = (v) => { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(v)); return true; } return false; };
   function lay() {
     const W = view.clientWidth, H = view.clientHeight, w = Math.min(W, H * shape), h = w / shape;
@@ -188,7 +189,6 @@ button[aria-pressed=true]{background:rgba(61,139,255,.34);border-color:#3d8bff}
   }
   function show() {
     document.querySelectorAll("[data-pad-key]").forEach((b) => { if (b.dataset.padKey !== "undo") b.setAttribute("aria-pressed", String(b.dataset.padKey === state.tool)); });
-    $("#finger").setAttribute("aria-pressed", String(finger));
     $("#what").textContent = state.said || (state.tool === "move" && state.what ? state.what + (state.of > 1 ? " · " + state.size + " of " + state.of : "") : state.notes ? state.notes + (state.notes === 1 ? " note" : " notes") : "");
     if (document.activeElement !== $("#words")) $("#words").value = state.words || "";
     $("#words").style.borderColor = state.note || "";
@@ -203,7 +203,7 @@ button[aria-pressed=true]{background:rgba(61,139,255,.34);border-color:#3d8bff}
     if (!may.draw) { words("Drawing is off. On the PC: Phone, Your phone, Draw from your phone."); return again(); }
     const s = ws = new WebSocket("ws://" + location.host + "/phone/pad/live");
     s.binaryType = "arraybuffer";
-    s.onopen = () => { tries = 0; out({ finger }); giveKept(); };
+    s.onopen = () => { tries = 0; giveKept(); };
     s.onmessage = (e) => { if (typeof e.data === "string") hear(JSON.parse(e.data)); else picture(e.data); };
     s.onclose = () => { if (ws === s) { ws = null; if (!gone) words("Reaching your PC…"); again(); } };
   }
@@ -233,7 +233,7 @@ button[aria-pressed=true]{background:rgba(61,139,255,.34);border-color:#3d8bff}
     if (next) { const x = next; next = null; picture(x); }
   }
   /* ---- the pen and the fingers */
-  const last = new Map();
+  const last = new Map(), touches = new Set();
   const KIND = { pointerdown: "d", pointermove: "m", pointerup: "u", pointercancel: "c" };
   function on(e) {
     e.preventDefault();
@@ -245,12 +245,16 @@ button[aria-pressed=true]{background:rgba(61,139,255,.34);border-color:#3d8bff}
     const s = (few.length ? few : [e]).map((p) => at(p, KIND[e.type]));
     if (out({ s, q: ++q })) { sent.push([q, performance.now()]); if (sent.length > 400) sent.shift(); }
     /* his own ink at once, until the PC's picture has it */
-    const hand = pen || (finger && last.size <= 1);
+    if (pen) penSeen = true;
+    else { if (e.type === "pointerdown") touches.add(e.pointerId); else if (e.type !== "pointermove") touches.delete(e.pointerId); }
+    /* a second finger means the view: the line the first one began goes */
+    if (!penSeen && touches.size > 1) { last.clear(); ig.clearRect(0, 0, box.w, box.h); }
+    const hand = pen || (!penSeen && touches.size <= 1);
     if (!hand || state.tool !== "draw" || state.wheel || (e.buttons & 34)) { last.delete(e.pointerId); return; }
     if (e.type === "pointerdown") { ig.clearRect(0, 0, box.w, box.h); wiped = 0; }
     for (const p of s) {
       const now = [p.x * box.w, p.y * box.h], was = last.get(e.pointerId);
-      if (was && p.k === "m") { ig.strokeStyle = state.note || "#ff3b6b"; ig.lineWidth = 1.5 + p.p * 9; ig.beginPath(); ig.moveTo(...was); ig.lineTo(...now); ig.stroke(); }
+      if (was && p.k === "m") { ig.strokeStyle = state.note || "#ff3b6b"; ig.lineWidth = 1.5 + (pen ? p.p : 0.4) * 9; ig.beginPath(); ig.moveTo(...was); ig.lineTo(...now); ig.stroke(); }
       last.set(e.pointerId, now);
     }
     if (e.type === "pointerup" || e.type === "pointercancel") { last.delete(e.pointerId); wiped = q; }
@@ -258,18 +262,18 @@ button[aria-pressed=true]{background:rgba(61,139,255,.34);border-color:#3d8bff}
   for (const k in KIND) view.addEventListener(k, on);
   for (const k of ["contextmenu", "touchstart", "touchmove", "selectstart"]) view.addEventListener(k, (e) => e.preventDefault(), { passive: false });
   document.querySelectorAll("[data-pad-key]").forEach((b) => b.addEventListener("click", () => out({ press: b.dataset.padKey })));
-  $("#finger").addEventListener("click", () => { finger = !finger; out({ finger }); show(); });
   $("#full").addEventListener("click", () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); });
   $("#words").addEventListener("input", (e) => out({ words: e.target.value }));
   $("#words").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.target.blur(); out({ press: "next" }); } });
   /* ---- marks he made while the PC was off: handed over by the phone's own sandbox page, which opened this one */
-  const HOME = "https://polio-two.vercel.app";
-  let giving = null;
-  addEventListener("message", (e) => { if (e.source !== window.opener || e.origin !== HOME || !Array.isArray(e.data?.notes)) return; giving = e.data.notes; giveKept(); });
+  /* the live site, or the same page through this PC's own Builder door (phone-door, the same key) */
+  const HOMES = ["https://polio-two.vercel.app", "http://" + location.hostname + ":47823"];
+  let giving = null, home = "";
+  addEventListener("message", (e) => { if (e.source !== window.opener || !HOMES.includes(e.origin) || !Array.isArray(e.data?.notes)) return; home = e.origin; giving = e.data.notes; giveKept(); });
   $("#alone").href += "#pc=" + location.host;
   const giveKept = () => { if (giving?.length) out({ notes: giving }); };
-  function kept(ids) { window.opener?.postMessage({ kept: ids }, HOME); giving = giving?.filter((n) => !ids.includes(n.id)); $("#what").textContent = ids.length ? ids.length + (ids.length === 1 ? " note is" : " notes are") + " on your PC" : "Your PC has no room for more notes yet"; }
-  if (window.opener) window.opener.postMessage({ ready: true }, HOME);
+  function kept(ids) { if (home) window.opener?.postMessage({ kept: ids }, home); giving = giving?.filter((n) => !ids.includes(n.id)); $("#what").textContent = ids.length ? ids.length + (ids.length === 1 ? " note is" : " notes are") + " on your PC" : "Your PC has no room for more notes yet"; }
+  if (window.opener) for (const h of HOMES) window.opener.postMessage({ ready: true }, h);
   join();
 })();
 </script></body></html>`;
