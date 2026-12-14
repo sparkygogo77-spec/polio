@@ -35,11 +35,12 @@ const blend = { transparent: true, depthWrite: false, blending: THREE.CustomBlen
 /** A beam from `from` to `to`, worked out against the sight line, so it is round from every side. */
 export class Beam {
   mesh: THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>;
-  constructor(look: Look) {
+  /** `world`: for a real world, where you can stand inside the light and things stand in front of it: its depth is its middle line's. */
+  constructor(look: Look, world = false) {
     const geo = new THREE.CylinderGeometry(1, 1, 1, 20, 1, false);
-    this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ ...blend, uniforms: { ...base(look), uFrom: { value: new THREE.Vector3() }, uTo: { value: new THREE.Vector3() }, uWide: { value: 1 }, uTwist: { value: 0 }, uHead: { value: 1 } },
-      vertexShader: `varying vec3 vP; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-      fragmentShader: FIELD + /* glsl */ `varying vec3 vP; uniform vec3 uFrom,uTo; uniform float uWide,uTwist,uHead;
+    this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ ...blend, ...(world ? { side: THREE.BackSide, defines: { WORLD: 1 } } : {}), uniforms: { ...base(look), uFrom: { value: new THREE.Vector3() }, uTo: { value: new THREE.Vector3() }, uWide: { value: 1 }, uTwist: { value: 0 }, uHead: { value: 1 } },
+      vertexShader: `varying vec3 vP; varying vec2 vZ; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; vZ=vec2(projectionMatrix[2][2],projectionMatrix[3][2]); gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: FIELD + /* glsl */ `varying vec3 vP; varying vec2 vZ; uniform vec3 uFrom,uTo; uniform float uWide,uTwist,uHead;
         void main(){ vec3 ax=uTo-uFrom; float L=length(ax); ax/=L; vec3 rd=normalize(vP-cameraPosition),ro=cameraPosition-uFrom; vec3 n=cross(rd,ax); float nl=max(length(n),.02); n/=nl;
           float side=dot(ro,n); float rb=dot(rd,ax); float s=(dot(ro,ax)-rb*dot(ro,rd))/max(1.-rb*rb,.0004); float over=max(max(-s,s-L),0.); float r=length(vec2(side,over))/uWide; if(r>1.)discard;
           float sg=side/uWide; float u=clamp(s,0.,L)/uWide; float t=uTime; float go=t*5.2;
@@ -48,7 +49,11 @@ export class Beam {
           float body=fall(1.12,.86,q); float heat=1.-smoothstep(.0,.6,q+(fbm(vec2(u*1.1-go*1.9,y*3.+20.))-.5)*.55);
           float strand=fall(.16,.0,abs(y-sin(u*1.3-go*1.7+uTwist)*.2*open))*.6+fall(.12,.0,abs(y-sin(u*1.05-go*1.5+2.6+uTwist)*.24*open))*.45; heat=clamp(heat*.9+strand*.3,0.,1.);
           float fat=smoothstep(.22,.85,q)*(1.-smoothstep(1.3,1.9,q)); vec2 p=vec2(u*1.15-go*.75,y*2.5/max(taper,.4)+7.); float d=crackle(p,fat,t*2.2);
-          float halo=exp(-max(q-.85,0.)*2.3)*(1.-smoothstep(.55,1.,r)); float cap=1.-smoothstep(0.,.9,over/uWide); vec4 c=ink(body*cap,heat*cap,d,halo*cap,fwidth(p.y)*.9+.012); gl_FragColor=c*uHead; }` }));
+          float halo=exp(-max(q-.85,0.)*2.3)*(1.-smoothstep(.55,1.,r)); float cap=1.-smoothstep(0.,.9,over/uWide); vec4 c=ink(body*cap,heat*cap,d,halo*cap,fwidth(p.y)*.9+.012); gl_FragColor=c*uHead;
+          #ifdef WORLD
+          float z=min(-.06,(viewMatrix*vec4(uFrom+ax*clamp(s,0.,L),1.)).z+uWide*.5); gl_FragDepth=clamp(.5+.5*(vZ.x*z+vZ.y)/-z,0.,1.);
+          #endif
+        }` }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; this.mesh.visible = false;
   }
   private mid = new THREE.Vector3(); private dir = new THREE.Vector3(); private static UP = new THREE.Vector3(0, 1, 0);
@@ -65,18 +70,19 @@ export class Beam {
 export class Ball {
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   constructor(look: Look, flat = false) {
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ ...blend, side: THREE.DoubleSide, uniforms: { ...base(look), uRing: { value: 0 }, uPull: { value: 0 }, uSeed: { value: 0 } },
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ ...blend, side: THREE.DoubleSide, uniforms: { ...base(look), uRing: { value: 0 }, uPull: { value: 0 }, uSeed: { value: 0 }, /* the ground under it, and how far above it the light is whole */ uFloor: { value: new THREE.Vector2(0, 9) } },
       vertexShader: flat ? `varying vec2 vU; varying float vY; void main(){ vU=position.xy; vY=99.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }` : `varying vec2 vU; varying float vY; void main(){ vU=position.xy; vec4 c=modelViewMatrix*vec4(0.,0.,0.,1.); float s=length(modelMatrix[0].xyz); vY=modelMatrix[3].y+s*(viewMatrix[1][0]*position.x+viewMatrix[1][1]*position.y); c.xy+=position.xy*s; c.z+=s*.35; gl_Position=projectionMatrix*c; }`,
-      fragmentShader: FIELD + /* glsl */ `varying vec2 vU; varying float vY; uniform float uRing,uPull,uSeed;
+      fragmentShader: FIELD + /* glsl */ `varying vec2 vU; varying float vY; uniform float uRing,uPull,uSeed; uniform vec2 uFloor;
         void main(){ float r=length(vU); if(r>1.)discard; float t=uTime; vec2 dir=vU/max(r,.001); float flow=mix(-1.,1.,step(uPull,.5));
           float wob=(fbm(dir*1.7+vec2(uSeed,t*.8))-.5)*.2+(fbm(dir*4.1+vec2(t*1.3,uSeed))-.5)*.1; float R=mix(.5,.74,uRing)+wob; float hole=uRing*.95*R; float q=r/R;
           float body=fall(1.06,.9,q)*smoothstep(hole*.55,hole*1.02+.001,r+.0005+(1.-uRing)); float mid=mix(0.,(hole+R)*.5,uRing); float span=mix(R,(R-hole)*.5+.02,uRing); float off=abs(r-mid)/span;
           // the dots live on a ball: bend the flat page round it, and let them stream out (or in, while it gathers)
           float bend=mix(asin(clamp(r/1.02,0.,1.))*1.5,r*2.1,smoothstep(0.,.3,uRing)); vec2 p=dir*bend*(1.9-.5*uRing)*(1.+flow*-.05*sin(t*2.6)); float swirl=t*.35*(1.-uRing); p=mat2(cos(swirl),-sin(swirl),sin(swirl),cos(swirl))*p;
           float heat=1.-smoothstep(0.,.62,off+(fbm(p*1.2+vec2(t*.7,-t*.5))-.5)*.6); float fat=smoothstep(.2,.9,mix(q,off,smoothstep(0.,.3,uRing)))*(1.-smoothstep(1.25,1.8,q)); float d=crackle(p*1.35+uSeed,fat,t*2.4);
-          float halo=exp(-max(q-.85,0.)*2.6)*(1.-smoothstep(.6,1.,r))*smoothstep(hole*.2,hole+.001,r+.0005+(1.-uRing)); gl_FragColor=ink(body,heat,d,halo,fwidth(p.x)*1.2+.012)*smoothstep(0.,9.,vY); }` }));
+          float halo=exp(-max(q-.85,0.)*2.6)*(1.-smoothstep(.6,1.,r))*smoothstep(hole*.2,hole+.001,r+.0005+(1.-uRing)); gl_FragColor=ink(body,heat,d,halo,fwidth(p.x)*1.2+.012)*smoothstep(uFloor.x,uFloor.x+uFloor.y,vY); }` }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 6; this.mesh.visible = false; if (flat) this.mesh.rotation.x = -Math.PI / 2;
   }
+  floor(y: number, fade: number) { (this.mesh.material.uniforms.uFloor!.value as THREE.Vector2).set(y, fade); return this; }
   set(at: THREE.Vector3, size: number, power: number, time: number, ring = 0, pull = 0, seed = 0) { const u = this.mesh.material.uniforms; this.mesh.visible = power > 0.004 && size > 0.02; if (!this.mesh.visible) return; this.mesh.position.copy(at); this.mesh.scale.setScalar(size); u.uPower!.value = Math.min(1, power); u.uTime!.value = time; u.uRing!.value = ring; u.uPull!.value = pull; u.uSeed!.value = seed; }
   dispose() { this.mesh.geometry.dispose(); this.mesh.material.dispose(); }
 }

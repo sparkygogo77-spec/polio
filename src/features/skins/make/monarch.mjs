@@ -29,6 +29,7 @@ export const R = {
   steel: ramp("0c0f14 171d25 252e38 384450 4f5d6a 697885 8794a0 a8b4be cbd5db eef4f6"), dark: ramp("08090c 101318 191d24 232932 303844 414b58 566270"),
   green: ramp("05110a 0a1c10 102a18 173a21 1f4c2b 296037 367545 4a8d57 65a66f"), gold: ramp("33200a 5b390d 8a5a14 b98123 dba63a f2ca62 fde79c fff7cf"),
   leather: ramp("120a06 22140b 351f10 4d2e17 683f20 86552d a3703f"), lining: ramp("060907 0a100c 0f1812 152219 1c2d21 253a2b"), hair: ramp("090706 120e0b 1d1611 2a2018"), skin: ramp("3a211a 5a3528 7a4b38 9a6650 b98269"),
+  red: ramp("1a0404 360808 560d0c 7c1512 a01d17 c02a20 d9483a ec7560"), redLining: ramp("0a0203 140507 200809 2e0c0d 3e1212"),
   black: ramp("020203 050609 0a0c11"),
 };
 const M = { bold: 26, polish: 22, eyeWhite: 23, brown: 24, lid: 25, mask: 21, steel: 1, rivet: 2, seam: 3, hole: 4, white: 5, iris: 6, green: 7, hem: 8, gold: 9, goldDark: 10, leather: 11, stitch: 12, dark: 13, lining: 14, hair: 15, skin: 16, sole: 17, scar: 18, glint: 19, inner: 20 };
@@ -155,6 +156,7 @@ export function monarch(level = 12, cut = null) {
   /* ---- cape ---- */
   const G = R.green, I = R.lining, pick = (m, t) => m[Math.max(0, Math.min(m.length - 1, Math.round(t * (m.length - 1))))];
   f.cloth = capeSheet((x, y, lining) => {
+    if (cut?.red) { const e = Math.min(x, CW - 1 - x), l = CH - 1 - y, n = Math.min(e, l); if (lining) return pick(R.redLining, n === 1 ? 0.8 : 0.5); if (n < 3) return pick(R.gold, n === 1 ? 0.78 : (x + y) % 5 === 0 ? 0.7 : 0.54); return pick(R.red, n === 3 ? 0.2 : 0.62 - (y / CH) * 0.12); } // 🎭 DOOMTEN: his comic pictures
     const edge = Math.min(x, CW - 1 - x), low = CH - 1 - y, v = y / CH, w = 0, broad = 0;
     if (lining) return pick(I, (L(12) ? 0.85 : 0.5) + broad + w * 0.7 + (L(9) && (edge === 1 || low === 1) ? 0.4 : 0));
     if (!L(5)) return pick(G, 0.5 + (hash(Math.floor(x / 2), Math.floor(y / 7)) - 0.5) * 0.4);
