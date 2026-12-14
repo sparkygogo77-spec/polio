@@ -3,7 +3,7 @@
   "at": "2026-12-12T03:30:00.000Z",
   "added": [
     {
-      "words": "The Builder rests when you leave it alone: rings, glows and the orbit hold after 20 seconds, a model view after 3 minutes (45 seconds while you type in another window). Move the mouse and everything goes on from where it stood.",
+      "words": "The Builder rests when you leave it alone: rings, glows and the orbit hold after 20 seconds, a model view after 3 minutes (45 seconds while you type in another window) unless it is moving on purpose, like the turntable. Move the mouse and everything goes on from where it stood.",
       "where": "[data-hub-rings]",
       "open": ["home"]
     },

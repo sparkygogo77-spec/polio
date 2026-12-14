@@ -113,7 +113,7 @@ const open = {
     await page.waitForFunction((i) => window.__floatModels.sandboxState(i)?.mainAt, id, { timeout: 700_000, polling: 1000 });
   },
   async showcase(page) { await page.goto(`${BASE}/showcase`, { waitUntil: "load", timeout: 240_000 }); },
-  async under(page) { await page.addInitScript(() => localStorage.setItem("polio.workspace.pages", JSON.stringify({ tabs: [{ path: "/showcase", title: "Showcase" }], active: "/showcase", shown: true }))); await open.home(page); await page.locator("[data-workspace-page]").waitFor({ timeout: 120_000 }); },
+  async under(page) { await open.home(page); await page.evaluate(() => localStorage.setItem("polio.workspace.pages", JSON.stringify({ tabs: [{ path: "/showcase", title: "Showcase" }], active: "/showcase", shown: true }))); await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded" }); await page.locator("[data-workspace-page]").waitFor({ timeout: 120_000 }); },
 };
 
 try {

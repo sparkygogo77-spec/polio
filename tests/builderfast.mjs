@@ -79,8 +79,9 @@ try {
   const woke = await endless();
   check("2: the first move wakes every glow", woke >= awake, `${woke} running`);
 
+  /* Home waits under a page left open when the Builder is opened at /builder (/home itself puts the page away). */
   await page.evaluate(() => { localStorage.setItem("polio.workspace.pages", JSON.stringify({ tabs: [{ path: "/showcase", title: "Showcase" }], active: "/showcase", shown: true })); });
-  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded" });
   await page.locator("[data-workspace-page]").waitFor();
   await page.locator("[data-home-layer]").waitFor({ state: "attached" });
   const seen = () => page.evaluate(() => [...document.querySelectorAll("[data-home-layer], [data-home-layer] *")].filter((e) => getComputedStyle(e).visibility === "visible").length);
