@@ -95,11 +95,11 @@ await go("mobduels-croc_wolf-1"); s = await until(R, (x) => x.id === "mobduels-c
 check("5. All ten share one pond, each on its own ledge", s?.where === "pond" && s.loaded === 10 && new Set(s.spots.map((x) => `${x[1]},${x[3]}`)).size === 10, JSON.stringify(s?.spots?.slice(0, 3)));
 await el("[data-sandrounds-grid]"); await page.waitForTimeout(600); if ((await R()).view !== "grid") await el("[data-sandrounds-grid]"); await page.waitForTimeout(3000); await shot("5-pond");
 await page.evaluate(() => document.querySelector("[data-sandrounds]").dispatchEvent(new CustomEvent("sandrounds:pick", { detail: "C" }))); await page.waitForTimeout(3000); await shot("5-ledge");
-await F("sandboxAdd", { name: "wolf_r1", url: takes("gun1911b-1")[0].url.replace(/path=.*/, "path=" + encodeURIComponent("creatures/wolf/wolf_r1.glb")) });
-{ const far = (x) => { const g = x?.guests?.find((q) => /wolf/.test(q.id)); return g?.at ? Math.hypot(g.at[0], g.at[2]) : null; }, read = () => F("sandboxState", id);
+await F("sandboxAdd", { name: "mammoth_r1_t1", url: takes("gun1911b-1")[0].url.replace(/path=.*/, "path=" + encodeURIComponent("creatures/mammoth/mammoth_r1_t1.glb")) });
+{ const far = (x) => { const g = x?.guests?.find((q) => /mammoth/.test(q.id)); return g?.at ? Math.hypot(g.at[0], g.at[2]) : null; }, read = () => F("sandboxState", id);
   const g0 = far(await until(read, (x) => far(x) > 30, 60_000)), g1 = far(await until(read, (x) => far(x) !== null && far(x) < g0 - 6, 120_000)); check("5b. A mob he adds starts outside and walks in", g0 > 36 && g1 < g0 - 6, `${g0} to ${g1}`); }
 await el("[data-sandrounds-letgo]"); await page.waitForTimeout(12000); await shot("6-let-go");
-{ const g = (await F("sandboxState", id))?.guests; check("6. Let go, a living crocodile is there", !!g?.length, JSON.stringify(g)?.slice(0, 200)); }
+{ const g = (await F("sandboxState", id))?.guests?.filter((q) => /croc/.test(q.id)); check("6. Let go, a living crocodile is there", !!g?.length, JSON.stringify(g)?.slice(0, 200)); }
 await el("[data-sandrounds-close]"); await page.waitForTimeout(3000); s = await R();
 check("7. Put away: back in his own place", s?.where === "anvil" && !s.id && !/pond/.test(JSON.stringify(await F("placeState", id).catch(() => null)) ?? ""), JSON.stringify({ w: s?.where, id: s?.id }));
 await el("[data-sandrounds-greet]"); s = await until(R, (x) => x.arriving && x.loaded === x.cells && x.drifting, 300_000); await page.waitForTimeout(6000);

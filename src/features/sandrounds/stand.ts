@@ -520,7 +520,9 @@ export class RoundStand {
       if ((v.wait -= dt) > 0) continue;
       const to = v.left.shift(); if (!to || !st.guest(v.id)) { this.visits.splice(this.visits.indexOf(v), 1); continue; }
       const g = st.guest(v.id)!, p = g.root.position, far = Math.hypot(to.x - p.x, to.z - p.z);
-      st.walkTo(v.id, to.x, to.z); v.wait = far / 2 + 3 + Math.random() * 3;
+      /* a file with no walk the sandbox knows (its steps are made on the spot) is set down by the water, not left out of sight */
+      if (!st.walkTo(v.id, to.x, to.z)) { const last = v.left.at(-1) ?? to; g.place(last.x, last.z, (x, z) => st.groundAt(x, z)); this.visits.splice(this.visits.indexOf(v), 1); continue; }
+      v.wait = far / 2 + 3 + Math.random() * 3;
     }
   }
   /** He lets one go: its place in the round empties; the living croc is added by the page. */
