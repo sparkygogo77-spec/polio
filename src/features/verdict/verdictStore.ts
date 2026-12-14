@@ -8,7 +8,7 @@
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { restoreSmall, saveSmall } from "@/core/keepSmall";
-import { iteratePress, iterateNote, addTag, moveTag, removeTag, giveVerdict, pickAnswer, tagsLine, tagsOrSeed, verdictNote, verdictPress, type Level, type Tag, type Verdicts } from "./verdictRules";
+import { iteratePress, iterateNote, addTag, moveTag, removeTag, giveVerdict, pickAnswer, tagsLine, tagsOrSeed, verdictNote, verdictPress, type Level, type Tag, type Verdict, type Verdicts } from "./verdictRules";
 import { iterateRow, keepSent, OUTBOX_KEY, outgoing, readList, SENT_KEY, sendOne, type Outgoing, type SentRow, type Step } from "./outbox";
 
 const KEY = "polio.verdicts", TAGS_KEY = "polio.verdict.tags";
@@ -138,8 +138,8 @@ export const setMoreOf = (f: typeof moreOf) => { moreOf = f; };
  * and goes again on its own). The verdict is kept in this browser either way, so the buttons show it. `answer: false`
  * for a round's take (its pick goes through the round).
  */
-export async function sendVerdict(question: string, option: string, level: Level, words: string, opts: { answer?: boolean; tags?: readonly Tag[]; score?: number; /** ⭐ RATEPLUS: the option's scales, reasons and parts (left out: as they are kept now). */ more?: string } = {}): Promise<string> {
-  keep(giveVerdict(useVerdicts.getState().all, question, option, level, words, undefined, opts.score));
+export async function sendVerdict(question: string, option: string, level: Level, words: string, opts: { answer?: boolean; tags?: readonly Tag[]; score?: number; /** ⭐ RATEPLUS: the option's scales, reasons and parts (left out: as they are kept now). */ more?: string; /** 🎚 RATESEND: other picks of the question stay. */ several?: boolean } = {}): Promise<string> {
+  keep(giveVerdict(useVerdicts.getState().all, question, option, level, words, undefined, opts.score, opts.several));
   const score = useVerdicts.getState().all[question]?.[option]?.score;
   const o = outgoing(question, option, level, words, opts.tags ?? [], opts.answer !== false, Date.now(), score, opts.more ?? moreOf(question, option));
   setLog({ outbox: [...useVerdictLog.getState().outbox, o] });
@@ -153,6 +153,20 @@ if (typeof window !== "undefined") {
   window.addEventListener("online", again);
   setTimeout(again, 3000);
   (window as unknown as { __verdicts?: unknown }).__verdicts = { log: () => useVerdictLog.getState(), flush: flushVerdicts };
+}
+
+/** 🎚 RATESEND: one press through the Helper; "" when it landed, else why not (never kept to go later). */
+export async function postPlain(body: Record<string, unknown>): Promise<string> { const r = await post("/lanes/press", body); return r.ok ? "" : r.says.replace(/ ?Kept here;.*$/, ""); }
+/** 🎚 RATESEND: rows taken back before they left never leave; the options read as they did before that Send. */
+export const dropOutbox = (rows: readonly { question: string; option: string }[]) => setLog({ outbox: useVerdictLog.getState().outbox.filter((o) => !rows.some((r) => r.question === o.question && r.option === o.option)) });
+export function putVerdicts(rows: readonly { question: string; option: string; was: Verdict | null }[]) {
+  const all = { ...useVerdicts.getState().all };
+  for (const r of rows) {
+    const m = { ...(all[r.question] ?? {}) };
+    if (r.was) m[r.option] = r.was; else delete m[r.option];
+    if (Object.keys(m).length) all[r.question] = m; else delete all[r.question];
+  }
+  keep(all);
 }
 
 /** 🎯 ROUNDS3: "3 new + polish this": one press on a picked option; returns "" when it went, else the words to show. */
