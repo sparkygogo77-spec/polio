@@ -10,6 +10,7 @@
  * above. It is cut into short pieces that are depth-sorted with the orbs, so
  * rings pass in front of and behind each other.
  */
+import { roundTimesOf } from "../version/version.ts";
 import { readDiff, type DiffPart } from "./askRow.ts";
 import { kindFields, readWays, type Way } from "./kinds/kinds.ts";
 import { dropSuperseded } from "../rounds/supersede.ts";
@@ -199,7 +200,7 @@ export interface PictureRound { id: string; lane: string; title: string; options
 /** `decisions` is how many questions wait on J; `questions` are those questions, answered ones included. */
 /** BAM mark 40: one line of the merges list (`merges[]` in lanes.json): its number, title and state ("ready", "sent", "live", …). */
 export interface MergeLine { n: number; title: string; state: string; at: string; note: string; lane?: string }
-export interface LanesFeed { coordinators: LaneCoordinator[]; decisions: number; questions: Decision[]; checks?: Check[]; rounds?: PictureRound[]; merges?: MergeLine[] }
+export interface LanesFeed { coordinators: LaneCoordinator[]; decisions: number; questions: Decision[]; checks?: Check[]; rounds?: PictureRound[]; /** 🪟 SANDFACE: when each round was posted, the tidied-away ones too (the version's third number). */ roundTimes?: string[]; merges?: MergeLine[] }
 export interface LaneBeat { session: string; name: string; at: number; /** 📡 FEEDLINE 3: the desktop chat id (`local_…`) the beat came from, when the hooks know it. */ host?: string }
 
 /** Amber for resting (J, 26 Nov: "blue only while theyre working"): warm, bright on the purple nebula, not red, green, blue or grey. */
@@ -261,7 +262,7 @@ export function readFeed(raw: unknown): LanesFeed | null {
   const questions = readDecisions(tidy.decisions);
   const decisions = Array.isArray(tidy.decisions) ? questions.filter(isOpen).length : typeof r.decisions === "number" ? r.decisions : need;
   const rounds = readRounds(tidy.iterations, tidy.decisions);
-  return raiseAsked(settleAnswered({ coordinators, decisions, questions: withRoundPictures(questions, rounds), checks: readChecks(r2.checks), rounds, merges: readMerges(r2.merges) }));
+  return raiseAsked(settleAnswered({ coordinators, decisions, questions: withRoundPictures(questions, rounds), checks: readChecks(r2.checks), rounds, roundTimes: roundTimesOf(r2.iterations), merges: readMerges(r2.merges) }));
 }
 
 /** The feed's `merges[]`, newest first; a line without a number is left out. */

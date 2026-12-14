@@ -46,7 +46,7 @@ export function sorted<T extends { id: string }>(all: readonly T[], s: Sorting, 
   return s.order.map((k) => ({ kind: k, items: all.filter((x) => (s.moved[x.id] ?? kind(x)) === k) }));
 }
 
-const PLAIN: [RegExp, string][] = [[/(^| )(rn )?deagle/i, " Desert Eagle"], [/gundepth/i, "Pistol"], [/gun ?1911b?/i, "1911"], [/(^| )rn (?=\w)/i, " "]];
+const PLAIN: [RegExp, string][] = [[/(^| )((rn|gr) )?deagle/i, " Desert Eagle"], [/gundepth/i, "Pistol"], [/gun ?1911b?/i, "1911"], [/(^| )rn (?=\w)/i, " "]];
 /** A name he can read: "rn_deagle_2_C" → "Desert Eagle 2 · C"; a single last letter is the option. */
 export function plainName(name: string): string {
   let s = name.replace(/\.(glb|gltf|blend)$/i, "").replace(/([_. -])baked$/i, "").replace(/[_-]+/g, " ").trim();
@@ -59,6 +59,18 @@ export function plainName(name: string): string {
 export function withoutTwins<T extends { path: string }>(choices: readonly T[]): T[] {
   const stem = (p: string) => p.replace(/\.(glb|gltf|blend)$/i, "").toLowerCase(), have = new Set(choices.map((c) => stem(c.path)));
   return choices.filter((c) => { const s = stem(c.path), own = s.replace(/[_. -]baked$/, ""); return own === s || !have.has(own); });
+}
+
+/**
+ * Replaced rounds leave the lists (J, 13 Dec 23:01: "old versions shouldnt be here unless they dont have a replacement"):
+ * of "rn_deagle_1_A", "rn_deagle_2_C" only round 2 stays. Names with no round in them stay. The files are kept.
+ */
+export function newestRounds<T extends { name: string }>(choices: readonly T[]): { now: T[]; old: T[] } {
+  const read = (n: string) => { const m = /^(.*?)[ _-]r?(\d{1,2})[ _-]([a-z]\d?|\d{1,2})$/i.exec(n.replace(/\.(glb|gltf|blend)$/i, "").replace(/[_. -]baked$/i, "")); return m ? { set: m[1]!.toLowerCase(), round: Number(m[2]) } : null; };
+  const top = new Map<string, number>();
+  for (const c of choices) { const r = read(c.name); if (r) top.set(r.set, Math.max(top.get(r.set) ?? 0, r.round)); }
+  const isOld = (c: T) => { const r = read(c.name); return !!r && r.round < top.get(r.set)!; };
+  return { now: choices.filter((c) => !isOld(c)), old: choices.filter(isOld) };
 }
 
 /** One glyph per model on the board: the nth member wears the nth, so two takes of one animal never look alike. */

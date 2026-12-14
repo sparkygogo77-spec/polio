@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { UPDATES } from "@/features/version/updates";
+import { builderNumber, WHOLE } from "@/features/version/version";
 
 /**
  * Which commit this deployment is serving.
@@ -29,6 +31,8 @@ export async function GET() {
   const commit = at("VERCEL_GIT_COMMIT_SHA") ?? at("GIT_COMMIT_SHA");
   return NextResponse.json(
     {
+      // 🪟 SANDFACE: the whole and the Builder update; the third number (project rounds) is counted from the feed in the page.
+      version: `${WHOLE}.${builderNumber(UPDATES)}`,
       commit,
       short: commit ? commit.slice(0, 7) : null,
       branch: at("VERCEL_GIT_COMMIT_REF") ?? at("GIT_BRANCH"),

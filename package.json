@@ -1,6 +1,6 @@
 {
   "name": "builder",
-  "version": "0.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Terminal-grade UI template: a foundation any prompt-driven agent can extend into any kind of website.",
   "scripts": {

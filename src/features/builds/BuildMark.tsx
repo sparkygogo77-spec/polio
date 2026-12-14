@@ -18,7 +18,7 @@
  * that needs to know which build is live.
  */
 import * as React from "react";
-import site from "@site";
+import { useVersion } from "@/features/version/VersionMark";
 
 interface Version {
   commit: string | null;
@@ -47,10 +47,11 @@ export function ageOf(iso: string | null, now = Date.now()): string {
 }
 
 export function BuildMark({ className, style }: { className?: string; style?: React.CSSProperties }) {
+  const number = useVersion();
   const [v, setV] = React.useState<Version | null | undefined>(undefined);
   React.useEffect(() => { let live = true; void version().then((r) => { if (live) setV(r); }); return () => { live = false; }; }, []);
   const words = [
-    `v${site.version}`,
+    `v${number}`,
     v === undefined ? "asking which build" : ageOf(v?.builtAt ?? null),
   ].filter(Boolean).join(" · ");
   return (
