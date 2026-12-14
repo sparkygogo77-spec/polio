@@ -238,7 +238,8 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
           const x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * Hh;
           /* ⚡ BUILDERFAST: sized by its transform (30 px, scaled): a new width on 36 buttons laid the page out again on every frame. */
           hit.style.transform = `translate(${(x - px / 2).toFixed(1)}px, ${(y - px / 2).toFixed(1)}px) scale(${(px / 30).toFixed(3)})`;
-          const z = String(10 + Math.round((1 - v.z) * 400));
+          /* 🏠 HOMEFLOAT: in the narrower panel a mark may pass over the presentation model: the model takes the press. */
+          const z = s.model.from === "present" ? "650" : String(10 + Math.round((1 - v.z) * 400));
           if (hit.style.zIndex !== z) hit.style.zIndex = z;
         }
       }
