@@ -7,6 +7,7 @@
  * strip under the graph lights the chats that use a kit on hover and names them. Numbers: now.ts.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { KitIcon } from "../skilltree/KitIcon";
 import { kitById } from "../skilltree/kits";
 import { barsUsing, kitsOnGraph, runLine, type NowStack } from "./now";
@@ -24,7 +25,7 @@ export function NowGraph({ stacks, picked = null, onHover, onPick }: { stacks: N
   const [kit, setKit] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState<Record<string, boolean>>({});
   const [tick, setTick] = React.useState(() => Date.now());
-  React.useEffect(() => { const t = window.setInterval(() => setTick(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
+  React.useEffect(() => { const t = shownInterval(() => setTick(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
   if (!stacks.length) return <p style={{ color: MUTED, fontSize: 13 }}>No coordinator has been measured yet.</p>;
   const top = Math.max(1, ...stacks.flatMap((s) => s.bars.map((b) => b.tokens)));
   const lit = kit ? new Set(barsUsing(stacks, kit)) : null;

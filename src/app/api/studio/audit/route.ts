@@ -29,15 +29,20 @@ import carried from "@/data/audit-receipt.json";
  */
 export const runtime = "nodejs";
 
-const cwd = process.cwd();
-const receiptAt = () => process.env.AUDIT_RECEIPT ? resolve(cwd, process.env.AUDIT_RECEIPT) : join(cwd, ".next", "audit", "receipt.json");
+/*
+ * ⚡ GROUNDWORK (13 Dec 2026): the folder is asked for through a call, and every path built on it is marked. A path made of
+ * the project's folder and something known only at run time reads to the build as "any file here", and it packed the whole
+ * repository into this one function (319 MB on a PC: .git, docs, tests, captures). `tests/groundwork.mjs` holds it small.
+ */
+const here = (): string => process.cwd();
+const receiptAt = () => process.env.AUDIT_RECEIPT ? resolve(/* turbopackIgnore: true */ here(), process.env.AUDIT_RECEIPT) : join(/* turbopackIgnore: true */ here(), ".next", "audit", "receipt.json");
 const onVercel = () => Boolean(process.env.VERCEL);
 
 export async function GET() {
   const at = receiptAt();
-  if (!existsSync(at)) return NextResponse.json({ ok: true, receipt: carried, carried: true });
+  if (!existsSync(/* turbopackIgnore: true */ at)) return NextResponse.json({ ok: true, receipt: carried, carried: true });
   try {
-    return NextResponse.json({ ok: true, receipt: JSON.parse(readFileSync(at, "utf8")) });
+    return NextResponse.json({ ok: true, receipt: JSON.parse(readFileSync(/* turbopackIgnore: true */ at, "utf8")) });
   } catch (e) {
     return NextResponse.json({ ok: false, why: `The receipt could not be read: ${(e as Error).message}` }, { status: 500 });
   }
@@ -49,31 +54,31 @@ export async function POST(req: Request) {
 
   if (body.action === "run") {
     if (onVercel()) return NextResponse.json({ ok: false, why: "The audit reads a build's files, so it runs on the PC that builds Polio, not here." }, { status: 501 });
-    const root = resolve(cwd, process.env.AUDIT_ROOT ?? ".");
-    const out = join(cwd, ".next", "audit");
-    const args = [join(cwd, "scripts", "audit-runner.mjs"), "--root", root, "--out", out];
-    if (process.env.AUDIT_GIT) args.push("--git", resolve(cwd, process.env.AUDIT_GIT));
+    const root = resolve(/* turbopackIgnore: true */ here(), process.env.AUDIT_ROOT ?? ".");
+    const out = join(/* turbopackIgnore: true */ here(), ".next", "audit");
+    const args = [join(/* turbopackIgnore: true */ here(), "scripts", "audit-runner.mjs"), "--root", root, "--out", out];
+    if (process.env.AUDIT_GIT) args.push("--git", resolve(/* turbopackIgnore: true */ here(), process.env.AUDIT_GIT));
     const run = await new Promise<{ code: number | null; err: string }>((done) => {
-      const p = spawn(process.execPath, args, { cwd, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+      const p = spawn(process.execPath, args, { cwd: here(), windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
       let err = "";
       p.stderr.on("data", (d) => { err += String(d); });
       const t = setTimeout(() => { p.kill(); done({ code: null, err: "took longer than two minutes" }); }, 120_000);
       p.on("close", (code) => { clearTimeout(t); done({ code, err }); });
     });
     if (run.code !== 0) return NextResponse.json({ ok: false, why: run.err.trim().split("\n").at(-1) || `the runner stopped (${run.code})` }, { status: 500 });
-    return NextResponse.json({ ok: true, receipt: JSON.parse(readFileSync(join(out, "receipt.json"), "utf8")) });
+    return NextResponse.json({ ok: true, receipt: JSON.parse(readFileSync(/* turbopackIgnore: true */ join(out, "receipt.json"), "utf8")) });
   }
 
   if (body.action === "piece") {
     if (onVercel()) return NextResponse.json({ ok: false, why: "Briefs are written on the PC, into Pleo's handovers folder." }, { status: 501 });
-    const dir = resolve(cwd, process.env.AUDIT_BRIEFS ?? join("..", "handovers", "open"));
-    if (!process.env.AUDIT_BRIEFS && !existsSync(resolve(cwd, "..", "handovers"))) return NextResponse.json({ ok: false, why: `No handovers folder beside this checkout; set AUDIT_BRIEFS to where briefs go.` }, { status: 501 });
+    const dir = resolve(/* turbopackIgnore: true */ here(), process.env.AUDIT_BRIEFS ?? join("..", "handovers", "open"));
+    if (!process.env.AUDIT_BRIEFS && !existsSync(/* turbopackIgnore: true */ resolve(/* turbopackIgnore: true */ here(), "..", "handovers"))) return NextResponse.json({ ok: false, why: `No handovers folder beside this checkout; set AUDIT_BRIEFS to where briefs go.` }, { status: 501 });
     /* Only a markdown file name, no path: the screen names it audit-piece-<date>.md. */
     const name = basename(String(body.name ?? ""));
     if (!/^audit-piece-[\w.-]+\.md$/.test(name) || typeof body.text !== "string" || !body.text.trim()) return NextResponse.json({ ok: false, why: "A brief needs a name like audit-piece-<date>.md and its text." }, { status: 400 });
-    mkdirSync(dir, { recursive: true });
-    const at = join(dir, name);
-    writeFileSync(at, body.text);
+    mkdirSync(/* turbopackIgnore: true */ dir, { recursive: true });
+    const at = join(/* turbopackIgnore: true */ dir, name);
+    writeFileSync(/* turbopackIgnore: true */ at, body.text);
     return NextResponse.json({ ok: true, path: at });
   }
 

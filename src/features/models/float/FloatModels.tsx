@@ -9,7 +9,7 @@
  * it nearer (Ctrl + wheel or a pinch still zooms the board), its head moves it, its corner sizes it.
  */
 import * as React from "react";
-import { viewInterval } from "@/core/lib/atRest";
+import { frameLoop, viewInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Square, X } from "lucide-react";
 import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
@@ -876,7 +876,7 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
       st.rest(false); st.rest(true);
     }), 60);
     /* A take still loading when the ring turned is put to sleep once its view is there. */
-    const late = window.setInterval(() => ids.forEach((id, i) => {
+    const late = viewInterval(() => ids.forEach((id, i) => {
       const st = id ? live.get(id)?.stage : null;
       if (!st || f < 0) return;
       if (i === f) { if (st.resting) st.rest(false); }
@@ -931,7 +931,6 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
     const mid = centreOf(useFloatModels.getState().columns);
     if ((!linked && mid < 0) || ids.length < 2) return;
     const memo = new WeakMap();
-    let raf = 0;
     const step = () => {
       const stages = ids.map((id) => live.get(id)?.stage);
       /* 🎥 TAKEVIEW: wait for every take, so the shared frame is the box round all of them. */
@@ -939,11 +938,10 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
         if (mid >= 0) trioStep(stages as ModelStage[], mid, memo);
         else { shareFrames(stages as ModelStage[]); linkStep(stages as ModelStage[], memo); }
       }
-      raf = requestAnimationFrame(step);
     };
-    raf = requestAnimationFrame(step);
+    const stop = frameLoop(step);
     return () => {
-      cancelAnimationFrame(raf);
+      stop();
       /* 🎥 TAKEVIEW: a take that was showing its climax is J's again once the row changes. */
       for (const id of ids) { const st = live.get(id)?.stage; if (st?.show) { st.setShowcase(null); st.reset(); } }
     };
