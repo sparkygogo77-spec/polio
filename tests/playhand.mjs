@@ -99,7 +99,7 @@ const B = await import("../src/features/play/hotbar.ts");
   b.press(0); const back = b.held.id;
   let placeable = false;
   for (let i = 0; i < B.ITEMS.length; i++) { b.press(0); if (b.placeable()) { placeable = true; break; } }
-  check("8. Hotbar: ten slots on 1..0, each press of 1 moves to the next item under test (lantern first), 2 is Mark up, blocks are placeable", B.SLOTS.length === 10 && B.SLOTS[9].key === "0" && first === "dark_lantern" && second !== first && c === "markup" && back !== second && placeable && B.slotOfCode("Digit0") === 9 && B.slotOfCode("Numpad3") === 2, `first ${first} second ${second} slot2 ${c} after ${back}`);
+  check("8. Hotbar: nine slots on 1..8 and 0, each press of 1 moves to the next item under test (lantern first), 2 is Mark up, blocks are placeable", B.SLOTS.length === 9 && B.SLOTS[8].key === "0" && first === "dark_lantern" && second !== first && c === "markup" && back !== second && placeable && B.slotOfCode("Digit0") === 8 && B.slotOfCode("Numpad3") === 2, `first ${first} second ${second} slot2 ${c} after ${back}`);
 }
 /* Wired in. */
 {

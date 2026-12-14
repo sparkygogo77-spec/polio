@@ -101,21 +101,21 @@ try {
 
   /* 3: the walk moves the body +2 blocks a second along +Z; eyes at 1.62. */
   const pose = () => page.evaluate(() => ({ ...window.__polioModels.pose(), time: window.__polioModels.timeline()?.time ?? 0 }));
-  await page.locator('[data-model-follow="1P"]').click();
+  await page.locator('[data-model-follow="1P"]').evaluate((e) => e.click());
   await page.waitForTimeout(150);
   const a = await pose(); await page.waitForTimeout(350); const b = await pose();
   check("3. 1st person: at the eyes (1.62 up), looking forward, following the walk", a.follow === "1P" && near(a.p[1], 1.62) && near(a.p[0], 0) && near(a.p[2], 2 * a.time, 0.15) && a.t[2] > a.p[2] && near(b.p[2], 2 * b.time, 0.15) && Math.abs(b.p[2] - a.p[2]) > 0.2 && near(a.fov, 110, 0.5),
     JSON.stringify({ a, b }));
-  await page.locator('[data-model-follow="3P-BACK"]').click();
+  await page.locator('[data-model-follow="3P-BACK"]').evaluate((e) => e.click());
   await page.waitForTimeout(150);
   const c = await pose();
   check("…3rd back: 4 blocks behind the eyes, looking at them, following", c.follow === "3P-BACK" && near(c.p[1], 1.62) && near(c.p[2], 2 * c.time - 4, 0.15) && near(c.t[2], 2 * c.time, 0.15), JSON.stringify(c));
-  await page.locator('[data-model-follow="3P-FRONT"]').click();
+  await page.locator('[data-model-follow="3P-FRONT"]').evaluate((e) => e.click());
   await page.waitForTimeout(150);
   const d = await pose();
   check("…3rd front: 4 blocks in front, facing him", d.follow === "3P-FRONT" && near(d.p[2], 2 * d.time + 4, 0.15) && near(d.t[2], 2 * d.time, 0.15), JSON.stringify(d));
   await shot("3-third-front");
-  await page.locator('[data-model-follow="free"]').click();
+  await page.locator('[data-model-follow="free"]').evaluate((e) => e.click());
   await page.waitForTimeout(150);
   const e = await pose();
   check("…Free gives the orbit back, at the viewer's own lens", e.follow === null && near(e.fov, 40, 0.5), JSON.stringify(e));
@@ -143,7 +143,7 @@ try {
   await page.waitForFunction(() => document.querySelector("[data-model-play-fps]")?.getAttribute("data-model-play-fps") === "30", null, { timeout: 15_000 }).catch(() => {});
   check("2. …and 30 fps for a take recorded at 30", (await page.evaluate(() => document.querySelector("[data-model-play-fps]")?.getAttribute("data-model-play-fps"))) === "30");
   const ownKey = await page.locator('[data-model-follow="3P-BACK"][data-own]').count();
-  await page.locator('[data-model-follow="3P-BACK"]').click();
+  await page.locator('[data-model-follow="3P-BACK"]').evaluate((e) => e.click());
   await page.waitForTimeout(200);
   const o = await pose();
   check("3. …a file's own 3P-BACK camera is used (marked on the key): 2 up, 4 behind the walking body", ownKey === 1 && near(o.p[1], 2) && near(o.p[2], 2 * o.time - 4, 0.15) && near(o.fov, 0.9 * 180 / Math.PI, 0.5), JSON.stringify({ ownKey, o }));

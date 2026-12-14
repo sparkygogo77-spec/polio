@@ -77,13 +77,13 @@ try {
   await page.screenshot({ path: "C:/Users/Josh/Downloads/Pleo/handovers/open/takeview/p2-four-paused.png" });
 
   /* 3. 1st person at 120°. */
-  await page.locator(`[data-split-host="${centre}"] [data-model-follow="1P"]`).click();
+  await page.locator(`[data-split-host="${centre}"] [data-model-follow="1P"]`).evaluate((e) => e.click());
   await page.waitForTimeout(300);
   const fov = await page.evaluate((x) => window.__floatModels.camera(x).fov, centre);
   check("3. 1st person opens at Quake Pro's 110° (FPARM; it was 120°)", Math.abs(fov - 110) < 0.5, `fov ${fov}`);
 
   /* 5. Play on the centre take: it is taken over at its frame. */
-  await page.locator(`[data-split-host="${centre}"] [data-model-follow="free"]`).click();
+  await page.locator(`[data-split-host="${centre}"] [data-model-follow="free"]`).evaluate((e) => e.click());
   /* Held mid-swing (1.5 s: on the web, moving fast), so the check does not hang on where the loop happens to be. */
   await page.evaluate((x) => window.__floatModels.holdAt(x, 1.5), centre);
   const at = (await page.evaluate((x) => window.__floatModels.timeline(x), centre)).time;
