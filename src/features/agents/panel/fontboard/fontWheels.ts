@@ -3,7 +3,8 @@
  * sections, you can be more clever give me iterations". Four ways to hold the same controls in fewer sections, all in look E.
  * `polio.wheel.fonts` in the browser's storage names the one worn; none named is A.
  */
-import { AArrowUp, Captions, Ellipsis, Heading1, Paintbrush, Pilcrow, Type } from "lucide-react";
+import { create } from "zustand";
+import { AArrowUp, Captions, Ellipsis, GalleryHorizontalEnd, Heading1, Paintbrush, Pilcrow, Type } from "lucide-react";
 import { rangeDial, type WheelKey } from "@/features/studio/radial/SmallWheel";
 import type { PartLook } from "../partLook";
 import { THICK_MAX, thicknessLook, thicknessOf } from "./picks";
@@ -15,14 +16,17 @@ export const FONT_WHEELS = [
   { id: "D", name: "Scroll only", why: "Four slices you scroll: font, size, thickness, colour. No panel opens." },
 ] as const;
 export const FONT_WHEEL_KEY = "polio.wheel.fonts";
-export const fontWheel = (): string => { try { const v = localStorage.getItem(FONT_WHEEL_KEY); return FONT_WHEELS.some((f) => f.id === v) ? v! : "A"; } catch { return "A"; } };
+const read = (): string => { try { const v = localStorage.getItem(FONT_WHEEL_KEY); return FONT_WHEELS.some((f) => f.id === v) ? v! : "A"; } catch { return "A"; } };
+export const useFontWheel = create<{ id: string }>()(() => ({ id: typeof window === "undefined" ? "A" : read() }));
+/** The next of the four, worn at once. */
+const turn = (by: number) => { const i = FONT_WHEELS.findIndex((f) => f.id === useFontWheel.getState().id), id = FONT_WHEELS[(i + by + FONT_WHEELS.length) % FONT_WHEELS.length]!.id; useFontWheel.setState({ id }); try { localStorage.setItem(FONT_WHEEL_KEY, id); } catch { /* this visit only */ } };
 
 const hueOf = (hex?: string) => { const m = /^#(..)(..)(..)$/.exec(hex ?? ""); if (!m) return 0; const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16) / 255) as [number, number, number], hi = Math.max(r, g, b), d = hi - Math.min(r, g, b); return d ? Math.round((((hi === r ? (g - b) / d : hi === g ? 2 + (b - r) / d : 4 + (r - g) / d) * 60) + 360) % 360) : 0; };
 const hexOf = (h: number) => `#${[0, 8, 4].map((n) => { const k = (n + h / 30) % 12; return Math.round(255 * (0.72 - 0.28 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0"); }).join("")}`;
 
-export function fontKeys(keys: WheelKey[], look: PartLook, set: (c: PartLook) => void, layout = fontWheel()): WheelKey[] {
+export function fontKeys(keys: WheelKey[], look: PartLook, set: (c: PartLook) => void, layout: string): WheelKey[] {
   const get = (id: string) => keys.filter((k) => k.id === id).map((k) => ({ ...k, inner: false })), prompt = keys.filter((k) => k.whole);
-  const rest = (...not: string[]): WheelKey => ({ id: "rest", label: "The rest", icon: Ellipsis, inner: true, keys: keys.filter((k) => !k.whole && !not.includes(k.id)).map((k) => ({ ...k, inner: false })) });
+  const rest = (...not: string[]): WheelKey => ({ id: "rest", label: "The rest", icon: Ellipsis, inner: true, keys: keys.filter((k) => !k.whole && !not.includes(k.id)).map((k) => ({ ...k, inner: false })).concat({ id: "layout", label: "Wheel", icon: GalleryHorizontalEnd, inner: false, stay: true, title: "The four font wheels: press for the next", act: () => turn(1), dial: { word: layout, turn } } as WheelKey & { inner: boolean }) });
   const thick = thicknessOf(look), thickKey: WheelKey = { id: "thick", label: "Thick", icon: AArrowUp, dial: rangeDial(thick, [1, THICK_MAX], 1, (v) => set(thicknessLook(v)), String(thick)) };
   const scrolled = (id: string) => get(id).map((k) => ({ ...k, panel: undefined }));
   if (layout === "B") return [

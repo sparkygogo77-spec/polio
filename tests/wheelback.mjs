@@ -90,7 +90,6 @@ try {
   /* 🎡 PARTWHEEL: the four font wheels open whole with few sections, and everything is still reachable; the round's pictures. */
   const bad = [];
   for (const l of ["A", "B", "C", "D"]) {
-    await page.evaluate((v) => localStorage.setItem("polio.wheel.fonts", v), l);
     await openWheel();
     const ids = await page.$$eval("[data-small-wheel] [data-shard]", (e) => e.map((x) => x.dataset.shard)), o = await page.$eval("[data-small-wheel]", (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, out: [...e.querySelectorAll("[data-shard]")].some((p) => { const q = p.getBoundingClientRect(); return q.x < 0 || q.y < 0 || q.right > innerWidth || q.bottom > innerHeight; }) }; });
     const clip = { x: Math.max(0, o.x - 200), y: Math.max(0, o.y - 170), width: 400, height: 340 };
@@ -98,7 +97,11 @@ try {
     await key({ A: "rest", B: "letters", C: "tune", D: "rest" }[l]).click(); await page.waitForTimeout(250);
     if (shots) await page.screenshot({ path: `${shots}/font-${l}-2.png`, clip });
     const inn = await page.$$eval("[data-small-wheel] [data-shard]", (e) => e.length);
+    if (l === "B") { await page.keyboard.press("Escape"); await openWheel(); await key("rest").click(); }
+    await key("layout").click(); await page.waitForTimeout(150);
+    const next = await page.evaluate(() => localStorage.getItem("polio.wheel.fonts"));
     await page.keyboard.press("Escape");
+    if (next !== { A: "B", B: "C", C: "D", D: "A" }[l]) bad.push({ l, next });
     if (ids.length > 6 || o.out || inn < 3) bad.push({ l, ids, inn, out: o.out });
   }
   await page.evaluate(() => localStorage.removeItem("polio.wheel.fonts"));

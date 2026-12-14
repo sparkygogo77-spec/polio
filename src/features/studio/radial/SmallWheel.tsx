@@ -54,8 +54,8 @@ const QUAD_HUE = [205, 330, 62, 278], CROSS_HUE = 22;
 const AROUND = { gap: 7, thick: 62 };
 
 interface Skin { fill: string; rim: string; ink: string; line?: boolean }
-function skinOf(look: WheelLook, s: Slice, inside: boolean, lit: boolean): Skin {
-  const hue = look.face === "quads" ? (s.band === "whole" && !inside ? CROSS_HUE : QUAD_HUE[s.quad]!) : look.face === "molten" ? (inside ? 62 : 32) : inside ? HUE.inside : HUE.first;
+function skinOf(look: WheelLook, s: Slice, inside: boolean, lit: boolean, cross = false): Skin {
+  const hue = look.face === "quads" ? (cross ? CROSS_HUE : QUAD_HUE[s.quad]!) : look.face === "molten" ? (inside ? 62 : 32) : inside ? HUE.inside : HUE.first;
   if (look.face === "glass") return { fill: `oklch(${lit ? 0.34 : 0.2} ${lit ? 0.09 : 0.035} ${hue} / .93)`, rim: `oklch(${lit ? 0.82 : 0.62} 0.15 ${hue})`, ink: "#fff" };
   if (look.face === "line") return { fill: `oklch(0.14 0.02 ${hue} / ${lit ? 0.96 : 0.82})`, rim: `oklch(${lit ? 0.9 : 0.72} 0.15 ${hue})`, ink: `oklch(${lit ? 0.98 : 0.86} 0.1 ${hue})`, line: true };
   if (look.face === "molten") return { fill: `oklch(${lit ? 0.62 : 0.4} ${lit ? 0.2 : 0.15} ${hue})`, rim: `oklch(${lit ? 0.88 : 0.74} 0.17 ${hue + 28})`, ink: "#fff" };
@@ -171,7 +171,7 @@ export function SmallWheel({ at, about, keys, title, onClose, className, head, .
         <svg width={1} height={1} className="pointer-events-none absolute left-0 top-0 overflow-visible">
           {layers.map(({ k, s, d, at: [mx, my], level, inside, shape, edge, small }) => {
             const on = open === k.id || path[level] === k.id, lit = hot === k.id || on;
-            const skin = skinOf(look, s, inside, lit);
+            const skin = skinOf(look, s, inside, lit, !!k.whole);
             const w = skin.line ? 2 * ROUND - 4 : 2 * (ROUND + (lit ? SWELL : 0));
             const petal = look.face === "petals";
             const [px, py] = petal ? onCircle((s.from + s.to) / 2, Math.hypot(mx, my)) : [mx, my];
