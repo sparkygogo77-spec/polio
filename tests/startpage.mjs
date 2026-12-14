@@ -141,7 +141,7 @@ try {
   await ph.locator("[data-agents-left] [data-start-page]").waitFor();
   check("phone: the page says how to write it", (await ph.locator("[data-start-by-number]").innerText()).endsWith("start 3 4 5"));
   const before2 = posts.length;
-  const pressPhone = async (sel) => { const n = went.length; await ph.locator(sel).click(); for (let i = 0; i < 60 && went.length === n; i++) await ph.waitForTimeout(50); return { url: went[n], words: await ph.evaluate(() => navigator.clipboard.readText()) }; };
+  const pressPhone = async (sel) => { const n = went.length; await ph.locator(sel).click(); for (let i = 0; i < 60 && went.length === n; i++) await ph.waitForTimeout(50); return { url: went[n], words: (await ph.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n") }; };
   const one = await pressPhone('[data-start-card-start="PANEA"]');
   check("phone: Start opens the coordinator's chat", one.url === DOOR, one.url);
   check("phone: and copies start PANEA", one.words.startsWith("start PANEA\n") && one.words.includes("cards.mjs --start PANEA"), one.words);
