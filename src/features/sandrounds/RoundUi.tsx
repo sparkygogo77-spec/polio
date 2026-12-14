@@ -13,7 +13,7 @@
  */
 import * as React from "react";
 import * as THREE from "three";
-import { LayoutGrid, DoorOpen, Pause, Play as PlayIcon, ChevronLeft, ChevronRight, Columns3, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, X } from "lucide-react";
+import { LayoutGrid, DoorOpen, Pause, Play as PlayIcon, ChevronLeft, ChevronRight, Columns3, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, Volume2, X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -49,9 +49,9 @@ const stop = { onPointerDown: (e: React.SyntheticEvent) => e.stopPropagation(), 
 function itemsOf(s: Slide): StandItem[] {
   const raw = s.kind === "round" ? s.r.options : [];
   return optionsOf(s).flatMap((o) => {
-    const t = modelTake(o, HELPER_ORIGIN), r = raw.find((x) => x.key === o.key) as { fresh?: string; feel?: unknown; why?: string; clip?: string } | undefined;
+    const t = modelTake(o, HELPER_ORIGIN), r = raw.find((x) => x.key === o.key) as { fresh?: string; feel?: unknown; why?: string; clip?: string; sound?: string } | undefined;
     const words = r?.fresh ?? o.diff?.map((d) => d.says).join(", ") ?? "";
-    return t ? [{ key: o.key, label: o.label, name: t.name, url: t.url, words, why: r?.why ?? o.desc, ...(r?.feel ? { feel: r.feel } : {}), ...(o.clip ? { clip: o.clip } : {}) }] : [];
+    return t ? [{ key: o.key, label: o.label, name: t.name, url: t.url, words, why: r?.why ?? o.desc, ...(r?.feel ? { feel: r.feel } : {}), ...(o.clip ? { clip: o.clip } : {}), ...(r?.sound ? { sound: r.sound } : {}) }] : [];
   });
 }
 const plain = (label: string, k: string) => label.replace(new RegExp(`^${k}\\s*[·:-]\\s*`, "i"), "");
@@ -266,6 +266,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       if (e.altKey || e.ctrlKey || e.metaKey || stage()?.flyer?.on || keysTaken()) return;
       const score = rateKeyOf(e);
       if (score && "score" in score) { e.preventDefault(); e.stopImmediatePropagation(); live.current.rate(score.score); return; }
+      if (e.key === " " && stage()?.rounds?.hear()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2 }[e.key];
       if (!by) return;
       e.preventDefault(); e.stopImmediatePropagation();
@@ -313,11 +314,14 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   /* 🪟 SANDFACE (J, 13 Dec: "this thing flew down and under the whole screen"): the bar took its top from Play's line while that
      line took its top from this bar (--rounds-foot), so each pushed the other down. The bar stays at the top; the line follows. */
   const bar = React.useRef<HTMLDivElement>(null), barTop = 8;
+  const [dots, setDots] = React.useState(0);
   const [free, setFree] = React.useState<Free>({ left, right, top: 90, bottom: 120, w: 1200, h: 800 });
   React.useEffect(() => {
     const fit = () => {
       const el = wrap.current?.getBoundingClientRect(); if (!el) return;
       const box = (s: string) => { const b = wrap.current?.querySelector(s)?.getBoundingClientRect(); return b && b.width > 4 && b.height > 4 ? b : null; };
+      /* 🔊 SOUNDEAR: the background's colour dots stand at the top right: the bar ends before them */
+      const bg = (document.querySelector("[data-model-bg-picker]") as HTMLElement | null)?.getBoundingClientRect(); setDots(bg && bg.width > 4 && bg.left > el.left + el.width / 2 && bg.left < el.right ? Math.round(el.right - bg.left + 8) : 0);
       const map = box("[data-minimap]"), foot = box("[data-model-board-foot]"), anvil = box("[data-anvil-bar]"), marks = box("[data-model-board-markup]") ?? box("[data-model-round-desk]"), head = box("[data-float-focus-head]"), charge = box("[data-charge-pane]"), me = bar.current?.getBoundingClientRect();
       /* Mark models is a bar along the bottom on most widths, a pane on the right on others */
       const beside = !!marks && marks.left > el.left + el.width * 0.5, panel = beside ? marks : null, under = beside ? null : marks;
@@ -338,12 +342,12 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   /* ⭐ RATEPLUS: while he walks with it in his hand, the anvil's cards are away; the rating stays */
   const inHand = !!stage()?.flyer?.on;
   /* 🎭 SKINFIT: a held thing is judged held: its three views stand where the anvil's cards do. Marks are drawn on the anvil's */
-  const heldRound = React.useMemo(() => isHeldRound(whole), [whole]), item1 = items[oi] ?? null, views = !!open && view === "one" && heldRound && three && !inHand && !marking && !!item1;
+  const heldRound = React.useMemo(() => isHeldRound(whole), [whole]), item1 = items[oi] ?? null, views = !!open && view === "one" && heldRound && three && !inHand && !marking && !!item1 && !item1.sound;
   const shown = view === "one" && !inHand && !views ? stand?.shown ?? null : null;
   const fresh = shown?.item.words ? shortNew(shown.item.words) : (shown?.fresh ?? []).join(", ");
   type Card = { id: string; part: string; body: React.ReactNode };
   const cards: Card[] = [];
-  if (shown && own && want1) {
+  if (shown && own && want1 && !shown.item.sound) {
     if (fresh) cards.push({ id: "new", part: shown.fresh[0] ?? "root", body: <><button type="button" data-sandrounds-lit={stand!.lit ? "1" : "0"} aria-pressed={stand!.lit} title="Light what is new on the model" onClick={() => stand!.setLit(!stand!.lit)} style={{ width: 22, height: 22, borderRadius: 6, flex: "none", cursor: "pointer", border: `1px solid ${NEW}`, background: stand!.lit ? "rgba(70,230,255,.45)" : "transparent" }} /><span style={{ font: FONT, lineHeight: "14px", minWidth: 0 }}><b style={{ color: NEW }}>New </b>{fresh}</span></> });
     if (shoots) for (const q of QUALITIES) {
       if (!hasQuality(q.id, own) && !mix[q.id]) continue;
@@ -367,7 +371,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
 
   /* J, 12 Dec: "the shot animation being displayed should be a dynamic button placed inthe sandbox off the object that lets
      me play the animation in a click, it shouldnt jolt the camera": each move is a button under the model */
-  const clips = shown ? (shown.shot?.clips ?? []).filter((c) => !/idle|_hold$|_empty$/i.test(c.name) || /reload_empty$/i.test(c.name)).slice(0, 14) : [];
+  const clips = shown && !shown.item.sound ? (shown.shot?.clips ?? []).filter((c) => !/idle|_hold$|_empty$/i.test(c.name) || /reload_empty$/i.test(c.name)).slice(0, 14) : [];
   const moves = React.useRef<HTMLDivElement>(null), bar2 = React.useRef<HTMLInputElement>(null), told = React.useRef<HTMLSpanElement>(null);
   const playClip = (name: string) => { stand?.lead(name); beat(); }, shot = shown?.shot ?? null, time = shot?.clock() ?? null;
 
@@ -446,6 +450,12 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       {picSlide && !icons && !inHand && !marking && room > 260 ? <PictureRound key={picSlide.id} slide={picSlide} base={base} box={{ left: free.w - free.right - Math.min(460, room * 0.42), top: free.top, width: Math.min(460, room * 0.42), height: tall }} onClose={() => setPic(null)} /> : null}
 
       {/* 🔨 ANVILFORGE: none while you Play: the hotbar has those pixels */}
+      {/* 🔊 SOUNDEAR: a round of sounds: one button under the model, hear it again with its move (Space too) */}
+      {shown?.item.sound && !marking && !stage()?.flyer?.on ? (
+        <div ref={moves} data-sandrounds-moves="" {...stop} style={{ position: "absolute", left: free.left + (free.w - free.left - edge) / 2, bottom: free.bottom, transform: "translateX(-50%)", pointerEvents: "none" }}>
+          <button type="button" data-sandrounds-hear={shown.item.sound} title="Hear it again with its move (Space)" onClick={() => stand?.hear()} className="tactile" style={{ ...key, height: 28, padding: "0 12px", pointerEvents: "auto", background: BG, borderColor: "#4ff08f", borderRadius: 14 }}><Volume2 size={14} color="#4ff08f" />Hear it again</button>
+        </div>
+      ) : null}
       {clips.length && !marking && !stage()?.flyer?.on ? (
         <div ref={moves} data-sandrounds-moves="" {...stop} className="flex flex-wrap justify-center" style={{ position: "absolute", left: free.left + (free.w - free.left - edge) / 2, bottom: free.bottom, transform: "translateX(-50%)", gap: 4, padding: "5px 7px", borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, width: Math.max(130, Math.min(620, room - cw * 2 - 24)), pointerEvents: "auto" }}>
           {clips.map((c) => <button key={c.name} type="button" data-sandrounds-clip={c.name} aria-pressed={time?.name === c.name} title={`Play ${c.name}: the view stands still`} onClick={() => playClip(c.name)} className="tactile" style={{ ...key, height: 22, pointerEvents: "auto", background: time?.name === c.name ? "rgba(70,230,255,.35)" : "rgba(255,255,255,.06)", borderColor: "rgba(70,230,255,.5)", borderRadius: 11 }}><span aria-hidden style={{ color: NEW, fontSize: 9 }}>▶</span>{nice(c.name)}</button>)}
@@ -459,7 +469,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
         </div>
       ) : null}
 
-      <div style={{ position: "absolute", left: free.left, right: free.right, top: barTop, display: "flex", justifyContent: "center" }}>
+      <div style={{ position: "absolute", left: free.left, right: Math.max(free.right, dots), top: barTop, display: "flex", justifyContent: "center" }}>
         <div ref={bar} data-sandrounds-bar="" data-markup-pass="" {...stop} className="flex flex-wrap items-center justify-center" style={{ pointerEvents: "auto", gap: "4px 6px", maxWidth: "100%", padding: "4px 6px", borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT }}>
           {rounds.length || open ? (
             <span className="flex min-w-0 items-center" style={{ gap: 3 }} role="group" aria-label="Questions">
@@ -487,7 +497,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
             </span>
             <button type="button" data-sandrounds-grid="" aria-pressed={view === "grid"} title={view === "grid" ? "One at a time, on the anvil" : "All of them, in the grid"} style={{ ...key, background: view === "grid" ? "rgba(70,230,255,.3)" : key.background }} onClick={() => show(at, view === "grid" ? "one" : "grid")}><Grid3x3 size={14} />{loaded < count ? `${loaded}/${count}` : null}</button>
             <SendRound id={now!.s.id} title={now!.title} several={now!.s.kind === "round" || now!.s.d.multi !== false} onPicks={onPicks} style={{ maxWidth: slim ? 260 : 420 }} />
-            {heldRound && view === "one" && !inHand ? <button type="button" data-sandrounds-three={three ? "1" : "0"} aria-pressed={three} title={three ? "On the anvil, with its cards" : "By itself, in your hands and on you, side by side"} style={{ ...key, background: three ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setThree(!three)}><Columns3 size={14} /></button> : null}
+            {heldRound && !item1?.sound && view === "one" && !inHand ? <button type="button" data-sandrounds-three={three ? "1" : "0"} aria-pressed={three} title={three ? "On the anvil, with its cards" : "By itself, in your hands and on you, side by side"} style={{ ...key, background: three ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setThree(!three)}><Columns3 size={14} /></button> : null}
             {versions.length > 1 ? <span data-sandrounds-version={open} className="flex items-center" style={{ gap: 3 }} role="group" aria-label="Versions">
               <button type="button" data-sandrounds-ver="-1" aria-label="The version before" title="The version before" style={key} onClick={() => { const r = versions[turn(vi - 1, versions.length)]!; goTo(r.s.id, r.items.some((x) => x.key === at) ? at : r.items[0]!.key, view, -1); }}><ChevronLeft size={14} /></button>
               <span style={{ color: DIM }}>v{/\d+$/.exec(open)?.[0] ?? vi + 1}</span>

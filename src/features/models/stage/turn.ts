@@ -9,6 +9,7 @@ import { comfortAmount } from "@/features/playtest/feel/comfort";
 import { drawAsOne } from "@/features/creatures/oneBody";
 import { freeScene, giveKit } from "./kit";
 import * as smart from "./smart";
+import { hearStage } from "@/features/soundear/hearStage";
 import { dressAlone, freeLab, labFor, labOf } from "../light/lab";
 import { setHandLight } from "../light/hand";
 
@@ -48,6 +49,8 @@ export function stepTurn(this: ModelStage, now: number, dt: number) {
      the head keeps the turn it had (no time passes for it). Its turn was taken off every frame and only put back
      while playing, so on pause the head, and with it the jaw and the beam, swung back to the clip's own pose. */
   if (this.world && this.mainHead && this.life) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, this.paused ? 0 : real * MOVE_TUNE.animSpeed); if (this.mainHead.yaw) this.mainStitch?.rejoin(this.mainHead.head); }
+  /* 🔊 SOUNDEAR: everyone is heard where they are, at their clip's own marks. */
+  hearStage(this, held);
   if (this.thoughts) this.drawThoughts();
   if (this.world) smart.drawSmart.call(this, held ? 0 : real);
   if (this.fish && !this.paused) this.stepFishNow(real);

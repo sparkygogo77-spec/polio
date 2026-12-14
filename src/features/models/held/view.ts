@@ -40,6 +40,7 @@ export class HeldStage {
   private lens = new THREE.PerspectiveCamera(30, 1, 0.01, 60);
   private spin = new THREE.Group();
   private alone: HeldCopy | null = null;
+  private named = "";
   private part: THREE.Object3D | null = null;
   private ground: THREE.Texture;
   private props: { o: THREE.Object3D; z: number }[] = [];
@@ -125,7 +126,7 @@ export class HeldStage {
     this.model = m;
     this.hands.hold(new HeldCopy(m)); this.man.hold(new HeldCopy(m));
     this.alone?.dispose(); this.spin.clear(); this.part = null;
-    this.alone = new HeldCopy(m);
+    this.alone = new HeldCopy(m); this.named = `${name} ${url}`;
     const shown = part ? part.scene.clone(true) : this.alone.root, box = part ? part.all : m.all, mid = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     const inner = new THREE.Group(); inner.add(shown); inner.position.copy(mid).negate(); const fit = new THREE.Group(); fit.add(inner); fit.scale.setScalar(1 / Math.max(1e-4, size.length()));
     this.part = part ? shown : null; this.turn = size.z > size.x ? Math.PI / 2 : 0;
@@ -147,6 +148,9 @@ export class HeldStage {
   pause(on: boolean) { this.paused = on; this.dirty = true; this.onChange?.(); this.wake(); }
   private begin(m: Move, loud: boolean) {
     this.now = m; this.t = 0; this.swing = -1;
+    /* 🔊 SOUNDEAR: a move he pressed is heard (one of the three copies speaks); the tour is quiet */
+    const own = !this.feel || this.feel.set === this.alone?.shot.own.set;
+    if (this.alone) { this.alone.shot.ear?.hush(); this.alone.shot.ear = null; if (loud && own) this.alone.shot.speak(this.named); }
     for (const c of this.copies()) {
       if (this.feel) c.shot.want = this.feel;
       if (m.clip) c.shot.play(m.clip, !!m.loop); else c.shot.rest();
@@ -154,7 +158,7 @@ export class HeldStage {
     if (m.id === "use" && !m.clip) this.swing = 0;
     if (/(^|_)(fire|burst)/i.test(m.clip ?? "") && this.model?.kind !== "lantern") {
       for (let i = 0, n = /burst/i.test(m.clip!) ? 2 : 1; i < n; i++) this.recoil.kick(m.aim ? 1 : 0, () => 0.5);
-      if (loud && this.model?.kind === "gun") { const f = this.feel ?? this.alone!.shot.want; playSound(f.set, "shot", heard(f, 1) * 0.6); }
+      if (loud && !own && this.model?.kind === "gun") { const f = this.feel ?? this.alone!.shot.want; playSound(f.set, "shot", heard(f, 1) * 0.6); }
     }
     this.onChange?.(); this.wake();
   }

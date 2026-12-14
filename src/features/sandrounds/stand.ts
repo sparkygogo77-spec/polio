@@ -13,12 +13,13 @@ import type { ModelStage } from "@/features/models/viewer";
 import { changedParts, colsFor, feelOf, gridSpots, isEffect, newParts, partName, type Feel } from "./rules";
 import { Shot } from "./shot";
 import { clone as copyOf } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { hear, load } from "@/features/soundear/ear";
 import { PlaceWorld } from "@/features/models/placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
 import { BACK, ledges, pondPlace, pondR, whereOf, isDuel, type Ledge, type Where } from "./scene";
 import { Cast } from "./cast";
 
-export type StandItem = { key: string; label: string; name: string; url: string; words: string; feel?: unknown; why?: string; /** the move a round of moves asks about */ clip?: string };
+export type StandItem = { key: string; label: string; name: string; url: string; words: string; feel?: unknown; why?: string; /** the move a round of moves asks about */ clip?: string; /** 🔊 SOUNDEAR: the sound a round of sounds asks about ("trex/attack"), heard on that move */ sound?: string };
 export type Cell = {
   item: StandItem; /** in the grid: its place, size and (inside) the model, its middle at 0 */ box: THREE.Group; inner: THREE.Group;
   root: THREE.Object3D | null; shot: Shot | null; feel: Feel | null; shape: Record<string, number[]>; fresh: string[]; size: THREE.Vector3; bad?: string;
@@ -119,10 +120,13 @@ export class RoundStand {
     /* the asked one first, then the rest, three at a time */
     const queue = [...this.cells].sort((x, y) => Number(y.item.key === key) - Number(x.item.key === key));
     const loader = new GLTFLoader();
+    /* 🔊 SOUNDEAR: a round of sounds is one model many times over: its file is read once and copied, not fetched for each */
+    const files = new Map<string, ReturnType<GLTFLoader["loadAsync"]>>(), twice = (u: string) => items.filter((i) => i.url === u).length > 1;
+    const open = async (u: string) => { if (!twice(u)) return loader.loadAsync(u); let f = files.get(u); if (!f) { f = loader.loadAsync(u); files.set(u, f); } const g = await f; return { scene: copyOf(g.scene) as THREE.Group, animations: g.animations }; };
     const work = async () => {
       for (let c = queue.shift(); c; c = queue.shift()) {
         try {
-          const g = await loader.loadAsync(c.item.url);
+          const g = await open(c.item.url);
           if (this.ver !== me || this.st.disposed) return;
           this.fill(c, g.scene, g.animations);
         } catch (e) { c.bad = (e as Error).message; }
@@ -138,6 +142,10 @@ export class RoundStand {
   private fill(c: Cell, root: THREE.Object3D, clips: THREE.AnimationClip[]) {
     c.root = root;
     c.shot = new Shot(root, clips);
+    const ear = c.shot.speak(c.item.sound ? c.item.sound.split("/")[0]! : `${c.item.name} ${c.item.url}`);
+    /* on the ground each is heard from where it stands; on the anvil, as made */
+    c.shot.where = () => (this.where === "anvil" ? null : c.box.position);
+    if (ear && c.item.sound) { ear.only = { id: c.item.sound, clip: c.item.clip ?? "", heard: 0 }; void load(c.item.sound); }
     c.feel = feelOf(c.item, c.shot.measured);
     c.shot.own = c.feel; c.shot.want = c.feel;
     root.updateMatrixWorld(true);
@@ -190,7 +198,7 @@ export class RoundStand {
   light(c: Cell | null) {
     for (const s of this.skin) s.removeFromParent();
     this.skin = [];
-    if (c?.root && this.lit) {
+    if (c?.root && this.lit && !c.item.sound) {
       const on: THREE.Mesh[] = [];
       c.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && c.fresh.includes(partName(m.name))) on.push(m); });
       for (const m of on) {
@@ -212,12 +220,62 @@ export class RoundStand {
     this.dressed(c, true);
     const was = a.state === "up", turn = a.turn.clone();
     a.bring({ id: `round:${c.item.key}`, name: c.item.name, url: c.item.url }, c.root);
+    /* 🔊 SOUNDEAR: a creature heard on its move stands over the anvil as a figure two blocks long, so all of the move is in view (a Godzilla at his own size would have the camera in his chest) */
+    if (c.item.sound && a.now) { const d = a.now.dims, long = Math.max(d.x, d.y, d.z); if (long > 2) a.now.scale = 2 / long; }
+    a.rise = c.item.sound && a.now ? Math.max(0, (a.now.dims.y * a.now.scale) / 2 - 0.22) : 0;
     if (was) { a.turn.copy(turn); a.holder.position.copy(a.top).add(new THREE.Vector3(0, 1.1, 0)); a.holder.quaternion.copy(turn); } else a.lift();
+    if (c.item.sound) this.frame(c);
     c.shot?.rest();
-    this.actOut(c);
+    if (c.item.sound) this.hear(); else this.actOut(c);
     this.light(c);
     this.st.sun.stale = true;
     this.onChange?.();
+  }
+  private framed = "";
+  /**
+   * 🔊 SOUNDEAR: a sound is judged on its move, so the whole model is put in view, between the bars, from the side where
+   * nobody stands in front of it. Once a model: after that the view is his, and the next sound does not jolt it. The smith
+   * does not make it first (his hammer would be heard over it).
+   */
+  private frame(c: Cell) {
+    const st = this.st, a = st.anvil!, n = a.now!, cam = st.camera, el = st.renderer.domElement;
+    a.forge.finish(false); a.forge.letView();
+    const me = `${this.id}|${c.item.url}`;
+    if (this.framed === me) return;
+    this.framed = me;
+    const at = a.top; at.y += 0.34 + a.rise;
+    a.holder.position.copy(at);
+    const W = Math.max(1, el.clientWidth), H = Math.max(1, el.clientHeight), kp = this.keep, r = (Math.max(n.dims.x, n.dims.y, n.dims.z) * n.scale) / 2;
+    const fw = Math.max(0.3, (W - kp.left - kp.right) / W), fh = Math.max(0.3, (H - kp.top - kp.bottom) / H), half = Math.tan((cam.fov * Math.PI) / 360);
+    const d = Math.max((r * 1.25) / (half * fh), (r * 1.35) / (half * cam.aspect * fw), 0.4);
+    const folk = [st.person?.person.position, st.world?.base, ...st.guests.map((g) => g.base), ...a.forge.solids()].filter((p): p is THREE.Vector3 => !!p);
+    let best = 0, room = -1;
+    for (let i = 0; i < 16; i++) {
+      const y = (i / 16) * Math.PI * 2, x = at.x + Math.sin(y) * d, z = at.z + Math.cos(y) * d;
+      /* how near anyone comes to the line from the eye to the model */
+      let near = 9;
+      for (const p of folk) { const k = Math.max(0, Math.min(1, ((p.x - at.x) * (x - at.x) + (p.z - at.z) * (z - at.z)) / (d * d))); near = Math.min(near, Math.hypot(p.x - at.x - (x - at.x) * k, p.z - at.z - (z - at.z) * k) + (k < 0.05 ? 2 : 0)); }
+      if (near > room + 0.05) { room = near; best = y; }
+    }
+    /* the bars take part of the view: the model is centred in what is left */
+    const dx = ((kp.left - kp.right) / W) * half * cam.aspect * d, dy = ((kp.top - kp.bottom) / H) * half * d, up = 0.22;
+    const aim = at.clone().add(new THREE.Vector3(-Math.cos(best) * dx, dy, Math.sin(best) * dx));
+    st.controls.target.copy(aim);
+    cam.position.copy(aim).add(new THREE.Vector3(Math.sin(best) * Math.cos(up) * d, Math.sin(up) * d, Math.cos(best) * Math.cos(up) * d));
+    st.controls.update(); st.paused = false;
+    /* a three-quarter front: creatures face +z, a gun lies along x */
+    if (!/^gun_/.test(c.item.sound ?? "")) { a.turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), best + 0.6); a.holder.quaternion.copy(a.turn); }
+    else { a.turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), best); a.holder.quaternion.copy(a.turn); }
+  }
+  /** 🔊 SOUNDEAR: the option's sound, from the top, with the move it belongs to: each time it comes up, and at a press. */
+  hear(): boolean {
+    const c = this.shown, s = c?.shot;
+    if (!c?.item.sound || !s) return false;
+    s.ear?.again();
+    /* a move this file does not have: the sound alone */
+    if (!c.item.clip || !s.play(c.item.clip)) hear(c.item.sound, { solo: true, from: "round" });
+    this.st.wakeFights();
+    return true;
   }
   /** The one on the anvil back to its cell. */
   private takeBack() {
@@ -331,7 +389,7 @@ export class RoundStand {
     this.endDrift(); this.cast.clear(); this.arriving = false;
     this.takeBack();
     for (const c of [...this.cells, ...this.old.flatMap((o) => o.cells)]) this.drop(c);
-    this.cells = []; this.old = []; this.id = ""; this.key = "";
+    this.cells = []; this.old = []; this.id = ""; this.key = ""; this.framed = ""; if (this.st.anvil) this.st.anvil.rise = 0;
     const a = this.st.anvil, ground = this.where !== "anvil";
     if (this.where === "pond") this.leavePond();
     this.where = "anvil";
@@ -343,7 +401,7 @@ export class RoundStand {
       where: this.where, arriving: this.arriving, drifting: !!this.drift, cast: this.cast.state(), level: this.level, spots: this.cells.map((c) => [c.item.key, ...c.box.position.toArray().map((v) => Math.round(v * 10) / 10)]), time: this.shown?.shot?.clock() ?? null,
       id: this.id, key: this.key, view: this.view, cells: this.cells.length, loaded: this.cells.filter((c) => c.root).length, bad: this.cells.flatMap((c) => (c.bad ? [`${c.item.key}: ${c.bad}`] : [])),
       sliding: this.old.length, visits: this.visits.length, hidden: this.cells.filter((c) => !c.box.visible).length, onAnvil: this.shown?.item.key ?? null, fresh: this.cell()?.fresh ?? [], lit: this.skin.length,
-      shots: this.shown?.shot?.shots ?? 0, want: this.shown?.shot?.want ?? null, own: this.shown?.feel ?? null, clip: this.shown?.shot?.now ?? "",
+      shots: this.shown?.shot?.shots ?? 0, want: this.shown?.shot?.want ?? null, own: this.shown?.feel ?? null, clip: this.shown?.shot?.now ?? "", sound: this.shown?.item.sound ?? "", heard: this.shown?.shot?.ear?.only?.heard ?? 0,
     };
   }
   /* ------------------------------------------------------------------------------- 🎪 SANDSTAGE: on the ground */

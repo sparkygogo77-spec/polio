@@ -12,7 +12,9 @@ export type Where = "anvil" | "ground" | "pond";
 const pathOf = (url: string) => { try { return new URL(url, "http://x").searchParams.get("path") ?? url; } catch { return url; } };
 export const isDuel = (url: string) => /(^|[\\/])_duels[\\/]/i.test(decodeURIComponent(pathOf(url)));
 export const isPond = (url: string) => isDuel(url) && /croc/i.test(pathOf(url));
-export function whereOf(items: readonly { name: string; url: string; clip?: string }[]): Where {
+export function whereOf(items: readonly { name: string; url: string; clip?: string; sound?: string }[]): Where {
+  /* 🔊 SOUNDEAR: a sound is judged close up on its one move, so its model stands over the anvil, framed */
+  if (items.some((x) => x.sound)) return "anvil";
   if (items.length && items.every((x) => isPond(x.url))) return "pond";
   const alive = items.filter((x) => isDuel(x.url) || !onAnvil(x.name, x.url)).length;
   return alive * 2 > items.length ? "ground" : "anvil";

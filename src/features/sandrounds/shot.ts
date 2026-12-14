@@ -8,6 +8,8 @@
  */
 import * as THREE from "three";
 import { feelOfClip, heard, PLAIN, partName, ratio, type Feel } from "./rules";
+import { ClipEar } from "@/features/soundear/ear";
+import { isGun, thingOf } from "@/features/soundear/earRules";
 
 type Pull = { node: THREE.Object3D; what: "p" | "q" | "s"; k: () => number; rest: number[]; raw: number[]; wrote: number[] | null };
 const Q0 = new THREE.Quaternion(), Q1 = new THREE.Quaternion(), AX = new THREE.Vector3();
@@ -42,6 +44,12 @@ export class Shot {
   now = "";
   shots = 0;
   private left = 0;
+  /** 🔊 SOUNDEAR: its sounds, at the marks of the clip it plays (null: a thing that makes none, or a copy that keeps quiet). */
+  ear: ClipEar | null = null;
+  /** Gives it its voice: a creature's or a gun's, by its name. */
+  /** Where it is, when it is a thing in the world and not on a round's stand. */
+  where: (() => THREE.Vector3 | null) | null = null;
+  speak(name: string) { const t = thingOf(name); this.ear = t ? new ClipEar(t.id, "round") : null; return this.ear; }
 
   constructor(readonly root: THREE.Object3D, clips: THREE.AnimationClip[]) {
     this.clips = clips;
@@ -86,6 +94,8 @@ export class Shot {
     if (!c) return false;
     this.shots++;
     this.play(c.name);
+    /* 🔊 SOUNDEAR: its own shot plays off the clip's mark; another option's recording (the mix) still plays when he picked one */
+    if (this.ear && isGun(this.ear.thing) && this.want.set === this.own.set) { played.push({ name: `${this.ear.thing}/shot`, gain: heard(this.want, d) }); return true; }
     playSound(this.want.set, "shot", heard(this.want, d));
     window.setTimeout(() => { if (this.want.shell > 0) playSound(this.want.set, "case_eject", 0.35 * Math.max(0, 1 - d / 12)); }, 380);
     return true;
@@ -110,6 +120,7 @@ export class Shot {
     if (this.paused) dt = 0;
     if (this.left > 0) { this.left -= dt; if (this.left <= 0) this.rest(); }
     this.mixer.update(dt);
+    if (this.ear && this.now && dt > 0) { const a = this.acts.get(this.now), own = !isGun(this.ear.thing) || this.want.set === this.own.set; if (a) this.ear.step(this.now, a.time, a.getClip().duration, { at: this.where?.(), all: !/idle|rest/i.test(this.now) || this.left > 0, silent: !own, silenced: this.want.gain > 0 && this.want.gain <= 0.5 }); }
     const firing = /fire/i.test(this.now);
     for (const p of this.pulls) {
       const now = this.read(p.node, p.what);
@@ -128,5 +139,5 @@ export class Shot {
       p.wrote = this.read(p.node, p.what);
     }
   }
-  dispose() { this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root); }
+  dispose() { this.ear?.hush(); this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root); }
 }

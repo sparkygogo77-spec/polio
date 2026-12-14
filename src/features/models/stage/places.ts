@@ -340,7 +340,8 @@ export function rideWorld(this: ModelStage, dt = 0) {
   const was = w.follow;
   w.follow = deadZone(was, here.toArray() as V3, w.sway);
   const d = new THREE.Vector3(w.follow[0] - was[0], w.follow[1] - was[1], w.follow[2] - was[2]);
-  if (d.lengthSq() > 1e-8 && this.followId === "main" && !this.flyer?.on && !laid && !galleryOf(this)?.hold) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
+  /* 🔊 SOUNDEAR: while something is up over the anvil the view is on that: the creature walking off does not drag it away */
+  if (d.lengthSq() > 1e-8 && this.followId === "main" && !this.flyer?.on && !laid && this.anvil?.state !== "up" && !galleryOf(this)?.hold) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
   /* J (same picture): the camera never goes inside a creature. 🎥 SANDCAM: nor inside any guest, a block, a tree or
      under the world; out along the line from what it looks at (stage/camclear.ts). The old push out of the first
      model's whole box threw the camera to the top of Godzilla (43 blocks up) in every view.

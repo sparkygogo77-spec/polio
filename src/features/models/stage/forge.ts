@@ -157,6 +157,8 @@ export class Forge {
   /** Makes it all again, from the lava. */
   again() { if (!this.a.now) return; this.finish(false); this.together(); this.make(["whole", ...this.parts.filter((p) => p.on).map((p) => p.group)], true); }
   private make(steps: string[], wide: boolean) {
+    /* 🔊 SOUNDEAR: a round of sounds: his hammer would be heard over what is being judged */
+    if (this.st.rounds?.shown?.item.sound) return;
     this.settle();
     this.making = baseName(this.a.now!.url);
     this.group.visible = this.smith.body.root.visible = true;
@@ -190,6 +192,8 @@ export class Forge {
   get left() { return this.jobs.length; }
 
   /** All of it there at once (Skip, or another model goes on). */
+  /** 🔊 SOUNDEAR: his view of the smith let go where it is (a round of sounds sets its own). */
+  letView() { this.view = null; }
   finish(say = true) {
     for (const j of this.jobs) this.drop(j);
     const had = this.jobs.length > 0;
