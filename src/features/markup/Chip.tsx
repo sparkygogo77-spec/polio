@@ -56,7 +56,7 @@ function Face({ edit, src, size }: { edit: Edit; src: string | null | undefined;
   const c = chipColour(chipKind(edit));
   const letter = chipName(edit).replace(/[^\p{L}\p{N}]/gu, "").slice(0, 1).toUpperCase() || "•";
   return (
-    <span data-chip-face={src ? "picture" : "letter"} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: size, height: size, borderRadius: "50%", flex: "none", boxShadow: `0 0 0 1.5px ${c}`, background: src ? `#000 url(${src}) center/cover no-repeat` : "#16121f", color: c, font: `800 ${Math.round(size * 0.5)}px ui-monospace, monospace` }}>
+    <span data-chip-face={src ? "picture" : "letter"} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: size, height: size, borderRadius: "50%", flex: "none", boxShadow: `0 0 0 1.5px ${c}`, background: src ? `#000 url("${src.replace(/["\\\n]/g, encodeURIComponent)}") center/cover no-repeat` : "#16121f", color: c, font: `800 ${Math.round(size * 0.5)}px ui-monospace, monospace` }}>
       {src ? null : letter}
     </span>
   );

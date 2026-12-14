@@ -197,15 +197,15 @@ export function Playtest({ onClose, first = "tower", take, lab = false }: {
   return createPortal(
     <div data-playtest="" role="dialog" aria-label="Sandbox: play the moves" style={{ position: "fixed", left: box.left, top: box.top, width: box.width, height: box.height, zIndex: 47, overflow: "hidden", fontFamily: "Inter, system-ui, sans-serif" }}
       onPointerDown={(e) => e.stopPropagation()}>
-      <div ref={host} className="absolute inset-0" style={{ visibility: creatures ? "hidden" : undefined, right: labOn ? 300 : 0 }} />
-      {labOn && playStage ? <div data-playtest-lab="" className="absolute bottom-0 right-0 top-0" style={{ zIndex: 2 }} onKeyDown={(e) => e.stopPropagation()}><React.Suspense fallback={null}><LabPanel play={playStage} /></React.Suspense></div> : null}
+      <div ref={host} className="absolute inset-0" style={{ visibility: creatures ? "hidden" : undefined }} />
+      {labOn && playStage ? <div data-playtest-lab="" className="pointer-events-none absolute inset-0" style={{ zIndex: 2 }} onKeyDown={(e) => e.stopPropagation()}><React.Suspense fallback={null}><LabPanel play={playStage} /></React.Suspense></div> : null}
       {creatures ? <React.Suspense fallback={null}><CreatureBox onClose={() => setCreatures(false)} /></React.Suspense> : null}
-      <div data-playtest-crosshair="" className="pointer-events-none absolute left-1/2 top-1/2" style={{ left: labOn ? "calc(50% - 150px)" : undefined, width: 16, height: 16, transform: "translate(-50%,-50%)" }}>
+      <div data-playtest-crosshair="" className="pointer-events-none absolute left-1/2 top-1/2" style={{ width: 16, height: 16, transform: "translate(-50%,-50%)" }}>
         <div style={{ position: "absolute", left: 0, top: 7, width: 16, height: 2, background: "#fff", boxShadow: "0 0 0 1px rgba(0,0,0,.55)" }} />
         <div style={{ position: "absolute", left: 7, top: 0, width: 2, height: 16, background: "#fff", boxShadow: "0 0 0 1px rgba(0,0,0,.55)" }} />
       </div>
       {/* The live numbers, small, top right. */}
-      <div data-playtest-numbers="" data-state={state} className="pointer-events-none absolute right-2 top-2" hidden={creatures} style={{ right: labOn ? 308 : undefined, padding: "4px 8px", borderRadius: 7, background: PANEL, border: EDGE, color: "#fff", fontSize: 11, lineHeight: "15px", fontVariantNumeric: "tabular-nums", minWidth: 132 }}>
+      <div data-playtest-numbers="" data-state={state} className="pointer-events-none absolute right-2 top-2" hidden={creatures} style={{ padding: "4px 8px", borderRadius: 7, background: PANEL, border: EDGE, color: "#fff", fontSize: 11, lineHeight: "15px", fontVariantNumeric: "tabular-nums", minWidth: 132 }}>
         <div>speed <b data-n="speed">{f1(n?.speed)}</b> · height <b data-n="height">{f1(n?.height)}</b></div>
         <div>line <b data-n="line">{f1(n?.line)}</b> · swing <b data-n="swing">{f1(n?.swingDeg, "°")}</b></div>
         {state ? <div style={{ color: "#5dffa8" }}>{state}</div> : null}
@@ -224,7 +224,7 @@ export function Playtest({ onClose, first = "tower", take, lab = false }: {
       ) : null}
       {!locked && menuOn && !n?.bench.on && !creatures ? (
         /* 🌊 SIMVIEW (J, 1 Dec: "these views and all views should remain in the workspace, make it optimal"): the menu docks as a pane on the right, under the numbers and above the moves, its buttons wrapping: never over the middle of the view, never a sideways scroll. */
-        <div data-playtest-menu="" data-docked="" className="absolute" style={{ right: labOn ? 308 : 8, top: 72, width: "min(380px, 44%)", maxHeight: "calc(58% - 84px)", overflowY: "auto", overflowX: "hidden", padding: 10, borderRadius: 9, background: "rgba(10,6,20,.9)", border: EDGE, color: "#fff", fontSize: 11.5, lineHeight: "17px" }}>
+        <div data-playtest-menu="" data-docked="" className="absolute" style={{ right: 8, top: 72, width: "min(380px, 44%)", maxHeight: "calc(58% - 84px)", overflowY: "auto", overflowX: "hidden", padding: 10, borderRadius: 9, background: "rgba(10,6,20,.9)", border: EDGE, color: "#fff", fontSize: 11.5, lineHeight: "17px" }}>
           <div className="flex flex-wrap items-center gap-1">
             <button type="button" data-playtest-resume="" className="tactile" style={{ ...chip, background: "rgba(93,255,168,.25)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => stage.current?.lock()}>Play</button>
             {SCENES.map((s) => (

@@ -29,9 +29,8 @@ check("3 one note per option: the Judge row sits inside the option's own place",
 const ml = read("src/features/markup/MarkupLayer.tsx");
 check("4a Mark up's Move/Remove reaches the consoles over the sandbox", /function passHoles\(holes: Box\[\]\) \{\n\s*if \(partPick\) return;/.test(ml) && /partPick = mode === "builder" && \(tool === "move"/.test(ml));
 const mw = read("src/features/markup/model/MarkWords3d.tsx");
-check("4b stretch x/y/z and colour on the mark in the scene", /data-mark-stretch=\{a\}/.test(mw) && /session\.setStretch\(n, axis/.test(mw) && /session\.setColour\(n, e\.target\.value\)/.test(mw) && /<OnModel /.test(mw));
-const stretchFrom = (from, dx) => Number(Math.min(10, Math.max(0.1, from * 2 ** (dx / 60))).toFixed(2));
-check("4c a 60 px drag doubles, -60 halves, the ends hold", stretchFrom(1, 60) === 2 && stretchFrom(1, -60) === 0.5 && stretchFrom(8, 600) === 10 && stretchFrom(0.2, -600) === 0.1 && mw.includes("from * 2 ** (dx / 60)"));
+/* 🖍 MARKNOTES (J, 13 Dec 21:00): he marked the x, y, z grips and the "1 ·f1" key for removal; the colour stays, on the number. */
+check("4b no stretch grips and no frame key on the note box; the colour is on its number", !/data-mark-stretch|data-mark-words-back/.test(mw) && /session\.setColour\(c\.n, e\.target\.value\)/.test(mw));
 const p3 = read("src/features/markup/model/Mark3dPanel.tsx");
 check("4d no x/y/z keys in the console", !/StretchHandle|data-mark-stretch-key|"x ×|Y↔|Z↔/.test(p3));
 

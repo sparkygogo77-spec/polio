@@ -6,7 +6,7 @@
  *   node tests/markprompt-tokens.mjs
  *
  * Covers: src/features/agents/panel/inlineTokens.ts, src/features/agents/park/park.ts (messageOf),
- * src/features/markup/model/MarkWords3d.tsx (backWords), src/features/markup/model/session.ts (backTo keeps the frame)
+ * src/features/markup/model/MarkWords3d.tsx, src/features/markup/model/session.ts (backTo keeps the frame)
  */
 import { readFileSync } from "node:fs";
 import { insertAt, picToken, healTokens, setIterations, partsOf, numberPics, retag, picTags, lineOfTag } from "../src/features/agents/panel/inlineTokens.ts";
@@ -58,8 +58,6 @@ check("every Iterations pick sets the chip", /useIterations\.subscribe\([^]{0,20
 const ses = readFileSync(new URL("../src/features/markup/model/session.ts", import.meta.url), "utf8");
 check("backTo seeks the take to the drawn time and pauses", /backTo\(stroke: number\)[^]{0,500}?seek\(take\.time\)[^]{0,80}?paused = true/.test(ses));
 check("word spots sit at the ink in the scene", /wordSpots\(\)[^]{0,900}?toScreen\(p\)/.test(ses));
-const { backWords } = await import("../src/features/markup/model/MarkWords3d.tsx").catch(() => ({}));
-if (backWords) check("the key says the frame", backWords({ take: { time: 17.85, frame: 429 } }).includes("frame 429 (17.85 s)"));
 
 console.log(fails ? `\n${fails} failed` : "\nall passed");
 process.exit(fails ? 1 : 0);

@@ -56,9 +56,14 @@ export class GunState {
   shots = 0;
   /** Counts clip starts (a second shot restarts the fire clip). */
   starts = 0;
+  /** 🔊 SOUNDEAR: this gun's own marks (seconds), where they are not the 1911's: the magazine goes in when the model's does. */
+  when: Partial<Record<string, Record<string, number>>> | null = null;
+  private marks(clip: string) { return this.when?.[clip] ?? CLIP_SOUNDS[clip]; }
   private lastShot = -1e9;
   private clock = 0;
   w: GunNumbers;
+  /** 🎭 SKINFIT: this gun's own clip lengths (seconds), where they are not the 1911's; a bolt is worked before the next shot. */
+  len: Partial<Record<string, number>> = {};
   constructor(w: GunNumbers = GUN_1911) { this.w = w; this.mag = w.magazine; this.reserve = w.reserve; }
 
   /** Rounds you can fire now (the chamber and the magazine). */
@@ -69,7 +74,7 @@ export class GunState {
   /** A trigger pull. Returns what happened. */
   pull(): "shot" | "last" | "dry" | "wait" {
     if (this.busy()) return "wait";
-    if (this.clock - this.lastShot < 60 / this.w.rpm_max) return "wait";
+    if (this.clock - this.lastShot < Math.max(60 / this.w.rpm_max, (this.len.g_fire ?? 0) > 0.8 ? this.len.g_fire! : 0)) return "wait";
     if (!this.chambered) { this.start("dry"); return "dry"; }
     this.lastShot = this.clock;
     this.shots++;
@@ -106,16 +111,16 @@ export class GunState {
     const clip = `g_${this.act}` as keyof typeof CLIP_S;
     const t0 = this.t, t1 = (this.t += dt);
     const out: string[] = [];
-    for (const [name, at] of Object.entries(CLIP_SOUNDS[clip] ?? {})) if (at >= t0 && at < t1 && name !== "shot") out.push(name);
+    for (const [name, at] of Object.entries(this.marks(clip) ?? {})) if (at >= t0 && at < t1 && name !== "shot") out.push(name);
     /* the magazine goes in at mag_in: the rounds move then */
-    const magIn = CLIP_SOUNDS[clip]?.mag_in;
+    const magIn = this.marks(clip)?.mag_in;
     if (magIn !== undefined && magIn >= t0 && magIn < t1) {
       const take = Math.min(this.w.magazine - this.mag, this.reserve);
       this.mag += take; this.reserve -= take;
     }
-    const slideHome = CLIP_SOUNDS[clip]?.slide_home;
+    const slideHome = clip === "g_fire" ? undefined : this.marks(clip)?.slide_home;
     if (slideHome !== undefined && slideHome >= t0 && slideHome < t1 && this.mag > 0) { this.mag--; this.chambered = true; this.slideLocked = false; }
-    if (t1 >= (CLIP_S[clip] ?? 0)) { this.act = null; this.t = 0; }
+    if (t1 >= (this.len[clip] ?? CLIP_S[clip] ?? 0)) { this.act = null; this.t = 0; }
     return out;
   }
 }

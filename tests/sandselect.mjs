@@ -101,7 +101,8 @@ try {
     world = await page.evaluate(([x, y]) => window.__sandselect?.hover(x, y), [wx, wy]);
     if (world?.length > 1 && !["creature", "part"].includes(world[0].kind)) break;
   }
-  await page.mouse.move(wx, wy);
+  await page.mouse.move(wx - 8, wy); await page.waitForTimeout(150);
+  await page.mouse.move(wx, wy, { steps: 4 }); // a hand's move, not one jump
   await page.waitForTimeout(400);
   const lit0 = await page.evaluate(() => window.__sandselect?.lit());
   const label = await page.locator("[data-sandselect-label]").innerText().catch(() => "");

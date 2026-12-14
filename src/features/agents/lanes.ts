@@ -10,6 +10,7 @@
  * above. It is cut into short pieces that are depth-sorted with the orbs, so
  * rings pass in front of and behind each other.
  */
+import { roundTimesOf } from "../version/version.ts";
 import { readDiff, type DiffPart } from "./askRow.ts";
 import { kindFields, readWays, type Way } from "./kinds/kinds.ts";
 import { dropSuperseded } from "../rounds/supersede.ts";
@@ -178,7 +179,7 @@ export interface Crop { x: number; y: number; w: number; h: number }
 /** 🧩 SETPICK 4 item 8: `variant` names the option's look of the round's live part (`live`); the picture is its fallback. */
 /** 🔨 ANVILFORGE: `attachment: "mag2"` or a list of them, as the model chats write it. */
 const partsOf = (v: unknown): string[] => (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === "string" && /^[\w-]{1,40}$/.test(x));
-export interface RoundOption { /** 📡 FEEDIN 4: the reference picture this take recreates (under handovers/), and where it took inspiration. */ ref?: string; why?: string; key: string; label: string; picture: string; crop?: Crop; variant?: string; /** 💬 QHUB4: its model take (a .glb) and the take's name. */ glb?: string; model?: string; /** 🔠 QBOARD: the clip / state of its model this take shows. */ clip?: string; /** 💬 QHUB6: what it gives (`gives`, `why` or `desc`) and what makes it different (`diff`). */ desc?: string; diff?: DiffPart[]; /** 🧱 SANDROUNDS: what is new on it, and its shot's numbers, as the model chat wrote them. */ fresh?: string; feel?: Record<string, unknown>; /** 🔨 ANVILFORGE: the attachments on it ("mag2"), so a part on the anvil leads to its own option. */ parts?: string[] }
+export interface RoundOption { /** 📡 FEEDIN 4: the reference picture this take recreates (under handovers/), and where it took inspiration. */ ref?: string; why?: string; key: string; label: string; picture: string; crop?: Crop; variant?: string; /** 💬 QHUB4: its model take (a .glb) and the take's name. */ glb?: string; model?: string; /** 🔠 QBOARD: the clip / state of its model this take shows. */ clip?: string; /** 💬 QHUB6: what it gives (`gives`, `why` or `desc`) and what makes it different (`diff`). */ desc?: string; diff?: DiffPart[]; /** 🧱 SANDROUNDS: what is new on it, and its shot's numbers, as the model chat wrote them. */ fresh?: string; feel?: Record<string, unknown>; /** 🔊 SOUNDEAR: the sound a round of sounds asks about ("trex/attack"), played with its clip. */ sound?: string; /** 🔨 ANVILFORGE: the attachments on it ("mag2"), so a part on the anvil leads to its own option. */ parts?: string[] }
 /** `drawing`: J's drawing, shown once behind "Your drawing" (else the other half of a half `crop`). */
 /**
  * 🧩 SETPICK (J, 26 Nov 2026: "i answered one and it answered all three instead of letting me choose one by one"): a round
@@ -195,11 +196,11 @@ export interface RoundSet { key: string; label: string; options: string[]; pick:
  * line about his choice (`note`). Written back as `chosen: "19, 49"`, `chosen: ["19", "49"]` or `{ set: ["a", "b"] }`,
  * with `note` on the round (or inside a `chosen` object).
  */
-export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; sets: RoundSet[]; note?: string; crop?: Crop; drawing?: string; /** 🧩 SETPICK 4 item 8: the Builder part its options are live copies of (`registerLivePart`). */ live?: { part: string }; /** 🎞️ STRIP: when it was put up, as the feed wrote it (newest first in the strip). */ at?: string }
+export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; sets: RoundSet[]; note?: string; /** 🎚 RATESEND: why a coordinator closed it, in plain words. */ closedWhy?: string; crop?: Crop; drawing?: string; /** 🧩 SETPICK 4 item 8: the Builder part its options are live copies of (`registerLivePart`). */ live?: { part: string }; /** 🎞️ STRIP: when it was put up, as the feed wrote it (newest first in the strip). */ at?: string }
 /** `decisions` is how many questions wait on J; `questions` are those questions, answered ones included. */
 /** BAM mark 40: one line of the merges list (`merges[]` in lanes.json): its number, title and state ("ready", "sent", "live", …). */
 export interface MergeLine { n: number; title: string; state: string; at: string; note: string; lane?: string }
-export interface LanesFeed { coordinators: LaneCoordinator[]; decisions: number; questions: Decision[]; checks?: Check[]; rounds?: PictureRound[]; merges?: MergeLine[] }
+export interface LanesFeed { coordinators: LaneCoordinator[]; decisions: number; questions: Decision[]; checks?: Check[]; rounds?: PictureRound[]; /** 🪟 SANDFACE: when each round was posted, the tidied-away ones too (the version's third number). */ roundTimes?: string[]; merges?: MergeLine[] }
 export interface LaneBeat { session: string; name: string; at: number; /** 📡 FEEDLINE 3: the desktop chat id (`local_…`) the beat came from, when the hooks know it. */ host?: string }
 
 /** Amber for resting (J, 26 Nov: "blue only while theyre working"): warm, bright on the purple nebula, not red, green, blue or grey. */
@@ -261,7 +262,7 @@ export function readFeed(raw: unknown): LanesFeed | null {
   const questions = readDecisions(tidy.decisions);
   const decisions = Array.isArray(tidy.decisions) ? questions.filter(isOpen).length : typeof r.decisions === "number" ? r.decisions : need;
   const rounds = readRounds(tidy.iterations, tidy.decisions);
-  return raiseAsked(settleAnswered({ coordinators, decisions, questions: withRoundPictures(questions, rounds), checks: readChecks(r2.checks), rounds, merges: readMerges(r2.merges) }));
+  return raiseAsked(settleAnswered({ coordinators, decisions, questions: withRoundPictures(questions, rounds), checks: readChecks(r2.checks), rounds, roundTimes: roundTimesOf(r2.iterations), merges: readMerges(r2.merges) }));
 }
 
 /** The feed's `merges[]`, newest first; a line without a number is left out. */
@@ -385,7 +386,7 @@ export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
       const crop = readCrop(o?.crop), variant = livePart ? words(o?.variant).trim() : "";
       /* 🧩 SETPICK 4 item 8: in a live round an option with a variant counts even before its picture is made. */
       const glb = /\.(glb|gltf)$/i.test(words(o?.glb).trim()) ? words(o?.glb).trim() : "";
-      return o && typeof o.key === "string" && (pictureKind(picture) || variant || glb) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}), ...(glb ? { glb, ...(words(o?.model).trim() ? { model: words(o?.model).trim() } : {}) } : {}), /* 🗳 ROUNDTIDY: an option's clip counts with or without a model take (its emote shows from it). */ ...(words(o?.clip).trim() ? { clip: words(o?.clip).trim() } : {}), ...roundWords(o), ...(words(o?.new).trim() ? { fresh: words(o?.new).trim() } : {}), ...(o?.feel && typeof o.feel === "object" ? { feel: o.feel as Record<string, unknown> } : {}), ...(partsOf(o?.attachment).length ? { parts: partsOf(o?.attachment) } : {}) }] : [];
+      return o && typeof o.key === "string" && (pictureKind(picture) || variant || glb) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}), ...(glb ? { glb, ...(words(o?.model).trim() ? { model: words(o?.model).trim() } : {}) } : {}), /* 🗳 ROUNDTIDY: an option's clip counts with or without a model take (its emote shows from it). */ ...(words(o?.clip).trim() ? { clip: words(o?.clip).trim() } : {}), ...roundWords(o), ...(words(o?.new).trim() ? { fresh: words(o?.new).trim() } : {}), ...(o?.feel && typeof o.feel === "object" ? { feel: o.feel as Record<string, unknown> } : {}), ...(words(o?.sound).trim() ? { sound: words(o?.sound).trim() } : {}), ...(partsOf(o?.attachment).length ? { parts: partsOf(o?.attachment) } : {}) }] : [];
     });
     /* The pick is the round's `pick`, or (lane rules, 18 Nov) the option marked `pick: true`. */
     const marked = (r.options as Record<string, unknown>[]).find((o) => o && o.pick === true && typeof o.key === "string");
@@ -394,7 +395,7 @@ export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
     const sets = readSets(r, options, decisions);
     const chosen = sets.length > 1 ? (sets.every((x) => x.chosen) ? sets.map((x) => x.chosen).join(", ") : "") : plainChosen(r.chosen);
     const note = words(r.note).trim() || (r.chosen && typeof r.chosen === "object" && !Array.isArray(r.chosen) ? words((r.chosen as { note?: unknown }).note).trim() : "");
-    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen, sets, ...(note ? { note } : {}), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}), ...(livePart ? { live: { part: livePart } } : {}) }] : [];
+    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen, sets, ...(chosen && words(r.closedWhy).trim() ? { closedWhy: words(r.closedWhy).trim() } : {}), ...(note ? { note } : {}), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}), ...(livePart ? { live: { part: livePart } } : {}) }] : [];
   });
 }
 

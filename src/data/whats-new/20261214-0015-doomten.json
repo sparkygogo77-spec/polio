@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T05:15:00Z",
+  "added": [
+    { "words": "Doom's four powers are in your hands in sandbox Play: press 1 until you hold one, hold the left button to fire, R for the next. They hurt what they touch and break blocks.", "where": "[data-play-hotbar]", "open": ["[data-model-game]"], "in": "The sandbox" },
+    { "words": "The Iron Monarch on the Skins page has a calmer mask with a barred mouth, rune circles and lightning round his hands, and a red cape with a gold edge (or the green one).", "where": "[data-doom-cape]", "open": [], "in": "Skins page" },
+    { "words": "He takes his mask off and works his hood with his hands really on them.", "where": "[data-doom-hood]", "open": [], "in": "Skins page" }
+  ],
+  "removed": []
+}

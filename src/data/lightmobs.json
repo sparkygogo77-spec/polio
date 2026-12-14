@@ -1,0 +1,15 @@
+{
+  "_how": "LIGHTMOBS: the light body of each heavy creature file (same parts, same clips, its small squares joined and painted). The sandbox reads `light` in place of `file`; when a light file is missing it reads the old one. Make one: LanternLive/creatures/lightmobs/README.md.",
+  "folder": "creatures/lightmobs/_files/",
+  "files": {
+    "creatures/croc/croc_a100.glb": "croc_a100.glb",
+    "creatures/croc/croc_r3_t1.glb": "croc_r3_t1.glb",
+    "creatures/shark/megalodon_a100.glb": "megalodon_a100.glb",
+    "creatures/shark/megalodon_r3_t1.glb": "megalodon_r3_t1.glb",
+    "creatures/kraken/kraken_a101.glb": "kraken_a101.glb",
+    "creatures/theropods/theropod_t6sa_lab_hybrid.glb": "theropod_t6sa_lab_hybrid.glb",
+    "creatures/theropods/theropod_t6p2b_lab_hybrid.glb": "theropod_t6p2b_lab_hybrid.glb",
+    "creatures/spider/orb/spider_orb.glb": "spider_orb.glb",
+    "creatures/spider/orb/spider_orb_a100.glb": "spider_orb_a100.glb"
+  }
+}

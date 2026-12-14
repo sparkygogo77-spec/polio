@@ -47,6 +47,16 @@ function nextUp(): (() => void) | null {
   try { scene = newestSandbox(listScenes(localStorage)); } catch { /* none kept */ }
   return scene ? () => view({ name: scene.name, url: scene.main }) : null;
 }
+/** 🏠 HOMEFLOAT: his newest sandbox comes up behind Home, which stays. False when he has kept none. */
+export function sandboxBehind(): boolean {
+  let scene = null;
+  try { scene = newestSandbox(listScenes(localStorage)); } catch { /* none kept */ }
+  if (!scene) return false;
+  /* The model view lives on the board: it is drawn now, under Home. */
+  useHome.setState({ boardReady: true });
+  view({ name: scene.name, url: scene.main });
+  return true;
+}
 export const somethingLast = () => nextUp() !== null;
 
 /** Into the workspace's model view; before the board has mounted it waits there, with no page load. */

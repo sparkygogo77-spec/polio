@@ -49,5 +49,5 @@ export function reopen<F>(feed: F, ids: readonly string[]): F {
     for (const k of keys) delete out[k];
     return out;
   }) : v);
-  return { ...f, iterations: list(f.iterations, ["chosen", "chosenBy"]), decisions: list(f.decisions, ["answer", "closed"]) } as F;
+  return { ...f, iterations: list(f.iterations, ["chosen", "chosenBy", "closedWhy"]), decisions: list(f.decisions, ["answer", "closed"]) } as F;
 }

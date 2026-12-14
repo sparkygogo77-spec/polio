@@ -50,6 +50,8 @@ export type FeedItem = {
   open: boolean;
   /** What J already said, when it is answered. */
   answer?: string;
+  /** 🎚 RATESEND: a round a coordinator closed says why, in place of an answer. */
+  closedWhy?: string;
   /** Questions this round's answer also closes (its own id and each set's question). */
   closes: string[];
   at?: string;
@@ -59,7 +61,7 @@ export type FeedItem = {
 type Opt = { key?: string; label?: string; desc?: string; picture?: string; glb?: string; ref?: string; why?: string };
 type Q = { id: string; about?: string; question?: string; why?: string; what?: string; how?: string; options?: Opt[]; answer?: string; closed?: boolean; multi?: boolean; asked?: string; lane?: string };
 type Set = { key?: string; options?: string[]; chosen?: string; question?: string };
-type Round = { id: string; lane?: string; title?: string; options?: Opt[]; chosen?: string; sets?: Set[]; at?: string };
+type Round = { id: string; lane?: string; title?: string; options?: Opt[]; chosen?: string; /** Why a coordinator closed it, in plain words; its `chosen` is then no pick of J's. */ closedWhy?: string; sets?: Set[]; at?: string };
 export type FeedSource = { questions?: Q[]; rounds?: Round[] } | null;
 
 const s = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -96,6 +98,7 @@ export function feedItems(feed: FeedSource, keepDone = 12): FeedItem[] {
       id: r.id, kind: "round", project: projectOf([r.id, r.lane, r.title, own?.about].map(s).join(" ")), title,
       what: [s(own?.what), s(own?.how)].filter(Boolean).join(" ") || undefined,
       options: (r.options ?? []).map(optionOf).filter((o) => o.key), multi: true, open: roundOpen(r),
+      ...(s(r.closedWhy) && !roundOpen(r) ? { closedWhy: s(r.closedWhy) } : {}),
       answer: s(r.chosen) || (r.sets ?? []).map((x) => s(x.chosen)).filter(Boolean).join(", ") || undefined, closes, at: s(r.at) || undefined,
     });
   }

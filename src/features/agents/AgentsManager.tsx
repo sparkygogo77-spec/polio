@@ -66,7 +66,7 @@ import { tally } from "@/features/rounds/rateRules";
 import type { AllAsk } from "./panel/PaneQuestionAll";
 import { bigOnOpen, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
-import { HeadControlsKey, HeadTasks, HeadTasksKey, useHeadControls } from "./replies/HeadTasks";
+import { HeadControlsKey, HeadTasks, HeadTasksKey, PanePeek, useHeadControls } from "./replies/HeadTasks";
 import { SmallQuestions } from "./replies/SmallQuestions";
 import { wantSmallAsk } from "./replies/SmallAsk";
 import { Workspace } from "@/features/studio/Workspace";
@@ -231,7 +231,8 @@ export const RING_TOP_H = 190;
 /** 🪐 SKY round 2: the terminal shut is one line this tall at the foot of the panel. */
 export const TERM_LINE_H = 32;
 
-const useNow = useClock;
+/** A small part that shows seconds, on its own one second clock. */
+function Tick({ children }: { children: (now: number) => React.ReactNode }) { return <>{children(useClock())}</>; }
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number, number] {
   const ref = React.useRef<T>(null);
   const [w, setW] = React.useState(0);
@@ -756,7 +757,9 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
       {/* 📡 FEEDLINE 2 (J's moves, CTX marks 1 and 2: "Show its newest steps" and the watch line up about 21 px): open,
           the watch line sits right under the head, above the tracker. */}
       {/* 🪟 PANEPOLISH3: the steps show once, in the pane's news line (J: "no need for duplicate lines"). */}
-      {full ? <WatchLine chat={chat} now={now} priv={priv} open hide={hide} steps={false} under={false} /> : null}
+      {full ? <Tick>{(t) => <WatchLine chat={chat} now={t} priv={priv} open hide={hide} steps={false} under={false} />}</Tick> : null}
+      {/* 🛰 WORKPEEK: its task list and its background work, as the coordinator's head has them. */}
+      {full && !chat.helper && !chat.id.startsWith("pending:") ? <PanePeek id={chat.id} scrub={(s) => scrub(priv, s)} /> : null}
       {/* 📊 INFOLINE: the info line (J's pick A), then the tracker: what J must act on, else the chat's real steps. */}
       {info}
       {/* 📊 STATUSLINE parts 2 and 3: one updating line in the chat's skill colours; a press drops its full list down; its skills ^ under it. */}
@@ -1120,7 +1123,7 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
             {/* 🧩 SETPICK: a several-set round lists each set under its own line; each takes its own choice. */}
             {r.sets.map((set) => (
               <React.Fragment key={set.key}>
-                {isMultiSet(r) ? <span data-manager-round-set={set.key} data-manager-round-set-chosen={set.chosen} className="mt-1 flex items-center gap-2" style={{ fontSize: 12, fontWeight: 700, color: "#9fe3ff" }}><span className="min-w-0 flex-1">{set.label}</span><span className="shrink-0" style={{ color: set.chosen ? STATE_COLOUR.done : RED }}>{set.chosen ? `✓ ${set.options.includes(set.chosen) ? set.chosen.toUpperCase() : "answered"}` : "choose one"}</span></span> : null}
+                {isMultiSet(r) ? <span data-manager-round-set={set.key} data-manager-round-set-chosen={set.chosen} className="mt-1 flex items-center gap-2" style={{ fontSize: 12, fontWeight: 700, color: "#9fe3ff" }}><span className="min-w-0 flex-1">{set.label}</span><span className="shrink-0" style={{ color: set.chosen ? STATE_COLOUR.done : RED }}>{set.chosen ? `✓ ${set.options.includes(set.chosen) ? set.chosen.toUpperCase() : r.closedWhy ?? "answered"}` : "choose one"}</span></span> : null}
                 {r.options.filter((o) => set.options.includes(o.key)).map((o) => { const on = isMultiSet(r) && set.chosen === o.key; return (
                   <span key={o.key} className="flex flex-wrap items-start gap-2" style={{ fontSize: 12 }}>
                     <b>{o.key.toUpperCase()}</b><span className="min-w-0 flex-1">{o.label}{(isMultiSet(r) ? set.pick : r.pick) === o.key ? <span className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>pick</span> : null}{on ? <span data-round-chosen="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>✓ Chosen</span> : null}</span>
@@ -1375,8 +1378,15 @@ function NewCoordinator() {
   const [model, setModel] = React.useState<string>("Opus 5.5");
   const [effort, setEffort] = React.useState<string>("medium");
   const [says, setSays] = React.useState("");
+  /* ⚡ GROUNDWORK: one press starts one: a second press while the first is being saved does nothing. */
+  const going = React.useRef(false), [busy, setBusy] = React.useState(false);
   const pick = (on: boolean): React.CSSProperties => ({ height: 20, padding: "0 7px", borderRadius: 999, fontSize: 10.5, fontWeight: 700, color: on ? "#04121c" : INK, background: on ? "#9fe3ff" : "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)" });
   const start = async () => {
+    if (going.current) return;
+    going.current = true; setBusy(true);
+    try { await save(); } finally { going.current = false; setBusy(false); }
+  };
+  const save = async () => {
     /* 🖼 PROMPTPICS: pictures on the brief go ahead as a note; the brief names them. */
     if (pp.count) {
       const n = await post(`${HELPER_ORIGIN}/lanes/press`, pp.press({ kind: "note", target: "coordinator", text: `Pictures for the new coordinator's brief: ${text.trim()}` }), true);
@@ -1402,7 +1412,7 @@ function NewCoordinator() {
           style={{ height: 20, padding: "0 4px", borderRadius: 6, fontSize: 10.5, fontWeight: 700, color: INK, background: "#000", border: "1px solid rgba(255,255,255,.3)", fontFamily: mono }}>
           {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
         </select>
-        <button type="button" data-manager-new-coord-start="" className="ml-auto rounded-md font-black" style={{ height: 22, padding: "0 10px", fontSize: 11, color: "#04121c", background: "#fff" }} onClick={() => void start()}>Start a coordinator</button>
+        <button type="button" data-manager-new-coord-start="" disabled={busy} className="ml-auto rounded-md font-black" style={{ height: 22, padding: "0 10px", fontSize: 11, color: "#04121c", background: "#fff", opacity: busy ? 0.5 : 1 }} onClick={() => void start()}>Start a coordinator</button>
       </span>
       {says ? <span data-manager-new-coord-says="" role="status" style={{ color: says.startsWith("Saved") ? DIM : "#ffc9c9" }}>{says}</span> : null}
     </section>
@@ -1507,7 +1517,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const lit = useAgents((s) => s.lit);
   const floatOn = useFloat((s) => s.on);
   /* 📨 INBOX: the shelf page open over the chats (Since, Questions, Guides, Pictures), from a press on the shelf only. */
-  const now = useNow();
+  /* ⚡ GROUNDWORK: the panel's own clock is slow (which lists a question sits in, minutes and hours); what shows seconds
+     keeps its own clock (`Tick`, the info line), so the whole C-Panel is not drawn again every second. */
+  const now = useClock(15_000);
   const rimAll = useRimPrefs();
   React.useEffect(() => managerShown(), []);
 
@@ -1850,20 +1862,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const [turnBoard, setTurnBoard] = React.useState<{ id: string; title: string; options: TurnOption[] } | null>(null);
   useWorkspaceSlot("round", (slideAt !== null && slides.length > 0) || !!turnBoard, () => { setSlideAt(null); setStageWide(false); setTurnBoard(null); });
   useWorkspaceSlot("check", !!shownCheck, () => { if (shownCheck) setOpened(null); });
-  /* …and the C-Panel shows what belongs to it: the asking chat's page, unless J already has a page open there. */
-  /* (coordinator 40, J 29 Nov: a question in the workspace shows that question's info in the C-Panel): a question opens
-     its own page there, a round its chat's page. */
-  const slideChat = openSlide?.chat ?? null;
-  const slideKey = openSlide ? `${openSlide.kind}:${openSlide.id}` : null;
-  React.useEffect(() => {
-    if (isDocked || !openSlide || !slideChat) return;
-    const id = slideChat.id;
-    const col = cols.find((c) => c.coord?.id === id || c.panes.some((p) => p.id === id) || c.foot.some((p) => p.id === id));
-    if (!col) return;
-    if (openSlide.kind === "question") { const q = openSlide.id; setOpened((o) => (o === null || o.kind === "cube" ? { col: col.id, kind: "question", id: q, list: [q], label: slideChat.code || slideChat.name } : o)); }
-    else setOpened((o) => o ?? { col: col.id, kind: "cube", chat: id });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slideKey]);
   /* 💬 QHUB4 (J, 29 Nov ~06:15: "questions still small?"): a question with pictures opens with one option filling the
      board, its pick or A, no press first; the card's and the page's letters and ‹ › swap it from there. */
   const bigSlide = slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)] ?? null : null;
@@ -2102,17 +2100,24 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     if (slideAt !== null && slideAt < slides.length - 1) setSlideAt(slideAt); else setSlideAt(null);
     return "";
   };
+  const answerRef = React.useRef<(id: string, text: string) => Promise<string>>(async () => "");
   /* 💬 QHUB6 Part 5: the model view's Tweak answers through here: a question's answer is saved (and it leaves at
      once, as a choice does), a round's words go to its chat as a note. */
   React.useEffect(() => {
-    useAskAnswer.setState({ answer: async (id: string, text: string) => {
+    answerRef.current = async (id: string, text: string) => {
       const sl = (askedAll as Slide[]).find((x) => x.id === id);
       if (sl?.kind === "round") { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: id, text }, true); return r.ok ? "" : r.says; }
       if (sl) return choose(sl, text);
       const r = await post(ANSWER_URL, { id, answer: text });
       return r.ok ? "" : r.says;
-    } });
+    };
   });
+  /* ⚡ GROUNDWORK: one function for as long as the panel stands (a new one each draw drew every question again), gone with it. */
+  React.useEffect(() => {
+    const answer = (id: string, text: string) => answerRef.current(id, text);
+    useAskAnswer.setState({ answer });
+    return () => { if (useAskAnswer.getState().answer === answer) useAskAnswer.setState({ answer: null }); };
+  }, []);
   const check = async (id: string): Promise<string> => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "check", target: id }, true); return r.ok ? "" : r.says; };
 
   const [body, width, height] = useWidth<HTMLDivElement>();
@@ -2299,7 +2304,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         that should be up here as a button"): beside Pictures and its ? (Questions & guides), the cube (models and rounds). */}
                     {isDocked && col.coord ? <span data-head-asks="" className="inline-flex shrink-0 items-center" style={{ gap: 6 }}>
                       <CubeButton count={coordCube} checks={coordChecks} label={col.name} onOpen={() => openCube(col.id, col.coord!.id)} />
-                      <HeadTasksKey id={col.coord.id} />
+                      <HeadTasksKey id={col.coord.id} coord />
                     </span> : null}
                     {/* 📡 FEEDLINE: the checklist of what every chat card shows; it opens only on a press. */}
                     {isDocked ? null : <FeedKey tone={cc.inner} />}
@@ -2324,7 +2329,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {/* 🎛️ PANEL2 (J's e3, e9): top right, Show chats by colour and the orbit's fold (no row of their own above the panel). */}
                     {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}>{/* 📝 NOTES (J, 10 Dec, drag mode 13: Remove "Showing the day to day coordinator"): the seat switch is gone from the head. */}{col.coord ? <HeadControlsKey /> : <><ChatSize tone={cc.outer} /><RingsFilter /><OrbitPress count={ringN} /></>}</span> : null}
                   </div>
-                  {isDocked && col.coord ? <HeadTasks id={col.coord.id} scrub={(s) => scrub(priv, s)} /> : null}
+                  {isDocked && col.coord ? <HeadTasks coord id={col.coord.id} scrub={(s) => scrub(priv, s)} /> : null}
                   {col.coord ? (
                     <>
                       {/* Marks 10 and 41: the head's details as blocks J moves himself. */}
@@ -2532,7 +2537,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         <li key={x.id} data-manager-foot-chat={x.id} className="flex items-baseline gap-2 rounded px-1" style={{ background: pin === x.id ? "rgba(255,255,255,.14)" : "transparent" }} onMouseEnter={() => setPoint(x.id)} onMouseLeave={() => setPoint(null)}>
                           <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: STATE_COLOUR.done }} />
                           <button type="button" className="min-w-0 flex-1 truncate text-left font-bold" style={{ color: "#fff" }} onClick={() => setPin((p) => (p === x.id ? null : x.id))}>{x.name}</button>
-                          <span style={{ color: SOFT }}>{ageOf(x.lastSeen || x.sentAt, now)}</span>
+                          <span style={{ color: SOFT }}><Tick>{(t) => ageOf(x.lastSeen || x.sentAt, t)}</Tick></span>
                           <button type="button" data-manager-archive={x.id} title="Archive: off the board, kept in the feed" aria-label={`Archive ${x.name}`} onClick={() => void archive(x, true)}><Archive style={{ width: 12, height: 12 }} /></button>
                         </li>
                       ))}

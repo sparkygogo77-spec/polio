@@ -1,0 +1,11 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T11:00:00Z",
+  "added": [
+    { "words": "Your creatures and guns are heard in the sandbox: the bite sounds when the jaws shut, the step when the foot lands. Further off is quieter and duller, and walls and water muffle it", "where": "[data-clip-sounds]", "open": [], "in": "Sandbox (the speaker beside Play turns it all off)" },
+    { "words": "Rounds of sounds: each one plays with its move as it comes up, Space plays it again, and you score it 1 to 10", "where": "[data-sandrounds-bar]", "open": [], "in": "Sandbox → Rounds → the ones marked 🔊" },
+    { "words": "Every sound on one page: press one to hear it, press a name to hear all of its sounds in a row, and see what the mod still borrows from Minecraft", "where": "[data-ear-page]", "open": [], "in": "Ctrl K → Every sound" },
+    { "words": "Guns have their own shot near, far, indoors and silenced, an empty click, and a sound for each step of the reload, on the gun's own moves", "where": "[data-clip-sounds]", "open": [], "in": "Sandbox → Play → a gun in your hand" }
+  ],
+  "removed": []
+}

@@ -1,0 +1,75 @@
+/**
+ * 🎭 SKINFIT: you, in third person, with a held thing in your hands. Both fists sit on it: a pistol held out in two hands, a
+ * rifle at the shoulder with the body turned side on, a lantern in the left hand, a gauntlet worn, a ring held out.
+ */
+import * as THREE from "three";
+import { SkinBody } from "@/features/skins/body";
+import type { V3 } from "./fit";
+import { upright } from "./hands";
+import { hang, wearOn, type HeldCopy } from "./item";
+
+const v3 = (a: V3) => new THREE.Vector3(...a), mix = (a: V3, b: V3, k: number) => v3(a).lerp(v3(b), k), Y = new THREE.Vector3(0, 1, 0);
+export type ManIn = { dt: number; /** blocks a second */ speed: number; /** 0 carried, 1 aimed or raised */ aim: number; /** how far up he looks, radians */ pitch?: number; swing?: number; lit?: boolean };
+
+export class HeldMan {
+  readonly body = new SkinBody();
+  item: HeldCopy | null = null;
+  private pivot = new THREE.Group();
+  private on: THREE.Object3D | null = null;
+  private fresh = true;
+  private clock = 0;
+  /** How far each fist is from where it should hold, in blocks (tests). */
+  miss = { right: 0, left: 0 };
+  get root() { return this.body.root; }
+  constructor() { this.body.hold.add(this.pivot); }
+  /** Takes a copy in hand (its own: it is let go of with the next one). */
+  hold(c: HeldCopy | null) {
+    this.item?.dispose(); this.on?.removeFromParent(); this.pivot.clear(); this.pivot.scale.setScalar(1); this.item = c; this.on = null; this.fresh = true;
+    if (!c) return;
+    if (c.kind === "glove") this.on = wearOn(this.body.left.hand, c);
+    else if (c.kind === "ring") this.on = wearOn(this.body.right.hand, c);
+    else this.pivot.add(c.kind === "lantern" ? hang(c, 0.4) : c.kind === "gun" ? c.root : upright(c, 0.55));
+  }
+  pose(i: ManIn) {
+    const b = this.body, c = this.item, k = this.fresh ? 1 : 1 - Math.exp(-i.dt * 12), e = i.aim, pitch = i.pitch ?? 0, s = Math.sin((i.swing ?? 0) * Math.PI);
+    this.clock += i.dt; this.fresh = false;
+    b.walk(i.speed, i.dt);
+    const breath = Math.sin(this.clock * 1.7) * 0.006;
+    let yaw = 0;
+    this.miss = { right: 0, left: 0 };
+    if (c?.kind === "gun" && c.m.gun) {
+      const f = c.m.gun, loading = /reload|inspect/i.test(c.shot.now), up = loading ? Math.min(e, 0.35) : e;
+      yaw = f.long ? -0.45 - 0.3 * up : -0.12 * (1 - up);
+      b.upper.rotation.y += (yaw - b.upper.rotation.y) * k;
+      const turn = -b.upper.rotation.y;
+      /* along the barrel, in his own space: low and ready, or at what he looks at; then in the turned upper body's */
+      const want = mix([0.2, -0.52, 0.82], [0, Math.sin(pitch), Math.cos(pitch)], loading ? 0.75 : up).normalize().applyAxisAngle(Y, turn);
+      const main = f.long ? mix([-0.22, 1.1, 0.14], [-0.17, 1.31, 0.13], up) : mix([-0.2, 1.06, 0.36], [-0.035, 1.37 + Math.sin(pitch) * 0.2, 0.42], up);
+      if (loading) main.lerp(v3(f.long ? [-0.2, 1.18, 0.14] : [-0.1, 1.2, 0.34]), 0.8);
+      main.y += breath;
+      const top = new THREE.Vector3(0, 1, 0).addScaledVector(want, -want.y).normalize(), side = new THREE.Vector3().crossVectors(want, top), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(want, top, side));
+      const z = f.scale / 0.9375, P = this.pivot;
+      P.scale.setScalar(z); P.quaternion.slerp(q, k); P.position.lerp(main.clone().sub(v3(f.grip).multiplyScalar(z).applyQuaternion(P.quaternion)), k); P.updateMatrix();
+      const R = c.follow.now(f.grip).applyMatrix4(P.matrix), mag = c.follow.magOut();
+      b.right.reach(R, 1);
+      const two = f.long || up > 0.3 || !!mag, L = (mag ?? c.follow.now(f.off)).applyMatrix4(P.matrix);
+      if (!f.long && !mag) L.x += 0.07;
+      if (two) {
+        /* a hand that cannot reach that far slides back along the gun */
+        const sh = b.left.root.position; for (let n = 0; n < 12 && L.distanceTo(sh) > 0.555; n++) L.lerp(R, 0.1);
+        b.left.reach(L, mag ? 1 - Math.exp(-i.dt * 20) : Math.max(k, 0.5));
+      } else b.rest(k, "left");
+      b.root.updateMatrixWorld(true);
+      this.miss = { right: b.right.miss(b.upper.localToWorld(R.clone())), left: two ? b.left.miss(b.upper.localToWorld(L.clone())) : 0 };
+    } else {
+      b.upper.rotation.y *= 1 - k;
+      if (c?.kind === "glove") { b.left.reach(e > 0.05 ? mix([0.39, 0.9, 0.12], [0.24, 1.46 + breath + 0.05 * s, 0.4], e) : v3([0.39, 0.84, -Math.sin(b.stride) * 0.2 + 0.05]), k); b.rest(k, "right"); }
+      else if (c?.kind === "ring") { b.right.reach(e > 0.05 ? mix([-0.39, 0.9, 0.12], [-0.22, 1.36 + breath + Math.sin(pitch) * 0.4, 0.5 - 0.1 * s], e) : v3([-0.39, 0.84, Math.sin(b.stride) * 0.2 + 0.05]), k); b.rest(k, "left"); }
+      else if (c?.kind === "lantern") { const at = mix([0.4, 1.02 + breath, 0.36], [0.28, 1.5 + breath + 0.06 * s, 0.4], e); b.left.reach(at, k); this.pivot.position.lerp(at, k); this.pivot.quaternion.identity(); c.glow(!!i.lit); b.rest(k, "right"); }
+      else if (c) { const at = mix([-0.36, 0.98 + breath, 0.36], [-0.2, 1.3, 0.42], Math.max(e, s)); b.right.reach(at, k); this.pivot.position.lerp(at, k); this.pivot.rotation.set(0.25 + 1.1 * s, 0, 0); b.rest(k, "left"); }
+      else b.rest(k);
+    }
+    b.head.rotation.x += (-pitch - b.head.rotation.x) * k;
+  }
+  dispose() { this.hold(null); this.body.dispose(); }
+}

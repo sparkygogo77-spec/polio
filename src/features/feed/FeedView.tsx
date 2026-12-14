@@ -11,6 +11,7 @@ import { useTextZoom } from "@/features/agents/inbox/BoardLookBar";
 import { PlainOption, sameSizeGrid } from "@/features/verdict/OptionCard";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { SendRound } from "@/features/verdict/SendRound";
+import { KEYS_HINT, rateByKey, useRateKeys } from "@/features/rounds/rateKeys";
 import { Box, Check, Play, RefreshCw } from "lucide-react";
 import { Inspiration, readRefs, useRefs } from "./Inspiration";
 import { creatureWord, FEED_PROJECTS, refCreature, statusLine, type FeedItem, type FeedOption, type FeedState } from "./feedData";
@@ -19,6 +20,7 @@ import { FirstPersonCard } from "@/features/hub/FirstPerson";
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { answerWithPictures } from "@/features/agents/panel/inlineTokens";
 import { postPress } from "@/features/markup/MarkupLayer";
+import { useFloatNote } from "@/features/agents/park/floatNotes";
 import { openModel, pcModel, pcPicture, refreshFeed, saveAnswer, snapFile, useFeed, useSnap } from "./source";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)", WARN = "#ffb547", GOOD = "#3dffae";
@@ -75,10 +77,10 @@ function Recreates({ o, snap, base }: { o: FeedOption; snap: boolean; base: stri
 /** A round (or a question of pictures or models) is rated; a plain word question has answer keys. */
 const feedRated = (item: FeedItem) => item.kind === "round" || item.options.some((o) => !!(o.picture || o.glb));
 
-function OptionBox({ o, on, item, snap, base, tint, onPick, say }: { o: FeedOption; on: boolean; item: FeedItem; snap: boolean; base: string; tint: string; onPick: () => void; say: (s: string) => void }) {
+function OptionBox({ o, on, item, snap, base, tint, onPick, cur, onCur, say }: { o: FeedOption; on: boolean; item: FeedItem; snap: boolean; base: string; tint: string; onPick: () => void; /** 🎚 RATESEND: the one the number keys rate. */ cur: boolean; onCur: () => void; say: (s: string) => void }) {
   const pic = o.picture ? (snap ? o.picture : pcPicture(base, o.picture)) : "";
   return (
-    <div data-feed-option={o.key} data-on={on ? "" : undefined} style={{ display: "flex", flexDirection: "column", minWidth: 0, borderRadius: 10, border: `1px solid ${on ? GOOD : EDGE}`, boxShadow: on ? `0 0 0 1px ${GOOD}` : undefined, background: "rgba(10,8,26,0.55)" }}>
+    <div data-feed-option={o.key} data-on={on ? "" : undefined} data-in-view={cur ? "" : undefined} onPointerMove={(e) => { if (!cur && (e.movementX || e.movementY)) onCur(); }} style={{ display: "flex", flexDirection: "column", minWidth: 0, borderRadius: 10, border: `1px solid ${on ? GOOD : EDGE}`, boxShadow: on ? `0 0 0 1px ${GOOD}` : cur ? `0 0 0 1px ${INK}` : undefined, background: "rgba(10,8,26,0.55)" }}>
       <div style={{ overflow: "hidden", borderRadius: "9px 9px 0 0" }}>{pic ? <Pic src={pic} snap={snap} alt={o.label} /> : <PlainOption optionKey={o.key} label={o.label} desc={o.why} />}</div>
       <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px", flex: 1 }}>
         <span style={{ color: INK, font: `700 13px ${SANS}` }}>{o.label}</span>
@@ -101,6 +103,7 @@ function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["fro
   const sent = useSnap((s) => s.sent[item.id]);
   const [picks, setPicks] = React.useState<string[]>([]);
   const [note, setNote] = useDraft(`feed:${item.id}`);
+  useFloatNote(`feed:${item.id}`, `on ${item.id}`, note, setNote);
   const [line, setLine] = useDraft(`feed:${item.id}:line`);
   const [busy, setBusy] = React.useState(false);
   const snap = from === "snapshot";
@@ -119,19 +122,26 @@ function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["fro
     setBusy(false);
     setLine(why || (snap ? "Saved. It reaches your PC when its Helper next looks (about a minute)." : "Saved. It shows answered everywhere in the Builder."));
   };
+  /* 🎚 RATESEND (J, 14 Dec): while the pointer is on the card, the numbers rate the option in view and ← → step along. */
+  const [hot, setHot] = React.useState(false), [cur, setCur] = React.useState("");
+  const card = React.useRef<HTMLElement>(null), keyed = waiting && !snap && item.options.length > 0;
+  useRateKeys(hot && keyed, {
+    rate: feedRated(item) ? (n) => { const k = item.options.some((o) => o.key === cur) ? cur : item.options[0]!.key; setCur(k); rateByKey(item.id, k, n); } : null,
+    step: (by) => { const i = item.options.findIndex((o) => o.key === cur), to = item.options[i < 0 ? 0 : (i + by + item.options.length) % item.options.length]!.key; setCur(to); card.current?.querySelector(`[data-feed-option="${CSS.escape(to)}"]`)?.scrollIntoView({ block: "nearest" }); },
+  });
   const zoom = useTextZoom();
-  const tag = !item.open ? "Answered" : sent ? "Sent" : item.kind === "question" ? "Question" : "Rate";
+  const tag = !item.open ? (item.closedWhy ? "Closed" : "Answered") : sent ? "Sent" : item.kind === "question" ? "Question" : "Rate";
   return (
-    <article data-feed-item={item.id} data-kind={item.kind} data-open={waiting ? "" : undefined} data-text-zoom={zoom} style={{ zoom, display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: 14, border: `1px solid ${waiting ? `${tint}88` : EDGE}`, background: "rgba(10,8,26,0.5)", minWidth: 0 }}>
+    <article ref={card} onPointerEnter={() => setHot(true)} onPointerLeave={() => { setHot(false); setCur(""); }} data-feed-item={item.id} data-kind={item.kind} data-open={waiting ? "" : undefined} data-text-zoom={zoom} style={{ zoom, display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: 14, border: `1px solid ${waiting ? `${tint}88` : EDGE}`, background: "rgba(10,8,26,0.5)", minWidth: 0 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap" }}>
         <span style={{ color: INK, font: `800 15px ${SANS}`, minWidth: 0 }}>{item.title}</span>
         <span data-feed-tag={tag} style={{ padding: "2px 8px", borderRadius: 5, font: `800 10.5px ${SANS}`, letterSpacing: ".06em", textTransform: "uppercase", background: waiting ? tint : !item.open || sent ? `${GOOD}33` : EDGE, color: waiting ? "#0b0820" : INK }}>{tag}</span>
       </div>
-      <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{item.kind === "round" ? "Round" : "Question"} {item.id}{item.open && item.multi && item.options.length > 1 ? " · rate each; every 10 is a pick" : ""}{!item.open && item.answer ? ` · you said: ${item.answer}` : ""}</span>
+      <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{item.kind === "round" ? "Round" : "Question"} {item.id}{item.open && item.multi && item.options.length > 1 ? " · rate each; every 10 is a pick" : ""}{keyed && feedRated(item) ? ` · ${KEYS_HINT}` : ""}{!item.open && item.closedWhy ? ` · closed: ${item.closedWhy}` : !item.open && item.answer ? ` · you said: ${item.answer}` : ""}</span>
       {item.what ? <span style={{ color: DIM, font: `500 13px ${SANS}` }}>{item.what}</span> : null}
       {item.options.length ? (
         <div data-feed-options="" style={sameSizeGrid(210)}>
-          {item.options.map((o) => <OptionBox key={o.key} o={o} on={picks.includes(o.key)} item={item} snap={snap} base={base} tint={tint} onPick={() => pick(o.key)} say={setLine} />)}
+          {item.options.map((o) => <OptionBox key={o.key} o={o} on={picks.includes(o.key)} item={item} snap={snap} base={base} tint={tint} cur={hot && keyed && cur === o.key} onCur={() => setCur(o.key)} onPick={() => pick(o.key)} say={setLine} />)}
         </div>
       ) : null}
       {item.open ? (

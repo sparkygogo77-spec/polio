@@ -3,9 +3,12 @@
  * the arm, the clip's pose, the constructs and a 3rd-person body. The page (`FpLab.tsx`) feeds it a pose each frame.
  */
 import * as THREE from "three";
+import { handLit, lightHand } from "@/features/models/light/hand";
 import { type ConstructSpec, type LanternPose, type Take, type V3, constructTimeline, sampleTake } from "./clip";
 import gameNumbers from "./clips/game-numbers.json";
 import { faceTurn, portShift } from "../play/ports.ts";
+import { SkinArm, doll } from "@/features/skins/body";
+import { onWorn } from "@/features/skins/worn";
 
 export type View = "fp" | "tp";
 export interface Grip { p: V3; r: V3; s: number }
@@ -262,6 +265,9 @@ export class LabRig implements PlayRider {
   private takeCam: [V3, V3] = DEFAULT_TP_CAM;
   private itemMats: THREE.MeshStandardMaterial[] = [];
   private armMats: THREE.MeshLambertMaterial[] = [];
+  /** 🎭 SKINFIT: the skin you wear, on the arms and the body. */
+  private skins: SkinArm[] = [];
+  private unwear: (() => void) | null = null;
   private glowNow = 0;
   private loadToken = 0;
   /** 🧺 BUILDERBITS: this lantern's port less the Dark Lantern's (the charge path's), item space, metres. */
@@ -302,7 +308,10 @@ export class LabRig implements PlayRider {
     const cube = new THREE.Mesh(new THREE.BoxGeometry(4 / 16, 12 / 16, 4 / 16), mats);
     /* The cube runs -2..10 px down the arm from its pivot, -3..1 px across (the right arm; the left mirrors). */
     cube.position.set((-1 * f) / 16, 4 / 16, 0);
-    arm.add(cube);
+    cube.visible = false;
+    const skin = new SkinArm(f > 0 ? -1 : 1, false, -f / 16);
+    skin.group.rotation.x = Math.PI; skin.tint(this.armMats); this.skins.push(skin);
+    arm.add(cube, skin.group);
     arm.name = f > 0 ? "fplab right arm" : "fplab left arm";
     return arm;
   }
@@ -315,13 +324,24 @@ export class LabRig implements PlayRider {
     const torso = box(0.5, 0.75, 0.25, SHIRT); torso.position.set(0, 1.125, 0);
     const head = box(0.5, 0.5, 0.5, SKIN); head.position.set(0, 1.75, 0);
     p.add(legL, legR, torso, head);
+    const plain: THREE.Object3D[] = [legL, legR, torso, head];
     for (const [sh, x] of [[this.shR, 0.375], [this.shL, -0.375]] as const) {
       sh.position.set(x, 1.4, 0);
       const arm = box(0.24, 0.75, 0.24, SKIN); arm.position.set(0, -0.3, 0);
       const sleeve = box(0.25, 0.3, 0.25, SHIRT); sleeve.position.set(0, -0.08, 0);
       sh.add(arm, sleeve);
+      plain.push(arm, sleeve);
       p.add(sh);
     }
+    /* the plain boxes give their places to the skin's parts (it faces +z, this body -z) */
+    for (const o of plain) o.visible = false;
+    let on: THREE.Object3D[] = [];
+    this.unwear = onWorn((w) => {
+      for (const o of on) { o.removeFromParent(); o.traverse((m) => (m as THREE.Mesh).geometry?.dispose()); }
+      const d = doll(w), put = (o: THREE.Object3D, to: THREE.Object3D, x: number, y: number) => { o.position.set(x, y, 0); o.rotation.y = Math.PI; to.add(o); on.push(o); };
+      on = [];
+      put(d.rightLeg, p, 0.125, 0.75); put(d.leftLeg, p, -0.125, 0.75); put(d.body, p, 0, 1.5); put(d.head, p, 0, 1.5); put(d.rightArm, this.shR, 0, -0.025); put(d.leftArm, this.shL, 0, -0.025);
+    });
     this.tpHandR.position.set(0, -0.66, 0);
     this.tpHandL.position.set(0, -0.66, 0);
     this.tpHandR.add(this.gripTp);
@@ -335,6 +355,8 @@ export class LabRig implements PlayRider {
   }
 
   setView(v: View) { this.view = v; }
+  /** 🎭 SKINFIT: someone else stands there (Play's own body, holding what is no lantern). */
+  hideBody() { this.body.visible = false; }
 
   /** 🏮 CHARGE: the lantern's light colour, on both lamps and the item's own glow. */
   tint(hex: string) { this.light.color.set(hex); this.handLight.color.set(hex); for (const m of this.itemMats) m.emissive.set(hex); }
@@ -673,13 +695,14 @@ export class LabRig implements PlayRider {
     if (this.view !== "fp") return;
     const auto = renderer.autoClear;
     renderer.autoClear = false;
-    renderer.setRenderTarget(null);
+    if (!handLit(renderer)) renderer.setRenderTarget(null);
     renderer.clearDepth();
-    renderer.render(this.handScene, this.handCam);
+    lightHand(renderer, this.handScene, () => renderer.render(this.handScene, this.handCam));
     renderer.autoClear = auto;
   }
 
   dispose() {
+    this.unwear?.(); for (const s of this.skins) s.dispose();
     if (this.play.rider === this) this.play.rider = null;
     for (const c of this.constructs) c.dispose();
     for (const o of [this.body, this.light, this.cLight, this.constructWorld]) o.removeFromParent();

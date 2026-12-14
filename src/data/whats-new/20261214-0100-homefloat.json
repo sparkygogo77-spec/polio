@@ -1,0 +1,11 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T09:00:00.000Z",
+  "added": [
+    { "words": "Home floats over your sandbox, which keeps running behind it. H1 to H4 in its head are four versions; H4 is one small button.", "where": "[data-home-form]", "open": ["home"] },
+    { "words": "New sends its choices out from the middle, and they slow into the same orbits every time.", "where": "[data-hub-new]", "open": ["home"] }
+  ],
+  "removed": [
+    { "words": "The long scroll under Home: Open now, Start and Pages are panes.", "where": "[data-home-tab]", "open": ["home"] }
+  ]
+}

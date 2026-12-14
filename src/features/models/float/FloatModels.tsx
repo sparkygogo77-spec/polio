@@ -9,15 +9,16 @@
  * it nearer (Ctrl + wheel or a pinch still zooms the board), its head moves it, its corner sizes it.
  */
 import * as React from "react";
-import { viewInterval } from "@/core/lib/atRest";
+import { frameLoop, viewInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
-import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Square, X } from "lucide-react";
+import { AppWindow, Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, LayoutPanelTop, Palette, PenLine, Square, X } from "lucide-react";
 import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { IterPick } from "./IterPick";
 import { SelectChips, SelectTool, type SelectMode } from "../select/SelectTool";
 import { SandUi } from "@/features/hub/sandui/SandUi";
-import { ZombiesHud, ZombiesToggle, ZombiesTune } from "@/features/zombies/ZombiesHud";
+import { ZombiesHud, ZombiesToggle, ZombiesTune, useZombies } from "@/features/zombies/ZombiesHud";
 import { useSandUi } from "@/features/hub/sandui/sandStore";
+import { LightKey } from "../light/LightKey";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
 import { ClipSounds } from "@/features/sound/ClipSounds";
@@ -30,6 +31,8 @@ import { ViewBar } from "../ViewBar";
 import { AnvilUi, pressAnvil } from "../anvil/AnvilUi";
 import { onAnvil } from "../anvil/items";
 import { RoundUi, pressRound } from "@/features/sandrounds/RoundUi";
+import { TreeUi, pressTree } from "@/features/animmap/tree/TreeUi";
+import { useTree } from "@/features/animmap/tree/store";
 import { useSandRounds } from "@/features/sandrounds/store";
 import { CloseMenu } from "../split/CloseMenu";
 import { readCycle, stepFrom } from "../CycleBar";
@@ -40,7 +43,7 @@ import { roundCycle } from "../roundmix";
 import { useRoundDesk } from "../deskstore";
 import { isPartKey } from "../partPalette";
 import { Mark3dPanel } from "@/features/markup/model/Mark3dPanel";
-import { MarkWords3d, type WordSpot } from "@/features/markup/model/MarkWords3d";
+import { MarkWords3d, NotesWaiting, type WordSpot } from "@/features/markup/model/MarkWords3d";
 import { AdhereChips } from "@/features/markup/model/AdhereChips";
 import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
@@ -54,6 +57,7 @@ import { useLayout } from "@/features/hub/pane/PaneLayout";
 import { usePanels } from "@/features/hub/pane/panels";
 import { RigPane } from "@/features/rig/RigPane";
 import { useSandbox } from "@/features/creatures/sandbox";
+import { PhoneHand } from "@/features/phone/pen/PhoneHand";
 import { fileName as sceneFileName } from "@/features/creatures/scenefile";
 import { sameFile, takeSpawn, useSpawn } from "../spawn";
 import { simFor } from "@/features/hub/hubData";
@@ -146,7 +150,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   React.useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); setBoxSize((b) => (Math.abs(b.w - r.width) < 2 && Math.abs(b.h - r.height) < 2 ? b : { w: r.width, h: r.height })); });
+    let late = 0;
+    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); setBoxSize((b) => (Math.abs(b.w - r.width) < 2 && Math.abs(b.h - r.height) < 2 ? b : { w: r.width, h: r.height })); window.clearTimeout(late); late = window.setTimeout(() => live.get(m.id)?.stage.onChange(), 120); /* 🖍 MARKNOTES: the notes' boxes are laid again beside their marks */ });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -244,7 +249,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         queued = 0;
         const r = wrap.current?.getBoundingClientRect();
         const away = mark.awayMarks().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), y: a.y - (r?.top ?? 0) }));
-        const words = mark.wordSpots().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), y: a.y - (r?.top ?? 0) }));
+        const words = mark.wordSpots().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), x0: a.x0 - (r?.left ?? 0), y: a.y - (r?.top ?? 0), y0: a.y0 - (r?.top ?? 0), y1: a.y1 - (r?.top ?? 0) }));
         setMarks({ count: mark.corrections.length, adhere: mark.adhereOf(), away, words, width: r?.width ?? 0 });
       };
       const later = () => { if (!queued && !gone) queued = requestAnimationFrame(read); };
@@ -362,7 +367,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   /* 🧭 SANDUI: the Interfaces list stands where the map is: the map steps aside while it is open */
   const sandLauncher = useSandUi((s) => s.launcher);
   /* 🧱 SANDROUNDS: a round out has the cards where the map is */
-  const roundOut = useSandRounds((s) => !!s.open);
+  const roundOut = useSandRounds((s) => !!s.open), treeOut = useTree((s) => !!s.tree);
   /* 🎯 SANDSELECT: in the sandbox Mark models opens on Select; on a lone model, on Draw (Select one press away). */
   // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useEffect(() => { if (panel) setSelMode(inSandbox ? "select" : "draw"); }, [panel]);
@@ -474,6 +479,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     if (!paneOn || rigOn || !d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
     const st = getStage();
     if (st && e.target === st.renderer.domElement && pressRound(st, e.clientX, e.clientY)) return;
+    if (st && e.target === st.renderer.domElement && pressTree(st, e.clientX, e.clientY)) return;
     /* 🔨 ANVIL: a press on the anvil lifts its item for a look; while it is up the ground takes no pings. */
     if (st && e.target === st.renderer.domElement && pressAnvil(st, e.clientX, e.clientY)) return;
     const hit = st?.who(e.clientX, e.clientY);
@@ -490,6 +496,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     st.ping(inSandbox ? sbSel : "main", hit.ground[0], hit.ground[1]);
   };
   const nameOf = (id: string) => (id === "main" ? m.name : sbGuests.find((g) => g.id === id)?.name ?? id);
+  const zombiesOn = useZombies((s) => s.on);
   const [asks, setAsks] = React.useState(false);
   const askCount = useAsks((x) => x.chips.reduce((n, c) => n + c.ids.length, 0));
   React.useEffect(() => {
@@ -558,7 +565,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {paneOn && !rigOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}
       {/* 🗺 MINIMAP (J, 3 Dec): who rules the area, in the sandbox's corner; it also keeps the faint status rims on the models. */}
       {/* 🧰 SANDPANELS: right of the panel icons, and out of the way while a big tool is pulled over the sandbox */}
-      {inSandbox && session && sandbox && !(iconsOn && wideOn) && !sandLauncher && !roundOut && !rigOn /* 🖼 SANDFRAME: Rig's bone list has that corner */ ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: iconsOn && paneOn ? 50 : 8 }} side={mapSide(boxSize, paneOn)} /> : null}
+      {inSandbox && session && sandbox && !(iconsOn && wideOn) && !sandLauncher && !roundOut && !treeOut && !rigOn /* 🖼 SANDFRAME: Rig's bone list has that corner */ ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: iconsOn && paneOn ? 50 : 8 }} side={mapSide(boxSize, paneOn)} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the front`} title={`${m.name}: press to bring it to the front (Alt + ← / → turns the ring)`}
@@ -567,7 +574,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         </button>
       ) : null}
       {/* ✏ MARKPROMPT: each mark's words in the scene beside its ink; its key is the view (and frame) it was drawn at. */}
-      {session && !side ? <MarkWords3d session={session} spots={marks.words} width={marks.width} /> : null}
+      {session && !side ? <MarkWords3d session={session} spots={marks.words} width={marks.width} height={boxSize.h} /> : null}
+      {/* 🖍 MARKNOTES (J, 13 Dec: "how am i supposed to send this just close markup?"): shut with notes waiting, it says they are kept and keeps Send in sight. */}
+      {ctrl && session && !panel ? <NotesWaiting session={session} onOpen={() => { setPanel(true); openMarkup("model"); }} /> : null}
       {/* 🪟 WORKSPACE5: a far take has no keys of its own (TAKEVIEW part 2's pause went): it sleeps until it is in front. */}
       {marks.away.map((a) => (
         <React.Fragment key={a.stroke}>
@@ -610,12 +619,15 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         </React.Fragment>
       ))}
       {said ? <p className="absolute inset-x-2 bottom-2 text-center text-[11px] text-white/70">{said}</p> : null}
+      {/* ✒️ PENPHONE: the paired phone's pen and fingers, on the view in control */}
+      <PhoneHand on={ctrl && !!session} stage={getStage} mark={session} model={m.name} />
       <SelectTool on={ctrl && !!session && panel && selMode === "select"} stage={getStage} mark={session} wrap={wrap} model={m.name} />
       {/* 🧭 SANDUI: the sandbox's right-click menu, its pop-up interfaces, placed buttons and new models coming in */}
       {ctrl && inSandbox && session ? <SandUi stage={getStage} wrap={wrap} model={m.name} mainUrl={m.url!} right={paneOn ? paneWidth + 16 : 8} /> : null}
       {ctrl && inSandbox && session ? <AnvilUi stage={getStage} wrap={wrap} model={m.name} mark={session} marks={marks.count} marking={panel} onMark={() => { setDesk(false); setPanel(true); openMarkup("model"); }} folder={cycle} right={paneOn ? paneWidth + 16 : 8} /> : null}
       {/* 🧱 SANDROUNDS: the round over the anvil, its cards, and the person who lives here */}
-      {ctrl && inSandbox && session && !sandLauncher && !rigOn && !(iconsOn && wideOn) ? <RoundUi stage={getStage} wrap={wrap} mark={session} mainUrl={m.url!} marking={panel} marks={marks.count} right={paneOn ? paneWidth + 24 : 8} left={iconsOn && paneOn ? 54 : 8} /> : null}
+      {ctrl && inSandbox && session ? <TreeUi stage={getStage} wrap={wrap} right={paneOn ? paneWidth + 24 : 8} left={iconsOn && paneOn ? 54 : 8} /> : null}
+      {ctrl && inSandbox && session && !treeOut && !sandLauncher && !rigOn && !(iconsOn && wideOn) ? <RoundUi stage={getStage} wrap={wrap} mark={session} mainUrl={m.url!} marking={panel} marks={marks.count} right={paneOn ? paneWidth + 24 : 8} left={(iconsOn && paneOn) || zombiesOn ? 54 : 8} /> : null}
       {/* 🧟 ZOMBIESAND: the Zombies mode's HUD (round, points, health, the 1911) and its big round words */}
       {ctrl && inSandbox && session ? <ZombiesHud stage={getStage} /> : null}
       {ctrl && marks.count ? (
@@ -645,12 +657,17 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: panel ? "rgba(255,59,107,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
               onClick={() => { if (panel) { setPanel(false); closeMarkup(); } else { setDesk(false); setPanel(true); openMarkup("model"); } }}><PenLine className="size-3.5" />Mark models</button>
           ) : null}
+          {/* 🪟 SANDFACE: the Builder's own Mark up lived in a strip of its own, empty but for this key */}
+          {session && inSandbox ? <button type="button" data-builder-markup-open="" aria-label="Mark the Builder" title="Mark the Builder: draw on its own panels, keys and layout, then send" className="tactile inline-grid shrink-0 place-items-center rounded-md" style={{ width: 26, height: 24, color: "#fff", background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
+            onClick={() => { setPanel(false); openMarkup("builder"); }}><LayoutPanelTop className="size-3.5" /></button> : null}
           {/* 🧭 SANDUI: the sandbox's interfaces in every panel layout (the icon column has it too in the icons layout) */}
           {session && inSandbox ? (
             <button type="button" data-sandui-foot-interfaces="" aria-pressed={sandLauncher} title="Interfaces: Builder pages that pop up over the sandbox (New mob, Questions …), and Place a button"
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: sandLauncher ? "rgba(127,232,255,.3)" : "rgba(255,255,255,.08)", border: `1px solid ${sandLauncher ? "#7fe8ff" : "rgba(255,255,255,.2)"}` }}
-              onClick={() => useSandUi.getState().setLauncher(!sandLauncher)}><span aria-hidden>🖥️</span>Interfaces</button>
+              onClick={() => useSandUi.getState().setLauncher(!sandLauncher)}><AppWindow className="size-3.5" />Interfaces</button>
           ) : null}
+          {/* 💎 LIGHTLAB: the light workshop of this sandbox */}
+          {session && inSandbox ? <LightKey /> : null}
           {/* 🧟 ZOMBIESAND: rounds of zombies in this sandbox */}
           {session && inSandbox ? <ZombiesToggle /> : null}
           <button type="button" data-model-round-desk-open="" aria-pressed={desk && !panel} aria-label="Round: pick a part, recolour it, mix and submit" title="Round: press a part to pick it, recolour it, put it in your mix, submit the round"
@@ -694,7 +711,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
           <header className="flex items-center gap-2">
             <b className="flex-1 text-[13px]">Mark up for the modeller</b>
-            <button type="button" data-model-board-markup-close="" aria-label="Close the mark-up panel" title="Close (Esc)" className="rounded p-0.5 hover:bg-white/10" onClick={() => { setPanel(false); closeMarkup(); }}><X className="size-3.5" /></button>
+            <button type="button" data-model-board-markup-close="" aria-label="Close the mark-up panel" title="Close (Esc): your notes are kept, not sent" className="rounded p-0.5 hover:bg-white/10" onClick={() => { setPanel(false); closeMarkup(); }}><X className="size-3.5" /></button>
           </header>
           <SelectChips mode={selMode} set={setSelMode} />
           <p data-sandselect-help="" className="m-0 text-[11.5px] text-white/60">{selMode === "select" ? "Point at anything: the smallest thing lights first. Scroll down for bigger, up for smaller; click to mark it. Then send." : "Draw with Mark up: the strokes land on the model. Then send them."}</p>
@@ -814,7 +831,7 @@ function BuilderMarkStrip({ strip }: { strip: HTMLDivElement }) {
   const on = useMarkup((s) => s.on && s.mode === "builder");
   return createPortal(
     <div data-builder-markup-strip={on ? "on" : "off"} data-markup-pass="" className="flex w-full items-center gap-2 px-2" style={{ background: "rgba(10,6,20,.92)", borderTop: "1px solid rgba(255,255,255,.18)", fontFamily: "Inter, system-ui, sans-serif" }}>
-      <button type="button" data-builder-markup-open="" aria-pressed={on} title="Mark up the Builder itself: draw on its panels, buttons and layout, then send it to the coordinator (the sandbox's own Mark models marks the models)"
+      <button type="button" data-builder-markup-shut="" aria-pressed={on} title="Mark up the Builder itself: draw on its panels, buttons and layout, then send it to the coordinator (the sandbox's own Mark models marks the models)"
         className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 22, color: "#fff", background: on ? "rgba(255,59,107,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
         onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); if (on) closeMarkup(); else openMarkup("builder"); }} onClick={(e) => { if (e.detail === 0) { if (on) closeMarkup(); else openMarkup("builder"); } }}><PenLine className="size-3.5" />Mark the Builder</button>
       {on ? <div data-markup-dock="open" className="min-w-0 flex-1" style={{ minHeight: 24 }} /> : <span className="text-[11px] text-white/50">Marks on the Builder's own panels, buttons and layout</span>}
@@ -851,7 +868,8 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   const { stage, strip } = useFocusStage(columns.length > 0);
   /* 🧊 ONESANDBOX: the strip is up only while the sandbox's own model is still there (closing it takes it away). */
   const sandboxUp = useSandbox((s) => !!s.view && models.some((m) => m.id === s.view));
-  React.useEffect(() => { stripReserve = sandboxUp ? STRIP_H : 0; return () => { stripReserve = 0; }; }, [sandboxUp]);
+  const markingBuilder = useMarkup((s) => s.on && s.mode === "builder");
+  React.useEffect(() => { stripReserve = sandboxUp && markingBuilder ? STRIP_H : 0; return () => { stripReserve = 0; }; }, [sandboxUp, markingBuilder]);
   /* Each model column's box, where its viewer is moved in. */
   const [hosts, setHosts] = React.useState<Record<string, HTMLDivElement>>({});
   const onHost = React.useCallback((id: string, el: HTMLDivElement | null) => {
@@ -876,7 +894,7 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
       st.rest(false); st.rest(true);
     }), 60);
     /* A take still loading when the ring turned is put to sleep once its view is there. */
-    const late = window.setInterval(() => ids.forEach((id, i) => {
+    const late = viewInterval(() => ids.forEach((id, i) => {
       const st = id ? live.get(id)?.stage : null;
       if (!st || f < 0) return;
       if (i === f) { if (st.resting) st.rest(false); }
@@ -931,7 +949,6 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
     const mid = centreOf(useFloatModels.getState().columns);
     if ((!linked && mid < 0) || ids.length < 2) return;
     const memo = new WeakMap();
-    let raf = 0;
     const step = () => {
       const stages = ids.map((id) => live.get(id)?.stage);
       /* 🎥 TAKEVIEW: wait for every take, so the shared frame is the box round all of them. */
@@ -939,11 +956,10 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
         if (mid >= 0) trioStep(stages as ModelStage[], mid, memo);
         else { shareFrames(stages as ModelStage[]); linkStep(stages as ModelStage[], memo); }
       }
-      raf = requestAnimationFrame(step);
     };
-    raf = requestAnimationFrame(step);
+    const stop = frameLoop(step);
     return () => {
-      cancelAnimationFrame(raf);
+      stop();
       /* 🎥 TAKEVIEW: a take that was showing its climax is J's again once the row changes. */
       for (const id of ids) { const st = live.get(id)?.stage; if (st?.show) { st.setShowcase(null); st.reset(); } }
     };
@@ -972,7 +988,7 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
       {lost ? createPortal(<p data-model-view-lost="" role="status" className="fixed left-1/2 top-16 m-0 -translate-x-1/2 rounded-md px-3 py-1.5 text-[12.5px] text-white" style={{ zIndex: 60, background: "rgba(10,6,20,.92)", border: "1px solid rgba(255,146,56,.6)" }}>{lost} could not come back: its file is gone. Open it again from Files.</p>, document.body) : null}
       {stage ? createPortal(<SplitStage onHost={onHost} />, stage) : null}
       <div ref={anchor} data-float-anchor="" aria-hidden className="pointer-events-none absolute left-0 top-0" style={{ width: 0, height: 0 }} />
-      {strip && sandboxUp ? <BuilderMarkStrip strip={strip} /> : null}
+      {strip && sandboxUp && markingBuilder ? <BuilderMarkStrip strip={strip} /> : null}
       {models.length ? (
         <div data-float-models={models.length} className="pointer-events-none absolute left-0 top-0">
           {models.map((m) => <Slot key={m.id} m={m} zoom={zoom} selected={selected === m.id} focused={standing.has(m.id)} stage={stage ? hosts[m.id] ?? null : null} side={sideIds.has(m.id)} />)}

@@ -68,6 +68,8 @@ const HIDE = () => {
 async function helper(route) {
   const r = route.request(), m = r.method(), cors = { "access-control-allow-origin": new URL(BASE).origin, "access-control-allow-headers": "*", "access-control-allow-methods": "*", "access-control-allow-private-network": "true" };
   if (m === "OPTIONS") return route.fulfill({ status: 204, headers: cors, body: "" });
+  /* The Helper holds this one open until a chat presses something; answered at once, the page asks again thousands of times. */
+  if (m === "GET" && /\/drive\/next/.test(route.request().url())) return;
   if (m !== "GET") return route.fulfill({ status: 200, headers: cors, contentType: "application/json", body: "{}" });
   const u = new URL(r.url()); for (const k of ["t", "at", "now", "_"]) u.searchParams.delete(k);
   const f = CACHE && join(CACHE, createHash("sha1").update(u.href).digest("hex"));

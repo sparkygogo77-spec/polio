@@ -28,7 +28,7 @@
     "herd": 0,
     "lookout": 0,
     "guardYoung": 0.8,
-    "hide": 0,
+    "hide": 0.7,
     "shelter": 0,
     "highGround": 0,
     "drive": 0.8,

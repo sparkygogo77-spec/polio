@@ -12,6 +12,7 @@ import { gaps, modFile, shortName, soundMap, soundsJsonAdds, type MapRow } from 
 import { SoundTrack, useSoundMap } from "./SoundTrack";
 import { download } from "./player";
 import { SoundStudio } from "./SoundStudio";
+import { EveryEar } from "@/features/soundear/EveryEar";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)", RED = "#ff6b7a", TINT = "#9fb6ff";
 const SANS = "Inter, system-ui, sans-serif";
@@ -35,6 +36,7 @@ export function SoundMapPage({ view }: { view: "map" | "track" }) {
       <h1 style={{ margin: 0, font: `700 18px ${SANS}`, color: INK }}>Sound map</h1>
       <span style={{ color: DIM, font: `500 12px ${SANS}` }}>Lanterns: every animation and state, and its sound</span>
       <span style={{ flex: 1 }} />
+      <a href="/sound?view=all" style={{ color: DIM, font: `600 12px ${SANS}` }}>Every sound</a>
       <a href="/sound?view=track" style={{ color: DIM, font: `600 12px ${SANS}` }}>Track</a>
       <a href="/sound?view=map" style={{ color: DIM, font: `600 12px ${SANS}` }}>Map</a>
       <button type="button" data-soundmap-save="" onClick={save} title="Download soundmap.json for the mod (assets/lanternring/soundmap.json)"
@@ -101,5 +103,6 @@ export function SoundMapPage({ view }: { view: "map" | "track" }) {
 /** `/sound`: the studio, or with `?view=map` / `?view=track` the sound map. */
 export function SoundRoute() {
   const view = React.useMemo(() => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("view")), []);
+  if (view === "all") return <EveryEar links={[["/sound", "Studio"], ["/sound?view=map", "Map"]].map(([h, w]) => <a key={h} href={h} style={{ color: DIM, font: `600 12px ${SANS}` }}>{w}</a>)} />;
   return view === "map" || view === "track" ? <SoundMapPage view={view} /> : <SoundStudio />;
 }

@@ -17,7 +17,8 @@ import { HeatSkin, LavaPicture, LONG, Smith, Sparks, makeLavaAnvil } from "../an
 import { blows, forgeAt, forgePlan, groupOf, hammerAt, heatAt, slotOf, startOf, type PartKind, type Values } from "../anvil/forgeRules";
 import { makeAnvil } from "../anvil/pixels";
 import { bumpAnvil } from "../anvil/store";
-import { applyLook, beamFor, lampFor } from "../anvil/partLook";
+import { beamFor, lampFor } from "../anvil/partLook";
+import { wearShape } from "../anvil/shape";
 import { partKey, partOff, partValues, partWords } from "../anvil/tune";
 import type { ModelStage } from "../viewer";
 
@@ -156,6 +157,8 @@ export class Forge {
   /** Makes it all again, from the lava. */
   again() { if (!this.a.now) return; this.finish(false); this.together(); this.make(["whole", ...this.parts.filter((p) => p.on).map((p) => p.group)], true); }
   private make(steps: string[], wide: boolean) {
+    /* 🔊 SOUNDEAR: a round of sounds: his hammer would be heard over what is being judged */
+    if (this.st.rounds?.shown?.item.sound) return;
     this.settle();
     this.making = baseName(this.a.now!.url);
     this.group.visible = this.smith.body.root.visible = true;
@@ -189,6 +192,8 @@ export class Forge {
   get left() { return this.jobs.length; }
 
   /** All of it there at once (Skip, or another model goes on). */
+  /** 🔊 SOUNDEAR: his view of the smith let go where it is (a round of sounds sets its own). */
+  letView() { this.view = null; }
   finish(say = true) {
     for (const j of this.jobs) this.drop(j);
     const had = this.jobs.length > 0;
@@ -345,8 +350,7 @@ export class Forge {
     const now = this.a.now;
     if (!now) return;
     const url = now.url;
-    applyLook(now.root, partValues(url, "gun"), (o) => !slotOf(o.name));
-    for (const p of this.parts) for (const n of p.nodes) applyLook(n.o, partValues(url, p.group));
+    wearShape(now.root, url);
     const light = this.parts.find((p) => p.kind === "Light" && p.on);
     if (light) this.lampOn(light, partValues(url, light.group)); else this.lampOff();
     const laser = this.parts.filter((p) => p.kind === "Laser");

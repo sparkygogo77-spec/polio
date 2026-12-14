@@ -37,7 +37,22 @@ export const hoverCard = (card: string, url: string) => { const s = useCardPlay.
 export const leaveCard = (card: string) => { const s = useCardPlay.getState(); if (s.card === card && s.by === "hover") useCardPlay.setState({ card: null, url: null, clip: null, clips: [], by: "press", drawn: null, frozen: kept(card) }); };
 
 const files = new Map<string, Promise<GLTF>>();
-const load = (url: string) => { let p = files.get(url); if (!p) { p = new GLTFLoader().loadAsync(url); p.catch(() => files.delete(url)); files.set(url, p); } return p; };
+/** 🏠 HOMEFLOAT (NEONHOME): the last few files only; an older one is let go, its pictures and shapes with it. */
+const KEEP = 4;
+function drop(g: GLTF) {
+  g.scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    m.geometry?.dispose();
+    for (const x of m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : []) { for (const v of Object.values(x)) if (v instanceof THREE.Texture) v.dispose(); x.dispose(); }
+  });
+}
+const load = (url: string) => {
+  const p = files.get(url) ?? new GLTFLoader().loadAsync(url);
+  if (!files.has(url)) p.catch(() => files.delete(url));
+  files.delete(url); files.set(url, p);
+  for (const [old, f] of files) { if (files.size <= KEEP) break; files.delete(old); void f.then(drop, () => {}); }
+  return p;
+};
 
 export function CardPlayer({ url, clip }: { url: string; clip: string | null }) {
   const host = React.useRef<HTMLSpanElement>(null);

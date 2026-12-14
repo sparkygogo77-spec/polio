@@ -1,10 +1,19 @@
 /** 🧩 STAGESPLIT: window.__floatModels hooks for the place and the engine: loaded places, world size, shaders, floor, background, sun, pixels, GPU memory, warm-up, stills. Moved out of FloatModels.tsx unchanged. */
 import { type StageBg, setStageBg, useFloatModels } from "../store";
 import type { HookCtx } from "../FloatModels";
+import { labOf } from "../../light/lab";
+import { setDay } from "../../engine/day";
+import { setLab } from "../../light/store";
+import { galleryOf, setShow, useShow } from "../../light/gallery";
 
 export function placesHooks(c: HookCtx) {
   const { live } = c;
   return {
+    /* 💎 LIGHTLAB (tests/lightlab.mjs) */
+    light: (id: string) => { const st = live.get(id)?.stage; return st ? labOf(st)?.state() ?? null : null; },
+    lightSpots: (id: string) => { const st = live.get(id)?.stage; return st ? galleryOf(st)?.spots() ?? [] : []; },
+    lightHour: (hour: number) => setDay({ hour }),
+    lightSet: (p: { lab?: Parameters<typeof setLab>[0]; show?: Parameters<typeof setShow>[0]; look?: string; take?: number }) => { if (p.lab) setLab(p.lab); if (p.show) setShow(p.show); const st = p.look ? live.get(p.look)?.stage : null; if (st) galleryOf(st)?.look(p.take); return useShow.getState(); },
     shaders: (id: string) => live.get(id)?.stage.shadersNow() ?? null,
     gen: (id: string) => live.get(id)?.stage.genState() ?? null,
     /** The canvas's alpha at a fraction of its box (0 = clear). */
@@ -20,6 +29,8 @@ export function placesHooks(c: HookCtx) {
     },
     /* ⚙ ENGINE (tests/engine.mjs): what a view did (frames, shadow maps, in frame), the sun, and a pixel of the model. */
     engine: (id: string) => live.get(id)?.stage.engineStats() ?? null,
+    /* ⚡ GROUNDWORK: a view moving on purpose does not hold still while nobody is there */
+    moveOnPurpose: (id: string, on: boolean) => live.get(id)?.stage.moveOnPurpose(on),
     lookAtSun: (id: string) => live.get(id)?.stage.lookAtSun(),
     pixelAt: (id: string, p: [number, number, number]) => live.get(id)?.stage.pixelAt(p) ?? null,
     /** 🐢 STUTTER: what the model's renderer holds on the GPU now (tests/stutter.mjs). */

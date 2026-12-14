@@ -99,7 +99,8 @@ try {
     await shot(id === "a" ? "site" : "screens");
   }
   /* Emptied by hand, the board he is working on stays. */
-  await page.evaluate(() => window.__studioLoadDoc({ ...JSON.parse(localStorage.getItem("builder.doc:e")).state }));
+  /* The kept copy in localStorage is a stub without its parts (the whole board is in the browser's database), so the empty lists are said. */
+  await page.evaluate(() => window.__studioLoadDoc({ ...JSON.parse(localStorage.getItem("builder.doc:e")).state, nodes: [], shapes: [], spaces: [], groups: [] }));
   await page.waitForTimeout(1500);
   s = await see();
   check("emptied while he is on it, the board stays", s.cycle && s.screens, JSON.stringify(s));

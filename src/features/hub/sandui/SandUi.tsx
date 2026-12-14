@@ -343,6 +343,7 @@ const stepBtn: React.CSSProperties = { width: 24, height: 24, color: INK, backgr
 
 /** Open an interface over the sandbox (a big tool opens in its place on the left side). */
 export function openIface(f: Iface, box: { w: number; h: number }, owner: "builder" | "sandbox" | null = null) {
+  if (f.run) { const pn = usePanels.getState(); pn.load(); pn.setWide(null); f.run(); return; }
   if (f.wide) { const pn = usePanels.getState(); pn.load(); pn.setWide(f.wide); return; }
   const ui = useSandUi.getState();
   ui.load();
@@ -474,7 +475,7 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
             <button key={f.id} type="button" data-sandui-open={f.id} onClick={() => { openIface(f, box); ui().setLauncher(false); }} title={`In the Builder: ${f.builder}`}
               className="tactile flex w-full items-start gap-2 rounded-md px-2 py-1 text-left" style={{ color: INK, background: "transparent", border: 0, font: FONT, cursor: "pointer" }}>
               <span aria-hidden style={{ fontSize: 16 }}>{f.emoji}</span>
-              <span className="min-w-0 flex-1"><b>{f.name}</b>{own.includes(f.id) ? <span style={{ color: "#7fe8ff" }}> · the sandbox's own</span> : null}<span className="block truncate" style={{ color: DIM, fontSize: 11 }}>{f.wide ? f.sandbox : `Builder: ${f.builder}`}</span></span>
+              <span className="min-w-0 flex-1"><b>{f.name}</b>{own.includes(f.id) ? <span style={{ color: "#7fe8ff" }}> · the sandbox's own</span> : null}<span className="block truncate" style={{ color: DIM, fontSize: 11 }}>{f.wide || f.run ? f.sandbox : `Builder: ${f.builder}`}</span></span>
             </button>
           ))}
           <div style={{ height: 1, margin: "6px 0", background: EDGE }} />

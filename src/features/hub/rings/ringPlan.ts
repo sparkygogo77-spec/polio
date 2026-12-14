@@ -96,7 +96,8 @@ export function ringModels(
   };
   const present = PRESENTATION[projectId];
   if (present && take(present.name, present.url)) out.push({ key: `present:${projectId}`, name: present.name, url: present.url, at: Number.MAX_SAFE_INTEGER, from: "present" });
-  for (const f of floats) {
+  /* 🏠 HOMEFLOAT (J, 13 Dec: "so the options arent mixed around all the time"): by name, never by what was opened last. */
+  for (const f of [...floats].sort((a, b) => a.name.localeCompare(b.name))) {
     if (out.length >= PER_RING) break;
     const mine = f.project ? tags.has(f.project.id) : untagged;
     if (!mine || !f.url || f.ext === "blend" || /^blob:/.test(f.url) || unfinished(f.name)) continue;

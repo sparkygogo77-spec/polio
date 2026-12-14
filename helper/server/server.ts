@@ -111,6 +111,7 @@ import { limitsFileFor, readLimits, setLimit } from "./limits.ts";
 import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, freshen, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
 import type { Pairing } from "./pairing.ts";
 import type { LookRead } from "./looks.ts";
+import type { PeekNo, PeekRead, PeekWords } from "./peek.ts";
 import { watchDirsFor } from "./watch.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
@@ -337,7 +338,7 @@ export async function startHelperServer(opts: {
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/doc" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/peek" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/doc" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
@@ -353,7 +354,7 @@ export async function startHelperServer(opts: {
       /* 🧰 HELPERHOME: is the live site behind what is merged, since when, and what Vercel says (liveLag.ts). */
       if (path === "/live/lag" && method === "GET") return send(res, 200, opts.liveLag ? { ok: true, ...opts.liveLag() } : { ok: false, error: "this Helper does not watch the live site" }, cors);
       /* 📱 PHONE 2: the phone link's state, J's switch and a new pairing code (phone.ts), the Builder only. */
-      if (opts.phone && path.startsWith("/phone/")) { if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); } const r = await opts.phone.builderRoute(path, method, () => body(req)); if (r) return send(res, r.status, r.body, cors); }
+      if (opts.phone && path.startsWith("/phone/")) { if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); } if (path.startsWith("/phone/pad/")) { if (!opts.phone.draw) return send(res, 403, { ok: false, error: "drawing from the phone is off" }, cors); if (await opts.phone.pad.builderRoute(path, method, req, res, cors)) return; } const r = await opts.phone.builderRoute(path, method, () => body(req)); if (r) return send(res, r.status, r.body, cors); }
       /* 📊 BENCH: what is using the PC, names and sums only, reading only (helper/server/bench.ts). */
       if (path === "/bench") return void benchRoute(method, opts.lanes ? chatsNowFileFor(opts.lanes.file) : null).then((r) => send(res, r.status, r.body, cors));
       /* 🎚️ CHATS: the chat limit (chatSlots in agents/limits.json), read and set by the Builder's slider. */
@@ -485,6 +486,13 @@ export async function startHelperServer(opts: {
         if (path === "/lanes/looks") return sendRead(res, "looks", opts.lanes.file, cors);
         const q = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams;
         const r = await reads.value<LookRead>("look", { file: opts.lanes.file, chat: q.get("chat") ?? "", id: q.get("id") ?? "" });
+        return send(res, r.ok ? 200 : 404, r, cors);
+      }
+      /* 🛰 WORKPEEK: one chat's workflows, helpers and background commands, or one agent's last words; read only when its box is open (peek.ts). */
+      if (path === "/lanes/peek" && method === "GET") {
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+        const q = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams;
+        const r = await reads.value<PeekRead | PeekWords | PeekNo>("peek", { file: opts.lanes.file, chat: q.get("chat") ?? "", agent: q.get("agent") ?? "" });
         return send(res, r.ok ? 200 : 404, r, cors);
       }
       if (path === "/lanes/watch" && method === "GET") return opts.lanes ? sendRead(res, "watch", opts.lanes.file, cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);

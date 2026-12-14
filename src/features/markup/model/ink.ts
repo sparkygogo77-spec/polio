@@ -47,6 +47,9 @@ export function inkObject(points: THREE.Vector3[], o: { color: string; arrow: bo
 
 /** Dims (or brings back) a stroke's objects, for a correction's own picture. */
 export function setInkOpacity(g: THREE.Object3D, k: number) {
+  /* 🖍 MARKNOTES: a picked thing's skin dims by its own strength. */
+  const skin = g.userData.skin as THREE.ShaderMaterial | undefined;
+  if (skin) { skin.uniforms.k!.value = k; return; }
   g.traverse((o) => {
     const m = (o as THREE.Mesh).material as (THREE.Material & { userData: { base?: number } }) | undefined;
     if (!m || Array.isArray(m)) return;
@@ -56,6 +59,7 @@ export function setInkOpacity(g: THREE.Object3D, k: number) {
 }
 
 export function disposeInk(g: THREE.Object3D) {
+  (g.userData.off as (() => void) | undefined)?.();
   g.traverse((o) => {
     const m = o as THREE.Mesh;
     m.geometry?.dispose?.();

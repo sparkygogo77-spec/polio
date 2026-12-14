@@ -56,6 +56,7 @@ import * as anvil from "./stage/anvil";
 import * as smart from "./stage/smart";
 import * as turn from "./stage/turn";
 import { RoundStand } from "@/features/sandrounds/stand";
+import { TreeStand } from "@/features/animmap/tree/TreeStand";
 import { Companion } from "@/features/creatures/companion/companion";
 import type { HeldItem } from "@/features/play/hotbar";
 export { type ViewName, type Look, type CameraInfo, type FollowCode, FOLLOWS, type TakeTime, takeTimeOf, EYE, type CarriedView, FIRST_FOV, THIRD, followOfName, fpsOfTimes, partName, fitBox } from "./stage/common";
@@ -712,10 +713,14 @@ export class ModelStage {
   /** 🧱 SANDROUNDS: the round out in the sandbox (its grid and the one on the anvil), and the person who lives here. */
   rounds: RoundStand | null = null;
   person: Companion | null = null;
+  /** 🌳 ANIMTREE: the animation map standing in this world. */
+  tree: TreeStand | null = null;
+  treeStand() { return (this.tree ??= new TreeStand(this)); }
   roundStand() { return (this.rounds ??= new RoundStand(this)); }
   stepAnvil(dt: number) {
     anvil.stepAnvil.call(this, dt);
     this.rounds?.step(Math.min(dt, 0.1));
+    this.tree?.step(Math.min(dt, 0.1));
     const p = this.world?.person;
     if (p && p.userData.body && this.person?.person !== p) { this.person?.dispose(); this.person = new Companion(this, p as THREE.Group); }
     if (!this.paused) this.person?.step(dt);
@@ -827,7 +832,7 @@ export class ModelStage {
   recolour(...a: Parameters<typeof look.recolour>) { return look.recolour.call(this, ...a); }
 
   /** 🚀 RENDERFIX: each painted part's colours (its vertex paint as first loaded, in sRGB) and which vertex is which. */
-  paints = new WeakMap<object, { attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute; srgb: Float32Array; pal: PartPalette; idx: Uint32Array[] }>();
+  paints = new WeakMap<object, { attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | import("@/features/creatures/light").SheetPaint; srgb: Float32Array; pal: PartPalette; idx: Uint32Array[] }>();
   meshNamed(...a: Parameters<typeof look.meshNamed>) { return look.meshNamed.call(this, ...a); }
   paintOf(...a: Parameters<typeof look.paintOf>) { return look.paintOf.call(this, ...a); }
   partColours(...a: Parameters<typeof look.partColours>) { return look.partColours.call(this, ...a); }

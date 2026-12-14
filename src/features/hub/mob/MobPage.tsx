@@ -10,6 +10,7 @@
 import * as React from "react";
 import type { ModelStage } from "@/features/models/viewer";
 import { MOODS } from "@/features/creatures/status";
+import { itemKind } from "@/features/models/anvil/items";
 import { useMobCtx } from "./mobCtx";
 import { AnimRing } from "./AnimRing";
 import { clipLabel } from "./ringRules";
@@ -33,6 +34,8 @@ const GROUPS: { id: Group; emoji: string; label: string; holds: string }[] = [
   { id: "sizebox", emoji: "📦", label: "Size box", holds: "a hollow box to size new models" },
 ];
 
+const LIVING = new Set<Group>(["fight", "senses", "behave", "relations"]);
+
 export function MobPage() {
   const c = useMobCtx((s) => s.c);
   const st = c?.stage() ?? null;
@@ -49,6 +52,7 @@ export function MobPage() {
   const found = id ? mobOf(st, id) : null;
   const mob = found ? { ...found, name: ids.find((m) => m.id === found.id)?.name ?? found.name } : null;
   if (!mob) return <span data-mob-page="" style={{ color: DIM }}>No creature stands in this sandbox yet: add a model (Models here).</span>;
+  const item = itemKind(mob.name, c.sandbox?.members.find((m) => m.id === mob.id)?.url ?? "") !== null;
   const tint = tintOf(mob.root);
   const ss = st.senseState(mob.id);
   const value: Record<Group, string> = {
@@ -71,7 +75,8 @@ export function MobPage() {
         ))}
       </div>
       <div data-mob-groups="" className="grid gap-1" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(132px, 1fr))" }}>
-        {GROUPS.map((g) => (
+        {/* 🪟 SANDFACE (J, 13 Dec 22:24, 22:39): a gun is an item: no health, senses, moods or sides */}
+        {GROUPS.filter((g) => !item || !LIVING.has(g.id)).map((g) => (
           <button key={g.id} type="button" data-mob-group={g.id} aria-expanded={open === g.id} title={`${g.label}: ${g.holds}`} onClick={() => setOpen(open === g.id ? null : g.id)}
             className="tactile flex min-w-0 flex-col items-start rounded-md text-left" style={{ padding: "3px 6px", color: INK, background: open === g.id ? "rgba(255,138,61,.18)" : "rgba(255,255,255,.04)", border: `1px solid ${open === g.id ? TINT : EDGE}`, font: "inherit" }}>
             <span className="w-full truncate"><span aria-hidden>{g.emoji}</span> <b>{g.label}</b></span>

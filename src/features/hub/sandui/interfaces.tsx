@@ -14,7 +14,10 @@ const MobConsole = React.lazy(() => import("@/features/mobmaker/MobConsole").the
 const SizeChart = React.lazy(() => import("@/features/sizechart/SizeChart").then((m) => ({ default: m.SizeChart })));
 const BuilderQuestions = React.lazy(() => import("./Questions").then((m) => ({ default: m.BuilderQuestions })));
 const DayPanel = React.lazy(() => import("./DayPanel").then((m) => ({ default: m.DayPanel })));
+const LightPanel = React.lazy(() => import("@/features/models/light/LightPanel").then((m) => ({ default: m.LightPanel })));
 const SandQuestions = React.lazy(() => import("./SandQuestions").then((m) => ({ default: m.SandQuestions })));
+
+import { openTree } from "@/features/animmap/tree/store";
 
 export type Iface = {
   id: string;
@@ -27,6 +30,8 @@ export type Iface = {
   sandbox: string;
   /** one of the big tools that already pull over the sandbox's left side (they open there, not as a pop-up) */
   wide?: Wide;
+  /** 🌳 ANIMTREE: it stands in the world itself, no window */
+  run?: () => void;
   /** whether it has a sandbox version of its own once dropped in (else the same page shows in both) */
   ownVersion?: boolean;
   size?: { w: number; h: number };
@@ -65,6 +70,15 @@ export const IFACES: Iface[] = [
     size: { w: 400, h: 190 },
     render: () => <DayPanel />,
   },
+  {
+    /* 💎 LIGHTLAB: traced light, the split view, lamps and lava to move, the new blocks */
+    id: "light", name: "Light", emoji: "💎", colour: "#7fe8ff",
+    builder: "Builder › Home › any model › Sandbox",
+    sandbox: "Sandbox › Light (its key in the bar), or Interfaces › Light",
+    size: { w: 430, h: 640 },
+    render: () => <LightPanel />,
+  },
+  { id: "animtree", name: "Animation map in the world", emoji: "🌳", colour: "#46e6ff", builder: "Builder › Home › any model › Sandbox", sandbox: "Walk along the Godzilla and T-rex fight, in this world", run: () => openTree() },
   { id: "bull", name: "Rage Bull lab", emoji: "🐂", colour: "#ff3b3b", builder: "Builder › Home › Rage Bull", sandbox: "Sandbox › tools (left side)", wide: "bull" },
   { id: "animmap", name: "Animation map", emoji: "🕸️", colour: "#9fa8ff", builder: "Builder › Home › Animation map", sandbox: "Sandbox › tools (left side)", wide: "animmap" },
 ];

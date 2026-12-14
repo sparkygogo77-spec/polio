@@ -6,6 +6,8 @@
  * own live viewer (moved in whole, `FloatModels.tsx` Slot), an Interface's piece as a still of it (`PieceStill`).
  * Each column has its name and its own ×; the bar between two columns drags to size them.
  */
+import { itemKind } from "../anvil/items";
+import { plainName } from "../modelGrid";
 import * as React from "react";
 import { Box, Link2, Unlink2, X } from "lucide-react";
 import { setLinked, useCompare } from "./compare";
@@ -94,7 +96,8 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
       /* Its own space: a press here never reaches the board's listeners under it (which would take the pointer). */
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
       {columns.map((c, i) => {
-        const name = c.kind === "model" ? models.find((m) => m.id === c.id)?.name ?? "Model" : c.name;
+        const of = c.kind === "model" ? models.find((m) => m.id === c.id) : null;
+        const name = c.kind === "model" ? (of ? (itemKind(of.name, of.url ?? "") ? plainName(of.name) : of.name) : "Model") : c.name;
         const tint = c.kind === "model" ? MODEL : PIECE;
         const key = c.kind === "model" ? `m:${c.id}` : `p:${c.build}:${c.piece}`;
         const spot = ring ? ringSpot(i, focus, columns.length) : 0;

@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildOf, legScale, type Creature } from "./brain";
 import { LegReach, pairLegs } from "./legReach";
+import { loadBody } from "./light";
 import { modelUrl } from "@/features/agents/coordpanel/files/data";
 
 export const CLIPS_URL = modelUrl("lanterns", "creatures/spider/orb/spider_orb.glb");
@@ -33,7 +34,7 @@ export function clipFor(c: Creature): { name: string; once?: boolean } {
 export type Library = { scene: THREE.Object3D; clips: Map<string, THREE.AnimationClip>; scale: number };
 let shared: Promise<Library> | null = null;
 export function loadLibrary(url = CLIPS_URL): Promise<Library> {
-  return (shared ??= new GLTFLoader().loadAsync(url).then((g) => {
+  return (shared ??= loadBody(new GLTFLoader(), url).then((g) => {
     const clips = new Map<string, THREE.AnimationClip>();
     for (const a of g.animations) {
       /* In place: the root's own travel is the brain's job. */

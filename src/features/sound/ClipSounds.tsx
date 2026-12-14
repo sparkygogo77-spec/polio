@@ -12,8 +12,10 @@ import { Volume2, VolumeX } from "lucide-react";
 import { cueClip, cueCrossed } from "./synth";
 import { playSound } from "./player";
 import { useSounds } from "./store";
+import { thingOf } from "@/features/soundear/earRules";
 
 type Stage = {
+  world?: unknown;
   paused: boolean;
   playing(): { clips: { name: string; duration: number; time: number }[] };
   timeline(): { time: number; duration: number; paused: boolean } | null;
@@ -53,8 +55,9 @@ export function ClipSounds({ stage, model, className, style }: { stage: () => St
     };
     return frameLoop(tick);
   }, [stage]);
-  if (!tied.length) return null;
-  const names = sounds.filter((s) => tied.includes(s.id)).map((s) => s.name.toLowerCase()).join(", ");
+  /* 🔊 SOUNDEAR: the one speaker for all of it: his own studio sounds, and what the sandbox and its creatures play by themselves */
+  if (!tied.length && !thingOf(model) && !stage()?.world) return null;
+  const names = sounds.filter((s) => tied.includes(s.id)).map((s) => s.name.toLowerCase()).join(", ") || "everyone here";
   return (
     <button type="button" data-clip-sounds={on ? "on" : "off"} data-clip-sounds-tied={tied.join(",")} aria-pressed={on} aria-label={on ? "Sounds on" : "Sounds off"}
       title={on ? `Sounds on: ${names} play in step with the animation. Press to turn them off.` : `Sounds off. Press to hear ${names} in step with the animation.`}

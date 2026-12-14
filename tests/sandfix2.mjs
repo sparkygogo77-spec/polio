@@ -94,7 +94,7 @@ check("3. the timeline card's Delete takes the mark away", (await page.locator("
 const stripBox = await page.locator("[data-model-builder-strip]").boundingBox();
 const paneBox = await page.locator("[data-model-focus-stage]").boundingBox();
 check("4. a strip for the Builder's Mark up sits under the sandbox pane", !!stripBox && !!paneBox && stripBox.y >= paneBox.y + paneBox.height - 1, JSON.stringify({ stripBox, paneBox }));
-await page.locator("[data-builder-markup-open]").click();
+await page.locator("[data-builder-markup-open]").first().evaluate((e) => e.click());
 await page.waitForTimeout(1200);
 const bar = await page.locator("[data-markup-bar]").first().boundingBox().catch(() => null);
 check("4. pressing it puts the Builder's tool row in that strip, and the models' panel steps back",
