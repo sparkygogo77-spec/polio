@@ -195,7 +195,7 @@ export interface RoundSet { key: string; label: string; options: string[]; pick:
  * line about his choice (`note`). Written back as `chosen: "19, 49"`, `chosen: ["19", "49"]` or `{ set: ["a", "b"] }`,
  * with `note` on the round (or inside a `chosen` object).
  */
-export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; sets: RoundSet[]; note?: string; crop?: Crop; drawing?: string; /** 🧩 SETPICK 4 item 8: the Builder part its options are live copies of (`registerLivePart`). */ live?: { part: string }; /** 🎞️ STRIP: when it was put up, as the feed wrote it (newest first in the strip). */ at?: string }
+export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; sets: RoundSet[]; note?: string; /** 🎚 RATESEND: why a coordinator closed it, in plain words. */ closedWhy?: string; crop?: Crop; drawing?: string; /** 🧩 SETPICK 4 item 8: the Builder part its options are live copies of (`registerLivePart`). */ live?: { part: string }; /** 🎞️ STRIP: when it was put up, as the feed wrote it (newest first in the strip). */ at?: string }
 /** `decisions` is how many questions wait on J; `questions` are those questions, answered ones included. */
 /** BAM mark 40: one line of the merges list (`merges[]` in lanes.json): its number, title and state ("ready", "sent", "live", …). */
 export interface MergeLine { n: number; title: string; state: string; at: string; note: string; lane?: string }
@@ -394,7 +394,7 @@ export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
     const sets = readSets(r, options, decisions);
     const chosen = sets.length > 1 ? (sets.every((x) => x.chosen) ? sets.map((x) => x.chosen).join(", ") : "") : plainChosen(r.chosen);
     const note = words(r.note).trim() || (r.chosen && typeof r.chosen === "object" && !Array.isArray(r.chosen) ? words((r.chosen as { note?: unknown }).note).trim() : "");
-    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen, sets, ...(note ? { note } : {}), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}), ...(livePart ? { live: { part: livePart } } : {}) }] : [];
+    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen, sets, ...(chosen && words(r.closedWhy).trim() ? { closedWhy: words(r.closedWhy).trim() } : {}), ...(note ? { note } : {}), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}), ...(livePart ? { live: { part: livePart } } : {}) }] : [];
   });
 }
 

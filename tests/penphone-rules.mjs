@@ -13,7 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Gestures, wheelAt } from "../src/features/phone/pen/gestures.ts";
 import { squareOf } from "../src/features/phone/pen/square.ts";
-import { pcFrom } from "../src/features/phone/pen/waiting.ts";
+import { pcFrom, pcHere } from "../src/features/phone/pen/waiting.ts";
+import { penPhone } from "../src/features/phone/pen/read.ts";
 import { fromPhone, noteFrom } from "../helper/server/phonePad.ts";
 import { PhoneLink } from "../helper/server/phone.ts";
 
@@ -38,6 +39,10 @@ check("a wide touch is a palm", run([S("d", 1, .5, .5, 0, { w: .3 }), S("m", 1, 
 check("side button held still opens the wheel; moved, then lifted, it picks", kinds(run([P("d", .5, .5, 0, { b: 2 }), P("m", .5, .5, 450, { b: 2 }), P("m", .5, .3, 500, { b: 2 }), P("u", .5, .3, 520)])) === "wheel:open wheel:move wheel:pick");
 check("side button moved at once rubs out", kinds(run([P("d", .5, .5, 0, { b: 2 }), P("m", .6, .5, 60, { b: 2 }), P("u", .7, .5, 100)])) === "rub");
 { const g = new Gestures(); g.fingerPen = true; check("no pen: a finger draws, and two fingers still move the view", kinds(run([S("d", 1, .2, .2, 0), S("m", 1, .3, .3, 20), S("u", 1, .4, .4, 40)], g)) === "pen:start pen:move pen:end" && kinds(run([S("d", 1, .4, .5, 900), S("d", 2, .6, .5, 920), S("m", 2, .7, .5, 950), S("m", 1, .2, .5, 960), S("u", 1, .2, .5, 990), S("u", 2, .7, .5, 999)], g)) === "pen:start pen:drop pan zoom"); }
+{ const g = new Gestures(); g.fingerPen = true; check("no pen: a finger held still opens the wheel, and draws nothing", kinds([...g.feed(S("d", 1, .5, .5, 0)), ...g.tick(600), ...run([S("m", 1, .5, .3, 700), S("u", 1, .5, .3, 720)], g)]) === "pen:start pen:drop wheel:open wheel:move wheel:pick"); }
+{ const g = new Gestures(); g.fingerPen = true; g.turning = true; check("the Turn key: one finger turns instead", kinds(run([S("d", 1, .2, .2, 0), S("m", 1, .3, .2, 20), S("m", 1, .4, .2, 40), S("u", 1, .4, .2, 60)], g)) === "turn"); }
+check("J's S24+ is known to have no pen layer; the S24 Ultra has", penPhone("SM-S926B")?.pen === "none" && penPhone("SM-S928B")?.pen === "in");
+check("through the PC's own Builder door, the pad is on the same address", pcHere({ protocol: "http:", hostname: "100.101.102.103", port: "47823" }) === "100.101.102.103:47822" && pcHere({ protocol: "http:", hostname: "evil.test", port: "47823" }) === null && pcHere({ protocol: "https:", hostname: "polio-two.vercel.app", port: "" }) === null);
 { const g = new Gestures(); g.feed(P("d", .2, .2, 0)); check("a dropped link lets go of what was half done", kinds(g.letGo()) === "pen:drop" && g.letGo().length === 0); }
 check("the wheel: up is Draw, the middle is nothing", wheelAt(.5, .5, .5, .3, 1) === "draw" && wheelAt(.5, .5, .51, .5, 1) === null && wheelAt(.5, .5, .5, .8, 1) === "next");
 

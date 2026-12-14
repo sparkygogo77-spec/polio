@@ -15,6 +15,7 @@ import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { hasRates, type Kind } from "./rateRules";
 import { ratesOf, useRates, type RoundAbout } from "./rates";
 import { RateScales } from "./RateScales";
+import { KEYS_HINT } from "./rateKeys";
 import { KindChip } from "./KindChip";
 
 export const RAIL_W = 40, SHEET_W = 262;
@@ -61,6 +62,7 @@ export function RateRail({ question, option, label, desc, fresh, meshes, kind, a
             <div className="flex items-center" style={{ gap: 6 }}>
               <b style={{ fontSize: 14 }}>{option.toUpperCase()}</b><b className="min-w-0 flex-1 truncate" data-rate-rail-word="" style={{ fontSize: 12.5, color: at ? scoreColour(at) : "#a9b6c8" }}>{at ? `${at}/10 ${face!.word}` : "Rate it"}</b><KindChip kind={kind} small />
             </div>
+            <span data-rate-keys-hint="" style={{ marginTop: -5, fontSize: 10.5, color: "#a9b6c8" }}>{KEYS_HINT}</span>
             {see}
             <RateScales question={question} option={option} label={label} desc={desc} fresh={fresh} meshes={meshes} kind={kind} about={about} />
             <VerdictButtons key={`${question}:${option}`} bare question={question} option={option} disabled={disabled} size="tiny" subject={`${label} ${desc ?? ""}`} />
