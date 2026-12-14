@@ -39,28 +39,18 @@ const CSS = `
 
 const nameOf = (nodes: readonly StudioNode[], id: string | undefined) => (id ? nodes.find((n) => n.id === id)?.label ?? "" : "");
 
-/** Where the board's pane is on screen, so the bar sits over its top middle. */
-function usePaneBox(on: boolean): { left: number; top: number; width: number } | null {
-  const [box, setBox] = React.useState<{ left: number; top: number; width: number } | null>(null);
+/** 🪟 SANDFACE (J, 13 Dec 23:28: an arrow from the pill up into the top bar, after "What to change"): the top bar's centre. */
+function useTopCentre(on: boolean): HTMLElement | null {
+  const [el, setEl] = React.useState<HTMLElement | null>(null);
   React.useEffect(() => {
-    if (!on) { setBox(null); return; }
-    let ro: ResizeObserver | null = null;
-    let seen: Element | null = null;
-    const read = () => {
-      const pane = document.querySelector("[data-studio-pane]");
-      if (pane !== seen) { ro?.disconnect(); seen = pane; if (pane) { ro = new ResizeObserver(read); ro.observe(pane); } }
-      if (!pane) { setBox(null); return; }
-      const r = pane.getBoundingClientRect();
-      setBox((b) => (b && b.left === r.left && b.top === r.top && b.width === r.width ? b : { left: r.left, top: r.top, width: r.width }));
-    };
+    if (!on) { setEl(null); return; }
+    const read = () => setEl(document.querySelector<HTMLElement>("[data-topbar-centre]"));
     read();
-    const t = window.setInterval(read, 600);
-    window.addEventListener("resize", read);
-    return () => { ro?.disconnect(); window.clearInterval(t); window.removeEventListener("resize", read); };
+    const t = window.setInterval(read, 1000);
+    return () => window.clearInterval(t);
   }, [on]);
-  return box;
+  return el;
 }
-
 export function FocusBar() {
   const iface = useInterfaceOpen();
   const activeId = useBuilds((s) => s.activeId);
@@ -108,7 +98,7 @@ export function FocusBar() {
   /* 🏠 HOMEHUB5 (J, 10 Dec: "overlapping here"): Home covers the board, so the board's bar waits until Home is put away. */
   const home = useHome((s) => s.open);
   const show = iface && design && !home && (focused || !!picked || live.length > 0);
-  const box = usePaneBox(show);
+  const top = useTopCentre(show);
   if (!iface) return null;
   const current = ring[at];
   const currentNode = nodes.find((n) => n.id === current);
@@ -125,10 +115,9 @@ export function FocusBar() {
   return (
     <>
       <style data-focus-css="">{CSS}</style>
-      {show && box ? createPortal(
+      {show && top ? createPortal(
         <div data-focus-bar="" data-on={focused ? "1" : "0"} role="toolbar" aria-label="Focus"
-          className="fixed z-[60] flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/10 bg-[#120d1f]/95 px-1.5 py-1 text-[12px] text-white shadow-2xl backdrop-blur"
-          style={{ left: box.left + box.width / 2, top: box.top + 12 }}>
+          className="ml-1 inline-flex shrink-0 items-center gap-1 text-[12px] text-white">
           {focused ? (
             <>
               <span className="flex items-center gap-1 pl-1.5 text-[10px] font-semibold uppercase tracking-wide text-white/55"><FocusIcon className="size-3" />Focus</span>
@@ -165,7 +154,7 @@ export function FocusBar() {
             </>
           )}
         </div>,
-        document.body,
+        top,
       ) : null}
     </>
   );

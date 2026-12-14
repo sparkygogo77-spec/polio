@@ -15,8 +15,8 @@
  * the size is kept the moment the hand lets go, no Confirm.
  */
 import * as React from "react";
-import { Copy, Plus, Settings2, X } from "lucide-react";
-import { missingModels, memberGlyph, clampBox, readBox, saveBox, type BoxSize, type GridCreature } from "@/features/models/modelGrid";
+import { Copy, Settings2, X } from "lucide-react";
+import { SORT_KEY, missingModels, moveKind, plainName, readSorting, sorted, type Kind, type Sorting, memberGlyph, clampBox, readBox, saveBox, type BoxSize, type GridCreature } from "@/features/models/modelGrid";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
 
@@ -37,6 +37,11 @@ type Props<C extends GridCreature & { choices: { path: string; name: string }[] 
   onClone: (m: Member) => void;
   onAdd: (c: C, take: C["choices"][number]) => void;
   onTakes: (c: C) => void;
+  /** 🪟 SANDFACE: the game's own lanterns and guns, beside the files (they were only in the anvil's list). */
+  extra?: { id: string; name: string; url: string }[];
+  kindOf: (x: { name: string; path: string }) => Kind;
+  onExtra?: (x: { id: string; name: string; url: string }) => void;
+  urlThumb?: (url: string, size: number) => React.ReactNode;
 };
 
 const icon = (on = false): React.CSSProperties => ({ display: "inline-grid", placeItems: "center", width: 22, height: 22, padding: 0, borderRadius: 7, color: on ? INK : DIM, background: on ? "rgba(127,212,255,.22)" : "rgba(255,255,255,.06)", border: 0, cursor: "pointer" });
@@ -50,27 +55,7 @@ const label: React.CSSProperties = { width: "100%", overflow: "hidden", textOver
 export function ModelGrid<C extends GridCreature & { choices: { path: string; name: string }[] }>(p: Props<C>) {
   const paths = p.members.map((m) => p.pathOf(m.url));
   const missing = p.adding ? missingModels(p.all, paths) : [];
-  if (p.adding) return (
-    <div data-model-grid="add" data-grid-count={missing.length} className="grid gap-x-2 gap-y-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))", paddingTop: 4 }}>
-      {missing.map((c) => {
-        const take = c.choices[0];
-        if (!take) return null;
-        return (
-          <div key={c.id} data-grid-missing={c.id} className="flex min-w-0 flex-col items-center gap-1">
-            <button type="button" data-grid-add={c.id} title={`Put ${c.name} in the sandbox (its newest take)`} onClick={() => p.onAdd(c, take)} className="tactile" style={tile}>
-              <span style={glow(false)}>{p.pathThumb(take.path, 64)}</span>
-              <span style={label}>{c.name}</span>
-            </button>
-            <span className="flex items-center gap-1">
-              <button type="button" data-grid-add-icon={c.id} aria-label={`Add ${c.name}`} title={`Add ${c.name}`} onClick={() => p.onAdd(c, take)} className="tactile" style={icon()}><Plus className="size-3.5" /></button>
-              <button type="button" data-grid-takes={c.id} aria-label={`${c.name}: pick a take`} title={`${c.name}: pick which take, type and colour to add`} onClick={() => p.onTakes(c)} className="tactile" style={icon()}><Settings2 className="size-3.5" /></button>
-            </span>
-          </div>
-        );
-      })}
-      {!missing.length ? <span data-grid-none="" style={{ color: DIM, gridColumn: "1 / -1" }}>Every model is in the sandbox already: clone one with its ⧉.</span> : null}
-    </div>
-  );
+  if (p.adding) return <DominoList missing={missing} p={p} />;
   return (
     <div data-model-grid="members" className="grid gap-x-2 gap-y-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))", paddingTop: 4 }}>
       {p.members.map((m, i) => {
@@ -93,6 +78,48 @@ export function ModelGrid<C extends GridCreature & { choices: { path: string; na
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * 🪟 SANDFACE: every model he can bring in, as dominoes (tall, no box round them) in rows he scrolls sideways: mobs, guns,
+ * items. Drag a row's name to move the row; drag a model onto another row and it stays there. A press brings it in; with
+ * more than one version, its number opens them.
+ */
+function DominoList<C extends GridCreature & { choices: { path: string; name: string }[] }>({ missing, p }: { missing: C[]; p: Props<C> }) {
+  const [s, setS] = React.useState<Sorting>(() => readSorting(null));
+  React.useEffect(() => { try { setS(readSorting(localStorage.getItem(SORT_KEY))); } catch { /* the plain order */ } }, []);
+  const keep = (n: Sorting) => { setS(n); try { localStorage.setItem(SORT_KEY, JSON.stringify(n)); } catch { /* this visit */ } };
+  const [over, setOver] = React.useState<Kind | null>(null);
+  const drag = React.useRef<{ kind: Kind } | { id: string } | null>(null);
+  type One = { id: string; name: string; path: string; n: number; add: () => void; takes?: () => void; pic: React.ReactNode };
+  const all: One[] = [
+    ...missing.flatMap((c): One[] => { const t = c.choices[0]; return t ? [{ id: c.id, name: plainName(c.name), path: t.path, n: c.choices.length, add: () => p.onAdd(c, t), takes: () => p.onTakes(c), pic: p.pathThumb(t.path, 60) }] : []; }),
+    ...(p.extra ?? []).map((x): One => ({ id: x.id, name: plainName(x.name), path: x.url, n: 1, add: () => p.onExtra?.(x), pic: p.urlThumb?.(x.url, 60) })),
+  ];
+  const drop = (k: Kind) => { const d = drag.current; drag.current = null; setOver(null); if (!d) return; keep("id" in d ? { ...s, moved: { ...s.moved, [d.id]: k } } : moveKind(s, d.kind, k)); };
+  return (
+    <div data-model-grid="add" data-grid-count={all.length} className="flex flex-col gap-2" style={{ paddingTop: 4 }}>
+      {sorted(all, s, (x) => p.kindOf(x)).map(({ kind, items }) => (
+        <section key={kind} data-model-kind={kind} data-count={items.length} className="flex min-w-0 flex-col gap-1 rounded-lg" style={{ background: over === kind ? "rgba(127,212,255,.14)" : undefined }}
+          onDragOver={(e) => { if (!drag.current) return; e.preventDefault(); e.stopPropagation(); if (over !== kind) setOver(kind); }} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); drop(kind); }}>
+          <b data-model-kind-head={kind} draggable title="Drag to move this row" onDragStart={(e) => { drag.current = { kind }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", kind); }} onDragEnd={() => { drag.current = null; setOver(null); }}
+            style={{ cursor: "grab", font: "700 12px Inter, system-ui, sans-serif", color: INK }}>{kind} <span style={{ color: DIM, fontWeight: 500 }}>{items.length}</span></b>
+          <div className="flex gap-1.5 overflow-x-auto" style={{ paddingBottom: 4, scrollbarWidth: "thin" }} onWheel={(e) => { const el = e.currentTarget; if (!e.deltaX && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY; }}>
+            {items.map((x) => (
+              <div key={x.id} data-grid-missing={x.id} draggable onDragStart={(e) => { e.stopPropagation(); drag.current = { id: x.id }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", x.name); }} onDragEnd={() => { drag.current = null; setOver(null); }} className="relative shrink-0" style={{ width: 62 }}>
+                <button type="button" data-grid-add={x.id} title={`Put ${x.name} in the sandbox`} onClick={x.add} className="tactile" style={{ ...tile, height: 104, justifyContent: "flex-end", font: "600 11px/1.15 Inter, system-ui, sans-serif" }}>
+                  <span style={{ display: "grid", filter: "drop-shadow(0 4px 5px rgba(0,0,0,.5))" }}>{x.pic}</span>
+                  <span style={{ width: "100%", height: 26, overflow: "hidden", textAlign: "center", overflowWrap: "anywhere" }}>{x.name}</span>
+                </button>
+                {x.takes && x.n > 1 ? <button type="button" data-grid-takes={x.id} aria-label={`${x.name}: ${x.n} versions`} title={`${x.n} versions: pick one`} onClick={x.takes} className="tactile absolute" style={{ ...icon(), top: 0, right: 0, width: "auto", minWidth: 22, padding: "0 4px", color: INK, font: "700 11px Inter, system-ui, sans-serif", background: "rgba(10,8,26,.7)" }}>{x.n}</button> : null}
+              </div>
+            ))}
+            {!items.length ? <span style={{ color: DIM, fontSize: 11.5 }}>Drop a model here</span> : null}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }

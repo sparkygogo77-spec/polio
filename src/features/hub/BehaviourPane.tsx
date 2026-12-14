@@ -47,6 +47,10 @@ import { groupClips } from "@/features/models/clipGroups";
 import { SpeciesPicker, speciesWords, useSpecies } from "./SpeciesPicker";
 import { clipSources } from "@/features/creatures/clipshare";
 import { ModelGrid, useBoxResize } from "./ModelGridAdd";
+import { usePanels } from "./pane/panels";
+import { GUNS, ITEMS } from "@/features/play/hotbar";
+import { itemKind } from "@/features/models/anvil/items";
+import { plainName, withoutTwins, type Kind } from "@/features/models/modelGrid";
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { iconOf, mentionLines, promptKey, useMentions } from "./sandui/mentions";
 
@@ -84,9 +88,23 @@ function Thumb({ url, size }: { url: string; size: number | string }) {
 }
 
 /** 🦶 GROUNDUP: the model drawn from its own file, shaded, in its signature pose (the Helper's grey picture until it is). */
-function PoseThumb({ url, fallback, size }: { url: string; fallback?: string; size: number }) {
+function PoseThumb({ url, fallback, size, bare }: { url: string; fallback?: string; size: number; /** 🪟 SANDFACE: no ground behind it, and drawn only once it is on screen (the whole list would load every file) */ bare?: boolean }) {
   const [src, setSrc] = React.useState<string | null>(null);
-  React.useEffect(() => { let gone = false; setSrc(null); void poseTile(url).then((x) => { if (!gone) setSrc(x); }); return () => { gone = true; }; }, [url]);
+  const at = React.useRef<HTMLSpanElement>(null);
+  React.useEffect(() => {
+    let gone = false; setSrc(null);
+    const go = () => void poseTile(url).then((x) => { if (!gone) setSrc(x); });
+    if (!bare || !at.current) { go(); return () => { gone = true; }; }
+    const io = new IntersectionObserver((l) => { if (l.some((x) => x.isIntersecting)) { io.disconnect(); go(); } });
+    io.observe(at.current);
+    return () => { gone = true; io.disconnect(); };
+  }, [url, bare]);
+  if (bare) return (
+    <span ref={at} data-pose-tile={src ? "" : undefined} style={{ display: "grid", placeItems: "center", width: size, height: size }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {src ? <img src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : fallback ? <Thumb url={fallback} size={size} /> : <Box className="size-4" style={{ color: DIM }} />}
+    </span>
+  );
   if (!src) return fallback ? <Thumb url={fallback} size={size} /> : <Box className="size-4" />;
   return (
     <span data-pose-tile="" style={{ display: "grid", placeItems: "center", width: size, height: size, flex: "none", borderRadius: 6, overflow: "hidden", background: "radial-gradient(circle at 50% 40%, rgba(127,212,255,.22), rgba(0,0,0,.35))" }}>
@@ -95,6 +113,17 @@ function PoseThumb({ url, fallback, size }: { url: string; fallback?: string; si
     </span>
   );
 }
+
+/** 🪟 SANDFACE: the same list without baked twins (one answer per list object, so memos on it hold). */
+const untwinnedOf = new WeakMap<SwapCreature[], SwapCreature[]>();
+function untwinned(all: SwapCreature[]): SwapCreature[] {
+  let v = untwinnedOf.get(all);
+  if (!v) { v = all.map((c) => ({ ...c, choices: withoutTwins(c.choices), stages: c.stages.map((s) => ({ ...s, choices: withoutTwins(s.choices) })) })); untwinnedOf.set(all, v); }
+  return v;
+}
+/** The game's own lanterns and guns. */
+const GAME_ITEMS = [...ITEMS.filter((i) => i.kind === "lantern"), ...GUNS].filter((i) => i.url).map((i) => ({ id: `game:${i.id}`, name: i.label, url: i.url! }));
+const kindOf = (x: { name: string; path: string }): Kind => { const own = x.path.split("/")[1] ?? "", k = itemKind(x.name, x.path) ?? itemKind(own); return k === "gun" ? "Guns" : k ? "Items" : "Mobs"; };
 
 function useSwapList(swap?: Swap, anyUrl?: string) {
   const list = useModelList((s) => s.list);
@@ -106,7 +135,7 @@ function useSwapList(swap?: Swap, anyUrl?: string) {
   const groups = list?.projects.find((p) => p.id === project)?.groups;
   const now = pathOf(url);
   /* 🔮 FABLEVIEW: the same list object while the Helper's list and the Trash are unchanged (this pane re-renders often). */
-  const all = swapChoicesKept(groups, scrapped);
+  const all = untwinned(swapChoicesKept(groups, scrapped));
   const mine = all.find((c) => c.choices.some((x) => x.path === now));
   /* 🌊 SIMVIEW (J, 1 Dec ~23:20: "for the model swapping it should be spider models only UNLESS im adding another panel"): only the loaded animal's takes. */
   const creatures = mine ? onlyKept(mine) : all;
@@ -343,9 +372,11 @@ function SandboxStrip({ sb, s, adding, onAdd, swapOpen, onSwap, onTakes }: { sb:
       {/* 🦖 MODELGRID job 1: free tiles, a row of icons under each (close, clone, settings), each its own glyph; Add turns
          the grid into the models the sandbox does not have yet, in place (no picker on the left). */}
       {s ? <ModelGrid members={sb.members} all={s.all} adding={adding} selected={sb.selected} swapOpen={swapOpen} pathOf={pathOf}
-        nameOf={(m) => speciesWords(species, pathOf(m.url))?.name ?? m.name}
+        nameOf={(m) => (itemKind(m.name, m.url) ? plainName(m.name) : speciesWords(species, pathOf(m.url))?.name ?? m.name)}
         memberThumb={(m, size) => <PoseThumb url={m.url} fallback={s.pic(pathOf(m.url))} size={size} />}
-        pathThumb={(path, size) => <Thumb url={s.pic(path)} size={size} />}
+        pathThumb={(path, size) => <PoseThumb bare url={withPath(s.url, path)} fallback={s.pic(path)} size={size} />}
+        urlThumb={(url, size) => <PoseThumb bare url={url} size={size} />} kindOf={kindOf}
+        extra={GAME_ITEMS.filter((g) => !sb.members.some((m) => m.url.endsWith(g.url)))} onExtra={(x) => sb.add({ name: x.name, url: x.url })}
         onSelect={(id) => sb.select(id)} onSwap={onSwap} onRemove={(id) => sb.remove(id)}
         onClone={(m) => sb.add({ name: m.name, url: m.url })}
         onAdd={(c, take) => sb.add({ name: take.name, url: withPath(s.url, take.path) })} onTakes={onTakes} /> : null}
@@ -482,6 +513,9 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
   const [open, setOpen] = React.useState<Record<string, boolean>>(() => Object.fromEntries(animals.map((a) => [a.sim.id, true])));
   const [picking, setPicking] = React.useState(false);
   const [adding, setAdding] = React.useState(false);
+  /* 🪟 SANDFACE (J, 13 Dec: "we have 3 ways to bring in a gun which is odd"): the anvil's Items key and a right click on the
+     anvil open this one list. */
+  React.useEffect(() => { const f = () => { usePanels.getState().load(); if (!usePanels.getState().open.includes("models")) usePanels.getState().flip("models"); setAdding(true); }; window.addEventListener("polio:models-here", f); return () => window.removeEventListener("polio:models-here", f); }, []);
   const [takesOf, setTakesOf] = React.useState<SwapCreature | null>(null);
   const sized = useBoxResize("behaviour-pane", { w: paneWidth, h: null });
   const [swapping, setSwapping] = React.useState<string | null>(null);

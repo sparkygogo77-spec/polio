@@ -273,15 +273,15 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   };
 
   /* ---- its own pixels: right of the map and the icons, left of the pane, over the bars at the bottom ---- */
-  const bar = React.useRef<HTMLDivElement>(null), [barTop, setBarTop] = React.useState(8);
+  /* 🪟 SANDFACE (J, 13 Dec: "this thing flew down and under the whole screen"): the bar took its top from Play's line while that
+     line took its top from this bar (--rounds-foot), so each pushed the other down. The bar stays at the top; the line follows. */
+  const bar = React.useRef<HTMLDivElement>(null), barTop = 8;
   const [free, setFree] = React.useState<Free>({ left, right, top: 90, bottom: 120, w: 1200, h: 800 });
   React.useEffect(() => {
     const fit = () => {
       const el = wrap.current?.getBoundingClientRect(); if (!el) return;
       const box = (s: string) => { const b = wrap.current?.querySelector(s)?.getBoundingClientRect(); return b && b.width > 4 && b.height > 4 ? b : null; };
       const map = box("[data-minimap]"), foot = box("[data-model-board-foot]"), anvil = box("[data-anvil-bar]"), marks = box("[data-model-board-markup]") ?? box("[data-model-round-desk]"), head = box("[data-float-focus-head]"), charge = box("[data-charge-pane]"), me = bar.current?.getBoundingClientRect();
-      /* while he walks the Play line stands at the top: the bar goes under it */
-      const mode = box("[data-model-play-mode]"); setBarTop(mode ? Math.round(mode.bottom - el.top + 5) : 8);
       /* Mark models is a bar along the bottom on most widths, a pane on the right on others */
       const beside = !!marks && marks.left > el.left + el.width * 0.5, panel = beside ? marks : null, under = beside ? null : marks;
       const n: Free = {

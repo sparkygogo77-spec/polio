@@ -38,6 +38,8 @@ export const SANDBOX_PANELS = [
   ["round rating", "[data-rate-rail]"], // ⭐ RATEPLUS
   ["round rating sheet", "[data-rate-sheet]"],
   ["play mode", "[data-model-play-mode]"],
+  ["focus", "[data-focus-bar]"], // 🪟 SANDFACE: in the top bar now; here so it can never float back over the sandbox
+  ["models list", "[data-anvil-menu]"],
   ["zombies HUD", "[data-zombies-hud]"], // 🧟 ZOMBIESAND: round, points, health, the 1911
 ];
 
@@ -89,6 +91,17 @@ export function overlaps(boxes, slack = 2) {
     if (w > slack && h > slack) bad.push({ a: a.name, b: b.name, w: Math.round(w), h: Math.round(h) });
   }
   return bad;
+}
+
+/**
+ * 🪟 SANDFACE (J, 13 Dec: "stop putting panels or interfaces dead center i should be able to see the sandbox at all times"):
+ * the panels that reach into the middle of the view. The middle is the centre third of its width and height.
+ *   const view = await page.$eval("[data-float-focused]", (e) => e.getBoundingClientRect().toJSON());
+ *   inCentre(await panelBoxes(page), view)   // [] when the middle is clear
+ */
+export function inCentre(boxes, view, share = 1 / 3) {
+  const c = { name: "the middle", x: view.x + (view.width * (1 - share)) / 2, y: view.y + (view.height * (1 - share)) / 2, w: view.width * share, h: view.height * share };
+  return boxes.flatMap((b) => overlaps([b, c]));
 }
 
 /** A readable line per overlapping pair, for a check's detail. */
