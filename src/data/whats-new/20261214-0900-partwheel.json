@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T09:00:00Z",
+  "added": [
+    { "words": "Right click on the gun over the anvil is your wheel now, standing clear of it: shine, metal, colour and texture change only the part you clicked", "where": "[data-anvil-bar]", "open": [], "in": "Sandbox → lift a gun off the anvil → right click a part" },
+    { "words": "Make a part wider, longer or taller, round an edge in steps, or press Stretch and drag a face or an edge of the gun itself. Undo, and saved versions with the original kept", "where": "[data-anvil-bar]", "open": [], "in": "Gun wheel → Size, Stretch, Undo, Versions" },
+    { "words": "Fire, reload, inspect, turn, hold and aim are keys in the wheel, and Rig says what a piece turns round and shows it move", "where": "[data-anvil-bar]", "open": [], "in": "Gun wheel → Do, Rig" },
+    { "words": "Every right-click wheel opens beside what you clicked, in the look you gave a 9; you can lock which way it faces from the gun's wheel", "where": "[data-agents-left] [data-terminal-line]", "open": [], "in": "Gun wheel → This wheel" },
+    { "words": "The wheel for fonts has three big keys and one small one for the rest", "where": "[data-agents-left] [data-terminal-line]", "open": [], "in": "C-Panel → right-click any words" }
+  ],
+  "removed": [
+    { "words": "The slider box that stood over the gun", "where": "[data-anvil-bar]", "open": [], "in": "Sandbox → anvil" }
+  ]
+}
