@@ -13,7 +13,7 @@ import type { ModelStage } from "@/features/models/viewer";
 import { changedParts, colsFor, feelOf, gridSpots, isEffect, newParts, partName, type Feel } from "./rules";
 import { Shot } from "./shot";
 
-export type StandItem = { key: string; label: string; name: string; url: string; words: string; feel?: unknown; why?: string };
+export type StandItem = { key: string; label: string; name: string; url: string; words: string; feel?: unknown; why?: string; /** the move a round of moves asks about */ clip?: string };
 export type Cell = {
   item: StandItem; /** in the grid: its place, size and (inside) the model, its middle at 0 */ box: THREE.Group; inner: THREE.Group;
   root: THREE.Object3D | null; shot: Shot | null; feel: Feel | null; shape: Record<string, number[]>; fresh: string[]; size: THREE.Vector3; bad?: string;

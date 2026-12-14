@@ -103,6 +103,14 @@ function markSent(id: string) {
   try { localStorage.setItem(SENT_KEY, JSON.stringify(sent)); } catch { /* this visit */ }
 }
 
+/* 🎚 RATESEND: a round he took back is not sent any more. */
+if (typeof window !== "undefined") window.addEventListener("polio:took-back", (e) => {
+  const sent = { ...useSnap.getState().sent };
+  delete sent[(e as CustomEvent<string>).detail];
+  useSnap.setState({ sent });
+  try { localStorage.setItem(SENT_KEY, JSON.stringify(sent)); } catch { /* this visit */ }
+});
+
 /** Save answer. "" when it went; otherwise the plain reason it did not. */
 export async function saveAnswer(item: FeedItem, picks: string[], note: string, from: FeedState["from"]): Promise<string> {
   const writes = writesFor(item, picks, note);

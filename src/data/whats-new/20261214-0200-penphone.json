@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T02:00:00Z",
+  "added": [
+    {
+      "words": "A page for your phone that shows what your pen can do: open polio-two.vercel.app/phone/pen on the phone and draw; each thing lights up as the phone feels it",
+      "where": "[data-phone-pentest]",
+      "open": [],
+      "in": "Your phone page"
+    }
+  ],
+  "removed": []
+}

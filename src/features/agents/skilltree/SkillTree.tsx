@@ -6,6 +6,7 @@
  * the kits they extend. Three looks from the design round: a tree, a network grid, an orbit (`store.ts`).
  */
 import * as React from "react";
+import { fitStage } from "@/core/lib/fitStage";
 import { createPortal } from "react-dom";
 import { LayoutList, Network, X } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
@@ -96,22 +97,9 @@ function useStage(on: boolean): HTMLDivElement | null {
     veil.setAttribute("data-skilltree-veil", "");
     veil.textContent = "[data-studio-scroll]{visibility:hidden!important}[data-model-focus-stage]{visibility:hidden!important}";
     document.head.append(veil);
-    let raf = 0, was = "";
-    const fit = () => {
-      const pane = document.querySelector<HTMLElement>("[data-studio-scroll]");
-      const r = pane?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
-      const below = parseFloat(getComputedStyle(pane ?? document.documentElement).getPropertyValue("--console-h")) || 0;
-      const now = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.max(200, Math.round(r.height - below))}`;
-      if (now !== was) {
-        was = now;
-        const [l, t, w, h] = now.split(",");
-        Object.assign(el.style, { left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px` });
-      }
-      raf = requestAnimationFrame(fit);
-    };
-    fit();
+    const unfit = fitStage(el, 200);
     setStage(el);
-    return () => { cancelAnimationFrame(raf); veil.remove(); el.remove(); setStage(null); };
+    return () => { unfit(); veil.remove(); el.remove(); setStage(null); };
   }, [on]);
   return stage;
 }

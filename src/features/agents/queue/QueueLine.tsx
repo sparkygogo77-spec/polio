@@ -16,8 +16,8 @@
  * page (`start/StartPage`), not in boxes along this line; the line keeps the count, the page's button and the model chips.
  *
  * Start opens the desktop app's own new-chat link with the chat's start line typed in (J presses Send there; no
- * coordinator turn). On a phone the link cannot reach the PC: Start leaves a press the coordinator carries out on
- * its next turn, and the button says so.
+ * coordinator turn). On a phone the link cannot reach the PC: Start copies "start <CODE>" and opens the coordinator's
+ * chat in the Claude app (`start/phone.ts`). Each card wears its number, for "start 3 7 12" by hand.
  */
 import * as React from "react";
 import { NameThumb } from "../naming/NameThumb";
@@ -31,12 +31,12 @@ import { PANE_DEEP, paneFill } from "../panel/paneFill";
 import { ModelIcon } from "../icons";
 import { InfoTip } from "./InfoTip";
 import { ModelChips } from "./ModelChips";
+import { onPhone, readDoor, startOnPhone } from "./start/phone";
 import { setStartSwap, useStartSwap } from "./start/swap";
-import { codeOf, followOns, isWorkingChat, modelKind, modelWords, pickWords, preparedOf, preparedWords, queueWords, startCardsOf, startLink, startPress, stopPress, workingOf, type QueueChat, type QueueFeed } from "./queue";
+import { codeOf, followOns, isWorkingChat, modelKind, modelWords, pickWords, preparedOf, preparedWords, queueWords, startCardsOf, startLink, stopPress, workingOf, type QueueChat, type QueueFeed } from "./queue";
 
 /** "Opus 5.5" medium → "O5.5M" (J: small letter codes). Kept for the words of a hover; the boxes show the mark. */
 export const modelCode = (model?: string, effort?: string) => (model ? `${model.trim()[0] ?? ""}${(/\d+(\.\d+)?/.exec(model) ?? [""])[0]}${(effort?.trim()[0] ?? "").toUpperCase()}` : "");
-export const onPhone = () => typeof navigator !== "undefined" && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 
 export const go: React.CSSProperties = { height: 16, padding: "0 6px", borderRadius: 5, fontSize: 10.5, fontWeight: 800, color: "#06210f", background: "#5dff9c", border: "none", cursor: "pointer", flexShrink: 0 };
 const START_HOW = "Start opens a new chat in the app with its brief; press Send there";
@@ -48,18 +48,22 @@ const hear = new Set<() => void>();
 const share = (f: QueueFeed | null) => { if (f !== shared) { shared = f; hear.forEach((h) => h()); } };
 const useShared = () => React.useSyncExternalStore((h) => { hear.add(h); return () => { hear.delete(h); }; }, () => shared, () => null);
 
-/** One press of Start: the app's link on the PC, else the coordinator's press. Returns the words the button shows. */
+/** One press of Start: the app's link on the PC; on a phone the copied words and the coordinator's chat. Returns the words the button shows. */
 export async function startChat(x: QueueChat): Promise<string> {
   if (!onPhone()) {
     window.location.href = startLink(x);
     return pickWords(x.model, x.effort);
   }
-  const r = await post(`${HELPER_ORIGIN}/lanes/press`, startPress(x), true);
-  return r.ok ? "on the coordinator's next turn" : r.says;
+  return startOnPhone([codeOf(x)]);
 }
 
 /** What a prepared chat's hover says: what it is for, its model in words, and how Start works. */
 const aboutWords = (x: QueueChat, said?: string) => [x.title, modelWords(x.model, x.effort), said ? `Started: ${said}` : START_HOW].filter(Boolean).join("\n");
+
+/** Its short number: the same on the card in the app, so "start 3 7 12" names it. */
+function Num({ x, size }: { x: QueueChat; size: number }) {
+  return x.cardNo ? <span data-start-no={x.cardNo} aria-label={`Number ${x.cardNo}`} style={{ fontSize: size, fontWeight: 800, color: "#ffd86b", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{x.cardNo}</span> : null;
+}
 
 /** The model as its mark; its words on the hover. */
 function Model({ x }: { x: QueueChat }) {
@@ -85,7 +89,7 @@ export function StartBox({ x, said, onSaid }: { x: QueueChat; said?: string; onS
     <InfoTip words={aboutWords(x, said)}>
       <span data-queue-box={code} data-chat-tone={tone} aria-label={aboutWords(x, said)}
         style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 22, padding: "0 3px 0 4px", borderRadius: 7, fontSize: 11, fontWeight: 700, color: "#f6f1ff", background: ground, border: "1px solid rgba(255,255,255,.22)", whiteSpace: "nowrap", flexShrink: 0 }}>
-        <span aria-hidden data-queue-emoji="" style={{ lineHeight: 1, padding: "1px 1px" }}>{iconOf(x.emoji, "🧩")}</span><b data-queue-code="" style={{ color: tone, fontWeight: 800 }}>{code}</b>
+        <span aria-hidden data-queue-emoji="" style={{ lineHeight: 1, padding: "1px 1px" }}>{iconOf(x.emoji, "🧩")}</span><Num x={x} size={10.5} /><b data-queue-code="" style={{ color: tone, fontWeight: 800 }}>{code}</b>
         <Model x={x} />
         <button type="button" data-queue-start={code} style={{ ...go, ...(said ? { background: "#ffd86b" } : {}) }}
           onClick={(e) => { e.stopPropagation(); void startChat(x).then((w) => onSaid(code, w)); }}>{said ? "▶ again" : "▶ Start"}</button>
@@ -97,6 +101,7 @@ export function StartBox({ x, said, onSaid }: { x: QueueChat; said?: string; onS
 /** The C-Panel's top status line: how many wait, the swap, and every prepared chat. */
 export function QueueLine({ feed }: { feed: QueueFeed | null }) {
   React.useEffect(() => share(feed), [feed]);
+  React.useEffect(() => { if (onPhone()) void readDoor(HELPER_ORIGIN); }, []);
   const prepared = React.useMemo(() => preparedOf(feed), [feed]);
   const swap = useStartSwap();
   return (
@@ -126,7 +131,7 @@ export function StartCard({ x, said, onSaid }: { x: QueueChat; said?: string; on
         style={{ minHeight: 40, padding: "6px 8px", borderRadius: 12, background: ground, border: "1px solid rgba(255,255,255,.22)", color: "#f6f1ff", textShadow: "0 1px 2px rgba(0,0,0,.95)" }}>
         <span aria-hidden data-start-emoji="" style={{ fontSize: 15, lineHeight: 1, padding: "3px 1px", textShadow: "none" }}>{iconOf(x.emoji, "🧩")}</span>
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex min-w-0 items-center gap-1.5"><b data-start-code="" style={{ fontSize: 12.5, fontWeight: 800, color: tone, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{code}</b><NameThumb id={x.id} code={code} task={x.title ?? x.name ?? ""} coordinator={x.runBy ?? ""} rename={!x.id.startsWith("pending:")} size={11} /></span>
+          <span className="flex min-w-0 items-center gap-1.5"><Num x={x} size={12.5} /><b data-start-code="" style={{ fontSize: 12.5, fontWeight: 800, color: tone, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{code}</b><NameThumb id={x.id} code={code} task={x.title ?? x.name ?? ""} coordinator={x.runBy ?? ""} rename={!x.id.startsWith("pending:")} size={11} /></span>
           {said ? <span data-start-says="said" role="status" style={{ fontSize: 11, color: "#ffd86b" }}>{said}</span> : x.title ? <span style={{ fontSize: 11, color: "#d9d4ee", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{x.title}</span> : null}
         </span>
         <Model x={x} />

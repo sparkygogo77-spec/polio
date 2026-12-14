@@ -43,6 +43,7 @@ figcaption span{flex:1;color:var(--soft);font-size:13px}
 </style></head>
 <body><main>
 <header><h1>Waiting on you</h1><span id="reach"></span></header>
+<a class="press" id="draw" href="/phone/pad" style="display:none;text-decoration:none;text-align:center;margin:0 0 12px">✒️ Draw on your PC</a>
 <div id="pair"><p>Type the 6-digit code the Builder shows on your PC (Phone → Your phone).</p>
 <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Code"><button class="press" id="pairgo" type="button">Pair this phone</button><div id="pairsaid" class="said no"></div></div>
 <div id="lists"></div>
@@ -109,7 +110,7 @@ figcaption span{flex:1;color:var(--soft);font-size:13px}
     let r = null;
     try { r = await fetch("/phone/feed", { cache: "no-store", credentials: "same-origin" }); } catch { $("#reach").textContent = "PC not reached"; $("#reach").style.color = "#ff8a96"; return; }
     if (r.status === 401) { $("#pair").classList.add("on"); $("#lists").replaceChildren(); $("#reach").textContent = "Not paired"; $("#reach").style.color = "#ffcf3a"; return; }
-    $("#pair").classList.remove("on");
+    $("#pair").classList.remove("on"); $("#draw").style.display = "block";
     const j = await r.json().catch(() => null);
     if (!j || !j.ok) { $("#reach").textContent = "PC not reached"; return; }
     $("#reach").textContent = "PC on"; $("#reach").style.color = "#7dffb0"; $("#reach").dataset.phoneReach = "ok";
@@ -121,6 +122,158 @@ figcaption span{flex:1;color:var(--soft);font-size:13px}
     $("#pairsaid").textContent = s.ok ? "" : s.words;
     if (s.ok) { last = ""; read(); }
   });
-  read(); setInterval(() => { if (document.visibilityState !== "hidden") read(); }, 8000);
+  const scanned = /^#code=(\\d{6})$/.exec(location.hash);
+  if (scanned) { history.replaceState(null, "", "/phone"); post("/phone/pair", { code: scanned[1] }).then((s) => { if (s.ok) location.href = "/phone/pad"; else { $("#pairsaid").textContent = s.words; read(); } }); } else read();
+  setInterval(() => { if (document.visibilityState !== "hidden") read(); }, 8000);
+})();
+</script></body></html>`;
+
+/**
+ * ✒️ PENPHONE: the drawing pad (`/phone/pad`): the sandbox open on the PC, live, filling the phone held either way. The
+ * page only shows the picture and sends moves; what they mean is worked out in the Builder (`src/features/phone/pen/`).
+ * Its own ink shows under the pen at once, before the PC's picture comes back. A picture: 4 bytes its number, 4 bytes the
+ * last move it has in it, then the JPEG.
+ */
+export const PAD_PAGE = `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#05040d"><title>Polio · Pen</title>
+<style>
+:root{--ink:#eef1ff;--edge:rgba(150,170,255,.28)}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;color:var(--ink);font:15px/1.3 system-ui,sans-serif;background:radial-gradient(120% 70% at 70% 0%,#2a1650 0%,#120a2a 45%,#05040d 100%)}
+#app{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#bar,#foot{display:flex;gap:6px;padding:6px;align-items:center;min-width:0}
+button,a.k{min-width:44px;height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--edge);background:rgba(255,255,255,.06);color:var(--ink);font:700 14px/1 inherit;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+#bar>*{flex:1 1 44px;flex-direction:column;gap:2px;height:48px;padding:0 2px;font-size:11px}#bar b{font-size:17px;line-height:1}
+button[aria-pressed=true]{background:rgba(61,139,255,.34);border-color:#3d8bff}
+#view{position:relative;overflow:hidden;touch-action:none}
+#view canvas{position:absolute;touch-action:none}
+#say{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font-weight:700;pointer-events:none}
+#what{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+#words{flex:1;min-width:0;height:44px;border-radius:12px;border:1px solid var(--edge);background:rgba(0,0,0,.4);color:#fff;padding:0 12px;font:15px inherit;-webkit-user-select:text;user-select:text}
+#ms{font-size:12px;color:#7dffb0}
+#wheel{position:absolute;width:0;height:0;display:none;pointer-events:none}
+#wheel.on{display:block}
+#wheel div{position:absolute;width:74px;height:56px;margin:-28px 0 0 -37px;border-radius:14px;border:1px solid var(--edge);background:rgba(16,9,36,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;text-align:center;line-height:1.1}
+#wheel div b{font-size:18px}#wheel div.on{background:#2f55e6;border-color:#8fb0ff}
+@media (orientation:landscape) and (max-height:520px){#app{grid-template-rows:minmax(0,1fr);grid-template-columns:auto minmax(0,1fr) auto}#bar{flex-direction:column;overflow-y:auto;width:72px}#bar>*{flex:1 1 40px;width:100%;min-height:40px}#foot{flex-direction:column-reverse;width:150px}#words{flex:0 0 44px;width:100%}#what{flex:0 0 auto;width:100%;white-space:normal}#ms{order:-1}}
+</style></head>
+<body><div id="app">
+<div id="bar"><button data-pad-key="draw" aria-pressed="true"><b>✎</b>Draw</button><button data-pad-key="move" aria-pressed="false"><b>✥</b>Move</button><button data-pad-key="rub" aria-pressed="false"><b>⌫</b>Rub out</button><button data-pad-key="turn" aria-pressed="false"><b>⟳</b>Turn</button><button data-pad-key="undo"><b>↶</b>Undo</button><button id="full"><b>⛶</b>Full</button><a class="k" id="alone" href="https://polio-two.vercel.app/phone/draw" aria-label="Draw without the PC"><b>☾</b>Alone</a></div>
+<div id="view"><canvas id="pic"></canvas><canvas id="ink"></canvas><div id="say" data-pad-say="">Reaching your PC…</div><div id="wheel"></div></div>
+<div id="foot"><input id="words" maxlength="500" placeholder="Words for this note" aria-label="Words for this note"><span id="what"></span><span id="ms"></span></div>
+</div>
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s), view = $("#view"), pic = $("#pic"), ink = $("#ink"), say = $("#say"), wheel = $("#wheel");
+  const KEYS = [["draw","✎","Draw"],["move","✥","Move"],["bigger","⬈","Bigger piece"],["next","＋","New note"],["undo","↶","Undo"],["smaller","⬋","Smaller piece"]];
+  const pg = pic.getContext("2d"), ig = ink.getContext("2d");
+  let ws = null, q = 0, sent = [], state = { tool: "draw" }, penSeen = false, box = { x: 0, y: 0, w: 1, h: 1 }, shape = 16 / 9, tries = 0, gone = false, lags = [], wiped = 0;
+  const out = (v) => { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(v)); return true; } return false; };
+  function lay() {
+    const W = view.clientWidth, H = view.clientHeight, w = Math.min(W, H * shape), h = w / shape;
+    box = { x: (W - w) / 2, y: (H - h) / 2, w, h };
+    const d = Math.min(3, devicePixelRatio || 1);
+    for (const c of [pic, ink]) { c.style.left = box.x + "px"; c.style.top = box.y + "px"; c.style.width = w + "px"; c.style.height = h + "px"; }
+    ink.width = Math.round(w * d); ink.height = Math.round(h * d); ig.setTransform(d, 0, 0, d, 0, 0); ig.lineCap = "round";
+    showWheel();
+  }
+  new ResizeObserver(lay).observe(view);
+  function showWheel() {
+    const w = state.wheel; wheel.className = w ? "on" : "";
+    if (!w) return;
+    const R = 84, x = box.x + w.x * box.w, y = box.y + w.y * box.h;
+    wheel.style.left = x + "px"; wheel.style.top = y + "px";
+    wheel.replaceChildren(...KEYS.map(([id, icon, name], i) => { const a = i / KEYS.length * 2 * Math.PI, e = document.createElement("div"), b = document.createElement("b"); b.textContent = icon; e.append(b, name); e.dataset.wheel = id; e.className = w.on === id ? "on" : ""; e.style.left = Math.sin(a) * R + "px"; e.style.top = -Math.cos(a) * R + "px"; return e; }));
+  }
+  function show() {
+    document.querySelectorAll("[data-pad-key]").forEach((b) => { if (b.dataset.padKey !== "undo") b.setAttribute("aria-pressed", String(b.dataset.padKey === state.tool)); });
+    $("#what").textContent = state.said || (state.tool === "move" && state.what ? state.what + (state.of > 1 ? " · " + state.size + " of " + state.of : "") : state.notes ? state.notes + (state.notes === 1 ? " note" : " notes") : "");
+    if (document.activeElement !== $("#words")) $("#words").value = state.words || "";
+    $("#words").style.borderColor = state.note || "";
+    showWheel();
+  }
+  const words = (t) => { say.textContent = t; say.style.display = t ? "flex" : "none"; };
+  async function join() {
+    if (gone) return;
+    const may = await fetch("/phone/pad/may", { cache: "no-store" }).then((r) => (r.status === 401 ? { pair: true } : r.json()), () => null);
+    if (may && may.pair) { location.href = "/phone"; return; }
+    if (!may) { words("Your PC did not answer. Is it on, with Tailscale connected on both?"); return again(); }
+    if (!may.draw) { words("Drawing is off. On the PC: Phone, Your phone, Draw from your phone."); return again(); }
+    const s = ws = new WebSocket("ws://" + location.host + "/phone/pad/live");
+    s.binaryType = "arraybuffer";
+    s.onopen = () => { tries = 0; giveKept(); };
+    s.onmessage = (e) => { if (typeof e.data === "string") hear(JSON.parse(e.data)); else picture(e.data); };
+    s.onclose = () => { if (ws === s) { ws = null; if (!gone) words("Reaching your PC…"); again(); } };
+  }
+  const again = () => setTimeout(() => { if (!ws) join(); }, Math.min(5000, 500 * 2 ** tries++));
+  function hear(m) {
+    if (m.lost) { gone = true; words("Another phone took over. Reload to take it back."); return; }
+    if (m.sandbox === false) words("Open a sandbox in the Builder on your PC.");
+    if (m.sandbox === true && !pic.width) words("Waiting for the picture…");
+    if (m.state) { if (m.state.hidden) words("Bring the Builder to the front on your PC."); else if (state.hidden) words(""); state = m.state; show(); }
+    if (m.kept) kept(m.kept);
+  }
+  let busy = false, next = null;
+  async function picture(buf) {
+    if (busy) { if (next) out({ ack: new DataView(next).getUint32(0) }); next = buf; return; }
+    busy = true;
+    const v = new DataView(buf), n = v.getUint32(0), has = v.getUint32(4);
+    try {
+      const b = await createImageBitmap(new Blob([new Uint8Array(buf, 8)], { type: "image/jpeg" }));
+      if (pic.width !== b.width || pic.height !== b.height) { pic.width = b.width; pic.height = b.height; shape = b.width / b.height; lay(); }
+      pg.drawImage(b, 0, 0); b.close(); if (!state.hidden) words("");
+      if (has >= wiped && wiped) { ig.clearRect(0, 0, box.w, box.h); wiped = 0; }
+      const now = performance.now();
+      while (sent.length && sent[0][0] <= has) { const s = sent.shift(); if (s[0] === has) { lags.push(now - s[1]); if (lags.length > 30) lags.shift(); } }
+      if (lags.length) { const ms = Math.round([...lags].sort((a, b) => a - b)[lags.length >> 1]); $("#ms").textContent = ms + " ms"; $("#ms").dataset.ms = ms; }
+    } catch { /* a broken picture: the next one comes */ }
+    out({ ack: n }); busy = false;
+    if (next) { const x = next; next = null; picture(x); }
+  }
+  /* ---- the pen and the fingers */
+  const last = new Map(), touches = new Set();
+  const KIND = { pointerdown: "d", pointermove: "m", pointerup: "u", pointercancel: "c" };
+  function on(e) {
+    e.preventDefault();
+    if (document.activeElement === $("#words")) $("#words").blur();
+    const r = ink.getBoundingClientRect(), pen = e.pointerType === "pen" || e.pointerType === "mouse";
+    if (e.type === "pointerdown") try { view.setPointerCapture(e.pointerId); } catch { /* gone already */ }
+    const at = (p, k) => ({ k, id: e.pointerId, pen, x: (p.clientX - r.left) / r.width, y: (p.clientY - r.top) / r.height, p: p.pressure, b: p.buttons, t: e.timeStamp, w: (p.width || 0) / r.width });
+    const few = e.type === "pointermove" && e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    const s = (few.length ? few : [e]).map((p) => at(p, KIND[e.type]));
+    if (out({ s, q: ++q })) { sent.push([q, performance.now()]); if (sent.length > 400) sent.shift(); }
+    /* his own ink at once, until the PC's picture has it */
+    if (pen) penSeen = true;
+    else { if (e.type === "pointerdown") touches.add(e.pointerId); else if (e.type !== "pointermove") touches.delete(e.pointerId); }
+    /* a second finger means the view: the line the first one began goes */
+    if (!penSeen && touches.size > 1) { last.clear(); ig.clearRect(0, 0, box.w, box.h); }
+    const hand = pen || (!penSeen && touches.size <= 1);
+    if (!hand || state.tool !== "draw" || state.wheel || (e.buttons & 34)) { last.delete(e.pointerId); return; }
+    if (e.type === "pointerdown") { ig.clearRect(0, 0, box.w, box.h); wiped = 0; }
+    for (const p of s) {
+      const now = [p.x * box.w, p.y * box.h], was = last.get(e.pointerId);
+      if (was && p.k === "m") { ig.strokeStyle = state.note || "#ff3b6b"; ig.lineWidth = 1.5 + (pen ? p.p : 0.4) * 9; ig.beginPath(); ig.moveTo(...was); ig.lineTo(...now); ig.stroke(); }
+      last.set(e.pointerId, now);
+    }
+    if (e.type === "pointerup" || e.type === "pointercancel") { last.delete(e.pointerId); wiped = q; }
+  }
+  for (const k in KIND) view.addEventListener(k, on);
+  for (const k of ["contextmenu", "touchstart", "touchmove", "selectstart"]) view.addEventListener(k, (e) => e.preventDefault(), { passive: false });
+  document.querySelectorAll("[data-pad-key]").forEach((b) => b.addEventListener("click", () => out({ press: b.dataset.padKey })));
+  $("#full").addEventListener("click", () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); });
+  $("#words").addEventListener("input", (e) => out({ words: e.target.value }));
+  $("#words").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.target.blur(); out({ press: "next" }); } });
+  /* ---- marks he made while the PC was off: handed over by the phone's own sandbox page, which opened this one */
+  /* the live site, or the same page through this PC's own Builder door (phone-door, the same key) */
+  const HOMES = ["https://polio-two.vercel.app", "http://" + location.hostname + ":47823"];
+  let giving = null, home = "";
+  addEventListener("message", (e) => { if (e.source !== window.opener || !HOMES.includes(e.origin) || !Array.isArray(e.data?.notes)) return; home = e.origin; giving = e.data.notes; giveKept(); });
+  $("#alone").href += "#pc=" + location.host;
+  const giveKept = () => { if (giving?.length) out({ notes: giving }); };
+  function kept(ids) { if (home) window.opener?.postMessage({ kept: ids }, home); giving = giving?.filter((n) => !ids.includes(n.id)); $("#what").textContent = ids.length ? ids.length + (ids.length === 1 ? " note is" : " notes are") + " on your PC" : "Your PC has no room for more notes yet"; }
+  if (window.opener) for (const h of HOMES) window.opener.postMessage({ ready: true }, h);
+  join();
 })();
 </script></body></html>`;

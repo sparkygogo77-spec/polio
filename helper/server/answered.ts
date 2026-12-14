@@ -40,6 +40,8 @@ export function answersOf(presses: readonly unknown[]): { picks: Map<string, str
     const p = x as Row;
     if (typeof p.target !== "string" || !p.target) continue;
     if (p.kind === "delete") { deleted.add(p.target); continue; }
+    /* 🎚 RATESEND: Take it back (verdict/draftRules.ts TOOK_BACK): what he gave before it is no answer. */
+    if (p.kind === "note" && typeof p.text === "string" && p.text.startsWith("Took back:")) { for (const t of [...picks.keys()]) if (t === p.target || t.startsWith(`${p.target}/`)) picks.delete(t); continue; }
     const k = answerOfPress(p);
     if (!k) continue;
     const list = picks.get(p.target) ?? [];

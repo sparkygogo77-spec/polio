@@ -190,8 +190,6 @@ function TakeInfo({ snap, t, S, inWorld, show, chip, tickIt }: { snap: Snap; t: 
       </div>
       <div className="flex flex-wrap items-center gap-1.5" style={{ opacity: ok ? 0.55 : 1 }}>
         <RateTen score={h.score} onRate={(n) => set((s) => hold(s, snap.id, t.key, { score: n }))} disabled={ok} size="tiny" label={t.key.toUpperCase()} />
-        <button type="button" data-sandq-pick={t.key} aria-pressed={h.level === "pick"} disabled={ok} onClick={() => set((s) => hold(s, snap.id, t.key, { pick: true }))}
-          className="shrink-0 rounded-md font-black" style={{ padding: "2px 7px", fontSize: 10.5, cursor: "pointer", color: h.level === "pick" ? "#04121c" : GREEN, background: h.level === "pick" ? GREEN : "rgba(255,255,255,.07)", border: `1px solid ${GREEN}` }}>{h.level === "pick" ? "✓ Picked" : "Pick"}</button>
       </div>
       <label className="flex items-center gap-1.5" style={{ fontSize: 11.5, cursor: "pointer", color: ok ? GREEN : INK }}>
         <input type="checkbox" data-sandq-tick-info={t.key} checked={ok} onChange={(e) => tickIt(e.target.checked)} />

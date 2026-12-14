@@ -8,6 +8,7 @@
  * same `scrollLeft`.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 
 export const SIDE_BAR_H = 10;
 
@@ -27,7 +28,7 @@ export function SideScrollBar() {
     ro.observe(pane);
     /* The board's own width follows its screens and the zoom, inside a pane whose box does not change: one read of
        `scrollWidth` every half second catches it (a read, not a reflow, on an idle page). */
-    const tick = window.setInterval(measure, 500);
+    const tick = shownInterval(measure, 500);
     pane.addEventListener("scroll", fromPane, { passive: true });
     el.addEventListener("scroll", fromBar, { passive: true });
     return () => { ro.disconnect(); window.clearInterval(tick); pane.removeEventListener("scroll", fromPane); el.removeEventListener("scroll", fromBar); };

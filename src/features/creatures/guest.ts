@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { loadBody } from "./light";
 import { actAfter, auditFacts, factsOf, inPlaceTravel, kindOf, pick, strideOf, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "./status";
 import { FALL_FROM, bodyParts, clipFor, fallDamage, groundClip, inPart, type Scene } from "./scenes";
@@ -431,6 +432,10 @@ export type Other = { id: string; name: string; at: THREE.Vector3; radius: numbe
 export type Wet = { water: (x: number, z: number) => number | null; nearest: (x: number, z: number, deep?: number) => [number, number] | null };
 
 export type GuestState = { status: Status; id: string; name: string; state: string; doing: string; at: number[]; heading: number; travelled: number; radius: number; size: number; clips: { name: string; duration: number; running: boolean }[]; moves: string[]; rests: string[]; acts: string[]; water: boolean; inWater: boolean; scene: string; foe: string | null; parts: string[]; why: string; pieces: number; headYaw: number | null; y: number; feet: number | null; needs: Needs; action: string | null; thinks: string; log: { t: number; action: string; why: string }[]; behave: BehaveState };
+/** 🪶 LIGHTMOBS: the parts a clip moves, worked out once for each clip (every track of every clip was read again each frame: 23 ms with ten krakens). */
+const clipMoves = new WeakMap<THREE.AnimationClip, Set<string>>();
+const movesOf = (c: THREE.AnimationClip) => { let m = clipMoves.get(c); if (!m) clipMoves.set(c, (m = new Set(c.tracks.map((t) => t.name.slice(0, t.name.indexOf(".")))))); return m; };
+
 /** 🦖 BEHAVE: its sheet, where it is on its patrol, how wet it is, its ragdoll. */
 export type BehaveState = { sheet: string | null; habitat: string | null; stop: number | null; stops: number; home: number[] | null; wet: number; drops: number; shed: number; ragdoll: "loading" | "falling" | "settled" | null };
 
@@ -627,7 +632,8 @@ export class Guest {
 
   /** Reads the file and makes the guest (not yet in a scene). */
   static async load(id: string, name: string, url: string, opts: { floor: boolean; y: number; water?: boolean }): Promise<Guest> {
-    const gltf = await new GLTFLoader().loadAsync(url);
+    /* 🪶 LIGHTMOBS: its light body (same parts, clips and look) when it has one. */
+    const gltf = await loadBody(new GLTFLoader(), url);
     const seed = [...id].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 11);
     /* 🕷 MOBSET: the species' whole movement set (borrowed from a same-rig sibling, else made). */
     const clips = await fillClips(url, gltf.scene, mergeParts(gltf.animations ?? [])).catch(() => gltf.animations ?? []);
@@ -1367,7 +1373,7 @@ export class Guest {
     if (this.headLook.yaw) this.stitch.rejoin(this.headLook.head);
     if (this.props.length) {
       const on = (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning()).map((a) => a.getClip());
-      for (const o of this.props) { const n = THREE.PropertyBinding.sanitizeNodeName(o.name); o.visible = on.some((c) => c.tracks.some((t) => t.name.startsWith(`${n}.`))); }
+      for (const o of this.props) { const n = THREE.PropertyBinding.sanitizeNodeName(o.name); o.visible = on.some((c) => movesOf(c).has(n)); }
     }
   }
 

@@ -19,7 +19,7 @@ const uid = (k) => `local_${String(k).padStart(8, "0")}-0000-4000-8000-000000000
 const row = (k, name, state, extra = {}) => ({ id: uid(k), name, code: name, lane: name.toLowerCase(), state, kind: "lane", lastSeen: ago(k % 9), turns: 1, ...extra });
 const C = row(84, "C84", "work", { kind: "coordinator", lane: "coordinator-84", emoji: "🧭", name: "Coordinator 84" });
 const chats = [row(31, "NOTES5", "work", { emoji: "📝", runBy: C.id }), row(32, "SANDFIX3", "work", { emoji: "🧱", runBy: C.id })];
-const prepared = ["PANEA", "PANEB", "RESEARCHX", ...Array.from({ length: 17 }, (_, i) => `JOB${i + 1}`)].map((c, i) => ({ id: `pending:${c}`, code: c, emoji: ["🎛", "🎯", "🔭"][i] ?? "🧩", state: "work", kind: "lane", runBy: C.id, title: `Job ${c}`, kit: i === 2 ? "research-lane" : "builder-lane", model: i === 2 ? "Sonnet 5.5" : "Opus 5.5" }));
+const prepared = ["PANEA", "PANEB", "RESEARCHX", ...Array.from({ length: 17 }, (_, i) => `JOB${i + 1}`)].map((c, i) => ({ id: `pending:${c}`, code: c, emoji: ["🎛", "🎯", "🔭"][i] ?? "🧩", state: "work", kind: "lane", runBy: C.id, cardNo: i + 3, title: `Job ${c}`, kit: i === 2 ? "research-lane" : "builder-lane", model: i === 2 ? "Sonnet 5.5" : "Opus 5.5" }));
 const FEED = { decisions: [], checks: [], iterations: [], questions: [],
   merges: [],
   coordinators: [{ id: C.id, name: "Coordinator 84", chats: [C, ...chats, ...prepared] }] };
@@ -42,7 +42,8 @@ const browser = await chromium.launch({ args: ["--no-sandbox"] });
 const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 }, deviceScaleFactor: 1 });
 const origin = new URL(BASE).origin;
 const posts = [];
-await ctx.route(`${HELPER}/**`, (r) => {
+const DOOR = "https://claude.ai/code/session_01StandInCoordinator84";
+const helper = (r) => {
   const u = new URL(r.request().url()), method = r.request().method();
   const cors = { "access-control-allow-origin": origin, vary: "Origin" };
   const json = (b) => r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
@@ -51,13 +52,18 @@ await ctx.route(`${HELPER}/**`, (r) => {
   if (u.pathname === "/lanes/pc") return json({ ok: true, at: Date.now(), memTotal: 0, owners: [] });
   if (u.pathname === "/lanes/tokens") return json(TOKENS);
   if (method === "POST") { posts.push({ path: u.pathname, ...JSON.parse(r.request().postData() ?? "{}") }); return json({ ok: true, at: new Date().toISOString() }); }
+  if (u.pathname.endsWith("/phone-start.json")) return json({ chat: C.id, url: DOOR });
   if (u.pathname.endsWith("/coordinator-misses.json")) return json({ list: [{ code: "C84", model: "Opus 5.5 high", missed: ["locks", "3D documents"] }] });
   if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
   return json({ ok: false });
-});
+};
+const wire = async (ctx) => {
+await ctx.route(`${HELPER}/**`, helper);
 await ctx.route("**/api/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feed: FEED, beats: [], now: Date.now() }) }));
 await ctx.route("**/api/lanes/tokens", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(TOKENS) }));
 await ctx.route(/https:\/\/api\.(github|vercel)\.com\/.*/, (r) => r.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
+};
+await wire(ctx);
 await ctx.addInitScript(() => { try { localStorage.setItem("polio.helper.seen", "1"); localStorage.setItem("polio.queue.modelChips", JSON.stringify(["Opus 5.5", "Sonnet 5.5"])); } catch {} });
 const page = await ctx.newPage();
 page.setDefaultTimeout(180_000);
@@ -119,6 +125,33 @@ try {
   check("Chats brings the panes back", (await page.locator(P).count()) === 0);
   await page.locator("[data-queue-swap]").click();
   check("the top line opens the page too", await page.locator(P).isVisible());
+  check("each start card wears its number", (await page.locator('[data-start-card="PANEA"] [data-start-no]').innerText()) === "3" && (await page.locator("[data-start-no]").count()) === prepared.length);
+  check("on the PC nothing about writing numbers", (await page.locator("[data-start-by-number]").count()) === 0);
+
+  /* 14 Dec: the same page on his phone. Start copies one message and opens the coordinator's chat; nothing goes to claude://. */
+  const pctx = await browser.newContext({ viewport: { width: 1500, height: 950 }, hasTouch: true, userAgent: "Mozilla/5.0 (Linux; Android 15; SM-S926B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36", permissions: ["clipboard-read", "clipboard-write"] });
+  await wire(pctx);
+  const went = [];
+  await pctx.route("https://claude.ai/**", (r) => { went.push(r.request().url()); return r.fulfill({ status: 204, body: "" }); }); // 204: the page stays
+  const ph = await pctx.newPage();
+  await openBoard(ph, BASE, "solface");
+  await ph.locator("[data-agents-key]").first().click();
+  await ph.locator("[data-queue-swap]").waitFor({ timeout: 180_000 });
+  await ph.locator("[data-queue-swap]").click();
+  await ph.locator("[data-agents-left] [data-start-page]").waitFor();
+  check("phone: the page says how to write it", (await ph.locator("[data-start-by-number]").innerText()).endsWith("start 3 4 5"));
+  const before2 = posts.length;
+  const pressPhone = async (sel) => { const n = went.length; await ph.locator(sel).click(); for (let i = 0; i < 60 && went.length === n; i++) await ph.waitForTimeout(50); return { url: went[n], words: (await ph.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n") }; };
+  const one = await pressPhone('[data-start-card-start="PANEA"]');
+  check("phone: Start opens the coordinator's chat", one.url === DOOR, one.url);
+  check("phone: and copies start PANEA", one.words.startsWith("start PANEA\n") && one.words.includes("cards.mjs --start PANEA"), one.words);
+  check("phone: the card says to paste it", /Paste it in the coordinator's chat/.test(await ph.locator('[data-start-card="PANEA"]').innerText()));
+  const mg = await pressPhone("[data-start-merge]");
+  check("phone: the merge card copies start MERGE", mg.url === DOOR && mg.words.startsWith("start MERGE\n"), mg.words);
+  const co = await pressPhone('[data-start-coordinator="fable"]');
+  check("phone: the coordinator card copies start COORDINATOR and its model", co.words.startsWith("start COORDINATOR\non Fable 5.2 medium\n"), co.words);
+  check("phone: no press is left for the coordinator as well", posts.slice(before2).every((p) => p.path !== "/lanes/press"));
+  await pctx.close();
   check("no page errors", errors.length === 0, errors.join(" | ").slice(0, 300));
 } catch (e) { check("ran to the end", false, e.message.slice(0, 500)); }
 await browser.close();
