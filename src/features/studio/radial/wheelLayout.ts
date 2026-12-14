@@ -76,3 +76,40 @@ export function alongSlice(dx: number, dy: number, from: number, to: number): nu
   if (off > 0.5) off -= 1;
   return Math.max(0, Math.min(1, 0.5 + off / (to - from)));
 }
+
+export interface Box { x: number; y: number; w: number; h: number }
+/**
+ * 🎡 PARTWHEEL (J, 13 Dec: "it is supposed to open OFF whatever i am clicking on especially not directly over it, thats why the
+ * missing 1/4th square or toggled circle quadrant was faced inward"): where the wheel stands beside `thing`. The thing sits in
+ * the empty quarter, its corner by the wheel's middle; with no room for that, the wheel stands clear of it on one side, the
+ * empty quarter still toward it. `lock` is the way he set it to face: kept wherever that has room.
+ */
+export function offSpot(thing: Box, win: { w: number; h: number }, reach: number, lock: Quad | null, gap = 12): { spot: XY; empty: Quad } {
+  const t = { l: thing.x - gap, t: thing.y - gap, r: thing.x + thing.w + gap, b: thing.y + thing.h + gap }, cx = thing.x + thing.w / 2, cy = thing.y + thing.h / 2, m = reach + 8;
+  const fit = (p: XY) => ({ x: Math.round(win.w < 2 * m ? win.w / 2 : Math.max(m, Math.min(win.w - m, p.x))), y: Math.round(win.h < 2 * m ? win.h / 2 : Math.max(m, Math.min(win.h - m, p.y))) });
+  const over = (s: XY, e: Quad) => { let n = 0; for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { const dx = thing.x + (thing.w * i) / 8 - s.x, dy = thing.y + (thing.h * j) / 8 - s.y; if (Math.abs(dx) < reach + gap / 2 && Math.abs(dy) < reach + gap / 2 && quadOf(dx, dy) !== e) n++; } return n; };
+  let best: { spot: XY; empty: Quad; cost: number } | null = null;
+  const look = (p: XY, e: Quad, extra: number) => {
+    const spot = fit(p), away = quadOf(cx - spot.x, cy - spot.y) === e ? 0 : 400;
+    const cost = over(spot, e) * 1000 + away + extra + Math.hypot(spot.x - cx, spot.y - cy) + (lock !== null && lock !== e ? 600 : 0) + (quadOf(win.w / 2 - spot.x, win.h / 2 - spot.y) === e ? 0 : 8);
+    if (!best || cost < best.cost) best = { spot, empty: e, cost };
+  };
+  for (const e of [0, 1, 2, 3] as const) {
+    const right = e < 2, down = e === 1 || e === 2;
+    look({ x: right ? t.l : t.r, y: down ? t.t : t.b }, e, 0);
+    look({ x: cx + (right ? -reach / 2 : reach / 2), y: down ? t.t - reach : t.b + reach }, e, 60);
+    look({ x: right ? t.l - reach : t.r + reach, y: cy + (down ? -reach / 2 : reach / 2) }, e, 60);
+  }
+  return { spot: best!.spot, empty: best!.empty };
+}
+/** Settings that do not fit a slice stand outside the wheel, on the side away from the thing, so neither is covered. */
+export function plateOff(thing: Box, spot: XY, reach: number, w: number, h: number, win: { w: number; h: number }): { x: number; y: number; maxH: number } {
+  const tall = Math.min(h, win.h - 16), g = 14, hit = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const wheel = { x: spot.x - reach, y: spot.y - reach, w: 2 * reach, h: 2 * reach };
+  const spots = [[spot.x - reach - g - w, spot.y - tall / 2], [spot.x + reach + g, spot.y - tall / 2], [spot.x - w / 2, spot.y - reach - g - tall], [spot.x - w / 2, spot.y + reach + g]].map(([x, y]) => {
+    const p = { x: Math.max(8, Math.min(win.w - w - 8, x!)), y: Math.max(8, Math.min(win.h - tall - 8, y!)), w, h: tall };
+    return { ...p, cost: hit(p, wheel) * 2 + hit(p, thing) };
+  });
+  const p = spots.reduce((a, b) => (b.cost < a.cost ? b : a));
+  return { x: Math.round(p.x), y: Math.round(p.y), maxH: win.h - 16 };
+}

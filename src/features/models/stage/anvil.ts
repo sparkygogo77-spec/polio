@@ -211,6 +211,20 @@ export class Anvil {
     st.wakeFights();
   }
 
+  /** 🎡 PARTWHEEL (J, 13 Dec: "make things buttons to press"): one of its clips, once, over its rest. */
+  private once: { m: THREE.AnimationMixer; root: THREE.Object3D } | null = null;
+  act(name: string) {
+    const root = this.now?.root, clips = [...(root?.animations ?? []), ...(root === this.st.root ? this.st.allClips : []), ...(this.st.rounds?.cells.find((x) => x.root === root)?.shot?.clips ?? [])], c = clips.find((x) => x.name === name);
+    if (!root || !c) return false;
+    this.once?.m.stopAllAction();
+    const m = new THREE.AnimationMixer(root), a = m.clipAction(c);
+    a.setLoop(THREE.LoopOnce, 1).play();
+    m.addEventListener("finished", () => { a.stop(); if (this.once?.m === m) this.once = null; });
+    this.once = { m, root };
+    this.st.wakeFights();
+    return true;
+  }
+
   /** Each frame: the item eases up, hangs, falls, bounces and lies; its rest clip breathes. */
   step(dt: number) {
     const n = this.now;
@@ -219,6 +233,7 @@ export class Anvil {
     if (Math.abs(this.holder.scale.x - s) > 1e-6) { this.holder.scale.setScalar(s); if (this.state === "lying") this.settle(); }
     if (this.state === "lying") return;
     n.mixer?.update(dt);
+    if (this.once?.root === n.root) this.once.m.update(dt); else this.once = null;
     const top = this.top, h = this.holder;
     if (this.state === "up") {
       const k = 1 - Math.exp(-dt * 12);

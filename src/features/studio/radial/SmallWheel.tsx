@@ -14,11 +14,12 @@
  */
 import * as React from "react";
 import { ChevronLeft, X, type LucideIcon } from "lucide-react";
-import { arcPath, EDGE, joinFor, middleOf, onCircle, piece, ROUND, SWELL, TURN, type Rings } from "../menuGeometry";
+import { arcPath, EDGE, joinFor, middleOf, onCircle, piece, ROUND, SWELL, type Rings } from "../menuGeometry";
 import { face, rim } from "./ring";
-import { BLUE_FACE, BLUE_RIM, frameStyle, placePopup } from "./popupPlace";
-import { alongSlice, emptyQuad, firstWheel, insideWheel, plateSpot, shareOf, valueAt, wheelSpot, type Quad, type Slice } from "./wheelLayout";
-import { wheelLook, type WheelLook } from "./wheelLooks";
+import { BLUE_FACE, BLUE_RIM, frameStyle } from "./popupPlace";
+import { alongSlice, firstWheel, insideWheel, offSpot, plateOff, shareOf, valueAt, type Box, type Slice } from "./wheelLayout";
+import { useWheelSet, wheelLook, type WheelLook } from "./wheelLooks";
+import { useStudio } from "../board/store";
 
 /** A setting a slice holds: its value in words, and what a scroll does. With a range, the slice shows it as an arc. */
 export interface WheelDial {
@@ -61,23 +62,23 @@ function skinOf(look: WheelLook, s: Slice, inside: boolean, lit: boolean): Skin 
   return { fill: face(hue, lit), rim: rim(hue, lit), ink: "#fff" };
 }
 
-export function SmallWheel({ at, keys, title, onClose, className, head, ...rest }: {
-  at: { x: number; y: number }; keys: WheelKey[]; title: string; onClose: () => void; className?: string;
+export function SmallWheel({ at, about, keys, title, onClose, className, head, ...rest }: {
+  at: { x: number; y: number }; /** the thing on the screen: the wheel stands off it */ about?: Box; keys: WheelKey[]; title: string; onClose: () => void; className?: string;
   /** What the wheel is about, in the empty quadrant until a setting opens there. */ head?: React.ReactNode;
 } & Record<`data-${string}`, string | undefined>) {
   const me = React.useRef<HTMLDivElement>(null);
   const tag = React.useRef<HTMLDivElement>(null);
-  const [look] = React.useState(wheelLook);
+  const [worn] = React.useState(wheelLook), shapeSet = useStudio((s) => s.menuShape), lock = useWheelSet((s) => s.lock);
+  const look = React.useMemo(() => ({ ...worn, shape: shapeSet }), [worn, shapeSet]);
   const [path, setPath] = React.useState<string[]>([]);
   const [open, setOpen] = React.useState<string | null>(null);
   const [hot, setHot] = React.useState<string | null>(null);
   const around = look.inside === "around";
   const reach = around ? look.reach + AROUND.gap + AROUND.thick : look.reach;
   const { x: ax, y: ay } = at;
-  const { spot, empty } = React.useMemo(() => {
-    const win = { w: window.innerWidth, h: window.innerHeight }, s = wheelSpot({ x: ax, y: ay }, win, reach);
-    return { spot: s, empty: emptyQuad({ x: ax, y: ay }, s, win) as Quad };
-  }, [ax, ay, reach]);
+  const { x: tx, y: ty, w: tw, h: th } = about ?? { x: ax - 12, y: ay - 12, w: 24, h: 24 };
+  const thing = React.useMemo(() => ({ x: tx, y: ty, w: tw, h: th }), [tx, ty, tw, th]);
+  const { spot, empty } = React.useMemo(() => offSpot(thing, { w: window.innerWidth, h: window.innerHeight }, reach, lock), [thing, reach, lock]);
   const rings: Rings = React.useMemo(() => ({ hole: look.hole, mid: look.mid, reach: look.reach }), [look]);
   const far: Rings = React.useMemo(() => ({ hole: look.reach + AROUND.gap, mid: reach, reach }), [look, reach]);
 
@@ -142,18 +143,14 @@ export function SmallWheel({ at, keys, title, onClose, className, head, ...rest 
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
   };
 
-  /* The settings stand in the empty quadrant, their corner at the middle; with no room there, beside the wheel. */
+  /* 🎡 PARTWHEEL: what he clicked is in the empty quadrant, so controls too big for a slice stand outside, clear of both. */
   const [place, setPlace] = React.useState<{ x: number; y: number; maxH: number; inWheel: boolean } | null>(null);
-  const openSlice = layers.find((l) => l.k.id === open)?.s;
-  const openTurn = openSlice ? (openSlice.from + openSlice.to) / 2 : 0;
   React.useLayoutEffect(() => {
     const el = tag.current;
     if (!el || !open) { setPlace(null); return; }
     const put = () => setPlace((was) => {
       const win = { w: window.innerWidth, h: window.innerHeight }, h = el.scrollHeight + 4;
-      const inn = plateSpot(spot, empty, TAG_W, h, win);
-      const tall = Math.min(h, win.h - 16);
-      const p = inn ? { ...inn, inWheel: true } : { ...(({ x, y }) => ({ x, y }))(placePopup({ cx: spot.x, cy: spot.y, reach, top: spot.y - reach }, TURN(openTurn), TAG_W, tall, win.w, win.h)), maxH: win.h - 16, inWheel: false };
+      const p = { ...plateOff(thing, spot, reach, TAG_W, h, win), inWheel: false };
       return was && was.x === p.x && was.y === p.y && was.maxH === p.maxH && was.inWheel === p.inWheel ? was : p;
     });
     put();
@@ -161,7 +158,7 @@ export function SmallWheel({ at, keys, title, onClose, className, head, ...rest 
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => ro.disconnect();
-  }, [open, openTurn, spot, empty, reach]);
+  }, [open, thing, spot, reach]);
 
   const right = empty < 2, down = empty === 1 || empty === 2;
   /* The plate's corner at the middle is cut round, so the middle button has its own space. */
@@ -226,7 +223,7 @@ export function SmallWheel({ at, keys, title, onClose, className, head, ...rest 
       </div>
       {/* What is under the hand, in the empty quadrant: the sandbox's thing, and the name of a small key. */}
       {!open && (head || hot) ? (
-        <div data-small-wheel-head="" style={{ pointerEvents: "none", position: "absolute", display: "flex", flexDirection: "column", gap: 4, alignItems: right ? "flex-start" : "flex-end", width: 190, [right ? "left" : "right"]: reach + 26, [down ? "top" : "bottom"]: reach + 26 }}>
+        <div data-small-wheel-head="" style={{ pointerEvents: "none", position: "absolute", display: "flex", flexDirection: "column", gap: 4, alignItems: right ? "flex-end" : "flex-start", width: 190, [right ? "right" : "left"]: 2 * reach + 8, [down ? "bottom" : "top"]: reach + 8 }}>
           {head ? <div style={{ ...frameStyle("main", 190), boxSizing: "border-box", width: "max-content", maxWidth: 190, pointerEvents: "auto", padding: "5px 8px" }}>{head}</div> : null}
           {layers.some((l) => l.k.id === hot && l.small) ? <span data-small-wheel-name="" style={{ background: "rgba(4,10,18,.94)", color: "#fff", borderRadius: 6, padding: "3px 8px", fontWeight: 700, whiteSpace: "nowrap" }}>{layers.find((l) => l.k.id === hot)!.k.label}</span> : null}
         </div>

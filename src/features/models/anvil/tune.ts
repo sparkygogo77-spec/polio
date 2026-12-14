@@ -6,12 +6,14 @@
 import { create } from "zustand";
 import { baseName } from "./items";
 import type { Values } from "./forgeRules";
+import type { Step } from "./blocks";
 
-type Kept = { off: string[]; on: Record<string, Values>; /** each part's own words and starting numbers, from its option */ words: Record<string, string>; base: Record<string, Values> };
+import type { Touch } from "./shape";
+type Kept = { off: string[]; on: Record<string, Values>; /** each part's own words and starting numbers, from its option */ words: Record<string, string>; base: Record<string, Values>; /** 🎡 PARTWHEEL: what he did to its shape, and the sets he saved */ steps?: Step[]; saved?: { name: string; state: string }[]; wears?: string };
 const KEY = "polio.anvil.tune.v1", NONE: Kept = { off: [], on: {}, words: {}, base: {} };
 const read = (): Record<string, Kept> => { try { const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as unknown; return v && typeof v === "object" ? (v as Record<string, Kept>) : {}; } catch { return {}; } };
 
-export const useTune = create<{ all: Record<string, Kept>; /** the part whose settings are open */ menu: { group: string; x: number; y: number } | null }>()(() => ({ all: typeof window === "undefined" ? {} : read(), menu: null }));
+export const useTune = create<{ all: Record<string, Kept>; /** the part whose settings are open */ menu: { group: string; x: number; y: number; touch?: Touch } | null }>()(() => ({ all: typeof window === "undefined" ? {} : read(), menu: null }));
 const keep = (all: Record<string, Kept>) => { useTune.setState({ all }); try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* this visit only */ } };
 
 export const partKey = (url: string) => baseName(url);
@@ -30,3 +32,26 @@ export function setBase(url: string, group: string, words: string, base: Values)
   return true;
 }
 export function resetPart(url: string, group: string) { const k = of(url), on = { ...k.on }; delete on[group]; keep({ ...useTune.getState().all, [partKey(url)]: { ...k, on } }); }
+
+/* 🎡 PARTWHEEL (J, 13 Dec): undo, and saved versions with the old one kept. A state is all he set: looks, numbers, parts off, shape. */
+export const partSteps = (url: string): Step[] => of(url).steps ?? [];
+const stateOf = (url: string) => { const k = of(url); return JSON.stringify({ off: k.off, on: k.on, steps: k.steps ?? [] }); };
+const past = new Map<string, { tag: string; at: number; state: string }[]>();
+/** Call before a change: the same control moved again within a second is one change. */
+export function remember(url: string, tag: string) {
+  const k = partKey(url), list = past.get(k) ?? [], last = list.at(-1), now = Date.now();
+  if (last && last.tag === tag && now - last.at < 1000) { last.at = now; return; }
+  past.set(k, [...list.slice(-79), { tag, at: now, state: stateOf(url) }]);
+}
+const putState = (url: string, state: string, more: Partial<Kept> = {}) => keep({ ...useTune.getState().all, [partKey(url)]: { ...of(url), ...(JSON.parse(state) as Pick<Kept, "off" | "on" | "steps">), ...more } });
+export const undoCount = (url: string) => past.get(partKey(url))?.length ?? 0;
+export function undo(url: string) { const last = past.get(partKey(url))?.pop(); if (last) putState(url, last.state); return !!last; }
+export function setSteps(url: string, steps: Step[]) { keep({ ...useTune.getState().all, [partKey(url)]: { ...of(url), steps } }); }
+const ORIGINAL = '{"off":[],"on":{},"steps":[]}';
+export const savedOf = (url: string) => [{ name: "Original", state: ORIGINAL }, ...(of(url).saved ?? [])];
+export const wornName = (url: string) => savedOf(url).find((v) => v.state === stateOf(url))?.name ?? "not saved";
+export function saveVersion(url: string) { const k = of(url), name = `Version ${(k.saved?.length ?? 0) + 2}`; keep({ ...useTune.getState().all, [partKey(url)]: { ...k, saved: [...(k.saved ?? []), { name, state: stateOf(url) }], wears: name } }); return name; }
+export function wearVersion(url: string, by: number) {
+  const list = savedOf(url), at = list.findIndex((v) => v.name === wornName(url)), to = list[at < 0 ? list.length - 1 : (at + by + list.length) % list.length]!;
+  remember(url, `version ${Date.now()}`); putState(url, to.state, { wears: to.name });
+}

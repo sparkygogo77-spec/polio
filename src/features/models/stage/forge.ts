@@ -17,7 +17,8 @@ import { HeatSkin, LavaPicture, LONG, Smith, Sparks, makeLavaAnvil } from "../an
 import { blows, forgeAt, forgePlan, groupOf, hammerAt, heatAt, slotOf, startOf, type PartKind, type Values } from "../anvil/forgeRules";
 import { makeAnvil } from "../anvil/pixels";
 import { bumpAnvil } from "../anvil/store";
-import { applyLook, beamFor, lampFor } from "../anvil/partLook";
+import { beamFor, lampFor } from "../anvil/partLook";
+import { wearShape } from "../anvil/shape";
 import { partKey, partOff, partValues, partWords } from "../anvil/tune";
 import type { ModelStage } from "../viewer";
 
@@ -345,8 +346,7 @@ export class Forge {
     const now = this.a.now;
     if (!now) return;
     const url = now.url;
-    applyLook(now.root, partValues(url, "gun"), (o) => !slotOf(o.name));
-    for (const p of this.parts) for (const n of p.nodes) applyLook(n.o, partValues(url, p.group));
+    wearShape(now.root, url);
     const light = this.parts.find((p) => p.kind === "Light" && p.on);
     if (light) this.lampOn(light, partValues(url, light.group)); else this.lampOff();
     const laser = this.parts.filter((p) => p.kind === "Laser");
