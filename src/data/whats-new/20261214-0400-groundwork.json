@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T04:00:00.000Z",
+  "added": [
+    {
+      "words": "The C-Panel no longer draws itself again every second: only the small parts that show seconds do.",
+      "where": "[data-agents-left]",
+      "open": ["agents"]
+    }
+  ],
+  "removed": []
+}

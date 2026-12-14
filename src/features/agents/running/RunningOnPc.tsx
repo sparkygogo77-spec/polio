@@ -117,10 +117,15 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
     return () => { window.removeEventListener("resize", put); window.removeEventListener("scroll", put, true); };
   }, [open, side]);
 
+  const asked = React.useRef(0);
+  React.useEffect(() => () => { asked.current = -1e9; }, []);
   const readNow = React.useCallback(async () => {
     if (helper === "checking") return;
     if (helper === "off") { setCan("no-helper"); return; }
+    const mine = ++asked.current;
     const r = await read();
+    /* ⚡ GROUNDWORK: an answer that comes after a newer one, or after the list is gone, is dropped. */
+    if (mine !== asked.current) return;
     setTick(Date.now());
     /* The Helper answers /health but not /lanes/chats: an older Helper refuses the path, so the read fails. */
     if (!r) { setCan("old-helper"); return; }
