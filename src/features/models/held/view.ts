@@ -5,6 +5,7 @@
  * A small yard of grass with a straw target ten blocks off stands in for the world; walking, the yard goes by.
  */
 import * as THREE from "three";
+import { onWorn } from "@/features/skins/worn";
 import { HandMotion } from "@/features/play/hand";
 import { Recoil } from "@/features/play/gunRules";
 import { heard } from "@/features/sandrounds/rules";
@@ -89,8 +90,11 @@ export class HeldStage {
     const t = this.table; t.background = new THREE.Color(0x15152a); t.add(new THREE.HemisphereLight(0xeaf0ff, 0x40405c, 1.5)); const key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(1.2, 2, 2.4); t.add(key, this.spin);
     this.hand.scene.add(this.hands.group);
     void room(this.r).then((e) => { if (this.dead) return; this.table.environment = e; this.yard.environment = e; this.yard.environmentIntensity = 0.35; this.dirty = true; });
+    /* A skin put on while it is held still is drawn too (it waited for the next move). */
+    this.offWorn = onWorn(() => { this.dirty = true; this.wake(); });
     this.wake();
   }
+  private offWorn: () => void = () => {};
   /** A target ahead, a few trees and stones that go by. */
   private scenery() {
     const put = (o: THREE.Object3D, x: number, z: number) => { o.position.x = x; o.traverse((m) => { m.castShadow = false; }); this.yard.add(o); this.props.push({ o, z }); };
@@ -236,8 +240,11 @@ export class HeldStage {
     };
   }
   dispose() {
-    this.dead = true; cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose();
+    this.dead = true; this.offWorn(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose();
     this.yard.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); for (const x of [m.material].flat() as THREE.MeshLambertMaterial[]) { x?.map?.dispose(); x?.dispose(); } });
-    this.r.dispose(); this.r.forceContextLoss();
+    this.r.dispose();
+    /* The context goes with its canvas. While the canvas is still on the page the next stage draws on it (React mounts a
+       view twice in development): a context lost here left that one black and "Opening…" for ever (⚡ GROUNDWORK). */
+    const r = this.r; window.setTimeout(() => { if (!r.domElement.isConnected) r.forceContextLoss(); }, 0);
   }
 }
