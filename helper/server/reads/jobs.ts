@@ -9,6 +9,7 @@ import { readKitsFor } from "../kits.ts";
 import { readUsage } from "../usage.ts";
 import { readWatch, watchDirsFor } from "../watch.ts";
 import { readLook, readLooks } from "../looks.ts";
+import { readPeek, readPeekAgent } from "../peek.ts";
 import { readTokens } from "../../feeds/tokens.ts";
 import { buildSnapshot } from "../feedSnapshot.ts";
 
@@ -21,6 +22,8 @@ export const JOBS = {
   looks: (file: string) => readLooks(watchDirsFor(file)),
   /** One picture, handed back as it is and never kept: the reader would hold every picture J opens. */
   look: (a: { file: string; chat: string; id: string }) => readLook(watchDirsFor(a.file), a.chat, a.id),
+  /** 🛰 WORKPEEK: one chat's background work, or one agent's words; asked afresh each time, so nothing is held for a box J shut. */
+  peek: (a: { file: string; chat: string; agent: string }) => (a.agent ? readPeekAgent(watchDirsFor(a.file), a.chat, a.agent) : readPeek(watchDirsFor(a.file), a.chat)),
   /** Not for the Builder: the Feed's copy, handed back as it is (a Map of files, a Set). */
   snapshot: (a: { file: string; modelHome?: string; now: number }) => buildSnapshot(a.file, a.modelHome, a.now),
 };

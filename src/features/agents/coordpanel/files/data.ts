@@ -107,7 +107,7 @@ export function usePreview(url: string) {
     /* ♊ NEONFIX: a tile that goes (or whose model changes) while its picture is on the way stops the request and
        makes no blob URL nobody would free; and a picture Blender never finishes is asked for a bounded number of
        times, each wait longer than the last (`previewWait`), not every 3 s for as long as the tile lives. */
-    let gone = false, t = 0, made: string | null = null, tries = 0;
+    let gone = false, t = 0, made: string | null = null, tries = 0, fails = 0;
     const stop = new AbortController();
     const ask = async () => {
       try {
@@ -124,8 +124,10 @@ export function usePreview(url: string) {
       } catch {
         /* Stopped by this tile going: not the Helper's doing. */
         if (gone) return;
-        /* A Helper from before pictures refuses the route without the header the page needs: say it once, ask no more. */
-        usePreviewsOld.setState({ old: true });
+        /* 🛰 WORKPEEK (NEONCPANEL): one failed read is not an old Helper (it may be starting again): asked twice more,
+           3 s and 4.5 s apart. A Helper from before pictures fails every time, so the third failure says it. */
+        if (fails < 2) t = window.setTimeout(ask, previewWait(fails++));
+        else usePreviewsOld.setState({ old: true });
       }
     };
     void ask();
