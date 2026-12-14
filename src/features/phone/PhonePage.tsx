@@ -214,6 +214,7 @@ export function PhonePage() {
         <header style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
           <h1 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Waiting on you</h1>
           <span data-phone-reach={lanes.feed ? "ok" : "off"} style={{ marginLeft: "auto", fontSize: 12, color: lanes.feed ? "#7dffb0" : "#ff8a96" }}>{lanes.feed ? "PC on" : lanes.asked ? "PC not reached" : "Reaching the PC…"}</span>
+          <a href="/phone/pen" data-phone-pentest="" style={{ flex: "0 0 auto", padding: "10px 12px", borderRadius: 12, border: `1px solid ${EDGE}`, color: INK, textDecoration: "none", font: "700 13px/1 inherit" }}>✒️ Try your pen</a>
         </header>
         <Fold id="rounds" title="Pictures to pick" count={w.rounds.length} open={open === "rounds"} onToggle={() => toggle("rounds")}>
           {w.rounds.length ? w.rounds.map((r) => <Round key={r.id} r={r} base={lanes.base} onFull={(r, at) => setFull({ r, at })} />) : <div style={{ color: SOFT, fontSize: 13 }}>Nothing to pick.</div>}

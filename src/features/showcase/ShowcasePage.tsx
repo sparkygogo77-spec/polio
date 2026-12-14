@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { atRest, shownInterval } from "@/core/lib/atRest";
 import { AlertTriangle, Bell, Check, Download, Heart, Inbox, Play, Plus, Rocket, Search, Star, Trash2, Volume2, Zap } from "lucide-react";
 import { useActions } from "@/core/actions";
 import { useShowcase } from "./store";
@@ -82,7 +83,7 @@ function useRandomWalk(start: number, step: number, enabled: boolean, ms: number
   const [v, setV] = React.useState(start);
   React.useEffect(() => {
     if (!enabled) return;
-    const t = window.setInterval(() => setV((x) => Math.max(0, x + (Math.random() - 0.48) * step)), ms);
+    const t = shownInterval(() => { if (!atRest("calm")) setV((x) => Math.max(0, x + (Math.random() - 0.48) * step)); }, ms);
     return () => window.clearInterval(t);
   }, [enabled, step, ms]);
   return v;

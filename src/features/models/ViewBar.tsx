@@ -10,6 +10,7 @@
  * number opens the stills, and a press on one goes back to that view (and its frame).
  */
 import * as React from "react";
+import { frameLoop } from "@/core/lib/atRest";
 import { Bird, Bone, Camera, Download, Flashlight, Gamepad2, Orbit, Undo2, X, Sun } from "lucide-react";
 import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
@@ -91,7 +92,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   const [playMenu, setPlayMenu] = React.useState(false);
   /* The stage can leave a game camera by itself (a numpad view, Reset): the keys read it. */
   React.useEffect(() => {
-    let raf = 0, last = "";
+    let last = "";
     const read = () => {
       const st = stage();
       const fl = st?.flyer?.on ? st.flyer.mode : null;
@@ -99,10 +100,8 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
       const hd = !!(st?.flyer?.on && st.flyer.hand);
       const k = `${st?.follow ?? ""}|${st?.ownCameras().join(",") ?? ""}|${fl ?? ""}|${lk ?? ""}|${pl}|${hd}|${mn}|${!!st?.holding}|${st?.playKit()?.hotbar.held.kind ?? ""}`;
       if (k !== last) { last = k; setFollowState(st?.follow ?? null); setOwn(st?.ownCameras() ?? []); setFlying(fl); setPlay({ on: pl, look: lk }); setRings(!!st?.playRings); setHand(hd); setPlayMenu(mn); setHolding(!!st?.holding); setLantern((st?.playKit()?.hotbar.held.kind ?? "lantern") === "lantern"); }
-      raf = requestAnimationFrame(read);
     };
-    raf = requestAnimationFrame(read);
-    return () => cancelAnimationFrame(raf);
+    return frameLoop(read);
   }, [stage]);
   /* 🔨 ANVIL (J, 11 Dec: "1st person camera button literal gives me the eyes of the gun instead of someone holding and
      weilding the gun"): 1st on an item is you, with it in your hand, at the anvil. */

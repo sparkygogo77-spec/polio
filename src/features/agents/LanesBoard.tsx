@@ -22,6 +22,8 @@
  * filter: a filter on something that moves repaints every frame on the CPU.
  */
 import * as React from "react";
+import { useClock } from "@/core/lib/useClock";
+import { atRest, onRest } from "@/core/lib/atRest";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { MERGE_COLOUR, type MergeLook } from "./panel/merge";
 import { Archive, ChevronDown, ChevronUp, Sliders } from "lucide-react";
@@ -127,11 +129,7 @@ const meter = { draws: 0, frames: 0, moving: false };
 if (typeof window !== "undefined") (window as unknown as { __lanesBoard?: typeof meter }).__lanesBoard = meter;
 
 /** "now", ticking once a second while it shows, for the live ages (piece H). */
-function useNow(ms = 1000): number {
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
-  return now;
-}
+const useNow = useClock;
 
 /**
  * Beside the manager's columns (J's pieces S, T and V): the same system on the
@@ -1041,13 +1039,32 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
   }, []);
   const [, draw] = React.useReducer((n: number) => n + 1, 0);
   const clock = React.useRef({ t: 0, last: 0, still: false, busy: true, over: false, dirty: false });
+  /** ⚡ BUILDERFAST: the frame loop stands when there is nothing to draw; this starts it again. */
+  const kick = React.useRef<() => void>(() => {});
+  const boardEl = frame;
   React.useEffect(() => boardShown(), []);
   React.useEffect(() => {
     const c = clock.current;
     c.still = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    let raf = 0;
+    let raf = 0, wait = 0, seen = true;
+    /* ⚡ BUILDERFAST: a loop that asks for every frame of the screen makes the browser draw the whole window that often,
+       even when this board draws 12 a second or none. Folded away, out of sight, with nobody here or no chat at work it
+       stops; drifting, it waits out the gap between two draws. */
+    const stopped = () => !seen || document.hidden || (!turn.current && !c.dirty && (c.still || !c.busy || atRest("calm")));
+    const next = () => {
+      if (raf || wait) return;
+      if (stopped()) return;
+      const gap = turn.current || c.dirty || c.over ? 0 : 1000 / IDLE_FPS - (performance.now() - c.last) - 8;
+      if (gap > 20) wait = window.setTimeout(() => { wait = 0; raf = requestAnimationFrame(frame); }, gap);
+      else raf = requestAnimationFrame(frame);
+    };
+    kick.current = () => { if (wait) { window.clearTimeout(wait); wait = 0; } if (!raf) { if (performance.now() - c.last > 250) c.last = performance.now() - 1000 / IDLE_FPS; next(); } };
     const frame = (now: number) => {
-      raf = requestAnimationFrame(frame);
+      raf = 0;
+      draws(now);
+      next();
+    };
+    const draws = (now: number) => {
       /* 🦖 MODELGRID job 5 (`ring/frameGate.ts`): one draw a frame at most; a drag draws when it moved, hover drifts at
          HOVER_FPS, idle at IDLE_FPS; at rest (no chat at work) or out of sight the clock stands. */
       const go = wantsDraw({ now, last: c.last, still: c.still, busy: c.busy, hidden: document.hidden, over: c.over, dragging: !!turn.current, dirty: c.dirty, idleFps: IDLE_FPS });
@@ -1055,9 +1072,17 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
       const dt = c.last && !c.still && c.busy ? Math.min(0.25, (now - c.last) / 1000) : 0;
       c.last = now; c.t += dt; c.dirty = false; meter.frames++; draw();
     };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    next();
+    const wake = () => kick.current();
+    const io = typeof IntersectionObserver === "function" && boardEl.current ? new IntersectionObserver((es) => { for (const e of es) seen = e.isIntersecting; if (seen) wake(); }) : null;
+    if (boardEl.current) io?.observe(boardEl.current);
+    const off = onRest("calm", (rest) => { if (!rest) wake(); });
+    document.addEventListener("visibilitychange", wake);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(wait); io?.disconnect(); off(); document.removeEventListener("visibilitychange", wake); kick.current = () => {}; };
   }, []);
+  /* A chat started work (or the board was drawn for another reason): the loop looks again. */
+  const busyNow = boardBusy(feed?.coordinators ?? []);
+  React.useEffect(() => { if (busyNow) kick.current(); }, [busyNow]);
   clock.current.busy = boardBusy(feed?.coordinators ?? []);
   meter.draws++; meter.moving = !clock.current.still && clock.current.busy;
   camera.pitch = turn.current?.pitch ?? look.tilt; camera.yaw = turn.current?.yaw ?? look.axis;
@@ -1287,6 +1312,7 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
       turn.current = { x: t0.x, y: t0.y, yaw: wrapTurn(t0.yaw + (ev.clientX - t0.x) * 0.5), pitch: wrapTurn(t0.pitch + (ev.clientY - t0.y) * 0.5) };
       /* 🦖 MODELGRID job 5: marked, drawn by the frame loop once a frame (each move used to draw on its own). */
       clock.current.dirty = true;
+      kick.current();
     };
     const up = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
@@ -1301,7 +1327,7 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
   }
   return (
-    <div data-lanes-board="beside" data-orrery="" data-orrery-idle={clock.current.busy ? "0" : "1"} data-orrery-only={onlyId ?? ""} onPointerEnter={() => { clock.current.over = true; }} onPointerLeave={() => { clock.current.over = false; }} className="relative flex h-full min-h-0 w-full flex-col select-none" style={{ color: "#fff", userSelect: "none", WebkitUserSelect: "none" }} onDragStart={(e) => e.preventDefault()}>
+    <div data-lanes-board="beside" data-orrery="" data-orrery-idle={clock.current.busy ? "0" : "1"} data-orrery-only={onlyId ?? ""} onPointerEnter={() => { clock.current.over = true; kick.current(); }} onPointerLeave={() => { clock.current.over = false; }} className="relative flex h-full min-h-0 w-full flex-col select-none" style={{ color: "#fff", userSelect: "none", WebkitUserSelect: "none" }} onDragStart={(e) => e.preventDefault()}>
       {/* At rest nothing is drawn, so a waiting piece's pulse is a two-step blink the browser runs by itself. */}
       <style>{ORRERY_REST_CSS}</style>
       <div className="absolute right-2 top-2 z-20 flex gap-1.5">

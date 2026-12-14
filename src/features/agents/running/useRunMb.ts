@@ -5,6 +5,7 @@
  * the first pane that asks and stopped with the last one.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { readRunningNow } from "./RunningOnPc";
 import { jobName, mbOfChat } from "./running";
 
@@ -14,7 +15,7 @@ import { jobName, mbOfChat } from "./running";
    read the same file again. */
 export const EVERY_MS = 10_000;
 let latest: Awaited<ReturnType<typeof readRunningNow>> = null;
-let timer: ReturnType<typeof setInterval> | null = null;
+let timer: number | null = null;
 const subs = new Set<() => void>();
 
 async function poll() {
@@ -23,7 +24,7 @@ async function poll() {
 }
 function subscribe(f: () => void) {
   subs.add(f);
-  if (!timer) { void poll(); timer = setInterval(() => void poll(), EVERY_MS); }
+  if (!timer) { void poll(); timer = shownInterval(() => void poll(), EVERY_MS); }
   return () => {
     subs.delete(f);
     if (!subs.size && timer) { clearInterval(timer); timer = null; }

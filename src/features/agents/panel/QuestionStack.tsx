@@ -16,6 +16,7 @@
  *   · 17:44 / 20:38: six looks, close to bold (`paneQuestionText.ts` Q_LOOKS), picked by J's round; kept in this browser.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { SendHorizontal, Trash2 } from "lucide-react";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
@@ -61,7 +62,7 @@ export function useQuestionLook(): QLook {
 /* Ages tick once a minute, all boxes from one clock. */
 function useMinute(): number {
   const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
+  React.useEffect(() => { const t = shownInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
   return now;
 }
 

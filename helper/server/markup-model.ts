@@ -72,6 +72,29 @@ function anchor(v: unknown): Rec | null {
   return out;
 }
 
+/** 🖍 MARKNOTES: what Select picked: its words, kind, box (Blender's axes), and blocks or parts when it has them. */
+function pickedThing(v: unknown): Rec | null {
+  const p = obj(v), box = obj(p.box), lo = vec(box.min), hi = vec(box.max), what = str(p.what, 120);
+  if (!what || !lo || !hi) return null;
+  const out: Rec = { what, kind: str(p.kind, 40) ?? "thing", box: { min: lo, max: hi } };
+  const blocks = int(p.blocks), parts = Array.isArray(p.parts) ? p.parts.map((x) => str(x, 120)).filter(Boolean).slice(0, 6) : [];
+  if (blocks !== null && blocks > 0) out.blocks = blocks;
+  if (parts.length) out.parts = parts;
+  return out;
+}
+
+/** 🖍 MARKNOTES: the moment of the take a stroke was drawn at. */
+function takeAt(v: unknown): Rec | null {
+  const t = obj(v), time = n(t.time, 3), frame = int(t.frame);
+  if (time === null || frame === null) return null;
+  const out: Rec = { time, frame };
+  const frames = int(t.frames), fps = n(t.fps, 3);
+  if (frames !== null) out.frames = frames;
+  if (fps !== null) out.fps = fps;
+  if (typeof t.paused === "boolean") out.paused = t.paused;
+  return out;
+}
+
 function face(v: unknown): Rec | null {
   const f = obj(v);
   const centre = vec(f.centre), normal = vec(f.normal, 3, 3), tri = int(f.tri);
@@ -145,9 +168,9 @@ export function markupModelRow(handovers: string, b: Rec, now: Date): ModelDone 
       const s = obj(rs);
       const shape = SHAPES.includes(s.shape as string) ? (s.shape as string) : null;
       const anchors = Array.isArray(s.anchors) ? (s.anchors as unknown[]).slice(0, MAX_ANCHORS).map(anchor).filter((a): a is Rec => !!a) : [];
-      const sc = camera(s.camera);
-      if (!shape || !anchors.length || !sc) return { ok: false, status: 400, error: `${at}, stroke ${j + 1}: a line, loop or arrow with anchors and a camera` };
-      const row: Rec = { id: int(s.id) ?? j + 1, shape, role: s.role === "target" ? "target" : "mark", camera: sc, anchors };
+      const sc = camera(s.camera), picked = pickedThing(s.picked), take = takeAt(s.take);
+      if (!shape || (!anchors.length && !picked) || !sc) return { ok: false, status: 400, error: `${at}, stroke ${j + 1}: a line, loop or arrow with anchors and a camera` };
+      const row: Rec = { id: int(s.id) ?? j + 1, shape, role: s.role === "target" ? "target" : "mark", camera: sc, anchors, ...(picked ? { picked } : {}), ...(take ? { take } : {}) };
       const screen = Array.isArray(s.screen) ? (s.screen as unknown[]).slice(0, 200).map((p) => vec(p, 2, 4)).filter(Boolean) : [];
       if (screen.length) row.screen = screen;
       const faces = Array.isArray(s.faces) ? (s.faces as unknown[]).slice(0, MAX_FACES).map(face).filter(Boolean) : [];

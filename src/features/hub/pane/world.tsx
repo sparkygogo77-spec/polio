@@ -1,6 +1,7 @@
 "use client";
 /** 🗂 PANE3 section · World tab: how far the generated world reaches, and the thoughts over every creature. */
 import * as React from "react";
+import { viewInterval } from "@/core/lib/atRest";
 import { Globe } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import type { PaneSection } from "./types";
@@ -39,7 +40,7 @@ function WorldSize({ stage }: { stage: () => ModelStage | null }) {
  */
 function GameLookRows({ stage }: { stage: () => ModelStage | null }) {
   const [s, setS] = React.useState(() => stage()?.gameLookState?.() ?? null);
-  React.useEffect(() => { const t = window.setInterval(() => setS(stage()?.gameLookState?.() ?? null), 500); return () => window.clearInterval(t); }, [stage]);
+  React.useEffect(() => { const t = viewInterval(() => setS((was) => { const now = stage()?.gameLookState?.() ?? null; return JSON.stringify(now) === JSON.stringify(was) ? was : now; }), 500); return () => window.clearInterval(t); }, [stage]);
   if (!s) return null;
   const set = (patch: Parameters<ModelStage["setGameLook"]>[0]) => { stage()?.setGameLook(patch); setS(stage()?.gameLookState?.() ?? null); };
   const box = (key: "on" | "sway" | "glow" | "beamDark", label: string, title: string) => (

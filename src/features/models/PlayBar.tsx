@@ -10,6 +10,7 @@
  * rate the take was recorded at, read from its keys (`ModelStage.fps`); frames are counted at that rate.
  */
 import * as React from "react";
+import { frameLoop } from "@/core/lib/atRest";
 import { Pause, Play } from "lucide-react";
 import type { ModelStage } from "./viewer";
 import type { Mark3d } from "@/features/markup/model/session";
@@ -34,7 +35,7 @@ export function PlayBar({ stage, className, style, slim, onEvent, marks }: { sta
   const frameNow = React.useRef(1);
   const boxRef = React.useRef<HTMLDivElement>(null), scrubRef = React.useRef<HTMLInputElement>(null), textRef = React.useRef<HTMLSpanElement>(null);
   React.useEffect(() => {
-    let raf = 0, last = "", lastFrame = -1;
+    let last = "", lastFrame = -1;
     const read = () => {
       const st = stage();
       const t = st?.timeline() ?? null;
@@ -51,10 +52,8 @@ export function PlayBar({ stage, className, style, slim, onEvent, marks }: { sta
         }
       }
       if (key !== last) { last = key; lastFrame = -1; setLine(t ? { ...t, fps } : null); }
-      raf = requestAnimationFrame(read);
     };
-    raf = requestAnimationFrame(read);
-    return () => cancelAnimationFrame(raf);
+    return frameLoop(read);
   }, [stage]);
   const has = !!line;
   const evRef = React.useRef(onEvent);

@@ -120,7 +120,7 @@ function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["fro
     setLine(why || (snap ? "Saved. It reaches your PC when its Helper next looks (about a minute)." : "Saved. It shows answered everywhere in the Builder."));
   };
   const zoom = useTextZoom();
-  const tag = !item.open ? "Answered" : sent ? "Sent" : item.kind === "question" ? "Question" : "Pick";
+  const tag = !item.open ? "Answered" : sent ? "Sent" : item.kind === "question" ? "Question" : "Rate";
   return (
     <article data-feed-item={item.id} data-kind={item.kind} data-open={waiting ? "" : undefined} data-text-zoom={zoom} style={{ zoom, display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: 14, border: `1px solid ${waiting ? `${tint}88` : EDGE}`, background: "rgba(10,8,26,0.5)", minWidth: 0 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap" }}>

@@ -17,6 +17,7 @@
  * as a show (run.ts). `DriveKeys` is J's Stop key in the C-Panel head.
  */
 import * as React from "react";
+import { stir } from "@/core/lib/atRest";
 import { Hexagon } from "lucide-react";
 import { useLiveOn } from "../livework/LiveSwitch";
 import { colourOf, CURSOR_MS } from "./model";
@@ -82,6 +83,8 @@ export function Drive() {
   React.useEffect(() => {
     if (!any) return;
     const t = setInterval(() => {
+      /* ⚡ BUILDERFAST: a chat at work here is somebody here: what it opens and plays runs. */
+      stir();
       const now = Date.now(), all = useDrive.getState().live;
       const keep = Object.fromEntries(Object.entries(all).filter(([, c]) => now - c.at < CURSOR_MS));
       if (Object.keys(keep).length !== Object.keys(all).length) useDrive.setState({ live: keep });
