@@ -99,7 +99,7 @@ try {
     check(T("A look and its shine change the gun in the hand"), l0.c !== l1.c && l2.r > l1.r, JSON.stringify([l0, l1, l2])); await shot(`${n}-3-settings`);
     const over = await page.evaluate(() => { const b = document.querySelector("[data-hand-panel]").getBoundingClientRect(), h = document.querySelector("[data-hand-panel]").parentElement.getBoundingClientRect(); return { share: (b.width * b.height) / (h.width * h.height), left: (b.left - h.left) / h.width, over: b.right > h.right + 1 || b.bottom > h.bottom + 1 }; });
     check(T("It is small, at the side, inside the view"), over.share < 0.2 && over.left > 0.5 && !over.over, JSON.stringify(over));
-    if (n === 0) console.log("  overlaps:", describe(overlaps(await panelBoxes(page, [["hand panel", "[data-hand-panel]"], ["hotbar", "[data-play-hotbar]"]]))) || "none");
+    if (n === 0) { const o = overlaps(await panelBoxes(page, [["hand panel", "[data-hand-panel]"], ["hotbar", "[data-play-hotbar]"], ["mode line", "[data-model-play-mode]"], ["rounds", "[data-sandrounds-bar]"]])); check(T("It covers nothing: hotbar, mode line"), !o.length, describe(o)); }
     /* 8: look it over */
     await press("[data-hand-look]"); const up = await until(gun, (g) => g.over >= 0.99, 8000); if (!(up?.over > 0.5)) { check(T("It floats before your eyes"), false, JSON.stringify(up?.over)); await shot(`${n}-4-fail`); continue; } const arms = await st((s) => { const g = s.playKit().gun; return [g.right, g.left].every((x) => x.group.children.every((c) => c === x.hand || !c.visible)); });
     const y0 = await st((s) => s.playKit().lookOver.yaw), vb = await page.locator("[data-hand-over]").boundingBox();
