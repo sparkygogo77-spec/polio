@@ -19,7 +19,7 @@ import { joinLines } from "./lines";
 import { registerCanvasReader } from "../canvasShots";
 import { noteInk, useNoteBase } from "../noteInks";
 import {
-  autoSentence, directionWords, gaps, leadingZones, MAX_FACES, meter, round3, sentence, stopName, stopsOf, whereWords, zoneOf, ZONES,
+  autoSentence, boxAnchors, directionWords, gaps, leadingZones, MAX_FACES, meter, round3, sentence, stopName, stopsOf, whereWords, zoneOf, ZONES,
   ADHERE, type Adhere, type Amount, type Anchor, type Camera, type Correction, type FaceHit, type Meter, type Shape, type Stop, type Stroke, type Toward, type V3, type Verb,
 } from "./correction";
 
@@ -456,7 +456,7 @@ export class Mark3d {
     const box = { min: round3([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])]), max: round3([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])]) };
     const picked = { what: p.what.slice(0, 120), kind: p.kind, box, ...(p.blocks ? { blocks: p.blocks } : {}), ...(p.parts?.length ? { parts: p.parts.slice(0, 6) } : {}) };
     const fr = screen.map(([x, y]) => [Number(((x - el.left) / el.width).toFixed(4)), Number(((y - el.top) / el.height).toFixed(4))] as [number, number]);
-    const stroke: Stroke = { id: this.nextId++, shape: "loop", role: "mark", screen: fr, anchors: [], faces: [], parts: picked.parts ?? [], zones: [], camera: this.camera(), picked };
+    const stroke: Stroke = { id: this.nextId++, shape: "loop", role: "mark", screen: fr, anchors: boxAnchors(picked), faces: [], parts: picked.parts ?? [], zones: [], camera: this.camera(), picked };
     const tt = this.stage.takeTime?.();
     if (tt) stroke.take = { time: Number(tt.time.toFixed(3)), frame: tt.frame, frames: tt.frames, fps: tt.fps, paused: tt.paused };
     const c: Correction = { n: this.nextN++, strokes: [stroke], words: this.laying ? "" : this.pendingWords };
