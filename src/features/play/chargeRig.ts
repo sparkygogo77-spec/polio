@@ -37,6 +37,8 @@ export class ChargeRig {
   readonly charger = new Charger();
   private host: PlayHost;
   private rig: LabRig;
+  /** 🔫 GUNHAND: the lantern as it is drawn in both views. */
+  itemRoots(): THREE.Object3D[] { return [this.rig.gripFp, this.rig.gripTp]; }
   private model = "";
   private kitItem = "";
   private takeId = "";
@@ -137,7 +139,7 @@ export class ChargeRig {
     if (this.bare) { this.bare = false; const url = fileOf(this.model); void this.rig.setItem(url).then(() => { this.dirty = true; this.wake(); }, () => {}); }
     const take = this.take;
     if (take.id !== this.takeId) { this.takeId = take.id; this.rig.setTake(take); this.dirty = true; }
-    const now = performance.now(), dt = this.last ? Math.min(0.25, (now - this.last) / 1000) : 0;
+    const now = performance.now(), dt = kit.frozen ? 0 : this.last ? Math.min(0.25, (now - this.last) / 1000) : 0;
     this.last = now;
     if (this.appear !== this.appearTo) {
       this.appear = this.appearTo ? Math.min(1, this.appear + dt / SUMMON_S) : Math.max(0, this.appear - dt / SUMMON_S);
@@ -246,7 +248,7 @@ export class ChargeRig {
   /** 🎭 SKINFIT (J, 12 Dec 2026: "third person views of steve or a villager skinned player doing the animations"): the body is
    *  yours, in your skin, its fists on what you hold, playing the clips your first person hands play. */
   private manFrame(kit: PlayKit, flyer: Flyer): boolean {
-    const now = performance.now(), dt = this.manLast ? Math.min(0.1, (now - this.manLast) / 1000) : 0, at = this.host.player.pos, feet = new THREE.Vector3(...at);
+    const now = performance.now(), dt = kit.frozen ? 0 : this.manLast ? Math.min(0.1, (now - this.manLast) / 1000) : 0, at = this.host.player.pos, feet = new THREE.Vector3(...at);
     this.manLast = now;
     if (!this.man) { this.man = new HeldMan(); this.host.scene3.add(this.man.root); }
     const man = this.man, m = kit.mirror(), dir = flyer.dir();

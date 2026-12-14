@@ -26,7 +26,7 @@ export function WideTool({ right }: { right: number }) {
   if (!wide) return <span ref={ref} hidden />;
   const tool = WIDE_TOOLS.find((w) => w.id === wide)!;
   return (
-    <div ref={ref} data-sandbox-wide={wide} className="absolute flex flex-col" style={{ left: 50, top: 44, bottom: room, width: `min(${wide === "animmap" ? 600 : 640}px, calc(100% - ${50 + right + 180}px))`, minWidth: 300, zIndex: 4, borderRadius: 10, background: "rgba(10,8,26,0.9)", border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif", overflow: "hidden" }}
+    <div ref={ref} data-sandbox-wide={wide} className="absolute flex flex-col" style={{ left: 50, top: 44, bottom: room, width: `min(${wide === "animmap" ? 600 : wide === "mob" ? 340 : 640}px, calc(100% - ${50 + right + 180}px))`, minWidth: 300, zIndex: 4, borderRadius: 10, background: wide === "mob" ? "rgba(10,8,26,0.42)" : "rgba(10,8,26,0.9)", backdropFilter: wide === "mob" ? "blur(3px)" : undefined, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif", overflow: "hidden" }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <div className="flex items-center gap-2" style={{ padding: "6px 8px", borderBottom: `1px solid ${EDGE}` }}>
         {tool.mark}<b style={{ fontSize: 13 }}>{wide === "mob" ? "Every setting" : wide === "bull" ? "Rage Bull lab" : "Animation map"}</b>

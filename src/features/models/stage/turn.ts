@@ -35,7 +35,7 @@ export function stepTurn(this: ModelStage, now: number, dt: number) {
   if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
   if (this.follow) this.ride();
   /* 🦅 PLAYIN: flying or walking in the sandbox moves the camera; everything else keeps living. */
-  if (this.flyer?.on) { this.flyer.step(dt, this.camera, this.controls.target, this.oneWorld()); if (this.flyer.busy()) this.isDirty = true; }
+  if (this.flyer?.on) { this.flyer.step(held ? 0 : dt, this.camera, this.controls.target, this.oneWorld()); if (this.flyer.busy()) this.isDirty = true; }
   if (this.world) { this.weighMain(); this.stepAnvil(real); this.rideWorld(this.paused ? 0 : real); }
   if (this.pingMark) this.stepPing(real);
   if (this.guests.length) this.cullFar();

@@ -8,7 +8,7 @@ import { settingsFor, type Values } from "./forgeRules";
 type Own = { r: number; m: number; c: THREE.Color };
 /** Puts the look numbers on every mesh under `root`; `into` says which children to go into (a gun leaves its parts alone). */
 export function applyLook(root: THREE.Object3D, v: Values, into: (o: THREE.Object3D) => boolean = () => true) {
-  const shine = v.shine ?? 1, metal = v.metal ?? 1, shade = v.shade ?? 1, plain = shine === 1 && metal === 1 && shade === 1;
+  const shine = v.shine ?? 1, metal = v.metal ?? 1, shade = v.shade ?? 1, tint = v.colour === undefined ? 0 : Math.max(0, Math.min(1, v.tint ?? 1)), to = new THREE.Color(v.colour ?? 0xffffff), plain = shine === 1 && metal === 1 && shade === 1 && !tint;
   const go = (o: THREE.Object3D) => {
     const m = o as THREE.Mesh;
     if (m.isMesh && !m.name.startsWith("__") && !(plain && !m.userData.forgeLook)) {
@@ -20,7 +20,7 @@ export function applyLook(root: THREE.Object3D, v: Values, into: (o: THREE.Objec
         const c = (own.c as THREE.Color).isColor ? own.c : new THREE.Color(0xffffff);
         x.roughness = Math.max(0.02, Math.min(1, own.r / Math.max(0.2, shine)));
         x.metalness = Math.max(0, Math.min(1, own.m * metal));
-        x.color.copy(c).multiplyScalar(shade);
+        x.color.copy(c).lerp(to, tint).multiplyScalar(shade);
       }
     }
     for (const c of o.children) if (into(c)) go(c);

@@ -1,0 +1,55 @@
+/**
+ * 🔫 GUNHAND: what the panel beside your hands shows, kept apart so a test can run it in node: the controls you can try, which
+ * moves belong to which part of a gun, its views, and the ready looks. J, 13 Dec 2026: "the animations seperate from the physical
+ * attachments or the views and associated attachment animations and designs WITHIN the attachment categories".
+ */
+export type HandKind = "gun" | "lantern" | "glove" | "ring" | "thing" | "block" | "hand";
+export type Try = { id: string; label: string; key: string; icon: string; /** whose settings open */ part: string; only?: HandKind[] };
+const ANY: HandKind[] = ["gun", "lantern", "glove", "ring", "thing", "block", "hand"];
+export const TRIES: Try[] = [
+  { id: "fire", label: "Fire", key: "Left", icon: "fire", part: "gun", only: ["gun"] },
+  { id: "aim", label: "Aim", key: "Right", icon: "aim", part: "sight", only: ["gun"] },
+  { id: "reload", label: "Reload", key: "R", icon: "reload", part: "mag", only: ["gun"] },
+  { id: "reload_empty", label: "Reload empty", key: "R", icon: "reload_empty", part: "mag", only: ["gun"] },
+  { id: "dry", label: "Pull it empty", key: "Left", icon: "dry", part: "gun", only: ["gun"] },
+  { id: "inspect", label: "Look it over", key: "T", icon: "inspect", part: "gun", only: ["gun"] },
+  { id: "use", label: "Use it", key: "Left", icon: "fire", part: "gun", only: ["glove", "ring", "thing", "hand", "block"] },
+  { id: "raise", label: "Raise it", key: "Right", icon: "aim", part: "gun", only: ["glove", "ring", "thing"] },
+  { id: "walk", label: "Walk", key: "W", icon: "walk", part: "gun", only: ANY },
+  { id: "sprint", label: "Sprint", key: "Ctrl", icon: "run", part: "gun", only: ANY },
+  { id: "third", label: "From outside", key: "F5", icon: "third", part: "gun", only: ANY },
+  { id: "freeze", label: "Freeze", key: "2", icon: "freeze", part: "gun", only: ANY },
+];
+export const triesFor = (k: HandKind) => TRIES.filter((t) => t.only!.includes(k));
+
+/** Each of a gun's own moves: its icon, its plain name and the part it belongs to. */
+export function moveOf(clip: string): { icon: string; label: string; part: string } {
+  const n = clip.replace(/^g_/, "").toLowerCase();
+  const own: Record<string, { icon: string; label: string; part: string }> = {
+    idle: { icon: "idle", label: "Rest", part: "gun" }, fire: { icon: "fire", label: "Fire", part: "gun" }, fire_last: { icon: "fire_last", label: "Last shot", part: "gun" }, burst: { icon: "burst", label: "Burst", part: "gun" },
+    empty: { icon: "empty", label: "Stands empty", part: "mag" }, dry: { icon: "dry", label: "Empty click", part: "gun" }, reload: { icon: "reload", label: "Reload", part: "mag" }, reload_empty: { icon: "reload_empty", label: "Reload empty", part: "mag" }, inspect: { icon: "inspect", label: "Look it over", part: "gun" },
+  };
+  if (own[n]) return own[n]!;
+  const label = n.replace(/[_-]+/g, " "), part = /mag|load/.test(n) ? "mag" : /sight|scope|aim/.test(n) ? "sight" : /light|torch|lamp/.test(n) ? "rail" : /laser/.test(n) ? "guard" : /silenc|muzzle/.test(n) ? "muzzle" : "gun";
+  return { icon: /shot|shoot|fire/.test(n) ? "fire" : /load/.test(n) ? "reload" : part === "sight" ? "aim" : part === "rail" ? "light" : /walk/.test(n) ? "walk" : /idle|rest/.test(n) ? "idle" : "play", label: label[0]!.toUpperCase() + label.slice(1), part };
+}
+/** Where to look from, turns in degrees, nearer as `zoom` grows. */
+export type View = { id: string; label: string; yaw: number; pitch: number; zoom: number };
+export function viewsFor(part: string): View[] {
+  const v = (id: string, label: string, yaw: number, pitch: number, zoom: number): View => ({ id, label, yaw, pitch, zoom });
+  if (part === "mag") return [v("side", "Side", 0, 0, 1.5), v("under", "Under", 0, -60, 1.7)];
+  if (part === "sight") return [v("behind", "Behind", 90, 8, 1.8), v("top", "Top", 0, 70, 1.6)];
+  if (part === "muzzle" || part === "rail" || part === "guard" || part === "side") return [v("side", "Side", 0, 0, 1.5), v("front", "Front", -70, 5, 1.7)];
+  return [v("left", "Left", 0, 0, 1), v("right", "Right", 180, 0, 1), v("top", "Top", 0, 70, 1), v("front", "Front", -70, 10, 1.1), v("behind", "Behind", 90, 10, 1.1)];
+}
+/** Ready looks: numbers for the same sliders. `colour` 0xrrggbb, `tint` how much of it. */
+export const DESIGNS: { id: string; label: string; show: string; values: Record<string, number> }[] = [
+  { id: "own", label: "Its own", show: "linear-gradient(135deg,#8d9096,#d7dade)", values: {} },
+  { id: "polished", label: "Polished", show: "linear-gradient(135deg,#f5f7fa,#8e98a5 50%,#fff)", values: { shine: 2, metal: 1.4, shade: 1.25 } },
+  { id: "satin", label: "Satin", show: "linear-gradient(135deg,#a9adb3,#8e9297)", values: { shine: 0.5, metal: 1, shade: 1.1 } },
+  { id: "black", label: "Black", show: "linear-gradient(135deg,#15171a,#3b3f45)", values: { shine: 0.8, colour: 0x2a2d32, tint: 1, shade: 0.75 } },
+  { id: "gold", label: "Gold", show: "linear-gradient(135deg,#8a5a12,#ffd86b 55%,#a87420)", values: { shine: 1.8, metal: 1.4, colour: 0xffc83d, tint: 1, shade: 1.2 } },
+  { id: "doom", label: "Green", show: "linear-gradient(135deg,#0d3b22,#37c878)", values: { colour: 0x37c878, tint: 0.8, shine: 1.2 } },
+];
+/** A chosen colour always shows: at no strength it starts at 80%. */
+export const colourSet = (hex: string, tint: number | undefined) => ({ colour: parseInt(hex.slice(1), 16), tint: tint && tint > 0.05 ? tint : 0.8 });

@@ -18,6 +18,7 @@ import { partName } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import { cellsOf, ladder, march, sizeWords, type Cells, type Thing } from "./things";
 import { Glow } from "./glow";
+import { HeldGlow, heldRungs, type HeldRung } from "./held";
 
 export type SelectMode = "select" | "draw";
 
@@ -120,6 +121,7 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
     canvas.style.cursor = "crosshair";
     const glow = new Glow();
     st.scene.add(glow.group);
+    const inHand = new HeldGlow(), heldOf = (r: Rung | null | undefined) => (r && "held" in r ? (r as HeldRung) : null);
     let cells: Cells | null = null, cellsOfGen: unknown = null;
     const cellsNow = (): Cells | null => {
       const gen = st.gen as unknown as { world?: Parameters<typeof cellsOf>[0]; ground?: string; seed?: number } | null;
@@ -127,10 +129,13 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       if (cellsOfGen !== gen) { cellsOfGen = gen; cells = cellsOf(gen.world, gen.ground === "sea" || gen.ground === "land" ? { ground: gen.ground, seed: gen.seed ?? 5 } : null); }
       return cells;
     };
-    const set = (l: Lit | null) => { litRef.current = l; setLit(l); glow.show(l ? l.rungs[l.at] ?? null : null); st.dirty = true; };
+    const set = (l: Lit | null) => { litRef.current = l; setLit(l); const r = l?.rungs[l.at] ?? null; glow.show(heldOf(r) ? null : r); inHand.show(st, heldOf(r)); st.dirty = true; };
 
     /** Everything the pointer could select at a spot, smallest first (the nearer of a creature and the world). */
     const rungsAt = (x: number, y: number): { rungs: Rung[]; key: string } | null => {
+      /* 🔫 GUNHAND: your hands are drawn over the world, so they are met first */
+      const own = heldRungs(st, x, y);
+      if (own) return own;
       const ray = st.rayAt(x, y);
       const rc = new THREE.Raycaster(ray.origin, ray.direction, 0, 400);
       const bs = bodies(st, model);
@@ -173,7 +178,7 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       const box = r.obj ? boxOfObj(r.obj) : r.box;
       glow.group.visible = false;
       glow.tint(null);
-      const made = mk.addPick({ what: r.what, kind: r.kind, box, blocks: r.blocks, parts: r.parts }, outline(st, box));
+      const made = mk.addPick({ what: r.what, kind: r.kind, box, blocks: r.blocks, parts: r.parts }, heldOf(r)?.line ?? outline(st, box));
       setFlash(made ? `Marked ${r.what}` : "Mark up is full (30 marks): send first");
       window.setTimeout(() => setFlash(""), 1600);
       set(null);
@@ -242,6 +247,7 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       if (had === null) el.removeAttribute("data-markup-pass"); else el.setAttribute("data-markup-pass", had);
       el.removeAttribute("data-sandselect");
       canvas.style.cursor = cursorWas;
+      inHand.show(st, null);
       glow.dispose();
       st.dirty = true;
       litRef.current = null;
