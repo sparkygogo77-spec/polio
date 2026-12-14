@@ -1,13 +1,14 @@
 "use client";
 /**
  * ⭐ RATEPLUS (J, 12 Dec 2026): the scales (concept, execution, and detail with its best in the middle), the checklist of
- * reasons, and each part on its own. Every press is kept at once and reaches the chat with the rating (`rates.ts`).
+ * reasons, and each part on its own. Every press is kept at once and goes with the round's Send (`rates.ts`).
  */
 import * as React from "react";
 import { scoreColour } from "@/features/verdict/verdictRules";
 import { useVerdicts } from "@/features/verdict/verdictStore";
+import { useDrafts } from "@/features/verdict/drafts";
 import { DETAIL, SIDE, bestParts, boxAdvice, detailColour, detailWord, flipReason, partsOf, reasonsFor, setPart, setScale, type Kind, type Rates } from "./rateRules";
-import { flushRates, keepRates, ratedOptions, ratesOf, useRates, type RoundAbout } from "./rates";
+import { keepRates, ratedOptions, ratesOf, useRates, type RoundAbout } from "./rates";
 
 const DIM = "#a9b6c8", INK = "#f6f1ff";
 const TEN = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -36,7 +37,7 @@ export function RateScales({ question, option, label = "", desc, fresh, meshes, 
 }) {
   const all = useRates((s) => s.all), r = ratesOf(all, question, option);
   useVerdicts((s) => s.all[question]);
-  React.useEffect(() => () => flushRates(question, option), [question, option]);
+  useDrafts((s) => s.all[question]);
   const put = (next: Rates) => keepRates(question, option, next);
   const parts = React.useMemo(() => [...new Set([...partsOf({ label, desc, fresh }, meshes ?? []), ...Object.keys(r.parts)])], [label, desc, fresh, meshes, r.parts]);
   const rated = about ? ratedOptions(about) : [], best = bestParts(rated), boxes = boxAdvice(rated);

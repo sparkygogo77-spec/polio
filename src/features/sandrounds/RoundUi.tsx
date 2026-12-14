@@ -21,6 +21,8 @@ import { aboutOf, optionsOf, rateKey, slideKind } from "@/features/agents/RoundS
 import { modelTake } from "@/features/agents/shownOption";
 import type { Slide } from "@/features/agents/manager";
 import { submitRound } from "@/features/models/deskstore";
+import { SendRound } from "@/features/verdict/SendRound";
+import { keysTaken, rateByKey, rateKeyOf } from "@/features/rounds/rateKeys";
 import { chooseIn, sameUrl, useSlides } from "@/features/hub/sandui/Questions";
 import { useAnvil } from "@/features/models/anvil/store";
 import { QUALITIES, hasQuality, mixed, pageOf, partName, roundNote, sayQuality, shortNew, wrap as turn, type Feel, type Mix, type Quality } from "./rules";
@@ -211,10 +213,12 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     };
     waits.current = window.setInterval(go, 250); go();
   }, [stage, at]);
-  const live = React.useRef({ step: (_: number) => {}, ask: (_: number) => {}, play: (_: boolean, _k?: string) => {} });
+  const live = React.useRef({ step: (_: number) => {}, ask: (_: number) => {}, rate: (_: number) => {}, play: (_: boolean, _k?: string) => {} });
   live.current = {
     play,
     step: (by) => { if (items.length) show(items[turn(Math.max(0, oi) + by, items.length)]!.key, view); },
+    /* 🎚 RATESEND (J, 14 Dec): 1 to 9 and 0 score the option in view */
+    rate: (n) => { const it = items[oi]; if (now && it) rateByKey(rateKey(now.s, optionsOf(now.s).find((x) => x.key === it.key) ?? {}), it.key, n); },
     ask: (by) => { const r = rounds[turn(ri < 0 ? 0 : ri + by, rounds.length)]; if (r) goTo(r.s.id, r.items[0]!.key, open ? view : "grid", by); },
   };
   React.useEffect(() => {
@@ -222,7 +226,9 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     const k = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
-      if (e.altKey || e.ctrlKey || e.metaKey || stage()?.flyer?.on) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || stage()?.flyer?.on || keysTaken()) return;
+      const score = rateKeyOf(e);
+      if (score && "score" in score) { e.preventDefault(); e.stopImmediatePropagation(); live.current.rate(score.score); return; }
       const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2 }[e.key];
       if (!by) return;
       e.preventDefault(); e.stopImmediatePropagation();
@@ -256,12 +262,14 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     return () => window.removeEventListener("keydown", q, true);
   }, [give, stage]);
 
-  const pick = async () => {
-    if (!now || !open) return;
+  /* 🎚 RATESEND: the round's one Send; a 10 is the pick, and his mix and marks go with it as they always did. */
+  const onPicks = async (picks: Record<string, string[]>): Promise<string> => {
+    if (!now || !open) return "Not sent: the round was put away.";
+    const keys = Object.values(picks).flat(), won = keys.join(", ");
     const counts = Object.fromEntries(whole.map((x) => [x.key, kept[markKey(open, x.key)]?.n ?? 0]));
-    const text = roundNote({ title: now.title, pick: at, mix, say: (q, k) => { const f = feelAt(k); return f ? sayQuality(q, f) : ""; }, marks: counts });
-    const why = now.s.kind === "question" ? await chooseIn(now.s, at) : await submitRound(now.s.id, at, text);
-    setSaid(why || `${at} is sent${Object.keys(mix).length ? " with your mix" : ""}.`);
+    const text = roundNote({ title: now.title, pick: won, mix, say: (q, k) => { const f = feelAt(k); return f ? sayQuality(q, f) : ""; }, marks: counts });
+    const why = now.s.kind === "question" ? await chooseIn(now.s, won) : await submitRound(now.s.id, won, text);
+    return why && !/^Not/.test(why) ? `Not sent: ${why}` : why;
   };
 
   /* ---- its own pixels: right of the map and the icons, left of the pane, over the bars at the bottom ---- */
@@ -423,7 +431,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
               <button type="button" data-sandrounds-step="1" aria-label="The next option" title="The next option (→)" style={key} onClick={() => live.current.step(1)}><ChevronRight size={14} /></button>
             </span>
             <button type="button" data-sandrounds-grid="" aria-pressed={view === "grid"} title={view === "grid" ? "One at a time, on the anvil" : "All of them, in the grid"} style={{ ...key, background: view === "grid" ? "rgba(70,230,255,.3)" : key.background }} onClick={() => show(at, view === "grid" ? "one" : "grid")}><Grid3x3 size={14} />{loaded < count ? `${loaded}/${count}` : null}</button>
-            <button type="button" data-sandrounds-pick={item.key} title={`Pick ${item.key}${Object.keys(mix).length ? ", with your mix" : ""}: the chat that made it gets it, with your marks`} style={{ ...key, color: "#06210f", background: "#4ff08f", border: 0 }} onClick={() => void pick()}><Check size={14} />{item.key}</button>
+            <SendRound id={now!.s.id} title={now!.title} several={now!.s.kind === "round" || now!.s.d.multi !== false} onPicks={onPicks} style={{ maxWidth: slim ? 260 : 420 }} />
             {heldRound && view === "one" && !inHand ? <button type="button" data-sandrounds-three={three ? "1" : "0"} aria-pressed={three} title={three ? "On the anvil, with its cards" : "By itself, in your hands and on you, side by side"} style={{ ...key, background: three ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setThree(!three)}><Columns3 size={14} /></button> : null}
             {shut.length && !views ? <button type="button" data-sandrounds-cards-back="" title="The closed cards back" style={key} onClick={openCards}>+{shut.length}</button> : null}
             <button type="button" data-sandrounds-close="" aria-label="Put the round away" title="Put the round away" style={key} onClick={shut1}><X size={14} /></button>

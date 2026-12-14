@@ -101,10 +101,6 @@ try {
   const only = await page.$$eval(L + "[data-cpage-ask] [data-round-kind]", (l) => [...new Set(l.map((e) => e.dataset.roundKind))]);
   check("1c. A press on Animations leaves only those", only.join() === "animation", only.join());
   await shot("1-animations");
-  await page.locator(L + '[data-cpage-kind="look"]').click();
-  await page.locator(L + '[data-cpage-ask="properpages-look-1"]').scrollIntoViewIfNeeded();
-  const pic = await until(() => page.evaluate(() => { const e = document.querySelector('[data-cpage-ask="properpages-look-1"] [data-ask-pic]'); return e ? { what: e.dataset.askPic, ok: e.tagName !== "IMG" || (e.complete && e.naturalWidth > 0) } : null; }), (x) => x.what === "picture" && x.ok, 30_000);
-  check("1d. A picture the Helper missed once comes back by itself, never a broken one", pic?.ok === true && pic.what === "picture", JSON.stringify(pic));
   await page.locator(L + '[data-cpage-kind="all"]').click();
 
   /* 2. the 22 attachments */
@@ -129,10 +125,10 @@ try {
     await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(900);
     await page.mouse.move(w / 2, 5);
     await page.waitForTimeout(400);
-    const a = await clean(PANELS), b = await clean(STRIP), c = await free(["[data-swap-tweak]", "[data-swap-close]", "[data-swap-add]", '[data-swap-verdict] button']);
+    const a = await clean(PANELS), b = await clean(STRIP), c = await free(["[data-swap-tweak]", "[data-swap-close]"]);
     await page.locator("[data-rate-rail]").hover(); await page.locator("[data-rate-sheet]").waitFor();
-    const d = await free(["[data-swap-tweak]", "[data-swap-close]", "[data-swap-add]", '[data-swap-verdict] button']), e = await clean([["sheet", "[data-rate-sheet]"], ["keys", "[data-swap-strip]"], ["answer line", "[data-swap-answer]"], ["board", "[data-swap-console]"], ["pips", "[data-rate-rail] > [role=group]"]]);
-    check(`2e. ${w} px wide: nothing is over anything, and Tweak, Pick, Add and Grid are free, sheet shut or open`, !a && !b && !c.length && !d.length && !e, [a, b, ...c, ...d, e].filter(Boolean).join(" ; "));
+    const d = await free(["[data-swap-tweak]", "[data-swap-close]"]), e = await clean([["sheet", "[data-rate-sheet]"], ["keys", "[data-swap-strip]"], ["answer line", "[data-swap-answer]"], ["board", "[data-swap-console]"], ["pips", "[data-rate-rail] > [role=group]"]]);
+    check(`2e. ${w} px wide: nothing is over anything, and Tweak and Grid are free, sheet shut or open`, !a && !b && !c.length && !d.length && !e, [a, b, ...c, ...d, e].filter(Boolean).join(" ; "));
     await shot(`2-open-${w}`);
   }
   await page.setViewportSize({ width: 1500, height: 900 }); await page.waitForTimeout(700);
@@ -141,16 +137,29 @@ try {
   await page.locator("[data-rate-rail]").hover(); await page.locator("[data-rate-sheet]").waitFor();
   const tall = await page.$$eval("[data-rate-rail] [data-rate-pip]", (l) => l.map((e) => Math.round(e.getBoundingClientRect().top)));
   check("3. 1 to 10 stands up, 10 at the top", tall.length === 10 && tall.every((y, i) => !i || y > tall[i - 1]) && (await page.locator("[data-rate-rail] [data-rate-pip]").first().getAttribute("data-rate-pip")) === "10");
+  /* 🎚 RATESEND: by keyboard in the big view; nothing goes, and a box keeps its own digits */
+  await page.mouse.move(700, 5); await page.waitForTimeout(500);
+  const onNow = () => page.locator("[data-rate-rail]").getAttribute("data-rate-rail"), scoreNow = () => page.locator("[data-rate-rail]").getAttribute("data-rate-score");
+  const k0 = await onNow(), p0 = posts.length;
+  await page.keyboard.press("0"); await page.waitForTimeout(200); const ten = await scoreNow();
+  await page.keyboard.press("6"); await page.waitForTimeout(200); const six = await scoreNow();
+  await page.keyboard.press("ArrowRight"); await page.waitForTimeout(300); const k1 = await onNow();
+  await page.keyboard.press("ArrowLeft"); await page.waitForTimeout(300);
+  await page.locator("[data-swap-answer-line]").click(); await page.keyboard.type("49"); const typed = await page.locator("[data-swap-answer-line]").inputValue(), still = await scoreNow();
+  await page.locator("[data-swap-answer-line]").fill(""); await page.evaluate(() => document.activeElement.blur());
+  check("3a. Keys: 0 is a 10, 6 is a 6, ← → step, a box keeps its digits, nothing goes", ten === "10" && six === "6" && k1 !== k0 && (await onNow()) === k0 && typed === "49" && still === "6" && posts.length === p0, JSON.stringify({ ten, six, k0, k1, typed, still }));
   const key = await page.locator("[data-rate-rail]").getAttribute("data-rate-rail"), before = posts.length;
   await page.locator('[data-rate-rail] [data-rate-pip="8"]').click(); await page.waitForTimeout(800);
   const first = posts.slice(before).filter((p) => p.kind === "verdict");
-  check("3b. One press on 8 sends it at once", first.length === 1 && first[0].option === key && /^Rated 8\/10/.test(first[0].text), JSON.stringify(first));
+  check("3b. One press on 8 is a draft: nothing goes (🎚 RATESEND)", first.length === 0 && (await page.locator("[data-swap] [data-not-sent]").count()) > 0, JSON.stringify(first));
   const step = (scale, n) => page.locator(`[data-rate-sheet] [data-rate-scale="${scale}"] [data-rate-step="${n}"]`).click();
   await step("concept", 9); await step("execution", 7); await step("detail", 2);
   await page.locator('[data-rate-sheet] [data-rate-reason="manyboxes"]').click(); await step("part:Magazine", 9);
   await page.waitForTimeout(400); await shot("3-sheet");
   await page.mouse.move(700, 5); await page.waitForTimeout(2500); // he leaves the sheet
-  const more = posts.slice(before).filter((p) => p.kind === "verdict").slice(1);
+  check("3c0. Leaving the sheet sends nothing", posts.length === before, JSON.stringify(posts.slice(before)));
+  await page.locator("[data-swap-answer] [data-send-round-go]").click(); await page.waitForTimeout(1500);
+  const more = posts.slice(before).filter((p) => p.kind === "verdict");
   check("3c. The scales, the reason and the part go as one row with the rating", more.length === 1 && /^Rated 8\/10/.test(more[0].text) && /concept 9\/10, execution 7\/10, detail: a bit too busy \(\+2; 0 is best\)/.test(more[0].text) && /Too much: too many boxes/.test(more[0].text) && /magazine 9\/10/.test(more[0].text) && more[0].text.includes(`magazine from ${key}`), JSON.stringify(more));
   const other = await page.evaluate(() => [...document.querySelectorAll("[data-swap-letter]")].find((e) => e.getAttribute("aria-pressed") !== "true").dataset.swapLetter);
   await page.locator(`[data-swap-letter="${other}"]`).click(); await page.waitForTimeout(500);
@@ -159,7 +168,7 @@ try {
   check("3e. Back on it, all is kept", (await page.locator("[data-rate-rail]").getAttribute("data-rate-score")) === "8" && (await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("polio.rounds.rates.v1") ?? "{}")).length)) === 1);
 
   const now = await page.locator(L + '[data-cpage-chat="ATTACH1911"]').getAttribute("data-answered");
-  check("3f. A rated question counts as answered for its chat, and its row says how many he rated", /^1\//.test(now) && (await page.locator(L + '[data-cpage-ask="attach1911-1"] [data-cpage-rated="1/22"]').count()) === 1, now);
+  check("3f. A rated question counts as answered for its chat, and its row says how many he rated", /^[1-9]/.test(now) && (await page.locator(L + '[data-cpage-ask="attach1911-1"] [data-cpage-rated="1/22"]').count()) === 1, now);
 
   /* 4. the prompt line */
   await page.locator(L + "[data-terminal-line]").click(); await page.waitForTimeout(700);

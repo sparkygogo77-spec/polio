@@ -16,6 +16,8 @@ import { readModelList, modelUrl, useModelList } from "../agents/coordpanel/file
 import type { ModelStage } from "../models/viewer";
 import { PlayBar } from "../models/PlayBar";
 import { DROP_ALL, voteOf, waitingOf, type ChatLine } from "./phone";
+import { wantDraw } from "./pen/want";
+import { squareOf } from "./pen/square";
 
 const INK = "#eef1ff", SOFT = "rgba(220,226,255,0.62)", EDGE = "rgba(150,170,255,0.22)";
 const STATE_COLOUR: Record<ChatLine["state"], string> = { need: "#ff5a6e", work: "#3fb6ff", rest: "#ffcf3a", park: "#b483ff", done: "#4ff08f" };
@@ -164,11 +166,18 @@ function Models({ on }: { on: boolean }) {
   );
 }
 
-type Link = { ok: boolean; on: boolean; tailscale: string | null; url: string | null; code: string | null; paired: boolean; error?: string };
+type Link = { ok: boolean; on: boolean; tailscale: string | null; url: string | null; code: string | null; paired: boolean; draw?: boolean; phone?: boolean; error?: string };
 /**
  * 📱 PHONE 2: J's own switch for the phone link (off until he presses it), the address to open on his phone and the
  * 6-digit code to type there. Read from this PC's Helper; a Helper from before this shows nothing.
  */
+function Square({ text }: { text: string }) {
+  const g = squareOf(text);
+  if (!g) return null;
+  const d = g.flatMap((r, y) => r.flatMap((on, x) => (on ? [`M${x + 4} ${y + 4}h1v1h-1z`] : []))).join("");
+  return <svg data-phone-square="" viewBox={`0 0 ${g.length + 8} ${g.length + 8}`} role="img" aria-label="Square code for your phone" shapeRendering="crispEdges" style={{ display: "block", width: 220, height: 220, margin: "0 0 10px", borderRadius: 12, background: "#fff" }}><path d={d} fill="#000" /></svg>;
+}
+
 function YourPhone() {
   const [l, setL] = React.useState<Link | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -184,16 +193,23 @@ function YourPhone() {
   if (!l) return <div style={{ color: SOFT, fontSize: 13 }}>Only on the PC, with the Helper updated.</div>;
   return (
     <div data-phone-link={l.on ? "on" : "off"}>
+      {!l.on ? <ol data-phone-steps="" style={{ margin: "0 0 12px", paddingLeft: 20, fontSize: 13.5, lineHeight: 1.6 }}><li>Put Tailscale on this PC and your phone, same sign-in on both.</li><li>Press Turn on: your phone may then look, pick and draw here.</li><li>Point your phone&rsquo;s camera at the square that shows here.</li></ol> : null}
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <span style={{ flex: 1, fontSize: 13.5 }}>{l.on ? <>On, at <b data-phone-url>{l.url}</b></> : l.tailscale ? "Off. Tailscale is on this PC." : "Off. Tailscale isn't on this PC yet."}</span>
-        <button type="button" data-phone-switch disabled={busy} onClick={() => void press("/phone/switch", { on: !l.on })} style={pressStyle(!l.on)}>{l.on ? "Turn off" : "Turn on"}</button>
+        <button type="button" data-phone-switch disabled={busy} onClick={() => { const on = !l.on; void press("/phone/switch", { on }).then(() => (on && l.draw !== undefined ? press("/phone/draw", { on }) : undefined)).then(() => wantDraw(on)); }} style={pressStyle(!l.on)}>{l.on ? "Turn off" : "Turn on"}</button>
       </div>
       {l.error ? <div style={{ marginTop: 6, fontSize: 13, color: "#ff8a96" }}>{l.error}</div> : null}
       {l.on ? (
         <div style={{ marginTop: 12 }}>
           {l.code
-            ? <div style={{ fontSize: 13, color: SOFT }}>On your phone, open the address above and type <b data-phone-code style={{ display: "block", margin: "6px 0", color: INK, font: "800 30px/1 ui-monospace, monospace", letterSpacing: "0.25em" }}>{l.code.slice(0, 3)} {l.code.slice(3)}</b>It lasts 5 minutes.</div>
+            ? <div style={{ fontSize: 13, color: SOFT }}><Square text={`${l.url}#code=${l.code}`} />Point your phone&rsquo;s camera at the square. Or open the address above and type <b data-phone-code style={{ display: "block", margin: "6px 0", color: INK, font: "800 30px/1 ui-monospace, monospace", letterSpacing: "0.25em" }}>{l.code.slice(0, 3)} {l.code.slice(3)}</b>It lasts 5 minutes.</div>
             : <div style={{ fontSize: 13, color: SOFT }}>{l.paired ? "Your phone is paired." : "No code waiting."}</div>}
+          {l.draw !== undefined ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "12px 0" }}>
+              <span style={{ flex: 1, fontSize: 13.5 }}><b style={{ display: "block" }}>Draw from your phone</b><span style={{ color: SOFT }}>{l.draw ? (l.phone ? "Your phone is drawing here now." : "On. Open a model in the Builder, then Draw on your PC on the phone.") : "Off. Your phone can only look and pick."}</span></span>
+              <button type="button" data-phone-draw={l.draw ? "on" : "off"} disabled={busy} onClick={() => { const on = !l.draw; void press("/phone/draw", { on }).then(() => wantDraw(on)); }} style={pressStyle(!l.draw)}>{l.draw ? "Turn off" : "Turn on"}</button>
+            </div>
+          ) : null}
           <button type="button" data-phone-newcode disabled={busy} onClick={() => void press("/phone/code", {})} style={{ ...pressStyle(false), marginTop: 8, padding: "8px 12px", minHeight: 36, fontSize: 13 }}>{l.paired ? "Pair another code" : "New code"}</button>
         </div>
       ) : null}
@@ -211,10 +227,11 @@ export function PhonePage() {
   return (
     <main data-phone style={{ minHeight: "100dvh", color: INK, background: "radial-gradient(120% 70% at 70% 0%, #2a1650 0%, #120a2a 45%, #05040d 100%)", fontFamily: "inherit" }}>
       <div style={{ maxWidth: 520, margin: "0 auto", padding: "16px 16px 40px" }}>
-        <header style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
+        <header style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
           <h1 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Waiting on you</h1>
           <span data-phone-reach={lanes.feed ? "ok" : "off"} style={{ marginLeft: "auto", fontSize: 12, color: lanes.feed ? "#7dffb0" : "#ff8a96" }}>{lanes.feed ? "PC on" : lanes.asked ? "PC not reached" : "Reaching the PC…"}</span>
           <a href="/phone/pen" data-phone-pentest="" style={{ flex: "0 0 auto", padding: "10px 12px", borderRadius: 12, border: `1px solid ${EDGE}`, color: INK, textDecoration: "none", font: "700 13px/1 inherit" }}>✒️ Try your pen</a>
+          <a href="/phone/draw" data-phone-alone="" style={{ flex: "0 0 auto", padding: "10px 12px", borderRadius: 12, border: `1px solid ${EDGE}`, color: INK, textDecoration: "none", font: "700 13px/1 inherit" }}>Draw</a>
         </header>
         <Fold id="rounds" title="Pictures to pick" count={w.rounds.length} open={open === "rounds"} onToggle={() => toggle("rounds")}>
           {w.rounds.length ? w.rounds.map((r) => <Round key={r.id} r={r} base={lanes.base} onFull={(r, at) => setFull({ r, at })} />) : <div style={{ color: SOFT, fontSize: 13 }}>Nothing to pick.</div>}

@@ -1,0 +1,26 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T03:30:00Z",
+  "added": [
+    {
+      "words": "The animation map stands in the sandbox as your drawing: walk along Godzilla and the T-rex from where they meet to every ending, and play any branch",
+      "where": "[data-animtree-bar]",
+      "open": [
+        "[data-sandbox-panel-icon=\"interfaces\"]",
+        "[data-sandui-open=\"animtree\"]"
+      ],
+      "in": "The sandbox, Interfaces, Animation map in the world"
+    },
+    {
+      "words": "The First-person lab is one slim strip at the top of the view, rated 1 to 10, with its own place on that map",
+      "where": "[data-fplab-panel]",
+      "open": [
+        "[data-model-follow=\"held\"]"
+      ],
+      "in": "The sandbox, Held"
+    }
+  ],
+  "removed": [
+    { "words": "The First-person lab's side panel, and its Pick, Bad and Again keys" }
+  ]
+}

@@ -12,8 +12,9 @@
  * effort is on hover; a press asks for the next effort.
  */
 import * as React from "react";
+import { useClock } from "@/core/lib/useClock";
 import { AlarmClock, BookOpen, Briefcase, CircleCheck, Activity, Hand, Pause, Clock, Cog, Coins, Crown, Feather, FileDown, FilePen, Flag, Folder, Footprints, Gem, GitMerge, Hourglass, LayoutGrid, Leaf, MessageSquare, Minimize2, Moon, Package, PenLine, Repeat, RotateCw, Sparkles, Tag, Users } from "lucide-react";
-import type { LaneChat } from "../lanes";
+import { ageOf, type LaneChat } from "../lanes";
 import { EFFORTS, modelOf } from "../manager";
 import { useWatch, useWatching } from "../watch/store";
 import { compactionsOf, jobsOf, tokens, type Spent } from "../watch/watch";
@@ -243,7 +244,9 @@ export function ModelMark({ chat, set, asked = null, onEffort }: { chat: Pick<La
 
 export interface InfoLineProps { chat: LaneChat; picks: FeedPicks; set: MarkSet; now: number; age: string; askedAt: (string | number)[]; lead?: React.ReactNode; coordName?: (id: string) => string; asked?: { model: string; effort: string } | null; onEffort?: (model: string, effort: string) => void; /** 🧩 CPANELQ: the stop square, after the time. */ end?: React.ReactNode }
 /** The one info line. Each fact names itself on hover (a short summary), but its number is always in view. */
-export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName, asked, onEffort, end }: InfoLineProps) {
+export function InfoLine({ chat, picks, set, askedAt, lead, coordName, asked, onEffort, end }: InfoLineProps) {
+  /* ⚡ GROUNDWORK: the line counts its own seconds; the panel round it does not draw again for them. */
+  const now = useClock(), age = ageOf(chat.lastSeen || chat.sentAt, now);
   useWatching();
   const mine = useWatch((s) => s.read?.chats[chat.id] ?? null);
   const read = useWatch((s) => s.read);

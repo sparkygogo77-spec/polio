@@ -25,6 +25,8 @@ import { setInbox } from "./inbox/store";
 import { foldAnswers } from "../../../helper/server/answered.ts";
 import { HERE_KEY, addHere, herePresses, readHere, type ChoosePress } from "../hub/askState";
 import { setTagWords } from "@/features/verdict/verdictStore";
+import { tookBack } from "@/features/verdict/drafts";
+import { reopen } from "@/features/verdict/draftRules";
 
 /** 🫀 HELPERSTEADY: the PC at 100% answers late, not never; a Helper that is off refuses at once and is not waited for. */
 const WAIT_MS = 15_000, HEALTH_WAIT_MS = 8_000;
@@ -126,14 +128,16 @@ const feedOf = (k: Kept, asked = true): Feed => {
 /** ⚡ BUILDERFAST: the chats checked once per text, and the very same object again while the beats change no chat's state (so no pane draws again). */
 let checked: { from: unknown; here: string; feed: LanesFeed } | null = null, drawn: { of: LanesFeed; feed: LanesFeed } | null = null;
 export function checkedFeed(raw: { feed: unknown; beats?: LaneBeat[] }, here: ChoosePress[], now: number): LanesFeed {
-  const said = JSON.stringify(here);
-  if (!checked || checked.from !== raw.feed || checked.here !== said) checked = { from: raw.feed, here: said, feed: readFeed(here.length ? foldAnswers(raw.feed, here) : raw.feed)! };
+  const back = typeof window === "undefined" ? [] : tookBack(), said = JSON.stringify([here, back]); // 🎚 RATESEND: a round he took back is open again
+  if (!checked || checked.from !== raw.feed || checked.here !== said) checked = { from: raw.feed, here: said, feed: readFeed(here.length ? foldAnswers(reopen(raw.feed, back), here) : reopen(raw.feed, back))! };
   const of = checked.feed, next = withBeats(of, raw.beats, now);
   const was = drawn?.of === of ? drawn.feed : null;
   if (was && was.coordinators.every((c, i) => c.chats.every((x, j) => x.state === next.coordinators[i]!.chats[j]!.state))) return was;
   drawn = { of, feed: next };
   return next;
 }
+/** 🎚 RATESEND: J took his answer back: it is not answered here any more. */
+export function unanswerHere(id: string) { put(HERE_KEY, JSON.stringify(readHere(store(HERE_KEY), Date.now()).filter((r) => r.id !== id))); }
 /** ❓ QFIX2: J answered or scrapped a question here: keep it, and the feed drops it at once. */
 export function answeredHere(id: string, answer: string) {
   put(HERE_KEY, JSON.stringify(addHere(readHere(store(HERE_KEY), Date.now()), { id, answer, at: Date.now() })));

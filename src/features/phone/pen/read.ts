@@ -65,6 +65,8 @@ export function penPhone(model: string): PenPhone | null {
   if (k === "G998") return { name: "Galaxy S21 Ultra", pen: "extra", words: "It takes an S Pen, sold on its own." };
   const fold: Record<string, string> = { F926: "Galaxy Z Fold3", F936: "Galaxy Z Fold4", F946: "Galaxy Z Fold5", F956: "Galaxy Z Fold6" };
   if (fold[k]) return { name: fold[k]!, pen: "fold", words: FOLD };
+  const plain: Record<string, string> = { S901: "Galaxy S22", S906: "Galaxy S22+", S911: "Galaxy S23", S916: "Galaxy S23+", S921: "Galaxy S24", S926: "Galaxy S24+", S931: "Galaxy S25", S936: "Galaxy S25+" };
+  if (plain[k]) return { name: plain[k]!, pen: "none", words: "It has no pen layer (of this family only the Ultra has one), so an S Pen does nothing on it. Your finger, or a rubber-tip stylus, draws and drags everything." };
   if (k === "F966") return { name: "Galaxy Z Fold7", pen: "none", words: "Samsung took the pen layer out of this one, so no S Pen works on it. Your fingers do everything here." };
   return null;
 }

@@ -20,6 +20,8 @@ export function placesHooks(c: HookCtx) {
     },
     /* ⚙ ENGINE (tests/engine.mjs): what a view did (frames, shadow maps, in frame), the sun, and a pixel of the model. */
     engine: (id: string) => live.get(id)?.stage.engineStats() ?? null,
+    /* ⚡ GROUNDWORK: a view moving on purpose does not hold still while nobody is there */
+    moveOnPurpose: (id: string, on: boolean) => live.get(id)?.stage.moveOnPurpose(on),
     lookAtSun: (id: string) => live.get(id)?.stage.lookAtSun(),
     pixelAt: (id: string, p: [number, number, number]) => live.get(id)?.stage.pixelAt(p) ?? null,
     /** 🐢 STUTTER: what the model's renderer holds on the GPU now (tests/stutter.mjs). */

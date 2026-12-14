@@ -58,6 +58,8 @@ try {
     const glb = all.iterations.find((x) => x.id === id).options[0].glb.split("/LanternLive/")[1].replace(/\.glb$/, ".baked.glb"), file = fs.existsSync(path.join(LANTERNS, glb)) ? glb : glb.replace(".baked", "");
     await page.evaluate(([name, url]) => { window.__floatModels.sandbox([{ name, url }]); }, ["gun_" + path.basename(file), "http://127.0.0.1:47821/projects/model?path=" + encodeURIComponent("guns/" + file)]);
     await until(() => st((s, n) => !!(s.src ?? "").includes(n) && !!s.anvil?.now && s.holdItem(), encodeURIComponent(path.basename(file))), (x) => x, 400_000);
+    /* a swap of the sandbox still settling puts him back on the ground view: taken in hand again */
+    for (let i = 0; i < 20; i++) { await page.waitForTimeout(700); const on = await st((s) => !!s.flyer?.on && s.flyer.play); if (!on) { await st((s) => s.holdItem()); i = Math.max(0, i - 4); } else if (i > 5) break; }
     return until(gun, (g) => g.modelLoaded && g.take.includes(path.basename(file, ".glb")), 120_000);
   };
   const guns = process.env.GUNS?.split(",") ?? want;

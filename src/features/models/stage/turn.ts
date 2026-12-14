@@ -6,6 +6,7 @@
 import type { ModelStage } from "../viewer";
 import { MOVE_TUNE } from "@/features/creatures/moveTune";
 import { comfortAmount } from "@/features/playtest/feel/comfort";
+import { drawAsOne } from "@/features/creatures/oneBody";
 import { freeScene, giveKit } from "./kit";
 import * as smart from "./smart";
 
@@ -56,7 +57,9 @@ export function stepTurn(this: ModelStage, now: number, dt: number) {
     /* Keeps the frame rate: a view that runs slow for a while is drawn a step less sharp, and sharp again when it can. */
     if (this.pace.tick(this.lastDrawn ? now - this.lastDrawn : 0)) { this.renderer.setPixelRatio(this.pace.ratio); this.resize(); this.isDirty = false; }
     this.lastDrawn = now;
-    this.draw();
+    /* 🪶 LIGHTMOBS: each creature of the world drawn as one body, not part by part. */
+    if (this.world) drawAsOne(this.scene, [...(this.root && !this.mainIsItem() ? [this.root] : []), ...this.guests.filter((g) => !g.item).map((g) => g.root)], this.camera, this.renderer.domElement.height, () => this.draw());
+    else this.draw();
   } else this.lastDrawn = 0;
 }
 
@@ -86,7 +89,7 @@ export function drawStage(this: ModelStage) {
 }
 
 export function disposeStage(this: ModelStage) {
-  this.anvil?.forge.dispose(); this.rounds?.dispose(); this.person?.dispose(); smart.freeSmart(this);
+  this.anvil?.forge.dispose(); this.rounds?.dispose(); this.tree?.dispose(); this.person?.dispose(); smart.freeSmart(this);
   this.flyer?.end();
   this.playArm?.dispose();
   for (const d of this.labels.values()) d.remove();

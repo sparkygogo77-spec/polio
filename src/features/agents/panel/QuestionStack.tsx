@@ -25,6 +25,9 @@ import { sizesOf } from "../inbox/qboardLook";
 import { SHOWN_OPTIONS, flipPick, judgedOf, picksWords, scrapWords, type Judge, type Judged } from "../../hub/askState";
 import { useVerdicts } from "../../verdict/verdictStore";
 import { VerdictButtons } from "../../verdict/VerdictButtons";
+import { SendRound } from "../../verdict/SendRound";
+import { KEYS_HINT, rateByKey, useRateKeys } from "../../rounds/rateKeys";
+import { wantOption } from "../shownOption";
 import { sameFile, spawnAsk, useSpawn } from "../../models/spawn";
 import { Q_LOOKS, ageWords, bareQuestion, lookOf, optionLabel, type QLook } from "./paneQuestionText";
 import { emoteOf } from "../../rounds/clipEmote";
@@ -118,19 +121,14 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
   const ink = look.option;
   const btn = (on: boolean): React.CSSProperties => ({ height: Math.round(z.fs(24)), padding: "0 9px", borderRadius: 6, fontSize: z.fs(11.5), fontWeight: 800, color: on ? "#14030f" : ink, background: on ? "#fff" : "rgba(255,255,255,.1)", border: `1px solid ${on ? "#fff" : "rgba(255,255,255,.26)"}`, cursor: "pointer", textShadow: "none" });
   const answer = picksWords(picks.map((k) => k.toUpperCase()));
-  /* 🗳 ROUNDTIDY (J, 9 Dec: "when all of the options are mark it should be auto sent"): once every option is judged (or
-     every option is ticked), the answer goes by itself, once, a moment later (a mark taken back in that moment stops it). */
-  /* 🗳 ROUNDTIDY2 (J, 10 Dec 07:51: "when i like an attempt i cant even click pick because it sends immedaitely"): a box of
-     one option never sends by itself (its one Pick is a mark, not the answer), and the wait is 3 s with Wait to stop it. */
-  const auto = keys.length > 1 ? autoAnswer(keys, picks, j.marks) : "";
-  const sentAuto = React.useRef("");
-  const [held, setHeld] = React.useState("");
-  React.useEffect(() => {
-    if (!auto || sentAuto.current === auto || busy || held === auto) return;
-    const t = window.setTimeout(() => { sentAuto.current = auto; void send(() => onChoose(auto), `Every option marked: sent ${auto}.`); }, 3000);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, held]);
+  /* 🎚 RATESEND (J, 13 Dec: "it never should have gone in the first place without me sending it"): nothing goes by itself
+     any more, also not once every option is marked (9 Dec). A round is rated and a 10 is the pick; a question of words keeps its ticks. */
+  const rated = b.kind === "round" || b.options.some((x) => !!(x.still || x.take || x.clip));
+  /* 🎚 RATESEND (J, 14 Dec): the numbers rate the option pointed at, ← → step along, and the big view follows. */
+  useRateKeys(hot && rated && shown.length > 0, {
+    rate: (n) => { const k = lit ?? at ?? shown[0]!.key; setLit(k); rateByKey(b.id, k, n); },
+    step: (by) => { const i = shown.findIndex((x) => x.key === (lit ?? at)), to = shown[i < 0 ? 0 : (i + by + shown.length) % shown.length]!.key; setLit(to); setTip(null); wantOption(b.id, to); },
+  });
   /* The words show whole when the question has no options, or once the terminal line was pressed. */
   const wordsShown = !b.options.length || wide;
   /* A hover in the box opens the full view; a press on the box (not on an option, a button or the line) keeps it. */
@@ -152,10 +150,6 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
       {/* 🧩 CPANELQ (J, 9 Dec: "the questions on the explained extremely poorly"): the question always reads first, three lines
           at most until the line is pressed, in the panel's plain sans type. */}
       <span data-qbox-words="" data-qbox-words-whole={wordsShown ? "1" : "0"} style={{ fontFamily: QSANS, fontSize: 12.5, lineHeight: 1.4, color: look.words, fontWeight: 600, whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...(wordsShown ? {} : { display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical" as const, overflow: "hidden" }) }}>{bare}</span>
-      {auto && !said ? <span data-qbox-auto={auto} data-qbox-auto-held={held === auto ? "1" : "0"} role="status" className="flex items-center gap-2" style={{ fontSize: 11.5, fontWeight: 800, color: look.picked }}>
-        {held === auto ? "Every option marked: press Send when ready." : "Every option marked: sending in 3 s…"}
-        {held === auto ? null : <button type="button" data-qbox-auto-wait="" onClick={(e) => { e.stopPropagation(); setHeld(auto); }} style={{ ...btn(false), height: 20, fontSize: 10.5 }}>Wait</button>}
-      </span> : null}
       {j.done ? <span data-qbox-done="" role="status" style={{ fontSize: 11.5, fontWeight: 800, color: look.picked }}>Done: waiting for the chat to make the next grid.</span> : null}
       <ul data-qbox-lines={b.options.length} data-qbox-shown={shown.length} className="m-0 flex list-none flex-col gap-1 p-0">
         {shown.map((x) => {
@@ -164,22 +158,22 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
           const big = !!x.take && (peek === x.key || at === x.key), sq = Math.round(z.fs(44));
           return (
             <React.Fragment key={x.key}>
-            <li data-qbox-option={x.key} data-qbox-picked={on ? "1" : "0"} data-qbox-pos={lighted ? "mid" : "off"} data-qbox-tags-open={at === x.key ? "1" : "0"} role="checkbox" aria-checked={on} tabIndex={0}
-              aria-label={`${on ? "Picked" : "Pick"} ${x.key.toUpperCase()} ${x.label}`} title={`${x.key.toUpperCase()} ${x.label}${x.desc ? `: ${x.desc}` : ""}. Press to ${on ? "un-pick" : "pick"} it (several OK).`}
+            <li data-qbox-option={x.key} data-qbox-picked={on ? "1" : "0"} data-qbox-pos={lighted ? "mid" : "off"} data-qbox-tags-open={at === x.key ? "1" : "0"} role={rated ? "button" : "checkbox"} aria-checked={rated ? undefined : on} tabIndex={0}
+              aria-label={`${rated ? "Rate" : on ? "Ticked" : "Tick"} ${x.key.toUpperCase()} ${x.label}`} title={`${x.key.toUpperCase()} ${x.label}${x.desc ? `: ${x.desc}` : ""}. Press to ${rated ? "rate it 1 to 10" : on ? "un-tick it" : "tick it (several OK)"}.`}
               onMouseEnter={(e) => {
                 setLit(x.key);
                 if (x.still || x.take || em) { setTip(null); return; }
                 const r = e.currentTarget.getBoundingClientRect(), col = e.currentTarget.closest("[data-manager-column]")?.getBoundingClientRect();
                 const left = (col?.right ?? r.right) + 10;
                 setTip(left + 300 <= window.innerWidth ? { key: x.key, top: Math.max(8, Math.min(r.top - 6, window.innerHeight - 220)), left } : null);
-              }} onClick={() => { pick(x.key); if (!x.take) openTags(b.id, x.key); }}
-              onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); pick(x.key); openTags(b.id, x.key); } }}
-              data-qbox-unchecked={on ? undefined : ""}
+              }} onClick={() => { if (rated) setTalk(x.key); else pick(x.key); openTags(b.id, x.key); }}
+              onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (rated) setTalk(x.key); else pick(x.key); openTags(b.id, x.key); } }}
+              data-qbox-unchecked={on || rated ? undefined : ""}
               className={`flex cursor-pointer select-none gap-2 rounded-md ${big ? "items-start" : "items-center"}`}
               style={{ padding: "4px 6px", fontFamily: QSANS, background: on ? look.pickedBg : lighted ? "rgba(255,255,255,.08)" : "transparent", border: `1px solid ${on ? look.picked : "transparent"}` }}>
               {/* 🗳 ROUNDTIDY2 (J, 10 Dec 07:40: "a red glow on hover indicating no checkmark on a box that appears on hover"):
                   the tick box shows only on a pointed-at or ticked option; pointed at and not ticked, the row glows red. */}
-              <span aria-hidden data-qbox-tick={x.key} className="grid shrink-0 place-items-center rounded" style={{ width: 16, height: 16, fontSize: 11, fontWeight: 900, color: "#14030f", background: on ? look.picked : "transparent", border: `1.5px solid ${on ? look.picked : "#ff5470"}` }}>{on ? "✓" : ""}</span>
+              {rated ? null : <span aria-hidden data-qbox-tick={x.key} className="grid shrink-0 place-items-center rounded" style={{ width: 16, height: 16, fontSize: 11, fontWeight: 900, color: "#14030f", background: on ? look.picked : "transparent", border: `1.5px solid ${on ? look.picked : "#ff5470"}` }}>{on ? "✓" : ""}</span>}
               {/* 🗳 ROUNDTIDY2 (J, 10 Dec 03:54: "that should be the model 3d view good camera angle"): the left square is the model. */}
               {x.take ? (<ModelSquare url={x.take.url} clip={x.clip ?? ""} k={x.key} label={x.label} px={sq} kept={at === x.key} edge={on ? look.picked : "rgba(255,255,255,.25)"}
                   onPoint={(p) => setPeek((k) => (p ? x.key : k === x.key ? null : k))} onPress={() => openTags(b.id, x.key)} />
@@ -222,17 +216,17 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
             {x.take && at === x.key && talk !== x.key ? (
               <button type="button" data-qbox-talk={x.key} onClick={(e) => { e.stopPropagation(); setTalk(x.key); }} className="flex min-w-0 items-center gap-1 rounded-md text-left"
                 style={{ height: 24, margin: "0 6px 0 30px", padding: "0 8px", border: `1px solid ${look.termEdge}`, background: look.term, fontFamily: "ui-monospace, Consolas, monospace", fontSize: 11, color: SOFT, cursor: "text" }}>
-                <span aria-hidden style={{ color: look.caret, fontWeight: 900 }}>›</span><span className="truncate">Judge {x.key.toUpperCase()} or say something about it…</span>
+                <span aria-hidden style={{ color: look.caret, fontWeight: 900 }}>›</span><span className="truncate">Rate {x.key.toUpperCase()} or say something about it…</span>
               </button>
             ) : null}
             {/* ✏️ MARKSNAP (J, 8 Dec 02:16: "i have C selected here and once i stop hovering D becomes the one it wants me to make
                 a note for … make it within its box instead of all sharing the same"): an option's Judge row, its tags and its
                 words sit right under that option, never in one row at the box's foot that follows the pointer. */}
-            {at === x.key && (!x.take || talk === x.key) ? (
+            {rated && at === x.key && (!x.take || talk === x.key) ? (
               <li data-qbox-judge={x.key} data-qbox-judge-under={x.key} className="flex flex-wrap items-center gap-1" style={{ fontSize: 11, color: SOFT, margin: "0 6px 2px 30px", padding: "4px 6px", borderRadius: 6, borderLeft: `2px solid ${look.caret}`, background: "rgba(255,255,255,.04)" }} onClick={(e) => e.stopPropagation()}>
-                <span>Judge <b style={{ color: "#fff" }}>{x.key.toUpperCase()}</b>:</span>
+                <span>Rate <b style={{ color: "#fff" }}>{x.key.toUpperCase()}</b>:</span>
                 <button type="button" data-qbox-tags-shut="" aria-label="Put these tags away" title="Put these tags away" onClick={() => closeTags()} style={{ marginLeft: "auto", order: 99, border: 0, background: "transparent", color: SOFT, cursor: "pointer", fontSize: 12, padding: "0 4px" }}>×</button>
-                <VerdictButtons question={b.id} option={x.key} answer={false} size="tiny" subject={`${b.title} ${x.label}`} />
+                <VerdictButtons question={b.id} option={x.key} size="tiny" subject={`${b.title} ${x.label}`} />
               </li>
             ) : null}
             </React.Fragment>
@@ -252,10 +246,12 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
                 <span data-qbox-explain-words="" style={{ fontSize: 12.5, lineHeight: 1.45, color: x.desc ? "#e6e0f5" : SOFT, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{x.desc || "Its chat gave no more words for this choice."}</span>
               </div>
             </div>
-            <div style={{ fontSize: 10.5, color: SOFT, marginTop: 8 }}>{picks.includes(x.key) ? "Picked. Press it again to un-pick." : "Press it to pick it (several OK), then send."}</div>
+            <div style={{ fontSize: 10.5, color: SOFT, marginTop: 8 }}>{rated ? "Press it to rate it 1 to 10, then Send. A 10 is the pick." : picks.includes(x.key) ? "Ticked. Press it again to un-tick." : "Press it to tick it (several OK), then send."}</div>
           </div>, document.body);
       })() : null}
       {extra ? <button type="button" data-qbox-more={extra} aria-expanded={more} onClick={() => setMore((m) => !m)} style={{ ...btn(false), alignSelf: "flex-start" }}>{more ? "Fewer" : `More (${extra})`}</button> : null}
+      {rated && hot ? <span data-rate-keys-hint="" style={{ fontSize: 10.5, color: SOFT }}>{KEYS_HINT}</span> : null}
+      <SendRound id={b.id} title={b.title} onPicks={(p) => onChoose(Object.values(p).flat().join(", "))} />
       <form data-qbox-controls="" className="flex min-w-0 items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (own.trim()) { const w = own.trim(); void send(async () => (await onChoose(w)) || (await sendPicturesAfter(pp, b.chat, `Pictures with J's answer to "${b.title}": ${w}`)), "Answered in your words."); } else if (picks.length) void send(() => onChoose(answer), `Sent ${answer}.`); }}>
         <span data-qbox-terminal="" className="flex min-w-0 flex-1 items-center gap-1 rounded-md" onClick={() => { if (!own) setWide((w) => !w); }}
           style={{ height: 26, padding: "0 8px", border: `1px solid ${look.termEdge}`, background: look.term, fontFamily: "ui-monospace, Consolas, monospace", cursor: "text" }}>
@@ -265,7 +261,7 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
             style={{ flex: 1, minWidth: 0, border: 0, outline: "none", background: "transparent", color: "#fff", fontSize: 11 }} />
           {age ? <span data-qbox-age={age} title={`Asked ${age === "now" ? "just now" : `${age} ago`}`} className="shrink-0" style={{ fontSize: 10.5, fontWeight: 700, color: look.age, fontFamily: "Inter, system-ui, sans-serif" }}>{age}</span> : null}
         </span>
-        <button type="submit" data-qbox-choose={answer} disabled={busy || (!picks.length && !own.trim())} title={own.trim() ? "Send your words as the answer" : picks.length ? `Send ${answer}` : "Press options to pick, or type an answer"} aria-label={own.trim() || !picks.length ? "Send your answer" : `Send ${answer}`}
+        <button type="submit" data-qbox-choose={answer} disabled={busy || (!picks.length && !own.trim())} title={own.trim() ? "Send your words as the answer" : picks.length ? `Send ${answer}` : "Tick an answer, or type one"} aria-label={own.trim() || !picks.length ? "Send your answer" : `Send ${answer}`}
           className="grid shrink-0 place-items-center" style={{ ...btn(!!picks.length || !!own.trim()), width: 28, height: 26, padding: 0, opacity: picks.length || own.trim() ? 1 : 0.5 }}><SendHorizontal size={14} /></button>
         <button type="button" data-qbox-scrap="" aria-expanded={scrap !== null} title="Scrap all: none of these, close it and ask for new ones" aria-label="Scrap all: none of these" onClick={() => setScrap((s) => (s === null ? "" : null))}
           className="grid shrink-0 place-items-center" style={{ ...btn(false), width: 28, height: 26, padding: 0, color: "#ffc9c9", borderColor: "rgba(255,140,140,.45)" }}><Trash2 size={14} /></button>

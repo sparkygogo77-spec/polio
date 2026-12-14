@@ -215,7 +215,7 @@ export function pick(this: ModelStage, clientX: number, clientY: number): { name
   const mesh = hit.object as THREE.Mesh;
   /* 🚀 RENDERFIX: which of the part's own colours is under the pointer (a press on the green of a mottled leg picks the green). */
   const paint = hit.face ? this.paintOf(mesh) : null;
-  const swatch = paint && hit.face ? hexOf(paint.pal.centres[paint.pal.assign[hit.face.a]!]!) : undefined;
+  const swatch = paint && hit.face ? hexOf(paint.pal.centres[paint.pal.assign["spot" in paint.attr && hit.uv ? paint.attr.spot(hit.uv) : hit.face.a]!]!) : undefined;
   return { name: partName(mesh), mesh, point: hit.point, ...(swatch ? { swatch } : {}) };
 }
 

@@ -64,7 +64,7 @@ import { OpenInSandbox } from "@/features/hub/sandui/OpenInSandbox";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, rateKey, slideKind, type OnAnswer } from "./RoundSwap";
 import { tally } from "@/features/rounds/rateRules";
 import type { AllAsk } from "./panel/PaneQuestionAll";
-import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
+import { bigOnOpen, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { HeadControlsKey, HeadTasks, HeadTasksKey, useHeadControls } from "./replies/HeadTasks";
 import { SmallQuestions } from "./replies/SmallQuestions";
@@ -164,7 +164,8 @@ import { useOwnText } from "./panel/textPrefs";
 import { CHAT_FONTS } from "./panel/textPrefs";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
-import { pickAnswer } from "@/features/verdict/verdictRules";
+import { SendRound } from "@/features/verdict/SendRound";
+import { TOOK_BACK_EVENT } from "@/features/verdict/roundSend";
 import { SettingsHeadKey } from "@/features/console/settingsKey";
 import { PlusKey } from "./panel/LineGrid";
 import { useDraft, usePromptPictures } from "./park/promptPictures";
@@ -230,7 +231,8 @@ export const RING_TOP_H = 190;
 /** 🪐 SKY round 2: the terminal shut is one line this tall at the foot of the panel. */
 export const TERM_LINE_H = 32;
 
-const useNow = useClock;
+/** A small part that shows seconds, on its own one second clock. */
+function Tick({ children }: { children: (now: number) => React.ReactNode }) { return <>{children(useClock())}</>; }
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number, number] {
   const ref = React.useRef<T>(null);
   const [w, setW] = React.useState(0);
@@ -755,7 +757,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
       {/* 📡 FEEDLINE 2 (J's moves, CTX marks 1 and 2: "Show its newest steps" and the watch line up about 21 px): open,
           the watch line sits right under the head, above the tracker. */}
       {/* 🪟 PANEPOLISH3: the steps show once, in the pane's news line (J: "no need for duplicate lines"). */}
-      {full ? <WatchLine chat={chat} now={now} priv={priv} open hide={hide} steps={false} under={false} /> : null}
+      {full ? <Tick>{(t) => <WatchLine chat={chat} now={t} priv={priv} open hide={hide} steps={false} under={false} />}</Tick> : null}
       {/* 📊 INFOLINE: the info line (J's pick A), then the tracker: what J must act on, else the chat's real steps. */}
       {info}
       {/* 📊 STATUSLINE parts 2 and 3: one updating line in the chat's skill colours; a press drops its full list down; its skills ^ under it. */}
@@ -902,7 +904,6 @@ function QuestionPage({ d, at, of, label, who, chat, by, now, width, back = "◂
   const [askedFor, setAskedFor] = React.useState(d.ask);
   /* 💬 QHUB4 Part 2 (J, 29 Nov: "make it multi selectable"): Choose adds to the picks; one Send answers with all of them. */
   const multi = d.multi !== false;
-  const [picks, setPicks] = React.useState<string[]>([]);
   const press = async (answer: string) => {
     if (busy || !answer.trim()) return;
     setBusy(true); setSaid("");
@@ -962,19 +963,12 @@ function QuestionPage({ d, at, of, label, who, chat, by, now, width, back = "◂
             <span className="flex items-start gap-2" style={{ fontSize: 13.5, lineHeight: 1.3, fontWeight: 700, textShadow: "none" }}><b aria-hidden className="grid shrink-0 place-items-center rounded" style={{ width: 20, height: 20, fontSize: 11.5, fontWeight: 900, color: "#04121c", background: "#fff" }}>{o.key.toUpperCase()}</b><span className="min-w-0">{optionLabel(o.key, o.label)}{o.pick ? <span data-manager-pick="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>pick</span> : null}</span>
 </span>
             {o.desc ? <span data-manager-option-words={o.key} style={{ fontSize: 12, lineHeight: 1.45, color: "#e6e0f5", textShadow: "none" }}>{o.desc}</span> : null}
-            {/* 🧺 LEFTOVERS (👍 VERDICT's next piece): a one-answer question's Choose is Pick · Bad attempt · Try again now. */}
-            {multi ? <button type="button" data-manager-choose={o.key} aria-pressed={picks.includes(o.key)} disabled={busy} onClick={() => setPicks((p) => togglePick(p, o.key))} className="mt-auto self-start rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: picks.includes(o.key) ? STATE_COLOUR.done : "#fff", textShadow: "none" }}>{picks.includes(o.key) ? "✓ Picked" : "Pick"}</button>
-              : <span className="mt-auto self-start"><VerdictButtons question={d.id} option={o.key} answer={false} disabled={busy} size="tiny" subject={`${d.question ?? ""} ${o.label}`} pickAttrs={{ "data-manager-choose": o.key }} onSent={(l, w) => { if (l === "pick") void press(pickAnswer(o.key, w)); }} /></span>}
+            <span className="mt-auto self-start"><VerdictButtons question={d.id} option={o.key} words={!d.options.some((x) => !!(x.picture || x.glb))} disabled={busy} size="tiny" subject={`${d.question ?? ""} ${o.label}`} /></span>
             </div>
           </Block>
         ))}
       </div>
-      {multi ? (
-        <button type="button" data-manager-send-picks={picksAnswer(picks, d.options.map((o) => o.key))} disabled={busy || !picks.length} onClick={() => void press(picksAnswer(picks, d.options.map((o) => o.key)))} className="self-start rounded-md font-black"
-          style={{ padding: "4px 14px", fontSize: 12.5, color: "#04121c", background: picks.length ? STATE_COLOUR.done : "rgba(255,255,255,.4)", textShadow: "none" }}>
-          {picks.length ? `Choose ${picksAnswer(picks, d.options.map((o) => o.key)).toUpperCase()}` : "Pick one or more, then choose"}
-        </button>
-      ) : null}
+      <SendRound id={d.id} title={d.question} several={multi} onPicks={async (p) => { const r = await post(ANSWER_URL, { id: d.id, answer: Object.values(p).flat().join(", ") }); if (!r.ok) return /^Not/.test(r.says) ? r.says : `Not sent: ${r.says}`; onAnswered(d); return ""; }} />
       <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); void press(text); }}>
         <input data-manager-type="" aria-label={`Or type an answer to: ${d.question}`} placeholder="Or type an answer" value={text} onChange={(e) => setText(e.target.value)} style={field} />
         <button type="submit" disabled={busy || !text.trim()} style={{ ...small, opacity: busy || !text.trim() ? 0.5 : 1 }}>Send</button>
@@ -1127,17 +1121,16 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
             {/* 🧩 SETPICK: a several-set round lists each set under its own line; each takes its own choice. */}
             {r.sets.map((set) => (
               <React.Fragment key={set.key}>
-                {isMultiSet(r) ? <span data-manager-round-set={set.key} data-manager-round-set-chosen={set.chosen} className="mt-1 flex items-center gap-2" style={{ fontSize: 12, fontWeight: 700, color: "#9fe3ff" }}><span className="min-w-0 flex-1">{set.label}</span><span className="shrink-0" style={{ color: set.chosen ? STATE_COLOUR.done : RED }}>{set.chosen ? `✓ ${set.options.includes(set.chosen) ? set.chosen.toUpperCase() : "answered"}` : "choose one"}</span></span> : null}
+                {isMultiSet(r) ? <span data-manager-round-set={set.key} data-manager-round-set-chosen={set.chosen} className="mt-1 flex items-center gap-2" style={{ fontSize: 12, fontWeight: 700, color: "#9fe3ff" }}><span className="min-w-0 flex-1">{set.label}</span><span className="shrink-0" style={{ color: set.chosen ? STATE_COLOUR.done : RED }}>{set.chosen ? `✓ ${set.options.includes(set.chosen) ? set.chosen.toUpperCase() : r.closedWhy ?? "answered"}` : "choose one"}</span></span> : null}
                 {r.options.filter((o) => set.options.includes(o.key)).map((o) => { const on = isMultiSet(r) && set.chosen === o.key; return (
                   <span key={o.key} className="flex flex-wrap items-start gap-2" style={{ fontSize: 12 }}>
                     <b>{o.key.toUpperCase()}</b><span className="min-w-0 flex-1">{o.label}{(isMultiSet(r) ? set.pick : r.pick) === o.key ? <span className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>pick</span> : null}{on ? <span data-round-chosen="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>✓ Chosen</span> : null}</span>
-                    {/* 🧺 LEFTOVERS (👍 VERDICT's next piece): the C-Panel round box's Choose is Pick · Bad attempt · Try again now; Pick chooses as before. */}
-                    <VerdictButtons question={isMultiSet(r) ? `${r.id}/${set.key}` : r.id} option={o.key} answer={false} size="tiny" subject={`${r.title} ${o.label}`} pickAttrs={{ "data-manager-round-choose": o.key }}
-                      onSent={(l) => { if (l === "pick") void onChoose(r.id, o.key).then((x) => setSaid((m) => ({ ...m, [r.id]: x || "Chosen: saved for the coordinator." }))); }} />
+                    <VerdictButtons question={isMultiSet(r) ? `${r.id}/${set.key}` : r.id} option={o.key} size="tiny" subject={`${r.title} ${o.label}`} />
                   </span>
                 ); })}
               </React.Fragment>
             ))}
+            <SendRound id={r.id} title={r.title} onPicks={async (p) => { for (const keys of Object.values(p)) { const x = await onChoose(r.id, keys.join(", ")); if (/^Not/.test(x)) return x; } return ""; }} />
             <button type="button" data-manager-open-slides={r.id} className="self-start rounded-md font-bold underline" style={{ fontSize: 11.5, color: "#9fe3ff" }} onClick={() => onSlide(r.id)}>Across the whole screen</button>
             {said[r.id] ? <span role="status" style={{ fontSize: 11, color: SOFT }}>{said[r.id]}</span> : null}
           </div>
@@ -1383,8 +1376,15 @@ function NewCoordinator() {
   const [model, setModel] = React.useState<string>("Opus 5.5");
   const [effort, setEffort] = React.useState<string>("medium");
   const [says, setSays] = React.useState("");
+  /* ⚡ GROUNDWORK: one press starts one: a second press while the first is being saved does nothing. */
+  const going = React.useRef(false), [busy, setBusy] = React.useState(false);
   const pick = (on: boolean): React.CSSProperties => ({ height: 20, padding: "0 7px", borderRadius: 999, fontSize: 10.5, fontWeight: 700, color: on ? "#04121c" : INK, background: on ? "#9fe3ff" : "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)" });
   const start = async () => {
+    if (going.current) return;
+    going.current = true; setBusy(true);
+    try { await save(); } finally { going.current = false; setBusy(false); }
+  };
+  const save = async () => {
     /* 🖼 PROMPTPICS: pictures on the brief go ahead as a note; the brief names them. */
     if (pp.count) {
       const n = await post(`${HELPER_ORIGIN}/lanes/press`, pp.press({ kind: "note", target: "coordinator", text: `Pictures for the new coordinator's brief: ${text.trim()}` }), true);
@@ -1410,7 +1410,7 @@ function NewCoordinator() {
           style={{ height: 20, padding: "0 4px", borderRadius: 6, fontSize: 10.5, fontWeight: 700, color: INK, background: "#000", border: "1px solid rgba(255,255,255,.3)", fontFamily: mono }}>
           {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
         </select>
-        <button type="button" data-manager-new-coord-start="" className="ml-auto rounded-md font-black" style={{ height: 22, padding: "0 10px", fontSize: 11, color: "#04121c", background: "#fff" }} onClick={() => void start()}>Start a coordinator</button>
+        <button type="button" data-manager-new-coord-start="" disabled={busy} className="ml-auto rounded-md font-black" style={{ height: 22, padding: "0 10px", fontSize: 11, color: "#04121c", background: "#fff", opacity: busy ? 0.5 : 1 }} onClick={() => void start()}>Start a coordinator</button>
       </span>
       {says ? <span data-manager-new-coord-says="" role="status" style={{ color: says.startsWith("Saved") ? DIM : "#ffc9c9" }}>{says}</span> : null}
     </section>
@@ -1515,7 +1515,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const lit = useAgents((s) => s.lit);
   const floatOn = useFloat((s) => s.on);
   /* 📨 INBOX: the shelf page open over the chats (Since, Questions, Guides, Pictures), from a press on the shelf only. */
-  const now = useNow();
+  /* ⚡ GROUNDWORK: the panel's own clock is slow (which lists a question sits in, minutes and hours); what shows seconds
+     keeps its own clock (`Tick`, the info line), so the whole C-Panel is not drawn again every second. */
+  const now = useClock(15_000);
   const rimAll = useRimPrefs();
   React.useEffect(() => managerShown(), []);
 
@@ -1858,20 +1860,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const [turnBoard, setTurnBoard] = React.useState<{ id: string; title: string; options: TurnOption[] } | null>(null);
   useWorkspaceSlot("round", (slideAt !== null && slides.length > 0) || !!turnBoard, () => { setSlideAt(null); setStageWide(false); setTurnBoard(null); });
   useWorkspaceSlot("check", !!shownCheck, () => { if (shownCheck) setOpened(null); });
-  /* …and the C-Panel shows what belongs to it: the asking chat's page, unless J already has a page open there. */
-  /* (coordinator 40, J 29 Nov: a question in the workspace shows that question's info in the C-Panel): a question opens
-     its own page there, a round its chat's page. */
-  const slideChat = openSlide?.chat ?? null;
-  const slideKey = openSlide ? `${openSlide.kind}:${openSlide.id}` : null;
-  React.useEffect(() => {
-    if (isDocked || !openSlide || !slideChat) return;
-    const id = slideChat.id;
-    const col = cols.find((c) => c.coord?.id === id || c.panes.some((p) => p.id === id) || c.foot.some((p) => p.id === id));
-    if (!col) return;
-    if (openSlide.kind === "question") { const q = openSlide.id; setOpened((o) => (o === null || o.kind === "cube" ? { col: col.id, kind: "question", id: q, list: [q], label: slideChat.code || slideChat.name } : o)); }
-    else setOpened((o) => o ?? { col: col.id, kind: "cube", chat: id });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slideKey]);
   /* 💬 QHUB4 (J, 29 Nov ~06:15: "questions still small?"): a question with pictures opens with one option filling the
      board, its pick or A, no press first; the card's and the page's letters and ‹ › swap it from there. */
   const bigSlide = slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)] ?? null : null;
@@ -2042,6 +2030,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       return "";
     },
   };
+  /* 🎚 RATESEND: a round he took back is in the lists again. */
+  React.useEffect(() => { const back = (e: Event) => setSetPicks((m) => { const n = { ...m }; delete n[(e as CustomEvent<string>).detail]; keep(SET_PICKS_KEY, n); return n; }); window.addEventListener(TOOK_BACK_EVENT, back); return () => window.removeEventListener(TOOK_BACK_EVENT, back); }, []);
   const notePlainPick = (id: string, key: string) => setSetPicks((m) => { const n = { ...m, [id]: { "": key } }; keep(SET_PICKS_KEY, n); return n; });
   /* 📋 QHUB2: the coordinator chat's question card opens a question on the board, one at a time, and a letter there shows that option big. */
   const showInChat = (at: number, key: string | null) => {
@@ -2108,17 +2098,24 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     if (slideAt !== null && slideAt < slides.length - 1) setSlideAt(slideAt); else setSlideAt(null);
     return "";
   };
+  const answerRef = React.useRef<(id: string, text: string) => Promise<string>>(async () => "");
   /* 💬 QHUB6 Part 5: the model view's Tweak answers through here: a question's answer is saved (and it leaves at
      once, as a choice does), a round's words go to its chat as a note. */
   React.useEffect(() => {
-    useAskAnswer.setState({ answer: async (id: string, text: string) => {
+    answerRef.current = async (id: string, text: string) => {
       const sl = (askedAll as Slide[]).find((x) => x.id === id);
       if (sl?.kind === "round") { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: id, text }, true); return r.ok ? "" : r.says; }
       if (sl) return choose(sl, text);
       const r = await post(ANSWER_URL, { id, answer: text });
       return r.ok ? "" : r.says;
-    } });
+    };
   });
+  /* ⚡ GROUNDWORK: one function for as long as the panel stands (a new one each draw drew every question again), gone with it. */
+  React.useEffect(() => {
+    const answer = (id: string, text: string) => answerRef.current(id, text);
+    useAskAnswer.setState({ answer });
+    return () => { if (useAskAnswer.getState().answer === answer) useAskAnswer.setState({ answer: null }); };
+  }, []);
   const check = async (id: string): Promise<string> => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "check", target: id }, true); return r.ok ? "" : r.says; };
 
   const [body, width, height] = useWidth<HTMLDivElement>();
@@ -2538,7 +2535,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         <li key={x.id} data-manager-foot-chat={x.id} className="flex items-baseline gap-2 rounded px-1" style={{ background: pin === x.id ? "rgba(255,255,255,.14)" : "transparent" }} onMouseEnter={() => setPoint(x.id)} onMouseLeave={() => setPoint(null)}>
                           <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: STATE_COLOUR.done }} />
                           <button type="button" className="min-w-0 flex-1 truncate text-left font-bold" style={{ color: "#fff" }} onClick={() => setPin((p) => (p === x.id ? null : x.id))}>{x.name}</button>
-                          <span style={{ color: SOFT }}>{ageOf(x.lastSeen || x.sentAt, now)}</span>
+                          <span style={{ color: SOFT }}><Tick>{(t) => ageOf(x.lastSeen || x.sentAt, t)}</Tick></span>
                           <button type="button" data-manager-archive={x.id} title="Archive: off the board, kept in the feed" aria-label={`Archive ${x.name}`} onClick={() => void archive(x, true)}><Archive style={{ width: 12, height: 12 }} /></button>
                         </li>
                       ))}

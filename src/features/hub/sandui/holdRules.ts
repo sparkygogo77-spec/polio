@@ -51,7 +51,7 @@ export function hold(s: HoldState, slide: string, option: string, a: { pick: tru
   if (was.checked) return s;
   const now: Held = "pick" in a
     ? (was.level === "pick" ? { ...(was.score ? { score: was.score, level: levelOfRating(was.score) } : {}) } : { level: "pick", ...(was.score ? { score: was.score } : {}) })
-    : { level: was.level === "pick" ? "pick" : levelOfRating(a.score), score: Math.max(1, Math.min(10, Math.round(a.score))) };
+    : { /* 🎚 RATESEND: a 10 is the pick */ level: a.score >= 10 ? "pick" : levelOfRating(a.score), score: Math.max(1, Math.min(10, Math.round(a.score))) };
   return { ...s, held: { ...s.held, [k]: now } };
 }
 

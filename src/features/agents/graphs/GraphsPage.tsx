@@ -12,6 +12,8 @@
  * route on this PC, else the Helper. Measured numbers only; what is missing is said on the page (model.ts).
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
+import { fitStage } from "@/core/lib/fitStage";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { ChartLine, X } from "lucide-react";
@@ -66,34 +68,7 @@ function GraphsStage({ feed }: { feed: LanesFeed | null }) {
     veil.setAttribute("data-graphs-veil", "");
     veil.textContent = "[data-studio-scroll]{visibility:hidden!important}";
     document.head.append(veil);
-    /* ♊ NEONFIX: the stage is fitted when something that places it changes (the pane or a neighbour resizing, the
-       window, the console's height on the studio root, a layout transition ending), at most once a frame, in place
-       of measuring the page on every frame for as long as the page is open. */
-    let raf = 0, was = "", seen: HTMLElement | null | undefined;
-    const soon = () => { if (!raf) raf = requestAnimationFrame(fit); };
-    const sizes = new ResizeObserver(soon), changes = new MutationObserver(soon);
-    const watch = (pane: HTMLElement | null) => {
-      seen = pane;
-      sizes.disconnect(); changes.disconnect();
-      sizes.observe(document.documentElement);
-      const root = document.querySelector<HTMLElement>("[data-studio-root]");
-      if (root) { sizes.observe(root); changes.observe(root, { attributes: true, attributeFilter: ["style", "class"] }); }
-      /* The pane's neighbours too: one of them growing moves the pane. With no pane yet, wait for the page to bring one. */
-      if (pane) { sizes.observe(pane); for (const beside of Array.from(pane.parentElement?.children ?? [])) sizes.observe(beside); }
-      else changes.observe(document.body, { childList: true, subtree: true });
-    };
-    const fit = () => {
-      raf = 0;
-      const pane = document.querySelector<HTMLElement>("[data-studio-scroll]");
-      if (pane !== seen) watch(pane);
-      const r = pane?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
-      const below = parseFloat(getComputedStyle(pane ?? document.documentElement).getPropertyValue("--console-h")) || 0;
-      const now = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.max(120, Math.round(r.height - below))}`;
-      if (now !== was) { was = now; const [l, t, w, h] = now.split(","); Object.assign(box.style, { left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px` }); }
-    };
-    fit();
-    window.addEventListener("resize", soon);
-    window.addEventListener("transitionend", soon);
+    const unfit = fitStage(box, 120);
     setEl(box);
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") openGraphs(false); };
     window.addEventListener("keydown", esc);
@@ -104,7 +79,7 @@ function GraphsStage({ feed }: { feed: LanesFeed | null }) {
       if (k) window.setTimeout(() => openGraphs(false), 0);
     };
     window.addEventListener("click", more, true);
-    return () => { window.removeEventListener("click", more, true); cancelAnimationFrame(raf); sizes.disconnect(); changes.disconnect(); window.removeEventListener("resize", soon); window.removeEventListener("transitionend", soon); window.removeEventListener("keydown", esc); veil.remove(); box.remove(); };
+    return () => { window.removeEventListener("click", more, true); unfit(); window.removeEventListener("keydown", esc); veil.remove(); box.remove(); };
   }, []);
   return el ? createPortal(<GraphsPage feed={feed} />, el) : null;
 }
@@ -116,7 +91,7 @@ export function GraphsPage({ feed = null, onClose = () => openGraphs(false) }: {
     let live = true;
     const read = () => void readRunningNow().then((r) => { if (live && r) setRunning(r); });
     read();
-    const t = window.setInterval(read, 15_000);
+    const t = shownInterval(read, 15_000);
     return () => { live = false; window.clearInterval(t); };
   }, []);
   const addOns = useKits((st) => st.addOns);
@@ -125,7 +100,7 @@ export function GraphsPage({ feed = null, onClose = () => openGraphs(false) }: {
     let live = true;
     const read = () => void readUsage().then((u) => { if (live) setGot((was) => (u.ok || !was?.ok ? u : was)); });
     read();
-    const t = window.setInterval(read, READ_MS);
+    const t = shownInterval(read, READ_MS);
     return () => { live = false; window.clearInterval(t); };
   }, []);
   const chats = got?.ok ? got.chats : [];

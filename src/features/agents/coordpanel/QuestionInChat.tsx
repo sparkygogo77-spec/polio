@@ -10,8 +10,8 @@ import React from "react";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { useTextZoom } from "../inbox/BoardLookBar";
 import type { Slide } from "../manager";
-import { optionsOf } from "../RoundSwap";
-import { clearPicks, flipPick, oldHelperSkip, picksAnswer, usePicks, useShownOption } from "../shownOption";
+import { isRated, optionsOf, rateKey, sendOf } from "../RoundSwap";
+import { oldHelperSkip, useShownOption } from "../shownOption";
 import { openChatLink } from "../panel/TurnAsk";
 import { post } from "../panel/MessageVoid";
 import { ANSWER_URL } from "../Decisions";
@@ -21,7 +21,7 @@ import { tweakAnswer } from "../askRow";
 import { useChatColour } from "../chatTone";
 import { DeleteQuestion } from "../inbox/DeleteQuestion";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
-import { pickAnswer } from "@/features/verdict/verdictRules";
+import { SendRound } from "@/features/verdict/SendRound";
 
 export interface QuestionInChatProps {
   slides: Slide[];
@@ -71,9 +71,6 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const pp = usePromptPictures(own, setOwn, `chatq:${s.id}`);
   const [tweakOn, setTweakOn] = React.useState(false);
   const ownRef = React.useRef<HTMLInputElement>(null);
-  /* 💬 QHUB4 Part 2 (J, 29 Nov: "make it multi selectable"): a question takes more than one pick; Send answers with all. */
-  const held = usePicks();
-  const picks = s && held.id === s.id ? held.keys : [];
   React.useEffect(() => { setSays(""); }, [s?.id]);
   const tones = useChatColour(s.chat ?? null);
   const options = optionsOf(s);
@@ -84,25 +81,6 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const fromTone = tones ?? "#ffd479";
   const link = chat ? openChatLink(chat.id) : "";
   const letter = (k: number) => { const o = options[k]; if (o) onShow(at, o.key); };
-  const multi = s.kind === "question" && s.d.multi !== false;
-  const keys = options.map((o) => o.key);
-  const sendPicks = async () => {
-    if (!picks.length || busy) return;
-    const answer = picksAnswer(picks, keys);
-    setBusy(true);
-    const r = await onChoose(s, answer);
-    setBusy(false);
-    /* ♊ NEONFIX: the picks stay when the answer was not taken (`r` says why), so J can send them again. */
-    if (!r) clearPicks();
-    setSays(r || `Chose ${answer.toUpperCase()}. ${chat?.code || "The chat"} hears it next.`);
-  };
-  const choose = async () => {
-    if (!active || busy) return;
-    setBusy(true);
-    const r = await onChoose(s, active);
-    setBusy(false);
-    setSays(r || `Chose ${active.toUpperCase()}. ${chat?.code || "The chat"} hears it next.`);
-  };
   /* 💬 QHUB6 Part 2: J's own words as the answer: a question takes them as its answer, a round as a note to its chat. */
   /* 💬 QHUB6 Part 5 (J, 30 Nov 00:56: "i already answered this question with a tweak why am i still seeing it"): Tweak
      turns the line into "Tweak C (label): …", saved as the answer like any other, so the question leaves. */
@@ -142,23 +120,13 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
         <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
           {options.map((o, k) => (
             <button key={o.key} type="button" data-chat-question-letter={o.key} aria-pressed={active === o.key} title={o.desc ? `${o.label}: ${o.desc}` : o.label} onClick={() => { setSel(o.key); letter(k); }}
-              style={{ ...btn("#fff", active === o.key), minWidth: 28 }}>{multi && picks.includes(o.key) ? "✓" : ""}{o.key.toUpperCase()}{active === o.key && o.label && o.label !== o.key ? ` · ${o.label.slice(0, 18)}` : ""}</button>
+              style={{ ...btn("#fff", active === o.key), minWidth: 28 }}>{o.key.toUpperCase()}{active === o.key && o.label && o.label !== o.key ? ` · ${o.label.slice(0, 18)}` : ""}</button>
           ))}
         </div>
       ) : null}
       <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
-        {/* 🧺 LEFTOVERS (👍 VERDICT's next piece): the option in view gets Pick · Bad attempt · Try again, like every
-            other place; a Pick answers through the old Choose path. Several picks keep their own ＋ Pick. */}
-        {active && !multi ? (
-          <VerdictButtons question={s.id} option={active} answer={false} disabled={busy} size="tiny" subject={`${s.title} ${options.find((x) => x.key === active)?.label ?? ""}`}
-            pickAttrs={{ "data-chat-question-choose": active }}
-            onSent={(l, w) => { if (l === "pick") void onChoose(s, s.kind === "question" ? pickAnswer(active, w) : active).then((r) => setSays(r || `Chose ${active.toUpperCase()}. ${chat?.code || "The chat"} hears it next.`)); }} />
-        ) : active && multi && !picks.includes(active) ? null : (
-          <button type="button" data-chat-question-choose={active ?? ""} disabled={!active || busy} title={active ? `Pick ${active.toUpperCase()}` : "Press a letter first: it shows on the board"} onClick={() => (multi ? active && flipPick(s.id, active) : void choose())}
-            style={{ ...btn("#46e08a", !!active), opacity: active ? 1 : 0.5 }}>{active ? `${picks.includes(active) ? "− Unpick" : "＋ Pick"} ${active.toUpperCase()}` : "Pick"}</button>
-        )}
-        {active && multi ? <VerdictButtons question={s.id} option={active} answer={false} disabled={busy} size="tiny" subject={`${s.title} ${options.find((x) => x.key === active)?.label ?? ""}`} onSent={(l) => { if (l === "pick" && !picks.includes(active)) flipPick(s.id, active); }} /> : null}
-        {multi && picks.length ? <button type="button" data-chat-question-picks={picksAnswer(picks, keys)} disabled={busy} title="Send every pick as the answer" onClick={() => void sendPicks()} style={btn("#46e08a", true)}>Choose {picksAnswer(picks, keys).toUpperCase()}</button> : null}
+        {active ? <VerdictButtons question={rateKey(s, options.find((x) => x.key === active) ?? {})} option={active} words={!isRated(s)} disabled={busy} size="tiny" subject={`${s.title} ${options.find((x) => x.key === active)?.label ?? ""}`} /> : null}
+        <SendRound {...sendOf(s, onChoose)} />
         <button type="button" data-chat-question-tweak="" title={`Type in the line: it goes to ${from} with this question${active ? ` and ${active.toUpperCase()}` : ""}`} onClick={() => { setTweakOn((t) => !t); if (!tweakOn) { onTweak(at); setTimeout(() => ownRef.current?.focus(), 60); } }} style={btn(tone)}>Tweak</button>
         <button type="button" data-chat-question-skip="" disabled={busy} title={`Don't answer it: ${chat?.code || "the coordinator"} is told you skipped it`} onClick={() => void skip()} style={btn(tone)}>Skip</button>
         {/* 💬 QHUB6 Part 2 (J, 29 Nov 19:19: "i dont have the type answer option for the other question? I should always"):
