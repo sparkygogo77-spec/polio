@@ -145,6 +145,7 @@ const fits = async (name) => {
         if (top && !e.contains(top) && !top.contains(e)) out.push(`covered: ${name} by ${top.tagName}.${top.className}`);
       }
       for (const e of root.querySelectorAll("p,b,h1,span")) { const r = e.getBoundingClientRect(); if (r.width && !e.closest(".ph-scroll") && r.right > W + 1) out.push(`words past the edge: ${e.textContent.slice(0, 20)}`); }
+      const side = root.querySelector(".ph-side"); if (side && side.scrollHeight > side.clientHeight + 1) out.push(`the keys need ${side.scrollHeight} and have ${side.clientHeight}`);
       return [...new Set(out)];
     });
     check(`3: ${name} fits at ${w}x${hh}: nothing cut off, under 13px, small or covered`, !bad.length, bad.join(" | "));
@@ -222,6 +223,9 @@ await page.waitForSelector('[data-ph-page="questions"]');
 const sent = rows().filter((r) => r.target === "guns-1");
 check("3: one Send: the 10 is the pick, both scores and his words go, once", sent.length === 3 && sent.filter((r) => r.kind === "choose").map((r) => r.option).join() === "B" && sent.some((r) => r.kind === "verdict" && r.option === "A" && /7\/10/.test(r.text)) && sent.some((r) => r.kind === "verdict" && r.option === "B" && r.level === "pick" && /The grip is right/.test(r.text)), JSON.stringify(sent));
 check("3: the scored round leaves the list", await page.locator('[data-ph-round="guns-1"]').count() === 0);
+await page.locator('[data-ph-takeback="guns-1"]').tap();
+await page.waitForSelector('[data-ph-round="guns-1"]');
+check("3: Take it back: the chat is told, the round is open again with his scores as marks", rows().some((r) => r.kind === "note" && r.target === "guns-1" && /^Took back:/.test(r.text)) && /2 marked, not sent/.test(await page.locator('[data-ph-round="guns-1"]').innerText()));
 await page.locator('[data-ph-round="q-1"]').tap();
 await page.locator('[data-ph-choice="b"]').tap();
 await fits("ask");

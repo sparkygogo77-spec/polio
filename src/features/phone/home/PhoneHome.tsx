@@ -4,7 +4,8 @@
  * with a thumb-sized way back. Served at one address through the Helper's phone door (helper/server/phoneDoor.ts).
  */
 import * as React from "react";
-import { usePhone, usePhoneFeed, useScores } from "./data";
+import { useSentRounds } from "../../verdict/roundSend";
+import { useAnswered, usePhone, usePhoneFeed } from "./data";
 import { PanelPage } from "./PanelPage";
 import { StartPage } from "./StartPage";
 import { CSS, go, useAt, useRoom, useSureTaps } from "./parts";
@@ -14,9 +15,9 @@ const ModelsPage = React.lazy(() => import("./ModelsPage").then((m) => ({ defaul
 const SandboxPage = React.lazy(() => import("./SandboxPage").then((m) => ({ default: m.SandboxPage })));
 
 function Keys() {
-  const { home, off, asked } = usePhone(), sent = useScores((s) => s.sent);
+  const { home, off, asked } = usePhone(), answered = useAnswered((s) => s.sent), gone = useSentRounds((s) => s.list);
   const working = home?.chats.filter((c) => c.state === "work").length ?? 0;
-  const open = home ? home.rounds.filter((r) => !sent.includes(r.id)).length + home.asks.filter((a) => !sent.includes(a.id)).length : 0;
+  const open = home ? home.rounds.filter((r) => !gone.some((x) => x.id === r.id)).length + home.asks.filter((a) => !answered.includes(a.id)).length : 0;
   const keys: [string, string, string, string][] = [
     ["panel", "🧭", "Panel", home ? `${working} working` : "Your chats"],
     ["questions", "❓", "Questions", home ? `${open} open` : "Score in 3D"],

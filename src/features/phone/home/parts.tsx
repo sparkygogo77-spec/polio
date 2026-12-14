@@ -32,13 +32,14 @@ export const CSS = `
 .ph-ten{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .ph .ph-ten button{min-width:0;padding:0;font-size:19px}
 .ph-row{display:flex;gap:8px;align-items:center;min-width:0}
+.ph [data-ph-why]{max-height:60px}
 .ph [data-ph-option] *{touch-action:pan-y;overflow-wrap:anywhere}
 .ph-scroll{display:flex;gap:8px;overflow-x:auto;overscroll-behavior:contain;padding-bottom:2px}
 .ph-scroll>button{flex:0 0 auto}
 @media (orientation:landscape) and (max-height:520px){
 .ph-bar{min-height:56px;padding:4px 8px}
 .ph-keys{grid-template-columns:repeat(5,1fr)}.ph .ph-keys button:first-child{grid-column:auto}
-.ph-split{flex-direction:row}.ph-side{flex:0 0 360px;overflow:auto;justify-content:flex-end}
+.ph-split{flex-direction:row}.ph-side{flex:0 0 360px;overflow:auto;gap:4px;padding:4px 8px}.ph-side>:first-child{margin-top:auto}.ph .ph-side button{min-height:44px}.ph .ph-side input{min-height:44px;padding:8px 12px}.ph [data-ph-why]{max-height:38px}
 }`;
 
 /** The height left above the keyboard: the browser says so itself (Android, iPhone), so the prompt line is never under it. */

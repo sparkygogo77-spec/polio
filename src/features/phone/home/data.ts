@@ -4,7 +4,6 @@ import * as React from "react";
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "../../agents/context";
 import { pictureUrl } from "../../agents/lanes";
-import { levelOfScore, verdictPress } from "../../verdict/verdictRules";
 import { homeOf, type HomeFeed } from "./homeFeed";
 
 const READ_MS = 5000;
@@ -58,37 +57,12 @@ export async function press(path: string, body: Record<string, unknown>): Promis
 export const fileUrl = (picture: string) => pictureUrl(`${HELPER_ORIGIN}/lanes/file`, picture);
 export const modelUrl = (path: string, project = "lanterns") => `${HELPER_ORIGIN}/projects/model?project=${encodeURIComponent(project)}&path=${encodeURIComponent(path)}`;
 
-/* ---- scores not sent yet: the same store, key and shape 🎚 RATESEND keeps on the PC ---- */
-const DRAFTS = "polio.round.drafts", SENT = "polio.phone.sent";
-export type Draft = { score?: number; words?: string; at: number };
-type Drafts = Record<string, Record<string, Draft>>;
-function kept<T>(k: string, none: T): T { if (typeof window === "undefined") return none; try { return (JSON.parse(localStorage.getItem(k) ?? "null") as T | null) ?? none; } catch { return none; } }
-const keep = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* a private window: kept until the page closes */ } };
-export const useScores = create<{ all: Drafts; sent: string[] }>()(() => ({ all: kept<Drafts>(DRAFTS, {}), sent: kept<string[]>(SENT, []) }));
-export function draft(round: string, option: string, patch: Partial<Draft> | null) {
-  const all = { ...useScores.getState().all }, mine = { ...(all[round] ?? {}) };
-  if (patch) mine[option] = { ...mine[option], ...patch, at: Date.now() }; else delete mine[option];
-  if (Object.keys(mine).length) all[round] = mine; else delete all[round];
-  useScores.setState({ all });
-  keep(DRAFTS, all);
-}
-export function markSent(id: string) {
-  const sent = [...useScores.getState().sent.filter((x) => x !== id), id].slice(-200);
-  useScores.setState({ sent });
-  keep(SENT, sent);
-}
-/** One Send for the round: his picks (every 10; on a single one the newest) first, then every score. A row leaves the drafts as it lands. */
-export async function sendScores(round: string, several: boolean): Promise<string> {
-  const rows = Object.entries(useScores.getState().all[round] ?? {});
-  if (!rows.length) return "Give one a score first.";
-  const tens = rows.filter(([, d]) => d.score === 10).sort((a, b) => b[1].at - a[1].at), picks = new Set((several ? tens : tens.slice(0, 1)).map(([k]) => k));
-  for (const [option, d] of [...rows].sort((a, b) => Number(picks.has(b[0])) - Number(picks.has(a[0])))) {
-    const words = (d.words ?? "").trim();
-    if (picks.has(option)) { const why = await press("/lanes/press", { kind: "choose", target: round, option }); if (why) return why; }
-    const why = await press("/lanes/press", verdictPress(round, option, picks.has(option) ? "pick" : d.score ? levelOfScore(d.score) : "again", words, [], d.score));
-    if (why) return why;
-    draft(round, option, null);
-  }
-  markSent(round);
-  return "";
+/* ---- word questions answered here, so they leave the list at once ---- */
+const SENT = "polio.phone.sent";
+const kept = (): string[] => { if (typeof window === "undefined") return []; try { const v = JSON.parse(localStorage.getItem(SENT) ?? "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+export const useAnswered = create<{ sent: string[] }>()(() => ({ sent: kept() }));
+export function markAnswered(id: string) {
+  const sent = [...useAnswered.getState().sent.filter((x) => x !== id), id].slice(-200);
+  useAnswered.setState({ sent });
+  try { localStorage.setItem(SENT, JSON.stringify(sent)); } catch { /* a private window: kept until the page closes */ }
 }

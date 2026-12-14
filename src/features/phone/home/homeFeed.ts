@@ -51,7 +51,9 @@ export function homeOf(feed: unknown, presses: readonly unknown[] = []): HomeFee
   const starting = new Set(sent.filter((p) => p.kind === "continue").map((p) => words(p.target, 60)));
   const starts = preparedOf({ coordinators: coords } as unknown as QueueFeed).filter((x: QueueChat) => !starting.has(`pending:${codeOf(x)}`))
     .map((x: QueueChat): HomeStart => ({ id: x.id, code: codeOf(x), emoji: x.emoji ?? "", title: words((x as unknown as Raw).title, 200) || words(x.name, 200), model: words(x.model, 40), effort: words(x.effort, 20) }));
-  const picked = new Set(sent.filter((p) => p.kind === "choose" || p.kind === "answer").map((p) => words(p.target, 120)));
+  /* A pick closes a round here; "Took back:" (🎚 RATESEND) opens it again. */
+  const picked = new Set<string>();
+  for (const p of sent) { const t = words(p.target, 120); if (p.kind === "choose" || p.kind === "answer") picked.add(t); else if (p.kind === "note" && words(p.text).startsWith("Took back:")) picked.delete(t); }
   const empty = (v: unknown) => v === undefined || v === null || v === "";
   const rounds = rows(f.iterations).flatMap((r): HomeRound[] => {
     const id = words(r.id, 120);
