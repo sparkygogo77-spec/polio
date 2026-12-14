@@ -168,3 +168,28 @@ export function roundNote(o: { title: string; pick: string; mix: Mix; say: (q: Q
   if (marked.length) lines.push(`Marks kept on: ${marked.map(([k, n]) => `${k} (${n})`).join(", ")}`);
   return lines.join("\n");
 }
+
+/* ---------------------------------------------------------------------------------------------- 🎪 SANDSTAGE: the icons */
+
+export type Subject = "gun" | "person" | "creature" | "power" | "light" | "sound" | "land" | "panel" | "thing" | "part" | "words";
+/** What a question is about: the same thing is the same icon in every round. The files say it first, then the title. */
+export function subjectOf(files: string, title: string): Subject {
+  const of = (s: string): Subject | null => {
+    if (/gun|1911|pistol|rifle|deagle|awm|an94|revolver|fiveseven|magazine|bullet/i.test(s)) return "gun";
+    if (/attach|silencer|scope|grip\b/i.test(s)) return "part";
+    if (/monarch|skin|doom|villager|mask|cape|armou?r/i.test(s)) return "person";
+    if (/creatures?[\\/]|_duels|croc|wolf|mammoth|t-?rex|spider|godzilla|crab|shark|kraken|zombie|wasp|\bmobs?\b/i.test(s)) return "creature";
+    if (/power|beam|blast|gauntlet|spell/i.test(s)) return "power";
+    if (/lantern|lamp|glow|\blight/i.test(s)) return "light";
+    if (/sound|music|voice|loud/i.test(s)) return "sound";
+    if (/biome|world|pond|terrain|cave|village|place/i.test(s)) return "land";
+    if (/panel|button|icon|page|chip|orb|layout|wheel|menu|card/i.test(s)) return "panel";
+    return null;
+  };
+  return of(files) ?? of(title) ?? (/\.glb/i.test(files) ? "thing" : "words");
+}
+/** Columns and key size for `n` icons in a space: as big as fit (44 px at most, 26 at least). */
+export function boardCols(n: number, w: number, h: number): { cols: number; size: number } {
+  for (let size = 44; size > 26; size -= 2) { const cols = Math.max(1, Math.min(n, Math.ceil(Math.sqrt(n * 1.6)), Math.floor((w + 4) / (size + 4)))); if (Math.ceil(n / cols) * (size + 4) <= h) return { cols, size }; }
+  return { cols: Math.max(1, Math.floor((w + 4) / 30)), size: 26 };
+}

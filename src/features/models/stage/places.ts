@@ -395,6 +395,16 @@ export function rideWorld(this: ModelStage, dt = 0) {
  * model) its ground by ray casts. The player (Play, Fly, Held) walks, swims and flies on it.
  */
 export function oneWorld(this: ModelStage): World {
+  /* 🎪 SANDSTAGE: the villager's house stands in the world: you bump into it and stand on its roof */
+  const p = this.person;
+  if (this.gen && p?.hasHouse) {
+    const w = this.gen.world, o = Object.create(w) as { -readonly [K in keyof World]: World[K] };
+    o.solid = (x, y, z) => p.wallAt(x, y, z) || w.solid(x, y, z);
+    o.fillAt = (x, y, z) => (p.wallAt(x, y, z) ? "solid" : w.fillAt(x, y, z));
+    o.blockAt = (x, y, z) => (p.wallAt(x, y, z) ? "oak_planks" : w.blockAt(x, y, z));
+    o.heightAt = (x, z) => Math.max(w.heightAt(x, z), p.roofAt(x, z) ?? -Infinity);
+    return o;
+  }
   if (this.gen) return this.gen.world;
   return looseWorld((x, z) => this.groundAt(x, z), () => null);
 }

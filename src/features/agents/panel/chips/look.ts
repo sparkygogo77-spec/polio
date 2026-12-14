@@ -37,7 +37,8 @@ export const CHIP_LOOKS = [
   { key: "i", name: "Word, then the arrow", why: "The word on its line first; its symbol is the arrow at the end." },
 ] as const;
 export type ChipLook = (typeof CHIP_LOOKS)[number]["key"];
-export const CHIP_PICK: ChipLook = "a";
+/** 🛰 WORKPEEK: H, the look J scored 9 (round chipsnext-chips-2, 13 Dec 2026); A, live before it, had a 3. */
+export const CHIP_PICK: ChipLook = "h";
 
 /** `ink` leaves notes out: a note wears its own colour, set on its number. */
 export interface ChipPrefs { all: ChipLook; kind: Partial<Record<ChipKind, ChipLook>>; ink: Partial<Record<ChipKind, string>> }

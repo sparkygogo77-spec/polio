@@ -23,12 +23,14 @@ export const useSandRounds = create<{
   mix: Record<string, Mix>; marks: Record<string, KeptMarks>;
   /** Cards J closed (by quality, or "new"), this visit. */
   shut: string[];
-}>()(() => ({ open: null, key: "", view: "grid", want: null, three: typeof window === "undefined" ? true : read(THREE, true), type: {}, mix: typeof window === "undefined" ? {} : read(MIX, {}), marks: typeof window === "undefined" ? {} : read(MARKS, {}), shut: [] }));
+}>()(() => ({ open: null, key: "", view: "grid", want: null, three: typeof window === "undefined" ? true : read(THREE, false), type: {}, mix: typeof window === "undefined" ? {} : read(MIX, {}), marks: typeof window === "undefined" ? {} : read(MARKS, {}), shut: [] }));
 
 export const wantRound = (urls: string[]) => useSandRounds.setState({ want: { urls, at: Date.now() } });
 export const askRoundFor = (id: string, key: string, play = false) => useSandRounds.setState((s) => (s.want ? { want: { ...s.want, id, key, play } } : {}));
 export const setThree = (three: boolean) => { useSandRounds.setState({ three }); keep(THREE, three); };
 export const closeRound = () => useSandRounds.setState({ open: null, key: "" });
+/** 🎪 SANDSTAGE: the sandboxes J has already been met in, this visit. */
+export const met = new WeakSet<object>();
 export const shutCard = (id: string) => useSandRounds.setState((s) => ({ shut: [...s.shut, id] }));
 export const openCards = () => useSandRounds.setState({ shut: [] });
 export function pressMix(round: string, q: Quality, key: string) {
