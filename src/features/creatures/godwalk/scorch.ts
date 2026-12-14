@@ -7,7 +7,7 @@
  */
 import * as THREE from "three";
 import { colourOf, isTrunk } from "../place";
-import type { PlaceWorld } from "@/features/models/placeWorld";
+import { pieceSize, type PlaceWorld } from "@/features/models/placeWorld";
 import { launch, type Debris } from "./debris";
 
 type Ref = { mesh: THREE.InstancedMesh; i: number };
@@ -34,14 +34,15 @@ export class Scorch {
   onAsh: (x: number, y: number, z: number) => void = () => {};
   /** Blocks went here: whoever keeps a copy of the land reads it again. */
   onChange: (x: number, z: number) => void = () => {};
-  constructor(readonly gw: PlaceWorld) { const p = gw.place; this.lit = new Uint8Array(p.w * p.d); this.trod = new Uint8Array(p.w * p.d); }
+  private piece: number;
+  constructor(readonly gw: PlaceWorld) { const p = gw.place; this.piece = pieceSize(p.w); this.lit = new Uint8Array(p.w * p.d); this.trod = new Uint8Array(p.w * p.d); }
   get busy() { return this.burning.length + this.hot.length > 0; }
   get burningNow() { return this.burning.length; }
 
   private id(i: number, j: number, k: number) { const p = this.gw.place; return (j * p.d + k) * p.w + i; }
   /** Which instance draws each block of a chunk: read once, when he first comes near. */
   private index(i: number, k: number) {
-    const name = `place_chunk_${i >> 4}_${k >> 4}`;
+    const name = `place_chunk_${Math.floor(i / this.piece)}_${Math.floor(k / this.piece)}`;
     if (this.read.has(name)) return;
     this.read.add(name);
     const piece = this.gw.group.children.find((o) => o.name === name), p = this.gw.place, y0 = p.yOf(0);
