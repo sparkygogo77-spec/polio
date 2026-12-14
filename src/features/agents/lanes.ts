@@ -14,6 +14,7 @@ import { readDiff, type DiffPart } from "./askRow.ts";
 import { kindFields, readWays, type Way } from "./kinds/kinds.ts";
 import { dropSuperseded } from "../rounds/supersede.ts";
 import { shown } from "../../core/lib/oldEmoji.ts";
+import { plainWord as plain } from "./plainWord.ts";
 
 /** ⏹️ AUTOEND part 2: `rest` is a local chat the feed calls working that has not beaten in `BEAT_MS` (unfinished, idle now). */
 export type ChatState = "need" | "work" | "done" | "park" | "rest";
@@ -91,6 +92,8 @@ export interface LaneChat {
   compactions?: number;
   /** 🪪 CARD: the row's one-line job (`title`), the hover summary's words. */
   title?: string;
+  /** 🚀 STARTPAGE (14 Dec): its short number on the start cards, kept for good ("start 3 7 12"). */
+  cardNo?: number;
   /** 🚀 STARTER: a prepared follow-on names the chat it carries on from (`agents/queue/successor.mjs`); that chat's pane shows "next". */
   after?: string;
   /** ⏭ NEXTCARDS: the reading of J's words the chat rests on (J rates it on the task card), and a second choice's first. */
@@ -246,7 +249,7 @@ export function readFeed(raw: unknown): LanesFeed | null {
       const notYet = id.startsWith("pending:") && read !== "done" && read !== "merge";
       const startWords = (v: unknown) => { const t = words(v); return notYet && (!t.trim() || START_LINE.test(t)) ? NOT_STARTED : t; };
       chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: shown(words(x.emoji)), note: startWords(x.note), last: startWords(x.last),
-        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.kit) ? { kit: words(x.kit) } : {}), ...(words(x.after) ? { after: words(x.after) } : {}), ...(words(x.assume) ? { assume: words(x.assume) } : {}), ...(words(x.alt) ? { alt: words(x.alt) } : {}), ...(Array.isArray(x.skills) ? { skills: (x.skills as unknown[]).filter((k): k is string => typeof k === "string").slice(0, 6) } : {}), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...(words(x.namedAt) ? { namedAt: words(x.namedAt) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}), ...(read !== "done" && !toMerge && readStuck(x.stuck) ? { stuck: readStuck(x.stuck)! } : {}) });
+        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.kit) ? { kit: words(x.kit) } : {}), ...(typeof x.cardNo === "number" ? { cardNo: x.cardNo } : {}), ...(words(x.after) ? { after: words(x.after) } : {}), ...(words(x.assume) ? { assume: words(x.assume) } : {}), ...(words(x.alt) ? { alt: words(x.alt) } : {}), ...(Array.isArray(x.skills) ? { skills: (x.skills as unknown[]).filter((k): k is string => typeof k === "string").slice(0, 6) } : {}), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...(words(x.namedAt) ? { namedAt: words(x.namedAt) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}), ...(read !== "done" && !toMerge && readStuck(x.stuck) ? { stuck: readStuck(x.stuck)! } : {}) });
     }
     coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note) });
   }
@@ -498,8 +501,39 @@ export const pictureUrl = (base: string, p: string) => `${base}/${p.split("/").m
 export function chatsAbout(feed: LanesFeed, about: string): LaneChat[] {
   const a = plain(about);
   if (!a) return [];
-  return feed.coordinators.flatMap((c) => c.chats).filter((x) => x.id === about || plain(x.lane) === a || plain(x.realName ?? x.name) === a);
+  /* ⚡ BUILDERFAST: looked up, not searched. This is asked for every chat and every question on every read, and walking
+     all 746 chats each time held the page still for minutes. The answers are kept with the feed they came from. */
+  let at = aboutIndex.get(feed.coordinators);
+  if (!at) {
+    at = { by: new Map(), said: new Map() };
+    let i = 0;
+    for (const c of feed.coordinators) for (const x of c.chats) {
+      const row = { x, i: i++ };
+      for (const k of new Set([`#${x.id}`, plain(x.lane), plain(x.realName ?? x.name)])) { const l = at.by.get(k); if (l) l.push(row); else at.by.set(k, [row]); }
+    }
+    aboutIndex.set(feed.coordinators, at);
+  }
+  let out = at.said.get(about);
+  if (!out) {
+    const rows = [...new Set([...(at.by.get(`#${about}`) ?? []), ...(at.by.get(a) ?? [])])];
+    out = rows.sort((p, q) => p.i - q.i).map((r) => r.x);
+    at.said.set(about, out);
+  }
+  return out;
 }
+type AboutRow = { x: LaneChat; i: number };
+const aboutIndex = new WeakMap<LaneCoordinator[], { by: Map<string, AboutRow[]>; said: Map<string, LaneChat[]> }>();
+
+/** ⚡ BUILDERFAST: the ids of every chat with an open question about it, worked out once per read. */
+export function askedChats(feed: LanesFeed): ReadonlySet<string> {
+  const was = askedIndex.get(feed);
+  if (was) return was;
+  const out = new Set<string>();
+  for (const d of feed.questions) if (isOpen(d)) for (const x of chatsAbout(feed, d.about)) out.add(x.id);
+  askedIndex.set(feed, out);
+  return out;
+}
+const askedIndex = new WeakMap<LanesFeed, Set<string>>();
 
 /** "4 min ago", from an ISO time or a time in ms; nothing when there is none. */
 export function agoOf(at: string | number | null, now: number): string {
@@ -512,7 +546,6 @@ export function agoOf(at: string | number | null, now: number): string {
   return `${Math.floor(s / 86400)} d ago`;
 }
 
-const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /**
  * A chat that called a tool in the last two minutes is working, whatever the
@@ -960,12 +993,11 @@ export function raiseAsked(feed: LanesFeed): LanesFeed {
 export type PieceState = "done" | "wait" | "open";
 export interface WorkPiece { id: string; kind: "task" | "question" | "round" | "check" | "merge"; title: string; state: PieceState }
 
-const plainWord = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 /** Whether a row's `lane` (or a merge's title) names this chat: its id, folder, code word or name. */
 export function namesChat(chat: LaneChat, words: string, within = false): boolean {
-  const a = plainWord(words);
+  const a = plain(words);
   if (!a) return false;
-  const keys = [chat.id, chat.lane, chat.code ?? "", chat.realName ?? chat.name].map(plainWord).filter((k) => k.length >= 3);
+  const keys = [chat.id, chat.lane, chat.code ?? "", chat.realName ?? chat.name].map(plain).filter((k) => k.length >= 3);
   return words === chat.id || keys.some((k) => (within ? a.includes(k) : a === k));
 }
 

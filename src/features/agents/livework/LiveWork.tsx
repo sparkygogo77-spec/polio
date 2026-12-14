@@ -14,6 +14,7 @@
  * empty.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { HELPER_ORIGIN } from "../context";
 import { useLive } from "../feed";
 import { pressCoordinator, useAgents } from "../store";
@@ -160,7 +161,7 @@ export function LiveWork() {
       tick();
     };
     measure();
-    const t = setInterval(measure, 500);
+    const t = shownInterval(measure, 500);
     return () => clearInterval(t);
   }, [working]);
 

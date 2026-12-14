@@ -25,10 +25,12 @@
  */
 import * as React from "react";
 import { Chip } from "./panel/chips/Chip";
+import { shownInterval } from "@/core/lib/atRest";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { PlainOption } from "@/features/verdict/OptionCard";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
-import { pickAnswer } from "@/features/verdict/verdictRules";
+import { SendRound } from "@/features/verdict/SendRound";
+import type { OnPicks, RoundSend } from "@/features/verdict/roundSend";
 import { createPortal } from "react-dom";
 import { Workspace } from "@/features/studio/Workspace";
 import { HELPER_ORIGIN } from "./context";
@@ -41,7 +43,6 @@ import { diffOf, followWant, tweakAnswer, type DiffPart } from "./askRow";
 import { setAskTakes } from "./askStore";
 import { DiffNote, DIFF_GLOW_CSS } from "./DiffNote";
 import { QuestionRow } from "./QuestionRow";
-import { sendVerdict, tickedOf, useTicked, useVerdicts } from "@/features/verdict/verdictStore";
 import { RAIL_W, SHEET_W, RateRail } from "@/features/rounds/RateRail";
 import { KindChip } from "@/features/rounds/KindChip";
 import { TypeTabs } from "@/features/rounds/TypeTabs";
@@ -53,7 +54,7 @@ import { ageWords } from "./panel/paneQuestionText";
 /** 🧩 CPANELLEFT (J, 8 Dec: "i should be able to see the age of the question"): how long ago the question in view was asked, kept fresh. */
 function AskAge({ at, tone }: { at: number; tone: string }) {
   const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
+  React.useEffect(() => { const t = shownInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
   const age = ageWords(at, now);
   if (!age) return null;
   return <span data-swap-age={age} title={`Asked ${age === "now" ? "just now" : `${age} ago`} (${new Date(at).toLocaleString()})`}
@@ -62,7 +63,7 @@ function AskAge({ at, tone }: { at: number; tone: string }) {
 import { HeldView } from "@/features/models/held/HeldView";
 import { heldKind, partFile } from "@/features/models/held/fit";
 import { setThree, useSandRounds } from "@/features/sandrounds/store";
-import { askLines, clearPicks, flipPick, modelTake, picksAnswer, setShownOption, usePicks, useWantOption } from "./shownOption";
+import { askLines, modelTake, setShownOption, useWantOption } from "./shownOption";
 import { askRoundFor } from "@/features/sandrounds/store";
 import { setColumns } from "@/features/models/float/store";
 import { LockedView, OverheadKey } from "@/features/hub/stage/LockedView";
@@ -132,6 +133,18 @@ const modelKey: React.CSSProperties = { flex: "none", whiteSpace: "nowrap", heig
 export const setsOf = (s: Slide): RoundSet[] => (s.kind === "round" && isMultiSet(s.r) ? s.r.sets : []);
 /** ⭐ RATEPLUS: what a slide is about (a model, an animation …), and the store's question key of one of its options. */
 export const slideKind = (s: Slide): Kind => kindOf({ id: s.id, title: s.title, options: optionsOf(s) });
+/** 🎚 RATESEND: a round, and a question of pictures or models, is rated (a 10 is the pick); a plain word question keeps its answer keys. */
+export const isRated = (s: Slide): boolean => s.kind === "round" || s.d.options.some((o) => !!(o.picture || o.glb));
+/** The round's Send: its 10s go the way its picks always went (each set's, with his line). */
+export function sendOf(s: Slide, onChoose: (s: Slide, key: string) => Promise<string>, onAnswer?: OnAnswer): RoundSend {
+  const onPicks: OnPicks = (picks, note) => {
+    const keys = Object.values(picks).flat();
+    if (s.kind === "round" && onAnswer) { const by: Record<string, string[]> = {}; for (const k of keys) { const set = setOf(s.r, k); if (set) (by[set.key] ??= []).push(k); } return onAnswer(s, by, note); }
+    const said = keys.join(", ");
+    return onChoose(s, s.kind === "question" && note ? `${said}: ${note}` : said);
+  };
+  return { id: s.id, title: s.title, several: s.kind === "round" || s.d.multi !== false, onPicks };
+}
 export const rateKey = (s: Slide, o: { set?: string }): string => (o.set ? `${s.id}/${o.set}` : s.id);
 export const aboutOf = (s: Slide): RoundAbout => ({ kind: slideKind(s), options: optionsOf(s).map((o) => ({ question: rateKey(s, o), key: o.key, label: o.label, desc: o.desc })) });
 export const optionsOf = (s: Slide): Option[] => s.kind === "question"
@@ -386,7 +399,6 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
   const ringed = !sets.length && inView.length > RING_MAX;
   const fit = setFit ?? (ringed ? (() => { const pw = Math.floor(Math.max(0, Math.min((size.w - GAP * 2) / 3, (size.h - UNDER - 8) * aspect))); return { cols: 3, pw, ph: Math.floor(pw / aspect) }; })() : gridFit(inView.length, aspect, size.w, size.h, UNDER, GAP));
   const drawing = drawingOf(slide);
-  const gridPicks = usePicks();
   /* 🧩 CPANELQ (J, 9 Dec: "on hover i want all of them to be slowly rotating models that perform what each one says"):
      the take under the pointer turns into its model, turning slowly in place and playing its own clip. */
   const [turnOn, setTurnOn] = React.useState("");
@@ -411,8 +423,7 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
           {modelTake(o, HELPER_ORIGIN) ? <button type="button" data-round-model={o.key} title="This option in the model view (pause and slider)" onClick={() => setSaid(openTake(o))} className="shrink-0" style={modelKey}>▶ Model</button> : null}
           {o.chosen ? <span data-round-chosen="" className="shrink-0 rounded-full px-2 font-bold" style={{ fontSize: 11, color: "#04140b", background: "#3dffae", textShadow: "none" }}>✓ Chosen</span> : null}
         </div>
-        {/* 👍 VERDICT: Pick, Bad attempt, Try again on every take; a Pick chooses it the way Choose did. */}
-        <VerdictButtons onWhy={() => setFull(i)} question={rateKey(slide, o)} option={o.key} answer={false} size="tiny" subject={`${slide.title ?? ""} ${o.label} ${o.desc ?? ""}`} pickAttrs={{ "data-manager-slide-choose": o.key }} toggle={slide.kind === "question" && slide.d.multi !== false ? { on: gridPicks.id === slide.id && gridPicks.keys.includes(o.key), flip: () => flipPick(slide.id, o.key) } : undefined} onSent={(l) => { if (l === "pick") void onChoose(slide, o.key).then(setSaid); }} />
+        <VerdictButtons onWhy={() => setFull(i)} question={rateKey(slide, o)} option={o.key} words={!isRated(slide)} size="tiny" subject={`${slide.title ?? ""} ${o.label} ${o.desc ?? ""}`} />
       </div>
     );
   };
@@ -467,7 +478,7 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
           )
         )}
       </div>
-      {slide.kind === "question" && slide.d.multi !== false && gridPicks.id === slide.id && gridPicks.keys.length ? <button type="button" data-round-send-picks={picksAnswer(gridPicks.keys, options.map((o) => o.key))} onClick={() => { void onChoose(slide, picksAnswer(gridPicks.keys, options.map((o) => o.key))).then(setSaid); clearPicks(); }} className="self-center rounded-md font-black" title="Your picks are kept here until you send them; sent, the question leaves the feed" style={{ position: "sticky", bottom: 8, zIndex: 5, padding: "6px 16px", fontSize: 13, color: "#04121c", background: "#3dffae", boxShadow: "0 4px 18px rgba(0,0,0,.6)" }}>{/* 🧩 CPANELQ (J, 9 Dec: "i already selected this shit whys it still in the feed"): picks wait for this press, so it stays in view at the foot of the grid. */}Send my picks: {picksAnswer(gridPicks.keys, options.map((o) => o.key)).toUpperCase()}</button> : null}
+      <SendRound {...sendOf(slide, onChoose, onAnswer)} style={{ position: "sticky", bottom: 4, zIndex: 8, alignSelf: "center", maxWidth: "100%", padding: "5px 10px", borderRadius: 9, background: "rgba(10,6,18,.96)" }} />
       {said ? <p data-manager-slide-said="" role="status" className="m-0" style={{ fontSize: 12, color: /^(Not|Off)/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</p> : null}
       {/* 🎨 ICONS (J, 28 Nov 01:38: "they should be singled out in the workspace so they can be zoomed in … puts me in a
           void i dont like to be in"): a pressed picture opens alone on the board it was pressed on, zoomable, not on black. */}
@@ -609,46 +620,15 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
     return () => { window.removeEventListener("keydown", down, true); window.removeEventListener("keyup", up, true); window.removeEventListener("blur", lost); };
   }, []);
 
-  /* 🧩 SETPICK 3: the answer line. `staged`: the pictures J added to his answer and has not sent yet, in the order added. */
-  const [staged, setStaged] = React.useState<string[]>([]);
+  /* 🧩 SETPICK 3: the answer line. 🎚 RATESEND: his line goes with the round's one Send, and so do the marks. */
   const [line, setLine] = useDraft(`swap:${slide.id}:line`);
   const linePics = usePromptPictures(line, setLine, `swap:${slide.id}:line`);
   const round = slide.kind === "round" ? slide.r : null;
   const saved = round ? round.sets.flatMap((x) => chosenKeys(x)) : [];
-  const canAdd = !!round && !!onAnswer && !!o;
-  const add = () => { if (o) { setStaged((k) => (k.includes(o.key) ? k.filter((x) => x !== o.key) : [...k, o.key])); setSaid(""); } };
-  const sendAnswer = async () => {
-    if (busy || !round || !onAnswer || !staged.length) return;
-    const picks: Record<string, string[]> = {};
-    for (const k of staged) { const set = setOf(round, k); if (set) picks[set.key] = [...(picks[set.key] ?? []), k]; }
-    setBusy(true);
-    const r = await onAnswer(slide, picks, line.trim());
-    setBusy(false);
-    if (/^Not/.test(r)) { setSaid(r); return; }
-    const late = await sendPicturesAfter(linePics, slide.chat?.id ?? slide.id, `Pictures with J's answer to "${slide.title}" (${staged.map((k) => k.toUpperCase()).join(" + ")}): ${line.trim()}`);
-    setSaid(late || r || `Sent ${staged.map((k) => k.toUpperCase()).join(" + ")}.`); setStaged([]); setLine("");
-  };
+  const sending = sendOf(slide, onChoose, onAnswer);
   const chat = slide.chat, tone = chat ? STATE_COLOUR[chat.state] : "rgba(255,255,255,.4)";
-  const choose = async () => {
-    if (busy || !o) return;
-    setBusy(true);
-    const r = await onChoose(slide, o.key);
-    setBusy(false);
-    setSaid(r || `Chose ${o.key.toUpperCase()}.`);
-  };
   /* 💬 QHUB4 Part 2 (J, 29 Nov: "make it multi selectable"): a question's Choose adds to J's picks (shared with the chat card); one key sends them all. */
   const multi = slide.kind === "question" && slide.d.multi !== false;
-  const heldPicks = usePicks();
-  const picks = heldPicks.id === slide.id ? heldPicks.keys : [];
-  const sendPicks = async () => {
-    if (busy || !picks.length) return;
-    const answer = picksAnswer(picks, options.map((x) => x.key));
-    setBusy(true);
-    const r = await onChoose(slide, answer);
-    setBusy(false);
-    clearPicks();
-    setSaid(r || `Chose ${answer.toUpperCase()}.`);
-  };
   const tweak = async () => {
     const w = words.trim();
     if (busy || !w || !o) return;
@@ -674,19 +654,6 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
     ? { who: chat?.code || chat?.name || slide.who, question: slide.d.question, what: slide.d.what, why: slide.d.why, how: slide.d.how }
     : { who: chat?.code || chat?.name || slide.who, question: slide.title },
     o ? { key: o.key, label: bareLabel(o), desc: o.desc, model: !!modelTake(o, HELPER_ORIGIN) } : null, slide.kind === "question" ? multi : null);
-  /* ⭐ RATEPLUS: Pick is one key of the strip; the rating stands at the picture's side. */
-  const pickQ = o ? rateKey(slide, o) : "", picked = useVerdicts((s) => (o ? s.all[pickQ]?.[o.key]?.level === "pick" : false));
-  const pickIt = async () => {
-    if (busy || !o) return;
-    setBusy(true);
-    const why = await sendVerdict(pickQ, o.key, "pick", "", { answer: false, tags: tickedOf(useTicked.getState().all, pickQ, o.key) });
-    /* 🗳 ROUNDTIDY2 (J, 10 Dec: "when i like an attempt i cant even click pick because it sends immedaitely … and takes away
-       the question"): on a round a Pick joins the answer line; Send sends it. */
-    if (why) { setBusy(false); setSaid(why); return; }
-    if (canAdd) { setBusy(false); setStaged((x) => (x.includes(o.key) ? x : [...x, o.key])); setSaid(`${o.key.toUpperCase()} is on your answer: Send when you are ready.`); return; }
-    const r = await onChoose(slide, slide.kind === "question" ? pickAnswer(o.key, "") : o.key);
-    setBusy(false); setSaid(r || `Chose ${o.key.toUpperCase()}.`);
-  };
   const btn: React.CSSProperties = { flex: "none", whiteSpace: "nowrap", height: 28, padding: "0 12px", borderRadius: 7, fontSize: 12, fontWeight: 700, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.28)", fontFamily: mono, cursor: "pointer" };
   const view = (
     <div data-swap={slide.id} data-swap-in-stage={inStage ? "1" : undefined} data-swap-at={options[at]?.key ?? ""} data-swap-shown={o?.key ?? ""} data-swap-held={held ? "1" : "0"} role="dialog" aria-modal="true" aria-label={`${slide.title}, full screen`}
@@ -716,7 +683,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
           </div>
         ) : null}
       </div>
-      <div ref={stage} data-swap-stage="" data-swap-zoom={zv.z.toFixed(2)} className="absolute overflow-hidden" style={{ left: SIDE, top: consoleSize.h ? consoleSize.h + (inStage ? 10 : 16) : 0, right: SIDE + (o ? RAIL_W + 8 : 0), bottom: STRIP_H + ANSWER_H + TYPES_H, cursor: zv.z > 1 ? (drag.current ? "grabbing" : "grab") : "zoom-in", touchAction: "none" }}
+      <div ref={stage} data-swap-stage="" data-swap-zoom={zv.z.toFixed(2)} className="absolute overflow-hidden" style={{ left: SIDE, top: consoleSize.h ? consoleSize.h + (inStage ? 10 : 16) : 0, right: SIDE + (o && isRated(slide) ? RAIL_W + 8 : 0), bottom: STRIP_H + ANSWER_H + TYPES_H, cursor: zv.z > 1 ? (drag.current ? "grabbing" : "grab") : "zoom-in", touchAction: "none" }}
         onWheel={(e) => { const r = e.currentTarget.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2); }}
         onDoubleClick={() => setView({ z: 1, x: 0, y: 0 })}
         onPointerDown={(e) => { if (zv.z <= 1 || e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { px: e.clientX, py: e.clientY, x: zv.x, y: zv.y }; }}
@@ -753,33 +720,23 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         {zv.z > 1 ? <button type="button" data-swap-zoom-reset="" title="Back to fit (0, or a double-click)" onClick={() => setView({ z: 1, x: 0, y: 0 })} onPointerDown={(e) => e.stopPropagation()}
           className="absolute right-2 top-2 rounded-full font-bold" style={{ padding: "2px 10px", fontSize: 11.5, color: "#04121c", background: "#fff", border: 0 }}>{Math.round(zv.z * 100)} % · fit</button> : null}
       </div>
-      {o && consoleSize.h ? <RateRail key={`${slide.id}:${o.key}`} question={rateKey(slide, o)} option={o.key} label={bareLabel(o)} desc={o.desc} kind={kind} about={about} disabled={busy} onOpen={setSheet}
+      {o && consoleSize.h && isRated(slide) ? <RateRail key={`${slide.id}:${o.key}`} question={rateKey(slide, o)} option={o.key} label={bareLabel(o)} desc={o.desc} kind={kind} about={about} disabled={busy} onOpen={setSheet}
         see={hasTakes([o]) ? <div className="flex items-center" style={{ gap: 5 }}><span style={{ color: SOFT, fontSize: 11 }}>See it in your hands first</span><button type="button" data-rate-see="sandbox" title="Opens the round in the sandbox, with this one on the anvil: first person, behind, and in front" onClick={() => { const r = openAllTakes([o]); askRoundFor(slide.id, o.key); setSaid(r); }} style={{ ...modelKey, marginLeft: "auto" }}>▶ Sandbox</button></div> : null}
         style={{ zIndex: 3, visibility: "visible", right: SIDE, top: consoleSize.h + (inStage ? 10 : 16), bottom: STRIP_H + ANSWER_H + TYPES_H + 4 }} /> : null}
       {types.length ? <div data-swap-types="" className="absolute flex items-center" style={{ left: SIDE, right: SIDE, bottom: STRIP_H + ANSWER_H, height: TYPES_H, visibility: "visible" }}><TypeTabs groups={types} on={(o && groupOf(types, o.key)?.name) || ""} onPick={(name) => { const k = types.find((g) => g.name === name)?.options[0]?.key; const i = options.findIndex((x) => x.key === k); if (i >= 0) { setHeld(false); go(i); } }} /></div> : null}
       {/* 🧩 SETPICK 3 (J: "above the bottom bar I should see my answer chosen be added to a dedicated line that has the
           icon of the chat its going to"): what is chosen, as chips after the chat's icon, and J's own line about it. */}
-      <form data-swap-answer="" data-swap-answer-to={chat?.id ?? ""} className="absolute flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void sendAnswer(); }}
+      <form data-swap-answer="" data-swap-answer-to={chat?.id ?? ""} className="absolute flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); e.currentTarget.querySelector<HTMLElement>("[data-send-round-go]")?.click(); }}
         style={{ left: 0, right: 0, bottom: STRIP_H, height: ANSWER_H, padding: "0 10px", background: "rgba(10,6,18,.96)", borderTop: `1px solid ${tone}`, fontSize: 12.5 }}>
         <span data-swap-answer-chat="" className="inline-flex shrink-0 items-center gap-1.5 rounded-full" title={chat ? `Your answer goes to ${chat.code || chat.name}` : "Your answer"} style={{ height: 24, padding: "0 9px 0 4px", border: `1px solid ${tone}`, color: "#fff", fontWeight: 800 }}>
           <span data-swap-answer-icon="" aria-hidden className="inline-flex items-center justify-center" style={{ fontSize: 14, lineHeight: 1, padding: "2px 3px", borderRadius: 6, background: "rgba(255,255,255,.86)" }}>{(chat?.emoji ?? "").trim() || "💬"}</span>
           {chat?.code || slide.who}
         </span>
         {saved.map((k) => <span key={`s:${k}`} data-swap-answer-chip={k} data-saved="1" className="inline-flex shrink-0" title="Saved as your answer"><Chip kind="ask" ink="#3dffae">{`${k.toUpperCase()} ✓`}</Chip></span>)}
-        {staged.map((k, i) => (
-          <React.Fragment key={`a:${k}`}>
-            {i ? <span aria-hidden style={{ color: SOFT }}>+</span> : null}
-            <button type="button" data-swap-answer-chip={k} data-saved="0" title="Take it off your answer" onClick={() => setStaged((x) => x.filter((y) => y !== k))} className="inline-flex shrink-0" style={{ padding: 0, border: 0, background: "transparent", cursor: "pointer" }}><Chip kind="ask">{`${k.toUpperCase()} ✕`}</Chip></button>
-          </React.Fragment>
-        ))}
-        {canAdd ? (
-          <>
-            <input data-swap-answer-line="" aria-label="A line about this choice" placeholder={staged.length ? (staged.length > 1 ? "A line about these two: combine them, or both win…" : "A line about this choice…") : "＋ Add a picture to your answer; add two to combine them or choose both"} value={line} disabled={!staged.length} onChange={(e) => setLine(e.target.value)} {...linePics.field}
-              style={{ flex: 1, minWidth: 0, height: 26, padding: "0 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.24)", background: "rgba(0,0,0,.6)", color: "#fff", font: `12px ${mono}` }} />
-            {linePics.row}
-            <button type="submit" data-swap-answer-send="" disabled={busy || !staged.length} style={{ ...btn, height: 26, color: "#04121c", background: "#fff", borderColor: "#fff", fontWeight: 900, opacity: busy || !staged.length ? 0.45 : 1 }}>Send{staged.length ? ` ${staged.map((k) => k.toUpperCase()).join(" + ")}` : ""}</button>
-          </>
-        ) : <span className="flex-1" />}
+        <input data-swap-answer-line="" aria-label="A line about the whole round" placeholder="A line about the whole round (it goes with Send)…" value={line} onChange={(e) => setLine(e.target.value)} {...linePics.field}
+          style={{ flex: 1, minWidth: 0, height: 26, padding: "0 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.24)", background: "rgba(0,0,0,.6)", color: "#fff", font: `12px ${mono}` }} />
+        {linePics.row}
+        <SendRound {...sending} note={line} style={{ flexWrap: "nowrap", maxWidth: "60%" }} onSent={() => { const w = line.trim(); setLine(""); void sendPicturesAfter(linePics, slide.chat?.id ?? slide.id, `Pictures with J's answer to "${slide.title}": ${w}`).then((late) => { if (late) setSaid(late); }); }} />
       </form>
       <div data-swap-strip="" className="absolute flex items-center gap-2" style={{ left: 0, right: 0, bottom: 0, height: STRIP_H, padding: "0 10px", background: "rgba(10,6,18,.96)", borderTop: "1px solid rgba(255,255,255,.14)", fontSize: 12.5 }}>
         <div data-swap-letters="" className="flex min-w-0 gap-1" style={{ flex: "0 1 auto", overflowX: "auto", scrollbarWidth: "thin" }}>
@@ -801,12 +758,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         {o && modelTake(o, HELPER_ORIGIN) ? <button type="button" data-swap-model={o.key} title="This option in the model view (pause and slider)" onClick={() => setSaid(openTake(o))} style={modelKey}>▶ Model view</button> : null}
         {o && heldKind(o.model ?? "", modelTake(o, HELPER_ORIGIN)?.url ?? "") && modelTake(o, HELPER_ORIGIN) ? <button type="button" data-swap-three={three ? "1" : "0"} aria-pressed={three} title={three ? "The model by itself, large" : "By itself, in your hands and on you"} onClick={() => setThree(!three)} style={{ ...modelKey, background: three ? "#46e6ff" : "#ffd479" }}>✋ {three ? "Three views" : "In your hands"}</button> : null}
         {o && modelTake(o, HELPER_ORIGIN) && !(three && heldKind(o.model ?? "", modelTake(o, HELPER_ORIGIN)!.url)) ? <OverheadKey view={camView} onView={setCamView} style={{ flex: "none" }} /> : null}
-        {/* ⭐ RATEPLUS (J, 12 Dec, on the ten pips here: "this ends up covering my tweak button"): the strip keeps Pick alone; the rating is the rail. */}
-        {o && !multi ? (
-          <span data-swap-verdict={o.key} className="shrink-0"><button type="button" data-verdict-button="pick" data-swap-choose={o.key} aria-pressed={picked} disabled={busy} title={`Pick ${o.key.toUpperCase()}`} onClick={() => void pickIt()} style={{ ...btn, fontWeight: 900, color: picked ? "#04140b" : "#3dffae", background: picked ? "#3dffae" : "rgba(61,255,174,.1)", borderColor: "#3dffae" }}>{picked ? "✓ Picked" : "Pick"}</button></span>
-        ) : <button type="button" data-swap-choose={o?.key ?? ""} aria-pressed={multi && o ? picks.includes(o.key) : undefined} disabled={busy} onClick={() => (multi ? o && flipPick(slide.id, o.key) : void choose())} style={{ ...btn, color: "#04121c", background: multi && o && picks.includes(o.key) ? "#3dffae" : "#fff", borderColor: "#fff", fontWeight: 900 }}>{multi ? `${o && picks.includes(o.key) ? "✓ Picked" : "＋ Pick"} ${o?.key.toUpperCase() ?? ""}` : `Choose ${o?.key.toUpperCase()}`}</button>}
-        {multi && picks.length ? <button type="button" data-swap-send-picks={picksAnswer(picks, options.map((x) => x.key))} disabled={busy} onClick={() => void sendPicks()} style={{ ...btn, color: "#04140b", background: "#3dffae", borderColor: "#3dffae", fontWeight: 900 }}>Choose {picksAnswer(picks, options.map((x) => x.key)).toUpperCase()}</button> : null}
-        {canAdd ? <button type="button" data-swap-add={o?.key ?? ""} aria-pressed={!!o && staged.includes(o.key)} disabled={busy} onClick={add} title="Put this picture on your answer line, to choose two or combine them" style={{ ...btn, ...(o && staged.includes(o.key) ? { color: "#04121c", background: "#3dffae", borderColor: "#3dffae" } : null) }}>{o && staged.includes(o.key) ? `✓ ${o.key.toUpperCase()} added` : `＋ Add ${o?.key.toUpperCase()}`}</button> : null}
+        {o && !isRated(slide) ? <span data-swap-verdict={o.key} className="shrink-0"><VerdictButtons words question={rateKey(slide, o)} option={o.key} disabled={busy} size="small" /></span> : null}
         <button type="button" data-swap-tweak={o?.key ?? ""} aria-pressed={tweaking} onClick={() => setTweaking((t) => !t)} style={btn}>Tweak</button>
         <label data-swap-first={first ? "on" : "off"} className="flex items-center gap-1" title="Every round you open comes straight to this view" style={{ flex: "none", whiteSpace: "nowrap", fontSize: 11, color: SOFT, cursor: "pointer" }}>
           <input type="checkbox" checked={first} onChange={(e) => { setFirst(e.target.checked); keepFirst(e.target.checked); }} /> One at a time

@@ -1,0 +1,19 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T02:30:00Z",
+  "added": [
+    {
+      "words": "Every start card has a short number that never changes; on your phone Start copies one message and opens the coordinator's chat, where you paste it",
+      "where": "[data-start-no]",
+      "open": [
+        "[data-queue-swap]"
+      ],
+      "in": "The Start page"
+    }
+  ],
+  "removed": [
+    {
+      "words": "On your phone, Start no longer waits for the coordinator's next turn"
+    }
+  ]
+}

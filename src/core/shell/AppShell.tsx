@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { installAtRest } from "@/core/lib/atRest";
 import { BuildGuard } from "./BuildGuard";
 import { ActionsProvider } from "@/core/actions";
 import { TooltipProvider } from "@/core/ui/tooltip";
@@ -47,6 +48,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const panelOpen = useUi((s) => s.panels.settings);
   /* 🧰 SANDPANELS: every slider in the Builder hands its drag over at most once a frame (J: "dont cause lag"). */
   React.useEffect(() => installSmoothSliders(), []);
+  /* ⚡ BUILDERFAST: untouched for a while, the rings and glows hold; the first move wakes them. */
+  React.useEffect(() => installAtRest(), []);
   return (
     <ActionsProvider>
       <TooltipProvider>

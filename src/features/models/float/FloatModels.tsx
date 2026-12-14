@@ -9,6 +9,7 @@
  * it nearer (Ctrl + wheel or a pinch still zooms the board), its head moves it, its corner sizes it.
  */
 import * as React from "react";
+import { viewInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Square, X } from "lucide-react";
 import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
@@ -29,6 +30,8 @@ import { ViewBar } from "../ViewBar";
 import { AnvilUi, pressAnvil } from "../anvil/AnvilUi";
 import { onAnvil } from "../anvil/items";
 import { RoundUi, pressRound } from "@/features/sandrounds/RoundUi";
+import { TreeUi, pressTree } from "@/features/animmap/tree/TreeUi";
+import { useTree } from "@/features/animmap/tree/store";
 import { useSandRounds } from "@/features/sandrounds/store";
 import { CloseMenu } from "../split/CloseMenu";
 import { readCycle, stepFrom } from "../CycleBar";
@@ -53,6 +56,7 @@ import { useLayout } from "@/features/hub/pane/PaneLayout";
 import { usePanels } from "@/features/hub/pane/panels";
 import { RigPane } from "@/features/rig/RigPane";
 import { useSandbox } from "@/features/creatures/sandbox";
+import { PhoneHand } from "@/features/phone/pen/PhoneHand";
 import { fileName as sceneFileName } from "@/features/creatures/scenefile";
 import { sameFile, takeSpawn, useSpawn } from "../spawn";
 import { simFor } from "@/features/hub/hubData";
@@ -197,7 +201,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       const p = st.camera.position, t = st.controls.target;
       keepView({ id: m.id, name: m.name, ...(tl ? { frame: Math.floor(tl.time * 24) + 1, paused: tl.paused } : {}), cam: { p: [p.x, p.y, p.z], t: [t.x, t.y, t.z] }, ...(panelOpen.current ? { markup: true } : {}) });
     };
-    const iv = window.setInterval(save, 500);
+    const iv = viewInterval(save, 500);
     window.addEventListener("pagehide", save);
     return () => { save(); window.clearInterval(iv); window.removeEventListener("pagehide", save); };
   }, [ctrl, m.id, m.name]);
@@ -361,7 +365,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   /* 🧭 SANDUI: the Interfaces list stands where the map is: the map steps aside while it is open */
   const sandLauncher = useSandUi((s) => s.launcher);
   /* 🧱 SANDROUNDS: a round out has the cards where the map is */
-  const roundOut = useSandRounds((s) => !!s.open);
+  const roundOut = useSandRounds((s) => !!s.open), treeOut = useTree((s) => !!s.tree);
   /* 🎯 SANDSELECT: in the sandbox Mark models opens on Select; on a lone model, on Draw (Select one press away). */
   // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useEffect(() => { if (panel) setSelMode(inSandbox ? "select" : "draw"); }, [panel]);
@@ -473,6 +477,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     if (!paneOn || rigOn || !d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
     const st = getStage();
     if (st && e.target === st.renderer.domElement && pressRound(st, e.clientX, e.clientY)) return;
+    if (st && e.target === st.renderer.domElement && pressTree(st, e.clientX, e.clientY)) return;
     /* 🔨 ANVIL: a press on the anvil lifts its item for a look; while it is up the ground takes no pings. */
     if (st && e.target === st.renderer.domElement && pressAnvil(st, e.clientX, e.clientY)) return;
     const hit = st?.who(e.clientX, e.clientY);
@@ -557,7 +562,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {paneOn && !rigOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}
       {/* 🗺 MINIMAP (J, 3 Dec): who rules the area, in the sandbox's corner; it also keeps the faint status rims on the models. */}
       {/* 🧰 SANDPANELS: right of the panel icons, and out of the way while a big tool is pulled over the sandbox */}
-      {inSandbox && session && sandbox && !(iconsOn && wideOn) && !sandLauncher && !roundOut && !rigOn /* 🖼 SANDFRAME: Rig's bone list has that corner */ ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: iconsOn && paneOn ? 50 : 8 }} side={mapSide(boxSize, paneOn)} /> : null}
+      {inSandbox && session && sandbox && !(iconsOn && wideOn) && !sandLauncher && !roundOut && !treeOut && !rigOn /* 🖼 SANDFRAME: Rig's bone list has that corner */ ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: iconsOn && paneOn ? 50 : 8 }} side={mapSide(boxSize, paneOn)} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the front`} title={`${m.name}: press to bring it to the front (Alt + ← / → turns the ring)`}
@@ -609,12 +614,15 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         </React.Fragment>
       ))}
       {said ? <p className="absolute inset-x-2 bottom-2 text-center text-[11px] text-white/70">{said}</p> : null}
+      {/* ✒️ PENPHONE: the paired phone's pen and fingers, on the view in control */}
+      <PhoneHand on={ctrl && !!session} stage={getStage} mark={session} model={m.name} />
       <SelectTool on={ctrl && !!session && panel && selMode === "select"} stage={getStage} mark={session} wrap={wrap} model={m.name} />
       {/* 🧭 SANDUI: the sandbox's right-click menu, its pop-up interfaces, placed buttons and new models coming in */}
       {ctrl && inSandbox && session ? <SandUi stage={getStage} wrap={wrap} model={m.name} mainUrl={m.url!} right={paneOn ? paneWidth + 16 : 8} /> : null}
       {ctrl && inSandbox && session ? <AnvilUi stage={getStage} wrap={wrap} model={m.name} mark={session} marks={marks.count} marking={panel} onMark={() => { setDesk(false); setPanel(true); openMarkup("model"); }} folder={cycle} right={paneOn ? paneWidth + 16 : 8} /> : null}
       {/* 🧱 SANDROUNDS: the round over the anvil, its cards, and the person who lives here */}
-      {ctrl && inSandbox && session && !sandLauncher && !rigOn && !(iconsOn && wideOn) ? <RoundUi stage={getStage} wrap={wrap} mark={session} mainUrl={m.url!} marking={panel} marks={marks.count} right={paneOn ? paneWidth + 24 : 8} left={iconsOn && paneOn ? 54 : 8} /> : null}
+      {ctrl && inSandbox && session ? <TreeUi stage={getStage} wrap={wrap} right={paneOn ? paneWidth + 24 : 8} left={iconsOn && paneOn ? 54 : 8} /> : null}
+      {ctrl && inSandbox && session && !treeOut && !sandLauncher && !rigOn && !(iconsOn && wideOn) ? <RoundUi stage={getStage} wrap={wrap} mark={session} mainUrl={m.url!} marking={panel} marks={marks.count} right={paneOn ? paneWidth + 24 : 8} left={iconsOn && paneOn ? 54 : 8} /> : null}
       {/* 🧟 ZOMBIESAND: the Zombies mode's HUD (round, points, health, the 1911) and its big round words */}
       {ctrl && inSandbox && session ? <ZombiesHud stage={getStage} /> : null}
       {ctrl && marks.count ? (
@@ -796,7 +804,7 @@ function useFocusStage(on: boolean): { stage: HTMLDivElement | null; strip: HTML
       }
     };
     fit();
-    const iv = window.setInterval(fit, 500);
+    const iv = viewInterval(fit, 500);
     window.addEventListener("resize", fit);
     setStage(el); setStrip(bar);
     return () => { window.clearInterval(iv); window.removeEventListener("resize", fit); ro.disconnect(); veil.remove(); el.remove(); bar.remove(); setStage(null); setStrip(null); };

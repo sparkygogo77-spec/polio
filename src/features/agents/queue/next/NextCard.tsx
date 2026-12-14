@@ -11,10 +11,10 @@ import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "../../context";
 import { post } from "../../panel/MessageVoid";
 import { codeOf, type QueueChat } from "../queue";
-import { CLOSED_KEY, RATINGS, askNextPress, assumeOf, assumeQuestion, cardLines, isAlt, linkWithNote, nextCards, pressWithNote, ratedAs, ratingAnswer, readClosed, shownCards, wantsNext, type NextChat, type NextFeed, type RatingKey } from "./next";
+import { onPhone, startOnPhone } from "../start/phone";
+import { CLOSED_KEY, RATINGS, askNextPress, assumeOf, assumeQuestion, cardLines, isAlt, linkWithNote, nextCards, ratedAs, ratingAnswer, readClosed, shownCards, wantsNext, type NextChat, type NextFeed, type RatingKey } from "./next";
 
 const SANS = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
-const onPhone = () => typeof navigator !== "undefined" && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 const readClosedNow = () => { try { return readClosed(localStorage.getItem(CLOSED_KEY)); } catch { return []; } };
 /** Closed codes, shared by every pane in this tab. */
 let closedNow: string[] | null = null;
@@ -31,8 +31,7 @@ const ghost: React.CSSProperties = { ...btn("rgba(255,255,255,.08)", "#e9e4f7"),
 
 async function start(x: QueueChat, note: string): Promise<string> {
   if (!onPhone()) { window.location.href = linkWithNote(x, note); return "Send it in the app"; }
-  const r = await post(`${HELPER_ORIGIN}/lanes/press`, pressWithNote(x, note), true);
-  return r.ok ? "on the coordinator's next turn" : r.says;
+  return startOnPhone([codeOf(x)], note);
 }
 
 function Task({ x, alt, said, onStart }: { x: NextChat; alt: boolean; said?: string; onStart: () => void }) {
@@ -45,7 +44,7 @@ function Task({ x, alt, said, onStart }: { x: NextChat; alt: boolean; said?: str
       <button type="button" data-next-start={codeOf(x)} style={btn(said ? "#ffd86b" : "#5dff9c")} onClick={(e) => { e.stopPropagation(); onStart(); }}>{said ? "▶ again" : "▶ Start"}</button>
       <span data-next-what="" style={{ gridColumn: "1 / -1", fontSize: 11, color: "#e9e4f7", lineHeight: 1.3 }}>{what}</span>
       {why ? <span data-next-why="" style={{ gridColumn: "1 / -1", fontSize: 10.5, color: "#a59fb8", lineHeight: 1.3 }}>{why}</span> : null}
-      {said ? <span data-next-said="" style={{ gridColumn: "1 / -1", fontSize: 10, color: "#c9f7ff" }}>Started: {said}</span> : null}
+      {said ? <span data-next-said="" style={{ gridColumn: "1 / -1", fontSize: 10, color: "#c9f7ff" }}>{onPhone() ? said : `Started: ${said}`}</span> : null}
     </div>
   );
 }
