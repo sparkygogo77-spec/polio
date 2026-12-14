@@ -5,24 +5,42 @@
     {
       "words": "Nothing on a round goes until you press Send. Your ratings, tags and words wait as drafts, also after a reload, and say Not sent yet",
       "where": "[data-send-round]",
-      "open": ["agents"],
+      "open": [
+        "agents"
+      ],
       "in": "C-Panel → any round"
     },
     {
       "words": "Take it back: after a Send, one press opens the round again with your marks still on it and tells its chat",
       "where": "[data-take-back]",
-      "open": ["agents"],
+      "open": [
+        "agents"
+      ],
       "in": "C-Panel → any round"
     },
     {
       "words": "Ratings only: a 10 is your pick. Questions that are just words keep their answer keys",
       "where": "[data-rate10]",
-      "open": ["agents"],
+      "open": [
+        "agents"
+      ],
+      "in": "C-Panel → any round"
+    },
+    {
+      "words": "Rate with your number keys: 1 to 9, and 0 is a 10. The left and right arrows go to the next option",
+      "where": "[data-rate-keys-hint]",
+      "open": [
+        "agents"
+      ],
       "in": "C-Panel → any round"
     }
   ],
   "removed": [
-    { "words": "The Pick keys on rounds, and rounds that sent themselves" },
-    { "words": "The What's new demo card. A press opens the real place, and says so when it is empty" }
+    {
+      "words": "The Pick keys on rounds, and rounds that sent themselves"
+    },
+    {
+      "words": "The What's new demo card. A press opens the real place, and says so when it is empty"
+    }
   ]
 }
