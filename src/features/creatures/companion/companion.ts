@@ -54,7 +54,15 @@ export class Companion {
   private land: unknown = null;
   private site: { x: number; y: number; z: number } | null = null;
   private plan = house();
-  private blocks: THREE.InstancedMesh | null = null;
+  /** 🎪 SANDSTAGE: his house is the world's own blocks (one piece each, under the world's group, named as its blocks are): the player's hand breaks them, the sun lights them. */
+  private blocks: THREE.InstancedMesh[] = [];
+  private one: THREE.Mesh | null = null;
+  private laid = new Map<string, THREE.InstancedMesh>();
+  /** 🎪 SANDSTAGE: shots left for one who acts out a gun round (he stops empty and waits for a press); null: he loads by himself. */
+  mag: number | null = null;
+  full = 8;
+  /** Where he stays, when it is not the anvil. */
+  home: { x: number; z: number; r: number } | null = null;
   private built = 0;
   private target: THREE.Group | null = null;
   private aim = new THREE.Vector3();
@@ -75,6 +83,7 @@ export class Companion {
     this.body.upper.add(this.glow); this.glow.position.set(-0.4, 1.4, 0.5);
     this.heading = person.rotation.y;
   }
+  get hasHouse() { return this.laid.size > 0; }
   get name() { return String(this.person.userData.name ?? "He"); }
   /** What he is at, in words. */
   says() { const h = this.held; return this.doing === "use" && h ? `${USES[h.kind]} (${h.gift.name})` : SAYS[this.doing]; }
@@ -201,17 +210,29 @@ export class Companion {
   }
   private lay() {
     const s = this.site!, at = this.plan[this.built]!;
-    if (!this.blocks) {
-      const one = pixelBox(16, 16, 16, [0, 0, 0], (c, w, h, f) => { noisy("#b8945f", 0.09, 71)(c, w, h, f); c.fillStyle = "#86673e"; for (let y = 3; y < h; y += 4) c.fillRect(0, y, w, 1); for (let y = 0; y < h; y += 4) c.fillRect((y * 5) % 13, y, 1, 4); });
-      this.blocks = new THREE.InstancedMesh(one.geometry, one.material, this.plan.length);
-      this.blocks.name = "his house"; this.blocks.count = 0; this.blocks.castShadow = this.blocks.receiveShadow = true; this.blocks.frustumCulled = false;
-      this.st.scene.add(this.blocks);
-    }
-    this.blocks.setMatrixAt(this.built, M.makeTranslation(s.x + at[0], s.y + at[1] + 0.5, s.z + at[2]));
-    this.built++; this.blocks.count = this.built; this.blocks.instanceMatrix.needsUpdate = true;
+    if (!this.one) this.one = pixelBox(16, 16, 16, [0, 0, 0], (c, w, h, f) => { noisy("#b8945f", 0.09, 71)(c, w, h, f); c.fillStyle = "#86673e"; for (let y = 3; y < h; y += 4) c.fillRect(0, y, w, 1); for (let y = 0; y < h; y += 4) c.fillRect((y * 5) % 13, y, 1, 4); }) as THREE.Mesh;
+    const b = new THREE.InstancedMesh(this.one.geometry, this.one.material, 1), x = s.x + at[0], y = s.y + at[1] + 0.5, z = s.z + at[2];
+    b.name = "gen_blocks"; b.userData.house = true; b.castShadow = b.receiveShadow = true;
+    b.setMatrixAt(0, M.makeTranslation(x, y, z)); b.setColorAt(0, new THREE.Color("#f0e6d2")); b.computeBoundingSphere();
+    (this.st.gen?.group ?? this.st.scene).add(b); this.blocks.push(b); this.laid.set(blockKey(x, y, z), b);
+    this.built++;
     this.needs.left = this.plan.length - this.built;
     this.st.sun.stale = true;
   }
+  /** A block of his house stands there (one J broke does not). */
+  wallAt(x: number, y: number, z: number): boolean { const b = this.laid.get(blockKey(x, y, z)); return !!b && b.instanceMatrix.array[0] !== 0; }
+  /** The top of his house over a spot, or null. */
+  roofAt(x: number, z: number): number | null { const s = this.site; if (!s || !this.laid.size || Math.abs(x - s.x) > 3 || Math.abs(z - s.z) > 3) return null; for (let y = 3; y >= 0; y--) if (this.wallAt(x, s.y + y + 0.5, z)) return Math.floor(s.y + y + 0.5) + 1; return null; }
+  private raze() { for (const b of this.blocks) { b.removeFromParent(); b.dispose(); } this.blocks = []; this.laid.clear(); this.built = 0; }
+  /** 🎪 SANDSTAGE: a press on him: an empty gun is loaded, then he goes on shooting. True when he did something. */
+  pressed(): boolean {
+    const h = this.held; if (!h?.shot || this.mag === null || this.mag >= this.full) return false;
+    const c = h.shot.clips.find((x) => /(^|_)reload_empty$/i.test(x.name) && this.mag === 0) ?? h.shot.clips.find((x) => /(^|_)reload$/i.test(x.name));
+    h.t = 0; h.next = (c ? h.shot.play(c.name) : 0.6) + 0.4; this.mag = this.full; this.think = 0; this.go = null; this.st.wakeFights(); this.onChange?.();
+    return true;
+  }
+  /** The slide stays back on an empty gun. */
+  private showEmpty() { const s = this.held?.shot, c = s?.clips.find((x) => /(^|_)empty$/i.test(x.name) && !/reload/i.test(x.name)); if (s && c && s.now !== c.name) s.play(c.name, true); }
   /** A straw target on a post, ten blocks off, for a gun. */
   private putTarget(at: THREE.Vector3 | null) {
     this.target?.removeFromParent();
@@ -227,13 +248,13 @@ export class Companion {
 
   private decide() {
     const h = this.held;
-    const next = nextDoing(this.needs, { dropped: this.drops.some((d) => d.down), using: !!h && h.t < USE_FOR[h.kind], tree: this.trees.length > 0, plant: !!this.plant });
+    const next = nextDoing(this.needs, { dropped: this.drops.some((d) => d.down), using: !!h && (this.mag === null ? h.t < USE_FOR[h.kind] : this.mag > 0 || !!h.shot?.busy), tree: this.trees.length > 0, plant: !!this.plant });
     if (next !== this.doing) { this.doing = next; this.work = 0; this.go = null; this.stuck = 0; if (next !== "use") this.putTarget(null); this.onChange?.(); }
     if (next === "fetch") { const d = this.drops.find((x) => x.down)!; this.go = { x: d.box.position.x, z: d.box.position.z, near: 0.6 }; }
     if (next === "chop" && (!this.tree || !this.trees.includes(this.tree))) { this.tree = this.trees[0] ?? null; if (this.tree) this.go = { x: this.tree.x, z: this.tree.z, near: 1.25 }; }
     if (next === "forage" && this.plant && !this.go) this.go = { x: this.plant.x, z: this.plant.z, near: 0.9 };
     if (next === "rest" && !this.go && this.work <= 0) {
-      const a = this.st.anvil?.group.position ?? this.person.position, t = Math.random() * Math.PI * 2, r = 2.4 + Math.random() * 3;
+      const a = this.home ?? this.st.anvil?.group.position ?? this.person.position, t = Math.random() * Math.PI * 2, r = this.home ? Math.random() * this.home.r : 2.4 + Math.random() * 3;
       this.go = { x: a.x + Math.cos(t) * r, z: a.z + Math.sin(t) * r, near: 0.5 }; this.work = 6 + Math.random() * 6;
     }
   }
@@ -273,7 +294,7 @@ export class Companion {
     if (!st.world || st.world.water || dt <= 0) return;
     dt = Math.min(dt, 0.1);
     /* another place: his house and what he cut stayed in the last one */
-    if (this.land !== st.gen) { this.land = st.gen; this.cut.clear(); this.bad.clear(); this.trees = []; this.tree = null; this.plant = null; this.site = null; this.go = null; this.blocks?.removeFromParent(); this.blocks?.dispose(); this.blocks = null; this.built = 0; this.needs.left = this.plan.length; this.seen = 0; this.putTarget(null); }
+    if (this.land !== st.gen) { this.land = st.gen; this.cut.clear(); this.bad.clear(); this.trees = []; this.tree = null; this.plant = null; this.site = null; this.go = null; this.raze(); this.needs.left = this.mag === null ? this.plan.length : 0; this.seen = 0; this.putTarget(null); }
     this.clock += dt;
     this.fall(dt);
     this.needs.food = hungrier(this.needs.food, dt, this.doing !== "rest");
@@ -349,6 +370,10 @@ export class Companion {
         const can = !h.shot.busy;
         if (can) {
           h.shots++;
+          if (this.mag !== null) {
+            if (this.mag <= 0) { this.showEmpty(); this.think = 0; return; }
+            this.mag--; h.shot.fire(this.st.camera.position.distanceTo(p)); h.next = h.t + Math.max(SHOT_EVERY, (h.shot.fireClip()?.duration ?? 0) + 0.2); this.onChange?.(); return;
+          }
           const dry = h.shots % 8 === 0, reload = h.shot.clips.find((c) => /(^|_)reload$/i.test(c.name));
           if (dry && reload) { h.next = h.t + h.shot.play(reload.name) + 0.4; }
           else { h.shot.fire(this.st.camera.position.distanceTo(p)); h.next = h.t + Math.max(SHOT_EVERY, (h.shot.fireClip()?.duration ?? 0) + 0.2); }
@@ -370,6 +395,7 @@ export class Companion {
     if (h) h.pivot.visible = h.kind === "glove" || !(reach || this.apple.visible);
     let yaw = 0, look: THREE.Vector3 | null = null;
     h?.shot?.step(dt);
+    if (this.mag === 0 && h?.shot && !h.shot.busy) this.showEmpty();
     this.person.updateMatrixWorld(true);
     if (h && h.kind !== "glove" && h.pivot.visible) {
       const { grips: gr } = h, long = h.kind === "gun" && gr.scale < 1.1, s = gr.scale / 0.9375;
@@ -476,10 +502,10 @@ export class Companion {
     const spot = (v: readonly [number, number, number]) => h!.pivot.localToWorld(new THREE.Vector3(...v));
     this.person.updateMatrixWorld(true);
     return {
-      name: this.name, at: r(this.person.position), doing: this.doing, says: this.says(), needs: { ...this.needs, food: Math.round(this.needs.food * 10) / 10 }, trees: this.trees.length, built: this.built, speed: Math.round(this.speed * 100) / 100,
+      name: this.name, at: r(this.person.position), doing: this.doing, says: this.says(), needs: { ...this.needs, food: Math.round(this.needs.food * 10) / 10 }, trees: this.trees.length, built: this.built, house: [...this.laid.keys()].slice(0, 3).map((k) => { const [x, y, z] = k.split(",").map(Number) as [number, number, number]; return this.st.oneWorld().solid(x + 0.5, y + 0.5, z + 0.5); }), mag: this.mag, clip: h?.shot?.now ?? "", speed: Math.round(this.speed * 100) / 100,
       held: h ? { name: h.gift.name, kind: h.kind, scale: h.grips.scale, shots: h.shot?.shots ?? 0, shown: h.pivot.visible, /* how far each fist is from where it should hold, in blocks */ right: h.kind === "glove" ? 0 : Math.round(b.right.miss(spot(h.grips.main)) * 1000) / 1000, left: h.kind === "glove" || !h.grips.off ? null : Math.round(b.left.miss(spot(h.grips.off)) * 1000) / 1000 } : null,
       drops: this.drops.length, kept: this.kept, view: this.view, target: this.target ? r(this.target.position) : null, parts: h ? [...new Set<string>(((l: string[]) => { h.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) l.push(partName(o.name)); }); return l; })([]))] : [],
     };
   }
-  dispose() { this.letGo(); for (const d of this.drops) d.box.removeFromParent(); this.drops = []; this.putTarget(null); this.blocks?.removeFromParent(); this.blocks?.dispose(); }
+  dispose() { this.letGo(); for (const d of this.drops) d.box.removeFromParent(); this.drops = []; this.putTarget(null); this.raze(); this.one?.geometry.dispose(); }
 }
