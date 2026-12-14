@@ -76,16 +76,18 @@ if (ready) {
   const spot = await S((st) => { const r = st.renderer.domElement.getBoundingClientRect(); return [r.left + r.width * 0.5, r.top + r.height * 0.45]; });
   await page.mouse.move(spot[0], spot[1]); await page.keyboard.press("k");
   await page.evaluate(() => { const ts = (window.__ft = []); let was = performance.now(); const f = (t) => { ts.push(t - was); was = t; requestAnimationFrame(f); }; requestAnimationFrame(f); });
-  const seen = new Set(), log = []; let last = null, shots = 0, most = 0, flat = new Set();
+  /* the page's own work a frame (ms): steadier than the frame rate on a PC that is busy with other things */
+  await S((st) => { const f = st.stepTurn; window.__turn = [0, 0]; st.stepTurn = function (...a) { const x = performance.now(); f.apply(this, a); window.__turn[0] += performance.now() - x; window.__turn[1]++; }; });
+  const work = []; const seen = new Set(), log = []; let last = null, shots = 0, most = 0, flat = new Set();
   for (let k = 0; k < Number(process.env.STEPS ?? 130); k++) {
     await page.waitForTimeout(2500);
     last = await S((st) => { const s = st.smartState(), ft = window.__ft.splice(0), m = s.mobs.map((q) => [q.kind, q.say, q.at.map(Math.round).join()]), gl = st.renderer.getContext(), x = gl.getExtension("WEBGL_debug_renderer_info"), g = s.god; ft.sort((a, b) => a - b);
-      return { god: g, mobs: m.filter((q) => q[0] === "godzilla" || q[0] === "trex"), r: [st.mainR * st.sized, ...st.guests.map((q) => q.radius)].map(Math.round), fps: ft.length ? Math.round(1000 / (ft.reduce((a, b) => a + b, 0) / ft.length)) : 0, slow: Math.round(ft[Math.floor(ft.length * 0.95)] ?? 0), calls: Math.round((st.life?.base?.getEffectiveTimeScale?.() ?? 0) * 100) / 100, loop: st.life?.base?.loop, card: x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : "" }; });
+      const w = window.__turn.splice(0, 2, 0, 0); return { work: Math.round((w[0] / Math.max(1, w[1])) * 10) / 10, god: g, mobs: m.filter((q) => q[0] === "godzilla" || q[0] === "trex"), r: [st.mainR * st.sized, ...st.guests.map((q) => q.radius)].map(Math.round), fps: ft.length ? Math.round(1000 / (ft.reduce((a, b) => a + b, 0) / ft.length)) : 0, slow: Math.round(ft[Math.floor(ft.length * 0.95)] ?? 0), calls: Math.round((st.life?.base?.getEffectiveTimeScale?.() ?? 0) * 100) / 100, loop: st.life?.base?.loop, card: x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : "" }; });
     const g = last.god; most = Math.max(most, g?.flying ?? 0); for (const q of g?.flat ?? []) flat.add(q[1]);
     if (g?.show) seen.add(`${g.show.phase}:${g.show.square}`);
     if (k === 0) console.log("   card:", last.card, "radius:", last.r.join());
-    log.push(last.fps);
-    if (k % 3 === 0) console.log(`   ${k} ${g?.show?.phase} ${g?.show?.square} fps ${last.fps} slow ${last.slow}ms legs ${last.calls}x burning ${g?.burning} ${JSON.stringify(g?.done)} flying ${g?.flying} ${JSON.stringify(g?.caught)} | ${last.mobs.map((q) => q.join(" ")).join(" | ")}`);
+    log.push(last.fps); work.push([last.work, g?.burning ?? 0]);
+    if (k % 3 === 0) console.log(`   ${k} ${g?.show?.phase} ${g?.show?.square} fps ${last.fps} work ${last.work}ms slow ${last.slow}ms legs ${last.calls}x burning ${g?.burning} ${JSON.stringify(g?.done)} flying ${g?.flying} ${JSON.stringify(g?.caught)} | ${last.mobs.map((q) => q.join(" ")).join(" | ")}`);
     if (SHOTS && (k % Number(process.env.EVERY ?? 6) === 1)) await page.screenshot({ path: `${SHOTS}/walk${String(shots++).padStart(2, "0")}.jpg`, quality: 60, type: "jpeg", timeout: 90_000 }).catch(() => {});
     if (g?.show?.phase === "over") break;
   }
@@ -95,7 +97,18 @@ if (ready) {
   check("3. he crosses the biomes", squares.size >= 13, `${squares.size} squares`);
   check("4. plants burn to ash and the ground is scorched", (g?.done?.burnt ?? 0) > 2000 && g.done.scorched > 1000, JSON.stringify(g?.done));
   check("5. the T-rex is caught, breaks free, is caught again and crushed", (g?.caught?.[0]?.[1] ?? 0) >= 2 && flat.has("pinned"), JSON.stringify(g?.caught));
+  /* farm animals set down under him while he walks: crushed flat */
+  const under = await S(async (st) => {
+    const w = st.world, prey = st.scene.getObjectByName("sim_prey"); if (!prey) return "no animals here";
+    const tall = () => prey.children.filter((c) => c.scale.y < 0.2 && c.scale.y > 0).length; const before = tall();
+    for (const c of prey.children.slice(0, 4)) c.position.set(w.base.x + (Math.random() - 0.5) * 6, w.base.y, w.base.z + (Math.random() - 0.5) * 6);
+    st.walkTo("main", w.base.x * 0.3, w.base.z * 0.3); const ways = new Set();
+    for (let k = 0; k < 40; k++) { await new Promise((r) => setTimeout(r, 200)); for (const f of st.smartState().god.flat) if (f[1] !== "pinned") ways.add(f[0].split(/[:#-]/)[0] + " " + f[1]); if (tall() > before) return { flat: tall() - before, ways: [...ways] }; for (const c of prey.children.slice(0, 4)) if (c.scale.y > 0.4) c.position.set(w.base.x, w.base.y, w.base.z); }
+    return { flat: tall() - before, ways: [...ways], n: prey.children.length };
+  });
+  check("5b. small animals under his feet are crushed flat", under?.flat > 0, JSON.stringify(under));
   check("6. the village comes apart and its blocks fly, never more than the cap", (g?.done?.broken ?? 0) > 150 && most > 20 && most <= 420, `${g?.done?.broken} broken, ${most} flying at most`);
+  const mid = (l) => l.map((x) => x[0]).sort((a, b) => a - b)[Math.floor(l.length / 2)]; console.log("   work a frame, middle: nothing much burning", mid(work.filter((x) => x[1] < 200)), "ms · 1000 or more burning", mid(work.filter((x) => x[1] >= 1000)), "ms (60 frames a second leaves 16.7)");
   log.sort((a, b) => a - b); console.log("   frames a second, middle of the run:", log[Math.floor(log.length / 2)], "slowest:", log[0]);
 }
 check("7. no page errors", !errors.length, errors.slice(0, 3).join(" | "));
