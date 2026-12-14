@@ -42,7 +42,14 @@ export function sunDir(hour: number): RGB {
 /** Linear colours of the sky: day (J's reference sky), the low sun's, and night. */
 const DAY_TOP: RGB = [0.105, 0.27, 0.686], DAY_LOW: RGB = [0.584, 0.716, 0.863], DUSK_LOW: RGB = [0.86, 0.34, 0.12], DUSK_TOP: RGB = [0.09, 0.12, 0.33], NIGHT_TOP: RGB = [0.004, 0.007, 0.022], NIGHT_LOW: RGB = [0.012, 0.018, 0.045];
 
+/** 💎 LIGHTLAB: the light workshop turns the sun round the world (degrees) and makes its sky brighter or darker. */
+export const SKYSET = { turn: 0, sky: 1 };
 export function daylight(hour: number): Daylight {
+  const d = dayOf(hour); if (!SKYSET.turn && SKYSET.sky === 1) return d;
+  const a = SKYSET.turn * RAD, c = Math.cos(a), s = Math.sin(a), [x, y, z] = d.dir, k = (v: RGB): RGB => [v[0] * SKYSET.sky, v[1] * SKYSET.sky, v[2] * SKYSET.sky];
+  return { ...d, dir: [x * c + z * s, y, z * c - x * s], sky: d.sky * SKYSET.sky, top: k(d.top), horizon: k(d.horizon) };
+}
+function dayOf(hour: number): Daylight {
   const d = sunDir(hour), height = Math.asin(Math.max(-1, Math.min(1, d[1]))) / RAD;
   const day = smooth(-7, 14, height), dusk = smooth(-9, 1, height) * (1 - smooth(4, 26, height));
   const top = mix(mix(NIGHT_TOP, DAY_TOP, day), DUSK_TOP, dusk * 0.6), horizon = mix(mix(NIGHT_LOW, DAY_LOW, day), DUSK_LOW, dusk * 0.85);
