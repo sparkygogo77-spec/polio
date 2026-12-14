@@ -34,7 +34,7 @@ export const runtime = "nodejs";
  * the project's folder and something known only at run time reads to the build as "any file here", and it packed the whole
  * repository into this one function (319 MB on a PC: .git, docs, tests, captures). `tests/groundwork.mjs` holds it small.
  */
-const here = (): string => process.cwd();
+const here = (): string => (Reflect.get(process, "cwd") as () => string).call(process); /* not process.cwd(): the minifier folds that back into the paths, and the packer follows it */
 const receiptAt = () => process.env.AUDIT_RECEIPT ? resolve(/* turbopackIgnore: true */ here(), process.env.AUDIT_RECEIPT) : join(/* turbopackIgnore: true */ here(), ".next", "audit", "receipt.json");
 const onVercel = () => Boolean(process.env.VERCEL);
 

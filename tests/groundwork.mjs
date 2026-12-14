@@ -38,7 +38,7 @@ await page.route("**/engine-test/*.glb", (r) => r.fulfill({ status: 200, content
 const fm = (fn, ...args) => page.evaluate(([f, a]) => window.__floatModels[f]?.(...a), [fn, args]);
 try {
   await openBoard(page, BASE, "solface");
-  await page.waitForFunction(() => !!window.__floatModels);
+  await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels?.add; }, null, { polling: 1000 });
   const [id] = await fm("add", [{ name: "gw-moving", url: "/engine-test/moving.glb", ext: "glb" }]);
   await fm("focus", id);
   await page.waitForFunction((i) => !!document.querySelector(`[data-float-model="${i}"][data-float-ready]`), id);
