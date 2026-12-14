@@ -13,9 +13,9 @@
       "in": "A creature's sandbox → right-click → Pick something to mention"
     },
     {
-      "words": "Builder pages pop up over the sandbox instead of taking the screen: New mob and Questions from the 🪟 icon, each saying where it lives in the Builder and in the sandbox; drag one into the world by its ⤓ grip and it becomes the sandbox's own. The sandbox's Questions is its own: each take comes into the world you are in",
+      "words": "Builder pages pop up over the sandbox instead of taking the screen: New mob and Questions from the 🖥️ icon, each saying where it lives in the Builder and in the sandbox; drag one into the world by its ⤓ grip and it becomes the sandbox's own. The sandbox's Questions is its own: each take comes into the world you are in",
       "where": "[data-sandui-window]",
-      "in": "A creature's sandbox → 🪟 under the panel icons"
+      "in": "A creature's sandbox → 🖥️ under the panel icons"
     },
     {
       "words": "Open in the sandbox on the New mob page and on a picture round: it opens there as a pop-up, the world running under it",
@@ -25,10 +25,10 @@
     {
       "words": "Place a button: choose what it opens, its icon and colour, drag it where you want it in the sandbox; it stays, and the coordinator is told to make it for good",
       "where": "[data-sandui-placed]",
-      "in": "A creature's sandbox → 🪟 → Place a button, or right-click → Place a button here"
+      "in": "A creature's sandbox → 🖥️ → Place a button, or right-click → Place a button here"
     },
     {
-      "words": "Every model that joins the sandbox is built from its feet up, as if it teleported in; a model a chat makes while the sandbox is open comes in by itself (switch it off under 🪟). Cloak makes a creature invisible from the feet up and Come back brings it back",
+      "words": "Every model that joins the sandbox is built from its feet up, as if it teleported in; a model a chat makes while the sandbox is open comes in by itself (switch it off under 🖥️). Cloak makes a creature invisible from the feet up and Come back brings it back",
       "where": "[data-sandui-newin]",
       "in": "A creature's sandbox"
     }

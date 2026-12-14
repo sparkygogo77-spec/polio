@@ -10,12 +10,13 @@ import { feedToken } from "./feedSnapshot.ts";
 
 /** A normal merge is live in about 3 minutes; this long means it is stuck or in a line. */
 export const LATE_MS = 20 * 60_000;
-export type LagStatus = { late: boolean; merges: number; since: number | null; live: string | null; head: string | null; vercel: string | null; checkedAt: number | null; error: string | null };
-type O = { branch: string; token?: () => Promise<string | null>; fetch?: typeof fetch; everyMs?: number; repo?: string; liveUrl?: string };
+export type LagStatus = { late: boolean; merges: number; since: number | null; live: string | null; head: string | null; vercel: string | null; checkedAt: number | null; error: string | null;
+  /** 🔄 TOPUPDATE: how many of the Helper's own files changed between this Helper and the live site; null: not known. */ helperNew: number | null };
+type O = { branch: string; token?: () => Promise<string | null>; fetch?: typeof fetch; everyMs?: number; repo?: string; liveUrl?: string; /** this Helper's commit, and how many of some changed files are its own (ownFiles.ts) */ own?: { commit: string; count: (files: string[]) => number } | null };
 type Commit = { sha: string; parents?: unknown[]; commit: { committer?: { date?: string } } };
 
 export class LiveLag {
-  status: LagStatus = { late: false, merges: 0, since: null, live: null, head: null, vercel: null, checkedAt: null, error: null };
+  status: LagStatus = { late: false, merges: 0, since: null, live: null, head: null, vercel: null, checkedAt: null, error: null, helperNew: null };
   private timer: ReturnType<typeof setTimeout> | null = null;
   private o: O;
   constructor(o: O) { this.o = o; }
@@ -48,7 +49,15 @@ export class LiveLag {
         const own = (st?.statuses ?? []).find((s: { context?: string }) => /vercel/i.test(s.context ?? ""));
         vercel = typeof own?.description === "string" ? own.description.slice(0, 200) : null;
       }
-      this.status = { late, merges: waiting.length, since, live, head, vercel, checkedAt: now, error: null };
+      let helperNew: number | null = null;
+      if (this.o.own?.commit === live) helperNew = 0;
+      else if (this.o.own) {
+        const d = await gh(`/compare/${this.o.own.commit}...${live}`);
+        const files = (d.files ?? []) as { filename: string; previous_filename?: string }[];
+        /* Newer than the site (put in by hand): nothing to fetch. GitHub lists 300 files at most: past that, not known. */
+        helperNew = d.status === "behind" ? 0 : files.length >= 300 ? null : this.o.own.count(files.flatMap((f) => [f.filename, ...(f.previous_filename ? [f.previous_filename] : [])]));
+      }
+      this.status = { late, merges: waiting.length, since, live, head, vercel, checkedAt: now, error: null, helperNew };
     } catch (e) {
       /* A failed look is never "late": it says it could not look. */
       this.status = { ...this.status, late: false, checkedAt: now, error: (e as Error).message.slice(0, 200) };

@@ -188,30 +188,8 @@ try {
   check("6. Prune cuts a ring off Home, and Put back brings it again", cutN === before - 1 && chip === "1" && (await count()) === before, `${before} → ${cutN} → ${await count()} (${site})`);
   await page.locator("[data-hub-prune-key]").click();
 
-  /* The Helper strip: its key, and folding it into a button J places. */
-  const setup = page.locator("[data-helper-update] [data-helper-setup]");
-  check("7. the Helper strip has a key: too old for one press, it downloads the update", (await page.locator("[data-helper-update]").getAttribute("data-state")) === "old" && (await setup.count()) === 1 && (await setup.getAttribute("href")) === "/api/helper/installer");
-  await page.locator("[data-pocket='helper']").hover();
-  await page.locator("[data-pocket-fold='helper']").click();
-  await page.waitForTimeout(300);
-  const btn = page.locator("[data-pocket-button='helper']");
-  const b0 = await btn.boundingBox();
-  await page.mouse.move(b0.x + 20, b0.y + 20); await page.mouse.down(); await page.mouse.move(320, 300, { steps: 6 }); await page.mouse.up();
-  await page.waitForTimeout(300);
-  const b1 = await btn.boundingBox();
-  await page.mouse.click(b1.x + 20, b1.y + 20);
-  await page.waitForTimeout(300);
-  const panel = await page.locator("[data-pocket-panel='helper']").boundingBox();
-  await page.locator("[data-pocket-icon='lamp']").click();
-  await openHome();
-  const b2 = await page.locator("[data-pocket-button='helper']").boundingBox();
-  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("polio.pockets") ?? "{}").helper);
-  check("8. the Helper strip folds into a button: dragged anywhere, it stays there, opens there, takes the icon J picks",
-    (await page.locator("[data-helper-update] [data-helper-setup]").count()) === 0 && Math.abs(b1.x + 20 - 320) < 8 && Math.abs(b1.y + 20 - 300) < 8 && !!panel && Math.abs(panel.x - b1.x) < 60 && Math.abs(panel.y - (b1.y + 46)) < 60 && b2 && Math.abs(b2.x - b1.x) < 2 && kept?.icon === "lamp", JSON.stringify({ b1, panel, b2, kept }));
-  await page.mouse.click(b2.x + 20, b2.y + 20);
-  await page.locator("[data-pocket-unfold='helper']").click();
-  await page.waitForTimeout(300);
-  check("8a. Unfold puts the strip back where it was", (await page.locator("[data-helper-update] [data-helper-setup]").count()) === 1 && (await page.locator("[data-pocket-button='helper']").count()) === 0);
+  /* 🔄 TOPUPDATE (J, 13 Dec: "it should be in the top bar"): the Helper's key left Home; tests/helperbutton-home.mjs holds it. */
+  check("7. the Helper's key is in the top bar, not on Home", (await page.locator("[data-app-topbar] [data-helper-key]").count()) === 1 && (await page.locator("[data-home-layer] [data-helper-key]").count()) === 0);
 
   const sizes = [];
   for (const w of [1500, 1100, 820]) {

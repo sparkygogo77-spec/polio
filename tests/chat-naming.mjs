@@ -43,7 +43,7 @@ if (N) {
   const fresh = N.localRoll("fresh", task, start, 9);
   check("brand-new options share nothing with those showing", fresh.length === 3 && fresh.every((o) => !start.some((s) => s.code === o.code || s.emoji === o.emoji)));
   const steer = N.localRoll("steer", task, start, 9, start[0], { tone: "playful", image: "animal", colour: "blue" });
-  check("Clarify's answers steer the round: a variation, a fresh one, one in the answered direction (playful, blue)", steer.length === 3 && steer[0].code === start[0].code && ["🫐", "🐳", "🔵", "💧", "🧊", "🦋", "💙", "🌊"].includes(steer[0].emoji), JSON.stringify(steer.map((o) => `${o.emoji} ${o.code}`)));
+  check("Clarify's answers steer the round: a variation, a fresh one, one in the answered direction (playful, blue)", steer.length === 3 && steer[0].code === start[0].code && ["🧿", "🐳", "🔵", "💧", "🧊", "🦋", "💙", "🌊"].includes(steer[0].emoji), JSON.stringify(steer.map((o) => `${o.emoji} ${o.code}`)));
   check("the count: 30 s from opening, stopped where it was when touched", N.NAMING_SECONDS === 30 && N.secondsLeft(0, 10_000, null) === 20 && N.secondsLeft(0, 50_000, 4_000) === 26 && N.secondsLeft(0, 40_000, null) === 0);
   check("typed words in the 4th box win over the selected option; an empty box uses it", N.nameToUse(start, 1, "🦊 FOXY · quick")?.code === "FOXY" && N.nameToUse(start, 1, "🦊 FOXY")?.emoji === "🦊" && N.nameToUse(start, 1, "")?.code === start[1].code && N.nameToUse(start, 1, "plainword")?.emoji === start[1].emoji);
   const lib = N.emojiLibrary();

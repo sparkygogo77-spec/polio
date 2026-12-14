@@ -39,7 +39,7 @@ export const useMentions = create<Store>((set, get) => ({
 /** The prompt's key for a model (the same as its words' draft). */
 export const promptKey = (url: string) => `sandbox:${url}`;
 
-const ICON: Record<string, string> = { creature: "🐾", part: "🦴", block: "🧱", patch: "🟫", ground: "⛰️", trunk: "🪵", leaves: "🍃", tree: "🌳", wood: "🌲", plant: "🌿", plants: "🌿", water: "💧", lake: "🌊", bed: "🟤", lakebed: "🟤" };
+const ICON: Record<string, string> = { creature: "🐾", part: "🦴", block: "🧱", patch: "🟫", ground: "⛰️", trunk: "🪓", leaves: "🍃", tree: "🌳", wood: "🌲", plant: "🌿", plants: "🌿", water: "💧", lake: "🌊", bed: "🟤", lakebed: "🟤" };
 export const iconOf = (kind: string) => ICON[kind] ?? "📍";
 
 /** The lines a send carries for its chips. */

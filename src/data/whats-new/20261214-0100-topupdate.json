@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T01:00:00Z",
+  "added": [
+    {
+      "words": "The Polio Helper has a key in the top bar, on every page. It glows and says Update Helper only when there is something new for it; one press updates it and it tells you how it went",
+      "where": "[data-helper-key]",
+      "open": [],
+      "in": "The top bar, beside the ⋯"
+    },
+    {
+      "words": "Symbols your PC drew as empty boxes, like the one for Interfaces, are ones it can draw now",
+      "where": "[data-sandbox-panels]",
+      "open": [],
+      "in": "The sandbox's panel icons, and everywhere else"
+    }
+  ],
+  "removed": [
+    { "words": "The Helper strip on Home: the top bar has it now", "where": "[data-helper-key]", "open": [], "in": "Home" }
+  ]
+}

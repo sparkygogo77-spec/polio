@@ -4,7 +4,7 @@
   "added": [
     {
       "words": "Update Polio Helper really updates: the press used to start nothing. If it can't finish, it says why in plain words and starts your Helper again",
-      "where": "[data-helper-update]",
+      "where": "[data-helper-key]",
       "open": [],
       "in": "Builder → Home"
     },

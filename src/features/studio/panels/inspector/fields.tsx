@@ -16,7 +16,7 @@ import { growToWords } from "../../growToWords";
 /** The Element panel draws only the Version row from the fields data; its other rows are its own. */
 export const VERSION_ONLY = ["version"] as const;
 
-export const GLYPHS = ["✦", "◆", "▲", "●", "✱", "❖", "☾", "⚡", "🌀", "🔮", "🧩", "🎛", "🪄", "🛰", "🧪", "🎚"];
+export const GLYPHS = ["✦", "◆", "▲", "●", "✱", "❖", "☾", "⚡", "🌀", "🔮", "🧩", "🎛", "🎩", "🛰", "🧪", "🎚"];
 
 /**
  * A set option: every preset on offer as a chip, the ones that are on filled

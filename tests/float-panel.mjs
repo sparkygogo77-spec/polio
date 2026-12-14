@@ -29,7 +29,7 @@ const ago = (m) => new Date(Date.now() - m * 60_000).toISOString();
 const uid = (k) => `local_${String(k).padStart(8, "0")}-0000-4000-8000-000000000000`;
 const row = (k, name, state, extra = {}) => ({ id: uid(k), name, lane: name.toLowerCase().replace(/\s+/g, "-"), state, kind: "lane", lastSeen: ago(k), turns: 1, ...extra });
 const C15 = row(15, "Coordinator 15", "work", { kind: "coordinator", lane: "coordinator-15", code: "C15", emoji: "🎛️", note: "Steering.", messages: [{ at: ago(3), text: "The latest reply from the coordinator." }] });
-const FLOAT = row(41, "Float", "work", { code: "FLOAT", emoji: "🪟", runBy: C15.id, area: "Builder" });
+const FLOAT = row(41, "Float", "work", { code: "FLOAT", emoji: "🧲", runBy: C15.id, area: "Builder" });
 const TWIN = row(42, "Twin", "wait", { code: "TWIN", emoji: "🧬", runBy: C15.id, area: "Builder" });
 const FEED = {
   decisions: [], merges: [{ n: 125, title: "pick twin", state: "live", at: ago(30), note: "" }], checks: [], iterations: [],
@@ -71,7 +71,7 @@ try {
 
   /* 1 */
   const toggle = page.locator("[data-agents-left] [data-float-toggle]");
-  check("1: the docked panel has a 🪟 Float press", (await toggle.count()) === 1);
+  check("1: the docked panel has a Float press", (await toggle.count()) === 1);
   if (await toggle.count()) await toggle.click();
   await page.waitForSelector(`[data-float-panel] [data-manager-pane="${FLOAT.id}"]`, { timeout: 15_000 }).catch(() => {});
   const fl = await rect(page, "[data-float-panel]"), pane = await rect(page, "[data-studio-scroll]"), left = await rect(page, "[data-agents-left]");
