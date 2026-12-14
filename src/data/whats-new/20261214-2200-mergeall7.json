@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-12-14T22:00:00Z",
+  "added": [
+    { "words": "Play keeps you in the sandbox while a round is on show: it no longer drops you back to the far view half a second after you press it", "where": "[data-model-game]", "open": [], "in": "Sandbox → Play" }
+  ],
+  "removed": []
+}
