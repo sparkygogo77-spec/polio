@@ -212,7 +212,7 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
           </div>
         </div>
       ) : null}
-      <PartMenu stage={stage} wrap={wrap} right={right} />
+      <PartMenu stage={stage} wrap={wrap} />
       {menu ? <>
         <div style={{ position: "absolute", inset: 0, pointerEvents: "auto" }} onPointerDown={(e) => { e.stopPropagation(); openAnvil(null); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openAnvil(null); }} />
         <div role="menu" aria-label="Items for the anvil" data-anvil-menu="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}

@@ -3,6 +3,7 @@
  * the arm, the clip's pose, the constructs and a 3rd-person body. The page (`FpLab.tsx`) feeds it a pose each frame.
  */
 import * as THREE from "three";
+import { handLit, lightHand } from "@/features/models/light/hand";
 import { type ConstructSpec, type LanternPose, type Take, type V3, constructTimeline, sampleTake } from "./clip";
 import gameNumbers from "./clips/game-numbers.json";
 import { faceTurn, portShift } from "../play/ports.ts";
@@ -694,9 +695,9 @@ export class LabRig implements PlayRider {
     if (this.view !== "fp") return;
     const auto = renderer.autoClear;
     renderer.autoClear = false;
-    renderer.setRenderTarget(null);
+    if (!handLit(renderer)) renderer.setRenderTarget(null);
     renderer.clearDepth();
-    renderer.render(this.handScene, this.handCam);
+    lightHand(renderer, this.handScene, () => renderer.render(this.handScene, this.handCam));
     renderer.autoClear = auto;
   }
 

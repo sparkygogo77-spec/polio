@@ -1,4 +1,5 @@
 /** 🧩 STAGESPLIT: window.__floatModels hooks for the sandbox: its members, scenes, attacks, fish, statuses, moods, feet, a creature's world and life. Moved out of FloatModels.tsx unchanged. */
+import { boundsOf, meshesOf } from "@/features/models/anvil/shape";
 import { type FloatSource, useFloatModels, viewModel } from "../store";
 import { wantRound } from "@/features/sandrounds/store";
 import { useSandbox } from "@/features/creatures/sandbox";
@@ -71,6 +72,10 @@ export function sandboxHooks(c: HookCtx) {
     fish: (id: string) => live.get(id)?.stage.fishState() ?? null,
     /* 🔨 ANVIL (tests/anvil-live.mjs): the anvil, what lies on it, and where a point of it is on screen. */
     anvil: (id: string) => live.get(id)?.stage.anvilState() ?? null,
+    /** 🎡 PARTWHEEL: where each block of a mesh is */
+    anvilBlocks: (id: string, mesh: string) => { const r = live.get(id)?.stage.anvil?.now?.root, o = r && meshesOf(r).find((x) => x.g.name === mesh); return r && o ? [...new Set(o.block)].map((b) => { const x = boundsOf(r, [{ m: mesh, b: [b] }]); return [...x.min.toArray(), ...x.max.toArray()].map((v) => v.toFixed(4)).join(); }) : null; },
+    /* 🎡 PARTWHEEL: each mesh on the anvil: its size in the gun's space, and how rough it is drawn */
+    anvilMeshes: (id: string) => { const r = live.get(id)?.stage.anvil?.now?.root; return r ? Object.fromEntries(meshesOf(r).map((o) => { const b = boundsOf(r, [{ m: o.g.name }]); return [o.g.name, { size: [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z].map((x) => Math.round(x * 1e4) / 1e4), rough: [o.mesh.material].flat().map((m) => Math.round((m as import("three").MeshStandardMaterial).roughness * 1000) / 1000) }]; })) : null; },
     anvilSee: (id: string, at: [number, number, number], look: [number, number, number]) => live.get(id)?.stage.setViewAt(at, look),
     anvilAt: (id: string, up = 0.5) => { const st = live.get(id)?.stage, a = st?.anvil; if (!st || !a) return null; const p = a.group.position.clone(); p.y += up; const s = st.toScreen(p); return [Math.round(s.x), Math.round(s.y)]; },
     anvilPartAt: (id: string, name: string) => { const st = live.get(id)?.stage, r = st?.anvil?.now?.root.getObjectByName(name); if (!st || !r) return null; r.updateWorldMatrix(true, true); const b = r as import("three").Mesh; b.geometry.computeBoundingBox(); const s = st.toScreen(b.geometry.boundingBox!.getCenter(st.center.clone()).applyMatrix4(b.matrixWorld)); return [Math.round(s.x), Math.round(s.y)]; },

@@ -7,7 +7,7 @@
  */
 import * as THREE from "three";
 import { SmartField, type Body, type Cover, type Land, type Order } from "@/features/creatures/smart/field";
-import { kindFor } from "@/features/creatures/smart/kinds";
+import { kindFor, useApex } from "@/features/creatures/smart/kinds";
 import { SmartView } from "@/features/creatures/smart/view";
 import { plainName } from "@/features/creatures/plainName";
 import { isTrunk } from "@/features/creatures/place";
@@ -22,6 +22,8 @@ import { useDay } from "../engine/day";
 import { GenWorld } from "../genWorld";
 import { PlaceWorld } from "../placeWorld";
 import { mainNeed } from "./life";
+import { freeGod, godOrders, godState, stepGod } from "@/features/creatures/godwalk/walk";
+import { CHART_EVENT, handPick, savedChart, type Chart } from "@/features/sizechart/chart";
 import type { ModelStage } from "../viewer";
 
 const KEY = "polio.sandbox.smart.v1";
@@ -34,6 +36,10 @@ function smartOf(st: ModelStage): Smart {
   if (!s) { s = { ...saved(), field: new SmartField(), land: { ground: () => null, water: () => null }, map: null, view: null, t: 0, mainDone: null, mainAs: "" }; all.set(st, s); }
   return s;
 }
+/** 🌋 GODWALK: who beats whom, where J picked it by hand in the size chart. Read again when the chart changes. */
+let chart: Chart | null = null;
+if (typeof window !== "undefined") for (const e of [CHART_EVENT, "storage"]) window.addEventListener(e, () => { chart = null; });
+useApex((a, b) => handPick((chart ??= savedChart()), a, b));
 /** Are the brains on in this sandbox (and has it land to think about)? */
 export function smartOn(st: ModelStage): boolean { return !!st.gen && !!all.get(st)?.on; }
 
@@ -42,6 +48,21 @@ export function smartOn(st: ModelStage): boolean { return !!st.gen && !!all.get(
  * (a sight line reads hundreds of blocks; a place's ground is a walk down a column each time).
  */
 class LandMap {
+  private houses = new Map<string, boolean>();
+  /** 🌋 Houses in this 16 × 16 piece of a place (doors, planks, panes, cut stone). */
+  village = (x: number, z: number): boolean => {
+    if (!(this.gen instanceof PlaceWorld)) return false;
+    const pl = this.gen.place, cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), key = `${cx},${cz}`;
+    let h = this.houses.get(key);
+    if (h === undefined) {
+      let n = 0;
+      for (let a = 0; a < CHUNK && n < 12; a++) for (let b = 0; b < CHUNK && n < 12; b++) { const X = cx * CHUNK + a, Z = cz * CHUNK + b, j = Math.round(pl.groundAt(X + 0.5, Z + 0.5) - 1 - pl.yOf(0)); if (/planks|door|glass|cut_sandstone|smooth_sandstone|bell|_slab|_stairs|_wall/.test(pl.name(X + pl.ox, j, Z + pl.oz))) n++; }
+      this.houses.set(key, (h = n >= 12));
+    }
+    return h;
+  };
+  /** 🌋 Blocks went here: this piece is read again when next asked for. */
+  forget(x: number, z: number) { this.pieces.delete(`${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`); }
   private pieces = new Map<string, { g: Float32Array; w: Float32Array; c: Uint8Array | null }>();
   constructor(readonly gen: GenWorld | PlaceWorld) {}
   private piece(cx: number, cz: number) {
@@ -116,9 +137,10 @@ export function stepSmart(this: ModelStage, dt: number) {
   if (s.map?.gen !== gen) { s.map = new LandMap(gen as GenWorld | PlaceWorld); s.field = new SmartField(); }
   const map = s.map!, turn = s.t * 0.01 + 0.8;
   /* The wind goes slowly round. */
-  s.land = { ground: map.ground, water: map.water, cover: map.cover, onMap: (x, z) => gen.onMap(x, z), nearestWater: (x, z, deep) => gen.nearestWater(x, z, deep), hour: useDay.getState().hour, rain: s.rain, wind: [Math.sin(turn) * 1.6, Math.cos(turn) * 1.6] };
+  s.land = { ground: map.ground, water: map.water, cover: map.cover, village: map.village, onMap: (x, z) => gen.onMap(x, z), nearestWater: (x, z, deep) => gen.nearestWater(x, z, deep), hour: useDay.getState().hour, rain: s.rain, wind: [Math.sin(turn) * 1.6, Math.cos(turn) * 1.6] };
   const f = s.field;
   f.step(dt, bodiesOf.call(this), s.land);
+  godOrders(this, f);
   for (const g of this.guests) {
     const m = g.item ? null : f.mobs.get(g.id);
     g.smart = m && !m.b.driven ? m.order : null;
@@ -133,6 +155,8 @@ export function stepSmart(this: ModelStage, dt: number) {
   }
   if (this.person) { const o = f.mobs.get("villager")?.order; const go = o && (o.act === "flee" || o.act === "hide" || o.act === "ring") ? o.via ?? o.goal : null; this.person.scare = o && go ? { x: go[0], z: go[1], still: o.pace === "still" } : null; }
 }
+/** 🌋 GODWALK: once everyone has moved: his heat, his feet, the blocks he sends flying, and the walk (K). */
+export function stepGodwalk(this: ModelStage, dt: number) { stepGod(this, dt, (x, z) => all.get(this)?.map?.forget(x, z)); }
 const DOES = { attack: "hunt", drive: "hunt", flank: "hunt", stalk: "hunt", ambush: "hunt", flee: "flee", hide: "flee", eat: "eat", drink: "eat", sleep: "sleep", rest: "rest", shelter: "rest", follow: "follow", herd: "follow", ring: "follow" } as const;
 /** Its pane shows the same needs its brain has, and what it does in the pane's own words. */
 function shareNeeds(mind: Mind, n: { hunger: number; tired: number; fear: number }, o: Order | null) {
@@ -188,7 +212,7 @@ export function smartReport(this: ModelStage, id: string) { const s = all.get(th
 export function smartState(this: ModelStage) {
   const s = all.get(this);
   if (!s) return null;
-  return { on: s.on, show: s.show, rain: s.rain, cost: { ...s.field.cost }, thinking: [...s.field.mobs.values()].filter((m) => !m.b.driven).length, mobs: [...s.field.mobs.values()].map((m) => ({ id: m.id, kind: m.kind.id, young: m.young, act: m.order.act, target: m.order.target, say: m.order.say, at: [m.b.x, m.b.z], needs: { ...m.needs } })), hover: s.view?.over ?? null };
+  return { god: godState(this), on: s.on, show: s.show, rain: s.rain, cost: { ...s.field.cost }, thinking: [...s.field.mobs.values()].filter((m) => !m.b.driven).length, mobs: [...s.field.mobs.values()].map((m) => ({ id: m.id, kind: m.kind.id, young: m.young, act: m.order.act, target: m.order.target, say: m.order.say, at: [m.b.x, m.b.z], needs: { ...m.needs } })), hover: s.view?.over ?? null };
 }
 /** Tests and the pane: sets what one needs now (hunger, thirst, tired, fear). */
 export function smartNeeds(st: ModelStage, id: string, n: Partial<{ hunger: number; thirst: number; tired: number; fear: number }>) { const m = all.get(st)?.field.mobs.get(id); if (m) Object.assign(m.needs, n); return !!m; }
@@ -204,4 +228,4 @@ export function drawSmart(this: ModelStage, dt: number) {
   if (s.show) { s.view.senses(s.field, dt); this.dirty = true; } else s.view.hide();
   if (s.rain || s.view.raining) { s.view.rain(s.rain, dt, this.camera.position, s.land); this.dirty = true; }
 }
-export function freeSmart(st: ModelStage) { const s = all.get(st); s?.view?.dispose(); all.delete(st); }
+export function freeSmart(st: ModelStage) { const s = all.get(st); s?.view?.dispose(); all.delete(st); freeGod(st); }

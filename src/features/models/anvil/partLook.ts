@@ -1,32 +1,8 @@
 /**
- * 🔨 ANVILFORGE: a part's numbers on the model itself: its shine, metal and texture brightness (the shader settings), a
- * torch's light in the world with its beam, and a laser's line.
+ * 🔨 ANVILFORGE: a torch's light in the world with its beam, and a laser's line.
  */
 import * as THREE from "three";
 import { settingsFor, type Values } from "./forgeRules";
-
-type Own = { r: number; m: number; c: THREE.Color };
-/** Puts the look numbers on every mesh under `root`; `into` says which children to go into (a gun leaves its parts alone). */
-export function applyLook(root: THREE.Object3D, v: Values, into: (o: THREE.Object3D) => boolean = () => true) {
-  const shine = v.shine ?? 1, metal = v.metal ?? 1, shade = v.shade ?? 1, plain = shine === 1 && metal === 1 && shade === 1;
-  const go = (o: THREE.Object3D) => {
-    const m = o as THREE.Mesh;
-    if (m.isMesh && !m.name.startsWith("__") && !(plain && !m.userData.forgeLook)) {
-      /* its own copy of the material, once: the same one may be on other parts */
-      if (!m.userData.forgeLook) { m.material = Array.isArray(m.material) ? m.material.map((x) => x.clone()) : m.material.clone(); m.userData.forgeLook = true; }
-      for (const x of (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[]) {
-        if (!x.isMeshStandardMaterial) continue;
-        const own = (x.userData.forgeOwn ??= { r: x.roughness, m: x.metalness, c: x.color.clone() }) as Own;
-        const c = (own.c as THREE.Color).isColor ? own.c : new THREE.Color(0xffffff);
-        x.roughness = Math.max(0.02, Math.min(1, own.r / Math.max(0.2, shine)));
-        x.metalness = Math.max(0, Math.min(1, own.m * metal));
-        x.color.copy(c).multiplyScalar(shade);
-      }
-    }
-    for (const c of o.children) if (into(c)) go(c);
-  };
-  go(root);
-}
 
 /** Warm (a lamp) to cold (a white LED): 0 → cold, 1 → warm. */
 export const lampColour = (warm: number) => new THREE.Color("#eaf2ff").lerp(new THREE.Color("#ffc37a"), Math.max(0, Math.min(1, warm)));

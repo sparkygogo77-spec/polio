@@ -9,6 +9,8 @@ import { comfortAmount } from "@/features/playtest/feel/comfort";
 import { drawAsOne } from "@/features/creatures/oneBody";
 import { freeScene, giveKit } from "./kit";
 import * as smart from "./smart";
+import { dressAlone, freeLab, labFor, labOf } from "../light/lab";
+import { setHandLight } from "../light/hand";
 
 /** One turn of the loop: `now` is the browser's clock, `dt` the turntable's step (0.1 s at most). */
 export function stepTurn(this: ModelStage, now: number, dt: number) {
@@ -26,6 +28,7 @@ export function stepTurn(this: ModelStage, now: number, dt: number) {
   if (this.world && !held) smart.stepSmart.call(this, real);
   if (this.life && !held) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
   if (this.guests.length && !held) this.stepGuests(real);
+  if (this.world && this.gen && !held) smart.stepGodwalk.call(this, real);
   /* 🧟 ZOMBIESAND: the Zombies mode (rounds, zombies, the 1911), when it is on. */
   if (this.zombieMode?.on && !held) { this.zombieMode.step(real); this.isDirty = true; }
   if (this.world && (this.ringIds.size || this.waves.length || this.shakeAmp > 0.001)) this.drawFightRings(held ? 0 : real);
@@ -55,7 +58,9 @@ export function stepTurn(this: ModelStage, now: number, dt: number) {
   else if (moved || this.isDirty) {
     this.isDirty = false;
     /* Keeps the frame rate: a view that runs slow for a while is drawn a step less sharp, and sharp again when it can. */
-    if (this.pace.tick(this.lastDrawn ? now - this.lastDrawn : 0)) { this.renderer.setPixelRatio(this.pace.ratio); this.resize(); this.isDirty = false; }
+    /* 💎 LIGHTLAB: while the traced light steps down by itself, the picture stays sharp. */
+    const eased = labOf(this)?.active && labOf(this)!.governor.tier !== "light";
+    if (!eased && this.pace.tick(this.lastDrawn ? now - this.lastDrawn : 0)) { this.renderer.setPixelRatio(this.pace.ratio); this.resize(); this.isDirty = false; }
     this.lastDrawn = now;
     /* 🪶 LIGHTMOBS: each creature of the world drawn as one body, not part by part. */
     if (this.world) drawAsOne(this.scene, [...(this.root && !this.mainIsItem() ? [this.root] : []), ...this.guests.filter((g) => !g.item).map((g) => g.root)], this.camera, this.renderer.domElement.height, () => this.draw());
@@ -81,14 +86,25 @@ export function drawStage(this: ModelStage) {
   /* 🌫 SANDREAL3: the first-person lab riding on this sandbox's Play poses its item, arm and camera, then draws its hand pass. */
   const rider = this.flyer?.on ? this.labRider() : null;
   if (rider) { rider.view3(this.camera); this.camera.updateMatrixWorld(); this.isDirty = true; }
-  if (this.light) this.light.render(this.scene, this.camera);
-  else this.renderer.render(this.scene, this.camera);
-  this.chargeOverlay();
-  rider?.overlay(this.renderer);
+  /* 💎 LIGHTLAB: the light of a world: traced while the workshop is on, and what is held drawn into the same picture. */
+  const lab = this.world && this.light ? labFor(this) : null, held = !!this.flyer?.on;
+  if (lab?.before()) this.isDirty = true;
+  if (!this.world && this.light && this.shaded) dressAlone(this);
+  const hand = () => { this.chargeOverlay(); rider?.overlay(this.renderer); };
+  if (this.light) {
+    this.light.lab = lab?.active ? { before: (w, h) => lab.trace(this.scene, this.camera, w, h), after: (to) => lab.after(to, this.camera), timed: (n, f) => lab.timed(n, f) } : null;
+    this.light.hand = held && lab?.handReady ? hand : null;
+    setHandLight(this.renderer, this.light.hand && lab ? (s, draw) => lab.dressHand(s, this.camera, draw) : null);
+    this.light.render(this.scene, this.camera);
+    if (this.light.hand) this.light.hand = null; else hand();
+    setHandLight(this.renderer, null);
+    this.light.lab = null;
+  } else { this.renderer.render(this.scene, this.camera); hand(); }
   if (shaking) this.camera.position.sub(this.shakeOff);
 }
 
 export function disposeStage(this: ModelStage) {
+  freeLab(this);
   this.anvil?.forge.dispose(); this.rounds?.dispose(); this.tree?.dispose(); this.person?.dispose(); smart.freeSmart(this);
   this.flyer?.end();
   this.playArm?.dispose();

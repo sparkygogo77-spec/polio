@@ -66,6 +66,23 @@ export function decide(f: SmartField, m: Mob): Order {
     return best;
   };
 
+  /** 🌋 A spot the giant cannot see: hills (or a thick stand of trunks) as tall as this one is. Looked for every 1.5 s. */
+  const hideFrom = (g: Mem): P | null => {
+    const key = `hide|${g.id}`, had = m.spots.get(key);
+    if (had && t - had.t < 1.5) return had.at;
+    const eye = { ...b, id: g.id, x: g.x, y: g.y, z: g.z, r: g.r }, far = gap(g, b), hidden = (p: P) => { const y = f.land.ground(p[0], p[1]) ?? b.y, dx = p[0] - g.x, dz = p[1] - g.z, n = Math.max(1, Math.hypot(dx, dz)), w = b.r * 0.6; return [0, w, -w].every((o) => !f.clear(eye, { ...b, speed: 1.5, x: p[0] - (dz / n) * o, z: p[1] + (dx / n) * o, y })); };
+    /* level ground under all of it, not half up the slope it hides behind */
+    const room = (p: P) => { const y = f.land.ground(p[0], p[1]), w = Math.max(1, b.r * 0.7); return y !== null && [[w, 0], [-w, 0], [0, w], [0, -w]].every(([i, k]) => Math.abs((f.land.ground(p[0] + i!, p[1] + k!) ?? 99) - y) < 1 + b.r * 0.35); };
+    let spot: P | null = had?.at && hidden(had.at) ? had.at : hidden(at(b)) ? at(b) : null;
+    for (let r = 5; !spot && r <= Math.min(34, far * 0.6); r += 5) for (let k = 0; k < 12 && !spot; k++) {
+      const a = (k / 12) * Math.PI * 2, p: P = [b.x + Math.sin(a) * r, b.z + Math.cos(a) * r];
+      if (Math.hypot(p[0] - g.x, p[1] - g.z) > Math.max(far * 0.8, g.r + b.r + 6) && f.stands(m, p[0], p[1]) && room(p) && hidden(p)) spot = p;
+    }
+    if (m.spots.size > 8) m.spots.clear();
+    m.spots.set(key, { t, at: spot });
+    return spot;
+  };
+
   /* ---- 1. who is dangerous ---- */
   const threats = fearless ? [] : live.filter((x) => { if (x.kind.eats === "none" && x.kind.id !== "godzilla") return false; const v = f.beats(m, x); return v === "loses" || v === "avoids"; });
   const worry = (x: Mem) => 9 + x.r * 3 + (1 - K.bold) * 9 + N.fear * 8;
@@ -103,8 +120,16 @@ export function decide(f: SmartField, m: Mob): Order {
         if (v > top) { top = v; best = [x, z]; }
       }
       const who = bane.how === "was warned of" ? `was warned of ${the(bane)}: runs` : busyElse ? `slips away while ${the(bane)} is busy` : `runs from ${the(bane)}`;
+      /* 🌋 GODWALK (J: "running in the furthest direction from it at full pace"): from a giant, straight away when the ground lets it. */
+      const giant = bane.r > b.r * 1.5 && bane.r > 4;
+      if (giant && close.length === 1) { const go = 14 + b.r * 2, p = away(bane, b, gap(bane, b) + go); if (f.stands(m, p[0], p[1]) && f.stands(m, (p[0] + b.x) / 2, (p[1] + b.z) / 2)) best = p; }
+      /* Or it gets out of the giant's sight: land high enough for its own size, nearer to it than the giant is. */
+      if (giant && D.hide > 0) {
+        const h = hideFrom(bane);
+        if (h) { const there = Math.hypot(h[0] - b.x, h[1] - b.z) < 0.6; out.push({ score: s + 0.2 * D.hide, act: "hide", pace: there ? "still" : "run", goal: h, face: there ? at(bane) : null, target: bane.id, say: there ? `hides from ${the(bane)} and keeps still` : `runs to hide from ${the(bane)}`, wants: "not to be seen" }); }
+      }
       if (best) out.push({ score: s + (busyElse ? 0.1 : 0), act: "flee", pace: busyElse && d > worry(bane) * 0.5 ? "walk" : "run", goal: best, target: bane.id, say: called + who, wants: "to get away" });
-      if (D.hide > 0.2 && d > 5 && (bane.busy || bane.kind.hunts !== "ambush")) { const c = coverNear(Math.min(12, d), bane); if (c) { const there = Math.hypot(c[0] - b.x, c[1] - b.z) < 1.2 + b.r * 0.4; out.push({ score: s + 0.12 * D.hide - (d < 7 ? 0.4 : 0), act: "hide", pace: there ? "still" : "run", goal: c, target: bane.id, say: there ? `hides from ${the(bane)} and keeps still` : `runs to hide from ${the(bane)}`, wants: "not to be seen" }); } }
+      if (!giant && D.hide > 0.2 && d > 5 && (bane.busy || bane.kind.hunts !== "ambush")) { const c = coverNear(Math.min(12, d), bane); if (c) { const there = Math.hypot(c[0] - b.x, c[1] - b.z) < 1.2 + b.r * 0.4; out.push({ score: s + 0.12 * D.hide - (d < 7 ? 0.4 : 0), act: "hide", pace: there ? "still" : "run", goal: c, target: bane.id, say: there ? `hides from ${the(bane)} and keeps still` : `runs to hide from ${the(bane)}`, wants: "not to be seen" }); } }
     } else if (dist(bane) < 14) {
       /* Enough of them: they drive it off together. */
       out.push({ score: 0.95, act: "attack", pace: "run", goal: at(bane), target: bane.id, say: `${mates.length + 1} against one: drives ${the(bane)} off with the others`, wants: `${the(bane)} gone` });
@@ -222,6 +247,20 @@ export function decide(f: SmartField, m: Mob): Order {
     if (D.highGround > 0.2 && hungry && !prey.length && since("climbed") > 45) { const h = m.order.act === "climb" && m.order.goal ? m.order.goal : highest(26); if (h) { const there = Math.hypot(h[0] - b.x, h[1] - b.z) < 1.5 + b.r * 0.5; if (there && t - m.order.since > 6 && m.order.pace === "still") m.last.climbed = t; out.push({ score: 0.4 + 0.3 * D.highGround * N.hunger, act: "climb", pace: there ? "still" : "walk", goal: h, say: there ? "looks round from high ground" : "climbs to look for prey", wants: "to find prey" }); } }
     /* The dead walk toward a noise. */
     if (K.hunts === "horde" && !prey.length && since("noise") < 12) out.push({ score: 0.5, act: "goto", pace: "walk", goal: [m.last.noiseX!, m.last.noiseZ!], say: "shambles toward the noise", wants: "whatever made that noise" });
+  }
+
+  /* ---- 🌋 4b. GODWALK: it hunts giants only, not to eat them; out of sight, it sweeps its gaze like a lighthouse ---- */
+  if (K.hunts === "giants" && !m.young) {
+    const big = live.filter((x) => !x.safe && x.kind.id !== K.id && f.beats(m, x) === "kills" && f.minds(m, x)).sort((x, y) => dist(x) - dist(y)), x = big.find((q) => q.id === m.order.target) ?? big[0];
+    const beam: P = [b.x + Math.sin(b.heading + (m.scan ?? 0)) * 20, b.z + Math.cos(b.heading + (m.scan ?? 0)) * 20];
+    if (x && now(x) && (x.how === "sees" || x.how === "feels")) out.push({ score: 1.15, act: "attack", pace: "run", goal: at(x), target: x.id, face: at(x), say: `hunts ${the(x)}`, wants: `to bring ${the(x)} down` });
+    else if (x && t - x.at > 25) m.mind.delete(x.id);
+    else if (x) { const there = gap(x, b) < 6 + b.r; out.push({ score: 0.92, act: "search", pace: there ? "still" : "walk", goal: at(x), target: x.id, face: beam, say: there ? `sweeps its gaze round for ${the(x)}` : `searches where it last ${x.how === "smells" ? "smelled" : x.how === "hears" ? "heard" : "saw"} ${the(x)}`, wants: `to find ${the(x)}` }); }
+    /* Nothing after it and nothing to chase: houses ahead are walked round. */
+    if (K.avoids === "villages" && f.land.village && !x) {
+      const v = f.land.village, reach = b.r * 2 + 8, hit = (a: number) => [0.4, 0.7, 1].some((k) => v(b.x + Math.sin(a) * reach * k, b.z + Math.cos(a) * reach * k));
+      if (hit(b.heading)) for (const o of [0.5, -0.5, 1, -1, 1.6, -1.6, 2.4, -2.4, Math.PI]) { const a = b.heading + o, p: P = [b.x + Math.sin(a) * reach, b.z + Math.cos(a) * reach]; if (!hit(a) && f.stands(m, p[0], p[1])) { out.push({ score: 0.6, act: "goto", pace: "walk", goal: p, say: "walks round the village", wants: "no houses underfoot" }); break; } }
+    }
   }
 
   /* ---- 5. water ---- */

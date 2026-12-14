@@ -83,7 +83,7 @@ export function rigMatch(clips: readonly THREE.AnimationClip[], from: Rig, to: R
 const loaded = new Map<string, Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] } | null>>();
 const loadDonor = (url: string) => {
   let p = loaded.get(url);
-  if (!p) { p = new GLTFLoader().loadAsync(url).then((g) => ({ scene: g.scene, clips: g.animations ?? [] }), () => null); loaded.set(url, p); }
+  if (!p) { p = new GLTFLoader().loadAsync(url).then((g) => ({ scene: g.scene, clips: g.animations ?? [] }), () => { /* ♊ NEONSAND (🌋 GODWALK): a failed read is tried again next time */ loaded.delete(url); return null; }); loaded.set(url, p); }
   return p;
 };
 
