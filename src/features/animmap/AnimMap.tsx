@@ -10,6 +10,8 @@
  * an orb queues it. "Float" lifts the whole map over whatever is under it (the sandbox), "Dock" puts it back.
  */
 import * as React from "react";
+import { openTree } from "./tree/store";
+import { usePanels } from "@/features/hub/pane/panels";
 import { ChevronDown, ChevronUp, Eye, PictureInPicture2, Play, Square, Trash2, X, PanelBottom, Pin, PinOff, Box, ChevronLeft, ChevronRight, PanelLeft } from "lucide-react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
@@ -175,6 +177,7 @@ export function AnimMapInSandbox() {
   const thing = THINGS.find((t) => t.id === st.thing);
   return (
     <div data-animmap="" data-animmap-mode="sandbox" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <button type="button" data-animmap-in-world="" title="Godzilla and the T-rex as a map you walk along in the sandbox" className="tactile rounded-md px-3 text-left" style={{ height: 30, color: "#04212a", background: "#46e6ff", border: 0, fontWeight: 800, cursor: "pointer" }} onClick={() => { usePanels.getState().setWide(null); openTree(); }}>🌳 Stand the Godzilla and T-rex map in the world</button>
       <MapBody tint={thing?.colour ?? "#3ddc84"} />
     </div>
   );
