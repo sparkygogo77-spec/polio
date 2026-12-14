@@ -28,13 +28,14 @@ export function momentsOf(t: Thing): { m: string; there: boolean }[] {
 }
 
 export function EveryEar({ links }: { links: React.ReactNode }) {
-  const [now, setNow] = React.useState<string>("");
+  /* the last one heard keeps its line up to read; `going` is whether it still sounds */
+  const [now, setNow] = React.useState<string>(""), [going, setGoing] = React.useState(false);
   const line = React.useRef<{ timer: number; voice: Voice | null }>({ timer: 0, voice: null });
   const play = React.useCallback((ids: string[]) => {
     window.clearTimeout(line.current.timer);
     const id = ids[0];
-    if (!id) { setNow(""); return; }
-    setNow(id); void load(id);
+    if (!id) { setGoing(false); return; }
+    setNow(id); setGoing(true); void load(id);
     line.current.voice = hear(id, { solo: true });
     line.current.timer = window.setTimeout(() => play(ids.slice(1)), (MADE[id]?.s ?? 1) * 1000 + 250);
   }, []);
@@ -47,7 +48,7 @@ export function EveryEar({ links }: { links: React.ReactNode }) {
         <button type="button" data-ear-all={t.id} onClick={() => play(ms.filter((x) => x.there).map((x) => `${t.id}/${x.m}`))} title={`Hear all of ${t.name}, one after the other`} className="tactile" style={{ display: "flex", alignItems: "center", gap: 6, height: 28, padding: "0 8px", border: 0, background: "none", color: INK, font: `700 13px ${SANS}`, cursor: "pointer", textAlign: "left" }}><span aria-hidden>{t.emoji}</span>{t.name}</button>
         <div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
-            {ms.map(({ m, there }) => { const id = `${t.id}/${m}`, on = now === id; return there
+            {ms.map(({ m, there }) => { const id = `${t.id}/${m}`, on = going && now === id; return there
               ? <button key={m} type="button" data-ear-play={id} aria-pressed={on} onClick={() => play([id])} title={MADE[id]!.layers.join("; ")} className="tactile" style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 28, padding: "0 10px", borderRadius: 8, border: `1px solid ${on ? GREEN : EDGE}`, background: on ? `${GREEN}2e` : "rgba(255,255,255,.05)", color: INK, font: `600 12px ${SANS}`, cursor: "pointer" }}><PlayIcon size={10} color={GREEN} fill={GREEN} />{word(m)}</button>
               : <span key={m} data-ear-missing={id} style={{ height: 28, padding: "6px 10px", borderRadius: 8, border: `1px dashed ${RED}`, color: RED }}>{word(m)}: missing</span>; })}
           </div>

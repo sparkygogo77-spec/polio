@@ -307,7 +307,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   const fresh = shown?.item.words ? shortNew(shown.item.words) : (shown?.fresh ?? []).join(", ");
   type Card = { id: string; part: string; body: React.ReactNode };
   const cards: Card[] = [];
-  if (shown && own && want1) {
+  if (shown && own && want1 && !shown.item.sound) {
     if (fresh) cards.push({ id: "new", part: shown.fresh[0] ?? "root", body: <><button type="button" data-sandrounds-lit={stand!.lit ? "1" : "0"} aria-pressed={stand!.lit} title="Light what is new on the model" onClick={() => stand!.setLit(!stand!.lit)} style={{ width: 22, height: 22, borderRadius: 6, flex: "none", cursor: "pointer", border: `1px solid ${NEW}`, background: stand!.lit ? "rgba(70,230,255,.45)" : "transparent" }} /><span style={{ font: FONT, lineHeight: "14px", minWidth: 0 }}><b style={{ color: NEW }}>New </b>{fresh}</span></> });
     if (shoots) for (const q of QUALITIES) {
       if (!hasQuality(q.id, own) && !mix[q.id]) continue;
@@ -439,7 +439,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
             </span>
             <button type="button" data-sandrounds-grid="" aria-pressed={view === "grid"} title={view === "grid" ? "One at a time, on the anvil" : "All of them, in the grid"} style={{ ...key, background: view === "grid" ? "rgba(70,230,255,.3)" : key.background }} onClick={() => show(at, view === "grid" ? "one" : "grid")}><Grid3x3 size={14} />{loaded < count ? `${loaded}/${count}` : null}</button>
             <SendRound id={now!.s.id} title={now!.title} several={now!.s.kind === "round" || now!.s.d.multi !== false} onPicks={onPicks} style={{ maxWidth: slim ? 260 : 420 }} />
-            {heldRound && view === "one" && !inHand ? <button type="button" data-sandrounds-three={three ? "1" : "0"} aria-pressed={three} title={three ? "On the anvil, with its cards" : "By itself, in your hands and on you, side by side"} style={{ ...key, background: three ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setThree(!three)}><Columns3 size={14} /></button> : null}
+            {heldRound && !item1?.sound && view === "one" && !inHand ? <button type="button" data-sandrounds-three={three ? "1" : "0"} aria-pressed={three} title={three ? "On the anvil, with its cards" : "By itself, in your hands and on you, side by side"} style={{ ...key, background: three ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setThree(!three)}><Columns3 size={14} /></button> : null}
             {shut.length && !views ? <button type="button" data-sandrounds-cards-back="" title="The closed cards back" style={key} onClick={openCards}>+{shut.length}</button> : null}
             <button type="button" data-sandrounds-close="" aria-label="Put the round away" title="Put the round away" style={key} onClick={shut1}><X size={14} /></button>
           </> : null}

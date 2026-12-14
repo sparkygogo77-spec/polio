@@ -77,6 +77,21 @@ const kind = await page.evaluate(() => document.querySelector("[data-sandrounds-
 check("2g. It counts as a round of sounds", /🔊/.test(kind), kind);
 await shot("2-round"); let o = describe(overlaps(await panelBoxes(page))); check("2h. Nothing overlaps", !o, o);
 
+/* the model itself, whole, between the bars: a person-sized one, a giant, a gun */
+const inView = () => page.evaluate((i) => {
+  const st = window.__floatModels.smart(i), r = st.anvil?.now?.root; if (!r) return null;
+  const c = st.renderer.domElement.getBoundingClientRect(), xs = [], ys = [];
+  r.updateWorldMatrix(true, true);
+  r.traverse((o) => { if (!o.isMesh || !o.visible || /flash|smoke|beam|glow|shock|splash|casing|bullet|fx|vfx|ring|steam/i.test(o.name)) return; const g = o.geometry; g.boundingBox ?? g.computeBoundingBox(); const b = g.boundingBox; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const p = b.min.clone().set(x, y, z).applyMatrix4(o.matrixWorld).project(st.camera); xs.push((p.x + 1) / 2); ys.push((1 - p.y) / 2); } });
+  return { x: [Math.min(...xs), Math.max(...xs)].map((v) => Math.round(v * 100) / 100), y: [Math.min(...ys), Math.max(...ys)].map((v) => Math.round(v * 100) / 100), w: c.width };
+}, id);
+for (const r of ["soundear-bigfoot-1-sound", "soundear-godzilla-1-sound", "soundear-1911-1-sound", "soundear-land-1-sound"]) {
+  if (r !== "soundear-bigfoot-1-sound") { for (let i = 0; i < 16 && (await R())?.id !== r; i++) { await page.keyboard.press("ArrowDown"); await page.waitForTimeout(700); } await page.waitForFunction(([i]) => { const x = window.__floatModels.roundState(i); return x?.loaded > 0; }, [id]); if ((await R()).view === "grid") await page.keyboard.press("ArrowRight"); await until(R, (x) => x.onAnvil, 200_000); await page.waitForTimeout(1800); }
+  const v = await inView(), now = await R();
+  check(`2i. ${r}: the whole model is in view and big enough to watch`, now.id === r && !!v && v.x[0] > -0.05 && v.x[1] < 1.05 && v.y[0] > -0.08 && v.y[1] < 1.08 && Math.max(v.x[1] - v.x[0], v.y[1] - v.y[0]) > 0.12 && Math.abs((v.x[0] + v.x[1]) / 2 - 0.45) < 0.16, JSON.stringify({ v, id: now.id, on: now.onAnvil, clip: now.clip }));
+  await shot(`2-${r}`);
+}
+
 /* 3: the sandbox */
 await page.evaluate(() => document.querySelector("[data-sandrounds-shut-round],[data-sandrounds-close]")?.click());
 const sid = await F("sandbox", [["bigfoot", "creatures/bigfoot/bigfoot_film_r1.glb"], ["theropod", "creatures/theropods/theropod_t6sa_lab_hybrid.glb"], ["wasp", "creatures/wasp/wasp_r2_u1_s2.glb"]].map(([name, p]) => ({ name, url: url(p), ext: "glb" }))) ?? id;
@@ -84,7 +99,8 @@ const box = await until(() => page.evaluate(() => { const m = window.__floatMode
 check("3. A sandbox with Bigfoot, the theropod and the wasp", !!box, JSON.stringify({ sid, box }));
 if (box) {
   await until(() => page.evaluate((i) => { const st = window.__floatModels.smart(i); return st?.guests?.length >= 2 && st.guests.every((g) => g.clips.length) && !!st.world; }, box.i), Boolean, 300_000);
-  h = await until(heard, (x) => x.some((y) => /^wasp\/idle/.test(y.id)), 60_000);
+  /* stand beside the wasp: from the sandbox's first view it is out of earshot, as it should be */
+  h = await until(async () => { await page.evaluate((i) => { const st = window.__floatModels.smart(i), b = st.guests.find((g) => /wasp/.test(g.name)).base; window.__floatModels.lookFrom(i, [b.x + 4, b.y + 3, b.z + 4], [b.x, b.y + 1, b.z]); }, box.i); return heard(); }, (x) => x.some((y) => /^wasp\/idle/.test(y.id)), 60_000);
   check("3b. The wasp's wings are heard as it flies, from where it is", h.some((y) => y.id === "wasp/idle" && y.dist > 0), JSON.stringify(h.slice(-5)));
   const thero = await page.evaluate((i) => window.__floatModels.smart(i).guests.find((g) => /thero/.test(g.name))?.id, box.i);
   await hush(); await F("guestPlay", box.i, thero, "indom_bite");
@@ -102,9 +118,11 @@ if (box) {
   await shot("3-sandbox");
   /* 4: the gun in your hand */
   await F("fly", box.i, "walk"); await page.evaluate((i) => { const st = window.__floatModels.smart(i); st.playMode?.(true); if (st.flyer) st.flyer.play = true; }, box.i);
-  const kit = await until(() => page.evaluate((i) => { const k = window.__floatModels.smart(i).playKit?.(); if (!k) return null; const at = k.hotbar.slots?.findIndex((x) => x.kind === "gun") ?? -1; return { at, n: k.hotbar.slots?.length, kinds: k.hotbar.slots?.map((x) => x.kind) }; }, box.i), (x) => !!x, 60_000);
-  if (kit?.at >= 0) {
-    await F("playSlot", box.i, kit.at); await page.waitForTimeout(4000); await hush();
+  await until(() => F("playHand", box.i), Boolean, 60_000);
+  for (let i = 0; i < 30 && !(await F("playHand", box.i))?.gun; i++) { await F("playSlot", box.i, 0); await page.waitForTimeout(200); }
+  const kit = await F("playHand", box.i);
+  if (kit?.gun) {
+    await page.waitForTimeout(4000); await hush();
     await F("playAttack", box.i, true); await page.waitForTimeout(300); await F("playAttack", box.i, false);
     h = await until(heard, (x) => x.some((y) => /^gun_\w+\/(shot|indoors)/.test(y.id)), 30_000);
     check("4. The gun in your hand fires its own shot", h.some((y) => /^gun_\w+\/(shot_|indoors)/.test(y.id) && y.from === "hand"), JSON.stringify(h.slice(-5)));

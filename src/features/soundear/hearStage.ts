@@ -50,7 +50,8 @@ export function hearStage(st: ModelStage, held: boolean) {
       wet: (x, y, z) => { const top = one.waterAt(x, z); return top !== null && y < top && y > one.heightAt(x, z) - 1; },
     });
   }
-  if (held || !S.inModels) return;
+  /* a sound round is up: the herds and everyone else keep quiet while he judges it */
+  if (held || !S.inModels || st.rounds?.shown?.item.sound) return;
   const now = performance.now(), sec = now / 1000, here = new Set<string>();
   /* the log of the fights: what came since the last look */
   const log = st.fightLog, fresh = log.filter((e) => (e as { heard?: boolean }).heard !== true);

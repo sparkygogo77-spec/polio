@@ -21,7 +21,7 @@ export const THINGS: Thing[] = [
   { id: "trex", name: "T-rex", emoji: "🦖", match: /t[-_ ]?rex|tyranno/i, level: 0.95, reach: 150 },
   { id: "theropod", name: "Theropod", emoji: "🦎", match: /theropod|indom|spinosaur|carnotaur|raptor|dilopho/i, level: 0.8, reach: 100 },
   { id: "bigfoot", name: "Bigfoot", emoji: "🦶", match: /big[-_ ]?foot|sasquatch|skunk ape/i, level: 0.7, reach: 90 },
-  { id: "wasp", name: "Wasp", emoji: "🐝", match: /wasp|(^|[/_])w_(fly|hover|sting)/i, level: 0.4, reach: 34 },
+  { id: "wasp", name: "Wasp", emoji: "🐝", match: /wasp|(^|[/_])w_(fly|hover|sting)/i, level: 0.4, reach: 48 },
   { id: "spidercrab", name: "Spider crab", emoji: "🦀", match: /spider[-_ ]?crab|(^|[/_ ])crab/i, level: 0.7, reach: 60 },
   { id: "spider", name: "Spider", emoji: "🕷️", match: /spider|(^|[/_])sc_|brood/i, level: 0.6, reach: 44 },
   { id: "mammoth", name: "Mammoth", emoji: "🦣", match: /mammoth|elephant/i, level: 0.9, reach: 130 },
@@ -47,8 +47,16 @@ export const GUNS: Thing[] = [
 const ALL = [...THINGS, ...GUNS];
 export const thingById = (id: string): Thing | undefined => ALL.find((t) => t.id === id);
 
+/** A name as it is, and of an address only the file and its folder: the Helper's own address says "project=lanterns" for every model. */
+const plain = (words: string): string => words.split(/\s+/).map((w) => {
+  if (!/[/\\]|%2F/i.test(w)) return w;
+  let p = /[?&]path=([^&]+)/.exec(w)?.[1] ?? w.split("?")[0]!;
+  try { p = decodeURIComponent(p); } catch { /* as it is */ }
+  return p.split(/[/\\]/).slice(-2).join("/");
+}).join(" ");
 /** Whose sounds a model makes, from its name and file. Null: a lantern, a prop. The folder's own word wins over the file's. */
-export function thingOf(name: string): Thing | null {
+export function thingOf(words: string): Thing | null {
+  const name = plain(words);
   if (/lantern|_duel|\bduel_/i.test(name)) return null;
   return ALL.find((t) => t.match.test(name)) ?? null;
 }
@@ -128,7 +136,7 @@ export interface Heard { gain: number; /** Hz: what is above is gone */ top: num
  * first blocks and is gone at its reach; the air takes the treble first; each block of wall takes more of both.
  */
 export function heardAt(way: Way, t: Pick<Thing, "level" | "reach">): Heard {
-  const d = Math.max(0, way.dist), near = Math.max(2.5, t.reach * 0.06);
+  const d = Math.max(0, way.dist), near = Math.max(2.5, t.reach * 0.14);
   if (d >= t.reach) return { gain: 0, top: 300, late: 0 };
   let gain = t.level * (near / Math.max(near, d)) ** 0.9 * (1 - (d / t.reach) ** 3);
   let top = 18000 * Math.exp(-d / (t.reach * 0.42));

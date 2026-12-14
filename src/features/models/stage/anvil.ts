@@ -36,6 +36,8 @@ export class Anvil {
   readonly holder = new THREE.Group();
   shelf: ItemRef[] = [];
   now: OnIt | null = null;
+  /** 🔊 SOUNDEAR: blocks a figure stands higher than an item would hang, so its feet clear the anvil (0 for all else). */
+  rise = 0;
   state: "lying" | "up" | "falling" = "lying";
   /** How J turned it, while it is up. */
   turn = new THREE.Quaternion();
@@ -244,7 +246,7 @@ export class Anvil {
     const top = this.top, h = this.holder;
     if (this.state === "up") {
       const k = 1 - Math.exp(-dt * 12);
-      h.position.lerp(top.setY(top.y + LIFT), k);
+      h.position.lerp(top.setY(top.y + LIFT + this.rise), k);
       h.quaternion.slerp(this.turn, 1 - Math.exp(-dt * 22));
     } else {
       const floor = top.y + this.thick();
