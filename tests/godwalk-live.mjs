@@ -67,7 +67,8 @@ const take = (name, path) => ({ name, url: H + encodeURIComponent(path), ext: "g
 const GOD = take("Godzilla", "creatures/godzilla/rn_godzilla_d02_t6_kept.glb"), TREX = take("T-rex", "creatures/trex/rn_trex_a101_kept.glb");
 const F = (fn, ...a) => page.evaluate(([f, a]) => window.__floatModels[f](...a), [fn, a]);
 const id = await F("sandbox", [GOD, TREX]);
-const ready = await page.waitForFunction((i) => (window.__floatModels.smart(i)?.smartState?.()?.mobs.length >= 2 ? true : null), id, { timeout: 900_000, polling: 2000 }).then(() => true).catch(() => false);
+/* both loaded: a slow PC takes minutes over the T-rex */
+const ready = await page.waitForFunction((i) => (window.__floatModels.smart(i)?.smartState?.()?.mobs.some((m) => m.kind === "trex") ? true : null), id, { timeout: 900_000, polling: 2000 }).then(() => true).catch(() => false);
 const S = (f, x) => page.evaluate(([src, i, x]) => (0, eval)(src)(window.__floatModels.smart(i), x), [f.toString(), id, x]);
 check("1. Godzilla and the T-rex are in the sandbox", ready);
 if (ready) {
@@ -79,17 +80,18 @@ if (ready) {
   for (let k = 0; k < Number(process.env.STEPS ?? 130); k++) {
     await page.waitForTimeout(2500);
     last = await S((st) => { const s = st.smartState(), ft = window.__ft.splice(0), m = s.mobs.map((q) => [q.kind, q.say, q.at.map(Math.round).join()]), gl = st.renderer.getContext(), x = gl.getExtension("WEBGL_debug_renderer_info"), g = s.god; ft.sort((a, b) => a - b);
-      return { god: g, mobs: m.filter((q) => q[0] === "godzilla" || q[0] === "trex"), r: [st.mainR * st.sized, ...st.guests.map((q) => q.radius)].map(Math.round), fps: ft.length ? Math.round(1000 / (ft.reduce((a, b) => a + b, 0) / ft.length)) : 0, slow: Math.round(ft[Math.floor(ft.length * 0.95)] ?? 0), calls: st.renderer.info.render.calls, card: x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : "" }; });
+      return { god: g, mobs: m.filter((q) => q[0] === "godzilla" || q[0] === "trex"), r: [st.mainR * st.sized, ...st.guests.map((q) => q.radius)].map(Math.round), fps: ft.length ? Math.round(1000 / (ft.reduce((a, b) => a + b, 0) / ft.length)) : 0, slow: Math.round(ft[Math.floor(ft.length * 0.95)] ?? 0), calls: Math.round((st.life?.base?.getEffectiveTimeScale?.() ?? 0) * 100) / 100, loop: st.life?.base?.loop, card: x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : "" }; });
     const g = last.god; most = Math.max(most, g?.flying ?? 0); for (const q of g?.flat ?? []) flat.add(q[1]);
     if (g?.show) seen.add(`${g.show.phase}:${g.show.square}`);
     if (k === 0) console.log("   card:", last.card, "radius:", last.r.join());
     log.push(last.fps);
-    if (k % 3 === 0) console.log(`   ${k} ${g?.show?.phase} ${g?.show?.square} fps ${last.fps} slow ${last.slow}ms calls ${last.calls} burning ${g?.burning} ${JSON.stringify(g?.done)} flying ${g?.flying} ${JSON.stringify(g?.caught)} | ${last.mobs.map((q) => q.join(" ")).join(" | ")}`);
+    if (k % 3 === 0) console.log(`   ${k} ${g?.show?.phase} ${g?.show?.square} fps ${last.fps} slow ${last.slow}ms legs ${last.calls}x burning ${g?.burning} ${JSON.stringify(g?.done)} flying ${g?.flying} ${JSON.stringify(g?.caught)} | ${last.mobs.map((q) => q.join(" ")).join(" | ")}`);
     if (SHOTS && (k % Number(process.env.EVERY ?? 6) === 1)) await page.screenshot({ path: `${SHOTS}/walk${String(shots++).padStart(2, "0")}.jpg`, quality: 60, type: "jpeg", timeout: 90_000 }).catch(() => {});
     if (g?.show?.phase === "over") break;
   }
   const g = last.god, squares = new Set([...seen].map((x) => x.split(":")[1]));
   check("2. K starts the walk and it ends by itself", g?.show?.phase === "over", [...seen].join(" "));
+  check("2b. his walk goes round and round (2201), never stopping on its last frame", last.loop === 2201 || last.loop === undefined, String(last.loop));
   check("3. he crosses the biomes", squares.size >= 13, `${squares.size} squares`);
   check("4. plants burn to ash and the ground is scorched", (g?.done?.burnt ?? 0) > 2000 && g.done.scorched > 1000, JSON.stringify(g?.done));
   check("5. the T-rex is caught, breaks free, is caught again and crushed", (g?.caught?.[0]?.[1] ?? 0) >= 2 && flat.has("pinned"), JSON.stringify(g?.caught));

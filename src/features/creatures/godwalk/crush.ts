@@ -25,6 +25,9 @@ export const WAYS: Record<Way, { says: string; takes: number; /** blocks that bu
 const BY_KIND: Record<string, Way> = { grazer: "pancake", fish: "pancake", crab: "shell", spider: "bug", wasp: "bug", villager: "crumple", zombie: "crumple", lizardman: "crumple", snake: "strip", croc: "strip", wolf: "sprawl", bigcat: "sprawl", grizzly: "sprawl", theropod: "sprawl", trex: "pinned", mammoth: "pinned", megalodon: "pinned", kraken: "pinned", other: "pancake" };
 export const wayOf = (name: string, url = ""): Way => (/turtle|armou?r/i.test(name) ? "shell" : BY_KIND[kindFor(name, url).id] ?? "pancake");
 
+/** The game's animals that live on the sandbox's land, at the game's sizes (the size chart holds J's own models only). */
+export const FARM = ([["cow", 1.4, 1.4, 0.9], ["pig", 0.9, 1.3, 0.9], ["sheep", 1.3, 1.3, 0.9], ["chicken", 0.7, 0.6, 0.4], ["horse", 1.6, 1.9, 1.4]] as const).map(([id, h, l, w]) => ({ id: `farm:${id}`, name: id[0]!.toUpperCase() + id.slice(1), dims: { h, l, w } }));
+
 /** Every mob of the chart that fits under his foot, smallest first, and how it goes. */
 export function crushList(mobs: readonly { id: string; name: string; dims: Dims }[], godzilla: Dims): { id: string; name: string; way: Way; says: string }[] {
   const foot = footOf(godzilla);

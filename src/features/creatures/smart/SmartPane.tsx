@@ -2,9 +2,25 @@
 /** 🧠 SMARTMOBS: in the Mind panel: why this one does what it does (wants, senses), and the switches of the whole sandbox's brains. */
 import * as React from "react";
 import type { ModelStage } from "@/features/models/viewer";
+import { everyone, savedChart } from "@/features/sizechart/chart";
+import { FARM, crushList } from "../godwalk/crush";
+import { kindFor } from "./kinds";
 import { endWalk, startWalk, walking } from "../godwalk/walk";
 
 const INK = "#f3f0fa", DIM = "rgba(243,240,250,.62)", EDGE = "rgba(255,255,255,.12)";
+
+/** 🌋 GODWALK (J: "id want to se everything that godzilla can crush"): all that fits under his foot, from the size chart, and how each goes. */
+function UnderFoot({ st }: { st: ModelStage }) {
+  const all = React.useMemo(() => everyone(savedChart()), []);
+  if (kindFor(st.mainName(), st.src ?? "").id !== "godzilla" && !st.guests.some((g) => kindFor(g.name, g.url).id === "godzilla")) return null;
+  const list = crushList([...all, ...FARM], all.find((m) => m.id === "godzilla")?.dims ?? { h: 80, l: 82, w: 30 });
+  return (
+    <details data-godwalk-crush="" style={{ color: DIM }}>
+      <summary style={{ cursor: "pointer", color: INK }}>Under his foot: {list.length}</summary>
+      {list.map((m) => <div key={m.id}><b style={{ color: INK }}>{m.name}</b> {m.says}</div>)}
+    </details>
+  );
+}
 
 export function SmartPane({ stage, who }: { stage: () => ModelStage | null; who: string }) {
   const [, again] = React.useReducer((n: number) => n + 1, 0);
@@ -32,6 +48,7 @@ export function SmartPane({ stage, who }: { stage: () => ModelStage | null; who:
       </div>
       <button type="button" data-godwalk="" aria-pressed={walking(st)} className="tactile" title="Godzilla crosses every biome, hunts a T-rex and goes through a village. K with the pointer over the sandbox does the same; again stops it." onClick={() => { if (walking(st)) endWalk(st); else startWalk(st); again(); }}
         style={{ height: 24, borderRadius: 6, fontSize: 12, fontWeight: 700, color: walking(st) ? "#16121f" : INK, background: walking(st) ? "#ff9a4a" : "rgba(255,255,255,.07)", border: `1px solid ${EDGE}` }}>Godzilla&apos;s walk (K)</button>
+      <UnderFoot st={st} />
     </div>
   );
 }

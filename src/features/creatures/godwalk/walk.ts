@@ -22,7 +22,7 @@ import { WAYS, crushPose, wayOf, type Way } from "./crush";
 
 type Big = { id: string; guest: Guest | null; x: number; y: number; z: number; r: number; heading: number; root: THREE.Object3D };
 type Flat = { root: THREE.Object3D; was: THREE.Vector3; way: Way; t: number; y: number; /** undone at this moment: it breaks free */ free: number | null; id: string; burst: boolean; r: number };
-type Show = { phase: "coming" | "cross" | "hunt" | "village" | "over"; n: number; t: number; far: number; best: number };
+type Show = { phase: "coming" | "cross" | "hunt" | "village" | "over"; n: number; t: number; far: number; best: number; /** the T-rex has been set down */ rex?: boolean };
 type God = {
   key: (e: KeyboardEvent) => void; move: (e: PointerEvent) => void; at: { x: number; y: number }; forget: (x: number, z: number) => void;
   view: GodView | null; debris: Debris; scorch: Scorch | null; flat: Flat[]; caught: Map<string, number>; freeUntil: Map<string, number>;
@@ -114,8 +114,8 @@ export function godOrders(st: ModelStage, f: SmartField) {
   if (s && s.phase !== "over" && s.phase !== "coming") {
     const loose = rex && (g.freeUntil.get(rex.id) ?? 0) > g.t, to = middle(s.n), hunting = !!rex && (s.phase === "hunt" || s.phase === "village") && !loose;
     /* Over the village it is a fight, not a walk: he goes through the houses after it, from side to side. */
-    const tear = s.phase === "village" && !!rex && !spent(g), mid = middle(SQUARES.length - 1), side = Math.floor(s.t / 5) % 4;
-    if (tear) order(god.id, { act: "goto", pace: "run", goal: [mid[0] + [0, 9, 0, -9][side]!, mid[1] + [-9, 0, 9, 0][side]!], face: null, target: null, say: "tears through the houses after the T-rex" });
+    const tear = s.phase === "village" && !spent(g), mid = middle(SQUARES.length - 1), side = Math.floor(s.t / 5) % 4;
+    if (tear) order(god.id, { act: "goto", pace: "run", goal: [mid[0] + [0, 9, 0, -9][side]!, mid[1] + [-9, 0, 9, 0][side]!], face: null, target: null, say: rex ? "tears through the houses after the T-rex" : "comes through the village" });
     else if (hunting) order(god.id, { act: "goto", pace: "run", goal: [rex.x, rex.z], face: null, target: rex.id, say: "hunts the T-rex" });
     else order(god.id, { act: "goto", pace: "run", goal: to, face: null, say: s.phase === "village" ? "comes through the village" : `crosses the ${SQUARES[s.n]!.name}` });
     if (rex) {
@@ -134,7 +134,7 @@ export function godOrders(st: ModelStage, f: SmartField) {
 }
 
 /** The fight over the village is spent: most of it is down, or it has gone on long enough. */
-const spent = (g: God) => g.show!.t > 24 || ((g.scorch?.done.broken ?? 0) > 420 && g.show!.t > 10);
+const spent = (g: God) => g.show!.t > 45 || ((g.scorch?.done.broken ?? 0) > 420 && g.show!.t > 10);
 function crush(g: God, root: THREE.Object3D, id: string, way: Way, r: number, free: number | null) { if (!g.flat.some((f) => f.root === root)) g.flat.push({ root, was: root.scale.clone(), way, t: 0, y: root.position.y, free, id, burst: false, r }); }
 
 /** Each frame, once everyone has moved. `forget`: the brain's copy of the land is read again there. */
@@ -199,19 +199,26 @@ export function stepGod(st: ModelStage, dt: number, forget: God["forget"]) {
   }
   /* the brain's copy of the land: one piece at a time, once its burning has settled */
   if (g.dirty.size && (g.tidy -= dt) <= 0) { g.tidy = 0.4; const [k, v] = g.dirty.entries().next().value!; g.dirty.delete(k); g.forget(v[0], v[1]); }
-  if (god && g.cam && walking(st)) film(st, god, dt);
+  if (god && walking(st)) { hasten(st, god, dt); if (g.cam) film(st, god, dt); }
   g.scorch?.step(dt); g.debris.step(dt, ground); view.step(dt, g.debris);
   st.dirty = true;
 }
+/** On his walk he gets going in a few seconds, not in a minute (his own weight lets him gain a quarter block a second), up to half his clip's own pace. */
+function hasten(st: ModelStage, b: Big, dt: number) {
+  const L = (b.guest ?? st.life) as unknown as { state: string; speed: number; cur?: number } | null;
+  if (!L || L.state !== "move" || L.speed <= 0) return;
+  const top = Math.min(16, L.speed * (b.guest ? b.guest.size : st.sized) * 0.6);
+  if ((L.cur ?? 0) < top) L.cur = Math.min(top, (L.cur ?? 0) + 3 * dt);
+}
 /** The walk's camera: beside him and a little behind, low enough to look across the land; it swings round slowly as he turns. Any drag hands it to J. */
 function film(st: ModelStage, b: Big, dt: number) {
-  const r = b.r, a = b.heading + 2.1, far = r * 1.9 + 12, k = 1 - Math.exp(-dt * 0.9), t = st.controls.target, c = st.camera.position;
-  const x = b.x + Math.sin(a) * far, z = b.z + Math.cos(a) * far, y = Math.max(b.y + r * 0.75 + 6, (st.groundAt(x, z) ?? b.y) + 14);
+  const r = b.r, a = b.heading + 2.1, far = r * 3.3 + 14, k = 1 - Math.exp(-dt * 0.9), t = st.controls.target, c = st.camera.position;
+  const x = b.x + Math.sin(a) * far, z = b.z + Math.cos(a) * far, y = Math.max(b.y + r * 1.5 + 8, (st.groundAt(x, z) ?? b.y) + 14);
   /* round him, not through him */
   const now = Math.atan2(c.x - b.x, c.z - b.z); let turn = a - now; turn -= Math.round(turn / (Math.PI * 2)) * Math.PI * 2;
   const at = now + turn * k, d = Math.hypot(c.x - b.x, c.z - b.z) * (1 - k) + far * k;
   c.set(b.x + Math.sin(at) * d, c.y + (y - c.y) * k, b.z + Math.cos(at) * d);
-  t.x += (b.x + Math.sin(b.heading) * r * 0.25 - t.x) * k; t.z += (b.z + Math.cos(b.heading) * r * 0.25 - t.z) * k; t.y += (b.y + r * 0.3 - t.y) * k;
+  t.x += (b.x + Math.sin(b.heading) * r * -0.3 - t.x) * k; t.z += (b.z + Math.cos(b.heading) * r * -0.3 - t.z) * k; t.y += (b.y + r * 0.75 - t.y) * k;
 }
 function flatten(x: Guest) { x.status.hp = 0; x.status.dead = true; x.state = "dead"; x.target = null; x.task = null; x.foe = null; x.fighter = null; x.why = "crushed under Godzilla's foot"; }
 
@@ -220,21 +227,24 @@ function steer(st: ModelStage, g: God, b: (Big & { kind: string })[], god: Big |
   const s = g.show!, rex = b.find((x) => x.kind === "trex" && !st.guests.find((q) => q.id === x.id)?.status.dead) ?? null;
   s.t += dt;
   if (s.phase === "coming") {
-    if (!god || (!rex && s.t < 25)) { if (s.t > 60) s.phase = "over"; return; }
-    const [x, z] = middle(0); put(st, god, x, z); if (rex) { const [a, c] = middle(8); put(st, rex, a, c); }
+    const due = !rex && useSandbox.getState().guests.some((m) => kindFor(m.name, m.url).id === "trex");
+    if (!god || (!rex && s.t < (due ? 60 : 20))) { if (s.t > 90) s.phase = "over"; return; }
+    const [x, z] = middle(0); put(st, god, x, z); if (rex) { const [a, c] = middle(8); put(st, rex, a, c); s.rex = true; }
     s.phase = "cross"; s.n = 1; s.t = 0; s.best = Infinity; g.was.clear();
     useSandbox.getState().select(god.id);
     g.cam = true; st.controls.maxDistance = Math.max(st.controls.maxDistance, god.r * 12); film(st, { ...god, x, z }, 99);
     return;
   }
   if (!god) return;
+  /* it loaded late: it joins two squares ahead of him */
+  if (rex && !s.rex) { s.rex = true; const [a, c] = middle(Math.min(SQUARES.length - 1, Math.max(8, s.n + 2))); put(st, rex, a, c); }
   const last = SQUARES.length - 1, [x, z] = middle(s.n), d = Math.hypot(x - god.x, z - god.z);
   if (d < s.best - 1) { s.best = d; s.far = s.t; }
   if (s.phase === "cross") {
     /* the T-rex is ahead: the hunt */
     if (rex && !g.caught.size && s.n >= 7 && squareAt(god.x, god.z) >= 6) { s.phase = "hunt"; s.t = 0; return; }
     /* there, or as near as the land lets him come */
-    if (d < Math.max(6, god.r * 0.35) || s.t - s.far > 6) { s.t = 0; s.far = 0; s.best = Infinity; if (s.n >= last) s.phase = "village"; else s.n++; if (s.n === last && rex) s.phase = "village"; }
+    if (d < Math.max(6, god.r * 0.35) || s.t - s.far > 12) { s.t = 0; s.far = 0; s.best = Infinity; if (s.n >= last) s.phase = "village"; else s.n++; if (s.n === last && rex) s.phase = "village"; }
   } else if (s.phase === "hunt" && s.t > 45) { s.phase = "cross"; s.t = 0; s.best = Infinity; g.caught.set(rex?.id ?? "none", 1); if (s.n < 9) s.n = 9; }
-  else if (s.phase === "village" && s.t > (rex ? 60 : 25)) { s.phase = "over"; g.order.clear(); }
+  else if (s.phase === "village" && (s.t > 75 || (!rex && (g.scorch?.done.broken ?? 0) > 420))) { s.phase = "over"; g.order.clear(); }
 }
