@@ -67,6 +67,10 @@ export class BlockEdits {
   private drops: { mesh: THREE.Mesh; t: number; v: THREE.Vector3 }[] = [];
   /** Breaking now: which block, for how long. */
   breaking: { k: string; t: number; total: number } | null = null;
+  /** 💍 ITEMFIX: cells a block model of the sandbox fills (gold_block_A): solid like a placed block, drawn by the model. */
+  readonly models = new Set<string>();
+  /** 💍 ITEMFIX: the sandbox's block models now (lowest corners). */
+  setModels(cells: readonly (readonly [number, number, number])[]) { this.models.clear(); for (const [x, y, z] of cells) this.models.add(key(x, y, z)); }
   /** Counts kept (tests read them). */
   stats = { broken: 0, placed: 0, picked: 0 };
   private dirtyOwn = false;
@@ -117,7 +121,7 @@ export class BlockEdits {
   /** Solid here, edits counted: placed, or drawn / in the ground and not broken. */
   solid(base: Pick<World, "solid">, x: number, y: number, z: number): boolean {
     const k = key(x, y, z);
-    if (this.own.has(k)) return true;
+    if (this.own.has(k) || this.models.has(k)) return true;
     if (this.broken.has(k)) return false;
     return this.drawn.has(k) || base.solid(x + 0.5, y + 0.5, z + 0.5);
   }
@@ -131,7 +135,7 @@ export class BlockEdits {
 
   /** The World with the edits: the ground under you counts holes dug and blocks placed (`feet`: your feet's height). */
   world(base: World, feet: () => number): World {
-    if (!this.broken.size && !this.own.size) return base;
+    if (!this.broken.size && !this.own.size && !this.models.size) return base;
     const solid = (x: number, y: number, z: number) => this.solid(base, Math.floor(x), Math.floor(y), Math.floor(z));
     return {
       ...base,
@@ -146,10 +150,10 @@ export class BlockEdits {
   }
   /** A placed block in the way of a body at (x, feet..feet+1.8, z), radius 0.3. */
   blocks(x: number, feet: number, z: number): boolean {
-    if (!this.own.size) return false;
+    if (!this.own.size && !this.models.size) return false;
     for (const dx of [-0.3, 0.3]) for (const dz of [-0.3, 0.3]) for (const dy of [0.05, 0.9, 1.75]) {
-      const o = this.own.get(key(Math.floor(x + dx), Math.floor(feet + dy), Math.floor(z + dz)));
-      if (o) return true;
+      const k = key(Math.floor(x + dx), Math.floor(feet + dy), Math.floor(z + dz));
+      if (this.own.get(k) || this.models.has(k)) return true;
     }
     return false;
   }

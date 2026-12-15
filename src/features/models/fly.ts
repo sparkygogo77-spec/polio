@@ -86,6 +86,8 @@ export class Flyer {
   lanternKey: (() => boolean) | null = null;
   /** 🔨 ANVIL: a right press on something in front of you (the anvil); true when it opened. */
   onUse: (() => boolean) | null = null;
+  /** 💍 ITEMFIX: Q: drop what is in your hand (true: it was dropped). */
+  onDrop: (() => boolean) | null = null;
   /** 🎥 THIRDVIEW: F5, the game's view key: first person or over the right shoulder; true when it took the key. */
   viewKey: (() => boolean) | null = null;
   /** ✋ PLAYHAND: sprinting (double-tap W or Ctrl) and moving forward, after the last step. */
@@ -171,6 +173,8 @@ export class Flyer {
       if (this.play && this.kit && !e.ctrlKey && !e.shiftKey && (e.code === "KeyR" || e.code === "KeyT") && (this.kit.holdsGun() || this.kit.holdsWorn() || this.kit.holdsPower())) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit.key(e.code); this.wake(); return; }
       /* 🔨 ANVIL (J, 11 Dec: "i need hand swinging and punching motions in the sandbox"): H empties your hand (bare fists
          punch, left and right in turn) and takes the item out again. */
+      /* 💍 ITEMFIX (J: "it should be droppable"): Q drops what is in your hand, as in the game. */
+      if (e.code === "KeyQ" && this.play && this.kit && !e.ctrlKey && !e.repeat && this.onDrop?.()) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
       if (e.code === "KeyH" && this.play && this.kit && !e.ctrlKey) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit.stow(); this.wake(); return; }
       const slot = this.play && this.kit && !e.ctrlKey ? slotOfCode(e.code) : -1;
       if (slot >= 0) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit!.slot(slot); this.wake(); return; }

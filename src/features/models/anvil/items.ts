@@ -4,7 +4,7 @@
  * game, how a dropped one lies, and the name of the villager who stands by. No three.js here: tests/anvil-rules.mjs runs
  * this file as it is.
  */
-import { isItem } from "../../creatures/behave.ts";
+import { sheetOf, thingOf } from "../../creatures/behave.ts";
 
 export type ItemRef = { id: string; name: string; url: string };
 export type ItemKind = "gun" | "lantern" | "thing";
@@ -20,7 +20,9 @@ export function itemKind(name: string, url = ""): ItemKind | null {
   /* 🔨 ANVILFORGE: its folder says it too (creatures/gun1911b/attach/on_fitted.glb is a gun) */
   const folder = (() => { try { return new URL(url, "http://x").searchParams.get("path") ?? ""; } catch { return ""; } })();
   const own = /^creatures\/([^/]+)\//i.exec(folder)?.[1];
-  if (!isItem(name, url) && !(own && isItem(own))) return null;
+  /* 💍 ITEMFIX: a block is a thing but no item: it is placed, never held or laid on the anvil */
+  const thing = thingOf(name, url) ?? (own ? thingOf(own) : null);
+  if (thing !== "item") return null;
   const s = `${name} ${baseName(url)} ${own ?? ""}`;
   return /gun|pistol|revolver|rifle|1911|deagle|an94|awm|fiveseven/i.test(s) ? "gun" : /lantern/i.test(s) ? "lantern" : "thing";
 }
@@ -29,7 +31,10 @@ export function onAnvil(name: string, url = ""): boolean {
   const path = (() => { try { return new URL(url, "http://x").searchParams.get("path") ?? ""; } catch { return ""; } })();
   /* 🧱 SANDROUNDS: the model chats keep their guns under creatures/ too (creatures/gundepth/…): a folder of items is no creature's */
   const own = /^creatures\/([^/]+)\//i.exec(path)?.[1];
-  return (own ? isItem(own) : !/^creatures\//i.test(path)) && itemKind(name, url) !== null;
+  /* 💍 ITEMFIX: nor is a folder whose files say they are items (creatures/blockset/blockset_A_deagle), unless the folder is an
+     animal's own (a sheet in behave.ts): there a thing is part of its scene */
+  const ownsIt = own ? thingOf(own) === "item" || (thingOf(name, url) === "item" && !sheetOf(own)) : !/^creatures\//i.test(path);
+  return ownsIt && itemKind(name, url) !== null;
 }
 
 /**

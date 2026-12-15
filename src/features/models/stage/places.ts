@@ -120,10 +120,12 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
     const first = this.world.clips.find((c) => (item ? /idle|rest/i : /swim|walk|idle|roam|crawl/i).test(c.name)) ?? (item ? undefined : this.world.clips[0]);
     if (first) this.playOnly(first.name);
   }
-  if (item) { if (!this.life && this.mixer && !this.world.clips.some((c) => /idle|rest/i.test(c.name))) this.mixer.stopAllAction(); this.anvilMain(); } else this.anvilOf();
+  /* 💍 ITEMFIX: a block is placed as a block (solid, still); an item goes on the anvil. */
+  if (item && this.mainIsBlock()) this.blockMain();
+  else if (item) { if (!this.life && this.mixer && !this.world.clips.some((c) => /idle|rest/i.test(c.name))) this.mixer.stopAllAction(); this.anvilMain(); } else this.anvilOf();
   /* 🌫 SANDREAL3 (J: "my size and all these settings should autosave for me"): the size, pace and glow J last gave
      this model come back with it, pane open or not. */
-  if (this.src) {
+  if (this.src && !(item && this.mainIsBlock())) {
     const was = savedSize(this.src, () => standing(root, this.allClips)?.dims ?? null) /* 📏 SIZECHART */, size = was && item ? Math.max(0.5, Math.min(2, was)) : was, kept = savedSettings(this.src);
     if (size && Math.abs(this.sizeNow() - size) > 1e-3) this.setSize(size);
     if (kept.pace !== undefined) this.setPace(kept.pace);

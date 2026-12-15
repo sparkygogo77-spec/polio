@@ -127,7 +127,7 @@ export function stepPrey(this: ModelStage, dt: number) {
   if (!gen) return;
   const world = { ground: (x: number, z: number) => this.groundAt(x, z), water: (x: number, z: number) => gen.waterAt(x, z), onMap: (x: number, z: number) => gen.onMap(x, z) };
   const w = this.world;
-  const hunters = [...(w && !this.mainIsItem() ? [{ id: "main", name: this.mainName(), at: w.base, radius: this.mainR * this.sized, dead: this.status.dead }] : []), ...this.guests.map((g) => ({ id: g.id, name: g.name + " " + g.url, at: g.base, radius: g.radius, dead: g.status.dead }))];
+  const hunters = [...(w && !this.mainIsItem() ? [{ id: "main", name: this.mainName(), at: w.base, radius: this.mainR * this.sized, dead: this.status.dead }] : []), ...this.guests.filter((g) => !g.item).map((g) => ({ id: g.id, name: g.name + " " + g.url, at: g.base, radius: g.radius, dead: g.status.dead }))];
   if (!pf.list.length || Math.random() < dt) pf.sync(hunters, world);
   /* 🐺 PACKHUNT: a wolf pack comes for a mammoth; it turns on the wolf that comes in (unless you set it on something). */
   const turn = (id: string, on: string | undefined) => (wolf: string) => { if (!on || on.startsWith("prey:wolf:")) this.attack(id, wolf); };

@@ -17,6 +17,7 @@ import { ITEMS, type HeldItem } from "@/features/play/hotbar";
 import { savedSize } from "@/features/creatures/sizes";
 import type { ModelStage } from "../viewer";
 import { baseName, gameScale, itemKind, layAxes, nextName, onAnvil, type ItemRef } from "../anvil/items";
+import { isBlock } from "@/features/creatures/behave";
 import { makeAnvil } from "../anvil/pixels";
 import { heldKind } from "../held/fit";
 import { PersonBody } from "@/features/creatures/companion/body";
@@ -58,7 +59,30 @@ export class Anvil {
     st.sun.dress(this.block);
     this.forge = new Forge(st, this);
   }
-  get top() { const p = this.group.position; return new THREE.Vector3(p.x, p.y + 1, p.z); }
+  get top() { if (this.ground) return this.ground.clone(); const p = this.group.position; return new THREE.Vector3(p.x, p.y + 1, p.z); }
+  /** 💍 ITEMFIX (J: "it should be droppable and viewable in the 3d view off the ground"): where it lies when you dropped
+   *  it (Q) on the ground, instead of the anvil's top; null: on the anvil. */
+  ground: THREE.Vector3 | null = null;
+  /** When it was dropped (ms): you pick it up by walking onto it, not the moment it leaves your hand. */
+  droppedAt = 0;
+  /** 💍 ITEMFIX: out of your hand onto the ground at `spot`, tossed from `from`: it flies, lands, bounces and lies. */
+  async dropOn(spot: THREE.Vector3, ref: ItemRef, from: THREE.Vector3): Promise<boolean> {
+    if (this.state === "up") this.leave(false);
+    const had = this.shelf.find((x) => x.url === ref.url) ?? (this.now?.url === ref.url ? { id: this.now.id, name: this.now.name, url: this.now.url } : null);
+    const use = had ?? ref;
+    if (!had) this.shelf.push(use);
+    this.ground = spot.clone();
+    this.droppedAt = performance.now();
+    if (this.now?.url !== use.url || this.now?.id !== use.id) { try { await this.show(use.id); } catch { this.ground = null; return false; } }
+    if (!this.now) { this.ground = null; return false; }
+    this.holder.position.copy(from);
+    this.holder.visible = true;
+    this.vy = 3.2; this.state = "falling";
+    this.st.wakeFights(); bumpAnvil();
+    return true;
+  }
+  /** 💍 ITEMFIX: picked up off the ground: it is in your hand again (the anvil keeps it, hidden while held). */
+  pickUp() { this.ground = null; this.state = "lying"; this.settle(); bumpAnvil(); }
   has(o: THREE.Object3D | null) { return !!o && this.now?.root === o; }
   /** Stands it at a spot (on its block, on the ground there). */
   placeAt(x: number, z: number) {
@@ -278,7 +302,40 @@ export class Anvil {
 const savedFor = (url?: string) => { const s = url ? savedSize(url) : null; return s ? Math.max(0.5, Math.min(2, s)) : 1; };
 
 /** The view's own model is an item (it has no life of its own: it lies on the anvil). */
-export function mainIsItem(this: ModelStage): boolean { return onAnvil(this.name, this.src ?? ""); }
+export function mainIsItem(this: ModelStage): boolean { return onAnvil(this.name, this.src ?? "") || mainIsBlock.call(this); }
+/** 💍 ITEMFIX (J: "it thinks my gold blcok is nesting"): the view's own model is a block: no mind, placed as a block. */
+export function mainIsBlock(this: ModelStage): boolean { return isBlock(this.name, this.src ?? ""); }
+/** 💍 ITEMFIX: the world is up and this model is a block: one block big, square in its cell on the ground, still. */
+export function blockMain(this: ModelStage) {
+  const root = this.root, w = this.world;
+  if (!root || !w) return;
+  this.mixer?.stopAllAction();
+  root.quaternion.identity(); root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), long = Math.max(size.x, size.y, size.z);
+  if (long > 1e-4) root.scale.multiplyScalar(1 / long);
+  root.updateMatrixWorld(true);
+  box.setFromObject(root);
+  const x = Math.floor(w.base.x) + 0.5, z = Math.floor(w.base.z) + 0.5, g = Math.round(this.groundAt(x, z) ?? box.min.y);
+  const mid = box.getCenter(new THREE.Vector3());
+  root.position.x += x - mid.x; root.position.z += z - mid.z; root.position.y += g - box.min.y;
+  root.updateMatrixWorld(true);
+  w.base.copy(root.position);
+  w.look.getWorldPosition(w.last);
+  w.follow = [x, g + 0.5, z];
+  this.controls.target.set(x, g + 0.5, z);
+  this.camera.position.set(x + 2.2, g + 1.8, z + 2.6);
+  this.controls.update();
+  this.anvilOf();
+  this.dirty = true;
+}
+/** 💍 ITEMFIX: the block cells the sandbox's block models fill (the view's own and its guests'), lowest corners. */
+export function blockCells(this: ModelStage): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  const w = this.world;
+  if (w && this.root && mainIsBlock.call(this)) out.push([Math.floor(this.root.position.x), Math.round(new THREE.Box3().setFromObject(this.root).min.y), Math.floor(this.root.position.z)]);
+  for (const g of this.guests) if (g.block) out.push(g.cell());
+  return out;
+}
 /** The anvil of this sandbox, made the first time it is asked for; none without a world. */
 export function anvilOf(this: ModelStage): Anvil | null {
   const w = this.world;
@@ -348,12 +405,45 @@ export function holdItem(this: ModelStage, aim = false): boolean {
   this.aimNext = aim && item.kind === "gun";
   return true;
 }
+/** 💍 ITEMFIX (J: "it should be droppable"): Q in Play: what is in your hand goes on the ground in front of you, as a
+ *  dropped item; walk onto it to pick it up, right click it to look it over. False when nothing can be dropped. */
+export function dropHeld(this: ModelStage): boolean {
+  const f = this.flyer, kit = f?.kit;
+  if (!f?.on || !f.play || !kit) return false;
+  const held = kit.hotbar.held;
+  if (!held.url || held.kind === "hand" || held.kind === "block" || held.kind === "power") return false;
+  const a = this.anvilOf();
+  if (!a) return false;
+  /* from your own eyes, the way you face (in third person the camera is behind you) */
+  const P = f.player, d = f.dir().setY(0);
+  if (d.lengthSq() < 1e-4) d.set(0, 0, -1);
+  d.normalize();
+  const eye = new THREE.Vector3(P.x, P.y, P.z), x = eye.x + d.x * 1.7, z = eye.z + d.z * 1.7, y = this.groundAt(x, z) ?? eye.y - EYE;
+  const from = eye.clone().addScaledVector(d, 0.45).add(new THREE.Vector3(0, -0.35, 0));
+  kit.hotbar.stowed = true; kit.setItem(kit.hotbar.held);
+  this.holding = null;
+  dropped.set(this, held);
+  void a.dropOn(new THREE.Vector3(x, y, z), { id: `drop:${held.id}`, name: held.label, url: held.url }, from);
+  return true;
+}
+const dropped = new WeakMap<ModelStage, HeldItem>();
 /** Each frame: the anvil steps, hides what is in your hand, and stands in your way. */
 export function stepAnvil(this: ModelStage, dt: number) {
   const a = this.anvil;
   if (!a) return;
   const f = this.flyer, playing = !!f?.on && f.play;
   if (!playing) this.holding = null;
+  /* 💍 ITEMFIX: walking onto a dropped item picks it up (a second after it left your hand, as in the game) */
+  if (playing && f?.kit && a.ground && a.now && a.state === "lying" && performance.now() - a.droppedAt > 900) {
+    const P = f.player, g = a.ground;
+    if (Math.hypot(P.x - g.x, P.z - g.z) < 1.25 && Math.abs(P.y - EYE - g.y) < 1.6) {
+      const item = dropped.get(this) ?? heldFor(a.now);
+      dropped.delete(this);
+      a.pickUp();
+      f.kit.hotbar.pick(item.id); f.kit.setItem(f.kit.hotbar.held);
+      this.holding = item;
+    }
+  }
   a.step(Math.min(dt, 0.05));
   const held = this.holding;
   const show = !(held && a.now && heldFor(a.now).id === held.id);

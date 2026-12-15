@@ -19,7 +19,8 @@ export function heldKind(name: string, url = ""): HeldKind | null {
   if (/forge|construct/.test(own)) return null;
   if (/gun(?!dam)|pistol|revolver|rifle|1911|deagle|an94|awm|five-?seven|shotgun/.test(all)) return "gun";
   if (/lantern|battery|(^|[\s_-])(lamp|torch)/.test(own)) return "lantern";
-  if (/(^|[\s_./-])rings?([\s_./-]|\d|$)/.test(all)) return "ring";
+  /* 💍 ITEMFIX: a model chat's takes carry its lane's name (ringten_photo): still a ring, worn on the fist */
+  if (/(^|[\s_./-])rings?(ten)?([\s_./-]|\d|$)/.test(all)) return "ring";
   if (/(^|[\s_./-])(sword|axe|pickaxe|hammer|staff|wand|shield|spear|dagger|knife|bow|tool|item)s?([\s_./-]|\d|$)/.test(own)) return "thing";
   return null;
 }

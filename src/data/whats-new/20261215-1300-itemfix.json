@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-15T13:00:00Z",
+  "added": [
+    {
+      "words": "Rings and blocks are things now, not creatures: no hunger, no eating, no lines over them. A ring goes in your hand (on your fist from behind too), a block stands square on the ground, still and solid",
+      "where": "[data-sandrounds-bar]",
+      "open": [],
+      "in": "The sandbox"
+    },
+    {
+      "words": "Q in Play drops what is in your hand: it lands and lies on the ground; walk onto it to pick it up, or look it over in 3D off the ground while the sandbox keeps going",
+      "where": "[data-sandrounds-bar]",
+      "open": [],
+      "in": "The sandbox"
+    },
+    {
+      "words": "The smith at the forge: he steps up to his anvil, his hammer falls fast and lands on the work with sparks and a glow, bounces, and his arm eases in and out with no jumps",
+      "where": "[data-sandrounds-bar]",
+      "open": [],
+      "in": "The sandbox"
+    }
+  ],
+  "removed": []
+}

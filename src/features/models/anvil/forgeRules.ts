@@ -68,9 +68,22 @@ export function heatAt(t: number): number {
   if (t < startOf("pull")) return 1;
   return Math.max(0, Math.min(1, 1 - 0.75 * ((t - startOf("pull")) / (startOf("set") - startOf("pull")))));
 }
-/** The hammer, 0 down on the piece … 1 up, and whether this moment holds a blow (`was` → `k` crosses it). */
-export function hammerAt(k: number): number { return Math.abs(Math.sin(k * STRIKES * Math.PI)); }
-export const blows = (was: number, k: number) => Math.floor(k * STRIKES + 1e-9) - Math.floor(was * STRIKES + 1e-9);
+/** 💍 ITEMFIX (J, 15 Dec: "lets polish teh anvil guys forge animations"): one blow's shape, as a smith swings: a slow lift
+ *  that eases out at the top, a fall that speeds up until it lands (at `HIT_AT` of the blow), then a small bounce. */
+export const HIT_AT = 0.31;
+const BOUNCE_TO = 0.45, BOUNCE = 0.12;
+/** The hammer, 0 down on the piece … 1 up (the old one was a plain sine: no impact, the same speed up as down). Each blow
+ *  starts and ends raised, so the blows run on from the raised hammer he brings in, and back out to it. */
+export function hammerAt(k: number): number {
+  const p = Math.max(0, k) * STRIKES - Math.floor(Math.max(0, k) * STRIKES);
+  if (p < HIT_AT) { const f = p / HIT_AT; return 1 - f * f; }
+  if (p < BOUNCE_TO) return BOUNCE * Math.sin(((p - HIT_AT) / (BOUNCE_TO - HIT_AT)) * Math.PI);
+  return Math.sin(((p - BOUNCE_TO) / (1 - BOUNCE_TO)) * (Math.PI / 2));
+}
+/** How fast the hammer goes at `k` (per blow, + up, - down): the fall is fastest the moment it lands. */
+export function hammerSpeed(k: number, dk = 1e-4): number { return (hammerAt(k + dk) - hammerAt(Math.max(0, k - dk))) / (2 * dk) / STRIKES; }
+/** Whether this moment holds a blow (`was` → `k` crosses the landing). */
+export const blows = (was: number, k: number) => Math.floor(k * STRIKES + (1 - HIT_AT) + 1e-9) - Math.floor(was * STRIKES + (1 - HIT_AT) + 1e-9);
 
 /**
  * What has to be forged when a model goes on the anvil. A model he has not had before comes out of the lava whole, then
