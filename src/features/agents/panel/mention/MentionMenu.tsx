@@ -17,6 +17,7 @@ import { noteMenu, type NoteMenuOption as MentionOption } from "./options";
 import { noteInk, useStackNotes } from "@/features/markup/noteInks";
 import { changeBox, watchPromptFocus } from "./focus";
 import { keepRef } from "./refs";
+import { pictureUrl, pictureKind } from "../../lanes";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const PIC_RED = "#ff4d5e";
@@ -42,7 +43,8 @@ export function MentionMenu() {
       const questions = useLive.getState().lanes.feed?.questions ?? [];
       /* 📝 NOTES4: the pictures already in this prompt, P1 P2 by their number, to name again with `@p2`. */
       const pics = tokensIn(box.value).flatMap((t) => (t.kind === "pic" ? [{ tag: t.tag }] : []));
-      const list = noteMenu(useStackNotes.getState().list, questions, m.query, 12, pics);
+      /* 🎚 RATESEND2: the open picture rounds, newest first (R1 R2 …), by name with a picture. */
+      const list = noteMenu(useStackNotes.getState().list, questions, m.query, 12, pics, useLive.getState().lanes.feed?.rounds ?? []);
       const was = openRef.current;
       setOpen({ box, from: m.from, query: m.query, list, at: was && was.box === box && was.from === m.from ? Math.min(was.at, Math.max(0, list.length - 1)) : 0, rect: box.getBoundingClientRect() });
     };
@@ -85,14 +87,15 @@ export function MentionMenu() {
   const left = Math.max(6, Math.min(rect.left, window.innerWidth - width - 6));
   const bottom = Math.max(6, window.innerHeight - rect.top + 4);
   return createPortal(
-    <div data-noteat-menu={list.length} role="listbox" aria-label="Your notes (N1, N2 …), pictures (P1 …) and the open questions to put in the words"
+    <div data-noteat-menu={list.length} role="listbox" aria-label="Your notes (N1, N2 …), pictures (P1 …), the open rounds (R1 …) and the open questions to put in the words"
       style={{ position: "fixed", left, bottom, width, zIndex: 2147483000, maxHeight: 280, overflowY: "auto", padding: 4, borderRadius: 8, background: "rgba(8,6,16,.97)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 6px 24px rgba(0,0,0,.6)", font: `12px/1.3 ${mono}`, color: "#f6f1ff" }}>
       {list.length ? list.map((o, i) => (
         <div key={o.token} role="option" aria-selected={i === open.at} data-noteat-option={o.token} title={o.words}
           onPointerDown={(e) => { e.preventDefault(); pick(open, o); }}
           onPointerEnter={() => setOpen({ ...open, at: i })}
           style={{ display: "flex", alignItems: "center", gap: 7, padding: "4px 6px", borderRadius: 6, cursor: "pointer", background: i === open.at ? "rgba(255,255,255,.12)" : "transparent" }}>
-          <span style={{ flex: "none", minWidth: 26, padding: "1px 5px", borderRadius: 4, textAlign: "center", fontSize: 10.5, fontWeight: 900, color: o.kind === "picture" ? "#fff" : "#04121c", background: o.kind === "note" ? noteInk(o.n) : o.kind === "picture" ? PIC_RED : "#ffd0d0" }}>{o.kind === "question" ? `? ${o.label}` : o.label}</span>
+          <span style={{ flex: "none", minWidth: 26, padding: "1px 5px", borderRadius: 4, textAlign: "center", fontSize: 10.5, fontWeight: 900, color: o.kind === "picture" ? "#fff" : "#04121c", background: o.kind === "note" ? noteInk(o.n) : o.kind === "picture" ? PIC_RED : o.kind === "round" ? "#ffe08a" : "#ffd0d0" }}>{o.kind === "question" ? `? ${o.label}` : o.label}</span>
+          {o.kind === "round" && o.picture && pictureKind(o.picture) === "image" ? <img data-noteat-round-pic="" src={pictureUrl(useLive.getState().lanes.base, o.picture)} alt="" style={{ flex: "none", width: 36, height: 24, objectFit: "cover", borderRadius: 3, background: "#000" }} /> : null}
           <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: o.kind === "note" ? noteInk(o.n) : "#c9d4e4" }}>{o.words}</span>
         </div>
       )) : <div data-noteat-none="" style={{ padding: "4px 6px", color: "#9aa6b8" }}>{useStackNotes.getState().list.length ? `No note or question matches “${open.query}”.` : "No notes above the line yet: each line you write with Shift+Enter is one (N1, N2, N3 …)."}</div>}

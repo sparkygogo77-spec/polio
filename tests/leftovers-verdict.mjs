@@ -1,6 +1,6 @@
 /**
  * 🧺 LEFTOVERS item 1 (👍 VERDICT's "Not done"): the places that still had the old one-press Choose now carry the shared
- * Pick · Bad attempt · Try again (VerdictButtons), each keeping its old selector on the Pick button so older callers find it.
+ * (🎚 RATESEND2) Pick keys are gone everywhere: a 10 is the pick and nothing goes until Send.
  *   1. the in-chat question (QuestionInChat)        data-chat-question-choose
  *   2. the swap view's bottom strip (RoundSwap)     data-swap-choose, Pick alone; the rating is the rail (⭐ RATEPLUS)
  *   3. the Feed tiles (FeedView, on the PC)         data-feed-pick
@@ -23,17 +23,15 @@ const places = [
   ["5. C-Panel round boxes", "src/features/agents/AgentsManager.tsx", "data-manager-round-choose"],
   ["6. C-Panel question page", "src/features/agents/AgentsManager.tsx", "data-manager-choose"],
 ];
+/* 🎚 RATESEND (J, 13 Dec: "remove the pick buttons, lets go to ratings, 10 is a pick"): no place keeps a Pick key. */
 for (const [name, file, attr] of places) {
   const src = read(file);
-  const re = new RegExp(`<VerdictButtons[^]{0,400}?pickAttrs=\\{\\{ "${attr}"`);
-  check(`${name}: Pick · Bad attempt · Try again, Pick keeps ${attr}`, re.test(src), file);
+  check(`${name}: no Pick key (${attr} gone from VerdictButtons)`, !new RegExp(`pickAttrs=\\{\\{ "${attr}"`).test(src), file);
 }
 check("5. the round box has no one-press Choose button left", !/data-manager-round-choose=\{o\.key\}/.test(read("src/features/agents/AgentsManager.tsx")));
-/* ⭐ RATEPLUS (J, 12 Dec: "this ends up covering my tweak button"): the strip keeps Pick alone; the rating is the rail beside the picture. */
 const swap = read("src/features/agents/RoundSwap.tsx");
-check("2. the swap strip has Pick alone, and the rating stands beside the picture", /data-verdict-button="pick" data-swap-choose=/.test(swap) && /<RateRail\b/.test(swap) && !/<VerdictButtons[^]{0,40}?\bup\b/.test(swap));
-const vb = read("src/features/verdict/VerdictButtons.tsx");
-check("7. VerdictButtons takes up (flex-col-reverse)", /up\?: boolean/.test(vb) && /flex-col-reverse/.test(vb));
+check("2. the swap strip has no Pick key, and the rating stands beside the picture", !/data-verdict-button="pick" data-swap-choose=/.test(swap) && /<RateRail\b/.test(swap));
+check("8. the phone page marks a 10 and sends on Send only", /data-phone-send=/.test(read("src/features/phone/PhonePage.tsx")) && !/data-phone-pick=/.test(read("src/features/phone/PhonePage.tsx")));
 
 console.log(fail ? `\n${fail} failed` : "\nall passed");
 process.exit(fail ? 1 : 0);

@@ -29,12 +29,16 @@ export type Token =
   | { kind: "gemini"; job: GeminiJob; raw: string; at: number }
   /* 📝 NOTES4 (J, 11 Dec 07:57: "shift enter should add the exact thing i select to the prompt as a chip for the interface"):
      a part of the Builder, by its number and name (`[ui 3 Frame]`); what it is and its code file are kept in refs. */
-  | { kind: "ui"; n: number; name: string; raw: string; at: number };
+  | { kind: "ui"; n: number; name: string; raw: string; at: number }
+  /* 🎚 RATESEND2 (J, 13 Dec: @ offers rounds): a picture round by its id; Send records the line as that round's answer. */
+  | { kind: "round"; id: string; raw: string; at: number };
+/** 🎚 RATESEND2: a round's chip. */
+export const roundToken = (id: string) => `[round ${String(id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 60)}]`;
 /** ♊ NEONFIX: the two Gemini keys of the C-Panel's grid: its audit of the Builder, and its Create from research. */
 export type GeminiJob = "audit" | "create" | "icons";
 export type Part = { kind: "text"; text: string } | Token;
 
-const RE = /\[(?:(pic|iterations|note|files|question) (\d{1,4})|line ([A-Za-z0-9-]{1,24})|(research)|model (Fable|Opus|Sonnet|Haiku) (low|medium|high|xhigh|max)|(nano banana)|gemini (audit|create|icons)|ui[ \u00a0](\d{1,4})(?:[ \u00a0]([^\[\]\n]{1,40}))?)\]/g;
+const RE = /\[(?:(pic|iterations|note|files|question) (\d{1,4})|line ([A-Za-z0-9-]{1,24})|(research)|model (Fable|Opus|Sonnet|Haiku) (low|medium|high|xhigh|max)|(nano banana)|gemini (audit|create|icons)|ui[ \u00a0](\d{1,4})(?:[ \u00a0]([^\[\]\n]{1,40}))?|round ([A-Za-z0-9._-]{1,60}))\]/g;
 /** 🎯 CROSSCHIP: a part's chip in the line has hard spaces, so the line never breaks inside it (its picture is drawn over it whole). */
 const soft = (s: string | undefined) => (s ?? "").replace(/\u00a0/g, " ").trim();
 export const unbroken = (token: string) => token.replace(/ /g, "\u00a0");
@@ -67,7 +71,8 @@ export function tokensIn(text: string): Token[] {
   const out: Token[] = [];
   for (const m of String(text ?? "").matchAll(RE)) {
     const raw = m[0], at = m.index!;
-    if (m[3]) out.push({ kind: "line", code: m[3], raw, at });
+    if (m[11]) out.push({ kind: "round", id: m[11], raw, at });
+    else if (m[3]) out.push({ kind: "line", code: m[3], raw, at });
     else if (m[4]) out.push({ kind: "research", raw, at });
     else if (m[5]) out.push({ kind: "model", model: m[5], effort: m[6]!, raw, at });
     else if (m[7]) out.push({ kind: "nano", raw, at });
@@ -215,7 +220,8 @@ export const GEMINI_ASK: Record<GeminiJob, string> = {
 };
 export function expandRefs(text: string, refs: ReadonlyMap<string, string> | Readonly<Record<string, string>> = refSource()): string {
   const get = (k: string) => (refs instanceof Map ? refs.get(k) : (refs as Record<string, string>)[k]);
-  return String(text ?? "").replace(RE, (raw, kind: string | undefined, n: string | undefined, code: string | undefined, research: string | undefined, model: string | undefined, effort: string | undefined, nano: string | undefined, gemini: string | undefined, ui: string | undefined, uiName: string | undefined) => {
+  return String(text ?? "").replace(RE, (raw, kind: string | undefined, n: string | undefined, code: string | undefined, research: string | undefined, model: string | undefined, effort: string | undefined, nano: string | undefined, gemini: string | undefined, ui: string | undefined, uiName: string | undefined, round: string | undefined) => {
+    if (round) { const w = get(raw); return `[picture round "${w || round}" (${round})]`; }
     if (ui) { const w = get(raw); return `[the Builder's part "${soft(uiName) || `part ${ui}`}"${w ? `: ${w}` : ""}]`; }
     if (research) return RESEARCH_ASK;
     if (nano) return NANO_ASK;
