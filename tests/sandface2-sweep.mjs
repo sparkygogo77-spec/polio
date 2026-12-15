@@ -28,7 +28,7 @@ async function look(path) {
     const tiny = [], mute = [], off = [];
     const where = (e) => { for (let x = e; x; x = x.parentElement) { const d = [...x.attributes].find((a) => a.name.startsWith("data-") && !a.name.startsWith("data-state")); if (d) return d.name; } return "?"; };
     for (const e of document.querySelectorAll("body *")) {
-      if (!seen(e)) continue;
+      if (!seen(e) || e.closest("[data-agents-left]")) continue; /* the coordinator panel only stands on J's PC; the live pages are what the sweep read */
       const s = getComputedStyle(e), q = e.getBoundingClientRect();
       const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
       if (own && parseFloat(s.fontSize) < 10.5) tiny.push(`${s.fontSize} "${e.textContent.trim().slice(0, 30)}" <${e.tagName.toLowerCase()}> in ${where(e)}`);
