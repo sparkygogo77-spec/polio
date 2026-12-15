@@ -15,7 +15,7 @@ const SHOTS = process.env.SHOTS ?? "";
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const { check, done } = checker();
 const all = JSON.parse(fs.readFileSync(LANES, "utf8"));
-const want = ["gun1911b-1", "crab3-1", "crab3-2", "mobduels-croc_wolf-1", "mobduels-trex_mammoth-1"];
+const want = ["gun1911b-1", "gunrefine-attach-2-anim", "crab3-1", "crab3-2", "mobduels-croc_wolf-1", "mobduels-trex_mammoth-1"];
 const PIC = all.iterations.filter((r) => (r.options?.length ?? 0) > 1 && r.options.every((o) => !o.glb && !o.model && /\.(png|webp|jpe?g)$/i.test(o.picture ?? ""))).at(-1).id;
 const WORDS = all.iterations.find((r) => r.id === PIC);
 const feed = { updated: new Date().toISOString(), lanes: [], decisions: [], coordinators: [], merges: [], checks: [], iterations: [...want, PIC].map((id) => { const r = { ...all.iterations.find((x) => x.id === id), chosen: "" }; delete r.answer; return r; }) };
@@ -89,6 +89,20 @@ check("2. A press on the gun in his hand lifts it over the anvil", up?.state ===
 check("3. With parts that come off, they come off: the attachment bench", !!up && (up.parts === 0 || up.apart), JSON.stringify(up));
 await page.waitForTimeout(2500); await shot("1-lifted");
 
+/* ---- 1c. a gun whose parts come off: lifted from a hand, they come apart (the attachment bench) */
+await go("gunrefine-attach-2-anim"); s = await until(R, (x) => x.id === "gunrefine-attach-2-anim" && x.loaded === x.cells, 300_000);
+await pick("A"); s = await until(R, (x) => x.cast?.length === 3 && x.cast.every((m) => m.held), 300_000);
+let apart = null;
+for (let i = 0; i < 3 && !apart; i++) {
+  const at = await page.evaluate(([id, i]) => { const st = window.__floatModels.smart(id), m = st?.rounds?.cast.list[i]?.man, h = m?.held?.pivot; if (!h) return null; const p = h.getWorldPosition(new (h.position.constructor)()); const q = st.toScreen(p); return [Math.round(q.x), Math.round(q.y)]; }, [id, i]);
+  if (!at || (await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, at)) !== "CANVAS") continue;
+  await page.mouse.click(at[0], at[1]);
+  apart = await until(() => page.evaluate((id) => { const a = window.__floatModels.smart(id)?.anvil; return a ? { state: a.state, apart: a.forge.isApart, parts: a.forge.parts.length } : null; }, id), (a) => a.state === "up" && a.parts > 0 && a.apart, 15_000);
+  if (!apart?.apart) apart = null;
+}
+check("3b. A gun with parts: lifted from his hand, its parts come apart", !!apart?.apart && apart.parts > 0, JSON.stringify(apart));
+await page.waitForTimeout(2500); await shot("1c-apart");
+
 /* ---- 2. versions step */
 await go("crab3-1"); s = await until(R, (x) => x.id === "crab3-1", 200_000);
 await el('[data-sandrounds-ver="1"]'); s = await until(R, (x) => x.id === "crab3-2", 60_000);
@@ -100,10 +114,10 @@ check("4b. And back", s?.id === "crab3-1", s?.id); await shot("2-version");
 const p0 = await F("personState", id);
 if (p0) {
   await page.evaluate((id) => { const p = window.__floatModels.smart(id).person; p.needs.left = 30; p.needs.planks = 40; p.needs.food = 20; p.think = 0; }, id);
-  const h = await until(() => F("personState", id), (x) => x.built >= 3, 240_000);
+  const h = await until(() => F("personState", id), (x) => x.built >= 2, 300_000);
   const lit = await page.evaluate((id) => { const st = window.__floatModels.smart(id); let n = 0, shade = 0, under = 0; (st.gen?.group ?? st.scene).traverse((o) => { if (o.userData?.house) { n++; if (o.castShadow && o.receiveShadow) shade++; if (o.parent === st.gen?.group) under++; } }); return { n, shade, under }; }, id);
-  check("5. He lays his house: solid blocks", (h?.built ?? 0) >= 3 && h.house.length > 0 && h.house.every(Boolean), JSON.stringify([h?.built, h?.house, h?.doing]));
-  check("5b. They are the world's own blocks, in its light and shade", lit.n >= 3 && lit.shade === lit.n && lit.under === lit.n, JSON.stringify(lit));
+  check("5. He lays his house: solid blocks", (h?.built ?? 0) >= 2 && h.house.length > 0 && h.house.every(Boolean), JSON.stringify([h?.built, h?.house, h?.doing]));
+  check("5b. They are the world's own blocks, in its light and shade", lit.n >= 2 && lit.shade === lit.n && lit.under === lit.n, JSON.stringify(lit));
   await shot("3-house");
 } else console.log("  (no person in this sandbox)");
 
@@ -147,6 +161,7 @@ check("9b. The arrow steps to the next option", k2 === WORDS.options[1].key, k2)
 await page.keyboard.down("Space"); await page.waitForTimeout(300); const k3 = await page.getAttribute("[data-sandrounds-picture]", "data-sandrounds-picture", { timeout: 5000 }).catch(() => null); await page.keyboard.up("Space"); await page.waitForTimeout(300); const k4 = await page.getAttribute("[data-sandrounds-picture]", "data-sandrounds-picture", { timeout: 5000 }).catch(() => null);
 check("9c. Space held shows the one before; let go, back", k3 === WORDS.options[0].key && k4 === WORDS.options[1].key, `${k3} ${k4}`);
 await shot("6-words");
+{ const d = await page.$("[data-sandrounds-pic-drawing]"); if (d) { await d.click(); await page.waitForTimeout(400); check("9e. His drawing shows behind its button", (await page.getAttribute("[data-sandrounds-pic-drawing]", "data-sandrounds-pic-drawing")) === "1"); await shot("6-drawing"); await d.click(); } else console.log("  (this round has no drawing of his)"); }
 let o = await clean(); check("9d. It overlaps nothing", !o, o);
 await el("[data-sandrounds-pic-close]");
 

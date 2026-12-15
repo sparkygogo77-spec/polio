@@ -6,7 +6,7 @@
  * that floats at the left, so the sandbox stays in view behind it.
  */
 import * as React from "react";
-import { Box, ChevronLeft, ChevronRight, Crosshair, Flame, LayoutPanelLeft, MessageCircle, Mountain, PawPrint, Puzzle, UserRound, Volume2, X, Zap } from "lucide-react";
+import { Box, ChevronLeft, ChevronRight, Crosshair, Flame, LayoutPanelLeft, MessageCircle, Mountain, PawPrint, PenLine, Puzzle, UserRound, Volume2, X, Zap } from "lucide-react";
 import type { Slide } from "@/features/agents/manager";
 import { aboutOf, isRated, optionsOf, rateKey, setsOf, slideKind } from "@/features/agents/RoundSwap";
 import { pictureKind, pictureUrl } from "@/features/agents/lanes";
@@ -35,6 +35,17 @@ export function IconGrid({ slides, on, room, onPick, style }: { slides: Slide[];
   );
 }
 
+type Crop = { x: number; y: number; w: number; h: number };
+/** J's drawing for a round: its own `drawing`, else the other half of a half `crop` of the first picture (as the old view showed it). */
+function drawingOf(s: Slide): { picture: string; crop: Crop } | null {
+  if (s.kind !== "round") return null;
+  if (s.r.drawing) return { picture: s.r.drawing, crop: { x: 0, y: 0, w: 1, h: 1 } };
+  const c = s.r.crop, first = s.r.options.find((o) => pictureKind(o.picture ?? "") === "image");
+  if (!c || !first?.picture) return null;
+  const other: Crop | null = c.w === 0.5 && c.h === 1 ? { x: c.x === 0 ? 0.5 : 0, y: 0, w: 0.5, h: 1 } : c.h === 0.5 && c.w === 1 ? { x: 0, y: c.y === 0 ? 0.5 : 0, w: 1, h: 0.5 } : null;
+  return other ? { picture: first.picture, crop: other } : null;
+}
+
 /**
  * A round with no model: its picture, its options by arrows, the same rating and the same Send.
  * 🎪 SANDSTAGE2: everything the old round view (agents/RoundSwap) answered is answered here too, so it can go: a picture
@@ -44,7 +55,7 @@ export function IconGrid({ slides, on, room, onPick, style }: { slides: Slide[];
  */
 export function PictureRound({ slide, base, box, onClose }: { slide: Slide; base: string; box: { left: number; top: number; width: number; height: number }; onClose: () => void }) {
   const opts = optionsOf(slide), [i, setI] = React.useState(0), [bad, setBad] = React.useState(""), [blink, setBlink] = React.useState<number | null>(null), [tweak, setTweak] = React.useState(""), [said, setSaid] = React.useState("");
-  const was = React.useRef(0), rated = isRated(slide);
+  const was = React.useRef(0), rated = isRated(slide), [mine, setMine] = React.useState(false), drawing = React.useMemo(() => drawingOf(slide), [slide]);
   const shown = blink ?? wrap(i, opts.length), o = opts[shown], live = React.useRef({ go: (_: number) => {}, to: (_: number) => {}, rate: (_: number) => {}, blink: (_: boolean) => {} });
   const to = (n: number) => setI((cur) => { const now = wrap(cur, opts.length), next = wrap(n, opts.length); if (next !== now) was.current = now; return next; });
   live.current = { go: (by) => to(wrap(i, opts.length) + by), to, rate: (n) => { if (o && rated) rateByKey(rateKey(slide, o), o.key, n); }, blink: (on) => setBlink(on && was.current !== wrap(i, opts.length) ? was.current : null) };
@@ -61,9 +72,11 @@ export function PictureRound({ slide, base, box, onClose }: { slide: Slide; base
     return () => { window.removeEventListener("keydown", k, true); window.removeEventListener("keyup", up, true); };
   }, [rated, opts.length]);
   if (!o) return null;
-  const kind = pictureKind(o.picture) ?? (/\.(png|jpe?g|gif|webp|svg)$/i.test(o.picture) ? "image" : null);
-  const src = o.picture ? (/^(https?:|data:|blob:|\/)/.test(o.picture) ? o.picture : pictureUrl(base, o.picture)) : "";
-  const crop = o.crop ?? { x: 0, y: 0, w: 1, h: 1 }, whole = crop.w >= 0.999 && crop.h >= 0.999;
+  /* his own drawing, once, behind "Your drawing": the round's own, else the other half of a half-cropped first picture */
+  const pic = mine && drawing ? drawing : { picture: o.picture, crop: o.crop };
+  const kind = pictureKind(pic.picture) ?? (/\.(png|jpe?g|gif|webp|svg)$/i.test(pic.picture) ? "image" : null);
+  const src = pic.picture ? (/^(https?:|data:|blob:|\/)/.test(pic.picture) ? pic.picture : pictureUrl(base, pic.picture)) : "";
+  const crop = pic.crop ?? { x: 0, y: 0, w: 1, h: 1 }, whole = crop.w >= 0.999 && crop.h >= 0.999;
   const say = (why: string) => (why && !/^Not/.test(why) ? `Not sent: ${why}` : why);
   const send = async (picks: Record<string, string[]>) => {
     const keys = Object.values(picks).flat(), won = keys.join(", "), note = tweak.trim();
@@ -83,6 +96,7 @@ export function PictureRound({ slide, base, box, onClose }: { slide: Slide; base
           <button type="button" data-sandrounds-pic-step="-1" aria-label="The option before" style={btn} onClick={() => live.current.go(-1)}><ChevronLeft size={14} /></button>
           <b className="min-w-0 flex-1 truncate" title={o.label}>{o.label}</b><span style={{ color: DIM }} title="1-9: that option · Space held: the one before">{shown + 1}/{opts.length}</span>
           <button type="button" data-sandrounds-pic-step="1" aria-label="The next option" style={btn} onClick={() => live.current.go(1)}><ChevronRight size={14} /></button>
+          {drawing ? <button type="button" data-sandrounds-pic-drawing={mine ? "1" : "0"} aria-pressed={mine} title="Your drawing" aria-label="Your drawing" style={{ ...btn, background: mine ? "rgba(255,209,102,.3)" : btn.background }} onClick={() => setMine(!mine)}><PenLine size={14} /></button> : null}
           <button type="button" data-sandrounds-pic-close="" aria-label="Put it away" style={btn} onClick={onClose}><X size={14} /></button>
         </div>
         {src && kind && bad !== src ? (
