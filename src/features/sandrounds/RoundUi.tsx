@@ -537,7 +537,9 @@ export function pressRound(st: ModelStage, x: number, y: number): boolean {
   const ray = st.rayAt(x, y), who = s.press(ray);
   if (who && s.arriving) { send(st, who.key); return true; }
   /* 🎪 SANDSTAGE: pressed on the villager he reloads; on the gun in his hand, it is up over the anvil */
-  if (who) { if (who.held) { const a = st.anvil; if (a?.now) { a.lift(); st.wakeFights(); } } return true; }
+  /* 🎪 SANDSTAGE2 (J: "have it over the anvil or attaachment workshop bench"): a gun with parts that come off comes up with
+     them set apart, the anvil's attachment bench, so each can be taken off and put back at once */
+  if (who) { if (who.held) { const a = st.anvil; if (a?.now) { a.lift(); if (a.forge.parts.length) a.forge.setApart(true); st.wakeFights(); } } return true; }
   if (!s.id || s.view !== "grid") return false;
   const k = s.hit(ray);
   if (k) send(st, k);

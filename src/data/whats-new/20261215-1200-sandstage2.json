@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-15T12:00:00Z",
+  "added": [
+    {
+      "words": "Every fight round now has a place of its own, in the land its creatures live in: the shark and kraken in deep water, the theropods in jungle, the mammoths on snow, the villagers in a meadow; each option on its own spot",
+      "where": "[data-sandrounds-grid]",
+      "open": [],
+      "in": "The sandbox"
+    },
+    {
+      "words": "Press the gun in a villager's hand and it comes up over the anvil with its parts set apart, ready to take off and put back",
+      "where": "[data-sandrounds-bar]",
+      "open": [],
+      "in": "The sandbox"
+    },
+    {
+      "words": "A word question opens in the sandbox too: its answers by name, 1 to 9 to go to one, Space held for the one before, and a Tweak line that goes with the Send",
+      "where": "[data-sandrounds-board]",
+      "open": [],
+      "in": "The sandbox"
+    }
+  ],
+  "removed": []
+}
