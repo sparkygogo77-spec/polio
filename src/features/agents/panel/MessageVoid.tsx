@@ -75,6 +75,7 @@ import { GeminiKey } from "./mention/GeminiKey";
 import { TokenChip, isRefToken } from "./mention/TokenChip";
 import { Chip } from "./chips/Chip";
 import "./mention/refs";
+import { sendRoundsInPrompt } from "./mention/roundPrompt";
 import { questionContext, useShownOption } from "../shownOption";
 
 
@@ -601,6 +602,11 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const modelNotes = useLiveSessions().reduce((n, s) => n + s.corrections.length, 0);
   const send = async (kind: "say" | "note" | "new-chat" | "answer", answerId: string | null = null) => {
     const typed = text.trim();
+    /* 🎚 RATESEND2: a line naming a round (`@r1`) is that round's answer: its scores go as the round's Send. */
+    if (kind !== "new-chat" && !busy && tokensIn(typed).some((t) => t.kind === "round")) {
+      setBusy(true); const said = await sendRoundsInPrompt(typed); setBusy(false);
+      if (said != null) { setSays(said); if (said.startsWith("Sent as")) sentText(); return; }
+    }
     if (modelNotes && kind !== "answer" && coord && !busy) {
       setBusy(true); setSays("Sending the notes on the models…");
       const went = await sendEveryModelNote();
@@ -667,6 +673,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const chatCode = toChat ? toChat.chat.code || toChat.chat.name : "";
   const forChat = !!toChat && !kept.length && !pictureCount && !toNew && !foldedLines.length;
   const sendToChat = async () => {
+    if (!busy && tokensIn(text).some((t) => t.kind === "round")) { setBusy(true); const said = await sendRoundsInPrompt(text.trim()); setBusy(false); if (said != null) { setSays(said); if (said.startsWith("Sent as")) sentText(); return; } }
     const words = expandRefs(text.trim());
     if (modelNotes && !busy) { const went = await sendEveryModelNote(); if (went.bad) { setSays(went.bad); return; } if (went.sent) setSays(went.sent === 1 ? "Your note on the model went." : `Your ${went.sent} notes on the model went.`); }
     if (!toChat || !words || busy) return;
