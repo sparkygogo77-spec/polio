@@ -29,6 +29,7 @@ import { QUALITIES, hasQuality, mixed, pageOf, partName, roundNote, sayQuality, 
 import type { StandItem } from "./stand";
 import { KINDS, KIND, groupOf, groupsOf, type Kind } from "@/features/rounds/rateRules";
 import { setRoundAbout } from "@/features/rounds/rates";
+import { watchLayout } from "@/core/lib/watchLayout";
 import { RAIL_W, SHEET_W, RateRail } from "@/features/rounds/RateRail";
 import { TypeTabs } from "@/features/rounds/TypeTabs";
 import { spawnAsk } from "@/features/models/spawn";
@@ -332,11 +333,23 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       setFree((f) => (Object.keys(n) as (keyof Free)[]).some((k) => Math.abs(f[k] - n[k]) > 1) ? n : f);
     };
     fit(); const t = window.setInterval(fit, 300), see = new ResizeObserver(fit); if (bar.current) see.observe(bar.current);
-    return () => { window.clearInterval(t); see.disconnect(); };
+    /* ⚡ GROUNDWORK2: a bar that appears (the anvil's, as Play opens) or grows moves this one in the same frame. */
+    const off = watchLayout(wrap.current, fit, ["[data-minimap]", "[data-model-board-foot]", "[data-anvil-bar]", "[data-model-board-markup]", "[data-model-round-desk]", "[data-float-focus-head]", "[data-charge-pane]"]);
+    return () => { window.clearInterval(t); see.disconnect(); off(); };
   }, [left, right, wrap]);
   /* ⭐ RATEPLUS: the rating's own pixels, right of the cards; its sheet takes the right cards' place while it is open */
   const railOn = !!open && view === "one" && !!items[oi], edge = free.right + (railOn ? RAIL_W + 8 : 0);
   React.useEffect(() => { stage()?.rounds?.fit({ left: free.left, right: edge, top: free.top, bottom: free.bottom }); }, [free, edge, stage, open, view]);
+  /* ⚡ GROUNDWORK2: the view's own lines (Play's mode line) centre in what the round leaves free, never under its rating rail:
+     the free span, as the view's host sees it, in two values it inherits. */
+  React.useLayoutEffect(() => {
+    const host = stage()?.renderer.domElement.parentElement, el = wrap.current?.getBoundingClientRect();
+    if (!host || !el) return;
+    const h = host.getBoundingClientRect();
+    host.style.setProperty("--free-left", `${Math.max(0, Math.round(el.left + free.left - h.left))}px`);
+    host.style.setProperty("--free-right", `${Math.max(0, Math.round(h.right - (el.right - edge)))}px`);
+    return () => { host.style.removeProperty("--free-left"); host.style.removeProperty("--free-right"); };
+  }, [free, edge, stage, wrap]);
 
   /* ---- the cards ---- */
   /* ⭐ RATEPLUS: while he walks with it in his hand, the anvil's cards are away; the rating stays */

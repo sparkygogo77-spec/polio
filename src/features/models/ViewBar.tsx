@@ -301,12 +301,13 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
             );
           })()}
           {/* 🎬 ANIMPLAY (J, 3 Dec: "esc should enable cursor mode … esc should make me free cam again?"): which mode you are in, on the view itself. */}
+          {/* ⚡ GROUNDWORK2: it centres in the span a round leaves free (--free-left, --free-right from sandrounds/RoundUi) and wraps there. */}
           {(() => {
             const host = stage()?.renderer.domElement.parentElement;
             if (!host || !play.look) return null;
             const free = play.look !== "mouse";
             return createPortal(
-              <div data-model-play-mode={play.look} className="pointer-events-none" style={{ position: "absolute", left: "50%", top: "var(--rounds-foot, 8px)", transform: "translateX(-50%)", zIndex: 4, padding: "3px 9px", borderRadius: 7, background: "rgba(10,6,20,.78)", border: `1px solid ${free ? "rgba(255,207,93,.7)" : "rgba(93,255,168,.6)"}`, color: "#fff", fontSize: 11.5, whiteSpace: "nowrap", fontFamily: "Inter, system-ui, sans-serif" }}>
+              <div data-model-play-mode={play.look} className="pointer-events-none" style={{ position: "absolute", left: "calc(var(--free-left, 0px) + (100% - var(--free-left, 0px) - var(--free-right, 0px)) / 2)", maxWidth: "calc(100% - var(--free-left, 0px) - var(--free-right, 0px) - 16px)", width: "max-content", textAlign: "center", top: "var(--rounds-foot, 8px)", transform: "translateX(-50%)", zIndex: 4, padding: "3px 9px", borderRadius: 7, background: "rgba(10,6,20,.78)", border: `1px solid ${free ? "rgba(255,207,93,.7)" : "rgba(93,255,168,.6)"}`, color: "#fff", fontSize: 11.5, fontFamily: "Inter, system-ui, sans-serif" }}>
                 {play.look === "mouse" ? <><b style={{ color: "#5dffa8" }}>Mouse look</b> · Esc frees the mouse</>
                   : play.look === "cursor" ? <><b style={{ color: "#ffcf5d" }}>Cursor free</b> · the view holds still · Esc or a press on the view looks again</>
                   : <><b style={{ color: "#ffcf5d" }}>Cursor free</b> · press the view to look with the mouse</>}

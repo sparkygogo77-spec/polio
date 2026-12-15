@@ -20,6 +20,7 @@ import { itemKind } from "./items";
 import { openAnvil, useAnvil } from "./store";
 import { ForgeStrip, PartMenu } from "./ForgeUi";
 import { useTune } from "./tune";
+import { watchLayout } from "@/core/lib/watchLayout";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)";
 const FONT = "500 12px Inter, system-ui, sans-serif";
@@ -53,16 +54,17 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
   React.useEffect(() => { setPart(null); }, [up, now?.id, now?.url]);
   React.useEffect(() => { light(part && !marking ? part.rungs[part.at] ?? null : null); }, [part, marking, light]);
 
-  /* the bar stands on whatever is along the bottom (the model bar grows and wraps) */
-  React.useEffect(() => {
+  /* the bar stands on whatever is along the bottom (the model bar grows and wraps). ⚡ GROUNDWORK2: measured before the
+     bar is first drawn (a layout effect) and again in the frame the model bar changes, not at the next 300 ms read. */
+  React.useLayoutEffect(() => {
     if (!up) return;
     const fit = () => {
       const el = wrap.current?.getBoundingClientRect(), f = wrap.current?.querySelector("[data-model-board-foot]")?.getBoundingClientRect();
       if (el && f) setFoot(Math.round(el.bottom - f.top) + 8);
     };
     fit();
-    const t = window.setInterval(fit, 300);
-    return () => window.clearInterval(t);
+    const t = window.setInterval(fit, 300), off = watchLayout(wrap.current, fit, ["[data-model-board-foot]"]);
+    return () => { window.clearInterval(t); off(); };
   }, [up, wrap]);
 
   /* 🔨 ANVILFORGE: Play's own line stands under the rounds' bar, never behind it */
@@ -71,8 +73,8 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     if (!el) return;
     const fit = () => { const b = el.querySelector("[data-sandrounds-bar]")?.getBoundingClientRect(); el.style.setProperty("--rounds-foot", `${b && b.height > 4 ? Math.round(b.bottom - el.getBoundingClientRect().top) + 6 : 8}px`); };
     fit();
-    const t = window.setInterval(fit, 400);
-    return () => { window.clearInterval(t); el.style.removeProperty("--rounds-foot"); };
+    const t = window.setInterval(fit, 400), off = watchLayout(el, fit, ["[data-sandrounds-bar]"]);
+    return () => { window.clearInterval(t); off(); el.style.removeProperty("--rounds-foot"); };
   }, [wrap]);
 
   /* ---- up: turn it, come nearer, pick a part, put it down ---- */
