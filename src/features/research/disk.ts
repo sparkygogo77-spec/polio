@@ -9,11 +9,21 @@ export function researchDir(): string {
 
 export type ResearchRow = { id: string; kind: ResearchDoc["kind"]; title: string; status: ResearchDoc["status"]; updatedAt: number; progress: number; by?: ResearchDoc["by"]; question?: string; thesis?: string };
 
+/* 🧺 SWEEPUP (NEONRESEARCH): each report kept by its file's time and size, so the list read every 20 s parses only what changed. */
+const kept = new Map<string, { mtimeMs: number; size: number; doc: ResearchDoc | null }>();
 export function readResearch(dir: string, id: string): ResearchDoc | null {
   const safe = safeId(id);
   if (!safe) return null;
   const file = join(dir, `${safe}.json`);
-  try { return existsSync(file) ? readDoc(JSON.parse(readFileSync(file, "utf8"))) : null; } catch { return null; }
+  try {
+    if (!existsSync(file)) { kept.delete(file); return null; }
+    const st = statSync(file), k = kept.get(file);
+    if (k && k.mtimeMs === st.mtimeMs && k.size === st.size) return k.doc;
+    let doc: ResearchDoc | null = null;
+    try { doc = readDoc(JSON.parse(readFileSync(file, "utf8"))); } catch { return null; /* caught mid-write: not kept */ }
+    kept.set(file, { mtimeMs: st.mtimeMs, size: st.size, doc });
+    return doc;
+  } catch { return null; }
 }
 
 /** Every report and timeline in the folder, newest first (index.json and half-written .tmp files skipped). */

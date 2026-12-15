@@ -13,7 +13,8 @@
  * words of each note of J's in the chat's brief, and `usage-week.json`.
  */
 import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { liveNumbersOf } from "./lanes.ts";
 
 export type UsageChat = {
   id: string; kind: "coordinator" | "lane"; n: number | null; code: string; name: string; emoji: string; colour: string;
@@ -84,6 +85,11 @@ export function readUsage(handovers: string): UsageRead {
       for (const x of c.chats ?? []) if (typeof x.id === "string") rows.set(x.id, { ...x, runBy: x.runBy ?? c.id });
     }
   } catch { /* no lanes.json: usage.json alone */ }
+  /* 🧺 SWEEPUP: a live chat's context from the hooks' session file first; the row's copy can lag. */
+  for (const [id, n] of liveNumbersOf(join(dirname(handovers), "agents", "hooks", "sessions"))) {
+    const r = rows.get(id);
+    if (r && n.contextTokens !== undefined) rows.set(id, { ...r, contextTokens: n.contextTokens });
+  }
   const chats: UsageChat[] = [];
   const seen = new Set<string>();
   for (const c of Object.values(u.chats ?? {})) {

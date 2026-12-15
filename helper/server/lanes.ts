@@ -51,14 +51,79 @@ export type LanesRead = { feed: unknown; beats: { session: string; name: string;
 /** Beats older than this can't turn a chat blue, so they aren't worth handing over. */
 const KEEP_MS = 10 * 60_000;
 
+/**
+ * 🧺 SWEEPUP (audit 8a): the parsed lanes.json and console-presses.json, kept while the file's time and size stay the
+ * same, so the Builder's ask every 5 s reads a quiet file once. Only this reader uses it: every writer below reads the
+ * file fresh. What is kept is never changed in place (forBuilder, blankKeys and foldAnswers all copy).
+ */
+type Kept<T> = { file: string; mtimeMs: number; size: number; value: T };
+const kept = new Map<string, Kept<unknown>>();
+export function readKept<T>(file: string, make: (text: string) => T): T {
+  const st = statSync(file);
+  const k = kept.get(file);
+  if (k && k.mtimeMs === st.mtimeMs && k.size === st.size) return k.value as T;
+  const value = make(readFileSync(file, "utf8"));
+  kept.set(file, { file, mtimeMs: st.mtimeMs, size: st.size, value });
+  return value;
+}
+/** For the test: forget what is kept. */
+export const forgetKept = () => kept.clear();
+
+/**
+ * 🧺 SWEEPUP (audit 5, 8d): the live numbers (steps, contextTokens, contextPct) come first from the hooks' own session
+ * files, agents/hooks/sessions/<session>.json, which the hooks write on every step; the row's copy can lag. Keyed by
+ * the chat's id (hostId); of several sessions for one chat the newest wins. Only files changed in the last `withinMs`.
+ */
+export type LiveNumbers = { steps?: number; contextTokens?: number; contextPct?: number; at: number };
+export function liveNumbersOf(sessionsDir: string, now = Date.now(), withinMs = 6 * 3600_000): Map<string, LiveNumbers> {
+  const out = new Map<string, LiveNumbers>();
+  let names: string[] = [];
+  try { names = readdirSync(sessionsDir); } catch { return out; }
+  for (const n of names) {
+    if (!n.endsWith(".json")) continue;
+    const p = join(sessionsDir, n);
+    try {
+      const st = statSync(p);
+      if (now - st.mtimeMs > withinMs) continue;
+      const s = readKept(p, (t) => JSON.parse(t) as Record<string, unknown>);
+      const id = typeof s.hostId === "string" ? s.hostId : "";
+      if (!id) continue;
+      const at = st.mtimeMs, was = out.get(id);
+      if (was && was.at >= at) continue;
+      const nums: LiveNumbers = { at };
+      for (const k of ["steps", "contextTokens", "contextPct"] as const) { const v = plainNumber(s[k]); if (v !== null) nums[k] = v; }
+      out.set(id, nums);
+    } catch { /* caught mid-write: the next read will do */ }
+  }
+  return out;
+}
+/** The feed with each chat's live numbers laid over its row's (new objects; the kept feed is untouched). */
+export function withLiveNumbers(feed: unknown, live: Map<string, LiveNumbers>): unknown {
+  const f = feed as { coordinators?: unknown } | null;
+  if (!live.size || !f || typeof f !== "object" || !Array.isArray(f.coordinators)) return feed;
+  return { ...f, coordinators: (f.coordinators as unknown[]).map((c) => {
+    const k = c as { chats?: unknown } | null;
+    if (!k || typeof k !== "object" || !Array.isArray(k.chats)) return c;
+    return { ...k, chats: (k.chats as unknown[]).map((x) => {
+      const row = x as { id?: unknown } | null, n = row && typeof row.id === "string" ? live.get(row.id) : undefined;
+      if (!n) return x;
+      const { at: _at, ...nums } = n;
+      return { ...(row as object), ...nums };
+    }) };
+  }) };
+}
+/** Where the hooks keep their session files, beside the beats folder (agents/lanes → agents/hooks/sessions). */
+export const sessionsDirFor = (beats: string) => join(dirname(beats), "hooks", "sessions");
+
 export function readLanes(at: LanesFiles, now = Date.now()): LanesRead {
   let feed: unknown = null;
-  try { feed = blankKeys(forBuilder(JSON.parse(readFileSync(at.file, "utf8")))); } catch { /* not there, or caught mid-write: the board keeps what it has */ }
+  try { feed = readKept(at.file, (t) => blankKeys(forBuilder(JSON.parse(t)))); } catch { /* not there, or caught mid-write: the board keeps what it has */ }
   /* 🧪 SANDBOXQ 3: every <lane>-try.json under handovers/open/ joins the feed's checks, so it reaches its chat's cube. */
-  if (feed && typeof feed === "object") { const f = feed as { checks?: unknown }; f.checks = [...(Array.isArray(f.checks) ? f.checks : []), ...triesOf(join(dirname(at.file), "open"))]; }
+  if (feed && typeof feed === "object") { const f = feed as { checks?: unknown }; feed = { ...f, checks: [...(Array.isArray(f.checks) ? f.checks : []), ...triesOf(join(dirname(at.file), "open"))] }; }
+  if (feed) feed = withLiveNumbers(feed, liveNumbersOf(sessionsDirFor(at.beats), now));
   /* ❓ QFIX item 7: J's own answer presses close their rounds and questions in what the Builder reads (`answered.ts`). */
   let tagWords: string[] = [];
-  if (feed) { try { const presses = JSON.parse(readFileSync(join(dirname(at.file), "console-presses.json"), "utf8")); if (Array.isArray(presses)) { feed = foldAnswers(feed, presses); tagWords = tagWordsOfPresses(presses); } } catch { /* no presses yet, or caught mid-write */ } }
+  if (feed) { try { const p = readKept(join(dirname(at.file), "console-presses.json"), (t) => { const presses = JSON.parse(t); return Array.isArray(presses) ? { presses: presses as unknown[], tagWords: tagWordsOfPresses(presses) } : null; }); if (p) { feed = foldAnswers(feed, p.presses); tagWords = p.tagWords; } } catch { /* no presses yet, or caught mid-write */ } }
   const beats: LanesRead["beats"] = [];
   let names: string[] = [];
   try { names = readdirSync(at.beats); } catch { /* no hook has run yet */ }

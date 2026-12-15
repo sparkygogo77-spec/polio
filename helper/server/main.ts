@@ -60,7 +60,7 @@ import { liveCheck, stillReading, type LiveDeps, type LiveJob } from "../liveche
 import type { Reading } from "../livecheck/compare.ts";
 import { BASE } from "../merge/github.ts";
 import { mergeStep, type MergeJob, type MergeStep } from "../merge/route.ts";
-import { readGithubToken } from "../merge/token.ts";
+import { mergeToken } from "../merge/token.ts";
 import { FeedSync } from "./feedSnapshot.ts";
 import { findInstall, selfRemover } from "../remove/self-remove.ts";
 import { SelfUpdate } from "./selfUpdate.ts";
@@ -355,7 +355,7 @@ if (import.meta.main) {
     ours: (lane) => coordinator.startOf(lane) !== null,
     onlyYou: (lane) => (coordinator.extraOf(lane)?.adds.length ?? 0) > 0,
     facts: gitFacts(repo, handoversDir, baseName, (lane) => coordinator.extraOf(lane)?.after.at(-1) ?? null),
-    token: () => readGithubToken(),
+    token: () => mergeToken(), // 🧺 SWEEPUP: off unless POLIO_HELPER_GITHUB_MERGE=1 (merge/token.ts)
     github: { fetch },
     browser: realBrowser(join(stateDir, "shots")),
     landed: gitLanded(repo, baseName),
