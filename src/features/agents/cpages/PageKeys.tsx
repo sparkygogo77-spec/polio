@@ -23,7 +23,7 @@ function AnsweredRing({ size = 13 }: { size?: number }) {
   if (!of) return null;
   const c = 2 * Math.PI * 6, k = done / of, full = k >= 1;
   return (
-    <span data-void-answered={`${done}/${of}`} title={`Answered: ${done} of the ${of} prompts you sent`} style={{ display: "inline-flex", alignItems: "center", gap: 2, flex: "none", color: full ? "#3dffae" : "#c9d2e3", fontSize: 9, lineHeight: "12px", fontWeight: 800, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+    <span data-void-answered={`${done}/${of}`} title={`Answered: ${done} of the ${of} prompts you sent`} style={{ display: "inline-flex", alignItems: "center", gap: 2, flex: "none", color: full ? "#3dffae" : "#c9d2e3", fontSize: 11, lineHeight: "12px", fontWeight: 800, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
       <svg aria-hidden width={size} height={size} viewBox="0 0 16 16"><circle cx={8} cy={8} r={6} fill="none" stroke="#ffffff2e" strokeWidth={2.6} /><circle cx={8} cy={8} r={6} fill="none" stroke="#3dffae" strokeWidth={2.6} strokeLinecap="round" strokeDasharray={`${c * k} ${c}`} transform="rotate(-90 8 8)" /></svg>
       {done}/{of}
     </span>
@@ -41,7 +41,7 @@ function Key({ page, on, shape, facts, count, last, onPick, look }: { page: Page
   const flat = look === "flat";
   /* A narrow key has no room for its name and its count side by side: the count sits in the picture's corner. */
   const inPicture = shape === "tile" || shape === "side";
-  const number = count ? <b data-cpage-count={page} style={{ color: p.colour, fontWeight: 800, whiteSpace: "nowrap", ...(inPicture ? { position: "absolute", right: -1, bottom: -1, padding: "0 3px", borderRadius: "5px 0 2px 0", fontSize: 10, lineHeight: "12px", background: GROUND } : {}) }}>{count}</b> : null;
+  const number = count ? <b data-cpage-count={page} style={{ color: p.colour, fontWeight: 800, whiteSpace: "nowrap", ...(inPicture ? { position: "absolute", right: -1, bottom: -1, padding: "0 3px", borderRadius: "5px 0 2px 0", fontSize: 11, lineHeight: "12px", background: GROUND } : {}) }}>{count}</b> : null;
   return (
     <span data-cpage-key-box={page} className="group relative flex min-w-0" style={{ flex: shape === "slim" ? "1 0 auto" : row ? (on ? "1 1 auto" : "0 0 auto") : shape === "tile" ? (look === "rowline" && !on ? "0.6 1 0" : "1 1 0") : "none" }}>
       <InfoTip words={p.about}>
@@ -53,7 +53,7 @@ function Key({ page, on, shape, facts, count, last, onPick, look }: { page: Page
               : { background: on ? `linear-gradient(${p.colour}2e, ${p.colour}14), ${GROUND}` : GROUND, border: `1px solid ${on ? p.colour : "rgba(255,255,255,.16)"}`, boxShadow: on ? `0 0 7px ${p.colour}55` : "none" }) }}>
           <span style={{ display: "block", position: "relative", minWidth: 0, opacity: on || shape === "big" ? 1 : 0.85, ...thumb }}><Thumb page={page} facts={facts} />{inPicture ? number : null}{page === "questions" && inPicture ? <span style={{ position: "absolute", left: -1, top: -1, padding: "0 3px", borderRadius: "2px 0 5px 0", background: GROUND }}><AnsweredRing size={10} /></span> : null}</span>
           {named ? (
-            <span className="flex min-w-0 items-baseline" style={{ flex: row ? "1 1 auto" : undefined, gap: 4, fontSize: shape === "big" ? 13 : shape === "side" ? 8.5 : shape === "slim" ? 11 : 10.5, lineHeight: "13px", fontWeight: 700, justifyContent: row ? "flex-start" : inPicture ? "center" : "space-between" }}>
+            <span className="flex min-w-0 items-baseline" style={{ flex: row ? "1 1 auto" : undefined, gap: 4, fontSize: shape === "big" ? 13 : shape === "side" ? 10.5 : shape === "slim" ? 11 : 11, lineHeight: "13px", fontWeight: 700, justifyContent: row ? "flex-start" : inPicture ? "center" : "space-between" }}>
               <span className="min-w-0 truncate" style={{ color: on ? "#fff" : SOFT }}>{p.name}</span>
               {inPicture ? null : number}
             </span>
@@ -120,7 +120,7 @@ function Frame({ s, from, away, covered, children }: FrameProps) {
   const more = (
     <button type="button" data-cpage-more="" aria-expanded={tray} aria-label="Hidden pages and looks" title={s.hidden.length ? `${s.hidden.length} hidden. Bring pages back, or change how the keys look` : "Change how the page keys look"} onClick={() => setTray((t) => !t)}
       style={{ ...small, width: 20, height: TALL_LOOKS.includes(s.look) ? 47 : s.look === "side" ? 20 : 24, padding: 0, flex: "none", flexDirection: "column", color: tray ? "#06080f" : s.hidden.length ? "#fff" : SOFT, background: tray ? "#f6f1ff" : GROUND }}>
-      <Ellipsis style={{ width: 13, height: 13 }} />{s.hidden.length ? <span data-cpage-hidden-count="" style={{ fontSize: 9, lineHeight: "9px" }}>{TALL_LOOKS.includes(s.look) ? s.hidden.length : null}</span> : null}
+      <Ellipsis style={{ width: 13, height: 13 }} />{s.hidden.length ? <span data-cpage-hidden-count="" style={{ fontSize: 11, lineHeight: "11px" }}>{TALL_LOOKS.includes(s.look) ? s.hidden.length : null}</span> : null}
     </button>
   );
   const side = s.look === "side", front = s.look === "home" && s.home;
