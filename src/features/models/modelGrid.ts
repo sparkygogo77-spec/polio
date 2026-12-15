@@ -46,12 +46,12 @@ export function sorted<T extends { id: string }>(all: readonly T[], s: Sorting, 
   return s.order.map((k) => ({ kind: k, items: all.filter((x) => (s.moved[x.id] ?? kind(x)) === k) }));
 }
 
-const PLAIN: [RegExp, string][] = [[/(^| )((rn|gr) )?deagle/i, " Desert Eagle"], [/gundepth/i, "Pistol"], [/gun ?1911b?/i, "1911"], [/(^| )rn (?=\w)/i, " "]];
+const PLAIN: [RegExp, string][] = [[/(^| )arsenal (?=\w)/i, " "], [/(^| )an ?94(?= |$)/i, " AN-94"], [/(^| )((rn|gr) )?deagle/i, " Desert Eagle"], [/gundepth/i, "Pistol"], [/gun ?1911b?/i, "1911"], [/(^| )rn (?=\w)/i, " "]];
 /** A name he can read: "rn_deagle_2_C" → "Desert Eagle 2 · C"; a single last letter is the option. */
 export function plainName(name: string): string {
   let s = name.replace(/\.(glb|gltf|blend)$/i, "").replace(/([_. -])baked$/i, "").replace(/[_-]+/g, " ").trim();
   for (const [a, b] of PLAIN) s = s.replace(a, b);
-  s = s.trim().replace(/ ([A-Za-z])$/, (_, l: string) => ` · ${l.toUpperCase()}`);
+  s = s.trim().replace(/ ([A-Za-z])$/, (_, l: string) => ` · ${l.toUpperCase()}`).replace(/ (\d{1,2}) (\d{1,2})$/, " $1 · $2");
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 

@@ -146,12 +146,15 @@ function useSwapList(swap?: Swap, anyUrl?: string) {
 }
 
 /** The closed picker: the model's picture and name, one small button. */
+/** 🪟 SANDFACE2: a file-like name (rn_deagle_2_C, arsenal_an94_1_2.glb) read the way the lists read it; a written name stays. */
+const readable = (n: string) => (/[_.]|^[a-z0-9 ]+$/.test(n) ? plainName(n) : n);
+
 function PickButton({ s, open, onOpen }: { s: NonNullable<ReturnType<typeof useSwapList>>; open: boolean; onOpen: () => void }) {
   return (
     <button type="button" data-sim-swap="" aria-expanded={open} title="Swap the model in this simulation: opens every take as pictures beside this pane" onClick={onOpen}
       className="tactile flex min-w-0 items-center gap-2 rounded-md text-left" style={{ padding: 4, color: INK, background: open ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.06)", border: `1px solid ${open ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}>
       <Thumb url={s.pic(s.now)} size={36} />
-      <span className="flex min-w-0 flex-1 flex-col"><b className="truncate">{s.mine?.name ?? "Model"}</b><span className="truncate" style={{ color: DIM }}>{s.cur?.label ?? s.now.split("/").at(-1)}</span></span>
+      <span className="flex min-w-0 flex-1 flex-col"><b className="truncate">{s.mine?.name ? readable(s.mine.name) : "Model"}</b><span className="truncate" style={{ color: DIM }}>{readable(s.cur?.label ?? s.now.split("/").at(-1) ?? "")}</span></span>
       <span className="shrink-0" style={{ color: DIM }}>Swap ▾</span>
     </button>
   );
@@ -618,7 +621,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
   function creature(): React.ReactNode {
     return sel && sandbox ? <GuestPane sb={sandbox} id={sel} s={s} swapping={!!swapping} onSwap={() => { setSwapping(swapping ? null : sel); setAdding(false); }} /> : (
           <>
-            {s && swap && !sandbox ? <PickButton s={s} open={picking} onOpen={() => { setPicking(!picking); setAdding(false); }} /> : <b data-pane-name="" className="truncate" style={{ fontSize: 13 }} title={name}>{item ? plainName(name) : name}</b>}
+            {s && swap && !sandbox ? <PickButton s={s} open={picking} onOpen={() => { setPicking(!picking); setAdding(false); }} /> : <b data-pane-name="" className="truncate" style={{ fontSize: 13 }} title={name}>{item ? plainName(name) : readable(name)}</b>}
             {/* 📡 FEEDIN 5 (J, 1 Dec: the source as one line, the controls after it): what this take recreates, when it is in a round. */}
             <Controls stage={stage} world={world} listed={animals.length > 0} onHurt={tick} url={sandbox?.members[0]?.url} name={name} hurtShown={!item && !(world && life)} />
             {world && !item && life && stage()?.statusNow ? <StatusGrid s={stage()!.statusNow()} who="main" onMood={(md) => { stage()?.setMood(md); tick(); }} onRevive={() => { stage()?.revive(); tick(); }} /> : null}

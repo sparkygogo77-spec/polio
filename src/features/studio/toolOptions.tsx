@@ -98,7 +98,7 @@ function OptionCheckbox({ setting, label, hint, compact }: { setting: string; la
     <Tooltip content={`${label}: ${on ? "on" : "off"}. ${hint}`}>
       <label
         className={cn(
-          "tactile relative flex cursor-pointer select-none items-center gap-0.5 rounded-md border px-1 py-0.5 text-small",
+          "tactile relative flex cursor-pointer select-none items-center gap-0.5 rounded-md border px-1 py-0.5 text-plain",
           on ? "border-accent bg-accent-soft text-accent" : "border-border bg-elevated text-fg-muted hover:text-fg",
         )}
       >
@@ -232,7 +232,7 @@ export function DrawKindRow({ inkHue, compact }: { inkHue: number; compact?: boo
           title={k.means}
           onClick={() => useStudio.getState().setDrawKind(k.id)}
           className={cn(
-            "tactile rounded-sm px-1.5 py-px text-small",
+            "tactile rounded-sm px-1.5 py-px text-plain",
             kind === k.id ? "bg-accent text-on-accent" : "text-fg-muted hover:text-fg",
           )}
         >

@@ -145,7 +145,7 @@ export function MobConsole({ onClose }: { /** 🧺 LEFTOVERS: in its workspace t
             </span>
           ))}
           {refs.length < REFS_MAX ? (
-            <button type="button" data-mob-add-picture="" onClick={() => fileIn.current?.click()} {...down}
+            <button type="button" data-mob-add-picture="" title="Add a picture" aria-label="Add a picture" onClick={() => fileIn.current?.click()} {...down}
               style={{ ...press, width: 76, height: 76, borderRadius: 8, border: `1px dashed ${EDGE}`, background: "transparent", color: DIM, display: "grid", placeItems: "center" }}><ImagePlus size={22} /></button>
           ) : null}
           <input ref={fileIn} type="file" accept="image/*" multiple hidden onChange={(e) => { if (e.target.files) void addPictures(e.target.files); e.target.value = ""; }} />
