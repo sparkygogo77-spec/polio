@@ -62,8 +62,9 @@ export function arenaOf(url: string): Arena | null {
   const a = ARENAS[id] ?? { name: "The clearing", sea: false, biomes: ["plains", "forest", "savanna", "steppe"] as Biome[], reach: 16, gap: 9 };
   return { id, ...a };
 }
-/** The ring the options stand on: far enough out that a fight running inwards stops short of the middle. */
-export const ringR = (a: Arena, n: number) => Math.ceil(Math.max((n * a.gap) / (2 * Math.PI), a.reach * 0.75 + 4, 10));
+/** The ring the options stand on: far enough out that each fight still has `gap` of its own where it runs furthest in
+ *  (a fight runs about 0.7 of its reach inwards), so ten T-rexes never crowd the middle. */
+export const ringR = (a: Arena, n: number) => Math.ceil(Math.max((n * a.gap) / (2 * Math.PI) + a.reach * 0.7, 10));
 /** Where each option stands, facing out: the fight's +x runs along `out`, so it lies across the ring, never along it. */
 export const spotsOf = (a: Arena, n: number): Ledge[] => { const R = ringR(a, n); return Array.from({ length: n }, (_, i) => { const out = (i / n) * Math.PI * 2 + 0.2; return { x: Math.cos(out) * R, z: Math.sin(out) * R, out, reach: a.reach, mid: 0 }; }); };
 /** How far the place reaches past the ring before it eases back into the land. */
