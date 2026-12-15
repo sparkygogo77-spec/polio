@@ -69,7 +69,7 @@ export function RoundDesk({ stage, name, picked, onClose }: { stage: () => Model
   /* 🚀 RENDERFIX: the picker sends a colour on every move of a drag. Each move is written once per frame (the newest),
      straight into the part's colours on the graphics card; it is kept, and told to the C-Panel, once the drag rests. */
   const pending = React.useRef<{ hex: string | null; at: number } | null>(null);
-  const frame = React.useRef(0), saveT = React.useRef(0);
+  const frame = React.useRef(0), saveT = React.useRef(0), saveNow = React.useRef<(() => void) | null>(null);
   const flush = () => {
     frame.current = 0;
     const p = pending.current; pending.current = null;
@@ -87,8 +87,15 @@ export function RoundDesk({ stage, name, picked, onClose }: { stage: () => Model
       setPalette((l) => l.map((x) => (x.name === picked.material ? { ...x, hex: shown } : x)));
     }
     window.clearTimeout(saveT.current);
-    saveT.current = window.setTimeout(() => setColour(name, key, shown !== was ? shown : null), 350);
+    saveNow.current = () => { saveNow.current = null; setColour(name, key, shown !== was ? shown : null); };
+    saveT.current = window.setTimeout(() => saveNow.current?.(), 350);
   };
+  /* 🪟 SANDFACE2 (NEONMODELS): closing the desk lands the last colour now, instead of a frame and a timer firing on a closed page. */
+  const flushRef = React.useRef(flush); flushRef.current = flush;
+  React.useEffect(() => () => {
+    if (frame.current) { cancelAnimationFrame(frame.current); flushRef.current(); }
+    window.clearTimeout(saveT.current); saveNow.current?.();
+  }, []);
   const paint = (hex: string | null, at = sel) => {
     if (!picked) return;
     pending.current = { hex, at };

@@ -121,6 +121,8 @@ export class TrueLight {
   private up: THREE.WebGLRenderTarget[] = [];
   private quad = new FullScreenQuad();
   private extract = mat(EXTRACT, { src: { value: null }, threshold: { value: 1 }, knee: { value: 0.1 } });
+  private sizeNow = new THREE.Vector2();
+  private clearNow = new THREE.Color();
   private halve = mat(DOWN, { src: { value: null }, texel: { value: new THREE.Vector2() } });
   private double = mat(UP, { small: { value: null }, here: { value: null }, texel: { value: new THREE.Vector2() } });
   private compose = mat(COMPOSE, { scene: { value: null }, bloom: { value: null }, strength: { value: 0.35 }, on: { value: 1 }, game: { value: 0 }, exposure: { value: 1 }, contrast: { value: 1.05 }, whitePath: { value: 1 }, darkDesat: { value: 0.25 }, saturation: { value: 1 }, vibrance: { value: 1 } });
@@ -170,9 +172,9 @@ export class TrueLight {
 
   render(scene: THREE.Scene, camera: THREE.Camera) {
     const r = this.renderer;
-    const size = r.getDrawingBufferSize(new THREE.Vector2());
+    const size = r.getDrawingBufferSize(this.sizeNow); /* 🪟 SANDFACE2 (NEONMODELS): kept, not made each frame */
     if (size.x !== this.w || size.y !== this.h || !this.levels) this.setSize(size.x, size.y);
-    const clear = r.getClearAlpha(), col = r.getClearColor(new THREE.Color());
+    const clear = r.getClearAlpha(), col = r.getClearColor(this.clearNow);
     this.lab?.before(this.w, this.h);
     r.setClearColor(0x000000, 0);
     r.setRenderTarget(this.scene);

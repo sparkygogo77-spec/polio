@@ -233,6 +233,7 @@ export function clearMark(this: ModelStage) {
   if (this.marker) {
     this.scene.remove(this.marker);
     this.marker.geometry.dispose();
+    (this.marker.material as THREE.Material).dispose(); /* 🪟 SANDFACE2 (NEONMODELS): one material was left per pick */
     this.marker = null;
     this.dirty = true;
   }
