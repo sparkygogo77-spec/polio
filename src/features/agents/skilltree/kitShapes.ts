@@ -137,7 +137,8 @@ const isoFaces = (x: number, y: number, w: number, d: number, h: number) => {
   const dn = (q: V): V => [q[0], q[1] + h];
   return { top: [P0, P1, P2, P3] as V[], left: [P3, P2, dn(P2), dn(P3)] as V[], right: [P2, P1, dn(P1), dn(P2)] as V[] };
 };
-const onFace = (q: V[], u0: number, u1: number, v0: number, v1: number) => {
+const onFace = (face: V[], u0: number, u1: number, v0: number, v1: number) => {
+  const q = face as [V, V, V, V];
   const at = (u: number, v: number): V => [q[0][0] + u * (q[1][0] - q[0][0]) + v * (q[3][0] - q[0][0]), q[0][1] + u * (q[1][1] - q[0][1]) + v * (q[3][1] - q[0][1])];
   return poly([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]);
 };
@@ -264,7 +265,7 @@ const DRAW: Record<IconSet, Record<string, Draw>> = {
     "modelling-lane": (p) => [...G_.cube(p, 6.8, 14, 5, 5), G_.tri(p, [[16.5, 8.5], [11.7, 18], [16.5, 20.4]], 0.7), G_.tri(p, [[16.5, 8.5], [16.5, 20.4], [21.3, 18]], 0.45)],
     "research-lane": (p) => [...G_.box(p, 10, 12, 8, 6, 2.6), ...G_.box(p, 10.6, 9.2, 8, 6, 2.6), ...G_.box(p, 9.5, 6.4, 8, 6, 2.6)],
     "research-chat": (p) => [...G_.box(p, 13.3, 14.5, 1.8, 1.8, 6), ...G_.box(p, 13, 5, 8, 6, 6), G_.cut(p, 13, 5, 8, 6, 6, "right", 0.15, 0.85, 0.3, 0.5)],
-    "timeline-chat": (p) => [3, 2, 1, 0].flatMap((i) => G_.cube(p, 5.5 + 4 * i, [17, 13, 9, 5][i], 3.4, [2.5, 4.5, 6.5, 8.5][i])),
+    "timeline-chat": (p) => [3, 2, 1, 0].flatMap((i) => G_.cube(p, 5.5 + 4 * i, [17, 13, 9, 5][i]!, 3.4, [2.5, 4.5, 6.5, 8.5][i]!)),
     "drawing-loop": (p) => {
       const s = 3.6, cells: [number, number][] = [];
       for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (!(i === 1 && j === 1)) cells.push([i, j]);
@@ -318,7 +319,7 @@ const DRAW: Record<IconSet, Record<string, Draw>> = {
     "timeline-chat": (p) => [J_.tri(p, [[11, 10.5], [2.5, 3.5], [3, 12]]), J_.tri(p, [[11, 12.2], [3, 13.5], [6.5, 20.5]], 0.6), J_.tri(p, [[13, 10.5], [21.5, 3.5], [21, 12]]), J_.tri(p, [[13, 12.2], [21, 13.5], [17.5, 20.5]], 0.6), J_.p(p, "M11.2 6h1.6v13h-1.6z"), J_.dot(p, 12, 4.6, 1.4)],
     "drawing-loop": (p) => {
       const pts = Array.from({ length: 12 }, (_, i) => { const a = ((-60 + i * 28) * Math.PI) / 180; return [12 + 7.2 * Math.cos(a), 12 + 7.2 * Math.sin(a), i === 0 ? 3 : 2.9 - i * 0.1] as [number, number, number]; });
-      return [...pts.slice(1).reverse().map(([x, y, r]) => J_.dot(p, x, y, r, 0.85)), J_.dot(p, pts[0][0], pts[0][1], pts[0][2]), J_.eye(p, pts[0][0] + 0.2, pts[0][1] - 0.6, 0.7), J_.tri(p, [[pts[0][0] + 2.4, pts[0][1] - 1], [pts[0][0] + 5, pts[0][1] - 2], [pts[0][0] + 3.6, pts[0][1] + 0.6]], 0.7)];
+      return [...pts.slice(1).reverse().map(([x, y, r]) => J_.dot(p, x, y, r, 0.85)), J_.dot(p, pts[0]![0], pts[0]![1], pts[0]![2]), J_.eye(p, pts[0]![0] + 0.2, pts[0]![1] - 0.6, 0.7), J_.tri(p, [[pts[0]![0] + 2.4, pts[0]![1] - 1], [pts[0]![0] + 5, pts[0]![1] - 2], [pts[0]![0] + 3.6, pts[0]![1] + 0.6]], 0.7)];
     },
     "merge-request": (p) => [J_.p(p, "M10.9 12h2.2v10h-2.2z"), J_.tri(p, [[10.9, 15.5], [4, 3.5], [7.4, 5.2], [10.9, 11]]), J_.tri(p, [[13.1, 15.5], [20, 3.5], [16.6, 5.2], [13.1, 11]]), J_.tri(p, [[7.6, 7.8], [2.5, 8.2], [5, 4.6]], 0.7), J_.tri(p, [[16.4, 7.8], [21.5, 8.2], [19, 4.6]], 0.7), J_.tri(p, [[9.6, 12], [5.5, 10.5], [9.4, 9]], 0.6), J_.tri(p, [[14.4, 12], [18.5, 10.5], [14.6, 9]], 0.6)],
     core: (p) => [J_.tri(p, [[12, 12.2], [17.8, 19.4], [6.2, 19.4]]), J_.dot(p, 5.8, 10, 2.1), J_.dot(p, 10, 6.4, 2.2), J_.dot(p, 14, 6.4, 2.2), J_.dot(p, 18.2, 10, 2.1)],
