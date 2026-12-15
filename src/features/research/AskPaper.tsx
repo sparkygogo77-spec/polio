@@ -20,10 +20,9 @@ function useAnswers(asks: Ask[], rows: ResearchRow[]): Record<string, Answer> {
     const since = Math.min(...asks.map((a) => a.at));
     void (async () => {
       const next: Record<string, Answer> = {};
-      for (const r of rows.filter((x) => x.updatedAt >= since).slice(0, 20)) {
-        const d = await fetchDoc(r.id);
-        if (d?.ask) next[d.ask] = { id: d.id, kind: d.kind, status: d.status };
-      }
+      /* 🧺 SWEEPUP (NEONRESEARCH): the reports are read together, not one after another. */
+      const docs = await Promise.all(rows.filter((x) => x.updatedAt >= since).slice(0, 20).map((r) => fetchDoc(r.id)));
+      for (const d of docs) if (d?.ask) next[d.ask] = { id: d.id, kind: d.kind, status: d.status };
       if (live) setFound(next);
     })();
     return () => { live = false; };
@@ -45,7 +44,12 @@ export function AskPaper({ rows }: { rows: ResearchRow[] }) {
   }, []);
   /* The draft is kept as he types, so closing the tab loses nothing. */
   const write = (v: string) => { setText(v); setSaid(""); try { localStorage.setItem(DRAFT_KEY, v); } catch { /* this visit only */ } };
-  const keep = (next: Ask[]) => { setAsks(next); try { localStorage.setItem(ASKS_KEY, JSON.stringify(next)); } catch { /* this visit only */ } };
+  /* 🧺 SWEEPUP (NEONRESEARCH): built from the asks as they are now, not as they were when Send was pressed. */
+  const keep = (next: Ask[] | ((was: Ask[]) => Ask[])) => setAsks((was) => {
+    const v = typeof next === "function" ? next(was) : next;
+    try { localStorage.setItem(ASKS_KEY, JSON.stringify(v)); } catch { /* this visit only */ }
+    return v;
+  });
   const add = async (files: Iterable<File>) => {
     for (const f of files) {
       if (!f.type.startsWith("image/")) continue;
@@ -65,7 +69,7 @@ export function AskPaper({ rows }: { rows: ResearchRow[] }) {
     try {
       const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(press) });
       if (!r.ok) throw new Error("refused");
-      keep([{ ...ask, sent: true }, ...asks]);
+      keep((was) => [{ ...ask, sent: true }, ...was]);
       write(""); setPics([]); setBase("");
       setSaid("Sent. The coordinator reads it on its next turn.");
     } catch (e) {

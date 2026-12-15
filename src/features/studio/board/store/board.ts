@@ -24,7 +24,6 @@ export const heldNodes = () => (held?.kind === "nodes" ? held : null);
 
 /** The board actions of the studio store; spread into `useStudio` by create.ts. */
 export function boardActions(set: SetStudio, get: GetStudio, push: () => void, pushEdit: (key: string) => void): Pick<StudioState, "addShape" | "joinInk" | "splitInk" | "updateShape" | "setShapeRelation" | "removeShapes" | "draws" | "addDraw" | "removeDraw" | "bringRepo" | "learn" | "setLearn" | "standIn" | "setBringRepo" | "addSpace" | "lockSpace" | "formSpace" | "resizeSpace" | "updateSpace" | "removeSpaces" | "setPlan" | "addPage" | "removePage" | "updatePage" | "setActivePage" | "movePage" | "setSelection" | "toggleSelection" | "selectAll" | "clearSelection" | "selectBackground" | "stripPage" | "cutBackground" | "pasteBackground" | "cutNodes" | "copyNodes" | "placeNodes" | "pasteNodes" | "cut" | "paste"> {
-  void pushEdit;
   return {
     addShape: (shape) => {
       const id = uid("s");
@@ -64,6 +63,9 @@ export function boardActions(set: SetStudio, get: GetStudio, push: () => void, p
     },
 
     setShapeRelation: (id, relation) => {
+      /* 🧺 SWEEPUP (NEONBOARD): no undo step for a missing shape or a relation it already has. */
+      const was = get().shapes.find((x) => x.id === id);
+      if (!was || was.relation === relation) return;
       push();
       set((s) => {
         const shape = s.shapes.find((x) => x.id === id);
@@ -149,13 +151,24 @@ export function boardActions(set: SetStudio, get: GetStudio, push: () => void, p
         }),
       }));
     },
-    updateSpace: (id, patch) => set((s) => ({ spaces: s.spaces.map((sp) => (sp.id === id ? { ...sp, ...patch } : sp)) })),
+    updateSpace: (id, patch) => {
+      /* 🧺 SWEEPUP (NEONBOARD): an edit to a space is one undo step per run of typing in the same fields (pushEdit), never
+         one per letter; opening it (`opened`) is not an edit. */
+      const keys = Object.keys(patch).filter((k) => k !== "opened").sort();
+      if (keys.length && get().spaces.some((sp) => sp.id === id)) pushEdit(`space:${id}:${keys.join(",")}`);
+      set((s) => ({ spaces: s.spaces.map((sp) => (sp.id === id ? { ...sp, ...patch } : sp)) }));
+    },
     removeSpaces: (ids) => {
       const set_ = new Set(ids);
       push();
       set((s) => ({ spaces: s.spaces.filter((sp) => !set_.has(sp.id)), selection: s.selection.filter((sid) => !set_.has(sid)) }));
     },
-    setPlan: (nodeId, plan) => set((s) => ({ nodes: s.nodes.map((n) => (n.id === nodeId ? { ...n, plan } : n)) })),
+    setPlan: (nodeId, plan) => {
+      /* 🧺 SWEEPUP (NEONBOARD): a plan change can be undone; repeated changes to one box's plan ride one step. */
+      if (!get().nodes.some((n) => n.id === nodeId)) return;
+      pushEdit(`plan:${nodeId}`);
+      set((s) => ({ nodes: s.nodes.map((n) => (n.id === nodeId ? { ...n, plan } : n)) }));
+    },
 
     addPage: (name) => {
       const id = uid("page");
@@ -210,6 +223,9 @@ export function boardActions(set: SetStudio, get: GetStudio, push: () => void, p
     setActivePage: (id) => set({ activePageId: id, selection: [] }),
 
     movePage: (id, delta) => {
+      /* 🧺 SWEEPUP (NEONBOARD): no undo step for a move past either end. */
+      const i0 = get().pages.findIndex((p) => p.id === id);
+      if (i0 < 0 || i0 + delta < 0 || i0 + delta >= get().pages.length || delta === 0) return;
       push();
       set((s) => {
         const i = s.pages.findIndex((p) => p.id === id);
