@@ -231,8 +231,9 @@ export function docAt(doc: ResearchDoc, n: number): ResearchDoc {
   const wrote = new Set(seen.filter((t) => t.kind === "wrote").map((t) => t.fills).filter(Boolean) as string[]);
   const lastFill = [...seen].reverse().find((t) => t.fills)?.fills;
   const used = new Set(seen.flatMap((t) => t.sources ?? []));
-  const evOrder = doc.thinking.map((t) => t.fills).filter(Boolean) as string[];
-  const lastEv = evOrder.slice(0, n).filter((f) => doc.events.some((e) => e.id === f)).pop();
+  /* 🧺 SWEEPUP (NEONRESEARCH): the filled thoughts among the first n, not the first n filled ones (the replay jumped ahead). */
+  const evOrder = seen.map((t) => t.fills).filter(Boolean) as string[];
+  const lastEv = evOrder.filter((f) => doc.events.some((e) => e.id === f)).pop();
   const evCut = lastEv ? doc.events.findIndex((e) => e.id === lastEv) : -1;
   return {
     ...doc,
