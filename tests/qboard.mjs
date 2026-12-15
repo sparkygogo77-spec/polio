@@ -84,9 +84,10 @@ check("an answer's [pic N] names its picture, not a bare token", IT.answerWithPi
 const mv = src("src/features/agents/panel/MessageVoid.tsx");
 check("an answer with pictures sends them first, as a note", /kind === "answer" && \(pictureCount \|\| chips\.length\)[^]{0,400}?sendParked\([^]{0,200}?, true\)[^]{0,200}?answerWithPictures\(words\)/.test(mv));
 const vb = src("src/features/verdict/VerdictButtons.tsx");
-check("a verdict line has a × that closes it", /data-verdict-close=\{open\}[^]{0,300}?setOpen\(null\); setWords\(""\)/.test(vb));
+/* 🎚 RATESEND: the × closes the line and his words stay a draft until Send. */
+check("a verdict line has a × that closes it", /data-verdict-close=""[^]{0,300}?setOpen\(false\)/.test(vb));
 /* 🗳 ROUNDTIDY2 (10 Dec) took the take-back key out (roundtidy2-panes.mjs holds that); a given verdict is changed by the next press or rating. */
-check("a given verdict has no take-back key; the next press changes it", !/data-verdict-clear=/.test(vb) && /data-verdict-button=\{l\}/.test(vb) && /<RateTen /.test(vb));
+check("a given verdict has no take-back key; the next rating changes the draft", !/data-verdict-clear=/.test(vb) && /<RateTen [^]{0,80}?setDraft\(/.test(vb));
 const { textZoom } = await import("../src/features/agents/inbox/qboardLook.ts");
 check("text zoom is 1 at the default size", textZoom(DEFAULT_LOOK) === 1, textZoom(DEFAULT_LOOK));
 check("text zoom grows with A+", textZoom({ ...DEFAULT_LOOK, size: 1.5 }) === 1.25, textZoom({ ...DEFAULT_LOOK, size: 1.5 }));

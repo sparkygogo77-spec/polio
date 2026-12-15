@@ -65,7 +65,8 @@ check("A3. job 3: the research ask is a report of several paper pages to flip", 
 check("A3. job 3: Research is a square in the grid", /square\s*\?|if \(square\)/.test(rk) && /research: <ResearchKey[^>]*square=/.test(mv));
 check("A4. job 4: the tokens estimate line is gone", !/<SizeReadLine\b/.test(mv));
 check("A4. job 4: a Notes key toggles the chat and J's lines", /data-line-notes=""/.test(mv) && /setView\("notes"\)/.test(mv));
-check("A4. job 4: a say-why note saves on its own", /data-verdict-autosave/.test(src("src/features/verdict/VerdictButtons.tsx")));
+/* 🎚 RATESEND: a say-why note is kept as the option's draft as he types, and goes with Send. */
+check("A4. job 4: a say-why note is kept as he types", /setDraft\(question, option, \{ words: v \}\)/.test(src("src/features/verdict/VerdictButtons.tsx")));
 const seat = src("src/features/agents/limits/SeatSwitch.tsx");
 check("A5. job 5: no \"day to day\" on the coordinator head", !/<span>\{SEAT_WORD\[shown\]\}<\/span>/.test(seat));
 const info = src("src/features/agents/panel/InfoLine.tsx"), words = src("src/features/agents/panel/feedWords.ts"), am = src("src/features/agents/AgentsManager.tsx");

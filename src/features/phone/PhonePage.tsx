@@ -50,15 +50,22 @@ function Fold({ id, title, count, open, onToggle, children }: { id: string; titl
 
 const pressStyle = (lit = true): React.CSSProperties => ({ padding: "12px 16px", minHeight: 44, borderRadius: 12, border: `1px solid ${EDGE}`, background: lit ? "linear-gradient(180deg,#4d7bff,#2f55e6)" : "rgba(255,255,255,0.06)", color: "#fff", font: "700 15px/1 inherit", boxShadow: lit ? "0 0 14px rgba(70,110,255,0.35)" : "none" });
 
-/** A round: its pictures side by side, swiped; a press opens one full screen; Pick under each, Drop all at the foot. */
+/**
+ * A round: its pictures side by side, swiped; a press opens one full screen. 🎚 RATESEND2 (J, 13 Dec: "it never should
+ * have gone in the first place without me sending it"): a press under a picture marks it as a 10 (the pick), None of
+ * these marks the drop; nothing goes until Send at the foot.
+ */
 function Round({ r, base, onFull }: { r: PictureRound; base: string; onFull: (r: PictureRound, at: number) => void }) {
   const [said, setSaid] = React.useState<Said | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const vote = async (option: string) => {
+  const [marked, setMarked] = React.useState<string[]>([]);
+  const mark = (option: string) => setMarked((m) => (option === DROP_ALL ? (m.includes(DROP_ALL) ? [] : [DROP_ALL]) : m.includes(option) ? m.filter((x) => x !== option) : [...m.filter((x) => x !== DROP_ALL), option]));
+  const sendMarked = async () => {
+    if (!marked.length) return;
     setBusy(true);
-    const v = voteOf(r, option);
-    const s = await send(v.path, v.body);
-    setSaid(s.ok ? { ok: true, words: option === DROP_ALL ? "Sent: drop all." : `Sent: ${option.toUpperCase()}. The coordinator reads it on your next message.` } : s);
+    let s: Said = { ok: true, words: "" };
+    for (const option of marked) { const v = voteOf(r, option); s = await send(v.path, v.body); if (!s.ok) break; }
+    setSaid(s.ok ? { ok: true, words: marked.includes(DROP_ALL) ? "Sent: drop all." : `Sent: ${marked.map((x) => `${x.toUpperCase()} 10`).join(", ")}. The coordinator reads it on your next message.` } : s);
     setBusy(false);
     if (s.ok) setTimeout(() => void readLanes(), 400);
   };
@@ -75,13 +82,17 @@ function Round({ r, base, onFull }: { r: PictureRound; base: string; onFull: (r:
             </button>
             <figcaption style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
               <span style={{ flex: 1, color: SOFT, fontSize: 13, lineHeight: 1.3 }}>{o.label}</span>
-              <button type="button" data-phone-pick={o.key} disabled={busy || !!said?.ok} onClick={() => void vote(o.key)} style={pressStyle(!said?.ok)}>Pick {o.key.toUpperCase()}</button>
+              <button type="button" data-phone-mark={o.key} aria-pressed={marked.includes(o.key)} disabled={busy || !!said?.ok} onClick={() => mark(o.key)} style={pressStyle(marked.includes(o.key))}>{marked.includes(o.key) ? `${o.key.toUpperCase()} 10 ✓` : `10 for ${o.key.toUpperCase()}`}</button>
             </figcaption>
           </figure>
         ))}
       </div>
-      {said ? <div data-phone-said={said.ok ? "ok" : "no"} style={{ marginTop: 8, fontSize: 13, color: said.ok ? "#7dffb0" : "#ff8a96" }}>{said.words}</div>
-        : <button type="button" data-phone-drop={r.id} disabled={busy} onClick={() => void vote(DROP_ALL)} style={{ ...pressStyle(false), marginTop: 8, padding: "8px 12px", minHeight: 36, fontSize: 13 }}>None of these</button>}
+      {said?.ok ? null : <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 8 }}>
+        <button type="button" data-phone-drop={r.id} aria-pressed={marked.includes(DROP_ALL)} disabled={busy} onClick={() => mark(DROP_ALL)} style={{ ...pressStyle(marked.includes(DROP_ALL)), padding: "8px 12px", minHeight: 36, fontSize: 13 }}>None of these</button>
+        <button type="button" data-phone-send={r.id} disabled={busy || !marked.length} onClick={() => void sendMarked()} style={{ ...pressStyle(!!marked.length), padding: "8px 16px", minHeight: 36, fontSize: 13 }}>Send</button>
+        {marked.length ? <span data-phone-draft="" style={{ color: SOFT, fontSize: 12 }}>Not sent yet</span> : null}
+      </div>}
+      {said ? <div data-phone-said={said.ok ? "ok" : "no"} style={{ marginTop: 8, fontSize: 13, color: said.ok ? "#7dffb0" : "#ff8a96" }}>{said.words}</div> : null}
     </article>
   );
 }

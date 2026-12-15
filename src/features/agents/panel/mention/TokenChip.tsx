@@ -17,8 +17,8 @@ import { chipOfToken } from "../chips/sentChips";
 
 export { CreateGlyph, GeminiGlyph, ResearchGlyph } from "../chips/glyphs";
 
-export type RefToken = Extract<Token, { kind: "note" | "line" | "research" | "model" | "nano" | "files" | "question" | "gemini" | "ui" }>;
-export const isRefToken = (t: Token): t is RefToken => t.kind === "note" || t.kind === "line" || t.kind === "research" || t.kind === "model" || t.kind === "nano" || t.kind === "files" || t.kind === "question" || t.kind === "gemini" || t.kind === "ui";
+export type RefToken = Extract<Token, { kind: "note" | "line" | "research" | "model" | "nano" | "files" | "question" | "gemini" | "ui" | "round" }>;
+export const isRefToken = (t: Token): t is RefToken => t.kind === "note" || t.kind === "line" || t.kind === "research" || t.kind === "model" || t.kind === "nano" || t.kind === "files" || t.kind === "question" || t.kind === "gemini" || t.kind === "ui" || t.kind === "round";
 
 /** What a dropped file or folder is called on its chip (kept beside its words by the drop). */
 export const filesNameKey = (raw: string) => `${raw}#name`;
@@ -28,8 +28,8 @@ export function TokenChip({ part, loose = false }: { part: RefToken; loose?: boo
   const chip = chipOfToken(part)!;
   const said = readRefs()[part.raw];
   /* A question's letters are longer than its number: the room left says which question. */
-  const word = part.kind === "files" ? readRefs()[filesNameKey(part.raw)] ?? chip.word : part.kind === "question" && said && !loose ? `${chip.word} ${said}` : chip.word;
-  const ref = part.kind === "note" ? letterFor(part.n) : part.kind === "line" ? part.code : part.kind === "model" ? `${part.model} ${part.effort}` : part.kind === "files" || part.kind === "question" || part.kind === "ui" ? part.n : part.kind === "gemini" ? part.job : "";
+  const word = part.kind === "files" ? readRefs()[filesNameKey(part.raw)] ?? chip.word : part.kind === "question" && said && !loose ? `${chip.word} ${said}` : part.kind === "round" ? `round ${said || part.id}` : chip.word;
+  const ref = part.kind === "note" ? letterFor(part.n) : part.kind === "line" ? part.code : part.kind === "model" ? `${part.model} ${part.effort}` : part.kind === "files" || part.kind === "question" || part.kind === "ui" ? part.n : part.kind === "gemini" ? part.job : part.kind === "round" ? part.id : "";
   return (
     <span data-void-inline={part.kind} data-void-inline-ref={ref} data-chip-raw={part.raw} title={said ? `${word}: ${said}` : part.kind === "ui" ? word : part.raw} style={loose ? undefined : { position: "relative", color: "transparent" }}>
       {loose ? null : part.raw}
