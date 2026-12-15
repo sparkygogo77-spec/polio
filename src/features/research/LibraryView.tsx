@@ -26,14 +26,16 @@ const Tip = ({ pop, children }: { pop: ReactNode; children: ReactNode }) => <spa
 const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } };
 
 /** The site's own icon, asked of that site only; a letter tile when it has none. */
+/* 🧺 SWEEPUP (NEONRESEARCH): a site that had no icon is not asked again on this visit, and icons load only when on screen. */
+const NO_ICON = new Set<string>();
 function SiteIcon({ s }: { s: Source }) {
-  const [bad, setBad] = useState(false);
   const host = hostOf(s.url);
+  const [bad, setBad] = useState(() => NO_ICON.has(host));
   const name = s.publisher || host || "?";
   const hue = [...name].reduce((n, c) => n + c.charCodeAt(0), 0) % 360;
   if (!host || bad) return <span aria-hidden data-letter style={{ width: 18, height: 18, borderRadius: 5, display: "grid", placeItems: "center", fontSize: 11, fontWeight: 800, color: "#10081f", background: `oklch(0.8 0.13 ${hue})` }}>{name[0]!.toUpperCase()}</span>;
   // eslint-disable-next-line @next/next/no-img-element
-  return <img alt="" width={18} height={18} src={`https://${new URL(s.url).host}/favicon.ico`} referrerPolicy="no-referrer" onError={() => setBad(true)} style={{ borderRadius: 4 }} />;
+  return <img alt="" width={18} height={18} src={`https://${new URL(s.url).host}/favicon.ico`} referrerPolicy="no-referrer" loading="lazy" decoding="async" onError={() => { NO_ICON.add(host); setBad(true); }} style={{ borderRadius: 4 }} />;
 }
 
 function Row({ s, n, lit }: { s: Source; n: number; lit: boolean }) {
@@ -228,11 +230,16 @@ export function NextQueue() {
   const keep = (next: string[]) => { setList(next); setSaid(""); try { localStorage.setItem(QUEUE_KEY, JSON.stringify(next)); } catch { /* this visit only */ } };
   const add = (q: string) => { const w = q.trim(); if (w && !list.includes(w)) keep([...list, w]); };
   const move = (i: number, by: number) => { const next = [...list]; [next[i], next[i + by]] = [next[i + by]!, next[i]!]; keep(next); };
+  const [sending, setSending] = useState(false);
   const send = async () => {
+    /* 🧺 SWEEPUP (NEONRESEARCH): one send at a time, so the queue never goes twice. */
+    if (sending) return;
+    setSending(true);
     try {
       const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "note", target: "research-queue", text: `Next research, in order: ${list.map((q, i) => `${i + 1}. ${q}`).join(" ")}`.slice(0, 2000) }) });
       setSaid(r.ok ? "Sent. The coordinator reads it on its next turn." : "Not sent: the Helper refused it. The list is still saved here.");
     } catch { setSaid("Not sent: the Helper is off. The list is still saved here."); }
+    setSending(false);
   };
   return (
     <section className="rs-pane" data-queue style={{ padding: 16 }}>
@@ -277,7 +284,7 @@ export function LibraryProvider({ doc, children }: { doc: ResearchDoc; children:
   const open: Open = {
     excerpt: (id, claims) => setQuote({ id, claims }),
     term: setTerm,
-    source: (id) => { setLit(id); setTerm(undefined); document.querySelector(`[data-sources] [data-source="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); },
+    source: (id) => { setLit(id); setTerm(undefined); document.querySelector(`[data-sources] [data-source="${globalThis.CSS.escape(id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); },
   };
   const s = doc.sources.find((x) => x.id === quote?.id);
   const t = doc.glossary.find((x) => x.id === term);

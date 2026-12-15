@@ -1001,6 +1001,11 @@ export function DesktopCanvas() {
     const got = featureDrag ? null : readDrop(e.dataTransfer);
     if (got && hasPicture(got)) {
       const p0 = toCanvas(e.clientX, e.clientY);
+      /* 🧺 SWEEPUP (NEONBOARD): a failed read or upload says so instead of vanishing, and a new picture is one undo step. */
+      const failed = (why: unknown) => {
+        play("deny");
+        news.publish({ key: "studio:picture-drop", title: "The picture was not kept", body: why instanceof Error ? why.message : "It could not be read or saved.", level: "warn", source: "studio", toast: { durationMs: 9000 } });
+      };
       void pictureFrom(got).then(async (pic) => {
         if (!pic) return;
         if (!pic.ok) {
@@ -1027,11 +1032,10 @@ export function DesktopCanvas() {
         const w = Math.round(pic.w * scale);
         const h = Math.round(pic.h * scale);
         const st = useStudio.getState();
-        const id = st.addNode("picture", snapGrid(p0.x - w / 2), snapGrid(p0.y - h / 2), { w, h });
-        st.updateNode(id, { label: "Picture", picture: made });
+        st.addNode("picture", snapGrid(p0.x - w / 2), snapGrid(p0.y - h / 2), { w, h, label: "Picture", picture: made });
         play("confirm");
         haptic();
-      });
+      }).catch(failed);
       return;
     }
     if (featureDrag) placeFeature(featureDrag, e.clientX, e.clientY);

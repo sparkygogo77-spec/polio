@@ -58,20 +58,32 @@ export function allOptions(said: readonly SaidLike[], chats: readonly ChatLike[]
 export interface StackLike { i: number; words: string }
 export interface QuestionLike { id: string; question?: string; about?: string; askedAt?: string; asked?: string; answer?: string; closed?: boolean }
 export interface NoteMenuOption {
-  kind: "note" | "question" | "picture";
+  kind: "note" | "question" | "picture" | "round";
   /** `[note 3]` (note C: its place + 1) or `[question 2]`. */
   token: string;
   /** The note's place (0 = A), or the question's number (1 = newest). */
   n: number;
   label: string;
   words: string;
+  /** 🎚 RATESEND2: a round's first picture (under handovers/), shown on its row. */
+  picture?: string;
+}
+/** 🎚 RATESEND2 (J, 13 Dec: "@ in the prompt line offers rounds, newest first, by name with a picture"): an open round. */
+export interface RoundLike { id: string; title?: string; at?: string; chosen?: string; options?: readonly { picture?: string }[] }
+/** Open rounds newest first, as R1 R2 …: `[round <id>]`. */
+export function roundOptions(rounds: readonly RoundLike[]): NoteMenuOption[] {
+  return rounds.filter((r) => r && r.id && !String(r.chosen ?? "").trim())
+    .map((r, i) => ({ r, i, t: Date.parse(r.at || "") || 0 }))
+    .sort((a, b) => b.t - a.t || b.i - a.i)
+    .map(({ r }, k) => ({ kind: "round" as const, token: `[round ${String(r.id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 60)}]`, n: k + 1, label: `R${k + 1}`, words: clip(oneLine(r.title || r.id)), picture: r.options?.find((o) => o?.picture)?.picture }));
 }
 /** 📝 NOTES4 (J, 11 Dec 07:43): notes are N1 N2 N3, pictures P1 P2 ("allow me to @ the pictures … like @ p1 or p2"). */
 const letterAt = (i: number) => `N${Math.max(0, Math.floor(i)) + 1}`;
 /** A picture in the prompt, by its number (the one on its red chip). */
 export interface PicLike { tag: number; name?: string }
 
-export function noteMenu(stack: readonly StackLike[], questions: readonly QuestionLike[], query: string, max = 12, pics: readonly PicLike[] = []): NoteMenuOption[] {
+export function noteMenu(stack: readonly StackLike[], questions: readonly QuestionLike[], query: string, max = 12, pics: readonly PicLike[] = [], rounds: readonly RoundLike[] = []): NoteMenuOption[] {
+  const open_rounds = roundOptions(rounds);
   const notes: NoteMenuOption[] = [...stack].sort((a, b) => a.i - b.i).map((s) => ({ kind: "note", token: `[note ${s.i + 1}]`, n: s.i, label: letterAt(s.i), words: clip(oneLine(s.words)) || "(no words yet)" }));
   const seenPic = new Set<number>();
   const pictures: NoteMenuOption[] = pics.filter((p) => p && Number.isFinite(p.tag) && !seenPic.has(p.tag) && seenPic.add(p.tag))
@@ -80,14 +92,14 @@ export function noteMenu(stack: readonly StackLike[], questions: readonly Questi
     .map((q) => ({ q, t: Date.parse(q.askedAt || q.asked || "") || 0 }))
     .sort((a, b) => b.t - a.t)
     .map(({ q }, k): NoteMenuOption => ({ kind: "question", token: `[question ${k + 1}]`, n: k + 1, label: String(k + 1), words: clip(oneLine(q.question || q.about || q.id)) }));
-  const all = [...notes, ...pictures, ...open];
+  const all = [...notes, ...pictures, ...open_rounds, ...open];
   const q = String(query ?? "").trim().toLowerCase();
   if (!q) return all.slice(0, max);
   if (/^\d+$/.test(q)) return open.filter((o) => String(o.n).startsWith(q)).slice(0, max);
   /* `@n` lists the notes, `@n3` is N3; `@p` the pictures, `@p2` is P2. */
-  const named = /^([np])(\d{0,3})$/.exec(q);
+  const named = /^([npr])(\d{0,3})$/.exec(q);
   if (named) {
-    const pool = named[1] === "n" ? notes : pictures;
+    const pool = named[1] === "n" ? notes : named[1] === "p" ? pictures : open_rounds;
     const hit = named[2] ? pool.filter((o) => o.label.toLowerCase() === q) : pool;
     if (hit.length || named[2]) return hit.slice(0, max);
   }

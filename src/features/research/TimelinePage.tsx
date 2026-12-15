@@ -153,10 +153,14 @@ function Deep({ doc, m }: { doc: ResearchDoc; m: Matrix }) {
   const [turn, setTurn] = useState({ x: 6, y: -14 });
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; t: { x: number; y: number } } | null>(null);
+  /* 🧺 SWEEPUP (NEONRESEARCH): ?fly= is applied once, when there is somewhere to fly, not again as events arrive. */
+  const flown = useRef(false);
   useEffect(() => {
+    if (flown.current || list.length < 2) return;
     const q = Number(new URLSearchParams(window.location.search).get("fly"));
+    flown.current = true;
     if (q > 0 && q <= 1) setZ(q * span);
-  }, [span]);
+  }, [span, list.length]);
   useEffect(() => {
     const el = box.current; if (!el) return;
     const wheel = (ev: WheelEvent) => { ev.preventDefault(); setZ((v) => Math.max(0, Math.min(span, v + ev.deltaY * 1.4))); };
@@ -167,7 +171,9 @@ function Deep({ doc, m }: { doc: ResearchDoc; m: Matrix }) {
     if (ev.key === "ArrowUp" || ev.key === "ArrowRight") setZ((v) => Math.min(span, v + STEP));
     if (ev.key === "ArrowDown" || ev.key === "ArrowLeft") setZ((v) => Math.max(0, v - STEP));
   };
-  const near = Math.round(z / STEP);
+  /* 🧺 SWEEPUP (NEONRESEARCH): the nearest event by where it is drawn, which on the time scale is not every STEP. */
+  const posOf = (i: number) => (m.scale === "even" ? i : at(list[i]!.e, i) * (list.length - 1)) * STEP;
+  const near = list.reduce((best, _x, i) => (Math.abs(posOf(i) - z) < Math.abs(posOf(best) - z) ? i : best), 0);
   const down = (ev: RPointerEvent) => { drag.current = { x: ev.clientX, y: ev.clientY, t: turn }; };
   const move = (ev: RPointerEvent) => { const d = drag.current; if (d) setTurn({ x: Math.max(-25, Math.min(35, d.t.x - (ev.clientY - d.y) * 0.15)), y: Math.max(-50, Math.min(50, d.t.y + (ev.clientX - d.x) * 0.15)) }); };
   return (
@@ -205,7 +211,9 @@ function Book({ doc, m }: { doc: ResearchDoc; m: Matrix }) {
   const [page, setPage] = useState(0);
   const b = bands[Math.min(page, bands.length - 1)];
   useEffect(() => {
-    const k = (ev: KeyboardEvent) => { if (ev.key === "ArrowRight") setPage((p) => Math.min(bands.length - 1, p + 1)); if (ev.key === "ArrowLeft") setPage((p) => Math.max(0, p - 1)); };
+    /* 🧺 SWEEPUP (NEONRESEARCH): arrows typed into a box move the caret, not the page. */
+    const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    const k = (ev: KeyboardEvent) => { if (typing(ev.target)) return; if (ev.key === "ArrowRight") setPage((p) => Math.min(bands.length - 1, p + 1)); if (ev.key === "ArrowLeft") setPage((p) => Math.max(0, p - 1)); };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
   }, [bands.length]);
   if (!b) return null;

@@ -1,0 +1,11 @@
+{
+  "commit": "lane",
+  "at": "2026-12-15T01:30:00Z",
+  "added": [
+    { "words": "Board undo: changing a space's words or a box's plan can be undone, and moving a page past the end or re-picking the same wire kind no longer leaves an empty undo step", "where": "[data-board-tool]", "open": [], "in": "Studio → board" },
+    { "words": "A dropped picture that cannot be read or saved now says so, and a new picture is one undo step instead of two", "where": "[data-board-tool]", "open": [], "in": "Studio → board" },
+    { "words": "Research replay no longer jumps ahead of its thinking, the timeline names the event nearest you on the time scale, and arrows typed into a box no longer turn the book's page", "where": "[data-deep]", "open": [], "in": "Research → timeline" },
+    { "words": "Research queue sends once per press, and finished reports are not asked for again every 15 seconds", "where": "[data-queue]", "open": [], "in": "Research → library" }
+  ],
+  "removed": []
+}

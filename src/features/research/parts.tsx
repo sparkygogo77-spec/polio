@@ -47,7 +47,8 @@ export const CSS = `
 .rs-noscroll::-webkit-scrollbar{display:none}
 `;
 
-export function Styles() { return <style>{CSS}</style>; }
+/* 🧺 SWEEPUP (NEONRESEARCH): React 19 keeps one copy of a style with an href, however many parts mount it. */
+export function Styles() { return <style href="research-parts" precedence="default">{CSS}</style>; }
 
 export function SourceChip({ s, n }: { s?: Source; n?: number }) {
   if (!s) return null;
@@ -121,7 +122,9 @@ export function useReplay(doc: ResearchDoc | null, stepMs = 1400): { view: Resea
     const a = Number(new URLSearchParams(window.location.search).get("at"));
     if (a > 0 && a < 1) setN(Math.max(1, Math.round(doc.thinking.length * a)));
   }, [doc]);
-  const frozen = useMemo(() => typeof window !== "undefined" && Number(new URLSearchParams(window.location.search).get("at")) > 0, []);
+  /* 🧺 SWEEPUP (NEONRESEARCH): the address is read after drawing, never while drawing. */
+  const [frozen, setFrozen] = useState(false);
+  useEffect(() => { setFrozen(Number(new URLSearchParams(window.location.search).get("at")) > 0); }, []);
   useEffect(() => {
     if (n == null || !doc || frozen) return;
     if (n >= doc.thinking.length) { const t = setTimeout(() => setN(null), 1200); return () => clearTimeout(t); }

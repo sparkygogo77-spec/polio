@@ -24,6 +24,7 @@ export function chipOfToken(t: Token): SentChip | null {
     case "gemini": return { kind: "gem", word: t.job, whole, job: t.job };
     case "iterations": return { kind: "iter", word: `×${t.n}`, whole };
     case "ui": return { kind: "ui", word: t.name || `part ${t.n}`, whole };
+    case "round": return { kind: "ask", word: "round", whole };
   }
 }
 
