@@ -5,17 +5,22 @@
  *   creatures, people the ground, at their own size
  *   a croc fight      its own place: one pond, a ledge for each, where dirt meets sand
  */
-import { biomeAt, generatePlace, hash, heightAt, type Biome, type GenPlace } from "../creatures/biomegen.ts";
+import { biomeAt, generatePlace, hash, heightAt, SEA, type Biome, type GenPlace } from "../creatures/biomegen.ts";
 import { onAnvil } from "../models/anvil/items.ts";
 
-export type Where = "anvil" | "ground" | "pond";
+export type Where = "anvil" | "ground" | "pond" | "place";
 const pathOf = (url: string) => { try { return new URL(url, "http://x").searchParams.get("path") ?? url; } catch { return url; } };
 export const isDuel = (url: string) => /(^|[\\/])_duels[\\/]/i.test(decodeURIComponent(pathOf(url)));
 export const isPond = (url: string) => isDuel(url) && /croc/i.test(pathOf(url));
+/** "…/_duels/duel_trex_mammoth.glb" → "trex_mammoth". */
+export const fightOf = (url: string): string | null => (isDuel(url) ? (/duel_([a-z0-9_]+?)\.glb/i.exec(decodeURIComponent(pathOf(url)))?.[1]?.toLowerCase() ?? null) : null);
 export function whereOf(items: readonly { name: string; url: string; clip?: string; sound?: string }[]): Where {
   /* 🔊 SOUNDEAR: a sound is judged close up on its one move, so its model stands over the anvil, framed */
   if (items.some((x) => x.sound)) return "anvil";
   if (items.length && items.every((x) => isPond(x.url))) return "pond";
+  /* 🎪 SANDSTAGE2: every other fight has a place of its own too, when the round is all one fight */
+  const f = items.length ? fightOf(items[0]!.url) : null;
+  if (f && items.every((x) => fightOf(x.url) === f)) return "place";
   const alive = items.filter((x) => isDuel(x.url) || !onAnvil(x.name, x.url)).length;
   return alive * 2 > items.length ? "ground" : "anvil";
 }
@@ -28,8 +33,87 @@ export const freeCroc = (url: string) => url.replace(/_duels(%2F|%5C|\/|\\)duel_
 export const START = 15, GAP = 5.2, BACK = 8;
 /** The pond's reach: the crocs, 15 in from the edge, still swim `GAP` apart. */
 export const pondR = (n: number) => Math.max(START + 5, Math.ceil(START + (n * GAP) / (2 * Math.PI)));
-export type Ledge = { x: number; z: number; /** the way out of the water */ out: number };
-export const ledges = (n: number): Ledge[] => { const R = pondR(n); return Array.from({ length: n }, (_, i) => { const out = (i / n) * Math.PI * 2 + 0.2; return { x: Math.cos(out) * R, z: Math.sin(out) * R, out }; }); };
+export type Ledge = { x: number; z: number; /** the way out of the water */ out: number; /** 🎪 SANDSTAGE2: how far the fight runs from its spot, and where along `out` its middle is */ reach?: number; mid?: number };
+export const ledges = (n: number): Ledge[] => { const R = pondR(n); return Array.from({ length: n }, (_, i) => { const out = (i / n) * Math.PI * 2 + 0.2; return { x: Math.cos(out) * R, z: Math.sin(out) * R, out, reach: 15, mid: -2 }; }); };
+
+/* ------------------------------------------------------------------------------- 🎪 SANDSTAGE2: every fight's place */
+
+/**
+ * J (13 Dec): "slide the sandbox over to a completely new one, lets make sandbox environments unique … a space that blends
+ * in magically into the existing biome". Each fight is found a spot of the seeded world where its creatures would live,
+ * and a clearing is made there, levelled at the land's own height and easing back into it; the sea fight gets open
+ * water. Each option of the round stands on its own spot round the middle, its fight running out from it, so none crosses
+ * another. `reach`: how far the fight's file runs from its middle (read off its .duel.json, the far throws trimmed).
+ */
+export type Arena = { id: string; name: string; sea: boolean; biomes: Biome[]; reach: number; gap: number };
+const ARENAS: Record<string, Omit<Arena, "id">> = {
+  bigfoot_wolf: { name: "The pine clearing", sea: false, biomes: ["taiga", "forest", "birch_forest"], reach: 7, gap: 7 },
+  godzilla_trex: { name: "The open plain", sea: false, biomes: ["plains", "savanna", "steppe"], reach: 48, gap: 22 },
+  megalodon_kraken: { name: "The deep water", sea: true, biomes: ["deep_ocean", "ocean"], reach: 32, gap: 12 },
+  theropod_lizardman: { name: "The jungle clearing", sea: false, biomes: ["jungle", "swamp"], reach: 25, gap: 8 },
+  theropod_trex: { name: "The jungle edge", sea: false, biomes: ["jungle", "forest"], reach: 28, gap: 12 },
+  trex_mammoth: { name: "The cold steppe", sea: false, biomes: ["snowy", "steppe", "taiga"], reach: 34, gap: 12 },
+  wolves_mammoth: { name: "The snowfield", sea: false, biomes: ["snowy", "taiga", "steppe"], reach: 16, gap: 11 },
+  wasp_villager: { name: "The meadow", sea: false, biomes: ["plains", "birch_forest", "forest"], reach: 10, gap: 6 },
+  zombie_villager: { name: "The field edge", sea: false, biomes: ["plains", "savanna"], reach: 8, gap: 6 },
+};
+export function arenaOf(url: string): Arena | null {
+  const id = fightOf(url); if (!id) return null;
+  const a = ARENAS[id] ?? { name: "The clearing", sea: false, biomes: ["plains", "forest", "savanna", "steppe"] as Biome[], reach: 16, gap: 9 };
+  return { id, ...a };
+}
+/** The ring the options stand on: far enough out that each fight still has `gap` of its own where it runs furthest in
+ *  (a fight runs about 0.7 of its reach inwards), so ten T-rexes never crowd the middle. */
+export const ringR = (a: Arena, n: number) => Math.ceil(Math.max((n * a.gap) / (2 * Math.PI) + a.reach * 0.7, 10));
+/** Where each option stands, facing out: the fight's +x runs along `out`, so it lies across the ring, never along it. */
+export const spotsOf = (a: Arena, n: number): Ledge[] => { const R = ringR(a, n); return Array.from({ length: n }, (_, i) => { const out = (i / n) * Math.PI * 2 + 0.2; return { x: Math.cos(out) * R, z: Math.sin(out) * R, out, reach: a.reach, mid: 0 }; }); };
+/** How far the place reaches past the ring before it eases back into the land. */
+export const clearR = (a: Arena, n: number) => ringR(a, n) + Math.max(6, a.reach * 0.6);
+
+/** A spot of the seeded world whose land round it, out to `r`, is the fight's own: level for a land fight, deep for the sea. */
+export function arenaSpot(a: Arena, seed: number, r: number): { x: number; z: number } {
+  let best = { x: 0, z: 0, s: 1e9 };
+  for (const reach of [2600, 6000]) {
+    for (let x = -reach; x <= reach; x += 64) for (let z = -reach; z <= reach; z += 64) {
+      if (!a.biomes.includes(biomeAt(seed, x, z))) continue;
+      let own = 0, lo = 1e9, hi = -1e9;
+      for (let i = 0; i < 16; i++) { const t = (i / 16) * Math.PI * 2, u = x + Math.cos(t) * r, v = z + Math.sin(t) * r, h = heightAt(seed, u, v); if (a.biomes.includes(biomeAt(seed, u, v))) own++; lo = Math.min(lo, h); hi = Math.max(hi, h); }
+      const h0 = heightAt(seed, x, z);
+      /* land: above the sea all round; sea: deep enough to swim in all round */
+      if (a.sea ? hi > SEA - 8 : lo < SEA + 1 || h0 < SEA + 1) continue;
+      const s = (16 - own) * 4 + (a.sea ? 0 : hi - lo);
+      if (s < best.s) best = { x, z, s };
+    }
+    if (best.s < 1e9) break;
+  }
+  return best;
+}
+
+/** The land of a fight: its own biome, a clearing (or open water) in the middle of it. The middle is the sandbox's 0, 0. */
+export function arenaPlace(a: Arena, n: number, seed = 11): GenPlace & { level: number } {
+  const C = clearR(a, n), size = Math.min(256, Math.ceil(2 * (C + 30) / 16) * 16), at = arenaSpot(a, seed, C);
+  const f = generatePlace(seed, at.x, at.z, size, { id: `arena_${a.id}_${n}_${seed}`, name: a.name });
+  if (a.sea) return Object.assign(f, { level: SEA + 1 - f.sea, mobs: [] });
+  const ox = Math.floor(f.w / 2), oz = Math.floor(f.d / 2), idx = (i: number, j: number, k: number) => (j * f.d + k) * f.w + i;
+  const solid = (p: number) => { const s = f.palette[p]!; return /grass_block/.test(s) || !/air$|water|leaves|log|grass$|fern|flower|poppy|dandelion|bush|cane|cactus|tulip|daisy|orchid|cornflower|bluet|allium|lily|seagrass|kelp|vine|mushroom|azalea|snow$/.test(s); };
+  const groundJ = (i: number, k: number) => { for (let j = f.h - 1; j >= 0; j--) if (solid(f.cells[idx(i, j, k)]!)) return j; return 0; };
+  const ring: number[] = [];
+  for (let i = 0; i < 48; i++) { const t = (i / 48) * Math.PI * 2; ring.push(groundJ(Math.max(0, Math.min(f.w - 1, Math.round(ox + Math.cos(t) * C))), Math.max(0, Math.min(f.d - 1, Math.round(oz + Math.sin(t) * C))))); }
+  const L = Math.max(7, ring.sort((p, q) => p - q)[24]!), air = f.palette.indexOf("minecraft:air") >= 0 ? f.palette.indexOf("minecraft:air") : f.palette.push("minecraft:air") - 1;
+  const lift = new Uint16Array(f.h);
+  for (let k = 0; k < f.d; k++) for (let i = 0; i < f.w; i++) {
+    const x = i + 0.5 - ox, z = k + 0.5 - oz, r = Math.hypot(x, z), t = Math.atan2(z, x);
+    /* the clearing's edge wanders, as a meadow's does */
+    const d = r - (C + (0.5 + 0.5 * Math.sin(t * 4 + 0.7)) * 4 + hash(seed, Math.floor(t * 8), 3) * 2);
+    if (d > 26) continue;
+    const g = groundJ(i, k), top = f.cells[idx(i, g, k)]!, ease = smooth(d / 24), to = Math.round(L + (g - L) * ease), by = to - g;
+    for (let j = 0; j < f.h; j++) lift[j] = f.cells[idx(i, j, k)]!;
+    for (let j = 0; j < f.h; j++) { const from = j - by; f.cells[idx(i, j, k)] = from < 0 ? lift[0]! : from >= f.h ? air : lift[from]!; }
+    /* inside: open ground (no trunk or crown in a fight's way), its own top block; a few plants left at the rim */
+    if (d < 0) { for (let j = to + 1; j < f.h; j++) if (d < -3 || hash(seed, x, z, j) > 0.15 || !/grass$|fern|flower|poppy|dandelion|snow$/.test(f.palette[f.cells[idx(i, j, k)]!]!)) f.cells[idx(i, j, k)] = air; f.cells[idx(i, to, k)] = top; }
+  }
+  return Object.assign(f, { level: L + f.y0 + 1 - f.sea, mobs: [] });
+}
 
 const DRY: Biome[] = ["desert", "beach"], GREEN: Biome[] = ["plains", "savanna", "forest", "steppe"];
 /** A spot of the seeded world where green land meets sand, dry and near level. */

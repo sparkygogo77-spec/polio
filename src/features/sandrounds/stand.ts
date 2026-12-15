@@ -16,7 +16,7 @@ import { clone as copyOf } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { hear, load } from "@/features/soundear/ear";
 import { PlaceWorld } from "@/features/models/placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
-import { BACK, ledges, pondPlace, pondR, whereOf, isDuel, type Ledge, type Where } from "./scene";
+import { BACK, ledges, pondPlace, pondR, whereOf, isDuel, arenaOf, arenaPlace, clearR, ringR, spotsOf, type Arena, type Ledge, type Where } from "./scene";
 import { Cast } from "./cast";
 
 export type StandItem = { key: string; label: string; name: string; url: string; words: string; feel?: unknown; why?: string; /** the move a round of moves asks about */ clip?: string; /** 🔊 SOUNDEAR: the sound a round of sounds asks about ("trex/attack"), heard on that move */ sound?: string };
@@ -76,11 +76,18 @@ export class RoundStand {
   private slide: { t: number; dir: number } | null = null;
   private level = 0;
   private met = new Set<string>();
-  private visits: { id: string; left: { x: number; z: number }[]; wait: number }[] = [];
+  private visits: { id: string; left: { x: number; z: number }[]; wait: number; tries?: number; glide?: { x: number; z: number } | null }[] = [];
   /** The slow look round on arrival; any key, press or wheel ends it. */
   private drift: { a: number; r: number; y: number; r0: number } | null = null;
   arriving = false;
   onChange: (() => void) | null = null;
+  /** 🎪 SANDSTAGE2: the fight whose place this is (null: the crocodile pond, or no place of its own). */
+  arena: Arena | null = null;
+  /** A place of the round's own: the pond, or a fight's land. */
+  get own() { return this.where === "pond" || this.where === "place"; }
+  private spots(n: number): Ledge[] { return this.arena ? spotsOf(this.arena, n) : ledges(n); }
+  private ringOf(n: number) { return this.arena ? ringR(this.arena, n) : pondR(n); }
+  private reachOf(n: number) { return this.arena ? clearR(this.arena, n) : pondR(n) + BACK; }
 
   constructor(readonly st: ModelStage) { this.cast = new Cast(st); this.group.name = "sand_round"; st.scene.add(this.group); this.skinMat.name = "sand_round_new"; }
 
@@ -98,8 +105,10 @@ export class RoundStand {
     const first = !this.id, was = this.where, where = whereOf(items);
     this.endDrift(); this.cast.clear();
     if (was !== "anvil") this.away();
-    if (was === "pond" && where !== "pond") this.leavePond();
-    this.where = where;
+    /* 🎪 SANDSTAGE2: from one fight's place to another's, the land slides over again */
+    const arena = where === "place" ? arenaOf(items[0]!.url) : null;
+    if ((was === "pond" || was === "place") && (where !== was || arena?.id !== this.arena?.id)) this.leavePond();
+    this.where = where; this.arena = arena;
     if (where !== "anvil") return this.openGround(id, items, key, view, dir);
     if (this.cells.length) this.old.push({ cells: this.cells, t: 0, dir });
     this.id = id; this.key = key; this.view = view;
@@ -331,7 +340,7 @@ export class RoundStand {
     for (const c of this.cells) {
       if (this.where !== "anvil") {
         if (!c.root || c.gone) continue;
-        if (c.ledge) b.setFromCenterAndSize(p.set(c.box.position.x - Math.cos(c.ledge.out) * 3, c.box.position.y, c.box.position.z - Math.sin(c.ledge.out) * 3), new THREE.Vector3(11, 5, 11)); else b.setFromObject(c.inner).expandByScalar(0.15);
+        if (c.ledge) { const m = c.ledge.mid ?? -3, w = Math.max(11, Math.min(30, (c.ledge.reach ?? 15) * 0.7)); b.setFromCenterAndSize(p.set(c.box.position.x + Math.cos(c.ledge.out) * m, c.box.position.y, c.box.position.z + Math.sin(c.ledge.out) * m), new THREE.Vector3(w, Math.max(5, w * 0.45), w)); } else b.setFromObject(c.inner).expandByScalar(0.15);
         if (ray.intersectBox(b, p)) { const d = p.distanceTo(ray.origin); if (!best || d < best.d) best = { key: c.item.key, d }; }
         continue;
       }
@@ -392,14 +401,14 @@ export class RoundStand {
     for (const c of [...this.cells, ...this.old.flatMap((o) => o.cells)]) this.drop(c);
     this.cells = []; this.old = []; this.id = ""; this.key = ""; this.framed = ""; if (this.st.anvil) this.st.anvil.rise = 0;
     const a = this.st.anvil, ground = this.where !== "anvil";
-    if (this.where === "pond") this.leavePond();
-    this.where = "anvil";
+    if (this.own) this.leavePond();
+    this.where = "anvil"; this.arena = null;
     if (a && !ground) { a.state = "lying"; const last = a.shelf.at(-1); if (last) void a.show(last.id).catch(() => {}); }
     this.st.wakeFights(); this.onChange?.();
   }
   state() {
     return {
-      where: this.where, arriving: this.arriving, drifting: !!this.drift, cast: this.cast.state(), level: this.level, spots: this.cells.map((c) => [c.item.key, ...c.box.position.toArray().map((v) => Math.round(v * 10) / 10)]), time: this.shown?.shot?.clock() ?? null,
+      where: this.where, arena: this.arena?.id ?? null, arriving: this.arriving, drifting: !!this.drift, cast: this.cast.state(), level: this.level, spots: this.cells.map((c) => [c.item.key, ...c.box.position.toArray().map((v) => Math.round(v * 10) / 10)]), time: this.shown?.shot?.clock() ?? null,
       id: this.id, key: this.key, view: this.view, cells: this.cells.length, loaded: this.cells.filter((c) => c.root).length, bad: this.cells.flatMap((c) => (c.bad ? [`${c.item.key}: ${c.bad}`] : [])),
       sliding: this.old.length, visits: this.visits.length, hidden: this.cells.filter((c) => !c.box.visible).length, onAnvil: this.shown?.item.key ?? null, fresh: this.cell()?.fresh ?? [], lit: this.skin.length,
       shots: this.shown?.shot?.shots ?? 0, want: this.shown?.shot?.want ?? null, own: this.shown?.feel ?? null, clip: this.shown?.shot?.now ?? "", sound: this.shown?.item.sound ?? "", heard: this.shown?.shot?.ear?.only?.heard ?? 0,
@@ -412,8 +421,8 @@ export class RoundStand {
     const me = ++this.ver, st = this.st, a = st.anvil;
     if (a?.state === "up") a.leave(false);
     this.id = id; this.key = key; this.view = view;
-    if (this.where === "pond") { await this.toPond(items.length, dir, me); if (this.ver !== me || st.disposed) return; }
-    const at = this.where === "pond" ? ledges(items.length) : [];
+    if (this.own) { await this.toPond(items.length, dir, me); if (this.ver !== me || st.disposed) return; }
+    const at = this.own ? this.spots(items.length) : [];
     this.cells = items.map((item, i) => {
       const box = new THREE.Group(), inner = new THREE.Group(), l = at[i], spot = new THREE.Vector3(l?.x ?? 0, this.level, l?.z ?? 0);
       box.name = `round_${item.key}`; box.add(inner); this.group.add(box); box.position.copy(spot); box.visible = false;
@@ -469,9 +478,11 @@ export class RoundStand {
     const st = this.st, cam = st.camera, t = st.controls.target;
     this.endDrift(); if (st.flyer?.on) st.land(); if (st.follow) st.setFollow(null);
     if (c.ledge) {
-      const o = c.ledge.out, s = o + Math.PI / 2;
-      t.set(c.spot.x - Math.cos(o) * 2, c.spot.y + 0.4, c.spot.z - Math.sin(o) * 2);
-      cam.position.set(c.spot.x + Math.cos(o) * 3 + Math.cos(s) * 9, c.spot.y + 4.2, c.spot.z + Math.sin(o) * 3 + Math.sin(s) * 9);
+      /* 🎪 SANDSTAGE2: a bigger fight is seen from further off, from the side its line runs across */
+      const o = c.ledge.out, s = o + Math.PI / 2, m = c.ledge.mid ?? -2, k = Math.max(1, (c.ledge.reach ?? 15) / 15), up = Math.max(1, c.size.y * c.k * 0.5);
+      t.set(c.spot.x + Math.cos(o) * m, c.spot.y + 0.4 * up, c.spot.z + Math.sin(o) * m);
+      cam.position.set(c.spot.x + Math.cos(o) * 3 * k + Math.cos(s) * 9 * k, c.spot.y + 4.2 * k + up, c.spot.z + Math.sin(o) * 3 * k + Math.sin(s) * 9 * k);
+      st.controls.maxDistance = Math.max(st.controls.maxDistance, 30 * k);
     } else {
       const big = Math.max(c.size.x, c.size.y, c.size.z) * c.k, p = c.box.position, half = Math.tan((cam.fov * Math.PI) / 360), d = Math.max(2.2, (big * 0.72) / half);
       t.set(p.x, p.y + c.size.y * c.k * 0.5, p.z); cam.position.set(p.x + d * 0.42, p.y + c.size.y * c.k * 0.75 + d * 0.12, p.z + d * 0.9);
@@ -482,7 +493,7 @@ export class RoundStand {
   private lookGround() {
     const st = this.st, cam = st.camera, t = st.controls.target, half = Math.tan((cam.fov * Math.PI) / 360);
     if (st.flyer?.on) st.land(); if (st.follow) st.setFollow(null);
-    if (this.where === "pond") { const R = pondR(Math.max(1, this.cells.length)) + BACK, d = (R / half) * 0.86; t.set(0, this.level - 1, 0); cam.position.set(d * 0.1, this.level + d * 0.62, d * 0.78); st.controls.maxDistance = Math.max(st.controls.maxDistance, d * 2); }
+    if (this.own) { const R = this.reachOf(Math.max(1, this.cells.length)), d = (R / half) * 0.86; t.set(0, this.level - 1, 0); cam.position.set(d * 0.1, this.level + d * 0.62, d * 0.78); st.controls.maxDistance = Math.max(st.controls.maxDistance, d * 2); }
     else {
       const b = new THREE.Box3(); for (const c of this.cells) { const r = (Math.max(c.size.x, c.size.z) * c.k) / 2 + 0.6; b.expandByPoint(c.spot.clone().add(new THREE.Vector3(-r, 0, -r))); b.expandByPoint(c.spot.clone().add(new THREE.Vector3(r, Math.max(1, c.size.y * c.k), r))); }
       if (b.isEmpty()) return;
@@ -526,7 +537,7 @@ export class RoundStand {
       /* the view goes with the one he is working on */
       if (c === one && !st.flyer?.on) { const mx = p.x - px, mz = p.z - pz; st.controls.target.x += mx; st.controls.target.z += mz; st.camera.position.x += mx; st.camera.position.z += mz; }
     }
-    if (this.where === "pond") this.welcome(dt);
+    if (this.own) this.welcome(dt);
     if (this.skin.length) this.skinMat.uniforms.t!.value = this.clock;
     this.group.updateMatrixWorld(); st.dirty = true;
   }
@@ -538,12 +549,12 @@ export class RoundStand {
     if (!this.before) this.before = { file: st.gen instanceof PlaceWorld ? ((st.gen.place as unknown as { f: PlaceFile }).f) : null, cells: st.gen instanceof PlaceWorld ? (st.gen.place as unknown as { cells?: Uint16Array }).cells : undefined, hid: [] };
     for (let i = 0; i < 24 && st.gen && this.ver === me; i++) { st.gen.group.position.x -= dir * (1 + i * 0.5); st.dirty = true; st.wakeFights(); await new Promise((r) => setTimeout(r, 16)); }
     if (st.disposed || this.ver !== me || !this.before) return;
-    const f = pondPlace(n);
+    const f = this.arena ? arenaPlace(this.arena, n) : pondPlace(n);
     st.loadPlace(f); this.level = f.level; this.met = new Set(st.guests.map((g) => g.id)); this.visits = [];
     /* this place is the crocodiles' own: what stood by him waits until he is back */
     const hide = [st.anvil?.now?.root === st.root ? null : st.root, st.anvil?.group ?? null, ...st.guests.map((g) => g.root)].filter((o): o is THREE.Object3D => !!o && o.visible);
     for (const o of hide) { o.visible = false; this.before.hid.push(o); }
-    const R = pondR(n) + 5, l = ledges(n), between = (l[0]!.out + (l[1]?.out ?? l[0]!.out + 1)) / 2, w = st.world;
+    const R = this.ringOf(n) + 5, l = this.spots(n), between = (l[0]!.out + (l[1]?.out ?? l[0]!.out + 1)) / 2, w = st.world;
     if (w) { w.person.position.set(Math.cos(between) * R, this.level, Math.sin(between) * R); if (st.person) st.person.home = { x: w.person.position.x, z: w.person.position.z, r: 2 }; }
     this.slide = { t: 0, dir }; this.stepSlide(0);
   }
@@ -569,18 +580,31 @@ export class RoundStand {
       this.met.add(g.id);
       const ground = (x: number, z: number) => st.groundAt(x, z), free = this.cells.find((c) => c.gone && !c.go);
       if (free?.ledge && /croc/i.test(g.id + g.stateNow().name)) { free.go = free.spot; g.place(free.spot.x - Math.cos(free.ledge.out) * 2, free.spot.z - Math.sin(free.ledge.out) * 2, ground); continue; }
-      const c = st.camera.position, back = Math.atan2(c.z, c.x) + (Math.random() - 0.5) * 1.2, R = pondR(this.cells.length);
+      const c = st.camera.position, back = Math.atan2(c.z, c.x) + (Math.random() - 0.5) * 1.2, R = this.ringOf(this.cells.length);
       let far = 80; for (; far > R + 14; far -= 3) { const x = Math.cos(back) * far, z = Math.sin(back) * far; if (gen.waterAt(x, z) === null && Math.abs(gen.groundAt(x, z) - this.level) < 9) break; }
       g.place(Math.cos(back) * far, Math.sin(back) * far, ground);
       const side = Math.random() < 0.5 ? 1 : -1, at = (a: number, r: number) => ({ x: Math.cos(a) * r, z: Math.sin(a) * r });
       this.visits.push({ id: g.id, wait: 0, left: [at(back + side * 0.18, R + (far - R) * 0.55), at(back - side * 0.12, R + 13), at(back + side * 0.3, R + 9), at(back + side * 0.8, R + 10)] });
     }
     for (const v of [...this.visits]) {
+      const g = st.guest(v.id);
+      if (!g) { this.visits.splice(this.visits.indexOf(v), 1); continue; }
+      /* 🎪 SANDSTAGE2: one whose own walk will not take it is carried along the ground at a walking pace, turning as it goes */
+      if (v.glide) {
+        const p = g.base, dx = v.glide.x - p.x, dz = v.glide.z - p.z, d = Math.hypot(dx, dz), sp = 1.3 * Math.max(1, Math.sqrt(g.size ?? 1));
+        g.heading += Math.atan2(Math.sin(Math.atan2(dx, dz) - g.heading), Math.cos(Math.atan2(dx, dz) - g.heading)) * Math.min(1, dt * 4);
+        if (d < 0.3) { v.glide = null; v.wait = 2 + Math.random() * 3; continue; }
+        g.place(p.x + Math.sin(g.heading) * Math.min(d, sp * dt), p.z + Math.cos(g.heading) * Math.min(d, sp * dt), (x, z) => st.groundAt(x, z));
+        continue;
+      }
       if ((v.wait -= dt) > 0) continue;
-      const to = v.left.shift(); if (!to || !st.guest(v.id)) { this.visits.splice(this.visits.indexOf(v), 1); continue; }
-      const g = st.guest(v.id)!, p = g.root.position, far = Math.hypot(to.x - p.x, to.z - p.z);
-      /* a file with no walk the sandbox knows (its steps are made on the spot) is set down by the water, not left out of sight */
-      if (!st.walkTo(v.id, to.x, to.z)) { const last = v.left.at(-1) ?? to; g.place(last.x, last.z, (x, z) => st.groundAt(x, z)); this.visits.splice(this.visits.indexOf(v), 1); continue; }
+      const to = v.left.shift(); if (!to) { this.visits.splice(this.visits.indexOf(v), 1); continue; }
+      const p = g.root.position, far = Math.hypot(to.x - p.x, to.z - p.z);
+      if (!st.walkTo(v.id, to.x, to.z)) {
+        /* still loading its moves: tried again in a moment; after that it is carried */
+        if ((v.tries = (v.tries ?? 0) + 1) < 6) { v.left.unshift(to); v.wait = 1; continue; }
+        v.glide = to; continue;
+      }
       v.wait = far / 2 + 3 + Math.random() * 3;
     }
   }
