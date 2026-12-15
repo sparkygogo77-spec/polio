@@ -10,7 +10,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OURS = path.join(here, "feel.json");
@@ -32,7 +32,7 @@ export function same(from) {
   return norm(fs.readFileSync(g)) === norm(fs.readFileSync(OURS));
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isMain = import.meta.url === pathToFileURL(process.argv[1] ?? "").href;
 if (isMain) {
   const i = process.argv.indexOf("--from");
   const from = i > 0 ? process.argv[i + 1] : undefined;

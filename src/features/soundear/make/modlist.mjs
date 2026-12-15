@@ -7,8 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url)), R = path.join(process.argv[2], "src/main/java/com/sparky/lanternring");
-const own = Object.keys(JSON.parse(fs.readFileSync(path.join(process.argv[2], "src/main/resources/assets/lanternring/sounds.json"), "utf8")));
+const GAME = process.argv[2] ?? ""; /* a named value: a bundler that sees argv inside path.join traces the whole repo (tests/trace-safe-paths.mjs) */
+const HERE = path.dirname(fileURLToPath(import.meta.url)), R = path.join(GAME, "src/main/java/com/sparky/lanternring");
+const own = Object.keys(JSON.parse(fs.readFileSync(path.join(GAME, "src/main/resources/assets/lanternring/sounds.json"), "utf8")));
 /** The mod's creatures and guns that have a voice in this library now. */
 const FITS = { Mammoth: "mammoth", Rotwalker: "zombie", BroodSpider: "spider", ZombieGun: "gun_pistol", GunSounds: "gun_pistol", Standins: "" };
 const AT = { getAmbientSound: "idle", getHurtSound: "hurt", getDeathSound: "death", playStepSound: "step" };
