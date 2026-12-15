@@ -127,7 +127,7 @@ try {
   await page.locator(L + '[data-cpage-show="usage"]').click();
   check("⋯ brings it back", (await page.locator(L + '[data-cpage-key="usage"]').count()) === 1);
 
-  for (const look of ["side", "line", "home", "row"]) {
+  for (const look of ["side", "line", "home", "rowline", "slim", "grow", "flat", "row"]) {
     if (!(await page.locator(L + "[data-cpage-tray]").count())) await page.locator(L + "[data-cpage-more]").click();
     await page.locator(L + `[data-cpage-look="${look}"]`).click();
     await page.locator(L + "[data-cpage-more]").click();

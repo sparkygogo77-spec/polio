@@ -43,7 +43,7 @@ function Key({ page, on, shape, facts, count, last, onPick, look }: { page: Page
   const inPicture = shape === "tile" || shape === "side";
   const number = count ? <b data-cpage-count={page} style={{ color: p.colour, fontWeight: 800, whiteSpace: "nowrap", ...(inPicture ? { position: "absolute", right: -1, bottom: -1, padding: "0 3px", borderRadius: "5px 0 2px 0", fontSize: 10, lineHeight: "12px", background: GROUND } : {}) }}>{count}</b> : null;
   return (
-    <span data-cpage-key-box={page} className="group relative flex min-w-0" style={{ flex: shape === "slim" ? "1 1 0" : row ? (on ? "1 1 auto" : "0 0 auto") : shape === "tile" ? (look === "rowline" && !on ? "0.6 1 0" : "1 1 0") : "none" }}>
+    <span data-cpage-key-box={page} className="group relative flex min-w-0" style={{ flex: shape === "slim" ? "1 0 auto" : row ? (on ? "1 1 auto" : "0 0 auto") : shape === "tile" ? (look === "rowline" && !on ? "0.6 1 0" : "1 1 0") : "none" }}>
       <InfoTip words={p.about}>
         <button type="button" data-cpage-key={page} aria-pressed={on} aria-label={`${p.name}${count ? `, ${count}` : ""}`} onClick={onPick}
           className="flex w-full min-w-0 transition-transform active:scale-[.97]"
@@ -137,7 +137,7 @@ function Frame({ s, from, away, covered, children }: FrameProps) {
           {more}
         </nav>
       ) : (
-        <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} shrink-0 items-stretch`} style={{ gap: s.look === "flat" ? 2 : 4, padding: TALL_LOOKS.includes(s.look) ? "6px 6px 5px" : "4px 6px" }}>{keys(TALL_LOOKS.includes(s.look) ? "tile" : s.look === "slim" ? "slim" : "chip")}{more}</nav>
+        <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} shrink-0 items-stretch${s.look === "slim" ? " flex-wrap" : ""}`} style={{ gap: s.look === "flat" ? 2 : 4, padding: TALL_LOOKS.includes(s.look) ? "6px 6px 5px" : "4px 6px" }}>{keys(TALL_LOOKS.includes(s.look) ? "tile" : s.look === "slim" ? "slim" : "chip")}{more}</nav>
       )}
       {side ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{tray && !covered ? <div style={{ paddingTop: 6 }}><Tray s={s} /></div> : null}{children}</div>
