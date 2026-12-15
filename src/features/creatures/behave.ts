@@ -137,10 +137,46 @@ export const ITEM = /lantern|(^|[\s_/.-])(ring|item|tool|sword|weapon|shield|sta
 /** By the model's name and its file's own name only: never the folders (J's whole library sits in "LanternLive" and
  *  the Helper's project is "lanterns"). */
 export function isItem(name: string, url = ""): boolean {
-  const path = (() => { try { return new URL(url, "http://x").searchParams.get("path") ?? url; } catch { return url; } })();
-  const file = decodeURIComponent(path.split(/[?#]/)[0] ?? "").split(/[\\/]/).pop() ?? "";
-  return ITEM.test(name) || ITEM.test(file);
+  return thingOf(name, url) !== null;
 }
+
+/* 💍 ITEMFIX (J, 15 Dec 2026: "it thinks my gold blcok is nesting, and my rings are for some reason letting villagers be
+   because they ate? they should only be items"). Two holes in the rule above, not in the names:
+   - a model chat names its takes after its lane ("ringten", "gun10", "lanterns2"): the word is the item, the rest is the
+     take, so each word of the name is also read without a trailing "ten", number or plural;
+   - a block was nothing to it (gold_block_A, polished_deepslate_B, quartz_pillar_C): a block is a thing too, and is told
+     by the game's block words and by the light lab's own block list (`models/light/kit`). */
+const ITEM_WORD = /^(lantern|ring|item|tool|sword|weapon|shield|staff|wand|gun|pistol|revolver|rifle|shotgun|gundepth|arsenal|deagle|an94|awm|fiveseven|gauntlet|glove)$/i;
+const BLOCK_WORD = /^(block|slab|stairs?|planks?|bricks?|tiles?|pillar|ore|cobblestone|deepslate|blackstone|quartz|obsidian|terracotta|concrete|wool|glowstone|netherrack|basalt|lava)$/i;
+/** The light lab's blocks (`models/light/kit/kit.ts` KIT ids): kept here as words so this file stays import-free. */
+export const LAB_BLOCKS = ["diamond_block", "iron_block", "gold_block", "nether_bricks", "polished_blackstone", "polished_blackstone_bricks", "chiseled_polished_blackstone", "polished_deepslate", "deepslate_bricks", "deepslate_tiles", "chiseled_deepslate", "quartz_block", "chiseled_quartz_block", "quartz_bricks", "quartz_pillar", "smooth_quartz", "lava_still"];
+/** A name's words: split at spaces, marks and case changes ("RingTen" is ring, ten). */
+const wordsOf = (s: string) => s.replace(/\.(glb|gltf|blend|bbmodel)$/i, "").replace(/([a-z])([A-Z])/g, "$1 $2").split(/[\s_/.\-]+/).filter(Boolean);
+/** A word without the take it carries: "ringten" ring, "gun10" gun, "lanterns" lantern. */
+const stem = (w: string) => w.replace(/(ten|\d+)$/i, "").replace(/s$/i, "");
+const fileOf = (url: string) => { const path = (() => { try { return new URL(url, "http://x").searchParams.get("path") ?? url; } catch { return url; } })(); return decodeURIComponent(path.split(/[?#]/)[0] ?? "").split(/[\\/]/).pop() ?? ""; };
+/** One name (or file name): "item", "block" or null. */
+function thingOfName(s: string): "item" | "block" | null {
+  if (!s) return null;
+  if (ITEM.test(s)) return "item";
+  const words = wordsOf(s);
+  if (words.some((w) => ITEM_WORD.test(w) || ITEM_WORD.test(stem(w)))) return "item";
+  const low = words.map((w) => w.toLowerCase()), joined = low.join("_");
+  if (LAB_BLOCKS.some((b) => joined === b || joined.startsWith(`${b}_`))) return "block";
+  if (low.some((w) => BLOCK_WORD.test(w))) return "block";
+  return null;
+}
+/**
+ * 💍 ITEMFIX: what a model is when it is not a creature: an item (held, dropped, looked over) or a block (placed, solid,
+ * still), else null (it lives). By its name and its file's own name, never the folders. Neither ever gets a mind, a
+ * hunger, a creature's clip or a speech line.
+ */
+export function thingOf(name: string, url = ""): "item" | "block" | null {
+  const a = thingOfName(name), b = thingOfName(fileOf(url));
+  return a === "item" || b === "item" ? "item" : a ?? b;
+}
+/** 💍 ITEMFIX: a block: placed as a block, solid, still. */
+export const isBlock = (name: string, url = "") => thingOf(name, url) === "block";
 
 /** The sheet for a model (by its name and file), or null: it lives by its plain needs. */
 export function sheetOf(name: string): Sheet | null {

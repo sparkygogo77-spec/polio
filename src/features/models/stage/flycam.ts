@@ -108,6 +108,8 @@ export function playDress(this: ModelStage) {
   /* 🔨 ANVILFORGE: Aim: the sights come up with the gun */
   if (this.aimNext && kit && playing && this.holding) { this.aimNext = false; if (kit.holdsGun()) kit.gun.lockAim(); }
   if (!playing) held.delete(this);
+  /* 💍 ITEMFIX: the sandbox's block models are solid to walk against and stand on. */
+  if (kit && playing) kit.edits.setModels(this.blockCells());
   if (kit) {
     /* 🌫 SANDREAL3: while the first-person lab rides on this Play, its arm is the one on screen. */
     kit.show(playing && !this.labRider());
@@ -121,6 +123,7 @@ export function playDress(this: ModelStage) {
     const still = this.paused, passed = still ? 0 : (now - last) / 1000;
     kit.frozen = still;
     const f = this.flyer;
+    f.onDrop = () => this.dropHeld();
     f.onUse = () => { if (!this.anvilHere()) return false; f.freeMouse(); const r = this.renderer.domElement.getBoundingClientRect(); openAnvil({ x: r.width / 2, y: r.height / 2 }); return true; };
     const creatures = (): Creature[] => {
       const out: Creature[] = [];

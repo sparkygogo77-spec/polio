@@ -26,7 +26,7 @@ import { registerSettings } from "@/features/tune/registry";
 import { Stitch, chainOpening, pairsOpening } from "./stitch";
 import { BITE, biteStyleOf, startBite, stepBite, type Bite } from "./bite";
 import { LegStand } from "./legReach";
-import { Patrol, mayBe, sheetOf, type Sheet, isItem } from "./behave";
+import { Patrol, mayBe, sheetOf, type Sheet, isItem, isBlock } from "./behave";
 import { Ragdoll } from "./ragdoll";
 import { Drips } from "./drip";
 
@@ -481,6 +481,8 @@ export class Guest {
   auto = true;
   /** 🌫 SANDREAL3: a held thing (a lantern, a ring), not an animal: it never thinks, wanders or follows. */
   readonly item: boolean;
+  /** 💍 ITEMFIX: a block (gold_block_A): it stands on the block grid, one block big, solid and still, and plays nothing. */
+  readonly block: boolean;
   /** 🌊 SIMVIEW3: it lives in water (a shark, a fish, a crab of the sea floor): placed in water and kept there. */
   readonly water: boolean;
   /** 🦖 BEHAVE: its researched behaviour sheet (`behave.ts`), its patrol round, its ragdoll once dead, the water running off it. */
@@ -583,6 +585,7 @@ export class Guest {
     this.sheet = sheetOf(name + " " + url);
     /* 🌫 SANDREAL3: a lantern, a ring, an item: no mind of its own (`behave.ts` ITEM). */
     this.item = isItem(name, url);
+    this.block = isBlock(name, url);
     if (this.item) this.auto = false;
     this.water = water || this.sheet?.habitat === "water";
     this.breath = new Breath(id);
@@ -638,7 +641,9 @@ export class Guest {
     const gltf = await loadBody(new GLTFLoader(), url);
     const seed = [...id].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 11);
     /* 🕷 MOBSET: the species' whole movement set (borrowed from a same-rig sibling, else made). */
-    const clips = await fillClips(url, gltf.scene, mergeParts(gltf.animations ?? [])).catch(() => gltf.animations ?? []);
+    /* 💍 ITEMFIX (J: "my rings are for some reason letting villagers be because they ate?"): a thing keeps only its own
+       clips: no walk, eat or sleep borrowed from a creature or made for it. */
+    const clips = isItem(name, url) ? mergeParts(gltf.animations ?? []) : await fillClips(url, gltf.scene, mergeParts(gltf.animations ?? [])).catch(() => gltf.animations ?? []);
     const g = new Guest(id, name, url, gltf.scene, clips, opts.floor, opts.y, seed, !!opts.water);
     g.measureSwims();
     g.restNow(1 + g.r() * 2);
@@ -646,7 +651,28 @@ export class Guest {
     g.lift = -footGap(g.root, g.body, g.props);
     g.measureTall();
     g.weigh();
+    if (g.block) g.blockSize();
     return g;
+  }
+
+  /** 💍 ITEMFIX: a block is one block big, whatever size its file is. */
+  private blockSize() {
+    this.mixer.stopAllAction();
+    this.root.scale.setScalar(1); this.root.quaternion.identity(); this.root.updateMatrixWorld(true);
+    const s = new THREE.Box3().setFromObject(this.root).getSize(new THREE.Vector3()), long = Math.max(s.x, s.y, s.z);
+    if (long > 1e-4) this.setSize(1 / long);
+    this.heading = this.face;
+  }
+  /** 💍 ITEMFIX: the block cell it fills, as the play layer counts them (x, y, z of its lowest corner). */
+  cell(): [number, number, number] { return [Math.floor(this.base.x), Math.round(this.base.y), Math.floor(this.base.z)]; }
+  /** 💍 ITEMFIX: a block sits square in its cell on the ground and does nothing else. */
+  private stillBlock(ground: (x: number, z: number) => number | null) {
+    const x = Math.floor(this.base.x) + 0.5, z = Math.floor(this.base.z) + 0.5, g = ground(x, z);
+    this.base.set(x, g === null ? this.base.y : Math.round(g), z);
+    this.state = "rest"; this.target = null; this.task = null;
+    this.root.position.copy(this.base); if (this.floor) this.root.position.y += this.lift * this.size;
+    this.root.quaternion.identity();
+    this.root.updateMatrixWorld(true);
   }
 
   /** Its radius on the ground (half its longer side), at its size now. */
@@ -1258,6 +1284,7 @@ export class Guest {
   /** Each frame: walk, turn, rest, act; stands on the ground (or swims in mid water); the clip plays. */
   step(dt: number, ground: (x: number, z: number) => number | null) {
     this.groundFn = ground;
+    if (this.block) { this.stillBlock(ground); return; }
     if (this.fighter && (this.task?.kind !== "fight" || !this.foe)) this.fighter = null;
     const pace = this.pace, t = dt * pace;
     this.headLook.restore();

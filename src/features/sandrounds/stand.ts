@@ -330,7 +330,8 @@ export class RoundStand {
   /** Pixels round the view that panels take (the page says). */
   keep = { left: 60, right: 280, top: 90, bottom: 110 };
   /* 🔀 MERGEALL7: never while he walks in it: Play changes the bars, and standing back to see them all threw him out of Play */
-  fit(k: RoundStand["keep"]) { const was = this.keep; this.keep = k; if (this.id && !this.st.flyer?.on && this.view === "grid" && (Object.keys(k) as (keyof typeof k)[]).some((x) => Math.abs(k[x] - was[x]) > 12)) { this.lookGrid(); this.st.wakeFights(); } }
+  /* 💍 ITEMFIX: never while a thing is held up to be looked over (leaving Play to look at a dropped ring moved the view off it) */
+  fit(k: RoundStand["keep"]) { const was = this.keep; this.keep = k; if (this.id && !this.st.flyer?.on && this.st.anvil?.state !== "up" && this.view === "grid" && (Object.keys(k) as (keyof typeof k)[]).some((x) => Math.abs(k[x] - was[x]) > 12)) { this.lookGrid(); this.st.wakeFights(); } }
 
   /** The option under the pointer in the grid. */
   hit(ray: THREE.Ray): string | null {
@@ -446,7 +447,7 @@ export class RoundStand {
       if (c.item.key === this.key && this.view === "one") this.bringGround(c);
       await new Promise((r) => setTimeout(r, 16));
     }
-    if (this.view === "grid" && !this.arriving) this.lookGround();
+    if (this.view === "grid" && !this.arriving && this.st.anvil?.state !== "up") this.lookGround();
     st.sun.stale = true;
   }
   /** A fight file stands by its own ground point; the bank and water in the file give way to the sandbox's own. */

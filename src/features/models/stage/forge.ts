@@ -32,7 +32,7 @@ const keepSeen = (list: string[]) => { try { localStorage.setItem(SEEN, JSON.str
 
 /** The layout round J's anvil, which is at 0, the view's side +z. */
 const STAND = new THREE.Vector3(-1.3, 0, -0.45), POOL = new THREE.Vector3(-2.45, 0, -0.3), OWN = new THREE.Vector3(-1.45, 0, 0.72);
-const v = new THREE.Vector3(), w = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
+const q2 = new THREE.Vector3(), v = new THREE.Vector3(), w = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
 const ease = (k: number) => k * k * (3 - 2 * k);
 
 export class Forge {
@@ -63,13 +63,31 @@ export class Forge {
   private making = "";
   strikes = 0;
   given = 0;
+  /* 💍 ITEMFIX: the polish. How far in the hammer arm is (0 at rest … 1 swinging: no pop into or out of the blows), how
+     open the tongs are now (eased), where the swing is moved so the head lands on the work (learnt as he works, kept),
+     the glow at the hit and how far the last blow landed from the work. */
+  private armW = 0;
+  private openNow = 0.3;
+  private aimFix = new THREE.Vector3();
+  private hitGlow = 0;
+  private jolt = 0;
+  private glow = hitGlow();
+  /* 💍 ITEMFIX: he stood 1.2 blocks from his own anvil and his arm and hammer reach 1.1: no blow could land. He steps in
+     for the blows and back out after, his feet walking (where he stands, how far in he is now, how fast he goes). */
+  private home = new THREE.Vector3(NaN, 0, 0);
+  private stepIn = 0;
+  private stepSpeed = 0;
+  /** How much nearer still he has had to come where the ground puts his anvil out of reach, and what the aim still missed by. */
+  private inMore = 0;
+  private short = 0;
+  miss = NaN;
 
   constructor(readonly st: ModelStage, readonly a: Anvil) {
     this.group.name = "forge";
     this.group.add(this.pool, this.own);
     this.group.visible = false;
     this.smith.body.root.visible = false;
-    st.scene.add(this.group, this.smith.body.root, this.sparks.mesh);
+    st.scene.add(this.group, this.smith.body.root, this.sparks.mesh, this.glow);
     st.sun.dress(this.pool); st.sun.dress(this.own); st.sun.dress(this.smith.body.root);
   }
 
@@ -91,6 +109,7 @@ export class Forge {
     }
     const put = (o: THREE.Object3D, s: THREE.Vector3) => { const p = this.spot(s, this.turn); o.position.set(p.x, this.level(p.x, p.z), p.z); o.rotation.y = this.turn; };
     put(this.pool, POOL); put(this.own, OWN); put(this.smith.body.root, STAND);
+    this.home.copy(this.smith.body.root.position); this.stepIn = 0; this.inMore = 0;
     this.own.rotation.y += Math.PI / 2;
     this.tip.copy(this.over(this.pool, 0.35));
     this.group.updateMatrixWorld(true);
@@ -253,16 +272,19 @@ export class Forge {
     j.t += dt * j.speed;
     const { step, k } = forgeAt(j.t), e = ease(k);
     const high = this.over(this.pool, 0.35), deep = this.over(this.pool, -0.12), own = this.over(this.own, 0.07), goal = this.goal(j), wait = this.over(this.own, 0.3);
-    let open = 0.15, hammer = -1;
+    let open = 0.15, hammer = -1, hit = false;
+    this.walkIn(step === "turn" ? e : step === "strike" ? 1 : step === "carry" ? 1 - e : 0, dt);
     switch (step) {
       case "reach": this.tip.lerp(high, 1 - Math.exp(-dt * 12)); open = 0.8; break;
       case "dip": this.tip.lerpVectors(high, deep, e); open = 0.8 * (1 - e); break;
       case "pull": this.tip.lerpVectors(deep, high, e); break;
-      case "turn": this.sweep(high, own, e, this.tip); break;
+      /* 💍 ITEMFIX: the hammer comes up as he turns to his anvil, so the first blow starts from it raised */
+      case "turn": this.sweep(high, own, e, this.tip); if (k > 0.3) hammer = 1; break;
       case "strike": {
-        this.tip.copy(own); hammer = hammerAt(k);
-        this.tip.y += 0.012 * hammer;
-        if (blows(this.wasK, k) > 0) { this.sparks.burst(own, 0.4); this.strikes++; clang(this.st.camera.position.distanceTo(own)); }
+        /* 💍 ITEMFIX: the piece is held still in the jaws (no bob, no slide); each blow knocks it a hair down */
+        this.tip.copy(own); this.tip.y -= 0.008 * this.jolt; hammer = hammerAt(k);
+        /* the frame of a blow shows the hammer down on the work, however long the frame was */
+        if (blows(this.wasK, k) > 0) { hit = true; hammer = 0; }
         this.wasK = k; break;
       }
       case "carry": this.sweep(own, goal, e, this.tip); break;
@@ -275,8 +297,17 @@ export class Forge {
       if (j.what === "whole") { this.a.holder.visible = held; if (held) { this.a.holder.position.copy(this.tip); this.a.holder.quaternion.slerp(this.a.turn, 1 - Math.exp(-dt * 6)); this.a.holder.updateMatrixWorld(true); } }
       else { j.show.visible = held; j.show.position.copy(this.tip); j.show.quaternion.copy(this.a.holder.quaternion); }
     }
-    if (j.skin) j.skin.heat = heatAt(j.t);
+    /* 💍 ITEMFIX: each blow brightens the piece for a moment */
+    if (j.skin) j.skin.heat = Math.min(1, heatAt(j.t) + this.hitGlow * 0.3);
     this.pose(this.tip, open, hammer, own, dt);
+    if (hit) {
+      const at = this.headAt();
+      this.miss = at.distanceTo(this.strikeSpot(own));
+      this.sparks.burst(at.y > own.y + 0.3 ? own : at.setY(own.y + 0.03), 0.45);
+      this.glow.position.copy(own).y += 0.04;
+      this.hitGlow = 1; this.jolt = 1; this.strikes++;
+      clang(this.st.camera.position.distanceTo(own));
+    }
     if (j.t >= startOf("back") && j.show) this.hand(j);
     if (step === "done") { this.jobs.shift(); if (!this.jobs.length) { if (this.view) { this.view.back = true; this.view.k = 0; } this.st.sun.stale = true; } bumpAnvil(); }
   }
@@ -298,7 +329,7 @@ export class Forge {
     const b = this.smith.body, r = b.root, yaw = Math.atan2(tip.x - r.position.x, tip.z - r.position.z);
     let d = yaw - r.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
     r.rotation.y += d * (1 - Math.exp(-dt * 14));
-    b.walk(Math.min(1.2, Math.abs(d) * 2), dt);
+    b.walk(Math.min(1.2, Math.max(Math.abs(d) * 2, this.stepSpeed * 2.2)), dt);
     r.updateMatrixWorld(true);
     const at = b.local(tip), shoulder = v.set(-6 / 16, 1.3, 0.1), dir = w.copy(at).sub(shoulder), far = dir.length();
     dir.normalize();
@@ -306,9 +337,61 @@ export class Forge {
     b.right.reach(fist, 1);
     this.smith.tongs.root.position.copy(fist);
     this.smith.tongs.root.quaternion.setFromUnitVectors(v.set(0, 0, 1), at.clone().sub(fist).normalize());
-    this.smith.tongs.open(open);
-    if (hammer >= 0) { const o = b.local(own); b.left.reach(v.set(o.x + 0.2, o.y + 0.28 + hammer * 0.5, Math.max(0.25, o.z - 0.35)), 1); this.smith.hammer.rotation.x = Math.PI / 2 + 0.5 - hammer * 0.9; } else { b.rest(Math.min(1, dt * 9), "left"); this.smith.hammer.rotation.x *= 0.9; }
+    /* 💍 ITEMFIX: the jaws ease open and shut (they jumped between steps) */
+    this.openNow += (open - this.openNow) * (1 - Math.exp(-dt * 14));
+    this.smith.tongs.open(this.openNow);
+    /* 💍 ITEMFIX: the hammer arm comes in and goes out over a moment instead of jumping to the work; while it swings it
+       follows the blow exactly, and its aim is moved by what the head missed by at the last landings */
+    this.armW += ((hammer >= 0 ? 1 : 0) - this.armW) * (1 - Math.exp(-dt * 9));
+    if (hammer >= 0) {
+      const o = b.local(own), fast = this.armW > 0.97 ? 1 : 1 - Math.exp(-dt * 16);
+      /* where the head would be, down on the work, worked out before the blow (the arm's pose put back after) */
+      if (this.armW > 0.3) this.probeAim(o, own);
+      b.left.reach(v.set(o.x + 0.2, o.y + 0.28 + hammer * 0.5, Math.max(0.25, o.z - 0.35)).add(this.aimFix), fast);
+      const angle = Math.PI / 2 + 0.5 - hammer * 0.9;
+      this.smith.hammer.rotation.x += (angle - this.smith.hammer.rotation.x) * fast;
+
+    } else { b.rest(Math.min(1, dt * 9), "left"); this.smith.hammer.rotation.x *= Math.exp(-dt * 6); }
     const h = b.head; h.rotation.x += (Math.max(-0.1, Math.min(0.55, 1.6 - at.y)) * 0.6 - h.rotation.x) * Math.min(1, dt * 8); h.rotation.y *= 0.9;
+  }
+
+  /** 💍 ITEMFIX: toward his own anvil (`want` 0 at his place … 1 in reach of the work), eased so he never jumps. */
+  private walkIn(want: number, dt: number) {
+    if (!Number.isFinite(this.home.x)) { this.stepSpeed = 0; return; }
+    const r = this.smith.body.root, to = w.copy(this.own.position).sub(this.home).setY(0), far = to.length();
+    /* in for the blows and still short of the work: a shuffle nearer, never into the anvil */
+    if (want > 0.4 && this.stepIn > 0.4 && this.armW > 0.3 && this.short > 0.04) this.inMore = Math.min(0.3, this.inMore + dt * 1.2);
+    const reach = Math.max(0, Math.min(far - 0.5, far - 0.78 + this.inMore));
+    const was = this.stepIn;
+    this.stepIn += (want - this.stepIn) * (1 - Math.exp(-dt * 6));
+    if (Math.abs(want - this.stepIn) < 1e-3) this.stepIn = want;
+    const k = ease(this.stepIn);
+    r.position.copy(this.home).addScaledVector(to.normalize(), reach * k);
+    r.position.y = this.level(r.position.x, r.position.z);
+    this.stepSpeed = dt > 0 ? (Math.abs(this.stepIn - was) * reach) / dt : 0;
+  }
+  /** 💍 ITEMFIX: the middle of the hammer's head in the world. */
+  private headAt(): THREE.Vector3 {
+    const head = this.smith.hammer.children[1] ?? this.smith.hammer;
+    this.smith.body.root.updateMatrixWorld(true);
+    return new THREE.Box3().setFromObject(head).getCenter(new THREE.Vector3());
+  }
+  /** 💍 ITEMFIX: where the head's middle is when it sits on the work: half its own height over the piece. */
+  private strikeSpot(own: THREE.Vector3) { const b = new THREE.Box3().setFromObject(this.smith.hammer.children[1] ?? this.smith.hammer); return own.clone().setY(own.y + Math.max(0.03, (b.max.y - b.min.y) / 2)); }
+  /** 💍 ITEMFIX: the arm is put down on the work as it would be at the blow, the head's miss moves the swing's aim (in the
+   *  smith's own space), twice, and the arm and hammer are put back as they were. */
+  private probeAim(o: THREE.Vector3, own: THREE.Vector3) {
+    const b = this.smith.body, arm = b.left as unknown as { at: THREE.Vector3 }, keep = arm.at.clone(), turn = this.smith.hammer.rotation.x;
+    const want = this.strikeSpot(own);
+    for (let i = 0; i < 2; i++) {
+      b.left.reach(q2.set(o.x + 0.2, o.y + 0.28, Math.max(0.25, o.z - 0.35)).add(this.aimFix), 1);
+      this.smith.hammer.rotation.x = Math.PI / 2 + 0.5;
+      const d = b.local(want).sub(b.local(this.headAt()));
+      this.aimFix.addScaledVector(d, 0.8);
+      if (this.aimFix.length() > 1.2) this.aimFix.setLength(1.2);
+    }
+    this.short = this.headAt().distanceTo(want);
+    arm.at.copy(keep); this.smith.hammer.rotation.x = turn;
   }
 
   /* ------------------------------------------------------------------------------------------- live: apart, on, numbers */
@@ -402,6 +485,13 @@ export class Forge {
     if (this.parts.length && this.spread(dt)) { moving = true; this.st.sun.stale = true; }
     for (const c of [...this.cooling]) { c.left -= dt; c.skin.heat = Math.max(0, c.left) * 0.25; if (c.left <= 0) { c.skin.off(); this.cooling.splice(this.cooling.indexOf(c), 1); } moving = true; }
     if (this.sparks.step(dt)) moving = true;
+    /* 💍 ITEMFIX: the glow at the hit fades; the knock settles */
+    if (this.hitGlow > 0.002 || this.jolt > 0.002) {
+      this.hitGlow *= Math.exp(-dt * 9); this.jolt *= Math.exp(-dt * 22);
+      this.glow.visible = this.hitGlow > 0.02; this.glow.scale.setScalar(0.25 + this.hitGlow * 0.5);
+      (this.glow.material as THREE.SpriteMaterial).opacity = Math.min(1, this.hitGlow * 1.2);
+      moving = true;
+    } else if (this.glow.visible) this.glow.visible = false;
     this.aimLamp();
     if (moving) this.st.dirty = true;
   }
@@ -410,12 +500,13 @@ export class Forge {
     if (!this.st.flyer?.on && this.inTheWay()) this.settle();
     if (c.distanceToSquared(b.root.position) > 400) return;
     const rest = this.over(this.own, 0.25 + Math.sin(this.clock * 1.5) * 0.008);
+    this.walkIn(0, dt);
     this.tip.lerp(rest, 1 - Math.exp(-dt * 5));
     this.pose(this.tip, 0.3, -1, rest, dt);
   }
   state() {
     return {
-      busy: this.busy, doing: this.doing, left: this.left, step: this.jobs[0] ? forgeAt(this.jobs[0].t).step : null, strikes: this.strikes, given: this.given, apart: this.isApart, shown: this.group.visible,
+      busy: this.busy, doing: this.doing, left: this.left, step: this.jobs[0] ? forgeAt(this.jobs[0].t).step : null, strikes: this.strikes, miss: Number.isFinite(this.miss) ? Math.round(this.miss * 1000) / 1000 : null, aim: this.aimFix.toArray().map((x) => Math.round(x * 100) / 100), reach: this.smith.body.left.miss(this.headAt()), glow: Math.round(this.hitGlow * 100) / 100, arm: Math.round(this.armW * 100) / 100, given: this.given, apart: this.isApart, shown: this.group.visible,
       parts: this.parts.map((p) => ({ group: p.group, kind: p.kind, on: p.on, owed: p.owed, visible: p.nodes.every((n) => n.o.visible), out: Math.round(p.out * 100) / 100 })),
       lamp: this.lamp ? Math.round(this.lamp.intensity * 100) / 100 : 0, key: this.a.now ? partKey(this.a.now.url) : null,
       tongs: this.jobs[0] ? Math.round(this.smith.tongs.root.getWorldPosition(new THREE.Vector3()).distanceTo(this.tip) * 1000) / 1000 : null,
@@ -424,9 +515,25 @@ export class Forge {
   dispose() {
     this.finish(false); this.lampOff();
     this.lamp?.target.removeFromParent(); this.lamp?.removeFromParent(); this.beam?.removeFromParent();
-    for (const o of [this.group, this.smith.body.root, this.sparks.mesh]) o.removeFromParent();
-    this.lava.tex.dispose();
+    for (const o of [this.group, this.smith.body.root, this.sparks.mesh, this.glow]) o.removeFromParent();
+    this.lava.tex.dispose(); this.glow.material.map?.dispose(); this.glow.material.dispose();
   }
+}
+
+/** 💍 ITEMFIX: the flash where the hammer lands: a soft orange glow facing the eye (no light added, so nothing in the
+ *  world has to be drawn again a new way). */
+function hitGlow(): THREE.Sprite {
+  const c = typeof document === "undefined" ? null : document.createElement("canvas");
+  let map: THREE.Texture | null = null;
+  if (c) {
+    c.width = c.height = 32;
+    const g = c.getContext("2d");
+    if (g) { const r = g.createRadialGradient(16, 16, 0, 16, 16, 16); r.addColorStop(0, "rgba(255,240,190,1)"); r.addColorStop(0.35, "rgba(255,150,40,0.75)"); r.addColorStop(1, "rgba(255,80,0,0)"); g.fillStyle = r; g.fillRect(0, 0, 32, 32); }
+    map = new THREE.CanvasTexture(c);
+  }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: 0xffb060, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, opacity: 0 }));
+  s.name = "forge hit glow"; s.visible = false; s.raycast = () => {};
+  return s;
 }
 
 /* ---- the blow, made here (no file): a short ring of metal ---- */

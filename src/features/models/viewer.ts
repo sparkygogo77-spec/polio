@@ -704,6 +704,10 @@ export class ModelStage {
   anvil: anvil.Anvil | null = null;
   holding: HeldItem | null = null;
   mainIsItem() { return anvil.mainIsItem.call(this); }
+  /** 💍 ITEMFIX */
+  mainIsBlock() { return anvil.mainIsBlock.call(this); }
+  blockMain() { anvil.blockMain.call(this); }
+  blockCells() { return anvil.blockCells.call(this); }
   anvilOf() { return anvil.anvilOf.call(this); }
   anvilSpot() { anvil.anvilSpot.call(this); }
   anvilMain() { anvil.anvilMain.call(this); }
@@ -726,6 +730,8 @@ export class ModelStage {
     if (!this.paused) this.person?.step(dt);
   }
   anvilHere() { return anvil.anvilHere.call(this); }
+  /** 💍 ITEMFIX: Q drops what is in your hand. */
+  dropHeld() { return anvil.dropHeld.call(this); }
   anvilState() { return anvil.anvilState.call(this); }
   /** In a sandbox world (Play walks in it; without one Play opens its own block world). */
   get sandboxed() { return !!this.world; }
