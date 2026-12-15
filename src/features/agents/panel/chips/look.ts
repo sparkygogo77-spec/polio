@@ -35,6 +35,11 @@ export const CHIP_LOOKS = [
   { key: "g", name: "Line to read, arrow to do", why: "Things you point at are underlined; things that order work are arrows." },
   { key: "h", name: "Arrow on a line", why: "The arrow tag with a dark line under its word." },
   { key: "i", name: "Word, then the arrow", why: "The word on its line first; its symbol is the arrow at the end." },
+  /* 🪟 SANDFACE2 (15 Dec), round chipsnext-chips-3: four of H, each with one thing from a look he scored 7 or 8. */
+  { key: "j", name: "H with a notch", why: "H, with F's notch at its tail, so two in a row link up." },
+  { key: "k", name: "H, dark body", why: "H's arrow and line, with E's dark body: the symbol bright, the word white on a line in its colour." },
+  { key: "l", name: "H, bright line", why: "H, its line white and thicker, so the word reads like a link." },
+  { key: "m", name: "H, short tip", why: "H with a shorter point and a round back: less arrow, more tag." },
 ] as const;
 export type ChipLook = (typeof CHIP_LOOKS)[number]["key"];
 /** 🛰 WORKPEEK: H, the look J scored 9 (round chipsnext-chips-2, 13 Dec 2026); A, live before it, had a 3. */

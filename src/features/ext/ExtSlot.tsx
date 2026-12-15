@@ -43,9 +43,9 @@ export function ExtColumns({ stacked }: { stacked?: boolean }) {
 /** 🔌 GEMINIDOOR: the door to plug in Google AI Studio models (GeminiDoor.tsx). */
 function DoorChip({ onClick, on }: { onClick: () => void; on?: boolean }) {
   return (
-    <button type="button" data-ext-door-chip="" aria-pressed={!!on} title="Plug in your Google AI Studio models (Gemini, Neon, Hydrogen…) as agents" onClick={onClick}
+    <button type="button" data-ext-door-chip="" aria-pressed={!!on} title="AI models: plug in your Google AI Studio models (Gemini, Neon, Hydrogen…) as agents. Not 3D models: those come in through the cube and Models here" onClick={onClick}
       className="tactile flex shrink-0 items-center gap-1 self-start rounded-full px-2.5" style={{ height: 26, fontFamily: "ui-monospace, Menlo, Consolas, monospace", fontSize: 11.5, fontWeight: 800, color: on ? "#04121c" : "#f6f1ff", background: on ? "#22d3ee" : "rgba(6,3,14,.82)", border: "1px dashed #22d3ee" }}>
-      ＋ Models
+      ＋ AI models
     </button>
   );
 }

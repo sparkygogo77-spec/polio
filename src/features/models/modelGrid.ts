@@ -125,3 +125,23 @@ export function readBox(id: string, fallback: BoxSize, store?: { getItem(k: stri
 export function saveBox(id: string, b: BoxSize, store?: { setItem(k: string, v: string): void } | null): void {
   try { (store ?? (typeof localStorage !== "undefined" ? localStorage : null))?.setItem(boxKey(id), JSON.stringify(clampBox(b))); } catch { /* full or private: the size holds for this visit */ }
 }
+
+/**
+ * 🪟 SANDFACE2 (J, 13 Dec 22:09: "no need to put them into boxes ... maybe we have a domino type size view within it and i
+ * can scroll and select"): four looks of the Models here strip, round sandface2-domino-1.
+ *   tall    A: as SANDFACE made it, tall dominoes, the name under the picture, rows scrolled sideways.
+ *   small   B: half-size dominoes, pictures only (the name on hover), twice as many in view.
+ *   side    C: lying dominoes, the picture with its name beside it, rows scrolled sideways.
+ *   wrap    D: tall dominoes that wrap onto more lines, no sideways scroll: every model in view at once.
+ */
+export const DOMINO_LOOKS = ["tall", "small", "side", "wrap"] as const;
+export type DominoLook = (typeof DOMINO_LOOKS)[number];
+export const DOMINO: Record<DominoLook, { name: string; w: number; h: number; pic: number; named: boolean; row: boolean; wrap: boolean }> = {
+  tall: { name: "Tall dominoes, named", w: 62, h: 104, pic: 60, named: true, row: false, wrap: false },
+  small: { name: "Small dominoes, pictures only", w: 44, h: 50, pic: 44, named: false, row: false, wrap: false },
+  side: { name: "Lying dominoes, name beside", w: 128, h: 48, pic: 44, named: true, row: true, wrap: false },
+  wrap: { name: "Tall dominoes on several lines", w: 62, h: 96, pic: 56, named: true, row: false, wrap: true },
+};
+export const DOMINO_PICK: DominoLook = "tall";
+export const DOMINO_KEY = "polio.models.dominoLook";
+export const readDominoLook = (raw: string | null | undefined): DominoLook => ((DOMINO_LOOKS as readonly string[]).includes(raw ?? "") ? (raw as DominoLook) : DOMINO_PICK);
