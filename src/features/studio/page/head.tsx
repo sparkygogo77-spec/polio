@@ -132,7 +132,7 @@ export function SiteMark() {
       data-site-mark=""
       aria-hidden
       /* Not a control: the open site in one letter, or its logo. Out of the bar below md, where the room goes to the controls. */
-      className="hidden size-[18px] shrink-0 items-center justify-center rounded-[5px] text-small font-bold leading-none md:flex"
+      className="hidden size-[18px] shrink-0 items-center justify-center rounded-[5px] text-plain font-bold leading-none md:flex"
       style={logo && logoSrc ? undefined : { background: palette.accent, color: palette.bg }}
     >
       {logo && logoSrc ? (

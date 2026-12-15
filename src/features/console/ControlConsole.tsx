@@ -85,7 +85,7 @@ export function ControlConsole() {
   const cur = CONSOLE_TOOLS.find((t) => t.id === (marking ? picked : consoleToolOf(tool)));
   const group = (name: string, which: "move" | "mark") => (
     <div data-console-group={which} className="flex flex-col gap-1">
-      {folded ? null : <span className="text-[10px] font-bold uppercase tracking-[0.14em]" style={{ color: m.lit }}>{name}</span>}
+      {folded ? null : <span className="text-[11px] font-bold uppercase tracking-[0.12em]" style={{ color: m.lit }}>{name}</span>}
       <div className="flex flex-wrap items-center gap-1">{CONSOLE_TOOLS.filter((t) => t.group === which).map((t) => <ToolKey key={t.id} id={t.id as ConsoleTool} small={folded} />)}</div>
     </div>
   );
@@ -114,7 +114,7 @@ export function ControlConsole() {
           <div data-tool-picker="" role="group" aria-label={`Tool: ${cur?.label ?? "Select & move"}`} className={cn("flex gap-4", folded ? "items-center" : "items-start")}>
             {mine ? (
               <div data-console-group="mine" className="flex flex-col gap-1">
-                {folded ? null : <span className="text-[10px] font-bold uppercase tracking-[0.14em]" style={{ color: m.lit }}>{mine.name}</span>}
+                {folded ? null : <span className="text-[11px] font-bold uppercase tracking-[0.12em]" style={{ color: m.lit }}>{mine.name}</span>}
                 <div className="flex flex-wrap items-center gap-1">
                   {mine.pieces.filter((p) => !p.startsWith("out:")).map((p) => <Piece key={p} id={p} />)}
                   {mine.pieces.some((p) => !p.startsWith("out:")) ? null : <span className="text-[11px]" style={{ color: m.ink }}>Drag tools here</span>}
@@ -129,7 +129,7 @@ export function ControlConsole() {
           </div>
           {folded || mine ? null : (
             <div className="flex flex-col gap-1">
-              <span className="text-[10px] font-bold uppercase tracking-[0.14em]" style={{ color: m.lit }}>Tool settings</span>
+              <span className="text-[11px] font-bold uppercase tracking-[0.12em]" style={{ color: m.lit }}>Tool settings</span>
               <SettingsPiece />
             </div>
           )}

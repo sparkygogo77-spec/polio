@@ -32,7 +32,7 @@ await page.goto(`${BASE}/api/version`, { waitUntil: "load", timeout: 300_000 });
 await seedBoard(page, readBoard("pst"));
 await page.evaluate(() => { try { localStorage.removeItem("polio.sandbox.sizes.v1"); localStorage.removeItem("polio.sandbox.v1"); } catch { /* fresh */ } });
 await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded", timeout: 300_000 });
-await page.evaluate(() => window.__home?.leave?.());
+await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels?.view; }, null, { timeout: 400_000, polling: 1000 }); /* Home opens on every Builder load: leave it once it is there */
 await page.waitForFunction(() => !!window.__floatModels?.view, null, { timeout: 300_000 });
 await page.waitForTimeout(1500);
 
@@ -92,10 +92,8 @@ const fs3 = await F("flyState", id);
 check("6. Held again lands (the orbit view back)", !!fs3 && !fs3.on);
 await held.click();
 await page.waitForTimeout(800);
-await page.locator("[data-model-old-world]:visible").first().click();
-const lab = await page.waitForSelector("[data-playtest-lab]", { timeout: 120_000 }).then(() => true).catch(() => false);
-if (SHOTS) await shot(`${SHOTS}/2-old-held.png`);
-check("7. From Held, Old world opens the old Held (the lab's panel)", lab);
+/* 🪟 SANDFACE2: Old world is retired (J, 13 Dec: "remove this"); its key is gone from Held. */
+check("7. Old world is gone: no key opens Play's own block world", (await page.locator("[data-model-old-world]").count()) === 0);
 check("8. No page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 clearTimeout(watchdog);
 await browser.close();

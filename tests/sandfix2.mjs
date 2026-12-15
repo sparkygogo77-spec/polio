@@ -31,7 +31,7 @@ await page.goto(`${BASE}/api/version`, { waitUntil: "load", timeout: 300_000 });
 await seedBoard(page, readBoard("pst"));
 await page.evaluate(() => { try { for (const k of ["polio.sandbox.sizes.v1", "polio.sandbox.v1"]) localStorage.removeItem(k); } catch { /* fresh */ } });
 await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded", timeout: 300_000 });
-await page.evaluate(() => window.__home?.leave?.());
+await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels?.view; }, null, { timeout: 400_000, polling: 1000 }); /* Home opens on every Builder load: leave it once it is there */
 await page.waitForFunction(() => !!window.__floatModels?.view, null, { timeout: 300_000 });
 await page.waitForTimeout(1500);
 const id = await page.evaluate(() => window.__floatModels.sandbox([{ name: "croc_r1_t1", url: "http://127.0.0.1:47821/projects/model?project=lanterns&path=" + encodeURIComponent("creatures/croc/croc_r1_t1.glb"), ext: "glb" }]));

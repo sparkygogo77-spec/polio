@@ -60,7 +60,8 @@ try {
   await page.waitForFunction(() => !!window.__zombies?.state(), null, { timeout: 60_000 });
   await page.evaluate(() => window.__zombies.tune({ gameSpeed: 0.5 }));
   const s0 = await state();
-  const hud = await page.evaluate(() => ({ round: document.querySelector("[data-zombies-round]")?.textContent ?? "", moment: document.querySelector("[data-zombies-moment]")?.getAttribute("data-zombies-moment") ?? "" }));
+  await page.waitForFunction(() => document.querySelector("[data-zombies-round]")?.getAttribute("data-zombies-round") === "1", null, { timeout: 20_000 }).catch(() => {}); /* the round rides on the icon since SANDFACE */
+  const hud = await page.evaluate(() => ({ round: `Round ${document.querySelector("[data-zombies-round]")?.getAttribute("data-zombies-round") ?? ""}`, moment: document.querySelector("[data-zombies-moment]")?.getAttribute("data-zombies-moment") ?? "" }));
   check("1 Zombies on: round 1 starts with 6 to come and 500 points", s0.round === 1 && s0.total === 6 && s0.points === 500, JSON.stringify({ round: s0.round, total: s0.total, points: s0.points }));
   check("1b the HUD says Round 1 and the big words say it too", /Round 1/.test(hud.round) && s0.moment?.text === "Round 1", JSON.stringify({ ...hud, words: s0.moment?.text }));
   await shot("zombies-1-on");
@@ -97,7 +98,7 @@ try {
   check("4c the HUD shows the points, and the 1911 has 7 left", hudPoints && firstAfter?.mag === 7, `mag ${firstAfter?.mag}`);
   await page.waitForFunction(() => window.__zombies.state().round >= 2 || window.__zombies.state().down, null, { timeout: 120_000 }).catch(() => {});
   const s2 = await state();
-  const round2 = await page.waitForFunction(() => /Round 2/.test(document.querySelector("[data-zombies-round]")?.textContent ?? "") && document.querySelector("[data-zombies-round]").textContent, null, { timeout: 20_000 }).then((h) => h.jsonValue(), () => "");
+  const round2 = await page.waitForFunction(() => /Round 2/.test(`Round ${document.querySelector("[data-zombies-round]")?.getAttribute("data-zombies-round") ?? ""}`) && `Round ${document.querySelector("[data-zombies-round]").getAttribute("data-zombies-round")}`, null, { timeout: 20_000 }).then((h) => h.jsonValue(), () => "");
   check("5 all six down, then the pause, then round 2 with 8", s2.round === 2 && s2.total === 8 && /Round 2/.test(round2), JSON.stringify({ round: s2.round, total: s2.total, down: s2.down, hud: round2 }));
   check("5b points earned on the way (hits and head kills)", s2.points > 500 + 6 * 100, `${s2.points}`);
   await shot("zombies-4-round2");

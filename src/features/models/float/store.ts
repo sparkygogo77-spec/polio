@@ -85,14 +85,16 @@ const save = () => {
 };
 
 /* ------------------------------------------------------------------ the bytes, kept */
+/* 🪟 SANDFACE2 (NEONMODELS): one connection for the visit, not a new one on every call. */
+let opened: Promise<IDBDatabase | null> | null = null;
 function db(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === "undefined") return Promise.resolve(null);
-  return new Promise((ok) => {
+  return (opened ??= new Promise((ok) => {
     const req = indexedDB.open(DB, 1);
     req.onupgradeneeded = () => req.result.createObjectStore("glb");
     req.onsuccess = () => ok(req.result);
-    req.onerror = () => ok(null);
-  });
+    req.onerror = () => { opened = null; ok(null); };
+  }));
 }
 async function keep(id: string, blob: Blob) {
   const d = await db();
@@ -201,7 +203,8 @@ export function addFloating(list: readonly FloatSource[], at: { x: number; y: nu
       else sources.set(id, src.files);
     } else if (src.url) {
       sources.set(id, src.url);
-      void fetch(src.url).then((r) => r.blob()).then((b) => { bytes = b.size; void keep(id, b); useFloatModels.setState((s) => ({ models: s.models.map((m) => (m.id === id ? { ...m, bytes: b.size } : m)) })); save(); }).catch(() => {});
+      /* 🪟 SANDFACE2 (NEONMODELS): a model taken out while its bytes come in leaves no orphan file behind. */
+      void fetch(src.url).then((r) => r.blob()).then((b) => { bytes = b.size; if (!useFloatModels.getState().models.some((m) => m.id === id)) return; void keep(id, b); useFloatModels.setState((s) => ({ models: s.models.map((m) => (m.id === id ? { ...m, bytes: b.size } : m)) })); save(); }).catch(() => {});
     }
     return { id, name: src.name.slice(0, 60) || "Model", set, take: i + 1, takes: list.length, ...boxes[i]!, bytes, ...(src.url ? { url: src.url } : {}), ...(src.project ? { project: src.project } : {}), ...(src.ext ? { ext: src.ext } : {}) };
   });

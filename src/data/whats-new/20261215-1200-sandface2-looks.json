@@ -1,0 +1,38 @@
+{
+  "commit": "lane",
+  "at": "2026-12-15T12:00:00Z",
+  "added": [
+    {
+      "words": "The sandbox's bottom console is one thin line along the bottom edge, with + Add (it opens Models here) as its first key; three other looks are in a round to score",
+      "where": "[data-model-bar]",
+      "open": [],
+      "in": "Sandbox → the bottom edge"
+    },
+    {
+      "words": "Models here's strip, the page keys, the chips and the kit icons each have new looks waiting in a round; six new kit-icon sets are on the Usage page under Kits",
+      "where": "[data-model-grid=\"add\"]",
+      "open": [],
+      "in": "Sandbox → the cube"
+    },
+    {
+      "words": "The question icon is the pinned sticky note you scored 8",
+      "where": "[data-icon=\"questions\"]",
+      "open": []
+    },
+    {
+      "words": "Model names read plainly everywhere in the Models pane: Desert Eagle 2 · C and AN-94 1 · 2, not rn_deagle_2_C or Arsenal an94 1 2",
+      "where": "[data-pane-name]",
+      "open": []
+    },
+    {
+      "words": "The top bar's + Models reads + AI models: it plugs in Google AI models, it does not bring in 3D models (the cube and Models here do)",
+      "where": "[data-ext-door-chip]",
+      "open": []
+    },
+    {
+      "words": "Small words on every page are 11 px instead of 10; the research library's rows stay inside the page",
+      "where": "[data-control-console]",
+      "open": []
+    }
+  ]
+}

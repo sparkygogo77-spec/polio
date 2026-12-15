@@ -15,10 +15,15 @@ export const PAGE: Record<PageId, { name: string; colour: string; about: string 
   usage: { name: "Usage", colour: "#ffc83d", about: "What every chat spends, live" },
 };
 
-/** The four looks of round properpages-look-1. "row" is the lane's pick; J's pick becomes DEFAULT_LOOK. */
-export const LOOKS = ["row", "side", "line", "home"] as const;
+/** The four looks of round properpages-look-1 (J: A "row" 7, C "line" 7, B and D 4), then round properpages-look-2's four,
+ * each made from A and C (🪟 SANDFACE2, 15 Dec). "row" stays live until he scores the new ones. */
+export const LOOKS = ["row", "side", "line", "home", "rowline", "slim", "grow", "flat"] as const;
 export type LookId = (typeof LOOKS)[number];
-export const LOOK_NAME: Record<LookId, string> = { row: "Row of pictures on top", side: "Pictures down the left side", line: "One thin line", home: "A front page of big pictures" };
+export const LOOK_NAME: Record<LookId, string> = { row: "Row of pictures on top", side: "Pictures down the left side", line: "One thin line", home: "A front page of big pictures",
+  rowline: "Row of pictures, only the open one named", slim: "One line of small pictures, every one named",
+  grow: "One thin line, the open page grown to a picture", flat: "Row of pictures, no boxes, a line under the open one" };
+/** Looks whose keys are pictures in a row (the ⋯ key matches their height). */
+export const TALL_LOOKS: readonly LookId[] = ["row", "rowline", "grow", "flat"];
 export const DEFAULT_LOOK: LookId = "row";
 
 export interface PagesState { open: PageId; hidden: PageId[]; look: LookId; /** The front page is in view ("home" look only). */ home: boolean }

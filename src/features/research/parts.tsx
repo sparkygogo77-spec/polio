@@ -85,7 +85,7 @@ export function Ring({ p, size = 34 }: { p: number; size?: number }) {
     <svg width={size} height={size} aria-label={`${Math.round(p * 100)}% compiled`}>
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border)" strokeWidth={3} />
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--accent)" strokeWidth={3} strokeDasharray={`${c * p} ${c}`} strokeLinecap="round" transform={`rotate(-90 ${size / 2} ${size / 2})`} />
-      <text x="50%" y="54%" textAnchor="middle" dominantBaseline="middle" fontSize={size * 0.28} fill="var(--fg)">{Math.round(p * 100)}</text>
+      <text x="50%" y="54%" textAnchor="middle" dominantBaseline="middle" fontSize={Math.max(11, size * 0.3)} fill="var(--fg)">{Math.round(p * 100)}</text>
     </svg>
   );
 }

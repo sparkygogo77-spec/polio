@@ -170,7 +170,8 @@ if (WHICH === "main" || WHICH === "both") {
   await p.ctx.close();
 }
 
-if (WHICH === "old" || WHICH === "both") {
+if (WHICH === "old") { console.log("old Play's own world is retired (SANDFACE, 13 Dec): nothing to measure"); }
+if (false) {
   const p = await newPage();
   const id = await p.page.evaluate((l) => (window.__sp = window.__floatModels.sandbox(l)), [CRAB]);
   await p.page.waitForFunction((i) => { const s = window.__floatModels.sandboxState(i); return s?.mainAt ? true : null; }, id, { timeout: 300_000, polling: 1000 });

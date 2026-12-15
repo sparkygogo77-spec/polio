@@ -56,6 +56,23 @@
 .pchip[data-look="f"] > i { padding-left: .85em; }
 .pchip[data-look="h"] > b > span { box-shadow: inset 0 -.13em 0 var(--dark); padding-bottom: .22em; }
 
+/* 🪟 SANDFACE2, round chipsnext-chips-3: four of H. */
+.pchip[data-look="j"], .pchip[data-look="k"], .pchip[data-look="l"], .pchip[data-look="m"] { background-color: var(--c); color: var(--dark); clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%); }
+.pchip[data-look="j"] > i, .pchip[data-look="l"] > i, .pchip[data-look="m"] > i { color: var(--dark); padding: 0 .3em 0 .4em; }
+.pchip[data-look="j"] > b, .pchip[data-look="k"] > b, .pchip[data-look="l"] > b, .pchip[data-look="m"] > b { padding-right: .8em; }
+.pchip[data-look="j"] > b > span, .pchip[data-look="m"] > b > span { box-shadow: inset 0 -.13em 0 var(--dark); padding-bottom: .22em; }
+.pchip[data-look="j"] { clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%, var(--tip) 50%); }
+.pchip[data-look="j"] > i { padding-left: .85em; }
+.pchip[data-look="k"] { background-color: color-mix(in srgb, var(--c) 30%, #05070d); color: #fff; }
+.pchip[data-look="k"] > i { background: var(--c); color: var(--dark); padding: 0 .3em; }
+.pchip[data-look="k"] > b { padding-left: .4em; }
+.pchip[data-look="k"] > b > span { box-shadow: inset 0 -.13em 0 var(--c); padding-bottom: .22em; }
+.pchip[data-look="l"] > b > span { box-shadow: inset 0 -.18em 0 #fff; padding-bottom: .2em; }
+.pchip[data-look="m"] { --tip: .32em; border-radius: .5em 0 0 .5em; }
+.pchip[data-look="m"] > i { padding-left: .5em; }
+.pchip[data-chip-art][data-look="j"], .pchip[data-chip-art][data-look="k"], .pchip[data-chip-art][data-look="l"], .pchip[data-chip-art][data-look="m"] { background-clip: border-box; padding-right: 1.4em; }
+.pchip[data-chip-art][data-look="j"] > b, .pchip[data-chip-art][data-look="k"] > b, .pchip[data-chip-art][data-look="l"] > b, .pchip[data-chip-art][data-look="m"] > b { padding-right: .6em; }
+
 /* G: what J points at is underlined. */
 .pchip[data-look="g1"] { color: var(--c); box-shadow: inset 0 -.16em 0 var(--c); }
 .pchip[data-look="g1"] > i { padding: 0 .28em .1em .1em; }

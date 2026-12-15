@@ -71,12 +71,18 @@ function BuiltPictures({ size = 24, title, style }: P) {
 }
 
 function BuiltQuestions({ size = 24, title, style }: P) {
-  /* 🔣 ICONSETS (J, 6 Dec: "Pick B"): the red speech bubble, from public/icons/questions/q02.svg. */
+  /* 🪟 SANDFACE2 (J scored F 8 in round iconround-questions-2, 14 Dec): the pinned sticky note, from public/icons/questions/q52.svg. */
   return (
-    <svg data-icon="questions" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", ...style }}>
+    <svg data-icon="questions" data-icon-look="sticky-note" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", ...style }}>
       {title ? <title>{title}</title> : null}
-      <path d="M12 2.6c5.2 0 9.4 3.6 9.4 8.2s-4.2 8.2-9.4 8.2c-1 0-2-.1-2.9-.4L4.6 21l1.2-4.1C4 15.4 2.6 13.3 2.6 10.8 2.6 6.2 6.8 2.6 12 2.6z" fill="#ff4d4d" stroke={EDGE} strokeWidth=".9" strokeLinejoin="round" />
-      <g transform="translate(0 -1)"><path d="M9.1 9.3a3 3 0 0 1 5.8.9c0 2-2.9 2.4-2.9 4.3" fill="none" stroke="#fff" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" /><circle cx="12" cy="17.6" r="1.3" fill="#fff" /></g>
+      <path d="M4.8 6.6l13.4-1.4 1.4 13-2.6 2.8-11.6 1z" fill="#ffe45c" />
+      <path d="M4.8 6.6c4.4-.4 9-1 13.4-1.4.5 4.4.9 8.6 1.4 13l-2.6 2.8c-3.9.3-7.7.7-11.6 1-.2-5.1-.4-10.3-.6-15.4z" fill="none" stroke="#2a2000" strokeWidth=".8" strokeLinejoin="round" />
+      <path d="M5.2 7.1c4.2-.5 8.4-.9 12.6-1.3" fill="none" stroke="#2a2000" strokeWidth=".45" opacity=".6" />
+      <path d="M17 21l-.2-2.9 2.8-.1z" fill="#e0b800" stroke="#2a2000" strokeWidth=".6" strokeLinejoin="round" />
+      <path d="M7.6 11.2c2.6-.5 5.4-.3 8.2-.7M7.8 14c2-.1 4-.5 6.2-.3M8 16.8c1.4 0 2.8-.2 4.2-.3" fill="none" stroke="#2a2000" strokeWidth=".7" strokeLinecap="round" />
+      <path d="M12 6.4v2.4" stroke="#555" strokeWidth=".8" strokeLinecap="round" />
+      <circle cx="12" cy="4.6" r="2.3" fill="#ff3b3b" stroke="#2a2000" strokeWidth=".6" />
+      <circle cx="11.2" cy="3.9" r=".7" fill="#fff" opacity=".8" />
     </svg>
   );
 }

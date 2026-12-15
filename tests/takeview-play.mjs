@@ -53,7 +53,7 @@ const times = (ids) => page.evaluate((x) => x.map((id) => window.__floatModels.t
 
 try {
   await openBoard(page, BASE, "solface");
-  await page.waitForFunction(() => !!window.__floatModels, null, { timeout: 60_000 });
+  await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels; }, null, { timeout: 300_000, polling: 1000 }); /* Home opens on every Builder load: leave it once it is there */
   const four = ["webswing_r7_l1", "webswing_r7_l2", "webswing_r7_l3", "webswing_r7_l4"];
   const ids = await page.evaluate((t) => window.__floatModels.add(t.map((n) => ({ name: n, url: `/takeview-test/${n}.glb`, ext: "glb" }))), four);
   await page.evaluate((x) => window.__floatModels.takes(x), ids);

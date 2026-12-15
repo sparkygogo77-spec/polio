@@ -8,5 +8,6 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const file = process.env.LANES_FILE || join(process.cwd(), "..", "handovers", "lanes.json");
   const u = readUsage(dirname(file));
-  return Response.json(u, { status: u.ok ? 200 : 404, headers: { "cache-control": "no-store" } });
+  // 🪟 SANDFACE2: no usage on this PC is a plain answer (ok: false), not a 404 every page view logs as an error.
+  return Response.json(u, { status: 200, headers: { "cache-control": "no-store" } });
 }

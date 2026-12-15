@@ -12,7 +12,8 @@ export function ModelsRedirect() {
   React.useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const url = q.get("model");
-    if (url) queueModel({ name: q.get("name") || nameOf(url), url });
+    /* 🪟 SANDFACE2: a model named in the address opens on the board, not under Home (Home opens on every load since HOMEHUB). */
+    if (url) { queueModel({ name: q.get("name") || nameOf(url), url }); askFor("board"); }
     else askFor("models");
     window.location.replace(WORKSPACE_PATH);
   }, []);

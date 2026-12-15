@@ -8,6 +8,7 @@
  * Plain DOM over the canvas (no effect on the model, the stills or the renders).
  */
 import * as THREE from "three";
+const AIM_V = new THREE.Vector3();
 import { aimWords, type AimShot } from "@/features/playtest/aim";
 
 /** How long the marker stays after a shot, seconds of the take. */
@@ -76,7 +77,7 @@ export class AimOverlay {
     const shot = time === null ? null : [...shots].reverse().find((s) => time >= s.t - 1e-6 && time - s.t <= HOLD) ?? null;
     if (!shot) { this.svg.style.display = "none"; this.words.style.display = "none"; return; }
     const at = (p: [number, number, number]) => {
-      const v = new THREE.Vector3(...p).project(camera);
+      const v = AIM_V.set(...p).project(camera); /* 🪟 SANDFACE2 (NEONMODELS): one vector, not one per point a frame */
       return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, front: v.z < 1 };
     };
     const a = at(shot.anchor), c = at(shot.aimPoint);

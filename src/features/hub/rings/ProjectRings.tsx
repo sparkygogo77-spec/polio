@@ -327,7 +327,7 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
               style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3, width: 104, border: "none", background: "transparent", color: INK, padding: 0, cursor: "pointer" }}>
               <span style={{ position: "relative", display: "grid" }}>
                 {p.mark}
-                {p.isNew ? <span data-hub-new-mark="" title="New: you have not opened this project yet" style={{ position: "absolute", top: -6, right: -16, padding: "1px 5px", borderRadius: 6, background: "#ffcf6a", color: "#140b02", font: `800 9px ${SANS}`, letterSpacing: 0.4 }}>NEW</span> : null}
+                {p.isNew ? <span data-hub-new-mark="" title="New: you have not opened this project yet" style={{ position: "absolute", top: -6, right: -16, padding: "1px 5px", borderRadius: 6, background: "#ffcf6a", color: "#140b02", font: `800 11px ${SANS}`, letterSpacing: 0.4 }}>NEW</span> : null}
               </span>
               <span style={{ font: `700 11.5px ${SANS}`, maxWidth: 104, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textShadow: "0 1px 4px #000c" }}>{p.name}</span>
             </button>
