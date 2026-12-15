@@ -34,7 +34,7 @@ const same = (a, b) => !!a && !!b && Math.abs(a.distance - b.distance) < 0.05 &&
 
 try {
   await openBoard(page, BASE, "solface");
-  await page.waitForFunction(() => !!window.__floatModels, null, { timeout: 60_000 });
+  await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels; }, null, { timeout: 300_000, polling: 1000 }); /* Home opens on every Builder load: leave it once it is there */
   await page.evaluate((l) => sessionStorage.setItem("models.cycle", JSON.stringify(l)), list);
   const first = await page.evaluate((s) => window.__floatModels.view({ ...s, ext: "glb" }), list[0]);
   await page.waitForFunction((x) => !!document.querySelector(`[data-split-host="${x}"] [data-float-ready]`), first, { timeout: 60_000 }).catch(() => {});
