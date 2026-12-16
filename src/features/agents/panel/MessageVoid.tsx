@@ -13,6 +13,7 @@ import { useDraft, DRAFT_PREFIX } from "@/features/agents/park/promptPictures";
 import { keepSentNotes, answeredOf, isAnswered, useSentNotes, type NoteTo } from "../coordpanel/sentNotes";
 import { chatsToWrite, foldNotes } from "../coordpanel/allChats";
 import { NotesJump, NotesRound, ToWhom } from "../coordpanel/ToWhom";
+import { UsageStrip } from "../coordpanel/UsageStrip";
 import { keepNotePics, picKey } from "../coordpanel/noteKeep";
 import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { HELPER_ORIGIN } from "../context";
@@ -927,6 +928,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     <section data-message-void={coord?.id ?? ""} data-void-look={look} aria-label={`Messages from ${who}`} className={className}
       style={{ position: "relative", display: "flex", flexDirection: "column", minHeight: 0, overflow:  "hidden", background: "#000", color: INK, fontFamily: mono, ...style }}>
       {bare ? null : <Fade look={look} colour={colour} seed={`${coord?.id ?? "void"}:void`} />}
+      {/* 🧭 FABLEPANEL item 6: Claude's 5-hour, weekly and Fable use and Neon's state, always at the top. */}
+      {!bare || open ? <UsageStrip tone={colour.outer} /> : null}
       {/* The words sit in the black: the list starts under the hottest part of the fire, and a line scrolled up melts into it. */}
       {/* 🧩 CPANELQ (J, 9 Dec: "the look at questions tab should push down the chat contents so it doesnt get hidden under"): the tab and its strip take their own room above the messages. */}
       {/* 💬 COORDCHAT (J, 12 Dec: "take the questions out the coordinator panel"): docked, no strip; its questions are the small rows in the chat. */}

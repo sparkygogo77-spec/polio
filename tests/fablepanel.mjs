@@ -71,6 +71,31 @@ const f = A.foldNotes(notes);
 check("notes the coordinator took fold into one round", f.folded.length === 3 && f.open.length === 2, `${f.folded.length}/${f.open.length}`);
 check("new notes stay up to read", f.open.map((n) => n.text).join(",") === "note 4,note 5");
 
+/* ── item 6: usage at the top of the coordinator chat ── */
+const UT = await import("../src/features/agents/coordpanel/usageTop.ts");
+const HU = await import("../helper/server/usage.ts");
+{
+  const t0 = Date.parse("2026-12-16T21:50:00Z");
+  const plan = { at: "2026-12-16T21:48:00Z", windows: [{ label: "5-hour", pct: 92, resetsAt: "2026-12-17T01:40:00Z" }, { label: "Weekly · all models", pct: 73, resetsAt: "2026-12-20T22:00:00Z" }, { label: "Weekly · Fable", pct: 0, resetsAt: "2026-12-20T22:00:00Z" }] };
+  const top = UT.usageTop(plan, { state: "out", until: null, why: "three sends failed" }, t0);
+  check("5-hour, week and Fable, each with its reset", top.wins.map((w) => w.short).join(" ") === "5h Week Fable" && top.wins[0].resets === "in 3 h 50 min", JSON.stringify(top.wins.map((w) => [w.short, w.pct, w.resets])));
+  check("red at 90% and over", top.wins[0].hot && !top.wins[1].hot);
+  check("Neon out says so", top.neon.out && top.neon.words === "Neon out of usage");
+  check("how old the reading is", top.age === "read 2 min ago" && !top.stale, top.age);
+  check("an hour-old reading is old", UT.usageTop(plan, null, t0 + 90 * 60_000).stale);
+  check("Neon until a time", UT.usageTop(null, { state: "out", until: "2026-12-16T23:00:00Z" }, t0).neon.words === "Neon out until 1 h 10 min");
+  check("nothing known, no row", UT.usageTop(null, null, t0) === null);
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const root = mkdtempSync(join(tmpdir(), "fablepanel-")), ho = join(root, "handovers");
+  mkdirSync(ho); mkdirSync(join(root, "agents", "ext", "nano"), { recursive: true });
+  writeFileSync(join(ho, "usage.json"), JSON.stringify({ updated: "x", chats: {} })); writeFileSync(join(ho, "usage-plan.json"), JSON.stringify(plan)); writeFileSync(join(root, "agents", "ext", "nano", "usage.json"), JSON.stringify({ state: "out" }));
+  const r = HU.readUsage(ho);
+  check("the Helper's /lanes/usage carries plan and neon", r.ok && r.plan?.windows?.length === 3 && r.neon?.state === "out", JSON.stringify({ ok: r.ok, plan: !!r.plan, neon: r.neon }));
+  rmSync(root, { recursive: true, force: true });
+}
+
 /* ── Part 2: the page ── */
 const url = process.argv[2];
 if (url) {
