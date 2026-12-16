@@ -371,7 +371,8 @@ export async function startHelperServer(opts: {
       }
       /* 🧹 SWEEP: every Claude chat program on this PC (GET), and J's Stop on one row (POST …/stop {pid}). */
       /* 🛡 PCGUARD: GET /guard (what the guard sees), POST /guard/heavy {kind, what, pid | id} (a turn in the heavy-job
-         line: ask again with the id until go), POST /guard/heavy/done {id}. */
+         line: ask again with the id until go), POST /guard/heavy/done {id} or {lane} (🚦 HOLDFIX: the coordinator frees a
+         stuck turn by id or by chat code; GET /guard names each turn's id, pid, chat and idle minutes). */
       if (path === "/guard" || path === "/guard/heavy" || path === "/guard/heavy/done") {
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
         if (!opts.guard) return send(res, 404, { ok: false, error: "this helper has no PC guard" }, cors);

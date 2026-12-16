@@ -134,6 +134,70 @@ const DEAD = new Set([999, 998, 997]);
   check("a bad kind is refused", q.ask({ kind: "game" }).ok === false);
 }
 
+/* ------------------------------------------------------------ 🚦 HOLDFIX: an idle chat never holds the line */
+{
+  let clock = T0;
+  const live = new Set([500, 600, 700, 900]);
+  const q = new HeavyQueue({ slots: () => 2, paused: () => false, outside: () => 0, alive: (p) => live.has(p), clock: () => clock });
+  const A = q.ask({ kind: "gradle", what: "WILDGAME: gradle warm compile", pid: 500 });
+  const B = q.ask({ kind: "build", what: "next build", lane: "chipfall", pid: 600 });
+  const C = q.ask({ kind: "build", what: "J: jar on demand", pid: 700 });
+  check("holdfix: the chat's code word comes from what or from lane", q.view().running.map((r) => r.lane).join() === "WILDGAME,CHIPFALL" && q.view().waiting[0].lane === "J");
+  check("holdfix: the view gives each turn's id and pid", q.view().running[0].id === A.id && q.view().running[0].pid === 500 && q.view().waiting[0].id === C.id);
+  // the chats keep building for 25 min: looks see CPU under them
+  for (let m = 1; m <= 25; m++) { clock = T0 + m * 60_000; q.ask({ id: C.id }); q.observe(new Map([[500, true], [600, true]])); }
+  check("holdfix: a busy holder keeps its turn past its kind's limit", q.view().running.length === 2 && !q.ask({ id: C.id }).go);
+  // then they sit idle (the chat program lives on, nothing runs under it)
+  for (let m = 26; m <= 34; m++) { clock = T0 + m * 60_000; q.ask({ id: C.id }); q.observe(new Map([[500, m <= 28], [600, false]])); }
+  const v = q.view().running;
+  check("holdfix: the view says how long a holder has run nothing", v[1].idleMin === 9 && v[1].stale === false && v[0].idleMin === 6, JSON.stringify(v));
+  clock = T0 + 36 * 60_000; q.ask({ id: C.id }); q.observe(new Map([[500, false], [600, false]]));
+  check("holdfix: an idle build past its limit is given back, the next in line goes", q.view().running.map((r) => r.lane).join() === "WILDGAME,J" && q.ask({ id: C.id }).go, JSON.stringify(q.view().running));
+  check("holdfix: a gradle idle for 8 min keeps its turn", q.view().running.some((r) => r.lane === "WILDGAME"));
+  clock = T0 + 39 * 60_000; q.observe(new Map([[500, false]]));
+  check("holdfix: idle 10 min past its limit, the gradle turn is given back too", !q.view().running.some((r) => r.lane === "WILDGAME"));
+  // with no looks (the guard cannot read the PC) nothing is taken away on time alone
+  const D = q.ask({ kind: "build", what: "SLOW: build", pid: 900 });
+  clock += 120 * 60_000; q.tick();
+  check("holdfix: never by time alone while the guard has not looked", q.view().running.some((r) => r.id === D.id) && q.view().running.find((r) => r.id === D.id).idleMin === null);
+  // a job that gives its own process ends with it, though its chat lives on
+  q.done({ id: C.id });
+  const E = q.ask({ kind: "build", what: "KID: build", pid: 900, child: 901 });
+  live.add(901); q.ask({ id: E.id });
+  check("holdfix: the turn follows the job's own process", q.view().running.find((r) => r.id === E.id)?.child === 901);
+  live.delete(901); q.tick();
+  check("holdfix: the job's process ended: its turn is given back at once", !q.view().running.some((r) => r.id === E.id));
+  const F = q.ask({ kind: "build", what: "x", pid: 900, lane: "stuck" }), G = q.ask({ kind: "build", what: "y", pid: 900, lane: "stuck" });
+  const freed = q.done({ lane: "STUCK" });
+  check("holdfix: done by lane frees every turn of that chat", freed.freed.length === 2 && freed.freed.includes(F.id) && freed.freed.includes(G.id));
+  check("holdfix: done by id still works and says when nothing was there", q.done({ id: D.id }).gone === false && q.done({ id: "nope" }).gone === true);
+}
+
+/* ------------------------------------------------------------ 🚦 HOLDFIX: the guard sees CPU under a holder */
+{
+  let clock = T0;
+  const procs = [
+    proc(100, 1, "claude.exe", "claude", { cpuMs: 50_000 }),
+    proc(110, 100, "bash.exe", "bash", { cpuMs: 100 }),
+    proc(120, 110, "node.exe", "node next build", { cpuMs: 1000 }),
+    proc(200, 1, "claude.exe", "claude", { cpuMs: 9_000 }),
+    proc(300, 1, "claude.exe", "claude", { cpuMs: 1_000 }),
+    proc(310, 300, "cmd.exe", "gradlew.bat build", { cpuMs: 10 }),
+    proc(320, 310, "java.exe", "gradle client", { cpuMs: 20 }),
+  ];
+  const g = new PcGuard({ read: async () => ({ procs, socks: [] }), sessions: () => [{ pid: 100, sessionId: "s1", chat: "local_1", name: "🚦 HOLDFIX", status: "busy", since: T0 }], labels: () => [], memory: () => ({ freeMb: 20000, totalMb: 32000 }),
+    stop: async () => true, alive: () => true, log: () => {}, nowFile: null, dropLabel: () => {}, limits: () => ({ slots: 3, floorMb: 3072 }), clock: () => clock, later: () => ({ cancel() {} }) });
+  g.queue.ask({ kind: "build", what: "A: build", pid: 100 }); g.queue.ask({ kind: "build", what: "B: build", pid: 200 }); g.queue.ask({ kind: "gradle", what: "C: gradle", pid: 300 });
+  g.holdersBusy(procs);
+  procs[2].cpuMs += 15_000; procs[3].cpuMs += 60_000;
+  const b = g.holdersBusy(procs);
+  check("holdfix: a build under the chat is busy", b.get(100) === true);
+  check("holdfix: a chat thinking with nothing under it is idle (never by the chat's own pid)", b.get(200) === false);
+  check("holdfix: a Gradle client waiting on its daemon counts as building", b.get(300) === true);
+  const v = g.view().queue;
+  check("holdfix: GET /guard names the chat that holds each turn", v.running.find((r) => r.pid === 100)?.chat === "🚦 HOLDFIX" && v.running.find((r) => r.pid === 200)?.chat === null);
+}
+
 /* ------------------------------------------------------------ 1. the stopper keeps running */
 {
   let clock = T0;
