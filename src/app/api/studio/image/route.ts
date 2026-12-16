@@ -565,7 +565,7 @@ async function predict(replicate: Replicate, slug: `${string}/${string}`, input:
  * number its price is set by; it is on the card next to the cost when it is
  * there, and absent when it is not. Read off the log, never computed.
  */
-export function tokensOf(logs: unknown): number | null {
+function tokensOf(logs: unknown): number | null {
   if (typeof logs !== "string") return null;
   const m = /(\d[\d,]*)\s*(?:output\s+|total\s+)?tokens?\b/i.exec(logs);
   if (!m) return null;
