@@ -19,7 +19,8 @@ import * as THREE from "three";
 import { lightHand } from "@/features/models/light/hand";
 import { SkinArm } from "@/features/skins/body";
 import { gunFit, type GunFit } from "../models/held/fit";
-import { gunArms, placeGun } from "../models/held/hands";
+import { InspectHold, gunArms, placeGun } from "../models/held/hands";
+import { setGunInHand } from "./inHand.ts";
 import { Follow, measure } from "../models/held/item";
 import type { Mirror } from "./held.ts";
 import { LookOver, type Over } from "./lookOver.ts";
@@ -135,6 +136,8 @@ export class GunPlay {
   private url = "";
   private unwear: (() => void) | null = null;
   readonly recoil = new Recoil();
+  /** 🎛 SANDGUN2: the hand's inspect. */
+  private looking = new InspectHold();
   /** The take in hand (A..F). */
   take = "";
   /** 0 from the hip, 1 aiming down the sights. */
@@ -234,7 +237,7 @@ export class GunPlay {
   setTake(t: string, url: string) {
     this.unwear ??= useTune.subscribe((a, b) => { if (a.all !== b.all) this.wear(); });
     if (t === this.take && url === this.url && this.model) { this.wear(); return; }
-    this.take = t; this.url = url;
+    this.take = t; this.url = url; setGunInHand(url);
     this.wear();
     this.state.refill();
     this.audio.load(`${t} ${url}`);
@@ -265,7 +268,7 @@ export class GunPlay {
       const { all, parts } = measure(scene), box = { min: all.min.toArray() as [number, number, number], max: all.max.toArray() as [number, number, number] };
       all.getCenter(this.mid); this.size = Math.max(...all.getSize(new THREE.Vector3()).toArray()); this.demo = null;
       this.fit = /gun1911b_[a-f]\.glb/i.test(url) ? FIT_1911 : gunFit(box, parts);
-      this.follow = new Follow(scene, () => this.playing);
+      this.follow = new Follow(scene, () => this.playing); this.looking.hold(scene);
       this.state.len = Object.fromEntries(clips.map((c) => [c.name, c.duration]));
       this.flash.position.copy(v3(this.fit.muzzle));
       this.playing = "";
@@ -322,7 +325,7 @@ export class GunPlay {
 
   private shoot(ctx: GunCtx, last: boolean) {
     this.audio.play("shot", this.worn.tune.volume, 0.97 + Math.random() * 0.06);
-    this.recoil.kick(this.aim);
+    this.recoil.kick(this.aim, Math.random, this.worn.tune.kick);
     /* 🫨 FEELPACK: the shot in the view as well as the hand: a punch of width and a nod, smaller down the sights and
        smaller again in a quick string (J, ANVILFORGE: "firing constantly is shaking the camera way too much"). */
     postFeel("gun_fire", (1 - 0.5 * this.aim) / (1 + this.quick * 0.35), Math.random() < 0.5 ? -1 : 1);
@@ -482,6 +485,8 @@ export class GunPlay {
       }
     }
     this.mixer?.update(dt * pace);
+    /* 🎛 SANDGUN2: an inspect is the hand turning the gun, not the gun turning in a still fist */
+    const turn = this.looking.step(dt * pace, this.playing, this.actions.get(this.playing)?.getClip().duration ?? 2.4);
     /* aim */
     const aimTo = (this.aimWant || this.locked) && !this.state.busy() ? 1 : 0;
     this.aim += (aimTo - this.aim) * (1 - Math.exp(-dt * 14 * this.worn.tune.aim));
@@ -501,9 +506,9 @@ export class GunPlay {
     this.view.position.set(ctx.bob.x * sway, ctx.bob.y * sway, 0);
     this.view.rotation.set(-ctx.sway[0] * sway, -ctx.sway[1] * sway, 0, "ZXY");
     this.load += ((this.state.busy() || /reload/.test(this.demo?.clip ?? "") ? 1 : 0) - this.load) * (1 - Math.exp(-dt * 8));
-    placeGun(this.holder, this.fit, e, this.recoil, this.eyeAt, this.load);
+    placeGun(this.holder, this.fit, e, this.recoil, this.eyeAt, this.load, turn);
     /* both hands on it, in your skin: the left one under a rifle, round a pistol's grip while you aim, on the magazine in a reload */
-    if (this.follow) gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, this.leftAt, 1 - Math.exp(-dt * 14), this.load);
+    if (this.follow) gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, this.leftAt, 1 - Math.exp(-dt * 14), this.load, turn);
     const turning = this.looked.place(this.holder, this.mid, this.size, this.over, dt, [this.right, this.left]);
     const falling = this.wounds.step(dt, ctx.heightAt);
     /* flash */
@@ -644,7 +649,7 @@ export class GunPlay {
   }
 
   dispose() {
-    this.unwear?.(); this.unwear = null;
+    this.unwear?.(); this.unwear = null; setGunInHand(null);
     for (const f of this.live) f.obj.removeFromParent();
     this.live = [];
     for (const h of this.holes) h.removeFromParent();

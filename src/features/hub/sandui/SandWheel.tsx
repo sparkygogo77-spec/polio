@@ -7,16 +7,30 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, ArrowLeftRight, ArrowUpDown, Axis3d, Bug, CircleHelp, Clock, Crosshair, Dna, Eye, EyeOff, Flag, Gauge, Hand, Hourglass, Lamp, LampDesk, LogOut, MessageSquarePlus, MousePointerClick, Network, Palette, PanelRight, Pin, RotateCcw, Ruler, Sparkles, SunMedium, Target, Timer, Video, Vibrate, type LucideIcon } from "lucide-react";
+import { AppWindow, ArrowLeftRight, Layers, Volume2, Zap, ArrowUpDown, Axis3d, Bug, CircleHelp, Clock, Crosshair, Dna, Eye, EyeOff, Flag, Gauge, Hand, Hourglass, Lamp, LampDesk, LogOut, MessageSquarePlus, MousePointerClick, Network, Palette, PanelRight, Pin, RotateCcw, Ruler, Sparkles, SunMedium, Target, Timer, Video, Vibrate, type LucideIcon } from "lucide-react";
 import { SmallWheel, rangeDial, type WheelKey } from "@/features/studio/radial/SmallWheel";
 import { MODELS, TAKES } from "@/features/play/chargeRig";
 import { RANGES, chargeSettings, gameValues, onCharge, setCharge, times } from "@/features/play/charge";
 import { IFACES, type Iface } from "./interfaces";
+import { settingsFor } from "@/features/models/anvil/forgeRules";
+import { partValues, resetPart, setValue, useTune } from "@/features/models/anvil/tune";
+import { gunInHand, onGunInHand } from "@/features/play/inHand";
 
 type Num = keyof typeof RANGES;
 const IFACE_ICON: Record<string, LucideIcon> = { mob: Dna, questions: CircleHelp, bull: Bug, animmap: Network };
 
-/** What is in his hand: today the lantern, by the same saved numbers as the Charge panel. */
+/** 🎛 SANDGUN2: the gun's own numbers (the anvil's, kept per model file), one slice each, scrolled or dragged; As made puts them back. */
+const GUN_ICON: Record<string, LucideIcon> = { damage: Target, rounds: Layers, reload: RotateCcw, rate: Gauge, kick: Zap, volume: Volume2 };
+export function gunKeys(url: string): WheelKey {
+  const v = partValues(url, "gun"), list = settingsFor("Gun").filter((s) => GUN_ICON[s.id]);
+  const say = (x: number, unit: string) => `${Math.round(x * 100) / 100}${unit === "×" ? "×" : ""}`;
+  return { id: "held-gun", label: "Gun", icon: Crosshair, title: "This gun's own numbers, as on the anvil", keys: [
+    ...list.map((s): WheelKey => { const now = v[s.id] ?? s.value; return { id: `held-gun-${s.id}`, label: s.label, icon: GUN_ICON[s.id]!, dial: rangeDial(now, [s.min, s.max], s.step, (x) => setValue(url, "gun", s.id, x), say(now, s.unit)) }; }),
+    { id: "held-gun-reset", label: "As made", icon: RotateCcw, stay: true, title: "Its own numbers again", act: () => resetPart(url, "gun") },
+  ] };
+}
+
+/** What is in his hand: the gun's numbers when a gun is, and the lantern's, by the same saved numbers as the Charge panel. */
 export function heldKeys(): WheelKey[] {
   const s = chargeSettings(), take = TAKES.find((t) => t.id === s.take) ?? TAKES[0]!, t = times(take, s);
   const num = (id: Num, label: string, icon: LucideIcon, value: number, digits = 2, unit = ""): WheelKey => ({
@@ -25,7 +39,9 @@ export function heldKeys(): WheelKey[] {
   const cycle = <T extends { id: string }>(list: readonly T[], now: string, by: number) => list[(Math.max(0, list.findIndex((x) => x.id === now)) + by + list.length) % list.length]!.id;
   const nextTake = (by: 1 | -1) => setCharge({ take: cycle(TAKES, s.take, by), charge: null, hold: null, release: null });
   const nextModel = (by: 1 | -1) => setCharge({ model: cycle(MODELS, s.model, by) });
+  const gun = gunInHand();
   return [
+    ...(gun ? [gunKeys(gun)] : []),
     { id: "held-light", label: "Light", icon: SunMedium, keys: [
       num("glow", "Glow", SunMedium, s.glow, 2, "×"),
       { id: "held-colour", label: "Colour", icon: Palette, swatch: s.colour, panel: () => <input type="color" data-held-colour="" aria-label="The light's colour" value={s.colour} onChange={(e) => setCharge({ colour: e.target.value })} style={{ width: "100%", height: 46, background: "transparent", border: 0, cursor: "pointer" }} /> },
@@ -58,6 +74,8 @@ export interface SandWheelProps {
 export function SandWheel({ at, kind, what, title, head, step, onClose, act }: SandWheelProps) {
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => onCharge(tick), []);
+  React.useEffect(() => onGunInHand(tick), []);
+  React.useEffect(() => useTune.subscribe((a, b) => { if (a.all !== b.all) tick(); }), []);
   const creature: WheelKey[] = [
     ...(act.look ? [{ id: "look", label: "Look at it", icon: Eye, act: act.look }] : []),
     ...(act.panel ? [{ id: "panel", label: "Its panel", icon: PanelRight, act: act.panel }] : []),

@@ -23,6 +23,8 @@ import { looks, setWorn, useWorn } from "@/features/skins/worn";
 import { setOff } from "@/features/models/anvil/tune";
 import { keepRates, ratesOf, useRates } from "@/features/rounds/rates";
 import { setPart } from "@/features/rounds/rateRules";
+import { useDrafts } from "@/features/verdict/drafts";
+import { useVerdicts } from "@/features/verdict/verdictStore";
 import type { Feel } from "@/features/sandrounds/rules";
 import { CORNERS, panes, type Corner, type Pane } from "./fit";
 import { DESIGNS, ReticleMenu, ReticleSvg, useReticle } from "./Reticle";
@@ -69,10 +71,33 @@ export function tagBoxes(tags: readonly { part: string; x: number; y: number }[]
   return out;
 }
 
-export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords = "Play with it", question, option, desc = "", diff = [], style, paused }: {
+/** 🎛 SANDGUN2 (J, 15 Dec, note 42: "just put it in my hand and swap out the next one", "my new iterated version items should fill my hot bar",
+ *  "give me a keybind that lets me swap between what would be A B And C", "some type of indicating line outline … to determine my rating color"):
+ *  the round's options as a hotbar along the bottom of your view, each slot edged in the colour of the score you gave it;
+ *  Q (or Tab) takes the next one in hand, Shift with it the one before, a click takes that one. */
+export type HeldBar = { takes: readonly { key: string; label: string; question: string }[]; now: string; pick: (key: string) => void };
+const scoreColour = (n: number | undefined) => (n == null ? "rgba(255,255,255,.28)" : n >= 7 ? "#4ff08f" : n >= 4 ? "#ffd479" : "#ff7b7b");
+function Hotbar({ bar, w }: { bar: HeldBar; w: number }) {
+  const drafts = useDrafts((s) => s.all), verdicts = useVerdicts((s) => s.all);
+  const slot = Math.max(30, Math.min(46, Math.floor((w - 24) / Math.max(1, bar.takes.length)) - 4));
+  return (
+    <div data-held-hotbar="" role="group" aria-label="This round's options: Q takes the next" style={{ position: "absolute", left: "50%", bottom: 34, transform: "translateX(-50%)", display: "flex", gap: 4, padding: 4, borderRadius: 9, background: GLASS, maxWidth: w - 16, overflowX: "auto", scrollbarWidth: "none" }}>
+      {bar.takes.map((t) => {
+        const n = drafts[t.question]?.[t.key]?.score ?? verdicts[t.question]?.[t.key]?.score, here = t.key === bar.now, c = scoreColour(n);
+        return <button key={t.key} type="button" data-held-slot={t.key} data-held-slot-on={here ? "1" : "0"} aria-pressed={here} title={`${t.key.toUpperCase()} ${t.label}${n != null ? ` · you gave it ${n}` : ""}`} onClick={(e) => { e.stopPropagation(); bar.pick(t.key); }} onMouseDown={(e) => e.stopPropagation()} className="tactile"
+          style={{ flex: "none", width: slot, height: slot, borderRadius: 7, cursor: "pointer", display: "grid", placeItems: "center", font: FONT, fontWeight: 800, fontSize: 15, color: here ? "#0c0a1c" : INK, background: here ? c : "rgba(10,8,26,.7)", border: `2px solid ${c}`, boxShadow: here ? `0 0 0 2px #fff, 0 0 12px ${c}` : "none", position: "relative" }}>
+          {t.key.toUpperCase()}{n != null ? <span style={{ position: "absolute", right: 2, bottom: 0, fontSize: 9, fontWeight: 700 }}>{n}</span> : null}
+        </button>;
+      })}
+    </div>
+  );
+}
+
+export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords = "Play with it", question, option, desc = "", diff = [], bar, style, paused }: {
   url: string; name: string; /** the move this option is about (a round of moves) */ clip?: string; /** an attachment's own file, shown by itself */ part?: string; /** the shot's numbers now (a round's mix) */ feel?: Feel | null; label: string;
   /** One press: the sandbox, with it in your hand. */ onPlay?: () => void; playWords?: string;
   /** 🎛 SANDGUN: the round's question and this option, for the parts' ratings; its words for what is new. */ question?: string; option?: string; desc?: string; diff?: readonly string[]; style?: React.CSSProperties;
+  /** 🎛 SANDGUN2: the round's options, as a hotbar. */ bar?: HeldBar;
   /** ⭐ RATEPANEL: Space on the round view holds it still (undefined: its own button only). */ paused?: boolean;
 }) {
   const box = React.useRef<HTMLDivElement>(null), canvas = React.useRef<HTMLCanvasElement>(null), stage = React.useRef<HeldStage | null>(null);
@@ -98,6 +123,8 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   React.useEffect(() => { if (list.length) stage.current?.size(room.w, room.h, list); }, [list, room.w, room.h]);
   React.useEffect(() => { let live = true; setBusy(true); setBad(""); setSeen(new Set()); void stage.current?.show(url, name, { clip, part }).then((why) => { if (live) { setBusy(false); if (why) setBad(`That file did not open: ${why}`); } }); return () => { live = false; }; }, [url, name, clip, part]);
   React.useEffect(() => { stage.current?.setFeel(feel ?? null); }, [feel, busy]);
+  /* 🎛 SANDGUN2: a silencer made into the gun (no part of its own) is known by its option's words */
+  React.useEffect(() => { stage.current?.setCanWords(`${label} ${desc}`); }, [label, desc, busy]);
   /* the part boxes follow the gun as it is turned */
   React.useEffect(() => { if (!rating) return; const t = window.setInterval(again, 120); return () => window.clearInterval(t); }, [rating]);
   const s = stage.current, skins = looks(), big = list[0], gun = s?.model?.kind === "gun";
@@ -120,6 +147,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
     if (k === "f") return act(() => st.setLamp(!st.lampOn));
     if (k === "n") return act(() => st.setLaser(!st.laserOn));
     if (k === "i") return act(() => { const m = ownMove(/inspect/i); if (m) st.once(m); });
+    if ((k === "q" || k === "tab") && bar && bar.takes.length > 1) return act(() => { const i = bar.takes.findIndex((t) => t.key === bar.now), to = bar.takes[(i + (e.shiftKey ? -1 : 1) + bar.takes.length) % bar.takes.length]!; bar.pick(to.key); });
     if (k === "escape") return act(() => { if (document.pointerLockElement) void document.exitPointerLock(); box.current?.blur(); });
   };
   const held = React.useRef<{ p: Pane["id"]; x: number; y: number } | null>(null);
@@ -151,7 +179,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             if (stage.current?.drive.on) stage.current.fire(); else { stage.current?.aimHeld(false); void (canvas.current?.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); }
           }}
           onMouseUp={(e) => { if (e.button === 2) stage.current?.aimHeld(false); }}
-          onPointerDown={(e) => { const p = paneAt(e); if (!p || e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); held.current = { p, x: e.clientX, y: e.clientY }; }}
+          onPointerDown={(e) => { const p = paneAt(e); if (!p || e.button !== 0) return; if (!document.pointerLockElement) try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the mouse is held by the lock */ } held.current = { p, x: e.clientX, y: e.clientY }; }}
           onPointerMove={(e) => { const h = held.current; if (!h || document.pointerLockElement) return; stage.current?.drag(h.p, e.clientX - h.x, e.clientY - h.y); h.x = e.clientX; h.y = e.clientY; }}
           onPointerUp={() => { held.current = null; }} onPointerCancel={() => { held.current = null; }} />
         {/* the reticle: from the hip, and aimed too unless it is set to the hip only */}
@@ -188,8 +216,9 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             </div>
           );
         }) : null}
+        {bar && bar.takes.length > 1 && !rating && big?.id === "first" ? <Hotbar bar={bar} w={big.w} /> : null}
         {reticleOpen ? <ReticleMenu style={{ position: "absolute", right: 8, bottom: 8, maxHeight: "calc(100% - 16px)", zIndex: 4 }} /> : null}
-        {!s?.drive.on && !busy && !bad && big?.id === "first" ? <span data-held-hint="" style={{ position: "absolute", left: "50%", bottom: 8, transform: "translateX(-50%)", padding: "3px 9px", borderRadius: 7, background: GLASS, color: DIM, whiteSpace: "nowrap", pointerEvents: "none" }}>Click to take hold · right button aims · left fires · R reload · W walk · F light · N laser · Esc lets go</span> : null}
+        {!s?.drive.on && !busy && !bad && big?.id === "first" ? <span data-held-hint="" style={{ position: "absolute", left: "50%", bottom: 8, transform: "translateX(-50%)", padding: "3px 9px", borderRadius: 7, background: GLASS, color: DIM, whiteSpace: "nowrap", pointerEvents: "none" }}>Click to take hold · right button aims · left fires · R reload · I inspect · W walk · F light · N laser{bar && bar.takes.length > 1 ? " · Q next one" : ""} · Esc lets go</span> : null}
         {locked ? <span style={{ position: "absolute", left: "50%", bottom: 8, transform: "translateX(-50%)", padding: "2px 8px", borderRadius: 7, background: GLASS, color: DIM, pointerEvents: "none" }}>Esc lets go of the mouse</span> : null}
         {bad || busy ? <span role="status" data-held-said="" style={{ position: "absolute", left: 10, bottom: 8, padding: "3px 9px", borderRadius: 7, background: "rgba(10,8,26,.85)", color: bad ? "#ffc9c9" : DIM }}>{bad || "Opening…"}</span> : null}
       </div>

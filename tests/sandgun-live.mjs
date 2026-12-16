@@ -68,8 +68,8 @@ try {
     for (let i = 0; i < 3 && (await page.locator("[data-swap]").count()); i++) { await page.locator("[data-swap-close]").first().click(); await page.waitForTimeout(500); }
     if (!(await page.locator(L + "[data-cpage-key]").count())) { await page.locator("[data-agents-key]").first().click(); await page.locator(L + "[data-cpage-key]").first().waitFor(); }
     await page.locator(L + '[data-cpage-key="questions"]').click(); await page.locator(`${L}[data-cpage-ask="${id}"]`).scrollIntoViewIfNeeded(); await page.locator(`${L}[data-cpage-ask="${id}"] > button`).click();
-    await page.locator("[data-swap], [data-swap-open]").first().waitFor(); await page.waitForTimeout(800);
-    if (!(await page.locator("[data-swap]").count())) await page.locator("[data-swap-open]").first().click();
+    await page.locator("[data-swap], [data-swap-open], [data-round-open]").first().waitFor(); await page.waitForTimeout(800);
+    if (!(await page.locator("[data-swap]").count())) { if (await page.locator("[data-swap-open]").count()) await page.locator("[data-swap-open]").first().click(); else await page.evaluate(() => document.querySelector("[data-round-open]")?.click()); }
     return until(held, (x) => x.ready === "1" && x.url?.includes(encodeURIComponent(FEED.iterations.find((r) => r.id === id).options[0].glb.split("/LanternLive/")[1])));
   };
   const big = () => page.locator("[data-held-big]").boundingBox();
@@ -121,7 +121,8 @@ try {
   await page.waitForTimeout(1200); await shot("4-light-at-night");
   /* 5. rate each part */
   await press("[data-held-rate]"); s = await until(held, (x) => x.panes[0] === "alone" && x.tags.length >= 3);
-  check("5. Rating: the gun by itself comes big, a box on each part", s?.tags.length >= 3 && (await page.locator("[data-held-tag]").count()) === s.tags.length, JSON.stringify(s?.tags));
+  await page.waitForFunction((n) => document.querySelectorAll("[data-held-tag]").length === n, s?.tags.length ?? 0, { timeout: 5000 }).catch(() => {}); /* the boxes follow on the next tick */
+  check("5. Rating: the gun by itself comes big, a box on each part", s?.tags.length >= 3 && (await page.locator("[data-held-tag]").count()) === s.tags.length, JSON.stringify({ tags: s?.tags, boxes: await page.locator("[data-held-tag]").count() }));
   const o5 = describe(overlaps(await panelBoxes(page, [["your hands", "[data-held-pane=\"first\"][data-held-corner]"], ["on you", "[data-held-pane=\"third\"]"], ...(await page.locator("[data-held-tag]").evaluateAll((els) => els.map((e) => e.getAttribute("data-held-tag")))).map((p) => [p, `[data-held-tag="${p}"]`])])));
   check("5b. The part boxes never sit on each other", !o5, o5);
   await shot("5-rate-parts");
@@ -147,6 +148,46 @@ try {
   check("8. The five-seveN opens in your hand too; no page errors", s?.kind === "gun" && s.panes[0] === "first" && !errors.length, errors.slice(0, 2).join(" | "));
   await page.waitForTimeout(1500); await shot("8-fiveseven");
   console.log(`  (gun scale: 1911 ${arm1}, five-seveN ${(await held()).hand}; the arm is the same skin arm)`);
+
+  /* 🎛 SANDGUN2 9. a newly picked gun is looked over first: the hand brings it up and turns it, then it rests ready */
+  const R = FEED.iterations.find((r) => r.id === "gunrefine-fiveseven-3"), n = R.options.length;
+  await page.locator("[data-held-room]").focus();
+  await page.keyboard.press("q");
+  s = await until(held, (x) => x.ready === "1" && (x.turn?.yaw ?? 0) > 45, 15_000);
+  check("9. A newly picked gun: the hand lifts it and turns its side to you (inspect), wrist and gun as one", s && s.turn.lift > 0.5 && s.turn.yaw > 45 && s.ok, JSON.stringify(s?.turn));
+  await shot("9-inspect");
+  s = await until(held, (x) => x.move === "idle" && !x.turn?.lift, 15_000);
+  check("9b. Then it rests on its idle, ready to use; a click still takes hold", s?.move === "idle" && !s.drive, JSON.stringify({ m: s?.move, d: s?.drive }));
+  /* 10. the round's options fill a hotbar; Q takes the next */
+  const slots = await page.locator("[data-held-slot]").count();
+  check("10. The round's options are a hotbar in your view", slots === n, `${slots} of ${n}`);
+  const on1 = await page.locator('[data-held-slot][data-held-slot-on="1"]').getAttribute("data-held-slot"), url1 = (await held()).url;
+  await page.locator("[data-held-room]").focus(); await page.keyboard.press("q");
+  s = await until(held, (x) => x.url !== url1 && x.ready === "1", 30_000);
+  const on2 = await page.locator('[data-held-slot][data-held-slot-on="1"]').getAttribute("data-held-slot");
+  check("10b. Q puts the next one in your hand", s?.url !== url1 && on2 !== on1, JSON.stringify({ on1, on2 }));
+  const k0 = await page.locator("[data-held-slot]").first().getAttribute("data-held-slot"), u0 = s.url; await press(`[data-held-slot="${k0}"]`); s = await until(held, (x) => x.ready === "1" && x.url !== u0, 30_000);
+  const onNow = await page.locator('[data-held-slot][data-held-slot-on="1"]').getAttribute("data-held-slot").catch(() => null);
+  check("10c. A click on a slot takes that one", onNow === k0, JSON.stringify({ k0, onNow, moved: s?.url !== u0 }));
+  const ob = describe(overlaps(await panelBoxes(page, [["hotbar", "[data-held-hotbar]"], ["by itself", '[data-held-pane="alone"]'], ["on you", '[data-held-pane="third"]'], ["foot", "[data-held-foot]"], ["hint", "[data-held-hint]"]])));
+  check("10d. The hotbar sits on nothing", !ob, ob);
+  await shot("10-hotbar");
+  /* 11. the kick: as heavy as the gun's numbers; the view pushed out and back, the walk slowed */
+  await until(held, (x) => x.move === "idle", 15_000);
+  const Bb = await big(); await page.mouse.move(Bb.x + Bb.width / 2, Bb.y + Bb.height * 0.62); await page.mouse.down(); await page.mouse.up();
+  await until(held, (x) => x.drive);
+  const fov0 = (await until(held, (x) => Math.abs(x.fov - 70) < 0.05 && x.aim < 0.01, 5000))?.fov ?? 70; /* at rest first */
+  await page.mouse.down(); await page.mouse.up();
+  s = await until(held, (x) => x.fov > fov0 * 1.01 || x.kick > 0.2, 3000);
+  check("11. A shot kicks by the gun's own numbers and pushes the view out", s && s.heavy > 0.3 && s.kick !== 0 && s.slow > 0, JSON.stringify({ heavy: s?.heavy, fov: s?.fov, fov0, kick: s?.kick, slow: s?.slow }));
+  s = await until(held, (x) => Math.abs(x.fov - fov0) < 0.05 && x.slow < 0.01, 4000);
+  check("11b. And back within a second", s && Math.abs(s.fov - fov0) < 0.05, JSON.stringify({ fov: s?.fov, fov0 }));
+  await page.evaluate(() => document.exitPointerLock?.());
+  /* 12. a silencer on: its own muffled recording (set S) */
+  let can = null;
+  for (let i = 0; i < n && !can; i++) { s = await held(); if (s.silenced) can = s; else { await page.locator("[data-held-room]").focus(); await page.keyboard.press("q"); await until(held, (x) => x.url !== s.url && x.ready === "1", 30_000); } }
+  check("12. A gun with a silencer on plays the silenced set S", can && can.set === "S", JSON.stringify({ url: can?.url, set: can?.set }));
+  check("12b. No page errors", !errors.length, errors.slice(0, 2).join(" | "));
 } catch (e) { check("ran to its end", false, e.message.split("\n").slice(0, 4).join(" ").slice(0, 400)); await shot("stopped"); }
 await browser.close();
 done();

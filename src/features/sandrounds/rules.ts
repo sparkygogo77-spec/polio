@@ -39,16 +39,18 @@ export const QUALITIES: { id: Quality; label: string; part: string }[] = [
 export type Feel = {
   /** times the plain flash */ flash: number; /** mm the slide goes back */ slide: number; /** cm the case is thrown in the clip */ shell: number;
   bullet: number; /** degrees */ hammer: number; /** degrees up */ kick: number; /** mm back */ back: number;
-  /** blocks it is heard over */ reach: number; /** dB */ volume: number; gain: number; type: string; /** the recordings, A to E */ set: string;
+  /** blocks it is heard over */ reach: number; /** dB */ volume: number; gain: number; type: string; /** the recordings, A to E, and S with a can on */ set: string;
 };
 export const PLAIN: Feel = { flash: 1, slide: 0, shell: 0, bullet: 0, hammer: 0, kick: 6, back: 5, reach: 48, volume: 156, gain: 0.85, type: "pistol shot", set: "D" };
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-const SETS = ["A", "B", "C", "D", "E"];
+/** 🎛 SANDGUN2: S is 🛠 ATTACH1911's muffled shot (the old one with its highs and tail cut), for a gun with a silencer on. */
+export const SETS = ["A", "B", "C", "D", "E", "S"];
 /** The recording set that sounds like these words, when the card names none. */
 export function setFor(words: string): string {
   if (/boom|deep|\.50|heavy|magnum/i.test(words)) return "A";
   if (/crack|sharp|rifle|snap/i.test(words)) return "B";
-  if (/quiet|silenc|suppress|soft/i.test(words)) return "E";
+  if (/silenc|suppress|\bcan\b/i.test(words) && !/\bno (silencer|suppressor|can)\b/i.test(words)) return "S";
+  if (/quiet|soft/i.test(words)) return "E";
   return "D";
 }
 /** A card's `feel`, as the model chats write it. */
