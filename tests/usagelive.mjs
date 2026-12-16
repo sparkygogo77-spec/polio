@@ -74,8 +74,9 @@ if (url) {
     await page.locator("[data-live-line]").nth(2).waitFor({ state: "attached" });
     await page.waitForTimeout(1500);
     const head = page.locator('[data-live-head="local_g"]');
-    const pos = () => head.evaluate((e) => { const m = new DOMMatrix(getComputedStyle(e).transform); return { x: m.e, y: m.f, n: e.querySelector("[data-live-count]").textContent }; });
-    check("three lines, the model beside each", (await page.locator("[data-live-line]").count()) === 3 && (await head.innerText()).includes("O5.5M"), (await head.innerText()).replace(/\s+/g, " "));
+    const pos = () => head.evaluate((e) => { const m = new DOMMatrix(getComputedStyle(e).transform); return { x: m.e, y: m.f, n: document.querySelector(`[data-live-start="${e.dataset.liveHead}"] [data-live-count]`).textContent }; });
+    const startName = page.locator('[data-live-start="local_g"]');
+    check("three lines, the model beside each name (ICONS3: the name stands at its line's start)", (await page.locator("[data-live-line]").count()) === 3 && (await startName.innerText()).includes("O5.5M"), (await startName.innerText()).replace(/\s+/g, " "));
     check("J's turns and wakes are drawn as different marks", (await page.locator('[data-live-mark="J"]').count()) > 0 && (await page.locator('[data-live-mark="wake"]').count()) > 0);
     const part = async (name, fn) => { try { await fn(); } catch (e) { check(name, false, String(e.message).split("\n")[0]); } };
     page.setDefaultTimeout(15_000);
@@ -83,7 +84,7 @@ if (url) {
     await part("the climb", async () => {
       const before = await pos();
       const g2 = moved(G2);
-      await head.locator("[data-live-count]").evaluate((e) => { window.__counts = []; new MutationObserver(() => window.__counts.push(e.textContent)).observe(e, { childList: true, characterData: true, subtree: true }); });
+      await startName.locator("[data-live-count]").evaluate((e) => { window.__counts = []; new MutationObserver(() => window.__counts.push(e.textContent)).observe(e, { childList: true, characterData: true, subtree: true }); });
       await seed([C, G1, K].map((c) => token(moved(c))).concat(token(g2, [{ at: Date.now(), tokens: 2_000_000, out: 10, kind: "tool", what: "Edit: d", turn: 1 }])));
       await page.waitForTimeout(5000);
       const seen = await page.evaluate(() => window.__counts), num = seen.map(parseFloat);
@@ -119,6 +120,48 @@ if (url) {
       await seed(same); await page.waitForTimeout(9000);
       const tops = (await page.locator("[data-live-name]").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }))).sort((a, b) => a.top - b.top);
       check("three chats with the same total: their names stand apart", tops.length === 3 && tops.every((t, i) => !i || t.top >= tops[i - 1].top + 11), JSON.stringify(tops.map((t) => Math.round(t.top))));
+    });
+    /* 🏷 ICONS3 (J's notes 112 and 150). */
+    await part("names at the start", async () => {
+      const at = await page.locator("[data-live-start]").evaluateAll((els) => els.filter((e) => getComputedStyle(e).visibility === "visible").map((e) => new DOMMatrix(getComputedStyle(e).transform).e));
+      const head = await page.locator("[data-live-head]").evaluateAll((els) => els.map((e) => new DOMMatrix(getComputedStyle(e).transform).e));
+      check("each name stands at its line's start, left of its head", at.length >= 2 && at.every((x) => x < Math.max(...head) - 40), JSON.stringify({ at: at.map(Math.round), head: head.map(Math.round) }));
+    });
+    await part("icons apart", async () => {
+      const r = await page.locator("[data-live-turn]:not([data-dot])").evaluateAll((els) => els.filter((e) => e.closest("span").style.visibility !== "hidden").map((e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }));
+      const hit = r.filter((a, i) => r.some((b, j) => j > i && a[0] < b[2] - 2 && b[0] < a[2] - 2 && a[1] < b[3] - 2 && b[1] < a[3] - 2));
+      check("no two step icons lie on each other", hit.length === 0, `${hit.length} of ${r.length}`);
+      const z = await page.locator("[data-live-turn]").first().evaluate((e) => Number(e.closest("span").style.zIndex)), zh = await page.locator("[data-live-head]").first().evaluate((e) => Number(e.style.zIndex));
+      check("the step icons stand on top of the lines and heads", z > zh, `${z} vs ${zh}`);
+    });
+    await part("press a line", async () => {
+      const p = await pos();
+      await page.mouse.click(box.x + p.x - 30, box.y + p.y + 22 - 22);
+      await page.waitForTimeout(400);
+      let foc = await page.locator("[data-live-chart]").getAttribute("data-live-focus");
+      for (let dy = -20; !foc && dy <= 40; dy += 6) { await page.mouse.click(box.x + p.x - 30, box.y + p.y + dy); await page.waitForTimeout(250); foc = await page.locator("[data-live-chart]").getAttribute("data-live-focus"); }
+      await page.waitForTimeout(3000);
+      const lines = await page.locator("[data-live-line]").evaluateAll((els) => els.map((e) => ({ id: e.dataset.liveLine, lit: e.dataset.lit === "1", o: Number(e.getAttribute("opacity")) })));
+      check("a pressed line is brighter and the others stay drawn and visible", !!foc && lines.length === 3 && lines.filter((l) => l.lit).length === 1 && lines.every((l) => l.lit || l.o >= 0.5), JSON.stringify({ foc, lines }));
+      if (process.env.SHOTS) await chart.screenshot({ path: `${process.env.SHOTS}/chart-focus.png` });
+      const trail = page.locator("[data-live-focus-trail] [data-step-group], [data-live-told] [data-step-group]");
+      if (!(await trail.count())) await page.locator("[data-live-turn]:not([data-dot])").first().click();
+      const g = page.locator("[data-step-group]").first();
+      check("each step in the trail says what its tool is", /: /.test((await g.getAttribute("title")) ?? ""), await g.getAttribute("title"));
+      await g.click();
+      check("pressing a step lists each of its events with how long it took", (await page.locator("[data-step-row]").count()) > 0 && /(s|min|second|going)$/.test((await page.locator("[data-step-row]").first().innerText()).trim()), await page.locator("[data-step-rows]").innerText().catch(() => ""));
+      if (process.env.SHOTS) await page.locator("[data-step-trail]").first().evaluate((e) => e.scrollIntoView());
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/step-trail.png` });
+      await page.mouse.click(box.x + p.x - 30, box.y + p.y);
+    });
+    await part("font and icons", async () => {
+      const ch = page.locator("[data-live-chart]");
+      const f0 = await ch.getAttribute("data-live-font"), i0 = await ch.getAttribute("data-live-icons");
+      await page.locator("[data-live-font-key]").click(); await page.locator("[data-live-icons-key]").click();
+      const f1 = await ch.getAttribute("data-live-font"), i1 = await ch.getAttribute("data-live-icons");
+      const kept = await page.evaluate(() => localStorage.getItem("polio.liveChart.look"));
+      check("one press moves the names to the next font and the icons to the next look, and it is kept", f1 !== f0 && i1 !== i0 && kept?.includes(f1) && kept?.includes(i1), JSON.stringify({ f0, f1, i0, i1, kept }));
+      if (process.env.SHOTS) await chart.screenshot({ path: `${process.env.SHOTS}/chart-cycled.png` });
     });
     await part("overlaps", async () => {
       const wide = overlaps(await panelBoxes(page, [["bar", "[data-usage-live-bar]"], ["stage", "[data-live-stage]"], ["card", "[data-live-card]"], ["models", '[data-usage-fold="models"]']]));

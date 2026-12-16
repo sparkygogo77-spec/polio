@@ -10,7 +10,7 @@
  */
 const { sentRuns } = await import("../src/features/agents/panel/chips/sentChips.ts");
 const { expandRefs } = await import("../src/features/agents/panel/inlineTokens.ts");
-const { CHIP_PREFS, cleanChipPrefs, drawnAs, inkOf, lookOf, withInk, withLook } = await import("../src/features/agents/panel/chips/look.ts");
+const { CHIP_PICK: L_PICK, CHIP_PREFS, cleanChipPrefs, drawnAs, inkOf, lookOf, withInk, withLook } = await import("../src/features/agents/panel/chips/look.ts");
 const { checker, openPanel } = await import("./lib/bezel-panel.mjs");
 const { check, done } = checker();
 
@@ -23,8 +23,8 @@ const TYPED = "make [ui 2 the line] like [note 3] and ask [line ANVIL] about [qu
   check("A1. the words between stay as typed", runs[0].text === "make " && runs.at(-1).text === " done");
   check("A1. plain words and unknown brackets are left alone", JSON.stringify(sentRuns("a [thing] and array[3]")) === JSON.stringify([{ text: "a [thing] and array[3]" }]));
   const p = withLook(CHIP_PREFS, "e", "pic");
-  check("A2. a look for one kind leaves the rest; one for every chip lets go of it", lookOf(p, "pic") === "e" && lookOf(p, "note") === "h" && lookOf(withLook(p, "c"), "pic") === "c");
-  check("A2. a colour on and off again; bad kept values are dropped", inkOf(withInk(p, "pic", "#112233"), "pic") === "#112233" && inkOf(withInk(withInk(p, "pic", "#112233"), "pic", ""), "pic") === "#ff4d5e" && JSON.stringify(cleanChipPrefs({ all: "z", kind: { pic: "b", x: "a" }, ink: { pic: "red" } })) === JSON.stringify({ all: "h", kind: { pic: "b" }, ink: {} }));
+  check("A2. a look for one kind leaves the rest; one for every chip lets go of it", lookOf(p, "pic") === "e" && lookOf(p, "note") === L_PICK && lookOf(withLook(p, "c"), "pic") === "c");
+  check("A2. a colour on and off again; bad kept values are dropped", inkOf(withInk(p, "pic", "#112233"), "pic") === "#112233" && inkOf(withInk(withInk(p, "pic", "#112233"), "pic", ""), "pic") === "#ff4d5e" && JSON.stringify(cleanChipPrefs({ all: "z", kind: { pic: "b", x: "a" }, ink: { pic: "red" } })) === JSON.stringify({ all: L_PICK, kind: { pic: "b" }, ink: {} }));
   check("A2. look G: orders are arrows, the rest underlined", drawnAs("g", "model") === "g2" && drawnAs("g", "note") === "g1" && drawnAs("a", "model") === "a");
 }
 const BASE = process.argv[2]?.replace(/\/$/, "");
@@ -48,7 +48,7 @@ try {
   for (const [k, t] of [["a", "make [ui 2 the line] like [note 3] and ask [line ANVIL] about [question 4]"], ["b", "with [files 1] on [model Opus medium] [research] [gemini audit] [nano banana] [iterations 9]"]]) {
     await type(t);
     const got = await looks(`${BOX}[data-chip-over]`), want = k === "a" ? "ui note chat ask" : "file model research gem nano iter";
-    check(`1${k}. each chip in the line is the arrow and the line, with room for its word`, got.map((c) => c.kind).join(" ") === want && got.every((c) => c.look === "h" && c.word && c.h >= 14 && c.w >= 40), JSON.stringify(got));
+    check(`1${k}. each chip in the line is the arrow and the line, with room for its word`, got.map((c) => c.kind).join(" ") === want && got.every((c) => c.look === L_PICK && c.word && c.h >= 14 && c.w >= 40), JSON.stringify(got));
     await shoot(`1${k}-line`);
   }
   await type("look ");
@@ -75,7 +75,7 @@ try {
   await page.keyboard.press("Escape");
   check("2. Esc shuts it", (await menu.count()) === 0);
   await type(`${before} [note 3]`);
-  check("2. only that kind changed", (await looks(inLine("note")))[0]?.look === "h");
+  check("2. only that kind changed", (await looks(inLine("note")))[0]?.look === L_PICK);
   await right(inLine("note"));
   await page.locator('[data-chip-scope="every"]').click(); await page.locator('[data-chip-look-pick="c"]').click();
   await page.mouse.click(1200, 300);

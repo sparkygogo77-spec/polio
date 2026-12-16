@@ -13,8 +13,8 @@ export const PAGES_KEY = "polio.cpanel.pages.v1";
 const usePagesStore = create<PagesState & { loaded: boolean }>(() => ({ ...FRESH, loaded: false }));
 
 const put = (next: PagesState) => {
-  const { open, hidden, look, home } = next;
-  try { localStorage.setItem(PAGES_KEY, JSON.stringify({ open, hidden, look, home })); } catch { /* private window: still opens */ }
+  const { open, hidden, look, home, picked } = next;
+  try { localStorage.setItem(PAGES_KEY, JSON.stringify({ open, hidden, look, home, picked })); } catch { /* private window: still opens */ }
   usePagesStore.setState({ open, hidden, look, home });
   setStartSwap(open === "start");
 };
@@ -23,7 +23,7 @@ const now = (): PagesState => usePagesStore.getState();
 export const openCPage = (p: PageId) => put(opened(now(), p));
 export const hideCPage = (p: PageId) => put(hid(now(), p));
 export const showCPage = (p: PageId) => put(back(now(), p));
-export const setCLook = (l: LookId) => put(looked(now(), l));
+export const setCLook = (l: LookId) => put({ ...looked(now(), l), picked: true });
 export const goHome = () => put({ ...now(), home: true });
 
 /** The pages as they stand; `start` is true when the Start switch is on. */

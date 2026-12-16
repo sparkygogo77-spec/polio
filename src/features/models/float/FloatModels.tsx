@@ -12,7 +12,7 @@ import * as React from "react";
 import { frameLoop, viewInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { AppWindow, Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, LayoutPanelTop, Palette, PenLine, Plus, Square, X } from "lucide-react";
-import { CONSOLE_CSS, CONSOLE_KEY, CONSOLE_LOOKS, consolePlace, readConsoleLook, type ConsoleLook } from "./consoleLook";
+import { CONSOLE_CSS, CONSOLE_LOOK, consolePlace } from "./consoleLook";
 import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { IterPick } from "./IterPick";
 import { SelectChips, SelectTool, type SelectMode } from "../select/SelectTool";
@@ -365,12 +365,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
      own scene; another view (another interface) starts with only its own model. */
   React.useEffect(() => { if (ctrl && m.url) useSandbox.getState().bind(m.id, m.url, m.name); }, [ctrl, m.id, m.url, m.name]);
   const inSandbox = ctrl && !!m.url && sbView === m.id;
-  /* 🪟 SANDFACE2: the console's look (round sandface2-console-1); `__sandConsole.look(x)` switches it for the round's pictures. */
-  const [look, setLook] = React.useState<ConsoleLook>(() => { try { return readConsoleLook(localStorage.getItem(CONSOLE_KEY)); } catch { return readConsoleLook(null); } });
-  React.useEffect(() => {
-    const w = window as unknown as { __sandConsole?: { look: (l: string) => void; looks: readonly string[] } };
-    w.__sandConsole = { looks: CONSOLE_LOOKS, look: (l) => { const v = readConsoleLook(l); try { localStorage.setItem(CONSOLE_KEY, v); } catch { /* private */ } setLook(v); } };
-  }, []);
+  /* 🏷 ICONS3: the console is one thin line along the bottom (J scored it 9, round sandface2-console-1 D); the other looks are gone. */
+  const look = CONSOLE_LOOK;
   /* 🧭 SANDUI: the Interfaces list stands where the map is: the map steps aside while it is open */
   const sandLauncher = useSandUi((s) => s.launcher);
   /* 🧱 SANDROUNDS: a round out has the cards where the map is */
@@ -659,11 +655,11 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {ctrl ? (
         /* 🏮 MODELBOARD 2 (J: "put the mark up buttons, 236 model cycler in the bottom in a slim format with the play button being much smaller"): one slim bar. */
         <div data-model-board-foot="" data-model-bar="" data-markup-pass="" data-console-look={look} className="absolute bottom-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 py-[5px]"
-          style={{ ...consolePlace(look, desk ? 324 : paneOn ? paneWidth + 16 : look === "line" ? 0 : 12), ["--mark-right" as string]: `${paneOn ? paneWidth + 16 : 12}px`, minHeight: look === "line" ? 30 : 34, background: "rgba(10,6,20,.84)", border: `1px solid ${askTone ?? "rgba(255,255,255,.18)"}`, boxShadow: askTone ? `0 0 10px ${askTone}55` : undefined, zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
+          style={{ ...consolePlace(desk ? 324 : paneOn ? paneWidth + 16 : 0), ["--mark-right" as string]: `${paneOn ? paneWidth + 16 : 12}px`, minHeight: 30, background: "rgba(10,6,20,.84)", border: `1px solid ${askTone ?? "rgba(255,255,255,.18)"}`, boxShadow: askTone ? `0 0 10px ${askTone}55` : undefined, zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
           onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
           <style>{CONSOLE_CSS}</style>
           {/* 🪟 SANDFACE2: the near-empty "+ Add" strip, folded into the line look: it opens Models here, the one way in. */}
-          {look === "line" && inSandbox ? (
+          {inSandbox ? (
             <button type="button" data-console-add="" title="Add a model: opens Models here" className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold"
               style={{ height: 24, color: "#fff", background: "rgba(127,232,255,.16)", border: "1px solid rgba(127,232,255,.5)" }} onClick={() => window.dispatchEvent(new Event("polio:models-here"))}><Plus className="size-3.5" />Add</button>
           ) : null}

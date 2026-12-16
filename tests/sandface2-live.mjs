@@ -24,11 +24,11 @@ for (const [w, h] of SIZES) {
   await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded", timeout: 300_000 });
   await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels?.view; }, null, { timeout: 400_000, polling: 1000 });
   await page.evaluate(() => window.__floatModels.view({ name: "rn_deagle_2_C", ext: "glb", url: "http://127.0.0.1:47821/projects/model?project=lanterns&path=creatures/arsenal/rn_deagle_2_C.glb" }));
-  await page.waitForFunction(() => !!window.__sandConsole && !!document.querySelector("[data-model-bar]"), null, { timeout: 180_000 });
+  await page.waitForFunction(() => !!document.querySelector("[data-model-bar]"), null, { timeout: 180_000 });
   await page.waitForTimeout(8000);
   await page.evaluate(() => document.querySelector("[data-forge-skip]")?.click());
-  for (const look of ["bar", "icons", "corner", "line"]) {
-    await page.evaluate((l) => window.__sandConsole.look(l), look);
+  for (const look of ["line"]) {
+    // 🏷 ICONS3: the line is the one look now.
     await page.waitForTimeout(600);
     const r = await page.evaluate(() => {
       const q = document.querySelector("[data-model-bar]").getBoundingClientRect();

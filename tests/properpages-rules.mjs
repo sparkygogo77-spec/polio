@@ -8,6 +8,8 @@ import { DEFAULT_LOOK, FRESH, PAGE_IDS, ago, back, hid, looked, opened, readStat
 
 assert.deepEqual(readState("nonsense"), FRESH);
 assert.equal(readState('{"look":"gone"}').look, DEFAULT_LOOK);
+assert.equal(readState('{"look":"row"}').look, DEFAULT_LOOK); // 🏷 ICONS3: the old default, never chosen, moves on
+assert.equal(readState('{"look":"row","picked":true}').look, "row"); // chosen by J: kept
 assert.equal(shownPages(readState(JSON.stringify({ hidden: PAGE_IDS })).hidden).length, 1, "one page is always left");
 assert.equal(readState('{"open":"notes","hidden":["notes"]}').open, "chats", "a hidden page is never the open one");
 let s = opened(FRESH, "usage");
