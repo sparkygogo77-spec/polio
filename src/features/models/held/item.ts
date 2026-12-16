@@ -11,6 +11,9 @@ export type HeldModel = { url: string; kind: HeldKind; scene: THREE.Object3D; cl
 
 const V = new THREE.Vector3();
 const flat = (b: THREE.Box3): Box => ({ min: b.min.toArray() as V3, max: b.max.toArray() as V3 });
+/** 🎛 SANDGUN: a laser's path or a light's rays (`a_beam*`, `a_glow*`) are no part of the gun's size: counted, a gun with one
+ *  was measured near twice as long and drawn half as big in the hand ("im not sure if the gun got smaller in the biulder"). */
+function inBeam(o: THREE.Object3D): boolean { for (let x: THREE.Object3D | null = o; x; x = x.parent) if (/^a_(beam|glow)/i.test(x.name)) return true; return false; }
 /** The parts' boxes as the model rests, in its own space. A gun's grip and magazine are told from its part names. */
 export function measure(root: THREE.Object3D): { all: THREE.Box3; parts: Record<string, Box> } {
   root.updateMatrixWorld(true);
@@ -21,7 +24,7 @@ export function measure(root: THREE.Object3D): { all: THREE.Box3; parts: Record<
     const b = new THREE.Box3().setFromObject(m, true).applyMatrix4(inv);
     if (b.isEmpty()) return;
     const p = partName(m.name), had = boxes.get(p);
-    if (b.getSize(V).length() > 1e-3) { if (had) had.union(b); else boxes.set(p, b.clone()); if (!isEffect(m.name) && !/^(hot|streak|cover)/i.test(m.name)) all.union(b); }
+    if (b.getSize(V).length() > 1e-3) { if (had) had.union(b); else boxes.set(p, b.clone()); if (!isEffect(m.name) && !/^(hot|streak|cover)/i.test(m.name) && !inBeam(m)) all.union(b); }
   });
   if (all.isEmpty()) all.setFromObject(root).applyMatrix4(inv);
   return { all, parts: Object.fromEntries([...boxes].map(([k, b]) => [k, flat(b)])) };

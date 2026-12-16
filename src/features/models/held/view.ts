@@ -1,6 +1,16 @@
 /**
- * 🎭 SKINFIT: the three views of one option, drawn side by side by one renderer: the thing alone, in your hands in first
- * person, and on you in third person, all playing the same move at the same time.
+ * 🎭 SKINFIT: the three views of one option, drawn by one renderer: the thing alone, in your hands in first person, and on
+ * you in third person, all playing the same move at the same time.
+ *
+ * 🎛 SANDGUN (J, 15-16 Dec 2026: "I want to be in control of the middle one", "the guns work much better in game than they did
+ * in the simulation … it feels like im reviewing them in game", "if its new attachments i shouldnt even have to reload sandbox
+ * or swap guns ornothing just swap the attachments off my hand in real time", "I cant see the light so its useless"):
+ *   - the big view is yours: the mouse looks (the gun's front leads where you look, the way the game sways it), the right
+ *     button aims, the left fires, R reloads, W walks; the corners keep the gun by itself (its left side) and you from outside
+ *   - what is on the gun is what the anvil says now (`anvil/tune`): taking a part off or putting it back shows at once
+ *   - a laser is one bright dot where you look, a soft glow round it and no lit path, as in the game (🎯 GUNFEEL)
+ *   - a rail light lights the world from beside your eye; night comes on by itself for a gun with one, so you see it
+ *   - rating its parts, the gun by itself takes the big view and each part is found on the screen for its box
  *
  * A small yard of grass with a straw target ten blocks off stands in for the world; walking, the yard goes by.
  */
@@ -8,6 +18,10 @@ import * as THREE from "three";
 import { onWorn } from "@/features/skins/worn";
 import { HandMotion } from "@/features/play/hand";
 import { Recoil } from "@/features/play/gunRules";
+import { HandLamp, wearSet, type Worn } from "@/features/play/gunSet";
+import { groupOf, slotOf } from "@/features/models/anvil/forgeRules";
+import { partOff, useTune } from "@/features/models/anvil/tune";
+import { partOfMesh } from "@/features/rounds/rateRules";
 import { heard } from "@/features/sandrounds/rules";
 import { playSound } from "@/features/sandrounds/shot";
 import type { Feel } from "@/features/sandrounds/rules";
@@ -17,10 +31,17 @@ import { FpHands, HandPass, room } from "./hands";
 import { HeldCopy, loadHeld, ringLevel, type HeldModel } from "./item";
 import { HeldMan } from "./man";
 
-const EYE = 1.62, WALK = 4.3, SKY = 0x9cc7f2;
+const EYE = 1.62, WALK = 4.3, SKY = 0x9cc7f2, NIGHT = 0x0a1024;
+/** Where the camera on you stands: before you to the left, before you to the right, or behind. */
+export type Side = "front" | "right" | "behind";
+export const SIDES: readonly Side[] = ["front", "right", "behind"];
+/** A part of the gun found on the screen, for its rating box. */
+export type Tag = { part: string; group: string | null; x: number; y: number; off: boolean };
+/** The parts worth a box of their own; anything else of the model is not asked about. */
+const RATED = /^(Sight|Light|Laser|Silencer|Compensator|Magazine|Grip|Slide|Barrel|Stock|Trigger|Hammer|Frame)$/;
+const KIND_PART: Record<string, string> = { Magazine: "Magazine", Light: "Light", Laser: "Laser", Silencer: "Silencer", Sight: "Sight", Grip: "Grip" };
 /** 💍 RINGTEN2: the ring's light on your own fist is this much of its light on you (the fist is a hand's breadth from it). */
 const FIST = 0.03;
-export type Side = "behind" | "front";
 
 /** The grass, from above: sixteen pixels a block, four blocks of it, then again. */
 function grass(): THREE.Texture {
@@ -28,6 +49,12 @@ function grass(): THREE.Texture {
   const g = c.getContext("2d")!; let s = 5; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
   for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const k = 0.82 + r() * 0.34; g.fillStyle = `rgb(${96 * k | 0},${148 * k | 0},${62 * k | 0})`; g.fillRect(x, y, 1, 1); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(20, 20); return t;
+}
+/** A soft round glow: white in the middle, nothing at the edge. */
+function softDot(): THREE.Texture {
+  const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d")!, r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.18, "rgba(255,255,255,.85)"); r.addColorStop(0.45, "rgba(255,255,255,.22)"); r.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
 export class HeldStage {
@@ -48,6 +75,12 @@ export class HeldStage {
   private props: { o: THREE.Object3D; z: number }[] = [];
   private flash = new THREE.PointLight(0xffc070, 0, 8, 2);
   private glow = new THREE.PointLight(0xffc070, 0, 7, 1.8);
+  private sky = new THREE.HemisphereLight(0xdcebff, 0x6d7a52, 1.7);
+  private sun = new THREE.DirectionalLight(0xfff2da, 2.1);
+  private lamp = new HandLamp();
+  private laser = new THREE.Group();
+  private hits: THREE.Object3D[] = [];
+  private ray = new THREE.Raycaster();
   private fistLight = new THREE.PointLight(0x3cff6e, 0, 0.6, 2);
   private motion = new HandMotion();
   private recoil = new Recoil();
@@ -55,7 +88,7 @@ export class HeldStage {
   private last = 0;
   private clock = 0;
   private gone = 0;
-  private aim = 0;
+  aim = 0;
   private walk = 0;
   private gate = 0;
   private queue: Move[] = [];
@@ -65,6 +98,8 @@ export class HeldStage {
   private turn = 0;
   private dead = false;
   private dirty = true;
+  /** The parts of the gun by itself that get a rating box, found once for each model. */
+  private rated: { part: string; group: string | null; o: THREE.Object3D }[] = [];
   model: HeldModel | null = null;
   moves: Move[] = [];
   now: Move | null = null;
@@ -73,36 +108,55 @@ export class HeldStage {
   paused = false;
   side: Side = "front";
   panes: Pane[] = [];
-  /** How each view was turned: round him, and the thing alone. */
+  /** How each view was turned: round him, and the thing alone (its left side to you, as J asked). */
   private orbit = { yaw: 0, tilt: 0, far: 1 };
-  private look = { yaw: 0, tilt: 0.16, far: 1, own: false };
+  private look = { yaw: Math.PI, tilt: 0.12, far: 1, own: false };
+  /** 🎛 SANDGUN: you, driving the big view: where you look (radians; + is to your left), the buttons held. */
+  yaw = 0;
+  pitch = 0;
+  drive = { on: false, aim: false, walk: 0 };
+  night = false;
+  lampOn = true;
+  laserOn = true;
+  /** What the gun wears now: its light, its laser, its numbers. */
+  worn: Worn | null = null;
+  hasLaser = false;
+  /** Where the laser's dot is (in the world), or null. */
+  dotAt: THREE.Vector3 | null = null;
+  tags: Tag[] = [];
   feel: Feel | null = null;
   onChange: (() => void) | null = null;
   frames = 0;
+  private offTune: () => void = () => {};
 
   constructor(canvas: HTMLCanvasElement) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.r.setScissorTest(true); this.r.autoClear = false; this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.05;
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap;
     const y = this.yard; y.background = new THREE.Color(SKY); y.fog = new THREE.Fog(SKY, 18, 46);
-    const sun = new THREE.DirectionalLight(0xfff2da, 2.1); sun.position.set(-5, 9, -4); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+    const sun = this.sun; sun.position.set(-5, 9, -4); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
     Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 24 }); sun.shadow.bias = -0.001; sun.shadow.normalBias = 0.02;
-    y.add(new THREE.HemisphereLight(0xdcebff, 0x6d7a52, 1.7), sun, this.man.root, this.flash, this.glow);
+    y.add(this.sky, sun, this.man.root, this.flash, this.glow, this.laser);
     this.ground = grass();
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshLambertMaterial({ map: this.ground })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; y.add(floor);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshLambertMaterial({ map: this.ground })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; y.add(floor); this.hits.push(floor);
     this.scenery();
+    /* the laser: a bright core and a soft glow, drawn over what it lands on, lighting nothing */
+    const tex = softDot(), sprite = (size: number, op: number) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xff2a2a, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false })); s.scale.setScalar(size); s.renderOrder = 5; return s; };
+    this.laser.add(sprite(0.05, 0.55), sprite(0.016, 1)); this.laser.visible = false; this.laser.name = "laser_dot";
     const t = this.table; t.background = new THREE.Color(0x15152a); t.add(new THREE.HemisphereLight(0xeaf0ff, 0x40405c, 1.5)); const key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(1.2, 2, 2.4); t.add(key, this.spin);
     this.hand.scene.add(this.hands.group, this.fistLight);
     this.glow.shadow.mapSize.set(256, 256); this.glow.shadow.camera.near = 0.02; this.glow.shadow.bias = -0.002;
-    void room(this.r).then((e) => { if (this.dead) return; this.table.environment = e; this.yard.environment = e; this.yard.environmentIntensity = 0.35; this.dirty = true; });
+    void room(this.r).then((e) => { if (this.dead) return; this.table.environment = e; this.yard.environment = e; this.yard.environmentIntensity = this.night ? 0.06 : 0.35; this.dirty = true; });
     /* A skin put on while it is held still is drawn too (it waited for the next move). */
     this.offWorn = onWorn(() => { this.dirty = true; this.wake(); });
+    /* a part taken off or put back (here or on the anvil) shows on the gun in your hand at once */
+    this.offTune = useTune.subscribe((s, was) => { if (s.all !== was.all) this.dress(); });
     this.wake();
   }
   private offWorn: () => void = () => {};
   /** A target ahead, a few trees and stones that go by. */
   private scenery() {
-    const put = (o: THREE.Object3D, x: number, z: number) => { o.position.x = x; o.traverse((m) => { m.castShadow = false; }); this.yard.add(o); this.props.push({ o, z }); };
+    const put = (o: THREE.Object3D, x: number, z: number) => { o.position.x = x; o.traverse((m) => { m.castShadow = false; }); this.yard.add(o); this.props.push({ o, z }); this.hits.push(o); };
     const bale = new THREE.Group(); bale.add(pixelBox(2, 12, 2, [0, 0, 0], noisy("#6b5233", 0.1, 82)), pixelBox(16, 16, 4, [0, 12, 0], (c, w, h, f) => { noisy("#d8b45a", 0.12, 81)(c, w, h, f); if (f === "front" || f === "back") for (const [r, col] of [[7, "#f1efe6"], [5, "#c8322c"], [3, "#f1efe6"], [1, "#c8322c"]] as const) { c.fillStyle = col; c.fillRect(8 - r, 8 - r, r * 2, r * 2); } }));
     put(bale, 0, 10);
     for (const [x, z, n] of [[-6, 15, 4], [7, 21, 5], [-10, 27, 5], [11, 11, 4], [-8, 4, 5], [8, 33, 4]] as const) {
@@ -131,26 +185,64 @@ export class HeldStage {
     this.hands.hold(new HeldCopy(m)); this.man.hold(new HeldCopy(m));
     this.alone?.dispose(); this.spin.clear(); this.part = null;
     this.alone = new HeldCopy(m); this.named = `${name} ${url}`;
-    const shown = part ? part.scene.clone(true) : this.alone.root, box = part ? part.all : m.all, mid = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
-    const inner = new THREE.Group(); inner.add(shown); inner.position.copy(mid).negate(); const fit = new THREE.Group(); fit.add(inner); fit.scale.setScalar(1 / Math.max(1e-4, size.length()));
-    this.part = part ? shown : null; this.turn = size.z > size.x ? Math.PI / 2 : 0;
+    const fitOf = (o: THREE.Object3D, box: THREE.Box3) => { const mid = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()), inner = new THREE.Group(), fit = new THREE.Group(); inner.add(o); inner.position.copy(mid).negate(); fit.add(inner); fit.scale.setScalar(1 / Math.max(1e-4, size.length())); return fit; };
+    /* 🎛 SANDGUN: an attachment's round shows the part by itself in the corner, and the whole gun when you rate its parts; a
+       beam (a laser's path, a light's rays) is never drawn by itself either */
+    const shown = part ? part.scene.clone(true) : null;
+    shown?.traverse((o) => { if (/^a_beam/i.test(o.name)) o.visible = false; });
+    this.fits = { gun: fitOf(this.alone.root, m.all), part: shown && part ? fitOf(shown, part.all) : null };
+    const size = (part ?? m).all.getSize(new THREE.Vector3());
+    this.part = shown; this.turn = size.z > size.x ? Math.PI / 2 : 0;
     if (m.kind === "glove") this.turn = Math.PI;
     if (m.kind === "lantern") this.turn = Math.PI;
-    this.spin.add(fit);
+    this.showFit();
+    this.rated = this.partsOf(this.alone.root);
+    this.dress();
+    /* a gun with a light is seen at night, or its light is not seen at all (note 57) */
+    if (this.worn?.light && !this.nightSet) this.setNight(true, false);
     this.moves = movesOf(m.kind, m.clips.map((c) => c.name));
     /* a ring that carries its own light casts your shadow in it (note 56: "light traced shadow") */
     this.glow.castShadow = m.kind === "ring" && ringLevel(m.scene) !== null;
     const clip = o.clip ? this.moves.find((x) => x.clip === o.clip && (x.own || x.id === "use" || x.id === "reload" || x.id === "idle")) : undefined;
-    if (clip) this.go(clip.id); else if (!this.touring && same && this.moves.some((x) => x.id === same)) this.go(same); else this.all();
+    if (this.drive.on) this.toIdle(); else if (clip) this.go(clip.id); else if (!this.touring && same && this.moves.some((x) => x.id === same)) this.go(same); else this.all();
     this.dirty = true; this.onChange?.(); this.wake();
     return "";
   }
   private asked = "";
+  private nightSet = false;
+  private fits: { gun: THREE.Group | null; part: THREE.Group | null } = { gun: null, part: null };
+  /** Rating its parts: the whole gun by itself, big. */
+  rating = false;
+  setRating(on: boolean) { this.rating = on; this.showFit(); this.dirty = true; this.wake(); }
+  private showFit() { this.spin.clear(); const f = this.rating || !this.fits.part ? this.fits.gun : this.fits.part; if (f) this.spin.add(f); }
   private copies() { return [this.hands.item, this.man.item, this.alone].filter((x): x is HeldCopy => !!x); }
+  /** What a gun wears, from the anvil's list, on all three copies; a laser's beam is never drawn (only its dot). */
+  private dress() {
+    if (!this.model || this.model.kind !== "gun") { this.worn = null; this.hasLaser = false; return; }
+    let worn: Worn | null = null, laser = false, colour: THREE.Color | null = null;
+    for (const c of this.copies()) {
+      const w = wearSet(c.root, this.model.url); if (c === this.hands.item) worn = w;
+      c.root.traverse((o) => {
+        if (/^a_beam/i.test(o.name)) { o.visible = false; if (!colour) o.traverse((x) => { const mt = (x as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (mt?.emissive && mt.emissive.getHex()) colour = mt.emissive.clone(); else if (mt?.color && !colour) colour = mt.color.clone(); }); }
+        const s = slotOf(o.name); if (c === this.hands.item && s?.kind === "Laser" && o.visible) laser = true;
+      });
+    }
+    this.worn = worn; this.hasLaser = laser;
+    for (const s of this.laser.children as THREE.Sprite[]) s.material.color.copy(colour ?? new THREE.Color(0xff2a2a));
+    this.lamp.set(this.yard, this.lampOn ? worn?.light ?? null : null); this.brighten();
+    this.dirty = true; this.onChange?.(); this.wake();
+  }
+  /** The parts that get a rating box: what comes off (`a_*`) by what it is, then the gun's own named parts. */
+  private partsOf(root: THREE.Object3D) {
+    const out: { part: string; group: string | null; o: THREE.Object3D }[] = [], seen = new Set<string>();
+    root.traverse((o) => { const s = slotOf(o.name); if (!s) return; const g = groupOf(s.slot), part = KIND_PART[s.kind] ?? s.kind; if (seen.has(part)) return; seen.add(part); out.push({ part, group: g, o }); });
+    root.traverse((o) => { if (!/^g_/i.test(o.name)) return; const part = partOfMesh(o.name); if (!RATED.test(part) || seen.has(part)) return; seen.add(part); out.push({ part, group: null, o }); });
+    return out.slice(0, 9);
+  }
   /** One move, again and again, until another is pressed. */
   go(id: string, loud = false) { const m = this.moves.find((x) => x.id === id); if (!m) return; this.touring = false; this.queue = [m]; this.at = 0; this.paused = false; this.begin(m, loud); }
   /** Every move, one after the other. */
-  all() { this.touring = true; this.queue = tour(this.moves); this.at = 0; this.paused = false; if (this.queue[0]) this.begin(this.queue[0], false); }
+  all() { this.touring = true; this.drive.on = false; this.queue = tour(this.moves); this.at = 0; this.paused = false; if (this.queue[0]) this.begin(this.queue[0], false); }
   pause(on: boolean) { this.paused = on; this.dirty = true; this.onChange?.(); this.wake(); }
   private begin(m: Move, loud: boolean) {
     this.now = m; this.t = 0; this.swing = -1;
@@ -163,7 +255,7 @@ export class HeldStage {
     }
     if (m.id === "use" && !m.clip) this.swing = 0;
     if (/(^|_)(fire|burst)/i.test(m.clip ?? "") && this.model?.kind !== "lantern") {
-      for (let i = 0, n = /burst/i.test(m.clip!) ? 2 : 1; i < n; i++) this.recoil.kick(m.aim ? 1 : 0, () => 0.5);
+      for (let i = 0, n = /burst/i.test(m.clip!) ? 2 : 1; i < n; i++) this.recoil.kick(this.drive.on ? (this.drive.aim ? 1 : 0) : m.aim ? 1 : 0, () => 0.5);
       if (loud && !own && this.model?.kind === "gun") { const f = this.feel ?? this.alone!.shot.want; playSound(f.set, "shot", heard(f, 1) * 0.6); }
     }
     this.onChange?.(); this.wake();
@@ -171,10 +263,38 @@ export class HeldStage {
   /** The thing in the hand has a fire clip with this option's own numbers (the round's mix). */
   setFeel(f: Feel | null) { this.feel = f; for (const c of this.copies()) if (f) c.shot.want = f; }
 
+  /* ------------------------------------------------------------------------------------------- 🎛 SANDGUN: you drive */
+  /** Your hands take over from the tour: it stops on its idle, and from now the buttons say what the body does. */
+  private take() { if (!this.drive.on || this.touring) { this.drive.on = true; this.toIdle(); } }
+  private toIdle() { const idle = this.moves.find((m) => m.id === "idle"); this.touring = false; this.paused = false; if (idle) { this.queue = [idle]; this.at = 0; this.begin(idle, false); } }
+  /** The mouse moved this far (pixels): you look that way; the gun's front leads after it. */
+  lookBy(dx: number, dy: number) { this.yaw = Math.max(-1.1, Math.min(1.1, this.yaw - dx * 0.0024)); this.pitch = Math.max(-0.6, Math.min(0.5, this.pitch - dy * 0.0024)); this.dirty = true; this.wake(); }
+  aimHeld(on: boolean) { this.take(); this.drive.aim = on; this.onChange?.(); this.wake(); }
+  walkHeld(v: number) { this.take(); this.drive.walk = v; this.wake(); }
+  /** One shot, if the last has gone; back to its idle after. */
+  fire() {
+    this.take(); const use = this.moves.find((m) => m.id === "use"); if (!use) return;
+    if (this.now?.id === "use" && this.t < 0.14) return;
+    const idle = this.moves.find((m) => m.id === "idle"); this.queue = idle ? [idle] : [use]; this.at = 0; this.begin(use, true);
+  }
+  /** A move of its own (reload, inspect, …) once, then back to its idle. */
+  once(id: string) { this.take(); const m = this.moves.find((x) => x.id === id); if (!m) return; const idle = this.moves.find((x) => x.id === "idle"); this.queue = idle ? [idle] : [m]; this.at = 0; this.begin(m, true); }
+  setNight(on: boolean, own = true) {
+    if (own) this.nightSet = true;
+    this.night = on; const c = new THREE.Color(on ? NIGHT : SKY); this.yard.background = c; (this.yard.fog as THREE.Fog).color = c.clone();
+    this.sky.intensity = on ? 0.12 : 1.7; this.sun.intensity = on ? 0.04 : 2.1; this.yard.environmentIntensity = on ? 0.06 : 0.35;
+    this.dirty = true; this.onChange?.(); this.wake();
+  }
+  setLamp(on: boolean) { this.lampOn = on; this.lamp.set(this.yard, on ? this.worn?.light ?? null : null); this.brighten(); this.dirty = true; this.onChange?.(); this.wake(); }
+  /** The yard is a few blocks, the game's world is not: the light is made bright enough to read on the grass ten blocks off (note 57). */
+  private brighten() { const l = this.yard.getObjectByName("gun_lamp") as THREE.SpotLight | undefined; if (l && l.intensity > 0) { l.intensity = Math.max(l.intensity * 4, 60); l.decay = 1; l.distance = 30; } }
+  setLaser(on: boolean) { this.laserOn = on; this.dirty = true; this.onChange?.(); this.wake(); }
+
   setSide(s: Side) { this.side = s; this.orbit.yaw = this.orbit.tilt = 0; this.dirty = true; this.onChange?.(); this.wake(); }
   drag(p: Pane["id"], dx: number, dy: number) {
     if (p === "third") { this.orbit.yaw -= dx * 0.01; this.orbit.tilt = Math.max(-0.5, Math.min(0.9, this.orbit.tilt + dy * 0.006)); }
     else if (p === "alone") { this.look.own = true; this.look.yaw += dx * 0.01; this.look.tilt = Math.max(-1.5, Math.min(1.5, this.look.tilt + dy * 0.01)); }
+    else this.lookBy(dx * 1.6, dy * 1.6);
     this.dirty = true; this.wake();
   }
   zoom(p: Pane["id"], k: number) { const o = p === "third" ? this.orbit : p === "alone" ? this.look : null; if (!o) return false; o.far = Math.max(0.35, Math.min(2.2, o.far * k)); this.dirty = true; this.wake(); return true; }
@@ -194,18 +314,21 @@ export class HeldStage {
     this.clock += dt; this.t += dt;
     if (!m || !this.model) return;
     const clip = m.clip ? this.model.clips.find((c) => c.name === m.clip)?.duration ?? 0 : 0;
-    if (this.t > secondsOf(m, clip) && (this.queue.length > 1 || !m.loop)) { this.at = (this.at + 1) % this.queue.length; this.begin(this.queue[this.at]!, false); }
-    const ease = (from: number, to: number, k: number) => to + (from - to) * Math.exp(-dt * k), now = this.now!;
-    this.aim = ease(this.aim, now.aim ? 1 : 0, 9); this.walk = ease(this.walk, now.walk ? 1 : 0, 7);
-    const v = WALK * this.walk * 0.75; this.gone += v * dt; this.gate += v * dt; this.scroll();
+    if (this.t > secondsOf(m, clip) && (this.queue.length > 1 || !m.loop || this.queue[0] !== m)) { this.at = (this.at + 1) % this.queue.length; this.begin(this.queue[this.at]!, false); }
+    const ease = (from: number, to: number, k: number) => to + (from - to) * Math.exp(-dt * k), now = this.now!, d = this.drive.on;
+    /* 🎛 SANDGUN: no aiming while walking flat out is the game's rule; here a walk while aimed is slowed instead */
+    this.aim = ease(this.aim, (d ? this.drive.aim : now.aim) ? 1 : 0, 9); this.walk = ease(this.walk, d ? Math.abs(this.drive.walk) : now.walk ? 1 : 0, 7);
+    const v = WALK * this.walk * 0.75 * (d ? Math.sign(this.drive.walk || 1) : 1) * (1 - 0.45 * this.aim); this.gone += v * dt; this.gate += v * dt; this.scroll();
     for (const c of this.copies()) c.shot.step(dt);
     this.recoil.step(dt);
     if (this.swing >= 0) { this.swing += dt / 0.45; if (this.swing >= 1) this.swing = kind === "lantern" ? 1 : -1; }
-    const look = { yaw: Math.sin(this.clock * 0.5) * 0.05 * (1 - this.aim), pitch: Math.sin(this.clock * 0.37) * 0.03 * (1 - this.aim) };
-    const p = this.motion.step(dt, look, { dx: 0, dz: -v * dt }, true), swing = this.swing >= 0 && this.swing < 1 ? this.swing : 0;
+    /* the tour breathes the look a little; your own look is yours */
+    const look = d ? { yaw: -this.yaw, pitch: this.pitch } : { yaw: Math.sin(this.clock * 0.5) * 0.05 * (1 - this.aim), pitch: Math.sin(this.clock * 0.37) * 0.03 * (1 - this.aim) };
+    const p = this.motion.step(dt, look, { dx: 0, dz: -Math.abs(v) * dt }, true), swing = this.swing >= 0 && this.swing < 1 ? this.swing : 0;
     const lit = kind === "lantern" && (/charge|release/i.test(now.clip ?? "") || (now.id === "use" && !now.clip));
     this.hands.pose({ dt, aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
-    this.man.pose({ dt, speed: v, aim: this.aim, pitch: 0, swing, lit });
+    this.man.pose({ dt, speed: Math.abs(v), aim: this.aim, pitch: d ? this.pitch : 0, swing, lit });
+    this.man.root.rotation.y = d ? this.yaw : 0;
     this.alone?.glow(lit);
     /* the shot's flash on you and the grass; a charging lantern's light */
     const firing = kind === "gun" && /fire|burst/i.test(now.clip ?? "") && this.t < 0.09, muzzle = this.man.root.position;
@@ -213,7 +336,19 @@ export class HeldStage {
     if (kind === "ring") this.ringLights(now.clip ?? "", dt);
     else { this.glow.intensity = ease(this.glow.intensity, lit ? 10 : 0, 6); this.glow.position.set(0.25, 1.35, 0.65); this.fistLight.intensity = 0; }
     this.glow.color.set(kind === "ring" ? 0x58ff86 : /blue/i.test(this.model.url) ? 0x6fb7ff : /red/i.test(this.model.url) ? 0xff6a55 : 0x9dffb0);
-    if (!this.look.own) this.look.yaw += dt * 0.35;
+  }
+  /** Your eye: bobbing with the walk, turned where you look, the kick lifting it. */
+  private placeEye(a: number) {
+    const b = this.motion, bob = { x: Math.sin(b.walk * Math.PI) * b.bob * 0.5, y: -Math.abs(Math.cos(b.walk * Math.PI) * b.bob) }, zoom = 1 - 0.22 * this.aim * (this.model?.kind === "gun" ? 1 : 0);
+    const yaw = this.drive.on ? this.yaw : 0, pitch = (this.drive.on ? this.pitch : 0) - 0.037 * this.aim + this.recoil.pitch * 0.002;
+    this.eye.position.set(-bob.x, EYE + bob.y, 0);
+    this.eye.lookAt(this.eye.position.x + Math.sin(yaw) * Math.cos(pitch) * 10, this.eye.position.y + Math.sin(pitch) * 10, Math.cos(yaw) * Math.cos(pitch) * 10);
+    this.eye.fov = 70 * zoom; this.eye.aspect = a; this.eye.updateProjectionMatrix(); this.eye.updateMatrixWorld();
+    /* the laser's dot lands where you look; the light goes from beside your eye */
+    this.dotAt = null;
+    if (this.hasLaser && this.laserOn) { this.ray.setFromCamera(new THREE.Vector2(0, 0), this.eye); const hit = this.ray.intersectObjects(this.hits, true)[0]; if (hit) { this.dotAt = hit.point.clone(); this.laser.position.copy(hit.point).addScaledVector(this.ray.ray.direction, -0.02); } }
+    this.laser.visible = !!this.dotAt;
+    this.lamp.aim(this.eye);
   }
   /** 💍 RINGTEN2: a ring's own light, as its clip sets it, on you and the grass (third person) and on your fist (first). */
   private ringLights(clip: string, dt: number) {
@@ -232,23 +367,34 @@ export class HeldStage {
       r.setViewport(p.x, y, p.w, p.h); r.setScissor(p.x, y, p.w, p.h);
       r.clear();
       if (p.id === "alone") {
-        const far = (a < 1 ? 1.18 / a : 1.18) * 1.62 * this.look.far;
+        const far = (a < 1 ? 1.18 / a : 1.18) * 1.62 * this.look.far * (p === this.panes[0] ? 1.15 : 1);
         this.spin.rotation.set(0, this.turn + this.look.yaw, 0);
-        this.lens.aspect = a; this.lens.position.set(0, Math.sin(this.look.tilt) * far, Math.cos(this.look.tilt) * far); this.lens.lookAt(0, 0, 0); this.lens.updateProjectionMatrix();
+        this.lens.aspect = a; this.lens.position.set(0, Math.sin(this.look.tilt) * far, Math.cos(this.look.tilt) * far); this.lens.lookAt(0, 0, 0); this.lens.updateProjectionMatrix(); this.lens.updateMatrixWorld();
         r.render(this.table, this.lens);
+        if (p === this.panes[0]) this.findTags(p);
       } else if (p.id === "first") {
-        const b = this.motion, bob = { x: Math.sin(b.walk * Math.PI) * b.bob * 0.5, y: -Math.abs(Math.cos(b.walk * Math.PI) * b.bob) }, zoom = 1 - 0.22 * this.aim * (this.model?.kind === "gun" ? 1 : 0);
-        this.eye.position.set(-bob.x, EYE + bob.y, 0); this.eye.lookAt(0, EYE + bob.y - 0.37 * this.aim + this.recoil.pitch * 0.02, 10);
-        this.eye.fov = 70 * zoom; this.eye.aspect = a; this.eye.updateProjectionMatrix();
+        this.placeEye(a);
         this.man.root.visible = false; r.render(this.yard, this.eye); this.man.root.visible = true;
         /* a narrow view shows less to the sides than a screen does: the hands keep their place by widening */
         this.hand.render(r, a, a < 1.25 ? (2 * Math.atan(Math.tan((35 * Math.PI) / 180) * Math.min(1.5, 1.25 / a)) * 180) / Math.PI : 70, () => { this.dirty = true; this.wake(); });
       } else {
-        const yaw = (this.side === "behind" ? Math.PI + 1.05 : -0.62) + this.orbit.yaw, tilt = (this.side === "behind" ? 0.24 : 0.1) + this.orbit.tilt, far = (a < 0.75 ? 3.1 / Math.max(0.5, a / 0.75) : 3.1) * this.orbit.far, at = new THREE.Vector3(0, 1.04, 0.18);
+        if (!this.panes.some((x) => x.id === "first")) this.placeEye(a);
+        const base = this.side === "behind" ? Math.PI + 1.05 : this.side === "right" ? 0.62 : -0.62, face = this.drive.on ? this.yaw : 0;
+        const yaw = base + face + this.orbit.yaw, tilt = (this.side === "behind" ? 0.24 : 0.1) + this.orbit.tilt, far = (a < 0.75 ? 3.1 / Math.max(0.5, a / 0.75) : 3.1) * this.orbit.far, at = new THREE.Vector3(0, 1.04, 0.18).applyAxisAngle(new THREE.Vector3(0, 1, 0), face);
         this.cam.position.set(at.x + Math.sin(yaw) * Math.cos(tilt) * far, Math.max(0.1, at.y + Math.sin(tilt) * far), at.z + Math.cos(yaw) * Math.cos(tilt) * far); this.cam.lookAt(at); this.cam.aspect = a; this.cam.updateProjectionMatrix();
         r.render(this.yard, this.cam);
       }
     }
+  }
+  /** Each rated part of the gun by itself, where it is on the screen now (the big view's pixels). */
+  private findTags(p: Pane) {
+    const off = new Set(this.model ? partOff(this.model.url) : []), v = new THREE.Vector3(), b = new THREE.Box3();
+    this.spin.updateMatrixWorld(true);
+    this.tags = this.rated.map(({ part, group, o }) => {
+      b.setFromObject(o, false); if (b.isEmpty()) o.getWorldPosition(v); else b.getCenter(v);
+      v.project(this.lens);
+      return { part, group, x: Math.round(p.x + ((v.x + 1) / 2) * p.w), y: Math.round(p.y + ((1 - v.y) / 2) * p.h), off: !!group && (!o.visible || off.has(group)) };
+    });
   }
   /** What tests and the page read. */
   state() {
@@ -256,10 +402,20 @@ export class HeldStage {
     return {
       url: this.model?.url ?? null, kind: this.model?.kind ?? null, light: { you: n(this.glow.intensity), fist: n(this.fistLight.intensity), shadow: this.glow.castShadow }, move: this.now?.id ?? null, clip: this.hands.item?.shot.now ?? "", touring: this.touring, paused: this.paused, moves: this.moves.map((m) => m.id), aim: n(this.aim), walk: n(this.walk), gone: n(this.gone), skin: this.man.body.worn,
       miss: { right: n(this.man.miss.right), left: n(this.man.miss.left) }, frames: this.frames, side: this.side, panes: this.panes.map((p) => p.id), gun: this.model?.gun ?? null, part: !!this.part, kick: n(this.recoil.pitch), ok: [this.hands.group, this.man.root].every((g) => { let ok = true; g.traverse((o) => { if (![...o.position.toArray(), ...o.quaternion.toArray()].every((x) => Number.isFinite(x))) ok = false; }); return ok; }),
+      drive: this.drive.on, yaw: n(this.yaw), pitch: n(this.pitch), night: this.night, lamp: this.lamp.on, laser: this.hasLaser && this.laserOn, dot: this.dotAt ? this.dotAt.toArray().map(n) : null, tags: this.tags.map((t) => t.part), hidden: this.hiddenParts(),
+      hand: n(this.hands.holder.scale.x),
     };
   }
+  /** What comes off the gun in your hand: each slot once, by what it is, and whether it is on now. */
+  slots(): { group: string; kind: string; on: boolean }[] {
+    const out = new Map<string, { group: string; kind: string; on: boolean }>(), off = this.model ? partOff(this.model.url) : [];
+    this.hands.item?.root.traverse((o) => { const s = slotOf(o.name); if (!s) return; const g = groupOf(s.slot); if (!out.has(g)) out.set(g, { group: g, kind: KIND_PART[s.kind] ?? s.kind, on: !off.includes(g) }); });
+    return [...out.values()];
+  }
+  /** The parts of the gun in your hand that are off now. */
+  private hiddenParts() { const out: string[] = []; this.hands.item?.root.traverse((o) => { const s = slotOf(o.name); if (s && !o.visible) out.push(groupOf(s.slot)); }); return [...new Set(out)]; }
   dispose() {
-    this.dead = true; this.offWorn(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose();
+    this.dead = true; this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose();
     this.yard.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); for (const x of [m.material].flat() as THREE.MeshLambertMaterial[]) { x?.map?.dispose(); x?.dispose(); } });
     this.r.dispose();
     /* The context goes with its canvas. While the canvas is still on the page the next stage draws on it (React mounts a
