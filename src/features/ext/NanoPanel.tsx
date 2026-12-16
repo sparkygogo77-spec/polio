@@ -65,6 +65,8 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
   const [big, setBig] = React.useState<string | null>(null);
   /* ♊ GEMREVIEW: the review view at the side, closed until J opens it (the run it shows). */
   const [review, setReview] = React.useState<string | null>(null);
+  const [reviewBranch, setReviewBranch] = React.useState("");
+  const [preparing, setPreparing] = React.useState(false);
   const fileRef = React.useRef<HTMLInputElement>(null);
 
   const read = React.useCallback(async (check = false) => {
@@ -141,6 +143,15 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
       <div className="flex min-h-0 flex-1 flex-wrap overflow-y-auto">
       <div data-nano-main="" className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto px-3 py-2.5" style={{ flex: "1 1 340px", maxHeight: "100%" }}>
         {st?.held ? <GeminiWaiting held={st.held} call={call} onSaid={setSaid} onChanged={() => void read()} /> : null}
+        {/* ♊ GEMREVIEW2: prepare Gemini's review of any branch from here; it lands in Waiting for your yes, and only Send sends it. */}
+        <form data-nano-review-branch="" className="flex shrink-0 flex-wrap items-center gap-1.5" style={{ fontSize: 11.5, color: DIM }}
+          onSubmit={(e) => { e.preventDefault(); const branch = reviewBranch.trim(); if (!branch || preparing) return; setPreparing(true); setSaid(`Preparing Gemini's review of ${branch}: fetching the branch and taking private details out…`);
+            void call("/review", { branch }, 180_000).then((j) => { setPreparing(false); setSaid(j.ok ? String(j.says ?? "") : `Not prepared: ${j.error}.`); if (j.ok) { setReviewBranch(""); void read(); } }); }}>
+          <span>Ask Gemini to review a branch</span>
+          <input data-nano-review-branch-name="" value={reviewBranch} onChange={(e) => setReviewBranch(e.target.value)} placeholder="claude/…" aria-label="Branch for Gemini to review" spellCheck={false}
+            style={{ height: 26, minWidth: 0, flex: "1 1 140px", padding: "0 8px", borderRadius: 7, fontSize: 11.5, color: INK, background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.28)", fontFamily: mono }} />
+          <button type="submit" data-nano-review-branch-go="" disabled={!reviewBranch.trim() || preparing} style={chip} title="Takes keys, emails and PC folders out of the branch's diff and puts it on your waiting list. Nothing is sent until you press Send.">{preparing ? "Preparing…" : "Prepare"}</button>
+        </form>
         <div data-nano-ask="" className="flex shrink-0 flex-col gap-2">
           <textarea data-nano-prompt="" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} aria-label="What Nano Banana should make"
             placeholder="What to make (paste or drop pictures anywhere here)…" style={{ ...field, resize: "vertical", width: "100%" }}

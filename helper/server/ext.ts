@@ -34,8 +34,8 @@ import { homedir } from "node:os";
 import { basename, dirname, join, normalize, sep } from "node:path";
 import { doorAgent, handleDoor, keyNow, loadKey, runJob, windowsKeyStore, type DoorDeps } from "./gemini.ts";
 import { benchState, PRICE, runBench, type StartRunner } from "./geminiBench.ts";
-import { dropHeld, heldCount, heldFile, queueFixes, readFixes, refreshHeld, sendHeld, tickFix, toClaude } from "./geminiGate.ts";
-import { chatLink, GEMINI_URL, leadFromEnv, nanoLead, setNanoLead, nanoCodeAllowed, nanoOpen, nanoWindow, nanoPicAllowed, nanoState, NANO_PROMPT_MAX, queueNano, savePasted, type NanoDeps } from "./nanolink.ts";
+import { dropHeld, fixesToClaude, heldCount, heldFile, queueFixes, readFixes, refreshHeld, reviewBranch, sendHeld, tickFix, toClaude } from "./geminiGate.ts";
+import { chatLink, GEMINI_URL, LEADS, leadFromEnv, nanoLead, setNanoLead, type Lead, nanoCodeAllowed, nanoOpen, nanoWindow, nanoPicAllowed, nanoState, NANO_PROMPT_MAX, queueNano, savePasted, type NanoDeps } from "./nanolink.ts";
 
 export const AGENT_RE = /^[a-z][a-z0-9_-]{0,23}$/;
 /** The log lines sent per agent (from its last start). */
@@ -389,10 +389,10 @@ export async function handleExt(req: IncomingMessage, res: ServerResponse, c: Ex
         const env = nd.env ?? process.env;
         if (c.method === "POST") {
           const b = ((await c.body(req)) ?? {}) as { lead?: unknown };
-          if (b.lead !== "claude" && b.lead !== "gemini") return c.send(res, 400, { ok: false, error: "lead is claude or gemini" }, cors);
-          setNanoLead(pleo, b.lead);
+          if (!LEADS.includes(b.lead as Lead)) return c.send(res, 400, { ok: false, error: "lead is claude, gemini or auto" }, cors);
+          setNanoLead(pleo, b.lead as Lead);
         } else if (c.method !== "GET") return c.send(res, 404, { ok: false, error: "no such door" }, cors);
-        return c.send(res, 200, { ok: true, lead: nanoLead(pleo, env), fromEnv: leadFromEnv(env) }, cors);
+        return c.send(res, 200, { ok: true, lead: nanoLead(pleo, env), fromEnv: leadFromEnv(env) !== null }, cors);
       }
       /* 🧳 GEMPACK: what chats prepared. J reads it, then Send or Not now. */
       if (c.method === "GET" && c.path === "/ext/nano/held/text") { const f = heldAt(); return f?.kind === "text" ? c.send(res, 200, { ok: true, text: readFileSync(f.abs, "utf8") }, cors) : c.send(res, 404, { ok: false, error: "no such file in a waiting prompt" }, cors); }
@@ -408,9 +408,9 @@ export async function handleExt(req: IncomingMessage, res: ServerResponse, c: Ex
         return c.send(res, 200, { ok: true, lang: /\.svg$/i.test(abs) ? "svg" : "html", code: readFileSync(abs, "utf8") }, cors);
       }
       if (c.method === "GET" && c.path === "/ext/nano/fixes") return c.send(res, 200, { ok: true, fixes: readFixes(pleo) }, cors);
-      if (c.method === "POST" && ["to-claude", "fixes", "tick", "refresh"].includes(parts[2] ?? "") && parts.length === 3) {
+      if (c.method === "POST" && ["to-claude", "fixes", "tick", "refresh", "fixes-to-claude", "review"].includes(parts[2] ?? "") && parts.length === 3) {
         const b = ((await c.body(req)) ?? {}) as Record<string, unknown>;
-        const r = parts[2] === "to-claude" ? toClaude(pleo, b) : parts[2] === "fixes" ? queueFixes(pleo, b) : parts[2] === "tick" ? tickFix(pleo, b) : await refreshHeld(pleo, b);
+        const r = parts[2] === "to-claude" ? toClaude(pleo, b) : parts[2] === "fixes" ? queueFixes(pleo, b) : parts[2] === "tick" ? tickFix(pleo, b) : parts[2] === "fixes-to-claude" ? fixesToClaude(pleo) : parts[2] === "review" ? await reviewBranch(pleo, b) : await refreshHeld(pleo, b);
         return c.send(res, r.ok ? 200 : r.status, r, cors);
       }
       if (c.method === "POST" && parts[2] === "open" && parts.length === 3) { const b = ((await c.body(req)) ?? {}) as { show?: unknown }; return c.send(res, 200, await nanoOpen(pleo, nd, b.show !== false), cors); }

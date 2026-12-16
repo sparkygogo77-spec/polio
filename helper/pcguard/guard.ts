@@ -22,7 +22,7 @@ import { dirname, join } from "node:path";
 import { DEFAULTS, HEAVY_KINDS, decide, freshMemo, isChatProgram, type Config, type Job, type Label, type Memo, type Proc, type Session, type Snapshot, type Sock, type Stop } from "./decide.ts";
 import { HeavyQueue, SLOTS_DEFAULT, type QueueView } from "./queue.ts";
 import { stopTree } from "./stopTree.ts";
-import { snapshot } from "../pc/read.ts";
+import { parsePs, snapshot } from "../pc/read.ts";
 import { LiveLoad, chatTrees, type ChatTree, type LoadSample, type LoadView } from "./load.ts";
 
 export const BUSY_EVERY_MS = 30_000;
@@ -310,7 +310,7 @@ export function windowsReader() {
       const line = await ask("load " + ids.join(","));
       if (!line) return null;
       try {
-        const w = JSON.parse(line) as { load?: LoadSample[] | LoadSample };
+        const w = parsePs(line) as { load?: LoadSample[] | LoadSample };
         return list(w.load).filter((x) => x && Number.isInteger(x.pid)).map((x) => ({ pid: x.pid, name: String(x.name ?? ""), mb: Number(x.mb) || 0, cpuMs: Number(x.cpuMs) || 0 }));
       } catch { return null; }
     },
@@ -319,7 +319,7 @@ export function windowsReader() {
       const line = await ask("read");
       if (!line) return null;
       try {
-        const w = JSON.parse(line) as { procs?: Proc[] | Proc; socks?: Sock[] | Sock; freeCommitMb?: number };
+        const w = parsePs(line) as { procs?: Proc[] | Proc; socks?: Sock[] | Sock; freeCommitMb?: number };
         return { procs: list(w.procs).map((p) => ({ ...p, cmd: p.cmd ?? null, path: p.path ?? null })), socks: list(w.socks), freeCommitMb: typeof w.freeCommitMb === "number" ? w.freeCommitMb : undefined };
       } catch { return null; }
     },

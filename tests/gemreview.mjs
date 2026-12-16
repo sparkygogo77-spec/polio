@@ -6,7 +6,9 @@
  *   3. the gate's fix lines: bullets and numbers only, at most 20
  *   4. agents/nano.mjs --review-diff on a throwaway git repo: keys, emails and PC folders taken out, it waits, nothing sent
  *   5. ♊ GEMREVIEW2: the coordinator Lead switch: Claude by default; Gemini (J's press, saved by the Helper) sends each plan
- *      to a stand-in Gemini page with no Send each time, no API call; a key is refused; POLIO_LEAD=gemini
+ *      to a stand-in Gemini page with no Send each time, no API call; a key is refused; POLIO_LEAD=gemini; each plan a new
+ *      chat; a long prompt keeps its answer shape; the repo map; Auto (Gemini only when Claude is out); ticked fixes to
+ *      Claude; a 2 KB cut never splits an emoji; Review a branch prepares (never sends)
  *   6. the PC readers (pc/read.ts, pcguard/guard.ts) list programs by Get-Process, CIM only for new ones, and still see cmd and parent
  * Part B (a dev server): the 🍌 panel, Review closed by default, words, an SVG <img> data address, a sandbox="" iframe, no
  *   overlap at two widths; the Lead switch in Settings saves through the Helper.
@@ -117,10 +119,10 @@ try {
   const lead = await call(h.port, "GET", "/ext/nano/lead");
   check("5 the Lead is Claude until J presses Gemini", lead.body?.lead === "claude" && lead.body.fromEnv === false, JSON.stringify(lead.body));
   const asked = [];
-  const ask = A.leadAsk({ pleo, env: {}, claude: async (p) => (asked.push("claude"), "claude plan"), gemini: A.geminiAsk({ pleo, deps: { openPage, url: GURL, env: {} } }) });
+  const ask = A.leadAsk({ pleo, env: {}, claude: async (p) => (asked.push("claude"), "claude plan"), gemini: A.geminiAsk({ pleo, repo: process.cwd(), deps: { openPage, url: GURL, env: {} } }) });
   check("5 Claude plans by default; Gemini's page never opens", (await ask("plan this", { model: "m" })) === "claude plan" && opened === 0);
   check("5 another site cannot flip the switch", (await call(h.port, "POST", "/ext/nano/lead", { lead: "gemini" }, "https://evil.example")).status === 403);
-  check("5 only claude or gemini", (await call(h.port, "POST", "/ext/nano/lead", { lead: "gpt" })).status === 400);
+  check("5 only claude, gemini or auto", (await call(h.port, "POST", "/ext/nano/lead", { lead: "gpt" })).status === 400);
   const on = await call(h.port, "POST", "/ext/nano/lead", { lead: "gemini" });
   check("5 J's press saves Gemini in the Helper's settings", on.body?.lead === "gemini" && JSON.parse(readFileSync(join(pleo, "agents", "ext", "nano", "settings.json"), "utf8")).lead === "gemini");
   const realFetch = globalThis.fetch; let fetched = 0; globalThis.fetch = (...a) => { fetched++; return realFetch(...a); };
@@ -138,6 +140,57 @@ try {
   check("5 back to Claude: no restart needed", (await ask("again", { model: "m" })) === "claude plan");
   const envAsk = A.leadAsk({ pleo, env: { POLIO_LEAD: "gemini" }, claude: async () => "claude plan", gemini: async () => "gemini plan" });
   check("5 POLIO_LEAD=gemini leads with Gemini", (await envAsk("x", { model: "m" })) === "gemini plan");
+  // ♊ GEMREVIEW2 (code review fixes and Auto)
+  check("5 Gemini is shown the repo's folders (it cannot open files)", /You cannot open the repo's files/.test(heard[0] ?? "") && /src\/features\//.test(heard[0] ?? ""));
+  await call(h.port, "POST", "/ext/nano/lead", { lead: "gemini" });
+  const plan2 = await ask("plan a second thing", { model: "m" }).catch((e) => `ERR ${e.message}`);
+  const leadRuns = readFileSync(join(pleo, "agents", "ext", "nano", "runs.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.from === "coordinator");
+  check("5 each plan opens a new Gemini chat (never one long chat a deletion can break)", /"lead-test"/.test(plan2) && leadRuns.length === 2 && leadRuns.every((r) => r.fresh === true && !r.intoChat), JSON.stringify(leadRuns.map((r) => [r.fresh, r.intoChat])));
+  const long = ["HEAD line", ...Array.from({ length: 4000 }, (_, i) => `- lane-${i} (claude/lane-${i}): src/features/x${i}/a.ts, src/features/x${i}/b.ts`), "Answer with JSON only, in this shape:", '{"lanes":[]}'].join("\n");
+  const fit = A.fitPrompt(long, 30_000);
+  check("5 a prompt too long for Gemini keeps its head and its answer shape, the list's middle is cut", fit.length <= 30_000 && fit.startsWith("HEAD line") && fit.endsWith('{"lanes":[]}') && /characters of the list cut/.test(fit), `${long.length} → ${fit.length}`);
+  check("5 Auto is a saved choice", (await call(h.port, "POST", "/ext/nano/lead", { lead: "auto" })).body?.lead === "auto");
+  const said = [];
+  const autoAsk = (fail) => A.leadAsk({ pleo, env: {}, said: (l) => said.push(l), claude: async () => { if (fail) throw new Error(fail); return "claude plan"; }, gemini: async () => "gemini plan" });
+  check("5 Auto: Claude plans while it can", (await autoAsk(null)("x", { model: "m" })) === "claude plan");
+  check("5 Auto: Claude out of its limit → this plan goes to Gemini, and says so", (await autoAsk("the lead's call failed: Claude AI usage limit reached")("x", { model: "m" })) === "gemini plan" && /Gemini \(Lead: Auto\)/.test(said[0] ?? ""));
+  check("5 Auto: any other Claude failure is not hidden by Gemini", /bad json/.test(await autoAsk("bad json from the lead")("x", { model: "m" }).catch((e) => e.message)));
+  check("5 Auto: Claude's own Usage help is not a limit", !A.claudeOut(new Error("the lead's call ended with 1: Usage: claude [options] [command] [prompt]")) && A.claudeOut(new Error("Claude AI usage limit reached|1797")));
+  const panelRuns = (await call(h.port, "GET", "/ext/nano")).body?.runs ?? [];
+  check("5 Lead plans stay out of the 🍌 list and its chat picker", leadRuns.length === 2 && panelRuns.every((r) => r.from !== "coordinator"), `${panelRuns.length}`);
+  const autoEnv = await call(h.port, "GET", "/ext/nano/lead");
+  check("5 the Helper reports Auto", autoEnv.body?.lead === "auto");
+  await call(h.port, "POST", "/ext/nano/lead", { lead: "claude" });
+  // ♊ GEMREVIEW2: ticked fixes to Claude, and a branch review prepared from the Builder (never sent)
+  {
+    const G2 = await import("../helper/server/geminiGate.ts");
+    const runsFile = join(pleo, "agents", "ext", "nano", "runs.jsonl");
+    const rid = "rv-fix";
+    writeFileSync(runsFile, readFileSync(runsFile, "utf8") + JSON.stringify({ id: rid, at: new Date().toISOString(), prompt: "review", picturesIn: [], fresh: true, from: "J", state: "done", pictures: [], text: "1. Wait for uploads before sending 😀\n2. Keep drawings out of the note\n3. Check the spinner is gone" }) + "\n");
+    await call(h.port, "POST", "/ext/nano/fixes", { id: rid });
+    check("5 Hand ticked to Claude refuses when nothing is ticked", (await call(h.port, "POST", "/ext/nano/fixes-to-claude", {})).status === 400);
+    await call(h.port, "POST", "/ext/nano/tick", { n: 0, done: true }); await call(h.port, "POST", "/ext/nano/tick", { n: 2, done: true });
+    const handed = await call(h.port, "POST", "/ext/nano/fixes-to-claude", {});
+    const note = readFileSync(join(pleo, "handovers", "gemini-context.md"), "utf8");
+    check("5 the ticked fixes (only those) go into Claude's note, marked as Gemini's lines", handed.body?.ok && /OUTSIDE WORDS/.test(note) && /1\. Wait for uploads/.test(note) && /2\. Check the spinner/.test(note) && !/Keep drawings out/.test(note), note.slice(0, 300));
+    writeFileSync(runsFile, readFileSync(runsFile, "utf8") + JSON.stringify({ id: "rv-long", at: new Date().toISOString(), prompt: "review", picturesIn: [], fresh: true, from: "J", state: "done", pictures: [], text: "😀".repeat(1500) }) + "\n");
+    await call(h.port, "POST", "/ext/nano/to-claude", { id: "rv-long" });
+    const cut = readFileSync(join(pleo, "handovers", "gemini-context.md"), "utf8");
+    check("5 the 2 KB cut never splits an emoji", Buffer.byteLength(cut) <= G2.CONTEXT_MAX && /cut to 2 KB/.test(cut) && !/\uFFFD/.test(cut) && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(cut));
+    const tool = join(process.cwd(), "..", "agents", "nano.mjs");
+    if (existsSync(tool)) {
+      mkdirSync(join(pleo, "agents"), { recursive: true }); writeFileSync(join(pleo, "agents", "nano.mjs"), readFileSync(tool));
+      const repo = join(pleo, "work-revtest"), git = (...a) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+      spawnSync("git", ["init", "-q", "-b", "main", repo]); git("config", "user.email", "t@t.t"); git("config", "user.name", "t");
+      writeFileSync(join(repo, "a.ts"), "export const a = 1;\n"); git("add", "."); git("commit", "-qm", "base");
+      git("switch", "-qc", "claude/revtest"); writeFileSync(join(repo, "a.ts"), "export const a = 2;\n"); git("commit", "-qam", "change");
+      check("5 Review a branch refuses odd names", (await call(h.port, "POST", "/ext/nano/review", { branch: "../x", repo: "work-revtest" })).status === 400 && (await call(h.port, "POST", "/ext/nano/review", { branch: "claude/revtest", repo: "C:\\Windows" })).status === 400);
+      const rv = await call(h.port, "POST", "/ext/nano/review", { branch: "claude/revtest", base: "main", repo: "work-revtest" });
+      const heldNow = (await call(h.port, "GET", "/ext/nano")).body?.held ?? [];
+      const job = heldNow.find((x) => x.review?.branch === "claude/revtest");
+      check("5 Review a branch prepares it on J's waiting list, nothing sent", rv.body?.ok && !!job && /waits/.test(rv.body.says), JSON.stringify(rv.body).slice(0, 200));
+    } else console.log("  (skip Review a branch: no harness agents/nano.mjs beside this checkout)");
+  }
   const words = readFileSync("src/features/ext/leadSwitch.ts", "utf8");
   check("5 the switch's words say plainly every plan goes to Gemini, no Send each time", /every coordinator plan goes to Gemini in your Brave/.test(words) && /no Send each time/.test(words) && /default: "claude"/.test(words));
 } catch (e) { check("part 5 ran", false, String(e?.stack ?? e).slice(0, 500)); }
@@ -147,6 +200,7 @@ if (process.platform === "win32") {
   try {
     const Rd = await import("../helper/pc/read.ts"), Gd = await import("../helper/pcguard/guard.ts");
     check("6 no whole Win32_Process list each look", !/Get-CimInstance Win32_Process -ErrorVariable bad \|/.test(readFileSync("helper/pc/read.ts", "utf8")) && !/Win32_Process -Filter \$f/.test(readFileSync("helper/pcguard/guard.ts", "utf8")));
+    check("6 a raw control character in a command line no longer loses the whole look", Rd.parsePs('{"cmd":"a\u0001b"}'.replace("\\u0001", "\u0001")).cmd === "a b");
     const g = Gd.windowsReader();
     await g.read(); const t0 = Date.now(); const a = await g.read(); const ms = Date.now() - t0; g.close();
     const me = a?.procs.find((p) => p.pid === process.pid);
@@ -209,8 +263,31 @@ if (BASE && h) {
     const frame = review.locator("iframe[data-nano-html]");
     const sb = await frame.getAttribute("sandbox", { timeout: 15_000 }).catch(() => null), doc = (await frame.getAttribute("srcdoc").catch(() => "")) ?? "";
     check("B the page draws in an iframe with sandbox=\"\" and no script", sb === "" && /Plan page/.test(doc) && !/<script/i.test(doc), `${sb} ${doc.slice(0, 80)}`);
+    rmSync(join(pleo, "handovers", "gemini-fixes.md"), { force: true }); rmSync(join(pleo, "handovers", "gemini-context.md"), { force: true });
+    page.setDefaultTimeout(15_000);
+    /* The board opens Home over everything when its workspace looks bare a few seconds (home/boardShows.ts#land): not this
+       panel's doing, so it is kept out of these steps. */
+    await page.addStyleTag({ content: "[data-home-layer]{display:none!important}" });
+    let stepB = "Queue fixes";
+    try {
+    await review.locator("[data-nano-queue-fixes]").click();
+    const fixRows = review.locator("[data-nano-fix]");
+    await fixRows.first().waitFor({ timeout: 10_000 }).catch(() => null);
+    stepB = "tick"; await fixRows.filter({ hasText: "Wait for uploads before sending" }).first().locator("input").click();
+    stepB = "Hand ticked";
+    await review.locator("[data-nano-ticked-to-claude]:not([disabled])").click({ timeout: 10_000 });
+    const handedB = await until(async () => { try { return /Wait for uploads before sending/.test(readFileSync(join(pleo, "handovers", "gemini-context.md"), "utf8")) && /J ticked/.test(readFileSync(join(pleo, "handovers", "gemini-context.md"), "utf8")); } catch { return false; } }, 10_000);
+    check("B Queue fixes, tick one, Hand ticked to Claude: it is in Claude's note", !!handedB);
+    } catch (e) { check(`B the fixes steps (stuck at ${stepB})`, false, String(e.message).split("\n")[0]); }
+    const form = panel.locator("[data-nano-review-branch]");
+    await form.locator("[data-nano-review-branch-name]").fill("claude/some-branch");
+    await form.locator("[data-nano-review-branch-go]").click();
+    const saidB = await until(async () => { const t = await panel.locator("[data-nano-said]").innerText().catch(() => ""); return /Not prepared|prepared and waits/.test(t) ? t : null; }, 20_000);
+    check("B Ask Gemini to review a branch answers in the panel (here: no checkout, so not prepared)", /Not prepared: no checkout work-editable-fix/.test(saidB ?? ""), saidB ?? "");
     for (const w of [1500, 1000]) {
       await page.setViewportSize({ width: w, height: 950 }); await page.waitForTimeout(400);
+      /* Clicks scroll the panel's body under its head, which clips it (no pixels shared on screen); measure from the top. */
+      await page.evaluate(() => { for (const el of document.querySelectorAll("[data-nano-main], [data-nano-review]")) { el.scrollTop = 0; if (el.parentElement) el.parentElement.scrollTop = 0; } });
       const bad = overlaps(await panelBoxes(page, NANO_PANELS));
       check(`B no overlap at ${w} px`, bad.length === 0, describe(bad));
     }
@@ -221,13 +298,13 @@ if (BASE && h) {
     await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded" });
     const row = page.locator("[data-setting='coordinator.lead']");
     for (let i = 0; i < 4 && !(await row.isVisible()); i++) { await page.waitForTimeout(2500); await page.keyboard.press("Control+Comma"); await row.waitFor({ timeout: 2500 }).catch(() => null); }
-    check("B Settings has the Lead switch, Claude first, with its plain words", await row.waitFor({ timeout: 10_000 }).then(() => true).catch(() => false) && /no Send each time/.test(await row.innerText()));
+    check("B Settings has the Lead switch (Claude, Gemini, Auto) with its plain words", await row.waitFor({ timeout: 10_000 }).then(() => true).catch(() => false) && /no Send each time/.test(await row.innerText()) && (await row.getByText("Auto", { exact: true }).count()) > 0);
     await row.getByText("Gemini", { exact: true }).first().click({ timeout: 10_000 });
     const saved = await until(async () => { try { return JSON.parse(readFileSync(join(nanoDir, "settings.json"), "utf8")).lead === "gemini"; } catch { return false; } }, 10_000);
     check("B pressing Gemini saves it in the Helper", !!saved);
     check("B no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
     await ctx.close();
-  } catch (e) { check("part B ran", false, String(e?.stack ?? e).slice(0, 400)); }
+  } catch (e) { check("part B ran", false, String(e?.stack ?? e).slice(0, 600)); if (process.env.GEMREVIEW_SHOT) await browser.contexts().at(-1)?.pages()[0]?.screenshot({ path: process.env.GEMREVIEW_SHOT.replace(/\.png$/, "-fail.png") }).catch(() => null); }
 }
 await h?.close?.();
 await browser.close();

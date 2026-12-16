@@ -16,7 +16,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { cpus, freemem, totalmem } from "node:os";
-import { procReader, wholeList } from "../pc/read.ts";
+import { parsePs, procReader, wholeList } from "../pc/read.ts";
 
 export type BenchApp = { name: string; count: number; cpu: number | null; memBytes: number; gpu: number | null };
 /** 📊 BENCH2: one Claude chat program and everything under it (its shells, Node, servers, browsers); chat null is "other Claude". */
@@ -186,7 +186,7 @@ export function benchReader(): BenchSource {
       ps!.stdin.write(askGpu ? "gpu\r\n" : "read\r\n");
     });
     if (!line) throw new Error("the PC didn't answer in time");
-    const w = JSON.parse(line) as { procs: BenchProc[] | BenchProc | null; gpu: Record<string, number> | null };
+    const w = parsePs(line) as { procs: BenchProc[] | BenchProc | null; gpu: Record<string, number> | null };
     if (askGpu) gpuKept = w.gpu && Object.keys(w.gpu).length ? Object.fromEntries(Object.entries(w.gpu).map(([k, v]) => [Number(k), v])) : null;
     return { at: Date.now(), procs: w.procs == null ? [] : Array.isArray(w.procs) ? w.procs : [w.procs], gpu: gpuKept };
   };
