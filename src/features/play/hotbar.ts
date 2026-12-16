@@ -1,12 +1,11 @@
 /**
- * ✋ PLAYHAND (J, 3 Dec 2026: "I need the controls to be my buttons 1-10 and I need tested items to be the first of those
- * buttons actually 1 should cycle testing items and the rest should be contorls like markup which freezes and lets me
- * draw and add the note"): Play's hotbar, as the game's bottom bar: keys 1 to 8 and 0 (🪟 SANDFACE: 9, Old world, went; J, 13 Dec: "remove this").
+ * ✋ PLAYHAND (J, 3 Dec 2026), 🧠 SIMFABLE (J, 16 Dec 2026: "replace my hotbar with in game items only make markup
+ * another keybind"; "whenever i press one the dark lantern in the sandbox takes control"): Play's hotbar, as the game's:
+ * nine slots on keys 1 to 9, each holding one item. The chosen slot is what is in your hand; a number key picks its slot
+ * and never cycles to another item. The controls (Mark up, a still, rings, free cam, shaders, rig, back, leave) are
+ * letter keys of their own (`KEYS`), shown under their buttons, never in the hotbar.
  *
- * Slot 1 is the item in your hand: each press of 1 moves to the next item under test (the Lantern Ring lanterns the
- * first-person lab tests, then blocks you can place). Slots 2 to 0 are controls.
- *
- * No imports: tests/playhand.mjs runs this file as it is.
+ * No imports: tests/playhand.mjs and tests/simfable.mjs run this file as it is.
  */
 
 export type HeldItem = { id: string; label: string; kind: "lantern" | "block" | "gun" | "hand" | "glove" | "ring" | "thing" | "power"; url?: string; colour?: string; top?: string; take?: string };
@@ -33,51 +32,88 @@ export const ITEMS: HeldItem[] = [
   { id: "glass", label: "Glass", kind: "block", colour: "#cfeefc" },
 ];
 
+
 export type Control = "item" | "markup" | "still" | "rings" | "free" | "shaders" | "rig" | "back" | "leave";
 export type Slot = { key: string; code: string; control: Control; label: string };
 
-/** Keys 1..9 then 0, as the game's hotbar. */
-export const SLOTS: Slot[] = [
-  { key: "1", code: "Digit1", control: "item", label: "Item under test (1 again: the next one)" },
-  { key: "2", code: "Digit2", control: "markup", label: "Mark up: freezes the world, draw on it and add a note" },
-  { key: "3", code: "Digit3", control: "still", label: "Still: keep this view as a reference" },
-  { key: "4", code: "Digit4", control: "rings", label: "Rings: the sense rings and footfall waves" },
-  { key: "5", code: "Digit5", control: "free", label: "Free cam (F)" },
-  { key: "6", code: "Digit6", control: "shaders", label: "Shaders on / off" },
-  { key: "7", code: "Digit7", control: "rig", label: "Rig: the skeleton, pose and key a clip" },
-  { key: "8", code: "Digit8", control: "back", label: "Back to the view you started from" },
-  { key: "0", code: "Digit0", control: "leave", label: "Leave Play" },
+/** 🧠 SIMFABLE: nine item slots on keys 1..9, as the game's hotbar (no controls in it). */
+export const SLOTS: Slot[] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ key: String(n), code: `Digit${n}`, control: "item" as const, label: `Slot ${n}` }));
+
+/** 🧠 SIMFABLE (J: "make markup another keybind"; "give me keys under the icons"): the controls, each its own key. */
+export type ControlKey = { control: Exclude<Control, "item">; code: string; key: string; label: string };
+export const KEYS: ControlKey[] = [
+  { control: "markup", code: "KeyM", key: "M", label: "Mark up: freezes everything, draw and add a note (you can still walk)" },
+  { control: "still", code: "F2", key: "F2", label: "Still: keep this view as a reference" },
+  { control: "rings", code: "KeyN", key: "N", label: "Rings: the sense rings and footfall waves" },
+  { control: "shaders", code: "KeyL", key: "L", label: "Shaders on / off" },
+  { control: "rig", code: "KeyG", key: "G", label: "Rig: the skeleton, pose and key a clip" },
+  { control: "back", code: "Home", key: "Home", label: "Back to the view you started from" },
+  { control: "leave", code: "Digit0", key: "0", label: "Leave Play" },
 ];
+export function controlOfCode(code: string): Exclude<Control, "item"> | null {
+  return KEYS.find((k) => k.code === code || (code === "Numpad0" && k.code === "Digit0"))?.control ?? null;
+}
 
 export function slotOfCode(code: string): number {
-  const i = SLOTS.findIndex((s) => s.code === code || (code.startsWith("Numpad") && s.key === code.slice(6)));
-  return i;
+  return SLOTS.findIndex((s) => s.code === code || (code.startsWith("Numpad") && s.key === code.slice(6)));
 }
 
 /** 🔨 ANVIL: nothing in your hand: bare fists. */
 export const HAND: HeldItem = { id: "hand", label: "Empty hand", kind: "hand" };
 
+/** 🧠 SIMFABLE: what the nine slots hold when you start: the game's own things, the lantern last (it never comes up by
+ *  itself). Items you pick up, drop or are handed by a round fill the empty slots. */
+export const LOADOUT: (string | null)[] = ["gun1911b_D", "doom_gauntlet", "grass", "stone", "planks", "glass", null, null, "dark_lantern"];
+
 /** What is in your hand and which slot is chosen. */
 export class Hotbar {
   /** 🔨 ANVIL: the item put away (H). */
   stowed = false;
-  item = 0;
+  /** The nine slots (item ids; null is an empty slot). */
+  slots: (string | null)[] = [...LOADOUT];
+  /** The chosen slot (0-based): what is in your hand. */
   selected = 0;
-  /** 🏮 CHARGE: take this item in hand (an id not in the list leaves it as it is). */
-  pick(id: string) { const i = ITEMS.findIndex((x) => x.id === id); if (i >= 0) { this.item = i; this.stowed = false; } }
-  /** 🎭 DOOMTEN: the next power (R or T with one in hand). */
-  nextPower() { const i = POWERS.findIndex((x) => x.id === this.held.id); this.pick(POWERS[(i + 1) % POWERS.length]!.id); }
-  get held(): HeldItem { return this.stowed ? HAND : ITEMS[this.item]!; }
-  /** A press of slot `i` (0-based). Returns the control to run; every press of slot 1 moves to the next item. */
+  /** Index in ITEMS of what is in hand (-1: empty hand). */
+  get item() { const id = this.slots[this.selected]; return id ? ITEMS.findIndex((x) => x.id === id) : -1; }
+  get held(): HeldItem {
+    if (this.stowed) return HAND;
+    const id = this.slots[this.selected];
+    return (id && ITEMS.find((x) => x.id === id)) || HAND;
+  }
+  /** The item in slot `i` (null: empty). */
+  at(i: number): HeldItem | null { const id = this.slots[i]; return (id && ITEMS.find((x) => x.id === id)) || null; }
+  /** 🏮 CHARGE: take this item in hand: its slot if it has one; another lantern or power in place of the one in hand;
+   *  else the first empty slot, else in place of the one in hand (an id not in ITEMS leaves it as it is). */
+  pick(id: string) {
+    if (!ITEMS.some((x) => x.id === id)) return;
+    let i = this.slots.indexOf(id);
+    /* another lantern (the charge pane's pick) or power takes the place of the one in hand, not a new slot */
+    const kind = ITEMS.find((x) => x.id === id)!.kind, here = this.at(this.selected);
+    if (i < 0 && here && here.kind === kind && (kind === "lantern" || kind === "power")) i = this.selected;
+    if (i < 0) { i = this.slots.indexOf(null); if (i < 0) i = this.selected; }
+    this.slots[i] = id;
+    this.selected = i; this.stowed = false;
+  }
+  /** 🧠 SIMFABLE: picked up off the ground: into the first empty slot, as in the game (the hand is not changed). Returns
+   *  the slot, or -1 when the bar is full. A new item joins ITEMS. */
+  give(item: HeldItem): number {
+    if (!ITEMS.some((x) => x.id === item.id)) ITEMS.push(item);
+    const had = this.slots.indexOf(item.id);
+    if (had >= 0) return had;
+    const i = this.slots.indexOf(null);
+    if (i < 0) return -1;
+    this.slots[i] = item.id;
+    return i;
+  }
+  /** 💍 ITEMFIX: out of your hand (Q): the slot is empty afterwards. */
+  takeOut(): HeldItem | null { const h = this.at(this.selected); if (!h || this.stowed) return null; this.slots[this.selected] = null; return h; }
+  /** 🎭 DOOMTEN: the next power (R or T with one in hand), in the same slot. */
+  nextPower() { const i = POWERS.findIndex((x) => x.id === this.held.id); const next = POWERS[(i + 1) % POWERS.length]!.id; this.slots[this.selected] = next; this.stowed = false; }
+  /** A press of slot `i` (0-based): that slot is in your hand. Always "item"; null for no such slot. */
   press(i: number): Control | null {
-    const s = SLOTS[i];
-    if (!s) return null;
-    if (s.control === "item") {
-      if (this.stowed) this.stowed = false; else this.item = (this.item + 1) % ITEMS.length;
-      this.selected = 0;
-      return "item";
-    }
-    return s.control;
+    if (!SLOTS[i]) return null;
+    this.selected = i; this.stowed = false;
+    return "item";
   }
   /** Placeable now: a block is in your hand. */
   placeable() { return this.held.kind === "block"; }

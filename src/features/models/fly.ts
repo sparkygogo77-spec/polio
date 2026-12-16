@@ -18,7 +18,7 @@ import { Player } from "../world/player.ts";
 import { looseWorld, type World } from "../world/world.ts";
 import { EYE } from "../world/player.ts";
 import { Moves, easeFov, fovFor } from "../play/hand.ts";
-import { slotOfCode } from "../play/hotbar.ts";
+import { controlOfCode, slotOfCode } from "../play/hotbar.ts";
 import type { PlayKit } from "../play/kit.ts";
 
 export { FLY_SPEED, WALK_SPEED } from "../world/player.ts";
@@ -158,8 +158,17 @@ export class Flyer {
     const down = (e: KeyboardEvent) => {
       if (typing(e) || e.metaKey || e.altKey) return;
       /* 🎬 ANIMPLAY: Esc swaps between the mouse turning the view and a free cursor; it never closes the view under you. */
-      /* ✋ PLAYHAND: while Mark up is open (hotbar 2) its own Esc and keys go to it. */
-      if (typeof document !== "undefined" && document.querySelector("[data-markup-layer]")) return;
+      /* ✋ PLAYHAND: while Mark up is open its own Esc and keys go to it. 🧠 SIMFABLE (J, 16 Dec: "i cant markup or move"):
+         except walking: the world is held still, and you can still move about to mark it from another side; M again ends it. */
+      if (typeof document !== "undefined" && document.querySelector("[data-markup-layer]")) {
+        if (this.play && this.kit && !e.ctrlKey && e.code === "KeyM" && !e.repeat) { e.preventDefault(); e.stopPropagation(); this.kit.control("markup"); return; }
+        if (!this.play || e.ctrlKey || !MOVE_KEYS.has(e.code)) return;
+        e.preventDefault(); e.stopPropagation();
+        this.moves.press(e.code, performance.now(), e.repeat);
+        this.player.press(e.code, performance.now(), e.repeat);
+        this.wake();
+        return;
+      }
       if (e.code === "Escape") {
         e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
         if (!e.repeat) { if (this.cursor) this.takeMouse(); else this.freeMouse(); }
@@ -178,6 +187,9 @@ export class Flyer {
       if (e.code === "KeyH" && this.play && this.kit && !e.ctrlKey) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit.stow(); this.wake(); return; }
       const slot = this.play && this.kit && !e.ctrlKey ? slotOfCode(e.code) : -1;
       if (slot >= 0) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit!.slot(slot); this.wake(); return; }
+      /* 🧠 SIMFABLE (J: "make markup another keybind"): the controls are letter keys of their own (M, F2, N, L, G, Home, 0). */
+      const ctl = this.play && this.kit && !e.ctrlKey && !e.shiftKey ? controlOfCode(e.code) : null;
+      if (ctl) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit!.control(ctl); this.wake(); return; }
       if (!MOVE_KEYS.has(e.code)) return;
       e.preventDefault(); e.stopPropagation();
       this.moves.press(e.code, performance.now(), e.repeat);

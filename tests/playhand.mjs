@@ -90,16 +90,16 @@ const B = await import("../src/features/play/hotbar.ts");
   const none = H.rayBlocks([0.5, 11.62, 0.5], [0, 0.6, -0.8], 4.5, ground);
   check("7. Breaking: grass 0.9 s, dirt 0.75 s, stone 1.15 s, crack stages 0 to 9; the look picks the block it meets and its face", H.breakSeconds("grass") === 0.9 && H.breakSeconds("dirt") === 0.75 && H.breakSeconds("stone") === 1.15 && crack.join() === "0,5,9" && hit && hit.at[1] === 9 && hit.face.join() === "0,1,0" && none === null, `crack ${crack} hit ${hit?.at} face ${hit?.face}`);
 }
-/* Hotbar. */
+/* Hotbar. 🧠 SIMFABLE: nine item slots on 1..9; a key picks its slot (no cycling); the controls are letter keys. */
 {
   const b = new B.Hotbar();
   const first = b.held.id;
-  b.press(0); const second = b.held.id;
-  const c = b.press(1);
+  b.press(1); const second = b.held.id;
+  b.press(1); const again = b.held.id;
   b.press(0); const back = b.held.id;
   let placeable = false;
-  for (let i = 0; i < B.ITEMS.length; i++) { b.press(0); if (b.placeable()) { placeable = true; break; } }
-  check("8. Hotbar: nine slots on 1..8 and 0, each press of 1 moves to the next item under test (lantern first), 2 is Mark up, blocks are placeable", B.SLOTS.length === 9 && B.SLOTS[8].key === "0" && first === "dark_lantern" && second !== first && c === "markup" && back !== second && placeable && B.slotOfCode("Digit0") === 8 && B.slotOfCode("Numpad3") === 2, `first ${first} second ${second} slot2 ${c} after ${back}`);
+  for (let i = 0; i < B.SLOTS.length; i++) { b.press(i); if (b.placeable()) { placeable = true; break; } }
+  check("8. Hotbar: nine item slots on 1..9, a number picks its slot (pressing it again keeps it), M is Mark up, blocks are placeable", B.SLOTS.length === 9 && B.SLOTS.every((x) => x.control === "item") && B.SLOTS[8].key === "9" && second !== first && again === second && back === first && placeable && B.controlOfCode("KeyM") === "markup" && B.slotOfCode("Digit0") === -1 && B.slotOfCode("Numpad3") === 2, `first ${first} second ${second} again ${again} back ${back}`);
 }
 /* Wired in. */
 {

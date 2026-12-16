@@ -2,20 +2,27 @@
 /**
  * ✋ PLAYHAND (J, 3 Dec 2026: "I need the controls to be my buttons 1-10"): the hotbar at the bottom of the view while
  * you Play in the sandbox, drawn like the game's: ten dark slots, the chosen one with a white frame, the key under each.
- * Slot 1 shows the item in your hand (press 1 again for the next item under test); 2 to 0 are controls.
+ * 🧠 SIMFABLE (J, 16 Dec: "replace my hotbar with in game items only"): nine slots on 1 to 9, each its own item with its own
+ * icon; the framed one is what is in your hand. The controls are letter keys of their own (hotbar.ts KEYS).
  */
 import * as React from "react";
 import { frameLoop } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
-import { Hand, Bird, Bone, Camera, CircleDot, Crosshair, Flashlight, LogOut, PenLine, Sun, Undo2 } from "lucide-react";
+import { Hand, Crosshair, Flashlight, Gem, Zap } from "lucide-react";
 import { HandPanel } from "./HandPanel";
-import { HAND, ITEMS, SLOTS, type Control } from "./hotbar";
+import { HAND, ITEMS, SLOTS, type HeldItem } from "./hotbar";
 
-const ICONS: Record<Exclude<Control, "item">, React.ComponentType<{ style?: React.CSSProperties }>> = {
-  markup: PenLine, still: Camera, rings: CircleDot, free: Bird, shaders: Sun, rig: Bone, back: Undo2, leave: LogOut,
-};
+/** One item's icon, by kind (a power is no lantern: J, "there is no reason the lantern should be here rn i have doom beam selected"). */
+function ItemIcon({ item }: { item: HeldItem }) {
+  if (item.kind === "block") return <span aria-hidden style={{ width: 20, height: 20, background: item.colour, borderTop: `6px solid ${item.top ?? item.colour}`, transform: "rotate(45deg) scale(.85)", boxShadow: "inset -3px -3px 0 rgba(0,0,0,.25)" }} />;
+  if (item.kind === "hand") return <Hand style={{ width: 20, height: 20, color: "#e0b48c" }} />;
+  if (item.kind === "gun") return <Crosshair style={{ width: 20, height: 20, color: "#d9dde3" }} />;
+  if (item.kind === "power") return <Zap style={{ width: 20, height: 20, color: item.colour ?? "#1fd65a" }} fill="currentColor" />;
+  if (item.kind === "lantern") return <Flashlight style={{ width: 20, height: 20, color: "#5dffa8" }} />;
+  return <Gem style={{ width: 20, height: 20, color: "#c9a8ff" }} />;
+}
 
-export type HotbarState = { item: string; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean; ammo?: string | null } | null;
+export type HotbarState = { item: string; slots?: (string | null)[]; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean; ammo?: string | null } | null;
 
 export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () => HotbarState; press: (slot: number) => void }) {
   const [s, setS] = React.useState<HotbarState>(null);
@@ -68,19 +75,12 @@ export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () 
       <div data-play-item-name="" style={{ fontSize: 11, fontWeight: 600, color: "#fff", textShadow: "0 1px 2px #000", height: 18, lineHeight: "18px", whiteSpace: "nowrap" }}>{item.label}{s.ammo ? <b data-gun-ammo="" style={{ marginLeft: 8, fontSize: 16, color: s.ammo.startsWith("0 ") ? "#ff8a7a" : "#fff" }}>{s.ammo}</b> : ""}{s.breaking ? ` · breaking ${Math.round((s.breaking.t / Math.max(0.01, s.breaking.total)) * 100)}%` : ""}</div>
       <div style={{ display: "flex", padding: 2, background: "rgba(0,0,0,.45)", border: "2px solid rgba(40,40,40,.9)", borderRadius: 2 }}>
         {SLOTS.map((sl, i) => {
-          const on = s.selected === i;
-          const Icon = sl.control === "item" ? null : ICONS[sl.control];
+          const on = s.selected === i, id = s.slots?.[i] ?? null, it = id ? ITEMS.find((x) => x.id === id) ?? null : null;
           return (
-            <button key={sl.key} type="button" data-play-slot={sl.key} data-control={sl.control} aria-pressed={on} title={`${sl.key}: ${sl.control === "item" ? `${item.label} (1 again: the next item)` : sl.label}`}
+            <button key={sl.key} type="button" data-play-slot={sl.key} data-control={sl.control} aria-pressed={on} data-slot-item={id ?? ""} title={`${sl.key}: ${it ? it.label : "Empty"}`}
               onClick={() => press(i)}
               style={{ position: "relative", width: size, height: size, margin: 0, padding: 0, background: "rgba(139,139,139,.35)", border: on ? "3px solid #fff" : "2px solid rgba(80,80,80,.9)", boxShadow: on ? "0 0 0 1px #000" : "inset 1px 1px 0 rgba(255,255,255,.15)", display: "grid", placeItems: "center", cursor: "pointer" }}>
-              {sl.control === "item" ? (
-                item.kind === "block"
-                  ? <span aria-hidden style={{ width: 20, height: 20, background: item.colour, borderTop: `6px solid ${item.top ?? item.colour}`, transform: "rotate(45deg) scale(.85)", boxShadow: "inset -3px -3px 0 rgba(0,0,0,.25)" }} />
-                  : item.kind === "hand" ? <Hand style={{ width: 20, height: 20, color: "#e0b48c" }} />
-                  : item.kind === "gun" ? <Crosshair style={{ width: 20, height: 20, color: "#d9dde3" }} />
-                  : <Flashlight style={{ width: 20, height: 20, color: "#5dffa8" }} />
-              ) : Icon ? <Icon style={{ width: 18, height: 18, color: "#f2f2f2" }} /> : null}
+              {it ? <ItemIcon item={it} /> : null}
               <span style={{ position: "absolute", right: 2, bottom: 0, fontSize: 10, fontWeight: 700, color: "#fff", textShadow: "1px 1px 0 #3f3f3f" }}>{sl.key}</span>
             </button>
           );

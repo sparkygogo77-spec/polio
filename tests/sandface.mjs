@@ -4,14 +4,15 @@
  * hides baked twins, names are readable, and the overlap check knows the middle of the view.
  *   node --experimental-strip-types tests/sandface.mjs
  */
-import { SLOTS, slotOfCode } from "../src/features/play/hotbar.ts";
+import { SLOTS, controlOfCode } from "../src/features/play/hotbar.ts";
 import { isItem } from "../src/features/creatures/behave.ts";
 import { moveKind, newestRounds, plainName, readSorting, sorted, withoutTwins } from "../src/features/models/modelGrid.ts";
 import { START, roundTimesOf, versionOf } from "../src/features/version/version.ts";
 import { inCentre } from "./lib/no-overlap.mjs";
 import { checker } from "./header-lib.mjs";
 const { check, done } = checker();
-check("1. slot 9 and Old world are gone, 0 still leaves", slotOfCode("Digit9") === -1 && !SLOTS.some((s) => s.control === "oldworld") && SLOTS[slotOfCode("Digit0")].control === "leave");
+/* 🧠 SIMFABLE: the hotbar is items only now (1-9); 0 is still the key that leaves Play. */
+check("1. Old world is gone, 0 still leaves", !SLOTS.some((s) => s.control === "oldworld") && controlOfCode("Digit0") === "leave");
 check("2. guns are items, animals are not", ["rn_deagle_2_C", "gundepth_Q", "gun1911b_F", "an94_A", "desert eagle"].every((n) => isItem(n)) && !["Bald eagle", "croc", "Titanoboa"].some((n) => isItem(n)));
 const s0 = readSorting("not json"), s1 = moveKind(s0, "Guns", "Mobs"), s2 = moveKind(s0, "Mobs", "Items");
 check("3. a group dropped on another takes its place, either way", s1.order.join() === "Guns,Mobs,Items" && s2.order.join() === "Guns,Items,Mobs", `${s1.order} / ${s2.order}`);

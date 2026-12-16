@@ -173,14 +173,15 @@ export class PlayKit {
   /** 🔨 ANVIL: H: the item away (bare fists), or back in your hand. */
   stow() { this.hotbar.stowed = !this.hotbar.stowed; this.attack(false); this.setItem(this.hotbar.held); }
 
-  /** A key 1..0 (0-based slot). */
+  /** A key 1..9 (0-based slot): 🧠 SIMFABLE: that slot's item is in your hand (no cycling, no controls). */
   slot(i: number) {
+    const before = this.hotbar.held.id;
     const c = this.hotbar.press(i);
-    if (c === "item") this.setItem(this.hotbar.held);
-    else if (c) this.hotbar.selected = i;
-    if (c) this.onControl?.(c);
+    if (c && this.hotbar.held.id !== before) { this.attack(false); this.setItem(this.hotbar.held); }
     return c;
   }
+  /** 🧠 SIMFABLE: a control key (M, F2, N, L, G, Home, 0) while you Play. */
+  control(c: Exclude<Control, "item">) { this.onControl?.(c); return c; }
 
   /** Left button down / up. Down swings at once (and hits a creature in reach); held, it digs the block looked at. */
   attack(down: boolean, ctx: Pick<PlayCtx, "camera" | "creatures"> | null = this.ctx) {
@@ -308,7 +309,7 @@ export class PlayKit {
     }
     /* 🎭 DOOMTEN: the hand that casts goes up and out; for the twin beam and the sphere both do; for the burst they open wide. */
     if (power) {
-      const { k, let: go, power: kind } = this.doom, push = go * go, buzz = Math.sin(performance.now() * 0.071) * 0.006 * k;
+      const { k, let: go, power: kind } = this.doom, push = go * go, buzz = this.frozen ? 0 : Math.sin(performance.now() * 0.071) * 0.006 * k; // 🧠 SIMFABLE: held, no buzz
       const [up, out, inward] = kind === "sphere" ? [0.42 - push * 0.2, 0.14 + push * 0.5, 0.1] : kind === "nova" ? [0.26, 0.1 - push * 0.2, -0.1 - push * 0.35] : [0.3, 0.42, kind === "twin" ? 0.16 : 0.2];
       const raise = (g: THREE.Group, side: 1 | -1, e: number) => { g.scale.set(side, 1, 1); g.position.set(side * -inward * e, up * e + buzz, -out * e); g.rotation.set(0.12 * e, 0, side * 0.12 * e); };
       raise(this.arm.group, 1, k); raise(this.other.group, -1, kind === "gauntlet" ? 0 : k);
@@ -338,7 +339,7 @@ export class PlayKit {
     /* 🎭 DOOMTEN: the light leaves your palms, after the view is where it will be. */
     let doomBusy = false;
     if (power || this.doomOn) {
-      const s = this.doom.shake, now = performance.now(); if (s > 0.01) { camera.rotateX(Math.sin(now * 0.053) * s * 0.006); camera.rotateZ(Math.sin(now * 0.041) * s * 0.006); }
+      const s = this.doom.shake, now = performance.now(); if (s > 0.01 && !this.frozen) { camera.rotateX(Math.sin(now * 0.053) * s * 0.006); camera.rotateZ(Math.sin(now * 0.041) * s * 0.006); }
       camera.updateMatrixWorld(); this.hand.updateMatrixWorld(true);
       const palm = (o: THREE.Object3D) => new THREE.Vector3(-1 / 16, 10.8 / 16, 0).applyMatrix4(o.matrixWorld);
       doomBusy = this.doomOn = this.doom.frame({ dt, camera, scene: ctx.scene, world: ctx.world, worldRoot: ctx.worldRoot, creatures: ctx.creatures, palms: [palm(this.armInner), palm(this.other.group.children[0]!)], blocks: this.edits });
@@ -365,7 +366,7 @@ export class PlayKit {
     const r = (v: number) => Math.round(v * 1000) / 1000;
     const p = this.pose;
     return {
-      item: this.hotbar.held.id, itemKind: this.hotbar.held.kind, selected: this.hotbar.selected, placeable: this.hotbar.placeable(),
+      item: this.hotbar.held.id, itemKind: this.hotbar.held.kind, selected: this.hotbar.selected, slots: [...this.hotbar.slots], placeable: this.hotbar.placeable(),
       swing: p ? r(p.swing) : 0, swings: this.motion.swings, punches: this.motion.punches, punch: p ? r(p.punch.out) : 0, fists: this.motion.fists, sway: p ? p.sway.map(r) : [0, 0], bob: p ? r(this.motion.bob) : 0, walk: r(this.motion.walk),
       lantern: p ? p.lantern.map(r) : [0, 0], lanternLoaded: this.lantern.children.length > 0, lanternShown: this.lantern.visible, lanternAt: this.lanternOnScreen(),
       aim: this.aim ? { at: this.aim.at, face: this.aim.face, kind: this.aim.kind, dist: r(this.aim.dist) } : null,

@@ -22,7 +22,7 @@ import { ChargePane } from "./hub/pane/charge";
 import { ResearchLink } from "@/features/modelpipe/ResearchLink";
 import { NewModels } from "@/features/modelpipe/Models";
 import type { Control } from "@/features/play/hotbar";
-import { openMarkup, useMarkup } from "@/features/markup/store";
+import { closeMarkup, openMarkup, useMarkup } from "@/features/markup/store";
 
 const ON = "rgba(63,182,255,.38)";
 /** 🎮 PLAYTEST: the playable web swing, loaded only when Play is pressed. */
@@ -164,10 +164,14 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
       const s = stage();
       if (!s) return;
       if (c === "markup") {
+        /* 🧠 SIMFABLE (J, 16 Dec: "make markup another keybind ... it should freeze everything"): M opens it and M again
+           ends it; everything holds still meanwhile (you can still walk: fly.ts), and a pause he had before stays. */
+        if (useMarkup.getState().on) { closeMarkup(); return; }
+        const was = s.paused;
         s.paused = true; s.isDirty = true;
         s.flyer?.freeMouse();
         openMarkup("model");
-        const off = useMarkup.subscribe((m) => { if (!m.on) { off(); markupWaits.current.delete(off); s.paused = false; s.isDirty = true; } });
+        const off = useMarkup.subscribe((m) => { if (!m.on) { off(); markupWaits.current.delete(off); s.paused = was; s.isDirty = true; } });
         markupWaits.current.add(off);
       } else if (c === "still") click("[data-model-still]");
       else if (c === "rings") click("[data-model-play-rings]");
@@ -181,7 +185,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   }, [stage, play.on, toggleFly]);
   const readHotbar = React.useCallback(() => {
     const h = stage()?.playHand();
-    return h ? { item: h.item, selected: h.selected, breaking: h.breaking, sprinting: h.sprinting, ammo: h.gun ? `${h.gun.loaded} / ${h.gun.reserve}` : null } : null;
+    return h ? { item: h.item, slots: h.slots, selected: h.selected, breaking: h.breaking, sprinting: h.sprinting, ammo: h.gun ? `${h.gun.loaded} / ${h.gun.reserve}` : null } : null;
   }, [stage]);
   const shoot = async () => {
     const st = stage();
