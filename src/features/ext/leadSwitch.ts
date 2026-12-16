@@ -26,7 +26,7 @@ async function talk(body?: { lead: Lead }) {
     const j = (await r.json()) as { ok?: boolean; lead?: unknown; fromEnv?: unknown; error?: unknown };
     if (j.ok && LEADS.includes(j.lead as Lead)) { lead = j.lead as Lead; fromEnv = j.fromEnv === true; trouble = body && body.lead !== lead ? "the Helper kept its own setting" : ""; }
     else trouble = typeof j.error === "string" ? j.error : "the Helper said no";
-  } catch { trouble = body ? "the Helper is not running, so nothing was saved" : "the Helper is not running: this shows the default"; }
+  } catch { trouble = body ? "the Helper is not running, so nothing was saved" : "the Helper is not running: this shows the last setting it gave"; }
   tell();
 }
 

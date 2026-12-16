@@ -155,6 +155,9 @@ try {
   check("5 Auto: Claude plans while it can", (await autoAsk(null)("x", { model: "m" })) === "claude plan");
   check("5 Auto: Claude out of its limit → this plan goes to Gemini, and says so", (await autoAsk("the lead's call failed: Claude AI usage limit reached")("x", { model: "m" })) === "gemini plan" && /Gemini \(Lead: Auto\)/.test(said[0] ?? ""));
   check("5 Auto: any other Claude failure is not hidden by Gemini", /bad json/.test(await autoAsk("bad json from the lead")("x", { model: "m" }).catch((e) => e.message)));
+  check("5 Auto: Claude's own Usage help is not a limit", !A.claudeOut(new Error("the lead's call ended with 1: Usage: claude [options] [command] [prompt]")) && A.claudeOut(new Error("Claude AI usage limit reached|1797")));
+  const panelRuns = (await call(h.port, "GET", "/ext/nano")).body?.runs ?? [];
+  check("5 Lead plans stay out of the 🍌 list and its chat picker", leadRuns.length === 2 && panelRuns.every((r) => r.from !== "coordinator"), `${panelRuns.length}`);
   const autoEnv = await call(h.port, "GET", "/ext/nano/lead");
   check("5 the Helper reports Auto", autoEnv.body?.lead === "auto");
   await call(h.port, "POST", "/ext/nano/lead", { lead: "claude" });

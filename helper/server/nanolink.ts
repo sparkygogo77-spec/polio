@@ -378,12 +378,12 @@ const sameChat = (a: string, b: string) => { try { const x = new URL(a), y = new
 const newId = (d: Date) => `${d.toISOString().replace(/[-:T]/g, "").slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`;
 const extOf = (mime: string) => (/jpe?g/.test(mime) ? "jpg" : /webp/.test(mime) ? "webp" : "png");
 
-export function readRuns(pleo: string, max = 30): NanoRun[] {
+export function readRuns(pleo: string, max = 30, keep: (r: NanoRun) => boolean = () => true): NanoRun[] {
   try {
     const lines = readFileSync(runsFile(pleo), "utf8").trim().split("\n").filter(Boolean);
     const byId = new Map<string, NanoRun>();
     for (const l of lines) { try { const r = JSON.parse(l) as NanoRun; byId.set(r.id, r); } catch { /* a cut line */ } }
-    return [...byId.values()].slice(-max).reverse();
+    return [...byId.values()].filter(keep).slice(-max).reverse();
   } catch { return []; }
 }
 const logRun = (pleo: string, r: NanoRun) => { mkdirSync(nanoDir(pleo), { recursive: true }); appendFileSync(runsFile(pleo), JSON.stringify(r) + "\n"); };
@@ -436,8 +436,10 @@ async function pump(pleo: string, deps: NanoDeps): Promise<void> {
   link.current = run;
   run.state = "working";
   const t0 = Date.now();
+  let back: { page: NanoPage; url: string } | null = null; // ♊ GEMREVIEW2: a Lead plan leaves J's chat where it was
   try {
     const page = await nanoPage(pleo, deps);
+    if (run.from === "coordinator") back = { page, url: page.url() };
     if (nanoBackground(pleo) && !link.hidden) await tuck(link, page);
     const abs = run.picturesIn.map((p) => checkPicture(pleo, p)).filter((p): p is string => !!p);
     const got = await driveOnce(page, { prompt: run.prompt, pictures: abs, files: run.filesIn, fresh: run.fresh, chatUrl: run.intoChat }, deps.url ?? GEMINI_URL, (s) => { run.step = s; }, run.filesIn?.length ? FILES_WAIT_MS : ANSWER_WAIT_MS);
@@ -457,6 +459,7 @@ async function pump(pleo: string, deps: NanoDeps): Promise<void> {
     run.state = "failed"; run.error = String((e as Error).message ?? e).split("\n")[0]!.slice(0, 400);
     if (/not signed in/.test(run.error)) { link.signedIn = false; if (link.page) { await showWindow(link.page, true); link.hidden = false; } } // sign-in needs the window
   }
+  if (back && !back.page.isClosed() && back.page.url() !== back.url && /\/app(\/|$)/.test(back.url)) await back.page.goto(back.url, { waitUntil: "domcontentloaded" }).catch(() => undefined);
   run.ms = Date.now() - t0;
   if (run.state === "done") run.step = run.pictures.length ? undefined : run.step;
   const { _done, ...plain } = run as NanoRun & { _done?: (r: NanoRun) => void };
@@ -476,7 +479,7 @@ export async function nanoState(pleo: string, deps: NanoDeps = {}, check = false
     ok: true as const, open, signedIn: link.signedIn, background: nanoBackground(pleo), hidden: open && link.hidden, browser: !!(deps.openPage || browserExe(deps.env ?? process.env)),
     /* 🧳 GEMPACK: what chats prepared and J has not answered yet. Sent only by his press. */
     held: heldJobs(pleo),
-    now: link.current ? strip(link.current) : null, waiting: link.queue.map(strip), runs: readRuns(pleo), said: link.said,
+    now: link.current ? strip(link.current) : null, waiting: link.queue.map(strip), runs: readRuns(pleo, 30, (r) => r.from !== "coordinator") /* ♊ GEMREVIEW2: Lead plans are not J's pictures or chats */, said: link.said,
     /* 🤖 GEMINIMAKE: this Helper sends into a chat J picks (a Builder seeing no `chats` says to update the Helper), and the chat the window shows now. */
     chats: true as const, chatNow: open ? chatLink(link.page!.url(), deps.url ?? GEMINI_URL) : null,
   };

@@ -76,7 +76,7 @@ export function geminiAsk({ pleo, repo, deps = {} }: GeminiAskOptions): Ask {
 }
 
 /** A Claude call that failed because a limit ran out (usage, rate, quota, credit), not because of the plan. */
-export const claudeOut = (e: unknown) => /\b(limit|usage|quota|rate|429|overloaded|credit|exhausted)\b/i.test(String((e as Error)?.message ?? e));
+export const claudeOut = (e: unknown) => /usage limit|rate limit|hit your limit|limit reached|\b429\b|quota|credit balance|overloaded/i.test(String((e as Error)?.message ?? e));
 
 /** Claude, Gemini, or auto (Claude, then Gemini when Claude is out), looked up on every plan. */
 export function leadAsk({ pleo, claude, gemini, env = process.env, said = () => {} }: { pleo: string; claude: Ask; gemini: Ask; env?: NodeJS.ProcessEnv; said?: (line: string) => void }): Ask {

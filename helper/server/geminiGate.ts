@@ -223,7 +223,9 @@ export function toClaude(pleo: string, b: Raw): Done {
 
 /** The note for Claude: head, then the words cut to fit 2 KB, by whole characters (an emoji is never split). */
 export function writeContext(pleo: string, head: string, text: string): void {
-  let body = Array.from(text.replace(/\r\n/g, "\n").trim());
+  /* ♊ GEMREVIEW2: the note already there (Send to Claude, or Hand ticked) follows the new one, so one press never wipes the other. */
+  let was = ""; try { was = readFileSync(contextFile(pleo), "utf8").replace(/^<!--[\s\S]*?-->\n/, "").replace(/\n*\(Earlier note\)[\s\S]*$/, "").trim(); } catch { /* none yet */ }
+  let body = Array.from(`${text.replace(/\r\n/g, "\n").trim()}${was ? `\n\n(Earlier note) ${was}` : ""}`);
   const room = CONTEXT_MAX - Buffer.byteLength(head) - 40;
   const size = () => Buffer.byteLength(body.join(""));
   if (size() > room) { while (size() > room) body = body.slice(0, Math.floor(body.length * 0.9)); body.push("\n[… cut to 2 KB]"); }
@@ -306,11 +308,12 @@ export async function reviewBranch(pleo: string, b: Raw): Promise<Done> {
   if (!existsSync(tool)) return no(500, "agents/nano.mjs is not in the Pleo folder");
   const dir = join(pleo, repoName);
   const { execFile } = await import("node:child_process");
-  const run = (file: string, args: string[], env?: NodeJS.ProcessEnv) => new Promise<{ code: number; out: string; err: string }>((resolve) => {
-    execFile(file, args, { cwd: pleo, env: env ?? process.env, timeout: 120_000, windowsHide: true, maxBuffer: 8 << 20 }, (e, out, err) => resolve({ code: e ? (typeof (e as { code?: unknown }).code === "number" ? (e as { code: number }).code : 1) : 0, out: String(out ?? ""), err: String(err ?? "") }));
+  const run = (file: string, args: string[], env?: NodeJS.ProcessEnv, timeout = 120_000) => new Promise<{ code: number; out: string; err: string }>((resolve) => {
+    execFile(file, args, { cwd: pleo, env: env ?? process.env, timeout, windowsHide: true, maxBuffer: 8 << 20 }, (e, out, err) => resolve({ code: e ? (typeof (e as { code?: unknown }).code === "number" ? (e as { code: number }).code : 1) : 0, out: String(out ?? ""), err: String(err ?? "") }));
   });
-  await run("git", ["-C", dir, "fetch", "-q", "origin", branch, base]); // a branch not on GitHub is looked for locally next
-  const r = await run(process.execPath, [tool, "--review-diff", branch, "--repo", dir, "--base", base], { ...process.env, NANO_ROOT: pleo });
+  /* 45 s: the fetch and the prepare stay under the Builder's 180 s wait. Fetched: the remote branch is reviewed, never an old local one. */
+  const fetched = (await run("git", ["-C", dir, "fetch", "-q", "origin", branch, base], undefined, 45_000)).code === 0;
+  const r = await run(process.execPath, [tool, "--review-diff", fetched ? `origin/${branch}` : branch, "--repo", dir, "--base", fetched ? `origin/${base}` : base], { ...process.env, NANO_ROOT: pleo });
   if (r.code) return no(400, (r.err.trim().split("\n").pop() ?? "").replace(/^🍌\s*/, "").slice(0, 300) || "the review was not prepared");
   return { ok: true, says: `The review of ${branch} is prepared and waits in your list: read it, then Send. Nothing was sent.` };
 }
