@@ -34,8 +34,8 @@ import { homedir } from "node:os";
 import { basename, dirname, join, normalize, sep } from "node:path";
 import { doorAgent, handleDoor, keyNow, loadKey, runJob, windowsKeyStore, type DoorDeps } from "./gemini.ts";
 import { benchState, PRICE, runBench, type StartRunner } from "./geminiBench.ts";
-import { dropHeld, heldCount, heldFile, sendHeld } from "./geminiGate.ts";
-import { chatLink, GEMINI_URL, nanoOpen, nanoWindow, nanoPicAllowed, nanoState, NANO_PROMPT_MAX, queueNano, savePasted, type NanoDeps } from "./nanolink.ts";
+import { dropHeld, heldCount, heldFile, queueFixes, readFixes, refreshHeld, sendHeld, tickFix, toClaude } from "./geminiGate.ts";
+import { chatLink, GEMINI_URL, nanoCodeAllowed, nanoOpen, nanoWindow, nanoPicAllowed, nanoState, NANO_PROMPT_MAX, queueNano, savePasted, type NanoDeps } from "./nanolink.ts";
 
 export const AGENT_RE = /^[a-z][a-z0-9_-]{0,23}$/;
 /** The log lines sent per agent (from its last start). */
@@ -389,6 +389,18 @@ export async function handleExt(req: IncomingMessage, res: ServerResponse, c: Ex
       if (c.method === "POST" && (parts[2] === "send" || parts[2] === "no") && parts.length === 3) {
         const b = ((await c.body(req)) ?? {}) as Record<string, unknown>;
         const r = parts[2] === "send" ? sendHeld(pleo, b, nd, deps) : dropHeld(pleo, b);
+        return c.send(res, r.ok ? 200 : r.status, r, cors);
+      }
+      /* ♊ GEMREVIEW: a drawing's code as text (the Builder cleans and draws it, never runs it); J's presses on an answer. */
+      if (c.method === "GET" && c.path === "/ext/nano/code") {
+        const p = c.url.searchParams.get("p") ?? "", abs = normalize(join(pleo, p));
+        if (!p || p.includes("..") || !nanoCodeAllowed(pleo, abs) || !existsSync(abs)) return c.send(res, 404, { ok: false, error: "no such drawing" }, cors);
+        return c.send(res, 200, { ok: true, lang: /\.svg$/i.test(abs) ? "svg" : "html", code: readFileSync(abs, "utf8") }, cors);
+      }
+      if (c.method === "GET" && c.path === "/ext/nano/fixes") return c.send(res, 200, { ok: true, fixes: readFixes(pleo) }, cors);
+      if (c.method === "POST" && ["to-claude", "fixes", "tick", "refresh"].includes(parts[2] ?? "") && parts.length === 3) {
+        const b = ((await c.body(req)) ?? {}) as Record<string, unknown>;
+        const r = parts[2] === "to-claude" ? toClaude(pleo, b) : parts[2] === "fixes" ? queueFixes(pleo, b) : parts[2] === "tick" ? tickFix(pleo, b) : await refreshHeld(pleo, b);
         return c.send(res, r.ok ? 200 : r.status, r, cors);
       }
       if (c.method === "POST" && parts[2] === "open" && parts.length === 3) { const b = ((await c.body(req)) ?? {}) as { show?: unknown }; return c.send(res, 200, await nanoOpen(pleo, nd, b.show !== false), cors); }
