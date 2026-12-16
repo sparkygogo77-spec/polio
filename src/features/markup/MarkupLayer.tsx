@@ -43,7 +43,8 @@ import { boardFrame, boxOf, describe, elementMap, isClosed, LAYER, register, sub
 import { nameOf } from "./edits";
 import { closeMarkup, markSent, useMarkup, withIterations } from "./store";
 import { holdOutside, unfreeze } from "./freeze";
-import { landOnModels } from "@/features/models/float/store";
+import { landOnModels, undoOnModel } from "@/features/models/float/store";
+import { smoothInk } from "./smoothInk";
 import { canvasesIn } from "./canvasShots";
 import { layerPaints, rowsWithPictures, rowWords as pasteRowWords } from "@/features/pasteup/compose";
 import { markTarget } from "./markTarget";
@@ -531,8 +532,8 @@ function Lens({ el, at, lit, size, k = 4, style }: { el: Element; at: Pt; lit: B
 function InkPath({ d, arrow }: { d: string; arrow: boolean }) {
   return (
     <>
-      <path data-markup-ink-edge="" d={d} fill="none" stroke={INK_EDGE} strokeWidth={5.5} strokeLinecap="round" strokeLinejoin="round" markerEnd={arrow ? "url(#markup-head-edge)" : undefined} />
-      <path data-markup-ink-line="" d={d} fill="none" stroke={INK} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" markerEnd={arrow ? "url(#markup-head)" : undefined} />
+      <path data-markup-ink-edge="" d={d} fill="none" stroke={INK_EDGE} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" markerEnd={arrow ? "url(#markup-head-edge)" : undefined} />
+      <path data-markup-ink-line="" d={d} fill="none" stroke={INK} strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" markerEnd={arrow ? "url(#markup-head)" : undefined} />
     </>
   );
 }
@@ -798,6 +799,26 @@ function Layer() {
   };
   const patch = (id: number, f: (e: Edit) => Edit) => setEdits((all) => all.map((x) => (x.id === id ? f(x) : x)));
   const remove = (id: number) => { setEdits((all) => without(all, id)); parts.current.delete(id); setEditing(null); };
+  /* 🔦 LABFIX (J, 16 Dec: "i cant draw as easily"): one undo for every stroke, on the board or on a model (Ctrl+Z, or ↶) */
+  const undoList = React.useRef<string[]>([]);
+  const undoLast = () => {
+    while (undoList.current.length) {
+      const k = undoList.current.pop()!;
+      if (k.startsWith("m:") && undoOnModel(k.slice(2))) return;
+      if (k.startsWith("e:") && editsRef.current.some((x) => x.id === Number(k.slice(2)))) { remove(Number(k.slice(2))); return; }
+    }
+    const last = Math.max(...editsRef.current.map((x) => x.id)); if (Number.isFinite(last)) remove(last);
+  };
+  const undoRef = React.useRef(undoLast); undoRef.current = undoLast;
+  React.useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyZ") return;
+      const t = e.target as HTMLElement | null; if (t?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+      e.preventDefault(); e.stopPropagation(); undoRef.current();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, []);
 
   /* ---------------------------------------------------------------- a part picked up and dropped */
   const lastHeld = React.useRef<{ el: Element; from: Element } | null>(null);
@@ -1086,7 +1107,8 @@ function Layer() {
   const up = (e: React.PointerEvent) => {
     if (pointer.current !== e.pointerId) return;
     pointer.current = null;
-    const pts = drawing;
+    /* 🔦 LABFIX (J, 16 Dec: "i cant draw as easily cmon"): the stroke made steady before it lands */
+    const pts = drawing ? smoothInk(drawing) : null;
     setDrawing(null);
     const into = inkInto.current;
     inkInto.current = null;
@@ -1100,10 +1122,11 @@ function Layer() {
     /* 🪐 FLOATMODEL: over a floating model, the stroke lands on its surface as a MARK3D correction that turns with it.
        ✏️ MARKBOX (J, 28 Nov: "it should be here in the terminal but it needs the icon where the number is"): that mark is
        its own line in the terminal (red cube, its colour), so it is no longer kept a second time as a numbered board mark. */
-    if (landOnModels(pts, shape === "arrow" ? "arrow" : "draw")) return;
+    const onModel = landOnModels(pts, shape === "arrow" ? "arrow" : "draw");
+    if (onModel) { undoList.current.push(`m:${onModel}`); return; }
     const r = register(pts, shape);
     /* The note no longer opens by itself (J did not like note boxes): "+ note" is a click away. */
-    add({ kind: "stroke", shape, points: pts, ...r });
+    undoList.current.push(`e:${add({ kind: "stroke", shape, points: pts, ...r })}`);
   };
 
   /* ---------------------------------------------------------------- the list: drag a row to change the order */
@@ -1214,7 +1237,7 @@ function Layer() {
           if (j < 0 || !places[i] || !places[j]) return null;
           return <line key={`l${e.id}`} data-markup-link={`${shownN(i, first)}→${shownN(j, first)}`} x1={places[i]!.left + 14} y1={places[i]!.top + 12} x2={places[j]!.left + 14} y2={places[j]!.top + 12} stroke={INK} strokeOpacity={0.8} strokeWidth={1.5} strokeDasharray="2 4" strokeLinecap="round" pointerEvents="none" />;
         })}
-        {live ? <InkPath d={pathOf(live)} arrow={tool === "arrow"} /> : null}
+        {live ? <InkPath d={pathOf(smoothInk(live))} arrow={tool === "arrow"} /> : null}
       </svg>
       {/* Areas: a box J can slide by its middle and size by its corners, with the ▭ Area tool. */}
       {edits.map((a) => a.kind !== "area" ? null : (
@@ -1439,7 +1462,7 @@ function Layer() {
               of Mark up's keys now, so the top bar has one button less. */}
           <button type="button" data-markup-drawpad="" style={btn} title="Draw on blank paper over your workspace: pen, colours, shapes and text; Done puts it in your prompt (your marks are kept)" aria-label="Drawing pad"
             onClick={() => { closeMarkup(); openDraw(); }}>{home ? "🖌" : "🖌 Pad"}</button>
-          <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} title="Undo: take the last edit back" aria-label="Undo" onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>↶</button>
+          <button type="button" data-markup-undo="" disabled={!edits.length && !undoList.current.length} style={{ ...btn, opacity: edits.length || undoList.current.length ? 1 : 0.45 }} title="Undo: take the last stroke or edit back (Ctrl+Z)" aria-label="Undo" onClick={undoLast}>↶</button>
           {/* 🎯 CROSSCHIP (J, 11 Dec 22:40, marking with the C-Panel open: "theres no box anywhere"): the place to type, always in the row. Docked it is
               the note of the mark just drawn (its number beside it), or of the one asked for; the message box's Send takes them all. */}
           {docked ? (
@@ -1475,7 +1498,7 @@ function Layer() {
     {cut ? (
       <svg data-markup-ink-over={strokesNow.length + (live ? 1 : 0)} aria-hidden className="pointer-events-none fixed inset-0 h-full w-full" style={{ zIndex: 91 }}>
         {strokesNow.map((s) => <InkPath key={s.id} d={pathOf(s.points, s.shape === "circle")} arrow={s.shape === "arrow"} />)}
-        {live ? <InkPath d={pathOf(live)} arrow={tool === "arrow"} /> : null}
+        {live ? <InkPath d={pathOf(smoothInk(live))} arrow={tool === "arrow"} /> : null}
       </svg>
     ) : null}
     </>

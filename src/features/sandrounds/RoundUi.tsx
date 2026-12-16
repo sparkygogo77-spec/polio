@@ -13,7 +13,7 @@
  */
 import * as React from "react";
 import * as THREE from "three";
-import { LayoutGrid, DoorOpen, Pause, Play as PlayIcon, ChevronLeft, ChevronRight, Columns3, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, Volume2, X } from "lucide-react";
+import { Hand, LayoutGrid, DoorOpen, Pause, Play as PlayIcon, ChevronLeft, ChevronRight, Columns3, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, Volume2, X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -38,6 +38,7 @@ import { closeRound, keepMarksOf, met, markKey, openCards, pressMix, setThree, s
 import { setCharge } from "@/features/play/charge";
 import { HeldView } from "@/features/models/held/HeldView";
 import { heldKind, isHeldRound, partFile } from "@/features/models/held/fit";
+import { heldTarget, type HeldLike } from "./heldRate";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", BG = "rgba(10,8,26,0.94)", NEW = "#46e6ff", MIXED = "#ffd166";
 const FONT = "600 11.5px Inter, system-ui, sans-serif";
@@ -335,7 +336,13 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     return () => { window.clearInterval(t); see.disconnect(); };
   }, [left, right, wrap]);
   /* ⭐ RATEPLUS: the rating's own pixels, right of the cards; its sheet takes the right cards' place while it is open */
-  const railOn = !!open && view === "one" && !!items[oi], edge = free.right + (railOn ? RAIL_W + 8 : 0);
+  /* 🔦 LABFIX (J, 16 Dec: "its still on the rating for the 1911 instead of whatever im doing right now"): while he plays with
+     something else than the round's model in his hand (a Doom power, another gun), the bar and the 1-10 rate that instead */
+  const fl0 = stage()?.flyer, opt0 = items[oi] ?? null;
+  const handOn = open && fl0?.on && fl0.play ? heldTarget((fl0.kit as unknown as { hotbar?: { held: HeldLike } } | null)?.hotbar?.held, opt0 ? { name: opt0.name, url: opt0.url } : null) : null;
+  const railOn = (!!open && view === "one" && !!items[oi]) || !!handOn, edge = free.right + (railOn ? RAIL_W + 8 : 0);
+  /* the hand panel keeps to the left of the rating (no overlap) */
+  React.useEffect(() => { const r = document.documentElement; if (railOn) r.style.setProperty("--rate-w", `${RAIL_W + 8}px`); else r.style.removeProperty("--rate-w"); return () => { r.style.removeProperty("--rate-w"); }; }, [railOn]);
   React.useEffect(() => { stage()?.rounds?.fit({ left: free.left, right: edge, top: free.top, bottom: free.bottom }); }, [free, edge, stage, open, view]);
 
   /* ---- the cards ---- */
@@ -430,7 +437,10 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
         <HeldView url={item1.url} name={item1.name} clip={item1.clip} part={partFile(item1.url)} feel={want1 && Object.keys(mix).length ? want1 : null} label={item1.label} onPlay={() => play(false)}
           style={{ position: "absolute", zIndex: 5, pointerEvents: "auto", left: free.left, right: edge + (sheet ? SHEET_W + 6 : 0), top: free.top, bottom: free.bottom, padding: 6, borderRadius: 12, background: BG, border: `1px solid ${EDGE}` }} />
       ) : null}
-      {railOn && item && now && free.h - free.top - free.bottom > 150 && room + RAIL_W > SHEET_W ? (
+      {handOn && free.h - free.top - free.bottom > 150 && room + RAIL_W > SHEET_W ? (
+        <RateRail key={`hand:${handOn.option}`} question={handOn.question} option={handOn.option} label={handOn.label} desc={`In your hand now: ${handOn.label}`} kind={handOn.kind === "power" ? "effect" : "model"} onOpen={setSheet}
+          style={{ zIndex: 6, top: free.top, bottom: free.bottom, right: free.right }} />
+      ) : railOn && item && now && free.h - free.top - free.bottom > 150 && room + RAIL_W > SHEET_W ? (
         <RateRail key={`${open}:${item.key}`} question={rateKey(now.s, optionsOf(now.s).find((x) => x.key === item.key) ?? {})} option={item.key} label={plain(item.label, item.key)} desc={item.why} fresh={item.words} meshes={cell ? Object.keys(cell.shape) : undefined} kind={slideKind(now.s)} about={aboutOf(now.s)} onOpen={setSheet}
           see={<div data-rate-see="" className="flex items-center" style={{ gap: 4 }}>
             <span style={{ color: DIM, fontSize: 11, marginRight: "auto" }}>See it first</span>
@@ -489,14 +499,15 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
           </span> : null}
           {open && types.length && !inHand ? <TypeTabs groups={types.length > 1 ? [...types, { name: "All", options: whole }] : types} on={typed[open] === "" ? "All" : groupOf(types, at)?.name ?? ""} onPick={(n) => pickType(n === "All" ? "" : n)} style={{ maxWidth: Math.max(120, free.w - free.left - free.right - 40) }} /> : null}
           {open && item ? <>
-            <span className="flex min-w-0 items-center" style={{ gap: 3 }} role="group" aria-label="Options">
+            {handOn ? <b data-sandrounds-hand={handOn.option} title={`Rating what is in your hand: ${handOn.label}. Hold the round's model again to rate the round`} className="flex min-w-0 items-center truncate" style={{ gap: 4, maxWidth: slim ? 150 : 260, padding: "0 3px" }}><Hand size={14} color={NEW} />{handOn.label}</b> : null}
+            <span className="flex min-w-0 items-center" style={{ gap: 3, ...(handOn ? { display: "none" } : null) }} role="group" aria-label="Options">
               <button type="button" data-sandrounds-step="-1" aria-label="The option before" title="The option before (←)" style={key} onClick={() => live.current.step(-1)}><ChevronLeft size={14} /></button>
               <b data-sandrounds-name={item.key} title={item.label} className="truncate" style={{ maxWidth: slim ? 110 : 210, padding: "0 3px" }}><span style={{ color: NEW }}>{item.key}</span> {plain(item.label, item.key)}</b>
               <span style={{ color: DIM }}>{oi + 1}/{items.length}</span>
               <button type="button" data-sandrounds-step="1" aria-label="The next option" title="The next option (→)" style={key} onClick={() => live.current.step(1)}><ChevronRight size={14} /></button>
             </span>
             <button type="button" data-sandrounds-grid="" aria-pressed={view === "grid"} title={view === "grid" ? "One at a time, on the anvil" : "All of them, in the grid"} style={{ ...key, background: view === "grid" ? "rgba(70,230,255,.3)" : key.background }} onClick={() => show(at, view === "grid" ? "one" : "grid")}><Grid3x3 size={14} />{loaded < count ? `${loaded}/${count}` : null}</button>
-            <SendRound id={now!.s.id} title={now!.title} several={now!.s.kind === "round" || now!.s.d.multi !== false} onPicks={onPicks} style={{ maxWidth: slim ? 260 : 420 }} />
+            {handOn ? null : <SendRound id={now!.s.id} title={now!.title} several={now!.s.kind === "round" || now!.s.d.multi !== false} onPicks={onPicks} style={{ maxWidth: slim ? 260 : 420 }} />}
             {heldRound && !item1?.sound && view === "one" && !inHand ? <button type="button" data-sandrounds-three={three ? "1" : "0"} aria-pressed={three} title={three ? "On the anvil, with its cards" : "By itself, in your hands and on you, side by side"} style={{ ...key, background: three ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setThree(!three)}><Columns3 size={14} /></button> : null}
             {versions.length > 1 ? <span data-sandrounds-version={open} className="flex items-center" style={{ gap: 3 }} role="group" aria-label="Versions">
               <button type="button" data-sandrounds-ver="-1" aria-label="The version before" title="The version before" style={key} onClick={() => { const r = versions[turn(vi - 1, versions.length)]!; goTo(r.s.id, r.items.some((x) => x.key === at) ? at : r.items[0]!.key, view, -1); }}><ChevronLeft size={14} /></button>
@@ -513,6 +524,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
               {([["1st", Eye, "Through his eyes"], ["back", UserRound, "Behind him"], ["front", PersonStanding, "In front of him"]] as const).map(([v, Icon, t]) => <button key={v} type="button" data-sandrounds-him={v} aria-pressed={him.view === v} aria-label={t} title={t} style={{ ...key, background: him.view === v ? "rgba(70,230,255,.35)" : key.background }} onClick={() => { him.look1(v); beat(); }}><Icon size={14} /></button>)}
             </span>
           ) : null}
+          {open && !slim ? <span data-sandrounds-how="" style={{ flexBasis: "100%", textAlign: "center", color: DIM, fontSize: 10.5, fontWeight: 500 }}>How to use: 1-10 on the right rates what you see or hold · ← → options · Space pauses · Mark up draws on it</span> : null}
           {said ? <span role="status" data-sandrounds-said="" style={{ color: "#b8f5c8" }}>{said}</span> : null}
         </div>
       </div>

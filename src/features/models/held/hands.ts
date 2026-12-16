@@ -11,40 +11,18 @@ import type { GunFit, V3 } from "./fit";
 import { hang, wearOn, type Follow, type HeldCopy } from "./item";
 
 const D = THREE.MathUtils.degToRad, v3 = (a: V3) => new THREE.Vector3(...a);
-export const HAND_FOV = 70;
-/** A gun's kick (`play/gunRules.ts` Recoil). */
-export type Kick = { pitch: number; back: number; up: number; roll: number };
-const STILL: Kick = { pitch: 0, back: 0, up: 0, roll: 0 };
-/** Where the grip is from the hip and where the sights are when aiming, for a short gun and a long one. */
-/* 🎛 SANDGUN (J, 15 Dec: "the hand is covering too much and the gun looks small"): the hip grip nearer the eye and further right,
-   so the gun reads as big as it does by itself and in game; the arm is the same skin arm for every gun, so a swap never grows it. */
-const HIP = { short: v3([0.25, -0.33, -0.66]), long: v3([0.235, -0.3, -0.5]) }, ADS = { short: v3([0, -0.0312, -0.8]), long: v3([0, -0.026, -0.4]) };
+export { FP_ARM, HAND_FOV, placeGun, type Kick } from "./place";
+import { FP_ARM, HAND_FOV, placeGun, type Kick } from "./place";
 /** In a reload the right arm comes in from the side, so it never covers the magazine. */
 const ASIDE = v3([1.35, -0.78, -1.0]);
 const FROM = { right: v3([0.56, -0.86, -0.02]), left: v3([-0.5, -0.86, -0.06]) }, UP = new THREE.Vector3(0, 1, 0), AWAY = v3([-0.62, -1.05, -0.5]);
 
-/** In a reload it comes up before you, nearer the middle, tipped so the magazine shows. */
-const LOAD = { short: v3([0.13, -0.17, -0.78]), long: v3([0.16, -0.2, -0.62]) };
-/** A gun in the view: at the hip, coming up to the eye as `e` goes 0 to 1. `eye`: another point to look through (a dot).
- *  `load`: how far into a reload's hold it is. */
-export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight, load = 0) {
-  const hip = (f.long ? HIP.long : HIP.short).clone().lerp(f.long ? LOAD.long : LOAD.short, load), ads = f.long ? ADS.long : ADS.short, k = f.long ? 0.6 : 1;
-  holder.scale.setScalar(f.scale);
-  holder.rotation.set(0, Math.PI / 2 + D(5.5 * (1 - e) + 9 * load), 0, "YXZ");
-  /* 🔫 GUNHAND (J, 13 Dec 2026: "the reload is orientated the wrong way"): the muzzle stays ahead of you and goes up; the gun rolls
-     so the foot of its grip swings out to your left hand. It turned its side across the view, the magazine hidden behind the arm. */
-  holder.rotateZ(D((f.long ? 14 : 24) * load)); holder.rotateX(D((f.long ? 26 : 38) * load));
-  holder.rotateZ(D((kick.pitch * 0.25 + kick.up * 4) * k)); holder.rotateX(D(kick.roll * 0.05));
-  const at = (p: V3 | THREE.Vector3) => (Array.isArray(p) ? v3(p) : p.clone()).multiplyScalar(f.scale).applyQuaternion(holder.quaternion);
-  const a = hip.clone().sub(at(f.grip)), b = ads.clone().sub(at(eye));
-  holder.position.lerpVectors(a, b, e).add(new THREE.Vector3(0, kick.up * 0.03, kick.back * 0.05));
-  holder.updateMatrix();
-}
 /**
  * Both hands on it: the right on the grip wherever the gun's own clip carries it, the left under a rifle's barrel, round a
  * pistol's grip while you aim, and on the magazine while that is out.
  */
 export function gunArms(right: SkinArm, left: SkinArm, holder: THREE.Object3D, f: GunFit, on: Pick<Follow, "now" | "magOut">, e: number, held: { left: THREE.Vector3 }, k: number, load = 0) {
+  right.group.scale.setScalar(FP_ARM); left.group.scale.setScalar(FP_ARM);
   const grip = on.now(f.grip).applyMatrix4(holder.matrix), mag = on.magOut();
   /* and the fist sits to the gun's right, behind the grip as you see it */
   right.reach(grip.add(v3([0.02, -0.03, 0.02])).addScaledVector(v3([0, 0, 1]).applyQuaternion(holder.quaternion), 0.09 * load), FROM.right.clone().lerp(ASIDE, load), UP);
@@ -83,6 +61,7 @@ export class FpHands {
     this.group.position.set((i.bob?.x ?? 0) * calm, (i.bob?.y ?? 0) * calm, 0);
     this.group.rotation.set(-(i.sway?.[0] ?? 0) * calm, -(i.sway?.[1] ?? 0) * calm, (i.bob?.rz ?? 0) * calm, "ZXY");
     this.left.group.visible = true;
+    if (c?.kind !== "gun") { this.right.group.scale.setScalar(1); this.left.group.scale.setScalar(1); }
     const idle = () => this.right.reach(v3([0.5, -0.5 + 0.1 * s, -0.82 - 0.2 * s]), FROM.right, UP);
     if (!c) { idle(); this.left.group.visible = false; return; }
     if (c.kind === "gun" && c.m.gun) { this.load += ((/reload/i.test(c.shot.now) ? 1 : 0) - this.load) * (1 - Math.exp(-i.dt * 8)); placeGun(this.holder, c.m.gun, e, i.kick, c.m.gun.sight, this.load); gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, this.at, i.dt > 0 ? k : 1, this.load); return; }
