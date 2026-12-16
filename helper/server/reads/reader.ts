@@ -18,7 +18,8 @@ export class Reader {
   private readonly last = new Map<string, Read & { gen: number; at: number }>();
   private readonly going = new Map<string, { gen: number; p: Promise<Read> }>();
   private readonly o: { waitMs: number; keepMs: number };
-  constructor(o: Partial<Reader["o"]> = {}) { this.o = { waitMs: 1000, keepMs: 120_000, ...o }; }
+  // 🧊 HELPERHANG: 750 ms, so a busy PC's answer (the last read) still reaches the Builder within a second.
+  constructor(o: Partial<Reader["o"]> = {}) { this.o = { waitMs: 750, keepMs: 120_000, ...o }; }
 
   private thread(): Worker {
     if (this.w) return this.w;

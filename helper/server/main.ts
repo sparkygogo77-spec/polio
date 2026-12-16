@@ -346,11 +346,14 @@ if (import.meta.main) {
     child.on("exit", (code) => { rebuilding = false; if (code === 0) coordinator.ownersChanged(); else console.log("owners.json wasn't rebuilt (git or the handovers folder?)"); });
     child.on("error", () => { rebuilding = false; });
   };
-  rebuildOwners();
+  /* 🧊 HELPERHANG: a trial Helper (POLIO_HELPER_TRIAL=1, tests/helperhang.mjs) answers like the real one but never acts on
+     the PC or GitHub: no process guard stopping programs, no Feed pushed or picks taken, no owners rebuild over every branch. */
+  const trial = process.env.POLIO_HELPER_TRIAL === "1";
+  if (!trial) rebuildOwners();
   // 🪶 HELPERLIGHT (J, 8 Dec: "i have not run the coordiantor or started a task since yesterday why do i have cpu
   // usage"): the rebuild runs git against every branch on GitHub (600+, minutes of git programs), so the 15-minute
   // one runs only while a lane is held or running in this Helper. Once at start and when a lane ends, as before.
-  const every = setInterval(() => { if (coordinator.busy()) rebuildOwners(); }, 15 * 60_000);
+  const every = setInterval(() => { if (coordinator.busy() && !trial) rebuildOwners(); }, 15 * 60_000);
   coordinator.subscribe((m) => { if (m.kind === "lane" && (m.state === "done" || m.stepNow === "merge")) rebuildOwners(); });
 
   const runner = withMerges(coordinator, {
@@ -380,7 +383,7 @@ if (import.meta.main) {
   void phone.resume();
   // 📡 FEEDIN: the Feed for the laptop, on a private branch, and the laptop's picks back (feedSnapshot.ts).
   const reads = new Reader();
-  const feedSync = new FeedSync({ lanesFile: join(handoversDir, "lanes.json"), build: (now) => reads.value("snapshot", { file: join(handoversDir, "lanes.json"), now }) });
+  const feedSync = new FeedSync({ lanesFile: join(handoversDir, "lanes.json"), build: (now) => reads.value("snapshot", { file: join(handoversDir, "lanes.json"), now }), ...(trial ? { token: async () => null } : {}) });
   feedSync.start();
   // 🧰 HELPERHOME: every 5 minutes, is the live site behind what is merged; Home says so.
   const mine = installed.commit ? ownFiles(repo) : null;
@@ -389,8 +392,8 @@ if (import.meta.main) {
   // 🛡 PCGUARD (J, 8 Dec: "i need an automated system that stops these processes at appropraite times and routes my
   // processes"): the Helper's own stopper and heavy-job line, inside this program (helper/pcguard). Not Pleo's idle watch.
   const guard = (await import("../pcguard/guard.ts")).realGuard(agentsDir);
-  guard.start();
-  const keepGuard = setInterval(() => { try { guard.check(); } catch { /* the next minute looks again */ } }, 60_000);
+  if (!trial) guard.start();
+  const keepGuard = setInterval(() => { if (trial) return; try { guard.check(); } catch { /* the next minute looks again */ } }, 60_000);
   keepGuard.unref();
   // 🎥 CLIPCAP (J, 8 Dec): the clip key's recorder; nothing runs until the key is pressed.
   const clips = new ClipRecorder({ ffmpeg: process.env.POLIO_FFMPEG || null });
@@ -418,7 +421,7 @@ if (import.meta.main) {
       },
     },
     pc: {
-      read: async () => (await pcWatchNow()).read(),
+      read: async () => (await pcWatchNow()).readQuick(),
       stop: async (pid, created, confirm) => (await pcWatchNow()).stop(pid, created, confirm),
       stopIdle: async (minutes) => (await pcWatchNow()).stopIdle(minutes),
     },

@@ -117,7 +117,7 @@ import { watchDirsFor } from "./watch.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
 import { saveTake, TAKE_MAX } from "./takes.ts";
-import { convert, etagMatches, findBlender, listProjects, madeGlbOf, modelAt, modelEtag, modelFoldersFile, previewOf, readModelProjects, shelfConfigFor, withShelf } from "./projects.ts";
+import { convert, etagMatches, findBlender, madeGlbOf, modelAt, modelEtag, modelFoldersFile, previewOf, readModelProjects, shelfConfigFor, withShelf } from "./projects.ts";
 import { pullShelf, shelfOnStart, shelfState } from "./gitshelf.ts";
 import { connectRepo, downloadOf, forgetRepo, listLinks, pullRepo, reposFileFor } from "./repos.ts";
 import type { PcGuard } from "../pcguard/guard.ts";
@@ -578,7 +578,13 @@ export async function startHelperServer(opts: {
         if (path === "/projects/models") { if (q.get("refresh")) await pullShelf(shelf, opts.shelfGit); else shelfOnStart(shelf, opts.shelfGit); }
         const list = withShelf(readModelProjects(opts.lanes ? modelFoldersFile(opts.lanes.file) : null, opts.modelHome), shelf);
         const blender = opts.blender === undefined ? findBlender() : opts.blender;
-        if (path === "/projects/models") return send(res, 200, { ...listProjects(list, blender), shelf: shelfState(shelf) }, cors);
+        /* 🧊 HELPERHANG: the walk runs in the reads thread (10-13 s on J's PC before it was made one pass), so nothing else waits on it. */
+        if (path === "/projects/models") {
+          const r = await reads.read("models", { list, blender });
+          const tail = `,"shelf":${JSON.stringify(shelfState(shelf)) ?? "null"}}`;
+          res.writeHead(r.bad ? 500 : 200, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...cors });
+          return res.end(r.text.endsWith("}") ? r.text.slice(0, -1) + tail : r.text);
+        }
         const at = modelAt(list, q.get("project"), q.get("path"));
         if (!at) return send(res, 404, { ok: false, error: "no such model in that project" }, cors);
         if (path === "/projects/preview") {

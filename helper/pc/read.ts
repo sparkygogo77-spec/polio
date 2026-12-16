@@ -9,7 +9,8 @@
  * Elsewhere (CI runs on Linux) /proc is read directly.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { type Dirent, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdir as readdirP, readFile as readFileP, stat as statP } from "node:fs/promises";
 import { cpus, freemem, homedir, totalmem } from "node:os";
 import { join } from "node:path";
 import type { PcNow } from "../contract.ts";
@@ -169,30 +170,51 @@ function readProc(): Sample {
 export const SESSIONS_DIR = join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "Claude", "claude-code-sessions");
 export const LABELS_DIR = join(homedir(), "Downloads", "Pleo", "agents", "running");
 
+/**
+ * 🧊 HELPERHANG (J, 16 Dec 2026: the Helper "held up" for minutes): the app keeps ~900 session files, each up to ~1 MB
+ * (its MCP settings), and the PC tab read and parsed every one of them on each look, every few seconds, on the Helper's
+ * own thread. Each file's few fields are now kept by its size and time, so a look parses only the files that changed, and
+ * the files are read without holding the thread (the first look after a start still reads them all: ~4 s of disk).
+ */
+const sessionMemo = new Map<string, { size: number; mtimeMs: number; info: SessionInfo | null }>();
+
 /** Only title, folder, ids and times: the rest of each file stays unread by the panel. */
-export function readSessions(dir = SESSIONS_DIR): SessionInfo[] {
+export async function readSessions(dir = SESSIONS_DIR): Promise<SessionInfo[]> {
   const out: SessionInfo[] = [];
-  const walk = (d: string, depth: number) => {
-    let names: string[] = [];
-    try { names = readdirSync(d); } catch { return; }
-    for (const n of names) {
-      const f = join(d, n);
-      if (depth < 2) { try { if (statSync(f).isDirectory()) walk(f, depth + 1); } catch { /* gone */ } continue; }
+  const seen = new Set<string>();
+  const walk = async (d: string, depth: number) => {
+    let ents: Dirent[] = [];
+    try { ents = await readdirP(d, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      const n = e.name, f = join(d, n);
+      if (depth < 2) {
+        let isDir = e.isDirectory();
+        if (e.isSymbolicLink()) { try { isDir = (await statP(f)).isDirectory(); } catch { /* gone */ } }
+        if (isDir) await walk(f, depth + 1);
+        continue;
+      }
       if (!/^local_.*\.json$/.test(n)) continue;
       try {
-        const j = JSON.parse(readFileSync(f, "utf8")) as Record<string, unknown>;
-        if (j.isArchived === true || typeof j.sessionId !== "string") continue;
-        out.push({
-          id: j.sessionId, title: typeof j.title === "string" && j.title ? j.title : "untitled session",
-          cwd: typeof j.cwd === "string" ? j.cwd : null,
-          cliSessionId: typeof j.cliSessionId === "string" ? j.cliSessionId : null,
-          createdAt: Number(j.createdAt) || 0,
-          lastActivityAt: typeof j.lastActivityAt === "number" ? j.lastActivityAt : null,
-        });
-      } catch { /* half written */ }
+        const st = await statP(f);
+        seen.add(f);
+        let m = sessionMemo.get(f);
+        if (!m || m.size !== st.size || m.mtimeMs !== st.mtimeMs) {
+          const j = JSON.parse(await readFileP(f, "utf8")) as Record<string, unknown>;
+          const info: SessionInfo | null = j.isArchived === true || typeof j.sessionId !== "string" ? null : {
+            id: j.sessionId, title: typeof j.title === "string" && j.title ? j.title : "untitled session",
+            cwd: typeof j.cwd === "string" ? j.cwd : null,
+            cliSessionId: typeof j.cliSessionId === "string" ? j.cliSessionId : null,
+            createdAt: Number(j.createdAt) || 0,
+            lastActivityAt: typeof j.lastActivityAt === "number" ? j.lastActivityAt : null,
+          };
+          sessionMemo.set(f, (m = { size: st.size, mtimeMs: st.mtimeMs, info }));
+        }
+        if (m.info) out.push(m.info);
+      } catch { /* half written: read again next look */ }
     }
   };
-  walk(dir, 0);
+  await walk(dir, 0);
+  for (const f of sessionMemo.keys()) if (!seen.has(f) && f.startsWith(dir)) sessionMemo.delete(f);
   return out;
 }
 

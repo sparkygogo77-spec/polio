@@ -156,15 +156,17 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 
 export type BenchSource = { read(chats?: ChatPids): Promise<BenchNow>; close(): void };
 const IDLE_CLOSE_MS = 20_000, GPU_EVERY = 5, READ_WAIT_MS = 15_000;
+/** 🧊 HELPERHANG: once there is a last reading, an ask waits this long for the new one (PowerShell on a busy PC: 1-8 s), then has the last. */
+const QUICK_MS = 750;
 
 /** The real reader. One read at a time: a second caller gets the first one's answer. */
 export function benchReader(): BenchSource {
   let ps: ChildProcessWithoutNullStreams | null = null, buf = "", reads = 0;
   let waiting: ((line: string | null) => void)[] = [];
-  let prev: BenchRaw | null = null, gpuKept: Record<number, number> | null = null, busy: Promise<BenchNow> | null = null;
+  let prev: BenchRaw | null = null, gpuKept: Record<number, number> | null = null, busy: Promise<BenchNow> | null = null, last: BenchNow | null = null;
   let idle: ReturnType<typeof setTimeout> | null = null;
   const other = process.platform === "win32" ? null : procReader();
-  const close = () => { if (idle) clearTimeout(idle); idle = null; ps?.stdin.end(); ps?.kill(); ps = null; prev = null; gpuKept = null; other?.close(); };
+  const close = () => { if (idle) clearTimeout(idle); idle = null; ps?.stdin.end(); ps?.kill(); ps = null; prev = null; gpuKept = null; last = null; other?.close(); };
   const open = () => {
     ps = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(PS_LOOP, "utf16le").toString("base64")], { windowsHide: true });
     ps.stdout.setEncoding("utf8");
@@ -191,12 +193,16 @@ export function benchReader(): BenchSource {
     return { at: Date.now(), procs: w.procs == null ? [] : Array.isArray(w.procs) ? w.procs : [w.procs], gpu: gpuKept };
   };
   return {
-    read(chats) {
+    async read(chats) {
       if (idle) clearTimeout(idle);
       idle = setTimeout(close, IDLE_CLOSE_MS);
       idle.unref?.();
-      busy ??= raw().then((now) => { const out = benchFrom(prev, now, cpus().length, totalmem(), freemem(), chats); prev = now; return out; }).finally(() => { busy = null; });
-      return busy;
+      const p = (busy ??= raw().then((now) => { const out = benchFrom(prev, now, cpus().length, totalmem(), freemem(), chats); prev = now; last = out; return out; }).finally(() => { busy = null; }));
+      const was = last;
+      if (!was) return p;
+      let t: ReturnType<typeof setTimeout> | undefined;
+      try { return await Promise.race([p.catch(() => was), new Promise<BenchNow>((r) => { t = setTimeout(() => r(was), QUICK_MS); })]); }
+      finally { clearTimeout(t); }
     },
     close,
   };

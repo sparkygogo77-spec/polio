@@ -17,7 +17,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { type Dirent, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { checkShelf, readShelfConfig, shelfFileFor, shelfProject, type ShelfConfig, type ShelfProblem, type ShelfState } from "./gitshelf.ts";
@@ -69,21 +69,59 @@ export function withShelf(projects: ModelProject[], shelf: ShelfConfig): ModelPr
   return p && !projects.some((x) => x.id === p.id) ? [...projects, p] : projects;
 }
 
-function walk(dir: string, rootRel: string, depth: number, skip: Set<string>, out: ModelFile[]) {
-  let names: string[];
-  try { names = readdirSync(dir); } catch { return; }
-  for (const n of names) {
+/**
+ * 🧊 HELPERHANG (J, 16 Dec 2026: the Helper "held up" for 94 s, then 136 s): the walk used to read a folder again, and
+ * parse every card in it, for each model in that folder, so a folder of a few hundred models cost tens of thousands of
+ * reads (10-13 s for Lanterns' 1,839 models, every time the Builder asked). Now each folder is listed once (with its
+ * entry types, so only model files are stat'ed) and each card is parsed once per walk, and again only when it changes.
+ */
+type RawCard = { title?: unknown; species?: unknown; clips?: { name?: unknown }[]; glb?: unknown; blend?: unknown };
+type DirCards = { cards: { file: string; c: RawCard | null }[] };
+/** One walk's folders: listed and their cards read once, however many models ask. */
+export type DirIndex = Map<string, DirCards | null>;
+const rawMemo = new Map<string, RawCard | null>();
+function readRaw(at: string): RawCard | null {
+  try {
+    const st = statSync(at);
+    const key = `${at}|${st.size}|${st.mtimeMs}`;
+    if (!rawMemo.has(key)) {
+      if (rawMemo.size > 20_000) rawMemo.clear();
+      let c: RawCard | null = null;
+      try { const j = JSON.parse(readFileSync(at, "utf8")) as unknown; c = j && typeof j === "object" ? (j as RawCard) : null; } catch { c = null; }
+      rawMemo.set(key, c);
+    }
+    return rawMemo.get(key) ?? null;
+  } catch { return null; }
+}
+function dirCards(dir: string, idx?: DirIndex, names?: string[]): DirCards | null {
+  const hit = idx?.get(dir);
+  if (hit !== undefined) return hit;
+  let list = names;
+  if (!list) { try { list = readdirSync(dir); } catch { idx?.set(dir, null); return null; } }
+  const v: DirCards = { cards: list.filter((f) => /\.card\.json$/i.test(f)).map((f) => ({ file: f, c: readRaw(join(dir, f)) })) };
+  idx?.set(dir, v);
+  return v;
+}
+
+function walk(dir: string, rootRel: string, depth: number, skip: Set<string>, out: ModelFile[], idx: DirIndex) {
+  let ents: Dirent[];
+  try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  dirCards(dir, idx, ents.map((e) => e.name));
+  for (const e of ents) {
     if (out.length >= MAX_MODELS) return;
-    const full = join(dir, n);
-    let st;
-    try { st = statSync(full); } catch { continue; }
-    if (st.isDirectory()) {
+    const n = e.name, full = join(dir, n);
+    // A link (a junction to another folder) is looked at through stat, as before; anything else by its entry type.
+    let isDir = e.isDirectory();
+    if (e.isSymbolicLink()) { try { isDir = statSync(full).isDirectory(); } catch { continue; } }
+    if (isDir) {
       if (depth <= 0 || n.startsWith("_") || n.startsWith(".") || skip.has(n.toLowerCase())) continue;
-      walk(full, rootRel, depth - 1, skip, out);
+      walk(full, rootRel, depth - 1, skip, out, idx);
     } else if (MODEL.test(n) && !COPY.test(n)) {
+      let st;
+      try { st = statSync(full); } catch { continue; }
       const ext = n.toLowerCase().endsWith(".glb") ? "glb" : "blend";
-      const stats = statsOf(full, ext);
-      const card = ext === "glb" ? cardOf(full) : null;
+      const stats = statsOf(full, ext, idx);
+      const card = ext === "glb" ? cardOf(full, idx) : null;
       out.push({ name: n.replace(MODEL, ""), path: relative(rootRel, full).split(sep).join("/"), ext, size: st.size, at: Math.round(st.mtimeMs), ...(stats ? { stats } : {}), ...(card ? { card } : {}) });
     }
   }
@@ -92,26 +130,16 @@ function walk(dir: string, rootRel: string, depth: number, skip: Set<string>, ou
 /**
  * 📦 GITSHELF: a .glb's card, `<name>.card.json` beside it (or a card whose "glb" names it), kept per file and time.
  */
-const cardMemo = new Map<string, ModelCard | null>();
-export function cardOf(glb: string): ModelCard | null {
+export function cardOf(glb: string, idx?: DirIndex): ModelCard | null {
   const dir = dirname(glb), file = basename(glb), stem = file.replace(/\.glb$/i, "").toLowerCase();
-  let names: string[];
-  try { names = readdirSync(dir).filter((f) => /\.card\.json$/i.test(f)); } catch { return null; }
-  const pick = names.find((f) => f.toLowerCase() === `${stem}.card.json`) ?? names.find((f) => {
-    try { const c = JSON.parse(readFileSync(join(dir, f), "utf8")) as { glb?: unknown }; return typeof c.glb === "string" && basename(c.glb).toLowerCase() === file.toLowerCase(); } catch { return false; }
-  });
-  if (!pick) return null;
-  const at = join(dir, pick);
-  try {
-    const st = statSync(at);
-    const key = `${at}|${st.size}|${st.mtimeMs}`;
-    if (!cardMemo.has(key)) {
-      const c = JSON.parse(readFileSync(at, "utf8")) as { title?: unknown; species?: unknown; clips?: { name?: unknown }[] };
-      const clips = Array.isArray(c.clips) ? c.clips.map((x) => String(x?.name ?? "")).filter(Boolean).slice(0, 60) : [];
-      cardMemo.set(key, { title: typeof c.title === "string" && c.title ? c.title.slice(0, 80) : file.replace(/\.glb$/i, ""), ...(typeof c.species === "string" ? { species: c.species.slice(0, 120) } : {}), clips });
-    }
-    return cardMemo.get(key) ?? null;
-  } catch { return null; }
+  const d = dirCards(dir, idx);
+  if (!d) return null;
+  const pick = d.cards.find((x) => x.file.toLowerCase() === `${stem}.card.json`)
+    ?? d.cards.find((x) => typeof x.c?.glb === "string" && basename(x.c.glb).toLowerCase() === file.toLowerCase());
+  const c = pick?.c;
+  if (!c) return null;
+  const clips = Array.isArray(c.clips) ? c.clips.map((x) => String(x?.name ?? "")).filter(Boolean).slice(0, 60) : [];
+  return { title: typeof c.title === "string" && c.title ? c.title.slice(0, 80) : file.replace(/\.glb$/i, ""), ...(typeof c.species === "string" ? { species: c.species.slice(0, 120) } : {}), clips };
 }
 
 /**
@@ -154,10 +182,10 @@ export function glbStats(file: string): ModelStats | null {
     if (fd >= 0) try { closeSync(fd); } catch { /* closed */ }
   }
 }
-function statsOf(file: string, ext: "blend" | "glb"): ModelStats | null {
+function statsOf(file: string, ext: "blend" | "glb", idx?: DirIndex): ModelStats | null {
   let glb = file;
   try {
-    if (ext === "blend") { glb = madeGlbOf(file) ?? cachePath(file, "glb"); if (!existsSync(glb)) return null; }
+    if (ext === "blend") { glb = madeGlbOf(file, idx) ?? cachePath(file, "glb"); if (!existsSync(glb)) return null; }
     const st = statSync(glb);
     const key = `${glb}|${st.size}|${st.mtimeMs}`;
     if (!statsMemo.has(key)) statsMemo.set(key, glbStats(glb));
@@ -169,7 +197,7 @@ function statsOf(file: string, ext: "blend" | "glb"): ModelStats | null {
 export function groupsOf(p: ModelProject): ModelGroup[] {
   const skip = new Set([...SKIP, ...(p.skip ?? [])].map((s) => s.toLowerCase()));
   const all: ModelFile[] = [];
-  walk(p.root, p.root, DEPTH, skip, all);
+  walk(p.root, p.root, DEPTH, skip, all, new Map());
   const by = new Map<string, ModelFile[]>();
   for (const m of all) {
     const g = m.path.includes("/") ? m.path.split("/")[0]! : "Loose";
@@ -283,19 +311,14 @@ export function previewScript(src: string, out: string, size = 320): string {
  * .blend then shows the lane's own export at once, clips and all, instead of Blender exporting it again here (a big rig
  * can take longer than the 5 minutes that export is given, and the view stays empty sky).
  */
-export function madeGlbOf(blend: string): string | null {
-  try {
-    const dir = dirname(blend), name = basename(blend).toLowerCase();
-    for (const f of readdirSync(dir)) {
-      if (!/\.card\.json$/i.test(f)) continue;
-      try {
-        const c = JSON.parse(readFileSync(join(dir, f), "utf8")) as { blend?: unknown; glb?: unknown };
-        if (typeof c.blend !== "string" || typeof c.glb !== "string" || basename(c.blend).toLowerCase() !== name) continue;
-        const glb = join(dir, basename(c.glb));
-        if (/\.glb$/i.test(glb) && existsSync(glb)) return glb;
-      } catch { /* a card that does not read is skipped */ }
-    }
-  } catch { /* no folder */ }
+export function madeGlbOf(blend: string, idx?: DirIndex): string | null {
+  const dir = dirname(blend), name = basename(blend).toLowerCase();
+  for (const { c } of dirCards(dir, idx)?.cards ?? []) {
+    // A card that does not read is skipped.
+    if (typeof c?.blend !== "string" || typeof c.glb !== "string" || basename(c.blend).toLowerCase() !== name) continue;
+    const glb = join(dir, basename(c.glb));
+    if (/\.glb$/i.test(glb) && existsSync(glb)) return glb;
+  }
   return null;
 }
 

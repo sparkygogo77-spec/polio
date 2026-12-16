@@ -12,6 +12,7 @@ import { readLook, readLooks } from "../looks.ts";
 import { readPeek, readPeekAgent } from "../peek.ts";
 import { readTokens } from "../../feeds/tokens.ts";
 import { buildSnapshot } from "../feedSnapshot.ts";
+import { listProjects, type ModelProject } from "../projects.ts";
 
 export const JOBS = {
   lanes: (at: LanesFiles) => readLanes(at),
@@ -24,6 +25,8 @@ export const JOBS = {
   look: (a: { file: string; chat: string; id: string }) => readLook(watchDirsFor(a.file), a.chat, a.id),
   /** 🛰 WORKPEEK: one chat's background work, or one agent's words; asked afresh each time, so nothing is held for a box J shut. */
   peek: (a: { file: string; chat: string; agent: string }) => (a.agent ? readPeekAgent(watchDirsFor(a.file), a.chat, a.agent) : readPeek(watchDirsFor(a.file), a.chat)),
+  /** 🧊 HELPERHANG: J's model folders (Lanterns: ~1,800 models, seconds of disk on a busy PC), never on the Helper's own thread. */
+  models: (a: { list: ModelProject[]; blender: string | null }) => listProjects(a.list, a.blender),
   /** Not for the Builder: the Feed's copy, handed back as it is (a Map of files, a Set). */
   snapshot: (a: { file: string; modelHome?: string; now: number }) => buildSnapshot(a.file, a.modelHome, a.now),
 };
