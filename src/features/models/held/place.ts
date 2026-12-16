@@ -1,0 +1,78 @@
+/**
+ * Where a gun is held in the first-person hand view, from the hip to aimed (split out of `hands.ts` by 🔦 LABFIX so plain Node
+ * tests can place a gun: three.js only). The view's own space: x right, y up, -z ahead.
+ */
+import * as THREE from "three";
+import type { GunFit, V3 } from "./fit";
+
+const D = THREE.MathUtils.degToRad, v3 = (a: V3) => new THREE.Vector3(...a);
+export const HAND_FOV = 70;
+/** A gun's kick (`play/gunRules.ts` Recoil). */
+export type Kick = { pitch: number; back: number; up: number; roll: number };
+const STILL: Kick = { pitch: 0, back: 0, up: 0, roll: 0 };
+/** Where the grip is from the hip and where the sights are when aiming, for a short gun and a long one. */
+/* 🎛 SANDGUN (J, 15 Dec: "the hand is covering too much and the gun looks small"): the hip grip nearer the eye and further right,
+   so the gun reads as big as it does by itself and in game; the arm is the same skin arm for every gun, so a swap never grows it. */
+/* 🔦 LABFIX (J, 16 Dec: "the target … is not close at all"): aimed, the sight is ON the view's axis (x 0, y 0), so it sits on
+   the reticle in the middle at any width or zoom, where the shot goes (`aimRules.ts`); it was held 2-4° under it. A rifle is
+   held a little further off, so its arms and stock no longer fill half the view. */
+const HIP = { short: v3([0.25, -0.33, -0.66]), long: v3([0.25, -0.3, -0.6]) }, ADS = { short: v3([0, 0, -0.8]), long: v3([0, 0, -0.52]) };
+/** The arms in the hand view are drawn this much of the skin arm's size (the game's first-person arm is slim beside the
+ *  item; at full size two arms covered half the view). The fist still lands on the grip. */
+export const FP_ARM = 0.68;
+
+/** In a reload it comes up before you, nearer the middle, tipped so the magazine shows. */
+const LOAD = { short: v3([0.13, -0.17, -0.78]), long: v3([0.16, -0.2, -0.62]) };
+/**
+ * 🎛 SANDGUN2 (J, 15 Dec: "the inspect also moves weird in the hand create animations for the hand movements"): the gun's own
+ * inspect clip turned the gun about inside a still fist, so the arm chased the grip. Now the hand does it: the gun comes up
+ * before you, the wrist swings the muzzle across so its whole left side faces you (the slide stop, the grip panel), then
+ * tips the muzzle up and rolls it toward you (the top, the sights), and puts it back. The grip stays in the fist all the way; the other hand
+ * stays down out of the way (a rifle keeps it under the barrel). Keys in degrees, at shares of the move.
+ */
+export type Turn = { lift: number; roll: number; yaw: number; tip: number };
+export const NO_TURN: Turn = { lift: 0, roll: 0, yaw: 0, tip: 0 };
+const TURN_KEYS: { at: number; t: Turn }[] = [
+  { at: 0, t: NO_TURN },
+  { at: 0.14, t: { lift: 1, roll: 0, yaw: 22, tip: 8 } },
+  { at: 0.4, t: { lift: 1, roll: 14, yaw: 64, tip: 6 } },
+  { at: 0.52, t: { lift: 1, roll: 12, yaw: 58, tip: 8 } },
+  { at: 0.78, t: { lift: 1, roll: -34, yaw: 24, tip: 32 } },
+  { at: 0.92, t: { lift: 0.3, roll: -8, yaw: 6, tip: 6 } },
+  { at: 1, t: NO_TURN },
+];
+/** Where the hand has the gun `p` (0 to 1) of the way through an inspect. */
+export function inspectTurn(p: number): Turn {
+  if (!(p > 0 && p < 1)) return NO_TURN;
+  const i = Math.max(0, TURN_KEYS.findIndex((k) => k.at > p) - 1), a = TURN_KEYS[i]!, b = TURN_KEYS[i + 1] ?? a, x = (p - a.at) / Math.max(1e-6, b.at - a.at), s = x * x * (3 - 2 * x);
+  const m = (k: keyof Turn) => a.t[k] + (b.t[k] - a.t[k]) * s;
+  return { lift: m("lift"), roll: m("roll"), yaw: m("yaw"), tip: m("tip") };
+}
+/** Where an inspect holds the gun: before you, a little right of the middle, near enough to see. */
+const LOOK = { short: v3([0.17, -0.22, -0.56]), long: v3([0.18, -0.24, -0.5]) };
+/** The view's axes, for the wrist's turn: up, ahead (rolling about the barrel), across. */
+export const UP = new THREE.Vector3(0, 1, 0), AHEAD = new THREE.Vector3(0, 0, -1), SIDE = new THREE.Vector3(1, 0, 0);
+
+/** A gun in the view: at the hip, coming up to the eye as `e` goes 0 to 1. `eye`: another point to look through (a dot).
+ *  `load`: how far into a reload's hold it is. `turn`: the hand turning it to look it over (an inspect). */
+export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight, load = 0, turn: Turn = NO_TURN) {
+  const lift = turn.lift * (1 - e);
+  const hip = (f.long ? HIP.long : HIP.short).clone().lerp(f.long ? LOAD.long : LOAD.short, load).lerp(f.long ? LOOK.long : LOOK.short, lift), ads = f.long ? ADS.long : ADS.short, k = f.long ? 0.6 : 1;
+  holder.scale.setScalar(f.scale);
+  holder.rotation.set(0, Math.PI / 2 + D(5.5 * (1 - e) + 9 * load), 0, "YXZ");
+  /* the wrist's turn, in the view's own axes, so it is the same for every gun's own way round */
+  if (lift > 1e-4 || Math.abs(turn.roll) > 1e-3) {
+    const w = 1 - e;
+    holder.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(SIDE, D(turn.tip * w)));
+    holder.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(UP, D(turn.yaw * w)));
+    holder.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(AHEAD, D(-turn.roll * w)));
+  }
+  /* 🔫 GUNHAND (J, 13 Dec 2026: "the reload is orientated the wrong way"): the muzzle stays ahead of you and goes up; the gun rolls
+     so the foot of its grip swings out to your left hand. It turned its side across the view, the magazine hidden behind the arm. */
+  holder.rotateZ(D((f.long ? 14 : 24) * load)); holder.rotateX(D((f.long ? 26 : 38) * load));
+  holder.rotateZ(D((kick.pitch * 0.25 + kick.up * 4) * k)); holder.rotateX(D(kick.roll * 0.05));
+  const at = (p: V3 | THREE.Vector3) => (Array.isArray(p) ? v3(p) : p.clone()).multiplyScalar(f.scale).applyQuaternion(holder.quaternion);
+  const a = hip.clone().sub(at(f.grip)), b = ads.clone().sub(at(eye));
+  holder.position.lerpVectors(a, b, e).add(new THREE.Vector3(0, kick.up * 0.03, kick.back * 0.05));
+  holder.updateMatrix();
+}

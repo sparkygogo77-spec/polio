@@ -9,6 +9,7 @@
 import * as React from "react";
 import { ArrowDownToLine, Aperture, Check, Crosshair, Eye, Flashlight, Flame, Footprints, Glasses, Grip, Hand, ListChecks, MousePointerClick, Pause, Play, Power, RectangleVertical, RefreshCcw, RotateCcw, RotateCw, ScanEye, Snowflake, Spline, Target, Undo2, UserRound, VolumeX, Wind, X, Zap, Clapperboard, CircleOff, Sparkles, GripHorizontal, Mountain, Shuffle } from "lucide-react";
 import { DIALS, FEELS, dialsNow, feelNow, onFeel, resetDials, setDial, setFeel } from "../skins/doom/feels";
+import { POWER_DIALS, POWER_NAMES, feelLabel, isPower, onPowerDials, powerDials, resetPowerDials, setPowerDial, type PowerId } from "../skins/doom/powerDials";
 import { create } from "zustand";
 import { useMobCtx } from "../hub/mob/mobCtx";
 import { groupOf, settingsFor, slotOf, type PartKind, type Values } from "../models/anvil/forgeRules";
@@ -118,6 +119,25 @@ function FeelBody({ take = "" }: { take?: string }) {
   );
 }
 
+/** 🔦 LABFIX (J, 16 Dec 2026: "why do i only have settings for the beam instead of the power im on?"): the power in hand's own
+ * dials (the sphere's gather, size, flight and blast; the burst's width and throw; a beam's reach and speed). */
+function PowerBody({ power }: { power: PowerId }) {
+  const [, redraw] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => onPowerDials(redraw), []);
+  const v = powerDials(power);
+  return (
+    <>
+      {POWER_DIALS[power].map((x) => (
+        <label key={x.id} style={{ display: "grid", gridTemplateColumns: "92px 1fr 38px", alignItems: "center", gap: 6, font: "500 11px Inter,system-ui,sans-serif", color: DIM, textShadow: SHADOW }}>
+          <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{x.label}</span>
+          <input type="range" data-power-dial={x.id} min={x.min} max={x.max} step={x.step} value={v[x.id]} onChange={(e) => setPowerDial(power, x.id, Number(e.target.value))} style={{ width: "100%", minWidth: 0, accentColor: ON, height: 14 }} />
+          <span style={{ color: INK, textAlign: "right" }}>{Math.round(v[x.id]! * 10) / 10}{x.unit}</span>
+        </label>))}
+      <button type="button" data-power-dials-reset="" onClick={() => resetPowerDials(power)} style={{ ...line, height: 22, alignSelf: "flex-start" }}><RotateCcw style={{ width: 12, height: 12 }} />As made</button>
+    </>
+  );
+}
+
 /** 🎭 DOOMBEAM: the feel's name, big for a moment, when V changes it (the panel can be shut). */
 function FeelToast() {
   const [at, setAt] = React.useState(0);
@@ -182,7 +202,7 @@ export function HandPanel() {
       if (!now() || (e.target as HTMLElement | null)?.isContentEditable) return;
       e.preventDefault(); e.stopPropagation();
       const s0 = useHand.getState(); if (s0.shown && s0.open) { show(null); showHand(false); return; }
-      showHand(true); show(now()?.holdsPower() ? "feel" : "gun");
+      showHand(true); show(now()?.holdsPower() ? "power" : "gun");
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
@@ -196,7 +216,8 @@ export function HandPanel() {
   const clips = gun ? kit.gun.info().clips.filter((x) => x !== "g_idle").map((x) => ({ id: x, ...moveOf(x) })) : heldMoves(kit), over = kit.lookOver;
   const play = (id: string) => { if (gun) kit.gun.playMove(id); else kit.worn.playMove(id); draw(); };
   const look = (v: { yaw: number; pitch: number; zoom: number } | null) => { kit.lookOver = v; draw(); };
-  const canLook = gun || kit.holdsWorn(), take = (kit.hotbar.held as { take?: string }).take ?? "", cats = power ? [{ id: "feel", icon: "feel", label: `Feel of the ${POWER_WORD[take] ?? "beam"}` }, { id: "tries", icon: "tries", label: "Try" }] : [{ id: "gun", icon: gun ? "gun" : kind, label: gun ? "Gun" : item.name }, ...(gun && !parts.some((p) => p.id === "mag") ? [{ id: "mag", icon: "mag", label: "Magazine" }] : []), ...parts.map((p) => ({ id: p.id, icon: p.id, label: NAMES[p.id] ?? p.kind })), ...(clips.length ? [{ id: "moves", icon: "moves", label: "Moves" }] : []), { id: "tries", icon: "tries", label: "Try" }];
+  const pw: PowerId = isPower(kit.doom.power) ? kit.doom.power : "gauntlet";
+  const canLook = gun || kit.holdsWorn(), take = (kit.hotbar.held as { take?: string }).take ?? "", cats = power ? [{ id: "power", icon: "power", label: POWER_NAMES[pw] }, { id: "feel", icon: "feel", label: POWER_WORD[take] ? `Feel of the ${POWER_WORD[take]}` : feelLabel(pw) }, { id: "tries", icon: "tries", label: "Try" }] : [{ id: "gun", icon: gun ? "gun" : kind, label: gun ? "Gun" : item.name }, ...(gun && !parts.some((p) => p.id === "mag") ? [{ id: "mag", icon: "mag", label: "Magazine" }] : []), ...parts.map((p) => ({ id: p.id, icon: p.id, label: NAMES[p.id] ?? p.kind })), ...(clips.length ? [{ id: "moves", icon: "moves", label: "Moves" }] : []), { id: "tries", icon: "tries", label: "Try" }];
   const cat = open ? cats.find((x) => x.id === open) ?? cats[0]! : null, off = cat ? partOff(item.url).includes(cat.id) : false, real = parts.find((p) => p.id === cat?.id);
   const partKind = real?.kind ?? (cat?.id === "mag" ? null : gun ? "Gun" : kind === "lantern" ? "Lantern" : "Thing");
   /* the grip: drag the panel anywhere in the view (double click: back where it was) */
@@ -221,7 +242,7 @@ export function HandPanel() {
         style={{ position: "absolute", inset: 0, zIndex: 3, cursor: "grab", touchAction: "none" }} /> : null}
       <FeelToast />
       <div ref={panel} data-hand-panel={shape} data-hand-open={cat?.id ?? ""} data-hand-item={item.name} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
-        style={{ position: "absolute", zIndex: 5, ...(pos ? { left: pos.x, top: pos.y } : { right: "calc(var(--pane-right, 0px) + var(--lab-w, 0px) + 12px)", top: fitAt ? fitAt.top : "max(52px, calc(var(--rounds-foot, 8px) + 34px))", maxHeight: fitAt ? fitAt.room : undefined }), display: "flex", flexDirection: wide ? "column" : "row-reverse", alignItems: "flex-end", gap: 8, maxWidth: "46%", fontFamily: "Inter,system-ui,sans-serif", color: INK, userSelect: "none" }}>
+        style={{ position: "absolute", zIndex: 5, ...(pos ? { left: pos.x, top: pos.y } : { right: "calc(var(--pane-right, 0px) + var(--lab-w, 0px) + var(--rate-w, 0px) + 12px)", top: fitAt ? fitAt.top : "max(52px, calc(var(--rounds-foot, 8px) + 34px))", maxHeight: fitAt ? fitAt.room : undefined }), display: "flex", flexDirection: wide ? "column" : "row-reverse", alignItems: "flex-end", gap: 8, maxWidth: "46%", fontFamily: "Inter,system-ui,sans-serif", color: INK, userSelect: "none" }}>
         <div data-hand-icons="" style={{ display: "flex", flexDirection: wide ? "row" : "column", gap: 6, alignSelf: "flex-start", marginLeft: wide ? "auto" : 0 }}>
           {grip}
           {cats.map((x, i) => <button key={x.id} type="button" data-hand-cat={x.id} title={x.label} aria-label={x.label} aria-pressed={cat?.id === x.id} onClick={() => show(cat?.id === x.id ? null : x.id)} style={{ ...chip(cat?.id === x.id), ...(shape === "arc" ? { transform: `translateX(${-Math.round(26 * Math.sin((Math.PI * (i + 0.5)) / cats.length))}px)` } : {}) }}><IconFor icon={x.icon} /></button>)}
@@ -233,7 +254,7 @@ export function HandPanel() {
             <div style={{ display: "flex", alignItems: "center", gap: 6, font: "700 12.5px Inter,system-ui,sans-serif", textShadow: SHADOW }}><IconFor icon={cat.icon} size={14} />{cat.label}
               {real ? <button type="button" data-hand-off="" aria-pressed={!off} title={off ? "Put it on" : "Take it off"} aria-label={off ? "Put it on" : "Take it off"} onClick={() => { setOff(item.url, cat.id, !off); draw(); }} style={{ ...chip(!off), width: 24, height: 24, marginLeft: "auto" }}><Power style={{ width: 12, height: 12 }} /></button> : null}
               {cat.id === "tries" && did.length ? <button type="button" data-hand-again="" title="All of them again" aria-label="All of them again" onClick={() => untick(item.name)} style={{ ...chip(false), width: 24, height: 24, marginLeft: "auto" }}><RotateCcw style={{ width: 12, height: 12 }} /></button> : null}</div>
-            {cat.id === "feel" ? <FeelBody take={take} /> : cat.id === "tries" ? <>{checklist}<div style={{ display: "flex", gap: 4 }}>{(["rail", "arc", "strip"] as Shape[]).map((x) => <button key={x} type="button" data-hand-shape={x} aria-pressed={shape === x} title={`This panel as ${x === "arc" ? "an arc" : `a ${x}`}`} onClick={() => setShape(x)} style={{ ...line, height: 20, fontSize: 10.5, ...(shape === x ? { color: "#1a1206", background: ON, textShadow: "none" } : {}) }}>{x[0]!.toUpperCase() + x.slice(1)}</button>)}</div></> : cat.id === "moves" ? moveRow(clips) : (
+            {cat.id === "power" && power ? <PowerBody power={pw} /> : cat.id === "feel" ? <FeelBody take={take} /> : cat.id === "tries" ? <>{checklist}<div style={{ display: "flex", gap: 4 }}>{(["rail", "arc", "strip"] as Shape[]).map((x) => <button key={x} type="button" data-hand-shape={x} aria-pressed={shape === x} title={`This panel as ${x === "arc" ? "an arc" : `a ${x}`}`} onClick={() => setShape(x)} style={{ ...line, height: 20, fontSize: 10.5, ...(shape === x ? { color: "#1a1206", background: ON, textShadow: "none" } : {}) }}>{x[0]!.toUpperCase() + x.slice(1)}</button>)}</div></> : cat.id === "moves" ? moveRow(clips) : (
               <>
                 {canLook ? <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{viewsFor(cat.id).map((v) => <button key={v.id} type="button" data-hand-view={v.id} onClick={() => look({ yaw: v.yaw, pitch: v.pitch, zoom: v.zoom })} style={{ ...line, height: 20, fontSize: 10.5 }}>{v.label}</button>)}</div> : null}
                 {mine.length && cat.id !== "gun" ? moveRow(mine) : null}

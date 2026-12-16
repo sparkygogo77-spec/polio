@@ -436,8 +436,10 @@ export function moveDivider(at: number, share: number, from: number[] = useFloat
 }
 
 /* ------------------------------------------------------------------ Mark up's strokes, landed on a model */
-type Sink = { id: string; el: HTMLElement; take: (points: [number, number][], tool: "draw" | "arrow") => boolean };
+type Sink = { id: string; el: HTMLElement; take: (points: [number, number][], tool: "draw" | "arrow") => boolean; /** 🔦 LABFIX: takes its last stroke back */ undo?: () => boolean };
 const sinks = new Map<string, Sink>();
+/** 🔦 LABFIX (J, 16 Dec: "i cant draw as easily"): Ctrl+Z in Mark up takes back the last stroke drawn on that model. */
+export function undoOnModel(id: string): boolean { return sinks.get(id)?.undo?.() ?? false; }
 export function registerSink(s: Sink) { sinks.set(s.id, s); return () => { if (sinks.get(s.id) === s) sinks.delete(s.id); }; }
 
 /**

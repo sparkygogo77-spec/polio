@@ -29,6 +29,7 @@ import type { Feel } from "@/features/sandrounds/rules";
 import { noisy, pixelBox } from "@/features/models/anvil/pixels";
 import { movesOf, ringLight, secondsOf, tour, type Move, type Pane } from "./fit";
 import { FpHands, HandPass, room } from "./hands";
+import { lookDir } from "./aimRules";
 import { HeldCopy, loadHeld, ringLevel, type HeldModel } from "./item";
 import { HeldMan } from "./man";
 import { GenWorld } from "@/features/models/genWorld";
@@ -368,6 +369,8 @@ export class HeldStage {
     this.take(); const use = this.moves.find((m) => m.id === "use"); if (!use) return;
     if (this.now?.id === "use" && this.t < 0.14) return;
     const idle = this.moves.find((m) => m.id === "idle"); this.queue = idle ? [idle] : [use]; this.at = 0; this.begin(use, true);
+    /* the round goes where the reticle is, from the eye as it is now */
+    if (this.model?.kind === "gun") { this.placeEye(this.eye.aspect || 1); this.shotAt = this.aimHit(); }
   }
   /** A move of its own (reload, inspect, …) once, then back to its idle. */
   once(id: string, loud = true) { this.take(); const m = this.moves.find((x) => x.id === id); if (!m) return; const idle = this.moves.find((x) => x.id === "idle"); this.queue = idle ? [idle] : [m]; this.at = 0; this.begin(m, loud); }
@@ -391,7 +394,7 @@ export class HeldStage {
     this.dirty = true; this.wake();
   }
   zoom(p: Pane["id"], k: number) { const o = p === "third" ? this.orbit : p === "alone" ? this.look : null; if (!o) return false; o.far = Math.max(0.35, Math.min(2.2, o.far * k)); this.dirty = true; this.wake(); return true; }
-  size(w: number, h: number, panes: Pane[]) { this.panes = panes; this.r.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); this.r.setSize(w, h, false); this.dirty = true; this.wake(); }
+  size(w: number, h: number, panes: Pane[]) { this.panes = panes; this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); /* 🔦 LABFIX: full sharpness */ this.r.setSize(w, h, false); this.dirty = true; this.wake(); }
 
   wake() { if (!this.raf && !this.dead) { this.raf = requestAnimationFrame(this.frame); } }
   private frame = (ms: number) => {
@@ -422,8 +425,8 @@ export class HeldStage {
     for (const c of this.copies()) c.shot.step(dt);
     this.recoil.step(dt);
     if (this.swing >= 0) { this.swing += dt / 0.45; if (this.swing >= 1) this.swing = kind === "lantern" ? 1 : -1; }
-    /* the tour breathes the look a little; your own look is yours */
-    const look = d ? { yaw: -this.yaw, pitch: this.pitch } : { yaw: Math.sin(this.clock * 0.5) * 0.05 * (1 - this.aim), pitch: Math.sin(this.clock * 0.37) * 0.03 * (1 - this.aim) };
+    /* 🔦 LABFIX: your own look is yours; the tour holds it still (it breathed it, so the gun drifted with nobody moving) */
+    const look = d ? { yaw: -this.yaw, pitch: this.pitch } : { yaw: 0, pitch: 0 };
     const p = this.motion.step(dt, look, { dx: 0, dz: -Math.abs(v) * dt }, true), swing = this.swing >= 0 && this.swing < 1 ? this.swing : 0;
     const lit = kind === "lantern" && (/charge|release/i.test(now.clip ?? "") || (now.id === "use" && !now.clip));
     this.hands.pose({ dt, aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
@@ -440,18 +443,23 @@ export class HeldStage {
   /** Your eye: bobbing with the walk, turned where you look, the kick lifting it. */
   private placeEye(a: number) {
     const b = this.motion, bob = { x: Math.sin(b.walk * Math.PI) * b.bob * 0.5, y: -Math.abs(Math.cos(b.walk * Math.PI) * b.bob) }, zoom = 1 - 0.22 * this.aim * (this.model?.kind === "gun" ? 1 : 0);
-    /* the kick lifts the eye with the gun, a little to the side with it, and the view is pushed out and comes back */
-    const jolt = 0.0026 * (1 - 0.4 * this.aim), yaw = (this.drive.on ? this.yaw : 0) + this.recoil.yaw * jolt * 0.5, pitch = (this.drive.on ? this.pitch : 0) - 0.037 * this.aim + this.recoil.pitch * jolt;
+    /* the kick lifts the eye with the gun, a little to the side with it, and the view is pushed out and comes back;
+       🔦 LABFIX: aiming no longer tips the world 2° down (the target jumped under the reticle); the sight comes to the middle instead */
+    const jolt = 0.0026 * (1 - 0.4 * this.aim), yaw = (this.drive.on ? this.yaw : 0) + this.recoil.yaw * jolt * 0.5, pitch = (this.drive.on ? this.pitch : 0) + this.recoil.pitch * jolt, f = lookDir(yaw, pitch);
     const pt = this.push.at, out = pt < 0.04 ? pt / 0.04 : Math.exp(-(pt - 0.04) * 8), wide = 1 + 0.035 * this.push.by * out;
     this.eye.position.set(-bob.x, EYE + bob.y, 0);
-    this.eye.lookAt(this.eye.position.x + Math.sin(yaw) * Math.cos(pitch) * 10, this.eye.position.y + Math.sin(pitch) * 10, Math.cos(yaw) * Math.cos(pitch) * 10);
+    this.eye.lookAt(this.eye.position.x + f[0] * 10, this.eye.position.y + f[1] * 10, this.eye.position.z + f[2] * 10);
     this.eye.fov = (chosenFov() ?? FIRST_FOV) * zoom * wide; this.eye.aspect = a; this.eye.updateProjectionMatrix(); this.eye.updateMatrixWorld();
     /* the laser's dot lands where you look; the light goes from beside your eye */
     this.dotAt = null;
-    if (this.hasLaser && this.laserOn) { this.ray.setFromCamera(new THREE.Vector2(0, 0), this.eye); const hit = this.ray.intersectObjects(this.hits, true)[0]; if (hit) { this.dotAt = hit.point.clone(); this.laser.position.copy(hit.point).addScaledVector(this.ray.ray.direction, -0.02); } }
+    if (this.hasLaser && this.laserOn) { const hit = this.aimHit(); if (hit) { this.dotAt = hit.clone(); this.laser.position.copy(hit).addScaledVector(this.ray.ray.direction, -0.02); } }
     this.laser.visible = !!this.dotAt;
     this.lamp.aim(this.eye);
   }
+  /** 🔦 LABFIX: the one line the reticle, the laser and the shot share: out of the middle of your eye. Where it lands, or null. */
+  private aimHit(): THREE.Vector3 | null { this.ray.setFromCamera(new THREE.Vector2(0, 0), this.eye); return this.ray.intersectObjects(this.hits, true)[0]?.point.clone() ?? null; }
+  /** Where the last shot landed (the same line as the reticle). */
+  shotAt: THREE.Vector3 | null = null;
   /** 💍 RINGTEN2: a ring's own light, as its clip sets it, on you and the grass (third person) and on your fist (first). */
   private ringLights(clip: string, dt: number) {
     const man = this.man.item?.root, fp = this.hands.item?.root, at = man?.getObjectByName("fx_light"), f = fp?.getObjectByName("fx_light");
@@ -504,7 +512,7 @@ export class HeldStage {
     return {
       url: this.model?.url ?? null, kind: this.model?.kind ?? null, light: { you: n(this.glow.intensity), fist: n(this.fistLight.intensity), shadow: this.glow.castShadow }, move: this.now?.id ?? null, clip: this.hands.item?.shot.now ?? "", touring: this.touring, paused: this.paused, moves: this.moves.map((m) => m.id), aim: n(this.aim), walk: n(this.walk), gone: n(this.gone), skin: this.man.body.worn,
       miss: { right: n(this.man.miss.right), left: n(this.man.miss.left) }, frames: this.frames, side: this.side, panes: this.panes.map((p) => p.id), gun: this.model?.gun ?? null, part: !!this.part, kick: n(this.recoil.pitch), ok: [this.hands.group, this.man.root].every((g) => { let ok = true; g.traverse((o) => { if (![...o.position.toArray(), ...o.quaternion.toArray()].every((x) => Number.isFinite(x))) ok = false; }); return ok; }),
-      drive: this.drive.on, yaw: n(this.yaw), pitch: n(this.pitch), night: this.night, lamp: this.lamp.on, laser: this.hasLaser && this.laserOn, dot: this.dotAt ? this.dotAt.toArray().map(n) : null, tags: this.tags.map((t) => t.part), hidden: this.hiddenParts(),
+      drive: this.drive.on, yaw: n(this.yaw), pitch: n(this.pitch), night: this.night, lamp: this.lamp.on, laser: this.hasLaser && this.laserOn, dot: this.dotAt ? this.dotAt.toArray().map(n) : null, shot: this.shotAt ? this.shotAt.toArray().map(n) : null, tags: this.tags.map((t) => t.part), hidden: this.hiddenParts(),
       hand: n(this.hands.holder.scale.x), heavy: n(this.heavy()), fov: n(this.eye.fov), slow: n(this.slow), silenced: this.silenced, set: this.alone?.shot.want.set ?? null, turn: { ...this.hands.look.turn }, rt: this.rt, lit: this.lit, shells: this.shells.length, me: [n(this.me.x), n(this.me.y), n(this.me.z)], world: this.gen.stats().chunks,
     };
   }

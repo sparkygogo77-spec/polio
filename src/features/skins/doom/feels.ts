@@ -48,15 +48,29 @@ export const DIALS: { id: keyof Dials; label: string; min: number; max: number }
 ];
 const ONE: Dials = { width: 1, glow: 1, light: 1, ruin: 1, speed: 1, shake: 1 };
 
-const KEY = "polio.doom.feel.v1";
+/* 🔦 LABFIX (J, 16 Dec 2026: "why do i only have settings for the beam instead of the power im on?"): each power keeps its
+   own feel and dials; the one in hand (hands.ts `take`) is the one V, the panel and the light use. The old single feel
+   (v1) becomes the beams' starting feel. */
+const OLD = "polio.doom.feel.v1", KEY = "polio.doom.feel.v2";
 type Kept = { id: string; dials: Dials };
-function read(): Kept {
-  try { const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Kept> | null; return { id: FEELS.some((f) => f.id === v?.id) ? v!.id! : "rift", dials: { ...ONE, ...(v?.dials ?? {}) } }; } catch { return { id: "rift", dials: { ...ONE } }; }
+const START: Record<string, string> = { gauntlet: "rift", twin: "rift", sphere: "storm", nova: "inferno" };
+const one = (v: Partial<Kept> | null | undefined, id: string): Kept => ({ id: FEELS.some((f) => f.id === v?.id) ? v!.id! : id, dials: { ...ONE, ...(v?.dials ?? {}) } });
+function read(): Record<string, Kept> {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Record<string, Partial<Kept>> | null;
+    if (v) return Object.fromEntries(Object.entries(v).map(([p, k]) => [p, one(k, START[p] ?? "rift")]));
+    const old = JSON.parse(localStorage.getItem(OLD) ?? "null") as Partial<Kept> | null;
+    return old ? { gauntlet: one(old, "rift"), twin: one(old, "rift") } : {};
+  } catch { return {}; }
 }
-let kept: Kept | null = null;
+let kept: Record<string, Kept> | null = null, on = "gauntlet";
 const listeners = new Set<() => void>();
-const now = () => (kept ??= typeof window === "undefined" ? { id: "rift", dials: { ...ONE } } : read());
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(now())); } catch { /* this visit */ } for (const l of listeners) l(); };
+const now = (): Kept => { const k = (kept ??= typeof window === "undefined" ? {} : read()); return (k[on] ??= one(null, START[on] ?? "rift")); };
+const tell = () => { for (const l of listeners) l(); };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(kept ?? {})); } catch { /* this visit */ } tell(); };
+/** The power in hand: its own feel and dials from now on. */
+export function feelPower(p: string) { if (on === p) return; on = p; tell(); }
+export const feelPowerNow = () => on;
 
 export const feelNow = (): Feel => FEELS.find((f) => f.id === now().id) ?? FEELS[0]!;
 export const dialsNow = (): Dials => now().dials;

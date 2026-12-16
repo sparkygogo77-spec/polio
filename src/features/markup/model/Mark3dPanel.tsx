@@ -61,7 +61,7 @@ function Tools({ session }: { session: Mark3d }) {
   const mp = markPictures(session, c);
   return (
     <>
-      <button type="button" data-mark3d-undo="" aria-label="Undo the last stroke (a joined line comes apart first)" title="Undo the last stroke: a joined line comes apart first"
+      <button type="button" data-mark3d-undo="" aria-label="Undo the last stroke (a joined line comes apart first)" title="Undo the last stroke (Ctrl+Z): a joined line comes apart first"
         disabled={!session.corrections.length} onClick={() => session.undo()}
         className="tactile inline-flex size-6 shrink-0 items-center justify-center rounded-md text-white disabled:opacity-40" style={{ background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}><Undo2 className="size-3.5" /></button>
       <span className="inline-flex shrink-0" title={c ? `Note ${c.n}` : waiting ? "The next note: draw for it" : "No mark yet"} style={{ borderRadius: 4, boxShadow: live ? `0 0 0 1.5px ${ink}` : undefined, padding: 1 }}><ModelCube size={16} /></span>

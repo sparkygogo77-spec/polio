@@ -13,6 +13,7 @@ import * as React from "react";
 import { AppWindow, ChevronDown, ChevronRight, Network, X } from "lucide-react";
 import { useSandUi } from "../sandui/sandStore";
 import { showHand, useHand } from "@/features/play/HandPanel";
+import { PauseButton } from "./PauseButton";
 import { useBarRoom, usePanels, type Wide } from "./panels";
 import { PANE_SECTIONS } from "./sections";
 import { useMobCtx } from "../mob/mobCtx";
@@ -224,8 +225,9 @@ export function PanelIcons({ c }: { c: PaneCtx }) {
           </button>
         );
       })}
-      <button type="button" data-sandbox-panel-icon="hand" aria-pressed={handOn} title={`In your hand: its settings, moves and the Doom beam's feels (B)${handOn ? " (open: press to shut)" : ""}`} aria-label="In your hand"
-        onClick={() => { showHand(!handOn); if (!handOn) useHand.setState({ open: "feel" }); }} className="tactile grid place-items-center" style={{ ...btn(handOn, "hand", 3), marginTop: 6 }}>
+      <PauseButton stage={c.stage} look={(on) => ({ ...btn(on, "pause", 3), marginTop: 6 })} />
+      <button type="button" data-sandbox-panel-icon="hand" aria-pressed={handOn} title={`In your hand: the settings of whatever you hold now, gun, lantern or Doom power (B)${handOn ? " (open: press to shut)" : ""}`} aria-label="In your hand"
+        onClick={() => { showHand(!handOn); if (!handOn) useHand.setState({ open: "power" }); }} className="tactile grid place-items-center" style={{ ...btn(handOn, "hand", 3), marginTop: 6 }}>
         <PanelMark id="hand" />
       </button>
       <button type="button" data-sandbox-panel-icon="interfaces" aria-pressed={launcher} title="Interfaces: Builder pages that pop up over the sandbox (New mob, Questions …), and Place a button" aria-label="Interfaces"

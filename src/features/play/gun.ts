@@ -302,8 +302,8 @@ export class GunPlay {
     this.lamp.set(this.fx, this.shown ? this.worn.light : null);
     this.eyeAt.copy(v3(this.fit.sight));
     const dot = this.worn.dot;
-    /* the front sight's own drop is in ADS: taken back out, so the dot itself is in the middle */
-    if (dot) this.eyeAt.y = dot.y + 0.012;
+    /* 🔦 LABFIX: aimed, the point looked through is on the view's axis (no drop to take back out): the dot is in the middle */
+    if (dot) this.eyeAt.y = dot.y;
     this.onChange?.();
   }
   reload() { const ok = this.state.reload(); if (ok) { this.aimWant = false; postFeel("gun_reload", 1); } return ok; }
