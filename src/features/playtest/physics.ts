@@ -771,7 +771,7 @@ function tick(world: World, p: Player, input: Input) {
     const speed = p.crouching ? T.crouch : p.sprinting ? superSpeedOf(p) : T.walk;
     const fast = p.sprinting && speed > T.sprint + 1e-6;
     /* 🫨 FEELPACK: a press just after walking off an edge (coyote time) or just before landing (the buffer) jumps too. */
-    const gate = jumpGate(p.jumpGate, p.onGround, jumpPress);
+    const gate = jumpGate(p.jumpGate, p.onGround, jumpPress, dot(dm, upNow) > 1e-4 || onLine);
     if (!locked && p.jumpDelay === 0 && (gate.late || (p.onGround && (gate.early || jumpPress || (input.jump && !p.crouching))))) {
       jumped(p.jumpGate);
       let v = T.jump;

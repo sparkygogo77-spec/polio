@@ -48,7 +48,7 @@ export function chargeHeld(buttons: { left: boolean; right: boolean }, at: Lante
 /**
  * 🫨 FEELPACK (J, 16 Dec 2026: "the sandbox feels right"): the jump forgives a late and an early press, as the best
  * platformers do. Coyote time: Space pressed up to 100 ms (2 game ticks) after you walk off an edge still jumps, as long
- * as you did not jump to get there. The buffer: Space pressed up to 100 ms before you land jumps the tick you land,
+ * as you did not jump to get there and nothing is lifting you (a web line, a launch: `rising`). The buffer: Space pressed up to 100 ms before you land jumps the tick you land,
  * instead of being lost. Pure, one call a game tick (physics.ts runs it before the jump).
  */
 export const COYOTE_TICKS = 2;
@@ -56,17 +56,18 @@ export const BUFFER_TICKS = 2;
 export type JumpGate = { coyote: number; buffer: number };
 export const newJumpGate = (): JumpGate => ({ coyote: 0, buffer: 0 });
 /**
- * One game tick of the gate. `onGround` as the tick starts, `press` Space went down this tick. Returns `late` (a
+ * One game tick of the gate. `onGround` as the tick starts, `press` Space went down this tick, `rising` moving up. Returns `late` (a
  * press in the air that coyote time lets jump) and `early` (a press kept from the air that jumps now, on landing).
  * Call `jumped(g)` when any jump goes off, so one press never jumps twice.
  */
-export function jumpGate(g: JumpGate, onGround: boolean, press: boolean): { late: boolean; early: boolean } {
+export function jumpGate(g: JumpGate, onGround: boolean, press: boolean, rising = false): { late: boolean; early: boolean } {
   let late = false, early = false;
   if (onGround) {
     g.coyote = COYOTE_TICKS;
     early = g.buffer > 0;
     g.buffer = 0;
   } else {
+    if (rising) g.coyote = 0;
     late = press && g.coyote > 0;
     if (g.coyote > 0) g.coyote--;
     if (press && !late) g.buffer = BUFFER_TICKS;

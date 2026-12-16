@@ -83,7 +83,7 @@ export function Forming({ c, v }: { c: Construct; v: Values }) {
       }
       drawn.sort((a, b) => b[0] - a[0]);
       for (const [, x, y, s, a, l] of drawn) {
-        const w = Math.max(0, l - 1) * 0.6, col = (k: number) => Math.round(Math.min(255, k * Math.min(1, l) + (255 - k) * w));
+        const col = (k: number) => Math.round(Math.min(255, k * Math.min(1, l)));   /* saturated, never washed to white (mod-design 35) */
         g.fillStyle = `rgba(${col(r0)},${col(g0)},${col(b0)},${a})`;
         const side = Math.max(0.8, s * 1.15);
         g.fillRect(x - side / 2, y - side / 2, side, side);

@@ -20,7 +20,7 @@
     "formS": 0.9,
     "holdS": 2.5,
     "shatterS": 1.4,
-    "scatter": 4,
+    "scatter": 0.6,
     "light": 1
   },
   "model": {
@@ -74,15 +74,15 @@
     {
       "key": "scatter",
       "group": "form",
-      "label": "Scattered from",
+      "label": "Drifts in from",
       "unit": "blocks",
-      "min": 0.5,
-      "max": 12,
-      "step": 0.25,
-      "modDefault": 4,
-      "game": 4,
+      "min": 0,
+      "max": 3,
+      "step": 0.05,
+      "modDefault": 0.6,
+      "game": 0.6,
       "where": "new",
-      "explain": "How far away the pieces are before they fly in and snap together."
+      "explain": "It forms from a few random points whose circles spread and join (never bottom up, never from the ring); each piece drifts this far into place."
     },
     {
       "key": "holdTime",

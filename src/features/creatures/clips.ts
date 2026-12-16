@@ -10,6 +10,7 @@ import { buildOf, legScale, type Creature } from "./brain";
 import { LegReach, pairLegs } from "./legReach";
 import { loadBody } from "./light";
 import { modelUrl } from "@/features/agents/coordpanel/files/data";
+import { loopClip } from "./blend";
 
 export const CLIPS_URL = modelUrl("lanterns", "creatures/spider/orb/spider_orb.glb");
 /** Each clip's own ground speed (blocks/s at SPIDER's size), from spider_clips.json. */
@@ -74,7 +75,9 @@ export class ClipBody {
   update(c: Creature, dt: number) {
     const want = clipFor(c);
     if (want.name !== this.now) {
-      const clip = this.lib.clips.get(want.name) ?? this.lib.clips.get("spider_idle");
+      const raw = this.lib.clips.get(want.name) ?? this.lib.clips.get("spider_idle");
+      /* 🫨 FEELPACK: a loop plays with its seam eased (blend.ts loopClip) */
+      const clip = raw && !want.once ? loopClip(raw, (n, d, t) => new THREE.AnimationClip(n, d, t)) : raw;
       if (clip) {
         const next = this.mixer.clipAction(clip);
         next.reset();

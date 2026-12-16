@@ -150,6 +150,155 @@
         [1.6, 2.2, 2.6],
         [0.2, 1.7, -0.6]
       ]
+    },
+    {
+      "id": "beam-lance",
+      "label": "Lance from the fist",
+      "note": "The arm aims (RingFirstPerson AIM_FIST) and a long lance of light forms out from the fist along the look, guard first, points spreading to the tip. Not in the mod yet.",
+      "duration": 4,
+      "ring": true,
+      "fp": {
+        "arm": [
+          { "t": 0, "aim": [ [0.32, -0.32, -0.8], [0.55, -0.75, -0.1], [0, 1, 0] ] },
+          { "t": 0.25, "aim": [ [0.17, -0.2, -0.95], [0.4, -0.5, -0.2], [0, 1, 0] ] },
+          { "t": 2.8, "aim": [ [0.17, -0.2, -0.95], [0.4, -0.5, -0.2], [0, 1, 0] ] },
+          { "t": 3.5, "aim": [ [0.32, -0.32, -0.8], [0.55, -0.75, -0.1], [0, 1, 0] ] }
+        ]
+      },
+      "tp": {
+        "armR": [
+          { "t": 0, "r": [0, 0, 0] },
+          { "t": 0.25, "r": [-90, 0, 0] },
+          { "t": 2.8, "r": [-90, 0, 0] },
+          { "t": 3.5, "r": [0, 0, 0] }
+        ]
+      },
+      "glow": [
+        { "t": 0, "v": 0.6 },
+        { "t": 0.25, "v": 2.2 },
+        { "t": 1.1, "v": 3 },
+        { "t": 3, "v": 1.4 },
+        { "t": 3.5, "v": 0.6 }
+      ],
+      "construct": {
+        "shape": "lance",
+        "anchor": "fist",
+        "at": [0, 0.03, -0.1],
+        "cell": 0.08,
+        "size": [22, 4],
+        "start": 0.2,
+        "spread": 0.3,
+        "speed": 18,
+        "points": 5,
+        "fadeAt": 3,
+        "goneAt": 3.5,
+        "opacity": 0.6,
+        "seed": 17
+      },
+      "tpCam": [
+        [2.2, 2.6, 4.6],
+        [0, 1.6, -1.5]
+      ]
+    },
+    {
+      "id": "cage-dome",
+      "label": "Dome over you",
+      "note": "The fist comes up (SHOW_FIST) and the Dome forms round you from points all over it, 4.5 blocks out (HeldConstructs DOME_RADIUS), see-through like the blue hex Dome (mod-design 45).",
+      "duration": 4.7,
+      "ring": true,
+      "fp": {
+        "arm": [
+          { "t": 0, "aim": [ [0.32, -0.32, -0.8], [0.55, -0.75, -0.1], [0, 1, 0] ] },
+          { "t": 0.25, "aim": [ [0.32, -0.26, -0.98], [0.45, -1, -0.82], [0, 0.3, -1] ] },
+          { "t": 3.4, "aim": [ [0.32, -0.26, -0.98], [0.45, -1, -0.82], [0, 0.3, -1] ] },
+          { "t": 4.2, "aim": [ [0.32, -0.32, -0.8], [0.55, -0.75, -0.1], [0, 1, 0] ] }
+        ]
+      },
+      "tp": {
+        "armR": [
+          { "t": 0, "r": [0, 0, 0] },
+          { "t": 0.25, "r": [-90, 0, 0] },
+          { "t": 3.4, "r": [-90, 0, 0] },
+          { "t": 4.2, "r": [0, 0, 0] }
+        ]
+      },
+      "glow": [
+        { "t": 0, "v": 0.6 },
+        { "t": 0.25, "v": 2.2 },
+        { "t": 1.5, "v": 3 },
+        { "t": 3.6, "v": 1.4 },
+        { "t": 4.2, "v": 0.6 }
+      ],
+      "construct": {
+        "shape": "dome",
+        "anchor": "world",
+        "at": [0, 0, 0],
+        "cell": 0.5,
+        "size": [9],
+        "start": 0.3,
+        "spread": 0.6,
+        "speed": 8,
+        "points": 8,
+        "fadeAt": 3.6,
+        "goneAt": 4.2,
+        "opacity": 0.45,
+        "seed": 21
+      },
+      "tpCam": [
+        [7, 5, 9],
+        [0, 1.5, 0]
+      ]
+    },
+    {
+      "id": "blade-slash",
+      "label": "Blade slash",
+      "note": "A blade forms up out of the fist (SHOW_FIST), then cuts down and forward with the edge leading (mod-design 62: heavy, a short charge, never fast) into the aim pose.",
+      "duration": 4,
+      "ring": true,
+      "fp": {
+        "arm": [
+          { "t": 0, "aim": [ [0.32, -0.32, -0.8], [0.55, -0.75, -0.1], [0, 1, 0] ] },
+          { "t": 0.3, "aim": [ [0.32, -0.26, -0.98], [0.45, -1, -0.82], [0, 0.3, -1] ] },
+          { "t": 1.2, "aim": [ [0.32, -0.26, -0.98], [0.45, -1, -0.82], [0, 0.3, -1] ] },
+          { "t": 1.55, "aim": [ [0.17, -0.2, -0.95], [0.4, -0.5, -0.2], [0, 1, 0] ] },
+          { "t": 2.8, "aim": [ [0.17, -0.2, -0.95], [0.4, -0.5, -0.2], [0, 1, 0] ] },
+          { "t": 3.5, "aim": [ [0.32, -0.32, -0.8], [0.55, -0.75, -0.1], [0, 1, 0] ] }
+        ]
+      },
+      "tp": {
+        "armR": [
+          { "t": 0, "r": [0, 0, 0] },
+          { "t": 0.25, "r": [-120, 0, 20] },
+          { "t": 2.8, "r": [-120, 0, 20] },
+          { "t": 3.5, "r": [0, 0, 0] }
+        ]
+      },
+      "glow": [
+        { "t": 0, "v": 0.6 },
+        { "t": 0.25, "v": 2.2 },
+        { "t": 1.1, "v": 3 },
+        { "t": 3, "v": 1.4 },
+        { "t": 3.5, "v": 0.6 }
+      ],
+      "construct": {
+        "shape": "blade",
+        "anchor": "fist",
+        "at": [0, 0.05, 0],
+        "cell": 0.07,
+        "size": [12, 3],
+        "start": 0.2,
+        "spread": 0.3,
+        "speed": 16,
+        "points": 4,
+        "fadeAt": 3,
+        "goneAt": 3.5,
+        "opacity": 0.6,
+        "seed": 29
+      },
+      "tpCam": [
+        [1.6, 2.2, 2.6],
+        [0.2, 1.7, -0.6]
+      ]
     }
   ]
 }
