@@ -292,17 +292,24 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
     if (!ok) continue;
     const got = await img.evaluate(async (e) => { // full size where the page lets us read it
       const el = e as HTMLImageElement;
+      const b64 = async (b: Blob) => { const buf = new Uint8Array(await b.arrayBuffer()); let s = ""; for (let k = 0; k < buf.length; k += 0x8000) s += String.fromCharCode(...buf.subarray(k, k + 0x8000)); return btoa(s); };
       try {
         const r = await fetch(el.src, { credentials: "include" });
-        if (!r.ok) return null;
-        const b = await r.blob();
-        const buf = new Uint8Array(await b.arrayBuffer());
-        let s = ""; for (let k = 0; k < buf.length; k += 0x8000) s += String.fromCharCode(...buf.subarray(k, k + 0x8000));
-        return { mime: b.type || "image/png", b64: btoa(s) };
+        if (r.ok) { const b = await r.blob(); return { mime: b.type || "image/png", b64: await b64(b) }; }
+      } catch { /* a blob: address Gemini already let go of: draw it instead */ }
+      try { // ♊ NEONLEAD (live run, 16 Dec): Gemini's pictures are blob: addresses that no longer fetch, but draw on a canvas at full size
+        const c = document.createElement("canvas"); c.width = el.naturalWidth; c.height = el.naturalHeight;
+        c.getContext("2d")!.drawImage(el, 0, 0);
+        const b = await new Promise<Blob | null>((res) => c.toBlob(res, "image/png"));
+        return b ? { mime: "image/png", b64: await b64(b) } : null;
       } catch { return null; }
     }).catch(() => null);
     if (got && got.b64) pictures.push({ mime: got.mime, data: Buffer.from(got.b64, "base64") });
-    else { await img.scrollIntoViewIfNeeded().catch(() => null); pictures.push({ mime: "image/png", data: await img.screenshot() }); } // as shown, if the page will not hand it over
+    else { // as shown, if the page will not hand it over; a minimised window cannot be photographed: that picture stays in Gemini, the answer is kept
+      await img.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => null);
+      const shot = await img.screenshot({ timeout: 15_000 }).catch(() => null);
+      if (shot) pictures.push({ mime: "image/png", data: shot });
+    }
   }
   setStep("saving the drawings");
   const { blocks, tooBig } = await readBlocks(last);
@@ -496,7 +503,7 @@ export async function nanoState(pleo: string, deps: NanoDeps = {}, check = false
     ok: true as const, open, signedIn: link.signedIn, background: nanoBackground(pleo), hidden: open && link.hidden, browser: !!(deps.openPage || browserExe(deps.env ?? process.env)),
     /* 🧳 GEMPACK: what chats prepared and J has not answered yet. Sent only by his press. */
     held: heldJobs(pleo),
-    now: link.current ? strip(link.current) : null, waiting: link.queue.map(strip), runs: readRuns(pleo, 30, (r) => r.from !== "coordinator") /* ♊ GEMREVIEW2: Lead plans are not J's pictures or chats */, said: link.said,
+    now: link.current ? strip(link.current) : null, waiting: link.queue.map(strip), runs: readRuns(pleo, 30, (r) => r.from !== "coordinator" && r.title !== "♊ Neon round") /* ♊ NEONLEAD: Neon's rounds are on its own row */ /* ♊ GEMREVIEW2: Lead plans are not J's pictures or chats */, said: link.said,
     /* 🤖 GEMINIMAKE: this Helper sends into a chat J picks (a Builder seeing no `chats` says to update the Helper), and the chat the window shows now. */
     chats: true as const, chatNow: open ? chatLink(link.page!.url(), deps.url ?? GEMINI_URL) : null,
   };

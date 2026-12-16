@@ -162,7 +162,7 @@ export const NEON_RULES = [
   "7. A note you cannot place still gets an answer line saying what you need from J.",
 ].join("\n");
 export const NEON_SHAPE = [
-  "Answer with ONE JSON object and nothing else (no Canvas, no prose around it), exactly this shape:",
+  "Answer with ONE JSON object inside ONE ```json code block, and nothing else (no Canvas, no prose around it), exactly this shape:",
   "{",
   '  "answers": [{"n": <note number>, "answer": "<one plain line for J>", "chats": ["<emoji CODE>"]}],',
   '  "toChats": [{"chat": "<chat id or CODE from the list>", "notes": [<note numbers>], "prompt": "<the whole prompt, word for word>"}],',
@@ -209,11 +209,43 @@ export type NeonAnswer = {
 };
 const KITS = new Set(["builder-lane", "console-lane", "harness-lane", "modelling-lane", "research-lane", "research-chat", "timeline-chat"]);
 const nums = (v: unknown) => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n >= 0).slice(0, 50) : []);
-/** The JSON object in Gemini's words (a ```json block, or the outermost braces). */
+/**
+ * The first whole JSON object in `text`, mended the way Gemini's page breaks it (live run, 16 Dec: JSON written as plain
+ * text loses its \" escapes, and words follow it): a quote inside a string is taken as the string's end only when what
+ * follows it is , } ] or :, otherwise it is escaped; raw line breaks inside a string are escaped. Null if no object closes.
+ */
+export function mendJson(text: string): string | null {
+  const start = text.indexOf("{");
+  if (start < 0) return null;
+  let out = "", depth = 0, inStr = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i]!;
+    if (inStr) {
+      if (c === "\\") { out += c + (text[i + 1] ?? ""); i++; continue; }
+      if (c === "\n") { out += "\\n"; continue; }
+      if (c === "\r") continue;
+      if (c === "\t") { out += "\\t"; continue; }
+      if (c === '"') {
+        const next = /\S/.exec(text.slice(i + 1))?.[0] ?? "";
+        if (next === "," || next === "}" || next === "]" || next === ":" || next === "") { inStr = false; out += c; } else out += '\\"';
+        continue;
+      }
+      out += c; continue;
+    }
+    if (c === '"') { inStr = true; out += c; continue; }
+    if (c === "{" || c === "[") depth++;
+    if (c === "}" || c === "]") depth--;
+    out += c;
+    if (depth === 0) return out;
+  }
+  return null;
+}
+/** The JSON object in Gemini's words (a ```json block, the first whole object, or that object mended). */
 export function jsonIn(text: string): unknown {
   const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
-  const tries = [fence?.[1], text, text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)].filter((x): x is string => !!x && x.includes("{"));
-  for (const t of tries) { try { return JSON.parse(t.trim()); } catch { /* next */ } }
+  const first = (t: string) => { const s = t.indexOf("{"); if (s < 0) return ""; let d = 0, q = false; for (let i = s; i < t.length; i++) { const c = t[i]; if (q) { if (c === "\\") i++; else if (c === '"') q = false; continue; } if (c === '"') q = true; else if (c === "{") d++; else if (c === "}" && --d === 0) return t.slice(s, i + 1); } return ""; };
+  const tries = [fence?.[1], text, first(text), mendJson(text)].filter((x): x is string => !!x && x.includes("{"));
+  for (const t of tries) { try { const v = JSON.parse(t.trim()); if (v && typeof v === "object") return v; } catch { /* next */ } }
   return null;
 }
 export function parseNeon(text: string): { ok: true; answer: NeonAnswer } | { ok: false; error: string } {
@@ -230,7 +262,7 @@ export function parseNeon(text: string): { ok: true; answer: NeonAnswer } | { ok
   };
   return { ok: true, answer };
 }
-export const RETRY_WORDS = (why: string) => `Your last answer could not be read (${why}). Send it again as ONE JSON object only, in exactly the shape asked for, with nothing before or after it.`;
+export const RETRY_WORDS = (why: string) => `Your last answer could not be read (${why}). Send it again as ONE JSON object inside ONE \`\`\`json code block, in exactly the shape asked for, with nothing before or after it.`;
 
 /* ---------- safety (item 6) ---------- */
 /** Why a prompt for a chat must not go, or "" when it may. Merge requests are the one allowed path. */
