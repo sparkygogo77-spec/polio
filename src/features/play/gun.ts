@@ -44,7 +44,9 @@ const FIT_1911: GunFit = { long: false, scale: 2.6, grip: [0.0236, 0.052, 0], of
 const v3 = (a: readonly [number, number, number]) => new THREE.Vector3(...a);
 const ACT_CLIP: Record<Exclude<GunAct, null>, string> = { fire: "g_fire", fire_last: "g_fire_last", dry: "g_dry", reload: "g_reload", reload_empty: "g_reload_empty", inspect: "g_inspect" };
 
-export type GunTarget = { id: string; root: THREE.Object3D; name?: string; alive?: () => boolean; hurt: (dir: [number, number], by?: number) => void };
+/** 🌍 SANDWORLD: where a round went in, its damage at that range and the wound's zone (zombies and villagers take the real numbers). */
+export type GunHit = { point: THREE.Vector3; damage: number; zone?: string; burst?: boolean };
+export type GunTarget = { id: string; root: THREE.Object3D; name?: string; alive?: () => boolean; hurt: (dir: [number, number], by?: number, hit?: GunHit) => void };
 export type GunCtx = {
   dt: number;
   camera: THREE.PerspectiveCamera;
@@ -347,8 +349,8 @@ export class GunPlay {
       const n = Math.hypot(dir.x, dir.z) || 1;
       const name = `${this.take} ${this.url}`, w = hit.mesh ? this.wounds.strike(hit.creature, hit.mesh, dir, roundOf(name, this.worn.tune.volume < 0.6)) : null;
       /* a head gone is the end of it; a round its hide stopped takes nothing */
-      if (!w?.stopped) hit.creature.hurt([dir.x / n, dir.z / n], w?.burst ? 1e6 : w?.zone === "head" ? 2 : 1);
       const dmg = Math.round(damageAt(hit.dist, this.state.w) * (w?.stopped ? 0 : w?.zone === "head" ? this.state.w.headshot_x : 1));
+      if (!w?.stopped) hit.creature.hurt([dir.x / n, dir.z / n], w?.burst ? 1e6 : w?.zone === "head" ? 2 : 1, { point: hit.point.clone(), damage: dmg, zone: w?.zone, burst: !!w?.burst });
       this.hits.push({ id: hit.creature.id, dist: Math.round(hit.dist * 10) / 10, damage: dmg, at: performance.now() });
       if (this.hits.length > 20) this.hits.shift();
       this.hitUntil = this.clock + 0.15;

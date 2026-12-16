@@ -12,7 +12,7 @@ import { HandMotion, type HandPose } from "./hand.ts";
 import { Hotbar, type Control, type HeldItem } from "./hotbar.ts";
 import { BlockEdits, type Target } from "./blocks.ts";
 import { bobView, shakeView } from "../playtest/physics.ts";
-import { GunPlay } from "./gun.ts";
+import { GunPlay, type GunHit } from "./gun.ts";
 import { faceTurn } from "./ports.ts";
 import { HeldPlay, type Mirror } from "./held.ts";
 import type { Over } from "./lookOver.ts";
@@ -27,7 +27,7 @@ const D = THREE.MathUtils.degToRad;
 const LANTERN_AT = new THREE.Vector3(-0.46, 0.06, -1);
 const LANTERN_H = 0.42;
 
-export type Creature = { id: string; root: THREE.Object3D; name?: string; /** false once it lies dead */ alive?: () => boolean; hurt: (dir: [number, number], by?: number) => void };
+export type Creature = { id: string; root: THREE.Object3D; name?: string; /** false once it lies dead */ alive?: () => boolean; hurt: (dir: [number, number], by?: number, hit?: GunHit) => void };
 export type PlayCtx = {
   dt: number;
   camera: THREE.PerspectiveCamera;

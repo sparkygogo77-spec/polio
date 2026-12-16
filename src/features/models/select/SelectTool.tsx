@@ -20,6 +20,7 @@ import { cellsOf, ladder, march, sizeWords, type Cells, type Thing } from "./thi
 import { Glow } from "./glow";
 import { HeldGlow, heldRungs, type HeldRung } from "./held";
 import { PICKABLE_INSTANCED, instanceRungs } from "./instances";
+import { worldBodies } from "../stage/targets";
 
 export type SelectMode = "select" | "draw";
 
@@ -39,6 +40,8 @@ export function bodies(st: ModelStage, model: string): { root: THREE.Object3D; n
   if (st.world?.person) out.push({ root: st.world.person, name: st.world.person.userData.name ? `villager ${st.world.person.userData.name}` : "person (1.8 blocks)" });
   const mobs = (st.gen as unknown as { mobs?: { list: { kind: string; root: THREE.Object3D }[] } } | null)?.mobs;
   for (const s of mobs?.list ?? []) out.push({ root: s.root, name: plainName(s.kind) });
+  /* 🌍 SANDWORLD (note 63: "these villagers cant be selected for some reason when everything should"): the round's villagers and the zombies */
+  out.push(...worldBodies(st));
   return out;
 }
 

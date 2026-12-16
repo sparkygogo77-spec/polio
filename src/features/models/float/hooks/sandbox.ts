@@ -9,10 +9,16 @@ import { spawnAsk } from "../../spawn";
 import type { HookCtx } from "../FloatModels";
 import { preyFieldOf } from "@/features/creatures/prey";
 import { landNow, pastEdge } from "../../stage/places";
+import { worldTargets } from "../../stage/targets";
+import * as THREE from "three";
 
 export function sandboxHooks(c: HookCtx) {
   const { live, page, toSandbox } = c;
   return {
+    /* 🌍 SANDWORLD (tests/sandworld.mjs): who in the sandbox your gun hits (villagers, stand-ins, zombies), and one hit on one
+       of them the way a round from your gun lands (its damage at range, the wound's zone) */
+    targets: (id: string) => { const st = live.get(id)?.stage; if (!st) return null; return worldTargets(st).map((t) => { const p = t.root.getWorldPosition(new THREE.Vector3()); return { id: t.id, name: t.name ?? "", alive: t.alive?.() ?? true, at: p.toArray().map((v) => Math.round(v * 100) / 100) }; }); },
+    hitTarget: (id: string, target: string, damage: number, zone = "body", dir: [number, number] = [1, 0]) => { const st = live.get(id)?.stage; const t = st && worldTargets(st).find((x) => x.id === target); if (!t) return false; const p = t.root.getWorldPosition(new THREE.Vector3()); p.y += zone === "head" ? 1.6 : 1; t.hurt(dir, zone === "head" ? 2 : 1, { point: p, damage, zone }); return true; },
     /* 🏠 HUB 5: the creature's own scene round it, and each clip's measured speed. */
     world: (id: string) => live.get(id)?.stage.worldState() ?? null,
     /* 👀 LOOKCURSOR (tests/lookcursor-live.mjs): each creature's look (foe, cursor or own) and the pointer's ground spot. */
