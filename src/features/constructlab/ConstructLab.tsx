@@ -257,7 +257,8 @@ function LabFor({ id, onPick, onBack, compact }: { id: string; onPick: (id: stri
             );
           })}
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
+        {/* 🫨 FEELPACK: one column (over the sandbox): the construct first, its sliders under it */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0, order: compact ? -1 : 0 }}>
           {c.form ? <Forming c={c} v={later} /> : null}
           {ram ? <><Strip c={c} v={later} ghost={ghost} />
           <Loop c={c} v={later} /></> : null}
