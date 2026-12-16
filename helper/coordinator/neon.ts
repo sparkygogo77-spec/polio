@@ -27,7 +27,7 @@ import { chatLink, checkPicture, GEMINI_URL, NANO_PICS_MAX, NANO_PROMPT_MAX, que
 import { fitPrompt } from "./askGemini.ts";
 import { inspirationFor, inspirations } from "./inspiration.ts";
 import { GeminiOutError, clearQueued, isOut, plainTime, readUsage } from "../server/geminiUsage.ts";
-import { heldCount, sendAllHeld } from "../server/geminiGate.ts";
+import { heldCount, markHeld, sendableHeld, sendAllHeld, setClaudeRoad } from "../server/geminiGate.ts";
 
 /* ---------- files ---------- */
 export const neonDir = (pleo: string) => join(pleo, "agents", "neon");
@@ -297,9 +297,9 @@ export function refuseWhy(text: string): string {
 }
 
 /* ---------- delivery ---------- */
-export type DispatchItem = { id: string; at: string; round: string; kind: "toChat" | "newChat" | "merge"; to: string; code: string; emoji: string; prompt: string; state: "waiting" | "delivered"; mailed?: boolean; deliveredAt?: string; by?: string };
+export type DispatchItem = { id: string; at: string; round: string; kind: "toChat" | "newChat" | "merge" | "claudeMake"; job?: string; to: string; code: string; emoji: string; prompt: string; state: "waiting" | "delivered"; mailed?: boolean; deliveredAt?: string; by?: string };
 export const readDispatch = (pleo: string) => readJson<{ updated?: string; how?: string; items: DispatchItem[] }>(F.dispatch(pleo), { items: [] });
-export const DISPATCH_HOW = "Neon's prompts. Each waiting item goes word for word (no rewriting): toChat → send_message to `to`; newChat → the brief is at handovers/open/<code lowercase>-brief.md, start it with agents/start-lane.mjs and start_session; merge → the coordinator's merge path. Mark it delivered with: node agents/neon/mailbox.mjs --delivered <id>.";
+export const DISPATCH_HOW = "Neon's prompts. Each waiting item goes word for word (no rewriting): toChat → send_message to `to`; newChat → the brief is at handovers/open/<code lowercase>-brief.md, start it with agents/start-lane.mjs and start_session; merge → the coordinator's merge path; claudeMake → Gemini is out: a Claude chat makes it now (give it to a working chat on that subject, or start one with agents/start-lane.mjs and these words as its brief). Mark it delivered with: node agents/neon/mailbox.mjs --delivered <id>.";
 function addDispatch(pleo: string, items: DispatchItem[]) {
   if (!items.length) return;
   const d = readDispatch(pleo);
@@ -452,12 +452,46 @@ export function deliver(pleo: string, round: string, a: NeonAnswer, now = new Da
   return sent;
 }
 
+/* ---------- ♊ NEONLEAD (J, 16 Dec: "dont wait on neon, create everything ive ever asked for on every turn"): the Claude road ---------- */
+/** Made already: the waiting file says so (mailbox.mjs --made), or every chat it was handed to is done. */
+export function madeByClaude(pleo: string, raw: Record<string, unknown>): boolean {
+  if (raw.madeBy) return true;
+  const h = raw.handedTo as { code?: string } | undefined;
+  const codes = (h?.code ?? "").split(/[/,\s]+/).filter(Boolean);
+  if (!codes.length) return false;
+  const rows = readJson<{ coordinators?: { chats?: { code?: string; state?: string }[] }[] }>(F.lanes(pleo), {}).coordinators?.flatMap((c) => c.chats ?? []) ?? [];
+  return codes.every((c) => rows.some((r) => r.code?.toUpperCase() === c.toUpperCase() && r.state === "done"));
+}
+/** Gemini is out: each waiting request not yet with a Claude chat goes to the coordinator's queue, to be made now. The files stay. */
+export function handOutHeld(pleo: string, now = new Date()): number {
+  const at = now.toISOString(), items: DispatchItem[] = [];
+  const u = readUsage(pleo);
+  for (const x of sendableHeld(pleo)) {
+    if (x.j.raw.handedTo || madeByClaude(pleo, x.j.raw)) continue;
+    const id = `make-${x.n.replace(/^nano--|\.json$/g, "")}`.slice(0, 80);
+    const pics = x.j.pictures.map((p) => `- ${p.replace(/\\/g, "/")}`).join("\n");
+    const words = [
+      `Gemini is out of usage${u.until ? ` until ${plainTime(new Date(u.until), now)}` : ""}, so a Claude chat makes this now (J, 16 Dec: "dont wait on neon, create everything ive ever asked for on every turn").`,
+      `Request "${x.j.held.title}" from ${x.j.held.from}:`, "", x.j.held.prompt, "",
+      ...(pics ? ["Its pictures:", pics, ""] : []),
+      `Waiting file (leave it where it is): agents/ext/nano/waiting/${x.n}`,
+      `When made: node agents/neon/mailbox.mjs --made ${x.n} --by <YOUR CODE>`,
+    ].join("\n");
+    items.push({ id, at, round: "out-of-usage", kind: "claudeMake", to: "", code: x.j.held.from, emoji: "🎨", prompt: words, state: "waiting", job: x.n });
+    markHeld(pleo, x.n, { handedTo: { at, item: id, road: "coordinator" } });
+  }
+  addDispatch(pleo, items);
+  return items.length;
+}
+setClaudeRoad({ handOut: (p) => handOutHeld(p), made: (p, raw) => madeByClaude(p, raw) });
+
 /* ---------- by itself (item 4) ---------- */
 /** Looks every `everyMs`: Neon on, not stopped, new presses quiet for `debounceMs` → one round. Returns a stop. */
 export function watchNeon(pleo: string, deps: RoundDeps = {}, everyMs = 30_000): () => void {
   const tick = () => {
     /* ♊ NEONLEAD: usage is back and J pressed while it was out → everything waiting goes in ONE Send all, by itself */
     const u = readUsage(pleo);
+    if (isOut(u)) { try { handOutHeld(pleo); } catch { /* next tick */ } } // never blocks work: Claude chats make them while Gemini is out
     if (u.queued && !isOut(u)) { clearQueued(pleo); try { sendAllHeld(pleo, deps.nano ?? {}, u.queued.chatUrl || neonSettings(pleo).chatUrl || undefined); } catch { /* says nothing: the list stays */ } }
     const s = neonSettings(pleo);
     if (!s.on || s.stopped || running) return;
@@ -479,9 +513,10 @@ export function neonView(pleo: string) {
   try { if (statSync(F.presses(pleo)).size) waitingNotes = newPresses(pleo, st.cursor).length; } catch { /* no file */ }
   const d = readDispatch(pleo);
   const u = readUsage(pleo), out = isOut(u);
-  let held = 0; try { held = heldCount(pleo); } catch { /* none */ }
+  let held = 0, withClaude = 0, made = 0;
+  try { held = heldCount(pleo); for (const x of sendableHeld(pleo)) { if (madeByClaude(pleo, x.j.raw)) made++; else if (x.j.raw.handedTo) withClaude++; } } catch { /* none */ }
   /* ♊ NEONLEAD: Gemini's usage, plainly (agents/ext/nano/usage.json) */
-  const usage = { ...u, out, untilSays: out ? plainTime(new Date(u.until!)) : "", held, queued: !!u.queued };
+  const usage = { ...u, out, untilSays: out ? plainTime(new Date(u.until!)) : "", held, withClaude, made, queued: !!u.queued };
   return { ok: true as const, usage, settings: s, running: !!running, waitingNotes, roundsToday: st.day === new Date().toISOString().slice(0, 10) ? st.roundsToday : 0, last: st.last, rounds: st.rounds.slice(-8).reverse(), dispatchWaiting: d.items.filter((x) => x.state === "waiting").length, ratings: readRatings(pleo).slice(-20) };
 }
 /** One logged prompt or answer, by round id (the Builder's prompt review). */

@@ -21,7 +21,7 @@ type Round = { toJ?: ToJ | null; id: string; at: string; why: string; notes: num
 type Rating = { id: string; score: number; note: string };
 export type NeonView = { ok: boolean; settings: { on: boolean; stopped: boolean; dailyCap: number; chatUrl: string; roundsInChat: number }; running: boolean; waitingNotes: number; roundsToday: number; last: Round | null; rounds: Round[]; dispatchWaiting: number; ratings: Rating[]; usage?: Usage };
 /** ♊ NEONLEAD: Gemini's usage (agents/ext/nano/usage.json): out, until when, and whether what J pressed goes out by itself then. */
-export type Usage = { state: "ok" | "out"; out: boolean; until?: string; untilSays: string; said?: string; held: number; queued: boolean };
+export type Usage = { state: "ok" | "out"; out: boolean; until?: string; untilSays: string; said?: string; held: number; withClaude?: number; made?: number; queued: boolean };
 
 const ROAD: Record<string, string> = { mail: "into the chat at its next turn end", dispatch: "the coordinator delivers it", "new chat": "a new chat's brief", merge: "merge request", itself: "Neon does it itself" };
 /** What Gemini's window says, from the 🍌 panel. */
@@ -32,7 +32,7 @@ export type GeminiNow = { open: boolean; signedIn: boolean | null; held: number 
  */
 export function whatNow(v: NeonView, g?: GeminiNow): { step: string; why: string } {
   const u = v.usage;
-  if (u?.out) return { step: `Nothing to do: Gemini is out of usage until ${u.untilSays}.`, why: u.held ? `Your ${u.held} waiting request${u.held > 1 ? "s go" : " goes"} to Neon in ONE Send all by ${u.held > 1 ? "themselves" : "itself"} then${u.queued ? "" : " (press Send all once and it waits for that time)"}; Neon reads your notes then too.` : "Neon reads your notes then, by itself." };
+  if (u?.out) return { step: `Nothing to do: Gemini is out of usage until ${u.untilSays}, so Claude chats make your requests now.`, why: `${u.withClaude ? `${u.withClaude} with Claude chats` : "None waiting"}${u.made ? `, ${u.made} made` : ""}. At ${u.untilSays} Neon gets only what no Claude chat has made, in one Send all, by itself; it reads your notes then too.` };
   const unscored = v.rounds.find((r) => r.state === "done" && !v.ratings.some((x) => x.id === r.id));
   if (g && !g.open) return { step: "Press “Open Gemini window” at the top of this panel.", why: "Neon works in your Gemini, in Brave: it needs the window open (it can sit in the background)." };
   if (g && g.signedIn === false) return { step: "Sign in to Google in the Gemini window, once.", why: "Neon uses your own Gemini plan; it never sees your password." };
@@ -73,7 +73,7 @@ export function NeonPanel({ call, onSaid, gemini }: { call: Call; onSaid: (s: st
       </div>
       {v.usage?.out ? (
         <div data-neon-out={v.usage.until} role="status" className="rounded-md px-2 py-1" style={{ fontSize: 11.5, color: "#1a1000", background: WARN, fontWeight: 700 }}>
-          Gemini is out of usage until {v.usage.untilSays}.{v.usage.queued ? ` Everything waiting goes in one Send all then, by itself.` : ""}{v.usage.said ? <span style={{ fontWeight: 400 }}> Gemini said: “{v.usage.said.slice(0, 160)}”</span> : null}
+          Gemini is out of usage until {v.usage.untilSays}. Claude chats make your requests meanwhile{v.usage.withClaude ? ` (${v.usage.withClaude} with them)` : ""}; what none has made goes to Neon then, by itself.{v.usage.said ? <span style={{ fontWeight: 400 }}> Gemini said: “{v.usage.said.slice(0, 160)}”</span> : null}
         </div>
       ) : null}
       {/* ♊ NEONLEAD: what to do now, always shown, one step; then Neon's own words to J (what it sent, what came back) */}

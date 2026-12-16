@@ -237,20 +237,28 @@ try {
   const heardOut = (await gpage.evaluate(() => window.__heard)).length;
   const again = await call(h.port, "POST", "/ext/nano/neon/send-all", {});
   await new Promise((r) => setTimeout(r, 1500));
-  check("8 Send all while out sends nothing and says when it goes", again.body?.ok === true && again.body.batches === 0 && /out of usage until .*2:30.*by themselves/.test(again.body.says) && (await gpage.evaluate(() => window.__heard)).length === heardOut, JSON.stringify(again.body));
+  const disp8 = readJ(join(H, "neon-dispatch.json")).items.filter((x) => x.kind === "claudeMake");
+  check("8 while out, each request goes to the coordinator's queue for a Claude chat to make now (the files stay)", disp8.length === 3 && disp8.every((x) => x.state === "waiting" && /a Claude chat makes this now/.test(x.prompt) && /--made nano--out\d\.json/.test(x.prompt)) && held8.length === 3 && readdirSync(wait).filter((n) => /^nano--out\d\.json$/.test(n)).every((n) => !!readJ(join(wait, n)).handedTo), JSON.stringify(disp8.map((x) => x.id)));
+  check("8 Send all while out sends nothing and says when it goes", again.body?.ok === true && again.body.batches === 0 && /out of usage until .*2:30.*by itself/.test(again.body.says) && readJ(join(H, "neon-dispatch.json")).items.filter((x) => x.kind === "claudeMake").length === 3 && (await gpage.evaluate(() => window.__heard)).length === heardOut, JSON.stringify(again.body));
   const presses8 = [...more, { at: "2026-12-16T12:00:00.000Z", kind: "note", note: "third" }, { at: "2026-12-16T13:00:00.000Z", kind: "note", note: "fourth" }];
   writeFileSync(join(H, "console-presses.json"), JSON.stringify(presses8));
   const r8 = await N.runRound(pleo, { nano: { openPage, url: GURL, env: {} } });
   check("8 a Neon round while out is skipped, saying so (no round used)", r8.state === "skipped" && /out of usage until/.test(r8.error ?? ""), JSON.stringify(r8));
-  // usage comes back: the one queue goes out by itself, together
+  // Claude chats make two of them: one marks it made, the other's chat is done on lanes.json
+  const mk = spawnSync(process.execPath, [join(PLEO_REAL, "agents", "neon", "mailbox.mjs"), "--made", "nano--out0.json", "--by", "MOBREDO1"], { env: { ...process.env, NEON_PLEO: pleo }, encoding: "utf8" });
+  check("8 a Claude chat marks its request made (the file stays, its queue item is done)", mk.status === 0 && !!readJ(join(wait, "nano--out0.json")).madeBy && readJ(join(H, "neon-dispatch.json")).items.find((x) => x.job === "nano--out0.json")?.state === "delivered", mk.stdout + mk.stderr);
+  writeFileSync(join(wait, "nano--out1.json"), JSON.stringify({ ...readJ(join(wait, "nano--out1.json")), handedTo: { code: "RINGX" } }));
+  const lj = readJ(join(H, "lanes.json")); lj.coordinators[0].chats.push({ id: "local_dddddddd-1111-2222-3333-444444444444", code: "RINGX", emoji: "💍", title: "Ring", state: "done" }); writeFileSync(join(H, "lanes.json"), JSON.stringify(lj));
+  check("8 the Neon row counts them", (await call(h.port, "GET", "/ext/nano/neon")).body?.usage?.made === 2);
+  // usage comes back: what no Claude chat made goes out by itself, together
   await gpage.evaluate(() => { sessionStorage.answers = JSON.stringify(["Here they are, one picture each. For J: score them."]); sessionStorage.n = 0; window.__answers = JSON.parse(sessionStorage.answers); window.__n = 0; });
   writeFileSync(join(pleo, "agents", "ext", "nano", "usage.json"), JSON.stringify({ ...use, until: new Date(Date.now() - 1000).toISOString() }));
   const stopW = N.watchNeon(pleo, { nano: { openPage, url: GURL, env: {} } }, 300);
-  const back = await until(() => ["out0", "out1", "out2"].every((id) => existsSync(join(pleo, "agents", "ext", "nano", "jobs", `${id}.answer.json`))), 60_000);
+  const back = await until(() => ["out2"].every((id) => existsSync(join(pleo, "agents", "ext", "nano", "jobs", `${id}.answer.json`))), 60_000);
   stopW();
   const heardBack = await gpage.evaluate(() => window.__heard);
   const use2 = readJ(join(pleo, "agents", "ext", "nano", "usage.json"));
-  check("8 when usage is back, all of it goes by itself in ONE Send all", !!back && heardBack.length === heardOut + 1 && /3 design requests/.test(heardBack[heardBack.length - 1] ?? "") && /The ring/.test(heardBack[heardBack.length - 1]), `${heardBack.length - heardOut} ${(heardBack[heardBack.length - 1] ?? "").slice(0, 80)}`);
+  check("8 when usage is back, only what no Claude chat made goes, by itself, in ONE Send all", !!back && heardBack.length === heardOut + 1 && /1 design request\b/.test(heardBack[heardBack.length - 1] ?? "") && /The M14/.test(heardBack[heardBack.length - 1]) && !/The ring|A creeper/.test(heardBack[heardBack.length - 1]) && !existsSync(join(pleo, "agents", "ext", "nano", "jobs", "out0.answer.json")) && existsSync(join(wait, "nano--out0.json")), `${heardBack.length - heardOut} ${(heardBack[heardBack.length - 1] ?? "").slice(0, 80)}`);
   check("8 usage.json is back to ok, the queue emptied", use2.state === "ok" && !use2.queued && !!use2.sentAt, JSON.stringify(use2));
 } catch (e) { fails++; console.log(`FAIL threw: ${e.stack}`); }
 finally { await h?.close?.(); await browser.close(); gem.close(); try { rmSync(pleo, { recursive: true, force: true }); } catch {} }

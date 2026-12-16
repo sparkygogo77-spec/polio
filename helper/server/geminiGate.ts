@@ -202,12 +202,30 @@ export const SEND_ALL_HEAD = (n: number) => [
   "5. End like a coordinator, under \"For J:\": what you made, what is left for your next turn, and the ONE thing J should do now.",
   "",
 ].join("\n");
+/* ♊ NEONLEAD (J, 16 Dec: "dont wait on neon, create everything ive ever asked for on every turn"): the Claude road.
+   Neon (neon.ts) registers it: handOut gives what waits to Claude chats while Gemini is out; made says a Claude chat made it already. */
+export type ClaudeRoad = { handOut: (pleo: string) => number; made: (pleo: string, raw: Raw) => boolean };
+/* function declarations, kept on globalThis: neon.ts registers while this module is still loading (an import cycle through ext.ts) */
+export function setClaudeRoad(r: ClaudeRoad | null): void { (globalThis as { __polioClaudeRoad?: ClaudeRoad | null }).__polioClaudeRoad = r; }
+function road(): ClaudeRoad | null { return (globalThis as { __polioClaudeRoad?: ClaudeRoad | null }).__polioClaudeRoad ?? null; }
+/** The picture prompts that can go to Gemini together (nano road, no stop, no files), with their file names. */
+export function sendableHeld(pleo: string) {
+  return namesIn(dirOf(pleo)).map((n) => ({ n, j: load(pleo, n) })).filter((x) => x.j && x.j.held.road === "nano" && !x.j.held.stop && !x.j.parts.length && !x.j.files.length) as { n: string; j: NonNullable<ReturnType<typeof load>> }[];
+}
+/** Writes a waiting job's fields back (handedTo, madeBy). */
+export function markHeld(pleo: string, name: string, add: Raw): boolean {
+  const j = load(pleo, name); if (!j) return false;
+  writeAtomic(join(dirOf(pleo), name), JSON.stringify({ ...j.raw, ...add }, null, 2) + "\n");
+  return true;
+}
+
 export function sendAllHeld(pleo: string, nano: NanoDeps, chatUrl?: string): Done & { batches?: number; count?: number; out?: string } {
-  const all = namesIn(dirOf(pleo)).map((n) => ({ n, j: load(pleo, n) })).filter((x) => x.j && x.j.held.road === "nano" && !x.j.held.stop && !x.j.parts.length && !x.j.files.length) as { n: string; j: NonNullable<ReturnType<typeof load>> }[];
-  if (!all.length) return no(400, "nothing is waiting that can go together (a code review or a model from ＋ Models keeps its own Send)");
+  const can = sendableHeld(pleo);
+  const all = can.filter((x) => !road()?.made(pleo, x.j.raw)); // what a Claude chat made already never goes to Gemini
+  if (!all.length) return can.length ? { ok: true, says: `Claude chats made all ${can.length} already: nothing goes to Gemini.`, batches: 0, count: 0 } : no(400, "nothing is waiting that can go together (a code review or a model from ＋ Models keeps its own Send)");
   /* ♊ NEONLEAD: Gemini out of usage → nothing goes now; all of it goes in one Send all, by itself, when usage is back */
   const use = readUsage(pleo);
-  if (isOut(use)) { queueForReturn(pleo, chatUrl); return { ok: true, says: `Gemini is out of usage until ${plainTime(new Date(use.until!))}. All ${all.length} wait here and go in one Send all by themselves then.`, batches: 0, count: all.length, out: use.until }; }
+  if (isOut(use)) { queueForReturn(pleo, chatUrl); const k = road()?.handOut(pleo) ?? 0; return { ok: true, says: `Gemini is out of usage until ${plainTime(new Date(use.until!))}. ${k ? `${k} went to Claude chats to make now; ` : ""}what no Claude chat has made by then goes to Neon in one Send all, by itself.`, batches: 0, count: all.length, out: use.until }; }
   /* ♊ NEONLEAD (J: "the images ive imported as inspiration esp for the ring"): each request takes up to 2 of J's inspiration pictures for its subject */
   const pool = inspirations(pleo);
   const extra = new Map<string, { abs: string; subject: string }[]>();
@@ -237,7 +255,7 @@ export function sendAllHeld(pleo: string, nano: NanoDeps, chatUrl?: string): Don
         if (r.state === "done") answer(pleo, "nano", m[2]!, { ok: true, together: b.length, k: b.indexOf(x), title: x.j.held.title, id: r.id, pictures: r.pictures.map((p) => join(pleo, p)), text: r.text ?? "", chatUrl: r.chatUrl ?? "" });
         else hold(pleo, "nano", m[2]!, { ...x.j.raw, lastError: r.error ?? "it did not go" });
       }
-      if (r.state !== "done" && r.out) queueForReturn(pleo, chatUrl); // out of usage: the whole list goes again, together
+      if (r.state !== "done" && r.out) { queueForReturn(pleo, chatUrl); try { road()?.handOut(pleo); } catch { /* the list stays */ } } // out of usage: Claude chats make them now; what is left goes again, together
     }).catch(() => undefined);
   }
   return { ok: true, says: `Sent all ${all.length} to the Neon chat${batches.length > 1 ? ` in ${batches.length} messages (10 pictures each at most)` : " in one message"}: it sorts them and makes the pictures there.`, batches: batches.length, count: all.length };
