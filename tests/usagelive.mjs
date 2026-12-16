@@ -107,10 +107,17 @@ if (url) {
       check("a note flies from the coordinator to the chat that took it, with J's words", n1 !== null && Math.abs(n1 - n0) > 5, `${n0} → ${n1}`);
     });
     await part("moving", async () => {
-      await page.mouse.move(box.x + 500, box.y + 12); await page.mouse.down(); await page.mouse.move(box.x + 900, box.y + 12, { steps: 6 }); await page.mouse.up();
+      /* 🏷 ICONS3: the stage may have moved since the start (cards open under it): read where it is now. */
+      const box = await page.locator("[data-live-stage]").boundingBox();
+      /* 🏷 ICONS3: drags measured on the chart's own width (a 971 px chart sent the old second drag 9 px the wrong way). */
+      const at = (f) => box.x + box.width * f;
+      await page.mouse.move(at(0.35), box.y + 12); await page.mouse.down(); await page.mouse.move(at(0.62), box.y + 12, { steps: 6 }); await page.mouse.up();
       const start = await page.locator("[data-live-chart]").getAttribute("data-live-follow");
       await page.keyboard.down("Control"); await page.mouse.wheel(0, -400); await page.mouse.wheel(0, -400); await page.keyboard.up("Control");
-      await page.mouse.down(); await page.mouse.move(box.x + 1300 > box.x + box.width ? box.x + box.width - 80 : box.x + 1300, box.y + 12, { steps: 6 }); await page.mouse.up();
+      /* 🏷 ICONS3: a drag that starts on a step icon (a button) never moves the chart; start on bare chart, wherever the icons are now. */
+      const bare = await page.evaluate(([x, top, h]) => { for (let y = top + 12; y < top + h - 20; y += 6) { const e = document.elementFromPoint(x, y); if (e?.hasAttribute("data-live-stage") || e?.closest("[data-live-stage] > svg")) return y; } return top + 12; }, [at(0.4), box.y, box.height]);
+      await page.mouse.move(at(0.4), bare);
+      await page.mouse.down(); await page.mouse.move(at(0.92), bare, { steps: 6 }); await page.mouse.up();
       check("zoomed in and dragged back, it stops following until Live is pressed", (await page.locator("[data-live-chart]").getAttribute("data-live-follow")) === "0", `at full width: ${start}`);
       await page.locator("[data-live-follow-key]").click();
       check("Live follows again", (await page.locator("[data-live-chart]").getAttribute("data-live-follow")) === "1");
@@ -170,7 +177,8 @@ if (url) {
     await part("All time", async () => {
       await page.locator('[data-usage-mode="all"]').click();
       const bars = await page.locator("[data-usage-bar]").evaluateAll((els) => els.map((e) => e.getAttribute("data-usage-bar")));
-      check("All time: bars, newest first, with turns and wakes apart", bars.join() === "local_k,local_g,local_c,local_h" && /1 yours 2 wakes/.test((await page.locator("[data-usage-bar]").first().innerText()).replace(/\s+/g, " ")), bars.join());
+      const first = (await page.locator("[data-usage-bar]").first().innerText()).replace(/\s+/g, " ");
+      check("All time: bars, newest first, with turns and wakes apart", bars.join() === "local_k,local_g,local_c,local_h" && /1 yours 2 wakes/.test(first), `${bars.join()} · ${first}`);
     });
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } finally { await browser.close(); }
