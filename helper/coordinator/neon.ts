@@ -26,6 +26,8 @@ import { hasKey } from "../server/ext.ts";
 import { chatLink, checkPicture, GEMINI_URL, NANO_PICS_MAX, NANO_PROMPT_MAX, queueNano, type NanoDeps, type NanoRun } from "../server/nanolink.ts";
 import { fitPrompt } from "./askGemini.ts";
 import { inspirationFor, inspirations } from "./inspiration.ts";
+import { GeminiOutError, clearQueued, isOut, plainTime, readUsage } from "../server/geminiUsage.ts";
+import { heldCount, sendAllHeld } from "../server/geminiGate.ts";
 
 /* ---------- files ---------- */
 export const neonDir = (pleo: string) => join(pleo, "agents", "neon");
@@ -366,6 +368,8 @@ async function roundBody(pleo: string, deps: RoundDeps): Promise<Round> {
   const round: Round = { id, at: now.toISOString(), why: deps.why ?? "J", notes: 0, pictures: 0, state: "working", sent: [], answers: 0 };
   const end = (r: Round) => { r.ms = Date.now() - now.getTime(); st.last = r; st.rounds = [...st.rounds.filter((x) => x.id !== r.id), r]; saveState(pleo, st); return r; };
   if (s.stopped && round.why === "auto") return end({ ...round, state: "skipped", error: "Neon is stopped" });
+  const use = readUsage(pleo);
+  if (isOut(use, now)) return end({ ...round, state: "skipped", error: `Gemini is out of usage until ${plainTime(new Date(use.until!), now)}: Neon reads your notes then` });
   if (st.roundsToday >= s.dailyCap) return end({ ...round, state: "skipped", error: `today's ${s.dailyCap} rounds are used (Builder settings → Neon)` });
   const presses = newPresses(pleo, st.cursor);
   if (!presses.length) return end({ ...round, state: "skipped", error: "nothing new from J since the last round" });
@@ -410,6 +414,7 @@ async function roundBody(pleo: string, deps: RoundDeps): Promise<Round> {
     appendFileSync(join(F.log(pleo), "rounds.jsonl"), JSON.stringify({ id, at: round.at, notes: notes.length, sent: round.sent.map((x) => ({ to: x.to, code: x.code, road: x.road })) }) + "\n");
     return end({ ...round, state: "done" });
   } catch (e) {
+    if (e instanceof GeminiOutError || /out of usage/.test(String((e as Error).message))) { st.roundsToday = Math.max(0, st.roundsToday - 1); return end({ ...round, state: "skipped", error: String((e as Error).message).split("\n")[0]!.slice(0, 300) }); } // not a round used
     return end({ ...round, state: "failed", error: String((e as Error).message ?? e).split("\n")[0]!.slice(0, 300) });
   }
 }
@@ -451,6 +456,9 @@ export function deliver(pleo: string, round: string, a: NeonAnswer, now = new Da
 /** Looks every `everyMs`: Neon on, not stopped, new presses quiet for `debounceMs` → one round. Returns a stop. */
 export function watchNeon(pleo: string, deps: RoundDeps = {}, everyMs = 30_000): () => void {
   const tick = () => {
+    /* ♊ NEONLEAD: usage is back and J pressed while it was out → everything waiting goes in ONE Send all, by itself */
+    const u = readUsage(pleo);
+    if (u.queued && !isOut(u)) { clearQueued(pleo); try { sendAllHeld(pleo, deps.nano ?? {}, u.queued.chatUrl || neonSettings(pleo).chatUrl || undefined); } catch { /* says nothing: the list stays */ } }
     const s = neonSettings(pleo);
     if (!s.on || s.stopped || running) return;
     const fresh = newPresses(pleo, neonState(pleo).cursor);
@@ -470,7 +478,11 @@ export function neonView(pleo: string) {
   let waitingNotes = 0;
   try { if (statSync(F.presses(pleo)).size) waitingNotes = newPresses(pleo, st.cursor).length; } catch { /* no file */ }
   const d = readDispatch(pleo);
-  return { ok: true as const, settings: s, running: !!running, waitingNotes, roundsToday: st.day === new Date().toISOString().slice(0, 10) ? st.roundsToday : 0, last: st.last, rounds: st.rounds.slice(-8).reverse(), dispatchWaiting: d.items.filter((x) => x.state === "waiting").length, ratings: readRatings(pleo).slice(-20) };
+  const u = readUsage(pleo), out = isOut(u);
+  let held = 0; try { held = heldCount(pleo); } catch { /* none */ }
+  /* ♊ NEONLEAD: Gemini's usage, plainly (agents/ext/nano/usage.json) */
+  const usage = { ...u, out, untilSays: out ? plainTime(new Date(u.until!)) : "", held, queued: !!u.queued };
+  return { ok: true as const, usage, settings: s, running: !!running, waitingNotes, roundsToday: st.day === new Date().toISOString().slice(0, 10) ? st.roundsToday : 0, last: st.last, rounds: st.rounds.slice(-8).reverse(), dispatchWaiting: d.items.filter((x) => x.state === "waiting").length, ratings: readRatings(pleo).slice(-20) };
 }
 /** One logged prompt or answer, by round id (the Builder's prompt review). */
 export function neonLog(pleo: string, id: string, what: "prompt" | "answer"): string | null {

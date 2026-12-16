@@ -14,7 +14,7 @@
  *   node tests/neonlead.mjs            (from a work-* checkout beside Pleo's agents/)
  *
  * Covers: helper/coordinator/neon.ts, helper/server/nanolink.ts (waitForJ, 15 min), helper/server/geminiGate.ts (sendAllHeld),
- * helper/server/ext.ts (/ext/nano/neon…), helper/server/server.ts (watchNeon), agents/neon/mailbox.mjs, agents/hooks/stop.mjs
+ * helper/server/geminiUsage.ts (out of usage, usage.json, the one queue), helper/server/ext.ts (/ext/nano/neon…), helper/server/server.ts (watchNeon), agents/neon/mailbox.mjs, agents/hooks/stop.mjs
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
@@ -50,7 +50,7 @@ const GEMINI = `<!doctype html><meta charset=utf-8><title>Gemini</title><body><d
 <script>
   const ed = document.querySelector(".ql-editor"), send = document.querySelector(".send-button"), inp = document.querySelector("input[type=file]");
   window.__heard = JSON.parse(sessionStorage.heard || "[]"); window.__files = JSON.parse(sessionStorage.files || "[]");
-  window.__answers = ${JSON.stringify(answers)}; window.__n = Number(sessionStorage.n || 0);
+  window.__answers = JSON.parse(sessionStorage.answers || "null") || ${JSON.stringify(answers)}; window.__n = Number(sessionStorage.n || 0);
   inp.addEventListener("change", () => { for (const f of inp.files) { window.__files.push(f.name); const d = document.createElement("div"); d.className = "file-preview"; document.getElementById("prev").append(d); } sessionStorage.files = JSON.stringify(window.__files); });
   ed.addEventListener("input", () => { send.disabled = !ed.textContent.trim(); });
   send.addEventListener("click", () => {
@@ -211,6 +211,47 @@ try {
   check("5 his words are never cleared or sent", /you were typing/.test(gave) && (await gpage.evaluate(() => document.querySelector(".ql-editor").textContent)) === "J is writing this");
   await gpage.evaluate(() => { document.querySelector(".ql-editor").textContent = ""; });
   check("5 once his box is empty, it goes", (await L.waitForJ(gpage, () => {}, 4000).then(() => "went", (e) => e.message)) === "went");
+
+  // 8 Gemini out of usage (J, 16 Dec: "you should have realized neon is out of usage right now")
+  const U = await import("../helper/server/geminiUsage.ts");
+  const at = new Date(2026, 11, 16, 19, 0);
+  const o1 = U.outOfUsage("You've reached your limit for Gemini 3 Pro until Dec 17, 2:30 AM. Upgrade for higher limits.", at);
+  check("8 Gemini's out-of-usage words are read, with the time it comes back", !!o1 && !o1.guessed && o1.until.getDate() === 17 && o1.until.getHours() === 2 && o1.until.getMinutes() === 30, JSON.stringify(o1));
+  const o2 = U.outOfUsage("I can't create more images for you today. Try again tomorrow at 9 AM.", at), o3 = U.outOfUsage("You have reached your daily limit. Your limit resets in 3 hours.", at), o4 = U.outOfUsage("You've hit your usage limit.", at);
+  check("8 other wordings: tomorrow at 9, in 3 hours, and no time (an hour, said as a guess)", o2?.until.getDate() === 17 && o2.until.getHours() === 9 && o3?.until.getTime() === at.getTime() + 3 * 3_600_000 && o4?.guessed === true && o4.until.getTime() === at.getTime() + 3_600_000, JSON.stringify([o2, o3, o4]));
+  check("8 an ordinary answer is not read as out", U.outOfUsage("Here are the 10 pictures. The barrel limit on length is 71 cm.", at) === null && U.outOfUsage(JSON.stringify(GOOD), at) === null);
+  for (const [i, tt] of ["A creeper", "The ring", "The M14"].entries()) writeFileSync(join(wait, `nano--out${i}.json`), JSON.stringify({ prompt: `Make ${tt}.`, title: tt, from: "neon-mobs", pictures: [] }));
+  await gpage.evaluate(() => { sessionStorage.answers = JSON.stringify(["You've reached your limit for Gemini 3 Pro until Dec 17, 2:30 AM. Upgrade for higher limits."]); sessionStorage.n = 0; window.__answers = JSON.parse(sessionStorage.answers); window.__n = 0; });
+  const t8 = Date.now();
+  const so = await call(h.port, "POST", "/ext/nano/neon/send-all", {});
+  const outNow = await until(() => { try { return readJ(join(pleo, "agents", "ext", "nano", "usage.json")).state === "out" && readdirSync(wait).filter((n) => /^nano--out\d\.json$/.test(n)).length === 3; } catch { return false; } }, 60_000);
+  const use = readJ(join(pleo, "agents", "ext", "nano", "usage.json"));
+  check("8 out of usage is caught at once, not after 15 minutes", so.body?.ok === true && !!outNow && Date.now() - t8 < 45_000, `${Date.now() - t8} ms ${JSON.stringify(use)}`);
+  check("8 usage.json says out, until when, Gemini's words, and that J's press waits", use.state === "out" && new Date(use.until).getHours() === 2 && /reached your limit/.test(use.said) && !!use.queued && !!use.checkedAt, JSON.stringify(use));
+  const held8 = readdirSync(wait).filter((n) => /^nano--out\d\.json$/.test(n)).map((n) => readJ(join(wait, n)));
+  check("8 all three wait on the list again, saying why", held8.length === 3 && held8.every((j) => /out of usage until/.test(j.lastError ?? "")), JSON.stringify(held8.map((j) => j.lastError)));
+  const nv = (await call(h.port, "GET", "/ext/nano/neon")).body;
+  check("8 the Neon row says it plainly, with the time", nv?.usage?.out === true && /2:30/.test(nv.usage.untilSays) && nv.usage.queued === true && nv.usage.held >= 3, JSON.stringify(nv?.usage));
+  const ns = (await call(h.port, "GET", "/ext/nano")).body;
+  check("8 the 🍌 panel's state carries it too", ns?.usage?.state === "out", JSON.stringify(ns?.usage));
+  const heardOut = (await gpage.evaluate(() => window.__heard)).length;
+  const again = await call(h.port, "POST", "/ext/nano/neon/send-all", {});
+  await new Promise((r) => setTimeout(r, 1500));
+  check("8 Send all while out sends nothing and says when it goes", again.body?.ok === true && again.body.batches === 0 && /out of usage until .*2:30.*by themselves/.test(again.body.says) && (await gpage.evaluate(() => window.__heard)).length === heardOut, JSON.stringify(again.body));
+  const presses8 = [...more, { at: "2026-12-16T12:00:00.000Z", kind: "note", note: "third" }, { at: "2026-12-16T13:00:00.000Z", kind: "note", note: "fourth" }];
+  writeFileSync(join(H, "console-presses.json"), JSON.stringify(presses8));
+  const r8 = await N.runRound(pleo, { nano: { openPage, url: GURL, env: {} } });
+  check("8 a Neon round while out is skipped, saying so (no round used)", r8.state === "skipped" && /out of usage until/.test(r8.error ?? ""), JSON.stringify(r8));
+  // usage comes back: the one queue goes out by itself, together
+  await gpage.evaluate(() => { sessionStorage.answers = JSON.stringify(["Here they are, one picture each. For J: score them."]); sessionStorage.n = 0; window.__answers = JSON.parse(sessionStorage.answers); window.__n = 0; });
+  writeFileSync(join(pleo, "agents", "ext", "nano", "usage.json"), JSON.stringify({ ...use, until: new Date(Date.now() - 1000).toISOString() }));
+  const stopW = N.watchNeon(pleo, { nano: { openPage, url: GURL, env: {} } }, 300);
+  const back = await until(() => ["out0", "out1", "out2"].every((id) => existsSync(join(pleo, "agents", "ext", "nano", "jobs", `${id}.answer.json`))), 60_000);
+  stopW();
+  const heardBack = await gpage.evaluate(() => window.__heard);
+  const use2 = readJ(join(pleo, "agents", "ext", "nano", "usage.json"));
+  check("8 when usage is back, all of it goes by itself in ONE Send all", !!back && heardBack.length === heardOut + 1 && /3 design requests/.test(heardBack[heardBack.length - 1] ?? "") && /The ring/.test(heardBack[heardBack.length - 1]), `${heardBack.length - heardOut} ${(heardBack[heardBack.length - 1] ?? "").slice(0, 80)}`);
+  check("8 usage.json is back to ok, the queue emptied", use2.state === "ok" && !use2.queued && !!use2.sentAt, JSON.stringify(use2));
 } catch (e) { fails++; console.log(`FAIL threw: ${e.stack}`); }
 finally { await h?.close?.(); await browser.close(); gem.close(); try { rmSync(pleo, { recursive: true, force: true }); } catch {} }
 console.log(`\n${passes} passed, ${fails} failed`);

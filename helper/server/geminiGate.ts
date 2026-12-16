@@ -12,6 +12,7 @@
  *   Pressed → waiting/sent/, Not now → waiting/no/ (kept, never deleted). Answer: agents/ext/<road>/jobs/<id>.answer.json,
  *   as before. A part that fails comes back to waiting, with the reason, and only the failed parts.
  */
+import { isOut, plainTime, queueForReturn, readUsage } from "./geminiUsage.ts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, normalize, sep } from "node:path";
@@ -201,9 +202,12 @@ export const SEND_ALL_HEAD = (n: number) => [
   "5. End like a coordinator, under \"For J:\": what you made, what is left for your next turn, and the ONE thing J should do now.",
   "",
 ].join("\n");
-export function sendAllHeld(pleo: string, nano: NanoDeps, chatUrl?: string): Done & { batches?: number; count?: number } {
+export function sendAllHeld(pleo: string, nano: NanoDeps, chatUrl?: string): Done & { batches?: number; count?: number; out?: string } {
   const all = namesIn(dirOf(pleo)).map((n) => ({ n, j: load(pleo, n) })).filter((x) => x.j && x.j.held.road === "nano" && !x.j.held.stop && !x.j.parts.length && !x.j.files.length) as { n: string; j: NonNullable<ReturnType<typeof load>> }[];
   if (!all.length) return no(400, "nothing is waiting that can go together (a code review or a model from ＋ Models keeps its own Send)");
+  /* ♊ NEONLEAD: Gemini out of usage → nothing goes now; all of it goes in one Send all, by itself, when usage is back */
+  const use = readUsage(pleo);
+  if (isOut(use)) { queueForReturn(pleo, chatUrl); return { ok: true, says: `Gemini is out of usage until ${plainTime(new Date(use.until!))}. All ${all.length} wait here and go in one Send all by themselves then.`, batches: 0, count: all.length, out: use.until }; }
   /* ♊ NEONLEAD (J: "the images ive imported as inspiration esp for the ring"): each request takes up to 2 of J's inspiration pictures for its subject */
   const pool = inspirations(pleo);
   const extra = new Map<string, { abs: string; subject: string }[]>();
@@ -233,6 +237,7 @@ export function sendAllHeld(pleo: string, nano: NanoDeps, chatUrl?: string): Don
         if (r.state === "done") answer(pleo, "nano", m[2]!, { ok: true, together: b.length, k: b.indexOf(x), title: x.j.held.title, id: r.id, pictures: r.pictures.map((p) => join(pleo, p)), text: r.text ?? "", chatUrl: r.chatUrl ?? "" });
         else hold(pleo, "nano", m[2]!, { ...x.j.raw, lastError: r.error ?? "it did not go" });
       }
+      if (r.state !== "done" && r.out) queueForReturn(pleo, chatUrl); // out of usage: the whole list goes again, together
     }).catch(() => undefined);
   }
   return { ok: true, says: `Sent all ${all.length} to the Neon chat${batches.length > 1 ? ` in ${batches.length} messages (10 pictures each at most)` : " in one message"}: it sorts them and makes the pictures there.`, batches: batches.length, count: all.length };
