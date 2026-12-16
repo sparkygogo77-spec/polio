@@ -234,19 +234,34 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
     await page.waitForTimeout(1000);
     const s = await page.evaluate((sel) => {
       const all = document.querySelectorAll(sel); const last = all[all.length - 1] as HTMLElement | undefined;
-      const stop = !!document.querySelector('button[aria-label*="Stop" i]');
+      const stop = !!document.querySelector('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button.stop-button');
       const imgs = last ? [...last.querySelectorAll("img")].filter((i) => (i as HTMLImageElement).naturalWidth >= 200 && !(i as HTMLImageElement).src.startsWith("data:image/svg")).length : 0;
-      const loading = !!last?.querySelector('[class*="loading" i], [class*="placeholder" i] mat-progress-spinner, mat-progress-bar');
-      return { len: (last?.innerText ?? "").length + imgs * 1000, stop, loading };
+      const loading = !!last?.querySelector('[class*="loading" i], [class*="thinking" i][class*="active" i], mat-progress-spinner, mat-progress-bar');
+      const rawText = (last?.innerText ?? "").trim();
+      const onlyThinking = /^show thinking\s*$/i.test(rawText);
+      return { len: rawText.length + imgs * 1000, stop, loading, onlyThinking };
     }, RESPONSE);
-    quiet = !s.stop && !s.loading && s.len === lastLen && s.len > 0 ? quiet + 1 : 0;
+    quiet = !s.stop && !s.loading && !s.onlyThinking && s.len === lastLen && s.len > 0 ? quiet + 1 : 0;
     lastLen = s.len;
-    if (quiet >= 3) break;
+    if (quiet >= 6) break;
   }
 
   setStep("saving the pictures");
   const last = page.locator(RESPONSE).last();
-  const text = (await last.innerText().catch(() => "")).trim().slice(0, 60_000);
+  /* ♊ GEMREVIEW fix: strip raw SVG/HTML code blocks and UI chrome from run.text so the 2 KB Claude context keeps real prose. */
+  const text = (await last.evaluate((el) => {
+    const clone = el.cloneNode(true) as HTMLElement;
+    for (const btn of clone.querySelectorAll('button, [class*="copy-button" i]')) btn.remove();
+    for (const pre of clone.querySelectorAll("pre")) {
+      const c = (pre.textContent ?? "").trim().slice(0, 400).toLowerCase();
+      if (/^(<\?xml|<!--|<svg|<!doctype html|<html)/.test(c)) {
+        const note = document.createElement("span");
+        note.textContent = " [drawing saved] ";
+        (pre.closest("code-block") ?? pre).replaceWith(note);
+      }
+    }
+    return (clone.innerText ?? clone.textContent ?? "").trim();
+  }).catch(async () => (await last.innerText().catch(() => "")).trim())).slice(0, 60_000);
   const imgs = last.locator("img");
   const pictures: { mime: string; data: Buffer }[] = [];
   for (let i = 0, n = await imgs.count(); i < n; i++) {
@@ -325,8 +340,9 @@ async function attach(page: NanoPage, files: string[], kind: "image" | "text" = 
     }
   }
   if (!done) throw new Error("Gemini's upload is not on the page");
+  const want = had + Math.max(1, files.length);
   const until = Date.now() + 45_000;
-  while ((await previews()) < had + 1 && Date.now() < until) await page.waitForTimeout(400);
+  while ((await previews()) < want && Date.now() < until) await page.waitForTimeout(400);
   if (kind === "text" && (await previews()) < had + 1) throw new Error("Gemini did not take the files"); // never the words without what they are about
 }
 
