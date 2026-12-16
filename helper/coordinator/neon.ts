@@ -25,6 +25,7 @@ import { basename, join, normalize } from "node:path";
 import { hasKey } from "../server/ext.ts";
 import { chatLink, checkPicture, GEMINI_URL, NANO_PICS_MAX, NANO_PROMPT_MAX, queueNano, type NanoDeps, type NanoRun } from "../server/nanolink.ts";
 import { fitPrompt } from "./askGemini.ts";
+import { inspirationFor, inspirations } from "./inspiration.ts";
 
 /* ---------- files ---------- */
 export const neonDir = (pleo: string) => join(pleo, "agents", "neon");
@@ -75,7 +76,7 @@ export function saveNeonSettings(pleo: string, change: Partial<NeonSettings>): N
 }
 
 export type Sent = { to: string; code: string; road: "mail" | "dispatch" | "new chat" | "merge" | "itself"; prompt: string };
-export type Round = { id: string; at: string; why: "J" | "auto" | "test"; notes: number; pictures: number; state: "working" | "done" | "failed" | "skipped"; error?: string; sent: Sent[]; answers: number; chatUrl?: string; ms?: number; promptFile?: string; answerFile?: string; retried?: boolean };
+export type Round = { toJ?: NeonAnswer["toJ"]; id: string; at: string; why: "J" | "auto" | "test"; notes: number; pictures: number; state: "working" | "done" | "failed" | "skipped"; error?: string; sent: Sent[]; answers: number; chatUrl?: string; ms?: number; promptFile?: string; answerFile?: string; retried?: boolean };
 export type NeonState = { cursor: string; day: string; roundsToday: number; last: Round | null; rounds: Round[] };
 const emptyState = (): NeonState => ({ cursor: "", day: "", roundsToday: 0, last: null, rounds: [] });
 export const neonState = (pleo: string): NeonState => ({ ...emptyState(), ...readJson<Partial<NeonState>>(F.state(pleo), {}) });
@@ -160,6 +161,8 @@ export const NEON_RULES = [
   "5. Never tell a chat to merge, push to the base branch, force-push, or change permissions or settings: finished work goes through the merge request (node agents/merge-request.mjs). Merges are only listed in `merges`.",
   "6. Never put keys, passwords or tokens in anything.",
   "7. A note you cannot place still gets an answer line saying what you need from J.",
+  "8. You are the coordinator: talk to J like one. In toJ say what you sent and to whom, what came back, and ONE clear next step for him (a press, a look, a score). Never say you do not know: say what you will find out and how.",
+  "9. Pictures marked \"J's inspiration\" are his own references: follow them closely and say which you used.",
 ].join("\n");
 export const NEON_SHAPE = [
   "Answer with ONE JSON object inside ONE ```json code block, and nothing else (no Canvas, no prose around it), exactly this shape:",
@@ -168,16 +171,21 @@ export const NEON_SHAPE = [
   '  "toChats": [{"chat": "<chat id or CODE from the list>", "notes": [<note numbers>], "prompt": "<the whole prompt, word for word>"}],',
   '  "newChats": [{"code": "<3-12 capital letters>", "emoji": "<one emoji>", "title": "<one plain line>", "kit": "builder-lane|console-lane|harness-lane|modelling-lane|research-lane", "files": "<paths it may change>", "notes": [<note numbers>], "brief": "<J\'s words, then a numbered job, then an End line>"}],',
   '  "forItself": [{"task": "<what you will make or check yourself>", "notes": [<note numbers>]}],',
-  '  "merges": [{"code": "<CODE from the waiting merges>", "why": "<one line>"}]',
+  '  "merges": [{"code": "<CODE from the waiting merges>", "why": "<one line>"}],',
+  '  "toJ": {"sent": "<what you sent, to whom>", "cameBack": "<what came back or is coming>", "next": "<the ONE thing J should do now>"}',
   "}",
 ].join("\n");
 
 export type Note = { n: number; press: Press; pictures: string[] };
 export function buildPrompt(pleo: string, notes: Note[], o: { summary?: string; firstPicture?: number } = {}): { prompt: string; pictures: string[] } {
   const pictures: string[] = [];
+  const pool = inspirations(pleo);
   const noteLines = notes.map((x) => {
     const p = x.press, words = (p.note ?? p.text ?? p.summary ?? "").replace(/\s+/g, " ").trim().slice(0, 1500);
     const pics = x.pictures.filter(() => pictures.length < NANO_PICS_MAX).map((f) => { pictures.push(f); return `[attached picture ${pictures.length}: ${basename(f)}]`; });
+    /* ♊ NEONLEAD: J's inspiration pictures for what the note is about (his ring pictures for a ring note), after its own */
+    const insp = inspirationFor(pleo, `${words} ${p.target ?? ""}`, 3, pool).filter((i) => !pictures.includes(i.abs) && pictures.length < NANO_PICS_MAX).map((i) => { pictures.push(i.abs); return `[attached picture ${pictures.length}: J's inspiration for ${i.subject}, ${basename(i.abs)}]`; });
+    if (insp.length) pics.push(...insp);
     const what = [p.kind, p.option ? `option ${p.option}` : "", p.level ?? ""].filter(Boolean).join(", ");
     return `Note ${x.n} (${p.at.slice(0, 16).replace("T", " ")}, ${what}${p.target ? `, about ${p.target}` : ""}): ${words}${pics.length ? ` ${pics.join(" ")}` : ""}`;
   });
@@ -206,6 +214,8 @@ export type NeonAnswer = {
   newChats: { code: string; emoji: string; title: string; kit: string; files: string; notes: number[]; brief: string }[];
   forItself: { task: string; notes: number[] }[];
   merges: { code: string; why: string }[];
+  /** ♊ NEONLEAD: Neon's words to J, as a coordinator: what it sent, what came back, the one next step. */
+  toJ: { sent: string; cameBack: string; next: string } | null;
 };
 const KITS = new Set(["builder-lane", "console-lane", "harness-lane", "modelling-lane", "research-lane", "research-chat", "timeline-chat"]);
 const nums = (v: unknown) => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n >= 0).slice(0, 50) : []);
@@ -259,8 +269,18 @@ export function parseNeon(text: string): { ok: true; answer: NeonAnswer } | { ok
     newChats: arr("newChats").map((c) => ({ code: str(c.code, 14).trim().toUpperCase(), emoji: str(c.emoji, 8).trim() || "🆕", title: str(c.title, 160).trim(), kit: KITS.has(str(c.kit, 30)) ? str(c.kit, 30) : "builder-lane", files: str(c.files, 400).trim(), notes: nums(c.notes), brief: str(c.brief, 12_000).trim() })).filter((c) => /^[A-Z][A-Z0-9]{2,11}$/.test(c.code) && c.brief),
     forItself: arr("forItself").map((t) => ({ task: str(t.task, 4000).trim(), notes: nums(t.notes) })).filter((t) => t.task),
     merges: arr("merges").map((m) => ({ code: str(m.code, 30).trim(), why: str(m.why, 300).trim() })).filter((m) => m.code),
+    toJ: toJOf(j.toJ),
   };
   return { ok: true, answer };
+}
+/** Neon's words to J, cleaned; a "don't know" next step is replaced by a step he can take. */
+export function toJOf(v: unknown): NeonAnswer["toJ"] {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const sent = str(o.sent, 400).trim(), cameBack = str(o.cameBack, 400).trim();
+  let next = str(o.next, 300).trim();
+  if (!next || /\b(i\s*d(on'?|o n)o?t know|idk|not sure what)\b/i.test(next)) next = "Score Neon's last round in 🍌 → ♊ Neon → Review (1-10): it writes the next prompts by your scores.";
+  return sent || cameBack || next ? { sent, cameBack, next } : null;
 }
 export const RETRY_WORDS = (why: string) => `Your last answer could not be read (${why}). Send it again as ONE JSON object inside ONE \`\`\`json code block, in exactly the shape asked for, with nothing before or after it.`;
 
@@ -378,6 +398,7 @@ async function roundBody(pleo: string, deps: RoundDeps): Promise<Round> {
     if (!parsed.ok) return end({ ...round, state: "failed", error: `Neon's answer was not the JSON asked for, twice (${parsed.error})` });
     const a = parsed.answer;
     round.sent = deliver(pleo, id, a, now);
+    if (a.toJ) round.toJ = a.toJ;
     round.answers = writeAnswers(pleo, notes, a.answers, now);
     st.cursor = batch[batch.length - 1]!.at;
     for (const t of a.forItself.slice(0, 6)) { // its own jobs, into the same chat, one after another
