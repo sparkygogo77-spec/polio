@@ -39,7 +39,7 @@ const mid = (b: Box): V3 => [0, 1, 2].map((i) => (b.min[i]! + b.max[i]!) / 2) as
 /** A gun's points, from its parts' boxes (+x the muzzle, +y up): the magazine is inside a pistol's grip; a rifle's grip is behind its trigger. */
 export function gunFit(all: Box, parts: Readonly<Record<string, Box>>): GunFit {
   const length = all.max[0] - all.min[0], tall = all.max[1] - all.min[1], mz = (all.min[2] + all.max[2]) / 2, long = length > 0.5;
-  const scale = Math.round(Math.max(1, Math.min(2.6, 0.56 / Math.max(0.05, length))) * 100) / 100;
+  const scale = Math.round(Math.max(1, Math.min(3.2, 0.7 / Math.max(0.05, length))) /* 🎛 SANDGUN3 (note 168: "my guns are all too small still"): a quarter bigger */ * 100) / 100;
   const trig = parts.trigger ? mid(parts.trigger) : ([all.min[0] + length * 0.35, all.min[1] + tall * 0.6, mz] as V3), mag = parts.mag;
   const pistol = !long && mag && mag.min[0] < trig[0];
   const grip: V3 = pistol ? [(mag.min[0] + mag.max[0]) / 2 + 0.004, mag.min[1] + (mag.max[1] - mag.min[1]) * 0.55, mz] : [Math.max(all.min[0] + 0.02, trig[0] - 0.034), Math.max(all.min[1] + 0.02, trig[1] - 0.03), mz];

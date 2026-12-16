@@ -32,6 +32,8 @@ for (;;) {
 }
 const done = async () => { if (id) { try { await post("/guard/heavy/done", { id }); } catch { /* the Helper lets it go with this pid */ } } };
 const child = spawn(cmd[0], cmd.slice(1), { stdio: "inherit", shell: process.platform === "win32", windowsHide: true });
+// 🚦 HOLDFIX: the turn follows the job's own process, so it ends the moment the job does
+if (id && child.pid) post("/guard/heavy", { id, child: child.pid }).catch(() => { /* the turn still ends with this pid */ });
 const bye = () => { child.kill(); };
 process.on("SIGINT", bye); process.on("SIGTERM", bye);
 child.on("exit", async (code) => { await done(); process.exit(code ?? 1); });

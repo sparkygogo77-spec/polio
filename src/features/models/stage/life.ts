@@ -18,7 +18,7 @@ import { makeSchools, stepFish } from "@/features/creatures/fish";
 import { bodyParts, clipFor, type Scene } from "@/features/creatures/scenes";
 import { actBy, deathClip, fastMove, moveFor, restBy, revive, speedBy, type Mood } from "@/features/creatures/status";
 import { MOVE_TUNE, blendTime, strideCadence, swimFor } from "@/features/creatures/moveTune";
-import { blendInto, mendLoop } from "@/features/creatures/blend";
+import { blendInto, loopClip, mendLoop } from "@/features/creatures/blend";
 import { groupKey } from "../clipGroups";
 import { type TakeTime, fpsOfTimes } from "./common";
 import type { ModelStage } from "../viewer";
@@ -294,8 +294,10 @@ export function playOnly(this: ModelStage, name: string) {
   if (this.life) { this.doClip(name); return; }
   const w = this.world;
   /* 🎬 SIMONE: outside a scene too, so a file with several clips (walk, threat, crush …) plays one at a time. */
-  const c = (w?.clips ?? this.allClips).find((x) => x.name === name);
-  if (!c || !this.mixer) return;
+  const found = (w?.clips ?? this.allClips).find((x) => x.name === name);
+  if (!found || !this.mixer) return;
+  /* 🫨 FEELPACK: round and round with its seam eased, if it is a loop (blend.ts loopClip) */
+  const c = loopClip(found, (n, d, t) => new THREE.AnimationClip(n, d, t));
   this.mixer.stopAllAction();
   this.clips = [c];
   this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
@@ -350,8 +352,8 @@ export function playGroup(this: ModelStage, key: string) {
   if (!cs.length || !this.mixer) return;
   if (cs.length === 1) return this.playOnly(cs[0]!.name);
   this.mixer.stopAllAction();
-  this.clips = cs;
-  for (const c of cs) this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
+  this.clips = cs.map((c) => loopClip(c, (n, d, t) => new THREE.AnimationClip(n, d, t)));
+  for (const c of this.clips) this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
   this.mixer.update(0);
   this.paused = false;
   if (w) w.look.getWorldPosition(w.last);
@@ -363,7 +365,7 @@ export function playGroup(this: ModelStage, key: string) {
 export function playAll(this: ModelStage) {
   if (!this.mixer || this.world) return;
   this.mixer.stopAllAction();
-  this.clips = [...this.allClips];
+  this.clips = this.allClips.map((c) => loopClip(c, (n, d, t) => new THREE.AnimationClip(n, d, t)));
   for (const c of this.clips) this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
   this.mixer.update(0);
   this.dirty = true;
@@ -784,6 +786,7 @@ export function play(this: ModelStage, gltf: { animations: THREE.AnimationClip[]
   this.mainStitch = new Stitch(gltf.scene);
   if (this.clips.length) {
     this.mixer = new THREE.AnimationMixer(gltf.scene);
+    this.clips = this.clips.map((c) => loopClip(c, (n, d, t) => new THREE.AnimationClip(n, d, t)));
     for (const c of this.clips) this.mixer.clipAction(c).setLoop(THREE.LoopRepeat, Infinity).play();
   }
   const timeline = chargeOf(gltf.parser?.json);

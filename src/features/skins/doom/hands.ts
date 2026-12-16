@@ -15,7 +15,10 @@ import type { World } from "@/features/world/world";
 import { Ball, Beam, Sparks, type Look } from "./crackle";
 import { Bolts, Runes } from "./runes";
 import type { Power } from "./rig";
-import { dialsNow, feelNow, nextFeel, type Dials, type Feel } from "./feels";
+import { dialsNow, feelNow, feelPower, nextFeel, type Dials, type Feel } from "./feels";
+import { powerDials } from "./powerDials";
+import { postFeel } from "@/features/playtest/feel/bus";
+import { postQuake } from "@/features/creatures/smart/quakes";
 import { Embers, Glow, Lamps, Molten, Pieces, Rift, Rings, Smoke, type RendBlocks } from "./rend";
 
 type V3 = [number, number, number];
@@ -47,20 +50,22 @@ export class DoomHands {
   private reach = 0; private time = 0; private slow = 0; private heat = 0; private still = 0; private flash = 0; private hotUntil = 0; private bored = 0;
   private hurtAt = new Map<string, number>();
   private last = { dist: 0, on: "" };
+  /** 🫨 FEELPACK: the beam reached something last frame; seconds to the next held-beam feel. */
+  private wasThere = false; private holdFeel = 0;
   private look: Look;
   private base: { a: THREE.Color; b: THREE.Color };
   private kit: Kit | null = null;
-  private shots: { at: THREE.Vector3; dir: THREE.Vector3; size: number; gone: number; ball: Ball }[] = [];
+  private shots: { at: THREE.Vector3; dir: THREE.Vector3; size: number; gone: number; ball: Ball; speed: number; blast: number }[] = [];
   private bursts: { at: THREE.Vector3; size: number; t: number; ball: Ball; seed: number }[] = [];
   private feelId = "";
 
   constructor(energy = "#1fd65a", core = "#f2ffd0") { this.base = { a: new THREE.Color(energy), b: new THREE.Color(core) }; this.look = { a: this.base.a.clone(), b: this.base.b.clone() }; }
-  take(p: Power) { this.power = p; this.firing = false; this.charge = 0; this.reach = 0; }
+  take(p: Power) { this.power = p; feelPower(p); this.firing = false; this.charge = 0; this.reach = 0; }
   get held() { return this.power === "sphere" || this.power === "nova"; }
   use(down: boolean) {
     if (down === this.firing) return;
     this.firing = down;
-    if (down) { this.fired++; this.reach = 0; this.charge = 0; } else if (this.held && this.charge > 0.08) this.let = 1;
+    if (down) { this.fired++; this.reach = 0; this.charge = 0; this.wasThere = false; this.holdFeel = 0.35; if (!this.held && this.shown) postFeel("doom_beam_start", 1); } else if (this.held && this.charge > 0.08) this.let = 1;
   }
   hide() { this.shown = false; this.firing = false; this.charge = 0; }
   /** V: the next feel. */
@@ -125,7 +130,7 @@ export class DoomHands {
   }
   private burst(c: PowerCtx, at: THREE.Vector3, size: number, dig: number) {
     const k = this.make(c.scene), ball = this.ball(), box = new THREE.Box3(), p = new THREE.Vector3(), f = feelNow(), d = dialsNow();
-    k.group.add(ball.mesh); this.bursts.push({ at: at.clone(), size, t: 0, ball, seed: Math.random() * 40 }); this.shake = Math.min(2.4 + (f.id === "classic" ? 0 : 1.6), this.shake + size * 0.5 * f.shake * d.shake * (f.id === "classic" ? 1 : 1.7));
+    k.group.add(ball.mesh); this.bursts.push({ at: at.clone(), size, t: 0, ball, seed: Math.random() * 40 }); postFeel("doom_beam_impact", Math.min(1, 0.35 + size * 0.12)); this.shake = Math.min(2.4 + (f.id === "classic" ? 0 : 1.6), this.shake + size * 0.5 * f.shake * d.shake * (f.id === "classic" ? 1 : 1.7));
     for (let i = 0; i < 40; i++) k.sparks.throw(at, any(0.2).normalize(), size * 3.4 * (0.4 + Math.random()), 0.2, size * 0.07, 0.9);
     for (let i = 0; i < 4 + Math.round(f.bolts * 3); i++) k.bolts.strike(at, at.clone().addScaledVector(any(0.3).normalize(), size * 1.3), size * 0.07, 0.35);
     for (const b of c.creatures()) { box.setFromObject(b.root); if (box.isEmpty() || box.distanceToPoint(at) > size * 1.35) continue; box.getCenter(p).sub(at); this.hurt(b, p, 0.1); }
@@ -133,6 +138,7 @@ export class DoomHands {
     /* 🎭 DOOMBEAM: a real crater, a ring along the ground, a flash on the world, and the air full of stone */
     c.blocks.index(c.worldRoot, at);
     const before = k.rift.cut; k.rift.crater(at, dig * (1 + 0.5 * d.ruin), this.feet(c), c.blocks, c.world, f); this.broke += k.rift.cut - before;
+    postQuake(at.x, at.z, 10 + dig * 3);
     k.rings.ring(new THREE.Vector3(at.x, Math.floor(at.y) + 0.06, at.z), size * 2.2); k.rings.ring(new THREE.Vector3(at.x, Math.floor(at.y) + 0.1, at.z), size * 1.3);
     for (let i = 0; i < f.embers * 6; i++) k.embers.throw(at, any(0.6).normalize().multiplyScalar(8 + Math.random() * 16), 0.07, 1.2);
     for (let i = 0; i < f.smoke * 5; i++) k.smoke.puff(at.clone().add(any().multiplyScalar(size)), any(0.4).multiplyScalar(4), 0.9 + Math.random(), new THREE.Color(f.soot), 3.2);
@@ -172,11 +178,11 @@ export class DoomHands {
 
   /** The two beams. */
   private pour(c: PowerCtx, K: Kit, eye: THREE.Vector3, dir: THREE.Vector3, on: boolean, f: Feel, d: Dials) {
-    const t = this.time, dt = c.dt, twin = this.power === "twin", [R, L] = c.palms, p = on ? clamp((this.k - 0.5) * 2.4, 0, 1) : clamp(this.k * 1.6 - 0.35, 0, 1), classic = f.id === "classic";
+    const t = this.time, dt = c.dt, twin = this.power === "twin", pd = powerDials(this.power), [R, L] = c.palms, p = on ? clamp((this.k - 0.5) * 2.4, 0, 1) : clamp(this.k * 1.6 - 0.35, 0, 1), classic = f.id === "classic";
     if (p <= 0.01) { this.reach = 0; this.heat = 0; return; }
     this.slow -= dt; this.bored -= dt;
     if (on && this.slow <= 0) { // twenty looks a second is plenty, and cheap
-      this.slow = 0.05; const m = this.meet(c, eye, dir, FAR, twin ? 0.35 : 0.2); this.last = { dist: m.dist, on: m.being?.id ?? m.block?.kind ?? "" };
+      this.slow = 0.05; const m = this.meet(c, eye, dir, pd.reach ?? FAR, twin ? 0.35 : 0.2); this.last = { dist: m.dist, on: m.being?.id ?? m.block?.kind ?? "" };
       if (this.reach >= m.dist - 1.5) {
         if (m.being) this.hurt(m.being, dir, twin ? 0.25 : 0.4);
         if (classic || d.ruin <= 0.01) {
@@ -186,14 +192,14 @@ export class DoomHands {
           /* 🎭 DOOMBEAM: into the ground, a ravine; into a wall, a bore */
           c.blocks.index(c.worldRoot, new THREE.Vector3(...m.block.at));
           const before = K.rift.cut, ground = (m.block.face?.[1] ?? 0) === 1 || dir.y < -0.3, feet = this.feet(c);
-          if (ground) { const ff = twin ? { ...f, width: f.width + 1, depth: f.depth * 1.2 } : f; K.rift.hit(m.block.at, dir, ff, d, feet); }
+          if (ground) { const ff = twin ? { ...f, width: f.width + 1, depth: f.depth * 1.2 } : f; K.rift.hit(m.block.at, dir, ff, d, feet); postQuake(m.block.at[0] + 0.5, m.block.at[2] + 0.5, 12 + 4 * ff.width); }
           else if (this.bored <= 0) { this.bored = 0.09; K.rift.bore(m.block.at, dir, (twin ? 1.9 : 1.3) * Math.max(0.5, f.width) * (0.6 + 0.4 * d.width), Math.round(2 * Math.max(0.5, d.ruin)), feet, c.blocks, c.world, f); }
           this.broke += K.rift.cut - before; this.hotUntil = Math.max(this.hotUntil, this.time + f.cool * 1.4 + 1);
         }
       }
     }
-    this.reach = Math.min(this.last.dist, on ? this.reach + dt * 95 : this.reach);
-    const far = eye.clone().addScaledVector(dir, Math.max(1.6, this.reach)), breathe = 1 + Math.sin(t * 23) * 0.035 + Math.sin(t * 9.1) * 0.05, there = this.reach >= this.last.dist - 0.2 && this.last.dist < FAR - 1;
+    this.reach = Math.min(this.last.dist, on ? this.reach + dt * (pd.run ?? 95) : this.reach);
+    const far = eye.clone().addScaledVector(dir, Math.max(1.6, this.reach)), breathe = 1 + Math.sin(t * 23) * 0.035 + Math.sin(t * 9.1) * 0.05, there = this.reach >= this.last.dist - 0.2 && this.last.dist < (pd.reach ?? FAR) - 1;
     const wd = d.width, flow = f.flow * d.speed, skin = classic ? 1 : f.skin, glowK = d.glow, vis = classic ? 0 : 1;
     const flick = 1 + f.flicker * (Math.sin(t * 47) * 0.3 + Math.sin(t * 113.7) * 0.2 + (Math.random() - 0.5) * 0.5);
     if (twin) {
@@ -236,11 +242,18 @@ export class DoomHands {
     if (vis && f.bolts > 0 && Math.random() < dt * f.bolts * 6) { const a = R.clone().lerp(far, Math.random() * 0.7), b = a.clone().addScaledVector(dir, 1.5 + Math.random() * 3).add(any().multiplyScalar(0.5)); K.bolts.strike(a, b, 0.035, 0.12); }
     if (Math.random() < dt * 60) K.sparks.throw(R.clone().lerp(far, Math.random() ** 2 * 0.6), dir, 3.5, 0.75, 1.4 * U, 0.6);
     if (on) this.shake = Math.max(this.shake, (twin ? 0.42 : 0.2) * p * f.shake * d.shake * (classic ? 1 : there ? 2.6 : 1.4));
+    /* 🫨 FEELPACK: the view leans into the beam while it pours (one push about every 0.6 s, overlapping) and punches the
+       moment it lands on something; a twin beam pushes harder. */
+    if (on) {
+      if ((this.holdFeel -= dt) <= 0) { this.holdFeel = 0.6; postFeel("doom_beam_hold", (twin ? 1 : 0.75) * p); }
+      if (there && !this.wasThere) postFeel("doom_beam_impact", (twin ? 1 : 0.8) * Math.max(0.4, f.shake));
+    }
+    this.wasThere = on && there;
   }
   private core(eye: THREE.Vector3, dir: THREE.Vector3) { return eye.clone().addScaledVector(dir, 1.7).add(new THREE.Vector3(0, 0.34, 0)); }
   /** The sphere and the burst while you hold. */
   private gather(c: PowerCtx, K: Kit, eye: THREE.Vector3, dir: THREE.Vector3, f: Feel, d: Dials) {
-    const t = this.time, dt = c.dt, [R, L] = c.palms, q = (this.charge = Math.min(1, this.charge + dt / 1.4)), beat = 1 + Math.sin(t * 17) * 0.03 * (1 + q), core = this.core(eye, dir), ball = this.power === "sphere", vis = f.id !== "classic";
+    const t = this.time, dt = c.dt, [R, L] = c.palms, q = (this.charge = Math.min(1, this.charge + dt / (powerDials(this.power).gather ?? 1.4))), beat = 1 + Math.sin(t * 17) * 0.03 * (1 + q), core = this.core(eye, dir), ball = this.power === "sphere", vis = f.id !== "classic";
     this.shake = Math.max(this.shake, q * 0.25 * f.shake * d.shake);
     if (ball) K.hit.set(core, (3 + 8 * q) * U * beat, clamp(q * 5, 0, 1), t, 0, 1, 2);
     else { K.palms[0].set(R, (2.2 + 3.4 * q) * U * beat, this.k, t, 0, 1, 2); K.palms[1].set(L, (2.2 + 3.4 * q) * U * beat, this.k, t, 0, 1, 9); }
@@ -255,17 +268,18 @@ export class DoomHands {
     if (Math.random() < dt * 50) { const a = any(0.1).normalize(), o = (ball ? core : R.clone().lerp(L, 0.5)).addScaledVector(a, 1.1 + q); K.sparks.throw(o, a.negate(), 3 + q * 3, 0.1, U, 0.45); }
   }
   private release(c: PowerCtx, K: Kit, eye: THREE.Vector3, dir: THREE.Vector3) {
-    const s = 0.4 + 0.6 * this.charge; this.charge = 0;
-    if (this.power === "nova") { this.burst(c, eye.clone().setY(eye.y - 0.7), 5.4 * s, 4.2 * s); return; }
+    const s = 0.4 + 0.6 * this.charge, pd = powerDials(this.power); this.charge = 0;
+    postFeel("doom_cast", s);
+    if (this.power === "nova") { this.burst(c, eye.clone().setY(eye.y - 0.7), 5.4 * s * (pd.radius ?? 1), 4.2 * s * (pd.push ?? 1)); return; }
     const at = this.core(eye, dir), m = this.meet(c, eye, dir, FAR, 0.4), to = eye.clone().addScaledVector(dir, Math.max(3, m.dist)), ball = this.ball();
-    K.group.add(ball.mesh); this.shots.push({ at, dir: to.sub(at).normalize(), size: 11 * U * s, gone: 0, ball }); this.shake += 0.6;
+    K.group.add(ball.mesh); this.shots.push({ at, dir: to.sub(at).normalize(), size: 11 * U * s * (pd.size ?? 1), gone: 0, ball, speed: pd.speed ?? 30, blast: pd.blast ?? 1 }); this.shake += 0.6;
   }
   /** Thrown spheres and opening bursts. */
   private fly(c: PowerCtx, K: Kit) {
     const t = this.time, dt = c.dt, f = feelNow(), d = dialsNow(), vis = f.id !== "classic";
     for (const s of [...this.shots]) {
-      const go = 30 * dt, m = this.meet(c, s.at, s.dir, go + s.size, s.size * 0.5); s.gone += go;
-      if (m.being || m.block || s.gone > FAR) { s.at.addScaledVector(s.dir, Math.max(0, m.dist - 0.2)); this.burst(c, s.at, s.size * 4.6, 0.9 + s.size * 2.4); s.ball.dispose(); s.ball.mesh.removeFromParent(); this.shots.splice(this.shots.indexOf(s), 1); continue; }
+      const go = s.speed * dt, m = this.meet(c, s.at, s.dir, go + s.size, s.size * 0.5); s.gone += go;
+      if (m.being || m.block || s.gone > FAR) { s.at.addScaledVector(s.dir, Math.max(0, m.dist - 0.2)); this.burst(c, s.at, s.size * 4.6 * s.blast, (0.9 + s.size * 2.4) * s.blast); s.ball.dispose(); s.ball.mesh.removeFromParent(); this.shots.splice(this.shots.indexOf(s), 1); continue; }
       s.at.addScaledVector(s.dir, go); s.ball.set(s.at, s.size * 1.35, 1, t, 0, 0, 6);
       if (vis) { K.flare[1].set(s.at, null, f.core * 2 * d.width, s.size * 2.6 * d.width, f.coreI, f.glowI * d.glow, 1, t, f.flow, f.pulse); K.lamps.mid.position.copy(s.at); K.lamps.mid.intensity = 6 * f.light * d.light; }
       if (Math.random() < dt * 80) K.sparks.throw(s.at, s.dir.clone().negate(), 2.5, 0.8, s.size * 0.09, 0.7);

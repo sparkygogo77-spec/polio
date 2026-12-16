@@ -13,12 +13,13 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { playableClips } from "../cardPlay";
 import { aimBody, dragTurn, freeBody, loadModel, makeBody, type Body, type GridView } from "./body";
+import { Living } from "./living";
 import { OVERHEAD, findClip } from "./moveShots";
 
-type Live = { view: GridView; tint: string; t: number | undefined; paused: boolean };
+type Live = { view: GridView; tint: string; t: number | undefined; paused: boolean; world: "living" | "grid" };
 /** ⭐ RATEPANEL (J, 15 Dec: "when i am swapping between options i want them to assume the exact same camera position"): views given one `camera` name share one turn. */
 const turns = new Map<string, { az: number; el: number }>();
-type Entry = { id: string; canvas: HTMLCanvasElement; body: Body; w: number; h: number; live: () => Live; seen: boolean };
+type Entry = { id: string; canvas: HTMLCanvasElement; body: Body; w: number; h: number; live: () => Live; seen: boolean; living?: Living; on?: boolean };
 
 /* ---- the one renderer ---- */
 const entries = new Set<Entry>();
@@ -35,6 +36,11 @@ function tick() {
     /* Its clock runs true whether or not it is drawn; a fixed time (the queue's player) holds that frame. */
     if (L.t === undefined) { if (!L.paused) e.body.mixer.update(dt); } else e.body.mixer.setTime(e.body.seconds > 0 ? L.t % e.body.seconds : 0);
     if (!e.seen) continue;
+    /* 🎛 SANDGUN3 (note 231): a living place round it, or the grid */
+    const wantLive = L.world === "living";
+    if (wantLive && !e.living) e.living = new Living(e.body);
+    if (e.living && e.on !== wantLive) { e.living.show(wantLive); e.on = wantLive; }
+    if (wantLive) e.living?.step(dt);
     const g = e.canvas.getContext("2d");
     if (!g) continue;
     const pw = Math.max(1, Math.round(e.w * dpr)), ph = Math.max(1, Math.round(e.h * dpr));
@@ -57,6 +63,7 @@ function join(e: Entry): boolean {
     renderer.setPixelRatio(1);
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     bufW = bufH = 0;
     clock.getDelta();
     raf = requestAnimationFrame(tick);
@@ -66,19 +73,20 @@ function join(e: Entry): boolean {
 }
 function leave(e: Entry) {
   entries.delete(e);
+  e.living?.dispose();
   freeBody(e.body);
   if (!entries.size && renderer) { cancelAnimationFrame(raf); renderer.dispose(); renderer.forceContextLoss(); renderer = null; }
 }
 
 /* What a test (or J's console) reads: every single-move view, its shot and where its camera stands from the body. */
-type Hook = () => { id: string; clip: string; shot: string; view: GridView; rel: number[]; centre: number[]; frames: number; turn: { az: number; el: number } }[];
-if (typeof window !== "undefined") (window as unknown as { __lockedViews?: Hook }).__lockedViews = () => [...entries].map((e) => { const L = e.live(); return { id: e.id, clip: e.body.clip, shot: (L.view === "overhead" ? OVERHEAD : e.body.shot).id, view: L.view, rel: e.body.rel, centre: e.body.centre, frames: e.body.frames, turn: { ...e.body.turn } }; });
+type Hook = () => { id: string; clip: string; shot: string; view: GridView; rel: number[]; centre: number[]; frames: number; turn: { az: number; el: number }; world: string; stamps: number }[];
+if (typeof window !== "undefined") (window as unknown as { __lockedViews?: Hook }).__lockedViews = () => [...entries].map((e) => { const L = e.live(); return { id: e.id, clip: e.body.clip, shot: (L.view === "overhead" ? OVERHEAD : e.body.shot).id, view: L.view, rel: e.body.rel, centre: e.body.centre, frames: e.body.frames, turn: { ...e.body.turn }, world: e.on ? "living" : "grid", stamps: e.living?.stamps ?? 0 }; });
 /** How many 3D contexts every single-move view on the page costs together (0 or 1). */
 export const lockedContexts = () => (renderer ? 1 : 0);
 
 const SKY = "radial-gradient(circle at 50% 42%, rgba(120,140,190,0.28), rgba(10,12,24,0.9) 72%)";
 
-export function LockedView({ id, url, wants, strict = false, w, h, view = "best", drag = true, tint = "#9db4ff", label = "", t, fallback = null, sky = true, radius = 6, paused = false, camera }: {
+export function LockedView({ id, url, wants, strict = false, w, h, view = "best", drag = true, tint = "#9db4ff", label = "", t, fallback = null, sky = true, radius = 6, paused = false, camera, world = "grid" }: {
   /** Its name for tests and Mark up (`data-locked-view`). */ id: string; url: string;
   /** The move it plays, by name, the likeliest first (`findClip`). */ wants: readonly string[];
   /** Only a move the model really has: with none, `fallback` stays. Off: the model's first move. */ strict?: boolean;
@@ -88,12 +96,13 @@ export function LockedView({ id, url, wants, strict = false, w, h, view = "best"
   sky?: boolean; radius?: number;
   /** ⭐ RATEPANEL (J: "pressing space … should pause the animation"): hold the move where it is. */ paused?: boolean;
   /** Views with the same name keep one camera: a swap to the next option looks from where he left the last. */ camera?: string;
+  /** 🎛 SANDGUN3: the model in a living place (grass, pond, sun, footprints) or on the grid. */ world?: "living" | "grid";
 }) {
   const [file, setFile] = React.useState<{ gltf: GLTF; clip: string } | "none" | "off" | null>(null);
   const canvas = React.useRef<HTMLCanvasElement>(null);
   const entry = React.useRef<Entry | null>(null);
-  const live = React.useRef<Live>({ view, tint, t, paused });
-  live.current = { view, tint, t, paused };
+  const live = React.useRef<Live>({ view, tint, t, paused, world });
+  live.current = { view, tint, t, paused, world };
   const wantKey = wants.join("|");
 
   React.useEffect(() => {

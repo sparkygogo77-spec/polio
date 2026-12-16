@@ -144,7 +144,7 @@ function where(asked: unknown, c: ReturnType<typeof config>): { repo: string | n
  * (`publishStatus`). The POST below still takes the token, because pushing
  * is what it is for.
  */
-export async function GET(request?: Request) {
+export async function GET(request: Request) {
   const asked = request ? new URL(request.url).searchParams : null;
   if (asked?.get("tree") && request) return treeListing(request, asked);
   const c = config();

@@ -25,11 +25,27 @@ export function sendWill(h: Held): string {
   return `Send puts ${what} into ${h.road !== "nano" ? h.to : h.fresh ? `a new chat in ${h.to}` : h.chatUrl ? `an earlier chat in ${h.to}` : `the chat open in ${h.to}`}.`;
 }
 
+/** ♊ NEONLEAD: the prompts that can go together in one Send all (pictures and words for Gemini in Brave; a code review keeps its own Send). */
+export const together = (held: Held[]) => held.filter((h) => h.road === "nano" && !h.stop && !h.parts.length && !h.attached.some((f) => f.kind === "text"));
+
 export function GeminiWaiting({ held, call, onSaid, onChanged }: { held: Held[]; call: Call; onSaid: (s: string) => void; onChanged: () => void }) {
   const [open, setOpen] = React.useState<string | null>(null);
+  const [sending, setSending] = React.useState(false);
+  const all = together(held);
+  /* J, 16 Dec: "send all of our design requests at once … have one neon chat sort it out". One press, one message, one chat. */
+  const sendAll = async () => {
+    setSending(true);
+    const j = await call("/neon/send-all", {}, 60_000);
+    setSending(false);
+    onSaid(j.ok ? String(j.says ?? "") : `Not sent: ${j.error}.`);
+    onChanged();
+  };
   return (
     <section data-gemini-waiting={held.length} aria-label="Prompts waiting for your yes" className="flex shrink-0 flex-col gap-1.5">
-      <span style={{ fontSize: 11.5, color: DIM }}>{held.length ? <><b style={{ color: BAN }}>Waiting for your yes: {held.length}</b> · nothing goes to Gemini until you press Send</> : "Nothing is waiting for your yes. Prompts chats prepare for Gemini show here first."}</span>
+      <span className="flex flex-wrap items-center gap-2" style={{ fontSize: 11.5, color: DIM }}>{held.length ? <><b style={{ color: BAN }}>Waiting for your yes: {held.length}</b> · nothing goes to Gemini until you press Send</> : "Nothing is waiting for your yes. Prompts chats prepare for Gemini show here first."}
+        {all.length > 1 ? <button type="button" data-gemini-send-all={all.length} disabled={sending} title="One message into the Neon chat: Neon sorts them, writes each picture prompt and makes them there, one after another" onClick={() => void sendAll()}
+          style={{ ...chip, marginLeft: "auto", color: "#04121c", background: BAN, borderColor: BAN, opacity: sending ? 0.5 : 1 }}>{sending ? "Sending…" : `Send all ${all.length} to Neon`}</button> : null}
+      </span>
       {held.map((h) => <Row key={h.id} h={h} open={open === h.id} onOpen={() => setOpen((o) => (o === h.id ? null : h.id))} call={call} onSaid={onSaid} onChanged={onChanged} />)}
     </section>
   );

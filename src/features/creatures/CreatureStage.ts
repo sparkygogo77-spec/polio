@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { partKind } from "./room";
 import { ClipBody, loadLibrary, type Library } from "./clips";
+import { loopClip } from "./blend";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { aim, bodyPos, breakBox, buildOf, cast, SENSE, STRIKE, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, SLOTS, type Creature, type Vec, type World } from "./brain";
 
@@ -114,7 +115,7 @@ export class CreatureStage {
     obj.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     this.scene.add(obj);
     let mixer: THREE.AnimationMixer | null = null;
-    if (g.animations[0]) { mixer = new THREE.AnimationMixer(obj); mixer.clipAction(g.animations[0]).play(); }
+    if (g.animations[0]) { mixer = new THREE.AnimationMixer(obj); mixer.clipAction(loopClip(g.animations[0], (n, d, t) => new THREE.AnimationClip(n, d, t))).play(); }
     const parts = partsOf(obj), animated = new Set((g.animations[0]?.tracks ?? []).filter((t) => t.name.endsWith(".scale")).map((t) => t.name.slice(0, -6)));
     this.models.push({ name, obj, mixer, base: obj.scale.clone(), floorY: obj.position.y, minY: box.min.y, parts, animated, build: {} });
   }

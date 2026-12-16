@@ -8,6 +8,7 @@
  * clip goes from the weight it HAS now to where it is going, over a time that fits the body (`blendTime`).
  */
 import type * as THREE from "three";
+import { loops } from "./clipSeams";
 
 type Fading = THREE.AnimationAction & { _scheduleFading(duration: number, from: number, to: number): THREE.AnimationAction };
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -88,4 +89,18 @@ export function mendLoop<C extends { name: string; duration: number; tracks: THR
     return nt;
   });
   return changed ? make(clip.name, d, tracks) : clip;
+}
+
+/**
+ * 🫨 FEELPACK (the Gemini pack's ask, J's never-jolt rule: "animations swap abruptly"): the one clip to play round and
+ * round on ANY creature rig, not only the guests: a clip that loops by its name (clipSeams.ts `loops`: idle, walk, run,
+ * swim, fly …) comes back with its seam eased (`mendLoop`), made once per clip and kept, so every place that plays it
+ * shares the same mended clip; a clip that plays once (an attack, a death) comes back as it is.
+ */
+const seamless = new WeakMap<object, object>();
+export function loopClip<C extends { name: string; duration: number; tracks: THREE.KeyframeTrack[] }>(clip: C, make: (name: string, duration: number, tracks: THREE.KeyframeTrack[]) => C, seconds = 0.25): C {
+  if (!loops(clip.name)) return clip;
+  let k = seamless.get(clip) as C | undefined;
+  if (!k) { k = mendLoop(clip, seconds, make); seamless.set(clip, k); seamless.set(k, k); }
+  return k;
 }

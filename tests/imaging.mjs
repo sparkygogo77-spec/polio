@@ -392,7 +392,7 @@ check("the API reads the step and the explicit ask, and reports what was decided
 check("…and the token count off the log, alongside the cost, when the log says", (() => {
   const api = readFileSync("src/app/api/studio/image/route.ts", "utf8");
   const run = readFileSync("src/features/studio/refineRun.ts", "utf8");
-  return /export function tokensOf\(logs: unknown\)/.test(api) && /tokensOf\(\(done as \{ logs\?: unknown \}\)\.logs\)/.test(api)
+  return /function tokensOf\(logs: unknown\)/.test(api) && /tokensOf\(\(done as \{ logs\?: unknown \}\)\.logs\)/.test(api)
     && /tokens`\]/.test(run) && /\["grounded"\]/.test(run);
 })());
 

@@ -82,6 +82,7 @@ import { logsDirFor, readTimeline } from "./timeline.ts";
 import { handleExt, pleoFor, type ExtCtx, type Spawner } from "./ext.ts";
 import { watchJobs } from "./gemini.ts";
 import { watchNanoJobs } from "./nanolink.ts";
+import { watchNeon } from "../coordinator/neon.ts";
 import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
 import type { SelfUpdate } from "./selfUpdate.ts";
 import type { LagStatus } from "./liveLag.ts";
@@ -371,7 +372,8 @@ export async function startHelperServer(opts: {
       }
       /* 🧹 SWEEP: every Claude chat program on this PC (GET), and J's Stop on one row (POST …/stop {pid}). */
       /* 🛡 PCGUARD: GET /guard (what the guard sees), POST /guard/heavy {kind, what, pid | id} (a turn in the heavy-job
-         line: ask again with the id until go), POST /guard/heavy/done {id}. */
+         line: ask again with the id until go), POST /guard/heavy/done {id} or {lane} (🚦 HOLDFIX: the coordinator frees a
+         stuck turn by id or by chat code; GET /guard names each turn's id, pid, chat and idle minutes). */
       if (path === "/guard" || path === "/guard/heavy" || path === "/guard/heavy/done") {
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
         if (!opts.guard) return send(res, 404, { ok: false, error: "this helper has no PC guard" }, cors);
@@ -811,6 +813,8 @@ export async function startHelperServer(opts: {
   const stopJobs = opts.lanes ? watchJobs(pleoFor(opts.lanes.file), opts.ext?.jobsEveryMs) : null;
   /* 🍌 NANOLINK: chats hand Nano Banana a job (words and pictures) as a file; it waits for J's press (geminiGate.ts). */
   const stopNano = opts.lanes ? watchNanoJobs(pleoFor(opts.lanes.file)) : null;
+  /* ♊ NEONLEAD: with Neon on (J's switch), J's new notes start a Neon round by themselves, two quiet minutes after the last. */
+  const stopNeon = opts.lanes ? watchNeon(pleoFor(opts.lanes.file), { nano: opts.ext?.nano }) : null;
   return {
     server, port,
     close: () => new Promise<void>((resolve) => {
@@ -818,6 +822,7 @@ export async function startHelperServer(opts: {
       terms?.close();
       stopJobs?.();
       stopNano?.();
+      stopNeon?.();
       if (!opts.reads) reads.close();
       unsubscribe();
       for (const s of streams) s.end();

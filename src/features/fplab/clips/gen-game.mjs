@@ -286,7 +286,7 @@ const ringTake = (id, label, note, construct, fpPose, extra = {}) => {
     id, label, note,
     duration: r2(goneAt + 0.5),
     ring: true,
-    fp: { arm: [
+    fp: { arm: extra.fpArm ?? [
       { t: 0, aim: aim(FORWARD) },
       { t: 0.25, aim: aim(fpPose) }, // the punch out (FlightPoses.localPoint blend; its speed is BELIEVED)
       { t: r2(fadeAt - 0.2), aim: aim(fpPose) },
@@ -320,6 +320,21 @@ function ringConstruct() {
         "Cast like a spell: the fist comes up and a hammer forms round it from points on the handle and head, a solid 3D construct (mod-design 62).",
         { shape: "hammer", anchor: "fist", at: [0, 0.03, 0.12], cell: 0.08, size: [7, 3, 6], start: 0.3, spread: 0.4, speed: 14, points: 6, fadeAt: 3.0, goneAt: 3.5, opacity: 0.6, seed: 11 },
         SHOW, { tpPose: [-110, -10, 0], tpCam: [[1.6, 2.2, 2.6], [0.2, 1.7, -0.6]] }),
+      /* 🫨 FEELPACK (J, 16 Dec: "lantern capabilities"; Gemini's pack): three more, each formed from random points (mod-design 8). */
+      ringTake("beam-lance", "Lance from the fist",
+        "The arm aims (RingFirstPerson AIM_FIST) and a long lance of light forms out from the fist along the look, guard first, points spreading to the tip. Not in the mod yet.",
+        { shape: "lance", anchor: "fist", at: [0, 0.03, -0.1], cell: 0.08, size: [22, 4], start: 0.2, spread: 0.3, speed: 18, points: 5, fadeAt: 3.0, goneAt: 3.5, opacity: 0.6, seed: 17 },
+        AIM),
+      ringTake("cage-dome", "Dome over you",
+        "The fist comes up (SHOW_FIST) and the Dome forms round you from points all over it, 4.5 blocks out (HeldConstructs DOME_RADIUS), see-through like the blue hex Dome (mod-design 45).",
+        { shape: "dome", anchor: "world", at: [0, 0, 0], cell: 0.5, size: [9], start: 0.3, spread: 0.6, speed: 8, points: 8, fadeAt: 3.6, goneAt: 4.2, opacity: 0.45, seed: 21 },
+        SHOW, { tpCam: [[7, 5, 9], [0, 1.5, 0]] }),
+      ringTake("blade-slash", "Blade slash",
+        "A blade forms up out of the fist (SHOW_FIST), then cuts down and forward with the edge leading (mod-design 62: heavy, a short charge, never fast) into the aim pose.",
+        { shape: "blade", anchor: "fist", at: [0, 0.05, 0], cell: 0.07, size: [12, 3], start: 0.2, spread: 0.3, speed: 16, points: 4, fadeAt: 3.0, goneAt: 3.5, opacity: 0.6, seed: 29 },
+        AIM, { tpPose: [-120, 0, 20], tpCam: [[1.6, 2.2, 2.6], [0.2, 1.7, -0.6]], fpArm: [
+          { t: 0, aim: aim(FORWARD) }, { t: 0.3, aim: aim(SHOW) }, { t: 1.2, aim: aim(SHOW) }, { t: 1.55, aim: aim(AIM) }, { t: 2.8, aim: aim(AIM) }, { t: 3.5, aim: aim(FORWARD) },
+        ] }),
     ],
   };
 }

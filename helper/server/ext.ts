@@ -34,7 +34,8 @@ import { homedir } from "node:os";
 import { basename, dirname, join, normalize, sep } from "node:path";
 import { doorAgent, handleDoor, keyNow, loadKey, runJob, windowsKeyStore, type DoorDeps } from "./gemini.ts";
 import { benchState, PRICE, runBench, type StartRunner } from "./geminiBench.ts";
-import { dropHeld, fixesToClaude, heldCount, heldFile, queueFixes, readFixes, refreshHeld, reviewBranch, sendHeld, tickFix, toClaude } from "./geminiGate.ts";
+import { dropHeld, fixesToClaude, heldCount, heldFile, queueFixes, readFixes, refreshHeld, reviewBranch, sendAllHeld, sendHeld, tickFix, toClaude } from "./geminiGate.ts";
+import { neonLog, neonSettings, neonView, rate, runRound, saveNeonSettings } from "../coordinator/neon.ts";
 import { chatLink, GEMINI_URL, LEADS, leadFromEnv, nanoLead, setNanoLead, type Lead, nanoCodeAllowed, nanoOpen, nanoWindow, nanoPicAllowed, nanoState, NANO_PROMPT_MAX, queueNano, savePasted, type NanoDeps } from "./nanolink.ts";
 
 export const AGENT_RE = /^[a-z][a-z0-9_-]{0,23}$/;
@@ -412,6 +413,37 @@ export async function handleExt(req: IncomingMessage, res: ServerResponse, c: Ex
         const b = ((await c.body(req)) ?? {}) as Record<string, unknown>;
         const r = parts[2] === "to-claude" ? toClaude(pleo, b) : parts[2] === "fixes" ? queueFixes(pleo, b) : parts[2] === "tick" ? tickFix(pleo, b) : parts[2] === "fixes-to-claude" ? fixesToClaude(pleo) : parts[2] === "review" ? await reviewBranch(pleo, b) : await refreshHeld(pleo, b);
         return c.send(res, r.ok ? 200 : r.status, r, cors);
+      }
+      /* ♊ NEONLEAD: Neon, J's Gemini coordinator: its row (on/off, last round, what went to which chat, Stop), Run now, Send all, his scores. */
+      if (parts[2] === "neon") {
+        if (c.method === "GET" && parts.length === 3) return c.send(res, 200, neonView(pleo), cors);
+        if (c.method === "GET" && parts[3] === "log" && parts.length === 4) {
+          const what = c.url.searchParams.get("what") === "answer" ? "answer" : "prompt", text = neonLog(pleo, c.url.searchParams.get("id") ?? "", what);
+          return text === null ? c.send(res, 404, { ok: false, error: "no such round" }, cors) : c.send(res, 200, { ok: true, text }, cors);
+        }
+        if (c.method !== "POST") return c.send(res, 404, { ok: false, error: "no such door" }, cors);
+        const b = ((await c.body(req)) ?? {}) as Record<string, unknown>;
+        if (parts.length === 3) { // settings: on, dailyCap, a new chat
+          const ch: Parameters<typeof saveNeonSettings>[1] = {};
+          if (typeof b.on === "boolean") { ch.on = b.on; if (b.on) ch.stopped = false; }
+          if (b.dailyCap !== undefined) ch.dailyCap = Number(b.dailyCap);
+          if (b.newChat === true) { ch.chatUrl = ""; ch.roundsInChat = 0; }
+          if (typeof b.chatUrl === "string") { const u = chatLink(b.chatUrl, nd.url ?? GEMINI_URL); if (!u) return c.send(res, 400, { ok: false, error: "that is not one of Gemini's chat links" }, cors); ch.chatUrl = u; ch.roundsInChat = 0; }
+          saveNeonSettings(pleo, ch);
+          return c.send(res, 200, neonView(pleo), cors);
+        }
+        if (parts[3] === "stop" && parts.length === 4) { saveNeonSettings(pleo, { on: false, stopped: true }); return c.send(res, 200, { ...neonView(pleo), says: "Neon is stopped: no round starts until you turn it on. A round already in Gemini finishes, but nothing new goes." }, cors); }
+        if (parts[3] === "round" && parts.length === 4) {
+          if (neonSettings(pleo).stopped) saveNeonSettings(pleo, { stopped: false });
+          void runRound(pleo, { nano: nd, why: "J" }).catch(() => undefined);
+          return c.send(res, 200, { ...neonView(pleo), says: "Neon is reading your new notes: its round shows here when it answers." }, cors);
+        }
+        if (parts[3] === "send-all" && parts.length === 4) {
+          const r = sendAllHeld(pleo, nd, neonSettings(pleo).chatUrl || undefined);
+          return c.send(res, r.ok ? 200 : r.status, r, cors);
+        }
+        if (parts[3] === "rate" && parts.length === 4) { const r = rate(pleo, b); return c.send(res, r.ok ? 200 : 400, r, cors); }
+        return c.send(res, 404, { ok: false, error: "no such door" }, cors);
       }
       if (c.method === "POST" && parts[2] === "open" && parts.length === 3) { const b = ((await c.body(req)) ?? {}) as { show?: unknown }; return c.send(res, 200, await nanoOpen(pleo, nd, b.show !== false), cors); }
       if (c.method === "POST" && parts[2] === "window" && parts.length === 3) { const r = await nanoWindow(pleo, ((await c.body(req)) ?? {}) as Record<string, unknown>); return c.send(res, r.ok ? 200 : 400, r, cors); }

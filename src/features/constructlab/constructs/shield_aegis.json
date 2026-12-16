@@ -1,0 +1,134 @@
+{
+  "id": "shield_aegis",
+  "name": "Shield",
+  "ring": "Green ring",
+  "emoji": "🛡️",
+  "level": "Ring mode SHIELD",
+  "sim": "form",
+  "modFiles": [
+    "src/main/java/com/sparky/lanternring/HeldConstructs.java",
+    "src/main/java/com/sparky/lanternring/ShieldReflect.java"
+  ],
+  "tuningFile": "%APPDATA%\\.minecraft\\config\\lanternring-tuning.json",
+  "gameRead": "2026-12-16",
+  "form": {
+    "shape": {
+      "kind": "disc",
+      "r": 1.5,
+      "lift": 1.35,
+      "ahead": 1.4
+    },
+    "colour": "#3cff6e",
+    "piece": 0.0625,
+    "formS": 0.45,
+    "holdS": 2,
+    "shatterS": 1.4,
+    "scatter": 0.3,
+    "light": 1
+  },
+  "model": {
+    "file": "",
+    "px": 16,
+    "noseIsMinusZ": true,
+    "boxNote": "each box is [x0, z0, x1, z1, top, bottom] in model px, rotations left out",
+    "boxes": []
+  },
+  "groups": [
+    {
+      "id": "form",
+      "label": "Form"
+    },
+    {
+      "id": "hold",
+      "label": "Hold"
+    },
+    {
+      "id": "shatter",
+      "label": "Shatter"
+    },
+    {
+      "id": "look",
+      "label": "Look"
+    }
+  ],
+  "settings": [
+    {
+      "key": "formTime",
+      "group": "form",
+      "label": "Forms in",
+      "unit": "s",
+      "min": 0.2,
+      "max": 4,
+      "step": 0.05,
+      "modDefault": 0.45,
+      "game": 0.45,
+      "where": "new",
+      "explain": "The round shield held up in front of you while you hold right click (the mod draws it on each player's screen; it has no blocks)."
+    },
+    {
+      "key": "scatter",
+      "group": "form",
+      "label": "Drifts in from",
+      "unit": "blocks",
+      "min": 0,
+      "max": 3,
+      "step": 0.05,
+      "modDefault": 0.3,
+      "game": 0.3,
+      "where": "new",
+      "explain": "It forms from a few random points whose circles spread and join (never bottom up, never from the ring); each piece drifts this far into place."
+    },
+    {
+      "key": "holdTime",
+      "group": "hold",
+      "label": "Holds for (here)",
+      "unit": "s",
+      "min": 0.3,
+      "max": 10,
+      "step": 0.1,
+      "modDefault": 2,
+      "game": 2,
+      "where": "page",
+      "explain": "Only this page's loop. In your game it stays up while you hold right click and drains every 2 ticks (SHIELD_DRAIN_INTERVAL)."
+    },
+    {
+      "key": "shatterTime",
+      "group": "shatter",
+      "label": "Shatters in",
+      "unit": "s",
+      "min": 0.3,
+      "max": 4,
+      "step": 0.05,
+      "modDefault": 1.4,
+      "game": 1.4,
+      "where": "new",
+      "explain": "From the first piece breaking off to the last going out; it breaks outward from where it was struck."
+    },
+    {
+      "key": "piece",
+      "group": "look",
+      "label": "Piece size",
+      "unit": "blocks",
+      "min": 0.0625,
+      "max": 0.5,
+      "step": 0.0625,
+      "modDefault": 0.0625,
+      "game": 0.0625,
+      "where": "new",
+      "explain": "One construct pixel's cube. Smaller is finer and has more pieces (at most 2600)."
+    },
+    {
+      "key": "light",
+      "group": "look",
+      "label": "Ring light",
+      "unit": "×",
+      "min": 0,
+      "max": 2,
+      "step": 0.05,
+      "modDefault": 1,
+      "game": 1,
+      "where": "page",
+      "explain": "The ring's own light on the pieces (RINGTEN2's ring light: rises as it forms, flashes as it breaks)."
+    }
+  ]
+}

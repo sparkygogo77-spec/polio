@@ -132,8 +132,9 @@ export class GunState {
 export class Recoil {
   pitch = 0; yaw = 0; back = 0; up = 0; roll = 0;
   private vp = 0; private vy = 0; private vb = 0; private vu = 0; private vr = 0;
-  kick(aim: number, rand: () => number = Math.random) {
-    const k = 1 - 0.45 * aim;
+  /** `by`: how hard this gun kicks against the plain 1911 (🎛 SANDGUN2: its card's degrees up, times the anvil's Kick). */
+  kick(aim: number, rand: () => number = Math.random, by = 1) {
+    const k = (1 - 0.45 * aim) * by;
     this.vp += 42 * k;
     this.vy += (rand() - 0.5) * 14 * k;
     this.vb += 1.4 * k;

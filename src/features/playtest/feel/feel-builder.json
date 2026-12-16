@@ -1,0 +1,17 @@
+{
+	"_readme": "🫨 FEELPACK (J, 16 Dec 2026: \"gunplay that rivals the best\", with his Gemini pack): the Builder's events the game does not post yet, laid over the game's own feel.json (which stays the mod's file, byte for byte; sync.mjs). Same columns as feel.json. When the mod's feel.json gains a line, delete it here. land.min_blocks: landings are felt from 1.2 blocks (the game: 3), by the height fallen times gravity (the moon's 0.16 g lands light); land.curve > 1 keeps small drops a whisper. Guns: the gun already kicks the hand and narrows the view as you aim (play/gun.ts), so gun_fire is a small punch and nod (Gemini's 0.55 shake came back as J's ANVILFORGE complaint) and gun_ads a settle, not a second zoom.",
+	"events": {
+		"doom_beam_start":   {"fov": -0.025, "pitch": -1.2, "roll": 0,    "shake": 0.9,  "freq": 3.4, "streak": 0.35, "in": 2, "hold": 2, "out": 8},
+		"doom_beam_hold":    {"fov": 0.04,   "pitch": -0.4, "roll": 0,    "shake": 0.75, "freq": 3.8, "streak": 0.55, "in": 2, "hold": 8, "out": 8},
+		"doom_beam_impact":  {"fov": 0.055,  "pitch": 2.4,  "roll": 0,    "shake": 2.0,  "freq": 2.8, "streak": 0.45, "in": 1, "hold": 2, "out": 12},
+		"doom_cast":         {"fov": 0.03,   "pitch": -1.6, "roll": 0.8,  "shake": 0.8,  "freq": 3.0, "streak": 0.25, "in": 1, "hold": 1, "out": 9},
+		"gun_fire":          {"fov": 0.012,  "pitch": -0.9, "roll": 0.4,  "shake": 0.2,  "freq": 3.6, "streak": 0,    "in": 1, "hold": 0, "out": 5},
+		"gun_ads":           {"fov": -0.02,  "pitch": 0.3,  "roll": 0,    "shake": 0,    "streak": 0,    "in": 2, "hold": 1, "out": 5},
+		"gun_reload":        {"fov": -0.01,  "pitch": 1.1,  "roll": -1.4, "shake": 0.15, "freq": 2.0, "streak": 0,    "in": 3, "hold": 2, "out": 8},
+		"gun_empty":         {"fov": 0,      "pitch": 0.4,  "roll": 0,    "shake": 0.2,  "freq": 3.2, "streak": 0,    "in": 1, "hold": 0, "out": 4},
+		"construct_form":    {"fov": -0.015, "pitch": -0.5, "roll": 0,    "shake": 0.25, "freq": 3.2, "streak": 0.1,  "in": 2, "hold": 2, "out": 8},
+		"construct_shatter": {"fov": 0.035,  "pitch": 1.2,  "roll": 0,    "shake": 1.1,  "freq": 3.0, "streak": 0.3,  "in": 1, "hold": 1, "out": 10},
+		"boss_roar":         {"fov": 0.045,  "pitch": -1.5, "roll": 0,    "shake": 2.4,  "freq": 2.4, "streak": 0.5,  "in": 2, "hold": 6, "out": 16}
+	},
+	"land": {"min_blocks": 1.2, "full_blocks": 24, "curve": 1.6}
+}

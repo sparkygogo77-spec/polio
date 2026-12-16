@@ -16,6 +16,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { loadModel } from "@/features/hub/stage/body";
 import { bodyBox } from "@/features/models/poseTile";
 import { wearJSpider } from "@/features/creatures/looks";
+import { loopClip } from "@/features/creatures/blend";
 import {
   EYE, FACE_HOUR, SUN_HOUR, VIEW_HOUR, arriveAt, benchFor, camFor, camWhole, clockAngle, gameLength, lineUp, shownAt, stepFocus,
   type Bench, type Cam, type Size3, type Spot,
@@ -136,7 +137,7 @@ export class FloorStage {
       wearJSpider(root as unknown as Parameters<typeof wearJSpider>[0]);
       e.turn.add(root);
       const idle = (gltf.animations ?? []).find((c) => /idle|breath/i.test(c.name));
-      if (idle && !e.bench) { e.mixer = new THREE.AnimationMixer(root); e.mixer.clipAction(idle).play(); e.mixer.setTime(0); }
+      if (idle && !e.bench) { e.mixer = new THREE.AnimationMixer(root); e.mixer.clipAction(loopClip(idle, (n, d, t) => new THREE.AnimationClip(n, d, t))).play(); e.mixer.setTime(0); }
       e.state = "ready";
       this.fit(e);
       if (!e.bench && !this.sizes[e.m.id]) { const before = gameLength(e.m.name, null, null), now = gameLength(e.m.name, e.own, null); if (before !== now) this.place(); }

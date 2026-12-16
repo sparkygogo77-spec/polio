@@ -31,11 +31,12 @@ export interface ValKey { t: number; v: number }
  * "fist": `at` is in the fist's space (the 1st-person arm group / the 3rd-person hand), so it forms round the fist.
  */
 export interface ConstructSpec {
-  shape: "wall" | "disc" | "hammer";
+  shape: "wall" | "disc" | "hammer" | "lance" | "dome" | "blade";
   anchor: "world" | "fist";
   at: V3;
   cell: number;
-  /** wall: [across, up]; disc: [radius in cells]; hammer: [head long, head thick, handle long]. */
+  /** wall: [across, up]; disc: [radius in cells]; hammer: [head long, head thick, handle long]; 🫨 FEELPACK: lance: [long, head long];
+   *  dome: [radius in cells] (a half sphere's shell over you); blade: [long, wide]. */
   size: number[];
   /** Seconds: the first point lights, all points have lit, and the circles spread this many cells a second. */
   start: number;
@@ -70,6 +71,21 @@ export function constructShape(spec: ConstructSpec): V3[] {
   } else if (spec.shape === "disc") {
     const r = spec.size[0] ?? 4;
     for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) if (x * x + y * y <= r * r + r * 0.6) out.push([x, y, 0]);
+  } else if (spec.shape === "lance") {
+    /* 🫨 FEELPACK: a lance thrown from the fist along the look (-z): a guard, a long shaft and a head that narrows to the point. */
+    const [long = 20, head = 4] = spec.size;
+    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) if (x || y) out.push([x, y, 0]);
+    for (let z = 0; z < long; z++) out.push([0, 0, -z]);
+    for (let z = 0; z < head; z++) { const w = z < head / 2 ? 1 : 0; for (let x = -w; x <= w; x++) for (let y = -w; y <= w; y++) out.push([x, y, -(long + z)]); }
+  } else if (spec.shape === "dome") {
+    /* 🫨 FEELPACK: the Dome over you (HeldConstructs DOME_RADIUS 4.5): the shell of a half sphere, one cell thick. */
+    const r = spec.size[0] ?? 9, R = Math.ceil(r);
+    for (let x = -R; x <= R; x++) for (let y = 0; y <= R; y++) for (let z = -R; z <= R; z++) if (Math.abs(Math.hypot(x, y, z) - r) < 0.5) out.push([x, y, z]);
+  } else if (spec.shape === "blade") {
+    /* 🫨 FEELPACK: a blade from the fist (+y), flat across x, its edge narrowing to the tip. */
+    const [long = 12, wide = 3] = spec.size, hw = Math.floor(wide / 2);
+    for (let y = 0; y < long; y++) { const w = y > long - 3 ? Math.max(0, hw - (y - (long - 3))) : hw; for (let x = -w; x <= w; x++) out.push([x, y, 0]); }
+    for (let x = -hw - 1; x <= hw + 1; x++) out.push([x, -1, 0]);
   } else {
     /* A hammer held in the fist: the handle runs up through the fist (+y), the head across the top (x). */
     const [head = 5, thick = 3, handle = 5] = spec.size;
