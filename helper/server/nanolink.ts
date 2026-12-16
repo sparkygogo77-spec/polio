@@ -37,7 +37,10 @@ export const GEMINI_URL = "https://gemini.google.com/app";
 export const NANO_PROMPT_MAX = 30_000;
 export const NANO_PICS_MAX = 10;
 const PIC_MAX_BYTES = 15 << 20;
-const ANSWER_WAIT_MS = 5 * 60_000;
+/** ♊ NEONLEAD (J, 16 Dec: the Desert Eagle reference failed "Gemini took longer than 5 minutes"): long picture jobs get 15, with a "still working" line each minute. */
+export const ANSWER_WAIT_MS = 15 * 60_000;
+/** ♊ NEONLEAD: while J has words in Gemini's box (he is typing there), a job waits this long for him before giving up; it never moves the window away from his words. */
+export const TYPING_WAIT_MS = 3 * 60_000;
 /** With files to read (an audit of code), Gemini gets longer. */
 const FILES_WAIT_MS = 20 * 60_000;
 
@@ -212,6 +215,7 @@ const RESPONSE = "model-response, [data-test-id=model-response], .model-response
 /** Runs one job on Gemini's page and returns the pictures it made as bytes, plus its words. */
 export async function driveOnce(page: NanoPage, job: { prompt: string; pictures: string[]; files?: string[]; fresh: boolean; chatUrl?: string }, url: string, setStep: (s: string) => void, waitMs = ANSWER_WAIT_MS): Promise<{ pictures: { mime: string; data: Buffer }[]; text: string; chatUrl: string; blocks: CodeBlock[]; tooBig: number }> {
   setStep("opening Gemini");
+  await waitForJ(page, setStep);
   const into = job.chatUrl ? chatLink(job.chatUrl, url) : null;
   if (job.chatUrl && !into) throw new Error("that chat link is not one of Gemini's chats");
   if (into) { if (sameChat(page.url(), into)) { /* already there */ } else { setStep("opening the chat you picked"); await page.goto(into, { waitUntil: "domcontentloaded" }); } }
@@ -248,6 +252,8 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
   for (;;) {
     if (Date.now() - t0 > waitMs) throw new Error(`Gemini took longer than ${Math.round(waitMs / 60_000)} minutes`);
     await page.waitForTimeout(1000);
+    const mins = Math.floor((Date.now() - t0) / 60_000);
+    if (mins >= 1) setStep(`Gemini is still working (${mins} min of ${Math.round(waitMs / 60_000)})`);
     const s = await page.evaluate((sel) => {
       const all = document.querySelectorAll(sel); const last = all[all.length - 1] as HTMLElement | undefined;
       const stop = !!document.querySelector('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button.stop-button');
@@ -286,21 +292,39 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
     if (!ok) continue;
     const got = await img.evaluate(async (e) => { // full size where the page lets us read it
       const el = e as HTMLImageElement;
+      const b64 = async (b: Blob) => { const buf = new Uint8Array(await b.arrayBuffer()); let s = ""; for (let k = 0; k < buf.length; k += 0x8000) s += String.fromCharCode(...buf.subarray(k, k + 0x8000)); return btoa(s); };
       try {
         const r = await fetch(el.src, { credentials: "include" });
-        if (!r.ok) return null;
-        const b = await r.blob();
-        const buf = new Uint8Array(await b.arrayBuffer());
-        let s = ""; for (let k = 0; k < buf.length; k += 0x8000) s += String.fromCharCode(...buf.subarray(k, k + 0x8000));
-        return { mime: b.type || "image/png", b64: btoa(s) };
+        if (r.ok) { const b = await r.blob(); return { mime: b.type || "image/png", b64: await b64(b) }; }
+      } catch { /* a blob: address Gemini already let go of: draw it instead */ }
+      try { // ♊ NEONLEAD (live run, 16 Dec): Gemini's pictures are blob: addresses that no longer fetch, but draw on a canvas at full size
+        const c = document.createElement("canvas"); c.width = el.naturalWidth; c.height = el.naturalHeight;
+        c.getContext("2d")!.drawImage(el, 0, 0);
+        const b = await new Promise<Blob | null>((res) => c.toBlob(res, "image/png"));
+        return b ? { mime: "image/png", b64: await b64(b) } : null;
       } catch { return null; }
     }).catch(() => null);
     if (got && got.b64) pictures.push({ mime: got.mime, data: Buffer.from(got.b64, "base64") });
-    else { await img.scrollIntoViewIfNeeded().catch(() => null); pictures.push({ mime: "image/png", data: await img.screenshot() }); } // as shown, if the page will not hand it over
+    else { // as shown, if the page will not hand it over; a minimised window cannot be photographed: that picture stays in Gemini, the answer is kept
+      await img.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => null);
+      const shot = await img.screenshot({ timeout: 15_000 }).catch(() => null);
+      if (shot) pictures.push({ mime: "image/png", data: shot });
+    }
   }
   setStep("saving the drawings");
   const { blocks, tooBig } = await readBlocks(last);
   return { pictures, text, chatUrl: page.url(), blocks, tooBig };
+}
+
+/** ♊ NEONLEAD: J's words in Gemini's box = he is typing there. Wait for him (his words are never cleared or sent). */
+export async function waitForJ(page: NanoPage, setStep: (s: string) => void, maxMs = TYPING_WAIT_MS): Promise<void> {
+  const typed = () => page.evaluate((sel) => { const e = document.querySelector(sel); return !!e && !!(e.textContent ?? "").trim(); }, EDITOR).catch(() => false);
+  const until = Date.now() + maxMs;
+  while (await typed()) {
+    if (Date.now() > until) throw new Error("you were typing in Gemini's box, so nothing was sent (it goes at the next press)");
+    setStep("waiting: you are typing in Gemini");
+    await page.waitForTimeout(2000);
+  }
 }
 
 /* ---------- ♊ GEMREVIEW: the answer's svg and html code blocks ---------- */
@@ -439,7 +463,7 @@ async function pump(pleo: string, deps: NanoDeps): Promise<void> {
   let back: { page: NanoPage; url: string } | null = null; // ♊ GEMREVIEW2: a Lead plan leaves J's chat where it was
   try {
     const page = await nanoPage(pleo, deps);
-    if (run.from === "coordinator") back = { page, url: page.url() };
+    if (run.from === "coordinator" || run.from === "neon") back = { page, url: page.url() }; // ♊ NEONLEAD: Neon's round too
     if (nanoBackground(pleo) && !link.hidden) await tuck(link, page);
     const abs = run.picturesIn.map((p) => checkPicture(pleo, p)).filter((p): p is string => !!p);
     const got = await driveOnce(page, { prompt: run.prompt, pictures: abs, files: run.filesIn, fresh: run.fresh, chatUrl: run.intoChat }, deps.url ?? GEMINI_URL, (s) => { run.step = s; }, run.filesIn?.length ? FILES_WAIT_MS : ANSWER_WAIT_MS);
@@ -479,7 +503,7 @@ export async function nanoState(pleo: string, deps: NanoDeps = {}, check = false
     ok: true as const, open, signedIn: link.signedIn, background: nanoBackground(pleo), hidden: open && link.hidden, browser: !!(deps.openPage || browserExe(deps.env ?? process.env)),
     /* 🧳 GEMPACK: what chats prepared and J has not answered yet. Sent only by his press. */
     held: heldJobs(pleo),
-    now: link.current ? strip(link.current) : null, waiting: link.queue.map(strip), runs: readRuns(pleo, 30, (r) => r.from !== "coordinator") /* ♊ GEMREVIEW2: Lead plans are not J's pictures or chats */, said: link.said,
+    now: link.current ? strip(link.current) : null, waiting: link.queue.map(strip), runs: readRuns(pleo, 30, (r) => r.from !== "coordinator" && r.title !== "♊ Neon round") /* ♊ NEONLEAD: Neon's rounds are on its own row */ /* ♊ GEMREVIEW2: Lead plans are not J's pictures or chats */, said: link.said,
     /* 🤖 GEMINIMAKE: this Helper sends into a chat J picks (a Builder seeing no `chats` says to update the Helper), and the chat the window shows now. */
     chats: true as const, chatNow: open ? chatLink(link.page!.url(), deps.url ?? GEMINI_URL) : null,
   };
