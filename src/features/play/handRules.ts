@@ -3,9 +3,9 @@
  * moves belong to which part of a gun, its views, and the ready looks. J, 13 Dec 2026: "the animations seperate from the physical
  * attachments or the views and associated attachment animations and designs WITHIN the attachment categories".
  */
-export type HandKind = "gun" | "lantern" | "glove" | "ring" | "thing" | "block" | "hand";
+export type HandKind = "gun" | "lantern" | "glove" | "ring" | "thing" | "block" | "hand" | "power";
 export type Try = { id: string; label: string; key: string; icon: string; /** whose settings open */ part: string; only?: HandKind[] };
-const ANY: HandKind[] = ["gun", "lantern", "glove", "ring", "thing", "block", "hand"];
+const ANY: HandKind[] = ["gun", "lantern", "glove", "ring", "thing", "block", "hand", "power"];
 export const TRIES: Try[] = [
   { id: "fire", label: "Fire", key: "Left", icon: "fire", part: "gun", only: ["gun"] },
   { id: "aim", label: "Aim", key: "Right", icon: "aim", part: "sight", only: ["gun"] },
@@ -15,6 +15,11 @@ export const TRIES: Try[] = [
   { id: "inspect", label: "Look it over", key: "T", icon: "inspect", part: "gun", only: ["gun"] },
   { id: "use", label: "Use it", key: "Left", icon: "fire", part: "gun", only: ["glove", "ring", "thing", "hand", "block"] },
   { id: "raise", label: "Raise it", key: "Right", icon: "aim", part: "gun", only: ["glove", "ring", "thing"] },
+  /* 🎭 DOOMBEAM: how to use the Doom powers, on the panel */
+  { id: "beam", label: "Fire the beam (hold)", key: "Left", icon: "power", part: "feel", only: ["power"] },
+  { id: "ravine", label: "Into the ground: a ravine", key: "Look down", icon: "ravine", part: "feel", only: ["power"] },
+  { id: "feel", label: "Next feel", key: "V", icon: "feel", part: "feel", only: ["power"] },
+  { id: "next", label: "Next power", key: "R", icon: "next", part: "feel", only: ["power"] },
   { id: "walk", label: "Walk", key: "W", icon: "walk", part: "gun", only: ANY },
   { id: "sprint", label: "Sprint", key: "Ctrl", icon: "run", part: "gun", only: ANY },
   { id: "third", label: "From outside", key: "F5", icon: "third", part: "gun", only: ANY },

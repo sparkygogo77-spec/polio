@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-16T09:00:00Z",
+  "added": [
+    { "words": "Doom's beam is real light now: a glowing volume that lights the world round it. Aim it at the ground and it splits the land into a glowing ravine, cutting down until it meets a cave, with loose blocks falling in, sparks, smoke and molten walls that cool.", "where": "[data-play-hotbar]", "open": ["[data-model-game]"], "in": "The sandbox" },
+    { "words": "Five feels for the beam (Rift, Plasma, Storm, Inferno and the old look), switched live with V or in his panel, with sliders for width, glow, light, ruin, speed and shake. His panel opens from the 🧤 icon like any other.", "where": "[data-sandbox-panel-icon=\"hand\"]", "open": ["[data-model-game]"], "in": "The sandbox" },
+    { "words": "Your own shadow on the ground in first person, not only your gauntlets'.", "where": "[data-play-hotbar]", "open": ["[data-model-game]"], "in": "The sandbox" },
+    { "words": "The mask is all or nothing: M takes it off and the whole suit runs back into it, faster and calmer; again and the attire and armour spread out over him from the mask.", "where": "[data-doom-mask]", "open": [], "in": "Skins page" }
+  ],
+  "removed": [
+    { "words": "The hood no longer comes down on its own." }
+  ]
+}

@@ -17,6 +17,7 @@ export const SANDBOX_PANELS = [
   ["Home", "[data-home-layer]"], // 🏠 HOMEFLOAT: Home floats over the sandbox; its panels move aside
   ["lab (Charge)", "[data-charge-pane]"],
   ["hotbar", "[data-play-hotbar]"],
+  ["hand panel (B, Doom)", "[data-hand-panel]"], // 🎭 DOOMBEAM
   ["model bar", "[data-model-board-foot]"],
   ["mark bar", "[data-model-board-markup]"],
   ["focus head", "[data-float-focus-head]"],
