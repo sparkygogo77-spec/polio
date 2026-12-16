@@ -869,6 +869,14 @@ function Layer() {
     if (ready) { const { openChip } = await import("@/features/studio/pastepic/store"); await openChip(c.token); }
   };
 
+  /** 🧩 UIEDITOR: the area opens as boxes in Picture → interface; Mark up closes and the area leaves its list. */
+  const openBoxes = async (a: AreaEdit) => {
+    const { areaToBoxes } = await import("@/features/studio/interface/pick/toPrompt");
+    remove(a.id);
+    closeMarkup();
+    await areaToBoxes(a.box);
+  };
+
   /* ---------------------------------------------------------------- ✏️ MARKCREATE: a new item's space: drag it out, move it by its bar, size it by its corner */
   const gripCreate = (e: React.PointerEvent, how: "draw" | "move" | "corner", id?: number) => {
     e.preventDefault(); e.stopPropagation();
@@ -1230,6 +1238,13 @@ function Layer() {
             <button type="button" data-markup-rearrange={nOf(a.id)} title="Move what is in this area: it opens over the workspace, its parts there to drag, size, remove and draw on" className="pointer-events-auto absolute"
               style={{ ...btn, right: 0, ...(a.box.y > 30 ? { bottom: "calc(100% + 5px)" } : { top: "calc(100% + 5px)" }), color: "#04121c", background: AMBER, borderColor: AMBER }}
               onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); void rearrange(a); }}>✥ Move what's in it</button>
+
+          ) : null}
+          {/* 🧩 UIEDITOR: the same area as boxes (its live parts, tied to file:line) in Picture → interface; a patch spec comes out. On the other side from Move, so they never overlap. */}
+          {a.box.w >= 24 && a.box.h >= 24 ? (
+            <button type="button" data-markup-boxes={nOf(a.id)} title="This area's parts as boxes you drag (each tied to its code line); ⇢ Patch spec sends what you rearranged to the prompt" className="pointer-events-auto absolute"
+              style={{ ...btn, right: 0, ...(a.box.y > 30 ? { top: "calc(100% + 5px)" } : { bottom: "calc(100% + 5px)" }), color: "#04121c", background: "#38bdf8", borderColor: "#38bdf8" }}
+              onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); void openBoxes(a); }}>▦ As boxes</button>
           ) : null}
         </div>
       ))}

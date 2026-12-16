@@ -18,6 +18,7 @@ import { tokensIn } from "@/features/agents/panel/inlineTokens";
 import { keepRef } from "@/features/agents/panel/mention/refs";
 import { dropBlob, getBlob, putBlob } from "@/features/pasteup/store";
 import type { PartBox } from "@/features/drawpad/sketch";
+import { patchSpec, sourceOf, specText } from "@/features/pasteup/vector/patchSpec";
 
 export interface ChipMeta {
   token: string;
@@ -36,6 +37,8 @@ export interface ChipMeta {
   parts: PartBox[];
   /** What J moved, resized or removed on the picture. */
   moved: string;
+  /** 🧩 UIEDITOR: the parts as they were when the chip was made (each with its id), for the patch spec. */
+  before?: PartBox[];
   at: number;
 }
 
@@ -53,7 +56,16 @@ export const useChips = create<State>(() => ({ metas: readMetas(), urls: {}, pic
 export const chipMeta = (token: string): ChipMeta | undefined => useChips.getState().metas[token];
 
 /** The words the chat reads for the chip. */
-export const chipWords = (m: Pick<ChipMeta, "name" | "token" | "where" | "said" | "moved">): string => [m.token.replace(/\u00a0/g, " ").endsWith(` ${m.name}]`) ? "" : `in full "${m.name}"`, m.where ? `drawn in ${m.where}` : "", m.said, m.moved].filter(Boolean).join("; ");
+export const chipWords = (m: Pick<ChipMeta, "name" | "token" | "where" | "said" | "moved"> & Partial<Pick<ChipMeta, "before" | "parts" | "w" | "h">>): string => [m.token.replace(/\u00a0/g, " ").endsWith(` ${m.name}]`) ? "" : `in full "${m.name}"`, m.where ? `drawn in ${m.where}` : "", m.said, m.moved, chipSpec(m)].filter(Boolean).join("; ");
+
+/** 🧩 UIEDITOR: what J rearranged in the chip, as a patch spec (empty when nothing moved or the chip is older than ids). */
+export function chipSpec(m: Partial<Pick<ChipMeta, "name" | "before" | "parts" | "w" | "h">>): string {
+  type Idd = PartBox & { id?: string };
+  const was = (m.before ?? []) as Idd[], now = (m.parts ?? []) as Idd[];
+  if (!was.length || !was.every((p) => p.id)) return "";
+  const spec = (p: Idd) => ({ id: p.id!, name: p.name, source: sourceOf(p.where, true), ...(p.where ? { where: p.where } : {}), x: p.x, y: p.y, w: p.w, h: p.h });
+  return specText(patchSpec(`"${m.name ?? "the part"}"`, was.map(spec), now.filter((p) => p.id).map(spec), m.w && m.h ? { size: [Math.round(m.w), Math.round(m.h)] } : {}));
+}
 
 /** The newest `keep` chips, and the tokens of those that fall off. */
 export function newest(metas: Record<string, ChipMeta>, keep = KEEP): { metas: Record<string, ChipMeta>; gone: string[] } {

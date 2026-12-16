@@ -73,8 +73,9 @@ function land(el: Element, d: { name: string; where: string }, noise: RegExp, ve
   const ready = (async () => {
     /* The copy of the part is made first, before anything on the page has moved on. */
     const picture = pictureOfPart(el, area);
-    const parts = await partsIn(el, at, !area).catch(() => []);
-    keepMeta({ ...meta, parts });
+    /* 🧩 UIEDITOR: each part keeps an id, and the parts as they were stay beside them, so what J rearranges goes out as a patch spec. */
+    const parts = (await partsIn(el, at, !area).catch(() => [])).map((p, i) => ({ ...p, id: `p${i}` }));
+    keepMeta({ ...meta, parts, before: parts });
     try { await setChipPicture(token, await picture); return true; } catch { pictureFailed(token); return false; }
   })();
   return { token, ready };
@@ -113,4 +114,35 @@ export function promptEntries(): MenuEntry[] {
     { id: "notes4.ui-up", label: "👍 This design", icon: ThumbsUp, hint: "Into the prompt with a thumbs up", onSelect: (t) => void partToPrompt(elementAt(t.x, t.y), "up") },
     { id: "notes4.ui-down", label: "👎 This design: say what's wrong", icon: ThumbsDown, hint: "Into the prompt with a thumbs down; type the issue after it", onSelect: (t) => void partToPrompt(elementAt(t.x, t.y), "down") },
   ];
+}
+
+/**
+ * 🧩 UIEDITOR: a patch spec (or any words for a chat) into the prompt line, after the caret; with no line open it goes on
+ * the clipboard instead. Says which.
+ */
+export async function specToPrompt(text: string): Promise<"line" | "clipboard" | "refused"> {
+  const box = lineBox();
+  if (box) { changeBox(box, (t, caret) => insertAt(t, caret, `${caret && !/\s$/.test(t.slice(0, caret)) ? "\n" : ""}${text}\n`)); return "line"; }
+  try { await navigator.clipboard.writeText(text); return "clipboard"; } catch { return "refused"; }
+}
+
+/**
+ * 🧩 UIEDITOR (J, 16 Nov: "select and reduce to a small area for changes that arent limited to strokes just re
+ * arrangement … being able to drag and drop all the things im drawing over is important"): an area of the Builder as
+ * boxes J drags, in Picture → interface. The area's picture, and every part wholly inside it as a box (MEASURED when
+ * it is tied to file:line, else DOM), nested as they sit. A patch spec from there is in the area's screen pixels.
+ */
+export async function areaToBoxes(box: Crop): Promise<boolean> {
+  const el = holderOf(box);
+  const [blob, parts, d] = await Promise.all([pictureOfPart(el, box), partsIn(el, box, false).catch(() => []), describePart(el)]);
+  const { fromParts, scaleTree } = await import("@/features/pasteup/vector/uiTree");
+  const { openPictureInterface } = await import("@/features/pasteup/vector/openPicture");
+  const tree = fromParts(Math.round(box.w), Math.round(box.h), parts);
+  openPictureInterface({
+    url: URL.createObjectURL(blob),
+    what: `the area ${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.w)}×${Math.round(box.h)} of ${d?.name ? `"${d.name}"` : "the Builder"}${d?.where ? ` (${d.where})` : ""}, in screen pixels`,
+    tree: (w) => scaleTree(tree, w / box.w),
+    unit: (w) => box.w / w,
+  });
+  return true;
 }

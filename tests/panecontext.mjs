@@ -107,6 +107,7 @@ try {
   const P5 = new URL("../../handovers/open/markup/2026-12-07/202652242-e5.webp", import.meta.url);
   if (existsSync(P5)) {
     await page.locator("[data-picture-interface-file]").setInputFiles(P5.pathname.replace(/^\/([A-Z]:)/, "$1").replace(/%20/g, " "));
+    await page.locator("[data-picture-interface-view=rows]").click(); // 🧩 UIEDITOR: Boxes is the first view now
     await page.locator("[data-picture-interface-rows] li").first().waitFor({ timeout: 15_000 });
     const pic = await page.evaluate(() => ({ sections: document.querySelectorAll("[data-picture-interface-section]").length, rows: [...document.querySelectorAll("[data-picture-interface-row]")].map((x) => x.getAttribute("data-picture-interface-row")), icons: document.querySelectorAll("[data-picture-interface-rows] img").length, said: document.querySelector("[data-picture-interface-said]")?.textContent }));
     check("9b. J's picture 5 comes out as sections of rows, icons cut out", pic.sections >= 3 && pic.rows.length >= 15 && pic.icons >= 8 && pic.rows.includes("heading"), JSON.stringify(pic));

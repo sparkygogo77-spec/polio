@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-12-16T23:30:00Z",
+  "added": [
+    { "words": "Mark up's area has a second key, ▦ As boxes: the area's own parts open as boxes you drag, size and delete, each tied to its code line (M), and ⇢ Patch spec puts what you rearranged into the prompt line for a chat to apply", "where": "[data-markup-boxes]", "open": ["[data-line-markup]"], "in": "Mark up → ▭ Area, draw a box" },
+    { "words": "Picture → interface shows any picture as boxes: paste a screenshot, ✨ Analyze with Gemini reads it into real components (names, words, colours, spacing) through your own Gemini plan, ⬚ Area keeps only part of it, and each box says where it came from (V picture, D window or page, M code line)", "where": "[data-picture-interface-tools]", "open": [], "in": "Mark up → ▭ Area → ▦ As boxes, then paste a picture" },
+    { "words": "🪟 Window: type part of any window's title (or leave it empty for the list) and its picture and its controls come in as boxes, through the Helper", "where": "[data-picture-interface-take-window]", "open": [], "in": "Picture → interface" }
+  ],
+  "removed": []
+}

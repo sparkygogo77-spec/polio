@@ -121,6 +121,7 @@ import { pullShelf, shelfOnStart, shelfState } from "./gitshelf.ts";
 import { connectRepo, downloadOf, forgetRepo, listLinks, pullRepo, reposFileFor } from "./repos.ts";
 import type { PcGuard } from "../pcguard/guard.ts";
 import { handleClips } from "../clip/route.ts";
+import { handleCapture, type CaptureRun } from "./capture.ts";
 import type { ClipRecorder } from "../clip/recorder.ts";
 
 /** What the server needs behind it: the runner alone, or the coordinator's queue in front of it. */
@@ -202,6 +203,8 @@ export async function startHelperServer(opts: {
   liveLag?: () => LagStatus;
   /** 🎥 CLIPCAP: the clip key's recorder (helper/clip/). */
   clips?: ClipRecorder;
+  /** 🧩 UIEDITOR: a stand-in for the window capture (tests); absent = PowerShell. */
+  capture?: { run?: CaptureRun };
 }): Promise<HelperServer> {
   const removeGate = new RemoveGate();
   let removing = false;
@@ -278,6 +281,7 @@ export async function startHelperServer(opts: {
     if (path === "/drive" || path.startsWith("/drive/")) return handleDrive(req, res, { who, builder, method, path, hub: drive, key: driveKeyNow, paired: opts.pairing.paired, lanesFile: opts.lanes?.file ?? null, grantsFile: opts.lanes ? driveGrantsFileFor(opts.lanes.file) : null }); // 🛞 DRIVE: all of it in drive.ts
     if (path === "/pack" || path.startsWith("/pack/")) return handlePack(req, res, { who, builder, method, path, lanesFile: opts.lanes?.file }); // 📦 GO: all of it in helper/pack/
     if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who, builder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r, max) => body(r, max), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
+    if (path === "/capture/windows" || path === "/capture/window") return handleCapture(req, res, { who, builder, method, path, send, body: (r, max) => body(r, max), run: opts.capture?.run }); // 🧩 UIEDITOR: any window as a picture plus its controls (capture.ts)
     if (path === "/clips" || path.startsWith("/clips/")) return handleClips(req, res, { who, builder, method, path, clips: opts.clips, send }); // 🎥 CLIPCAP: the clip key (helper/clip/)
 
     // A decision's picture: read-only, for whoever may load it (an <img> or a frame sends no Origin).
