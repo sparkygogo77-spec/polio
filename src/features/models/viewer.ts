@@ -723,8 +723,8 @@ export class ModelStage {
   roundStand() { return (this.rounds ??= new RoundStand(this)); }
   stepAnvil(dt: number) {
     anvil.stepAnvil.call(this, dt);
-    this.rounds?.step(Math.min(dt, 0.1));
-    this.tree?.step(Math.min(dt, 0.1));
+    this.rounds?.step(this.paused ? 0 : Math.min(dt, 0.1));
+    this.tree?.step(this.paused ? 0 : Math.min(dt, 0.1));
     const p = this.world?.person;
     if (p && p.userData.body && this.person?.person !== p) { this.person?.dispose(); this.person = new Companion(this, p as THREE.Group); }
     if (!this.paused) this.person?.step(dt);
