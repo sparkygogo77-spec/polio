@@ -94,6 +94,12 @@ function Row({ def, stored, isStored, onSet, onReset }: {
     () => { const r = def.readout?.(); return r ? `${r.shows}\u0000${r.from}` : ""; },
     () => "",
   );
+  /* ♊ GEMREVIEW2: an owned setting may change its words with its source (the Lead switch says why a press was not saved). */
+  const description = React.useSyncExternalStore(
+    React.useCallback((fn: () => void) => (def.subscribe ? def.subscribe(fn) : () => {}), [def]),
+    () => def.description ?? "",
+    () => def.description ?? "",
+  );
   const [changing, setChanging] = React.useState(false);
   const readout = readKey && !changing ? { shows: readKey.split("\u0000")[0]!, from: readKey.split("\u0000")[1]! } : null;
   /* "Changed" for an owned setting is measured against its declared default,
@@ -115,7 +121,7 @@ function Row({ def, stored, isStored, onSet, onReset }: {
           {def.advanced ? <span className="rounded-xs border border-border px-1 text-fine uppercase tracking-wider text-fg-faint">adv</span> : null}
         </div>
         {readout ? <div className="text-small text-fg-muted">From the site: {readout.from}.</div>
-          : def.description ? <div className="text-small text-fg-muted">{def.description}</div> : null}
+          : description ? <div className="text-small text-fg-muted">{description}</div> : null}
       </div>
       <div className="shrink-0">
         {readout ? (

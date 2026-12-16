@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-16T21:00:00Z",
+  "added": [
+    {
+      "words": "Settings → Coordinator → Lead has Auto: Claude plans, and when Claude's limit runs out that plan goes to Gemini in your Brave instead of failing",
+      "where": "[data-setting=\"coordinator.lead\"]",
+      "open": [],
+      "in": "Settings → Coordinator"
+    },
+    {
+      "words": "🍌 Nano Banana: Ask Gemini to review a branch. Type its name and press Prepare: keys, emails and PC folders come out of its diff and it waits on your list; only Send sends it",
+      "where": "[data-nano-review-branch]",
+      "open": ["[data-ext-nano-chip]"],
+      "in": "C-Panel → 🍌 Nano Banana"
+    },
+    {
+      "words": "In Review, Hand ticked to Claude puts the fixes you ticked in front of Claude's next turn; nothing starts by itself",
+      "where": "[data-nano-ticked-to-claude]",
+      "open": ["[data-ext-nano-chip]", "[data-nano-review-open]", "[data-nano-queue-fixes]"],
+      "in": "C-Panel → 🍌 Nano Banana → Review"
+    }
+  ],
+  "removed": []
+}

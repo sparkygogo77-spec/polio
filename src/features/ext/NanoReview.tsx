@@ -29,7 +29,7 @@ export const reviewable = (r: { state?: string; text?: string; drawings?: NanoDr
 export function NanoReview({ run, call, onSaid, onClose }: { run: ReviewRun; call: Call; onSaid: (s: string) => void; onClose: () => void }) {
   const [drawn, setDrawn] = React.useState<Record<string, Drawn>>({});
   const [fixes, setFixes] = React.useState<Fix[]>([]);
-  const [busy, setBusy] = React.useState<"claude" | "fixes" | null>(null);
+  const [busy, setBusy] = React.useState<"claude" | "fixes" | "ticked" | null>(null);
 
   const loadFixes = React.useCallback(async () => { const j = await call("/fixes"); if (j.ok && Array.isArray(j.fixes)) setFixes(j.fixes as Fix[]); }, [call]);
   React.useEffect(() => { void loadFixes(); }, [loadFixes]);
@@ -46,9 +46,9 @@ export function NanoReview({ run, call, onSaid, onClose }: { run: ReviewRun; cal
     return () => { alive = false; };
   }, [run.id, run.drawings, call]);
 
-  const press = async (what: "claude" | "fixes") => {
+  const press = async (what: "claude" | "fixes" | "ticked") => {
     setBusy(what);
-    const j = await call(what === "claude" ? "/to-claude" : "/fixes", { id: run.id });
+    const j = await call(what === "claude" ? "/to-claude" : what === "ticked" ? "/fixes-to-claude" : "/fixes", { id: run.id });
     setBusy(null);
     onSaid(j.ok ? String(j.says ?? "") : `Not done: ${j.error}.`);
     if (what === "fixes") void loadFixes();
@@ -88,6 +88,8 @@ export function NanoReview({ run, call, onSaid, onClose }: { run: ReviewRun; cal
               <span>{f.text}</span>
             </label>
           ))}
+          {/* ♊ GEMREVIEW2: the ticked lines into the note Claude's next turn reads; J's press, nothing starts. */}
+          <button type="button" data-nano-ticked-to-claude="" disabled={busy !== null || !fixes.some((f) => f.done)} title="Puts the fixes you ticked in front of Claude's next turn (2 KB, marked as Gemini's lines). Nothing starts by itself." style={{ ...chip, alignSelf: "flex-start", marginTop: 4, color: GOOD, borderColor: GOOD }} onClick={() => void press("ticked")}>{busy === "ticked" ? "Handing…" : "Hand ticked to Claude"}</button>
         </div>
       ) : null}
     </aside>

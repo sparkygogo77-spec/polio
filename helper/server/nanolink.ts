@@ -74,9 +74,13 @@ export function setNanoBackground(pleo: string, on: boolean) {
  * Gemini in the Builder's settings (saved here) or the Helper was started with POLIO_LEAD=gemini. With Gemini every
  * plan goes to his signed-in Gemini window with no Send each time: the switch is that press (his 11 Dec rule).
  */
-export type Lead = "claude" | "gemini";
-export const leadFromEnv = (env: NodeJS.ProcessEnv = process.env) => env.POLIO_LEAD === "gemini";
-export const nanoLead = (pleo: string, env: NodeJS.ProcessEnv = process.env): Lead => (leadFromEnv(env) || readJson(settingsFile(pleo)).lead === "gemini" ? "gemini" : "claude");
+export type Lead = "claude" | "gemini" | "auto";
+export const LEADS: readonly Lead[] = ["claude", "gemini", "auto"];
+const isLead = (x: unknown): x is Lead => LEADS.includes(x as Lead);
+/** POLIO_LEAD=gemini or =auto when the Helper started holds the switch there. */
+export const leadFromEnv = (env: NodeJS.ProcessEnv = process.env): Lead | null => (env.POLIO_LEAD === "gemini" || env.POLIO_LEAD === "auto" ? env.POLIO_LEAD : null);
+/** auto: Claude plans; when Claude's call fails for a limit (usage, rate, quota, credit), that plan goes to Gemini. */
+export const nanoLead = (pleo: string, env: NodeJS.ProcessEnv = process.env): Lead => { const l = leadFromEnv(env) ?? readJson(settingsFile(pleo)).lead; return isLead(l) ? l : "claude"; };
 export function setNanoLead(pleo: string, lead: Lead) {
   mkdirSync(nanoDir(pleo), { recursive: true });
   writeAtomic(settingsFile(pleo), JSON.stringify({ ...readJson(settingsFile(pleo)), lead, leadSavedAt: new Date().toISOString() }, null, 2) + "\n");

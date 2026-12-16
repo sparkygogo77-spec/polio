@@ -327,8 +327,8 @@ if (import.meta.main) {
       pushed: branchPushed,
       workspace: (lane, where, from) => where === "pc" ? addWorktree({ repo, root: agentsDir, lane, base: from }) : repo,
     },
-    /* ♊ GEMREVIEW2: Claude leads unless J's Lead switch (Builder settings → Coordinator) or POLIO_LEAD=gemini says Gemini. */
-    ask: leadAsk({ pleo: dirname(handoversDir), claude: claudeAsk({ file: command.file, cwd: repo }), gemini: geminiAsk({ pleo: dirname(handoversDir) }) }),
+    /* ♊ GEMREVIEW2: Claude leads unless J's Lead switch (Builder settings → Coordinator) or POLIO_LEAD says Gemini or Auto. */
+    ask: leadAsk({ pleo: dirname(handoversDir), claude: claudeAsk({ file: command.file, cwd: repo }), gemini: geminiAsk({ pleo: dirname(handoversDir), repo }), said: (line) => console.log(line) }),
     owners: ownersReader(join(handoversDir, OWNERS_FILE)),
     rules: () => loadRules({ handoversDir, repo }),
     base: values.base!,

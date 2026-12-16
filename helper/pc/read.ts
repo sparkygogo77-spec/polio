@@ -35,16 +35,26 @@ ${row}
  * ♊ GEMREVIEW2: one cached snapshot in place of a whole Get-CimInstance Win32_Process every look (WMI: the costliest
  * part of the read, on a PC with ~1,500 programs, every few seconds). Get-Process lists the programs, their memory and
  * processor time each look; what never changes in a program's life (parent, name, command line, path, start) is asked of
- * CIM once, only for pids not seen before (or reused by another name). Processor time is read only where Windows lets
- * us (asking a SYSTEM program costs ~5 ms each, a second a look): those keep the first reading, and kept in `$pk` until the program ends. Sets `$snap`: objects with
+ * CIM once, only for pids not seen before, and kept in `$pk` until the program ends. A pid Windows gave to a new program
+ * is caught by its name or, for programs we may read, its start time. Processor time comes from Get-Process where Windows
+ * lets us (asking a SYSTEM program costs ~5 ms each, a second a look); the others are asked of CIM by pid, in one small
+ * query, each look. Sets `$snap`: objects with
  * Win32_Process's own property names, so every `row` reads them as before; `$bad` when CIM failed (asked again next look).
  * `names`: Get-Process names to list (no .exe); none = every program. PowerShell; runs inside the reading loop.
  */
+/**
+ * ♊ GEMREVIEW2: Windows PowerShell 5.1's ConvertTo-Json leaves some control characters raw inside strings (a program's
+ * command line can hold one), and JSON.parse then refuses the whole look. They are never wanted: each becomes a space.
+ */
+export const parsePs = (line: string): unknown => JSON.parse(line.replace(/[\u0000-\u001f]/g, " "));
+
 export const snapshot = (names: string[] = []) => `$bad = $null
     if ($null -eq $pk) { $pk = @{} }
     $gp = @(Get-Process${names.length ? ` -Name ${names.map((n) => `'${n}'`).join(",")}` : ""})
     $live = @{}
-    foreach ($g in $gp) { $id = [int]$g.Id; $live[$id] = 1; $k = $pk[$id]; if ($id -and $k -and $k.pn -ne $g.ProcessName) { $pk.Remove($id) } }
+    foreach ($g in $gp) { $id = [int]$g.Id; $live[$id] = 1; $k = $pk[$id]; if (-not ($id -and $k)) { continue }
+      if ($k.pn -ne $g.ProcessName) { $pk.Remove($id); continue }
+      if (-not $k.na -and $k.c) { $st = $g.StartTime; if ($st -and [math]::Abs(($st - $k.c).TotalSeconds) -gt 2) { $pk.Remove($id) } } }
     foreach ($id in @($pk.Keys)) { if (-not $live.ContainsKey($id)) { $pk.Remove($id) } }
     $new = @(foreach ($g in $gp) { if (-not $pk.ContainsKey([int]$g.Id)) { [int]$g.Id } })
     for ($i = 0; $i -lt $new.Count; $i += 150) {
@@ -53,6 +63,10 @@ export const snapshot = (names: string[] = []) => `$bad = $null
         $pk[[int]$_.ProcessId] = @{ pp = $_.ParentProcessId; n = $_.Name; pn = ($_.Name -replace '\\.exe$', ''); cmd = $_.CommandLine; path = $_.ExecutablePath; c = $_.CreationDate; kt = $_.KernelModeTime; ut = $_.UserModeTime; na = $false }
       }
       if ($e) { $bad = $e }
+    }
+    $na = @(foreach ($g in $gp) { $k = $pk[[int]$g.Id]; if ($k -and $k.na) { [int]$g.Id } })
+    for ($i = 0; $i -lt $na.Count; $i += 150) {
+      Get-CimInstance Win32_Process -Property ProcessId,KernelModeTime,UserModeTime -Filter ('ProcessId=' + ($na[$i..([math]::Min($i + 149, $na.Count - 1))] -join ' OR ProcessId=')) | ForEach-Object { $k = $pk[[int]$_.ProcessId]; if ($k) { $k.kt = $_.KernelModeTime; $k.ut = $_.UserModeTime } }
     }
     $snap = @(foreach ($g in $gp) {
       $k = $pk[[int]$g.Id]
@@ -113,7 +127,7 @@ export function procReader(): ProcReader {
     async read() {
       if (!ps) open();
       const line = await new Promise<string>((ok) => { waiting.push(ok); ps!.stdin.write("read\r\n"); });
-      return fromWire(JSON.parse(line) as Wire);
+      return fromWire(parsePs(line) as Wire);
     },
     close() { ps?.stdin.end(); ps?.kill(); ps = null; },
     pids: () => (ps?.pid ? [ps.pid] : []),
