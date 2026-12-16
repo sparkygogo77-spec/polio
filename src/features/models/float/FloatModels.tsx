@@ -284,7 +284,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           if (s) selectFloating(m.id);
           if (s && wrap.current) noteStroke(m.id, pts, tool, wrap.current.getBoundingClientRect());
           return !!s;
-        } });
+        }, undo: () => { if (!mark.corrections.length) return false; mark.undo(); return true; } });
       }
       wrap.current?.setAttribute("data-float-ready", "");
     });
