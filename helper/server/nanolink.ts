@@ -50,7 +50,13 @@ export type NanoRun = {
   intoChat?: string;
   /** 🧳 GEMPACK: a prepared prompt's name, and the text files that went with it. */
   title?: string; filesIn?: string[];
+  /** ♊ GEMREVIEW: the svg and html code blocks of the answer, saved as files (paths under the Pleo folder). Drawn only in the Builder's safe view. */
+  drawings?: NanoDrawing[];
 };
+export type NanoDrawing = { lang: "svg" | "html"; path: string; bytes: number };
+/** ♊ GEMREVIEW: at most this many code blocks per answer, each at most this big (a bigger one is left out, and said). */
+export const BLOCKS_MAX = 3;
+export const BLOCK_MAX_BYTES = 400 * 1024;
 
 export const nanoDir = (pleo: string) => join(pleo, "agents", "ext", "nano");
 const runsFile = (pleo: string) => join(nanoDir(pleo), "runs.jsonl");
@@ -70,6 +76,12 @@ export function nanoPicAllowed(pleo: string, abs: string): boolean {
   const root = normalize(join(nanoDir(pleo))) + sep;
   const n = normalize(abs);
   return n.toLowerCase().startsWith(root.toLowerCase()) && /\.(png|jpe?g|webp)$/i.test(n) && !n.includes("..");
+}
+/** ♊ GEMREVIEW: a saved code block the Builder may read (as text, never run here): only ours, only .svg or .html. */
+export function nanoCodeAllowed(pleo: string, abs: string): boolean {
+  const root = normalize(join(nanoDir(pleo), "code")) + sep;
+  const n = normalize(abs);
+  return n.toLowerCase().startsWith(root.toLowerCase()) && /\.(svg|html)$/i.test(n) && !n.includes("..");
 }
 const rel = (pleo: string, abs: string) => normalize(abs).slice(normalize(pleo).length + 1).split(sep).join("/");
 
@@ -182,7 +194,7 @@ const EDITOR = "rich-textarea .ql-editor, .ql-editor[contenteditable=true], [rol
 const RESPONSE = "model-response, [data-test-id=model-response], .model-response";
 
 /** Runs one job on Gemini's page and returns the pictures it made as bytes, plus its words. */
-export async function driveOnce(page: NanoPage, job: { prompt: string; pictures: string[]; files?: string[]; fresh: boolean; chatUrl?: string }, url: string, setStep: (s: string) => void, waitMs = ANSWER_WAIT_MS): Promise<{ pictures: { mime: string; data: Buffer }[]; text: string; chatUrl: string }> {
+export async function driveOnce(page: NanoPage, job: { prompt: string; pictures: string[]; files?: string[]; fresh: boolean; chatUrl?: string }, url: string, setStep: (s: string) => void, waitMs = ANSWER_WAIT_MS): Promise<{ pictures: { mime: string; data: Buffer }[]; text: string; chatUrl: string; blocks: CodeBlock[]; tooBig: number }> {
   setStep("opening Gemini");
   const into = job.chatUrl ? chatLink(job.chatUrl, url) : null;
   if (job.chatUrl && !into) throw new Error("that chat link is not one of Gemini's chats");
@@ -222,19 +234,34 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
     await page.waitForTimeout(1000);
     const s = await page.evaluate((sel) => {
       const all = document.querySelectorAll(sel); const last = all[all.length - 1] as HTMLElement | undefined;
-      const stop = !!document.querySelector('button[aria-label*="Stop" i]');
+      const stop = !!document.querySelector('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button.stop-button');
       const imgs = last ? [...last.querySelectorAll("img")].filter((i) => (i as HTMLImageElement).naturalWidth >= 200 && !(i as HTMLImageElement).src.startsWith("data:image/svg")).length : 0;
-      const loading = !!last?.querySelector('[class*="loading" i], [class*="placeholder" i] mat-progress-spinner, mat-progress-bar');
-      return { len: (last?.innerText ?? "").length + imgs * 1000, stop, loading };
+      const loading = !!last?.querySelector('[class*="loading" i], [class*="thinking" i][class*="active" i], mat-progress-spinner, mat-progress-bar');
+      const rawText = (last?.innerText ?? "").trim();
+      const onlyThinking = /^show thinking\s*$/i.test(rawText);
+      return { len: rawText.length + imgs * 1000, stop, loading, onlyThinking };
     }, RESPONSE);
-    quiet = !s.stop && !s.loading && s.len === lastLen && s.len > 0 ? quiet + 1 : 0;
+    quiet = !s.stop && !s.loading && !s.onlyThinking && s.len === lastLen && s.len > 0 ? quiet + 1 : 0;
     lastLen = s.len;
-    if (quiet >= 3) break;
+    if (quiet >= 6) break;
   }
 
   setStep("saving the pictures");
   const last = page.locator(RESPONSE).last();
-  const text = (await last.innerText().catch(() => "")).trim().slice(0, 60_000);
+  /* ♊ GEMREVIEW fix: strip raw SVG/HTML code blocks and UI chrome from run.text so the 2 KB Claude context keeps real prose. */
+  const text = (await last.evaluate((el) => {
+    const clone = el.cloneNode(true) as HTMLElement;
+    for (const btn of clone.querySelectorAll('button, [class*="copy-button" i]')) btn.remove();
+    for (const pre of clone.querySelectorAll("pre")) {
+      const c = (pre.textContent ?? "").trim().slice(0, 400).toLowerCase();
+      if (/^(<\?xml|<!--|<svg|<!doctype html|<html)/.test(c)) {
+        const note = document.createElement("span");
+        note.textContent = " [drawing saved] ";
+        (pre.closest("code-block") ?? pre).replaceWith(note);
+      }
+    }
+    return (clone.innerText ?? clone.textContent ?? "").trim();
+  }).catch(async () => (await last.innerText().catch(() => "")).trim())).slice(0, 60_000);
   const imgs = last.locator("img");
   const pictures: { mime: string; data: Buffer }[] = [];
   for (let i = 0, n = await imgs.count(); i < n; i++) {
@@ -255,7 +282,39 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
     if (got && got.b64) pictures.push({ mime: got.mime, data: Buffer.from(got.b64, "base64") });
     else { await img.scrollIntoViewIfNeeded().catch(() => null); pictures.push({ mime: "image/png", data: await img.screenshot() }); } // as shown, if the page will not hand it over
   }
-  return { pictures, text, chatUrl: page.url() };
+  setStep("saving the drawings");
+  const { blocks, tooBig } = await readBlocks(last);
+  return { pictures, text, chatUrl: page.url(), blocks, tooBig };
+}
+
+/* ---------- ♊ GEMREVIEW: the answer's svg and html code blocks ---------- */
+export type CodeBlock = { lang: "svg" | "html"; code: string };
+/**
+ * The rendered page has no ``` fences: a code block is a <pre> (Gemini wraps it in <code-block> with the language
+ * written in its header). Its language comes from that header, the code's class or data-language, or the code itself
+ * (`<svg`, `<!doctype html`). Other languages are left in the text. Read only; nothing on the page is run.
+ */
+export async function readBlocks(last: import("playwright-core").Locator): Promise<{ blocks: CodeBlock[]; tooBig: number }> {
+  return last.evaluate((el, [max, cap]) => {
+    const blocks: { lang: "svg" | "html"; code: string }[] = [];
+    let tooBig = 0;
+    for (const pre of el.querySelectorAll("pre")) {
+      if (blocks.length >= max) break;
+      const codeEl = pre.querySelector("code") ?? pre;
+      const code = (codeEl.textContent ?? "").trim();
+      if (!code) continue;
+      const box = pre.closest("code-block, [class*=code-block], [data-test-id*=code-block]");
+      const head = box?.querySelector("[class*=decoration], [class*=header], [class*=language], [data-language]");
+      const label = [codeEl.getAttribute("class"), codeEl.getAttribute("data-language"), pre.getAttribute("data-language"), head?.getAttribute("data-language"), head?.textContent?.slice(0, 40)].filter(Boolean).join(" ").toLowerCase();
+      const start = code.slice(0, 600).toLowerCase();
+      const lang = /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/.test(start) || (/\bsvg\b/.test(label) && start.includes("<svg")) ? "svg"
+        : /^(<!--[\s\S]*?-->\s*)*(<!doctype html|<html[\s>])/.test(start) || /\bhtml\b/.test(label) ? "html" : null;
+      if (!lang) continue;
+      if (new Blob([code]).size > cap) { tooBig++; continue; }
+      blocks.push({ lang, code });
+    }
+    return { blocks, tooBig };
+  }, [BLOCKS_MAX, BLOCK_MAX_BYTES] as const).catch(() => ({ blocks: [], tooBig: 0 }));
 }
 
 /** Pictures in through Gemini's own upload input; a paste into the box if that input is gone. */
@@ -281,8 +340,9 @@ async function attach(page: NanoPage, files: string[], kind: "image" | "text" = 
     }
   }
   if (!done) throw new Error("Gemini's upload is not on the page");
+  const want = had + Math.max(1, files.length);
   const until = Date.now() + 45_000;
-  while ((await previews()) < had + 1 && Date.now() < until) await page.waitForTimeout(400);
+  while ((await previews()) < want && Date.now() < until) await page.waitForTimeout(400);
   if (kind === "text" && (await previews()) < had + 1) throw new Error("Gemini did not take the files"); // never the words without what they are about
 }
 
@@ -369,8 +429,14 @@ async function pump(pleo: string, deps: NanoDeps): Promise<void> {
     const dir = join(nanoDir(pleo), "pics");
     mkdirSync(dir, { recursive: true });
     run.pictures = got.pictures.map((p, i) => { const f = join(dir, `${run.id}-${i + 1}.${extOf(p.mime)}`); writeFileSync(f, p.data); return rel(pleo, f); });
+    if (got.blocks.length) { // ♊ GEMREVIEW: each drawing a file beside pics/, only its path in runs.jsonl
+      const cd = join(nanoDir(pleo), "code");
+      mkdirSync(cd, { recursive: true });
+      run.drawings = got.blocks.map((b, i) => { const f = join(cd, `${run.id}-${i + 1}.${b.lang}`); writeFileSync(f, b.code); return { lang: b.lang, path: rel(pleo, f), bytes: Buffer.byteLength(b.code) }; });
+    }
     run.text = got.text; run.chatUrl = got.chatUrl; run.state = "done";
-    if (!run.pictures.length) run.step = "Gemini answered in words only (ask it to make or edit a picture)";
+    if (!run.pictures.length) run.step = run.drawings?.length ? `Gemini answered in words and ${run.drawings.length} drawing${run.drawings.length > 1 ? "s" : ""} (open Review)` : "Gemini answered in words only (ask it to make or edit a picture)";
+    if (got.tooBig) run.step = `${run.step ?? ""}${run.step ? " · " : ""}${got.tooBig} code block${got.tooBig > 1 ? "s" : ""} over ${BLOCK_MAX_BYTES >> 10} KB left out`;
   } catch (e) {
     run.state = "failed"; run.error = String((e as Error).message ?? e).split("\n")[0]!.slice(0, 400);
     if (/not signed in/.test(run.error)) { link.signedIn = false; if (link.page) { await showWindow(link.page, true); link.hidden = false; } } // sign-in needs the window
