@@ -69,6 +69,18 @@ export function setNanoBackground(pleo: string, on: boolean) {
   mkdirSync(nanoDir(pleo), { recursive: true });
   writeAtomic(settingsFile(pleo), JSON.stringify({ ...readJson(settingsFile(pleo)), background: on, savedAt: new Date().toISOString() }, null, 2) + "\n");
 }
+/**
+ * ♊ GEMREVIEW2 (J, 16 Dec: "build the gemini everything"): who leads the coordinator's plans. Claude unless J pressed
+ * Gemini in the Builder's settings (saved here) or the Helper was started with POLIO_LEAD=gemini. With Gemini every
+ * plan goes to his signed-in Gemini window with no Send each time: the switch is that press (his 11 Dec rule).
+ */
+export type Lead = "claude" | "gemini";
+export const leadFromEnv = (env: NodeJS.ProcessEnv = process.env) => env.POLIO_LEAD === "gemini";
+export const nanoLead = (pleo: string, env: NodeJS.ProcessEnv = process.env): Lead => (leadFromEnv(env) || readJson(settingsFile(pleo)).lead === "gemini" ? "gemini" : "claude");
+export function setNanoLead(pleo: string, lead: Lead) {
+  mkdirSync(nanoDir(pleo), { recursive: true });
+  writeAtomic(settingsFile(pleo), JSON.stringify({ ...readJson(settingsFile(pleo)), lead, leadSavedAt: new Date().toISOString() }, null, 2) + "\n");
+}
 const writeAtomic = (file: string, text: string) => { const tmp = `${file}.${process.pid}.tmp`; writeFileSync(tmp, text); renameSync(tmp, file); };
 
 /** Pictures the Builder may show: only ours, only pictures. */

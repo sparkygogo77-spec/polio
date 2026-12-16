@@ -24,12 +24,44 @@ export type Sample = { procs: RawProc[]; ports: Record<number, number[]> };
  */
 export const wholeList = (row: string) => `for ($n = 0; $n -lt 4; $n++) {
     if ($n) { Start-Sleep -Milliseconds 400 }
-    $bad = $null
-    $p = @(Get-CimInstance Win32_Process -ErrorVariable bad | ForEach-Object {
+    ${snapshot()}
+    $p = @($snap | ForEach-Object {
 ${row}
     })
     if (-not $bad -and $p.pid -contains $PID) { break }
   }`;
+
+/**
+ * ♊ GEMREVIEW2: one cached snapshot in place of a whole Get-CimInstance Win32_Process every look (WMI: the costliest
+ * part of the read, on a PC with ~1,500 programs, every few seconds). Get-Process lists the programs, their memory and
+ * processor time each look; what never changes in a program's life (parent, name, command line, path, start) is asked of
+ * CIM once, only for pids not seen before (or reused by another name). Processor time is read only where Windows lets
+ * us (asking a SYSTEM program costs ~5 ms each, a second a look): those keep the first reading, and kept in `$pk` until the program ends. Sets `$snap`: objects with
+ * Win32_Process's own property names, so every `row` reads them as before; `$bad` when CIM failed (asked again next look).
+ * `names`: Get-Process names to list (no .exe); none = every program. PowerShell; runs inside the reading loop.
+ */
+export const snapshot = (names: string[] = []) => `$bad = $null
+    if ($null -eq $pk) { $pk = @{} }
+    $gp = @(Get-Process${names.length ? ` -Name ${names.map((n) => `'${n}'`).join(",")}` : ""})
+    $live = @{}
+    foreach ($g in $gp) { $id = [int]$g.Id; $live[$id] = 1; $k = $pk[$id]; if ($id -and $k -and $k.pn -ne $g.ProcessName) { $pk.Remove($id) } }
+    foreach ($id in @($pk.Keys)) { if (-not $live.ContainsKey($id)) { $pk.Remove($id) } }
+    $new = @(foreach ($g in $gp) { if (-not $pk.ContainsKey([int]$g.Id)) { [int]$g.Id } })
+    for ($i = 0; $i -lt $new.Count; $i += 150) {
+      $e = $null
+      Get-CimInstance Win32_Process -Filter ('ProcessId=' + ($new[$i..([math]::Min($i + 149, $new.Count - 1))] -join ' OR ProcessId=')) -ErrorVariable e | ForEach-Object {
+        $pk[[int]$_.ProcessId] = @{ pp = $_.ParentProcessId; n = $_.Name; pn = ($_.Name -replace '\\.exe$', ''); cmd = $_.CommandLine; path = $_.ExecutablePath; c = $_.CreationDate; kt = $_.KernelModeTime; ut = $_.UserModeTime; na = $false }
+      }
+      if ($e) { $bad = $e }
+    }
+    $snap = @(foreach ($g in $gp) {
+      $k = $pk[[int]$g.Id]
+      if (-not $k) { continue }
+      $t = $null
+      if (-not $k.na) { $t = $g.TotalProcessorTime; if (-not $t) { $k.na = $true } }
+      [pscustomobject]@{ ProcessId = [int]$g.Id; ParentProcessId = $k.pp; Name = $k.n; CommandLine = $k.cmd; ExecutablePath = $k.path; CreationDate = $k.c;
+        WorkingSetSize = [int64]$g.WorkingSet64; KernelModeTime = $(if ($t) { [int64]$t.Ticks } else { $k.kt }); UserModeTime = $(if ($t) { 0 } else { $k.ut }) }
+    })`;
 
 // One answer per line read: every process, then every listening port.
 const PS_LOOP = `
