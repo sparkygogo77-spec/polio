@@ -11,6 +11,8 @@
 
 /* ───────────────────────── The numbers (the sliders change these) ───────────────────────── */
 
+import { jumpGate, jumped, newJumpGate, type JumpGate } from "./controls.ts";
+
 export const DEFAULTS = {
   /* Moving (Minecraft's own) */
   /** Gravity, blocks/s². Minecraft's 0.08 a tick², the same as every take. */
@@ -315,6 +317,10 @@ export type Player = {
   seen: { fire: boolean; zip: boolean; flip: boolean; jump: boolean; crouch: boolean };
   /** Ticks before holding Space jumps again (the game's noJumpDelay). */
   jumpDelay: number;
+  /** 🫨 FEELPACK: coyote time and the jump buffer (controls.ts `jumpGate`). */
+  jumpGate: JumpGate;
+  /** 🫨 FEELPACK: gravity this tick as a part of home's (0.16 on the moon); the feel lands by height × this. */
+  gScale: number;
   /** 🛝 The mod's Titanfall slide: sliding, or carried through the air after it (ticks left), its way and speed a tick. */
   slide: { state: "slide" | "carry"; dir: Vec3; speed: number; carry: number } | null;
   wasShift: boolean; wasSprint: boolean;
@@ -457,7 +463,7 @@ export function newPlayer(pos: Vec3, yaw = 0, pitch = 0): Player {
     was: { fire: false, zip: false, flip: false, jump: false }, note: "", time: 0,
     sprintTime: 0, peak: pos[1], landing: null, soft: null, takeoff: null, flightEnded: false, shakeNow: 0, wasFly: false,
     dm: [0, 0, 0], clock: { acc: 0, prev: [...pos] as Vec3, at: [...pos] as Vec3, shownPos: [...pos] as Vec3, shownVel: [0, 0, 0] },
-    seen: { fire: false, zip: false, flip: false, jump: false, crouch: false }, jumpDelay: 0, slide: null, wasShift: false, wasSprint: false,
+    seen: { fire: false, zip: false, flip: false, jump: false, crouch: false }, jumpDelay: 0, jumpGate: newJumpGate(), gScale: 1, slide: null, wasShift: false, wasSprint: false,
     moved: [0, 0, 0], perch: 0, pulling: 0, zipFly: 0, inWater: false, eyesUnder: false, swimming: false,
   };
 }
@@ -697,6 +703,7 @@ function tick(world: World, p: Player, input: Input) {
   const armed = p.charge >= T.superArmed;
 
   const g = (T.gravity * (p.onMoon ? T.moonGravity : 1)) / 400;
+  p.gScale = (T.gravity / 32) * (p.onMoon ? T.moonGravity : 1);
   const onLine = p.line?.kind === "held" || (!!p.zip && p.zipFly <= 0);
   let dm: Vec3 = [...p.dm] as Vec3;
   /* The tick's drag: speed kept along the ground and up-and-down (null: the move keeps its speed, a control rule). */
@@ -763,7 +770,10 @@ function tick(world: World, p: Player, input: Input) {
     if (!input.jump) p.jumpDelay = 0; else if (p.jumpDelay > 0) p.jumpDelay--;
     const speed = p.crouching ? T.crouch : p.sprinting ? superSpeedOf(p) : T.walk;
     const fast = p.sprinting && speed > T.sprint + 1e-6;
-    if (p.onGround && !locked && p.jumpDelay === 0 && (jumpPress || (input.jump && !p.crouching))) {
+    /* 🫨 FEELPACK: a press just after walking off an edge (coyote time) or just before landing (the buffer) jumps too. */
+    const gate = jumpGate(p.jumpGate, p.onGround, jumpPress);
+    if (!locked && p.jumpDelay === 0 && (gate.late || (p.onGround && (gate.early || jumpPress || (input.jump && !p.crouching))))) {
+      jumped(p.jumpGate);
       let v = T.jump;
       if (p.crouching && armed) {
         const k = Math.max(0, Math.min(1, (p.charge - T.superArmed) / Math.max(0.01, T.superFull - T.superArmed)));

@@ -1,0 +1,171 @@
+{
+  "id": "fist_hammer",
+  "name": "Hammer",
+  "ring": "Green ring",
+  "emoji": "🔨",
+  "level": "Ring mode HAMMER",
+  "sim": "form",
+  "modFiles": [
+    "src/main/java/com/sparky/lanternring/ConstructHammers.java"
+  ],
+  "tuningFile": "%APPDATA%\\.minecraft\\config\\lanternring-tuning.json",
+  "gameRead": "2026-12-16",
+  "form": {
+    "shape": {
+      "kind": "boxes"
+    },
+    "colour": "#3cff6e",
+    "piece": 0.0625,
+    "formS": 0.6,
+    "holdS": 1.2,
+    "shatterS": 1.2,
+    "scatter": 3,
+    "light": 1
+  },
+  "model": {
+    "file": "",
+    "px": 16,
+    "noseIsMinusZ": true,
+    "boxNote": "each box is [x0, z0, x1, z1, top, bottom] in model px, rotations left out",
+    "boxes": [
+      [
+        -1.5,
+        -1.5,
+        1.5,
+        1.5,
+        44,
+        0
+      ],
+      [
+        -3,
+        -3,
+        3,
+        3,
+        4,
+        0
+      ],
+      [
+        -13,
+        -7,
+        13,
+        7,
+        58,
+        44
+      ],
+      [
+        -15,
+        -8,
+        -13,
+        8,
+        57,
+        45
+      ],
+      [
+        13,
+        -8,
+        15,
+        8,
+        57,
+        45
+      ]
+    ]
+  },
+  "groups": [
+    {
+      "id": "form",
+      "label": "Form"
+    },
+    {
+      "id": "hold",
+      "label": "Hold"
+    },
+    {
+      "id": "shatter",
+      "label": "Shatter"
+    },
+    {
+      "id": "look",
+      "label": "Look"
+    }
+  ],
+  "settings": [
+    {
+      "key": "formTime",
+      "group": "form",
+      "label": "Forms in",
+      "unit": "s",
+      "min": 0.2,
+      "max": 4,
+      "step": 0.05,
+      "modDefault": 0.6,
+      "game": 0.6,
+      "where": "new",
+      "explain": "Ticks 10 to 22 after the press: the hammer assembles in the air from construct pixels (ConstructHammers FORM 10, 12 ticks = 0.6 s), then swings at tick 26 and hits at 33."
+    },
+    {
+      "key": "scatter",
+      "group": "form",
+      "label": "Scattered from",
+      "unit": "blocks",
+      "min": 0.5,
+      "max": 12,
+      "step": 0.25,
+      "modDefault": 3,
+      "game": 3,
+      "where": "new",
+      "explain": "How far away the pieces are before they fly in and snap together."
+    },
+    {
+      "key": "holdTime",
+      "group": "hold",
+      "label": "Holds for (here)",
+      "unit": "s",
+      "min": 0.3,
+      "max": 10,
+      "step": 0.1,
+      "modDefault": 1.2,
+      "game": 1.2,
+      "where": "page",
+      "explain": "Only this page's loop. In your game it breaks into construct pixels 0.7 s after the hit (hammer_linger in your tuning file)."
+    },
+    {
+      "key": "shatterTime",
+      "group": "shatter",
+      "label": "Shatters in",
+      "unit": "s",
+      "min": 0.3,
+      "max": 4,
+      "step": 0.05,
+      "modDefault": 1.2,
+      "game": 1.2,
+      "where": "new",
+      "explain": "From the first piece breaking off to the last going out; it breaks outward from where it was struck."
+    },
+    {
+      "key": "piece",
+      "group": "look",
+      "label": "Piece size",
+      "unit": "blocks",
+      "min": 0.0625,
+      "max": 0.5,
+      "step": 0.0625,
+      "modDefault": 0.0625,
+      "game": 0.0625,
+      "where": "new",
+      "explain": "One construct pixel's cube. Smaller is finer and has more pieces (at most 2600)."
+    },
+    {
+      "key": "light",
+      "group": "look",
+      "label": "Ring light",
+      "unit": "×",
+      "min": 0,
+      "max": 2,
+      "step": 0.05,
+      "modDefault": 1,
+      "game": 1,
+      "where": "page",
+      "explain": "The ring's own light on the pieces (RINGTEN2's ring light: rises as it forms, flashes as it breaks)."
+    }
+  ]
+}

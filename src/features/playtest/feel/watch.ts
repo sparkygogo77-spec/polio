@@ -7,7 +7,8 @@
  * No imports but types: tests/playfeel2.mjs runs it in Node.
  */
 import type { Feel } from "./feel.ts";
-import { clamp01, fall, footfall } from "./feel.ts";
+import { clamp01, footfall, landing } from "./feel.ts";
+import { feelSeq, postsSince } from "./bus.ts";
 
 /** The parts of Play's player (physics.ts `Player`) the watch reads. */
 type V3 = readonly [number, number, number];
@@ -18,6 +19,8 @@ export type Watched = {
   landing?: { kind: string } | null;
   inWater?: boolean; eyesUnder?: boolean; swimming?: boolean;
   charge: number;
+  /** 🫨 FEELPACK: gravity as a part of home's (0.16 on the moon); a landing hits by height × this. */
+  gScale?: number;
   line?: { kind: string } | null; zip?: V3 | null;
 };
 
@@ -27,17 +30,23 @@ export class FeelWatch {
   private peakY = NaN; private strokeTimer = 0; private landing: string | null = null;
   private web: string | null = null; private swinging = false; private zip = false;
   private last: V3 | null = null;
+  /** 🫨 FEELPACK: the last post from a gun, Doom or a construct this watch has felt (bus.ts). */
+  private busSeq = feelSeq();
 
   /** `chargeFull`: seconds of charge that make it full (physics TUNE.superFull). */
   private feel: Feel;
   private chargeFullAt: number;
   constructor(feel: Feel, chargeFullAt = 1.75) { this.feel = feel; this.chargeFullAt = chargeFullAt; }
 
-  reset() { this.peakY = NaN; this.last = null; this.landing = null; this.web = null; this.swinging = this.zip = false; }
+  reset() { this.busSeq = feelSeq(); this.peakY = NaN; this.last = null; this.landing = null; this.web = null; this.swinging = this.zip = false; }
 
   /** One game tick of the player's state (FeelWatch.tick). */
   tick(p: Watched) {
     const F = this.feel;
+    /* 🫨 FEELPACK: what a gun, a Doom power or a construct posted since the last tick. */
+    const got = postsSince(this.busSeq);
+    for (const e of got.posts) F.post(e.kind, e.strength, e.side);
+    this.busSeq = got.last;
     if (p.sprinting !== this.sprint) F.post(p.sprinting ? "sprint_start" : "sprint_stop", 1);
     this.sprint = p.sprinting;
 
@@ -64,7 +73,7 @@ export class FeelWatch {
       if (Number.isNaN(this.peakY) || y > this.peakY) this.peakY = y;
       if (this.ground && vy > 0.2) F.post("jump", 1);
     } else if (!this.ground && !Number.isNaN(this.peakY)) {
-      const s = fall(this.peakY - y, F.num("land.min_blocks", 3), F.num("land.full_blocks", 24));
+      const s = landing(this.peakY - y, p.gScale ?? 1, F.num("land.min_blocks", 3), F.num("land.full_blocks", 24), F.num("land.curve", 1));
       if (s > 0) F.post("land", s);
       this.peakY = NaN;
     }

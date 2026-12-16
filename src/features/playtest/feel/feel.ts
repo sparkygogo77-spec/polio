@@ -23,6 +23,12 @@ export const KINDS = [
   "web_fired", "web_attached", "web_swinging", "web_pulling", "web_armed", "web_launched", "web_zip", "web_slam",
   "web_grab", "web_throw",
 ] as const;
+/** 🫨 FEELPACK: the events only the Builder posts so far (feel-builder.json): Doom, guns, constructs, a boss's roar. */
+export const BUILDER_KINDS = [
+  "doom_beam_start", "doom_beam_hold", "doom_beam_impact", "doom_cast",
+  "gun_fire", "gun_ads", "gun_reload", "gun_empty",
+  "construct_form", "construct_shatter", "boss_roar",
+] as const;
 
 // ── FeelMath.java ─────────────────────────────────────────────────────────────────────────────────────────────────
 const f = Math.fround;
@@ -44,6 +50,26 @@ export function envelope(age: number, inT: number, hold: number, out: number) {
 export const life = (inT: number, hold: number, out: number) => Math.max(0, inT) + Math.max(0, hold) + Math.max(0, out);
 /** A landing's strength from the blocks fallen. */
 export const fall = (blocks: number, min: number, full: number) => byRange(blocks, min, full);
+/**
+ * 🫨 FEELPACK: a landing's weight from the height fallen and the pull that fell it: the speed at the ground goes with
+ * height × gravity, so `gScale` (1 at home, 0.16 on the moon) turns a fall into the home drop that hits as hard; `curve`
+ * over 1 keeps small drops a whisper. With gScale 1 and curve 1 it is the game's `fall`.
+ */
+export function landing(blocks: number, gScale: number, min: number, full: number, curve = 1) {
+  const s = fall(blocks * (gScale > 0 ? gScale : 1), min, full);
+  return curve === 1 ? s : f(Math.pow(s, Math.max(0.2, curve)));
+}
+
+/** 🫨 FEELPACK: the Builder's own lines laid over the game's file (events by name, blocks key by key). */
+export function layered(game: FeelFile, builder: FeelFile): FeelFile {
+  const out: FeelFile = { ...game, events: { ...(game.events ?? {}), ...(builder.events ?? {}) } };
+  for (const [k, v] of Object.entries(builder)) {
+    if (k === "events" || k.startsWith("_")) continue;
+    const was = game[k];
+    out[k] = v && typeof v === "object" && was && typeof was === "object" ? { ...(was as object), ...(v as object) } : v;
+  }
+  return out;
+}
 /** A tall creature's footfall felt `dist` blocks away: heavier (taller) shakes harder, falling off with the square of nearness. */
 export function footfall(dist: number, radius: number, height: number, minHeight: number, fullHeight: number) {
   if (height < minHeight || dist >= radius || radius <= 0) return 0;

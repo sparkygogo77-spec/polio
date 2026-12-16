@@ -13,6 +13,7 @@ import { ringsOf } from "../fight";
 import { sensesOf, type Senses } from "../senses";
 import { beats, handPicked, kindFor, OLD, YOUNG, type Beats, type Kind } from "./kinds";
 import { decide } from "./decide";
+import { quakeSeq, quakesSince, type Quake } from "./quakes";
 
 export type Body = {
   id: string; name: string; url?: string;
@@ -99,6 +100,8 @@ export class SmartField {
   static EVERY = 0.25;
   /** What thinking costs: the last frame's and the average (ms), and how many thoughts were had. */
   cost = { last: 0, mean: 0, thoughts: 0 };
+  /** 🫨 FEELPACK: the last quake (Doom splitting the ground) this field has felt. */
+  private quakeAt = quakeSeq();
 
   /** One frame: takes in who is where, then lets those whose turn it is think. */
   step(dt: number, bodies: readonly Body[], land: Land) {
@@ -106,6 +109,7 @@ export class SmartField {
     this.t += dt; this.land = land;
     this.bodies.clear();
     for (const b of bodies) this.bodies.set(b.id, b);
+    { const q = quakesSince(this.quakeAt); this.quakeAt = q.last; for (const x of q.quakes) this.quake(x); }
     for (const id of this.mobs.keys()) { const b = this.bodies.get(id); if (!b || b.dead) { this.mobs.delete(id); } }
     for (const [id] of this.food) if (!this.bodies.has(id)) this.food.delete(id);
     this.sounds = this.sounds.filter((s) => this.t - s.at < 1.5);
@@ -173,6 +177,21 @@ export class SmartField {
     }
     m.hpWas = b.hp;
     m.bad = m.bad.filter((p) => this.t - p.t < 180);
+  }
+
+  /**
+   * 🫨 FEELPACK: the ground splits open at (x, z): each mob within its reach that fears anything takes fright, marks the
+   * spot as bad ground and thinks again at once (it scatters: decide.ts).
+   */
+  quake(q: Pick<Quake, "x" | "z" | "r">) {
+    for (const m of this.mobs.values()) {
+      const d = Math.hypot(m.b.x - q.x, m.b.z - q.z);
+      if (d > q.r + m.b.r || m.kind.fearless || m.b.dead) continue;
+      m.needs.fear = clamp(Math.max(m.needs.fear, 0.7 + 0.3 * clamp(1 - d / q.r)));
+      m.last.quake = this.t; m.last.quakeX = q.x; m.last.quakeZ = q.z;
+      m.bad.push({ x: q.x, z: q.z, t: this.t }); if (m.bad.length > 6) m.bad.shift();
+      m.nextAt = this.t;
+    }
   }
 
   call(m: Mob, kind: Sound["kind"], loud: number, about: Mem | null, hop: number) {

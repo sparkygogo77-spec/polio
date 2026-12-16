@@ -5,6 +5,7 @@
   "emoji": "🐂",
   "level": "Blast level 4",
   "sim": "ram",
+  "form": { "shape": { "kind": "boxes" }, "colour": "#ff3b3b", "piece": 0.125, "formS": 0.9, "holdS": 1.6, "shatterS": 1.4, "scatter": 4, "light": 1 },
   "modFiles": [
     "src/main/java/com/sparky/lanternring/ally/RageBull.java",
     "src/main/java/com/sparky/lanternring/BlastDrills.java",
