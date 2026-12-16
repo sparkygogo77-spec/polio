@@ -298,7 +298,7 @@ export class HeldStage {
     this.dirty = true; this.wake();
   }
   zoom(p: Pane["id"], k: number) { const o = p === "third" ? this.orbit : p === "alone" ? this.look : null; if (!o) return false; o.far = Math.max(0.35, Math.min(2.2, o.far * k)); this.dirty = true; this.wake(); return true; }
-  size(w: number, h: number, panes: Pane[]) { this.panes = panes; this.r.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); this.r.setSize(w, h, false); this.dirty = true; this.wake(); }
+  size(w: number, h: number, panes: Pane[]) { this.panes = panes; this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); /* 🔦 LABFIX: full sharpness */ this.r.setSize(w, h, false); this.dirty = true; this.wake(); }
 
   wake() { if (!this.raf && !this.dead) { this.raf = requestAnimationFrame(this.frame); } }
   private frame = (ms: number) => {

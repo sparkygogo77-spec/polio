@@ -191,6 +191,11 @@ export class Sun {
  * ⚙ ENGINE: how sharp a view is drawn, so it keeps the frame rate. Give it each frame's time; it answers a pixel ratio
  * between `min` and `max`: down a step when frames run slow for a while, up again when there is room.
  */
+/** 🔦 LABFIX (J, 16 Dec 2026: "the quality is low"): views are drawn at full sharpness by default; the old step-down that
+ * keeps the frame rate is the switch "auto" (`localStorage["polio.quality.v1"] = "auto"`, or `setQuality("auto")`). */
+let quality: "full" | "auto" | null = null;
+export const qualityNow = (): "full" | "auto" => (quality ??= (() => { try { return localStorage.getItem("polio.quality.v1") === "auto" ? "auto" : "full"; } catch { return "full"; } })());
+export function setQuality(q: "full" | "auto") { quality = q; try { localStorage.setItem("polio.quality.v1", q); } catch { /* this visit */ } }
 export class Pace {
   ratio: number;
   private slow = 0;
@@ -198,6 +203,7 @@ export class Pace {
   constructor(readonly max: number, readonly min = 0.6, readonly target = 1000 / 58) { this.ratio = max; }
   /** `ms`: the time since the last drawn frame. Returns true when the ratio changed. */
   tick(ms: number): boolean {
+    if (qualityNow() === "full") { if (this.ratio === this.max) return false; this.ratio = this.max; return true; }
     if (!(ms > 0) || ms > 400) return false;
     if (ms > this.target * 1.25) { this.slow++; this.quick = 0; } else if (ms < this.target * 1.05) { this.quick++; this.slow = Math.max(0, this.slow - 1); }
     if (this.slow >= 20 && this.ratio > this.min) { this.ratio = Math.max(this.min, this.ratio * 0.85); this.slow = 0; return true; }
