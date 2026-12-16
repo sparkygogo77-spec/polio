@@ -39,7 +39,9 @@ export class Stage {
   private man: THREE.Group | null = null; private bones = new Map<string, THREE.Object3D>(); private cape = new Cape(); private sheet: THREE.BufferGeometry; private capeMat: THREE.MeshStandardMaterial; private body: { mat: THREE.MeshStandardMaterial; px: Uint8ClampedArray; tex: THREE.CanvasTexture }[] = []; private capePx: Uint8ClampedArray | null = null; private capes: { red: Uint8ClampedArray; green: Uint8ClampedArray } | null = null;
   private look: Look = { a: new THREE.Color(), b: new THREE.Color() }; private beam: Beam; private pair: [Beam, Beam]; private palms: [Ball, Ball]; private hit: Ball; private sparks: Sparks; private runes: [Runes, Runes]; private bolts: Bolts; private shots: Shot[] = []; private bursts: Burst[] = []; private glow = [new THREE.PointLight(), new THREE.PointLight()]; private blocks: Block[] = []; private bits: { m: THREE.Mesh; v: THREE.Vector3; w: THREE.Vector3; life: number }[] = []; private things: { dispose(): void }[] = [];
   private keys = new Set<string>(); private pos = new THREE.Vector3(0, 0, 0); private vel = new THREE.Vector3(); private yaw = 0; private flying = false; private sprint = false; private ground = true; private phase = 0; private pose: Pose = stand(0); private lean = 0;
-  private view = { yaw: 2.6, pitch: 0.2, dist: 112, at: new THREE.Vector3(0, 22, 0), shake: 0, fov: 50 }; private mouse = new THREE.Vector2(0, 0.1); private firing = false; private k = 0; private charge = 0; private go = 0; private reach = 0; private aim = new THREE.Vector3(0, 20, -300); private hooded = true; private act: { name: string; t: number } | null = null; private hood = 0;
+  private view = { yaw: 2.6, pitch: 0.2, dist: 112, at: new THREE.Vector3(0, 22, 0), shake: 0, fov: 50 }; private mouse = new THREE.Vector2(0, 0.1); private firing = false; private k = 0; private charge = 0; private go = 0; private reach = 0; private aim = new THREE.Vector3(0, 20, -300); private suited = true; private act: { name: string; t: number } | null = null; private hood = 0;
+  /** 🎭 DOOMBEAM (note 93): how far the suit reaches from the mask (pixels), where it is going, and the shader's handles. */
+  private nano = { at: { value: new THREE.Vector3() }, r: { value: 200 }, col: { value: new THREE.Color() }, goal: 200 }; private attire: THREE.Mesh[] = []; private cloth: THREE.Mesh | null = null;
   private time = 0; private last = 0; private raf = 0; private dead = false; private frame = 0; private hits = 0; private tapW = -9; private tapS = -9; private drag: { x: number; y: number } | null = null; private off: (() => void)[] = []; private seen = true;
 
   constructor(private el: HTMLElement) {
@@ -58,7 +60,7 @@ export class Stage {
     // the cape
     const geo = (this.sheet = new THREE.BufferGeometry()), uv = new Float32Array(N * 4); for (let i = 0; i < N * 2; i++) { uv[i * 2] = SHEET.uv[i * 2]! * 0.496 + 0.002 + (i >= N ? 0.5 : 0); uv[i * 2 + 1] = SHEET.uv[i * 2 + 1]! * 0.99 + 0.005; }
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage)); geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setIndex([...SHEET.outer, ...SHEET.inner, ...SHEET.rim]);
-    this.capeMat = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }); const cloth = new THREE.Mesh(geo, this.capeMat); cloth.castShadow = cloth.receiveShadow = true; cloth.frustumCulled = false; s.add(cloth); this.things.push(geo, this.capeMat);
+    this.capeMat = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }); this.dress(this.capeMat, true); const cloth = (this.cloth = new THREE.Mesh(geo, this.capeMat)); cloth.castShadow = cloth.receiveShadow = true; cloth.frustumCulled = false; s.add(cloth); this.things.push(geo, this.capeMat);
     // picture
     const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }); this.comp = new EffectComposer(r, target); this.comp.addPass(new RenderPass(s, this.cam)); this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.26, 0.5, 0.92); this.comp.addPass(this.bloom); this.comp.addPass(new OutputPass()); this.things.push(this.comp, this.bloom, target);
     el.appendChild(r.domElement); Object.assign(r.domElement.style, { display: "block", width: "100%", height: "100%", touchAction: "none", cursor: "crosshair" });
@@ -72,6 +74,8 @@ export class Stage {
     const take = (im: CanvasImageSource & { width: number; height: number }) => { const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d", { willReadFrequently: true })!; g.drawImage(im, 0, 0); const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; return { px: g.getImageData(0, 0, c.width, c.height).data.slice(), tex: t }; };
     Promise.all([new GLTFLoader().loadAsync("/skins/monarch-live.glb"), pic.decode(), green.decode()]).then(([g]) => {
       if (this.dead) return; const man = (this.man = g.scene); man.scale.setScalar(16); man.traverse((o) => { if (o.name in BONES) this.bones.set(o.name, o); if (!(o instanceof THREE.Mesh)) return; o.castShadow = true; o.receiveShadow = !/^mask/.test(o.name) && !/^mask/.test(o.parent?.name ?? ""); o.frustumCulled = false; const m = o.material as THREE.MeshStandardMaterial; if (this.body.some((b) => b.mat === m)) return; const t = take(m.map!.image as HTMLImageElement); m.map = t.tex; m.metalness = m.name === "steel" ? 0.35 : 0; m.roughness = m.name === "steel" ? 0.38 : 0.95; m.emissiveIntensity = 2.4; this.body.push({ mat: m, px: t.px, tex: t.tex }); this.things.push(m, t.tex); });
+      // 🎭 DOOMBEAM: the hood, the mask and the skirts are suit only (gone when it is off); the body under it is a dark under-suit
+      for (const m of this.body) this.dress(m.mat, false); man.traverse((o) => { if (!(o instanceof THREE.Mesh) || !/^(hood|mask|skirt)/.test(o.name.replace(/_blocks$/, "")) && !/^(hood|mask|skirt)/.test(o.parent?.name ?? "")) return; const c = (o.material as THREE.MeshStandardMaterial).clone(); this.dress(c, true); o.material = c; this.attire.push(o); this.things.push(c); });
       const t = take(this.settings.cape === "green" ? green : pic); this.capes = { red: take(pic).px, green: take(green).px }; this.capePx = t.px; this.capeMat.map = t.tex; this.capeMat.needsUpdate = true; this.things.push(t.tex); this.scene.add(man); this.recolour(); this.onReady(); this.wake();
     }).catch(() => { if (!this.dead) this.onBad(); });
   }
@@ -81,13 +85,35 @@ export class Stage {
   recolour() { const paint = (px: Uint8ClampedArray, t: THREE.Texture) => { const d = px.slice(); for (const k of ["cloth", "steel", "gold"] as const) if (this.settings[k] !== WAS[k]) { const only = px.slice(); const n = dye(only, WAS[k], this.settings[k]); if (n) for (let i = 0; i < d.length; i++) if (only[i] !== px[i]) d[i] = only[i]!; } const c = t.image as HTMLCanvasElement; c.getContext("2d")!.putImageData(new ImageData(d, c.width, c.height), 0, 0); t.needsUpdate = true; }; for (const b of this.body) paint(b.px, b.tex); if (this.capePx && this.capeMat.map) paint(this.capePx, this.capeMat.map); }
   /** 🎭 DOOMTEN: the red cape with its gold edge (his comic pictures), or the green one. */
   wear(cape: "red" | "green") { this.settings.cape = cape; if (this.capes) { this.capePx = this.capes[cape]; this.recolour(); } }
-  toggleHood() { if (this.act) return; this.act = { name: this.hooded ? "hood_down" : "hood_up", t: 0 }; this.hooded = !this.hooded; }
+  /** 🎭 DOOMBEAM (J, note 93: "its either all or none, putting on the mask magically should nano particle extend and instantly
+   *  engulf you in the attire and the armor on top"): one key. Off: he draws the mask off and the whole suit runs back into it
+   *  in his hand. On: the mask forms on his face and the suit runs out over him from it. */
+  toggleSuit() { if (this.act) return; this.suited = !this.suited; this.act = { name: this.suited ? "suit_on" : "mask_off", t: 0 }; if (this.suited) { this.nano.r.value = 0; this.nano.goal = 200; this.view.shake = Math.max(this.view.shake, 0.18); } }
+  /** The old name (the hood no longer comes off on its own). */
+  toggleHood() { this.toggleSuit(); }
+  get dressed() { return { suited: this.suited, reach: Math.round(this.nano.r.value), busy: !!this.act }; }
+  /** The suit's edge in a material: past it the suit is not there (the hood, the mask, the skirts and the cape are gone; the
+   *  body is a dark under-suit), at it a line of green light breaks into motes. */
+  private dress(m: THREE.MeshStandardMaterial, attire: boolean) {
+    const n = this.nano; m.customProgramCacheKey = () => (attire ? "nano-attire" : "nano-body");
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, { uNanoAt: n.at, uNanoR: n.r, uNanoCol: n.col });
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vNanoW;").replace("#include <project_vertex>", "#include <project_vertex>\nvNanoW=(modelMatrix*vec4(transformed,1.)).xyz;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+        varying vec3 vNanoW; uniform vec3 uNanoAt; uniform float uNanoR; uniform vec3 uNanoCol;`).replace("#include <map_fragment>", `#include <map_fragment>
+        vec3 nanoC=floor(vNanoW*.999+.0005); float nanoN=fract(sin(dot(nanoC,vec3(12.9898,78.233,37.719)))*43758.5453); // one number a skin pixel
+        float nanoF=uNanoR-distance(vNanoW,uNanoAt)+(nanoN-.5)*6.;
+        ${attire ? "if(nanoF<0.) discard;" : "if(nanoF<0.) diffuseColor.rgb=vec3(.035,.04,.045)*(.75+.5*nanoN)+uNanoCol*.02*step(.86,nanoN);"}
+        float nanoE=(1.-smoothstep(0.,3.5,abs(nanoF)))*step(nanoN,.82+.18*step(0.,nanoF));`).replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance*=mix(.12,1.,step(0.,nanoF));totalEmissiveRadiance+=uNanoCol*nanoE*(3.+4.*nanoN);");
+    };
+    m.needsUpdate = true;
+  }
   toggleFly() { this.flying = !this.flying; if (this.flying) { this.vel.y = 70; this.ground = false; } }
   toggleRun() { this.sprint = !this.sprint; return this.sprint; }
 
   private listen() {
     const c = this.r.domElement, on = <K extends keyof HTMLElementEventMap>(t: HTMLElement | Window, k: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { t.addEventListener(k, f as EventListener, o); this.off.push(() => t.removeEventListener(k, f as EventListener, o)); }, host = this.el;
-    on(host, "keydown", (e) => { if ((e.target as HTMLElement).matches("input,textarea") || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.code; if (!/^(Key[WASDH]|Space|Shift(Left|Right)|Digit[1-4]|Arrow)/.test(k)) return; e.preventDefault(); e.stopPropagation(); if (e.repeat) return; this.keys.add(k); const t = performance.now() / 1000; if (k === "KeyW") { if (t - this.tapW < 0.3) this.sprint = true; this.tapW = t; } if (k === "Space") { if (t - this.tapS < 0.3) { this.toggleFly(); this.tapS = -9; } else { this.tapS = t; if (this.ground) { this.vel.y = 136; this.ground = false; } } } if (k === "KeyH") this.toggleHood(); });
+    on(host, "keydown", (e) => { if ((e.target as HTMLElement).matches("input,textarea") || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.code; if (!/^(Key[WASDHM]|Space|Shift(Left|Right)|Digit[1-4]|Arrow)/.test(k)) return; e.preventDefault(); e.stopPropagation(); if (e.repeat) return; this.keys.add(k); const t = performance.now() / 1000; if (k === "KeyW") { if (t - this.tapW < 0.3) this.sprint = true; this.tapW = t; } if (k === "Space") { if (t - this.tapS < 0.3) { this.toggleFly(); this.tapS = -9; } else { this.tapS = t; if (this.ground) { this.vel.y = 136; this.ground = false; } } } if (k === "KeyH" || k === "KeyM") this.toggleSuit(); });
     on(host, "keyup", (e) => { this.keys.delete(e.code); if (e.code === "KeyW") this.sprint = false; }); on(host, "blur", () => { this.keys.clear(); }, { capture: true });
     on(c, "contextmenu", (e) => e.preventDefault());
     on(c, "pointerdown", (e) => { host.focus({ preventScroll: true }); c.setPointerCapture(e.pointerId); this.point(e); if (e.button === 0) this.fire(true); else this.drag = { x: e.clientX, y: e.clientY }; });
@@ -136,11 +162,12 @@ export class Stage {
     const holds = this.power === "sphere" || this.power === "nova"; if (this.firing) this.charge = Math.min(1, this.charge + dt / 1.5); if (this.go > 0) { this.go += dt / 0.55; if (this.go > 1) this.go = 0; } const busy = this.firing || this.go > 0; this.k = damp(this.k, busy ? 1 : 0, busy ? 17 : 6, dt); const chest = pos.clone().setY(pos.y + 20), to = this.aim.clone().sub(chest), flat = Math.hypot(to.x, to.z), turnTo = this.k > 0.25 && this.power !== "nova" ? Math.atan2(to.x, to.z) : speed > 6 ? Math.atan2(vel.x, vel.z) : this.yaw; let d = ((turnTo - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; const was = this.yaw; this.yaw += d * (1 - Math.exp(-(this.k > 0.25 ? 13 : 9) * dt)); this.lean = damp(this.lean, clamp(((this.yaw - was) / dt) * speed * 0.035, -14, 14), 7, dt);
     const ahead = (vel.x * Math.sin(this.yaw) + vel.z * Math.cos(this.yaw)) / Math.max(1, speed); this.phase += ((speed * (ahead < -0.3 ? -1 : 1)) / (69 + clamp((speed - 69) / 27, 0, 1) * 22)) * dt; let P: Pose;
     if (this.flying) P = fly(t, clamp((speed - 60) / 170, 0, 1) * (ahead > 0.4 ? 1 : 0.25)); else if (!this.ground) P = leap(vel.y); else P = mixPose(stand(t), stride(this.phase, clamp((speed - 72) / 24, 0, 1)), clamp(speed / 46, 0, 1));
-    if (this.act) { const c = CLIPS.find((x) => x.name === this.act!.name)!; this.act.t += dt / c.seconds; const a = Math.min(1, this.act.t), p = c.pose(a); this.hood = -(p.hood?.r?.[0] ?? 0); P = { ...P, rightArm: p.rightArm!, leftArm: p.leftArm!, head: p.head! }; if (a >= 1) this.act = null; }
+    if (this.act) { const c = CLIPS.find((x) => x.name === this.act!.name)!; this.act.t += dt / c.seconds; const a = Math.min(1, this.act.t), p = c.pose(a); this.hood = -(p.hood?.r?.[0] ?? 0); P = { ...P, rightArm: p.rightArm!, leftArm: p.leftArm!, head: p.head!, ...(p.mask ? { mask: p.mask } : {}) }; if (this.act.name === "mask_off" && a > 0.55) this.nano.goal = 0; if (a >= 1) this.act = null; }
     const tip = (-Math.atan2(to.y, Math.max(8, flat)) * 180) / Math.PI; P = cast(this.power, P, this.k, clamp(tip, -70, 55), t, holds ? (this.go > 0 ? clamp(this.go * 5, 0, 1) : 0) : 0); this.pose = mixPose(this.pose, skirt({ ...P, root: { p: P.root?.p, r: [P.root?.r?.[0] ?? 0, 0, -this.lean] } }), 1 - Math.exp(-21 * dt)); const u = this.pose.root!, lift = this.power === "nova" ? this.k * 5 * (this.ground ? 1 : 0) : 0;
     const full: Pose = { ...this.pose, root: { p: [pos.x + (u.p?.[0] ?? 0), pos.y + (u.p?.[1] ?? 0) + lift, pos.z + (u.p?.[2] ?? 0)], r: [u.r?.[0] ?? 0, (this.yaw * 180) / Math.PI, u.r?.[2] ?? 0] }, hood: { r: [-this.hood, 0, 0], p: [0, -this.hood / 98, -this.hood / 163] } }, M = solve(full);
     for (const [n, o] of this.bones) { const [parent, piv] = BONES[n]!, base: V3 = parent ? BONES[parent]![1] : [0, 0, 0], m = full[n], g = quat(m?.r); o.position.set((piv[0] - base[0] + (m?.p?.[0] ?? 0)) / 16, (piv[1] - base[1] + (m?.p?.[1] ?? 0)) / 16, (piv[2] - base[2] + (m?.p?.[2] ?? 0)) / 16); o.quaternion.set(g[0], g[1], g[2], g[3]); }
 
+    this.suit(dt);
     // the cape meets only real air: a wandering breeze, and whatever his powers throw back at him
     const w = S.wind * 0.55, blow: V3 = [Math.sin(t * 0.31) * w + Math.sin(t * 1.7) * w * 0.35, Math.sin(t * 0.9) * w * 0.12, Math.cos(t * 0.23) * w + Math.sin(t * 2.3 + 1) * w * 0.3]; if (this.k > 0.02) { const push = this.k * (this.power === "nova" ? 0 : this.power === "sphere" ? (this.go > 0 ? 120 : 24) : 74 + Math.sin(t * 19) * 16); blow[0] -= Math.sin(this.yaw) * push; blow[2] -= Math.cos(this.yaw) * push; if (this.power === "nova") blow[1] += this.k * (this.go > 0 ? 190 : 60); }
     this.cape.step(dt, M, blow, 0.3); const at = this.sheet.attributes.position as THREE.BufferAttribute, no = this.sheet.attributes.normal as THREE.BufferAttribute, nn = normals(this.cape.x); sheetPoints(this.cape.x, at.array as Float32Array, nn); (no.array as Float32Array).set(nn); for (let i = 0; i < N * 3; i++) no.array[N * 3 + i] = -nn[i]!; at.needsUpdate = no.needsUpdate = true;
@@ -150,6 +177,16 @@ export class Stage {
     { const a = view.yaw + 0.75; this.sun.position.set(pos.x + Math.sin(a) * 150, pos.y + 170, pos.z + Math.cos(a) * 150); } // always over your shoulder, so he is lit from where you look
      this.sun.target.position.copy(pos);
     if (this.frame % 6 === 0) { const a = (N - 8) * 3, top0 = 7 * 3, x = this.cape.x; this.onRead({ speed: speed / 16, air: !this.ground, lift: Math.round((Math.atan2(Math.hypot(x[a]! - x[top0]!, x[a + 2]! - x[top0 + 2]!), Math.max(0.01, x[top0 + 1]! - x[a + 1]!)) * 180) / Math.PI), power: Math.round(this.k * 100) / 100, hits: this.hits, frame: this.frame }); }
+  }
+
+  /** The suit's edge: it follows the mask (on his face, or in his hand as it comes off), runs out fast and eases in, and
+   *  throws motes off its front. */
+  private suit(dt: number) {
+    const n = this.nano, mask = this.bones.get("mask"); if (!mask || !this.man) return; this.man.updateMatrixWorld(true); mask.getWorldPosition(n.at.value); n.col.value.copy(this.look.a).lerp(this.look.b, 0.2);
+    const r = n.r.value, going = Math.abs(n.goal - r) > 0.5; if (!going) return;
+    n.r.value = n.goal > r ? Math.min(n.goal, r + dt * (30 + 2.6 * r)) : Math.max(0, r - dt * (40 + 1.6 * r)); if (n.r.value > 120 && n.goal > 120) n.r.value = n.goal;
+    const R = n.r.value, out = n.goal > r ? 1 : -1; for (const o of this.attire) o.castShadow = R > 20; if (this.cloth) this.cloth.castShadow = R > 30;
+    if (R > 0.5 && R < 70) { for (let i = 0, m = Math.ceil(dt * 260); i < m; i++) { const u = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), p = n.at.value.clone().addScaledVector(u, R * (0.85 + Math.random() * 0.2)); if (p.y < this.pos.y + 1 || p.distanceTo(this.pos.clone().setY(this.pos.y + 16)) > 30) continue; this.sparks.throw(p, u.multiplyScalar(out), 22, 0.6, 0.85, 0.32); } this.glow[1]!.position.copy(n.at.value); this.glow[1]!.intensity = Math.max(this.glow[1]!.intensity, 1700 * Math.sin(Math.PI * Math.min(1, R / 70))); }
   }
 
   private powers(dt: number, M: Record<string, Placed>) {

@@ -27,9 +27,9 @@ import { gunInHand, setGunInHand } from "@/features/play/inHand";
 import { playSound } from "@/features/sandrounds/shot";
 import type { Feel } from "@/features/sandrounds/rules";
 import { noisy, pixelBox } from "@/features/models/anvil/pixels";
-import { movesOf, secondsOf, tour, type Move, type Pane } from "./fit";
+import { movesOf, ringLight, secondsOf, tour, type Move, type Pane } from "./fit";
 import { FpHands, HandPass, room } from "./hands";
-import { HeldCopy, loadHeld, type HeldModel } from "./item";
+import { HeldCopy, loadHeld, ringLevel, type HeldModel } from "./item";
 import { HeldMan } from "./man";
 
 const EYE = 1.62, WALK = 4.3, SKY = 0x9cc7f2, NIGHT = 0x0a1024;
@@ -41,6 +41,8 @@ export type Tag = { part: string; group: string | null; x: number; y: number; of
 /** The parts worth a box of their own; anything else of the model is not asked about. */
 const RATED = /^(Sight|Light|Laser|Silencer|Compensator|Magazine|Grip|Slide|Barrel|Stock|Trigger|Hammer|Frame)$/;
 const KIND_PART: Record<string, string> = { Magazine: "Magazine", Light: "Light", Laser: "Laser", Silencer: "Silencer", Sight: "Sight", Grip: "Grip" };
+/** 💍 RINGTEN2: the ring's light on your own fist is this much of its light on you (the fist is a hand's breadth from it). */
+const FIST = 0.03;
 
 /** The grass, from above: sixteen pixels a block, four blocks of it, then again. */
 function grass(): THREE.Texture {
@@ -80,6 +82,7 @@ export class HeldStage {
   private laser = new THREE.Group();
   private hits: THREE.Object3D[] = [];
   private ray = new THREE.Raycaster();
+  private fistLight = new THREE.PointLight(0x3cff6e, 0, 0.6, 2);
   private motion = new HandMotion();
   private recoil = new Recoil();
   /** 🎛 SANDGUN2 (J, 15 Dec: "every shot needs to feel heavy"; "give me a better kickbacks physics"): each shot kicks as hard as
@@ -153,7 +156,8 @@ export class HeldStage {
     const tex = softDot(), sprite = (size: number, op: number) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xff2a2a, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false })); s.scale.setScalar(size); s.renderOrder = 5; return s; };
     this.laser.add(sprite(0.05, 0.55), sprite(0.016, 1)); this.laser.visible = false; this.laser.name = "laser_dot";
     const t = this.table; t.background = new THREE.Color(0x15152a); t.add(new THREE.HemisphereLight(0xeaf0ff, 0x40405c, 1.5)); const key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(1.2, 2, 2.4); t.add(key, this.spin);
-    this.hand.scene.add(this.hands.group);
+    this.hand.scene.add(this.hands.group, this.fistLight);
+    this.glow.shadow.mapSize.set(256, 256); this.glow.shadow.camera.near = 0.02; this.glow.shadow.bias = -0.002;
     void room(this.r).then((e) => { if (this.dead) return; this.table.environment = e; this.yard.environment = e; this.yard.environmentIntensity = this.night ? 0.06 : 0.35; this.dirty = true; });
     /* A skin put on while it is held still is drawn too (it waited for the next move). */
     this.offWorn = onWorn(() => { this.dirty = true; this.wake(); });
@@ -209,6 +213,8 @@ export class HeldStage {
     /* a gun with a light is seen at night, or its light is not seen at all (note 57) */
     if (this.worn?.light && !this.nightSet) this.setNight(true, false);
     this.moves = movesOf(m.kind, m.clips.map((c) => c.name));
+    /* a ring that carries its own light casts your shadow in it (note 56: "light traced shadow") */
+    this.glow.castShadow = m.kind === "ring" && ringLevel(m.scene) !== null;
     const clip = o.clip ? this.moves.find((x) => x.clip === o.clip && (x.own || x.id === "use" || x.id === "reload" || x.id === "idle")) : undefined;
     const look = m.kind === "gun" && !clip && this.shownUrl !== m.url ? this.moves.find((x) => /inspect/i.test(`${x.id} ${x.clip ?? ""}`)) : undefined;
     this.shownUrl = m.url;
@@ -362,8 +368,9 @@ export class HeldStage {
     /* the shot's flash on you and the grass; a charging lantern's light */
     const firing = kind === "gun" && /fire|burst/i.test(now.clip ?? "") && this.t < 0.09, muzzle = this.man.root.position;
     this.flash.intensity = firing ? 14 : 0; this.flash.position.set(muzzle.x, 1.4, muzzle.z + 0.9);
-    this.glow.intensity = ease(this.glow.intensity, lit ? 10 : kind === "ring" && /fire|beam|charge|power_on/i.test(now.clip ?? "") ? 2.5 : 0, 6);
-    this.glow.color.set(kind === "ring" ? 0x58ff86 : /blue/i.test(this.model.url) ? 0x6fb7ff : /red/i.test(this.model.url) ? 0xff6a55 : 0x9dffb0); this.glow.position.set(kind === "ring" ? -0.25 : 0.25, 1.35, 0.65);
+    if (kind === "ring") this.ringLights(now.clip ?? "", dt);
+    else { this.glow.intensity = ease(this.glow.intensity, lit ? 10 : 0, 6); this.glow.position.set(0.25, 1.35, 0.65); this.fistLight.intensity = 0; }
+    this.glow.color.set(kind === "ring" ? 0x58ff86 : /blue/i.test(this.model.url) ? 0x6fb7ff : /red/i.test(this.model.url) ? 0xff6a55 : 0x9dffb0);
   }
   /** Your eye: bobbing with the walk, turned where you look, the kick lifting it. */
   private placeEye(a: number) {
@@ -379,6 +386,14 @@ export class HeldStage {
     if (this.hasLaser && this.laserOn) { this.ray.setFromCamera(new THREE.Vector2(0, 0), this.eye); const hit = this.ray.intersectObjects(this.hits, true)[0]; if (hit) { this.dotAt = hit.point.clone(); this.laser.position.copy(hit.point).addScaledVector(this.ray.ray.direction, -0.02); } }
     this.laser.visible = !!this.dotAt;
     this.lamp.aim(this.eye);
+  }
+  /** 💍 RINGTEN2: a ring's own light, as its clip sets it, on you and the grass (third person) and on your fist (first). */
+  private ringLights(clip: string, dt: number) {
+    const man = this.man.item?.root, fp = this.hands.item?.root, at = man?.getObjectByName("fx_light"), f = fp?.getObjectByName("fx_light");
+    this.glow.intensity += (ringLight(ringLevel(man), clip) - this.glow.intensity) * (1 - Math.exp(-dt * 14));
+    if (at) at.getWorldPosition(this.glow.position); else this.glow.position.set(-0.25, 1.35, 0.65);
+    this.fistLight.intensity = f ? ringLight(ringLevel(fp), clip) * FIST : 0;
+    if (f) f.getWorldPosition(this.fistLight.position);
   }
   private draw() {
     const r = this.r, H = r.domElement.height / r.getPixelRatio();
@@ -422,7 +437,7 @@ export class HeldStage {
   state() {
     const n = (v: number) => Math.round(v * 1000) / 1000;
     return {
-      url: this.model?.url ?? null, kind: this.model?.kind ?? null, move: this.now?.id ?? null, clip: this.hands.item?.shot.now ?? "", touring: this.touring, paused: this.paused, moves: this.moves.map((m) => m.id), aim: n(this.aim), walk: n(this.walk), gone: n(this.gone), skin: this.man.body.worn,
+      url: this.model?.url ?? null, kind: this.model?.kind ?? null, light: { you: n(this.glow.intensity), fist: n(this.fistLight.intensity), shadow: this.glow.castShadow }, move: this.now?.id ?? null, clip: this.hands.item?.shot.now ?? "", touring: this.touring, paused: this.paused, moves: this.moves.map((m) => m.id), aim: n(this.aim), walk: n(this.walk), gone: n(this.gone), skin: this.man.body.worn,
       miss: { right: n(this.man.miss.right), left: n(this.man.miss.left) }, frames: this.frames, side: this.side, panes: this.panes.map((p) => p.id), gun: this.model?.gun ?? null, part: !!this.part, kick: n(this.recoil.pitch), ok: [this.hands.group, this.man.root].every((g) => { let ok = true; g.traverse((o) => { if (![...o.position.toArray(), ...o.quaternion.toArray()].every((x) => Number.isFinite(x))) ok = false; }); return ok; }),
       drive: this.drive.on, yaw: n(this.yaw), pitch: n(this.pitch), night: this.night, lamp: this.lamp.on, laser: this.hasLaser && this.laserOn, dot: this.dotAt ? this.dotAt.toArray().map(n) : null, tags: this.tags.map((t) => t.part), hidden: this.hiddenParts(),
       hand: n(this.hands.holder.scale.x), heavy: n(this.heavy()), fov: n(this.eye.fov), slow: n(this.slow), silenced: this.silenced, set: this.alone?.shot.want.set ?? null, turn: { ...this.hands.look.turn },

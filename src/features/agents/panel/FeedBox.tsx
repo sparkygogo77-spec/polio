@@ -93,14 +93,14 @@ function Row({ l, i, of, open, done, fresh, chat, change, looks, events }: { eve
       <ChainGuide depth={l.depth} />
       {/* 🖥 CPANEL6b (J, 7 Dec 00:40: remove the two message-mark svgs): a Said line has no mark; its words are the one thing to press (swaps the face). */}
       {l.kind === "message" ? null : <FeedMark kind={l.kind} lit={newest} count={l.count} />}
-      {l.kind === "message" ? null : <b className="shrink-0" style={{ color: k.ink, fontSize: 10, minWidth: l.depth ? 0 : 54 }}>{k.word}</b>}
+      {l.kind === "message" ? null : <b className="shrink-0" style={{ color: k.ink, fontSize: "calc(11px * var(--pane-scale, 1))", minWidth: l.depth ? 0 : 54 }}>{k.word}</b>}
       <span ref={ref} {...keys} data-one-words="" data-said-font={l.kind === "message" ? "" : undefined} className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ ...J_WORDS, color: l.kind === "you" ? "#fff" : l.kind === "message" ? J_SAID_INK : "#e8e3f6", fontWeight: newest ? 700 : 600, ...(l.kind === "message" ? { fontFamily: `var(--pane-font-own, ${saidFont()})`, fontStyle: "italic", fontSize: "calc(11.5px * var(--pane-scale, 1))" } : {}), ...look, overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{(l as Chained).file && !l.files ? <FileWords words={l.words} file={(l as Chained).file!} /> : newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
       {card}
       {/* 📝 NOTELINE: the change's lines in and out (hover: the code), and the pictures it looked at (hover: big). */}
       {change ? <ChangeBit change={change} /> : null}
       {chat ? (looks ?? []).slice(-3).map((x) => <LookBit key={x.id} chat={chat} look={x} />) : null}
       <ChainEnds ends={(l as Chained).ends} events={events} chat={chat} />
-      {l.meta ? (l.href ? <a data-one-meta="" data-one-jump={l.href} href={l.href} target={l.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" onClick={(e) => e.stopPropagation()} className="shrink-0" style={{ color: "#9fd8ff", fontSize: 10, fontWeight: 700, textDecoration: "underline dotted", cursor: "pointer" }}>{l.meta}</a> : <span data-one-meta="" className="shrink-0" style={{ color: DIM, fontSize: 10, fontWeight: 600 }}>{l.meta}</span>) : null}
+      {l.meta ? (l.href ? <a data-one-meta="" data-one-jump={l.href} href={l.href} target={l.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" onClick={(e) => e.stopPropagation()} className="shrink-0" style={{ color: "#9fd8ff", fontSize: "calc(11px * var(--pane-scale, 1))", fontWeight: 700, textDecoration: "underline dotted", cursor: "pointer" }}>{l.meta}</a> : <span data-one-meta="" className="shrink-0" style={{ color: DIM, fontSize: "calc(11px * var(--pane-scale, 1))", fontWeight: 600 }}>{l.meta}</span>) : null}
     </li>
   );
 }
@@ -135,11 +135,11 @@ export function FeedBox({ lines, open, ask, maxHeight = 220, onOpen, tail, worki
     <ol ref={ref} {...(open ? {} : press)} data-one-feed={open ? "open" : "shut"} data-one-count={lines.length} data-news-order="newest-last" aria-label="Its steps, helpers and messages, newest last" title={GLOW_WORDS}
       className="m-0 flex min-w-0 shrink-0 list-none flex-col" style={{ ...box, gap: 3, maxHeight: open ? maxHeight : undefined, overflowY: open ? "auto" : undefined, overscrollBehavior: "contain", cursor: open ? undefined : onOpen ? "pointer" : undefined }}>
       {shown.map((l, i) => <Row key={l.key} l={l} i={i} of={shown.length + (ask ? 1 : 0)} open={open} done={!working} fresh={fresh} chat={chat} events={steps.events} change={chat && l.kind === "edit" ? changeOf(steps.events, chat, l) : null} looks={looksOn.get(l.key)} />)}
-      {clockWords ? <li data-turn-clock={working ? "live" : "done"} title={working ? "How long this turn has been working" : "How long its last turn took"} className="flex items-center" style={{ gap: 4, color: working ? "#7fc8ff" : DIM, fontSize: 10, fontWeight: 700, fontVariantNumeric: "tabular-nums", justifyContent: "flex-end" }}>{working ? "● " : ""}{clockWords}</li> : null}
+      {clockWords ? <li data-turn-clock={working ? "live" : "done"} title={working ? "How long this turn has been working" : "How long its last turn took"} className="flex items-center" style={{ gap: 4, color: working ? "#7fc8ff" : DIM, fontSize: "calc(11px * var(--pane-scale, 1))", fontWeight: 700, fontVariantNumeric: "tabular-nums", justifyContent: "flex-end" }}>{working ? "● " : ""}{clockWords}</li> : null}
       {ask ? (
         <li {...(ask.props ?? {})} data-one-line="ask" data-one-depth={0} className="flex min-w-0 items-center" style={{ gap: 5, cursor: ask.props ? "pointer" : undefined }}>
           <FeedMark kind="ask" lit />
-          <b className="shrink-0" style={{ color: FEED_KINDS.ask.ink, fontSize: 10, minWidth: 54 }}>{FEED_KINDS.ask.word}</b>
+          <b className="shrink-0" style={{ color: FEED_KINDS.ask.ink, fontSize: "calc(11px * var(--pane-scale, 1))", minWidth: 54 }}>{FEED_KINDS.ask.word}</b>
           <span className="min-w-0 flex-1 truncate" style={{ color: FEED_KINDS.ask.ink, fontWeight: 700 }}>{ask.words}</span>
         </li>
       ) : null}

@@ -21,12 +21,12 @@ const clip = (n) => CLIPS.find((c) => c.name === n);
   ok(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 0.05, "once it is off, the mask stays where his hand holds it", JSON.stringify([a, b]));
   ok((c.pose(0.2).mask?.p ?? [0, 0, 0]).every((v) => v === 0), "it does not move before he has hold of it");
 }
-for (const n of ["mask_off", "hood_down", "hood_up"]) {
+for (const n of ["mask_off", "suit_on"]) {
   const c = clip(n), N = Math.round(c.seconds * 60); let most = 0, where = "", last = null;
   for (let i = 0; i <= N; i++) { const M = solve(c.pose(i / N)), now = ["rightArm", "leftArm", "hood", "mask", "head"].flatMap((b) => M[b].t); if (last) now.forEach((v, k) => { const d = Math.abs(v - last[k]); if (d > most) { most = d; where = `${i}/${N}`; } }); last = now; }
   ok(most < 1.6, `${n}: no jump from one frame to the next (${most.toFixed(2)} of a pixel at most)`, where);
 }
-ok(Math.abs(clip("hood_down").pose(1).hood.r[0] + 98) < 0.01 && Math.abs(clip("hood_up").pose(0).hood.r[0] + 98) < 0.01 && Math.abs(clip("hood_up").pose(1).hood.r[0]) < 0.01, "hood up starts where hood down ends");
+ok(!clip("hood_down") && !clip("hood_up") && clip("mask_off").seconds <= 1.6, "the hood never comes off on its own, and the mask comes off faster (note 93, A too slow)");
 { const h = new Hotbar(); h.pick("doom_gauntlet"); const seen = []; for (let i = 0; i < 4; i++) { seen.push(h.held.take); h.nextPower(); } ok(POWERS.every((p) => ITEMS.includes(p)) && seen.join() === "gauntlet,twin,sphere,nova" && h.held.take === "gauntlet", "four powers on key 1, and the next one goes round", seen.join()); }
 
 const BASE = process.argv[2]?.replace(/\/$/, "");

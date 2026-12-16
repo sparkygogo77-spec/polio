@@ -10,7 +10,8 @@ import * as THREE from "three";
 /* 🌫 SANDREAL2: cows are the game's real mobs now (`prey.ts`: spawned in packs, hunted, killed), not stand-ins. */
 export const STANDIN_KINDS = ["creeper", "villager"] as const;
 export type StandinKind = (typeof STANDIN_KINDS)[number];
-export type Standin = { kind: StandinKind; root: THREE.Group; x: number; z: number; heading: number; goal: [number, number] | null; doing: string; hiss: number; wait: number };
+/** 🌍 SANDWORLD: `hp` the game's 20, `down` seconds since it fell (null: up), `fall` the axis it falls about. */
+export type Standin = { kind: StandinKind; root: THREE.Group; x: number; z: number; heading: number; goal: [number, number] | null; doing: string; hiss: number; wait: number; hp: number; down: number | null; fall: THREE.Vector3 };
 
 const mat = (c: string) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
 function box(g: THREE.Group, w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) {
@@ -45,8 +46,16 @@ export class Standins {
       const root = body(s.kind as StandinKind);
       root.position.set(s.x, ground(s.x, s.z), s.z);
       this.group.add(root);
-      this.list.push({ kind: s.kind as StandinKind, root, x: s.x, z: s.z, heading: 0, goal: null, doing: "standing", hiss: 0, wait: 1 });
+      this.list.push({ kind: s.kind as StandinKind, root, x: s.x, z: s.z, heading: 0, goal: null, doing: "standing", hiss: 0, wait: 1, hp: 20, down: null, fall: new THREE.Vector3(1, 0, 0) });
     }
+  }
+  /** 🌍 SANDWORLD (J, note 63: "kill him and all that"): a hit from your gun or a power; it falls at 0 and gets up 8 s later. */
+  hurt(m: Standin, dir: [number, number], by = 1, damage?: number) {
+    if (m.down !== null) return;
+    m.hp -= by >= 1e5 ? 1e9 : damage ? damage / 6 : by * 4;
+    m.x += dir[0] * 0.25; m.z += dir[1] * 0.25;
+    if (m.kind === "villager") { const a = Math.atan2(dir[0], dir[1]); m.goal = [m.x + Math.sin(a) * 8, m.z + Math.cos(a) * 8]; m.wait = 3; }
+    if (m.hp <= 0) { m.down = 0; m.fall.set(dir[1], 0, -dir[0]).normalize(); if (m.fall.lengthSq() < 0.5) m.fall.set(1, 0, 0); m.doing = "dead"; m.hiss = 0; }
   }
   private r() { this.seed = (Math.imul(this.seed, 1103515245) + 12345) | 0; return ((this.seed >>> 8) & 0xffff) / 65536; }
   /** One step: `person` is the player stand-in; `big` are J's creatures (villagers run from them); `eye` the camera's spot. */
@@ -56,6 +65,14 @@ export class Standins {
       const far = Math.hypot(m.x - eye.x, m.z - eye.z) > 72;
       m.root.visible = !far;
       if (far) continue;
+      if (m.down !== null) {
+        m.down += dt;
+        const k = Math.min(1, m.down / 0.5), up = m.down > 8 ? Math.min(1, (m.down - 8) / 0.8) : 0;
+        m.root.position.set(m.x, this.ground(m.x, m.z), m.z); m.root.rotation.set(0, m.heading, 0); m.root.scale.setScalar(1);
+        m.root.rotateOnWorldAxis(m.fall, (1 - (1 - k) * (1 - k)) * (Math.PI / 2) * 0.97 * (1 - up));
+        if (up >= 1) { m.down = null; m.hp = 20; m.doing = "standing"; m.root.rotation.set(0, m.heading, 0); }
+        continue;
+      }
       let speed = 0;
       if (m.kind === "creeper") {
         const d = Math.hypot(person.x - m.x, person.z - m.z);
@@ -91,6 +108,6 @@ export class Standins {
       if (m.kind === "creeper") { const flash = m.hiss > 0 && Math.floor(m.hiss * 6) % 2 === 0; m.root.traverse((o) => { const mm = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (mm && mm.emissive) mm.emissive.setScalar(flash ? 0.6 : 0); }); }
     }
   }
-  state() { return this.list.map((m) => ({ kind: m.kind, x: Math.round(m.x * 10) / 10, z: Math.round(m.z * 10) / 10, doing: m.doing, shown: m.root.visible })); }
+  state() { return this.list.map((m) => ({ kind: m.kind, x: Math.round(m.x * 10) / 10, z: Math.round(m.z * 10) / 10, doing: m.doing, shown: m.root.visible, hp: Math.round(m.hp * 10) / 10, down: m.down !== null })); }
   dispose() { this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); this.group.removeFromParent(); }
 }

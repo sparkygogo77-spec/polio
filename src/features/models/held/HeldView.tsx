@@ -93,11 +93,12 @@ function Hotbar({ bar, w }: { bar: HeldBar; w: number }) {
   );
 }
 
-export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords = "Play with it", question, option, desc = "", diff = [], bar, style }: {
+export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords = "Play with it", question, option, desc = "", diff = [], bar, style, paused }: {
   url: string; name: string; /** the move this option is about (a round of moves) */ clip?: string; /** an attachment's own file, shown by itself */ part?: string; /** the shot's numbers now (a round's mix) */ feel?: Feel | null; label: string;
   /** One press: the sandbox, with it in your hand. */ onPlay?: () => void; playWords?: string;
   /** 🎛 SANDGUN: the round's question and this option, for the parts' ratings; its words for what is new. */ question?: string; option?: string; desc?: string; diff?: readonly string[]; style?: React.CSSProperties;
   /** 🎛 SANDGUN2: the round's options, as a hotbar. */ bar?: HeldBar;
+  /** ⭐ RATEPANEL: Space on the round view holds it still (undefined: its own button only). */ paused?: boolean;
 }) {
   const box = React.useRef<HTMLDivElement>(null), canvas = React.useRef<HTMLCanvasElement>(null), stage = React.useRef<HeldStage | null>(null);
   const [room, setRoom] = React.useState({ w: 0, h: 0 }), [, again] = React.useReducer((n: number) => n + 1, 0), [bad, setBad] = React.useState(""), [busy, setBusy] = React.useState(true);
@@ -109,6 +110,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const reticle = useReticle(), design = DESIGNS.find((d) => d.id === reticle.design) ?? DESIGNS[0]!;
   const q = question ?? `held:${url}`, opt = option ?? "held";
   const rates = useRates((s) => ratesOf(s.all, q, opt));
+  React.useEffect(() => { if (paused !== undefined) stage.current?.pause(paused); }, [paused, busy]);
   React.useEffect(() => {
     let s: HeldStage;
     try { s = new HeldStage(canvas.current!); } catch { setBad("This browser will not draw 3D here."); return; }

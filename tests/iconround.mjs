@@ -19,7 +19,7 @@ const check = (name, ok, detail = "") => { results.push(!!ok); console.log(`${ok
 
 const sh = await import("../src/features/agents/skilltree/kitShapes.ts");
 const KITS = Object.keys(sh.MOTIFS);
-check("eleven kits, nine sets (A dropped, E to J added 15 Dec), each set draws every kit", KITS.length === 11 && sh.SET_IDS.join("") === "BCDEFGHIJ" && sh.DEFAULT_SET === "C" && KITS.every((k) => sh.SET_IDS.every((s) => sh.parts(s, k, "#abcdef").length > 0)));
+check("eleven kits, seven sets (ICONS3: E to J binned, K to N added 16 Dec), each set draws every kit", KITS.length === 11 && sh.SET_IDS.join("") === "BCDKLMN" && sh.DEFAULT_SET === "K" && KITS.every((k) => sh.SET_IDS.every((s) => sh.parts(s, k, "#abcdef").length > 0)));
 const geo = (s, k) => sh.parts(s, k, "#abcdef").map((p) => p.d).join("|");
 check("the symbols change: no kit wears the same drawing in two sets", KITS.every((k) => new Set(sh.SET_IDS.map((s) => geo(s, k))).size === sh.SET_IDS.length));
 check("each set names its own symbol per kit, all different across sets", KITS.every((k) => new Set(sh.SET_IDS.map((s) => sh.MOTIFS[k].pictures[s])).size === sh.SET_IDS.length && !("A" in sh.MOTIFS[k].pictures)));
@@ -32,7 +32,7 @@ const [B, C, D] = sh.SET_IDS.map(style);
 check("three art styles: paper cut has shadows, pixel art is whole pixels, blueprint has thin lines and dashed guides",
   B.shadow && !B.pixel && !B.dash && C.pixel && !C.shadow && D.dash && D.thin && !D.shadow, JSON.stringify({ B, C, D }));
 const ink = (s, k) => sh.parts(s, k, "#abcdef", "#07040f").flatMap((p) => [p.stroke, p.fill]).filter(Boolean);
-check("one colour per kit (the dark is the page's black)", sh.SET_IDS.every((s) => KITS.every((k) => ink(s, k).every((c) => c === "#abcdef" || c === "#07040f"))));
+check("one colour per kit (the dark is the page's black, white only for a shine, tape or a coin's mark)", sh.SET_IDS.every((s) => KITS.every((k) => ink(s, k).every((c) => c === "#abcdef" || c === "#07040f" || c === "#ffffff"))));
 check("upright: no drawing is turned", sh.SET_IDS.every((s) => KITS.every((k) => !/rotate|matrix|scale\(-/.test(sh.svgOf(s, k, "#abcdef")))));
 
 const q = (i) => new URL(`../public/icons/questions/q${i}.svg`, import.meta.url);

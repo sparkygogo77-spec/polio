@@ -18,6 +18,7 @@ import { noteInk, useStackNotes } from "@/features/markup/noteInks";
 import { changeBox, watchPromptFocus } from "./focus";
 import { keepRef } from "./refs";
 import { pictureUrl, pictureKind } from "../../lanes";
+import { useFloatModels } from "@/features/models/float/store";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const PIC_RED = "#ff4d5e";
@@ -44,7 +45,7 @@ export function MentionMenu() {
       /* 📝 NOTES4: the pictures already in this prompt, P1 P2 by their number, to name again with `@p2`. */
       const pics = tokensIn(box.value).flatMap((t) => (t.kind === "pic" ? [{ tag: t.tag }] : []));
       /* 🎚 RATESEND2: the open picture rounds, newest first (R1 R2 …), by name with a picture. */
-      const list = noteMenu(useStackNotes.getState().list, questions, m.query, 12, pics, useLive.getState().lanes.feed?.rounds ?? []);
+      const list = noteMenu(useStackNotes.getState().list, questions, m.query, 12, pics, useLive.getState().lanes.feed?.rounds ?? [], useFloatModels.getState().models);
       const was = openRef.current;
       setOpen({ box, from: m.from, query: m.query, list, at: was && was.box === box && was.from === m.from ? Math.min(was.at, Math.max(0, list.length - 1)) : 0, rect: box.getBoundingClientRect() });
     };
@@ -94,7 +95,7 @@ export function MentionMenu() {
           onPointerDown={(e) => { e.preventDefault(); pick(open, o); }}
           onPointerEnter={() => setOpen({ ...open, at: i })}
           style={{ display: "flex", alignItems: "center", gap: 7, padding: "4px 6px", borderRadius: 6, cursor: "pointer", background: i === open.at ? "rgba(255,255,255,.12)" : "transparent" }}>
-          <span style={{ flex: "none", minWidth: 26, padding: "1px 5px", borderRadius: 4, textAlign: "center", fontSize: 10.5, fontWeight: 900, color: o.kind === "picture" ? "#fff" : "#04121c", background: o.kind === "note" ? noteInk(o.n) : o.kind === "picture" ? PIC_RED : o.kind === "round" ? "#ffe08a" : "#ffd0d0" }}>{o.kind === "question" ? `? ${o.label}` : o.label}</span>
+          <span style={{ flex: "none", minWidth: 26, padding: "1px 5px", borderRadius: 4, textAlign: "center", fontSize: 10.5, fontWeight: 900, color: o.kind === "picture" ? "#fff" : "#04121c", background: o.kind === "note" ? noteInk(o.n) : o.kind === "picture" ? PIC_RED : o.kind === "round" ? "#ffe08a" : o.kind === "open" ? "#7cf0c8" : "#ffd0d0" }}>{o.kind === "question" ? `? ${o.label}` : o.label}</span>
           {o.kind === "round" && o.picture && pictureKind(o.picture) === "image" ? <img data-noteat-round-pic="" src={pictureUrl(useLive.getState().lanes.base, o.picture)} alt="" style={{ flex: "none", width: 36, height: 24, objectFit: "cover", borderRadius: 3, background: "#000" }} /> : null}
           <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: o.kind === "note" ? noteInk(o.n) : "#c9d4e4" }}>{o.words}</span>
         </div>

@@ -11,16 +11,28 @@ export type AnyLook = { color?: string; font?: string; size?: number; scale?: nu
 /* Marks that say nothing about what a part is (state, layout, React's own): never a name. */
 const SKIP = /^data-(state|open|shown|pinned|peek|glow|chat-tone|one-depth|part-atomic|radix|slot|side|align|orientation|disabled|highlighted|testid|checked|pick|tour|reveal|lit|on|kind|n|i|key|count)$/;
 
-/** The name an unnamed element goes by: its nearest own `data-…` mark (the element's or an ancestor's), or null. */
-export function markOf(attrs: string[][]): string | null {
-  for (const names of attrs) {
-    const n = names.find((a) => a.startsWith("data-") && !SKIP.test(a) && a.length <= 48);
-    if (n) return `el:${n}`;
+/**
+ * The name an unnamed element goes by: its nearest own `data-…` mark (the element's or an ancestor's), or null.
+ * ⭐ RATEPANEL (J, 15 Dec, note 14: "the color for the person icon to represent my messages changed the bot icon too when
+ * they should be saved individually … the prompt or note number it changed each color"): when the mark carries a short
+ * value ("me", "bot", "12") the name keeps it ("el:data-who=me"), so each one is coloured by itself. An entry is a mark's
+ * name, or [name, value].
+ */
+const VALUE = /^[A-Za-z0-9_-]{1,24}$/;
+export function markOf(attrs: (string | [string, string])[][]): string | null {
+  for (const marks of attrs) {
+    const hit = marks.map((a): [string, string] => (typeof a === "string" ? [a, ""] : a)).find(([a]) => a.startsWith("data-") && !SKIP.test(a) && a.length <= 48);
+    if (hit) return VALUE.test(hit[1]) ? `el:${hit[0]}=${hit[1]}` : `el:${hit[0]}`;
   }
   return null;
 }
+/** The mark an "el:" name stands on ("el:data-who=me" → "data-who"). */
+export const markName = (name: string) => name.slice(3).split("=")[0]!;
 /** The CSS selector an "el:" name stands for, inside the C-Panel. */
-export const selectorOf = (name: string) => (name.startsWith("el:") && /^el:data-[a-z0-9-]+$/.test(name) ? `[data-agents-left] [${name.slice(3)}]` : null);
+export function selectorOf(name: string): string | null {
+  const m = /^el:(data-[a-z0-9-]+)(?:=([A-Za-z0-9_-]{1,24}))?$/.exec(name);
+  return m ? `[data-agents-left] [${m[1]}${m[2] ? `="${m[2]}"` : ""}]` : null;
+}
 
 /** One rule per "el:" look; `!important` because the parts carry their own inline styles. */
 export function anyLookCss(looks: Record<string, AnyLook | undefined>): string {

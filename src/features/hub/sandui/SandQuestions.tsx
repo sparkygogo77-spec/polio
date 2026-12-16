@@ -64,6 +64,7 @@ export function SandQuestions({ look, play }: { look: (id: string) => void; /** 
   const finishedList = React.useMemo(() => done(S, now), [S, now]);
   const [showDone, setShowDone] = React.useState(false);
   const [only, setOnly] = React.useState<string | null>(null);
+  const [find, setFind] = React.useState("");
   const [open, setOpen] = React.useState<{ q: string; key: string } | null>(null);
   const [said, setSaid] = React.useState("");
   const qs = showDone ? finishedList.map((snap) => ({ snap, back: false })) : list;
@@ -112,7 +113,12 @@ export function SandQuestions({ look, play }: { look: (id: string) => void; /** 
   };
 
   if (!reached && !list.length) return <p style={{ color: DIM }}>Reading the chats… (the Helper on this PC gives them)</p>;
-  const shelf = qs.filter((x) => !only || x.snap.id === only);
+  /* 🧺 LEFTOVERS (❓ SANDQ's Not done: hundreds of animation icons, no search): one box narrows both lists */
+  const words = find.trim().toLowerCase();
+  const hit = (s: string | undefined) => !!s && s.toLowerCase().includes(words);
+  const takeHit = (snap: (typeof qs)[number]["snap"], t: (typeof qs)[number]["snap"]["takes"][number]) => !words || hit(snap.title) || hit(snap.who) || hit(t.name) || hit(t.label) || hit(t.key);
+  const qsShown = words ? qs.filter(({ snap }) => snap.takes.some((t) => takeHit(snap, t))) : qs;
+  const shelf = qsShown.filter((x) => !only || x.snap.id === only);
   const left = unticked(S, list);
   const openSnap = open ? qs.find((x) => x.snap.id === open.q)?.snap ?? S.snaps[open.q] : undefined;
   const openTake = openSnap?.takes.find((t) => t.key === open?.key);
@@ -121,13 +127,14 @@ export function SandQuestions({ look, play }: { look: (id: string) => void; /** 
       <style>{CSS}</style>
       <div className="flex items-center gap-2" style={{ color: DIM }}>
         <span className="min-w-0 flex-1">{showDone ? `${finishedList.length} finished` : list.length ? `${list.length} ${list.length === 1 ? "question" : "questions"} · ${left} ${left === 1 ? "animation waits" : "animations wait"} for your tick: nothing leaves until you tick it` : "No questions with models or animations are waiting."}</span>
+        <input type="search" data-sandq-search="" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find…" aria-label="Find a question or animation" className="shrink-0 rounded-md px-2" style={{ ...btn, width: 120 }} />
         <button type="button" data-sandq-finished-list="" aria-pressed={showDone} onClick={() => { setShowDone((v) => !v); setOnly(null); setOpen(null); }} className="tactile shrink-0 rounded-md px-2" style={btn}>{showDone ? "Waiting" : `✓ Finished (${finishedList.length})`}</button>
       </div>
       <div className="flex min-h-0 flex-1 gap-2">
         {/* the questions, apart from the animations */}
         <section aria-label="Questions" data-sandq-questions={qs.length} className="flex min-h-0 flex-col gap-1.5" style={{ width: "42%", minWidth: 0, overflowY: "auto" }}>
           <b style={{ fontSize: 11, color: DIM, letterSpacing: ".04em" }}>QUESTIONS</b>
-          {qs.map(({ snap, back }) => {
+          {qsShown.map(({ snap, back }) => {
             const n = snap.takes.length, ticked = snap.takes.filter((t) => isTicked(S, snap.id, t.key)).length, on = only === snap.id;
             return (
               <div key={snap.id} role="button" tabIndex={0} data-sandui-question={snap.id} data-sandq-back={back ? "" : undefined} aria-pressed={on}
@@ -147,7 +154,7 @@ export function SandQuestions({ look, play }: { look: (id: string) => void; /** 
         <section aria-label="Animations" data-sandq-animations="" className="flex min-h-0 flex-1 flex-col gap-1.5" style={{ minWidth: 0, overflowY: "auto" }}>
           <b style={{ fontSize: 11, color: DIM, letterSpacing: ".04em" }}>ANIMATIONS{only ? ` · ${S.snaps[only]?.title ?? ""}` : ""}</b>
           <div className="flex flex-wrap gap-1.5">
-            {shelf.flatMap(({ snap }) => snap.takes.map((t) => {
+            {shelf.flatMap(({ snap }) => snap.takes.filter((t) => takeHit(snap, t)).map((t) => {
               const h = S.held[holdKey(snap.id, t.key)] ?? {}, ok = !!h.checked, isOpen = open?.q === snap.id && open.key === t.key, inWorld = !!here(t.url);
               const mark = h.level === "pick" ? GREEN : h.score ? (h.score <= 4 ? "#ff8a8a" : "#ffd166") : "transparent";
               return (

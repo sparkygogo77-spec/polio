@@ -23,10 +23,12 @@ import { atRest, onRest } from "@/core/lib/atRest";
 import { tok } from "../../agents/graph/tokenLay";
 import { activeMs, modelName, perMinute, toolColour, turnGroups } from "../usageFacts";
 import { WhatItDid } from "./Bars";
+import { StepTrail } from "./StepTrail";
 import { useInkMenu, useStatusInk, type InkOf } from "./StatusInk";
 import { STATUS, STATUS_ORDER, spanOf, turnFacts, type LineStatus } from "./lineStatus";
 import { at, clockOf, handoffs, lengthAt, linesOf, modelCode, roomy, stepAt, unshown, weekWords, type Handoff, type LiveChat, type LiveLine, type LiveMark, type WeekStep } from "./liveMath";
 import { CAUSE, IDLE_WORDS, causeOf, costWords, isWake, whyOf, type Cause } from "./wakes";
+import { CHART_FONTS, CHART_ICONS, CHART_LOOK, CHART_LOOK_KEY, cycled, fontCss, readChartLook, type ChartLook } from "./chartLook";
 
 export type ChartChat = LiveChat & { model: string; effort: string; weekPct: number | null; mb?: number | null; notes?: { at: string; words: string }[] };
 
@@ -61,6 +63,10 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
   const [focus, setFocus] = React.useState<string | null>(null);
   const [hover, setHover] = React.useState<{ line: string; u: number; /** On a mark: its chat and turn, which start where the step before ended. */ mark?: { chat: string; i: number } } | null>(null);
   const [live, setLive] = React.useState(true);
+  /* 🏷 ICONS3 (J, note 150): the names' font and the step icons' look, each cycled by one press and kept. */
+  const [look, setLook] = React.useState<ChartLook>(CHART_LOOK);
+  React.useEffect(() => { try { setLook(readChartLook(localStorage.getItem(CHART_LOOK_KEY))); } catch { /* private window */ } }, []);
+  const keepLook = (next: ChartLook) => { setLook(next); try { localStorage.setItem(CHART_LOOK_KEY, JSON.stringify(next)); } catch { /* private window */ } };
   /* ⏰ WAKEWHY: the turn whose mark was pressed, open under the chart. */
   const [told, setTold] = React.useState<{ chat: string; turn: number } | null>(null);
   /* The scale React last drew marks for; frames in between only move them. */
@@ -79,14 +85,13 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
     return () => ro.disconnect();
   }, []);
 
-  /* A chat in focus has the whole chart: its own clock, its own scale. */
+  /* 🏷 ICONS3 (J, note 112: "when i click on one it should expand and fill the frame of the chart and be brighter but the
+     older ones should keep updating the same and it should be visible at least"): every line stays drawn and keeps rising;
+     a chat in focus only sets the scale (its own start to its end, its own height) and is drawn brighter. */
   const data = React.useMemo(() => {
-    const all = linesOf(chats, clockOf(chats, readNow), readNow, week);
-    const only = focus ? all.find((l) => l.id === focus) : null;
-    const shown = only ? chats.filter((c) => only.chats.includes(c.id)) : chats;
-    const clock = clockOf(shown, readNow);
-    return { shown, clock, lines: only ? linesOf(shown, clock, readNow, week) : all, hands: handoffs(shown), readAt: Date.now() };
-  }, [chats, readNow, week, focus]);
+    const clock = clockOf(chats, readNow);
+    return { clock, lines: linesOf(chats, clock, readNow, week), hands: handoffs(chats), readAt: Date.now() };
+  }, [chats, readNow, week]);
   const byId = React.useMemo(() => new Map(chats.map((c) => [c.id, c])), [chats]);
   const lineOf = React.useMemo(() => new Map(data.lines.flatMap((l) => l.chats.map((c) => [c, l] as const))), [data]);
   const tail = (l: LiveLine) => byId.get(l.chats[l.chats.length - 1]!)!;
@@ -115,6 +120,9 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
     for (const p of g.querySelectorAll<SVGPathElement>("[data-live-head-path]")) paths.set(p.dataset.liveHeadPath!, [...(paths.get(p.dataset.liveHeadPath!) ?? []), p]);
     const els = [...root.querySelectorAll<HTMLElement>("[data-u]")].map((el) => ({ el, u: Number(el.dataset.u), cum: Number(el.dataset.cum) }));
     const icons = new Map([...root.querySelectorAll<HTMLElement>("[data-live-head]")].map((el) => [el.dataset.liveHead!, el]));
+    const starts = new Map([...root.querySelectorAll<HTMLElement>("[data-live-start]")].map((el) => [el.dataset.liveStart!, el]));
+    const fl = focus ? data.lines.find((l) => l.id === focus) ?? null : null;
+    const flEnd = () => (fl ? (fl.running ? endNow() : fl.pts[fl.pts.length - 1]!.u) : endNow());
     const ticks = [...root.querySelectorAll<HTMLElement>("[data-live-tick]")];
     const note = root.querySelector<HTMLElement>("[data-live-note]");
     let raf = 0, last = 0, drew = { ...drawn }, drewAt = 0;
@@ -131,8 +139,12 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
       const dt = last ? Math.min(250, ts - last) : 1000;
       last = ts;
       const c = v.current, end = endNow();
-      if (!c.span) { c.span = Math.max(MIN_SPAN, Math.min(focus ? Infinity : START_SPAN, end * 1.02)); c.end = end; c.top = 0; }
-      if (c.follow) c.end += (end - c.end) * Math.min(1, dt / 400);
+      if (!c.span) {
+        if (fl) { const a = fl.pts[0]!.u, z = flEnd(); c.span = Math.max(MIN_SPAN, (z - a) * 1.06); c.end = z + (z - a) * 0.03; }
+        else { c.span = Math.max(MIN_SPAN, Math.min(START_SPAN, end * 1.02)); c.end = end; }
+        c.top = 0;
+      }
+      if (c.follow) c.end += ((fl ? flEnd() + c.span * 0.03 : end) - c.end) * Math.min(1, dt / 400);
       /* Heads: each line's end rises to its real total, never jumps. */
       let most = 1;
       for (const l of data.lines) {
@@ -144,7 +156,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         if (l.running && (!h.seen.length || t - h.seen[h.seen.length - 1]!.t > 800)) { h.seen.push({ t, cum: h.cum }); while (h.seen.length > 90) h.seen.shift(); }
         if (!l.running) h.seen.length = 0;
         const lastU = l.pts[l.pts.length - 1]!.u;
-        if (l.pts[0]!.u <= c.end && lastU >= c.end - c.span || l.running) most = Math.max(most, l.running ? h.cum : at(l, c.end).cum);
+        if (fl ? l === fl : l.pts[0]!.u <= c.end && lastU >= c.end - c.span || l.running) most = Math.max(most, l.running ? h.cum : at(l, Math.min(c.end, lastU)).cum);
       }
       const top = most * 1.08;
       c.top = c.top ? c.top + (top - c.top) * Math.min(1, dt / 700) : top;
@@ -172,17 +184,28 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         if (i) {
           const px = (hu - x0) * sx, py = H - (h.cum / c.top) * H;
           i.style.transform = `translate(${px.toFixed(1)}px, ${(py + PAD_T).toFixed(1)}px)`;
-          i.style.visibility = px < -8 || px > W + 8 ? "hidden" : "visible";
-          const n = i.querySelector("[data-live-count]"), t = tok(h.cum);
+          i.style.visibility = px < -8 || px > W + 8 || py < -12 ? "hidden" : "visible";
+        }
+        /* 🏷 ICONS3 (J, note 150: "put them at the very start of their line on top of their line"): each name stands on the
+           first piece of its own line in view, not stacked at the front. */
+        const st = starts.get(l.id);
+        if (st) {
+          const u0 = Math.max(l.pts[0]!.u, x0), cum0 = Math.min(h.cum, at(l, u0).cum);
+          const px = (u0 - x0) * sx, py = H - (cum0 / c.top) * H;
+          /* In a pressed line's view, a line that began before it shows no name at the edge (they would only stack there). */
+          const off = u0 > hu || px > W - 30 || py < -4 || py > H + 4 || (!!fl && l !== fl && l.pts[0]!.u < x0);
+          st.style.transform = `translate(${Math.max(0, px).toFixed(1)}px, ${(py + PAD_T).toFixed(1)}px)`;
+          st.style.visibility = off ? "hidden" : "visible";
+          const n = st.querySelector("[data-live-count]"), t = tok(h.cum);
           if (n && n.textContent !== t) n.textContent = t;
-          const name = i.querySelector<HTMLElement>("[data-live-name]");
-          if (name && i.style.visibility === "visible") names.push({ el: name, x: px, y: py });
+          const name = st.querySelector<HTMLElement>("[data-live-name]");
+          if (name && !off) names.push({ el: name, x: px, y: py });
         }
       }
       /* Names never print on each other: from the bottom up, one that would is lifted a line. */
       names.sort((a, b) => b.y - a.y).forEach((n, k) => {
         let up = 0;
-        for (const o of names.slice(0, k).sort((a, b) => b.y - a.y)) if (Math.abs(o.x - n.x) < 170 && Math.abs(o.y - (n.y - up)) < 13) up = n.y - o.y + 13;
+        for (const o of names.slice(0, k).sort((a, b) => b.y - a.y)) if (Math.abs(o.x - n.x) < 170 && Math.abs(o.y - (n.y - up)) < 14) up = n.y - o.y + 14;
         n.el.style.transform = up ? `translateY(${-up.toFixed(1)}px)` : "";
         n.y -= up;
       });
@@ -269,12 +292,32 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
   }
   const focused = focus ? data.lines.find((l) => l.id === focus) ?? null : null;
   const few = data.lines.filter((l) => l.running).length <= 4 || !!focus;
+  /* 🏷 ICONS3 (J, note 112: "the icons are too close"): icons keep a whole icon's room from each other, across every line;
+     the line in focus or under the pointer places its own first. A turn's icon that would touch another shrinks to its dot;
+     any other mark that would is left out. */
+  const ROOM = 24, taken: [number, number][] = [];
+  const order = [...data.lines].sort((a, b) => Number(b.id === focus || b.id === hover?.line) - Number(a.id === focus || a.id === hover?.line) || Number(b.running) - Number(a.running));
+  const placed = new Map(order.map((l) => {
+    const near = l.marks.filter((m) => { const px = scaleX(m.u); return px > -W * 0.1 && px < W * 1.1; });
+    const kept = roomy(near, scaleX, few ? 34 : 52, few || hover?.line === l.id);
+    const room = kept.filter((m) => {
+      const px = scaleX(m.u), py = H - (m.cum / drawn.top) * H;
+      if (taken.some(([a, b]) => Math.abs(a - px) < ROOM && Math.abs(b - py) < ROOM)) return false;
+      taken.push([px, py]); return true;
+    });
+    return [l.id, { kept: room, small: unshown(near, room), crowded: new Set(kept.filter((m) => !room.includes(m))) }] as const;
+  }));
+  const iconBox = (colour: string, size: number): React.CSSProperties => look.icons === "disc"
+    ? { width: size + 2, height: size + 2, borderRadius: "50%", background: colour, border: "1px solid #0d0620" }
+    : look.icons === "bare" ? { width: size, height: size, borderRadius: 4, background: "transparent", border: 0, filter: `drop-shadow(0 0 3px ${colour}) drop-shadow(0 0 1px #000)` }
+      : { width: size, height: size, borderRadius: 5, background: "#0d0620", border: `1px solid ${colour}` };
+  const iconInk = (colour: string) => (look.icons === "disc" ? "#0d0620" : colour);
   const abs: React.CSSProperties = { position: "absolute", left: 0, top: 0, willChange: "transform" };
   const card = hl && hover ? <Card line={hl} u={hover.u} mark={hover.mark} who={(id) => byId.get(id)} ink={ink} chat={byId.get(hover.mark?.chat ?? stepAt(hl, hover.u)?.chat ?? hl.chats[0]!)!} /> : null;
   const side = compact && card && box.current ? box.current.closest("[data-agents-left], [data-agents-docked]")?.getBoundingClientRect() ?? box.current.getBoundingClientRect() : null;
 
   return (
-    <div ref={root} data-live-chart="" data-live-lines={data.lines.length} data-live-focus={focus ?? ""} data-live-follow={live ? "1" : "0"} style={{ color: INK }}>
+    <div ref={root} data-live-chart="" data-live-lines={data.lines.length} data-live-focus={focus ?? ""} data-live-follow={live ? "1" : "0"} data-live-font={look.font} data-live-icons={look.icons} style={{ color: INK, fontFamily: fontCss(look.font) }}>
       <div ref={box} data-live-stage="" style={{ position: "relative", height, overflow: "hidden", touchAction: "pan-y", cursor: drag.current ? "grabbing" : hover ? "pointer" : "grab", userSelect: "none" }}
         onPointerDown={(e) => { if (e.button || (e.target as HTMLElement).closest("button")) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, end: v.current.end, moved: false }; }}
         onPointerMove={(e) => {
@@ -283,7 +326,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
           if (Math.abs(e.clientX - d.x) > 3) d.moved = true;
           if (d.moved) { v.current.end = d.end - ((e.clientX - d.x) / W) * v.current.span; hold(); }
         }}
-        onPointerUp={(e) => { const d = drag.current; drag.current = null; if (d && !d.moved) { const n = nearest(e); setFocus((f) => (n && !f ? n.line : null)); } }}
+        onPointerUp={(e) => { const d = drag.current; drag.current = null; if (d && !d.moved) { const n = nearest(e); setFocus((f) => (n && n.line !== f ? n.line : null)); } }}
         onPointerCancel={() => { drag.current = null; }} onPointerLeave={() => setHover(null)}>
         {[1, 2, 3].map((n) => (
           <React.Fragment key={n}>
@@ -294,7 +337,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         <svg aria-hidden width={W} height={H} style={{ position: "absolute", left: 0, top: PAD_T, overflow: "hidden" }}>
           <g ref={plot}>
             {data.lines.map((l) => {
-              const c = tail(l), dim = hover && hover.line !== l.id ? 0.35 : 1;
+              const c = tail(l), lit = focus === l.id, dim = hover && hover.line !== l.id && !lit ? 0.7 : 1;
               const d = (a: number, b: number) => l.pts.slice(a, b + 1).map((p, k) => `${k ? "L" : "M"}${(p.u / 1000).toFixed(2)} ${(p.cum / 1000).toFixed(2)}`).join("");
               const lastSeg = l.segs[l.segs.length - 1], lastLen = l.lengths[l.lengths.length - 1];
               /* The running end is the last length, unless the line rests there. */
@@ -303,42 +346,44 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
               for (const s of l.lengths) if (s !== tip) by.set(s.status, (by.get(s.status) ?? "") + d(s.from, s.to));
               const tipInk = ink(lastLen?.status ?? "plan");
               return (
-                <g key={l.id} data-live-line={l.id} data-running={l.running ? "1" : "0"} opacity={(l.running ? 1 : 0.5) * dim} fill="none" stroke={c.colour} strokeLinejoin="round" strokeLinecap="round">
-                  {l.segs.map((s, k) => <path key={k} d={d(s.from, s === lastSeg && tip ? tip.from : s.to)} strokeWidth={s.rest ? 1 : 7} strokeDasharray={s.rest ? "2 5" : undefined} opacity={s.rest ? 0.45 : 0.3} vectorEffect="non-scaling-stroke" />)}
+                <g key={l.id} data-live-line={l.id} data-running={l.running ? "1" : "0"} data-lit={lit ? "1" : undefined} opacity={(lit ? 1 : focus ? 0.62 : l.running ? 1 : 0.82) * dim} fill="none" stroke={c.colour} strokeLinejoin="round" strokeLinecap="round"
+                  style={lit ? { filter: `drop-shadow(0 0 3px ${c.colour}) brightness(1.35)` } : undefined}>
+                  {l.segs.map((s, k) => <path key={k} d={d(s.from, s === lastSeg && tip ? tip.from : s.to)} strokeWidth={s.rest ? 1 : lit ? 9 : 7} strokeDasharray={s.rest ? "2 5" : undefined} opacity={s.rest ? 0.55 : lit ? 0.45 : 0.32} vectorEffect="non-scaling-stroke" />)}
                   {l.running ? <path data-live-head-path={l.id} data-from={headFrom} strokeWidth={7} opacity={0.3} vectorEffect="non-scaling-stroke" /> : null}
-                  {[...by].map(([k, path]) => <path key={k} data-live-length={k} d={path} stroke={ink(k)} strokeWidth={2.6} strokeLinecap="butt" vectorEffect="non-scaling-stroke" />)}
-                  {l.running ? <path data-live-head-path={l.id} data-live-length={lastLen?.status} data-from={headFrom} stroke={tipInk} strokeWidth={2.8} vectorEffect="non-scaling-stroke" /> : null}
+                  {[...by].map(([k, path]) => <path key={k} data-live-length={k} d={path} stroke={ink(k)} strokeWidth={lit ? 3.6 : 2.6} strokeLinecap="butt" vectorEffect="non-scaling-stroke" />)}
+                  {l.running ? <path data-live-head-path={l.id} data-live-length={lastLen?.status} data-from={headFrom} stroke={tipInk} strokeWidth={lit ? 3.8 : 2.8} vectorEffect="non-scaling-stroke" /> : null}
                 </g>
               );
             })}
           </g>
         </svg>
         {data.lines.flatMap((l) => {
-          const c = tail(l), dim = hover && hover.line !== l.id;
-          const near = l.marks.filter((m) => { const px = scaleX(m.u); return px > -W * 0.1 && px < W * 1.1; }), kept = roomy(near, scaleX, few ? 26 : 40, few || hover?.line === l.id), small = unshown(near, kept);
+          const c = tail(l), dim = !!(hover && hover.line !== l.id) || !!(focus && focus !== l.id);
+          const { kept, small, crowded } = placed.get(l.id)!;
           return [
             ...[...small, ...kept].map((m) => {
+              if (crowded.has(m) && m.kind !== "wake" && m.kind !== "J") return null;
               const t = m.kind === "wake" || m.kind === "J" ? byId.get(m.chat)?.turns.find((q) => q.n === m.turn) : undefined;
               const { Icon, colour } = iconOf(m, isWake(t) ? causeOf(t!, (id) => byId.get(id)) : null);
               if (t) {
                 const words = `${byId.get(m.chat)!.label}: ${m.kind === "J" ? "your message" : `woke, ${whyOf(t, (id) => byId.get(id))}`}`, dot = small.includes(m), on = told?.chat === m.chat && told.turn === m.turn;
                 return (
-                  <span key={`${l.id}:${m.kind}:${m.chat}:${m.i}`} data-live-mark={m.kind} data-cause={t.by === "J" ? "you" : isWake(t) ? causeOf(t, (id) => byId.get(id)) : "start"} data-u={m.u} data-cum={m.cum} style={{ ...abs, zIndex: dot ? 1 : 2, opacity: dim ? 0.25 : l.running ? 1 : 0.65 }}>
+                  <span key={`${l.id}:${m.kind}:${m.chat}:${m.i}`} data-live-mark={m.kind} data-cause={t.by === "J" ? "you" : isWake(t) ? causeOf(t, (id) => byId.get(id)) : "start"} data-u={m.u} data-cum={m.cum} style={{ ...abs, zIndex: dot ? 5 : 6, opacity: dim ? 0.5 : l.running ? 1 : 0.85 }}>
                     <button type="button" data-live-turn={m.turn} data-dot={dot ? "1" : undefined} aria-label={`${words}. Press for what it did.`} onPointerEnter={() => setHover({ line: l.id, u: m.u, mark: { chat: m.chat, i: m.i } })} onFocus={() => setHover({ line: l.id, u: m.u, mark: { chat: m.chat, i: m.i } })} onClick={() => setTold(on ? null : { chat: m.chat, turn: m.turn })}
-                      style={{ position: "absolute", transform: "translate(-50%, -50%)", display: "grid", placeItems: "center", width: dot ? 8 : 18, height: dot ? 8 : 18, padding: 0, borderRadius: dot ? "50%" : 5, background: dot ? colour : "#0d0620", border: `1px ${t.idle ? "dashed" : "solid"} ${on ? "#fff" : colour}`, cursor: "pointer" }}>{dot ? null : <Icon aria-hidden style={{ width: 11, height: 11, color: colour }} />}</button>
+                      style={{ position: "absolute", transform: "translate(-50%, -50%)", display: "grid", placeItems: "center", padding: 0, cursor: "pointer", ...(dot ? { width: 8, height: 8, borderRadius: "50%", background: colour, border: `1px solid ${on ? "#fff" : colour}` } : { ...iconBox(colour, 18), ...(look.icons === "bare" ? {} : { borderStyle: t.idle ? "dashed" : "solid" }), ...(on ? { outline: "1.5px solid #fff" } : {}) }) }}>{dot ? null : <Icon aria-hidden style={{ width: look.icons === "bare" ? 14 : 11, height: look.icons === "bare" ? 14 : 11, color: iconInk(colour) }} />}</button>
                   </span>
                 );
               }
               return (
-                <span key={`${l.id}:${m.kind}:${m.chat}:${m.i}:${m.what}`} data-live-mark={m.kind} data-u={m.u} data-cum={m.cum} title={markWords(m)} style={{ ...abs, zIndex: 1, opacity: dim ? 0.25 : l.running ? 1 : 0.65, pointerEvents: "none" }}>
+                <span key={`${l.id}:${m.kind}:${m.chat}:${m.i}:${m.what}`} data-live-mark={m.kind} data-u={m.u} data-cum={m.cum} title={markWords(m)} style={{ ...abs, zIndex: 5, opacity: dim ? 0.5 : l.running ? 1 : 0.85, pointerEvents: "none" }}>
                   {m.kind === "week"
                     ? <b style={{ position: "absolute", transform: "translate(-50%, -150%)", fontSize: 10, color: WEEK, whiteSpace: "nowrap" }}>{m.what}%</b>
-                    : <span style={{ position: "absolute", transform: "translate(-50%, -50%)", display: "grid", placeItems: "center", width: 16, height: 16, borderRadius: 5, background: "#0d0620", border: `1px solid ${colour}` }}><Icon style={{ width: 10, height: 10, color: colour }} /></span>}
+                    : <span style={{ position: "absolute", transform: "translate(-50%, -50%)", display: "grid", placeItems: "center", ...iconBox(colour, 16) }}><Icon style={{ width: look.icons === "bare" ? 13 : 10, height: look.icons === "bare" ? 13 : 10, color: iconInk(colour) }} /></span>}
                 </span>
               );
             }),
             ...l.pickups.filter((p) => { const px = scaleX(p.u); return px > -20 && px < W + 20; }).map((p, k) => (
-              <span key={`${l.id}:back${k}`} data-u={p.u} data-cum={p.cum} style={{ ...abs, zIndex: 2, opacity: dim ? 0.25 : 1 }}>
+              <span key={`${l.id}:back${k}`} data-u={p.u} data-cum={p.cum} style={{ ...abs, zIndex: 6, opacity: dim ? 0.5 : 1 }}>
                 <button type="button" data-live-back={p.kind} aria-label={p.kind === "next" ? "Back to the chat it carries on" : "Back to where it stopped"} title={p.kind === "next" ? `${byId.get(p.chat)?.label} carries this on. Press for the chat before it.` : "Woken again here. Press for where it stopped."} onClick={() => goTo(p.back)}
                   style={{ position: "absolute", transform: "translate(-50%, 8px)", display: "grid", placeItems: "center", width: 18, height: 18, borderRadius: 6, padding: 0, background: "#0d0620", border: `1px solid ${c.colour}`, color: c.colour, cursor: "pointer" }}><CornerUpLeft style={{ width: 11, height: 11 }} /></button>
               </span>
@@ -348,7 +393,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         {tags.map(({ h, l, from, u, cum, up }) => {
           const n = byId.get(h.to)?.notes?.length ?? 0;
           return (
-            <span key={h.key} data-u={u} data-cum={cum} style={{ ...abs, zIndex: 2, opacity: hover && hover.line !== l.id ? 0.25 : 1 }}>
+            <span key={h.key} data-u={u} data-cum={cum} style={{ ...abs, zIndex: 6, opacity: hover && hover.line !== l.id ? 0.5 : 1 }}>
               <button type="button" data-live-hand={h.kind} title={handWords(h, byId)} aria-label={handWords(h, byId)} onClick={() => setFly({ h, n, t0: Date.now() })}
                 style={{ position: "absolute", transform: `translate(-50%, ${-28 - up}px)`, display: "flex", alignItems: "center", gap: 2, height: 16, padding: "0 4px", borderRadius: 5, background: from.colour, color: "#0d0620", border: 0, fontSize: 10, fontWeight: 800, cursor: "pointer" }}>
                 {from.emoji}{h.kind === "new" && n ? n : ""}
@@ -359,12 +404,16 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         {data.lines.map((l) => {
           const c = tail(l), r = compact ? 9 : 10 + Math.min(6, Math.sqrt(c.mb ?? 0) / 8);
           return (
-            <span key={l.id} data-live-head={l.id} style={{ ...abs, zIndex: l.running ? 4 : 3, opacity: (l.running ? 1 : 0.55) * (hover && hover.line !== l.id ? 0.4 : 1), pointerEvents: "none" }}>
-              <span style={{ position: "absolute", transform: "translate(-50%, -50%)", width: r * 2, height: r * 2, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: r, background: "#0d0620", border: `2px solid ${c.colour}`, boxShadow: l.running ? `0 0 10px ${c.colour}` : "none" }}>{c.emoji}</span>
-              <span data-live-name="" style={{ position: "absolute", right: r + 4, top: -r - 13, whiteSpace: "nowrap", fontSize: 10.5, fontWeight: 800, color: c.colour, textShadow: "0 0 4px #000, 0 0 4px #000" }}>
+            <React.Fragment key={l.id}>
+            <span data-live-head={l.id} style={{ ...abs, zIndex: l.running ? 4 : 3, opacity: (l.running || focus === l.id ? 1 : 0.8) * (hover && hover.line !== l.id && focus !== l.id ? 0.7 : 1), pointerEvents: "none" }}>
+              <span style={{ position: "absolute", transform: "translate(-50%, -50%)", width: r * 2, height: r * 2, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: r, background: "#0d0620", border: `2px solid ${c.colour}`, boxShadow: l.running || focus === l.id ? `0 0 10px ${c.colour}` : "none" }}>{c.emoji}</span>
+            </span>
+            <span data-live-start={l.id} style={{ ...abs, zIndex: focus === l.id ? 4 : 3, opacity: focus && focus !== l.id ? 0.75 : 1, pointerEvents: "none" }}>
+              <span data-live-name="" style={{ position: "absolute", left: 0, bottom: 3, whiteSpace: "nowrap", fontSize: focus === l.id ? 12 : 10.5, fontWeight: 800, color: c.colour, textShadow: "0 0 4px #000, 0 0 4px #000" }}>
                 {c.label} <span data-live-count="" style={{ color: INK }} /> <span data-live-model="" style={{ color: MUTED }}>{modelCode(c.model, c.effort)}</span>
               </span>
             </span>
+            </React.Fragment>
           );
         })}
         {fly ? (
@@ -377,17 +426,41 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         {!live ? <button type="button" data-live-follow-key="" onClick={() => { v.current.follow = true; setLive(true); }} style={{ position: "absolute", right: PAD_R + 6, bottom: PAD_B + 4, zIndex: 7, height: 22, padding: "0 9px", borderRadius: 7, border: "1px solid #7dffb0", background: "#0d0620", color: "#7dffb0", fontSize: 11, fontWeight: 800, cursor: "pointer" }}>Live ▸</button> : null}
         {!data.lines.length ? <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: MUTED, fontSize: 12 }}>No chat did a step in the last day.</span> : null}
       </div>
-      {used.length ? (
-        <div data-live-keys={used.length} className="flex flex-wrap" style={{ gap: compact ? "2px 7px" : "3px 10px", padding: "3px 2px" }}>
+      {(
+        <div data-live-keys={used.length} className="flex flex-wrap items-center" style={{ gap: compact ? "2px 7px" : "3px 10px", padding: "3px 2px" }}>
           {used.map((k) => <span key={k} data-status={k} data-live-key={k} title="Right-click to change its colour" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: compact ? 10 : 11, color: ink(k), fontWeight: 700, cursor: "context-menu" }}><span aria-hidden style={{ width: 11, height: 4, borderRadius: 2, background: ink(k) }} />{STATUS[k].word}</span>)}
+          <span style={{ marginLeft: "auto", display: "inline-flex", gap: 4 }}>
+            <button type="button" data-live-font-key={look.font} title={`Names in ${CHART_FONTS.find((x) => x.id === look.font)?.name}: press for the next font (right-click goes back)`}
+              onClick={() => keepLook({ ...look, font: cycled(CHART_FONTS, look.font) as ChartLook["font"] })} onContextMenu={(e) => { e.preventDefault(); keepLook({ ...look, font: cycled(CHART_FONTS, look.font, -1) as ChartLook["font"] }); }}
+              style={{ height: 20, padding: "0 7px", borderRadius: 6, border: "1px solid rgba(255,255,255,.22)", background: "#0d0620", color: INK, fontSize: 11, fontWeight: 800, cursor: "pointer", fontFamily: fontCss(look.font) }}>Aa</button>
+            <button type="button" data-live-icons-key={look.icons} title={`Icons as ${CHART_ICONS.find((x) => x.id === look.icons)?.name}: press for the next look (right-click goes back)`}
+              onClick={() => keepLook({ ...look, icons: cycled(CHART_ICONS, look.icons) as ChartLook["icons"] })} onContextMenu={(e) => { e.preventDefault(); keepLook({ ...look, icons: cycled(CHART_ICONS, look.icons, -1) as ChartLook["icons"] }); }}
+              style={{ display: "grid", placeItems: "center", height: 20, width: 24, padding: 0, borderRadius: 6, border: "1px solid rgba(255,255,255,.22)", background: "#0d0620", cursor: "pointer" }}>
+              <span style={{ display: "grid", placeItems: "center", ...iconBox("#7cc7ff", 14) }}><Hammer aria-hidden style={{ width: 9, height: 9, color: iconInk("#7cc7ff") }} /></span>
+            </button>
+          </span>
         </div>
-      ) : null}
+      )}
       {menu}
       {compact
         ? side && card ? createPortal(<div data-live-card="" style={{ position: "fixed", zIndex: 90, left: Math.min(side.right + 8, window.innerWidth - 308), top: Math.max(8, Math.min(box.current!.getBoundingClientRect().top, window.innerHeight - 190)), width: 300, padding: "9px 11px", borderRadius: 10, background: "rgba(13,6,32,.97)", border: `1px solid ${tail(hl!).colour}`, pointerEvents: "none" }}>{card}</div>, document.body) : null
-        : <div data-live-card="" style={{ height: 150, padding: "8px 2px", overflow: "hidden", borderTop: `1px solid ${GRID}` }}>{card ?? <span style={{ color: MUTED, fontSize: 12 }}>Point at a line for what it was doing. Press it to fill the chart. Drag to move, Ctrl + wheel to zoom.</span>}</div>}
+        : <div data-live-card="" style={{ height: 150, padding: "8px 2px", overflow: "hidden", borderTop: `1px solid ${GRID}` }}>{card ?? <span style={{ color: MUTED, fontSize: 12 }}>Point at a line for what it was doing. Press a line to fill the chart with it (the others keep going); press it again for all. Drag to move, Ctrl + wheel to zoom.</span>}</div>}
       {told && byId.get(told.chat) ? <TurnTold chat={byId.get(told.chat)!} turn={told.turn} who={(id) => byId.get(id)} onTurn={(n) => setTold(n === null ? null : { chat: told.chat, turn: n })} /> : null}
+      {focused && compact ? <FocusTrail chat={byId.get(focused.chats[focused.chats.length - 1]!)!} /> : null}
       {focused && !compact ? <WhatItDid steps={byId.get(focused.chats[focused.chats.length - 1]!)!.steps} onPoint={(t) => { const p = t === null ? null : focused.pts.find((q) => q.at === t); setHover(p ? { line: focused.id, u: p.u } : null); }} /> : null}
+    </div>
+  );
+}
+
+/** 🏷 ICONS3: the chat in focus, its newest turn's steps to read (the card that follows the pointer cannot be pressed). */
+function FocusTrail({ chat }: { chat: ChartChat }) {
+  const last = chat.steps[chat.steps.length - 1];
+  const steps = React.useMemo(() => (last ? chat.steps.filter((s) => s.turn === last.turn) : []), [chat.steps, last]);
+  if (!steps.length) return null;
+  return (
+    <div data-live-focus-trail={chat.id} style={{ marginTop: 4, padding: "5px 8px", borderRadius: 9, border: `1px solid ${chat.colour}`, background: "rgba(8,4,16,.6)" }}>
+      <div style={{ fontSize: 11.5, color: MUTED, marginBottom: 2 }}><b style={{ color: chat.colour }}>{chat.emoji} {chat.label}</b>, its newest turn: point at a step for what it is, press it for each one</div>
+      <StepTrail steps={steps} />
     </div>
   );
 }
@@ -415,6 +488,7 @@ function TurnTold({ chat, turn, who, onTurn }: { chat: ChartChat; turn: number; 
         <button type="button" aria-label="The next turn" disabled={k >= chat.turns.length - 1} style={{ ...key, opacity: k >= chat.turns.length - 1 ? 0.4 : 1 }} onClick={() => onTurn(go(1)!)}><ChevronRight aria-hidden style={{ width: 14, height: 14 }} /></button>
         <button type="button" data-live-told-shut="" aria-label="Close" style={key} onClick={() => onTurn(null)}><X aria-hidden style={{ width: 14, height: 14 }} /></button>
       </div>
+      {steps.length ? <div style={{ margin: "4px 0 2px" }}><StepTrail steps={steps} /></div> : null}
       {steps.length ? <WhatItDid steps={steps} /> : null}
     </div>
   );

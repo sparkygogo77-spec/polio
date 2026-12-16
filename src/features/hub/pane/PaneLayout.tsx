@@ -12,6 +12,7 @@
 import * as React from "react";
 import { AppWindow, ChevronDown, ChevronRight, Network, X } from "lucide-react";
 import { useSandUi } from "../sandui/sandStore";
+import { showHand, useHand } from "@/features/play/HandPanel";
 import { useBarRoom, usePanels, type Wide } from "./panels";
 import { PANE_SECTIONS } from "./sections";
 import { useMobCtx } from "../mob/mobCtx";
@@ -148,7 +149,7 @@ const PANEL_MARK: Record<string, { emoji: string; tint: string }> = {
   models: { emoji: "🧊", tint: "#5ec8ff" }, creature: { emoji: "🐾", tint: "#ffb347" }, take: { emoji: "💬", tint: "#ff6fd8" }, mind: { emoji: "🧠", tint: "#ff8fb1" },
   behaviour: { emoji: "🎬", tint: "#b98cff" }, senses: { emoji: "👂", tint: "#ffd166" }, sight: { emoji: "👁️", tint: "#7fe0c2" }, fights: { emoji: "⚔️", tint: "#ff5a5a" },
   world: { emoji: "🌍", tint: "#4fd67a" }, place: { emoji: "🗺️", tint: "#e9c46a" }, minimap: { emoji: "👑", tint: "#ffcf3f" },
-  mob: { emoji: "🎛️", tint: "#ff8a3d" }, bull: { emoji: "🐂", tint: "#ff3b3b" }, animmap: { emoji: "🕸️", tint: "#9fa8ff" }, interfaces: { emoji: "🖥️", tint: "#7fe8ff" },
+  mob: { emoji: "🎛️", tint: "#ff8a3d" }, hand: { emoji: "🧤", tint: "#ffd27a" }, bull: { emoji: "🐂", tint: "#ff3b3b" }, animmap: { emoji: "🕸️", tint: "#9fa8ff" }, interfaces: { emoji: "🖥️", tint: "#7fe8ff" },
 };
 const SHAPE: React.CSSProperties[] = [
   { borderRadius: 8 },
@@ -190,6 +191,8 @@ export function PanelIcons({ c }: { c: PaneCtx }) {
   const open = usePanels((s) => s.open), wide = usePanels((s) => s.wide), flip = usePanels((s) => s.flip), setWide = usePanels((s) => s.setWide);
   /* 🧭 SANDUI: the sandbox's interfaces (Builder pages that pop up over it) and Place a button */
   const launcher = useSandUi((s) => s.launcher);
+  /* 🎭 DOOMBEAM: what is in your hand (guns, Doom powers, lanterns): its panel opens here like any other */
+  const handOn = useHand((s) => s.shown);
   React.useEffect(() => { usePanels.getState().load(); }, []);
   /* 🐂 SANDLAB: the big tools are drawn beside the pane, so they read the sandbox from here */
   React.useEffect(() => { useMobCtx.setState({ c }); });
@@ -221,6 +224,10 @@ export function PanelIcons({ c }: { c: PaneCtx }) {
           </button>
         );
       })}
+      <button type="button" data-sandbox-panel-icon="hand" aria-pressed={handOn} title={`In your hand: its settings, moves and the Doom beam's feels (B)${handOn ? " (open: press to shut)" : ""}`} aria-label="In your hand"
+        onClick={() => { showHand(!handOn); if (!handOn) useHand.setState({ open: "feel" }); }} className="tactile grid place-items-center" style={{ ...btn(handOn, "hand", 3), marginTop: 6 }}>
+        <PanelMark id="hand" />
+      </button>
       <button type="button" data-sandbox-panel-icon="interfaces" aria-pressed={launcher} title="Interfaces: Builder pages that pop up over the sandbox (New mob, Questions …), and Place a button" aria-label="Interfaces"
         onClick={() => useSandUi.getState().setLauncher(!launcher)} className="tactile grid place-items-center" style={{ ...btn(launcher, "interfaces", 3), marginTop: 6 }}>
         <AppWindow className="size-4" />

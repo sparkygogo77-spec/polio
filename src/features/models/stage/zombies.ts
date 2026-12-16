@@ -35,7 +35,12 @@ export const TUNE_DEFAULT: ZombieTune = { startRound: 1, players: 1, gameSpeed: 
 type Z = {
   id: number; fig: Figure; roll: R.ZombieRoll; tier: R.Tier; speed: number; body: R.Body; p: THREE.Vector3; yaw: number;
   alive: boolean; rise: number; swipeCd: number; swipeT: number; dieT: number; moved: number; hitFlash: number; beamed: boolean;
+  /** 🌍 SANDWORLD (J, note 63: "react extremely dynamically to every angle of a shot"): the shove a hit gives (blocks/s,
+   *  dies away), and the jolt of the body (0..1) about the axis across the shot, bigger the heavier the round. */
+  knock: THREE.Vector3; jolt: number; joltAxis: THREE.Vector3;
 };
+/** A hit from the gun in your hand (`play/gun.ts`): where it went in, its damage at that range, the zone its wound took. */
+export type HandHit = { point: THREE.Vector3; damage: number; zone?: string; burst?: boolean };
 type Label = { sprite: THREE.Sprite; t: number; from: THREE.Vector3 };
 /** One moment for the HUD's big words (round start, round over, down, a power-up), with its own enter and leave. */
 export type Moment = { key: number; text: string; sub: string; at: number };
@@ -148,8 +153,17 @@ export class ZombieMode {
       this.flowCheck = 1;
     } else if (this.flowCheck <= 0) this.flowCheck = 1;
     const live = this.zs.filter((z) => z.alive);
+    /* 🌍 SANDWORLD: a hit's shove carries the body back over the ground (never up a wall or into water), dying away */
+    for (const z of this.zs) {
+      if (z.knock.lengthSq() < 1e-4) continue;
+      const nx = z.p.x + z.knock.x * dt, nz = z.p.z + z.knock.z * dt, gy = this.ground(nx, nz);
+      if (gy !== null && gy - z.p.y <= 0.6 && !this.wet(nx, nz)) z.p.set(nx, Math.max(gy, z.p.y - 0.5), nz); else z.knock.set(0, 0, 0);
+      z.knock.multiplyScalar(Math.exp(-7 * dt));
+    }
     for (const z of live) {
       z.moved = 0;
+      /* a heavy hit staggers: no step while the jolt is big */
+      if (z.jolt > 0.45) continue;
       if (z.rise > 0) { z.rise = Math.max(0, z.rise - dt); continue; }
       if (z.swipeT > 0) z.swipeT = Math.max(0, z.swipeT - dt * 2.5);
       const dx = me.x - z.p.x, dz = me.z - z.p.z, gap = Math.hypot(dx, dz);
@@ -198,7 +212,7 @@ export class ZombieMode {
     fig.root.position.copy(p);
     this.group.add(fig.root);
     this.stage.sun?.dress?.(fig.root);
-    const z: Z = { id: this.nextId++, fig, roll, tier: roll.tier, speed: roll.speed, body: R.freshBody(hp, this.N), p, yaw: 0, alive: true, rise: this.N.zombie.rise_s, swipeCd: 0, swipeT: 0, dieT: 0, moved: 0, hitFlash: 0, beamed: false };
+    const z: Z = { id: this.nextId++, fig, roll, tier: roll.tier, speed: roll.speed, body: R.freshBody(hp, this.N), p, yaw: 0, alive: true, rise: this.N.zombie.rise_s, swipeCd: 0, swipeT: 0, dieT: 0, moved: 0, hitFlash: 0, beamed: false, knock: new THREE.Vector3(), jolt: 0, joltAxis: new THREE.Vector3(1, 0, 0) };
     fig.root.userData.zombie = z.id;
     this.zs.push(z);
     /* 🧭 SANDUI's teleport-in: built from its feet up. */
@@ -211,10 +225,12 @@ export class ZombieMode {
       const f = z.fig;
       f.root.position.copy(z.p);
       f.root.rotation.set(0, (-z.yaw * Math.PI) / 180, 0);
-      if (!z.alive) { f.root.rotation.x = -z.dieT * (Math.PI / 2) * 0.98; continue; }
+      if (!z.alive) { f.root.rotation.x = -z.dieT * (Math.PI / 2) * 0.98; if (z.jolt > 0) { f.root.rotateOnWorldAxis(z.joltAxis, z.jolt * 0.5 * (1 - z.dieT)); z.jolt = Math.max(0, z.jolt - real * 2.5); } continue; }
       /* It comes in by the teleport-in (feet up), then stands its rise out still: no sinking into the ground here. */
       poseFigure(f, { tier: z.tier, moved: z.moved, crawl: z.body.crawling, rise: 0, swipe: z.swipeT > 0 ? 1 - z.swipeT : 0, t: this.clock });
       if (z.hitFlash > 0) z.hitFlash = Math.max(0, z.hitFlash - real * 4);
+      /* 🌍 SANDWORLD: the body thrown back about the axis across the shot, springing up again */
+      if (z.jolt > 0) { f.root.rotateOnWorldAxis(z.joltAxis, z.jolt * 0.55 * Math.cos(Math.min(1, z.jolt) * 0.5)); z.jolt = Math.max(0, z.jolt - real * 2.2); this.stage.isDirty = true; }
     }
     for (const l of this.labels) {
       l.t += real;
@@ -226,7 +242,9 @@ export class ZombieMode {
 
   /** A click on a zombie fires the 1911 at it (left button, no Shift: Shift-click stays the lantern charge). */
   private click(e: PointerEvent) {
-    if (!this.on || e.button !== 0 || e.shiftKey) return;
+    /* 🌍 SANDWORLD (note 63: "bullets arent doing any effects … except a 40 once in a while"): while you Play the gun in your
+       hand fires (`handTargets`); this old card shot fired too, at wherever the hidden pointer last was */
+    if (!this.on || e.button !== 0 || e.shiftKey || this.stage.flyer?.on) return;
     const rect = this.stage.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     const ray = new THREE.Raycaster();
@@ -258,7 +276,16 @@ export class ZombieMode {
     const hitAt = at ?? new THREE.Vector3(z.p.x, z.p.y + (part === "head" ? 0.89 : part === "body" ? 0.57 : 0.18) * ZOMBIE_TALL, z.p.z);
     const eye = this.stage.flyer?.on ? this.stage.camera.position.clone() : this.playerAt().add(new THREE.Vector3(0, EYE, 0));
     const dmg = R.damageAt(eye.distanceTo(hitAt), G, part === "head");
-    const r = R.shotOn(z.body, part, dmg, this.N);
+    return this.applyHit(z, part, dmg, hitAt, hitAt.clone().sub(eye).normalize(), false);
+  }
+
+  /** 🌍 SANDWORLD: what any hit does to a zombie (the card's 1911 or the gun in your hand): wound, shove, jolt, points, number. */
+  private applyHit(z: Z, part: R.Part, dmg: number, hitAt: THREE.Vector3, way: THREE.Vector3, burst: boolean): ZombieState["lastShot"] {
+    /* 🌍 SANDWORLD (J, note 63: "the zombies should survive even the biggest wounds except headshots"): only the head ends one */
+    const take = burst ? Math.max(dmg, z.body.hp + 1) : part === "head" ? dmg : Math.min(dmg, Math.max(0, z.body.hp - 1));
+    const r = R.shotOn(z.body, part, take, this.N);
+    /* a leg still takes the whole round: it can be shot off however low the body is */
+    if (take < dmg && (part === "leg_l" || part === "leg_r")) { const k = part === "leg_l" ? "legL" : "legR"; z.body[k] = Math.max(0, z.body[k] - (dmg - take)); if (!z.body.crawling && z.body.legL <= 0 && z.body.legR <= 0) { z.body.crawling = true; r.legsLost = true; } }
     this.points += r.points;
     if (r.legsLost) { const c = R.withTier("crawl", Math.random, this.N); z.tier = "crawl"; z.speed = c.speed; }
     if (r.killed) {
@@ -269,7 +296,12 @@ export class ZombieMode {
       }
     }
     /* 🔫 GUNHAND: blocks come out of it (dry: zombies never bleed), and a head that takes the last shot comes apart */
-    const way = hitAt.clone().sub(eye).normalize(), head = z.fig.head;
+    const head = z.fig.head;
+    /* 🌍 SANDWORLD: shoved along the shot and thrown back about the axis across it, more for a heavier hit, the head most */
+    const heavy = Math.min(1.6, dmg / 60) * (part === "head" ? 1.3 : part === "body" ? 1 : 0.6);
+    z.knock.add(new THREE.Vector3(way.x, 0, way.z).normalize().multiplyScalar(1.8 * heavy));
+    z.joltAxis.set(way.z, 0, -way.x).normalize(); if (z.joltAxis.lengthSq() < 0.5) z.joltAxis.set(1, 0, 0);
+    z.jolt = Math.min(1.2, z.jolt + 0.35 + 0.45 * heavy);
     if (r.killed && part === "head" && head.visible) {
       const b = new THREE.Box3().setFromObject(head); this.wounds.scatter(b.getCenter(new THREE.Vector3()), b.getSize(new THREE.Vector3()), way, "#5d7a45", matterOf("head", "dry"), 1); head.visible = false;
     } else this.wounds.chips(hitAt, way.clone().negate(), part === "head" ? "head" : part === "body" ? "body" : "limb", "zombie");
@@ -328,6 +360,23 @@ export class ZombieMode {
       zombies: this.zs.filter((z) => z.alive).map((z) => ({ id: z.id, tier: z.tier, speed: z.speed, hp: z.body.hp, x: z.p.x, y: z.p.y, z: z.p.z, rising: z.rise > 0, beaming: beaming(z.fig.root) === "in", beamed: z.beamed, crawl: z.body.crawling })),
       moment: this.moment, lastShot: this.lastShot, damageNumbers: this.labels.map((l) => String(l.sprite.userData.damage)), damageMade: this.made.slice(-20),
     };
+  }
+
+  /**
+   * 🌍 SANDWORLD (note 63): the zombies as things the gun in your hand hits (`play/gun.ts` casts at their bodies): the
+   * zone its wound took picks the part (head, body, a limb by height), its damage at range is the hit's, a burst head kills.
+   */
+  handTargets(): { id: string; root: THREE.Object3D; name: string; alive: () => boolean; hurt: (dir: [number, number], by?: number, hit?: HandHit) => void }[] {
+    return this.zs.filter((z) => z.alive && z.rise <= 0).map((z) => ({
+      id: `zombie_${z.id}`, root: z.fig.root, name: "zombie", alive: () => z.alive,
+      hurt: (dir: [number, number], by = 1, hit?: HandHit) => {
+        if (!z.alive) return;
+        const at = hit?.point ?? new THREE.Vector3(z.p.x, z.p.y + 0.6 * ZOMBIE_TALL, z.p.z);
+        const part: R.Part = hit?.zone === "head" ? "head" : hit?.zone === "body" ? "body" : this.partOf(z, at);
+        const dmg = Math.max(1, Math.round(hit?.damage ?? 40 * by));
+        this.applyHit(z, part, dmg, at, new THREE.Vector3(dir[0], 0, dir[1]), !!hit?.burst || by >= 1e5);
+      },
+    }));
   }
 
   /** For a test or a script: a shot at the n-th zombie up (by id order) on a part. */

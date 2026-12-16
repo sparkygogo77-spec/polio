@@ -1,0 +1,16 @@
+{
+  "commit": "lane",
+  "at": "2026-12-16T23:00:00Z",
+  "added": [
+    { "words": "Every chip is the short-tip tag you scored best, its symbol on a dark bead in the chip's own colour; four colour versions wait in a round", "where": ".pchip", "open": [], "in": "Builder → Questions, round chipsnext-chips-4" },
+    { "words": "The usage chart: press a line and it fills the chart, brighter, while the others keep rising; names sit at the start of their own line; step icons keep apart and stand on top", "where": "[data-live-chart]", "open": [], "in": "C-Panel → Usage" },
+    { "words": "Aa and the icon key under the usage chart cycle the names' font and the icons' look, and keep your choice", "where": "[data-live-font-key]", "open": [], "in": "C-Panel → Usage" },
+    { "words": "A turn's steps (Bash, Read, Edit …): point at one for what it is and why a chat uses it, press it for each step and how long it took", "where": "[data-step-trail]", "open": [], "in": "C-Panel → Usage, press a line or a turn's icon" },
+    { "words": "Four new kit-icon sets in solid colour (tag, sticky note, coin, blocky heads); the tag set is live", "where": "[data-usage-now]", "open": [], "in": "Builder → Questions, round iconround-kits-3; Usage → Kits" },
+    { "words": "Page keys without boxes (D) are live, with four more made from it to rate", "where": "[data-cpage-keys]", "open": [], "in": "Builder → Questions, round properpages-look-3" }
+  ],
+  "removed": [
+    { "words": "The bottom console's other three looks: the one line along the bottom is the console now" },
+    { "words": "Kit-icon sets E to J (sea, neon, isometric, stencil, doodle, mosaic), binned" }
+  ]
+}

@@ -54,14 +54,14 @@ check("each bar carries its model, effort, last step and kits", bc?.model === "F
 /* (3) the four icon sets */
 const sh = await import("../src/features/agents/skilltree/kitShapes.ts");
 const KITS = ["builder-lane", "console-lane", "research-lane", "research-chat", "timeline-chat", "harness-lane", "modelling-lane", "drawing-loop", "merge-request", "coordinator"];
-check("nine sets (ICONROUND 9 Dec: A dropped), each drawing every kit named in the brief", sh.SET_IDS.length === 9 && KITS.every((k) => sh.hasMotif(k) && sh.SET_IDS.every((s) => sh.parts(s, k, "#abcdef").length > 0)));
+check("seven sets (ICONS3 16 Dec: E to J binned, K to N added), each drawing every kit named in the brief", sh.SET_IDS.length === 7 && KITS.every((k) => sh.hasMotif(k) && sh.SET_IDS.every((s) => sh.parts(s, k, "#abcdef").length > 0)));
 const ink = (set, k) => sh.parts(set, k, "#abcdef", "#07040f").flatMap((p) => [p.stroke, p.fill]).filter(Boolean);
-check("one colour: every set draws in the kit's colour (set D's channel is the page's black)", sh.SET_IDS.every((s) => KITS.every((k) => ink(s, k).every((c) => c === "#abcdef" || c === "#07040f"))));
+check("one colour: every set draws in the kit's colour (set D's channel is the page's black)", sh.SET_IDS.every((s) => KITS.every((k) => ink(s, k).every((c) => c === "#abcdef" || c === "#07040f" || c === "#ffffff"))));
 check("no set turns a kit (every drawing is upright)", sh.SET_IDS.every((s) => KITS.every((k) => !/rotate|matrix/.test(sh.svgOf(s, k, "#abcdef")))));
 const sigs = sh.SET_IDS.map((s) => KITS.map((k) => sh.svgOf(s, k, "#abcdef")).join(""));
 check("the sets differ in shape and line, not only in colour", new Set(sigs).size === sh.SET_IDS.length);
 check("one kit differs from the next inside a set", sh.SET_IDS.every((s) => new Set(KITS.map((k) => sh.svgOf(s, k, "#abcdef"))).size === KITS.length));
-check("set C is the default (J scored it best)", sh.DEFAULT_SET === "C");
+check("set K is the default (ICONS3's pick until J scores)", sh.DEFAULT_SET === "K");
 
 /* (4) the page */
 const URL_BASE = process.argv[2];

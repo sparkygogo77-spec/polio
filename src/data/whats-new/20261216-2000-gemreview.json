@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-16T20:00:00Z",
+  "added": [
+    {
+      "words": "🍌 Nano Banana: Review opens Gemini's last answer at the side of the panel (closed until you press it): its words, and any drawing it made, cleaned so nothing in it runs",
+      "where": "[data-nano-review-open]",
+      "open": ["[data-ext-nano-chip]"],
+      "in": "C-Panel → 🍌 Nano Banana → Review"
+    },
+    {
+      "words": "In Review, Send to Claude puts Gemini's words in front of Claude's next turn as something to weigh, and Queue fixes turns its list into lines you tick; ticking starts nothing",
+      "where": "[data-nano-to-claude]",
+      "open": ["[data-ext-nano-chip]", "[data-nano-review-open]"],
+      "in": "C-Panel → 🍌 Nano Banana → Review"
+    },
+    {
+      "words": "Settings → Coordinator → Lead: Claude or Gemini. Claude stays the default; with Gemini every coordinator plan goes to Gemini in your Brave, signed in as you, with no Send each time and no API fees",
+      "where": "[data-setting=\"coordinator.lead\"]",
+      "open": [],
+      "in": "Settings → Coordinator"
+    }
+  ],
+  "removed": []
+}

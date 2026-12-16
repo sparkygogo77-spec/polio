@@ -16,17 +16,24 @@ export const PAGE: Record<PageId, { name: string; colour: string; about: string 
 };
 
 /** The four looks of round properpages-look-1 (J: A "row" 7, C "line" 7, B and D 4), then round properpages-look-2's four,
- * each made from A and C (🪟 SANDFACE2, 15 Dec). "row" stays live until he scores the new ones. */
-export const LOOKS = ["row", "side", "line", "home", "rowline", "slim", "grow", "flat"] as const;
+ * each made from A and C (🪟 SANDFACE2, 15 Dec). J scored D, "flat", best of those (6, 15 Dec), so 🏷 ICONS3 put it live
+ * and drew round properpages-look-3: four of D. */
+export const LOOKS = ["row", "side", "line", "home", "rowline", "slim", "grow", "flat", "flatglow", "flatbar", "flatname", "flattint"] as const;
 export type LookId = (typeof LOOKS)[number];
 export const LOOK_NAME: Record<LookId, string> = { row: "Row of pictures on top", side: "Pictures down the left side", line: "One thin line", home: "A front page of big pictures",
   rowline: "Row of pictures, only the open one named", slim: "One line of small pictures, every one named",
-  grow: "One thin line, the open page grown to a picture", flat: "Row of pictures, no boxes, a line under the open one" };
+  grow: "One thin line, the open page grown to a picture", flat: "Row of pictures, no boxes, a line under the open one",
+  flatglow: "No boxes, the open one lit from below, the rest dimmed", flatbar: "No boxes, every page's colour along its top",
+  flatname: "No boxes, only the open one named", flattint: "No boxes, the open one washed in its colour" };
 /** Looks whose keys are pictures in a row (the ⋯ key matches their height). */
-export const TALL_LOOKS: readonly LookId[] = ["row", "rowline", "grow", "flat"];
-export const DEFAULT_LOOK: LookId = "row";
+export const TALL_LOOKS: readonly LookId[] = ["row", "rowline", "grow", "flat", "flatglow", "flatbar", "flatname", "flattint"];
+export const DEFAULT_LOOK: LookId = "flat";
+/** The looks with no boxes (round three's D and its four). */
+export const isFlat = (l: LookId | undefined) => !!l && l.startsWith("flat");
+/** "row" was the default until 🏷 ICONS3: a kept "row" with no `picked` mark was never chosen, so it moves to the new default. */
+const OLD_DEFAULT: LookId = "row";
 
-export interface PagesState { open: PageId; hidden: PageId[]; look: LookId; /** The front page is in view ("home" look only). */ home: boolean }
+export interface PagesState { open: PageId; hidden: PageId[]; look: LookId; /** The front page is in view ("home" look only). */ home: boolean; /** J chose the look himself. */ picked?: boolean }
 export const FRESH: PagesState = { open: "chats", hidden: [], look: DEFAULT_LOOK, home: false };
 
 const isPage = (x: unknown): x is PageId => PAGE_IDS.includes(x as PageId);
@@ -38,9 +45,10 @@ export function readState(raw: string | null): PagesState {
     if (!v || typeof v !== "object") return { ...FRESH };
     const hidden = Array.isArray(v.hidden) ? PAGE_IDS.filter((p) => (v.hidden as unknown[]).includes(p)) : [];
     const kept = hidden.length >= PAGE_IDS.length ? hidden.filter((p) => p !== "chats") : hidden;
-    const look = LOOKS.includes(v.look as LookId) ? (v.look as LookId) : DEFAULT_LOOK;
+    const kept_ = LOOKS.includes(v.look as LookId) ? (v.look as LookId) : DEFAULT_LOOK;
+    const look = kept_ === OLD_DEFAULT && v.picked !== true ? DEFAULT_LOOK : kept_;
     const open = isPage(v.open) && !kept.includes(v.open) ? v.open : firstShown(kept);
-    return { open, hidden: kept, look, home: look === "home" && v.home === true };
+    return { open, hidden: kept, look, home: look === "home" && v.home === true, ...(v.picked === true ? { picked: true } : {}) };
   } catch { return { ...FRESH }; }
 }
 

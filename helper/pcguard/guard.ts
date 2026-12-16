@@ -22,6 +22,7 @@ import { dirname, join } from "node:path";
 import { DEFAULTS, HEAVY_KINDS, decide, freshMemo, isChatProgram, type Config, type Job, type Label, type Memo, type Proc, type Session, type Snapshot, type Sock, type Stop } from "./decide.ts";
 import { HeavyQueue, SLOTS_DEFAULT, type QueueView } from "./queue.ts";
 import { stopTree } from "./stopTree.ts";
+import { snapshot } from "../pc/read.ts";
 import { LiveLoad, chatTrees, type ChatTree, type LoadSample, type LoadView } from "./load.ts";
 
 export const BUSY_EVERY_MS = 30_000;
@@ -239,15 +240,12 @@ export function jobRows(jobs: Job[], byPid: Map<number, Proc>, now: number): Job
 
 /* ------------------------------------------------------------ the real PC */
 
-const WQL = [
-  "Name='node.exe'", "Name='bash.exe'", "Name='sh.exe'", "Name='cmd.exe'", "Name='powershell.exe'", "Name='pwsh.exe'",
-  "Name='java.exe'", "Name='javaw.exe'", "Name='headless_shell.exe'", "Name='chrome-headless-shell.exe'",
-  "((Name='chrome.exe' OR Name='chromium.exe' OR Name='msedge.exe') AND CommandLine LIKE '%--headless%')",
-  "(Name='claude.exe' AND ExecutablePath LIKE '%claude-code%')",
-].join(" OR ");
+/* ♊ GEMREVIEW2: Get-Process names (one cached snapshot, pc/read.ts#snapshot) in place of a WQL filter over every
+   program each look; the same programs are kept: headless browsers only, Claude Code's own claude.exe only. */
+export const LOOK_NAMES = ["node", "bash", "sh", "cmd", "powershell", "pwsh", "java", "javaw", "headless_shell", "chrome-headless-shell", "chrome", "chromium", "msedge", "claude"];
+const KEEP = `($_.Name -notmatch '^(chrome|chromium|msedge)\\.exe$' -or $_.CommandLine -like '*--headless*') -and ($_.Name -ne 'claude.exe' -or $_.ExecutablePath -like '*claude-code*')`;
 const PS_LOOP = `
 $ErrorActionPreference = 'SilentlyContinue'
-$f = "${WQL}"
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   if ($line.StartsWith('load')) {
     $ids = @($line.Substring(4).Split(',') | Where-Object { $_ -match '^\\s*\\d+\\s*$' } | ForEach-Object { [int]$_ })
@@ -260,7 +258,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     [Console]::Out.Flush()
     continue
   }
-  $p = @(Get-CimInstance Win32_Process -Filter $f | ForEach-Object {
+  ${snapshot(LOOK_NAMES)}
+  $p = @($snap | Where-Object { ${KEEP} } | ForEach-Object {
     $c = $_.CreationDate
     @{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; name = $_.Name; path = $_.ExecutablePath; cmd = $_.CommandLine;
        mb = [int]($_.WorkingSetSize / 1MB); cpuMs = [int64](($_.KernelModeTime + $_.UserModeTime) / 10000);

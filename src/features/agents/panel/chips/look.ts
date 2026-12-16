@@ -40,10 +40,15 @@ export const CHIP_LOOKS = [
   { key: "k", name: "H, dark body", why: "H's arrow and line, with E's dark body: the symbol bright, the word white on a line in its colour." },
   { key: "l", name: "H, bright line", why: "H, its line white and thicker, so the word reads like a link." },
   { key: "m", name: "H, short tip", why: "H with a shorter point and a round back: less arrow, more tag." },
+  /* 🏷 ICONS3 (16 Dec), round chipsnext-chips-4: J scored M (D) best of round three and asked for more colour in its symbols. */
+  { key: "n", name: "Short tip, bright symbol on a dark bead", why: "M's shape; the symbol sits on a dark round bead and is drawn in the chip's own colour." },
+  { key: "o", name: "Short tip, glowing symbol", why: "M's shape, deep at the back and bright along the word; the symbol white, glowing in its colour." },
+  { key: "p", name: "Short tip, deep body", why: "M's shape in a deep tint of its colour; the symbol, the rim and the line under the word in the full colour." },
+  { key: "q", name: "Short tip, symbol on a pale tile", why: "M's shape; the symbol on a pale tile of its colour, its lines in the deep of that colour." },
 ] as const;
 export type ChipLook = (typeof CHIP_LOOKS)[number]["key"];
-/** 🛰 WORKPEEK: H, the look J scored 9 (round chipsnext-chips-2, 13 Dec 2026); A, live before it, had a 3. */
-export const CHIP_PICK: ChipLook = "h";
+/** 🏷 ICONS3: N, M (scored 9, "D which is the best", 15 Dec 2026) with its colour in the symbol; H was live before it. */
+export const CHIP_PICK: ChipLook = "n";
 
 /** `ink` leaves notes out: a note wears its own colour, set on its number. */
 export interface ChipPrefs { all: ChipLook; kind: Partial<Record<ChipKind, ChipLook>>; ink: Partial<Record<ChipKind, string>> }

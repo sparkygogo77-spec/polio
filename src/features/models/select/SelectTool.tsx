@@ -19,6 +19,8 @@ import type { Mark3d } from "@/features/markup/model/session";
 import { cellsOf, ladder, march, sizeWords, type Cells, type Thing } from "./things";
 import { Glow } from "./glow";
 import { HeldGlow, heldRungs, type HeldRung } from "./held";
+import { PICKABLE_INSTANCED, instanceRungs } from "./instances";
+import { worldBodies } from "../stage/targets";
 
 export type SelectMode = "select" | "draw";
 
@@ -38,6 +40,8 @@ export function bodies(st: ModelStage, model: string): { root: THREE.Object3D; n
   if (st.world?.person) out.push({ root: st.world.person, name: st.world.person.userData.name ? `villager ${st.world.person.userData.name}` : "person (1.8 blocks)" });
   const mobs = (st.gen as unknown as { mobs?: { list: { kind: string; root: THREE.Object3D }[] } } | null)?.mobs;
   for (const s of mobs?.list ?? []) out.push({ root: s.root, name: plainName(s.kind) });
+  /* 🌍 SANDWORLD (note 63: "these villagers cant be selected for some reason when everything should"): the round's villagers and the zombies */
+  out.push(...worldBodies(st));
   return out;
 }
 
@@ -150,6 +154,21 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
         const body = bs.find((b) => { for (let o: THREE.Object3D | null = meshHit.object; o; o = o.parent) if (o === b.root) return true; return false; })!;
         const rungs = objectRungs(meshHit.object, body);
         if (rungs.length) return { rungs, key: `o:${meshHit.object.uuid}` };
+      }
+      /* 🧺 LEFTOVERS: fish and the generated land's plants are one InstancedMesh each; met before the block behind them */
+      const many: THREE.InstancedMesh[] = [];
+      st.scene.traverse((o) => { if ((o as THREE.InstancedMesh).isInstancedMesh && PICKABLE_INSTANCED[o.name] && shown(o)) many.push(o as THREE.InstancedMesh); });
+      const instHit = many.length ? rc.intersectObjects(many, false).find((h) => h.instanceId != null) : undefined;
+      if (instHit && instHit.distance <= blockDist + 0.5 && (!meshHit || instHit.distance < meshHit.distance)) {
+        const im = instHit.object as THREE.InstancedMesh;
+        const fish = (st as unknown as { fish?: { mesh: THREE.InstancedMesh; list: { school: number }[] } | null }).fish;
+        const groupOf = fish && fish.mesh === im ? (j: number) => fish.list[j]?.school ?? -1 : undefined;
+        const ir = instanceRungs(im, instHit.instanceId!, groupOf);
+        const k = `i:${ir[0]!.key}`;
+        if (litRef.current?.key === k) return { rungs: litRef.current.rungs, key: k };
+        const rungs: Rung[] = ir.map((r) => ({ what: r.what, kind: r.kind, size: r.size, box: r.box, blocks: r.count }));
+        if (block && c) rungs.push(...ladder(c, block).map(thingRung).filter((r) => r.box.getSize(new THREE.Vector3()).length() > rungs[rungs.length - 1]!.box.getSize(new THREE.Vector3()).length()));
+        return { rungs, key: k };
       }
       if (block && c) {
         const k = `b:${block.cell.join(",")}:${block.through?.cell.join(",") ?? ""}`;

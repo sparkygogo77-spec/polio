@@ -21,6 +21,7 @@ import * as React from "react";
 import { HELPER_ORIGIN } from "../agents/context";
 import { NanoModels } from "./NanoModels";
 import { GeminiWaiting, type Held } from "./GeminiWaiting";
+import { NanoReview, reviewable, type NanoDrawing } from "./NanoReview";
 import { KINDS, canMake, chatOptions, chatUrlFor, fullPrompt, makeWill, type ChatOption, type ChatPick, type MakeKind } from "./nanoMake";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", BAN = "#facc15", GOOD = "#3ef08a", WARN = "#ffb020";
@@ -28,7 +29,7 @@ const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const chip: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.28)", cursor: "pointer", whiteSpace: "nowrap" };
 const field: React.CSSProperties = { boxSizing: "border-box", fontFamily: mono, fontSize: 12.5, color: INK, background: "rgba(0,0,0,.45)", border: "1px solid rgba(255,255,255,.22)", borderRadius: 6, padding: "6px 8px" };
 
-type Run = { id: string; at: string; prompt: string; picturesIn: string[]; fresh: boolean; from: string; state: "waiting" | "working" | "done" | "failed"; step?: string; pictures: string[]; text?: string; error?: string; ms?: number; chatUrl?: string; intoChat?: string; title?: string };
+type Run = { id: string; at: string; prompt: string; picturesIn: string[]; fresh: boolean; from: string; state: "waiting" | "working" | "done" | "failed"; step?: string; pictures: string[]; text?: string; drawings?: NanoDrawing[]; error?: string; ms?: number; chatUrl?: string; intoChat?: string; title?: string };
 type NanoState = { ok: boolean; error?: string; open: boolean; signedIn: boolean | null; browser: boolean; background: boolean; hidden: boolean; now: Run | null; waiting: Run[]; runs: Run[]; chats?: boolean; chatNow?: string | null; held?: Held[] };
 /** `model`: the name of our model whose picture this is (Add a model). */
 type Pic = { key: string; mime: string; data?: string; path?: string; src: string; model?: string };
@@ -62,6 +63,8 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
   const [models, setModels] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [big, setBig] = React.useState<string | null>(null);
+  /* ♊ GEMREVIEW: the review view at the side, closed until J opens it (the run it shows). */
+  const [review, setReview] = React.useState<string | null>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
 
   const read = React.useCallback(async (check = false) => {
@@ -110,6 +113,8 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
     setSaid(`${m.name} is in your prompt: pick Polish, Variations or New ideas, add words if you like, then Make.`);
   };
 
+  const reviewRun = review ? runs.find((r) => r.id === review) : undefined;
+  const lastReviewable = runs.find(reviewable);
   const state = !st ? { word: "…", c: DIM } : !st.browser ? { word: "no Brave found", c: WARN } : !st.open ? { word: "window closed", c: WARN } : st.signedIn === false ? { word: "sign in to Google in the window", c: WARN } : { word: st.hidden ? "ready · in the background" : "ready", c: GOOD };
   return (
     <section data-nano-panel="" aria-label="Nano Banana on your Gemini plan" className="flex h-full min-h-0 w-full flex-col" style={{ boxSizing: "border-box", fontFamily: mono, color: INK, border: `1px solid ${BAN}`, borderRadius: 12, boxShadow: `0 0 14px ${BAN}44`, background: "rgba(6,3,14,.82)", overflow: "hidden" }}
@@ -129,10 +134,12 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
           <input type="checkbox" data-nano-background="" checked={st?.background ?? true} disabled={!st} onChange={(e) => void win({ background: e.target.checked })} />
           run in the background
         </label>
+        {lastReviewable ? <button type="button" data-nano-review-open="" aria-pressed={!!reviewRun} style={{ ...chip, ...(reviewRun ? { color: "#04121c", background: BAN, borderColor: BAN } : {}) }} title="Gemini's last answer, its words and drawings, at the side" onClick={() => setReview(reviewRun ? null : lastReviewable.id)}>Review</button> : null}
         <button type="button" data-nano-close="" aria-label="Close Nano Banana" className="ml-auto" style={{ ...chip, padding: "0 8px" }} onClick={onClose}>×</button>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2.5">
+      <div className="flex min-h-0 flex-1 flex-wrap overflow-y-auto">
+      <div data-nano-main="" className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto px-3 py-2.5" style={{ flex: "1 1 340px", maxHeight: "100%" }}>
         {st?.held ? <GeminiWaiting held={st.held} call={call} onSaid={setSaid} onChanged={() => void read()} /> : null}
         <div data-nano-ask="" className="flex shrink-0 flex-col gap-2">
           <textarea data-nano-prompt="" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} aria-label="What Nano Banana should make"
@@ -194,7 +201,8 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
                   <button type="button" data-nano-use-chat={r.chatUrl} style={{ ...chip, height: 22, fontSize: 10.5, ...(pick === pickOf(r.chatUrl) ? { color: "#04121c", background: BAN, borderColor: BAN } : {}) }} title="The next Make goes into this Gemini chat" onClick={() => { setPick(pickOf(r.chatUrl)); setSaid("Make will send into this run's chat."); }}>{pick === pickOf(r.chatUrl) ? "✓ Next Make goes here" : "Use this chat"}</button>
                 </span>
               ) : null}
-              {r.state === "done" && !r.pictures.length && r.step ? <span style={{ fontSize: 11.5, color: DIM }}>{r.step}</span> : null}
+              {reviewable(r) ? <span className="flex flex-wrap gap-1.5"><button type="button" data-nano-review-run={r.id} style={{ ...chip, height: 22, fontSize: 10.5, ...(review === r.id ? { color: "#04121c", background: BAN, borderColor: BAN } : {}) }} title="Read Gemini's words and see its drawings at the side" onClick={() => setReview(review === r.id ? null : r.id)}>{review === r.id ? "✓ In the review" : `Review${r.drawings?.length ? ` · ${r.drawings.length} drawing${r.drawings.length > 1 ? "s" : ""}` : ""}`}</button></span> : null}
+              {r.state === "done" && !r.pictures.length && r.step ?<span style={{ fontSize: 11.5, color: DIM }}>{r.step}</span> : null}
               {r.pictures.length ? (
                 <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(r.pictures.length, 2)}, minmax(0, 1fr))` }}>
                   {r.pictures.map((p) => (
@@ -212,6 +220,8 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
           ))}
           {st && !runs.length ? <li style={{ fontSize: 11.5, color: DIM }}>Nothing made yet. Open the Gemini window, sign in once, then type and press Make.</li> : null}
         </ol>
+      </div>
+      {reviewRun ? <NanoReview run={reviewRun} call={call} onSaid={setSaid} onClose={() => setReview(null)} /> : null}
       </div>
       {big ? (
         <div role="dialog" aria-label="Picture, full view" className="fixed inset-0 z-[80] flex items-center justify-center p-6" style={{ background: "rgba(0,0,0,.85)" }} onClick={() => setBig(null)}>

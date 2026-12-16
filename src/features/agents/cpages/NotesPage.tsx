@@ -17,7 +17,7 @@ import { dropNotePic, loadNotePics, picKey, useNotePics } from "../coordpanel/no
 import { dropNotePicture, dropSentNote, editSentNote, groupsOf, loadSentNotes, tagNote, useSentNotes, type SentNote } from "../coordpanel/sentNotes";
 import { pointFrom } from "../coordpanel/NoteStack";
 import { useStackNotes } from "@/features/markup/noteInks";
-import { NoteTicks } from "../replies/NoteTicks";
+import { AnswerCard, AnswerLine, NoteTicks, useAnswers } from "../replies/NoteTicks";
 import { cleanTag } from "@/features/verdict/verdictRules";
 import { keepTag, useTags } from "@/features/verdict/verdictStore";
 import { saveSmall } from "@/core/keepSmall";
@@ -89,6 +89,35 @@ function TagPick({ note, onDone }: { note: SentNote; onDone: () => void }) {
   );
 }
 
+const ANSWERS_KEY = "polio.notes.answersOpen";
+/**
+ * ⭐ RATEPANEL (J, 16 Dec: "return to me every note you read number, with your response to it … if you have an image of it
+ * put it under the hover of the note"): every numbered answer, newest first; hovering one opens it whole, picture included.
+ */
+function Answers() {
+  const all = useAnswers();
+  const [open, setOpen] = React.useState(true);
+  const [over, setOver] = React.useState(0);
+  React.useEffect(() => { try { setOpen(localStorage.getItem(ANSWERS_KEY) !== "0"); } catch { /* private window */ } }, []);
+  if (!all?.length) return null;
+  const done = all.filter((a) => a.done).length;
+  return (
+    <section data-note-answers={all.length} className="flex shrink-0 flex-col" style={{ gap: 4 }}>
+      <button type="button" data-note-answers-head="" aria-expanded={open} onClick={() => { setOpen(!open); saveSmall(ANSWERS_KEY, open ? "0" : "1"); }} className="flex w-full items-center text-left"
+        style={{ gap: 6, padding: "4px 8px", borderRadius: 8, border: "1px solid #5ff0a866", background: "rgba(8,10,20,.72)", color: "#5ff0a8", font: "800 11.5px/16px Inter, system-ui, sans-serif", cursor: "pointer" }}>
+        <span aria-hidden style={{ width: 10, transform: open ? "rotate(90deg)" : "none", transition: "transform .12s" }}>▸</span>
+        <span className="flex-1">Answers</span><span style={{ color: DIM }}>{done} done · {all.length}</span>
+      </button>
+      {open ? [...all].reverse().map((a) => (
+        <div key={a.n} data-note-answer-row={a.n} onMouseEnter={() => setOver(a.n)} onMouseLeave={() => setOver(0)} className="flex shrink-0 flex-col"
+          style={{ ...rowLook(a.done ? "#5ff0a8" : C, a.done ? "#5ff0a888" : "rgba(255,255,255,.2)"), gap: 4, font: "600 11px/1.35 Inter, system-ui, sans-serif" }}>
+          {over === a.n ? <AnswerCard a={a} /> : <AnswerLine a={a} lines={2} />}
+        </div>
+      )) : null}
+    </section>
+  );
+}
+
 export function NotesPage({ now }: { lastAt?: (id: string) => string; now: number }) {
   const sent = useSentNotes((s) => s.list);
   const marks = useKept((s) => s.edits);
@@ -126,6 +155,7 @@ export function NotesPage({ now }: { lastAt?: (id: string) => string; now: numbe
   };
   return (
     <List name="notes">
+      <Answers />
       {marks.length ? <Part>To send · {marks.length}</Part> : null}
       {marks.map((e) => (
         <div key={`m${e.id}`} data-cpage-mark={e.id} className="flex shrink-0 items-start" style={{ ...rowLook(C, `${C}88`), gap: 7, borderStyle: "dashed" }}>

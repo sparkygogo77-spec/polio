@@ -81,6 +81,18 @@ export const alreadySaid = (said: string, messages: readonly string[]) => !!said
 export interface NoteLed { code: string; words: string; state: "live" | "built" | "doc" | "said" | "working"; at?: string; doc?: string; pr?: number }
 export interface NoteRead { at: string; readAt?: string; took: string[]; led?: NoteLed[] }
 export type NoteStage = "sent" | "read" | "taken";
+/** ⭐ RATEPANEL: the coordinator's numbered answer to a note (handovers/note-answers.json, through the Helper's feed). */
+export interface NoteAnswer { n: number; at: string; kind: string; target?: string; option?: string; words: string; chats: string[]; /** Under handovers/. */ picture?: string; done: boolean }
+/** The answer to the note sent at `at`: the same press window as noteWhere (the Helper stamps just before the note is kept). */
+export function answerOf(at: string, answers: readonly NoteAnswer[] | undefined): NoteAnswer | null {
+  const t = Date.parse(at);
+  let hit: NoteAnswer | null = null;
+  for (const a of answers ?? []) { const p = Date.parse(a.at); if (p >= t - 25_000 && p <= t + 250 && (!hit || p > Date.parse(hit.at))) hit = a; }
+  return hit;
+}
+/** Where the Helper serves an answer's picture. */
+export const answerPictureUrl = (origin: string, rel: string) => `${origin}/lanes/file/${rel.split("/").map(encodeURIComponent).join("/")}`;
+
 export interface NoteWhere { stage: NoteStage; readAt: string; took: string[]; led?: NoteLed[]; /** The Helper follows its press. */ known?: true }
 
 /**
