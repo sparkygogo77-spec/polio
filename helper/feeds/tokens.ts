@@ -15,7 +15,7 @@
  */
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { readNotes, type NoteRead } from "./notesRead.ts";
+import { readAnswers, readNotes, type NoteAnswer, type NoteRead } from "./notesRead.ts";
 
 export type StepKind = "think" | "tool" | "reply";
 /** 📊 USAGELINES: a file a step changed, by its short name, with its lines in and out. */
@@ -40,7 +40,7 @@ export interface ChatPlan { at: number; items: PlanItem[]; done: boolean }
  */
 export interface ChatNow { said: string; saidAt: number; doing: string; doingAt: number; turnAt: number; busy: boolean }
 export interface TokenChat { id: string; total: number; out: number; at: number; turns: TokenTurn[]; steps: TokenStep[]; plan?: ChatPlan; live?: ChatNow }
-export type TokensRead = { ok: true; now: number; chats: TokenChat[]; notes?: NoteRead[] } | { ok: false; error: string };
+export type TokensRead = { ok: true; now: number; chats: TokenChat[]; notes?: NoteRead[]; /** ⭐ RATEPANEL */ answers?: NoteAnswer[] } | { ok: false; error: string };
 export type TokenDirs = { pleo: string; projects: string };
 
 /** How many steps one chat sends at most: older ones in the same turn are joined in pairs until it fits. */
@@ -390,5 +390,6 @@ export function readTokens(dirs: TokenDirs, now = Date.now(), only: string[] | n
     });
   }
   const notes = only ? [] : readNotes(dirs.pleo, now);
-  return { ok: true, now, chats: [...byRow.values()].sort((a, b) => (a.steps[0]?.at ?? 0) - (b.steps[0]?.at ?? 0)), ...(notes.length ? { notes } : {}) };
+  const answers = only ? [] : readAnswers(dirs.pleo);
+  return { ok: true, now, chats: [...byRow.values()].sort((a, b) => (a.steps[0]?.at ?? 0) - (b.steps[0]?.at ?? 0)), ...(notes.length ? { notes } : {}), ...(answers.length ? { answers } : {}) };
 }

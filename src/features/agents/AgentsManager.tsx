@@ -1186,10 +1186,9 @@ function Slides({ slides, at, base, onStep, onBack, onChoose, onAnswer, onDelete
       <div data-slide-main="" className="relative flex min-h-0 flex-1 flex-col gap-2">
       {/* 🔀 SWAP (J, 7:55 pm: the title wrapped a word a line between the buttons): the buttons in one row, the title and question full width under them. */}
       <div data-manager-slides-bar="" className="flex shrink-0 items-center gap-2 overflow-x-auto" style={{ whiteSpace: "nowrap", scrollbarWidth: "none" }}>
-        <button type="button" data-manager-slides-back="" style={small} onClick={onBack}>{back}</button>
+        {/* ⭐ RATEPANEL (note 1): the Back press is gone; Esc still goes back. */}
         {/* 🪐 SKY round 2, item 9: one press grows the stage over nearly the whole nebula, the coordinator too; the same press shrinks it. */}
         {expand ? <button type="button" data-manager-slides-expand={expand.on ? "on" : "off"} aria-pressed={expand.on} style={small} title={expand.on ? "Back to the board's place" : "Over the whole nebula"} onClick={expand.toggle}>{expand.on ? "⤡ Smaller" : "⤢ Expand"}</button> : null}
-        <SwapButton slide={s} base={base} onChoose={onChoose} onAnswer={onAnswer} style={small} />
         {/* 🧭 SANDUI (J, 11 Dec): this question interface, popped up in the sandbox (where it is the sandbox's own once dropped in) */}
         <OpenInSandbox id="questions" compact onOpened={onBack} />
         <span className="flex-1" />
