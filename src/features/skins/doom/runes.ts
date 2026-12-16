@@ -18,8 +18,17 @@ function circle(signs: number, seed: number): THREE.CanvasTexture {
     g.stroke(); g.restore();
     g.save(); g.rotate(((i + 0.5) / signs) * Math.PI * 2); g.lineWidth = 4; g.beginPath(); g.moveTo(0, -236); g.lineTo(0, -192); g.stroke(); g.restore();
   }
-  g.lineWidth = 4;
-  for (let k = 0; k < 2; k++) { g.beginPath(); for (let i = 0; i <= 3; i++) { const a = ((i / 3) * 2 + k / 3) * Math.PI; g.lineTo(Math.sin(a) * 170, -Math.cos(a) * 170); } g.stroke(); }
+  /* 🎭 DOOMGAME (J, 16 Dec: "stop using this symbol for runes or at all in my mods"; "make this the rune with some smaller
+     crosses placed neatly within"): no star of any kind. J's rune: a big cross with barred ends, a small cross in each
+     quarter and a ring of tiny ones between, a small ring at the heart. The mod draws the same (tools/doom_textures.py). */
+  const cross = (x: number, y: number, arm: number, w: number) => { g.lineWidth = w; g.beginPath(); g.moveTo(x - arm, y); g.lineTo(x + arm, y); g.moveTo(x, y - arm); g.lineTo(x, y + arm); g.stroke(); };
+  cross(0, 0, 154, 9);
+  g.lineWidth = 6; g.beginPath();
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) { const x = dx * 154, y = dy * 154; if (dx) { g.moveTo(x, y - 18); g.lineTo(x, y + 18); } else { g.moveTo(x - 18, y); g.lineTo(x + 18, y); } }
+  g.stroke();
+  for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) cross(dx * 77, dy * 77, 28, 6);
+  if (signs > 8) for (let i = 0; i < 8; i++) { const a = ((i + 0.5) / 8) * Math.PI * 2; cross(Math.sin(a) * 130, -Math.cos(a) * 130, 11, 4); }
+  g.lineWidth = 4; g.beginPath(); g.arc(0, 0, 20, 0, Math.PI * 2); g.stroke();
   const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
 }
 const add = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, toneMapped: false, side: THREE.DoubleSide } as const;

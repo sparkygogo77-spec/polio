@@ -25,7 +25,7 @@ type Being = { id: string; root: THREE.Object3D; hurt: (dir: [number, number]) =
 type Blocks = RendBlocks & { target(w: World, eye: THREE.Vector3, dir: THREE.Vector3, reach?: number): Touch | null; breakAt(w: World, at: V3, kind?: string, quiet?: boolean): void };
 export type PowerCtx = { dt: number; camera: THREE.PerspectiveCamera; scene: THREE.Scene; world: World; worldRoot: THREE.Object3D | null; creatures: () => Being[]; /** your palms, right then left, in the world */ palms: [THREE.Vector3, THREE.Vector3]; blocks: Blocks };
 
-const U = 1 / 16, FAR = 60;
+const U = 1 / 16, FAR = 60, TWIN_GAP = 0.9; // twin beams land this far apart, side by side (J, 16 Dec)
 const damp = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt)), clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 /** Any way at all, `up` of it tipped to the sky. */
 const any = (up = 0) => new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5 + up, Math.random() - 0.5);
@@ -197,12 +197,16 @@ export class DoomHands {
     const wd = d.width, flow = f.flow * d.speed, skin = classic ? 1 : f.skin, glowK = d.glow, vis = classic ? 0 : 1;
     const flick = 1 + f.flicker * (Math.sin(t * 47) * 0.3 + Math.sin(t * 113.7) * 0.2 + (Math.random() - 0.5) * 0.5);
     if (twin) {
-      const mid = R.clone().lerp(L, 0.5), join = mid.clone().lerp(far, Math.min(0.5, 2.2 / Math.max(2.2, far.distanceTo(mid))));
-      K.pair[0].set(R, join, 4.6 * U * p * wd, p * skin, t, 0); K.pair[1].set(L, join, 4.6 * U * p * wd, p * skin, t + 9, 3); K.beam.set(join, far, 15 * U * breathe * (0.35 + 0.65 * p) * wd, p * skin, t); K.palms[0].set(join, 8 * U * breathe * p, p, t, 0, 0, 5);
+      /* 🎭 DOOMGAME (J, 16 Dec: "i dont really like how the look of the beams meeting and converging looks, maybe them being slightly
+         offset but always landing right next to eachother"): each hand's beam runs to its own spot, TWIN_GAP apart across the aim,
+         side by side all the way; they never meet. The game's twin does the same (DoomPowers.twinEnds). */
+      const across = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)); if (across.lengthSq() < 1e-6) across.set(1, 0, 0); across.normalize();
+      const farR = far.clone().addScaledVector(across, TWIN_GAP / 2), farL = far.clone().addScaledVector(across, -TWIN_GAP / 2), bw = 8 * U * breathe * (0.35 + 0.65 * p) * wd;
+      K.pair[0].set(R, farR, bw, p * skin, t, 0); K.pair[1].set(L, farL, bw, p * skin, t + 9, 3); K.beam.set(R, far, 0, 0, t); K.palms[0].set(R, 3.4 * U * breathe * p, p, t, 0, 0, 3);
       if (vis) {
-        K.pairVol[0].set(R, join, f.core * 0.6 * wd, f.glow * 0.55 * wd, f.coreI, f.glowI * glowK, p, t, flow, f.pulse); K.pairVol[1].set(L, join, f.core * 0.6 * wd, f.glow * 0.55 * wd, f.coreI, f.glowI * glowK, p, t + 4, flow, f.pulse);
-        K.vol.set(join, far, f.core * 1.7 * wd * breathe, f.glow * 1.5 * wd, f.coreI, f.glowI * glowK, p, t, flow, f.pulse);
-        K.flare[0].set(join, null, f.core * 1.5 * wd, f.glow * 1.1 * wd, f.coreI * 1.3, f.glowI * glowK, p, t, flow, 0);
+        K.pairVol[0].set(R, farR, f.core * 1.1 * wd * breathe, f.glow * wd, f.coreI, f.glowI * glowK, p, t, flow, f.pulse); K.pairVol[1].set(L, farL, f.core * 1.1 * wd * breathe, f.glow * wd, f.coreI, f.glowI * glowK, p, t + 4, flow, f.pulse);
+        K.vol.set(R, far, 0, 0, f.coreI, 0, 0, t, flow, f.pulse);
+        K.flare[0].set(R, null, f.core * 0.9 * wd, f.glow * 0.55 * wd, f.coreI * 1.2, f.glowI * glowK * 1.1, p, t, flow, 0);
       }
     } else {
       K.beam.set(R, far, 7.5 * U * breathe * (0.35 + 0.65 * p) * wd, p * skin, t); K.palms[0].set(R, 3.4 * U * breathe * p, p, t, 0, 0, 3);
