@@ -68,6 +68,13 @@ export const USAGEPANES_PANELS = [
 ];
 
 /** The visible boxes for the panels in `list` (one entry per matching visible element). */
+/** ♊ GEMREVIEW2: the 🍌 panel's make column and its Review view, side by side or the review below, never over. */
+export const NANO_PANELS = [
+  ["make column", "[data-nano-main]"],
+  ["review", "[data-nano-review]"],
+  ["panel head", "[data-nano-panel] > header"],
+];
+
 export async function panelBoxes(page, list = SANDBOX_PANELS) {
   return page.evaluate((list) => {
     const out = [];

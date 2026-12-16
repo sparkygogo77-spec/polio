@@ -53,6 +53,7 @@ import { findClaude } from "../agents/find-claude.ts";
 import { addWorktree } from "../agents/worktree.ts";
 import { branchPushed } from "../agents/pushed.ts";
 import { claudeAsk } from "../coordinator/ask.ts";
+import { geminiAsk, leadAsk } from "../coordinator/askGemini.ts";
 import { loadRules } from "../coordinator/brief.ts";
 import { OWNERS_FILE, ownersReader } from "../coordinator/owners.ts";
 import { Coordinator, endOf } from "../coordinator/queue.ts";
@@ -326,7 +327,8 @@ if (import.meta.main) {
       pushed: branchPushed,
       workspace: (lane, where, from) => where === "pc" ? addWorktree({ repo, root: agentsDir, lane, base: from }) : repo,
     },
-    ask: claudeAsk({ file: command.file, cwd: repo }),
+    /* ♊ GEMREVIEW2: Claude leads unless J's Lead switch (Builder settings → Coordinator) or POLIO_LEAD=gemini says Gemini. */
+    ask: leadAsk({ pleo: dirname(handoversDir), claude: claudeAsk({ file: command.file, cwd: repo }), gemini: geminiAsk({ pleo: dirname(handoversDir) }) }),
     owners: ownersReader(join(handoversDir, OWNERS_FILE)),
     rules: () => loadRules({ handoversDir, repo }),
     base: values.base!,
