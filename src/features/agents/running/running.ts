@@ -315,6 +315,22 @@ export function idleToStop(groups: ChatGroup[], who: (chat: string | null) => Wh
   const pick = groups.filter((g) => keptWhy(g.chat, who(g.chat.chat)) === null && !isWorkingChat(g.chat) && !g.jobs.length && g.chat.idleMin >= RESTED_MIN);
   return { pids: pick.map((g) => g.chat.pid), mb: pick.reduce((a, g) => a + g.mb, 0) };
 }
+/**
+ * 🧭 FABLEPANEL (J, 16 Dec 2026: "why is my ram still in use if im at my usage limit in claude"): Free RAM, one press.
+ * A chat's program stays open after its turn ends (about 125 MB each) until it is stopped; the usage limit does not stop
+ * it. Free RAM stops the idle chats the board has finished or archived, and every Gradle daemon no running build uses
+ * (a daemon stays up hours after a build, often 1-2 GB). Working chats, coordinators and Minecraft itself are never touched.
+ */
+export function freeRamPicks(r: { chats: ChatGroup[]; loose: RunJob[] }, who: (chat: string | null) => Who | null): { pids: number[]; mb: number; chats: number; gradle: number } {
+  const done = r.chats.filter((g) => who(g.chat.chat)?.done && keptWhy(g.chat, who(g.chat.chat)) === null && !isWorkingChat(g.chat));
+  const doneSet = new Set(done.map((g) => g.chat.pid));
+  /* A daemon under a finished chat goes with it (the tree is stopped); any other one goes when no build is using it. */
+  const gradle = [...r.chats.filter((g) => !doneSet.has(g.chat.pid)).flatMap((g) => g.jobs), ...r.loose].filter((j) => j.kind === "gradle" && !j.inUse);
+  return { pids: [...done.map((g) => g.chat.pid), ...gradle.map((j) => j.pid)], mb: done.reduce((a, g) => a + g.mb, 0) + gradle.reduce((a, j) => a + j.mb, 0), chats: done.length, gradle: gradle.length };
+}
+export const freeRamWords = (p: { mb: number; chats: number; gradle: number }) => `Free RAM · ${p.chats} finished ${p.chats === 1 ? "chat" : "chats"}${p.gradle ? `, ${p.gradle} Gradle` : ""} · ${mbWords(p.mb)}`;
+/** The plain paragraph under the button. */
+export const RAM_WHY = "Why memory stays in use at your usage limit: the limit only stops new turns. Each chat's program stays open after its turn (about 125 MB each, more for long chats) until it is stopped, Minecraft keeps what it took (often 14 GB), and Gradle keeps a daemon up for hours after a build (1-2 GB each). Free RAM stops the finished chats and the idle daemons; a chat comes back when you type in it.";
 /** "Stop all 21 idle · frees 6.2 GB". */
 export const stopAllWords = (n: number, mb: number) => `Stop all ${n} idle · frees ${mbWords(mb)}`;
 /**

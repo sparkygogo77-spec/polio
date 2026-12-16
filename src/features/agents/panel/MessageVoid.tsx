@@ -10,7 +10,9 @@
  */
 import * as React from "react";
 import { useDraft, DRAFT_PREFIX } from "@/features/agents/park/promptPictures";
-import { keepSentNotes, answeredOf, useSentNotes, type NoteTo } from "../coordpanel/sentNotes";
+import { keepSentNotes, answeredOf, isAnswered, useSentNotes, type NoteTo } from "../coordpanel/sentNotes";
+import { chatsToWrite, foldNotes } from "../coordpanel/allChats";
+import { NotesJump, NotesRound, ToWhom } from "../coordpanel/ToWhom";
 import { keepNotePics, picKey } from "../coordpanel/noteKeep";
 import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { HELPER_ORIGIN } from "../context";
@@ -338,6 +340,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const ink = useInk();
   const lineColoured = lineColours(text).map((l) => (l.n ? { ...l, colour: ink(stackBase.lines + l.n - 1) } : l));
   const [busy, setBusy] = React.useState(false);
+  /* 🧭 FABLEPANEL: who the box writes to (null: the coordinator), and every chat it can write to. */
+  const [pickTo, setPickTo] = React.useState<string | null>(null);
+  const writeList = React.useMemo(() => chatsToWrite(feed, coord?.id), [feed, coord?.id]);
   const [says, setSays] = React.useState("");
   /* 🎛️ PANEL2: a "Saved …" or "Answered …" is not a warning: it never stands over the line. */
   const sayBad = !!says && !/^(Saved|Answered)/.test(says);
@@ -602,6 +607,18 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const modelNotes = useLiveSessions().reduce((n, s) => n + s.corrections.length, 0);
   const send = async (kind: "say" | "note" | "new-chat" | "answer", answerId: string | null = null) => {
     const typed = text.trim();
+    /* 🧭 FABLEPANEL: with a chat picked in "To", Send goes straight to that chat (the Helper's "say" press). */
+    if (kind === "say" && pickTo && coord && pickTo !== coord.id && !toChat && typed && !busy) {
+      const to = writeList.find((c) => c.id === pickTo);
+      setBusy(true); setSays("");
+      const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: pickTo, text: expandRefs(typed) }, true);
+      setBusy(false);
+      if (!r.ok) { setSays(r.says); return; }
+      const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: typed, to: pickTo } as SaidLine].slice(-60);
+      keepSaid(next); setSaid(readSaid()); sentText({ id: pickTo, label: [to?.emoji, to?.code].filter(Boolean).join(" ") });
+      setSays(`Sent to ${to?.code ?? "the chat"}. It reads it on its next turn.`);
+      return;
+    }
     /* 🎚 RATESEND2: a line naming a round (`@r1`) is that round's answer: its scores go as the round's Send. */
     if (kind !== "new-chat" && !busy && tokensIn(typed).some((t) => t.kind === "round")) {
       setBusy(true); const said = await sendRoundsInPrompt(typed); setBusy(false);
@@ -816,6 +833,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   }, [coord, lastThem, feed]);
   const sentList = useSentNotes((st) => st.list);
   const [answered, sentTo] = answeredOf(sentList, lastAt);
+  /* 🧭 FABLEPANEL: the notes the coordinator took, folded in one round; the new ones stay up. */
+  const fold = React.useMemo(() => foldNotes(sentList, (n) => isAnswered(n, lastAt)), [sentList, lastAt]);
+  const [roundOpen, setRoundOpen] = React.useState(false);
+  const jumpToRound = () => { setRoundOpen(true); requestAnimationFrame(() => list.current?.querySelector("[data-void-notes-round]")?.scrollIntoView({ block: "nearest", behavior: "smooth" })); };
   React.useEffect(() => { if (bare) setAnswered(answered, sentTo); }, [bare, answered, sentTo]);
   const gridKeys = React.useMemo(() => ({
     research: <ResearchKey tone={colour.outer} ink={INK} edge={EDGE} square={side} />,
@@ -844,7 +865,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               : <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} />{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{bare ? null : "\u200b"}
           </div>
           <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={toChat ? `Say something to ${chatCode}` : question ? `Answer, or say something to ${who}` : `Say something to ${who}`} data-void-to={toChat ? toChat.chat.id : undefined}
-            placeholder={toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
+            placeholder={toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : pickTo && pickTo !== coord?.id ? `Say something to ${writeList.find((c) => c.id === pickTo)?.code ?? "the chat"}` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
             value={text} rows={bare ? 1 : 2} onChange={(e) => typedOn(e.target)} onSelect={(e) => lineOf(e.currentTarget)}
             onMouseMove={(e) => pointAt(e.clientX, e.clientY)} onMouseLeave={() => setInlineBig(null)}
             onKeyDown={(e) => {
@@ -929,6 +950,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {(askAfter.get(i) ?? []).map(askRow)}
         </React.Fragment>))}
         {cardAfter < 0 && card ? <li data-void-card-under="" style={{ listStyle: "none" }}>{card}</li> : null}
+        {!bare || open ? <NotesRound notes={fold.folded} open={roundOpen} onToggle={() => setRoundOpen((v) => !v)} tone={colour.outer} /> : null}
         {coord && (!bare || open) ? <LiveReply id={coord.id} prefs={textPrefs} messages={themTexts} scrub={hide} onGrow={atFoot} /> : null}
         {bare && open ? <NoteMass coordId={coord?.id ?? ""} lastAt={lastAt} onGrow={atFoot} /> : null}
       </ol>
@@ -937,6 +959,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           it"): a slim tab at the top; open, the strip floats over the messages and takes no room from them. */}
       {/* 🔤 CHATTEXT Part 5, P5.2: up and down through the open questions, with their count. */}
       {open ? <AskJump list={list} count={openCount} tone={colour.outer} onBottom={toBottom} /> : null}
+      {!bare || open ? <NotesJump count={fold.folded.length} tone={colour.outer} onJump={jumpToRound} /> : null}
       {unseen && open ? (
         <button type="button" data-void-unseen={unseen} onClick={toBottom}
           style={{ position: "absolute", zIndex: 2, right: 14, bottom: 118, padding: "2px 10px", borderRadius: 999, fontSize: 11, fontWeight: 800, color: "#000", background: colour.inner, boxShadow: `0 0 10px ${colour.outer}` }}>
@@ -948,6 +971,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", padding: bare ? (open ? "4px 0 0 10px" : 0) : "8px 10px 9px", gap: bare && !open ? 0 : 6, background: bare ? "#000" : "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
         {/* 🪟 BEZEL part 3: shut, the panel is its line alone (and the edit stack when asked); the rest shows open. */}
         {bare && !open ? null : <ParkTray chatOf={chatOf} busy={busy} onEdit={editParked} onSend={sendParked} />}
+        {bare && !open || toChat ? null : <ToWhom list={writeList} pick={pickTo} onPick={setPickTo} tone={colour.outer} />}
         {/* 🪐 SKY (edit 13): three equal big boxes: Mark up's kept edits, then question pictures and rounds. */}
         {/* J, 22 Nov ("trying to type in the prompt box here expands the existing changes instead of clearing the box for me"): his kept edits are chips on the panel's bottom line (coordpanel/LineQueue), so the box he types in opens empty; the boxes here are question pictures and rounds only. */}
         {/* 🔤 CHATTEXT Part 2, P2.2: the strip of pictures and rounds is a dropdown at the top of the black box now (StripDrop). */}

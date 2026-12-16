@@ -28,6 +28,7 @@ import { useInkMenu, useStatusInk, type InkOf } from "./StatusInk";
 import { STATUS, STATUS_ORDER, spanOf, turnFacts, type LineStatus } from "./lineStatus";
 import { at, clockOf, handoffs, lengthAt, linesOf, modelCode, roomy, stepAt, unshown, weekWords, type Handoff, type LiveChat, type LiveLine, type LiveMark, type WeekStep } from "./liveMath";
 import { CAUSE, IDLE_WORDS, causeOf, costWords, isWake, whyOf, type Cause } from "./wakes";
+import { erasOf, nameSpot, tiltAt, turnSpans, type TurnSpan } from "./chartEras";
 import { CHART_FONTS, CHART_ICONS, CHART_LOOK, CHART_LOOK_KEY, cycled, fontCss, readChartLook, type ChartLook } from "./chartLook";
 
 export type ChartChat = LiveChat & { model: string; effort: string; weekPct: number | null; mb?: number | null; notes?: { at: string; words: string }[] };
@@ -51,6 +52,9 @@ function iconOf(m: LiveMark, cause: Cause | null): { Icon: LucideIcon; colour: s
   if (t === "reply") return { Icon: MessageSquareText, colour };
   return { Icon: Wrench, colour };
 }
+/** 🧭 FABLEPANEL: where each line's name stands (uptime), kept between visits so it never moves. */
+const SPOTS_KEY = "polio.chartNameSpots.v1";
+function keepSpots(m: Map<string, number>) { try { localStorage.setItem(SPOTS_KEY, JSON.stringify(Object.fromEntries([...m].slice(-200)))); } catch { /* private window */ } }
 export const markWords = (m: LiveMark) => (m.kind === "week" ? `Pushed the week to ${m.what}%` : `${m.what}${m.n > 1 ? ` ×${m.n}` : ""}: ${tok(m.tokens)}`);
 
 type View = { end: number; span: number; top: number; follow: boolean };
@@ -90,9 +94,13 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
      a chat in focus only sets the scale (its own start to its end, its own height) and is drawn brighter. */
   const data = React.useMemo(() => {
     const clock = clockOf(chats, readNow);
-    return { clock, lines: linesOf(chats, clock, readNow, week), hands: handoffs(chats), readAt: Date.now() };
+    return { clock, lines: linesOf(chats, clock, readNow, week), hands: handoffs(chats), readAt: Date.now(), eras: erasOf(chats, clock) };
   }, [chats, readNow, week]);
   const byId = React.useMemo(() => new Map(chats.map((c) => [c.id, c])), [chats]);
+  /* 🧭 FABLEPANEL: each line's turns, for where its name stands; and the names' kept places (uptime), never moved once set. */
+  const spans = React.useMemo(() => new Map(data.lines.map((l) => [l.id, turnSpans(l, (chat, i) => byId.get(chat)?.steps[i]?.turn)] as const)), [data, byId]);
+  const spots = React.useRef(new Map<string, number>());
+  React.useEffect(() => { try { for (const [k, u] of Object.entries(JSON.parse(localStorage.getItem(SPOTS_KEY) ?? "{}") as Record<string, number>)) if (Number.isFinite(u)) spots.current.set(k, u); } catch { /* private window */ } }, []);
   const lineOf = React.useMemo(() => new Map(data.lines.flatMap((l) => l.chats.map((c) => [c, l] as const))), [data]);
   const tail = (l: LiveLine) => byId.get(l.chats[l.chats.length - 1]!)!;
 
@@ -116,6 +124,12 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
   React.useEffect(() => {
     if (!w) return;
     const g = plot.current!, root = box.current!;
+    /* 🧭 FABLEPANEL (J: "line are stil hideously blurry … pixelated"): every path is written in screen pixels when the view
+       moves, never a scaled group (a huge scale made the browser draw them soft and stepped). */
+    const lineById = new Map(data.lines.map((l) => [l.id, l]));
+    const segs = [...g.querySelectorAll<SVGPathElement>("[data-r]")].map((p) => ({ p, l: lineById.get(p.dataset.livePath!)!, r: p.dataset.r!.split(",").map((s) => s.split("-").map(Number) as [number, number]) })).filter((s) => s.l);
+    const eraEls = [...root.querySelectorAll<HTMLElement>("[data-live-era]")].map((el) => ({ el, from: Number(el.dataset.from), to: Number(el.dataset.to) }));
+    let viewKey = "";
     const paths = new Map<string, SVGPathElement[]>();
     for (const p of g.querySelectorAll<SVGPathElement>("[data-live-head-path]")) paths.set(p.dataset.liveHeadPath!, [...(paths.get(p.dataset.liveHeadPath!) ?? []), p]);
     const els = [...root.querySelectorAll<HTMLElement>("[data-u]")].map((el) => ({ el, u: Number(el.dataset.u), cum: Number(el.dataset.cum) }));
@@ -161,8 +175,22 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
       const top = most * 1.08;
       c.top = c.top ? c.top + (top - c.top) * Math.min(1, dt / 700) : top;
       const sx = W / c.span, x0 = c.end - c.span;
-      g.setAttribute("transform", `matrix(${sx * 1000} 0 0 ${(-H / c.top) * 1000} ${-x0 * sx} ${H})`);
-      const names: { el: HTMLElement; x: number; y: number }[] = [];
+      const PX = (u: number) => ((u - x0) * sx).toFixed(1), PY = (cum: number) => (H - (cum / c.top) * H).toFixed(1);
+      const key = `${x0.toFixed(1)}|${c.span.toFixed(0)}|${c.top.toFixed(0)}|${W}|${H}`;
+      if (key !== viewKey) {
+        viewKey = key;
+        for (const s of segs) {
+          let d = "";
+          for (const [a, b] of s.r) for (let k = a; k <= b; k++) { const q = s.l.pts[k]; if (q) d += `${k === a ? "M" : "L"}${PX(q.u)} ${PY(q.cum)}`; }
+          s.p.setAttribute("d", d);
+        }
+        for (const e of eraEls) {
+          const a = Math.max(0, (e.from - x0) * sx), b = Math.min(W, (e.to - x0) * sx);
+          e.el.style.visibility = b - a < 1 ? "hidden" : "visible";
+          e.el.style.transform = `translateX(${a.toFixed(1)}px)`;
+          e.el.style.width = `${Math.max(0, b - a).toFixed(1)}px`;
+        }
+      }
       for (const l of data.lines) {
         const h = heads.current.get(l.id)!, ps = paths.get(l.id), lastPt = l.pts[l.pts.length - 1]!;
         const hu = l.running ? end : lastPt.u;
@@ -177,7 +205,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
           while (k > start && l.pts[k]!.u > from) k--;
           const pts = [...l.pts.slice(start, k + 1), ...s, { u: hu, cum: h.cum }];
           let d = "", m = 0;
-          for (const q of pts) { m = Math.max(m, Math.min(q.cum, h.cum)); d += `${d ? "L" : "M"}${(q.u / 1000).toFixed(2)} ${(m / 1000).toFixed(2)}`; }
+          for (const q of pts) { m = Math.max(m, Math.min(q.cum, h.cum)); d += `${d ? "L" : "M"}${PX(q.u)} ${PY(m)}`; }
           for (const p of ps) p.setAttribute("d", d);
         }
         const i = icons.get(l.id);
@@ -188,27 +216,32 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         }
         /* 🏷 ICONS3 (J, note 150: "put them at the very start of their line on top of their line"): each name stands on the
            first piece of its own line in view, not stacked at the front. */
-        const st = starts.get(l.id);
+        /* 🧭 FABLEPANEL (J: "find the best longest most consistent turn to put the name of the chat along the line … and dont
+           change it"; "shouldnt all be aligned in the left"): the name stands on the middle of the line's longest turn, tilted
+           along it, clear of the names placed before it; that place is kept. Out of view, it waits on the part that shows. */
+        const st = starts.get(l.id), sp = spans.get(l.id) ?? [];
         if (st) {
-          const u0 = Math.max(l.pts[0]!.u, x0), cum0 = Math.min(h.cum, at(l, u0).cum);
-          const px = (u0 - x0) * sx, py = H - (cum0 / c.top) * H;
-          /* In a pressed line's view, a line that began before it shows no name at the edge (they would only stack there). */
-          const off = u0 > hu || px > W - 30 || py < -4 || py > H + 4 || (!!fl && l !== fl && l.pts[0]!.u < x0);
-          st.style.transform = `translate(${Math.max(0, px).toFixed(1)}px, ${(py + PAD_T).toFixed(1)}px)`;
+          const vis0 = Math.max(l.pts[0]!.u, x0), vis1 = Math.min(hu, x0 + c.span);
+          let u = spots.current.get(l.id);
+          if (u === undefined && sp.length) {
+            const taken = [...spots.current].filter(([id]) => id !== l.id && lineById.has(id)).map(([id, su]) => ({ x: (su - x0) * sx, y: H - (at(lineById.get(id)!, su).cum / c.top) * H }));
+            const got = nameSpot(sp, (q) => (q - x0) * sx, (q) => H - (q / c.top) * H, taken);
+            if (got !== null) { u = got; spots.current.set(l.id, got); keepSpots(spots.current); }
+          }
+          if (u !== undefined && (u < vis0 || u > vis1)) u = vis1 > vis0 ? (vis0 + vis1) / 2 : undefined;
+          const off = u === undefined || vis1 <= vis0 || (!!fl && l !== fl && l.pts[l.pts.length - 1]!.u < x0);
+          if (u !== undefined && !off) {
+            const d = Math.max(c.span * 0.015, 1), a0 = at(l, Math.max(l.pts[0]!.u, u - d)), a1 = at(l, Math.min(hu, u + d));
+            const tilt = tiltAt((a0.u - x0) * sx, H - (Math.min(h.cum, a0.cum) / c.top) * H, (a1.u - x0) * sx, H - (Math.min(h.cum, a1.cum) / c.top) * H);
+            const px = (u - x0) * sx, py = H - (Math.min(h.cum, at(l, u).cum) / c.top) * H;
+            st.style.transform = `translate(${px.toFixed(1)}px, ${(py + PAD_T).toFixed(1)}px) rotate(${tilt.toFixed(1)}deg)`;
+          }
           st.style.visibility = off ? "hidden" : "visible";
+          st.dataset.liveSpot = u === undefined ? "" : String(Math.round(u));
           const n = st.querySelector("[data-live-count]"), t = tok(h.cum);
           if (n && n.textContent !== t) n.textContent = t;
-          const name = st.querySelector<HTMLElement>("[data-live-name]");
-          if (name && !off) names.push({ el: name, x: px, y: py });
         }
       }
-      /* Names never print on each other: from the bottom up, one that would is lifted a line. */
-      names.sort((a, b) => b.y - a.y).forEach((n, k) => {
-        let up = 0;
-        for (const o of names.slice(0, k).sort((a, b) => b.y - a.y)) if (Math.abs(o.x - n.x) < 170 && Math.abs(o.y - (n.y - up)) < 14) up = n.y - o.y + 14;
-        n.el.style.transform = up ? `translateY(${-up.toFixed(1)}px)` : "";
-        n.y -= up;
-      });
       for (const e of els) {
         const px = (e.u - x0) * sx, py = H - (e.cum / c.top) * H;
         e.el.style.transform = `translate(${px.toFixed(1)}px, ${(py + PAD_T).toFixed(1)}px)`;
@@ -231,7 +264,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
     };
     raf = requestAnimationFrame(fr);
     return () => { cancelAnimationFrame(raf); unrest(); io?.disconnect(); };
-  }, [data, w, W, H, drawn, focus, fly, endNow, lineOf]);
+  }, [data, w, W, H, drawn, focus, fly, endNow, lineOf, spans]);
 
   /* ── moving: drag, two-finger sideways, Ctrl + wheel ── */
   const drag = React.useRef<{ x: number; end: number; moved: boolean } | null>(null);
@@ -279,17 +312,6 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
   const used = React.useMemo(() => { const on = new Set(data.lines.flatMap((l) => l.lengths.map((s) => s.status))); return STATUS_ORDER.filter((k) => on.has(k)); }, [data]);
   const scaleX = (u: number) => ((u - drawn.start) / drawn.span) * W;
   const hl = hover ? data.lines.find((l) => l.id === hover.line) : null;
-  /* Where each hand-over's tag sits; tags that would share a place stack upward (chats started together start at one spot). */
-  const tags: { h: Handoff; l: LiveLine; from: ChartChat; u: number; cum: number; up: number }[] = [];
-  for (const h of data.hands) {
-    const l = lineOf.get(h.to), from = byId.get(h.from);
-    const u = h.kind === "new" ? l?.pts.find((p) => p.chat === h.to)?.u : l?.marks.find((m) => m.chat === h.to && m.kind === "wake" && `msg:${h.to}:${m.turn}` === h.key)?.u;
-    if (!l || !from || u === undefined || scaleX(u) < -20 || scaleX(u) > W + 20) continue;
-    const cum = at(l, u).cum, py = (c: number) => (c / drawn.top) * H;
-    let up = 0;
-    while (tags.some((t) => Math.abs(scaleX(t.u) - scaleX(u)) < 32 && Math.abs(py(t.cum) + t.up - py(cum) - up) < 18)) up += 18;
-    tags.push({ h, l, from, u, cum, up });
-  }
   const focused = focus ? data.lines.find((l) => l.id === focus) ?? null : null;
   const few = data.lines.filter((l) => l.running).length <= 4 || !!focus;
   /* 🏷 ICONS3 (J, note 112: "the icons are too close"): icons keep a whole icon's room from each other, across every line;
@@ -334,24 +356,32 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
             <span data-live-tick="" style={{ position: "absolute", right: 4, top: PAD_T + H - (H * n) / 4 - 7, fontSize: 10, color: MUTED }} />
           </React.Fragment>
         ))}
-        <svg aria-hidden width={W} height={H} style={{ position: "absolute", left: 0, top: PAD_T, overflow: "hidden" }}>
+        {data.eras.map((e, k) => (
+          <span key={e.id} data-live-era={e.label} data-gemini={e.gemini ? "1" : undefined} data-from={e.from} data-to={e.to} aria-hidden style={{ position: "absolute", left: 0, top: 0, bottom: PAD_B, width: 0, visibility: "hidden", background: `color-mix(in srgb, ${e.colour} ${k % 2 ? 7 : 11}%, #05020c)`, borderLeft: `1px solid color-mix(in srgb, ${e.colour} 35%, transparent)`, pointerEvents: "none" }}>
+            <span style={{ position: "absolute", left: 5, top: 3, fontSize: 10, fontWeight: 800, letterSpacing: ".04em", color: e.colour, opacity: 0.75, whiteSpace: "nowrap" }}>{e.label}</span>
+          </span>
+        ))}
+        <svg aria-hidden width={W} height={H} shapeRendering="geometricPrecision" style={{ position: "absolute", left: 0, top: PAD_T, overflow: "hidden" }}>
           <g ref={plot}>
             {data.lines.map((l) => {
               const c = tail(l), lit = focus === l.id, dim = hover && hover.line !== l.id && !lit ? 0.7 : 1;
-              const d = (a: number, b: number) => l.pts.slice(a, b + 1).map((p, k) => `${k ? "L" : "M"}${(p.u / 1000).toFixed(2)} ${(p.cum / 1000).toFixed(2)}`).join("");
+              const d = (a: number, b: number) => `${a}-${b}`;
               const lastSeg = l.segs[l.segs.length - 1], lastLen = l.lengths[l.lengths.length - 1];
               /* The running end is the last length, unless the line rests there. */
               const tip = l.running && lastSeg && !lastSeg.rest && lastLen ? lastLen : null, headFrom = tip ? tip.from : l.pts.length - 1;
               const by = new Map<LineStatus, string>();
-              for (const s of l.lengths) if (s !== tip) by.set(s.status, (by.get(s.status) ?? "") + d(s.from, s.to));
+              for (const s of l.lengths) if (s !== tip) by.set(s.status, [by.get(s.status), d(s.from, s.to)].filter(Boolean).join(","));
               const tipInk = ink(lastLen?.status ?? "plan");
               return (
                 <g key={l.id} data-live-line={l.id} data-running={l.running ? "1" : "0"} data-lit={lit ? "1" : undefined} opacity={(lit ? 1 : focus ? 0.62 : l.running ? 1 : 0.82) * dim} fill="none" stroke={c.colour} strokeLinejoin="round" strokeLinecap="round"
                   style={lit ? { filter: `drop-shadow(0 0 3px ${c.colour}) brightness(1.35)` } : undefined}>
-                  {l.segs.map((s, k) => <path key={k} d={d(s.from, s === lastSeg && tip ? tip.from : s.to)} strokeWidth={s.rest ? 1 : lit ? 9 : 7} strokeDasharray={s.rest ? "2 5" : undefined} opacity={s.rest ? 0.55 : lit ? 0.45 : 0.32} vectorEffect="non-scaling-stroke" />)}
-                  {l.running ? <path data-live-head-path={l.id} data-from={headFrom} strokeWidth={7} opacity={0.3} vectorEffect="non-scaling-stroke" /> : null}
-                  {[...by].map(([k, path]) => <path key={k} data-live-length={k} d={path} stroke={ink(k)} strokeWidth={lit ? 3.6 : 2.6} strokeLinecap="butt" vectorEffect="non-scaling-stroke" />)}
-                  {l.running ? <path data-live-head-path={l.id} data-live-length={lastLen?.status} data-from={headFrom} stroke={tipInk} strokeWidth={lit ? 3.8 : 2.8} vectorEffect="non-scaling-stroke" /> : null}
+                  {/* 🧭 FABLEPANEL: a dark casing, then the chat's own colour as a solid band, then the status as a thin stripe in it:
+                      crossing lines stay apart and each chat reads by its colour. */}
+                  {l.segs.filter((s) => !s.rest).map((s, k) => <path key={`c${k}`} data-live-path={l.id} data-r={d(s.from, s === lastSeg && tip ? tip.from : s.to)} stroke="#07030f" strokeWidth={lit ? 9 : 7.5} opacity={0.9} />)}
+                  {l.segs.map((s, k) => <path key={k} data-live-path={l.id} data-r={d(s.from, s === lastSeg && tip ? tip.from : s.to)} strokeWidth={s.rest ? 1.2 : lit ? 6 : 4.5} strokeDasharray={s.rest ? "2 5" : undefined} opacity={s.rest ? 0.6 : 0.95} />)}
+                  {l.running ? <path data-live-head-path={l.id} data-from={headFrom} strokeWidth={lit ? 6 : 4.5} opacity={0.95} /> : null}
+                  {[...by].map(([k, path]) => <path key={k} data-live-length={k} data-live-path={l.id} data-r={path} stroke={ink(k)} strokeWidth={lit ? 2.2 : 1.6} strokeLinecap="butt" />)}
+                  {l.running ? <path data-live-head-path={l.id} data-live-length={lastLen?.status} data-from={headFrom} stroke={tipInk} strokeWidth={lit ? 2.2 : 1.6} /> : null}
                 </g>
               );
             })}
@@ -390,17 +420,6 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
             )),
           ];
         })}
-        {tags.map(({ h, l, from, u, cum, up }) => {
-          const n = byId.get(h.to)?.notes?.length ?? 0;
-          return (
-            <span key={h.key} data-u={u} data-cum={cum} style={{ ...abs, zIndex: 6, opacity: hover && hover.line !== l.id ? 0.5 : 1 }}>
-              <button type="button" data-live-hand={h.kind} title={handWords(h, byId)} aria-label={handWords(h, byId)} onClick={() => setFly({ h, n, t0: Date.now() })}
-                style={{ position: "absolute", transform: `translate(-50%, ${-28 - up}px)`, display: "flex", alignItems: "center", gap: 2, height: 16, padding: "0 4px", borderRadius: 5, background: from.colour, color: "#0d0620", border: 0, fontSize: 10, fontWeight: 800, cursor: "pointer" }}>
-                {from.emoji}{h.kind === "new" && n ? n : ""}
-              </button>
-            </span>
-          );
-        })}
         {data.lines.map((l) => {
           const c = tail(l), r = compact ? 9 : 10 + Math.min(6, Math.sqrt(c.mb ?? 0) / 8);
           return (
@@ -409,7 +428,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
               <span style={{ position: "absolute", transform: "translate(-50%, -50%)", width: r * 2, height: r * 2, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: r, background: "#0d0620", border: `2px solid ${c.colour}`, boxShadow: l.running || focus === l.id ? `0 0 10px ${c.colour}` : "none" }}>{c.emoji}</span>
             </span>
             <span data-live-start={l.id} style={{ ...abs, zIndex: focus === l.id ? 4 : 3, opacity: focus && focus !== l.id ? 0.75 : 1, pointerEvents: "none" }}>
-              <span data-live-name="" style={{ position: "absolute", left: 0, bottom: 3, whiteSpace: "nowrap", fontSize: focus === l.id ? 12 : 10.5, fontWeight: 800, color: c.colour, textShadow: "0 0 4px #000, 0 0 4px #000" }}>
+              <span data-live-name="" style={{ position: "absolute", left: 0, bottom: 4, transform: "translateX(-50%)", whiteSpace: "nowrap", fontSize: focus === l.id ? 12 : 10.5, fontWeight: 800, color: c.colour, textShadow: "0 0 4px #000, 0 0 4px #000" }}>
                 {c.label} <span data-live-count="" style={{ color: INK }} /> <span data-live-model="" style={{ color: MUTED }}>{modelCode(c.model, c.effort)}</span>
               </span>
             </span>

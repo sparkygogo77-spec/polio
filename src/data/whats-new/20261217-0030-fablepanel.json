@@ -1,0 +1,15 @@
+{
+  "commit": "lane",
+  "at": "2026-12-17T00:30:00Z",
+  "added": [
+    { "words": "The usage chart's lines are drawn sharp at any zoom: each chat's own colour as a solid band with its status as a thin stripe inside, on a dark edge so crossing lines stay apart", "where": "[data-live-chart]", "open": [], "in": "Builder → Usage, Live" },
+    { "words": "Coordinator eras: each coordinator's time is shaded very dark behind the chart with its name at the top; Gemini coordinators are G1, G2 …", "where": "[data-live-era]", "open": [], "in": "Builder → Usage, Live" },
+    { "words": "Each chat's name stands once along its own line, on its longest turn and tilted with it, and keeps that place", "where": "[data-live-start]", "open": [], "in": "Builder → Usage, Live" },
+    { "words": "The coordinator chat writes to any chat: pick it in the To row (working chats shown, the rest under ⋯) and Send goes straight there", "where": "[data-void-to-whom]", "open": [], "in": "Builder → coordinator chat" },
+    { "words": "Notes the coordinator took fold into one round at the foot of the chat; the key in the corner jumps to it; new notes stay up", "where": "[data-void-notes-jump]", "open": [], "in": "Builder → coordinator chat" },
+    { "words": "Free RAM: one press stops the finished chats that sit idle and the Gradle daemons no build uses, with a plain line on why memory stays in use at the usage limit", "where": "[data-running-free-ram]", "open": [], "in": "Builder → Agents, Running on this PC" }
+  ],
+  "removed": [
+    { "words": "The stacked coordinator tags on the usage chart (the eras show when coordinators changed)", "where": "[data-live-hand]", "open": [], "in": "Builder → Usage, Live" }
+  ]
+}
