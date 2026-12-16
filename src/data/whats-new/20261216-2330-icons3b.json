@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-12-16T23:30:00Z",
+  "added": [
+    { "words": "Kit icons drawn richer: shadow, outline, light from the top and the symbol pressed in; two bolder sets join (shield emblem, app tile with a long shadow); six to rate", "where": "[data-usage-now]", "open": [], "in": "Builder → Questions, round iconround-kits-4; Usage → Kits" },
+    { "words": "Chips keep the short-tip tag (A) and gain the tinted tile from D: a pale inner edge and a soft glow behind the symbol", "where": ".pchip", "open": [], "in": "Builder → Agents, every chip" },
+    { "words": "Page keys: the tinted look (D) is the one everyone gets now", "where": "[data-cpage-keys]", "open": [], "in": "Builder → Agents, page keys" }
+  ],
+  "removed": []
+}

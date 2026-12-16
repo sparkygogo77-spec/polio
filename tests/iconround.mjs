@@ -19,7 +19,7 @@ const check = (name, ok, detail = "") => { results.push(!!ok); console.log(`${ok
 
 const sh = await import("../src/features/agents/skilltree/kitShapes.ts");
 const KITS = Object.keys(sh.MOTIFS);
-check("eleven kits, seven sets (ICONS3: E to J binned, K to N added 16 Dec), each set draws every kit", KITS.length === 11 && sh.SET_IDS.join("") === "BCDKLMN" && sh.DEFAULT_SET === "K" && KITS.every((k) => sh.SET_IDS.every((s) => sh.parts(s, k, "#abcdef").length > 0)));
+check("eleven kits, nine sets (ICONS3: E to J binned, K to N added; ICONS3b: S and T), each set draws every kit", KITS.length === 11 && sh.SET_IDS.join("") === "BCDKLMNST" && sh.DEFAULT_SET === "K" && KITS.every((k) => sh.SET_IDS.every((s) => sh.parts(s, k, "#abcdef").length > 0)));
 const geo = (s, k) => sh.parts(s, k, "#abcdef").map((p) => p.d).join("|");
 check("the symbols change: no kit wears the same drawing in two sets", KITS.every((k) => new Set(sh.SET_IDS.map((s) => geo(s, k))).size === sh.SET_IDS.length));
 check("each set names its own symbol per kit, all different across sets", KITS.every((k) => new Set(sh.SET_IDS.map((s) => sh.MOTIFS[k].pictures[s])).size === sh.SET_IDS.length && !("A" in sh.MOTIFS[k].pictures)));
