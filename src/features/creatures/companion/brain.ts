@@ -49,19 +49,21 @@ export function house(): V3[] {
 
 /* --------------------------------------------------------------------------------------------- what he does with a thing */
 
-export type Kind = "gun" | "lantern" | "glove" | "food" | "block" | "thing";
+/** 🌍 SANDWORLD (J, note 92: "the dude holding the ring is not wearing it right it shouldnt be a huge block it fits on my arm"): a ring is worn. */
+export type Kind = "gun" | "lantern" | "glove" | "ring" | "food" | "block" | "thing";
 export function kindOf(name: string, url = ""): Kind {
   const s = `${name} ${decodeURIComponent(url).split(/[\\/]/).pop() ?? ""}`.toLowerCase();
   if (/glove|gauntlet/.test(s)) return "glove";
+  if (/(^|[^a-z])rings?([^a-z]|$)|ring_|_ring/.test(s)) return "ring";
   if (/gun(?!dam)|pistol|revolver|rifle|1911|deagle|an94|awm|fiveseven/.test(s)) return "gun";
   if (/lantern|torch|lamp/.test(s)) return "lantern";
   if (/apple|bread|berry|meat|steak|food|carrot|cookie/.test(s)) return "food";
   if (/\bblock\b|planks|stone|grass|dirt|glass/.test(s)) return "block";
   return "thing";
 }
-export const USES: Record<Kind, string> = { gun: "shooting at a target", lantern: "lighting the way", glove: "making a fist", food: "eating it", block: "putting it on the house", thing: "looking it over" };
+export const USES: Record<Kind, string> = { gun: "shooting at a target", lantern: "lighting the way", glove: "making a fist", ring: "showing the ring", food: "eating it", block: "putting it on the house", thing: "looking it over" };
 /** How long he tries a thing before he goes back to his day (he keeps it). */
-export const USE_FOR: Record<Kind, number> = { gun: 26, lantern: 14, glove: 12, food: 3.2, block: 2.5, thing: 8 };
+export const USE_FOR: Record<Kind, number> = { gun: 26, lantern: 14, glove: 12, ring: 10, food: 3.2, block: 2.5, thing: 8 };
 /** The shots of a magazine, then a breath. */
 export const SHOT_EVERY = 1.15;
 

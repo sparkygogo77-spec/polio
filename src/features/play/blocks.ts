@@ -137,8 +137,9 @@ export class BlockEdits {
   world(base: World, feet: () => number): World {
     if (!this.broken.size && !this.own.size && !this.models.size) return base;
     const solid = (x: number, y: number, z: number) => this.solid(base, Math.floor(x), Math.floor(y), Math.floor(z));
-    return {
-      ...base,
+    /* 🎭 DOOMBEAM: built on the world (not a copy of it): the sandbox's world with the villager's house is itself built on the
+       generated one, and a copy dropped everything it inherits (waterAt, nearestDry …: "world.waterAt is not a function") */
+    return Object.assign(Object.create(base) as World, {
       solid,
       heightAt: (x: number, z: number) => {
         const bx = Math.floor(x), bz = Math.floor(z), h = base.heightAt(x, z);
@@ -146,7 +147,7 @@ export class BlockEdits {
         for (let y = top; y > top - 48; y--) if (this.solid(base, bx, y - 1, bz)) return y;
         return Number.isFinite(h) ? h - 48 : h;
       },
-    } as World;
+    });
   }
   /** A placed block in the way of a body at (x, feet..feet+1.8, z), radius 0.3. */
   blocks(x: number, feet: number, z: number): boolean {
@@ -194,8 +195,17 @@ export class BlockEdits {
   }
   stopDig() { this.breaking = null; this.crack.visible = false; }
 
-  /** Breaks a block now: hidden where drawn, the ones round it drawn when the world had not, a drop pops out. */
-  breakAt(base: World, at: [number, number, number], kind = "block") {
+  /** 🎭 DOOMBEAM: the colour a block shows (what the world drew there, or what this layer draws). */
+  colourAt(base: Pick<World, "blockAt">, x: number, y: number, z: number): THREE.Color {
+    const k = key(x, y, z), o = this.own.get(k), d = this.drawn.get(k);
+    if (o) return new THREE.Color(o.top ?? o.colour);
+    if (d) return d.colour.clone();
+    return new THREE.Color(KIND_COLOUR[this.kindAt(base, x, y, z)] ?? "#7a7a7a");
+  }
+
+  /** Breaks a block now: hidden where drawn, the ones round it drawn when the world had not, a drop pops out
+   * (`quiet`: no drop; 🎭 DOOMBEAM breaks hundreds and throws its own pieces). */
+  breakAt(base: World, at: [number, number, number], kind = "block", quiet = false) {
     const [x, y, z] = at, k = key(x, y, z);
     const colour = new THREE.Color("#7d7d7d");
     const hidePlants = (pk: string) => { for (const d of this.plants.get(pk) ?? []) { d.mesh.setMatrixAt(d.i, HIDDEN); d.mesh.instanceMatrix.needsUpdate = true; } this.plants.delete(pk); };
@@ -216,7 +226,7 @@ export class BlockEdits {
       this.dirtyOwn = true;
     }
     this.stats.broken++;
-    this.drop(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5), colour);
+    if (!quiet) this.drop(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5), colour);
   }
 
   /** Places the held block against the face looked at (not inside you). Returns true when placed. */
@@ -259,12 +269,18 @@ export class BlockEdits {
     return this.drops.length > 0 || !!this.breaking;
   }
 
+  /* 🎭 DOOMBEAM: one box and one material for every redraw, and room that doubles, so a ravine that uncovers thousands
+     of blocks does not build a new mesh (and leak its box and material) each frame */
+  private ownGeo = new THREE.BoxGeometry(1, 1, 1);
+  private ownMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: grain() });
   private drawOwn() {
     this.dirtyOwn = false;
-    this.ownMesh?.removeFromParent();
-    this.ownMesh?.dispose();
     const list = [...this.own];
-    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, list.length));
+    let mesh = this.ownMesh;
+    if (!mesh || mesh.instanceMatrix.count < list.length) {
+      mesh?.removeFromParent(); mesh?.dispose();
+      mesh = new THREE.InstancedMesh(this.ownGeo, this.ownMat, Math.max(16, list.length * 2));
+    }
     mesh.count = list.length;
     const m = new THREE.Matrix4(), c = new THREE.Color();
     list.forEach(([k, o], i) => {
@@ -275,15 +291,31 @@ export class BlockEdits {
     });
     mesh.name = "play_own_blocks";
     mesh.castShadow = mesh.receiveShadow = true;
+    mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
     this.ownMesh = mesh;
-    this.group.add(mesh);
+    if (mesh.parent !== this.group) this.group.add(mesh);
   }
 
   dispose() {
     this.group.removeFromParent();
-    this.ownMesh?.dispose();
+    this.ownMesh?.dispose(); this.ownGeo.dispose(); this.ownMat.dispose();
     for (const d of this.drops) d.mesh.geometry.dispose();
   }
+}
+
+/** 🎭 DOOMBEAM: the pixel grain of a block's face (16 by 16, as the game's), tinted by each block's colour: the walls a dig
+ * uncovers were flat colour, so a ravine's sides looked painted. Drawn once. */
+let grainTex: THREE.Texture | null = null;
+function grain(): THREE.Texture | null {
+  if (grainTex || typeof document === "undefined") return grainTex;
+  const c = document.createElement("canvas"); c.width = c.height = 16; const g = c.getContext("2d")!;
+  let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const v = 0.78 + rnd() * 0.22 - (rnd() < 0.07 ? 0.22 : 0) + (rnd() < 0.05 ? 0.1 : 0); const b = Math.round(255 * Math.min(1, v)); g.fillStyle = `rgb(${b},${b},${b})`; g.fillRect(x, y, 1, 1); }
+  /* a few darker cracks, as stone has */
+  g.fillStyle = "rgba(0,0,0,.18)"; for (let i = 0; i < 5; i++) { let x = Math.floor(rnd() * 16), y = Math.floor(rnd() * 16); for (let k = 0; k < 4; k++) { g.fillRect(x, y, 1, 1); x = (x + (rnd() < 0.5 ? 1 : 0)) % 16; y = (y + 1) % 16; } }
+  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace;
+  return (grainTex = t);
 }
 
 const KIND_OF: Record<string, string> = { gen_blocks: "block", gen_grass: "grass", gen_logs: "log", gen_leaves: "leaves", gen_plants: "plant" };

@@ -17,24 +17,26 @@ import * as THREE from "three";
 import { SHADE, loadShade } from "@/features/playtest/shaders";
 import { SUN_DIR, SUN_NOON } from "./engine/sun";
 
-/** The switches (kept per browser). `sky`: "play" = in Play/Fly/Held only (the board keeps the background J picks). */
+/** The switches (kept per browser). `sky`: "play" = in Play/Fly/Held only (the board keeps the background J picks).
+ *  🌍 SANDWORLD (J, 16 Dec: "do you see how ridiculous the simulator looks in comparison to my in game sky shader
+ *  stars"): the game sky is up everywhere by default now (once, for a browser that had kept "play"). */
 export type SkyWhen = "play" | "always" | "never";
 /** `beamDark` (🌫 SANDREAL2, J: "simulate the black hole area light dimming effects that godzillas beam should have"):
  *  while a creature's beam is out, the light round it is pulled down. */
-export const LOOK = { on: true, sky: "play" as SkyWhen, sway: true, glow: false, leafShadows: true, beamDark: true };
+export const LOOK = { on: true, sky: "always" as SkyWhen, sway: true, glow: false, leafShadows: true, beamDark: true };
 const KEEP = "polio.sandbox.look.v1";
 export function loadLook() {
   try {
     const k = JSON.parse(localStorage.getItem(KEEP) ?? "{}") ?? {};
     if (typeof k.on === "boolean") LOOK.on = k.on;
-    if (k.sky === "play" || k.sky === "always" || k.sky === "never") LOOK.sky = k.sky;
+    if (k.sky === "play" || k.sky === "always" || k.sky === "never") LOOK.sky = k.sky === "play" && !k.skyV ? "always" : k.sky;
     if (typeof k.sway === "boolean") LOOK.sway = k.sway;
     if (typeof k.glow === "boolean") LOOK.glow = k.glow;
     if (typeof k.beamDark === "boolean") LOOK.beamDark = k.beamDark;
   } catch { /* private window */ }
 }
 export function keepLook() {
-  try { localStorage.setItem(KEEP, JSON.stringify({ on: LOOK.on, sky: LOOK.sky, sway: LOOK.sway, glow: LOOK.glow, beamDark: LOOK.beamDark })); } catch { /* private window */ }
+  try { localStorage.setItem(KEEP, JSON.stringify({ on: LOOK.on, sky: LOOK.sky, skyV: 2, sway: LOOK.sway, glow: LOOK.glow, beamDark: LOOK.beamDark })); } catch { /* private window */ }
 }
 
 /* ---------- pictures ---------- */
@@ -185,27 +187,57 @@ export function sway<M extends THREE.Material>(mat: M, kind: "plant" | "leaf", s
 /** J's reference sky: soft blue above, pale near the ground (his 3 Dec screenshot). */
 export const SKY_TOP = new THREE.Color("#5b8ed8"), SKY_HORIZON = new THREE.Color("#c9dcef");
 const SKY_VERT = /* glsl */ `varying vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`;
+/* 🌍 SANDWORLD (J's night in game, Complementary Unbound: a deep blue-black sky full of small stars, the moon across
+   from the sun, clouds gone dark): `night` 0..1 fades in the stars, a faint band of the galaxy and the moon, and
+   takes the light off the clouds. The stars are fixed to the sky (they turn with the moon, not with the camera). */
 const SKY_FRAG = /* glsl */ `
-uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunCol; uniform float time; uniform float clouds;
+uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunCol; uniform float time; uniform float clouds; uniform float night;
 varying vec3 vDir;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }
 float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+/* one layer of stars: a cell of the sky holds at most one, small and sharp, some brighter, each twinkling slowly */
+float stars(vec3 d, float scale, float keep) {
+  vec3 p = d * scale, c = floor(p), f = fract(p) - 0.5;
+  float r = h3(c);
+  if (r < keep) return 0.0;
+  vec3 o = (vec3(h3(c + 1.3), h3(c + 2.7), h3(c + 4.1)) - 0.5) * 0.6;
+  float dist = length(f - o);
+  /* about a pixel and a half across on a 1080p screen at 70°: a cell is ~0.6° of sky, a star a quarter of it */
+  float b = smoothstep(0.26, 0.04, dist) * (0.35 + 0.65 * pow((r - keep) / (1.0 - keep), 2.0));
+  return b * (0.75 + 0.25 * sin(time * (0.6 + r * 2.0) + r * 60.0));
+}
 void main() {
   vec3 d = normalize(vDir);
   float up = clamp(d.y, -1.0, 1.0);
   vec3 col = mix(horizon, top, pow(max(up, 0.0), 0.55));
   col = mix(col, horizon * 0.92, smoothstep(0.0, -0.3, up)); /* below the horizon: the haze colour, a touch darker */
   float s = max(dot(d, sunDir), 0.0);
-  col += sunCol * (pow(s, 8.0) * 0.18 + pow(s, 64.0) * 0.45);
+  col += sunCol * (pow(s, 8.0) * 0.18 + pow(s, 64.0) * 0.45) * (1.0 - night * 0.8);
+  if (night > 0.001 && up > -0.05) {
+    /* the sky turns slowly with the night; the stars ride with it */
+    float a = time * 0.004; mat2 R = mat2(cos(a), -sin(a), sin(a), cos(a));
+    vec3 q = d; q.xy = R * q.xy;
+    float fade = smoothstep(-0.02, 0.25, up) * night;
+    float band = pow(max(0.0, 1.0 - abs(dot(q, normalize(vec3(0.35, 0.25, 0.9))))), 6.0);
+    float milky = band * (0.35 + 0.65 * fbm(q.xz * 6.0 + q.y * 3.0));
+    float st = stars(q, 95.0, 0.955) + stars(q, 160.0, 0.975) * 0.6 + stars(q, 160.0, 0.9) * band * 0.7;
+    col += vec3(0.85, 0.9, 1.0) * st * 2.2 * fade + vec3(0.05, 0.06, 0.1) * milky * fade;
+    /* the moon: across from the sun, a pale disc with a soft glow */
+    vec3 md = -sunDir; md.y = max(md.y, 0.08); md = normalize(md);
+    float m = dot(d, md);
+    col += vec3(0.75, 0.8, 0.9) * (smoothstep(0.99955, 0.9997, m) * 1.6 + pow(max(m, 0.0), 300.0) * 0.12) * night;
+  }
   if (clouds > 0.5 && up > 0.01) {
     vec2 p = d.xz / (up + 0.08) * 1.4 + vec2(time * 0.012, time * 0.004);
     float c = fbm(p);
     float cover = smoothstep(0.5, 0.78, c) * smoothstep(0.01, 0.22, up);
     float lit = 0.82 + 0.3 * smoothstep(0.5, 0.9, fbm(p + sunDir.xz * 0.08)) + pow(s, 6.0) * 0.25;
-    vec3 cc = vec3(1.04, 1.05, 1.08) * lit;
-    col = mix(col, cc, cover * 0.88);
+    /* by night a cloud is the sky a little lighter (it hides the stars), not a white sheet */
+    vec3 cc = mix(vec3(1.04, 1.05, 1.08) * lit, horizon * 1.6 + vec3(0.01, 0.012, 0.02), night);
+    col = mix(col, cc, cover * mix(0.88, 0.75, night));
   }
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -215,7 +247,7 @@ export function makeSky(): THREE.Mesh {
   const max = Math.max(SUN_NOON.r, SUN_NOON.g, SUN_NOON.b);
   const m = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
     vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false, toneMapped: false,
-    uniforms: { top: { value: SKY_TOP }, horizon: { value: SKY_HORIZON }, sunDir: { value: SUN_DIR.clone() }, sunCol: { value: new THREE.Color(SUN_NOON.r / max, SUN_NOON.g / max, SUN_NOON.b / max) }, time: { value: 0 }, clouds: { value: 1 } },
+    uniforms: { top: { value: SKY_TOP }, horizon: { value: SKY_HORIZON }, sunDir: { value: SUN_DIR.clone() }, sunCol: { value: new THREE.Color(SUN_NOON.r / max, SUN_NOON.g / max, SUN_NOON.b / max) }, time: { value: 0 }, clouds: { value: 1 }, night: { value: 0 } },
   }));
   m.name = "__shadeSky";
   m.frustumCulled = false;

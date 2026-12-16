@@ -5,7 +5,7 @@ import { faceTurn } from "@/features/play/ports";
 import { Shot } from "@/features/sandrounds/shot";
 import { isEffect, partName } from "@/features/sandrounds/rules";
 
-import { gunFit, heldKind, type Box, type GunFit, type HeldKind, type V3 } from "./fit";
+import { gunFit, heldKind, isGlowPart, type Box, type GunFit, type HeldKind, type V3 } from "./fit";
 
 export type HeldModel = { url: string; kind: HeldKind; scene: THREE.Object3D; clips: THREE.AnimationClip[]; all: THREE.Box3; gun: GunFit | null; /** the wrist of a glove, up its own length */ wrist: number };
 
@@ -30,6 +30,22 @@ export function measure(root: THREE.Object3D): { all: THREE.Box3; parts: Record<
   return { all, parts: Object.fromEntries([...boxes].map(([k, b]) => [k, flat(b)])) };
 }
 
+/** 💍 RINGTEN2: a ring's glow parts add their light to what is behind them (no grey film, never hiding the ring), keep their
+ *  green out of the tone curve and cast no shadow. Copies share these materials. */
+function addedLight(scene: THREE.Object3D) {
+  scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !isGlowPart(o.name)) return;
+    m.material = ([m.material].flat() as THREE.Material[]).map((x) => { const c = x.clone(); c.transparent = true; c.blending = THREE.AdditiveBlending; c.depthWrite = false; c.toneMapped = false; return c; })[0]!;
+    m.castShadow = false; m.renderOrder = 2;
+  });
+}
+/** A ring's own light now: its `fx_light` node's x scale (null when it has none). */
+export function ringLevel(root: THREE.Object3D | null | undefined): number | null {
+  const n = root?.getObjectByName("fx_light");
+  return n ? n.scale.x : null;
+}
+
 const open = new Map<string, Promise<HeldModel>>();
 /** Opens a model (the last eight stay open, so stepping back and forth is instant). */
 export function loadHeld(url: string, name: string): Promise<HeldModel> {
@@ -37,6 +53,7 @@ export function loadHeld(url: string, name: string): Promise<HeldModel> {
   if (p) { open.delete(url); open.set(url, p); return p; }
   p = new GLTFLoader().loadAsync(url).then((g) => {
     const kind = heldKind(name, url) ?? "thing", scene = g.scene as THREE.Object3D, rest = new Shot(scene, g.animations), { all, parts } = measure(scene);
+    if (kind === "ring") addedLight(scene);
     const hand = scene.getObjectByName("h_hand");
     rest.dispose();
     return { url, kind, scene, clips: g.animations, all, gun: kind === "gun" ? gunFit(flat(all), parts) : null, wrist: hand ? hand.getWorldPosition(new THREE.Vector3()).y : all.min.y + (all.max.y - all.min.y) * 0.4 };
@@ -87,7 +104,7 @@ export class HeldCopy {
   constructor(readonly m: HeldModel) {
     this.root = m.scene.clone(true); this.kind = m.kind;
     this.root.position.set(0, 0, 0); this.root.quaternion.identity(); this.root.scale.setScalar(1);
-    this.root.traverse((o) => { o.frustumCulled = false; if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+    this.root.traverse((o) => { o.frustumCulled = false; if ((o as THREE.Mesh).isMesh) o.castShadow = !(this.kind === "ring" && isGlowPart(o.name)); });
     this.shot = new Shot(this.root, m.clips);
     this.follow = new Follow(this.root, () => this.shot.now);
     this.glow(false);

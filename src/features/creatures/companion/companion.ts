@@ -22,6 +22,8 @@ type Held = { gift: Gift; kind: Kind; root: THREE.Object3D; pivot: THREE.Group; 
 type Dropped = { gift: Gift; root: THREE.Object3D; shot: Shot | null; box: THREE.Group; v: THREE.Vector3; t: number; down: boolean };
 type Tree = { x: number; z: number; y: number; logs: { mesh: THREE.InstancedMesh; i: number; y: number; k: string }[] };
 type Go = { x: number; z: number; near: number };
+/** 🌍 SANDWORLD: how long he lies after he is killed before he gets up (s). */
+export const DOWN_FOR = 8;
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0), SPEED = 2.6, M = new THREE.Matrix4(), P = new THREE.Vector3();
 const blockKey = (x: number, y: number, z: number) => `${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`;
 
@@ -75,6 +77,18 @@ export class Companion {
   view: "1st" | "back" | "front" | null = null;
   private rode = new THREE.Vector3();
   onChange: (() => void) | null = null;
+  /** 🌍 SANDWORLD (J, note 63: "i should be able to blow his brains out too, and kill him"): his health (the game's 20),
+   *  seconds since he fell (null: up), the shove and the jolt a hit gives him. He gets up again after `DOWN_FOR`. */
+  hp = 20;
+  downT: number | null = null;
+  private knock = new THREE.Vector3();
+  private jolt = 0;
+  private joltAxis = new THREE.Vector3(1, 0, 0);
+  private fellTo = new THREE.Vector3(1, 0, 0);
+  /** 🌍 SANDWORLD (note 92: "these dudes are still looking at me"): where his eyes wander when nothing holds them. */
+  private gazeYaw = 0;
+  private gazeNext = 0;
+  get alive() { return this.downT === null; }
 
   constructor(readonly st: ModelStage, readonly person: THREE.Group) {
     this.body = person.userData.body as PersonBody;
@@ -84,6 +98,23 @@ export class Companion {
     this.heading = person.rotation.y;
   }
   get hasHouse() { return this.laid.size > 0; }
+
+  /** 🌍 SANDWORLD: a hit (a round from your gun, a power): `by` 1 body, 2 head, huge a head blown off; `damage` the round's. */
+  hurt(dir: [number, number], by = 1, hit?: { damage: number; zone?: string; burst?: boolean }) {
+    if (this.downT !== null) return;
+    const dmg = hit?.burst || by >= 1e5 ? 1e9 : hit ? Math.max(1, hit.damage / (hit.zone === "head" ? 3 : 6)) : by * 4;
+    this.hp = Math.max(0, this.hp - dmg);
+    const heavy = Math.min(1.5, dmg / 6);
+    this.knock.add(new THREE.Vector3(dir[0], 0, dir[1]).multiplyScalar(1.6 * heavy));
+    this.joltAxis.set(dir[1], 0, -dir[0]).normalize(); if (this.joltAxis.lengthSq() < 0.5) this.joltAxis.set(1, 0, 0);
+    this.jolt = Math.min(1.1, this.jolt + 0.3 + 0.4 * heavy);
+    /* a hit scares him off: he runs from where it came */
+    const p = this.person.position; if (this.hp > 0) this.scare = { x: p.x + dir[0] * 9, z: p.z + dir[1] * 9, still: false };
+    if (this.hp <= 0) { this.downT = 0; this.fellTo.copy(this.joltAxis); this.letGo(); this.go = null; this.speed = 0; this.view = null; this.body.head.visible = true; }
+    this.st.wakeFights(); this.st.dirty = true; this.onChange?.();
+  }
+  /** Up again where he fell, whole (the wounds take their own marks back once he is alive). */
+  private getUp() { this.downT = null; this.hp = 20; this.jolt = 0; this.knock.set(0, 0, 0); this.scare = null; this.think = 0; this.onChange?.(); }
   get name() { return String(this.person.userData.name ?? "He"); }
   /** What he is at, in words. */
   says() { const h = this.held; return this.doing === "use" && h ? `${USES[h.kind]} (${h.gift.name})` : SAYS[this.doing]; }
@@ -147,6 +178,13 @@ export class Companion {
     if (kind === "glove") {
       /* worn: its cuff at the arm's end, its fingers the way the fist points */
       pivot.rotation.z = Math.PI; pivot.position.y = -2 / 16; this.body.right.fist.add(pivot);
+    } else if (kind === "ring") {
+      /* 🌍 SANDWORLD (note 92): worn round the arm just above the fist, a little wider than the arm (a quarter block), its
+         hole along the arm: the box's thinnest side is the ring's thickness, turned to lie along the arm */
+      const s = b.getSize(new THREE.Vector3()), mid = b.getCenter(new THREE.Vector3()), big = Math.max(s.x, s.y, s.z, 1e-3);
+      root.position.copy(mid).negate();
+      if (s.x <= s.y && s.x <= s.z) pivot.rotation.z = Math.PI / 2; else if (s.z <= s.x && s.z <= s.y) pivot.rotation.x = Math.PI / 2;
+      pivot.scale.setScalar(0.34 / big); pivot.position.y = 1.5 / 16; this.body.right.fist.add(pivot);
     } else { pivot.scale.setScalar(grips.scale); this.body.hold.add(pivot); }
     this.st.sun.dress(pivot);
     this.held = { gift: d.gift, kind, root, pivot, grips, shot, t: 0, shots: 0, next: 1.2 };
@@ -295,6 +333,24 @@ export class Companion {
     const st = this.st, p = this.person;
     if (!st.world || st.world.water || dt <= 0) return;
     dt = Math.min(dt, 0.1);
+    /* 🌍 SANDWORLD: down: he falls over the way the last hit threw him, lies there, then gets up */
+    if (this.downT !== null) {
+      this.downT += dt;
+      const k = Math.min(1, this.downT / 0.55), lie = (1 - (1 - k) * (1 - k)) * (Math.PI / 2) * 0.97;
+      const up = this.downT > DOWN_FOR ? Math.min(1, (this.downT - DOWN_FOR) / 0.8) : 0;
+      p.rotation.set(0, this.heading, 0); p.rotateOnWorldAxis(this.fellTo, lie * (1 - up));
+      const g = st.groundAt(p.position.x, p.position.z); if (g !== null) p.position.y += (g + 0.12 * (1 - up) - p.position.y) * Math.min(1, dt * 10);
+      this.body.walk(0, dt); this.body.rest(Math.min(1, dt * 6));
+      if (up >= 1) { p.rotation.set(0, this.heading, 0); this.getUp(); }
+      st.dirty = true;
+      return;
+    }
+    /* a hit's shove, dying away (never up a step or two) */
+    if (this.knock.lengthSq() > 1e-4) {
+      const nx = p.position.x + this.knock.x * dt, nz = p.position.z + this.knock.z * dt, gy = st.groundAt(nx, nz);
+      if (gy !== null && gy - p.position.y <= 0.6) { p.position.x = nx; p.position.z = nz; } else this.knock.set(0, 0, 0);
+      this.knock.multiplyScalar(Math.exp(-7 * dt));
+    }
     /* another place: his house and what he cut stayed in the last one */
     if (this.land !== st.gen) { this.land = st.gen; this.cut.clear(); this.bad.clear(); this.trees = []; this.tree = null; this.plant = null; this.site = null; this.go = null; this.raze(); this.needs.left = this.mag === null ? this.plan.length : 0; this.seen = 0; this.putTarget(null); }
     this.clock += dt;
@@ -343,12 +399,15 @@ export class Companion {
         break;
       }
       case "use": this.use(dt); break;
-      case "rest": if (there) { this.work -= dt; if (!this.target) { const c = st.camera.position; this.faceAt(c.x, c.z, dt * 0.3); } } break;
+      /* 🌍 SANDWORLD (note 92): at rest he looks about now and then, as a villager does, instead of turning to the camera */
+      case "rest": if (there) { this.work -= dt; if (!this.target && this.clock > this.gazeNext) { this.gazeNext = this.clock + 3 + Math.random() * 5; this.gazeYaw = this.heading + (Math.random() - 0.5) * 2.4; } if (!this.target) this.face(this.gazeYaw, dt * 0.25); } break;
     }
     /* on the ground, a step up at a time */
     const g = st.groundAt(p.position.x, p.position.z);
     if (g !== null) p.position.y += (g - p.position.y) * Math.min(1, dt * 14);
-    p.rotation.y = this.heading;
+    p.rotation.set(0, this.heading, 0);
+    /* 🌍 SANDWORLD: thrown back about the axis across the hit, springing up again */
+    if (this.jolt > 0) { p.rotateOnWorldAxis(this.joltAxis, this.jolt * 0.45); this.jolt = Math.max(0, this.jolt - dt * 2.4); st.dirty = true; }
     this.pose(dt, reach, swing);
     this.ride();
     const c = st.camera.position;
@@ -394,12 +453,12 @@ export class Companion {
     const using = this.doing === "use" && !!h;
     this.apple.visible = this.doing === "eat";
     /* he puts a thing away to work with his hands; on a walk or at rest it stays in them */
-    if (h) h.pivot.visible = h.kind === "glove" || !(reach || this.apple.visible);
+    if (h) h.pivot.visible = h.kind === "glove" || h.kind === "ring" || !(reach || this.apple.visible);
     let yaw = 0, look: THREE.Vector3 | null = null;
     h?.shot?.step(dt);
     if (this.mag === 0 && h?.shot && !h.shot.busy) this.showEmpty();
     this.person.updateMatrixWorld(true);
-    if (h && h.kind !== "glove" && h.pivot.visible) {
+    if (h && h.kind !== "glove" && h.kind !== "ring" && h.pivot.visible) {
       const { grips: gr } = h, long = h.kind === "gun" && gr.scale < 1.1, s = gr.scale / 0.9375;
       yaw = h.kind === "gun" && using && long ? -0.7 : 0;
       b.upper.rotation.y += (yaw - b.upper.rotation.y) * k;
@@ -439,13 +498,15 @@ export class Companion {
         if (this.doing === "craft") b.left.reach(new THREE.Vector3(0.16, 1.08 + Math.cos(this.clock * 8) * 0.05, 0.42), k); else b.rest(k, "left");
         look = reach;
       } else if (this.apple.visible) { b.right.reach(new THREE.Vector3(-0.06, 1.48 + Math.sin(this.clock * 20) * 0.02, 0.42), k); b.rest(k, "left"); }
-      else if (h?.kind === "glove" && using) { b.right.reach(new THREE.Vector3(-0.24, 1.46, 0.46), k); b.rest(k, "left"); }
+      else if ((h?.kind === "glove" || h?.kind === "ring") && using) { b.right.reach(new THREE.Vector3(-0.24, 1.46, 0.46), k); b.rest(k, "left"); }
       else b.rest(k);
       this.glow.intensity *= 1 - k;
     }
-    /* his head: at what he does, else at you when you are near */
+    /* his head: at what he does; at you only now and then, and only when you are close (🌍 SANDWORLD, note 92: "these dudes
+       are still looking at me"): a glance of two seconds in ten, within four blocks, as the game's villagers do */
     const c = this.st.camera.position, hp = b.head.getWorldPosition(new THREE.Vector3());
-    if (!look && !this.view && this.speed < 0.3 && c.distanceTo(hp) < 14) look = c;
+    const glance = (this.clock + (this.name.length * 1.7)) % 10 < 2;
+    if (!look && !this.view && this.speed < 0.3 && glance && c.distanceTo(hp) < 4) look = c;
     let ty = 0, tx = 0;
     if (look) { const d = look.clone().sub(hp), w = Math.atan2(d.x, d.z) - this.heading; ty = Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(w), Math.cos(w)))); tx = -Math.max(-0.8, Math.min(0.8, Math.atan2(d.y - 0.2, Math.hypot(d.x, d.z)))); }
     b.head.rotation.y += (ty - b.head.rotation.y) * k * 0.6; b.head.rotation.x += (tx - b.head.rotation.x) * k * 0.6;
@@ -504,8 +565,8 @@ export class Companion {
     const spot = (v: readonly [number, number, number]) => h!.pivot.localToWorld(new THREE.Vector3(...v));
     this.person.updateMatrixWorld(true);
     return {
-      name: this.name, at: r(this.person.position), doing: this.doing, says: this.says(), needs: { ...this.needs, food: Math.round(this.needs.food * 10) / 10 }, trees: this.trees.length, built: this.built, house: [...this.laid.keys()].slice(0, 3).map((k) => { const [x, y, z] = k.split(",").map(Number) as [number, number, number]; return this.st.oneWorld().solid(x + 0.5, y + 0.5, z + 0.5); }), mag: this.mag, clip: h?.shot?.now ?? "", speed: Math.round(this.speed * 100) / 100,
-      held: h ? { name: h.gift.name, kind: h.kind, scale: h.grips.scale, shots: h.shot?.shots ?? 0, shown: h.pivot.visible, /* how far each fist is from where it should hold, in blocks */ right: h.kind === "glove" ? 0 : Math.round(b.right.miss(spot(h.grips.main)) * 1000) / 1000, left: h.kind === "glove" || !h.grips.off ? null : Math.round(b.left.miss(spot(h.grips.off)) * 1000) / 1000 } : null,
+      name: this.name, at: r(this.person.position), hp: Math.round(this.hp * 10) / 10, down: this.downT !== null, doing: this.doing, says: this.says(), needs: { ...this.needs, food: Math.round(this.needs.food * 10) / 10 }, trees: this.trees.length, built: this.built, house: [...this.laid.keys()].slice(0, 3).map((k) => { const [x, y, z] = k.split(",").map(Number) as [number, number, number]; return this.st.oneWorld().solid(x + 0.5, y + 0.5, z + 0.5); }), mag: this.mag, clip: h?.shot?.now ?? "", speed: Math.round(this.speed * 100) / 100,
+      held: h ? { name: h.gift.name, kind: h.kind, scale: h.grips.scale, shots: h.shot?.shots ?? 0, shown: h.pivot.visible, /* how far each fist is from where it should hold, in blocks */ right: h.kind === "glove" || h.kind === "ring" ? 0 : Math.round(b.right.miss(spot(h.grips.main)) * 1000) / 1000, left: h.kind === "glove" || h.kind === "ring" || !h.grips.off ? null : Math.round(b.left.miss(spot(h.grips.off)) * 1000) / 1000 } : null,
       drops: this.drops.length, kept: this.kept, view: this.view, target: this.target ? r(this.target.position) : null, parts: h ? [...new Set<string>(((l: string[]) => { h.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) l.push(partName(o.name)); }); return l; })([]))] : [],
     };
   }

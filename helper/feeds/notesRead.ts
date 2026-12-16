@@ -106,6 +106,56 @@ export function withLed(notes: readonly NoteRead[], pleo: string): NoteRead[] {
   });
 }
 
+/**
+ * ⭐ RATEPANEL (J, 16 Dec 2026: "return to me every note you read number, with your response to it … if you have an image
+ * of it put it under the hover of the note so i know that its completed"): the coordinator's answer to each note, from
+ * handovers/note-answers.json. `picture` is a path under handovers/ (for GET /lanes/file/), never one outside it.
+ */
+export interface NoteAnswer { n: number; at: string; kind: string; target?: string; option?: string; words: string; chats: string[]; picture?: string; done: boolean }
+
+/** A picture path a chat wrote ("handovers/open/x.webp", "open/x.webp", a full path into handovers) → "open/x.webp", or "". */
+export function answerPicture(v: unknown): string {
+  if (typeof v !== "string" || !v.trim()) return "";
+  let p = v.trim().replace(/\\/g, "/");
+  const i = p.toLowerCase().lastIndexOf("/handovers/");
+  if (i >= 0) p = p.slice(i + "/handovers/".length);
+  else p = p.replace(/^\.?\/?handovers\//i, "");
+  if (/^[a-z]:|^\/|(^|\/)\.\.?(\/|$)/i.test(p) || !/\.(webp|png|jpe?g|gif)$/i.test(p)) return "";
+  return p;
+}
+
+/** The answers of a note-answers.json body, numbered, oldest first; rows that are not answers are left out. */
+export function answersOf(raw: unknown): NoteAnswer[] {
+  const rows = Array.isArray((raw as { notes?: unknown })?.notes) ? (raw as { notes: unknown[] }).notes : [];
+  const out: NoteAnswer[] = [];
+  for (const x of rows) {
+    const r = (x ?? {}) as Record<string, unknown>;
+    const n = Number(r.n);
+    if (!Number.isInteger(n) || n < 1 || typeof r.at !== "string") continue;
+    const words = typeof r.answer === "string" ? ledWords(r.answer) : "";
+    const picture = answerPicture(r.picture);
+    out.push({
+      n, at: r.at, kind: String(r.kind ?? "note"), words, done: r.done === true,
+      chats: Array.isArray(r.chats) ? r.chats.filter((c): c is string => typeof c === "string").slice(0, 8) : [],
+      ...(typeof r.target === "string" && !r.target.startsWith("local_") ? { target: r.target } : {}),
+      ...(typeof r.option === "string" && r.option ? { option: r.option } : {}),
+      ...(picture ? { picture } : {}),
+    });
+  }
+  return out.sort((a, b) => a.n - b.n);
+}
+
+let answers: { file: string; mtime: number; list: NoteAnswer[] } | null = null;
+/** Every answer under `pleo`; a missing or half-written file leaves the last good read. */
+export function readAnswers(pleo: string): NoteAnswer[] {
+  const file = join(pleo, "handovers", "note-answers.json");
+  try {
+    const mtime = statSync(file).mtimeMs;
+    if (!answers || answers.file !== file || answers.mtime !== mtime) answers = { file, mtime, list: answersOf(JSON.parse(readFileSync(file, "utf8").replace(/^﻿/, ""))) };
+  } catch { /* none yet, or half written */ }
+  return answers?.file === file ? answers.list : [];
+}
+
 let presses: { file: string; mtime: number; rows: unknown[] } | null = null;
 const briefTimes = new Map<string, { mtime: number; times: Set<string> }>();
 

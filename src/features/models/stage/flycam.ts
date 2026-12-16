@@ -19,6 +19,7 @@ import { fovModifier } from "@/features/playtest/feel/feel";
 import { type FollowCode, EYE, type CarriedView, FIRST_FOV, ARM_PART, bodyOf, HEAD_PART, HEAD_SIZE, isEffect, THIRD } from "./common";
 import type { ModelStage } from "../viewer";
 import { openAnvil } from "../anvil/store";
+import { worldTargets } from "./targets";
 
 
 /** 🖼 SHOWCASE (tests): the water being drawn (colour, see-through, both sides, tinted per block, has sides) and each
@@ -129,6 +130,8 @@ export function playDress(this: ModelStage) {
       const out: Creature[] = [];
       if (this.root && this.world && !this.status.dead && !this.mainIsItem()) out.push({ id: "main", root: this.root, alive: () => !this.status.dead, hurt: (d, by = 1) => { this.mainKnock[0] += d[0] * 0.4; this.mainKnock[1] += d[1] * 0.4; this.hurt(by); } });
       for (const g of this.guests) out.push({ id: g.id, root: g.root, name: g.name, alive: () => !g.status.dead, hurt: (d, by = 1) => { g.hurt(by, undefined, { from: "you", hit: { kind: "hit", from: "you", to: g.id, at: [g.root.position.x, g.root.position.z], gap: 0, damage: by, knock: 0.4, dir: d, mass: 70, speed: 4, blocked: false } }); } });
+      /* 🌍 SANDWORLD (note 63): the villagers, a place's stand-ins and the zombies take your shots too */
+      out.push(...worldTargets(this));
       return out;
     };
     const moving = kit.frame({ dt: Math.min(0.1, passed), camera: this.camera, scene: this.scene, worldRoot: this.gen?.group ?? null, world: this.oneWorld(), look: { yaw: f.yaw, pitch: f.pitch }, eye: f.pos, onGround: f.onGround, creatures, shake: { deg: f.player.body.shakeNow * comfortAmount(), t: f.player.body.time } });

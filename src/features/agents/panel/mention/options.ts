@@ -58,7 +58,7 @@ export function allOptions(said: readonly SaidLike[], chats: readonly ChatLike[]
 export interface StackLike { i: number; words: string }
 export interface QuestionLike { id: string; question?: string; about?: string; askedAt?: string; asked?: string; answer?: string; closed?: boolean }
 export interface NoteMenuOption {
-  kind: "note" | "question" | "picture" | "round";
+  kind: "note" | "question" | "picture" | "round" | "open";
   /** `[note 3]` (note C: its place + 1) or `[question 2]`. */
   token: string;
   /** The note's place (0 = A), or the question's number (1 = newest). */
@@ -82,8 +82,20 @@ const letterAt = (i: number) => `N${Math.max(0, Math.floor(i)) + 1}`;
 /** A picture in the prompt, by its number (the one on its red chip). */
 export interface PicLike { tag: number; name?: string }
 
-export function noteMenu(stack: readonly StackLike[], questions: readonly QuestionLike[], query: string, max = 12, pics: readonly PicLike[] = [], rounds: readonly RoundLike[] = []): NoteMenuOption[] {
-  const open_rounds = roundOptions(rounds);
+/**
+ * ⭐ RATEPANEL (J, 15 Dec, note 65: "@ should open whatever is in my workspace as recommended @ first instead of notes like the
+ * doom gauntlets i have open or the zombies or the gun or the generated world"): what is open in his workspace now, W1 W2 …,
+ * named in plain words so the chat knows what he means.
+ */
+export interface OpenLike { name: string }
+export function openOptions(open: readonly OpenLike[]): NoteMenuOption[] {
+  const seen = new Set<string>();
+  return open.map((o) => oneLine(o?.name ?? "").replace(/[\[\]]/g, "").slice(0, 60)).filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()))
+    .map((name, k) => ({ kind: "open" as const, token: `the ${name} open in my workspace`, n: k + 1, label: `W${k + 1}`, words: name }));
+}
+
+export function noteMenu(stack: readonly StackLike[], questions: readonly QuestionLike[], query: string, max = 12, pics: readonly PicLike[] = [], rounds: readonly RoundLike[] = [], inWorkspace: readonly OpenLike[] = []): NoteMenuOption[] {
+  const open_rounds = roundOptions(rounds), opens = openOptions(inWorkspace);
   const notes: NoteMenuOption[] = [...stack].sort((a, b) => a.i - b.i).map((s) => ({ kind: "note", token: `[note ${s.i + 1}]`, n: s.i, label: letterAt(s.i), words: clip(oneLine(s.words)) || "(no words yet)" }));
   const seenPic = new Set<number>();
   const pictures: NoteMenuOption[] = pics.filter((p) => p && Number.isFinite(p.tag) && !seenPic.has(p.tag) && seenPic.add(p.tag))
@@ -92,14 +104,14 @@ export function noteMenu(stack: readonly StackLike[], questions: readonly Questi
     .map((q) => ({ q, t: Date.parse(q.askedAt || q.asked || "") || 0 }))
     .sort((a, b) => b.t - a.t)
     .map(({ q }, k): NoteMenuOption => ({ kind: "question", token: `[question ${k + 1}]`, n: k + 1, label: String(k + 1), words: clip(oneLine(q.question || q.about || q.id)) }));
-  const all = [...notes, ...pictures, ...open_rounds, ...open];
+  const all = [...opens, ...notes, ...pictures, ...open_rounds, ...open];
   const q = String(query ?? "").trim().toLowerCase();
   if (!q) return all.slice(0, max);
   if (/^\d+$/.test(q)) return open.filter((o) => String(o.n).startsWith(q)).slice(0, max);
   /* `@n` lists the notes, `@n3` is N3; `@p` the pictures, `@p2` is P2. */
-  const named = /^([npr])(\d{0,3})$/.exec(q);
+  const named = /^([nprw])(\d{0,3})$/.exec(q);
   if (named) {
-    const pool = named[1] === "n" ? notes : named[1] === "p" ? pictures : open_rounds;
+    const pool = named[1] === "n" ? notes : named[1] === "p" ? pictures : named[1] === "w" ? opens : open_rounds;
     const hit = named[2] ? pool.filter((o) => o.label.toLowerCase() === q) : pool;
     if (hit.length || named[2]) return hit.slice(0, max);
   }

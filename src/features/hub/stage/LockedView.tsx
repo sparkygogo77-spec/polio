@@ -15,7 +15,9 @@ import { playableClips } from "../cardPlay";
 import { aimBody, dragTurn, freeBody, loadModel, makeBody, type Body, type GridView } from "./body";
 import { OVERHEAD, findClip } from "./moveShots";
 
-type Live = { view: GridView; tint: string; t: number | undefined };
+type Live = { view: GridView; tint: string; t: number | undefined; paused: boolean };
+/** ⭐ RATEPANEL (J, 15 Dec: "when i am swapping between options i want them to assume the exact same camera position"): views given one `camera` name share one turn. */
+const turns = new Map<string, { az: number; el: number }>();
 type Entry = { id: string; canvas: HTMLCanvasElement; body: Body; w: number; h: number; live: () => Live; seen: boolean };
 
 /* ---- the one renderer ---- */
@@ -31,7 +33,7 @@ function tick() {
   for (const e of entries) {
     const L = e.live();
     /* Its clock runs true whether or not it is drawn; a fixed time (the queue's player) holds that frame. */
-    if (L.t === undefined) e.body.mixer.update(dt); else e.body.mixer.setTime(e.body.seconds > 0 ? L.t % e.body.seconds : 0);
+    if (L.t === undefined) { if (!L.paused) e.body.mixer.update(dt); } else e.body.mixer.setTime(e.body.seconds > 0 ? L.t % e.body.seconds : 0);
     if (!e.seen) continue;
     const g = e.canvas.getContext("2d");
     if (!g) continue;
@@ -76,7 +78,7 @@ export const lockedContexts = () => (renderer ? 1 : 0);
 
 const SKY = "radial-gradient(circle at 50% 42%, rgba(120,140,190,0.28), rgba(10,12,24,0.9) 72%)";
 
-export function LockedView({ id, url, wants, strict = false, w, h, view = "best", drag = true, tint = "#9db4ff", label = "", t, fallback = null, sky = true, radius = 6 }: {
+export function LockedView({ id, url, wants, strict = false, w, h, view = "best", drag = true, tint = "#9db4ff", label = "", t, fallback = null, sky = true, radius = 6, paused = false, camera }: {
   /** Its name for tests and Mark up (`data-locked-view`). */ id: string; url: string;
   /** The move it plays, by name, the likeliest first (`findClip`). */ wants: readonly string[];
   /** Only a move the model really has: with none, `fallback` stays. Off: the model's first move. */ strict?: boolean;
@@ -84,12 +86,14 @@ export function LockedView({ id, url, wants, strict = false, w, h, view = "best"
   tint?: string; label?: string; /** Hold this second of the move instead of playing. */ t?: number;
   /** Shown while the model loads, and for good when it has no such move or did not open. */ fallback?: React.ReactNode;
   sky?: boolean; radius?: number;
+  /** ⭐ RATEPANEL (J: "pressing space … should pause the animation"): hold the move where it is. */ paused?: boolean;
+  /** Views with the same name keep one camera: a swap to the next option looks from where he left the last. */ camera?: string;
 }) {
   const [file, setFile] = React.useState<{ gltf: GLTF; clip: string } | "none" | "off" | null>(null);
   const canvas = React.useRef<HTMLCanvasElement>(null);
   const entry = React.useRef<Entry | null>(null);
-  const live = React.useRef<Live>({ view, tint, t });
-  live.current = { view, tint, t };
+  const live = React.useRef<Live>({ view, tint, t, paused });
+  live.current = { view, tint, t, paused };
   const wantKey = wants.join("|");
 
   React.useEffect(() => {
@@ -108,12 +112,13 @@ export function LockedView({ id, url, wants, strict = false, w, h, view = "best"
     const el = canvas.current;
     if (!ready || !el || w < 8 || h < 8) return;
     const e: Entry = { id, canvas: el, body: makeBody(ready.gltf, ready.clip), w, h, live: () => live.current, seen: true };
+    if (camera) { let k = turns.get(camera); if (!k) { k = { az: 0, el: 0 }; turns.set(camera, k); } e.body.turn = k; }
     if (!join(e)) { freeBody(e.body); setFile("off"); return; }
     entry.current = e;
     const io = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((es) => { e.seen = es.some((x) => x.isIntersecting); }, { rootMargin: "120px" });
     io?.observe(el);
     return () => { io?.disconnect(); entry.current = null; leave(e); };
-  }, [ready, id, w, h]);
+  }, [ready, id, w, h, camera]);
 
   /* One box from the first frame on, whatever is inside it: a press that lands while the model is still loading must
      not lose its target (the browser drops a click whose pressed element was swapped away). With no drag, presses go
