@@ -76,7 +76,8 @@ export class SkinArm {
     if (z.lengthSq() < 1e-6) z.set(0, 0, 1).addScaledVector(y, -y.z);
     z.normalize();
     this.group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(y, z), y, z));
-    this.group.position.copy(fist).addScaledVector(y, FIST);
+    /* a smaller arm (the hand view's) still puts its fist where it is sent */
+    this.group.position.copy(fist).addScaledVector(y, FIST * this.group.scale.y);
   }
   /** Its materials, given to a lamp that glows on it. */
   tint(to: THREE.MeshLambertMaterial[]) { if (this.c) to.push(this.c.inner as THREE.MeshLambertMaterial, this.c.outer as THREE.MeshLambertMaterial); }
