@@ -58,7 +58,7 @@ function Key({ page, on, shape, facts, count, last, onPick, look }: { page: Page
               : { background: on ? `linear-gradient(${p.colour}2e, ${p.colour}14), ${GROUND}` : GROUND, border: `1px solid ${on ? p.colour : "rgba(255,255,255,.16)"}`, boxShadow: on ? `0 0 7px ${p.colour}55` : "none" }) }}>
           <span style={{ display: "block", position: "relative", minWidth: 0, opacity: on || shape === "big" ? 1 : look === "flatglow" ? 0.55 : 0.85, ...thumb }}><Thumb page={page} facts={facts} />{inPicture ? number : null}{page === "questions" && inPicture ? <span style={{ position: "absolute", left: -1, top: -1, padding: "0 3px", borderRadius: "2px 0 5px 0", background: GROUND }}><AnsweredRing size={10} /></span> : null}</span>
           {named ? (
-            <span className="flex min-w-0 items-baseline" style={{ flex: row ? "1 1 auto" : undefined, gap: 4, fontSize: shape === "big" ? 13 : shape === "side" ? 8.5 : shape === "slim" ? 11 : 11, lineHeight: "13px", fontWeight: 700, justifyContent: row ? "flex-start" : inPicture ? "center" : "space-between" }}>
+            <span className="flex min-w-0 items-baseline" style={{ flex: row ? "1 1 auto" : undefined, gap: 4, fontSize: shape === "big" ? 13 : shape === "side" ? 10 : 11, lineHeight: "13px", fontWeight: 700, justifyContent: row ? "flex-start" : inPicture ? "center" : "space-between" }}>
               <span className="min-w-0 truncate" style={{ color: on ? "#fff" : SOFT }}>{p.name}</span>
               {inPicture ? null : number}
             </span>
@@ -93,7 +93,7 @@ function LookGlyph({ look }: { look: LookId }) {
   );
 }
 
-const small: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4, height: 22, padding: "0 6px", borderRadius: 6, fontFamily: SANS, fontSize: 10.5, fontWeight: 700, color: INK, background: GROUND, border: "1px solid rgba(255,255,255,.2)", cursor: "pointer" };
+const small: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4, height: 22, padding: "0 6px", borderRadius: 6, fontFamily: SANS, fontSize: 11.5, fontWeight: 700, color: INK, background: GROUND, border: "1px solid rgba(255,255,255,.2)", cursor: "pointer" };
 
 /** What ⋯ opens, on its own line: the hidden pages (a press brings one back) and the four looks. */
 function Tray({ s }: { s: PagesState }) {
@@ -134,7 +134,7 @@ function Frame({ s, from, away, covered, children }: FrameProps) {
   return (
     <div data-cpages={s.look} data-cpage-open={s.home ? "home" : s.open} hidden={away} className={`${away ? "" : "flex"} min-h-0 min-w-0 flex-1 ${side ? "flex-row" : "flex-col"}`}>
       {side ? (
-        <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} no-bars shrink-0 flex-col overflow-y-auto`} style={{ width: 58, gap: 4, padding: "6px 0 6px 6px", marginBottom: "var(--void-h, 40px)" }}>{keys("side")}<span className="self-center">{more}</span></nav>
+        <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} no-bars shrink-0 flex-col overflow-y-auto`} style={{ width: 66, gap: 4, padding: "6px 0 6px 6px", marginBottom: "var(--void-h, 40px)" }}>{keys("side")}<span className="self-center">{more}</span></nav>
       ) : s.look === "home" ? (
         <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} shrink-0 items-center`} style={{ gap: 6, padding: "5px 6px" }}>
           <button type="button" data-cpage-home="" aria-pressed={s.home} onClick={goHome} title="Every page as a picture" style={{ ...small, height: 24, flex: "none" }}><LayoutGrid style={{ width: 13, height: 13 }} />Pages</button>
