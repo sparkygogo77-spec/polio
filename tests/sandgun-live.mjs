@@ -68,8 +68,8 @@ try {
     for (let i = 0; i < 3 && (await page.locator("[data-swap]").count()); i++) { await page.locator("[data-swap-close]").first().click(); await page.waitForTimeout(500); }
     if (!(await page.locator(L + "[data-cpage-key]").count())) { await page.locator("[data-agents-key]").first().click(); await page.locator(L + "[data-cpage-key]").first().waitFor(); }
     await page.locator(L + '[data-cpage-key="questions"]').click(); await page.locator(`${L}[data-cpage-ask="${id}"]`).scrollIntoViewIfNeeded(); await page.locator(`${L}[data-cpage-ask="${id}"] > button`).click();
-    await page.locator("[data-swap], [data-swap-open]").first().waitFor(); await page.waitForTimeout(800);
-    if (!(await page.locator("[data-swap]").count())) await page.locator("[data-swap-open]").first().click();
+    await page.locator("[data-swap], [data-swap-open], [data-round-open]").first().waitFor(); await page.waitForTimeout(800);
+    if (!(await page.locator("[data-swap]").count())) { if (await page.locator("[data-swap-open]").count()) await page.locator("[data-swap-open]").first().click(); else await page.evaluate(() => document.querySelector("[data-round-open]")?.click()); }
     return until(held, (x) => x.ready === "1" && x.url?.includes(encodeURIComponent(FEED.iterations.find((r) => r.id === id).options[0].glb.split("/LanternLive/")[1])));
   };
   const big = () => page.locator("[data-held-big]").boundingBox();
