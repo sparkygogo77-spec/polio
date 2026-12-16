@@ -52,7 +52,8 @@ export function chargeHeld(buttons: { left: boolean; right: boolean }, at: Lante
  * instead of being lost. Pure, one call a game tick (physics.ts runs it before the jump).
  */
 export const COYOTE_TICKS = 2;
-export const BUFFER_TICKS = 2;
+/** 3: the touchdown tick counts down too (onGround is set at the end of the tick that lands), so a press up to 2 ticks before it is kept. */
+export const BUFFER_TICKS = 3;
 export type JumpGate = { coyote: number; buffer: number };
 export const newJumpGate = (): JumpGate => ({ coyote: 0, buffer: 0 });
 /**
