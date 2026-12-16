@@ -16,7 +16,9 @@ export const HAND_FOV = 70;
 export type Kick = { pitch: number; back: number; up: number; roll: number };
 const STILL: Kick = { pitch: 0, back: 0, up: 0, roll: 0 };
 /** Where the grip is from the hip and where the sights are when aiming, for a short gun and a long one. */
-const HIP = { short: v3([0.273, -0.371, -0.815]), long: v3([0.25, -0.33, -0.56]) }, ADS = { short: v3([0, -0.0312, -0.8]), long: v3([0, -0.026, -0.4]) };
+/* 🎛 SANDGUN (J, 15 Dec: "the hand is covering too much and the gun looks small"): the hip grip nearer the eye and further right,
+   so the gun reads as big as it does by itself and in game; the arm is the same skin arm for every gun, so a swap never grows it. */
+const HIP = { short: v3([0.25, -0.33, -0.66]), long: v3([0.235, -0.3, -0.5]) }, ADS = { short: v3([0, -0.0312, -0.8]), long: v3([0, -0.026, -0.4]) };
 /** In a reload the right arm comes in from the side, so it never covers the magazine. */
 const ASIDE = v3([1.35, -0.78, -1.0]);
 const FROM = { right: v3([0.56, -0.86, -0.02]), left: v3([-0.5, -0.86, -0.06]) }, UP = new THREE.Vector3(0, 1, 0), AWAY = v3([-0.62, -1.05, -0.5]);
@@ -77,7 +79,7 @@ export class FpHands {
     else this.holder.add(upright(c, 0.5));
   }
   pose(i: HandsIn) {
-    const c = this.item, e = i.aim * i.aim * (3 - 2 * i.aim), calm = 1 - 0.7 * (c?.kind === "gun" ? e : 0), s = Math.sin((i.swing ?? 0) * Math.PI), k = 1 - Math.exp(-i.dt * 14);
+    const c = this.item, e = i.aim * i.aim * (3 - 2 * i.aim), calm = 1 - 0.95 * (c?.kind === "gun" ? e : 0) /* 🎛 SANDGUN: aimed, the sights all but sit still */, s = Math.sin((i.swing ?? 0) * Math.PI), k = 1 - Math.exp(-i.dt * 14);
     this.group.position.set((i.bob?.x ?? 0) * calm, (i.bob?.y ?? 0) * calm, 0);
     this.group.rotation.set(-(i.sway?.[0] ?? 0) * calm, -(i.sway?.[1] ?? 0) * calm, (i.bob?.rz ?? 0) * calm, "ZXY");
     this.left.group.visible = true;

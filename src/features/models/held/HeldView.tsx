@@ -1,79 +1,220 @@
 "use client";
 /**
  * 🎭 SKINFIT (J, 12 Dec 2026: "just asking is this meant to go on the hand of someone? i want to see items like these that are
- * used in hands in 1st person and third person views of steve or a villager skinned player doing the animations"; "wont be
- * rating some of the guns and questions until i have them in proper first person view examples and third or playability").
+ * used in hands in 1st person and third person views of steve or a villager skinned player doing the animations").
  *
- * One option of a round, three ways at once: alone, in your hands, on you. Under them its moves (it goes through them by
- * itself until you press one), the skin you wear, and one press to go and play with it.
+ * 🎛 SANDGUN (J, 15-16 Dec 2026): "first thing i want to see when openign a question is the gun in my hand and using it with a
+ * checklist of whats new and the aniamtions to see about the new item", "I want to be in control of the middle one okay, no
+ * need for the divider lines, we will make the by itself and on you … camera square box views in the top right and left",
+ * "i should be able to flip which front side its filming me from too, left or right", "TONS OF clutter on my screen",
+ * "make these icons as well, make the skin row below togglable", "rate each part", "swap the attachments off my hand in real
+ * time".
+ *
+ * The big view is yours: a click takes hold of the gun (the mouse looks, the right button aims, the left fires, R reloads,
+ * W/S walk, F the light, N the laser, I inspects, Esc lets go). The gun by itself and you from outside are two square camera
+ * boxes in its corners (⇄ moves one to another corner). On top, what is new in this option as a checklist: a press plays it.
+ * One slim row under it: its moves as icons, what is on the gun (a press takes a part off or puts it back, at once), night,
+ * light, laser, your reticle, rating its parts (the gun by itself comes big, a box on each part takes 1 to 10), the skins row.
  */
 import * as React from "react";
-import { Gamepad2, Pause, Play, Repeat } from "lucide-react";
+import { Crosshair, Eye, Flame, Footprints, Gamepad2, Hand, ListChecks, Moon, Pause, Play, Repeat, RotateCcw, Shirt, Sparkles, Star, Sun, Zap } from "lucide-react";
 import { Head } from "@/features/skins/SkinEditor";
 import { looks, setWorn, useWorn } from "@/features/skins/worn";
+import { setOff } from "@/features/models/anvil/tune";
+import { keepRates, ratesOf, useRates } from "@/features/rounds/rates";
+import { setPart } from "@/features/rounds/rateRules";
 import type { Feel } from "@/features/sandrounds/rules";
-import { panes, type Pane } from "./fit";
-import { HeldStage } from "./view";
+import { CORNERS, panes, type Corner, type Pane } from "./fit";
+import { DESIGNS, ReticleMenu, ReticleSvg, useReticle } from "./Reticle";
+import { HeldStage, SIDES, type Tag } from "./view";
 
-const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", CYAN = "#46e6ff", FONT = "700 11.5px Inter, system-ui, sans-serif";
-const key: React.CSSProperties = { height: 26, minWidth: 26, padding: "0 9px", borderRadius: 7, color: "#fff", background: "rgba(255,255,255,.09)", border: `1px solid ${EDGE}`, font: FONT, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap", flex: "none" };
+const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", CYAN = "#46e6ff", FONT = "700 11.5px Inter, system-ui, sans-serif", GLASS = "rgba(10,8,26,.78)";
+const key: React.CSSProperties = { height: 28, minWidth: 28, padding: "0 8px", borderRadius: 7, color: "#fff", background: "rgba(255,255,255,.09)", border: `1px solid ${EDGE}`, font: FONT, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap", flex: "none" };
 const on: React.CSSProperties = { color: "#04212a", background: CYAN, borderColor: CYAN };
 const NAMES: Record<Pane["id"], string> = { alone: "By itself", first: "In your hands", third: "On you" };
-const FOOT = 70;
+const SIDE_WORDS: Record<string, string> = { front: "Front left", right: "Front right", behind: "Behind" };
+const ROW = 34, SKIN_ROW = 34;
+const CORNER_KEY = "polio.held.corners.v1", SKINS_KEY = "polio.held.skins.v1";
+const readJson = <T,>(k: string, d: T): T => { try { return { ...d, ...(JSON.parse(localStorage.getItem(k) ?? "null") ?? {}) }; } catch { return d; } };
+/** A move's icon: the five every item has, then its own by what they are. */
+function MoveIcon({ id, clip }: { id: string; clip?: string }) {
+  const c = `${id} ${clip ?? ""}`.toLowerCase(), s = 14;
+  if (id === "idle") return <Hand size={s} />;
+  if (id === "walk") return <Footprints size={s} />;
+  if (id === "aim") return <Crosshair size={s} />;
+  if (id === "use") return <Flame size={s} />;
+  if (/reload|charge/.test(c)) return <RotateCcw size={s} />;
+  if (/inspect|look/.test(c)) return <Eye size={s} />;
+  if (/light|lamp|torch|flash_on|on$/.test(c)) return <Sun size={s} />;
+  if (/burst|fire/.test(c)) return <Zap size={s} />;
+  return <Sparkles size={s} />;
+}
+/** Short words for a checklist line, from the option's own words. */
+export function newsOf(desc: string, diff: readonly string[] = []): string[] {
+  const from = diff.length ? diff : desc.split(/\s*(?:;|·|\. |, and |\n)\s*/);
+  return [...new Set(from.map((x) => x.trim().replace(/\.$/, "")).filter((x) => x.length > 2))].slice(0, 6);
+}
+/** The rating boxes: two columns at the view's edges (under the corner boxes, off the gun), each part's line going to it; the
+ *  parts left of the middle to the left column, the rest to the right; none on another. */
+export function tagBoxes(tags: readonly { part: string; x: number; y: number }[], w: number, h: number, top = 8, bw = 132, bh = 26, gap = 6) {
+  const mid = w / 2, out: { part: string; x: number; y: number; bx: number; by: number }[] = [];
+  for (const side of [-1, 1]) {
+    const mine = tags.filter((t) => (t.x < mid ? -1 : 1) === side).sort((a, b) => a.y - b.y);
+    let low = top;
+    const placed = mine.map((t) => { const by = Math.max(low, Math.min(h - bh - 8, t.y - bh / 2)); low = by + bh + gap; return { ...t, bx: side < 0 ? 12 : w - bw - 12, by }; });
+    /* pushed past the bottom: shift the whole column up */
+    const over = placed.length ? placed[placed.length - 1]!.by + bh + 8 - h : 0;
+    for (const p of placed) out.push(over > 0 ? { ...p, by: Math.max(top, p.by - over) } : p);
+  }
+  return out;
+}
 
-export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords = "Play with it", style }: {
+export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords = "Play with it", question, option, desc = "", diff = [], style }: {
   url: string; name: string; /** the move this option is about (a round of moves) */ clip?: string; /** an attachment's own file, shown by itself */ part?: string; /** the shot's numbers now (a round's mix) */ feel?: Feel | null; label: string;
-  /** One press: the sandbox, with it in your hand. */ onPlay?: () => void; playWords?: string; style?: React.CSSProperties;
+  /** One press: the sandbox, with it in your hand. */ onPlay?: () => void; playWords?: string;
+  /** 🎛 SANDGUN: the round's question and this option, for the parts' ratings; its words for what is new. */ question?: string; option?: string; desc?: string; diff?: readonly string[]; style?: React.CSSProperties;
 }) {
   const box = React.useRef<HTMLDivElement>(null), canvas = React.useRef<HTMLCanvasElement>(null), stage = React.useRef<HeldStage | null>(null);
   const [room, setRoom] = React.useState({ w: 0, h: 0 }), [, again] = React.useReducer((n: number) => n + 1, 0), [bad, setBad] = React.useState(""), [busy, setBusy] = React.useState(true);
+  const [corner, setCorner] = React.useState<{ alone: Corner; third: Corner }>({ alone: "tl", third: "tr" });
+  const [skinsOpen, setSkinsOpen] = React.useState(false), [rating, setRating] = React.useState(false), [reticleOpen, setReticleOpen] = React.useState(false), [newsOpen, setNewsOpen] = React.useState(true);
+  const [seen, setSeen] = React.useState<Set<string>>(new Set()), [openTag, setOpenTag] = React.useState(""), [locked, setLocked] = React.useState(false);
+  React.useEffect(() => { setCorner(readJson(CORNER_KEY, { alone: "tl" as Corner, third: "tr" as Corner })); setSkinsOpen(readJson(SKINS_KEY, { open: false }).open); }, []);
   const worn = useWorn((s) => s.id); useWorn((s) => s.rev);
+  const reticle = useReticle(), design = DESIGNS.find((d) => d.id === reticle.design) ?? DESIGNS[0]!;
+  const q = question ?? `held:${url}`, opt = option ?? "held";
+  const rates = useRates((s) => ratesOf(s.all, q, opt));
   React.useEffect(() => {
     let s: HeldStage;
     try { s = new HeldStage(canvas.current!); } catch { setBad("This browser will not draw 3D here."); return; }
-    stage.current = s; s.onChange = again; (window as unknown as { __held?: unknown }).__held = { state: () => s.state(), go: (id: string) => s.go(id), side: (v: "behind" | "front") => s.setSide(v), pause: (v: boolean) => s.pause(v) };
+    stage.current = s; s.onChange = again;
+    (window as unknown as { __held?: unknown }).__held = { state: () => s.state(), go: (id: string) => s.go(id), side: (v: "behind" | "front" | "right") => s.setSide(v), pause: (v: boolean) => s.pause(v), look: (dx: number, dy: number) => s.lookBy(dx, dy), fire: () => s.fire(), aim: (v: boolean) => s.aimHeld(v), walk: (v: number) => s.walkHeld(v), night: (v: boolean) => s.setNight(v), slots: () => s.slots(), tags: () => s.tags };
     return () => { s.dispose(); if (stage.current === s) stage.current = null; };
   }, []);
   React.useEffect(() => { const el = box.current; if (!el) return; const fit = () => setRoom((r) => (r.w === el.clientWidth && r.h === el.clientHeight ? r : { w: el.clientWidth, h: el.clientHeight })); fit(); const o = new ResizeObserver(fit); o.observe(el); return () => o.disconnect(); }, []);
-  const ph = Math.max(0, room.h), list = React.useMemo(() => (room.w > 40 && ph > 40 ? panes(room.w, ph) : []), [room.w, ph]);
-  React.useEffect(() => { if (list.length) stage.current?.size(room.w, ph, list); }, [list, room.w, ph]);
-  React.useEffect(() => { let live = true; setBusy(true); setBad(""); void stage.current?.show(url, name, { clip, part }).then((why) => { if (live) { setBusy(false); if (why) setBad(`That file did not open: ${why}`); } }); return () => { live = false; }; }, [url, name, clip, part]);
+  const list = React.useMemo(() => (room.w > 40 && room.h > 40 ? panes(room.w, room.h, { main: rating ? "alone" : "first", alone: corner.alone, third: corner.third }) : []), [room.w, room.h, rating, corner]);
+  React.useEffect(() => { if (list.length) stage.current?.size(room.w, room.h, list); }, [list, room.w, room.h]);
+  React.useEffect(() => { let live = true; setBusy(true); setBad(""); setSeen(new Set()); void stage.current?.show(url, name, { clip, part }).then((why) => { if (live) { setBusy(false); if (why) setBad(`That file did not open: ${why}`); } }); return () => { live = false; }; }, [url, name, clip, part]);
   React.useEffect(() => { stage.current?.setFeel(feel ?? null); }, [feel, busy]);
-  const s = stage.current, skins = looks();
-  /* a drag turns the view under the pointer; a page behind never takes it */
-  const held = React.useRef<{ p: Pane["id"]; x: number; y: number } | null>(null);
-  const paneAt = (e: { clientX: number; clientY: number }) => { const b = canvas.current!.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; return list.find((p) => x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h)?.id ?? null; };
+  /* the part boxes follow the gun as it is turned */
+  React.useEffect(() => { if (!rating) return; const t = window.setInterval(again, 120); return () => window.clearInterval(t); }, [rating]);
+  const s = stage.current, skins = looks(), big = list[0], gun = s?.model?.kind === "gun";
+  /* a pane under the pointer: the corner boxes first, they sit on the big one */
+  const paneAt = (e: { clientX: number; clientY: number }) => { const b = canvas.current!.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; return [...list].reverse().find((p) => x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h)?.id ?? null; };
   React.useEffect(() => { const c = canvas.current; if (!c) return; const f = (e: WheelEvent) => { const p = paneAt(e); if (p && stage.current?.zoom(p, e.deltaY > 0 ? 1.1 : 1 / 1.1)) { e.preventDefault(); e.stopPropagation(); } }; c.addEventListener("wheel", f, { passive: false }); return () => c.removeEventListener("wheel", f); });
+  /* the mouse looks while the view holds it; Esc lets go (the browser's own) */
+  React.useEffect(() => {
+    const lockOn = () => setLocked(document.pointerLockElement === canvas.current);
+    const move = (e: MouseEvent) => { if (document.pointerLockElement === canvas.current) stage.current?.lookBy(e.movementX, e.movementY); };
+    document.addEventListener("pointerlockchange", lockOn); document.addEventListener("mousemove", move);
+    return () => { document.removeEventListener("pointerlockchange", lockOn); document.removeEventListener("mousemove", move); };
+  }, []);
+  const ownMove = (re: RegExp) => s?.moves.find((m) => m.own && re.test(`${m.id} ${m.clip ?? ""}`))?.id;
+  const onKey = (e: React.KeyboardEvent, down: boolean) => {
+    const st = stage.current; if (!st || e.altKey || e.ctrlKey || e.metaKey) return;
+    const k = e.key.toLowerCase(), act = (f: () => void) => { e.preventDefault(); e.stopPropagation(); if (down && !e.repeat) f(); };
+    if (k === "w" || k === "s") { e.preventDefault(); e.stopPropagation(); st.walkHeld(down ? (k === "w" ? 1 : -1) : 0); return; }
+    if (k === "r") return act(() => st.once("reload"));
+    if (k === "f") return act(() => st.setLamp(!st.lampOn));
+    if (k === "n") return act(() => st.setLaser(!st.laserOn));
+    if (k === "i") return act(() => { const m = ownMove(/inspect/i); if (m) st.once(m); });
+    if (k === "escape") return act(() => { if (document.pointerLockElement) void document.exitPointerLock(); box.current?.blur(); });
+  };
+  const held = React.useRef<{ p: Pane["id"]; x: number; y: number } | null>(null);
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
-  const chip = (id: string, words: string, pressed: boolean, act: () => void, title: string) => <button key={id} type="button" data-held-move={id} aria-pressed={pressed} title={title} onClick={act} className="tactile" style={{ ...key, ...(pressed ? on : null) }}>{words}</button>;
+  const moveCorner = (which: "alone" | "third") => setCorner((c) => { const other = which === "alone" ? c.third : c.alone, free = CORNERS.filter((x) => x !== other), next = free[(free.indexOf(c[which]) + 1) % free.length]!, v = { ...c, [which]: next }; try { localStorage.setItem(CORNER_KEY, JSON.stringify(v)); } catch { /* full */ } return v; });
+  const news = React.useMemo(() => newsOf(desc, diff), [desc, diff]), newMoves = (s?.moves ?? []).filter((m) => m.own);
+  const ticks = news.length + newMoves.length, ticked = [...seen].length;
+  const rate = (p: string, n: number) => keepRates(q, opt, setPart(ratesOf(useRates.getState().all, q, opt), p, n));
+  const slots = s?.slots() ?? [];
+  const boxes = rating && s && big ? tagBoxes(s.tags, big.w, big.h, Math.max(8, ...list.slice(1).filter((p) => p.y < big.h / 2).map((p) => p.y + p.h + 10))) : [];
+  React.useEffect(() => { stage.current?.setRating(rating); }, [rating, busy]);
+  /* the checklist sits between the two top boxes; where they leave too little room it folds to a button */
+  const tops = list.slice(1).filter((p) => p.y < 20), leftEdge = Math.max(8, ...tops.filter((p) => p.x < room.w / 2).map((p) => p.x + p.w + 8)), rightEdge = Math.min(room.w - 8, ...tops.filter((p) => p.x >= room.w / 2).map((p) => p.x - 8));
+  const newsW = Math.min(420, rightEdge - leftEdge), newsFits = newsW >= 200;
+  const chip = (id: string, pressed: boolean, act: () => void, title: string, body: React.ReactNode, attrs: Record<string, string> = {}) => <button key={id} type="button" aria-pressed={pressed} title={title} aria-label={title} onClick={act} className="tactile" style={{ ...key, ...(pressed ? on : null) }} {...attrs}>{body}</button>;
   return (
-    <div data-held-view={name} data-held-kind={s?.model?.kind ?? ""} data-held-now={s?.now?.id ?? ""} data-held-ready={!busy && !bad && s?.model?.url === url ? "1" : "0"} role="group" aria-label={`${label}: by itself, in your hands, and on you`} onPointerDown={stop} onPointerUp={stop} onDoubleClick={stop} onWheel={stop}
+    <div data-held-view={name} data-held-kind={s?.model?.kind ?? ""} data-held-now={s?.now?.id ?? ""} data-held-ready={!busy && !bad && s?.model?.url === url ? "1" : "0"} data-held-drive={s?.drive.on ? "1" : "0"} role="group" aria-label={`${label}: in your hands, by itself and on you`} onPointerDown={stop} onPointerUp={stop} onDoubleClick={stop} onWheel={stop}
       style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0, minHeight: 0, overflow: "hidden", color: INK, font: FONT, textShadow: "none", ...style }}>
-      <div ref={box} style={{ position: "relative", flex: "1 1 0", minHeight: 0, borderRadius: 9, overflow: "hidden", background: "#0c0a1c" }}>
-        <canvas ref={canvas} data-held-canvas="" aria-label="Drag a view to turn it, the wheel comes nearer" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", cursor: "grab", touchAction: "none" }}
-          onPointerDown={(e) => { const p = paneAt(e); if (e.button !== 0 || !p) return; e.currentTarget.setPointerCapture(e.pointerId); held.current = { p, x: e.clientX, y: e.clientY }; }}
-          onPointerMove={(e) => { const h = held.current; if (!h) return; stage.current?.drag(h.p, e.clientX - h.x, e.clientY - h.y); h.x = e.clientX; h.y = e.clientY; }}
+      <div ref={box} tabIndex={0} data-held-room="" onKeyDown={(e) => onKey(e, true)} onKeyUp={(e) => onKey(e, false)} onBlur={() => stage.current?.walkHeld(0)} style={{ position: "relative", flex: "1 1 0", minHeight: 0, borderRadius: 9, overflow: "hidden", background: "#0c0a1c", outline: "none" }}>
+        <canvas ref={canvas} data-held-canvas="" aria-label="Click to take hold: the mouse looks, right button aims, left fires, R reloads, W walks" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", cursor: s?.drive.on ? "crosshair" : "grab", touchAction: "none" }}
+          onContextMenu={(e) => e.preventDefault()}
+          /* the buttons go by mouse presses, not pointer ones: a left press while the right is held (fire while aimed) is a
+             mousedown of its own but no new pointerdown */
+          onMouseDown={(e) => {
+            const p = paneAt(e); if (!p) return; box.current?.focus({ preventScroll: true });
+            if (p !== "first" || p !== big?.id) return;
+            if (e.button === 2) { stage.current?.aimHeld(true); return; }
+            if (e.button !== 0) return;
+            if (stage.current?.drive.on) stage.current.fire(); else { stage.current?.aimHeld(false); void (canvas.current?.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); }
+          }}
+          onMouseUp={(e) => { if (e.button === 2) stage.current?.aimHeld(false); }}
+          onPointerDown={(e) => { const p = paneAt(e); if (!p || e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); held.current = { p, x: e.clientX, y: e.clientY }; }}
+          onPointerMove={(e) => { const h = held.current; if (!h || document.pointerLockElement) return; stage.current?.drag(h.p, e.clientX - h.x, e.clientY - h.y); h.x = e.clientX; h.y = e.clientY; }}
           onPointerUp={() => { held.current = null; }} onPointerCancel={() => { held.current = null; }} />
-        {list.map((p) => (
-          <div key={p.id} data-held-pane={p.id} style={{ position: "absolute", left: p.x, top: p.y, width: p.w, height: p.h, pointerEvents: "none", borderRadius: 7, boxShadow: `inset 0 0 0 1px ${EDGE}` }}>
-            <span style={{ position: "absolute", left: 7, top: 6, padding: "2px 7px", borderRadius: 6, background: "rgba(10,8,26,.72)", font: FONT }}>{NAMES[p.id]}</span>
-            {p.id === "third" ? <button type="button" data-held-side={s?.side ?? "front"} title={s?.side === "front" ? "See him from behind" : "See him from the front"} onClick={() => s?.setSide(s.side === "front" ? "behind" : "front")} className="tactile" style={{ ...key, position: "absolute", right: 6, top: 5, height: 22, padding: "0 7px", pointerEvents: "auto", background: "rgba(10,8,26,.72)" }}>{s?.side === "front" ? "Front" : "Behind"}</button> : null}
+        {/* the reticle: from the hip, and aimed too unless it is set to the hip only */}
+        {big?.id === "first" && gun && !(reticle.hipOnly && (s?.aim ?? 0) > 0.5) ? <div data-held-reticle={design.id} style={{ position: "absolute", left: big.w / 2 - reticle.size / 2, top: big.h / 2 - reticle.size / 2, pointerEvents: "none" }}><ReticleSvg design={design} set={reticle} px={reticle.size} /></div> : null}
+        {list.slice(1).map((p) => (
+          <div key={p.id} data-held-pane={p.id} data-held-corner="" style={{ position: "absolute", left: p.x, top: p.y, width: p.w, height: p.h, pointerEvents: "none", borderRadius: 8, boxShadow: "0 4px 18px rgba(0,0,0,.45)" }}>
+            <span style={{ position: "absolute", left: 6, top: 5, padding: "1px 6px", borderRadius: 6, background: GLASS }}>{NAMES[p.id]}</span>
+            <button type="button" data-held-corner-move={p.id} title="Move this box to another corner" onClick={() => moveCorner(p.id === "third" ? "third" : "alone")} className="tactile" style={{ ...key, position: "absolute", right: 5, bottom: 5, height: 22, minWidth: 22, padding: "0 5px", pointerEvents: "auto", background: GLASS }}>⇄</button>
+            {p.id === "third" ? <button type="button" data-held-side={s?.side ?? "front"} title="Film you from the other side" onClick={() => s?.setSide(SIDES[(SIDES.indexOf(s.side) + 1) % SIDES.length]!)} className="tactile" style={{ ...key, position: "absolute", right: 5, top: 4, height: 22, padding: "0 7px", pointerEvents: "auto", background: GLASS }}>{SIDE_WORDS[s?.side ?? "front"]}</button> : null}
           </div>
         ))}
+        {big ? <div data-held-pane={big.id} data-held-big="" style={{ position: "absolute", left: 0, top: 0, width: big.w, height: big.h, pointerEvents: "none" }} /> : null}
+        {/* what is new in this one, between the top boxes */}
+        {(ticks && !rating) ? (newsOpen && newsFits ? (
+          <div data-held-news="" style={{ position: "absolute", left: leftEdge + (rightEdge - leftEdge - newsW) / 2, top: 8, width: newsW, maxHeight: Math.max(60, (big?.h ?? 200) * 0.45), overflowY: "auto", padding: "6px 9px", borderRadius: 9, background: GLASS, border: `1px solid ${EDGE}` }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}><ListChecks size={14} /><span style={{ flex: 1 }}>What is new · {ticked}/{ticks}</span><button type="button" title="Fold it away" onClick={() => setNewsOpen(false)} className="tactile" style={{ ...key, height: 20, minWidth: 20, padding: 0 }}>–</button></div>
+            {news.map((n) => <label key={n} data-held-news-item="" style={{ display: "flex", gap: 6, alignItems: "flex-start", color: seen.has(n) ? DIM : INK, cursor: "pointer", fontWeight: 600, padding: "1px 0" }}><input type="checkbox" checked={seen.has(n)} onChange={() => setSeen((x) => { const y = new Set(x); if (y.has(n)) y.delete(n); else y.add(n); return y; })} />{n}</label>)}
+            {newMoves.map((m) => <button key={m.id} type="button" data-held-news-move={m.id} onClick={() => { s?.once(m.id); setSeen((x) => new Set(x).add(m.id)); }} className="tactile" style={{ display: "flex", width: "100%", gap: 6, alignItems: "center", padding: "2px 0", color: seen.has(m.id) ? DIM : INK, background: "transparent", border: 0, font: FONT, cursor: "pointer", textAlign: "left" }}>{seen.has(m.id) ? "☑" : "☐"} <MoveIcon id={m.id} clip={m.clip} /> New move: {m.label} ▶</button>)}
+          </div>
+        ) : <button type="button" data-held-news-open="" onClick={() => setNewsOpen(true)} title="What is new in this one" className="tactile" style={{ ...key, position: "absolute", left: leftEdge, top: 8, background: GLASS }}><ListChecks size={14} />{ticked}/{ticks}</button>) : null}
+        {/* the parts' boxes: 1 to 10 each, take one off */}
+        {rating && big ? <svg data-held-tag-lines="" width={big.w} height={big.h} style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}>{boxes.map((b) => <line key={b.part} x1={b.x} y1={b.y} x2={b.bx + (b.bx < b.x ? 132 : 0)} y2={b.by + 13} stroke="rgba(255,255,255,.55)" strokeWidth={1} />)}{boxes.map((b) => <circle key={`d${b.part}`} cx={b.x} cy={b.y} r={3} fill={CYAN} />)}</svg> : null}
+        {rating ? boxes.map((b) => {
+          const t = s!.tags.find((x) => x.part === b.part) as Tag, n = rates.parts[b.part], open = openTag === b.part, colour = n == null ? EDGE : n >= 7 ? "#4ff08f" : n >= 4 ? "#ffd479" : "#ff7b7b";
+          return (
+            <div key={b.part} data-held-tag={b.part} style={{ position: "absolute", left: b.bx, top: b.by, width: 132, zIndex: open ? 3 : 2 }}>
+              <button type="button" data-held-tag-open={b.part} onClick={() => setOpenTag(open ? "" : b.part)} className="tactile" style={{ ...key, width: "100%", height: 26, justifyContent: "space-between", background: GLASS, borderColor: colour, opacity: t.off ? 0.6 : 1 }}>
+                <span>{b.part}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour }}>{n ?? "rate"}</span>
+              </button>
+              {open ? <div data-held-tag-scale={b.part} style={{ marginTop: 3, padding: 4, borderRadius: 8, background: "rgba(10,8,26,.95)", border: `1px solid ${EDGE}`, display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3 }}>
+                {Array.from({ length: 10 }, (_, i) => i + 1).map((k) => <button key={k} type="button" data-held-tag-score={k} aria-pressed={n === k} onClick={() => { rate(b.part, k); setOpenTag(""); }} className="tactile" style={{ ...key, height: 22, minWidth: 0, padding: 0, ...(n === k ? on : null) }}>{k}</button>)}
+                {t.group ? <button type="button" data-held-tag-off={b.part} onClick={() => setOff(url, t.group!, !t.off)} className="tactile" style={{ ...key, gridColumn: "1 / 6", height: 22 }}>{t.off ? "Put it back on" : "Take it off"}</button> : null}
+              </div> : null}
+            </div>
+          );
+        }) : null}
+        {reticleOpen ? <ReticleMenu style={{ position: "absolute", right: 8, bottom: 8, maxHeight: "calc(100% - 16px)", zIndex: 4 }} /> : null}
+        {!s?.drive.on && !busy && !bad && big?.id === "first" ? <span data-held-hint="" style={{ position: "absolute", left: "50%", bottom: 8, transform: "translateX(-50%)", padding: "3px 9px", borderRadius: 7, background: GLASS, color: DIM, whiteSpace: "nowrap", pointerEvents: "none" }}>Click to take hold · right button aims · left fires · R reload · W walk · F light · N laser · Esc lets go</span> : null}
+        {locked ? <span style={{ position: "absolute", left: "50%", bottom: 8, transform: "translateX(-50%)", padding: "2px 8px", borderRadius: 7, background: GLASS, color: DIM, pointerEvents: "none" }}>Esc lets go of the mouse</span> : null}
         {bad || busy ? <span role="status" data-held-said="" style={{ position: "absolute", left: 10, bottom: 8, padding: "3px 9px", borderRadius: 7, background: "rgba(10,8,26,.85)", color: bad ? "#ffc9c9" : DIM }}>{bad || "Opening…"}</span> : null}
       </div>
-      <div data-held-foot="" style={{ flex: "none", height: FOOT, display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gridTemplateRows: "30px 34px", gap: 6 }}>
-        <div data-held-moves="" style={{ display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", minWidth: 0 }}>
-          <button type="button" data-held-pause="" aria-label={s?.paused ? "Go on" : "Hold still"} title={s?.paused ? "Go on" : "Hold still"} onClick={() => s?.pause(!s.paused)} className="tactile" style={key}>{s?.paused ? <Play size={13} /> : <Pause size={13} />}</button>
-          <button type="button" data-held-all="" aria-pressed={!!s?.touring} title="Every move, one after the other" onClick={() => s?.all()} className="tactile" style={{ ...key, ...(s?.touring ? on : null) }}><Repeat size={13} />All</button>
-          {(s?.moves ?? []).map((m) => chip(m.id, m.label, !s!.touring && s!.now?.id === m.id, () => s!.go(m.id, true), m.clip ? `${m.label}: its own move (${m.clip})` : m.label))}
+      <div data-held-foot="" style={{ flex: "none", display: "flex", flexDirection: "column", gap: 4 }}>
+        <div style={{ height: ROW, display: "flex", gap: 6, alignItems: "center", minWidth: 0 }}>
+          <div data-held-moves="" style={{ display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", minWidth: 0, flex: "1 1 auto" }}>
+            {chip("pause", false, () => s?.pause(!s.paused), s?.paused ? "Go on" : "Hold still", s?.paused ? <Play size={14} /> : <Pause size={14} />, { "data-held-pause": "" })}
+            {chip("all", !!s?.touring, () => s?.all(), "Every move, one after the other", <Repeat size={14} />, { "data-held-all": "" })}
+            {(s?.moves ?? []).map((m) => chip(m.id, !s!.touring && s!.now?.id === m.id, () => s!.go(m.id, true), m.clip ? `${m.label}: its own move (${m.clip})` : m.label, <MoveIcon id={m.id} clip={m.clip} />, { "data-held-move": m.id }))}
+            {slots.length ? <span style={{ width: 1, height: 20, background: EDGE, flex: "none" }} /> : null}
+            {slots.map((p) => chip(`part:${p.group}`, p.on, () => setOff(url, p.group, p.on), `${p.kind}: ${p.on ? "on the gun (a press takes it off)" : "off (a press puts it back)"}`, <span style={{ textDecoration: p.on ? "none" : "line-through" }}>{p.kind}</span>, { "data-held-part": p.group }))}
+          </div>
+          <div data-held-tools="" style={{ display: "flex", gap: 4, alignItems: "center", flex: "none" }}>
+            {chip("night", !!s?.night, () => s?.setNight(!s.night), s?.night ? "Day" : "Night (to see a light)", <Moon size={14} />, { "data-held-night": "" })}
+            {s?.worn?.light ? chip("lamp", !!s.lampOn, () => s.setLamp(!s.lampOn), "The gun's light (F)", <Sun size={14} />, { "data-held-lamp": "" }) : null}
+            {s?.hasLaser ? chip("laser", !!s.laserOn, () => s.setLaser(!s.laserOn), "The laser's dot (N)", <Zap size={14} />, { "data-held-laser": "" }) : null}
+            {gun ? chip("reticle", reticleOpen, () => setReticleOpen(!reticleOpen), "Your reticle", <Crosshair size={14} />, { "data-held-reticle-open": "" }) : null}
+            {chip("rate", rating, () => setRating(!rating), rating ? "Back to your hands" : "Rate each part (the gun by itself, big)", <Star size={14} />, { "data-held-rate": "" })}
+            {chip("skins", skinsOpen, () => { const v = !skinsOpen; setSkinsOpen(v); try { localStorage.setItem(SKINS_KEY, JSON.stringify({ open: v })); } catch { /* full */ } }, "The skin you wear", <Shirt size={14} />, { "data-held-skins-open": "" })}
+            {onPlay ? <button type="button" data-held-play="" title="In the sandbox with it in your hand, in your skin. F5 shows you from behind" onClick={onPlay} className="tactile" style={{ ...key, color: "#06210f", background: "#4ff08f", border: 0 }}><Gamepad2 size={15} />{playWords}</button> : null}
+          </div>
         </div>
-        {onPlay ? <button type="button" data-held-play="" title="In the sandbox with it in your hand, in your skin. F5 shows you from behind" onClick={onPlay} className="tactile" style={{ ...key, gridColumn: 2, gridRow: "1 / 3", height: "100%", padding: "0 14px", color: "#06210f", background: "#4ff08f", border: 0, fontSize: 13, flexDirection: "column" }}><Gamepad2 size={20} />{playWords}</button> : null}
-        <div data-held-skins="" role="group" aria-label="The skin you wear" style={{ display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "thin", minWidth: 0 }}>
+        {skinsOpen ? <div data-held-skins="" role="group" aria-label="The skin you wear" style={{ height: SKIN_ROW, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "thin", minWidth: 0 }}>
           <span style={{ color: DIM, flex: "none" }}>Skin</span>
           {skins.map((l) => <button key={l.id} type="button" data-held-skin={l.id} aria-pressed={worn === l.id} aria-label={l.name} title={l.name} onClick={() => { setWorn(l.id); s?.wake(); }} className="tactile" style={{ flex: "none", padding: 1, borderRadius: 7, cursor: "pointer", background: "transparent", border: `2px solid ${worn === l.id ? CYAN : "transparent"}` }}><Head src={l.src} size={24} /></button>)}
           <a data-held-paint="" href="/builder/skins" target="_blank" rel="noreferrer" title="Paint your own in the skin editor" style={{ ...key, textDecoration: "none" }}>+ Paint one</a>
-        </div>
+        </div> : null}
       </div>
     </div>
   );

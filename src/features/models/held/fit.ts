@@ -91,14 +91,30 @@ export const secondsOf = (m: Move, clip: number) => (m.id === "idle" ? 1.8 : m.i
 /* ------------------------------------------------------------------------------------------------- the three views' room */
 
 export type Pane = { id: "alone" | "first" | "third"; x: number; y: number; w: number; h: number };
-/** Three views side by side when there is room, else yours on top and the other two under it. Nothing ever overlaps. */
-export function panes(w: number, h: number, gap = 6): Pane[] {
-  if (w >= 620 && w >= h * 1.15) {
-    const u = (w - gap * 2) / 3.5, a = Math.floor(u), f = Math.floor(u * 1.4);
-    return [{ id: "alone", x: 0, y: 0, w: a, h }, { id: "first", x: a + gap, y: 0, w: f, h }, { id: "third", x: a + f + gap * 2, y: 0, w: w - a - f - gap * 2, h }];
+/** 🎛 SANDGUN: where a small camera box sits on the big view. */
+export type Corner = "tl" | "tr" | "bl" | "br";
+export const CORNERS: readonly Corner[] = ["tl", "tr", "bl", "br"];
+/** The size of a corner box: square, about a third of the short side. */
+export const boxSide = (w: number, h: number) => Math.floor(Math.max(96, Math.min(300, Math.min(w * 0.3, h * 0.4))));
+/**
+ * 🎛 SANDGUN (J, 15 Dec 2026: "I want to be in control of the middle one … the by itself and on you … camera square box views
+ * in the top right and left of my view while i have the gun in my hands", "no need for the divider lines"): the big view fills
+ * the room (yours, or the gun by itself while you rate its parts) and the other two are square camera boxes in its corners.
+ * The two boxes never sit on each other; a box asked into the other's corner takes the next free one. Under 360 wide the
+ * boxes have no room on top: the old stack (yours on top, the two under it), nothing over anything.
+ */
+export function panes(w: number, h: number, o: { main?: "first" | "alone"; alone?: Corner; third?: Corner; inset?: number } = {}): Pane[] {
+  const main = o.main ?? "first", small = (["alone", "first", "third"] as const).filter((x) => x !== main) as [Pane["id"], Pane["id"]], gap = 6;
+  if (w < 360 || h < 240) {
+    const top = Math.floor((h - gap) * 0.54), half = Math.floor((w - gap) / 2);
+    return [{ id: main, x: 0, y: 0, w, h: top }, { id: small[0], x: 0, y: top + gap, w: half, h: h - top - gap }, { id: small[1], x: half + gap, y: top + gap, w: w - half - gap, h: h - top - gap }];
   }
-  const top = Math.floor((h - gap) * 0.54), half = Math.floor((w - gap) / 2);
-  return [{ id: "first", x: 0, y: 0, w, h: top }, { id: "alone", x: 0, y: top + gap, w: half, h: h - top - gap }, { id: "third", x: half + gap, y: top + gap, w: w - half - gap, h: h - top - gap }];
+  const s = boxSide(w, h), m = o.inset ?? 8, at = (c: Corner) => ({ x: c[1] === "l" ? m : w - m - s, y: c[0] === "t" ? m : h - m - s });
+  const want: Record<string, Corner> = { alone: o.alone ?? "tl", third: o.third ?? "tr", first: o.alone ?? "tl" };
+  const a = want[small[0]]!, b0 = want[small[1]]!, b = b0 === a ? CORNERS.find((c) => c !== a)! : b0;
+  return [{ id: main, x: 0, y: 0, w, h }, { id: small[0], ...at(a), w: s, h: s }, { id: small[1], ...at(b), w: s, h: s }];
 }
+/** The corner boxes are the views after the first (the big one). */
+export const bigPane = (p: readonly Pane[]) => p[0];
 /** An attachment's own file beside the gun that wears it (`attach/on_sight1` → `attach/attach_sight1`): shown by itself in the first view. */
 export const partFile = (url: string): string | undefined => (/attach(%2F|\/)on_(?!fitted)[^/%]+\.glb/i.test(url) ? url.replace(/attach(%2F|\/)on_/i, "attach$1attach_") : undefined);

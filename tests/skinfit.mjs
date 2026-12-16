@@ -57,11 +57,18 @@ ok(tour(gun).map((m) => m.id).join() === "idle,walk,aim,use,use,reload" && tour(
 ok(moveFor(gun, "g_inspect")?.id === "g_inspect" && moveFor(gun, "g_fire")?.id === "use" && moveFor(gun, undefined) === null, "a round of moves opens on its own");
 
 /* ---- the three views' room ---- */
+/* 🎛 SANDGUN: the big view is yours (or the gun by itself while rating its parts); the other two are square corner boxes on it,
+   never on each other; too small a room stacks them as before, nothing over anything */
+const hit = (a, c) => a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + c.h && c.y < a.y + a.h;
 for (const [w, h] of [[1200, 500], [900, 420], [640, 560], [420, 600], [300, 260]]) {
-  const p = panes(w, h), over = p.some((a, i) => p.some((c, j) => j > i && a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + c.h && c.y < a.y + a.h));
-  ok(p.length === 3 && !over && p.every((a) => a.x >= 0 && a.y >= 0 && a.x + a.w <= w + 1 && a.y + a.h <= h + 1 && a.w > 90 && a.h > 90), `${w} by ${h}: three views, none over another, none outside`);
-  ok(p.find((x) => x.id === "first").w * p.find((x) => x.id === "first").h >= Math.max(...p.filter((x) => x.id !== "first").map((x) => x.w * x.h)), `${w} by ${h}: yours is the biggest`);
+  for (const o of [{}, { main: "alone" }, { alone: "tr", third: "tr" }, { alone: "bl", third: "br" }]) {
+    const p = panes(w, h, o), [big, a, b] = p;
+    ok(p.length === 3 && new Set(p.map((x) => x.id)).size === 3 && big.id === (o.main ?? "first") && !hit(a, b) && p.every((x) => x.x >= 0 && x.y >= 0 && x.x + x.w <= w + 1 && x.y + x.h <= h + 1 && x.w > 90 && x.h > 90), `${w} by ${h} ${JSON.stringify(o)}: three views, the two small ones apart, none outside`, JSON.stringify(p));
+    ok(big.w * big.h > Math.max(a.w * a.h, b.w * b.h) * 2, `${w} by ${h}: the big one is the big one`);
+    if (w >= 360 && h >= 240) ok(a.w === a.h && b.w === b.h && big.w === w && big.h === h, `${w} by ${h}: square camera boxes on a view that fills the room`);
+  }
 }
+{ const p = panes(1200, 500); ok(p[1].id === "alone" && p[1].x < 600 && p[1].y < 50 && p[2].id === "third" && p[2].x > 600 && p[2].y < 50, "by itself top left, on you top right"); }
 
 /* ---- a bolt action waits for its bolt; the 1911 keeps its own times ---- */
 {

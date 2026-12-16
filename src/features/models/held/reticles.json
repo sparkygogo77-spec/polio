@@ -1,0 +1,31 @@
+{
+  "about": "🎛 SANDGUN (16 Dec 2026): every reticle design, one list for the Builder and the game's lab (🧪 GUNLAB reads this file too). Units: 1 = one sixteenth of the reticle's size, (0,0) its middle, +y down. Shapes: dot {r}, ring {r}, arm {a (degrees, 0 right, 90 down), len} starting at the gap, tick {a, r1, r2}, chev {w, h} (apex at 0, opening down), tri {s}, box {w, h}, diamond {r}, bracket {w, h}.",
+  "defaults": { "design": "holo", "colour": "#ff3b3b", "size": 28, "thickness": 1.5, "gap": 3, "glow": 0.6, "opacity": 1, "hipOnly": false },
+  "colours": ["#ff3b3b", "#3bff6e", "#3bd8ff", "#ffe23b", "#ff3bf0", "#ffffff", "#ff8a1f", "#9d7bff"],
+  "designs": [
+    { "id": "dot", "name": "Dot", "shapes": [{ "t": "dot", "r": 1.2 }] },
+    { "id": "pin", "name": "Pin dot", "shapes": [{ "t": "dot", "r": 0.6 }] },
+    { "id": "bigdot", "name": "Big dot", "shapes": [{ "t": "dot", "r": 2.4 }] },
+    { "id": "ring", "name": "Ring", "shapes": [{ "t": "ring", "r": 6 }] },
+    { "id": "holo", "name": "Holo", "shapes": [{ "t": "ring", "r": 7 }, { "t": "dot", "r": 1 }, { "t": "tick", "a": 0, "r1": 7, "r2": 9 }, { "t": "tick", "a": 90, "r1": 7, "r2": 9 }, { "t": "tick", "a": 180, "r1": 7, "r2": 9 }, { "t": "tick", "a": 270, "r1": 7, "r2": 9 }] },
+    { "id": "eotech", "name": "Ring and dot", "shapes": [{ "t": "ring", "r": 7.5 }, { "t": "dot", "r": 1.1 }] },
+    { "id": "double", "name": "Double ring", "shapes": [{ "t": "ring", "r": 4 }, { "t": "ring", "r": 8 }] },
+    { "id": "cross", "name": "Cross", "shapes": [{ "t": "arm", "a": 0, "len": 5 }, { "t": "arm", "a": 90, "len": 5 }, { "t": "arm", "a": 180, "len": 5 }, { "t": "arm", "a": 270, "len": 5 }] },
+    { "id": "crossdot", "name": "Cross and dot", "shapes": [{ "t": "dot", "r": 0.8 }, { "t": "arm", "a": 0, "len": 5 }, { "t": "arm", "a": 90, "len": 5 }, { "t": "arm", "a": 180, "len": 5 }, { "t": "arm", "a": 270, "len": 5 }] },
+    { "id": "tee", "name": "T", "shapes": [{ "t": "arm", "a": 0, "len": 5 }, { "t": "arm", "a": 90, "len": 5 }, { "t": "arm", "a": 180, "len": 5 }] },
+    { "id": "x", "name": "X", "shapes": [{ "t": "arm", "a": 45, "len": 4.5 }, { "t": "arm", "a": 135, "len": 4.5 }, { "t": "arm", "a": 225, "len": 4.5 }, { "t": "arm", "a": 315, "len": 4.5 }] },
+    { "id": "chevron", "name": "Chevron", "shapes": [{ "t": "chev", "w": 5, "h": 4 }] },
+    { "id": "acog", "name": "Chevron and post", "shapes": [{ "t": "chev", "w": 5, "h": 4 }, { "t": "arm", "a": 90, "len": 6 }] },
+    { "id": "tri", "name": "Triangle", "shapes": [{ "t": "tri", "s": 6 }] },
+    { "id": "mil", "name": "Mil-dots", "shapes": [{ "t": "arm", "a": 0, "len": 12 }, { "t": "arm", "a": 90, "len": 12 }, { "t": "arm", "a": 180, "len": 12 }, { "t": "arm", "a": 270, "len": 12 }, { "t": "dot", "r": 0.7, "x": 5 }, { "t": "dot", "r": 0.7, "x": 9 }, { "t": "dot", "r": 0.7, "x": -5 }, { "t": "dot", "r": 0.7, "x": -9 }, { "t": "dot", "r": 0.7, "y": 5 }, { "t": "dot", "r": 0.7, "y": 9 }, { "t": "dot", "r": 0.7, "y": -5 }, { "t": "dot", "r": 0.7, "y": -9 }] },
+    { "id": "bdc", "name": "Drop ladder", "shapes": [{ "t": "dot", "r": 1 }, { "t": "tick", "a": 90, "r1": 4, "r2": 4.01, "w": 6 }, { "t": "tick", "a": 90, "r1": 7, "r2": 7.01, "w": 4 }, { "t": "tick", "a": 90, "r1": 10, "r2": 10.01, "w": 2.5 }, { "t": "arm", "a": 90, "len": 12 }] },
+    { "id": "circlecross", "name": "Circle cross", "shapes": [{ "t": "ring", "r": 8 }, { "t": "tick", "a": 0, "r1": 2, "r2": 8 }, { "t": "tick", "a": 90, "r1": 2, "r2": 8 }, { "t": "tick", "a": 180, "r1": 2, "r2": 8 }, { "t": "tick", "a": 270, "r1": 2, "r2": 8 }] },
+    { "id": "diamond", "name": "Diamond", "shapes": [{ "t": "diamond", "r": 5 }, { "t": "dot", "r": 0.7 }] },
+    { "id": "box", "name": "Box", "shapes": [{ "t": "box", "w": 8, "h": 8 }, { "t": "dot", "r": 0.7 }] },
+    { "id": "brackets", "name": "Brackets", "shapes": [{ "t": "bracket", "w": 9, "h": 7 }, { "t": "dot", "r": 0.8 }] },
+    { "id": "horseshoe", "name": "Horseshoe", "shapes": [{ "t": "ring", "r": 6, "open": 70 }, { "t": "dot", "r": 1 }] },
+    { "id": "threedot", "name": "Three dots", "shapes": [{ "t": "dot", "r": 0.9 }, { "t": "dot", "r": 0.9, "x": -4, "y": 3 }, { "t": "dot", "r": 0.9, "x": 4, "y": 3 }] },
+    { "id": "shotgun", "name": "Spread ring", "shapes": [{ "t": "ring", "r": 10 }, { "t": "tick", "a": 45, "r1": 8, "r2": 10 }, { "t": "tick", "a": 135, "r1": 8, "r2": 10 }, { "t": "tick", "a": 225, "r1": 8, "r2": 10 }, { "t": "tick", "a": 315, "r1": 8, "r2": 10 }, { "t": "dot", "r": 0.8 }] },
+    { "id": "sniper", "name": "Fine cross", "shapes": [{ "t": "arm", "a": 0, "len": 14 }, { "t": "arm", "a": 90, "len": 14 }, { "t": "arm", "a": 180, "len": 14 }, { "t": "arm", "a": 270, "len": 14 }, { "t": "ring", "r": 15 }] }
+  ]
+}
