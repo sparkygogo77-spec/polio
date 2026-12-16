@@ -23,9 +23,11 @@
  *   L  Sticky note: a note with a folded corner and tape, what the kit makes drawn in marker.
  *   M  Coin: a round coin with a shine, a simple mark in white.
  *   N  Blocky crew: a blocky pixel head per kit, each with its own hat.
+ * 16 Dec (🏷 ICONS3b): J scored K and L 4, M 3-5, N 3 ("too plain"): K to N are drawn richer (shadow, outline, light, a
+ *   pressed-in symbol), and two bolder sets join them: S emblem (a shield and banner), T app tile (a long shadow).
  */
-export type IconSet = "B" | "C" | "D" | "K" | "L" | "M" | "N";
-export const SET_IDS: IconSet[] = ["B", "C", "D", "K", "L", "M", "N"];
+export type IconSet = "B" | "C" | "D" | "K" | "L" | "M" | "N" | "S" | "T";
+export const SET_IDS: IconSet[] = ["B", "C", "D", "K", "L", "M", "N", "S", "T"];
 export const SETS: Record<IconSet, { name: string; words: string }> = {
   B: { name: "Nature · paper cut", words: "Flat cut-out shapes from nature, lifted on a shadow." },
   C: { name: "Game · pixel art", words: "Little 12 x 12 game sprites in two shades." },
@@ -34,23 +36,25 @@ export const SETS: Record<IconSet, { name: string; words: string }> = {
   L: { name: "Sticky note · what it makes", words: "A taped sticky note in the kit's colour, what the kit makes drawn in marker." },
   M: { name: "Coin · simple marks", words: "A shiny coin in the kit's colour with one simple white mark." },
   N: { name: "Blocky crew · pixel heads", words: "A blocky pixel head per kit, each with its own hat." },
+  S: { name: "Emblem · shield and banner", words: "A lit shield in the kit's colour with a banner across, the job tool in white." },
+  T: { name: "App tile · long shadow", words: "A rounded tile lit from the top, what the kit makes in white with a long shadow." },
 };
 /** 🏷 ICONS3's pick (K, the chip tag, nearest the chips J scored 9) until he scores round iconround-kits-3. */
 export const DEFAULT_SET: IconSet = "K";
 
 /** The kits that have a drawn icon; any other kit falls back to its lucide icon. `pictures` names each set's symbol. */
 export const MOTIFS: Record<string, { name: string; pictures: Record<IconSet, string> }> = {
-  coordinator: { name: "Coordinator", pictures: { B: "tree", C: "crown", D: "planet with orbit", K: "flag", L: "checklist", M: "hub with four dots", N: "head with a crown" } },
-  "builder-lane": { name: "Builder", pictures: { B: "honeycomb", C: "brick wall", D: "rocket", K: "hammer", L: "web page", M: "rising steps", N: "head in a hard hat" } },
-  "console-lane": { name: "Console", pictures: { B: "nest with eggs", C: "arcade machine", D: "radar", K: "game pad", L: "terminal prompt", M: "brackets", N: "head in a headset" } },
-  "harness-lane": { name: "Harness", pictures: { B: "spider web", C: "shield", D: "satellite", K: "gear", L: "plug", M: "linked rings", N: "head in a visor helmet" } },
-  "modelling-lane": { name: "Modelling", pictures: { B: "mountains", C: "gem", D: "wire globe", K: "cube", L: "triangle, circle and square", M: "triangle mesh", N: "head in a beret" } },
-  "research-lane": { name: "Research", pictures: { B: "mushroom", C: "potion", D: "telescope", K: "magnifying glass", L: "open book", M: "target", N: "head in glasses" } },
-  "research-chat": { name: "Research chat", pictures: { B: "bird", C: "letter", D: "antenna", K: "speech bubble", L: "two speech bubbles", M: "signal waves", N: "chat robot head" } },
-  "timeline-chat": { name: "Timeline", pictures: { B: "tree rings", C: "stairs to a flag", D: "moon phases", K: "clock", L: "dots on a line", M: "rising dots", N: "head in a top hat" } },
-  "drawing-loop": { name: "Drawing loop", pictures: { B: "quill", C: "brush", D: "comet loop", K: "pencil", L: "squiggle", M: "spiral", N: "head with wild hair" } },
-  "merge-request": { name: "Merge request", pictures: { B: "rivers joining", C: "key", D: "orbits meeting", K: "two lines into one", L: "Y arrow", M: "two curves into one", N: "head in a party hat" } },
-  core: { name: "Every chat", pictures: { B: "sun", C: "star", D: "sparkle", K: "lightning bolt", L: "heart", M: "asterisk", N: "head with a halo" } },
+  coordinator: { name: "Coordinator", pictures: { B: "tree", C: "crown", D: "planet with orbit", K: "flag", L: "checklist", M: "hub with four dots", N: "head with a crown", S: "shield with a flag", T: "tile with a checklist" } },
+  "builder-lane": { name: "Builder", pictures: { B: "honeycomb", C: "brick wall", D: "rocket", K: "hammer", L: "web page", M: "rising steps", N: "head in a hard hat", S: "shield with a hammer", T: "tile with a web page" } },
+  "console-lane": { name: "Console", pictures: { B: "nest with eggs", C: "arcade machine", D: "radar", K: "game pad", L: "terminal prompt", M: "brackets", N: "head in a headset", S: "shield with a game pad", T: "tile with a terminal prompt" } },
+  "harness-lane": { name: "Harness", pictures: { B: "spider web", C: "shield", D: "satellite", K: "gear", L: "plug", M: "linked rings", N: "head in a visor helmet", S: "shield with a gear", T: "tile with a plug" } },
+  "modelling-lane": { name: "Modelling", pictures: { B: "mountains", C: "gem", D: "wire globe", K: "cube", L: "triangle, circle and square", M: "triangle mesh", N: "head in a beret", S: "shield with a cube", T: "tile with a triangle, circle and square" } },
+  "research-lane": { name: "Research", pictures: { B: "mushroom", C: "potion", D: "telescope", K: "magnifying glass", L: "open book", M: "target", N: "head in glasses", S: "shield with a magnifying glass", T: "tile with a open book" } },
+  "research-chat": { name: "Research chat", pictures: { B: "bird", C: "letter", D: "antenna", K: "speech bubble", L: "two speech bubbles", M: "signal waves", N: "chat robot head", S: "shield with a speech bubble", T: "tile with a two speech bubbles" } },
+  "timeline-chat": { name: "Timeline", pictures: { B: "tree rings", C: "stairs to a flag", D: "moon phases", K: "clock", L: "dots on a line", M: "rising dots", N: "head in a top hat", S: "shield with a clock", T: "tile with a dots on a line" } },
+  "drawing-loop": { name: "Drawing loop", pictures: { B: "quill", C: "brush", D: "comet loop", K: "pencil", L: "squiggle", M: "spiral", N: "head with wild hair", S: "shield with a pencil", T: "tile with a squiggle" } },
+  "merge-request": { name: "Merge request", pictures: { B: "rivers joining", C: "key", D: "orbits meeting", K: "two lines into one", L: "Y arrow", M: "two curves into one", N: "head in a party hat", S: "shield with a two lines into one", T: "tile with a Y arrow" } },
+  core: { name: "Every chat", pictures: { B: "sun", C: "star", D: "sparkle", K: "lightning bolt", L: "heart", M: "asterisk", N: "head with a halo", S: "shield with a lightning bolt", T: "tile with a heart" } },
 };
 export const hasMotif = (id: string) => id in MOTIFS;
 
@@ -254,7 +258,90 @@ const DRAW: Record<IconSet, Record<string, Draw>> = {
     "merge-request": (p) => N_(p, [".....##.....", "....####....", "...######...", "..++++++++.."]),
     core: (p) => N_(p, ["..++++++++..", ".+........+.", "..++++++++..", "............"]),
   },
+  S: {},
+  T: {},
 };
+
+/* ── 🏷 ICONS3b, round iconround-kits-4 (J, 16 Dec: K and L 4, M 3-5, N 3, "concept 5, execution 3, too plain"): the same
+   four sets drawn richer (a drop shadow, an outline, light from the top left, a pressed-in symbol), then two bolder ones. ── */
+const W = "#ffffff";
+const shade = (p: Pen, d: string, opacity = 0.45, at: [number, number] = [0.8, 1]): Part => ({ d, fill: p.k, width: 0, cap: "round", join: "round", opacity, at });
+const lit = (d: string, opacity = 0.28): Part => ({ d, fill: W, width: 0, cap: "round", join: "round", opacity });
+/** A symbol pressed in: a pale copy a little down and right, then the symbol. */
+const pressed = (ps: Part[], tone = W, opacity = 0.4): Part[] => [...ps.map((q) => ({ ...q, ...(q.stroke ? { stroke: tone } : {}), ...(q.fill && q.fill !== "none" ? { fill: tone } : {}), opacity, at: [0.45, 0.55] as [number, number] })), ...ps];
+/** A symbol re-inked: the dark becomes `to`, the kit's colour becomes `c2`. */
+const reink = (p: Pen, ps: Part[], to: string, c2: string, at?: [number, number]): Part[] => ps.map((q) => ({
+  ...q, ...(q.stroke ? { stroke: q.stroke === p.k ? to : q.stroke === p.c ? c2 : q.stroke } : {}), ...(q.fill && q.fill !== "none" ? { fill: q.fill === p.k ? to : q.fill === p.c ? c2 : q.fill } : {}), ...(at ? { at } : {}),
+}));
+const PLAIN = { K: DRAW.K, L: DRAW.L, M: DRAW.M };
+/** White on a pale kit colour would vanish: there the symbol is drawn in the dark. */
+const onInk = (p: Pen) => { const h = p.c.replace("#", ""), v = (i: number) => parseInt(h.slice(i, i + 2), 16) || 0; return h.length === 6 && 0.299 * v(0) + 0.587 * v(2) + 0.114 * v(4) > 200 ? p.k : W; };
+const each = (src: Record<string, Draw>, f: (p: Pen, sym: Part[], id: string) => Part[], skip: number): Record<string, Draw> =>
+  Object.fromEntries(Object.entries(src).map(([id, d]) => [id, (p: Pen) => f(p, d(p).slice(skip), id)]));
+
+/* K, richer: a shadow, a dark outline, a lit top band and a shaded foot, a metal eyelet with its string, the tool pressed in. */
+DRAW.K = each(PLAIN.K, (p, sym) => [
+  shade(p, TAG), { d: TAG, fill: p.c, stroke: p.k, width: 0.9, cap: "round", join: "round" },
+  lit("M3 5h12.6c.4 0 .7.2.9.4l2 2.6H2V6c0-.6.4-1 1-1z", 0.3), shade(p, "M2 15.8h18.2l-2.7 3.3c-.2.3-.5.4-.9.4H3c-.6 0-1-.4-1-1z", 0.2, [0, 0]),
+  { d: ring(17.6, 12, 1.35), fill: p.k, stroke: W, width: 0.5, cap: "round", join: "round" }, { d: "M18.4 11.3c1.6-1.9 3-3.8 4.2-6.8", stroke: W, width: 0.7, cap: "round", join: "round", opacity: 0.8 },
+  ...pressed(sym),
+], 2);
+/* L, richer: the note lifts off on its shadow, faint ruled lines, the corner curls with light on it, striped tape. */
+DRAW.L = each(PLAIN.L, (p, sym) => [
+  shade(p, "M3.5 3h17v12.5l-5.5 5.5h-11.5z", 0.5, [1, 1.3]), { d: "M3.5 3h17v12.5l-5.5 5.5h-11.5z", fill: p.c, stroke: p.k, width: 0.6, cap: "round", join: "round" },
+  { d: "M5 7.5h14M5 10.5h14M5 13.5h14M5 16.5h9", stroke: p.k, width: 0.35, cap: "butt", join: "round", opacity: 0.18 }, lit("M3.5 3h17v3.2h-17z", 0.18),
+  { d: "M20.5 15.5H15V21z", fill: p.k, width: 0, cap: "round", join: "round", opacity: 0.3, at: [0.4, 0.4] }, { d: "M20.5 15.5H15V21c1.6-1.4 2.2-3.4 5.5-5.5z", fill: W, width: 0, cap: "round", join: "round", opacity: 0.55 },
+  { d: "M8.6 1.4h6.8v3.2H8.6z", fill: W, width: 0, cap: "butt", join: "miter", opacity: 0.6 }, { d: "M10 1.4l-1 3.2M12.4 1.4l-1 3.2M14.8 1.4l-1 3.2", stroke: p.c, width: 0.45, cap: "butt", join: "round", opacity: 0.7 },
+  ...pressed(sym, W, 0.3),
+], 3);
+/* M, richer: a milled edge, a raised face with a bright rim, the mark embossed (dark below, white above), two shines. */
+DRAW.M = each(PLAIN.M, (p, sym) => [
+  { d: ring(12, 12, 10.4), fill: p.k, width: 0, cap: "round", join: "round", opacity: 0.5, at: [0.7, 1] }, { d: ring(12, 12, 10.4), fill: p.c, stroke: p.k, width: 0.7, cap: "round", join: "round" },
+  { d: ring(12, 12, 9.6), stroke: p.k, width: 1.1, cap: "butt", join: "round", dash: "0.55 0.75", opacity: 0.35 },
+  { d: ring(12, 12, 8.3), fill: p.c, stroke: W, width: 0.6, cap: "round", join: "round", opacity: 1 }, shade(p, earc(12, 12, 8.3, 8.3, 20, 160) + "z", 0.12, [0, 0]),
+  ...sym.map((q) => ({ ...q, ...(q.stroke ? { stroke: p.k } : {}), ...(q.fill && q.fill !== "none" ? { fill: p.k } : {}), opacity: 0.55, at: [0.5, 0.6] as [number, number] })), ...sym,
+  { d: "M5 8.8a7.6 7.6 0 0 1 4.6-4.4", stroke: W, width: 1.4, cap: "round", join: "round", opacity: 0.75 }, { d: ring(16.6, 6.6, 0.7), fill: W, width: 0, cap: "round", join: "round", opacity: 0.8 },
+], 3);
+/* N, richer: each head a little cube, lit on top, its side in shadow, white in the eyes and a shadow under the chin. */
+const RFACE = ["..h#######+.", "..########+.", "..#wo##wo#+.", "..#oo##oo#+.", "..########+.", "..##oooo##+.", "..########+.", "..ssssssss+."];
+const richPixels = (p: Pen, rows: string[]): Part[] => {
+  const out: Record<string, string> = {};
+  rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== ".") out[ch] = (out[ch] ?? "") + `M${x * 2} ${y * 2}h2v2h-2z`; }));
+  const sq = (k: string, fill: string, opacity?: number): Part | null => (out[k] ? { d: out[k]!, fill, width: 0, cap: "butt", join: "miter", ...(opacity ? { opacity } : {}) } : null);
+  return [
+    sq("#", p.c), sq("+", p.c, 0.55), sq("s", p.k, 0.5), sq("o", p.k), sq("w", W), sq("h", W, 0.55), sq("t", p.c, 0.8),
+    out["#"] ? { d: out["#"]! + (out["+"] ?? ""), stroke: p.k, width: 0.25, cap: "butt", join: "miter", opacity: 0.3 } : null,
+  ].filter(Boolean) as Part[];
+};
+const RHATS: Record<string, [string[], Record<number, string>?]> = {
+  coordinator: [["..w..h#..w..", "..#.####.#..", "..#####o##+.", "..tttttttt+."]],
+  "builder-lane": [["....hh##....", "...h######..", "..h#######+.", ".##########+"]],
+  "console-lane": [["...hh####...", "..#......#..", ".#........#.", ".#........#."], { 2: ".o#wo##wo#o.", 3: ".o#oo##oo#o.", 4: ".o########o." }],
+  "harness-lane": [["...hh####...", "..h#######+.", ".##########+", ".##########+"], { 2: "..owwooooo+.", 3: "..oooooooo+." }],
+  "modelling-lane": [["............", "...hh###....", "..h######...", ".##########."]],
+  "research-lane": [["............", "............", "..tttttttt+.", "..h#######+."], { 2: ".owwo##owwo.", 3: "..#oo##oo#+." }],
+  "research-chat": [[".....w......", "....###.....", ".....#......", "..h#######+."], { 5: "..##oooo##+.", 6: "..##owwo##+." }],
+  "timeline-chat": [["...hh####...", "...######+..", "...tttttt+..", ".h#########+"]],
+  "drawing-loop": [["..#.w.#.#...", ".h#.##.###..", "h##########+", "..tttttttt+."]],
+  "merge-request": [[".....hw.....", "....#.##....", "...##.###...", "..tttttttt+."]],
+  core: [["..wwwwwwww..", ".w........w.", "..wwwwwwww..", "............"]],
+};
+DRAW.N = Object.fromEntries(Object.entries(RHATS).map(([id, [hat, face]]) => [id, (p: Pen) => richPixels(p, [...hat, ...RFACE.map((r, i) => face?.[i] ?? r)])]));
+/* S · Emblem (bold): a shield with a lit half, a dark banner across, the job tool in white with its shadow. */
+const SHIELD = "M12 2.2l8 3v6.2c0 5-3.4 8.6-8 10.4-4.6-1.8-8-5.4-8-10.4V5.2z";
+DRAW.S = each(PLAIN.K, (p, sym) => [
+  shade(p, SHIELD, 0.5, [0.9, 1.1]), { d: SHIELD, fill: p.c, stroke: p.k, width: 0.9, cap: "round", join: "round" },
+  lit("M12 2.2v19.4c-4.6-1.8-8-5.4-8-10.4V5.2z", 0.2), { d: "M12 3.9l6.5 2.4v5.1c0 4.1-2.7 7.1-6.5 8.6-3.8-1.5-6.5-4.5-6.5-8.6V6.3z", stroke: W, width: 0.55, cap: "round", join: "round", opacity: 0.55 },
+  ...reink(p, sym, p.k, p.k, [3, -1.9]).map((q) => ({ ...q, opacity: 0.6, at: [3.5, -1.3] as [number, number] })), ...reink(p, sym, onInk(p), p.k, [2.5, -2]),
+  { d: "M2.2 15.6h19.6l-1.6 2.1 1.6 2.1H2.2l1.6-2.1z", fill: p.k, stroke: p.c, width: 0.5, cap: "round", join: "round" }, { d: "M5 17.7h14", stroke: p.c, width: 0.5, cap: "round", join: "round", dash: "1 1", opacity: 0.8 },
+], 2);
+/* T · App tile (boldest): a rounded tile lit from the top, what the kit makes in white with a long shadow falling right. */
+const TILE = "M6 2.5h12a3.5 3.5 0 0 1 3.5 3.5v12a3.5 3.5 0 0 1-3.5 3.5H6A3.5 3.5 0 0 1 2.5 18V6A3.5 3.5 0 0 1 6 2.5z";
+DRAW.T = each(PLAIN.L, (p, sym) => [
+  shade(p, TILE, 0.5, [0.8, 1.1]), { d: TILE, fill: p.c, width: 0, cap: "round", join: "round" }, lit("M6 2.5h12a3.5 3.5 0 0 1 3.5 3.5v5h-19V6A3.5 3.5 0 0 1 6 2.5z", 0.22),
+  ...[1, 2, 3].flatMap((k) => reink(p, sym, p.k, p.k, [0.5 + k * 0.7, 0.5 + k * 0.7]).map((q) => ({ ...q, opacity: 0.16 }))), ...reink(p, sym, onInk(p), p.c, [0.5, 0.5]),
+  { d: TILE, stroke: p.k, width: 0.6, cap: "round", join: "round", opacity: 0.6 },
+], 3);
 
 /** The drawn parts of one kit's icon in one set, bottom to top; `dark` is the page's black, used as the cut colour. */
 export function parts(set: IconSet, id: string, colour: string, dark = "#07040f"): Part[] {

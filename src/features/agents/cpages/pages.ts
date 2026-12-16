@@ -27,11 +27,12 @@ export const LOOK_NAME: Record<LookId, string> = { row: "Row of pictures on top"
   flatname: "No boxes, only the open one named", flattint: "No boxes, the open one washed in its colour" };
 /** Looks whose keys are pictures in a row (the ⋯ key matches their height). */
 export const TALL_LOOKS: readonly LookId[] = ["row", "rowline", "grow", "flat", "flatglow", "flatbar", "flatname", "flattint"];
-export const DEFAULT_LOOK: LookId = "flat";
+/** 🏷 ICONS3b: J scored round properpages-look-3 D (flattint, washed in its colour) 8: it is the look. */
+export const DEFAULT_LOOK: LookId = "flattint";
 /** The looks with no boxes (round three's D and its four). */
 export const isFlat = (l: LookId | undefined) => !!l && l.startsWith("flat");
-/** "row" was the default until 🏷 ICONS3: a kept "row" with no `picked` mark was never chosen, so it moves to the new default. */
-const OLD_DEFAULT: LookId = "row";
+/** Earlier defaults ("row", then "flat"): kept with no `picked` mark they were never chosen, so they move to the new default. */
+const OLD_DEFAULTS: readonly LookId[] = ["row", "flat"];
 
 export interface PagesState { open: PageId; hidden: PageId[]; look: LookId; /** The front page is in view ("home" look only). */ home: boolean; /** J chose the look himself. */ picked?: boolean }
 export const FRESH: PagesState = { open: "chats", hidden: [], look: DEFAULT_LOOK, home: false };
@@ -46,7 +47,7 @@ export function readState(raw: string | null): PagesState {
     const hidden = Array.isArray(v.hidden) ? PAGE_IDS.filter((p) => (v.hidden as unknown[]).includes(p)) : [];
     const kept = hidden.length >= PAGE_IDS.length ? hidden.filter((p) => p !== "chats") : hidden;
     const kept_ = LOOKS.includes(v.look as LookId) ? (v.look as LookId) : DEFAULT_LOOK;
-    const look = kept_ === OLD_DEFAULT && v.picked !== true ? DEFAULT_LOOK : kept_;
+    const look = OLD_DEFAULTS.includes(kept_) && v.picked !== true ? DEFAULT_LOOK : kept_;
     const open = isPage(v.open) && !kept.includes(v.open) ? v.open : firstShown(kept);
     return { open, hidden: kept, look, home: look === "home" && v.home === true, ...(v.picked === true ? { picked: true } : {}) };
   } catch { return { ...FRESH }; }

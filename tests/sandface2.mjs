@@ -22,7 +22,7 @@ const C = await import("../src/features/models/float/consoleLook.ts");
 check("one console look, the line (ICONS3)", C.CONSOLE_LOOK === "line" && C.consolePlace(0).bottom === 0 && C.consolePlace(0).left === 0 && C.consolePlace(300).right === 300);
 check("four domino looks", G.DOMINO_LOOKS.length === 4 && G.readDominoLook("x") === G.DOMINO_PICK && G.DOMINO.small.named === false && G.DOMINO.wrap.wrap === true && G.DOMINO.side.row === true);
 const P = await import("../src/features/agents/cpages/pages.ts");
-check("twelve page-key looks, D (flat) live (ICONS3)", P.LOOKS.length === 12 && P.DEFAULT_LOOK === "flat" && P.readState('{"look":"grow"}').look === "grow");
+check("twelve page-key looks, flattint live (ICONS3b)", P.LOOKS.length === 12 && P.DEFAULT_LOOK === "flattint" && P.readState('{"look":"grow"}').look === "grow");
 const L = await import("../src/features/agents/panel/chips/look.ts");
 check("four of H to rate (ICONS3 put N live)", L.CHIP_PICK === "n" && ["j", "k", "l", "m"].every((k) => L.CHIP_LOOKS.some((x) => x.key === k)));
 
