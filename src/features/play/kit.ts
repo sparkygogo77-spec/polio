@@ -18,6 +18,7 @@ import { HeldPlay, type Mirror } from "./held.ts";
 import type { Over } from "./lookOver.ts";
 import type { HandPassNow, HandRoot } from "../models/select/held";
 import { DoomHands, gauntlet } from "@/features/skins/doom/hands";
+import { ShadowMe } from "./shadowMe";
 import type { Power } from "@/features/skins/doom/rig";
 
 const D = THREE.MathUtils.degToRad;
@@ -74,6 +75,8 @@ export class PlayKit {
   readonly worn = new HeldPlay();
   /** 🎭 DOOMTEN: the Iron Monarch's powers, and his gauntlets over your fists. */
   readonly doom = new DoomHands();
+  /** 🎭 DOOMBEAM (note 65): your shadow in first person. */
+  readonly me = new ShadowMe();
   private steel: [THREE.Group, THREE.Group] | null = null;
   private doomOn = false;
 
@@ -97,7 +100,7 @@ export class PlayKit {
     if (this.hand.parent !== camera) camera.add(this.hand);
     if (this.edits.group.parent !== scene) scene.add(this.edits.group);
   }
-  show(on: boolean) { this.hand.visible = on; this.edits.group.visible = on; this.gun.show(on && this.holdsGun()); this.worn.shown = on && this.holdsWorn(); this.doom.shown = on && this.holdsPower(); if (!on) this.doom.use(false); if (!on) { this.attacking = false; this.edits.stopDig(); this.edits.show(null); } }
+  show(on: boolean) { this.hand.visible = on; this.me.root.visible = on; this.edits.group.visible = on; this.gun.show(on && this.holdsGun()); this.worn.shown = on && this.holdsWorn(); this.doom.shown = on && this.holdsPower(); if (!on) this.doom.use(false); if (!on) { this.attacking = false; this.edits.stopDig(); this.edits.show(null); } }
   /** 🔫 GUN1911B: a gun is in your hand. */
   holdsGun() { return this.hotbar.held.kind === "gun"; }
   /** 🎭 SKINFIT: something worn or wielded that is no gun, lantern or block. */
@@ -205,7 +208,7 @@ export class PlayKit {
   /** 🔫 GUN1911B: R reloads, T inspects while a gun is in hand. True when the key was the gun's. */
   key(code: string): boolean {
     if (this.frozen) return this.holdsGun() || this.holdsWorn() || this.holdsPower();
-    if (this.holdsPower()) { if (code !== "KeyR" && code !== "KeyT") return false; this.hotbar.nextPower(); this.setItem(this.hotbar.held); return true; }
+    if (this.holdsPower()) { if (code === "KeyV") { this.doom.nextFeel(); return true; } if (code !== "KeyR" && code !== "KeyT") return false; this.hotbar.nextPower(); this.setItem(this.hotbar.held); return true; }
     if (this.holdsWorn()) return this.worn.key(code);
     if (!this.holdsGun()) return false;
     if (code === "KeyR") { this.gun.reload(); return true; }
@@ -291,6 +294,9 @@ export class PlayKit {
     const busyBlocks = this.edits.step(dt, ctx.eye, ctx.world);
     /* The hand. */
     const p = (this.pose = this.motion.step(dt, ctx.look, moved, ctx.onGround));
+    /* 🎭 DOOMBEAM: your shadow on the ground in first person (third person has your real body) */
+    if (this.me.root.parent !== ctx.scene) ctx.scene.add(this.me.root);
+    this.me.set(new THREE.Vector3(ctx.eye.x, ctx.eye.y - 1.62, ctx.eye.z), ctx.look.yaw, this.motion.walk, dt > 0 ? Math.hypot(moved.dx, moved.dz) / dt / 4.3 : 0, this.hand.visible);
     const k = handScale(camera.fov);
     this.hand.scale.set(k, k, 1);
     this.arm.group.scale.set(1, 1, 1);
@@ -365,9 +371,9 @@ export class PlayKit {
       aim: this.aim ? { at: this.aim.at, face: this.aim.face, kind: this.aim.kind, dist: r(this.aim.dist) } : null,
       breaking: this.edits.breaking ? { t: r(this.edits.breaking.t), total: this.edits.breaking.total } : null,
       ...this.edits.stats, own: this.edits.own.size, hits: this.hits.length, frozen: this.frozen, over: !!this.lookOver,
-      gun: this.holdsGun() ? this.gun.info() : null, worn: this.holdsWorn() ? this.worn.info() : null, doom: this.holdsPower() ? this.doom.info() : null,
+      gun: this.holdsGun() ? this.gun.info() : null, worn: this.holdsWorn() ? this.worn.info() : null, doom: this.holdsPower() ? this.doom.info() : null, shadow: this.me.root.visible,
     };
   }
 
-  dispose() { this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); this.worn.dispose(); this.doom.dispose(); }
+  dispose() { this.me.dispose(); this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); this.worn.dispose(); this.doom.dispose(); }
 }

@@ -7,7 +7,8 @@
  * change is on the thing in your hand. Three shapes (rail, arc, strip): round gunhand-panel-1.
  */
 import * as React from "react";
-import { ArrowDownToLine, Aperture, Check, Crosshair, Eye, Flashlight, Flame, Footprints, Glasses, Grip, Hand, ListChecks, MousePointerClick, Pause, Play, Power, RectangleVertical, RefreshCcw, RotateCcw, RotateCw, ScanEye, Snowflake, Spline, Target, Undo2, UserRound, VolumeX, Wind, X, Zap, Clapperboard, CircleOff } from "lucide-react";
+import { ArrowDownToLine, Aperture, Check, Crosshair, Eye, Flashlight, Flame, Footprints, Glasses, Grip, Hand, ListChecks, MousePointerClick, Pause, Play, Power, RectangleVertical, RefreshCcw, RotateCcw, RotateCw, ScanEye, Snowflake, Spline, Target, Undo2, UserRound, VolumeX, Wind, X, Zap, Clapperboard, CircleOff, Sparkles, GripHorizontal, Mountain, Shuffle } from "lucide-react";
+import { DIALS, FEELS, dialsNow, feelNow, onFeel, resetDials, setDial, setFeel } from "../skins/doom/feels";
 import { create } from "zustand";
 import { useMobCtx } from "../hub/mob/mobCtx";
 import { groupOf, settingsFor, slotOf, type PartKind, type Values } from "../models/anvil/forgeRules";
@@ -19,14 +20,21 @@ import type { PlayKit } from "./kit";
 
 type Icon = React.ComponentType<{ style?: React.CSSProperties }>;
 export const HAND_ICONS: Record<string, Icon> = {
+  power: Zap, feel: Sparkles, ravine: Mountain, next: Shuffle,
   fire: Flame, fire_last: Zap, burst: Wind, dry: CircleOff, empty: ArrowDownToLine, reload: RefreshCcw, reload_empty: RotateCw, inspect: ScanEye, idle: Pause, aim: Crosshair, walk: Footprints, run: Wind, third: UserRound, freeze: Snowflake, light: Flashlight, play: Play,
   gun: Target, mag: RectangleVertical, sight: Glasses, muzzle: VolumeX, rail: Flashlight, guard: Spline, side: Spline, grip: Grip, lantern: Flashlight, ring: Aperture, glove: Hand, thing: Hand, hand: Hand, block: Hand, moves: Clapperboard, tries: ListChecks,
 };
 export const IconFor = ({ icon, size = 15 }: { icon: string; size?: number }) => { const I = HAND_ICONS[icon] ?? Play; return <I style={{ width: size, height: size }} />; };
 export type Shape = "rail" | "arc" | "strip";
-const KEY = "polio.hand.tried.v1", SHAPE = "polio.hand.shape.v1";
+const KEY = "polio.hand.tried.v1", SHAPE = "polio.hand.shape.v1", SHOWN = "polio.hand.shown.v1", POS = "polio.hand.pos.v1";
 const kept = <T,>(k: string, d: T): T => { try { return (JSON.parse(localStorage.getItem(k) ?? "null") as T) ?? d; } catch { return d; } };
-export const useHand = create<{ open: string | null; shape: Shape; tried: Record<string, string[]> }>(() => ({ open: null, shape: typeof window === "undefined" ? "rail" : kept<Shape>(SHAPE, "rail"), tried: typeof window === "undefined" ? {} : kept(KEY, {}) }));
+/* 🎭 DOOMBEAM (J, 15 Dec 2026: "my settings panel for the guns and doom gauntlets should be imported like any other icon since its new,
+   instaed of always sitting where it is"): the panel is shut until its icon in the sandbox's panel column (or B) opens it, and it
+   can be dragged anywhere by its grip; both are kept in this browser. */
+export const useHand = create<{ open: string | null; shape: Shape; tried: Record<string, string[]>; shown: boolean; pos: { x: number; y: number } | null }>(() => ({ shown: typeof window === "undefined" ? false : kept<boolean>(SHOWN, false), pos: typeof window === "undefined" ? null : kept<{ x: number; y: number } | null>(POS, null), open: null, shape: typeof window === "undefined" ? "rail" : kept<Shape>(SHAPE, "rail"), tried: typeof window === "undefined" ? {} : kept(KEY, {}) }));
+/** Open or shut the panel (its icon, and B). */
+export const showHand = (shown: boolean) => { useHand.setState(shown ? { shown } : { shown, open: null }); try { localStorage.setItem(SHOWN, JSON.stringify(shown)); } catch { /* this visit */ } };
+const keepPos = (pos: { x: number; y: number } | null) => { useHand.setState({ pos }); try { localStorage.setItem(POS, JSON.stringify(pos)); } catch { /* this visit */ } };
 export const setShape = (shape: Shape) => { useHand.setState({ shape }); try { localStorage.setItem(SHAPE, JSON.stringify(shape)); } catch { /* this visit */ } };
 const tick = (item: string, id: string) => { const t = useHand.getState().tried; if (t[item]?.includes(id)) return; const tried = { ...t, [item]: [...(t[item] ?? []), id] }; useHand.setState({ tried }); try { localStorage.setItem(KEY, JSON.stringify(tried)); } catch { /* this visit */ } };
 const untick = (item: string) => { const tried = { ...useHand.getState().tried, [item]: [] }; useHand.setState({ tried }); try { localStorage.setItem(KEY, JSON.stringify(tried)); } catch { /* this visit */ } };
@@ -66,11 +74,76 @@ function Knobs({ url, part, kind, done }: { url: string; part: string; kind: Par
   );
 }
 
+/** 🎭 DOOMBEAM: the beam's feels (V goes to the next) and six live dials over the one that is on. */
+/** 🎭 DOOMBEAM (brief 8): how to find Doom and use him, in the panel J opens with B. Folded: one line until opened. */
+const HOW: [string, string][] = [
+  ["Find him", "In any sandbox press Play, then 1 until the bar says Doom (or pick a Doom power from the hotbar). The 🧤 icon on the left, or B, opens this panel."],
+  ["Fire", "Hold the left button: the beam. Aim at the ground (look down) and it splits it into a glowing ravine, deeper the longer you hold, loose blocks falling in."],
+  ["Powers", "R goes to the next power: gauntlet, twin beams (a wider, deeper ravine), sphere and nova (hold, then let go)."],
+  ["Feels", "V or the chips above: Rift, Plasma, Storm, Inferno, Classic (the old look). The sliders scale width, glow, light, ruin, speed and shake."],
+  ["Suit", "Skins page, Doom: M or the Mask key takes the mask off and the whole suit goes back into it; again and it runs out over him from the mask."],
+];
+function DoomHow() {
+  return (
+    <details data-doom-how="" onToggle={(e) => { const d = e.currentTarget; if (d.open) requestAnimationFrame(() => d.scrollIntoView({ block: "nearest" })); }} style={{ font: "500 11px Inter,system-ui,sans-serif", color: DIM, textShadow: SHADOW, lineHeight: 1.35 }}>
+      <summary style={{ cursor: "pointer", color: INK }}>How to find and use Doom</summary>
+      {HOW.map(([k, v]) => <div key={k} style={{ marginTop: 3 }}><b style={{ color: ON }}>{k}</b> {v}</div>)}
+    </details>
+  );
+}
+
+function FeelBody() {
+  const [, redraw] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => onFeel(redraw), []);
+  const f = feelNow(), d = dialsNow();
+  return (
+    <>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+        {FEELS.map((x) => <button key={x.id} type="button" data-doom-feel={x.id} aria-pressed={x.id === f.id} title={x.note} onClick={() => setFeel(x.id)} style={{ ...line, height: 24, ...(x.id === f.id ? { color: "#1a1206", background: ON, textShadow: "none" } : {}) }}><span aria-hidden>{x.emoji}</span>{x.name}</button>)}
+      </div>
+      <div style={{ font: "500 11px Inter,system-ui,sans-serif", color: DIM, textShadow: SHADOW, lineHeight: 1.35 }}>{f.note} <b style={{ color: ON }}>V</b> next feel.</div>
+      {DIALS.map((x) => (
+        <label key={x.id} style={{ display: "grid", gridTemplateColumns: "92px 1fr 34px", alignItems: "center", gap: 6, font: "500 11px Inter,system-ui,sans-serif", color: DIM, textShadow: SHADOW }}>
+          <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{x.label}</span>
+          <input type="range" data-doom-dial={x.id} min={x.min} max={x.max} step={0.05} value={d[x.id]} onChange={(e) => setDial(x.id, Number(e.target.value))} style={{ width: "100%", minWidth: 0, accentColor: ON, height: 14 }} />
+          <span style={{ color: INK, textAlign: "right" }}>{Math.round(d[x.id] * 100)}%</span>
+        </label>))}
+      <button type="button" data-doom-dials-reset="" onClick={() => resetDials()} style={{ ...line, height: 22, alignSelf: "flex-start" }}><RotateCcw style={{ width: 12, height: 12 }} />Dials as made</button>
+      <DoomHow />
+    </>
+  );
+}
+
+/** 🎭 DOOMBEAM: the feel's name, big for a moment, when V changes it (the panel can be shut). */
+function FeelToast() {
+  const [at, setAt] = React.useState(0);
+  React.useEffect(() => onFeel(() => setAt(performance.now())), []);
+  React.useEffect(() => { if (!at) return; const t = window.setTimeout(() => setAt(0), 1500); return () => window.clearTimeout(t); }, [at]);
+  if (!at) return null;
+  const f = feelNow();
+  return <div data-doom-feel-toast={f.id} style={{ position: "absolute", left: "50%", top: "62%", transform: "translate(-50%,-50%)", zIndex: 6, pointerEvents: "none", font: "800 22px Inter,system-ui,sans-serif", color: INK, textShadow: "0 0 12px rgba(40,255,120,.8), 0 2px 3px #000", letterSpacing: 0.5 }}>{f.emoji} {f.name}</div>;
+}
+
 export function HandPanel() {
   /* the sandbox hands over a new context at every redraw: kept in a ref, so the clock and the keys below are set up once */
   const ctx = useMobCtx((s) => s.c), here = React.useRef(ctx); here.current = ctx;
-  const c = React.useMemo(() => ({ stage: () => here.current?.stage() ?? null }), []), { open, shape, tried } = useHand(), [, redraw] = React.useReducer((n: number) => n + 1, 0);
+  const c = React.useMemo(() => ({ stage: () => here.current?.stage() ?? null }), []), { open, shape, tried, shown, pos } = useHand(), [, redraw] = React.useReducer((n: number) => n + 1, 0);
   const seen = React.useRef({ shots: 0, uses: 0, walk: 0, name: "" }), drag = React.useRef<{ x: number; y: number } | null>(null), looked = React.useRef("");
+  /* 🎭 DOOMBEAM (J's rule: no overlapping layouts): where the hotbar crosses the panel's column, the panel keeps to the side of
+   * it with room: above it (the body shortened) when its icons fit there, else just below it. A dragged panel stays put. */
+  const panel = React.useRef<HTMLDivElement>(null), [fitAt, setFitAt] = React.useState<{ top: number; room: number; at: number } | null>(null), fitRef = React.useRef(fitAt); fitRef.current = fitAt;
+  React.useEffect(() => {
+    const fit = () => {
+      const me = panel.current, hbEl = document.querySelector<HTMLElement>("[data-play-hotbar]"), hb = hbEl?.getBoundingClientRect(), was = fitRef.current; if (!me || !hb || !hb.width || !hb.height) { if (was) setFitAt(null); return; }
+      const r = me.getBoundingClientRect(), host = (me.offsetParent as HTMLElement | null)?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight), anchor = was ? was.at : r.top, icons = me.querySelector("[data-hand-icons]")?.getBoundingClientRect().height ?? 0, bodyEl = me.querySelector<HTMLElement>("[data-hand-body]"), natural = Math.max(icons, bodyEl ? Math.min(380, innerHeight * 0.52) : r.height);
+      if (!(r.left < hb.right && r.right > hb.left && anchor < hb.bottom && anchor + natural > hb.top)) { if (was) setFitAt(null); return; }
+      const foot = Math.min(host.bottom, ...["[data-model-board-foot]", "[data-model-board-markup]"].map((s) => document.querySelector(s)?.getBoundingClientRect()).filter((b): b is DOMRect => !!b && b.height > 0 && b.top > hb.bottom).map((b) => b.top)), above = hb.top - 8 - anchor, below = foot - 8 - (hb.bottom + 8);
+      const next = above >= icons + 6 && above >= Math.min(150, below) ? { top: anchor - host.top, room: Math.max(80, Math.floor(above)), at: anchor } : { top: hb.bottom + 8 - host.top, room: Math.max(80, Math.floor(below)), at: anchor };
+      if (!was || was.top !== next.top || was.room !== next.room) setFitAt(next);
+    };
+    fit(); const t = window.setInterval(fit, 400); window.addEventListener("resize", fit); return () => { window.clearInterval(t); window.removeEventListener("resize", fit); };
+  }, []);
+  const room = fitAt ? fitAt.room - (panel.current ? Math.max(0, (panel.current.querySelector("[data-hand-body]")?.getBoundingClientRect().top ?? 0) - panel.current.getBoundingClientRect().top) : 0) : null;
   const st = c.stage(), kit = st?.playKit() ?? null;
   const now = React.useCallback(() => c?.stage()?.playKit() ?? null, [c]);
   const draw = React.useCallback(() => { const s = c?.stage(); if (s) s.isDirty = true; redraw(); }, [c]);
@@ -85,6 +158,7 @@ export function HandPanel() {
       if (was.name !== i.name) { seen.current = { name: i.name, shots: g?.shots ?? 0, uses, walk: h.walk }; redraw(); return; }
       const did = (id: string) => tick(i.name, id);
       if (g) { if (g.shots > was.shots) did("fire"); if (g.aim > 0.8) did("aim"); if (g.act === "reload" || g.act === "reload_empty" || g.act === "dry" || g.act === "inspect") did(g.act); } else { if (uses > was.uses) did("use"); if ((w?.aim ?? 0) > 0.8) did("raise"); }
+      const dm = h.doom as { fired: number; cut: number; feel: string } | null; if (dm) { if (dm.fired > 0) did("beam"); if (dm.cut > 0) did("ravine"); if (dm.feel !== "rift") did("feel"); }
       if (h.walk > was.walk + 0.5) did("walk"); if (s.playHand()?.sprinting) did("sprint"); if (g?.outside || s.chargeRig()?.state().third.on) did("third"); if (h.frozen) did("freeze");
       seen.current = { name: i.name, shots: g?.shots ?? 0, uses, walk: h.walk };
       redraw();
@@ -102,7 +176,9 @@ export function HandPanel() {
     const key = (e: KeyboardEvent) => {
       if (e.code !== "KeyB" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement | null)?.tagName ?? "") && (e.target as HTMLInputElement).type !== "range") return;
       if (!now() || (e.target as HTMLElement | null)?.isContentEditable) return;
-      e.preventDefault(); e.stopPropagation(); show(useHand.getState().open ? null : "gun");
+      e.preventDefault(); e.stopPropagation();
+      const s0 = useHand.getState(); if (s0.shown && s0.open) { show(null); showHand(false); return; }
+      showHand(true); show(now()?.holdsPower() ? "feel" : "gun");
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
@@ -110,13 +186,20 @@ export function HandPanel() {
   React.useEffect(() => () => { const k = now(); if (k) k.lookOver = null; }, [now]);
 
   if (!st || !kit) return null;
+  if (!shown) return <FeelToast />;
+  const power = kit.holdsPower();
   const item = kit.itemNow(), kind = kit.hotbar.held.kind as HandKind, gun = kit.holdsGun(), parts = partsOf(kit), tries = triesFor(kind), did = tried[item.name] ?? [];
   const clips = gun ? kit.gun.info().clips.filter((x) => x !== "g_idle").map((x) => ({ id: x, ...moveOf(x) })) : heldMoves(kit), over = kit.lookOver;
   const play = (id: string) => { if (gun) kit.gun.playMove(id); else kit.worn.playMove(id); draw(); };
   const look = (v: { yaw: number; pitch: number; zoom: number } | null) => { kit.lookOver = v; draw(); };
-  const canLook = gun || kit.holdsWorn(), cats = [{ id: "gun", icon: gun ? "gun" : kind, label: gun ? "Gun" : item.name }, ...(gun && !parts.some((p) => p.id === "mag") ? [{ id: "mag", icon: "mag", label: "Magazine" }] : []), ...parts.map((p) => ({ id: p.id, icon: p.id, label: NAMES[p.id] ?? p.kind })), ...(clips.length ? [{ id: "moves", icon: "moves", label: "Moves" }] : []), { id: "tries", icon: "tries", label: "Try" }];
+  const canLook = gun || kit.holdsWorn(), cats = power ? [{ id: "feel", icon: "feel", label: "Feel of the beam" }, { id: "tries", icon: "tries", label: "Try" }] : [{ id: "gun", icon: gun ? "gun" : kind, label: gun ? "Gun" : item.name }, ...(gun && !parts.some((p) => p.id === "mag") ? [{ id: "mag", icon: "mag", label: "Magazine" }] : []), ...parts.map((p) => ({ id: p.id, icon: p.id, label: NAMES[p.id] ?? p.kind })), ...(clips.length ? [{ id: "moves", icon: "moves", label: "Moves" }] : []), { id: "tries", icon: "tries", label: "Try" }];
   const cat = open ? cats.find((x) => x.id === open) ?? cats[0]! : null, off = cat ? partOff(item.url).includes(cat.id) : false, real = parts.find((p) => p.id === cat?.id);
   const partKind = real?.kind ?? (cat?.id === "mag" ? null : gun ? "Gun" : kind === "lantern" ? "Lantern" : "Thing");
+  /* the grip: drag the panel anywhere in the view (double click: back where it was) */
+  const grip = <button type="button" data-hand-grip="" title="Drag me anywhere · double click: back to my place" aria-label="Move this panel" onDoubleClick={() => keepPos(null)}
+    onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); const box = (e.currentTarget.closest("[data-hand-panel]") as HTMLElement).getBoundingClientRect(), host = (e.currentTarget.closest("[data-hand-panel]") as HTMLElement).offsetParent?.getBoundingClientRect(); drag.current = { x: e.clientX - box.left + (host?.left ?? 0), y: e.clientY - box.top + (host?.top ?? 0) }; }}
+    onPointerMove={(e) => { const d = drag.current; if (!d || !e.currentTarget.hasPointerCapture(e.pointerId)) return; keepPos({ x: Math.max(0, e.clientX - d.x), y: Math.max(0, e.clientY - d.y) }); }}
+    onPointerUp={(e) => { drag.current = null; e.currentTarget.releasePointerCapture(e.pointerId); }} style={{ ...chip(false), cursor: "grab", touchAction: "none" }}><GripHorizontal style={{ width: 15, height: 15 }} /></button>;
   const mine = cat ? clips.filter((x) => x.part === cat.id) : [];
   const moveRow = (list: typeof clips) => <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{list.map((m) => <button key={m.id} type="button" data-hand-move={m.id} title={m.label} onClick={() => play(m.id)} style={line}><IconFor icon={m.icon} size={13} />{m.label}</button>)}</div>;
   const wide = shape === "strip", checklist = (
@@ -132,19 +215,21 @@ export function HandPanel() {
         onPointerMove={(e) => { const d = drag.current; if (!d) return; look({ ...over, yaw: over.yaw + (e.clientX - d.x) * 0.5, pitch: Math.max(-89, Math.min(89, over.pitch + (e.clientY - d.y) * 0.5)) }); drag.current = { x: e.clientX, y: e.clientY }; }}
         onPointerUp={() => { drag.current = null; }} onWheel={(e) => { e.stopPropagation(); look({ ...over, zoom: Math.max(0.6, Math.min(3, over.zoom * Math.exp(-e.deltaY * 0.001))) }); }}
         style={{ position: "absolute", inset: 0, zIndex: 3, cursor: "grab", touchAction: "none" }} /> : null}
-      <div data-hand-panel={shape} data-hand-open={cat?.id ?? ""} data-hand-item={item.name} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
-        style={{ position: "absolute", zIndex: 5, right: "calc(var(--pane-right, 0px) + var(--lab-w, 0px) + 12px)", top: "max(52px, calc(var(--rounds-foot, 8px) + 34px))", display: "flex", flexDirection: wide ? "column" : "row-reverse", alignItems: "flex-end", gap: 8, maxWidth: "46%", fontFamily: "Inter,system-ui,sans-serif", color: INK, userSelect: "none" }}>
+      <FeelToast />
+      <div ref={panel} data-hand-panel={shape} data-hand-open={cat?.id ?? ""} data-hand-item={item.name} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
+        style={{ position: "absolute", zIndex: 5, ...(pos ? { left: pos.x, top: pos.y } : { right: "calc(var(--pane-right, 0px) + var(--lab-w, 0px) + 12px)", top: fitAt ? fitAt.top : "max(52px, calc(var(--rounds-foot, 8px) + 34px))", maxHeight: fitAt ? fitAt.room : undefined }), display: "flex", flexDirection: wide ? "column" : "row-reverse", alignItems: "flex-end", gap: 8, maxWidth: "46%", fontFamily: "Inter,system-ui,sans-serif", color: INK, userSelect: "none" }}>
         <div data-hand-icons="" style={{ display: "flex", flexDirection: wide ? "row" : "column", gap: 6, alignSelf: "flex-start", marginLeft: wide ? "auto" : 0 }}>
+          {grip}
           {cats.map((x, i) => <button key={x.id} type="button" data-hand-cat={x.id} title={x.label} aria-label={x.label} aria-pressed={cat?.id === x.id} onClick={() => show(cat?.id === x.id ? null : x.id)} style={{ ...chip(cat?.id === x.id), ...(shape === "arc" ? { transform: `translateX(${-Math.round(26 * Math.sin((Math.PI * (i + 0.5)) / cats.length))}px)` } : {}) }}><IconFor icon={x.icon} /></button>)}
           {canLook ? <button type="button" data-hand-look="" title={over ? "Put it back in your hand" : "Look it over: drag it round"} aria-label={over ? "Put it back in your hand" : "Look it over"} aria-pressed={!!over} onClick={() => { if (over) look(null); else { if (!cat) show("gun"); look({ yaw: 0, pitch: 0, zoom: 1 }); } }} style={chip(!!over)}>{over ? <Undo2 style={{ width: 15, height: 15 }} /> : <Eye style={{ width: 15, height: 15 }} />}</button> : null}
-          {cat ? <button type="button" data-hand-close="" title="Away (B)" aria-label="Away (B)" onClick={() => { show(null); st.flyer?.takeMouse(); }} style={chip(false)}><X style={{ width: 15, height: 15 }} /></button> : null}
+          <button type="button" data-hand-close="" title="Shut (B, or its icon at the top left)" aria-label="Shut (B)" onClick={() => { show(null); showHand(false); st.flyer?.takeMouse(); }} style={chip(false)}><X style={{ width: 15, height: 15 }} /></button>
         </div>
         {!cat ? <div style={{ marginRight: shape === "arc" ? 26 : 0 }}><div style={{ ...line, background: "none", border: 0, justifyContent: "flex-end" }}><MousePointerClick style={{ width: 12, height: 12 }} />B settings</div>{checklist}</div> : (
-          <div data-hand-body="" style={{ width: 226, maxHeight: "min(52vh, 380px)", overflowY: "auto", overflowX: "hidden", display: "flex", flexDirection: "column", gap: 7, padding: 9, marginRight: shape === "arc" ? 26 : 0, borderRadius: 14, background: "rgba(10,12,22,.34)", border: "1px solid rgba(255,255,255,.12)", backdropFilter: "blur(2px)" }}>
+          <div data-hand-body="" style={{ width: 226, maxHeight: room ? `min(52vh, 380px, ${room}px)` : "min(52vh, 380px)", overflowY: "auto", overflowX: "hidden", display: "flex", flexDirection: "column", gap: 7, padding: 9, marginRight: shape === "arc" ? 26 : 0, borderRadius: 14, background: "rgba(10,12,22,.34)", border: "1px solid rgba(255,255,255,.12)", backdropFilter: "blur(2px)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, font: "700 12.5px Inter,system-ui,sans-serif", textShadow: SHADOW }}><IconFor icon={cat.icon} size={14} />{cat.label}
               {real ? <button type="button" data-hand-off="" aria-pressed={!off} title={off ? "Put it on" : "Take it off"} aria-label={off ? "Put it on" : "Take it off"} onClick={() => { setOff(item.url, cat.id, !off); draw(); }} style={{ ...chip(!off), width: 24, height: 24, marginLeft: "auto" }}><Power style={{ width: 12, height: 12 }} /></button> : null}
               {cat.id === "tries" && did.length ? <button type="button" data-hand-again="" title="All of them again" aria-label="All of them again" onClick={() => untick(item.name)} style={{ ...chip(false), width: 24, height: 24, marginLeft: "auto" }}><RotateCcw style={{ width: 12, height: 12 }} /></button> : null}</div>
-            {cat.id === "tries" ? <>{checklist}<div style={{ display: "flex", gap: 4 }}>{(["rail", "arc", "strip"] as Shape[]).map((x) => <button key={x} type="button" data-hand-shape={x} aria-pressed={shape === x} title={`This panel as ${x === "arc" ? "an arc" : `a ${x}`}`} onClick={() => setShape(x)} style={{ ...line, height: 20, fontSize: 10.5, ...(shape === x ? { color: "#1a1206", background: ON, textShadow: "none" } : {}) }}>{x[0]!.toUpperCase() + x.slice(1)}</button>)}</div></> : cat.id === "moves" ? moveRow(clips) : (
+            {cat.id === "feel" ? <FeelBody /> : cat.id === "tries" ? <>{checklist}<div style={{ display: "flex", gap: 4 }}>{(["rail", "arc", "strip"] as Shape[]).map((x) => <button key={x} type="button" data-hand-shape={x} aria-pressed={shape === x} title={`This panel as ${x === "arc" ? "an arc" : `a ${x}`}`} onClick={() => setShape(x)} style={{ ...line, height: 20, fontSize: 10.5, ...(shape === x ? { color: "#1a1206", background: ON, textShadow: "none" } : {}) }}>{x[0]!.toUpperCase() + x.slice(1)}</button>)}</div></> : cat.id === "moves" ? moveRow(clips) : (
               <>
                 {canLook ? <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{viewsFor(cat.id).map((v) => <button key={v.id} type="button" data-hand-view={v.id} onClick={() => look({ yaw: v.yaw, pitch: v.pitch, zoom: v.zoom })} style={{ ...line, height: 20, fontSize: 10.5 }}>{v.label}</button>)}</div> : null}
                 {mine.length && cat.id !== "gun" ? moveRow(mine) : null}

@@ -170,7 +170,7 @@ export class Flyer {
       if (e.code === "F5" && this.play && !e.ctrlKey && !e.shiftKey && this.viewKey) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.viewKey(); this.wake(); return; }
       if (e.code === "KeyR" && e.shiftKey && this.play && !e.repeat && this.lanternKey?.()) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
       /* 🔫 GUN1911B: R reloads and T inspects while a gun is in your hand. */
-      if (this.play && this.kit && !e.ctrlKey && !e.shiftKey && (e.code === "KeyR" || e.code === "KeyT") && (this.kit.holdsGun() || this.kit.holdsWorn() || this.kit.holdsPower())) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit.key(e.code); this.wake(); return; }
+      if (this.play && this.kit && !e.ctrlKey && !e.shiftKey && (e.code === "KeyR" || e.code === "KeyT" || (e.code === "KeyV" && this.kit.holdsPower())) && (this.kit.holdsGun() || this.kit.holdsWorn() || this.kit.holdsPower())) { /* 🎭 DOOMBEAM: V, the next feel of the beam */ e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit.key(e.code); this.wake(); return; }
       /* 🔨 ANVIL (J, 11 Dec: "i need hand swinging and punching motions in the sandbox"): H empties your hand (bare fists
          punch, left and right in turn) and takes the item out again. */
       /* 💍 ITEMFIX (J: "it should be droppable"): Q drops what is in your hand, as in the game. */

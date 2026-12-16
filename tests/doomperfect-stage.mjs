@@ -41,7 +41,11 @@ try {
     await aim(-0.5, 0.12); const dark = await look(`${p}-before`); await go(0.3); if (p !== "nova") await atStone(); await go(hold, `S.power='${p}';S.fire(true)`); const held = await look(p), a = await read(); ok(a.k > 0.9 && held.bright > dark.bright + 900, `${p}: it lights the picture (${held.bright - dark.bright} bright pixels)`); if (after) { await go(after, "S.fire(false)"); const out = await look(`${p}-go`); ok(out.bright > dark.bright + 900, `${p}: and goes off (${out.bright - dark.bright})`); }
     await go(2.2, "S.fire(false)"); const end = await read(); ok(end.k < 0.05 && !(await page.evaluate(() => S.beam.mesh.visible || S.shots.length || S.bursts.length)), `${p}: and lets go clean`);
   }
-  ok((await read()).hits > 0, `stone broke (${(await read()).hits} blocks)`); await go(1.4, "S.toggleHood()"); await go(0.2, "S.view.yaw=S.yaw+.35;S.view.dist=52"); await go(1.2); await look("hood");
+  ok((await read()).hits > 0, `stone broke (${(await read()).hits} blocks)`); // 🎭 DOOMBEAM (note 93): the mask key takes the whole suit off into the mask, and puts it all back on from it
+  await go(0.6, "S.view.yaw=S.yaw+.35;S.view.dist=58;S.view.pitch=.1"); const dressed = () => page.evaluate(() => window.S.dressed);
+  await go(0.95, "S.toggleSuit()"); await look("suit_going"); await go(1.6); const bare = await dressed(); await look("suit_off"); ok(!bare.suited && bare.reach === 0 && !bare.busy, `mask off: the suit is all gone into it (${JSON.stringify(bare)})`);
+  await go(0.28, "S.toggleSuit()"); const mid = await dressed(); await look("suit_coming"); ok(mid.reach > 5 && mid.reach < 120, `mask on: the suit is running out over him (${mid.reach} pixels from the mask)`);
+  await go(1.2); const full = await dressed(); await look("suit_on"); ok(full.suited && full.reach >= 200 && !full.busy, "and covers him whole, hood and armour at once");
   await go(0.1, "S.settings={...S.settings,cloth:'#7a1f8f',energy:'#c238ff',core:'#ffe9a8'};S.tint();S.recolour();S.toggleHood()"); await go(1.5); await go(1.2, "S.power='twin';S.fire(true)"); await look("dyed"); ok(calm.black >= 0 && !errs.length, `no errors ${errs.slice(0, 2).join(" | ")}`);
 } finally { await browser.close(); server.close(); }
 console.log(fail ? `\n${fail} failed` : "\nall passed"); process.exit(fail ? 1 : 0);
