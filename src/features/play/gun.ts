@@ -30,6 +30,7 @@ import { HandLamp, wearSet, type Worn } from "./gunSet.ts";
 import { hear, loadThing, shoot } from "@/features/soundear/ear";
 import { GUN_CUES, isGun, thingOf } from "@/features/soundear/earRules";
 import { useTune } from "../models/anvil/tune";
+import { postFeel } from "@/features/playtest/feel/bus";
 import { GUN_1911, GUN_TAKES, GunState, Recoil, damageAt, spreadDeg, type GunAct } from "./gunRules.ts";
 
 const D = THREE.MathUtils.degToRad;
@@ -279,11 +280,11 @@ export class GunPlay {
     if (!down || !ctx) return;
     const r = this.state.pull();
     if (r === "wait") return;
-    if (r === "dry") return;   /* the dry clip plays its click */
+    if (r === "dry") { postFeel("gun_empty", 1); return; }   /* the dry clip plays its click; 🫨 FEELPACK: a dead nod */
     this.shoot(ctx, r === "last");
   }
   /** Right button held: aim down the sights. */
-  aimDown(on: boolean) { this.aimWant = on; this.locked = false; }
+  aimDown(on: boolean) { if (on && !this.aimWant && !this.locked) postFeel("gun_ads", 1); this.aimWant = on; this.locked = false; }
   /** 🔨 ANVILFORGE: the sights stay up until the right button is pressed and let go. */
   lockAim() { this.locked = true; }
   private locked = false;
@@ -302,7 +303,7 @@ export class GunPlay {
     if (dot) this.eyeAt.y = dot.y + 0.012;
     this.onChange?.();
   }
-  reload() { const ok = this.state.reload(); if (ok) this.aimWant = false; return ok; }
+  reload() { const ok = this.state.reload(); if (ok) { this.aimWant = false; postFeel("gun_reload", 1); } return ok; }
   inspect() { return !this.aimWant && this.state.inspect(); }
   /** 🔫 GUNHAND: one of the gun's own moves, in your hand now. The real thing where it can be done; else its clip, once. */
   playMove(clip: string): boolean {
@@ -322,6 +323,9 @@ export class GunPlay {
   private shoot(ctx: GunCtx, last: boolean) {
     this.audio.play("shot", this.worn.tune.volume, 0.97 + Math.random() * 0.06);
     this.recoil.kick(this.aim);
+    /* 🫨 FEELPACK: the shot in the view as well as the hand: a punch of width and a nod, smaller down the sights and
+       smaller again in a quick string (J, ANVILFORGE: "firing constantly is shaking the camera way too much"). */
+    postFeel("gun_fire", (1 - 0.5 * this.aim) / (1 + this.quick * 0.35), Math.random() < 0.5 ? -1 : 1);
     this.quick = Math.min(6, this.quick + 1);
     this.flashUntil = this.clock + 0.05;
     this.flashFrames = 2;

@@ -11,12 +11,18 @@
 import * as React from "react";
 import { ArrowLeft, Download, FileUp, Pause, Play, RotateCcw } from "lucide-react";
 import rageBull from "./constructs/rage_bull.json";
+import wallBarrier from "./constructs/wall_barrier.json";
+import shieldAegis from "./constructs/shield_aegis.json";
+import fistHammer from "./constructs/fist_hammer.json";
+import beamLance from "./constructs/beam_lance.json";
+import cageDome from "./constructs/cage_dome.json";
+import { Forming } from "./Forming";
 import { gameValues, mergeTuning, proposal, show, track, type Construct, type Setting, type Values, type Where } from "./model";
 import { makeScene, step, type Scene } from "./sim";
 import { drawScene, drawStrip } from "./draw";
 
-/** Every construct with a page: add one JSON here. */
-export const CONSTRUCTS: Construct[] = [rageBull as unknown as Construct];
+/** Every construct with a page: add one JSON here. 🫨 FEELPACK: the bull and five of the green ring's (from J's Gemini pack, set to the mod's own numbers). */
+export const CONSTRUCTS: Construct[] = [rageBull, wallBarrier, shieldAegis, fistHammer, beamLance, cageDome].map((c) => c as unknown as Construct);
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -159,10 +165,31 @@ function Loop({ c, v }: { c: Construct; v: Values }) {
 
 /** `compact`: 🧰 SANDPANELS, inside the sandbox's tool (one column, no page title, Close in place of the way back home). */
 export function ConstructLab({ id = "rage_bull", onBack, compact = false }: { id?: string; onBack: () => void; compact?: boolean }) {
+  /* 🫨 FEELPACK: one page for every construct; the chips swap which (each keeps its own sliders). */
+  const [cur, setCur] = React.useState(id);
+  React.useEffect(() => setCur(id), [id]);
+  return <LabFor key={cur} id={cur} onPick={setCur} onBack={onBack} compact={compact} />;
+}
+
+function Picker({ now, onPick }: { now: string; onPick: (id: string) => void }) {
+  return (
+    <div data-cl-picker="" role="tablist" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      {CONSTRUCTS.map((x) => {
+        const on = x.id === now, col = x.form?.colour ?? RED;
+        return <button key={x.id} type="button" role="tab" aria-selected={on} data-cl-pick={x.id} title={`${x.ring} · ${x.name}: ${x.level}`} onClick={() => onPick(x.id)} {...down}
+          style={{ ...press, display: "flex", alignItems: "center", gap: 6, height: 30, padding: "0 11px", borderRadius: 8, border: `1px solid ${on ? col : EDGE}`, background: on ? `${col}22` : "transparent", color: on ? INK : DIM, font: `700 12.5px ${SANS}` }}>
+          <span>{x.emoji}</span>{x.name}</button>;
+      })}
+    </div>
+  );
+}
+
+function LabFor({ id, onPick, onBack, compact }: { id: string; onPick: (id: string) => void; onBack: () => void; compact: boolean }) {
   const c = CONSTRUCTS.find((x) => x.id === id) ?? CONSTRUCTS[0]!;
+  const ringCol = c.form?.colour ?? RED, ram = c.sim === "ram", inFile = c.settings.some((s) => s.where === "file");
   const [v, setV] = React.useState<Values>(() => (typeof window === "undefined" ? gameValues(c) : readSaved(c)));
   const [ghost, setGhost] = React.useState<Values | null>(null);
-  const [open, setOpen] = React.useState<string[]>(["run", "destruction"]);
+  const [open, setOpen] = React.useState<string[]>(ram ? ["run", "destruction"] : ["form", "shatter"]);
   const [file, setFile] = React.useState<{ name: string; data: Record<string, unknown> } | null>(null);
   const [said, setSaid] = React.useState("");
   const picker = React.useRef<HTMLInputElement>(null);
@@ -197,18 +224,19 @@ export function ConstructLab({ id = "rage_bull", onBack, compact = false }: { id
     <div data-construct-lab={c.id} style={{ display: "flex", flexDirection: "column", gap: compact ? 10 : 14 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         {compact ? null : <><button type="button" data-cl-back="" onClick={onBack} {...down} style={{ ...btn, color: DIM }}><ArrowLeft size={13} />Lanterns</button>
-        <span style={{ color: DIM, font: `700 13px ${SANS}` }}>› <span style={{ color: RED }}>{c.ring}</span> ›</span>
+        <span style={{ color: DIM, font: `700 13px ${SANS}` }}>› <span style={{ color: ringCol }}>{c.ring}</span> ›</span>
         <span style={{ color: INK, font: `800 24px ${SANS}` }}>{c.emoji} {c.name}</span></>}
         <span style={{ color: DIM, font: `600 12px ${SANS}` }}>{c.level} · your game read {c.gameRead}</span>
         <span style={{ flex: 1 }} />
         <input ref={picker} type="file" accept=".json,application/json" hidden data-cl-file="" onChange={(e) => void openFile(e.target.files?.[0])} />
-        <button type="button" data-cl-open="" title={`Open ${c.tuningFile} so Save keeps your other durations`} onClick={() => picker.current?.click()} {...down} style={btn}><FileUp size={13} />{file ? file.name : "Open my tuning file"}</button>
+        {inFile ? <><button type="button" data-cl-open="" title={`Open ${c.tuningFile} so Save keeps your other durations`} onClick={() => picker.current?.click()} {...down} style={btn}><FileUp size={13} />{file ? file.name : "Open my tuning file"}</button>
         <button type="button" data-cl-save="" title="Download lanternring-tuning.json with the game-file sliders in it" onClick={save} {...down}
-          style={{ ...btn, border: `1px solid ${RED}`, background: `${RED}22` }}><Download size={13} />Save to game{fileChanged.length ? ` · ${fileChanged.length}` : ""}</button>
+          style={{ ...btn, border: `1px solid ${RED}`, background: `${RED}22` }}><Download size={13} />Save to game{fileChanged.length ? ` · ${fileChanged.length}` : ""}</button></> : null}
         <button type="button" data-cl-wish="" title="The mod-code and new settings you changed, for a mod chat to wire in" disabled={!wish.settings.length}
           onClick={() => download(`constructlab-${c.id}-wishlist.json`, JSON.stringify(wish, null, 2))} {...down} style={{ ...btn, opacity: wish.settings.length ? 1 : 0.45 }}>Wish list · {wish.settings.length}</button>
         <button type="button" data-cl-reset="" title="Every slider back to your game" onClick={() => setV(gameValues(c))} {...down} style={{ ...btn, color: DIM }}><RotateCcw size={13} />My game</button>
       </div>
+      <Picker now={c.id} onPick={onPick} />
       {said ? <span data-cl-said="" style={{ color: INK, font: `600 12.5px ${SANS}` }}>{said}</span> : null}
       <div style={{ display: "grid", gridTemplateColumns: compact ? "1fr" : "minmax(300px, 380px) 1fr", gap: compact ? 12 : 18, alignItems: "start" }}>
         <div data-cl-settings="" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: compact ? undefined : "calc(100vh - 220px)", overflowY: "auto", paddingRight: 4 }}>
@@ -229,9 +257,11 @@ export function ConstructLab({ id = "rage_bull", onBack, compact = false }: { id
             );
           })}
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
-          <Strip c={c} v={later} ghost={ghost} />
-          <Loop c={c} v={later} />
+        {/* 🫨 FEELPACK: one column (over the sandbox): the construct first, its sliders under it */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0, order: compact ? -1 : 0 }}>
+          {c.form ? <Forming c={c} v={later} /> : null}
+          {ram ? <><Strip c={c} v={later} ghost={ghost} />
+          <Loop c={c} v={later} /></> : null}
         </div>
       </div>
     </div>

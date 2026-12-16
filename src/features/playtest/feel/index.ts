@@ -4,7 +4,8 @@
  */
 import type * as THREE from "three";
 import gameFeel from "./feel.json";
-import { Feel, type FeelFile, type FeelSample } from "./feel";
+import builderFeel from "./feel-builder.json";
+import { Feel, layered, type FeelFile, type FeelSample } from "./feel";
 import { comfortScales } from "./comfort";
 import { FeelWatch, footfallAt } from "./watch";
 import { weightOf } from "@/features/creatures/mass";
@@ -14,9 +15,11 @@ export { WindStreaks } from "./streaks";
 export { comfort, comfortAmount, setComfort, onComfort, type Comfort } from "./comfort";
 
 export const GAME_FEEL = gameFeel as unknown as FeelFile;
+/** 🫨 FEELPACK: what Play feels: the game's file with the Builder's own lines over it (feel-builder.json). */
+export const PLAY_FEEL = layered(GAME_FEEL, builderFeel as unknown as FeelFile);
 
 export function makeFeel(chargeFullAt?: number) {
-  const feel = new Feel(GAME_FEEL, comfortScales);
+  const feel = new Feel(PLAY_FEEL, comfortScales);
   return { feel, watch: new FeelWatch(feel, chargeFullAt) };
 }
 

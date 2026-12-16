@@ -134,6 +134,11 @@ export function decide(f: SmartField, m: Mob): Order {
       /* Enough of them: they drive it off together. */
       out.push({ score: 0.95, act: "attack", pace: "run", goal: at(bane), target: bane.id, say: `${mates.length + 1} against one: drives ${the(bane)} off with the others`, wants: `${the(bane)} gone` });
     }
+  } else if (since("quake") < 4 && !fearless) {
+    /* 🫨 FEELPACK: the ground split open near it: it runs from the split, each its own way a little (they scatter). */
+    const qx = m.last.quakeX ?? b.x, qz = m.last.quakeZ ?? b.z, spread = (((m.seed % 7) - 3) / 3) * 0.6;
+    const a = (Math.hypot(b.x - qx, b.z - qz) < 0.5 ? (m.seed % 628) / 100 : Math.atan2(b.x - qx, b.z - qz)) + spread;
+    out.push({ score: 1.5, act: "flee", pace: "run", goal: [b.x + Math.sin(a) * 16, b.z + Math.cos(a) * 16], say: "the ground split open: scatters", wants: "solid ground" });
   } else if (N.fear > 0.6 && since("hurt") < 6 && !fearless) {
     const p = m.bad[m.bad.length - 1]; if (p) out.push({ score: 0.8, act: "flee", pace: "run", goal: away(b, { x: 2 * b.x - p.x + 0.01, z: 2 * b.z - p.z }, 12), say: "was hurt here: gets away from it", wants: "to get away" });
   }

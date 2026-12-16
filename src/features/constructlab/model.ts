@@ -9,6 +9,7 @@
  *  - "page": only this page (your hold, loop speed).
  */
 
+import type { FormSpec } from "./forms.ts";
 export type Where = "file" | "code" | "new" | "page";
 
 export type Setting = {
@@ -41,6 +42,8 @@ export type Construct = {
   tuningFile: string;
   gameRead: string;
   model: { file: string; px: number; noseIsMinusZ: boolean; boxes: Box[] };
+  /** 🫨 FEELPACK: how it forms and shatters (forms.ts); its sliders (formTime, holdTime, shatterTime, scatter, piece, light) move it. */
+  form?: FormSpec;
   groups: { id: string; label: string }[];
   settings: Setting[];
 };
@@ -55,6 +58,14 @@ export type Known = {
 };
 export type Values = Known & Record<string, number>;
 export type Box = [number, number, number, number, number, number];
+
+/** 🫨 FEELPACK: a construct's form with its sliders' values over it (null: it has no form). */
+export function formOf(c: Construct, v: Record<string, number | undefined>): FormSpec | null {
+  const f = c.form;
+  if (!f) return null;
+  const n = (k: string, d: number) => (typeof v[k] === "number" && Number.isFinite(v[k]) ? (v[k] as number) : d);
+  return { ...f, formS: n("formTime", f.formS), holdS: n("holdTime", f.holdS), shatterS: n("shatterTime", f.shatterS), scatter: n("scatter", f.scatter), piece: n("piece", f.piece), light: n("light", f.light) };
+}
 
 /** Every setting at J's game values. */
 export function gameValues(c: Construct): Values {

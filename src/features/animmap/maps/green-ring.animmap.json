@@ -6,39 +6,260 @@
   "partner": "dark-lantern",
   "fp": true,
   "anims": [
-    { "id": "idle", "label": "Idle", "icon": "idle", "universal": true, "chain": [] },
-    { "id": "pick-up", "label": "Pick up", "icon": "pick-up", "universal": true, "chain": [] },
-    { "id": "use", "label": "Use", "icon": "use", "universal": true, "chain": [] },
-    { "id": "walk-bob", "label": "Walk bob", "icon": "walk-bob", "universal": true, "chain": [] },
     {
-      "id": "charge", "label": "Charging", "icon": "charge", "universal": false, "fp": true,
-      "explain": "The ring drinks the lantern's light: lantern up, ring lined up on the port, the light fills, the ring jumps off.",
+      "id": "idle",
+      "label": "Idle",
+      "icon": "idle",
+      "universal": true,
       "chain": [
-        { "id": "charge-in", "role": "enter", "label": "Lantern up, ring lined up", "seconds": 3, "clip": { "file": "lantern-charge", "take": "game", "from": 0, "to": 3 }, "guessed": true, "sounds": [{ "at": 0.5, "name": "lantern lift" }] },
-        { "id": "charge-loop", "role": "loop", "label": "Light builds", "variants": [
-          { "id": "charge-game", "label": "Game (as in the mod)", "clip": { "file": "lantern-charge", "take": "game" } },
-          { "id": "charge-slow", "label": "Slow hold-up", "clip": { "file": "lantern-charge", "take": "slow-hold" } },
-          { "id": "charge-pump", "label": "Quick pump", "clip": { "file": "lantern-charge", "take": "quick-pump" } },
-          { "id": "charge-cradle", "label": "Two-handed cradle", "clip": { "file": "lantern-charge", "take": "two-hand-cradle" } }
-        ], "sounds": [{ "at": 0, "name": "charge buzz" }] },
-        { "id": "charge-out", "role": "leave", "label": "Ring jumps off, arms settle", "seconds": 0.8, "clip": { "file": "lantern-charge", "take": "game", "from": 15.2, "to": 16 }, "guessed": true, "sounds": [{ "at": 0, "name": "ring snap" }] }
+        {
+          "id": "ring-idle",
+          "role": "loop",
+          "label": "Ring held forward, fist at rest (RING_FORWARD)",
+          "seconds": 2.4,
+          "clip": {
+            "file": "ring-construct",
+            "take": "game-wall",
+            "from": 0,
+            "to": 0.01
+          },
+          "sounds": []
+        }
       ]
     },
     {
-      "id": "construct", "label": "Construct", "icon": "construct", "universal": false, "fp": true,
+      "id": "pick-up",
+      "label": "Pick up",
+      "icon": "pick-up",
+      "universal": true,
+      "chain": [
+        {
+          "id": "ring-raise",
+          "role": "enter",
+          "label": "Hand comes up into view with the ring (the game's equip)",
+          "seconds": 0.3,
+          "sounds": [
+            { "at": 0.05, "name": "ring wake" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "use",
+      "label": "Use",
+      "icon": "use",
+      "universal": true,
+      "chain": [
+        {
+          "id": "use-punch",
+          "role": "enter",
+          "label": "Fist punches out to aim (AIM_FIST)",
+          "seconds": 0.25,
+          "clip": {
+            "file": "ring-construct",
+            "take": "game-wall",
+            "from": 0,
+            "to": 0.25
+          },
+          "sounds": [
+            { "at": 0.05, "name": "ring tap" }
+          ]
+        },
+        {
+          "id": "use-back",
+          "role": "leave",
+          "label": "Fist comes back to rest",
+          "seconds": 0.8,
+          "clip": {
+            "file": "ring-construct",
+            "take": "game-wall",
+            "from": 3.2,
+            "to": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "walk-bob",
+      "label": "Walk bob",
+      "icon": "walk-bob",
+      "universal": true,
+      "chain": [
+        {
+          "id": "ring-bob",
+          "role": "loop",
+          "label": "The game's walk bob, ring arm steady",
+          "seconds": 0.7,
+          "sounds": []
+        }
+      ]
+    },
+    {
+      "id": "charge",
+      "label": "Charging",
+      "icon": "charge",
+      "universal": false,
+      "fp": true,
+      "explain": "The ring drinks the lantern's light: lantern up, ring lined up on the port, the light fills, the ring jumps off.",
+      "chain": [
+        {
+          "id": "charge-in",
+          "role": "enter",
+          "label": "Lantern up, ring lined up",
+          "seconds": 3,
+          "clip": {
+            "file": "lantern-charge",
+            "take": "game",
+            "from": 0,
+            "to": 3
+          },
+          "sounds": [
+            { "at": 0.5, "name": "lantern lift" }
+          ]
+        },
+        {
+          "id": "charge-loop",
+          "role": "loop",
+          "label": "Light builds",
+          "variants": [
+            {
+              "id": "charge-game",
+              "label": "Game (as in the mod)",
+              "clip": {
+                "file": "lantern-charge",
+                "take": "game"
+              }
+            },
+            {
+              "id": "charge-slow",
+              "label": "Slow hold-up",
+              "clip": {
+                "file": "lantern-charge",
+                "take": "slow-hold"
+              }
+            },
+            {
+              "id": "charge-pump",
+              "label": "Quick pump",
+              "clip": {
+                "file": "lantern-charge",
+                "take": "quick-pump"
+              }
+            },
+            {
+              "id": "charge-cradle",
+              "label": "Two-handed cradle",
+              "clip": {
+                "file": "lantern-charge",
+                "take": "two-hand-cradle"
+              }
+            }
+          ],
+          "sounds": [
+            { "at": 0, "name": "charge buzz" }
+          ]
+        },
+        {
+          "id": "charge-out",
+          "role": "leave",
+          "label": "Ring jumps off, arms settle",
+          "seconds": 0.8,
+          "clip": {
+            "file": "lantern-charge",
+            "take": "game",
+            "from": 15,
+            "to": 15.8
+          },
+          "sounds": [
+            { "at": 0, "name": "ring snap" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "construct",
+      "label": "Construct",
+      "icon": "construct",
+      "universal": false,
+      "fp": true,
       "explain": "The ring builds a shape of green light out of blocks: a wall, a shield, a hammer round the fist.",
       "chain": [
-        { "id": "construct-loop", "role": "loop", "label": "The shape forms", "variants": [
-          { "id": "construct-wall", "label": "Game: the Wall", "clip": { "file": "ring-construct", "take": "game-wall" } },
-          { "id": "construct-shield", "label": "Shield in front", "clip": { "file": "ring-construct", "take": "shield" } },
-          { "id": "construct-hammer", "label": "Hammer round the fist", "clip": { "file": "ring-construct", "take": "fist-hammer" } }
-        ], "sounds": [{ "at": 0.2, "name": "construct hum" }] }
+        {
+          "id": "construct-loop",
+          "role": "loop",
+          "label": "The shape forms",
+          "variants": [
+            {
+              "id": "construct-wall",
+              "label": "Game: the Wall",
+              "clip": {
+                "file": "ring-construct",
+                "take": "game-wall"
+              }
+            },
+            {
+              "id": "construct-shield",
+              "label": "Shield in front",
+              "clip": {
+                "file": "ring-construct",
+                "take": "shield"
+              }
+            },
+            {
+              "id": "construct-hammer",
+              "label": "Hammer round the fist",
+              "clip": {
+                "file": "ring-construct",
+                "take": "fist-hammer"
+              }
+            },
+            {
+              "id": "construct-lance",
+              "label": "Lance from the fist",
+              "clip": {
+                "file": "ring-construct",
+                "take": "beam-lance"
+              }
+            },
+            {
+              "id": "construct-dome",
+              "label": "Dome over you",
+              "clip": {
+                "file": "ring-construct",
+                "take": "cage-dome"
+              }
+            },
+            {
+              "id": "construct-blade",
+              "label": "Blade slash",
+              "clip": {
+                "file": "ring-construct",
+                "take": "blade-slash"
+              }
+            }
+          ],
+          "sounds": [
+            { "at": 0.2, "name": "construct hum" }
+          ]
+        }
       ]
     }
   ],
   "links": [
-    { "from": "charge-out", "to": "construct", "type": "can-follow", "guessed": true },
-    { "from": "idle", "to": "charge", "type": "can-follow", "guessed": true },
-    { "from": "charge-loop", "to": "construct-loop", "type": "never", "guessed": true }
+    {
+      "from": "charge-out",
+      "to": "construct",
+      "type": "can-follow"
+    },
+    {
+      "from": "idle",
+      "to": "charge",
+      "type": "can-follow"
+    },
+    {
+      "from": "charge-loop",
+      "to": "construct-loop",
+      "type": "never"
+    }
   ]
 }

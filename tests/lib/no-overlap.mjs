@@ -154,3 +154,12 @@ export const CPAGE_PANELS = [
   ["page", "[data-agents-left] [data-cpages] [data-cpage-page]"],
   ["message line", '[data-agents-left] [data-panel-slot="void"]'],
 ];
+
+/** 🫨 FEELPACK: the construct lab's own panels (the construct chips, the sliders, the forming view, the bull's strip and loop). */
+export const CONSTRUCTLAB_PANELS = [
+  ["construct chips", "[data-cl-picker]"],
+  ["sliders", "[data-cl-settings]"],
+  ["forming view", "[data-cl-forming]"],
+  ["strip", "[data-cl-strip]"],
+  ["loop", "[data-cl-loop]"],
+];
