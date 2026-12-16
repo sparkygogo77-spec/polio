@@ -12,12 +12,14 @@ import { heard } from "@/features/sandrounds/rules";
 import { playSound } from "@/features/sandrounds/shot";
 import type { Feel } from "@/features/sandrounds/rules";
 import { noisy, pixelBox } from "@/features/models/anvil/pixels";
-import { movesOf, secondsOf, tour, type Move, type Pane } from "./fit";
+import { movesOf, ringLight, secondsOf, tour, type Move, type Pane } from "./fit";
 import { FpHands, HandPass, room } from "./hands";
-import { HeldCopy, loadHeld, type HeldModel } from "./item";
+import { HeldCopy, loadHeld, ringLevel, type HeldModel } from "./item";
 import { HeldMan } from "./man";
 
 const EYE = 1.62, WALK = 4.3, SKY = 0x9cc7f2;
+/** 💍 RINGTEN2: the ring's light on your own fist is this much of its light on you (the fist is a hand's breadth from it). */
+const FIST = 0.03;
 export type Side = "behind" | "front";
 
 /** The grass, from above: sixteen pixels a block, four blocks of it, then again. */
@@ -46,6 +48,7 @@ export class HeldStage {
   private props: { o: THREE.Object3D; z: number }[] = [];
   private flash = new THREE.PointLight(0xffc070, 0, 8, 2);
   private glow = new THREE.PointLight(0xffc070, 0, 7, 1.8);
+  private fistLight = new THREE.PointLight(0x3cff6e, 0, 0.6, 2);
   private motion = new HandMotion();
   private recoil = new Recoil();
   private raf = 0;
@@ -89,7 +92,8 @@ export class HeldStage {
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshLambertMaterial({ map: this.ground })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; y.add(floor);
     this.scenery();
     const t = this.table; t.background = new THREE.Color(0x15152a); t.add(new THREE.HemisphereLight(0xeaf0ff, 0x40405c, 1.5)); const key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(1.2, 2, 2.4); t.add(key, this.spin);
-    this.hand.scene.add(this.hands.group);
+    this.hand.scene.add(this.hands.group, this.fistLight);
+    this.glow.shadow.mapSize.set(256, 256); this.glow.shadow.camera.near = 0.02; this.glow.shadow.bias = -0.002;
     void room(this.r).then((e) => { if (this.dead) return; this.table.environment = e; this.yard.environment = e; this.yard.environmentIntensity = 0.35; this.dirty = true; });
     /* A skin put on while it is held still is drawn too (it waited for the next move). */
     this.offWorn = onWorn(() => { this.dirty = true; this.wake(); });
@@ -134,6 +138,8 @@ export class HeldStage {
     if (m.kind === "lantern") this.turn = Math.PI;
     this.spin.add(fit);
     this.moves = movesOf(m.kind, m.clips.map((c) => c.name));
+    /* a ring that carries its own light casts your shadow in it (note 56: "light traced shadow") */
+    this.glow.castShadow = m.kind === "ring" && ringLevel(m.scene) !== null;
     const clip = o.clip ? this.moves.find((x) => x.clip === o.clip && (x.own || x.id === "use" || x.id === "reload" || x.id === "idle")) : undefined;
     if (clip) this.go(clip.id); else if (!this.touring && same && this.moves.some((x) => x.id === same)) this.go(same); else this.all();
     this.dirty = true; this.onChange?.(); this.wake();
@@ -204,9 +210,18 @@ export class HeldStage {
     /* the shot's flash on you and the grass; a charging lantern's light */
     const firing = kind === "gun" && /fire|burst/i.test(now.clip ?? "") && this.t < 0.09, muzzle = this.man.root.position;
     this.flash.intensity = firing ? 14 : 0; this.flash.position.set(muzzle.x, 1.4, muzzle.z + 0.9);
-    this.glow.intensity = ease(this.glow.intensity, lit ? 10 : kind === "ring" && /fire|beam|charge|power_on/i.test(now.clip ?? "") ? 2.5 : 0, 6);
-    this.glow.color.set(kind === "ring" ? 0x58ff86 : /blue/i.test(this.model.url) ? 0x6fb7ff : /red/i.test(this.model.url) ? 0xff6a55 : 0x9dffb0); this.glow.position.set(kind === "ring" ? -0.25 : 0.25, 1.35, 0.65);
+    if (kind === "ring") this.ringLights(now.clip ?? "", dt);
+    else { this.glow.intensity = ease(this.glow.intensity, lit ? 10 : 0, 6); this.glow.position.set(0.25, 1.35, 0.65); this.fistLight.intensity = 0; }
+    this.glow.color.set(kind === "ring" ? 0x58ff86 : /blue/i.test(this.model.url) ? 0x6fb7ff : /red/i.test(this.model.url) ? 0xff6a55 : 0x9dffb0);
     if (!this.look.own) this.look.yaw += dt * 0.35;
+  }
+  /** 💍 RINGTEN2: a ring's own light, as its clip sets it, on you and the grass (third person) and on your fist (first). */
+  private ringLights(clip: string, dt: number) {
+    const man = this.man.item?.root, fp = this.hands.item?.root, at = man?.getObjectByName("fx_light"), f = fp?.getObjectByName("fx_light");
+    this.glow.intensity += (ringLight(ringLevel(man), clip) - this.glow.intensity) * (1 - Math.exp(-dt * 14));
+    if (at) at.getWorldPosition(this.glow.position); else this.glow.position.set(-0.25, 1.35, 0.65);
+    this.fistLight.intensity = f ? ringLight(ringLevel(fp), clip) * FIST : 0;
+    if (f) f.getWorldPosition(this.fistLight.position);
   }
   private draw() {
     const r = this.r, H = r.domElement.height / r.getPixelRatio();
@@ -239,7 +254,7 @@ export class HeldStage {
   state() {
     const n = (v: number) => Math.round(v * 1000) / 1000;
     return {
-      url: this.model?.url ?? null, kind: this.model?.kind ?? null, move: this.now?.id ?? null, clip: this.hands.item?.shot.now ?? "", touring: this.touring, paused: this.paused, moves: this.moves.map((m) => m.id), aim: n(this.aim), walk: n(this.walk), gone: n(this.gone), skin: this.man.body.worn,
+      url: this.model?.url ?? null, kind: this.model?.kind ?? null, light: { you: n(this.glow.intensity), fist: n(this.fistLight.intensity), shadow: this.glow.castShadow }, move: this.now?.id ?? null, clip: this.hands.item?.shot.now ?? "", touring: this.touring, paused: this.paused, moves: this.moves.map((m) => m.id), aim: n(this.aim), walk: n(this.walk), gone: n(this.gone), skin: this.man.body.worn,
       miss: { right: n(this.man.miss.right), left: n(this.man.miss.left) }, frames: this.frames, side: this.side, panes: this.panes.map((p) => p.id), gun: this.model?.gun ?? null, part: !!this.part, kick: n(this.recoil.pitch), ok: [this.hands.group, this.man.root].every((g) => { let ok = true; g.traverse((o) => { if (![...o.position.toArray(), ...o.quaternion.toArray()].every((x) => Number.isFinite(x))) ok = false; }); return ok; }),
     };
   }
