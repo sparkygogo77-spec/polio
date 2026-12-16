@@ -81,6 +81,18 @@ export function movesOf(kind: HeldKind, clips: readonly string[]): Move[] {
   }
   return out;
 }
+/**
+ * 💍 RINGTEN2 (J, 15 Dec 2026, note 56: "we will have to create light traced shadow green fog or something to get really
+ * good glowing effects, attempt those for me"): a ring's see-through glow parts (`fx_` rays, fog, halo) are drawn as added
+ * light, and its own light, the x scale of its `fx_light` node (0.001 dark, 1 full, up to 2 in a flash), lights your fist,
+ * you and the grass green. `level` null: a ring with no `fx_light` keeps the old rule, a fixed glow while it fires, beams
+ * or charges. The number is the third-person light's strength; first person scales it to the fist's size.
+ */
+export const isGlowPart = (name: string) => /^fx_/i.test(name);
+export function ringLight(level: number | null, clip: string): number {
+  if (level === null || !Number.isFinite(level)) return /fire|beam|charge|power_on/i.test(clip) ? 2.5 : 0;
+  return Math.max(0, Math.min(2, level) - 0.02) * 2.2;
+}
 /** A round of moves names the clip it is about: that one opens. */
 export const moveFor = (moves: readonly Move[], clip?: string): Move | null => (clip ? moves.find((m) => m.clip === clip && m.id !== "walk" && m.id !== "aim") ?? null : null);
 /** The whole show, one after the other: the five, a gun fired from the hip and again aimed. */
