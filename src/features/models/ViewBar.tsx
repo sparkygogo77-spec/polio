@@ -26,7 +26,7 @@ import { openMarkup, useMarkup } from "@/features/markup/store";
 
 const ON = "rgba(63,182,255,.38)";
 /** 🎮 PLAYTEST: the playable web swing, loaded only when Play is pressed. */
-const Playtest = React.lazy(() => import("@/features/playtest/Playtest").then((m) => ({ default: m.Playtest })));
+
 /** 🦴 RIGBENCH: Rig mode (pick a bone, pose it, key a clip), loaded only when Rig is pressed. */
 /** 🌫 SANDREAL3: the first-person lab's panel (item, grip, clips, takes), docked on the sandbox's own Held view. */
 const LabPanel = React.lazy(() => import("@/features/fplab/FpLab").then((m) => ({ default: m.LabPanel })));
@@ -218,11 +218,9 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
           const st = stage(), tl = st?.timeline();
           /* 🦅 PLAYIN (J: "make sure the fights and play exist IN THIS SANDBOX"): in a sandbox, Play walks in it from
              right here (Play's own block world is "Old world"). */
-          if (st?.sandboxed) { toggleFly("walk"); return; }
-          setTakeOver(st?.src && tl ? { url: st.src, name: st.name, at: tl.time } : null);
-          if (st) { st.paused = true; st.dirty = true; }
-          setHeld(false);
-          setPlaying(true);
+          /* 🎛 SANDGUN3 (J, 16 Dec, note 195: "this place shouldnt exist these menus any of it"): Play's old test place (Tower, Flat,
+             Pillars, Bench, Creatures, Takes) is gone; Play walks in this world everywhere. */
+          void tl; toggleFly("walk");
         }}>
         <Gamepad2 style={{ width: 12, height: 12 }} />{flying === "fly" ? "Flying" : hand ? "Held" : flying ? "Playing" : "Play"}
       </button>
@@ -233,17 +231,13 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
           const st = stage();
           /* 🌍 ONEWORLD (playin.md Not done: "Held still opens Play's own block world"): in a sandbox, Held walks the one
              player through this sandbox's world from right here; pressed again, it lands. */
-          if (st?.sandboxed) {
+          if (st) {
             if (st.flyer?.on && st.flyer.hand) { st.land(); setFlying(null); setHand(false); return; }
             st.fly("walk");
             if (st.flyer) st.flyer.hand = true;
             setFlying("walk"); setHand(true);
             return;
           }
-          if (st) { st.paused = true; st.dirty = true; }
-          setTakeOver(null);
-          setHeld(true);
-          setPlaying(true);
         }}>
         <Flashlight style={{ width: 12, height: 12 }} />Held
       </button>
@@ -323,7 +317,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
         </div>,
         labStage.renderer.domElement.parentElement,
       ) : null}
-      {playing ? <React.Suspense fallback={null}><Playtest key={held ? "held" : "play"} take={held ? null : takeOver} lab={held} onClose={() => setPlaying(false)} /></React.Suspense> : null}
+
       <button type="button" data-model-still="" aria-label="Keep a still of this view" title="Keep a still of this view, with its camera, as a reference" disabled={busy}
         className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,146,56,.25)", border: "1px solid rgba(255,146,56,.6)" }} onClick={() => void shoot()}>
         <Camera style={{ width: 12, height: 12 }} />

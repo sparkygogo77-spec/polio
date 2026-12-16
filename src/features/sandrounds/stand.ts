@@ -11,6 +11,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ModelStage } from "@/features/models/viewer";
 import { changedParts, colsFor, feelOf, gridSpots, isEffect, newParts, partName, type Feel } from "./rules";
+import { sigOf } from "@/features/models/held/partRates";
 import { Shot } from "./shot";
 import { clone as copyOf } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { hear, load } from "@/features/soundear/ear";
@@ -66,6 +67,24 @@ export class RoundStand {
   });
   /** What is new is lit on the model. */
   lit = true;
+  /** 🎛 SANDGUN3 (J, 16 Dec, note 169: "this is how the selected box is supposed to highlight the part when i click its floating box but
+   *  in and out and never any lines except for the one blue one"): the part whose card was pressed, glowing blue in and out. */
+  picked = "";
+  private pickMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+    uniforms: { t: { value: 0 }, c: { value: new THREE.Color(0x3d8bff) } },
+    vertexShader: "varying vec3 n;varying vec3 v;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=normalize(-p.xyz);gl_Position=projectionMatrix*p;}",
+    fragmentShader: "uniform float t;uniform vec3 c;varying vec3 n;varying vec3 v;void main(){float rim=1.-abs(dot(normalize(n),normalize(v)));float k=.5+.5*sin(t*5.);float a=(.1+.25*k)+.75*rim*rim*(.35+.65*k);gl_FragColor=vec4(c,min(1.,a));}",
+  });
+  /** Press a card: its part glows; press it again, the glow goes. */
+  pick(part: string) { this.picked = this.picked === part ? "" : part; this.light(this.shown); this.onChange?.(); }
+  /** What a part is made of, so its score goes with it to another option (🎛 SANDGUN3). */
+  sigOfPart(part: string): string {
+    const c = this.shown; if (!c?.root) return "";
+    const g = new THREE.Group(); let any = false;
+    c.root.traverse((o) => { if ((o as THREE.Mesh).isMesh && (part === "root" || partName(o.name) === part)) { const m = o as THREE.Mesh; g.add(new THREE.Mesh(m.geometry)); any = true; } });
+    return any ? sigOf(g) : "";
+  }
   private ver = 0;
   private clock = 0;
   /** 🎪 SANDSTAGE: things go to the anvil; creatures and people stand on the ground; a croc round has a pond of its own. */
@@ -207,7 +226,16 @@ export class RoundStand {
   light(c: Cell | null) {
     for (const s of this.skin) s.removeFromParent();
     this.skin = [];
-    if (c?.root && this.lit && !c.item.sound) {
+    if (c?.root && this.picked && !c.item.sound) {
+      const on: THREE.Mesh[] = [];
+      c.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !/^__/.test(m.name) && (this.picked === "root" || partName(m.name) === this.picked)) on.push(m); });
+      for (const m of on) {
+        const sk = m as THREE.SkinnedMesh, s = sk.isSkinnedMesh ? new THREE.SkinnedMesh(m.geometry, this.pickMat) : new THREE.Mesh(m.geometry, this.pickMat);
+        if (sk.isSkinnedMesh) (s as unknown as THREE.SkinnedMesh).bind(sk.skeleton, sk.bindMatrix);
+        s.name = "__sandpick"; s.raycast = () => {}; s.frustumCulled = false; s.castShadow = false; s.renderOrder = 10;
+        m.add(s); this.skin.push(s);
+      }
+    } else if (c?.root && this.lit && !c.item.sound) {
       const on: THREE.Mesh[] = [];
       c.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && c.fresh.includes(partName(m.name))) on.push(m); });
       for (const m of on) {
@@ -383,7 +411,7 @@ export class RoundStand {
     }
     const s = this.shown;
     if (s?.shot && (this.st.anvil!.state !== "lying" || s.shot.busy)) { s.shot.step(dt); moving = true; }
-    if (this.skin.length) { this.skinMat.uniforms.t!.value = this.clock; moving = true; }
+    if (this.skin.length) { this.skinMat.uniforms.t!.value = this.clock; this.pickMat.uniforms.t!.value = this.clock; moving = true; }
     if (moving) { this.group.updateMatrixWorld(); this.st.dirty = true; this.st.sun.stale ||= !!this.old.length; }
   }
   private drop(c: Cell) {
@@ -539,7 +567,7 @@ export class RoundStand {
       if (c === one && !st.flyer?.on) { const mx = p.x - px, mz = p.z - pz; st.controls.target.x += mx; st.controls.target.z += mz; st.camera.position.x += mx; st.camera.position.z += mz; }
     }
     if (this.own) this.welcome(dt);
-    if (this.skin.length) this.skinMat.uniforms.t!.value = this.clock;
+    if (this.skin.length) { this.skinMat.uniforms.t!.value = this.clock; this.pickMat.uniforms.t!.value = this.clock; }
     this.group.updateMatrixWorld(); st.dirty = true;
   }
   private away() { this.light(null); for (const c of this.cells) this.drop(c); this.cells = []; }

@@ -13,7 +13,6 @@ import * as React from "react";
 import type { RouteProps } from "@/core/types";
 import { type Clip, type Take, sampleTake } from "./clip";
 import { LabRig, type Grip, type PlayHost, type View } from "./stage";
-import { Playtest } from "@/features/playtest/Playtest";
 import lanternCharge from "./clips/lantern-charge.json";
 import ringConstruct from "./clips/ring-construct.json";
 import gripDefaults from "./grips.json";
@@ -51,13 +50,10 @@ const on = "border-accent bg-accent/15 text-fg";
  * Play's menu): Play shows this panel at its right. /fplab only opens Play in that view.
  */
 export function FpLab(_props: RouteProps) {
-  return (
-    <div data-fplab-page="" className="flex min-h-0 w-full" style={{ height: "calc(100dvh - var(--topbar-h, 44px))" }}>
-      <div data-playtest-dock="" className="relative min-w-0 flex-1 overflow-hidden">
-        <Playtest onClose={() => window.history.back()} lab />
-      </div>
-    </div>
-  );
+  /* 🎛 SANDGUN3 (J, 16 Dec, note 195: "this place shouldnt exist these menus any of it"): the old test place is gone; this address
+     goes to the Builder, where Held and Play walk the one world. */
+  React.useEffect(() => { window.location.replace("/builder"); }, []);
+  return <div data-fplab-page="" data-fplab-gone="" className="p-4 text-sm text-fg-muted">The old test place is gone: Held and Play are in the Builder's world now.</div>;
 }
 
 /** The held-item panel docked in Play: item, grip, clips, takes and verdicts, 1st / 3rd person. */
