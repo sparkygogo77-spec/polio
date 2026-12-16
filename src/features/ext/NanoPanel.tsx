@@ -21,6 +21,7 @@ import * as React from "react";
 import { HELPER_ORIGIN } from "../agents/context";
 import { NanoModels } from "./NanoModels";
 import { GeminiWaiting, type Held } from "./GeminiWaiting";
+import { NeonPanel } from "./NeonPanel";
 import { NanoReview, reviewable, type NanoDrawing } from "./NanoReview";
 import { KINDS, canMake, chatOptions, chatUrlFor, fullPrompt, makeWill, type ChatOption, type ChatPick, type MakeKind } from "./nanoMake";
 
@@ -142,6 +143,8 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
 
       <div className="flex min-h-0 flex-1 flex-wrap overflow-y-auto">
       <div data-nano-main="" className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto px-3 py-2.5" style={{ flex: "1 1 340px", maxHeight: "100%" }}>
+        {/* ♊ NEONLEAD: Neon, J's Gemini coordinator: on/off, Stop, its last round, and his scores of its prompts. */}
+        <NeonPanel call={call} onSaid={setSaid} />
         {st?.held ? <GeminiWaiting held={st.held} call={call} onSaid={setSaid} onChanged={() => void read()} /> : null}
         {/* ♊ GEMREVIEW2: prepare Gemini's review of any branch from here; it lands in Waiting for your yes, and only Send sends it. */}
         <form data-nano-review-branch="" className="flex shrink-0 flex-wrap items-center gap-1.5" style={{ fontSize: 11.5, color: DIM }}

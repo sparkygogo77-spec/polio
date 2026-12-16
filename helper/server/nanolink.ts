@@ -37,7 +37,10 @@ export const GEMINI_URL = "https://gemini.google.com/app";
 export const NANO_PROMPT_MAX = 30_000;
 export const NANO_PICS_MAX = 10;
 const PIC_MAX_BYTES = 15 << 20;
-const ANSWER_WAIT_MS = 5 * 60_000;
+/** ♊ NEONLEAD (J, 16 Dec: the Desert Eagle reference failed "Gemini took longer than 5 minutes"): long picture jobs get 15, with a "still working" line each minute. */
+export const ANSWER_WAIT_MS = 15 * 60_000;
+/** ♊ NEONLEAD: while J has words in Gemini's box (he is typing there), a job waits this long for him before giving up; it never moves the window away from his words. */
+export const TYPING_WAIT_MS = 3 * 60_000;
 /** With files to read (an audit of code), Gemini gets longer. */
 const FILES_WAIT_MS = 20 * 60_000;
 
@@ -212,6 +215,7 @@ const RESPONSE = "model-response, [data-test-id=model-response], .model-response
 /** Runs one job on Gemini's page and returns the pictures it made as bytes, plus its words. */
 export async function driveOnce(page: NanoPage, job: { prompt: string; pictures: string[]; files?: string[]; fresh: boolean; chatUrl?: string }, url: string, setStep: (s: string) => void, waitMs = ANSWER_WAIT_MS): Promise<{ pictures: { mime: string; data: Buffer }[]; text: string; chatUrl: string; blocks: CodeBlock[]; tooBig: number }> {
   setStep("opening Gemini");
+  await waitForJ(page, setStep);
   const into = job.chatUrl ? chatLink(job.chatUrl, url) : null;
   if (job.chatUrl && !into) throw new Error("that chat link is not one of Gemini's chats");
   if (into) { if (sameChat(page.url(), into)) { /* already there */ } else { setStep("opening the chat you picked"); await page.goto(into, { waitUntil: "domcontentloaded" }); } }
@@ -248,6 +252,8 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
   for (;;) {
     if (Date.now() - t0 > waitMs) throw new Error(`Gemini took longer than ${Math.round(waitMs / 60_000)} minutes`);
     await page.waitForTimeout(1000);
+    const mins = Math.floor((Date.now() - t0) / 60_000);
+    if (mins >= 1) setStep(`Gemini is still working (${mins} min of ${Math.round(waitMs / 60_000)})`);
     const s = await page.evaluate((sel) => {
       const all = document.querySelectorAll(sel); const last = all[all.length - 1] as HTMLElement | undefined;
       const stop = !!document.querySelector('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button.stop-button');
@@ -301,6 +307,17 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
   setStep("saving the drawings");
   const { blocks, tooBig } = await readBlocks(last);
   return { pictures, text, chatUrl: page.url(), blocks, tooBig };
+}
+
+/** ♊ NEONLEAD: J's words in Gemini's box = he is typing there. Wait for him (his words are never cleared or sent). */
+export async function waitForJ(page: NanoPage, setStep: (s: string) => void, maxMs = TYPING_WAIT_MS): Promise<void> {
+  const typed = () => page.evaluate((sel) => { const e = document.querySelector(sel); return !!e && !!(e.textContent ?? "").trim(); }, EDITOR).catch(() => false);
+  const until = Date.now() + maxMs;
+  while (await typed()) {
+    if (Date.now() > until) throw new Error("you were typing in Gemini's box, so nothing was sent (it goes at the next press)");
+    setStep("waiting: you are typing in Gemini");
+    await page.waitForTimeout(2000);
+  }
 }
 
 /* ---------- ♊ GEMREVIEW: the answer's svg and html code blocks ---------- */
@@ -439,7 +456,7 @@ async function pump(pleo: string, deps: NanoDeps): Promise<void> {
   let back: { page: NanoPage; url: string } | null = null; // ♊ GEMREVIEW2: a Lead plan leaves J's chat where it was
   try {
     const page = await nanoPage(pleo, deps);
-    if (run.from === "coordinator") back = { page, url: page.url() };
+    if (run.from === "coordinator" || run.from === "neon") back = { page, url: page.url() }; // ♊ NEONLEAD: Neon's round too
     if (nanoBackground(pleo) && !link.hidden) await tuck(link, page);
     const abs = run.picturesIn.map((p) => checkPicture(pleo, p)).filter((p): p is string => !!p);
     const got = await driveOnce(page, { prompt: run.prompt, pictures: abs, files: run.filesIn, fresh: run.fresh, chatUrl: run.intoChat }, deps.url ?? GEMINI_URL, (s) => { run.step = s; }, run.filesIn?.length ? FILES_WAIT_MS : ANSWER_WAIT_MS);

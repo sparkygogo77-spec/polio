@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { basename, isAbsolute, join, normalize, sep } from "node:path";
 import { hasKey } from "./ext.ts";
 import { doorAgent, runJob, type DoorDeps } from "./gemini.ts";
-import { chatLink, checkPicture, GEMINI_URL, NANO_PROMPT_MAX, queueNano, readRuns, type NanoDeps, type NanoRun } from "./nanolink.ts";
+import { chatLink, checkPicture, GEMINI_URL, NANO_PICS_MAX, NANO_PROMPT_MAX, queueNano, readRuns, type NanoDeps, type NanoRun } from "./nanolink.ts";
 
 const FILE_MAX = 8 << 20;
 const NAME = /^([a-z0-9-]{1,40})--([\w.-]{1,80})\.json$/i;
@@ -182,6 +182,52 @@ export function dropHeld(pleo: string, b: Raw): Done {
   try { move(pleo, name, "no"); } catch { return no(404, GONE); }
   answer(pleo, m[1]!, m[2]!, { ok: false, error: "J pressed Not now: it was not sent" });
   return { ok: true, says: "Put away. Nothing was sent." };
+}
+
+/**
+ * ♊ NEONLEAD (J, 16 Dec: "send all of our design requests at once … all of these having to be individually sent is
+ * difficult, have one neon chat sort it out"): ONE press sends every waiting picture prompt as one message into the one
+ * Neon chat. Neon sorts them, writes each picture prompt itself and makes them there, one after another. A message holds
+ * at most NANO_PICS_MAX pictures, so a big pile goes as a few messages into the same chat, one after the other.
+ * Only prompts for Gemini in Brave that can go (no stop, no parts: a code audit keeps its own press).
+ */
+export const SEND_ALL_HEAD = (n: number) => [
+  `Here are ${n} design request${n > 1 ? "s" : ""} from J's Claude chats, all at once. You are Neon, J's art lead.`,
+  "1. Sort them: group the ones about the same thing, put the most important first.",
+  "2. For each one, write your own picture prompt in this shape: Subject · Real reference (the real object it is based on) · Views (front, side, top, 3/4) · Materials and colours · Lighting · What to avoid. No Minecraft or blocky look unless the request asks for it (mobs are blocky and textured).",
+  "3. Then make the pictures here, one request after another, each headed with its number and title, so J can match them.",
+  "",
+].join("\n");
+export function sendAllHeld(pleo: string, nano: NanoDeps, chatUrl?: string): Done & { batches?: number; count?: number } {
+  const all = namesIn(dirOf(pleo)).map((n) => ({ n, j: load(pleo, n) })).filter((x) => x.j && x.j.held.road === "nano" && !x.j.held.stop && !x.j.parts.length && !x.j.files.length) as { n: string; j: NonNullable<ReturnType<typeof load>> }[];
+  if (!all.length) return no(400, "nothing is waiting that can go together (a code review or a model from ＋ Models keeps its own Send)");
+  const into = chatUrl ? chatLink(chatUrl, nano.url ?? GEMINI_URL) ?? undefined : undefined;
+  const batches: (typeof all)[] = [];
+  let cur: typeof all = [], pics = 0;
+  for (const x of all) {
+    if (cur.length && pics + x.j.pictures.length > NANO_PICS_MAX) { batches.push(cur); cur = []; pics = 0; }
+    cur.push(x); pics += Math.min(NANO_PICS_MAX, x.j.pictures.length);
+  }
+  if (cur.length) batches.push(cur);
+  let first = true;
+  for (const b of batches) {
+    let k = 0;
+    const body = b.map((x, i) => { const p = x.j.pictures.slice(0, NANO_PICS_MAX).map(() => `[attached picture ${++k}]`).join(" "); return `## ${all.indexOf(x) + 1}. ${x.j.held.title}${x.j.held.from ? ` (from ${x.j.held.from})` : ""}\n${x.j.held.prompt}${p ? `\n${p}` : ""}${i < b.length - 1 ? "\n" : ""}`; }).join("\n");
+    const prompt = (SEND_ALL_HEAD(all.length) + body).slice(0, NANO_PROMPT_MAX);
+    if (hasKey(prompt)) return no(400, "one of them looks like it holds a key: keys never go to Gemini");
+    for (const x of b) { try { move(pleo, x.n, "sent"); } catch { /* pressed twice */ } }
+    /* the first message makes the Neon chat when there is none yet; the rest follow it into "the chat open now" */
+    const { done } = queueNano(pleo, { prompt, pictures: b.flatMap((x) => x.j.pictures.slice(0, NANO_PICS_MAX)).slice(0, NANO_PICS_MAX), fresh: !into && first, chatUrl: into, from: "neon", title: `♊ Send all: ${b.length} design request${b.length > 1 ? "s" : ""}` }, nano);
+    first = false;
+    void done.then((r) => {
+      for (const x of b) {
+        const m = NAME.exec(x.n)!;
+        if (r.state === "done") answer(pleo, "nano", m[2]!, { ok: true, together: b.length, id: r.id, pictures: r.pictures.map((p) => join(pleo, p)), text: r.text ?? "", chatUrl: r.chatUrl ?? "" });
+        else hold(pleo, "nano", m[2]!, { ...x.j.raw, lastError: r.error ?? "it did not go" });
+      }
+    }).catch(() => undefined);
+  }
+  return { ok: true, says: `Sent all ${all.length} to the Neon chat${batches.length > 1 ? ` in ${batches.length} messages (10 pictures each at most)` : " in one message"}: it sorts them and makes the pictures there.`, batches: batches.length, count: all.length };
 }
 
 /** One attached file of a waiting prompt: only what a waiting prompt names can be read. n counts pictures, files, then each part's files. */
