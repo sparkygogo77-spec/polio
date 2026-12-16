@@ -2,8 +2,9 @@
  * 🌊 SIMVIEW part 2 (J: "I should have an entire optimally generated sea"): the endless block world drawn round what the
  * camera looks at (`creatures/terrain.ts` decides every block). Cheap by build: one InstancedMesh of blocks and one of
  * plants per 32 × 32 chunk (2 draw calls a chunk, 25 chunks), built once when it comes into reach and dropped (freed)
- * when it is two chunks out; three.js culls the chunks out of view; blocks receive the sun's shadow but cast none; the
- * water is one plane that rides with the camera.
+ * when it is two chunks out; three.js culls the chunks out of view; blocks receive the sun's shadow but cast none.
+ * 🌍 SANDWORLD (J, note 64: "the water seems to be a level that bleeds over the entire generated world"): water is a
+ * square on each wet column of a chunk, built with it, never one plane riding under the whole map and past its edge.
  *
  * 🌍 ONEWORLD: a drawer of one `World` (`world/world.ts` genWorld): every question about ground and water goes there.
  */
@@ -12,7 +13,7 @@ import { CHUNK, COLOURS, LAND_WATER, RADIUS, blockAt, chunksAround, columnDepth,
 import { BLOCK_SHADED, FLOWERS, GRASS_BLOCK, LOG_BOX, blockMaterial, flowerMaterial, leafMaterial } from "./mcLook";
 import { LOOK } from "./gameLook";
 import { genWorld, type World } from "@/features/world/world";
-import { CROSS, dropChunk, plantMaterial, waterMaterial, wobble } from "@/features/world/mesh";
+import { CROSS, WATER_TOP, dropChunk, plantMaterial, waterMaterial, wobble } from "@/features/world/mesh";
 /* 🌍 ONEWORLD: the water look and the plant cross live once in `world/mesh.ts` (placeWorld.ts shares them) */
 export { WATER, waterMaterial } from "@/features/world/mesh";
 
@@ -30,7 +31,8 @@ export class GenWorld {
   private leafMat = leafMaterial();
   private plantMat = plantMaterial();
   private flowerMat = flowerMaterial();
-  readonly water: THREE.Mesh | null = null;
+  /** 🌍 SANDWORLD: one water look shared by every chunk's water squares (named gen_water). */
+  private waterMat = waterMaterial();
   private at = "";
   built = 0;
   /** 🌊 SIMVIEW2 (J, 2 Dec: "generate as big of an area as i need"): how many chunks out from the middle are built. */
@@ -42,15 +44,8 @@ export class GenWorld {
   constructor(readonly ground: Ground, readonly seed = 5) {
     this.world = genWorld(ground, seed);
     this.group.name = `gen_${ground}`;
-    /* 🌊 SIMVIEW3: the land has lakes now, so its water plane is drawn too (under dry ground it never shows). */
+    /* 🌊 SIMVIEW3: the land has lakes; their top (the water squares are built per chunk, 🌍 SANDWORLD) */
     this.surface = ground === "sea" ? 0 : LAND_WATER;
-    {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(CHUNK, CHUNK).rotateX(-Math.PI / 2), waterMaterial());
-      m.name = "gen_water";
-      m.scale.set(RADIUS * 2 + 3, 1, RADIUS * 2 + 3);
-      this.water = m;
-      this.group.add(m);
-    }
   }
 
   /** A bigger or smaller area: chunks out from the middle (1 to 12); built at once round the last spot. */
@@ -58,7 +53,6 @@ export class GenWorld {
     const n = Math.max(1, Math.min(12, Math.round(r)));
     if (n === this.radius) return false;
     this.radius = n;
-    this.water?.scale.set(n * 2 + 3, 1, n * 2 + 3);
     this.at = "";
     return this.follow(x, z);
   }
@@ -83,9 +77,8 @@ export class GenWorld {
   /** The nearest dry spot (itself when dry). */
   nearestDry(x: number, z: number): [number, number] { return this.world.nearestDry(x, z); }
 
-  /** Chunks round this spot built, far ones freed; the water follows. Cheap when the spot stays in its chunk. */
+  /** Chunks round this spot built (water with them), far ones freed. Cheap when the spot stays in its chunk. */
   follow(x: number, z: number): boolean {
-    if (this.water) this.water.position.set(Math.round(x), this.surface, Math.round(z));
     const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
     if (key === this.at) return false;
     this.at = key;
@@ -102,11 +95,12 @@ export class GenWorld {
   private build(cx: number, cz: number): THREE.Object3D {
     const g = new THREE.Group();
     g.name = `gen_chunk_${cx}_${cz}`;
-    const cols: { x: number; z: number; h: number; d: number; top: string; under: string }[] = [];
+    const cols: { x: number; z: number; h: number; d: number; top: string; under: string; wet: number | null }[] = [];
     let n = 0;
     for (let i = 0; i < CHUNK; i++) for (let k = 0; k < CHUNK; k++) {
       const x = cx * CHUNK + i, z = cz * CHUNK + k, h = heightAt(this.ground, x, z, this.seed), d = columnDepth(this.ground, x, z, this.seed), b = blockAt(this.ground, x, z, this.seed);
-      cols.push({ x, z, h, d, top: COLOURS[b], under: UNDER[b] ?? COLOURS[b] });
+      const t = this.world.waterAt(x + 0.5, z + 0.5);
+      cols.push({ x, z, h, d, top: COLOURS[b], under: UNDER[b] ?? COLOURS[b], wet: t !== null && t > h ? t : null });
       n += d;
     }
     /* 🖼 SHOWCASE: a grass top is a real grass block (green top, dirt sides); every other block takes its colour */
@@ -130,6 +124,14 @@ export class GenWorld {
     g.add(blocks);
     grass.receiveShadow = true; grass.computeBoundingSphere(); grass.name = "gen_grass";
     g.add(grass);
+    /* 🌍 SANDWORLD (note 64): a water square on each wet column only, at its water's top */
+    const wet = cols.filter((col) => col.wet !== null);
+    if (wet.length) {
+      const wm = new THREE.InstancedMesh(WATER_TOP, this.waterMat, wet.length);
+      wet.forEach((col, i) => { m.makeTranslation(col.x + 0.5, col.wet!, col.z + 0.5); wm.setMatrixAt(i, m); });
+      wm.receiveShadow = true; wm.castShadow = false; wm.renderOrder = 1; wm.computeBoundingSphere(); wm.name = "gen_water";
+      g.add(wm);
+    }
     const trees = treesOf(this.ground, cx, cz, this.seed);
     if (trees.length) {
       const logN = trees.reduce((s, t) => s + t.logs.length, 0), leafN = trees.reduce((s, t) => s + t.leaves.length, 0);
@@ -178,13 +180,13 @@ export class GenWorld {
 
   private drop(o: THREE.Object3D) { dropChunk(o); /* im.dispose() for each instanced mesh */ }
 
-  stats() { return { chunks: this.chunks.size, built: this.built, calls: this.chunks.size * 2 + (this.water ? 1 : 0) }; }
+  stats() { return { chunks: this.chunks.size, built: this.built, calls: this.chunks.size * 3 }; }
 
   dispose() {
     for (const o of this.chunks.values()) this.drop(o);
     this.chunks.clear();
     this.blockMat.dispose(); this.leafMat.dispose(); this.plantMat.dispose(); this.flowerMat.dispose();
-    if (this.water) { this.water.geometry.dispose(); (this.water.material as THREE.Material).dispose(); }
+    this.waterMat.dispose();
     this.group.removeFromParent();
   }
 }

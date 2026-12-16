@@ -50,6 +50,8 @@ export function dayFrame(st: ModelStage): boolean {
       /* its own colours: the sky's are shared by every view */
       if (u.top!.value === SKY_TOP) { u.top!.value = SKY_TOP.clone(); u.horizon!.value = SKY_HORIZON.clone(); }
       (u.top!.value as THREE.Color).setRGB(...d.top); (u.horizon!.value as THREE.Color).setRGB(...d.horizon);
+      /* 🌍 SANDWORLD: the stars and the moon come out as the sun goes down (gone by 2° over, full by 10° under) */
+      if (u.night) u.night.value = Math.max(0, Math.min(1, (2 - d.height) / 12)) ** 1.5;
       look.haze.color.setRGB(...d.horizon);
     } else w.hour = NaN;
     st.isDirtyNow();
