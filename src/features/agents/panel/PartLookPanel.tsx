@@ -16,7 +16,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { LookMenu, type MenuChat } from "./fontboard/LookMenu";
 import { ConfirmBar } from "./fontboard/ConfirmBar";
-import { anyLookCss, markOf } from "./fontboard/anyPart";
+import { anyLookCss, markName, markOf } from "./fontboard/anyPart";
 import { useAllPartLooks } from "./partLook";
 import { ShineCss } from "./StepBits";
 import { MenuGuard } from "@/core/context-menu/MenuGuard";
@@ -34,9 +34,9 @@ function partAt(target: Element): { el: Element; name: string } | null {
   if (target.closest("input, textarea, [contenteditable=true], [data-panelfont-menu], [data-cpanel-files-model], [data-qcards-answer]")) return null;
   const chain: Element[] = [];
   for (let e: Element | null = target; e && e !== left && chain.length < 6; e = e.parentElement) chain.push(e);
-  const name = markOf(chain.map((e) => e.getAttributeNames()));
+  const name = markOf(chain.map((e) => e.getAttributeNames().map((a): [string, string] => [a, e.getAttribute(a) ?? ""])));
   if (!name) return null;
-  const el = chain.find((e) => e.hasAttribute(name.slice(3))) ?? target;
+  const el = chain.find((e) => e.hasAttribute(markName(name))) ?? target;
   return { el, name };
 }
 

@@ -37,6 +37,10 @@ export const useAskWanted = create<{ id: string; n: number }>(() => ({ id: "", n
 export const wantSmallAsk = (id: string) => useAskWanted.setState((s) => ({ id, n: s.n + 1 }));
 
 const key = (on: boolean, tone = "#fff"): React.CSSProperties => ({ height: 19, maxWidth: 170, padding: "0 7px", borderRadius: 5, fontSize: 10.5, fontWeight: 700, lineHeight: "17px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "pointer", color: on ? "#04121c" : INK, background: on ? tone : "#ffffff0d", border: `1px solid ${on ? tone : "#ffffff2e"}` });
+/** ⭐ RATEPANEL (J, 15 Dec, notes 15 and 22: "the questions being listed like this … is a headache"; "make questions look
+ *  better"): a label that repeats its letter ("A · Tall dominoes" on key A) loses it; folded, an answer is its letter alone. */
+export const bareChoice = (key: string, label: string) => label.replace(new RegExp(`^\\s*${key.replace(/[^A-Za-z0-9]/g, "")}\\s*[·:.)\\-]\\s*`, "i"), "").trim() || label;
+const letter = (on: boolean, tone: string): React.CSSProperties => ({ width: 22, height: 22, padding: 0, borderRadius: 6, fontSize: 11, fontWeight: 900, lineHeight: "20px", textAlign: "center", cursor: "pointer", color: on ? "#04121c" : tone, background: on ? tone : `${tone}14`, border: `1px solid ${tone}66` });
 const quiet: React.CSSProperties = { padding: 0, border: 0, background: "transparent", font: "inherit", fontSize: 10.5, color: DIM, cursor: "pointer" };
 
 export function SmallAsk({ id, chat, who, tone, link, title, more, at, options, instant = false, multi = false, disabled = false, says: told, onSee, onAnswer, onSkip, extra, editWords = (o) => o.label, attrs, optionAttrs }: SmallAskProps) {
@@ -68,23 +72,23 @@ export function SmallAsk({ id, chat, who, tone, link, title, more, at, options, 
   const chosen = options.map((o) => o.key).filter((k) => picks.includes(k)).join(", ");
   return (
     <div ref={box} {...attrs} data-small-ask={id} data-small-ask-chat={chat} data-open={open ? "1" : "0"} role="group" aria-label={`${who} asks`}
-      style={{ display: "flex", flexDirection: "column", gap: 4, padding: "5px 8px", borderRadius: 8, background: "#ffffff0a", border: "1px solid #ffffff1c", color: INK, fontSize: 11.5, lineHeight: "16px", minWidth: 0 }}>
+      style={{ display: "flex", flexDirection: "column", gap: 5, padding: "6px 9px 7px", borderRadius: 9, background: `linear-gradient(90deg, ${tone}1f, #ffffff08 60%)`, border: "1px solid #ffffff17", borderLeft: `3px solid ${tone}`, color: INK, fontSize: 11.5, lineHeight: "16px", minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0 }}>
         {link ? <a data-small-ask-who="" href={link} title="Open this chat in the Claude app: an answer there reaches it at once" style={{ flex: "none", color: tone, fontWeight: 700, textDecoration: "none" }}>{who}</a> : <b data-small-ask-who="" style={{ flex: "none", color: tone }}>{who}</b>}
         <span data-small-ask-title="" role="button" tabIndex={0} aria-expanded={open} title={open ? "Fold it" : title} onClick={() => { if (window.getSelection()?.toString()) return; setOpen((v) => !v); }} onKeyDown={(e) => { if (e.key === "Enter") setOpen((v) => !v); }}
-          style={{ flex: "1 1 auto", minWidth: 0, cursor: "pointer", ...(open ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{title}</span>
+          style={{ flex: "1 1 auto", minWidth: 0, cursor: "pointer", ...(open ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", overflowWrap: "anywhere", fontWeight: 600 }) }}>{title}</span>
         <span style={{ flex: "none", color: DIM, fontSize: 10 }}>{ageWords(at)}</span>
       </div>
       {open && more ? <div data-small-ask-more="" style={{ color: DIM, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{more}</div> : null}
-      {open ? options.filter((o) => o.desc && o.desc !== o.label).map((o) => <div key={o.key} style={{ color: DIM, overflowWrap: "anywhere" }}><b style={{ color: INK }}>{instant ? o.label : o.key.toUpperCase()}</b> {o.desc}</div>) : null}
-      <div style={{ display: "flex", flexWrap: open ? "wrap" : "nowrap", alignItems: "center", gap: 4, minWidth: 0 }}>
+      {open ? options.filter((o) => !instant || (o.desc && o.desc !== o.label)).map((o) => <div key={o.key} data-small-ask-line={o.key} style={{ color: DIM, overflowWrap: "anywhere" }}><b style={{ color: tone }}>{instant ? o.label : o.key.toUpperCase()}</b> {instant ? "" : <span style={{ color: INK }}>{bareChoice(o.key, o.label)}</span>}{o.desc && o.desc !== o.label ? ` · ${o.desc}` : ""}</div>) : null}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, minWidth: 0 }}>
         {options.map((o) => {
           const on = picks.includes(o.key);
           return (
             <span key={o.key} style={{ display: "inline-flex", alignItems: "center", gap: 1, minWidth: 22, flex: "0 1 auto" }}>
-              <button type="button" {...optionAttrs?.(o)} data-small-ask-option={o.key} data-pick={o.pick ? "" : undefined} aria-pressed={instant ? undefined : on} disabled={off} title={[o.label, o.desc].filter(Boolean).join(": ")}
-                onClick={() => press(o)} style={{ ...key(on || (instant && !!o.pick), on ? "#fff" : tone), opacity: off ? 0.5 : 1 }}>
-                {instant ? o.label : <>{o.key.toUpperCase()}{o.label && o.label.toLowerCase() !== o.key.toLowerCase() ? ` ${o.label}` : ""}</>}
+              <button type="button" {...optionAttrs?.(o)} data-small-ask-option={o.key} data-pick={o.pick ? "" : undefined} aria-pressed={instant ? undefined : on} disabled={off} title={`${o.key.toUpperCase()} · ${[bareChoice(o.key, o.label), o.desc].filter(Boolean).join(": ")}`}
+                onClick={() => press(o)} style={{ ...(instant ? key(on || !!o.pick, on ? "#fff" : tone) : letter(on, tone)), opacity: off ? 0.5 : 1 }}>
+                {instant ? o.label : o.key.toUpperCase()}
               </button>
               {open ? <button type="button" data-small-ask-edit={o.key} aria-label={`Change "${o.label}" before it goes`} title="Change it before it goes" onClick={() => edit(o)} style={{ ...quiet, width: 16 }}>✎</button> : null}
             </span>

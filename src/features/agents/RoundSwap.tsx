@@ -75,7 +75,8 @@ import { LockedView, OverheadKey } from "@/features/hub/stage/LockedView";
 import type { GridView } from "@/features/hub/stage/body";
 import { openModel as openWorkspaceModel, toWorkspace } from "@/features/models/float/open";
 
-const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
+/* ⭐ RATEPANEL (J, note 84: "I got rid of this font a while ago what is it doing here"): his own font (the Builder's font setting), never a fixed monospace. */
+const mono = "var(--font-body, ui-sans-serif, system-ui, sans-serif)";
 const INK = "#f6f1ff", SOFT = "#d9d0ee";
 /** J's switch: rounds open straight in the full-screen view. */
 export const SWAP_FIRST_KEY = "polio.manager.swapFirst";

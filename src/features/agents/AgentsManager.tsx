@@ -1182,7 +1182,7 @@ function Slides({ slides, at, base, onStep, onBack, onChoose, onAnswer, onDelete
   if (!s) return null;
   const small: React.CSSProperties = { height: 28, padding: "0 12px", borderRadius: 8, fontSize: 12, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
   return (
-    <div ref={box} data-manager-slides={slides.length} data-slide-at={at} onWheel={wheel} className="absolute inset-0 z-30 flex flex-col gap-2 overflow-y-auto p-3" style={{ background: expand ? "transparent" : "rgba(6,3,12,.9)", color: INK, fontFamily: mono, textShadow: expand ? EDGE : undefined }}>
+    <div ref={box} data-manager-slides={slides.length} data-slide-at={at} onWheel={wheel} className="absolute inset-0 z-30 flex flex-col gap-2 overflow-y-auto p-3" style={{ background: expand ? "transparent" : "rgba(6,3,12,.9)", color: INK, fontFamily: "var(--font-body, ui-sans-serif, system-ui, sans-serif)" /* ⭐ RATEPANEL, note 84: his font */, textShadow: expand ? EDGE : undefined }}>
       <div data-slide-main="" className="relative flex min-h-0 flex-1 flex-col gap-2">
       {/* 🔀 SWAP (J, 7:55 pm: the title wrapped a word a line between the buttons): the buttons in one row, the title and question full width under them. */}
       <div data-manager-slides-bar="" className="flex shrink-0 items-center gap-2 overflow-x-auto" style={{ whiteSpace: "nowrap", scrollbarWidth: "none" }}>
