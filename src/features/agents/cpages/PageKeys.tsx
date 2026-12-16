@@ -9,7 +9,7 @@ import * as React from "react";
 import { Ellipsis, LayoutGrid } from "lucide-react";
 import { InfoTip } from "../queue/InfoTip";
 import { useAnswered } from "../coordpanel/answered";
-import { LOOKS, LOOK_NAME, PAGE, PAGE_IDS, TALL_LOOKS, shownPages, type LookId, type PageId, type PagesState } from "./pages";
+import { LOOKS, LOOK_NAME, PAGE, PAGE_IDS, TALL_LOOKS, isFlat, shownPages, type LookId, type PageId, type PagesState } from "./pages";
 import { goHome, hideCPage, openCPage, setCLook, showCPage } from "./store";
 import { Thumb, type ThumbFacts } from "./Thumb";
 import { usePageFacts, type FactsFrom } from "./usePageFacts";
@@ -37,21 +37,26 @@ function Key({ page, on, shape, facts, count, last, onPick, look }: { page: Page
   const p = PAGE[page];
   const thumb = { tile: { height: 24 }, side: { height: 26 }, chip: { width: 30, height: 18, flex: "none" }, big: { height: 64 }, slim: { width: 22, height: 14, flex: "none" } }[shape] as React.CSSProperties;
   const row = shape === "chip" || shape === "slim";
-  const named = shape === "slim" || (look === "rowline" ? on : !row || on);
-  const flat = look === "flat";
+  /* 🏷 ICONS3, round properpages-look-3: four of D (flat). flatname names only the open key, as rowline does. */
+  const fewNames = look === "rowline" || look === "flatname";
+  const named = shape === "slim" || (fewNames ? on : !row || on);
+  const flat = isFlat(look);
+  const line = look === "flat" ? 2 : 3;
   /* A narrow key has no room for its name and its count side by side: the count sits in the picture's corner. */
   const inPicture = shape === "tile" || shape === "side";
   const number = count ? <b data-cpage-count={page} style={{ color: p.colour, fontWeight: 800, whiteSpace: "nowrap", ...(inPicture ? { position: "absolute", right: -1, bottom: -1, padding: "0 3px", borderRadius: "5px 0 2px 0", fontSize: 11, lineHeight: "12px", background: GROUND } : {}) }}>{count}</b> : null;
   return (
-    <span data-cpage-key-box={page} className="group relative flex min-w-0" style={{ flex: shape === "slim" ? "1 0 auto" : row ? (on ? "1 1 auto" : "0 0 auto") : shape === "tile" ? (look === "rowline" && !on ? "0.6 1 0" : "1 1 0") : "none" }}>
+    <span data-cpage-key-box={page} className="group relative flex min-w-0" style={{ flex: shape === "slim" ? "1 0 auto" : row ? (on ? "1 1 auto" : "0 0 auto") : shape === "tile" ? (fewNames && !on ? "0.6 1 0" : "1 1 0") : "none" }}>
       <InfoTip words={p.about}>
         <button type="button" data-cpage-key={page} aria-pressed={on} aria-label={`${p.name}${count ? `, ${count}` : ""}`} onClick={onPick}
           className="flex w-full min-w-0 transition-transform active:scale-[.97]"
           style={{ flexDirection: row ? "row" : "column", alignItems: row ? "center" : "stretch", gap: row ? 6 : 3, padding: row ? "3px 5px" : shape === "big" ? 8 : "4px 4px 3px", borderRadius: flat ? 0 : shape === "big" ? 10 : 7, cursor: "pointer", fontFamily: SANS, color: INK,
             ...(flat
-              ? { background: "transparent", border: "1px solid transparent", borderBottom: `2px solid ${on ? p.colour : "transparent"}`, boxShadow: "none" }
+              ? { background: look === "flattint" && on ? `linear-gradient(to top, ${p.colour}40, ${p.colour}0a 80%)` : "transparent", border: "1px solid transparent",
+                  borderTop: look === "flatbar" ? `2px solid ${p.colour}${on ? "" : "80"}` : "1px solid transparent", borderBottom: `${line}px solid ${on ? p.colour : "transparent"}`,
+                  boxShadow: look === "flatglow" && on ? `0 8px 10px -8px ${p.colour}, inset 0 -10px 12px -10px ${p.colour}` : "none" }
               : { background: on ? `linear-gradient(${p.colour}2e, ${p.colour}14), ${GROUND}` : GROUND, border: `1px solid ${on ? p.colour : "rgba(255,255,255,.16)"}`, boxShadow: on ? `0 0 7px ${p.colour}55` : "none" }) }}>
-          <span style={{ display: "block", position: "relative", minWidth: 0, opacity: on || shape === "big" ? 1 : 0.85, ...thumb }}><Thumb page={page} facts={facts} />{inPicture ? number : null}{page === "questions" && inPicture ? <span style={{ position: "absolute", left: -1, top: -1, padding: "0 3px", borderRadius: "2px 0 5px 0", background: GROUND }}><AnsweredRing size={10} /></span> : null}</span>
+          <span style={{ display: "block", position: "relative", minWidth: 0, opacity: on || shape === "big" ? 1 : look === "flatglow" ? 0.55 : 0.85, ...thumb }}><Thumb page={page} facts={facts} />{inPicture ? number : null}{page === "questions" && inPicture ? <span style={{ position: "absolute", left: -1, top: -1, padding: "0 3px", borderRadius: "2px 0 5px 0", background: GROUND }}><AnsweredRing size={10} /></span> : null}</span>
           {named ? (
             <span className="flex min-w-0 items-baseline" style={{ flex: row ? "1 1 auto" : undefined, gap: 4, fontSize: shape === "big" ? 13 : shape === "side" ? 8.5 : shape === "slim" ? 11 : 11, lineHeight: "13px", fontWeight: 700, justifyContent: row ? "flex-start" : inPicture ? "center" : "space-between" }}>
               <span className="min-w-0 truncate" style={{ color: on ? "#fff" : SOFT }}>{p.name}</span>
@@ -82,7 +87,7 @@ function LookGlyph({ look }: { look: LookId }) {
             : look === "rowline" ? <>{[2, 7.2, 10.6].map((x, i) => <rect key={x} x={x} y={2} width={i ? 2.6 : 4.4} height={4.4} rx={0.8} fill={k} />)}<rect x={2} y={7.4} width={4.4} height={1.2} rx={0.6} fill={k} /></>
             : look === "slim" ? [2, 7.4].map((x) => <rect key={x} x={x} y={2.4} width={4.6} height={2.2} rx={0.6} fill={k} />)
             : look === "grow" ? <><rect x={2} y={2} width={6} height={4.4} rx={0.8} fill={k} /><rect x={9} y={3.2} width={2} height={2} rx={0.5} fill={k} /><rect x={12} y={3.2} width={2} height={2} rx={0.5} fill={k} /></>
-            : look === "flat" ? <>{[2, 6.3, 10.6].map((x) => <rect key={x} x={x} y={2} width={3.4} height={4.4} rx={0.4} fill={k} opacity={0.7} />)}<rect x={2} y={7.4} width={3.4} height={1} fill={k} /></>
+            : isFlat(look) ? <>{[2, 6.3, 10.6].map((x) => <rect key={x} x={x} y={2} width={3.4} height={4.4} rx={0.4} fill={k} opacity={0.7} />)}<rect x={2} y={7.4} width={3.4} height={1} fill={k} /></>
             : [[2.2, 2.2], [8.6, 2.2], [2.2, 8.6], [8.6, 8.6]].map(([x, y]) => <rect key={`${x}${y}`} x={x} y={y} width={5.2} height={5.2} rx={1} fill={k} />)}
     </svg>
   );
@@ -137,7 +142,7 @@ function Frame({ s, from, away, covered, children }: FrameProps) {
           {more}
         </nav>
       ) : (
-        <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} shrink-0 items-stretch${s.look === "slim" ? " flex-wrap" : ""}`} style={{ gap: s.look === "flat" ? 2 : 4, padding: TALL_LOOKS.includes(s.look) ? "6px 6px 5px" : "4px 6px" }}>{keys(TALL_LOOKS.includes(s.look) ? "tile" : s.look === "slim" ? "slim" : "chip")}{more}</nav>
+        <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} shrink-0 items-stretch${s.look === "slim" ? " flex-wrap" : ""}`} style={{ gap: isFlat(s.look) ? 2 : 4, padding: TALL_LOOKS.includes(s.look) ? "6px 6px 5px" : "4px 6px" }}>{keys(TALL_LOOKS.includes(s.look) ? "tile" : s.look === "slim" ? "slim" : "chip")}{more}</nav>
       )}
       {side ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{tray && !covered ? <div style={{ paddingTop: 6 }}><Tray s={s} /></div> : null}{children}</div>

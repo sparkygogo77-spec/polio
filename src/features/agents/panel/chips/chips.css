@@ -73,6 +73,28 @@
 .pchip[data-chip-art][data-look="j"], .pchip[data-chip-art][data-look="k"], .pchip[data-chip-art][data-look="l"], .pchip[data-chip-art][data-look="m"] { background-clip: border-box; padding-right: 1.4em; }
 .pchip[data-chip-art][data-look="j"] > b, .pchip[data-chip-art][data-look="k"] > b, .pchip[data-chip-art][data-look="l"] > b, .pchip[data-chip-art][data-look="m"] > b { padding-right: .6em; }
 
+/* 🏷 ICONS3 (J, 15 Dec: "within D which is the best some more color on the exact same symbols"): four of M, M's shape (its back stays square, as J saw it) and
+   symbols, the colour carried into the symbol's own lines. N is live. */
+.pchip[data-look="n"], .pchip[data-look="o"], .pchip[data-look="p"], .pchip[data-look="q"] { --tip: .32em; background-color: var(--c); color: var(--dark); clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%); }
+.pchip[data-look="n"] > b, .pchip[data-look="o"] > b, .pchip[data-look="p"] > b, .pchip[data-look="q"] > b { padding-right: .8em; padding-left: .3em; }
+.pchip[data-look="n"] > b > span, .pchip[data-look="q"] > b > span { box-shadow: inset 0 -.13em 0 var(--dark); padding-bottom: .22em; }
+.pchip[data-look="n"] > i svg, .pchip[data-look="o"] > i svg, .pchip[data-look="p"] > i svg, .pchip[data-look="q"] > i svg { stroke-width: 2.2; height: .95em; }
+/* N: the symbol in its own colour on a dark bead at the round back. */
+.pchip[data-look="n"] > i { box-sizing: border-box; margin-left: .14em; width: 1.34em; height: 1.34em; border-radius: 50%; background: var(--dark); color: var(--c); box-shadow: 0 0 0 .08em color-mix(in srgb, var(--c) 55%, #fff) inset; }
+/* O: deep at the back, bright along the word; the symbol white and glowing in its colour. */
+.pchip[data-look="o"] { background-image: linear-gradient(90deg, color-mix(in srgb, var(--c) 38%, #05070d) 0, color-mix(in srgb, var(--c) 38%, #05070d) 1.7em, var(--c) 2.6em, color-mix(in srgb, var(--c) 70%, #fff) 100%); }
+.pchip[data-look="o"] > i { padding: 0 .35em 0 .5em; color: #fff; filter: drop-shadow(0 0 .12em var(--c)) drop-shadow(0 0 .05em var(--c)); }
+.pchip[data-look="o"] > b > span { box-shadow: inset 0 -.13em 0 var(--dark); padding-bottom: .22em; }
+/* P: a deep body in its colour; symbol, rim and line in the full colour, the word white. */
+.pchip[data-look="p"] { background-color: color-mix(in srgb, var(--c) 26%, #05070d); color: #fff; box-shadow: inset .14em 0 0 var(--c), inset 0 .1em 0 color-mix(in srgb, var(--c) 60%, transparent), inset 0 -.1em 0 color-mix(in srgb, var(--c) 60%, transparent); }
+.pchip[data-look="p"] > i { padding: 0 .3em 0 .5em; color: var(--c); filter: drop-shadow(0 0 .08em var(--c)); }
+.pchip[data-look="p"] > b > span { box-shadow: inset 0 -.13em 0 var(--c); padding-bottom: .22em; }
+/* Q: the symbol on a pale tile in its colour, its lines in the deep of that colour. */
+.pchip[data-look="q"] > i { box-sizing: border-box; margin-left: .16em; width: 1.3em; height: 1.3em; border-radius: .4em; background: color-mix(in srgb, var(--c) 22%, #fff); color: color-mix(in srgb, var(--c) 62%, #000); }
+.pchip[data-chip-art][data-look="n"], .pchip[data-chip-art][data-look="o"], .pchip[data-chip-art][data-look="p"], .pchip[data-chip-art][data-look="q"] { background-clip: border-box; padding-right: 1.4em; }
+.pchip[data-chip-art][data-look="n"] > b, .pchip[data-chip-art][data-look="o"] > b, .pchip[data-chip-art][data-look="p"] > b, .pchip[data-chip-art][data-look="q"] > b { padding-right: .6em; }
+.pchip[data-chip-art][data-look="n"] > i, .pchip[data-chip-art][data-look="q"] > i { top: .13em; padding: 0; }
+
 /* G: what J points at is underlined. */
 .pchip[data-look="g1"] { color: var(--c); box-shadow: inset 0 -.16em 0 var(--c); }
 .pchip[data-look="g1"] > i { padding: 0 .28em .1em .1em; }
