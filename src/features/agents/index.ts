@@ -7,6 +7,7 @@ import { ACTION_WORDS, PART_ACTIONS } from "./context";
 import { NamingLayer } from "./naming/NamingLayer";
 import { closeDock, openDock, useAgents } from "./store";
 import { toggleFloat } from "./FloatPanel";
+import { leadSetting } from "@/features/ext/leadSwitch";
 
 const onSiteRoutes = ["/builder", "/builder/*", "/studio", "/studio/*"];
 
@@ -26,6 +27,9 @@ export const agents = defineFeature({
   description: "The coordinator panel on the left of the board (the green key at the end of the tool row), and Ask agents on a part.",
   icon: Bot,
   hidden: true,
+  /* ♊ GEMREVIEW2 (J, 16 Dec): who plans for the coordinator, Claude or Gemini; saved by the Helper (ext/leadSwitch.ts). */
+  settingGroups: [{ id: "coordinator", label: "Coordinator", icon: Bot, order: 230, description: "Who makes the coordinator's plans." }],
+  settings: [leadSetting],
   topBarItems: [
     /* LEFTDOCK (J, 2026-11-15): no Agents button and no question ball in the top bar; the green key on the board's tool
        row is the Agents button (`AgentsLeft.tsx#AgentsKey`). This draws nothing: the whole-screen manager and the chooser. */

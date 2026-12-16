@@ -139,7 +139,7 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
       </header>
 
       <div className="flex min-h-0 flex-1 flex-wrap overflow-y-auto">
-      <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto px-3 py-2.5" style={{ flex: "1 1 340px", maxHeight: "100%" }}>
+      <div data-nano-main="" className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto px-3 py-2.5" style={{ flex: "1 1 340px", maxHeight: "100%" }}>
         {st?.held ? <GeminiWaiting held={st.held} call={call} onSaid={setSaid} onChanged={() => void read()} /> : null}
         <div data-nano-ask="" className="flex shrink-0 flex-col gap-2">
           <textarea data-nano-prompt="" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} aria-label="What Nano Banana should make"
