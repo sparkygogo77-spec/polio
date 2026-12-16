@@ -15,20 +15,21 @@ import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { hasRates, type Kind } from "./rateRules";
 import { ratesOf, useRates, type RoundAbout } from "./rates";
 import { RateScales } from "./RateScales";
-import { KEYS_HINT } from "./rateKeys";
+import "@/features/verdict/autoSave";
 import { KindChip } from "./KindChip";
 
 export const RAIL_W = 40, SHEET_W = 262;
 const UP = [...SCORES].reverse();
 
-export function RateRail({ question, option, label, desc, fresh, meshes, kind, about, see, disabled, onOpen, send, style }: {
+export function RateRail({ question, option, label, desc, fresh, meshes, kind, about, see, disabled, onOpen, send, style, side = "right" }: {
   question: string; option: string; label: string; desc?: string; fresh?: string; meshes?: readonly string[]; kind: Kind; about?: RoundAbout;
   /** Ways to look at it before he rates it (first person, third person, play). */ see?: React.ReactNode;
   /** 🎚 RATESEND: the round's Send, at the foot of the sheet. */ send?: RoundSend; disabled?: boolean; onOpen?: (open: boolean) => void; style?: React.CSSProperties;
+  /** ⭐ RATEPANEL (J, note 27: "when i open a option to the left a thin verical panel of 1-10 opens"): the side the rail stands on; its sheet opens toward the picture. */ side?: "left" | "right";
 }) {
   const went = useVerdicts((s) => s.all[question]?.[option]), draft = useDrafts((s) => s.all[question]?.[option]), mine = draft?.score ? draft : went;
   const more = useRates((s) => hasRates(ratesOf(s.all, question, option)));
-  const away = useVerdictLog((s) => s.outbox.some((o) => o.question === question && o.option === option)), waiting = !!draft || away;
+  const away = useVerdictLog((s) => s.outbox.some((o) => o.question === question && o.option === option)), waiting = away;
   const [over, setOver] = React.useState<number | null>(null);
   const [open, setOpen] = React.useState(false);
   const root = React.useRef<HTMLDivElement>(null), shut = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -49,7 +50,7 @@ export function RateRail({ question, option, label, desc, fresh, meshes, kind, a
       style={{ position: "absolute", width: RAIL_W, cursor: "default", pointerEvents: "auto", ...style }}>
       <div role="group" aria-label={`Rate ${option.toUpperCase()} from 1 to 10`} style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", gap: 2, padding: 4, boxSizing: "border-box", borderRadius: 9, background: "rgba(10,8,26,.94)", border: `1px solid ${mine?.score ? scoreColour(mine.score) : "rgba(190,200,255,.24)"}` }} onPointerLeave={() => setOver(null)}>
         <button type="button" data-rate-rail-face="" aria-expanded={open} title={`Rate ${option.toUpperCase()}: the number, and why`} onPointerDown={(e) => { if (e.pointerType === "touch") { e.preventDefault(); setOpen((v) => !v); } }}
-          style={{ position: "relative", flex: "none", height: 22, padding: 0, border: 0, background: "transparent", color: "#fff", fontSize: 16, lineHeight: "22px", cursor: "pointer" }}>{face ? face.face : "⭐"}{waiting || more ? <i aria-hidden title={draft ? "Not sent yet: press Send on the round" : waiting ? "Sent: it arrives when the Helper is back" : "It has your reasons too"} style={{ position: "absolute", right: 1, top: 1, width: 6, height: 6, borderRadius: 3, background: waiting ? "#ff6b6b" : "#8fd0ff" }} /> : null}</button>
+          style={{ position: "relative", flex: "none", height: 22, padding: 0, border: 0, background: "transparent", color: "#fff", fontSize: 16, lineHeight: "22px", cursor: "pointer" }}>{face ? face.face : "⭐"}{waiting || more ? <i aria-hidden title={waiting ? "Sent: it arrives when the Helper is back" : "It has your reasons too"} style={{ position: "absolute", right: 1, top: 1, width: 6, height: 6, borderRadius: 3, background: waiting ? "#ff6b6b" : "#8fd0ff" }} /> : null}</button>
         {UP.map((n) => {
           const lit = at != null && n <= at, c = scoreColour(at ?? n);
           return <button key={n} type="button" data-rate-pip={n} aria-pressed={mine?.score === n} aria-label={`${n} out of 10: ${SCORE_FACE[n]!.word}`} title={`${n}/10 ${SCORE_FACE[n]!.face} ${SCORE_FACE[n]!.word}`} disabled={disabled} onPointerEnter={() => setOver(n)} onClick={() => rate(n)}
@@ -57,12 +58,11 @@ export function RateRail({ question, option, label, desc, fresh, meshes, kind, a
         })}
       </div>
       {open ? (
-        <div data-rate-sheet={option} role="dialog" aria-label={`Why, for ${option.toUpperCase()}`} style={{ position: "absolute", right: RAIL_W, top: 0, maxHeight: "100%", width: SHEET_W, paddingRight: 6, boxSizing: "border-box", display: "flex" }}>
+        <div data-rate-sheet={option} role="dialog" aria-label={`Why, for ${option.toUpperCase()}`} style={{ position: "absolute", ...(side === "left" ? { left: RAIL_W, paddingLeft: 6 } : { right: RAIL_W, paddingRight: 6 }), top: 0, maxHeight: "100%", width: SHEET_W, boxSizing: "border-box", display: "flex" }}>
           <div className="flex min-w-0 flex-1 flex-col" style={{ gap: 8, padding: "8px 10px", borderRadius: 10, overflowY: "auto", background: "rgba(10,8,26,.97)", border: "1px solid rgba(190,200,255,.28)", boxShadow: "0 0 14px rgba(120,140,255,.25)", color: "#f6f1ff", font: "600 11.5px Inter, system-ui, sans-serif" }}>
             <div className="flex items-center" style={{ gap: 6 }}>
               <b style={{ fontSize: 14 }}>{option.toUpperCase()}</b><b className="min-w-0 flex-1 truncate" data-rate-rail-word="" style={{ fontSize: 12.5, color: at ? scoreColour(at) : "#a9b6c8" }}>{at ? `${at}/10 ${face!.word}` : "Rate it"}</b><KindChip kind={kind} small />
             </div>
-            <span data-rate-keys-hint="" style={{ marginTop: -5, fontSize: 10.5, color: "#a9b6c8" }}>{KEYS_HINT}</span>
             {see}
             <RateScales question={question} option={option} label={label} desc={desc} fresh={fresh} meshes={meshes} kind={kind} about={about} />
             <VerdictButtons key={`${question}:${option}`} bare question={question} option={option} disabled={disabled} size="tiny" subject={`${label} ${desc ?? ""}`} />

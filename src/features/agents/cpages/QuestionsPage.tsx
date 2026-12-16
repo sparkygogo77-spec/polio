@@ -16,6 +16,9 @@ import { KIND, kindCounts, type Kind } from "@/features/rounds/rateRules";
 import { hasRates } from "@/features/rounds/rateRules";
 import { ratesOf, useRates } from "@/features/rounds/rates";
 import { useVerdicts } from "@/features/verdict/verdictStore";
+import { setTookBack } from "@/features/verdict/drafts";
+import { readLanes, useLive } from "../feed";
+import { pictureUrl, type PictureRound } from "../lanes";
 import { PAGE, ago } from "./pages";
 import { DIM, INK, List, Quiet, rowLook, smallKey } from "./parts";
 
@@ -50,6 +53,42 @@ function Answers({ d, tone, onDone }: { d: Decision; tone: string; onDone: () =>
   );
 }
 
+/**
+ * ⭐ RATEPANEL (J, 15 Dec, note 73: "REPROVIDE ME EVERYTHING UNFINISHED IN THE BUILDER … SO I CAN BEGIN RATING EVERYTHING
+ * AGAIN"): every picture round the feed still holds that is no longer waiting here, newest first. One press opens it
+ * again to rate (as Take it back does, without telling its chat until he sends).
+ */
+export function rerateRounds(rounds: readonly PictureRound[], waiting: ReadonlySet<string>): PictureRound[] {
+  return rounds.filter((r) => r?.id && !waiting.has(r.id) && r.options?.length).map((r, i) => ({ r, i, t: Date.parse(r.at || "") || 0 })).sort((a, b) => b.t - a.t || b.i - a.i).map((x) => x.r);
+}
+function Rerate({ waiting, onRound }: { waiting: ReadonlySet<string>; onRound: (id: string) => void }) {
+  const rounds = useLive((s) => s.lanes.feed?.rounds), base = useLive((s) => s.lanes.base);
+  const list = React.useMemo(() => rerateRounds(rounds ?? [], waiting), [rounds, waiting]);
+  const [open, setOpen] = React.useState(false);
+  if (!list.length) return null;
+  const C = "#ffd23f";
+  return (
+    <section data-cpage-rerate={list.length} className="flex shrink-0 flex-col" style={{ gap: 4 }}>
+      <button type="button" data-cpage-rerate-head="" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center text-left"
+        style={{ gap: 6, padding: "4px 8px", borderRadius: 8, border: `1px solid ${C}66`, background: "rgba(8,10,20,.72)", color: C, font: "800 11.5px/16px Inter, system-ui, sans-serif", cursor: "pointer" }}>
+        <span aria-hidden style={{ width: 10, transform: open ? "rotate(90deg)" : "none", transition: "transform .12s" }}>▸</span>
+        <span className="flex-1">Rate again</span><span style={{ color: DIM }}>{list.length}</span>
+      </button>
+      {open ? list.map((r) => {
+        const pic = r.options.find((o) => o.picture)?.picture;
+        return (
+          <button key={r.id} type="button" data-cpage-rerate-round={r.id} title="Open it again to rate" onClick={() => { setTookBack(r.id, true); void readLanes(); onRound(r.id); }}
+            className="flex w-full min-w-0 items-center text-left" style={{ ...rowLook(C, "rgba(255,255,255,.2)"), gap: 8, color: INK, cursor: "pointer" }}>
+            {pic ? <AskPic src={pictureUrl(base, pic)} style={{ flex: "none", width: 40, height: 28, borderRadius: 5 }} /> : null}
+            <span className="min-w-0 flex-1 truncate" style={{ fontSize: 12 }}>{r.title || r.id}</span>
+            <span style={{ flex: "none", fontSize: 10.5, color: DIM }}>{r.options.length} · {r.chosen ? `chose ${r.chosen.toUpperCase()}` : "closed"}</span>
+          </button>
+        );
+      }) : null}
+    </section>
+  );
+}
+
 export function QuestionsPage({ asks, decisionOf, now, onRound, onAnswered }: { asks: readonly AllAsk[]; decisionOf: (id: string) => Decision | undefined; now: number; onRound: (id: string) => void; onAnswered: () => void }) {
   const [openId, setOpenId] = React.useState<string | null>(null);
   /* ⭐ RATEPLUS (J, 12 Dec: "i want questions to specify more what type of question it is"; "put an indicator of how many of the
@@ -60,9 +99,11 @@ export function QuestionsPage({ asks, decisionOf, now, onRound, onAnswered }: { 
   const kinds = kindCounts(asks.map((a) => a.about ?? "words")), on = only && kinds.some((k) => k.kind === only) ? only : null;
   const list = [...asks].filter((a) => !on || (a.about ?? "words") === on).sort((a, b) => b.at - a.at);
   const chats = [...new Set(list.map((a) => a.code))].map((code) => { const mine = list.filter((a) => a.code === code); const d = mine[0]!.chatDone; /* one he rated counts as answered: it stays here until its chat closes it */ return { code, mine, done: d ? { done: d.done + asks.filter((a) => a.code === code && ratedOf(a)).length, of: d.of } : undefined, tone: mine[0]!.tone }; });
-  if (!list.length) return <List name="questions"><Quiet>Nothing waits for you.</Quiet></List>;
+  const waiting = React.useMemo(() => new Set(asks.map((a) => a.id)), [asks]);
+  if (!list.length) return <List name="questions"><Rerate waiting={waiting} onRound={onRound} /><Quiet>Nothing waits for you.</Quiet></List>;
   return (
     <List name="questions">
+      <Rerate waiting={waiting} onRound={onRound} />
       {kinds.length > 1 ? (
         <div data-cpage-kinds="" role="group" aria-label="Kinds of question" className="flex shrink-0 flex-wrap" style={{ gap: 4 }}>
           <button type="button" data-cpage-kind="all" aria-pressed={!on} onClick={() => setOnly(null)} style={smallKey(PAGE.questions.colour, !on)}>All {asks.length}</button>

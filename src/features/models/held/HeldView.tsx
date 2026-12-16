@@ -21,13 +21,15 @@ const on: React.CSSProperties = { color: "#04212a", background: CYAN, borderColo
 const NAMES: Record<Pane["id"], string> = { alone: "By itself", first: "In your hands", third: "On you" };
 const FOOT = 70;
 
-export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords = "Play with it", style }: {
+export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords = "Play with it", style, paused }: {
   url: string; name: string; /** the move this option is about (a round of moves) */ clip?: string; /** an attachment's own file, shown by itself */ part?: string; /** the shot's numbers now (a round's mix) */ feel?: Feel | null; label: string;
   /** One press: the sandbox, with it in your hand. */ onPlay?: () => void; playWords?: string; style?: React.CSSProperties;
+  /** ⭐ RATEPANEL: Space on the round view holds it still (undefined: its own button only). */ paused?: boolean;
 }) {
   const box = React.useRef<HTMLDivElement>(null), canvas = React.useRef<HTMLCanvasElement>(null), stage = React.useRef<HeldStage | null>(null);
   const [room, setRoom] = React.useState({ w: 0, h: 0 }), [, again] = React.useReducer((n: number) => n + 1, 0), [bad, setBad] = React.useState(""), [busy, setBusy] = React.useState(true);
   const worn = useWorn((s) => s.id); useWorn((s) => s.rev);
+  React.useEffect(() => { if (paused !== undefined) stage.current?.pause(paused); }, [paused, busy]);
   React.useEffect(() => {
     let s: HeldStage;
     try { s = new HeldStage(canvas.current!); } catch { setBad("This browser will not draw 3D here."); return; }

@@ -20,7 +20,7 @@ export function SendRound({ id, title, several = true, onPicks, note = "", onSen
     <div data-send-round={id} data-drafts={rows.length} onClick={(e) => e.stopPropagation()} className="flex min-w-0 flex-wrap items-center" style={{ gap: 6, fontSize: 12, color: "#f6f1ff", ...style }}>
       {some ? (
         <>
-          <span data-not-sent="" title={words} className="min-w-0 truncate" style={{ flex: "0 1 auto", color: "#ffd166", fontWeight: 700 }}>Not sent yet{words ? `: ${words}` : ""}</span>
+          <span data-not-sent="" title={words} className="min-w-0 truncate" style={{ flex: "0 1 auto", color: "#ffd166", fontWeight: 700 }}>{/* ⭐ RATEPANEL (note 27): scores save on their own; what waits here is a pick or a line */}{words || "Your line"}</span>
           <button type="button" data-send-round-go="" disabled={busy} onClick={() => void sendIt({ id, title, several, onPicks }, note).then((w) => { setSaid(w); if (!/^Not/.test(w)) onSent?.(); })} style={key(true)}>{busy ? "Sending…" : "Send"}</button>
         </>
       ) : sent ? (

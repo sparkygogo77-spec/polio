@@ -62,6 +62,9 @@ function skinOf(look: WheelLook, s: Slice, inside: boolean, lit: boolean, cross 
   return { fill: face(hue, lit), rim: rim(hue, lit), ink: "#fff" };
 }
 
+/** ⭐ RATEPANEL (J, 15 Dec, note 14: "the right click menu needs to open up decently further away in the direction its in"): how far the wheel stands off what was right-clicked (was 12). */
+export const WHEEL_GAP = 44;
+
 export function SmallWheel({ at, about, keys, title, onClose, className, head, ...rest }: {
   at: { x: number; y: number }; /** the thing on the screen: the wheel stands off it */ about?: Box; keys: WheelKey[]; title: string; onClose: () => void; className?: string;
   /** What the wheel is about, in the empty quadrant until a setting opens there. */ head?: React.ReactNode;
@@ -78,7 +81,7 @@ export function SmallWheel({ at, about, keys, title, onClose, className, head, .
   const { x: ax, y: ay } = at;
   const { x: tx, y: ty, w: tw, h: th } = about ?? { x: ax - 12, y: ay - 12, w: 24, h: 24 };
   const thing = React.useMemo(() => ({ x: tx, y: ty, w: tw, h: th }), [tx, ty, tw, th]);
-  const { spot, empty } = React.useMemo(() => offSpot(thing, { w: window.innerWidth, h: window.innerHeight }, reach, lock), [thing, reach, lock]);
+  const { spot, empty } = React.useMemo(() => offSpot(thing, { w: window.innerWidth, h: window.innerHeight }, reach, lock, WHEEL_GAP), [thing, reach, lock]);
   const rings: Rings = React.useMemo(() => ({ hole: look.hole, mid: look.mid, reach: look.reach }), [look]);
   const far: Rings = React.useMemo(() => ({ hole: look.reach + AROUND.gap, mid: reach, reach }), [look, reach]);
 
