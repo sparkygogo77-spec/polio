@@ -192,7 +192,8 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         if (st) {
           const u0 = Math.max(l.pts[0]!.u, x0), cum0 = Math.min(h.cum, at(l, u0).cum);
           const px = (u0 - x0) * sx, py = H - (cum0 / c.top) * H;
-          const off = u0 > hu || px > W - 30 || py < -4 || py > H + 4;
+          /* In a pressed line's view, a line that began before it shows no name at the edge (they would only stack there). */
+          const off = u0 > hu || px > W - 30 || py < -4 || py > H + 4 || (!!fl && l !== fl && l.pts[0]!.u < x0);
           st.style.transform = `translate(${Math.max(0, px).toFixed(1)}px, ${(py + PAD_T).toFixed(1)}px)`;
           st.style.visibility = off ? "hidden" : "visible";
           const n = st.querySelector("[data-live-count]"), t = tok(h.cum);
