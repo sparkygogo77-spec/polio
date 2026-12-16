@@ -16,36 +16,41 @@
  *   H  Street, stencil: solid shapes with gaps cut through by the dark.
  *   I  Kitchen, doodle: wobbly pen lines with a smudge of colour beside them.
  *   J  Animals, mosaic: only triangles, circles and squares, with small gaps.
+ * 16 Dec 2026 (🏷 ICONS3): J scored all six 1 or 2 ("Bin it"), so E to J are gone. A new direction, from the looks he gave 9
+ * (the solid colour chips with a dark symbol) and 8 (the sticky note): every icon is a solid shape in the kit's colour with
+ * the symbol cut in, and the symbols say the kit's job plainly.
+ *   K  Tag: the chip's arrow tag, a job tool cut in dark.
+ *   L  Sticky note: a note with a folded corner and tape, what the kit makes drawn in marker.
+ *   M  Coin: a round coin with a shine, a simple mark in white.
+ *   N  Blocky crew: a blocky pixel head per kit, each with its own hat.
  */
-export type IconSet = "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J";
-export const SET_IDS: IconSet[] = ["B", "C", "D", "E", "F", "G", "H", "I", "J"];
+export type IconSet = "B" | "C" | "D" | "K" | "L" | "M" | "N";
+export const SET_IDS: IconSet[] = ["B", "C", "D", "K", "L", "M", "N"];
 export const SETS: Record<IconSet, { name: string; words: string }> = {
   B: { name: "Nature · paper cut", words: "Flat cut-out shapes from nature, lifted on a shadow." },
   C: { name: "Game · pixel art", words: "Little 12 x 12 game sprites in two shades." },
   D: { name: "Space · blueprint", words: "Thin drafted lines with node dots and dashed guides." },
-  E: { name: "Sea · sticker", words: "Bold sea objects with a thick outline, like stickers." },
-  F: { name: "City night · neon", words: "Glowing tubes with a soft halo, like signs after dark." },
-  G: { name: "Blocks · isometric", words: "Three-sided blocks lit at full, soft and dim." },
-  H: { name: "Street · stencil", words: "Solid shapes with gaps cut through, like spray stencils." },
-  I: { name: "Kitchen · doodle", words: "Wobbly pen doodles of food with a smudge of colour." },
-  J: { name: "Animals · mosaic", words: "Animals built from triangles, circles and squares with small gaps." },
+  K: { name: "Tag · job tools", words: "The chip's arrow tag in the kit's colour, its job tool cut in dark." },
+  L: { name: "Sticky note · what it makes", words: "A taped sticky note in the kit's colour, what the kit makes drawn in marker." },
+  M: { name: "Coin · simple marks", words: "A shiny coin in the kit's colour with one simple white mark." },
+  N: { name: "Blocky crew · pixel heads", words: "A blocky pixel head per kit, each with its own hat." },
 };
-/** J's best score so far (C, 4), until he chooses. */
-export const DEFAULT_SET: IconSet = "C";
+/** 🏷 ICONS3's pick (K, the chip tag, nearest the chips J scored 9) until he scores round iconround-kits-3. */
+export const DEFAULT_SET: IconSet = "K";
 
 /** The kits that have a drawn icon; any other kit falls back to its lucide icon. `pictures` names each set's symbol. */
 export const MOTIFS: Record<string, { name: string; pictures: Record<IconSet, string> }> = {
-  coordinator: { name: "Coordinator", pictures: { B: "tree", C: "crown", D: "planet with orbit", E: "ship's wheel", F: "skyscraper", G: "stepped pyramid with flag", H: "bullhorn", I: "chef hat", J: "fox" } },
-  "builder-lane": { name: "Builder", pictures: { B: "honeycomb", C: "brick wall", D: "rocket", E: "sailboat", F: "tower crane", G: "stacked crates", H: "wheelbarrow", I: "layer cake", J: "ant" } },
-  "console-lane": { name: "Console", pictures: { B: "nest with eggs", C: "arcade machine", D: "radar", E: "fish tank screen", F: "TV set", G: "terminal block", H: "traffic light", I: "microwave", J: "owl" } },
-  "harness-lane": { name: "Harness", pictures: { B: "spider web", C: "shield", D: "satellite", E: "lifebuoy", F: "padlock", G: "padlock block", H: "hard hat", I: "pretzel", J: "turtle" } },
-  "modelling-lane": { name: "Modelling", pictures: { B: "mountains", C: "gem", D: "wire globe", E: "scallop shell", F: "wire cube", G: "cube and pyramid", H: "traffic cone", I: "cheese wedge", J: "fish" } },
-  "research-lane": { name: "Research", pictures: { B: "mushroom", C: "potion", D: "telescope", E: "diving mask", F: "magnifying glass", G: "stack of books", H: "binoculars", I: "coffee cup", J: "bat" } },
-  "research-chat": { name: "Research chat", pictures: { B: "bird", C: "letter", D: "antenna", E: "message in a bottle", F: "speech bubble", G: "mailbox", H: "telephone handset", I: "fortune cookie", J: "whale" } },
-  "timeline-chat": { name: "Timeline", pictures: { B: "tree rings", C: "stairs to a flag", D: "moon phases", E: "hourglass", F: "clock", G: "rising columns", H: "calendar page", I: "melting candle", J: "butterfly" } },
-  "drawing-loop": { name: "Drawing loop", pictures: { B: "quill", C: "brush", D: "comet loop", E: "curling wave", F: "pencil with scribble", G: "ring of blocks", H: "spray can", I: "swirl lollipop", J: "coiled snake" } },
-  "merge-request": { name: "Merge request", pictures: { B: "rivers joining", C: "key", D: "orbits meeting", E: "puzzle pieces", F: "merging road arrow", G: "two blocks into one", H: "merge road sign", I: "sandwich", J: "antlers" } },
-  core: { name: "Every chat", pictures: { B: "sun", C: "star", D: "sparkle", E: "treasure chest", F: "light bulb", G: "dice", H: "street lamp", I: "cooking pot", J: "paw print" } },
+  coordinator: { name: "Coordinator", pictures: { B: "tree", C: "crown", D: "planet with orbit", K: "flag", L: "checklist", M: "hub with four dots", N: "head with a crown" } },
+  "builder-lane": { name: "Builder", pictures: { B: "honeycomb", C: "brick wall", D: "rocket", K: "hammer", L: "web page", M: "rising steps", N: "head in a hard hat" } },
+  "console-lane": { name: "Console", pictures: { B: "nest with eggs", C: "arcade machine", D: "radar", K: "game pad", L: "terminal prompt", M: "brackets", N: "head in a headset" } },
+  "harness-lane": { name: "Harness", pictures: { B: "spider web", C: "shield", D: "satellite", K: "gear", L: "plug", M: "linked rings", N: "head in a visor helmet" } },
+  "modelling-lane": { name: "Modelling", pictures: { B: "mountains", C: "gem", D: "wire globe", K: "cube", L: "triangle, circle and square", M: "triangle mesh", N: "head in a beret" } },
+  "research-lane": { name: "Research", pictures: { B: "mushroom", C: "potion", D: "telescope", K: "magnifying glass", L: "open book", M: "target", N: "head in glasses" } },
+  "research-chat": { name: "Research chat", pictures: { B: "bird", C: "letter", D: "antenna", K: "speech bubble", L: "two speech bubbles", M: "signal waves", N: "chat robot head" } },
+  "timeline-chat": { name: "Timeline", pictures: { B: "tree rings", C: "stairs to a flag", D: "moon phases", K: "clock", L: "dots on a line", M: "rising dots", N: "head in a top hat" } },
+  "drawing-loop": { name: "Drawing loop", pictures: { B: "quill", C: "brush", D: "comet loop", K: "pencil", L: "squiggle", M: "spiral", N: "head with wild hair" } },
+  "merge-request": { name: "Merge request", pictures: { B: "rivers joining", C: "key", D: "orbits meeting", K: "two lines into one", L: "Y arrow", M: "two curves into one", N: "head in a party hat" } },
+  core: { name: "Every chat", pictures: { B: "sun", C: "star", D: "sparkle", K: "lightning bolt", L: "heart", M: "asterisk", N: "head with a halo" } },
 };
 export const hasMotif = (id: string) => id in MOTIFS;
 
@@ -107,72 +112,37 @@ const D_ = {
   fill: (p: Pen, d: string, opacity = 1): Part => ({ d, fill: p.c, width: 0, cap: "round", join: "round", opacity }),
 };
 
-/** E · sticker: a pale halo, the shape with a dark outline, dark details. */
-const E_ = {
-  s: (p: Pen, d: string): Part[] => [
-    { d, fill: p.c, stroke: p.c, width: 3.2, cap: "round", join: "round", opacity: 0.4 },
-    { d, fill: p.c, stroke: p.k, width: 1.3, cap: "round", join: "round" },
-  ],
-  pipe: (p: Pen, d: string, w = 2.4): Part[] => [
-    { d, stroke: p.c, width: w + 3, cap: "round", join: "round", opacity: 0.4 },
-    { d, stroke: p.k, width: w + 1.4, cap: "round", join: "round" },
-    { d, stroke: p.c, width: w, cap: "round", join: "round" },
-  ],
-  k: (p: Pen, d: string, w = 1.2): Part => ({ d, stroke: p.k, width: w, cap: "round", join: "round" }),
+/** K · tag: the chip's arrow tag in the kit's colour with a punched hole; the job tool cut in the dark. */
+const TAG = "M3 4.5h12.8c.5 0 .9.2 1.2.6l4.6 6.1c.3.5.3 1.1 0 1.6l-4.6 6.1c-.3.4-.7.6-1.2.6H3c-.8 0-1.5-.7-1.5-1.5V6c0-.8.7-1.5 1.5-1.5z";
+const K_ = {
+  tag: (p: Pen): Part[] => [{ d: TAG, fill: p.c, width: 0, cap: "round", join: "round" }, { d: ring(17.6, 12, 1.1), fill: p.k, width: 0, cap: "round", join: "round" }],
+  l: (p: Pen, d: string, w = 1.9): Part => ({ d, stroke: p.k, width: w, cap: "round", join: "round" }),
   f: (p: Pen, d: string): Part => ({ d, fill: p.k, width: 0, cap: "round", join: "round" }),
-  c: (p: Pen, d: string): Part => ({ d, fill: p.c, width: 0, cap: "round", join: "round" }),
+  c: (p: Pen, d: string, w = 0): Part => (w ? { d, stroke: p.c, width: w, cap: "round", join: "round" } : { d, fill: p.c, width: 0, cap: "round", join: "round" }),
 };
-/** F · neon: a wide faint stroke, a closer glow, then the bright tube. */
-const F_ = {
-  t: (p: Pen, d: string, w = 1.4): Part[] => [
-    { d, stroke: p.c, width: w + 3.4, cap: "round", join: "round", opacity: 0.2 },
-    { d, stroke: p.c, width: w + 1.6, cap: "round", join: "round", opacity: 0.25 },
-    { d, stroke: p.c, width: w, cap: "round", join: "round" },
+/** L · sticky note: the note in the kit's colour, a folded corner and a strip of tape; what the kit makes in dark marker. */
+const L_ = {
+  note: (p: Pen): Part[] => [
+    { d: "M3.5 3h17v12.5l-5.5 5.5H3.5z", fill: p.c, width: 0, cap: "round", join: "round" },
+    { d: "M20.5 15.5H15V21z", fill: p.k, width: 0, cap: "round", join: "round", opacity: 0.35 },
+    { d: "M9 1.6h6v2.8H9z", fill: "#ffffff", width: 0, cap: "butt", join: "miter", opacity: 0.55 },
   ],
+  l: (p: Pen, d: string, w = 1.8): Part => ({ d, stroke: p.k, width: w, cap: "round", join: "round" }),
+  f: (p: Pen, d: string): Part => ({ d, fill: p.k, width: 0, cap: "round", join: "round" }),
 };
-/** G · isometric: a box from its top vertex (x, y): w along the right-down edge, d along the left-down edge, h tall. */
-type V = [number, number];
-const isoFaces = (x: number, y: number, w: number, d: number, h: number) => {
-  const P0: V = [x, y], P1: V = [x + w, y + w / 2], P3: V = [x - d, y + d / 2], P2: V = [x + w - d, y + (w + d) / 2];
-  const dn = (q: V): V => [q[0], q[1] + h];
-  return { top: [P0, P1, P2, P3] as V[], left: [P3, P2, dn(P2), dn(P3)] as V[], right: [P2, P1, dn(P1), dn(P2)] as V[] };
+/** M · coin: a round coin in the kit's colour, a faint inner rim and a shine; one simple mark in white. */
+const M_ = {
+  coin: (p: Pen): Part[] => [
+    { d: ring(12, 12, 10.2), fill: p.c, width: 0, cap: "round", join: "round" },
+    { d: ring(12, 12, 8.7), stroke: p.k, width: 0.9, cap: "round", join: "round", opacity: 0.35 },
+    { d: "M5 8.8a7.6 7.6 0 0 1 4.6-4.4", stroke: "#ffffff", width: 1.5, cap: "round", join: "round", opacity: 0.7 },
+  ],
+  l: (p: Pen, d: string, w = 1.8, opacity?: number): Part => ({ d, stroke: "#ffffff", width: w, cap: "round", join: "round", ...(opacity ? { opacity } : {}) }),
+  f: (p: Pen, d: string): Part => ({ d, fill: "#ffffff", width: 0, cap: "round", join: "round" }),
 };
-const onFace = (face: V[], u0: number, u1: number, v0: number, v1: number) => {
-  const q = face as [V, V, V, V];
-  const at = (u: number, v: number): V => [q[0][0] + u * (q[1][0] - q[0][0]) + v * (q[3][0] - q[0][0]), q[0][1] + u * (q[1][1] - q[0][1]) + v * (q[3][1] - q[0][1])];
-  return poly([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]);
-};
-const G_ = {
-  box: (p: Pen, x: number, y: number, w: number, d: number, h: number): Part[] => {
-    const F = isoFaces(x, y, w, d, h);
-    const face = (q: V[], opacity?: number): Part => ({ d: poly(q), fill: p.c, stroke: p.k, width: 0.5, cap: "round", join: "round", opacity });
-    return [face(F.left, 0.7), face(F.right, 0.45), face(F.top)];
-  },
-  /** a cube given the centre of its top face */
-  cube: (p: Pen, cx: number, cy: number, s: number, h: number): Part[] => G_.box(p, cx, cy - s / 2, s, s, h),
-  cut: (p: Pen, x: number, y: number, w: number, d: number, h: number, side: "left" | "right" | "top", u0: number, u1: number, v0: number, v1: number): Part =>
-    ({ d: onFace(isoFaces(x, y, w, d, h)[side], u0, u1, v0, v1), fill: p.k, width: 0, cap: "round", join: "round" }),
-  tri: (p: Pen, pts: V[], opacity?: number): Part => ({ d: poly(pts), fill: p.c, stroke: p.k, width: 0.5, cap: "round", join: "round", opacity }),
-};
-/** H · stencil: solid shapes, gaps cut by the dark. */
-const H_ = {
-  s: (p: Pen, d: string): Part => ({ d, fill: p.c, width: 0, cap: "butt", join: "miter" }),
-  line: (p: Pen, d: string, w = 1.6): Part => ({ d, stroke: p.c, width: w, cap: "butt", join: "miter" }),
-  cut: (p: Pen, d: string, w = 1.3): Part => ({ d, stroke: p.k, width: w, cap: "butt", join: "miter" }),
-  hole: (p: Pen, d: string): Part => ({ d, fill: p.k, width: 0, cap: "butt", join: "miter" }),
-};
-/** I · doodle: a smudge of colour set off to one side, then a wobbly pen line on top. */
-const I_ = {
-  l: (p: Pen, d: string, w = 1.5): Part => ({ d, stroke: p.c, width: w, cap: "round", join: "round" }),
-  tint: (p: Pen, d: string): Part => ({ d, fill: p.c, width: 0, cap: "round", join: "round", opacity: 0.26, at: [0.9, 0.7] }),
-};
-/** J · mosaic: triangles, circles and squares with a hairline gap between. */
-const J_ = {
-  p: (p: Pen, d: string, opacity?: number): Part => ({ d, fill: p.c, stroke: p.k, width: 0.6, cap: "butt", join: "miter", opacity }),
-  tri: (p: Pen, pts: V[], opacity?: number): Part => J_.p(p, poly(pts), opacity),
-  dot: (p: Pen, x: number, y: number, r: number, opacity?: number): Part => J_.p(p, ring(x, y, r), opacity),
-  eye: (p: Pen, x: number, y: number, r = 0.9): Part => ({ d: ring(x, y, r), fill: p.k, width: 0, cap: "round", join: "round" }),
-};
+/** N · blocky crew: a 12 x 12 pixel head (C's pixels) under each kit's own hat. */
+const FACE = ["..########..", "..########..", "..#oo##oo#..", "..#oo##oo#..", "..########..", "..##oooo##..", "..########..", "..++++++++.."];
+const N_ = (p: Pen, hat: string[], face: Record<number, string> = {}): Part[] => C_(p, [...hat, ...FACE.map((r, i) => face[i] ?? r)], 0);
 
 /* ── the drawings ── */
 type Draw = (p: Pen) => Part[];
@@ -228,101 +198,61 @@ const DRAW: Record<IconSet, Record<string, Draw>> = {
     "merge-request": (p) => [D_.guide(p, "M1.5 12h21"), D_.line(p, ring(8.5, 12, 6)), D_.line(p, ring(15.5, 12, 6)), D_.dot(p, 12, 7.13, 1.3), D_.dot(p, 12, 16.87, 1.3)],
     core: (p) => [D_.guide(p, ring(12, 12, 7)), D_.line(p, "M12 2.5l2 7.5 7.5 2-7.5 2-2 7.5-2-7.5L2.5 12l7.5-2z"), D_.dot(p, 12, 12, 1)],
   },
-  /* E · Sea, sticker */
-  E: {
-    coordinator: (p) => [...E_.s(p, ring(12, 12, 6.2)), ...around(12, 12, 8, () => 8, 0).flatMap(([x, y]) => E_.s(p, ring(x, y, 1.4))), E_.k(p, "M12 5.8v12.4M5.8 12h12.4M7.6 7.6l8.8 8.8M16.4 7.6l-8.8 8.8", 1.1), E_.f(p, ring(12, 12, 2.2)), E_.c(p, ring(12, 12, 0.8))],
-    "builder-lane": (p) => [...E_.s(p, "M3.5 15.5h17l-3.2 5H6.7z"), ...E_.s(p, "M11.2 3v10.8H5.6z"), ...E_.s(p, "M13 6.2l5.8 7.6H13z")],
-    "console-lane": (p) => [...E_.s(p, "M3.5 4.5h17v12.5h-17z"), E_.f(p, "M6 7h12v7.5H6z"), E_.c(p, oval(11, 10.8, 2.8, 1.8)), E_.c(p, "M13.6 10.8l2.4-1.8v3.6z"), ...E_.s(p, "M8.5 18.8h7v2.4h-7z")],
-    "harness-lane": (p) => [...E_.s(p, ring(12, 12, 8.4) + ring(12, 12, 3.6)), E_.k(p, "M12 3.6v4.8M12 15.6v4.8M3.6 12h4.8M15.6 12h4.8", 2.2)],
-    "modelling-lane": (p) => [...E_.s(p, "M12 20.5L3.8 11.5C3.5 6.5 8 4 12 4s8.5 2.5 8.2 7.5z"), E_.k(p, "M12 20.5V6M12 20.5L7.2 8M12 20.5l4.8-12.5M12 20.5L4.6 11M12 20.5l7.4-9.5", 1)],
-    "research-lane": (p) => [...E_.s(p, "M3.5 7h17v8a3.5 3.5 0 0 1-3.5 3.5h-2.2l-1.3-2.5h-3l-1.3 2.5H7A3.5 3.5 0 0 1 3.5 15z"), E_.f(p, oval(8.2, 11.8, 2.6, 2.8) + oval(15.8, 11.8, 2.6, 2.8))],
-    "research-chat": (p) => [...E_.s(p, "M10.2 3h3.6v3.6l2.7 3.4v9.5a2 2 0 0 1-2 2H9.5a2 2 0 0 1-2-2V10l2.7-3.4z"), E_.k(p, "M10.2 5h3.6", 1.2), E_.f(p, "M10 11.5h4v7h-4z"), { d: "M11 13.5h2M11 15.5h2", stroke: p.c, width: 0.8, cap: "round", join: "round" }],
-    "timeline-chat": (p) => [...E_.s(p, "M6.5 3.5h11v3.5L13.4 12l4.1 5v3.5h-11V17l4.1-5L6.5 7z"), E_.f(p, "M9 5.5h6l-3 3zM8.8 19h6.4l-3.2-3.4z")],
-    "drawing-loop": (p) => E_.pipe(p, "M3.5 17c2 3.5 7 4 10.5 1.5 4-2.8 5-8.5 1.5-11C12.5 5 8 6.8 8.5 10.4c.4 2.6 3.8 3.1 5.2 1.3", 2.6),
-    "merge-request": (p) => [...E_.s(p, "M2.5 7h7.5v3a2 2 0 1 1 0 4v3H2.5z"), ...E_.s(p, "M13 7h8.5v10H13v-3a2 2 0 1 0 0-4z")],
-    core: (p) => [...E_.s(p, "M3.5 11.5V10c0-3.6 3.8-6 8.5-6s8.5 2.4 8.5 6v1.5z"), ...E_.s(p, "M3.5 12.8h17V20h-17z"), E_.f(p, "M10.3 11h3.4v3.8h-3.4z"), E_.c(p, ring(12, 12.9, 0.7))],
+  /* K · Tag, job tools */
+  K: {
+    coordinator: (p) => [...K_.tag(p), K_.f(p, "M5.2 6.4h1.7v11.2H5.2zM6.9 6.8h7.6l-2.1 2.8 2.1 2.8H6.9z")],
+    "builder-lane": (p) => [...K_.tag(p), K_.f(p, "M4.6 7.4h7.2v3.2H4.6zM11.8 7.8l2.4-1.2v3.8l-2.4-.6z"), K_.l(p, "M8.2 10.6v6.6", 2.4)],
+    "console-lane": (p) => [...K_.tag(p), K_.f(p, "M7 9.3h5c1.8 0 3 1.4 2.8 3.1l-.3 2c-.2 1.2-1.6 1.6-2.4.8L11 14.1H8l-1.1 1.1c-.8.8-2.2.4-2.4-.8l-.3-2C4 10.7 5.2 9.3 7 9.3z"), K_.c(p, "M6.6 11v2.2M5.5 12.1h2.2", 1), K_.c(p, ring(12.3, 12, 0.75))],
+    "harness-lane": (p) => [...K_.tag(p), K_.f(p, star(9.5, 12, 5.4, 4.1, 8)), K_.c(p, ring(9.5, 12, 1.9))],
+    "modelling-lane": (p) => [...K_.tag(p), K_.f(p, "M9.5 6.6l4.8 2.7-4.8 2.7-4.8-2.7z"), K_.l(p, "M9.5 6.6l4.8 2.7v5.4l-4.8 2.7-4.8-2.7V9.3zM9.5 12v5.4", 1.6)],
+    "research-lane": (p) => [...K_.tag(p), K_.l(p, ring(8.6, 10.8, 3.3), 2.1), K_.l(p, "M11 13.2l3.6 3.6", 2.7)],
+    "research-chat": (p) => [...K_.tag(p), K_.f(p, "M4.8 7.2h9.4c.7 0 1.2.5 1.2 1.2v5.4c0 .7-.5 1.2-1.2 1.2H9.4l-3 2.4v-2.4H4.8c-.7 0-1.2-.5-1.2-1.2V8.4c0-.7.5-1.2 1.2-1.2z"), K_.c(p, ring(6.8, 11.1, 0.8) + ring(9.5, 11.1, 0.8) + ring(12.2, 11.1, 0.8))],
+    "timeline-chat": (p) => [...K_.tag(p), K_.l(p, ring(9.5, 12, 4.9)), K_.l(p, "M9.5 9.2V12l2.2 1.6")],
+    "drawing-loop": (p) => [...K_.tag(p), K_.f(p, "M4.8 17.2l.9-3.4 7-7 2.5 2.5-7 7z"), K_.c(p, "M6.1 15.9l.4-1.4 1 1z")],
+    "merge-request": (p) => [...K_.tag(p), K_.l(p, "M5.6 6.8v2.4c0 2.2 3.9 2.6 3.9 5.2v1.6M13.4 6.8v2.4c0 2.2-3.9 2.6-3.9 5.2"), K_.f(p, "M7.6 15.2h3.8l-1.9 2.6z")],
+    core: (p) => [...K_.tag(p), K_.f(p, "M11 6.2l-5.6 7h3.8l-1.2 4.8 5.6-7.2H9.8z")],
   },
-  /* F · City night, neon */
-  F: {
-    coordinator: (p) => F_.t(p, "M12 2.5v3.5M9 21.5V10l3-4 3 4v11.5M5 21.5h14M9 14h6M9 18h6"),
-    "builder-lane": (p) => F_.t(p, "M6 21.5V4M9 21.5V4M6 9l3 3M6 14l3 3M2.5 5h19M6 4l-3 1M17.5 5v8M15.5 13h4v3h-4z"),
-    "console-lane": (p) => F_.t(p, "M3 7h18v11.5H3zM8.5 2.5L12 7l3.5-4.5M6.5 11h6M7 21.5h10"),
-    "harness-lane": (p) => F_.t(p, "M5 11h14v10.5H5zM8 11V8a4 4 0 0 1 8 0v3M12 15v3"),
-    "modelling-lane": (p) => F_.t(p, "M3.5 9.5h11v11h-11zM9 3.5h11v11M3.5 9.5L9 3.5M14.5 9.5l5.5-6M14.5 20.5l5.5-6"),
-    "research-lane": (p) => F_.t(p, ring(10, 10, 6.5) + "M14.8 14.8L21 21", 1.5),
-    "research-chat": (p) => F_.t(p, "M3.5 4.5h17v11.5h-8l-5 4v-4h-4z") ,
-    "timeline-chat": (p) => F_.t(p, ring(12, 12, 9) + "M12 6v6l4 2.5"),
-    "drawing-loop": (p) => F_.t(p, "M4 20l1-4 11-11a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20zM14 7l3 3M12 21.5c3 0 4-2 2.5-3s-3 .5-1.5 2"),
-    "merge-request": (p) => F_.t(p, "M4 3.5c0 6 8 6 8 11.5v5M20 3.5c0 6-8 6-8 11.5M8.5 17.5L12 21l3.5-3.5"),
-    core: (p) => F_.t(p, "M12 2.8a6 6 0 0 0-3.5 10.9V16h7v-2.3A6 6 0 0 0 12 2.8zM9.5 19h5M10.5 21.5h3"),
+  /* L · Sticky note, what it makes */
+  L: {
+    coordinator: (p) => [...L_.note(p), L_.l(p, "M6.2 7.2l1.1 1.1 1.9-2M6.2 11.4l1.1 1.1 1.9-2M6.2 15.6l1.1 1.1 1.9-2", 1.6), L_.l(p, "M11 7.6h6M11 11.8h6M11 16h3")],
+    "builder-lane": (p) => [...L_.note(p), L_.l(p, "M6 6.2h11v9.6H6zM6 8.9h11", 1.6), L_.f(p, "M7.6 10.4H11v3.8H7.6z"), L_.l(p, "M12.5 11h3M12.5 13.4h2.4", 1.4)],
+    "console-lane": (p) => [...L_.note(p), L_.l(p, "M6.5 7.2l3.4 3.4-3.4 3.4M11.5 15h5.5", 2.1)],
+    "harness-lane": (p) => [...L_.note(p), L_.l(p, "M9 5v3.2M14 5v3.2M7 8.2h9v2.6a4.5 4.5 0 0 1-9 0zM11.5 15.3v3")],
+    "modelling-lane": (p) => [...L_.note(p), L_.l(p, "M5.6 16l2.9-5 2.9 5z", 1.6), L_.l(p, ring(14.6, 8.6, 2.4), 1.6), L_.f(p, "M13 12.6h3.6v3.6H13z")],
+    "research-lane": (p) => [...L_.note(p), L_.l(p, "M11.5 7.4c-1.8-1.2-3.8-1.5-5.8-1.2v9.4c2-.3 4 0 5.8 1.2 1.8-1.2 3.8-1.5 5.8-1.2V6.2c-2-.3-4 0-5.8 1.2zM11.5 7.4v9.4", 1.6)],
+    "research-chat": (p) => [...L_.note(p), L_.l(p, "M5.4 5.8h7.4v4.8H8.6l-1.8 1.8v-1.8H5.4z", 1.5), L_.f(p, "M10.6 11.4h7V16h-1.2v1.8l-2-1.8h-3.8z")],
+    "timeline-chat": (p) => [...L_.note(p), L_.l(p, "M5 11h13", 1.6), L_.f(p, ring(6.8, 11, 1.5) + ring(11.5, 11, 1.5) + ring(16.2, 11, 1.5)), L_.l(p, "M6.8 13.6v2.2M11.5 8.4V6.2M16.2 13.6v2.2", 1.4)],
+    "drawing-loop": (p) => [...L_.note(p), L_.l(p, "M5.2 15c1.8-4.6 3.6.8 5.6-3s3.6.8 6-4.4", 2.1), L_.f(p, ring(17.2, 7.2, 1.2))],
+    "merge-request": (p) => [...L_.note(p), L_.l(p, "M6.4 5.5l5.1 5.8v5M16.6 5.5l-5.1 5.8", 1.9), L_.f(p, "M9.6 15.6h3.8l-1.9 2.6z")],
+    core: (p) => [...L_.note(p), L_.f(p, "M11.5 16.8c-3.9-2.7-5.9-4.9-5.9-7.4a2.9 2.9 0 0 1 5.9-1.2 2.9 2.9 0 0 1 5.9 1.2c0 2.5-2 4.7-5.9 7.4z")],
   },
-  /* G · Blocks, isometric */
-  G: {
-    coordinator: (p) => [...G_.cube(p, 12, 15.5, 8, 3), ...G_.cube(p, 12, 12.5, 5.6, 3), ...G_.cube(p, 12, 9.5, 3.2, 3), D_.line(p, "M12 9.5V3.6", 1), D_.fill(p, "M12 3.6l5 1.8-5 1.8z")],
-    "builder-lane": (p) => [...G_.cube(p, 7.2, 15.5, 4.6, 4.6), ...G_.cube(p, 16.8, 15.5, 4.6, 4.6), ...G_.cube(p, 12, 10, 4.6, 4.6)],
-    "console-lane": (p) => [...G_.box(p, 12.5, 17, 4, 4, 1.4), ...G_.box(p, 6, 2.5, 12, 2, 8), G_.cut(p, 6, 2.5, 12, 2, 8, "left", 0.08, 0.92, 0.14, 0.8)],
-    "harness-lane": (p) => [...G_.cube(p, 12, 10.5, 7.5, 8), G_.cut(p, 12, 6.75, 7.5, 7.5, 8, "right", 0.38, 0.62, 0.3, 0.62), D_.line(p, "M9.3 9.5V6.2a2.7 2.7 0 0 1 5.4 0v3.3", 1.5)],
-    "modelling-lane": (p) => [...G_.cube(p, 6.8, 14, 5, 5), G_.tri(p, [[16.5, 8.5], [11.7, 18], [16.5, 20.4]], 0.7), G_.tri(p, [[16.5, 8.5], [16.5, 20.4], [21.3, 18]], 0.45)],
-    "research-lane": (p) => [...G_.box(p, 10, 12, 8, 6, 2.6), ...G_.box(p, 10.6, 9.2, 8, 6, 2.6), ...G_.box(p, 9.5, 6.4, 8, 6, 2.6)],
-    "research-chat": (p) => [...G_.box(p, 13.3, 14.5, 1.8, 1.8, 6), ...G_.box(p, 13, 5, 8, 6, 6), G_.cut(p, 13, 5, 8, 6, 6, "right", 0.15, 0.85, 0.3, 0.5)],
-    "timeline-chat": (p) => [3, 2, 1, 0].flatMap((i) => G_.cube(p, 5.5 + 4 * i, [17, 13, 9, 5][i]!, 3.4, [2.5, 4.5, 6.5, 8.5][i]!)),
-    "drawing-loop": (p) => {
-      const s = 3.6, cells: [number, number][] = [];
-      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (!(i === 1 && j === 1)) cells.push([i, j]);
-      return cells.sort((a, b) => a[0] + a[1] - (b[0] + b[1])).flatMap(([i, j]) => G_.box(p, 12 + (i - j) * s, 4.8 + ((i + j) * s) / 2, s - 0.2, s - 0.2, 3.4));
-    },
-    "merge-request": (p) => [...G_.cube(p, 6, 7.5, 4.8, 3.4), ...G_.cube(p, 18, 7.5, 4.8, 3.4), ...G_.cube(p, 12, 15, 6.6, 3.8)],
-    core: (p) => [...G_.cube(p, 12, 9, 9, 9), G_.cut(p, 12, 4.5, 9, 9, 9, "top", 0.4, 0.6, 0.4, 0.6),
-      G_.cut(p, 12, 4.5, 9, 9, 9, "right", 0.25, 0.42, 0.25, 0.42), G_.cut(p, 12, 4.5, 9, 9, 9, "right", 0.58, 0.75, 0.58, 0.75),
-      G_.cut(p, 12, 4.5, 9, 9, 9, "left", 0.2, 0.34, 0.2, 0.34), G_.cut(p, 12, 4.5, 9, 9, 9, "left", 0.43, 0.57, 0.43, 0.57), G_.cut(p, 12, 4.5, 9, 9, 9, "left", 0.66, 0.8, 0.66, 0.8)],
+  /* M · Coin, simple marks */
+  M: {
+    coordinator: (p) => [...M_.coin(p), M_.l(p, "M12 7v10M7 12h10", 1.5), M_.f(p, ring(12, 12, 2.2) + ring(12, 7, 1.2) + ring(12, 17, 1.2) + ring(7, 12, 1.2) + ring(17, 12, 1.2))],
+    "builder-lane": (p) => [...M_.coin(p), M_.f(p, "M6.5 16.5h3.2v-3.2H6.5zM10.4 16.5h3.2v-6h-3.2zM14.3 16.5h3.2V7.6h-3.2z")],
+    "console-lane": (p) => [...M_.coin(p), M_.l(p, "M9.2 7.5l-3.4 4.5 3.4 4.5M14.8 7.5l3.4 4.5-3.4 4.5", 2), M_.l(p, "M12.9 8.2l-1.8 7.6", 1.6)],
+    "harness-lane": (p) => [...M_.coin(p), M_.l(p, ring(9.8, 12, 3.3) + ring(14.2, 12, 3.3))],
+    "modelling-lane": (p) => [...M_.coin(p), M_.l(p, "M12 6.4l5.6 9.8H6.4zM12 6.4V13M6.4 16.2L12 13l5.6 3.2", 1.5)],
+    "research-lane": (p) => [...M_.coin(p), M_.l(p, ring(12, 12, 5.2), 1.6), M_.l(p, ring(12, 12, 2.8), 1.6), M_.f(p, ring(12, 12, 1))],
+    "research-chat": (p) => [...M_.coin(p), M_.l(p, "M8.2 14.4a5.4 5.4 0 0 1 7.6 0M6 11.6a8.6 8.6 0 0 1 12 0"), M_.f(p, ring(12, 16.6, 1.3))],
+    "timeline-chat": (p) => [...M_.coin(p), M_.l(p, "M7 16.4L17 7.6", 1.1, 0.6), M_.f(p, ring(7, 16.4, 1.5) + ring(10.3, 13.5, 1.5) + ring(13.7, 10.5, 1.5) + ring(17, 7.6, 1.5))],
+    "drawing-loop": (p) => [...M_.coin(p), M_.l(p, "M12 12.2c.9 0 1.3-1 .7-1.7-1-1-2.8-.2-2.9 1.2-.2 2.1 2.1 3.4 4 2.7 2.5-.9 3.1-4 1.7-6.1-1.9-2.7-6.1-2.7-8 0-2.1 3.1-.6 7.7 3.1 8.6", 1.6)],
+    "merge-request": (p) => [...M_.coin(p), M_.l(p, "M7.4 6.8c0 5 4.6 4 4.6 8.6M16.6 6.8c0 5-4.6 4-4.6 8.6"), M_.f(p, "M10.1 15.2h3.8L12 17.8z")],
+    core: (p) => [...M_.coin(p), M_.l(p, "M12 6.4v11.2M7.2 9.2l9.6 5.6M16.8 9.2l-9.6 5.6", 2)],
   },
-  /* H · Street, stencil */
-  H: {
-    coordinator: (p) => [H_.s(p, "M3 9.5h4.5L17 4.5v15l-9.5-5H3z"), H_.s(p, "M6 15.5l1 5h3l-1-4.5z"), H_.cut(p, "M12 3v18", 1.2), H_.cut(p, "M3 15h6", 1.1), H_.line(p, "M19.8 8.6a5 5 0 0 1 0 6.8", 1.7)],
-    "builder-lane": (p) => [H_.s(p, "M3 6.5h14.5l-3 8H6.5z"), H_.cut(p, "M8.4 6v9M12.6 6v9", 0.8), H_.line(p, "M8.2 14.5l-1.2 6.5", 1.8), H_.s(p, ring(17.5, 17.5, 3.4)), H_.hole(p, ring(17.5, 17.5, 1.2)), H_.line(p, "M15 14.5l1.2 1.2", 1.4)],
-    "console-lane": (p) => [H_.s(p, "M7 2.5h10v19H7z"), H_.hole(p, ring(12, 7, 2.3)), H_.hole(p, ring(12, 12, 2.3)), H_.s(p, ring(12, 12, 1.2)), H_.hole(p, ring(12, 17, 2.3))],
-    "harness-lane": (p) => [H_.s(p, "M4 16a8 8 0 0 1 16 0z"), H_.s(p, "M2.5 17.5h19v3h-19z"), H_.cut(p, "M9.3 7v9M14.7 7v9", 1.2), H_.cut(p, "M3 17h18", 1)],
-    "modelling-lane": (p) => [H_.s(p, "M12 3l6 15H6z"), H_.s(p, "M4 19.5h16v2.5H4z"), H_.cut(p, "M7.5 11.3h9M6.6 14.8h10.8", 1.4)],
-    "research-lane": (p) => [H_.s(p, "M3 9h7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"), H_.s(p, "M14 9h7v10a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1z"), H_.s(p, "M10.8 11h2.4v4h-2.4z"), H_.s(p, "M4 4h5v4H4zM15 4h5v4h-5z"), H_.hole(p, ring(6.5, 15.5, 1.8) + ring(17.5, 15.5, 1.8))],
-    "research-chat": (p) => [H_.s(p, "M2.5 13c0-4.8 4-7 9.5-7s9.5 2.2 9.5 7v5h-6v-3.8a.7.7 0 0 0-.5-.7 13 13 0 0 0-6 0 .7.7 0 0 0-.5.7V18h-6z"), H_.cut(p, "M12 5v5", 1.2), H_.line(p, "M7.5 3.2a6 6 0 0 1 9 0", 1.5)],
-    "timeline-chat": (p) => [H_.s(p, "M3.5 5.5h17v15.5h-17z"), H_.cut(p, "M3.5 9.5h17", 1.3), H_.hole(p, "M6.5 12h3v2.6h-3zM10.5 12h3v2.6h-3zM14.5 12h3v2.6h-3zM6.5 16h3v2.6h-3z"), H_.line(p, "M8 2.5v4M16 2.5v4", 2)],
-    "drawing-loop": (p) => [H_.s(p, "M7.5 10.5h8v11h-8z"), H_.s(p, "M8.5 5.5h6v4h-6z"), H_.s(p, "M11 3h1.6v2h-1.6z"), H_.cut(p, "M7.5 14h8M7.5 17.5h8", 1.2), ...around(19, 6.2, 6, () => 2.6).map(([x, y]) => H_.s(p, ring(x, y, 0.85)))],
-    "merge-request": (p) => [H_.s(p, "M12 1.8l10.2 10.2L12 22.2 1.8 12z"), H_.cut(p, "M8.2 16.2v-1.6c0-3 3.8-2.4 3.8-5.8M15.8 16.2v-1.6c0-3-3.8-2.4-3.8-5.8M9.6 10.6L12 8l2.4 2.6", 1.4)],
-    core: (p) => [H_.s(p, "M5.5 9a6.5 6.5 0 0 1 13 0z"), H_.s(p, "M11 9.5h2v12h-2z"), H_.s(p, "M8 21h8v1.6H8z"), H_.cut(p, "M12 2v7", 1.1), H_.line(p, "M7.8 12l-1.6 2.4M16.2 12l1.6 2.4M12 12.6v2.6", 1.3)],
-  },
-  /* I · Kitchen, doodle */
-  I: {
-    coordinator: (p) => [I_.tint(p, "M7 14.6C3.6 14.2 3 9.4 6.6 8.8 7.4 4.6 11.6 3.6 12.8 6.2 15 3.4 19.6 5 19 9c3.6 1 3 5.4-1 5.7z"), I_.l(p, "M6.8 14.6C3.6 14.2 3 9.4 6.6 8.8 7.4 4.6 11.6 3.6 12.8 6.2 15 3.4 19.6 5 19 9c3.6 1 3 5.4-1.2 5.7"), I_.l(p, "M7 14.7l.6 6.1 9.2.3.5-6.2"), I_.l(p, "M7.4 17.6c3 .7 6 .5 9.2-.2", 1.1)],
-    "builder-lane": (p) => [I_.tint(p, "M4 20.8l.2-6 15.4.1.3 6zM7 14.6l.2-4.6 9.8.1.1 4.5z"), I_.l(p, "M4 20.8l.2-6 15.4.1.3 6.1zM7 14.6l.2-4.6 9.8.1.1 4.5"), I_.l(p, "M4.2 17.4c2-1 3 1 5 0s3 1 5 0 3 1 5.2 0", 1.1), I_.l(p, "M12 10V6.4", 1.2), I_.l(p, "M12 5.8c-1.3-1.2-.8-2.4 0-3.2.9.9 1.4 2.1 0 3.2z", 1.1)],
-    "console-lane": (p) => [I_.tint(p, "M5.8 8.4l9.4-.1.1 7.4-9.5.2z"), I_.l(p, "M3 6.2l18-.3.2 12.4-18.2.3z"), I_.l(p, "M5.8 8.4l9.4-.1.1 7.4-9.5.2z", 1.2), I_.l(p, "M17.6 8.6h2.2v2h-2.2zM17.8 13.2h1.6M17.8 15.6h1.6", 1.1)],
-    "harness-lane": (p) => [I_.tint(p, "M12 20c-5 0-8-3-8-7 0-4 2.5-7 5.5-7z"), I_.l(p, "M12 20c-5 0-8-3-8-7 0-4 2.5-7 5.5-7 2 0 2.5 2.5 2.5 4.5 0 3-3 6-3 6M12 20c5 0 8-3 8-7 0-4-2.5-7-5.5-7-2 0-2.5 2.5-2.5 4.5 0 3 3 6 3 6", 1.6), I_.l(p, "M7 15h.1M17 15h.1M12 4.2h.1", 1.8)],
-    "modelling-lane": (p) => [I_.tint(p, "M3.3 13.6v5.4l17.4-.2V11L17 7.6z"), I_.l(p, "M3.3 13.6v5.4l17.4-.2v-8L17 7.6zM3.3 13.6l17.4-2.6"), I_.l(p, ring(8, 16.2, 1.2) + ring(14.4, 16, 0.9), 1.1)],
-    "research-lane": (p) => [I_.tint(p, "M5 9.5h11v6.5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z"), I_.l(p, "M5 9.6l11-.2.1 6.6a4 4 0 0 1-4 4H9.1A4 4 0 0 1 5 16z"), I_.l(p, "M16 11h1.5a2.4 2.4 0 0 1 0 4.8h-1.7"), I_.l(p, "M8.5 3.5c-1.4 1.4 1 2.4-.4 4M12 3c-1.4 1.4 1 2.6-.4 4.4", 1.2)],
-    "research-chat": (p) => [I_.tint(p, "M3.5 14c1.5-5 6-7.5 10-6 4.5-1 7 2.5 7 5.5 0 3.4-4 5-8 5-4.5 0-8-.7-9-4.5z"), I_.l(p, "M3.5 14c1.5-5 6-7.5 10-6 4.5-1 7 2.5 7 5.5 0 3.4-4 5-8 5-4.5 0-8-.7-9-4.5z"), I_.l(p, "M13.5 8c-2.3 2.5-2.3 6.5.6 10.6", 1.2), I_.l(p, "M17.5 17.6l3.6 2.2-3.6 1", 1.2)],
-    "timeline-chat": (p) => [I_.tint(p, "M8.5 11h7v10.5h-7z"), I_.l(p, "M8.5 11.2l7-.2.1 10.6-7.2-.1zM8.5 14.5c-1.2 2-.4 3.8.6 3.2M15.5 13.5c1.4 1.2 1.4 3.4.2 3.6"), I_.l(p, "M12 9.4c-2-1.8-1.4-4 .1-6 1.8 1.8 2.4 4-.1 6zM12 9.4V11", 1.2), I_.l(p, "M5 21.8h14", 1.3)],
-    "drawing-loop": (p) => [I_.tint(p, ring(12, 9.5, 6.8)), I_.l(p, "M12 3c4.6.2 7.6 3.6 7.2 7.6-.4 4.4-4.4 6.8-8 5.8-3.2-.9-4.6-4.6-2.8-7.2 1.4-2 4.8-2.2 5.6.4.6 2-1.2 3.4-2.8 2.6", 1.4), I_.l(p, "M12 16.4l-.4 5.4", 1.6)],
-    "merge-request": (p) => [I_.tint(p, "M4 11c0-4 3-6.6 8-6.6s8 2.6 8 6.6zM4 15.5h16v2.4c0 1.6-1 2.6-2.6 2.6H6.6C5 20.5 4 19.5 4 17.9z"), I_.l(p, "M4 11c0-4 3-6.6 8-6.6s8 2.6 8 6.6zM3.5 13.2c2-1.4 3 1.2 5 0s3 1.4 5 0 3 1.2 7 0M4 15.5h16v2.4c0 1.6-1 2.6-2.6 2.6H6.6C5 20.5 4 19.5 4 17.9z", 1.4)],
-    core: (p) => [I_.tint(p, "M4.5 10h15l-.8 8.2a2.4 2.4 0 0 1-2.4 2.3H7.7a2.4 2.4 0 0 1-2.4-2.3z"), I_.l(p, "M4.5 10h15l-.8 8.2a2.4 2.4 0 0 1-2.4 2.3H7.7a2.4 2.4 0 0 1-2.4-2.3zM4.5 12.4H2.6M19.5 12.2h1.9"), I_.l(p, "M5.5 10c.5-2.2 3.5-3.2 6.5-3.2s6 1 6.5 3.2M11 5.2h2", 1.3), I_.l(p, "M9 3.8c-1 1 .6 1.4-.2 2.4M15 3.4c-1 1 .6 1.6-.2 2.6", 1.1)],
-  },
-  /* J · Animals, mosaic */
-  J: {
-    coordinator: (p) => [J_.tri(p, [[3.5, 3], [9.5, 8], [3.8, 12]]), J_.tri(p, [[20.5, 3], [14.5, 8], [20.2, 12]]), J_.tri(p, [[3.8, 12], [9.5, 8], [12, 12.5]], 0.8), J_.tri(p, [[20.2, 12], [14.5, 8], [12, 12.5]], 0.8),
-      J_.tri(p, [[9.5, 8], [14.5, 8], [12, 12.5]]), J_.tri(p, [[3.8, 12], [12, 12.5], [12, 21.5]], 0.6), J_.tri(p, [[20.2, 12], [12, 12.5], [12, 21.5]], 0.6), J_.eye(p, 8.2, 13.2), J_.eye(p, 15.8, 13.2), J_.eye(p, 12, 19.6, 1)],
-    "builder-lane": (p) => [J_.dot(p, 6, 14.5, 4), J_.dot(p, 13, 13, 2.6, 0.8), J_.dot(p, 18.6, 11, 2.6), { d: "M11.5 15l-2 5.8M13 15.4l.6 5.6M14.6 15l2.6 4.8M17.6 8.8L16.5 5M19.6 9.2l2.4-3", stroke: p.c, width: 1, cap: "round", join: "round" }, J_.eye(p, 19, 10.6, 0.7)],
-    "console-lane": (p) => [J_.tri(p, [[5.5, 3], [10.5, 7], [5.5, 7]]), J_.tri(p, [[18.5, 3], [13.5, 7], [18.5, 7]]), J_.p(p, "M5.5 7h13v13h-13z"), J_.eye(p, 8.8, 11.2, 3), J_.eye(p, 15.2, 11.2, 3), { d: ring(8.8, 11.2, 1.3) + ring(15.2, 11.2, 1.3), fill: p.c, width: 0, cap: "round", join: "round" }, J_.tri(p, [[10.6, 14.6], [13.4, 14.6], [12, 17.2]], 0.6)],
-    "harness-lane": (p) => [J_.p(p, "M4 17a7 7 0 0 1 14 0z", 0.55), J_.tri(p, [[6, 16.6], [11, 10.6], [16, 16.6]]), J_.tri(p, [[4.6, 16.6], [6.3, 13.4], [8, 16.6]], 0.8), J_.tri(p, [[14, 16.6], [15.7, 13.4], [17.4, 16.6]], 0.8), J_.dot(p, 19.8, 14.4, 2.4), J_.eye(p, 20.4, 13.8, 0.6),
-      J_.tri(p, [[6.5, 17.8], [5, 21.5], [9, 21.5]], 0.7), J_.tri(p, [[13.5, 17.8], [12, 21.5], [16, 21.5]], 0.7), J_.tri(p, [[4, 16], [1.5, 17.8], [4, 18]], 0.7)],
-    "modelling-lane": (p) => [J_.tri(p, [[2.5, 12], [10, 6.5], [10, 17.5]]), J_.tri(p, [[10, 6.5], [10, 17.5], [16, 12]], 0.7), J_.tri(p, [[16, 12], [21.5, 6.5], [21.5, 17.5]], 0.5), J_.tri(p, [[10, 6.5], [13, 3], [14.2, 8.5]], 0.8), J_.eye(p, 6, 11.5)],
-    "research-lane": (p) => [J_.tri(p, [[1.5, 6], [9.5, 9], [5, 16]], 0.8), J_.tri(p, [[9.5, 9], [5, 16], [9.8, 15.5]], 0.55), J_.tri(p, [[22.5, 6], [14.5, 9], [19, 16]], 0.8), J_.tri(p, [[14.5, 9], [19, 16], [14.2, 15.5]], 0.55),
-      J_.dot(p, 12, 13, 3.2), J_.tri(p, [[9.8, 10.5], [10.5, 5.5], [12, 9.5]]), J_.tri(p, [[14.2, 10.5], [13.5, 5.5], [12, 9.5]]), J_.eye(p, 10.9, 12.4, 0.8), J_.eye(p, 13.1, 12.4, 0.8)],
-    "research-chat": (p) => [J_.dot(p, 10, 14, 7), J_.tri(p, [[15.5, 13.5], [22, 7], [22, 16]], 0.8), J_.tri(p, [[3.5, 16.5], [16.5, 18], [9, 20.8]], 0.6), J_.eye(p, 6.2, 12.6), J_.dot(p, 8, 4.4, 1.1), J_.dot(p, 11.6, 2.9, 0.9), J_.tri(p, [[9.6, 7.2], [10.9, 5.2], [11.6, 7.2]], 0.7)],
-    "timeline-chat": (p) => [J_.tri(p, [[11, 10.5], [2.5, 3.5], [3, 12]]), J_.tri(p, [[11, 12.2], [3, 13.5], [6.5, 20.5]], 0.6), J_.tri(p, [[13, 10.5], [21.5, 3.5], [21, 12]]), J_.tri(p, [[13, 12.2], [21, 13.5], [17.5, 20.5]], 0.6), J_.p(p, "M11.2 6h1.6v13h-1.6z"), J_.dot(p, 12, 4.6, 1.4)],
-    "drawing-loop": (p) => {
-      const pts = Array.from({ length: 12 }, (_, i) => { const a = ((-60 + i * 28) * Math.PI) / 180; return [12 + 7.2 * Math.cos(a), 12 + 7.2 * Math.sin(a), i === 0 ? 3 : 2.9 - i * 0.1] as [number, number, number]; });
-      return [...pts.slice(1).reverse().map(([x, y, r]) => J_.dot(p, x, y, r, 0.85)), J_.dot(p, pts[0]![0], pts[0]![1], pts[0]![2]), J_.eye(p, pts[0]![0] + 0.2, pts[0]![1] - 0.6, 0.7), J_.tri(p, [[pts[0]![0] + 2.4, pts[0]![1] - 1], [pts[0]![0] + 5, pts[0]![1] - 2], [pts[0]![0] + 3.6, pts[0]![1] + 0.6]], 0.7)];
-    },
-    "merge-request": (p) => [J_.p(p, "M10.9 12h2.2v10h-2.2z"), J_.tri(p, [[10.9, 15.5], [4, 3.5], [7.4, 5.2], [10.9, 11]]), J_.tri(p, [[13.1, 15.5], [20, 3.5], [16.6, 5.2], [13.1, 11]]), J_.tri(p, [[7.6, 7.8], [2.5, 8.2], [5, 4.6]], 0.7), J_.tri(p, [[16.4, 7.8], [21.5, 8.2], [19, 4.6]], 0.7), J_.tri(p, [[9.6, 12], [5.5, 10.5], [9.4, 9]], 0.6), J_.tri(p, [[14.4, 12], [18.5, 10.5], [14.6, 9]], 0.6)],
-    core: (p) => [J_.tri(p, [[12, 12.2], [17.8, 19.4], [6.2, 19.4]]), J_.dot(p, 5.8, 10, 2.1), J_.dot(p, 10, 6.4, 2.2), J_.dot(p, 14, 6.4, 2.2), J_.dot(p, 18.2, 10, 2.1)],
+  /* N · Blocky crew, pixel heads */
+  N: {
+    coordinator: (p) => N_(p, ["..#..##..#..", "..#.####.#..", "..########..", "..++++++++.."]),
+    "builder-lane": (p) => N_(p, ["....####....", "...######...", "..########..", ".##########."]),
+    "console-lane": (p) => N_(p, ["...######...", "..#......#..", ".#........#.", ".#........#."], { 2: ".o#oo##oo#o.", 3: ".o#oo##oo#o.", 4: ".o########o." }),
+    "harness-lane": (p) => N_(p, ["...######...", "..########..", ".##########.", ".##########."], { 2: "..oooooooo..", 3: "..oooooooo.." }),
+    "modelling-lane": (p) => N_(p, ["............", "...#####....", "..#######...", ".#########.."]),
+    "research-lane": (p) => N_(p, ["............", "............", "..++++++++..", "..########.."], { 2: ".oooo##oooo.", 3: "..#oo##oo#.." }),
+    "research-chat": (p) => N_(p, [".....#......", "....###.....", ".....#......", "..########.."], { 5: "..##oooo##..", 6: "..##oooo##.." }),
+    "timeline-chat": (p) => N_(p, ["...######...", "...######...", "...++++++...", ".##########."]),
+    "drawing-loop": (p) => N_(p, ["..#.#.#.#...", ".##.##.###..", "############", "..++++++++.."]),
+    "merge-request": (p) => N_(p, [".....##.....", "....####....", "...######...", "..++++++++.."]),
+    core: (p) => N_(p, ["..++++++++..", ".+........+.", "..++++++++..", "............"]),
   },
 };
 
