@@ -159,7 +159,8 @@ export class PcGuard {
       const gone = new Set(stops.map((s) => s.key));
       this.jobs = d.jobs.filter((j) => !gone.has(j.key));
       this.lastLook = now;
-      this.queue.tick();
+      // 🚦 HOLDFIX: which turns' holders ran anything since the last look (CPU under them); idle ones are given back
+      this.queue.observe(this.holdersBusy(read.procs));
       if (this.deps.nowFile) this.write(snap);
     } catch (e) {
       this.deps.log(`ERROR ${(e as Error).message}`);
@@ -186,14 +187,47 @@ export class PcGuard {
     return "started";
   }
 
+  /** 🚦 HOLDFIX: each turn named by the chat that holds it (its status file), so a coordinator sees whose it is. */
+  private withChats(v: QueueView): QueueView {
+    let sessions: Session[] = [];
+    try { sessions = this.deps.sessions(); } catch { /* the view still shows ids and pids */ }
+    const chat = (pid: number | null) => { const s = pid === null ? undefined : sessions.find((x) => x.pid === pid); return s ? s.name || s.chat || s.sessionId : null; };
+    return { ...v, running: v.running.map((r) => ({ ...r, chat: chat(r.pid) })), waiting: v.waiting.map((w) => ({ ...w, chat: chat(w.pid) })) };
+  }
+
   view(): GuardView {
     const now = this.deps.clock();
     return {
       on: !!this.startedAt, lastLookSec: this.lastLook ? Math.round((now - this.lastLook) / 1000) : null,
       freeMb: this.free.freeMb, totalMb: this.free.totalMb, floorMb: this.deps.limits().floorMb, paused: this.memo.paused,
       jobs: this.jobs.map((j) => ({ kind: j.kind, port: j.port, mb: j.mb, orphan: j.orphan, inUse: j.inUse, managed: j.managed })),
-      queue: this.queue.view(), stopped: [...this.stopped],
+      queue: this.withChats(this.queue.view()), stopped: [...this.stopped],
     };
+  }
+
+  /** 🚦 HOLDFIX: CPU each process had at the last look (pid@start), to tell a holder that builds from one that sits idle. */
+  private cpuSeen = new Map<string, number>();
+  /** For each pid the line watches: did the processes under it (the pid itself too when it is not a chat program) use
+      more than busyCpuMs since the last look, or does a Java run under it (a Gradle client waits on its daemon with
+      little CPU of its own)? A pid the look did not see is left out. */
+  holdersBusy(procs: Proc[]): Map<number, boolean> {
+    const byPid = new Map(procs.map((p) => [p.pid, p]));
+    const kids = new Map<number, Proc[]>();
+    for (const p of procs) { const par = byPid.get(p.ppid); if (!par || par.pid === p.pid || par.startMs > p.startMs) continue; const l = kids.get(p.ppid) ?? []; l.push(p); kids.set(p.ppid, l); }
+    const key = (p: Proc) => `${p.pid}@${p.startMs}`;
+    const used = (p: Proc) => { const before = this.cpuSeen.get(key(p)); return before === undefined ? p.cpuMs : Math.max(0, p.cpuMs - before); };
+    const out = new Map<number, boolean>();
+    for (const pid of this.queue.holders()) {
+      const top = byPid.get(pid);
+      if (!top) continue;
+      let cpu = isChatProgram(top) ? 0 : used(top);
+      const stack = [...(kids.get(pid) ?? [])];
+      let java = /^javaw?\.exe$/i.test(top.name) && !isChatProgram(top);
+      for (let n = 0; stack.length && n < 512; n++) { const p = stack.pop()!; cpu += used(p); if (/^javaw?\.exe$/i.test(p.name)) java = true; stack.push(...(kids.get(p.pid) ?? [])); }
+      out.set(pid, java || cpu > this.cfg.busyCpuMs);
+    }
+    this.cpuSeen = new Map(procs.map((p) => [key(p), p.cpuMs]));
+    return out;
   }
 
   /** chats-now.json, as GET /lanes/chats has always read it (chatsNow.ts). */
