@@ -25,12 +25,71 @@ const FROM = { right: v3([0.56, -0.86, -0.02]), left: v3([-0.5, -0.86, -0.06]) }
 
 /** In a reload it comes up before you, nearer the middle, tipped so the magazine shows. */
 const LOAD = { short: v3([0.13, -0.17, -0.78]), long: v3([0.16, -0.2, -0.62]) };
+/**
+ * 🎛 SANDGUN2 (J, 15 Dec: "the inspect also moves weird in the hand create animations for the hand movements"): the gun's own
+ * inspect clip turned the gun about inside a still fist, so the arm chased the grip. Now the hand does it: the gun comes up
+ * before you, the wrist swings the muzzle across so its whole left side faces you (the slide stop, the grip panel), then
+ * tips the muzzle up and rolls it toward you (the top, the sights), and puts it back. The grip stays in the fist all the way; the other hand
+ * stays down out of the way (a rifle keeps it under the barrel). Keys in degrees, at shares of the move.
+ */
+export type Turn = { lift: number; roll: number; yaw: number; tip: number };
+export const NO_TURN: Turn = { lift: 0, roll: 0, yaw: 0, tip: 0 };
+const TURN_KEYS: { at: number; t: Turn }[] = [
+  { at: 0, t: NO_TURN },
+  { at: 0.14, t: { lift: 1, roll: 0, yaw: 22, tip: 8 } },
+  { at: 0.4, t: { lift: 1, roll: 14, yaw: 64, tip: 6 } },
+  { at: 0.52, t: { lift: 1, roll: 12, yaw: 58, tip: 8 } },
+  { at: 0.78, t: { lift: 1, roll: -34, yaw: 24, tip: 32 } },
+  { at: 0.92, t: { lift: 0.3, roll: -8, yaw: 6, tip: 6 } },
+  { at: 1, t: NO_TURN },
+];
+/** Where the hand has the gun `p` (0 to 1) of the way through an inspect. */
+export function inspectTurn(p: number): Turn {
+  if (!(p > 0 && p < 1)) return NO_TURN;
+  const i = Math.max(0, TURN_KEYS.findIndex((k) => k.at > p) - 1), a = TURN_KEYS[i]!, b = TURN_KEYS[i + 1] ?? a, x = (p - a.at) / Math.max(1e-6, b.at - a.at), s = x * x * (3 - 2 * x);
+  const m = (k: keyof Turn) => a.t[k] + (b.t[k] - a.t[k]) * s;
+  return { lift: m("lift"), roll: m("roll"), yaw: m("yaw"), tip: m("tip") };
+}
+/** The hand's inspect on one gun: the clip's own turning of the body is taken out (the hand turns the whole gun instead). */
+export class InspectHold {
+  private t = -1;
+  private body: { o: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion } | null = null;
+  /** Where the hand has the gun now. */
+  turn: Turn = NO_TURN;
+  /** A fresh gun, at rest (before any clip has moved it). */
+  hold(root: THREE.Object3D | null) {
+    this.t = -1; this.turn = NO_TURN; this.body = null;
+    let b: THREE.Object3D | null = null; root?.traverse((o) => { if (!b && /^g_root$/i.test(o.name)) b = o; });
+    const o = b as THREE.Object3D | null; if (o) this.body = { o, p: o.position.clone(), q: o.quaternion.clone() };
+  }
+  /** After the clip's frame: `clip` plays now, `long` seconds. */
+  step(dt: number, clip: string, long: number): Turn {
+    const looking = /inspect/i.test(clip);
+    this.t = looking ? (this.t < 0 ? 0 : this.t + dt) : -1;
+    if (looking && this.body) { this.body.o.position.copy(this.body.p); this.body.o.quaternion.copy(this.body.q); }
+    this.turn = looking ? inspectTurn(this.t / Math.max(0.5, long)) : NO_TURN;
+    return this.turn;
+  }
+}
+/** Where an inspect holds the gun: before you, a little right of the middle, near enough to see. */
+const LOOK = { short: v3([0.17, -0.22, -0.56]), long: v3([0.18, -0.24, -0.5]) };
+/** The forward axis, for rolling about the barrel. */
+const AHEAD = new THREE.Vector3(0, 0, -1), SIDE = new THREE.Vector3(1, 0, 0);
+
 /** A gun in the view: at the hip, coming up to the eye as `e` goes 0 to 1. `eye`: another point to look through (a dot).
- *  `load`: how far into a reload's hold it is. */
-export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight, load = 0) {
-  const hip = (f.long ? HIP.long : HIP.short).clone().lerp(f.long ? LOAD.long : LOAD.short, load), ads = f.long ? ADS.long : ADS.short, k = f.long ? 0.6 : 1;
+ *  `load`: how far into a reload's hold it is. `turn`: the hand turning it to look it over (an inspect). */
+export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight, load = 0, turn: Turn = NO_TURN) {
+  const lift = turn.lift * (1 - e);
+  const hip = (f.long ? HIP.long : HIP.short).clone().lerp(f.long ? LOAD.long : LOAD.short, load).lerp(f.long ? LOOK.long : LOOK.short, lift), ads = f.long ? ADS.long : ADS.short, k = f.long ? 0.6 : 1;
   holder.scale.setScalar(f.scale);
   holder.rotation.set(0, Math.PI / 2 + D(5.5 * (1 - e) + 9 * load), 0, "YXZ");
+  /* the wrist's turn, in the view's own axes, so it is the same for every gun's own way round */
+  if (lift > 1e-4 || Math.abs(turn.roll) > 1e-3) {
+    const w = 1 - e;
+    holder.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(SIDE, D(turn.tip * w)));
+    holder.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(UP, D(turn.yaw * w)));
+    holder.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(AHEAD, D(-turn.roll * w)));
+  }
   /* 🔫 GUNHAND (J, 13 Dec 2026: "the reload is orientated the wrong way"): the muzzle stays ahead of you and goes up; the gun rolls
      so the foot of its grip swings out to your left hand. It turned its side across the view, the magazine hidden behind the arm. */
   holder.rotateZ(D((f.long ? 14 : 24) * load)); holder.rotateX(D((f.long ? 26 : 38) * load));
@@ -44,11 +103,13 @@ export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kic
  * Both hands on it: the right on the grip wherever the gun's own clip carries it, the left under a rifle's barrel, round a
  * pistol's grip while you aim, and on the magazine while that is out.
  */
-export function gunArms(right: SkinArm, left: SkinArm, holder: THREE.Object3D, f: GunFit, on: Pick<Follow, "now" | "magOut">, e: number, held: { left: THREE.Vector3 }, k: number, load = 0) {
-  const grip = on.now(f.grip).applyMatrix4(holder.matrix), mag = on.magOut();
-  /* and the fist sits to the gun's right, behind the grip as you see it */
-  right.reach(grip.add(v3([0.02, -0.03, 0.02])).addScaledVector(v3([0, 0, 1]).applyQuaternion(holder.quaternion), 0.09 * load), FROM.right.clone().lerp(ASIDE, load), UP);
-  const want = mag ? mag.applyMatrix4(holder.matrix).add(v3([-0.03, -0.07, 0.02])) : f.long ? on.now(f.off).applyMatrix4(holder.matrix).add(v3([0, -0.05, 0])) : AWAY.clone().lerp(on.now(f.off).applyMatrix4(holder.matrix).add(v3([-0.12, -0.05, 0.03])), e);
+export function gunArms(right: SkinArm, left: SkinArm, holder: THREE.Object3D, f: GunFit, on: Pick<Follow, "now" | "magOut">, e: number, held: { left: THREE.Vector3 }, k: number, load = 0, turn: Turn = NO_TURN) {
+  const grip = on.now(f.grip).applyMatrix4(holder.matrix), mag = on.magOut(), lift = turn.lift * (1 - e);
+  /* and the fist sits to the gun's right, behind the grip as you see it; in an inspect the wrist rolls with the gun */
+  const up = lift > 1e-4 ? UP.clone().applyAxisAngle(AHEAD, D(-turn.roll * (1 - e) * 0.85)) : UP;
+  right.reach(grip.add(v3([0.02, -0.03, 0.02])).addScaledVector(v3([0, 0, 1]).applyQuaternion(holder.quaternion), 0.09 * load), FROM.right.clone().lerp(ASIDE, load), up);
+  /* the other hand: down out of the way while a pistol is up to be looked at */
+  const want = mag ? mag.applyMatrix4(holder.matrix).add(v3([-0.03, -0.07, 0.02])) : lift > 0.02 ? (f.long ? on.now(f.off).applyMatrix4(holder.matrix).add(v3([0, -0.05, 0])) : AWAY) : f.long ? on.now(f.off).applyMatrix4(holder.matrix).add(v3([0, -0.05, 0])) : AWAY.clone().lerp(on.now(f.off).applyMatrix4(holder.matrix).add(v3([-0.12, -0.05, 0.03])), e);
   held.left.lerp(want, k);
   left.reach(held.left, FROM.left, v3([0.5, 1, 0]));
   left.group.visible = held.left.y > -0.95;
@@ -67,10 +128,12 @@ export class FpHands {
   private on: THREE.Object3D | null = null;
   private at = { left: AWAY.clone() };
   private load = 0;
+  /** 🎛 SANDGUN2: the hand's inspect (tests read `look.turn`). */
+  readonly look = new InspectHold();
   constructor() { this.group.name = "first person hands"; this.group.add(this.right.group, this.left.group, this.holder); }
   /** Takes a copy in hand (its own: it is let go of with the next one). */
   hold(c: HeldCopy | null) {
-    this.item?.dispose(); this.on?.removeFromParent(); this.holder.clear(); this.item = c; this.on = null; this.at.left.copy(AWAY);
+    this.item?.dispose(); this.on?.removeFromParent(); this.holder.clear(); this.item = c; this.on = null; this.at.left.copy(AWAY); this.look.hold(c?.kind === "gun" ? c.root : null);
     if (!c) return;
     if (c.kind === "glove") this.on = wearOn(this.left.hand, c);
     else if (c.kind === "ring") this.on = wearOn(this.right.hand, c);
@@ -85,7 +148,11 @@ export class FpHands {
     this.left.group.visible = true;
     const idle = () => this.right.reach(v3([0.5, -0.5 + 0.1 * s, -0.82 - 0.2 * s]), FROM.right, UP);
     if (!c) { idle(); this.left.group.visible = false; return; }
-    if (c.kind === "gun" && c.m.gun) { this.load += ((/reload/i.test(c.shot.now) ? 1 : 0) - this.load) * (1 - Math.exp(-i.dt * 8)); placeGun(this.holder, c.m.gun, e, i.kick, c.m.gun.sight, this.load); gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, this.at, i.dt > 0 ? k : 1, this.load); return; }
+    if (c.kind === "gun" && c.m.gun) {
+      this.load += ((/reload/i.test(c.shot.now) ? 1 : 0) - this.load) * (1 - Math.exp(-i.dt * 8));
+      const turn = this.look.step(i.dt, c.shot.now, c.m.clips.find((x) => x.name === c.shot.now)?.duration ?? 2.4);
+      placeGun(this.holder, c.m.gun, e, i.kick, c.m.gun.sight, this.load, turn); gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, this.at, i.dt > 0 ? k : 1, this.load, turn); return;
+    }
     this.holder.quaternion.identity(); this.holder.scale.setScalar(1);
     if (c.kind === "glove") {
       /* his own left hand: down beside him, then held up before his eyes with its back to him */

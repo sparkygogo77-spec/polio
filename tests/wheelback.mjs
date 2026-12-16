@@ -43,6 +43,8 @@ try {
   const openWheel = async () => { await page.mouse.click(hand.x, hand.y, { button: "right" }); await page.locator("[data-small-wheel]").waitFor({ timeout: 10_000 }); };
   const key = (id) => page.locator(`[data-small-wheel] [data-shard="${id}"]`);
   const mid = async (id) => { const r = await key(id).boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+  /* 🎛 SANDGUN2: B is worn first now; these checks are wheel A's, so the wheel is switched to A by its own key first */
+  await openWheel(); await key("rest").click(); await page.waitForTimeout(200); await key("layout").click(); await page.waitForTimeout(150); await page.keyboard.press("Escape");
   await openWheel();
   const w = await page.evaluate(() => { const e = document.querySelector("[data-small-wheel]"), r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, empty: Number(e.dataset.wheelEmpty), ids: [...e.querySelectorAll("[data-shard]")].map((p) => p.dataset.shard), bands: Object.fromEntries([...e.querySelectorAll("[data-shard]")].map((p) => [p.dataset.shard, p.dataset.shardBand])) }; });
   check("B1. the click is in the empty quarter, under no key", await page.evaluate(([x, y]) => !document.elementFromPoint(x, y)?.closest("[data-shard]"), [hand.x, hand.y]), JSON.stringify({ hand, w }));
@@ -87,25 +89,25 @@ try {
   await shoot("4-line");
   await page.keyboard.press("Control+a"); await page.keyboard.press("Delete");
 
-  /* 🎡 PARTWHEEL: the four font wheels open whole with few sections, and everything is still reachable; the round's pictures. */
+  /* 🎡 PARTWHEEL, 🎛 SANDGUN2: the two font wheels (A, switched to above, then B) open whole with few sections, and everything is still reachable; the round's pictures. */
   const bad = [];
-  for (const l of ["A", "B", "C", "D"]) {
+  for (const l of ["A", "B"]) {
     await openWheel();
     const ids = await page.$$eval("[data-small-wheel] [data-shard]", (e) => e.map((x) => x.dataset.shard)), o = await page.$eval("[data-small-wheel]", (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, out: [...e.querySelectorAll("[data-shard]")].some((p) => { const q = p.getBoundingClientRect(); return q.x < 0 || q.y < 0 || q.right > innerWidth || q.bottom > innerHeight; }) }; });
     const clip = { x: Math.max(0, o.x - 200), y: Math.max(0, o.y - 170), width: 400, height: 340 };
     if (shots) await page.screenshot({ path: `${shots}/font-${l}-1.png`, clip });
-    await key({ A: "rest", B: "letters", C: "tune", D: "rest" }[l]).click(); await page.waitForTimeout(250);
+    await key({ A: "rest", B: "letters" }[l]).click(); await page.waitForTimeout(250);
     if (shots) await page.screenshot({ path: `${shots}/font-${l}-2.png`, clip });
     const inn = await page.$$eval("[data-small-wheel] [data-shard]", (e) => e.length);
     if (l === "B") { await page.keyboard.press("Escape"); await openWheel(); await key("rest").click(); }
     await key("layout").click(); await page.waitForTimeout(150);
     const next = await page.evaluate(() => localStorage.getItem("polio.wheel.fonts"));
     await page.keyboard.press("Escape");
-    if (next !== { A: "B", B: "C", C: "D", D: "A" }[l]) bad.push({ l, next });
+    if (next !== { B: "A", A: "B" }[l]) bad.push({ l, next });
     if (ids.length > 6 || o.out || inn < 3) bad.push({ l, ids, inn, out: o.out });
   }
   await page.evaluate(() => localStorage.removeItem("polio.wheel.fonts"));
-  check("B7. four font wheels, at most five sections and the crosshair", !bad.length, JSON.stringify(bad));
+  check("B7. two font wheels (B worn first), at most five sections and the crosshair", !bad.length, JSON.stringify(bad));
   check("B8. no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) { check("ran to the end", false, String(e.stack ?? e).slice(0, 700)); await shoot("x-failed").catch(() => {}); }
 await browser.close();
