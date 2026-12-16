@@ -77,12 +77,12 @@ try {
   let s = await ask("gunrefine-attach-2-anim");
   const view = await page.locator("[data-held-view]").boundingBox();
   check("1. A gun round opens in your hand at once (no button pressed)", s?.kind === "gun" && s.panes[0] === "first", JSON.stringify(s?.panes));
-  const B = await big(), A = await page.locator('[data-held-pane="alone"]').boundingBox(), T = await page.locator('[data-held-pane="third"]').boundingBox();
-  check("1b. Yours fills the room; by itself top left, on you top right, square, apart", B && A && T && B.width > view.width * 0.95 && Math.abs(A.width - A.height) < 2 && A.x < B.x + B.width / 2 && T.x > B.x + B.width / 2 && A.y - B.y < 20 && T.y - B.y < 20 && A.x + A.width < T.x, JSON.stringify({ B, A, T }));
+  const B = await big(), corners = await page.locator("[data-held-corner]").count();
+  check("1b. Yours fills the room; no camera boxes in it (🎛 SANDGUN3, note 165)", B && B.width > view.width * 0.95 && corners === 0 && s.panes.length === 1, JSON.stringify({ B, corners, panes: s.panes }));
   check("1c. A checklist of what is new, its new moves to press", (await page.locator("[data-held-news-move]").count()) >= 2, String(await page.locator("[data-held-news-move]").count()));
   await shot("1-in-your-hand");
-  const o1 = describe(overlaps(await panelBoxes(page, [["news", "[data-held-news]"], ["by itself", '[data-held-pane="alone"]'], ["on you", '[data-held-pane="third"]'], ["foot", "[data-held-foot]"]])));
-  check("1d. The checklist, the two boxes and the row under them do not overlap", !o1, o1);
+  const o1 = describe(overlaps(await panelBoxes(page, [["news", "[data-held-news]"], ["rt", "[data-held-rt-badge]"], ["foot", "[data-held-foot]"]])));
+  check("1d. The checklist, the light's badge and the row under them do not overlap", !o1, o1);
   /* 2. you drive: look, aim, fire, walk */
   const mid = { x: B.x + B.width / 2, y: B.y + B.height * 0.62 };
   await page.mouse.move(mid.x, mid.y); await page.mouse.down(); await page.mouse.up();
@@ -123,7 +123,7 @@ try {
   await press("[data-held-rate]"); s = await until(held, (x) => x.panes[0] === "alone" && x.tags.length >= 3);
   await page.waitForFunction((n) => document.querySelectorAll("[data-held-tag]").length === n, s?.tags.length ?? 0, { timeout: 5000 }).catch(() => {}); /* the boxes follow on the next tick */
   check("5. Rating: the gun by itself comes big, a box on each part", s?.tags.length >= 3 && (await page.locator("[data-held-tag]").count()) === s.tags.length, JSON.stringify({ tags: s?.tags, boxes: await page.locator("[data-held-tag]").count() }));
-  const o5 = describe(overlaps(await panelBoxes(page, [["your hands", "[data-held-pane=\"first\"][data-held-corner]"], ["on you", "[data-held-pane=\"third\"]"], ...(await page.locator("[data-held-tag]").evaluateAll((els) => els.map((e) => e.getAttribute("data-held-tag")))).map((p) => [p, `[data-held-tag="${p}"]`])])));
+  const o5 = describe(overlaps(await panelBoxes(page, [...(await page.locator("[data-held-tag]").evaluateAll((els) => els.map((e) => e.getAttribute("data-held-tag")))).map((p) => [p, `[data-held-tag="${p}"]`])])));
   check("5b. The part boxes never sit on each other", !o5, o5);
   await shot("5-rate-parts");
   const first = s.tags[0]; await press(`[data-held-tag-open="${first}"]`); await press(`[data-held-tag="${first}"] [data-held-tag-score="8"]`);
@@ -137,11 +137,34 @@ try {
   await press("[data-held-reticle-open]"); await press('[data-reticle="chevron"]');
   check("6d. The reticle menu: many designs, one press changes yours", (await page.locator("[data-reticle]").count()) >= 20 && (await page.locator('[data-held-reticle="chevron"]').count()) === 1);
   await shot("6-reticle-menu"); await press("[data-held-reticle-open]");
-  /* 7. the on-you box flips side; a box moves corner */
-  await press("[data-held-side]"); s = await held(); check("7. On you films from the front right now", s.side === "right");
-  await press('[data-held-corner-move="third"]'); const T2 = await page.locator('[data-held-pane="third"]').boundingBox();
-  check("7b. ⇄ moves on you to another corner", T2 && (Math.abs(T2.x - T.x) > 40 || Math.abs(T2.y - T.y) > 40), JSON.stringify(T2));
-  await press('[data-held-corner-move="third"]'); await press('[data-held-corner-move="third"]');
+  /* 7. 🎛 SANDGUN3: a box's press lights its part blue, in and out; no strings; the score goes with the part */
+  await press("[data-held-rate]"); await until(held, (x) => x.tags.length >= 3); await page.waitForTimeout(400);
+  check("7. No strings from the boxes (note 166)", (await page.locator("[data-held-tag-lines]").count()) === 0);
+  const part0 = (await held()).tags[0]; await press(`[data-held-tag-open="${part0}"]`); s = await held();
+  check(`7b. A press on ${part0}'s box lights that part blue on the gun (note 169)`, s.lit === part0 && s.shells > 0, JSON.stringify({ lit: s.lit, shells: s.shells }));
+  await shot("7-lit");
+  await press(`[data-held-tag-open="${part0}"]`); s = await held(); check("7c. Pressed again, the light goes", s.lit === "" && s.shells === 0, JSON.stringify({ lit: s.lit }));
+  const crossed = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("polio.held.partRates.v1") ?? "{}")).length);
+  check("7d. The part rated in 5c is kept by what it is made of (for other options and rounds)", crossed >= 1, String(crossed));
+  /* the box beside its part, not in a column at the edge */
+  const near = await page.evaluate(() => { const t = window.__held.tags(), out = []; for (const x of t) { const e = document.querySelector(`[data-held-tag="${x.part}"]`); if (!e) continue; const b = e.getBoundingClientRect(), v = document.querySelector("[data-held-big]").getBoundingClientRect(); out.push(Math.min(Math.abs(b.left - v.left - x.x), Math.abs(b.right - v.left - x.x))); } return out; });
+  check("7e. Each box floats beside its own part (within 90 px)", near.length >= 3 && near.every((d) => d < 90), JSON.stringify(near));
+  await press("[data-held-rate]");
+  /* 7f. the light J asked for, and its sign */
+  await press("[data-held-rt]"); s = await until(held, (x) => x.rt, 5000);
+  check("7f. RT turns the ray-traced look on, and the view says so (notes 166, 208)", s?.rt && (await page.getAttribute("[data-held-rt-badge]", "data-held-rt-badge")) === "1", JSON.stringify({ rt: s?.rt }));
+  await shot("7f-rt");
+  await press("[data-held-rt]"); s = await until(held, (x) => !x.rt, 5000); check("7g. And off", s && !s.rt);
+  /* 7h. the gun's own numbers inside the view */
+  await press("[data-held-tune-open]"); check("7h. The gun's numbers open in the view: six (note 169)", (await page.locator("[data-gun-tune-row]").count()) === 6);
+  const ot = describe(overlaps(await panelBoxes(page, [["tune", "[data-gun-tune]"], ["foot", "[data-held-foot]"], ["rt", "[data-held-rt-badge]"]])));
+  check("7i. It sits on nothing", !ot, ot);
+  await press("[data-held-tune-close]".replace("held-tune-close", "gun-tune-close"));
+  /* 7j. the Builder's world, walked with WASD (note 168) */
+  s = await held(); const me0 = s.me;
+  check("7j. The view stands in the Builder's own generated world", s.world > 0, String(s.world));
+  await page.locator("[data-held-room]").focus(); await page.keyboard.down("d"); await page.waitForTimeout(700); await page.keyboard.up("d"); s = await held();
+  check("7k. D steps to the side", Math.hypot(s.me[0] - me0[0], s.me[2] - me0[2]) > 0.5, JSON.stringify({ me0, me: s.me }));
   /* 8. the five-seveN: same arm size as the 1911 */
   const arm1 = (await held()).hand;
   s = await ask("gunrefine-fiveseven-3");
@@ -169,14 +192,15 @@ try {
   const k0 = await page.locator("[data-held-slot]").first().getAttribute("data-held-slot"), u0 = s.url; await press(`[data-held-slot="${k0}"]`); s = await until(held, (x) => x.ready === "1" && x.url !== u0, 30_000);
   const onNow = await page.locator('[data-held-slot][data-held-slot-on="1"]').getAttribute("data-held-slot").catch(() => null);
   check("10c. A click on a slot takes that one", onNow === k0, JSON.stringify({ k0, onNow, moved: s?.url !== u0 }));
-  const ob = describe(overlaps(await panelBoxes(page, [["hotbar", "[data-held-hotbar]"], ["by itself", '[data-held-pane="alone"]'], ["on you", '[data-held-pane="third"]'], ["foot", "[data-held-foot]"], ["hint", "[data-held-hint]"]])));
+  const ob = describe(overlaps(await panelBoxes(page, [["hotbar", "[data-held-hotbar]"], ["rt", "[data-held-rt-badge]"], ["foot", "[data-held-foot]"], ["hint", "[data-held-hint]"]])));
   check("10d. The hotbar sits on nothing", !ob, ob);
   await shot("10-hotbar");
   /* 11. the kick: as heavy as the gun's numbers; the view pushed out and back, the walk slowed */
   await until(held, (x) => x.move === "idle", 15_000);
   const Bb = await big(); await page.mouse.move(Bb.x + Bb.width / 2, Bb.y + Bb.height * 0.62); await page.mouse.down(); await page.mouse.up();
   await until(held, (x) => x.drive);
-  const fov0 = (await until(held, (x) => Math.abs(x.fov - 70) < 0.05 && x.aim < 0.01, 5000))?.fov ?? 70; /* at rest first */
+  const fov0 = (await until(held, (x) => Math.abs(x.fov - 110) < 0.05 && x.aim < 0.01, 5000))?.fov ?? 0; /* at rest first */
+  check("11a. The view's lens is the game's (110°, Quake Pro) (note 166: \"make sure the cameras look 1 to 1 in the game\")", Math.abs(fov0 - 110) < 0.05, String(fov0));
   await page.mouse.down(); await page.mouse.up();
   s = await until(held, (x) => x.fov > fov0 * 1.01 || x.kick > 0.2, 3000);
   check("11. A shot kicks by the gun's own numbers and pushes the view out", s && s.heavy > 0.3 && s.kick !== 0 && s.slow > 0, JSON.stringify({ heavy: s?.heavy, fov: s?.fov, fov0, kick: s?.kick, slow: s?.slow }));
