@@ -102,6 +102,7 @@ import { tuneAsksAfter, tuneDirFor, tuneReply } from "./tune.ts";
 import { answerPick, MOB_MAX_BODY, openPicks, resizeModel, startMob } from "./mobmaker.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
+import type { JarNow } from "./jarNow.ts";
 import { DOORS, PRESS_EXTRA, jarFileAt, jarsDirDefault, readJarsIndex, readJarswapLog, readRunning, readTestRun, readTestRuns, startLane, stopLane, testFrameAt, testviewDirFor, type AgentsLister, type Opener } from "./bridge.ts";
 import { readScenes, saveScene, SCENE_MAX_BODY } from "./scenes.ts";
 import { readMobs, saveMobs } from "./mobs.ts";
@@ -186,6 +187,8 @@ export async function startHelperServer(opts: {
   installed?: { version: string | null; commit: string | null };
   /** 🌉 HELPER2: LanternLive\jars (default under Documents), and a test's stand-ins for opening a start link and listing the app's chats. */
   jarsDir?: string; opener?: Opener; agentsLister?: AgentsLister;
+  /** 🔨 JARNOW: the mod jar built and installed on one press (jarNow.ts); without it /jars/now says so. */
+  jarNow?: Pick<JarNow, "start" | "status">;
   /** This install taking itself off the PC; without it (a helper run from a work folder) /remove says so. */
   remove?: SelfRemover;
   /** 📁 CPFILES: a test's stand-ins: the home Lanterns is looked for under, Blender (null = none), the cache, the run. */
@@ -308,7 +311,7 @@ export async function startHelperServer(opts: {
     }
 
     // 🌉 HELPER2 (🏡 MODHOME): one built jar from LanternLive\jars, always as an attachment (a link sends no Origin).
-    if (method === "GET" && path.startsWith("/jars/") && path !== "/jars/log") {
+    if (method === "GET" && path.startsWith("/jars/") && path !== "/jars/log" && path !== "/jars/now") {
       let name = "";
       try { name = decodeURIComponent(path.slice("/jars/".length)); } catch { /* a broken escape: no such jar */ }
       const at = jarFileAt(opts.jarsDir ?? jarsDirDefault(), name);
@@ -405,6 +408,17 @@ export async function startHelperServer(opts: {
           return send(res, r.ok ? 200 : r.status, r, cors);
         }
         return send(res, 405, { ok: false, error: stop ? "POST" : "GET" }, cors);
+      }
+      /* 🔨 JARNOW: a fresh mod jar on one press: POST starts (pull, build, install), GET says how it goes (jarNow.ts). */
+      if (path === "/jars/now") {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (!opts.jarNow) return send(res, 404, { ok: false, error: "This Helper can't build the mod (update Polio Helper)." }, cors);
+        if (method === "GET") return send(res, 200, { ok: true, ...opts.jarNow.status() }, cors);
+        if (method !== "POST") return send(res, 405, { ok: false, error: "GET or POST" }, cors);
+        let jb: unknown;
+        try { jb = await body(req, 4096); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+        const r = opts.jarNow.start(jb);
+        return send(res, r.ok ? 200 : r.status, r.ok ? { ...r, ...opts.jarNow.status() } : r, cors);
       }
       /* 🌉 HELPER2: the doors today's chats asked for (bridge.ts): jars, start / stop / running, test runs. */
       if (path === "/jars" || path === "/jars/log" || path === "/lanes/running" || path === "/testview/runs" || path.startsWith("/testview/runs/")) {

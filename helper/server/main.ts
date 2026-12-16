@@ -66,6 +66,7 @@ import { FeedSync } from "./feedSnapshot.ts";
 import { findInstall, selfRemover } from "../remove/self-remove.ts";
 import { SelfUpdate } from "./selfUpdate.ts";
 import { LiveLag } from "./liveLag.ts";
+import { JarNow } from "./jarNow.ts";
 import { countOwn, ownFiles } from "./ownFiles.ts";
 import { Pairing } from "./pairing.ts";
 import { readInstalled } from "../install/version.ts";
@@ -400,6 +401,8 @@ if (import.meta.main) {
     // 🔄 HELPERBUTTON: Home's one-press update runs this install's update.ps1 (only an install made by setup has one).
     update: new SelfUpdate({ installDir: install?.root ?? null, stateDir }),
     liveLag: () => liveLag.status,
+    // 🔨 JARNOW: the Builder's one press for a fresh mod jar, built from the newest code and put in the game (jarNow.ts).
+    jarNow: new JarNow({ pleo: dirname(agentsDir) }),
     remove: install ? selfRemover({ root: install.root, program: install.name, script: fileURLToPath(new URL("../install/uninstall.ps1", import.meta.url)) }) : undefined,
     lanes: { file: join(handoversDir, "lanes.json"), beats: join(agentsDir, "lanes") },
     // 🪶 HELPERLIGHT (J, 8 Dec: "whatever this idle watcher is i dont think it does shit so i dont want it running with
