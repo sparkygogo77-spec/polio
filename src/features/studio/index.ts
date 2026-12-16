@@ -34,6 +34,8 @@ import dynamic from "next/dynamic";
 const StudioPage = dynamic<RouteProps>(() => import("./StudioPage").then((m) => m.StudioPage));
 /* The top bar's far left on the Builder: the site's mark, Builds, the Agents key (J's Mark up, 17 Nov 2026). Loaded with the Builder, not with every route. */
 const HelperKey = dynamic(() => import("@/features/home/HelperKey").then((m) => m.HelperKey), { ssr: false });
+/* 🔨 JARNOW: the mod jar on one press, beside the Helper key. */
+const JarKey = dynamic(() => import("@/features/home/JarKey").then((m) => m.JarKey), { ssr: false });
 const BuilderLead = dynamic(() => import("./page/head").then((m) => m.BuilderLead), { ssr: false });
 const PreviewPage = dynamic<RouteProps>(() => import("./live/PreviewPage").then((m) => m.PreviewPage));
 
@@ -224,6 +226,8 @@ export const studio = defineFeature({
     { id: "studio.queue", order: 10, slot: "status", component: QueueStrip },
     /* 🔄 TOPUPDATE (J, 13 Dec: "it should be in the top bar"): the Polio Helper, on every page: quiet, or glowing when it has an update. */
     { id: "home.helper", order: 15, slot: "status", component: HelperKey },
+    /* 🔨 JARNOW (J, 16 Dec: "force an updated jar … on demand"): build the mod from the newest code and put it in the game. */
+    { id: "home.jarnow", order: 15.5, slot: "status", component: JarKey },
     /* Pick any part of the Builder onto an Interface board, dissected (🧬 DISSECT). */
     { id: "studio.pick", order: 19, component: PickPress },
     /* 🖍️ PICKMARK: the board's changes as one picture in the coordinator's line; only there while something is changed. */
