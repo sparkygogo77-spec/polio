@@ -173,7 +173,7 @@ function safePath(p: unknown): string | null {
   if (typeof p !== "string") return null;
   const s = p.replace(/\\/g, "/").replace(/^\.?\//, "").trim();
   if (!s || s.length > 300 || s.startsWith("/") || s.split("/").some((seg) => seg === ".." || seg === "" || seg === ".")) return null;
-  if (/[ -]/.test(s)) return null;
+  if (/[\x00-\x1f]/.test(s)) return null;
   return s;
 }
 

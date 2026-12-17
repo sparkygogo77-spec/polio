@@ -373,7 +373,9 @@ export function DesktopCanvas() {
   /* A drag that moves or resizes something. A pan is not one: it changes
      nothing about the document, so there is nothing to hold still. */
   const handOn = drag?.kind === "node" || drag?.kind === "resize";
-  if (!handOn) settled.current = wanted;
+  React.useLayoutEffect(() => {
+    if (!handOn) settled.current = wanted;
+  }, [handOn, wanted]);
   const pageH = handOn ? settled.current : wanted;
   /* The foot a snap aims at: the one on screen, held still for the length of
      a drag by the same ref the frame is drawn from. */

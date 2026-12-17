@@ -214,12 +214,18 @@ export function vectorMarkup(v: DrawnVector, opts: { stroke?: boolean; width?: n
   const width = k && Number.isFinite(k.width) && k.width > 0 && k.width <= 64 ? +k.width : opts.width ?? 2;
   const cap = k?.cap && CAPS.has(k.cap) ? k.cap : "round";
   const join = k?.join && JOINS.has(k.join) ? k.join : "round";
+  const vbRaw = String(v.viewBox ?? "").trim();
+  const safeViewBox = /^-?\d*\.?\d+(?:e-?\d+)?(?:[\s,]+-?\d*\.?\d+(?:e-?\d+)?){3}$/i.test(vbRaw) ? vbRaw : "0 0 24 24";
+  const cleanD = (d: string) => String(d ?? "").replace(/[^-\d.,\sMLCSQTZAHVmlcsqtzahvEe+]/g, "");
   const inner = v.paths
-    .map((p) => (opts.stroke
-      ? `<path d="${p.d}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="${cap}" stroke-linejoin="${join}"/>`
-      : `<path d="${p.d}" fill="currentColor"/>`))
+    .map((p) => {
+      const d = cleanD(p.d);
+      return opts.stroke
+        ? `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="${cap}" stroke-linejoin="${join}"/>`
+        : `<path d="${d}" fill="currentColor"/>`;
+    })
     .join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.viewBox}" preserveAspectRatio="xMidYMid meet"${v.crisp === true ? ' shape-rendering="crispEdges"' : ""} fill="currentColor" aria-hidden="true" focusable="false">${inner}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${safeViewBox}" preserveAspectRatio="xMidYMid meet"${v.crisp === true ? ' shape-rendering="crispEdges"' : ""} fill="currentColor" aria-hidden="true" focusable="false">${inner}</svg>`;
 }
 
 /* ------------------------------------------------------------------ */

@@ -167,6 +167,7 @@ export async function withPreview<T>(found: Found, opts: OpenOptions, run: (page
     const context = await browser.newContext({
       viewport: { width: opts.width, height: opts.height },
       deviceScaleFactor: 1,
+      serviceWorkers: "block",
       ...(opts.record ? { recordVideo: { dir: opts.record.dir, size: { width: opts.width, height: opts.height } } } : {}),
     });
     if (opts.doc) {
