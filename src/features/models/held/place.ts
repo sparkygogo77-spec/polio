@@ -23,7 +23,7 @@ const STILL: Kick = { pitch: 0, back: 0, up: 0, roll: 0 };
    the reticle in the middle at any width or zoom, where the shot goes (`aimRules.ts`); it was held 2-4° under it. A rifle is
    held a little further off, so its arms and stock no longer fill half the view. */
 const storageKey="polio.hip.pose.v1";
-export const defaultHip = {out:3, down:2, reach:6, pitch:2};
+export const defaultHip = {out:3, down:2, reach:6, pitch:2, yaw:0, roll:0, size:0};
 export type HipPose = typeof defaultHip;
 export function cleanHip(raw:Partial<HipPose>):HipPose {
   const next={...defaultHip};
@@ -32,6 +32,33 @@ export function cleanHip(raw:Partial<HipPose>):HipPose {
     if(typeof n==="number" && Number.isFinite(n)) next[key]=Math.max(-10,Math.min(15,n));
   }
   return next;
+}
+export type PoseMode = "rest" | "walk" | "fly";
+const modes: Partial<Record<PoseMode, HipPose>> = {};
+function modeKey(mode: PoseMode) { return storageKey + "." + mode; }
+export function poseFor(mode: PoseMode) {
+  if (mode === "rest") return hipPose;
+  if (!modes[mode]) {
+    try { const raw = localStorage.getItem(modeKey(mode)); if (raw) modes[mode] = cleanHip(JSON.parse(raw)); } catch { /* session only */ }
+  }
+  return modes[mode] ?? hipPose;
+}
+export function setPose(mode: PoseMode, value?: HipPose) {
+  if (mode === "rest") return saveHip(value ?? defaultHip);
+  if (value) modes[mode] = cleanHip(value); else delete modes[mode];
+  try {
+    if (value) localStorage.setItem(modeKey(mode), JSON.stringify(modes[mode]));
+    else localStorage.removeItem(modeKey(mode));
+    return true;
+  } catch { return false; }
+}
+const positions = new WeakMap<THREE.Object3D, HipPose>();
+function smoothPose(holder: THREE.Object3D, mode: PoseMode, dt: number) {
+  const target = poseFor(mode), p = positions.get(holder) ?? { ...target };
+  const k = 1 - Math.exp(-dt * 14);
+  for (const key of Object.keys(defaultHip) as (keyof HipPose)[]) p[key] += (target[key] - p[key]) * k;
+  positions.set(holder, p);
+  return p;
 }
 export let hipPose={...defaultHip};
 try { if(typeof localStorage!=="undefined") hipPose=cleanHip(JSON.parse(localStorage.getItem(storageKey)??"{}")); } catch {}
@@ -78,15 +105,19 @@ export const UP = new THREE.Vector3(0, 1, 0), AHEAD = new THREE.Vector3(0, 0, -1
 
 /** A gun in the view: at the hip, coming up to the eye as `e` goes 0 to 1. `eye`: another point to look through (a dot).
  *  `load`: how far into a reload's hold it is. `turn`: the hand turning it to look it over (an inspect). */
-export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight, load = 0, turn: Turn = NO_TURN) {
+export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight, load = 0, turn: Turn = NO_TURN, mode: PoseMode = "rest", dt = 1) {
+  const pose = smoothPose(holder, mode, dt);
   const lift = turn.lift * (1 - e);
   const hip = (f.long ? HIP.long : HIP.short).clone().lerp(f.long ? LOAD.long : LOAD.short, load).lerp(f.long ? LOOK.long : LOOK.short, lift), ads = f.long ? ADS.long : ADS.short, k = f.long ? 0.6 : 1;
   const free=(1-load)*(1-lift);
-  hip.x+=hipPose.out*.01*free;
-  hip.y-=hipPose.down*.01*free;
-  hip.z-=hipPose.reach*.01*free;
-  holder.scale.setScalar(f.scale);
-  holder.rotation.set(D(-hipPose.pitch*free*(1-e)), Math.PI / 2 + D(5.5 * (1 - e) + 9 * load), 0, "YXZ");
+  hip.x+=pose.out*.01*free;
+  hip.y-=pose.down*.01*free;
+  hip.z-=pose.reach*.01*free;
+  const weight = free * (1 - e);
+  const scale = f.scale * (1 + pose.size * weight / 100);
+  holder.scale.setScalar(scale);
+  holder.rotation.set(D(-pose.pitch * weight), Math.PI / 2 + D(5.5 * (1 - e) + 9 * load + pose.yaw * weight), 0, "YXZ");
+  if (pose.roll && weight) holder.rotateX(D(pose.roll * weight));
   /* the wrist's turn, in the view's own axes, so it is the same for every gun's own way round */
   if (lift > 1e-4 || Math.abs(turn.roll) > 1e-3) {
     const w = 1 - e;
@@ -98,7 +129,7 @@ export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kic
      so the foot of its grip swings out to your left hand. It turned its side across the view, the magazine hidden behind the arm. */
   holder.rotateZ(D((f.long ? 14 : 24) * load)); holder.rotateX(D((f.long ? 26 : 38) * load));
   holder.rotateZ(D((kick.pitch * 0.25 + kick.up * 4) * k)); holder.rotateX(D(kick.roll * 0.05));
-  const at = (p: V3 | THREE.Vector3) => (Array.isArray(p) ? v3(p) : p.clone()).multiplyScalar(f.scale).applyQuaternion(holder.quaternion);
+  const at = (p: V3 | THREE.Vector3) => (Array.isArray(p) ? v3(p) : p.clone()).multiplyScalar(scale).applyQuaternion(holder.quaternion);
   const a = hip.clone().sub(at(f.grip)), b = ads.clone().sub(at(eye));
   holder.position.lerpVectors(a, b, e).add(new THREE.Vector3(0, kick.up * 0.03, kick.back * 0.05));
   holder.updateMatrix();

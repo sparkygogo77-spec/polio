@@ -38,6 +38,7 @@ export type PlayCtx = {
   look: { yaw: number; pitch: number };
   eye: THREE.Vector3;
   onGround: boolean;
+  flying?: boolean;
   creatures: () => Creature[];
   /** 🏃 ONESTEP: the landing shake now (degrees) and the body's clock (seconds), as Play shows it. */
   shake?: { deg: number; t: number };
@@ -241,7 +242,7 @@ export class PlayKit {
       dt: ctx.dt, camera: ctx.camera, scene: ctx.scene, worldRoot: ctx.worldRoot, extraRoots: [this.edits.group],
       heightAt: (x: number, z: number) => ctx.world.heightAt(x, z), creatures: ctx.creatures,
       sway: (p ? [p.sway[0], p.sway[1]] : [0, 0]) as [number, number], bob: p ? { x: p.bob.x, y: p.bob.y } : { x: 0, y: 0 },
-      moving: this.motion.walk > 0.02,
+      moving: this.motion.walk > 0.02, flying: ctx.flying,
     };
   }
 

@@ -19,6 +19,7 @@
 import * as React from "react";
 import { Crosshair, Eye, Flame, Footprints, Gamepad2, Hand, ListChecks, Moon, Pause, Play, Repeat, RotateCcw, Shirt, SlidersHorizontal, Sparkles, Star, Sun, Zap } from "lucide-react";
 import { carried, keepCarried, usePartRates } from "./partRates";
+import { PoseControls } from "./PoseControls";
 import { GunTune } from "./GunTune";
 import { Head } from "@/features/skins/SkinEditor";
 import { looks, setWorn, useWorn } from "@/features/skins/worn";
@@ -116,6 +117,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const [skinsOpen, setSkinsOpen] = React.useState(false), [rating, setRating] = React.useState(false), [reticleOpen, setReticleOpen] = React.useState(false), [newsOpen, setNewsOpen] = React.useState(true);
   const [seen, setSeen] = React.useState<Set<string>>(new Set()), [openTag, setOpenTag] = React.useState(""), [locked, setLocked] = React.useState(false);
   /* 🎛 SANDGUN3: the light J asked for (kept), the gun's numbers open */
+  const [poseOpen, setPoseOpen] = React.useState(false);
   const [rt, setRt] = React.useState(false), [tuneOpen, setTuneOpen] = React.useState(false);
   React.useEffect(() => { setRt(readJson(RT_KEY, { on: false }).on); }, []);
   React.useEffect(() => { stage.current?.setRt(rt); }, [rt, busy]);
@@ -243,6 +245,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
         }) : null}
         {bar && bar.takes.length > 1 && !rating && big?.id === "first" ? <Hotbar bar={bar} w={big.w} /> : null}
         {reticleOpen ? <ReticleMenu style={{ position: "absolute", right: 8, bottom: 8, maxHeight: "calc(100% - 16px)", zIndex: 4 }} /> : null}
+        {poseOpen && gun && s && !rating ? <PoseControls stage={s} close={() => setPoseOpen(false)} /> : null}
         {tuneOpen && gun && s?.model ? <GunTune url={s.model.url} name={label} onClose={() => setTuneOpen(false)} style={{ position: "absolute", right: 8, bottom: 8, zIndex: 4 }} /> : null}
         {/* 🎛 SANDGUN3 (note 166: "which i should be indicated"): whether the ray-traced look is on, always in sight */}
         <span data-held-rt-badge={rt ? "1" : "0"} title={rt ? "Ray-traced look: on" : "Ray-traced look: off (RT below)"} style={{ position: "absolute", right: 8, top: 8, padding: "2px 7px", borderRadius: 7, background: GLASS, color: rt ? "#4ff08f" : DIM, pointerEvents: "none", display: "inline-flex", alignItems: "center", gap: 5 }}><span aria-hidden style={{ width: 7, height: 7, borderRadius: 4, background: rt ? "#4ff08f" : "#6b7280" }} />RT {rt ? "on" : "off"}</span>
@@ -263,8 +266,9 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             {chip("night", !!s?.night, () => s?.setNight(!s.night), s?.night ? "Day" : "Night (to see a light)", <Moon size={14} />, { "data-held-night": "" })}
             {s?.worn?.light ? chip("lamp", !!s.lampOn, () => s.setLamp(!s.lampOn), "The gun's light (F)", <Sun size={14} />, { "data-held-lamp": "" }) : null}
             {s?.hasLaser ? chip("laser", !!s.laserOn, () => s.setLaser(!s.laserOn), "The laser's dot (N)", <Zap size={14} />, { "data-held-laser": "" }) : null}
-            {gun ? chip("reticle", reticleOpen, () => { setReticleOpen(!reticleOpen); setTuneOpen(false); }, "Your reticle", <Crosshair size={14} />, { "data-held-reticle-open": "" }) : null}
-            {gun ? chip("tune", tuneOpen, () => { setTuneOpen(!tuneOpen); setReticleOpen(false); }, "This gun's own numbers: damage, bullets, reload, fire rate, kick, loudness", <SlidersHorizontal size={14} />, { "data-held-tune-open": "" }) : null}
+            {gun && !rating ? chip("pose", poseOpen, () => { setPoseOpen(!poseOpen); setReticleOpen(false); setTuneOpen(false); }, "Adjust how you hold the gun", <span style={{ padding: "0 4px" }}>Pose</span>, { "data-held-pose": "" }) : null}
+            {gun ? chip("reticle", reticleOpen, () => { setPoseOpen(false); setReticleOpen(!reticleOpen); setTuneOpen(false); }, "Your reticle", <Crosshair size={14} />, { "data-held-reticle-open": "" }) : null}
+            {gun ? chip("tune", tuneOpen, () => { setPoseOpen(false); setTuneOpen(!tuneOpen); setReticleOpen(false); }, "This gun's own numbers: damage, bullets, reload, fire rate, kick, loudness", <SlidersHorizontal size={14} />, { "data-held-tune-open": "" }) : null}
             {chip("rt", rt, () => { const v = !rt; setRt(v); try { localStorage.setItem(RT_KEY, JSON.stringify({ on: v })); } catch { /* full */ } }, rt ? "Ray-traced look is on: soft sun shadows, mirror water, lava light (made with the renderer's lights, not full path tracing). Press: off" : "Ray-traced look is off. Press: soft sun shadows, mirror water, lava light", <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span aria-hidden style={{ width: 7, height: 7, borderRadius: 4, background: rt ? "#4ff08f" : "#6b7280" }} />RT</span>, { "data-held-rt": rt ? "1" : "0" })}
             {chip("rate", rating, () => setRating(!rating), rating ? "Back to your hands" : "Rate each part (the gun by itself, big)", <Star size={14} />, { "data-held-rate": "" })}
             {chip("skins", skinsOpen, () => { const v = !skinsOpen; setSkinsOpen(v); try { localStorage.setItem(SKINS_KEY, JSON.stringify({ open: v })); } catch { /* full */ } }, "The skin you wear", <Shirt size={14} />, { "data-held-skins-open": "" })}

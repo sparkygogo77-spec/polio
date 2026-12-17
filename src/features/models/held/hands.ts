@@ -57,7 +57,7 @@ export function gunArms(right: SkinArm, left: SkinArm, holder: THREE.Object3D, f
   left.group.visible = held.left.y > -0.95;
 }
 
-export type HandsIn = { dt: number; /** 0 at rest, 1 aimed or raised */ aim: number; /** a swing, 0 to 1 */ swing?: number; sway?: readonly [number, number]; bob?: { x: number; y: number; rz?: number }; /** a lantern's hang, its tilt */ hang?: readonly [number, number]; kick?: Kick; /** it gives light now */ lit?: boolean };
+export type HandsIn = { mode?: import("./place").PoseMode; dt: number; /** 0 at rest, 1 aimed or raised */ aim: number; /** a swing, 0 to 1 */ swing?: number; sway?: readonly [number, number]; bob?: { x: number; y: number; rz?: number }; /** a lantern's hang, its tilt */ hang?: readonly [number, number]; kick?: Kick; /** it gives light now */ lit?: boolean };
 const mix = (a: V3, b: V3, k: number) => v3(a).lerp(v3(b), k);
 
 /** Your two hands and what is in them. */
@@ -94,7 +94,7 @@ export class FpHands {
     if (c.kind === "gun" && c.m.gun) {
       this.load += ((/reload/i.test(c.shot.now) ? 1 : 0) - this.load) * (1 - Math.exp(-i.dt * 8));
       const turn = this.look.step(i.dt, c.shot.now, c.m.clips.find((x) => x.name === c.shot.now)?.duration ?? 2.4);
-      placeGun(this.holder, c.m.gun, e, i.kick, c.m.gun.sight, this.load, turn); gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, this.at, i.dt > 0 ? k : 1, this.load, turn); return;
+      placeGun(this.holder, c.m.gun, e, i.kick, c.m.gun.sight, this.load, turn, i.mode, i.dt); gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, this.at, i.dt > 0 ? k : 1, this.load, turn); return;
     }
     this.holder.quaternion.identity(); this.holder.scale.setScalar(1);
     if (c.kind === "glove") {

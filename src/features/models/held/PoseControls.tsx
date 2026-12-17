@@ -1,0 +1,34 @@
+"use client";
+import * as React from "react";
+import type { HeldStage } from "./view";
+import { poseFor, setPose, type HipPose, type PoseMode } from "./place";
+
+const axes: [keyof HipPose, string, string][] = [
+  ["size", "Size", "%"], ["out", "Right", ""], ["down", "Lower", ""], ["reach", "Reach", ""],
+  ["pitch", "Tip down", "°"], ["yaw", "Turn", "°"], ["roll", "Tilt", "°"]
+];
+
+export function PoseControls({ stage, close }: { stage: HeldStage; close: () => void }) {
+  const [mode, choose] = React.useState<PoseMode>("rest");
+  const [value, setValue] = React.useState(() => poseFor("rest"));
+  const [saved, mark] = React.useState(true);
+  React.useEffect(() => {
+    stage.previewPose = mode;
+    stage.go(mode === "walk" ? "walk" : "idle");
+    return () => { stage.previewPose = undefined; stage.wake(); };
+  }, [stage, mode]);
+  const save = (next?: HipPose) => {
+    mark(setPose(mode, next));
+    setValue(poseFor(mode));
+    stage.wake();
+  };
+  const button: React.CSSProperties = { color: "white", background: "#344158", padding: "3px 7px", borderRadius: 5, cursor: "pointer" };
+  return <section data-pose-controls="" aria-label="Held pose" onMouseDown={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()} onKeyUp={e => e.stopPropagation()} style={{ position: "absolute", left: 8, bottom: 8, zIndex: 5, background: "#10182af5", color: "white", padding: 10, borderRadius: 10, width: 264, maxWidth: "95%", maxHeight: "94%", overflow: "auto", fontSize: 12, lineHeight: "18px", border: "1px solid #ffffff42" }}>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><b>Hold position · all guns</b><button type="button" style={button} onClick={close}>Done</button></div>
+    <div style={{ display: "flex", gap: 6, marginBlock: 6 }}>{(["rest","walk","fly"] as const).map(m => <button key={m} type="button" data-pose-mode={m} style={{ ...button, ...(mode === m ? { background: "#9af4dc", color: "#102532" } : {}) }} aria-pressed={mode === m} onClick={() => { choose(m); setValue(poseFor(m)); }}>{m === "rest" ? "Rest" : m === "walk" ? "Walk" : "Flight"}</button>)}</div>
+    {axes.map(([k, label, unit]) => <label key={k} style={{ display: "grid", gridTemplateColumns: "64px 1fr 36px", gap: 4, alignItems: "center", height: 24 }}>
+      {label}<input data-pose-axis={k} style={{ minWidth: 0, width: "100%", accentColor: "#84eed2" }} type="range" min={-10} max={15} step={1} value={value[k]} onChange={e => save({ ...value, [k]: Number(e.target.value) })} /><span style={{ textAlign: "right" }}>{value[k]}{unit}</span>
+    </label>)}
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 5 }}><small>{saved ? "Saved in this browser" : "This session only"}</small><button type="button" style={button} onClick={() => save()}>{mode === "rest" ? "Reset rest" : "Follow rest"}</button></div>
+  </section>;
+}

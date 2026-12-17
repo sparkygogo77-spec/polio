@@ -119,13 +119,22 @@ export function LockedView({ id, url, wants, strict = false, w, h, view = "best"
     const el = canvas.current;
     if (!ready || !el || w < 8 || h < 8) return;
     const e: Entry = { id, canvas: el, body: makeBody(ready.gltf, ready.clip), w, h, live: () => live.current, seen: true };
+    // Wide buildings and floating tools face +Z. Show their profile and leave air under them.
+    const subject = /astra96_(city|drill|utility)_/.exec(url)?.[1];
+    if (subject) {
+      const city = subject === "city", drill = subject === "drill";
+      e.body.front = [0, 1];
+      e.body.shot = { ...e.body.shot, az: drill ? -15 : -21, el: city ? 22 : 12, fill: drill ? Math.min(1.2, w / h * 0.89) : city ? 1 : 0.92 };
+      e.body.floor -= e.body.radius * (city ? 1.9 : 0.54);
+      e.body.grid.position.y = e.body.floor;
+    }
     if (camera) { let k = turns.get(camera); if (!k) { k = { az: 0, el: 0 }; turns.set(camera, k); } e.body.turn = k; }
     if (!join(e)) { freeBody(e.body); setFile("off"); return; }
     entry.current = e;
     const io = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((es) => { e.seen = es.some((x) => x.isIntersecting); }, { rootMargin: "120px" });
     io?.observe(el);
     return () => { io?.disconnect(); entry.current = null; leave(e); };
-  }, [ready, id, w, h, camera]);
+  }, [ready, id, w, h, camera, url]);
 
   /* One box from the first frame on, whatever is inside it: a press that lands while the model is still loading must
      not lose its target (the browser drops a click whose pressed element was swapped away). With no drag, presses go

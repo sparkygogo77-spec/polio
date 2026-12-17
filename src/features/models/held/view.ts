@@ -141,6 +141,7 @@ export class HeldStage {
   /** 🎛 SANDGUN: you, driving the big view: where you look (radians; + is to your left), the buttons held. */
   yaw = 0;
   pitch = 0;
+  previewPose?: import("./place").PoseMode;
   drive = { on: false, aim: false, walk: 0, side: 0 };
   night = false;
   lampOn = true;
@@ -433,7 +434,7 @@ export class HeldStage {
     const look = d ? { yaw: -this.yaw, pitch: this.pitch } : { yaw: 0, pitch: 0 };
     const p = this.motion.step(dt, look, { dx: 0, dz: -Math.abs(v) * dt }, true), swing = this.swing >= 0 && this.swing < 1 ? this.swing : 0;
     const lit = kind === "lantern" && (/charge|release/i.test(now.clip ?? "") || (now.id === "use" && !now.clip));
-    this.hands.pose({ dt, aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
+    this.hands.pose({ dt, mode: this.previewPose ?? (this.walk > 0.1 ? "walk" : "rest"), aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
     this.man.pose({ dt, speed: Math.abs(v), aim: this.aim, pitch: d ? this.pitch : 0, swing, lit });
     this.man.root.rotation.y = d ? this.yaw : 0;
     this.alone?.glow(lit);

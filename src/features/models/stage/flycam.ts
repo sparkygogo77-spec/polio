@@ -134,7 +134,7 @@ export function playDress(this: ModelStage) {
       out.push(...worldTargets(this));
       return out;
     };
-    const moving = kit.frame({ dt: Math.min(0.1, passed), camera: this.camera, scene: this.scene, worldRoot: this.gen?.group ?? null, world: this.oneWorld(), look: { yaw: f.yaw, pitch: f.pitch }, eye: f.pos, onGround: f.onGround, creatures, shake: { deg: f.player.body.shakeNow * comfortAmount(), t: f.player.body.time } });
+    const moving = kit.frame({ dt: Math.min(0.1, passed), camera: this.camera, scene: this.scene, worldRoot: this.gen?.group ?? null, world: this.oneWorld(), look: { yaw: f.yaw, pitch: f.pitch }, eye: f.pos, onGround: f.onGround, flying: f.mode === "fly", creatures, shake: { deg: f.player.body.shakeNow * comfortAmount(), t: f.player.body.time } });
     /* 🌪 PLAYFEEL2: the game's feel in the sandbox walk too (the same body, the same events): FOV, nod, roll, shake, streaks. */
     const fk = feelOf(this), body = f.player.body;
     const felt = fk.feel.advance(Math.min(0.25, passed), () => fk.watch.tick(body));
