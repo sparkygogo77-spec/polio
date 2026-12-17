@@ -35,7 +35,7 @@ import { basename, dirname, join, normalize, sep } from "node:path";
 import { doorAgent, handleDoor, keyNow, loadKey, runJob, windowsKeyStore, type DoorDeps } from "./gemini.ts";
 import { benchState, PRICE, runBench, type StartRunner } from "./geminiBench.ts";
 import { dropHeld, fixesToClaude, heldCount, heldFile, queueFixes, readFixes, refreshHeld, reviewBranch, sendAllHeld, sendHeld, tickFix, toClaude } from "./geminiGate.ts";
-import { neonLog, neonSettings, neonView, rate, runRound, saveNeonSettings } from "../coordinator/neon.ts";
+import { antigravityInbox, neonLog, neonSettings, neonView, rate, runRound, saveNeonSettings, submitAntigravityReply } from "../coordinator/neon.ts";
 import { chatLink, GEMINI_URL, LEADS, leadFromEnv, nanoLead, setNanoLead, type Lead, nanoCodeAllowed, nanoOpen, nanoWindow, nanoPicAllowed, nanoState, NANO_PROMPT_MAX, queueNano, savePasted, type NanoDeps } from "./nanolink.ts";
 
 export const AGENT_RE = /^[a-z][a-z0-9_-]{0,23}$/;
@@ -417,6 +417,7 @@ export async function handleExt(req: IncomingMessage, res: ServerResponse, c: Ex
       /* ♊ NEONLEAD: Neon, J's Gemini coordinator: its row (on/off, last round, what went to which chat, Stop), Run now, Send all, his scores. */
       if (parts[2] === "neon") {
         if (c.method === "GET" && parts.length === 3) return c.send(res, 200, neonView(pleo), cors);
+        if (c.method === "GET" && parts[3] === "inbox" && parts.length === 4) return c.send(res, 200, antigravityInbox(pleo), cors);
         if (c.method === "GET" && parts[3] === "log" && parts.length === 4) {
           const what = c.url.searchParams.get("what") === "answer" ? "answer" : "prompt", text = neonLog(pleo, c.url.searchParams.get("id") ?? "", what);
           return text === null ? c.send(res, 404, { ok: false, error: "no such round" }, cors) : c.send(res, 200, { ok: true, text }, cors);
@@ -429,6 +430,7 @@ export async function handleExt(req: IncomingMessage, res: ServerResponse, c: Ex
           if (b.dailyCap !== undefined) ch.dailyCap = Number(b.dailyCap);
           if (b.newChat === true) { ch.chatUrl = ""; ch.roundsInChat = 0; }
           if (typeof b.chatUrl === "string") { const u = chatLink(b.chatUrl, nd.url ?? GEMINI_URL); if (!u) return c.send(res, 400, { ok: false, error: "that is not one of Gemini's chat links" }, cors); ch.chatUrl = u; ch.roundsInChat = 0; }
+          if (b.bridge === "antigravity" || b.bridge === "browser") ch.bridge = b.bridge;
           saveNeonSettings(pleo, ch);
           return c.send(res, 200, neonView(pleo), cors);
         }
@@ -443,6 +445,31 @@ export async function handleExt(req: IncomingMessage, res: ServerResponse, c: Ex
           return c.send(res, r.ok ? 200 : r.status, r, cors);
         }
         if (parts[3] === "rate" && parts.length === 4) { const r = rate(pleo, b); return c.send(res, r.ok ? 200 : 400, r, cors); }
+        if (parts[3] === "reply" && parts.length === 4) {
+          const r = submitAntigravityReply(pleo, String(b.id ?? ""), String(b.text ?? ""));
+          return c.send(res, r.ok ? 200 : 400, r, cors);
+        }
+        if (parts[3] === "wake" && parts.length === 4) {
+          const now = new Date().toISOString();
+          const id = `wake-${now.replace(/[-:T]/g, "").slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`;
+          const inboxPath = join(pleo, "agents", "neon", "inbox.json");
+          let box: { updated?: string; items?: Record<string, unknown>[] } = { items: [] };
+          try { box = JSON.parse(readFileSync(inboxPath, "utf8").replace(/^\uFEFF/, "")) as typeof box; } catch {}
+          const msg = {
+            id,
+            at: now,
+            from: typeof b.by === "string" && b.by.trim() ? b.by.trim().slice(0, 80) : "J (Builder wake)",
+            text: typeof b.note === "string" && b.note.trim() ? b.note.trim().slice(0, 4000) : "Wake up: pick up new Builder notes and prompt Claude chats",
+            state: "waiting",
+            wake: true,
+          };
+          mkdirSync(join(pleo, "agents", "neon"), { recursive: true });
+          const next = { updated: now, items: [...(Array.isArray(box.items) ? box.items : []).slice(-100), msg] };
+          const tmp = `${inboxPath}.${process.pid}.tmp`;
+          writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");
+          renameSync(tmp, inboxPath);
+          return c.send(res, 200, { ok: true, id, says: "Wake queued for Antigravity Neon." }, cors);
+        }
         return c.send(res, 404, { ok: false, error: "no such door" }, cors);
       }
       if (c.method === "POST" && parts[2] === "open" && parts.length === 3) { const b = ((await c.body(req)) ?? {}) as { show?: unknown }; return c.send(res, 200, await nanoOpen(pleo, nd, b.show !== false), cors); }

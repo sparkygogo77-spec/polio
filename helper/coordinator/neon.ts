@@ -37,6 +37,8 @@ const F = {
   ratings: (p: string) => join(neonDir(p), "ratings.json"),
   log: (p: string) => join(neonDir(p), "log"),
   mail: (p: string) => join(neonDir(p), "mail"),
+  inbox: (p: string) => join(neonDir(p), "inbox"),
+  inboxFile: (p: string) => join(neonDir(p), "inbox.json"),
   dispatch: (p: string) => join(p, "handovers", "neon-dispatch.json"),
   presses: (p: string) => join(p, "handovers", "console-presses.json"),
   answers: (p: string) => join(p, "handovers", "note-answers.json"),
@@ -61,14 +63,17 @@ export type NeonSettings = {
   roundsInChat: number;
   /** J's Stop: no round starts until he turns it on again. */
   stopped: boolean;
+  /** Where Neon rounds go: Brave Gemini web ("browser") or Antigravity Neon ("antigravity"). */
+  bridge?: "browser" | "antigravity";
 };
 export const CHAT_FULL = 30;
-export const DEFAULTS: NeonSettings = { on: false, dailyCap: 12, debounceMs: 2 * 60_000, chatUrl: "", roundsInChat: 0, stopped: false };
+export const DEFAULTS: NeonSettings = { on: false, dailyCap: 12, debounceMs: 2 * 60_000, chatUrl: "", roundsInChat: 0, stopped: false, bridge: "browser" };
 export const neonSettings = (pleo: string): NeonSettings => {
   const s = { ...DEFAULTS, ...readJson<Partial<NeonSettings>>(F.settings(pleo), {}) };
   s.dailyCap = Math.max(1, Math.min(48, Math.round(Number(s.dailyCap) || DEFAULTS.dailyCap)));
   s.debounceMs = Math.max(10_000, Math.min(30 * 60_000, Number(s.debounceMs) || DEFAULTS.debounceMs));
   s.chatUrl = chatLink(s.chatUrl) ?? (typeof s.chatUrl === "string" && /^http:\/\/127\.0\.0\.1/.test(s.chatUrl) ? s.chatUrl : "");
+  s.bridge = s.bridge === "antigravity" ? "antigravity" : "browser";
   return s;
 };
 export function saveNeonSettings(pleo: string, change: Partial<NeonSettings>): NeonSettings {
@@ -359,10 +364,12 @@ export function runRound(pleo: string, deps: RoundDeps = {}): Promise<Round> {
   running = roundBody(pleo, deps).finally(() => { running = null; });
   return running;
 }
+const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
 async function roundBody(pleo: string, deps: RoundDeps): Promise<Round> {
   const now = (deps.now ?? (() => new Date()))();
   const st = neonState(pleo), s = neonSettings(pleo);
-  const day = now.toISOString().slice(0, 10);
+  const day = localDay(now);
   if (st.day !== day) { st.day = day; st.roundsToday = 0; }
   const id = `${now.toISOString().replace(/[-:T]/g, "").slice(0, 14)}-${Math.random().toString(36).slice(2, 5)}`;
   const round: Round = { id, at: now.toISOString(), why: deps.why ?? "J", notes: 0, pictures: 0, state: "working", sent: [], answers: 0 };
@@ -385,6 +392,19 @@ async function roundBody(pleo: string, deps: RoundDeps): Promise<Round> {
   round.promptFile = `agents/neon/log/${id}.prompt.md`;
   writeFileSync(join(pleo, round.promptFile), `${prompt}\n\n<!-- pictures: ${pictures.map((p) => basename(p)).join(", ")} -->\n`);
   st.roundsToday++; saveState(pleo, st);
+  if (s.bridge === "antigravity" && !deps.ask) {
+    mkdirSync(F.inbox(pleo), { recursive: true });
+    writeJson(join(F.inbox(pleo), `round-${id}.json`), {
+      id,
+      at: now.toISOString(),
+      prompt,
+      pictures,
+      notes: notes.map((x) => ({ n: x.n, at: x.press.at, kind: x.press.kind ?? "note", target: x.press.target ?? null })),
+      cursorTo: batch[batch.length - 1]!.at,
+      state: "waiting",
+    });
+    return end({ ...round, state: "working", error: "queued for Antigravity Neon" });
+  }
   try {
     let got = await askNeon(pleo, prompt, pictures, deps);
     if (got.chatUrl && (chatLink(got.chatUrl, deps.nano?.url ?? GEMINI_URL) || deps.ask)) saveNeonSettings(pleo, { chatUrl: got.chatUrl, roundsInChat: neonSettings(pleo).roundsInChat + 1 });
@@ -524,4 +544,44 @@ export function neonLog(pleo: string, id: string, what: "prompt" | "answer"): st
   if (!/^[\w-]{4,40}$/.test(id)) return null;
   const f = join(F.log(pleo), `${id}.${what}.md`);
   try { return readFileSync(f, "utf8"); } catch { return null; }
+}
+
+/** Pending inbox messages + queued Antigravity Neon rounds. */
+export function antigravityInbox(pleo: string) {
+  const box = readJson<{ items?: Record<string, unknown>[] }>(F.inboxFile(pleo), { items: [] });
+  const messages = (box.items ?? []).filter((x) => x && x.state === "waiting");
+  const rounds: Record<string, unknown>[] = [];
+  try {
+    for (const n of readdirSync(F.inbox(pleo))) {
+      if (!n.endsWith(".json")) continue;
+      const r = readJson<Record<string, unknown>>(join(F.inbox(pleo), n), {});
+      if (r.state === "waiting") rounds.push(r);
+    }
+  } catch { /* no inbox dir yet */ }
+  return { ok: true as const, messages, rounds };
+}
+
+/** Accepts Antigravity Neon's JSON coordinator reply for a queued round and delivers to Claude chats. */
+export function submitAntigravityReply(pleo: string, roundId: string, text: string, now = new Date()) {
+  if (!/^[\w-]{4,40}$/.test(roundId)) return { ok: false as const, error: "bad round id" };
+  const parsed = parseNeon(text);
+  if (!parsed.ok) return { ok: false as const, error: parsed.error };
+  const rf = join(F.inbox(pleo), `round-${roundId}.json`);
+  const req = readJson<{ id?: string; cursorTo?: string; notes?: { n: number; at: string; kind?: string; target?: string | null }[] }>(rf, {});
+  const st = neonState(pleo);
+  const presses = req.cursorTo ? newPresses(pleo, st.cursor).filter((p) => p.at <= req.cursorTo!) : [];
+  const notes: Note[] = presses.map((p, i) => ({ n: i + 1, press: p, pictures: picturesOf(pleo, p) }));
+  const sent = deliver(pleo, roundId, parsed.answer, now);
+  const answers = writeAnswers(pleo, notes, parsed.answer.answers, now);
+  mkdirSync(F.log(pleo), { recursive: true });
+  const answerFile = `agents/neon/log/${roundId}.answer.md`;
+  writeFileSync(join(pleo, answerFile), text);
+  if (req.cursorTo && req.cursorTo > st.cursor) st.cursor = req.cursorTo;
+  const prev = st.rounds.find((r) => r.id === roundId);
+  const doneRound: Round = { ...(prev ?? { id: roundId, at: now.toISOString(), why: "J", notes: notes.length, pictures: 0 }), state: "done", error: undefined, sent, answers, answerFile };
+  st.last = doneRound;
+  st.rounds = [...st.rounds.filter((x) => x.id !== roundId), doneRound];
+  saveState(pleo, st);
+  if (existsSync(rf)) writeJson(rf, { ...req, state: "done", doneAt: now.toISOString() });
+  return { ok: true as const, round: doneRound };
 }

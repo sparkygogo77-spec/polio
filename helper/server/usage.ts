@@ -94,7 +94,7 @@ export function readUsage(handovers: string): UsageRead {
   const seen = new Set<string>();
   for (const c of Object.values(u.chats ?? {})) {
     const id = str(c.id);
-    if (!id.startsWith("local_")) continue;
+    if (!id.startsWith("local_") && !id.startsWith("antigravity-")) continue;
     seen.add(id);
     const row = rows.get(id) ?? {};
     const t = c.tokens as { total?: unknown } | undefined;
@@ -109,7 +109,7 @@ export function readUsage(handovers: string): UsageRead {
   }
   /* A chat on lanes.json that usage.json has not read yet: its live context only (no spend measured). */
   for (const [id, r] of rows) {
-    if (seen.has(id) || !id.startsWith("local_") || num(r.contextTokens) === null) continue;
+    if (seen.has(id) || (!id.startsWith("local_") && !id.startsWith("antigravity-")) || num(r.contextTokens) === null) continue;
     chats.push({
       id, kind: r.kind === "coordinator" ? "coordinator" : "lane", n: num(r.num), code: clean(str(r.code)), name: clean(str(r.name)), emoji: str(r.emoji).slice(0, 8),
       colour: str(r.colour), runBy: str(r.runBy) || null, from: null, to: null, contextEnd: num(r.contextTokens), contextPeak: null, compactions: 0, tokens: null, live: true, kit: clean(str(r.kit)), ...meta(r),
