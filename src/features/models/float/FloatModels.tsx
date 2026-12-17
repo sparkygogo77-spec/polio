@@ -59,6 +59,7 @@ import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
 import { useLayout } from "@/features/hub/pane/PaneLayout";
 import { usePanels } from "@/features/hub/pane/panels";
 import { RigPane } from "@/features/rig/RigPane";
+import { SandboxWork } from "@/features/agents/taskline/SandboxWork";
 import { useSandbox } from "@/features/creatures/sandbox";
 import { PhoneHand } from "@/features/phone/pen/PhoneHand";
 import { fileName as sceneFileName } from "@/features/creatures/scenefile";
@@ -1012,6 +1013,7 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   React.useEffect(() => { if (!lost) return; const t = setTimeout(() => useLostView.setState({ name: null }), 8000); return () => clearTimeout(t); }, [lost]);
   return (
     <>
+      {sandboxUp && !markingBuilder ? <SandboxWork /> : null}
       {lost ? createPortal(<p data-model-view-lost="" role="status" className="fixed left-1/2 top-16 m-0 -translate-x-1/2 rounded-md px-3 py-1.5 text-[12.5px] text-white" style={{ zIndex: 60, background: "rgba(10,6,20,.92)", border: "1px solid rgba(255,146,56,.6)" }}>{lost} could not come back: its file is gone. Open it again from Files.</p>, document.body) : null}
       {stage ? createPortal(<SplitStage onHost={onHost} />, stage) : null}
       <div ref={anchor} data-float-anchor="" aria-hidden className="pointer-events-none absolute left-0 top-0" style={{ width: 0, height: 0 }} />

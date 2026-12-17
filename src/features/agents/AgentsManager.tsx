@@ -66,6 +66,7 @@ import { tally } from "@/features/rounds/rateRules";
 import type { AllAsk } from "./panel/PaneQuestionAll";
 import { bigOnOpen, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
+import { SandboxWork } from "./taskline/SandboxWork";
 import { WorkLog } from "./replies/WorkLog";
 import { HeadControlsKey, HeadTasks, HeadTasksKey, PanePeek, useHeadControls } from "./replies/HeadTasks";
 import { SmallQuestions } from "./replies/SmallQuestions";
@@ -2354,13 +2355,14 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {/* 🎛️ PANEL2 (J's e3, e9): top right, Show chats by colour and the orbit's fold (no row of their own above the panel). */}
                     {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}>{/* 📝 NOTES (J, 10 Dec, drag mode 13: Remove "Showing the day to day coordinator"): the seat switch is gone from the head. */}{col.coord ? <HeadControlsKey /> : <><ChatSize tone={cc.outer} /><RingsFilter /><OrbitPress count={ringN} /></>}</span> : null}
                   </div>
-                  {isDocked && col.coord ? <WorkLog chat={col.coord} scrub={(s) => scrub(priv, s)} /> : null}
-                  {isDocked && col.coord ? <HeadTasks coord id={col.coord.id} scrub={(s) => scrub(priv, s)} /> : null}
+                  {isDocked && col.coord ? col.coord.code === "C96" ? <SandboxWork dock /> : <WorkLog chat={col.coord} scrub={(s) => scrub(priv, s)} /> : null}
+                  {isDocked && col.coord && col.coord.code !== "C96" ? <HeadTasks coord id={col.coord.id} scrub={(s) => scrub(priv, s)} /> : null}
                   {col.coord ? (
                     <>
                       {/* Marks 10 and 41: the head's details as blocks J moves himself. */}
                       <HeadBlocks order={blocks} onOrder={(o) => { setBlocks(o); keep(BLOCKS_KEY, o); }} render={(b) => {
                         const k = col.coord!;
+                        if (isDocked && k.code === "C96") return null;
                         /* 🪐 SKY (6:30 pm): docked, the model is a very small drop-down by the message box instead. */
                         if (b === "model" && isDocked) return null;
                         if (b === "model") return <ModelChip chat={k} asked={models[k.id] ?? null} priv={priv} onAsk={(m, e) => askModel(k, m, e)} />;

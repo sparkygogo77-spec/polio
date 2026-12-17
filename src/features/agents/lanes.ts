@@ -518,7 +518,7 @@ export function readHistory(raw: unknown): HistoryStep[] {
   const out: HistoryStep[] = [];
   for (const h of raw as Record<string, unknown>[]) {
     const text = h && typeof h === "object" ? words(h.text).trim() : "";
-    if (!text) continue;
+    if (!text || h.public === false) continue;
     out.push({ at: typeof h.at === "number" ? new Date(h.at).toISOString() : words(h.at), text });
   }
   return out;

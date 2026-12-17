@@ -1,0 +1,102 @@
+"use client";
+
+import * as React from "react";
+import { createPortal } from "react-dom";
+import { HELPER_ORIGIN } from "../context";
+import { boardShown, useLive, usePrivate } from "../feed";
+import { scrub } from "../privacy";
+
+const lanes = [
+  ["PANEL96", "Panel", "#c5adff"],
+  ["CITY96", "City", "#75d9ff"],
+  ["ONEVIEW", "Editor", "#70e6ba"],
+  ["ARMORY96", "Models", "#ffcb77"],
+  ["MOTION96", "Motion", "#ff9fd6"],
+] as const;
+const marks: Record<string,string> = { Working:"▶", Test:"◈", Open:"!", Ready:"✓" };
+
+export function laneUpdates(history: readonly {at:string; text:string; public?:boolean}[]) {
+  const found = new Map<string,{at:string; status:string; detail:string}>();
+  for (const entry of history) {
+    if (entry.public === false || !Number.isFinite(Date.parse(entry.at))) continue;
+    const match = /^\[Work\] (?:[^|]* )?([A-Z0-9]+) \| (Working|Test|Ready|Open) \| ([\s\S]+)$/.exec(entry.text);
+    if (!match) continue;
+    const code = match[1]!, status = match[2]!, detail = match[3]!;
+    const prev = found.get(code);
+    if (!prev || Date.parse(prev.at) <= Date.parse(entry.at)) found.set(code,{at:entry.at,status,detail});
+  }
+  return found;
+}
+
+export function SandboxWork({ dock = false }: {dock?: boolean}) {
+  const coord = useLive(s => s.lanes.feed?.coordinators.flatMap(c=>c.chats).find(c=>c.code==="C96" && !c.archived));
+  const priv = usePrivate(s=>s.on);
+  const [selected,select] = React.useState<number|null>(null);
+  const [drafts,write] = React.useState<Record<string,string>>({});
+  const [notice,setNotice] = React.useState<Record<string,string>>({});
+  const sending = React.useRef(false);
+  const [busy,setBusy] = React.useState(false);
+  React.useEffect(()=>dock ? undefined : boardShown(),[dock]);
+  const updates = React.useMemo(()=>laneUpdates(coord?.history ?? []),[coord?.history]);
+  if (!coord || typeof document === "undefined") return null;
+  const [code,label,color] = lanes[selected ?? 0]!;
+  const current = updates.get(code);
+  const draft = drafts[code] ?? "";
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (sending.current || !draft.trim()) return;
+    sending.current = true;
+    setBusy(true);
+    const controller = new AbortController();
+    const timer = setTimeout(()=>controller.abort(),12000);
+    try {
+      const response = await fetch(HELPER_ORIGIN+"/lanes/press",{
+        method:"POST", headers:{"Content-Type":"application/json"}, signal:controller.signal,
+        body:JSON.stringify({kind:"say",target:coord.id,text:"["+code+"] "+draft.trim()})
+      });
+      if (!response.ok || !(await response.json()).ok) throw Error("not saved");
+      write(d=>({...d,[code]:""}));
+      setNotice(n=>({...n,[code]:"Saved to Astra’s C96 inbox. Read during an active turn."}));
+    } catch {
+      setNotice(n=>({...n,[code]:"Save unconfirmed. Check the Helper and inbox before retrying."}));
+    } finally {clearTimeout(timer); sending.current=false; setBusy(false);}
+  };
+  const root = <aside data-astra-line={dock?"dock":"sandbox"} aria-label="Astra work and guidance"
+    onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}
+    onKeyDown={e=>{e.stopPropagation(); if(e.key==="Escape")select(null)}}
+    style={{...(dock?{marginTop:6}:{position:"fixed",top:8,left:"50%",transform:"translateX(-50%)",width:"min(530px, 96vw)",zIndex:2147483600}),
+      color:"#eef6ff",background:"#0d1421f7",border:"1px solid #40516b",borderRadius:10,boxShadow:"0 3px 12px #0003",containerType:"inline-size",font:"12px/1.4 system-ui"}}>
+    <style>{`
+      body:has([data-astra-line="sandbox"]) [data-astra-line="dock"]{display:none}
+      [data-astra-line] button {cursor:pointer}
+      [data-astra-line] button:focus-visible{outline:2px solid white;outline-offset:-2px}
+      [data-astra-lane]{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;padding:7px 2px;border-radius:6px;font-weight:600}
+      [data-astra-lane]:hover,[data-astra-lane][aria-expanded=true]{background:#ffffff18}
+      @container (max-width:365px){[data-astra-lane]{font-size:10px;gap:2px}[data-astra-brand]{font-size:10px}}
+      @container (max-width:295px){[data-astra-mark]{display:none}[data-astra-lane]{font-size:9px}}
+    `}</style>
+    <div style={{display:"grid",gridTemplateColumns:"auto repeat(5,minmax(0,1fr))",alignItems:"center",padding:3}}>
+      <b data-astra-brand="" style={{padding:"0 5px"}}>Astra</b>
+      {lanes.map(([id,name,tone],i)=>{
+        const v=updates.get(id),summary=v?v.status+" · "+scrub(priv,v.detail):"No checkpoint yet";
+        return <button key={id} type="button" data-astra-lane={id} style={{color:tone}} title={summary}
+          aria-label={name+" · "+summary} aria-expanded={i===selected} onClick={()=>select(i===selected?null:i)}>
+          <span data-astra-mark="" aria-hidden>{marks[v?.status??""]??"·"}</span>{name}
+        </button>;
+      })}
+    </div>
+    {selected!==null && <form onSubmit={send} style={{padding:12,borderTop:"1px solid #354359",maxHeight:"48vh",overflowY:"auto"}}>
+      <strong style={{color}}>{label} · {current?.status??"Waiting"}</strong>
+      {current && <time style={{marginLeft:8,color:"#bac8db"}} dateTime={current.at}>{new Date(current.at).toLocaleString()}</time>}
+      <p role="status" style={{overflowWrap:"anywhere",margin:"6px 0 10px"}}>{current?scrub(priv,current.detail):"Awaiting the first checkpoint."}</p>
+      <textarea aria-label={"Guide "+label+" through Astra"} placeholder={"Guide "+label+" through Astra…"} rows={2}
+        disabled={busy} value={draft} onChange={e=>{write({...drafts,[code]:e.target.value});setNotice({...notice,[code]:""})}}
+        style={{boxSizing:"border-box",width:"100%",borderRadius:6,background:"#1b2a40",color:"white",padding:8,resize:"vertical"}}/>
+      <div style={{display:"flex",alignItems:"center",gap:8,marginTop:6}}>
+        <span role="status" style={{flex:1,color:"#c3d3eb",fontSize:11}}>{notice[code]||"C96 inbox · Does not start a chat"}</span>
+        <button type="submit" disabled={busy||!draft.trim()} style={{padding:"6px 10px",borderRadius:6,background:color,color:"#101622",fontWeight:700,opacity:busy || !draft.trim() ? 0.6 : 1}}>Send to Astra</button>
+      </div>
+    </form>}
+  </aside>;
+  return dock ? root : createPortal(root,document.body);
+}

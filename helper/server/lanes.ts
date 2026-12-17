@@ -198,7 +198,7 @@ export function statusAtOf(x: Record<string, unknown>): string | undefined {
 /** The whole timeline (piece G): every line, as its time and words. */
 export function allHistory(raw: unknown): { at: unknown; text: unknown }[] {
   if (!Array.isArray(raw)) return [];
-  return (raw as unknown[]).flatMap((h) => (h && typeof h === "object" ? [{ at: (h as { at?: unknown }).at, text: (h as { text?: unknown }).text }] : []));
+  return (raw as unknown[]).flatMap((h) => (h && typeof h === "object" && (h as { public?: boolean }).public !== false ? [{ at: (h as { at?: unknown }).at, text: (h as { text?: unknown }).text }] : []));
 }
 /** Values shaped like a key (GitHub, Anthropic, OpenAI, Vercel, a bearer header) never leave, wherever they sit. */
 const KEY_SHAPED = /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|vc[pk]_[A-Za-z0-9]{20,}|Bearer\s+\S{10,})/g;
