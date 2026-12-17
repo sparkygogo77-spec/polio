@@ -51,11 +51,6 @@ export function loadBoard(build: string): Board {
   }
 }
 
-/** False when the browser refused it (storage full or off). */
-export function saveBoard(build: string, board: Board): boolean {
-  try { localStorage.setItem(boardKey(build), JSON.stringify(board)); return true; } catch { return false; }
-}
-
 let builderScreens: Promise<BuilderScreen[]> | null = null;
 /** The Builder's own screens, from the interface map (outermost first: Builds, Builder, its tabs, Mark up, Agents, Models). */
 export function loadBuilderScreens(): Promise<BuilderScreen[]> {
@@ -64,39 +59,6 @@ export function loadBuilderScreens(): Promise<BuilderScreen[]> {
     .then((j: { screens?: BuilderScreen[] }) => j.screens ?? [])
     .catch(() => { builderScreens = null; return []; });
   return builderScreens;
-}
-
-/** A Builder screen as a screen of this board, its suggested sections as named boxes. */
-export function screenFromBuilder(s: BuilderScreen): Screen {
-  return {
-    id: newId("scr"),
-    name: s.name,
-    from: "builder",
-    mapId: s.id,
-    picture: s.picture,
-    w: s.w,
-    h: s.h,
-    sections: s.sections.map((x) => ({ id: newId("sec"), name: x.name, box: { ...x.box }, files: x.files, sure: x.sure })),
-  };
-}
-
-/** A dropped or pasted picture as a screen with no sections yet; the picture goes to IndexedDB. */
-export async function screenFromPicture(file: Blob, name: string): Promise<Screen> {
-  const url = await new Promise<string>((done, no) => {
-    const r = new FileReader();
-    r.onload = () => done(String(r.result));
-    r.onerror = () => no(r.error ?? new Error("That picture could not be read."));
-    r.readAsDataURL(file);
-  });
-  const { w, h } = await new Promise<{ w: number; h: number }>((done, no) => {
-    const img = new Image();
-    img.onload = () => done({ w: img.naturalWidth, h: img.naturalHeight });
-    img.onerror = () => no(new Error("That is not a picture this browser can show."));
-    img.src = url;
-  });
-  const id = newId("scr");
-  const kept = await idbSet(pictureKey(id), url);
-  return { id, name, from: "picture", picture: kept ? `idb:${pictureKey(id)}` : url, w, h, sections: [] };
 }
 
 /** Where to draw a screen's picture from. */

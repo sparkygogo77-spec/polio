@@ -179,9 +179,4 @@ export function nearestRoom(w: Pick<World, "heightAt" | "waterAt">, x: number, z
 export const ROOM = 6;
 export function roomFor(radius: number): number { return Math.max(1, Math.min(12, Math.ceil(((ROOM * radius) / 32 - 1) / 2))); }
 
-/** True when a body's feet at (x, y, z) are under water (for swimming). */
-export function wetAt(w: World, x: number, y: number, z: number): boolean {
-  const t = w.waterAt(x, z);
-  return t !== null && y < t;
-}
 export { wetPlant };

@@ -46,16 +46,6 @@ export const PANEL_SHADES = 0.06;
 export const PANEL = 2 * TAB_HEIGHT;
 /** A gradient-painted piece this big or more (its longer side, px) is a kind of its own, however few parts wear it. */
 export const PIECE = 192;
-/**
- * Kept for the record of what a speck of the site is: a kind is NOT an accent
- * by its share of the site any more. Every page a site has added to that
- * share's whole, so on the PonsStars redesign (six tall pages) 31 worded wood
- * bars and their texture fell under it and came out a 12 px dot (J,
- * 2026-10-11: "not sure why this little bars icon in the preview is used for
- * the bars and material on bars"). A kind is small by its own middle part,
- * `ACCENT_PART`, and only when no words stand on it.
- */
-export const ACCENT_SHARE = 0.015;
 /** A kind whose middle part is this small (area, px²) and carries no words is a small accent: a dot, a screw, a stripe, however many there are. */
 export const ACCENT_PART = 48 * 48;
 /** A surface whose middle part is at least this wide and this tall is a panel: it always gets a box, worn by two parts or more (J, 2026-10-11: the paper forms and wood boards had none). */

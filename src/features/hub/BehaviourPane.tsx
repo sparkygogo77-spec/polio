@@ -171,7 +171,7 @@ function PickGrid({ s, swap, onClose, list, now, onPick, title = "Swap the model
 }
 
 /** The take's verdict, when it is a round's take: Pick, Bad attempt (thumbs down), Try again, each with words. */
-function TakeVerdict({ name }: { name: string }) {
+export function TakeVerdict({ name }: { name: string }) {
   const rounds = useLive((s) => s.lanes.feed?.rounds);
   const hit = React.useMemo(() => roundOfTake((rounds ?? []) as unknown as DeskRound[], name), [rounds, name]);
   /* ❓ QFIX item 6: a take no round names still gets the three buttons: the verdict goes to the coordinator about that
@@ -586,7 +586,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
     return (
       <>
             <SourceLine name={name} onStep={onStep} />
-            <TakeVerdict name={name} />
+            {/* 🗂 RATEDRAWER (J, 17 Dec: "one right side top panel ... to rate"): the main take is rated in the rate drawer, its one place. */}
             <TakeTweak name={name} />
             <TakeDiff name={name} style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }} />
             {sandbox ? <PromptBox name={name} url={sandbox.members[0]?.url ?? ""} others={sandbox.members.slice(1).map((x) => x.name)} /> : null}

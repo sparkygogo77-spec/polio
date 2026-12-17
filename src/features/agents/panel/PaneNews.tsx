@@ -36,10 +36,6 @@ export function usePaneLooks(): { pane: PaneLook; head: HeadLook } {
   }, []);
   return s;
 }
-export function setLooks(next: { pane?: PaneLook; head?: HeadLook }) {
-  useLooks.setState({ ...next, ready: true });
-  try { if (next.pane) window.localStorage.setItem(PANE_LOOK_KEY, next.pane); if (next.head) window.localStorage.setItem(HEAD_LOOK_KEY, next.head); } catch { /* shown, not kept */ }
-}
 
 const pill: React.CSSProperties = { boxSizing: "border-box", borderRadius: 10, background: "rgba(4,6,12,.74)", border: "1px solid rgba(255,255,255,.34)", textShadow: "none", font: `700 11px/1.25 ${SANS}`, minWidth: 0 };
 

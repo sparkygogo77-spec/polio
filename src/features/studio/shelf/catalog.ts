@@ -17,21 +17,20 @@ import type { LucideIcon } from "lucide-react";
 import { SHELF_GROUPS, isWorkKey } from "./shelfGroups.ts";
 import {
   Accessibility, Activity, AlignLeft, Archive, ArrowDown, AtSign, Award, BadgeCheck, BarChart3,
-  Bell, Blend, Bookmark, BookOpen, Bot, Box, Boxes, Brain, Brush, Calendar, Camera, CaseSensitive,
+  Bell, Blend, Bookmark, BookOpen, Bot, Box, Boxes, Brush, Calendar, Camera, CaseSensitive,
   Check, CheckSquare, ChevronsDown, Circle, Clapperboard, Clock, Cloud, Code2, Cog, Coins, Columns3, Cpu,
   Command, Component, Compass, Contrast, Copy, CreditCard, Crown, Database, Dices, DollarSign,
-  Download, Droplet, Eye, Feather, Film, Filter, Fingerprint, Flag, FlaskConical, Footprints,
+  Download, Droplet, Eye, Feather, Film, Fingerprint, Flag, FlaskConical, Footprints,
   Gamepad2, Gauge, Ghost, GitBranch, Globe, GraduationCap, Grid2x2, Hand, Hash, Heading, Heart,
   HelpCircle, Highlighter, History as HistoryIcon, Home, Hourglass, Image as ImageIcon, Images, Inbox, Info, Keyboard,
-  Languages, Layers, LayoutGrid, LayoutTemplate, Lightbulb, LineChart, Link2, List, ListOrdered,
+  Languages, Layers, LayoutGrid, LayoutTemplate, Lightbulb, LineChart, List, ListOrdered,
   Lock, LoaderCircle, Magnet, Mail, Map as MapIcon, MapPin, Megaphone, Menu, MessageSquare, Mic, Milestone, Minus, Monitor,
-  Moon, MousePointer2, MousePointerClick, Move, Music, Navigation as NavigationIcon, Network, Newspaper, Orbit,
+  Moon, MousePointer2, MousePointerClick, Move, Music, Network, Newspaper, Orbit,
   Package, Palette, PanelLeft, PanelTop, Paperclip, PenTool, Percent, PieChart, Pin, Podcast,
   Printer, Puzzle, QrCode, Quote, Radar, Radio, RefreshCw, Rocket, RotateCw, Route, Rows3, Rss,
   Scan, ScrollText, Search, Send, Server, Share2, Shapes, Shield, ShieldCheck, ShoppingCart,
   Signature, Signpost, SlidersHorizontal, Smartphone, Sparkles, Spline, Square, Sticker, Store,
-  StretchHorizontal, Sun, Sunrise, Table2, Tag, Target, Telescope, Terminal, Timer, ToggleLeft,
-  TrendingUp, Triangle, Trophy, Type, Undo2, Upload, User, Users, Verified, Video, Volume2, Wallet, Wand2,
+  StretchHorizontal, Sun, Sunrise, Table2, Tag, Target, Telescope, Terminal, Timer, TrendingUp, Triangle, Trophy, Type, Undo2, Upload, User, Users, Verified, Video, Volume2, Wallet, Wand2,
   Waves, Waypoints, Wifi, Workflow, WrapText, Zap,
 } from "lucide-react";
 

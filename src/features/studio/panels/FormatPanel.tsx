@@ -19,11 +19,11 @@
 import * as React from "react";
 import { ChevronRight, RotateCcw, Search } from "lucide-react";
 import { FORMAT_FIELDS, FORMAT_GROUPS, type FormatField } from "../format";
-import { useHeldStudio, useStudio } from "../board/store";
+import { useHeldStudio } from "../board/store";
 import { resolvePalette } from "../shelf/run";
 import { isCaptured, readSiteFormat } from "../siteFormat";
 import { formatSwitchKeys, formatSwitches, formatSwitchOn } from "../shelfFacts";
-import { parseColor, toHex } from "../look";
+import { parseColor } from "../look";
 import { cn } from "@/core/lib/cn";
 import { play } from "@/core/audio/engine";
 import { Button } from "@/core/ui/button";
@@ -80,7 +80,6 @@ export function colourWords(v: string | null | undefined): string {
   const name = h < 20 ? "pink" : h < 45 ? "red" : h < 70 ? "orange" : h < 110 ? "yellow" : h < 160 ? "green" : h < 200 ? "teal" : h < 250 ? "blue" : h < 300 ? "purple" : h < 345 ? "magenta" : "pink";
   return `${tone}${name}`;
 }
-const hexOf = (v: string | null | undefined) => { const c = parseColor(v ?? ""); return c ? toHex(c) : "#000000"; };
 
 function Head({ title, blurb }: { title: string; blurb?: string }) {
   return (

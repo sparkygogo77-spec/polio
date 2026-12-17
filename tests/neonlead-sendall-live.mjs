@@ -13,7 +13,7 @@ import { basename, join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 
 const PLEO = resolve(process.cwd(), "..");
-const OUT = join(PLEO, "handovers", "open", "neonlead", "sendall");
+const OUT = join(PLEO, "handovers", "open", "neonlead", process.argv[2] || "sendall");
 mkdirSync(OUT, { recursive: true });
 const port = JSON.parse(readFileSync(join(PLEO, "agents", "ext", "nano", "window.json"), "utf8")).port;
 const cdp = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 8000 });

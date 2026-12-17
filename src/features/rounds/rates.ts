@@ -17,7 +17,6 @@ function read(): Record<string, Rates> {
 }
 export const useRates = create<{ all: Record<string, Rates> }>()(() => ({ all: read() }));
 export const ratesOf = (all: Record<string, Rates>, question: string, option: string): Rates => all[id(question, option)] ?? EMPTY;
-export const hasRatesOf = (question: string, option: string): boolean => hasRates(ratesOf(useRates.getState().all, question, option));
 
 /** The round an option belongs to, for what the round has taught (its best parts, the box count he wants). */
 export interface RoundAbout { kind: Kind; options: readonly { question: string; key: string; label: string; desc?: string }[] }

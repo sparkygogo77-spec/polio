@@ -176,11 +176,6 @@ export async function sendIterate(question: string, option: string, tags: readon
   return deliver(o);
 }
 
-/** Takes J's verdict off an option (kept in this browser only: the coordinator has the rows it was sent). */
-export function clearVerdict(question: string, option: string) {
-  keep(giveVerdict(useVerdicts.getState().all, question, option, null));
-}
-
 if (typeof window !== "undefined") {
   restoreSmall(TAGS_KEY, (t) => { try { useTags.setState({ tags: tagsOrSeed(JSON.parse(t) as Tag[]) }); } catch { /* none */ } });
   restoreSmall(TICKED_KEY, (t) => { try { useTicked.setState({ all: JSON.parse(t) as Record<string, Tag[]> }); } catch { /* none */ } });

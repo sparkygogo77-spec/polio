@@ -111,12 +111,6 @@ export const hoodDown = (t: number): Pose => {
   const head: Move = { r: [1 + 13 * to * (1 - lift) - 4 * lift, shake * 7, 0] }, hand = (side: 1 | -1) => reach(side, edge(side, Math.min(angle, 58), head));
   return { ...b, body: { r: [3 * to * (1 - lift) - 2 * lift * (1 - span(t, 0.85, 1)), 0, 0] }, head, hood: hoodPose(angle), rightArm: mixMove(b.rightArm!, hand(-1), to * (1 - gone)), leftArm: mixMove(b.leftArm!, hand(1), to * (1 - gone)) };
 };
-/** He reaches back for it, throws it up and over in one go, and draws the edge down over his brow. */
-export const hoodUp = (t: number): Pose => {
-  const b = stand(0), to = span(t, 0, 0.26), over = span(t, 0.26, 0.54), tugs = span(t, 0.54, 0.68) * (1 - span(t, 0.7, 0.84)), angle = 98 * (1 - over) - 5 * tugs, gone = span(t, 0.7, 0.96), bow = span(t, 0.2, 0.6) * (1 - settle(t, 0.7, 0.99, 0.2));
-  const head: Move = { r: [1 + 16 * bow + 3 * tugs, 0, 0] }, hand = (side: 1 | -1) => { const e = edge(side, Math.min(angle, 64), head); return reach(side, [e[0], e[1] - 0.6 * tugs, e[2] + 0.8 * tugs]); };
-  return { ...b, body: { r: [-4 * to * (1 - over) + 4 * bow, 0, 0] }, head, hood: hoodPose(angle), rightArm: mixMove(b.rightArm!, hand(-1), to * (1 - gone)), leftArm: mixMove(b.leftArm!, hand(1), to * (1 - gone)) };
-};
 /** 🎭 DOOMBEAM (note 93): the mask forms on his face and the suit runs out over him; he lifts his chin and his hands open a
  *  little as the armour reaches them, then settles. Short and still: the light does the work. */
 const suitOn = (t: number): Pose => { const b = stand(0), w = Math.sin(Math.PI * span(t, 0.05, 0.95)), lift = span(t, 0.1, 0.45) * (1 - span(t, 0.6, 1)); return { ...b, body: { r: [-1.5 * w, 0, 0] }, head: { r: [1 - 5 * lift, 0, 0] }, rightArm: { r: [2 - 4 * w, 0, -5 - 9 * w] }, leftArm: { r: [-3 - 4 * w, 0, 5 + 9 * w] } }; };

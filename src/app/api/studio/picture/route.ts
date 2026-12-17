@@ -23,9 +23,35 @@ export async function GET(req: Request) {
       void res.body?.cancel();
       return new Response("That address is not a picture.", { status: 415 });
     }
-    const bytes = await res.arrayBuffer();
-    if (bytes.byteLength > MAX_BYTES) return new Response("That picture is too big to copy.", { status: 413 });
-    return new Response(bytes, { headers: { "content-type": type, "cache-control": "private, max-age=300" } });
+    const reader = res.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    if (reader) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          total += value.byteLength;
+          if (total > MAX_BYTES) {
+            void reader.cancel();
+            return new Response("That picture is too big to copy.", { status: 413 });
+          }
+          chunks.push(value);
+        }
+      }
+    }
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) { out.set(c, offset); offset += c.byteLength; }
+    return new Response(out, {
+      headers: {
+        "content-type": type,
+        "cache-control": "private, max-age=300",
+        "content-security-policy": "default-src 'none'; sandbox",
+        "x-content-type-options": "nosniff",
+        "content-disposition": "attachment",
+      },
+    });
   } catch {
     return new Response("That picture did not arrive in time.", { status: 504 });
   }

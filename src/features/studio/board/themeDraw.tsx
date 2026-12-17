@@ -42,11 +42,12 @@ export function cleanSvg(markup: string): string {
     if (root && root.nodeName.toLowerCase() === "svg" && !doc.getElementsByTagName("parsererror").length) {
       for (const el of Array.from(root.querySelectorAll("*"))) {
         if (BAD_TAGS.has(el.localName.toLowerCase())) { el.remove(); continue; }
+        if (/^(animate|set)$/i.test(el.localName) && /href$/i.test(el.getAttribute("attributeName") ?? "")) { el.remove(); continue; }
         for (const a of Array.from(el.attributes)) {
-          if (RUNS.test(a.name) || (/(^|:)href$/i.test(a.name) && /^\s*(javascript|data:text\/html)/i.test(a.value))) el.removeAttribute(a.name);
+          if (RUNS.test(a.name) || (/(^|:)href$/i.test(a.name) && /^\s*(javascript|vbscript|data:text\/html)/i.test(a.value.replace(/[\s\u0000-\u001f]+|&#?\w+;?/g, "")))) el.removeAttribute(a.name);
         }
       }
-      for (const a of Array.from(root.attributes)) if (RUNS.test(a.name)) root.removeAttribute(a.name);
+      for (const a of Array.from(root.attributes)) if (RUNS.test(a.name) || (/(^|:)href$/i.test(a.name) && !/^\s*#/.test(a.value))) root.removeAttribute(a.name);
       /* The box is the part's: the drawing fills it as its viewBox and aspect say. */
       root.setAttribute("width", "100%");
       root.setAttribute("height", "100%");

@@ -3,7 +3,6 @@
  * 🧩 SETPICK 4 item 8: the live parts this Builder has. A lane adds its own registration here (or imports its file
  * from here). Each is inert until a round names it in `live.part`.
  */
-import * as React from "react";
 import { registerLivePart, type LivePartProps } from "./registry";
 
 /**

@@ -12,11 +12,13 @@
  *   Pressed → waiting/sent/, Not now → waiting/no/ (kept, never deleted). Answer: agents/ext/<road>/jobs/<id>.answer.json,
  *   as before. A part that fails comes back to waiting, with the reason, and only the failed parts.
  */
+import { isOut, plainTime, queueForReturn, readUsage } from "./geminiUsage.ts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, normalize, sep } from "node:path";
 import { hasKey } from "./ext.ts";
 import { doorAgent, runJob, type DoorDeps } from "./gemini.ts";
+import { inspirationFor, inspirations } from "../coordinator/inspiration.ts";
 import { chatLink, checkPicture, GEMINI_URL, NANO_PICS_MAX, NANO_PROMPT_MAX, queueNano, readRuns, type NanoDeps, type NanoRun } from "./nanolink.ts";
 
 const FILE_MAX = 8 << 20;
@@ -195,36 +197,65 @@ export const SEND_ALL_HEAD = (n: number) => [
   `Here are ${n} design request${n > 1 ? "s" : ""} from J's Claude chats, all at once. You are Neon, J's art lead.`,
   "1. Sort them: group the ones about the same thing, put the most important first.",
   "2. For each one, write your own picture prompt in this shape: Subject · Real reference (the real object it is based on) · Views (front, side, top, 3/4) · Materials and colours · Lighting · What to avoid. No Minecraft or blocky look unless the request asks for it (mobs are blocky and textured).",
-  "3. Then make the pictures here, one request after another, each headed with its number and title, so J can match them.",
+  "3. Then make the pictures here: exactly ONE picture per request, in the order given, each headed with its number and title, so J can match them.",
+  "4. Pictures marked \"J's inspiration\" are his own references: follow them closely.",
+  "5. End like a coordinator, under \"For J:\": what you made, what is left for your next turn, and the ONE thing J should do now.",
   "",
 ].join("\n");
-export function sendAllHeld(pleo: string, nano: NanoDeps, chatUrl?: string): Done & { batches?: number; count?: number } {
-  const all = namesIn(dirOf(pleo)).map((n) => ({ n, j: load(pleo, n) })).filter((x) => x.j && x.j.held.road === "nano" && !x.j.held.stop && !x.j.parts.length && !x.j.files.length) as { n: string; j: NonNullable<ReturnType<typeof load>> }[];
-  if (!all.length) return no(400, "nothing is waiting that can go together (a code review or a model from ＋ Models keeps its own Send)");
+/* ♊ NEONLEAD (J, 16 Dec: "dont wait on neon, create everything ive ever asked for on every turn"): the Claude road.
+   Neon (neon.ts) registers it: handOut gives what waits to Claude chats while Gemini is out; made says a Claude chat made it already. */
+export type ClaudeRoad = { handOut: (pleo: string) => number; made: (pleo: string, raw: Raw) => boolean };
+/* function declarations, kept on globalThis: neon.ts registers while this module is still loading (an import cycle through ext.ts) */
+export function setClaudeRoad(r: ClaudeRoad | null): void { (globalThis as { __polioClaudeRoad?: ClaudeRoad | null }).__polioClaudeRoad = r; }
+function road(): ClaudeRoad | null { return (globalThis as { __polioClaudeRoad?: ClaudeRoad | null }).__polioClaudeRoad ?? null; }
+/** The picture prompts that can go to Gemini together (nano road, no stop, no files), with their file names. */
+export function sendableHeld(pleo: string) {
+  return namesIn(dirOf(pleo)).map((n) => ({ n, j: load(pleo, n) })).filter((x) => x.j && x.j.held.road === "nano" && !x.j.held.stop && !x.j.parts.length && !x.j.files.length) as { n: string; j: NonNullable<ReturnType<typeof load>> }[];
+}
+/** Writes a waiting job's fields back (handedTo, madeBy). */
+export function markHeld(pleo: string, name: string, add: Raw): boolean {
+  const j = load(pleo, name); if (!j) return false;
+  writeAtomic(join(dirOf(pleo), name), JSON.stringify({ ...j.raw, ...add }, null, 2) + "\n");
+  return true;
+}
+
+export function sendAllHeld(pleo: string, nano: NanoDeps, chatUrl?: string): Done & { batches?: number; count?: number; out?: string } {
+  const can = sendableHeld(pleo);
+  const all = can.filter((x) => !road()?.made(pleo, x.j.raw)); // what a Claude chat made already never goes to Gemini
+  if (!all.length) return can.length ? { ok: true, says: `Claude chats made all ${can.length} already: nothing goes to Gemini.`, batches: 0, count: 0 } : no(400, "nothing is waiting that can go together (a code review or a model from ＋ Models keeps its own Send)");
+  /* ♊ NEONLEAD: Gemini out of usage → nothing goes now; all of it goes in one Send all, by itself, when usage is back */
+  const use = readUsage(pleo);
+  if (isOut(use)) { queueForReturn(pleo, chatUrl); const k = road()?.handOut(pleo) ?? 0; return { ok: true, says: `Gemini is out of usage until ${plainTime(new Date(use.until!))}. ${k ? `${k} went to Claude chats to make now; ` : ""}what no Claude chat has made by then goes to Neon in one Send all, by itself.`, batches: 0, count: all.length, out: use.until }; }
+  /* ♊ NEONLEAD (J: "the images ive imported as inspiration esp for the ring"): each request takes up to 2 of J's inspiration pictures for its subject */
+  const pool = inspirations(pleo);
+  const extra = new Map<string, { abs: string; subject: string }[]>();
+  for (const x of all) extra.set(x.n, inspirationFor(pleo, `${x.j.held.title} ${x.j.held.prompt.slice(0, 400)}`, 2, pool).filter((i) => !x.j.pictures.includes(i.abs)).slice(0, Math.max(0, NANO_PICS_MAX - x.j.pictures.length)));
+  const picsOf = (x: (typeof all)[number]) => [...x.j.pictures, ...(extra.get(x.n) ?? []).map((i) => i.abs)].slice(0, NANO_PICS_MAX);
   const into = chatUrl ? chatLink(chatUrl, nano.url ?? GEMINI_URL) ?? undefined : undefined;
   const batches: (typeof all)[] = [];
   let cur: typeof all = [], pics = 0;
   for (const x of all) {
-    if (cur.length && pics + x.j.pictures.length > NANO_PICS_MAX) { batches.push(cur); cur = []; pics = 0; }
-    cur.push(x); pics += Math.min(NANO_PICS_MAX, x.j.pictures.length);
+    if (cur.length && (pics + picsOf(x).length > NANO_PICS_MAX || cur.length >= NANO_PICS_MAX)) { batches.push(cur); cur = []; pics = 0; } // Gemini makes 10 pictures a turn: 10 requests a message at most
+    cur.push(x); pics += picsOf(x).length;
   }
   if (cur.length) batches.push(cur);
   let first = true;
   for (const b of batches) {
     let k = 0;
-    const body = b.map((x, i) => { const p = x.j.pictures.slice(0, NANO_PICS_MAX).map(() => `[attached picture ${++k}]`).join(" "); return `## ${all.indexOf(x) + 1}. ${x.j.held.title}${x.j.held.from ? ` (from ${x.j.held.from})` : ""}\n${x.j.held.prompt}${p ? `\n${p}` : ""}${i < b.length - 1 ? "\n" : ""}`; }).join("\n");
+    const body = b.map((x, i) => { const own = x.j.pictures.slice(0, NANO_PICS_MAX).map(() => `[attached picture ${++k}]`), insp = (extra.get(x.n) ?? []).slice(0, NANO_PICS_MAX - own.length).map((s) => `[attached picture ${++k}: J's inspiration for ${s.subject}]`); const p = [...own, ...insp].join(" "); return `## ${all.indexOf(x) + 1}. ${x.j.held.title}${x.j.held.from ? ` (from ${x.j.held.from})` : ""}\n${x.j.held.prompt}${p ? `\n${p}` : ""}${i < b.length - 1 ? "\n" : ""}`; }).join("\n");
     const prompt = (SEND_ALL_HEAD(all.length) + body).slice(0, NANO_PROMPT_MAX);
     if (hasKey(prompt)) return no(400, "one of them looks like it holds a key: keys never go to Gemini");
     for (const x of b) { try { move(pleo, x.n, "sent"); } catch { /* pressed twice */ } }
     /* the first message makes the Neon chat when there is none yet; the rest follow it into "the chat open now" */
-    const { done } = queueNano(pleo, { prompt, pictures: b.flatMap((x) => x.j.pictures.slice(0, NANO_PICS_MAX)).slice(0, NANO_PICS_MAX), fresh: !into && first, chatUrl: into, from: "neon", title: `♊ Send all: ${b.length} design request${b.length > 1 ? "s" : ""}` }, nano);
+    const { done } = queueNano(pleo, { prompt, pictures: b.flatMap(picsOf).slice(0, NANO_PICS_MAX), fresh: !into && first, chatUrl: into, from: "neon", title: `♊ Send all: ${b.length} design request${b.length > 1 ? "s" : ""}` }, nano);
     first = false;
     void done.then((r) => {
       for (const x of b) {
         const m = NAME.exec(x.n)!;
-        if (r.state === "done") answer(pleo, "nano", m[2]!, { ok: true, together: b.length, id: r.id, pictures: r.pictures.map((p) => join(pleo, p)), text: r.text ?? "", chatUrl: r.chatUrl ?? "" });
+        if (r.state === "done") answer(pleo, "nano", m[2]!, { ok: true, together: b.length, k: b.indexOf(x), title: x.j.held.title, id: r.id, pictures: r.pictures.map((p) => join(pleo, p)), text: r.text ?? "", chatUrl: r.chatUrl ?? "" });
         else hold(pleo, "nano", m[2]!, { ...x.j.raw, lastError: r.error ?? "it did not go" });
       }
+      if (r.state !== "done" && r.out) { queueForReturn(pleo, chatUrl); try { road()?.handOut(pleo); } catch { /* the list stays */ } } // out of usage: Claude chats make them now; what is left goes again, together
     }).catch(() => undefined);
   }
   return { ok: true, says: `Sent all ${all.length} to the Neon chat${batches.length > 1 ? ` in ${batches.length} messages (10 pictures each at most)` : " in one message"}: it sorts them and makes the pictures there.`, batches: batches.length, count: all.length };

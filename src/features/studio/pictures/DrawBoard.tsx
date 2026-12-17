@@ -53,8 +53,6 @@ import { plain } from "../shelf";
 const INK_HUE = 205;
 /** How far under the disc's edge the tray hangs. */
 const TRAY_DROP = 22;
-/** How often the ground moves: the same clock the add disc's own weather keeps. */
-const DRIFT_MS = GROUND_MS;
 
 export interface DrawBoardProps {
   /** The part being reshaped, or null when the board is drawing a new one. */

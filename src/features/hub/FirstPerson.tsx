@@ -4,7 +4,6 @@
  * and on Animations. It lists the first-person lab's clips (read from the lab's own clip files, never changed here) and
  * each one opens /fplab on that clip.
  */
-import * as React from "react";
 import { Flashlight } from "lucide-react";
 import lanternCharge from "@/features/fplab/clips/lantern-charge.json";
 import ringConstruct from "@/features/fplab/clips/ring-construct.json";

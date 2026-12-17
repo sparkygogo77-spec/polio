@@ -16,10 +16,6 @@ const W = 64, H = 14;
 export function readTokenLook(): Look {
   try { const v = localStorage.getItem(KEY); return isLook(v) ? v : "spark"; } catch { return "spark"; }
 }
-export function setTokenLook(v: Look) {
-  try { localStorage.setItem(KEY, v); } catch { /* private window */ }
-  window.dispatchEvent(new Event("polio-tokenlook"));
-}
 
 function useLook(): Look {
   const [look, setLook] = React.useState<Look>("spark");

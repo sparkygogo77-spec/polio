@@ -1,6 +1,5 @@
 "use client";
 /** 🪟 SANDFACE: the one version number, small, in the top bar (`version.ts` says how it counts). */
-import * as React from "react";
 import { useLive } from "@/features/agents/feed";
 import { UPDATES } from "./updates";
 import { builderNumber, projectNumber, versionOf } from "./version";

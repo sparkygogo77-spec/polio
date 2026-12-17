@@ -1,6 +1,5 @@
 "use client";
 /** 💎 LIGHTLAB: the light workshop's key in the sandbox's bar: opens its panel at the right, and puts the light on. */
-import * as React from "react";
 import { useSandUi } from "@/features/hub/sandui/sandStore";
 import { setLab, useLab } from "./store";
 

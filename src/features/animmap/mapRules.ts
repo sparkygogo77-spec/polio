@@ -33,7 +33,6 @@ export const nextRelation = (t: Relation): Relation => RELATIONS[(RELATIONS.find
 
 /** The universal motions: one icon each, the same on every model. Keys are the `icon` field of an anim. */
 export const UNIVERSAL = ["idle", "walk", "run", "eat", "attack", "hurt", "sleep", "swim", "turn", "pick-up", "use", "walk-bob"] as const;
-export const isUniversalIcon = (icon: string) => (UNIVERSAL as readonly string[]).includes(icon);
 
 /** Universal orbs first (in UNIVERSAL's order), then the model's own; a saved order (dragged by J) wins over both. */
 export function orderedAnims(map: AnimMap, saved?: readonly string[]): Anim[] {

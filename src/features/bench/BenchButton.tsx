@@ -1,6 +1,5 @@
 "use client";
 /** 📊 BENCH: the top-bar gauge. A press opens the Bench in place; the view (and its reading) exists only while open. */
-import * as React from "react";
 import { Gauge } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { Popover } from "@/core/ui/popover";

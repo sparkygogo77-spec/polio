@@ -68,9 +68,3 @@ export const withIterations = (words: string, n: Iterations = useIterations.getS
  * stack is pointed at (`hover`), or until pressed again (`pinned`).
  */
 export const useEditStack = create<{ hover: boolean; pinned: boolean }>(() => ({ hover: false, pinned: false }));
-let leaving: ReturnType<typeof setTimeout> | null = null;
-export const pointStack = (on: boolean) => {
-  if (leaving) { clearTimeout(leaving); leaving = null; }
-  if (on) useEditStack.setState({ hover: true });
-  else leaving = setTimeout(() => { leaving = null; useEditStack.setState({ hover: false }); }, 280);
-};

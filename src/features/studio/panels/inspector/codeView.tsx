@@ -1,7 +1,6 @@
 "use client";
 import * as React from "react";
 import { useHeldStudio, useStudio, type StudioNode } from "../../board/store";
-import { written } from "../../shelf";
 import { screenshotPage } from "../../loop/run";
 import { askCode, askIssue } from "../../askCode";
 import { fixLoopOf, setFixLoop } from "../../useFixLoop";
@@ -9,7 +8,6 @@ import { cn } from "@/core/lib/cn";
 import { play } from "@/core/audio/engine";
 import { Button } from "@/core/ui/button";
 import { Textarea } from "@/core/ui/textarea";
-import { plain } from "../../shelf";
 import { KIND_SAYS, linesAround, type CodeRef } from "../../codeRefs";
 import { fileAt } from "../../kitRun";
 import { PartSettings } from "../../StyleLayerPanel";

@@ -17,7 +17,7 @@ import { modelUrl, readModelList, useModelList } from "@/features/agents/coordpa
 import { Debris } from "./debris";
 import { GodView } from "./view";
 import { Scorch } from "./scorch";
-import { PLACE_ID, SQUARES, middle, squareAt, walkPlace } from "./land";
+import { SQUARES, middle, squareAt, walkPlace } from "./land";
 import { WAYS, crushPose, wayOf, type Way } from "./crush";
 
 type Big = { id: string; guest: Guest | null; x: number; y: number; z: number; r: number; heading: number; root: THREE.Object3D };

@@ -52,6 +52,8 @@ import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
 import { takePending } from "./open";
 import { BlenderTools } from "./BlenderTools";
+import { ChangeBoxes, DRAWER_FOLDED, DRAWER_OPEN, RateDrawer, useDrawerOpen } from "./RateDrawer";
+import type { Version } from "./drawerRules";
 import { TuneButton } from "@/features/tune/TunePanel";
 import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
 import { useLayout } from "@/features/hub/pane/PaneLayout";
@@ -535,12 +537,21 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   };
   const end = () => { if (drag.current) { drag.current = null; settleFloating(); } };
   const shown = (hover || selected) && !focused;
+  /* 🗂 RATEDRAWER: the rate drawer has the right edge of the view in control; the model view steps over for it, never under it. */
+  const [drawerOpen, setDrawerOpen] = useDrawerOpen();
+  const drawerW = ctrl && m.url ? (drawerOpen ? DRAWER_OPEN : DRAWER_FOLDED) : 0;
+  const openVersion = React.useCallback((v: Version) => {
+    const sb = useSandbox.getState();
+    if (sb.view === m.id) sb.setMain(v.url);
+    stepModel(m.id, { name: v.name, url: v.url, project: m.project, ext: "glb" }, pageNow());
+  }, [m.id, m.project]);
   /* Focused, it fills the stage and stays put: no head to move it, no corner to size it. */
   const box: React.CSSProperties = focused
-    ? { left: 0, top: 0, width: "100%", height: "100%", zIndex: 1, cursor: "grab", background: bgFill(bg) ?? undefined }
+    ? { left: 0, top: 0, width: drawerW ? `calc(100% - ${drawerW}px)` : "100%", height: "100%", transition: "width .18s ease", zIndex: 1, cursor: "grab", background: bgFill(bg) ?? undefined }
     : { left: m.x * zoom, top: m.y * zoom, width: m.w * zoom, height: m.h * zoom, zIndex: selected ? 31 : 30, outline: shown ? "1px solid rgba(160,140,255,.45)" : "none", borderRadius: 6, cursor: "grab" };
 
   return (
+    <>
     <div
       ref={wrap}
       data-float-model={m.id}
@@ -572,6 +583,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {/* 🗺 MINIMAP (J, 3 Dec): who rules the area, in the sandbox's corner; it also keeps the faint status rims on the models. */}
       {/* 🧰 SANDPANELS: right of the panel icons, and out of the way while a big tool is pulled over the sandbox */}
       {inSandbox && session && sandbox && !(iconsOn && wideOn) && !sandLauncher && !roundOut && !treeOut && !rigOn /* 🖼 SANDFRAME: Rig's bone list has that corner */ ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: iconsOn && paneOn ? 50 : 8 }} side={mapSide(boxSize, paneOn)} /> : null}
+      {/* 🗂 RATEDRAWER: what is new on this take, a box each beside the model; a press lights it on the model. */}
+      {ctrl && m.url ? <ChangeBoxes name={m.name} stage={getStage} left={iconsOn && paneOn ? 54 : 8} top={inSandbox && session && sandbox ? 40 + mapSide(boxSize, paneOn) + 12 : 44} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the front`} title={`${m.name}: press to bring it to the front (Alt + ← / → turns the ring)`}
@@ -765,6 +778,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       />
       </>}
     </div>
+    {drawerW ? <RateDrawer name={m.name} open={drawerOpen} setOpen={setDrawerOpen} onVersion={openVersion} /> : null}
+    </>
   );
 }
 

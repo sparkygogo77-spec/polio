@@ -739,6 +739,20 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           </b>
           {/* 🚨 STUCK: the same red mark as by the chats counter, on the stuck chat's own card. */}
           {chat.stuck ? <StuckMark chats={[chat]} size={11} priv={priv} /> : null}
+          {chat.veer ? (
+            <span
+              data-manager-veer={chat.id}
+              title={[
+                `Veered from ${chat.veer.fromModel} → Neon`,
+                chat.veer.at ? whenOf(chat.veer.at) || chat.veer.at : "",
+                chat.veer.reason ? scrub(priv, chat.veer.reason) : "",
+              ].filter(Boolean).join(" · ")}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 font-bold"
+              style={{ height: 17, fontSize: 10, color: "#00e5ff", background: "rgba(0, 229, 255, 0.14)", border: "1px solid rgba(0, 229, 255, 0.5)", textShadow: "none", whiteSpace: "nowrap" }}
+            >
+              ⚡ {chat.veer.fromModel} → Neon
+            </span>
+          ) : null}
           {/* 🎛️ PANEL2 (J, 24 Nov: "dont keep these up consuming space at all times … at the very bottom of the converstaion"): the memory bar and its kinds sit at the foot of this chat's own conversation now (`pills`). */}
           {/* ❓ PANEQ2 job 2 (J, 8 Dec 02:56: "make it the question button in each that currently isnt working, that toggles the
               question"): docked, the button shows or hides this pane's questions (a folded pane unfolds to show them). */}
@@ -1426,6 +1440,11 @@ function OrbCard({ chat, ring, onEnd }: { chat: LaneChat | null; ring: { label: 
         <div data-manager-orb-card={chat.id} className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-lg px-2 py-1" style={{ background: "rgba(8,4,16,.9)", border: `1px solid ${STATE_COLOUR[chat.state]}`, fontSize: 11.5 }}>
           <b style={{ color: "#fff" }}><NameLabel x={chat} size={11.5} /></b>
           <span style={{ color: STATE_COLOUR[chat.state] }}>· {chat.state === "need" ? "waiting for you" : STATE_WORD[chat.state]}</span>
+          {chat.veer ? (
+            <span data-manager-orb-veer={chat.id} className="rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#00e5ff", background: "rgba(0, 229, 255, 0.14)", border: "1px solid rgba(0, 229, 255, 0.5)" }}>
+              ⚡ {chat.veer.fromModel} → Neon
+            </span>
+          ) : null}
           <button type="button" data-manager-orb-end={chat.id} className="rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }} onClick={() => onEnd(chat)}>End</button>
         </div>
       ) : ring ? (

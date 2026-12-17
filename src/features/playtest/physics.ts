@@ -229,11 +229,6 @@ export const MC = {
   /** Faster than this sideways, blocks/s, the air is the mod's (a swing's or zip's carry): its 0.99 drag and air steer. */
   ownAirAbove: 11,
 } as const;
-/** Eases `v` to `target` the way a per-tick "keep k, push the rest" does, for `rate` = −ln(k) × 20 over `dt` seconds. */
-const easeTo = (v: Vec3, target: Vec3, rate: number, dt: number): Vec3 => {
-  const k = Math.exp(-rate * dt);
-  return [target[0] + (v[0] - target[0]) * k, target[1] + (v[1] - target[1]) * k, target[2] + (v[2] - target[2]) * k];
-};
 /** The line is never reeled shorter than this, blocks. */
 export const LINE_MIN_LENGTH = 1.5;
 /** A zip lets go this near its anchor, blocks. */

@@ -4,7 +4,6 @@
  * or installed"). Each way is what to do in plain words and, when there is one, the exact line: shown whole (it
  * wraps, never cut) and selected with one press so it copies clean.
  */
-import * as React from "react";
 import type { Way } from "./kinds";
 
 export function Ways({ ways, open = false, heading = "Ways to run or install it" }: { ways: readonly Way[]; open?: boolean; heading?: string }) {

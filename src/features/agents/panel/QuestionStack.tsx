@@ -32,7 +32,7 @@ import { sameFile, spawnAsk, useSpawn } from "../../models/spawn";
 import { Q_LOOKS, ageWords, bareQuestion, lookOf, optionLabel, type QLook } from "./paneQuestionText";
 import { emoteOf } from "../../rounds/clipEmote";
 import { EmoteIcon, useEmoteLook } from "../../rounds/EmoteIcon";
-import { autoAnswer, closeTags, openTags, useTagsOpen } from "../../rounds/boxRules";
+import { closeTags, openTags, useTagsOpen } from "../../rounds/boxRules";
 import { poseTile } from "../../models/poseTile";
 import { TurnTake } from "./TurnTake";
 import { LockedView, OverheadKey } from "@/features/hub/stage/LockedView";
@@ -54,8 +54,6 @@ const lookSubs = new Set<() => void>();
 function readLook(): string {
   try { const q = new URLSearchParams(window.location.search).get("qlook"); if (q && Q_LOOKS.some((l) => l.id === q)) return q; return localStorage.getItem(LOOK_KEY) ?? "q1"; } catch { return "q1"; }
 }
-/** Set the question boxes' look (one of Q_LOOKS' ids). */
-export function setQuestionLook(id: string) { try { localStorage.setItem(LOOK_KEY, id); } catch { /* this page only */ } lookSubs.forEach((f) => f()); }
 export function useQuestionLook(): QLook {
   const id = React.useSyncExternalStore((f) => { lookSubs.add(f); return () => { lookSubs.delete(f); }; }, readLook, () => "q1");
   return lookOf(id);

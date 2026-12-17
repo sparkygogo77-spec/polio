@@ -133,6 +133,3 @@ export function poseFigure(f: Figure, s: PoseIn) {
   /* Coming up out of the ground, feet first under it. */
   if (s.rise && s.rise > 0) f.rig.position.y -= s.rise * ZOMBIE_TALL;
 }
-
-/** Frees what one figure owns (the shared geometry and textures stay for the next). */
-export function dropFigure(f: Figure) { f.root.removeFromParent(); }

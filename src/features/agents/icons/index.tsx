@@ -198,4 +198,3 @@ export function QuestionsIcon(p: P) { return <ChosenIcon slot="questions" Built=
 export function IterationsIcon(p: P) { return <ChosenIcon slot="iterations" Built={BuiltIterations} {...p} />; }
 
 export const ICONS = { files: FilesIcon, pictures: PicturesIcon, questions: QuestionsIcon, iterations: IterationsIcon } as const;
-export type IconKind = keyof typeof ICONS;

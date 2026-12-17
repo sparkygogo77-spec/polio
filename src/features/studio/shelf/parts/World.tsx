@@ -130,8 +130,8 @@ export function cleanDialog(html: string, rules: OffsiteRules = offsiteRules(DEF
     .replace(/<\/?(script|style|iframe|object|embed|template|noscript|link|meta|base)\b[^>]*>/gi, "")
     /* Inside each tag only, so words in the dialog are never touched. */
     .replace(/<[a-zA-Z][^>]*>/g, (tag) => tag
-      .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-      .replace(/\s(href|src|xlink:href)\s*=\s*("\s*javascript:[^"]*"|'\s*javascript:[^']*'|javascript:[^\s>]*)/gi, "")
+      .replace(/[\s/]+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, " ")
+      .replace(/\s(href|src|xlink:href)\s*=\s*("\s*(?:javascript|vbscript|data:text\/html)[^"]*"|'\s*(?:javascript|vbscript|data:text\/html)[^']*'|(?:javascript|vbscript):[^\s>]*)/gi, "")
       .replace(/\s(action|formaction)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, ""))
     /*
      * A link off the site stays a link only where the site's allow-list says (`parts/offsite.ts`); otherwise it is

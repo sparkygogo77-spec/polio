@@ -15,7 +15,7 @@
  */
 import * as React from "react";
 import { HandRange } from "./HandSlider";
-import { Info, RotateCcw, Wand2, X } from "lucide-react";
+import { Info, RotateCcw, Wand2 } from "lucide-react";
 import { play } from "@/core/audio/engine";
 import { cn } from "@/core/lib/cn";
 import { Input } from "@/core/ui/input";

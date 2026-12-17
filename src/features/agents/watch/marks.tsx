@@ -5,7 +5,6 @@
  *   helper       a small box hanging off a bigger one: a subagent inside a chat
  *   job          a cog-like ring with a play mark: a script or server left running
  */
-import * as React from "react";
 import { TYPE_TINT, type AgentType } from "./watch";
 
 export function TypeMark({ type, size = 13 }: { type: AgentType; size?: number }) {

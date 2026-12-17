@@ -113,8 +113,6 @@ export function readPicks(raw: unknown): FeedPicks {
   return out;
 }
 
-const STATE_WORDS: Record<string, string> = { work: "working", need: "waits on you", done: "finished", park: "parked", rest: "idle" };
-
 /** 📊 INFOLINE: what a card knows beyond the chat's row: the clock, its open questions and the Helper's watch read. */
 export interface FeedMore { now?: number; askedAt?: (string | number)[]; spent?: { total: number; out: number; calls: number } | null; helpers?: number; jobs?: number; coordName?: (id: string) => string }
 
@@ -158,16 +156,4 @@ export const isHousekeeping = (text: string): boolean => /\b(push(ed)?|merg(e|ed
 /** The running line without the housekeeping steps. Empty when nothing else was written. */
 export function calmLine(chat: Pick<LaneChat, "messages" | "history" | "whole" | "last" | "report">): string {
   return runningLine(chat).split(LINE_JOIN).filter((p) => p && !isHousekeeping(p)).join(LINE_JOIN);
-}
-
-/** The extra feeds (off the card today) J ticked on, as short words for one small row. */
-export function extrasOf(chat: Pick<LaneChat, "state" | "turns" | "runBy" | "files" | "products" | "toMerge">, picks: FeedPicks, coordName: (id: string) => string = () => ""): { key: FeedKey; words: string }[] {
-  const out: { key: FeedKey; words: string }[] = [];
-  if (picks.state) out.push({ key: "state", words: STATE_WORDS[chat.state] ?? chat.state });
-  if (picks.turns && typeof chat.turns === "number") out.push({ key: "turns", words: `${chat.turns} ${chat.turns === 1 ? "turn" : "turns"}` });
-  if (picks.coordinator && chat.runBy) { const n = coordName(chat.runBy); if (n) out.push({ key: "coordinator", words: `from ${n}` }); }
-  if (picks.files && chat.files?.length) out.push({ key: "files", words: `${chat.files.length} ${chat.files.length === 1 ? "file" : "files"} for you` });
-  if (picks.made && chat.products?.length) out.push({ key: "made", words: `made ${chat.products.length} before` });
-  if (picks.merge && chat.toMerge) out.push({ key: "merge", words: "ready to merge" });
-  return out;
 }

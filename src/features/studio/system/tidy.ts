@@ -376,10 +376,5 @@ function repoint(c: SystemComponent, to: Map<string, string>): SystemComponent {
   return base === c.base && variants === c.variants ? c : { ...c, base, variants };
 }
 
-/** The plan's parts of one kind of token, by the token's id prefix: what a "used by" press lights. */
-export function partsOfKind(plan: TidyPlan, kind: TidyKind): string[] {
-  return plan.kinds.find((k) => k.kind === kind)?.parts ?? [];
-}
-
 /** True when a token id is one a tidy folds. */
 export const tidies = (id: string): boolean => (TIDY_KINDS as readonly string[]).includes(kindOfToken(id) ?? "");
