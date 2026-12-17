@@ -31,7 +31,7 @@ export type UsageChat = {
   turnsJ: number; wakes: number; cost: number | null; notes: Note[];
 };
 export type Note = { at: string; words: string };
-export type UsageRead = { ok: true; updated: string | null; chats: UsageChat[]; week: unknown } | { ok: false; error: string };
+export type UsageRead = { ok: true; updated: string | null; chats: UsageChat[]; week: unknown; /** 🧭 FABLEPANEL: Claude's windows (handovers/usage-plan.json) and Neon's state (agents/ext/nano/usage.json). */ plan?: unknown; neon?: unknown } | { ok: false; error: string };
 
 const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 120) : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
@@ -118,5 +118,8 @@ export function readUsage(handovers: string): UsageRead {
   }
   let week: unknown = null;
   try { week = JSON.parse(readFileSync(join(handovers, "usage-week.json"), "utf8")); } catch { /* no reading of the weekly % yet */ }
-  return { ok: true, updated: str(u.updated) || null, chats, week };
+  /* 🧭 FABLEPANEL (J, 16 Dec: "make sure our weekly is in the builder panel"): the coordinator's get_usage reading and Neon's state. */
+  const json = (p: string): unknown => { try { return JSON.parse(readFileSync(p, "utf8").replace(/^\uFEFF/, "")); } catch { return null; } };
+  const plan = json(join(handovers, "usage-plan.json")), neon = json(join(handovers, "..", "agents", "ext", "nano", "usage.json"));
+  return { ok: true, updated: str(u.updated) || null, chats, week, plan, neon };
 }

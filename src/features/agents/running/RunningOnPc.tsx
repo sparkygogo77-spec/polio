@@ -40,7 +40,7 @@ import {
   GONE_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, STOPPED_WORDS, TITLE, groupRunning, keyWords, mbWords, nameWords, readRunning, stopsWords,
   type RunJob, BIG_WORDS, JOB_STOP_WORDS, LOOSE_WORDS, barShare, isBig, jobName, jobWords, namesWords,
   totalWords, underWords, watcherWords, worthALook, guardWords, waitingWords, lastStopWords, type RunningNow, type Who,
-  idleToStop, keptWhy, keptWords, memNow, orderChats, rankOf, staleWords, stateNow, stopAllWords, BACKGROUND_TIP, isWorkingChat, onItsOwnWork,
+  idleToStop, freeRamPicks, freeRamWords, RAM_WHY, keptWhy, keptWords, memNow, orderChats, rankOf, staleWords, stateNow, stopAllWords, BACKGROUND_TIP, isWorkingChat, onItsOwnWork,
 } from "./running";
 
 const READ_EVERY_MS = 15_000, READ_OPEN_MS = 4_000;
@@ -157,6 +157,7 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
   const grouped = shown ? groupRunning(shown) : null;
   const ordered = grouped ? orderChats(grouped.chats, who, tick) : [];
   const idle = grouped ? idleToStop(grouped.chats, who) : { pids: [] as number[], mb: 0 };
+  const free = grouped ? freeRamPicks(grouped, who) : { pids: [] as number[], mb: 0, chats: 0, gradle: 0 };
   const old = known ? staleWords(known) : "";
   const look2 = known ? worthALook(known) : false;
   const why = can === "no-helper" ? NO_HELPER_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
@@ -228,6 +229,16 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
                 className="w-full rounded-md font-black" style={{ padding: "4px 10px", fontSize: 12, color: "#fff", background: "rgba(255,90,90,.34)", border: "1px solid rgba(255,120,120,.7)" }}>
                 {priv ? `Stop all ${idle.pids.length} idle` : stopAllWords(idle.pids.length, idle.mb)}
               </button>
+            </div>
+          ) : null}
+          {known ? (
+            <div data-running-free-wrap="" className="flex flex-col gap-1 px-3 py-1.5" style={{ borderBottom: "1px solid rgba(255,255,255,.12)" }}>
+              <button type="button" data-running-free-ram={free.pids.length} data-running-free-mb={Math.round(free.mb)} disabled={!free.pids.length} onClick={() => void press(free.pids)}
+                title="Stops the chats the board finished or archived that sit idle, and every Gradle daemon no build is using. Working chats, coordinators and Minecraft are kept."
+                className="w-full rounded-md font-black" style={{ padding: "4px 10px", fontSize: 12, color: "#fff", background: free.pids.length ? "rgba(70,200,140,.3)" : "rgba(255,255,255,.06)", border: `1px solid ${free.pids.length ? "rgba(110,240,170,.7)" : "rgba(255,255,255,.18)"}`, opacity: free.pids.length ? 1 : 0.6 }}>
+                {free.pids.length ? (priv ? `Free RAM · ${free.pids.length}` : freeRamWords(free)) : "Free RAM · nothing finished is holding memory"}
+              </button>
+              <p data-running-ram-why="" className="m-0" style={{ fontSize: 10.5, lineHeight: 1.35, color: SOFT }}>{RAM_WHY}</p>
             </div>
           ) : null}
           {known ? (
