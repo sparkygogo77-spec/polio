@@ -6,6 +6,9 @@
  * own live viewer (moved in whole, `FloatModels.tsx` Slot), an Interface's piece as a still of it (`PieceStill`).
  * Each column has its name and its own ×; the bar between two columns drags to size them.
  */
+import { SandboxWork } from "@/features/agents/taskline/SandboxWork";
+import { useSandbox } from "@/features/creatures/sandbox";
+import { useMarkup } from "@/features/markup/store";
 import { itemKind } from "../anvil/items";
 import { plainName } from "../modelGrid";
 import * as React from "react";
@@ -22,6 +25,8 @@ const MODEL = "#ffb454";
 const PIECE = "#a98bff";
 
 export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement | null) => void }) {
+  const sandbox = useSandbox(s => s.view);
+  const marking = useMarkup(s => s.on && s.mode === "builder");
   const columns = useFloatModels((s) => s.columns);
   const sizes = useFloatModels((s) => s.sizes);
   const models = useFloatModels((s) => s.models);
@@ -125,6 +130,7 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
                     {linked ? <Link2 style={{ width: 12, height: 12 }} /> : <Unlink2 style={{ width: 12, height: 12 }} />}{linked ? "In step" : "Apart"}
                   </button>
                 ) : null}
+                {c.kind === "model" && c.id === sandbox && !marking ? <SandboxWork /> : null}
                 <CloseMenu label={many || (c.kind === "model" && isSandbox(models.find((m) => m.id === c.id) ?? {})) ? `Close ${name}` : "Close, back to the board"} color={INK} onClose={() => closeColumn(i)} one={c.kind === "model"}
                   item={{ "data-split-close": String(i), ...(c.kind === "model" ? { "data-float-unfocus": "" } : {}) }} />
               </header>

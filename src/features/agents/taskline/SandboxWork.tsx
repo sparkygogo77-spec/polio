@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "../context";
 import { boardShown, useLive, usePrivate } from "../feed";
 import { scrub } from "../privacy";
@@ -64,10 +63,19 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
   const root = <aside data-astra-line={dock?"dock":"sandbox"} aria-label="Astra work and guidance"
     onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}
     onKeyDown={e=>{e.stopPropagation(); if(e.key==="Escape")select(null)}}
-    style={{...(dock?{marginTop:6}:{position:"fixed",top:8,left:"50%",transform:"translateX(-50%)",width:"min(530px, 96vw)",zIndex:2147483600}),
+    style={{...(dock?{marginTop:6}:{position:"relative",marginInline:"auto",flex:"0 1 530px",minWidth:0}),
       color:"#eef6ff",background:"#0d1421f7",border:"1px solid #40516b",borderRadius:10,boxShadow:"0 3px 12px #0003",containerType:"inline-size",font:"12px/1.4 system-ui"}}>
     <style>{`
       body:has([data-astra-line="sandbox"]) [data-astra-line="dock"]{display:none}
+      [data-split-kind=model]:has([data-astra-line=sandbox]){container-type:inline-size}
+      header:has([data-astra-line=sandbox]){z-index:50}
+      [data-astra-line=sandbox] [data-astra-lane]{padding:0 2px;height:18px}
+      [data-astra-line=sandbox] form{position:absolute;top:100%;left:0;width:100%;border-radius:8px;background:#0d1421;box-shadow:0 8px 20px #0006}
+      @container (max-width:680px){
+        header:has([data-astra-line=sandbox]){flex-wrap:wrap;height:54px!important;gap:1px 5px}
+        [data-astra-line=sandbox]{order:10;flex:1 0 100%!important}
+        header:has([data-astra-line=sandbox])>span{max-width:65%}
+      }
       [data-astra-line] button {cursor:pointer}
       [data-astra-line] button:focus-visible{outline:2px solid white;outline-offset:-2px}
       [data-astra-lane]{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;padding:7px 2px;border-radius:6px;font-weight:600}
@@ -98,5 +106,5 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
       </div>
     </form>}
   </aside>;
-  return dock ? root : createPortal(root,document.body);
+  return root;
 }
