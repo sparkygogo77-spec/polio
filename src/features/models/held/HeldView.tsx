@@ -66,10 +66,13 @@ export function newsOf(desc: string, diff: readonly string[] = []): string[] {
 export function nearBoxes(tags: readonly { part: string; x: number; y: number }[], w: number, h: number, top = 8, bw = 132, bh = 26, gap = 6, off = 34) {
   if (!tags.length) return [];
   const mid = tags.reduce((a, t) => a + t.x, 0) / tags.length, out: { part: string; x: number; y: number; bx: number; by: number }[] = [];
+  // Leave the silhouette visible between the two stacks in a wide rating view.
+  const span = Math.max(...tags.map(t => t.x)) - Math.min(...tags.map(t => t.x));
+  const clear = w >= 720 && span > w * .2 ? Math.min(w / 2 - bw - 8, span * .5 + 78) : 0;
   for (const side of [-1, 1]) {
     let low = top;
     const mine = tags.filter((t) => (t.x < mid ? -1 : 1) === side).sort((a, b) => a.y - b.y);
-    const placed = mine.map((t) => { const by = Math.max(low, Math.min(h - bh - 8, t.y - bh / 2)); low = by + bh + gap; const bx = Math.max(8, Math.min(w - bw - 8, side < 0 ? t.x - off - bw : t.x + off)); return { ...t, bx, by }; });
+    const placed = mine.map((t) => { const by = Math.max(low, Math.min(h - bh - 8, t.y - bh / 2)); low = by + bh + gap; const bx = Math.max(8, Math.min(w - bw - 8, side < 0 ? Math.min(t.x - off, w / 2 - clear) - bw : Math.max(t.x + off, w / 2 + clear))); return { ...t, bx, by }; });
     const over = placed.length ? placed[placed.length - 1]!.by + bh + 8 - h : 0;
     for (const p of placed) out.push(over > 0 ? { ...p, by: Math.max(top, p.by - over) } : p);
   }

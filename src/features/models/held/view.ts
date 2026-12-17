@@ -45,7 +45,7 @@ export const SIDES: readonly Side[] = ["front", "right", "behind"];
 /** A part of the gun found on the screen, for its rating box. */
 export type Tag = { part: string; group: string | null; x: number; y: number; off: boolean; /** what the part is made of (its meshes' points), so the same part in another option is known */ sig: string };
 /** The parts worth a box of their own; anything else of the model is not asked about. */
-const RATED = /^(Sight|Light|Laser|Silencer|Compensator|Magazine|Grip|Slide|Barrel|Stock|Trigger|Hammer|Frame)$/;
+const RATED = /^(Sight|Light|Laser|Silencer|Compensator|Magazine|Grip|Slide|Barrel|Stock|Trigger|Hammer|Frame|Handguard|Receiver)$/;
 const KIND_PART: Record<string, string> = { Magazine: "Magazine", Light: "Light", Laser: "Laser", Silencer: "Silencer", Sight: "Sight", Grip: "Grip" };
 /** 💍 RINGTEN2: the ring's light on your own fist is this much of its light on you (the fist is a hand's breadth from it). */
 const FIST = 0.03;
@@ -318,7 +318,10 @@ export class HeldStage {
     return out.slice(0, 9);
   }
   /** One move, again and again, until another is pressed. */
-  go(id: string, loud = false) { const m = this.moves.find((x) => x.id === id); if (!m) return; this.touring = false; this.queue = [m]; this.at = 0; this.paused = false; this.begin(m, loud); }
+  go(id: string, loud = false) { const m = this.moves.find((x) => x.id === id); if (!m) return;
+    // A selected clip owns the preview until the player takes control again.
+    this.drive = { on: false, aim: false, walk: 0, side: 0 };
+    this.touring = false; this.queue = [m]; this.at = 0; this.paused = false; this.begin(m, loud); }
   /** Every move, one after the other. */
   all() { this.touring = true; this.drive.on = false; this.queue = tour(this.moves); this.at = 0; this.paused = false; if (this.queue[0]) this.begin(this.queue[0], false); }
   pause(on: boolean) { this.paused = on; this.dirty = true; this.onChange?.(); this.wake(); }
@@ -362,9 +365,9 @@ export class HeldStage {
   /** The mouse moved this far (pixels): you look that way; the gun's front leads after it. */
   lookBy(dx: number, dy: number) { this.yaw = Math.max(-1.1, Math.min(1.1, this.yaw - dx * 0.0024)); this.pitch = Math.max(-0.6, Math.min(0.5, this.pitch - dy * 0.0024)); this.dirty = true; this.wake(); }
   aimHeld(on: boolean) { this.take(); this.drive.aim = on; this.onChange?.(); this.wake(); }
-  walkHeld(v: number) { this.take(); this.drive.walk = v; this.wake(); }
+  walkHeld(v: number) { if (v) this.take(); this.drive.walk = v; this.wake(); }
   /** A and D: a step to the side (-1 left, 1 right, 0 still). */
-  strafeHeld(v: number) { this.take(); this.drive.side = v; this.wake(); }
+  strafeHeld(v: number) { if (v) this.take(); this.drive.side = v; this.wake(); }
   /** One shot, if the last has gone; back to its idle after. */
   fire() {
     this.take(); const use = this.moves.find((m) => m.id === "use"); if (!use) return;

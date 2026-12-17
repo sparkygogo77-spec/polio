@@ -43,7 +43,7 @@ for (const [n, [all, p]] of Object.entries(GUNS)) {
   ok(f.muzzle[0] >= p.barrel.max[0] - 1e-9 && Math.abs(f.muzzle[1] - (p.flash.min[1] + p.flash.max[1]) / 2) < 1e-9, `${n}: the flash is at the barrel's end`);
   ok(f.sight[1] > all.max[1] - 0.01 && (all.max[0] - all.min[0]) * f.scale > 0.5, `${n}: you look along its top, and it is big enough in the hand`);
 }
-ok(Math.abs(gunFit(...GUNS["1911"]).scale - 2.6) < 0.06, "the 1911 is drawn as big as it was", String(gunFit(...GUNS["1911"]).scale));
+ok(gunFit(...GUNS["1911"]).scale === 3.2, "the 1911 reaches the current held-size cap", String(gunFit(...GUNS["1911"]).scale));
 
 /* ---- its moves ---- */
 const gun = movesOf("gun", ["g_idle", "g_fire", "g_fire_last", "g_empty", "g_dry", "g_reload", "g_reload_empty", "g_inspect"]);

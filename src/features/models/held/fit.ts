@@ -58,7 +58,7 @@ export function gunFit(all: Box, parts: Readonly<Record<string, Box>>): GunFit {
 /** One thing to watch: what the body does, and the item's own clip with it. */
 export type Move = { id: string; label: string; clip?: string; /** the clip goes round */ loop?: boolean; walk?: boolean; aim?: boolean; /** seconds, for a move with no clip */ for?: number; /** one of the item's own, past the five every item has */ own?: boolean };
 const say = (clip: string) => { const s = clip.replace(/^[a-z]+_/i, "").replace(/[_-]+/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
-const LOOPS = /idle|rest|_open$|hold$|_palm$|_side$|_beam$|overcharge|_low$|_empty$/i;
+const LOOPS = /idle|rest|_walk$|_aim$|_ads$|_open$|hold$|_palm$|_side$|_beam$|overcharge|_low$|_empty$/i;
 /**
  * The moves of an item, the five J asked for first (idle, walk, aim, fire or use, reload), then every clip of its own.
  * `reload_empty` is a move; a gun's `_empty` (the slide held back) is a pose, and is left out.
