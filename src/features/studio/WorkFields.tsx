@@ -9,7 +9,6 @@
  * convenience copy of it, and like it, shows nothing on a part with no
  * feature.
  */
-import * as React from "react";
 import { X } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";

@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import { Btn, Fill, focusRing, useTicker } from "./primitives";
-import { hash, rng, sample } from "./sample";
+import { hash, rng } from "./sample";
 import { cardStyle, items, FAMILY, type Theme, ghostStyle, tint } from "./theme";
 import { opt, type PartProps } from "./types";
 

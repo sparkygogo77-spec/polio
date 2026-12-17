@@ -12,4 +12,3 @@ export const useLiveTalk = create<LiveTalk>(() => ({ chat: null, file: "", focus
 export function talkTo(chat: string, file: string) {
   useLiveTalk.setState((s) => (s.chat === chat && s.file === file ? { chat: null, file: "", focus: s.focus } : { chat, file, focus: s.focus + 1 }));
 }
-export function stopTalk() { useLiveTalk.setState({ chat: null, file: "" }); }

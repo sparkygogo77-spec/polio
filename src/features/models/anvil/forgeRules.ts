@@ -80,8 +80,6 @@ export function hammerAt(k: number): number {
   if (p < BOUNCE_TO) return BOUNCE * Math.sin(((p - HIT_AT) / (BOUNCE_TO - HIT_AT)) * Math.PI);
   return Math.sin(((p - BOUNCE_TO) / (1 - BOUNCE_TO)) * (Math.PI / 2));
 }
-/** How fast the hammer goes at `k` (per blow, + up, - down): the fall is fastest the moment it lands. */
-export function hammerSpeed(k: number, dk = 1e-4): number { return (hammerAt(k + dk) - hammerAt(Math.max(0, k - dk))) / (2 * dk) / STRIKES; }
 /** Whether this moment holds a blow (`was` → `k` crosses the landing). */
 export const blows = (was: number, k: number) => Math.floor(k * STRIKES + (1 - HIT_AT) + 1e-9) - Math.floor(was * STRIKES + (1 - HIT_AT) + 1e-9);
 

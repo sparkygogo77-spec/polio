@@ -105,11 +105,6 @@ export function partAt(el: Element | null, idx: HookIndex): Element | null {
   return el && el !== document.body && !el.closest("[data-dissect-ui]") ? el : null;
 }
 
-/** The next bigger part around `el` (one press of ↑ in pick mode). */
-export function biggerPart(el: Element, idx: HookIndex): Element | null {
-  return el.parentElement ? partAt(el.parentElement, idx) : null;
-}
-
 export interface Dissected {
   /** This pick, once: a second landing of the same pick is refused (`place`). */
   id?: string;

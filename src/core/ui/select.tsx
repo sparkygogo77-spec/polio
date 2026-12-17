@@ -1,5 +1,4 @@
 "use client";
-import * as React from "react";
 import { Select as S } from "radix-ui";
 import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/core/lib/cn";

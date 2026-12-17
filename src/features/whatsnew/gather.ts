@@ -13,11 +13,6 @@
  */
 export interface EntryLike { merge: number; id?: string; at: string; commit: string; added: unknown[]; removed: unknown[] }
 
-/** `"./20261129-0430-whatsnew.json"` or a full path → `"20261129-0430-whatsnew"`. */
-export function fileId(key: string): string {
-  return key.replace(/^.*[\\/]/, "").replace(/\.json$/i, "");
-}
-
 /**
  * The legacy numbered entries plus the file entries, oldest first. Files are
  * ordered by name (the date leads it) and numbered after the legacy top; a file

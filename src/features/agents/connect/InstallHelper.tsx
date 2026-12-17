@@ -7,7 +7,6 @@
  * (`/api/helper/installer`, the setup file for the commit this Builder runs), named as what it is for. It shows only
  * while the Helper is not answering; once it answers the part is gone (the setup steps keep their own copy).
  */
-import * as React from "react";
 import { Download } from "lucide-react";
 import { useLive } from "../feed";
 

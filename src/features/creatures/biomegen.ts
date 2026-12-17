@@ -336,6 +336,3 @@ export function seedAtlas(seedIn: string | number, size = 1536, step = 8): { see
   if (m) spots.push({ id: "big_cave", name: "Big cave", biome: "mountains", group: "cave", x: m.x, z: m.z, note: "big caves under the mountain (cut deep)", mobs: MOBS.cave! });
   return { seed, x0, z0, size, step, n, grid, spots };
 }
-
-/** For 🦅 PLAYIN and others: the seeded world round (0, 0), `size` blocks across, as a place the sandbox can draw. */
-export function generateWorld(seed: string | number, size = 160): GenPlace { return generatePlace(seed, 0, 0, size); }

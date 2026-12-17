@@ -69,7 +69,6 @@ export function registerSettings(list: Setting[]): () => void {
   tell();
   return () => { for (const s of list) if (all.get(s.key) === s) all.delete(s.key); tell(); };
 }
-export const registerSetting = (s: Setting) => registerSettings([s]);
 
 /** Every setting, in the order registered. */
 export const settings = (): Setting[] => [...all.values()];

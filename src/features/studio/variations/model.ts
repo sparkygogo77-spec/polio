@@ -117,11 +117,6 @@ export interface SiteShape {
   spaces?: readonly number[];
 }
 
-/* ------------------------------------------------------------------ */
-/* Rolling                                                              */
-/* ------------------------------------------------------------------ */
-
-const pick = <T,>(r: () => number, list: readonly T[]): T => list[Math.floor(r() * list.length) % list.length]!;
 /** A layer's own seed out of the batch seed: the same seed and layer always give the same choice. */
 export function layerSeed(seed: number, layer: Layer): number {
   let h = seed >>> 0;
@@ -156,11 +151,6 @@ export const RATIOS: readonly number[] = [1.2, 1.25, 1.333];
 export const GRID: readonly number[] = [4, 8];
 /** How many steps a gap becomes, per step it was: never tighter than the original. */
 export const DENSITIES = [1, 1.25, 1.5] as const;
-/** Body sizes a type scale may start from. */
-export const BASES = [16, 17, 18] as const;
-const CHROMA_LEVELS = [0.06, 0.1, 0.14, 0.18] as const;
-/** Harmonies a local roll uses: tinted neutrals (mono), analogous, complementary. */
-export const TASTE_HARMONIES: readonly Harmony[] = ["mono", "analogous", "complementary"];
 /** Pairings whose heading and body suit each other. */
 export const TASTE_PAIRINGS: readonly string[] = ["sans-sans", "serif-sans", "humanist", "elegant-serif", "grotesk-serif", "verdana-georgia", "rounded"];
 /** Hues for a site with no colour of its own: blue, indigo, teal, green, warm red, violet. */

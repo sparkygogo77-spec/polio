@@ -36,7 +36,6 @@ export const fontPx = (size: number) => Math.round(12 + size * 1.6);
 
 /** The pad's history: what is drawn, oldest first, and what Undo took back (for Redo). */
 export interface History { marks: Mark[]; undone: Mark[] }
-export const emptyHistory = (): History => ({ marks: [], undone: [] });
 export const add = (h: History, m: Mark): History => ({ marks: [...h.marks, m], undone: [] });
 export const undo = (h: History): History => (h.marks.length ? { marks: h.marks.slice(0, -1), undone: [...h.undone, h.marks[h.marks.length - 1]!] } : h);
 export const redo = (h: History): History => (h.undone.length ? { marks: [...h.marks, h.undone[h.undone.length - 1]!], undone: h.undone.slice(0, -1) } : h);

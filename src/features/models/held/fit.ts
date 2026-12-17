@@ -126,7 +126,5 @@ export function panes(w: number, h: number, o: { main?: "first" | "alone"; alone
   const a = want[small[0]]!, b0 = want[small[1]]!, b = b0 === a ? CORNERS.find((c) => c !== a)! : b0;
   return [{ id: main, x: 0, y: 0, w, h }, { id: small[0], ...at(a), w: s, h: s }, { id: small[1], ...at(b), w: s, h: s }];
 }
-/** The corner boxes are the views after the first (the big one). */
-export const bigPane = (p: readonly Pane[]) => p[0];
 /** An attachment's own file beside the gun that wears it (`attach/on_sight1` → `attach/attach_sight1`): shown by itself in the first view. */
 export const partFile = (url: string): string | undefined => (/attach(%2F|\/)on_(?!fitted)[^/%]+\.glb/i.test(url) ? url.replace(/attach(%2F|\/)on_/i, "attach$1attach_") : undefined);

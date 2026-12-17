@@ -4,7 +4,6 @@
  * interface"): while a look made on the Interface board waits for the live C-Panel, one small bar says so, with Confirm
  * (the live parts take it) and Not yet (the board keeps it; the live parts stay as they are).
  */
-import * as React from "react";
 import { confirmStaged, dropStaged, useStaged } from "../partLook";
 
 const NAME_WORDS = (n: string) => n.replace(/^[a-z]+:/, (m) => `${m.slice(0, -1)} `).replace(/local_[0-9a-f-]+/, "chat");

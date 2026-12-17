@@ -8,8 +8,7 @@ import * as React from "react";
 import { openPage } from "@/core/shell/workspacePages";
 import {
   AppWindow, Box, Brush, Clapperboard, Dna, Flame, Gem, Globe, Image as ImageIcon, Lamp, Map as MapIcon, Menu, MonitorDot, Music, Plus,
-  Scissors, Settings2, SquareTerminal, Volume2, Wand2, X,
-  BookOpen, FileText,
+  Scissors, Settings2, SquareTerminal, Volume2, Wand2, BookOpen, FileText,
 } from "lucide-react";
 import { useBuilds, kindOf } from "@/features/builds/store";
 import { focusFloating } from "@/features/models/float/store";

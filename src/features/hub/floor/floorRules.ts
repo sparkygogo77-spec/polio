@@ -11,6 +11,7 @@
  *
  * Import-free (Node runs it in tests/modelfloor.mjs).
  */
+import { mulberry32 as rng } from "../../../core/lib/rng.ts";
 
 /* ---------- how big a mob is in the game ---------- */
 /** Blocks from nose to tail. J has not given these: they are this lane's reading of each mob, and J's own answer (the
@@ -164,7 +165,6 @@ export function mapOf(legs: readonly MapLeg[]): { nodes: MapNode[]; edges: MapEd
   return { nodes: [...nodes.values()], edges: [...edges.values()] };
 }
 
-const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const crosses = (p: number[], q: number[], r: number[], s: number[]) => {
   const d = (a: number[], b: number[], c: number[]) => (b[0]! - a[0]!) * (c[1]! - a[1]!) - (b[1]! - a[1]!) * (c[0]! - a[0]!);
   return d(p, q, r) * d(p, q, s) < 0 && d(r, s, p) * d(r, s, q) < 0;

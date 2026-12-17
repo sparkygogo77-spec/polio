@@ -65,10 +65,6 @@ type Open = { el: HTMLElement; from: ControlKind; words: string; files: string[]
 type State = { open: Open | null; to: ControlKind | null; saved: string };
 export const useLiveControl = create<State>(() => ({ open: null, to: null, saved: "" }));
 
-/** The crosshair took a control: it stays live, with the card beside it. `files`: the code that draws it, best first. */
-export function openLiveControl(el: HTMLElement, files: string[] = []) {
-  useLiveControl.setState({ open: { el, from: kindOf(el), words: wordsOf(el), files }, to: null, saved: "" });
-}
 export const closeLiveControl = () => useLiveControl.setState({ open: null, to: null, saved: "" });
 
 /** The swap in words, as the queue and the chats read it. */

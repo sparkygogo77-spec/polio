@@ -89,10 +89,6 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 
 /** Mass from size: its radius on the ground cubed (a creature 2 blocks wide weighs 1). */
 export const massOf = (r: number) => Math.max(0.01, r * r * r);
-/** Health from mass: a spider ~17, a mammoth ~42. */
-export const hpFor = (mass: number) => Math.round(12 + 10 * cbrt(mass));
-/** One clean hit's damage. */
-export const damageOf = (mass: number) => Math.round((1.5 + 2.5 * cbrt(mass)) * 10) / 10;
 /** How long it draws back before it strikes (the telegraph): heavier is slower. */
 export const windUpOf = (mass: number) => clamp(0.35 + 0.3 * cbrt(mass), 0.35, 1.6);
 /** How fast it can turn (radians a second). */
@@ -230,7 +226,6 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
     f.tumble = f.phase === "down" ? Math.PI / 2 : f.phase === "getup" ? (Math.PI / 2) * (f.t / GETUP_S) : 0;
     return out;
   }
-  const dx = foe.x - f.x, dz = foe.z - f.z;
   /* 👁 SENSES: how far it is from striking distance (its part to the other's body, as if it faced it). */
   const gap = closeGap(f, foe);
   const toFoe = aimAt(f, foe), range = rangeOf(f.r);

@@ -10,6 +10,7 @@
  *
  * x runs along the bull's path from the player's feet (blocks); y is up, row 0 is bedrock.
  */
+import { mulberry32 as rng } from "../../core/lib/rng.ts";
 
 export type Mat = { id: number; name: string; fill: string; hard: number; resist: number; falls?: boolean; burns?: boolean };
 
@@ -79,16 +80,7 @@ export type Params = {
   seed: number;
 };
 
-export function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { rng };
 
 /** Smooth 1D noise from a seed: 0..1. */
 function noise1(seed: number, x: number) {

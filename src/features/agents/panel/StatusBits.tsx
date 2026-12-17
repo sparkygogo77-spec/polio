@@ -9,7 +9,6 @@
  */
 import * as React from "react";
 import { Folder, Layers } from "lucide-react";
-import { HELPER_ORIGIN } from "../context";
 import { useBuilds } from "@/features/builds/store";
 import { projectFolders, readModelList, useModelList } from "../coordpanel/files/data";
 import { useFiles } from "../coordpanel/files/store";
@@ -46,15 +45,6 @@ export function DepthMark({ d, look }: { d: Depth; look: DepthLook }) {
       {body}
     </span>
   );
-}
-
-/** Ask the Helper to open a chat's folder (`work-<lane>`). Returns words for J when it could not. */
-export async function openLaneFolder(lane: string): Promise<string> {
-  try {
-    const r = await fetch(`${HELPER_ORIGIN}/pack/lane`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: lane }) });
-    if (r.ok) return "";
-    return r.status === 404 ? `No folder work-${lane} on this PC (or the Helper needs a restart to know this press).` : "The Helper could not open it.";
-  } catch { return "The Helper is not running, so the folder cannot be opened from here."; }
 }
 
 /** 💬 CARDLINE item 2: open the C-Panel's Files at the project this chat makes things for (`projectFor`); every project when none. */

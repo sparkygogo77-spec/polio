@@ -1,6 +1,5 @@
 "use client";
 /** 🚀 STARTPAGE (J, 11 Dec 2026: "put all my start cards in its own page away from chat panes … maybe make it a key within the coordinator + key"): the key in the coordinator's +. It shuts the send screen and opens the Start page in the chats' place. */
-import * as React from "react";
 import { Rocket } from "lucide-react";
 import { InfoTip } from "../InfoTip";
 import { setStartSwap } from "./swap";

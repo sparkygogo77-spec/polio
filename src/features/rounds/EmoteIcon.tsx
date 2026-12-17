@@ -11,8 +11,6 @@ const subs = new Set<() => void>();
 function readLook(): string {
   try { const q = new URLSearchParams(window.location.search).get("emote"); if (q && EMOTE_LOOKS.some((l) => l.id === q)) return q; return localStorage.getItem(KEY) ?? "e1"; } catch { return "e1"; }
 }
-/** Set the emote look (one of EMOTE_LOOKS' ids). */
-export function setEmoteLook(id: string) { try { localStorage.setItem(KEY, id); } catch { /* this page only */ } subs.forEach((f) => f()); }
 export function useEmoteLook(): EmoteLook {
   const id = React.useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, readLook, () => "e1");
   return emoteLookOf(id);

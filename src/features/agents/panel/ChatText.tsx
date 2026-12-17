@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import { Bot, User } from "lucide-react";
-import { CHAT_FONTS, FONT_ORDER, SIZE_MAX, SIZE_MIN, SIZE_STEP, TELL_PICKS, TELL_WORDS, NOTE_LABELS, clearOwnText, loadOwnText, setOwnText, useOwnText, type ChatFont, YOU_TINT, lineColour, loadChatText, noteLines, pictureRuns, setChatText, useChatText, type ChatTextPrefs } from "./textPrefs";
+import { CHAT_FONTS, FONT_ORDER, SIZE_MAX, SIZE_MIN, SIZE_STEP, TELL_PICKS, TELL_WORDS, NOTE_LABELS, loadOwnText, setOwnText, useOwnText, type ChatFont, YOU_TINT, lineColour, loadChatText, noteLines, pictureRuns, setChatText, useChatText, type ChatTextPrefs } from "./textPrefs";
 import { SECTION_INK, boldRuns, sectionsOf } from "./sections";
 import { BigPicture } from "./LinePicture";
 import { noteLabel } from "../park/lines";

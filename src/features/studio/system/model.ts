@@ -34,7 +34,6 @@ export const SYSTEM_VERSION = 1;
 
 /** What a token holds. Each field a part can point with is one of these. */
 export type TokenKind = "colour" | "type" | "face" | "space" | "radius" | "shadow" | "duration" | "easing";
-export const TOKEN_KINDS: readonly TokenKind[] = ["colour", "type", "face", "space", "radius", "shadow", "duration", "easing"];
 /** The prefix every token id of a kind carries, so an id says what it is. */
 export const ID_PREFIX: Record<TokenKind, string> = { colour: "col", type: "typ", face: "fac", space: "spc", radius: "rad", shadow: "shd", duration: "dur", easing: "eas" };
 
@@ -283,16 +282,4 @@ export function readSystem(v: unknown): System | null {
     },
     components: Array.isArray(v.components) ? (v.components.filter((c) => isObj(c) && str(c.id) && str(c.name) && str(c.kind) && Array.isArray(c.variants)) as unknown as SystemComponent[]) : [],
   };
-}
-
-/** A node's System link, read strictly; null for anything else. */
-export function readNodeSys(v: unknown): NodeSys | null {
-  if (!isObj(v) || !str(v.s)) return null;
-  const f: Record<string, string> = {};
-  if (isObj(v.f)) for (const [k, id] of Object.entries(v.f)) if (str(id) && kindOfField(k)) f[k] = id;
-  const own = isObj(v.c) && Array.isArray(v.c.own) ? (v.c.own.filter((x) => (LOOK_SLOT_NAMES as readonly unknown[]).includes(x)) as LookSlot[]) : [];
-  const c = isObj(v.c) && str(v.c.component) && str(v.c.variant) ? { component: v.c.component, variant: v.c.variant, ...(own.length ? { own } : {}) } : null;
-  const held: Record<string, string | number> = {};
-  if (isObj(v.v)) for (const [k, x] of Object.entries(v.v)) if ((str(x) || num(x)) && f[k]) held[k] = x;
-  return { s: v.s, ...(Object.keys(f).length ? { f } : {}), ...(Object.keys(held).length ? { v: held } : {}), ...(c ? { c } : {}) };
 }

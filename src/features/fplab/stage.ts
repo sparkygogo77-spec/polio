@@ -28,8 +28,6 @@ const HARD_LIGHT = new THREE.Color(0.3, 1, 0.4);
 const RAISED_YAW = 40;
 /** The 3rd-person arm is 0.24 m wide, a ring take's 1st-person arm 0.25 m (GAME_ARM): a construct round the fist scales by this. */
 const TP_ARM_SCALE = 0.96;
-/** The game's 1st-person arm width over the lab's (0.25 m / 0.1 m). */
-const GAME_ARM = 2.5;
 /** The game's held lantern height: LanternFirstPerson.scale 0.42 (java:42) x the Dark look's 0.74 (java:94) = 0.31 m,
  * i.e. ITEM_HEIGHT x 0.97. */
 const GAME_LANTERN_S = 0.97;
@@ -275,7 +273,6 @@ export class LabRig implements PlayRider {
   private pose0: Pose | null = null;
   private tpKeys: V3 = [0, 0, 0];
   private yaw = 0;
-  private m = new THREE.Matrix4();
   private v = new THREE.Vector3();
 
   constructor(readonly play: PlayHost) {

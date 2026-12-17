@@ -25,5 +25,3 @@ export const feelSeq = () => seq;
 export function postsSince(since: number, at = now()): { posts: Posted[]; last: number } {
   return { posts: list.filter((p) => p.seq > since && at - p.at <= KEEP_MS), last: seq };
 }
-/** Tests: forget every post. */
-export function clearPosts() { list.length = 0; }

@@ -21,9 +21,8 @@ import { clipLabel, playableClips } from "../cardPlay";
 import { aimBody, dragTurn, freeBody, loadModel as load, makeBody, sizeOfBody, type Body, type GridView } from "./body";
 import { OVERHEAD, shotFor, type BoxSize } from "./moveShots";
 
-const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
+const INK = "#f6f1ff", DIM = "#a9b6c8";
 const SANS = "Inter, system-ui, sans-serif";
-const SKY = "radial-gradient(circle at 50% 42%, rgba(120,140,190,0.28), rgba(10,12,24,0.9) 72%)";
 export type { GridView } from "./body";
 type Cell = Body;
 
@@ -72,7 +71,6 @@ export function MoveGrid({ url, only, view = "best", tint, cell = 220, box = nul
     for (const m of made) { const el = canvases.current[m.clip]; if (el) io?.observe(el); }
 
     const clock = new THREE.Clock();
-    const v = new THREE.Vector3(), target = new THREE.Vector3(), hv = new THREE.Vector3();
     let raf = 0, n = 0;
     /* Many squares: each draws every other frame, half of them a frame (its clock still runs true). */
     const every = made.length > 6 ? 2 : 1;

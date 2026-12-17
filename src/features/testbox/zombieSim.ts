@@ -398,4 +398,3 @@ export function zombieWorld(scene: Box[], N: R.ZombieNumbers, standin: () => Vec
   void tickNow; void quietRound;
   return { step, tick, check, mobs, view, reset: () => { quietRand = R.seeded(1); } };
 }
-export type ZombieWorld = ReturnType<typeof zombieWorld>;

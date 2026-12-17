@@ -47,7 +47,6 @@ export const unbroken = (token: string) => token.replace(/ /g, "\u00a0");
 export const modelToken = (model: string, effort: string) => `[model ${String(model).split(" ")[0]} ${effort}]`;
 export const NANO_TOKEN = "[nano banana]";
 export const filesToken = (n: number) => `[files ${n}]`;
-export const questionToken = (n: number) => `[question ${n}]`;
 /** 📝 NOTES: a note's letter by its number (1 = A), as `markup/noteLetters` names it (copied: this file stays import-free). */
 export function letterFor(n: number): string {
   /* 📝 NOTES4 (J, 11 Dec): notes are N1, N2, N3 now (letters are left for chats' codes). */
@@ -57,8 +56,6 @@ export const NANO_ASK ="[iterations: prepare them first as pictures with Nano Ba
 
 export const picToken = (tag: number) => `[pic ${tag}]`;
 export const iterToken = (n: number) => `[iterations ${n}]`;
-export const noteToken = (n: number) => `[note ${n}]`;
-export const lineToken = (code: string) => `[line ${code.replace(/[^A-Za-z0-9-]/g, "").slice(0, 24)}]`;
 export const RESEARCH_TOKEN = "[research]";
 export const geminiToken = (job: GeminiJob) => `[gemini ${job}]`;
 /** 📝 NOTES4: a Builder part's chip; its name cut to what the chip can hold, no brackets. */

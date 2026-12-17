@@ -5,7 +5,6 @@
  * crosshair and for Mark up. Each tool does the work its own way (the crosshair into the prompt, Mark up as a mark); one press
  * goes over to the other.
  */
-import * as React from "react";
 
 export type PartAct = "note" | "chip" | "remove" | "edit" | "bigger" | "board" | "other" | "stop";
 export type PartTool = "crosshair" | "markup";

@@ -5,7 +5,7 @@ import { lands } from "../../look";
 import { isWrapper } from "../../owner";
 import { QUEUED } from "../../formation";
 import { boundaryIn, lockLayout, placeLocked, tidyBoundary } from "../../space";
-import { GetStudio, HUES, SetStudio, inherit, pickedStates } from "./history";
+import { GetStudio, HUES, SetStudio, pickedStates } from "./history";
 import { BACKGROUND_ID, StudioNode, type StudioPage } from "./model";
 import type { StudioState } from "./state";
 import { copyMark, withHeld } from "./nodes";

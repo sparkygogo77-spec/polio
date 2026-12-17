@@ -4,7 +4,6 @@
  * growing with its line: 🌌 ORBART's eight Blender frames (look C, sun in purple fog, `public/orb/`), picked by size,
  * drawn bigger and brighter as the words and their weight grow. Under the box, the size read and its small curve.
  */
-import * as React from "react";
 import { costWords, curveOf, orbFrame, orbPx, orbStep, RATE_PER_MTOK, sizeRead, ventures, type SizeRead } from "./size";
 
 const FOG = "#8a5cd6", SUN = "#ffd9a0", DIM = "#9aa6b8";

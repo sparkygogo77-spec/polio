@@ -11,7 +11,7 @@
  * Nothing of the page is in here, so a check can run it on its own. How the ways of sending compared, on a real
  * test: handovers/open/editbatch.md.
  */
-import { doOrder, isPartEdit, nameOf, type Edit, type Part } from "../markup/edits.ts";
+import { doOrder, isPartEdit, type Edit, type Part } from "../markup/edits.ts";
 import type { Box } from "../markup/geometry.ts";
 import type { Registered } from "../markup/register.ts";
 

@@ -20,7 +20,7 @@ import { lands, newLayer, parseColor, textureCss, TEXTURE_KINDS, type TextureLay
 import { useStudio, type StudioPage } from "./board/store";
 import { resolvePalette } from "./shelf/run";
 import {
-  ArcChips, ArcSlider, Caption, CONSOLE, GridChips, Glued, keyOf, ScreenFace, SectorButton, SHRINK, type ArcItem, type Slab,
+  ArcChips, ArcSlider, Caption, GridChips, Glued, keyOf, ScreenFace, SectorButton, SHRINK, type ArcItem, type Slab,
 } from "./RingConsole";
 import { inheritChip } from "./colourMenu";
 import { centreOf, chipsAt, runOf, SpectrumSlab, stackedRuns, wholeOf } from "./RingEditors";

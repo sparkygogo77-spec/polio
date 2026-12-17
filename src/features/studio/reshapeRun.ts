@@ -58,8 +58,6 @@ const kindInfo = (id: string): KindInfo | null => {
   };
 };
 
-/** A trimmed string of at most `max` characters, or nothing. */
-const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 /**
  * A name from the words: whole words, never cut mid-word.
  *

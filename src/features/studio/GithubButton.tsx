@@ -19,7 +19,6 @@
  * token would be found and never what it is.
  */
 import * as React from "react";
-import site from "@site";
 import { Button } from "@/core/ui/button";
 import { Tooltip } from "@/core/ui/tooltip";
 import { cn } from "@/core/lib/cn";

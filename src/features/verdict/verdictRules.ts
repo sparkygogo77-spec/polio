@@ -10,14 +10,10 @@ export type Level = "pick" | "bad" | "again";
 export const LEVELS: readonly Level[] = ["pick", "bad", "again"];
 /** The words on the buttons, in this order everywhere. */
 export const LEVEL_WORDS: Record<Level, string> = { pick: "Pick", bad: "Bad attempt", again: "Try again" };
-/** What the prompt line asks under each button. */
-export const LEVEL_ASK: Record<Level, string> = { pick: "Why this one? (optional)", bad: "What is wrong with it? (optional)", again: "What should change? (optional)" };
 
 export interface Verdict { level: Level; words: string; at: string; /** ⭐ RATE10: J's 1 to 10 for the option, when he rated it. */ score?: number }
 /** Question (or round) id → option key → its verdict. */
 export type Verdicts = Record<string, Record<string, Verdict>>;
-
-export const isLevel = (v: unknown): v is Level => v === "pick" || v === "bad" || v === "again";
 
 /**
  * J's verdict on one option, returned as a new map. A Pick takes the pick off every other option of the same question
