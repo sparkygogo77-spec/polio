@@ -98,7 +98,7 @@ const square = (root) => { let drawn = 0, odd = 0; root.traverse((m) => { const 
   const was = square(root), n = B.blockProps(root), now = square(root), twice = B.blockProps(root);
   const size = new THREE.Box3().setFromObject(ball).getSize(new THREE.Vector3());
   /* No ball or ball-like rock anywhere the sandbox builds its places. */
-  const places = ["src/features/creatures/biomegen.ts", "src/features/creatures/place.ts", "src/features/creatures/blockprops.ts", "src/features/creatures/prey.ts", "src/features/creatures/standins.ts", "src/features/models/placeWorld.ts", "src/features/environments/envgen.ts"];
+  const places = ["src/features/creatures/biomegen.ts", "src/features/creatures/place.ts", "src/features/creatures/blockprops.ts", "src/features/creatures/prey.ts", "src/features/creatures/standins.ts", "src/features/models/placeWorld.ts"];
   const round = places.filter((p) => existsSync(p) && /(Sphere|Icosahedron|Dodecahedron|Octahedron|Capsule)Geometry\(/.test(readFileSync(p, "utf8")));
   check("E. no round boulder: a model's boulder and wolf become blocks, and no place builds a ball", was.odd > 0 && n === 2 && twice === 0 && now.odd === 0 && now.drawn > 100 && size.x > 1 && size.x < 2 && wolf.children.length === 1 && !round.length, `${was.odd} round corners before, ${now.odd} after; rock ${size.toArray().map((v) => v.toFixed(2)).join(" x ")}; balls in ${round.join(", ") || "none"}`);
   const g = readFileSync("src/features/creatures/guest.ts", "utf8"), pl = readFileSync("src/features/models/stage/places.ts", "utf8");

@@ -17,6 +17,7 @@ import { clone as copyOf } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { hear, load } from "@/features/soundear/ear";
 import { PlaceWorld } from "@/features/models/placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
+import { placeSeed, newSeed } from "./store";
 import { BACK, ledges, pondPlace, pondR, whereOf, isDuel, arenaOf, arenaPlace, clearR, ringR, spotsOf, type Arena, type Ledge, type Where } from "./scene";
 import { Cast } from "./cast";
 
@@ -102,6 +103,10 @@ export class RoundStand {
   onChange: (() => void) | null = null;
   /** 🎪 SANDSTAGE2: the fight whose place this is (null: the crocodile pond, or no place of its own). */
   arena: Arena | null = null;
+  /** 🏠 HOMEFIX 3: the seed this place was made from (0 on the anvil). */
+  seed = 0;
+  /** Which kept seed the place uses: the fight's own, or the pond's. */
+  get placeKey() { return this.arena ? `arena:${this.arena.id}` : "pond"; }
   /** A place of the round's own: the pond, or a fight's land. */
   get own() { return this.where === "pond" || this.where === "place"; }
   private spots(n: number): Ledge[] { return this.arena ? spotsOf(this.arena, n) : ledges(n); }
@@ -437,7 +442,7 @@ export class RoundStand {
   }
   state() {
     return {
-      where: this.where, arena: this.arena?.id ?? null, arriving: this.arriving, drifting: !!this.drift, cast: this.cast.state(), level: this.level, spots: this.cells.map((c) => [c.item.key, ...c.box.position.toArray().map((v) => Math.round(v * 10) / 10)]), time: this.shown?.shot?.clock() ?? null,
+      where: this.where, arena: this.arena?.id ?? null, seed: this.seed, arriving: this.arriving, drifting: !!this.drift, cast: this.cast.state(), level: this.level, spots: this.cells.map((c) => [c.item.key, ...c.box.position.toArray().map((v) => Math.round(v * 10) / 10)]), time: this.shown?.shot?.clock() ?? null,
       id: this.id, key: this.key, view: this.view, cells: this.cells.length, loaded: this.cells.filter((c) => c.root).length, bad: this.cells.flatMap((c) => (c.bad ? [`${c.item.key}: ${c.bad}`] : [])),
       sliding: this.old.length, visits: this.visits.length, hidden: this.cells.filter((c) => !c.box.visible).length, onAnvil: this.shown?.item.key ?? null, fresh: this.cell()?.fresh ?? [], lit: this.skin.length,
       shots: this.shown?.shot?.shots ?? 0, want: this.shown?.shot?.want ?? null, own: this.shown?.feel ?? null, clip: this.shown?.shot?.now ?? "", sound: this.shown?.item.sound ?? "", heard: this.shown?.shot?.ear?.only?.heard ?? 0,
@@ -578,7 +583,8 @@ export class RoundStand {
     if (!this.before) this.before = { file: st.gen instanceof PlaceWorld ? ((st.gen.place as unknown as { f: PlaceFile }).f) : null, cells: st.gen instanceof PlaceWorld ? (st.gen.place as unknown as { cells?: Uint16Array }).cells : undefined, hid: [] };
     for (let i = 0; i < 24 && st.gen && this.ver === me; i++) { st.gen.group.position.x -= dir * (1 + i * 0.5); st.dirty = true; st.wakeFights(); await new Promise((r) => setTimeout(r, 16)); }
     if (st.disposed || this.ver !== me || !this.before) return;
-    const f = this.arena ? arenaPlace(this.arena, n) : pondPlace(n);
+    this.seed = placeSeed(this.placeKey);
+    const f = this.arena ? arenaPlace(this.arena, n, this.seed) : pondPlace(n, this.seed);
     st.loadPlace(f); this.level = f.level; this.met = new Set(st.guests.map((g) => g.id)); this.visits = [];
     /* this place is the crocodiles' own: what stood by him waits until he is back */
     const hide = [st.anvil?.now?.root === st.root ? null : st.root, st.anvil?.group ?? null, ...st.guests.map((g) => g.root)].filter((o): o is THREE.Object3D => !!o && o.visible);
@@ -586,6 +592,17 @@ export class RoundStand {
     const R = this.ringOf(n) + 5, l = this.spots(n), between = (l[0]!.out + (l[1]?.out ?? l[0]!.out + 1)) / 2, w = st.world;
     if (w) { w.person.position.set(Math.cos(between) * R, this.level, Math.sin(between) * R); if (st.person) st.person.home = { x: w.person.position.x, z: w.person.position.z, r: 2 }; }
     this.slide = { t: 0, dir }; this.stepSlide(0);
+  }
+/** 🏠 HOMEFIX 3: the place made again from another seed (a new one, or the one asked for); the round stays on it. */
+  reseed(seed?: number): number {
+    const st = this.st; if (!this.own || st.disposed) return this.seed;
+    this.seed = newSeed(this.placeKey, seed);
+    const n = Math.max(1, this.cells.length), f = this.arena ? arenaPlace(this.arena, n, this.seed) : pondPlace(n, this.seed), dy = f.level - this.level;
+    st.loadPlace(f); this.level = f.level;
+    for (const c of this.cells) { c.box.position.y += dy; c.spot.y += dy; c.at.y += dy; }
+    const w = st.world; if (w) w.person.position.y += dy;
+    st.sun.stale = true; st.dirty = true; this.onChange?.();
+    return this.seed;
   }
   private stepSlide(dt: number) {
     const s = this.slide!, g = this.st.gen?.group; s.t += dt / 0.9;

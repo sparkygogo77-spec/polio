@@ -26,7 +26,9 @@ import { Workspace } from "@/features/studio/Workspace";
 /** The page a tab shows, drawn by its route's own component. */
 function PageBody({ path }: { path: string }) {
   const hit = resolveRoute(path);
-  if (!hit) return <div style={{ padding: 24, color: "var(--fg-muted)" }}>Nothing lives at {path} any more: close this tab.</div>;
+  /* 🏠 HOMEFIX 3: a kept tab whose page is gone (Environments) closes itself: no tab ever opens on an empty page. */
+  React.useEffect(() => { if (!hit) closePage(path); }, [hit, path]);
+  if (!hit) return null;
   const C = hit.route.component;
   return <C path={path} params={hit.params} />;
 }

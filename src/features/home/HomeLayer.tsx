@@ -22,6 +22,7 @@ import { boardEmpty, somethingUnder, startPlace } from "./place";
 import { sandboxBehind, setWhenNothing, somethingLast } from "./boardShows";
 import { useStudio } from "@/features/studio/board/store";
 import { PagesPane, openBuilderPage } from "./AllPages";
+import { ModelsPane } from "./ModelsPane";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -155,7 +156,7 @@ export function HomeLayer() {
 /* ---- 🏠 HOMEFLOAT: Home as a panel floating over the sandbox (`floatPlan.ts` has J's words and the four versions) ---- */
 const FORM_KEY = "polio.home.form";
 const readForm = (): HomeForm => { try { const v = localStorage.getItem(FORM_KEY) as HomeForm; return HOME_FORMS.includes(v) ? v : "H1"; } catch { return "H1"; } };
-const TABS: { id: string; name: string; icon: PocketIcon }[] = [{ id: "projects", name: "Projects", icon: "star" }, { id: "open", name: "Open now", icon: "box" }, { id: "start", name: "Start", icon: "zap" }, { id: "pages", name: "Pages", icon: "archive" }];
+const TABS: { id: string; name: string; icon: PocketIcon }[] = [{ id: "models", name: "Models", icon: "box" }, { id: "projects", name: "Projects", icon: "star" }, { id: "open", name: "Open now", icon: "box" }, { id: "start", name: "Start", icon: "zap" }, { id: "pages", name: "Pages", icon: "archive" }];
 const small = (on: boolean): React.CSSProperties => ({ ...press, display: "grid", placeItems: "center", minWidth: 24, height: 24, padding: "0 6px", borderRadius: 7, border: `1px solid ${on ? "#ffcf6a" : EDGE}`, background: on ? "rgba(255,207,106,0.14)" : "transparent", color: on ? "#ffcf6a" : DIM, font: `700 11px ${SANS}` });
 
 function StartPane() {
@@ -173,7 +174,7 @@ function StartPane() {
 function HomeFloat({ things, over, canLeave, children }: { things: OpenThing[]; over: boolean; canLeave: boolean; children: React.ReactNode }) {
   const [form, setForm] = React.useState<HomeForm>(readForm);
   const [folded, setFolded] = React.useState(() => readForm() === "H4");
-  const [tab, setTab] = React.useState("projects");
+  const [tab, setTab] = React.useState("models");
   const pockets = usePockets((s) => s.all);
   const [box, setBox] = React.useState({ l: 0, t: 0, w: 0, h: 0 });
   /* The workspace's own box (the board's column), less the console when it is drawn. */
@@ -201,7 +202,7 @@ function HomeFloat({ things, over, canLeave, children }: { things: OpenThing[]; 
   if (!box.w) return null;
   const r = formRect(form, box, folded);
   const pick = (f: HomeForm) => { setForm(f); setFolded(f === "H4"); try { localStorage.setItem(FORM_KEY, f); } catch { /* this visit */ } };
-  const pane = (id: string) => (id === "projects" ? <ProjectsTier /> : id === "start" ? <StartPane /> : id === "pages" ? <PagesPane />
+  const pane = (id: string) => (id === "models" ? <ModelsPane /> : id === "projects" ? <ProjectsTier /> : id === "start" ? <StartPane /> : id === "pages" ? <PagesPane />
     : <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: 12 }}>{things.length ? things.slice(0, 12).map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} />) : <span style={{ color: DIM, font: `500 12px ${SANS}` }}>Nothing is open yet.</span>}</div>);
   return createPortal(
     <div data-home-layer="" data-layout={form} data-home-over={over ? "" : undefined} data-home-folded={folded ? "" : undefined}
