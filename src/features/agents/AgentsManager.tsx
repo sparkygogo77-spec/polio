@@ -61,7 +61,7 @@ import { LanesBoard } from "./LanesBoard";
 import { ExtColumns, ExtDock } from "../ext/ExtSlot";
 import { paneShown, useRingView } from "./ringView";
 import { OpenInSandbox } from "@/features/hub/sandui/OpenInSandbox";
-import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, rateKey, slideKind, type OnAnswer } from "./RoundSwap";
+import { roundMaker, RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, rateKey, slideKind, type OnAnswer } from "./RoundSwap";
 import { tally } from "@/features/rounds/rateRules";
 import type { AllAsk } from "./panel/PaneQuestionAll";
 import { heldKind } from "@/features/models/held/fit";
@@ -1221,10 +1221,13 @@ function Slides({ slides, at, base, onStep, onBack, onChoose, onAnswer, onDelete
         <button type="button" data-manager-slide-step="down" disabled={at >= slides.length - 1} style={{ ...small, opacity: at >= slides.length - 1 ? 0.4 : 1 }} onClick={() => onStep(1)}>▼ Next</button>
       </div>
       {/* 🧩 SETPICK: whose question it is, as that chat's pane, holding the question whole above its options. */}
-      <AskedBy chat={s.chat} who={s.who}>
+      <div data-review-header="" style={{padding:"10px 14px",borderRadius:12,background:"linear-gradient(115deg,#122337,#171e32)",border:"1px solid #31475e",boxShadow:"inset 3px 0 #64d8c6",display:"flex",flexWrap:"wrap",gap:6,alignItems:"center"}}>
+        <span style={{color:"#8ddbd4",fontSize:11,letterSpacing:1.4,fontWeight:800}}>{s.kind==="round"?"REVIEW":"QUESTION"}</span>
+        <span data-round-author="" style={{marginLeft:"auto",color:"#c8d7f5",fontSize:12}}>{s.id.startsWith("astra96-")?"Made by ":"Owner · "}{roundMaker(s)}</span>
+        <div style={{width:"100%"}}>
         <h3 data-manager-slide={s.id} className="m-0 shrink-0 font-bold" style={{ fontSize: 17, lineHeight: 1.3, color: "#fff", overflowWrap: "anywhere" }}>{s.title}</h3>
         {s.kind === "question" && [s.d.what, s.d.why, s.d.how].some(Boolean) ? <p data-manager-slide-words="" className="m-0 shrink-0" style={{ fontSize: 12.5, lineHeight: 1.35, color: SOFT }}>{[s.d.what, s.d.why, s.d.how].filter(Boolean).join(" · ")}</p> : null}
-      </AskedBy>
+      </div></div>
       {/* 🔀 SWAP item 6: the options as a plain grid on the nebula, as large as fits; a picture opens full screen. */}
       <RoundGrid slide={s} base={base} onChoose={onChoose} onAnswer={onAnswer} />
       {/* 🧩 SETPICK 3, part B: a press on the left thumbnail fills this space with the one item; again, the grid. */}

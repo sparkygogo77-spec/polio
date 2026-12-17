@@ -17,6 +17,8 @@
  * Drawn by hand each frame (about 30 a second, none while the tab is hidden): React draws only when the data or scale changes.
  */
 import * as React from "react";
+import { useLive, usePrivate } from "../../agents/feed";
+import { pictureUrl } from "../../agents/lanes";
 import { createPortal } from "react-dom";
 import { AlarmClock, Bot, ChevronLeft, ChevronRight, CornerUpLeft, Eye, FilePen, FlaskConical, GitMerge, Hammer, Hourglass, Mail, MessageCircle, Play, X, MessageSquareText, Search, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
 import { atRest, onRest } from "@/core/lib/atRest";
@@ -61,6 +63,20 @@ type View = { end: number; span: number; top: number; follow: boolean };
 type Head = { cum: number; seen: { t: number; cum: number }[] };
 
 export function LiveChart({ chats, now: readNow, week = [], height = 340, compact = false }: { chats: ChartChat[]; now: number; week?: WeekStep[]; height?: number; compact?: boolean }) {
+  const rounds=useLive(s=>s.lanes.feed?.rounds);
+  const base=useLive(s=>s.lanes.base);
+  const privateView=usePrivate(s=>s.on);
+  const previews=React.useMemo(()=>{
+    const map=new Map<string,string>();
+    for(const round of [...(rounds??[])].sort((a,b)=>(a.at??"").localeCompare(b.at??""))){
+      const pic=round.options.find(o=>/\.(webp|png|jpg|jpeg)$/i.test(o.picture))?.picture;
+      if(!pic)continue;
+      const lane=round.id==="astra96-mammoth-4"?"MOTION96":round.id==="astra96-armory-4"?"ARMORY96":round.lane.toUpperCase();
+      map.set(lane,pic);
+    }
+    for(const [code,pic] of Object.entries({PANEL96:"panel96/round-1/compact.png",BLAST96:"blast96/4-crater.png"}))if(!map.has(code))map.set(code,"open/"+pic);
+    return map;
+  },[rounds]);
   const box = React.useRef<HTMLDivElement>(null);
   const plot = React.useRef<SVGGElement>(null);
   const [w, setW] = React.useState(0);
@@ -428,6 +444,15 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
               <span style={{ position: "absolute", transform: "translate(-50%, -50%)", width: r * 2, height: r * 2, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: r, background: "#0d0620", border: `2px solid ${c.colour}`, boxShadow: l.running || focus === l.id ? `0 0 10px ${c.colour}` : "none" }}>{c.emoji}</span>
             </span>
             <span data-live-start={l.id} style={{ ...abs, zIndex: focus === l.id ? 4 : 3, opacity: focus && focus !== l.id ? 0.75 : 1, pointerEvents: "none" }}>
+              {(() => {
+                const pic=previews.get(c.label.toUpperCase().trim());
+                if(!pic || privateView && !/^[A-Z0-9_-]+$/i.test(c.label))return null;
+                return <img alt="" title={c.label+" · Latest preview"} loading="lazy" data-live-art="" src={pictureUrl(base,pic)}
+                  onError={e=>{e.currentTarget.hidden=true}} onLoad={e=>{e.currentTarget.hidden=false}}
+                  style={{position:"absolute",pointerEvents:"auto",bottom:23,left:-22,width:44,height:30,borderRadius:6,border:"1px solid "+c.colour,background:"#0b1426",objectFit:"contain",transition:"transform 180ms ease-out",transformOrigin:"center bottom"}}
+                  onPointerEnter={e=>{e.currentTarget.style.transform="scale(1.85)"}}
+                  onPointerLeave={e=>{e.currentTarget.style.transform=""}}/>;
+              })()}
               <span data-live-name="" style={{ position: "absolute", left: 0, bottom: 4, transform: "translateX(-50%)", whiteSpace: "nowrap", fontSize: focus === l.id ? 12 : 10.5, fontWeight: 800, color: c.colour, textShadow: "0 0 4px #000, 0 0 4px #000" }}>
                 {c.label} <span data-live-count="" style={{ color: INK }} /> <span data-live-model="" style={{ color: MUTED }}>{modelCode(c.model, c.effort)}</span>
               </span>

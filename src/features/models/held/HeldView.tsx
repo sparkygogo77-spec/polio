@@ -105,10 +105,10 @@ function Hotbar({ bar, w }: { bar: HeldBar; w: number }) {
   );
 }
 
-export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords = "Play with it", question, option, desc = "", diff = [], bar, style, paused }: {
+export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords = "Play with it", question, option, desc = "", diff = [], bar, style, paused, partVersions }: {
   url: string; name: string; /** the move this option is about (a round of moves) */ clip?: string; /** an attachment's own file, shown by itself */ part?: string; /** the shot's numbers now (a round's mix) */ feel?: Feel | null; label: string;
   /** One press: the sandbox, with it in your hand. */ onPlay?: () => void; playWords?: string;
-  /** 🎛 SANDGUN: the round's question and this option, for the parts' ratings; its words for what is new. */ question?: string; option?: string; desc?: string; diff?: readonly string[]; style?: React.CSSProperties;
+  /** 🎛 SANDGUN: the round's question and this option, for the parts' ratings; its words for what is new. */ question?: string; option?: string; partVersions?: Record<string,string>; desc?: string; diff?: readonly string[]; style?: React.CSSProperties;
   /** 🎛 SANDGUN2: the round's options, as a hotbar. */ bar?: HeldBar;
   /** ⭐ RATEPANEL: Space on the round view holds it still (undefined: its own button only). */ paused?: boolean;
 }) {
@@ -121,7 +121,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const [poseOpen, setPoseOpen] = React.useState(false);
   /* 🌎 ONEVIEW (J, 17 Dec 20:07: "the gun has too many views still"; RELAY96: "optional camera previews stay collapsed until
      requested"): the design view is the gun alone, big; the shooting and third-person boxes come up only on the Cameras chip. */
-  const [cams, setCams] = React.useState(false);
+  const [cams, setCams] = React.useState(true);
   const [rt, setRt] = React.useState(false), [tuneOpen, setTuneOpen] = React.useState(false);
   React.useEffect(() => { setRt(readJson(RT_KEY, { on: false }).on); }, []);
   React.useEffect(() => { stage.current?.setRt(rt); }, [rt, busy]);
@@ -130,7 +130,9 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const worn = useWorn((s) => s.id); useWorn((s) => s.rev);
   const reticle = useReticle(), design = DESIGNS.find((d) => d.id === reticle.design) ?? DESIGNS[0]!;
   const q = question ?? `held:${url}`, opt = option ?? "held";
-  const rates = useRates((s) => ratesOf(s.all, q, opt));
+  const ratings = useRates((s) => s.all);
+  const questionFor=(part:string)=>partVersions?.[part] ? name+"#part:"+part+":"+partVersions[part] : q;
+  const forPart=(part:string)=>ratesOf(ratings,questionFor(part),opt);
   React.useEffect(() => { if (paused !== undefined) stage.current?.pause(paused); }, [paused, busy]);
   React.useEffect(() => {
     let s: HeldStage;
@@ -193,11 +195,12 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const news = React.useMemo(() => newsOf(desc, diff), [desc, diff]), newMoves = (s?.moves ?? []).filter((m) => m.own);
   const ticks = news.length + newMoves.length, ticked = [...seen].length;
   /* 🎛 SANDGUN3 (note 169): a part's score is the option's and goes with the same part wherever it turns up again */
-  const rate = (p: string, n: number) => { const next = setPart(ratesOf(useRates.getState().all, q, opt), p, n); keepRates(q, opt, next); const t = s?.tags.find((x) => x.part === p); if (t) keepCarried(p, t.sig, next.parts[p] ?? null); };
+  const rate = (p: string, n: number) => { const q=questionFor(p); const next = setPart(ratesOf(useRates.getState().all, q, opt), p, n); keepRates(q, opt, next); const t = s?.tags.find((x) => x.part === p); if (t && !partVersions) keepCarried(p, t.sig, next.parts[p] ?? null); };
   /* the parts the option's words call new ("make sure the selected parts are shown as whats new") */
   const isNew = (p: string) => news.some(n => n.toLowerCase().includes(p.toLowerCase()));
   const slots = s?.slots() ?? [];
   const request = (part: string, field: string, value = "") => {
+    const q=questionFor(part);
     const current = ratesOf(useRates.getState().all, q, opt);
     const prefix = "Design · " + part + " · " + field + " ";
     const reasons = current.reasons.filter(r => !r.startsWith(prefix));
@@ -206,7 +209,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   };
   const draft = (part: string, field: string) => {
     const prefix = "Design · " + part + " · " + field + " ";
-    return rates.reasons.find(r => r.startsWith(prefix))?.slice(prefix.length);
+    return forPart(part).reasons.find(r => r.startsWith(prefix))?.slice(prefix.length);
   };
   React.useEffect(() => {
     setOpenTag("");
@@ -229,7 +232,22 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   /* the checklist sits between the two top boxes; where they leave too little room it folds to a button */
   const tops = list.slice(1).filter((p) => p.y < 20), leftEdge = Math.max(8, ...tops.filter((p) => p.x < room.w / 2).map((p) => p.x + p.w + 8)), rightEdge = Math.min(room.w - 8, ...tops.filter((p) => p.x >= room.w / 2).map((p) => p.x - 8));
   const newsW = Math.min(420, rightEdge - leftEdge - (gun ? 304 : 0)), newsFits = newsW >= 200;
-  const chip = (id: string, pressed: boolean, act: () => void, title: string, body: React.ReactNode, attrs: Record<string, string> = {}) => <button key={id} type="button" aria-pressed={pressed} title={title} aria-label={title} onClick={act} className="tactile" style={{ ...key, ...(pressed ? on : null) }} {...attrs}>{body}</button>;
+  const [tools,openTools]=React.useState(false);
+  type Pref={hidden?:boolean; label?:string; icon?:string; pill?:boolean};
+  const [custom,pref]=React.useState<Record<string,Pref>>({});
+  const [assigned,assign]=React.useState("");
+  React.useEffect(()=>{try{const v=JSON.parse(localStorage.getItem("held.tools.v1")||"{}");if(v&&typeof v==="object")pref(v)}catch{}},[]);
+  const changeTool=(id:string,patch:Pref)=>{
+    const next={...custom,[id]:{...custom[id],...patch}};
+    pref(next);try{localStorage.setItem("held.tools.v1",JSON.stringify(next))}catch{}
+  };
+  const [choice,chooseTool]=React.useState("pose");
+  const target=custom[choice]||{};
+  const chip = (id: string, pressed: boolean, act: () => void, title: string, body: React.ReactNode, attrs: Record<string, string> = {})  => {
+    const c=custom[id];
+    if(c?.hidden)return null;
+    return <button key={id} type="button" aria-pressed={pressed} title={c?.label||title} aria-label={c?.label||title} onClick={act} className="tactile" style={{ ...key, ...(pressed ? on : null), ...(c?.pill?{borderRadius:30}:{}),flexShrink:0 }} {...attrs}>{c?.icon||body}{c?.label&&<span>{c.label}</span>}</button>;
+  };
   return (
     <div data-held-view={name} data-held-kind={s?.model?.kind ?? ""} data-held-now={s?.now?.id ?? ""} data-held-ready={!busy && !bad && s?.model?.url === url ? "1" : "0"} data-held-drive={s?.drive.on ? "1" : "0"} role="group" aria-label={`${label}: in your hands, by itself and on you`} onPointerDown={stop} onPointerUp={stop} onDoubleClick={stop} onWheel={stop}
       style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0, minHeight: 0, overflow: "hidden", color: INK, font: FONT, textShadow: "none", ...style }}>
@@ -285,15 +303,16 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
         {/* the parts' boxes: 1 to 10 each, take one off */}
 
         {rating ? boxes.map((b) => {
-          const t = b, own = rates.parts[b.part], from = own == null ? carried(crossed, b.part, t.sig) : null, n = own ?? from ?? undefined, open = openTag === b.part, fresh = isNew(b.part), lit = s?.lit === b.part;
+          const t = b, own = forPart(b.part).parts[b.part], from = !partVersions && own == null ? carried(crossed, b.part, t.sig) : null, n = own ?? from ?? undefined, open = openTag === b.part, fresh = isNew(b.part), lit = s?.lit === b.part;
           const colour = n == null ? (fresh ? CYAN : EDGE) : n >= 7 ? "#4ff08f" : n >= 4 ? "#ffd479" : "#ff7b7b";
           return (
-            <div key={b.part} data-held-tag={b.part} data-held-tag-new={fresh ? "1" : "0"} data-held-tag-carried={from != null ? String(from) : ""} style={{ position: "absolute", left: 0, top: 0, transform: `translate(${b.bx}px,${b.by}px)`, width: 132, zIndex: open ? 3 : 2 }}>
+            <div key={b.part} data-held-tag={b.part} data-held-tag-new={fresh ? "1" : "0"} data-held-tag-carried={from != null ? String(from) : ""} style={{ position: "absolute", left: 0, top: 0, transform: `translate(${b.bx}px,${b.by}px)`, width: 132, zIndex: open ? 12 : 2 }}>
               <button type="button" data-held-tag-open={b.part} aria-pressed={lit} title={`${b.part}: press to light it on the gun and score it${from != null ? ` (your ${from} from another option)` : ""}`} onClick={() => { const v = open ? "" : b.part; select(v); }} className="tactile" style={{ ...key, width: "100%", height: 26, justifyContent: "space-between", background: lit ? "rgba(61,139,255,.35)" : GLASS, borderColor: lit ? "#3d8bff" : colour, opacity: t.off ? 0.6 : 1 }}>
-                <span>{fresh ? <b style={{ color: CYAN }}>New </b> : null}{b.part}{draft(b.part,"Delete") ? " ×" : ""}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour, fontStyle: from != null ? "italic" : "normal" }}>{n ?? "rate"}</span>
+                <span>{fresh ? <b style={{ color: CYAN }}>New </b> : null}{b.part}{partVersions?.[b.part]&&<small> {partVersions[b.part]?.split(" ")[0]}</small>}{draft(b.part,"Delete") ? " ×" : ""}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour, fontStyle: from != null ? "italic" : "normal" }}>{n ?? "rate"}</span>
               </button>
-              {open ? <div data-held-tag-scale={b.part} style={{ position: "absolute", top: Math.min(0, room.h-b.by-206), left: room.w < 500 ? 0 : b.bx < 10 ? 138 : -186, width: 180, padding: 6, borderRadius: 8, background: "rgba(10,8,26,.95)", border: `1px solid ${EDGE}`, display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3 }}>
-                {Array.from({ length: 10 }, (_, i) => i + 1).map((k) => <button key={k} type="button" data-held-tag-score={k} aria-pressed={n === k} onClick={() => { rate(b.part, k); setOpenTag(""); s?.setLit(""); }} className="tactile" style={{ ...key, height: 22, minWidth: 0, padding: 0, ...(n === k ? on : null) }}>{k}</button>)}
+              {open ? <div data-held-tag-scale={b.part} style={{ position: "absolute", top: Math.max(6-b.by, Math.min(0, room.h-b.by-358)), left: room.w < 540 ? (room.w-Math.min(256,room.w-14))/2-b.bx : b.bx < 10 ? 138 : -262, width: Math.min(256,room.w-14), boxSizing:"border-box", maxHeight:Math.min(350,room.h-12), overflowY:"auto", padding:10, borderRadius:12, background: "rgba(10,8,26,.95)", border: `1px solid ${EDGE}`, display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3 }}>
+                <div style={{gridColumn:"1 / 6",display:"flex",justifyContent:"space-between",alignItems:"center"}}><b>{b.part} · {partVersions?.[b.part]} {n??"–"}/10</b><button style={{...key,height:24}} onClick={()=>{setOpenTag("");s?.setLit("")}}>Done</button></div>
+                {Array.from({ length: 10 }, (_, i) => i + 1).map((k) => <button key={k} type="button" data-held-tag-score={k} aria-pressed={n === k} onClick={() => { rate(b.part, k); }} className="tactile" style={{ ...key, height: 22, minWidth: 0, padding: 0, ...(n === k ? on : null) }}>{k}</button>)}
                 <label style={{ gridColumn: "1 / 6" }}>Length {draft(b.part,"Stretch") ?? "100%"}
                   <input type="range" aria-label="Length" min="80" max="120" value={parseInt(draft(b.part,"Stretch") ?? "100")} style={{width:"100%"}} onChange={e => {
                     const value = e.currentTarget.value;
@@ -304,6 +323,10 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
                   <option value="">—</option>{[1,2,3,4,5,6,7,8,9,10].map(i => <option key={i}>{i}</option>)}
                 </select></label>
                 <button type="button" style={{...key,gridColumn:"1 / 6",height:23}} onClick={() => request(b.part,"Delete",draft(b.part,"Delete") ? "" : "requested")}>{draft(b.part,"Delete") ? "Undo deletion mark" : "Mark for deletion"}</button>
+                <div style={{gridColumn:"1 / 6",display:"flex",gap:4,flexWrap:"wrap"}}>
+                 {["Shape","Finish","Motion","Fit"].map(reason=><button key={reason} type="button" aria-pressed={!!draft(b.part,reason)} style={{...key,height:25,fontSize:11,...(draft(b.part,reason)?on:{})}} onClick={()=>request(b.part,reason,draft(b.part,reason)?"":"review")}>{reason}</button>)}
+                </div>
+                {["Why","Attachment"].map(field=><input key={field} placeholder={field==="Why"?"Why this score?":"New attachment or change…"} aria-label={field+" for "+b.part} style={{gridColumn:"1 / 6",minWidth:0,padding:6,color:"white",background:"#203047",borderRadius:5,border:"1px solid #425472"}} value={draft(b.part,field)??""} onKeyDown={e=>e.stopPropagation()} onChange={e=>request(b.part,field,e.target.value)}/>)}
                 {t.group ? <button type="button" data-held-tag-off={b.part} onClick={() => setOff(url, t.group!, !t.off)} className="tactile" style={{ ...key, gridColumn: "1 / 6", height: 22 }}>{t.off ? "Put it back on" : "Take it off"}</button> : null}
               </div> : null}
             </div>
@@ -311,6 +334,19 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
         }) : null}
         {bar && bar.takes.length > 1 && big ? <Hotbar bar={bar} w={big.w} /> : null}
         {reticleOpen ? <ReticleMenu style={{ position: "absolute", right: 8, bottom: 8, maxHeight: "calc(100% - 16px)", zIndex: 4 }} /> : null}
+        {tools&&<div data-animation-module="" onKeyDown={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()} style={{position:"absolute",bottom:8,left:8,width:324,maxWidth:"95%",maxHeight:"90%",overflowY:"auto",background:"#101b2cf7",border:"1px solid #57728b",color:"white",padding:12,borderRadius:12,zIndex:16,boxSizing:"border-box"}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><strong>Animations</strong><button style={key} onClick={()=>openTools(false)}>Done</button></div>
+          <div style={{display:"flex",flexWrap:"wrap",gap:5,marginBlock:10}}>{(s?.moves??[]).map(m=><button key={m.id} data-animation-choice={m.id} style={{...key,...(assigned===m.id?on:{})}} onClick={()=>{assign(m.id);s?.go(m.id,true)}}>{m.label}</button>)}</div>
+          {assigned&&<label>New versions <input type="number" min={0} max={10} style={{background:"#2d3b51",width:50}} value={draft(assigned,"Clips")||0} onChange={e=>request(assigned,"Clips",String(Math.max(0,Math.min(10,Number(e.target.value)))))} /></label>}
+          <p style={{marginBlock:8}}>Customize a control</p>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
+          <select aria-label="Control" style={{background:"#263750",padding:4}} value={choice} onChange={e=>chooseTool(e.target.value)}>{Array.from(new Set(["pose","rate","tune","night","skins","reticle","cams","rt","pause","all",...(s?.moves??[]).map(m=>m.id)])).map(k=><option key={k}>{k}</option>)}</select>
+          <input placeholder="New name" style={{background:"#263750",minWidth:0,padding:5}} maxLength={18} value={target.label??""} onChange={e=>changeTool(choice,{label:e.target.value})}/>
+          <select aria-label="Icon" style={{background:"#263750",padding:4}} value={target.icon??""} onChange={e=>changeTool(choice,{icon:e.target.value})}><option value="">Original icon</option>{["✦","◉","▶","◆","✋","◎","↔"].map(i=><option key={i}>{i}</option>)}</select>
+          <button style={key} onClick={()=>changeTool(choice,{pill:!target.pill})}>{target.pill?"Rounded":"Square"}</button>
+          <button style={key} onClick={()=>changeTool(choice,{hidden:!target.hidden})}>{target.hidden?"Restore button":"Hide button"}</button>
+          <button style={key} onClick={()=>changeTool(choice,{label:"",icon:"",hidden:false,pill:false})}>Reset</button></div>
+        </div>}
         {poseOpen && gun && s && !rating ? <PoseControls stage={s} close={() => setPoseOpen(false)} /> : null}
         {tuneOpen && gun && s?.model ? <GunTune url={s.model.url} name={label} onClose={() => setTuneOpen(false)} style={{ position: "absolute", right: 8, bottom: 8, zIndex: 4 }} /> : null}
         {/* 🎛 SANDGUN3 (note 166: "which i should be indicated"): whether the ray-traced look is on, always in sight */}
@@ -321,6 +357,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
       </div>
       <div data-held-foot="" style={{ flex: "none", display: "flex", flexDirection: "column", gap: 4 }}>
         <div style={{ height: ROW, display: "flex", gap: 6, alignItems: "center", minWidth: 0 }}>
+          <button type="button" data-animations-button="" aria-expanded={tools} style={{...key,flexShrink:0,...(tools?on:{})}} onClick={()=>{openTools(!tools);setOpenTag("");setPoseOpen(false)}}>▶ Animations</button>
           <div data-held-moves="" style={{ display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", minWidth: 0, flex: "1 1 auto" }}>
             {chip("pause", false, () => s?.pause(!s.paused), s?.paused ? "Go on" : "Hold still", s?.paused ? <Play size={14} /> : <Pause size={14} />, { "data-held-pause": "" })}
             {chip("all", !!s?.touring, () => s?.all(), "Every move, one after the other", <Repeat size={14} />, { "data-held-all": "" })}

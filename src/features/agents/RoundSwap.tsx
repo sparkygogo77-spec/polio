@@ -291,7 +291,7 @@ function Pic({ src, kind, crop, w, h, title, attrs, style, plain }: { src: strin
     <div {...attrs} data-picture-missing={kind === "image" && gone ? "" : undefined} style={{ position: "relative", width: w, height: h, overflow: "hidden", background: "#000", ...style }}>
       {kind === "image" && gone ? <MissingPicture words={title} />
         : kind === "image" ? <img src={src} alt={title} draggable={false} style={inner} onError={() => setGone(true)} />
-        : kind === "page" ? <iframe src={src} title={title} sandbox="allow-scripts allow-same-origin" style={{ ...inner, background: "#fff" }} />
+        : kind === "page" ? <iframe src={src} title={title} sandbox="allow-scripts allow-same-origin" style={{ ...inner, background: "#0c1320" }} />
         : plain ? <PlainOption optionKey={plain.key} label={plain.label} desc={plain.desc} w={w} h={h} style={{ border: 0 }} /> : <div className="grid h-full place-items-center" style={{ color: SOFT, fontSize: 12 }}>no picture</div>}
     </div>
   );
@@ -542,13 +542,17 @@ export function OldSwapButton({ slide, base, onChoose, onAnswer, style }: { slid
   );
 }
 
-export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose, inStage = false }: { slide: Slide; base: string; start?: number; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer; onClose: () => void; /** 🧩 SETPICK 3: fills the box it is put in (the space right of the panel) instead of the whole screen. */ inStage?: boolean }) {
-  const options = React.useMemo(() => optionsOf(slide), [slide]);
+export function roundMaker(slide:Slide){
   const id = slide.id;
-  const maker = id === "astra96-mammoth-4" ? "MOTION96 · Opus 5.5 Medium"
+  return id === "astra96-mammoth-4" ? "MOTION96 · Opus 5.5 Medium"
     : /^astra96-(armory|fit-room)-4$/.test(id) ? "ARMORY96 · Opus 5.5 Medium"
     : id.startsWith("astra96-") ? "Astra A1 · Codex"
     : slide.chat?.model ? [slide.chat.code, slide.chat.model, slide.chat.effort].filter(Boolean).join(" · ") : "Model unconfirmed";
+}
+export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose, inStage = false }: { slide: Slide; base: string; start?: number; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer; onClose: () => void; /** 🧩 SETPICK 3: fills the box it is put in (the space right of the panel) instead of the whole screen. */ inStage?: boolean }) {
+  const options = React.useMemo(() => optionsOf(slide), [slide]);
+  const id = slide.id;
+  const maker=roundMaker(slide);
   const three = useSandRounds((s) => s.three);
   /* 🎛 SANDGUN (J, 15 Dec: "first thing i want to see when openign a question is the gun in my hand and using it"): a gun opens in
      your hand at once; ✋ takes it back to the model alone, for this view only */

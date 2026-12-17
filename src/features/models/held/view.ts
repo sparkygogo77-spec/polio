@@ -65,7 +65,7 @@ export class HeldStage {
   private table = new THREE.Scene();
   private shade = new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({
     vertexShader: "varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }",
-    fragmentShader: "varying vec2 v; void main(){ gl_FragColor=vec4(.025,.045,.085,.32+.34*smoothstep(.18,.72,length(v-.5))); }",
+    fragmentShader: "varying vec2 v; void main(){ float d=length((v-vec2(.5,.53))*vec2(1.,.78)); vec3 col=mix(vec3(.24,.32,.39),vec3(.045,.075,.12),smoothstep(.02,.69,d)); gl_FragColor=vec4(col,1.); }",
     transparent:true, depthTest:false, depthWrite:false
   }));
   private hand = new HandPass();
@@ -420,7 +420,7 @@ export class HeldStage {
       const by = this.heavy(), aimed = this.drive.on ? (this.drive.aim ? 1 : 0) : m.aim ? 1 : 0;
       for (let i = 0, n = /burst/i.test(m.clip!) ? 2 : 1; i < n; i++) {
         const motion = shotMotion(this.named, this.sequence++);
-        this.recoil.kick(aimed, motion.rand, by * motion.strength);
+        this.recoil.kick(aimed, motion.rand, by * motion.strength, motion.shape);
       }
       this.push = { at: 0, by: Math.min(1.6, by) }; this.slow = Math.min(0.3, 0.12 * (this.kickDeg() / 4));
       if (loud && !own && this.model?.kind === "gun") { const f = this.alone!.shot.want; playSound(f.set, "shot", heard(f, 1) * 0.6); }
@@ -574,7 +574,7 @@ export class HeldStage {
         this.lens.aspect = a; this.lens.position.set(0, Math.sin(this.look.tilt) * far, Math.cos(this.look.tilt) * far); this.lens.lookAt(0, 0, 0); this.lens.updateProjectionMatrix(); this.lens.updateMatrixWorld();
         if (this.rating) {
           this.placeEye(a);
-          this.man.root.visible = false; r.render(this.yard, this.eye); this.man.root.visible = true;
+          // Use the studio plate for Design. Terrain remains visible in the live camera panes.
           r.render(this.backdrop, this.lens); r.clearDepth();
         }
         r.render(this.table, this.lens);

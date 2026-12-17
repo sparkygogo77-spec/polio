@@ -3,6 +3,8 @@
 import * as React from "react";
 import { HELPER_ORIGIN } from "../context";
 import { boardShown, useLive, usePrivate } from "../feed";
+import { ITEMS } from "../../play/hotbar";
+import { modelTake } from "../shownOption";
 import { useAnswers } from "../replies/NoteTicks";
 import { GroupChat, astraName } from "./GroupChat";
 import { keepSentNotes } from "../coordpanel/sentNotes";
@@ -32,6 +34,18 @@ export function laneUpdates(history: readonly {at:string; text:string; public?:b
 
 export function SandboxWork({ dock = false }: {dock?: boolean}) {
   const coord = useLive(s => s.lanes.feed?.coordinators.flatMap(c=>c.chats).find(c=>c.code==="C96" && !c.archived));
+  const rounds=useLive(s=>s.lanes.feed?.rounds);
+  React.useEffect(()=>{
+    if (dock || !rounds) return;
+    for(const round of rounds){
+      if(!["astra96-four-8s","astra96-armory-4"].includes(round.id))continue;
+      for(const option of round.options){
+        const ref=modelTake(option,HELPER_ORIGIN);
+        if(!ref || !/^astra96_gun_(olympia_laurel|mp5_v4|mp40_v4|ak74u_v4)$/i.test(ref.name))continue;
+        if(!ITEMS.some(i=>i.id===ref.name||i.url===ref.url))ITEMS.push({id:ref.name,take:ref.name,label:option.label,url:ref.url,kind:"gun"});
+      }
+    }
+  },[rounds,dock]);
   const lastAnswer=useAnswers()?.at(-1)?.n??0;
   const [seen,changeSeen]=React.useState(0);
   React.useEffect(()=>{
