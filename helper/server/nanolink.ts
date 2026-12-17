@@ -26,6 +26,7 @@
  *
  * Unofficial: Google can change its page and break a step; the step that broke is named in the error.
  */
+import { GeminiOutError, isOut, markOk, markOut, outOfUsage, plainTime, queueForReturn, readUsage } from "./geminiUsage.ts";
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -55,6 +56,8 @@ export type NanoRun = {
   title?: string; filesIn?: string[];
   /** ♊ GEMREVIEW: the svg and html code blocks of the answer, saved as files (paths under the Pleo folder). Drawn only in the Builder's safe view. */
   drawings?: NanoDrawing[];
+  /** ♊ NEONLEAD: Gemini was out of usage; it comes back at this ISO time. */
+  out?: string;
 };
 export type NanoDrawing = { lang: "svg" | "html"; path: string; bytes: number };
 /** ♊ GEMREVIEW: at most this many code blocks per answer, each at most this big (a bigger one is left out, and said). */
@@ -247,7 +250,7 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
 
   setStep("Gemini is making it");
   const t0 = Date.now();
-  await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel as string).length > (n as number), [RESPONSE, before] as const, { timeout: 60_000 }).catch(() => { throw new Error("Gemini did not start an answer"); });
+  await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel as string).length > (n as number), [RESPONSE, before] as const, { timeout: 60_000 }).catch(async () => { const o = outOfUsage(await page.evaluate(OUT_TEXT, RESPONSE).catch(() => "")); if (o) throw new GeminiOutError(o); throw new Error("Gemini did not start an answer"); });
   let quiet = 0, lastLen = -1;
   for (;;) {
     if (Date.now() - t0 > waitMs) throw new Error(`Gemini took longer than ${Math.round(waitMs / 60_000)} minutes`);
@@ -263,6 +266,7 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
       const onlyThinking = /^show thinking\s*$/i.test(rawText);
       return { len: rawText.length + imgs * 1000, stop, loading, onlyThinking };
     }, RESPONSE);
+    if (s.len < 1000) { const o = outOfUsage(await page.evaluate(OUT_TEXT, RESPONSE).catch(() => "")); if (o) throw new GeminiOutError(o); } // ♊ NEONLEAD: out of usage is said at once, not after 15 minutes
     quiet = !s.stop && !s.loading && !s.onlyThinking && s.len === lastLen && s.len > 0 ? quiet + 1 : 0;
     lastLen = s.len;
     if (quiet >= 6) break;
@@ -317,6 +321,14 @@ export async function driveOnce(page: NanoPage, job: { prompt: string; pictures:
 }
 
 /** ♊ NEONLEAD: J's words in Gemini's box = he is typing there. Wait for him (his words are never cleared or sent). */
+/** ♊ NEONLEAD: the words where Gemini says usage ran out: a short last answer, and any banner or alert. */
+const OUT_TEXT = (sel: string) => {
+  const all = document.querySelectorAll(sel); const last = all[all.length - 1] as HTMLElement | undefined;
+  const lastText = (last?.innerText ?? "").trim();
+  const bars = [...document.querySelectorAll('[role="alert"], [role="status"], mat-snack-bar-container, snack-bar-container, [class*="upsell" i], [class*="quota" i], [class*="limit" i]')].map((e) => (e as HTMLElement).innerText ?? "").join(" \n ");
+  return (lastText.length < 1000 ? lastText : "") + " \n " + bars.slice(0, 3000);
+};
+
 export async function waitForJ(page: NanoPage, setStep: (s: string) => void, maxMs = TYPING_WAIT_MS): Promise<void> {
   const typed = () => page.evaluate((sel) => { const e = document.querySelector(sel); return !!e && !!(e.textContent ?? "").trim(); }, EDITOR).catch(() => false);
   const until = Date.now() + maxMs;
@@ -452,14 +464,26 @@ export function queueNano(pleo: string, job: { prompt: string; pictures: string[
   return { run, done };
 }
 
+/** ♊ NEONLEAD: only J's own sends (a Send, Send all, ＋ Models) queue the return send; Neon's rounds and Lead plans wait for their watcher. */
+const pressedByJ = (r: NanoRun) => r.from !== "coordinator" && !(r.from === "neon" && !r.title?.startsWith("♊ Send all"));
+
 async function pump(pleo: string, deps: NanoDeps): Promise<void> {
   const link = linkFor(pleo);
   if (link.current) return;
   const run = link.queue.shift();
   if (!run) return;
   link.current = run;
-  run.state = "working";
   const t0 = Date.now();
+  const use = readUsage(pleo);
+  if (isOut(use)) { // ♊ NEONLEAD: while out, nothing goes to Gemini; the press waits in the one queue
+    run.state = "failed"; run.error = `Gemini is out of usage until ${plainTime(new Date(use.until!))}; it goes out by itself then`; run.out = use.until;
+    if (pressedByJ(run)) queueForReturn(pleo, run.intoChat);
+    run.ms = 0;
+    const { _done, ...plain } = run as NanoRun & { _done?: (r: NanoRun) => void };
+    logRun(pleo, plain); link.current = null; _done?.(plain); void pump(pleo, deps);
+    return;
+  }
+  run.state = "working";
   let back: { page: NanoPage; url: string } | null = null; // ♊ GEMREVIEW2: a Lead plan leaves J's chat where it was
   try {
     const page = await nanoPage(pleo, deps);
@@ -477,10 +501,12 @@ async function pump(pleo: string, deps: NanoDeps): Promise<void> {
       run.drawings = got.blocks.map((b, i) => { const f = join(cd, `${run.id}-${i + 1}.${b.lang}`); writeFileSync(f, b.code); return { lang: b.lang, path: rel(pleo, f), bytes: Buffer.byteLength(b.code) }; });
     }
     run.text = got.text; run.chatUrl = got.chatUrl; run.state = "done";
+    markOk(pleo);
     if (!run.pictures.length) run.step = run.drawings?.length ? `Gemini answered in words and ${run.drawings.length} drawing${run.drawings.length > 1 ? "s" : ""} (open Review)` : "Gemini answered in words only (ask it to make or edit a picture)";
     if (got.tooBig) run.step = `${run.step ?? ""}${run.step ? " · " : ""}${got.tooBig} code block${got.tooBig > 1 ? "s" : ""} over ${BLOCK_MAX_BYTES >> 10} KB left out`;
   } catch (e) {
     run.state = "failed"; run.error = String((e as Error).message ?? e).split("\n")[0]!.slice(0, 400);
+    if (e instanceof GeminiOutError) { markOut(pleo, e); if (pressedByJ(run)) queueForReturn(pleo, run.intoChat); run.out = e.until.toISOString(); }
     if (/not signed in/.test(run.error)) { link.signedIn = false; if (link.page) { await showWindow(link.page, true); link.hidden = false; } } // sign-in needs the window
   }
   if (back && !back.page.isClosed() && back.page.url() !== back.url && /\/app(\/|$)/.test(back.url)) await back.page.goto(back.url, { waitUntil: "domcontentloaded" }).catch(() => undefined);
@@ -506,6 +532,8 @@ export async function nanoState(pleo: string, deps: NanoDeps = {}, check = false
     now: link.current ? strip(link.current) : null, waiting: link.queue.map(strip), runs: readRuns(pleo, 30, (r) => r.from !== "coordinator" && r.title !== "♊ Neon round") /* ♊ NEONLEAD: Neon's rounds are on its own row */ /* ♊ GEMREVIEW2: Lead plans are not J's pictures or chats */, said: link.said,
     /* 🤖 GEMINIMAKE: this Helper sends into a chat J picks (a Builder seeing no `chats` says to update the Helper), and the chat the window shows now. */
     chats: true as const, chatNow: open ? chatLink(link.page!.url(), deps.url ?? GEMINI_URL) : null,
+    /* ♊ NEONLEAD: Gemini out of usage, and until when (agents/ext/nano/usage.json) */
+    usage: readUsage(pleo),
   };
 }
 

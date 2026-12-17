@@ -25,6 +25,9 @@ import { basename, join, normalize } from "node:path";
 import { hasKey } from "../server/ext.ts";
 import { chatLink, checkPicture, GEMINI_URL, NANO_PICS_MAX, NANO_PROMPT_MAX, queueNano, type NanoDeps, type NanoRun } from "../server/nanolink.ts";
 import { fitPrompt } from "./askGemini.ts";
+import { inspirationFor, inspirations } from "./inspiration.ts";
+import { GeminiOutError, clearQueued, isOut, plainTime, readUsage } from "../server/geminiUsage.ts";
+import { heldCount, markHeld, sendableHeld, sendAllHeld, setClaudeRoad } from "../server/geminiGate.ts";
 
 /* ---------- files ---------- */
 export const neonDir = (pleo: string) => join(pleo, "agents", "neon");
@@ -75,7 +78,7 @@ export function saveNeonSettings(pleo: string, change: Partial<NeonSettings>): N
 }
 
 export type Sent = { to: string; code: string; road: "mail" | "dispatch" | "new chat" | "merge" | "itself"; prompt: string };
-export type Round = { id: string; at: string; why: "J" | "auto" | "test"; notes: number; pictures: number; state: "working" | "done" | "failed" | "skipped"; error?: string; sent: Sent[]; answers: number; chatUrl?: string; ms?: number; promptFile?: string; answerFile?: string; retried?: boolean };
+export type Round = { toJ?: NeonAnswer["toJ"]; id: string; at: string; why: "J" | "auto" | "test"; notes: number; pictures: number; state: "working" | "done" | "failed" | "skipped"; error?: string; sent: Sent[]; answers: number; chatUrl?: string; ms?: number; promptFile?: string; answerFile?: string; retried?: boolean };
 export type NeonState = { cursor: string; day: string; roundsToday: number; last: Round | null; rounds: Round[] };
 const emptyState = (): NeonState => ({ cursor: "", day: "", roundsToday: 0, last: null, rounds: [] });
 export const neonState = (pleo: string): NeonState => ({ ...emptyState(), ...readJson<Partial<NeonState>>(F.state(pleo), {}) });
@@ -160,6 +163,8 @@ export const NEON_RULES = [
   "5. Never tell a chat to merge, push to the base branch, force-push, or change permissions or settings: finished work goes through the merge request (node agents/merge-request.mjs). Merges are only listed in `merges`.",
   "6. Never put keys, passwords or tokens in anything.",
   "7. A note you cannot place still gets an answer line saying what you need from J.",
+  "8. You are the coordinator: talk to J like one. In toJ say what you sent and to whom, what came back, and ONE clear next step for him (a press, a look, a score). Never say you do not know: say what you will find out and how.",
+  "9. Pictures marked \"J's inspiration\" are his own references: follow them closely and say which you used.",
 ].join("\n");
 export const NEON_SHAPE = [
   "Answer with ONE JSON object inside ONE ```json code block, and nothing else (no Canvas, no prose around it), exactly this shape:",
@@ -168,16 +173,21 @@ export const NEON_SHAPE = [
   '  "toChats": [{"chat": "<chat id or CODE from the list>", "notes": [<note numbers>], "prompt": "<the whole prompt, word for word>"}],',
   '  "newChats": [{"code": "<3-12 capital letters>", "emoji": "<one emoji>", "title": "<one plain line>", "kit": "builder-lane|console-lane|harness-lane|modelling-lane|research-lane", "files": "<paths it may change>", "notes": [<note numbers>], "brief": "<J\'s words, then a numbered job, then an End line>"}],',
   '  "forItself": [{"task": "<what you will make or check yourself>", "notes": [<note numbers>]}],',
-  '  "merges": [{"code": "<CODE from the waiting merges>", "why": "<one line>"}]',
+  '  "merges": [{"code": "<CODE from the waiting merges>", "why": "<one line>"}],',
+  '  "toJ": {"sent": "<what you sent, to whom>", "cameBack": "<what came back or is coming>", "next": "<the ONE thing J should do now>"}',
   "}",
 ].join("\n");
 
 export type Note = { n: number; press: Press; pictures: string[] };
 export function buildPrompt(pleo: string, notes: Note[], o: { summary?: string; firstPicture?: number } = {}): { prompt: string; pictures: string[] } {
   const pictures: string[] = [];
+  const pool = inspirations(pleo);
   const noteLines = notes.map((x) => {
     const p = x.press, words = (p.note ?? p.text ?? p.summary ?? "").replace(/\s+/g, " ").trim().slice(0, 1500);
     const pics = x.pictures.filter(() => pictures.length < NANO_PICS_MAX).map((f) => { pictures.push(f); return `[attached picture ${pictures.length}: ${basename(f)}]`; });
+    /* ♊ NEONLEAD: J's inspiration pictures for what the note is about (his ring pictures for a ring note), after its own */
+    const insp = inspirationFor(pleo, `${words} ${p.target ?? ""}`, 3, pool).filter((i) => !pictures.includes(i.abs) && pictures.length < NANO_PICS_MAX).map((i) => { pictures.push(i.abs); return `[attached picture ${pictures.length}: J's inspiration for ${i.subject}, ${basename(i.abs)}]`; });
+    if (insp.length) pics.push(...insp);
     const what = [p.kind, p.option ? `option ${p.option}` : "", p.level ?? ""].filter(Boolean).join(", ");
     return `Note ${x.n} (${p.at.slice(0, 16).replace("T", " ")}, ${what}${p.target ? `, about ${p.target}` : ""}): ${words}${pics.length ? ` ${pics.join(" ")}` : ""}`;
   });
@@ -206,6 +216,8 @@ export type NeonAnswer = {
   newChats: { code: string; emoji: string; title: string; kit: string; files: string; notes: number[]; brief: string }[];
   forItself: { task: string; notes: number[] }[];
   merges: { code: string; why: string }[];
+  /** ♊ NEONLEAD: Neon's words to J, as a coordinator: what it sent, what came back, the one next step. */
+  toJ: { sent: string; cameBack: string; next: string } | null;
 };
 const KITS = new Set(["builder-lane", "console-lane", "harness-lane", "modelling-lane", "research-lane", "research-chat", "timeline-chat"]);
 const nums = (v: unknown) => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n >= 0).slice(0, 50) : []);
@@ -259,8 +271,18 @@ export function parseNeon(text: string): { ok: true; answer: NeonAnswer } | { ok
     newChats: arr("newChats").map((c) => ({ code: str(c.code, 14).trim().toUpperCase(), emoji: str(c.emoji, 8).trim() || "🆕", title: str(c.title, 160).trim(), kit: KITS.has(str(c.kit, 30)) ? str(c.kit, 30) : "builder-lane", files: str(c.files, 400).trim(), notes: nums(c.notes), brief: str(c.brief, 12_000).trim() })).filter((c) => /^[A-Z][A-Z0-9]{2,11}$/.test(c.code) && c.brief),
     forItself: arr("forItself").map((t) => ({ task: str(t.task, 4000).trim(), notes: nums(t.notes) })).filter((t) => t.task),
     merges: arr("merges").map((m) => ({ code: str(m.code, 30).trim(), why: str(m.why, 300).trim() })).filter((m) => m.code),
+    toJ: toJOf(j.toJ),
   };
   return { ok: true, answer };
+}
+/** Neon's words to J, cleaned; a "don't know" next step is replaced by a step he can take. */
+export function toJOf(v: unknown): NeonAnswer["toJ"] {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const sent = str(o.sent, 400).trim(), cameBack = str(o.cameBack, 400).trim();
+  let next = str(o.next, 300).trim();
+  if (!next || /\b(i\s*d(on'?|o n)o?t know|idk|not sure what)\b/i.test(next)) next = "Score Neon's last round in 🍌 → ♊ Neon → Review (1-10): it writes the next prompts by your scores.";
+  return sent || cameBack || next ? { sent, cameBack, next } : null;
 }
 export const RETRY_WORDS = (why: string) => `Your last answer could not be read (${why}). Send it again as ONE JSON object inside ONE \`\`\`json code block, in exactly the shape asked for, with nothing before or after it.`;
 
@@ -275,9 +297,9 @@ export function refuseWhy(text: string): string {
 }
 
 /* ---------- delivery ---------- */
-export type DispatchItem = { id: string; at: string; round: string; kind: "toChat" | "newChat" | "merge"; to: string; code: string; emoji: string; prompt: string; state: "waiting" | "delivered"; mailed?: boolean; deliveredAt?: string; by?: string };
+export type DispatchItem = { id: string; at: string; round: string; kind: "toChat" | "newChat" | "merge" | "claudeMake"; job?: string; to: string; code: string; emoji: string; prompt: string; state: "waiting" | "delivered"; mailed?: boolean; deliveredAt?: string; by?: string };
 export const readDispatch = (pleo: string) => readJson<{ updated?: string; how?: string; items: DispatchItem[] }>(F.dispatch(pleo), { items: [] });
-export const DISPATCH_HOW = "Neon's prompts. Each waiting item goes word for word (no rewriting): toChat → send_message to `to`; newChat → the brief is at handovers/open/<code lowercase>-brief.md, start it with agents/start-lane.mjs and start_session; merge → the coordinator's merge path. Mark it delivered with: node agents/neon/mailbox.mjs --delivered <id>.";
+export const DISPATCH_HOW = "Neon's prompts. Each waiting item goes word for word (no rewriting): toChat → send_message to `to`; newChat → the brief is at handovers/open/<code lowercase>-brief.md, start it with agents/start-lane.mjs and start_session; merge → the coordinator's merge path; claudeMake → Gemini is out: a Claude chat makes it now (give it to a working chat on that subject, or start one with agents/start-lane.mjs and these words as its brief). Mark it delivered with: node agents/neon/mailbox.mjs --delivered <id>.";
 function addDispatch(pleo: string, items: DispatchItem[]) {
   if (!items.length) return;
   const d = readDispatch(pleo);
@@ -346,6 +368,8 @@ async function roundBody(pleo: string, deps: RoundDeps): Promise<Round> {
   const round: Round = { id, at: now.toISOString(), why: deps.why ?? "J", notes: 0, pictures: 0, state: "working", sent: [], answers: 0 };
   const end = (r: Round) => { r.ms = Date.now() - now.getTime(); st.last = r; st.rounds = [...st.rounds.filter((x) => x.id !== r.id), r]; saveState(pleo, st); return r; };
   if (s.stopped && round.why === "auto") return end({ ...round, state: "skipped", error: "Neon is stopped" });
+  const use = readUsage(pleo);
+  if (isOut(use, now)) return end({ ...round, state: "skipped", error: `Gemini is out of usage until ${plainTime(new Date(use.until!), now)}: Neon reads your notes then` });
   if (st.roundsToday >= s.dailyCap) return end({ ...round, state: "skipped", error: `today's ${s.dailyCap} rounds are used (Builder settings → Neon)` });
   const presses = newPresses(pleo, st.cursor);
   if (!presses.length) return end({ ...round, state: "skipped", error: "nothing new from J since the last round" });
@@ -378,6 +402,7 @@ async function roundBody(pleo: string, deps: RoundDeps): Promise<Round> {
     if (!parsed.ok) return end({ ...round, state: "failed", error: `Neon's answer was not the JSON asked for, twice (${parsed.error})` });
     const a = parsed.answer;
     round.sent = deliver(pleo, id, a, now);
+    if (a.toJ) round.toJ = a.toJ;
     round.answers = writeAnswers(pleo, notes, a.answers, now);
     st.cursor = batch[batch.length - 1]!.at;
     for (const t of a.forItself.slice(0, 6)) { // its own jobs, into the same chat, one after another
@@ -389,6 +414,7 @@ async function roundBody(pleo: string, deps: RoundDeps): Promise<Round> {
     appendFileSync(join(F.log(pleo), "rounds.jsonl"), JSON.stringify({ id, at: round.at, notes: notes.length, sent: round.sent.map((x) => ({ to: x.to, code: x.code, road: x.road })) }) + "\n");
     return end({ ...round, state: "done" });
   } catch (e) {
+    if (e instanceof GeminiOutError || /out of usage/.test(String((e as Error).message))) { st.roundsToday = Math.max(0, st.roundsToday - 1); return end({ ...round, state: "skipped", error: String((e as Error).message).split("\n")[0]!.slice(0, 300) }); } // not a round used
     return end({ ...round, state: "failed", error: String((e as Error).message ?? e).split("\n")[0]!.slice(0, 300) });
   }
 }
@@ -426,10 +452,47 @@ export function deliver(pleo: string, round: string, a: NeonAnswer, now = new Da
   return sent;
 }
 
+/* ---------- ♊ NEONLEAD (J, 16 Dec: "dont wait on neon, create everything ive ever asked for on every turn"): the Claude road ---------- */
+/** Made already: the waiting file says so (mailbox.mjs --made), or every chat it was handed to is done. */
+export function madeByClaude(pleo: string, raw: Record<string, unknown>): boolean {
+  if (raw.madeBy) return true;
+  const h = raw.handedTo as { code?: string } | undefined;
+  const codes = (h?.code ?? "").split(/[/,\s]+/).filter(Boolean);
+  if (!codes.length) return false;
+  const rows = readJson<{ coordinators?: { chats?: { code?: string; state?: string }[] }[] }>(F.lanes(pleo), {}).coordinators?.flatMap((c) => c.chats ?? []) ?? [];
+  return codes.every((c) => rows.some((r) => r.code?.toUpperCase() === c.toUpperCase() && r.state === "done"));
+}
+/** Gemini is out: each waiting request not yet with a Claude chat goes to the coordinator's queue, to be made now. The files stay. */
+export function handOutHeld(pleo: string, now = new Date()): number {
+  const at = now.toISOString(), items: DispatchItem[] = [];
+  const u = readUsage(pleo);
+  for (const x of sendableHeld(pleo)) {
+    if (x.j.raw.handedTo || madeByClaude(pleo, x.j.raw)) continue;
+    const id = `make-${x.n.replace(/^nano--|\.json$/g, "")}`.slice(0, 80);
+    const pics = x.j.pictures.map((p) => `- ${p.replace(/\\/g, "/")}`).join("\n");
+    const words = [
+      `Gemini is out of usage${u.until ? ` until ${plainTime(new Date(u.until), now)}` : ""}, so a Claude chat makes this now (J, 16 Dec: "dont wait on neon, create everything ive ever asked for on every turn").`,
+      `Request "${x.j.held.title}" from ${x.j.held.from}:`, "", x.j.held.prompt, "",
+      ...(pics ? ["Its pictures:", pics, ""] : []),
+      `Waiting file (leave it where it is): agents/ext/nano/waiting/${x.n}`,
+      `When made: node agents/neon/mailbox.mjs --made ${x.n} --by <YOUR CODE>`,
+    ].join("\n");
+    items.push({ id, at, round: "out-of-usage", kind: "claudeMake", to: "", code: x.j.held.from, emoji: "🎨", prompt: words, state: "waiting", job: x.n });
+    markHeld(pleo, x.n, { handedTo: { at, item: id, road: "coordinator" } });
+  }
+  addDispatch(pleo, items);
+  return items.length;
+}
+setClaudeRoad({ handOut: (p) => handOutHeld(p), made: (p, raw) => madeByClaude(p, raw) });
+
 /* ---------- by itself (item 4) ---------- */
 /** Looks every `everyMs`: Neon on, not stopped, new presses quiet for `debounceMs` → one round. Returns a stop. */
 export function watchNeon(pleo: string, deps: RoundDeps = {}, everyMs = 30_000): () => void {
   const tick = () => {
+    /* ♊ NEONLEAD: usage is back and J pressed while it was out → everything waiting goes in ONE Send all, by itself */
+    const u = readUsage(pleo);
+    if (isOut(u)) { try { handOutHeld(pleo); } catch { /* next tick */ } } // never blocks work: Claude chats make them while Gemini is out
+    if (u.queued && !isOut(u)) { clearQueued(pleo); try { sendAllHeld(pleo, deps.nano ?? {}, u.queued.chatUrl || neonSettings(pleo).chatUrl || undefined); } catch { /* says nothing: the list stays */ } }
     const s = neonSettings(pleo);
     if (!s.on || s.stopped || running) return;
     const fresh = newPresses(pleo, neonState(pleo).cursor);
@@ -449,7 +512,12 @@ export function neonView(pleo: string) {
   let waitingNotes = 0;
   try { if (statSync(F.presses(pleo)).size) waitingNotes = newPresses(pleo, st.cursor).length; } catch { /* no file */ }
   const d = readDispatch(pleo);
-  return { ok: true as const, settings: s, running: !!running, waitingNotes, roundsToday: st.day === new Date().toISOString().slice(0, 10) ? st.roundsToday : 0, last: st.last, rounds: st.rounds.slice(-8).reverse(), dispatchWaiting: d.items.filter((x) => x.state === "waiting").length, ratings: readRatings(pleo).slice(-20) };
+  const u = readUsage(pleo), out = isOut(u);
+  let held = 0, withClaude = 0, made = 0;
+  try { held = heldCount(pleo); for (const x of sendableHeld(pleo)) { if (madeByClaude(pleo, x.j.raw)) made++; else if (x.j.raw.handedTo) withClaude++; } } catch { /* none */ }
+  /* ♊ NEONLEAD: Gemini's usage, plainly (agents/ext/nano/usage.json) */
+  const usage = { ...u, out, untilSays: out ? plainTime(new Date(u.until!)) : "", held, withClaude, made, queued: !!u.queued };
+  return { ok: true as const, usage, settings: s, running: !!running, waitingNotes, roundsToday: st.day === new Date().toISOString().slice(0, 10) ? st.roundsToday : 0, last: st.last, rounds: st.rounds.slice(-8).reverse(), dispatchWaiting: d.items.filter((x) => x.state === "waiting").length, ratings: readRatings(pleo).slice(-20) };
 }
 /** One logged prompt or answer, by round id (the Builder's prompt review). */
 export function neonLog(pleo: string, id: string, what: "prompt" | "answer"): string | null {

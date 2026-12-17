@@ -190,7 +190,12 @@ export async function POST(request: Request) {
       await context.close();
       return NextResponse.json({ ok: true, page: stillsAsked.page, stills, missed, took: took() });
     }
-    const context = await browser.newContext({ viewport: { width, height: screenH }, deviceScaleFactor: 1 });
+    const context = await browser.newContext({ viewport: { width, height: screenH }, deviceScaleFactor: 1, serviceWorkers: "block" });
+    await context.addInitScript(() => {
+      const refuse = function () { throw new Error("Zip inspection runs with no external sockets."); };
+      Object.defineProperty(window, "WebSocket", { value: refuse });
+      Object.defineProperty(window, "EventSource", { value: refuse });
+    }, null);
     const page = await context.newPage();
     /* The repository's preview screens, read as its own code builds them (`boardStates.ts`): its scripts run here, and only here, with nothing reachable but the zip's own files. */
     /*

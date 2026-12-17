@@ -30,7 +30,7 @@ import { noisy, pixelBox } from "@/features/models/anvil/pixels";
 import { movesOf, ringLight, secondsOf, tour, type Move, type Pane } from "./fit";
 import { FpHands, HandPass, room } from "./hands";
 import { lookDir } from "./aimRules";
-import { HeldCopy, loadHeld, ringLevel, type HeldModel } from "./item";
+import { HeldCopy, lightTint, loadHeld, ringLevel, type HeldModel } from "./item";
 import { HeldMan } from "./man";
 import { GenWorld } from "@/features/models/genWorld";
 import { chosenFov } from "@/features/playtest/fov";
@@ -438,7 +438,9 @@ export class HeldStage {
     this.flash.intensity = firing ? 14 : 0; this.flash.position.set(muzzle.x, 1.4, muzzle.z + 0.9);
     if (kind === "ring") this.ringLights(now.clip ?? "", dt);
     else { this.glow.intensity = ease(this.glow.intensity, lit ? 10 : 0, 6); this.glow.position.set(0.25, 1.35, 0.65); this.fistLight.intensity = 0; }
-    this.glow.color.set(kind === "ring" ? 0x58ff86 : /blue/i.test(this.model.url) ? 0x6fb7ff : /red/i.test(this.model.url) ? 0xff6a55 : 0x9dffb0);
+    const tint = lightTint(this.man.item?.root ?? this.hands.item?.root); /* 💍 RINGREDO: a model that carries its light colour shines in it */
+    if (tint) { this.glow.color.copy(tint); this.fistLight.color.copy(tint); }
+    else { this.glow.color.set(kind === "ring" ? 0x58ff86 : /blue/i.test(this.model.url) ? 0x6fb7ff : /red/i.test(this.model.url) ? 0xff6a55 : 0x9dffb0); this.fistLight.color.set(0x3cff6e); }
   }
   /** Your eye: bobbing with the walk, turned where you look, the kick lifting it. */
   private placeEye(a: number) {
