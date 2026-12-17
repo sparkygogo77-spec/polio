@@ -90,7 +90,7 @@ const sandboxes = () => st().models.filter((m) => m.url && /creatures\//.test(m.
   const pane = src("src/features/hub/BehaviourPane.tsx"), fm = src("src/features/models/float/FloatModels.tsx"), pick = src("src/features/models/float/IterPick.tsx");
   check("7. The sandbox's pane lets presses through Mark up (its prompt can be typed in while marking)", /data-behaviour-pane="" data-model-pane="" data-markup-pass=""/.test(pane));
   check("7b. The sandbox prompt sends an iterations count (off, 3, 6, 9) with its words",
-    /withIterations\(promptText\(name, pathOf\(url\), words, others\), iters\)/.test(pane) && /<IterPick value=\{iters\} set=\{setIters\} where="sandbox-prompt" \/>/.test(pane) && /ITERATIONS\.map/.test(pick));
+    /withIterations\(promptText\(name, pathOf\(url\), body, others\), iters\)/.test(pane) && /<IterPick value=\{iters\} set=\{setIters\} where="sandbox-prompt" \/>/.test(pane) && /ITERATIONS\.map/.test(pick));
   check("7c. The mark-up's own prompt (Mark models) asks for iterations too", /note=\{withIterations\([^]{0,200}, iters\)\}/.test(fm) && /<IterPick value=\{iters\} set=\{setIters\} where="markup" \/>/.test(fm));
 }
 

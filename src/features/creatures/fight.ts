@@ -246,11 +246,12 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
       const hit = contactOf(f, foe);
       if (f.charger?.leaps && gap <= Math.max(1, 1.5 * f.r)) {
         f.charging = false; f.phase = "windup"; f.t = 0;
-      } else if (hit.gap <= Math.max(reachNow(f), f.speed * dt)) {
+      } else if (hit.gap <= reachNow(f)) {
+        // A predicted step is not contact. The target can still turn or move out of the way.
         const e = resolveStrike(f, foe, Math.max(0, hit.gap), rand, true);
         if (e.kind === "hit") e.at3 = hit.at.map((v) => Math.round(v * 1000) / 1000) as V3c;
         out.push(e);
-        f.speed = 0; f.charging = false; f.phase = "impact"; f.t = f.charger!.impact;
+        wantSpeed = 0; f.speed = 0; f.charging = false; f.phase = "impact"; f.t = f.charger!.impact;
       } else if (f.t <= 0) {
         out.push({ kind: "whiff", from: f.id, to: foe.id, at: [f.x, f.z] });
         f.charging = false; f.phase = "recover"; f.t = f.charger!.recover;

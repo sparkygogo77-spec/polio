@@ -61,7 +61,7 @@ const swap = readFileSync(new URL("../src/features/agents/RoundSwap.tsx", import
 const pane = readFileSync(new URL("../src/features/hub/BehaviourPane.tsx", import.meta.url), "utf8");
 const fm = withParts(new URL("../", import.meta.url), "src/features/models/float/FloatModels.tsx");
 check("8. A round's All in model view opens one sandbox (not side-by-side views)", /if \(f\.sandbox\) \{ f\.sandbox\(/.test(swap));
-check("9. The pane: a strip of every model, Add a model, a guest pane with Swap, Remove, verdict and words", ["data-sandbox-strip", "data-sandbox-add", "data-guest-pane", "data-sandbox-swap", "data-sandbox-remove", "data-sandbox-prompt", "<TakeVerdict name={m.name} />"].every((x) => pane.includes(x)));
-check("10. Words go as a Builder send (a say press to the coordinator)", /postPress\(\{ kind: "say", target: "coordinator", text: promptText\(/.test(pane));
-check("11. The model view: a click on a model selects its pane, on the ground sends the selected one there", /st\?\.who\(e\.clientX, e\.clientY\)/.test(fm) && /st\.walkTo\(inSandbox \? sbSel : "main"/.test(fm));
+check("9. The pane: a strip of every model, Add a model, a guest pane with Swap, Remove, verdict and words", ["data-sandbox-strip", "data-sandbox-add", "data-guest-pane", "data-sim-swap", "data-sandbox-remove", "data-sandbox-prompt", "<TakeVerdict name={m.name} />"].every((x) => pane.includes(x)));
+check("10. Words go as a Builder send (a say press to the coordinator)", /postPress\(pp\.press\(\{ kind: "say", target: "coordinator", text: withIterations\(promptText\(/.test(pane));
+check("11. The model view: Shift-click selects a model and an ordinary click attacks, on the ground sends the selected one there", /st\?\.who\(e\.clientX, e\.clientY\)/.test(fm) && fm.includes("e.shiftKey || hit.id === me") && fm.includes("st.attack(me, hit.id)") && /st\.ping\(inSandbox \? sbSel : "main"/.test(fm));
 done();

@@ -42,7 +42,7 @@ check("12. Every creature opens in a world: kraken on the ocean floor, spider an
 check("13. Items and scene files still open alone; the spider keeps its cave course in the Creatures room", simFor(H + encodeURIComponent("models_glb/yellow_lantern.glb")) === null && simFor(H + encodeURIComponent("creatures/shark/ocean/env_ocean_newworld5.glb")) === null && sceneOf("creature:spider").course === "tunnel");
 
 /* The viewer. */
-check("14. In a world the creature lives (startLife), never the file's clips heaped together", /this\.startLife\(w\.floor\)/.test(v) && /private startLife\(floor: boolean\)[^]{0,1500}?this\.mixer\.stopAllAction\(\)/.test(v) && /if \(this\.life && !(this\.paused|held)\) \{? ?this\.stepLife\(real\);/.test(v));
+check("14. In a world the creature lives (startLife), never the file's clips heaped together", /this\.startLife\(w\.floor\)/.test(v) && /function startLife\(this: ModelStage, floor: boolean\)[^]{0,2600}?this\.mixer\.stopAllAction\(\)/.test(src("src/features/models/stage/life.ts")) && /if \(this\.life && !(this\.paused|held)\) \{? ?this\.stepLife\(real\);/.test(v));
 check("15. A pressed clip goes through the life (layered or made the base), Hurt too", /playOnly\(name: string\) \{[^]{0,200}?if \(this\.life\) \{ this\.doClip\(name\); return; \}/.test(v) && /if \(clip && this\.life\) this\.layerClip\(clip\.name\);/.test(v));
 check("16. Layers blend from the base's pose (saveOriginalState each frame), never the T-pose", /_bindings[^]{0,80}?saveOriginalState\(\)/.test(v));
 check("17. ☀ toggles shaders and no longer turns the camera to the sun", /data-model-shaders=/.test(bar) && /st\?\.setShaders\(on\)/.test(bar) && !/onClick=\{\(\) => \{ stage\(\)\?\.lookAtSun\(\)/.test(bar) && /setShaders\(on: boolean\) \{[^]{0,500}?castShadow = on/.test(v) && !/setShaders\(on: boolean\) \{[^]{0,700}?setView/.test(v));
@@ -72,7 +72,7 @@ check("22. A chunk has seagrass, kelp stays under the surface", grass.length > 1
 check("23. 5 × 5 chunks round the camera; steps are filled down to the lowest neighbour (no holes)", chunksAround(10, 10).length === 25 && CHUNK === 32 && columnDepth("sea", 7, 9) >= 1);
 const g = src("src/features/models/genWorld.ts");
 check("24. Cheap: one block mesh and one plant mesh per chunk (instanced), far chunks freed, blocks cast no shadow", g.includes("new THREE.InstancedMesh(BLOCK") && g.includes("new THREE.InstancedMesh(CROSS") && g.includes("im.dispose()") && g.includes("blocks.castShadow = false") && v.includes("this.gen.follow(t.x, t.z)"));
-check("25. Speed scales with the model's size; Swap shows only the loaded animal's takes", v.includes("L.speed * this.sized * t") && src("src/features/hub/BehaviourPane.tsx").includes("const creatures = mine ? [mine] : all;"));
+check("25. Speed scales with the model's size; Swap shows only the loaded animal's takes", v.includes("strideCadence(this.sized, L.speed).speed") && src("src/features/hub/BehaviourPane.tsx").includes("const creatures = mine ? onlyKept(mine) : all;"));
 
 /* J, 1 Dec (the Play sandbox picture): "these views and all views should remain in the workspace, make it optimal". */
 const play = src("src/features/playtest/Playtest.tsx");
