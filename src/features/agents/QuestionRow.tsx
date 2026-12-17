@@ -26,9 +26,16 @@ export function QuestionRow({ style, line = false }: { style?: React.CSSProperti
   if (!chips.length) return null;
   const now = chipOf(chips, on);
   return (
-    <div ref={row} data-question-row-line={line ? "" : undefined} onWheel={line ? (e) => { e.currentTarget.scrollLeft += e.deltaY || e.deltaX; } : undefined} data-question-row={chips.length} data-question-row-on={now?.chat ?? ""} role="group" aria-label="Questions from the chats" onPointerDown={(e) => e.stopPropagation()}
+    <div ref={row} data-question-row-line={line ? "" : undefined} onWheel={line ? (e) => { e.currentTarget.scrollLeft += e.deltaY || e.deltaX; } : undefined} data-question-row={chips.length} data-question-row-on={now?.chat ?? ""} role="group" aria-label="Questions from the chats" tabIndex={line ? 0 : undefined}
+      onKeyDown={line ? (e) => {
+        if (e.target !== e.currentTarget || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.scrollLeft += e.key === "ArrowLeft" ? -160 : 160;
+      } : undefined}
+      title={line ? "Scroll sideways with the wheel or focus this row and use the arrow keys" : undefined} onPointerDown={(e) => e.stopPropagation()}
       style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, ...(line ? { flexWrap: "nowrap" as const, overflowX: "auto" as const, scrollbarWidth: "none" as const, flex: "none" } : { flexWrap: "wrap" as const }), paddingLeft: 7, borderLeft: `3px solid ${now?.tone ?? "rgba(255,255,255,.25)"}`, ...style }}>
-      <span style={{ fontSize: 10.5, fontWeight: 700, color: "#a9b6c8", marginRight: 2, whiteSpace: "nowrap" }}>Questions</span>
+      <span style={{ fontSize: 10.5, fontWeight: 700, color: "#a9b6c8", marginRight: 2, whiteSpace: "nowrap" }}>Questions{line && chips.length > 1 ? <span aria-hidden> ↔</span> : null}</span>
       {chips.map((c) => {
         const lit = now?.chat === c.chat;
         const at = lit && on ? c.ids.indexOf(on) : -1;

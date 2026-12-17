@@ -637,7 +637,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
       const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA");
       const L = live.current;
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); if (L.tweaking) setTweaking(false); else L.onClose(); return; }
-      if (typing) return;
+      if (typing || (t?.hasAttribute?.("data-question-row-line") && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) return;
       let used = true;
       if (e.key === "ArrowRight") L.go(swapStep(L.at, 1, L.n));
       else if (e.key === "ArrowLeft") L.go(swapStep(L.at, -1, L.n));
