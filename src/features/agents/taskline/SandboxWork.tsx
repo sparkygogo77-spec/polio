@@ -3,6 +3,8 @@
 import * as React from "react";
 import { HELPER_ORIGIN } from "../context";
 import { boardShown, useLive, usePrivate } from "../feed";
+import { GroupChat, astraName } from "./GroupChat";
+import { keepSentNotes } from "../coordpanel/sentNotes";
 import { scrub } from "../privacy";
 
 const lanes = [
@@ -30,6 +32,7 @@ export function laneUpdates(history: readonly {at:string; text:string; public?:b
 export function SandboxWork({ dock = false }: {dock?: boolean}) {
   const coord = useLive(s => s.lanes.feed?.coordinators.flatMap(c=>c.chats).find(c=>c.code==="C96" && !c.archived));
   const priv = usePrivate(s=>s.on);
+  const [group,showGroup] = React.useState(false);
   const [selected,select] = React.useState<number|null>(null);
   const [drafts,write] = React.useState<Record<string,string>>({});
   const [notice,setNotice] = React.useState<Record<string,string>>({});
@@ -54,15 +57,16 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
         body:JSON.stringify({kind:"say",target:coord.id,text:"["+code+"] "+draft.trim()})
       });
       if (!response.ok || !(await response.json()).ok) throw Error("not saved");
+      keepSentNotes("["+code+"] "+draft.trim(),{id:coord.id,label:astraName(coord.name)});
       write(d=>({...d,[code]:""}));
-      setNotice(n=>({...n,[code]:"Saved to Astra’s C96 inbox. Read during an active turn."}));
+      setNotice(n=>({...n,[code]:"Saved to Astra’s inbox. Read during an active turn."}));
     } catch {
       setNotice(n=>({...n,[code]:"Save unconfirmed. Check the Helper and inbox before retrying."}));
     } finally {clearTimeout(timer); sending.current=false; setBusy(false);}
   };
   const root = <aside data-astra-line={dock?"dock":"sandbox"} aria-label="Astra work and guidance"
     onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}
-    onKeyDown={e=>{e.stopPropagation(); if(e.key==="Escape")select(null)}}
+    onKeyDown={e=>{e.stopPropagation(); if(e.key==="Escape"){select(null);showGroup(false)}}}
     style={{...(dock?{marginTop:6}:{position:"relative",marginInline:"auto",flex:"0 1 530px",minWidth:0}),
       color:"#eef6ff",background:"#0d1421f7",border:"1px solid #40516b",borderRadius:10,boxShadow:"0 3px 12px #0003",containerType:"inline-size",font:"12px/1.4 system-ui"}}>
     <style>{`
@@ -70,7 +74,7 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
       [data-split-kind=model]:has([data-astra-line=sandbox]){container-type:inline-size}
       header:has([data-astra-line=sandbox]){z-index:50}
       [data-astra-line=sandbox] [data-astra-lane]{padding:0 2px;height:18px}
-      [data-astra-line=sandbox] form{position:absolute;top:100%;left:0;width:100%;border-radius:8px;background:#0d1421;box-shadow:0 8px 20px #0006}
+      [data-astra-line=sandbox] :is(form,[data-astra-pop]){position:absolute;top:100%;left:0;width:100%;border-radius:8px;background:#0d1421;box-shadow:0 8px 20px #0006}
       @container (max-width:680px){
         header:has([data-astra-line=sandbox]){flex-wrap:wrap;height:54px!important;gap:1px 5px}
         [data-astra-line=sandbox]{order:10;flex:1 0 100%!important}
@@ -81,19 +85,20 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
       [data-astra-lane]{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;padding:7px 2px;border-radius:6px;font-weight:600}
       [data-astra-lane]:hover,[data-astra-lane][aria-expanded=true]{background:#ffffff18}
       @container (max-width:365px){[data-astra-lane]{font-size:10px;gap:2px}[data-astra-brand]{font-size:10px}}
-      @container (max-width:295px){[data-astra-mark]{display:none}[data-astra-lane]{font-size:9px}}
+      @container (max-width:335px){[data-astra-mark]{display:none}[data-astra-lane]{font-size:9px}}
     `}</style>
     <div style={{display:"grid",gridTemplateColumns:"auto repeat(5,minmax(0,1fr))",alignItems:"center",padding:3}}>
-      <b data-astra-brand="" style={{padding:"0 5px"}}>Astra</b>
+      <button type="button" data-astra-brand="" aria-expanded={group} aria-label="Astra group chat" onClick={()=>showGroup(!group)} style={{padding:"0 4px",fontWeight:700,color:"#deccff"}}>{astraName(coord.name)}</button>
       {lanes.map(([id,name,tone],i)=>{
         const v=updates.get(id),summary=v?v.status+" · "+scrub(priv,v.detail):"No checkpoint yet";
         return <button key={id} type="button" data-astra-lane={id} style={{color:tone}} title={summary}
-          aria-label={name+" · "+summary} aria-expanded={i===selected} onClick={()=>select(i===selected?null:i)}>
+          aria-label={name+" · "+summary} aria-expanded={!group&&i===selected} onClick={()=>{showGroup(false);select(!group&&i===selected?null:i)}}>
           <span data-astra-mark="" aria-hidden>{marks[v?.status??""]??"·"}</span>{name}
         </button>;
       })}
     </div>
-    {selected!==null && <form onSubmit={send} style={{padding:12,borderTop:"1px solid #354359",maxHeight:"48vh",overflowY:"auto"}}>
+    {group && <div data-astra-pop=""><GroupChat/></div>}
+    {selected!==null && !group && <form onSubmit={send} style={{padding:12,borderTop:"1px solid #354359",maxHeight:"48vh",overflowY:"auto"}}>
       <strong style={{color}}>{label} · {current?.status??"Waiting"}</strong>
       {current && <time style={{marginLeft:8,color:"#bac8db"}} dateTime={current.at}>{new Date(current.at).toLocaleString()}</time>}
       <p role="status" style={{overflowWrap:"anywhere",margin:"6px 0 10px"}}>{current?scrub(priv,current.detail):"Awaiting the first checkpoint."}</p>
@@ -101,7 +106,7 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
         disabled={busy} value={draft} onChange={e=>{write({...drafts,[code]:e.target.value});setNotice({...notice,[code]:""})}}
         style={{boxSizing:"border-box",width:"100%",borderRadius:6,background:"#1b2a40",color:"white",padding:8,resize:"vertical"}}/>
       <div style={{display:"flex",alignItems:"center",gap:8,marginTop:6}}>
-        <span role="status" style={{flex:1,color:"#c3d3eb",fontSize:11}}>{notice[code]||"C96 inbox · Does not start a chat"}</span>
+        <span role="status" style={{flex:1,color:"#c3d3eb",fontSize:11}}>{notice[code]||"Astra inbox · Does not start a chat"}</span>
         <button type="submit" disabled={busy||!draft.trim()} style={{padding:"6px 10px",borderRadius:6,background:color,color:"#101622",fontWeight:700,opacity:busy || !draft.trim() ? 0.6 : 1}}>Send to Astra</button>
       </div>
     </form>}

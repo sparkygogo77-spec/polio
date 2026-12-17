@@ -8,6 +8,7 @@
  * are the same list as on the rounds. Under each note, what it led to.
  * The same notes as the stack over the line (`sentNotes`, `kept`), so a change here shows there.
  */
+import { GroupChat } from "../taskline/GroupChat";
 import * as React from "react";
 import { removeKept, useKept } from "@/features/markup/kept";
 import { markWord, rowWords } from "@/features/markup/edits";
@@ -136,6 +137,7 @@ export function NotesPage({ now }: { lastAt?: (id: string) => string; now: numbe
   React.useEffect(() => { loadSentNotes(); loadNotePics(); }, []);
   const stack = useStackNotes((s) => s.list);
   const kept = useTags((s) => s.tags);
+  const [group, showGroup] = React.useState(true);
   const [picking, setPicking] = React.useState("");
   const [shut, setShut] = React.useState<string[]>([]);
   React.useEffect(() => setShut(readShut()), []);
@@ -166,6 +168,8 @@ export function NotesPage({ now }: { lastAt?: (id: string) => string; now: numbe
   };
   return (
     <List name="notes">
+      <button type="button" aria-expanded={group} onClick={()=>showGroup(!group)} style={{background:"#233249",color:"#e4deff",borderRadius:6,padding:5}}>{group?"Fold group chat":"Show group chat"}</button>
+      {group && <GroupChat/>}
       <Answers />
       {marks.length ? <Part>To send · {marks.length}</Part> : null}
       {marks.map((e) => (
