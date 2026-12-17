@@ -43,6 +43,8 @@ export const SANDBOX_PANELS = [
   ["focus", "[data-focus-bar]"], // 🪟 SANDFACE: in the top bar now; here so it can never float back over the sandbox
   ["models list", "[data-anvil-menu]"],
   ["zombies HUD", "[data-zombies-hud]"], // 🧟 ZOMBIESAND: round, points, health, the 1911
+  ["rate drawer", "[data-rate-drawer]"], // 🗂 RATEDRAWER: the right edge; the model view steps over for it
+  ["change boxes", "[data-change-boxes]"], // 🗂 RATEDRAWER: what is new on the take, beside the model
 ];
 
 /** 📈 TOKENRISE2: the Usage page's sections, one under the other (Builder → C-Panel → Usage). */
