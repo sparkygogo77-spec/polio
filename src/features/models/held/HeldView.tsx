@@ -105,10 +105,10 @@ function Hotbar({ bar, w }: { bar: HeldBar; w: number }) {
   );
 }
 
-export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords = "Play with it", question, option, desc = "", diff = [], bar, style, paused, partVersions }: {
+export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords = "Play with it", question, option, desc = "", diff = [], bar, style, paused, partVersions, onSwapPart }: {
   url: string; name: string; /** the move this option is about (a round of moves) */ clip?: string; /** an attachment's own file, shown by itself */ part?: string; /** the shot's numbers now (a round's mix) */ feel?: Feel | null; label: string;
   /** One press: the sandbox, with it in your hand. */ onPlay?: () => void; playWords?: string;
-  /** 🎛 SANDGUN: the round's question and this option, for the parts' ratings; its words for what is new. */ question?: string; option?: string; partVersions?: Record<string,string>; desc?: string; diff?: readonly string[]; style?: React.CSSProperties;
+  /** 🎛 SANDGUN: the round's question and this option, for the parts' ratings; its words for what is new. */ question?: string; option?: string; partVersions?: Record<string,string>; onSwapPart?: (part: string) => void; desc?: string; diff?: readonly string[]; style?: React.CSSProperties;
   /** 🎛 SANDGUN2: the round's options, as a hotbar. */ bar?: HeldBar;
   /** ⭐ RATEPANEL: Space on the round view holds it still (undefined: its own button only). */ paused?: boolean;
 }) {
@@ -131,7 +131,25 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const reticle = useReticle(), design = DESIGNS.find((d) => d.id === reticle.design) ?? DESIGNS[0]!;
   const q = question ?? `held:${url}`, opt = option ?? "held";
   const ratings = useRates((s) => s.all);
-  const questionFor=(part:string)=>partVersions?.[part] ? name+"#part:"+part+":"+partVersions[part] : q;
+  const [swaps, setSwaps] = React.useState<Record<string,string>>({});
+  const [swapState, setSwapState] = React.useState("");
+  const variant = url.match(/astra96_gun_(?:olympia|1911)_(laurel|north|sun|onyx)\.glb/i)?.[1]?.toLowerCase();
+  const sibling = variant && ({laurel:"north", north:"laurel", sun:"onyx", onyx:"sun"} as Record<string,string>)[variant];
+  const partVersion = (part: string) => partVersions?.[part] ?? swaps[part];
+  const questionFor=(part:string)=>partVersion(part) ? name+"#part:"+part+":"+partVersion(part) : q;
+  const exchanging = React.useRef(0);
+  const changePart = async (id: string) => {
+    if (onSwapPart) { onSwapPart(id); return; }
+    if (!variant || !sibling || swapState === "Loading…") return;
+    const token = ++exchanging.current;
+    setSwapState("Loading…");
+    try {
+      const ok = await stage.current?.exchange(id, url.replace("_"+variant+".glb", "_"+sibling+".glb"));
+      if (token !== exchanging.current) return;
+      setSwapState(ok ? "" : "No matching joint");
+      if (ok) setSwaps(old => ({...old, [id]:old[id] ? "" : sibling}));
+    } catch { if (token === exchanging.current) setSwapState("Could not load this part"); }
+  };
   const forPart=(part:string)=>ratesOf(ratings,questionFor(part),opt);
   React.useEffect(() => { if (paused !== undefined) stage.current?.pause(paused); }, [paused, busy]);
   React.useEffect(() => {
@@ -195,7 +213,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const news = React.useMemo(() => newsOf(desc, diff), [desc, diff]), newMoves = (s?.moves ?? []).filter((m) => m.own);
   const ticks = news.length + newMoves.length, ticked = [...seen].length;
   /* 🎛 SANDGUN3 (note 169): a part's score is the option's and goes with the same part wherever it turns up again */
-  const rate = (p: string, n: number) => { const q=questionFor(p); const next = setPart(ratesOf(useRates.getState().all, q, opt), p, n); keepRates(q, opt, next); const t = s?.tags.find((x) => x.part === p); if (t && !partVersions) keepCarried(p, t.sig, next.parts[p] ?? null); };
+  const rate = (p: string, n: number) => { const q=questionFor(p); const next = setPart(ratesOf(useRates.getState().all, q, opt), p, n); keepRates(q, opt, next); const t = s?.tags.find((x) => x.part === p); if (t && !partVersions && !variant) keepCarried(p, t.sig, next.parts[p] ?? null); };
   /* the parts the option's words call new ("make sure the selected parts are shown as whats new") */
   const isNew = (p: string) => news.some(n => n.toLowerCase().includes(p.toLowerCase()));
   const slots = s?.slots() ?? [];
@@ -219,6 +237,22 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
     }
   }, [url, busy]);
   const start = React.useRef([0, 0]);
+  const hold = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancelHold = () => { clearTimeout(hold.current); hold.current = undefined; };
+  React.useEffect(() => {
+    setSwaps({}); setSwapState("");
+    return () => { cancelHold(); exchanging.current++; };
+  }, [url, name, clip, part]);
+  React.useEffect(() => {
+    if (!busy && openTag && rating) stage.current?.setLit(openTag);
+  }, [busy, openTag, rating]);
+  React.useEffect(() => {
+    if (busy || !stage.current) return;
+    for (const p of stage.current.partNames()) {
+      const length = draft(p,"Stretch");
+      if (length) stage.current.stretch(p, parseInt(length,10));
+    }
+  }, [busy, swaps]);
   const select = (part: string) => { setOpenTag(part); s?.setLit(part); };
   const boxes = rating && s && big ? s.tags.map((t,i,all) => {
     const split = Math.ceil(all.length/2), left = i < split, row = left ? i : i-split;
@@ -253,7 +287,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
       style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0, minHeight: 0, overflow: "hidden", color: INK, font: FONT, textShadow: "none", ...style }}>
       <div ref={box} tabIndex={0} data-held-room="" onKeyDown={(e) => onKey(e, true)} onKeyUp={(e) => onKey(e, false)} onBlur={() => { stage.current?.walkHeld(0); stage.current?.strafeHeld(0); }} style={{ position: "relative", flex: "1 1 0", minHeight: 0, borderRadius: 9, overflow: "hidden", background: "#0c0a1c", outline: "none" }}>
         <canvas ref={canvas} data-held-canvas="" aria-label="Click to take hold: the mouse looks, right button aims, left fires, R reloads, W walks" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", cursor: s?.drive.on ? "crosshair" : "grab", touchAction: "none" }}
-          onContextMenu={(e) => e.preventDefault()}
+          onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
           /* the buttons go by mouse presses, not pointer ones: a left press while the right is held (fire while aimed) is a
              mousedown of its own but no new pointerdown */
           onMouseDown={(e) => {
@@ -264,16 +298,40 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             if (stage.current?.drive.on) stage.current.fire(); else { stage.current?.aimHeld(false); void (canvas.current?.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); }
           }}
           onMouseUp={(e) => { if (e.button === 2) stage.current?.aimHeld(false); }}
-          onPointerDown={(e) => { const p = paneAt(e); if (!p || e.button !== 0) return; if (!document.pointerLockElement) try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the mouse is held by the lock */ } start.current = [e.clientX,e.clientY]; held.current = { p, x: e.clientX, y: e.clientY }; }}
-          onPointerMove={(e) => { const h = held.current; if (!h || document.pointerLockElement) return; stage.current?.drag(h.p, e.clientX - h.x, e.clientY - h.y); h.x = e.clientX; h.y = e.clientY; }}
+          onPointerDown={(e) => {
+            const p = paneAt(e), right = e.button === 2 && rating && p === "alone";
+            if (!p || (e.button !== 0 && !right)) return;
+            cancelHold();
+            if (!document.pointerLockElement) try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* pointer lock */ }
+            start.current = [e.clientX,e.clientY]; held.current = { p, x: e.clientX, y: e.clientY };
+            if (right && big) {
+              e.preventDefault(); e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              const x = 2*(e.clientX-rect.left)/big.w-1, y = 1-2*(e.clientY-rect.top)/big.h;
+              hold.current = setTimeout(() => {
+                held.current = null;
+                const hit = stage.current?.pickPart(x,y);
+                select(hit ?? ""); openTools(!hit);
+              },300);
+            }
+          }}
+          onPointerMove={(e) => {
+            const h = held.current;
+            if (!h || document.pointerLockElement) return;
+            if (hold.current !== undefined && Math.hypot(e.clientX-start.current[0]!, e.clientY-start.current[1]!) <= 4) return;
+            cancelHold();
+            stage.current?.drag(h.p, e.clientX - h.x, e.clientY - h.y); h.x = e.clientX; h.y = e.clientY;
+          }}
           onPointerUp={(e) => {
+            cancelHold();
             const pressed = held.current; held.current = null;
+            if (e.button === 2) return;
             if (!pressed || !rating || !big || Math.hypot(e.clientX-start.current[0]!, e.clientY-start.current[1]!) > 4) return;
             if (pressed.p === "first") { setRating(false); return; }
             if (pressed.p !== "alone") return;
             const rect = e.currentTarget.getBoundingClientRect();
             select(s?.pickPart(2*(e.clientX-rect.left)/big.w-1, 1-2*(e.clientY-rect.top)/big.h) ?? "");
-          }} onPointerCancel={() => { held.current = null; }} />
+          }} onPointerCancel={() => { cancelHold(); held.current = null; }} />
         {gun && !rating && s ? <div style={{position:"absolute",left:8,top:8,display:"flex",gap:5,alignItems:"center",background:GLASS,borderRadius:8,padding:4,zIndex:2}}>
           <button type="button" data-board-reset="" style={key} onClick={()=>{s.resetBoard();box.current?.focus({preventScroll:true});}}>{s.board.root.parent ? "Reset" : "Breakable target"}</button>
           {s.board.root.parent && <>
@@ -303,15 +361,21 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
         {/* the parts' boxes: 1 to 10 each, take one off */}
 
         {rating ? boxes.map((b) => {
-          const t = b, own = forPart(b.part).parts[b.part], from = !partVersions && own == null ? carried(crossed, b.part, t.sig) : null, n = own ?? from ?? undefined, open = openTag === b.part, fresh = isNew(b.part), lit = s?.lit === b.part;
+          const t = b, own = forPart(b.part).parts[b.part], from = !partVersions && !variant && own == null ? carried(crossed, b.part, t.sig) : null, n = own ?? from ?? undefined, open = openTag === b.part, fresh = isNew(b.part), lit = s?.lit === b.part;
+          const canSwap = (onSwapPart && partVersions?.[b.part]) || (sibling && !t.off && b.part !== "Hammer");
+          const shownVersion = partVersion(b.part) || variant;
+          const swapTo = onSwapPart ? (shownVersion?.startsWith("v4") ? "v3" : "v4") : swaps[b.part] ? variant : sibling;
           const colour = n == null ? (fresh ? CYAN : EDGE) : n >= 7 ? "#4ff08f" : n >= 4 ? "#ffd479" : "#ff7b7b";
           return (
             <div key={b.part} data-held-tag={b.part} data-held-tag-new={fresh ? "1" : "0"} data-held-tag-carried={from != null ? String(from) : ""} style={{ position: "absolute", left: 0, top: 0, transform: `translate(${b.bx}px,${b.by}px)`, width: 132, zIndex: open ? 12 : 2 }}>
               <button type="button" data-held-tag-open={b.part} aria-pressed={lit} title={`${b.part}: press to light it on the gun and score it${from != null ? ` (your ${from} from another option)` : ""}`} onClick={() => { const v = open ? "" : b.part; select(v); }} className="tactile" style={{ ...key, width: "100%", height: 26, justifyContent: "space-between", background: lit ? "rgba(61,139,255,.35)" : GLASS, borderColor: lit ? "#3d8bff" : colour, opacity: t.off ? 0.6 : 1 }}>
-                <span>{fresh ? <b style={{ color: CYAN }}>New </b> : null}{b.part}{partVersions?.[b.part]&&<small> {partVersions[b.part]?.split(" ")[0]}</small>}{draft(b.part,"Delete") ? " ×" : ""}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour, fontStyle: from != null ? "italic" : "normal" }}>{n ?? "rate"}</span>
+                <span>{fresh ? <b style={{ color: CYAN }}>New </b> : null}{b.part}{shownVersion && <small style={{color:CYAN}}> {shownVersion.split(" ")[0]}</small>}{draft(b.part,"Delete") ? " ×" : ""}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour, fontStyle: from != null ? "italic" : "normal" }}>{n ?? "rate"}</span>
               </button>
               {open ? <div data-held-tag-scale={b.part} style={{ position: "absolute", top: Math.max(6-b.by, Math.min(0, room.h-b.by-358)), left: room.w < 540 ? (room.w-Math.min(256,room.w-14))/2-b.bx : b.bx < 10 ? 138 : -262, width: Math.min(256,room.w-14), boxSizing:"border-box", maxHeight:Math.min(350,room.h-12), overflowY:"auto", padding:10, borderRadius:12, background: "rgba(10,8,26,.95)", border: `1px solid ${EDGE}`, display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3 }}>
-                <div style={{gridColumn:"1 / 6",display:"flex",justifyContent:"space-between",alignItems:"center"}}><b>{b.part} · {partVersions?.[b.part]} {n??"–"}/10</b><button style={{...key,height:24}} onClick={()=>{setOpenTag("");s?.setLit("")}}>Done</button></div>
+                <div style={{gridColumn:"1 / 6",display:"flex",justifyContent:"space-between",alignItems:"center"}}><b>{b.part} · {shownVersion} {n??"–"}/10</b><button style={{...key,height:24}} onClick={()=>{setOpenTag("");s?.setLit("")}}>Done</button></div>
+                {canSwap && <button type="button" data-held-swap={b.part} style={{...key,gridColumn:"1 / 6",height:26,color:CYAN}} disabled={busy || swapState==="Loading…"} onClick={()=>void changePart(b.part)}>⇄ Swap to {swapTo}</button>}
+                {sibling && swapState && <small role="status" style={{gridColumn:"1 / 6"}}>{swapState}</small>}
+                {b.part==="Inlay" && (shownVersion==="laurel" || shownVersion==="north") && <small style={{gridColumn:"1 / 6",color:"#ffda8a"}}>{shownVersion==="laurel"?"Brass laurel":"Silver compass"} · side plate above trigger</small>}
                 {Array.from({ length: 10 }, (_, i) => i + 1).map((k) => <button key={k} type="button" data-held-tag-score={k} aria-pressed={n === k} onClick={() => { rate(b.part, k); }} className="tactile" style={{ ...key, height: 22, minWidth: 0, padding: 0, ...(n === k ? on : null) }}>{k}</button>)}
                 <label style={{ gridColumn: "1 / 6" }}>Length {draft(b.part,"Stretch") ?? "100%"}
                   <input type="range" aria-label="Length" min="80" max="120" value={parseInt(draft(b.part,"Stretch") ?? "100")} style={{width:"100%"}} onChange={e => {

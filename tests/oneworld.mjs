@@ -143,7 +143,7 @@ const vw = withParts(new URL("../", import.meta.url), "src/features/models/viewe
 check("10. genWorld.ts and placeWorld.ts draw a World and share one mesher (no CROSS of their own)",
   !/const CROSS =/.test(gw) && !/const CROSS =/.test(plw) && gw.includes("@/features/world/mesh") && plw.includes("@/features/world/mesh") && /this\.world = genWorld\(/.test(gw) && /this\.world = placeWorld\(/.test(plw));
 check("11. models/fly.ts walks the one Player (no double-Space or gravity of its own)", fly.includes("new Player()") && !fly.includes("lastSpace") && !/GRAVITY|JUMP_V/.test(fly));
-check("12. The stage hands the flyer its one World", vw.includes("this.flyer.step(dt, this.camera, this.controls.target, this.oneWorld())") && /export function oneWorld\(this: ModelStage\): World/.test(places));
-check("13. Held in a sandbox walks the one player in that world; the old Held is behind Old world", /if \(st\?\.sandboxed\) \{[^]{0,200}?st\.fly\("walk"\);[^]{0,80}?st\.flyer\.hand = true/.test(vb) && /wasHand\) \{[^]{0,120}?setHeld\(true\)/.test(vb));
+check("12. The stage hands the flyer its one World", vw.includes("this.flyer.step(held ? 0 : dt, this.camera, this.controls.target, this.oneWorld())") && /export function oneWorld\(this: ModelStage\): World/.test(places));
+check("13. Held uses this world's player and lands on a second press", /data-model-held=[^]*?if \(st\.flyer\?\.on && st\.flyer\.hand\) \{ st\.land\(\);[^]{0,120}?st\.fly\("walk"\);[^]{0,80}?st\.flyer\.hand = true/.test(vb) && !vb.includes("data-model-old-world="));
 
 process.exit(done());

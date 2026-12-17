@@ -101,6 +101,10 @@ export class PersonBody {
     this.root.add(this.body);
     this.rest(1);
   }
+  stagger(impulse: number) {
+    this.legs[0]!.rotation.x += impulse;
+    this.legs[1]!.rotation.x -= impulse * 0.55;
+  }
   /** A point of the world in the upper body's space. */
   local(p: THREE.Vector3) { return this.upper.worldToLocal(p.clone()); }
   /** Arms down, swinging with his steps. */

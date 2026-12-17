@@ -22,7 +22,7 @@ export function worldTargets(st: ModelStage): Creature[] {
   if (st.person && st.person.person.visible) out.push(villager("villager", st.person));
   for (const p of st.rounds?.cast.list ?? []) out.push(villager(`cast_${p.key}`, p.man));
   const mobs = (st.gen as unknown as { mobs?: Standins } | null)?.mobs;
-  for (const m of mobs?.list ?? []) if (m.root.visible) out.push({ id: `standin_${m.kind}_${mobs!.list.indexOf(m)}`, root: m.root, name: m.kind, alive: () => m.down === null, hurt: (d, by, hit) => mobs!.hurt(m, d, by, hit?.burst ? 1e6 : hit?.damage) });
+  for (const m of mobs?.list ?? []) if (m.root.visible) out.push({ id: `standin_${m.kind}_${mobs!.list.indexOf(m)}`, root: m.root, name: m.kind, alive: () => m.down === null, hurt: (d, by, hit) => mobs!.hurt(m, d, by, hit?.burst ? 1e6 : hit?.damage, hit?.zone) });
   for (const z of st.zombieMode?.handTargets() ?? []) out.push(z);
   return out;
 }

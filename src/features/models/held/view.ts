@@ -279,6 +279,7 @@ export class HeldStage {
     try { m = await loadHeld(url, name); if (o.part) part = await loadHeld(o.part, "part").catch(() => null); } catch (e) { return (e as Error).message; }
     if (this.dead || this.asked !== me) return "";
     const same = this.now?.id;
+    this.setLit(""); this.borrowed.clear();
     this.model = m; setGunInHand(m.kind === "gun" ? m.url : null);
     this.hands.hold(new HeldCopy(m)); this.man.hold(new HeldCopy(m));
     this.alone?.dispose(); this.spin.clear(); this.part = null;
@@ -346,12 +347,14 @@ export class HeldStage {
       let part = partOfMesh(o.name), group: string | null = null;
       if (/^(flash|casing|bullet|beam|glow|fx)\b/i.test(o.name.replaceAll("_", " "))) return;
       for (let node: THREE.Object3D | null = o; node; node = node.parent) {
+        if (/^g_(casing|flash|bullet)$/i.test(node.name)) return;
         const slot = slotOf(node.name);
         if (slot) { part = KIND_PART[slot.kind] ?? slot.kind; group = groupOf(slot.slot); break; }
         if (!part || /^mesh/i.test(part)) part = partOfMesh(node.name);
       }
       if (!group) {
         const families: [RegExp, string][] = [
+          [/^plate inlay$/i, "Inlay"], [/^grip inlay$/i, "Grip inlay"], [/^slide inlay$/i, "Slide inlay"],
           [/sight|bead|optic|scope/i, "Sight"], [/trigger/i, "Trigger"], [/hammer/i, "Hammer"],
           [/safety|lever|button|selector|release|catch|stop/i, "Controls"],
           [/grip|strap|mainspring/i, "Grip"], [/stock|butt/i, "Stock"], [/forend|handguard/i, "Handguard"],
@@ -388,6 +391,41 @@ export class HeldStage {
     }
   }
   partNames() { return this.rated.map(r => r.part); }
+  // Only borrow surfaces on the same named joints. Retain the original animation targets.
+  private borrowed = new Map<string, () => void>();
+  async exchange(part: string, url: string): Promise<boolean> {
+    const restored = this.borrowed.get(part);
+    if (restored) {
+      this.setLit(""); restored(); this.borrowed.delete(part); this.setLit(part);
+      return true;
+    }
+    const current = this.alone;
+    if (!current) return false;
+    const donor = await loadHeld(url, "gun");
+    if (this.dead || current !== this.alone || this.borrowed.has(part)) return false;
+    const targets = this.copies().flatMap(c => this.partsOf(c.root).find(r => r.part === part)?.meshes ?? []);
+    const matches: [THREE.Mesh, THREE.Mesh][] = [];
+    for (const target of targets) {
+      const source = donor.scene.getObjectByName(target.name);
+      if (source instanceof THREE.Mesh && source.parent?.name === target.parent?.name) matches.push([target, source]);
+    }
+    if (!matches.length) return false;
+    this.setLit("");
+    const apply = (target: THREE.Mesh, source: THREE.Mesh) => {
+      target.geometry = source.geometry; target.material = source.material;
+      target.position.copy(source.position); target.quaternion.copy(source.quaternion); target.scale.copy(source.scale);
+      this.lengths.delete(target);
+    };
+    const undo = matches.map(([target, source]) => {
+      const original = target.clone(false);
+      original.scale.x = this.lengths.get(target) ?? target.scale.x;
+      apply(target, source);
+      return () => apply(target, original);
+    });
+    this.borrowed.set(part, () => undo.forEach(fn => fn()));
+    this.setLit(part);
+    return true;
+  }
   private lengths = new WeakMap<THREE.Object3D, number>();
   stretch(part: string, percent: number) {
     for (const copy of this.copies()) {
@@ -511,7 +549,7 @@ export class HeldStage {
       this.me.x += ((Math.sin(yw) * fw - Math.cos(yw) * sd) / n) * sp; this.me.z += ((Math.cos(yw) * fw + Math.sin(yw) * sd) / n) * sp; this.place(dt); }
     if (this.lavaMat) this.lavaMat.emissiveIntensity = 1.4 + Math.sin(this.clock * 2.3) * 0.25 + Math.sin(this.clock * 5.1) * 0.1;
     if (this.sunDisc) this.sunDisc.position.set(-30, 45, -20);
-    if (this.shells.length) { const k = 0.5 + 0.5 * Math.sin(this.clock * 5); for (const m of this.shells) { const mt = m.material as THREE.MeshBasicMaterial; mt.opacity = mt === this.fillMat ? 0.08 + 0.3 * k : 0.3 + 0.6 * k; } this.dirty = true; }
+    if (this.shells.length) { const k = 0.5 + 0.5 * Math.sin(this.clock * 5); for (const m of this.shells) { const mt = m.material as THREE.MeshBasicMaterial; mt.opacity = mt === this.fillMat ? 0.24 + 0.45 * k : 0.3 + 0.6 * k; } this.dirty = true; }
     for (const c of this.copies()) c.shot.step(dt);
     this.board.step(dt); this.recoil.step(dt);
     if (this.swing >= 0) { this.swing += dt / 0.45; if (this.swing >= 1) this.swing = kind === "lantern" ? 1 : -1; }
@@ -624,6 +662,7 @@ export class HeldStage {
   /** The parts of the gun in your hand that are off now. */
   private hiddenParts() { const out: string[] = []; this.hands.item?.root.traverse((o) => { const s = slotOf(o.name); if (s && !o.visible) out.push(groupOf(s.slot)); }); return [...new Set(out)]; }
   dispose() {
+    this.onChange = null; this.setLit(""); this.borrowed.clear();
     this.board.root.removeFromParent(); this.board.dispose(); this.dead = true; if (this.model && gunInHand() === this.model.url) setGunInHand(null); this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose(); this.gen.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.shellMat.dispose(); this.fillMat.dispose();
     this.yard.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); for (const x of [m.material].flat() as THREE.MeshLambertMaterial[]) { x?.map?.dispose(); x?.dispose(); } });
     this.r.dispose();

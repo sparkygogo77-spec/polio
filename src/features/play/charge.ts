@@ -163,9 +163,13 @@ export class Charger {
  * The over-the-shoulder camera, in the player's space (x right, y up from the feet, -z ahead): [eye, aim]. THE camera
  * offset lives here (🎥 later lane builds on it): `side` to the right, `dist` behind.
  */
-export function shoulderCam(dist: number, side: number): [V3, V3] {
+export function shoulderCam(dist: number, side: number, pitch = 0, height = 1.62): [V3, V3] {
   const x = Math.max(RANGES.side[0], side);
-  return [[x, 1.9, dist], [x * 0.55, 1.35, -2.5]];
+  // Rotate both endpoints around the player's eye. Keep the shoulder offset in local space.
+  const c = Math.cos(pitch), s = Math.sin(pitch);
+  const tilt = (right: number, up: number, back: number): V3 =>
+    [right, height + up * c - back * s, up * s + back * c];
+  return [tilt(x, 0.28, dist), tilt(x * 0.55, -0.27, -2.5)];
 }
 
 /* ---------- The one saved copy the pane and the stage share ---------- */

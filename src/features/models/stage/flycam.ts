@@ -166,6 +166,21 @@ export function chargeFrame(this: ModelStage) {
   if (!rig) return;
   if (f) { const r = rig; f.charge = playing ? (down, b) => r.button(down, b) : null; f.lanternKey = playing ? () => r.lanternKey() : null; f.viewKey = playing ? () => { toggleView(); r.wake(); return true; } : null; }
   if (rig.frame(playing ? { kit: kit!, flyer: f!, motes: this.shade?.motes ?? null } : null)) rig.wake();
+  // Pull the third-person camera in before a hillside or tree obscures the player.
+  if (playing && f && this.world) {
+    const cam = this.camera, distance = cam.position.distanceTo(f.pos);
+    if (distance > 0.3) {
+      const ray = cam.position.clone().sub(f.pos).normalize(), probe = f.pos.clone();
+      for (let i = 1, count = Math.ceil(distance / 0.2); i <= count; i++) {
+        const step = distance * i / count;
+        probe.copy(f.pos).addScaledVector(ray, step);
+        if (!this.solidAt(probe)) continue;
+        cam.position.copy(f.pos).addScaledVector(ray, Math.max(0, step - 0.32));
+        cam.updateMatrixWorld();
+        break;
+      }
+    }
+  }
 }
 /** 🏮 CHARGE: after the world: the hand pass. */
 export function chargeOverlay(this: ModelStage) {

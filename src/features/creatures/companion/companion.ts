@@ -9,6 +9,7 @@
  * block he builds with, anything else he turns over in both hands. What he wants is brain.ts; his body is body.ts.
  */
 import * as THREE from "three";
+import { ImpactPose } from "../impactPose";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ModelStage } from "@/features/models/viewer";
 import { noisy, pixelBox } from "@/features/models/anvil/pixels";
@@ -83,6 +84,7 @@ export class Companion {
   downT: number | null = null;
   private knock = new THREE.Vector3();
   private jolt = 0;
+  private readonly recoil = new ImpactPose();
   private joltAxis = new THREE.Vector3(1, 0, 0);
   private fellTo = new THREE.Vector3(1, 0, 0);
   /** 🌍 SANDWORLD (note 92: "these dudes are still looking at me"): where his eyes wander when nothing holds them. */
@@ -105,6 +107,7 @@ export class Companion {
     const dmg = hit?.burst || by >= 1e5 ? 1e9 : hit ? Math.max(1, hit.damage / (hit.zone === "head" ? 3 : 6)) : by * 4;
     this.hp = Math.max(0, this.hp - dmg);
     const heavy = Math.min(1.5, dmg / 6);
+    this.recoil.strike(hit?.zone, heavy, dir, this.heading);
     this.knock.add(new THREE.Vector3(dir[0], 0, dir[1]).multiplyScalar(1.6 * heavy));
     this.joltAxis.set(dir[1], 0, -dir[0]).normalize(); if (this.joltAxis.lengthSq() < 0.5) this.joltAxis.set(1, 0, 0);
     this.jolt = Math.min(1.1, this.jolt + 0.3 + 0.4 * heavy);
@@ -333,6 +336,10 @@ export class Companion {
     const st = this.st, p = this.person;
     if (!st.world || st.world.water || dt <= 0) return;
     dt = Math.min(dt, 0.1);
+    this.recoil.step(dt);
+    this.body.head.rotation.z = this.recoil.neck;
+    this.body.upper.rotation.z = this.recoil.bend;
+    this.body.head.position.x = -Math.sin(this.recoil.bend) * 1.5;
     /* 🌍 SANDWORLD: down: he falls over the way the last hit threw him, lies there, then gets up */
     if (this.downT !== null) {
       this.downT += dt;
@@ -340,7 +347,7 @@ export class Companion {
       const up = this.downT > DOWN_FOR ? Math.min(1, (this.downT - DOWN_FOR) / 0.8) : 0;
       p.rotation.set(0, this.heading, 0); p.rotateOnWorldAxis(this.fellTo, lie * (1 - up));
       const g = st.groundAt(p.position.x, p.position.z); if (g !== null) p.position.y += (g + 0.12 * (1 - up) - p.position.y) * Math.min(1, dt * 10);
-      this.body.walk(0, dt); this.body.rest(Math.min(1, dt * 6));
+      this.body.walk(0, dt); this.body.stagger(this.recoil.stagger); this.body.rest(Math.min(1, dt * 6));
       if (up >= 1) { p.rotation.set(0, this.heading, 0); this.getUp(); }
       st.dirty = true;
       return;
@@ -409,6 +416,7 @@ export class Companion {
     /* 🌍 SANDWORLD: thrown back about the axis across the hit, springing up again */
     if (this.jolt > 0) { p.rotateOnWorldAxis(this.joltAxis, this.jolt * 0.45); this.jolt = Math.max(0, this.jolt - dt * 2.4); st.dirty = true; }
     this.pose(dt, reach, swing);
+    this.body.stagger(this.recoil.stagger);
     this.ride();
     const c = st.camera.position;
     if (c.distanceTo(p.position) < 90) st.dirty = true;

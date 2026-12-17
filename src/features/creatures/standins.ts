@@ -6,12 +6,13 @@
  * models; the place lists which live there.
  */
 import * as THREE from "three";
+import { ImpactPose } from "./impactPose";
 
 /* 🌫 SANDREAL2: cows are the game's real mobs now (`prey.ts`: spawned in packs, hunted, killed), not stand-ins. */
 export const STANDIN_KINDS = ["creeper", "villager"] as const;
 export type StandinKind = (typeof STANDIN_KINDS)[number];
 /** 🌍 SANDWORLD: `hp` the game's 20, `down` seconds since it fell (null: up), `fall` the axis it falls about. */
-export type Standin = { kind: StandinKind; root: THREE.Group; x: number; z: number; heading: number; goal: [number, number] | null; doing: string; hiss: number; wait: number; hp: number; down: number | null; fall: THREE.Vector3 };
+export type Standin = { kind: StandinKind; root: THREE.Group; x: number; z: number; heading: number; goal: [number, number] | null; doing: string; hiss: number; wait: number; hp: number; down: number | null; fall: THREE.Vector3; reaction?: {motor: ImpactPose; head: THREE.Group; torso: THREE.Group; legs: THREE.Group[]} };
 
 const mat = (c: string) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
 function box(g: THREE.Group, w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) {
@@ -29,7 +30,17 @@ function body(kind: StandinKind): THREE.Group {
     for (const [x, z] of [[-0.13, 0.25], [0.13, 0.25], [-0.13, -0.25], [0.13, -0.25]]) box(g, 0.25, 0.4, 0.25, x!, 0.2 + 0.18, z!, skin);
   } else {
     const robe = mat("#6a4a2e"), face = mat("#c8a07a"), nose = mat("#a8805a");
-    box(g, 0.5, 1.2, 0.35, 0, 0.6, 0, robe); box(g, 0.5, 0.55, 0.5, 0, 1.5, 0, face); box(g, 0.12, 0.25, 0.12, 0, 1.4, 0.3, nose); box(g, 0.6, 0.25, 0.3, 0, 1.0, 0.2, robe);
+    const torso = new THREE.Group(), head = new THREE.Group();
+    torso.name = "torso"; torso.position.y = 0.55; g.add(torso);
+    head.name = "head"; head.position.y = 0.68; torso.add(head);
+    box(torso,0.5,0.65,0.35,0,0.325,0,robe);
+    box(head,0.5,0.55,0.5,0,0.27,0,face); box(head,0.12,0.25,0.12,0,0.17,0.3,nose);
+    box(torso,0.6,0.25,0.3,0,0.45,0.2,robe);
+    torso.children.at(-1)!.name = "arms";
+    for (const side of [-1,1]) {
+      const leg = new THREE.Group(); leg.name = side < 0 ? "left leg" : "right leg";
+      leg.position.set(side*0.125,0.55,0); box(leg,0.245,0.55,0.34,0,-0.275,0,robe); g.add(leg);
+    }
   }
   return g;
 }
@@ -46,12 +57,15 @@ export class Standins {
       const root = body(s.kind as StandinKind);
       root.position.set(s.x, ground(s.x, s.z), s.z);
       this.group.add(root);
-      this.list.push({ kind: s.kind as StandinKind, root, x: s.x, z: s.z, heading: 0, goal: null, doing: "standing", hiss: 0, wait: 1, hp: 20, down: null, fall: new THREE.Vector3(1, 0, 0) });
+      const reaction = s.kind === "villager" ? { motor:new ImpactPose(), head:root.getObjectByName("head") as THREE.Group,
+        torso:root.getObjectByName("torso") as THREE.Group, legs:root.children.filter(x=>x.name.endsWith(" leg")) as THREE.Group[] } : undefined;
+      this.list.push({ reaction, kind: s.kind as StandinKind, root, x: s.x, z: s.z, heading: 0, goal: null, doing: "standing", hiss: 0, wait: 1, hp: 20, down: null, fall: new THREE.Vector3(1, 0, 0) });
     }
   }
   /** 🌍 SANDWORLD (J, note 63: "kill him and all that"): a hit from your gun or a power; it falls at 0 and gets up 8 s later. */
-  hurt(m: Standin, dir: [number, number], by = 1, damage?: number) {
+  hurt(m: Standin, dir: [number, number], by = 1, damage?: number, zone?: string) {
     if (m.down !== null) return;
+    m.reaction?.motor.strike(zone, damage ? damage/36 : by*0.7, dir, m.heading);
     m.hp -= by >= 1e5 ? 1e9 : damage ? damage / 6 : by * 4;
     m.x += dir[0] * 0.25; m.z += dir[1] * 0.25;
     if (m.kind === "villager") { const a = Math.atan2(dir[0], dir[1]); m.goal = [m.x + Math.sin(a) * 8, m.z + Math.cos(a) * 8]; m.wait = 3; }
@@ -65,6 +79,12 @@ export class Standins {
       const far = Math.hypot(m.x - eye.x, m.z - eye.z) > 72;
       m.root.visible = !far;
       if (far) continue;
+      if (m.reaction) {
+        const {motor,head,torso,legs} = m.reaction;
+        motor.step(dt);
+        head.rotation.z = motor.neck; torso.rotation.z = motor.bend;
+        legs[0]!.rotation.x = motor.stagger; legs[1]!.rotation.x = -0.55 * motor.stagger;
+      }
       if (m.down !== null) {
         m.down += dt;
         const k = Math.min(1, m.down / 0.5), up = m.down > 8 ? Math.min(1, (m.down - 8) / 0.8) : 0;

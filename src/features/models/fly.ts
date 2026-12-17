@@ -281,6 +281,11 @@ export class Flyer {
     }
     this.sprinting = (this.moves.sprint || ctrl) && fwd;
     this.ground = w.heightAt(P.x, P.z);
+    // Creative flight moves a whole body. Free camera can still skim the surface.
+    if (this.play && P.mode === "fly" && Number.isFinite(this.ground) && P.y < this.ground + P.eyeLift) {
+      P.y = this.ground + P.eyeLift;
+      P.body.pos = [P.x, this.ground, P.z];
+    }
     this.pos.set(P.x, P.y, P.z);
     /* ✋ PLAYHAND (J: "my running physics and fov changing"): the view widens while you sprint or fly, eased the game's way. */
     if (this.fov !== null) {

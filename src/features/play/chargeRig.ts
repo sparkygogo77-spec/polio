@@ -165,7 +165,7 @@ export class ChargeRig {
     /* 🏊 SAMEFEEL2: the eye sits lower crouched or swimming (the player's own eyeLift), so the feet are under it by that. */
     this.host.player.pos = [flyer.pos.x, flyer.pos.y - (flyer.player.eyeLift ?? EYE), flyer.pos.z];
     this.rig.setView(outside ? "tp" : "fp");
-    this.rig.camAt = shoulderCam(s.dist, s.side);
+    this.rig.camAt = shoulderCam(s.dist, s.side, flyer.pitch, flyer.player.eyeLift ?? EYE);
     this.rig.glowStrength = 1;
     this.rig.pose(pose);
     this.rig.setConstruct(0, 0, 0);
@@ -231,7 +231,7 @@ export class ChargeRig {
     cam.updateMatrixWorld();
     this.host.player.pos = [flyer.pos.x, flyer.pos.y - (flyer.player.eyeLift ?? EYE), flyer.pos.z];
     this.rig.setView("tp");
-    this.rig.camAt = shoulderCam(s.dist, s.side);
+    this.rig.camAt = shoulderCam(s.dist, s.side, flyer.pitch, flyer.player.eyeLift ?? EYE);
     this.rig.summon = 1;
     const rest = TAKES.find((t) => t.lantern?.at !== "float") ?? TAKES[0]!;
     if (rest.id !== this.takeId) { this.takeId = rest.id; this.rig.setTake(rest); }
