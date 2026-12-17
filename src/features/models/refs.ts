@@ -46,7 +46,6 @@ function writeAll(all: All) {
 }
 
 export const useRefs = create<{ all: All }>()(() => ({ all: typeof window === "undefined" ? {} : readAll() }));
-export const refsOf = (model: string): ModelRef[] => useRefs.getState().all[model]?.refs ?? [];
 
 export function addRef(model: string, ref: Omit<ModelRef, "id" | "at">): ModelRef {
   const r: ModelRef = { ...ref, id: Math.random().toString(36).slice(2, 10), at: Date.now() };

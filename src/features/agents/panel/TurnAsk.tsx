@@ -10,10 +10,9 @@
  */
 import * as React from "react";
 import { SmallAsk } from "../replies/SmallAsk";
-import { ExternalLink, MessageCircleQuestion } from "lucide-react";
+import { MessageCircleQuestion } from "lucide-react";
 import { useWatch, useWatching } from "../watch/store";
 import type { TurnAsk } from "../watch/watch";
-import { usePartLook } from "./partLook";
 
 const INK = "#f6f1ff", DIM = "#9aa6b8";
 export const ANSWERED_KEY = "polio.turnAsk.answered.v1";
@@ -31,8 +30,6 @@ export interface AskWho { id: string; label: string; /** The chat's newest messa
  * other chat woken. The app takes no words in this link, so the answer itself is pressed there.
  */
 export const openChatLink = (id: string) => (/^local_[A-Za-z0-9-]{1,64}$/.test(id) ? `claude://code/continue?session=${encodeURIComponent(id)}` : "");
-/** What a press does, in plain words (P4.2: "say plainly in the card what happens after a press"). */
-export const AFTER_PRESS = "A button saves your answer; the coordinator passes it on when you next message it. To answer at once, open the chat.";
 
 /**
  * 🔤 CHATTEXT Part 4, P4.1 (J, 27 Nov: "i need these buttons youre asking in the terminal"): the chats whose questions

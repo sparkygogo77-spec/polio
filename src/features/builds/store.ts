@@ -15,7 +15,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { uid } from "@/core/lib/ids";
-import { otherTab, swapDoc, takeCarriedRepo, takeOpenSite, useStudio } from "@/features/studio/board/store";
+import { otherTab, swapDoc, takeCarriedRepo, takeOpenSite } from "@/features/studio/board/store";
 import { flushDocs, isPointer, readDoc, readMirror, shapeOfRaw, unpackDocText, writeDocNow } from "@/features/studio/docStore";
 import type { PreviewDoc } from "@/features/studio/SitePreview";
 import { dropRecords } from "@/features/studio/reference/store";
@@ -46,8 +46,6 @@ export type BuildKind = (typeof BUILD_KINDS)[number];
 export const kindOf = (p: Pick<Project, "kind"> | null | undefined): BuildKind =>
   p?.kind && (BUILD_KINDS as readonly string[]).includes(p.kind) ? p.kind : "site";
 export const isSite = (p: Pick<Project, "kind"> | null | undefined): boolean => kindOf(p) === "site";
-/** Where an Interface build is worked on: its own board of screens (`src/app/interface`). */
-export const interfacePath = (id: string): string => `/interface/${encodeURIComponent(id)}`;
 /** How each kind is called, in one word. */
 export const KIND_WORDS: Record<BuildKind, string> = { site: "Site", interface: "Interface", files: "Files", button: "Button", model: "Model" };
 

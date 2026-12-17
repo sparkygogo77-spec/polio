@@ -15,8 +15,6 @@ export function registerLivePart(name: string, part: LivePart): void {
 }
 /** The part a round names, or null when this Builder does not have it (the picture is drawn instead). */
 export const livePart = (name: string | undefined): LivePart | null => (name ? PARTS.get(name.trim()) ?? null : null);
-/** The names registered, for the handover and tests. */
-export const liveParts = (): string[] => [...PARTS.keys()];
 
 /** Draws `children`; if they throw, `fallback` instead (a live copy never breaks the round view). */
 export class LiveBoundary extends React.Component<{ fallback: React.ReactNode; children: React.ReactNode }, { failed: boolean }> {

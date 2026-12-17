@@ -34,12 +34,6 @@ const DRAFT = "polio.model-new.v1";
 const INK = "#f6f1ff", DIM = "#a99fc4";
 const field: React.CSSProperties = { height: 24, borderRadius: 5, border: "1px solid rgba(255,255,255,.22)", background: "rgba(255,255,255,.06)", color: INK, fontSize: 12, padding: "0 6px" };
 
-/** One plain line per thing that stands with him: what, where, which way, how big. */
-export function companionLine(c: Companion): string {
-  const name = c.what.trim() || KINDS.find((k) => k.id === c.kind)!.label.toLowerCase();
-  return `${name}, ${c.blocks} block${c.blocks === 1 ? "" : "s"} ${c.side}, facing ${c.facing}${c.size !== 1 ? `, ${c.size}× its game size` : ""}`;
-}
-
 export function newModelRequest(o: { ready: boolean; with: Companion[]; prompt: string }): NewModelRequest {
   return { kind: "model-new", target: "coordinator", base: { path: BASE_PATH, ready: o.ready }, with: o.with, prompt: o.prompt.trim(), page: typeof window === "undefined" ? "" : window.location.pathname };
 }

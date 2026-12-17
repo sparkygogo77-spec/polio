@@ -70,7 +70,6 @@ const tell = () => { for (const l of listeners) l(); };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(kept ?? {})); } catch { /* this visit */ } tell(); };
 /** The power in hand: its own feel and dials from now on. */
 export function feelPower(p: string) { if (on === p) return; on = p; tell(); }
-export const feelPowerNow = () => on;
 
 export const feelNow = (): Feel => FEELS.find((f) => f.id === now().id) ?? FEELS[0]!;
 export const dialsNow = (): Dials => now().dials;

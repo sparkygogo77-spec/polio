@@ -9,7 +9,6 @@
  *   · e9 ("place the orbit collapse button to the right of the top of the coordinator panel"): the orbit's fold, at
  *     the far right, so a shut orbit takes no row of its own. Its count of chats is on it.
  */
-import * as React from "react";
 import { ChevronDown, Orbit } from "lucide-react";
 import { play } from "@/core/audio/engine";
 import { RING_COLOURS, RING_COLOUR_WORD, flipColour, useRingView, type RingColour } from "../ringView";

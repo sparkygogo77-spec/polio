@@ -277,5 +277,3 @@ export function useTweetsHydration() {
     if (!useTweets.persist.hasHydrated()) void useTweets.persist.rehydrate();
   }, []);
 }
-
-export const selectQueued = (s: TweetsState) => s.drafts.filter((d) => d.status === "scheduled" || d.status === "sending");

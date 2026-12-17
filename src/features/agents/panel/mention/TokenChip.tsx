@@ -7,7 +7,6 @@
  * 🏷 CHIPSNEXT (J, 12 Dec): all of them are the one chip (`panel/chips/Chip.tsx`). In a prompt box it lies over its letters; in
  * a note (`loose`) there are none to cover, so it is only as wide as its word.
  */
-import * as React from "react";
 import { letterFor, type Token } from "../inlineTokens";
 import { useInk } from "@/features/markup/noteInks";
 import { readRefs } from "./refs";

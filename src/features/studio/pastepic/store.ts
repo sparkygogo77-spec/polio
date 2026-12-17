@@ -23,7 +23,7 @@
 import { create } from "zustand";
 import { readPicture, type LinePic } from "@/features/agents/park/park";
 import { getBlob, putBlob } from "@/features/pasteup/store";
-import { PAPER, add, blank, clear, compose, hasMoves, moveWords, paint, partsAfter, redo, shown, undo, type History, type Mark, type PartBox } from "@/features/drawpad/sketch";
+import { PAPER, add, clear, compose, hasMoves, moveWords, paint, partsAfter, redo, shown, undo, type History, type Mark, type PartBox } from "@/features/drawpad/sketch";
 import { chipBlob, chipMeta, keepMeta, setChipPicture } from "@/features/studio/interface/pick/chipStore";
 import { dropChip } from "@/features/studio/interface/pick/dropChip";
 
@@ -208,7 +208,6 @@ export function redoStep() {
 }
 export const canUndo = (st: State) => !!st.steps[st.at]?.ink.marks.length || st.at > 0;
 export const canRedo = (st: State) => !!st.steps[st.at]?.ink.undone.length || st.at < st.steps.length - 1;
-export const hasMarks = (s: Step | undefined) => !!s && !blank(s.ink.marks);
 
 /** Off the workspace, every step forgotten (a pasted picture is out of the prompt with it; a chip stays as it was last kept). */
 export function discardPastePic() {

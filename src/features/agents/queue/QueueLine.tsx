@@ -33,7 +33,7 @@ import { InfoTip } from "./InfoTip";
 import { ModelChips } from "./ModelChips";
 import { onPhone, readDoor, startOnPhone } from "./start/phone";
 import { setStartSwap, useStartSwap } from "./start/swap";
-import { codeOf, followOns, isWorkingChat, modelKind, modelWords, pickWords, preparedOf, preparedWords, queueWords, startCardsOf, startLink, stopPress, workingOf, type QueueChat, type QueueFeed } from "./queue";
+import { codeOf, followOns, isWorkingChat, modelKind, modelWords, pickWords, preparedOf, preparedWords, startCardsOf, startLink, stopPress, type QueueChat, type QueueFeed } from "./queue";
 
 /** "Opus 5.5" medium → "O5.5M" (J: small letter codes). Kept for the words of a hover; the boxes show the mark. */
 export const modelCode = (model?: string, effort?: string) => (model ? `${model.trim()[0] ?? ""}${(/\d+(\.\d+)?/.exec(model) ?? [""])[0]}${(effort?.trim()[0] ?? "").toUpperCase()}` : "");

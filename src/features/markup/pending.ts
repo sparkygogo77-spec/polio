@@ -41,8 +41,6 @@ export function groupOf(groups: readonly Group[], press: string, n: number): Gro
   for (const g of groups) for (const e of g.edits ?? []) { const ns = numbers(e.n); if (e.press === press && (!ns.length || ns.includes(n))) return g; }
   return null;
 }
-/** How many edits a group carries: the numbers it names, a whole press counted as one. */
-export const editCount = (g: Group) => (g.edits ?? []).reduce((s, e) => s + Math.max(1, numbers(e.n).length), 0);
 
 const ORDER: MarkState[] = ["live", "merging", "building", "held", "not-started", "sent", "dropped"];
 /** The list's head, said plainly: "6 changes: 2 live, 2 merging, 1 held, 1 not started". */
@@ -122,7 +120,6 @@ export function keepSent(edits: readonly Edit[], at: string | undefined, toPage?
   usePending.setState((s) => ({ ghosts: [...s.ghosts.filter((g) => !add.some((a) => ghostKey(a) === ghostKey(g))), ...add] }));
 }
 export const showGhosts = (shown: boolean) => usePending.setState({ shown });
-export const clearGhost = (key: string) => usePending.setState((s) => ({ ghosts: s.ghosts.map((g) => (ghostKey(g) === key ? { ...g, cleared: true } : g)) }));
 export const lightGhost = (key: string | null) => usePending.setState({ lit: key });
 
 /** The press a ghost belongs to: its own `at`, or (timed by this browser) the nearest press any group names. */

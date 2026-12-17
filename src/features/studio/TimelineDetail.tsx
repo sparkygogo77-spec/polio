@@ -26,7 +26,7 @@ import { play } from "@/core/audio/engine";
 import { Button } from "@/core/ui/button";
 import { useActions } from "@/core/actions";
 import { IterationBook } from "./BriefDialog";
-import { headlineOf, Drawn, Made } from "./loop/ui";
+import { headlineOf, Drawn } from "./loop/ui";
 import { diffDocs, threadTitle, type Thread } from "./loop";
 import { sayBill } from "./spend";
 import { money, RENDER_COST } from "./renderer";
@@ -573,7 +573,6 @@ export function TimelinePanel() {
   /* The part this update made, if it made one and it is still on the board. */
   const made = open.madeId ? (nodes.find((n) => n.id === open.madeId) ?? null) : null;
   const u = open.usage;
-  const bill = u ? sayBill({ dollars: u.cost ?? 0, ms: u.ms ?? 0, calls: u.calls ?? 0, claude: u.claude, renderer: u.renderer }) : "";
   return (
     <div data-timeline-panel="" data-timeline-panel-of={open.id} className="flex min-h-0 flex-col">
       <div className="border-b px-3 py-2" style={{ borderColor: skin.rim, background: skin.raised }}>

@@ -9,7 +9,7 @@ import * as React from "react";
 import { Btn, Fill, useTicker } from "./primitives";
 import { hash, rng, sample, unwritten } from "./sample";
 import { cardStyle, items, titled, type Theme, tint } from "./theme";
-import { num, opt, type PartProps } from "./types";
+import { opt, type PartProps } from "./types";
 
 /** Title and body share the same header treatment across this file. */
 function Head({ t, title, right }: { t: Theme; title: string; right?: React.ReactNode }) {

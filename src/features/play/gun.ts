@@ -32,7 +32,7 @@ import { hear, loadThing, shoot } from "@/features/soundear/ear";
 import { GUN_CUES, isGun, thingOf } from "@/features/soundear/earRules";
 import { useTune } from "../models/anvil/tune";
 import { postFeel } from "@/features/playtest/feel/bus";
-import { GUN_1911, GUN_TAKES, GunState, Recoil, damageAt, spreadDeg, type GunAct } from "./gunRules.ts";
+import { GUN_1911, GunState, Recoil, damageAt, spreadDeg, type GunAct } from "./gunRules.ts";
 
 const D = THREE.MathUtils.degToRad;
 /** The hand view's width (the game draws the hand at 70° whatever the FOV setting is). */

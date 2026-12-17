@@ -40,10 +40,8 @@ export const CORE_SETTING_GROUPS: SettingGroupDef[] = [
   { id: "privacy", label: "Privacy", icon: Eye, hue: 25, order: 80, description: "Blur and streamer mode." },
 ];
 
-const pct = (v: unknown) => `${Math.round(Number(v) * 100)}%`;
 const ms = (v: unknown) => `${Number(v)}ms`;
 const secs = (v: unknown) => `${(Number(v) / 1000).toFixed(0)}s`;
-const px = (v: unknown) => `${Number(v)}px`;
 
 export const CORE_SETTINGS: SettingDef[] = [
   /* Appearance ----------------------------------------------------- */

@@ -53,10 +53,6 @@ const patch = (id: string, with_: Partial<ClipPick>) => useClip.setState((s) => 
 export const tickClip = (id: string) => useClip.setState((s) => ({ picks: s.picks.map((p) => (p.id === id && p.pic ? { ...p, ticked: !p.ticked } : p)) }));
 export const dropClip = (id: string) => useClip.setState((s) => ({ picks: s.picks.filter((p) => p.id !== id) }));
 export const clearClip = () => useClip.setState({ picks: [] });
-/** Every pick but `id` let go (the others went into a prompt line that was folded). */
-export const keepOnlyClip = (ids: readonly string[]) => useClip.setState((s) => ({ picks: s.picks.filter((p) => ids.includes(p.id)) }));
-/** After a send or a park: the ticked pictures went with it. */
-export const untickClip = () => useClip.setState((s) => (s.picks.some((p) => p.ticked) ? { picks: s.picks.map((p) => (p.ticked ? { ...p, ticked: false } : p)) } : s));
 /** The ticked picks as attachments, in the strip's order. */
 export const tickedOf = (picks: readonly ClipPick[]): NamedPic[] => picks.filter((p) => p.ticked && p.pic).map((p) => ({ ...p.pic!, name: titleOf(p) }));
 

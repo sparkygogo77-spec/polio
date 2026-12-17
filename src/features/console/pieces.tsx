@@ -15,7 +15,7 @@ import { ToolOptions } from "@/features/studio/toolOptions";
 import { openMarkup, toggleMarkup, useMarkup } from "@/features/markup/store";
 import { CONSOLE_TOOLS, consoleToolOf, routeTool, type ConsoleTool } from "./tools";
 import { useConsole, useMarkPick, type ConsoleLook } from "./store";
-import { OUTPUTS, OutputCard, type OutputId } from "./Outputs";
+import { OutputCard, type OutputId } from "./Outputs";
 import { dragPiece } from "./drag";
 
 const ICON: Record<ConsoleTool, typeof Pencil> = { move: MousePointer2, connect: Link, space: TriangleDashed, draw: Pencil, box: Square, words: Type, erase: Eraser };
@@ -47,8 +47,6 @@ export const MATERIAL: Record<ConsoleLook, { face: React.CSSProperties; edge: st
 };
 export const useMaterial = () => MATERIAL[useConsole((s) => s.look)];
 
-/** Every piece, in the order the console along the bottom lays them out. */
-export const ALL_PIECES: string[] = [...CONSOLE_TOOLS.map((t) => `tool:${t.id}`), "settings", "markup", ...OUTPUTS.map((o) => `out:${o}`)];
 export const pieceName = (p: string) =>
   p.startsWith("tool:") ? CONSOLE_TOOLS.find((t) => `tool:${t.id}` === p)?.label ?? p
     : p === "settings" ? "Tool settings" : p === "markup" ? "Mark up" : p === "out:context" ? "Chats' context" : p;

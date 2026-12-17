@@ -33,8 +33,4 @@ export function setInbox(raw: unknown) {
 export function pressShelf(key: ShelfKey, toggle = true) {
   useInbox.setState((s) => (toggle && s.open === key ? { open: null, guide: null, picture: null } : { open: key, folder: null, guide: key === "guides" && s.inbox.guides.length ? 0 : null, picture: null }));
 }
-/** A press on a build folder in the head: its view, or shut when it was open. */
-export function pressFolder(area: string) {
-  useInbox.setState((s) => (s.folder === area ? { folder: null } : { folder: area, open: null, guide: null, picture: null }));
-}
 export const closeInbox = () => useInbox.setState({ open: null, folder: null, guide: null, picture: null });

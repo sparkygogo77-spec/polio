@@ -2,7 +2,7 @@ import { VersionMark } from "@/features/version/VersionMark";
 import { DEFAULT_REMAKE_MODEL, REMAKE_MODEL_SETTING, REMAKE_MODELS } from "./pictures";
 import { Brush, CircleDashed, ClipboardPaste, Copy, Crosshair, Download, Eraser, Eye, EyeOff, Frame, GitBranch, Group, Layers, LayoutTemplate, Lightbulb, Link, Link2, Link2Off, Lock, MousePointer2, Palette as PaletteIcon, Pencil, Plus, Redo2, Rocket, RotateCcw, Send, Sparkles, Trash2, Undo2, Ungroup, Unlock, Upload, Wand2, ZoomIn } from "lucide-react";
 import { openLearned } from "./LearnedPanel";
-import { defineFeature, type RouteProps, type ActionContext, type ContextTarget, type MenuEntry } from "@/core/types";
+import { defineFeature, type RouteProps, type ContextTarget, type MenuEntry } from "@/core/types";
 import { GithubButton } from "./GithubButton";
 import { LiveSiteLink } from "./LiveSiteLink";
 import { GoLiveButton } from "./GoLiveButton";
@@ -17,7 +17,7 @@ import { interfaceAddEntries, interfaceOpen, siteOnly } from "./interface/onBoar
 import { copyMoves, PickPress, togglePick } from "./interface/pick/PickMode";
 import { SaveChangesKey } from "@/features/markup/SaveChanges";
 import { isLinkable } from "./shelf/ui";
-import { CATEGORIES, categoryOf, featuresByCategory, getFeature, type FeatureDef } from "./shelf";
+import { CATEGORIES, categoryOf, featuresByCategory, type FeatureDef } from "./shelf";
 import { FORMAT_FIELDS } from "./format";
 import { compileSpec, specToJson, specToMarkdown } from "./spec";
 import { BACKGROUND_ID, heldBackground, heldNodes, HUES, livePath, useStudio, type StudioGroup, type StudioNode, type StudioPage as PageType, type StudioShape } from "./board/store";
@@ -838,53 +838,3 @@ export const studio = defineFeature({
   ],
 });
 
-type AlignMode = "left" | "right" | "hcenter" | "top" | "bottom" | "vcenter" | "row" | "column";
-
-function alignNodes(ids: string[], mode: AlignMode) {
-  const s = useStudio.getState();
-  const nodes = s.nodes.filter((n) => ids.includes(n.id));
-  if (nodes.length < 2) return;
-  s.commit();
-  const minX = Math.min(...nodes.map((n) => n.x));
-  const maxX = Math.max(...nodes.map((n) => n.x + n.w));
-  const minY = Math.min(...nodes.map((n) => n.y));
-  const maxY = Math.max(...nodes.map((n) => n.y + n.h));
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
-  const byX = [...nodes].sort((a, b) => a.x - b.x);
-  const byY = [...nodes].sort((a, b) => a.y - b.y);
-
-  const next = new Map<string, { x: number; y: number }>();
-  nodes.forEach((n) => next.set(n.id, { x: n.x, y: n.y }));
-
-  if (mode === "row") {
-    let x = minX;
-    for (const n of byX) {
-      next.set(n.id, { x, y: minY });
-      x += n.w + 24;
-    }
-  } else if (mode === "column") {
-    let y = minY;
-    for (const n of byY) {
-      next.set(n.id, { x: minX, y });
-      y += n.h + 24;
-    }
-  } else {
-    for (const n of nodes) {
-      const p = next.get(n.id)!;
-      if (mode === "left") p.x = minX;
-      if (mode === "right") p.x = maxX - n.w;
-      if (mode === "hcenter") p.x = cx - n.w / 2;
-      if (mode === "top") p.y = minY;
-      if (mode === "bottom") p.y = maxY - n.h;
-      if (mode === "vcenter") p.y = cy - n.h / 2;
-    }
-  }
-
-  useStudio.setState({
-    nodes: s.nodes.map((n) => {
-      const p = next.get(n.id);
-      return p ? { ...n, x: Math.round(p.x), y: Math.round(p.y) } : n;
-    }),
-  });
-}

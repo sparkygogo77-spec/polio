@@ -6,7 +6,6 @@
  * right end (it takes no room: nothing moves). Its one tick puts the Nano Banana chip in the prompt, which asks for the
  * iterations to be made first as pictures with Nano Banana; unticked, the chip goes.
  */
-import * as React from "react";
 
 export function NanoBox({ count, on, onToggle, tone }: { count: number; on: boolean; onToggle: (on: boolean) => void; tone: string }) {
   if (!count) return null;

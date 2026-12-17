@@ -76,8 +76,6 @@ function unTwin() {
   added = [];
 }
 
-export const isFrozen = () => frozen;
-
 /** Freezes the page as it is now. Called before Mark up's layer is drawn, so nothing has left yet. */
 export function freeze() {
   if (frozen || typeof window === "undefined" || getSetting<boolean>(FREEZE_SETTING) === false) return;

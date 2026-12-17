@@ -7,15 +7,8 @@
  */
 import * as React from "react";
 
-/** Width ÷ height of every option's picture box. */
-export const OPTION_RATIO = 16 / 10;
 export const OPTION_ASPECT = "16 / 10";
 
-/**
- * A text option's row (Questions): every row is at least this tall, with its label and its line held to two lines each
- * (the whole words on hover), so the rows are one size; only the row J is typing a verdict on grows.
- */
-export const OPTION_ROW_H = 84;
 export const clamp2: React.CSSProperties = { overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" };
 
 /** A grid whose cards are all one size: equal columns, and every row as tall as the tallest card. */

@@ -26,9 +26,6 @@ export function useOfferSettings(has: boolean, open: boolean, set: ((open: boole
   React.useEffect(() => () => useSettingsDoor.setState({ has: false, set: null, body: null }), []);
 }
 
-/** Settings is shown in the C-Panel's body (a head key is there to bring the chats back). */
-export const useSettingsInBody = () => useSettingsDoor((s) => s.open && s.has && s.keys > 0 && !!s.body);
-
 /** The key, in the C-Panel's head beside the chats slider. */
 export function SettingsHeadKey({ style }: { style: React.CSSProperties }) {
   const has = useSettingsDoor((s) => s.has);

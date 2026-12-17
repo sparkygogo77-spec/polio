@@ -435,25 +435,6 @@ function isWrapper(f: Frag): boolean {
 }
 
 /**
- * Does this box show a surface of its own?
- *
- * REMOVING A BOX THAT SHOWS SOMETHING TAKES A BAND OFF THE PAGE. An empty
- * wrapper carrying a background, an edge, a texture or an aura is a coloured
- * strip somebody meant to be there, and it looks empty only because its
- * contents sit outside it. Fitting it is safe — that only takes away height
- * nothing occupies. Removing it is not, so one that shows anything is left
- * exactly where it is, and the report says how many were spared.
- */
-function shows(f: Frag): boolean {
-  const painted = f.colour && Object.values(f.colour).some((v) => typeof v === "string" && v.trim());
-  const ruled = !!f.edge && (f.edge.width ?? 0) > 0 && f.edge.style !== "none";
-  /* A shadow or a background of the page's own is a surface too: a screen's vignette (an inset shadow) and its scanlines (a repeating gradient) are layers with nothing in them (`tests/screen-filter.mjs`). */
-  const shaded = !!(f.edge as { shadow?: string } | null | undefined)?.shadow?.trim();
-  const art = !!((f as { art?: { background?: string } | null }).art?.background ?? "").trim();
-  return !!painted || ruled || shaded || art || !!f.texture || !!f.aura;
-}
-
-/**
  * Wrappers that are taller than what they hold, with the height they should be.
  *
  * One holding something comes back fitted to its lowest child plus whatever

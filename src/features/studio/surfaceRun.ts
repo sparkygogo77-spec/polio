@@ -28,7 +28,7 @@ import { describeSketch } from "./pictures";
 import { nameFrom, pictureOf } from "./reshapeRun";
 import { inkGroups } from "./inkGroups";
 import { QUEUED } from "./formation";
-import { jobsInSpace, nodeInSpace, spaceOfDrawing, type Placed, type Space } from "./space";
+import { nodeInSpace, spaceOfDrawing, type Placed } from "./space";
 import { useStudio } from "./board/store";
 
 export interface Generated {
@@ -108,13 +108,4 @@ export function lockNow(spaceId: string): void {
     .map((n) => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h, label: n.label, prompt: n.prompt }));
   s.lockSpace(space.id, placed);
   s.formSpace(space.id, 1);
-}
-
-/**
- * Is the surface still being made? True while any job that belongs to it
- * is on the queue and not over.
- */
-export function stillMaking(space: Space): boolean {
-  const q = useStudio.getState().queue;
-  return jobsInSpace(q, space).some((j) => j.status === "waiting" || j.status === "running" || j.status === "asking");
 }

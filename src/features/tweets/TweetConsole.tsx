@@ -43,7 +43,7 @@ import { Progress } from "@/core/ui/progress";
 import { EmptyState } from "@/core/ui/empty-state";
 import { livePath, useStudio, useStudioHydration } from "@/features/studio/board/store";
 import { serverBrowser, studioDoc } from "@/features/studio/loop/run";
-import { draftTitle, selectQueued, useTweets, useTweetsHydration, type TourIntent, type Draft, type DraftStatus, type LogEntry, type ReplySetting, type TweetMedia } from "./store";
+import { draftTitle, useTweets, useTweetsHydration, type TourIntent, type Draft, type DraftStatus, type LogEntry, type ReplySetting, type TweetMedia } from "./store";
 import { firstUrl, relativeTime, splitThread, tokenise, toLocalInput, weighedLength, intentUrl } from "./text";
 import { intake, kindOf, LIMITS } from "./media";
 import { apiStatus, preflight, sendDraft, type ApiStatus, type SendMode } from "./send";

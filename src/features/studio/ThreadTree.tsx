@@ -87,16 +87,6 @@ function staircase(roots: ThreadNode[], head: number): Map<string, Spot> {
   return spots;
 }
 
-/** Deterministic, so a piece does not jump about between renders. */
-function seedOf(s: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0) / 4294967296;
-}
-
 /** A chip's own size, for laying them out without stacking them on each other. */
 /*
  * A piece is smaller than a thread, on purpose.

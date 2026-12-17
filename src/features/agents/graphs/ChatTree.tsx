@@ -5,7 +5,6 @@
  * the add-ons hung off the kit they extend; beside it, what each carries and what its rule card costs in words, with the
  * chat's tokens and uptime on top. Hover or click a bar to put that chat here. Tree shape: treeShape.ts.
  */
-import * as React from "react";
 import { KitIcon } from "../skilltree/KitIcon";
 import { kitById, wordsLabel } from "../skilltree/kits";
 import { chatTree, treeLayout } from "./treeShape";

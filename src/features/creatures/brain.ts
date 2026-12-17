@@ -88,11 +88,6 @@ export const len = (a: Vec) => Math.hypot(a[0], a[1], a[2]);
 export const norm = (a: Vec): Vec => { const l = len(a); return l > 1e-9 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0]; };
 const lerpV = (a: Vec, b: Vec, t: number): Vec => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const flat = (v: Vec, n: Vec): Vec => sub(v, mul(n, dot(v, n)));
-/** The nearest of the six axis directions. */
-const axis = (v: Vec): Vec => {
-  const a0 = Math.abs(v[0]), a1 = Math.abs(v[1]), a2 = Math.abs(v[2]), i = a0 >= a1 && a0 >= a2 ? 0 : a1 >= a2 ? 1 : 2;
-  const r: Vec = [0, 0, 0]; r[i] = v[i]! >= 0 ? 1 : -1; return r;
-};
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 
 /* ---------- seeded randomness: a run with the same seed is the same run ---------- */

@@ -14,15 +14,11 @@ export const SLOTS_MIN = 1;
 /** 💬 QHUB4 (J, 29 Nov: "since 5 is the max make that the max allowed on the slide bar"). */
 export const SLOTS_MAX = 5;
 export const SLOTS_DEFAULT = 5;
-/** The desktop app itself runs this many chats at once and queues the rest as cards J presses. */
-export const APP_RUNS = 5;
 
 export const NO_HELPER_WORDS = "Start the Polio Helper to change this";
 /** Chrome is what stands between the Builder and the PC (blocked, or not yet allowed): the Helper may well be running. */
 export const CHROME_WORDS = "Chrome has to let the Builder reach this PC first: see the line at the top of this panel";
 export const OLD_HELPER_WORDS = "Update the Polio Helper to change this";
-export const APP_WORDS = `the app runs ${APP_RUNS} at once; the rest wait as cards`;
-export const COST_WORDS = "more chats is faster, not cheaper: each one costs about 100k to 200k tokens to start";
 
 /**
  * Chats working now: every chat whose state is working, on every coordinator that isn't retired. A coordinator

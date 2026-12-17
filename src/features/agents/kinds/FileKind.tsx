@@ -3,7 +3,6 @@
  * 🏷️ KINDS on the Download list: a finished file's kind (its icon and word) and, when its chat wrote them, the ways
  * to run or install it. One line under the card's name.
  */
-import * as React from "react";
 import { KindIcon } from "./KindIcon";
 import { Ways } from "./Ways";
 import { KIND_WORDS, kindOf, type Way } from "./kinds";

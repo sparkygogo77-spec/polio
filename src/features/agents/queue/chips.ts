@@ -14,7 +14,6 @@ import { appLink, codeOf, startPrompt, type QueueChat } from "./queue.ts";
 
 /** The models a chip can be (the Helper's press models, the same four as everywhere). */
 export const CHIP_MODELS = ["Opus 5.5", "Sonnet 5.5", "Fable 5.2", "Haiku 5.5"] as const;
-export type ChipModel = (typeof CHIP_MODELS)[number];
 export const CHIPS_KEY = "polio.queue.modelChips";
 
 /** At most this many briefs share one chat: two jobs in one chat, never a third (it would run out of room). */

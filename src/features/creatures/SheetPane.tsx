@@ -2,7 +2,6 @@
  * 🦖 BEHAVE: the behaviour sheet a creature lives by, in the behaviour pane under its thoughts: one line folded (its
  * name and where it may go), its few researched lines and sources inside.
  */
-import * as React from "react";
 import { sheetOf } from "./behave";
 
 const WHERE = { land: "keeps to land", water: "never leaves the water", shore: "lives at the water's edge" } as const;

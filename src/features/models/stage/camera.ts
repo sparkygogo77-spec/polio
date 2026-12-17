@@ -6,7 +6,6 @@
 import * as THREE from "three";
 import { hexOf } from "../partPalette";
 import { SUN_DIR } from "../engine/sun";
-import { hit } from "@/features/creatures/status";
 import { type ViewName, type CameraInfo, HOME, DIRS, round, partName } from "./common";
 import { ModelStage } from "../viewer";
 

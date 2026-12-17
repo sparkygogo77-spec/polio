@@ -77,18 +77,6 @@ export function nearBoxes(tags: readonly { part: string; x: number; y: number }[
   for (const a of out) for (const b of out) if (a !== b && a.bx < b.bx + bw && b.bx < a.bx + bw && a.by < b.by + bh && b.by < a.by + bh && a.x < b.x) b.by = Math.min(h - bh - 8, a.by + bh + gap);
   return out;
 }
-export function tagBoxes(tags: readonly { part: string; x: number; y: number }[], w: number, h: number, top = 8, bw = 132, bh = 26, gap = 6) {
-  const mid = w / 2, out: { part: string; x: number; y: number; bx: number; by: number }[] = [];
-  for (const side of [-1, 1]) {
-    const mine = tags.filter((t) => (t.x < mid ? -1 : 1) === side).sort((a, b) => a.y - b.y);
-    let low = top;
-    const placed = mine.map((t) => { const by = Math.max(low, Math.min(h - bh - 8, t.y - bh / 2)); low = by + bh + gap; return { ...t, bx: side < 0 ? 12 : w - bw - 12, by }; });
-    /* pushed past the bottom: shift the whole column up */
-    const over = placed.length ? placed[placed.length - 1]!.by + bh + 8 - h : 0;
-    for (const p of placed) out.push(over > 0 ? { ...p, by: Math.max(top, p.by - over) } : p);
-  }
-  return out;
-}
 
 /** 🎛 SANDGUN2 (J, 15 Dec, note 42: "just put it in my hand and swap out the next one", "my new iterated version items should fill my hot bar",
  *  "give me a keybind that lets me swap between what would be A B And C", "some type of indicating line outline … to determine my rating color"):

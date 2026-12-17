@@ -21,7 +21,7 @@ import type { PaneCtx, PaneSection } from "./types";
 import { LOOK_CSS, lookOf } from "./looks";
 import { keepTab, layoutOf, sandboxKey, tabFor, tabOf, tabsOf, type Layout, type Tab } from "./layout";
 
-const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", ON = "rgba(127,212,255,.6)";
+const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
 const TAB_WORDS: Record<Tab, string> = { world: "World", creature: "Creature", fight: "Fight" };
 /** Sections that start folded inside a tab (long, and used less often than the creature itself). */
 const TUCKED = new Set(["mind", "take", "senses", "behaviour"]);
@@ -287,9 +287,4 @@ export function PaneLayout({ c }: { c: PaneCtx }) {
         : shown.map((s) => <Fold key={s.id} s={s} c={c} start={s.id === "creature"} force={layout === "all"} />)}
     </div>
   );
-}
-
-/** For the picture round and J's console: choose the layout in this browser (`polio:pane-layout` redraws open panes). */
-export function setPaneLayout(l: Layout | null): void {
-  try { if (l) localStorage.setItem("polio.sandbox.layout.v1", l); else localStorage.removeItem("polio.sandbox.layout.v1"); window.dispatchEvent(new Event("polio:pane-layout")); } catch { /* fine */ }
 }

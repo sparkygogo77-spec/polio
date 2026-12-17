@@ -17,7 +17,6 @@ import { fitStage } from "@/core/lib/fitStage";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { ChartLine, X } from "lucide-react";
-import { HELPER_ORIGIN } from "../context";
 import type { LanesFeed } from "../lanes";
 import { readRunningNow } from "../running/RunningOnPc";
 import { groupRunning, mbWords, stateWords, type RunningNow } from "../running/running";

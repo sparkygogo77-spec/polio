@@ -77,11 +77,6 @@ export function setOwnText(chatId: string, change: OwnPrefs) {
   useOwnText.setState(next, true);
   try { window.localStorage.setItem(OWN_KEY, JSON.stringify(next)); } catch { /* shown, not kept */ }
 }
-export function clearOwnText(chatId: string) {
-  const { [chatId]: _gone, ...rest } = useOwnText.getState();
-  useOwnText.setState(rest, true);
-  try { window.localStorage.setItem(OWN_KEY, JSON.stringify(rest)); } catch { /* shown, not kept */ }
-}
 
 let loaded = false;
 /** Read the kept setting once, and follow it when another tab changes it. */
