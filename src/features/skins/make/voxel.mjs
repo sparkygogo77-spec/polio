@@ -126,7 +126,7 @@ export async function draw(fig, pose, cape, cloth, cam, W = 420, H = 560, bg = [
 
 /* ---- the .glb: bones carry the blocks; the cape is one sheet on 63 x 2 small carriers that follow the baked cloth ---- */
 const JC = 7, JR = 9;
-export async function glb(fig, clips, cloth, name, { bare = false } = {}) {
+export async function glb(fig, clips, cloth, name, { bare = false, cape = true } = {}) { // cape: false keeps every clip but leaves the cloth out (a figure with no cape)
   const T = fig.sheet, names = Object.keys(BONES), bin = [], views = [], accs = []; let len = 0; const U = 1 / 16;
   const add = (buf, target) => { const pad = (4 - (len % 4)) % 4; if (pad) { bin.push(Buffer.alloc(pad)); len += pad; } views.push({ buffer: 0, byteOffset: len, byteLength: buf.length, ...(target ? { target } : {}) }); bin.push(buf); len += buf.length; return views.length - 1; };
   const acc = (arr, type, ct, target, mm) => { const n = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[type], A = ct === 5126 ? Float32Array.from(arr) : ct === 5125 ? Uint32Array.from(arr) : Uint16Array.from(arr), o = { bufferView: add(Buffer.from(A.buffer), target), componentType: ct, count: A.length / n, type }; if (mm) { o.min = Array(n).fill(Infinity); o.max = Array(n).fill(-Infinity); A.forEach((v, i) => { o.min[i % n] = Math.min(o.min[i % n], v); o.max[i % n] = Math.max(o.max[i % n], v); }); } accs.push(o); return accs.length - 1; };
@@ -141,7 +141,7 @@ export async function glb(fig, clips, cloth, name, { bare = false } = {}) {
   }
   const FPS = 24, carriers = [], skins = [], top = [0];
   let rest;
-  if (!bare) {
+  if (!bare && cape) {
     rest = sheetPoints(clips[0].cape[0]);
     const pick = (P, k, jc, jr) => { const c = Math.round((jc / (JC - 1)) * (COLS - 1)), r = Math.round((jr / (JR - 1)) * (ROWS - 1)), i = (k * N + r * COLS + c) * 3; return [P[i] * U, P[i + 1] * U, P[i + 2] * U]; }, first = nodes.length;
     for (let k = 0; k < 2; k++) for (let r = 0; r < JR; r++) for (let c = 0; c < JC; c++) { carriers.push((P) => pick(P, k, c, r)); nodes.push({ name: `cape_${k ? "in" : "out"}_${r}_${c}`, translation: pick(rest, k, c, r) }); }
@@ -160,13 +160,13 @@ export async function glb(fig, clips, cloth, name, { bare = false } = {}) {
     const n = Math.round(c.seconds * FPS), times = Array.from({ length: n + 1 }, (_, i) => i / FPS), poses = times.map((_, i) => c.pose(i / n)), time = acc(times, "SCALAR", 5126, undefined, true), channels = [], samplers = [];
     const put = (node, path, arr, type) => { channels.push({ sampler: samplers.length, target: { node, path } }); samplers.push({ input: time, output: acc(arr, type, 5126), interpolation: "LINEAR" }); };
     for (const b of names) { const [parent, piv] = BONES[b], P = parent ? BONES[parent][1] : [0, 0, 0]; let last = null; put(names.indexOf(b), "rotation", poses.flatMap((p) => { let q = quat(p[b]?.r); if (last && q.reduce((s, v, i) => s + v * last[i], 0) < 0) q = q.map((v) => -v); last = q; return q; }), "VEC4"); put(names.indexOf(b), "translation", poses.flatMap((p) => piv.map((v, i) => (v - P[i] + (p[b]?.p?.[i] ?? 0)) * U)), "VEC3"); }
-    const sheets = c.cape.map((x) => sheetPoints(x)); carriers.forEach((f, i) => put(carriers.first + i, "translation", sheets.flatMap((P) => f(P)), "VEC3"));
+    if (cape) { const sheets = c.cape.map((x) => sheetPoints(x)); carriers.forEach((f, i) => put(carriers.first + i, "translation", sheets.flatMap((P) => f(P)), "VEC3")); }
     return { name: c.name, channels, samplers };
   });
   const png = (px, w, h) => sharp(Buffer.from(px), { raw: { width: w, height: h, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer(), em = new Uint8Array(T.px.length); for (let i = 0; i < T.glow.length; i++) { for (let k = 0; k < 3; k++) em[i * 4 + k] = T.px[i * 4 + k] * T.glow[i]; em[i * 4 + 3] = 255; }
-  const images = [await png(T.px, T.size, T.size), await png(em, T.size, T.size), ...(bare ? [] : [await png(cloth.px, cloth.w, cloth.h)])].map((b) => ({ bufferView: add(b), mimeType: "image/png" }));
+  const images = [await png(T.px, T.size, T.size), await png(em, T.size, T.size), ...(bare || !cape ? [] : [await png(cloth.px, cloth.w, cloth.h)])].map((b) => ({ bufferView: add(b), mimeType: "image/png" }));
   const mat = (n, metal, rough) => ({ name: n, pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: metal, roughnessFactor: rough }, emissiveTexture: { index: 1 }, emissiveFactor: [1, 1, 1] });
-  const j = { asset: { version: "2.0", generator: "DOOMPERFECT" }, scene: 0, scenes: [{ name, nodes: top }], nodes, meshes, ...(skins.length ? { skins } : {}), ...(animations.length ? { animations } : {}), accessors: accs, images, samplers: [{ magFilter: 9728, minFilter: 9728, wrapS: 33071, wrapT: 33071 }], textures: images.map((_, i) => ({ sampler: 0, source: i })), materials: [mat("cloth", 0, 0.95), mat("steel", 0.3, 0.42), ...(bare ? [] : [{ name: "cape", pbrMetallicRoughness: { baseColorTexture: { index: 2 }, metallicFactor: 0, roughnessFactor: 0.95 }, doubleSided: false }])] };
+  const j = { asset: { version: "2.0", generator: "DOOMPERFECT" }, scene: 0, scenes: [{ name, nodes: top }], nodes, meshes, ...(skins.length ? { skins } : {}), ...(animations.length ? { animations } : {}), accessors: accs, images, samplers: [{ magFilter: 9728, minFilter: 9728, wrapS: 33071, wrapT: 33071 }], textures: images.map((_, i) => ({ sampler: 0, source: i })), materials: [mat("cloth", 0, 0.95), mat("steel", 0.3, 0.42), ...(bare || !cape ? [] : [{ name: "cape", pbrMetallicRoughness: { baseColorTexture: { index: 2 }, metallicFactor: 0, roughnessFactor: 0.95 }, doubleSided: false }])] };
   const tail = (4 - (len % 4)) % 4; if (tail) { bin.push(Buffer.alloc(tail)); len += tail; } j.bufferViews = views; j.buffers = [{ byteLength: len }];
   let js = Buffer.from(JSON.stringify(j)); js = Buffer.concat([js, Buffer.alloc((4 - (js.length % 4)) % 4, 32)]); const u = (...n) => { const b = Buffer.alloc(n.length * 4); n.forEach((v, i) => b.writeUInt32LE(v, i * 4)); return b; };
   return Buffer.concat([u(0x46546c67, 2, 28 + js.length + len, js.length, 0x4e4f534a), js, u(len, 0x004e4942), ...bin]);
