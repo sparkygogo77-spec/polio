@@ -791,6 +791,12 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
             <FeedBox lines={feedLines} open working={glow === "work"} ask={feedAsk} maxHeight={TERMINAL_H + 60} tail={<li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>} />
           </div>
           {bar}
+          {chat.prompt ? (
+            <details data-manager-prompt={chat.id} onClick={(e) => e.stopPropagation()} style={{ background: "rgba(47, 123, 255, 0.14)", border: "1px solid rgba(47, 123, 255, 0.4)", borderRadius: 6, padding: "4px 7px", fontSize: 10.5 }}>
+              <summary className="cursor-pointer font-bold" style={{ color: "#9fd8ff" }}>Prompt sent · {chat.model || "Worker"}</summary>
+              <pre className="m-0 mt-1 whitespace-pre-wrap break-words" style={{ color: "#e8f2ff", fontSize: 10.5, lineHeight: 1.35, fontFamily: "inherit" }}>{scrub(priv, chat.prompt)}</pre>
+            </details>
+          ) : null}
           {said ? <div data-manager-said="" role="status" style={{ fontSize: 10.5, color: DIM }}>{said}</div> : null}
           {meta}
         </div>

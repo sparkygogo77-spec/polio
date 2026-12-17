@@ -119,7 +119,17 @@ export function readLanes(at: LanesFiles, now = Date.now()): LanesRead {
   let feed: unknown = null;
   try { feed = readKept(at.file, (t) => blankKeys(forBuilder(JSON.parse(t)))); } catch { /* not there, or caught mid-write: the board keeps what it has */ }
   /* 🧪 SANDBOXQ 3: every <lane>-try.json under handovers/open/ joins the feed's checks, so it reaches its chat's cube. */
-  if (feed && typeof feed === "object") { const f = feed as { checks?: unknown }; feed = { ...f, checks: [...(Array.isArray(f.checks) ? f.checks : []), ...triesOf(join(dirname(at.file), "open"))] }; }
+      if (feed && typeof feed === "object") {
+        const f = feed as { checks?: unknown };
+        feed = { ...f, checks: [...(Array.isArray(f.checks) ? f.checks : []), ...triesOf(join(dirname(at.file), "open"))] };
+        try {
+          const np = readKept(join(dirname(at.file), "neon-prompts.json"), (t) => {
+            const j = JSON.parse(t) as { items?: unknown };
+            return Array.isArray(j?.items) ? blankKeys(j.items.slice(-50)) : [];
+          });
+          if (Array.isArray(np) && np.length) feed = { ...(feed as object), neonPrompts: np };
+        } catch { /* no neon-prompts.json yet */ }
+      }
   if (feed) feed = withLiveNumbers(feed, liveNumbersOf(sessionsDirFor(at.beats), now));
   /* ❓ QFIX item 7: J's own answer presses close their rounds and questions in what the Builder reads (`answered.ts`). */
   let tagWords: string[] = [];
@@ -153,7 +163,7 @@ export function publicHistory(raw: unknown): { at: unknown; text: unknown }[] {
 export const STEP_KEYS = ["steps", "budget", "contextTokens", "contextPct"] as const;
 const plainNumber = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 /** What a chat shows the Builder. Since piece G its note and latest line too; since VOID (15 Nov) its log, each line as its time, words and kind only; anything else on it (a pid) stays here. */
-const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "colour", "seat", "products", "kit", "stuck", "statusAt", "title", "after", "toMerge", "assume", "alt", "veered", "veer", ...STEP_KEYS]; // 🌉 HELPER2: statusAt (MCPANEL3), title / after / toMerge (STARTER's queue line). ⏭ NEXTCARDS: assume / alt (the task card). 🚨 STUCK: what stops the chat (Pleo hooks, lib.markStuck). 🌳 SKILLTREE: kit. 🪑 SEAT (28 Nov): the green seat makes a coordinator current in the Builder (manager.ts columnsOf)
+const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "colour", "seat", "products", "kit", "stuck", "statusAt", "title", "after", "toMerge", "assume", "alt", "veered", "veer", "prompt", ...STEP_KEYS]; // 🌉 HELPER2: statusAt (MCPANEL3), title / after / toMerge (STARTER's queue line). ⏭ NEXTCARDS: assume / alt (the task card). 🚨 STUCK: what stops the chat (Pleo hooks, lib.markStuck). 🌳 SKILLTREE: kit. 🪑 SEAT (28 Nov): the green seat makes a coordinator current in the Builder (manager.ts columnsOf)
 /** A chat's log (ECHO writes one short line per step): each line as its time, words and kind, nothing else. */
 export function logLines(raw: unknown): { at: unknown; text: unknown; kind: unknown }[] {
   if (!Array.isArray(raw)) return [];

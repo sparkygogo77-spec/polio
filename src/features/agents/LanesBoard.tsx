@@ -42,7 +42,7 @@ import {
   hashOf, isArchived, isNeonCoordinator, lapAngle, lapPos, leftovers, markOf, mixRgb, moonAt, novaAt, nucleusAt, orbTarget, orderChats, project, purpleOf, questionsOf, radiusOf, restWobble, retiredOf, rgbText,
   ringColour, ringLine, ringPoint, ringSegments, ringState, ringTarget, ringTargetFor, searchArchive, startTilt, stepBody, thinkingShare, tumbleAt, tumbleSpeed, veilFeed, whenOf,
   MAX_PLANETS, orbitOf, planetAngle, productNow, sunsAt, workOf, workingChats, wrapTurn, type WorkPiece,
-  type Body, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type Rgb, type Seen,
+  type Body, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type NeonPromptEntry, type Rgb, type Seen,
   onlyCoordinator, boardBusy, ignoredRadius, ignoredShare, quietHours,
 } from "./lanes";
 import { areaColour, hitRadius, keepInside } from "./manager";
@@ -862,6 +862,7 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
       </div>
       <div className="flex flex-col gap-3 px-3 pb-4 pt-3">
         {tuning ? <TuneDrawer schema={BOARD_TUNE} onClose={() => setTuning(false)} /> : null}
+        {(feed?.neonPrompts?.length ?? 0) > 0 ? <PromptsLog prompts={feed!.neonPrompts!} priv={priv} /> : null}
         {finished.length ? <FindFinished all={finished} now={now} onPick={(id) => { setPicked(id); setFocus([id]); }} /> : null}
         <ChatNotes coords={coords} retired={new Set(retired.map((r) => r.c.id))} now={now} questionsOf={(id) => (feed ? questionsOf(feed, id) : [])} onFocus={setFocus} onPick={setPicked} />
       </div>
@@ -957,6 +958,12 @@ function ChatBody({ chat, questions, priv, now, said, onSaid }: { chat: LaneChat
       ) : null}
       {chat.note ? <p data-lanes-note-text="" className="m-0">{scrub(priv, chat.note)}</p> : null}
       {chat.last && chat.last !== chat.note ? <p data-lanes-last="" className="m-0" style={{ color: "#c9bfe6" }}>Latest: {scrub(priv, chat.last)}</p> : null}
+      {chat.prompt ? (
+        <details data-lanes-prompt={chat.id} className="rounded-lg px-2 py-1" style={{ background: "rgba(47, 123, 255, 0.12)", border: "1px solid rgba(47, 123, 255, 0.4)" }}>
+          <summary className="cursor-pointer text-[11px] font-bold" style={{ color: "#9fd8ff" }}>Prompt sent · {chat.model || "Worker"}</summary>
+          <pre className="m-0 mt-1 whitespace-pre-wrap break-words text-[10.5px] leading-snug" style={{ color: "#e6f4ff", fontFamily: mono }}>{scrub(priv, chat.prompt)}</pre>
+        </details>
+      ) : null}
       {questions.length ? (
         <button type="button" data-lanes-jump={questions[0]!.id} onClick={() => openQuestion(questions[0]!.id)} className="self-start rounded-full px-2.5 py-0.5 font-bold" style={{ color: "#fff", background: STATE_COLOUR.need }}>
           {questions.length} {questions.length === 1 ? "question waits" : "questions wait"} · open ↑
@@ -1003,6 +1010,40 @@ function Pills({ target, helper }: { target: string; helper: boolean }) {
       </div>
       <p data-lanes-how="" className="m-0 text-[11px] leading-snug" style={{ color: "#9fb8c8" }}>{HOW_CONTROLS}</p>
     </div>
+  );
+}
+
+/** Every finished chat, searchable by name or lane, folded to one line (piece C, kept beside the nucleus). */
+function PromptsLog({ prompts, priv }: { prompts: NeonPromptEntry[]; priv: boolean }) {
+  const ordered = React.useMemo(() => [...prompts].reverse(), [prompts]);
+  return (
+    <details data-lanes-prompts-log={ordered.length} className="rounded-xl px-3 py-2 text-[12px]"
+      style={{ background: "rgba(10, 14, 28, 0.88)", border: "1px solid rgba(0, 229, 255, 0.45)", fontFamily: mono, color: "#e6f4ff" }}>
+      <summary className="cursor-pointer font-bold" style={{ color: NEON_CYAN_HEX }}>
+        Prompts sent by Neon ({ordered.length}) · Opus 5.5 + Subagents
+      </summary>
+      <div className="mt-2 flex flex-col gap-2">
+        {ordered.map((p) => {
+          const isOpus = /opus|claude/i.test(p.target) || /opus/i.test(p.model);
+          const badgeColor = isOpus ? "#d49eff" : NEON_CYAN_HEX;
+          return (
+            <div key={p.id} data-lanes-prompt-item={p.code} className="rounded-lg p-2"
+              style={{ background: "rgba(0, 0, 0, 0.42)", border: `1px solid ${isOpus ? "rgba(176, 124, 255, 0.45)" : "rgba(0, 229, 255, 0.35)"}` }}>
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="rounded-full px-2 py-0.5 font-bold" style={{ color: badgeColor, background: "rgba(255,255,255,0.08)" }}>{p.model}</span>
+                <b style={{ color: "#fff" }}>{p.code}</b>
+                {p.role ? <span style={{ color: "#b9c7e6" }}>{scrub(priv, p.role)}</span> : null}
+                <span className="ml-auto" style={{ color: p.state === "done" ? STATE_COLOUR.done : p.state === "error" ? STATE_COLOUR.need : NEON_CYAN_HEX }}>
+                  {p.state}{p.at ? ` · ${whenOf(p.at) || p.at}` : ""}
+                </span>
+              </div>
+              <pre className="m-0 mt-1.5 whitespace-pre-wrap break-words text-[11px] leading-snug" style={{ color: "#e8efff", fontFamily: mono }}>{scrub(priv, p.prompt)}</pre>
+              {p.replyPreview ? <p className="m-0 mt-1 text-[10.5px]" style={{ color: "#9fe3c2" }}>Reply: {scrub(priv, p.replyPreview)}</p> : null}
+            </div>
+          );
+        })}
+      </div>
+    </details>
   );
 }
 

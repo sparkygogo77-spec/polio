@@ -33,6 +33,7 @@ export function readStuck(raw: unknown): LaneStuck | null {
 
 /** ⚡ NEONVEER: metadata on a chat veered from Claude (e.g. Opus) to Antigravity Neon (`agents/neon/veer.mjs`). */
 export interface LaneVeer { fromModel: string; fromCoord?: string; fromId?: string; at: string; reason?: string; snapshot?: string }
+export interface NeonPromptEntry { id: string; at: string; target: string; model: string; code: string; role: string; prompt: string; state: string; replyPreview?: string; finishedAt?: string }
 export function readVeer(raw: unknown): LaneVeer | undefined {
   const r = raw as Record<string, unknown> | null;
   if (!r || typeof r !== "object") return undefined;
@@ -126,6 +127,8 @@ export interface LaneChat {
   products?: Product[];
   /** ⚡ NEONVEER: set when a chat was veered from another model/coordinator to Antigravity Neon. */
   veer?: LaneVeer;
+  /** Exact prompt dispatched by Neon to this worker (Opus or Neon subagent). */
+  prompt?: string;
 }
 /**
  * 🧾 PRODUCTS (J, 20 Nov: "when one chat has multiple product names … what it creates and initially works on becomes
@@ -220,7 +223,7 @@ export interface PictureRound { id: string; lane: string; title: string; options
 /** `decisions` is how many questions wait on J; `questions` are those questions, answered ones included. */
 /** BAM mark 40: one line of the merges list (`merges[]` in lanes.json): its number, title and state ("ready", "sent", "live", …). */
 export interface MergeLine { n: number; title: string; state: string; at: string; note: string; lane?: string }
-export interface LanesFeed { coordinators: LaneCoordinator[]; decisions: number; questions: Decision[]; checks?: Check[]; rounds?: PictureRound[]; /** 🪟 SANDFACE: when each round was posted, the tidied-away ones too (the version's third number). */ roundTimes?: string[]; merges?: MergeLine[] }
+export interface LanesFeed { coordinators: LaneCoordinator[]; decisions: number; questions: Decision[]; checks?: Check[]; rounds?: PictureRound[]; /** 🪟 SANDFACE: when each round was posted, the tidied-away ones too (the version's third number). */ roundTimes?: string[]; merges?: MergeLine[]; neonPrompts?: NeonPromptEntry[] }
 export interface LaneBeat { session: string; name: string; at: number; /** 📡 FEEDLINE 3: the desktop chat id (`local_…`) the beat came from, when the hooks know it. */ host?: string }
 
 /** Amber for resting (J, 26 Nov: "blue only while theyre working"): warm, bright on the purple nebula, not red, green, blue or grey. */
@@ -271,19 +274,43 @@ export function readFeed(raw: unknown): LanesFeed | null {
       const startWords = (v: unknown) => { const t = words(v); return notYet && (!t.trim() || START_LINE.test(t)) ? NOT_STARTED : t; };
       const veer = readVeer((x as { veered?: unknown; veer?: unknown }).veered ?? (x as { veer?: unknown }).veer);
       chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: shown(words(x.emoji)), note: startWords(x.note), last: startWords(x.last),
-        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.kit) ? { kit: words(x.kit) } : {}), ...(typeof x.cardNo === "number" ? { cardNo: x.cardNo } : {}), ...(words(x.after) ? { after: words(x.after) } : {}), ...(words(x.assume) ? { assume: words(x.assume) } : {}), ...(words(x.alt) ? { alt: words(x.alt) } : {}), ...(Array.isArray(x.skills) ? { skills: (x.skills as unknown[]).filter((k): k is string => typeof k === "string").slice(0, 6) } : {}), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...(words(x.namedAt) ? { namedAt: words(x.namedAt) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}), ...(read !== "done" && !toMerge && readStuck(x.stuck) ? { stuck: readStuck(x.stuck)! } : {}), ...(veer ? { veer } : {}) });
+        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.kit) ? { kit: words(x.kit) } : {}), ...(typeof x.cardNo === "number" ? { cardNo: x.cardNo } : {}), ...(words(x.after) ? { after: words(x.after) } : {}), ...(words(x.assume) ? { assume: words(x.assume) } : {}), ...(words(x.alt) ? { alt: words(x.alt) } : {}), ...(Array.isArray(x.skills) ? { skills: (x.skills as unknown[]).filter((k): k is string => typeof k === "string").slice(0, 6) } : {}), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...(words(x.namedAt) ? { namedAt: words(x.namedAt) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}), ...(read !== "done" && !toMerge && readStuck(x.stuck) ? { stuck: readStuck(x.stuck)! } : {}), ...(veer ? { veer } : {}), ...(words(x.prompt) ? { prompt: words(x.prompt) } : {}) });
     }
     coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note), ...(words(c.colour) ? { colour: words(c.colour) } : {}), ...(words(c.seat) ? { seat: words(c.seat) } : {}) });
   }
   const need = coordinators.reduce((n, c) => n + c.chats.filter((x) => x.state === "need").length, 0);
   /* The questions themselves, or (as the feed began) only their count, or else the red chats. */
   /* 🗳 ROUNDTIDY (J, 9 Dec: "the old ones should automatically go away if there is a new one"): an open round a newer take replaces leaves the feed, with its open questions. */
-  const r2 = raw as { checks?: unknown; iterations?: unknown; merges?: unknown };
+  const r2 = raw as { checks?: unknown; iterations?: unknown; merges?: unknown; neonPrompts?: unknown };
   const tidy = dropSuperseded(r2.iterations, r.decisions);
   const questions = readDecisions(tidy.decisions);
   const decisions = Array.isArray(tidy.decisions) ? questions.filter(isOpen).length : typeof r.decisions === "number" ? r.decisions : need;
   const rounds = readRounds(tidy.iterations, tidy.decisions);
-  return raiseAsked(settleAnswered({ coordinators, decisions, questions: withRoundPictures(questions, rounds), checks: readChecks(r2.checks), rounds, roundTimes: roundTimesOf(r2.iterations), merges: readMerges(r2.merges) }));
+  const neonPrompts = readNeonPrompts(r2.neonPrompts);
+  return raiseAsked(settleAnswered({ coordinators, decisions, questions: withRoundPictures(questions, rounds), checks: readChecks(r2.checks), rounds, roundTimes: roundTimesOf(r2.iterations), merges: readMerges(r2.merges), ...(neonPrompts.length ? { neonPrompts } : {}) }));
+}
+
+export function readNeonPrompts(raw: unknown): NeonPromptEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NeonPromptEntry[] = [];
+  for (const x of raw as Record<string, unknown>[]) {
+    if (!x || typeof x !== "object") continue;
+    const prompt = words(x.prompt);
+    if (!prompt) continue;
+    out.push({
+      id: words(x.id) || `np:${out.length}`,
+      at: words(x.at),
+      target: words(x.target) || "subagent",
+      model: words(x.model) || "Gemini 4 Hydrogen (Neon)",
+      code: words(x.code) || "NEON",
+      role: words(x.role),
+      prompt,
+      state: words(x.state) || "done",
+      ...(words(x.replyPreview) ? { replyPreview: words(x.replyPreview) } : {}),
+      ...(words(x.finishedAt) ? { finishedAt: words(x.finishedAt) } : {}),
+    });
+  }
+  return out;
 }
 
 /** The feed's `merges[]`, newest first; a line without a number is left out. */
