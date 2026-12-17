@@ -41,7 +41,7 @@ import { GunTune } from "@/features/models/held/GunTune";
 import { carried, keepCarried, usePartRates } from "@/features/models/held/partRates";
 import { keepRates, ratesOf, useRates } from "@/features/rounds/rates";
 import { setPart } from "@/features/rounds/rateRules";
-import { useDrafts } from "@/features/verdict/drafts";
+import { setDraft, useDrafts } from "@/features/verdict/drafts";
 import { useVerdicts } from "@/features/verdict/verdictStore";
 import { SlidersHorizontal } from "lucide-react";
 import { heldKind, isHeldRound, partFile } from "@/features/models/held/fit";
@@ -258,12 +258,13 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     };
     waits.current = window.setInterval(go, 250); go();
   }, [stage, at]);
+  const undo = React.useRef<(() => void) | null>(null);
   const live = React.useRef({ step: (_: number) => {}, ask: (_: number) => {}, rate: (_: number) => {}, play: (_: boolean, _k?: string) => {} });
   live.current = {
     play,
     step: (by) => { if (items.length) show(items[turn(Math.max(0, oi) + by, items.length)]!.key, view); },
     /* 🎚 RATESEND (J, 14 Dec): 1 to 9 and 0 score the option in view */
-    rate: (n) => { const it = items[oi]; if (now && it) rateByKey(rateKey(now.s, optionsOf(now.s).find((x) => x.key === it.key) ?? {}), it.key, n); },
+    rate: (n) => { if (selectedCard) markPart(selectedCard, n); else if (now && item) rateByKey(partQ,item.key,n); },
     ask: (by) => { const r = rounds[turn(ri < 0 ? 0 : ri + by, rounds.length)]; if (r) goTo(r.s.id, r.items[0]!.key, open ? view : "grid", by); },
   };
   React.useEffect(() => {
@@ -271,7 +272,11 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     const k = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
-      if (e.altKey || e.ctrlKey || e.metaKey || stage()?.flyer?.on || keysTaken()) return;
+      if (e.altKey || stage()?.flyer?.on || keysTaken()) return;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase()==="z" && undo.current) {
+        e.preventDefault(); e.stopImmediatePropagation(); undo.current(); return;
+      }
+      if (e.ctrlKey || e.metaKey) return;
       const score = rateKeyOf(e);
       if (score && "score" in score) { e.preventDefault(); e.stopImmediatePropagation(); live.current.rate(score.score); return; }
       if (e.key === " " && stage()?.rounds?.hear()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
@@ -432,19 +437,62 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   const partRates = useRates((x) => (partQ && item ? ratesOf(x.all, partQ, item.key) : null)), crossed = usePartRates((x) => x.all);
   const [scoring, setScoring] = React.useState("");
   const partWord = (p: string) => (p === "root" ? "Whole gun" : p.charAt(0).toUpperCase() + p.slice(1));
+  const selectedCard = cardsNow.find(c=>c.id!=="new" && c.id===scoring);
+  const [lastScore,flashScore]=React.useState("");
+  const [motion,changeMotion]=React.useState(0);
+  const [marked,markRound]=React.useState<Set<string>>(new Set());
+  const announce=(message:string)=>{
+    if(open)markRound(old=>new Set([...old,open]));
+    flashScore(message);
+  };
+  React.useEffect(()=>{
+    if(!lastScore)return;
+    const timer=setTimeout(()=>flashScore(""),1400);
+    return ()=>clearTimeout(timer);
+  },[lastScore]);
+  React.useEffect(()=>{
+    undo.current=null;setScoring("");flashScore("");
+    if (!item || !partQ || !open) return;
+    let reverting=false;
+    return useDrafts.subscribe((next,prev)=>{
+      const after=next.all[partQ]?.[item.key], before=prev.all[partQ]?.[item.key];
+      if (reverting || before?.score===after?.score) return;
+      if (!after?.score) { undo.current=null;return; }
+      announce(item.key+" · "+after.score+"/10");
+      undo.current=()=>{
+        reverting=true;
+        setDraft(partQ,item.key,before || (after.words ? {...after,score:undefined} : null));
+        undo.current=null;reverting=false;flashScore("Rating undone");
+      };
+    });
+  },[partQ,item?.key,open]);
+  function markPart(c:Card,n:number){
+    if(!item||!partQ)return;
+    const word=partWord(c.part),sig=stand?.sigOfPart(c.part)??"";
+    const prev=ratesOf(useRates.getState().all,partQ,item.key), next=setPart(prev,word,n);
+    const inherited=carried(usePartRates.getState().all,word,sig);
+    keepRates(partQ,item.key,next);keepCarried(word,sig,next.parts[word]??null);
+    setScoring("");announce(word+" · "+(next.parts[word] ? n+"/10" : "cleared"));
+    undo.current=()=>{
+      const current=ratesOf(useRates.getState().all,partQ,item.key),parts={...current.parts};
+      if(prev.parts[word]!=null)parts[word]=prev.parts[word]!;else delete parts[word];
+      keepRates(partQ,item.key,{...current,parts});keepCarried(word,sig,inherited??null);
+      undo.current=null;flashScore("Rating undone");
+    };
+  }
   const scoreRow = (c: Card) => {
     if (c.id === "new" || !partQ || !item) return null;
     const word = partWord(c.part), sig = stand?.sigOfPart(c.part) ?? "", own = partRates?.parts[word], from = own == null ? carried(crossed, word, sig) : null, n = own ?? from;
     const colour = n == null ? DIM : n >= 7 ? "#4ff08f" : n >= 4 ? "#ffd479" : "#ff7b7b";
     return (<span style={{ display: "flex", alignItems: "center", gap: 2, marginTop: 2, flexWrap: "wrap" }}>
       <button type="button" data-sandrounds-part-score={c.part} data-carried={from != null ? String(from) : ""} title={`Score the ${word.toLowerCase()}${from != null ? ` (your ${from} from another option)` : ""}`} onClick={(e) => { e.stopPropagation(); setScoring(scoring === c.id ? "" : c.id); }} style={{ ...small, minWidth: 36, color: colour, fontStyle: from != null ? "italic" : "normal" }}>{word.slice(0, 7)} {n ?? "–"}</button>
-      {scoring === c.id ? Array.from({ length: 10 }, (_, i) => i + 1).map((k) => <button key={k} type="button" data-sandrounds-part-n={k} aria-pressed={n === k} onClick={(e) => { e.stopPropagation(); keepRates(partQ, item.key, setPart(ratesOf(useRates.getState().all, partQ, item.key), word, k)); keepCarried(word, sig, k); setScoring(""); }} style={{ ...small, minWidth: 14, padding: 0, background: n === k ? "#3d8bff" : (small as React.CSSProperties).background }}>{k}</button>) : null}
+      {scoring === c.id ? Array.from({ length: 10 }, (_, i) => i + 1).map((k) => <button key={k} type="button" data-sandrounds-part-n={k} aria-pressed={n === k} onClick={(e) => { e.stopPropagation(); markPart(c,k); }} style={{ ...small, minWidth: 14, padding: 0, background: n === k ? "#3d8bff" : (small as React.CSSProperties).background }}>{k}</button>) : null}
     </span>);
   };
   const col = (list: Card[], side: "left" | "right") => (
     <div data-sandrounds-cards={side} style={{ position: "absolute", top: free.top, [side]: side === "left" ? free.left : edge, width: cw, display: "flex", flexDirection: "column", gap: 6, pointerEvents: "none" }}>
       {list.map((c) => (
-        <div key={c.id} data-sandrounds-card={c.id} data-picked={stand?.picked === c.part && c.id !== "new" ? "1" : "0"} {...stop} onClick={() => { if (c.id !== "new") stand?.pick(c.part); beat(); }} className="group" style={{ pointerEvents: "auto", position: "relative", cursor: "pointer", minHeight: c.id === "new" || !shoots ? 30 : 52, display: "flex", flexDirection: "column", alignItems: "stretch", gap: 0, padding: "4px 6px", borderRadius: 9, background: stand?.picked === c.part && c.id !== "new" ? "rgba(61,139,255,.28)" : BG, border: `1px solid ${stand?.picked === c.part && c.id !== "new" ? "#3d8bff" : c.id === "new" ? NEW : mix[c.id as Quality] ? MIXED : EDGE}`, color: INK }}>
+        <div key={c.id} data-sandrounds-card={c.id} data-picked={stand?.picked === c.part && c.id !== "new" ? "1" : "0"} {...stop} onClick={() => { if (c.id !== "new") {stand?.pick(c.part); setScoring(c.id);} beat(); }} className="group" style={{ pointerEvents: "auto", position: "relative", cursor: "pointer", minHeight: c.id === "new" || !shoots ? 30 : 52, display: "flex", flexDirection: "column", alignItems: "stretch", gap: 0, padding: "4px 6px", borderRadius: 9, background: stand?.picked === c.part && c.id !== "new" ? "rgba(61,139,255,.28)" : BG, border: `1px solid ${stand?.picked === c.part && c.id !== "new" ? "#3d8bff" : c.id === "new" ? NEW : mix[c.id as Quality] ? MIXED : EDGE}`, color: INK }}>
           <span style={{ display: "flex", alignItems: "center", gap: 6 }}>{c.body}</span>
           {scoreRow(c)}
           <button type="button" data-sandrounds-shut={c.id} aria-label="Close this card" title="Close this card" onClick={() => { shutCard(c.id); /* 🎪 SANDSTAGE: the card closed, its light goes too */ if (c.id === "new") stand?.setLit(false); }} className="tactile opacity-40 hover:opacity-100" style={{ position: "absolute", top: 1, right: 1, width: 16, height: 16, padding: 0, display: "grid", placeItems: "center", color: "#fff", background: "transparent", border: 0, cursor: "pointer" }}><X size={11} /></button>
@@ -454,6 +502,13 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   );
   return (
     <div ref={self} data-sandrounds="" data-round={open ?? ""} data-option={at} data-view={open ? view : ""} data-main={partName(mainUrl)} style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 5 }}>
+      {open && item && view==="one" && !stage()?.flyer?.on && !views && (lastScore || selectedCard || (!marked.has(open) && !drafts[partQ]?.[item.key]?.score && !verdicts[partQ]?.[item.key]?.score)) && (
+        <div data-score-coach="" style={{position:"absolute",left:free.left+8,bottom:free.bottom+8,zIndex:11,maxWidth:"65%",padding:"7px 11px",pointerEvents:"auto",background:"#0b1528ee",border:"1px solid #4d718b",borderRadius:10,color:"#c3e8f0",font:"12px system-ui"}}>
+          <style>{`@keyframes rateLift{from{transform:translateY(8px);opacity:.25}}@keyframes ratePop{from{transform:scale(.82);opacity:.4}}@keyframes rateFade{from{opacity:.1}}@media(prefers-reduced-motion:reduce){[data-score-coach] strong{animation:none!important}}`}</style>
+          <strong key={lastScore+motion} style={{display:"inline-block",color:"#83edd1",animation:["rateLift .26s ease-out","ratePop .28s ease-out","rateFade .3s ease"][motion]}}>{lastScore || (selectedCard ? partWord(selectedCard.part) : item.key)+" · 1–9 to rate · 0 for 10 · Ctrl+Z to undo"}</strong>
+          <button type="button" title="Cycle rating animation" onClick={()=>changeMotion((motion+1)%3)} style={{marginLeft:7,background:"transparent",color:"#b5d5ff",border:0,cursor:"pointer"}}>{["↑ Lift","✦ Pop","◌ Fade"][motion]}</button>
+        </div>
+      )}
       {/* 🎛 SANDGUN3 (note 169: "never any lines except for the one blue one"): no strings from the cards; a pressed card's part glows */}
       {open && view === "grid" ? items.map((x) => (
         <div key={x.key} data-sandrounds-tag={x.key} ref={(e) => { if (e) tags.current.set(x.key, e); else tags.current.delete(x.key); }} style={{ position: "absolute", left: 0, top: 0, display: "none", padding: "1px 7px", borderRadius: 8, font: "700 12px Inter, system-ui, sans-serif", color: x.key === at ? "#04212a" : INK, background: x.key === at ? NEW : BG, border: `1px solid ${kept[markKey(open, x.key)] ? "#ff5b87" : EDGE}` }}>{x.key}</div>

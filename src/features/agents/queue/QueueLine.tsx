@@ -1,4 +1,5 @@
 "use client";
+import { guidance, guidedLink, useChoices, removed } from "./choices";
 /**
  * 🚀 STARTER (J, 6 Dec 2026: "i need it in a status line i asked be in the top c panel a while ago why is it missing"):
  * one line at the very top of the C-Panel: how many chats are prepared, and every prepared chat as a small box with
@@ -51,10 +52,10 @@ const useShared = () => React.useSyncExternalStore((h) => { hear.add(h); return 
 /** One press of Start: the app's link on the PC; on a phone the copied words and the coordinator's chat. Returns the words the button shows. */
 export async function startChat(x: QueueChat): Promise<string> {
   if (!onPhone()) {
-    window.location.href = startLink(x);
+    window.location.href = guidedLink(startLink(x),[x]);
     return pickWords(x.model, x.effort);
   }
-  return startOnPhone([codeOf(x)]);
+  return startOnPhone([codeOf(x)],guidance([x]));
 }
 
 /** What a prepared chat's hover says: what it is for, its model in words, and how Start works. */
@@ -102,7 +103,8 @@ export function StartBox({ x, said, onSaid }: { x: QueueChat; said?: string; onS
 export function QueueLine({ feed }: { feed: QueueFeed | null }) {
   React.useEffect(() => share(feed), [feed]);
   React.useEffect(() => { if (onPhone()) void readDoor(HELPER_ORIGIN); }, []);
-  const prepared = React.useMemo(() => preparedOf(feed), [feed]);
+  const prefs=useChoices();
+  const prepared = React.useMemo(() => preparedOf(feed).filter(x=>!removed(x,prefs)), [feed,prefs]);
   const swap = useStartSwap();
   return (
     <div data-queue-line="" className="relative z-10 flex shrink-0 items-center gap-1.5 overflow-x-auto px-2" style={{ height: 30, scrollbarWidth: "thin" }}>
@@ -144,7 +146,8 @@ export function StartCard({ x, said, onSaid }: { x: QueueChat; said?: string; on
 
 /** 🔀 STARTSWAP: a column's start cards in place of its panes, oldest first so the newest is at the bottom. */
 export function StartCards({ chats }: { chats: readonly QueueChat[] }) {
-  const cards = React.useMemo(() => startCardsOf(chats), [chats]);
+  const prefs=useChoices();
+  const cards = React.useMemo(() => startCardsOf(chats).filter(x=>!removed(x,prefs)), [chats,prefs]);
   const [said, setSaid] = React.useState<Said>({});
   if (!cards.length) return <div data-start-cards="0" style={{ padding: "10px 8px", fontSize: 12, color: "#d9d4ee", textShadow: "0 1px 2px rgba(0,0,0,.9)" }}>No chats prepared here. ⇅ above brings the panes back.</div>;
   return (

@@ -84,8 +84,20 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     let drag: { x: number; y: number; sx: number; sy: number } | null = null;
     /* its marks stay where they were drawn: then the view turns, not the item */
     const alone = () => !keep.current.marking && !keep.current.marks;
+    let hold: ReturnType<typeof setTimeout> | undefined;
+    const clearHold = () => { clearTimeout(hold); hold=undefined; };
+    const menu = (e: MouseEvent) => {
+      if (e.target!==canvas || !alone()) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+    };
     const down = (e: PointerEvent) => {
-      if (e.target !== canvas || e.button !== 0) return;
+      if (e.target !== canvas || (e.button !== 0 && !(e.button===2 && alone()))) return;
+      clearHold();
+      if (e.button===2) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        const x=e.clientX,y=e.clientY;
+        hold=setTimeout(()=>{drag=null;canvas.style.cursor="grab";st.controls.enabled=!st.flyer?.on;openAnvil({x,y});},300);
+      }
       drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY };
       st.controls.enabled = !alone();
       if (alone()) canvas.style.cursor = "grabbing";
@@ -98,11 +110,14 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     };
     const move = (e: PointerEvent) => {
       look(e);
-      if (!drag || !(e.buttons & 1)) return;
+      if (!drag || !(e.buttons & 3)) return;
+      if (hold!==undefined && Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<=4) return;
+      clearHold();
       if (alone()) st.anvil?.spin(e.clientX - drag.x, e.clientY - drag.y);
       drag.x = e.clientX; drag.y = e.clientY;
     };
     const lift = (e: PointerEvent) => {
+      clearHold();
       const d = drag; drag = null;
       st.controls.enabled = true; canvas.style.cursor = "grab";
       if (!d || e.button !== 0 || Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 4 || keep.current.marking) return;
@@ -128,12 +143,17 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
       st.anvil?.leave();
     };
     el.addEventListener("pointerdown", down, true);
+    el.addEventListener("contextmenu", menu, true);
+    window.addEventListener("pointercancel", lift, true);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", lift, true);
     el.addEventListener("wheel", wheel, { capture: true, passive: false });
     window.addEventListener("keydown", key, true);
     return () => {
       cancelAnimationFrame(raf);
+      clearHold();
+      el.removeEventListener("contextmenu", menu, true);
+      window.removeEventListener("pointercancel", lift, true);
       el.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", lift, true);

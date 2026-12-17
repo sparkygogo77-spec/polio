@@ -213,7 +213,35 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const news = React.useMemo(() => newsOf(desc, diff), [desc, diff]), newMoves = (s?.moves ?? []).filter((m) => m.own);
   const ticks = news.length + newMoves.length, ticked = [...seen].length;
   /* 🎛 SANDGUN3 (note 169): a part's score is the option's and goes with the same part wherever it turns up again */
-  const rate = (p: string, n: number) => { const q=questionFor(p); const next = setPart(ratesOf(useRates.getState().all, q, opt), p, n); keepRates(q, opt, next); const t = s?.tags.find((x) => x.part === p); if (t && !partVersions && !variant) keepCarried(p, t.sig, next.parts[p] ?? null); };
+  const lastPart = React.useRef<(() => void) | null>(null);
+  const rate = (p:string,n:number)=>{
+    const id=questionFor(p), old=ratesOf(useRates.getState().all,id,opt), next=setPart(old,p,n);
+    const t=s?.tags.find(x=>x.part===p), carry=t&&!partVersions&&!variant;
+    const inherited=carry?carried(crossed,p,t.sig):null;
+    keepRates(id,opt,next);
+    if(carry)keepCarried(p,t.sig,next.parts[p]??null);
+    lastPart.current=()=>{
+      const current=ratesOf(useRates.getState().all,id,opt),parts={...current.parts};
+      if(old.parts[p]!=null)parts[p]=old.parts[p]!;else delete parts[p];
+      keepRates(id,opt,{...current,parts});
+      if(carry)keepCarried(p,t.sig,inherited??null);
+      lastPart.current=null;
+    };
+  };
+  React.useEffect(()=>{lastPart.current=null},[url,swaps]);
+  React.useEffect(()=>{
+    if(!openTag||!rating||paused)return;
+    const key=(e:KeyboardEvent)=>{
+      const el=e.target as HTMLElement|null;
+      if(e.repeat||e.altKey||el?.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName??""))return;
+      if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==="z"&&lastPart.current)lastPart.current();
+      else if(!e.ctrlKey&&!e.metaKey&&/^[0-9]$/.test(e.key))rate(openTag,Number(e.key)||10);
+      else return;
+      e.preventDefault();e.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown",key,true);
+    return ()=>window.removeEventListener("keydown",key,true);
+  });
   /* the parts the option's words call new ("make sure the selected parts are shown as whats new") */
   const isNew = (p: string) => news.some(n => n.toLowerCase().includes(p.toLowerCase()));
   const slots = s?.slots() ?? [];
@@ -229,13 +257,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
     const prefix = "Design · " + part + " · " + field + " ";
     return forPart(part).reasons.find(r => r.startsWith(prefix))?.slice(prefix.length);
   };
-  React.useEffect(() => {
-    setOpenTag("");
-    if (!busy) for (const part of stage.current?.partNames() ?? []) {
-      const value = draft(part, "Stretch");
-      if (value) stage.current?.stretch(part, parseInt(value));
-    }
-  }, [url, busy]);
+  React.useEffect(() => { setOpenTag(""); }, [name]);
   const start = React.useRef([0, 0]);
   const hold = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cancelHold = () => { clearTimeout(hold.current); hold.current = undefined; };
@@ -373,6 +395,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
               </button>
               {open ? <div data-held-tag-scale={b.part} style={{ position: "absolute", top: Math.max(6-b.by, Math.min(0, room.h-b.by-358)), left: room.w < 540 ? (room.w-Math.min(256,room.w-14))/2-b.bx : b.bx < 10 ? 138 : -262, width: Math.min(256,room.w-14), boxSizing:"border-box", maxHeight:Math.min(350,room.h-12), overflowY:"auto", padding:10, borderRadius:12, background: "rgba(10,8,26,.95)", border: `1px solid ${EDGE}`, display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3 }}>
                 <div style={{gridColumn:"1 / 6",display:"flex",justifyContent:"space-between",alignItems:"center"}}><b>{b.part} · {shownVersion} {n??"–"}/10</b><button style={{...key,height:24}} onClick={()=>{setOpenTag("");s?.setLit("")}}>Done</button></div>
+                {n==null&&<small style={{gridColumn:"1 / 6",color:"#b4defa"}}>1–9 to rate · 0 for 10 · Ctrl+Z to undo</small>}
                 {canSwap && <button type="button" data-held-swap={b.part} style={{...key,gridColumn:"1 / 6",height:26,color:CYAN}} disabled={busy || swapState==="Loading…"} onClick={()=>void changePart(b.part)}>⇄ Swap to {swapTo}</button>}
                 {sibling && swapState && <small role="status" style={{gridColumn:"1 / 6"}}>{swapState}</small>}
                 {b.part==="Inlay" && (shownVersion==="laurel" || shownVersion==="north") && <small style={{gridColumn:"1 / 6",color:"#ffda8a"}}>{shownVersion==="laurel"?"Brass laurel":"Silver compass"} · side plate above trigger</small>}

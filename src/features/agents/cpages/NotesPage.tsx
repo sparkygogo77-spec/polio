@@ -8,6 +8,7 @@
  * are the same list as on the rounds. Under each note, what it led to.
  * The same notes as the stack over the line (`sentNotes`, `kept`), so a change here shows there.
  */
+import { Conversation } from "./Conversation";
 import { GroupChat } from "../taskline/GroupChat";
 import * as React from "react";
 import { removeKept, useKept } from "@/features/markup/kept";
@@ -137,7 +138,8 @@ export function NotesPage({ now }: { lastAt?: (id: string) => string; now: numbe
   React.useEffect(() => { loadSentNotes(); loadNotePics(); }, []);
   const stack = useStackNotes((s) => s.list);
   const kept = useTags((s) => s.tags);
-  const [group, showGroup] = React.useState(true);
+  const [group, showGroup] = React.useState(false);
+  const [archive, library] = React.useState(false);
   const [picking, setPicking] = React.useState("");
   const [shut, setShut] = React.useState<string[]>([]);
   React.useEffect(() => setShut(readShut()), []);
@@ -168,6 +170,10 @@ export function NotesPage({ now }: { lastAt?: (id: string) => string; now: numbe
   };
   return (
     <List name="notes">
+      <div style={{display:"flex",gap:5}}>
+        {["Messages","Library"+(marks.length?" · "+marks.length+" drafts":"")].map((label,i)=><button key={i} type="button" data-notes-tab={i} onClick={()=>library(!!i)} aria-pressed={archive===!!i} style={{flex:1,padding:5,borderRadius:12,border:0,background:archive===!!i?"#7fe7d5":"#1a2b42",color:archive===!!i?"#102337":"#d7e3fc",fontWeight:700}}>{label}</button>)}
+      </div>
+      {!archive ? <Conversation now={now}/> : <>
       <button type="button" aria-expanded={group} onClick={()=>showGroup(!group)} style={{background:"#233249",color:"#e4deff",borderRadius:6,padding:5}}>{group?"Fold group chat":"Show group chat"}</button>
       {group && <GroupChat/>}
       <Answers />
@@ -190,6 +196,7 @@ export function NotesPage({ now }: { lastAt?: (id: string) => string; now: numbe
       {groups.length ? <TagDrop tag="" count={loose.length} open={!shut.includes("")} onFlip={() => flip("")} onNote={moved("")}>{loose.map((n) => row(n, ""))}</TagDrop>
         : <>{loose.length ? <Part>Sent · {sent.length}</Part> : null}{loose.map((n) => row(n, ""))}</>}
       {!sent.length && !marks.length ? <Quiet>No notes yet. Every line you send stays here.</Quiet> : null}
+      </>}
     </List>
   );
 }

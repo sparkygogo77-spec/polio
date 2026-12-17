@@ -1,4 +1,5 @@
 "use client";
+import { useChoices, removed, QueueChoice } from "../choices";
 /**
  * 🚀 STARTPAGE (J, 11 Dec 2026: "put all my start cards in its own page away from chat panes andwith the coordinator
  * start at the top"; "make sure my coordinator is an immediate start card, merge too which should refresh as a card every
@@ -127,7 +128,9 @@ function MissedNotes() {
 }
 
 export function StartPage({ feed }: { feed: (QueueFeed & { merges?: readonly MergeLike[] }) | null; coordId?: string }) {
-  const cards = React.useMemo(() => startCardsOf(preparedOf(feed)), [feed]);
+  const prefs=useChoices();
+  const all = React.useMemo(() => startCardsOf(preparedOf(feed)), [feed]);
+  const cards = all.filter(x=>!removed(x,prefs)), hidden=all.filter(x=>removed(x,prefs));
   const [said, setSaid] = React.useState<Record<string, string>>({});
   const [phone, setPhone] = React.useState(false);
   React.useEffect(() => { if (onPhone()) { setPhone(true); void readDoor(HELPER_ORIGIN); } }, []);
@@ -139,10 +142,15 @@ export function StartPage({ feed }: { feed: (QueueFeed & { merges?: readonly Mer
         <button type="button" data-start-page-back="" onClick={() => setStartSwap(false)} style={{ height: 22, padding: "0 8px", borderRadius: 7, fontSize: 11, fontWeight: 800, color: "#f6f1ff", background: "transparent", border: "1px solid rgba(255,255,255,.3)", cursor: "pointer" }}>◂ Chats</button>
       </div>
       {phone && some ? <span data-start-by-number="" style={{ padding: "0 4px", fontSize: 13, color: "#ffd86b", textShadow: "0 1px 2px rgba(0,0,0,.95)" }}>Or write to the coordinator: start {some}</span> : null}
+      <div data-queue-guide="" style={{font:"12px/1.45 system-ui",color:"#cbd9f1",background:"#142238",padding:10,borderRadius:10,whiteSpace:"normal"}}>
+        <b style={{color:"#7debd5"}}>{cards.length} prepared · {hidden.length} removed</b>
+        <div>Start opens a draft. Check the model and effort, then send it in the app. Instructions travel with the draft. Remove hides a card here and on the model buttons in this browser. It leaves saved work intact.</div>
+        {hidden.length>0&&<details data-queue-removed=""><summary style={{cursor:"pointer"}}>Removed cards</summary>{hidden.map(x=><div key={x.id}><strong>{codeOf(x)}</strong> {x.title}<QueueChoice x={x}/></div>)}</details>}
+      </div>
       <CoordinatorCard />
       <MissedNotes />
       <MergeCard merges={feed?.merges} />
-      {cards.map((x) => <StartCard key={x.id} x={x} said={said[codeOf(x)]} onSaid={(c, w) => setSaid((m) => ({ ...m, [c]: w }))} />)}
+      {cards.map((x) => <div key={x.id} style={{background:"#101729a8",borderRadius:12}}><StartCard x={x} said={said[codeOf(x)]} onSaid={(c, w) => setSaid((m) => ({ ...m, [c]: w }))} /><QueueChoice x={x}/></div>)}
       {cards.length ? null : <span data-start-page-empty="" style={{ padding: "6px 4px", fontSize: 11.5, color: "#d9d4ee", textShadow: "0 1px 2px rgba(0,0,0,.9)" }}>No chats prepared. A coordinator prepares them here.</span>}
     </div>
   );

@@ -1,4 +1,5 @@
 "use client";
+import { guidance, guidedLink } from "./choices";
 /**
  * 🧭 COORDFLOW (J, 8 Dec 2026: "I want another button that lets me put in model chips for where to send and queue the
  * prompts or briefs for, allowing an immmediate start with the model"): the queue line's model chips. ＋ Model puts a
@@ -27,8 +28,8 @@ export function ModelChips({ prepared }: { prepared: readonly QueueChat[] }) {
   const dealt = React.useMemo(() => dealRuns(packRuns(waiting), chips), [waiting, chips]);
   const start = (model: string, run: Run) => {
     setStarted((s) => new Set([...s, ...run.map(codeOf)]));
-    if (onPhone()) void startOnPhone(run.map(codeOf), `on ${model}${run.length > 1 ? ", one chat for all of them" : ""}`);
-    else window.location.href = runLink(run, model);
+    if (onPhone()) void startOnPhone(run.map(codeOf), `on ${model}${run.length > 1 ? ", one chat for all of them" : ""} ${guidance(run)}`);
+    else window.location.href = guidedLink(runLink(run, model),run);
   };
   const free = CHIP_MODELS.filter((m) => !chips.includes(m));
   return (
