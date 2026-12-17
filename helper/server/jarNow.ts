@@ -98,6 +98,16 @@ export class JarNow {
   private headsFile() { return join(this.o.pleo, "agents", "jar", "heads.json"); }
 
   status(): JarNowStatus {
+    // A verified local install can finish outside this running Helper. Keep an active build authoritative.
+    if (this.cur.state !== "running") {
+      try {
+        const saved = JSON.parse(readFileSync(this.statusFile(), "utf8")) as JarNowStatus;
+        if ((saved.state === "done" || saved.state === "failed") && Array.isArray(saved.steps)
+          && typeof saved.endedAt === "number" && saved.endedAt > (this.cur.endedAt ?? 0)) {
+          this.cur = saved;
+        }
+      } catch { /* Keep the last complete state during replacement. */ }
+    }
     if (this.cur.state === "running" && this.cur.startedAt && this.now() - this.cur.startedAt > DEAD_MS) return { ...this.cur, says: `${this.cur.says ?? "Working"} (this has taken over 3 hours: something may be stuck)` };
     return this.cur;
   }

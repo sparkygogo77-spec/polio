@@ -19,15 +19,15 @@ const done = () => { const bad = results.filter((x) => !x).length; console.log(`
 
 /* ------------------------------------------------------------------ part A */
 const notes = [
-  { id: "1", at: "2026-12-11T01:00:00Z", text: "a", to: { id: "c", label: "🧭 C25" } },
+  { id: "1", at: "2026-12-11T01:00:00Z", text: "a", replyNumber: 9, to: { id: "c", label: "🧭 C25" } },
   { id: "2", at: "2026-12-11T03:00:00Z", text: "b", to: { id: "c", label: "🧭 C25" } },
   { id: "3", at: "2026-12-11T02:00:00Z", text: "c", to: { id: "w", label: "🐝 WASP" } },
   { id: "4", at: "2026-12-11T02:00:00Z", text: "d" },
 ];
 const last = (id) => ({ c: "2026-12-11T02:00:00Z", w: "" })[id] ?? "";
-check("A1. a note is answered once its chat wrote after it", isAnswered(notes[0], last) && !isAnswered(notes[1], last) && !isAnswered(notes[2], last) && !isAnswered(notes[3], last));
+check("A1. a linked reply counts and unrelated later activity does not", isAnswered(notes[0], last) && !isAnswered(notes[1], last) && !isAnswered(notes[2], last) && !isAnswered(notes[3], last) && !isAnswered({ ...notes[0], replyNumber: undefined }, last));
 check("A1. answered x/y counts the notes that went to a chat", JSON.stringify(answeredOf(notes, last)) === "[1,3]");
-check("A2. the box: J's pick kept, nonsense falls back field by field", JSON.stringify(boxOf({ ground: "#FF0000", solid: 2, size: "x", lead: 30 })) === JSON.stringify({ ground: "#ff0000", solid: 1, size: BOX_DEFAULT.size, lead: 30 }) && JSON.stringify(boxOf(null)) === JSON.stringify(BOX_DEFAULT));
+check("A2. the box: J's pick kept, nonsense falls back field by field", JSON.stringify(boxOf({ ground: "#FF0000", solid: 2, size: "x", lead: 30 })) === JSON.stringify({ ground: "#ff0000", solid: 1, size: BOX_DEFAULT.size, lead: 30, paint: null }) && JSON.stringify(boxOf(null)) === JSON.stringify(BOX_DEFAULT));
 check("A2. the ground at its strength; none at 0", groundOf({ ...BOX_DEFAULT, ground: "#102030", solid: 0.5 }) === "#10203080" && groundOf({ ...BOX_DEFAULT, solid: 0 }) === "transparent");
 check("A3. the keys stop at stage 2 (22 px)", KEY_SIZE === 22 && fillSize(32, 400) === 22);
 const mv = readFileSync(new URL("../src/features/agents/panel/MessageVoid.tsx", import.meta.url), "utf8");

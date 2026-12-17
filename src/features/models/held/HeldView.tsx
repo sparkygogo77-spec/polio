@@ -252,7 +252,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
           <div data-held-moves="" style={{ display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", minWidth: 0, flex: "1 1 auto" }}>
             {chip("pause", false, () => s?.pause(!s.paused), s?.paused ? "Go on" : "Hold still", s?.paused ? <Play size={14} /> : <Pause size={14} />, { "data-held-pause": "" })}
             {chip("all", !!s?.touring, () => s?.all(), "Every move, one after the other", <Repeat size={14} />, { "data-held-all": "" })}
-            {(s?.moves ?? []).map((m) => chip(m.id, !s!.touring && s!.now?.id === m.id, () => s!.go(m.id, true), m.clip ? `${m.label}: its own move (${m.clip})` : m.label, <MoveIcon id={m.id} clip={m.clip} />, { "data-held-move": m.id }))}
+            {(s?.moves ?? []).map((m) => chip(m.id, !s!.touring && s!.now?.id === m.id, () => s!.go(m.id, true), (m.walk || m.id === "aim") && m.clip === s?.moves[0]?.clip ? m.label + " · movement generated in Builder" : m.clip ? `${m.label}: its own move (${m.clip})` : m.label, <MoveIcon id={m.id} clip={m.clip} />, { "data-held-move": m.id }))}
             {slots.length ? <span style={{ width: 1, height: 20, background: EDGE, flex: "none" }} /> : null}
             {slots.map((p) => chip(`part:${p.group}`, p.on, () => setOff(url, p.group, p.on), `${p.kind}: ${p.on ? "on the gun (a press takes it off)" : "off (a press puts it back)"}`, <span style={{ textDecoration: p.on ? "none" : "line-through" }}>{p.kind}</span>, { "data-held-part": p.group }))}
           </div>

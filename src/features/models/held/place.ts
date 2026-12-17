@@ -7,6 +7,12 @@ import type { GunFit, V3 } from "./fit";
 
 const D = THREE.MathUtils.degToRad, v3 = (a: V3) => new THREE.Vector3(...a);
 export const HAND_FOV = 70;
+/** Zoom the first-person mesh around the sight axis without moving the world or the aim ray. */
+export function sightFov(aim: number, base = HAND_FOV) {
+  const t = THREE.MathUtils.clamp(aim, 0, 1);
+  const magnification = 1 + .46 * t * t * (3 - 2 * t);
+  return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(D(base) / 2) / magnification));
+}
 /** A gun's kick (`play/gunRules.ts` Recoil). */
 export type Kick = { pitch: number; back: number; up: number; roll: number };
 const STILL: Kick = { pitch: 0, back: 0, up: 0, roll: 0 };
@@ -16,6 +22,23 @@ const STILL: Kick = { pitch: 0, back: 0, up: 0, roll: 0 };
 /* 🔦 LABFIX (J, 16 Dec: "the target … is not close at all"): aimed, the sight is ON the view's axis (x 0, y 0), so it sits on
    the reticle in the middle at any width or zoom, where the shot goes (`aimRules.ts`); it was held 2-4° under it. A rifle is
    held a little further off, so its arms and stock no longer fill half the view. */
+const storageKey="polio.hip.pose.v1";
+export const defaultHip = {out:3, down:2, reach:6, pitch:2};
+export type HipPose = typeof defaultHip;
+export function cleanHip(raw:Partial<HipPose>):HipPose {
+  const next={...defaultHip};
+  for(const key of Object.keys(next) as (keyof HipPose)[]){
+    const n=raw?.[key];
+    if(typeof n==="number" && Number.isFinite(n)) next[key]=Math.max(-10,Math.min(15,n));
+  }
+  return next;
+}
+export let hipPose={...defaultHip};
+try { if(typeof localStorage!=="undefined") hipPose=cleanHip(JSON.parse(localStorage.getItem(storageKey)??"{}")); } catch {}
+export function saveHip(pose:HipPose){
+  hipPose=cleanHip(pose);
+  try{localStorage.setItem(storageKey,JSON.stringify(hipPose));return true}catch{return false}
+}
 const HIP = { short: v3([0.25, -0.33, -0.66]), long: v3([0.25, -0.3, -0.6]) }, ADS = { short: v3([0, 0, -0.8]), long: v3([0, 0, -0.52]) };
 /** The arms in the hand view are drawn this much of the skin arm's size (the game's first-person arm is slim beside the
  *  item; at full size two arms covered half the view). The fist still lands on the grip. */
@@ -58,8 +81,12 @@ export const UP = new THREE.Vector3(0, 1, 0), AHEAD = new THREE.Vector3(0, 0, -1
 export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight, load = 0, turn: Turn = NO_TURN) {
   const lift = turn.lift * (1 - e);
   const hip = (f.long ? HIP.long : HIP.short).clone().lerp(f.long ? LOAD.long : LOAD.short, load).lerp(f.long ? LOOK.long : LOOK.short, lift), ads = f.long ? ADS.long : ADS.short, k = f.long ? 0.6 : 1;
+  const free=(1-load)*(1-lift);
+  hip.x+=hipPose.out*.01*free;
+  hip.y-=hipPose.down*.01*free;
+  hip.z-=hipPose.reach*.01*free;
   holder.scale.setScalar(f.scale);
-  holder.rotation.set(0, Math.PI / 2 + D(5.5 * (1 - e) + 9 * load), 0, "YXZ");
+  holder.rotation.set(D(-hipPose.pitch*free*(1-e)), Math.PI / 2 + D(5.5 * (1 - e) + 9 * load), 0, "YXZ");
   /* the wrist's turn, in the view's own axes, so it is the same for every gun's own way round */
   if (lift > 1e-4 || Math.abs(turn.roll) > 1e-3) {
     const w = 1 - e;

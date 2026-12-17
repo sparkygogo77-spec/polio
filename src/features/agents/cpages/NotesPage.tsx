@@ -96,8 +96,10 @@ const ANSWERS_KEY = "polio.notes.answersOpen";
  */
 function Answers() {
   const all = useAnswers();
+  const [onlyOpen, setOnlyOpen] = React.useState(false);
+  const [search, setSearch] = React.useState("");
   const [open, setOpen] = React.useState(true);
-  const [over, setOver] = React.useState(0);
+  const [over, setOver] = React.useState("");
   React.useEffect(() => { try { setOpen(localStorage.getItem(ANSWERS_KEY) !== "0"); } catch { /* private window */ } }, []);
   if (!all?.length) return null;
   const done = all.filter((a) => a.done).length;
@@ -108,10 +110,19 @@ function Answers() {
         <span aria-hidden style={{ width: 10, transform: open ? "rotate(90deg)" : "none", transition: "transform .12s" }}>▸</span>
         <span className="flex-1">Answers</span><span style={{ color: DIM }}>{done} done · {all.length}</span>
       </button>
-      {open ? [...all].reverse().map((a) => (
-        <div key={a.n} data-note-answer-row={a.n} onMouseEnter={() => setOver(a.n)} onMouseLeave={() => setOver(0)} className="flex shrink-0 flex-col"
+      {open && <div className="flex items-center gap-2 px-2">
+        <input type="search" aria-label="Search answers" placeholder="Find a reply, round or chat" value={search}
+          onChange={e => setSearch(e.target.value)} className="min-w-0 flex-1 rounded px-2 py-1 text-xs" style={{ background: "#101929", color: "#edf5ff" }} />
+        <button type="button" aria-pressed={onlyOpen} onClick={() => setOnlyOpen(!onlyOpen)}
+          className="rounded px-2 py-1 text-xs" style={{ background: onlyOpen ? "#664c20" : "#192438", color: "#ffdb8b" }}>
+          {onlyOpen ? "Show all" : "Open only"} · {all.length - done}
+        </button>
+      </div>}
+      {open ? [...all].reverse().filter(a => (!onlyOpen || !a.done) &&
+        [a.words, a.target, a.option, "#" + a.n, ...a.chats].join(" ").toLowerCase().includes(search.trim().toLowerCase())).map((a) => (
+        <div key={a.at} data-note-answer-row={a.n} onMouseEnter={() => setOver(a.at)} onMouseLeave={() => setOver("")} className="flex shrink-0 flex-col"
           style={{ ...rowLook(a.done ? "#5ff0a8" : C, a.done ? "#5ff0a888" : "rgba(255,255,255,.2)"), gap: 4, font: "600 11px/1.35 Inter, system-ui, sans-serif" }}>
-          {over === a.n ? <AnswerCard a={a} /> : <AnswerLine a={a} lines={2} />}
+          {over === a.at ? <AnswerCard a={a} /> : <AnswerLine a={a} lines={2} />}
         </div>
       )) : null}
     </section>
@@ -136,7 +147,7 @@ export function NotesPage({ now }: { lastAt?: (id: string) => string; now: numbe
   const row = (n: SentNote, under: string) => {
     const no = noOf.get(n.id) ?? 0;
     return (
-      <div key={`${under}:${n.id}`} data-cpage-note={n.id} data-led-row="" data-answered={n.led?.length ? "1" : "0"} className="flex shrink-0 items-start" style={{ ...rowLook(C, n.led?.length ? C : "rgba(255,255,255,.2)"), gap: 7 }}>
+      <div key={`${under}:${n.id}`} data-cpage-note={n.id} data-led-row="" data-answered={n.replyNumber || n.led?.length ? "1" : "0"} className="flex shrink-0 items-start" style={{ ...rowLook(C, n.replyNumber || n.led?.length ? C : "rgba(255,255,255,.2)"), gap: 7 }}>
         {/* Dragged by its number, so its words can still be selected and edited. */}
         <b draggable data-cpage-note-drag="" title="Drag into a tag" onDragStart={(e) => { e.dataTransfer.setData(DRAG, `${n.id}|${under}`); e.dataTransfer.effectAllowed = "move"; }} style={{ flex: "none", minWidth: 21, fontSize: 10.5, color: C, cursor: "grab" }}>N{no}</b>
         <div className="min-w-0 flex-1">

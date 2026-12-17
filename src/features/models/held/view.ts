@@ -15,6 +15,7 @@
  * A small yard of grass with a straw target ten blocks off stands in for the world; walking, the yard goes by.
  */
 import * as THREE from "three";
+import { sightFov } from "./place";
 import { onWorn } from "@/features/skins/worn";
 import { HandMotion } from "@/features/play/hand";
 import { Recoil } from "@/features/play/gunRules";
@@ -488,7 +489,8 @@ export class HeldStage {
         this.placeEye(a);
         this.man.root.visible = false; r.render(this.yard, this.eye); this.man.root.visible = true;
         /* a narrow view shows less to the sides than a screen does: the hands keep their place by widening */
-        this.hand.render(r, a, a < 1.25 ? (2 * Math.atan(Math.tan((35 * Math.PI) / 180) * Math.min(1.5, 1.25 / a)) * 180) / Math.PI : 70, () => { this.dirty = true; this.wake(); });
+        const baseFov = a < 1.25 ? (2 * Math.atan(Math.tan((35 * Math.PI) / 180) * Math.min(1.5, 1.25 / a)) * 180) / Math.PI : 70;
+        this.hand.render(r, a, this.model?.kind === "gun" ? sightFov(this.aim, baseFov) : baseFov, () => { this.dirty = true; this.wake(); });
       } else {
         if (!this.panes.some((x) => x.id === "first")) this.placeEye(a);
         const base = this.side === "behind" ? Math.PI + 1.05 : this.side === "right" ? 0.62 : -0.62, face = this.drive.on ? this.yaw : 0;

@@ -13,7 +13,7 @@ import { create } from "zustand";
 export interface NoteTo { id: string; label: string }
 /** What a chat made of the note, kept with it (📝 NOTEANSWER), so it stands after the Helper stops following the note. */
 export interface KeptLed { code: string; words: string; state: "live" | "built" | "doc" | "said" | "working"; at?: string; doc?: string; pr?: number }
-export interface SentNote { id: string; at: string; text: string; to?: NoteTo; led?: KeptLed[]; /** J's own tags on it. */ tags?: string[] }
+export interface SentNote { id: string; at: string; text: string; replyNumber?: number; to?: NoteTo; led?: KeptLed[]; /** J's own tags on it. */ tags?: string[] }
 
 export const SENT_KEY = "polio.sentNotes.v1";
 /** How many sent notes are kept (the oldest go first). */
@@ -44,15 +44,9 @@ export function withNotes(list: readonly SentNote[], lines: readonly string[], a
   return [...list, ...lines.map((text, k) => ({ id: idOf(k), at, text, ...(to ? { to } : {}) }))].slice(-max);
 }
 
-/**
- * 📝 NOTES3 (J, 11 Dec: "all the prompts im prompting need to show in some kind of answered x/x questions progress
- * indicator"): a sent note is answered once the chat it went to has written after it. `lastAt` is that chat's newest
- * message time (ISO), "" when none.
- */
-export function isAnswered(n: SentNote, lastAt: (id: string) => string): boolean {
-  if (!n.to) return false;
-  const t = lastAt(n.to.id);
-  return !!t && Date.parse(t) > Date.parse(n.at);
+/** A chat can be working on other sends. Only its reply or a closing line linked to this send counts. */
+export function isAnswered(n: SentNote, _lastAt?: (id: string) => string): boolean {
+  return !!n.to && (!!n.replyNumber || !!n.led?.some(l => l.state !== "working" && l.words.trim()));
 }
 /** How many of the sent notes that went somewhere are answered: [answered, all]. */
 export function answeredOf(list: readonly SentNote[], lastAt: (id: string) => string): [number, number] {
@@ -143,12 +137,15 @@ export function editSentNote(id: string, text: string) {
 }
 
 /** 📝 NOTEANSWER: the closing lines of the chats that took a note, kept with it. */
-export function keepLed(id: string, led: readonly KeptLed[]) {
+export function keepLed(id: string, led: readonly KeptLed[], replyNumber?: number) {
   loadSentNotes();
   const done = led.filter((l) => l.state !== "working");
   const was = useSentNotes.getState().list.find((n) => n.id === id);
-  if (!was || !done.length || JSON.stringify(was.led ?? []) === JSON.stringify(done)) return;
-  const list = useSentNotes.getState().list.map((n) => (n.id === id ? { ...n, led: done } : n));
+  if (!was) return;
+  const closing = done.length ? done : was.led;
+  const reply = replyNumber ?? was.replyNumber;
+  if (reply === was.replyNumber && JSON.stringify(was.led) === JSON.stringify(closing)) return;
+  const list = useSentNotes.getState().list.map((n) => (n.id === id ? { ...n, led: closing, replyNumber: reply } : n));
   write(list);
   useSentNotes.setState({ list });
 }

@@ -21,7 +21,7 @@ export interface NoteRead { at: string; readAt?: string; took: string[]; led?: N
 
 /** How long a sent note is followed. */
 export const NOTES_KEEP_MS = 3 * 24 * 3600_000;
-const KINDS = new Set(["say", "note", "markup", "new-chat"]);
+const KINDS = new Set(["say", "note", "markup", "markup-model", "new-chat"]);
 const AT = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g;
 
 /** A row's `routedTo` as a code word ("GODZILLA3 local_cc0815ee" → "GODZILLA3"). */

@@ -40,6 +40,12 @@ export function JarKey() {
   /* While a build runs, look every 2 s; the card opens by itself when it ends. */
   const running = s?.state === "running";
   React.useEffect(() => {
+    if (running) return;
+    const refresh = () => { void look(); };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [look, running]);
+  React.useEffect(() => {
     if (!running) return;
     const t = window.setInterval(() => { void look().then((r) => { if (r && r.state !== "running") setOpen(true); }); }, 2000);
     return () => window.clearInterval(t);

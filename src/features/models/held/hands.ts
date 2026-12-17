@@ -47,10 +47,12 @@ export function gunArms(right: SkinArm, left: SkinArm, holder: THREE.Object3D, f
   const grip = on.now(f.grip).applyMatrix4(holder.matrix), mag = on.magOut(), lift = turn.lift * (1 - e);
   /* and the fist sits to the gun's right, behind the grip as you see it; in an inspect the wrist rolls with the gun */
   const up = lift > 1e-4 ? UP.clone().applyAxisAngle(AHEAD, D(-turn.roll * (1 - e) * 0.85)) : UP;
-  right.reach(grip.add(v3([0.02, -0.03, 0.02])).addScaledVector(v3([0, 0, 1]).applyQuaternion(holder.quaternion), 0.09 * load), FROM.right.clone().lerp(ASIDE, load), up);
+  right.reach(grip.addScaledVector(v3([0, 0, 1]).applyQuaternion(holder.quaternion), 0.09 * load), FROM.right.clone().lerp(ASIDE, load), up);
   /* the other hand: down out of the way while a pistol is up to be looked at */
   const want = mag ? mag.applyMatrix4(holder.matrix).add(v3([-0.03, -0.07, 0.02])) : lift > 0.02 ? (f.long ? on.now(f.off).applyMatrix4(holder.matrix).add(v3([0, -0.05, 0])) : AWAY) : f.long ? on.now(f.off).applyMatrix4(holder.matrix).add(v3([0, -0.05, 0])) : AWAY.clone().lerp(on.now(f.off).applyMatrix4(holder.matrix).add(v3([-0.12, -0.05, 0.03])), e);
-  held.left.lerp(want, k);
+  // Keep the supporting palm attached during idle breathing. Ease only the handoff.
+  if (f.long && !mag && lift < .001 && load < .001) held.left.copy(want);
+  else held.left.lerp(want, k);
   left.reach(held.left, FROM.left, v3([0.5, 1, 0]));
   left.group.visible = held.left.y > -0.95;
 }

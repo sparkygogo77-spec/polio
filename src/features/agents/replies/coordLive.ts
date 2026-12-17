@@ -83,12 +83,22 @@ export interface NoteRead { at: string; readAt?: string; took: string[]; led?: N
 export type NoteStage = "sent" | "read" | "taken";
 /** ⭐ RATEPANEL: the coordinator's numbered answer to a note (handovers/note-answers.json, through the Helper's feed). */
 export interface NoteAnswer { n: number; at: string; kind: string; target?: string; option?: string; words: string; chats: string[]; /** Under handovers/. */ picture?: string; done: boolean }
-/** The answer to the note sent at `at`: the same press window as noteWhere (the Helper stamps just before the note is kept). */
-export function answerOf(at: string, answers: readonly NoteAnswer[] | undefined): NoteAnswer | null {
+/** Match the send first. A nearby rating or a reply to the previous send cannot stand in for an unanswered note. */
+function pressAt(at: string, rows: readonly { at: string }[]): string | undefined {
   const t = Date.parse(at);
-  let hit: NoteAnswer | null = null;
-  for (const a of answers ?? []) { const p = Date.parse(a.at); if (p >= t - 25_000 && p <= t + 250 && (!hit || p > Date.parse(hit.at))) hit = a; }
+  let hit: string | undefined;
+  for (const row of rows) {
+    const p = Date.parse(row.at);
+    if (p === t) return row.at;
+    if (p >= t - 25_000 && p < t && (!hit || p > Date.parse(hit))) hit = row.at;
+  }
   return hit;
+}
+export function answerOf(at: string, answers: readonly NoteAnswer[] | undefined, notes?: readonly NoteRead[]): NoteAnswer | null {
+  if (!answers?.length) return null;
+  const stamp = pressAt(at, notes ?? []);
+  const match = stamp ?? pressAt(at, answers.filter(a => a.kind !== "verdict"));
+  return answers.find(a => a.at === match && a.kind !== "verdict") ?? null;
 }
 /** Where the Helper serves an answer's picture. */
 export const answerPictureUrl = (origin: string, rel: string) => `${origin}/lanes/file/${rel.split("/").map(encodeURIComponent).join("/")}`;
@@ -97,12 +107,11 @@ export interface NoteWhere { stage: NoteStage; readAt: string; took: string[]; l
 
 /**
  * The press a note went as: the Helper stamps it just before the browser keeps the note (a send with pictures may take
- * 20 s), so it is the newest press from shortly before the note up to it (a quarter second over, never the next send).
+ * 20 s), so it is the newest press from shortly before the note up to it (never the next send).
  */
 export function noteWhere(at: string, notes: readonly NoteRead[] | undefined): NoteWhere {
-  const t = Date.parse(at);
-  let hit: NoteRead | null = null;
-  for (const n of notes ?? []) { const p = Date.parse(n.at); if (p >= t - 25_000 && p <= t + 250 && (!hit || p > Date.parse(hit.at))) hit = n; }
+  const stamp = pressAt(at, notes ?? []);
+  const hit = notes?.find(n => n.at === stamp);
   if (!hit) return { stage: "sent", readAt: "", took: [] };
   return { stage: hit.took.length ? "taken" : hit.readAt ? "read" : "sent", readAt: hit.readAt ?? "", took: hit.took, known: true, ...(hit.led?.length ? { led: hit.led } : {}) };
 }

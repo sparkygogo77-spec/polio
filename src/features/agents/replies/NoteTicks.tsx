@@ -28,12 +28,12 @@ export function useLed(at: string, id?: string, kept: KeptLed[] = NONE): { w: No
   useTokensLive();
   const notes = useTokenStore((s) => (s.read?.ok ? (s.read as { notes?: NoteRead[] }).notes : undefined));
   const answers = useAnswers();
-  const answer = React.useMemo(() => answerOf(at, answers), [at, answers]);
+  const answer = React.useMemo(() => answerOf(at, answers, notes), [at, answers, notes]);
   const feed = useLive((s) => s.lanes.feed);
   const chats = React.useMemo(() => feed?.coordinators.flatMap((c) => c.chats) ?? [], [feed]);
   const w = React.useMemo(() => noteWhere(at, notes), [at, notes]);
   const led = React.useMemo(() => ledOf(w, chats, kept), [w, chats, kept]);
-  React.useEffect(() => { if (id) keepLed(id, led); }, [id, led]);
+  React.useEffect(() => { if (id) keepLed(id, led, answer?.n); }, [id, led, answer?.n]);
   const faceOf = (code: string): Face => { const c = chats.find((x) => bare(x.code) === bare(code)); return { id: c && !c.id.startsWith("pending:") ? c.id : "", icon: iconOf(c?.emoji || "💬") }; };
   return { w, led, faceOf, answer };
 }
@@ -49,7 +49,7 @@ export function AnswerLine({ a, lines = 2 }: { a: NoteAnswer; lines?: number }) 
   const ink = a.done ? "#5ff0a8" : "#ffd666";
   return (
     <span data-note-answer={a.n} data-done={a.done ? "1" : "0"} data-has-picture={a.picture ? "1" : "0"} style={{ display: "flex", alignItems: "baseline", gap: 5, minWidth: 0 }}>
-      <b title={a.done ? "Finished" : "Answered, being made"} style={{ flex: "none", color: ink, fontWeight: 900 }}>{a.done ? "✓" : "↳"} #{a.n}</b>
+      <b title={a.done ? "Finished" : "Answered · open"} style={{ flex: "none", color: ink, fontWeight: 900 }}>{a.done ? "✓" : "↳"} #{a.n}</b>
       <span style={{ minWidth: 0, color: "#e9e4f7", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: lines, overflow: "hidden", overflowWrap: "anywhere" }}>
         {a.words || "Read."}{a.chats.length ? <span style={{ color: "#a9a2bd" }}> · {a.chats.join(", ")}</span> : null}{a.picture ? <span aria-label="has a picture" title="Hover the note to see it"> 🖼</span> : null}
       </span>

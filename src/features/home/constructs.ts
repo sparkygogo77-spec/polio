@@ -6,8 +6,14 @@ export const constructs = [
   ["lattice", "Neon weave"],
   ["prism", "Fragment core"],
   ["breaker", "Breaker hammer"],
+  ["quarry", "Quarry hammer"],
+  ["forge", "Forge hammer"],
   ["ripsaw", "Ripsaw"],
+  ["crosscut", "Crosscut saw"],
+  ["wheel", "Wheel saw"],
   ["ward", "Ward shield"],
+  ["tower", "Tower shield"],
+  ["buckler", "Buckler shield"],
 ] as const;
 
 export function showConstruct(key: string | null): boolean {

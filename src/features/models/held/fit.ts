@@ -17,7 +17,7 @@ export function heldKind(name: string, url = ""): HeldKind | null {
   const own = `${name} ${file}`.toLowerCase(), all = `${own} ${folder}`.toLowerCase();
   if (/glove|gauntlet/.test(own)) return "glove";
   if (/forge|construct/.test(own)) return null;
-  if (/gun(?!dam)|pistol|revolver|rifle|1911|deagle|an94|awm|five-?seven|shotgun/.test(all)) return "gun";
+  if (/gun(?!dam)|pistol|revolver|rifle|1911|ak[s_-]*74u|olympia|deagle|an94|awm|five-?seven|shotgun/.test(all)) return "gun";
   if (/lantern|battery|(^|[\s_-])(lamp|torch)/.test(own)) return "lantern";
   /* 💍 ITEMFIX: a model chat's takes carry its lane's name (ringten_photo): still a ring, worn on the fist */
   if (/(^|[\s_./-])rings?(ten)?([\s_./-]|\d|$)/.test(all)) return "ring";
@@ -66,9 +66,10 @@ const LOOPS = /idle|rest|_open$|hold$|_palm$|_side$|_beam$|overcharge|_low$|_emp
 export function movesOf(kind: HeldKind, clips: readonly string[]): Move[] {
   const find = (re: RegExp) => clips.find((c) => re.test(c)), idle = find(/idle|rest|_open$/i);
   const at = (clip: string | undefined) => (clip ? { clip, loop: LOOPS.test(clip) && !/reload/i.test(clip) } : {});
-  const out: Move[] = [{ id: "idle", label: "Idle", ...at(idle) }, { id: "walk", label: "Walk", walk: true, ...at(idle) }];
+  const walk = kind === "gun" ? find(/(?:^|[_ .-])walk(?:$|[_ .-])/i) : undefined;
+  const out: Move[] = [{ id: "idle", label: "Idle", ...at(idle) }, { id: "walk", label: "Walk", walk: true, ...at(walk ?? idle) }];
   const word = { gun: "Aim", lantern: "Raise", glove: "Raise", ring: "Raise", thing: "Look" }[kind];
-  const raise = kind === "glove" ? find(/_palm$/i) : kind === "ring" ? find(/_beam$/i) : undefined;
+  const raise = kind === "gun" ? find(/(?:^|[_ .-])(?:aim|ads)$/i) : kind === "glove" ? find(/_palm$/i) : kind === "ring" ? find(/_beam$/i) : undefined;
   out.push({ id: "aim", label: word, aim: true, ...at(raise ?? idle) });
   const use = kind === "gun" ? find(/(^|_)fire$/i) : kind === "glove" ? find(/(^|_)fist$/i) : kind === "ring" ? find(/(^|_)fire$/i) : find(/(^|_)(use|swing|charge)$/i);
   out.push({ id: "use", label: kind === "gun" || kind === "ring" ? "Fire" : kind === "glove" ? "Fist" : kind === "lantern" && use ? "Charge" : "Use", aim: kind !== "thing", ...at(use), ...(use ? {} : { for: kind === "lantern" ? 2.2 : 0.6 }) });
