@@ -8,7 +8,7 @@
  * No React and no imports but the board's own pure part, so
  * tests/agents-manager.mjs imports it straight.
  */
-import { askedChats, byLatest, chatsAbout, isOpen, type ChatState, type Check, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type PictureRound } from "./lanes.ts";
+import { askedChats, byLatest, chatsAbout, isNeonCoordinator, isOpen, type ChatState, type Check, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type PictureRound } from "./lanes.ts";
 import { askTime, waitingOf, type Ask } from "./inbox/inbox.ts";
 import { plainWord as plain } from "./plainWord.ts";
 export type { Check, PictureRound, RoundOption } from "./lanes.ts";
@@ -178,6 +178,11 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
   const blank = (id: string, n: number, name: string, coord: LaneChat | null): Column => ({ id, n, label: `C${n}`, name, coord, current: false, colours: coloursOf(n), panes: [], foot: [], archived: [], retired: [], questions: [], own: [], carried: [] });
 
   let cols: Column[];
+  const ownColours = new Map<string, string>();
+  for (const c of feed.coordinators) {
+    const col = c.colour || (isNeonCoordinator(c) ? "blue" : "");
+    if (col) ownColours.set(c.id, col);
+  }
   if (coords.length) {
     const num = (x: LaneChat) => numberOf(x.realName ?? x.name)!;
     let live = coords.filter((x) => x.state !== "done" && !x.hidden && !isGone(x)).sort((a, b) => num(b) - num(a));
@@ -188,6 +193,17 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
     /* 🎯 BOARDIN (J, 27 Nov, by picture: two identical C32 columns side by side): one coordinator is one column. Two live rows with the same number (an old row and the seat's) make one column: the seated row, else the one heard from last. */
     live = live.filter((x, i) => !live.some((y, j) => j !== i && num(y) === num(x) && (y === green || (x !== green && (seen(y) > seen(x) || (seen(y) === seen(x) && j < i))))));
     cols = live.map((x) => blank(x.id, num(x), x.name, x));
+    /* ⚡ NEONVEER: a top-level Neon coordinator (antigravity-neon-1, seat "blue") keeps its own column alongside Claude coordinators. */
+    const neonCoords = feed.coordinators.filter((c) => !c.retired && !c.chats.some(isCoordinatorChat) && isNeonCoordinator(c));
+    const neonByChat = new Map<string, string>();
+    for (const nc of neonCoords) {
+      if (cols.some((col) => col.id === nc.id)) continue;
+      const syn: LaneChat = { id: nc.id, name: nc.name, lane: nc.id, state: "work", sentAt: null, lastSeen: "", history: [], helper: false, kind: "coordinator", code: "NEON", emoji: "⚡", colour: nc.colour ?? "blue", seat: nc.seat ?? "blue" };
+      const col = blank(nc.id, numberOf(nc.name) ?? 999, nc.name, syn);
+      col.label = "NEON";
+      cols.push(col);
+      for (const x of nc.chats) neonByChat.set(x.id, nc.id);
+    }
     /* 🎚 COORDSWITCH (J, 7 Dec: "a 2nd coordinator that i can switch between in the builder"): the seat J shows (green =
        day to day, blue = thinking) is the current one: unowned questions and the terminal follow it. Chats with no
        runBy still stand under the green seat (cols[0]): switching never moves a chat. */
@@ -196,7 +212,7 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
     const runs = (col: Column, by: string) => { const p = plain(by); return !!p && (by === col.id || p === plain(col.label) || p === plain(col.coord?.code ?? "") || p === plain(col.coord?.realName ?? col.name) || p === String(col.n)); };
     const ids = new Set(coords.map((x) => x.id));
     const rest = every.filter((x) => !ids.has(x.id));
-    for (const col of cols) fill(col, rest.filter((x) => (cols.find((c) => runs(c, x.runBy ?? "")) ?? cols[0]!) === col));
+    for (const col of cols) fill(col, rest.filter((x) => (cols.find((c) => runs(c, x.runBy || neonByChat.get(x.id) || "")) ?? cols[0]!) === col));
     cols[0]!.retired = byLatest(coords.filter((x) => !cols.some((c) => c.id === x.id) && !x.hidden && !isGone(x)));
   } else {
     const live = feed.coordinators.filter((c) => !c.retired);
@@ -223,7 +239,7 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
   }
   /* Marks 30 and 31: shown oldest first, coloured by that place (green, purple, amber); the newest stays the current one. */
   const shown = [...cols].sort((a, b) => a.n - b.n);
-  shown.forEach((c, k) => { c.colours = rankColours(k, c.coord?.colour); });
+  shown.forEach((c, k) => { c.colours = rankColours(k, c.coord?.colour ?? ownColours.get(c.id)); });
   return shown;
 }
 /** The current coordinator's column: the newest live one, where chats with no `runBy` stand and the terminal talks to. */
