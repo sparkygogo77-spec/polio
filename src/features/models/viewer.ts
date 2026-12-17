@@ -132,7 +132,7 @@ export class ModelStage {
   restAgain: () => void = () => {};
   pace: Pace;
   lastDrawn = 0;
-  counts = { ticks: 0, drawn: 0, woke: 0, warmed: 0 };
+  counts = { ticks: 0, drawn: 0, woke: 0, warmed: 0, spinStopped: 0 };
   /** Everything in the model (flat ground too): how far the sun's shadows and the far plane must reach. */
   whole = { center: new THREE.Vector3(), radius: 1 };
   look: Look = "material";
@@ -285,10 +285,15 @@ export class ModelStage {
     };
     /* ⚡ BUILDERFAST: a view left alone for minutes holds its world until the first move (core/lib/atRest.ts). */
     let seen = true;
-    this.restAgain = () => show(seen && (!atRest("still") || this.onPurpose || this.turntable));
+    /* 🗂 RATEDRAWER (J, 17 Dec: "They are spinning and the sandbox is getting laggy because of them"): a turntable left
+       on no longer keeps the loop awake for ever. Nobody touching the Builder for the calm wait (20 s) or the view going
+       out of frame stops it where it stands; the first move does not start it again (it was left, not asked for). */
+    this.restAgain = () => show(seen && (!atRest("still") || this.onPurpose));
     const unrest = onRest("still", () => this.restAgain());
-    const unwatch = watchInFrame(host, (on) => { seen = on; this.restAgain(); });
-    this.unwatch = () => { unwatch(); unrest(); };
+    const stopSpin = () => { if (!this.turntable) return; this.turntable = false; this.counts.spinStopped++; this.restAgain(); };
+    const uncalm = onRest("calm", (rest) => { if (rest) stopSpin(); });
+    const unwatch = watchInFrame(host, (on) => { seen = on; if (!on) stopSpin(); this.restAgain(); });
+    this.unwatch = () => { unwatch(); unrest(); uncalm(); };
     const show = (on: boolean) => {
       if (on === this.inFrame) return;
       this.inFrame = on;
