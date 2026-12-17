@@ -12,9 +12,7 @@ import { Activity, CircleCheck, Hand, ListChecks, Pause, X } from "lucide-react"
 import { create } from "zustand";
 import type { LaneChat } from "../lanes";
 import { scrub } from "../privacy";
-import { useWatch } from "../watch/store";
-import { jobsOf } from "../watch/watch";
-import { DEFAULT_PICKS, FEEDS, LEFT_OUT, LINE_JOIN, extrasOf, moreOf, readPicks, runningLine, type FeedKey, type FeedPicks } from "./feedWords";
+import { DEFAULT_PICKS, FEEDS, LEFT_OUT, LINE_JOIN, readPicks, runningLine, type FeedKey, type FeedPicks } from "./feedWords";
 import { readMarkSet, type MarkSet } from "./InfoLine";
 import { inkOf, inkStyle, skillsOf } from "./skills";
 import { KitText } from "../skilltree/KitText";
@@ -119,21 +117,6 @@ export function NewsTicker({ items }: { items: NewsItem[] }) {
         <span aria-hidden className="inline-flex">{run(true)}</span>
       </span>
     </span>
-  );
-}
-
-/** The feeds J ticked on that the card did not show before, as one small row. */
-export function FeedExtras({ chat, coordName, now, askedAt }: { chat: LaneChat; coordName?: (id: string) => string; now?: number; askedAt?: (string | number)[] }) {
-  const picks = useFeedPicks();
-  const mine = useWatch((s) => s.read?.chats[chat.id] ?? null);
-  const read = useWatch((s) => s.read);
-  /* 📊 INFOLINE: the newer facts J ticked, after the older ones. */
-  const list = [...extrasOf(chat, picks, coordName), ...moreOf(chat, picks, { now, askedAt, spent: mine?.spent ?? null, helpers: (mine?.helpers ?? []).filter((h) => !h.finished).length, jobs: jobsOf(read, chat).length })];
-  if (!list.length) return null;
-  return (
-    <div data-feed-extras={list.length} className="flex flex-wrap items-center gap-x-1.5" style={{ fontSize: 10.5, lineHeight: "15px", color: DIM }}>
-      {list.map((x, i) => <React.Fragment key={x.key}>{i ? <span aria-hidden>·</span> : null}<span data-feed-extra={x.key}>{x.words}</span></React.Fragment>)}
-    </div>
   );
 }
 

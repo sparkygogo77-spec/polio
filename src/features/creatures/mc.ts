@@ -23,7 +23,6 @@ export const TPS = 20;
 export const GRAVITY = 0.08, AIR_DRAG_Y = 0.98, GROUND_FRICTION = 0.6 * 0.91, AIR_FRICTION = 0.91;
 export const KNOCKBACK = 0.4, IFRAMES = 10;
 export const ARROW_GRAVITY = 0.05, ARROW_DRAG = 0.99, ARROW_DRAG_WATER = 0.6, BOW_SPEED = 3.0, ARROW_BASE = 2.0;
-export const ARROW_GROUND_LIFE = 1200;
 
 /** A mob's numbers (Java Edition, Normal difficulty). `as`: the Minecraft mob it is matched to; `width`: its hitbox width. */
 export type McStats = { as: string; health: number; damage: number; armor: number; toughness: number; kbRes: number; attackKb: number; width: number; ranged?: boolean };
@@ -132,5 +131,3 @@ export function arrowDamage(a: Arrow, rand: () => number = Math.random): number 
 }
 /** How long until the next stuck arrow falls out of a creature carrying `count` (LivingEntity: 20 × (30 − count) ticks). */
 export const arrowOutTicks = (count: number) => 20 * Math.max(1, 30 - count);
-/** At most this many arrows show stuck in one creature (the game's count drops one at a time; past 30 the wait is a second). */
-export const STUCK_CAP = 30;

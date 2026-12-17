@@ -8,7 +8,7 @@
  */
 import * as React from "react";
 import { Fill } from "./primitives";
-import { cardStyle, items, type Theme, ghostStyle, tint } from "./theme";
+import { items, type Theme, ghostStyle, tint } from "./theme";
 import { opt, type PartProps } from "./types";
 
 /** What each motion does, in one line, for anyone who has not met the name. */

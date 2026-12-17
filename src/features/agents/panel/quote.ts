@@ -35,7 +35,6 @@ export function addQuote(chat: string, name: string, quote: string): Quote | nul
 export const setNote = (id: string, note: string) => set(useQuotes.getState().items.map((q) => (q.id === id ? { ...q, note } : q)));
 export const setPics = (id: string, pics: LinePic[]) => set(useQuotes.getState().items.map((q) => (q.id === id ? { ...q, pics } : q)));
 export const dropQuote = (id: string) => set(useQuotes.getState().items.filter((q) => q.id !== id));
-export const clearQuotes = () => set([]);
 /** Read again from this browser (a reload, or another tab). */
 export const reloadQuotes = () => useQuotes.setState({ items: read() });
 

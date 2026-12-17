@@ -15,7 +15,6 @@ import {
   contrast, css, HARMONIES, harmonise, parseColor, ROLES, ROLE_LABEL,
   toHex, type Harmony, type Oklch, type Palette, type RoleId,
 } from "./";
-import { Spectrum } from "../MenuConsole";
 import { resolvePalette } from "../shelf/run";
 import { useHeldStudio, useStudio } from "../board/store";
 import { carryLight } from "../LightPlacer";

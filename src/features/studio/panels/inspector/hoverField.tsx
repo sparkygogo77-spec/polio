@@ -6,7 +6,6 @@
  * (`HandColour`, `HandRange`) and is drawn by the part's own hover rule, the
  * same stylesheet on the board and the published page (`hoverLook.ts`).
  */
-import * as React from "react";
 import { useStudio, type StudioNode } from "../../board/store";
 import { HandColour, HandRange } from "../../HandSlider";
 import { hoverFill, hoverLift, hoverWords, pickerHex, readColour, withHoverFill, withHoverLift, withHoverWords } from "../../hoverLook";

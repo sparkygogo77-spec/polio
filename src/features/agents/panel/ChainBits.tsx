@@ -1,5 +1,4 @@
 "use client";
-import * as React from "react";
 import { Box, Clapperboard, FileText, PanelsTopLeft, type LucideIcon } from "lucide-react";
 import { CHANGE_KINDS, type Change } from "./chain.ts";
 import { ChangeCard, docPress, useReachCard } from "./StepBits";

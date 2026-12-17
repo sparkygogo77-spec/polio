@@ -66,7 +66,7 @@ export class LightLab {
   private g = [target(THREE.FloatType), target(THREE.FloatType)]; private last = target(THREE.HalfFloatType, true);
   private round = new Traced(); private mirror = new Traced(); private sun = new Traced(); private lampT = new Traced(); private air = target(THREE.HalfFloatType, true);
   private lamps = new THREE.DataTexture(new Float32Array(64 * 2 * 4), 64, 2, THREE.RGBAFormat, THREE.FloatType); private lampN = 0;
-  private w = 0; private h = 0; private sw = 0; private sh = 0; private frame = 0; private tierWas: Tier | null = null; private lastT = 0; private ms = 0; private hurry = 0; private key = "";
+  private w = 0; private h = 0; private sw = 0; private sh = 0; private frame = 0; private tierWas: Tier | null = null; private lastT = 0; private ms = 0; private hurry = 0;
   private prevView = new THREE.Matrix4(); private prevTan = new THREE.Vector2(1, 1);
   private u: Shared; private mats: Record<string, THREE.ShaderMaterial>;
   /* what is round the eye, for the hand and for metal */

@@ -5,7 +5,6 @@ import { setBrought } from "../../shelf";
 import { Boxes } from "lucide-react";
 import { formatDefaults } from "../../format";
 import { emptyLook } from "../../look";
-import type { DrawKind } from "../../drawKinds";
 import { type ThreadDoc } from "../../loop";
 import { inheritedFrom, spaceOf } from "../../space";
 import type { Space } from "../../space";

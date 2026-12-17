@@ -36,7 +36,7 @@ import { draftOne, redraftSection, FRAME, type Drafted } from "./draft";
 import { directionOf, DIRECTIONS } from "./copy";
 import { takesOf, type GridRow, type Ticks } from "./grid";
 import { rolesOf } from "../system/resolve";
-import { conceptName, mixName, mixNodes, sectionOfPart, withTake, withoutTake, type Concept, type Group, type PartLike, type Take } from "./model";
+import { mixName, mixNodes, sectionOfPart, withTake, withoutTake, type Group, type PartLike, type Take } from "./model";
 import { useConcepts } from "./store";
 
 const LIVE = "builder.studio";
@@ -246,13 +246,6 @@ export async function discard(id: string): Promise<void> {
     const g = useConcepts.getState().groups[c.group];
     if (g?.takes.length) await rebuildMix(c.group);
   }
-}
-
-/** Whether the open site is a concept, and its group: the Builder's way back to the canvas. */
-export function openConcept(): { id: string; group: string } | null {
-  const id = useBuilds.getState().activeId;
-  const c = id ? useConcepts.getState().byId[id] : null;
-  return id && c ? { id, group: c.group } : null;
 }
 
 /* ------------------------------------------------------------------ */

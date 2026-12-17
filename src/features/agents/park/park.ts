@@ -301,8 +301,6 @@ function write(items: Parked[]) {
     try { window.localStorage.setItem(PARK_KEY, JSON.stringify(items)); } catch { /* shown until reload */ }
   });
 }
-/** Settles once every write asked for so far is done (tests, and a send that must not race a park). */
-export const parkWritten = () => chain;
 
 let loaded = false;
 export function loadPark() {

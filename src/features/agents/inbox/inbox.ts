@@ -64,17 +64,6 @@ export const badge = (x: LaneChat) => (x.code ? `${x.emoji ? `${x.emoji} ` : ""}
 
 /** The open questions under one head each: the chat a question is about (alike questions together), in the feed's order. */
 export interface QuestionGroup { key: string; who: string; chat: LaneChat | null; list: Decision[] }
-export function groupQuestions(feed: LanesFeed, questions: Decision[] = feed.questions): QuestionGroup[] {
-  const groups = new Map<string, QuestionGroup>();
-  for (const d of questions) {
-    const chat = chatsAbout(feed, d.about)[0] ?? null;
-    const key = chat?.id ?? `about:${d.about.toLowerCase() || "coordinator"}`;
-    const g = groups.get(key) ?? { key, who: chat ? badge(chat) : d.about || d.askedBy || "the coordinator", chat, list: [] };
-    g.list.push(d);
-    groups.set(key, g);
-  }
-  return [...groups.values()];
-}
 
 /**
  * 🔀 SORT (J, 24 Nov: "make sure questions can be sorted by chat or type or date"): the questions list in one of three

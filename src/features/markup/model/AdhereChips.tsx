@@ -4,7 +4,6 @@
  * control as to how they adhere or making sure they stay as read from the same camera angle i drew it from"). On a
  * floating model's head and on the Models view's strip of chips.
  */
-import * as React from "react";
 import { Box, Eye, Magnet } from "lucide-react";
 import type { Adhere } from "./correction";
 

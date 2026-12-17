@@ -16,7 +16,6 @@ import {
   RefreshCw,
   Settings,
   Sun,
-  VolumeX,
   Eye,
 } from "lucide-react";
 import { defineFeature, type ActionContext, type MenuEntry } from "./types";

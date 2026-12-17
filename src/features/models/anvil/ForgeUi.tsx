@@ -21,8 +21,7 @@ import { touchAt } from "./shape";
 import { bumpAnvil, useAnvil } from "./store";
 import { partValues, partWords, setBase, setOff, useTune } from "./tune";
 
-const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)", HOT = "#ff9d3c";
-const FONT = "500 12px Inter, system-ui, sans-serif";
+const INK = "#f6f1ff", DIM = "#a9b6c8", HOT = "#ff9d3c";
 const btn: React.CSSProperties = { height: 24, padding: "0 8px", borderRadius: 6, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.2)", font: "600 11.5px Inter, system-ui, sans-serif", whiteSpace: "nowrap", cursor: "pointer" };
 const NAME: Record<string, string> = { mag: "magazine", rail: "light", guard: "laser", side: "laser", muzzle: "muzzle", sight: "sight", grip: "grips", whole: "gun" };
 

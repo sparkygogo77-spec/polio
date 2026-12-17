@@ -8,7 +8,6 @@ import * as THREE from "three";
 import { hexOf, partPalette, rgbOf } from "../partPalette";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { SKY } from "../float/light";
-import { hit } from "@/features/creatures/status";
 import { loadBody, sheetPaint } from "@/features/creatures/light";
 import { type Look, bodyOf, followOfName, SOLID, partName, fitBox } from "./common";
 import { freeScene } from "./kit";

@@ -4,7 +4,6 @@
  * sandbox's prompt lines ask for a number of attempts, the same choices as the coordinator panel's Iterations
  * (QHUB6: off, 3, 6 or 9). The words sent carry `iterLine` under them, so the coordinator reads one form everywhere.
  */
-import * as React from "react";
 import { ITERATIONS, type Iterations } from "@/features/markup/store";
 
 export function IterPick({ value, set, where }: { value: Iterations; set: (n: Iterations) => void; where: string }) {

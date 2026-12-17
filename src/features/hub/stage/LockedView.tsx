@@ -81,8 +81,6 @@ function leave(e: Entry) {
 /* What a test (or J's console) reads: every single-move view, its shot and where its camera stands from the body. */
 type Hook = () => { id: string; clip: string; shot: string; view: GridView; rel: number[]; centre: number[]; frames: number; turn: { az: number; el: number }; world: string; stamps: number }[];
 if (typeof window !== "undefined") (window as unknown as { __lockedViews?: Hook }).__lockedViews = () => [...entries].map((e) => { const L = e.live(); return { id: e.id, clip: e.body.clip, shot: (L.view === "overhead" ? OVERHEAD : e.body.shot).id, view: L.view, rel: e.body.rel, centre: e.body.centre, frames: e.body.frames, turn: { ...e.body.turn }, world: e.on ? "living" : "grid", stamps: e.living?.stamps ?? 0 }; });
-/** How many 3D contexts every single-move view on the page costs together (0 or 1). */
-export const lockedContexts = () => (renderer ? 1 : 0);
 
 const SKY = "radial-gradient(circle at 50% 42%, rgba(120,140,190,0.28), rgba(10,12,24,0.9) 72%)";
 

@@ -1,5 +1,4 @@
 "use client";
-import { persist } from "zustand/middleware";
 import { useLayoutEffect } from "react";
 import { behind, holdStamp, idbGet, isPointer, movedIn, readMirror, stampOf, tookFromOtherTab, unpackDocText, whenOtherTabWrites } from "../../docStore";
 import { PRISTINE, dropHere, onKeptBack, tookHere, unsavedHere, useStudio, writeHere } from "./create";

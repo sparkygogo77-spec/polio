@@ -4,7 +4,6 @@
  * right-click wheel. A key opens Mark up with that tool in hand. The board's own wheel holds one "Mark up" key that turns
  * into this ring at the same place (`openMarkWheel`); the C-Panel's wheel has the same keys one step in (`MARK_KEYS`).
  */
-import * as React from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { ArrowRight, Focus, Move, Pencil, PenLine, SquareDashed, SquarePlus, Type, ZoomIn, type LucideIcon } from "lucide-react";

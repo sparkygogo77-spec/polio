@@ -23,7 +23,6 @@
  * to see that the ratio is 3:2 because their part is 600x400, and then say
  * 1:1 anyway.
  */
-import * as React from "react";
 import { RotateCcw } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { play } from "@/core/audio/engine";

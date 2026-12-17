@@ -79,7 +79,6 @@ function build(text: string): Flow | null {
   /* Nothing of the board's reaches in: the copy carries every style it needs, as it does inside the picture file. */
   host.style.cssText = "all:initial;position:absolute;left:0;top:0;display:block;pointer-events:none;overflow:hidden;contain:layout style;";
   host.attachShadow({ mode: "open" }).appendChild(stage);
-  let w = 0, h = 0;
   let marked: Map<HTMLElement, string> | null = null;
   const park = () => { host.style.visibility = "hidden"; host.style.position = "fixed"; host.style.left = "-99999px"; if (host.parentElement !== document.body) document.body.appendChild(host); };
   /* How much the board's zoom draws it bigger: boxes are read in the copy's own px. */
@@ -99,7 +98,6 @@ function build(text: string): Flow | null {
       if (host.parentElement !== over) over.appendChild(host);
     },
     size(nw, nh) {
-      w = nw; h = nh;
       host.style.width = `${nw}px`; host.style.height = `${nh}px`;
     },
     mark() { marked = new Map(); },

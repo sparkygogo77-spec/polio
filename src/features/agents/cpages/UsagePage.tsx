@@ -5,7 +5,6 @@
  * tokens, in its colour, the newest first, its turns and the average along it. A press opens the chat's whole card right of
  * the panel, as a pane's token line does; ▾ opens what it did, in order.
  */
-import * as React from "react";
 import { cardFacts } from "../../usage/cardFacts";
 import { TokenBar } from "../../usage/live/Bars";
 import { openUsage } from "../../usage/UsageStrip";

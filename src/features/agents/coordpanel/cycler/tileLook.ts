@@ -13,7 +13,6 @@
  */
 export const TILE_LOOKS = ["now", "gallery", "stage", "orbs", "rows"] as const;
 export type TileLook = (typeof TILE_LOOKS)[number];
-export const TILE_LOOK_NAMES: Record<TileLook, string> = { now: "Cards", gallery: "Gallery", stage: "Stage", orbs: "Orbs", rows: "Rows" };
 const KEY = "polio.qcards.tile";
 
 export function readTileLook(): TileLook {
@@ -25,4 +24,3 @@ export function readTileLook(): TileLook {
   } catch { /* no address or storage: the default */ }
   return "now";
 }
-export function keepTileLook(l: TileLook) { try { localStorage.setItem(KEY, l); } catch { /* this page only */ } }

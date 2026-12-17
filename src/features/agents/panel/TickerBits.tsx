@@ -5,7 +5,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { ChartPie, Hourglass, MessageSquare } from "lucide-react";
+import { ChartPie } from "lucide-react";
 import { NEWS_INK, timersOf, tokenParts, type NewsItem, type SpentParts, type TimerRow } from "./ticker";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", SOFT = "#d9d0ee";
@@ -45,7 +45,6 @@ export function Timers({ row, now }: { row: TimerRow; now: number }) {
   const t = timersOf(row, now);
   /* 🖥 CPANEL5 (J, 6 Dec: "remove this age time indicator" and "remove the text icon, on hover provide some info"): the run age is gone; the newest-message time stands alone, brighter. */
   if (!t.since) return null;
-  const ico = { width: 11, height: 11, opacity: 0.85 } as const;
   return (
     <span data-info="timers" className="inline-flex shrink-0 items-center" style={{ gap: 7, marginLeft: "auto" }}>
       <span data-info="since" title={`Its newest message was ${t.since} ago${t.ran ? `. It has run ${t.ran}.` : ""}`} className="inline-flex items-center" style={{ color: INK, fontWeight: 700 }}><span>{t.since}</span></span>

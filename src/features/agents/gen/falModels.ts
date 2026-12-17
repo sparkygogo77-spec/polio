@@ -29,9 +29,6 @@ export const isFal = (slug: string): boolean => slug.startsWith("fal-ai/");
 /** fal's queue keeps a request under its app (owner/name), without the model's sub-path. */
 export const falApp = (slug: string): string => slug.split("/").slice(0, 2).join("/");
 
-/** A fal key's shape (`<uuid>:<secret>`): a request file or prompt carrying one is refused. */
-export const FAL_KEY_SHAPE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9a-f]{16,}/i;
-
 /** The maps out of a PATINA result: each `images[]` entry by its `map_type`; one without a type is the base colour. */
 export function mapsOf(output: unknown): Partial<Record<MapName, string>> {
   const out: Partial<Record<MapName, string>> = {};

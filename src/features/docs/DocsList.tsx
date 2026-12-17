@@ -1,6 +1,5 @@
 "use client";
 /** 📄 DOCOPEN (J, 12 Dec: "interfaces i open should be the official ones in the home under projects"): Home's Documents project: the same editor a chat's document opens in, its look, and every document opened. */
-import * as React from "react";
 import { openDoc } from "@/features/agents/coordpanel/files/DocOver";
 import { LookBar, useDocFace } from "./LookBar";
 import { useDocs } from "./store";

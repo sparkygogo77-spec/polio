@@ -124,11 +124,6 @@ export const LOOK_SLOTS: readonly Slot[] = [
   state("focus-visible", "Keyboard focus", "focus"),
 ];
 
-/** How many slots this part fills. */
-export function lookCount(n: StudioNode): number {
-  return LOOK_SLOTS.filter((s) => s.get(n).trim()).length;
-}
-
 /**
  * The slots, the filled ones first. A field holds its text while it is
  * being typed and writes the part when it is left or Enter is pressed, so a

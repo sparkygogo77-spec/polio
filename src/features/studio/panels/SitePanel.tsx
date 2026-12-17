@@ -9,7 +9,6 @@
  * the same panel ids the tabs set (`format`, `system`), so nothing that
  * asks for a panel by id changed (side-panel lane, 2026-11-08).
  */
-import * as React from "react";
 import { ToggleGroup } from "radix-ui";
 import { cn } from "@/core/lib/cn";
 import { play } from "@/core/audio/engine";

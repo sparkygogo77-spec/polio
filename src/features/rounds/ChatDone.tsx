@@ -1,6 +1,5 @@
 "use client";
 /** ⭐ RATEPLUS (J, 12 Dec 2026: "put an indicator of how many of the questions of a chat are answered"): a ring that fills, and "3/13". */
-import * as React from "react";
 
 export function ChatDone({ done, of, tone }: { done: number; of: number; tone: string }) {
   const r = 6, c = 2 * Math.PI * r, k = of ? done / of : 0, colour = k >= 1 ? "#3dffae" : tone;

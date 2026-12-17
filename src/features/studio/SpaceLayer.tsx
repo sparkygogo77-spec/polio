@@ -30,10 +30,9 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
-import { Box as BoxIcon, Circle, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { play } from "@/core/audio/engine";
 import { cn } from "@/core/lib/cn";
-import { moltenClass, moltenSeed } from "@/core/ui/molten";
 import { VOID } from "@/core/ui/void";
 import { formVars, progressOf, stageOf, within } from "./formation";
 import { PROCESS } from "./loop";
@@ -51,9 +50,6 @@ import { formFromJobs, isMade as made_, jobsInSpace } from "./space";
 import { groupOf as groupOfStroke } from "./inkGroups";
 import { QUEUED } from "./formation";
 import { Move } from "lucide-react";
-
-/** The placeholder's line, and the keys on it: the void's lit rim, because it is not yet anything. */
-const PLACEHOLDER = "oklch(0.62 0.08 290)";
 
 export function SpaceMarks({ zoom }: { zoom: number }) {
   const spaces = useStudio(useShallow(pageSpaces));

@@ -8,7 +8,6 @@
  *   · `below`: seen from underneath, the bottom face showing;
  *   · `tilt`: turned about 25°, one side wide, the other narrow.
  */
-import * as React from "react";
 
 export const CUBE_REDS = { light: "#ff7a7a", mid: "#e3202e", dark: "#7d0a14" } as const;
 export type CubeTurn = "front" | "below" | "tilt";

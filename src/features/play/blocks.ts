@@ -163,7 +163,7 @@ export class BlockEdits {
   target(base: World, eye: THREE.Vector3, dir: THREE.Vector3, reach = REACH): Target | null {
     const hit = rayBlocks([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], reach, (x, y, z) => this.solid(base, x, y, z) || (this.plants.has(key(x, y, z)) && !this.broken.has(key(x, y, z))));
     if (!hit) return null;
-    const [x, y, z] = hit.at, k = key(x, y, z);
+    const [x, y, z] = hit.at;
     const plant = !this.solid(base, x, y, z);
     return { ...hit, kind: plant ? "plant" : this.kindAt(base, x, y, z) };
   }

@@ -24,4 +24,3 @@ export const quakeSeq = () => seq;
 export function quakesSince(since: number, at = now()): { quakes: Quake[]; last: number } {
   return { quakes: list.filter((q) => q.seq > since && at - q.at < 2000), last: seq };
 }
-export function clearQuakes() { list.length = 0; }

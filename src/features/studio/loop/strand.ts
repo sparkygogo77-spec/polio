@@ -254,7 +254,6 @@ export function section(bark: Bark): string[] {
   const char = lch(bark.char);
   const deep = lch(bark.deep);
   const hot = lch(bark.hot);
-  const white = lch(bark.white);
   const out: string[] = [];
   for (let i = 0; i < BANDS; i++) {
     // The middle of the band, as a share of the half-width.
@@ -341,17 +340,6 @@ export const STRAND_WIDTH = 24;
  * goes back to being the flat line the bracket used to be.
  */
 export const LANE_STRAND_WIDTH = 14;
-
-/**
- * Where the colour stops being one end's and starts being the other's.
- *
- * Not a crossover: the two never touch. One end's colour holds to `FADE`,
- * the material's own dark holds the middle from there to `1 - FADE`, and
- * the other end's colour comes up out of it. A fifth of the length is dark,
- * which on a long vine reads as a thing lit from the boards it joins and on
- * a short one barely shows, because a short vine is nearly all end.
- */
-const FADE = 0.42;
 
 /**
  * How much of the run each end's colour keeps whole before it begins to go.

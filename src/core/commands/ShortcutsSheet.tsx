@@ -1,5 +1,4 @@
 "use client";
-import * as React from "react";
 import { registry } from "@/core/registry";
 import { useUi } from "@/core/ui-state/store";
 import { Dialog } from "@/core/ui/dialog";

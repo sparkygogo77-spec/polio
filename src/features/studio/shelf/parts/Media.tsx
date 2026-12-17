@@ -4,7 +4,7 @@
  * seeded placeholders — but the behaviour (opening, sliding, playing) is real.
  */
 import * as React from "react";
-import { Fill, Placeholder, PictureSlot, useTicker } from "./primitives";
+import { Fill, PictureSlot, useTicker } from "./primitives";
 import { hash, rng, sample } from "./sample";
 import { cardStyle, items, standIn, withAlpha, tint } from "./theme";
 import { num, opt, type PartProps } from "./types";

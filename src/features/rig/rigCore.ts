@@ -69,7 +69,7 @@ export function plainName(name: string): string {
 
 const N = 10;
 const RAD = Math.PI / 180;
-const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v4 = new THREE.Vector3();
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion();
 const m1 = new THREE.Matrix4();
 const e1 = new THREE.Euler();
@@ -609,7 +609,7 @@ export class Rig {
    * the whole limb after it, and a drag on a foot bends the leg.
    */
   autoRig(opts: { clips?: THREE.AnimationClip[] } = {}): RigReport {
-    const n = this.bones.length, clips = opts.clips ?? [];
+    const clips = opts.clips ?? [];
     const byName = new Map(this.bones.map((b, i) => [b.name, i] as const)), byId = new Map(this.bones.map((b, i) => [b.uuid, i] as const));
     const trackOf = (t: THREE.KeyframeTrack) => { const dot = t.name.lastIndexOf("."), node = t.name.slice(0, dot); return { bone: byName.get(node) ?? byId.get(node) ?? -1, path: t.name.slice(dot + 1) }; };
     /* 1. Rest: a model of loose parts is caught mid-step when Rig opens; its idle clip's first frame is the calm pose. */

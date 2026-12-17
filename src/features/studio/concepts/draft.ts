@@ -64,22 +64,6 @@ export function docOf(v: Versions, i: number, system: System, theme: ReturnType<
   };
 }
 
-/**
- * A picture or a gallery with corners is drawn inside a box wrapper whose
- * height is "auto", and a part that fills its box ends 8 px tall (seen on
- * the canvas: a thin bar where the picture should be). Until that wrapper
- * is fixed, a drafted picture keeps square corners: its radius and the
- * link to the radius token come off.
- */
-export function squarePictures<N extends { featureId?: string; radius?: unknown; sys?: { f?: Record<string, string>; v?: Record<string, unknown>; s?: string } | null }>(nodes: readonly N[]): N[] {
-  return nodes.map((n) => {
-    if (n.featureId !== "picture" && n.featureId !== "gallery") return n;
-    const f = { ...(n.sys?.f ?? {}) }; delete f.radius;
-    const v = { ...(n.sys?.v ?? {}) }; delete v.radius;
-    return { ...n, radius: null, sys: n.sys ? { ...n.sys, f, v } : n.sys };
-  });
-}
-
 /* ------------------------------------------------------------------ */
 /* Pictures as colour blocks and shapes                                 */
 /* ------------------------------------------------------------------ */
@@ -90,7 +74,7 @@ type Box = { x: number; y: number; w: number; h: number };
 /** The direction's colours for a picture: a ground, a second ground, a mark, a line. */
 function paints(system: System, voice: Voice): { a: string; b: string; mark: string; line: string } {
   const r = rolesOf(system) as Record<string, string | undefined>;
-  const bg = r.bg ?? "#f4f4f4", surface = r.surface ?? bg, accent = r.accent ?? "#888", muted = r.muted ?? "#999", text = r.text ?? "#222";
+  const bg = r.bg ?? "#f4f4f4", surface = r.surface ?? bg, accent = r.accent ?? "#888", muted = r.muted ?? "#999";
   switch (voice) {
     case "calm": return { a: muted, b: surface, mark: muted, line: muted };
     case "bold": return { a: accent, b: surface, mark: accent, line: accent };

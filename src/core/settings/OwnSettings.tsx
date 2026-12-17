@@ -16,7 +16,6 @@ import * as React from "react";
 import { RotateCcw } from "lucide-react";
 import { allSettingDefs, useSettings } from "./store";
 import { Control } from "./SettingsDrawer";
-import { Button } from "@/core/ui/button";
 import { Tooltip } from "@/core/ui/tooltip";
 
 export function OwnSettings({ panel, advanced = false }: { panel: string; advanced?: boolean }) {

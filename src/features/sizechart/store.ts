@@ -6,7 +6,7 @@
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { SIZES_KEY, sizeKey } from "@/features/creatures/sizes";
-import { CHART_EVENT, CHART_KEY, EMPTY, changesOf, exportFile, mobOf, noteCame, readChart, savedChart, withHeight, withPick, type Cell, type Change, type Chart, type Dims } from "./chart";
+import { CHART_EVENT, CHART_KEY, EMPTY, changesOf, exportFile, noteCame, readChart, savedChart, withHeight, withPick, type Cell, type Change, type Chart, type Dims } from "./chart";
 
 type Sizes = Record<string, number>;
 type Snap = { chart: Chart; sizes: Sizes };
@@ -126,4 +126,3 @@ export async function openChart() {
 export const reread = () => useChart.setState({ chart: savedChart() });
 
 export const askPair = (a: string, b: string) => useChart.setState({ pair: { a, b, at: Date.now() } });
-export const sameMob = (a: string, b: string) => { const x = mobOf(a), y = mobOf(b); return !!x && x.id === y?.id; };

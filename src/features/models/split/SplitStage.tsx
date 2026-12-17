@@ -9,7 +9,7 @@
 import { itemKind } from "../anvil/items";
 import { plainName } from "../modelGrid";
 import * as React from "react";
-import { Box, Link2, Unlink2, X } from "lucide-react";
+import { Box, Link2, Unlink2 } from "lucide-react";
 import { setLinked, useCompare } from "./compare";
 import { bringToCentre, centreOf, closeColumn, cycleColumns, focusOf, isSandbox, moveDivider, useFloatModels, type Column } from "../float/store";
 import { CloseMenu } from "./CloseMenu";
