@@ -18,11 +18,16 @@ export type PageTab = { path: string; title: string; owner?: string };
 /** `opened`: when a page was last asked for (the host puts the coordinator column beside it). */
 type Pages = { tabs: PageTab[]; active: string | null; shown: boolean; opened?: number };
 
+/** 🏠 HOMEFIX 3 (J, 17 Dec: "i hate this part of the builder it doesnt work … remove this"): pages taken out of the Builder.
+ *  A tab kept for one is dropped when the tabs are read; an old link to one lands on Home (`RouteView.tsx`). */
+export const GONE: readonly string[] = ["/builder/environments"];
+export const isGone = (path: string) => GONE.some((g) => path === g || path.startsWith(`${g}/`) || path.startsWith(`${g}?`));
+
 const KEY = "polio.workspace.pages";
 const read = (): Pages => {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Pages> | null;
-    const tabs = Array.isArray(v?.tabs) ? v!.tabs.filter((t): t is PageTab => !!t && typeof t.path === "string" && typeof t.title === "string").slice(0, 12) : [];
+    const tabs = Array.isArray(v?.tabs) ? v!.tabs.filter((t): t is PageTab => !!t && typeof t.path === "string" && typeof t.title === "string" && !isGone(t.path)).slice(0, 12) : [];
     const active = tabs.some((t) => t.path === v?.active) ? v!.active! : tabs[0]?.path ?? null;
     return { tabs, active, shown: tabs.length > 0 && v?.shown !== false, opened: typeof v?.opened === "number" ? v.opened : 0 };
   } catch { return { tabs: [], active: null, shown: false }; }
@@ -31,6 +36,8 @@ const read = (): Pages => {
 export const useWorkspacePages = create<Pages>(() => (typeof window === "undefined" ? { tabs: [], active: null, shown: false } : read()));
 if (typeof window !== "undefined") {
   useWorkspacePages.subscribe((s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* this tab only */ } });
+  /* 🏠 HOMEFIX 3: a gone page dropped on reading is dropped from what is kept too. */
+  try { const kept = localStorage.getItem(KEY); if (kept && GONE.some((g) => kept.includes(`"${g}`))) localStorage.setItem(KEY, JSON.stringify(useWorkspacePages.getState())); } catch { /* this tab only */ }
 }
 
 /** The address without a trailing slash, query or hash. */

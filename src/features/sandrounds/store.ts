@@ -4,7 +4,7 @@ import { create } from "zustand";
 import type { Mix, Quality } from "./rules";
 import { toggleMix } from "./rules";
 
-const THREE = "polio.sandrounds.three.v1", MIX = "polio.sandrounds.mix.v1", MARKS = "polio.sandrounds.marks.v1";
+const THREE = "polio.sandrounds.three.v1", MIX = "polio.sandrounds.mix.v1", MARKS = "polio.sandrounds.marks.v1", SEEDS = "polio.sandrounds.seeds.v1";
 const read = <T,>(k: string, d: T): T => { try { return (JSON.parse(localStorage.getItem(k) ?? "null") as T) ?? d; } catch { return d; } };
 const keep = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* this visit only */ } };
 
@@ -24,6 +24,25 @@ export const useSandRounds = create<{
   /** Cards J closed (by quality, or "new"), this visit. */
   shut: string[];
 }>()(() => ({ open: null, key: "", view: "grid", want: null, three: typeof window === "undefined" ? true : read(THREE, false), type: {}, mix: typeof window === "undefined" ? {} : read(MIX, {}), marks: typeof window === "undefined" ? {} : read(MARKS, {}), shut: [] }));
+
+/**
+ * 🏠 HOMEFIX 3 (J, 17 Dec 2026: "we dont have real seed generation variations for these plots its preset"): each place a
+ * round stands on (the crocodile pond, each fight's land) is made from a seed of its own, kept here. The first visit
+ * draws one; "New seed" draws another; the same seed always makes the same place (`scene.ts` is pure in it).
+ */
+export const useSeeds = create<{ all: Record<string, number> }>()(() => ({ all: typeof window === "undefined" ? {} : read(SEEDS, {}) }));
+export const drawSeed = () => 1 + Math.floor(Math.random() * 999_998);
+/** The seed a place is made from: its kept one, or a new one kept from now on. */
+export function placeSeed(place: string): number {
+  const had = useSeeds.getState().all[place];
+  return typeof had === "number" && Number.isFinite(had) ? had : newSeed(place);
+}
+/** A new seed for a place (or the one asked for), kept. */
+export function newSeed(place: string, seed = drawSeed()): number {
+  const all = { ...useSeeds.getState().all, [place]: Math.max(1, Math.floor(seed)) };
+  useSeeds.setState({ all }); keep(SEEDS, all);
+  return all[place]!;
+}
 
 export const wantRound = (urls: string[]) => useSandRounds.setState({ want: { urls, at: Date.now() } });
 export const askRoundFor = (id: string, key: string, play = false) => useSandRounds.setState((s) => (s.want ? { want: { ...s.want, id, key, play } } : {}));

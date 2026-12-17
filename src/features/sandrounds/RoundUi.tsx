@@ -516,6 +516,12 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
               <button type="button" data-sandrounds-ask="1" aria-label="The next question" title="The next question (↓)" style={key} onClick={() => live.current.ask(open ? 1 : 0)}><ChevronRight size={14} /></button>
             </span>
           ) : null}
+          {stand?.own ? (
+            <span data-sandrounds-seed={stand.seed} className="flex items-center" style={{ gap: 3 }} role="group" aria-label="This place's seed">
+              <span title="The seed this place is made from: the same seed always makes the same place" style={{ padding: "0 3px", color: "#a9b6c8", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>seed {stand.seed}</span>
+              <button type="button" data-sandrounds-newseed="" title="Make this place again from a new seed" style={key} onClick={() => { stand.reseed(); beat(); }}>New seed</button>
+            </span>
+          ) : null}
           {!inHand && (kinds.length > 1 || (open && now)) ? (() => { const k = only ?? (now ? slideKind(now.s) : null), next = kinds[(only ? kinds.indexOf(only) : -1) + 1] ?? null; return (
             <button type="button" data-sandrounds-kind={k ?? "all"} data-only={only ?? ""} aria-pressed={!!only} title={`${only ? `Only ${KIND[only].many.toLowerCase()} now` : "Every kind of question"}. Press for ${next ? `only ${KIND[next].many.toLowerCase()}` : "every kind"}`} style={{ ...key, color: k ? KIND[k].colour : "#fff", borderColor: k ? `${KIND[k].colour}88` : EDGE, background: only && k ? `${KIND[k].colour}33` : key.background }}
               onClick={() => { setOnly(next); const r = next ? every.find((x) => x.kind === next) : null; if (r && open && slideKind(now!.s) !== next) goTo(r.s.id, r.items[0]!.key, view); }}><span aria-hidden>{k ? KIND[k].icon : "◇"}</span>{k ? KIND[k].name : "All kinds"}</button>); })() : null}
