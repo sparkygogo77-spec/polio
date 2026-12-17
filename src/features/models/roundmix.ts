@@ -14,9 +14,14 @@ export interface DeskOption { key: string; label: string; model?: string; glb?: 
 export interface DeskRound { id: string; title: string; options: DeskOption[] }
 export interface MixPart { kind: string; part: string; take: string }
 
-/** A file's bare name: no folder, no extension, lower case. */
+/** A file's bare name: no folder, no sandbox suffix, no extension, lower case. */
 export function bareName(s: string): string {
-  return (s.split(/[\\/]/).pop() ?? s).replace(/\?.*$/, "").replace(/\.(glb|gltf|blend|fbx|obj)$/i, "").toLowerCase();
+  return (s.split(/[\\/]/).pop() ?? s)
+    .replace(/\?.*$/, "")
+    .replace(/\s+sandbox$/i, "")
+    .replace(/\.(glb|gltf|blend|fbx|obj)$/i, "")
+    .trim()
+    .toLowerCase();
 }
 
 /** The round and option that name this take (by its model name or its .glb), or null. */

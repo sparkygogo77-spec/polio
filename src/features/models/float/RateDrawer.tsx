@@ -28,7 +28,11 @@ import { changesOf, findTake, partsFor, shownVersions, versionsOf, type DrawerRo
 export const DRAWER_FOLDED = 56;
 export const DRAWER_OPEN = 300;
 const KEY = "polio.ratedrawer.open";
-const BG = "rgba(12,8,24,.94)", EDGE = "rgba(255,255,255,.16)", INK = "#f3eeff", DIM = "#a9b6c8";
+const GLASS = "linear-gradient(180deg, rgba(16,14,34,.92) 0%, rgba(10,9,24,.95) 100%)";
+const CARD_BG = "rgba(255,255,255,.045)";
+const EDGE = "rgba(190,200,255,.18)";
+const INK = "#f3eeff";
+const DIM = "#a9b6c8";
 
 /** Open or folded, kept across visits. */
 export function useDrawerOpen(): [boolean, (on: boolean) => void] {
@@ -51,7 +55,8 @@ function useScores(): (v: Version) => number | undefined {
 }
 
 export function RateDrawer({ name, open, setOpen, onVersion }: { name: string; open: boolean; setOpen: (on: boolean) => void; onVersion: (v: Version) => void }) {
-  const all = useVersions(name);
+  const cleanName = React.useMemo(() => name.replace(/\s+sandbox$/i, "").trim(), [name]);
+  const all = useVersions(cleanName);
   const [older, setOlder] = React.useState(false);
   const { shown, hidden } = shownVersions(all, older);
   const scoreOf = useScores();
@@ -62,53 +67,70 @@ export function RateDrawer({ name, open, setOpen, onVersion }: { name: string; o
       <button key={`${v.round}:${v.key}`} type="button" data-rate-drawer-version={`${v.round}:${v.key}`} aria-current={v.current ? "true" : undefined}
         title={`${v.title}: ${v.label}${sc ? ` · ${sc}/10` : " · not rated"}${v.current ? " (in view)" : " · press to see it"}`}
         onClick={() => { if (!v.current) onVersion(v); }}
-        className="tactile flex w-full shrink-0 items-center justify-center rounded-md text-[11px] font-extrabold"
-        style={{ height: 30, color: INK, background: v.current ? "rgba(160,140,255,.32)" : "rgba(255,255,255,.06)", border: `2px solid ${sc ? scoreColour(sc) : v.current ? "rgba(190,175,255,.8)" : "rgba(255,255,255,.14)"}` }}>
+        className="tactile flex w-full shrink-0 items-center justify-center rounded-lg text-[11px] font-extrabold transition-colors"
+        style={{ height: 32, color: INK, background: v.current ? "rgba(128,112,255,.28)" : "rgba(255,255,255,.06)", border: `1.5px solid ${sc ? scoreColour(sc) : v.current ? "rgba(190,175,255,.78)" : "rgba(255,255,255,.16)"}` }}>
         <span className="truncate px-0.5">{sc ? sc : v.label.slice(0, 3)}</span>
       </button>
     );
   };
   if (!open) return (
     <aside data-rate-drawer="folded" aria-label="Versions, newest first; press Rate to open" className="absolute inset-y-0 right-0 flex flex-col items-stretch gap-1.5 overflow-y-auto"
-      style={{ width: DRAWER_FOLDED, padding: "8px 6px", background: BG, borderLeft: `1px solid ${EDGE}`, transition: "width .18s ease", zIndex: 5 }} {...stop}>
+      style={{ width: DRAWER_FOLDED, padding: "8px 6px", background: GLASS, backdropFilter: "blur(14px)", borderLeft: `1px solid ${EDGE}`, boxShadow: "-8px 0 24px rgba(0,0,0,.35)", transition: "width .18s ease", zIndex: 5 }} {...stop}>
       <button type="button" data-rate-drawer-open="" title="Rate this take (the panel slides out; the model steps over)" aria-label="Open the rate panel"
-        onClick={() => setOpen(true)} className="tactile flex shrink-0 flex-col items-center justify-center rounded-md" style={{ height: 40, color: "#ffd166", background: "rgba(255,209,102,.12)", border: "1px solid rgba(255,209,102,.5)" }}>
+        onClick={() => setOpen(true)} className="tactile flex shrink-0 flex-col items-center justify-center rounded-lg" style={{ height: 42, color: "#ffd166", background: "rgba(255,209,102,.14)", border: "1px solid rgba(255,209,102,.52)" }}>
         <Star className="size-4" fill="currentColor" /><span className="text-[10px] font-bold">Rate</span>
       </button>
       {shown.map(chip)}
       {hidden ? <button type="button" data-rate-drawer-older={hidden} title={`${hidden} older versions (kept, not shown)`} onClick={() => { setOlder(true); setOpen(true); }}
-        className="tactile shrink-0 rounded-md text-[10.5px] font-bold" style={{ height: 24, color: DIM, background: "transparent", border: `1px dashed ${EDGE}` }}>+{hidden}</button> : null}
+        className="tactile shrink-0 rounded-lg text-[10.5px] font-bold" style={{ height: 26, color: DIM, background: "transparent", border: `1px dashed ${EDGE}` }}>+{hidden}</button> : null}
     </aside>
   );
+  const currentVersion = all.find((v) => v.current);
+  const currentScore = currentVersion ? scoreOf(currentVersion) : undefined;
   return (
-    <aside data-rate-drawer="open" aria-label="Rate this take" className="absolute inset-y-0 right-0 flex flex-col gap-2 overflow-y-auto"
-      style={{ width: DRAWER_OPEN, padding: 10, background: BG, borderLeft: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif", transition: "width .18s ease", zIndex: 5 }} {...stop}>
-      <header className="flex items-center gap-2">
+    <aside data-rate-drawer="open" aria-label="Rate this take" className="absolute inset-y-0 right-0 flex flex-col gap-2.5 overflow-y-auto"
+      style={{ width: DRAWER_OPEN, padding: 12, background: GLASS, backdropFilter: "blur(14px)", borderLeft: `1px solid ${EDGE}`, boxShadow: "-12px 0 32px rgba(0,0,0,.45)", color: INK, font: "500 12px Inter, system-ui, sans-serif", transition: "width .18s ease", zIndex: 5 }} {...stop}>
+      <header className="flex items-center gap-2 rounded-xl px-2.5 py-2" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
         <Star className="size-4 shrink-0" style={{ color: "#ffd166" }} fill="currentColor" />
-        <b className="min-w-0 flex-1 truncate text-[13px]" title={name}>{name}</b>
+        <div className="min-w-0 flex-1">
+          <b className="block truncate text-[13px] leading-tight" title={cleanName}>{cleanName}</b>
+          {currentVersion ? <span className="block truncate text-[10.5px]" style={{ color: DIM }}>{currentVersion.round} · {currentVersion.label}</span> : null}
+        </div>
+        {currentScore ? <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold" style={{ color: "#0b0616", background: scoreColour(currentScore) }}>{currentScore}/10</span> : null}
         <button type="button" data-rate-drawer-fold="" aria-label="Fold the rate panel back to the versions" title="Fold back to the versions"
-          onClick={() => setOpen(false)} className="tactile inline-flex size-7 items-center justify-center rounded-md hover:bg-white/10"><ChevronRight className="size-4" /></button>
+          onClick={() => setOpen(false)} className="tactile inline-flex size-7 shrink-0 items-center justify-center rounded-lg hover:bg-white/10" style={{ border: "1px solid rgba(255,255,255,.12)" }}><ChevronRight className="size-4" /></button>
       </header>
-      <TakeVerdict name={name} />
+      <div className="rounded-xl p-2.5" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
+        <TakeVerdict name={cleanName} />
+      </div>
       {all.length ? (
-        <section data-rate-drawer-versions={all.length} className="flex flex-col gap-1">
-          <b className="text-[11px] uppercase tracking-wide" style={{ color: DIM }}>Versions, newest first</b>
+        <section data-rate-drawer-versions={all.length} className="flex flex-col gap-1.5 rounded-xl p-2.5" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
+          <div className="flex items-center justify-between">
+            <b className="text-[11px] uppercase tracking-wide" style={{ color: DIM }}>Versions ({all.length})</b>
+            <span className="text-[10px]" style={{ color: DIM }}>newest first</span>
+          </div>
           {shown.map((v) => {
             const sc = scoreOf(v);
             return (
               <button key={`${v.round}:${v.key}`} type="button" data-rate-drawer-row={`${v.round}:${v.key}`} aria-current={v.current ? "true" : undefined}
                 onClick={() => { if (!v.current) onVersion(v); }} title={v.current ? "In view" : "Press to see it here"}
-                className="tactile flex items-center gap-2 rounded-md px-2 text-left" style={{ minHeight: 30, background: v.current ? "rgba(160,140,255,.25)" : "rgba(255,255,255,.05)", border: `1px solid ${v.current ? "rgba(190,175,255,.6)" : "rgba(255,255,255,.1)"}` }}>
+                className="tactile flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors"
+                style={{ minHeight: 34, background: v.current ? "rgba(128,112,255,.24)" : "rgba(255,255,255,.04)", border: `1px solid ${v.current ? "rgba(190,175,255,.65)" : "rgba(255,255,255,.1)"}` }}>
                 <b className="shrink-0 text-[12px]">{v.label}</b>
                 <span className="min-w-0 flex-1 truncate text-[11px]" style={{ color: DIM }}>{v.title}</span>
-                <span className="shrink-0 rounded px-1.5 text-[11px] font-extrabold" style={{ color: sc ? "#10081c" : DIM, background: sc ? scoreColour(sc) : "transparent" }}>{sc ? `${sc}/10` : "–"}</span>
+                <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold" style={{ color: sc ? "#10081c" : DIM, background: sc ? scoreColour(sc) : "rgba(255,255,255,.06)" }}>{sc ? `${sc}/10` : "—"}</span>
               </button>
             );
           })}
-          {hidden ? <button type="button" data-rate-drawer-older={hidden} onClick={() => setOlder(true)} className="tactile rounded-md text-[11px]" style={{ height: 26, color: DIM, border: `1px dashed ${EDGE}` }}>Show {hidden} older (kept, not shown)</button> : null}
-          {older && all.length > 5 ? <button type="button" data-rate-drawer-prune="" onClick={() => setOlder(false)} className="tactile rounded-md text-[11px]" style={{ height: 26, color: DIM, border: `1px dashed ${EDGE}` }}>Hide the older ones</button> : null}
+          {hidden ? <button type="button" data-rate-drawer-older={hidden} onClick={() => setOlder(true)} className="tactile mt-0.5 rounded-lg text-[11px]" style={{ height: 28, color: DIM, border: `1px dashed ${EDGE}` }}>Show {hidden} older (kept, not shown)</button> : null}
+          {older && all.length > 5 ? <button type="button" data-rate-drawer-prune="" onClick={() => setOlder(false)} className="tactile mt-0.5 rounded-lg text-[11px]" style={{ height: 28, color: DIM, border: `1px dashed ${EDGE}` }}>Hide the older ones</button> : null}
         </section>
-      ) : null}
+      ) : (
+        <section className="rounded-xl p-2.5 text-[11.5px] leading-relaxed" style={{ background: CARD_BG, border: `1px dashed ${EDGE}`, color: DIM }}>
+          <b className="block text-[11px] uppercase tracking-wide" style={{ color: INK }}>No prior round versions</b>
+          Rate 1–10 above or use <span style={{ color: "#9fd8ff" }}>Why</span> to ask for another iteration.
+        </section>
+      )}
     </aside>
   );
 }

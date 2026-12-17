@@ -23,7 +23,13 @@ export function words(s: string): string[] {
   return (s.toLowerCase().replace(/([a-z])([A-Z])/g, "$1 $2").match(/[a-z][a-z0-9]{2,}/g) ?? []).filter((w) => !STOP.has(w));
 }
 
-const bare = (s: string) => (s.split(/[\\/]/).pop() ?? s).replace(/\?.*$/, "").replace(/\.(glb|gltf|blend|fbx|obj)$/i, "").toLowerCase();
+const bare = (s: string) =>
+  (s.split(/[\\/]/).pop() ?? s)
+    .replace(/\?.*$/, "")
+    .replace(/\s+sandbox$/i, "")
+    .replace(/\.(glb|gltf|blend|fbx|obj)$/i, "")
+    .trim()
+    .toLowerCase();
 
 /** The round and option naming this take, as roundmix's roundOfTake. */
 export function findTake<R extends DrawerRound>(rounds: readonly R[], name: string): { round: R; option: DrawerOption } | null {
