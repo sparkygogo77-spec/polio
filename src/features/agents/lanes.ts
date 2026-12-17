@@ -31,6 +31,24 @@ export function readStuck(raw: unknown): LaneStuck | null {
   return { rule: r.rule, why: t(r.why), fix: t(r.fix), since: t(r.since), ...(t(r.until) ? { until: t(r.until) } : {}), ...(t(r.by) ? { by: t(r.by) } : {}) };
 }
 
+/** ⚡ NEONVEER: metadata on a chat veered from Claude (e.g. Opus) to Antigravity Neon (`agents/neon/veer.mjs`). */
+export interface LaneVeer { fromModel: string; fromCoord?: string; fromId?: string; at: string; reason?: string; snapshot?: string }
+export function readVeer(raw: unknown): LaneVeer | undefined {
+  const r = raw as Record<string, unknown> | null;
+  if (!r || typeof r !== "object") return undefined;
+  const t = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const fromModel = t(r.fromModel), at = t(r.at);
+  if (!fromModel && !at) return undefined;
+  return {
+    fromModel: fromModel || "Opus",
+    ...(t(r.fromCoord) ? { fromCoord: t(r.fromCoord) } : {}),
+    ...(t(r.fromId) ? { fromId: t(r.fromId) } : {}),
+    at,
+    ...(t(r.reason) ? { reason: t(r.reason) } : {}),
+    ...(t(r.snapshot) ? { snapshot: t(r.snapshot) } : {}),
+  };
+}
+
 export interface LaneChat {
   id: string;
   /** 🚨 STUCK: what stops it now, when something does (a finished chat is never stuck). */
@@ -106,6 +124,8 @@ export interface LaneChat {
   files?: FinishedFile[];
   /** 🧾 PRODUCTS (J, 20 Nov): what the chat has made, oldest first; the first is what it was started for, the last what it works on now. */
   products?: Product[];
+  /** ⚡ NEONVEER: set when a chat was veered from another model/coordinator to Antigravity Neon. */
+  veer?: LaneVeer;
 }
 /**
  * 🧾 PRODUCTS (J, 20 Nov: "when one chat has multiple product names … what it creates and initially works on becomes
@@ -153,7 +173,7 @@ export function readFiles(raw: unknown): FinishedFile[] {
 export interface HistoryStep { at: string; text: string }
 /** Names and states only: the helper keeps notes off the Builder's page (`helper/server/lanes.ts`). */
 /** `retired`: the coordinator handed over (the feed says so, or every chat of it is done); it joins the archive nucleus (piece M). */
-export interface LaneCoordinator { id: string; name: string; chats: LaneChat[]; retired: boolean; note?: string }
+export interface LaneCoordinator { id: string; name: string; chats: LaneChat[]; retired: boolean; note?: string; colour?: string; seat?: string }
 /** One of the coordinator's questions for J, with its options (decisions panel, 2026-11-03). */
 export interface DecisionOption { key: string; label: string; desc: string; picture: string; pick: boolean; /** 💬 QHUB6: what makes it different (`askRow.ts#readDiff`). */ diff?: DiffPart[]; /** 💬 QHUB6 Part 2: its model take, its own or its round's. */ glb?: string; model?: string }
 /** `area` is a picture of the part being worked on; `ask` is J asking for new options, until the coordinator reposts the question (round 2). */
@@ -249,10 +269,11 @@ export function readFeed(raw: unknown): LanesFeed | null {
       /* 🧩 SETPICK 4 part G4 (J, 27 Nov: "what is the grey panel for"): a row with no chat yet says so, not who started it. */
       const notYet = id.startsWith("pending:") && read !== "done" && read !== "merge";
       const startWords = (v: unknown) => { const t = words(v); return notYet && (!t.trim() || START_LINE.test(t)) ? NOT_STARTED : t; };
+      const veer = readVeer((x as { veered?: unknown; veer?: unknown }).veered ?? (x as { veer?: unknown }).veer);
       chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: shown(words(x.emoji)), note: startWords(x.note), last: startWords(x.last),
-        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.kit) ? { kit: words(x.kit) } : {}), ...(typeof x.cardNo === "number" ? { cardNo: x.cardNo } : {}), ...(words(x.after) ? { after: words(x.after) } : {}), ...(words(x.assume) ? { assume: words(x.assume) } : {}), ...(words(x.alt) ? { alt: words(x.alt) } : {}), ...(Array.isArray(x.skills) ? { skills: (x.skills as unknown[]).filter((k): k is string => typeof k === "string").slice(0, 6) } : {}), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...(words(x.namedAt) ? { namedAt: words(x.namedAt) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}), ...(read !== "done" && !toMerge && readStuck(x.stuck) ? { stuck: readStuck(x.stuck)! } : {}) });
+        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.kit) ? { kit: words(x.kit) } : {}), ...(typeof x.cardNo === "number" ? { cardNo: x.cardNo } : {}), ...(words(x.after) ? { after: words(x.after) } : {}), ...(words(x.assume) ? { assume: words(x.assume) } : {}), ...(words(x.alt) ? { alt: words(x.alt) } : {}), ...(Array.isArray(x.skills) ? { skills: (x.skills as unknown[]).filter((k): k is string => typeof k === "string").slice(0, 6) } : {}), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...(words(x.namedAt) ? { namedAt: words(x.namedAt) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}), ...(read !== "done" && !toMerge && readStuck(x.stuck) ? { stuck: readStuck(x.stuck)! } : {}), ...(veer ? { veer } : {}) });
     }
-    coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note) });
+    coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note), ...(words(c.colour) ? { colour: words(c.colour) } : {}), ...(words(c.seat) ? { seat: words(c.seat) } : {}) });
   }
   const need = coordinators.reduce((n, c) => n + c.chats.filter((x) => x.state === "need").length, 0);
   /* The questions themselves, or (as the feed began) only their count, or else the red chats. */
@@ -618,6 +639,13 @@ export const markOf = (name: string) => {
 /* ------------------------------------------------------------ colour */
 
 export type Rgb = [number, number, number];
+export const NEON_BLUE_HEX = "#2f7bff";
+export const NEON_BLUE_RGB: Rgb = [47, 123, 255];
+export const NEON_CYAN_HEX = "#00e5ff";
+export const isNeonCoordinator = (c: Pick<LaneCoordinator, "id" | "seat" | "colour">): boolean =>
+  c.id === "antigravity-neon-1" || c.seat?.toLowerCase() === "blue" || c.colour?.toLowerCase() === "blue";
+export const ringColour = (c: Pick<LaneCoordinator, "id" | "seat" | "colour">): string | null =>
+  (isNeonCoordinator(c) ? NEON_BLUE_HEX : null);
 export const STATE_RGB: Record<ChatState, Rgb> = { need: [255, 77, 77], work: [53, 200, 255], done: [61, 255, 174], park: [111, 127, 153], rest: [255, 181, 71] };
 /** What a ring breathes towards: a lighter shade of its own colour. */
 const BREATH_RGB: Record<ChatState, Rgb> = { need: [255, 140, 120], work: [150, 220, 255], done: [180, 255, 220], park: [150, 220, 255], rest: [255, 214, 150] };
@@ -627,6 +655,10 @@ export const rgbText = (c: Rgb) => `rgb(${Math.round(c[0])},${Math.round(c[1])},
 export const driftShare = (dt: number) => 1 - Math.pow(0.96, dt / 0.025);
 /** Where a ring's colour is heading now: its state's colour, breathing slowly towards a lighter shade. */
 export const ringTarget = (s: ChatState, t: number, ring: number) => mixRgb(STATE_RGB[s], BREATH_RGB[s], (0.08 * (Math.sin(t * 0.9 + ring) + 1)) / 2);
+export const ringTargetFor = (c: LaneCoordinator, t: number, ring: number): Rgb =>
+  isNeonCoordinator(c)
+    ? mixRgb(NEON_BLUE_RGB, [130, 200, 255], (0.08 * (Math.sin(t * 0.9 + ring) + 1)) / 2)
+    : ringTarget(ringState(c), t, ring);
 /** An orb's: its state's colour; a working one glints towards green. */
 export const orbTarget = (s: ChatState, t: number, seed: number) => mixRgb(STATE_RGB[s], s === "work" ? STATE_RGB.done : STATE_RGB[s], (0.1 * (Math.sin(t * 1.3 + seed) + 1)) / 2);
 

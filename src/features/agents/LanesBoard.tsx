@@ -38,9 +38,9 @@ import { placeLabels, stripUrl, sunFrameAt, SUN_LOOP, type Box, type LabelAsk } 
 import { createPortal } from "react-dom";
 import { TuneDrawer, setTune, useTune } from "@/core/ui/tune/TuneDrawer";
 import {
-  ANSWER_S, NOVA_S, STATE_COLOUR, STATE_RGB, STATE_WORD, TUMBLE_S, VIEW, ageOf, archiveOf, axisOf, byLatest, camera, chatLink, chatsAbout, doneOf, doneShare, driftOut, driftShare, fanAngle,
-  hashOf, isArchived, lapAngle, lapPos, leftovers, markOf, mixRgb, moonAt, novaAt, nucleusAt, orbTarget, orderChats, project, purpleOf, questionsOf, radiusOf, restWobble, retiredOf, rgbText,
-  ringLine, ringPoint, ringSegments, ringState, ringTarget, searchArchive, startTilt, stepBody, thinkingShare, tumbleAt, tumbleSpeed, veilFeed, whenOf,
+  ANSWER_S, NEON_BLUE_HEX, NEON_CYAN_HEX, NOVA_S, STATE_COLOUR, STATE_RGB, STATE_WORD, TUMBLE_S, VIEW, ageOf, archiveOf, axisOf, byLatest, camera, chatLink, chatsAbout, doneOf, doneShare, driftOut, driftShare, fanAngle,
+  hashOf, isArchived, isNeonCoordinator, lapAngle, lapPos, leftovers, markOf, mixRgb, moonAt, novaAt, nucleusAt, orbTarget, orderChats, project, purpleOf, questionsOf, radiusOf, restWobble, retiredOf, rgbText,
+  ringColour, ringLine, ringPoint, ringSegments, ringState, ringTarget, ringTargetFor, searchArchive, startTilt, stepBody, thinkingShare, tumbleAt, tumbleSpeed, veilFeed, whenOf,
   MAX_PLANETS, orbitOf, planetAngle, productNow, sunsAt, workOf, workingChats, wrapTurn, type WorkPiece,
   type Body, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type Rgb, type Seen,
   onlyCoordinator, boardBusy, ignoredRadius, ignoredShare, quietHours,
@@ -122,6 +122,64 @@ function drift(sim: Sim, key: string, target: Rgb, dt: number): Rgb {
 type Item = { key: string; z: number; el: React.ReactNode };
 const HALO = Object.keys(STATE_RGB) as (keyof typeof STATE_RGB)[];
 const fmt = (n: number) => n.toFixed(1);
+const VEER_CSS = `@keyframes lanes-veer-dash{to{stroke-dashoffset:-24}}
+@keyframes lanes-veer-pulse{0%,100%{opacity:.55;transform:scale(.97)}50%{opacity:1;transform:scale(1.06)}}
+@media (prefers-reduced-motion: no-preference){
+  [data-lanes-veer-arc]{animation:lanes-veer-dash 1.1s linear infinite}
+  [data-lanes-veer-halo]{animation:lanes-veer-pulse 1.8s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+}`;
+function veerOriginFromEdge(to: { x: number; y: number }, bounds: { x: number; y: number; w: number; h: number }): { x: number; y: number } {
+  const len = Math.hypot(to.x, to.y);
+  const ang = len > 8 ? Math.atan2(to.y, to.x) - 0.42 : -Math.PI * 0.75;
+  const rx = bounds.w * 0.42, ry = bounds.h * 0.42;
+  const cx = bounds.x + bounds.w / 2, cy = bounds.y + bounds.h / 2;
+  let fx = cx + Math.cos(ang) * rx, fy = cy + Math.sin(ang) * ry;
+  if (Math.hypot(to.x - fx, to.y - fy) < 90) {
+    fx = cx + Math.cos(ang + Math.PI * 0.55) * rx;
+    fy = cy + Math.sin(ang + Math.PI * 0.55) * ry;
+  }
+  return {
+    x: Math.max(bounds.x + 28, Math.min(bounds.x + bounds.w - 28, fx)),
+    y: Math.max(bounds.y + 28, Math.min(bounds.y + bounds.h - 28, fy)),
+  };
+}
+function veerArcPath(from: { x: number; y: number }, to: { x: number; y: number }, clearR: number): string {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const mx = (from.x + to.x) / 2, my = (from.y + to.y) / 2;
+  const nx = -dy / len, ny = dx / len;
+  const bend = Math.min(95, Math.max(28, len * 0.28));
+  const sign = mx * nx + my * ny >= 0 ? 1 : -1;
+  const cx = mx + sign * nx * bend, cy = my + sign * ny * bend;
+  const tx = to.x - cx, ty = to.y - cy, tlen = Math.hypot(tx, ty) || 1;
+  const back = Math.min(clearR, Math.max(0, len - 12));
+  const ex = to.x - (tx / tlen) * back, ey = to.y - (ty / tlen) * back;
+  return `M${fmt(from.x)} ${fmt(from.y)}Q${fmt(cx)} ${fmt(cy)} ${fmt(ex)} ${fmt(ey)}`;
+}
+function renderVeerArc(chat: LaneChat, from: { x: number; y: number }, to: { x: number; y: number }, clearR: number, widthScale = 1, arrowId = "lanes-veer-arrow"): React.ReactNode {
+  const d = veerArcPath(from, to, clearR);
+  return (
+    <g key={`veer:${chat.id}`} style={{ pointerEvents: "none" }}>
+      <path d={d} fill="none" stroke={NEON_CYAN_HEX} strokeOpacity={0.22} strokeWidth={7 * widthScale} strokeLinecap="round" />
+      <path d={d} fill="none" stroke={NEON_CYAN_HEX} strokeOpacity={0.45} strokeWidth={3.5 * widthScale} strokeLinecap="round" />
+      <path
+        data-lanes-veer-arc={chat.id}
+        data-from-model={chat.veer?.fromModel ?? ""}
+        data-from-coord={chat.veer?.fromCoord ?? ""}
+        d={d}
+        fill="none"
+        stroke={NEON_CYAN_HEX}
+        strokeWidth={2 * widthScale}
+        strokeDasharray={`${7 * widthScale} ${5 * widthScale}`}
+        strokeLinecap="round"
+        markerEnd={`url(#${arrowId})`}
+      >
+        <title>{`⚡ Veered from ${chat.veer?.fromModel ?? "Opus"} → Neon`}</title>
+      </path>
+      <circle cx={fmt(from.x)} cy={fmt(from.y)} r={3.5 * widthScale} fill={NEON_CYAN_HEX} fillOpacity={0.9} />
+    </g>
+  );
+}
 const shade = (c: Rgb, z: number, R: number): string => rgbText(mixRgb(mixRgb(c, [0, 0, 0], 0.35), mixRgb(c, [255, 255, 255], 0.25), (Math.max(-1, Math.min(1, z / Math.max(60, R))) + 1) / 2));
 
 /** The draw count, for the tests' frame-rate check and a look in the console. */
@@ -255,6 +313,8 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
   const scene: Item[] = [], glows: React.ReactNode[] = [], rest: React.ReactNode[] = [];
   /* Where a press lands, above every ring piece: nucleus and sun first, orbs over them, moons on top. */
   const hits: React.ReactNode[] = [], moonHits: React.ReactNode[] = [], beadHits: React.ReactNode[] = [], labels: React.ReactNode[] = [];
+  const ringGeom = new Map<string, { R: number; tilt: number; axis: number; float: number }>();
+  const veerTargets: { chat: LaneChat; to: Seen; scale: number; toCoordId: string }[] = [];
   const speeds = new Map<string, number>();
   const left = leftovers(feed);
 
@@ -298,7 +358,7 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
   };
 
   /** A chat's orb, its moons, and its press. `kind` "sun" is a chat that retired with a question left (piece P). */
-  const orb = (x: LaneChat, home: Seen, share: number, kind: "orb" | "sun" = "orb") => {
+  const orb = (x: LaneChat, home: Seen, share: number, kind: "orb" | "sun" = "orb", coordId = "") => {
     const p = bodyOf(x.id, home);
     const eon = pointer === x.id || focus.includes(x.id);
     const qs = asks.get(x.id) ?? [];
@@ -310,6 +370,7 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
     const depth = Math.max(-1, Math.min(1, p.z / 40));
     const size = kind === "sun" ? 0.55 : 1;
     const scale = (eon ? 1.3 : 0.91 + 0.09 * depth) * size;
+    if (kind === "orb" && x.veer) veerTargets.push({ chat: x, to: p, scale, toCoordId: coordId });
     const colour = kind === "sun" ? "rgb(255,214,120)" : rgbText(drift(sim, x.id, orbTarget(x.state, tw, x.name.length), dt));
     const held = sim.bodies.get(x.id);
     hits.push(
@@ -356,6 +417,7 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
           data-held={held ? (held.held ? "held" : "flung") : undefined}
           data-lanes-asks={asked || undefined}
           data-lanes-pulse={pu >= 0 && pu < 1 ? pu.toFixed(2) : undefined}
+          data-veer={x.veer ? "1" : undefined}
           role="button"
           tabIndex={0}
           aria-label={`${x.name}, ${kind === "sun" ? "retired, a question still open" : STATE_WORD[x.state]}${asked ? `, ${asked} ${asked === 1 ? "question waits" : "questions wait"} on you: press to open it` : ""}`}
@@ -368,6 +430,12 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
           {kind === "sun" ? <circle r={R0 * 2.2} fill="url(#lanes-sun-corona)" opacity={0.8} /> : <circle r={(eon ? 50 : 38) * look.orb} fill={`url(#lanes-halo-${x.state})`} opacity={Math.min(1, look.glow)} />}
           {kind === "sun" ? <circle r={R0} fill="url(#lanes-sun-core)" /> : surface(x.id, R0, colour, x.state === "park")}
           <circle r={R0} fill="none" stroke="#ffffff" strokeOpacity={eon ? 0.9 : 0.3} strokeWidth={eon ? 2 : 1} />
+          {kind === "orb" && x.veer ? (
+            <g data-lanes-veer-halo={x.id} style={{ pointerEvents: "none" }}>
+              <circle r={R0 + 6.5} fill="none" stroke={NEON_CYAN_HEX} strokeOpacity={0.28} strokeWidth={4.5} />
+              <circle r={R0 + 4.5} fill="none" stroke={NEON_CYAN_HEX} strokeOpacity={0.95} strokeWidth={2} />
+            </g>
+          ) : null}
           {/* BAM mark 25: beside the columns, a faint band in the colour of what the chat works on. */}
           {beside && kind === "orb" && areaColour(x) ? <circle data-lanes-area={x.area} r={R0 + 5} fill="none" stroke={areaColour(x)} strokeOpacity={0.55} strokeWidth={3} style={{ pointerEvents: "none" }} /> : null}
           {kind === "sun" ? null : <text y={6} textAnchor="middle" fill="#061018" style={{ font: "800 15px ui-monospace, Menlo, Consolas, monospace", pointerEvents: "none" }}>{markOf(x.name)}</text>}
@@ -427,11 +495,13 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
     const tilt = ring.tilt + spin + wob.tilt, axis = axisOf(i) + wob.axis, R = ring.r;
     /* Beside the columns a ring is its coordinator's colour, whatever its chats' states: those show on the orbs (piece S). */
     const own = beside?.colours[key];
-    const base0: Rgb = purple ? [176, 124, 255] : own ? hexRgb(own[0]) : (drift(sim, key, ringTarget(state, look.orbit > 0 ? tw : 0, i), dt));
+    const customBlue = !purple && !own && isNeonCoordinator(c);
+    const base0: Rgb = purple ? [176, 124, 255] : own ? hexRgb(own[0]) : drift(sim, key, customBlue ? ringTargetFor(c, look.orbit > 0 ? tw : 0, i) : ringTarget(state, look.orbit > 0 ? tw : 0, i), dt);
     const colour = rgbText(base0);
     const on = pointer === key;
     const segs = ringSegments(R, tilt, axis, wob.float);
     const line = ringLine(R, tilt, axis, wob.float);
+    ringGeom.set(key, { R, tilt, axis, float: wob.float });
     const w = look.ring;
     glows.push(
       <g key={key} style={{ pointerEvents: "none" }} opacity={Math.min(1, look.glow)}>
@@ -458,7 +528,7 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
       );
     }
     rest.push(
-      <g key={key} data-lanes-ring={key} data-lit={on ? "1" : "0"} data-own={own?.[0]} data-purple={purple ? "1" : undefined} data-state={state} data-target={purple ? PURPLE : STATE_COLOUR[state]} data-colour={colour} data-r={R.toFixed(1)}
+      <g key={key} data-lanes-ring={key} data-lit={on ? "1" : "0"} data-own={own?.[0]} data-purple={purple ? "1" : undefined} data-state={state} data-target={purple ? PURPLE : customBlue ? NEON_BLUE_HEX : STATE_COLOUR[state]} data-colour={colour} data-r={R.toFixed(1)}
         data-tilt={(((ring.tilt % 360) + 540) % 360 - 180).toFixed(1)} data-speed={speed.toFixed(2)} data-spin={spin.toFixed(0)} data-style={look.texture} />,
     );
     /* Smooth, lit pieces (piece K): butt ends that meet exactly, each shaded by its depth, so no facet or join shows; the texture set gives the ring its look. */
@@ -487,7 +557,7 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
     const beads = c.chats.filter((x) => isArchived(x) && !left.has(x.id));
     for (const x of c.chats) {
       const L = stepLap(sim, x, dt);
-      if (purple) { const k = front.indexOf(x); orb(x, ringPoint(R, lapAngle(1) + (k / Math.max(1, front.length)) * 2 * Math.PI, tilt, axis, wob.float), 1); continue; }
+      if (purple) { const k = front.indexOf(x); orb(x, ringPoint(R, lapAngle(1) + (k / Math.max(1, front.length)) * 2 * Math.PI, tilt, axis, wob.float), 1, "orb", key); continue; }
       if (isArchived(x) && left.has(x.id)) {
         /* Retired with a question still open (piece P): a small sun, out from its ring and drifting further as it ages, or (nova) by its ring. */
         const a = lapAngle(0.5) + ((hashOf(x.id) % 100) / 100 - 0.5) * 1.6 + turnBy;
@@ -496,7 +566,7 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
         const p = ringPoint(R * out, a, tilt, axis, wob.float);
         const cl = beside ? keepInside(p, VIEW, 60) : { x: Math.max(VIEW.x + 30, Math.min(VIEW.x + VIEW.w - 30, p.x)), y: Math.max(VIEW.y + 30, Math.min(VIEW.y + VIEW.h - 30, p.y)), z: p.z };
         sim.left.set(x.id, cl);
-        orb(x, cl, 1, "sun");
+        orb(x, cl, 1, "sun", key);
         continue;
       }
       if (isArchived(x)) {
@@ -507,10 +577,10 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
       /* Beside the columns: its own place by when it began, the ring turning slowly so it is never still (mark 18). */
       const own = beside?.slots?.get(x.id);
       /* The back fifth of the ring is the finished chats' (beads, leftover suns); the working ones share the rest, all turning together. */
-      if (own !== undefined) { if (!sim.still && look.orbit > 0) sim.moving = true; orb(x, ringPoint(R, lapAngle(0.6 + 0.8 * own) + turnBy, tilt, axis, wob.float), 1); continue; }
+      if (own !== undefined) { if (!sim.still && look.orbit > 0) sim.moving = true; orb(x, ringPoint(R, lapAngle(0.6 + 0.8 * own) + turnBy, tilt, axis, wob.float), 1, "orb", key); continue; }
       const slot = front.indexOf(x);
       const a = L.share >= 1 ? lapAngle(1) + (slot < 0 ? 0 : fanAngle(slot, front.length, R)) : lapAngle(lapPos(L.share));
-      orb(x, ringPoint(R, a, tilt, axis, wob.float), L.share);
+      orb(x, ringPoint(R, a, tilt, axis, wob.float), L.share, "orb", key);
     }
   });
 
@@ -574,6 +644,28 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
 
   scene.sort((a, b) => a.z - b.z);
   meter.moving = sim.moving;
+
+  const veerArcs = veerTargets.map(({ chat, to, scale, toCoordId }) => {
+    const fc = chat.veer?.fromCoord;
+    const srcKey = fc && fc !== toCoordId
+      ? (ringGeom.has(fc) ? fc : shownRings.find(({ c }) => c.id !== toCoordId && c.chats.some((y) => y.id === fc || y.code === fc || y.name === fc))?.c.id)
+      : undefined;
+    const src = srcKey ? ringGeom.get(srcKey) : undefined;
+    let from: { x: number; y: number };
+    if (src) {
+      let best = ringPoint(src.R, 0, src.tilt, src.axis, src.float), bestScore = Infinity;
+      for (let q = 0; q < 24; q++) {
+        const pt = ringPoint(src.R, (q / 24) * 2 * Math.PI, src.tilt, src.axis, src.float);
+        const d = Math.hypot(pt.x - to.x, pt.y - to.y);
+        const score = d < 36 ? d + 1000 : d;
+        if (score < bestScore) { bestScore = score; best = pt; }
+      }
+      from = best;
+    } else {
+      from = veerOriginFromEdge(to, VIEW);
+    }
+    return renderVeerArc(chat, from, to, R0 * scale + 8);
+  });
 
   /* An answer sent: the orbs of the chats it is about pulse once. */
   function answered(d: Decision) {
@@ -679,6 +771,10 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
     <svg ref={svg} viewBox={beside ? `${BESIDE_VIEW.x} ${BESIDE_VIEW.y} ${BESIDE_VIEW.w} ${BESIDE_VIEW.h}` : `${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`} role="group" aria-label="The sun, a ring per coordinator with its chats, and the retired coordinators by the sun" style={{ display: "block", width: "100%", height: beside ? "100%" : "auto", touchAction: "none" }}
       data-camera={`${camera.pitch.toFixed(0)},${camera.yaw.toFixed(0)}`} onMouseLeave={() => setHover(null)}>
       <defs>
+        <style>{VEER_CSS}</style>
+        <marker id="lanes-veer-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill={NEON_CYAN_HEX} />
+        </marker>
         <radialGradient id="lanes-sphere" cx="0.33" cy="0.28" r="0.8">
           <stop offset="0" stopColor="#ffffff" stopOpacity="0.95" /><stop offset="0.16" stopColor="#ffffff" stopOpacity="0.6" /><stop offset="0.42" stopColor="#ffffff" stopOpacity="0.08" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" />
         </radialGradient>
@@ -704,6 +800,7 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
       <rect data-lanes-turn="" x={VIEW.x} y={VIEW.y} width={VIEW.w} height={VIEW.h} fill="transparent" style={{ cursor: turn.current ? "grabbing" : "move" }} onPointerDown={startTurn} onMouseEnter={() => setHover(null)} />
       {glows}
       {scene.map((it) => <React.Fragment key={it.key}>{it.el}</React.Fragment>)}
+      {veerArcs}
       {labels}
       {beadHits}
       {hits}
@@ -793,7 +890,7 @@ function ChatPanel({ chat, coord, retired, revived, onRevive, questions, priv, n
 }) {
   const [folded, setFolded] = React.useState(() => kept(PANEL_KEY, (s) => s === "folded"));
   const fold = () => setFolded((f) => { keep(PANEL_KEY, f ? "open" : "folded"); return !f; });
-  const colour = chat ? STATE_COLOUR[chat.state] : coord ? (retired ? PURPLE : STATE_COLOUR[ringState(coord)]) : "#9fb8c8";
+  const colour = chat ? STATE_COLOUR[chat.state] : coord ? (retired ? PURPLE : ringColour(coord) ?? STATE_COLOUR[ringState(coord)]) : "#9fb8c8";
   const name = chat?.name ?? coord?.name ?? "Chats";
   const state = chat
     ? `${STATE_WORD[chat.state]}${chat.lastSeen || chat.sentAt ? ` · ${ageOf(chat.lastSeen || chat.sentAt, now)}` : ""}`
@@ -810,6 +907,11 @@ function ChatPanel({ chat, coord, retired, revived, onRevive, questions, priv, n
       <div className="flex items-baseline gap-2">
         <h2 data-lanes-menu-name="" className="m-0 truncate text-[16px] font-bold text-white">{name}</h2>
         <span data-lanes-box-seen="" className="truncate text-[12px] font-bold" style={{ color: colour }}>{state}</span>
+        {folded && chat?.veer ? (
+          <span data-lanes-veer-badge={chat.id} className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold" style={{ color: NEON_CYAN_HEX, background: "rgba(0, 229, 255, 0.14)", border: "1px solid rgba(0, 229, 255, 0.5)" }}>
+            ⚡ Veered from {chat.veer.fromModel} → Neon
+          </span>
+        ) : null}
         <button type="button" data-lanes-panel-fold="" aria-expanded={!folded} aria-label={folded ? "Open the chat panel" : "Fold the chat panel to one line"} onClick={fold} className="ml-auto shrink-0 rounded-full p-0.5" style={{ color: "#d8d0ee" }}>
           {folded ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
         </button>
@@ -845,6 +947,14 @@ function ChatBody({ chat, questions, priv, now, said, onSaid }: { chat: LaneChat
   const steps = [...chat.history].reverse();
   return (
     <div className="mt-1.5 flex flex-col gap-1.5 text-[12px] leading-snug" style={{ color: "#e6def8" }}>
+      {chat.veer ? (
+        <div data-lanes-veer-badge={chat.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg px-2.5 py-1 text-[11.5px]"
+          style={{ background: "rgba(0, 229, 255, 0.12)", border: "1px solid rgba(0, 229, 255, 0.55)", color: "#d8f8ff" }}>
+          <span className="font-bold" style={{ color: NEON_CYAN_HEX }}>⚡ Veered from {chat.veer.fromModel} → Neon</span>
+          {chat.veer.at ? <span data-lanes-veer-at="" style={{ color: "#9fd8ff" }}>{whenOf(chat.veer.at) || chat.veer.at}</span> : null}
+          {chat.veer.reason ? <span data-lanes-veer-reason="" className="w-full text-[11px]" style={{ color: "#c9f4ff" }}>{scrub(priv, chat.veer.reason)}</span> : null}
+        </div>
+      ) : null}
       {chat.note ? <p data-lanes-note-text="" className="m-0">{scrub(priv, chat.note)}</p> : null}
       {chat.last && chat.last !== chat.note ? <p data-lanes-last="" className="m-0" style={{ color: "#c9bfe6" }}>Latest: {scrub(priv, chat.last)}</p> : null}
       {questions.length ? (
@@ -932,7 +1042,7 @@ function ChatNotes({ coords, retired, now, questionsOf: qOf, onFocus, onPick }: 
     <section data-lanes-notes="" aria-label="What each chat is doing" className="flex flex-col gap-3" style={{ fontFamily: mono }}>
       {ordered.map((c) => (
         <div key={c.id} data-lanes-notes-coord={c.id}>
-          <h3 className="m-0 text-[13px] font-bold" style={{ color: retired.has(c.id) ? PURPLE : STATE_COLOUR[ringState(c)] }}>{c.name}{retired.has(c.id) ? " · retired" : ""}</h3>
+          <h3 className="m-0 text-[13px] font-bold" style={{ color: retired.has(c.id) ? PURPLE : ringColour(c) ?? STATE_COLOUR[ringState(c)] }}>{c.name}{retired.has(c.id) ? " · retired" : ""}</h3>
           {retired.has(c.id) ? null : (
             <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
               {byLatest(c.chats).map((x) => {
@@ -944,6 +1054,7 @@ function ChatNotes({ coords, retired, now, questionsOf: qOf, onFocus, onPick }: 
                       <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: STATE_COLOUR[x.state] }} />
                       <b className="text-white">{x.name}</b>
                       <span style={{ color: STATE_COLOUR[x.state] }}>{STATE_WORD[x.state]}</span>
+                      {x.veer ? <span className="rounded-full px-1.5 text-[10px] font-bold" style={{ color: NEON_CYAN_HEX, background: "rgba(0,229,255,.12)", border: "1px solid rgba(0,229,255,.4)" }}>⚡ {x.veer.fromModel} → Neon</span> : null}
                       {q ? <span data-lanes-note-asks={q} className="rounded-full px-1.5 text-[10px] font-bold text-white" style={{ background: STATE_COLOUR.need }}>{q} ?</span> : null}
                       {when ? <span data-lanes-seen="" className="ml-auto shrink-0" style={{ color: "#9fb8c8" }}>{when}</span> : null}
                     </div>
@@ -1128,6 +1239,8 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
   const LABEL = { ring: px(9), sun: px(10) };
   const textBox = (text: string, f: number) => ({ w: [...text].length * f * 0.62 + px(2), h: f * 1.3 });
   const sunArt = sunFrameAt(clock.current.still ? 0 : clock.current.t);
+  const sunPos = new Map<string, Seen>();
+  const veerPlanets: { chat: LaneChat; to: Seen; r: number; toCoordId: string }[] = [];
   let hovered: { chat: LaneChat; piece?: WorkPiece } | null = null;
 
   suns.forEach((c, si) => {
@@ -1137,6 +1250,7 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
     const seat = beside.colours[c.id]?.[0] ?? "#ffc861";
     const name = beside.names[c.id] ?? c.name;
     const sunAt = at(project(0, 0, 0, 0, 0));
+    sunPos.set(c.id, sunAt);
     const breath = clock.current.still ? 0 : Math.sin(t * 1.4);
     const chats = workingChats(c);
     /* ☀️ SUNMERGE: while a merge waits, is sent or has just gone live, a press on the sun is the merge press. */
@@ -1217,15 +1331,21 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
       const col = STATE_COLOUR[x.state];
       const rgb = STATE_RGB[x.state];
       const all = feed ? workOf(feed, x) : [], pieces = all.slice(0, MAX_PLANETS);
-      scene.push({ key: `ring-meta:${x.id}`, z: -1e6, el: <g key={`ring-meta:${x.id}`} data-orrery-ring={x.id} data-of={c.id} data-state={x.state} data-colour={col} data-planets={pieces.length} data-work={all.length} data-r={o.r.toFixed(1)} data-r0={o0.r.toFixed(1)} data-quiet={quiet.toFixed(2)} data-fade={fade.toFixed(2)} data-shown={shown ? "1" : "0"} /> });
+      scene.push({ key: `ring-meta:${x.id}`, z: -1e6, el: <g key={`ring-meta:${x.id}`} data-orrery-ring={x.id} data-of={c.id} data-state={x.state} data-colour={col} data-veer={x.veer ? "1" : undefined} data-planets={pieces.length} data-work={all.length} data-r={o.r.toFixed(1)} data-r0={o0.r.toFixed(1)} data-quiet={quiet.toFixed(2)} data-fade={fade.toFixed(2)} data-shown={shown ? "1" : "0"} /> });
       /* 🔭 RINGS (frame time): a ring only changes when the board turns, the sizes change or the pointer comes to it,
          so its glow and 96 segments are built once for that and reused as the same elements (React skips them). */
-      const ringKey = `${o.r.toFixed(2)}|${o.tilt}|${o.axis}|${s}|${place.x}|${camera.pitch}|${camera.yaw}|${fitU.toFixed(5)}|${on}|${x.state}|${fade.toFixed(2)}`;
+      const ringKey = `${o.r.toFixed(2)}|${o.tilt}|${o.axis}|${s}|${place.x}|${camera.pitch}|${camera.yaw}|${fitU.toFixed(5)}|${on}|${x.state}|${fade.toFixed(2)}|${x.veer ? 1 : 0}`;
       let built = ringCache.current.get(x.id);
       if (!built || built.key !== ringKey) {
+        const linePath = placePath(ringLine(o.r, o.tilt, o.axis), s, place.x);
         built = {
           key: ringKey,
-          glow: <path key={`glow:${x.id}`} d={placePath(ringLine(o.r, o.tilt, o.axis), s, place.x)} fill="none" stroke={col} strokeOpacity={(on ? 0.22 : 0.1) * fade} strokeWidth={px(on ? 9 : 6)} style={{ pointerEvents: "none" }} />,
+          glow: (
+            <g key={`glow:${x.id}`} style={{ pointerEvents: "none" }}>
+              <path d={linePath} fill="none" stroke={col} strokeOpacity={(on ? 0.22 : 0.1) * fade} strokeWidth={px(on ? 9 : 6)} />
+              {x.veer ? <path d={linePath} fill="none" stroke={NEON_CYAN_HEX} strokeOpacity={0.65 * fade} strokeWidth={px(on ? 2.2 : 1.4)} strokeDasharray={`${px(5)} ${px(4)}`} /> : null}
+            </g>
+          ),
           segs: ringSegments(o.r, o.tilt, o.axis).map((sg, j) => {
             const d = placePath(sg.d, s, place.x);
             return { key: `${x.id}:${j}`, z: sg.z * s, el: (
@@ -1271,16 +1391,23 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
         const lit = pointer === pid;
         bodies.push({ x: p.x - r - px(1.5), y: p.y - r - px(1.5), w: 2 * r + px(3), h: 2 * r + px(3) });
         if (lit) hovered = { chat: x, piece: pc };
+        if (pc.kind === "task" && x.veer) veerPlanets.push({ chat: x, to: p, r, toCoordId: c.id });
         hits.push(<circle key={pid} data-lanes-hit={x.id} data-orrery-planet-hit={pc.id} cx={fmt(p.x)} cy={fmt(p.y)} r={Math.max(r + px(2), px(8)).toFixed(1)} fill="transparent" style={{ cursor: "pointer" }}
           data-orrery-press={x.id} onMouseEnter={enter(pid)} onMouseLeave={leave(pid)}><title>{`${x.name}: ${pc.title} (${PIECE_WORD[pc.state]})`}</title></circle>);
         scene.push({ key: pid, z: p.z, el: (
-          <g key={pid} data-orrery-planet={pc.id} data-of={x.id} data-kind={pc.kind} data-state={pc.state} transform={`translate(${fmt(p.x)} ${fmt(p.y)})`} opacity={((0.82 + 0.18 * depth) * fade).toFixed(2)} style={{ pointerEvents: "none" }}>
+          <g key={pid} data-orrery-planet={pc.id} data-of={x.id} data-kind={pc.kind} data-state={pc.state} data-veer={pc.kind === "task" && x.veer ? "1" : undefined} transform={`translate(${fmt(p.x)} ${fmt(p.y)})`} opacity={((0.82 + 0.18 * depth) * fade).toFixed(2)} style={{ pointerEvents: "none" }}>
             {pc.state === "done" ? <circle r={r * 2.4} fill="url(#lanes-halo-done)" opacity={Math.min(1, look.glow)} /> : null}
             {pc.state === "wait" ? <circle data-orrery-pulse="" r={r * (1.6 + 0.9 * pulse)} fill="url(#lanes-halo-need)" opacity={(0.35 + 0.55 * pulse) * Math.min(1, look.glow)} /> : null}
             <circle data-orrery-body="" r={r} fill={PIECE_COLOUR[pc.state]} />
             <circle r={r} fill="url(#lanes-shade)" />
             <circle r={r} fill="url(#lanes-sphere)" opacity={Math.min(1, look.key)} />
             <circle r={Math.max(0.5, r - 0.5)} fill="url(#lanes-rim)" opacity={Math.min(1, look.rim)} />
+            {pc.kind === "task" && x.veer ? (
+              <g data-lanes-veer-halo={x.id} style={{ pointerEvents: "none" }}>
+                <circle r={r + px(2.8)} fill="none" stroke={NEON_CYAN_HEX} strokeOpacity={0.35} strokeWidth={px(2.4)} />
+                <circle r={r + px(1.8)} fill="none" stroke={NEON_CYAN_HEX} strokeOpacity={0.95} strokeWidth={px(1.1)} />
+              </g>
+            ) : null}
             {lit ? <circle r={r + 3} fill="none" stroke="#ffffff" strokeWidth={1.5} /> : null}
           </g>
         ) });
@@ -1290,6 +1417,14 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
   scene.sort((a, b) => a.z - b.z);
   const spotsTaken = placeLabels(asks, bodies, v, spotKeep.current);
   for (const a of asks) { const b = spotsTaken.get(a.id), d = drawLabel.get(a.id); if (b && d) labels.push(d(b)); }
+  const orreryVeerArcs = veerPlanets.map(({ chat, to, r, toCoordId }) => {
+    const fc = chat.veer?.fromCoord;
+    const srcSunId = fc && fc !== toCoordId
+      ? (sunPos.has(fc) ? fc : suns.find((sc) => sc.id !== toCoordId && sc.chats.some((y) => y.id === fc || y.code === fc || y.name === fc))?.id)
+      : undefined;
+    const from = (srcSunId ? sunPos.get(srcSunId) : undefined) ?? veerOriginFromEdge(to, v);
+    return renderVeerArc(chat, from, to, r + px(4), px(0.9), "orrery-veer-arrow");
+  });
 
   const h = hovered as { chat: LaneChat; piece?: WorkPiece } | null;
   /**
@@ -1329,7 +1464,7 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
   return (
     <div data-lanes-board="beside" data-orrery="" data-orrery-idle={clock.current.busy ? "0" : "1"} data-orrery-only={onlyId ?? ""} onPointerEnter={() => { clock.current.over = true; kick.current(); }} onPointerLeave={() => { clock.current.over = false; }} className="relative flex h-full min-h-0 w-full flex-col select-none" style={{ color: "#fff", userSelect: "none", WebkitUserSelect: "none" }} onDragStart={(e) => e.preventDefault()}>
       {/* At rest nothing is drawn, so a waiting piece's pulse is a two-step blink the browser runs by itself. */}
-      <style>{ORRERY_REST_CSS}</style>
+      <style>{ORRERY_REST_CSS}{VEER_CSS}</style>
       <div className="absolute right-2 top-2 z-20 flex gap-1.5">
         {onlyChat ? (
           <button type="button" data-orrery-only-clear={onlyChat.id} onClick={() => clearRing()} title="Showing one ring and its pane. Press (or Escape, or the empty board) for every ring again."
@@ -1353,6 +1488,9 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
         <svg viewBox={`${v.x} ${v.y} ${v.w} ${v.h}`} role="group" aria-label="A sun per coordinator, a ring per chat working for it, and each chat's work riding its ring as planets"
           data-camera={`${camera.pitch.toFixed(0)},${camera.yaw.toFixed(0)}`} style={{ display: "block", width: "100%", height: "100%", touchAction: "none", userSelect: "none", cursor: turn.current ? "grabbing" : undefined }} onPointerDown={startGesture} onMouseLeave={() => setHover(null)}>
           <defs>
+            <marker id="orrery-veer-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill={NEON_CYAN_HEX} />
+            </marker>
             <radialGradient id="lanes-sphere" cx="0.33" cy="0.28" r="0.8">
               <stop offset="0" stopColor="#ffffff" stopOpacity="0.95" /><stop offset="0.16" stopColor="#ffffff" stopOpacity="0.6" /><stop offset="0.42" stopColor="#ffffff" stopOpacity="0.08" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" />
             </radialGradient>
@@ -1378,11 +1516,12 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
           <rect data-lanes-turn="" x={v.x} y={v.y} width={v.w} height={v.h} fill="transparent" style={{ cursor: turn.current ? "grabbing" : "move" }} onMouseEnter={() => setHover(null)} />
           {glows}
           {scene.map((it) => <React.Fragment key={it.key}>{it.el}</React.Fragment>)}
+          {orreryVeerArcs}
           {labels}
           {hits}
           {h ? (
             <text data-orrery-hover={h.chat.id} x={v.x + px(6)} y={v.y + v.h - px(6)} stroke="#05030a" strokeWidth={px(3)} paintOrder="stroke" fill="#ffffff" style={{ font: `700 ${fmt(px(11))}px ${mono}`, pointerEvents: "none" }}>
-              {`${h.chat.emoji ? `${h.chat.emoji} ` : ""}${h.chat.code ?? h.chat.name} · ${h.piece ? `${h.piece.title.slice(0, 60)} (${PIECE_WORD[h.piece.state]})` : (h.chat.note || h.chat.name).slice(0, 70)}`}
+              {`${h.chat.emoji ? `${h.chat.emoji} ` : ""}${h.chat.code ?? h.chat.name} · ${h.piece ? `${h.piece.title.slice(0, 60)} (${PIECE_WORD[h.piece.state]})` : (h.chat.note || h.chat.name).slice(0, 70)}${h.chat.veer ? ` · ⚡ Veered from ${h.chat.veer.fromModel} → Neon` : ""}`}
             </text>
           ) : null}
         </svg>
