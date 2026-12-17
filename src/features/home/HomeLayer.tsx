@@ -16,6 +16,7 @@ import { KINDS, type Kind } from "./kinds";
 import { ProjectsTier } from "@/features/hub/Projects";
 import { ModPage, useMod } from "@/features/hub/ModPage";
 import { InterfacePage, useInterfacePage } from "@/features/hub/InterfacePage";
+import { showConstruct } from "./constructs";
 import { homeShows, leaveHome, openHome, toggleHome, useHome } from "./store";
 import { pickPage, useWorkspacePages } from "@/core/shell/workspacePages";
 import { boardEmpty, somethingUnder, startPlace } from "./place";
@@ -122,6 +123,8 @@ export function HomeLayer() {
   React.useEffect(() => {
     setWhenNothing(() => openBuilderPage({ view: "sandbox" }));
     const asked = startPlace();
+    const params = new URLSearchParams(window.location.search);
+    if (showConstruct(params.get("construct"))) return;
     if (window.location.pathname === "/home") openHome();
     if (asked === "models") openBuilderPage({ view: "models" });
     /* 🏠 HOMEFLOAT: Home lands over the sandbox he kept last, not on an empty page. */

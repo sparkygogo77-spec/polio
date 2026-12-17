@@ -4,6 +4,7 @@
  * take with a model file), cleanly categorized, searchable, and sortable (Newest, Top rated, Unrated, A–Z).
  * One press leaves Home and opens it in the sandbox, on the anvil, the way a round's ▶ Sandbox does.
  */
+import { constructs, showConstruct } from "./constructs";
 import * as React from "react";
 import { Box, Search } from "lucide-react";
 import { readLanes, useLive } from "@/features/agents/feed";
@@ -128,7 +129,12 @@ export function ModelsPane() {
   }, [sorted, grouped, cat]);
 
   const go = (m: HomeModel) => leaveHome(() => { void openModel(m).then((r) => { if (r) setSaid(r); }); });
-  if (!all.length) return <div data-home-models="0" style={{ padding: 12, color: DIM, font: `500 12px ${SANS}` }}>{rounds || reached ? "No models yet: a chat's first model take shows here." : "Reading your models…"}</div>;
+  const shelf = <div data-constructs="" className="flex flex-wrap items-center gap-2 rounded-xl p-2" style={{background:"#10251f", border:"1px solid #275845"}}>
+    <strong style={{fontSize:12,color:"#b6f5d2"}}>Lantern constructs</strong>
+    {constructs.map(([key, name]) => <button key={key} type="button" onClick={() => showConstruct(key)}
+      className="rounded-md px-2 py-1 text-xs text-emerald-100 hover:bg-emerald-800 focus-visible:outline" style={{border:"1px solid #41715c"}}>{name}</button>)}
+  </div>;
+  if (!all.length) return <div data-home-models="0" style={{ padding: 12, color: DIM, font: `500 12px ${SANS}` }}>{shelf}{rounds || reached ? "No models yet: a chat's first model take shows here." : "Reading your models…"}</div>;
 
   const pill = (active: boolean): React.CSSProperties => ({
     padding: "4px 9px",
@@ -159,6 +165,7 @@ export function ModelsPane() {
 
   return (
     <div data-home-models={sorted.length} className="flex flex-col gap-3 p-3">
+      {shelf}
       <div data-home-controls="" className="flex flex-wrap items-center gap-2 rounded-xl p-2" style={{ background: "rgba(10,8,26,0.7)", border: `1px solid ${EDGE}` }}>
         <div className="flex flex-wrap items-center gap-1">
           {CATEGORIES.filter((c) => c === "All" || counts[c] > 0).map((c) => (

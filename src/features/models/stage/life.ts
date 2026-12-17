@@ -3,6 +3,7 @@
  * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
+import { settleBy, groundStep, turnBy, targetDistance } from "@/features/creatures/herd";
 import { actAfter, auditFacts, factsOf, inPlaceTravel, isLimb, kindOf, pick, restFor, rng, sortClips, strideOf, turnTo, wanderTo, type ClipFacts } from "@/features/creatures/life";
 import * as THREE from "three";
 import { chargeOf, ChargePlayer } from "../float/charge";
@@ -108,8 +109,8 @@ export function nearest(this: ModelStage, id: string): string | null {
   for (const o of ["main", ...this.guests.map((g) => g.id)]) {
     if (o === id) continue;
     const at = this.whereIs(o), f = this.foe(o);
-    if (!at || !f || f.dead()) continue;
-    const k = Math.hypot(at[0] - me[0], at[2] - me[2]);
+    if (!at || !f || f.dead() || this.guest(o)?.item || (o === "main" && this.mainIsItem())) continue;
+    const k = targetDistance(me, at);
     if (k < d) { d = k; best = o; }
   }
   return best;
@@ -118,7 +119,7 @@ export function nearest(this: ModelStage, id: string): string | null {
 /** J (03:28: "if i click on something while on its pane it should attack and try to kill it"). */
 export function attack(this: ModelStage, id: string, target: string, kind: "fight" | "chase" | "flee" = "fight"): boolean {
   const foe = this.foe(target);
-  if (!foe || target === id) return false;
+  if (!foe || foe.dead() || target === id || this.guest(target)?.item || (target === "main" && this.mainIsItem())) return false;
   if (id !== "main") { const g = this.guest(id); if (!g || g.status.dead) return false; g.go(kind, foe); return true; }
   if (!this.life || this.status.dead) return false;
   this.mainTask = { kind, foe, left: kind === "fight" ? 60 : kind === "chase" ? 14 : 9, strike: 0 };
@@ -144,7 +145,7 @@ export function stepMainTask(this: ModelStage, dt: number) {
   if (close > reach + (T.foe.id.startsWith("prey:wolf:") ? 3 : 0)) { if (L.state !== "move" || !L.target || Math.hypot(L.target[0] - at.x, L.target[1] - at.z) > 1) this.walkTo("main", at.x, at.z); this.mainWhy = `${T.kind === "fight" ? "going for" : "chasing"} ${T.foe.id}`; return; }
   if (T.kind !== "fight") return;
   if (L.state === "move") this.lifeRest(30);
-  L.heading += Math.max(-0.2, Math.min(0.2, turnTo(L.heading, Math.atan2(dx, dz))));
+  L.heading += turnBy(turnTo(L.heading, Math.atan2(dx, dz)), dt);
   /* ⚔ FIGHTS: in contact it winds up (slower the heavier), then the blow lands with knockback by mass. */
   const mass = massOf(this.mainR * this.sized), wind = windUpOf(mass);
   if (T.strike <= 0 && !T.winding) { T.winding = true; T.strike = wind; const s = clipFor("strike", (w.clips ?? []).map((c) => c.name)); if (s) this.layerClip(s); this.mainWhy = `winding up at ${T.foe.id}`; return; }
@@ -153,9 +154,9 @@ export function stepMainTask(this: ModelStage, dt: number) {
     T.winding = false; T.strike = 0.4 + wind * 0.6; T.swing = 0.45;
     const them = T.foe.fighter?.(), tm = them?.mass ?? massOf(T.foe.radius()), n = Math.max(1e-6, far);
     /* 👁 SENSES: the blow lands only if its striking part touches the foe's body now (it may have moved away). */
-    const me = this.mainFighter(); if (me) { this.shaped("main", me); me.heading = Math.atan2(dx, dz); }
+    const me = this.mainFighter(); if (me) { this.shaped("main", me); me.heading = L.heading; }
     const touch = me && them ? contactOf(me, them) : null, gap = touch ? touch.gap : close;
-    if (me && them && gap > reachNow(me)) { this.fightEvent({ kind: "whiff", from: "main", to: T.foe.id, at: tipOf(me) }); this.mainWhy = "missed"; return; }
+    if (Math.abs(turnTo(L.heading, Math.atan2(dx, dz))) > Math.PI / 3 || (me && them && gap > reachNow(me))) { this.fightEvent({ kind: "whiff", from: "main", to: T.foe.id, at: me ? tipOf(me) : [w.base.x, w.base.z] }); this.mainWhy = "missed"; return; }
     const e: Extract<FightEvent, { kind: "hit" }> = { kind: "hit", from: "main", to: T.foe.id, at: me ? tipOf(me) : [w.base.x + (dx / n) * (n - T.foe.radius()), w.base.z + (dz / n) * (n - T.foe.radius())], gap, damage: Math.round((1.5 + 2.5 * Math.cbrt(mass)) * TUNE.damage * damageBy("main") * 10) / 10, knock: knockOf(mass, tm) * TUNE.knock, dir: [dx / n, dz / n], mass, speed: 1, blocked: false, ...(touch ? { at3: touch.at.map((v) => Math.round(v * 1000) / 1000) as V3c } : {}) };
     this.fightEvent(e);
     const parts = T.foe.parts?.() ?? [];
@@ -618,14 +619,18 @@ export function stepLife(this: ModelStage, dt: number) {
       const go = Math.min(L.cur * t, most * far * 0.5);
       /* 🎞 ANIMAUDIT: its walk plays at the pace it really goes (enraged it went 1.35× with the walk at 1: sliding feet). */
       { const natural = (L.sort.speed[L.baseName] ?? 0) * this.sized * MOVE_TUNE.stride; if (natural > 0.01 && t > 0) L.base?.setEffectiveTimeScale(Math.max(0.15, Math.min(4, go / t / natural))); }
-      const nx = p.x + Math.sin(L.heading) * go, nz = p.z + Math.cos(L.heading) * go;
+      let nx = p.x + Math.sin(L.heading) * go, nz = p.z + Math.cos(L.heading) * go;
+      if (this.gen && L.floor && !this.fallMain && !mainOfWater.call(this)) {
+        const to = groundStep(p.x, p.z, nx, nz, (x,z) => this.groundAt(x,z));
+        nx = to.x; nz = to.z;
+      }
       /* 🦖 BEHAVE: it never steps where it may not be (out of the water for a crab, into the sea for a land animal). */
       /* 🐾 MOBWALK: one of the water caught in water too shallow for it may only head out into deeper water. */
       /* 🪂 SANDGROUND: never a step further past the land's edge (it turns and picks somewhere else) */
       const r = this.mainR * this.sized, off = pastEdge.call(this, nx, nz, r);
       if (off > 0 && off > pastEdge.call(this, p.x, p.z, r) - 1e-6) this.lifeMove();
-      else if (mainMay.call(this, nx, nz) || (!mainMay.call(this, p.x, p.z) && (!mainOfWater.call(this) || mainDepth.call(this, nx, nz) >= mainDepth.call(this, p.x, p.z)))) { p.x = nx; p.z = nz; L.travelled += go; } else this.lifeMove();
-      if (L.floor && !this.fallMain) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
+      else if (mainMay.call(this, nx, nz) || (!mainMay.call(this, p.x, p.z) && (!mainOfWater.call(this) || mainDepth.call(this, nx, nz) >= mainDepth.call(this, p.x, p.z)))) { L.travelled += Math.hypot(nx - p.x, nz - p.z); p.x = nx; p.z = nz; } else this.lifeMove();
+      if (L.floor && !this.fallMain) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * settleBy(t, 6.32); }
     }
   } else if (L.auto && !this.gen) { L.restLeft -= t; if (L.restLeft <= 0) this.lifeMove(); }
   if (L.state === "rest") L.base?.setEffectiveTimeScale(MOVE_TUNE.animSpeed);

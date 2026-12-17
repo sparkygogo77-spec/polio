@@ -3,6 +3,7 @@
  * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
+import { targetDistance } from "@/features/creatures/herd";
 import { hurtClip, hurtRed } from "@/features/hub/simRules";
 import * as THREE from "three";
 import { type Blow } from "@/features/creatures/guest";
@@ -192,7 +193,7 @@ export function brawl(this: ModelStage): number {
 export function stepTeams(this: ModelStage, dt: number) {
   if (!this.teams.size || (this.teamLeft -= dt) > 0) return;
   this.teamLeft = 0.5;
-  const alive = [...this.teams.keys()].filter((id) => { const f = this.foe(id); return f && !f.dead(); });
+  const alive = [...this.teams.keys()].filter((id) => { const f = this.foe(id); return f && !f.dead() && !this.guest(id)?.item && !(id === "main" && this.mainIsItem()); });
   if (new Set(alive.map((id) => this.teams.get(id))).size < 2) { this.teams.clear(); return; }
   for (const id of alive) {
     const busy = id === "main" ? this.mainTask?.kind === "fight" : this.guest(id)?.task?.kind === "fight";
@@ -203,7 +204,7 @@ export function stepTeams(this: ModelStage, dt: number) {
     for (const o of alive) {
       if (this.teams.get(o) === this.teams.get(id)) continue;
       const at = this.whereIs(o);
-      const k = at ? Math.hypot(at[0] - me[0], at[2] - me[2]) : Infinity;
+      const k = at ? targetDistance(me, at) : Infinity;
       if (k < d) { d = k; best = o; }
     }
     if (best && this.attack(id, best)) { const g = this.guest(id); if (g?.task) g.task.left = 300; if (id === "main" && this.mainTask) this.mainTask.left = 300; }

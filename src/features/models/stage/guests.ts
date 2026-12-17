@@ -10,7 +10,7 @@ import { massOf } from "@/features/creatures/fight";
 import { natureOf } from "@/features/creatures/mind";
 import { savedSize } from "@/features/creatures/sizes";
 import { standing } from "@/features/sizechart/measure";
-import { separate, spots, type Body } from "@/features/creatures/herd";
+import { groundStep, separate, spots, type Body } from "@/features/creatures/herd";
 import { ModelStage } from "../viewer";
 import { preyFieldOf } from "@/features/creatures/prey";
 import { beamIn } from "@/features/hub/sandui/beam";
@@ -157,31 +157,32 @@ export function stepGuests(this: ModelStage, dt: number) {
      by a knockback; bodies that touch are pushed apart by weight (the lighter further), never through each other. */
   for (const g of this.guests) { for (const e of g.events) this.fightEvent(e); g.events.length = 0; }
   if (w && (this.mainKnock[0] || this.mainKnock[1])) {
-    w.base.x += this.mainKnock[0] * dt; w.base.z += this.mainKnock[1] * dt;
+    const travel = -Math.expm1(-4 * dt) / 4;
+    w.base.x += this.mainKnock[0] * travel; w.base.z += this.mainKnock[1] * travel;
     const k = Math.exp(-dt * 4); this.mainKnock[0] *= k; this.mainKnock[1] *= k;
     if (Math.hypot(this.mainKnock[0], this.mainKnock[1]) < 0.02) this.mainKnock = [0, 0];
   }
-  {
-    const all: { x: number; z: number; r: number; m: number; set: (x: number, z: number) => void }[] = [
-      ...(w ? [{ x: w.base.x, z: w.base.z, r: this.apartR("main", this.mainR * this.sized), m: this.life ? massOf(this.mainR * this.sized) : 1e9, set: (x: number, z: number) => { w.base.x = x; w.base.z = z; } }] : []),
-      ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: this.apartR(g.id, g.radius), m: g.mass, set: (x: number, z: number) => { g.base.x = x; g.base.z = z; if (g.fighter) { g.fighter.x = x; g.fighter.z = z; } } })),
-    ];
-    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
-      const a = all[i]!, b = all[j]!, dx = b.x - a.x, dz = b.z - a.z, d = Math.max(1e-6, Math.hypot(dx, dz)), over = a.r + b.r - d;
-      if (over <= 0) continue;
-      const wa = b.m / (a.m + b.m), wb = 1 - wa;
-      a.x -= (dx / d) * over * wa; a.z -= (dz / d) * over * wa; b.x += (dx / d) * over * wb; b.z += (dz / d) * over * wb;
-      a.set(a.x, a.z); b.set(b.x, b.z);
+  // Resolve each pair once per iteration. Keep the visual offset for animated pivots.
+  const av = this.anvil && !this.anvil.has(this.root) ? this.anvil.group.position : null;
+  const radius = this.mainR * this.sized;
+  const bodies: Body[] = [];
+  if (w) bodies.push({ x: w.base.x, z: w.base.z, r: this.apartR("main", radius), fixed: !this.life, mass: massOf(radius), bottom: w.base.y, top: w.base.y + 2 * radius });
+  for (const g of this.guests) {
+    const bottom = g.base.y + (g.fighter?.y ?? 0);
+    bodies.push({ x: g.base.x, z: g.base.z, r: this.apartR(g.id, g.radius), mass: g.mass, fixed: g.block, bottom, top: bottom + (g.block ? 1 : g.collisionHeight) });
+  }
+  if (av) bodies.push({ x: av.x, z: av.z, r: 0.6, fixed: true, bottom: av.y, top: av.y + 1 });
+  if (separate(bodies, 4)) {
+    let i = 0;
+    if (w) { const b = bodies[i++]!; w.base.x = b.x; w.base.z = b.z; }
+    for (const g of this.guests) {
+      const b = bodies[i++]!;
+      g.root.position.x += b.x - g.base.x; g.root.position.z += b.z - g.base.z;
+      g.base.x = b.x; g.base.z = b.z;
+      if (g.fighter) { g.fighter.x = b.x; g.fighter.z = b.z; }
     }
   }
   this.stepTeams(dt);
-  const av = this.anvil && !this.anvil.has(this.root) ? this.anvil.group.position : null;
-  const bodies: Body[] = [...(w ? [{ x: w.base.x, z: w.base.z, r: this.apartR("main", this.mainR * this.sized), fixed: !this.life }] : []), ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: this.apartR(g.id, g.radius) })), /* nobody walks through the anvil */ ...(av ? [{ x: av.x, z: av.z, r: 0.6, fixed: true }] : [])];
-  if (separate(bodies)) {
-    let i = 0;
-    if (w) { const b = bodies[i++]!; w.base.x = b.x; w.base.z = b.z; }
-    for (const g of this.guests) { const b = bodies[i++]!; g.base.x = b.x; g.base.z = b.z; g.root.position.x = b.x; g.root.position.z = b.z; }
-  }
   this.touchApart();
   /* 🪂 SANDGROUND: whatever moved it this frame (its walk, a fight, a knockback, a push apart), a body that went further
      past the land's edge goes back to where it stood (one already out may still come in). */
@@ -194,6 +195,14 @@ export function stepGuests(this: ModelStage, dt: number) {
     const r = this.mainR * this.sized;
     if (w && mainWas && pastEdge.call(this, w.base.x, w.base.z, r, land) > pastEdge.call(this, mainWas[0], mainWas[1], r, land) + 1e-6) { w.base.x = mainWas[0]; w.base.z = mainWas[1]; this.mainKnock = [0, 0]; }
   }
+  if (this.gen) this.guests.forEach((g, i) => {
+    if (g.item || !g.floor || g.water || g.status.dead || (g.fighter?.y ?? 0) > 0.1) return;
+    const [x, z] = was[i]!;
+    const to = groundStep(x, z, g.base.x, g.base.z, ground);
+    g.root.position.x += to.x - g.base.x; g.root.position.z += to.z - g.base.z;
+    g.base.x = to.x; g.base.z = to.z;
+    if (g.fighter) { g.fighter.x = to.x; g.fighter.z = to.z; }
+  });
   /* The camera goes with the selected guest as it goes with the first model (only what it travels, not its sway). */
   if (led && from && !this.flyer?.on) { const d = led.base.clone().sub(from); this.camera.position.add(d); this.controls.target.add(d); }
   this.record(dt);

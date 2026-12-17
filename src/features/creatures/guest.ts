@@ -4,6 +4,7 @@
  * an act now and then), stands on the generated ground, and is pushed apart from the others by the viewer each frame.
  * The viewer (`models/viewer.ts`) owns the list; the behaviour pane drives one through `play`, `walkTo`, `setSize`.
  */
+import { settleBy } from "./herd";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { loadBody } from "./light";
@@ -676,6 +677,7 @@ export class Guest {
   }
 
   /** Its radius on the ground (half its longer side), at its size now. */
+  get collisionHeight() { return this.restTall > 0 ? this.restTall * this.size : 2 * this.radius; }
   get radius() { return this.own.r * this.size; }
 
   setSize(f: number) { this.size = Math.max(0.05, f); this.root.scale.setScalar(this.size); this.weigh(); }
@@ -1362,9 +1364,9 @@ export class Guest {
         /* Low on air (or not yet full after coming up), a land swimmer rises to the surface to breathe. */
         const top = this.wet?.water(this.base.x, this.base.z) ?? null;
         if (!this.water && top !== null) this.breath.surfacing = this.breath.air < 6 || (this.breath.surfacing && this.breath.air < 14);
-        const y = !this.water && top !== null && this.breath.surfacing ? top - this.radius * 0.15 : this.swimY(this.base.x, this.base.z, ground); if (y !== null && !this.settling) this.base.y += (y + (this.water ? 0 : swimBob(this.mixer.time, this.radius)) - this.base.y) * Math.min(1, t * 2 + 0.02);
+        const y = !this.water && top !== null && this.breath.surfacing ? top - this.radius * 0.15 : this.swimY(this.base.x, this.base.z, ground); if (y !== null && !this.settling) this.base.y += (y + (this.water ? 0 : swimBob(this.mixer.time, this.radius)) - this.base.y) * settleBy(t, 3.3);
       }
-      else if (this.floor) { const g = ground(this.base.x, this.base.z); if (g !== null) this.base.y += (g - this.base.y) * Math.min(1, t * 6 + 0.05); }
+      else if (this.floor) { const g = ground(this.base.x, this.base.z); if (g !== null) this.base.y += (g - this.base.y) * settleBy(t, 9.75); }
     }
     this.root.position.copy(this.base);
     if (this.floor) this.root.position.y += this.lift * this.size;
