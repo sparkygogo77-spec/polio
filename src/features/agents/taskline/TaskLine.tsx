@@ -1,0 +1,330 @@
+"use client";
+/**
+ * 📊 PANEL96 (J, note 2388, 17 Dec 2026 20:40), the one task line at the top of the C-Panel. It takes the place of four
+ * boxes he picked on the board: the Manager head block "Latest" (AgentsManager.tsx), "No task list yet" (HeadTasks.tsx),
+ * "Its background work" (WorkBox.tsx) and the "Coordinator work log" (WorkLog.tsx): "all of these should be one dynamic
+ * status line interface if the lines roll make it obvious by color which model is doing it … i need some more looks for
+ * the box than this … and i need the most frequent updates and thinking you can get me and running commands".
+ *
+ * Every agent once, in its own colour and emoji, with an icon for its phase (queued, saved, active, waiting, testing,
+ * returned, open), its live step while a turn runs (thinking, reading, running a command), its tokens, and RELAY96's
+ * directions to it (saved, read, acknowledged, tested). Three looks, one press each, kept in this browser:
+ *   compact   one rolling line, a dot per agent under it; the line's colour bar is the agent speaking.
+ *   expanded  a row per agent; a press opens its whole original lines, newest first.
+ *   timeline  a lane per agent across the last half hour or more, a mark per Work line; a mark opens its words.
+ * The coordinator's task list and background work (HeadTasks) stand under it, in the same box.
+ * Rules (no React): lineRules.ts.
+ */
+import * as React from "react";
+import {
+  Activity, AlertTriangle, Brain, Check, ChevronDown, ChevronRight, Clock, Coins, Eye, FlaskConical, GanttChart, Hourglass,
+  Inbox, PackageCheck, Pause, Play, Rows3, Save, StretchHorizontal, Terminal,
+} from "lucide-react";
+import type { LaneChat } from "../lanes";
+import { useTokenStore, useTokensLive } from "../graph/useTokens";
+import { nowOf, elapsed, type LiveChat } from "../replies/coordLive";
+import { useLive } from "../feed";
+import { openUsage } from "@/features/usage/UsageStrip";
+import {
+  LOOKS, LOOK_KEY, LOOK_WORD, PHASE_WORD, STEER_WORD, lineAgents, lineWords, lookOf, modelWords, parseWork, rollAt, rollable, span,
+  tally, ticks, tokWords, xAt, type AgentIn, type Direction, type LineAgent, type Look, type Phase, type SteerMark, type WorkEvent,
+} from "./lineRules";
+
+type Scrub = (s: string) => string;
+const SOFT = "#b9c4d2", INK = "#effaff", EDGE = "rgba(255,255,255,.14)";
+export const PHASE_INK: Record<Phase, string> = { active: "#96dcff", test: "#ffdc8a", waiting: "#b9b3c6", open: "#ffac9a", queued: "#c9a2ff", saved: "#a9b6c8", returned: "#8df4b8" };
+const PHASE_ICON: Record<Phase, React.ComponentType<{ style?: React.CSSProperties; "aria-hidden"?: boolean }>> = {
+  active: Play, test: FlaskConical, waiting: Hourglass, open: AlertTriangle, queued: Clock, saved: Save, returned: PackageCheck,
+};
+const STEER_ICON: Record<SteerMark, React.ComponentType<{ style?: React.CSSProperties; "aria-hidden"?: boolean }>> = { saved: Inbox, read: Eye, acknowledged: Check, tested: FlaskConical };
+const LOOK_ICON: Record<Look, React.ComponentType<{ style?: React.CSSProperties; "aria-hidden"?: boolean }>> = { compact: StretchHorizontal, expanded: Rows3, timeline: GanttChart };
+const I = (n = 12): React.CSSProperties => ({ width: n, height: n, flex: "none" });
+const cut: React.CSSProperties = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+const bare: React.CSSProperties = { border: 0, background: "transparent", color: "inherit", font: "inherit", cursor: "pointer", textAlign: "left", padding: 0 };
+
+/** A colour for an agent the panel has none for: steady per code. */
+function hueOf(code: string): string {
+  let h = 0;
+  for (const c of code) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `hsl(${h} 85% 68%)`;
+}
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** The look he picked last, in this browser; a change never touches anything else on the page. */
+function useLook(): [Look, (l: Look) => void] {
+  const [look, set] = React.useState<Look>("compact");
+  React.useEffect(() => { try { set(lookOf(localStorage.getItem(LOOK_KEY))); } catch { /* private mode */ } }, []);
+  return [look, React.useCallback((l: Look) => { set(l); try { localStorage.setItem(LOOK_KEY, l); } catch { /* private mode */ } }, [])];
+}
+
+/** One tick a second while the line is on the page: the roll, the timers and the live steps move with it. */
+function useNow(): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => { const t = window.setInterval(() => { if (!document.hidden) setNow(Date.now()); }, 1000); return () => window.clearInterval(t); }, []);
+  return now;
+}
+
+/** RELAY96's directions: from the lanes feed when the Helper passes them, or a test's own (window.__taskline.seed). */
+const useDirSeed = (() => { let seeded: Direction[] | null = null; const subs = new Set<() => void>(); return () => {
+  const [, bump] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => {
+    subs.add(bump);
+    (window as unknown as { __taskline?: unknown }).__taskline = { seed: (d: Direction[]) => { seeded = d; subs.forEach((f) => f()); } };
+    return () => { subs.delete(bump); };
+  }, []);
+  return seeded;
+}; })();
+
+/** Which chats the line lists: the coordinator's own, any its Work lines name, and any other heard from in the last 12 hours. */
+export function keepAgent(x: LaneChat, codes: ReadonlySet<string>, runBy: string, now: number): boolean {
+  if (x.archived || x.hidden) return false;
+  if (x.runBy === runBy || codes.has((x.code || x.name).toUpperCase())) return true;
+  const seen = Date.parse(x.lastSeen ?? "");
+  return Number.isFinite(seen) && now - seen < 12 * 3600_000;
+}
+
+export function TaskLine({ coord, chats, tones, coordTone, scrub, children }: {
+  coord: LaneChat; chats: readonly LaneChat[]; tones: ReadonlyMap<string, string>; coordTone: string; scrub: Scrub;
+  /** The coordinator's task list and background work (HeadTasks), in the same box under the line. */
+  children?: React.ReactNode;
+}) {
+  useTokensLive();
+  const byId = useTokenStore((s) => s.byId);
+  const read = useTokenStore((s) => s.read);
+  const [look, setLook] = useLook();
+  const now = useNow();
+  const fromFeed = useLive((s) => (s.lanes.feed as unknown as { directions?: Direction[] } | null)?.directions);
+  const seeded = useDirSeed();
+  const dirs = seeded ?? fromFeed;
+  const events = React.useMemo(() => parseWork(coord.history), [coord.history]);
+  const agents = React.useMemo(() => {
+    const codes = new Set(events.map((e) => e.code.toUpperCase()));
+    const listed = [coord, ...chats.filter((x) => x.id !== coord.id && keepAgent(x, codes, coord.id, now))];
+    const ins: AgentIn[] = listed.map((x) => {
+      const t = byId[x.id], live = nowOf(t as unknown as LiveChat | undefined, now), isCoord = x.id === coord.id;
+      const last = (x.history ?? []).at(-1);
+      return {
+        id: x.id, code: x.code || x.name, label: x.name, emoji: (x.emoji ?? "").trim(), colour: isCoord ? coordTone : tones.get(x.id) ?? "",
+        kind: isCoord ? "coordinator" : "lane", pending: x.id.startsWith("pending:"), model: x.model, effort: x.effort,
+        busy: !!live?.busy, doing: live?.busy ? live.doing : undefined, since: live?.since, tokens: t?.total, out: t?.out,
+        last: x.last, lastAt: last ? Date.parse(last.at) || undefined : undefined,
+      };
+    });
+    return lineAgents(ins, events, dirs, now).map((a) => (a.colour ? a : { ...a, colour: hueOf(a.code) }));
+  }, [coord, chats, byId, tones, coordTone, events, dirs, now]);
+  const counts = tally(agents);
+  return (
+    <section data-task-line={look} aria-label="Every agent's work: one task line" onClick={(e) => e.stopPropagation()}
+      style={{ marginTop: 6, borderRadius: 9, background: "rgba(4,12,20,.9)", color: INK, fontSize: 11.5, lineHeight: "16px", overflow: "hidden", boxShadow: `inset 0 0 0 1px ${EDGE}`, cursor: "default" }}>
+      <style>{`
+        [data-task-line="compact"] {position:relative}
+        [data-task-line="compact"] [data-task-line-head] {position:absolute;right:0;top:0;z-index:1}
+        [data-task-line="compact"] [data-task-line-head] > :not([data-task-line-looks]),
+        [data-task-line="compact"] [data-task-line-usage],
+        [data-task-line="compact"] [data-task-line-coord] {display:none!important}
+        [data-task-line="compact"] [data-task-line-roll] {width:calc(100% - 87px)!important;min-height:32px}
+      `}</style>
+      <div data-task-line-head="" style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 6px 3px 8px", minWidth: 0 }}>
+        <Activity aria-hidden style={{ ...I(13), color: coordTone }} />
+        <b style={{ flex: "none" }}>Work</b>
+        <span data-task-line-tally={counts.map((c) => `${c.phase}:${c.n}`).join(",")} style={{ display: "inline-flex", gap: 5, minWidth: 0, overflow: "hidden" }}>
+          {counts.map(({ phase, n }) => { const Icon = PHASE_ICON[phase]; return <span key={phase} title={`${n} ${PHASE_WORD[phase].toLowerCase()}`} style={{ display: "inline-flex", alignItems: "center", gap: 2, color: PHASE_INK[phase], fontWeight: 750, fontVariantNumeric: "tabular-nums" }}><Icon aria-hidden style={I(11)} />{n}</span>; })}
+        </span>
+        <span role="radiogroup" aria-label="How the task line looks" data-task-line-looks="" style={{ display: "inline-flex", gap: 2, marginLeft: "auto", flex: "none" }}
+          onKeyDown={(e) => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; e.preventDefault(); const i = LOOKS.indexOf(look), n = LOOKS[(i + (e.key === "ArrowRight" ? 1 : LOOKS.length - 1)) % LOOKS.length]!; setLook(n); (e.currentTarget.querySelector(`[data-task-line-look="${n}"]`) as HTMLElement | null)?.focus(); }}>
+          {LOOKS.map((l) => { const Icon = LOOK_ICON[l], on = l === look; return (
+            <button key={l} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-task-line-look={l} title={LOOK_WORD[l]} aria-label={LOOK_WORD[l]} onClick={() => setLook(l)}
+              style={{ ...bare, display: "inline-flex", alignItems: "center", justifyContent: "center", width: 24, height: 22, borderRadius: 6, color: on ? "#04121c" : INK, background: on ? "#ffffffe0" : "rgba(255,255,255,.08)", border: `1px solid ${on ? "#fff" : EDGE}` }}><Icon aria-hidden style={I(13)} /></button>
+          ); })}
+        </span>
+        <time dateTime={new Date(now).toISOString()} style={{ fontSize: 10, color: SOFT, flex: "none", fontVariantNumeric: "tabular-nums" }}>{clock(now)}</time>
+      </div>
+      {read && !read.ok ? <div data-task-line-usage="none" style={{ padding: "0 8px 3px", color: SOFT, fontSize: 10.5 }}>Live steps and tokens show once the Polio Helper on this PC answers.</div> : null}
+      {look === "compact" ? <Compact agents={agents} now={now} scrub={scrub} /> : look === "expanded" ? <Expanded agents={agents} now={now} scrub={scrub} /> : <Timeline agents={agents} now={now} scrub={scrub} />}
+      {children && look !== "compact" ? <div data-task-line-coord="" style={{ padding: "0 4px 4px" }}>{children}</div> : null}
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------ parts every look uses */
+
+function Badge({ a, size = 11.5 }: { a: LineAgent; size?: number }) {
+  return (
+    <span data-task-line-badge={a.code} style={{ display: "inline-flex", alignItems: "center", gap: 3, flex: "none", fontWeight: 850, color: a.colour, fontSize: size }}>
+      {a.emoji ? <span aria-hidden style={{ fontSize: size + 1 }}>{a.emoji}</span> : null}{a.code}
+    </span>
+  );
+}
+function PhaseIcon({ a }: { a: LineAgent }) {
+  const Icon = PHASE_ICON[a.phase];
+  return <span data-task-line-phase={a.phase} title={PHASE_WORD[a.phase]} aria-label={PHASE_WORD[a.phase]} style={{ display: "inline-flex", color: PHASE_INK[a.phase], flex: "none" }}><Icon aria-hidden style={I(12)} /></span>;
+}
+/** The kind of live step: thinking, a command, anything else. */
+function LiveIcon({ words }: { words: string }) {
+  const Icon = /^Thinking/.test(words) ? Brain : /command|Running/i.test(words) ? Terminal : Activity;
+  return <Icon aria-hidden style={{ ...I(11), color: "#96dcff" }} />;
+}
+function When({ a, now }: { a: LineAgent; now: number }) {
+  if (a.busy && a.since) return <span data-task-line-took="" style={{ flex: "none", color: "#96dcff", fontVariantNumeric: "tabular-nums", fontSize: 10.5 }}>{elapsed(now - a.since)}</span>;
+  return a.at ? <time dateTime={new Date(a.at).toISOString()} style={{ flex: "none", color: SOFT, fontSize: 10, fontVariantNumeric: "tabular-nums" }}>{clock(a.at)}</time> : null;
+}
+function Steers({ a, scrub, full = false }: { a: LineAgent; scrub: Scrub; full?: boolean }) {
+  if (!a.steer.length) return null;
+  return (
+    <span data-task-line-steer={a.steer.map((s) => `${s.id}:${s.mark}`).join(",")} style={{ display: full ? "flex" : "inline-flex", flexDirection: full ? "column" : "row", gap: full ? 3 : 3, flex: "none" }}>
+      {a.steer.map((s) => { const Icon = STEER_ICON[s.mark]; return (
+        <span key={s.id} title={`${s.id}: ${STEER_WORD[s.mark].toLowerCase()} ${clock(Date.parse(s.at))}`} style={{ display: "inline-flex", alignItems: full ? "flex-start" : "center", gap: 3, color: s.mark === "tested" ? "#8df4b8" : s.mark === "acknowledged" ? "#96dcff" : s.mark === "read" ? "#ffdc8a" : SOFT, fontSize: 10.5, fontWeight: 750 }}>
+          <Icon aria-hidden style={{ ...I(11), marginTop: full ? 2 : 0 }} />{s.id}
+          {full ? <span style={{ fontWeight: 500, color: SOFT, overflowWrap: "anywhere" }}>{STEER_WORD[s.mark]} {clock(Date.parse(s.at))}: {scrub(s.text)}{s.effect ? <> · <i>{scrub(s.effect)}</i></> : null}</span> : null}
+        </span>
+      ); })}
+    </span>
+  );
+}
+function UsageKey({ a }: { a: LineAgent }) {
+  if (a.tokens === undefined) return null;
+  const out = a.out ?? 0, readN = Math.max(0, (a.tokens ?? 0) - out);
+  return (
+    <button type="button" data-task-line-usage={a.id} title={`${a.code}: ${tokWords(a.tokens)} tokens, ${tokWords(out)} written, ${tokWords(readN)} read (cached reads included). Press for its usage card.`}
+      aria-label={`${a.code} usage: ${tokWords(a.tokens)} tokens; open its usage card`} onClick={(e) => { e.stopPropagation(); openUsage(a.id); }}
+      style={{ ...bare, display: "inline-flex", alignItems: "center", gap: 2, flex: "none", color: "#ffd479", fontSize: 10.5, fontWeight: 750, fontVariantNumeric: "tabular-nums" }}><Coins aria-hidden style={I(11)} />{tokWords(a.tokens)}</button>
+  );
+}
+
+/** Everything it said, newest first, each line whole: the original words behind its short row. */
+function Whole({ a, now, scrub }: { a: LineAgent; now: number; scrub: Scrub }) {
+  const lw = lineWords(a);
+  return (
+    <div data-task-line-whole={a.code} style={{ padding: "3px 8px 6px 14px", display: "flex", flexDirection: "column", gap: 4, borderLeft: `3px solid ${a.colour}`, margin: "0 6px 4px", background: "rgba(255,255,255,.035)", borderRadius: 6 }}>
+      <span style={{ display: "flex", flexWrap: "wrap", gap: 6, color: SOFT, fontSize: 10.5 }}>
+        <span>{scrub(a.label)}</span>{modelWords(a.model, a.effort) ? <span>· {scrub(modelWords(a.model, a.effort))}</span> : null}<span>· {PHASE_WORD[a.phase]}</span>
+        {a.tokens !== undefined ? <span>· {tokWords(a.tokens)} tokens ({tokWords(a.out)} written, {tokWords(Math.max(0, (a.tokens ?? 0) - (a.out ?? 0)))} read)</span> : null}
+      </span>
+      {a.busy && lw.live ? <span data-task-line-live="" style={{ display: "flex", alignItems: "center", gap: 5, color: "#96dcff" }}><LiveIcon words={lw.words} /><span style={{ overflowWrap: "anywhere" }}>{scrub(lw.words)}</span>{a.since ? <span style={{ marginLeft: "auto", fontVariantNumeric: "tabular-nums" }}>{elapsed(now - a.since)}</span> : null}</span> : null}
+      <Steers a={a} scrub={scrub} full />
+      {a.events.length ? a.events.slice().reverse().map((e, i) => (
+        <div key={e.iso + i} data-task-line-event={e.status} style={{ overflowWrap: "anywhere", borderTop: i ? `1px solid ${EDGE}` : 0, paddingTop: i ? 3 : 0 }}>
+          <span style={{ color: PHASE_INK[e.status === "Ready" ? "returned" : e.status === "Open" ? "open" : e.status === "Test" ? "test" : "active"], fontWeight: 750 }}>{e.status}</span>{" "}
+          <time dateTime={e.iso} style={{ color: SOFT, fontSize: 10 }}>{clock(e.at)}</time>
+          <div style={{ color: "#d8e4ed" }}>{scrub(e.detail)}</div>
+        </div>
+      )) : a.last ? <div style={{ color: "#d8e4ed", overflowWrap: "anywhere" }}>{scrub(a.last)}</div> : <div style={{ color: SOFT }}>No Work line from it yet.</div>}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ compact: one rolling line */
+
+function Compact({ agents, now, scrub }: { agents: LineAgent[]; now: number; scrub: Scrub }) {
+  const roll = rollable(agents);
+  const [pinned, setPinned] = React.useState<string | null>(null);
+  const [open, setOpen] = React.useState(false);
+  const [hover, setHover] = React.useState(false);
+  const held = React.useRef(0);
+  if (!roll.length) return <div data-task-line-empty="" style={{ padding: "2px 8px 6px", color: SOFT }}>No agent has reported yet. Work lines show here as they come.</div>;
+  const pin = pinned ? roll.find((a) => a.id === pinned) : undefined;
+  if (!hover && !open && !pin) held.current = rollAt(roll.length, now);
+  const a = pin ?? roll[held.current % roll.length]!;
+  const lw = lineWords(a);
+  const step = (d: number) => { const i = roll.indexOf(a); setPinned(roll[(i + d + roll.length) % roll.length]!.id); };
+  return (
+    <div data-task-line-compact={a.code} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
+      <button type="button" data-task-line-roll={a.code} data-rolling={!pin && !hover && !open ? "1" : "0"} aria-expanded={open}
+        title={`${a.code}: ${scrub(lw.words)}. ← → step through the agents; Enter opens its whole lines.`}
+        onClick={() => setOpen((o) => !o)} onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); step(e.key === "ArrowRight" ? 1 : -1); } else if (e.key === "Escape") { setOpen(false); setPinned(null); } }}
+        style={{ ...bare, display: "flex", alignItems: "center", gap: 6, width: "100%", padding: "3px 8px 3px 0", minWidth: 0 }}>
+        <i aria-hidden style={{ alignSelf: "stretch", width: 4, borderRadius: "0 3px 3px 0", background: a.colour, flex: "none", boxShadow: `0 0 8px ${a.colour}` }} />
+        {open ? <ChevronDown aria-hidden style={I(12)} /> : <ChevronRight aria-hidden style={I(12)} />}
+        <Badge a={a} /><PhaseIcon a={a} />
+        {lw.live ? <LiveIcon words={lw.words} /> : null}
+        <span data-task-line-words="" aria-live={pin || open ? "polite" : "off"} style={{ ...cut, flex: "1 1 0", color: lw.live ? "#cfeeff" : "#d8e4ed" }}>{scrub(lw.words) || PHASE_WORD[a.phase]}</span>
+        <When a={a} now={now} />
+      </button>
+      <div data-task-line-dots={roll.length} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, padding: "0 8px 5px 12px" }}>
+        {pin ? <button type="button" data-task-line-unpin="" title="Roll through every agent again" aria-label="Roll through every agent again" onClick={() => setPinned(null)} style={{ ...bare, display: "inline-flex", color: SOFT }}><Play aria-hidden style={I(11)} /></button>
+          : <span title={hover ? "Rolling waits while you point at it" : "Rolling: one agent every 4 seconds"} style={{ display: "inline-flex", color: SOFT }}>{hover || open ? <Pause aria-hidden style={I(11)} /> : <Play aria-hidden style={I(11)} />}</span>}
+        {agents.map((x) => (
+          <button key={x.id} type="button" data-task-line-dot={x.code} data-phase={x.phase} aria-pressed={x.id === a.id} title={`${x.code}: ${PHASE_WORD[x.phase]}`} aria-label={`${x.code}, ${PHASE_WORD[x.phase]}`}
+            onClick={() => setPinned(x.id === pinned ? null : x.id)}
+            style={{ ...bare, width: x.id === a.id ? 12 : 9, height: x.id === a.id ? 12 : 9, borderRadius: 9, background: x.phase === "saved" || x.phase === "queued" ? "transparent" : x.colour, border: `2px solid ${x.phase === "saved" || x.phase === "queued" ? x.colour : PHASE_INK[x.phase]}`, boxShadow: x.busy ? `0 0 6px ${x.colour}` : undefined, flex: "none" }} />
+        ))}
+        <UsageKey a={a} />
+        <Steers a={a} scrub={scrub} />
+      </div>
+      {open ? <Whole a={a} now={now} scrub={scrub} /> : null}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ expanded: a row per agent */
+
+function Expanded({ agents, now, scrub }: { agents: LineAgent[]; now: number; scrub: Scrub }) {
+  const [open, setOpen] = React.useState<string | null>(null);
+  return (
+    <ul data-task-line-rows={agents.length} style={{ listStyle: "none", margin: 0, padding: "0 0 4px", maxHeight: 300, overflowY: "auto", overscrollBehavior: "contain", scrollbarWidth: "thin" }}>
+      {agents.map((a) => { const lw = lineWords(a), on = open === a.id; return (
+        <li key={a.id} data-task-line-row={a.code} data-phase={a.phase}>
+          <button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : a.id)} title={on ? "Fold its lines" : "Its whole lines, newest first"}
+            style={{ ...bare, display: "grid", gridTemplateColumns: "4px minmax(0,1fr)", columnGap: 6, width: "100%", padding: "3px 8px 3px 0", borderTop: `1px solid ${EDGE}`, background: a.busy ? "rgba(150,220,255,.06)" : "transparent" }}>
+            <i aria-hidden style={{ gridRow: "1 / span 2", width: 4, borderRadius: "0 3px 3px 0", background: a.colour }} />
+            <span style={{ display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 5, rowGap: 1, minWidth: 0 }}>
+              <Badge a={a} /><PhaseIcon a={a} /><span style={{ ...cut, color: PHASE_INK[a.phase], fontSize: 10.5, fontWeight: 700, flex: "0 1 auto" }}>{PHASE_WORD[a.phase]}</span>
+              {modelWords(a.model, a.effort) ? <span style={{ ...cut, color: SOFT, fontSize: 10, flex: "0 2 auto" }}>{scrub(modelWords(a.model, a.effort))}</span> : null}
+              <span style={{ flex: 1 }} /><Steers a={a} scrub={scrub} /><UsageKey a={a} /><When a={a} now={now} />
+            </span>
+            <span style={{ display: "flex", alignItems: "flex-start", gap: 4, minWidth: 0, color: lw.live ? "#cfeeff" : "#d8e4ed" }}>
+              {lw.live ? <span style={{ paddingTop: 2 }}><LiveIcon words={lw.words} /></span> : null}
+              <span data-task-line-words="" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" }}>{scrub(lw.words) || <span style={{ color: SOFT }}>{PHASE_WORD[a.phase]}</span>}</span>
+            </span>
+          </button>
+          {on ? <Whole a={a} now={now} scrub={scrub} /> : null}
+        </li>
+      ); })}
+    </ul>
+  );
+}
+
+/* ------------------------------------------------------------ timeline: a lane per agent */
+
+function Timeline({ agents, now, scrub }: { agents: LineAgent[]; now: number; scrub: Scrub }) {
+  const all = React.useMemo(() => agents.flatMap((a) => a.events.map((e) => ({ a, e }))).sort((x, y) => x.e.at - y.e.at), [agents]);
+  const s = span(all.map((x) => x.e), now);
+  const [picked, setPicked] = React.useState<string | null>(null);
+  const key = (x: { a: LineAgent; e: WorkEvent }) => `${x.a.code}@${x.e.iso}`;
+  const hit = all.find((x) => key(x) === picked) ?? null;
+  const go = (d: number) => { const i = hit ? all.indexOf(hit) : all.length; const n = all[Math.max(0, Math.min(all.length - 1, i + d))]; if (n) { setPicked(key(n)); (document.querySelector(`[data-task-line-mark="${CSS.escape(key(n))}"]`) as HTMLElement | null)?.focus(); } };
+  const pct = (t: number) => `${(xAt(t, s, 1000) / 10).toFixed(2)}%`;
+  const lanes = agents.filter((a) => a.events.length || a.busy);
+  return (
+    <div data-task-line-timeline={all.length} style={{ padding: "0 8px 5px" }} onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); go(e.key === "ArrowRight" ? 1 : -1); } else if (e.key === "Escape") setPicked(null); }}>
+      <div style={{ maxHeight: 220, overflowY: "auto", overscrollBehavior: "contain", scrollbarWidth: "thin" }}>
+        {lanes.map((a) => (
+          <div key={a.id} data-task-line-lane={a.code} style={{ display: "grid", gridTemplateColumns: "minmax(58px, 22%) minmax(0,1fr)", alignItems: "center", gap: 6, height: 18 }}>
+            <span style={{ ...cut, display: "flex", alignItems: "center", gap: 3 }}><Badge a={a} size={10.5} /></span>
+            <span style={{ position: "relative", height: 14, margin: "0 8px", borderBottom: `1px dashed ${EDGE}` }}>
+              {a.busy && a.since ? <i aria-hidden data-task-line-running="" style={{ position: "absolute", left: pct(a.since), right: 0, top: 5, height: 4, borderRadius: 3, background: a.colour, opacity: 0.55 }} /> : null}
+              {a.events.map((e) => { const k = `${a.code}@${e.iso}`, on = picked === k, Icon = e.status === "Ready" ? PackageCheck : e.status === "Open" ? AlertTriangle : e.status === "Test" ? FlaskConical : null; return (
+                <button key={k} type="button" data-task-line-mark={k} aria-pressed={on} tabIndex={on || (!picked && e === a.events[a.events.length - 1]) ? 0 : -1}
+                  title={`${a.code} ${e.status} ${clock(e.at)}: ${scrub(e.detail)}`} aria-label={`${a.code} ${e.status} at ${clock(e.at)}`} onClick={() => setPicked(on ? null : k)}
+                  style={{ ...bare, position: "absolute", left: pct(e.at), top: Icon ? 0 : 3, transform: "translateX(-50%)", display: "inline-flex", alignItems: "center", justifyContent: "center", width: Icon ? 14 : 8, height: Icon ? 14 : 8, borderRadius: 9, color: "#04121c", background: a.colour, outline: on ? "2px solid #fff" : 0, outlineOffset: 1 }}>
+                  {Icon ? <Icon aria-hidden style={I(10)} /> : null}
+                </button>
+              ); })}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div aria-hidden style={{ position: "relative", height: 12, margin: "0 8px 0 calc(max(58px, 22%) + 14px)", color: SOFT, fontSize: 9.5, overflow: "hidden" }}>
+        {ticks(s).map((t) => { const x = xAt(t, s, 1); return <span key={t} style={{ position: "absolute", left: pct(t), transform: `translateX(${x < 0.12 ? 0 : x > 0.88 ? -100 : -50}%)`, whiteSpace: "nowrap" }}>{clock(t)}</span>; })}
+      </div>
+      {hit ? (
+        <div data-task-line-picked={key(hit)} style={{ marginTop: 3, padding: "4px 6px", borderLeft: `3px solid ${hit.a.colour}`, background: "rgba(255,255,255,.04)", borderRadius: 6, overflowWrap: "anywhere" }}>
+          <Badge a={hit.a} /> <b style={{ color: PHASE_INK[hit.e.status === "Ready" ? "returned" : hit.e.status === "Open" ? "open" : hit.e.status === "Test" ? "test" : "active"] }}>{hit.e.status}</b> <time style={{ color: SOFT, fontSize: 10 }}>{clock(hit.e.at)}</time>
+          <div style={{ color: "#d8e4ed" }}>{scrub(hit.e.detail)}</div>
+        </div>
+      ) : (
+        <div data-task-line-hint="" style={{ color: SOFT, fontSize: 10.5, marginTop: 2 }}>{all.length ? `${all.length} Work lines across ${lanes.length} agents. A mark, or ← →, shows its words.` : "No Work lines yet."}</div>
+      )}
+    </div>
+  );
+}

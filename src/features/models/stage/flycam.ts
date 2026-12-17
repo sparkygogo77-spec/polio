@@ -129,7 +129,8 @@ export function playDress(this: ModelStage) {
     const creatures = (): Creature[] => {
       const out: Creature[] = [];
       if (this.root && this.world && !this.status.dead && !this.mainIsItem()) out.push({ id: "main", root: this.root, alive: () => !this.status.dead, hurt: (d, by = 1) => { this.mainKnock[0] += d[0] * 0.4; this.mainKnock[1] += d[1] * 0.4; this.hurt(by); } });
-      for (const g of this.guests) out.push({ id: g.id, root: g.root, name: g.name, alive: () => !g.status.dead, hurt: (d, by = 1) => { g.hurt(by, undefined, { from: "you", hit: { kind: "hit", from: "you", to: g.id, at: [g.root.position.x, g.root.position.z], gap: 0, damage: by, knock: 0.4, dir: d, mass: 70, speed: 4, blocked: false } }); } });
+      /* 🏙️ CITY96: architecture is no target */
+      for (const g of this.guests) if (!g.isCityScenery) out.push({ id: g.id, root: g.root, name: g.name, alive: () => !g.status.dead, hurt: (d, by = 1) => { g.hurt(by, undefined, { from: "you", hit: { kind: "hit", from: "you", to: g.id, at: [g.root.position.x, g.root.position.z], gap: 0, damage: by, knock: 0.4, dir: d, mass: 70, speed: 4, blocked: false } }); } });
       /* 🌍 SANDWORLD (note 63): the villagers, a place's stand-ins and the zombies take your shots too */
       out.push(...worldTargets(this));
       return out;

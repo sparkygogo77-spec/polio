@@ -105,11 +105,21 @@ export const pickWords = (model?: string, effort?: string) => (model ? `In the a
 /** The first message a prepared chat gets: the same three lines a coordinator sends when it starts one. */
 export function startPrompt(x: QueueChat): string {
   const code = codeOf(x);
+  if (code === "RELAY96" && kitSkill(x.kit) === "kit-coordinator") return [
+    "Read ASTRA.md at the project root for the current brief and preserve the original requests, images and votes.",
+    "Check the current seat, assignments and existing workers first. Follow the latest approved scope and do not restart previous batches.",
+    "Report actual model settings, changed files, evidence and open issues back through Astra.",
+  ].join("\n");
   return [
     ...(x.model ? [modelLine(x.model, x.effort)] : []),
-    `You are lane ${code} (${x.emoji ?? "🧩"}) of Polio${x.title ? `: ${x.title}` : ""}. J started you from the C-Panel's queue (no coordinator turn).`,
-    `From \`${PLEO_FOLDER}\`, first \`node agents/start-lane.mjs --started ${code} $CLAUDE_CODE_HOST_SESSION_ID < /dev/null\` (puts your id on the row); if it refuses, another chat already has this job: say so in one line and stop. Then call the skill \`${kitSkill(x.kit)}\` and run \`node agents/start.mjs ${code} < /dev/null\`; your brief is \`${briefOf(x)}\`.`,
-    `Done = what the brief says, tests green; your last message is three lines for J (You get · Look at · Not done); handover \`handovers/open/${(x.lane || code).toLowerCase()}.md\`. End with \`node agents/finish.mjs ${code}\`.`,
+    ...(kitSkill(x.kit) === "kit-coordinator" ? [
+      `You are the coordinator ${code} (${x.emoji ?? "🧭"}) for this batch. Launch and supervise the workers, relay the complete user instructions directly and report to the existing coordinator thread. Keep the current seat.`,
+      `From the selected project folder, register this assigned chat with \`node agents/start.mjs ${code}\` and follow \`${briefOf(x)}\`. Verify every worker's actual session ID before reporting it started.`,
+    ] : [
+    `You are lane ${code} (${x.emoji ?? "🧩"}) of Polio${x.title ? `: ${x.title}` : ""}. You were started from the C-Panel's queue (no coordinator turn).`,
+    `From the selected project folder, first \`node agents/start-lane.mjs --started ${code} $CLAUDE_CODE_HOST_SESSION_ID < /dev/null\` (puts your id on the row); if it refuses, another chat already has this job: say so in one line and stop. Then call the skill \`${kitSkill(x.kit)}\` and run \`node agents/start.mjs ${code} < /dev/null\`; your brief is \`${briefOf(x)}\`.`,
+    `Done = what the brief says, tests green; your last message is three lines for the user (You get · Look at · Not done); handover \`handovers/open/${(x.lane || code).toLowerCase()}.md\`. End with \`node agents/finish.mjs ${code}\`.`,
+    ]),
   ].join("\n");
 }
 
@@ -118,10 +128,10 @@ export const appLink = (prompt: string, folder = PLEO_FOLDER) => `claude://code/
 export const startLink = (x: QueueChat, folder = PLEO_FOLDER) => appLink(startPrompt(x), folder);
 
 /** The press for the coordinator to start it instead (the phone, or a Builder with no app on the PC). */
-export const startPress = (x: QueueChat) => ({ kind: "continue", target: `pending:${codeOf(x)}`, text: `Start the prepared chat ${x.emoji ?? ""} ${codeOf(x)} now (J pressed Start in the C-Panel queue): start_session with its brief ${briefOf(x)}.`.replace(/\s+/g, " ") });
+export const startPress = (x: QueueChat) => ({ kind: "continue", target: `pending:${codeOf(x)}`, text: `Start the prepared chat ${x.emoji ?? ""} ${codeOf(x)} now (the user pressed Start in the C-Panel queue): start_session with its brief ${briefOf(x)}.`.replace(/\s+/g, " ") });
 
 /** Stop: words to the chat itself, relayed by the coordinator; the chat ends cleanly with its handover. */
-export const STOP_WORDS = "⏹ Stop (J pressed Stop in the C-Panel): finish the line you are on, write your handover with ## Not done, and stop.";
+export const STOP_WORDS = "⏹ Stop (Stop selected in the C-Panel): finish the line you are on, write your handover with ## Not done, and stop.";
 export const stopPress = (x: QueueChat) => ({ kind: "say", target: x.id, text: STOP_WORDS });
 
 /**
@@ -133,9 +143,9 @@ export const stopPress = (x: QueueChat) => ({ kind: "say", target: x.id, text: S
 export function startCoordinatorPrompt(o: { model: string; effort: string; words?: string }): string {
   return [
     modelLine(o.model, o.effort),
-    "You are a new coordinator of Polio, started by J from the Start page.",
-    `Your first command, from \`${PLEO_FOLDER}\`: \`node agents/handover.mjs --fresh < /dev/null\`. Do what it prints.`,
-    ...(o.words?.trim() ? ["", "J's words, whole:", o.words.trim()] : []),
+    "You are a new coordinator of Polio, started from the Start page.",
+    `Your first command, from the selected project folder: \`node agents/handover.mjs --fresh < /dev/null\`. Do what it prints.`,
+    ...(o.words?.trim() ? ["", "the user’s words, whole:", o.words.trim()] : []),
   ].join("\n");
 }
 
@@ -143,8 +153,8 @@ export function startCoordinatorPrompt(o: { model: string; effort: string; words
 export function mergePrompt(o: { model: string; effort: string }): string {
   return [
     modelLine(o.model, o.effort),
-    "You are a merge chat of Polio, started by J from the Start page's merge card.",
-    `First call the skill \`kit-builder-lane\`, then run \`node agents/queue/merge-start.mjs < /dev/null\` from \`${PLEO_FOLDER}\`: it puts you on the board and prints your brief. Decide yourself what merges; do not ask J.`,
+    "You are a merge chat of Polio, started from the Start page's merge card.",
+    `First call the skill \`kit-builder-lane\`, then run \`node agents/queue/merge-start.mjs < /dev/null\` from the selected project folder: it puts you on the board and prints your brief. Decide yourself what merges; do not ask the user.`,
   ].join("\n");
 }
 
@@ -156,9 +166,9 @@ export function newCoordinatorPrompt(o: { oldId: string; oldN: number | null; mo
   if (o.mode === "fresh") return startCoordinatorPrompt(o);
   const n = o.oldN ?? "<n>";
   return [
-    `You are the new coordinator of Polio, started by J from the C-Panel's New coordinator button (carry the old coordinator's work).`,
-    `First call the skill \`kit-coordinator\`. Then run \`node agents/handover.mjs ${o.oldId || "<old id>"} ${n} < /dev/null\` from \`${PLEO_FOLDER}\` (the mechanical hand-over: handout, watchers, lane list) and do the rest of \`handovers/NEW-COORDINATOR-SEQUENCE.md\` at once, no questions.`,
-    `J picked ${o.model} ${o.effort} for you: if the app's model menu shows another, say so in one line.`,
-    ...(o.words?.trim() ? ["", "J's words, whole:", o.words.trim()] : []),
+    `You are the new coordinator of Polio, started from the C-Panel's New coordinator button (carry the old coordinator's work).`,
+    `First call the skill \`kit-coordinator\`. Then run \`node agents/handover.mjs ${o.oldId || "<old id>"} ${n} < /dev/null\` from the selected project folder (the mechanical hand-over: handout, watchers, lane list) and do the rest of \`handovers/NEW-COORDINATOR-SEQUENCE.md\` at once, no questions.`,
+    `the user picked ${o.model} ${o.effort} for you: if the app's model menu shows another, say so in one line.`,
+    ...(o.words?.trim() ? ["", "the user’s words, whole:", o.words.trim()] : []),
   ].join("\n");
 }

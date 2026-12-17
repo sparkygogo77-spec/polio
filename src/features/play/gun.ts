@@ -32,9 +32,15 @@ import { hear, loadThing, shoot } from "@/features/soundear/ear";
 import { GUN_CUES, isGun, thingOf } from "@/features/soundear/earRules";
 import { useTune } from "../models/anvil/tune";
 import { postFeel } from "@/features/playtest/feel/bus";
+import { energyAt, gunKick, shotMotion, shotPattern } from "./shotPattern";
+import { Damage, blastHurt, blastRadius, materialOf, propagate, type Material } from "./shred.ts";
+import { Debris } from "./debris.ts";
+import type { BlockEdits } from "./blocks.ts";
+import type { World } from "../world/world.ts";
 import { GUN_1911, GunState, Recoil, damageAt, spreadDeg, type GunAct } from "./gunRules.ts";
 
 const D = THREE.MathUtils.degToRad;
+const BLAST_STATS = () => ({ shots: 0, pellets: 0, blocks: 0, broke: 0, chipped: 0, through: 0, plants: 0, blasts: 0, energy: [] as number[], lastBlast: null as null | { broke: number; reached: number; hurt: number; radius: number } });
 /** The hand view's width (the game draws the hand at 70° whatever the FOV setting is). */
 const HAND_FOV = 70;
 /**
@@ -62,6 +68,9 @@ export type GunCtx = {
   bob: { x: number; y: number };
   moving: boolean;
   flying?: boolean;
+  /** 💥 BLAST96: the World with its edits and the block layer: rounds and blasts break blocks (absent: holes only). */
+  world?: World;
+  blocks?: BlockEdits;
 };
 
 type Fx = { obj: THREE.Object3D; t: number; life: number; vel?: THREE.Vector3; spin?: THREE.Vector3; grow?: number; fade?: boolean; bounced?: number; kind: string };
@@ -177,6 +186,12 @@ export class GunPlay {
   private worldLight = new THREE.PointLight(0xffb560, 0, 14, 2);
   private live: Fx[] = [];
   private holes: THREE.Mesh[] = [];
+  /** 💥 BLAST96: what blocks have taken, the pieces in the air, and counts (tests read them). */
+  private damage = new Damage(4000);
+  readonly debris = new Debris(360);
+  shred = BLAST_STATS();
+  /** 💥 BLAST96 (tests): fire as this gun family's name instead of the model in hand (null: the model's own). */
+  as: string | null = null;
   private tex = { spark: dotTexture("#ffd27a"), blood: dotTexture("#c0392b"), puff: puffTexture(), hole: holeTexture(), flash: flashTexture() };
   private caseGeo = new THREE.BoxGeometry(0.03, 0.03, 0.065);
   private caseMat = new THREE.MeshStandardMaterial({ color: 0xd1a54a, metalness: 0.85, roughness: 0.32 });
@@ -326,7 +341,9 @@ export class GunPlay {
 
   private shoot(ctx: GunCtx, last: boolean) {
     this.audio.play("shot", this.worn.tune.volume, 0.97 + Math.random() * 0.06);
-    this.recoil.kick(this.aim, Math.random, this.worn.tune.kick);
+    const weaponName = this.as ?? this.take + " " + this.url;
+    const motion = shotMotion(weaponName,this.state.shots);
+    this.recoil.kick(this.aim, motion.rand, this.worn.tune.kick * motion.strength, motion.shape);
     /* 🫨 FEELPACK: the shot in the view as well as the hand: a punch of width and a nod, smaller down the sights and
        smaller again in a quick string (J, ANVILFORGE: "firing constantly is shaking the camera way too much"). */
     postFeel("gun_fire", (1 - 0.5 * this.aim) / (1 + this.quick * 0.35), Math.random() < 0.5 ? -1 : 1);
@@ -348,29 +365,167 @@ export class GunPlay {
     const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * sp;
     const right = new THREE.Vector3(1, 0, 0).transformDirection(cam.matrixWorld), up = new THREE.Vector3(0, 1, 0).transformDirection(cam.matrixWorld);
     dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
-    const hit = this.cast(eye, dir, ctx);
-    const end = hit ? hit.point : eye.clone().addScaledVector(dir, 80);
-    this.tracer(muzzle, end);
     this.smoke(muzzle, dir);
     this.casing(port, cam);
-    if (hit?.creature) {
-      const n = Math.hypot(dir.x, dir.z) || 1;
-      const name = `${this.take} ${this.url}`, w = hit.mesh ? this.wounds.strike(hit.creature, hit.mesh, dir, roundOf(name, this.worn.tune.volume < 0.6)) : null;
-      /* a head gone is the end of it; a round its hide stopped takes nothing */
-      const dmg = Math.round(damageAt(hit.dist, this.state.w) * (w?.stopped ? 0 : w?.zone === "head" ? this.state.w.headshot_x : 1));
-      if (!w?.stopped) hit.creature.hurt([dir.x / n, dir.z / n], w?.burst ? 1e6 : w?.zone === "head" ? 2 : 1, { point: hit.point.clone(), damage: dmg, zone: w?.zone, burst: !!w?.burst });
-      this.hits.push({ id: hit.creature.id, dist: Math.round(hit.dist * 10) / 10, damage: dmg, at: performance.now() });
-      if (this.hits.length > 20) this.hits.shift();
-      this.hitUntil = this.clock + 0.15;
-      this.popDamage(dmg);
-    } else if (hit) {
-      this.impacts++;
-      this.burst(hit.point, hit.normal, this.tex.spark, 9, 4.5);
-      this.dust(hit.point, hit.normal);
-      this.hole(hit.point, hit.normal);
+    const center = dir.clone(), pattern = shotPattern(weaponName,this.state.shots,this.aim);
+    this.shred.shots++;
+    for (const [index, offset] of pattern.entries()) {
+      dir.copy(center).addScaledVector(right,offset.x).addScaledVector(up,offset.y).normalize();
+      this.pellet(eye, dir, ctx, weaponName, index, pattern.length, muzzle);
     }
     this.onChange?.();
   }
+
+  /**
+   * 💥 BLAST96: one pellet (or the one round) on its own: through plants, into the nearest block or body. Its energy at that
+   * range lands on the block and adds to what it took before; a block that breaks throws pieces of its material and lets
+   * what is left of the round on through the gap to the next one. Off the block grid (a model, no world): a hole as before.
+   */
+  private pellet(eye: THREE.Vector3, dir: THREE.Vector3, ctx: GunCtx, name: string, index: number, count: number, muzzle: THREE.Vector3) {
+    const kick = gunKick(name), world = ctx.world, blocks = ctx.blocks;
+    const from = eye.clone();
+    let gone = 0, carry = 1, end: THREE.Vector3 | null = null;
+    this.shred.pellets++;
+    for (let step = 0; step < 8; step++) {
+      const hit = this.cast(from, dir, ctx);
+      const vox = world && blocks ? blocks.target(world, from, dir, Math.min(60, hit ? hit.dist + 0.35 : 60)) : null;
+      if (vox && blocks && world && vox.kind === "plant") {
+        /* a plant in the way is cut down, the round goes on */
+        const at = from.clone().addScaledVector(dir, vox.dist);
+        blocks.breakAt(world, vox.at, "plant"); this.debris.throw(at, dir.clone().multiplyScalar(1.2), materialOf("plant"), 2, 0.8); this.shred.plants++;
+        continue;
+      }
+      const useVox = !!vox && (!hit || vox.dist <= hit.dist + 0.35) && !(hit?.creature && hit.dist < vox.dist);
+      if (!useVox || !vox || !world || !blocks) {
+        end = hit ? hit.point : from.clone().addScaledVector(dir, 80);
+        if (!hit) { if (step) this.shred.through++; break; }
+        const dist = gone + hit.dist;
+        if (hit.creature) {
+          const n = Math.hypot(dir.x, dir.z) || 1;
+          const w = hit.mesh ? this.wounds.strike(hit.creature, hit.mesh, dir, roundOf(name, this.worn.tune.volume < 0.6)) : null;
+          /* a head gone is the end of it; a round its hide stopped takes nothing; a share of the shot a pellet, less through a wall */
+          const total = damageAt(dist, this.state.w) * (w?.stopped ? 0 : w?.zone === "head" ? this.state.w.headshot_x : 1) * carry;
+          const dmg = Math.round(total * (index + 1) / count) - Math.round(total * index / count);
+          if (!w?.stopped) hit.creature.hurt([dir.x / n, dir.z / n], w?.burst ? 1e6 : w?.zone === "head" ? 2 : 1, { point: hit.point.clone(), damage: dmg, zone: w?.zone, burst: !!w?.burst });
+          this.hits.push({ id: hit.creature.id, dist: Math.round(dist * 10) / 10, damage: dmg, at: performance.now() });
+          if (this.hits.length > 20) this.hits.shift();
+          this.hitUntil = this.clock + 0.15;
+          this.popDamage(dmg);
+        } else {
+          this.impacts++;
+          this.burst(hit.point, hit.normal, this.tex.spark, count > 1 ? 2 : 9, 4.5);
+          this.dust(hit.point, hit.normal);
+          this.hole(hit.point, hit.normal, count > 1 ? .55 + Math.random() * .36 : .9 + Math.random() * .2);
+        }
+        break;
+      }
+      /* a block of the world */
+      const at = from.clone().addScaledVector(dir, vox.dist), dist = gone + vox.dist;
+      const normal = vox.face.some((v) => v) ? new THREE.Vector3(...vox.face) : dir.clone().negate();
+      blocks.index(ctx.worldRoot, at);
+      const mat = materialOf(vox.kind), full = energyAt(name, dist), e = full * carry;
+      const r = this.damage.hit(vox.at.join(","), mat, e);
+      this.impacts++; this.shred.blocks++; this.shred.energy.push(Math.round(e * 100) / 100); if (this.shred.energy.length > 60) this.shred.energy.shift();
+      const colour = blocks.colourAt(world, ...vox.at);
+      this.burst(at, normal, mat.name === "steel" || mat.name === "stone" || mat.name === "ore" ? this.tex.spark : this.tex.puff, count > 1 ? 2 : 6, 4);
+      this.dust(at, normal);
+      end = at;
+      if (!r.broke) {
+        /* a chip off it, and the hole the pellet left */
+        this.debris.throw(at.clone().addScaledVector(normal, 0.05), normal.clone().multiplyScalar(1.4 + e), mat, 1 + Math.round(mat.brittle * 2 * Math.min(2, e)), 0.9, colour);
+        this.hole(at, normal, count > 1 ? .5 + Math.random() * .3 : .9 + Math.random() * .2);
+        this.shred.chipped++;
+        if (kick.charge >= 0.6) this.blastAt(ctx, at.clone().addScaledVector(normal, 0.3), e * kick.charge * 0.5, true);
+        break;
+      }
+      blocks.breakAt(world, vox.at, vox.kind, true);
+      this.shred.broke++;
+      this.throwBlock(vox.at, dir.clone().multiplyScalar(1.5 + e * 1.2), mat, e, colour);
+      if (kick.charge >= 0.6) this.blastAt(ctx, at, e * kick.charge * 0.5, true);
+      if (r.left < 0.05 || full <= 0) break;
+      /* on through the gap it made */
+      carry = r.left / full; gone = dist + 0.02; from.copy(at).addScaledVector(dir, 0.02); this.shred.through++;
+    }
+    this.tracer(muzzle, end ?? eye.clone().addScaledVector(dir, 80));
+  }
+  /** 💥 BLAST96: a broken block's pieces: as many as its material breaks into, more for a harder hit, within the pool. */
+  private throwBlock(at: [number, number, number], push: THREE.Vector3, mat: Material, energy: number, colour?: THREE.Color) {
+    const n = Math.max(2, Math.round(mat.shards * Math.min(1.8, 0.6 + energy * 0.3)));
+    this.debris.throw(new THREE.Vector3(at[0] + 0.5, at[1] + 0.5, at[2] + 0.5), push, mat, n, 1 + mat.brittle, colour);
+  }
+  /**
+   * 💥 BLAST96: an explosion of `power` at `point`: it spreads out block by block (open air carries it, a block that breaks
+   * lets most of it on, one that holds shields what is behind), every block it reaches takes the falloff, the broken ones fly
+   * outward in pieces, and bodies take it by distance (a quarter behind a block that held). `small`: a round's own charge
+   * (no flash of its own, no feel). Returns what it did.
+   */
+  blastAt(ctx: GunCtx, point: THREE.Vector3, power: number, small = false) {
+    const world = ctx.world, blocks = ctx.blocks, R = blastRadius(power);
+    let broke = 0, reached = 0, hurt = 0;
+    if (world && blocks) {
+      blocks.index(ctx.worldRoot, point);
+      const res = propagate([point.x, point.y, point.z], power, (x, y, z) => blocks.solid(world, x, y, z), (x, y, z) => blocks.kindOf(world, x, y, z), this.damage);
+      let budget = small ? 24 : 160;
+      for (const c of res) {
+        reached++;
+        if (!c.broke || !c.material) continue;
+        const colour = blocks.colourAt(world, ...c.at);
+        blocks.breakAt(world, c.at, c.material.name === "plant" ? "plant" : "block", true);
+        broke++;
+        if (budget > 0) {
+          const out = new THREE.Vector3(c.at[0] + 0.5 - point.x, c.at[1] + 0.5 - point.y, c.at[2] + 0.5 - point.z).normalize().multiplyScalar(2 + c.energy * 2.5);
+          out.y += 1.5 + Math.random() * 2;
+          const n = Math.min(budget, Math.max(2, Math.round(c.material.shards * 0.6)));
+          this.debris.throw(new THREE.Vector3(c.at[0] + 0.5, c.at[1] + 0.5, c.at[2] + 0.5), out, c.material, n, 1.4 + c.material.brittle, colour);
+          budget -= n;
+        }
+      }
+    }
+    /* bodies in reach, by distance, shielded by a block that held between */
+    const box = new THREE.Box3(), mid = new THREE.Vector3();
+    for (const c of ctx.creatures()) {
+      if (c.alive && !c.alive()) continue;
+      box.setFromObject(c.root); if (box.isEmpty()) continue;
+      box.getCenter(mid);
+      const d = Math.max(0, box.distanceToPoint(point));
+      if (d >= R) continue;
+      const to = mid.clone().sub(point), len = to.length();
+      const shielded = !!(world && blocks && len > 0.3 && blocks.target(world, point, to.clone().normalize(), Math.max(0, len - 0.5)));
+      const dmg = Math.round(blastHurt(power, d, shielded) * this.state.w.damage * 1.5);
+      if (dmg <= 0) continue;
+      const n = Math.hypot(to.x, to.z) || 1;
+      c.hurt([to.x / n, to.z / n], 1, { point: mid.clone(), damage: dmg, zone: "body", burst: dmg >= this.state.w.damage * 4 });
+      this.hits.push({ id: c.id, dist: Math.round(d * 10) / 10, damage: dmg, at: performance.now() }); if (this.hits.length > 20) this.hits.shift();
+      hurt++;
+    }
+    if (!small) {
+      this.shred.blasts++;
+      this.worldLight.position.copy(point); this.flashUntil = this.clock + 0.12;
+      for (let i = 0; i < Math.min(8, 2 + Math.round(power * 1.5)); i++) {
+        const s = this.sprite(this.tex.puff, false, 0x8f8576, 0.6);
+        s.position.copy(point); s.scale.setScalar(0.4 + Math.random() * 0.4 * R);
+        this.add({ obj: s, t: 0, life: 1.4 + Math.random(), vel: new THREE.Vector3(Math.random() - 0.5, 0.4 + Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(2 + power), grow: 0.8, fade: true, kind: "smoke" });
+      }
+      this.burst(point, new THREE.Vector3(0, 1, 0), this.tex.spark, 18, 6 + power * 2);
+      postFeel("gun_fire", Math.min(2, 0.6 + power * 0.25), Math.random() < 0.5 ? -1 : 1);
+    }
+    const out = { broke, reached, hurt, radius: Math.round(R * 100) / 100 };
+    this.shred.lastBlast = out;
+    return out;
+  }
+  /** 💥 BLAST96: a charge thrown where you look (G with a gun in hand): it goes off on the first block or body, 40 blocks out at most. */
+  throwBlast(ctx: GunCtx | null = this.last, power = 6) {
+    if (!ctx) return null;
+    const cam = ctx.camera; cam.updateMatrixWorld();
+    const eye = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), dir = new THREE.Vector3(0, 0, -1).transformDirection(cam.matrixWorld);
+    const hit = this.cast(eye, dir, ctx), vox = ctx.world && ctx.blocks ? ctx.blocks.target(ctx.world, eye, dir, 40) : null;
+    const d = Math.min(hit?.dist ?? 40, vox?.dist ?? 40, 40);
+    const at = eye.clone().addScaledVector(dir, Math.max(0.5, d - 0.3));
+    this.audio.play("shot", Math.min(1.4, this.worn.tune.volume * 1.3), 0.55);
+    return this.blastAt(ctx, at, power);
+  }
+  /** 💥 BLAST96: forget the damage blocks have taken and every piece in the air (a new world, a test). */
+  resetShred() { this.damage.reset(); this.debris.reset(); this.shred = BLAST_STATS(); }
 
   /** A point on the model, through the hand view's screen and out into the world, `dist` blocks from the eye. */
   private toWorld(p: THREE.Vector3, cam: THREE.PerspectiveCamera, dist: number) {
@@ -448,9 +603,9 @@ export class GunPlay {
     s.scale.setScalar(0.12);
     this.add({ obj: s, t: 0, life: 0.7, vel: normal.clone().multiplyScalar(0.5).add(new THREE.Vector3(0, 0.15, 0)), grow: 0.6, fade: true, kind: "dust" });
   }
-  private hole(at: THREE.Vector3, normal: THREE.Vector3) {
+  private hole(at: THREE.Vector3, normal: THREE.Vector3, scale = 1) {
     const m = new THREE.Mesh(this.holeGeo, this.holeMat);
-    m.position.copy(at).addScaledVector(normal, 0.004);
+    m.scale.setScalar(scale); m.position.copy(at).addScaledVector(normal, 0.004);
     m.lookAt(at.clone().add(normal));
     m.rotateZ(Math.random() * Math.PI);
     this.fx.add(m);
@@ -517,6 +672,10 @@ export class GunPlay {
     if (dt > 0) this.flashFrames = Math.max(0, this.flashFrames - 1);
     this.flashLight.intensity = this.flash.visible ? 2.5 : 0;
     this.worldLight.intensity = this.flash.visible || this.clock < this.flashUntil + 0.02 ? 5 : 0;
+    /* 💥 BLAST96: the pieces fly and land on the blocks (as broken now) or the ground */
+    if (this.debris.mesh.parent !== this.fx) this.fx.add(this.debris.mesh);
+    const world = ctx.world, blocks = ctx.blocks;
+    const pieces = this.debris.step(dt, world && blocks ? (x, y, z) => blocks.solid(world, x, y, z) : null, (x, z) => ctx.heightAt(x, z));
     /* effects in the world */
     const g = -9.8;
     for (let i = this.live.length - 1; i >= 0; i--) {
@@ -549,7 +708,7 @@ export class GunPlay {
       }
     }
     this.drawHud();
-    return kicking || turning || falling || !!this.demo || this.live.some((f) => f.kind !== "case" || (f.vel?.lengthSq() ?? 0) > 0) || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.quick > 0 || this.trigger;
+    return pieces || kicking || turning || falling || !!this.demo || this.live.some((f) => f.kind !== "case" || (f.vel?.lengthSq() ?? 0) > 0) || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.quick > 0 || this.trigger;
   }
 
   /** After the world: the hand pass (depth cleared), at 70°, with the studio light and reflections. */
@@ -642,7 +801,7 @@ export class GunPlay {
       set: this.worn.tune, lamp: this.lamp.on, locked: this.locked,
       kick: Math.round(this.recoil.pitch * 1000) / 1000, flash: this.flash.visible, light: this.worldLight.intensity,
       fit: this.fit, outside: !!this.outside,
-      fx: this.live.length, cases: this.live.filter((f) => f.kind === "case").length, wounds: this.wounds.info(), over: Math.round(this.looked.k * 100) / 100, demo: this.demo?.clip ?? null, holes: this.holes.length, impacts: this.impacts, struck: this.struck,
+      fx: this.live.length, cases: this.live.filter((f) => f.kind === "case").length, wounds: this.wounds.info(), over: Math.round(this.looked.k * 100) / 100, demo: this.demo?.clip ?? null, holes: this.holes.length, impacts: this.impacts, struck: this.struck, shred: { ...this.shred, energy: this.shred.energy.slice(-12), debris: this.debris.count, thrown: this.debris.thrown, damaged: this.damage.size },
       hits: this.hits.length, lastHit: this.hits[this.hits.length - 1] ?? null, sounds: this.audio.played.slice(-8),
       /* each creature's box middle (for tests that aim at one) */
       targets: (this.last?.creatures() ?? []).map((c) => { const b = new THREE.Box3().setFromObject(c.root), m = b.getCenter(new THREE.Vector3()); return { id: c.id, at: [m.x, m.y, m.z].map((v) => Math.round(v * 100) / 100) }; }),
@@ -655,6 +814,7 @@ export class GunPlay {
     this.live = [];
     for (const h of this.holes) h.removeFromParent();
     this.holes = [];
+    this.debris.dispose(); this.damage.reset();
     this.fx.removeFromParent();
     this.hud?.remove();
     this.hud = null;

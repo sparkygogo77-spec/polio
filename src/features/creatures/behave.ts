@@ -135,7 +135,8 @@ export const SHEETS: Sheet[] = [
 /* 🔨 ANVIL (J, 11 Dec 2026: "the guns are in the sand box acting like mobs"): a gun is an item too (gun1911b_F). */
 export const ITEM = /lantern|(^|[\s_/.-])(ring|item|tool|sword|weapon|shield|staff|wand)s?([\s_/.-]|$)|(^|[\s_/.-])(gun|pistol|revolver|rifle|shotgun)s?(\d|[\s_/.-]|$)|(^|[^\d])1911|(^|[\s_/.-])(gundepth|arsenal)([\s_/.-]|$)|(^|[\s_/.-])gun1911|deagle|desert[\s_-]?eagle|(^|[\s_/.-])(an94|awm|fiveseven)([\s_/.-]|$)/i;
 /** By the model's name and its file's own name only: never the folders (J's whole library sits in "LanternLive" and
- *  the Helper's project is "lanterns"). */
+ *  the Helper's project is "lanterns"). True for anything without a life of its own: an item, a block or scenery
+ *  (🏙️ CITY96). Whether it is a held item (anvil, pickup) is `itemKind` in `models/anvil/items.ts`, never this. */
 export function isItem(name: string, url = ""): boolean {
   return thingOf(name, url) !== null;
 }
@@ -154,7 +155,15 @@ export const LAB_BLOCKS = ["diamond_block", "iron_block", "gold_block", "nether_
 const wordsOf = (s: string) => s.replace(/\.(glb|gltf|blend|bbmodel)$/i, "").replace(/([a-z])([A-Z])/g, "$1 $2").split(/[\s_/.\-]+/).filter(Boolean);
 /** A word without the take it carries: "ringten" ring, "gun10" gun, "lanterns" lantern. */
 const stem = (w: string) => w.replace(/(ten|\d+)$/i, "").replace(/s$/i, "");
-const fileOf = (url: string) => { const path = (() => { try { return new URL(url, "http://x").searchParams.get("path") ?? url; } catch { return url; } })(); return decodeURIComponent(path.split(/[?#]/)[0] ?? "").split(/[\\/]/).pop() ?? ""; };
+/** A file's own name from a path, a Helper URL (`…?path=creatures%2F…`) or one encoded again whole (🏙️ CITY96: a link
+ *  passed through a query of its own came in as `http%3A%2F%2F…`, and its file name was never read). */
+const fileOf = (url: string) => {
+  let s = url;
+  for (let i = 0; i < 3 && /%[0-9a-f]{2}/i.test(s.split(/[?#]/)[0] ?? ""); i++) { try { const d = decodeURIComponent(s); if (d === s) break; s = d; } catch { break; } }
+  const path = /[?&]path=([^&#]*)/.exec(s)?.[1];
+  if (path !== undefined) { s = path; for (let i = 0; i < 2 && /%[0-9a-f]{2}/i.test(s); i++) { try { s = decodeURIComponent(s); } catch { break; } } }
+  return s.split(/[?#]/)[0]!.split(/[\\/]/).pop() ?? "";
+};
 /** One name (or file name): "item", "block" or null. */
 function thingOfName(s: string): "item" | "block" | null {
   if (!s) return null;
@@ -171,7 +180,27 @@ function thingOfName(s: string): "item" | "block" | null {
  * still), else null (it lives). By its name and its file's own name, never the folders. Neither ever gets a mind, a
  * hunger, a creature's clip or a speech line.
  */
-export function thingOf(name: string, url = ""): "item" | "block" | null {
+/* 🏙️ CITY96 (J, 17 Dec: "why are my floating cities acting like animals"): architecture is scenery: it keeps its own
+   authored loop (a mill turning, a mail boat rising) where it was put, and is no animal (no mind, needs, thoughts,
+   wandering, senses or fights) and no item (no anvil, no pickup). Told by its file's own name or its label, by the
+   exported families below, or (any future export, whatever its name) by a tag in the GLB: `extras.kind` on the scene
+   or a top node, which three.js hands over as `userData.kind` ("scenery", "architecture", "building" or "structure"). */
+const ARCHITECTURE = /^(?:astra\d+[_ -]city[_ -]|city[_ -](?:cathedral|hall|houses|market|smithy|stall)(?:[_ .-]|$))/i;
+const SCENERY_TAG = /^(scenery|architecture|building|structure)$/i;
+/** The model's name or file says it is architecture. Never a folder, never a creature like city_guard. */
+export function isScenery(name: string, url = ""): boolean {
+  return ARCHITECTURE.test(fileOf(url)) || ARCHITECTURE.test(name.trim());
+}
+type Tagged = { userData?: Record<string, unknown>; children?: Tagged[]; parent?: unknown };
+/** The loaded model carries a scenery tag (its scene, or a node up to two levels down: a stage wraps the file's scene). */
+export function taggedScenery(o: Tagged | null | undefined, depth = 2): boolean {
+  if (!o) return false;
+  const u = o.userData ?? {}, k = u.kind ?? u.polioKind ?? (u.polio as { kind?: unknown } | undefined)?.kind;
+  if (typeof k === "string" && SCENERY_TAG.test(k)) return true;
+  return depth > 0 && (o.children ?? []).some((c) => taggedScenery(c, depth - 1));
+}
+export function thingOf(name: string, url = ""): "item" | "block" | "scenery" | null {
+  if (isScenery(name, url)) return "scenery";
   const a = thingOfName(name), b = thingOfName(fileOf(url));
   return a === "item" || b === "item" ? "item" : a ?? b;
 }

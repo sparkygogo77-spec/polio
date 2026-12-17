@@ -64,10 +64,11 @@ import { OpenInSandbox } from "@/features/hub/sandui/OpenInSandbox";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, rateKey, slideKind, type OnAnswer } from "./RoundSwap";
 import { tally } from "@/features/rounds/rateRules";
 import type { AllAsk } from "./panel/PaneQuestionAll";
+import { heldKind } from "@/features/models/held/fit";
 import { bigOnOpen, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { SandboxWork } from "./taskline/SandboxWork";
-import { WorkLog } from "./replies/WorkLog";
+import { TaskLine } from "./taskline/TaskLine";
 import { HeadControlsKey, HeadTasks, HeadTasksKey, PanePeek, useHeadControls } from "./replies/HeadTasks";
 import { SmallQuestions } from "./replies/SmallQuestions";
 import { wantSmallAsk } from "./replies/SmallAsk";
@@ -1893,7 +1894,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const bigSlide = slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)] ?? null : null;
   React.useEffect(() => {
     if (!bigSlide) return;
-    const key = bigOnOpen(bigSlide.kind, optionsOf(bigSlide));
+    const choices = optionsOf(bigSlide); const key = bigOnOpen(bigSlide.kind, choices) ?? choices.find(o => heldKind(o.model ?? "", o.glb ?? "") === "gun")?.key;
     if (!key) return;
     setFill(true);
     if (useWantOption.getState().want?.id !== bigSlide.id) wantOption(bigSlide.id, key);
@@ -2009,7 +2010,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       const at = slides.findIndex((x) => x.id === sl.id);
       if (at < 0) { if (hasTakes(optionsOf(sl))) showWordQuestion(sl, null); return; }
       showInChat(at, null);
-      if (!hasTakes(optionsOf(sl))) setFill(true);
+      const choices = optionsOf(sl); if (!hasTakes(choices) || choices.some(o => heldKind(o.model ?? "", o.glb ?? "") === "gun")) setFill(true);
     },
     /* 🔍 ONE TAKE (J, 1 Dec: "Clicking on the image here should only open the SINGLE one I clicked on instead of every
        single one in the round"): a press on one take's picture opens that take alone (a model take in the model view, a
@@ -2355,16 +2356,18 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {/* 🎛️ PANEL2 (J's e3, e9): top right, Show chats by colour and the orbit's fold (no row of their own above the panel). */}
                     {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}>{/* 📝 NOTES (J, 10 Dec, drag mode 13: Remove "Showing the day to day coordinator"): the seat switch is gone from the head. */}{col.coord ? <HeadControlsKey /> : <><ChatSize tone={cc.outer} /><RingsFilter /><OrbitPress count={ringN} /></>}</span> : null}
                   </div>
-                  {isDocked && col.coord ? col.coord.code === "C96" ? <SandboxWork dock /> : <WorkLog chat={col.coord} scrub={(s) => scrub(priv, s)} /> : null}
-                  {isDocked && col.coord && col.coord.code !== "C96" ? <HeadTasks coord id={col.coord.id} scrub={(s) => scrub(priv, s)} /> : null}
+                  {/* 📊 PANEL96 (J, note 2388: "all of these should be one dynamic status line interface"): the work log, the
+                      task list, the background work and the Latest block are one task line, every agent in its colour. */}
+                  {isDocked && col.coord ? col.coord.code === "C96" ? <SandboxWork dock /> : <TaskLine coord={col.coord} chats={everyChat} tones={tones} coordTone={cc.inner} scrub={(s) => scrub(priv, s)}><HeadTasks coord id={col.coord.id} scrub={(s) => scrub(priv, s)} /></TaskLine> : null}
                   {col.coord ? (
                     <>
                       {/* Marks 10 and 41: the head's details as blocks J moves himself. */}
                       <HeadBlocks order={blocks} onOrder={(o) => { setBlocks(o); keep(BLOCKS_KEY, o); }} render={(b) => {
                         const k = col.coord!;
-                        if (isDocked && k.code === "C96") return null;
                         /* 🪐 SKY (6:30 pm): docked, the model is a very small drop-down by the message box instead. */
                         if (b === "model" && isDocked) return null;
+                        /* 📊 PANEL96: docked, Doing now and Latest are rows of the one task line above. */
+                        if (isDocked) return null;
                         if (b === "model") return <ModelChip chat={k} asked={models[k.id] ?? null} priv={priv} onAsk={(m, e) => askModel(k, m, e)} />;
                         const t = b === "doing" ? k.note : k.last;
                         return words && t ? <p data-manager-head-details="" className="m-0" style={{ fontSize: 11.5, color: INK, overflowWrap: "anywhere" }}>{scrub(priv, t)}</p> : null;

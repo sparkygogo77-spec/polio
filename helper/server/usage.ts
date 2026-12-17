@@ -72,14 +72,30 @@ function briefNotes(handovers: string, brief: unknown, since: string): Note[] {
   } catch { return []; }
 }
 
+// Two large inputs are shared by all open usage views. Recheck both files on every
+// read. Keep live session numbers, account readings and sanitisation per request.
+const snapshots = new Map<string, { stamp: string; value: unknown }>();
+function snapshot(file: string) {
+  const stat = statSync(file, { bigint: true });
+  const stamp = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join("/");
+  const hit = snapshots.get(file);
+  if (hit?.stamp === stamp) return hit.value;
+  const value: unknown = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  if (stat.size >= 65536n) {
+    if (snapshots.size >= 2 && !hit) snapshots.clear();
+    snapshots.set(file, { stamp, value });
+  }
+  return value;
+}
+
 export function readUsage(handovers: string): UsageRead {
   const at = usageFilesFor(handovers);
   let u: { updated?: unknown; chats?: Record<string, Record<string, unknown>> };
-  try { u = JSON.parse(readFileSync(at.usage, "utf8")); } catch { return { ok: false, error: "no usage.json on this PC yet" }; }
+  try { u = snapshot(at.usage) as typeof u; } catch { return { ok: false, error: "no usage.json on this PC yet" }; }
   /* lanes.json rows: a colour J picked, and the live context of a chat usage.json has not read yet. */
   const rows = new Map<string, Record<string, unknown>>();
   try {
-    const l = JSON.parse(readFileSync(at.lanes, "utf8")) as { coordinators?: { id?: string; colour?: unknown; chats?: Record<string, unknown>[] }[] };
+    const l = snapshot(at.lanes) as { coordinators?: { id?: string; colour?: unknown; chats?: Record<string, unknown>[] }[] };
     for (const c of l.coordinators ?? []) {
       if (c.id) rows.set(c.id, { ...(rows.get(c.id) ?? {}), colour: c.colour, kind: "coordinator" });
       for (const x of c.chats ?? []) if (typeof x.id === "string") rows.set(x.id, { ...x, runBy: x.runBy ?? c.id });

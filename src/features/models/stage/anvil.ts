@@ -17,7 +17,7 @@ import { ITEMS, type HeldItem } from "@/features/play/hotbar";
 import { savedSize } from "@/features/creatures/sizes";
 import type { ModelStage } from "../viewer";
 import { baseName, gameScale, itemKind, layAxes, nextName, onAnvil, type ItemRef } from "../anvil/items";
-import { isBlock } from "@/features/creatures/behave";
+import { isBlock, isScenery, taggedScenery } from "@/features/creatures/behave";
 import { makeAnvil } from "../anvil/pixels";
 import { heldKind } from "../held/fit";
 import { PersonBody } from "@/features/creatures/companion/body";
@@ -302,7 +302,10 @@ export class Anvil {
 const savedFor = (url?: string) => { const s = url ? savedSize(url) : null; return s ? Math.max(0.5, Math.min(2, s)) : 1; };
 
 /** The view's own model is an item (it has no life of its own: it lies on the anvil). */
-export function mainIsItem(this: ModelStage): boolean { return onAnvil(this.name, this.src ?? "") || mainIsBlock.call(this); }
+export function mainIsItem(this: ModelStage): boolean { return mainIsScenery.call(this) || onAnvil(this.name, this.src ?? "") || mainIsBlock.call(this); }
+/** 🏙️ CITY96: the view's own model is architecture (a floating city): by its name, file or GLB tag. It has no life
+ *  and is no item: it keeps its own loop where it stands, and never goes on the anvil. */
+export function mainIsScenery(this: ModelStage): boolean { return isScenery(this.name, this.src ?? "") || taggedScenery(this.root as never); }
 /** 💍 ITEMFIX (J: "it thinks my gold blcok is nesting"): the view's own model is a block: no mind, placed as a block. */
 export function mainIsBlock(this: ModelStage): boolean { return isBlock(this.name, this.src ?? ""); }
 /** 💍 ITEMFIX: the world is up and this model is a block: one block big, square in its cell on the ground, still. */

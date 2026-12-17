@@ -197,6 +197,7 @@ export function rateWords(r: Rates, o: { kind?: Kind; round?: readonly RatedOpti
     const mine = r.reasons.flatMap((id) => { const x = (o.kind ? REASONS[o.kind].find((y) => y.id === id) : undefined) ?? EVERY.find((y) => y.id === id); return x && x.side === side ? [x.say.toLowerCase()] : []; });
     if (mine.length) lines.push(`${SIDE[side].word}: ${mine.join(", ")}.`);
   }
+  for (const reason of r.reasons) if (reason.startsWith("Design · ")) lines.push(reason);
   const parts = Object.entries(r.parts).sort((a, b) => b[1] - a[1]);
   if (parts.length) lines.push(`Parts of this one: ${parts.map(([p, n]) => `${p.toLowerCase()} ${n}/10`).join(", ")}.`);
   if (o.round && hasRates(r)) {

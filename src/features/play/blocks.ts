@@ -125,6 +125,8 @@ export class BlockEdits {
     if (this.broken.has(k)) return false;
     return this.drawn.has(k) || base.solid(x + 0.5, y + 0.5, z + 0.5);
   }
+  /** 💥 BLAST96: the kind of block here (placed, drawn or in the ground), for what a round or a blast does to it. */
+  kindOf(base: Pick<World, "blockAt">, x: number, y: number, z: number): string { return this.kindAt(base, x, y, z); }
   private kindAt(base: Pick<World, "blockAt">, x: number, y: number, z: number): string {
     const k = key(x, y, z), o = this.own.get(k);
     if (o) return o.kind;

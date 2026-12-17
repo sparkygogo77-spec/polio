@@ -27,7 +27,7 @@ import { registerSettings } from "@/features/tune/registry";
 import { Stitch, chainOpening, pairsOpening } from "./stitch";
 import { BITE, biteStyleOf, startBite, stepBite, type Bite } from "./bite";
 import { LegStand } from "./legReach";
-import { Patrol, mayBe, sheetOf, type Sheet, isItem, isBlock } from "./behave";
+import { Patrol, mayBe, sheetOf, type Sheet, isItem, isBlock, isScenery, taggedScenery } from "./behave";
 import { Ragdoll } from "./ragdoll";
 import { Drips } from "./drip";
 
@@ -394,27 +394,42 @@ export class HeadLook {
   private pre = new THREE.Quaternion();
   private had = false;
   yaw = 0;
+  /** 🦣 MOTION96: the most it may turn (radians). A spider's head is one piece with its body (no neck): it never turns on its own. */
+  readonly most: number;
+  /** 🦣 MOTION96: the creature's front in the head parent's own frame, taken the first time it looks (`heading` alone
+   *  missed every turn the clip itself makes: a wall clip's 180° root turn read as a 70° head twist). */
+  private front: THREE.Vector3 | null = null;
+  private up: THREE.Vector3 | null = null;
   constructor(body: THREE.Object3D) {
     let head: THREE.Object3D | null = null;
     body.traverse((o) => { if (!head && /(^|_)(head|skull)(_|$)|_head\d*$/i.test(o.name) && !/headlight|header/i.test(o.name)) head = o; });
     this.head = head;
+    this.most = /spider|tarantula|scorpion|(^|_)tick|(^|_)mite/i.test(`${body.name} ${(head as THREE.Object3D | null)?.name ?? ""}`) ? 0 : 1.22;
   }
   /** Before the clip plays: the head as it was before the turn was added. */
   restore() { if (this.head && this.had) { this.head.quaternion.copy(this.pre); this.had = false; } }
   /** After the clip played: turn the head toward `at` from a body facing `heading` (world yaw). */
-  apply(heading: number, at: THREE.Vector3 | null, dt: number) {
+  apply(heading: number, at: THREE.Vector3 | null, dt: number, clip = "") {
     const h = this.head;
     if (!h) return;
+    void clip;
+    /* 🦣 MOTION96: a fused head (a spider's) keeps the clip's own pose in every clip, not only the dash. */
+    if (!this.most) { this.yaw = 0; return; }
+    const parent = h.parent;
+    const pw = parent ? parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+    if (!this.front) { const inv = pw.clone().invert(); this.front = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading)).applyQuaternion(inv); this.up = new THREE.Vector3(0, 1, 0).applyQuaternion(inv); }
+    /* Its real front now (the clip's own turns, tips and climbs included); on a wall or upside down it does not look. */
+    const fw = this.front.clone().applyQuaternion(pw);
+    const upright = Math.abs(fw.y) < 0.6 && this.up!.clone().applyQuaternion(pw).y > 0.3;
     let want = 0;
-    if (at) {
+    if (at && upright) {
       const p = h.getWorldPosition(new THREE.Vector3());
-      want = Math.max(-1.22, Math.min(1.22, turnTo(heading, Math.atan2(at.x - p.x, at.z - p.z))));
+      /* A target on top of it (an item opened at its own spot) has no direction: it does not chase that noise round. */
+      if (Math.hypot(at.x - p.x, at.z - p.z) > 0.3) want = Math.max(-this.most, Math.min(this.most, turnTo(Math.atan2(fw.x, fw.z), Math.atan2(at.x - p.x, at.z - p.z))));
     }
     this.yaw += (want - this.yaw) * Math.min(1, dt * 5);
     if (Math.abs(this.yaw) < 1e-3) return;
     this.pre.copy(h.quaternion); this.had = true;
-    const parent = h.parent;
-    const pw = parent ? parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
     const world = pw.clone().multiply(h.quaternion);
     const turned = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw).multiply(world);
     h.quaternion.copy(pw.invert().multiply(turned));
@@ -482,6 +497,8 @@ export class Guest {
   auto = true;
   /** 🌫 SANDREAL3: a held thing (a lantern, a ring), not an animal: it never thinks, wanders or follows. */
   readonly item: boolean;
+  /** 🏙️ CITY96: architecture (a floating city): it plays its own loop where it was put; no mind, no needs, no hits, no anvil. */
+  readonly isCityScenery: boolean;
   /** 💍 ITEMFIX: a block (gold_block_A): it stands on the block grid, one block big, solid and still, and plays nothing. */
   readonly block: boolean;
   /** 🌊 SIMVIEW3: it lives in water (a shark, a fish, a crab of the sea floor): placed in water and kept there. */
@@ -565,7 +582,9 @@ export class Guest {
     }
     if (o.face) {
       const turn = turnTo(this.heading, Math.atan2(o.face[0] - this.base.x, o.face[1] - this.base.z)), most = Math.min((1.3 * t) / Math.sqrt(this.size), turnRateOf(this.mass) * 0.6 * t);
-      if (Math.abs(turn) > 0.12) this.heading += Math.max(-most, Math.min(most, turn));
+      /* 🦣 MOTION96: what it watches stands on it (an item opened at its spot): no direction, so it does not spin after the noise. */
+      const near = Math.hypot(o.face[0] - this.base.x, o.face[1] - this.base.z) < Math.max(0.8, this.radius);
+      if (!near && Math.abs(turn) > 0.12) this.heading += Math.max(-most, Math.min(most, turn));
       this.lookSpot = new THREE.Vector3(o.face[0], this.base.y + 1, o.face[1]);
     } else this.lookSpot = null;
     return true;
@@ -585,7 +604,8 @@ export class Guest {
     /* 🦖 BEHAVE: its behaviour sheet; one of the water (a reef crab: J, "shouldnt be able to leave water") is never let out of it. */
     this.sheet = sheetOf(name + " " + url);
     /* 🌫 SANDREAL3: a lantern, a ring, an item: no mind of its own (`behave.ts` ITEM). */
-    this.item = isItem(name, url);
+    this.isCityScenery = isScenery(name, url) || taggedScenery(root);
+    this.item = isItem(name, url) || this.isCityScenery;
     this.block = isBlock(name, url);
     if (this.item) this.auto = false;
     this.water = water || this.sheet?.habitat === "water";
@@ -644,10 +664,11 @@ export class Guest {
     /* 🕷 MOBSET: the species' whole movement set (borrowed from a same-rig sibling, else made). */
     /* 💍 ITEMFIX (J: "my rings are for some reason letting villagers be because they ate?"): a thing keeps only its own
        clips: no walk, eat or sleep borrowed from a creature or made for it. */
-    const clips = isItem(name, url) ? mergeParts(gltf.animations ?? []) : await fillClips(url, gltf.scene, mergeParts(gltf.animations ?? [])).catch(() => gltf.animations ?? []);
+    const clips = isItem(name, url) || taggedScenery(gltf.scene) ? mergeParts(gltf.animations ?? []) : await fillClips(url, gltf.scene, mergeParts(gltf.animations ?? [])).catch(() => gltf.animations ?? []);
     const g = new Guest(id, name, url, gltf.scene, clips, opts.floor, opts.y, seed, !!opts.water);
     g.measureSwims();
-    g.restNow(1 + g.r() * 2);
+    if (g.isCityScenery && clips[0]) g.hold(clips[0].name);
+    else g.restNow(1 + g.r() * 2);
     g.mixer.update(0);
     g.lift = -footGap(g.root, g.body, g.props);
     g.measureTall();
@@ -865,7 +886,7 @@ export class Guest {
    * 🌊 SIMVIEW3: on one part of its body (J: "getting hurt in specific area"): that part alone flashes red.
    */
   hurt(by = 4, part?: string, blow?: Blow): boolean {
-    if (this.status.dead) return false;
+    if (this.status.dead || this.isCityScenery) return false;
     this.flash(part);
     this.mind?.feel("hit");
     /* ⚔ FIGHTS: the blow's knockback and stagger land on its fighter; struck while not fighting, it turns on the one
@@ -985,11 +1006,13 @@ export class Guest {
   /** 🧰 SANDPANELS: the held clip lets go; it lives on its own again. */
   letLive() {
     if (!this.holding) return;
+    if (this.isCityScenery) return;
     this.holding = ""; this.auto = true; this.mind.held = false;
     this.restNow(1);
   }
 
   play(name: string) {
+    if (this.isCityScenery) { this.hold(name); return; }
     const c = this.clips.find((x) => x.name === name);
     if (!c || this.status.dead) return;
     /* A clip you press overrides its mind for that one thing (it picks again when it is done). */
@@ -1287,6 +1310,14 @@ export class Guest {
   step(dt: number, ground: (x: number, z: number) => number | null) {
     this.groundFn = ground;
     if (this.block) { this.stillBlock(ground); return; }
+    if (this.isCityScenery) {
+      this.root.position.copy(this.base);
+      if (this.floor) this.root.position.y += this.lift * this.size;
+      this.root.rotation.y = this.heading - this.face;
+      this.mixer.timeScale = this.pace;
+      this.mixer.update(dt);
+      return;
+    }
     if (this.fighter && (this.task?.kind !== "fight" || !this.foe)) this.fighter = null;
     const pace = this.pace, t = dt * pace;
     this.headLook.restore();
@@ -1400,7 +1431,7 @@ export class Guest {
     /* 🕷 MOBSET: a land creature under water holds its breath, bubbles rising, then drowns (`breath.ts`). */
     if (!this.water && this.wet) { const head = this.body.getWorldPosition(new THREE.Vector3()); head.y += this.radius * 0.4; const top = this.wet.water(head.x, head.z); const d = this.breath.step(dt, top !== null && head.y < top, head, top, this.root.parent, this.size); if (d) this.hurt(d); }
     const foeAt = this.foe?.at() ?? null;
-    this.headLook.apply(this.heading, foeAt ? foeAt.clone().setY(foeAt.y + this.foe!.radius() * 0.5) : this.lookAt?.() ?? this.lookSpot, dt * MOVE_TUNE.animSpeed);
+    this.headLook.apply(this.heading, foeAt ? foeAt.clone().setY(foeAt.y + this.foe!.radius() * 0.5) : this.lookAt?.() ?? this.lookSpot, dt * MOVE_TUNE.animSpeed, this.baseName);
     if (this.headLook.yaw) this.stitch.rejoin(this.headLook.head);
     if (this.props.length) {
       const on = (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning()).map((a) => a.getClip());

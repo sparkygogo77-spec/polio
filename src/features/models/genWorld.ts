@@ -22,6 +22,15 @@ const PLANT_COLOUR: Record<string, string> = { kelp: "#3f7a2e", seagrass: "#5aa0
 const TREE_COLOUR = { oak: { log: "#6b5233", leaf: "#4c8a2a" }, birch: { log: "#d9d5c9", leaf: "#6c9c45" } } as const;
 const UNDER: Record<string, string> = { sand: "#c4b47a", gravel: "#6f6a66", clay: "#878f9c", grass: "#7a5636", dirt: "#6b4a2e", stone: "#6c6c6c" };
 
+// One terrain seed per page, shared by inspection and generated Play worlds.
+function pageSeed() {
+  if (typeof window === "undefined") return 5;
+  const fixed = new URLSearchParams(window.location.search).get("seed");
+  if (fixed && /^\d{1,9}$/.test(fixed)) return Number(fixed);
+  return crypto.getRandomValues(new Uint32Array(1))[0]! % 1000000000;
+}
+export const builderSeed = pageSeed();
+
 export class GenWorld {
   readonly group = new THREE.Group();
   private chunks = new Map<string, THREE.Object3D>();
@@ -41,7 +50,7 @@ export class GenWorld {
   /** 🌍 ONEWORLD: the one World this draws (the player and the creatures ask it). */
   readonly world: World;
 
-  constructor(readonly ground: Ground, readonly seed = 5) {
+  constructor(readonly ground: Ground, readonly seed = builderSeed) {
     this.world = genWorld(ground, seed);
     this.group.name = `gen_${ground}`;
     /* 🌊 SIMVIEW3: the land has lakes; their top (the water squares are built per chunk, 🌍 SANDWORLD) */

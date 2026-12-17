@@ -3,6 +3,7 @@
  * the frame it draws, and putting the stage away. Moved out of `viewer.ts` unchanged: each function runs as a
  * ModelStage method (`this` is the stage), and ModelStage keeps a one-line stand-in that calls it.
  */
+import { traces } from "./frameTrace";
 import type { ModelStage } from "../viewer";
 import { MOVE_TUNE } from "@/features/creatures/moveTune";
 import { comfortAmount } from "@/features/playtest/feel/comfort";
@@ -15,6 +16,9 @@ import { setHandLight } from "../light/hand";
 
 /** One turn of the loop: `now` is the browser's clock, `dt` the turntable's step (0.1 s at most). */
 export function stepTurn(this: ModelStage, now: number, dt: number) {
+  const monitor = traces.get(this);
+  const trace = this.world && !document.hidden ? monitor : undefined;
+  monitor?.start(now, this.guests.length, !!trace);
   if (this.turntable) this.spin(this.turntableSpeed * dt);
   /* What plays keeps the clock's time even when frames come slowly (the 0.1 s cap is for the turntable's steps). */
   const clock = performance.now();
@@ -26,9 +30,13 @@ export function stepTurn(this: ModelStage, now: number, dt: number) {
   const held = this.paused || !!this.replaying;
   if (this.mixer && !held) { this.mainBend?.undo(); this.mainStitch?.undo(); this.mixer.update(real); this.knitMain(); this.dirty = true; }
   /* 🧠 SMARTMOBS: everyone here senses and thinks before anyone moves. */
+  trace?.phase(0);
   if (this.world && !held) smart.stepSmart.call(this, real);
   if (this.life && !held) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
   if (this.guests.length && !held) this.stepGuests(real);
+  trace?.phase(1);
+  if (this.loose.length) trace?.mark("debris");
+  if (this.flyer?.on) trace?.mark("play");
   if (this.world && this.gen && !held) smart.stepGodwalk.call(this, real);
   /* 🧟 ZOMBIESAND: the Zombies mode (rounds, zombies, the 1911), when it is on. */
   if (this.zombieMode?.on && !held) { this.zombieMode.step(real); this.isDirty = true; }
@@ -48,7 +56,7 @@ export function stepTurn(this: ModelStage, now: number, dt: number) {
   /* 🌫 SANDREAL (J, 10 Dec: "when i pause in between animations it teleports the mob? shouldnt be possible"): paused,
      the head keeps the turn it had (no time passes for it). Its turn was taken off every frame and only put back
      while playing, so on pause the head, and with it the jaw and the beam, swung back to the clip's own pose. */
-  if (this.world && this.mainHead && this.life) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, this.paused ? 0 : real * MOVE_TUNE.animSpeed); if (this.mainHead.yaw) this.mainStitch?.rejoin(this.mainHead.head); }
+  if (this.world && this.mainHead && this.life) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, this.paused ? 0 : real * MOVE_TUNE.animSpeed, this.life.baseName); if (this.mainHead.yaw) this.mainStitch?.rejoin(this.mainHead.head); }
   /* 🔊 SOUNDEAR: everyone is heard where they are, at their clip's own marks. */
   hearStage(this, held);
   if (this.thoughts) this.drawThoughts();
@@ -56,6 +64,8 @@ export function stepTurn(this: ModelStage, now: number, dt: number) {
   if (this.fish && !this.paused) this.stepFishNow(real);
   /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
   const moved = this.controls.update();
+  if (moved) trace?.mark("camera");
+  trace?.phase(2);
   /* 🔮 FABLEVIEW: new things in the scene get their shaders compiled off the main thread first; the page stays alive. */
   if ((moved || this.isDirty) && this.warmUp()) this.isDirty = true;
   else if (moved || this.isDirty) {
@@ -69,6 +79,7 @@ export function stepTurn(this: ModelStage, now: number, dt: number) {
     if (this.world) drawAsOne(this.scene, [...(this.root && !this.mainIsItem() ? [this.root] : []), ...this.guests.filter((g) => !g.item).map((g) => g.root)], this.camera, this.renderer.domElement.height, () => this.draw());
     else this.draw();
   } else this.lastDrawn = 0;
+  trace?.phase(3);
 }
 
 /** Draws one frame: through the true light when floating. */

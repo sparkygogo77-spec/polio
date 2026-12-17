@@ -448,7 +448,7 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
         <div data-pane-controls="" className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
           <SizeSlider attr="guest-size" value={size} apply={(v) => { setSize(v); g.setSize(v); }} url={m.url} name={m.name} />
           <Advanced id="guest" note="pace"><Slider label="Pace" attr="guest-pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); g.pace = v; }} /></Advanced>
-          {itemKind(m.name, m.url) ? null : <><label className="flex items-center gap-2" style={{ color: DIM }} title="Off: it stands and only does what you press here">
+          {itemKind(m.name, m.url) || g.item ? null : <><label className="flex items-center gap-2" style={{ color: DIM }} title="Off: it stands and only does what you press here">
             <input type="checkbox" data-guest-auto="" checked={g.auto} onChange={(e) => { g.auto = e.target.checked; }} />Lives on its own
           </label>
           {/* 🖼 SHOWCASE: one Hurt only: the action grid's (with Hurt where) */}

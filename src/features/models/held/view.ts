@@ -18,6 +18,8 @@ import * as THREE from "three";
 import { sightFov } from "./place";
 import { onWorn } from "@/features/skins/worn";
 import { HandMotion } from "@/features/play/hand";
+import { PracticeBoard } from "./PracticeBoard";
+import { shotMotion } from "../../play/shotPattern";
 import { Recoil } from "@/features/play/gunRules";
 import { HandLamp, wearSet, type Worn } from "@/features/play/gunSet";
 import { groupOf, slotOf } from "@/features/models/anvil/forgeRules";
@@ -44,8 +46,8 @@ export type Side = "front" | "right" | "behind";
 export const SIDES: readonly Side[] = ["front", "right", "behind"];
 /** A part of the gun found on the screen, for its rating box. */
 export type Tag = { part: string; group: string | null; x: number; y: number; off: boolean; /** what the part is made of (its meshes' points), so the same part in another option is known */ sig: string };
-/** The parts worth a box of their own; anything else of the model is not asked about. */
-const RATED = /^(Sight|Light|Laser|Silencer|Compensator|Magazine|Grip|Slide|Barrel|Stock|Trigger|Hammer|Frame|Handguard|Receiver)$/;
+/** Attachment slot labels in the design view. */
+
 const KIND_PART: Record<string, string> = { Magazine: "Magazine", Light: "Light", Laser: "Laser", Silencer: "Silencer", Sight: "Sight", Grip: "Grip" };
 /** 💍 RINGTEN2: the ring's light on your own fist is this much of its light on you (the fist is a hand's breadth from it). */
 const FIST = 0.03;
@@ -61,19 +63,25 @@ export class HeldStage {
   readonly r: THREE.WebGLRenderer;
   private yard = new THREE.Scene();
   private table = new THREE.Scene();
+  private shade = new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({
+    vertexShader: "varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }",
+    fragmentShader: "varying vec2 v; void main(){ gl_FragColor=vec4(.025,.045,.085,.32+.34*smoothstep(.18,.72,length(v-.5))); }",
+    transparent:true, depthTest:false, depthWrite:false
+  }));
   private hand = new HandPass();
   private hands = new FpHands();
   private man = new HeldMan();
   private eye = new THREE.PerspectiveCamera(70, 1, 0.05, 90);
   private cam = new THREE.PerspectiveCamera(38, 1, 0.05, 90);
   private lens = new THREE.PerspectiveCamera(30, 1, 0.01, 60);
+  private backdrop: THREE.Scene;
   private spin = new THREE.Group();
   private alone: HeldCopy | null = null;
   private named = "";
   private part: THREE.Object3D | null = null;
   /** 🎛 SANDGUN3 (J, 16 Dec, note 168: "cant move in here, it should be a simulation of the builder … want it to look the same"):
    *  the Builder's own generated world (grass, trees, lakes), you walk it with WASD; a target ahead and a lava pool beside you. */
-  private gen = new GenWorld("land", 11);
+  private gen = new GenWorld("land");
   private world = new THREE.Group();
   private me = { x: 0, z: 0, y: 0 };
   private lavaLight = new THREE.PointLight(0xff6a1c, 0, 9, 1.6);
@@ -100,6 +108,23 @@ export class HeldStage {
   private fistLight = new THREE.PointLight(0x3cff6e, 0, 0.6, 2);
   private motion = new HandMotion();
   private recoil = new Recoil();
+  private sequence = 0;
+  readonly board = new PracticeBoard();
+  resetBoard() {
+    this.take(); this.yaw = this.pitch = 0;
+    this.board.reset();
+    this.board.root.position.set(this.me.x, this.me.y + EYE, this.me.z + 5);
+    this.world.add(this.board.root);
+    this.dirty = true; this.onChange?.(); this.wake();
+  }
+  blastBoard() {
+    this.placeEye(this.eye.aspect || 1);
+    this.board.strike(this.eye, this.named, this.sequence, this.aim, true);
+    this.dirty = true; this.onChange?.(); this.wake();
+  }
+  clearBoard() {
+    this.board.root.removeFromParent(); this.dirty=true; this.onChange?.(); this.wake();
+  }
   /** 🎛 SANDGUN2 (J, 15 Dec: "every shot needs to feel heavy"; "give me a better kickbacks physics"): each shot kicks as hard as
    *  the gun's own numbers (its card's degrees up against the plain 1911's 6, times the anvil's Kick), pushes the view out
    *  3.5% and back over half a second, and takes up to 12% x (kick / 4°) off the walk, as 🎯 GUNFEEL does in game. */
@@ -126,7 +151,7 @@ export class HeldStage {
   private dead = false;
   private dirty = true;
   /** The parts of the gun by itself that get a rating box, found once for each model. */
-  private rated: { part: string; group: string | null; o: THREE.Object3D }[] = [];
+  private rated: { part: string; group: string | null; meshes: THREE.Mesh[] }[] = [];
   model: HeldModel | null = null;
   moves: Move[] = [];
   now: Move | null = null;
@@ -172,10 +197,12 @@ export class HeldStage {
     /* the laser: a bright core and a soft glow, drawn over what it lands on, lighting nothing */
     const tex = softDot(), sprite = (size: number, op: number) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xff2a2a, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false })); s.scale.setScalar(size); s.renderOrder = 5; return s; };
     this.laser.add(sprite(0.05, 0.55), sprite(0.016, 1)); this.laser.visible = false; this.laser.name = "laser_dot";
-    const t = this.table; t.background = new THREE.Color(0x15152a); t.add(new THREE.HemisphereLight(0xeaf0ff, 0x40405c, 1.5)); const key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(1.2, 2, 2.4); t.add(key, this.spin);
+    const t = this.table; t.background = null;
+    this.shade.frustumCulled = false; this.shade.renderOrder = -100;
+    const backdrop = new THREE.Scene(); backdrop.add(this.shade); this.backdrop = backdrop; t.add(new THREE.HemisphereLight(0xeaf0ff, 0x40405c, 1.15)); const key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(1.2, 2, 2.4); t.add(key, this.spin);
     this.hand.scene.add(this.hands.group, this.fistLight);
     this.glow.shadow.mapSize.set(256, 256); this.glow.shadow.camera.near = 0.02; this.glow.shadow.bias = -0.002;
-    void room(this.r).then((e) => { if (this.dead) return; this.table.environment = e; this.yard.environment = e; this.yard.environmentIntensity = this.night ? 0.06 : 0.35; this.dirty = true; });
+    void room(this.r).then((e) => { if (this.dead) return; this.table.environment = e; this.table.environmentIntensity = .64; this.yard.environment = e; this.yard.environmentIntensity = this.night ? 0.06 : 0.35; this.dirty = true; });
     /* A skin put on while it is held still is drawn too (it waited for the next move). */
     this.offWorn = onWorn(() => { this.dirty = true; this.wake(); });
     /* a part taken off or put back (here or on the anvil) shows on the gun in your hand at once */
@@ -227,12 +254,12 @@ export class HeldStage {
   }
   /** The part with this name glows blue, in and out ("" for none). On the gun by itself, where its box is. */
   setLit(part: string) {
-    for (const m of this.shells) m.removeFromParent(); this.shells = []; this.lit = part;
-    const p = this.rated.find((x) => x.part === part)?.o;
+    for (const m of this.shells) { m.removeFromParent(); if (m.material !== this.fillMat) (m.material as THREE.Material).dispose(); } this.shells = []; this.lit = part;
+    const p = this.rated.find((x) => x.part === part)?.meshes;
     if (p && this.alone) {
       const len = this.model?.all.getSize(new THREE.Vector3()).length() ?? 1, root = this.alone.root, inv = new THREE.Matrix4();
       root.updateMatrixWorld(true); inv.copy(root.matrixWorld).invert();
-      const list: THREE.Mesh[] = []; p.traverse((o) => { if ((o as THREE.Mesh).isMesh) list.push(o as THREE.Mesh); });
+      const list = p;
       /* gathered first: a shell added while walking the part would be walked too, and shelled again (for ever) */
       list.forEach((o) => {
         const m = o as THREE.Mesh; if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh || !m.visible) return;
@@ -267,7 +294,7 @@ export class HeldStage {
     if (m.kind === "glove") this.turn = Math.PI;
     if (m.kind === "lantern") this.turn = Math.PI;
     this.showFit();
-    this.rated = this.partsOf(this.alone.root); this.shells = []; this.lit = "";
+    this.tags = []; this.rated = this.partsOf(this.alone.root); this.shells = []; this.lit = "";
     this.dress();
     /* a gun with a light is seen at night, or its light is not seen at all (note 57) */
     if (this.worn?.light && !this.nightSet) this.setNight(true, false);
@@ -313,10 +340,63 @@ export class HeldStage {
   }
   /** The parts that get a rating box: what comes off (`a_*`) by what it is, then the gun's own named parts. */
   private partsOf(root: THREE.Object3D) {
-    const out: { part: string; group: string | null; o: THREE.Object3D }[] = [], seen = new Set<string>();
-    root.traverse((o) => { const s = slotOf(o.name); if (!s) return; const g = groupOf(s.slot), part = KIND_PART[s.kind] ?? s.kind; if (seen.has(part)) return; seen.add(part); out.push({ part, group: g, o }); });
-    root.traverse((o) => { if (!/^g_/i.test(o.name)) return; const part = partOfMesh(o.name); if (!RATED.test(part) || seen.has(part)) return; seen.add(part); out.push({ part, group: null, o }); });
-    return out.slice(0, 9);
+    const out: typeof this.rated = [];
+    root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || this.shells.includes(o)) return;
+      let part = partOfMesh(o.name), group: string | null = null;
+      if (/^(flash|casing|bullet|beam|glow|fx)\b/i.test(o.name.replaceAll("_", " "))) return;
+      for (let node: THREE.Object3D | null = o; node; node = node.parent) {
+        const slot = slotOf(node.name);
+        if (slot) { part = KIND_PART[slot.kind] ?? slot.kind; group = groupOf(slot.slot); break; }
+        if (!part || /^mesh/i.test(part)) part = partOfMesh(node.name);
+      }
+      if (!group) {
+        const families: [RegExp, string][] = [
+          [/sight|bead|optic|scope/i, "Sight"], [/trigger/i, "Trigger"], [/hammer/i, "Hammer"],
+          [/safety|lever|button|selector|release|catch|stop/i, "Controls"],
+          [/grip|strap|mainspring/i, "Grip"], [/stock|butt/i, "Stock"], [/forend|handguard/i, "Handguard"],
+          [/magazine|^mag$|round|shell/i, "Magazine"], [/barrel|muzzle|chamber|bushing/i, "Barrel"],
+          [/slide|hatch|rail|spring|ribs|port|bolt/i, "Slide"], [/letter|inlay|engraving|crest/i, "Inlay"],
+          [/frame|action|receiver|plate|pins|lower|upper/i, "Frame"],
+        ];
+        part = families.find(([re]) => re.test(part))?.[1] ?? (part || "Body");
+      }
+      let row = out.find(x => x.part === part && x.group === group);
+      if (!row) {
+        if (out.some(x => x.part === part)) part += group ? " mount" : " base";
+        row = out.find(x => x.part === part && x.group === group);
+        if (!row) { row = {part, group, meshes: []}; out.push(row); }
+      }
+      row.meshes.push(o);
+    });
+    return out;
+  }
+  pickPart(x: number, y: number) {
+    const ray = new THREE.Raycaster();
+
+    const objects = this.rated.flatMap(r => r.meshes).filter(m => {
+      for (let o: THREE.Object3D | null = m; o; o = o.parent) if (!o.visible) return false;
+      return true;
+    });
+    const pane = this.panes[0];
+    if (!pane) return;
+    // Exact hits win. Allow a four-pixel margin around thin details against the sky.
+    for (const [dx,dy] of [[0,0],[0,4],[0,-4],[4,0],[-4,0]] as const) {
+      ray.setFromCamera(new THREE.Vector2(x+2*dx/pane.w, y-2*dy/pane.h), this.lens);
+      const hit = ray.intersectObjects(objects, false)[0];
+      if (hit) return this.rated.find(r => r.meshes.includes(hit.object as THREE.Mesh))?.part;
+    }
+  }
+  partNames() { return this.rated.map(r => r.part); }
+  private lengths = new WeakMap<THREE.Object3D, number>();
+  stretch(part: string, percent: number) {
+    for (const copy of this.copies()) {
+      for (const m of this.partsOf(copy.root).find(r => r.part === part)?.meshes ?? []) {
+        if (!this.lengths.has(m)) this.lengths.set(m, m.scale.x);
+        m.scale.x = this.lengths.get(m)! * percent / 100;
+      }
+    }
+    this.dirty = true; this.wake();
   }
   /** One move, again and again, until another is pressed. */
   go(id: string, loud = false) { const m = this.moves.find((x) => x.id === id); if (!m) return;
@@ -338,7 +418,10 @@ export class HeldStage {
     if (m.id === "use" && !m.clip) this.swing = 0;
     if (/(^|_)(fire|burst)/i.test(m.clip ?? "") && this.model?.kind !== "lantern") {
       const by = this.heavy(), aimed = this.drive.on ? (this.drive.aim ? 1 : 0) : m.aim ? 1 : 0;
-      for (let i = 0, n = /burst/i.test(m.clip!) ? 2 : 1; i < n; i++) this.recoil.kick(aimed, () => 0.5, by);
+      for (let i = 0, n = /burst/i.test(m.clip!) ? 2 : 1; i < n; i++) {
+        const motion = shotMotion(this.named, this.sequence++);
+        this.recoil.kick(aimed, motion.rand, by * motion.strength);
+      }
       this.push = { at: 0, by: Math.min(1.6, by) }; this.slow = Math.min(0.3, 0.12 * (this.kickDeg() / 4));
       if (loud && !own && this.model?.kind === "gun") { const f = this.alone!.shot.want; playSound(f.set, "shot", heard(f, 1) * 0.6); }
     }
@@ -375,7 +458,9 @@ export class HeldStage {
     if (this.now?.id === "use" && this.t < 0.14) return;
     const idle = this.moves.find((m) => m.id === "idle"); this.queue = idle ? [idle] : [use]; this.at = 0; this.begin(use, true);
     /* the round goes where the reticle is, from the eye as it is now */
-    if (this.model?.kind === "gun") { this.placeEye(this.eye.aspect || 1); this.shotAt = this.aimHit(); }
+    if (this.model?.kind === "gun") { this.placeEye(this.eye.aspect || 1); this.shotAt = this.aimHit();
+      if (this.board.root.parent) { this.board.strike(this.eye,this.named,this.sequence,this.aim); this.onChange?.(); }
+     }
   }
   /** A move of its own (reload, inspect, …) once, then back to its idle. */
   once(id: string, loud = true) { this.take(); const m = this.moves.find((x) => x.id === id); if (!m) return; const idle = this.moves.find((x) => x.id === "idle"); this.queue = idle ? [idle] : [m]; this.at = 0; this.begin(m, loud); }
@@ -428,7 +513,7 @@ export class HeldStage {
     if (this.sunDisc) this.sunDisc.position.set(-30, 45, -20);
     if (this.shells.length) { const k = 0.5 + 0.5 * Math.sin(this.clock * 5); for (const m of this.shells) { const mt = m.material as THREE.MeshBasicMaterial; mt.opacity = mt === this.fillMat ? 0.08 + 0.3 * k : 0.3 + 0.6 * k; } this.dirty = true; }
     for (const c of this.copies()) c.shot.step(dt);
-    this.recoil.step(dt);
+    this.board.step(dt); this.recoil.step(dt);
     if (this.swing >= 0) { this.swing += dt / 0.45; if (this.swing >= 1) this.swing = kind === "lantern" ? 1 : -1; }
     /* 🔦 LABFIX: your own look is yours; the tour holds it still (it breathed it, so the gun drifted with nobody moving) */
     const look = d ? { yaw: -this.yaw, pitch: this.pitch } : { yaw: 0, pitch: 0 };
@@ -487,6 +572,11 @@ export class HeldStage {
         const far = (a < 1 ? 1.18 / a : 1.18) * 1.62 * this.look.far * (p === this.panes[0] ? 1.15 : 1);
         this.spin.rotation.set(0, this.turn + this.look.yaw, 0);
         this.lens.aspect = a; this.lens.position.set(0, Math.sin(this.look.tilt) * far, Math.cos(this.look.tilt) * far); this.lens.lookAt(0, 0, 0); this.lens.updateProjectionMatrix(); this.lens.updateMatrixWorld();
+        if (this.rating) {
+          this.placeEye(a);
+          this.man.root.visible = false; r.render(this.yard, this.eye); this.man.root.visible = true;
+          r.render(this.backdrop, this.lens); r.clearDepth();
+        }
         r.render(this.table, this.lens);
         if (p === this.panes[0]) this.findTags(p);
       } else if (p.id === "first") {
@@ -508,10 +598,11 @@ export class HeldStage {
   private findTags(p: Pane) {
     const off = new Set(this.model ? partOff(this.model.url) : []), v = new THREE.Vector3(), b = new THREE.Box3();
     this.spin.updateMatrixWorld(true);
-    this.tags = this.rated.map(({ part, group, o }) => {
-      b.setFromObject(o, false); if (b.isEmpty()) o.getWorldPosition(v); else b.getCenter(v);
+    if (!this.tags.length) this.rated.sort((a,b) => a.meshes[0]!.getWorldPosition(new THREE.Vector3()).project(this.lens).x - b.meshes[0]!.getWorldPosition(new THREE.Vector3()).project(this.lens).x);
+    this.tags = this.rated.map(({ part, group, meshes }) => {
+      b.makeEmpty(); for (const m of meshes) b.expandByObject(m); b.getCenter(v);
       v.project(this.lens);
-      return { part, group, x: Math.round(p.x + ((v.x + 1) / 2) * p.w), y: Math.round(p.y + ((1 - v.y) / 2) * p.h), off: !!group && (!o.visible || off.has(group)), sig: sigOf(o) };
+      return { part, group, x: Math.round(p.x + ((v.x + 1) / 2) * p.w), y: Math.round(p.y + ((1 - v.y) / 2) * p.h), off: !!group && (off.has(group)), sig: meshes.map(sigOf).join("|") };
     });
   }
   /** What tests and the page read. */
@@ -520,8 +611,8 @@ export class HeldStage {
     return {
       url: this.model?.url ?? null, kind: this.model?.kind ?? null, light: { you: n(this.glow.intensity), fist: n(this.fistLight.intensity), shadow: this.glow.castShadow }, move: this.now?.id ?? null, clip: this.hands.item?.shot.now ?? "", touring: this.touring, paused: this.paused, moves: this.moves.map((m) => m.id), aim: n(this.aim), walk: n(this.walk), gone: n(this.gone), skin: this.man.body.worn,
       miss: { right: n(this.man.miss.right), left: n(this.man.miss.left) }, frames: this.frames, side: this.side, panes: this.panes.map((p) => p.id), gun: this.model?.gun ?? null, part: !!this.part, kick: n(this.recoil.pitch), ok: [this.hands.group, this.man.root].every((g) => { let ok = true; g.traverse((o) => { if (![...o.position.toArray(), ...o.quaternion.toArray()].every((x) => Number.isFinite(x))) ok = false; }); return ok; }),
-      drive: this.drive.on, yaw: n(this.yaw), pitch: n(this.pitch), night: this.night, lamp: this.lamp.on, laser: this.hasLaser && this.laserOn, dot: this.dotAt ? this.dotAt.toArray().map(n) : null, shot: this.shotAt ? this.shotAt.toArray().map(n) : null, tags: this.tags.map((t) => t.part), hidden: this.hiddenParts(),
-      hand: n(this.hands.holder.scale.x), heavy: n(this.heavy()), fov: n(this.eye.fov), slow: n(this.slow), silenced: this.silenced, set: this.alone?.shot.want.set ?? null, turn: { ...this.hands.look.turn }, rt: this.rt, lit: this.lit, shells: this.shells.length, me: [n(this.me.x), n(this.me.y), n(this.me.z)], world: this.gen.stats().chunks,
+      remaining: this.board.remaining, broken: this.board.last, motion: this.sequence, drive: this.drive.on, yaw: n(this.yaw), pitch: n(this.pitch), night: this.night, lamp: this.lamp.on, laser: this.hasLaser && this.laserOn, dot: this.dotAt ? this.dotAt.toArray().map(n) : null, shot: this.shotAt ? this.shotAt.toArray().map(n) : null, tags: this.tags.map((t) => t.part), hidden: this.hiddenParts(),
+      hand: n(this.hands.holder.scale.x), heavy: n(this.heavy()), fov: n(this.eye.fov), slow: n(this.slow), silenced: this.silenced, set: this.alone?.shot.want.set ?? null, turn: { ...this.hands.look.turn }, rt: this.rt, lit: this.lit, shells: this.shells.length, me: [n(this.me.x), n(this.me.y), n(this.me.z)], seed: this.gen.seed, world: this.gen.stats().chunks,
     };
   }
   /** What comes off the gun in your hand: each slot once, by what it is, and whether it is on now. */
@@ -533,7 +624,7 @@ export class HeldStage {
   /** The parts of the gun in your hand that are off now. */
   private hiddenParts() { const out: string[] = []; this.hands.item?.root.traverse((o) => { const s = slotOf(o.name); if (s && !o.visible) out.push(groupOf(s.slot)); }); return [...new Set(out)]; }
   dispose() {
-    this.dead = true; if (this.model && gunInHand() === this.model.url) setGunInHand(null); this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose(); this.gen.dispose(); this.shellMat.dispose(); this.fillMat.dispose();
+    this.board.root.removeFromParent(); this.board.dispose(); this.dead = true; if (this.model && gunInHand() === this.model.url) setGunInHand(null); this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose(); this.gen.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.shellMat.dispose(); this.fillMat.dispose();
     this.yard.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); for (const x of [m.material].flat() as THREE.MeshLambertMaterial[]) { x?.map?.dispose(); x?.dispose(); } });
     this.r.dispose();
     /* The context goes with its canvas. While the canvas is still on the page the next stage draws on it (React mounts a

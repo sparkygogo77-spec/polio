@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { RATINGS, assumeOf, assumeQuestion, cardLines, isAlt, linkWithNote, nextCards, pressWithNote, promptWithNote, ratedAs, ratingAnswer, readClosed, shownCards, wantsNext } from "../src/features/agents/queue/next/next.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PLEO = path.resolve(HERE, "..", "..");
+const PLEO = process.env.POLIO_TURBO_ROOT || path.resolve(HERE, "..", "..");
 let n = 0; const ok = (name, fn) => { fn(); n++; console.log(`ok ${n} ${name}`); };
 
 const real = JSON.parse(fs.readFileSync(path.join(PLEO, "handovers", "lanes.json"), "utf8").replace(/^﻿/, ""));

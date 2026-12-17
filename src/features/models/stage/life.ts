@@ -396,7 +396,8 @@ export function runningNames(this: ModelStage): Set<string> {
 export function startLife(this: ModelStage, floor: boolean) {
   const w = this.world, root = this.root;
   this.life = null;
-  if (!w || !root || !this.mixer || !w.clips.length) return;
+  /* 🏙️ CITY96: architecture never lives (its own loop plays as the file has it, travel and all). */
+  if (!w || !root || !this.mixer || !w.clips.length || this.mainIsScenery()) return;
   const prefix = (w.look.name.split("_")[0] ?? "").toLowerCase();
   let motion: THREE.Object3D | null = null;
   if (prefix) root.traverse((o) => { if (!motion && o.name.toLowerCase() === `${prefix}_motion`) motion = o; });

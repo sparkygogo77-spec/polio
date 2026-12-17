@@ -709,6 +709,8 @@ export class ModelStage {
   anvil: anvil.Anvil | null = null;
   holding: HeldItem | null = null;
   mainIsItem() { return anvil.mainIsItem.call(this); }
+  /** 🏙️ CITY96 */
+  mainIsScenery() { return anvil.mainIsScenery.call(this); }
   /** 💍 ITEMFIX */
   mainIsBlock() { return anvil.mainIsBlock.call(this); }
   blockMain() { anvil.blockMain.call(this); }

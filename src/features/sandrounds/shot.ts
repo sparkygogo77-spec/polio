@@ -78,6 +78,7 @@ export class Shot {
   /** Its rest clip (a gun's hides the flash and the spent case). */
   rest() { const c = this.clips.find((x) => /idle|rest|_open$/i.test(x.name)); if (c) this.play(c.name, true); else { this.mixer.stopAllAction(); this.now = ""; } this.mixer.update(0); }
   play(name: string, loop = false): number {
+    if (name === "stand" && !this.acts.has(name) && this.acts.has("idle")) name = "idle";
     const a = this.acts.get(name);
     if (!a) return 0;
     this.paused = false;

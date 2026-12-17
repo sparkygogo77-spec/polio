@@ -23,6 +23,7 @@ import { ResearchLink } from "@/features/modelpipe/ResearchLink";
 import { NewModels } from "@/features/modelpipe/Models";
 import type { Control } from "@/features/play/hotbar";
 import { openMarkup, useMarkup } from "@/features/markup/store";
+import { HINT_YIELDS, hintMode, type Box, type HintMode } from "./float/consoleLook";
 
 const ON = "rgba(63,182,255,.38)";
 /** 🎮 PLAYTEST: the playable web swing, loaded only when Play is pressed. */
@@ -56,6 +57,40 @@ export function goToRef(st: ModelStage, r: ModelRef) {
   if (r.cam.follow) st.setFollow(r.cam.follow);
   else st.setViewAt(r.cam.p, r.cam.t);
   st.dirty = true;
+}
+
+/**
+ * 🎬 ANIMPLAY's mode line (J, 3 Dec: "esc should enable cursor mode … esc should make me free cam again?"), on the view itself.
+ * 🧭 C96-MENU-03: it gives way to the controls (the round's 1-10 rail and bar, open panels, the pane): the whole line while it
+ * has its own pixels, the short line when that has room, else out of sight. Esc and F work the same in every case.
+ */
+function PlayHint({ look, on, host }: { look: "mouse" | "cursor" | "drag"; on: boolean; host: HTMLElement }) {
+  const el = React.useRef<HTMLDivElement>(null), widths = React.useRef({ full: 0, short: 0 });
+  const [mode, setMode] = React.useState<HintMode>("full");
+  React.useEffect(() => { widths.current = { full: 0, short: 0 }; setMode("full"); }, [look, on]);
+  React.useEffect(() => {
+    const fit = () => {
+      const me = el.current; if (!me) return;
+      if (mode !== "off") widths.current[mode] = me.offsetWidth;
+      const mb = me.getBoundingClientRect(), wrap = host.ownerDocument;
+      const blocks: Box[] = [];
+      for (const o of wrap.querySelectorAll<HTMLElement>(HINT_YIELDS)) { const b = o.getBoundingClientRect(); if (b.width > 8 && b.height > 8) blocks.push(b); }
+      const next = hintMode(mb.left + mb.width / 2, mb.top, mb.height || 22, widths.current, blocks);
+      setMode((m) => (m === next ? m : next));
+    };
+    fit(); const t = window.setInterval(fit, 400);
+    return () => window.clearInterval(t);
+  }, [host, mode]);
+  const free = look !== "mouse", name = look === "mouse" ? <b style={{ color: "#5dffa8" }}>Mouse look</b> : <b style={{ color: "#ffcf5d" }}>Cursor free</b>;
+  return (
+    <div ref={el} data-model-play-mode={look} data-hint-fit={mode} aria-hidden={mode === "off" ? true : undefined} className="pointer-events-none" style={{ position: "absolute", left: "50%", top: "var(--rounds-foot, 8px)", transform: "translateX(-50%)", zIndex: 4, padding: "3px 9px", borderRadius: 7, background: "rgba(10,6,20,.78)", border: `1px solid ${free ? "rgba(255,207,93,.7)" : "rgba(93,255,168,.6)"}`, color: "#fff", fontSize: 11.5, whiteSpace: "nowrap", fontFamily: "Inter, system-ui, sans-serif", visibility: mode === "off" ? "hidden" : undefined }}>
+      {mode !== "full" ? <>{name} · <b>Esc</b></>
+        : <>{look === "mouse" ? <>{name} · Esc frees the mouse</>
+          : look === "cursor" ? <>{name} · the view holds still · Esc or a press on the view looks again</>
+          : <>{name} · press the view to look with the mouse</>}
+          {on ? <> · <b>F</b> free cam</> : <> · <b>F</b> lands</>}</>}
+    </div>
+  );
 }
 
 export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStage | null; model: string; style?: React.CSSProperties; onRig?: (on: boolean) => void }) {
@@ -298,16 +333,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
           {(() => {
             const host = stage()?.renderer.domElement.parentElement;
             if (!host || !play.look) return null;
-            const free = play.look !== "mouse";
-            return createPortal(
-              <div data-model-play-mode={play.look} className="pointer-events-none" style={{ position: "absolute", left: "50%", top: "var(--rounds-foot, 8px)", transform: "translateX(-50%)", zIndex: 4, padding: "3px 9px", borderRadius: 7, background: "rgba(10,6,20,.78)", border: `1px solid ${free ? "rgba(255,207,93,.7)" : "rgba(93,255,168,.6)"}`, color: "#fff", fontSize: 11.5, whiteSpace: "nowrap", fontFamily: "Inter, system-ui, sans-serif" }}>
-                {play.look === "mouse" ? <><b style={{ color: "#5dffa8" }}>Mouse look</b> · Esc frees the mouse</>
-                  : play.look === "cursor" ? <><b style={{ color: "#ffcf5d" }}>Cursor free</b> · the view holds still · Esc or a press on the view looks again</>
-                  : <><b style={{ color: "#ffcf5d" }}>Cursor free</b> · press the view to look with the mouse</>}
-                {play.on ? <> · <b>F</b> free cam</> : <> · <b>F</b> lands</>}
-              </div>,
-              host,
-            );
+            return createPortal(<PlayHint look={play.look} on={play.on} host={host} />, host);
           })()}
         </>
       ) : null}

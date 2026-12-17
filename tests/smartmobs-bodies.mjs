@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { loadGlb } from "./lib/glb-read.mjs";
 import { checker } from "./header-lib.mjs";
 globalThis.self = globalThis;
-globalThis.window ??= { setTimeout, clearTimeout, addEventListener() {}, removeEventListener() {}, localStorage: { getItem: () => null, setItem() {} } };
+globalThis.window ??= { location: { search: "" }, setTimeout, clearTimeout, addEventListener() {}, removeEventListener() {}, localStorage: { getItem: () => null, setItem() {} } };
 globalThis.localStorage ??= globalThis.window.localStorage;
 /* The bundler reads a .json import with no word about its type; Node wants one. */
 registerHooks({ load(url, ctx, next) { return /\.json$/.test(url) ? { format: "module", source: `export default ${readFileSync(fileURLToPath(url), "utf8")}`, shortCircuit: true } : next(url, ctx); } });

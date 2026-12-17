@@ -133,13 +133,14 @@ export class Recoil {
   pitch = 0; yaw = 0; back = 0; up = 0; roll = 0;
   private vp = 0; private vy = 0; private vb = 0; private vu = 0; private vr = 0;
   /** `by`: how hard this gun kicks against the plain 1911 (🎛 SANDGUN2: its card's degrees up, times the anvil's Kick). */
-  kick(aim: number, rand: () => number = Math.random, by = 1) {
+  /** 💥 BLAST96: `shape` (from `shotPattern.ts`'s kick table) leans the kick: more rise, more push back, more roll. */
+  kick(aim: number, rand: () => number = Math.random, by = 1, shape?: { rise: number; back: number; roll: number }) {
     const k = (1 - 0.45 * aim) * by;
-    this.vp += 42 * k;
+    this.vp += 42 * k * (shape?.rise ?? 1);
     this.vy += (rand() - 0.5) * 14 * k;
-    this.vb += 1.4 * k;
-    this.vu += 0.5 * k;
-    this.vr += (rand() - 0.3) * 60 * k;
+    this.vb += 1.4 * k * (shape?.back ?? 1);
+    this.vu += 0.5 * k * (shape?.rise ?? 1);
+    this.vr += (rand() - 0.3) * 60 * k * (shape?.roll ?? 1);
   }
   /** A damped spring back to rest. */
   step(dt: number) {

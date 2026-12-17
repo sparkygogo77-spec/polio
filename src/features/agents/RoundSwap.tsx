@@ -544,6 +544,11 @@ export function OldSwapButton({ slide, base, onChoose, onAnswer, style }: { slid
 
 export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose, inStage = false }: { slide: Slide; base: string; start?: number; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer; onClose: () => void; /** 🧩 SETPICK 3: fills the box it is put in (the space right of the panel) instead of the whole screen. */ inStage?: boolean }) {
   const options = React.useMemo(() => optionsOf(slide), [slide]);
+  const id = slide.id;
+  const maker = id === "astra96-mammoth-4" ? "MOTION96 · Opus 5.5 Medium"
+    : /^astra96-(armory|fit-room)-4$/.test(id) ? "ARMORY96 · Opus 5.5 Medium"
+    : id.startsWith("astra96-") ? "Astra A1 · Codex"
+    : slide.chat?.model ? [slide.chat.code, slide.chat.model, slide.chat.effort].filter(Boolean).join(" · ") : "Model unconfirmed";
   const three = useSandRounds((s) => s.three);
   /* 🎛 SANDGUN (J, 15 Dec: "first thing i want to see when openign a question is the gun in my hand and using it"): a gun opens in
      your hand at once; ✋ takes it back to the model alone, for this view only */
@@ -715,9 +720,10 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
       {/* 🧩 SETPICK 3 (J: "zoomed images … should atleast have a slim border on the left and right side"): the picture
           never reaches the sides, carries a slim edge left and right in its chat's colour, and stops above the answer line. */}
       <div ref={consoleRef} data-swap-console="" role="status" aria-label="What the chat wants to know" className="absolute flex flex-col"
-        style={{ left: SIDE, right: SIDE, top: inStage ? 4 : 8, zIndex: 2, gap: 2, padding: "7px 12px", borderRadius: 9, background: "rgba(10,6,18,.94)", border: `1px solid ${tone}`, fontSize: 13, lineHeight: 1.35, color: SOFT, visibility: "visible" }}>
+        style={{ left: SIDE, right: SIDE, top: inStage ? 4 : 8, zIndex: 2, gap: 2, padding: "7px 12px", borderRadius: 9, background: "linear-gradient(113deg,#102138,#141a2a 65%,#191b2b)", border: "1px solid #384c66", borderLeft: `3px solid ${tone}`, fontSize: 13, lineHeight: 1.35, color: SOFT, visibility: "visible" }}>
         <div className="flex min-w-0 items-center" style={{ gap: 7 }}>
           <KindChip kind={kind} />
+          <span data-round-author="" title={id.startsWith("astra96-") ? maker : "Question owner · "+maker} style={{fontSize:11,color:"#8fe7d9",fontWeight:700,maxWidth:"45%",padding:"3px 7px",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",background:"#123339",borderRadius:6}}>{id.startsWith("astra96-") ? "" : "Owner · "}{maker}</span>
           <div data-swap-console-line="ask" className="min-w-0 truncate" title={asks[0]} style={{ color: INK, fontWeight: 800, fontSize: 14.5 }}>{asks[0]}</div>
           <AskAge at={askTime(slide)} tone={tone} />
           <button type="button" data-swap-console-more="" aria-expanded={wordy} title={wordy ? "Fold the words" : "Every word of this question"} onClick={() => setWordy((v) => !v)} style={{ marginLeft: "auto", flex: "none", height: 20, padding: "0 8px", borderRadius: 6, fontSize: 11, fontWeight: 800, color: "#fff", background: wordy ? `${tone}` : "rgba(255,255,255,.1)", border: `1px solid ${tone}`, cursor: "pointer" }}>{wordy ? "Less ▴" : "All ▾"}</button>
@@ -749,6 +755,11 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
           const a = shapeOf(nat[src], x.crop), w = Math.floor(Math.min(size.w, size.h * a)), h = Math.floor(w / a);
           /* 🎨 ICONS (J, 28 Nov 01:45: "the black bars are problematic put the image in the workspace"): on the board the
              picture sits on the workspace like any part, no bars or black behind it; full screen keeps its slim edges. */
+          if (kind === "page" && /\/(?:fit4|fit-room|foundry)\.html(?:\?|$)/i.test(src)) {
+            return on ? <div key={x.key} data-swap-picture={x.key} data-on="1" style={{position:"absolute",inset:0,background:"#0c1320",borderRadius:12,overflow:"hidden"}}>
+              <iframe src={src} title={x.label} sandbox="allow-scripts" allow="local-network-access" style={{display:"block",width:"100%",height:"100%",border:0}}/>
+            </div> : null;
+          }
           const placed: React.CSSProperties = { position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", ...(inStage ? { background: "transparent", boxShadow: "0 8px 30px rgba(0,0,0,.45)" } : { boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` }) };
           /* 🗳 ROUNDTIDY2 (J, 10 Dec: "i dont want to see this version of the image only the fully rendered rotatable animation
              models"): an option with a model take shows the model playing its clip; 🏠 HOMEHUB3: the camera is locked to its

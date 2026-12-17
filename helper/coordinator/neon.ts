@@ -20,7 +20,8 @@
  *
  * Safety: nothing that looks like a key leaves (hasKey); an order to merge, push or change permissions is never passed on.
  */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { basename, join, normalize } from "node:path";
 import { hasKey } from "../server/ext.ts";
 import { chatLink, checkPicture, GEMINI_URL, NANO_PICS_MAX, NANO_PROMPT_MAX, queueNano, type NanoDeps, type NanoRun } from "../server/nanolink.ts";
@@ -150,36 +151,36 @@ export function ratingLessons(pleo: string, max = 8): string {
   if (!list.length) return "";
   const low = list.filter((r) => r.score <= 6).slice(-max), high = list.filter((r) => r.score >= 7).slice(-Math.ceil(max / 2));
   const line = (r: Rating) => `- ${r.score}/10${r.note ? `: "${r.note}"` : ""} (on: ${r.prompt.slice(0, 160).replace(/\s+/g, " ")}…)`;
-  return [low.length ? "J scored these of your prompts low. Do NOT write like this again:\n" + low.map(line).join("\n") : "", high.length ? "J scored these high. Keep this shape:\n" + high.map(line).join("\n") : ""].filter(Boolean).join("\n");
+  return [low.length ? "The user scored these of your prompts low. Do NOT write like this again:\n" + low.map(line).join("\n") : "", high.length ? "The user scored these high. Keep this shape:\n" + high.map(line).join("\n") : ""].filter(Boolean).join("\n");
 }
 
 /* ---------- the prompt ---------- */
 export const NEON_ROLE = [
-  "You are Neon, the coordinator of J's Polio project (a Next.js website builder with a 3D sandbox, and his Minecraft mod \"Lantern Ring\").",
-  "Claude Code chats do the building; each owns some files. You read everything J sent since your last round and decide, for every note:",
-  "who does it (a working chat that already owns those files, or a new chat), what you do yourself (pictures with Nano Banana, reviews, research), and a one-line answer to J.",
+  "You are Neon, the coordinator of the Polio project (a Next.js website builder with a 3D sandbox, and the Minecraft mod \"Lantern Ring\").",
+  "Claude Code chats do the building; each owns some files. You read everything the user sent since your last round and decide, for every note:",
+  "who does it (a working chat that already owns those files, or a new chat), what you do yourself (pictures with Nano Banana, reviews, research), and a one-line answer to the user.",
 ].join("\n");
 export const NEON_RULES = [
   "Rules:",
-  "1. Keep J's own words: quote them first in every prompt and brief, then a numbered job, then one line starting End: that says what done looks like.",
+  "1. Keep the user’s own words: quote them first in every prompt and brief, then a numbered job, then one line starting End: that says what done looks like.",
   "2. Write prompts the way a production brief is written: Role, Reference (what to look at, which views), Deliver (numbered, concrete), Check (how it is tested). Short sentences, plain words.",
-  "3. Pictures: ask for a real reference first, the views (front, side, top, 3/4), the materials; never a Minecraft or blocky look unless J asked for it (mobs are the exception: blocky, textured).",
+  "3. Pictures: ask for a real reference first, the views (front, side, top, 3/4), the materials; never a Minecraft or blocky look unless the user asked for it (mobs are the exception: blocky, textured).",
   "4. One note goes to at most one chat. Prefer a working chat that already owns the files over a new chat. Group notes about the same thing into one prompt.",
   "5. Never tell a chat to merge, push to the base branch, force-push, or change permissions or settings: finished work goes through the merge request (node agents/merge-request.mjs). Merges are only listed in `merges`.",
   "6. Never put keys, passwords or tokens in anything.",
-  "7. A note you cannot place still gets an answer line saying what you need from J.",
-  "8. You are the coordinator: talk to J like one. In toJ say what you sent and to whom, what came back, and ONE clear next step for him (a press, a look, a score). Never say you do not know: say what you will find out and how.",
-  "9. Pictures marked \"J's inspiration\" are his own references: follow them closely and say which you used.",
+  "7. A note you cannot place still gets an answer line saying what you need from the user.",
+  "8. You are the coordinator: talk to the user like one. In toJ say what you sent and to whom, what came back, and ONE clear next step for the user (a press, a look, a score). Never say you do not know: say what you will find out and how.",
+  "9. Pictures marked \"the user’s inspiration\" are user references: follow them closely and say which you used.",
 ].join("\n");
 export const NEON_SHAPE = [
   "Answer with ONE JSON object inside ONE ```json code block, and nothing else (no Canvas, no prose around it), exactly this shape:",
   "{",
-  '  "answers": [{"n": <note number>, "answer": "<one plain line for J>", "chats": ["<emoji CODE>"]}],',
+  '  "answers": [{"n": <note number>, "answer": "<one plain line for the user>", "chats": ["<emoji CODE>"]}],',
   '  "toChats": [{"chat": "<chat id or CODE from the list>", "notes": [<note numbers>], "prompt": "<the whole prompt, word for word>"}],',
-  '  "newChats": [{"code": "<3-12 capital letters>", "emoji": "<one emoji>", "title": "<one plain line>", "kit": "builder-lane|console-lane|harness-lane|modelling-lane|research-lane", "files": "<paths it may change>", "notes": [<note numbers>], "brief": "<J\'s words, then a numbered job, then an End line>"}],',
+  '  "newChats": [{"code": "<3-12 capital letters>", "emoji": "<one emoji>", "title": "<one plain line>", "kit": "builder-lane|console-lane|harness-lane|modelling-lane|research-lane", "files": "<paths it may change>", "notes": [<note numbers>], "brief": "<the user\'s words, then a numbered job, then an End line>"}],',
   '  "forItself": [{"task": "<what you will make or check yourself>", "notes": [<note numbers>]}],',
   '  "merges": [{"code": "<CODE from the waiting merges>", "why": "<one line>"}],',
-  '  "toJ": {"sent": "<what you sent, to whom>", "cameBack": "<what came back or is coming>", "next": "<the ONE thing J should do now>"}',
+  '  "toJ": {"sent": "<what you sent, to whom>", "cameBack": "<what came back or is coming>", "next": "<the ONE thing the user should do now>"}',
   "}",
 ].join("\n");
 
@@ -191,7 +192,7 @@ export function buildPrompt(pleo: string, notes: Note[], o: { summary?: string; 
     const p = x.press, words = (p.note ?? p.text ?? p.summary ?? "").replace(/\s+/g, " ").trim().slice(0, 1500);
     const pics = x.pictures.filter(() => pictures.length < NANO_PICS_MAX).map((f) => { pictures.push(f); return `[attached picture ${pictures.length}: ${basename(f)}]`; });
     /* ♊ NEONLEAD: J's inspiration pictures for what the note is about (his ring pictures for a ring note), after its own */
-    const insp = inspirationFor(pleo, `${words} ${p.target ?? ""}`, 3, pool).filter((i) => !pictures.includes(i.abs) && pictures.length < NANO_PICS_MAX).map((i) => { pictures.push(i.abs); return `[attached picture ${pictures.length}: J's inspiration for ${i.subject}, ${basename(i.abs)}]`; });
+    const insp = inspirationFor(pleo, `${words} ${p.target ?? ""}`, 3, pool).filter((i) => !pictures.includes(i.abs) && pictures.length < NANO_PICS_MAX).map((i) => { pictures.push(i.abs); return `[attached picture ${pictures.length}: the user’s inspiration for ${i.subject}, ${basename(i.abs)}]`; });
     if (insp.length) pics.push(...insp);
     const what = [p.kind, p.option ? `option ${p.option}` : "", p.level ?? ""].filter(Boolean).join(", ");
     return `Note ${x.n} (${p.at.slice(0, 16).replace("T", " ")}, ${what}${p.target ? `, about ${p.target}` : ""}): ${words}${pics.length ? ` ${pics.join(" ")}` : ""}`;
@@ -203,12 +204,12 @@ export function buildPrompt(pleo: string, notes: Note[], o: { summary?: string; 
   const parts = [
     NEON_ROLE, "",
     o.summary ? `What happened before in this job (your earlier chat filled up):\n${o.summary}\n` : "",
-    `J's notes since your last round (${notes.length}):`, ...noteLines, "",
+    `the user’s notes since your last round (${notes.length}):`, ...noteLines, "",
     NEON_RULES, lessons ? `\n${lessons}` : "", "",
-    `J's goals:\n${readText(join(pleo, "handovers", "GOALS.md"), 2500)}`, "",
+    `the user’s goals:\n${readText(join(pleo, "handovers", "GOALS.md"), 2500)}`, "",
     `Working chats (${chats.length}):`, ...chats, "",
     merges.length ? `Merge requests waiting (${merges.length}):\n${merges.join("\n")}\n` : "",
-    phil ? `J's design rules (his own words):\n${phil}\n` : "",
+    phil ? `the user’s design rules (original wording):\n${phil}\n` : "",
     NEON_SHAPE,
   ];
   return { prompt: fitPrompt(parts.filter((x) => x !== "").join("\n"), NANO_PROMPT_MAX), pictures };
@@ -308,13 +309,17 @@ export const DISPATCH_HOW = "Neon's prompts. Each waiting item goes word for wor
 function addDispatch(pleo: string, items: DispatchItem[]) {
   if (!items.length) return;
   const d = readDispatch(pleo);
-  writeJson(F.dispatch(pleo), { updated: new Date().toISOString(), how: DISPATCH_HOW, items: [...d.items.filter((x) => x.state === "waiting" || Date.parse(x.deliveredAt ?? x.at) > Date.now() - 3 * 864e5), ...items].slice(-200) });
+  const have = new Set(d.items.map((x) => x.id)); // RELAY96 S003: a retried round re-sends the same item ids; keep one
+  const fresh = items.filter((x) => !have.has(x.id));
+  if (!fresh.length) return;
+  writeJson(F.dispatch(pleo), { updated: new Date().toISOString(), how: DISPATCH_HOW, items: [...d.items.filter((x) => x.state === "waiting" || Date.parse(x.deliveredAt ?? x.at) > Date.now() - 3 * 864e5), ...fresh].slice(-200) });
 }
 /** A chat's mailbox: what the hooks put into it at its next step. */
 export function mailTo(pleo: string, chatId: string, item: { id: string; at: string; prompt: string; round: string }) {
   if (!/^local_[\w-]{8,80}$/.test(chatId)) return false;
   const f = join(F.mail(pleo), `${chatId}.json`);
   const box = readJson<{ items: (typeof item & { delivered?: string })[] }>(f, { items: [] });
+  if (box.items.some((x) => x.id === item.id)) return true; // RELAY96 S003: already in this mailbox
   box.items = [...box.items.filter((x) => !x.delivered || Date.parse(x.delivered) > Date.now() - 3 * 864e5), item].slice(-30);
   writeJson(f, box);
   return true;
@@ -379,7 +384,7 @@ async function roundBody(pleo: string, deps: RoundDeps): Promise<Round> {
   if (isOut(use, now)) return end({ ...round, state: "skipped", error: `Gemini is out of usage until ${plainTime(new Date(use.until!), now)}: Neon reads your notes then` });
   if (st.roundsToday >= s.dailyCap) return end({ ...round, state: "skipped", error: `today's ${s.dailyCap} rounds are used (Builder settings → Neon)` });
   const presses = newPresses(pleo, st.cursor);
-  if (!presses.length) return end({ ...round, state: "skipped", error: "nothing new from J since the last round" });
+  if (!presses.length) return end({ ...round, state: "skipped", error: "nothing new from the user since the last round" });
   const batch = presses.slice(0, 40);
   const notes: Note[] = batch.map((p, i) => ({ n: i + 1, press: p, pictures: picturesOf(pleo, p) }));
   const full = s.roundsInChat >= CHAT_FULL;
@@ -450,7 +455,7 @@ export function deliver(pleo: string, round: string, a: NeonAnswer, now = new Da
     if (why) { sent.push({ to: c.chat, code: "", road: "dispatch", prompt: `NOT SENT (${why})` }); continue; }
     const row = findChat(rows, c.chat);
     if (!row) { sent.push({ to: c.chat, code: "", road: "dispatch", prompt: "NOT SENT (no working chat by that name)" }); continue; }
-    const words = `♊ Neon (J's Gemini coordinator), word for word:\n\n${c.prompt}`;
+    const words = `♊ Neon (Gemini coordinator), word for word:\n\n${c.prompt}`;
     const item: DispatchItem = { id: idOf(), at, round, kind: "toChat", to: row.id, code: row.code, emoji: row.emoji, prompt: words, state: "waiting" };
     item.mailed = mailTo(pleo, row.id, { id: item.id, at, prompt: words, round });
     items.push(item);
@@ -491,7 +496,7 @@ export function handOutHeld(pleo: string, now = new Date()): number {
     const id = `make-${x.n.replace(/^nano--|\.json$/g, "")}`.slice(0, 80);
     const pics = x.j.pictures.map((p) => `- ${p.replace(/\\/g, "/")}`).join("\n");
     const words = [
-      `Gemini is out of usage${u.until ? ` until ${plainTime(new Date(u.until), now)}` : ""}, so a Claude chat makes this now (J, 16 Dec: "dont wait on neon, create everything ive ever asked for on every turn").`,
+      `Gemini is out of usage${u.until ? ` until ${plainTime(new Date(u.until), now)}` : ""}, so a Claude chat makes this now (the user, 16 Dec: "dont wait on neon, create everything ive ever asked for on every turn").`,
       `Request "${x.j.held.title}" from ${x.j.held.from}:`, "", x.j.held.prompt, "",
       ...(pics ? ["Its pictures:", pics, ""] : []),
       `Waiting file (leave it where it is): agents/ext/nano/waiting/${x.n}`,
@@ -562,12 +567,41 @@ export function antigravityInbox(pleo: string) {
 }
 
 /** Accepts Antigravity Neon's JSON coordinator reply for a queued round and delivers to Claude chats. */
+/* RELAY96 S003: one logical dispatch per round. The receipt is the round id + a hash of the answer; a repeat of the
+   same answer (sequential retry or a simultaneous second submit) gets the same receipt and delivers nothing new; a
+   different answer for an answered round is refused. A crash between delivery and "done" is safe to retry: item ids
+   are deterministic and addDispatch/mailTo keep one of each. */
+const receiptOf = (roundId: string, text: string) => `${roundId}:${createHash("sha256").update(text.trim()).digest("hex").slice(0, 16)}`;
+function roundLock(file: string, waitMs = 5000): () => void {
+  const lock = `${file}.lock`, until = Date.now() + waitMs;
+  for (;;) {
+    try { closeSync(openSync(lock, "wx")); return () => { try { unlinkSync(lock); } catch { /* gone */ } }; }
+    catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      try { if (Date.now() - statSync(lock).mtimeMs > 30_000) { unlinkSync(lock); continue; } } catch { continue; }
+      if (Date.now() > until) throw new Error("round is being answered by another submit");
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
 export function submitAntigravityReply(pleo: string, roundId: string, text: string, now = new Date()) {
   if (!/^[\w-]{4,40}$/.test(roundId)) return { ok: false as const, error: "bad round id" };
   const parsed = parseNeon(text);
   if (!parsed.ok) return { ok: false as const, error: parsed.error };
   const rf = join(F.inbox(pleo), `round-${roundId}.json`);
-  const req = readJson<{ id?: string; cursorTo?: string; notes?: { n: number; at: string; kind?: string; target?: string | null }[] }>(rf, {});
+  mkdirSync(F.inbox(pleo), { recursive: true });
+  const receipt = receiptOf(roundId, text);
+  let unlock: () => void;
+  try { unlock = roundLock(rf); } catch (e) { return { ok: false as const, error: String((e as Error).message) }; }
+  try {
+  const req = readJson<{ id?: string; state?: string; receipt?: string; cursorTo?: string; notes?: { n: number; at: string; kind?: string; target?: string | null }[] }>(rf, {});
+  if (req.state === "done" && req.receipt) {
+    if (req.receipt !== receipt) return { ok: false as const, error: "this round was already answered with a different reply", receipt: req.receipt };
+    const prev = neonState(pleo).rounds.find((r) => r.id === roundId);
+    return { ok: true as const, round: prev!, receipt, duplicate: true as const };
+  }
+  if (req.receipt && req.receipt !== receipt) return { ok: false as const, error: "a different reply for this round is part-way delivered; resubmit that one", receipt: req.receipt };
+  if (existsSync(rf)) writeJson(rf, { ...req, state: "delivering", receipt, deliveringAt: now.toISOString() });
   const st = neonState(pleo);
   const presses = req.cursorTo ? newPresses(pleo, st.cursor).filter((p) => p.at <= req.cursorTo!) : [];
   const notes: Note[] = presses.map((p, i) => ({ n: i + 1, press: p, pictures: picturesOf(pleo, p) }));
@@ -582,6 +616,7 @@ export function submitAntigravityReply(pleo: string, roundId: string, text: stri
   st.last = doneRound;
   st.rounds = [...st.rounds.filter((x) => x.id !== roundId), doneRound];
   saveState(pleo, st);
-  if (existsSync(rf)) writeJson(rf, { ...req, state: "done", doneAt: now.toISOString() });
-  return { ok: true as const, round: doneRound };
+  if (existsSync(rf)) writeJson(rf, { ...req, state: "done", receipt, doneAt: now.toISOString() });
+  return { ok: true as const, round: doneRound, receipt };
+  } finally { unlock(); }
 }

@@ -11,22 +11,40 @@
  *   ChangeBoxes   what is new on this take, one floating box each beside the model; a press lights the part it names
  *                 on the model and says which part that is; a second press puts it out.
  * Rules (no React): drawerRules.ts.
+ *
+ * 📊 PANEL96 (J, note 2380, 17 Dec 2026 20:07: "move all of this into one panel please make one model the focus of what im
+ * selected on which has a vertical rating buttons along the left side which expands the menu but doesnt pull out anything
+ * hidden aside the detailed concept rating menu"): open, the drawer is the one panel. Its head is the model he has
+ * selected in the sandbox (the main one, or a guest he picked; ONEVIEW owns which one that is, this panel follows
+ * `useSandbox.selected`); under it the models here, one chip each (a press focuses it, × takes a guest out); down the left
+ * the 1 to 10, top to bottom; beside it only one thing folds out, Concept details (the scales, reasons and parts), then his
+ * words and tags, then the versions. The separate Models here pane folds while this is open: never two panels for it.
  */
 import * as React from "react";
 import * as THREE from "three";
-import { ChevronRight, Sparkles, Star } from "lucide-react";
+import { ChevronDown, ChevronRight, LayoutGrid, Sparkles, Star, X } from "lucide-react";
 import { useLive } from "@/features/agents/feed";
 import { modelTake } from "@/features/agents/shownOption";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { useVerdicts } from "@/features/verdict/verdictStore";
 import { useDrafts } from "@/features/verdict/drafts";
 import { scoreColour } from "@/features/verdict/verdictRules";
-import { TakeVerdict } from "@/features/hub/BehaviourPane";
+import { useSandbox } from "@/features/creatures/sandbox";
+import { usePanels } from "@/features/hub/pane/panels";
+import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
+import { chosenKeys, isMultiSet, setOf, type PictureRound } from "@/features/agents/lanes";
+import { setDraft } from "@/features/verdict/drafts";
+import { SCORES, SCORE_FACE } from "@/features/verdict/verdictRules";
+import { VerdictButtons } from "@/features/verdict/VerdictButtons";
+import { RateScales } from "@/features/rounds/RateScales";
+import { hasRates, kindOf } from "@/features/rounds/rateRules";
+import { ratesOf, useRates } from "@/features/rounds/rates";
 import type { ModelStage } from "../viewer";
+import { railRates } from "./consoleLook";
 import { changesOf, findTake, partsFor, shownVersions, versionsOf, type DrawerRound, type Version } from "./drawerRules";
 
 export const DRAWER_FOLDED = 56;
-export const DRAWER_OPEN = 300;
+export const DRAWER_OPEN = 320;
 const KEY = "polio.ratedrawer.open";
 const GLASS = "linear-gradient(180deg, rgba(16,14,34,.92) 0%, rgba(10,9,24,.95) 100%)";
 const CARD_BG = "rgba(255,255,255,.045)";
@@ -42,6 +60,21 @@ export function useDrawerOpen(): [boolean, (on: boolean) => void] {
   return [open, set];
 }
 
+/** 🧭 C96-MENU-03: what the round's 1-10 rail is rating now (it lives in the round's own pixels, not under this panel). */
+function useRail(): { question: string; option: string } | null {
+  const [rail, setRail] = React.useState<{ question: string; option: string } | null>(null);
+  React.useEffect(() => {
+    const read = () => {
+      const el = document.querySelector<HTMLElement>("[data-rate-rail]");
+      const next = el ? { question: el.dataset.rateRailFor ?? "", option: el.dataset.rateRail ?? "" } : null;
+      setRail((r) => (r?.question === next?.question && r?.option === next?.option ? r : next));
+    };
+    read(); const t = window.setInterval(read, 500);
+    return () => window.clearInterval(t);
+  }, []);
+  return rail;
+}
+
 /** This take's versions, newest first, from the Helper's rounds. */
 function useVersions(name: string): Version[] {
   const rounds = useLive((s) => s.lanes.feed?.rounds);
@@ -54,19 +87,24 @@ function useScores(): (v: Version) => number | undefined {
   return React.useCallback((v: Version) => draft[v.round]?.[v.key]?.score ?? went[v.round]?.[v.key]?.score, [went, draft]);
 }
 
-export function RateDrawer({ name, open, setOpen, onVersion }: { name: string; open: boolean; setOpen: (on: boolean) => void; onVersion: (v: Version) => void }) {
-  const cleanName = React.useMemo(() => name.replace(/\s+sandbox$/i, "").trim(), [name]);
+export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId }: { name: string; open: boolean; setOpen: (on: boolean) => void; onVersion: (v: Version) => void; /** The floating view this drawer is for: in its sandbox, the panel follows the selected model. */ viewId?: string }) {
+  const focus = useFocus(name, viewId);
+  const cleanName = React.useMemo(() => focus.name.replace(/\s+sandbox$/i, "").trim(), [focus.name]);
+  /* One panel: opening this folds the separate Models here pane (its chips are in here now). */
+  const setOpen = React.useCallback((on: boolean) => { if (on && focus.inSandbox) usePanels.getState().close("models"); setOpenRaw(on); }, [setOpenRaw, focus.inSandbox]);
+  const pickVersion = React.useCallback((v: Version) => { if (focus.guest) useSandbox.getState().swap(focus.guest, { name: v.name, url: v.url }); else onVersion(v); }, [focus.guest, onVersion]);
   const all = useVersions(cleanName);
   const [older, setOlder] = React.useState(false);
   const { shown, hidden } = shownVersions(all, older);
   const scoreOf = useScores();
+  const rail = useRail();
   const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation(), onPointerUp: (e: React.PointerEvent) => e.stopPropagation(), onWheel: (e: React.WheelEvent) => e.stopPropagation() };
   const chip = (v: Version) => {
     const sc = scoreOf(v);
     return (
       <button key={`${v.round}:${v.key}`} type="button" data-rate-drawer-version={`${v.round}:${v.key}`} aria-current={v.current ? "true" : undefined}
         title={`${v.title}: ${v.label}${sc ? ` · ${sc}/10` : " · not rated"}${v.current ? " (in view)" : " · press to see it"}`}
-        onClick={() => { if (!v.current) onVersion(v); }}
+        onClick={() => { if (!v.current) pickVersion(v); }}
         className="tactile flex w-full shrink-0 items-center justify-center rounded-lg text-[11px] font-extrabold transition-colors"
         style={{ height: 32, color: INK, background: v.current ? "rgba(128,112,255,.28)" : "rgba(255,255,255,.06)", border: `1.5px solid ${sc ? scoreColour(sc) : v.current ? "rgba(190,175,255,.78)" : "rgba(255,255,255,.16)"}` }}>
         <span className="truncate px-0.5">{sc ? sc : v.label.slice(0, 3)}</span>
@@ -85,24 +123,31 @@ export function RateDrawer({ name, open, setOpen, onVersion }: { name: string; o
         className="tactile shrink-0 rounded-lg text-[10.5px] font-bold" style={{ height: 26, color: DIM, background: "transparent", border: `1px dashed ${EDGE}` }}>+{hidden}</button> : null}
     </aside>
   );
+  const inRound = railRates(rail, all.find((v) => v.current));
   const currentVersion = all.find((v) => v.current);
   const currentScore = currentVersion ? scoreOf(currentVersion) : undefined;
   return (
-    <aside data-rate-drawer="open" aria-label="Rate this take" className="absolute inset-y-0 right-0 flex flex-col gap-2.5 overflow-y-auto"
-      style={{ width: DRAWER_OPEN, padding: 12, background: GLASS, backdropFilter: "blur(14px)", borderLeft: `1px solid ${EDGE}`, boxShadow: "-12px 0 32px rgba(0,0,0,.45)", color: INK, font: "500 12px Inter, system-ui, sans-serif", transition: "width .18s ease", zIndex: 5 }} {...stop}>
+    <aside data-rate-drawer="open" data-one-panel={focus.id} aria-label={`Rate ${cleanName}`} className="absolute inset-y-0 right-0 flex flex-col gap-2 overflow-y-auto"
+      style={{ width: DRAWER_OPEN, padding: 10, background: GLASS, backdropFilter: "blur(14px)", borderLeft: `1px solid ${EDGE}`, boxShadow: "-12px 0 32px rgba(0,0,0,.45)", color: INK, font: "500 12px Inter, system-ui, sans-serif", transition: "width .18s ease", zIndex: 5 }} {...stop}>
       <header className="flex items-center gap-2 rounded-xl px-2.5 py-2" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
         <Star className="size-4 shrink-0" style={{ color: "#ffd166" }} fill="currentColor" />
         <div className="min-w-0 flex-1">
-          <b className="block truncate text-[13px] leading-tight" title={cleanName}>{cleanName}</b>
-          {currentVersion ? <span className="block truncate text-[10.5px]" style={{ color: DIM }}>{currentVersion.round} · {currentVersion.label}</span> : null}
+          <b data-one-panel-focus={cleanName} className="block truncate text-[13px] leading-tight" title={cleanName}>{cleanName}</b>
+          <span className="block truncate text-[10.5px]" style={{ color: DIM }}>{focus.guest ? "Selected in the sandbox" : currentVersion ? `${currentVersion.round} · ${currentVersion.label}` : focus.inSandbox ? "The sandbox's main model" : "In view"}</span>
         </div>
         {currentScore ? <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold" style={{ color: "#0b0616", background: scoreColour(currentScore) }}>{currentScore}/10</span> : null}
         <button type="button" data-rate-drawer-fold="" aria-label="Fold the rate panel back to the versions" title="Fold back to the versions"
           onClick={() => setOpen(false)} className="tactile inline-flex size-7 shrink-0 items-center justify-center rounded-lg hover:bg-white/10" style={{ border: "1px solid rgba(255,255,255,.12)" }}><ChevronRight className="size-4" /></button>
       </header>
-      <div className="rounded-xl p-2.5" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
-        <TakeVerdict name={cleanName} />
-      </div>
+      {focus.inSandbox ? <ModelsHere focus={focus} onAll={() => { setOpenRaw(false); const p = usePanels.getState(); if (!p.open.includes("models")) p.flip("models"); }} /> : null}
+      {/* 🧭 C96-MENU-03 (J's screenshot: "A marked · Send" twice, the rail's 1-10 beside this one): one rating and Send in
+          view. While the round's own rail and Send are out they are the ones; this card says so. */}
+      {inRound ? (
+        <div data-rate-drawer-in-round="" className="rounded-xl p-2.5 text-[11.5px] leading-relaxed" style={{ background: CARD_BG, border: `1px dashed ${EDGE}`, color: DIM }}>
+          <b className="block text-[11px] uppercase tracking-wide" style={{ color: INK }}>Rate what you’re holding</b>
+          Use the 1–10 scale for the item named above the view. Scores save automatically. Send appears for a marked choice or a note.
+        </div>
+      ) : <FocusRating name={cleanName} />}
       {all.length ? (
         <section data-rate-drawer-versions={all.length} className="flex flex-col gap-1.5 rounded-xl p-2.5" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
           <div className="flex items-center justify-between">
@@ -113,7 +158,7 @@ export function RateDrawer({ name, open, setOpen, onVersion }: { name: string; o
             const sc = scoreOf(v);
             return (
               <button key={`${v.round}:${v.key}`} type="button" data-rate-drawer-row={`${v.round}:${v.key}`} aria-current={v.current ? "true" : undefined}
-                onClick={() => { if (!v.current) onVersion(v); }} title={v.current ? "In view" : "Press to see it here"}
+                onClick={() => { if (!v.current) pickVersion(v); }} title={v.current ? "In view" : "Press to see it here"}
                 className="tactile flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors"
                 style={{ minHeight: 34, background: v.current ? "rgba(128,112,255,.24)" : "rgba(255,255,255,.04)", border: `1px solid ${v.current ? "rgba(190,175,255,.65)" : "rgba(255,255,255,.1)"}` }}>
                 <b className="shrink-0 text-[12px]">{v.label}</b>
@@ -125,13 +170,104 @@ export function RateDrawer({ name, open, setOpen, onVersion }: { name: string; o
           {hidden ? <button type="button" data-rate-drawer-older={hidden} onClick={() => setOlder(true)} className="tactile mt-0.5 rounded-lg text-[11px]" style={{ height: 28, color: DIM, border: `1px dashed ${EDGE}` }}>Show {hidden} older (kept, not shown)</button> : null}
           {older && all.length > 5 ? <button type="button" data-rate-drawer-prune="" onClick={() => setOlder(false)} className="tactile mt-0.5 rounded-lg text-[11px]" style={{ height: 28, color: DIM, border: `1px dashed ${EDGE}` }}>Hide the older ones</button> : null}
         </section>
-      ) : (
-        <section className="rounded-xl p-2.5 text-[11.5px] leading-relaxed" style={{ background: CARD_BG, border: `1px dashed ${EDGE}`, color: DIM }}>
-          <b className="block text-[11px] uppercase tracking-wide" style={{ color: INK }}>No prior round versions</b>
-          Rate 1–10 above or use <span style={{ color: "#9fd8ff" }}>Why</span> to ask for another iteration.
-        </section>
-      )}
+      ) : null}
     </aside>
+  );
+}
+
+/** Which model the panel is about: the one selected in this view's sandbox, else the view's own. */
+interface Focus { id: string; name: string; guest: string | null; inSandbox: boolean; members: { id: string; name: string }[] }
+function useFocus(name: string, viewId?: string): Focus {
+  const inSandbox = useSandbox((s) => !!viewId && s.view === viewId);
+  const guests = useSandbox((s) => s.guests), selected = useSandbox((s) => s.selected);
+  return React.useMemo(() => {
+    const members = [{ id: "main", name }, ...(inSandbox ? guests.map((g) => ({ id: g.id, name: g.name })) : [])];
+    const g = inSandbox && selected !== "main" ? guests.find((x) => x.id === selected) : undefined;
+    return { id: g ? g.id : "main", name: g ? g.name : name, guest: g ? g.id : null, inSandbox, members };
+  }, [name, inSandbox, guests, selected]);
+}
+
+/** The models in this sandbox, one chip each: a press focuses it (it is then what the panel rates), × takes a guest out. */
+function ModelsHere({ focus, onAll }: { focus: Focus; onAll: () => void }) {
+  const sb = useSandbox.getState;
+  return (
+    <section data-one-panel-models={focus.members.length} aria-label="Models here" className="flex flex-col gap-1 rounded-xl p-2" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
+      <div className="flex items-center gap-1.5">
+        <b className="text-[11px] uppercase tracking-wide" style={{ color: DIM }}>Models here ({focus.members.length})</b>
+        <button type="button" data-one-panel-all="" onClick={onAll} title="Every model with its pictures, clone and settings (this panel folds while that one is out)"
+          className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5 text-[10.5px]" style={{ height: 22, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}` }}><LayoutGrid className="size-3" />All / add</button>
+      </div>
+      <div role="radiogroup" aria-label="Which model this panel rates" className="flex flex-wrap gap-1"
+        onKeyDown={(e) => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; e.preventDefault(); const i = focus.members.findIndex((m) => m.id === focus.id), n = focus.members[(i + (e.key === "ArrowRight" ? 1 : focus.members.length - 1)) % focus.members.length]!; sb().select(n.id); }}>
+        {focus.members.map((m) => {
+          const on = m.id === focus.id;
+          return (
+            <span key={m.id} className="inline-flex max-w-full items-center rounded-md" style={{ background: on ? "rgba(128,112,255,.3)" : "rgba(255,255,255,.05)", border: `1px solid ${on ? "rgba(190,175,255,.8)" : "rgba(255,255,255,.12)"}` }}>
+              <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-one-panel-model={m.id} onClick={() => sb().select(m.id)} title={on ? "This panel rates it" : "Rate this one instead"}
+                className="tactile min-w-0 truncate px-1.5 text-left text-[11px] font-semibold" style={{ height: 24, maxWidth: 200, color: INK }}>{m.name.replace(/\s+sandbox$/i, "")}</button>
+              {m.id !== "main" ? <button type="button" data-one-panel-remove={m.id} aria-label={`Take ${m.name} out of the sandbox`} title="Take it out of the sandbox" onClick={() => sb().remove(m.id)}
+                className="tactile inline-flex size-5 items-center justify-center rounded" style={{ color: DIM }}><X className="size-3" /></button> : null}
+            </span>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** The question and option a take is rated under (the same as the sandbox's own verdict buttons). */
+function useTarget(name: string): { question: string; option: string; chosen: boolean } {
+  const rounds = useLive((s) => s.lanes.feed?.rounds);
+  return React.useMemo(() => {
+    const hit = roundOfTake((rounds ?? []) as unknown as DeskRound[], name);
+    const r = hit?.round as unknown as PictureRound | undefined, set = r && hit ? setOf(r, hit.option.key) : undefined;
+    const question = hit ? (r && isMultiSet(r) && set ? `${r.id}/${set.key}` : hit.round.id) : `take:${name}`.slice(0, 120);
+    return { question, option: hit ? hit.option.key : "take", chosen: !!(hit && set && chosenKeys(set).includes(hit.option.key)) };
+  }, [rounds, name]);
+}
+
+/** Down the left, 10 at the top to 1 at the foot; beside it Concept details (the only thing that folds out), his words and tags. */
+function FocusRating({ name }: { name: string }) {
+  const t = useTarget(name);
+  const went = useVerdicts((s) => s.all[t.question]?.[t.option]), draft = useDrafts((s) => s.all[t.question]?.[t.option]);
+  const score = draft?.score ?? went?.score;
+  const [details, setDetails] = React.useState(false);
+  React.useEffect(() => setDetails(false), [t.question, t.option]);
+  const scored = useRates((s) => hasRates(ratesOf(s.all, t.question, t.option)));
+  const col = React.useRef<HTMLDivElement>(null);
+  const rate = (n: number) => setDraft(t.question, t.option, score === n ? { score: undefined } : { score: n, at: Date.now() });
+  const UP = [...SCORES].reverse();
+  return (
+    <section data-one-panel-rating={t.question} data-score={score ?? ""} className="flex gap-2 rounded-xl p-2" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
+      <div ref={col} role="radiogroup" aria-label={`Rate ${name}, 1 to 10`} data-one-panel-scores="" className="flex shrink-0 flex-col gap-[3px]" style={{ width: 38 }}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+          e.preventDefault();
+          const cur = score ?? 5, n = Math.max(1, Math.min(10, cur + (e.key === "ArrowUp" ? 1 : -1)));
+          setDraft(t.question, t.option, { score: n, at: Date.now() });
+          col.current?.querySelector<HTMLElement>(`[data-one-panel-score="${n}"]`)?.focus();
+        }}>
+        {UP.map((n) => {
+          const on = score === n;
+          return (
+            <button key={n} type="button" role="radio" aria-checked={on} tabIndex={on || (!score && n === 10) ? 0 : -1} data-one-panel-score={n}
+              title={`${n}/10 ${SCORE_FACE[n]?.face ?? ""}${on ? " (press again to clear)" : ""}: kept as a draft until Send`} onClick={() => rate(n)}
+              className="tactile flex items-center justify-center rounded-md text-[12px] font-extrabold"
+              style={{ height: 25, color: on ? "#0b0616" : INK, background: on ? scoreColour(n) : "rgba(255,255,255,.05)", border: `1.5px solid ${on ? scoreColour(n) : score && n < score ? `${scoreColour(score)}66` : "rgba(255,255,255,.14)"}` }}>{n}</button>
+          );
+        })}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        {t.chosen ? <span style={{ color: "#3dffae", fontWeight: 800, fontSize: 11.5 }}>✓ Picked in the round</span> : null}
+        <button type="button" data-one-panel-details="" aria-expanded={details} onClick={() => setDetails((d) => !d)}
+          title="Concept, execution, detail, a checklist of reasons, and each part on its own"
+          className="tactile flex items-center gap-1.5 rounded-lg px-2 text-left text-[11.5px] font-bold" style={{ minHeight: 28, color: scored ? "#04121c" : "#cfd6ff", background: scored ? "#8fd0ff" : "rgba(143,208,255,.1)", border: "1px solid #8fd0ff88" }}>
+          {details ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}Concept details{scored ? " ✓" : ""}
+        </button>
+        {details ? <div data-one-panel-scales="" className="min-w-0"><RateScales question={t.question} option={t.option} label={name} kind={kindOf({ id: t.question, title: name, options: [{ picture: "x" }] })} /></div> : null}
+        <VerdictButtons question={t.question} option={t.option} size="tiny" subject={name} bare send={{ id: t.question, title: name }} />
+      </div>
+    </section>
   );
 }
 

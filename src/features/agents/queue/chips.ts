@@ -31,6 +31,8 @@ export function packRuns(prepared: readonly QueueChat[], per = PER_CHAT): Run[] 
   const runs: Run[] = [];
   const runOf = new Map<string, Run>();
   for (const x of prepared) {
+    // A dispatcher must not be packed together with the worker it launches.
+    if (kindOf(x) === "coordinator") { runs.push([x]); continue; }
     const lead = x.after ? runOf.get(x.after.toUpperCase()) : undefined;
     const fits = (r: Run) => r.length < per && kindOf(r[0]!) === kindOf(x) && (!modelOf(r[0]!) || !modelOf(x) || modelOf(r[0]!) === modelOf(x));
     const run = lead && lead.length < per ? lead : runs.find(fits);
@@ -61,7 +63,7 @@ export function runPrompt(run: Run, model: string): string {
   if (run.length === 1) return one(run[0]!);
   const codes = run.map(codeOf);
   return [
-    `You are one chat for ${run.length} lanes of Polio (${run.map((x) => `${x.emoji ?? "🧩"} ${codeOf(x)}`).join(", ")}), packed together by J's model chip so one chat does both instead of two chats. Do them in order, each to its own Done, in this one chat.`,
+    `You are one chat for ${run.length} lanes of Polio (${run.map((x) => `${x.emoji ?? "🧩"} ${codeOf(x)}`).join(", ")}), packed together by the selected model chip so one chat does both instead of two chats. Do them in order, each to its own Done, in this one chat.`,
     "",
     ...run.flatMap((x, i) => [`Job ${i + 1} of ${run.length}:`, one(x), ""]),
     `When a job is done and handed over, go straight on to the next (${codes.join(" then ")}) without waiting.`,

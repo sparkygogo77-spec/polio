@@ -3,6 +3,7 @@
 import * as React from "react";
 import { HELPER_ORIGIN } from "../context";
 import { boardShown, useLive, usePrivate } from "../feed";
+import { useAnswers } from "../replies/NoteTicks";
 import { GroupChat, astraName } from "./GroupChat";
 import { keepSentNotes } from "../coordpanel/sentNotes";
 import { scrub } from "../privacy";
@@ -31,6 +32,12 @@ export function laneUpdates(history: readonly {at:string; text:string; public?:b
 
 export function SandboxWork({ dock = false }: {dock?: boolean}) {
   const coord = useLive(s => s.lanes.feed?.coordinators.flatMap(c=>c.chats).find(c=>c.code==="C96" && !c.archived));
+  const lastAnswer=useAnswers()?.at(-1)?.n??0;
+  const [seen,changeSeen]=React.useState(0);
+  React.useEffect(()=>{
+    const sync=()=>{try{changeSeen(Number(localStorage.getItem("astra.seen"))||0)}catch{}};
+    sync();window.addEventListener("astraSeen",sync);return ()=>window.removeEventListener("astraSeen",sync);
+  },[]);
   const priv = usePrivate(s=>s.on);
   const [group,showGroup] = React.useState(false);
   const [selected,select] = React.useState<number|null>(null);
@@ -65,7 +72,7 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
     } finally {clearTimeout(timer); sending.current=false; setBusy(false);}
   };
   const root = <aside data-astra-line={dock?"dock":"sandbox"} aria-label="Astra work and guidance"
-    onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}
+    onPointerDown={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()} onPointerUp={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}
     onKeyDown={e=>{e.stopPropagation(); if(e.key==="Escape"){select(null);showGroup(false)}}}
     style={{...(dock?{marginTop:6}:{position:"relative",marginInline:"auto",flex:"0 1 530px",minWidth:0}),
       color:"#eef6ff",background:"#0d1421f7",border:"1px solid #40516b",borderRadius:10,boxShadow:"0 3px 12px #0003",containerType:"inline-size",font:"12px/1.4 system-ui"}}>
@@ -74,7 +81,7 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
       [data-split-kind=model]:has([data-astra-line=sandbox]){container-type:inline-size}
       header:has([data-astra-line=sandbox]){z-index:50}
       [data-astra-line=sandbox] [data-astra-lane]{padding:0 2px;height:18px}
-      [data-astra-line=sandbox] :is(form,[data-astra-pop]){position:absolute;top:100%;left:0;width:100%;border-radius:8px;background:#0d1421;box-shadow:0 8px 20px #0006}
+      [data-astra-line=sandbox] > :is(form,[data-astra-pop]){position:absolute;top:100%;left:0;width:100%;border-radius:8px;background:#0d1421;box-shadow:0 8px 20px #0006}
       @container (max-width:680px){
         header:has([data-astra-line=sandbox]){flex-wrap:wrap;height:54px!important;gap:1px 5px}
         [data-astra-line=sandbox]{order:10;flex:1 0 100%!important}
@@ -88,7 +95,7 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
       @container (max-width:335px){[data-astra-mark]{display:none}[data-astra-lane]{font-size:9px}}
     `}</style>
     <div style={{display:"grid",gridTemplateColumns:"auto repeat(5,minmax(0,1fr))",alignItems:"center",padding:3}}>
-      <button type="button" data-astra-brand="" aria-expanded={group} aria-label="Astra group chat" onClick={()=>showGroup(!group)} style={{padding:"0 4px",fontWeight:700,color:"#deccff"}}>{astraName(coord.name)}</button>
+      <button type="button" data-astra-brand="" aria-expanded={group} aria-label="Astra group chat" onClick={()=>showGroup(!group)} style={{padding:"0 4px",fontWeight:700,color:"#deccff",position:"relative"}}>{astraName(coord.name)}{lastAnswer>seen&&<span aria-label="New replies" style={{background:"#65f2c5",boxShadow:"0 0 6px #65f2c5",position:"absolute",right:0,top:0,width:5,height:5,borderRadius:"50%"}}/>}</button>
       {lanes.map(([id,name,tone],i)=>{
         const v=updates.get(id),summary=v?v.status+" · "+scrub(priv,v.detail):"No checkpoint yet";
         return <button key={id} type="button" data-astra-lane={id} style={{color:tone}} title={summary}
@@ -97,7 +104,7 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
         </button>;
       })}
     </div>
-    {group && <div data-astra-pop=""><GroupChat/></div>}
+    {group && <div data-astra-pop="" style={{maxHeight:"min(74vh,680px)",overflowY:"auto",overscrollBehavior:"contain"}}><GroupChat/></div>}
     {selected!==null && !group && <form onSubmit={send} style={{padding:12,borderTop:"1px solid #354359",maxHeight:"48vh",overflowY:"auto"}}>
       <strong style={{color}}>{label} · {current?.status??"Waiting"}</strong>
       {current && <time style={{marginLeft:8,color:"#bac8db"}} dateTime={current.at}>{new Date(current.at).toLocaleString()}</time>}

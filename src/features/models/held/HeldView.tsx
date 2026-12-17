@@ -17,7 +17,7 @@
  * light, laser, your reticle, rating its parts (the gun by itself comes big, a box on each part takes 1 to 10), the skins row.
  */
 import * as React from "react";
-import { Crosshair, Eye, Flame, Footprints, Gamepad2, Hand, ListChecks, Moon, Pause, Play, Repeat, RotateCcw, Shirt, SlidersHorizontal, Sparkles, Star, Sun, Zap } from "lucide-react";
+import { Crosshair, Eye, Video, Flame, Footprints, Gamepad2, Hand, ListChecks, Moon, Pause, Play, Repeat, RotateCcw, Shirt, SlidersHorizontal, Sparkles, Sun, Zap } from "lucide-react";
 import { carried, keepCarried, usePartRates } from "./partRates";
 import { PoseControls } from "./PoseControls";
 import { GunTune } from "./GunTune";
@@ -29,9 +29,10 @@ import { setPart } from "@/features/rounds/rateRules";
 import { useDrafts } from "@/features/verdict/drafts";
 import { useVerdicts } from "@/features/verdict/verdictStore";
 import type { Feel } from "@/features/sandrounds/rules";
-import { CORNERS, panes, type Corner, type Pane } from "./fit";
+import { builderSeed } from "../genWorld";
+import { heldKind, CORNERS, panes, type Corner, type Pane } from "./fit";
 import { DESIGNS, ReticleMenu, ReticleSvg, useReticle } from "./Reticle";
-import { HeldStage, SIDES, type Tag } from "./view";
+import { HeldStage, SIDES } from "./view";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", CYAN = "#46e6ff", FONT = "700 11.5px Inter, system-ui, sans-serif", GLASS = "rgba(10,8,26,.78)";
 const key: React.CSSProperties = { height: 28, minWidth: 28, padding: "0 8px", borderRadius: 7, color: "#fff", background: "rgba(255,255,255,.09)", border: `1px solid ${EDGE}`, font: FONT, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap", flex: "none" };
@@ -114,10 +115,13 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const box = React.useRef<HTMLDivElement>(null), canvas = React.useRef<HTMLCanvasElement>(null), stage = React.useRef<HeldStage | null>(null);
   const [room, setRoom] = React.useState({ w: 0, h: 0 }), [, again] = React.useReducer((n: number) => n + 1, 0), [bad, setBad] = React.useState(""), [busy, setBusy] = React.useState(true);
   const [corner, setCorner] = React.useState<{ alone: Corner; third: Corner }>({ alone: "tl", third: "tr" });
-  const [skinsOpen, setSkinsOpen] = React.useState(false), [rating, setRating] = React.useState(false), [reticleOpen, setReticleOpen] = React.useState(false), [newsOpen, setNewsOpen] = React.useState(true);
+  const [skinsOpen, setSkinsOpen] = React.useState(false), [rating, setRating] = React.useState(() => heldKind(name, url) === "gun"), [reticleOpen, setReticleOpen] = React.useState(false), [newsOpen, setNewsOpen] = React.useState(true);
   const [seen, setSeen] = React.useState<Set<string>>(new Set()), [openTag, setOpenTag] = React.useState(""), [locked, setLocked] = React.useState(false);
   /* 🎛 SANDGUN3: the light J asked for (kept), the gun's numbers open */
   const [poseOpen, setPoseOpen] = React.useState(false);
+  /* 🌎 ONEVIEW (J, 17 Dec 20:07: "the gun has too many views still"; RELAY96: "optional camera previews stay collapsed until
+     requested"): the design view is the gun alone, big; the shooting and third-person boxes come up only on the Cameras chip. */
+  const [cams, setCams] = React.useState(false);
   const [rt, setRt] = React.useState(false), [tuneOpen, setTuneOpen] = React.useState(false);
   React.useEffect(() => { setRt(readJson(RT_KEY, { on: false }).on); }, []);
   React.useEffect(() => { stage.current?.setRt(rt); }, [rt, busy]);
@@ -136,10 +140,19 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
     return () => { s.dispose(); if (stage.current === s) stage.current = null; };
   }, []);
   React.useEffect(() => { const el = box.current; if (!el) return; const fit = () => setRoom((r) => (r.w === el.clientWidth && r.h === el.clientHeight ? r : { w: el.clientWidth, h: el.clientHeight })); fit(); const o = new ResizeObserver(fit); o.observe(el); return () => o.disconnect(); }, []);
-  /* 🎛 SANDGUN3 (J, 16 Dec, note 165: "the cameras shouldnt be in this view lol"): one view, yours (or the gun by itself, big, while
-     you rate its parts); no camera boxes in its corners */
-  const list = React.useMemo((): Pane[] => (room.w > 40 && room.h > 40 ? [{ id: rating ? "alone" : "first", x: 0, y: 0, w: room.w, h: room.h }] : []), [room.w, room.h, rating]);
-  void corner; void panes;
+  const list = React.useMemo((): Pane[] => {
+    if (room.w < 40 || room.h < 40) return [];
+    if (!rating) return [{ id: "first", x: 0, y: 0, ...room }];
+    if (!cams) return [{ id: "alone", x: 0, y: 0, ...room }];
+    const views = panes(room.w, room.h, { main: "alone", ...corner });
+    if (room.w >= 360 && room.h >= 240) for (const v of views.slice(1)) {
+      const side = Math.floor(Math.min(room.w * .22, room.h * .25, 192));
+      if (v.x > 10) v.x += v.w - side;
+      if (v.y > 10) v.y += v.h - side;
+      v.w = v.h = side;
+    }
+    return views;
+  }, [room, rating, corner, cams]);
   React.useEffect(() => { if (list.length) stage.current?.size(room.w, room.h, list); }, [list, room.w, room.h]);
   React.useEffect(() => { let live = true; setBusy(true); setBad(""); setSeen(new Set()); void stage.current?.show(url, name, { clip, part }).then((why) => { if (live) { setBusy(false); if (why) setBad(`That file did not open: ${why}`); } }); return () => { live = false; }; }, [url, name, clip, part]);
   React.useEffect(() => { stage.current?.setFeel(feel ?? null); }, [feel, busy]);
@@ -147,7 +160,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   React.useEffect(() => { stage.current?.setCanWords(`${label} ${desc}`); }, [label, desc, busy]);
   /* the part boxes follow the gun as it is turned */
   React.useEffect(() => { if (!rating) return; const t = window.setInterval(again, 60); return () => window.clearInterval(t); }, [rating]);
-  React.useEffect(() => { if (!rating) stage.current?.setLit(""); }, [rating]);
+  React.useEffect(() => { if (!rating) { setOpenTag(""); stage.current?.setLit(""); } }, [rating]);
   const s = stage.current, skins = looks(), big = list[0], gun = s?.model?.kind === "gun";
   /* a pane under the pointer: the corner boxes first, they sit on the big one */
   const paneAt = (e: { clientX: number; clientY: number }) => { const b = canvas.current!.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; return [...list].reverse().find((p) => x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h)?.id ?? null; };
@@ -161,6 +174,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   }, []);
   const ownMove = (re: RegExp) => s?.moves.find((m) => m.own && re.test(`${m.id} ${m.clip ?? ""}`))?.id;
   const onKey = (e: React.KeyboardEvent, down: boolean) => {
+    if ((e.target as HTMLElement).matches("input, select")) return;
     const st = stage.current; if (!st || e.altKey || e.ctrlKey || e.metaKey) return;
     const k = e.key.toLowerCase(), act = (f: () => void) => { e.preventDefault(); e.stopPropagation(); if (down && !e.repeat) f(); };
     if (k === "w" || k === "s") { e.preventDefault(); e.stopPropagation(); st.walkHeld(down ? (k === "w" ? 1 : -1) : 0); return; }
@@ -179,15 +193,42 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const news = React.useMemo(() => newsOf(desc, diff), [desc, diff]), newMoves = (s?.moves ?? []).filter((m) => m.own);
   const ticks = news.length + newMoves.length, ticked = [...seen].length;
   /* 🎛 SANDGUN3 (note 169): a part's score is the option's and goes with the same part wherever it turns up again */
-  const rate = (p: string, n: number) => { keepRates(q, opt, setPart(ratesOf(useRates.getState().all, q, opt), p, n)); const t = s?.tags.find((x) => x.part === p); if (t) keepCarried(p, t.sig, n); };
+  const rate = (p: string, n: number) => { const next = setPart(ratesOf(useRates.getState().all, q, opt), p, n); keepRates(q, opt, next); const t = s?.tags.find((x) => x.part === p); if (t) keepCarried(p, t.sig, next.parts[p] ?? null); };
   /* the parts the option's words call new ("make sure the selected parts are shown as whats new") */
-  const isNew = (p: string) => news.some((n) => new RegExp(`\\b${p}`, "i").test(n));
+  const isNew = (p: string) => news.some(n => n.toLowerCase().includes(p.toLowerCase()));
   const slots = s?.slots() ?? [];
-  const boxes = rating && s && big ? nearBoxes(s.tags, big.w, big.h, 8) : [];
+  const request = (part: string, field: string, value = "") => {
+    const current = ratesOf(useRates.getState().all, q, opt);
+    const prefix = "Design · " + part + " · " + field + " ";
+    const reasons = current.reasons.filter(r => !r.startsWith(prefix));
+    if (value) reasons.push(prefix + value);
+    keepRates(q, opt, { ...current, reasons });
+  };
+  const draft = (part: string, field: string) => {
+    const prefix = "Design · " + part + " · " + field + " ";
+    return rates.reasons.find(r => r.startsWith(prefix))?.slice(prefix.length);
+  };
+  React.useEffect(() => {
+    setOpenTag("");
+    if (!busy) for (const part of stage.current?.partNames() ?? []) {
+      const value = draft(part, "Stretch");
+      if (value) stage.current?.stretch(part, parseInt(value));
+    }
+  }, [url, busy]);
+  const start = React.useRef([0, 0]);
+  const select = (part: string) => { setOpenTag(part); s?.setLit(part); };
+  const boxes = rating && s && big ? s.tags.map((t,i,all) => {
+    const split = Math.ceil(all.length/2), left = i < split, row = left ? i : i-split;
+    const side = list.slice(1).find(v => (v.x < big.w/2) === left);
+    const top = side && side.y < 15 ? side.h+16 : 8;
+    const bottom = side && side.y >= 15 && side.y < big.h ? side.y-8 : big.h-8;
+    const step = Math.min(36, (bottom-top)/split);
+    return {...t, bx: left ? 8 : big.w-140, by: top + Math.max(0,(bottom-top-step*split)/2) + row*step};
+  }) : [];
   React.useEffect(() => { stage.current?.setRating(rating); }, [rating, busy]);
   /* the checklist sits between the two top boxes; where they leave too little room it folds to a button */
   const tops = list.slice(1).filter((p) => p.y < 20), leftEdge = Math.max(8, ...tops.filter((p) => p.x < room.w / 2).map((p) => p.x + p.w + 8)), rightEdge = Math.min(room.w - 8, ...tops.filter((p) => p.x >= room.w / 2).map((p) => p.x - 8));
-  const newsW = Math.min(420, rightEdge - leftEdge), newsFits = newsW >= 200;
+  const newsW = Math.min(420, rightEdge - leftEdge - (gun ? 304 : 0)), newsFits = newsW >= 200;
   const chip = (id: string, pressed: boolean, act: () => void, title: string, body: React.ReactNode, attrs: Record<string, string> = {}) => <button key={id} type="button" aria-pressed={pressed} title={title} aria-label={title} onClick={act} className="tactile" style={{ ...key, ...(pressed ? on : null) }} {...attrs}>{body}</button>;
   return (
     <div data-held-view={name} data-held-kind={s?.model?.kind ?? ""} data-held-now={s?.now?.id ?? ""} data-held-ready={!busy && !bad && s?.model?.url === url ? "1" : "0"} data-held-drive={s?.drive.on ? "1" : "0"} role="group" aria-label={`${label}: in your hands, by itself and on you`} onPointerDown={stop} onPointerUp={stop} onDoubleClick={stop} onWheel={stop}
@@ -205,13 +246,28 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             if (stage.current?.drive.on) stage.current.fire(); else { stage.current?.aimHeld(false); void (canvas.current?.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); }
           }}
           onMouseUp={(e) => { if (e.button === 2) stage.current?.aimHeld(false); }}
-          onPointerDown={(e) => { const p = paneAt(e); if (!p || e.button !== 0) return; if (!document.pointerLockElement) try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the mouse is held by the lock */ } held.current = { p, x: e.clientX, y: e.clientY }; }}
+          onPointerDown={(e) => { const p = paneAt(e); if (!p || e.button !== 0) return; if (!document.pointerLockElement) try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the mouse is held by the lock */ } start.current = [e.clientX,e.clientY]; held.current = { p, x: e.clientX, y: e.clientY }; }}
           onPointerMove={(e) => { const h = held.current; if (!h || document.pointerLockElement) return; stage.current?.drag(h.p, e.clientX - h.x, e.clientY - h.y); h.x = e.clientX; h.y = e.clientY; }}
-          onPointerUp={() => { held.current = null; }} onPointerCancel={() => { held.current = null; }} />
+          onPointerUp={(e) => {
+            const pressed = held.current; held.current = null;
+            if (!pressed || !rating || !big || Math.hypot(e.clientX-start.current[0]!, e.clientY-start.current[1]!) > 4) return;
+            if (pressed.p === "first") { setRating(false); return; }
+            if (pressed.p !== "alone") return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            select(s?.pickPart(2*(e.clientX-rect.left)/big.w-1, 1-2*(e.clientY-rect.top)/big.h) ?? "");
+          }} onPointerCancel={() => { held.current = null; }} />
+        {gun && !rating && s ? <div style={{position:"absolute",left:8,top:8,display:"flex",gap:5,alignItems:"center",background:GLASS,borderRadius:8,padding:4,zIndex:2}}>
+          <button type="button" data-board-reset="" style={key} onClick={()=>{s.resetBoard();box.current?.focus({preventScroll:true});}}>{s.board.root.parent ? "Reset" : "Breakable target"}</button>
+          {s.board.root.parent && <>
+            <button type="button" data-board-blast="" style={key} onClick={()=>s.blastBoard()}>Blast</button>
+            <span style={{padding:"0 4px"}}>{s.board.last} broken · {s.board.remaining} left</span>
+            <button type="button" style={key} onClick={()=>s.clearBoard()}>Hide</button>
+          </>}
+        </div> : null}
         {/* the reticle: from the hip, and aimed too unless it is set to the hip only */}
         {big?.id === "first" && gun && !(reticle.hipOnly && (s?.aim ?? 0) > 0.5) ? <div data-held-reticle={design.id} style={{ position: "absolute", left: big.w / 2 - reticle.size / 2, top: big.h / 2 - reticle.size / 2, pointerEvents: "none" }}><ReticleSvg design={design} set={reticle} px={reticle.size} /></div> : null}
         {list.slice(1).map((p) => (
-          <div key={p.id} data-held-pane={p.id} data-held-corner="" style={{ position: "absolute", left: p.x, top: p.y, width: p.w, height: p.h, pointerEvents: "none", borderRadius: 8, boxShadow: "0 4px 18px rgba(0,0,0,.45)" }}>
+          <div key={p.id} data-held-pane={p.id} data-held-corner="" data-oneview-preview={p.id} style={{ position: "absolute", left: p.x, top: p.y, width: p.w, height: p.h, pointerEvents: "none", borderRadius: 8, boxShadow: "0 4px 18px rgba(0,0,0,.45)" }}>
             <span style={{ position: "absolute", left: 6, top: 5, padding: "1px 6px", borderRadius: 6, background: GLASS }}>{NAMES[p.id]}</span>
             <button type="button" data-held-corner-move={p.id} title="Move this box to another corner" onClick={() => moveCorner(p.id === "third" ? "third" : "alone")} className="tactile" style={{ ...key, position: "absolute", right: 5, bottom: 5, height: 22, minWidth: 22, padding: "0 5px", pointerEvents: "auto", background: GLASS }}>⇄</button>
             {p.id === "third" ? <button type="button" data-held-side={s?.side ?? "front"} title="Film you from the other side" onClick={() => s?.setSide(SIDES[(SIDES.indexOf(s.side) + 1) % SIDES.length]!)} className="tactile" style={{ ...key, position: "absolute", right: 5, top: 4, height: 22, padding: "0 7px", pointerEvents: "auto", background: GLASS }}>{SIDE_WORDS[s?.side ?? "front"]}</button> : null}
@@ -219,36 +275,46 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
         ))}
         {big ? <div data-held-pane={big.id} data-held-big="" style={{ position: "absolute", left: 0, top: 0, width: big.w, height: big.h, pointerEvents: "none" }} /> : null}
         {/* what is new in this one, between the top boxes */}
-        {(ticks && !rating) ? (newsOpen && newsFits ? (
+        {(ticks && !rating && !s?.board.root.parent) ? (newsOpen && newsFits ? (
           <div data-held-news="" style={{ position: "absolute", left: leftEdge + (rightEdge - leftEdge - newsW) / 2, top: 8, width: newsW, maxHeight: Math.max(60, (big?.h ?? 200) * 0.45), overflowY: "auto", padding: "6px 9px", borderRadius: 9, background: GLASS, border: `1px solid ${EDGE}` }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}><ListChecks size={14} /><span style={{ flex: 1 }}>What is new · {ticked}/{ticks}</span><button type="button" title="Fold it away" onClick={() => setNewsOpen(false)} className="tactile" style={{ ...key, height: 20, minWidth: 20, padding: 0 }}>–</button></div>
             {news.map((n) => <label key={n} data-held-news-item="" style={{ display: "flex", gap: 6, alignItems: "flex-start", color: seen.has(n) ? DIM : INK, cursor: "pointer", fontWeight: 600, padding: "1px 0" }}><input type="checkbox" checked={seen.has(n)} onChange={() => setSeen((x) => { const y = new Set(x); if (y.has(n)) y.delete(n); else y.add(n); return y; })} />{n}</label>)}
             {newMoves.map((m) => <button key={m.id} type="button" data-held-news-move={m.id} onClick={() => { s?.once(m.id); setSeen((x) => new Set(x).add(m.id)); }} className="tactile" style={{ display: "flex", width: "100%", gap: 6, alignItems: "center", padding: "2px 0", color: seen.has(m.id) ? DIM : INK, background: "transparent", border: 0, font: FONT, cursor: "pointer", textAlign: "left" }}>{seen.has(m.id) ? "☑" : "☐"} <MoveIcon id={m.id} clip={m.clip} /> New move: {m.label} ▶</button>)}
           </div>
-        ) : <button type="button" data-held-news-open="" onClick={() => setNewsOpen(true)} title="What is new in this one" className="tactile" style={{ ...key, position: "absolute", left: leftEdge, top: 8, background: GLASS }}><ListChecks size={14} />{ticked}/{ticks}</button>) : null}
+        ) : <button type="button" data-held-news-open="" onClick={() => setNewsOpen(true)} title="What is new in this one" className="tactile" style={{ ...key, position: "absolute", left: leftEdge + (gun ? 155 : 0), top: 8, background: GLASS }}><ListChecks size={14} />{ticked}/{ticks}</button>) : null}
         {/* the parts' boxes: 1 to 10 each, take one off */}
 
         {rating ? boxes.map((b) => {
-          const t = s!.tags.find((x) => x.part === b.part) as Tag, own = rates.parts[b.part], from = own == null ? carried(crossed, b.part, t.sig) : null, n = own ?? from ?? undefined, open = openTag === b.part, fresh = isNew(b.part), lit = s?.lit === b.part;
+          const t = b, own = rates.parts[b.part], from = own == null ? carried(crossed, b.part, t.sig) : null, n = own ?? from ?? undefined, open = openTag === b.part, fresh = isNew(b.part), lit = s?.lit === b.part;
           const colour = n == null ? (fresh ? CYAN : EDGE) : n >= 7 ? "#4ff08f" : n >= 4 ? "#ffd479" : "#ff7b7b";
           return (
-            <div key={b.part} data-held-tag={b.part} data-held-tag-new={fresh ? "1" : "0"} data-held-tag-carried={from != null ? String(from) : ""} style={{ position: "absolute", left: 0, top: 0, transform: `translate(${b.bx}px,${b.by}px)`, transition: "transform .22s ease-out", width: 132, zIndex: open ? 3 : 2 }}>
-              <button type="button" data-held-tag-open={b.part} aria-pressed={lit} title={`${b.part}: press to light it on the gun and score it${from != null ? ` (your ${from} from another option)` : ""}`} onClick={() => { const v = open ? "" : b.part; setOpenTag(v); s?.setLit(v); }} className="tactile" style={{ ...key, width: "100%", height: 26, justifyContent: "space-between", background: lit ? "rgba(61,139,255,.35)" : GLASS, borderColor: lit ? "#3d8bff" : colour, opacity: t.off ? 0.6 : 1 }}>
-                <span>{fresh ? <b style={{ color: CYAN }}>New </b> : null}{b.part}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour, fontStyle: from != null ? "italic" : "normal" }}>{n ?? "rate"}</span>
+            <div key={b.part} data-held-tag={b.part} data-held-tag-new={fresh ? "1" : "0"} data-held-tag-carried={from != null ? String(from) : ""} style={{ position: "absolute", left: 0, top: 0, transform: `translate(${b.bx}px,${b.by}px)`, width: 132, zIndex: open ? 3 : 2 }}>
+              <button type="button" data-held-tag-open={b.part} aria-pressed={lit} title={`${b.part}: press to light it on the gun and score it${from != null ? ` (your ${from} from another option)` : ""}`} onClick={() => { const v = open ? "" : b.part; select(v); }} className="tactile" style={{ ...key, width: "100%", height: 26, justifyContent: "space-between", background: lit ? "rgba(61,139,255,.35)" : GLASS, borderColor: lit ? "#3d8bff" : colour, opacity: t.off ? 0.6 : 1 }}>
+                <span>{fresh ? <b style={{ color: CYAN }}>New </b> : null}{b.part}{draft(b.part,"Delete") ? " ×" : ""}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour, fontStyle: from != null ? "italic" : "normal" }}>{n ?? "rate"}</span>
               </button>
-              {open ? <div data-held-tag-scale={b.part} style={{ marginTop: 3, padding: 4, borderRadius: 8, background: "rgba(10,8,26,.95)", border: `1px solid ${EDGE}`, display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3 }}>
+              {open ? <div data-held-tag-scale={b.part} style={{ position: "absolute", top: Math.min(0, room.h-b.by-206), left: room.w < 500 ? 0 : b.bx < 10 ? 138 : -186, width: 180, padding: 6, borderRadius: 8, background: "rgba(10,8,26,.95)", border: `1px solid ${EDGE}`, display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3 }}>
                 {Array.from({ length: 10 }, (_, i) => i + 1).map((k) => <button key={k} type="button" data-held-tag-score={k} aria-pressed={n === k} onClick={() => { rate(b.part, k); setOpenTag(""); s?.setLit(""); }} className="tactile" style={{ ...key, height: 22, minWidth: 0, padding: 0, ...(n === k ? on : null) }}>{k}</button>)}
+                <label style={{ gridColumn: "1 / 6" }}>Length {draft(b.part,"Stretch") ?? "100%"}
+                  <input type="range" aria-label="Length" min="80" max="120" value={parseInt(draft(b.part,"Stretch") ?? "100")} style={{width:"100%"}} onChange={e => {
+                    const value = e.currentTarget.value;
+                    s?.stretch(b.part, Number(value)); request(b.part,"Stretch",value === "100" ? "" : value+"%");
+                  }} />
+                </label>
+                <label style={{gridColumn:"1 / 6"}}>New versions <select aria-label="New versions" style={{background:"#252339"}} value={draft(b.part,"Versions") ?? ""} onChange={e => request(b.part,"Versions",e.target.value)}>
+                  <option value="">—</option>{[1,2,3,4,5,6,7,8,9,10].map(i => <option key={i}>{i}</option>)}
+                </select></label>
+                <button type="button" style={{...key,gridColumn:"1 / 6",height:23}} onClick={() => request(b.part,"Delete",draft(b.part,"Delete") ? "" : "requested")}>{draft(b.part,"Delete") ? "Undo deletion mark" : "Mark for deletion"}</button>
                 {t.group ? <button type="button" data-held-tag-off={b.part} onClick={() => setOff(url, t.group!, !t.off)} className="tactile" style={{ ...key, gridColumn: "1 / 6", height: 22 }}>{t.off ? "Put it back on" : "Take it off"}</button> : null}
               </div> : null}
             </div>
           );
         }) : null}
-        {bar && bar.takes.length > 1 && !rating && big?.id === "first" ? <Hotbar bar={bar} w={big.w} /> : null}
+        {bar && bar.takes.length > 1 && big ? <Hotbar bar={bar} w={big.w} /> : null}
         {reticleOpen ? <ReticleMenu style={{ position: "absolute", right: 8, bottom: 8, maxHeight: "calc(100% - 16px)", zIndex: 4 }} /> : null}
         {poseOpen && gun && s && !rating ? <PoseControls stage={s} close={() => setPoseOpen(false)} /> : null}
         {tuneOpen && gun && s?.model ? <GunTune url={s.model.url} name={label} onClose={() => setTuneOpen(false)} style={{ position: "absolute", right: 8, bottom: 8, zIndex: 4 }} /> : null}
         {/* 🎛 SANDGUN3 (note 166: "which i should be indicated"): whether the ray-traced look is on, always in sight */}
-        <span data-held-rt-badge={rt ? "1" : "0"} title={rt ? "Ray-traced look: on" : "Ray-traced look: off (RT below)"} style={{ position: "absolute", right: 8, top: 8, padding: "2px 7px", borderRadius: 7, background: GLASS, color: rt ? "#4ff08f" : DIM, pointerEvents: "none", display: "inline-flex", alignItems: "center", gap: 5 }}><span aria-hidden style={{ width: 7, height: 7, borderRadius: 4, background: rt ? "#4ff08f" : "#6b7280" }} />RT {rt ? "on" : "off"}</span>
+        <span data-held-rt-badge={rt ? "1" : "0"} title={rt ? "Ray-traced look: on" : "Ray-traced look: off (RT below)"} style={{ position: "absolute", right: 8, top: 8, visibility: rating ? "hidden" : "visible", padding: "2px 7px", borderRadius: 7, background: GLASS, color: rt ? "#4ff08f" : DIM, pointerEvents: "none", display: "inline-flex", alignItems: "center", gap: 5 }}><span aria-hidden style={{ width: 7, height: 7, borderRadius: 4, background: rt ? "#4ff08f" : "#6b7280" }} />RT {rt ? "on" : "off"}</span>
         {!s?.drive.on && !busy && !bad && big?.id === "first" ? <span data-held-hint="" style={{ position: "absolute", left: "50%", bottom: 8, transform: "translateX(-50%)", padding: "3px 9px", borderRadius: 7, background: GLASS, color: DIM, whiteSpace: "nowrap", pointerEvents: "none", maxWidth: Math.max(0, big.w - 12), overflow: "hidden", textOverflow: "ellipsis" }}>{big.w >= 760 ? "Click to take hold · right button aims · left fires · R reload · I inspect · WASD walk · F light · N laser" : big.w >= 495 ? "Click to hold · Right aim · Left fire · R reload · WASD walk" : "Click to hold"}{bar && bar.takes.length > 1 ? " · Q next" : ""} · Esc release</span> : null}
         {locked ? <span style={{ position: "absolute", left: "50%", bottom: 8, transform: "translateX(-50%)", padding: "2px 8px", borderRadius: 7, background: GLASS, color: DIM, pointerEvents: "none" }}>Esc lets go of the mouse</span> : null}
         {bad || busy ? <span role="status" data-held-said="" style={{ position: "absolute", left: 10, bottom: 8, padding: "3px 9px", borderRadius: 7, background: "rgba(10,8,26,.85)", color: bad ? "#ffc9c9" : DIM }}>{bad || "Opening…"}</span> : null}
@@ -270,9 +336,11 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             {gun ? chip("reticle", reticleOpen, () => { setPoseOpen(false); setReticleOpen(!reticleOpen); setTuneOpen(false); }, "Your reticle", <Crosshair size={14} />, { "data-held-reticle-open": "" }) : null}
             {gun ? chip("tune", tuneOpen, () => { setPoseOpen(false); setTuneOpen(!tuneOpen); setReticleOpen(false); }, "This gun's own numbers: damage, bullets, reload, fire rate, kick, loudness", <SlidersHorizontal size={14} />, { "data-held-tune-open": "" }) : null}
             {chip("rt", rt, () => { const v = !rt; setRt(v); try { localStorage.setItem(RT_KEY, JSON.stringify({ on: v })); } catch { /* full */ } }, rt ? "Ray-traced look is on: soft sun shadows, mirror water, lava light (made with the renderer's lights, not full path tracing). Press: off" : "Ray-traced look is off. Press: soft sun shadows, mirror water, lava light", <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span aria-hidden style={{ width: 7, height: 7, borderRadius: 4, background: rt ? "#4ff08f" : "#6b7280" }} />RT</span>, { "data-held-rt": rt ? "1" : "0" })}
-            {chip("rate", rating, () => setRating(!rating), rating ? "Back to your hands" : "Rate each part (the gun by itself, big)", <Star size={14} />, { "data-held-rate": "" })}
+            {rating ? chip("cams", cams, () => setCams(!cams), cams ? "Fold the shooting and third-person boxes away" : "Show the shooting and third-person views in the corners", <Video size={14} />, { "data-oneview-cams": cams ? "on" : "off" }) : null}
+            {chip("rate", rating, () => setRating(!rating), rating ? "Back to your hands" : "Rate each part (the gun by itself, big)", <span>{rating ? "Test" : "Design"}</span>, { "data-held-rate": "", ...(rating ? { "data-held-play": "" } : {}) })}
             {chip("skins", skinsOpen, () => { const v = !skinsOpen; setSkinsOpen(v); try { localStorage.setItem(SKINS_KEY, JSON.stringify({ open: v })); } catch { /* full */ } }, "The skin you wear", <Shirt size={14} />, { "data-held-skins-open": "" })}
-            {onPlay ? <button type="button" data-held-play="" title="In the sandbox with it in your hand, in your skin. F5 shows you from behind" onClick={onPlay} className="tactile" style={{ ...key, color: "#06210f", background: "#4ff08f", border: 0 }}><Gamepad2 size={15} />{playWords}</button> : null}
+            {rating && <button type="button" style={key} title="Copy a link with this terrain seed" onClick={() => { const u = new URL(location.href); u.searchParams.set("seed",String(builderSeed)); void navigator.clipboard.writeText(u.href); }}>Seed {builderSeed}</button>}
+            {onPlay ? <button type="button" data-held-sandbox="" title="Open the separate sandbox" onClick={onPlay} className="tactile" style={{ ...key, color: "#06210f", background: "#4ff08f", border: 0 }}><Gamepad2 size={15} />{gun ? "Sandbox" : playWords}</button> : null}
           </div>
         </div>
         {skinsOpen ? <div data-held-skins="" role="group" aria-label="The skin you wear" style={{ height: SKIN_ROW, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "thin", minWidth: 0 }}>

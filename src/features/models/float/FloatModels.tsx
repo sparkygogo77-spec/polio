@@ -12,7 +12,8 @@ import * as React from "react";
 import { frameLoop, viewInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { AppWindow, Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, LayoutPanelTop, Palette, PenLine, Plus, Square, X } from "lucide-react";
-import { CONSOLE_CSS, CONSOLE_LOOK, consolePlace } from "./consoleLook";
+import { FrameMeter } from "../FrameMeter";
+import { CONSOLE_CSS, CONSOLE_LOOK, consolePlace, foldOnEntry } from "./consoleLook";
 import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { IterPick } from "./IterPick";
 import { SelectChips, SelectTool, type SelectMode } from "../select/SelectTool";
@@ -36,6 +37,7 @@ import { TreeUi, pressTree } from "@/features/animmap/tree/TreeUi";
 import { useTree } from "@/features/animmap/tree/store";
 import { useSandRounds } from "@/features/sandrounds/store";
 import { CloseMenu } from "../split/CloseMenu";
+import { closeActor, focusActor, joinWorld, oneViewHooks, useOneFocus } from "./oneFocus";
 import { readCycle, stepFrom } from "../CycleBar";
 import { RoundDesk, useTakeRound, type PickedPart } from "../RoundDesk";
 import { modelTake } from "@/features/agents/shownOption";
@@ -107,9 +109,9 @@ function toSandbox(src: FloatSource): string | null {
   /* 💾 SCENEFILE (J, 3 Dec 01:40: "the models im clicking here are creating new sandboxes instead of adding the models
      to the existing one"): the sandbox's own view takes it whenever it is open, its world built or not. */
   if (!head || !live.get(head.id)) return null;
-  if (sameFile(src.url, sb.main)) { sb.select("main"); return head.id; }
-  const had = sb.guests.find((g) => sameFile(g.url, src.url!));
-  if (had) sb.select(had.id); else sb.add({ name: src.name, url: src.url });
+  /* 🌎 ONEVIEW (note 2380): one world, one focus. A model already there takes the focus; a new one joins, and only an item
+     J pressed takes it (a mob joining never swings the view off the gun he is on). */
+  joinWorld({ name: src.name, url: src.url });
   return head.id;
 }
 
@@ -124,7 +126,7 @@ export type HookCtx = ReturnType<typeof hookCtx>;
 
 function installHook(page: () => Box | null) {
   const c = hookCtx(page);
-  (window as unknown as { __floatModels?: unknown }).__floatModels = { ...boardHooks(c), ...marksHooks(c), ...flyHooks(c), ...sandboxHooks(c), ...placesHooks(c), ...takesHooks(c), ...fightsHooks(c), ...sensesHooks(c) };
+  (window as unknown as { __floatModels?: unknown }).__floatModels = { ...boardHooks(c), ...marksHooks(c), ...flyHooks(c), ...sandboxHooks(c), ...placesHooks(c), ...takesHooks(c), ...fightsHooks(c), ...sensesHooks(c), ...oneViewHooks() };
 }
 
 function FloatModelView({ m, zoom, selected, focused, side = false }: { m: FloatModel; zoom: number; selected: boolean; focused: boolean; side?: boolean }) {
@@ -367,6 +369,18 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
      own scene; another view (another interface) starts with only its own model. */
   React.useEffect(() => { if (ctrl && m.url) useSandbox.getState().bind(m.id, m.url, m.name); }, [ctrl, m.id, m.url, m.name]);
   const inSandbox = ctrl && !!m.url && sbView === m.id;
+  /* 🌎 ONEVIEW: the one actor J is on in this view (main or a guest, items too): what the rail rates and Close closes. */
+  const oneActor = useOneFocus((x) => (x.view === m.id ? x.actor : "main"));
+  const focusId = inSandbox && sbGuests.some((g) => g.id === oneActor) ? oneActor : "main";
+  const focusName = focusId === "main" ? m.name : sbGuests.find((g) => g.id === focusId)?.name ?? m.name;
+  /* 🧭 C96-MENU-03 (J's screenshot: Models here open over the view, under the round's rail): it starts folded each time the
+     sandbox opens, one press away (+ Add on the console line, or its icon). Only the panel folds: the model in view, the
+     camera and every unsent rating stay as they were. */
+  React.useEffect(() => {
+    if (!inSandbox) return;
+    const p = usePanels.getState(); p.load();
+    if (p.open.length !== foldOnEntry(p.open).length) p.close("models");
+  }, [inSandbox]);
   /* 🏷 ICONS3: the console is one thin line along the bottom (J scored it 9, round sandface2-console-1 D); the other looks are gone. */
   const look = CONSOLE_LOOK;
   /* 🧭 SANDUI: the Interfaces list stands where the map is: the map steps aside while it is open */
@@ -380,6 +394,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useEffect(() => { if (panel) setSelMode(inSandbox ? "select" : "draw"); }, [panel]);
   const iconsOn = useLayout() === "icons", wideOn = usePanels((s) => !!s.wide);
+  // A closed icon panel has no column. Keep Charge and the rating rail at the edge.
+  const hasPanel = usePanels((s) => s.open.length > 0);
+  const reservePane = paneOn && (!inSandbox || !iconsOn || hasPanel || wideOn);
   /* 🧱 SANDFIX2 (J, 7 Dec: "remove these horizontal red lines why are they here"): Blender's red and green axis lines under a lone
      model are a guide; in the sandbox the world is the floor, and the red X axis ran across it as a long horizontal line. */
   React.useEffect(() => { live.get(m.id)?.stage.setFloor(focused && !inSandbox); }, [m.id, focused, bg, session, inSandbox]);
@@ -423,9 +440,10 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   React.useEffect(() => { if (inSandbox && session) getStage()?.lookAtMember(sbSel); }, [inSandbox, sbSel, session, getStage]);
   const sandbox: Sandbox | undefined = ctrl && m.url ? {
     /* 🔨 ANVIL: the items are the anvil's (right-click it), not creatures of the sandbox */
-    members: [{ id: "main", name: m.name, url: m.url }, ...(inSandbox ? sbGuests.filter((g) => !onAnvil(g.name, g.url)) : [])],
-    selected: inSandbox ? sbSel : "main",
-    select: (id) => useSandbox.getState().select(id),
+    /* 🌎 ONEVIEW (J: "which i cant close one or the other"): an item in the world is listed too, so it can be picked and closed. */
+    members: [{ id: "main", name: m.name, url: m.url }, ...(inSandbox ? sbGuests : [])],
+    selected: inSandbox ? focusId : "main",
+    select: (id) => { if (!focusActor(id)) useSandbox.getState().select(id); },
     add: (src) => { useSandbox.getState().add(src); },
     swap: (id, src) => useSandbox.getState().swap(id, src),
     /* 💾 SCENEFILE (J: "make every model deletable including the main first one"): the first one out, the next one
@@ -433,10 +451,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     remove: (id) => {
       const sb = useSandbox.getState();
       if (id !== "main") { sb.remove(id); return; }
-      const next = inSandbox ? sb.guests.find((g) => !onAnvil(g.name, g.url)) ?? sb.guests[0] : undefined;
-      if (!next) { removeFloating(m.id); return; }
-      sb.remove(next.id);
-      sb.setMain(next.url);
+      if (inSandbox && closeActor("main")) return;
+      removeFloating(m.id);
     },
     guest: (id) => getStage()?.guest(id) ?? null,
     scene: (id, s, part) => { getStage()?.doScene(id, s, part); },
@@ -496,7 +512,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
        another creature sends the one whose pane is open at it; Shift-click (or its picture in the strip) opens its pane. */
     if ("id" in hit) {
       const me = inSandbox ? sbSel : "main";
-      if (e.shiftKey || hit.id === me) { if (inSandbox || hit.id === "main") useSandbox.getState().select(hit.id); return; }
+      /* 🌎 ONEVIEW: a press on one in the world puts the one focus on it, even when the sandbox had it selected already. */
+      if (e.shiftKey || hit.id === me || focusId !== me) { if (inSandbox || hit.id === "main") { if (!focusActor(hit.id)) useSandbox.getState().select(hit.id); } return; }
       if (st.attack(me, hit.id)) setSaid(`${nameOf(me)} goes for ${nameOf(hit.id)}`);
       return;
     }
@@ -562,7 +579,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       role="img"
       aria-label={`${m.name}, a model floating on the board${m.takes > 1 ? `, take ${m.take} of ${m.takes}` : ""}. Drag to turn it.`}
       className="pointer-events-auto absolute"
-      style={{ ...box, touchAction: "none", ["--pane-right" as string]: `${paneOn ? paneWidth + 16 : 8}px` }}
+      style={{ ...box, touchAction: "none", ["--pane-right" as string]: `${reservePane ? paneWidth + 16 : 8}px` }}
       /* Its own board: a press here turns the model and never starts a drag on the board under it. */
       onPointerDown={(e) => { e.stopPropagation(); selectFloating(m.id); downAt.current = { x: e.clientX, y: e.clientY }; if (e.button === 2) rightAt.current = { x: e.clientX, y: e.clientY }; }}
       onPointerUp={(e) => { e.stopPropagation(); const d = downAt.current; pickPart(e); sandboxClick(e, d); }}
@@ -584,7 +601,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {/* 🧰 SANDPANELS: right of the panel icons, and out of the way while a big tool is pulled over the sandbox */}
       {inSandbox && session && sandbox && !(iconsOn && wideOn) && !sandLauncher && !roundOut && !treeOut && !rigOn /* 🖼 SANDFRAME: Rig's bone list has that corner */ ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: iconsOn && paneOn ? 50 : 8 }} side={mapSide(boxSize, paneOn)} /> : null}
       {/* 🗂 RATEDRAWER: what is new on this take, a box each beside the model; a press lights it on the model. */}
-      {ctrl && m.url ? <ChangeBoxes name={m.name} stage={getStage} left={iconsOn && paneOn ? 54 : 8} top={inSandbox && session && sandbox ? 40 + mapSide(boxSize, paneOn) + 12 : 44} /> : null}
+      {ctrl && m.url && focusId === "main" ? <ChangeBoxes name={m.name} stage={getStage} left={iconsOn && paneOn ? 54 : 8} top={inSandbox && session && sandbox ? 40 + mapSide(boxSize, paneOn) + 12 : 44} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the front`} title={`${m.name}: press to bring it to the front (Alt + ← / → turns the ring)`}
@@ -668,7 +685,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {ctrl ? (
         /* 🏮 MODELBOARD 2 (J: "put the mark up buttons, 236 model cycler in the bottom in a slim format with the play button being much smaller"): one slim bar. */
         <div data-model-board-foot="" data-model-bar="" data-markup-pass="" data-console-look={look} className="absolute bottom-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 py-[5px]"
-          style={{ ...consolePlace(desk ? 324 : paneOn ? paneWidth + 16 : 0), ["--mark-right" as string]: `${paneOn ? paneWidth + 16 : 12}px`, minHeight: 30, background: "rgba(10,6,20,.84)", border: `1px solid ${askTone ?? "rgba(255,255,255,.18)"}`, boxShadow: askTone ? `0 0 10px ${askTone}55` : undefined, zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
+          style={{ ...consolePlace(desk ? 324 : reservePane ? paneWidth + 16 : 0), ["--mark-right" as string]: `${paneOn ? paneWidth + 16 : 12}px`, minHeight: 30, background: "rgba(10,6,20,.84)", border: `1px solid ${askTone ?? "rgba(255,255,255,.18)"}`, boxShadow: askTone ? `0 0 10px ${askTone}55` : undefined, zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
           onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
           <style>{CONSOLE_CSS}</style>
           {/* 🪟 SANDFACE2: the near-empty "+ Add" strip, folded into the line look: it opens Models here, the one way in. */}
@@ -716,6 +733,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
               <button type="button" data-model-cycle-step="1" aria-label="The next model (→)" title="The next model (→)" className="tactile inline-flex size-6 shrink-0 items-center justify-center rounded text-white hover:bg-white/10" onClick={() => step(1)}><ChevronRight className="size-4" /></button>
             </div>
           ) : null}
+          {inSandbox ? <FrameMeter stage={getStage} /> : null}
           <ViewBar stage={getStage} model={m.url ?? m.name} onRig={setRigOn} />
           <BlenderTools stage={getStage} />
           <TuneButton stage={getStage} id={m.id} />
@@ -778,7 +796,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       />
       </>}
     </div>
-    {drawerW ? <RateDrawer name={m.name} open={drawerOpen} setOpen={setDrawerOpen} onVersion={openVersion} /> : null}
+    {drawerW ? <RateDrawer key={focusName} name={focusName} viewId={m.id} open={drawerOpen} setOpen={setDrawerOpen} onVersion={openVersion} /> : null}
     </>
   );
 }

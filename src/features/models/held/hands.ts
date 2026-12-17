@@ -15,7 +15,7 @@ export { FP_ARM, HAND_FOV, NO_TURN, inspectTurn, placeGun, type Kick, type Turn 
 import { AHEAD, FP_ARM, HAND_FOV, NO_TURN, inspectTurn, placeGun, type Kick, type Turn } from "./place";
 /** In a reload the right arm comes in from the side, so it never covers the magazine. */
 const ASIDE = v3([1.35, -0.78, -1.0]);
-const FROM = { right: v3([0.56, -0.86, -0.02]), left: v3([-0.5, -0.86, -0.06]) }, UP = new THREE.Vector3(0, 1, 0), AWAY = v3([-0.62, -1.05, -0.5]);
+const FROM = { right: v3([0.56, -0.86, -0.02]), left: v3([-0.68, -0.94, -0.10]) }, UP = new THREE.Vector3(0, 1, 0), AWAY = v3([-0.62, -1.05, -0.5]);
 
 /** The hand's inspect on one gun: the clip's own turning of the body is taken out (the hand turns the whole gun instead). */
 export class InspectHold {
@@ -43,7 +43,8 @@ export class InspectHold {
  * pistol's grip while you aim, and on the magazine while that is out.
  */
 export function gunArms(right: SkinArm, left: SkinArm, holder: THREE.Object3D, f: GunFit, on: Pick<Follow, "now" | "magOut">, e: number, held: { left: THREE.Vector3 }, k: number, load = 0, turn: Turn = NO_TURN) {
-  right.group.scale.setScalar(FP_ARM); left.group.scale.setScalar(FP_ARM);
+  const armScale = FP_ARM * (f.long ? 0.84 : 0.92);
+  right.group.scale.setScalar(armScale); left.group.scale.setScalar(armScale);
   const grip = on.now(f.grip).applyMatrix4(holder.matrix), mag = on.magOut(), lift = turn.lift * (1 - e);
   /* and the fist sits to the gun's right, behind the grip as you see it; in an inspect the wrist rolls with the gun */
   const up = lift > 1e-4 ? UP.clone().applyAxisAngle(AHEAD, D(-turn.roll * (1 - e) * 0.85)) : UP;

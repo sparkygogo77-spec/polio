@@ -194,7 +194,7 @@ export function smartMain(this: ModelStage, t: number): boolean {
   const as = o.act === "drink" && /^lifts/.test(o.say) ? "look" : o.act, eat = as === "eat" || as === "drink" ? clipFor("eat", names) : null;
   if (s.mainAs !== as || L.state === "move") { this.lifeRest(1e9, (as === "sleep" ? clipFor("sleep", names) : null) ?? undefined); if (as === "roar") { const r = names.find((n) => /roar|trumpet|bellow|howl|threat/i.test(n)); if (r) this.layerClip(r); } s.mainAs = as; }
   if (eat && !L.layers.has(eat)) this.layerClip(eat);
-  if (o.face) { const turn = turnTo(L.heading, Math.atan2(o.face[0] - w.base.x, o.face[1] - w.base.z)), most = (0.9 * t) / Math.sqrt(this.sized); if (Math.abs(turn) > 0.12) L.heading += Math.max(-most, Math.min(most, turn)); this.mainLook = new THREE.Vector3(o.face[0], w.base.y + 1, o.face[1]); } else this.mainLook = null;
+  if (o.face) { const turn = turnTo(L.heading, Math.atan2(o.face[0] - w.base.x, o.face[1] - w.base.z)), most = (0.9 * t) / Math.sqrt(this.sized); /* 🦣 MOTION96: never chase a spot it stands on */ const near = Math.hypot(o.face[0] - w.base.x, o.face[1] - w.base.z) < Math.max(0.8, this.mainR * this.sized); if (!near && Math.abs(turn) > 0.12) L.heading += Math.max(-most, Math.min(most, turn)); this.mainLook = new THREE.Vector3(o.face[0], w.base.y + 1, o.face[1]); } else this.mainLook = null;
   return true;
 }
 

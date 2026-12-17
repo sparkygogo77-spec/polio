@@ -214,6 +214,8 @@ export class PlayKit {
     if (!this.holdsGun()) return false;
     if (code === "KeyR") { this.gun.reload(); return true; }
     if (code === "KeyT") { this.gun.inspect(); return true; }
+    /* 💥 BLAST96 (J: "same with explosions for everything"): G throws a charge where you look */
+    if (code === "KeyG") { this.gun.throwBlast(this.gunCtx()); return true; }
     return false;
   }
   /** 🔫 GUN1911B: after the world is drawn: the gun's hand pass. */
@@ -243,6 +245,8 @@ export class PlayKit {
       heightAt: (x: number, z: number) => ctx.world.heightAt(x, z), creatures: ctx.creatures,
       sway: (p ? [p.sway[0], p.sway[1]] : [0, 0]) as [number, number], bob: p ? { x: p.bob.x, y: p.bob.y } : { x: 0, y: 0 },
       moving: this.motion.walk > 0.02, flying: ctx.flying,
+      /* 💥 BLAST96: rounds and blasts break the blocks they reach */
+      world: ctx.world, blocks: this.edits,
     };
   }
 

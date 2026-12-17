@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { preparedOf, workingOf, followOns, queueWords, startPrompt, startLink, startPress, stopPress, newCoordinatorPrompt, PLEO_FOLDER } from "../src/features/agents/queue/queue.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PLEO = path.resolve(HERE, "..", "..");
+const PLEO = process.env.POLIO_TURBO_ROOT || path.resolve(HERE, "..", "..");
 let n = 0; const ok = (name, fn) => { fn(); n++; console.log(`ok ${n} ${name}`); };
 
 // A sample lanes.json: one coordinator, two working, one finished with a follow-on, two prepared (one twice), one archived.
