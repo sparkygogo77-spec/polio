@@ -40,6 +40,11 @@ function addedLight(scene: THREE.Object3D) {
     m.castShadow = false; m.renderOrder = 2;
   });
 }
+/** 💍 RINGREDO: a ring's or lantern's light colour, carried as the position of its empty `fx_tint` node (0..1 red, green, blue); null when it has none. */
+export function lightTint(root: THREE.Object3D | null | undefined): THREE.Color | null {
+  const n = root?.getObjectByName("fx_tint");
+  return n ? new THREE.Color(n.position.x, n.position.y, n.position.z) : null;
+}
 /** A ring's own light now: its `fx_light` node's x scale (null when it has none). */
 export function ringLevel(root: THREE.Object3D | null | undefined): number | null {
   const n = root?.getObjectByName("fx_light");
