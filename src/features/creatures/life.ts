@@ -13,6 +13,7 @@
  *   legs left to the move while it travels, so it eats while it walks; then it carries on.
  * Life-stage clips (hatchling, juvenile …), death and wall/ceiling moves that need a wall are left to the pane.
  */
+import { mulberry32 as rng } from "../../core/lib/rng.ts";
 
 export type ClipKind = "move" | "rest" | "act" | "skip";
 export type ClipFacts = {
@@ -237,10 +238,7 @@ export function clipLoops(tracks: readonly { name: string; values: ArrayLike<num
 function slowest(names: string[], speed: Record<string, number>): string { return [...names].sort((a, b) => (speed[a] ?? 0) - (speed[b] ?? 0))[0]!; }
 
 /** A seeded random (mulberry32): the same seed gives the same life, a new one a new life. */
-export function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
+export { rng };
 
 export type Box = { min: [number, number, number]; max: [number, number, number] };
 /** Somewhere new to go: inside the scene's box (kept `margin` from its walls), within `reach` of home, not too near where it stands. */
