@@ -1,0 +1,15 @@
+{
+  "commit": "lane",
+  "at": "2026-12-18T03:45:00Z",
+  "added": [
+    {
+      "words": "Open Test servers to see the local Builder and simulator previews each chat has registered with the Helper. Select a preview to try it before publishing.",
+      "where": "[data-preview-launch]",
+      "open": [
+        "agents"
+      ],
+      "in": "C → Messages → Test servers"
+    }
+  ],
+  "removed": []
+}

@@ -40,7 +40,15 @@ export type Iface = {
 
 const Singe = React.lazy(() => import("@/features/singe/Singe"));
 
+const ChatPreviews = React.lazy(() => import("@/features/previews/TestServers"));
+
 export const IFACES: Iface[] = [
+  {
+    id: "chat-previews", name: "Test servers", emoji: "🖥️", colour: "#89dfc5",
+    builder: "C › Messages › Test servers",
+    sandbox: "Sandbox › Interfaces › Test servers",
+    size: { w: 820, h: 520 }, render: () => <ChatPreviews compact />,
+  },
   {
     id: "doom", name: "Doctor Doom", emoji: "🎭", colour: "#74efae",
     builder: "Builder › Sandbox › Interfaces › Doctor Doom", sandbox: "Try the four powers, flight and the mask",

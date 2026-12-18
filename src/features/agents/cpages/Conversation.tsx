@@ -78,6 +78,7 @@ export function Conversation({now}:{now:number}) {
     <header style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
       <strong style={{color:"#c9bdff"}}>✦ {name}</strong>
       {opus.map(c=><span key={c.id} style={{color:"#ffd595"}}>● {scrub(priv,c.model)} · RELAY96</span>)}
+      <a data-preview-launch="" href="/test-servers" target="_blank" rel="noreferrer" style={{color:"#89dfc5",fontSize:12}}>Test servers</a>
       <input type="search" aria-label="Search messages" placeholder="Search" value={search} onChange={e=>{stick.current=true;find(e.target.value)}} style={{width:95,marginLeft:"auto"}}/>
     </header>
     <div ref={pane} role="log" aria-label="Messages" onScroll={e=>{const t=e.currentTarget;stick.current=t.scrollHeight-t.scrollTop-t.clientHeight<45}} style={{flex:1,minHeight:0,overflowY:"auto",display:"flex",flexDirection:"column",gap:10,paddingRight:4,overscrollBehavior:"contain"}}>
