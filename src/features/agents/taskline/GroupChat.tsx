@@ -1,7 +1,7 @@
 "use client";
 import { MessageWords } from "../panel/MessageWords";
 import * as React from "react";
-import { workerEvents, workersOf } from "./workerReports";
+import { teamSummary, workerEvents, workersOf } from "./workerReports";
 import { WorkerList } from "./WorkerList";
 import { useLive, usePrivate } from "../feed";
 import { scrub } from "../privacy";
@@ -64,7 +64,7 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
    return m?[{id:m[1]!.match(/(?:^| )([A-Z0-9]+)$/)?.[1]??"C96",state:m[2]!,text:m[3]!,at:row.at}]:[];
  })].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
  const latestByLane=laneIds.map(id=>({id,row:records.find(r=>r.id===id)}));
- const opus=active.filter(a=>a.busy&&/opus/i.test(a.model??"")).length;
+ const {opus}=teamSummary(workers);
  const rootOf=(text:string)=>/^\[Thread ([A-Za-z0-9#_-]+)\]/.exec(text)?.[1];
  const draft=drafts[thread]??"";
  async function send(e:React.FormEvent){
@@ -120,7 +120,7 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
   <nav aria-label="Team layout" style={{display:"flex",alignItems:"center",gap:4,flexWrap:"wrap",paddingBottom:8,borderBottom:"1px solid #36465d",marginBottom:8}}>
     {["Chat","Agents","Timeline"].map((tab,i)=><button type="button" key={tab} data-team-layout={tab} aria-pressed={layout===tab}
       style={layout===tab?{color:"#071f24",background:"#8be8d1",fontWeight:700}:undefined} onClick={()=>setLayout(tab)}>{["✉","◉","◷"][i]} {tab}{tab==="Agents"&&workers.length?" · "+workers.length:""}</button>)}
-    <small data-team-opus="" style={{marginLeft:"auto",color:opus?"#9df2c2":"#bbcadb"}}>{opus?opus+" Opus active":"No Opus activity reported"}</small>
+    <small data-team-opus="" style={{marginLeft:"auto",color:opus?"#9df2c2":"#bbcadb"}}>{opus?opus+" Opus active in C96":"Opus idle in C96"}</small>
   </nav>
   {layout!=="Chat" ? <div data-team-view={layout} style={{display:"grid",gap:6,gridTemplateColumns:layout==="Agents"?"repeat(auto-fit,minmax(min(202px,100%),1fr))":"1fr"}}>
     {layout==="Agents" && <WorkerList events={events} priv={priv} now={now} onGuide={id=>{setLayout("Chat");openThread(id);notify("Guidance goes to Astra’s inbox. Completed workers stay stopped.")}}/>}

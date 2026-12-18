@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-18T02:31:00Z",
+  "added": [
+    {
+      "words": "Watch the ring hand draw back, charge and release in third person. The free arm braces, and gauntlet snaps and punches have different poses.",
+      "where": "[data-held-room]",
+      "in": "Models → In hand → Third person"
+    }
+  ],
+  "removed": []
+}

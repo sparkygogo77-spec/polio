@@ -20,7 +20,7 @@ export function WorkerList({events,priv,now,onGuide}:{
      <summary style={{cursor:"pointer",padding:"6px 9px"}}>
       <span style={{float:"right",marginLeft:6,color,fontWeight:650}}>{r.busy?"● ":r.status==="Done"?"✓ ":""}{r.status}</span>
       <strong style={{color:"#eef6ff"}}>{r.id}</strong>
-      <span style={{marginLeft:6,fontSize:11,color:"#bbccde"}}>{priv?(/opus|claude/i.test(r.model)?"Claude worker":/neon/i.test(r.model)?"Neon coordinator":"Codex worker"):r.model}</span>
+      <span style={{marginLeft:6,fontSize:11,color:"#bbccde"}}>{priv?(/opus/i.test(r.model)?"Opus worker":/claude/i.test(r.model)?"Claude worker":/neon/i.test(r.model)?"Neon coordinator":"Codex worker"):r.model}</span>
       <span style={{display:"block",color:"#d0e1ef",paddingLeft:11}}>{scrub(priv,r.task)}</span>
      </summary>
      <div style={{padding:"0 10px 10px 19px"}}>

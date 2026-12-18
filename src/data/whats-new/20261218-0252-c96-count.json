@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-18T02:52:00Z",
+  "added": [
+    {
+      "words": "The Agents header and the line over the scene use the same C96 reports. Open a worker for progress, then use Guide through Astra to send a note.",
+      "where": "[data-team-opus]",
+      "in": "C panel → Agents"
+    }
+  ],
+  "removed": []
+}

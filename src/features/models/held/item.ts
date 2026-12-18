@@ -57,7 +57,12 @@ export function loadHeld(url: string, name: string): Promise<HeldModel> {
   let p = open.get(url);
   if (p) { open.delete(url); open.set(url, p); return p; }
   p = new GLTFLoader().loadAsync(url).then((g) => {
-    const kind = heldKind(name, url) ?? "thing", scene = g.scene as THREE.Object3D, rest = new Shot(scene, g.animations), { all, parts } = measure(scene);
+    const kind = heldKind(name, url) ?? "thing", scene = g.scene as THREE.Object3D, rest = new Shot(scene, g.animations);
+    // Frame the deployed shape in the standalone pane. Its idle pose fits on one knuckle.
+    if (kind === "ring" && scene.getObjectByName("cast_axis") && rest.play("ring_fire")) {
+      rest.seek((rest.clock()?.long ?? 0) * 0.43);
+    }
+    const { all, parts } = measure(scene);
     if (kind === "ring") addedLight(scene);
     const hand = scene.getObjectByName("h_hand");
     rest.dispose();
@@ -103,11 +108,13 @@ export class Follow {
 /** One copy of a held model, its clips its own. */
 export class HeldCopy {
   readonly root: THREE.Object3D;
+  readonly castAxis: THREE.Object3D | undefined;
   readonly shot: Shot;
   readonly kind: HeldKind;
   readonly follow: Follow;
   constructor(readonly m: HeldModel) {
     this.root = m.scene.clone(true); this.kind = m.kind;
+    this.castAxis = this.kind === "ring" ? this.root.getObjectByName("cast_axis") : undefined;
     this.root.position.set(0, 0, 0); this.root.quaternion.identity(); this.root.scale.setScalar(1);
     this.root.traverse((o) => { o.frustumCulled = false; if ((o as THREE.Mesh).isMesh) o.castShadow = !(this.kind === "ring" && isGlowPart(o.name)); });
     this.shot = new Shot(this.root, m.clips);

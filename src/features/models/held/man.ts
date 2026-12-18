@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import { SkinBody } from "@/features/skins/body";
+import { castPose, project } from "./cast";
 import type { V3 } from "./fit";
 import { upright } from "./hands";
 import { hang, wearOn, type HeldCopy } from "./item";
@@ -37,6 +38,7 @@ export class HeldMan {
     const breath = Math.sin(this.clock * 1.7) * 0.006;
     let yaw = 0;
     this.miss = { right: 0, left: 0 };
+    const casting = c && (c.kind === "ring" || c.kind === "glove") && castPose(b, c, e, pitch, breath, 1 - (1 - k) ** 2);
     if (c?.kind === "gun" && c.m.gun) {
       const f = c.m.gun, loading = /reload|inspect/i.test(c.shot.now), up = loading ? Math.min(e, 0.35) : e;
       yaw = f.long ? -0.45 - 0.3 * up : -0.12 * (1 - up);
@@ -61,7 +63,7 @@ export class HeldMan {
       } else b.rest(k, "left");
       b.root.updateMatrixWorld(true);
       this.miss = { right: b.right.miss(b.upper.localToWorld(R.clone())), left: two ? b.left.miss(b.upper.localToWorld(L.clone())) : 0 };
-    } else {
+    } else if (!casting) {
       b.upper.rotation.y *= 1 - k;
       if (c?.kind === "glove") { b.left.reach(e > 0.05 ? mix([0.39, 0.9, 0.12], [0.24, 1.46 + breath + 0.05 * s, 0.4], e) : v3([0.39, 0.84, -Math.sin(b.stride) * 0.2 + 0.05]), k); b.rest(k, "right"); }
       else if (c?.kind === "ring") { b.right.reach(e > 0.05 ? mix([-0.39, 0.9, 0.12], [-0.22, 1.36 + breath + Math.sin(pitch) * 0.4, 0.5 - 0.1 * s], e) : v3([-0.39, 0.84, Math.sin(b.stride) * 0.2 + 0.05]), k); b.rest(k, "left"); }
@@ -69,6 +71,7 @@ export class HeldMan {
       else if (c) { const at = mix([-0.36, 0.98 + breath, 0.36], [-0.2, 1.3, 0.42], Math.max(e, s)); b.right.reach(at, k); this.pivot.position.lerp(at, k); this.pivot.rotation.set(0.25 + 1.1 * s, 0, 0); b.rest(k, "left"); }
       else b.rest(k);
     }
+    if (c?.castAxis) project(c, b.root, pitch);
     b.head.rotation.x += (-pitch - b.head.rotation.x) * k;
   }
   dispose() { this.hold(null); this.body.dispose(); }
