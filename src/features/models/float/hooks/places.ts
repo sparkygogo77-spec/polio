@@ -4,7 +4,7 @@ import type { HookCtx } from "../FloatModels";
 import { labOf } from "../../light/lab";
 import { setDay } from "../../engine/day";
 import { setLab } from "../../light/store";
-import { galleryOf, setShow, useShow } from "../../light/gallery";
+import { galleryOf, gallerySpots, setShow, useShow } from "../../light/gallery";
 
 export function placesHooks(c: HookCtx) {
   const { live } = c;
@@ -12,6 +12,7 @@ export function placesHooks(c: HookCtx) {
     /* 💎 LIGHTLAB (tests/lightlab.mjs) */
     light: (id: string) => { const st = live.get(id)?.stage; return st ? labOf(st)?.state() ?? null : null; },
     lightSpots: (id: string) => { const st = live.get(id)?.stage; return st ? galleryOf(st)?.spots() ?? [] : []; },
+    gallerySpots: (id: string) => { const st = live.get(id)?.stage; return st ? gallerySpots(st) : []; },
     lightHour: (hour: number) => setDay({ hour }),
     lightSet: (p: { lab?: Parameters<typeof setLab>[0]; show?: Parameters<typeof setShow>[0]; look?: string; take?: number }) => { if (p.lab) setLab(p.lab); if (p.show) setShow(p.show); const st = p.look ? live.get(p.look)?.stage : null; if (st) galleryOf(st)?.look(p.take); return useShow.getState(); },
     shaders: (id: string) => live.get(id)?.stage.shadersNow() ?? null,

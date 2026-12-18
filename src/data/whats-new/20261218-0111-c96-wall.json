@@ -1,0 +1,19 @@
+{
+  "commit": "lane",
+  "at": "2026-12-18T01:11:00Z",
+  "added": [
+    {
+      "words": "Click a sample on the Every block wall to rate that exact texture and leave a note. Drag the title to remember the panel position.",
+      "where": "[data-light-block='all']",
+      "open": ["model", "[data-light-key]"],
+      "in": "Light → Every block"
+    },
+    {
+      "words": "Try a copy beside the sample or choose a spot. Scrap removes one block and Undo restores it for this session.",
+      "where": "[data-gallery-place]",
+      "open": ["model", "[data-light-key]"],
+      "in": "Light → Every block → Select a sample"
+    }
+  ],
+  "removed": []
+}

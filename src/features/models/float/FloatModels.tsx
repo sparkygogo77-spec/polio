@@ -21,6 +21,7 @@ import { SandUi } from "@/features/hub/sandui/SandUi";
 import { ZombiesHud, ZombiesToggle, ZombiesTune, useZombies } from "@/features/zombies/ZombiesHud";
 import { useSandUi } from "@/features/hub/sandui/sandStore";
 import { LightKey } from "../light/LightKey";
+import { useGalleryRating } from "./GalleryRating";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
 import { ClipSounds } from "@/features/sound/ClipSounds";
@@ -314,6 +315,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     const el = wrap.current;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
+      if (e.target instanceof Element && e.target.closest("[data-gallery-rating]")) return;
       if ((e.ctrlKey || e.metaKey) && !focused) return;
       e.preventDefault();
       e.stopPropagation();
@@ -497,6 +499,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     t = window.setTimeout(go, inSandbox ? 0 : 250);
     return () => window.clearTimeout(t);
   }, [spawnAt, ctrl, inSandbox, m.url, getStage]);
+  const gallery = useGalleryRating(inSandbox && paneOn && !rigOn && !panel && !marksModel && !!session, boxSize);
   /* J (0g: "click on the sandbox on the floor and it will travel to it"): a click on a model selects its pane; a click on
      the ground sends the selected one there. */
   const sandboxClick = (e: React.PointerEvent, d: { x: number; y: number } | null) => {
@@ -506,6 +509,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     if (st && e.target === st.renderer.domElement && pressTree(st, e.clientX, e.clientY)) return;
     /* 🔨 ANVIL: a press on the anvil lifts its item for a look; while it is up the ground takes no pings. */
     if (st && e.target === st.renderer.domElement && pressAnvil(st, e.clientX, e.clientY)) return;
+    if (st && e.target === st.renderer.domElement && gallery.press(st, e.clientX, e.clientY)) return;
     const hit = st?.who(e.clientX, e.clientY);
     if (!st || !hit) return;
     /* 🌊 SIMVIEW3 (J, 03:28: "if i click on something while on its pane it should attack and try to kill it"): a click on
@@ -594,6 +598,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       title={side ? undefined : focused ? "Drag turns · Shift-drag, right or middle drag moves · wheel zooms" : undefined}
     >
       <div ref={host} data-float-canvas="" className="h-full w-full" />
+      {gallery.card}
       {/* 🎬 SIMONE (J: "too many views we need to merge"): ONE right-hand pane for every model in view: picker, source, verdict, controls, behaviour. */}
       {paneOn && rigOn ? <RigPane name={m.name} /> : null /* 🖼 SANDFRAME: its "Back to the world" gives the World pane back */}
       {paneOn && !rigOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}

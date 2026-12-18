@@ -66,7 +66,19 @@ export class HeldStage {
   private table = new THREE.Scene();
   private shade = new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({
     vertexShader: "varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }",
-    fragmentShader: "varying vec2 v; void main(){ float d=length((v-vec2(.5,.53))*vec2(1.,.78)); vec3 col=mix(vec3(.24,.32,.39),vec3(.045,.075,.12),smoothstep(.02,.69,d)); gl_FragColor=vec4(col,1.); }",
+    uniforms: { studio: { value: 0 } },
+    fragmentShader: `
+      varying vec2 v;
+      uniform float studio;
+      void main() {
+        vec2 centered = v - vec2(.5, .53);
+        float d = length(centered * vec2(1., .78));
+        vec3 col = mix(vec3(.24,.32,.39), vec3(.045,.075,.12), smoothstep(.02,.69,d));
+        // Keep dark finishes legible through the full horizontal sweep of the barrel.
+        float light = 1. - smoothstep(.08, .55, length((centered - vec2(.015,.04))*vec2(.83,1.32)));
+        col += studio * light * vec3(.16,.145,.126);
+        gl_FragColor = vec4(col, 1.);
+      }`,
     transparent:true, depthTest:false, depthWrite:false
   }));
   private hand = new HandPass();
@@ -668,6 +680,7 @@ export class HeldStage {
         if (this.rating) {
           this.placeEye(a);
           // Use the studio plate for Design. Terrain remains visible in the live camera panes.
+          this.shade.material.uniforms.studio!.value = this.model?.url.includes("astra96_gun_mag96_") ? 1 : 0;
           r.render(this.backdrop, this.lens); r.clearDepth();
         }
         r.render(this.table, this.lens);

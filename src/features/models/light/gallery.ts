@@ -7,6 +7,8 @@
 import * as THREE from "three";
 import { create } from "zustand";
 import type { ModelStage } from "../viewer";
+import { cellsOf, march, type Cell } from "../select/things";
+import { worldTargets } from "../stage/targets";
 import { KIT, kitBlock, pixelsOf } from "./kit/kit";
 import { blockMat, meanOf, moveLava, tileOf } from "./tiles";
 import { labFor } from "./lab";
@@ -25,7 +27,17 @@ const read = (): Show => { try { const v = JSON.parse(localStorage.getItem(KEY) 
 export const useShow = create<Show>()(() => (typeof window === "undefined" ? START : read()));
 export function setShow(p: Partial<Show>) { useShow.setState(p); try { const { block, lava } = useShow.getState(); localStorage.setItem(KEY, JSON.stringify({ block, lava })); } catch { /* this visit only */ } }
 
-type Cube = { x: number; y: number; z: number; block: string; take: string };
+type Cube = { x: number; y: number; z: number; block: string; take: string; placed?: boolean };
+type Face = { cell: Cell; normal: Cell; distance: number };
+/** World cell for the action, exact round model for the score. A take letter alone is not a round key. */
+export type GalleryHit = Face & { block: string; take: string; model: string; label: string; placed: boolean };
+const keyOf = (c: Cube) => `${c.x},${c.y},${c.z}`;
+const worldCell = (c: Cube, o: Cell): Cell => [c.x + o[0], c.y + o[1], c.z + o[2]];
+const localKey = (c: Cell, o: Cell) => `${c[0] - o[0]},${c[1] - o[1]},${c[2] - o[2]}`;
+function visible(obj: THREE.Object3D) {
+  for (let p: THREE.Object3D | null = obj; p; p = p.parent) if (!p.visible) return false;
+  return true;
+}
 /** Every block of the stage, from its corner (pure: the test counts them). */
 export function layout(block: string, lava: string): Cube[] {
   const out: Cube[] = [], put = (x: number, y: number, z: number, b: string, t: string) => out.push({ x, y, z, block: b, take: t });
@@ -51,6 +63,12 @@ export function layout(block: string, lava: string): Cube[] {
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 export class Gallery {
   readonly group = new THREE.Group();
+  // Edits are per workshop layout and relative to its origin. Lamp moves rebuild the meshes,
+  // but never erase edits. A removed cube is kept for Undo, not deleted from the kit.
+  private edits = new Map<string, Map<string, { cube: Cube; removed: boolean }>>();
+  private grid = new Map<string, Cube>();
+  private instances = new WeakMap<THREE.Object3D, Cube[]>();
+  private layoutKey = "";
   private cubes: THREE.InstancedMesh[] = []; private lamps = new Map<string, THREE.Mesh>(); private mats = new Map<string, THREE.MeshStandardMaterial>();
   private key = ""; private drag: { id: string; plane: THREE.Plane; off: THREE.Vector3; y: number } | null = null; private ray = new THREE.Raycaster(); private un: () => void;
 
@@ -86,12 +104,24 @@ export class Gallery {
     const s = useShow.getState(), lab = labFor(this.st), vox = lab.voxels, laid: { x: number; y: number; z: number; id: number }[] = [];
     for (const m of this.cubes) { m.removeFromParent(); m.dispose(); } this.cubes = [];
     const idOf = (b: string, t: string) => vox.idOf(`lab/${b}/${t}`, () => { const a = meanOf(pixelsOf(b, t)), k = kitBlock(b); return { colour: a.colour, glow: a.glow > 0.01 ? k?.glow : undefined, cover: a.glow, tile: tileOf(b, t) }; });
+    this.grid.clear();
+    this.layoutKey = s.block ? `${s.block}/${s.lava}` : "";
     if (s.block && s.at) {
-      const by = new Map<string, Cube[]>(), o = s.at; for (const c of layout(s.block, s.lava)) { const k = `${c.block}/${c.take}`; (by.get(k) ?? by.set(k, []).get(k)!).push(c); }
+      const by = new Map<string, Cube[]>(), o = s.at;
+      for (const c of layout(s.block, s.lava)) this.grid.set(keyOf(c), c);
+      for (const [key, edit] of this.edits.get(this.layoutKey) ?? []) {
+        if (edit.removed) this.grid.delete(key);
+        else this.grid.set(key, edit.cube);
+      }
+      for (const c of this.grid.values()) {
+        const k = `${c.block}/${c.take}`;
+        (by.get(k) ?? by.set(k, []).get(k)!).push(c);
+      }
       const m4 = new THREE.Matrix4();
       for (const [k, list] of by) {
         const [b, t] = k.split("/") as [string, string], side = blockMat(b, t), top = kitBlock(b)?.top, mat = top ? [side, side, blockMat(top, t), blockMat(top, t), side, side] : side, im = new THREE.InstancedMesh(BOX, mat, list.length);
         list.forEach((c, i) => { const x = o[0] + c.x, y = o[1] + c.y, z = o[2] + c.z; im.setMatrixAt(i, m4.makeTranslation(x + 0.5, y + 0.5, z + 0.5)); laid.push({ x, y, z, id: idOf(b, t) }); });
+        this.instances.set(im, list);
         im.name = `light_${b}_${t}`; im.castShadow = b !== "lava_still"; im.receiveShadow = true; im.computeBoundingSphere(); this.group.add(im); this.cubes.push(im);
       }
     }
@@ -102,6 +132,91 @@ export class Gallery {
       laid.push({ x: p.x, y: p.y, z: p.z, id: p.kind === "lava" ? idOf("lava_still", s.lava) : vox.idOf(LAMPS[p.kind].block, () => ({ colour: [0.8, 0.8, 0.7], glow: LAMPS[p.kind].glow })) });
     }
     vox.lay(laid); lab.stir(24); this.st.sun.stale = true; this.st.isDirty = true;
+  }
+  private origin(): Cell | null {
+    const s = useShow.getState();
+    return this.key && s.block && visible(this.group) ? s.at : null;
+  }
+  /** Nearest visible surface. Don't take a score through a lamp, a creature, or intervening terrain. */
+  private surface(x: number, y: number, allowGround: boolean): { face: Face; sample?: GalleryHit } | null {
+    const o = this.origin(), st = this.st;
+    if (!o || this.drag || document.pointerLockElement) return null;
+    const rect = st.renderer.domElement.getBoundingClientRect();
+    if (!(x >= rect.left && y >= rect.top && x < rect.left + rect.width && y < rect.top + rect.height)) return null;
+    const ray = st.rayAt(x, y), rc = new THREE.Raycaster(ray.origin, ray.direction, 0, 220);
+    const hit = rc.intersectObjects(this.cubes, false).find((h) => h.instanceId != null && visible(h.object));
+    if (!hit && !allowGround) return null;
+    const world = st.oneWorld(), gen = st.gen && world.kind !== "place" ? { ground: world.kind, seed: world.seed } : null;
+    const ground = march(cellsOf(world, gen), ray.origin.toArray(), ray.direction.toArray(), hit?.distance ?? rc.far);
+    const terrain = ground && ground.dist > 0 && (!hit || ground.dist < hit.distance - 1e-5);
+    if (terrain && !allowGround) return null;
+    if (!terrain && !hit) return null;
+    rc.far = terrain ? ground.dist : hit!.distance;
+    const occluders: THREE.Object3D[] = [...this.lamps.values(), ...st.guests.map((g) => g.root), ...worldTargets(st).map((b) => b.root)];
+    if (st.root) occluders.push(st.root);
+    if (st.anvil) occluders.push(st.anvil.block);
+    if (st.anvil?.now) occluders.push(st.anvil.now.root);
+    if (rc.intersectObjects(occluders, true).some((h) => (h.object as THREE.Mesh).isMesh && visible(h.object))) return null;
+    if (terrain) return { face: { cell: ground.cell, normal: ground.face, distance: ground.dist } };
+    if (!hit?.face || hit.instanceId == null) return null;
+    const c = this.instances.get(hit.object)?.[hit.instanceId];
+    if (!c) return null;
+    const b = kitBlock(c.block), t = b?.takes.find((take) => take.id === c.take);
+    if (!b || !t) return null;
+    // The gallery only translates unit boxes, so the local face normal is also the world grid step.
+    const n = hit.face.normal, face: Face = { cell: worldCell(c, o), normal: [n.x || 0, n.y || 0, n.z || 0], distance: hit.distance };
+    const sample: GalleryHit = { ...face, block: b.id, take: t.id, model: `${b.id}_${t.id}`, label: `${b.name} ${t.id} · ${t.name}`, placed: !!c.placed };
+    return { face, sample };
+  }
+  pick(x: number, y: number): GalleryHit | null { return this.surface(x, y, false)?.sample ?? null; }
+  private change(cube: Cube, removed: boolean) {
+    let map = this.edits.get(this.layoutKey);
+    if (!map) this.edits.set(this.layoutKey, map = new Map());
+    map.set(keyOf(cube), { cube, removed });
+    this.build();
+    return true;
+  }
+  private free(cell: Cell) {
+    const [x, y, z] = cell;
+    if (useShow.getState().puts.some((p) => p.x === x && p.y === y && p.z === z)) return false;
+    const w = this.st.oneWorld();
+    if (!w.inside(x + 0.5, z + 0.5, 0)) return false;
+    const gen = this.st.gen && w.kind !== "place" ? { ground: w.kind, seed: w.seed } : null;
+    const kind = cellsOf(w, gen).at(x, y, z).kind;
+    return kind === "air" || kind === "water";
+  }
+  /** Without a second click, copy onto the exact face originally selected. */
+  place(sample: GalleryHit, x?: number, y?: number): boolean {
+    const o = this.origin();
+    if (!o || !kitBlock(sample.block)?.takes.some((t) => t.id === sample.take)) return false;
+    const target = x === undefined && y === undefined ? sample :
+      x !== undefined && y !== undefined ? this.surface(x, y, true)?.face : null;
+    if (!target) return false;
+    const [a, b, c] = target.cell, [i, j, k] = target.normal;
+    const cell: Cell = [a + i, b + j, c + k];
+    if (this.grid.has(localKey(cell, o)) || !this.free(cell)) return false;
+    return this.change({ x: cell[0] - o[0], y: cell[1] - o[1], z: cell[2] - o[2], block: sample.block, take: sample.take, placed: true }, false);
+  }
+  scrap(sample: GalleryHit, undo: boolean): boolean {
+    const o = this.origin();
+    if (!o) return false;
+    const key = localKey(sample.cell, o), current = this.grid.get(key), edit = this.edits.get(this.layoutKey)?.get(key);
+    const cube = undo ? edit?.cube : current;
+    if (!cube || cube.block !== sample.block || cube.take !== sample.take || !!cube.placed !== sample.placed) return false;
+    if (undo && (current || !edit?.removed || (cube.placed && !this.free(sample.cell)))) return false;
+    return this.change(cube, !undo);
+  }
+  /** Client coordinates for testing the samples without changing the camera. */
+  sampleSpots() {
+    const o = this.origin();
+    if (!o) return [];
+    const out: { model: string; x: number; y: number; placed: boolean }[] = [];
+    for (const c of this.grid.values()) {
+      if (c.y <= 0 && !c.placed) continue;
+      const p = this.st.toScreen(new THREE.Vector3(...worldCell(c, o)).addScalar(0.5));
+      if (p.front) out.push({ model: `${c.block}_${c.take}`, x: p.x, y: p.y, placed: !!c.placed });
+    }
+    return out;
   }
   /** One more lamp or block of lava, where he looks. */
   add(kind: LampKind) {
@@ -137,5 +252,10 @@ export class Gallery {
 }
 const all = new WeakMap<ModelStage, Gallery>();
 export const galleryOf = (st: ModelStage) => all.get(st) ?? null;
+export const pickGallery = (st: ModelStage, clientX: number, clientY: number) => galleryOf(st)?.pick(clientX, clientY) ?? null;
+export const placeGallery = (st: ModelStage, sample: GalleryHit, clientX?: number, clientY?: number) => galleryOf(st)?.place(sample, clientX, clientY) ?? false;
+export const scrapGallery = (st: ModelStage, sample: GalleryHit) => galleryOf(st)?.scrap(sample, false) ?? false;
+export const restoreGallery = (st: ModelStage, sample: GalleryHit) => galleryOf(st)?.scrap(sample, true) ?? false;
+export const gallerySpots = (st: ModelStage) => galleryOf(st)?.sampleSpots() ?? [];
 export function galleryFor(st: ModelStage): Gallery { let g = all.get(st); if (!g) { g = new Gallery(st); all.set(st, g); } return g; }
 export function freeGallery(st: ModelStage) { all.get(st)?.dispose(); all.delete(st); }
