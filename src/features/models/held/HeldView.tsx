@@ -1,5 +1,5 @@
-import { magnumId, series, caption, designs, finishes, savedAssembly, storeAssembly, stock } from "./magnum";
 "use client";
+import { magnumId, series, caption, designs, finishes, savedAssembly, storeAssembly, stock } from "./magnum";
 /**
  * 🎭 SKINFIT (J, 12 Dec 2026: "just asking is this meant to go on the hand of someone? i want to see items like these that are
  * used in hands in 1st person and third person views of steve or a villager skinned player doing the animations").
