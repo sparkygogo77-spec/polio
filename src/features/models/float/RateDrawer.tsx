@@ -20,6 +20,7 @@
  * the 1 to 10, top to bottom; beside it only one thing folds out, Concept details (the scales, reasons and parts), then his
  * words and tags, then the versions. The separate Models here pane folds while this is open: never two panels for it.
  */
+import { lowScore, nextReview } from "@/features/verdict/reviewOrder";
 import * as React from "react";
 import * as THREE from "three";
 import { ChevronDown, ChevronRight, LayoutGrid, Sparkles, Star, X } from "lucide-react";
@@ -95,8 +96,22 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
   const pickVersion = React.useCallback((v: Version) => { if (focus.guest) useSandbox.getState().swap(focus.guest, { name: v.name, url: v.url }); else onVersion(v); }, [focus.guest, onVersion]);
   const all = useVersions(cleanName);
   const [older, setOlder] = React.useState(false);
-  const { shown, hidden } = shownVersions(all, older);
   const scoreOf = useScores();
+  const [reveal, setReveal] = React.useState(false);
+  const kept = all.filter(v => !lowScore(scoreOf(v)));
+  const { shown, hidden } = shownVersions(reveal ? all : kept, older);
+  const onLow = () => {
+    setReveal(false);
+    const next = nextReview(all, all.findIndex(v => v.current), 1, v => v.current ? 1 : scoreOf(v));
+    if (next) { pickVersion(next); return; }
+    const other = nextReview(focus.members, focus.members.findIndex(m => m.id === focus.id), 1, m => {
+      if (m.id === focus.id) return 1;
+      const q = ("take:" + m.name).slice(0, 120);
+      return useDrafts.getState().all[q]?.take?.score ?? useVerdicts.getState().all[q]?.take?.score;
+    });
+    if (other) useSandbox.getState().select(other.id);
+    else setOpen(false);
+  };
   const rail = useRail();
   const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation(), onPointerUp: (e: React.PointerEvent) => e.stopPropagation(), onWheel: (e: React.WheelEvent) => e.stopPropagation() };
   const chip = (v: Version) => {
@@ -147,24 +162,28 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
           <b className="block text-[11px] uppercase tracking-wide" style={{ color: INK }}>Rate what you’re holding</b>
           Use the 1–10 scale for the item named above the view. Scores save automatically. Send appears for a marked choice or a note.
         </div>
-      ) : <FocusRating name={cleanName} />}
+      ) : <FocusRating name={cleanName} onLow={onLow} />}
       {all.length ? (
         <section data-rate-drawer-versions={all.length} className="flex flex-col gap-1.5 rounded-xl p-2.5" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
           <div className="flex items-center justify-between">
             <b className="text-[11px] uppercase tracking-wide" style={{ color: DIM }}>Versions ({all.length})</b>
             <span className="text-[10px]" style={{ color: DIM }}>newest first</span>
           </div>
-          {shown.map((v) => {
+          {all.length > kept.length && <button type="button" data-versions-low={all.length - kept.length} aria-pressed={reveal} onClick={() => setReveal(v => !v)}
+            style={{ color: "#ffc39f", textAlign: "left", fontSize: 12 }}>{reveal ? "Hide low ratings" : "Show " + (all.length - kept.length) + " rated 1–3"}</button>}
+          {shown.map((v, index) => {
             const sc = scoreOf(v);
             return (
-              <button key={`${v.round}:${v.key}`} type="button" data-rate-drawer-row={`${v.round}:${v.key}`} aria-current={v.current ? "true" : undefined}
+              <React.Fragment key={v.round + ":" + v.key}>
+              {shown[index - 1]?.round !== v.round && <b data-version-group={v.round} className="truncate text-[11px]" style={{ color: DIM }}>{v.title || v.round}</b>}
+              <button type="button" data-rate-drawer-row={`${v.round}:${v.key}`} aria-current={v.current ? "true" : undefined}
                 onClick={() => { if (!v.current) pickVersion(v); }} title={v.current ? "In view" : "Press to see it here"}
                 className="tactile flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors"
                 style={{ minHeight: 34, background: v.current ? "rgba(128,112,255,.24)" : "rgba(255,255,255,.04)", border: `1px solid ${v.current ? "rgba(190,175,255,.65)" : "rgba(255,255,255,.1)"}` }}>
                 <b className="shrink-0 text-[12px]">{v.label}</b>
                 <span className="min-w-0 flex-1 truncate text-[11px]" style={{ color: DIM }}>{v.title}</span>
                 <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold" style={{ color: sc ? "#10081c" : DIM, background: sc ? scoreColour(sc) : "rgba(255,255,255,.06)" }}>{sc ? `${sc}/10` : "—"}</span>
-              </button>
+              </button></React.Fragment>
             );
           })}
           {hidden ? <button type="button" data-rate-drawer-older={hidden} onClick={() => setOlder(true)} className="tactile mt-0.5 rounded-lg text-[11px]" style={{ height: 28, color: DIM, border: `1px dashed ${EDGE}` }}>Show {hidden} older (kept, not shown)</button> : null}
@@ -227,7 +246,7 @@ function useTarget(name: string): { question: string; option: string; chosen: bo
 }
 
 /** Down the left, 10 at the top to 1 at the foot; beside it Concept details (the only thing that folds out), his words and tags. */
-function FocusRating({ name }: { name: string }) {
+function FocusRating({ name, onLow }: { name: string; onLow: () => void }) {
   const t = useTarget(name);
   const went = useVerdicts((s) => s.all[t.question]?.[t.option]), draft = useDrafts((s) => s.all[t.question]?.[t.option]);
   const score = draft?.score ?? went?.score;
@@ -235,7 +254,10 @@ function FocusRating({ name }: { name: string }) {
   React.useEffect(() => setDetails(false), [t.question, t.option]);
   const scored = useRates((s) => hasRates(ratesOf(s.all, t.question, t.option)));
   const col = React.useRef<HTMLDivElement>(null);
-  const rate = (n: number) => setDraft(t.question, t.option, score === n ? { score: undefined } : { score: n, at: Date.now() });
+  const rate = (n: number) => {
+    setDraft(t.question, t.option, score === n ? { score: undefined } : { score: n, at: Date.now() });
+    if (n !== score && lowScore(n)) onLow();
+  };
   const UP = [...SCORES].reverse();
   return (
     <section data-one-panel-rating={t.question} data-score={score ?? ""} className="flex gap-2 rounded-xl p-2" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>

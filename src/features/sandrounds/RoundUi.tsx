@@ -11,6 +11,7 @@
  *                ways to hold it first (J: "wont be rating some of the guns … until i have them in proper first person view")
  *   the kind     which kind of question it is; a press shows only the next kind. A round of several types shows one at a time
  */
+import { lowScore, nextReview } from "@/features/verdict/reviewOrder";
 import * as React from "react";
 import * as THREE from "three";
 import { Hand, LayoutGrid, DoorOpen, Pause, Play as PlayIcon, ChevronLeft, ChevronRight, Columns3, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, Volume2, X } from "lucide-react";
@@ -262,7 +263,10 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   const live = React.useRef({ step: (_: number) => {}, ask: (_: number) => {}, rate: (_: number) => {}, play: (_: boolean, _k?: string) => {} });
   live.current = {
     play,
-    step: (by) => { if (items.length) show(items[turn(Math.max(0, oi) + by, items.length)]!.key, view); },
+    step: (by) => {
+      const next = nextReview(items, Math.max(0, oi), by, x => revealLow || !now ? undefined : scoreFor(now.s, x.key));
+      if (next) show(next.key, view);
+    },
     /* 🎚 RATESEND (J, 14 Dec): 1 to 9 and 0 score the option in view */
     rate: (n) => { if (selectedCard) markPart(selectedCard, n); else if (now && item) rateByKey(partQ,item.key,n); },
     ask: (by) => { const r = rounds[turn(ri < 0 ? 0 : ri + by, rounds.length)]; if (r) goTo(r.s.id, r.items[0]!.key, open ? view : "grid", by); },
@@ -438,6 +442,28 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   const loaded = stand?.cells.filter((c) => c.root || c.bad).length ?? 0, count = stand?.cells.length ?? 0;
   const partQ = now && item ? rateKey(now.s, optionsOf(now.s).find((x) => x.key === item.key) ?? {}) : "";
   const partRates = useRates((x) => (partQ && item ? ratesOf(x.all, partQ, item.key) : null)), crossed = usePartRates((x) => x.all);
+  const [revealLow, setRevealLow] = React.useState(false);
+  const scoreFor = (slide: Slide, key: string) => {
+    const q = rateKey(slide, optionsOf(slide).find(x => x.key === key) ?? {});
+    return useDrafts.getState().all[q]?.[key]?.score ?? useVerdicts.getState().all[q]?.[key]?.score;
+  };
+  const visibleItems = !now || inHand ? items : items.filter(x => !lowScore(scoreFor(now.s, x.key)));
+  const tucked = items.length - visibleItems.length;
+  const advance = React.useRef(() => {});
+  advance.current = () => {
+    if (!now || !item || inHand || view !== "one") return;
+    setRevealLow(false);
+    const next = nextReview(items, oi, 1, x => x.key === item.key ? 1 : scoreFor(now.s, x.key));
+    if (next) { show(next.key, "one"); return; }
+    const other = whole.find(x => x.key !== item.key && !lowScore(scoreFor(now.s, x.key)));
+    if (other) { goTo(now.id, other.key, "one"); return; }
+    for (let offset = 1; offset < rounds.length; offset++) {
+      const r = rounds[turn(ri + offset, rounds.length)]!;
+      const candidate = r.items.find(x => !lowScore(scoreFor(r.s, x.key)));
+      if (candidate) { goTo(r.s.id, candidate.key, "one"); return; }
+    }
+    shut1();
+  };
   const [scoring, setScoring] = React.useState("");
   const partWord = (p: string) => (p === "root" ? "Whole gun" : p.charAt(0).toUpperCase() + p.slice(1));
   const selectedCard = cardsNow.find(c=>c.id!=="new" && c.id===scoring);
@@ -462,6 +488,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       if (reverting || before?.score===after?.score) return;
       if (!after?.score) { undo.current=null;return; }
       announce(item.key+" · "+after.score+"/10");
+      if (lowScore(after.score)) advance.current();
       undo.current=()=>{
         reverting=true;
         setDraft(partQ,item.key,before || (after.words ? {...after,score:undefined} : null));
@@ -604,8 +631,10 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
             <span className="flex min-w-0 items-center" style={{ gap: 3, ...(handOn ? { display: "none" } : null) }} role="group" aria-label="Options">
               <button type="button" data-sandrounds-step="-1" aria-label="The option before" title="The option before (←)" style={key} onClick={() => live.current.step(-1)}><ChevronLeft size={14} /></button>
               {/* 🎛 SANDGUN3 (J, 16 Dec, note 170: "give me the abcd options up here"): one chip each, edged in the colour of its score */}
+              {tucked > 0 && <button type="button" data-review-hidden={tucked} aria-pressed={revealLow} style={key}
+                title="Show or hide versions rated 1–3 in this round" onClick={() => setRevealLow(v => !v)}>{revealLow ? "Hide 1–3" : "+" + tucked + " low"}</button>}
               <span data-sandrounds-chips={items.length} className="flex items-center" style={{ gap: 2, maxWidth: slim ? 150 : 260, overflowX: "auto", scrollbarWidth: "none" }}>
-                {items.map((x) => { const qx = now ? rateKey(now.s, optionsOf(now.s).find((y) => y.key === x.key) ?? {}) : "", n = drafts[qx]?.[x.key]?.score ?? verdicts[qx]?.[x.key]?.score, c = n == null ? "rgba(255,255,255,.28)" : n >= 7 ? "#4ff08f" : n >= 4 ? "#ffd479" : "#ff7b7b", here = x.key === at;
+                {(revealLow ? items : visibleItems).map((x) => { const qx = now ? rateKey(now.s, optionsOf(now.s).find((y) => y.key === x.key) ?? {}) : "", n = drafts[qx]?.[x.key]?.score ?? verdicts[qx]?.[x.key]?.score, c = n == null ? "rgba(255,255,255,.28)" : n >= 7 ? "#4ff08f" : n >= 4 ? "#ffd479" : "#ff7b7b", here = x.key === at;
                   return <button key={x.key} type="button" data-sandrounds-chip={x.key} aria-pressed={here} title={`${x.key} ${plain(x.label, x.key)}${n != null ? ` · you gave it ${n}` : ""}`} onClick={() => show(x.key, view)} style={{ ...key, flex: "none", minWidth: 24, padding: "0 5px", fontWeight: 800, color: here ? "#0c0a1c" : "#fff", background: here ? c : "rgba(10,8,26,.6)", borderColor: c }}>{x.key}</button>; })}
               </span>
               <b data-sandrounds-name={item.key} title={item.label} className="truncate" style={{ maxWidth: slim ? 80 : 150, padding: "0 3px" }}>{plain(item.label, item.key)}</b>

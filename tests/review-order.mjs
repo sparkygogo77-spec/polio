@@ -1,0 +1,11 @@
+import { lowScore, nextReview } from "../src/features/verdict/reviewOrder.ts";
+import assert from "node:assert/strict";
+assert.deepEqual([undefined,0,1,2,3,4,10].map(lowScore),[false,false,true,true,true,false,false]);
+const rows = [{n:2}, {n:1}, {n:3}, {}, {n:4}];
+assert.equal(nextReview(rows,0,1,x=>x.n), rows[3]);
+assert.equal(nextReview(rows,0,-1,x=>x.n), rows[4]);
+assert.equal(nextReview(rows,4,1,x=>x.n), rows[3]);
+assert.equal(nextReview(rows.slice(0,3),1,1,x=>x.n),undefined);
+assert.equal(nextReview([],0,1,x=>x.n),undefined);
+assert.equal(rows.length,5);
+console.log("PASS · low score boundary, unrated, reverse, wrap, exhausted, empty and original rows");
