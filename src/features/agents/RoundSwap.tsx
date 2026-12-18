@@ -823,6 +823,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         {o && modelTake(o, HELPER_ORIGIN) && !(three && heldKind(o.model ?? "", modelTake(o, HELPER_ORIGIN)!.url)) ? <OverheadKey view={camView} onView={setCamView} style={{ flex: "none" }} /> : null}
         {o && modelTake(o, HELPER_ORIGIN) ? <button type="button" data-swap-grid={gridOn ? "1" : "0"} aria-pressed={gridOn} title={gridOn ? "On the grid. Press: in the living world (grass, water, sun, footprints)" : "In the living world. Press: on the plain grid"} onClick={flipGrid} style={{ ...modelKey, flex: "none", ...(gridOn ? { background: "rgba(157,180,255,.3)" } : null) }}>{gridOn ? "▦ Grid" : "🌿 World"}</button> : null}
         {o && !isRated(slide) ? <span data-swap-verdict={o.key} className="shrink-0"><VerdictButtons words question={rateKey(slide, o)} option={o.key} disabled={busy} size="small" /></span> : null}
+        {o ? <button type="button" data-swap-tweak="" aria-expanded={tweaking} title="Ask for a change to this option" onClick={() => setTweaking(!tweaking)} style={{ ...btn, flex: "none", padding: "0 8px" }}>{tweaking ? "Cancel" : "Tweak"}</button> : null}
         <button type="button" data-swap-close="" aria-label={inStage ? "Back to the grid (Esc)" : "Leave full screen (Esc)"} title={inStage ? "Back to the grid (Esc)" : "Leave (Esc)"} onClick={onClose} style={{ ...btn, ...(inStage ? { padding: "0 10px" } : { width: 30, padding: 0 }) }}>{inStage ? "▦ Grid" : "✕"}</button>
       </div>
     </div>

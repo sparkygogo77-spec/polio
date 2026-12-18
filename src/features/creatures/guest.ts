@@ -509,6 +509,7 @@ export class Guest {
   private patrolGoal: [number, number] | null = null;
   private rag: Ragdoll | null = null;
   private ragging = false;
+  private fallId = 0;
   private drips: Drips | null = null;
   /** The world's water (set by the viewer). */
   wet: Wet | null = null;
@@ -930,18 +931,21 @@ export class Guest {
     this.state = "dead"; this.target = null; this.task = null; this.foe = null; this.fighter = null;
     /* 🦖 BEHAVE (J: "I need proper dead physics"): it goes limp from the pose it died in and falls by physics (`ragdoll.ts`); its
        death clip only while the engine loads, or if it cannot. */
-    if (this.groundFn && !this.ragging) {
+    if (this.groundFn && !this.ragging && !this.rag) {
       this.ragging = true;
+      const fall = ++this.fallId;
       const ground = this.groundFn, water = this.wet?.water ?? null, dens = this.sheet?.habitat === "water" ? 1.6 : 0.95;
       /* Its clip is left where it was (not stopped: a stopped clip snaps the parts back to the file's pose); the mixer is no longer run. */
-      void Ragdoll.start(this.id, this.root, this.body, this.props, ground, water, { density: dens, push }).then((r) => { if (this.state !== "dead") { r.undo(); return; } if (r.failed) { this.ragging = false; this.topple = 0.0001; this.why = "dead (no physics: " + r.failed + ")"; } else this.rag = r; });
+      void Ragdoll.start(this.id, this.root, this.body, this.props, ground, water, { density: dens, push }).then((r) => { if (fall !== this.fallId || this.state !== "dead") { r.cancel(); return; }
+        this.ragging = false;
+        if (r.failed) { this.ragging = false; this.topple = 0.0001; this.why = "dead (no physics: " + r.failed + ")"; } else this.rag = r; });
       return;
     }
     const d = deathClip(this.clips.map((c) => c.name));
     if (d) this.setBase(d, true); else { this.mixer.stopAllAction(); this.action = null; this.baseName = ""; this.topple = 0.0001; }
   }
 
-  revive() { this.rag?.undo(); this.rag = null; this.ragging = false; revive(this.status); this.fighter = null; this.topple = 0; this.scene = ""; this.task = null; this.foe = null; this.mind.held = false; this.mind.left = 0; this.restNow(2); }
+  revive() { this.fallId++; this.rag?.undo(); this.rag = null; this.ragging = false; revive(this.status); this.fighter = null; this.topple = 0; this.scene = ""; this.task = null; this.foe = null; this.mind.held = false; this.mind.left = 0; this.restNow(2); }
 
   /** The pane's parts of its body a hit can land on. */
   parts(): string[] { return bodyParts(this.nodes); }
@@ -1562,7 +1566,7 @@ export class Guest {
   }
 
   dispose() {
-    this.rag?.undo(); this.drips?.dispose();
+    this.fallId++; this.rag?.undo(); this.drips?.dispose();
     this.breath.dispose(this.id);
     this.scenery.dispose();
     this.unflash();

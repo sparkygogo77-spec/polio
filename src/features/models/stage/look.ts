@@ -116,6 +116,7 @@ export function prepare(this: ModelStage) {
   const looked = this.follow || this.show ? 56 : cam.position.distanceTo(this.controls.target) * 1.3;
   const half = Math.min(w.radius, Math.max(looked, w.radius / 64));
   const at = half >= w.radius ? w.center : this.follow ? cam.position : this.controls.target;
+  if (!this.shaded) return;
   this.sun.fit(at, half, w.radius + at.distanceTo(w.center));
   this.sun.frame(this.renderer, cam);
   /* 🧹 SANDFIX: a shadow draw held back by the gap (engine/sun.ts) needs one more frame, even if nothing else moved. */
@@ -447,6 +448,12 @@ export function warmUp(this: ModelStage): boolean {
 export function shadeFrame(this: ModelStage) {
   if (!this.world) { if (this.light) this.light.game = false; return; }
   if (!this.shade) this.shade = new GameLook(this.scene);
+  // Keep basic lighting local to this view. Other open stages can stay shaded.
+  if (!this.shaded) {
+    this.shade.plain(this.sun.light);
+    if (this.light) this.light.game = false;
+    return;
+  }
   const before = this.shade.quality;
   const moving = this.shade.frame(this.camera, this.skyUp, this.sun.light, this.pace.ratio <= this.pace.min + 1e-3);
   if (this.light) this.light.game = LOOK.on;

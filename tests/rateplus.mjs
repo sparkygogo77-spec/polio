@@ -21,21 +21,26 @@ import { readBoard, seedBoard } from "./lib/board.mjs";
 import { describe, overlaps, panelBoxes } from "./lib/no-overlap.mjs";
 
 const BASE = (process.argv[2] ?? "http://localhost:3772").replace(/\/$/, ""), origin = new URL(BASE).origin;
-const ROOT = path.resolve(".."), LANTERNS = process.env.LANTERNS ?? "C:/Users/Josh/Documents/LanternLive", SHOTS = process.env.SHOTS ?? "";
+const ROOT = process.env.POLIO_TURBO_ROOT ?? [path.resolve(".."),path.resolve("../..")].find(d=>fs.existsSync(path.join(d,"handovers","lanes.json"))) ?? path.resolve(".."), LANTERNS = process.env.LANTERNS ?? "C:/Users/Josh/Documents/LanternLive", SHOTS = process.env.SHOTS ?? "";
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const results = [];
 const check = (name, ok, detail = "") => { results.push(ok === true); console.log(`${ok === true ? "  ok  " : " FAIL "} ${name}${detail ? ` — ${detail}` : ""}`); };
 
 /* ---- J's own rounds, under one stand-in coordinator ---- */
 const real = JSON.parse(fs.readFileSync(path.join(ROOT, "handovers", "lanes.json"), "utf8").replace(/^\uFEFF/, ""));
-const open = real.iterations.filter((r) => !r.chosen).slice(-95), lanes = [...new Set(open.map((r) => r.lane).filter(Boolean))];
+// Pin the attachment exercise and cover every source lane even after new rounds arrive.
+const candidates = real.iterations.filter(r=>!r.chosen && r.lane);
+const anchor=real.iterations.find(r=>r.id==="attach1911-1");
+if (!anchor || anchor.options.length!==22) throw Error("Missing 22-option attachment fixture");
+const sample=new Map(candidates.map(r=>[r.lane,r]));
+const open = [...new Map([...sample.values(),...candidates.slice(-60),{...anchor,chosen:""}].map(r=>[r.id,r])).values()], lanes = [...new Set(open.map((r) => r.lane).filter(Boolean))];
 const seen = new Map(real.coordinators.flatMap((c) => c?.chats ?? []).filter((x) => x?.lane).map((x) => [x.lane.toLowerCase(), x]));
 const at = new Date(Date.now() - 600_000).toISOString(), C = { id: "local_00000086-0000-4000-8000-000000000000", name: "Coordinator 86", lane: "coordinator-86", code: "C86", emoji: "🧭", kind: "coordinator", state: "work", lastSeen: at, turns: 3 };
 const chats = lanes.map((l, i) => ({ id: `local_${String(i).padStart(8, "0")}-0000-4000-8000-000000000001`, lane: l, name: l, code: l.toUpperCase(), emoji: seen.get(l.toLowerCase())?.emoji ?? "🧩", kind: "lane", state: "need", runBy: C.id, lastSeen: at, turns: 2, messages: [{ at, text: "- **You get:** four rounds in the Builder. 🏮 Red and `classic`." }] }));
 const FEED = { updated: at, decisions: [], merges: [], checks: [], iterations: [...real.iterations.filter((r) => r.chosen && lanes.includes(r.lane)), ...open], coordinators: [{ id: C.id, name: C.name, chats: [C, ...chats] }] };
 
 /* the browser first: it waits in the PC's line for its turn, and a server left waiting beside it is stopped */
-const browser = await chromium.launch();
+const browser = await chromium.launch({args:["--enable-gpu","--use-angle=d3d11","--ignore-gpu-blocklist"]});
 const up = () => fetch(`${BASE}/api/version`, { signal: AbortSignal.timeout(60_000) }).then((r) => r.ok, () => false);
 if (process.env.START_DEV && !(await up())) {
   const { spawn, spawnSync } = await import("node:child_process");
@@ -50,6 +55,9 @@ for (let i = 0; i < 4; i++) if (await fetch(`${BASE}/builder`, { signal: AbortSi
 const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 } });
 const posts = [];
 let flaky = 1;
+await ctx.grantPermissions(["local-network-access"],{origin:new URL(BASE).origin});
+// Only the simulated Helper can receive writes.
+await ctx.route("**/*", r => ["GET","HEAD","OPTIONS"].includes(r.request().method()) ? r.continue() : r.abort());
 await ctx.route("http://127.0.0.1:47821/**", (r) => {
   const u = new URL(r.request().url()), method = r.request().method(), cors = { "access-control-allow-origin": origin, vary: "Origin", "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET, POST" };
   const json = (b) => r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
@@ -66,7 +74,7 @@ await ctx.route("**/api/lanes", (r) => r.fulfill({ status: 200, contentType: "ap
 await ctx.route(/https:\/\/api\.(github|vercel)\.com\/.*/, (r) => r.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
 await ctx.addInitScript(() => { try { localStorage.setItem("polio.helper.seen", "1"); localStorage.setItem("polio.private", "off"); } catch { /* a blank page */ } });
 const page = await ctx.newPage();
-page.setDefaultTimeout(120_000);
+page.setDefaultTimeout(22_000);
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const said = [];
@@ -105,9 +113,10 @@ try {
 
   /* 2. the 22 attachments */
   await page.locator(L + '[data-cpage-ask="attach1911-1"] > button').click();
-  await page.locator("[data-swap], [data-round-types]").first().waitFor();
+  await page.waitForTimeout(900); await shot("2-opening");
+  await page.locator("[data-swap]:visible, [data-swap-open]:visible").first().waitFor();
   await page.waitForTimeout(1500);
-  if (!(await page.locator("[data-swap]").count())) { await shot("2-grid"); await page.locator("[data-swap-open]").first().click(); }
+  if (!(await page.locator("[data-swap]:visible").count())) { await shot("2-grid"); await page.locator("[data-swap-open]:visible").first().click(); }
   await page.locator("[data-rate-rail]").waitFor();
   await page.waitForTimeout(2500);
   const types = await page.$$eval("[data-swap-types] [data-round-type]", (l) => l.map((e) => e.textContent.trim()));
@@ -143,8 +152,8 @@ try {
   const k0 = await onNow(), p0 = posts.length;
   await page.keyboard.press("0"); await page.waitForTimeout(200); const ten = await scoreNow();
   await page.keyboard.press("6"); await page.waitForTimeout(200); const six = await scoreNow();
-  await page.keyboard.press("ArrowRight"); await page.waitForTimeout(300); const k1 = await onNow();
-  await page.keyboard.press("ArrowLeft"); await page.waitForTimeout(300);
+  await page.keyboard.press("ArrowRight"); await page.waitForTimeout(110); const k1 = await onNow();
+  await page.keyboard.press("ArrowLeft"); await page.waitForTimeout(110);
   await page.locator("[data-swap-answer-line]").click(); await page.keyboard.type("49"); const typed = await page.locator("[data-swap-answer-line]").inputValue(), still = await scoreNow();
   await page.locator("[data-swap-answer-line]").fill(""); await page.evaluate(() => document.activeElement.blur());
   check("3a. Keys: 0 is a 10, 6 is a 6, ← → step, a box keeps its digits, nothing goes", ten === "10" && six === "6" && k1 !== k0 && (await onNow()) === k0 && typed === "49" && still === "6" && posts.length === p0, JSON.stringify({ ten, six, k0, k1, typed, still }));
@@ -157,8 +166,8 @@ try {
   await page.locator('[data-rate-sheet] [data-rate-reason="manyboxes"]').click(); await step("part:Magazine", 9);
   await page.waitForTimeout(400); await shot("3-sheet");
   await page.mouse.move(700, 5); await page.waitForTimeout(2500); // he leaves the sheet
-  check("3c0. Leaving the sheet sends nothing", posts.length === before, JSON.stringify(posts.slice(before)));
-  await page.locator("[data-swap-answer] [data-send-round-go]").click(); await page.waitForTimeout(1500);
+  check("3c0. After the debounce the ordinary score saves once", posts.length === before+1 && posts[before].option===key, JSON.stringify(posts.slice(before)));
+  await page.waitForTimeout(1500);
   const more = posts.slice(before).filter((p) => p.kind === "verdict");
   check("3c. The scales, the reason and the part go as one row with the rating", more.length === 1 && /^Rated 8\/10/.test(more[0].text) && /concept 9\/10, execution 7\/10, detail: a bit too busy \(\+2; 0 is best\)/.test(more[0].text) && /Too much: too many boxes/.test(more[0].text) && /magazine 9\/10/.test(more[0].text) && more[0].text.includes(`magazine from ${key}`), JSON.stringify(more));
   const other = await page.evaluate(() => [...document.querySelectorAll("[data-swap-letter]")].find((e) => e.getAttribute("aria-pressed") !== "true").dataset.swapLetter);

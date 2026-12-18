@@ -33,6 +33,7 @@ export class Arm {
     const sleeve: Paint = (c, w, h, f) => { noisy(L.robe, 0.1, 41)(c, w, h, f); if (f !== "top" && f !== "bottom") { c.fillStyle = L.trim; c.fillRect(0, h - 1, w, 1); } };
     const upper = pixelBox(4, 7, 4, [0, -6, 0], sleeve, 0.12); upper.name = "upper arm";
     const lower = pixelBox(4, 6.6, 4, [0, -6.6, 0], noisy(L.skin, 0.07, 22)); lower.name = "forearm and fist";
+    this.fore.name = side < 0 ? "elbow_right" : "elbow_left";
     this.fore.position.y = -UPPER; this.fist.position.y = -FORE;
     this.fore.add(lower, this.fist); this.root.add(upper, this.fore);
   }
@@ -84,6 +85,7 @@ export class PersonBody {
     };
     for (const s of [-1, 1]) {
       const leg = new THREE.Group();
+      leg.name = s < 0 ? "right leg" : "left leg";
       leg.position.set((s * 2) / 16, 12 / 16, 0);
       const m = pixelBox(4, 12, 4, [0, -12, 0], (c, w, h, f) => { noisy(L.leg, 0.1, 5 + s)(c, w, h, f); if (f !== "top") { c.fillStyle = "#2e2620"; c.fillRect(0, h - 2, w, 2); } });
       m.name = s < 0 ? "right leg" : "left leg";

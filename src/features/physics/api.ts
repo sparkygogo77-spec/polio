@@ -75,6 +75,8 @@ export type JointState = { kind: JointSpec["kind"]; swing: number; twist: number
 
 /** One bone of a skeleton at rest: a to b in the creature's own space (feet at 0, facing its heading 0). */
 export type BoneSpec = {
+  /** Compensate for overlapping volumes on imported ragdoll rigs. Root only. */
+  balanceMass?: boolean;
   name: string;
   /** Index of its parent bone in the list (-1: the root). A parent comes before its children. */
   parent: number;

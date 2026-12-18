@@ -321,6 +321,13 @@ export async function createPhysics(start: Partial<Settings> = {}): Promise<Phys
       return addBody({ kind: "dynamic", at: add(at, qrot(q0, mid)), rot: q0, vel, owner: c.spec.id, name: b.name, events: true, angularDamping: 0.4, linearDamping: 0.02,
         colliders: [{ shape: { kind: "capsule", a: mul(half, -1), b: half, radius: b.radius }, density: d, tag: b.tag ?? b.name }] });
     });
+    // Thick bounding capsules on an imported rig can give its extremities
+    // many times the trunk's mass. Keep the hub stable under simultaneous pulls.
+    if (c.spec.bones[0]?.balanceMass) {
+      const root = bodies.get(c.bones[0]!)!.rb;
+      const limbs = c.bones.slice(1).reduce((sum,id)=> sum + bodies.get(id)!.rb.mass(),0);
+      root.setAdditionalMass(Math.max(0, limbs - root.mass()),true);
+    }
     c.jointIds = sizedBones(c.spec.bones).map((b, i) => {
       if (b.parent < 0 || b.parent >= i) return null;
       const A = c.bones[b.parent]!, B = c.bones[i]!, where = add(at, qrot(q0, b.a)), kind = b.joint ?? "ball";

@@ -105,7 +105,7 @@ export function drawStage(this: ModelStage) {
   if (lab?.before()) this.isDirty = true;
   if (!this.world && this.light && this.shaded) dressAlone(this);
   const hand = () => { this.chargeOverlay(); rider?.overlay(this.renderer); };
-  if (this.light) {
+  if (this.shaded && this.light) {
     this.light.lab = lab?.active ? { before: (w, h) => lab.trace(this.scene, this.camera, w, h), after: (to) => lab.after(to, this.camera), timed: (n, f) => lab.timed(n, f) } : null;
     this.light.hand = held && lab?.handReady ? hand : null;
     setHandLight(this.renderer, this.light.hand && lab ? (s, draw) => lab.dressHand(s, this.camera, draw) : null);

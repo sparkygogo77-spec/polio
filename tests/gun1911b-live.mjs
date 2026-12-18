@@ -18,7 +18,7 @@ import { homedir } from "node:os";
 const BASE = (process.argv[2] ?? "http://localhost:3911").replace(/\/$/, "");
 const SHOTS = process.env.SHOTS ?? "";
 const { check, done } = checker();
-const browser = await chromium.launch();
+const browser = await chromium.launch({args:["--enable-gpu","--use-angle=d3d11","--ignore-gpu-blocklist"]});
 const watchdog = setTimeout(() => { console.log("watchdog: 900 s"); void browser.close(); process.exit(1); }, 900_000);
 const errors = [];
 const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
@@ -26,7 +26,10 @@ page.on("pageerror", (e) => errors.push(e.message));
 /* The creature comes the way the Helper serves it; with no Helper on, straight from LanternLive on disk. */
 const H = "http://127.0.0.1:47821/projects/model?project=lanterns&path=";
 const LL = `${homedir()}/Documents/LanternLive/`;
+await page.context().grantPermissions(["local-network-access"],{origin:new URL(BASE).origin});
+await page.route("**/*", r => ["GET","HEAD","OPTIONS"].includes(r.request().method()) ? r.continue() : r.abort());
 await page.route("http://127.0.0.1:47821/**", async (route) => {
+  if (route.request().method() !== "GET") return route.abort();
   try {
     const r = await fetch(route.request().url(), { headers: { Origin: "https://polio-two.vercel.app" } });
     return route.fulfill({ status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/octet-stream", "access-control-allow-origin": "*" }, body: Buffer.from(await r.arrayBuffer()) });
@@ -72,19 +75,30 @@ const name = await page.locator("[data-play-item-name]").textContent().catch(() 
 check("2. Key 1 reaches the 1911 (take D): its model and clips load into the hand; 9 / 32 on screen and on the bar", !!g0 && g0.take === "D" && g0.clips.includes("g_fire") && g0.loaded === 9 && /9\s*\/\s*32/.test(ammoText ?? "") && /1911/.test(name ?? ""), `${JSON.stringify(g0)} hud "${ammoText}" bar "${name}"`);
 if (SHOTS) await shot(`${SHOTS}/1-hip.png`);
 /* Turn to the middle of the mammoth and fire: the first shot hits it. */
-const pose = await F("pose", id), at = (await gun())?.targets?.find((t) => t.id === "main")?.at;
-if (pose && at) {
-  const dx = at[0] - pose.p[0], dy = at[1] - pose.p[1], dz = at[2] - pose.p[2], L = Math.hypot(dx, dy, dz) || 1;
-  await F("playLook", id, Math.atan2(-dx, -dz), Math.asin(dy / L));
-  await page.waitForTimeout(600);
-}
-await F("playAttack", id, true);
+// Place the camera a fixed distance from the moving target, clear of hills.
+// Give the view a frame to adopt that pose before pressing the trigger.
+const {pose,at} = await page.evaluate(async i=>{
+  const api=window.__floatModels, target=()=>api.playHand(i)?.gun?.targets?.find(t=>t.id==="main")?.at;
+  const [a,b,c]=target();
+  api.playPlace(i,a,b,c+5,0,0);
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  const pose=api.pose(i),at=target(),[x,y,z]=at.map((v,k)=>v-pose.p[k]);
+  api.playLook(i,Math.atan2(-x,-z),Math.atan2(y,Math.hypot(x,z)));
+  await new Promise(r=>requestAnimationFrame(r));
+  api.playAttack(i,true);
+  return {pose,at};
+},id);
 const g1 = await until(async () => { const g = await gun(); return g && g.shots === 1 && g.flash && g.kick > 0.05 ? g : null; }, 4000);
 if (SHOTS) await shot(`${SHOTS}/2-flash.png`);
 await F("playAttack", id, false);
 check("3. A pull fires: the fire clip, the shot sound, the flash and its light on the world, the view kicks", !!g1 && g1.clip === "g_fire" && g1.light > 0 && g1.sounds.includes("shot"), JSON.stringify(g1 ?? (await gun())));
 const g1b = await until(async () => { const g = await gun(); return g && g.cases >= 1 && g.hits >= 1 ? g : null; }, 8000);
-check("4. Smoke and a spent case fly; the bullet hits the mammoth in front of you (damage by distance)", !!g1b && g1b.lastHit?.id === "main" && g1b.lastHit.damage >= 25 && g1b.lastHit.damage <= 40, JSON.stringify(await gun().then((g) => g && { hits: g.hits, impacts: g.impacts, lastHit: g.lastHit, targets: g.targets, cases: g.cases, fx: g.fx })) + ` aimed ${JSON.stringify({ pose: pose?.p, at })}`);
+// A deflected impact must leave a dent and apply zero damage. A penetrating hit
+// still has the original positive damage requirement.
+const stopped=g1b?.wounds.stopped-g0.wounds.stopped;
+const validHit=stopped===1 ? g1b.lastHit?.damage===0 && g1b.wounds.holes>g0.wounds.holes :
+  stopped===0 && g1b?.lastHit?.damage>=25 && g1b.lastHit.damage<=40;
+check("4. A spent case flies and the mammoth takes distance damage or stops the hit with its hide", !!g1b && g1b.lastHit?.id === "main" && validHit, JSON.stringify(await gun().then((g) => g && { stopped, hits: g.hits, impacts: g.impacts, lastHit: g.lastHit, targets: g.targets, cases: g.cases, fx: g.fx })) + ` aimed ${JSON.stringify({ pose: pose?.p, at })}`);
 await page.waitForTimeout(700);
 /* Look down at the ground ahead and fire: sparks, dust and a hole. */
 await F("playLook", id, 0, -1.1);

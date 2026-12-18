@@ -1,3 +1,4 @@
+import { Ragdoll } from "../villagerFall";
 /**
  * 🧱 SANDROUNDS: the person who lives in the sandbox (J, 12 Dec 2026: "i can give it to another player simulation that will
  * use ANY item i drop to him, he should be a guy that stays in the sandbox at all times and does what any starter player
@@ -86,7 +87,7 @@ export class Companion {
   private jolt = 0;
   private readonly recoil = new ImpactPose();
   private joltAxis = new THREE.Vector3(1, 0, 0);
-  private fellTo = new THREE.Vector3(1, 0, 0);
+  private ragdoll?: Ragdoll;
   /** 🌍 SANDWORLD (note 92: "these dudes are still looking at me"): where his eyes wander when nothing holds them. */
   private gazeYaw = 0;
   private gazeNext = 0;
@@ -113,11 +114,17 @@ export class Companion {
     this.jolt = Math.min(1.1, this.jolt + 0.3 + 0.4 * heavy);
     /* a hit scares him off: he runs from where it came */
     const p = this.person.position; if (this.hp > 0) this.scare = { x: p.x + dir[0] * 9, z: p.z + dir[1] * 9, still: false };
-    if (this.hp <= 0) { this.downT = 0; this.fellTo.copy(this.joltAxis); this.letGo(); this.go = null; this.speed = 0; this.view = null; this.body.head.visible = true; }
+    if (this.hp <= 0) { this.downT = 0; this.letGo();
+      this.person.rotation.set(0,this.heading,0);
+      this.body.walk(0,1); this.body.rest(1);
+      this.body.head.rotation.z = this.body.head.position.x = this.body.upper.rotation.z = 0;
+      this.body.head.visible = true;
+      this.ragdoll = new Ragdoll(this.person, dir, hit?.zone, heavy);
+      this.go = null; this.speed = 0; this.view = null; this.body.head.visible = true; }
     this.st.wakeFights(); this.st.dirty = true; this.onChange?.();
   }
   /** Up again where he fell, whole (the wounds take their own marks back once he is alive). */
-  private getUp() { this.downT = null; this.hp = 20; this.jolt = 0; this.knock.set(0, 0, 0); this.scare = null; this.think = 0; this.onChange?.(); }
+  private getUp() { this.ragdoll = undefined; this.downT = null; this.hp = 20; this.jolt = 0; this.knock.set(0, 0, 0); this.scare = null; this.think = 0; this.onChange?.(); }
   get name() { return String(this.person.userData.name ?? "He"); }
   /** What he is at, in words. */
   says() { const h = this.held; return this.doing === "use" && h ? `${USES[h.kind]} (${h.gift.name})` : SAYS[this.doing]; }
@@ -337,21 +344,18 @@ export class Companion {
     if (!st.world || st.world.water || dt <= 0) return;
     dt = Math.min(dt, 0.1);
     this.recoil.step(dt);
-    this.body.head.rotation.z = this.recoil.neck;
-    this.body.upper.rotation.z = this.recoil.bend;
-    this.body.head.position.x = -Math.sin(this.recoil.bend) * 1.5;
     /* 🌍 SANDWORLD: down: he falls over the way the last hit threw him, lies there, then gets up */
     if (this.downT !== null) {
       this.downT += dt;
-      const k = Math.min(1, this.downT / 0.55), lie = (1 - (1 - k) * (1 - k)) * (Math.PI / 2) * 0.97;
-      const up = this.downT > DOWN_FOR ? Math.min(1, (this.downT - DOWN_FOR) / 0.8) : 0;
-      p.rotation.set(0, this.heading, 0); p.rotateOnWorldAxis(this.fellTo, lie * (1 - up));
-      const g = st.groundAt(p.position.x, p.position.z); if (g !== null) p.position.y += (g + 0.12 * (1 - up) - p.position.y) * Math.min(1, dt * 10);
-      this.body.walk(0, dt); this.body.stagger(this.recoil.stagger); this.body.rest(Math.min(1, dt * 6));
+      const up = THREE.MathUtils.clamp((this.downT - DOWN_FOR) / 0.8, 0, 1);
+      this.ragdoll?.pose(dt, st.groundAt(p.position.x, p.position.z) ?? p.position.y, up);
       if (up >= 1) { p.rotation.set(0, this.heading, 0); this.getUp(); }
       st.dirty = true;
       return;
     }
+    this.body.head.rotation.z = this.recoil.neck;
+    this.body.upper.rotation.z = this.recoil.bend;
+    this.body.head.position.x = -Math.sin(this.recoil.bend) * 1.5;
     /* a hit's shove, dying away (never up a step or two) */
     if (this.knock.lengthSq() > 1e-4) {
       const nx = p.position.x + this.knock.x * dt, nz = p.position.z + this.knock.z * dt, gy = st.groundAt(nx, nz);

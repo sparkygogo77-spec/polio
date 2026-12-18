@@ -1,3 +1,4 @@
+import { Ragdoll } from "./villagerFall";
 /**
  * 🌳 BIOMES (J, 2 Dec: "i atleast need some trees and natural landscape and mobs generated, a creeper too to display
  * unique behavior relations"): simple block stand-ins of vanilla mobs living in a place: cows graze, a creeper walks at
@@ -12,7 +13,7 @@ import { ImpactPose } from "./impactPose";
 export const STANDIN_KINDS = ["creeper", "villager"] as const;
 export type StandinKind = (typeof STANDIN_KINDS)[number];
 /** 🌍 SANDWORLD: `hp` the game's 20, `down` seconds since it fell (null: up), `fall` the axis it falls about. */
-export type Standin = { kind: StandinKind; root: THREE.Group; x: number; z: number; heading: number; goal: [number, number] | null; doing: string; hiss: number; wait: number; hp: number; down: number | null; fall: THREE.Vector3; reaction?: {motor: ImpactPose; head: THREE.Group; torso: THREE.Group; legs: THREE.Group[]} };
+export type Standin = { kind: StandinKind; root: THREE.Group; x: number; z: number; heading: number; goal: [number, number] | null; doing: string; hiss: number; wait: number; hp: number; down: number | null; fall: THREE.Vector3; doll?: Ragdoll; near: boolean; casters: THREE.Object3D[]; reaction?: {motor: ImpactPose; head: THREE.Group; torso: THREE.Group; legs: THREE.Group[]} };
 
 const mat = (c: string) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
 function box(g: THREE.Group, w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) {
@@ -59,7 +60,9 @@ export class Standins {
       this.group.add(root);
       const reaction = s.kind === "villager" ? { motor:new ImpactPose(), head:root.getObjectByName("head") as THREE.Group,
         torso:root.getObjectByName("torso") as THREE.Group, legs:root.children.filter(x=>x.name.endsWith(" leg")) as THREE.Group[] } : undefined;
-      this.list.push({ reaction, kind: s.kind as StandinKind, root, x: s.x, z: s.z, heading: 0, goal: null, doing: "standing", hiss: 0, wait: 1, hp: 20, down: null, fall: new THREE.Vector3(1, 0, 0) });
+      const casters: THREE.Object3D[] = [];
+      root.traverse(o => { if (o.castShadow) casters.push(o); });
+      this.list.push({ reaction, casters, near:true, kind: s.kind as StandinKind, root, x: s.x, z: s.z, heading: 0, goal: null, doing: "standing", hiss: 0, wait: 1, hp: 20, down: null, fall: new THREE.Vector3(1, 0, 0) });
     }
   }
   /** 🌍 SANDWORLD (J, note 63: "kill him and all that"): a hit from your gun or a power; it falls at 0 and gets up 8 s later. */
@@ -69,28 +72,41 @@ export class Standins {
     m.hp -= by >= 1e5 ? 1e9 : damage ? damage / 6 : by * 4;
     m.x += dir[0] * 0.25; m.z += dir[1] * 0.25;
     if (m.kind === "villager") { const a = Math.atan2(dir[0], dir[1]); m.goal = [m.x + Math.sin(a) * 8, m.z + Math.cos(a) * 8]; m.wait = 3; }
-    if (m.hp <= 0) { m.down = 0; m.fall.set(dir[1], 0, -dir[0]).normalize(); if (m.fall.lengthSq() < 0.5) m.fall.set(1, 0, 0); m.doing = "dead"; m.hiss = 0; }
+    if (m.hp <= 0) { m.down = 0;
+      if (m.reaction) {
+        m.root.rotation.set(0,m.heading,0);
+        for (const n of [m.reaction.head,m.reaction.torso,...m.reaction.legs]) n.rotation.set(0,0,0);
+        m.doll = new Ragdoll(m.root,dir,zone,damage ? damage/36 : by);
+      }
+      m.fall.set(dir[1], 0, -dir[0]).normalize(); if (m.fall.lengthSq() < 0.5) m.fall.set(1, 0, 0); m.doing = "dead"; m.hiss = 0; }
   }
   private r() { this.seed = (Math.imul(this.seed, 1103515245) + 12345) | 0; return ((this.seed >>> 8) & 0xffff) / 65536; }
   /** One step: `person` is the player stand-in; `big` are J's creatures (villagers run from them); `eye` the camera's spot. */
   step(dt: number, person: { x: number; z: number }, big: { x: number; z: number }[], eye: { x: number; z: number }) {
     const creepers = this.list.filter((m) => m.kind === "creeper");
     for (const m of this.list) {
-      const far = Math.hypot(m.x - eye.x, m.z - eye.z) > 72;
+      const distance = Math.hypot(m.x - eye.x, m.z - eye.z), far = distance > 72;
+      // Keep the actor visible. Drop only its shadow pass beyond the near field.
+      const near = distance < (m.near ? 33 : 29);
+      if (near !== m.near) {
+        m.near = near;
+        for (const part of m.casters) part.castShadow = near;
+      }
       m.root.visible = !far;
-      if (far) continue;
-      if (m.reaction) {
+      if (far && m.down === null) continue;
+      m.reaction?.motor.step(dt);
+      if (m.reaction && !m.doll) {
         const {motor,head,torso,legs} = m.reaction;
-        motor.step(dt);
         head.rotation.z = motor.neck; torso.rotation.z = motor.bend;
         legs[0]!.rotation.x = motor.stagger; legs[1]!.rotation.x = -0.55 * motor.stagger;
       }
       if (m.down !== null) {
         m.down += dt;
         const k = Math.min(1, m.down / 0.5), up = m.down > 8 ? Math.min(1, (m.down - 8) / 0.8) : 0;
-        m.root.position.set(m.x, this.ground(m.x, m.z), m.z); m.root.rotation.set(0, m.heading, 0); m.root.scale.setScalar(1);
-        m.root.rotateOnWorldAxis(m.fall, (1 - (1 - k) * (1 - k)) * (Math.PI / 2) * 0.97 * (1 - up));
-        if (up >= 1) { m.down = null; m.hp = 20; m.doing = "standing"; m.root.rotation.set(0, m.heading, 0); }
+        m.root.position.set(m.x, this.ground(m.x, m.z), m.z); if (!m.doll) m.root.rotation.set(0, m.heading, 0); m.root.scale.setScalar(1);
+        if (m.doll) m.doll.pose(dt, m.root.position.y, up);
+        else m.root.rotateOnWorldAxis(m.fall, (1 - (1 - k) * (1 - k)) * (Math.PI / 2) * 0.97 * (1 - up));
+        if (up >= 1) { m.doll = undefined; m.down = null; m.hp = 20; m.doing = "standing"; m.root.rotation.set(0, m.heading, 0); }
         continue;
       }
       let speed = 0;

@@ -122,8 +122,10 @@ else {
     const body = g.body, rel = (o) => body.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(o.getWorldQuaternion(new THREE.Quaternion()));
     const before = legs.map(rel);
     g.doScene("die");
-    let state = g.stateNow().behave.ragdoll, n = 0;
-    while (state === "loading" && n++ < 400) { await tick(); g.step(0.016, ground); state = g.stateNow().behave.ragdoll; }
+    g.step(1 / 60, ground); // The scene queues the death on the next simulation step.
+    let state = g.stateNow().behave.ragdoll;
+    const deadline = Date.now() + 15000;
+    while (state === "loading" && Date.now() < deadline) { await tick(); g.step(0.016, ground); state = g.stateNow().behave.ragdoll; }
     let frames = 0; for (; frames < 900 && g.stateNow().behave.ragdoll !== "settled"; frames++) g.step(1 / 60, ground);
     g.root.updateMatrixWorld(true);
     /* Its drawn parts' lowest and the body's size (vertex by vertex: a turned box's bounds reach lower than the part does). */
@@ -133,7 +135,7 @@ else {
     const turned = legs.map((o, i) => (2 * Math.acos(Math.min(1, Math.abs(rel(o).dot(before[i])))) * 180) / Math.PI).sort((a, b) => b - a);
     check("E. crab5_reef killed on the ground: goes limp and falls by physics, settles on the ground (no part under it, lowest part on it), its legs fall loose",
       g.stateNow().behave.ragdoll === "settled" && box.min.y > -tall * 0.03 && box.min.y < tall * 0.03 && legs.length > 0 && (turned[0] ?? 0) > 8,
-      `ragdoll ${g.stateNow().behave.ragdoll} after ${(frames / 60).toFixed(1)} s · lowest part ${box.min.y.toFixed(2)} over the ground (body ${tall.toFixed(0)} across) · ${legs.length} leg parts, most turned against the body ${(turned[0] ?? 0).toFixed(0)}°, median ${(turned[Math.floor(turned.length / 2)] ?? 0).toFixed(0)}°`);
+      `ragdoll ${g.stateNow().behave.ragdoll} ${g.why} after ${(frames / 60).toFixed(1)} s · lowest part ${box.min.y.toFixed(2)} over the ground (body ${tall.toFixed(0)} across) · ${legs.length} leg parts, most turned against the body ${(turned[0] ?? 0).toFixed(0)}°, median ${(turned[Math.floor(turned.length / 2)] ?? 0).toFixed(0)}°`);
   }
   {
     /* It stands on a shelf; the sea over it falls away (the tide) over 4 s, then 8 s dry. */
@@ -179,4 +181,4 @@ else {
     `${JSON.stringify(c)} · killed one tipped ${tipped.toFixed(2)} · lowest point ${lowest.toFixed(2)}`);
 }
 
-done();
+process.exitCode = done();

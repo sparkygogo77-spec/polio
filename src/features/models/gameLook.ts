@@ -319,6 +319,12 @@ export class GameLook {
   }
 
   /** Is the game sky (and its haze) up in this view? First person = Play, Fly or Held; or always / never as set. */
+  plain(sun: THREE.DirectionalLight) {
+    this.shown = this.sky.visible = this.motes.visible = false;
+    if (this.sunWas) { sun.color.copy(this.sunWas); this.sunWas = null; }
+    this.last = this.slowFor = 0;
+  }
+
   skyOn(firstPerson: boolean): boolean { return LOOK.on && (LOOK.sky === "always" || (LOOK.sky === "play" && firstPerson)); }
 
   /**

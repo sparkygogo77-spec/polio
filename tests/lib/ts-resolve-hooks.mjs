@@ -19,6 +19,10 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 let ts = null;
 export async function load(url, ctx, next) {
+  // Match the app bundler for source JSON imports in Node-based creature tests.
+  if (url.startsWith("file:") && /\/src\/.*\.json$/.test(url)) {
+    return next(url, { ...ctx, importAttributes: { ...ctx.importAttributes, type: "json" } });
+  }
   if (url.startsWith("file:") && /\/src\/.*\.tsx?$/.test(url)) {
     ts ??= createRequire(import.meta.url)("typescript");
     const text = readFileSync(fileURLToPath(url), "utf8");

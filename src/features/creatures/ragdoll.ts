@@ -7,7 +7,7 @@
  * their bodies are. When everything has come to rest the engine is let go and the body stays as it lies.
  */
 import * as THREE from "three";
-import type { BoneSpec, Creature, Physics, Vec3 } from "@/features/physics/api";
+import type { BonePose, BoneSpec, Creature, Physics, Vec3 } from "@/features/physics/api";
 
 type Ground = (x: number, z: number) => number | null;
 type Part = { node: THREE.Object3D; mid0: THREE.Vector3; world0: THREE.Matrix4; local0: THREE.Matrix4 };
@@ -53,6 +53,7 @@ export class Ragdoll {
   /** Seconds it has been falling; how long everything has been still. */
   t = 0;
   private still = 0;
+  private lastEnds = new Float64Array(0);
   settled = false;
   private size = 1;
   private y0 = 0;
@@ -79,12 +80,18 @@ export class Ragdoll {
       let parent = i === 0 ? -1 : 0;
       for (let p = f.node.parent; p && i > 0; p = p.parent) { const k = index.get(p); if (k !== undefined && k < i) { parent = k; break; } }
       const b = boneOf(f.box);
+      // The solver anchors at endpoint A. Mirror the capsule when the joint
+      // sits at its other end, especially on opposing legs and claws.
+      const pivot = f.node.getWorldPosition(new THREE.Vector3());
+      if (parent >= 0 && pivot.distanceToSquared(new THREE.Vector3(...b.b)) < pivot.distanceToSquared(new THREE.Vector3(...b.a))) {
+        [b.a,b.b] = [b.b,b.a];
+      }
       /* Where it hangs off its parent: its own node (its joint), loose: a dead limb swings almost free. */
-      return { name: f.node.name || `part${i}`, parent, a: b.a, b: b.b, radius: b.radius, joint: "ball", swing: 1.3, twist: 0.9 };
+      return { name: f.node.name || `part${i}`, parent, a: b.a, b: b.b, radius: b.radius, joint: "ball", balanceMass: i === 0, swing: 1.3, twist: 0.9 };
     });
     this.parts = found.map((f) => ({ node: f.node, mid0: boneOf(f.box).mid, world0: f.node.matrixWorld.clone(), local0: f.node.matrix.clone() }));
     const { createPhysics } = await import("@/features/physics/engine");
-    const p = await createPhysics({});
+    const p = await createPhysics({jointStiffness: 0.04});
     this.physics = p;
     /* The ground under it and round it, as a height field; the water's surface as one box. */
     const all = new THREE.Box3(); for (const f of found) all.union(f.box);
@@ -111,20 +118,38 @@ export class Ragdoll {
   step(dt: number) {
     const p = this.physics, c = this.creature;
     if (!p || !c || this.settled) return;
-    p.step(Math.min(dt, 1 / 15));
-    this.t += dt;
-    /* A body that flies off (a joint the solver could not hold) is put back as it died and left to the caller. */
-    const root = c.bones()[0];
-    if (root && (Math.hypot(...c.vel()) > 60 || root.a[1] - this.y0 > this.size * 2)) { this.failed = "the physics could not hold its joints"; this.undo(); return; }
-    this.apply();
-    const moving = c.bones().length ? Math.hypot(...c.vel()) : 0;
-    this.still = moving < 0.05 ? this.still + dt : 0;
-    if (this.still > 1.2 || this.t > 15) { this.settled = true; this.let(); }
+    if (!(dt > 0)) return;
+    const elapsed = Math.min(dt, 0.1);
+    const count = Math.ceil(elapsed * 60);
+    for (let i = 0; i < count; i++) p.step(elapsed / count);
+    this.t += elapsed;
+    const poses = c.bones(), root = poses[0];
+    let moving = Math.hypot(...c.vel());
+    // A resting torso can still have a swinging limb. Sample all endpoints from
+    // one physics snapshot and sleep only once the whole skeleton is quiet.
+    const first = this.lastEnds.length !== poses.length * 6;
+    if (first) this.lastEnds = new Float64Array(poses.length * 6);
+    let next = 0;
+    for (const pose of poses) {
+      for (const end of [pose.a, pose.b]) {
+        for (const value of end) {
+          if (!first) moving = Math.max(moving, Math.abs(value - this.lastEnds[next]!) / elapsed);
+          this.lastEnds[next++] = value;
+          if (!Number.isFinite(value)) moving = Infinity;
+        }
+      }
+      if (!pose.rot.every(Number.isFinite)) moving = Infinity;
+    }
+    if (!root || !Number.isFinite(moving) || Math.hypot(...c.vel()) > 60 || root.a[1] - this.y0 > this.size * 2) {
+      this.failed = "the physics could not hold its joints"; this.undo(); return;
+    }
+    this.apply(poses);
+    this.still = !first && moving < 0.05 ? this.still + elapsed : 0;
+    if (this.still > 1.2 || this.t >= 15 - 1e-6) { this.settled = true; this.let(); }
   }
 
-  private apply() {
-    const c = this.creature; if (!c) return;
-    const poses = c.bones(), m = new THREE.Matrix4(), inv = new THREE.Matrix4(), q = new THREE.Quaternion();
+  private apply(poses: BonePose[]) {
+    const m = new THREE.Matrix4(), inv = new THREE.Matrix4(), q = new THREE.Quaternion();
     this.parts.forEach((part, i) => {
       const pose = poses[i]; if (!pose) return;
       /* Now = (its body now) × (its body at death)⁻¹ × (the part at death). */
@@ -139,6 +164,7 @@ export class Ragdoll {
   }
 
   /** Lets the engine go (the body stays where it lies). */
+  cancel() { this.let(); }
   private let() { this.physics?.dispose(); this.physics = null; this.creature = null; }
 
   /** The parts back as they were when it died (it comes back to life). */
