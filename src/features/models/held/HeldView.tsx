@@ -1,3 +1,4 @@
+import { magnumId, series, caption, designs, finishes, savedAssembly, storeAssembly, stock } from "./magnum";
 "use client";
 /**
  * 🎭 SKINFIT (J, 12 Dec 2026: "just asking is this meant to go on the hand of someone? i want to see items like these that are
@@ -133,10 +134,18 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const ratings = useRates((s) => s.all);
   const [swaps, setSwaps] = React.useState<Record<string,string>>({});
   const [swapState, setSwapState] = React.useState("");
+  const mag = magnumId(url);
+  const [assembly,setAssembly] = React.useState(stock);
+  const [original,setOriginal] = React.useState(false);
+  const [skinRate,setSkinRate] = React.useState(false);
+  React.useEffect(()=>{
+    setAssembly(mag ? savedAssembly(mag) : stock);
+    setOriginal(false);setSkinRate(false);
+  },[mag]);
   const variant = url.match(/astra96_gun_(?:olympia|1911)_(laurel|north|sun|onyx)\.glb/i)?.[1]?.toLowerCase();
   const sibling = variant && ({laurel:"north", north:"laurel", sun:"onyx", onyx:"sun"} as Record<string,string>)[variant];
-  const partVersion = (part: string) => partVersions?.[part] ?? swaps[part];
-  const questionFor=(part:string)=>partVersion(part) ? name+"#part:"+part+":"+partVersion(part) : q;
+  const partVersion = (part: string) => mag ? caption((!original && assembly.parts[part]) || mag) : partVersions?.[part] ?? swaps[part];
+  const questionFor=(part:string)=>mag && part==="Skin" ? "magnum96-skin-"+assembly.finish : mag && (original || !assembly.parts[part]) ? q : partVersion(part) ? name+"#part:"+part+":"+partVersion(part) : q;
   const exchanging = React.useRef(0);
   const changePart = async (id: string) => {
     if (onSwapPart) { onSwapPart(id); return; }
@@ -216,7 +225,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const lastPart = React.useRef<(() => void) | null>(null);
   const rate = (p:string,n:number)=>{
     const id=questionFor(p), old=ratesOf(useRates.getState().all,id,opt), next=setPart(old,p,n);
-    const t=s?.tags.find(x=>x.part===p), carry=t&&!partVersions&&!variant;
+    const t=s?.tags.find(x=>x.part===p), carry=t&&!mag&&!partVersions&&!variant;
     const inherited=carry?carried(crossed,p,t.sig):null;
     keepRates(id,opt,next);
     if(carry)keepCarried(p,t.sig,next.parts[p]??null);
@@ -275,6 +284,19 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
       if (length) stage.current.stretch(p, parseInt(length,10));
     }
   }, [busy, swaps]);
+  React.useEffect(()=>{
+    if (!mag || busy || !stage.current || stage.current.model?.url!==url) return;
+    let live=true;
+    const choice=original ? {...stock,finish:assembly.finish} : assembly;
+    setSwapState("Loading…");
+    void stage.current.assemble(url, choice).then(ok=>{
+      if (!live || !ok) return;
+      setSwapState("");
+      if (!original) storeAssembly(mag,assembly);
+      for (const p of stage.current?.partNames()??[]) stage.current?.stretch(p,parseInt(draft(p,"Stretch")??"100",10));
+    }).catch(()=>{ if(live) setSwapState("Could not load this set. Reset or choose another."); });
+    return ()=>{ live=false; };
+  },[mag,url,busy,assembly,original]);
   const select = (part: string) => { setOpenTag(part); s?.setLit(part); };
   const boxes = rating && s && big ? s.tags.map((t,i,all) => {
     const split = Math.ceil(all.length/2), left = i < split, row = left ? i : i-split;
@@ -380,10 +402,20 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             {newMoves.map((m) => <button key={m.id} type="button" data-held-news-move={m.id} onClick={() => { s?.once(m.id); setSeen((x) => new Set(x).add(m.id)); }} className="tactile" style={{ display: "flex", width: "100%", gap: 6, alignItems: "center", padding: "2px 0", color: seen.has(m.id) ? DIM : INK, background: "transparent", border: 0, font: FONT, cursor: "pointer", textAlign: "left" }}>{seen.has(m.id) ? "☑" : "☐"} <MoveIcon id={m.id} clip={m.clip} /> New move: {m.label} ▶</button>)}
           </div>
         ) : <button type="button" data-held-news-open="" onClick={() => setNewsOpen(true)} title="What is new in this one" className="tactile" style={{ ...key, position: "absolute", left: leftEdge + (gun ? 155 : 0), top: 8, background: GLASS }}><ListChecks size={14} />{ticked}/{ticks}</button>) : null}
+        {rating && mag && <div data-magnum-tools="" style={{position:"absolute",zIndex:10,top:6,left:"50%",transform:"translateX(-50%)",width:"min(53%,390px)",display:"flex",justifyContent:"center",alignItems:"center",gap:4,flexWrap:"wrap",pointerEvents:"auto"}}>
+          <select aria-label="Magnum skin" style={{...key,background:"#152236",fontSize:12}} value={assembly.finish} onChange={e=>setAssembly({...assembly,finish:Number(e.target.value)})}>
+            {finishes.map((title,i)=><option key={i} value={i}>{title}</option>)}
+          </select>
+          <button type="button" style={{...key,background:GLASS}} onClick={()=>setSkinRate(!skinRate)}>★ Skin {forPart("Skin").parts.Skin??""}</button>
+          <button type="button" data-magnum-compare="" disabled={!Object.keys(assembly.parts).length} style={{...key,background:GLASS,opacity:Object.keys(assembly.parts).length?1:.55}} onClick={()=>setOriginal(!original)}>{original?"Show mix":"Original"}</button>
+          <button type="button" title="Reset attachments, keep skin" style={{...key,background:GLASS}} onClick={()=>{setOriginal(false);setAssembly({...assembly,parts:{}})}}>Reset</button>
+          {skinRate && <div style={{display:"flex",gap:2,flexWrap:"wrap",justifyContent:"center"}}>{Array.from({length:10},(_,i)=><button type="button" data-magnum-skin-score={i+1} key={i} style={{...key,background:GLASS,...(forPart("Skin").parts.Skin===i+1?on:{})}} onClick={()=>rate("Skin",i+1)}>{i+1}</button>)}</div>}
+          {swapState && <small role="status" style={{background:GLASS,color:CYAN,padding:4}}>{swapState}</small>}
+        </div>}
         {/* the parts' boxes: 1 to 10 each, take one off */}
 
         {rating ? boxes.map((b) => {
-          const t = b, own = forPart(b.part).parts[b.part], from = !partVersions && !variant && own == null ? carried(crossed, b.part, t.sig) : null, n = own ?? from ?? undefined, open = openTag === b.part, fresh = isNew(b.part), lit = s?.lit === b.part;
+          const t = b, own = forPart(b.part).parts[b.part], from = !mag && !partVersions && !variant && own == null ? carried(crossed, b.part, t.sig) : null, n = own ?? from ?? undefined, open = openTag === b.part, fresh = isNew(b.part), lit = s?.lit === b.part;
           const canSwap = (onSwapPart && partVersions?.[b.part]) || (sibling && !t.off && b.part !== "Hammer");
           const shownVersion = partVersion(b.part) || variant;
           const swapTo = onSwapPart ? (shownVersion?.startsWith("v4") ? "v3" : "v4") : swaps[b.part] ? variant : sibling;
@@ -391,11 +423,25 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
           return (
             <div key={b.part} data-held-tag={b.part} data-held-tag-new={fresh ? "1" : "0"} data-held-tag-carried={from != null ? String(from) : ""} style={{ position: "absolute", left: 0, top: 0, transform: `translate(${b.bx}px,${b.by}px)`, width: 132, zIndex: open ? 12 : 2 }}>
               <button type="button" data-held-tag-open={b.part} aria-pressed={lit} title={`${b.part}: press to light it on the gun and score it${from != null ? ` (your ${from} from another option)` : ""}`} onClick={() => { const v = open ? "" : b.part; select(v); }} className="tactile" style={{ ...key, width: "100%", height: 26, justifyContent: "space-between", background: lit ? "rgba(61,139,255,.35)" : GLASS, borderColor: lit ? "#3d8bff" : colour, opacity: t.off ? 0.6 : 1 }}>
-                <span>{fresh ? <b style={{ color: CYAN }}>New </b> : null}{b.part}{shownVersion && <small style={{color:CYAN}}> {shownVersion.split(" ")[0]}</small>}{draft(b.part,"Delete") ? " ×" : ""}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour, fontStyle: from != null ? "italic" : "normal" }}>{n ?? "rate"}</span>
+                <span>{fresh ? <b style={{ color: CYAN }}>New </b> : null}{b.part}{shownVersion && <small style={{color:CYAN}}> {mag ? shownVersion.split(" ")[1] : shownVersion.split(" ")[0]}</small>}{draft(b.part,"Delete") ? " ×" : ""}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour, fontStyle: from != null ? "italic" : "normal" }}>{n ?? "rate"}</span>
               </button>
               {open ? <div data-held-tag-scale={b.part} style={{ position: "absolute", top: Math.max(6-b.by, Math.min(0, room.h-b.by-358)), left: room.w < 540 ? (room.w-Math.min(256,room.w-14))/2-b.bx : b.bx < 10 ? 138 : -262, width: Math.min(256,room.w-14), boxSizing:"border-box", maxHeight:Math.min(350,room.h-12), overflowY:"auto", padding:10, borderRadius:12, background: "rgba(10,8,26,.95)", border: `1px solid ${EDGE}`, display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3 }}>
                 <div style={{gridColumn:"1 / 6",display:"flex",justifyContent:"space-between",alignItems:"center"}}><b>{b.part} · {shownVersion} {n??"–"}/10</b><button style={{...key,height:24}} onClick={()=>{setOpenTag("");s?.setLit("")}}>Done</button></div>
                 {n==null&&<small style={{gridColumn:"1 / 6",color:"#b4defa"}}>1–9 to rate · 0 for 10 · Ctrl+Z to undo</small>}
+                {mag && <div data-magnum-parts={b.part} style={{gridColumn:"1 / 6",display:"grid",gridTemplateColumns:"1fr repeat(3,38px)",alignItems:"center",gap:3}}>
+                  {series.map((family,i)=><React.Fragment key={family}>
+                    <strong style={{fontSize:11}}>{family}</strong>
+                    {designs.slice(i*3,i*3+3).map((id,j)=>{
+                      const active=((!original && assembly.parts[b.part])||mag)===id;
+                      const score=ratesOf(ratings,id===mag?q:name+"#part:"+b.part+":"+caption(id),opt).parts[b.part];
+                      return <button key={id} type="button" data-magnum-donor={id} aria-pressed={active} title={caption(id)+" · "+b.part} style={{...key,height:24,padding:"0 3px",fontSize:11,...(active?on:{})}} onClick={()=>{
+                        const parts={...assembly.parts};
+                        if(id===mag)delete parts[b.part];else parts[b.part]=id;
+                        setOriginal(false);setAssembly({...assembly,parts});
+                      }}>{"ABC"[j]}{score?" "+score:""}</button>
+                    })}
+                  </React.Fragment>)}
+                </div>}
                 {canSwap && <button type="button" data-held-swap={b.part} style={{...key,gridColumn:"1 / 6",height:26,color:CYAN}} disabled={busy || swapState==="Loading…"} onClick={()=>void changePart(b.part)}>⇄ Swap to {swapTo}</button>}
                 {sibling && swapState && <small role="status" style={{gridColumn:"1 / 6"}}>{swapState}</small>}
                 {b.part==="Inlay" && (shownVersion==="laurel" || shownVersion==="north") && <small style={{gridColumn:"1 / 6",color:"#ffda8a"}}>{shownVersion==="laurel"?"Brass laurel":"Silver compass"} · side plate above trigger</small>}

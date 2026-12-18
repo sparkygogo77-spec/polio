@@ -1,3 +1,4 @@
+import { prepare, applyAssembly, type Assembly } from "./magnum";
 /**
  * 🎭 SKINFIT: the three views of one option, drawn by one renderer: the thing alone, in your hands in first person, and on
  * you in third person, all playing the same move at the same time.
@@ -81,7 +82,7 @@ export class HeldStage {
   private part: THREE.Object3D | null = null;
   /** 🎛 SANDGUN3 (J, 16 Dec, note 168: "cant move in here, it should be a simulation of the builder … want it to look the same"):
    *  the Builder's own generated world (grass, trees, lakes), you walk it with WASD; a target ahead and a lava pool beside you. */
-  private gen = new GenWorld("land");
+  private gen = new GenWorld("land", undefined, true);
   private world = new THREE.Group();
   private me = { x: 0, z: 0, y: 0 };
   private lavaLight = new THREE.PointLight(0xff6a1c, 0, 9, 1.6);
@@ -279,7 +280,7 @@ export class HeldStage {
     try { m = await loadHeld(url, name); if (o.part) part = await loadHeld(o.part, "part").catch(() => null); } catch (e) { return (e as Error).message; }
     if (this.dead || this.asked !== me) return "";
     const same = this.now?.id;
-    this.setLit(""); this.borrowed.clear();
+    this.setLit(""); this.borrowed.clear(); this.assemblyId++; this.freeCoatings();
     this.model = m; setGunInHand(m.kind === "gun" ? m.url : null);
     this.hands.hold(new HeldCopy(m)); this.man.hold(new HeldCopy(m));
     this.alone?.dispose(); this.spin.clear(); this.part = null;
@@ -303,17 +304,18 @@ export class HeldStage {
     /* a ring that carries its own light casts your shadow in it (note 56: "light traced shadow") */
     this.glow.castShadow = m.kind === "ring" && ringLevel(m.scene) !== null;
     const clip = o.clip ? this.moves.find((x) => x.clip === o.clip && (x.own || x.id === "use" || x.id === "reload" || x.id === "idle")) : undefined;
-    const look = m.kind === "gun" && !clip && this.shownUrl !== m.url ? this.moves.find((x) => /inspect/i.test(`${x.id} ${x.clip ?? ""}`)) : undefined;
-    this.shownUrl = m.url;
-    /* the inspect does not take hold: a click still takes the mouse; after it the gun rests on its idle, ready */
-    if (look) { const idle = this.moves.find((x) => x.id === "idle"); this.touring = false; this.paused = false; this.queue = idle ? [idle] : [look]; this.at = 0; this.begin(look, false); }
-    else if (this.drive.on) this.toIdle(); else if (clip) this.go(clip.id); else if (!this.touring && same && this.moves.some((x) => x.id === same)) this.go(same); else this.all();
+    // A comparison should open on the steady pose. An animation card can
+    // still request Inspect explicitly, and the move stays in the menu.
+    if (this.drive.on) this.toIdle();
+    else if (clip) this.go(clip.id);
+    else if (m.kind === "gun") this.toIdle();
+    else if (!this.touring && same && this.moves.some((x) => x.id === same)) this.go(same);
+    else this.all();
     this.dirty = true; this.onChange?.(); this.wake();
     return "";
   }
   private asked = "";
-  /** The model last shown, so a newly picked gun is looked over once. */
-  private shownUrl = "";
+
   private nightSet = false;
   private fits: { gun: THREE.Group | null; part: THREE.Group | null } = { gun: null, part: null };
   /** Rating its parts: the whole gun by itself, big. */
@@ -364,6 +366,7 @@ export class HeldStage {
         ];
         part = families.find(([re]) => re.test(part))?.[1] ?? (part || "Body");
       }
+      if (this.model?.url.includes("gun_mag96_") && typeof o.userData.slot === "string") part = o.userData.slot;
       let row = out.find(x => x.part === part && x.group === group);
       if (!row) {
         if (out.some(x => x.part === part)) part += group ? " mount" : " base";
@@ -393,6 +396,35 @@ export class HeldStage {
   partNames() { return this.rated.map(r => r.part); }
   // Only borrow surfaces on the same named joints. Retain the original animation targets.
   private borrowed = new Map<string, () => void>();
+  private assemblyId = 0;
+  private coatings = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+  private freeCoatings() {
+    for (const m of this.coatings.values()) m.dispose();
+    this.coatings.clear();
+  }
+  async assemble(url: string, selection: Assembly) {
+    const ticket = ++this.assemblyId, base = this.model, fit = this.fits.gun;
+    if (!base || base.url !== url || !fit) return false;
+    const source = await prepare(base,selection);
+    if (this.dead || this.model !== base || ticket !== this.assemblyId) return false;
+    const lit = this.lit;
+    this.setLit("");
+    this.freeCoatings();
+    for (const copy of this.copies()) applyAssembly(copy.root,source,selection.finish,this.coatings);
+    const bounds=new THREE.Box3();
+    for(const m of source.pieces.values()){
+      if(!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      const box=m.geometry.boundingBox!.clone();
+      if(m.name==="g_crown") box.translate(new THREE.Vector3((source.end-Number(m.userData.end))*.00203,0,0));
+      if(!m.name.startsWith("g_sight"))bounds.union(box);
+    }
+    if (!bounds.isEmpty()) {
+      fit.children[0]!.position.copy(bounds.getCenter(new THREE.Vector3())).negate();
+      fit.scale.setScalar(1 / Math.max(.001,bounds.getSize(new THREE.Vector3()).length()));
+    }
+    this.setLit(lit);
+    return true;
+  }
   async exchange(part: string, url: string): Promise<boolean> {
     const restored = this.borrowed.get(part);
     if (restored) {
@@ -429,6 +461,18 @@ export class HeldStage {
   private lengths = new WeakMap<THREE.Object3D, number>();
   stretch(part: string, percent: number) {
     for (const copy of this.copies()) {
+      if (part === "Barrel" && this.model?.url.includes("gun_mag96_")) {
+        const barrel=copy.root.getObjectByName("g_barrel");
+        if (barrel) {
+          const end = Number(barrel.userData.end), ratio=percent/100;
+          // Keep the breech fixed and move the front sight and crown as a pair.
+          barrel.position.x=(1-ratio)*23*.00203;
+          for(const name of ["g_crown","g_sight_front"]) {
+            const piece=copy.root.getObjectByName(name);
+            if(piece) piece.position.x=(end-Number(piece.userData.end)+(end-23)*(ratio-1))*.00203;
+          }
+        }
+      }
       for (const m of this.partsOf(copy.root).find(r => r.part === part)?.meshes ?? []) {
         if (!this.lengths.has(m)) this.lengths.set(m, m.scale.x);
         m.scale.x = this.lengths.get(m)! * percent / 100;
@@ -622,7 +666,7 @@ export class HeldStage {
         this.man.root.visible = false; r.render(this.yard, this.eye); this.man.root.visible = true;
         /* a narrow view shows less to the sides than a screen does: the hands keep their place by widening */
         const baseFov = a < 1.25 ? (2 * Math.atan(Math.tan((35 * Math.PI) / 180) * Math.min(1.5, 1.25 / a)) * 180) / Math.PI : 70;
-        this.hand.render(r, a, this.model?.kind === "gun" ? sightFov(this.aim, baseFov) : baseFov, () => { this.dirty = true; this.wake(); });
+        this.hand.render(r, a, this.model?.kind === "gun" ? sightFov(this.aim, p === this.panes[0] ? baseFov : Math.min(baseFov, 67)) : baseFov, () => { this.dirty = true; this.wake(); });
       } else {
         if (!this.panes.some((x) => x.id === "first")) this.placeEye(a);
         const base = this.side === "behind" ? Math.PI + 1.05 : this.side === "right" ? 0.62 : -0.62, face = this.drive.on ? this.yaw : 0;
@@ -663,6 +707,7 @@ export class HeldStage {
   private hiddenParts() { const out: string[] = []; this.hands.item?.root.traverse((o) => { const s = slotOf(o.name); if (s && !o.visible) out.push(groupOf(s.slot)); }); return [...new Set(out)]; }
   dispose() {
     this.onChange = null; this.setLit(""); this.borrowed.clear();
+    this.freeCoatings();
     this.board.root.removeFromParent(); this.board.dispose(); this.dead = true; if (this.model && gunInHand() === this.model.url) setGunInHand(null); this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose(); this.gen.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.shellMat.dispose(); this.fillMat.dispose();
     this.yard.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); for (const x of [m.material].flat() as THREE.MeshLambertMaterial[]) { x?.map?.dispose(); x?.dispose(); } });
     this.r.dispose();

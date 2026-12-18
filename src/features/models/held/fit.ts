@@ -42,7 +42,9 @@ export function gunFit(all: Box, parts: Readonly<Record<string, Box>>): GunFit {
   const scale = Math.round(Math.max(1, Math.min(3.2, 0.7 / Math.max(0.05, length))) /* 🎛 SANDGUN3 (note 168: "my guns are all too small still"): a quarter bigger */ * 100) / 100;
   const trig = parts.trigger ? mid(parts.trigger) : ([all.min[0] + length * 0.35, all.min[1] + tall * 0.6, mz] as V3), mag = parts.mag;
   const pistol = !long && mag && mag.min[0] < trig[0];
-  const grip: V3 = pistol ? [(mag.min[0] + mag.max[0]) / 2 + 0.004, mag.min[1] + (mag.max[1] - mag.min[1]) * 0.55, mz] : [Math.max(all.min[0] + 0.02, trig[0] - 0.034), Math.max(all.min[1] + 0.02, trig[1] - 0.03), mz];
+  // On the modular revolvers the cylinder and grip are separate mesh groups.
+  const handle = !long && parts.cylinder ? parts.grip : undefined;
+  const grip: V3 = handle ? mid(handle) : pistol ? [(mag.min[0] + mag.max[0]) / 2 + 0.004, mag.min[1] + (mag.max[1] - mag.min[1]) * 0.55, mz] : [Math.max(all.min[0] + 0.02, trig[0] - 0.034), Math.max(all.min[1] + 0.02, trig[1] - 0.03), mz];
   const barrelY = parts.flash ? mid(parts.flash)[1] : parts.barrel ? mid(parts.barrel)[1] : all.max[1] - tall * 0.2;
   const ahead = Math.max(trig[0] + 0.24, (mag && mag.min[0] > trig[0] ? mag.max[0] : trig[0]) + 0.08);
   const off: V3 = long ? [Math.min(all.max[0] - 0.2, ahead), barrelY - 0.035, mz] : [grip[0] + 0.012, grip[1] - 0.012, mz];

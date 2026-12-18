@@ -50,7 +50,24 @@ export class GenWorld {
   /** 🌍 ONEWORLD: the one World this draws (the player and the creatures ask it). */
   readonly world: World;
 
-  constructor(readonly ground: Ground, readonly seed = builderSeed) {
+  constructor(readonly ground: Ground, readonly seed = builderSeed, private readonly preview = false) {
+    // In the held-item yard the world scrolls around the player at the origin.
+    // Ease short foliage down in both camera sightlines without rebuilding chunks.
+    if (preview) for (const mat of [this.plantMat, this.flowerMat]) {
+      const wind = mat.onBeforeCompile.bind(mat), key = mat.customProgramCacheKey();
+      mat.customProgramCacheKey = () => key + "-preview";
+      mat.onBeforeCompile = (shader,renderer) => {
+        wind(shader,renderer);
+        shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>", `
+          #ifdef USE_INSTANCING
+            vec3 anchor = (modelMatrix * instanceMatrix[3]).xyz;
+            float meadow = smoothstep(2.5, 5.8, length(anchor.xz));
+            transformed.y *= mix(0.092, 1.0, meadow);
+            transformed.xz *= mix(0.48, 1.0, meadow);
+          #endif
+          #include <project_vertex>`);
+      };
+    }
     this.world = genWorld(ground, seed);
     this.group.name = `gen_${ground}`;
     /* 🌊 SIMVIEW3: the land has lakes; their top (the water squares are built per chunk, 🌍 SANDWORLD) */
@@ -154,6 +171,7 @@ export class GenWorld {
       for (const [im, name] of [[logs, "gen_logs"], [leaves, "gen_leaves"]] as const) { im.castShadow = LOOK.leafShadows; im.receiveShadow = true; im.computeBoundingSphere(); im.name = name; g.add(im); }
     }
     const plants: { kind: string; x: number; y: number; z: number; tall: number }[] = [...plantsOf(this.ground, cx, cz, this.seed)];
+    if (this.preview) for (const p of plants) if (p.kind === "tallgrass" || p.kind === "bush") p.tall = 1;
     /* 🌿 SHADELOOK (his game's fields are full of short grass): a tuft on about one grass block in five that has nothing on it */
     if (this.ground === "land") {
       const taken = new Set(plants.map((p) => `${p.x},${p.z}`));
@@ -161,7 +179,7 @@ export class GenWorld {
       for (const col of cols) {
         if (col.top !== COLOURS.grass || taken.has(`${col.x},${col.z}`)) continue;
         const hsh = ((col.x * 73856093) ^ (col.z * 19349663) ^ this.seed * 83492791) >>> 0;
-        if (hsh % 100 < 20) plants.push({ kind: "grass", x: col.x, y: col.h, z: col.z, tall: 1 });
+        if (hsh % 100 < (this.preview ? 8 : 20)) plants.push({ kind: "grass", x: col.x, y: col.h, z: col.z, tall: 1 });
       }
     }
     for (const [mat, pick, name] of [[this.plantMat, (k: string) => !FLOWERS.has(k), "gen_plants"], [this.flowerMat, (k: string) => FLOWERS.has(k), "gen_flowers"]] as const) {
