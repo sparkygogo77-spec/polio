@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { neonBrief, neonClient } from "../src/features/agents/queue/neonRoute.ts";
+const card = { id: "pending:ABC", title: "Motion", model: "Fable 5.2", effort: "high" };
+const note = neonBrief([card], "Use the original note. Leave out duplicates.");
+assert.match(note, /ABC · high · handovers\/open\/abc-brief.md/);
+assert.match(note, /Leave out duplicates/);
+assert.doesNotMatch(note, /Fable|claude:|start_session/);
+const messages = [], posts = [];
+const client = neonClient("http://test", async (url, init) => {
+  if (url.endsWith("/inbox")) return Response.json({ ok: true, messages });
+  if (!url.endsWith("/wake")) return Response.json({ ok: true, settings: { stopped: true, bridge: "antigravity" } });
+  const { note } = JSON.parse(init.body);
+  posts.push(note);
+  messages.push({ text: note });
+  return Response.json({ ok: true, id: "saved" });
+});
+assert.match(await client.status(), /Stopped · 0 waiting/);
+const results = await Promise.all([client.queue(note),client.queue(note),client.queue("Another")]);
+assert(results.every(r => r.ok));
+assert.deepEqual(posts, [note, "Another"]);
+assert.match((await client.queue(note)).words, /Already queued/);
+assert.equal((await client.queue("x".repeat(4001))).ok, false);
+assert.equal((await neonClient("", async () => { throw Error(); }).queue(note)).ok, false);
+assert.match((await neonClient("", async () => Response.json({ok:true,messages:[]})).queue(note)).words, /unconfirmed/);
+assert.equal(posts.length, 2);
+console.log("PASS · source, exclusions, status, concurrency, duplicate, length, offline and unconfirmed");

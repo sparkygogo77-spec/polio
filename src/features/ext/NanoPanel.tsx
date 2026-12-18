@@ -36,6 +36,42 @@ type NanoState = { ok: boolean; error?: string; open: boolean; signedIn: boolean
 type Pic = { key: string; mime: string; data?: string; path?: string; src: string; model?: string };
 
 const picUrl = (p: string) => `${HELPER_ORIGIN}/ext/nano/pic?p=${encodeURIComponent(p)}`;
+/** Older runs sometimes timed out after saving PNGs, before recording any paths.
+ * Use only the local Helper and the run's own numbered files. Never rerun a prompt. */
+function SavedPictures({ runs, show }: { runs: Run[]; show: (path: string) => void }) {
+  const [found, setFound] = React.useState<string[]>([]);
+  const [message, setMessage] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const failed = runs.filter(r => r.state === "failed" && !r.pictures.length && /^\d{14}-[a-z0-9]+$/i.test(r.id));
+  if (!failed.length) return null;
+  async function find() {
+    setBusy(true);
+    const paths: string[] = [];
+    try {
+      for (const run of failed) {
+        for (let n = 1; n <= 30; n++) {
+          const path = "agents/ext/nano/pics/" + run.id + "-" + n + ".png";
+          const response = await fetch(picUrl(path), { signal: AbortSignal.timeout(10000) });
+          if (response.status === 404) break;
+          if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) throw Error();
+          await response.blob();
+          paths.push(path);
+          setFound([...paths]);
+        }
+      }
+      setMessage(paths.length + " PNGs found in " + failed.length + " recent failed runs.");
+    } catch { setMessage("Search incomplete. Check the Helper connection and try again."); }
+    finally { setBusy(false); }
+  }
+  return <section data-nano-saved={found.length} style={{ padding: 8, borderRadius: 8, background: "#15283c" }}>
+    <button type="button" data-nano-recover="" disabled={busy} style={chip} onClick={() => void find()}>{busy ? "Checking saved files…" : "Find saved pictures"}</button>
+    <div role="status" style={{ fontSize: 12, marginTop: 5 }}>{message || "Look for locally saved PNGs from interrupted runs. No prompts are sent."}</div>
+    <div className="grid grid-cols-2 gap-2">{found.map((p, i) => <button key={p} type="button" onClick={() => show(p)} title={p.split("/").pop()}>
+      <img loading="lazy" src={picUrl(p)} alt={"Saved picture " + (i + 1)} style={{ width: "100%", objectFit: "contain", maxHeight: 180 }} />
+    </button>)}</div>
+  </section>;
+}
+
 async function call(path: string, body?: unknown, waitMs = 20_000): Promise<Record<string, unknown> & { ok?: boolean; error?: string }> {
   const stop = new AbortController();
   const t = setTimeout(() => stop.abort(), waitMs);
@@ -201,6 +237,7 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
           {said ? <span data-nano-said="" style={{ fontSize: 11.5, color: DIM }}>{said}</span> : null}
         </div>
 
+        <SavedPictures runs={runs} show={setBig} />
         <ol data-nano-runs={runs.length} className="m-0 flex list-none flex-col gap-2.5 p-0">
           {runs.map((r) => (
             <li key={r.id} data-nano-run={r.state} className="flex flex-col gap-1.5 rounded-md p-2" style={{ background: "rgba(255,255,255,.04)", border: `1px solid ${r.state === "failed" ? WARN : r.state === "done" ? "rgba(255,255,255,.14)" : BAN}` }}>

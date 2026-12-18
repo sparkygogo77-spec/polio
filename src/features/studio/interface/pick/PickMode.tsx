@@ -78,7 +78,7 @@ function Outline({ seen, depth, added }: { seen: Seen; depth: number; added: num
         {seen.el.closest("[data-own-board]") ? <span data-dissect-board={seen.el.closest("[data-own-board]")!.getAttribute("data-own-board") ?? ""} className="mr-1.5 rounded px-1 opacity-90" style={{ background: "#3b2c6b" }}>floating panel</span> : null}
         <b data-dissect-name="">{seen.name}</b>
         <span className="ml-2 opacity-80" data-dissect-code={f ? where : ""} data-sure={seen.code.sure}>{where}{f && seen.code.sure !== "MEASURED" ? " (around it)" : ""}</span>
-        <span className="ml-2 opacity-60">{depth ? `${depth} out · ` : ""}↑ bigger · ↓ smaller · {added ? `${added} in the prompt · click adds the last · Shift+click adds more` : "click takes it · Shift+click into the prompt"} · right click for more · Esc stops</span>
+        <span className="ml-2 opacity-60">{depth ? `${depth} out · ` : ""}↑ bigger · ↓ smaller · {added ? `${added} in the prompt · click adds the last · Shift+click adds more` : "click to move · Shift+click into the prompt"} · right click for menu · Shift+right click for part actions · Esc stops</span>
       </div>
     </div>
   );
@@ -152,7 +152,8 @@ function PickLayer() {
       if (what === "note") { void chip(true); return; }
       if (what === "stop") { off(); return; }
       if (what === "board") { void take(); return; }
-      if (what === "edit") { void chip(true).then(async (c) => { if (c && (await c.ready)) await openChip(c.token); }); return; }
+      if (what === "edit") { void chip(true).then(async (c) => { if (c && (await c.ready) && await openChip(c.token)) return;
+        publish({ key: "dissect", title: "Could not open this part for moving", body: "Try a larger parent with ↑ before picking.", level: "error", source: "dissect" }); }); return; }
       void chip(false, what === "remove" ? "remove" : undefined);
     };
     const take = async () => {
@@ -205,6 +206,12 @@ function PickLayer() {
     const ours = (t: EventTarget | null) => t instanceof Element && !!t.closest("[data-dissect-ui], [data-dissect-press], [data-line-crosshair]");
     const press = (e: PointerEvent | MouseEvent) => {
       if (ours(e.target)) return;
+      // Release the picker before the normal Builder or font menu handles this same event.
+      if (e.type === "contextmenu" && !e.shiftKey) {
+        setMenu(null);
+        off();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
@@ -216,13 +223,13 @@ function PickLayer() {
         if (!trail.current.length) aim(e.clientX, e.clientY);
         if (e.shiftKey) { void chip(); return; }
         swallowRestOfPress();
-        if (count.current) void chip(true); else void take();
+        if (count.current) void chip(true); else act.current("edit");
       }
     };
     const key = (e: KeyboardEvent) => {
       if (!idx) return;
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (menuRef.current) setMenu(null); else off(); return; }
-      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) void chip(); else if (count.current) void chip(true); else void take(); return; }
+      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) void chip(); else if (count.current) void chip(true); else act.current("edit"); return; }
       if (e.key === "ArrowUp") {
         e.preventDefault(); e.stopPropagation();
         bigger();

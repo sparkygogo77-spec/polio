@@ -1,0 +1,32 @@
+{
+  "commit": "lane",
+  "at": "2026-12-18T02:00:00Z",
+  "added": [
+    {
+      "words": "Find saved pictures checks for local PNGs from interrupted runs without sending another prompt.",
+      "where": "[data-nano-recover]",
+      "in": "Nano Banana → Find saved pictures"
+    },
+    {
+      "words": "With the crosshair on, click a part to open Move. Right-click returns to your regular menu. Shift and right-click keeps the part actions.",
+      "where": "[data-line-crosshair]",
+      "in": "C panel → Crosshair"
+    },
+    {
+      "words": "Preview the complete brief and queue it for Neon to coordinate through Opus. Check the Helper status and waiting count on Start.",
+      "where": "[data-neon-status]",
+      "in": "C panel → Start"
+    },
+    {
+      "words": "Right-click a reply to change response text independently of your own notes.",
+      "where": "[data-part-look='responses']",
+      "in": "C panel → Conversation"
+    },
+    {
+      "words": "Choose an animation or step through the list with the arrows above the timeline.",
+      "where": "[data-sandrounds-animations]",
+      "in": "Model review → Animations"
+    }
+  ],
+  "removed": ["The floating New card and separate playback buttons no longer cover the model."]
+}

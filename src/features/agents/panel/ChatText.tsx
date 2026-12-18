@@ -4,6 +4,7 @@
  * drop-down (size, font, how his lines and the chat's are told apart); `ChatLine` draws one terminal line by whose it
  * is; `NoteLines` draws J's message as numbered lines, each folded to one line until pressed.
  */
+import { MessageWords } from "../panel/MessageWords";
 import * as React from "react";
 import { Bot, User } from "lucide-react";
 import { CHAT_FONTS, FONT_ORDER, SIZE_MAX, SIZE_MIN, SIZE_STEP, TELL_PICKS, TELL_WORDS, NOTE_LABELS, loadOwnText, setOwnText, useOwnText, type ChatFont, YOU_TINT, lineColour, loadChatText, noteLines, pictureRuns, setChatText, useChatText, type ChatTextPrefs } from "./textPrefs";
@@ -225,7 +226,7 @@ export function ChatLine({ who, text, head, lead, prefs, ink = INK, log = "#8f89
       <span style={{ display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0, maxWidth: sides ? "88%" : "100%", ...(sides && you ? { padding: "3px 9px", borderRadius: 9, background: "rgba(255,217,138,.12)" } : {}) }}>
         {icon}
         {lead ? <span data-chat-line-lead="" style={{ flexShrink: 0, color: DIM, fontSize: "0.9em" }}>{lead}</span> : null}
-        {you ? <NoteLines text={text} tint={YOU_TINT} pics={pics} /> : who === "them" ? <Sectioned text={text} /> : <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>}
+        {you ? <NoteLines text={text} tint={YOU_TINT} pics={pics} /> : who === "them" ? <MessageWords><Sectioned text={text} /></MessageWords> : <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>}
       </span>
     </li>
   );

@@ -95,7 +95,7 @@ export function modelKind(model?: string): "opus" | "sonnet" | "fable" | "haiku"
 export const modelWords = (model?: string, effort?: string) => (model ? `${model.trim()}${effort?.trim() ? ` · ${effort.trim()} effort` : ""}` : "");
 
 const kitSkill =(kit?: string) => (kit ? (kit.startsWith("kit-") ? kit : `kit-${kit.replace(/\s.*$/, "")}`) : "kit-builder-lane");
-const briefOf = (x: QueueChat) => `handovers/open/${(x.lane || codeOf(x)).toLowerCase()}-brief.md`;
+export const briefOf = (x: QueueChat) => `handovers/open/${(x.lane || codeOf(x)).toLowerCase()}-brief.md`;
 
 /** The link cannot set the app's model (it reads only the words and the folder): the first line and the pressed card say it. */
 const modelLine = (model: string, effort?: string) => `[${model}${effort ? ` ${effort}` : ""}: pick it in the model menu, then Send]`;

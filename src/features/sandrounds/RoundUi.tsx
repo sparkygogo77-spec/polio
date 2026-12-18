@@ -366,11 +366,9 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   /* 🎭 SKINFIT: a held thing is judged held: its three views stand where the anvil's cards do. Marks are drawn on the anvil's */
   const heldRound = React.useMemo(() => isHeldRound(whole), [whole]), item1 = items[oi] ?? null, views = !!open && view === "one" && heldRound && three && !inHand && !marking && !!item1 && !item1.sound;
   const shown = view === "one" && !inHand && !views ? stand?.shown ?? null : null;
-  const fresh = shown?.item.words ? shortNew(shown.item.words) : (shown?.fresh ?? []).join(", ");
   type Card = { id: string; part: string; body: React.ReactNode };
   const cards: Card[] = [];
   if (shown && own && want1 && !shown.item.sound) {
-    if (fresh) cards.push({ id: "new", part: shown.fresh[0] ?? "root", body: <><button type="button" data-sandrounds-lit={stand!.lit ? "1" : "0"} aria-pressed={stand!.lit} title="Light what is new on the model" onClick={() => stand!.setLit(!stand!.lit)} style={{ width: 22, height: 22, borderRadius: 6, flex: "none", cursor: "pointer", border: `1px solid ${NEW}`, background: stand!.lit ? "rgba(70,230,255,.45)" : "transparent" }} /><span style={{ font: FONT, lineHeight: "14px", minWidth: 0 }}><b style={{ color: NEW }}>New </b>{fresh}</span></> });
     if (shoots) for (const q of QUALITIES) {
       if (!hasQuality(q.id, own) && !mix[q.id]) continue;
       const from = mix[q.id], k = sayQuality(q.id, want1);
@@ -393,9 +391,14 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
 
   /* J, 12 Dec: "the shot animation being displayed should be a dynamic button placed inthe sandbox off the object that lets
      me play the animation in a click, it shouldnt jolt the camera": each move is a button under the model */
-  const clips = shown && !shown.item.sound ? (shown.shot?.clips ?? []).filter((c) => !/idle|_hold$|_empty$/i.test(c.name) || /reload_empty$/i.test(c.name)).slice(0, 14) : [];
+  const clips = shown && !shown.item.sound ? (shown.shot?.clips ?? []).filter((c) => !/idle|_hold$|_empty$/i.test(c.name) || /reload_empty$/i.test(c.name)) : [];
   const moves = React.useRef<HTMLDivElement>(null), bar2 = React.useRef<HTMLInputElement>(null), told = React.useRef<HTMLSpanElement>(null);
   const playClip = (name: string) => { stand?.lead(name); beat(); }, shot = shown?.shot ?? null, time = shot?.clock() ?? null;
+  const currentClip = clips.findIndex(c => c.name === time?.name);
+  const stepClip = (by: number) => {
+    const index = currentClip < 0 ? (by > 0 ? 0 : clips.length - 1) : (currentClip + by + clips.length) % clips.length;
+    if (clips[index]) playClip(clips[index].name);
+  };
 
   /* a thin line from each card to its part, drawn every frame */
   const lines = React.useRef(new Map<string, SVGLineElement>()), tags = React.useRef(new Map<string, HTMLDivElement>());
@@ -417,7 +420,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       /* 🎪 SANDSTAGE (J: "the animations here are not even tied to the play thingconsole"): one bar, the clip that plays */
       const c1 = s.shown?.shot, tm = c1?.clock() ?? null;
       if (bar2.current && tm && document.activeElement !== bar2.current) { bar2.current.max = String(tm.long); bar2.current.value = String(tm.at); }
-      if (told.current) told.current.textContent = tm ? `${nice(tm.name)} · ${tm.at.toFixed(2)} / ${tm.long.toFixed(2)} s · frame ${Math.round(tm.at * tm.fps)}` : "still";
+      if (told.current) told.current.textContent = tm ? `${clipLabel(tm.name)} · ${tm.at.toFixed(2)} / ${tm.long.toFixed(2)} s · frame ${Math.round(tm.at * tm.fps)}` : "still";
       for (const [k, t] of tags.current) {
         const c = s.cell(k); if (!c) { t.style.display = "none"; continue; }
         const q = px(v.copy(c.box.position).setY(c.box.position.y - 0.2).clone());
@@ -550,7 +553,16 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       ) : null}
       {clips.length && !marking && !stage()?.flyer?.on ? (
         <div ref={moves} data-sandrounds-moves="" {...stop} className="flex flex-wrap justify-center" style={{ position: "absolute", left: free.left + (free.w - free.left - edge) / 2, bottom: free.bottom, transform: "translateX(-50%)", gap: 4, padding: "5px 7px", borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, width: Math.max(130, Math.min(620, room - cw * 2 - 24)), pointerEvents: "auto" }}>
-          {clips.map((c) => <button key={c.name} type="button" data-sandrounds-clip={c.name} aria-pressed={time?.name === c.name} title={`Play ${c.name}: the view stands still`} onClick={() => playClip(c.name)} className="tactile" style={{ ...key, height: 22, pointerEvents: "auto", background: time?.name === c.name ? "rgba(70,230,255,.35)" : "rgba(255,255,255,.06)", borderColor: "rgba(70,230,255,.5)", borderRadius: 11 }}><span aria-hidden style={{ color: NEW, fontSize: 9 }}>▶</span>{nice(c.name)}</button>)}
+          <div className="flex items-center" style={{ gap: 4, width: "100%", minWidth: 0 }}>
+            <button type="button" aria-label="Previous animation" disabled={clips.length < 2} style={{ ...key, height: 24 }} onClick={() => stepClip(-1)}>‹</button>
+            <select data-sandrounds-animations="" aria-label="Animation" value={currentClip < 0 ? "" : time?.name}
+              style={{ flex: 1, minWidth: 0, height: 24, background: "#172133", color: "#e1f7ff", fontSize: 12, borderRadius: 6, padding: "0 5px" }}
+              onChange={e => playClip(e.target.value)}>
+              <option disabled value="">Choose animation</option>
+              {clips.map(c => <option key={c.name} data-sandrounds-clip={c.name} value={c.name}>{clipLabel(c.name)}</option>)}
+            </select>
+            <button type="button" aria-label="Next animation" disabled={clips.length < 2} style={{ ...key, height: 24 }} onClick={() => stepClip(1)}>›</button>
+          </div>
           <span className="flex items-center" style={{ gap: 6, width: "100%", pointerEvents: "auto" }}>
             <button type="button" data-sandrounds-pause={shot?.paused ? "1" : "0"} aria-label={shot?.paused ? "Play on" : "Pause"} title={shot?.paused ? "Play on" : "Hold this frame"} style={{ ...key, height: 22 }} onClick={() => { if (!shot) return; shot.paused = !shot.paused; stage()?.wakeFights(); beat(); }}>{shot?.paused ? <PlayIcon size={13} /> : <Pause size={13} />}</button>
             <input ref={bar2} data-sandrounds-seek="" aria-label="Where the clip is" type="range" min={0} step={0.001} defaultValue={0} style={{ flex: 1, minWidth: 60, accentColor: NEW }} onChange={(e) => { shot?.seek(Number(e.target.value)); stage()?.wakeFights(); }} onPointerUp={(e) => { e.currentTarget.blur(); beat(); }} />
@@ -622,7 +634,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
 /** 🎛 SANDGUN3: the thing a round is about ("Desert Eagle, round 3: wider…" is the Desert Eagle). */
 const thingOf = (title: string) => title.replace(/^[^\p{L}\p{N}]+/u, "").split(/,|:| round \d| — | - /i)[0]!.trim().toLowerCase();
 /** A clip's name without its prefix: g_reload_empty is "reload empty". */
-const nice = (n: string) => n.replace(/^(g|h|rn|[a-z]+_[a-z]+)_(?=[a-z])/i, "").replace(/[_-]+/g, " ");
+const clipLabel = (n: string) => n.replace(/^.+?_[a-z]_(?=[a-z])/i, "").replace(/^(g|h|rn|[a-z]+_[a-z]+)_(?=[a-z])/i, "").replace(/[_-]+/g, " ").replace(/^./, c => c.toUpperCase());
 /** 🎪 SANDSTAGE (J, 13 Dec: "leaving that rightside gap"): what really stands at the right now, not the width kept for a closed pane. */
 function sideOf(root: HTMLElement | null, el: DOMRect, kept: number): number {
   if (!root || kept < 60) return kept;

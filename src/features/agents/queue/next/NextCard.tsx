@@ -11,8 +11,10 @@ import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "../../context";
 import { post } from "../../panel/MessageVoid";
 import { codeOf, type QueueChat } from "../queue";
-import { onPhone, startOnPhone } from "../start/phone";
-import { CLOSED_KEY, RATINGS, askNextPress, assumeOf, assumeQuestion, cardLines, isAlt, linkWithNote, nextCards, ratedAs, ratingAnswer, readClosed, shownCards, wantsNext, type NextChat, type NextFeed, type RatingKey } from "./next";
+import { queueNeon } from "../Neon";
+import { neonBrief } from "../neonRoute";
+import { guidance } from "../choices";
+import { CLOSED_KEY, RATINGS, askNextPress, assumeOf, assumeQuestion, cardLines, isAlt, nextCards, ratedAs, ratingAnswer, readClosed, shownCards, wantsNext, type NextChat, type NextFeed, type RatingKey } from "./next";
 
 const SANS = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
 const readClosedNow = () => { try { return readClosed(localStorage.getItem(CLOSED_KEY)); } catch { return []; } };
@@ -30,8 +32,7 @@ const btn = (bg: string, ink = "#06210f"): React.CSSProperties => ({ height: 22,
 const ghost: React.CSSProperties = { ...btn("rgba(255,255,255,.08)", "#e9e4f7"), border: "1px solid rgba(255,255,255,.22)" };
 
 async function start(x: QueueChat, note: string): Promise<string> {
-  if (!onPhone()) { window.location.href = linkWithNote(x, note); return "Send it in the app"; }
-  return startOnPhone([codeOf(x)], note);
+  return (await queueNeon(neonBrief([x], [guidance([x]), note].filter(Boolean).join("\n")))).words;
 }
 
 function Task({ x, alt, said, onStart }: { x: NextChat; alt: boolean; said?: string; onStart: () => void }) {
@@ -41,10 +42,10 @@ function Task({ x, alt, said, onStart }: { x: NextChat; alt: boolean; said?: str
       <b style={{ fontSize: 12, color: "#f6f1ff", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={x.title}>
         {alt ? <span style={{ color: "#ffd86b", fontWeight: 800, marginRight: 5 }}>or</span> : null}{x.emoji || "🧩"} {codeOf(x)}
       </b>
-      <button type="button" data-next-start={codeOf(x)} style={btn(said ? "#ffd86b" : "#5dff9c")} onClick={(e) => { e.stopPropagation(); onStart(); }}>{said ? "▶ again" : "▶ Start"}</button>
+      <button type="button" data-next-start={codeOf(x)} style={btn(said ? "#ffd86b" : "#5dff9c")} onClick={(e) => { e.stopPropagation(); onStart(); }}>{said ? "Recheck" : "Queue"}</button>
       <span data-next-what="" style={{ gridColumn: "1 / -1", fontSize: 11, color: "#e9e4f7", lineHeight: 1.3 }}>{what}</span>
       {why ? <span data-next-why="" style={{ gridColumn: "1 / -1", fontSize: 10.5, color: "#a59fb8", lineHeight: 1.3 }}>{why}</span> : null}
-      {said ? <span data-next-said="" style={{ gridColumn: "1 / -1", fontSize: 10, color: "#c9f7ff" }}>{onPhone() ? said : `Started: ${said}`}</span> : null}
+      {said ? <span data-next-said="" style={{ gridColumn: "1 / -1", fontSize: 10, color: "#c9f7ff" }}>{said}</span> : null}
     </div>
   );
 }
@@ -115,7 +116,7 @@ export function NextIcon({ chat, feed }: { chat: NextChat; feed: NextFeed | null
       {open && at ? createPortal(
         <div ref={card} data-next-card={codeOf(chat)} role="dialog" aria-label={`Next task after ${codeOf(chat)}`} onClick={(e) => e.stopPropagation()}
           style={{ position: "fixed", left: at.x, top: at.y, zIndex: 200, width: 320, maxHeight: "70vh", overflowY: "auto", display: "flex", flexDirection: "column", gap: 7, padding: 10, borderRadius: 12, fontFamily: SANS, background: "rgba(14,10,24,.97)", border: "1px solid rgba(255,255,255,.28)", boxShadow: "0 12px 32px rgba(0,0,0,.6)" }}>
-          <span style={{ fontSize: 11, fontWeight: 800, color: "#a59fb8" }}>⏭ After {chat.emoji ?? ""} {codeOf(chat)}{cards.length > 1 ? ": start either or both" : ""}</span>
+          <span style={{ fontSize: 11, fontWeight: 800, color: "#a59fb8" }}>⏭ After {chat.emoji ?? ""} {codeOf(chat)}{cards.length > 1 ? ": queue either or both" : ""}</span>
           {has ? cards.map((x) => <Task key={x.id} x={x} alt={isAlt(x, cards)} said={said[codeOf(x)]} onStart={() => go(x)} />) : (
             <div data-next-none="" style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 11, color: "#e9e4f7" }}>
               No follow-on written yet.
@@ -127,7 +128,7 @@ export function NextIcon({ chat, feed }: { chat: NextChat; feed: NextFeed | null
           <textarea data-next-note="" value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="A note that goes with the start (and with a rating)"
             style={{ resize: "vertical", minHeight: 34, padding: "5px 7px", borderRadius: 7, fontSize: 11, fontFamily: SANS, color: "#f6f1ff", background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.22)" }} />
           <span style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-            {cards.length > 1 ? <button type="button" data-next-both="" style={btn("#5dff9c")} onClick={() => cards.forEach((x, i) => setTimeout(() => go(x), i * 1200))}>▶ Start both</button> : null}
+            {cards.length > 1 ? <button type="button" data-next-both="" style={btn("#5dff9c")} onClick={() => cards.forEach((x, i) => setTimeout(() => go(x), i * 1200))}>Queue both</button> : null}
             {has ? <button type="button" data-next-close="" title="Forget this card (it stays in lanes.json; only this card goes)" style={ghost} onClick={() => { closeCodes(cards.map(codeOf)); setOpen(false); }}>Close</button> : null}
           </span>
           <Assume feed={feed} x={chat} note={note} />

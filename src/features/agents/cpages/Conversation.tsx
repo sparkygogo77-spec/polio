@@ -1,4 +1,5 @@
 "use client";
+import { MessageWords } from "../panel/MessageWords";
 import * as React from "react";
 import { saveSmall } from "@/core/keepSmall";
 import { useLive, usePrivate } from "../feed";
@@ -88,7 +89,7 @@ export function Conversation({now}:{now:number}) {
           <small style={{display:"block",color:"#a8bbd4",fontSize:10,textAlign:mine?"right":"left"}}>{scrub(priv,r.who)} · {clock(r.at)} · {scrub(priv,r.mark)}</small>
           <div style={{background:mine?"#155d59":"#233650",borderRadius:mine?"16px 16px 4px 16px":"16px 16px 16px 4px",padding:"8px 11px",whiteSpace:"pre-wrap"}}>
             {parent&&<div style={{borderLeft:"2px solid #70e1d4",marginBottom:5,paddingLeft:7,color:"#cfe1ec",fontSize:11}}>{scrub(priv,parent.who+" · "+parent.text.slice(0,90))}</div>}
-            {scrub(priv,r.text)}
+            <MessageWords mine={mine}>{scrub(priv,r.text)}</MessageWords>
           </div>
           <button type="button" disabled={busy} onClick={()=>{reply({id:r.id,root:r.root,who:r.who,text:r.text.slice(0,130)});notify("");field.current?.focus()}} style={{fontSize:11}}>↩ Reply</button>
         </article>;

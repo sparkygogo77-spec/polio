@@ -1,5 +1,5 @@
 "use client";
-import { guidance, guidedLink, useChoices, removed } from "./choices";
+import { guidance, useChoices, removed } from "./choices";
 /**
  * 🚀 STARTER (J, 6 Dec 2026: "i need it in a status line i asked be in the top c panel a while ago why is it missing"):
  * one line at the very top of the C-Panel: how many chats are prepared, and every prepared chat as a small box with
@@ -16,9 +16,6 @@ import { guidance, guidedLink, useChoices, removed } from "./choices";
  * 🚀 STARTPAGE (J, 11 Dec: "put all my start cards in its own page away from chat panes"): the cards live on the Start
  * page (`start/StartPage`), not in boxes along this line; the line keeps the count, the page's button and the model chips.
  *
- * Start opens the desktop app's own new-chat link with the chat's start line typed in (J presses Send there; no
- * coordinator turn). On a phone the link cannot reach the PC: Start copies "start <CODE>" and opens the coordinator's
- * chat in the Claude app (`start/phone.ts`). Each card wears its number, for "start 3 7 12" by hand.
  */
 import * as React from "react";
 import { NameThumb } from "../naming/NameThumb";
@@ -32,15 +29,16 @@ import { PANE_DEEP, paneFill } from "../panel/paneFill";
 import { ModelIcon } from "../icons";
 import { InfoTip } from "./InfoTip";
 import { ModelChips } from "./ModelChips";
-import { onPhone, readDoor, startOnPhone } from "./start/phone";
+import { neonBrief, OPUS, effortOf } from "./neonRoute";
+import { BriefPreview, queueNeon } from "./Neon";
 import { setStartSwap, useStartSwap } from "./start/swap";
-import { codeOf, followOns, isWorkingChat, modelKind, modelWords, pickWords, preparedOf, preparedWords, startCardsOf, startLink, stopPress, type QueueChat, type QueueFeed } from "./queue";
+import { codeOf, followOns, isWorkingChat, modelKind, modelWords, preparedOf, preparedWords, startCardsOf, stopPress, type QueueChat, type QueueFeed } from "./queue";
 
 /** "Opus 5.5" medium → "O5.5M" (J: small letter codes). Kept for the words of a hover; the boxes show the mark. */
 export const modelCode = (model?: string, effort?: string) => (model ? `${model.trim()[0] ?? ""}${(/\d+(\.\d+)?/.exec(model) ?? [""])[0]}${(effort?.trim()[0] ?? "").toUpperCase()}` : "");
 
 export const go: React.CSSProperties = { height: 16, padding: "0 6px", borderRadius: 5, fontSize: 10.5, fontWeight: 800, color: "#06210f", background: "#5dff9c", border: "none", cursor: "pointer", flexShrink: 0 };
-const START_HOW = "Start opens a new chat in the app with its brief; press Send there";
+const START_HOW = "Queue this brief with Neon for Opus";
 
 type Said = Record<string, string>;
 /** The feed the top line was last drawn with, for every pane's slot (panes are drawn far from the feed). */
@@ -49,17 +47,11 @@ const hear = new Set<() => void>();
 const share = (f: QueueFeed | null) => { if (f !== shared) { shared = f; hear.forEach((h) => h()); } };
 const useShared = () => React.useSyncExternalStore((h) => { hear.add(h); return () => { hear.delete(h); }; }, () => shared, () => null);
 
-/** One press of Start: the app's link on the PC; on a phone the copied words and the coordinator's chat. Returns the words the button shows. */
 export async function startChat(x: QueueChat): Promise<string> {
-  if (!onPhone()) {
-    window.location.href = guidedLink(startLink(x),[x]);
-    return pickWords(x.model, x.effort);
-  }
-  return startOnPhone([codeOf(x)],guidance([x]));
+  return (await queueNeon(neonBrief([x], guidance([x])))).words;
 }
 
-/** What a prepared chat's hover says: what it is for, its model in words, and how Start works. */
-const aboutWords = (x: QueueChat, said?: string) => [x.title, modelWords(x.model, x.effort), said ? `Started: ${said}` : START_HOW].filter(Boolean).join("\n");
+const aboutWords = (x: QueueChat, said?: string) => [x.title, modelWords(OPUS, effortOf(x)), said || START_HOW].filter(Boolean).join("\n");
 
 /** Its short number: the same on the card in the app, so "start 3 7 12" names it. */
 function Num({ x, size }: { x: QueueChat; size: number }) {
@@ -68,10 +60,9 @@ function Num({ x, size }: { x: QueueChat; size: number }) {
 
 /** The model as its mark; its words on the hover. */
 function Model({ x }: { x: QueueChat }) {
-  if (!x.model) return null;
   return (
-    <InfoTip words={modelWords(x.model, x.effort)}>
-      <span data-queue-model={modelKind(x.model)} aria-label={modelWords(x.model, x.effort)} tabIndex={0} className="inline-flex shrink-0 items-center"><ModelIcon kind={modelKind(x.model)} effort={x.effort} size={15} /></span>
+    <InfoTip words={modelWords(OPUS, effortOf(x))}>
+      <span data-queue-model={modelKind(OPUS)} aria-label={modelWords(OPUS, effortOf(x))} tabIndex={0} className="inline-flex shrink-0 items-center"><ModelIcon kind={modelKind(OPUS)} effort={effortOf(x)} size={15} /></span>
     </InfoTip>
   );
 }
@@ -93,7 +84,7 @@ export function StartBox({ x, said, onSaid }: { x: QueueChat; said?: string; onS
         <span aria-hidden data-queue-emoji="" style={{ lineHeight: 1, padding: "1px 1px" }}>{iconOf(x.emoji, "🧩")}</span><Num x={x} size={10.5} /><b data-queue-code="" style={{ color: tone, fontWeight: 800 }}>{code}</b>
         <Model x={x} />
         <button type="button" data-queue-start={code} style={{ ...go, ...(said ? { background: "#ffd86b" } : {}) }}
-          onClick={(e) => { e.stopPropagation(); void startChat(x).then((w) => onSaid(code, w)); }}>{said ? "▶ again" : "▶ Start"}</button>
+          onClick={(e) => { e.stopPropagation(); void startChat(x).then((w) => onSaid(code, w)); }}>{said ? "Recheck" : "Queue"}</button>
       </span>
     </InfoTip>
   );
@@ -102,7 +93,7 @@ export function StartBox({ x, said, onSaid }: { x: QueueChat; said?: string; onS
 /** The C-Panel's top status line: how many wait, the swap, and every prepared chat. */
 export function QueueLine({ feed }: { feed: QueueFeed | null }) {
   React.useEffect(() => share(feed), [feed]);
-  React.useEffect(() => { if (onPhone()) void readDoor(HELPER_ORIGIN); }, []);
+
   const prefs=useChoices();
   const prepared = React.useMemo(() => preparedOf(feed).filter(x=>!removed(x,prefs)), [feed,prefs]);
   const swap = useStartSwap();
@@ -127,7 +118,8 @@ export function QueueLine({ feed }: { feed: QueueFeed | null }) {
 export function StartCard({ x, said, onSaid }: { x: QueueChat; said?: string; onSaid: (code: string, words: string) => void }) {
   const code = codeOf(x);
   const { tone, ground } = usePaneLook(x);
-  return (
+  useChoices();
+  return (<>
     <InfoTip words={aboutWords(x, said)}>
       <div data-start-card={code} data-chat-tone={tone} data-start-ground={ground} className="flex shrink-0 items-center gap-2"
         style={{ minHeight: 40, padding: "6px 8px", borderRadius: 12, background: ground, border: "1px solid rgba(255,255,255,.22)", color: "#f6f1ff", textShadow: "0 1px 2px rgba(0,0,0,.95)" }}>
@@ -138,10 +130,11 @@ export function StartCard({ x, said, onSaid }: { x: QueueChat; said?: string; on
         </span>
         <Model x={x} />
         <button type="button" data-start-card-start={code} style={{ ...go, height: 22, padding: "0 9px", fontSize: 11.5, ...(said ? { background: "#ffd86b" } : {}) }}
-          onClick={(e) => { e.stopPropagation(); void startChat(x).then((w) => onSaid(code, w)); }}>{said ? "▶ again" : "▶ Start"}</button>
+          onClick={(e) => { e.stopPropagation(); void startChat(x).then((w) => onSaid(code, w)); }}>{said ? "Recheck" : "Queue"}</button>
       </div>
     </InfoTip>
-  );
+    <BriefPreview text={neonBrief([x], guidance([x]))} />
+  </>);
 }
 
 /** 🔀 STARTSWAP: a column's start cards in place of its panes, oldest first so the newest is at the bottom. */

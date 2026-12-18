@@ -6,6 +6,7 @@
  * how far that is (live, waiting to go live, a written page). Hovering the note shows them whole. The ticks of 💬 COORDCHAT
  * are gone; until a chat has it, one quiet word says so.
  */
+import { MessageWords } from "../panel/MessageWords";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
@@ -51,7 +52,7 @@ export function AnswerLine({ a, lines = 2 }: { a: NoteAnswer; lines?: number }) 
     <span data-note-answer={a.n} data-done={a.done ? "1" : "0"} data-has-picture={a.picture ? "1" : "0"} style={{ display: "flex", alignItems: "baseline", gap: 5, minWidth: 0 }}>
       <b title={a.done ? "Finished" : "Answered · open"} style={{ flex: "none", color: ink, fontWeight: 900 }}>{a.done ? "✓" : "↳"} #{a.n}</b>
       <span style={{ minWidth: 0, color: "#e9e4f7", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: lines, overflow: "hidden", overflowWrap: "anywhere" }}>
-        {a.words || "Read."}{a.chats.length ? <span style={{ color: "#a9a2bd" }}> · {a.chats.join(", ")}</span> : null}{a.picture ? <span aria-label="has a picture" title="Hover the note to see it"> 🖼</span> : null}
+        <MessageWords>{a.words || "Read."}</MessageWords>{a.chats.length ? <span style={{ color: "#a9a2bd" }}> · {a.chats.join(", ")}</span> : null}{a.picture ? <span aria-label="has a picture" title="Hover the note to see it"> 🖼</span> : null}
       </span>
     </span>
   );
@@ -62,7 +63,7 @@ export function AnswerCard({ a }: { a: NoteAnswer }) {
   return (
     <div data-note-answer-card={a.n}>
       <div style={{ display: "flex", gap: 6, alignItems: "baseline", fontWeight: 800, color: a.done ? "#5ff0a8" : "#ffd666" }}><span>#{a.n}</span><span style={{ fontSize: 11, fontWeight: 700 }}>{a.done ? "finished" : "answered"}{a.option ? ` · option ${a.option}` : ""}{a.target ? ` · ${a.target}` : ""}</span></div>
-      <div style={{ overflowWrap: "anywhere" }}>{a.words || "Read."}</div>
+      <div style={{ overflowWrap: "anywhere" }}><MessageWords>{a.words || "Read."}</MessageWords></div>
       {a.chats.length ? <div style={{ fontSize: 11, color: "#a9b6c8" }}>{a.chats.join(" · ")}</div> : null}
       {a.picture ? <img data-note-answer-picture="" src={answerPictureUrl(HELPER_ORIGIN, a.picture)} alt={`What note ${a.n} led to`} style={{ display: "block", marginTop: 6, width: "100%", maxHeight: 220, objectFit: "contain", borderRadius: 6, background: "#05070d" }} /> : null}
     </div>

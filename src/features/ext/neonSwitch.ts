@@ -1,9 +1,4 @@
-/**
- * ♊ NEONLEAD (J, 16 Dec: "i want neon for coordination"): the Neon row in Builder settings → Coordinator. On: Neon (his
- * Gemini, in his Brave) reads every new note two quiet minutes after the last one, and prompts the Claude chats itself.
- * Its truth lives in the Helper (agents/neon/settings.json): read each time Settings opens, and after each press.
- * Stop, the last round and where each prompt went are in 🍌 → Neon.
- */
+/** The Helper owns the automatic round switch. Manual requests use the separate Neon inbox. */
 import type { SettingDef } from "@/core/types";
 import { HELPER_ORIGIN } from "../agents/context";
 
@@ -22,7 +17,7 @@ async function talk(body?: { on: boolean }) {
   tell();
 }
 
-export const NEON_WORDS = "Neon (your Gemini, in your Brave) reads every new note two quiet minutes after your last one, writes the prompts and sends them into the Claude chats itself, all in one Gemini chat. At most 12 rounds a day. Stop and what it sent are in 🍌 → Neon. Keys are never sent; it never orders a merge.";
+export const NEON_WORDS = "Automatic rounds can process older notes. Keep this off for individual requests. Use Start to queue one brief for Neon in Antigravity and check for an Opus session ID in the worker report.";
 
 export const neonSetting: SettingDef = {
   id: "coordinator.neon",

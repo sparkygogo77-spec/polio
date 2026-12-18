@@ -33,7 +33,7 @@ export function LineMarkKeys({ height, queue, plus }: { tint: string; height: nu
       {queue}
       <LineGrid height={height} cells={{
         crosshair: (
-          <button type="button" data-line-crosshair="" aria-pressed={picking} aria-label={picking ? "Stop picking" : "Pick a part onto a board"} title={picking ? "Stop picking (Esc)" : "Crosshair: pick a part of the Builder onto a board"} style={cellStyle("crosshair", side, picking)}
+          <button type="button" data-line-crosshair="" aria-pressed={picking} aria-label={picking ? "Stop picking" : "Pick a part to move"} title={picking ? "Stop picking (Esc)" : "Click a part to move it. Shift + right click for board and editing options."} style={cellStyle("crosshair", side, picking)}
             onClick={togglePick}><Crosshair style={{ width: side - 5, height: side - 5 }} /></button>
         ),
         markup: (

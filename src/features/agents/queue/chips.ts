@@ -77,7 +77,7 @@ export const runLink = (run: Run, model: string) => appLink(runPrompt(run, model
 export function chipWords(model: string, runs: readonly Run[]): string {
   const jobs = runs.reduce((a, r) => a + r.length, 0);
   if (!jobs) return `${model}: nothing queued here yet`;
-  return `${model}: ${jobs} brief${jobs === 1 ? "" : "s"} in ${runs.length} chat${runs.length === 1 ? "" : "s"} · next ${runs[0]!.map(codeOf).join(" + ")} · ▶ starts it now on ${model}`;
+  return `${model}: ${jobs} brief${jobs === 1 ? "" : "s"} in ${runs.length} chat${runs.length === 1 ? "" : "s"} · next ${runs[0]!.map(codeOf).join(" + ")} · ▶ queues it through Neon for ${model}`;
 }
 
 /** The chips J put in, read back (unknown words dropped, each once). */

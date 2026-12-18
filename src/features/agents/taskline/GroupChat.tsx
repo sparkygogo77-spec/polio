@@ -1,4 +1,5 @@
 "use client";
+import { MessageWords } from "../panel/MessageWords";
 import * as React from "react";
 import { workerEvents, workersOf } from "./workerReports";
 import { WorkerList } from "./WorkerList";
@@ -128,14 +129,14 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
       return <article key={id} data-team-member={id} style={{background:"#192738",border:"1px solid #344961",borderRadius:9,padding:9,minWidth:0,display:"grid",gap:5,alignContent:"start",overflowWrap:"anywhere"}}>
         <strong style={{color:style(id).color}}>{id} · {live?.busy?"Active":row?.state??"No report"}</strong>
         <small style={{color:"#b9cbe0"}}>{scrub(priv,c?.model||"Model unreported")} · {row?new Date(row.at).toLocaleTimeString():"No checkpoint"}</small>
-        <span>{scrub(priv,live?.doing||row?.text||"Waiting for a report")}</span>
+        <span><MessageWords>{scrub(priv,live?.doing||row?.text||"Waiting for a report")}</MessageWords></span>
         {guide&&<button type="button" data-team-guide={id} onClick={()=>guide(id)}>Guide through Astra</button>}
       </article>;
     })}
     {layout==="Timeline" && records.slice(0,32).map((row,i)=><article key={i} style={{padding:"5px 10px",borderLeft:"2px solid "+style(row.id).color,overflowWrap:"anywhere"}}>
       <strong style={{color:style(row.id).color}}>{row.id} · {row.state}</strong>
       <time dateTime={row.at} style={{marginLeft:8,color:"#a3bddb"}}>{new Date(row.at).toLocaleString()}</time>
-      <div>{scrub(priv,row.text)}</div>
+      <div><MessageWords>{scrub(priv,row.text)}</MessageWords></div>
     </article>)}
     {layout==="Timeline"&&!records.length&&<p>Waiting for the first report.</p>}
   </div> : <>
@@ -154,7 +155,7 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
   </div>
   {active.map(a=><details key={a.id} data-chat-active={a.busy?"yes":"no"} open style={{borderLeft:"2px solid "+style(a.name).color,paddingLeft:7,margin:"6px 0"}}>
    <summary style={{cursor:"pointer"}}>{tag(a.name,a.icon)} · {a.busy?"Active":"Last update"} · {scrub(priv,a.model)}</summary>
-   <div style={{overflowWrap:"anywhere",color:"#bed0eb"}}>{scrub(priv,a.detail)}</div>
+   <div style={{overflowWrap:"anywhere",color:"#bed0eb"}}><MessageWords>{scrub(priv,a.detail)}</MessageWords></div>
   </details>)}
   {thread&&<form onSubmit={send} style={{display:"grid",gap:5,marginTop:8}}>
     <div><button type="button" onClick={()=>{openThread("");notify("")}}>← All messages</button> Thread {thread}</div>
@@ -165,7 +166,7 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
   <div style={{maxHeight:"33vh",overflowY:"auto",overscrollBehavior:"contain"}}>
    {shown.slice(0,limit).map(r=><details key={r.id} data-speaker={priv?"":r.who} open style={{margin:"6px 0",marginLeft:r.who==="You"?"8%":0,marginRight:r.who==="You"?0:"8%",padding:"5px 8px",background:"#1b2739",borderRadius:8}}>
      <summary style={{cursor:"pointer"}}>{tag(r.who,r.who==="You"?"●":r.who==="Neon"?"◆":"✦")} <small style={{color:"#bfcce1"}}>{scrub(priv,r.meta)} · {new Date(r.at).toLocaleString()}</small></summary>
-     <div style={{overflowWrap:"anywhere",whiteSpace:"pre-wrap",color:r.who==="Neon"?style(r.who).color:undefined}}>{scrub(priv,r.text)}</div>
+     <div style={{overflowWrap:"anywhere",whiteSpace:"pre-wrap",color:r.who==="Neon"?style(r.who).color:undefined}}><MessageWords mine={r.who==="You"}>{scrub(priv,r.text)}</MessageWords></div>
      <div style={{display:"flex",gap:5,marginTop:6}}>
        {!thread&&<button type="button" onClick={()=>{openThread(r.thread);notify("");more(25)}}>Reply · {rows.filter(x=>x.thread===r.thread).length}</button>}
        <button type="button" onClick={()=>locate(r.text)}>Locate</button>

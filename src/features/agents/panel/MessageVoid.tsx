@@ -17,7 +17,8 @@ import { UsageStrip } from "../coordpanel/UsageStrip";
 import { keepNotePics, picKey } from "../coordpanel/noteKeep";
 import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { HELPER_ORIGIN } from "../context";
-import { appLink, newCoordinatorPrompt } from "../queue/queue";
+import { queueNeon } from "../queue/Neon";
+import { neonBrief, OPUS } from "../queue/neonRoute";
 import { StartPageKey } from "../queue/start/StartPageKey";
 import { ANSWER_URL } from "../Decisions";
 import { STATE_COLOUR, isOpen, whenOf, type Decision, type LanesFeed } from "../lanes";
@@ -420,28 +421,15 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const sendNewCoordinator = async (words: string) => {
     if (busy || !words || !toNew) return;
     setBusy(true); setSays("");
-    const [model, effort] = newRuns.split("|");
-    /* 🚀 STARTER line 5: on the PC the next coordinator starts at once through the app's new-chat link (J presses Send);
-       it runs the hand-over itself, so no press waits for the old coordinator's turn. The phone keeps the press. */
-    if (!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) {
-      const n = Number((/\d+/.exec(`${coord?.code ?? ""} ${coord?.name ?? ""}`) ?? [""])[0]) || null;
-      window.location.href = appLink(newCoordinatorPrompt({ oldId: coord?.id ?? "", oldN: n, model: model ?? "", effort: effort ?? "", words, mode: toNew }));
-      const row: SaidLine = { at: new Date().toISOString(), kind: "new-coordinator", text: words, to: coord?.id ?? "" };
-      const next = [...readSaid(), row].slice(-60);
-      keepSaid(next); setSaid(readSaid()); sentText(null); setToNew(false); setBusy(false);
-      setSays(`Opened in the app: pick ${model} if it shows another, then press Send. It runs the hand-over itself.`);
-      return;
-    }
-    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "new-coordinator", target: "new", mode: toNew, text: words, model, effort }, true);
+    const mode = toNew === "carry" ? "Continue from the C96 handoff." : "Treat this as a fresh assignment.";
+    const r = await queueNeon(neonBrief([], mode + "\n" + words, newRuns.split("|")[1]));
     setBusy(false);
-    if (!r.ok) { setSays(`${r.says} Your words are kept.`); return; }
-    const row: SaidLine = { at: new Date().toISOString(), kind: "new-coordinator", text: words, to: coord?.id ?? "" };
-    const next = [...readSaid(), row].slice(-60);
-    keepSaid(next); setSaid(readSaid()); sentText(null); setToNew(false);
+    setSays(r.words);
+    if (!r.ok) return;
+    const row: SaidLine = { at: new Date().toISOString(), kind: "new-coordinator", text: words, to: "Neon" };
+    keepSaid([...readSaid(), row].slice(-60));
+    setSaid(readSaid()); sentText(null); setToNew(false);
     stuck.current = true;
-    setSays("Saved: the coordinator starts a new coordinator with it on its next turn.");
-    /* 🏷️ NAMETAG: the new coordinator gets its naming card, as the old New coordinator box gave it. */
-    openNaming({ key: `press:${String(r.at)}`, task: words, coordinator: "a new coordinator seat", options: [], target: { kind: "press", at: String(r.at) }, at: Date.now() });
   };
   /* 🅿️ PARK (J, 20 Nov 2026): the whole draft (words, pictures pasted or dropped here, Mark up's kept edits) can be
      put to the side; the tray above the box keeps them and says when to send them together. */
@@ -660,6 +648,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       setSays("Answered, with your pictures. The coordinator reads it on its next turn.");
       return;
     }
+    if (toNew && kind === "say" && (kept.length || pictureCount || chips.length)) { setSays("Keep the images here and send to the current coordinator first. Reference the saved note in the Neon brief."); return; }
     /* 🅿️ PARK: pictures pasted on the box go with the words (and any kept edits) as one message. */
     if ((kind === "say" || kind === "note") && (pictureCount || chips.length) && coord && !busy) {
       if (toNew && kind === "say") { setSays("Pictures pasted here can't start a new coordinator yet: untick the box, or remove them."); return; }
@@ -1015,16 +1004,16 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           <span data-void-near-line="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {toNew ? (
             <select data-void-new-coord-runs="" aria-label="What the new coordinator runs on" title="The new coordinator's model and effort" value={newRuns} onChange={(e) => setNewRuns(e.target.value)} style={PICK_LOOK}>
-              {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
+              {[OPUS].flatMap((m) => ["medium", "high"].map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
             </select>
           ) : null}
           {/* 🎛️ PANEL2: where Send goes, one small dropdown (no tick box, no second text box: these words are the brief). */}
-          <select data-void-new-coord={toNew || "off"} aria-label="Send to" title="Where Send goes: this coordinator, or a new coordinator with these words as its brief" value={toNew || ""}
+          <select data-void-new-coord={toNew || "off"} aria-label="Send to" title="Send to this coordinator or queue a brief for Neon and Opus" value={toNew || ""}
             onChange={(e) => setToNewMode(e.target.value === "carry" || e.target.value === "fresh" ? e.target.value : false)}
             style={{ ...PICK_LOOK, marginRight: 0, maxWidth: 96, color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "#000", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}` }}>
             <option value="">To {coord?.code || "this coordinator"}</option>
-            <option value="carry">New coordinator · carry its work</option>
-            <option value="fresh">New coordinator · fresh</option>
+            <option value="carry">Neon · continue</option>
+            <option value="fresh">Neon · fresh</option>
           </select>
           {question ? key("answer", "Answer", true) : null}
           {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}

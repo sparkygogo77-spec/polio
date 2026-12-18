@@ -25,6 +25,8 @@ type Open = { name: string; pointer: { x: number; y: number }; seq: number; chat
 
 /** The part a right-click names: its own `data-part-look`, else its nearest `data-…` mark inside the C-Panel. */
 function partAt(target: Element): { el: Element; name: string } | null {
+  const text = target.closest("[data-part-look='responses'],span[data-part-look='notes']");
+  if (text && !target.closest("button,input,textarea,a,[contenteditable=true]")) return { el: text, name: text.getAttribute("data-part-look")! };
   const left = target.closest("[data-agents-left]");
   if (!left) return null;
   const own = target.closest("[data-part-look]");
