@@ -29,8 +29,24 @@ export function partsOf(body: THREE.Object3D, skip: readonly THREE.Object3D[] = 
   /* A tiny part (an eye, a claw tip) rides with the part it hangs off. */
   const big = (b: THREE.Box3) => b.getSize(new THREE.Vector3()).length() > size * 0.04;
   for (const [n, b] of [...boxes]) {
-    if (big(b)) continue;
+    if (big(b) && !/_(?:stone\d+|silk|eyes)$/i.test(n.name)) continue;
     for (let p = n.parent; p; p = p.parent) { const pb = boxes.get(p); if (pb && p !== n) { pb.union(b); boxes.delete(n); break; } if (p === body) break; }
+  }
+  // If the torso is an empty pivot, do not attach all other legs to the
+  // first limb in traversal order. Give their common parent a central body.
+  if (!boxes.has(body) && boxes.size > 1) {
+    const anchors: THREE.Vector3[] = [];
+    for (const node of boxes.keys()) {
+      let parent=node.parent;
+      while(parent && parent!==body && !boxes.has(parent))parent=parent.parent;
+      if(parent===body)anchors.push(node.getWorldPosition(new THREE.Vector3()));
+    }
+    if(anchors.length>=3){
+      const jointBox=new THREE.Box3().setFromPoints(anchors);
+      const middle=jointBox.getCenter(new THREE.Vector3()).clamp(all.min,all.max);
+      const span=jointBox.getSize(new THREE.Vector3()).clampScalar(size*.09,size*.28);
+      boxes.set(body,new THREE.Box3().setFromCenterAndSize(middle,span));
+    }
   }
   return [...boxes].map(([node, box]) => ({ node, box }));
 }

@@ -324,9 +324,19 @@ export async function createPhysics(start: Partial<Settings> = {}): Promise<Phys
     // Thick bounding capsules on an imported rig can give its extremities
     // many times the trunk's mass. Keep the hub stable under simultaneous pulls.
     if (c.spec.bones[0]?.balanceMass) {
-      const root = bodies.get(c.bones[0]!)!.rb;
-      const limbs = c.bones.slice(1).reduce((sum,id)=> sum + bodies.get(id)!.rb.mass(),0);
-      root.setAdditionalMass(Math.max(0, limbs - root.mass()),true);
+      for (const id of c.bones) {
+        const rb=bodies.get(id)!.rb;
+        rb.setAngularDamping(5);
+        rb.setLinearDamping(.6);
+      }
+      const loads = c.bones.map(()=>0);
+      for (let i=c.bones.length-1; i>=0; i--) {
+        const rb=bodies.get(c.bones[i]!)!.rb;
+        const parent=c.spec.bones[i]!.parent;
+        const mass=Math.max(rb.mass(),loads[i]!);
+        if (mass>rb.mass()) rb.setAdditionalMass(mass-rb.mass(),true);
+        if (parent>=0 && parent<i) loads[parent]=loads[parent]!+mass;
+      }
     }
     c.jointIds = sizedBones(c.spec.bones).map((b, i) => {
       if (b.parent < 0 || b.parent >= i) return null;

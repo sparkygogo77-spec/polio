@@ -1,5 +1,5 @@
 "use client";
-import { magnumId, series, caption, designs, finishes, savedAssembly, storeAssembly, stock } from "./magnum";
+import { magnumId, series, caption, designs as modelSets, finishes, savedAssembly, storeAssembly, stock } from "./magnum";
 /**
  * 🎭 SKINFIT (J, 12 Dec 2026: "just asking is this meant to go on the hand of someone? i want to see items like these that are
  * used in hands in 1st person and third person views of steve or a villager skinned player doing the animations").
@@ -135,16 +135,19 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const [swaps, setSwaps] = React.useState<Record<string,string>>({});
   const [swapState, setSwapState] = React.useState("");
   const mag = magnumId(url);
+  const [donorRev,setDonorRev]=React.useState(mag?.endsWith("_v3") ? 3 : 2);
+  const designs=modelSets.map(id=>mag?.endsWith("_v3") ? id+"_v3" : id);
   const [assembly,setAssembly] = React.useState(stock);
   const [original,setOriginal] = React.useState(false);
   const [skinRate,setSkinRate] = React.useState(false);
   React.useEffect(()=>{
     setAssembly(mag ? savedAssembly(mag) : stock);
-    setOriginal(false);setSkinRate(false);
+    setOriginal(false);setSkinRate(false);setDonorRev(mag?.endsWith("_v3")?3:2);
   },[mag]);
   const variant = url.match(/astra96_gun_(?:olympia|1911)_(laurel|north|sun|onyx)\.glb/i)?.[1]?.toLowerCase();
   const sibling = variant && ({laurel:"north", north:"laurel", sun:"onyx", onyx:"sun"} as Record<string,string>)[variant];
-  const partVersion = (part: string) => mag ? caption((!original && assembly.parts[part]) || mag) : partVersions?.[part] ?? swaps[part];
+  const donorLabel=(id:string)=>caption(id)+(id.endsWith("_v3")===!!mag?.endsWith("_v3")?"":id.endsWith("_v3")?" ③":" ②");
+  const partVersion = (part: string) => mag ? donorLabel((!original && assembly.parts[part]) || mag) : partVersions?.[part] ?? swaps[part];
   const questionFor=(part:string)=>mag && part==="Skin" ? "magnum96-skin-"+assembly.finish : mag && (original || !assembly.parts[part]) ? q : partVersion(part) ? name+"#part:"+part+":"+partVersion(part) : q;
   const exchanging = React.useRef(0);
   const changePart = async (id: string) => {
@@ -297,7 +300,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
     }).catch(()=>{ if(live) setSwapState("Could not load this set. Reset or choose another."); });
     return ()=>{ live=false; };
   },[mag,url,busy,assembly,original]);
-  const select = (part: string) => { setOpenTag(part); s?.setLit(part); };
+  const select = (part: string) => { if(part)setSkinRate(false); setOpenTag(part); s?.setLit(part); };
   const boxes = rating && s && big ? s.tags.map((t,i,all) => {
     const split = Math.ceil(all.length/2), left = i < split, row = left ? i : i-split;
     const side = list.slice(1).find(v => (v.x < big.w/2) === left);
@@ -306,6 +309,15 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
     const step = Math.min(36, (bottom-top)/split);
     return {...t, bx: left ? 8 : big.w-140, by: top + Math.max(0,(bottom-top-step*split)/2) + row*step};
   }) : [];
+  const dock = mag && rating && openTag && room.w >= 540 ? boxes.find(b=>b.part===openTag) : undefined;
+  const dockLeft=!!dock && dock.bx<10;
+  const inset=dock ? (dockLeft?-1:1) : 0;
+  React.useEffect(()=>{ stage.current?.dockPart(inset); },[inset,busy]);
+  const sidePane=list.slice(1).find(v=>(v.x<room.w/2)===dockLeft);
+  const dockY=sidePane && sidePane.y < 15 ? sidePane.h + 20 : 8;
+  const dockEnd=sidePane && sidePane.y>=15 ? sidePane.y-6 : room.h-12;
+  const changed=Object.keys(assembly.parts).length;
+  const fullSet=original || !changed ? mag : changed===10 && new Set(Object.values(assembly.parts)).size===1 ? Object.values(assembly.parts)[0] : undefined;
   React.useEffect(() => { stage.current?.setRating(rating); }, [rating, busy]);
   /* the checklist sits between the two top boxes; where they leave too little room it folds to a button */
   const tops = list.slice(1).filter((p) => p.y < 20), leftEdge = Math.max(8, ...tops.filter((p) => p.x < room.w / 2).map((p) => p.x + p.w + 8)), rightEdge = Math.min(room.w - 8, ...tops.filter((p) => p.x >= room.w / 2).map((p) => p.x - 8));
@@ -388,7 +400,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
         {big?.id === "first" && gun && !(reticle.hipOnly && (s?.aim ?? 0) > 0.5) ? <div data-held-reticle={design.id} style={{ position: "absolute", left: big.w / 2 - reticle.size / 2, top: big.h / 2 - reticle.size / 2, pointerEvents: "none" }}><ReticleSvg design={design} set={reticle} px={reticle.size} /></div> : null}
         {list.slice(1).map((p) => (
           <div key={p.id} data-held-pane={p.id} data-held-corner="" data-oneview-preview={p.id} style={{ position: "absolute", left: p.x, top: p.y, width: p.w, height: p.h, pointerEvents: "none", borderRadius: 8, boxShadow: "0 4px 18px rgba(0,0,0,.45)" }}>
-            <span style={{ position: "absolute", left: 6, top: 5, padding: "1px 6px", borderRadius: 6, background: GLASS }}>{NAMES[p.id]}</span>
+            <span style={{ position: "absolute", left: 6, top: 5, padding: "1px 6px", borderRadius: 6, background: GLASS }}>{mag && p.id!=="alone" ? p.id==="first"?"1P":"3P" : NAMES[p.id]}</span>
             <button type="button" data-held-corner-move={p.id} title="Move this box to another corner" onClick={() => moveCorner(p.id === "third" ? "third" : "alone")} className="tactile" style={{ ...key, position: "absolute", right: 5, bottom: 5, height: 22, minWidth: 22, padding: "0 5px", pointerEvents: "auto", background: GLASS }}>⇄</button>
             {p.id === "third" ? <button type="button" data-held-side={s?.side ?? "front"} title="Film you from the other side" onClick={() => s?.setSide(SIDES[(SIDES.indexOf(s.side) + 1) % SIDES.length]!)} className="tactile" style={{ ...key, position: "absolute", right: 5, top: 4, height: 22, padding: "0 7px", pointerEvents: "auto", background: GLASS }}>{SIDE_WORDS[s?.side ?? "front"]}</button> : null}
           </div>
@@ -402,9 +414,15 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             {newMoves.map((m) => <button key={m.id} type="button" data-held-news-move={m.id} onClick={() => { s?.once(m.id); setSeen((x) => new Set(x).add(m.id)); }} className="tactile" style={{ display: "flex", width: "100%", gap: 6, alignItems: "center", padding: "2px 0", color: seen.has(m.id) ? DIM : INK, background: "transparent", border: 0, font: FONT, cursor: "pointer", textAlign: "left" }}>{seen.has(m.id) ? "☑" : "☐"} <MoveIcon id={m.id} clip={m.clip} /> New move: {m.label} ▶</button>)}
           </div>
         ) : <button type="button" data-held-news-open="" onClick={() => setNewsOpen(true)} title="What is new in this one" className="tactile" style={{ ...key, position: "absolute", left: leftEdge + (gun ? 155 : 0), top: 8, background: GLASS }}><ListChecks size={14} />{ticked}/{ticks}</button>) : null}
+        {rating && mag && <style>{`
+          [data-swap]:has([data-magnum-tools]) [data-swap-letters]{display:none}
+          [data-swap]:has([data-magnum-parts]) [data-rate-rail]{opacity:.45}
+          [data-magnum-tools] option{color:#eee;background:#182636}
+          [data-magnum-parts] button[aria-pressed=true],[data-held-view]:has([data-magnum-tools]) [data-held-tag-score][aria-pressed=true]{color:#06222b!important;background:#74ead8!important}
+        `}</style>}
         {rating && mag && <div data-magnum-tools="" style={{position:"absolute",zIndex:10,top:6,left:"50%",transform:"translateX(-50%)",width:"min(53%,390px)",display:"flex",justifyContent:"center",alignItems:"center",gap:4,flexWrap:"wrap",pointerEvents:"auto"}}>
           <select aria-label="Complete Magnum set" title="Load all ten parts together. Keeps the selected finish." style={{...key,background:"#152236",fontSize:12,maxWidth:120}}
-            value={original || !Object.keys(assembly.parts).length ? mag : new Set(boxes.map(b=>assembly.parts[b.part]||mag)).size===1 ? assembly.parts[boxes[0]?.part??""]??mag : "mixed"}
+            value={fullSet && designs.includes(fullSet)?fullSet:"mixed"}
             onChange={e=>{
               const id=e.target.value;
               if(!designs.includes(id))return;
@@ -416,9 +434,12 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
           <select aria-label="Magnum skin" style={{...key,background:"#152236",fontSize:12}} value={assembly.finish} onChange={e=>setAssembly({...assembly,finish:Number(e.target.value)})}>
             {finishes.map((title,i)=><option key={i} value={i}>{title}</option>)}
           </select>
-          <button type="button" style={{...key,background:GLASS}} onClick={()=>setSkinRate(!skinRate)}>★ Skin {forPart("Skin").parts.Skin??""}</button>
+          <button type="button" style={{...key,background:GLASS}} onClick={()=>{select("");setSkinRate(!skinRate)}}>★ Skin {forPart("Skin").parts.Skin??""}</button>
           <button type="button" data-magnum-compare="" disabled={!Object.keys(assembly.parts).length} style={{...key,background:GLASS,opacity:Object.keys(assembly.parts).length?1:.55}} onClick={()=>setOriginal(!original)}>{original?"Show mix":"Original"}</button>
           <button type="button" title="Reset attachments, keep skin" style={{...key,background:GLASS}} onClick={()=>{setOriginal(false);setAssembly({...assembly,parts:{}})}}>Reset</button>
+          <div data-magnum-target="" style={{flexBasis:"100%",textAlign:"center",fontSize:11,color:"#d5e5fa"}}>
+            {openTag ? "Scoring "+openTag+" only · "+partVersion(openTag) : skinRate ? "Scoring "+finishes[assembly.finish]+" skin only" : !original && changed ? "Viewing "+(fullSet?donorLabel(fullSet):"your mix")+" · Whole score goes to "+caption(mag) : "Scoring "+caption(mag)+" · "+(mag.endsWith("_v3")?"03":"02")}
+          </div>
           {skinRate && <div style={{display:"flex",gap:2,flexWrap:"wrap",justifyContent:"center"}}>{Array.from({length:10},(_,i)=><button type="button" data-magnum-skin-score={i+1} key={i} style={{...key,background:GLASS,...(forPart("Skin").parts.Skin===i+1?on:{})}} onClick={()=>rate("Skin",i+1)}>{i+1}</button>)}</div>}
           {swapState && <small role="status" style={{background:GLASS,color:CYAN,padding:4}}>{swapState}</small>}
         </div>}
@@ -433,17 +454,21 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
           return (
             <div key={b.part} data-held-tag={b.part} data-held-tag-new={fresh ? "1" : "0"} data-held-tag-carried={from != null ? String(from) : ""} style={{ position: "absolute", left: 0, top: 0, transform: `translate(${b.bx}px,${b.by}px)`, width: 132, zIndex: open ? 12 : 2 }}>
               <button type="button" data-held-tag-open={b.part} aria-pressed={lit} title={`${b.part}: press to light it on the gun and score it${from != null ? ` (your ${from} from another option)` : ""}`} onClick={() => { const v = open ? "" : b.part; select(v); }} className="tactile" style={{ ...key, width: "100%", height: 26, justifyContent: "space-between", background: lit ? "rgba(61,139,255,.35)" : GLASS, borderColor: lit ? "#3d8bff" : colour, opacity: t.off ? 0.6 : 1 }}>
-                <span>{fresh ? <b style={{ color: CYAN }}>New </b> : null}{b.part}{shownVersion && <small style={{color:CYAN}}> {mag ? (shownVersion[0]??"")+(shownVersion.split(" ")[1]??"") : shownVersion.split(" ")[0]}</small>}{draft(b.part,"Delete") ? " ×" : ""}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour, fontStyle: from != null ? "italic" : "normal" }}>{n ?? "rate"}</span>
+                <span>{fresh && !mag ? <b style={{ color: CYAN }}>New </b> : null}{b.part}{shownVersion && <small style={{color:CYAN}}> {mag ? shownVersion.replace("Regent","Reg").replace("Relay","Rel").replace("Dustfall","Dst") : shownVersion.split(" ")[0]}</small>}{draft(b.part,"Delete") ? " ×" : ""}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour, fontStyle: from != null ? "italic" : "normal" }}>{n ?? "rate"}</span>
               </button>
-              {open ? <div data-held-tag-scale={b.part} style={{ position: "absolute", top: Math.max(6-b.by, Math.min(0, room.h-b.by-358)), left: room.w < 540 ? (room.w-Math.min(256,room.w-14))/2-b.bx : b.bx < 10 ? 138 : -262, width: Math.min(256,room.w-14), boxSizing:"border-box", maxHeight:Math.min(350,room.h-12), overflowY:"auto", padding:10, borderRadius:12, background: "rgba(10,8,26,.95)", border: `1px solid ${EDGE}`, display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3 }}>
+              {open ? <div data-held-tag-scale={b.part} style={{ position: "absolute", top: dock ? dockY-b.by : Math.max(6-b.by, Math.min(0, room.h-b.by-358)), left: dock ? (dockLeft?0:-80) : room.w < 540 ? (room.w-Math.min(256,room.w-14))/2-b.bx : b.bx < 10 ? 138 : -262, width: dock?212:Math.min(256,room.w-14), boxSizing:"border-box", maxHeight:dock?Math.max(108,dockEnd-dockY):Math.min(350,room.h-12), overflowY:"auto", padding:10, borderRadius:12, background: "rgba(10,8,26,.95)", border: `1px solid ${EDGE}`, display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3 }}>
                 <div style={{gridColumn:"1 / 6",display:"flex",justifyContent:"space-between",alignItems:"center"}}><b>{b.part} · {shownVersion} {n??"–"}/10</b><button style={{...key,height:24}} onClick={()=>{setOpenTag("");s?.setLit("")}}>Done</button></div>
                 {n==null&&<small style={{gridColumn:"1 / 6",color:"#b4defa"}}>1–9 to rate · 0 for 10 · Ctrl+Z to undo</small>}
                 {mag && <div data-magnum-parts={b.part} style={{gridColumn:"1 / 6",display:"grid",gridTemplateColumns:"1fr repeat(3,38px)",alignItems:"center",gap:3}}>
+                  <div style={{gridColumn:"1 / 5",display:"flex",alignItems:"center",gap:4}}><small>Parts from</small>
+                    {[2,3].map(n=><button type="button" key={n} data-magnum-revision={n} aria-pressed={donorRev===n} style={{...key,height:21,fontSize:11}} onClick={()=>setDonorRev(n)}>0{n}</button>)}
+                  </div>
                   {series.map((family,i)=><React.Fragment key={family}>
                     <strong style={{fontSize:11}}>{family}</strong>
-                    {designs.slice(i*3,i*3+3).map((id,j)=>{
+                    {modelSets.slice(i*3,i*3+3).map((base,j)=>{
+                      const id=donorRev===3?base+"_v3":base;
                       const active=((!original && assembly.parts[b.part])||mag)===id;
-                      const score=ratesOf(ratings,id===mag?q:name+"#part:"+b.part+":"+caption(id),opt).parts[b.part];
+                      const score=ratesOf(ratings,id===mag?q:name+"#part:"+b.part+":"+donorLabel(id),opt).parts[b.part];
                       return <button key={id} type="button" data-magnum-donor={id} aria-pressed={active} title={caption(id)+" · "+b.part} style={{...key,height:24,padding:"0 3px",fontSize:11,...(active?on:{})}} onClick={()=>{
                         const parts={...assembly.parts};
                         if(id===mag)delete parts[b.part];else parts[b.part]=id;

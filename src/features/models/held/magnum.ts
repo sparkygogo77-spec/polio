@@ -4,16 +4,20 @@ import { loadHeld, type HeldModel } from "./item";
 export const series = ["Regent", "Relay", "Dustfall"];
 export const finishes = ["Steel", "Blued", "Charcoal", "Bronze", "Nickel"];
 export const designs = series.flatMap(name => ["1","2","3"].map(n => name.toLowerCase()+"_"+n));
-const file = /mag96_((?:regent|relay|dustfall)_[123])\.glb/i;
+const known = [...designs,...designs.map(id=>id+"_v3")];
+const file = /mag96_((?:regent|relay|dustfall)_[123](?:_v3)?)\.glb/i;
 export const magnumId = (url:string) => url.match(file)?.[1]?.toLowerCase();
-export const caption = (id: string) => series[Math.floor(designs.indexOf(id)/3)] + " " + "ABC"[designs.indexOf(id)%3];
+export const caption = (id: string) => {
+  const index = designs.indexOf(id.replace(/_v3$/,""));
+  return series[Math.floor(index/3)] + " " + "ABC"[index%3];
+};
 export type Assembly = { parts:Record<string,string>; finish:number };
 export const stock: Assembly = {parts:{},finish:0};
-const storageKey = (id:string) => "polio.magnum.2."+id;
+const storageKey = (id:string) => id.endsWith("_v3") ? "polio.magnum.3."+id.slice(0,-3) : "polio.magnum.2."+id;
 export function savedAssembly(id: string): Assembly {
   try {
     const a = JSON.parse(localStorage.getItem(storageKey(id)) ?? "null");
-    if (a && typeof a.parts === "object" && Object.values(a.parts).every(v=>designs.includes(String(v))) && Number.isInteger(a.finish) && finishes[a.finish]) return a;
+    if (a && typeof a.parts === "object" && Object.values(a.parts).every(v=>known.includes(String(v))) && Number.isInteger(a.finish) && finishes[a.finish]) return a;
   } catch { /* storage off */ }
   return stock;
 }
@@ -27,7 +31,7 @@ export async function prepare(base:HeldModel, selection:Assembly) {
   if (!id) throw Error("Missing base design");
   const models = new Map([[id,base]]);
   await Promise.all([...new Set(Object.values(selection.parts))].map(async donor=>{
-    if (id!==donor && designs.includes(donor)) models.set(donor,await loadHeld(base.url.replace(file,"mag96_"+donor+".glb"),"gun"));
+    if (id!==donor && known.includes(donor)) models.set(donor,await loadHeld(base.url.replace(file,"mag96_"+donor+".glb"),"gun"));
   }));
   const barrel = models.get(selection.parts.Barrel ?? id) ?? base;
   const end = Number(barrel.scene.getObjectByName("g_barrel")?.userData.end);

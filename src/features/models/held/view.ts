@@ -293,7 +293,7 @@ export class HeldStage {
     this.fits = { gun: fitOf(this.alone.root, m.all), part: shown && part ? fitOf(shown, part.all) : null };
     const size = (part ?? m).all.getSize(new THREE.Vector3());
     this.part = shown; this.turn = size.z > size.x ? Math.PI / 2 : 0;
-    if (m.url.includes("astra96_gun_mag96_")) this.turn = Math.PI;
+    if (m.url.includes("astra96_gun_mag96_")) this.turn = Math.PI - .18;
     if (m.kind === "glove") this.turn = Math.PI;
     if (m.kind === "lantern") this.turn = Math.PI;
     this.showFit();
@@ -322,6 +322,8 @@ export class HeldStage {
   /** Rating its parts: the whole gun by itself, big. */
   rating = false;
   setRating(on: boolean) { this.rating = on; this.showFit(); this.dirty = true; this.wake(); }
+  private dockSide=0;
+  dockPart(side:number) { this.dockSide=side; this.dirty=true; this.wake(); }
   private showFit() { this.spin.clear(); const f = this.rating || !this.fits.part ? this.fits.gun : this.fits.part; if (f) this.spin.add(f); }
   private copies() { return [this.hands.item, this.man.item, this.alone].filter((x): x is HeldCopy => !!x); }
   /** What a gun wears, from the anvil's list, on all three copies; a laser's beam is never drawn (only its dot). */
@@ -594,7 +596,7 @@ export class HeldStage {
       this.me.x += ((Math.sin(yw) * fw - Math.cos(yw) * sd) / n) * sp; this.me.z += ((Math.cos(yw) * fw + Math.sin(yw) * sd) / n) * sp; this.place(dt); }
     if (this.lavaMat) this.lavaMat.emissiveIntensity = 1.4 + Math.sin(this.clock * 2.3) * 0.25 + Math.sin(this.clock * 5.1) * 0.1;
     if (this.sunDisc) this.sunDisc.position.set(-30, 45, -20);
-    if (this.shells.length) { const k = 0.5 + 0.5 * Math.sin(this.clock * 5); for (const m of this.shells) { const mt = m.material as THREE.MeshBasicMaterial; mt.opacity = mt === this.fillMat ? 0.24 + 0.45 * k : 0.3 + 0.6 * k; } this.dirty = true; }
+    if (this.shells.length) { const k = 0.5 + 0.5 * Math.sin(this.clock * 5); for (const m of this.shells) { const mt = m.material as THREE.MeshBasicMaterial; mt.opacity = mt === this.fillMat ? (this.dockSide ? .065 : 0.24 + 0.45 * k) : 0.3 + 0.6 * k; } this.dirty = true; }
     for (const c of this.copies()) c.shot.step(dt);
     this.board.step(dt); this.recoil.step(dt);
     if (this.swing >= 0) { this.swing += dt / 0.45; if (this.swing >= 1) this.swing = kind === "lantern" ? 1 : -1; }
@@ -654,6 +656,14 @@ export class HeldStage {
       if (p.id === "alone") {
         const far = (a < 1 ? 1.18 / a : 1.18) * 1.62 * this.look.far * (p === this.panes[0] ? 1.15 : 1);
         this.spin.rotation.set(0, this.turn + this.look.yaw, 0);
+        const inset = this.rating && this.dockSide;
+        if (inset) {
+          this.lens.setViewOffset(p.w,p.h, inset*40,0,p.w,p.h);
+          this.lens.zoom=Math.min(1,Math.max(.45,(p.w-374)/(.72*p.w)));
+        } else if(this.lens.view?.enabled) {
+          this.lens.clearViewOffset();
+          this.lens.zoom=1;
+        }
         this.lens.aspect = a; this.lens.position.set(0, Math.sin(this.look.tilt) * far, Math.cos(this.look.tilt) * far); this.lens.lookAt(0, 0, 0); this.lens.updateProjectionMatrix(); this.lens.updateMatrixWorld();
         if (this.rating) {
           this.placeEye(a);
