@@ -17,12 +17,13 @@ const defaults = (name:string):Style => ({
 });
 export const astraName = (name?:string) => name?.match(/Astra A\d+/i)?.[0] ?? "Astra A1";
 
-export function GroupChat(){
+export function GroupChat({guide}:{guide?:(id:string)=>void}={}){
  const feed=useLive(s=>s.lanes.feed);
  const priv=usePrivate(s=>s.on);
  const answers=useAnswers();
  const tokens=useTokenStore(s=>s.byId);
  const sent=useSentNotes(s=>s.list);
+ const [layout,setLayout]=React.useState("Chat");
  const [now,tick]=React.useState(Date.now);
  const [styles,setStyles]=React.useState<Record<string,Style>>({});
  const [thread,openThread]=React.useState("");
@@ -51,6 +52,14 @@ export function GroupChat(){
    return [{id:c.id,name:own?name:c.code||c.name,icon:c.emoji||"●",model:c.model,
      busy:!!live?.busy||!!recent,detail:live?.doing||last?.text.replace(/^\[Work\] /,"")||"Last checkpoint unavailable"}];
  });
+ const laneIds=["PANEL96","CITY96","ONEVIEW","ARMORY96","MOTION96"];
+ const records=(coord?.history??[]).flatMap(row=>{
+   if(("public" in row && row.public===false) || !Number.isFinite(Date.parse(row.at)))return [];
+   const m=/^\[Work\] ([^|]+) \| (Working|Test|Open|Ready) \| ([\s\S]+)$/.exec(row.text);
+   return m?[{id:m[1]!.match(/(?:^| )([A-Z0-9]+)$/)?.[1]??"C96",state:m[2]!,text:m[3]!,at:row.at}]:[];
+ }).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+ const latestByLane=laneIds.map(id=>({id,row:records.find(r=>r.id===id)}));
+ const opus=active.filter(a=>a.busy&&/opus/i.test(a.model??"")).length;
  const rootOf=(text:string)=>/^\[Thread ([A-Za-z0-9#_-]+)\]/.exec(text)?.[1];
  const draft=drafts[thread]??"";
  async function send(e:React.FormEvent){
@@ -102,6 +111,29 @@ export function GroupChat(){
    [data-astra-group] details:not([open])>summary::before{content:"▸ ";color:#89a5c6}
    [data-astra-group] details[open]>summary::before{content:"▾ ";color:#89a5c6}
   `}</style>
+  <nav aria-label="Team layout" style={{display:"flex",alignItems:"center",gap:4,flexWrap:"wrap",paddingBottom:8,borderBottom:"1px solid #36465d",marginBottom:8}}>
+    {["Chat","Agents","Timeline"].map((tab,i)=><button type="button" key={tab} data-team-layout={tab} aria-pressed={layout===tab}
+      style={layout===tab?{color:"#071f24",background:"#8be8d1",fontWeight:700}:undefined} onClick={()=>setLayout(tab)}>{["✉","◉","◷"][i]} {tab}</button>)}
+    <small data-team-opus="" style={{marginLeft:"auto",color:opus?"#9df2c2":"#bbcadb"}}>{opus?opus+" Opus active":"No Opus activity reported"}</small>
+  </nav>
+  {layout!=="Chat" ? <div data-team-view={layout} style={{display:"grid",gap:6,gridTemplateColumns:layout==="Agents"?"repeat(auto-fit,minmax(min(202px,100%),1fr))":"1fr"}}>
+    {layout==="Agents" && latestByLane.map(({id,row})=>{
+      const c=chats.find(a=>a.code===id),live=c && nowOf(tokens[c.id] as LiveChat|undefined,now);
+      return <article key={id} data-team-member={id} style={{background:"#192738",border:"1px solid #344961",borderRadius:9,padding:9,minWidth:0,display:"grid",gap:5,alignContent:"start",overflowWrap:"anywhere"}}>
+        <strong style={{color:style(id).color}}>{id} · {live?.busy?"Active":row?.state??"No report"}</strong>
+        <small style={{color:"#b9cbe0"}}>{scrub(priv,c?.model||"Model unreported")} · {row?new Date(row.at).toLocaleTimeString():"No checkpoint"}</small>
+        <span>{scrub(priv,live?.doing||row?.text||"Waiting for a report")}</span>
+        {guide&&<button type="button" data-team-guide={id} onClick={()=>guide(id)}>Guide through Astra</button>}
+      </article>;
+    })}
+    {layout==="Timeline" && records.slice(0,32).map((row,i)=><article key={i} style={{padding:"5px 10px",borderLeft:"2px solid "+style(row.id).color,overflowWrap:"anywhere"}}>
+      <strong style={{color:style(row.id).color}}>{row.id} · {row.state}</strong>
+      <time dateTime={row.at} style={{marginLeft:8,color:"#a3bddb"}}>{new Date(row.at).toLocaleString()}</time>
+      <div>{scrub(priv,row.text)}</div>
+    </article>)}
+    {layout==="Timeline"&&!records.length&&<p>Waiting for the first report.</p>}
+  </div> : <>
+
   {latest>lastSeen&&<button type="button" role="status" onClick={()=>{choose("");openThread("");markSeen(latest);saveSmall("astra.seen",String(latest));window.dispatchEvent(new Event("astraSeen"))}} style={{display:"block",width:"100%",color:"#8aedd9",marginBottom:8}}>New replies · #{latest} · Mark read</button>}
   <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
     <strong>Active · {active.filter(a=>a.busy).length}</strong>
@@ -136,5 +168,6 @@ export function GroupChat(){
    {shown.length>limit&&<button type="button" onClick={()=>more(limit+25)}>Older messages</button>}
    {!shown.length&&<p>{answers?"No messages yet":"Checking the Helper…"}</p>}
   </div>
+  </>}
  </section>;
 }

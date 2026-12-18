@@ -118,7 +118,7 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
         </button>;
       })}
     </div>
-    {group && <div data-astra-pop="" style={{maxHeight:"min(74vh,680px)",overflowY:"auto",overscrollBehavior:"contain"}}><GroupChat/></div>}
+    {group && <div data-astra-pop="" style={{maxHeight:"min(74vh,680px)",overflowY:"auto",overscrollBehavior:"contain"}}><GroupChat guide={id=>{const i=lanes.findIndex(x=>x[0]===id);if(i>=0){showGroup(false);select(i)}}}/></div>}
     {selected!==null && !group && <form onSubmit={send} style={{padding:12,borderTop:"1px solid #354359",maxHeight:"48vh",overflowY:"auto"}}>
       <strong style={{color}}>{label} · {current?.status??"Waiting"}</strong>
       {current && <time style={{marginLeft:8,color:"#bac8db"}} dateTime={current.at}>{new Date(current.at).toLocaleString()}</time>}

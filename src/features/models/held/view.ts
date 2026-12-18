@@ -293,6 +293,7 @@ export class HeldStage {
     this.fits = { gun: fitOf(this.alone.root, m.all), part: shown && part ? fitOf(shown, part.all) : null };
     const size = (part ?? m).all.getSize(new THREE.Vector3());
     this.part = shown; this.turn = size.z > size.x ? Math.PI / 2 : 0;
+    if (m.url.includes("astra96_gun_mag96_")) this.turn = Math.PI;
     if (m.kind === "glove") this.turn = Math.PI;
     if (m.kind === "lantern") this.turn = Math.PI;
     this.showFit();

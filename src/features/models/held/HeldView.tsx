@@ -403,6 +403,16 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
           </div>
         ) : <button type="button" data-held-news-open="" onClick={() => setNewsOpen(true)} title="What is new in this one" className="tactile" style={{ ...key, position: "absolute", left: leftEdge + (gun ? 155 : 0), top: 8, background: GLASS }}><ListChecks size={14} />{ticked}/{ticks}</button>) : null}
         {rating && mag && <div data-magnum-tools="" style={{position:"absolute",zIndex:10,top:6,left:"50%",transform:"translateX(-50%)",width:"min(53%,390px)",display:"flex",justifyContent:"center",alignItems:"center",gap:4,flexWrap:"wrap",pointerEvents:"auto"}}>
+          <select aria-label="Complete Magnum set" title="Load all ten parts together. Keeps the selected finish." style={{...key,background:"#152236",fontSize:12,maxWidth:120}}
+            value={original || !Object.keys(assembly.parts).length ? mag : new Set(boxes.map(b=>assembly.parts[b.part]||mag)).size===1 ? assembly.parts[boxes[0]?.part??""]??mag : "mixed"}
+            onChange={e=>{
+              const id=e.target.value;
+              if(!designs.includes(id))return;
+              const parts=id===mag?{}:Object.fromEntries((stage.current?.partNames()??[]).map(p=>[p,id]));
+              setOriginal(false);setAssembly({...assembly,parts});
+            }}>
+            {designs.map(id=><option key={id} value={id}>{caption(id)}</option>)}<option value="mixed" disabled>Custom mix</option>
+          </select>
           <select aria-label="Magnum skin" style={{...key,background:"#152236",fontSize:12}} value={assembly.finish} onChange={e=>setAssembly({...assembly,finish:Number(e.target.value)})}>
             {finishes.map((title,i)=><option key={i} value={i}>{title}</option>)}
           </select>
@@ -423,7 +433,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
           return (
             <div key={b.part} data-held-tag={b.part} data-held-tag-new={fresh ? "1" : "0"} data-held-tag-carried={from != null ? String(from) : ""} style={{ position: "absolute", left: 0, top: 0, transform: `translate(${b.bx}px,${b.by}px)`, width: 132, zIndex: open ? 12 : 2 }}>
               <button type="button" data-held-tag-open={b.part} aria-pressed={lit} title={`${b.part}: press to light it on the gun and score it${from != null ? ` (your ${from} from another option)` : ""}`} onClick={() => { const v = open ? "" : b.part; select(v); }} className="tactile" style={{ ...key, width: "100%", height: 26, justifyContent: "space-between", background: lit ? "rgba(61,139,255,.35)" : GLASS, borderColor: lit ? "#3d8bff" : colour, opacity: t.off ? 0.6 : 1 }}>
-                <span>{fresh ? <b style={{ color: CYAN }}>New </b> : null}{b.part}{shownVersion && <small style={{color:CYAN}}> {mag ? shownVersion.split(" ")[1] : shownVersion.split(" ")[0]}</small>}{draft(b.part,"Delete") ? " ×" : ""}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour, fontStyle: from != null ? "italic" : "normal" }}>{n ?? "rate"}</span>
+                <span>{fresh ? <b style={{ color: CYAN }}>New </b> : null}{b.part}{shownVersion && <small style={{color:CYAN}}> {mag ? (shownVersion[0]??"")+(shownVersion.split(" ")[1]??"") : shownVersion.split(" ")[0]}</small>}{draft(b.part,"Delete") ? " ×" : ""}{t.off ? " (off)" : ""}</span><span style={{ color: colour === EDGE ? DIM : colour, fontStyle: from != null ? "italic" : "normal" }}>{n ?? "rate"}</span>
               </button>
               {open ? <div data-held-tag-scale={b.part} style={{ position: "absolute", top: Math.max(6-b.by, Math.min(0, room.h-b.by-358)), left: room.w < 540 ? (room.w-Math.min(256,room.w-14))/2-b.bx : b.bx < 10 ? 138 : -262, width: Math.min(256,room.w-14), boxSizing:"border-box", maxHeight:Math.min(350,room.h-12), overflowY:"auto", padding:10, borderRadius:12, background: "rgba(10,8,26,.95)", border: `1px solid ${EDGE}`, display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3 }}>
                 <div style={{gridColumn:"1 / 6",display:"flex",justifyContent:"space-between",alignItems:"center"}}><b>{b.part} · {shownVersion} {n??"–"}/10</b><button style={{...key,height:24}} onClick={()=>{setOpenTag("");s?.setLit("")}}>Done</button></div>
