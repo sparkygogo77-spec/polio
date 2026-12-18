@@ -305,12 +305,12 @@ export class HeldStage {
     /* a ring that carries its own light casts your shadow in it (note 56: "light traced shadow") */
     this.glow.castShadow = m.kind === "ring" && ringLevel(m.scene) !== null;
     const clip = o.clip ? this.moves.find((x) => x.clip === o.clip && (x.own || x.id === "use" || x.id === "reload" || x.id === "idle")) : undefined;
-    // A comparison should open on the steady pose. An animation card can
-    // still request Inspect explicitly, and the move stays in the menu.
+    // Start a comparison at rest. On a variant switch replay the chosen move
+    // if the new model supports it. Player controls and explicit clips win.
     if (this.drive.on) this.toIdle();
     else if (clip) this.go(clip.id);
-    else if (m.kind === "gun") this.toIdle();
     else if (!this.touring && same && this.moves.some((x) => x.id === same)) this.go(same);
+    else if (m.kind === "gun") this.toIdle();
     else this.all();
     this.dirty = true; this.onChange?.(); this.wake();
     return "";

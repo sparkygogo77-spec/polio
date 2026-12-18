@@ -22,6 +22,12 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "c96-sandbox-news",
+    find: "[data-topbar-news]",
+    text: "Replay recent updates from the ⋯ menu, even with the sandbox open",
+    since: "c96-sandbox-news",
+  },
+  {
     id: "parts-bind",
     find: "[data-instance-row]",
     text: "A part that is a component says so: edit the component and they all follow, or change just this one",

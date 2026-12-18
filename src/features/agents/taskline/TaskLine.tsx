@@ -225,6 +225,8 @@ function Compact({ agents, now, scrub }: { agents: LineAgent[]; now: number; scr
   const pin = pinned ? roll.find((a) => a.id === pinned) : undefined;
   if (!hover && !open && !pin) held.current = rollAt(roll.length, now);
   const a = pin ?? roll[held.current % roll.length]!;
+  const offset = Math.max(0, Math.min(agents.length-10, agents.indexOf(a)-4));
+  const dots=agents.slice(offset,offset+10);
   const lw = lineWords(a);
   const step = (d: number) => { const i = roll.indexOf(a); setPinned(roll[(i + d + roll.length) % roll.length]!.id); };
   return (
@@ -243,11 +245,12 @@ function Compact({ agents, now, scrub }: { agents: LineAgent[]; now: number; scr
       <div data-task-line-dots={roll.length} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, padding: "0 8px 5px 12px" }}>
         {pin ? <button type="button" data-task-line-unpin="" title="Roll through every agent again" aria-label="Roll through every agent again" onClick={() => setPinned(null)} style={{ ...bare, display: "inline-flex", color: SOFT }}><Play aria-hidden style={I(11)} /></button>
           : <span title={hover ? "Rolling waits while you point at it" : "Rolling: one agent every 4 seconds"} style={{ display: "inline-flex", color: SOFT }}>{hover || open ? <Pause aria-hidden style={I(11)} /> : <Play aria-hidden style={I(11)} />}</span>}
-        {agents.map((x) => (
+        {dots.map((x) => (
           <button key={x.id} type="button" data-task-line-dot={x.code} data-phase={x.phase} aria-pressed={x.id === a.id} title={`${x.code}: ${PHASE_WORD[x.phase]}`} aria-label={`${x.code}, ${PHASE_WORD[x.phase]}`}
             onClick={() => setPinned(x.id === pinned ? null : x.id)}
             style={{ ...bare, width: x.id === a.id ? 12 : 9, height: x.id === a.id ? 12 : 9, borderRadius: 9, background: x.phase === "saved" || x.phase === "queued" ? "transparent" : x.colour, border: `2px solid ${x.phase === "saved" || x.phase === "queued" ? x.colour : PHASE_INK[x.phase]}`, boxShadow: x.busy ? `0 0 6px ${x.colour}` : undefined, flex: "none" }} />
         ))}
+        {agents.length>10&&<small title="Use the arrows to step through every agent" style={{color:SOFT}}>{offset+1}–{offset+10} / {agents.length}</small>}
         <UsageKey a={a} />
         <Steers a={a} scrub={scrub} />
       </div>

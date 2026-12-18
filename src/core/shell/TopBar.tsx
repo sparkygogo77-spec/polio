@@ -1,8 +1,9 @@
 "use client";
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { isWorkspacePath, openPage } from "./workspacePages";
-import { Moon, MoreHorizontal, Search, Settings, Sun } from "lucide-react";
+import { Moon, MoreHorizontal, Search, Settings, Sparkle, Sun } from "lucide-react";
 import { registry, resolveRoute } from "@/core/registry";
 import { Guarded } from "./Guarded";
 import { useActions } from "@/core/actions";
@@ -64,7 +65,7 @@ export function TopBar() {
         ))}
       </div>
 
-      <MoreFold>
+      <MoreFold news={["/builder", "/home", "/studio", "/studio/design"].includes(pathname)}>
         {/* 🏠 HOMEFIX 2 (J, 2 Dec ~18:10: "reserach and live redners are still here and i want them in a workspace"): the
             route tabs (Research, Live renders) left the bar's left; here they open as a page in the workspace, a tab there. */}
         {topTabs && tabs.length ? (
@@ -151,16 +152,18 @@ const KEEPS_OPEN = "[data-topbar-more], [data-topbar-more-toggle], [data-radix-p
  * else folds into the bar's ⋯ menu"). The controls stay mounted while it is shut, so their own state and shortcuts
  * carry on; the Builder's tools join them in their own row (`data-topbar-more-tools`).
  */
-function MoreFold({ children }: { children: React.ReactNode }) {
+function MoreFold({ children, news }: { children: React.ReactNode; news: boolean }) {
   const [open, setOpen] = React.useState(false);
   /* 🖥 CPANEL6 (J, 6 Dec: the ⋯ forced a bottom scroll bar, half off screen): the popup is fixed to the window's right edge, never wider than it. */
-  const wrapRef = React.useRef<HTMLDivElement>(null);
+  const [anchor, setAnchor] = React.useState<HTMLDivElement | null>(null);
   const [top, setTop] = React.useState(44);
-  React.useEffect(() => {
-    if (!open) return;
-    const r = wrapRef.current?.getBoundingClientRect();
-    if (r) setTop(Math.round(r.bottom + 4));
-  }, [open]);
+  React.useLayoutEffect(() => {
+    if (!open || !anchor) return;
+    const position = () => setTop(Math.round(anchor.getBoundingClientRect().bottom + 4));
+    position();
+    window.addEventListener("resize", position);
+    return () => window.removeEventListener("resize", position);
+  }, [open, anchor]);
   React.useEffect(() => {
     if (!open) return;
     const off = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.(KEEPS_OPEN)) setOpen(false); };
@@ -168,17 +171,27 @@ function MoreFold({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("pointerdown", off, true);
   }, [open]);
   return (
-    <div ref={wrapRef} data-topbar-more-wrap="" className="relative mx-auto flex shrink-0 items-center">
+    <div ref={setAnchor} data-topbar-more-wrap="" className="relative mx-auto flex shrink-0 items-center">
       <Tooltip content={open ? "Fold the tools" : "Every other tool"}>
         <Button variant={open ? "subtle" : "ghost"} size="icon" data-topbar-more-toggle="" aria-label="More" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           <MoreHorizontal />
         </Button>
       </Tooltip>
-      <div data-topbar-more="" data-open={open ? "" : undefined} role="group" aria-label="Every other tool" style={{ top: top }}
-        className={cn("fixed right-2 z-[80] w-[min(760px,calc(100vw-16px))] max-h-[calc(100vh-56px)] overflow-y-auto overflow-x-hidden flex-col gap-2 rounded-lg border border-border bg-panel p-2 shadow-lg", open ? "flex" : "hidden")}>
-        <div className="flex flex-wrap items-center gap-1">{children}</div>
-        <div data-topbar-more-tools="" className="flex flex-wrap items-center gap-1 empty:hidden" />
-      </div>
+      {/* The sandbox is mounted on body at 46. The shell's stacking context clips
+          the menu behind it. Keep the tools mounted, above the sandbox and below
+          their own popovers (70), even when switching between board and Play. */}
+      {anchor && createPortal(
+        <div data-topbar-more="" data-open={open ? "" : undefined} role="group" aria-label="Every other tool" style={{ top }}
+          className={cn("fixed right-2 z-[56] w-[min(760px,calc(100vw-16px))] max-h-[calc(100dvh-56px)] overflow-y-auto overflow-x-hidden flex-col gap-2 rounded-lg border border-border bg-panel p-2 shadow-lg", open ? "flex" : "hidden")}>
+          <div className="flex flex-wrap items-center gap-1">
+            {news && <Button variant="subtle" size="sm" data-topbar-news="" onClick={() => {
+              setOpen(false);
+              window.dispatchEvent(new Event("studio:whats-new"));
+            }}><Sparkle className="size-3.5" />What&apos;s new</Button>}
+            {children}
+          </div>
+          <div data-topbar-more-tools="" className="flex flex-wrap items-center gap-1 empty:hidden" />
+        </div>, anchor.ownerDocument.body)}
     </div>
   );
 }

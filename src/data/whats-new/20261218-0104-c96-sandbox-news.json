@@ -1,0 +1,31 @@
+{
+  "commit": "lane",
+  "at": "2026-12-18T01:04:00Z",
+  "added": [
+    {
+      "words": "The ⋯ menu opens above the sandbox. Choose What’s new to replay recent updates.",
+      "where": "[data-topbar-news]",
+      "open": ["[data-topbar-more-toggle]"],
+      "in": "Builder → ⋯ → What’s new"
+    },
+    {
+      "words": "Press the count next to Astra to see worker assignments, results and Fable’s replies in the C panel.",
+      "where": "[data-worker-count]",
+      "open": [],
+      "in": "Sandbox → Astra → Subagents"
+    },
+    {
+      "words": "The compact task bar shows up to ten task dots at a time. Select a dot to follow that task.",
+      "where": "[data-task-line-dots]",
+      "open": ["agents"],
+      "in": "C panel → Compact task bar"
+    },
+    {
+      "words": "Compare AKS-74U versions A through D with the same animation. Switching versions keeps your chosen move when the next model supports it.",
+      "where": "[data-held-view]",
+      "open": ["round"],
+      "in": "Questions → AKS-74U → Compare"
+    }
+  ],
+  "removed": []
+}
