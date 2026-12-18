@@ -1,0 +1,17 @@
+{
+  "commit": "lane",
+  "at": "2026-12-18T02:40:00Z",
+  "added": [
+    {
+      "words": "The C96 worker count shows how many reports are active and whether Opus is idle. Open a worker to see its last checkpoint or guide it through Astra.",
+      "where": "[data-worker-count]",
+      "in": "C panel → Agents"
+    },
+    {
+      "words": "Switch between Right panel, Floating and Bottom strip while reviewing a model. The same scene and animation stay open.",
+      "where": "[data-review-choice]",
+      "in": "Model review → Layout"
+    }
+  ],
+  "removed": []
+}

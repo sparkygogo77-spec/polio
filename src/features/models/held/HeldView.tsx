@@ -1,4 +1,5 @@
 "use client";
+import { LayoutChoice, useReviewLayout } from "../../sandrounds/ReviewLayout";
 import { magnumId, series, caption, designs as modelSets, finishes, savedAssembly, storeAssembly, stock } from "./magnum";
 /**
  * 🎭 SKINFIT (J, 12 Dec 2026: "just asking is this meant to go on the hand of someone? i want to see items like these that are
@@ -135,6 +136,9 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   const [swaps, setSwaps] = React.useState<Record<string,string>>({});
   const [swapState, setSwapState] = React.useState("");
   const mag = magnumId(url);
+  const reviewLayout = useReviewLayout();
+  const [folded, setFolded] = React.useState(false);
+  const tray = room.w < 620 && reviewLayout === "right" ? "bottom" : reviewLayout;
   const [donorRev,setDonorRev]=React.useState(mag?.endsWith("_v3") ? 3 : 2);
   const designs=modelSets.map(id=>mag?.endsWith("_v3") ? id+"_v3" : id);
   const [assembly,setAssembly] = React.useState(stock);
@@ -242,12 +246,12 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   };
   React.useEffect(()=>{lastPart.current=null},[url,swaps]);
   React.useEffect(()=>{
-    if(!openTag||!rating||paused)return;
+    if((!openTag&&!skinRate)||!rating||paused||folded)return;
     const key=(e:KeyboardEvent)=>{
       const el=e.target as HTMLElement|null;
       if(e.repeat||e.altKey||el?.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName??""))return;
       if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==="z"&&lastPart.current)lastPart.current();
-      else if(!e.ctrlKey&&!e.metaKey&&/^[0-9]$/.test(e.key))rate(openTag,Number(e.key)||10);
+      else if(!e.ctrlKey&&!e.metaKey&&/^[0-9]$/.test(e.key))rate(skinRate ? "Skin" : openTag,Number(e.key)||10);
       else return;
       e.preventDefault();e.stopImmediatePropagation();
     };
@@ -300,7 +304,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
     }).catch(()=>{ if(live) setSwapState("Could not load this set. Reset or choose another."); });
     return ()=>{ live=false; };
   },[mag,url,busy,assembly,original]);
-  const select = (part: string) => { if(part)setSkinRate(false); setOpenTag(part); s?.setLit(part); };
+  const select = (part: string) => { if(part){setSkinRate(false);setFolded(false);} setOpenTag(part); s?.setLit(part); };
   const boxes = rating && s && big ? s.tags.map((t,i,all) => {
     const split = Math.ceil(all.length/2), left = i < split, row = left ? i : i-split;
     const side = list.slice(1).find(v => (v.x < big.w/2) === left);
@@ -309,9 +313,15 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
     const step = Math.min(36, (bottom-top)/split);
     return {...t, bx: left ? 8 : big.w-140, by: top + Math.max(0,(bottom-top-step*split)/2) + row*step};
   }) : [];
+  React.useEffect(() => {
+    if (!mag || !openTag || folded || tray === "float") return;
+    const row = Array.from(box.current?.querySelectorAll<HTMLElement>("[data-held-tag]") ?? []).find(x => x.dataset.heldTag === openTag);
+    const parent = row?.closest<HTMLElement>("[data-review-tray]");
+    if (parent && row) parent.scrollTop += row.getBoundingClientRect().top - parent.getBoundingClientRect().top - 44;
+  }, [mag, openTag, folded, tray]);
   const dock = mag && rating && openTag && room.w >= 540 ? boxes.find(b=>b.part===openTag) : undefined;
   const dockLeft=!!dock && dock.bx<10;
-  const inset=dock ? (dockLeft?-1:1) : 0;
+  const inset=mag && rating && !folded && tray === "right" ? 1 : tray === "float" && dock ? (dockLeft?-1:1) : 0;
   React.useEffect(()=>{ stage.current?.dockPart(inset); },[inset,busy]);
   const sidePane=list.slice(1).find(v=>(v.x<room.w/2)===dockLeft);
   const dockY=sidePane && sidePane.y < 15 ? sidePane.h + 20 : 8;
@@ -416,10 +426,33 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
         ) : <button type="button" data-held-news-open="" onClick={() => setNewsOpen(true)} title="What is new in this one" className="tactile" style={{ ...key, position: "absolute", left: leftEdge + (gun ? 155 : 0), top: 8, background: GLASS }}><ListChecks size={14} />{ticked}/{ticks}</button>) : null}
         {rating && mag && <style>{`
           [data-swap]:has([data-magnum-tools]) [data-swap-letters]{display:none}
-          [data-swap]:has([data-magnum-parts]) [data-rate-rail]{opacity:.45}
+          [data-swap]:has([data-score-owner=detail]) [data-rate-rail]{display:none!important}
+          [data-review-tray] {pointer-events:auto;position:absolute;z-index:13;border-radius:12px;border:1px solid #415773;background:#0b1425f7;color:#e3ebfa;padding:7px;box-sizing:border-box;overscroll-behavior:contain;overflow:auto;scrollbar-width:thin}
+          [data-review-tray=right] {right:6px;top:6px;bottom:6px;width:226px}
+          [data-review-tray=bottom] {left:6px;right:6px;bottom:6px;max-height:45%}
+          [data-review-tray=float] {position:static;pointer-events:none;border:0;background:none;box-shadow:none;padding:0}
+          [data-review-tray] [data-held-tag]{pointer-events:auto}
+          [data-review-tray]:not([data-review-tray=float]) [data-magnum-tools],
+          [data-review-tray]:not([data-review-tray=float]) [data-held-tag],
+          [data-review-tray]:not([data-review-tray=float]) [data-held-tag-scale] {position:static!important;transform:none!important;width:100%!important;margin:3px 0;max-height:none!important}
+          [data-review-tray=bottom] [data-held-tag] {display:inline-block;width:auto!important;vertical-align:top}
+          [data-review-tray] [data-held-tag-scale] {min-width:0}
+          [data-review-tray] [data-held-tag-scale] :is(select,input,button){min-width:0;max-width:100%}
+          [data-review-tray][data-folded=yes]{inset:6px 6px auto auto;width:auto;height:auto;max-height:none}
+          [data-review-tray][data-folded=yes] [data-held-tag],
+          [data-review-tray][data-folded=yes] [data-magnum-tools]{display:none!important}
+          [data-review-tray=float] [data-tray-head]{position:absolute;left:6px;bottom:5px;z-index:15}
+          [data-review-tray] [data-tray-head]{pointer-events:auto;display:flex;gap:4px;justify-content:space-between;position:sticky;top:0;z-index:16;background:#0d1c30;padding:3px;border-radius:6px}
           [data-magnum-tools] option{color:#eee;background:#182636}
           [data-magnum-parts] button[aria-pressed=true],[data-held-view]:has([data-magnum-tools]) [data-held-tag-score][aria-pressed=true]{color:#06222b!important;background:#74ead8!important}
         `}</style>}
+        <div data-review-tray={rating && mag ? tray : undefined} data-folded={folded ? "yes" : "no"}
+          data-score-owner={rating && mag ? (!folded && (openTag || skinRate) ? "detail" : "round") : undefined}
+          style={rating && mag ? undefined : {display:"contents"}}>
+        {rating && mag && <div data-tray-head="">
+          <LayoutChoice/>
+          <button type="button" style={{...key,background:"#233950"}} aria-expanded={!folded} onClick={() => setFolded(v=>!v)}>{folded ? "Edit parts" : "Fold"}</button>
+        </div>}
         {rating && mag && <div data-magnum-tools="" style={{position:"absolute",zIndex:10,top:6,left:"50%",transform:"translateX(-50%)",width:"min(53%,390px)",display:"flex",justifyContent:"center",alignItems:"center",gap:4,flexWrap:"wrap",pointerEvents:"auto"}}>
           <select aria-label="Complete Magnum set" title="Load all ten parts together. Keeps the selected finish." style={{...key,background:"#152236",fontSize:12,maxWidth:120}}
             value={fullSet && designs.includes(fullSet)?fullSet:"mixed"}
@@ -500,6 +533,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             </div>
           );
         }) : null}
+        </div>
         {bar && bar.takes.length > 1 && big ? <Hotbar bar={bar} w={big.w} /> : null}
         {reticleOpen ? <ReticleMenu style={{ position: "absolute", right: 8, bottom: 8, maxHeight: "calc(100% - 16px)", zIndex: 4 }} /> : null}
         {tools&&<div data-animation-module="" onKeyDown={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()} style={{position:"absolute",bottom:8,left:8,width:324,maxWidth:"95%",maxHeight:"90%",overflowY:"auto",background:"#101b2cf7",border:"1px solid #57728b",color:"white",padding:12,borderRadius:12,zIndex:16,boxSizing:"border-box"}}>

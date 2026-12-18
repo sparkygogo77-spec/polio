@@ -6,7 +6,7 @@ import { boardShown, useLive, usePrivate } from "../feed";
 import { ITEMS } from "../../play/hotbar";
 import { modelTake } from "../shownOption";
 import { useAnswers } from "../replies/NoteTicks";
-import { workerEvents,workersOf } from "./workerReports";
+import { teamSummary,workerEvents,workersOf } from "./workerReports";
 import { GroupChat, astraName } from "./GroupChat";
 import { keepSentNotes } from "../coordpanel/sentNotes";
 import { scrub } from "../privacy";
@@ -60,7 +60,7 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
   const [now,tick]=React.useState(Date.now);
   React.useEffect(()=>{const id=setInterval(()=>tick(Date.now()),30000);return ()=>clearInterval(id)},[]);
   const team=workersOf(events,now);
-  const working=team.filter(t=>t.busy).length;
+  const stats=teamSummary(team), working=stats.active;
   const [selected,select] = React.useState<number|null>(null);
   const [drafts,write] = React.useState<Record<string,string>>({});
   const [notice,setNotice] = React.useState<Record<string,string>>({});
@@ -117,7 +117,7 @@ export function SandboxWork({ dock = false }: {dock?: boolean}) {
     `}</style>
     <div style={{display:"grid",gridTemplateColumns:team.length?"auto auto repeat(5,minmax(0,1fr))":"auto repeat(5,minmax(0,1fr))",alignItems:"center",padding:3}}>
       <button type="button" data-astra-brand="" aria-expanded={group} aria-label="Astra group chat" onClick={()=>{setTab("Chat");showGroup(!group||tab!=="Chat")}} style={{padding:"0 4px",fontWeight:700,color:"#deccff",position:"relative"}}>{astraName(coord.name)}{lastAnswer>seen&&<span aria-label="New replies" style={{background:"#65f2c5",boxShadow:"0 0 6px #65f2c5",position:"absolute",right:0,top:0,width:5,height:5,borderRadius:"50%"}}/>}</button>
-      {!!team.length&&<button type="button" data-worker-count={team.length} aria-label={"View "+team.length+" subagents, "+working+" working"} title={"Subagents · "+team.map(t=>t.id+" "+t.status).join(" · ")} aria-expanded={group&&tab==="Agents"} onClick={()=>{setTab("Agents");showGroup(!group||tab!=="Agents")}} style={{padding:"0 4px",color:working?"#ffd37a":"#89e7cb",fontWeight:750,fontSize:11}}>◉ {team.length}</button>}
+      {!!team.length&&<button type="button" data-worker-count={team.length} aria-label={"View "+team.length+" subagents, "+working+" working"} title={stats.title+" · "+team.map(t=>t.id+" "+t.status).join(" · ")} aria-expanded={group&&tab==="Agents"} onClick={()=>{setTab("Agents");showGroup(!group||tab!=="Agents")}} style={{padding:"0 4px",color:working?"#ffd37a":"#89e7cb",fontWeight:750,fontSize:11}} data-opus-active={stats.opus}>◉ {working}/{team.length} · {stats.opus ? "Opus "+stats.opus : "Opus idle"}</button>}
       {lanes.map(([id,name,tone],i)=>{
         const v=updates.get(id),summary=v?v.status+" · "+scrub(priv,v.detail):"No checkpoint yet";
         return <button key={id} type="button" data-astra-lane={id} style={{color:tone}} title={summary}

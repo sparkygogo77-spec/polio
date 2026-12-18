@@ -93,6 +93,11 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
   const cleanName = React.useMemo(() => focus.name.replace(/\s+sandbox$/i, "").trim(), [focus.name]);
   /* One panel: opening this folds the separate Models here pane (its chips are in here now). */
   const setOpen = React.useCallback((on: boolean) => { if (on && focus.inSandbox) usePanels.getState().close("models"); setOpenRaw(on); }, [setOpenRaw, focus.inSandbox]);
+  const separatePicker = usePanels(s => s.open.includes("models"));
+  React.useEffect(() => {
+    // Restored sessions can reopen both pickers before either toggle is clicked.
+    if (open && focus.inSandbox && separatePicker) usePanels.getState().close("models");
+  }, [open, focus.inSandbox, separatePicker]);
   const pickVersion = React.useCallback((v: Version) => { if (focus.guest) useSandbox.getState().swap(focus.guest, { name: v.name, url: v.url }); else onVersion(v); }, [focus.guest, onVersion]);
   const all = useVersions(cleanName);
   const [older, setOlder] = React.useState(false);
