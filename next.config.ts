@@ -104,7 +104,9 @@ const nextConfig: NextConfig = {
    * require chain against each function's trace.
    */
   outputFileTracingExcludes: {
-    "*": ["./tests/**", "./docs/**", "./scripts/**", "./.screenshots/**", "./screenshots/**", "./.git/**", "./.claude/**"],
+    // These models are requested directly from the static host. Including them in
+    // each Helper and lanes function adds 50 MB per function without serving a request.
+    "*": ["./public/range/**", "./public/skins/monarch-a.glb", "./public/singe/**", "./tests/**", "./docs/**", "./scripts/**", "./.screenshots/**", "./screenshots/**", "./.git/**", "./.claude/**"],
     /*
      * ...and, of the browser taken whole, the two parts no launch ever loads:
      * `playwright-core/lib/vite/` is the trace viewer, recorder, HTML report
