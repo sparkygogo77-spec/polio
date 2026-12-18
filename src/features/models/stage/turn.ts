@@ -1,8 +1,5 @@
-/**
- * 🧩 STAGESPLIT (🛡 BASEGREEN, 12 Dec 2026: viewer.ts had grown past its 900 lines again): one turn of the stage's loop,
- * the frame it draws, and putting the stage away. Moved out of `viewer.ts` unchanged: each function runs as a
- * ModelStage method (`this` is the stage), and ModelStage keeps a one-line stand-in that calls it.
- */
+/** ModelStage presentation, rendering and teardown. Simulation lives in engine/simulation. */
+import { advanceSimulation } from "../engine/simulation";
 import { traces } from "./frameTrace";
 import type { ModelStage } from "../viewer";
 import { MOVE_TUNE } from "@/features/creatures/moveTune";
@@ -14,54 +11,43 @@ import { hearStage } from "@/features/soundear/hearStage";
 import { dressAlone, freeLab, labFor, labOf } from "../light/lab";
 import { setHandLight } from "../light/hand";
 
-/** One turn of the loop: `now` is the browser's clock, `dt` the turntable's step (0.1 s at most). */
-export function stepTurn(this: ModelStage, now: number, dt: number) {
+/** A shared browser timestamp (ms) and this view's active interval (seconds). */
+export function stepTurn(this: ModelStage, now: number, elapsed: number) {
   const monitor = traces.get(this);
   const trace = this.world && !document.hidden ? monitor : undefined;
   monitor?.start(now, this.guests.length, !!trace);
+  const dt = Math.min(0.1, elapsed);
   if (this.turntable) this.spin(this.turntableSpeed * dt);
-  /* What plays keeps the clock's time even when frames come slowly (the 0.1 s cap is for the turntable's steps). */
-  const clock = performance.now();
-  const real = Math.min(1, (clock - (this.lastPlay || clock)) / 1000) * this.slowBy;
-  this.lastPlay = clock;
-  /* ⚔ FIGHTS: a replay of the last hit holds the sandbox and plays what was recorded, slowly. */
-  if (this.replaying) this.stepReplay(real / this.slowBy);
-  this.mainHead?.restore();
+  const real = elapsed * this.slowBy;
+  // A replay owns this whole frame, including the frame that restores the final pose.
   const held = this.paused || !!this.replaying;
-  if (this.mixer && !held) { this.mainBend?.undo(); this.mainStitch?.undo(); this.mixer.update(real); this.knitMain(); this.dirty = true; }
-  /* 🧠 SMARTMOBS: everyone here senses and thinks before anyone moves. */
-  trace?.phase(0);
-  if (this.world && !held) smart.stepSmart.call(this, real);
-  if (this.life && !held) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
-  if (this.guests.length && !held) this.stepGuests(real);
-  trace?.phase(1);
+  if (this.replaying) this.stepReplay(elapsed);
+  this.mainHead?.restore();
+  advanceSimulation(this, real, held, trace);
   if (this.loose.length) trace?.mark("debris");
   if (this.flyer?.on) trace?.mark("play");
-  if (this.world && this.gen && !held) smart.stepGodwalk.call(this, real);
-  /* 🧟 ZOMBIESAND: the Zombies mode (rounds, zombies, the 1911), when it is on. */
-  if (this.zombieMode?.on && !held) { this.zombieMode.step(real); this.isDirty = true; }
   if (this.world && (this.ringIds.size || this.waves.length || this.shakeAmp > 0.001)) this.drawFightRings(held ? 0 : real);
-  if (this.loose.length) this.stepLoose(this.paused ? 0 : real * (this.mixer?.timeScale ?? 1));
-  if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
-  if (this.glowLoop && this.glowLayer && !this.paused) this.stepGlowLoop(real);
+  if (this.loose.length) this.stepLoose(held ? 0 : real * (this.mixer?.timeScale ?? 1));
+  if (this.charge && !held) { this.charge.tick(real); this.dirty = true; }
+  if (this.glowLoop && this.glowLayer && !held) this.stepGlowLoop(real);
   /* 🎥 TAKEVIEW: a side take plays its climax round and round. */
   if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
   if (this.follow) this.ride();
   /* 🦅 PLAYIN: flying or walking in the sandbox moves the camera; everything else keeps living. */
   if (this.flyer?.on) { this.flyer.step(held ? 0 : dt, this.camera, this.controls.target, this.oneWorld()); if (this.flyer.busy()) this.isDirty = true; }
-  if (this.world) { this.weighMain(); this.stepAnvil(real); this.rideWorld(this.paused ? 0 : real); }
+  if (this.world) { this.weighMain(); this.stepAnvil(real); this.rideWorld(held ? 0 : real); }
   if (this.pingMark) this.stepPing(real);
   if (this.guests.length) this.cullFar();
   /* 🌊 SIMVIEW3: its head turns to face you (or what it fights); the fish school round it. */
   /* 🌫 SANDREAL (J, 10 Dec: "when i pause in between animations it teleports the mob? shouldnt be possible"): paused,
      the head keeps the turn it had (no time passes for it). Its turn was taken off every frame and only put back
      while playing, so on pause the head, and with it the jaw and the beam, swung back to the clip's own pose. */
-  if (this.world && this.mainHead && this.life) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, this.paused ? 0 : real * MOVE_TUNE.animSpeed, this.life.baseName); if (this.mainHead.yaw) this.mainStitch?.rejoin(this.mainHead.head); }
+  if (this.world && this.mainHead && this.life) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, held ? 0 : real * MOVE_TUNE.animSpeed, this.life.baseName); if (this.mainHead.yaw) this.mainStitch?.rejoin(this.mainHead.head); }
   /* 🔊 SOUNDEAR: everyone is heard where they are, at their clip's own marks. */
   hearStage(this, held);
   if (this.thoughts) this.drawThoughts();
   if (this.world) smart.drawSmart.call(this, held ? 0 : real);
-  if (this.fish && !this.paused) this.stepFishNow(real);
+  if (this.fish && !held) this.stepFishNow(real);
   /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
   const moved = this.controls.update();
   if (moved) trace?.mark("camera");
@@ -95,6 +81,26 @@ export function drawStage(this: ModelStage) {
     this.shakeOff.set(Math.sin(t * 1.3) * a * 0.6, Math.sin(t * 1.9 + 1) * a, Math.sin(t * 1.1 + 2) * a * 0.6);
     this.camera.position.add(this.shakeOff);
   }
+  const { info } = this.renderer;
+  const autoReset = info.autoReset;
+  info.autoReset = false;
+  info.reset();
+  try {
+    renderPasses.call(this);
+    this.work.calls = info.render.calls;
+    this.work.triangles = info.render.triangles;
+  } finally {
+    info.autoReset = autoReset;
+    if (shaking) this.camera.position.sub(this.shakeOff);
+    if (this.light) {
+      this.light.hand = this.light.lab = null;
+      setHandLight(this.renderer, null);
+    }
+  }
+}
+
+/** Include the world, lighting, postprocessing, held item and overlays in frame statistics. */
+function renderPasses(this: ModelStage) {
   this.shadeFrame();
   this.chargeFrame();
   /* 🌫 SANDREAL3: the first-person lab riding on this sandbox's Play poses its item, arm and camera, then draws its hand pass. */
@@ -110,23 +116,23 @@ export function drawStage(this: ModelStage) {
     this.light.hand = held && lab?.handReady ? hand : null;
     setHandLight(this.renderer, this.light.hand && lab ? (s, draw) => lab.dressHand(s, this.camera, draw) : null);
     this.light.render(this.scene, this.camera);
-    if (this.light.hand) this.light.hand = null; else hand();
-    setHandLight(this.renderer, null);
-    this.light.lab = null;
+    if (!this.light.hand) hand();
   } else { this.renderer.render(this.scene, this.camera); hand(); }
-  if (shaking) this.camera.position.sub(this.shakeOff);
 }
 
 export function disposeStage(this: ModelStage) {
+  if (this.disposed) return;
+  this.disposed = true;
+  this.loop.stop();
+  this.unwatch();
+  this.zombieMode?.dispose();
+  this.zombieMode = null;
   freeLab(this);
   this.anvil?.forge.dispose(); this.rounds?.dispose(); this.tree?.dispose(); this.person?.dispose(); smart.freeSmart(this);
   this.flyer?.end();
   this.playArm?.dispose();
   for (const d of this.labels.values()) d.remove();
   this.labels.clear();
-  this.disposed = true;
-  cancelAnimationFrame(this.raf);
-  this.unwatch();
   /* The sun goes on with the renderer to the next view: out of this scene before the scene is freed. */
   this.sun.light.removeFromParent(); this.sun.light.target.removeFromParent(); this.sun.disc.removeFromParent();
   /* 🌊 SIMVIEW: shaders back on for the next view that borrows this sun. */

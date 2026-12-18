@@ -5,6 +5,7 @@
  * Red on base: src/features/creatures/minimap/view.ts does not exist.
  */
 import { readFileSync } from "node:fs";
+import { territoryPaths } from "../src/features/creatures/minimap/power.ts";
 import { checker } from "./header-lib.mjs";
 
 const { check, done } = checker();
@@ -92,7 +93,16 @@ for (const [name, tx, tz] of [["+z", 10, 40], ["-x", -30, 10], ["+x diagonal", 4
   const ic = src("src/features/creatures/minimap/icons.ts");
   check("16. The icon is a silhouette cut from the model's picture (cached once per file)", /poseTile/.test(ic) && /new Map/.test(ic) && /alpha|\[o \+ 3\]/.test(ic));
   check("17. The map draws the blocks under the dominance colours (blocks image first, then the ruler patches at see-through)", /data-minimap-blocks[^]{0,400}data-minimap-ground/.test(code) && /opacity=\{0\.[1-5]\d*\}/.test(code));
-  check("18. The map turns each frame with the camera (matrixOf on the world group)", /matrixOf\(v\)/.test(code) && /requestAnimationFrame/.test(code));
+  check("18. The map turns each frame with the camera (matrixOf on the world group)", /matrixOf\(v\)/.test(code) && /frameLoop\(loop\)/.test(code) && /function frameLoop[^]{0,600}requestAnimationFrame\(go\)/.test(src("src/core/lib/atRest.ts")));
   check("19. The map's outer box is untouched: same width, same corner style prop", /width: saved\.open \? (?:SIZE|px) \+ 12/.test(code) && /const SIZE = 156/.test(code));
 }
-done();
+{
+  const { areas, borders } = territoryPaths([0, 0, -1, 1, 0, 1, 1, 1, 1], 3);
+  check("20. Joined map areas keep every owner and leave neutral cells empty", areas.size === 2 &&
+    areas.get(0) === "M0 0H2v1H0ZM1 1H2v1H1Z" &&
+    areas.get(1) === "M0 1H1v1H0ZM2 1H3v1H2ZM0 2H3v1H0Z");
+  check("21. Every border is drawn once", borders === "M0 1h1M2 0v1M2 1h1M1 1v1M1 2h1M2 1v1");
+  const plain = territoryPaths(new Array(1024).fill(0),32);
+  check("22. A single ruler gets one path covering all rows and no borders", plain.areas.size === 1 && plain.areas.get(0).split("Z").length === 33 && !plain.borders);
+}
+process.exit(done());

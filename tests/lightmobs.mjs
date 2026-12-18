@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import * as THREE from "three";
 import { lightPath } from "../src/features/creatures/lightPath.ts";
-import { OneBody, drawAsOne, shownAs, lookOf } from "../src/features/creatures/oneBody.ts";
+import { OneBody, drawAsOne, shownAs, lookOf, registerOutline } from "../src/features/creatures/oneBody.ts";
 import { quickPlaces } from "../src/features/creatures/quickPlaces.ts";
 import { checker } from "./header-lib.mjs";
 
@@ -80,6 +80,43 @@ check("hurt (flashing red), the full body again, so the flash shows", own.shown 
 own.dispose();
 drawAsOne(scene, [], cam, 720, list);
 check("a creature that leaves takes its body with it", !scene.children.some((o) => o.isSkinnedMesh) && shownAs(scene).length === 0);
+{
+  const mat = new THREE.ShaderMaterial({ transparent: true });
+  const shells = parts.map((p) => {
+    const rim = new THREE.Mesh(p.geometry, mat);
+    rim.name = "rim:" + p.name;
+    rim.renderOrder = 2;
+    p.add(rim);
+    registerOutline(p, rim);
+    return rim;
+  });
+  frame(() => {
+    list();
+    const mesh = body(), rim = mesh.children.find(c => c.name === "__one-outline");
+    check("one outline follows the same bones, faces and status material", drawn.join() === "__one-body,__one-outline" &&
+      rim?.skeleton === mesh.skeleton && rim.geometry === mesh.geometry && rim.material === mat && rim.renderOrder === 2);
+  });
+  list();
+  check("individual outlines remain available to the editor", drawn.filter(n => n.startsWith("rim:")).length === parts.length);
+  parts[9].visible = false;
+  parts[3].material = horn;
+  frame(list);
+  check("painted parts own their rim and hidden parts stay hidden", drawn.includes("rim:part_3") &&
+    drawn.includes("__one-outline") && !drawn.includes("rim:part_9") && body().skeleton.bones[9] !== parts[9]);
+  parts[9].visible = true;
+  parts[3].material = skin;
+  shells[1].visible = false;
+  frame(list);
+  check("an incomplete outline uses the original visible pieces", !drawn.includes("__one-outline") && drawn.filter(n => n.startsWith("rim:")).length === 9);
+  shells[1].visible = true;
+  const fault = new Error("render fault");
+  let failed = false;
+  try { frame(() => { throw fault; }); } catch (e) { failed = e === fault; }
+  list();
+  check("throwing in a pass restores every part and rim", failed && drawn.length === 20 && shells.every(s => s.visible));
+  drawAsOne(scene, [], cam, 720, list);
+  for (const rim of shells) rim.removeFromParent();
+}
 /* where the parts are: the quick way gives three.js's own answer, whatever is moved, taken off or put back */
 {
   const tree = () => { const r = new THREE.Group(); let all = [r]; for (let i = 0; i < 60; i++) { const o = new THREE.Object3D(); all[(i * 7) % all.length].add(o); all.push(o); } return all; };

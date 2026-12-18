@@ -53,7 +53,7 @@ export function fly(this: ModelStage, mode: FlyMode = "fly"): boolean {
   this.camera.updateMatrixWorld();
   this.turntable = false;
   this.controls.enabled = false;
-  this.flyer ??= new Flyer(this.renderer.domElement, () => { this.isDirty = true; if (!this.raf) this.wakeLoop(); });
+  this.flyer ??= new Flyer(this.renderer.domElement, () => { this.isDirty = true; if (!this.loop.running) this.wakeLoop(); });
   this.flyer.begin(this.camera, this.controls.target.clone(), mode);
   this.flyer.fov = mode === "walk" ? keptFov() : null;
   this.rest(false);
@@ -147,7 +147,7 @@ export function playDress(this: ModelStage) {
     let wind = winds.get(this);
     if (!wind && host) { wind = new WindStreaks(host); winds.set(this, wind); }
     if (wind) { const ax = viewAxes(this.camera); wind.draw(fk.feel, fs.streak, body.vel, ax.fwd, ax.up, ax.left, fk.feel.clock + felt); }
-    if (!still && (moving || fk.feel.liveKinds().length || fs.streak > 0.01 || fs.slideW > 0)) { this.isDirty = true; if (!this.raf) this.wakeLoop(); }
+    if (!still && (moving || fk.feel.liveKinds().length || fs.streak > 0.01 || fs.slideW > 0)) { this.isDirty = true; if (!this.loop.running) this.wakeLoop(); }
   } else { lastFrame.delete(this); const w = winds.get(this); if (w) { w.dispose(); winds.delete(this); } feelIfAny(this)?.feel.clear(); feelIfAny(this)?.watch.reset(); }
   const hide = playing && !this.playRings;
   /* (set every frame: the volumes' group is made the first time rings are asked for) */
@@ -161,7 +161,7 @@ export function chargeFrame(this: ModelStage) {
   if (!rig && playing) {
     rig = new ChargeRig(this.scene, this.camera);
     charges.set(this, rig);
-    rig.wake = () => { this.isDirty = true; if (!this.raf) this.wakeLoop(); };
+    rig.wake = () => { this.isDirty = true; if (!this.loop.running) this.wakeLoop(); };
   }
   if (!rig) return;
   if (f) { const r = rig; f.charge = playing ? (down, b) => r.button(down, b) : null; f.lanternKey = playing ? () => r.lanternKey() : null; f.viewKey = playing ? () => { toggleView(); r.wake(); return true; } : null; }

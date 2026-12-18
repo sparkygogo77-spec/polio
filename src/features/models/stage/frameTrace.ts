@@ -27,11 +27,12 @@ export class FrameTrace {
         this.paint?.(Math.round(1000 * recent.length / recent.reduce((a, b) => a + b.ms, 0)), this.samples);
       }
     }
+    this.phases.fill(0);
     this.events.length = 0;
     if (this.lastCount >= 0 && this.lastCount !== count) this.events.push("scene changed");
     this.lastCount = count; this.last = now; this.prev = performance.now();
   }
-  phase(index: number) { const now = performance.now(); this.phases[index] = now - this.prev; this.prev = now; }
+  phase(index: number) { const now = performance.now(); this.phases[index] = (this.phases[index] ?? 0) + (now - this.prev); this.prev = now; }
   mark(event: string) { if (!this.events.includes(event)) this.events.push(event); }
 }
 export const traces = new WeakMap<object, FrameTrace>();

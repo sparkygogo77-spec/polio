@@ -63,6 +63,28 @@ export function rulers(dots: readonly Dot[], f: Frame, n = 24): { grid: number[]
   return { grid, share };
 }
 
+/** Adjacent cells with one ruler form a strip. Keep each border once, even
+ * when neighbouring rulers share a colour. Coordinates are in grid cells. */
+export function territoryPaths(grid: readonly number[], n: number) {
+  const areas = new Map<number, string>();
+  let borders = "";
+  for (let y = 0; y < n; y++) {
+    let start = 0;
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x, owner = grid[i]!;
+      if (y + 1 < n && owner !== grid[i + n]) borders += `M${x} ${y + 1}h1`;
+      if (x + 1 < n && owner === grid[i + 1]) continue;
+      if (x + 1 < n) borders += `M${x + 1} ${y}v1`;
+      if (owner >= 0) {
+        const strip = `M${start} ${y}H${x + 1}v1H${start}Z`;
+        areas.set(owner, (areas.get(owner) ?? "") + strip);
+      }
+      start = x + 1;
+    }
+  }
+  return { areas, borders };
+}
+
 /** Who rules most, first: the living by their share of the map, the dead last. */
 export function ranked(dots: readonly Dot[], share: Record<string, number>): { id: string; name: string; share: number; dead: boolean }[] {
   return dots.map((d) => ({ id: d.id, name: d.name, share: share[d.id] ?? 0, dead: d.dead }))

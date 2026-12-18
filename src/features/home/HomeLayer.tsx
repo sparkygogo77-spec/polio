@@ -111,7 +111,15 @@ export function HomeKey() {
   );
 }
 
+const DoomLab = React.lazy(() => import("@/features/skins/doom/DoomLab"));
+
 export function HomeLayer() {
+  const [doom, setDoom] = React.useState(false);
+  React.useEffect(() => {
+    const enter = () => setDoom(true);
+    window.addEventListener("builder-doom", enter);
+    return () => window.removeEventListener("builder-doom", enter);
+  }, []);
   const open = useHome((s) => s.open);
   const mod = useMod((s) => s.mod);
   const iface = useInterfacePage((s) => s.open);
@@ -124,6 +132,8 @@ export function HomeLayer() {
     setWhenNothing(() => openBuilderPage({ view: "sandbox" }));
     const asked = startPlace();
     const params = new URLSearchParams(window.location.search);
+    if (params.get("sandbox") === "doom") { setDoom(true); return; }
+    if (params.get("sandbox") === "wild") { leaveHome(); return; }
     if (showConstruct(params.get("construct"))) return;
     if (window.location.pathname === "/home") openHome();
     if (asked === "models") openBuilderPage({ view: "models" });
@@ -152,6 +162,17 @@ export function HomeLayer() {
     return () => window.removeEventListener("keydown", key);
   }, []);
 
+  if (doom) return createPortal(<React.Suspense fallback={<div style={{position:"fixed",inset:0,zIndex:2147483647,background:"#101916",color:"white",padding:32}}>Opening the range…</div>}>
+    <DoomLab close={() => {
+      const url = new URL(location.href);
+      if (url.searchParams.get("sandbox") === "doom") {
+        url.searchParams.delete("sandbox");
+        history.replaceState(history.state, "", url);
+        openHome();
+      }
+      setDoom(false);
+    }} />
+  </React.Suspense>, document.body);
   if (!open) return null;
   return <HomeFloat things={things} over={columns > 0} canLeave={canLeave}>{iface ? <InterfacePage /> : mod ? <ModPage /> : null}</HomeFloat>;
 }

@@ -7,15 +7,15 @@
 export type PowerId = "gauntlet" | "twin" | "sphere" | "nova";
 export interface PowerDial { id: string; label: string; min: number; max: number; step: number; value: number; unit: string }
 
-const reach: PowerDial = { id: "reach", label: "Reach", min: 10, max: 120, step: 1, value: 60, unit: "" };
+const reach: PowerDial = { id: "reach", label: "Reach", min: 10, max: 120, step: 1, value: 72, unit: "" };
 const run: PowerDial = { id: "run", label: "Light runs out", min: 20, max: 300, step: 5, value: 95, unit: "" };
 const gather: PowerDial = { id: "gather", label: "Gather time", min: 0.3, max: 4, step: 0.1, value: 1.4, unit: "s" };
 
 export const POWER_DIALS: Record<PowerId, PowerDial[]> = {
   gauntlet: [reach, run],
   twin: [reach, run],
-  sphere: [gather, { id: "size", label: "Sphere size", min: 0.3, max: 3, step: 0.05, value: 1, unit: "×" }, { id: "speed", label: "Flies at", min: 8, max: 90, step: 1, value: 30, unit: "" }, { id: "blast", label: "Blast", min: 0.3, max: 3, step: 0.05, value: 1, unit: "×" }],
-  nova: [gather, { id: "radius", label: "Burst width", min: 0.3, max: 3, step: 0.05, value: 1, unit: "×" }, { id: "push", label: "Throw", min: 0, max: 3, step: 0.05, value: 1, unit: "×" }],
+  sphere: [{ ...gather, value: 1.2 }, { id: "size", label: "Sphere size", min: 0.3, max: 3, step: 0.05, value: 1, unit: "×" }, { id: "speed", label: "Flies at", min: 8, max: 90, step: 1, value: 32, unit: "" }, { id: "blast", label: "Blast", min: 0.3, max: 3, step: 0.05, value: 1, unit: "×" }],
+  nova: [{ ...gather, value: 1.8 }, { id: "radius", label: "Burst width", min: 0.3, max: 3, step: 0.05, value: 1, unit: "×" }, { id: "push", label: "Throw", min: 0, max: 3, step: 0.05, value: 1, unit: "×" }],
 };
 export const POWER_NAMES: Record<PowerId, string> = { gauntlet: "Gauntlet beam", twin: "Twin beam", sphere: "Sphere", nova: "Burst" };
 /** What the feel is called for this power: a beam's look, or the light the held ones gather. */

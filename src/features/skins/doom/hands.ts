@@ -203,12 +203,15 @@ export class DoomHands {
     const wd = d.width, flow = f.flow * d.speed, skin = classic ? 1 : f.skin, glowK = d.glow, vis = classic ? 0 : 1;
     const flick = 1 + f.flicker * (Math.sin(t * 47) * 0.3 + Math.sin(t * 113.7) * 0.2 + (Math.random() - 0.5) * 0.5);
     if (twin) {
-      const mid = R.clone().lerp(L, 0.5), join = mid.clone().lerp(far, Math.min(0.5, 2.2 / Math.max(2.2, far.distanceTo(mid))));
-      K.pair[0].set(R, join, 4.6 * U * p * wd, p * skin, t, 0); K.pair[1].set(L, join, 4.6 * U * p * wd, p * skin, t + 9, 3); K.beam.set(join, far, 15 * U * breathe * (0.35 + 0.65 * p) * wd, p * skin, t); K.palms[0].set(join, 8 * U * breathe * p, p, t, 0, 0, 5);
-      if (vis) {
-        K.pairVol[0].set(R, join, f.core * 0.6 * wd, f.glow * 0.55 * wd, f.coreI, f.glowI * glowK, p, t, flow, f.pulse); K.pairVol[1].set(L, join, f.core * 0.6 * wd, f.glow * 0.55 * wd, f.coreI, f.glowI * glowK, p, t + 4, flow, f.pulse);
-        K.vol.set(join, far, f.core * 1.7 * wd * breathe, f.glow * 1.5 * wd, f.coreI, f.glowI * glowK, p, t, flow, f.pulse);
-        K.flare[0].set(join, null, f.core * 1.5 * wd, f.glow * 1.1 * wd, f.coreI * 1.3, f.glowI * glowK, p, t, flow, 0);
+      const offset = R.clone().sub(L).normalize().multiplyScalar(0.45);
+      for (const i of [0, 1] as const) {
+        const hand = i ? L : R, tip = far.clone().addScaledVector(offset, i ? -1 : 1);
+        K.pair[i].set(hand, tip, 7 * U * breathe * p * wd, p * skin, t + 9 * i, 3 * i);
+        K.palms[i].set(hand, 4 * U * breathe * p, p, t, 0, 0, 5 + i);
+        if (vis) {
+          K.pairVol[i].set(hand, tip, f.core * wd * breathe, f.glow * wd, f.coreI, f.glowI * glowK, p, t + 4 * i, flow, f.pulse);
+          K.flare[i].set(hand, null, f.core * wd, f.glow * wd, f.coreI, f.glowI * glowK, p, t, flow, 0);
+        }
       }
     } else {
       K.beam.set(R, far, 7.5 * U * breathe * (0.35 + 0.65 * p) * wd, p * skin, t); K.palms[0].set(R, 3.4 * U * breathe * p, p, t, 0, 0, 3);
@@ -295,7 +298,7 @@ export class DoomHands {
   }
   info() {
     const r = (n: number) => Math.round(n * 100) / 100, K = this.kit, f = feelNow();
-    return { power: this.power, firing: this.firing, k: r(this.k), charge: r(this.charge), reach: r(this.reach), on: this.last.on, fired: this.fired, struck: this.struck, broke: this.broke, shots: this.shots.length, bursts: this.bursts.length, beam: !!K?.beam.mesh.visible, runes: !!K?.runes[0].group.visible,
+    return { power: this.power, firing: this.firing, k: r(this.k), charge: r(this.charge), reach: r(this.reach), on: this.last.on, fired: this.fired, struck: this.struck, broke: this.broke, shots: this.shots.length, bursts: this.bursts.length, beam: !!K?.beam.mesh.visible || !!K?.pair[0].mesh.visible, runes: !!K?.runes[0].group.visible,
       feel: f.id, volume: !!K?.vol.mesh.visible, lamps: K ? K.lamps.all().map((l) => r(l.intensity)) : [], at: K ? K.rift.glowAt.toArray().map(r) : null, cut: K?.rift.cut ?? 0, deep: K?.rift.deep ?? 0, fell: K?.rift.fell ?? 0, landed: K?.pieces.landed ?? 0, pieces: K?.pieces.list.length ?? 0, falling: K?.pieces.falling ?? 0, molten: K?.molten.count ?? 0, smoke: K?.smoke.live ?? 0, embers: K?.embers.live ?? 0, rifting: K?.rift.busy ?? 0, shake: r(this.shake) };
   }
   dispose() {

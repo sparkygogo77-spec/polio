@@ -253,13 +253,19 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       mark.setModel({ name: m.name, bytes: m.bytes || undefined });
       const read = () => {
         queued = 0;
+        // No stroke can project a label without a correction. Clear once on
+        // deletion, then leave the workspace alone while the camera moves.
+        if (!mark.corrections.length) {
+          setMarks((old) => old.count ? { count: 0, adhere: "drawn", away: [], words: [], width: 0 } : old);
+          return;
+        }
         const r = wrap.current?.getBoundingClientRect();
         const away = mark.awayMarks().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), y: a.y - (r?.top ?? 0) }));
         const words = mark.wordSpots().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), x0: a.x0 - (r?.left ?? 0), y: a.y - (r?.top ?? 0), y0: a.y0 - (r?.top ?? 0), y1: a.y1 - (r?.top ?? 0) }));
         setMarks({ count: mark.corrections.length, adhere: mark.adhereOf(), away, words, width: r?.width ?? 0 });
       };
       const later = () => { if (!queued && !gone) queued = requestAnimationFrame(read); };
-      stage.onChange = () => { mark.look(); later(); noteCamera(m.id); };
+      stage.onChange = () => { mark.look(); if (mark.corrections.length) later(); noteCamera(m.id); };
       mark.subscribe(later);
       live.set(m.id, { stage, mark });
       setSession(mark);
@@ -954,11 +960,21 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   }, [ringKey]);
   /* When the row goes, every take is awake again. */
   React.useEffect(() => () => { for (const m of useFloatModels.getState().models) live.get(m.id)?.stage.rest(false); }, []);
+  const startedWild = React.useRef(false);
   const pageRef = React.useRef(page);
   pageRef.current = page;
   React.useEffect(() => {
     /* 🧭 ONEBAR: a model pressed while the workspace was off screen (or an old /models address) opens here. */
-    void loadFloating().then(() => { for (const src of takePending()) viewModel(src, pageRef.current); });
+    void loadFloating().then(() => {
+      for (const src of takePending()) viewModel(src, pageRef.current);
+      if (startedWild.current || new URLSearchParams(location.search).get("sandbox") !== "wild") return;
+      startedWild.current = true;
+      const models = ["spider_orb", "mammoth_r3_t1", "croc_r1_t1", "titanoboa_r1_t1", "crab2_spidercrab"]
+        .map(name => ({ name, url: location.origin + "/range/" + name + ".glb" }));
+      const first = models[0]!;
+      useSandbox.getState().open(first.url, models.slice(1));
+      viewModel({ ...first, ext: "glb" }, pageRef.current);
+    });
     installHook(() => pageRef.current);
     readCameraWith((id) => live.get(id)?.stage.carryView() ?? null);
     pageNow = () => pageRef.current;

@@ -27,8 +27,31 @@ function noise(x: number, z: number, seed: number): number {
   return a + (b - a) * xf + (c - a) * zf + (a - b - c + d) * xf * zf;
 }
 
-/** The top block's height (whole blocks; the block's top face is at this y) at a column. */
+// Fixed space for the working set of the generated world. Tag each slot with
+// its full coordinates and seed. A collision only evicts a sample. Placed and
+// broken blocks live above this immutable layer and never enter this cache.
+class HeightGrid {
+  readonly x = new Int32Array(65536);
+  readonly z = new Int32Array(65536);
+  readonly seed = new Int32Array(65536);
+  readonly value = new Float32Array(65536).fill(NaN);
+}
+const grids: Partial<Record<Ground, HeightGrid>> = {};
+
+/** Sampled by the chunk builder, water, sight, feet and navigation. */
 export function heightAt(ground: Ground, x: number, z: number, seed = 5): number {
+  if ((x | 0) !== x || (z | 0) !== z || (seed | 0) !== seed) return terrainHeight(ground, x, z, seed);
+  const table = grids[ground] ??= new HeightGrid();
+  const i = ((z & 255) << 8) | (x & 255);
+  if (table.x[i] === x && table.z[i] === z && table.seed[i] === seed && !Number.isNaN(table.value[i])) return table.value[i]!;
+  table.x[i] = x;
+  table.z[i] = z;
+  table.seed[i] = seed;
+  return table.value[i] = terrainHeight(ground, x, z, seed);
+}
+
+/** Uncached terrain function, also used for continuous coordinates. */
+export function terrainHeight(ground: Ground, x: number, z: number, seed = 5): number {
   const big = noise(x / 64, z / 64, seed), mid = noise(x / 22, z / 22, seed + 1), small = noise(x / 7, z / 7, seed + 2);
   if (ground === "sea") {
     const trench = Math.max(0, 0.32 - Math.abs(noise(x / 90, z / 90, seed + 3) - 0.5)) * 14;

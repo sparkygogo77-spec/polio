@@ -6,6 +6,7 @@
  * materials changes. Also what the corner minimap reads: where everyone stands, how big, and their status.
  */
 import * as THREE from "three";
+import { registerOutline } from "@/features/creatures/oneBody";
 import { MOODS, type Status } from "@/features/creatures/status";
 import type { Dot } from "@/features/creatures/minimap/power";
 import { paintTop, type Rect } from "@/features/creatures/minimap/view";
@@ -78,6 +79,7 @@ function shellFor(o: THREE.Mesh, mat: THREE.ShaderMaterial): THREE.Mesh | null {
   s.frustumCulled = o.frustumCulled;
   s.raycast = () => {};
   o.add(s);
+  registerOutline(o, s);
   return s;
 }
 

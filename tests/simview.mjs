@@ -9,6 +9,7 @@ import { checker } from "./header-lib.mjs";
 import { isLimb, kindOf, rng, sortClips, turnTo, wanderTo } from "../src/features/creatures/life.ts";
 import { sceneOf, simFor } from "../src/features/hub/hubData.ts";
 import { CHUNK, chunksAround, columnDepth, heightAt, plantsOf, SEA_FLOOR } from "../src/features/creatures/terrain.ts";
+import { advanceSimulation } from "../src/features/models/engine/simulation.ts";
 import { withParts } from "./stagesplit-src.mjs";
 
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -42,7 +43,14 @@ check("12. Every creature opens in a world: kraken on the ocean floor, spider an
 check("13. Items and scene files still open alone; the spider keeps its cave course in the Creatures room", simFor(H + encodeURIComponent("models_glb/yellow_lantern.glb")) === null && simFor(H + encodeURIComponent("creatures/shark/ocean/env_ocean_newworld5.glb")) === null && sceneOf("creature:spider").course === "tunnel");
 
 /* The viewer. */
-check("14. In a world the creature lives (startLife), never the file's clips heaped together", /this\.startLife\(w\.floor\)/.test(v) && /function startLife\(this: ModelStage, floor: boolean\)[^]{0,2600}?this\.mixer\.stopAllAction\(\)/.test(src("src/features/models/stage/life.ts")) && /if \(this\.life && !(this\.paused|held)\) \{? ?this\.stepLife\(real\);/.test(v));
+const lifeSteps = [];
+const liveStage = {
+  world: {}, work: { steps: 0 }, life: {}, guests: [],
+  stepSmart() {}, stepLife(dt) { lifeSteps.push(dt); }, stepMainTask() {}, stepMainFall() {},
+};
+advanceSimulation(liveStage, 0.04, false);
+advanceSimulation(liveStage, 0.02, true);
+check("14. In a world the creature lives (startLife), never the file's clips heaped together", /this\.startLife\(w\.floor\)/.test(v) && /function startLife\(this: ModelStage, floor: boolean\)[^]{0,2600}?this\.mixer\.stopAllAction\(\)/.test(src("src/features/models/stage/life.ts")) && /advanceSimulation\(this, real, held/.test(v) && lifeSteps.length === 1 && lifeSteps[0] === 0.04);
 check("15. A pressed clip goes through the life (layered or made the base), Hurt too", /playOnly\(name: string\) \{[^]{0,200}?if \(this\.life\) \{ this\.doClip\(name\); return; \}/.test(v) && /if \(clip && this\.life\) this\.layerClip\(clip\.name\);/.test(v));
 check("16. Layers blend from the base's pose (saveOriginalState each frame), never the T-pose", /_bindings[^]{0,80}?saveOriginalState\(\)/.test(v));
 check("17. ☀ toggles shaders and no longer turns the camera to the sun", /data-model-shaders=/.test(bar) && /st\?\.setShaders\(on\)/.test(bar) && !/onClick=\{\(\) => \{ stage\(\)\?\.lookAtSun\(\)/.test(bar) && /setShaders\(on: boolean\) \{[^]{0,500}?castShadow = on/.test(v) && !/setShaders\(on: boolean\) \{[^]{0,700}?setView/.test(v));

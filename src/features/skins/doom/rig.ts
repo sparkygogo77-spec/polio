@@ -72,7 +72,7 @@ export function cast(kind: Power, base: Pose, k: number, tip: number, t: number,
   const p: Pose = { ...base };
   if (kind === "gauntlet") { p.body = { r: [b[0] - 2, 16, 0] }; p.head = { r: [tip * 0.6, -14, 0] }; p.rightArm = { r: [aim + shake, -16, -2], p: [0, 0, 1.2] }; p.leftArm = { r: [22, 0, 22] }; }
   if (kind === "twin") { p.body = { r: [b[0] + 5, 0, 0] }; p.head = { r: [tip * 0.6 - 4, 0, 0] }; p.rightArm = { r: [aim - 5 + shake, 13, 0], p: [0, 0, 1.2] }; p.leftArm = { r: [aim - 5 - shake, -13, 0], p: [0, 0, 1.2] }; }
-  if (kind === "sphere") { const up = lerp(-128, -78 + tip, go); p.body = { r: [b[0] + lerp(-9, 14, go), 0, 0] }; p.head = { r: [lerp(-14, 2, go), 0, 0] }; p.rightArm = { r: [up + shake, 17, 0] }; p.leftArm = { r: [up - shake, -17, 0] }; }
+  if (kind === "sphere") { const up = lerp(-82, -78 + tip, go); p.body = { r: [b[0] + lerp(-9, 14, go), 0, 0] }; p.head = { r: [lerp(-14, 2, go), 0, 0] }; p.rightArm = { r: [up + shake, 17, 0] }; p.leftArm = { r: [up - shake, -17, 0] }; }
   if (kind === "nova") { const o = lerp(62, 100, go); p.body = { r: [b[0] + lerp(10, -13, go), 0, 0] }; p.head = { r: [lerp(16, -20, go), 0, 0] }; p.rightArm = { r: [lerp(-55, -12, go), 0, -o + shake] }; p.leftArm = { r: [lerp(-55, -12, go), 0, o - shake] }; }
   return mixPose(base, p, ease(k));
 }

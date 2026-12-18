@@ -10,7 +10,7 @@
  * +Z here, Blender right (+X) is +X, and Blender top (+Z) is +Y.
  */
 import { hurtRed, type V3 } from "@/features/hub/simRules";
-import { atRest, onRest } from "@/core/lib/atRest";
+import { watchStage } from "./engine/lifecycle";
 import { rng, sortClips } from "@/features/creatures/life";
 import { seeded, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
@@ -20,7 +20,7 @@ import { TrueLight } from "./float/light";
 import { ChargePlayer } from "./float/charge";
 import { AimOverlay } from "./aimOverlay";
 import { type AimShot } from "@/features/playtest/aim";
-import { Pace, Sun, watchInFrame } from "./engine/sun";
+import { Pace, Sun } from "./engine/sun";
 import { GenWorld } from "./genWorld";
 import { PlaceWorld } from "./placeWorld";
 import { GameLook, LOOK, fogState, type LookState } from "./gameLook";
@@ -55,6 +55,7 @@ import * as camclear from "./stage/camclear";
 import * as anvil from "./stage/anvil";
 import * as smart from "./stage/smart";
 import * as turn from "./stage/turn";
+import { StageLoop } from "./engine/loop";
 import { RoundStand } from "@/features/sandrounds/stand";
 import { TreeStand } from "@/features/animmap/tree/TreeStand";
 import { Companion } from "@/features/creatures/companion/companion";
@@ -94,7 +95,7 @@ export class ModelStage {
   originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
   radius = 1;
   center = new THREE.Vector3();
-  raf = 0;
+  readonly loop: StageLoop;
   ro: ResizeObserver;
   ray = new THREE.Raycaster();
   disposed = false;
@@ -184,7 +185,7 @@ export class ModelStage {
   clips: THREE.AnimationClip[] = [];
   /** 🎬 SIMONE: every clip the file carries (`clips` is what plays now). */
   allClips: THREE.AnimationClip[] = [];
-  lastPlay = 0;
+  readonly work = { steps: 0, calls: 0, triangles: 0 };
   /**
    * 🏮 MODELBOARD (J, 28 Nov 2026: "I should be able to press play to play the animation sequences and pause"): held
    * still on its frame while true; `seek` moves it by hand. Plays on a loop by itself until J pauses it.
@@ -262,54 +263,28 @@ export class ModelStage {
     this.ro.observe(host);
     this.resize();
     this.frameAll(false);
-    let last = performance.now();
-    const tick = (now: number) => {
-      if (this.disposed) return;
-      /* ⚙ ENGINE (J: "only render them when in frame when i need them"): out of frame the loop stops; `wake` starts it. */
-      if (!this.inFrame) { this.raf = 0; return; }
-      if (this.restLeft >= 0 && now >= this.restLeft) { this.raf = 0; return; }
+    this.loop = new StageLoop((now, elapsed) => {
+      if (this.disposed || !this.inFrame || (this.restLeft >= 0 && now >= this.restLeft)) {
+        this.loop.stop();
+        return;
+      }
       this.counts.ticks++;
-      const dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
-      this.stepTurn(now, dt);
-      this.raf = requestAnimationFrame(tick);
-    };
-    this.raf = requestAnimationFrame(tick);
+      this.stepTurn(now, elapsed);
+    });
+    this.loop.start();
     this.wakeLoop = () => {
       if (this.disposed || !this.inFrame) return;
       this.counts.woke++;
-      this.lastPlay = 0; this.lastDrawn = 0;
-      last = performance.now();
+      this.lastDrawn = 0;
       this.isDirty = true;
-      if (!this.raf) this.raf = requestAnimationFrame(tick);
+      this.loop.start();
     };
-    /* ⚡ BUILDERFAST: a view left alone for minutes holds its world until the first move (core/lib/atRest.ts). */
-    let seen = true;
-    /* 🗂 RATEDRAWER (J, 17 Dec: "They are spinning and the sandbox is getting laggy because of them"): a turntable left
-       on no longer keeps the loop awake for ever. Nobody touching the Builder for the calm wait (20 s) or the view going
-       out of frame stops it where it stands; the first move does not start it again (it was left, not asked for). */
-    this.restAgain = () => show(seen && (!atRest("still") || this.onPurpose));
-    const unrest = onRest("still", () => this.restAgain());
-    const stopSpin = () => { if (!this.turntable) return; this.turntable = false; this.counts.spinStopped++; this.restAgain(); };
-    const uncalm = onRest("calm", (rest) => { if (rest) stopSpin(); });
-    const unwatch = watchInFrame(host, (on) => { seen = on; if (!on) stopSpin(); this.restAgain(); });
-    this.unwatch = () => { unwatch(); unrest(); uncalm(); };
-    const show = (on: boolean) => {
-      if (on === this.inFrame) return;
-      this.inFrame = on;
-      if (!on || this.disposed) return;
-      /* Back in frame: at once, from where the clock is (nothing to load, nothing to compile). */
-      this.counts.woke++;
-      this.lastPlay = 0; this.lastDrawn = 0;
-      last = performance.now();
-      this.isDirty = true;
-      if (!this.raf) this.raf = requestAnimationFrame(tick);
-    };
+    this.unwatch = watchStage(this, host);
   }
 
   /** ⚙ ENGINE (tests/engine.mjs): what the view did: loop turns, frames drawn, shadow maps drawn, how sharp, in frame. */
   engineStats() {
-    return { ...this.counts, inFrame: this.inFrame, ratio: this.pace.ratio, sun: this.sun.stats(), sunDir: this.sun.dir.toArray(), near: this.camera.near, far: this.camera.far, calls: this.renderer.info.render.calls };
+    return { ...this.counts, inFrame: this.inFrame, ratio: this.pace.ratio, sun: this.sun.stats(), sunDir: this.sun.dir.toArray(), near: this.camera.near, far: this.camera.far, calls: this.work.calls, work: { ...this.work } };
   }
   pixelAt(...a: Parameters<typeof camera.pixelAt>) { return camera.pixelAt.call(this, ...a); }
   /**
@@ -441,6 +416,8 @@ export class ModelStage {
   /** 🧠 SMARTMOBS: the brains of this sandbox (`stage/smart.ts`): their switches, why one does what it does, what thinking costs. */
   smartSwitch(...a: Parameters<typeof smart.smartSwitch>) { return smart.smartSwitch.call(this, ...a); }
   smartReport(...a: Parameters<typeof smart.smartReport>) { return smart.smartReport.call(this, ...a); }
+  stepSmart(dt: number) { smart.stepSmart.call(this, dt); }
+  stepGodwalk(dt: number) { smart.stepGodwalk.call(this, dt); }
   smartState() { return smart.smartState.call(this); }
   shakeMode: ShakeMode = (() => { try { const v = localStorage.getItem("polio.sandbox.shake.v1"); return (SHAKE_MODES as string[]).includes(v ?? "") ? (v as ShakeMode) : "full"; } catch { return "full"; } })();
   shakeAmp = 0;
@@ -463,7 +440,7 @@ export class ModelStage {
   hitMarks: THREE.Group | null = null;
 
   /** Starts the loop if it had stopped (a still view), without losing the clock of a running one. */
-  wakeFights() { if (!this.raf) this.wakeLoop(); this.isDirty = true; }
+  wakeFights() { if (!this.loop.running) this.wakeLoop(); this.isDirty = true; }
   setShake(...a: Parameters<typeof fights.setShake>) { return fights.setShake.call(this, ...a); }
   shake(): ShakeMode { return this.shakeMode; }
   setSlow(...a: Parameters<typeof fights.setSlow>) { return fights.setSlow.call(this, ...a); }

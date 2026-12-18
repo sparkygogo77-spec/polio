@@ -117,14 +117,20 @@ export function touchApart(this: ModelStage) {
   type B = { id: string; x: number; z: number; r: number; gy: number; y: number; heading: number; caps: Cap[]; mass: number; set: (x: number, z: number) => void };
   const all: B[] = [];
   const add = (id: string, at: THREE.Vector3, r: number, heading: number, mass: number, set: (x: number, z: number) => void) => {
-    const s = this.shapeNow(id);
-    if (s?.shape.caps.length) all.push({ id, x: at.x, z: at.z, r, gy: at.y, y: 0, heading, caps: s.shape.caps, mass, set });
+    // Test the outer radii before walking a skeleton. Preserve pair order and
+    // re-read positions after each separation, including chain collisions.
+    all.push({ id, x: at.x, z: at.z, r, gy: at.y, y: 0, heading, caps: [], mass, set });
   };
   if (w) add("main", w.base, this.mainR * this.sized, this.life?.heading ?? 0, this.life ? massOf(this.mainR * this.sized) : 1e9, (x, z) => { w.base.x = x; w.base.z = z; });
   for (const g of this.guests) add(g.id, g.base, g.radius, g.heading, g.mass, (x, z) => { g.base.x = x; g.base.z = z; g.root.position.x = x; g.root.position.z = z; if (g.fighter) { g.fighter.x = x; g.fighter.z = z; } });
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
     const a = all[i]!, b = all[j]!;
-    if (Math.hypot(b.x - a.x, b.z - a.z) > a.r + b.r + 0.5) continue;
+    const dx = b.x - a.x, dz = b.z - a.z, reach = a.r + b.r + 0.5;
+    if (dx * dx + dz * dz > reach * reach) continue;
+    if (!a.caps.length) a.caps = this.shapeNow(a.id)?.shape.caps ?? [];
+    if (!a.caps.length) continue;
+    if (!b.caps.length) b.caps = this.shapeNow(b.id)?.shape.caps ?? [];
+    if (!b.caps.length) continue;
     const ax = a.x, az = a.z, bx = b.x, bz = b.z;
     separateBodies(a, b);
     if (a.x !== ax || a.z !== az) a.set(a.x, a.z);

@@ -18,6 +18,10 @@ export const lookOf = (m: THREE.Material) => { const s = m as THREE.MeshStandard
 
 /** True only while the stage draws its frame: the parts step aside for the one body then, and for nobody else. */
 let drawing = false;
+// Status rims follow the same bones as the opaque body. Keep the original
+// shells on their respective meshes for inspection and per-part editing.
+const outlines = new WeakMap<THREE.Mesh, THREE.Mesh>();
+export function registerOutline(part: THREE.Mesh, shell: THREE.Mesh) { outlines.set(part, shell); }
 const GONE = { matrixWorld: new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) } as unknown as THREE.Bone;
 const sphere = new THREE.Sphere(), at = new THREE.Vector3();
 /** A part's squares may grow to this many screen dots before the full body is drawn again. */
@@ -91,6 +95,8 @@ export class OneBody {
   /** Meshes it could not take when it was made (cloaked, half beamed in). */
   private others: THREE.Mesh[] = [];
   private changed = 0;
+  private rim: THREE.SkinnedMesh | null = null;
+  private readonly covered: THREE.Mesh[] = [];
   /** Its parts wear other materials than when it was made, and have for a while (a recolour, a beam or cloak that ended): make it again. */
   get stale() { return this.changed > 20; }
 
@@ -179,7 +185,49 @@ export class OneBody {
     for (const b of [this.near, this.far]) if (b && b.parent !== scene) scene.add(b);
   }
 
+  /** A single transparent pass over the same geometry. Untouched parts only.
+   * Keep the per-part path for far models and incomplete or mixed outlines. */
+  beginOutline() {
+    if (!this.near.visible) return;
+    let material: THREE.Material | undefined;
+    for (let i = 0; i < this.parts.length; i++) {
+      if (this.bones[i] === GONE) continue;
+      const part = this.parts[i]!.mesh, shell = outlines.get(part);
+      if (!shell?.visible || shell.parent !== part || shell.geometry !== part.geometry ||
+          Array.isArray(shell.material) || (material && material !== shell.material)) {
+        this.covered.length = 0;
+        return;
+      }
+      material = shell.material;
+      this.covered.push(shell);
+    }
+    if (!material) return;
+    if (!this.rim) {
+      const rim = new THREE.SkinnedMesh(this.near.geometry, material);
+      rim.name = "__one-outline";
+      rim.userData.outlineShell = true;
+      rim.bind(this.near.skeleton, this.near.bindMatrix);
+      rim.boundingSphere = this.near.boundingSphere;
+      rim.raycast = () => {};
+      rim.layers = new BodyLayers();
+      this.near.add(rim);
+      this.rim = rim;
+    }
+    this.rim.material = material;
+    this.rim.renderOrder = this.covered[0]!.renderOrder;
+    this.rim.visible = true;
+    for (const shell of this.covered) shell.visible = false;
+  }
+
+  endOutline() {
+    if (this.rim) this.rim.visible = false;
+    for (const shell of this.covered) shell.visible = true;
+    this.covered.length = 0;
+  }
+
   dispose() {
+    // All GPU resources on the rim belong to the near body or the stage.
+    this.rim?.removeFromParent();
     for (const p of this.parts) p.mesh.layers = p.layers;
     for (const b of [this.near, this.far]) { b?.removeFromParent(); b?.skeleton.dispose(); b?.geometry.dispose(); }
     const m = this.farOf?.material as THREE.MeshStandardMaterial | undefined;
@@ -205,7 +253,13 @@ export function drawAsOne(scene: THREE.Object3D, roots: THREE.Object3D[], camera
     b.ready(scene, camera.position, dots);
   }
   drawing = true;
-  try { draw(); } finally { drawing = false; }
+  try {
+    for (const body of mine.values()) body.beginOutline();
+    draw();
+  } finally {
+    for (const body of mine.values()) body.endOutline();
+    drawing = false;
+  }
 }
 /** What each creature of a scene is drawn as now (tests). */
 export const shownAs = (scene: THREE.Object3D) => [...(bodies.get(scene)?.values() ?? [])].map((b) => ({ shown: b.shown, parts: b.parts.length, faces: (b.near.geometry.index!.count / 6) | 0, far: b.far ? (b.far.geometry.index!.count / 6) | 0 : 0 }));

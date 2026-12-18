@@ -13,6 +13,7 @@ import { BONES, CLIPS, PALM, cast, fly, leap, mixPose, place, quat, skirt, solve
 import { Cape, N, SHEET, normals, sheetPoints } from "./cape";
 import { Ball, Beam, Sparks, type Look } from "./crackle";
 import { Bolts, Runes } from "./runes";
+import { Courtyard } from "./courtyard";
 import { dye } from "../dye";
 
 export interface Settings { wind: number; weight: number; stiff: number; air: number; energy: string; core: string; size: number; speed: number; cloth: string; steel: string; gold: string; cape: "red" | "green" }
@@ -29,17 +30,36 @@ function blockTexture(tones: string[], joints: boolean) {
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const row = Math.floor(y / 8), j = joints && (y % 8 === 7 || (x + row * 8) % 16 === 15); g.fillStyle = j ? tones[0]! : tones[1 + Math.floor(rand() ** 1.6 * (tones.length - 1))]!; g.fillRect(x, y, 1, 1); }
   const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
 }
-interface Block { mesh: THREE.Mesh; at: THREE.Vector3; hp: number; back: number }
+interface Block { mesh: THREE.Mesh; at: THREE.Vector3; hp: number; back: number; below?: Block }
 interface Shot { at: THREE.Vector3; dir: THREE.Vector3; size: number; ball: Ball; going: number }
 interface Burst { at: THREE.Vector3; size: number; t: number; long: number; ball: Ball; floor: Ball | null; seed: number }
 
 export class Stage {
+  private court: Courtyard;
+  private inspect = false;
+  private pullback = 0;
+  private nextCut = 0;
+  private falling: { mesh: THREE.Mesh; velocity: THREE.Vector3; spin: number; age: number }[] = [];
+  slow = false;
+  get stats() {
+    return { charge: this.firing ? this.charge : 0, depth: this.court.deepest, broken: this.hits + this.court.removed,
+      airborne: this.falling.length + this.bits.filter(b => b.life > 0).length, flight: this.flying, mask: this.suited, bursts: this.bursts.length, shots: this.shots.length };
+  }
+  camera(face: boolean) {
+    this.inspect = face;
+    Object.assign(this.view, face ? {yaw: this.yaw, pitch: 0.06, dist: 38} : {yaw: 0.32, pitch: 0.32, dist: 98});
+  }
+  cancelCast() {
+    this.court.stop();
+    this.firing = false;
+    this.charge = this.go = this.k = this.reach = 0;
+  }
   settings: Settings = { ...SETTINGS }; power: Power = "gauntlet"; onRead: (r: Readout) => void = () => {}; onReady: () => void = () => {}; onBad: () => void = () => {};
   private r: THREE.WebGLRenderer; private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(50, 1, 2, 3000); private comp: EffectComposer; private bloom: UnrealBloomPass; private sun: THREE.DirectionalLight; private size: ResizeObserver;
   private man: THREE.Group | null = null; private bones = new Map<string, THREE.Object3D>(); private cape = new Cape(); private sheet: THREE.BufferGeometry; private capeMat: THREE.MeshStandardMaterial; private body: { mat: THREE.MeshStandardMaterial; px: Uint8ClampedArray; tex: THREE.CanvasTexture }[] = []; private capePx: Uint8ClampedArray | null = null; private capes: { red: Uint8ClampedArray; green: Uint8ClampedArray } | null = null;
   private look: Look = { a: new THREE.Color(), b: new THREE.Color() }; private beam: Beam; private pair: [Beam, Beam]; private palms: [Ball, Ball]; private hit: Ball; private sparks: Sparks; private runes: [Runes, Runes]; private bolts: Bolts; private shots: Shot[] = []; private bursts: Burst[] = []; private glow = [new THREE.PointLight(), new THREE.PointLight()]; private blocks: Block[] = []; private bits: { m: THREE.Mesh; v: THREE.Vector3; w: THREE.Vector3; life: number }[] = []; private things: { dispose(): void }[] = [];
   private keys = new Set<string>(); private pos = new THREE.Vector3(0, 0, 0); private vel = new THREE.Vector3(); private yaw = 0; private flying = false; private sprint = false; private ground = true; private phase = 0; private pose: Pose = stand(0); private lean = 0;
-  private view = { yaw: 2.6, pitch: 0.2, dist: 112, at: new THREE.Vector3(0, 22, 0), shake: 0, fov: 50 }; private mouse = new THREE.Vector2(0, 0.1); private firing = false; private k = 0; private charge = 0; private go = 0; private reach = 0; private aim = new THREE.Vector3(0, 20, -300); private suited = true; private act: { name: string; t: number } | null = null; private hood = 0;
+  private view = { yaw: 0.32, pitch: 0.32, dist: 98, at: new THREE.Vector3(0, 22, 0), shake: 0, fov: 50 }; private mouse = new THREE.Vector2(0, 0.1); private firing = false; private k = 0; private charge = 0; private go = 0; private reach = 0; private aim = new THREE.Vector3(0, 20, -300); private suited = true; private act: { name: string; t: number } | null = null; private hood = 0;
   /** 🎭 DOOMBEAM (note 93): how far the suit reaches from the mask (pixels), where it is going, and the shader's handles. */
   private nano = { at: { value: new THREE.Vector3() }, r: { value: 200 }, col: { value: new THREE.Color() }, goal: 200 }; private attire: THREE.Mesh[] = []; private cloth: THREE.Mesh | null = null;
   private time = 0; private last = 0; private raf = 0; private dead = false; private frame = 0; private hits = 0; private tapW = -9; private tapS = -9; private drag: { x: number; y: number } | null = null; private off: (() => void)[] = []; private seen = true;
@@ -50,9 +70,10 @@ export class Stage {
     s.add(new THREE.HemisphereLight(0x9fb2e8, 0x6a6488, 3.1)); const sun = (this.sun = new THREE.DirectionalLight(0xfff0d8, 2.7)); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0012; sun.shadow.normalBias = 1.1; Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 10, far: 420 }); s.add(sun, sun.target); const back = new THREE.DirectionalLight(0x8fa8ff, 0.8); back.position.set(80, 60, -120); s.add(back);
     for (const g of this.glow) { g.decay = 1.7; g.distance = 420; s.add(g); }
     // the courtyard
-    const floorT = blockTexture(["#23222e", "#34333f", "#3b3a47", "#42414f", "#4a4958"], true); floorT.repeat.set(110, 110); const floor = new THREE.Mesh(new THREE.PlaneGeometry(1760, 1760), new THREE.MeshStandardMaterial({ map: floorT, roughness: 0.95 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
-    const stone = new THREE.MeshStandardMaterial({ map: blockTexture(["#2b2933", "#4d4b58", "#565462", "#5f5d6c", "#6a6878"], true), roughness: 0.9 }), cube = new THREE.BoxGeometry(16, 16, 16); this.things.push(floorT, floor.geometry, floor.material, stone, stone.map!, cube);
-    for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2 + 0.35, R = 190 + (i % 3) * 46, x = Math.round((Math.sin(a) * R) / 16) * 16, z = Math.round((Math.cos(a) * R) / 16) * 16, tall = 3 + (i % 3); for (let y = 0; y < tall; y++) for (const [dx, dz] of y === tall - 1 ? [[0, 0]] : [[0, 0], [1, 0], [0, 1], [1, 1]]) { const m = new THREE.Mesh(cube, stone), at = new THREE.Vector3(x + dx! * 16, y * 16 + 8, z + dz! * 16); m.position.copy(at); m.castShadow = m.receiveShadow = true; s.add(m); this.blocks.push({ mesh: m, at, hp: 1, back: 0 }); } }
+    const floorT = blockTexture(["#23222e", "#34333f", "#3b3a47", "#42414f", "#4a4958"], true); this.court = new Courtyard(floorT);
+    s.add(this.court.mesh);
+    const stone = new THREE.MeshStandardMaterial({ map: blockTexture(["#2b2933", "#4d4b58", "#565462", "#5f5d6c", "#6a6878"], true), roughness: 0.9 }), cube = new THREE.BoxGeometry(16, 16, 16); this.things.push(floorT, this.court, stone, stone.map!, cube);
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2 + 0.35, R = i % 3 === 0 ? 122 : 176 + (i % 3) * 46, x = Math.round((Math.sin(a) * R) / 16) * 16, z = Math.round((Math.cos(a) * R) / 16) * 16, tall = 3 + (i % 3); for (let y = 0; y < tall; y++) for (const [dx, dz] of y === tall - 1 ? [[0, 0]] : [[0, 0], [1, 0], [0, 1], [1, 1]]) { const m = new THREE.Mesh(cube, stone), at = new THREE.Vector3(x + dx! * 16, y * 16 + 8, z + dz! * 16); m.position.copy(at); m.castShadow = m.receiveShadow = true; s.add(m); this.blocks.push({ mesh: m, at, hp: 1, back: 0, below: this.blocks.find(b => b.at.x === at.x && b.at.z === at.z && b.at.y === at.y - 16) }); } }
     const bit = new THREE.BoxGeometry(4, 4, 4); this.things.push(bit); for (let i = 0; i < 90; i++) { const m = new THREE.Mesh(bit, stone); m.visible = false; m.castShadow = true; s.add(m); this.bits.push({ m, v: new THREE.Vector3(), w: new THREE.Vector3(), life: 0 }); }
     // power
     this.beam = new Beam(this.look); this.pair = [new Beam(this.look), new Beam(this.look)]; this.palms = [new Ball(this.look), new Ball(this.look)]; this.hit = new Ball(this.look); this.sparks = new Sparks(this.look); this.runes = [new Runes(this.look), new Runes(this.look)]; this.bolts = new Bolts(this.look, 12); for (const x of this.runes) { s.add(x.group); this.things.push(x); } s.add(this.bolts.mesh); this.things.push(this.bolts);
@@ -62,9 +83,9 @@ export class Stage {
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage)); geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setIndex([...SHEET.outer, ...SHEET.inner, ...SHEET.rim]);
     this.capeMat = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }); this.dress(this.capeMat, true); const cloth = (this.cloth = new THREE.Mesh(geo, this.capeMat)); cloth.castShadow = cloth.receiveShadow = true; cloth.frustumCulled = false; s.add(cloth); this.things.push(geo, this.capeMat);
     // picture
-    const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }); this.comp = new EffectComposer(r, target); this.comp.addPass(new RenderPass(s, this.cam)); this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.26, 0.5, 0.92); this.comp.addPass(this.bloom); this.comp.addPass(new OutputPass()); this.things.push(this.comp, this.bloom, target);
+    const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 }); this.comp = new EffectComposer(r, target); this.comp.addPass(new RenderPass(s, this.cam)); this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.26, 0.5, 0.92); this.comp.addPass(this.bloom); this.comp.addPass(new OutputPass()); this.things.push(this.comp, this.bloom, target);
     el.appendChild(r.domElement); Object.assign(r.domElement.style, { display: "block", width: "100%", height: "100%", touchAction: "none", cursor: "crosshair" });
-    this.size = new ResizeObserver(() => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; const d = Math.min(2, devicePixelRatio); r.setPixelRatio(d); r.setSize(w, h, false); this.comp.setPixelRatio(d); this.comp.setSize(w, h); this.cam.aspect = w / h; }); this.size.observe(el);
+    this.size = new ResizeObserver(() => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; const d = Math.min(1.5, devicePixelRatio); r.setPixelRatio(d); r.setSize(w, h, false); this.comp.setPixelRatio(d); this.comp.setSize(w, h); this.cam.aspect = w / h; }); this.size.observe(el);
     const eye = new IntersectionObserver((e) => { this.seen = e[e.length - 1]!.isIntersecting; this.wake(); }); eye.observe(el); this.off.push(() => eye.disconnect());
     this.listen(); this.tint(); this.load();
   }
@@ -72,8 +93,8 @@ export class Stage {
   private load() {
     const pic = new Image(); pic.src = "/skins/monarch-cape-red.png"; const green = new Image(); green.src = "/skins/monarch-cape.png";
     const take = (im: CanvasImageSource & { width: number; height: number }) => { const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d", { willReadFrequently: true })!; g.drawImage(im, 0, 0); const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; return { px: g.getImageData(0, 0, c.width, c.height).data.slice(), tex: t }; };
-    Promise.all([new GLTFLoader().loadAsync("/skins/monarch-live.glb"), pic.decode(), green.decode()]).then(([g]) => {
-      if (this.dead) return; const man = (this.man = g.scene); man.scale.setScalar(16); man.traverse((o) => { if (o.name in BONES) this.bones.set(o.name, o); if (!(o instanceof THREE.Mesh)) return; o.castShadow = true; o.receiveShadow = !/^mask/.test(o.name) && !/^mask/.test(o.parent?.name ?? ""); o.frustumCulled = false; const m = o.material as THREE.MeshStandardMaterial; if (this.body.some((b) => b.mat === m)) return; const t = take(m.map!.image as HTMLImageElement); m.map = t.tex; m.metalness = m.name === "steel" ? 0.35 : 0; m.roughness = m.name === "steel" ? 0.38 : 0.95; m.emissiveIntensity = 2.4; this.body.push({ mat: m, px: t.px, tex: t.tex }); this.things.push(m, t.tex); });
+    Promise.all([new GLTFLoader().loadAsync("/skins/monarch-a.glb"), pic.decode(), green.decode()]).then(([g]) => {
+      if (this.dead) return; const man = (this.man = g.scene); man.scale.setScalar(16); man.traverse((o) => { if (o.name === "cape" || o.name.startsWith("cape_")) { o.visible = false; return; } if (o.name in BONES) this.bones.set(o.name, o); if (!(o instanceof THREE.Mesh)) return; o.castShadow = true; o.receiveShadow = !/^mask/.test(o.name) && !/^mask/.test(o.parent?.name ?? ""); o.frustumCulled = false; const m = o.material as THREE.MeshStandardMaterial; if (this.body.some((b) => b.mat === m)) return; const t = take(m.map!.image as HTMLImageElement); m.map = t.tex; m.metalness = m.name === "steel" ? 0.35 : 0; m.roughness = m.name === "steel" ? 0.38 : 0.95; m.emissiveIntensity = 2.4; this.body.push({ mat: m, px: t.px, tex: t.tex }); this.things.push(m, t.tex); });
       // 🎭 DOOMBEAM: the hood, the mask and the skirts are suit only (gone when it is off); the body under it is a dark under-suit
       for (const m of this.body) this.dress(m.mat, false); man.traverse((o) => { if (!(o instanceof THREE.Mesh) || !/^(hood|mask|skirt)/.test(o.name.replace(/_blocks$/, "")) && !/^(hood|mask|skirt)/.test(o.parent?.name ?? "")) return; const c = (o.material as THREE.MeshStandardMaterial).clone(); this.dress(c, true); o.material = c; this.attire.push(o); this.things.push(c); });
       const t = take(this.settings.cape === "green" ? green : pic); this.capes = { red: take(pic).px, green: take(green).px }; this.capePx = t.px; this.capeMat.map = t.tex; this.capeMat.needsUpdate = true; this.things.push(t.tex); this.scene.add(man); this.recolour(); this.onReady(); this.wake();
@@ -102,9 +123,9 @@ export class Stage {
       sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
         varying vec3 vNanoW; uniform vec3 uNanoAt; uniform float uNanoR; uniform vec3 uNanoCol;`).replace("#include <map_fragment>", `#include <map_fragment>
         vec3 nanoC=floor(vNanoW*.999+.0005); float nanoN=fract(sin(dot(nanoC,vec3(12.9898,78.233,37.719)))*43758.5453); // one number a skin pixel
-        float nanoF=uNanoR-distance(vNanoW,uNanoAt)+(nanoN-.5)*6.;
+        float nanoF=uNanoR<.5 ? -10. : uNanoR-distance(vNanoW,uNanoAt)+(nanoN-.5)*6.;
         ${attire ? "if(nanoF<0.) discard;" : "if(nanoF<0.) diffuseColor.rgb=vec3(.035,.04,.045)*(.75+.5*nanoN)+uNanoCol*.02*step(.86,nanoN);"}
-        float nanoE=(1.-smoothstep(0.,3.5,abs(nanoF)))*step(nanoN,.82+.18*step(0.,nanoF));`).replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance*=mix(.12,1.,step(0.,nanoF));totalEmissiveRadiance+=uNanoCol*nanoE*(3.+4.*nanoN);");
+        float nanoE=(1.-smoothstep(0.,3.5,abs(nanoF)))*step(nanoN,.82+.18*step(0.,nanoF));`).replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance*=step(0.,nanoF);totalEmissiveRadiance+=uNanoCol*nanoE*(3.+4.*nanoN);");
     };
     m.needsUpdate = true;
   }
@@ -114,32 +135,44 @@ export class Stage {
   private listen() {
     const c = this.r.domElement, on = <K extends keyof HTMLElementEventMap>(t: HTMLElement | Window, k: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { t.addEventListener(k, f as EventListener, o); this.off.push(() => t.removeEventListener(k, f as EventListener, o)); }, host = this.el;
     on(host, "keydown", (e) => { if ((e.target as HTMLElement).matches("input,textarea") || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.code; if (!/^(Key[WASDHM]|Space|Shift(Left|Right)|Digit[1-4]|Arrow)/.test(k)) return; e.preventDefault(); e.stopPropagation(); if (e.repeat) return; this.keys.add(k); const t = performance.now() / 1000; if (k === "KeyW") { if (t - this.tapW < 0.3) this.sprint = true; this.tapW = t; } if (k === "Space") { if (t - this.tapS < 0.3) { this.toggleFly(); this.tapS = -9; } else { this.tapS = t; if (this.ground) { this.vel.y = 136; this.ground = false; } } } if (k === "KeyH" || k === "KeyM") this.toggleSuit(); });
-    on(host, "keyup", (e) => { this.keys.delete(e.code); if (e.code === "KeyW") this.sprint = false; }); on(host, "blur", () => { this.keys.clear(); }, { capture: true });
+    on(host, "keyup", (e) => { this.keys.delete(e.code); if (e.code === "KeyW") this.sprint = false; }); on(host, "blur", () => { this.keys.clear(); this.sprint = false; this.drag = null; this.cancelCast(); }, { capture: true });
     on(c, "contextmenu", (e) => e.preventDefault());
     on(c, "pointerdown", (e) => { host.focus({ preventScroll: true }); c.setPointerCapture(e.pointerId); this.point(e); if (e.button === 0) this.fire(true); else this.drag = { x: e.clientX, y: e.clientY }; });
     on(c, "pointermove", (e) => { this.point(e); if (!this.drag) return; this.view.yaw -= (e.clientX - this.drag.x) * 0.0075; this.view.pitch = clamp(this.view.pitch + (e.clientY - this.drag.y) * 0.005, -0.28, 1.25); this.drag = { x: e.clientX, y: e.clientY }; });
-    const up = (e: PointerEvent) => { if (e.type === "pointercancel" || e.button === 0) this.fire(false); if (e.type === "pointercancel" || e.button !== 0) this.drag = null; }; on(c, "pointerup", up); on(c, "pointercancel", up);
+    const up = (e: PointerEvent) => { if (e.type === "pointercancel") this.cancelCast(); else if (e.button === 0) this.fire(false); if (e.type === "pointercancel" || e.button !== 0) this.drag = null; }; on(c, "pointerup", up); on(c, "pointercancel", up);
     on(c, "wheel", (e) => { if (!e.ctrlKey) return; e.preventDefault(); this.view.dist = clamp(this.view.dist * (e.deltaY > 0 ? 1.1 : 0.9), 40, 260); }, { passive: false });
     const vis = () => this.wake(); document.addEventListener("visibilitychange", vis); this.off.push(() => document.removeEventListener("visibilitychange", vis));
   }
   private point(e: PointerEvent) { const b = this.r.domElement.getBoundingClientRect(); this.mouse.set(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2); }
-  fire(on: boolean) { if (on === this.firing) return; this.firing = on; if (on) { this.charge = 0; this.go = 0; this.reach = 0; } else if ((this.power === "sphere" || this.power === "nova") && this.charge > 0.12) this.let(); }
+  fire(on: boolean) { if (on === this.firing) return; this.firing = on; this.court.stop(); if (on) { this.nextCut = 0; this.charge = 0; this.go = 0; this.reach = 0; } else if ((this.power === "sphere" || this.power === "nova") && this.charge > 0.12) this.let(); }
   wake() { if (!this.raf && !this.dead && this.seen && !document.hidden) { this.last = performance.now(); this.raf = requestAnimationFrame(this.tick); } }
-  private tick = (now: number) => { this.raf = 0; if (this.dead || !this.seen || document.hidden) return; const dt = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000)); this.last = now; this.step(dt); this.comp.render(dt); this.raf = requestAnimationFrame(this.tick); };
+  private tick = (now: number) => { this.raf = 0; if (this.dead || !this.seen || document.hidden) return; const dt = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000)); this.last = now; const delta = this.slow ? dt * 0.3 : dt; this.step(delta); this.comp.render(delta); this.raf = requestAnimationFrame(this.tick); };
 
   /* ---- what a sight line or a beam meets ---- */
-  private meet(from: THREE.Vector3, dir: THREE.Vector3, far = 720): { at: THREE.Vector3; block: Block | null; dist: number } {
-    let best = far, block: Block | null = null; if (dir.y < -1e-4) best = Math.min(best, -from.y / dir.y);
+  private meet(from: THREE.Vector3, dir: THREE.Vector3, far = 1152): { at: THREE.Vector3; block: Block | null; dist: number } {
+    let best = this.court.trace(from, dir, far), block: Block | null = null;
     for (const b of this.blocks) { if (b.back > 0) continue; let lo = 0, hi = best; for (const a of ["x", "y", "z"] as const) { const i = 1 / (dir[a] || 1e-9), p = (b.at[a] - 8 - from[a]) * i, q = (b.at[a] + 8 - from[a]) * i; lo = Math.max(lo, Math.min(p, q)); hi = Math.min(hi, Math.max(p, q)); } if (lo < hi && lo < best && lo > 0) { best = lo; block = b; } }
     return { at: from.clone().addScaledVector(dir, best), block, dist: best };
   }
   private smash(b: Block, from: THREE.Vector3, hard: number) {
-    if (b.back > 0) return; b.back = 5; b.mesh.visible = false; this.hits++; let n = 0;
-    for (const q of this.bits) { if (q.life > 0) continue; q.life = 1.6 + Math.random() * 0.8; q.m.visible = true; q.m.position.copy(b.at).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(12)); q.v.copy(q.m.position).sub(from).normalize().multiplyScalar(hard * (0.5 + Math.random() * 0.8)); q.v.y += 40 + Math.random() * 70; q.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(14); if (++n > 8) break; }
+    if (b.back > 0) return; b.back = Infinity; b.mesh.visible = false; this.hits++;
+    this.fragments(b.at, from, hard);
   }
-  private burst(at: THREE.Vector3, size: number, floor: boolean, long = 0.75) { const ball = new Ball(this.look), f = floor ? new Ball(this.look, true) : null; this.scene.add(ball.mesh); if (f) this.scene.add(f.mesh); this.bursts.push({ at: at.clone(), size, t: 0, long, ball, floor: f, seed: Math.random() * 40 }); for (let i = 0; i < 46; i++) this.sparks.throw(at, new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.35, Math.random() - 0.5).normalize(), size * 3.6 * (0.4 + Math.random()), 0.2, size * 0.085, 0.95); this.view.shake = Math.min(1.6, this.view.shake + size / 60); for (const b of this.blocks) if (b.at.distanceTo(at) < size * 1.5 + 8) this.smash(b, at, 60 + size); }
+  private fragments(at: THREE.Vector3, from: THREE.Vector3, hard: number) {
+    let n = 0;
+    for (const q of this.bits) { if (q.life > 0) continue; q.life = 1.6 + Math.random() * 0.8; q.m.visible = true; q.m.position.copy(at).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(12)); q.v.copy(q.m.position).sub(from).normalize().multiplyScalar(hard * (0.5 + Math.random() * 0.8)); q.v.y += 40 + Math.random() * 70; q.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(14); if (++n > 8) break; }
+  }
+  private burst(at: THREE.Vector3, size: number, floor: boolean, long = 0.75) { const radius = size * 1.5, before = this.court.removed;
+    this.court.crater(at, radius);
+    if (this.court.removed > before) {
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4, ring = radius * 0.55;
+        this.fragments(new THREE.Vector3(at.x + Math.sin(a)*ring, 2, at.z + Math.cos(a)*ring), at, 110);
+      }
+    }
+    const ball = new Ball(this.look), f = floor ? new Ball(this.look, true) : null; this.scene.add(ball.mesh); if (f) this.scene.add(f.mesh); this.bursts.push({ at: at.clone(), size, t: 0, long, ball, floor: f, seed: Math.random() * 40 }); for (let i = 0; i < 46; i++) this.sparks.throw(at, new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.35, Math.random() - 0.5).normalize(), size * 3.6 * (0.4 + Math.random()), 0.2, size * 0.085, 0.95); this.view.shake = Math.min(1.6, this.view.shake + size / 60); for (const b of this.blocks) if (b.at.distanceTo(at) < size * 1.5 + 8) this.smash(b, at, 50 + 150 * (1 - b.at.distanceTo(at) / (radius + 8))); }
   /** Lets a held power go. */
-  private let() { const s = (this.settings.size / 100) * (0.35 + 0.65 * this.charge); this.go = 0.0001; if (this.power === "nova") { const at = this.pos.clone().setY(this.pos.y + 14); this.burst(at, 66 * s, this.pos.y < 30, 1.05); return; } const ball = new Ball(this.look), at = this.palms[0].mesh.position.clone(), dir = this.aim.clone().sub(at).normalize(); this.scene.add(ball.mesh); this.shots.push({ at, dir, size: 17 * s, ball, going: 0 }); this.view.shake += 0.5; }
+  private let() { const s = (this.settings.size / 100) * (0.35 + 0.65 * this.charge); this.go = 0.0001; if (this.power === "nova") { const at = this.pos.clone().setY(this.pos.y + 14); this.burst(at, 96 * s, this.pos.y < 30, 1.05); return; } const ball = new Ball(this.look), at = this.palms[0].mesh.position.clone(), dir = this.aim.clone().sub(at).normalize(); this.scene.add(ball.mesh); this.shots.push({ at, dir, size: 17 * s, ball, going: 0 }); this.view.shake += 0.5; }
 
   /* ---- one frame ---- */
   step(dt: number) {
@@ -150,19 +183,25 @@ export class Stage {
     if (this.flying) vel.y = damp(vel.y, ((keys.has("Space") ? 1 : 0) - (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 1 : 0)) * 120, 5, dt); else vel.y -= 430 * dt;
     pos.addScaledVector(vel, dt); const R = Math.hypot(pos.x, pos.z); if (R > 640) { pos.x *= 640 / R; pos.z *= 640 / R; } if (pos.y > 260) { pos.y = 260; vel.y = Math.min(0, vel.y); }
     for (const b of this.blocks) { if (b.back > 0 || pos.y + 32 < b.at.y - 8 || pos.y > b.at.y + 7) continue; const dx = pos.x - b.at.x, dz = pos.z - b.at.z, ox = 13 - Math.abs(dx), oz = 13 - Math.abs(dz); if (ox > 0 && oz > 0) { if (pos.y > b.at.y + 2 && vel.y <= 0) { pos.y = b.at.y + 8; vel.y = 0; this.ground = true; } else if (ox < oz) { pos.x += Math.sign(dx) * ox; vel.x = 0; } else { pos.z += Math.sign(dz) * oz; vel.z = 0; } } }
-    if (pos.y <= 0) { if (!this.ground && vel.y < -120) view.shake += 0.25; pos.y = 0; vel.y = 0; this.ground = true; if (this.flying && keys.has("ShiftLeft")) this.flying = false; } else if (vel.y < -12 || this.flying) this.ground = false;
+    const support = this.court.height(pos.x, pos.z);
+    if (support < -32 && pos.y <= 0 && !this.flying) this.toggleFly();
+    if (pos.y <= Math.max(-32, support)) { if (!this.ground && vel.y < -120) view.shake += 0.25; pos.y = Math.max(-32, support); vel.y = 0; this.ground = true; if (this.flying && keys.has("ShiftLeft")) this.flying = false; } else if (vel.y < -12 || this.flying) this.ground = false;
     const speed = Math.hypot(vel.x, vel.z);
 
     // the camera, then what the pointer is on
-    view.shake = damp(view.shake, 0, 5, dt); view.fov = damp(view.fov, 48 + clamp(speed / 340, 0, 1) * 15 + (this.sprint && speed > 60 ? 5 : 0) + this.k * 2.5, 6, dt); view.at.x = damp(view.at.x, pos.x + vel.x * 0.05, 9, dt); view.at.z = damp(view.at.z, pos.z + vel.z * 0.05, 9, dt); view.at.y = damp(view.at.y, pos.y + 23, 9, dt);
-    const cp = Math.cos(view.pitch), off = new THREE.Vector3(Math.sin(view.yaw) * cp, Math.sin(view.pitch), Math.cos(view.yaw) * cp), side = new THREE.Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw)), look = view.at.clone().addScaledVector(side, 9); cam.fov = view.fov; const clear = this.meet(look, off, view.dist + 6); cam.position.copy(look).addScaledVector(off, clear.block ? Math.max(26, clear.dist - 6) : view.dist); cam.position.y = Math.max(3, cam.position.y); const q = view.shake; cam.position.add(new THREE.Vector3(Math.sin(t * 41) * q, Math.sin(t * 53 + 1) * q, Math.sin(t * 47 + 2) * q)); cam.lookAt(look); cam.rotation.z += Math.sin(t * 37) * q * 0.004; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-    const ray = new THREE.Vector3(this.mouse.x, this.mouse.y, 0.5).unproject(cam).sub(cam.position).normalize(), near = view.dist * 0.9, see = this.meet(cam.position.clone().addScaledVector(ray, near), ray); this.aim.lerp(see.at, 1 - Math.exp(-22 * dt));
+    view.shake = damp(view.shake, 0, 5, dt); view.fov = damp(view.fov, 48 + clamp(speed / 340, 0, 1) * 15 + (this.sprint && speed > 60 ? 5 : 0) + this.k * 2.5, 6, dt); view.at.x = damp(view.at.x, pos.x + vel.x * 0.05, 9, dt); view.at.z = damp(view.at.z, pos.z + vel.z * 0.05, 9, dt); view.at.y = damp(view.at.y, pos.y + (this.inspect ? 27 : 23), 9, dt);
+    const nova = this.power === "nova" && !this.inspect;
+    const spread = nova && this.bursts.length ? 1 : nova && this.firing ? this.charge : 0;
+    this.pullback = damp(this.pullback, spread, spread > 0 ? 6 : 3, dt);
+    const distance = view.dist + 135 * this.pullback, pitch = view.pitch + 0.42 * this.pullback;
+    const cp = Math.cos(pitch), off = new THREE.Vector3(Math.sin(view.yaw) * cp, Math.sin(pitch), Math.cos(view.yaw) * cp), side = new THREE.Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw)), look = view.at.clone().addScaledVector(side, this.inspect ? 0 : 10); cam.fov = view.fov; const clear = this.meet(look, off, distance + 6); cam.position.copy(look).addScaledVector(off, clear.block ? Math.max(26, clear.dist - 6) : distance); cam.position.y = Math.max(3, cam.position.y); const q = view.shake; cam.position.add(new THREE.Vector3(Math.sin(t * 41) * q, Math.sin(t * 53 + 1) * q, Math.sin(t * 47 + 2) * q)); cam.lookAt(look); cam.rotation.z += Math.sin(t * 37) * q * 0.004; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    const ray = new THREE.Vector3(this.mouse.x, this.mouse.y, 0.5).unproject(cam).sub(cam.position).normalize(), near = cam.position.distanceTo(look) * 0.9, see = this.meet(cam.position.clone().addScaledVector(ray, near), ray); this.aim.lerp(see.at, 1 - Math.exp(-22 * dt));
 
     // how he holds himself
-    const holds = this.power === "sphere" || this.power === "nova"; if (this.firing) this.charge = Math.min(1, this.charge + dt / 1.5); if (this.go > 0) { this.go += dt / 0.55; if (this.go > 1) this.go = 0; } const busy = this.firing || this.go > 0; this.k = damp(this.k, busy ? 1 : 0, busy ? 17 : 6, dt); const chest = pos.clone().setY(pos.y + 20), to = this.aim.clone().sub(chest), flat = Math.hypot(to.x, to.z), turnTo = this.k > 0.25 && this.power !== "nova" ? Math.atan2(to.x, to.z) : speed > 6 ? Math.atan2(vel.x, vel.z) : this.yaw; let d = ((turnTo - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; const was = this.yaw; this.yaw += d * (1 - Math.exp(-(this.k > 0.25 ? 13 : 9) * dt)); this.lean = damp(this.lean, clamp(((this.yaw - was) / dt) * speed * 0.035, -14, 14), 7, dt);
+    const holds = this.power === "sphere" || this.power === "nova"; if (this.firing) this.charge = Math.min(1, this.charge + dt / (this.power === "sphere" ? 1.2 : this.power === "nova" ? 1.8 : 0.7)); if (this.go > 0) { this.go += dt / 0.55; if (this.go > 1) this.go = 0; } const busy = this.firing || this.go > 0; this.k = damp(this.k, busy ? 1 : 0, busy ? 17 : 6, dt); const chest = pos.clone().setY(pos.y + 20), to = this.aim.clone().sub(chest), flat = Math.hypot(to.x, to.z), turnTo = this.k > 0.25 && this.power !== "nova" ? Math.atan2(to.x, to.z) : speed > 6 ? Math.atan2(vel.x, vel.z) : this.yaw; let d = ((turnTo - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; const was = this.yaw; this.yaw += d * (1 - Math.exp(-(this.k > 0.25 ? 13 : 9) * dt)); this.lean = damp(this.lean, clamp(((this.yaw - was) / dt) * speed * 0.035, -14, 14), 7, dt);
     const ahead = (vel.x * Math.sin(this.yaw) + vel.z * Math.cos(this.yaw)) / Math.max(1, speed); this.phase += ((speed * (ahead < -0.3 ? -1 : 1)) / (69 + clamp((speed - 69) / 27, 0, 1) * 22)) * dt; let P: Pose;
     if (this.flying) P = fly(t, clamp((speed - 60) / 170, 0, 1) * (ahead > 0.4 ? 1 : 0.25)); else if (!this.ground) P = leap(vel.y); else P = mixPose(stand(t), stride(this.phase, clamp((speed - 72) / 24, 0, 1)), clamp(speed / 46, 0, 1));
-    if (this.act) { const c = CLIPS.find((x) => x.name === this.act!.name)!; this.act.t += dt / c.seconds; const a = Math.min(1, this.act.t), p = c.pose(a); this.hood = -(p.hood?.r?.[0] ?? 0); P = { ...P, rightArm: p.rightArm!, leftArm: p.leftArm!, head: p.head!, ...(p.mask ? { mask: p.mask } : {}) }; if (this.act.name === "mask_off" && a > 0.55) this.nano.goal = 0; if (a >= 1) this.act = null; }
+    if (this.act) { const c = CLIPS.find((x) => x.name === this.act!.name)!; this.act.t += dt / (this.act.name === "suit_on" ? 0.5 : 0.65); const a = Math.min(1, this.act.t), p = c.pose(a); this.hood = -(p.hood?.r?.[0] ?? 0); P = { ...P, rightArm: p.rightArm!, leftArm: p.leftArm!, head: p.head!, ...(p.mask ? { mask: p.mask } : {}) }; if (this.act.name === "mask_off" && a > 0.55) this.nano.goal = 0; if (a >= 1) this.act = null; }
     const tip = (-Math.atan2(to.y, Math.max(8, flat)) * 180) / Math.PI; P = cast(this.power, P, this.k, clamp(tip, -70, 55), t, holds ? (this.go > 0 ? clamp(this.go * 5, 0, 1) : 0) : 0); this.pose = mixPose(this.pose, skirt({ ...P, root: { p: P.root?.p, r: [P.root?.r?.[0] ?? 0, 0, -this.lean] } }), 1 - Math.exp(-21 * dt)); const u = this.pose.root!, lift = this.power === "nova" ? this.k * 5 * (this.ground ? 1 : 0) : 0;
     const full: Pose = { ...this.pose, root: { p: [pos.x + (u.p?.[0] ?? 0), pos.y + (u.p?.[1] ?? 0) + lift, pos.z + (u.p?.[2] ?? 0)], r: [u.r?.[0] ?? 0, (this.yaw * 180) / Math.PI, u.r?.[2] ?? 0] }, hood: { r: [-this.hood, 0, 0], p: [0, -this.hood / 98, -this.hood / 163] } }, M = solve(full);
     for (const [n, o] of this.bones) { const [parent, piv] = BONES[n]!, base: V3 = parent ? BONES[parent]![1] : [0, 0, 0], m = full[n], g = quat(m?.r); o.position.set((piv[0] - base[0] + (m?.p?.[0] ?? 0)) / 16, (piv[1] - base[1] + (m?.p?.[1] ?? 0)) / 16, (piv[2] - base[2] + (m?.p?.[2] ?? 0)) / 16); o.quaternion.set(g[0], g[1], g[2], g[3]); }
@@ -171,9 +210,37 @@ export class Stage {
     // the cape meets only real air: a wandering breeze, and whatever his powers throw back at him
     const w = S.wind * 0.55, blow: V3 = [Math.sin(t * 0.31) * w + Math.sin(t * 1.7) * w * 0.35, Math.sin(t * 0.9) * w * 0.12, Math.cos(t * 0.23) * w + Math.sin(t * 2.3 + 1) * w * 0.3]; if (this.k > 0.02) { const push = this.k * (this.power === "nova" ? 0 : this.power === "sphere" ? (this.go > 0 ? 120 : 24) : 74 + Math.sin(t * 19) * 16); blow[0] -= Math.sin(this.yaw) * push; blow[2] -= Math.cos(this.yaw) * push; if (this.power === "nova") blow[1] += this.k * (this.go > 0 ? 190 : 60); }
     this.cape.step(dt, M, blow, 0.3); const at = this.sheet.attributes.position as THREE.BufferAttribute, no = this.sheet.attributes.normal as THREE.BufferAttribute, nn = normals(this.cape.x); sheetPoints(this.cape.x, at.array as Float32Array, nn); (no.array as Float32Array).set(nn); for (let i = 0; i < N * 3; i++) no.array[N * 3 + i] = -nn[i]!; at.needsUpdate = no.needsUpdate = true;
+    if (this.flying) {
+      for (const leg of ["rightLeg", "leftLeg"]) {
+        const boot = V(place(M[leg]!, [leg === "rightLeg" ? -2 : 2, 0, 0]));
+        this.sparks.throw(boot, new THREE.Vector3(0, -1, 0), 85, 0.16, 2.4, 0.26);
+      }
+    }
     this.powers(dt, M); this.sparks.step(dt, t);
-    for (const b of this.blocks) if (b.back > 0) { b.back -= dt; if (b.back <= 0) { if (pos.distanceTo(b.at) < 40) b.back = 0.5; else { b.hp = 1; b.mesh.visible = true; b.mesh.scale.setScalar(0.01); } } } else if (b.mesh.scale.x < 1) b.mesh.scale.setScalar(Math.min(1, b.mesh.scale.x + dt * 4));
-    for (const b of this.bits) if (b.life > 0) { b.life -= dt; b.v.y -= 430 * dt; b.m.position.addScaledVector(b.v, dt); if (b.m.position.y < 2) { b.m.position.y = 2; b.v.set(b.v.x * 0.6, Math.abs(b.v.y) * 0.3, b.v.z * 0.6); b.w.multiplyScalar(0.6); } b.m.rotation.x += b.w.x * dt; b.m.rotation.y += b.w.y * dt; b.m.scale.setScalar(clamp(b.life * 2.5, 0, 1)); if (b.life <= 0) b.m.visible = false; }
+    // Towers are stored from the footing up. Remove unsupported sections in that same order.
+    for (const b of this.blocks) {
+      if (b.back > 0) continue;
+      if (b.at.y === 8 ? this.court.height(b.at.x, b.at.z) < 0 : b.below && b.below.back > 0)
+        {
+          b.back = Infinity;
+          this.hits++;
+          this.falling.push({ mesh: b.mesh, velocity: new THREE.Vector3(rand()*38-19, 0, rand()*38-19), spin: rand()*4-2, age: 0 });
+        }
+    }
+    for (let i = this.falling.length - 1; i >= 0; i--) {
+      const b = this.falling[i]!, at = b.mesh.position;
+      b.velocity.y -= 430 * dt;
+      at.addScaledVector(b.velocity, dt);
+      b.mesh.rotation.x += b.spin * dt;
+      b.mesh.rotation.z += b.spin * dt * 0.7;
+      b.age += dt;
+      if (at.y <= this.court.height(at.x, at.z) + 8 || b.age > 2.1) {
+        b.mesh.visible = false;
+        this.fragments(at, at.clone().setY(at.y - 5), 68);
+        this.falling.splice(i, 1);
+      }
+    }
+    for (const b of this.bits) if (b.life > 0) { b.life -= dt; b.v.y -= 430 * dt; b.m.position.addScaledVector(b.v, dt); const y = this.court.height(b.m.position.x,b.m.position.z) + 2; if (b.m.position.y < y) { b.m.position.y = y; b.v.set(b.v.x * 0.6, Math.abs(b.v.y) * 0.3, b.v.z * 0.6); b.w.multiplyScalar(0.6); } b.m.rotation.x += b.w.x * dt; b.m.rotation.y += b.w.y * dt; b.m.scale.setScalar(clamp(b.life * 2.5, 0, 1)); if (b.life <= 0) b.m.visible = false; }
     { const a = view.yaw + 0.75; this.sun.position.set(pos.x + Math.sin(a) * 150, pos.y + 170, pos.z + Math.cos(a) * 150); } // always over your shoulder, so he is lit from where you look
      this.sun.target.position.copy(pos);
     if (this.frame % 6 === 0) { const a = (N - 8) * 3, top0 = 7 * 3, x = this.cape.x; this.onRead({ speed: speed / 16, air: !this.ground, lift: Math.round((Math.atan2(Math.hypot(x[a]! - x[top0]!, x[a + 2]! - x[top0 + 2]!), Math.max(0.01, x[top0 + 1]! - x[a + 1]!)) * 180) / Math.PI), power: Math.round(this.k * 100) / 100, hits: this.hits, frame: this.frame }); }
@@ -184,7 +251,8 @@ export class Stage {
   private suit(dt: number) {
     const n = this.nano, mask = this.bones.get("mask"); if (!mask || !this.man) return; this.man.updateMatrixWorld(true); mask.getWorldPosition(n.at.value); n.col.value.copy(this.look.a).lerp(this.look.b, 0.2);
     const r = n.r.value, going = Math.abs(n.goal - r) > 0.5; if (!going) return;
-    n.r.value = n.goal > r ? Math.min(n.goal, r + dt * (30 + 2.6 * r)) : Math.max(0, r - dt * (40 + 1.6 * r)); if (n.r.value > 120 && n.goal > 120) n.r.value = n.goal;
+    n.r.value = n.goal > r ? Math.min(n.goal, r + 104 * dt) : Math.max(0, Math.min(r, 54) - 190 * dt);
+    if (n.r.value > 54 && n.goal > 54) n.r.value = n.goal;
     const R = n.r.value, out = n.goal > r ? 1 : -1; for (const o of this.attire) o.castShadow = R > 20; if (this.cloth) this.cloth.castShadow = R > 30;
     if (R > 0.5 && R < 70) { for (let i = 0, m = Math.ceil(dt * 260); i < m; i++) { const u = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), p = n.at.value.clone().addScaledVector(u, R * (0.85 + Math.random() * 0.2)); if (p.y < this.pos.y + 1 || p.distanceTo(this.pos.clone().setY(this.pos.y + 16)) > 30) continue; this.sparks.throw(p, u.multiplyScalar(out), 22, 0.6, 0.85, 0.32); } this.glow[1]!.position.copy(n.at.value); this.glow[1]!.intensity = Math.max(this.glow[1]!.intensity, 1700 * Math.sin(Math.PI * Math.min(1, R / 70))); }
   }
@@ -197,17 +265,33 @@ export class Stage {
       const p = on ? clamp((k - 0.55) * 3.2, 0, 1) : clamp(k * 1.6 - 0.35, 0, 1), from = kind === "gauntlet" ? R : R.clone().add(L).multiplyScalar(0.5), dir = this.aim.clone().sub(from).normalize(), hit = this.meet(from, dir), breathe = 1 + Math.sin(t * 23) * 0.035 + Math.sin(t * 9.1) * 0.05;
       if (p > 0.01) {
         this.reach = on ? Math.min(hit.dist, this.reach + dt * 1500) : Math.min(hit.dist, this.reach); const tip = from.clone().addScaledVector(dir, this.reach), there = this.reach >= hit.dist - 1; end = tip; shine = p;
-        if (kind === "gauntlet") { const start = from.clone().addScaledVector(dir, 2.2); this.beam.set(start, tip, 11 * z * breathe * (0.35 + 0.65 * p), p, t); this.palms[0].set(start, 8 * z * breathe * p, p, t, 0, 0, 3); }
-        else { const meet = from.clone().addScaledVector(dir, Math.min(30, this.reach * 0.5)), wide = 16 * z * breathe * (0.35 + 0.65 * p); this.pair[0].set(R, meet, 6.5 * z * p, p, t, 0); this.pair[1].set(L, meet, 6.5 * z * p, p, t + 9, 3); if (this.reach > 34) this.beam.set(meet, tip, wide, p, t); this.palms[0].set(R, 5 * z * p, p, t, 0, 0, 1); this.palms[1].set(L, 5 * z * p, p, t, 0, 0, 8); this.hit.set(meet, 12 * z * breathe * p, p, t, 0, 0, 5); }
-        if (there) { const big = (kind === "twin" ? 25 : 16) * z; if (kind === "gauntlet") this.hit.set(tip, big * breathe * p, p, t * 1.2, 0, 0, 12); if (Math.random() < dt * 70) this.sparks.throw(tip, dir.clone().multiplyScalar(-0.5).setY(0.4), 70, 0.9, 1.5 * z, 0.7); if (hit.block) { hit.block.hp -= dt * (kind === "twin" ? 4 : 2.2); hit.block.mesh.scale.setScalar(1 + Math.sin(t * 70) * 0.018); if (hit.block.hp <= 0) this.smash(hit.block, from, 120); } }
+        if (kind === "gauntlet") { const start = from.clone().addScaledVector(dir, 2.2); this.beam.set(start, tip, (7 + 6 * this.charge) * z * breathe * (0.35 + 0.65 * p), p, t); this.palms[0].set(start, 8 * z * breathe * p, p, t, 0, 0, 3); }
+        else {
+          const spread = R.clone().sub(L).normalize().multiplyScalar(11);
+          for (const i of [0, 1] as const) {
+            const hand = i ? L : R;
+            this.pair[i].set(hand, tip.clone().addScaledVector(spread, i ? -1 : 1), (4.4 + 2.4*this.charge)*z*p, p, t + 9*i, 3*i);
+            this.palms[i].set(hand, 5*z*p, p, t, 0, 0, 1 + i*7);
+          }
+        }
+        if (there && hit.dist < 1152) {
+          const twin = kind === "twin", big = (twin ? 25 : 16) * z;
+          this.hit.set(tip, big * breathe * p, p, t * 1.2, 0, 0, 12);
+          if (on && !hit.block && tip.y <= 1 && t >= this.nextCut) {
+            this.nextCut = t + 0.065;
+            const before = this.court.removed;
+            this.court.split(tip, dir, twin);
+            if (this.court.removed > before) this.fragments(tip, tip.clone().setY(tip.y - 6), 80);
+          }
+          if (Math.random() < dt * 70) this.sparks.throw(tip, dir.clone().multiplyScalar(-0.5).setY(0.4), 70, 0.9, 1.5 * z, 0.7); if (hit.block) { hit.block.hp -= dt * (kind === "twin" ? 4 : 2.2); hit.block.mesh.scale.setScalar(1 + Math.sin(t * 70) * 0.018); if (hit.block.hp <= 0) this.smash(hit.block, from, 120); } }
         for (let i = 0; i < 2; i++) if (Math.random() < dt * 60) this.sparks.throw(from.clone().addScaledVector(dir, Math.random() * Math.min(this.reach, 180)), dir, 60, 0.75, 1.9 * z, 0.7); if (on) this.view.shake = Math.max(this.view.shake, (kind === "twin" ? 0.34 : 0.17) * p);
       } else this.reach = 0;
     } else if (on) {
-      const c = this.charge, mid = kind === "sphere" ? R.clone().add(L).multiplyScalar(0.5).add(new THREE.Vector3(0, 7 + c * 9, 0)) : this.pos.clone().setY(this.pos.y + 17), size = (kind === "sphere" ? 6 + 22 * c : 5 + 12 * c) * z * (1 + Math.sin(t * 17) * 0.03 * (1 + c)); shine = 0.25 + c * 0.6; end = mid;
+      const c = this.charge, mid = kind === "sphere" ? R.clone().add(L).multiplyScalar(0.5).add(new THREE.Vector3(Math.sin(this.yaw) * (6 + c * 6), 2, Math.cos(this.yaw) * (6 + c * 6))) : this.pos.clone().setY(this.pos.y + 17), size = (kind === "sphere" ? 6 + 22 * c : 5 + 12 * c) * z * (1 + Math.sin(t * 17) * 0.03 * (1 + c)); shine = 0.25 + c * 0.6; end = mid;
       if (kind === "sphere") this.palms[0].set(mid, size, clamp(c * 5, 0, 1) * k, t, 0, 1, 2); else { this.palms[0].set(R, size * 0.62, k, t, 0, 1, 2); this.palms[1].set(L, size * 0.62, k, t, 0, 1, 9); this.hit.set(this.pos.clone().setY(this.pos.y + 18), (26 + c * 22) * z, k * 0.9 * c, t, 1, 1, 4); }
       if (Math.random() < dt * 60) { const a = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.4, Math.random() - 0.5).normalize(), o = mid.clone().addScaledVector(a, size * 2.6 + 12); this.sparks.throw(o, a.negate(), size * 3.4 + 40, 0.1, 1.2 * z, 0.5); } this.view.shake = Math.max(this.view.shake, c * 0.22);
     }
-    for (const s of [...this.shots]) { const far = 430 * dt, m = this.meet(s.at, s.dir, 900); s.going += far; if (m.dist <= far + s.size * 0.3 || s.going > 900) { this.burst(m.dist <= far + s.size * 0.3 ? m.at : s.at, s.size * 3.4, s.at.y < 60, 0.85); s.ball.dispose(); this.scene.remove(s.ball.mesh); this.shots.splice(this.shots.indexOf(s), 1); continue; } s.at.addScaledVector(s.dir, far); s.ball.set(s.at, s.size * 1.35, 1, t, 0, 0, 6); if (Math.random() < dt * 80) this.sparks.throw(s.at, s.dir.clone().negate(), 40, 0.8, s.size * 0.09, 0.7); shine = 1; end = s.at; }
+    for (const s of [...this.shots]) { const far = 512 * dt, m = this.meet(s.at, s.dir, 900); s.going += far; if (m.dist <= far + s.size * 0.3 || s.going > 900) { this.burst(m.dist <= far + s.size * 0.3 ? m.at : s.at, s.size * 2.82, s.at.y < 60, 0.85); s.ball.dispose(); this.scene.remove(s.ball.mesh); this.shots.splice(this.shots.indexOf(s), 1); continue; } s.at.addScaledVector(s.dir, far); s.ball.set(s.at, s.size * 1.35, 1, t, 0, 0, 6); if (Math.random() < dt * 80) this.sparks.throw(s.at, s.dir.clone().negate(), 40, 0.8, s.size * 0.09, 0.7); shine = 1; end = s.at; }
     for (const b of [...this.bursts]) { b.t += dt / b.long; if (b.t >= 1) { b.ball.dispose(); this.scene.remove(b.ball.mesh); if (b.floor) { b.floor.dispose(); this.scene.remove(b.floor.mesh); } this.bursts.splice(this.bursts.indexOf(b), 1); continue; } const out = 1 - (1 - b.t) ** 3, p = b.t < 0.1 ? b.t * 10 : 1 - Math.max(0, (b.t - 0.45) / 0.55) ** 1.6; b.ball.set(b.at, b.size * (0.25 + 1.05 * out), p, t, clamp(0.25 + out * 0.75, 0, 0.94), 0, b.seed); b.floor?.set(b.at.clone().setY(0.6), b.size * (0.3 + 1.75 * out), p * 0.95, t, clamp(0.3 + out * 0.7, 0, 0.95), 0, b.seed + 5); shine = Math.max(shine, p * 1.6); end = b.at; }
     // circles of runes round the hands that cast, and lightning off them while he holds
     { const way = this.aim.clone().sub(R.clone().add(L).multiplyScalar(0.5)).normalize(), power = on || this.go > 0 ? k : 0; this.runes[0].set(R, way, 7.5 * z, power, t, dt); this.runes[1].set(L, way, 7.5 * z, kind === "gauntlet" ? 0 : power, t + 3, dt);

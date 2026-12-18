@@ -6,7 +6,7 @@
  */
 import * as THREE from "three";
 import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import table from "@/data/lightmobs.json";
+import table from "@/data/lightmobs.json" with { type: "json" };
 import { lightPath } from "./lightPath";
 import { farOfScene, lookOf } from "./oneBody";
 

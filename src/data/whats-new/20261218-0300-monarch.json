@@ -1,0 +1,9 @@
+{
+  "commit":"lane",
+  "at":"2026-12-18T03:00:00Z",
+  "added":[
+    {"words":"Try Doctor Doom’s four powers against stone towers, watch the mask form in slow motion and rate each effect. Reset restores the courtyard and keeps your scores.","where":"[data-sandui-open=\"doom\"]","open":[],"in":"Sandbox → Interfaces → Doctor Doom"},
+    {"words":"Open Creature world from Doctor Doom to try the five-creature sandbox on the site.","where":"[data-doom-lab] a","open":[],"in":"Builder → Sandbox"}
+  ],
+  "removed":[]
+}

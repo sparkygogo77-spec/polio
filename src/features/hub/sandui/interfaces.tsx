@@ -38,7 +38,21 @@ export type Iface = {
   render?: (p: { owner: "builder" | "sandbox"; close: () => void; look: (id: string) => void; /** ❓ SANDQ: a member does a clip now */ play: (id: string, clip: string) => void }) => React.ReactNode;
 };
 
+const Singe = React.lazy(() => import("@/features/singe/Singe"));
+
 export const IFACES: Iface[] = [
+  {
+    id: "doom", name: "Doctor Doom", emoji: "🎭", colour: "#74efae",
+    builder: "Builder › Sandbox › Interfaces › Doctor Doom", sandbox: "Try the four powers, flight and the mask",
+    run: () => { window.dispatchEvent(new Event("builder-doom")); },
+  },
+  {
+    id: "singe", name: "Singed", emoji: "🔥", colour: "#ffab69",
+    builder: "Builder › Sandbox › Interfaces › Singed",
+    sandbox: "Sandbox › Interfaces › Singed",
+    size: { w: 590, h: 610 },
+    render: () => <Singe />,
+  },
   {
     id: "mob", name: "New mob", emoji: "🧬", colour: "#c084fc",
     builder: "Builder › Home › Lanterns › New › Mob (its own tab)",

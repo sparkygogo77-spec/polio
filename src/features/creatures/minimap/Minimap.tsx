@@ -15,7 +15,7 @@ import { frameLoop, viewInterval } from "@/core/lib/atRest";
 import { ChevronDown, Map as MapIcon, Minus, Plus } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import { minimapNow, outlineState, setOutlines, statusTint, stepOutlines, type MapWorld } from "@/features/models/stage/outline";
-import { frameOf, nameWords, ranked, rulers, type Dot } from "./power";
+import { frameOf, nameWords, ranked, rulers, territoryPaths, type Dot } from "./power";
 import { frameOfRect, iconSide, matrixOf, project, viewOf, type View } from "./view";
 import { pngOf, silhouette, type Icon } from "./icons";
 
@@ -138,6 +138,7 @@ export function Minimap({ stage, urls, onPick, style, side }: { stage: () => Mod
   const tintOf = (d: Dot) => statusTint({ mood: d.mood, hp: d.hp, maxHp: d.maxHp, dead: d.dead });
   const v0 = viewRef.current ?? viewOf(rect ?? { x0, z0, x1: x0 + f.span, z1: z0 + f.span }, now.cam, SIZE, saved.zoom);
   const hair = 1 / v0.k;
+  const { areas, borders } = territoryPaths(grid, N);
   const cam0 = now.cam;
 
   return (
@@ -163,19 +164,12 @@ export function Minimap({ stage, urls, onPick, style, side }: { stage: () => Mod
           {/* The world, turned so the way you look is up: the real blocks from above, then who rules each patch over them. */}
           <g ref={worldG} data-minimap-world="" transform={matrixOf(v0)}>
             {rect && ground ? <image data-minimap-blocks="" href={ground} x={rect.x0} y={rect.z0} width={rect.x1 - rect.x0} height={rect.z1 - rect.z0} preserveAspectRatio="none" style={{ imageRendering: "pixelated" }} /> : null}
-            <g data-minimap-ground="">
-              {grid.map((k, i) => {
-                if (k < 0) return null;
-                const t = tintOf(dots[k]!);
-                return t ? <rect key={i} x={x0 + (i % N) * cell} y={z0 + Math.floor(i / N) * cell} width={cell + 0.02} height={cell + 0.02} fill={t} opacity={0.34} /> : null;
+            <g data-minimap-ground="" transform={`translate(${x0} ${z0}) scale(${cell})`}>
+              {Array.from(areas, ([owner, path]) => {
+                const t = tintOf(dots[owner]!);
+                return t ? <path key={owner} d={path} fill={t} opacity={0.34} /> : null;
               })}
-              {grid.map((k, i) => {
-                const x = x0 + (i % N) * cell, y = z0 + Math.floor(i / N) * cell, r = i % N < N - 1 ? grid[i + 1] : k, b = i + N < grid.length ? grid[i + N] : k;
-                return <React.Fragment key={i}>
-                  {r !== k ? <line x1={x + cell} y1={y} x2={x + cell} y2={y + cell} stroke="rgba(255,255,255,.55)" strokeWidth={hair} /> : null}
-                  {b !== k ? <line x1={x} y1={y + cell} x2={x + cell} y2={y + cell} stroke="rgba(255,255,255,.55)" strokeWidth={hair} /> : null}
-                </React.Fragment>;
-              })}
+              {borders && <path d={borders} fill="none" stroke="rgba(255,255,255,.55)" strokeWidth={hair / cell} />}
             </g>
             {rect ? <rect x={rect.x0} y={rect.z0} width={rect.x1 - rect.x0} height={rect.z1 - rect.z0} fill="none" stroke="rgba(255,255,255,.35)" strokeWidth={hair} /> : null}
           </g>

@@ -151,7 +151,13 @@ export function stepGuests(this: ModelStage, dt: number) {
   const land = landNow.call(this);
   const was = this.guests.map((g) => [g.base.x, g.base.z] as const);
   const mainWas = this.world ? [this.world.base.x, this.world.base.z] as const : null;
-  for (const g of this.guests) { g.lookAt = () => this.gazeOf(g.id); g.others = () => this.perceivedBy(g.id); g.foeOf ??= (id) => this.foe(id); g.pastEdge ??= (x, z) => pastEdge.call(this, x, z, g.radius); g.step(dt, ground); }
+  for (const g of this.guests) {
+    if (!g.lookAt) g.lookAt = () => this.gazeOf(g.id);
+    if (!g.others) g.others = () => this.perceivedBy(g.id);
+    g.foeOf ??= (id) => this.foe(id);
+    g.pastEdge ??= (x, z) => pastEdge.call(this, x, z, g.radius);
+    g.step(dt, ground);
+  }
   const w = this.world;
   /* ⚔ FIGHTS: what they sent out (hits, dodges, footfalls) shakes the camera and rings out; the first model is carried
      by a knockback; bodies that touch are pushed apart by weight (the lighter further), never through each other. */
@@ -278,7 +284,7 @@ export function ping(this: ModelStage, id: string, x: number, z: number): number
     if (this.walkTo(o, x + Math.cos(a) * d, z + Math.sin(a) * d)) n++;
   });
   this.isDirty = true;
-  if (!this.raf) this.wakeLoop();
+  if (!this.loop.running) this.wakeLoop();
   return n;
 }
 

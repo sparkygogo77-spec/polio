@@ -22,11 +22,16 @@ export function makeKit(floating: boolean): Kit {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
-  if (floating) return { renderer, env: gradientSky(renderer), light: new TrueLight(renderer), floating, sun: new Sun() };
+  const env = environmentFor(renderer, floating);
+  return { renderer, env, light: floating ? new TrueLight(renderer) : null, floating, sun: new Sun() };
+}
+/** These textures are generated on the GPU, so a restored context needs a fresh one. */
+export function environmentFor(renderer: THREE.WebGLRenderer, floating: boolean) {
+  if (floating) return gradientSky(renderer);
   const pm = new THREE.PMREMGenerator(renderer);
-  const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-  pm.dispose();
-  return { renderer, env, light: null, floating, sun: new Sun() };
+  const room = new RoomEnvironment();
+  try { return pm.fromScene(room, 0.04).texture; }
+  finally { room.dispose(); pm.dispose(); }
 }
 export function takeKit(floating: boolean): Kit {
   const at = spare.findIndex((k) => k.floating === floating);
