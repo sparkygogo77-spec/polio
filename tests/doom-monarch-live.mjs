@@ -93,6 +93,29 @@ try {
   await page.locator("[data-sandui-foot-interfaces]:visible").first().waitFor();
   console.log("Opened Doctor Doom from Interfaces and returned to the world");
   console.log("Creature world rendered with four guests. Intercepted writes",writes.length);
+  const id=await page.evaluate(()=>window.__floatModels.list().find(m=>window.__floatModels.sandboxState(m.id)?.mainAt).id);
+  const F=(fn,...args)=>page.evaluate(([fn,args])=>window.__floatModels[fn](...args),[fn,[id,...args]]);
+  await page.locator("[data-model-game]:visible").first().evaluate(b=>b.click());
+  await page.waitForFunction(i=>!!window.__floatModels.playHand(i),id);
+  const doom=async()=> (await F("playHand"))?.doom;
+  for(let i=0;i<12 && !(await doom());i++) {await F("playSlot",0);await page.waitForTimeout(350);}
+  const m=(await F("sandboxState")).mainAt, y=(await F("flyState"))?.pos?.[1]??m[1]+1.62;
+  for(const [i,key] of ["gauntlet","twin","sphere","nova"].entries()) {
+    if(i) await F("playKey","KeyR");
+    await F("playPlace",m[0]+14,y+(i?9:2),m[m.length-1]+6+i*18,Math.PI/2,i?-0.9:-0.68);
+    await page.waitForTimeout(600);
+    const before=await doom();
+    assert.equal(before?.power,key);
+    await F("playAttack",true);
+    await page.waitForTimeout(i<2?1300:2400);
+    const held=await doom();
+    await shot("play-"+key);
+    await F("playAttack",false);
+    await page.waitForTimeout(280);
+    const after=await doom();
+    console.log("Play",key,"beam",held.beam,"charge",held.charge,"cut start/end",before.cut,after.cut,"broke",after.broke-before.broke,"burst",after.bursts,"shots",after.shots,"fired",after.fired);
+    assert.ok(i<2 ? held.beam : held.charge>0);
+  }
   assert.deepEqual(failures,[]);
 } catch (e) {
   console.log(await page.evaluate(()=>[location.href,document.body.innerText.slice(-450),window.__floatModels?.list().map(m=>m.name)]).catch(()=>null));
