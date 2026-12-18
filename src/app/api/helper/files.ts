@@ -35,7 +35,9 @@ export type HelperFile = keyof typeof HELPER_FILES;
 export async function helperFile(which: HelperFile): Promise<Buffer | null> {
   const rel = HELPER_FILES[which];
   try {
-    return await readFile(join(process.cwd(), ...rel.split("/")));
+    // Keep the literal prefix visible to Next's file tracer. A dynamic path at
+    // the repository root bundles the entire sandbox into each installer and lanes route.
+    return await readFile(join(process.cwd(), "helper", ...rel.split("/").slice(1)));
   } catch { /* not in this function: read it at the commit */ }
   const c = liveCommit();
   if (!c) return null;

@@ -1,7 +1,13 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 /* The shared surface for glowing constructs: the stops, the keyframes and the
    two classes, in one file because two branches render them. See molten.css. */
 @import "../core/ui/molten.css";
+
+/* Scan the app and its site content. Public models, fixtures and build output
+   never supply utility classes and can be much larger than the UI itself. */
+@source "../";
+@source "../../site.config.ts";
+@source "../../site/document.json";
 
 /* ---------------------------------------------------------------------------
    Design tokens. Runtime-switchable: the ThemeProvider writes data-* attrs and

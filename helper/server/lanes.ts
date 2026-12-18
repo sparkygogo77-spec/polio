@@ -270,9 +270,11 @@ export function downloadFileAt(lanesFile: string, rel: string): { path: string; 
   try {
     const pleo = resolve(dirname(lanesFile), "..");
     const root = realpathSync(resolve(pleo, DOWNLOAD_ROOT));
+    // These are user downloads on the Helper machine, resolved at request time.
+    // They are never build inputs. Keep both path checks on the runtime file.
     const path = resolve(pleo, rel);
-    if (!path.startsWith(root + sep) || !existsSync(path)) return null;
-    const real = realpathSync(path);
+    if (!path.startsWith(root + sep) || !existsSync(/* turbopackIgnore: true */ path)) return null;
+    const real = realpathSync(/* turbopackIgnore: true */ path);
     if (!real.startsWith(root + sep)) return null;
     const st = statSync(real);
     if (!st.isFile()) return null;
