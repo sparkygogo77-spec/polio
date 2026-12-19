@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-19T07:05:00Z",
+  "added": [
+    {
+      "words": "Opening a giant model like Godzilla no longer spawns miniature Theropod arrival clones, while distinct models sharing a filename stay separate.",
+      "where": "[data-sandbox-canvas]",
+      "open": [],
+      "in": "Sandbox → Giant models"
+    },
+    {
+      "words": "Local test-server previews now connect read-only to Polio Helper without CORS blocks, and the model library lists all folders past 2,000 models.",
+      "where": "[data-topbar-helper]",
+      "open": [],
+      "in": "Polio Helper → Local previews & Models"
+    },
+    {
+      "words": "Test servers now marks the currently open local Builder server as Online instead of Offline.",
+      "where": "[data-chat-previews]",
+      "open": [],
+      "in": "Test servers"
+    }
+  ],
+  "removed": []
+}
