@@ -24,7 +24,7 @@ export function itemKind(name: string, url = ""): ItemKind | null {
   const thing = thingOf(name, url) ?? (own ? thingOf(own) : null);
   if (thing !== "item") return null;
   const s = `${name} ${baseName(url)} ${own ?? ""}`;
-  return /gun|pistol|revolver|rifle|1911|deagle|an94|awm|fiveseven/i.test(s) ? "gun" : /lantern/i.test(s) ? "lantern" : "thing";
+  return /gun|pistol|revolver|rifle|1911|deagle|an94|awm|fiveseven|magnum|m16|m14|mp40|mp5|olympia|raygun|spas|thompson|ak47|ak74u|shotgun|smg|carbine/i.test(s) ? "gun" : /lantern/i.test(s) ? "lantern" : "thing";
 }
 /** It goes on the anvil: an item that is not in a creature's own folder (that one has its own scene). */
 export function onAnvil(name: string, url = ""): boolean {

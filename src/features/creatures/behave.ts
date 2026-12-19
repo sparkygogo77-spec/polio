@@ -185,11 +185,14 @@ function thingOfName(s: string): "item" | "block" | null {
    wandering, senses or fights) and no item (no anvil, no pickup). Told by its file's own name or its label, by the
    exported families below, or (any future export, whatever its name) by a tag in the GLB: `extras.kind` on the scene
    or a top node, which three.js hands over as `userData.kind` ("scenery", "architecture", "building" or "structure"). */
-const ARCHITECTURE = /^(?:astra\d+[_ -]city[_ -]|city[_ -](?:cathedral|hall|houses|market|smithy|stall)(?:[_ .-]|$))/i;
+const ARCHITECTURE = /(?:^|[_ .-])(?:(?:astra|neon|fable|opus)\d*[_ -]city|city[_ -](?:cathedral|hall|houses|market|smithy|stall|plaza|citadel|bridge|gate|tower|keep|wall|square|fountain)|plaza|citadel|village|cathedral|smithy|aqueduct|fortress|castle|building|structure)(?:[_ .-]|$)/i;
+const CREATURE_GUARD = /(?:^|[_ .-])(?:guard|golem|knight|giant|dragon|spider|crab|titan|mob|zombie|lizard|rat|wolf|mammoth|cthulhu|godzilla|villager|soldier|person)(?:[_ .-]|$)/i;
 const SCENERY_TAG = /^(scenery|architecture|building|structure)$/i;
 /** The model's name or file says it is architecture. Never a folder, never a creature like city_guard. */
 export function isScenery(name: string, url = ""): boolean {
-  return ARCHITECTURE.test(fileOf(url)) || ARCHITECTURE.test(name.trim());
+  const f = fileOf(url), n = name.trim();
+  if (CREATURE_GUARD.test(f) || CREATURE_GUARD.test(n)) return false;
+  return ARCHITECTURE.test(f) || ARCHITECTURE.test(n);
 }
 type Tagged = { userData?: Record<string, unknown>; children?: Tagged[]; parent?: unknown };
 /** The loaded model carries a scenery tag (its scene, or a node up to two levels down: a stage wraps the file's scene). */

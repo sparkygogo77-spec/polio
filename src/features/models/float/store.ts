@@ -266,6 +266,15 @@ const carried = new Map<string, CarriedView>();
 /** The camera carried to this model from the file before it (once). */
 export function takeCarried(id: string): CarriedView | null { const v = carried.get(id) ?? null; carried.delete(id); return v; }
 
+/** Updates a floating view's active file in place (same id -> keeps the WebGL sandbox stage mounted, zero reload). */
+export function replaceFloatingSource(id: string, next: { name: string; url: string }): boolean {
+  const st = useFloatModels.getState();
+  if (!st.models.some((m) => m.id === id)) return false;
+  sources.set(id, next.url);
+  useFloatModels.setState({ models: st.models.map((m) => (m.id === id ? { ...m, name: next.name, url: next.url } : m)) });
+  return true;
+}
+
 /** 💾 SCENEFILE: told when a view steps to another file under a new id (its sandbox goes with it). */
 export const stepHooks: ((from: string, to: string) => void)[] = [];
 export function stepModel(from: string, next: FloatSource, page: Box | null): string | null {

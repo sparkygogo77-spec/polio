@@ -16,8 +16,9 @@ import { useSandbox } from "@/features/creatures/sandbox";
 import { plainName } from "../modelGrid";
 import { Glow } from "../select/glow";
 import { bodies, boxOfObj, objectRungs, outline, type Rung } from "../select/SelectTool";
-import { itemKind } from "./items";
+import { itemKind, onAnvil } from "./items";
 import { openAnvil, useAnvil } from "./store";
+import { actorsOf, focusActor, useOneFocus } from "../float/oneFocus";
 import { ForgeStrip, PartMenu } from "./ForgeUi";
 import { useTune } from "./tune";
 
@@ -164,23 +165,61 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     };
   }, [up, wrap, stage, model]);
 
-  /* 🪟 SANDFACE (J, 13 Dec: "we have 3 ways to bring in a gun"; "stop putting panels … dead center"): the anvil's own list
-     went; its key, a right click on it and Play's use key open Models here. An item picked there comes up on the anvil. */
+  /* 🪟 SANDFACE + NEONFIX: clicking any gun/item in Models here updates useOneFocus.actor (without swinging creature camera);
+     listen to BOTH useOneFocus.actor and useSandbox.selected, register missing items onto v.shelf, and swap the anvil immediately. */
   React.useEffect(() => { if (menu) { openAnvil(null); window.dispatchEvent(new Event("polio:models-here")); } }, [menu]);
-  const chosen = useSandbox((s) => s.selected), first = React.useRef(chosen);
+  const chosenSb = useSandbox((s) => s.selected);
+  const chosenFocus = useOneFocus((s) => s.actor);
+  const chosen = chosenFocus || chosenSb;
+  const first = React.useRef(chosen);
   React.useEffect(() => {
     if (first.current === chosen) return;
     first.current = chosen;
     let n = 0;
     const wait = window.setInterval(() => {
       const st = stage(), v = st?.anvil;
-      if (!st || st.disposed || n++ > 600) return window.clearInterval(wait);
-      if (!v || !v.shelf.some((x) => x.id === chosen)) return;
+      if (!st || st.disposed || n++ > 80) return window.clearInterval(wait);
+      if (!v) return;
+      if (!v.shelf.some((x) => x.id === chosen)) {
+        const hit = actorsOf().find((a) => a.id === chosen && onAnvil(a.name, a.url));
+        if (hit) v.shelf.push({ id: hit.id, name: hit.name, url: hit.url });
+      }
+      if (!v.shelf.some((x) => x.id === chosen)) return;
       window.clearInterval(wait);
       if (v.now?.id === chosen) v.lift(); else void v.show(chosen).then(() => v.lift());
-    }, 100);
+    }, 80);
     return () => window.clearInterval(wait);
   }, [chosen, stage]);
+  const isGun = !!(now && itemKind(now.name, now.url) === "gun");
+  const gunList = React.useMemo(() => {
+    const out: { id: string; name: string; url: string }[] = [];
+    const seen = new Set<string>();
+    for (const x of [...(a?.shelf ?? []), ...actorsOf()]) {
+      if (itemKind(x.name, x.url) === "gun" && !seen.has(x.url)) { seen.add(x.url); out.push({ id: x.id, name: x.name, url: x.url }); }
+    }
+    return out;
+  }, [a?.shelf, now?.url, chosen]);
+  const gunIdx = now ? gunList.findIndex((g) => g.url === now.url || g.id === now.id) : -1;
+  const swapGun = (delta: number) => {
+    const st = stage(), v = st?.anvil;
+    if (!v || gunList.length < 2) return;
+    const next = gunList[((gunIdx < 0 ? 0 : gunIdx) + delta + gunList.length) % gunList.length]!;
+    if (!v.shelf.some((x) => x.id === next.id)) v.shelf.push(next);
+    focusActor(next.id);
+    void v.show(next.id).then(() => v.lift());
+  };
+  const gunParts = React.useMemo(() => {
+    if (!isGun || !now?.root) return [] as string[];
+    const found = new Set<string>();
+    now.root.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh || !o.name) return;
+      const k = /^(barrel|receiver|body|grip|stock|mag|magazine|sight|scope|muzzle|rail|trigger|bolt|slide|drum|cylinder|pump|handguard|forend|fin|coil|dial)/i.exec(o.name.replace(/^[^a-z]+/i, ""))?.[1];
+      if (k) found.add(k.toLowerCase());
+    });
+    return [...found].slice(0, 7);
+  }, [isGun, now?.root, now?.url]);
+  const [gunNotice, setGunNotice] = React.useState("");
+  React.useEffect(() => { if (!gunNotice) return; const t = window.setTimeout(() => setGunNotice(""), 4500); return () => window.clearTimeout(t); }, [gunNotice]);
   const r = part?.rungs[part.at] ?? null;
   const btn: React.CSSProperties = { height: 24, padding: "0 8px", borderRadius: 6, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.2)", font: "600 11.5px Inter, system-ui, sans-serif", whiteSpace: "nowrap", cursor: "pointer" };
   const markPart = () => {
@@ -199,6 +238,37 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
           <div data-anvil-bar="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} title="Drag turns it · wheel comes nearer · click a part · Esc or W A S D puts it down"
             className="flex flex-col items-center gap-1 rounded-lg px-2 py-1" style={{ pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT, maxWidth: "100%" }}>
             <ForgeStrip stage={stage} wrap={wrap} hover={over} onHover={setOver} marking={marking} />
+            {isGun ? (
+              <div data-anvil-gun-float="" className="flex flex-wrap items-center justify-center gap-1" style={{ width: "100%", paddingBottom: 2, borderBottom: "1px solid rgba(127,232,255,.18)" }}>
+                {gunList.length > 1 ? (
+                  <>
+                    <button type="button" data-anvil-prev="" style={{ ...btn, height: 22, background: "rgba(96,165,250,.22)" }} title="Swap to previous gun" onClick={() => swapGun(-1)}>‹ Prev gun</button>
+                    <span style={{ fontSize: 10.5, color: "#93c5fd", fontWeight: 700 }}>{gunIdx >= 0 ? `${gunIdx + 1}/${gunList.length}` : gunList.length}</span>
+                    <button type="button" data-anvil-next="" style={{ ...btn, height: 22, background: "rgba(96,165,250,.22)" }} title="Swap to next gun" onClick={() => swapGun(1)}>Next gun ›</button>
+                  </>
+                ) : null}
+                {a?.forge ? (
+                  <button type="button" data-anvil-float-attach="" style={{ ...btn, height: 22, background: a.forge.isApart ? "rgba(255,157,60,.38)" : "rgba(127,232,255,.2)" }}
+                    title="Expand or close floating gun attachments" onClick={() => { a.forge.setApart(!a.forge.isApart); setGunNotice(a.forge.isApart ? "Attachments floated apart" : "Attachments locked together"); }}>
+                    {a.forge.isApart ? "Close Attachments" : "Float Attachments"}
+                  </button>
+                ) : null}
+                {gunParts.map((gp) => (
+                  <button key={gp} type="button" style={{ ...btn, height: 20, padding: "0 6px", fontSize: 10.5, background: "rgba(255,255,255,.06)", color: "#bfefff" }}
+                    onClick={() => {
+                      const st = stage(); if (!st || !now?.root) return;
+                      let hit: THREE.Object3D | null = null;
+                      now.root.traverse((o) => { if (!hit && (o as THREE.Mesh).isMesh && o.name.toLowerCase().includes(gp)) hit = o; });
+                      if (hit) { const body = bodies(st, model).find((b) => b.root === now.root); const rungs = body ? objectRungs(hit, { ...body, name: now.name.replace(/[_-]+/g, " ") }) : []; if (rungs.length) setPart({ rungs, at: 0 }); }
+                    }}>{gp}</button>
+                ))}
+                <button type="button" data-anvil-whatsnew="" style={{ ...btn, height: 22, background: "rgba(52,227,162,.2)", color: "#a7f3d0" }}
+                  title="Replay What's New updates" onClick={() => { window.dispatchEvent(new Event("polio:whats-new-replay")); setGunNotice("Gun Swap + Floating Attachments + Clean Rings live!"); }}>
+                  ✨ What&apos;s New
+                </button>
+                {gunNotice ? <span style={{ fontSize: 10.5, color: "#7fe8ff" }}>{gunNotice}</span> : null}
+              </div>
+            ) : null}
             <div className="flex flex-wrap items-center justify-center gap-1.5">
             <b className="truncate" data-anvil-name="" style={{ maxWidth: 180 }}>{plainName(now.name)}</b>
             {r ? <>

@@ -22,6 +22,30 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "neon-anvil-gun-swap",
+    find: "[data-anvil-bar]",
+    text: "Guns only: swap guns live on the anvil (‹ / › or Models here), float attachments, and inspect parts in one click",
+    since: "neon-anvil-gun-swap",
+  },
+  {
+    id: "neon-cpanel-allinone",
+    find: "[data-allinone-cpanel]",
+    text: "Draggable Command Hub: drag boxes to reorganize, watch live running LLMs at the top, and track all-model quotas",
+    since: "neon-cpanel-allinone",
+  },
+  {
+    id: "neon-conversation-switch",
+    find: "[data-notes-conversation]",
+    text: "Switch directly between ⚡ NEON, ✦ Astra A1, and Group Chat with live numbered note replies",
+    since: "neon-conversation-switch",
+  },
+  {
+    id: "neon-held-scale",
+    find: "[data-held-tools]",
+    text: "Held View part scaler now adjusts Length, Thickness, and Height (including vertical grips) with clean wrapping controls",
+    since: "neon-held-scale",
+  },
+  {
     id: "c96-sandbox-news",
     find: "[data-topbar-news]",
     text: "Replay recent updates from the ⋯ menu, even with the sandbox open",

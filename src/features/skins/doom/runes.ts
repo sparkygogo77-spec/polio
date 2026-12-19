@@ -1,25 +1,115 @@
 /**
- * 🎭 DOOMTEN (J's comic pictures, 12 Dec 2026): circles of runes that turn round his hands while he holds a power, and
- * lightning that jumps from them. The signs are our own, drawn here from a few strokes each. Sizes are the caller's units.
+ * 🎭 DOOMTEN: clean geometric energy aperture rings that turn around the hands while holding a power,
+ * and lightning that jumps from them. ZERO occult symbols, ZERO stars, ZERO triangles/runes.
+ * 10 clean sci-fi geometric styles (1-10) selectable via localStorage["polio.doom.sigil"].
  */
 import * as THREE from "three";
 import type { Look } from "./crackle";
 
-/** Rings, ticks and signs, white on nothing; the shader gives them their colour. */
-function circle(signs: number, seed: number): THREE.CanvasTexture {
-  const S = 512, c = document.createElement("canvas"); c.width = c.height = S;
-  const g = c.getContext("2d")!; let n = seed; const rnd = () => ((n = (n * 16807) % 2147483647) / 2147483647);
-  g.translate(S / 2, S / 2); g.strokeStyle = "#fff"; g.lineCap = "square";
-  for (const [r, w] of [[246, 7], [182, 5], [172, 2]] as const) { g.lineWidth = w; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke(); }
-  for (let i = 0; i < signs; i++) {
-    /* a staff, with arms that no two share */
-    g.save(); g.rotate((i / signs) * Math.PI * 2); g.translate(0, -214); g.lineWidth = 6; g.beginPath(); g.moveTo(0, -20); g.lineTo(0, 20);
-    for (let k = 0; k < 2 + Math.floor(rnd() * 2); k++) { const y = -18 + Math.floor(rnd() * 4) * 11, side = rnd() > 0.5 ? 1 : -1, up = rnd() > 0.5 ? 11 : -11; g.moveTo(0, y); g.lineTo(side * 13, y + up); if (rnd() > 0.6) g.lineTo(side * 13, y + up * 2); }
-    g.stroke(); g.restore();
-    g.save(); g.rotate(((i + 0.5) / signs) * Math.PI * 2); g.lineWidth = 4; g.beginPath(); g.moveTo(0, -236); g.lineTo(0, -192); g.stroke(); g.restore();
+const SIGIL_KEY = "polio.doom.sigil";
+function chosenStyle(): number {
+  try {
+    const v = Number(typeof localStorage !== "undefined" ? localStorage.getItem(SIGIL_KEY) : 1);
+    return Number.isFinite(v) && v >= 1 && v <= 10 ? Math.floor(v) : 1;
+  } catch {
+    return 1;
   }
-  g.lineWidth = 4;
-  for (let k = 0; k < 2; k++) { g.beginPath(); for (let i = 0; i <= 3; i++) { const a = ((i / 3) * 2 + k / 3) * Math.PI; g.lineTo(Math.sin(a) * 170, -Math.cos(a) * 170); } g.stroke(); }
+}
+
+/** Clean concentric geometric energy rings & aperture ticks, white on transparent; shader tints them. */
+function circle(segments: number, _seed: number): THREE.CanvasTexture {
+  const S = 512, c = document.createElement("canvas"); c.width = c.height = S;
+  const g = c.getContext("2d")!;
+  const style = chosenStyle();
+  g.translate(S / 2, S / 2); g.strokeStyle = "#fff"; g.fillStyle = "#fff"; g.lineCap = "round";
+
+  const ring = (r: number, w: number) => { g.lineWidth = w; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke(); };
+  const poly = (sides: number, r: number, w: number, rot = 0) => {
+    g.lineWidth = w; g.beginPath();
+    for (let i = 0; i <= sides; i++) {
+      const a = rot + (i / sides) * Math.PI * 2;
+      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.stroke();
+  };
+
+  if (style === 2) {
+    // Segmented Arc Dial
+    ring(168, 4);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      g.lineWidth = 10; g.beginPath(); g.arc(0, 0, 232, a + 0.14, a + (Math.PI * 2) / 6 - 0.14); g.stroke();
+      g.lineWidth = 5; g.beginPath(); g.arc(0, 0, 194, a + 0.22, a + (Math.PI * 2) / 6 - 0.22); g.stroke();
+    }
+  } else if (style === 3) {
+    // Radial Tech Gauge
+    ring(236, 6); ring(176, 4); ring(118, 3);
+    const ticks = Math.max(16, segments * 2);
+    for (let i = 0; i < ticks; i++) {
+      const a = (i / ticks) * Math.PI * 2, major = i % 4 === 0;
+      g.lineWidth = major ? 6 : 3; g.beginPath();
+      g.moveTo(Math.cos(a) * (major ? 176 : 196), Math.sin(a) * (major ? 176 : 196));
+      g.lineTo(Math.cos(a) * 232, Math.sin(a) * 232); g.stroke();
+    }
+  } else if (style === 4) {
+    // Hexagonal Shield Grid (single clean hexagons, zero stars)
+    poly(6, 232, 7, -Math.PI / 2); poly(6, 192, 3, -Math.PI / 2); poly(6, 134, 5, -Math.PI / 2);
+    for (let i = 0; i < 6; i++) {
+      const a = -Math.PI / 2 + (i / 6) * Math.PI * 2;
+      g.lineWidth = 4; g.beginPath(); g.moveTo(Math.cos(a) * 134, Math.sin(a) * 134); g.lineTo(Math.cos(a) * 232, Math.sin(a) * 232); g.stroke();
+    }
+  } else if (style === 5) {
+    // Orbital Plasma Rings
+    ring(236, 7); ring(188, 3); ring(132, 5);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      g.beginPath(); g.arc(Math.cos(a) * 188, Math.sin(a) * 188, 12, 0, Math.PI * 2); g.fill();
+    }
+  } else if (style === 6) {
+    // Pixel Block Halo
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      g.save(); g.rotate(a); g.fillRect(-10, -236, 20, 18); if (i % 2 === 0) g.fillRect(-6, -184, 12, 24); g.restore();
+    }
+    ring(142, 6);
+  } else if (style === 7) {
+    // Octagonal Tech Frame
+    poly(8, 236, 8, Math.PI / 8); poly(8, 194, 3, Math.PI / 8); poly(8, 140, 5, Math.PI / 8);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      g.lineWidth = 5; g.beginPath(); g.moveTo(Math.cos(a) * 150, Math.sin(a) * 150); g.lineTo(Math.cos(a) * 224, Math.sin(a) * 224); g.stroke();
+    }
+  } else if (style === 8) {
+    // Pulse Wave Ripples
+    for (const [r, w] of [[240, 7], [202, 5], [164, 4], [126, 3], [88, 3]] as const) ring(r, w);
+  } else if (style === 9) {
+    // Kinetic Turbine Blades
+    ring(238, 6); ring(126, 5);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      g.lineWidth = 7; g.beginPath(); g.arc(Math.cos(a) * 104, Math.sin(a) * 104, 124, a - 0.35, a + 0.52); g.stroke();
+    }
+  } else if (style === 10) {
+    // Minimal Emitter Lock
+    ring(236, 7); ring(206, 2); ring(84, 4);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      g.lineWidth = 10; g.beginPath(); g.arc(0, 0, 220, a - 0.24, a + 0.24); g.stroke();
+    }
+  } else {
+    // Style 1 (Default): Concentric Aperture Iris (clean camera-blade geometry, zero stars/runes)
+    ring(240, 7); ring(188, 3); ring(114, 5);
+    const blades = Math.max(8, Math.min(12, segments));
+    for (let i = 0; i < blades; i++) {
+      const a1 = (i / blades) * Math.PI * 2, a2 = a1 + 0.62;
+      g.lineWidth = 5; g.beginPath();
+      g.moveTo(Math.cos(a1) * 114, Math.sin(a1) * 114);
+      g.lineTo(Math.cos(a2) * 228, Math.sin(a2) * 228);
+      g.stroke();
+    }
+  }
+
   const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
 }
 const add = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, toneMapped: false, side: THREE.DoubleSide } as const;

@@ -70,7 +70,7 @@ import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
 import { glowUrl } from "@/features/hub/glow";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
-import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, stepHooks, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
+import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, replaceFloatingSource, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, stepHooks, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
 import { boardHooks } from "./hooks/board";
 import { marksHooks } from "./hooks/marks";
 import { flyHooks } from "./hooks/fly";
@@ -417,13 +417,21 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     if (wasBuilder.current && !markingBuilder && panel && !useMarkup.getState().on) openMarkup("model");
     wasBuilder.current = markingBuilder;
   }, [markingBuilder, panel]);
-  /* 💾 A scene opened here whose first model is another file: the view steps to that file (its creatures stay). */
+  /* 💾 A scene opened here whose first model is another file: swap the main actor IN-PLACE on the live stage so removing a mob never reloads the whole sandbox. */
   const sbMain = useSandbox((x) => x.main);
   React.useEffect(() => {
     const main = useSandbox.getState().main;
     if (!inSandbox || !main || !m.url || sameFile(main, m.url)) return;
-    stepModel(m.id, { name: sceneFileName(main), url: main, project: m.project, ext: "glb" }, pageNow());
-  }, [inSandbox, sbMain, m.url, m.id, m.project]);
+    const nextName = sceneFileName(main);
+    const st = getStage();
+    if (st && !st.disposed && replaceFloatingSource(m.id, { name: nextName, url: main })) {
+      void st.load(main, nextName).catch(() => {
+        stepModel(m.id, { name: nextName, url: main, project: m.project, ext: "glb" }, pageNow());
+      });
+      return;
+    }
+    stepModel(m.id, { name: nextName, url: main, project: m.project, ext: "glb" }, pageNow());
+  }, [inSandbox, sbMain, m.url, m.id, m.project, getStage]);
   /* 💾 The scene's picks go on the stage when it is bound or opened; J's changes on the stage come back into the scene. */
   React.useEffect(() => {
     const st = getStage();
