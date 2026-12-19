@@ -1,0 +1,157 @@
+/**
+ * Shared Coordinator Group Chat & Status-Line Box API (handovers/coord-groupchat.json).
+ * Lets J and every coordinator (Astra C96, Fable C97, Neon, Opus, Dot) read and post messages,
+ * quoted replies, reactions, work/audit refs, and active status-line layout inside the C-Panel.
+ */
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+export type CoordRef = { kind: string; id: string; label: string };
+export type CoordReaction = { by: string; emoji: string };
+export type CoordProfile = {
+  id: string;
+  seat: string;
+  code: string;
+  name: string;
+  icon: string;
+  colour: string;
+  model: string;
+  role: string;
+  state: string;
+  statusLine: string;
+  questions: number;
+  updatedAt?: string;
+};
+export type GroupMessage = {
+  id: string;
+  at: string;
+  fromId: string;
+  to: string;
+  replyTo: string | null;
+  text: string;
+  refs: CoordRef[];
+  reactions: CoordReaction[];
+};
+export type GroupChatState = {
+  version: number;
+  updated: string;
+  layout: "pills" | "kanban" | "orbital" | "ticker";
+  coordinators: CoordProfile[];
+  messages: GroupMessage[];
+};
+
+const VALID_LAYOUTS = new Set(["pills", "kanban", "orbital", "ticker"]);
+
+export function groupChatFileFor(lanesFile: string): string {
+  return join(dirname(lanesFile), "coord-groupchat.json");
+}
+
+function emptyState(): GroupChatState {
+  return { version: 1, updated: new Date().toISOString(), layout: "pills", coordinators: [], messages: [] };
+}
+
+export function readGroupChat(file: string): GroupChatState {
+  if (!existsSync(file)) return emptyState();
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as Partial<GroupChatState>;
+    return {
+      version: typeof raw.version === "number" ? raw.version : 1,
+      updated: typeof raw.updated === "string" ? raw.updated : new Date().toISOString(),
+      layout: VALID_LAYOUTS.has(String(raw.layout)) ? (raw.layout as GroupChatState["layout"]) : "pills",
+      coordinators: Array.isArray(raw.coordinators) ? raw.coordinators : [],
+      messages: Array.isArray(raw.messages) ? raw.messages : [],
+    };
+  } catch {
+    return emptyState();
+  }
+}
+
+function writeAtomic(file: string, data: GroupChatState): void {
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+  writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");
+  renameSync(tmp, file);
+}
+
+export function postGroupChat(
+  file: string,
+  rawBody: unknown,
+): { ok: true; state: GroupChatState; message?: GroupMessage } | { ok: false; status: number; error: string } {
+  const b = (rawBody && typeof rawBody === "object" ? rawBody : null) as Record<string, unknown> | null;
+  if (!b) return { ok: false, status: 400, error: "expected a JSON object" };
+
+  const cur = readGroupChat(file);
+  const now = new Date().toISOString();
+  const action = typeof b.action === "string" ? b.action : "message";
+
+  if (action === "layout") {
+    const layout = String(b.layout ?? "");
+    if (!VALID_LAYOUTS.has(layout)) return { ok: false, status: 400, error: "layout must be pills, kanban, orbital, or ticker" };
+    cur.layout = layout as GroupChatState["layout"];
+    cur.updated = now;
+    writeAtomic(file, cur);
+    return { ok: true, state: cur };
+  }
+
+  if (action === "react") {
+    const msgId = typeof b.messageId === "string" ? b.messageId.trim() : "";
+    const emoji = typeof b.emoji === "string" ? b.emoji.trim().slice(0, 8) : "";
+    const by = typeof b.by === "string" && b.by.trim() ? b.by.trim().toLowerCase().slice(0, 24) : "j";
+    const msg = cur.messages.find((m) => m.id === msgId);
+    if (!msg || !emoji) return { ok: false, status: 400, error: "valid messageId and emoji required" };
+    msg.reactions = Array.isArray(msg.reactions) ? msg.reactions : [];
+    const exists = msg.reactions.findIndex((r) => r.by === by && r.emoji === emoji);
+    if (exists >= 0) msg.reactions.splice(exists, 1);
+    else msg.reactions.push({ by, emoji });
+    cur.updated = now;
+    writeAtomic(file, cur);
+    return { ok: true, state: cur, message: msg };
+  }
+
+  if (action === "status") {
+    const fromId = typeof b.fromId === "string" ? b.fromId.trim().toLowerCase() : "";
+    const c = cur.coordinators.find((x) => x.id === fromId || x.code.toLowerCase() === fromId);
+    if (!c) return { ok: false, status: 404, error: "unknown coordinator" };
+    if (typeof b.state === "string" && b.state.trim()) c.state = b.state.trim().slice(0, 20);
+    if (typeof b.statusLine === "string") c.statusLine = b.statusLine.trim().slice(0, 160);
+    if (typeof b.questions === "number" && Number.isFinite(b.questions)) c.questions = Math.max(0, Math.round(b.questions));
+    c.updatedAt = now;
+    cur.updated = now;
+    writeAtomic(file, cur);
+    return { ok: true, state: cur };
+  }
+
+  const text = typeof b.text === "string" ? b.text.replace(/\r\n?/g, "\n").replace(/\0/g, "").trim() : "";
+  if (!text) return { ok: false, status: 400, error: "message text is required" };
+  if (text.length > 1600) return { ok: false, status: 400, error: "message is at most 1600 characters" };
+
+  const fromId = typeof b.fromId === "string" && b.fromId.trim() ? b.fromId.trim().toLowerCase().slice(0, 24) : "j";
+  const to = typeof b.to === "string" && b.to.trim() ? b.to.trim().toLowerCase().slice(0, 24) : "all";
+  const replyTo = typeof b.replyTo === "string" && b.replyTo.trim() ? b.replyTo.trim().slice(0, 64) : null;
+  const refs: CoordRef[] = Array.isArray(b.refs)
+    ? b.refs
+        .slice(0, 6)
+        .filter((r): r is Record<string, unknown> => !!r && typeof r === "object")
+        .map((r) => ({
+          kind: String(r.kind ?? "ref").slice(0, 20),
+          id: String(r.id ?? "").slice(0, 80),
+          label: String(r.label ?? r.id ?? "").slice(0, 60),
+        }))
+        .filter((r) => !!r.id)
+    : [];
+
+  const msg: GroupMessage = {
+    id: `gc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    at: now,
+    fromId,
+    to,
+    replyTo,
+    text,
+    refs,
+    reactions: [],
+  };
+  cur.messages.push(msg);
+  if (cur.messages.length > 250) cur.messages = cur.messages.slice(-250);
+  cur.updated = now;
+  writeAtomic(file, cur);
+  return { ok: true, state: cur, message: msg };
+}

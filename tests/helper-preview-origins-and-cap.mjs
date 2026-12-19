@@ -114,6 +114,24 @@ try {
   assert.equal(rPress.status, 200, `preview POST /lanes/press must save rating, got ${rPress.status}`);
   assert.equal(rPress.headers.get("access-control-allow-origin"), PREVIEW);
 
+  // 6b. Shared coordinator group chat works over GET & POST for registered local previews
+  const rGcPost = await fetch(at("/lanes/groupchat"), {
+    method: "POST",
+    headers: { origin: PREVIEW, "content-type": "application/json" },
+    body: JSON.stringify({ fromId: "j", to: "all", text: "Group chat smoke test" }),
+  });
+  assert.equal(rGcPost.status, 200, `preview POST /lanes/groupchat must succeed, got ${rGcPost.status}`);
+  const rGcGet = await fetch(at("/lanes/groupchat"), { headers: { origin: PREVIEW } });
+  assert.equal(rGcGet.status, 200);
+  const gcJson = await rGcGet.json();
+  assert.ok(gcJson.messages?.some((m) => m.text === "Group chat smoke test"), "group chat message persisted");
+
+  // 6c. Expanded heldKind() recognizes magnum, m16a2, m14, mp5, mp40 as held guns
+  const Fit = await import("../src/features/models/held/fit.ts");
+  for (const gun of ["neon_magnum357_v2", "neon_m16a2_v2", "neon_m14_v2", "neon_olympia_v2", "mp5_v2", "mp40_v2"]) {
+    assert.equal(Fit.heldKind(gun, `/projects/model?project=lanterns&path=neon-foundry/${gun}.glb`), "gun", `${gun} must be recognized as a held gun`);
+  }
+
   // 7. System/process mutations & sensitive routes remain strictly 403 for preview origins
   const denied = [
     ["POST", "/helper/update", {}],

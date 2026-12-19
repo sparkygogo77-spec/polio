@@ -102,6 +102,7 @@ import { readRefs } from "./refs.ts";
 import { tuneAsksAfter, tuneDirFor, tuneReply } from "./tune.ts";
 import { answerPick, MOB_MAX_BODY, openPicks, resizeModel, startMob } from "./mobmaker.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readMarks, type LanesFiles } from "./lanes.ts";
+import { groupChatFileFor, postGroupChat, readGroupChat } from "./groupchat.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import type { JarNow } from "./jarNow.ts";
 import { DOORS, PRESS_EXTRA, jarFileAt, jarsDirDefault, readJarsIndex, readJarswapLog, readRunning, readTestRun, readTestRuns, startLane, stopLane, testFrameAt, testviewDirFor, type AgentsLister, type Opener } from "./bridge.ts";
@@ -185,6 +186,7 @@ const PREVIEW_READ_EXACT = new Set([
   "/lanes/mobs",
   "/lanes/refs",
   "/lanes/scenes",
+  "/lanes/groupchat",
   "/projects/models",
   "/projects/model",
   "/projects/preview",
@@ -212,6 +214,7 @@ const PREVIEW_FEEDBACK_POST = new Set([
   "/lanes/tune",
   "/lanes/scene",
   "/lanes/mobs",
+  "/lanes/groupchat",
 ]);
 
 function isPreviewReadPath(p: string): boolean {
@@ -454,6 +457,19 @@ export async function startHelperServer(opts: {
       if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/peek" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/doc" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
+      }
+      if (path === "/lanes/groupchat") {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+        const gcFile = groupChatFileFor(opts.lanes.file);
+        if (method === "GET") return send(res, 200, { ok: true, ...readGroupChat(gcFile) }, cors);
+        if (method === "POST") {
+          let gb: unknown;
+          try { gb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+          const r = postGroupChat(gcFile, gb);
+          return send(res, r.ok ? 200 : r.status, r, cors);
+        }
+        return send(res, 405, { ok: false, error: "GET or POST" }, cors);
       }
       /* 🔄 HELPERBUTTON: Home's Update press starts this install's update.ps1, hidden and detached (selfUpdate.ts). */
       if (path === "/helper/update") {
