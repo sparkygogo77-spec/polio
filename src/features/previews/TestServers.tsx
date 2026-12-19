@@ -32,7 +32,10 @@ export default function TestServers({compact = false}: {compact?:boolean}) {
           credentials:"omit", cache:"no-store", redirect:"error",
         });
         if (!r.ok || !r.headers.get("content-type")?.includes("application/json")) throw Error();
-        const list = catalog(await r.json());
+        const list = catalog(await r.json()).map((p) => {
+          if (!local || p.online !== false) return p;
+          try { return new URL(p.url).origin === location.origin ? { ...p, online: true } : p; } catch { return p; }
+        });
         if (stopped) return;
         setItems(list);
         setSource(local ? "Local registry · Same list as Helper" : "Connected to Helper");

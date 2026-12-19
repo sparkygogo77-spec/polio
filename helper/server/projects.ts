@@ -37,7 +37,7 @@ const MODEL = /\.(blend|glb)$/i;
 /** Blender's own and the bridge's safety copies. */
 const COPY = /\.(bridge|polio)-\d+\.blend$/i;
 const DEPTH = 3;
-const MAX_MODELS = 2000;
+const MAX_MODELS = 20000;
 
 export function modelFoldersFile(lanesFile: string): string { return join(lanesFile, "..", "..", "agents", "model-folders.json"); }
 

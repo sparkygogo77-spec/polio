@@ -206,11 +206,44 @@ export async function startHelperServer(opts: {
   liveLag?: () => LagStatus;
   /** 🎥 CLIPCAP: the clip key's recorder (helper/clip/). */
   clips?: ClipRecorder;
+  /** Optional extra allowed local Builder/test-server origins (in addition to handovers/sessions/test-servers.json). */
+  extraBuilderOrigins?: string[];
 }): Promise<HelperServer> {
   const removeGate = new RemoveGate();
   let removing = false;
   const builder = opts.builderOrigin ?? BUILDER_ORIGIN;
   let port = opts.port ?? HELPER_PORT;
+  const extraOrigins = new Set((opts.extraBuilderOrigins ?? []).filter((o) => /^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(o)));
+  const testServersFile = opts.lanes ? join(dirname(opts.lanes.file), "sessions", "test-servers.json") : null;
+  let previewCache: { mtimeMs: number; origins: Set<string> } = { mtimeMs: -1, origins: new Set() };
+  const previewOrigins = (): Set<string> => {
+    if (!testServersFile) return extraOrigins;
+    try {
+      const st = statSync(testServersFile);
+      if (st.mtimeMs !== previewCache.mtimeMs) {
+        const next = new Set(extraOrigins);
+        const raw = JSON.parse(readFileSync(testServersFile, "utf8")) as { items?: { url?: unknown }[] };
+        for (const item of raw?.items ?? []) {
+          if (typeof item?.url !== "string") continue;
+          try {
+            const u = new URL(item.url);
+            const p = Number(u.port);
+            if (u.protocol === "http:" && u.hostname === "127.0.0.1" && p >= 1024 && p <= 65535 && p !== port) {
+              next.add(u.origin);
+            }
+          } catch { /* ignore malformed entry */ }
+        }
+        previewCache = { mtimeMs: st.mtimeMs, origins: next };
+      }
+      return previewCache.origins;
+    } catch {
+      return extraOrigins;
+    }
+  };
+  const frameAncestors = (): string => {
+    const all = [builder, ...previewOrigins()];
+    return [...new Set(all)].join(" ");
+  };
   const streams = new Set<ServerResponse>();
   const terms = opts.terms ?? (opts.lanes ? new TermHub(pleoFor(opts.lanes.file)) : null);
   /** 🔌 HELPERPROJ: which browser's token opened each stream, so one browser's Unpair ends only its own. */
@@ -239,7 +272,7 @@ export async function startHelperServer(opts: {
     // and marks it with Sec-Fetch-Site instead, which no page script can set.
     // The token is still what lets it in.
     if (o === undefined) return req.method === "GET" && req.headers["sec-fetch-site"] === "same-origin" ? "dock" : "none";
-    if (o === builder) return "builder";
+    if (o === builder || previewOrigins().has(o)) return "builder";
     if (o === `http://127.0.0.1:${port}`) return "dock";
     return null;
   };
@@ -274,15 +307,16 @@ export async function startHelperServer(opts: {
     if (req.headers.host !== `127.0.0.1:${port}`) return refuse(res, 421, "wrong Host: the helper answers only to 127.0.0.1");
     const who = whoIs(req);
     if (who === null) return refuse(res, 403, "this origin may not use the helper");
+    const reqBuilder = who === "builder" && typeof req.headers.origin === "string" ? req.headers.origin : builder;
     const path = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).pathname;
     const method = req.method ?? "GET";
     /* Whatever was not a plain read may have changed a file: the next read is a new one, also once this is done. */
     if (method !== "GET" && method !== "OPTIONS") { reads.wrote(); res.once("finish", () => reads.wrote()); }
 
-    if (path === "/drive" || path.startsWith("/drive/")) return handleDrive(req, res, { who, builder, method, path, hub: drive, key: driveKeyNow, paired: opts.pairing.paired, lanesFile: opts.lanes?.file ?? null, grantsFile: opts.lanes ? driveGrantsFileFor(opts.lanes.file) : null }); // 🛞 DRIVE: all of it in drive.ts
-    if (path === "/pack" || path.startsWith("/pack/")) return handlePack(req, res, { who, builder, method, path, lanesFile: opts.lanes?.file }); // 📦 GO: all of it in helper/pack/
-    if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who, builder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r, max) => body(r, max), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
-    if (path === "/clips" || path.startsWith("/clips/")) return handleClips(req, res, { who, builder, method, path, clips: opts.clips, send }); // 🎥 CLIPCAP: the clip key (helper/clip/)
+    if (path === "/drive" || path.startsWith("/drive/")) return handleDrive(req, res, { who, builder: reqBuilder, method, path, hub: drive, key: driveKeyNow, paired: opts.pairing.paired, lanesFile: opts.lanes?.file ?? null, grantsFile: opts.lanes ? driveGrantsFileFor(opts.lanes.file) : null }); // 🛞 DRIVE: all of it in drive.ts
+    if (path === "/pack" || path.startsWith("/pack/")) return handlePack(req, res, { who, builder: reqBuilder, method, path, lanesFile: opts.lanes?.file }); // 📦 GO: all of it in helper/pack/
+    if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who, builder: reqBuilder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r, max) => body(r, max), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
+    if (path === "/clips" || path.startsWith("/clips/")) return handleClips(req, res, { who, builder: reqBuilder, method, path, clips: opts.clips, send }); // 🎥 CLIPCAP: the clip key (helper/clip/)
 
     // A decision's picture: read-only, for whoever may load it (an <img> or a frame sends no Origin).
     if (method === "GET" && path.startsWith("/lanes/file/")) {
@@ -290,7 +324,7 @@ export async function startHelperServer(opts: {
       try { rel = path.slice("/lanes/file/".length).split("/").map(decodeURIComponent).join("/"); } catch { /* a broken escape: no such file */ }
       const at = opts.lanes ? lanesFileAt(dirname(opts.lanes.file), rel) : null;
       if (!at) return refuse(res, 404, "no such picture");
-      res.writeHead(200, { ...lanesFileHeaders(at.type, builder), ...(who === "builder" ? { "access-control-allow-origin": builder, vary: "Origin" } : {}) });
+      res.writeHead(200, { ...lanesFileHeaders(at.type, frameAncestors()), ...(who === "builder" ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return res.end(readFileSync(at.path));
     }
 
@@ -298,7 +332,7 @@ export async function startHelperServer(opts: {
     if (method === "GET" && /^\/lanes\/renders\/[^/]+\.png$/.test(path)) {
       const at = opts.lanes ? renderPictureAt(renderDirFor(opts.lanes.file), path.slice("/lanes/renders/".length, -4)) : null;
       if (!at) return refuse(res, 404, "no live render for that chat");
-      res.writeHead(200, { ...lanesFileHeaders("image/png", builder), "content-length": String(at.size), ...(who === "builder" ? { "access-control-allow-origin": builder, vary: "Origin" } : {}) });
+      res.writeHead(200, { ...lanesFileHeaders("image/png", frameAncestors()), "content-length": String(at.size), ...(who === "builder" ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.file).on("error", () => res.destroy()).pipe(res);
     }
 
@@ -307,7 +341,7 @@ export async function startHelperServer(opts: {
       const [, , , lane = "", file = ""] = path.split("/");
       const at = opts.lanes ? studioPictureAt(renderDirFor(opts.lanes.file), lane, file.slice(0, -4)) : null;
       if (!at) return refuse(res, 404, "no such picture");
-      res.writeHead(200, { ...lanesFileHeaders("image/png", builder), "content-length": String(at.size), ...(who === "builder" ? { "access-control-allow-origin": builder, vary: "Origin" } : {}) });
+      res.writeHead(200, { ...lanesFileHeaders("image/png", frameAncestors()), "content-length": String(at.size), ...(who === "builder" ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.file).on("error", () => res.destroy()).pipe(res);
     }
 
@@ -317,7 +351,7 @@ export async function startHelperServer(opts: {
       try { name = decodeURIComponent(path.slice("/jars/".length)); } catch { /* a broken escape: no such jar */ }
       const at = jarFileAt(opts.jarsDir ?? jarsDirDefault(), name);
       if (!at) return refuse(res, 404, "no such jar");
-      res.writeHead(200, { ...downloadHeaders({ type: "application/java-archive", size: at.size, name: at.name }), ...(who === "builder" ? { "access-control-allow-origin": builder, vary: "Origin" } : {}) });
+      res.writeHead(200, { ...downloadHeaders({ type: "application/java-archive", size: at.size, name: at.name }), ...(who === "builder" ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.path).on("error", () => res.destroy()).pipe(res);
     }
     // 🌉 HELPER2 (📺 TESTVIEW): one recorded frame of a test run (an <img> sends no Origin).
@@ -325,7 +359,7 @@ export async function startHelperServer(opts: {
       const [, , , id = "", , n = ""] = path.split("/");
       const at = opts.lanes ? testFrameAt(testviewDirFor(opts.lanes.file), id, n) : null;
       if (!at) return refuse(res, 404, "no such frame");
-      res.writeHead(200, { ...lanesFileHeaders("image/jpeg", builder), "content-length": String(at.size), ...(who === "builder" ? { "access-control-allow-origin": builder, vary: "Origin" } : {}) });
+      res.writeHead(200, { ...lanesFileHeaders("image/jpeg", frameAncestors()), "content-length": String(at.size), ...(who === "builder" ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.path).on("error", () => res.destroy()).pipe(res);
     }
 
@@ -335,13 +369,13 @@ export async function startHelperServer(opts: {
       try { rel = path.slice("/lanes/download/".length).split("/").map(decodeURIComponent).join("/"); } catch { /* a broken escape: no such file */ }
       const at = opts.lanes ? downloadFileAt(opts.lanes.file, rel) : null;
       if (!at) return refuse(res, 404, "that file isn't on any chat's finished list");
-      res.writeHead(200, { ...downloadHeaders(at), ...(who === "builder" ? { "access-control-allow-origin": builder, vary: "Origin" } : {}) });
+      res.writeHead(200, { ...downloadHeaders(at), ...(who === "builder" ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.path).on("error", () => res.destroy()).pipe(res);
     }
 
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
-      const cors = { "access-control-allow-origin": builder, vary: "Origin" };
+      const cors = { "access-control-allow-origin": reqBuilder, vary: "Origin" };
       if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/peek" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/doc" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
@@ -639,7 +673,7 @@ export async function startHelperServer(opts: {
       if (!existsSync(TERM_PAGE)) return refuse(res, 404, "no such file");
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff",
-        "content-security-policy": `frame-ancestors ${builder}; default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:`,
+        "content-security-policy": `frame-ancestors ${frameAncestors()}; default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:`,
         "referrer-policy": "no-referrer",
       });
       return res.end(readFileSync(TERM_PAGE, "utf8"));
@@ -653,7 +687,7 @@ export async function startHelperServer(opts: {
       if (kind === ".ts") text = stripTypeScriptTypes(text, { mode: "strip" });
       res.writeHead(200, {
         "content-type": `${TYPES[kind] ?? "text/plain"}; charset=utf-8`, "cache-control": "no-store", "x-content-type-options": "nosniff",
-        "content-security-policy": `frame-ancestors ${builder}; default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:`,
+        "content-security-policy": `frame-ancestors ${frameAncestors()}; default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:`,
         "referrer-policy": "no-referrer",
       });
       return res.end(text);

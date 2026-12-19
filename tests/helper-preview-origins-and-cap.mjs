@@ -1,0 +1,105 @@
+// Regression test: registered local Builder/test-server origins in handovers/sessions/test-servers.json
+// are allowed by Polio Helper (with exact origin CORS reflection + frame-ancestors), while unregistered
+// loopback ports and external origins remain 403; and /projects/models lists >2000 models past "m*" folders.
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const Sv = await import("../helper/server/server.ts");
+const Pa = await import("../helper/server/pairing.ts");
+
+const B = "https://polio-two.vercel.app";
+const PREVIEW = "http://127.0.0.1:39883";
+const UNREG = "http://127.0.0.1:19999";
+
+const tmp = mkdtempSync(join(tmpdir(), "polio-helper-preview-"));
+const handovers = join(tmp, "handovers");
+const sessions = join(handovers, "sessions");
+const home = join(tmp, "home");
+const lantern = join(home, "Documents", "LanternLive");
+const aDir = join(lantern, "creatures");
+const nDir = join(lantern, "neon-foundry");
+mkdirSync(sessions, { recursive: true });
+mkdirSync(aDir, { recursive: true });
+mkdirSync(nDir, { recursive: true });
+
+const lanesFile = join(handovers, "lanes.json");
+writeFileSync(lanesFile, JSON.stringify({ lanes: [], iterations: [] }));
+writeFileSync(
+  join(sessions, "test-servers.json"),
+  JSON.stringify({
+    items: [
+      { id: "samples-workspace", url: `${PREVIEW}/builder?view=samples` },
+      { id: "bad-external", url: "https://evil.example/builder" },
+    ],
+  }),
+);
+
+// Create 2,010 tiny valid GLB headers in creatures/ + 1 in neon-foundry/ to prove MAX_MODELS > 2000.
+const miniGlb = Buffer.alloc(24);
+miniGlb.writeUInt32LE(0x46546c67, 0);
+miniGlb.writeUInt32LE(2, 4);
+miniGlb.writeUInt32LE(24, 8);
+for (let i = 0; i < 2010; i++) {
+  writeFileSync(join(aDir, `m_${String(i).padStart(4, "0")}.glb`), miniGlb);
+}
+writeFileSync(join(nDir, "neon_magnum357.glb"), miniGlb);
+
+const helper = await Sv.startHelperServer({
+  runner: {
+    control: async () => ({ ok: false }),
+    subscribe: () => () => {},
+    snapshot: () => [],
+    submit: () => ({}),
+  },
+  pairing: new Pa.Pairing({ show: () => {} }),
+  port: 0,
+  builderOrigin: B,
+  lanes: { file: lanesFile, beats: join(tmp, "beats") },
+  modelHome: home,
+  blender: null,
+  modelCache: join(tmp, "cache"),
+});
+
+const at = (p) => `http://127.0.0.1:${helper.port}${p}`;
+try {
+  // 1. Registered local preview origin passes /health with exact CORS reflection
+  const r1 = await fetch(at("/health"), { headers: { origin: PREVIEW } });
+  assert.equal(r1.status, 200, "registered loopback preview origin passes /health");
+  assert.equal(r1.headers.get("access-control-allow-origin"), PREVIEW, "CORS reflects registered preview origin");
+  assert.equal(r1.headers.get("vary"), "Origin", "Vary: Origin present");
+
+  // 2. Main public Builder origin still works unchanged
+  const r2 = await fetch(at("/health"), { headers: { origin: B } });
+  assert.equal(r2.status, 200, "public Builder origin passes /health");
+  assert.equal(r2.headers.get("access-control-allow-origin"), B, "CORS reflects public Builder origin");
+
+  // 3. Unregistered loopback port and external origins are still rejected with 403
+  const r3 = await fetch(at("/health"), { headers: { origin: UNREG } });
+  assert.equal(r3.status, 403, "unregistered loopback port rejected");
+  const r4 = await fetch(at("/health"), { headers: { origin: "https://evil.example" } });
+  assert.equal(r4.status, 403, "external origin from test-servers.json ignored and rejected");
+
+  // 4. Dock CSP frame-ancestors includes both public Builder and registered preview origin
+  const rDock = await fetch(at("/dock/"));
+  assert.equal(rDock.status, 200);
+  const csp = rDock.headers.get("content-security-policy") ?? "";
+  assert.ok(csp.includes(B) && csp.includes(PREVIEW), `CSP frame-ancestors includes both origins: ${csp}`);
+
+  // 5. /projects/models lists >2000 models including neon-foundry/neon_magnum357.glb
+  const rMod = await fetch(at("/projects/models"), { headers: { origin: PREVIEW } });
+  assert.equal(rMod.status, 200);
+  assert.equal(rMod.headers.get("access-control-allow-origin"), PREVIEW);
+  const j = await rMod.json();
+  const lan = j.projects.find((p) => p.id === "lanterns");
+  assert.ok(lan, "lanterns project present");
+  assert.equal(lan.count, 2011, `expected all 2011 models, got ${lan.count}`);
+  const nf = lan.groups.find((g) => g.name === "neon-foundry");
+  assert.ok(nf?.models?.some((m) => m.path === "neon-foundry/neon_magnum357.glb"), "neon-foundry/neon_magnum357.glb visible past 2000 models");
+
+  console.log("PASS helper-preview-origins-and-cap (all 5 checks green)");
+} finally {
+  await helper.close();
+  rmSync(tmp, { recursive: true, force: true });
+}
