@@ -44,7 +44,7 @@ export function readSaved(raw: string | null): Saved {
       hidden: Array.isArray(v.hidden) ? v.hidden.filter((k) => typeof k === "string") : [],
       windows: (Array.isArray(v.windows) ? v.windows : []).filter((w): w is Win => !!w && typeof w.id === "string").map((w) => ({ id: w.id, owner: w.owner === "sandbox" ? "sandbox" : "builder", x: num(w.x, 80), y: num(w.y, 60), w: num(w.w, 520), h: num(w.h, 480), z: num(w.z, 1) })),
       own: (Array.isArray(v.own) ? v.own : []).filter((x): x is string => typeof x === "string"),
-      buttons: (Array.isArray(v.buttons) ? v.buttons : []).filter((b): b is Placed => !!b && typeof b.id === "string" && typeof b.to === "string").map((b) => ({ ...b, x: clamp01(num(b.x, 0.5)), y: clamp01(num(b.y, 0.5)), told: !!b.told })),
+      buttons: (Array.isArray(v.buttons) ? v.buttons : []).filter((b): b is Placed => !!b && typeof b.id === "string" && typeof b.to === "string").map((b) => ({ ...b, docked: b.docked === true, x: clamp01(num(b.x, 0.5)), y: clamp01(num(b.y, 0.5)), told: !!b.told })),
       newIn: v.newIn !== false,
     };
   } catch { return { ...EMPTY }; }
@@ -138,7 +138,7 @@ export const useSandUi = create<Store>((set, get) => {
       else delete pins[pinKey(w)];
       put({ pins });
     },
-    show: (key, visible) => put({ hidden: visible ? get().hidden.filter(k => k !== key) : [...get().hidden, key] }),
+    show: (key, visible) => put({ hidden: visible ? get().hidden.filter(k => k !== key) : get().hidden.includes(key) ? get().hidden : [...get().hidden, key] }),
     keepLayout: (key, choice) => {
       const layouts = { ...get().layouts };
       if (choice) layouts[key] = choice;
