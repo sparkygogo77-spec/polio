@@ -51,6 +51,57 @@ export function answersOf(presses: readonly unknown[]): { picks: Map<string, str
   return { picks, deleted };
 }
 
+export interface SyncedVerdict { level: "pick" | "bad" | "again"; words: string; at: string; score?: number }
+export type SyncedVerdicts = Record<string, Record<string, SyncedVerdict>>;
+
+const RATED_LEAD = /^Rated\s+(10|[1-9])\/10(?:\s*\([^)]*\))?(?:\s*[:.-]\s*|\s*$)/i;
+
+/**
+ * Reconstructs J's latest 1–10 ratings & verdict words per (round/question, option) from console-presses.json,
+ * so ratings saved on a local Builder (e.g. 127.0.0.1:39883) automatically hydrate on the online Builder
+ * (polio-two.vercel.app) and vice versa through Polio Helper.
+ */
+export function verdictsOf(presses: readonly unknown[]): SyncedVerdicts {
+  const out: SyncedVerdicts = {};
+  for (const x of presses) {
+    if (!x || typeof x !== "object") continue;
+    const p = x as Row;
+    const target = typeof p.target === "string" ? p.target.trim() : "";
+    if (!target) continue;
+    if (p.kind === "note" && typeof p.text === "string" && p.text.startsWith("Took back:")) {
+      for (const k of Object.keys(out)) if (k === target || k.startsWith(`${target}/`)) delete out[k];
+      continue;
+    }
+    if (p.kind !== "verdict") continue;
+    const option = typeof p.option === "string" ? p.option.trim() : "";
+    if (!option) continue;
+    const rawText = typeof p.text === "string" ? p.text.trim() : "";
+    const lead = RATED_LEAD.exec(rawText);
+    const numScore = typeof p.score === "number" && Number.isInteger(p.score) && p.score >= 1 && p.score <= 10
+      ? p.score
+      : lead ? Number(lead[1]) : undefined;
+    const level: "pick" | "bad" | "again" =
+      p.level === "pick" || p.level === "bad" || p.level === "again"
+        ? p.level
+        : numScore != null && numScore <= 4 ? "bad" : "again";
+    const words = (lead ? rawText.slice(lead[0].length) : rawText).trim();
+    const at = typeof p.at === "string" ? p.at : "";
+    const mine = (out[target] ??= {});
+    const prev = mine[option];
+    const score = numScore ?? (level === "pick" ? prev?.score : undefined);
+    if (level === "pick" && p.several !== true) {
+      for (const [k, v] of Object.entries(mine)) {
+        if (k !== option && v.level === "pick") {
+          if (v.score != null) mine[k] = { ...v, level: v.score <= 4 ? "bad" : "again" };
+          else delete mine[k];
+        }
+      }
+    }
+    mine[option] = { level, words, at, ...(score != null ? { score } : {}) };
+  }
+  return out;
+}
+
 /** The feed with J's answer presses folded in (a new object; the feed passed in is not changed). */
 export function foldAnswers<F>(feed: F, presses: readonly unknown[]): F {
   if (!feed || typeof feed !== "object" || !presses.length) return feed;

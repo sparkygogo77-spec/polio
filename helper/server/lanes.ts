@@ -40,13 +40,13 @@ import { MARKUP_KINDS, markupRow } from "./markup.ts";
 import { MODEL_KIND, markupModelRow } from "./markup-model.ts";
 import { DRAWBOX_KIND, drawboxRow } from "./drawbox.ts";
 import { readInbox, type InboxRead } from "./inbox.ts";
-import { foldAnswers } from "./answered.ts";
+import { foldAnswers, verdictsOf, type SyncedVerdicts } from "./answered.ts";
 import { triesOf } from "./tries.ts";
 import { tagWordsOfPresses } from "../../src/features/verdict/verdictRules.ts";
 
 export type LanesFiles = { file: string; beats: string };
 /** `inbox` (📨 INBOX): the Since list, the guides and the Mark up pictures, read beside the feed (`inbox.ts`). */
-export type LanesRead = { feed: unknown; beats: { session: string; name: string; at: number; host?: string }[]; now: number; inbox?: InboxRead; /** 🧺 LEFTOVERS: J's repeated phrases from every press (only the phrases, never the notes), offered as tags. */ tagWords?: string[] };
+export type LanesRead = { feed: unknown; beats: { session: string; name: string; at: number; host?: string }[]; now: number; inbox?: InboxRead; /** 🧺 LEFTOVERS: J's repeated phrases from every press (only the phrases, never the notes), offered as tags. */ tagWords?: string[]; /** Canonical ratings map from console-presses.json so local & online Builder stay in sync. */ verdicts?: SyncedVerdicts };
 
 /** Beats older than this can't turn a chat blue, so they aren't worth handing over. */
 const KEEP_MS = 10 * 60_000;
@@ -133,7 +133,18 @@ export function readLanes(at: LanesFiles, now = Date.now()): LanesRead {
   if (feed) feed = withLiveNumbers(feed, liveNumbersOf(sessionsDirFor(at.beats), now));
   /* ❓ QFIX item 7: J's own answer presses close their rounds and questions in what the Builder reads (`answered.ts`). */
   let tagWords: string[] = [];
-  if (feed) { try { const p = readKept(join(dirname(at.file), "console-presses.json"), (t) => { const presses = JSON.parse(t); return Array.isArray(presses) ? { presses: presses as unknown[], tagWords: tagWordsOfPresses(presses) } : null; }); if (p) { feed = foldAnswers(feed, p.presses); tagWords = p.tagWords; } } catch { /* no presses yet, or caught mid-write */ } }
+  let verdicts: SyncedVerdicts | undefined;
+  if (feed) {
+    try {
+      const p = readKept(join(dirname(at.file), "console-presses.json"), (t) => {
+        const presses = JSON.parse(t);
+        return Array.isArray(presses)
+          ? { presses: presses as unknown[], tagWords: tagWordsOfPresses(presses), verdicts: verdictsOf(presses) }
+          : null;
+      });
+      if (p) { feed = foldAnswers(feed, p.presses); tagWords = p.tagWords; verdicts = p.verdicts; }
+    } catch { /* no presses yet, or caught mid-write */ }
+  }
   const beats: LanesRead["beats"] = [];
   let names: string[] = [];
   try { names = readdirSync(at.beats); } catch { /* no hook has run yet */ }
@@ -146,7 +157,19 @@ export function readLanes(at: LanesFiles, now = Date.now()): LanesRead {
   }
   let inbox: InboxRead | undefined;
   try { inbox = blankKeys(readInbox(dirname(at.file))); } catch { /* the shelf keeps what it has */ }
-  return { feed, beats, now, ...(inbox ? { inbox } : {}), ...(tagWords.length ? { tagWords } : {}) };
+  return { feed, beats, now, ...(inbox ? { inbox } : {}), ...(tagWords.length ? { tagWords } : {}), ...(verdicts && Object.keys(verdicts).length ? { verdicts } : {}) };
+}
+
+/** Reads the canonical ratings map directly from console-presses.json beside lanes.json. */
+export function readVerdicts(lanesFile: string): SyncedVerdicts {
+  try {
+    return readKept(join(dirname(lanesFile), "console-presses.json"), (t) => {
+      const presses = JSON.parse(t);
+      return Array.isArray(presses) ? { presses: presses as unknown[], tagWords: tagWordsOfPresses(presses), verdicts: verdictsOf(presses) } : { presses: [], tagWords: [], verdicts: {} };
+    }).verdicts;
+  } catch {
+    return {};
+  }
 }
 
 /**

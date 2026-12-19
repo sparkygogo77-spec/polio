@@ -24,7 +24,7 @@ import { onAccessChange, readAccess } from "./panel/connect";
 import { setInbox } from "./inbox/store";
 import { foldAnswers } from "../../../helper/server/answered.ts";
 import { HERE_KEY, addHere, herePresses, readHere, type ChoosePress } from "../hub/askState";
-import { setTagWords } from "@/features/verdict/verdictStore";
+import { setTagWords, syncRemoteVerdicts } from "@/features/verdict/verdictStore";
 import { tookBack } from "@/features/verdict/drafts";
 import { reopen } from "@/features/verdict/draftRules";
 
@@ -89,7 +89,7 @@ export async function readHelper(): Promise<HelperNow> {
   return helper;
 }
 
-type Kept = { raw: { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown; tagWords?: unknown }; base: string; readAt: number };
+type Kept = { raw: { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown; tagWords?: unknown; verdicts?: unknown }; base: string; readAt: number };
 let kept: Kept | null = null;
 /**
  * ⚡ CPANELPERF (J, 1 Dec 2026): the kept copy is the whole feed, 2.2 MB on J's PC, and writing it to localStorage on
@@ -145,7 +145,7 @@ export function answeredHere(id: string, answer: string) {
   if (k) useLive.setState((s) => ({ lanes: { ...feedOf(k, s.lanes.asked), reached: s.lanes.reached } }));
 }
 
-type Raw = { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown; tagWords?: unknown };
+type Raw = { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown; tagWords?: unknown; verdicts?: unknown };
 /**
  * ⚡ BUILDERFAST: the answer is 4.4 MB on J's PC, nearly all of it the chats, and most reads only bring new beats (a chat
  * used a tool). The chats' own text is parsed again only when it changed: otherwise the last read's object is used, and
@@ -193,7 +193,10 @@ async function readNow(): Promise<void> {
   let read = viaHelper ? null : await json("/api/lanes");
   if (!read?.raw.feed) { const h = await json(`${HELPER_ORIGIN}/lanes`); if (h) { read = h; viaHelper = true; } }
   const got = read?.raw ?? null;
-  if (got) setTagWords(got.tagWords);
+  if (got) {
+    setTagWords(got.tagWords);
+    syncRemoteVerdicts(got.verdicts);
+  }
   const base = viaHelper ? `${HELPER_ORIGIN}/lanes/file` : "/api/lanes/file";
   /* ❓ QFIX2: a judgement or an answer given here changes what is folded in, so it counts as a change too. */
   const parts = read ? sameParts(read.text) + JSON.stringify(hereNow(read.raw.feed)) : "";
@@ -231,7 +234,7 @@ export function startLive() {
   if (started || typeof window === "undefined") return;
   started = true;
   const was = keptRead();
-  if (was) { setInbox(was.raw.inbox); useLive.setState({ lanes: feedOf(was, false) }); }
+  if (was) { setInbox(was.raw.inbox); syncRemoteVerdicts(was.raw.verdicts); useLive.setState({ lanes: feedOf(was, false) }); }
   const heard = Number(store(HEARD_KEY));
   if (heard) useLive.setState((s) => ({ helper: { ...s.helper, lastHeard: heard } }));
   if (allowed()) { void readHelper(); void readLanes(); }

@@ -80,6 +80,40 @@ function keep(all: Verdicts) {
   saveSmall(KEY, JSON.stringify(all));
 }
 
+/** Pure merge: brings in remote ratings from Polio Helper (local <-> online Builder sync) when newer, skipping pending outbox items. */
+export function mergeRemoteVerdicts(local: Verdicts, remote: Verdicts, pendingKeys: ReadonlySet<string> = new Set()): { next: Verdicts; changed: boolean } {
+  let changed = false;
+  let next: Verdicts = local;
+  for (const [q, opts] of Object.entries(remote)) {
+    if (!opts || typeof opts !== "object") continue;
+    for (const [opt, rv] of Object.entries(opts)) {
+      if (!rv || typeof rv !== "object" || (rv.level !== "pick" && rv.level !== "bad" && rv.level !== "again")) continue;
+      if (pendingKeys.has(`${q}\u0001${opt}`)) continue;
+      const cur = next[q]?.[opt];
+      const curAt = cur?.at ? Date.parse(cur.at) : 0;
+      const remAt = rv.at ? Date.parse(rv.at) : 0;
+      const take =
+        !cur ||
+        (Number.isFinite(remAt) && (!Number.isFinite(curAt) || remAt > curAt)) ||
+        (cur.score == null && rv.score != null && (!Number.isFinite(curAt) || !Number.isFinite(remAt) || remAt >= curAt));
+      if (!take) continue;
+      if (cur && cur.level === rv.level && cur.words === rv.words && cur.score === rv.score && cur.at === rv.at) continue;
+      if (next === local) next = { ...local };
+      next[q] = { ...(next[q] ?? {}), [opt]: { level: rv.level, words: typeof rv.words === "string" ? rv.words : "", at: typeof rv.at === "string" ? rv.at : "", ...(typeof rv.score === "number" ? { score: rv.score } : {}) } };
+      changed = true;
+    }
+  }
+  return { next, changed };
+}
+
+/** Hydrates ratings saved on another Builder origin (e.g. local 39883 <-> online polio-two.vercel.app) via Polio Helper. */
+export function syncRemoteVerdicts(raw: unknown) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const pending = new Set(useVerdictLog.getState().outbox.map((o) => `${o.question}\u0001${o.option}`));
+  const { next, changed } = mergeRemoteVerdicts(useVerdicts.getState().all, raw as Verdicts, pending);
+  if (changed) keep(next);
+}
+
 async function post(path: string, body: Record<string, unknown>): Promise<Step> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 4000);
