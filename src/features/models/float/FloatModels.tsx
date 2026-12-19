@@ -535,7 +535,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       if (st.attack(me, hit.id)) setSaid(`${nameOf(me)} goes for ${nameOf(hit.id)}`);
       return;
     }
-    /* 🦅 PLAYIN: a marker where you sent it; the others head there too. */
+    /* 🦅 PLAYIN: only place a go-to beacon on Alt+Click in orbit mode — never on plain clicks in Play/Fly or with items/scenery! */
+    if (!e.altKey || st.flyer?.on || st.mainIsItem() || st.mainIsScenery() || st.anvil?.state === "up") return;
     st.ping(inSandbox ? sbSel : "main", hit.ground[0], hit.ground[1]);
   };
   const nameOf = (id: string) => (id === "main" ? m.name : sbGuests.find((g) => g.id === id)?.name ?? id);

@@ -817,7 +817,10 @@ export function timelineStage(this: ModelStage): { time: number; duration: numbe
 /** 🎞 VIEWER: the frame rate the take was recorded at (its keys), 24 for a baked light timeline, null for a still. */
 export function fpsStage(this: ModelStage): number | null {
   const tracks = this.clips.flatMap((c) => c.tracks.map((t) => t.times));
-  return fpsOfTimes(tracks) ?? (this.clips.length || this.charge ? 24 : null);
+  const raw = fpsOfTimes(tracks);
+  /* Sparse procedural keyframes can report 1-2 fps, making the scrubber jump 1/2 -> 2/2 like a skipping bar. */
+  if (raw !== null && raw >= 12) return raw;
+  return this.clips.length || this.charge ? 24 : null;
 }
 
 

@@ -90,7 +90,12 @@ export class PlaceWorld {
       const kd = p.kind(i, j, k);
       if (kd === "air") continue;
       const cell = [i, j, k];
-      if (kd === "plant") (GLOW.test(p.name(i, j, k)) ? glowPlants : FLOWER_NAME.test(p.name(i, j, k)) ? flowers : plants).push(...cell);
+      if (kd === "plant") {
+        const nm = p.name(i, j, k);
+        /* Avoid stacking detached duplicate grass/fern cross-tufts on top of each other (kelp stays segmented). */
+        if (/tall_grass|fern|short_grass|grass$/.test(nm) && !/kelp|seagrass/.test(nm) && p.kind(i, j - 1, k) === "plant" && /tall_grass|fern|grass/.test(p.name(i, j - 1, k))) continue;
+        (GLOW.test(nm) ? glowPlants : FLOWER_NAME.test(nm) ? flowers : plants).push(...cell);
+      }
       else if (kd === "water") { if (p.kind(i, j + 1, k) !== "water" && !(p.kind(i, j + 1, k) === "plant")) water.push(...cell); }
       else if (kd === "leaves") { if (open(i + 1, j, k) || open(i - 1, j, k) || open(i, j + 1, k) || open(i, j - 1, k) || open(i, j, k + 1) || open(i, j, k - 1)) leaves.push(...cell); }
       else {

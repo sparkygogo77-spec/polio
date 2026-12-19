@@ -184,18 +184,31 @@ export class GenWorld {
     }
     for (const [mat, pick, name] of [[this.plantMat, (k: string) => !FLOWERS.has(k), "gen_plants"], [this.flowerMat, (k: string) => FLOWERS.has(k), "gen_flowers"]] as const) {
       const mine = plants.filter((p) => pick(p.kind));
-      const segs = mine.reduce((s, p) => s + p.tall, 0);
+      const segs = mine.reduce((s, p) => s + (p.kind === "kelp" ? p.tall : 1), 0);
       if (!segs) continue;
       const pm = new THREE.InstancedMesh(CROSS, mat, segs);
       let q = 0;
-      for (const p of mine) for (let s = 0; s < p.tall; s++) {
-        const wob = ((p.x * 31 + p.z * 17 + s * 7) % 9) / 40;
-        m.makeTranslation(p.x + 0.5 + wob, p.y + s, p.z + 0.5 - wob);
-        if (p.kind === "seagrass" || p.kind === "grass") m.scale(new THREE.Vector3(0.8, 0.7, 0.8));
-        else if (FLOWERS.has(p.kind)) m.scale(new THREE.Vector3(0.7, 0.75, 0.7));
-        pm.setMatrixAt(q, m);
-        c.set(PLANT_COLOUR[p.kind] ?? "#4a8a3a").offsetHSL(0, 0, s * 0.01 + wobble(p.x, s, p.z, 0.02));
-        pm.setColorAt(q++, c);
+      for (const p of mine) {
+        if (p.kind === "kelp") {
+          for (let s = 0; s < p.tall; s++) {
+            const wob = ((p.x * 31 + p.z * 17 + s * 7) % 9) / 40;
+            m.makeTranslation(p.x + 0.5 + wob, p.y + s, p.z + 0.5 - wob);
+            pm.setMatrixAt(q, m);
+            c.set(PLANT_COLOUR[p.kind] ?? "#4a8a3a").offsetHSL(0, 0, s * 0.01 + wobble(p.x, s, p.z, 0.02));
+            pm.setColorAt(q++, c);
+          }
+        } else {
+          /* Root multi-block tall grass/bush as ONE continuous scaled tuft instead of stacking detached floating copies! */
+          const wob = ((p.x * 31 + p.z * 17) % 9) / 40;
+          m.makeTranslation(p.x + 0.5 + wob, p.y, p.z + 0.5 - wob);
+          if (p.kind === "seagrass" || p.kind === "grass") m.scale(new THREE.Vector3(0.82, 0.72, 0.82));
+          else if (p.kind === "tallgrass") m.scale(new THREE.Vector3(0.95, Math.min(1.65, p.tall * 0.78), 0.95));
+          else if (p.kind === "bush") m.scale(new THREE.Vector3(1.12, Math.min(1.55, p.tall * 0.72), 1.12));
+          else if (FLOWERS.has(p.kind)) m.scale(new THREE.Vector3(0.7, 0.75, 0.7));
+          pm.setMatrixAt(q, m);
+          c.set(PLANT_COLOUR[p.kind] ?? "#4a8a3a").offsetHSL(0, 0, wobble(p.x, 0, p.z, 0.02));
+          pm.setColorAt(q++, c);
+        }
       }
       pm.computeBoundingSphere();
       pm.name = name;

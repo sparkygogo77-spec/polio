@@ -105,7 +105,7 @@ export class DoomHands {
     }
     /* grass and flowers never stop it: it burns through them */
     let block = c.blocks.target(c.world, from, dir, dist);
-    for (let i = 0; i < 24 && block?.kind === "plant"; i++) { c.blocks.breakAt(c.world, block.at, "plant"); block = c.blocks.target(c.world, from, dir, dist); }
+    for (let i = 0; i < 8 && block?.kind === "plant"; i++) { c.blocks.breakAt(c.world, block.at, "plant"); block = c.blocks.target(c.world, from, dir, dist); }
     if (block?.kind === "plant") block = null;
     if (block) { dist = block.dist; being = null; }
     return { dist, being, block };
@@ -170,6 +170,7 @@ export class DoomHands {
     K.pieces.step(dt, solid, (p) => { K.rift.landed(p); this.shake = Math.max(this.shake, 0.25 * f.shake * d.shake * Math.max(0, 1 - p.p.distanceTo(eye) / 18)); });
     K.smoke.step(dt, t); K.embers.step(dt, solid); K.rings.step(dt);
     K.molten.mesh.material.uniforms.uTime!.value = K.rift.time;
+    K.molten.sync(K.rift.time);
     const cutGlow = K.rift.glowUntil > K.rift.time ? 1 : Math.max(0, 1 - (K.rift.time - K.rift.glowUntil) / 1.2);
     K.lamps.cut.position.copy(K.rift.glowAt); K.lamps.cut.intensity = 6 * cutGlow * f.light * d.light * (0.85 + 0.15 * Math.sin(t * 17));
     if (on || this.k > 0 || this.shots.length || this.bursts.length || working || K.pieces.list.length || K.smoke.live || K.embers.live || K.rings.count || t < this.hotUntil || this.flash > 0.02) this.still = t;

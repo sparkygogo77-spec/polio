@@ -185,7 +185,7 @@ function thingOfName(s: string): "item" | "block" | null {
    wandering, senses or fights) and no item (no anvil, no pickup). Told by its file's own name or its label, by the
    exported families below, or (any future export, whatever its name) by a tag in the GLB: `extras.kind` on the scene
    or a top node, which three.js hands over as `userData.kind` ("scenery", "architecture", "building" or "structure"). */
-const ARCHITECTURE = /(?:^|[_ .-])(?:(?:astra|neon|fable|opus)\d*[_ -]city|city[_ -](?:cathedral|hall|houses|market|smithy|stall|plaza|citadel|bridge|gate|tower|keep|wall|square|fountain)|plaza|citadel|village|cathedral|smithy|aqueduct|fortress|castle|building|structure)(?:[_ .-]|$)/i;
+const ARCHITECTURE = /(?:^|[_ .-])(?:(?:astra|neon|fable|opus)\d*[_ -]city|city[_ -](?:cathedral|hall|houses|market|smithy|stall|plaza|citadel|bridge|gate|tower|keep|wall|square|fountain)|plaza|citadel|village|cathedral|smithy|aqueduct|guildhall|fountain|watchtower|bakery|barn|mill|fortress|castle|building|structure)(?:[_ .-]|$)/i;
 const CREATURE_GUARD = /(?:^|[_ .-])(?:guard|golem|knight|giant|dragon|spider|crab|titan|mob|zombie|lizard|rat|wolf|mammoth|cthulhu|godzilla|villager|soldier|person)(?:[_ .-]|$)/i;
 const SCENERY_TAG = /^(scenery|architecture|building|structure)$/i;
 /** The model's name or file says it is architecture. Never a folder, never a creature like city_guard. */

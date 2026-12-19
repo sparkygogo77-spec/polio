@@ -15,8 +15,10 @@ import type { HeldItem } from "./hotbar.ts";
 
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 type Drawn = { mesh: THREE.InstancedMesh; i: number; kind: string; colour: THREE.Color };
-type Own = { kind: string; colour: string; top?: string; placed: boolean };
+type Own = { x: number; y: number; z: number; kind: string; colour: string; top?: string; placed: boolean };
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+const TMP_MAT = new THREE.Matrix4();
+const TMP_COL = new THREE.Color();
 /** The game's reach: 4.5 blocks in survival (5 in creative). */
 export const REACH = 4.5;
 
@@ -74,6 +76,8 @@ export class BlockEdits {
   /** Counts kept (tests read them). */
   stats = { broken: 0, placed: 0, picked: 0 };
   private dirtyOwn = false;
+  private lastOwnDraw = 0;
+  private urgentOwn = false;
 
   constructor() {
     this.group.name = "play_blocks";
@@ -224,7 +228,7 @@ export class BlockEdits {
       if (this.own.has(nk) || this.drawn.has(nk) || this.broken.has(nk)) continue;
       if (!base.solid(nx + 0.5, ny + 0.5, nz + 0.5)) continue;
       const kind2 = this.kindAt(base, nx, ny, nz);
-      this.own.set(nk, { kind: kind2, colour: KIND_COLOUR[kind2] ?? "#7a5636", placed: false });
+      this.own.set(nk, { x: nx, y: ny, z: nz, kind: kind2, colour: KIND_COLOUR[kind2] ?? "#7a5636", placed: false });
       this.dirtyOwn = true;
     }
     this.stats.broken++;
@@ -238,8 +242,9 @@ export class BlockEdits {
     if (at[0] + 1 > body.x - 0.3 && at[0] < body.x + 0.3 && at[2] + 1 > body.z - 0.3 && at[2] < body.z + 0.3 && at[1] + 1 > body.feet && at[1] < body.feet + 1.8) return false;
     const k = key(...at);
     this.broken.delete(k);
-    this.own.set(k, { kind: item.id, colour: item.colour ?? "#888", top: item.top, placed: true });
+    this.own.set(k, { x: at[0], y: at[1], z: at[2], kind: item.id, colour: item.colour ?? "#888", top: item.top, placed: true });
     this.dirtyOwn = true;
+    this.urgentOwn = true;
     this.stats.placed++;
     return true;
   }
@@ -267,8 +272,11 @@ export class BlockEdits {
         d.mesh.position.addScaledVector(to.normalize(), Math.min(to.length(), dt * 9));
       }
     }
-    if (this.dirtyOwn) this.drawOwn();
-    return this.drops.length > 0 || !!this.breaking;
+    if (this.dirtyOwn) {
+      const now = performance.now();
+      if (this.urgentOwn || now - this.lastOwnDraw >= 65) { this.lastOwnDraw = now; this.urgentOwn = false; this.drawOwn(); }
+    }
+    return this.drops.length > 0 || !!this.breaking || this.dirtyOwn;
   }
 
   /* 🎭 DOOMBEAM: one box and one material for every redraw, and room that doubles, so a ravine that uncovers thousands
@@ -277,22 +285,24 @@ export class BlockEdits {
   private ownMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: grain() });
   private drawOwn() {
     this.dirtyOwn = false;
-    const list = [...this.own];
+    const count = this.own.size;
     let mesh = this.ownMesh;
-    if (!mesh || mesh.instanceMatrix.count < list.length) {
+    if (!mesh || mesh.instanceMatrix.count < count) {
       mesh?.removeFromParent(); mesh?.dispose();
-      mesh = new THREE.InstancedMesh(this.ownGeo, this.ownMat, Math.max(16, list.length * 2));
+      mesh = new THREE.InstancedMesh(this.ownGeo, this.ownMat, Math.max(32, count * 2));
+      /* Match gen_blocks: uncovered ravine dirt/stone walls receive shadows without blasting the shadow map! */
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.name = "play_own_blocks";
     }
-    mesh.count = list.length;
-    const m = new THREE.Matrix4(), c = new THREE.Color();
-    list.forEach(([k, o], i) => {
-      const [x, y, z] = k.split(",").map(Number) as [number, number, number];
-      m.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, c.set(o.top ?? o.colour));
-    });
-    mesh.name = "play_own_blocks";
-    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.count = count;
+    let i = 0;
+    for (const o of this.own.values()) {
+      TMP_MAT.makeTranslation(o.x + 0.5, o.y + 0.5, o.z + 0.5);
+      mesh.setMatrixAt(i, TMP_MAT);
+      mesh.setColorAt(i, TMP_COL.set(o.top ?? o.colour));
+      i++;
+    }
     mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
     this.ownMesh = mesh;

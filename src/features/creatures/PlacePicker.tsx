@@ -16,6 +16,7 @@ import { useSandbox } from "./sandbox";
 import { ARENA_SPOTS } from "./arenas";
 import { DEEPSEA_SPOTS, generateDeepSea, takeOf } from "./deepsea";
 import { preyFieldOf } from "./prey";
+import { VillageSpawnControls } from "./VillageSpawnControls";
 
 /**
  * 💬 SANDWORDS (🧫 SIMTEST, 10 Dec: Big cave said "lives here: spider" and set down creepers and villagers): who walks
@@ -178,6 +179,7 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
       ) : null}
       {/* 💬 SANDWORDS: only with a spider in the place (it showed in croc and T-rex sandboxes) */}
       {pick ? <SpiderSlots pick={pick} /> : null}
+      <VillageSpawnControls />
       {map && view.map ? (
         <div data-place-map="" style={{ position: "relative", width: "100%", aspectRatio: "1", borderRadius: 6, overflow: "hidden", border: `1px solid ${EDGE}` }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}

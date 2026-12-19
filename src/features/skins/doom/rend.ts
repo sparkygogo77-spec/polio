@@ -43,7 +43,7 @@ export class Glow {
   private line: boolean;
   constructor(line: boolean) {
     this.line = line;
-    const geo = line ? new THREE.CylinderGeometry(1, 1, 1, 24, 1, false) : new THREE.SphereGeometry(1, 24, 16);
+    const geo = line ? new THREE.CylinderGeometry(1, 1, 1, 14, 1, false) : new THREE.SphereGeometry(1, 14, 10);
     this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
       ...ADD, side: THREE.BackSide, defines: line ? { LINE: 1 } : {},
       uniforms: { uFrom: { value: new THREE.Vector3() }, uTo: { value: new THREE.Vector3() }, uCore: { value: 0.15 }, uGlow: { value: 0.6 }, uCoreI: { value: 2 }, uGlowI: { value: 1 },
@@ -54,6 +54,7 @@ export class Glow {
         // light a sight line [t0,t1] gathers from a gaussian of width s round a point it passes at h, nearest at tc (k: how fast it closes)
         float gather(float h,float tc,float k,float t0,float t1,float s){ if(t1<=t0) return 0.; return exp(-h*h/(s*s))*s*.8862/k*(erf1(k*(t1-tc)/s)-erf1(k*(t0-tc)/s)); }
         void main(){
+          if(uPower<.004) discard;
           vec3 ro=cameraPosition; vec3 rd=vP-ro; float tF=length(rd); rd/=tF; float t0=.75,t1=tF,h,tc,k,along; // the first stretch from your eye gathers nothing: no fog of light over the view
           #ifdef LINE
             vec3 ax=uTo-uFrom; float L=max(length(ax),1e-3); ax/=L; vec3 w0=ro-uFrom; float b=dot(rd,ax),d=dot(rd,w0),e=dot(ax,w0); float den=max(1.-b*b,1e-5);
@@ -70,8 +71,8 @@ export class Glow {
           #else
             float taper=1.;
           #endif
-          // the energy runs: lumps travel down the beam, pulses ride it, it breathes
-          float lump=.72+.56*fbm(vec2(along*.55-go*.35,uTime*.6)); float pulse=1.+uPulse*.45*pow(.5+.5*sin(along*1.7-go*1.1),6.);
+          // the energy runs: lumps travel down the beam, pulses ride it, it breathes (fast 2-tap value noise)
+          float lump=.72+.56*(vn(vec2(along*.55-go*.35,uTime*.6))*.68+vn(vec2(along*1.2-go*.6,uTime*1.1+3.1))*.32); float pulse=1.+uPulse*.45*pow(.5+.5*sin(along*1.7-go*1.1),6.);
           float breathe=1.+.06*sin(uTime*31.)+.05*sin(uTime*13.7);
           float core=gather(h,tc,k,t0,t1,uCore*breathe*taper)*uCoreI*pulse, glow=gather(h,tc,k,t0,t1,uGlow*breathe*taper*(.9+.2*lump))*uGlowI*lump*pulse;
           #ifndef LINE
@@ -124,8 +125,8 @@ export class Lamps {
 /** The stone the beam cut: each cell glows, then cools. Lava cracks run through it. */
 export class Molten {
   mesh: THREE.InstancedMesh<THREE.BoxGeometry, THREE.ShaderMaterial>;
-  private n: number; private next = 0; private at: Float32Array; private slot = new Map<string, number>(); private keys: (string | null)[]; private m = new THREE.Matrix4();
-  constructor(n = 3000) {
+  private n: number; private next = 0; private at: Float32Array; private slot = new Map<string, number>(); private keys: (string | null)[]; private m = new THREE.Matrix4(); private dirtyMat = false; private dirtyHeat = false; private high = 0;
+  constructor(n = 900) {
     this.n = n; this.keys = new Array(n).fill(null); this.at = new Float32Array(n * 2);
     const geo = new THREE.BoxGeometry(1.03, 1.03, 1.03);
     this.mesh = new THREE.InstancedMesh(geo, new THREE.ShaderMaterial({
@@ -134,29 +135,42 @@ export class Molten {
       vertexShader: `attribute vec2 aHeat; varying vec2 vH; varying vec3 vW; varying float vUp; void main(){ vH=aHeat; vUp=normal.y; vec4 w=modelMatrix*instanceMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
       fragmentShader: NOISE + /* glsl */ `varying vec2 vH; varying vec3 vW; varying float vUp; uniform float uTime; uniform vec3 uMolten,uWarm,uHot;
         void main(){ float age=uTime-vH.x; if(age<0.) discard; float k=clamp(1.-age/max(vH.y,.1),0.,1.); if(k<=0.) discard;
-          vec2 q=vW.xz*1.9+vW.y*vec2(.7,-1.3); float n=fbm(q+vec2(uTime*.15,0.)); float cr=1.-smoothstep(.035,.13,abs(n-.5)); float n2=fbm(q*2.3-3.+uTime*.05);
-          // white-hot at first, then the feel's molten colour, then dull red, then out; the veins stay lit longest
-          float hot=k*k*k; float vein=cr*smoothstep(0.,.35,k); float face=hot*(.12+.3*n2);
+          vec2 q=vW.xz*1.9+vW.y*vec2(.7,-1.3); float n=vn(q+vec2(uTime*.15,0.))*.65+vn(q*2.15+3.1)*.35; float cr=1.-smoothstep(.04,.14,abs(n-.5));
+          float hot=k*k*k; float vein=cr*smoothstep(0.,.35,k); float face=hot*(.14+.26*n);
           vec3 c=mix(uWarm*.55,uMolten,smoothstep(.2,.75,k)); c=mix(c,uHot,smoothstep(.85,1.,k)*(.4+.6*cr));
           float flick=.88+.12*sin(uTime*9.+vW.x*3.1+vW.z*2.3);
-          // the cut faces glow; the flat tops round it (the ground beside the cut) only a little, or the lips read as sand
           float top=vUp>.5?.22:1.;
           gl_FragColor=vec4(c*(face+vein*(.4+1.1*k))*flick*top,0.);
           #include <colorspace_fragment>
         }` }), n);
     geo.setAttribute("aHeat", new THREE.InstancedBufferAttribute(this.at, 2));
-    this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; this.mesh.name = "doom_molten";
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; this.mesh.name = "doom_molten"; this.mesh.count = 0; this.mesh.visible = false;
     this.m.makeScale(0, 0, 0); for (let i = 0; i < n; i++) this.mesh.setMatrixAt(i, this.m);
   }
   colours(molten: string, warm: string, hot: string) { const u = this.mesh.material.uniforms; (u.uMolten!.value as THREE.Color).set(molten); (u.uWarm!.value as THREE.Color).set(warm); (u.uHot!.value as THREE.Color).set(hot); }
-  /** Cell (x,y,z) glows from `time` for `cool` seconds (a hotter touch again restarts it). */
   heat(x: number, y: number, z: number, time: number, cool: number) {
     const k = `${x},${y},${z}`; let i = this.slot.get(k);
-    if (i === undefined) { i = this.next; this.next = (i + 1) % this.n; const old = this.keys[i]; if (old) this.slot.delete(old); this.keys[i] = k; this.slot.set(k, i); this.m.makeTranslation(x + 0.5, y + 0.5, z + 0.5); this.mesh.setMatrixAt(i, this.m); this.mesh.instanceMatrix.needsUpdate = true; }
-    this.at[i * 2] = time; this.at[i * 2 + 1] = cool; (this.mesh.geometry.getAttribute("aHeat") as THREE.InstancedBufferAttribute).needsUpdate = true;
+    if (i === undefined) { i = this.next; this.next = (i + 1) % this.n; const old = this.keys[i]; if (old) this.slot.delete(old); this.keys[i] = k; this.slot.set(k, i); this.m.makeTranslation(x + 0.5, y + 0.5, z + 0.5); this.mesh.setMatrixAt(i, this.m); this.dirtyMat = true; if (i + 1 > this.high) this.high = i + 1; }
+    this.at[i * 2] = time; this.at[i * 2 + 1] = cool; this.dirtyHeat = true;
   }
-  /** The cell is gone: its glow goes with it. */
-  drop(x: number, y: number, z: number) { const k = `${x},${y},${z}`, i = this.slot.get(k); if (i === undefined) return; this.slot.delete(k); this.keys[i] = null; this.m.makeScale(0, 0, 0); this.mesh.setMatrixAt(i, this.m); this.mesh.instanceMatrix.needsUpdate = true; }
+  drop(x: number, y: number, z: number) { const k = `${x},${y},${z}`, i = this.slot.get(k); if (i === undefined) return; this.slot.delete(k); this.keys[i] = null; this.at[i * 2 + 1] = 0; this.m.makeScale(0, 0, 0); this.mesh.setMatrixAt(i, this.m); this.dirtyMat = true; this.dirtyHeat = true; }
+  sync(time: number) {
+    if (this.high > 0) {
+      let maxActive = 0;
+      for (let i = 0; i < this.high; i++) {
+        const k = this.keys[i];
+        if (!k) continue;
+        if (time - this.at[i * 2]! > this.at[i * 2 + 1]!) {
+          this.slot.delete(k); this.keys[i] = null; this.m.makeScale(0, 0, 0); this.mesh.setMatrixAt(i, this.m); this.dirtyMat = true;
+        } else maxActive = i + 1;
+      }
+      this.high = maxActive;
+      this.mesh.count = maxActive;
+    }
+    this.mesh.visible = this.high > 0;
+    if (this.dirtyMat) { this.mesh.instanceMatrix.needsUpdate = true; this.dirtyMat = false; }
+    if (this.dirtyHeat) { (this.mesh.geometry.getAttribute("aHeat") as THREE.InstancedBufferAttribute).needsUpdate = true; this.dirtyHeat = false; }
+  }
   get count() { return this.slot.size; }
   dispose() { this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh.dispose(); }
 }
@@ -167,10 +181,11 @@ export class Pieces {
   mesh: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
   list: Piece[] = []; private n: number; private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private s = new THREE.Vector3();
   landed = 0;
-  constructor(n = 700) {
+  constructor(n = 420) {
     this.n = n;
     this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 }), n);
-    this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.name = "doom_pieces"; this.mesh.count = 0;
+    /* No shadow casting on hundreds of tiny spinning debris chips — cuts shadow-pass stalls massively. */
+    this.mesh.castShadow = false; this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.name = "doom_pieces"; this.mesh.count = 0; this.mesh.visible = false;
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
   }
   throw(at: THREE.Vector3, v: THREE.Vector3, size: number, c: THREE.Color, life = 3, whole = false) {
@@ -195,11 +210,12 @@ export class Pieces {
       }
     }
     const n = Math.min(this.list.length, this.n);
+    if (!n) { if (this.mesh.count !== 0) { this.mesh.count = 0; this.mesh.visible = false; } return; }
     for (let i = 0; i < n; i++) {
       const p = this.list[i]!, fade = p.whole ? 1 : Math.min(1, p.life / 0.6), s = p.size * fade;
       this.q.setFromAxisAngle(p.axis, p.ang); this.m.compose(p.p, this.q, this.s.set(s, s, s)); this.mesh.setMatrixAt(i, this.m); this.mesh.setColorAt(i, p.c);
     }
-    this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.mesh.count = n; this.mesh.visible = true; this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
   get falling() { return this.list.reduce((n, p) => n + (p.whole ? 1 : 0), 0); }
   dispose() { this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh.dispose(); }
@@ -209,7 +225,7 @@ export class Pieces {
 export class Smoke {
   mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private n: number; private next = 0; private p: Float32Array; private v: Float32Array; private life: Float32Array; private full: Float32Array; private size: Float32Array; private grow: Float32Array; private a: Float32Array; private m = new THREE.Matrix4(); live = 0;
-  constructor(n = 220) {
+  constructor(n = 140) {
     this.n = n; this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.life = new Float32Array(n); this.full = new Float32Array(n).fill(1); this.size = new Float32Array(n); this.grow = new Float32Array(n); this.a = new Float32Array(n * 2);
     const geo = new THREE.PlaneGeometry(2, 2);
     geo.setAttribute("aA", new THREE.InstancedBufferAttribute(this.a, 2));
@@ -232,16 +248,17 @@ ${THREE.ShaderChunk.fog_fragment}
     this.life[i] = this.full[i] = life * (0.7 + Math.random() * 0.6); this.size[i] = size; this.grow[i] = size * (1.5 + Math.random()); this.a[i * 2 + 1] = Math.random(); this.mesh.setColorAt(i, c);
   }
   step(dt: number, time: number) {
-    this.mesh.material.uniforms.uTime!.value = time; let live = 0;
+    this.mesh.material.uniforms.uTime!.value = time; let live = 0, changed = false;
     for (let i = 0; i < this.n; i++) {
-      if (this.life[i]! <= 0) { if (this.a[i * 2]! !== 0) { this.a[i * 2] = 0; this.m.makeScale(0, 0, 0); this.mesh.setMatrixAt(i, this.m); } continue; }
-      live++; this.life[i]! -= dt; const k = Math.max(0, this.life[i]! / this.full[i]!), age = 1 - k;
+      if (this.life[i]! <= 0) { if (this.a[i * 2]! !== 0) { this.a[i * 2] = 0; this.m.makeScale(0, 0, 0); this.mesh.setMatrixAt(i, this.m); changed = true; } continue; }
+      live++; changed = true; this.life[i]! -= dt; const k = Math.max(0, this.life[i]! / this.full[i]!), age = 1 - k;
       for (let d = 0; d < 3; d++) { this.p[i * 3 + d]! += this.v[i * 3 + d]! * dt; this.v[i * 3 + d]! *= Math.exp(-1.4 * dt); }
-      this.v[i * 3 + 1]! += 1.6 * dt; // warm air rises
+      this.v[i * 3 + 1]! += 1.6 * dt;
       const s = this.size[i]! + this.grow[i]! * (1 - (1 - age) ** 2); this.a[i * 2] = Math.min(1, age * 8) * k ** 1.3 * 0.62;
       this.m.makeScale(s, s, s).setPosition(this.p[i * 3]!, this.p[i * 3 + 1]!, this.p[i * 3 + 2]!); this.mesh.setMatrixAt(i, this.m);
     }
-    this.live = live; this.mesh.instanceMatrix.needsUpdate = true; (this.mesh.geometry.getAttribute("aA") as THREE.InstancedBufferAttribute).needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.live = live; this.mesh.visible = live > 0;
+    if (changed) { this.mesh.instanceMatrix.needsUpdate = true; (this.mesh.geometry.getAttribute("aA") as THREE.InstancedBufferAttribute).needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true; }
   }
   dispose() { this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh.dispose(); }
 }
@@ -250,7 +267,7 @@ ${THREE.ShaderChunk.fog_fragment}
 export class Embers {
   mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private n: number; private next = 0; private p: Float32Array; private v: Float32Array; private life: Float32Array; private full: Float32Array; private size: Float32Array; private vel: Float32Array; private heat: Float32Array; private m = new THREE.Matrix4(); live = 0;
-  constructor(n = 700) {
+  constructor(n = 320) {
     this.n = n; this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.life = new Float32Array(n); this.full = new Float32Array(n).fill(1); this.size = new Float32Array(n); this.vel = new Float32Array(n * 3); this.heat = new Float32Array(n);
     const geo = new THREE.PlaneGeometry(2, 2);
     geo.setAttribute("aVel", new THREE.InstancedBufferAttribute(this.vel, 3)); geo.setAttribute("aHeat", new THREE.InstancedBufferAttribute(this.heat, 1));
@@ -267,10 +284,10 @@ export class Embers {
   colours(body: THREE.Color, molten: string, hot: string) { const u = this.mesh.material.uniforms; (u.uBody!.value as THREE.Color).copy(body); (u.uMolten!.value as THREE.Color).set(molten); (u.uHot!.value as THREE.Color).set(hot); }
   throw(at: THREE.Vector3, v: THREE.Vector3, size: number, life = 0.9) { const i = this.next; this.next = (i + 1) % this.n; this.p.set([at.x, at.y, at.z], i * 3); this.v.set([v.x, v.y, v.z], i * 3); this.life[i] = this.full[i] = life * (0.5 + Math.random()); this.size[i] = size * (0.5 + Math.random()); }
   step(dt: number, solid: (x: number, y: number, z: number) => boolean) {
-    let live = 0;
+    let live = 0, changed = false;
     for (let i = 0; i < this.n; i++) {
-      if (this.life[i]! <= 0) { if (this.heat[i]! !== 0) { this.heat[i] = 0; this.m.makeScale(0, 0, 0); this.mesh.setMatrixAt(i, this.m); } continue; }
-      live++; this.life[i]! -= dt; const k = Math.max(0, this.life[i]! / this.full[i]!);
+      if (this.life[i]! <= 0) { if (this.heat[i]! !== 0) { this.heat[i] = 0; this.m.makeScale(0, 0, 0); this.mesh.setMatrixAt(i, this.m); changed = true; } continue; }
+      live++; changed = true; this.life[i]! -= dt; const k = Math.max(0, this.life[i]! / this.full[i]!);
       this.v[i * 3 + 1]! -= 14 * dt; for (let d = 0; d < 3; d++) this.v[i * 3 + d]! *= Math.exp(-0.9 * dt);
       const nx = this.p[i * 3]! + this.v[i * 3]! * dt, ny = this.p[i * 3 + 1]! + this.v[i * 3 + 1]! * dt, nz = this.p[i * 3 + 2]! + this.v[i * 3 + 2]! * dt;
       if (this.v[i * 3 + 1]! < 0 && solid(Math.floor(nx), Math.floor(ny), Math.floor(nz))) { this.v[i * 3 + 1] = -this.v[i * 3 + 1]! * 0.35; this.v[i * 3]! *= 0.5; this.v[i * 3 + 2]! *= 0.5; this.life[i] = Math.min(this.life[i]!, 0.35); }
@@ -278,7 +295,8 @@ export class Embers {
       this.heat[i] = k; this.vel.set([this.v[i * 3]!, this.v[i * 3 + 1]!, this.v[i * 3 + 2]!], i * 3);
       const s = this.size[i]! * (0.4 + 0.6 * k); this.m.makeScale(s, s, s).setPosition(this.p[i * 3]!, this.p[i * 3 + 1]!, this.p[i * 3 + 2]!); this.mesh.setMatrixAt(i, this.m);
     }
-    this.live = live; this.mesh.instanceMatrix.needsUpdate = true; const g = this.mesh.geometry; (g.getAttribute("aVel") as THREE.InstancedBufferAttribute).needsUpdate = true; (g.getAttribute("aHeat") as THREE.InstancedBufferAttribute).needsUpdate = true;
+    this.live = live; this.mesh.visible = live > 0;
+    if (changed) { this.mesh.instanceMatrix.needsUpdate = true; const g = this.mesh.geometry; (g.getAttribute("aVel") as THREE.InstancedBufferAttribute).needsUpdate = true; (g.getAttribute("aHeat") as THREE.InstancedBufferAttribute).needsUpdate = true; }
   }
   dispose() { this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh.dispose(); }
 }
