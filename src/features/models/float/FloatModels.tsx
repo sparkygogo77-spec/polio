@@ -81,6 +81,8 @@ import { fightsHooks } from "./hooks/fights";
 import { sensesHooks } from "./hooks/senses";
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { useChartLive } from "@/features/sizechart/live";
+import { takeRound, wildlife, type Round } from "@/features/previews/rounds";
+import { startWoundPlay } from "./woundRound";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -972,6 +974,66 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   const startedWild = React.useRef(false);
   const pageRef = React.useRef(page);
   pageRef.current = page;
+  React.useEffect(() => {
+    let cancelled = false, timer = 0;
+    let ready = false;
+    function begin(round: Round) {
+      window.clearTimeout(timer);
+      const sb = useSandbox.getState();
+      const existing = useFloatModels.getState().models.find(m => m.id === (sb.view ?? readView()?.id));
+      const name = round === "current" || round === "wounds" || round === "rounds" ? wildlife[2] : round;
+      const model = (name: string) => ({ name, url: location.origin + "/range/" + name + ".glb", ext: "glb" as const });
+      const first = model(name);
+      const id = viewModel(existing ?? first, pageRef.current);
+      if (!id) return;
+      const deadline = Date.now() + 90000;
+      let joined = false;
+      const tick = () => {
+        if (cancelled) return;
+        const s = useSandbox.getState(), st = live.get(id)?.stage;
+        if (s.view === id && st?.root) {
+          if (round === "rounds") {
+            const ui = useSandUi.getState();
+            ui.load(); ui.open("chat-previews", null, { x: 34, y: 45, w: 580, h: 400 });
+            return;
+          }
+          if (!joined) {
+            joined = true;
+            if (round === "wounds") s.compareTakes([model(name),model("mammoth_r3_t1")]);
+            else if (round !== "current") s.compareTakes([first]);
+            if (!st.world && !useSandbox.getState().guests.length)
+              void st.setWorld({envUrl:"",water:false,anchor:[0,0,0],floor:true,person:[4,0,4],look:"_root"});
+            timer = window.setTimeout(tick, 350);
+            return;
+          }
+          const current = useSandbox.getState();
+          // Finish placing the group before choosing a firing position. The first
+          // placement frames the whole row and can move the camera by many blocks.
+          if (round === "wounds" && Date.now() < deadline - 75000 &&
+              current.guests.some(g=>/\/range\/(croc_r1_t1|mammoth_r3_t1)\.glb$/.test(g.url) && !st.guests.some(x=>x.id===g.id))) {
+            timer = window.setTimeout(tick,160);
+            return;
+          }
+          const target = round === "current" ? current.selected :
+            current.guests.find(g => sameFile(g.url,first.url))?.id ?? "main";
+          if (startWoundPlay(st,target)) return;
+        }
+        if (Date.now() < deadline) timer = window.setTimeout(tick, 160);
+        else useSandUi.getState().open("chat-previews", null);
+      };
+      tick();
+    }
+    const run = () => { if (ready) { const round = takeRound(); if (round) begin(round); } };
+    window.addEventListener("builder-round",run);
+    const startup = loadFloating();
+    void startup.then(() => {
+      if (cancelled) return;
+      ready = true;
+      const round = takeRound() ?? new URLSearchParams(location.search).get("sandbox");
+      if (round === "wounds" || round === "rounds" || round === "current" || wildlife.some(n=>n===round)) begin(round as Round);
+    });
+    return () => { cancelled = true; window.clearTimeout(timer); window.removeEventListener("builder-round",run); };
+  }, []);
   React.useEffect(() => {
     /* 🧭 ONEBAR: a model pressed while the workspace was off screen (or an old /models address) opens here. */
     void loadFloating().then(() => {

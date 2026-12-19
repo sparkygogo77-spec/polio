@@ -1,104 +1,85 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Boxes, ExternalLink, RefreshCw, X } from "lucide-react";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { byChat, catalog, destinations, type Preview } from "./catalog";
+import { requestRound, wildlife, type Round } from "./rounds";
 import s from "./servers.module.css";
 
-const gallery = "http://127.0.0.1:39496/previews";
+const names = ["Orb spider", "Mammoth", "Crocodile", "Titanoboa", "Spider crab"];
+const legacy = new Set(["player-wounds","game"]);
 const helperList = HELPER_ORIGIN + "/lanes/file/sessions/test-servers.json";
-const publicBuilder = "https://polio-two.vercel.app";
-const when = (at: string) => new Date(at).toLocaleString(undefined, { month:"short", day:"numeric", hour:"numeric", minute:"2-digit" });
-const keyOf = (p: Preview) => [p.id,p.thread,p.url,p.build].join("|");
 
-export default function TestServers({compact = false}: {compact?:boolean}) {
-  const [items, setItems] = useState<Preview[] | null>(null);
-  const [source, setSource] = useState("Loading registered previews…");
-  const [failed, setFailed] = useState(false);
-  const [refresh, reload] = useState(0);
-  const [chosen, choose] = useState("");
-  const [view, change] = useState(0);
-  const [show, setShow] = useState(false);
-  useEffect(() => {
-    let stopped = false, timer = 0;
-    const local = location.hostname === "127.0.0.1" || location.hostname === "localhost";
-    const controller = new AbortController();
+async function readRounds(signal: AbortSignal) {
+  const local = ["127.0.0.1","localhost"].includes(location.hostname);
+  const options = {signal,credentials:"omit",cache:"no-store",redirect:"error"} as const;
+  if (local) {
+    const response = await fetch("/preview-catalog",{...options,headers:{"x-builder-previews":"1"}}).catch(()=>null);
+    if (response?.ok && response.headers.get("content-type")?.includes("application/json"))
+      return catalog(await response.json()).filter(p=>p.online && !legacy.has(p.id));
+  }
+  if (!local && location.origin !== "https://polio-two.vercel.app") return [];
+  const response = await fetch(helperList,options);
+  if (!response.ok) throw Error();
+  const registered = catalog(await response.json()).filter(p=>p.online!==false && !legacy.has(p.id));
+  // The Helper's registry can outlive a preview. Only check the validated, registered pages.
+  const available = await Promise.all(registered.map(async p=>{
+    try {
+      const r = await fetch(p.url,{...options,method:"HEAD",mode:"no-cors",signal:AbortSignal.any([signal,AbortSignal.timeout(1800)])});
+      return r.ok || r.type === "opaque";
+    } catch { return false; }
+  }));
+  return registered.filter((_,i)=>available[i]);
+}
+
+export default function TestServers({close}:{close:()=>void}) {
+  const [items,setItems] = useState<Preview[]>([]);
+  const [selected,select] = useState("");
+  const [refresh,reload] = useState(0);
+  const [status,setStatus] = useState("");
+  useEffect(()=>{
+    const c = new AbortController();
+    let timer = 0;
     async function sync() {
       try {
-        if (!local && location.origin !== publicBuilder) throw Error();
-        const r = await fetch(local ? "/preview-catalog" : helperList, {
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6500)]),
-          headers: local ? { "x-builder-previews":"1" } : undefined,
-          credentials:"omit", cache:"no-store", redirect:"error",
-        });
-        if (!r.ok || !r.headers.get("content-type")?.includes("application/json")) throw Error();
-        const list = catalog(await r.json()).map((p) => {
-          if (!local || p.online !== false) return p;
-          try { return new URL(p.url).origin === location.origin ? { ...p, online: true } : p; } catch { return p; }
-        });
-        if (stopped) return;
-        setItems(list);
-        setSource(local ? "Local registry · Same list as Helper" : "Connected to Helper");
-        setFailed(false);
-        setShow(was => was && list.some(p => keyOf(p) === chosen && p.online !== false));
+        const list = await readRounds(AbortSignal.any([c.signal,AbortSignal.timeout(6500)]));
+        if(c.signal.aborted)return;
+        setItems(list);setStatus(list.length ? "" : "No other chats running");
+        select(old=>list.some(x=>x.id===old)?old:"");
       } catch {
-        if (stopped) return;
-        setItems(null); setShow(false); setFailed(true);
-        setSource(local ? "Open this page on the Builder test server." : "Start the Helper and allow local access in Builder.");
+        if(c.signal.aborted)return;
+        setItems([]);select("");setStatus("Local previews unavailable");
       }
-      if (!stopped) timer = window.setTimeout(sync, 10000);
+      if(!c.signal.aborted) timer=window.setTimeout(sync,30000);
     }
     void sync();
-    const resume = () => { if (!document.hidden) reload(n=>n+1); };
-    document.addEventListener("visibilitychange",resume);
-    return () => { stopped=true; clearTimeout(timer); controller.abort(); document.removeEventListener("visibilitychange",resume); };
-  }, [refresh,chosen]);
-
-  const groups = byChat(items ?? []);
-  const current = items?.find(p => keyOf(p) === chosen) ?? (!chosen && items ? items.find(p => p.online) ?? items[0] : undefined);
-  const views = current ? destinations(current) : [];
-  const active = views[view] ?? views[0];
-  const actionable = current && current.online !== false && active;
-  function select(p: Preview) { setShow(false); choose(keyOf(p)); change(0); }
-  return <section className={s.root} data-chat-previews="" onKeyDown={e=>e.stopPropagation()}>
-    <header className={s.header}>
-      <div><h1><Boxes size={20}/>Test servers</h1><small role="status">{source}</small></div>
-      <div className={s.tools}>
-        <a href={gallery} target="_blank" rel="noreferrer">Helper gallery <ArrowUpRight size={14}/></a>
-        <button type="button" onClick={()=>reload(n=>n+1)} aria-label="Refresh test servers"><RefreshCw size={15}/></button>
+    return ()=>{c.abort();clearTimeout(timer)};
+  },[refresh]);
+  const groups=byChat(items), current=items.find(p=>p.id===selected);
+  function play(key:Round){close();requestRound(key)}
+  return <section data-chat-previews="" className={s.root}>
+    <nav aria-label="Rounds by chat">
+      <button aria-pressed={!current} onClick={()=>select("")}>Wounds</button>
+      {groups.map(rows=><button key={rows[0]!.thread} aria-pressed={rows.some(p=>p.id===selected)}
+        onClick={()=>select(rows[0]!.id)}>{rows[0]!.name}{rows.length>1?" · "+rows.length:""}</button>)}
+      <button aria-label="Refresh rounds" onClick={()=>reload(n=>n+1)}>↻</button>
+    </nav>
+    {current ? <>
+      <div className={s.actions}>{items.filter(p=>p.thread===current.thread).map(p=>
+        <button key={p.id} aria-pressed={selected===p.id} onClick={()=>select(p.id)}>{p.name}</button>)}</div>
+      <small>{current.update}</small>
+      {current.embedded || current.online===null ? <iframe key={current.url} title={current.name} src={current.url}
+        sandbox="allow-scripts allow-same-origin allow-pointer-lock" referrerPolicy="no-referrer"/> : null}
+      <div className={s.actions}>{destinations(current).map(([label,url])=><a key={label} href={url} target="_blank" rel="noreferrer">Open {label} ↗</a>)}</div>
+    </> : <>
+      <h3>First-person shooting</h3>
+      <div className={s.actions}>
+        <button className={s.primary} data-play-wounds="" onClick={()=>play("wounds")}>Play with crocodile &amp; mammoth</button>
+        <button onClick={()=>play("current")}>Use selected model</button>
       </div>
-    </header>
-    {failed ? <p className={s.empty}>Previews are unavailable. Reconnect and press Refresh.</p> :
-      items?.length === 0 ? <p className={s.empty}>No chats have registered a test server yet.</p> :
-      items ? <div className={s.body}>
-      <nav aria-label="Previews by chat">
-        <h2>{groups.length} {groups.length === 1 ? "chat" : "chats"} · {items.length} previews</h2>
-        {groups.map((rows,n) => <div key={rows[0]!.thread} className={s.group}>
-          <small>Chat {n+1}</small>
-          {rows.map(p=><button key={keyOf(p)} data-preview={p.id} type="button" aria-pressed={current===p} onClick={()=>select(p)}>
-            <span><i data-online={String(p.online)}/>{p.name}</span>
-            <small>{p.online===false?"Offline":p.online===true?"Online":"Registered"} · {p.build?"Full Builder":new URL(p.url).pathname.startsWith("/builder")?"Builder":"Standalone"}</small>
-          </button>)}
-        </div>)}
-      </nav>
-      {current && active ? <article>
-        <div className={s.title}><h2>{current.name}</h2><small>Updated {when(current.at)}</small></div>
-        <p>{current.update}</p>
-        <div className={s.actions}>
-          {views.length > 1 && views.map(([label],i)=><button type="button" key={label} aria-pressed={view===i} onClick={()=>{change(i);setShow(false);}}>{label}</button>)}
-        </div>
-        {actionable ? <div className={s.actions}>
-          {!compact && (current.embedded || current.build || current.online === null) && <button type="button" className={s.primary} onClick={()=>{choose(keyOf(current));setShow(!show);}}>{show?<><X size={15}/> Close preview</>:"Preview here"}</button>}
-          <a href={active[1]} target="_blank" rel="noreferrer" data-open-preview="">Open {active[0]} <ExternalLink size={14}/></a>
-        </div> : <p>This server is offline. Restart this chat’s test build to reconnect.</p>}
-        {show && actionable && !compact ?
-          <iframe title={current.name + " · " + active[0]} key={keyOf(current)+active[1]} src={active[1]} sandbox="allow-scripts allow-same-origin allow-pointer-lock" allowFullScreen referrerPolicy="no-referrer"/> :
-          <div className={s.hint}>
-            {current.build && <small>Build {current.build.slice(6)}</small>}
-            <p>Changes run on this PC. Opening a preview leaves the public Builder unchanged.</p>
-            {compact && <a href="/test-servers" target="_blank" rel="noreferrer">Full test server view <ArrowUpRight size={14}/></a>}
-          </div>}
-      </article> : <p className={s.empty}>This chat updated its build. Select the latest preview to open it.</p>}
-    </div> : null}
-  </section>;
+      <small>Click the world to look around. Click again to shoot, right-click to aim and press R to reload. Empty hands start with a 1911.</small>
+      <div className={s.actions}>{wildlife.map((id,i)=><button key={id} data-target={id} onClick={()=>play(id)}>{names[i]}</button>)}</div>
+      <small>Pick a creature to face it. Missing creatures join the same sandbox.</small>
+      <small role="status">{status}</small>
+    </>}
+  </section>
 }

@@ -1,5 +1,5 @@
-import TestServers from "@/features/previews/TestServers";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return <main style={{height:"100dvh"}}><TestServers /></main>;
+  redirect("/builder?sandbox=rounds");
 }

@@ -133,7 +133,7 @@ export function HomeLayer() {
     const asked = startPlace();
     const params = new URLSearchParams(window.location.search);
     if (params.get("sandbox") === "doom") { setDoom(true); return; }
-    if (params.get("sandbox") === "wild") { leaveHome(); return; }
+    if (["wild","wounds","rounds"].includes(params.get("sandbox") ?? "")) { leaveHome(); return; }
     if (showConstruct(params.get("construct"))) return;
     if (window.location.pathname === "/home") openHome();
     if (asked === "models") openBuilderPage({ view: "models" });

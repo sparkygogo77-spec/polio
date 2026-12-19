@@ -69,6 +69,8 @@ export class Flyer {
    *  Esc frees the mouse and the view stops turning; Esc again, or a press on the view, takes it back. */
   cursor = false;
   private hadLock = false;
+  /** Follow the chosen actor only until the player takes control. */
+  frameSubject: (() => THREE.Vector3 | null) | null = null;
   /** 🎞 ANIMAUDIT (J, 3 Dec 2026, on where the cursor is after Esc: "make this the right click menu instead and it should
    *  put me in cursor mode"): a right press while you play frees the mouse and asks for the menu of common buttons in
    *  the middle of the view; looking again puts it away. */
@@ -113,6 +115,7 @@ export class Flyer {
     this.listen();
   }
   end() {
+    this.frameSubject = null;
     this.on = false;
     this.hand = false;
     this.player.clear();
@@ -187,6 +190,9 @@ export class Flyer {
     const up = (e: KeyboardEvent) => { this.moves.release(e.code); if (this.player.release(e.code)) { e.stopPropagation(); } };
     const blur = () => { this.player.clear(); this.moves.clear(); this.kit?.attack(false); this.charge?.(false, { left: false, right: false }); };
     const press = (e: PointerEvent) => {
+      this.frameSubject = null;
+      // OrbitControls cannot capture a pointer while Play has it locked.
+      if (this.play && (this.locked() || e.button === 0) && !el.closest("[data-sandselect]")) e.stopImmediatePropagation();
       /* 🖍 MARKNOTES: while Select is on, a click picks a part and its note box opens: the mouse stays his (taken, he could not reach the box). A drag still turns the view. */
       if (e.button === 0 && !this.locked() && (el.closest("[data-sandselect]") || el.querySelector("[data-sandselect]"))) { this.drag = { x: e.clientX, y: e.clientY }; this.cursor = false; return; }
       /* ✋ PLAYHAND: with a block in your hand a right press places it; with anything else it is the cursor menu (pick C). */
@@ -287,6 +293,15 @@ export class Flyer {
       P.body.pos = [P.x, this.ground, P.z];
     }
     this.pos.set(P.x, P.y, P.z);
+    if (this.frameSubject) {
+      const point = this.frameSubject();
+      if (!point || this.locked() || P.keys.size || this.cursor) this.frameSubject = null;
+      else {
+        const d = point.sub(this.pos).normalize();
+        P.yaw = Math.atan2(-d.x,-d.z);
+        P.pitch = Math.asin(Math.max(-1,Math.min(1,d.y)));
+      }
+    }
     /* ✋ PLAYHAND (J: "my running physics and fov changing"): the view widens while you sprint or fly, eased the game's way. */
     if (this.fov !== null) {
       const want = fovFor(this.fov, { sprinting: this.sprinting, flying: P.mode === "fly", moving: fwd });

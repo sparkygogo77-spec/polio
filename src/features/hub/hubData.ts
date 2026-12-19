@@ -278,7 +278,9 @@ export type SimFor = { creature: string; id: string; name: string; label: string
 export function simFor(url: string): SimFor | null {
   let u: URL;
   try { u = new URL(url); } catch { return null; }
-  const path = u.searchParams.get("path") ?? "";
+  const bundled = /^\/range\/(spider_orb|mammoth_r3_t1|croc_r1_t1|titanoboa_r1_t1|crab2_spidercrab)\.glb$/.exec(u.pathname);
+  const animal = bundled?.[1]?.split("_")[0]?.replace("crab2","spidercrab");
+  const path = animal ? `creatures/${animal}/${bundled![1]}.glb` : u.searchParams.get("path") ?? "";
   const parts = path.split("/");
   if (parts[0]?.toLowerCase() !== "creatures" || parts.length < 3 || /^env_/i.test(parts.at(-1) ?? "")) return null;
   const creature = parts[1]!.toLowerCase();
@@ -287,5 +289,5 @@ export function simFor(url: string): SimFor | null {
   const env = new URL(u.toString());
   env.searchParams.set("path", w.env);
   const name = CREATURE_NAMES[creature] ?? creature.replace(/\b\w/g, (c) => c.toUpperCase());
-  return { creature, id: `creature:${creature}`, name, label: w.label, world: { envUrl: env.toString(), water: w.water, anchor: w.anchor, floor: w.floor, person: w.person, look: w.look } };
+  return { creature, id: `creature:${creature}`, name, label: w.label, world: { envUrl: bundled ? "" : env.toString(), water: w.water, anchor: w.anchor, floor: w.floor, person: w.person, look: w.look } };
 }

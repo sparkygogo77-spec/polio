@@ -402,7 +402,11 @@ export class GunPlay {
         const dist = gone + hit.dist;
         if (hit.creature) {
           const n = Math.hypot(dir.x, dir.z) || 1;
-          const w = hit.mesh ? this.wounds.strike(hit.creature, hit.mesh, dir, roundOf(name, this.worn.tune.volume < 0.6)) : null;
+          const round = roundOf(count > 1 ? "shotgun" : name, this.worn.tune.volume < 0.6);
+          const remaining = carry * energyAt(name, dist) / energyAt(name, 0);
+          round.force *= remaining;
+          round.hole *= Math.sqrt(Math.max(.15, remaining) / count);
+          const w = hit.mesh ? this.wounds.strike(hit.creature, hit.mesh, dir, round) : null;
           /* a head gone is the end of it; a round its hide stopped takes nothing; a share of the shot a pellet, less through a wall */
           const total = damageAt(dist, this.state.w) * (w?.stopped ? 0 : w?.zone === "head" ? this.state.w.headshot_x : 1) * carry;
           const dmg = Math.round(total * (index + 1) / count) - Math.round(total * index / count);
@@ -410,7 +414,7 @@ export class GunPlay {
           this.hits.push({ id: hit.creature.id, dist: Math.round(dist * 10) / 10, damage: dmg, at: performance.now() });
           if (this.hits.length > 20) this.hits.shift();
           this.hitUntil = this.clock + 0.15;
-          this.popDamage(dmg);
+          this.popDamage(dmg, w?.stopped ? "Hide stopped round" : w?.zone);
         } else {
           this.impacts++;
           this.burst(hit.point, hit.normal, this.tex.spark, count > 1 ? 2 : 9, 4.5);
@@ -550,13 +554,13 @@ export class GunPlay {
     const box = new THREE.Box3(), at = new THREE.Vector3();
     for (const c of ctx.creatures()) {
       c.root.updateMatrixWorld(true);
+      c.root.traverseVisible(o => { const s = o as THREE.SkinnedMesh; if (s.isSkinnedMesh) { s.computeBoundingBox(); s.computeBoundingSphere(); } });
       box.setFromObject(c.root);
       if (box.isEmpty()) continue;
       const h = ray.ray.intersectBox(box, at);
       if (!h) continue;
       if (h.distanceTo(eye) >= (best?.dist ?? 150)) continue;
       /* 🔫 GUNHAND: the body itself, not the box round it: a round between its legs goes by */
-      c.root.traverse((o) => { const s = o as THREE.SkinnedMesh; if (s.isSkinnedMesh) { s.computeBoundingBox(); s.computeBoundingSphere(); } });
       const m = ray.intersectObject(c.root, true).find((x) => (x.object as THREE.Mesh).isMesh && seenAt(x.object) && !/^wound/.test(x.object.parent?.name ?? ""));
       if (m && m.distance < (best?.dist ?? 150)) best = { point: m.point.clone(), normal: dir.clone().negate(), dist: m.distance, creature: c, mesh: m };
     }
@@ -745,10 +749,10 @@ export class GunPlay {
     if (this.hud) this.hud.style.display = on ? "" : "none";
   }
 
-  private popDamage(n: number) {
+  private popDamage(n: number, zone?: string) {
     if (!this.hud) return;
     const d = document.createElement("div");
-    d.textContent = String(n);
+    d.textContent = zone ? `${n} · ${zone}` : String(n);
     d.setAttribute("data-gun-damage", "");
     d.style.cssText = "position:absolute;left:calc(50% + 14px);top:calc(50% - 26px);font:700 15px Inter,system-ui,sans-serif;color:#ffe08a;text-shadow:0 1px 2px #000;transition:transform .6s ease-out,opacity .6s;pointer-events:none";
     this.hud.appendChild(d);

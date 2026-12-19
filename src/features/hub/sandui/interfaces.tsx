@@ -8,6 +8,7 @@
  * sandbox project. A new Builder page joins the sandbox by one entry here.
  */
 import * as React from "react";
+import { requestRound } from "@/features/previews/rounds";
 import type { Wide } from "../pane/panels";
 
 const MobConsole = React.lazy(() => import("@/features/mobmaker/MobConsole").then((m) => ({ default: m.MobConsole })));
@@ -45,10 +46,15 @@ const ChatPreviews = React.lazy(() => import("@/features/previews/TestServers"))
 
 export const IFACES: Iface[] = [
   {
-    id: "chat-previews", name: "Test servers", emoji: "🖥️", colour: "#89dfc5",
-    builder: "C › Messages › Test servers",
-    sandbox: "Sandbox › Interfaces › Test servers",
-    size: { w: 820, h: 520 }, render: () => <ChatPreviews compact />,
+    id: "chat-previews", name: "Sandbox rounds", emoji: "🖥️", colour: "#89dfc5",
+    builder: "C › Messages › Sandbox rounds",
+    sandbox: "Sandbox › Interfaces › Sandbox rounds",
+    size: { w: 580, h: 400 }, render: ({close}) => <ChatPreviews close={close} />,
+  },
+  {
+    id: "wounds", name: "Shoot mobs", emoji: "🎯", colour: "#ffcf90",
+    builder: "C › Messages › Shoot mobs", sandbox: "Play in first person with moving creatures",
+    run: () => requestRound("wounds"),
   },
   {
     id: "doom", name: "Doctor Doom", emoji: "🎭", colour: "#74efae",

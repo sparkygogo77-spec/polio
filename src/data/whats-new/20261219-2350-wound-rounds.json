@@ -1,0 +1,23 @@
+{
+  "commit": "lane",
+  "at": "2026-12-19T23:50:00Z",
+  "added": [
+    {
+      "words": "Shoot moving creatures in first person. Marks follow the part you hit, and strong rounds can leave an exit wound.",
+      "where": "[data-wounds-launch]",
+      "open": [],
+      "in": "C → Messages → Shoot mobs"
+    },
+    {
+      "words": "Open Sandbox rounds as a floating window. Choose a target, switch chats or fill just the workspace.",
+      "where": "[data-preview-launch]",
+      "open": [],
+      "in": "Sandbox → Interfaces → Sandbox rounds"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The separate Test servers page and offline entries in the rounds list"
+    }
+  ]
+}

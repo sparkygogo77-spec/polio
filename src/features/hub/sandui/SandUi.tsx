@@ -367,13 +367,15 @@ function Window({ w, box, right, wrap, look, play, say }: { w: Win; box: { w: nu
   const key = layoutKey(w, f?.revision);
   const winner = useSandUi(s => s.layouts[key]);
   const [preview, setPreview] = React.useState<Layout>(winner ?? "rows");
+  const [expanded, setExpanded] = React.useState(false);
   const cards = (winner ?? preview) === "cards";
   const keep = (layout: Layout) => ui().keepLayout(key, layout);
   if (!f || !f.render) return null;
-  const fit = box.w ? fitWindow({ ...w, ...pin }, box) : w;
+  const fit = expanded && box.w ? { ...w, x: 0, y: 0, w: box.w, h: box.h } : box.w ? fitWindow({ ...w, ...pin }, box) : w;
   const sandbox = w.owner === "sandbox";
   /* drag by the head (the window hears the pointer first, in capture: the sandbox's view stops pointer-up bubbling) */
   const drag = (e: React.PointerEvent, kind: "move" | "size") => {
+    if (expanded) return;
     if (pin && kind === "move") return;
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
@@ -429,7 +431,7 @@ function Window({ w, box, right, wrap, look, play, say }: { w: Win; box: { w: nu
       <section data-sandui-window={w.id} data-owner={w.owner} aria-label={`${f.name}, ${sandbox ? "the sandbox's own interface" : "a Builder interface"}`}
         onPointerDown={(e) => { e.stopPropagation(); ui().front(w.id); }} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}
         className="flex flex-col" style={{ position: "absolute", left: fit.x, top: fit.y, width: fit.w, height: fit.h, zIndex: 10 + w.z, pointerEvents: "auto", background: BG, border: `1px solid ${sandbox ? "#7fe8ff88" : `${f.colour}88`}`, borderRadius: 12, color: INK, font: FONT, boxShadow: `0 14px 40px rgba(0,0,0,.55), 0 0 0 1px ${sandbox ? "#7fe8ff22" : `${f.colour}22`}`, overflow: "hidden" }}>
-        {!winner && <div className="flex flex-wrap items-center gap-1 px-2 py-1" role="group" aria-label="Preview a layout">
+        {!winner && w.id !== "chat-previews" && <div className="flex flex-wrap items-center gap-1 px-2 py-1" role="group" aria-label="Preview a layout">
           {(["rows", "cards"] as const).map(layout => (
             <button key={layout} type="button" aria-pressed={layout === preview} title="Click to preview, double-click to keep"
               onClick={() => setPreview(layout)} onDoubleClick={() => keep(layout)}
@@ -449,6 +451,7 @@ function Window({ w, box, right, wrap, look, play, say }: { w: Win; box: { w: nu
           {sandbox
             ? (f.ownVersion ? <button type="button" data-sandui-builders={w.id} onPointerDown={(e) => e.stopPropagation()} onClick={() => ui().open(w.id, "builder")} title="Show the Builder's own instead (this one stays the sandbox's)" className="tactile shrink-0 rounded-md px-2" style={headBtn}>Builder's</button> : null)
             : <button type="button" data-sandui-drop-in={w.id} onPointerDown={dropIn} onClick={() => { if (!useSandUi.getState().own.includes(w.id)) { ui().makeOwn(w.id); say(`${f.emoji} ${f.name} is the sandbox's own now`); } }} title="Drag this into the world (or press it): it becomes the sandbox's own interface" className="tactile shrink-0 rounded-md px-2" style={{ ...headBtn, cursor: "grab", color: "#04121c", background: "#7fe8ff", border: 0, fontWeight: 800 }}>⤓ Into the sandbox</button>}
+          {w.id === "chat-previews" && <button type="button" data-expand-rounds="" aria-pressed={expanded} style={headBtn} onPointerDown={e=>e.stopPropagation()} onClick={()=>setExpanded(!expanded)}>{expanded ? "Restore" : "Fill workspace"}</button>}
           <button type="button" data-sandui-pin={w.id} aria-pressed={!!pin} title={pin ? "Unpin this size" : "Pin this size"} onPointerDown={e => e.stopPropagation()}
             onClick={() => { if (pin) ui().move(w.id, pin); ui().pin({ ...w, x: fit.x, y: fit.y }, !pin); }}
             className="tactile rounded-md px-2" style={{ ...headBtn, color: pin ? "#7fe8ff" : INK }}>{pin ? "Unpin" : "Pin"}</button>

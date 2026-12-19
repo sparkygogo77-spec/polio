@@ -40,18 +40,28 @@ export class Wounds {
 
   /** A round lands on a creature. `hit`: the triangle met. */
   strike(c: Struck, hit: THREE.Intersection, dir: THREE.Vector3, round: Round): Wound {
-    const name = c.name ?? c.root.name, box = new THREE.Box3().setFromObject(c.root), tall = Math.max(0.1, box.max.y - box.min.y), share = (hit.point.y - box.min.y) / tall, { stuff, blood } = madeOf(name);
+    const name = c.name ?? c.root.name, box = visibleBody(c.root), tall = Math.max(0.1, box.max.y - box.min.y), share = (hit.point.y - box.min.y) / tall, { stuff, blood } = madeOf(name);
+    const width = round.hole * Math.min(3, Math.max(1, Math.sqrt(tall/2.2)));
     const bone = boneAt(hit), names: string[] = [];
     for (let o: THREE.Object3D | null = bone; o && o !== c.root; o = o.parent) names.push(o.name);
     const zone = zoneOf(names, share, tall > Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 1.1), inside = matterOf(zone, stuff);
-    const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : dir.clone().negate(); if (n.dot(dir) > 0) n.negate();
+    const n = surfaceNormal(hit,dir);
     /* the hide stops a weak round: a dent and dust, as in the game */
-    if (round.force < hideOf(tall, stuff)) { this.stopped++; this.hole(bone, hit.point, n, round.hole * 0.7, ["#3a3632"], true); this.spray(hit.point, n, 3, 0.05, ["#8d857a"], 1.6); return { zone, stopped: true, burst: false }; }
-    this.hole(bone, hit.point, n, round.hole, blood ? [inside[0]!, inside[1]!] : inside, false);
+    if (round.force < hideOf(tall, stuff)) { this.stopped++; this.hole(bone, hit.point, n, width * 0.7, ["#3a3632"], true); this.spray(hit.point, n, 3, 0.05, ["#8d857a"], 1.6); return { zone, stopped: true, burst: false }; }
+    this.hole(bone, hit.point, n, width, blood ? [blood, inside[1]!] : inside, false);
     this.made++;
     this.spray(hit.point, n, 5, 0.06, blood ? [blood, ...inside] : inside, 2.4);
-    /* a strong one goes through: more comes out of the far side */
-    if (round.force >= 2) this.spray(hit.point.clone().addScaledVector(dir, Math.min(0.6, tall * 0.2)), dir, 8, 0.07, inside, 4);
+    // Trace back from beyond the struck mesh. A gap or open surface has no invented exit.
+    if (round.force >= 2 && zone !== "head") {
+      const depth = box.getSize(new THREE.Vector3()).length() + .05;
+      const back = dir.clone().negate();
+      const exit = new THREE.Raycaster(hit.point.clone().addScaledVector(dir,depth),back,0,depth-.01)
+        .intersectObject(hit.object,false).find(x=>surfaceNormal(x,back).dot(dir)>.02);
+      if (exit && hit.point.distanceTo(exit.point) <= round.force * .7) {
+        this.hole(boneAt(exit),exit.point,surfaceNormal(exit,back),width*1.6,blood?[blood,...inside]:inside,false);
+        this.spray(exit.point,dir,8,.07,inside,4);
+      }
+    }
     if (zone !== "head") return { zone, stopped: false, burst: false };
     const head = headOf(c.root, bone, hit), hb = head ? head.box : new THREE.Box3().setFromCenterAndSize(hit.point.clone().addScaledVector(dir, tall * 0.07), V.setScalar(tall * 0.2)), size = hb.getSize(new THREE.Vector3());
     const shots = (this.heads.get(c.id) ?? 0) + 1; this.heads.set(c.id, shots);
@@ -123,7 +133,30 @@ export class Wounds {
 }
 
 /** Keeps where it is in the world, and its size, on a part that may be scaled. */
-function pin(g: THREE.Object3D, on: THREE.Object3D) { on.updateWorldMatrix(true, false); g.updateMatrix(); g.applyMatrix4(M.copy(on.matrixWorld).invert()); on.add(g); }
+function pin(g: THREE.Object3D, on: THREE.Object3D) {
+  on.updateWorldMatrix(true,false);
+  g.updateMatrix();
+  g.matrix.premultiply(M.copy(on.matrixWorld).invert());
+  g.matrixAutoUpdate = false;
+  on.add(g);
+}
+
+function surfaceNormal(hit: THREE.Intersection, dir: THREE.Vector3) {
+  const n = hit.face ? hit.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)) : dir.clone().negate();
+  return n.dot(dir)>0 ? n.negate() : n;
+}
+
+function visibleBody(root: THREE.Object3D) {
+  const box = new THREE.Box3(), part = new THREE.Box3();
+  root.traverseVisible(o=>{
+    const mesh=o as THREE.SkinnedMesh;
+    if (!mesh.isMesh || /dragline|prey|boulder|web_|^wound/.test(o.name) || /^wound/.test(o.parent?.name ?? "")) return;
+    const source = mesh.isSkinnedMesh ? mesh : mesh.geometry;
+    if (!source.boundingBox) source.computeBoundingBox();
+    if (source.boundingBox) box.union(part.copy(source.boundingBox).applyMatrix4(mesh.matrixWorld));
+  });
+  return box.isEmpty()?box.setFromObject(root):box;
+}
 /** The part a triangle moves with: its mesh, or on a skin the bone that holds it most. */
 function boneAt(h: THREE.Intersection): THREE.Object3D {
   const m = h.object as THREE.SkinnedMesh;

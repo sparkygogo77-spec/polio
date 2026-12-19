@@ -1,5 +1,6 @@
 "use client";
 import { MessageWords } from "../panel/MessageWords";
+import { requestRound } from "@/features/previews/rounds";
 import * as React from "react";
 import { saveSmall } from "@/core/keepSmall";
 import { useLive, usePrivate } from "../feed";
@@ -123,7 +124,8 @@ export function Conversation({now}:{now:number}) {
         </button>
       ))}
       {opus.map(c=><span key={c.id} style={{color:"#ffd595",fontSize:11}}>● {scrub(priv,c.model)}</span>)}
-      <a data-preview-launch="" href="/test-servers" target="_blank" rel="noreferrer" style={{color:"#89dfc5",fontSize:11.5}}>Test servers</a>
+      <button type="button" data-preview-launch="" onClick={()=>requestRound("rounds")} style={{color:"#89dfc5",fontSize:11.5}}>Sandbox rounds</button>
+      <button type="button" data-wounds-launch="" onClick={()=>requestRound("wounds")} style={{color:"#ffcf90",fontSize:11.5}}>Shoot mobs</button>
       <input type="search" aria-label="Search messages" placeholder="Search" value={search} onChange={e=>{stick.current=true;find(e.target.value)}} style={{width:86,marginLeft:"auto"}}/>
     </header>
     <div ref={pane} role="log" aria-label="Messages" onScroll={e=>{const t=e.currentTarget;stick.current=t.scrollHeight-t.scrollTop-t.clientHeight<45}} style={{flex:1,minHeight:0,overflowY:"auto",display:"flex",flexDirection:"column",gap:10,paddingRight:4,overscrollBehavior:"contain"}}>
