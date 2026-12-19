@@ -55,10 +55,18 @@ export const oldHelperSkip = (says: string) => /\{id, answer\}, both words/.test
  * through the Helper's Lanterns project (Documents/LanternLive); null when it has none or the file is elsewhere.
  */
 export function modelTake(o: { glb?: string; model?: string }, origin: string): { name: string; url: string } | null {
-  const f = (o.glb ?? "").replace(/\\/g, "/");
+  const f = (o.glb ?? "").replace(/\\/g, "/").trim();
+  if (!f || !/\.(glb|gltf)$/i.test(f)) return null;
   const at = f.toLowerCase().indexOf("/documents/lanternlive/");
-  if (at < 0 || !/\.(glb|gltf)$/i.test(f)) return null;
-  const path = f.slice(at + "/documents/lanternlive/".length);
+  let path = "";
+  if (at >= 0) {
+    path = f.slice(at + "/documents/lanternlive/".length);
+  } else if (!/^(?:[a-z]:|\/|https?:)/i.test(f) && !f.includes("..")) {
+    path = f.replace(/^\/+/, "");
+  } else {
+    return null;
+  }
+  if (!path) return null;
   const name = o.model || path.split("/").pop()!.replace(/\.(glb|gltf)$/i, "");
   return { name, url: `${origin}/projects/model?project=lanterns&path=${encodeURIComponent(path)}` };
 }

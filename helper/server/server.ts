@@ -202,6 +202,18 @@ const PREVIEW_READ_EXACT = new Set([
   "/testview/runs",
 ]);
 
+/** User feedback/rating/scene save routes that registered local Builder previews may POST (matching live Builder). */
+const PREVIEW_FEEDBACK_POST = new Set([
+  "/lanes/press",
+  "/lanes/answer",
+  "/lanes/ask",
+  "/lanes/archive",
+  "/lanes/name",
+  "/lanes/tune",
+  "/lanes/scene",
+  "/lanes/mobs",
+]);
+
 function isPreviewReadPath(p: string): boolean {
   return (
     PREVIEW_READ_EXACT.has(p) ||
@@ -365,8 +377,10 @@ export async function startHelperServer(opts: {
     const method = req.method ?? "GET";
     if (who === "preview") {
       const previewCors = { "access-control-allow-origin": reqBuilder, vary: "Origin" };
-      if ((method !== "GET" && method !== "OPTIONS") || !isPreviewReadPath(path)) {
-        return send(res, 403, { ok: false, error: "local preview origins have read-only Helper access" }, previewCors);
+      const allowedRead = (method === "GET" || method === "OPTIONS") && isPreviewReadPath(path);
+      const allowedFeedback = (method === "POST" || method === "OPTIONS") && PREVIEW_FEEDBACK_POST.has(path);
+      if (!allowedRead && !allowedFeedback) {
+        return send(res, 403, { ok: false, error: "local preview origins may only read or save Builder ratings/notes" }, previewCors);
       }
     }
     const pageWho: "builder" | "dock" | "none" = who === "preview" ? "builder" : who;

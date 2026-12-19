@@ -98,11 +98,27 @@ try {
   const nf = lan.groups.find((g) => g.name === "neon-foundry");
   assert.ok(nf?.models?.some((m) => m.path === "neon-foundry/neon_magnum357.glb"), "neon-foundry/neon_magnum357.glb visible past 2000 models");
 
-  // 6. Preview origins are strictly read-only: privileged mutations and sensitive routes return 403 (C96 review)
+  // 6. Registered local Builder previews CAN save ratings & notes via /lanes/press (OPTIONS + POST 200)
+  const rOpt = await fetch(at("/lanes/press"), {
+    method: "OPTIONS",
+    headers: { origin: PREVIEW, "access-control-request-method": "POST", "access-control-request-headers": "content-type" },
+  });
+  assert.equal(rOpt.status, 204, `preview OPTIONS /lanes/press must pass preflight, got ${rOpt.status}`);
+  assert.equal(rOpt.headers.get("access-control-allow-origin"), PREVIEW);
+
+  const rPress = await fetch(at("/lanes/press"), {
+    method: "POST",
+    headers: { origin: PREVIEW, "content-type": "application/json" },
+    body: JSON.stringify({ kind: "verdict", target: "neon-armory-v2", option: "A", level: "pick", text: "Rated 9/10" }),
+  });
+  assert.equal(rPress.status, 200, `preview POST /lanes/press must save rating, got ${rPress.status}`);
+  assert.equal(rPress.headers.get("access-control-allow-origin"), PREVIEW);
+
+  // 7. System/process mutations & sensitive routes remain strictly 403 for preview origins
   const denied = [
     ["POST", "/helper/update", {}],
     ["POST", "/lanes/chats/stop", { pid: 1 }],
-    ["POST", "/lanes/press", { kind: "note", text: "test" }],
+    ["POST", "/lanes/start", { code: "TEST" }],
     ["POST", "/limits", { chatSlots: 5 }],
     ["POST", "/ext/neon/wake", {}],
     ["GET", "/drive/next", null],
@@ -117,7 +133,7 @@ try {
     assert.equal(r.status, 403, `preview origin must be denied ${method} ${p}, got ${r.status}`);
   }
 
-  console.log("PASS helper-preview-origins-and-cap (all 6 checks green, including read-only privilege denials)");
+  console.log("PASS helper-preview-origins-and-cap (all 7 checks green: preview ratings/notes save + system routes denied)");
 } finally {
   await helper.close();
   rmSync(tmp, { recursive: true, force: true });

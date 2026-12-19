@@ -40,3 +40,8 @@ the menu's design language, the rules it lives by, and how the owner works.
 Rule from the owner: never wait on J silently. Whenever a thread is blocked or
 waiting on J (a test, a key, a payment, an account setting, a decision), say so
 right away in one short line naming exactly what J must do.
+
+Communication & build notes (19 Dec 2026):
+- Talk to J in short, plain English (answer first, translate technical jargon, avoid walls of file links).
+- In junctioned worktrees (`work-*`), set `POLIO_TURBO_ROOT` to the parent workspace folder before running `npm run build` (never run `npm ci` in a worktree).
+- Historical Builder changelog lives in `docs/BUILDER-HISTORY.md` (read only when debugging older features); keep `AGENTS.md` lean.
