@@ -10,6 +10,8 @@
  * No imports, so Node tests, the Helper and the mod's chats read the same rules. Sizes are in blocks (1 block = 1 m).
  */
 
+import { giantDisplayName, giantSpeciesId } from "../creatures/giant.ts";
+
 export type Dims = { /** tall */ h: number; /** nose to tail */ l: number; /** side to side */ w: number };
 export type Cell = "kills" | "loses" | "avoids" | "depends";
 export const CELLS: readonly Cell[] = ["kills", "loses", "avoids", "depends"];
@@ -54,8 +56,9 @@ export function mobOf(url: string): { id: string; name: string } | null {
   if (NOT_MOBS.test(folder) || NOT_THE_MOB.test(file)) return null;
   const base = folder.toLowerCase().replace(/[^a-z0-9]/g, "");
   if (!base) return null;
-  const id = SPLIT[base]?.find((s) => s.match.test(file))?.id ?? RENAME[base] ?? base;
-  return { id, name: NAMES[id] ?? title(id === base ? folder : id) };
+  const giant = giantSpeciesId(file, pathIn(url));
+  const id = SPLIT[base]?.find((s) => s.match.test(file))?.id ?? giant ?? RENAME[base] ?? base;
+  return { id, name: NAMES[id] ?? giantDisplayName(id) ?? title(id === base ? folder : id) };
 }
 /** A young one keeps its own share of the grown one's size. */
 export const isYoung = (url: string) => /(^|[_\-. ])(baby|hatchling|calf|pup|young|juvenile|adolescent|teen)([_\-. ]|$)/i.test(pathIn(url).split("/").pop() ?? "");

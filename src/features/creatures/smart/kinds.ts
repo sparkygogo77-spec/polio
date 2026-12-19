@@ -35,6 +35,7 @@ import villager from "./kinds/villager.json" with { type: "json" };
 import wasp from "./kinds/wasp.json" with { type: "json" };
 import wolf from "./kinds/wolf.json" with { type: "json" };
 import zombie from "./kinds/zombie.json" with { type: "json" };
+import { giantSpeciesId } from "../giant.ts";
 
 export type Trick = "herd" | "lookout" | "guardYoung" | "hide" | "shelter" | "highGround" | "drive" | "pushThrough" | "ambushWater" | "scavenge" | "steal" | "trail" | "opportunist" | "territory";
 export type Kind = {
@@ -46,17 +47,22 @@ export type Kind = {
   kills: string[]; fears: string[]; does: Record<Trick, number>;
 };
 
-/* The order is the order names are tried in: "spidercrab" is a crab before it is a spider. */
-export const KINDS = [trex, theropod, mammoth, wolf, croc, lizardman, wasp, megalodon, kraken, godzilla, zombie, villager, crab, spider, snake, bigcat, grizzly, grazer, fish] as unknown as Kind[];
+/* The order is the order names are tried in: boss/giant species and "spidercrab" win over generic buckets like theropod/spider. */
+export const KINDS = [godzilla, trex, megalodon, kraken, theropod, mammoth, wolf, croc, lizardman, wasp, zombie, villager, crab, spider, snake, bigcat, grizzly, grazer, fish] as unknown as Kind[];
 export const OTHER = other as unknown as Kind;
+const byId = new Map(KINDS.map((k) => [k.id, k] as const));
 const tries = KINDS.map((k) => [k, k.match.map((m) => new RegExp(m, "i"))] as const);
 const known = new Map<string, Kind>();
 
-/** The kind a model is, by its name (first) and its file. */
+/** The kind a model is, by its giant/boss file identity first, then its name and file. */
 export function kindFor(name: string, url = ""): Kind {
   const key = `${name}|${url}`;
   let k = known.get(key);
-  if (!k) { k = tries.find(([, t]) => t.some((m) => m.test(name)))?.[0] ?? tries.find(([, t]) => t.some((m) => m.test(url)))?.[0] ?? OTHER; known.set(key, k); }
+  if (!k) {
+    const giant = giantSpeciesId(name, url);
+    k = (giant ? byId.get(giant) : undefined) ?? tries.find(([, t]) => t.some((m) => m.test(name)))?.[0] ?? tries.find(([, t]) => t.some((m) => m.test(url)))?.[0] ?? OTHER;
+    known.set(key, k);
+  }
   return k;
 }
 export const YOUNG = /baby|calf|cub|pup|young|juvenile|adolescent|hatchling/i;

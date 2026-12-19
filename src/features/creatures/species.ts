@@ -10,6 +10,8 @@
  * "young").
  */
 
+import { giantDisplayName, giantSpeciesId } from "./giant.ts";
+
 /** One file, as the sim's picker already lists it (`simStudio.swapChoices`). */
 export type FileIn = { path: string; name: string; ext: "blend" | "glb"; label: string; stage: string; at: number };
 export type TypeRule = { match: string; type: string };
@@ -24,7 +26,7 @@ const words = (s: string): string => { const w = s.replace(/[_-]+/g, " ").replac
 const AGES: Record<string, string> = { baby: "baby", hatchling: "baby", calf: "baby", pup: "baby", young: "young", juvenile: "young", adolescent: "adolescent", teen: "adolescent", adult: "adult", elder: "adult" };
 const AGE_ORDER = ["adult", "adolescent", "young", "baby"];
 /** Words that only name the creature (the folder already does). */
-const LEAD = /^(mega|megalodon|shark|mammoth|spidercrab|spiderlegs|spider|crab|kraken|orangutan|titanoboa|croc|purussaurus|sc|spiderhunt2?)$/;
+const LEAD = /^(godzilla|gojira|kaiju|kong|cthulhu|behemoth|titan|mega|megalodon|shark|mammoth|spidercrab|spiderlegs|spider|crab|kraken|orangutan|titanoboa|croc|purussaurus|sc|spiderhunt2?)$/;
 
 /** The species of a path: its folder under creatures/ ("creatures/Spider_Crab/x.glb" → "spidercrab"). */
 export const speciesOf = (path: string): string => (path.split("/")[1] ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -74,7 +76,11 @@ function blendWords(file: FileIn, blends: readonly string[]): string {
 /** Where one file sits: its type, colour and age within its species. */
 export function placeFile(f: FileIn, table: MobTable, blends: readonly string[] = [], blendName = ""): Variant | null {
   const by = table.files?.[f.path] ?? {};
-  const species = by.species ?? speciesOf(f.path);
+  const folder = speciesOf(f.path);
+  const folderRule = table.species?.[folder] ?? {};
+  const folderTyped = folderRule.types?.some((x) => f.path.startsWith(x.match)) ?? false;
+  const giant = !by.species && !folderTyped ? giantSpeciesId(f.name, f.path) : null;
+  const species = by.species ?? giant ?? folder;
   const rule = table.species?.[species] ?? {};
   if (!by.type && !by.species && rule.hide?.some((h) => f.path.startsWith(h))) return null;
   const t = tokens(f.name);
@@ -139,7 +145,7 @@ export function speciesList(files: readonly FileIn[], table: MobTable, blends: r
       return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib) || nat(a.type, b.type);
     });
     const def = vs.find((v) => v.path === rule.default) ?? [...vs].sort((a, b) => b.at - a.at)[0]!;
-    out.push({ id, name: rule.name ?? words(id), types: list, count: vs.length, def });
+    out.push({ id, name: rule.name ?? giantDisplayName(id) ?? words(id), types: list, count: vs.length, def });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }

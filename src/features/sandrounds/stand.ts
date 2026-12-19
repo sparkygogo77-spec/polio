@@ -20,8 +20,9 @@ import type { PlaceFile } from "@/features/creatures/place";
 import { placeSeed, newSeed } from "./store";
 import { BACK, ledges, pondPlace, pondR, whereOf, isDuel, arenaOf, arenaPlace, clearR, ringR, spotsOf, type Arena, type Ledge, type Where } from "./scene";
 import { Cast } from "./cast";
+import { arrivalScale, isGiantModel, selectArrivalActors } from "@/features/creatures/giant";
 
-export type StandItem = { key: string; label: string; name: string; url: string; words: string; feel?: unknown; why?: string; /** the move a round of moves asks about */ clip?: string; /** 🔊 SOUNDEAR: the sound a round of sounds asks about ("trex/attack"), heard on that move */ sound?: string };
+export type StandItem = { key: string; label: string; name: string; url: string; words: string; feel?: unknown; why?: string; /** the move a round of moves asks about */ clip?: string; /** 🔊 SOUNDEAR: the sound a round of sounds asks about ("trex/attack"), heard on that move */ sound?: string; /** explicit boss/giant metadata so giant models never auto-spawn mini-clones or shrink */ giant?: boolean; scale?: number };
 export type Cell = {
   item: StandItem; /** in the grid: its place, size and (inside) the model, its middle at 0 */ box: THREE.Group; inner: THREE.Group;
   root: THREE.Object3D | null; shot: Shot | null; feel: Feel | null; shape: Record<string, number[]>; fresh: string[]; size: THREE.Vector3; bad?: string;
@@ -493,8 +494,11 @@ export class RoundStand {
   private layGround() {
     if (this.where !== "ground") return;
     const st = this.st, n = this.cells.length, cols = colsFor(n), a = st.anvil?.group.position ?? st.camera.position;
-    const cap = this.arriving ? 3.2 : Infinity;
-    for (const c of this.cells) if (c.root) { const big = Math.max(c.size.x, c.size.y, c.size.z, 1e-3); c.k = big > cap ? cap / big : 1; c.box.scale.setScalar(c.k); }
+    for (const c of this.cells) if (c.root) {
+      const big = Math.max(c.size.x, c.size.y, c.size.z, 1e-3);
+      c.k = arrivalScale(big, this.arriving, isGiantModel(c.item.name, c.item.url, c.item));
+      c.box.scale.setScalar(c.k);
+    }
     const wide = Math.max(2.2, ...this.cells.map((c) => Math.max(c.size.x, c.size.z) * c.k + 1.2));
     gridSpots(n, wide, wide).forEach(([x, y], i) => {
       const c = this.cells[i]!, X = a.x + x, Z = a.z - (Math.ceil(n / cols) * wide) / 2 - 2.5 - y;
@@ -672,10 +676,13 @@ export class RoundStand {
   }
 
   /* ---- arrival: the open rounds alive, the view drifting round them */
-  async arrive(items: ArriveItem[]): Promise<void> {
+  async arrive(items: ArriveItem[], opts?: { allowGiants?: boolean }): Promise<void> {
     if (this.st.world?.water || !this.st.anvilOf()) return;
     this.endDrift(); this.cast.clear(); this.away();
-    const a = this.st.anvil!.group.position, alive = items.filter((x) => whereOf([x]) !== "anvil"), things = items.filter((x) => whereOf([x]) === "anvil");
+    const a = this.st.anvil!.group.position;
+    const rawAlive = items.filter((x) => whereOf([x]) !== "anvil");
+    const { actors: alive } = selectArrivalActors(rawAlive, { mainUrl: this.st.src ?? undefined, mainName: this.st.name || undefined, allowGiants: opts?.allowGiants === true });
+    const things = items.filter((x) => whereOf([x]) === "anvil");
     this.arriving = true; this.where = "ground"; this.view = "grid";
     things.forEach((x, i) => { const t = -0.5 + (i - (things.length - 1) / 2) * 0.75; void this.cast.add(x.round, { name: x.name, url: x.url }, a.x + Math.sin(t) * 4.5, a.z + Math.cos(t) * 4.5, /gun|1911|pistol|rifle/i.test(`${x.name} ${x.url}`) ? [8, 0, 4][i % 3]! : null); });
     const mid = new THREE.Vector3(a.x, a.y + 1, a.z - (alive.length ? 2 : 0)), r = 8.5 + alive.length * 0.7;

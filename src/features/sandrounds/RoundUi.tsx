@@ -48,6 +48,7 @@ import { useVerdicts } from "@/features/verdict/verdictStore";
 import { SlidersHorizontal } from "lucide-react";
 import { heldKind, isHeldRound, partFile } from "@/features/models/held/fit";
 import { heldTarget, type HeldLike } from "./heldRate";
+import { shouldAutoGreet } from "@/features/creatures/giant";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", BG = "rgba(10,8,26,0.94)", NEW = "#46e6ff", MIXED = "#ffd166";
 const FONT = "600 11.5px Inter, system-ui, sans-serif";
@@ -214,10 +215,11 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     const t = window.setInterval(() => {
       const st = stage(); if (n++ > 120 || (st && met.has(st)) || useSandRounds.getState().open || useSandRounds.getState().want) return window.clearInterval(t);
       if (!st?.world || st.world.water || !st.ready() || st.flyer?.on) return;
+      if (!shouldAutoGreet(st.name || mainUrl, st.src ?? mainUrl)) { met.add(st); return window.clearInterval(t); }
       window.clearInterval(t); greet(0);
     }, 500);
     return () => window.clearInterval(t);
-  }, [open, want, every, greet, stage]);
+  }, [open, want, every, greet, stage, mainUrl]);
   /* any key, press or wheel takes the view at once */
   React.useEffect(() => {
     if (!welcome) return;
