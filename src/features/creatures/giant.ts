@@ -95,12 +95,26 @@ export function shouldAutoGreet(name: string, url = "", meta?: GiantMeta): boole
   return !isGiantModel(name, url, meta);
 }
 
+/** Stable normalized asset identity preserving folder & optional project namespace (so /one/sheep.glb !== /two/sheep.glb). */
+export function assetIdentityOf(url: string): { key: string; project: string; path: string } {
+  const path = decodedPathOf(url).replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+/, "").trim().toLowerCase();
+  let project = "";
+  try {
+    const u = new URL(url, "http://x");
+    const p = u.searchParams.get("project");
+    if (p) project = p.trim().toLowerCase();
+  } catch { /* ignore */ }
+  const key = path ? (project ? `${project}:${path}` : path) : url.trim().toLowerCase();
+  return { key, project, path };
+}
+
 export type ArrivalCandidate = { name: string; url: string; giant?: boolean; scale?: number };
 
 /**
  * Filters auto-arrival showcase items so:
  * 1. The sandbox's own opened model is never duplicated as a miniature arrival clone.
- * 2. Duplicate file references collapse to at most one actor.
+ * 2. Repeated references to the exact same asset path collapse to at most one actor,
+ *    while distinct models sharing a filename (e.g. `/one/sheep.glb` vs `/two/sheep.glb`) are both preserved.
  * 3. Giant/boss-scale models are excluded from auto-spawned miniature packs unless `allowGiants` is explicitly true.
  */
 export function selectArrivalActors<T extends ArrivalCandidate>(
@@ -108,17 +122,21 @@ export function selectArrivalActors<T extends ArrivalCandidate>(
   opts: { mainUrl?: string; mainName?: string; allowGiants?: boolean } = {},
 ): { actors: T[]; skippedMain: number; skippedDupes: number; skippedGiants: number } {
   const seen = new Set<string>();
-  const mainKey = opts.mainUrl ? basenameOf(opts.mainUrl) : "";
+  const main = opts.mainUrl ? assetIdentityOf(opts.mainUrl) : null;
   const actors: T[] = [];
   let skippedMain = 0;
   let skippedDupes = 0;
   let skippedGiants = 0;
   for (const item of items) {
-    const key = basenameOf(item.url) || item.url.toLowerCase();
-    if (mainKey && key === mainKey) { skippedMain++; continue; }
-    if (seen.has(key)) { skippedDupes++; continue; }
+    const id = assetIdentityOf(item.url);
+    const sameAsMain =
+      !!main &&
+      (id.key === main.key ||
+        (!!main.path && id.path === main.path && (!main.project || !id.project || main.project === id.project)));
+    if (sameAsMain) { skippedMain++; continue; }
+    if (seen.has(id.key)) { skippedDupes++; continue; }
     if (!opts.allowGiants && isGiantModel(item.name, item.url, item)) { skippedGiants++; continue; }
-    seen.add(key);
+    seen.add(id.key);
     actors.push(item);
   }
   return { actors, skippedMain, skippedDupes, skippedGiants };

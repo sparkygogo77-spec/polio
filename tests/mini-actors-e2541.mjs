@@ -156,4 +156,27 @@ test("7. selectArrivalActors blocks duplicate/giant mini-clones automatically wh
   assert.deepEqual(explicit.actors.map((a) => a.name), ["astra96_godzilla_full", "kong_take1", "villager_bystander"]);
 });
 
+test("8. selectArrivalActors preserves distinct paths sharing a filename while deduplicating repeated references (C96 review)", () => {
+  const distinct = [
+    { name: "sheep", url: "/one/sheep.glb" },
+    { name: "sheep", url: "/two/sheep.glb" },
+    { name: "sheep", url: "/one/sheep.glb" }, // exact repeat of first
+  ];
+  const res = selectArrivalActors(distinct, { mainUrl: "/main/sheep.glb" });
+  assert.equal(res.actors.length, 2, "distinct paths /one/sheep.glb and /two/sheep.glb must both survive");
+  assert.deepEqual(res.actors.map((a) => a.url), ["/one/sheep.glb", "/two/sheep.glb"]);
+  assert.equal(res.skippedMain, 0, "different folder /main/sheep.glb must not drop /one/sheep.glb");
+  assert.equal(res.skippedDupes, 1, "exact repeat /one/sheep.glb must be deduplicated once");
+
+  const crossProj = selectArrivalActors(
+    [
+      { name: "sheep", url: "http://127.0.0.1:47821/projects/model?project=alpha&path=sheep.glb" },
+      { name: "sheep", url: "http://127.0.0.1:47821/projects/model?project=beta&path=sheep.glb" },
+      { name: "sheep", url: "http://127.0.0.1:47821/projects/model?project=alpha&path=sheep.glb" },
+    ],
+  );
+  assert.equal(crossProj.actors.length, 2);
+  assert.equal(crossProj.skippedDupes, 1);
+});
+
 console.log(`\nall ${passed} mini-actors-e2541 checks passed`);

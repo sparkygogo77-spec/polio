@@ -98,7 +98,26 @@ try {
   const nf = lan.groups.find((g) => g.name === "neon-foundry");
   assert.ok(nf?.models?.some((m) => m.path === "neon-foundry/neon_magnum357.glb"), "neon-foundry/neon_magnum357.glb visible past 2000 models");
 
-  console.log("PASS helper-preview-origins-and-cap (all 5 checks green)");
+  // 6. Preview origins are strictly read-only: privileged mutations and sensitive routes return 403 (C96 review)
+  const denied = [
+    ["POST", "/helper/update", {}],
+    ["POST", "/lanes/chats/stop", { pid: 1 }],
+    ["POST", "/lanes/press", { kind: "note", text: "test" }],
+    ["POST", "/limits", { chatSlots: 5 }],
+    ["POST", "/ext/neon/wake", {}],
+    ["GET", "/drive/next", null],
+    ["GET", "/projects/blend?project=lanterns&path=neon-foundry/neon_magnum357.glb", null],
+  ];
+  for (const [method, p, body] of denied) {
+    const r = await fetch(at(p), {
+      method,
+      headers: { origin: PREVIEW, ...(body ? { "content-type": "application/json" } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    assert.equal(r.status, 403, `preview origin must be denied ${method} ${p}, got ${r.status}`);
+  }
+
+  console.log("PASS helper-preview-origins-and-cap (all 6 checks green, including read-only privilege denials)");
 } finally {
   await helper.close();
   rmSync(tmp, { recursive: true, force: true });

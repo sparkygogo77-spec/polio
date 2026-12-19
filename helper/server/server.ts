@@ -160,7 +160,58 @@ export type PcReader = {
   stopIdle(minutes: number): Promise<unknown>;
 };
 
-type Who = "builder" | "dock" | "none";
+type Who = "builder" | "preview" | "dock" | "none";
+
+const PREVIEW_READ_EXACT = new Set([
+  "/health",
+  "/lanes",
+  "/lanes/pc",
+  "/lanes/marks",
+  "/lanes/watch",
+  "/lanes/peek",
+  "/lanes/looks",
+  "/lanes/looks/pic",
+  "/lanes/live",
+  "/lanes/doc",
+  "/lanes/renders",
+  "/lanes/studio",
+  "/lanes/timeline",
+  "/lanes/usage",
+  "/lanes/tokens",
+  "/lanes/kits",
+  "/lanes/chats",
+  "/lanes/load",
+  "/lanes/running",
+  "/lanes/mobs",
+  "/lanes/refs",
+  "/lanes/scenes",
+  "/projects/models",
+  "/projects/model",
+  "/projects/preview",
+  "/limits",
+  "/limits/usage",
+  "/jars",
+  "/jars/now",
+  "/jars/log",
+  "/mobmaker/picks",
+  "/ext",
+  "/live/lag",
+  "/feed/status",
+  "/bench",
+  "/drive/state",
+  "/testview/runs",
+]);
+
+function isPreviewReadPath(p: string): boolean {
+  return (
+    PREVIEW_READ_EXACT.has(p) ||
+    p.startsWith("/lanes/file/") ||
+    p.startsWith("/lanes/renders/") ||
+    p.startsWith("/lanes/studio/") ||
+    p.startsWith("/testview/runs/") ||
+    p.startsWith("/ext/")
+  );
+}
 
 export async function startHelperServer(opts: {
   runner: RunnerLike; pairing: Pairing; port?: number; builderOrigin?: string;
@@ -272,7 +323,8 @@ export async function startHelperServer(opts: {
     // and marks it with Sec-Fetch-Site instead, which no page script can set.
     // The token is still what lets it in.
     if (o === undefined) return req.method === "GET" && req.headers["sec-fetch-site"] === "same-origin" ? "dock" : "none";
-    if (o === builder || previewOrigins().has(o)) return "builder";
+    if (o === builder) return "builder";
+    if (previewOrigins().has(o)) return "preview";
     if (o === `http://127.0.0.1:${port}`) return "dock";
     return null;
   };
@@ -307,16 +359,24 @@ export async function startHelperServer(opts: {
     if (req.headers.host !== `127.0.0.1:${port}`) return refuse(res, 421, "wrong Host: the helper answers only to 127.0.0.1");
     const who = whoIs(req);
     if (who === null) return refuse(res, 403, "this origin may not use the helper");
-    const reqBuilder = who === "builder" && typeof req.headers.origin === "string" ? req.headers.origin : builder;
+    const isPage = who === "builder" || who === "preview";
+    const reqBuilder = isPage && typeof req.headers.origin === "string" ? req.headers.origin : builder;
     const path = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).pathname;
     const method = req.method ?? "GET";
+    if (who === "preview") {
+      const previewCors = { "access-control-allow-origin": reqBuilder, vary: "Origin" };
+      if ((method !== "GET" && method !== "OPTIONS") || !isPreviewReadPath(path)) {
+        return send(res, 403, { ok: false, error: "local preview origins have read-only Helper access" }, previewCors);
+      }
+    }
+    const pageWho: "builder" | "dock" | "none" = who === "preview" ? "builder" : who;
     /* Whatever was not a plain read may have changed a file: the next read is a new one, also once this is done. */
     if (method !== "GET" && method !== "OPTIONS") { reads.wrote(); res.once("finish", () => reads.wrote()); }
 
-    if (path === "/drive" || path.startsWith("/drive/")) return handleDrive(req, res, { who, builder: reqBuilder, method, path, hub: drive, key: driveKeyNow, paired: opts.pairing.paired, lanesFile: opts.lanes?.file ?? null, grantsFile: opts.lanes ? driveGrantsFileFor(opts.lanes.file) : null }); // 🛞 DRIVE: all of it in drive.ts
-    if (path === "/pack" || path.startsWith("/pack/")) return handlePack(req, res, { who, builder: reqBuilder, method, path, lanesFile: opts.lanes?.file }); // 📦 GO: all of it in helper/pack/
-    if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who, builder: reqBuilder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r, max) => body(r, max), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
-    if (path === "/clips" || path.startsWith("/clips/")) return handleClips(req, res, { who, builder: reqBuilder, method, path, clips: opts.clips, send }); // 🎥 CLIPCAP: the clip key (helper/clip/)
+    if (path === "/drive" || path.startsWith("/drive/")) return handleDrive(req, res, { who: pageWho, builder: reqBuilder, method, path, hub: drive, key: driveKeyNow, paired: opts.pairing.paired, lanesFile: opts.lanes?.file ?? null, grantsFile: opts.lanes ? driveGrantsFileFor(opts.lanes.file) : null }); // 🛞 DRIVE: all of it in drive.ts
+    if (path === "/pack" || path.startsWith("/pack/")) return handlePack(req, res, { who: pageWho, builder: reqBuilder, method, path, lanesFile: opts.lanes?.file }); // 📦 GO: all of it in helper/pack/
+    if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who: pageWho, builder: reqBuilder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r, max) => body(r, max), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
+    if (path === "/clips" || path.startsWith("/clips/")) return handleClips(req, res, { who: pageWho, builder: reqBuilder, method, path, clips: opts.clips, send }); // 🎥 CLIPCAP: the clip key (helper/clip/)
 
     // A decision's picture: read-only, for whoever may load it (an <img> or a frame sends no Origin).
     if (method === "GET" && path.startsWith("/lanes/file/")) {
@@ -324,7 +384,7 @@ export async function startHelperServer(opts: {
       try { rel = path.slice("/lanes/file/".length).split("/").map(decodeURIComponent).join("/"); } catch { /* a broken escape: no such file */ }
       const at = opts.lanes ? lanesFileAt(dirname(opts.lanes.file), rel) : null;
       if (!at) return refuse(res, 404, "no such picture");
-      res.writeHead(200, { ...lanesFileHeaders(at.type, frameAncestors()), ...(who === "builder" ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
+      res.writeHead(200, { ...lanesFileHeaders(at.type, frameAncestors()), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return res.end(readFileSync(at.path));
     }
 
@@ -332,7 +392,7 @@ export async function startHelperServer(opts: {
     if (method === "GET" && /^\/lanes\/renders\/[^/]+\.png$/.test(path)) {
       const at = opts.lanes ? renderPictureAt(renderDirFor(opts.lanes.file), path.slice("/lanes/renders/".length, -4)) : null;
       if (!at) return refuse(res, 404, "no live render for that chat");
-      res.writeHead(200, { ...lanesFileHeaders("image/png", frameAncestors()), "content-length": String(at.size), ...(who === "builder" ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
+      res.writeHead(200, { ...lanesFileHeaders("image/png", frameAncestors()), "content-length": String(at.size), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.file).on("error", () => res.destroy()).pipe(res);
     }
 
@@ -341,7 +401,7 @@ export async function startHelperServer(opts: {
       const [, , , lane = "", file = ""] = path.split("/");
       const at = opts.lanes ? studioPictureAt(renderDirFor(opts.lanes.file), lane, file.slice(0, -4)) : null;
       if (!at) return refuse(res, 404, "no such picture");
-      res.writeHead(200, { ...lanesFileHeaders("image/png", frameAncestors()), "content-length": String(at.size), ...(who === "builder" ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
+      res.writeHead(200, { ...lanesFileHeaders("image/png", frameAncestors()), "content-length": String(at.size), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.file).on("error", () => res.destroy()).pipe(res);
     }
 
@@ -351,7 +411,7 @@ export async function startHelperServer(opts: {
       try { name = decodeURIComponent(path.slice("/jars/".length)); } catch { /* a broken escape: no such jar */ }
       const at = jarFileAt(opts.jarsDir ?? jarsDirDefault(), name);
       if (!at) return refuse(res, 404, "no such jar");
-      res.writeHead(200, { ...downloadHeaders({ type: "application/java-archive", size: at.size, name: at.name }), ...(who === "builder" ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
+      res.writeHead(200, { ...downloadHeaders({ type: "application/java-archive", size: at.size, name: at.name }), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.path).on("error", () => res.destroy()).pipe(res);
     }
     // 🌉 HELPER2 (📺 TESTVIEW): one recorded frame of a test run (an <img> sends no Origin).
@@ -359,7 +419,7 @@ export async function startHelperServer(opts: {
       const [, , , id = "", , n = ""] = path.split("/");
       const at = opts.lanes ? testFrameAt(testviewDirFor(opts.lanes.file), id, n) : null;
       if (!at) return refuse(res, 404, "no such frame");
-      res.writeHead(200, { ...lanesFileHeaders("image/jpeg", frameAncestors()), "content-length": String(at.size), ...(who === "builder" ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
+      res.writeHead(200, { ...lanesFileHeaders("image/jpeg", frameAncestors()), "content-length": String(at.size), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.path).on("error", () => res.destroy()).pipe(res);
     }
 
@@ -369,12 +429,13 @@ export async function startHelperServer(opts: {
       try { rel = path.slice("/lanes/download/".length).split("/").map(decodeURIComponent).join("/"); } catch { /* a broken escape: no such file */ }
       const at = opts.lanes ? downloadFileAt(opts.lanes.file, rel) : null;
       if (!at) return refuse(res, 404, "that file isn't on any chat's finished list");
-      res.writeHead(200, { ...downloadHeaders(at), ...(who === "builder" ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
+      res.writeHead(200, { ...downloadHeaders(at), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.path).on("error", () => res.destroy()).pipe(res);
     }
 
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
-    if (who === "builder") {
+    // Registered local preview origins reach this block only for read-only GET/OPTIONS routes allowed by isPreviewReadPath().
+    if (isPage) {
       const cors = { "access-control-allow-origin": reqBuilder, vary: "Origin" };
       if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/peek" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/doc" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
