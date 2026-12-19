@@ -19,6 +19,10 @@ import { bodies, boxOfObj, objectRungs, outline, type Rung } from "../select/Sel
 import { itemKind, onAnvil } from "./items";
 import { openAnvil, useAnvil } from "./store";
 import { actorsOf, focusActor, useOneFocus } from "../float/oneFocus";
+import { useLive } from "@/features/agents/feed";
+import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
+import { sendVerdict, useVerdicts } from "@/features/verdict/verdictStore";
+import { SCORES, scoreColour } from "@/features/verdict/verdictRules";
 import { ForgeStrip, PartMenu } from "./ForgeUi";
 import { useTune } from "./tune";
 
@@ -220,6 +224,68 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
   }, [isGun, now?.root, now?.url]);
   const [gunNotice, setGunNotice] = React.useState("");
   React.useEffect(() => { if (!gunNotice) return; const t = window.setTimeout(() => setGunNotice(""), 4500); return () => window.clearTimeout(t); }, [gunNotice]);
+  const [apart, setApart] = React.useState(false);
+  const basePosRef = React.useRef(new WeakMap<THREE.Object3D, THREE.Vector3>());
+  const applyExplode = React.useCallback((root: THREE.Object3D | undefined, on: boolean) => {
+    if (!root) return;
+    const saved = basePosRef.current;
+    const box = new THREE.Box3().setFromObject(root);
+    const sz = box.getSize(new THREE.Vector3());
+    const span = Math.max(0.18, sz.x, sz.y, sz.z);
+    const step = span * 0.24;
+    root.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh || !o.name) return;
+      if (!saved.has(o)) saved.set(o, o.position.clone());
+      const base = saved.get(o)!;
+      if (!on) { o.position.copy(base); return; }
+      const n = o.name.toLowerCase();
+      let dx = 0, dy = 0, dz = 0;
+      if (/mag|drum|clip|cell/.test(n)) { dy = -step * 1.15; }
+      else if (/sight|scope|optic|iron|carry/.test(n)) { dy = step * 1.05; }
+      else if (/stock|butt/.test(n)) { dx = -step * 1.2; }
+      else if (/muzzle|comp|suppressor|flash/.test(n)) { dx = step * 1.35; }
+      else if (/barrel|handguard|forend|shroud|rail|pump/.test(n)) { dx = step * 0.72; dy = step * 0.22; }
+      else if (/grip|trigger|handle/.test(n)) { dy = -step * 0.85; dx = -step * 0.3; }
+      else if (/bolt|slide|charging|latch|cylinder/.test(n)) { dz = step * 0.8; }
+      else if (/fin|coil|dial|wire|cable/.test(n)) { dy = step * 0.55; dz = step * 0.45; }
+      o.position.set(base.x + dx, base.y + dy, base.z + dz);
+    });
+    const st = stage();
+    if (st) st.dirty = true;
+  }, [stage]);
+  React.useEffect(() => {
+    setApart(false);
+    const r = now?.root;
+    return () => { applyExplode(r, false); };
+  }, [now?.id, now?.url, now?.root, applyExplode]);
+  const toggleApart = () => {
+    const next = !apart;
+    setApart(next);
+    a?.forge?.setApart(next);
+    applyExplode(now?.root, next);
+    setGunNotice(next ? "Attachments floated apart" : "Attachments locked together");
+  };
+  const rounds = useLive((s) => s.lanes.feed?.rounds);
+  const cleanGunName = (now?.name ?? "").replace(/\s+sandbox$/i, "").trim();
+  const rateTarget = React.useMemo(() => {
+    if (!cleanGunName) return { question: "", option: "take" };
+    const hit = roundOfTake((rounds ?? []) as unknown as DeskRound[], cleanGunName);
+    return { question: hit ? hit.round.id : `take:${cleanGunName}`.slice(0, 120), option: hit ? hit.option.key : "take" };
+  }, [rounds, cleanGunName]);
+  const gunScore = useVerdicts((s) => (rateTarget.question ? s.all[rateTarget.question]?.[rateTarget.option]?.score : undefined));
+  const rateGun = async (n: number) => {
+    if (!rateTarget.question) return;
+    const level = n >= 8 ? "pick" : n <= 4 ? "bad" : "again";
+    const err = await sendVerdict(rateTarget.question, rateTarget.option, level, "", { score: n, answer: false });
+    setGunNotice(err ? `Saved ${n}/10 locally` : `Rated ${n}/10 ✓`);
+  };
+  const selectGun = (g: { id: string; name: string; url: string }) => {
+    const st = stage(), v = st?.anvil;
+    if (!v) return;
+    if (!v.shelf.some((x) => x.id === g.id)) v.shelf.push(g);
+    focusActor(g.id);
+    void v.show(g.id).then(() => v.lift());
+  };
   const r = part?.rungs[part.at] ?? null;
   const btn: React.CSSProperties = { height: 24, padding: "0 8px", borderRadius: 6, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.2)", font: "600 11.5px Inter, system-ui, sans-serif", whiteSpace: "nowrap", cursor: "pointer" };
   const markPart = () => {
@@ -239,34 +305,59 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
             className="flex flex-col items-center gap-1 rounded-lg px-2 py-1" style={{ pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT, maxWidth: "100%" }}>
             <ForgeStrip stage={stage} wrap={wrap} hover={over} onHover={setOver} marking={marking} />
             {isGun ? (
-              <div data-anvil-gun-float="" className="flex flex-wrap items-center justify-center gap-1" style={{ width: "100%", paddingBottom: 2, borderBottom: "1px solid rgba(127,232,255,.18)" }}>
-                {gunList.length > 1 ? (
-                  <>
-                    <button type="button" data-anvil-prev="" style={{ ...btn, height: 22, background: "rgba(96,165,250,.22)" }} title="Swap to previous gun" onClick={() => swapGun(-1)}>‹ Prev gun</button>
-                    <span style={{ fontSize: 10.5, color: "#93c5fd", fontWeight: 700 }}>{gunIdx >= 0 ? `${gunIdx + 1}/${gunList.length}` : gunList.length}</span>
-                    <button type="button" data-anvil-next="" style={{ ...btn, height: 22, background: "rgba(96,165,250,.22)" }} title="Swap to next gun" onClick={() => swapGun(1)}>Next gun ›</button>
-                  </>
-                ) : null}
-                {a?.forge ? (
-                  <button type="button" data-anvil-float-attach="" style={{ ...btn, height: 22, background: a.forge.isApart ? "rgba(255,157,60,.38)" : "rgba(127,232,255,.2)" }}
-                    title="Expand or close floating gun attachments" onClick={() => { a.forge.setApart(!a.forge.isApart); setGunNotice(a.forge.isApart ? "Attachments floated apart" : "Attachments locked together"); }}>
-                    {a.forge.isApart ? "Close Attachments" : "Float Attachments"}
+              <div data-anvil-gun-float="" className="flex flex-col items-center gap-1" style={{ width: "100%", paddingBottom: 3, borderBottom: "1px solid rgba(127,232,255,.18)" }}>
+                {/* Row 1: Direct 1-10 Gun Rating right on the Anvil */}
+                <div data-anvil-rate="" className="flex flex-wrap items-center justify-center gap-1">
+                  <span style={{ fontSize: 10.5, fontWeight: 800, color: "#ffd166" }}>Rate gun:</span>
+                  {SCORES.map((n) => {
+                    const on = gunScore === n;
+                    return (
+                      <button key={n} type="button" data-anvil-score={n} aria-pressed={on} onClick={() => void rateGun(n)}
+                        style={{ width: 22, height: 21, borderRadius: 5, fontSize: 11, fontWeight: 800, cursor: "pointer",
+                          color: on ? "#0b0616" : "#eef2ff", background: on ? scoreColour(n) : "rgba(255,255,255,.07)",
+                          border: `1px solid ${on ? scoreColour(n) : "rgba(255,255,255,.18)"}` }}>{n}</button>
+                    );
+                  })}
+                  {gunScore ? <span style={{ fontSize: 10.5, fontWeight: 800, color: scoreColour(gunScore) }}>{gunScore}/10 ✓</span> : null}
+                </div>
+                {/* Row 2: Clickable gun chips + Float Attachments + Parts + What's New */}
+                <div className="flex flex-wrap items-center justify-center gap-1">
+                  {gunList.length > 1 ? (
+                    <>
+                      <button type="button" data-anvil-prev="" style={{ ...btn, height: 22, background: "rgba(96,165,250,.22)" }} title="Swap to previous gun" onClick={() => swapGun(-1)}>‹</button>
+                      {gunList.slice(0, 6).map((g) => {
+                        const active = g.url === now.url || g.id === now.id;
+                        return (
+                          <button key={g.id} type="button" onClick={() => selectGun(g)} aria-pressed={active}
+                            style={{ ...btn, height: 22, maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis",
+                              background: active ? "rgba(96,165,250,.38)" : "rgba(255,255,255,.07)",
+                              border: `1px solid ${active ? "#7fe8ff" : "rgba(255,255,255,.18)"}` }}>
+                            {plainName(g.name).replace(/^(?:Neon|Astra\d*)\s+gun\s+/i, "")}
+                          </button>
+                        );
+                      })}
+                      <button type="button" data-anvil-next="" style={{ ...btn, height: 22, background: "rgba(96,165,250,.22)" }} title="Swap to next gun" onClick={() => swapGun(1)}>›</button>
+                    </>
+                  ) : null}
+                  <button type="button" data-anvil-float-attach="" aria-pressed={apart} style={{ ...btn, height: 22, background: apart ? "rgba(255,157,60,.42)" : "rgba(127,232,255,.22)" }}
+                    title="Explode or close gun attachments right on the anvil" onClick={toggleApart}>
+                    {apart ? "Close Attachments" : "Float Attachments"}
                   </button>
-                ) : null}
-                {gunParts.map((gp) => (
-                  <button key={gp} type="button" style={{ ...btn, height: 20, padding: "0 6px", fontSize: 10.5, background: "rgba(255,255,255,.06)", color: "#bfefff" }}
-                    onClick={() => {
-                      const st = stage(); if (!st || !now?.root) return;
-                      let hit: THREE.Object3D | null = null;
-                      now.root.traverse((o) => { if (!hit && (o as THREE.Mesh).isMesh && o.name.toLowerCase().includes(gp)) hit = o; });
-                      if (hit) { const body = bodies(st, model).find((b) => b.root === now.root); const rungs = body ? objectRungs(hit, { ...body, name: now.name.replace(/[_-]+/g, " ") }) : []; if (rungs.length) setPart({ rungs, at: 0 }); }
-                    }}>{gp}</button>
-                ))}
-                <button type="button" data-anvil-whatsnew="" style={{ ...btn, height: 22, background: "rgba(52,227,162,.2)", color: "#a7f3d0" }}
-                  title="Replay What's New updates" onClick={() => { window.dispatchEvent(new Event("polio:whats-new-replay")); setGunNotice("Gun Swap + Floating Attachments + Clean Rings live!"); }}>
-                  ✨ What&apos;s New
-                </button>
-                {gunNotice ? <span style={{ fontSize: 10.5, color: "#7fe8ff" }}>{gunNotice}</span> : null}
+                  {gunParts.map((gp) => (
+                    <button key={gp} type="button" style={{ ...btn, height: 20, padding: "0 6px", fontSize: 10.5, background: "rgba(255,255,255,.06)", color: "#bfefff" }}
+                      onClick={() => {
+                        const st = stage(); if (!st || !now?.root) return;
+                        let hit: THREE.Object3D | null = null;
+                        now.root.traverse((o) => { if (!hit && (o as THREE.Mesh).isMesh && o.name.toLowerCase().includes(gp)) hit = o; });
+                        if (hit) { const body = bodies(st, model).find((b) => b.root === now.root); const rungs = body ? objectRungs(hit, { ...body, name: now.name.replace(/[_-]+/g, " ") }) : []; if (rungs.length) setPart({ rungs, at: 0 }); }
+                      }}>{gp}</button>
+                  ))}
+                  <button type="button" data-anvil-whatsnew="" style={{ ...btn, height: 22, background: "rgba(52,227,162,.2)", color: "#a7f3d0" }}
+                    title="Replay What's New updates" onClick={() => { window.dispatchEvent(new Event("polio:whats-new-replay")); setGunNotice("Gun Rating + Exploded Attachments + Clean Rings live!"); }}>
+                    ✨ What&apos;s New
+                  </button>
+                  {gunNotice ? <span style={{ fontSize: 10.5, color: "#7fe8ff" }}>{gunNotice}</span> : null}
+                </div>
               </div>
             ) : null}
             <div className="flex flex-wrap items-center justify-center gap-1.5">

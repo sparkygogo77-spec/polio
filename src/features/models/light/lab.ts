@@ -24,7 +24,7 @@ import { LAB, LAB_LAYER, patchMaterial, takes } from "./patch";
 import { COPY, DIFFUSE, GATHER, LAMPS, PROBE, PROBE_VERT, SHAFTS, SHAFTS_ON, SMOOTH, SPECULAR, SUNRAY, VERT } from "./glsl";
 import { Governor, useLab, type Cost, type LabState, type Tech, type Tier } from "./store";
 import { tileArray } from "./tiles";
-import { freeGallery, galleryFor, galleryOf } from "./gallery";
+import { freeGallery, galleryFor, galleryOf, useShow } from "./gallery";
 import { SplitLine } from "./split";
 import { room } from "../held/hands";
 
@@ -120,7 +120,7 @@ export class LightLab {
     if (world) front = this;
     SKYSET.turn = this.active ? s.turn : 0; SKYSET.sky = this.active ? s.sky : 1;
     const sky = `${SKYSET.turn}|${SKYSET.sky}|${useDay.getState().hour.toFixed(2)}`; if (sky !== this.skyWas) { this.skyWas = sky; this.stir(10); this.lampKey = "-"; }
-    if (this.active) { if (galleryFor(st).frame(performance.now())) st.isDirtyNow(); } else galleryOf(st)?.clear();
+    if (this.active || useShow.getState().block) { if (galleryFor(st).frame(performance.now())) st.isDirtyNow(); } else galleryOf(st)?.clear();
     if (!world) { LAB.labL.value.set(0, 0, 0, 0); LAB.labR.value.set(0, 0, 0, 0); return false; }
     const now = performance.now(), focus = st.flyer?.on ? st.camera.position : st.controls.target, need = this.active || !!st.flyer?.on || this.metal.size > 0;
     if (need && this.voxels.follow(st.oneWorld(), focus)) this.stir();

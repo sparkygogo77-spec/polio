@@ -31,6 +31,7 @@ import { useVerdicts } from "@/features/verdict/verdictStore";
 import { useDrafts } from "@/features/verdict/drafts";
 import { scoreColour } from "@/features/verdict/verdictRules";
 import { useSandbox } from "@/features/creatures/sandbox";
+import { useOneFocus } from "./oneFocus";
 import { usePanels } from "@/features/hub/pane/panels";
 import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
 import { chosenKeys, isMultiSet, setOf, type PictureRound } from "@/features/agents/lanes";
@@ -204,11 +205,13 @@ interface Focus { id: string; name: string; guest: string | null; inSandbox: boo
 function useFocus(name: string, viewId?: string): Focus {
   const inSandbox = useSandbox((s) => !!viewId && s.view === viewId);
   const guests = useSandbox((s) => s.guests), selected = useSandbox((s) => s.selected);
+  const oneActor = useOneFocus((s) => (viewId && s.view === viewId ? s.actor : null));
+  const picked = oneActor || selected;
   return React.useMemo(() => {
     const members = [{ id: "main", name }, ...(inSandbox ? guests.map((g) => ({ id: g.id, name: g.name })) : [])];
-    const g = inSandbox && selected !== "main" ? guests.find((x) => x.id === selected) : undefined;
+    const g = inSandbox && picked !== "main" ? guests.find((x) => x.id === picked) : undefined;
     return { id: g ? g.id : "main", name: g ? g.name : name, guest: g ? g.id : null, inSandbox, members };
-  }, [name, inSandbox, guests, selected]);
+  }, [name, inSandbox, guests, picked]);
 }
 
 /** The models in this sandbox, one chip each: a press focuses it (it is then what the panel rates), × takes a guest out. */

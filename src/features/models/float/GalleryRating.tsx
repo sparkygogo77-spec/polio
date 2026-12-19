@@ -9,7 +9,6 @@ import { SendRound } from "@/features/verdict/SendRound";
 import { setDraft, useDrafts } from "@/features/verdict/drafts";
 import { useVerdicts } from "@/features/verdict/verdictStore";
 import { pickGallery, placeGallery, restoreGallery, scrapGallery, useShow, type GalleryHit } from "../light/gallery";
-import { useLab } from "../light/store";
 import type { ModelStage } from "../viewer";
 import { galleryPosition, galleryTarget, savedOffset, saveOffset, type Offset } from "./galleryRules";
 
@@ -25,9 +24,8 @@ type Selection = {
 /** A placement click belongs to the gallery, even when its destination is occupied. */
 export function useGalleryRating(enabled: boolean, box: { w: number; h: number }) {
   const block = useShow((s) => s.block), lava = useShow((s) => s.lava), origin = useShow((s) => s.at);
-  const lit = useLab((s) => s.on);
   const [selection, setSelection] = React.useState<Selection | null>(null);
-  const active = enabled && lit && !!block;
+  const active = enabled && !!block;
   React.useEffect(() => { setSelection(null); }, [active, block, lava, origin]);
   React.useEffect(() => {
     if (!selection) return;
