@@ -18,11 +18,20 @@ import { create } from "zustand";
 
 export type Owner = "builder" | "sandbox";
 export type Win = { id: string; owner: Owner; x: number; y: number; w: number; h: number; z: number };
-export type Placed = { id: string; to: string; label: string; icon: string; colour: string; x: number; y: number; told: boolean; at: string };
+export type Placed = { docked?: boolean; id: string; to: string; label: string; icon: string; colour: string; x: number; y: number; told: boolean; at: string };
 
 const KEY = "polio.sandbox.ui.v1";
-type Saved = { windows: Win[]; own: string[]; buttons: Placed[]; newIn: boolean };
-const EMPTY: Saved = { windows: [], own: [], buttons: [], newIn: true };
+export type Layout = "rows" | "cards";
+type Point = Pick<Win, "x" | "y">;
+export const pinKey = (w: Pick<Win, "owner" | "id" | "w" | "h">) => JSON.stringify([w.owner, w.id, w.w, w.h]);
+export const layoutKey = (w: Pick<Win, "owner" | "id">, revision = 1) => JSON.stringify([w.owner, w.id, revision]);
+export const snapsLeft = (left: number) => left <= 16;
+type Saved = {
+  pins: Record<string, Point>;
+  layouts: Record<string, Layout>;
+  hidden: string[];
+  windows: Win[]; own: string[]; buttons: Placed[]; newIn: boolean };
+const EMPTY: Saved = { pins: {}, layouts: {}, hidden: [], windows: [], own: [], buttons: [], newIn: true };
 
 const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
 export function readSaved(raw: string | null): Saved {
@@ -30,6 +39,9 @@ export function readSaved(raw: string | null): Saved {
     const v = JSON.parse(raw ?? "null") as Partial<Saved> | null;
     if (!v || typeof v !== "object") return { ...EMPTY };
     return {
+      pins: Object.fromEntries(Object.entries(v.pins ?? {}).filter(([, p]) => Number.isFinite(p?.x) && Number.isFinite(p?.y))),
+      layouts: Object.fromEntries(Object.entries(v.layouts ?? {}).filter(([, l]) => l === "rows" || l === "cards")),
+      hidden: Array.isArray(v.hidden) ? v.hidden.filter((k) => typeof k === "string") : [],
       windows: (Array.isArray(v.windows) ? v.windows : []).filter((w): w is Win => !!w && typeof w.id === "string").map((w) => ({ id: w.id, owner: w.owner === "sandbox" ? "sandbox" : "builder", x: num(w.x, 80), y: num(w.y, 60), w: num(w.w, 520), h: num(w.h, 480), z: num(w.z, 1) })),
       own: (Array.isArray(v.own) ? v.own : []).filter((x): x is string => typeof x === "string"),
       buttons: (Array.isArray(v.buttons) ? v.buttons : []).filter((b): b is Placed => !!b && typeof b.id === "string" && typeof b.to === "string").map((b) => ({ ...b, x: clamp01(num(b.x, 0.5)), y: clamp01(num(b.y, 0.5)), told: !!b.told })),
@@ -41,7 +53,7 @@ export const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 /** A window kept inside the box it pops up over (at least its head stays reachable), never bigger than it. */
 export function fitWindow(w: Pick<Win, "x" | "y" | "w" | "h">, box: { w: number; h: number }): Pick<Win, "x" | "y" | "w" | "h"> {
-  const ww = Math.max(260, Math.min(w.w, box.w - 16)), hh = Math.max(180, Math.min(w.h, box.h - 16));
+  const ww = Math.min(Math.max(260, w.w), Math.max(1, box.w - 16)), hh = Math.min(Math.max(180, w.h), Math.max(1, box.h - 16));
   return { w: ww, h: hh, x: Math.max(8, Math.min(w.x, box.w - ww - 8)), y: Math.max(8, Math.min(w.y, box.h - hh - 8)) };
 }
 
@@ -50,6 +62,17 @@ export function placeNew(open: readonly Win[], box: { w: number; h: number }, wa
   const w = Math.min(want.w, Math.round(box.w * 0.62)), h = Math.min(want.h, Math.round(box.h * 0.78));
   const step = 28 * (open.length % 5);
   return fitWindow({ w, h, x: Math.round((box.w - w) / 2) + step, y: Math.round((box.h - h) / 2.4) + step }, box);
+}
+
+// Keep requested dimensions and coordinates independent of viewport clipping.
+export function opening(s: Saved, id: string, owner: Owner, box: { w: number; h: number }, size = { w: 560, h: 520 }) {
+  const pin = s.pins[pinKey({ id, owner, ...size })];
+  if (pin) {
+    const { x, y } = fitWindow({ ...size, ...pin }, box);
+    return { ...size, x, y };
+  }
+  const { x, y } = placeNew(s.windows, box, size);
+  return { ...size, x, y };
 }
 
 function read(): Saved { try { return readSaved(localStorage.getItem(KEY)); } catch { return { ...EMPTY }; } }
@@ -71,7 +94,10 @@ type Store = Saved & {
   /** …and back to the Builder's (its own copy in the sandbox goes) */
   giveBack: (id: string) => void;
   place: (b: Omit<Placed, "id" | "told" | "at">) => Placed;
-  moveButton: (id: string, x: number, y: number) => void;
+  pin: (w: Win, on: boolean) => void;
+  show: (key: string, visible: boolean) => void;
+  keepLayout: (key: string, choice: Layout | null) => void;
+  moveButton: (id: string, x: number, y: number, docked?: boolean) => void;
   told: (id: string) => void;
   unplace: (id: string) => void;
   setNewIn: (on: boolean) => void;
@@ -79,7 +105,7 @@ type Store = Saved & {
   setPlacing: (on: boolean) => void;
 };
 
-const saved = (s: Saved): Saved => ({ windows: s.windows, own: s.own, buttons: s.buttons, newIn: s.newIn });
+const saved = (s: Saved): Saved => ({ pins: s.pins, layouts: s.layouts, hidden: s.hidden, windows: s.windows, own: s.own, buttons: s.buttons, newIn: s.newIn });
 
 export const useSandUi = create<Store>((set, get) => {
   const put = (p: Partial<Saved>) => { set(p); keep(saved({ ...get(), ...p })); };
@@ -106,7 +132,26 @@ export const useSandUi = create<Store>((set, get) => {
       put({ buttons: [...get().buttons, made] });
       return made;
     },
-    moveButton: (id, x, y) => put({ buttons: get().buttons.map((b) => (b.id === id ? { ...b, x: clamp01(x), y: clamp01(y) } : b)) }),
+    pin: (w, on) => {
+      const pins = { ...get().pins };
+      if (on) pins[pinKey(w)] = { x: w.x, y: w.y };
+      else delete pins[pinKey(w)];
+      put({ pins });
+    },
+    show: (key, visible) => put({ hidden: visible ? get().hidden.filter(k => k !== key) : [...get().hidden, key] }),
+    keepLayout: (key, choice) => {
+      const layouts = { ...get().layouts };
+      if (choice) layouts[key] = choice;
+      else delete layouts[key];
+      put({ layouts });
+    },
+    moveButton: (id, x, y, docked = false) => {
+      const buttons = get().buttons;
+      const b = buttons.find(item => item.id === id);
+      if (!b) return;
+      const moved = { ...b, docked, x: clamp01(x), y: clamp01(y) };
+      put({ buttons: [...buttons.filter(item => item !== b), moved] });
+    },
     told: (id) => put({ buttons: get().buttons.map((b) => (b.id === id ? { ...b, told: true } : b)) }),
     unplace: (id) => put({ buttons: get().buttons.filter((b) => b.id !== id) }),
     setNewIn: (newIn) => put({ newIn }),

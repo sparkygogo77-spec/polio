@@ -20,6 +20,7 @@ const SandQuestions = React.lazy(() => import("./SandQuestions").then((m) => ({ 
 import { openTree } from "@/features/animmap/tree/store";
 
 export type Iface = {
+  revision?: number;
   id: string;
   name: string;
   emoji: string;

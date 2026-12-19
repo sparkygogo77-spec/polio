@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-19T10:00:00Z",
+  "added": [
+    {
+      "words": "Pin a sandbox window at each size. Preview a layout and double-click to keep it. Open Customize to hide settings or add shortcuts to the left dock.",
+      "where": "[data-sandui]",
+      "in": "Sandbox > Interfaces"
+    }
+  ],
+  "removed": []
+}

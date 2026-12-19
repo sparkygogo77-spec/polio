@@ -37,7 +37,7 @@ import { beamCount, beaming, cloak, isCloaked } from "./beam";
 import { iconOf, promptKey, useMentions } from "./mentions";
 import { IFACES, ifaceOf, type Iface } from "./interfaces";
 import { SandWheel, type SandWheelProps } from "./SandWheel";
-import { buttonNote, fitWindow, placeNew, useSandUi, type Placed, type Win } from "./sandStore";
+import { buttonNote, fitWindow, opening, pinKey, layoutKey, snapsLeft, type Layout, useSandUi, type Placed, type Win } from "./sandStore";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)";
 const FONT = "500 12px Inter, system-ui, sans-serif";
@@ -347,34 +347,53 @@ export function openIface(f: Iface, box: { w: number; h: number }, owner: "build
   if (f.wide) { const pn = usePanels.getState(); pn.load(); pn.setWide(f.wide); return; }
   const ui = useSandUi.getState();
   ui.load();
-  ui.open(f.id, owner, box.w ? placeNew(ui.windows, box, f.size) : undefined);
+  const s = useSandUi.getState();
+  const who = owner ?? (s.own.includes(f.id) ? "sandbox" : "builder");
+  s.open(f.id, who, opening(s, f.id, who, box, f.size));
 }
 
 /* ---- 2. the pop-ups ---- */
 
 function Windows({ box, right, wrap, look, play, say }: { box: { w: number; h: number }; right: number; wrap: React.RefObject<HTMLDivElement | null>; look: (id: string) => void; play: (id: string, clip: string) => void; say: (t: string) => void }) {
   const wins = useSandUi((s) => s.windows);
-  return <>{wins.map((w) => <Window key={w.id} w={w} box={box} right={right} wrap={wrap} look={look} play={play} say={say} />)}</>;
+  return <>{wins.map((w) => <Window key={layoutKey(w)} w={w} box={box} right={right} wrap={wrap} look={look} play={play} say={say} />)}</>;
 }
 
 function Window({ w, box, right, wrap, look, play, say }: { w: Win; box: { w: number; h: number }; right: number; wrap: React.RefObject<HTMLDivElement | null>; look: (id: string) => void; play: (id: string, clip: string) => void; say: (t: string) => void }) {
   const f = ifaceOf(w.id);
   const ui = useSandUi.getState;
   const [ghost, setGhost] = React.useState<{ x: number; y: number; over: boolean } | null>(null);
+  const pin = useSandUi(s => s.pins[pinKey(w)]);
+  const key = layoutKey(w, f?.revision);
+  const winner = useSandUi(s => s.layouts[key]);
+  const [preview, setPreview] = React.useState<Layout>(winner ?? "rows");
+  const cards = (winner ?? preview) === "cards";
+  const keep = (layout: Layout) => ui().keepLayout(key, layout);
   if (!f || !f.render) return null;
-  const fit = box.w ? fitWindow(w, box) : w;
+  const fit = box.w ? fitWindow({ ...w, ...pin }, box) : w;
   const sandbox = w.owner === "sandbox";
   /* drag by the head (the window hears the pointer first, in capture: the sandbox's view stops pointer-up bubbling) */
   const drag = (e: React.PointerEvent, kind: "move" | "size") => {
+    if (pin && kind === "move") return;
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
     ui().front(w.id);
     const sx = e.clientX, sy = e.clientY, start = { ...fit };
     const move = (ev: PointerEvent) => {
       const dx = ev.clientX - sx, dy = ev.clientY - sy;
-      ui().move(w.id, kind === "move" ? fitWindow({ ...start, x: start.x + dx, y: start.y + dy }, box) : fitWindow({ ...start, w: start.w + dx, h: start.h + dy }, box));
+      const next = fitWindow({ ...start, x: start.x + dx, y: start.y + dy }, box);
+      if (kind === "move") ui().move(w.id, { x: next.x, y: next.y });
+      else ui().move(w.id, { w: Math.max(260, Math.round(start.w + dx)), h: Math.max(180, Math.round(start.h + dy)) });
     };
-    const up = () => { window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      if (kind !== "size" || ev.type === "pointercancel") return;
+      const current = ui().windows.find(win => win.id === w.id);
+      if (current && pin && !ui().pins[pinKey(current)]) ui().pin({ ...current, ...pin }, true);
+    };
+    window.addEventListener("pointercancel", up, true);
     window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", up, true);
   };
@@ -410,9 +429,19 @@ function Window({ w, box, right, wrap, look, play, say }: { w: Win; box: { w: nu
       <section data-sandui-window={w.id} data-owner={w.owner} aria-label={`${f.name}, ${sandbox ? "the sandbox's own interface" : "a Builder interface"}`}
         onPointerDown={(e) => { e.stopPropagation(); ui().front(w.id); }} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}
         className="flex flex-col" style={{ position: "absolute", left: fit.x, top: fit.y, width: fit.w, height: fit.h, zIndex: 10 + w.z, pointerEvents: "auto", background: BG, border: `1px solid ${sandbox ? "#7fe8ff88" : `${f.colour}88`}`, borderRadius: 12, color: INK, font: FONT, boxShadow: `0 14px 40px rgba(0,0,0,.55), 0 0 0 1px ${sandbox ? "#7fe8ff22" : `${f.colour}22`}`, overflow: "hidden" }}>
-        <header data-sandui-window-head="" onPointerDown={(e) => drag(e, "move")} className="flex items-center gap-2" style={{ padding: "6px 8px", borderBottom: `1px solid ${EDGE}`, cursor: "grab", userSelect: "none", background: `linear-gradient(90deg, ${sandbox ? "#7fe8ff" : f.colour}22, transparent 70%)` }}>
+        {!winner && <div className="flex flex-wrap items-center gap-1 px-2 py-1" role="group" aria-label="Preview a layout">
+          {(["rows", "cards"] as const).map(layout => (
+            <button key={layout} type="button" aria-pressed={layout === preview} title="Click to preview, double-click to keep"
+              onClick={() => setPreview(layout)} onDoubleClick={() => keep(layout)}
+              className="tactile rounded-md px-2" style={{ ...headBtn, background: layout === preview ? "#245368" : "transparent" }}>
+              {layout === "cards" ? "Grouped cards" : "Compact rows"}
+            </button>
+          ))}
+          <button type="button" onClick={() => keep(preview)} className="tactile rounded-md px-2" style={headBtn}>Keep</button>
+        </div>}
+        <header data-sandui-window-head="" onPointerDown={(e) => drag(e, "move")} className="flex items-center gap-2" style={{ ...(cards ? { margin: "8px 8px 0", outline: "1px solid " + EDGE, borderRadius: 10 } : {}), padding: "6px 8px", borderBottom: `1px solid ${EDGE}`, cursor: pin ? "default" : "grab", touchAction: "none", flexWrap: "wrap", userSelect: "none", background: `linear-gradient(90deg, ${sandbox ? "#7fe8ff" : f.colour}22, transparent 70%)` }}>
           <span aria-hidden style={{ fontSize: 16 }}>{f.emoji}</span>
-          <span className="min-w-0 flex-1">
+          <span className="min-w-0 flex-1" style={{ flexBasis: cards || fit.w < 410 ? "80%" : undefined }}>
             <b style={{ fontSize: 13 }}>{f.name}</b>
             <span data-sandui-owner={w.owner} className="ml-2 rounded-full px-2" style={{ fontSize: 10.5, fontWeight: 800, color: "#04121c", background: sandbox ? "#7fe8ff" : f.colour }}>{sandbox ? "Sandbox interface" : "Builder interface"}</span>
             <span data-sandui-where="" className="block truncate" style={{ color: DIM, fontSize: 11 }} title={`${f.sandbox}\nIn the Builder: ${f.builder}`}>{sandbox ? f.sandbox : `In the Builder: ${f.builder}`}</span>
@@ -420,14 +449,17 @@ function Window({ w, box, right, wrap, look, play, say }: { w: Win; box: { w: nu
           {sandbox
             ? (f.ownVersion ? <button type="button" data-sandui-builders={w.id} onPointerDown={(e) => e.stopPropagation()} onClick={() => ui().open(w.id, "builder")} title="Show the Builder's own instead (this one stays the sandbox's)" className="tactile shrink-0 rounded-md px-2" style={headBtn}>Builder's</button> : null)
             : <button type="button" data-sandui-drop-in={w.id} onPointerDown={dropIn} onClick={() => { if (!useSandUi.getState().own.includes(w.id)) { ui().makeOwn(w.id); say(`${f.emoji} ${f.name} is the sandbox's own now`); } }} title="Drag this into the world (or press it): it becomes the sandbox's own interface" className="tactile shrink-0 rounded-md px-2" style={{ ...headBtn, cursor: "grab", color: "#04121c", background: "#7fe8ff", border: 0, fontWeight: 800 }}>⤓ Into the sandbox</button>}
+          <button type="button" data-sandui-pin={w.id} aria-pressed={!!pin} title={pin ? "Unpin this size" : "Pin this size"} onPointerDown={e => e.stopPropagation()}
+            onClick={() => { if (pin) ui().move(w.id, pin); ui().pin({ ...w, x: fit.x, y: fit.y }, !pin); }}
+            className="tactile rounded-md px-2" style={{ ...headBtn, color: pin ? "#7fe8ff" : INK }}>{pin ? "Unpin" : "Pin"}</button>
           <button type="button" data-sandui-window-close={w.id} aria-label={`Shut ${f.name}`} title="Shut it (right-click the world › Open an interface brings it back)" onPointerDown={(e) => e.stopPropagation()} onClick={() => ui().close(w.id)} className="tactile grid shrink-0 place-items-center rounded-md" style={{ width: 26, height: 26, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
         </header>
-        <div data-sandui-window-body="" className="relative min-h-0 flex-1" style={{ overflow: "auto", padding: f.id === "mob" ? 0 : 10 }}>
+        <div data-sandui-window-body="" className="relative min-h-0 flex-1" style={{ overflow: "auto", ...(cards ? { margin: 8, background: "#ffffff09", border: "1px solid " + EDGE, borderRadius: 10 } : {}), padding: f.id === "mob" ? 0 : 10 }}>
           <React.Suspense fallback={<span style={{ color: DIM, padding: 10, display: "block" }}>Opening…</span>}>
             {f.render({ owner: w.owner, close: () => ui().close(w.id), look, play })}
           </React.Suspense>
         </div>
-        <div aria-hidden data-sandui-window-size="" onPointerDown={(e) => drag(e, "size")} style={{ position: "absolute", right: 0, bottom: 0, width: 16, height: 16, cursor: "nwse-resize", background: `linear-gradient(135deg, transparent 50%, ${EDGE} 50%)` }} />
+        <div aria-hidden data-sandui-window-size="" onPointerDown={(e) => drag(e, "size")} style={{ position: "absolute", right: 0, bottom: 0, width: 16, height: 16, touchAction: "none", cursor: "nwse-resize", background: `linear-gradient(135deg, transparent 50%, ${EDGE} 50%)` }} />
       </section>
       {ghost ? (
         <div data-sandui-drop-ghost={ghost.over ? "over" : ""} style={{ position: "absolute", left: ghost.x - 70, top: ghost.y - 16, width: 140, height: 32, zIndex: 999, pointerEvents: "none", display: "grid", placeItems: "center", borderRadius: 8, font: FONT, color: "#04121c", background: ghost.over ? "#7fe8ff" : "rgba(127,232,255,.45)", boxShadow: ghost.over ? "0 0 18px #7fe8ff" : undefined }}>
@@ -450,6 +482,9 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
   const [label, setLabel] = React.useState("");
   const [icon, setIcon] = React.useState(ICONS[0]!);
   const [colour, setColour] = React.useState<string>(SWATCHES[5]);
+  const hidden = useSandUi(s => s.hidden);
+  const buttons = useSandUi(s => s.buttons);
+  const layouts = useSandUi(s => s.layouts);
   if (!open) return null;
   const place = async () => {
     const f = ifaceOf(to);
@@ -471,7 +506,37 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
       </div>
       {!placing ? (
         <>
-          {IFACES.map((f) => (
+          <details className="rounded-md p-2" style={{ background: "#ffffff09" }}>
+            <summary className="cursor-pointer font-bold">Customize</summary>
+            <div className="flex flex-col gap-2 pt-2">
+              <b>Show in Interfaces</b>
+              {[["newIn", "New models from chats"], ["place", "Place a button"], ...IFACES.map(f => [f.id, f.name])].map(([id, name]) =>
+                <label key={id} className="flex items-center gap-2">
+                  <input type="checkbox" checked={!hidden.includes(id!)} onChange={e => ui().show(id!, e.target.checked)} />{name}
+                </label>)}
+              <b>Left dock</b>
+              <div className="flex gap-1">
+                <select className="min-w-0 flex-1" aria-label="Dock shortcut" style={{ background: BG }} value={to} onChange={e => setTo(e.target.value)}>
+                  {IFACES.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>
+                <button type="button" className="tactile rounded-md px-2" style={headBtn} disabled={buttons.some(b => b.docked && b.to === to)}
+                  onClick={() => {
+                    const f = ifaceOf(to);
+                    if (f) ui().place({ to, label: f.name, icon: f.emoji, colour: f.colour, x: 0.5, y: 0.4, docked: true });
+                  }}>Add</button>
+              </div>
+              {buttons.map(b => <div key={b.id} className="flex items-center gap-2">
+                <span className="flex-1 truncate">{b.icon} {b.label}</span>
+                <button type="button" style={headBtn} onClick={() => ui().moveButton(b.id, b.x, b.y, !b.docked)}>{b.docked ? "Float" : "Dock"}</button>
+                <button type="button" style={headBtn} onClick={() => ui().unplace(b.id)}>Remove</button>
+              </div>)}
+              {IFACES.flatMap(f => (["builder", "sandbox"] as const).map(owner => {
+                const key = layoutKey({ owner, id: f.id }, f.revision);
+                return layouts[key] && <button key={key} type="button" style={headBtn} onClick={() => ui().keepLayout(key, null)}>Choose again · {f.name} ({owner})</button>;
+              }))}
+            </div>
+          </details>
+          {IFACES.filter(f => !hidden.includes(f.id)).map((f) => (
             <button key={f.id} type="button" data-sandui-open={f.id} onClick={() => { openIface(f, box); ui().setLauncher(false); }} title={`In the Builder: ${f.builder}`}
               className="tactile flex w-full items-start gap-2 rounded-md px-2 py-1 text-left" style={{ color: INK, background: "transparent", border: 0, font: FONT, cursor: "pointer" }}>
               <span aria-hidden style={{ fontSize: 16 }}>{f.emoji}</span>
@@ -479,10 +544,10 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
             </button>
           ))}
           <div style={{ height: 1, margin: "6px 0", background: EDGE }} />
-          <button type="button" data-sandui-place-open="" onClick={() => ui().setPlacing(true)} className="tactile flex w-full items-center gap-2 rounded-md px-2 text-left" style={{ height: 28, color: INK, background: "transparent", border: 0, font: FONT, cursor: "pointer" }}>📌 Place a button…</button>
-          <label className="flex items-center gap-2 px-2" style={{ height: 28, color: INK }} title="A model a chat makes comes into this sandbox by itself, built from its feet up">
+          {!hidden.includes("place") && <button type="button" data-sandui-place-open="" onClick={() => ui().setPlacing(true)} className="tactile flex w-full items-center gap-2 rounded-md px-2 text-left" style={{ height: 28, color: INK, background: "transparent", border: 0, font: FONT, cursor: "pointer" }}>📌 Place a button…</button>}
+          {!hidden.includes("newIn") && <label className="flex items-center gap-2 px-2" style={{ height: 28, color: INK }} title="A model a chat makes comes into this sandbox by itself, built from its feet up">
             <input type="checkbox" data-sandui-newin="" checked={newIn} onChange={(e) => ui().setNewIn(e.target.checked)} /> New models from the chats come in here
-          </label>
+          </label>}
         </>
       ) : (
         <div data-sandui-place-form="" className="flex flex-col gap-2">
@@ -519,47 +584,78 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
 function PlacedButtons({ box, say }: { box: { w: number; h: number }; say: (t: string) => void }) {
   const buttons = useSandUi((s) => s.buttons);
   const [menuFor, setMenuFor] = React.useState<string | null>(null);
+  const [drag, setDrag] = React.useState<ButtonDrag | null>(null);
+  const dock = React.useRef<HTMLDivElement>(null);
+  const snap = drag && snapsLeft(drag.left);
+  React.useEffect(() => {
+    if (snap && dock.current) dock.current.scrollTop = dock.current.scrollHeight;
+  }, [snap]);
   if (!box.w) return null;
+  const render = (b: Placed) => <PlacedButton key={b.id} b={b} box={box} say={say} setDrag={setDrag}
+    menu={menuFor === b.id} setMenu={on => setMenuFor(on ? b.id : null)} />;
   return (
     <>
-      {buttons.map((b) => <PlacedButton key={b.id} b={b} box={box} say={say} menu={menuFor === b.id} setMenu={(on) => setMenuFor(on ? b.id : null)} />)}
+      {buttons.filter(b => !b.docked).map(render)}
+      <div ref={dock} data-sandui-dock="" className="absolute flex flex-col gap-2" onWheel={e => e.stopPropagation()}
+        style={{ left: 0, top: 84, maxHeight: Math.max(48, box.h - 144), overflowY: "auto", zIndex: 6, pointerEvents: "auto" }}>
+        {buttons.filter(b => b.docked).map(render)}
+        {snap && <div data-sandui-snap="" className="size-10 shrink-0 rounded-full" style={{ border: "2px dashed #7fe8ff", background: "#7fe8ff33" }} />}
+      </div>
+      {drag && <div className="absolute grid size-10 place-items-center rounded-full" style={{ pointerEvents: "none", zIndex: 999,
+        top: drag.top, left: drag.left, background: drag.b.colour, opacity: 0.75 }}>{drag.b.icon}</div>}
     </>
   );
 }
 
-function PlacedButton({ b, box, say, menu, setMenu }: { b: Placed; box: { w: number; h: number }; say: (t: string) => void; menu: boolean; setMenu: (on: boolean) => void }) {
+type ButtonDrag = { b: Placed; left: number; top: number };
+
+function PlacedButton({ b, box, say, menu, setMenu, setDrag }: { b: Placed; box: { w: number; h: number }; say: (t: string) => void; menu: boolean; setMenu: (on: boolean) => void; setDrag: (drag: ButtonDrag | null) => void }) {
   const ui = useSandUi.getState;
   const f = ifaceOf(b.to);
   const S = 40;
   const left = Math.round(b.x * box.w - S / 2), top = Math.round(b.y * box.h - S / 2);
+  const [anchor, setAnchor] = React.useState({ x: 0, y: 0 });
   const down = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
-    const sx = e.clientX, sy = e.clientY, x0 = b.x, y0 = b.y;
+    setMenu(false);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const root = e.currentTarget.closest("[data-sandui]")!.getBoundingClientRect();
+    const sx = e.clientX, sy = e.clientY;
     let moved = false;
+    const position = (ev: PointerEvent) => ({
+      b, left: Math.max(0, Math.min(box.w - S, rect.left - root.left + ev.clientX - sx)),
+      top: Math.max(0, Math.min(box.h - S, rect.top - root.top + ev.clientY - sy)),
+    });
     const move = (ev: PointerEvent) => {
-      const dx = ev.clientX - sx, dy = ev.clientY - sy;
-      if (!moved && Math.hypot(dx, dy) < 5) return;
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
       moved = true;
-      ui().moveButton(b.id, x0 + dx / box.w, y0 + dy / box.h);
+      setDrag(position(ev));
     };
-    const up = () => {
-      window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true);
-      if (!moved && f) openIface(f, box);
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      setDrag(null);
+      if (ev.type === "pointercancel") return;
+      const pos = position(ev);
+      if (moved) ui().moveButton(b.id, (pos.left + S / 2) / box.w, (pos.top + S / 2) / box.h, snapsLeft(pos.left));
+      else if (f) openIface(f, box);
     };
     window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
   };
   return (
     <>
       <button type="button" data-sandui-placed={b.id} data-placed-to={b.to} data-told={b.told ? "" : undefined} title={`${b.label}: opens ${f?.name ?? b.to} · drag to move · right-click for more${b.told ? "" : " · the coordinator is not told yet"}`} aria-label={b.label}
-        onPointerDown={down} onPointerUp={(e) => e.stopPropagation()} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu(!menu); }}
-        className="tactile grid place-items-center rounded-full" style={{ position: "absolute", left, top, width: S, height: S, zIndex: 6, pointerEvents: "auto", fontSize: 18, background: b.colour, border: b.told ? "2px solid rgba(255,255,255,.85)" : "2px dashed rgba(255,255,255,.85)", boxShadow: `0 0 12px ${b.colour}aa, 0 3px 8px rgba(0,0,0,.45)`, cursor: "pointer", touchAction: "none" }}>
+        onPointerDown={down} onPointerUp={(e) => e.stopPropagation()} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setAnchor({ x: e.clientX, y: e.clientY }); setMenu(!menu); }}
+        className="tactile grid place-items-center rounded-full" style={{ position: b.docked ? "relative" : "absolute", flexShrink: 0, left: b.docked ? 0 : left, top: b.docked ? 0 : top, width: S, height: S, zIndex: 6, pointerEvents: "auto", fontSize: 18, background: b.colour, border: b.told ? "2px solid rgba(255,255,255,.85)" : "2px dashed rgba(255,255,255,.85)", boxShadow: `0 0 12px ${b.colour}aa, 0 3px 8px rgba(0,0,0,.45)`, cursor: "pointer", touchAction: "none" }}>
         <span aria-hidden>{b.icon}</span>
       </button>
-      <span aria-hidden style={{ position: "absolute", left: left - 30, top: top + S + 2, width: S + 60, textAlign: "center", zIndex: 6, pointerEvents: "none", font: "700 10.5px Inter, system-ui, sans-serif", color: "#fff", textShadow: "0 1px 3px #000" }}>{b.label}</span>
+      {!b.docked && <span aria-hidden style={{ position: "absolute", left: left - 30, top: top + S + 2, width: S + 60, textAlign: "center", zIndex: 6, pointerEvents: "none", font: "700 10.5px Inter, system-ui, sans-serif", color: "#fff", textShadow: "0 1px 3px #000" }}>{b.label}</span>}
       {menu ? (
-        <div role="menu" data-sandui-placed-menu={b.id} onPointerDown={(e) => e.stopPropagation()} style={{ position: "absolute", left: Math.min(left + S + 6, box.w - 210), top, width: 200, zIndex: 31, pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 8, padding: 4, color: INK, font: FONT }}>
+        <div role="menu" data-sandui-placed-menu={b.id} onPointerDown={(e) => e.stopPropagation()} style={{ position: "fixed", left: Math.min(anchor.x, window.innerWidth - 210), top: Math.min(anchor.y, window.innerHeight - 100), width: 200, zIndex: 31, pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 8, padding: 4, color: INK, font: FONT }}>
           <button type="button" role="menuitem" onClick={() => { setMenu(false); if (f) openIface(f, box); }} className="tactile w-full rounded-md px-2 text-left" style={rowBtn}>{f?.emoji} Open {f?.name}</button>
           {!b.told ? <button type="button" role="menuitem" data-sandui-placed-tell={b.id} onClick={async () => { setMenu(false); const r = await postPress({ kind: "say", target: "coordinator", text: buttonNote(b, f ? `${f.emoji} ${f.name} (${f.builder})` : b.to, `${Math.round(box.w)}×${Math.round(box.h)} px box`) }); if (!r) { ui().told(b.id); say("📌 The coordinator has it"); } else say(r); }} className="tactile w-full rounded-md px-2 text-left" style={rowBtn}>📨 Tell the coordinator</button> : null}
           <button type="button" role="menuitem" data-sandui-placed-remove={b.id} onClick={() => { setMenu(false); ui().unplace(b.id); }} className="tactile w-full rounded-md px-2 text-left" style={rowBtn}>🗑 Remove this button</button>
