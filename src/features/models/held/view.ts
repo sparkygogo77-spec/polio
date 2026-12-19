@@ -461,11 +461,13 @@ export class HeldStage {
     const apply = (target: THREE.Mesh, source: THREE.Mesh) => {
       target.geometry = source.geometry; target.material = source.material;
       target.position.copy(source.position); target.quaternion.copy(source.quaternion); target.scale.copy(source.scale);
-      this.lengths.delete(target);
+      this.baseScales.delete(target);
+      this.basePos.delete(target);
     };
     const undo = matches.map(([target, source]) => {
       const original = target.clone(false);
-      original.scale.x = this.lengths.get(target) ?? target.scale.x;
+      const bs = this.baseScales.get(target);
+      if (bs) original.scale.set(bs.x, bs.y, bs.z);
       apply(target, source);
       return () => apply(target, original);
     });
@@ -473,24 +475,39 @@ export class HeldStage {
     this.setLit(part);
     return true;
   }
-  private lengths = new WeakMap<THREE.Object3D, number>();
-  stretch(part: string, percent: number) {
+  private baseScales = new WeakMap<THREE.Object3D, { x: number; y: number; z: number }>();
+  private basePos = new WeakMap<THREE.Object3D, { x: number; y: number; z: number }>();
+  /** Scales a gun/model part smoothly along length, thickness, or height. Vertical parts (grip/mag/trigger) scale length along Y. */
+  stretch(part: string, percent: number, dim: "length" | "thickness" | "height" = "length") {
+    const isVertical = /grip|mag|trigger|handle|leg/i.test(part);
+    const axis: "x" | "y" | "z" =
+      dim === "thickness" ? "z" :
+      dim === "height" ? (isVertical ? "x" : "y") :
+      (isVertical ? "y" : "x");
     for (const copy of this.copies()) {
-      if (part === "Barrel" && this.model?.url.includes("gun_mag96_")) {
-        const barrel=copy.root.getObjectByName("g_barrel");
+      if (part === "Barrel" && dim === "length" && this.model?.url.includes("gun_mag96_")) {
+        const barrel = copy.root.getObjectByName("g_barrel");
         if (barrel) {
-          const end = Number(barrel.userData.end), ratio=percent/100;
-          // Keep the breech fixed and move the front sight and crown as a pair.
-          barrel.position.x=(1-ratio)*23*.00203;
-          for(const name of ["g_crown","g_sight_front"]) {
-            const piece=copy.root.getObjectByName(name);
-            if(piece) piece.position.x=(end-Number(piece.userData.end)+(end-23)*(ratio-1))*.00203;
+          const end = Number(barrel.userData.end), ratio = percent / 100;
+          barrel.position.x = (1 - ratio) * 23 * .00203;
+          for (const name of ["g_crown", "g_sight_front"]) {
+            const piece = copy.root.getObjectByName(name);
+            if (piece) piece.position.x = (end - Number(piece.userData.end) + (end - 23) * (ratio - 1)) * .00203;
           }
         }
       }
-      for (const m of this.partsOf(copy.root).find(r => r.part === part)?.meshes ?? []) {
-        if (!this.lengths.has(m)) this.lengths.set(m, m.scale.x);
-        m.scale.x = this.lengths.get(m)! * percent / 100;
+      const meshes = this.partsOf(copy.root).find(r => r.part === part)?.meshes ?? [];
+      for (const m of meshes) {
+        if (!this.baseScales.has(m)) this.baseScales.set(m, { x: m.scale.x, y: m.scale.y, z: m.scale.z });
+        if (!this.basePos.has(m)) this.basePos.set(m, { x: m.position.x, y: m.position.y, z: m.position.z });
+        const base = this.baseScales.get(m)!;
+        const pos = this.basePos.get(m)!;
+        const ratio = percent / 100;
+        m.scale[axis] = base[axis] * ratio;
+        if (isVertical && axis === "y") {
+          // Anchor top of grip/mag toward receiver so shortening pulls the bottom up instead of detaching
+          m.position.y = pos.y + (1 - ratio) * 0.03;
+        }
       }
     }
     this.dirty = true; this.wake();

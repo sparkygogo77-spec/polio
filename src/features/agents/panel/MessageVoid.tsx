@@ -64,7 +64,6 @@ import { clearClip, tickClip, titleOf, useClip } from "../clip/clip";
 import { ChatLine, ChatTextKey, chatTextStyle, useChatTextPrefs } from "./ChatText";
 import { asNote } from "./notePress";
 import { LiveReply } from "../replies/LiveReply";
-import { NoteMass } from "../replies/NoteMass";
 import { foldLogs } from "../replies/massShape";
 import { NoteTicks } from "../replies/NoteTicks";
 import { RateReply } from "../replies/RateReply";
@@ -944,7 +943,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {cardAfter < 0 && card ? <li data-void-card-under="" style={{ listStyle: "none" }}>{card}</li> : null}
         {!bare || open ? <NotesRound notes={fold.folded} open={roundOpen} onToggle={() => setRoundOpen((v) => !v)} tone={colour.outer} /> : null}
         {coord && (!bare || open) ? <LiveReply id={coord.id} prefs={textPrefs} messages={themTexts} scrub={hide} onGrow={atFoot} /> : null}
-        {bare && open ? <NoteMass coordId={coord?.id ?? ""} lastAt={lastAt} onGrow={atFoot} /> : null}
+        {/* NoteMass removed per J's 2026-12-19 markup note ("delete") */}
       </ol>
       {/* 🔤 CHATTEXT Part 2, P2.2 (J, 27 Nov: "remove the queue line of images/questions to the very top of the black
           terminal box … a collapsible dropdown from the top that floats over the terminal instead of shoving space for

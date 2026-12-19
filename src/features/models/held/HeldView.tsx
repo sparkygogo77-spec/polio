@@ -514,12 +514,21 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
                 {sibling && swapState && <small role="status" style={{gridColumn:"1 / 6"}}>{swapState}</small>}
                 {b.part==="Inlay" && (shownVersion==="laurel" || shownVersion==="north") && <small style={{gridColumn:"1 / 6",color:"#ffda8a"}}>{shownVersion==="laurel"?"Brass laurel":"Silver compass"} · side plate above trigger</small>}
                 {Array.from({ length: 10 }, (_, i) => i + 1).map((k) => <button key={k} type="button" data-held-tag-score={k} aria-pressed={n === k} onClick={() => { rate(b.part, k); }} className="tactile" style={{ ...key, height: 22, minWidth: 0, padding: 0, ...(n === k ? on : null) }}>{k}</button>)}
-                <label style={{ gridColumn: "1 / 6" }}>Length {draft(b.part,"Stretch") ?? "100%"}
-                  <input type="range" aria-label="Length" min="80" max="120" value={parseInt(draft(b.part,"Stretch") ?? "100")} style={{width:"100%"}} onChange={e => {
-                    const value = e.currentTarget.value;
-                    s?.stretch(b.part, Number(value)); request(b.part,"Stretch",value === "100" ? "" : value+"%");
-                  }} />
-                </label>
+                <div style={{ gridColumn: "1 / 6", display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+                  {([
+                    ["Stretch", "Length", "length"],
+                    ["Thick", "Thickness", "thickness"],
+                    ["Tall", "Height", "height"],
+                  ] as const).map(([field, lbl, dim]) => (
+                    <label key={field} style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 10.5 }}>
+                      <span>{lbl} {draft(b.part, field) ?? "100%"}</span>
+                      <input type="range" aria-label={lbl} min="75" max="135" value={parseInt(draft(b.part, field) ?? "100")} style={{ width: "100%" }} onChange={e => {
+                        const value = e.currentTarget.value;
+                        s?.stretch(b.part, Number(value), dim); request(b.part, field, value === "100" ? "" : value + "%");
+                      }} />
+                    </label>
+                  ))}
+                </div>
                 <label style={{gridColumn:"1 / 6"}}>New versions <select aria-label="New versions" style={{background:"#252339"}} value={draft(b.part,"Versions") ?? ""} onChange={e => request(b.part,"Versions",e.target.value)}>
                   <option value="">—</option>{[1,2,3,4,5,6,7,8,9,10].map(i => <option key={i}>{i}</option>)}
                 </select></label>
@@ -558,16 +567,16 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
         {bad || busy ? <span role="status" data-held-said="" style={{ position: "absolute", left: 10, bottom: 8, padding: "3px 9px", borderRadius: 7, background: "rgba(10,8,26,.85)", color: bad ? "#ffc9c9" : DIM }}>{bad || "Opening…"}</span> : null}
       </div>
       <div data-held-foot="" style={{ flex: "none", display: "flex", flexDirection: "column", gap: 4 }}>
-        <div style={{ height: ROW, display: "flex", gap: 6, alignItems: "center", minWidth: 0 }}>
+        <div style={{ minHeight: ROW, display: "flex", flexWrap: "wrap", rowGap: 4, columnGap: 6, alignItems: "center", minWidth: 0 }}>
           <button type="button" data-animations-button="" aria-expanded={tools} style={{...key,flexShrink:0,...(tools?on:{})}} onClick={()=>{openTools(!tools);setOpenTag("");setPoseOpen(false)}}>▶ Animations</button>
-          <div data-held-moves="" style={{ display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", minWidth: 0, flex: "1 1 auto" }}>
+          <div data-held-moves="" style={{ display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", minWidth: 0, flex: "1 1 220px" }}>
             {chip("pause", false, () => s?.pause(!s.paused), s?.paused ? "Go on" : "Hold still", s?.paused ? <Play size={14} /> : <Pause size={14} />, { "data-held-pause": "" })}
             {chip("all", !!s?.touring, () => s?.all(), "Every move, one after the other", <Repeat size={14} />, { "data-held-all": "" })}
             {(s?.moves ?? []).map((m) => chip(m.id, !s!.touring && s!.now?.id === m.id, () => s!.go(m.id, true), (m.walk || m.id === "aim") && m.clip === s?.moves[0]?.clip ? m.label + " · movement generated in Builder" : m.clip ? `${m.label}: its own move (${m.clip})` : m.label, <MoveIcon id={m.id} clip={m.clip} />, { "data-held-move": m.id }))}
             {slots.length ? <span style={{ width: 1, height: 20, background: EDGE, flex: "none" }} /> : null}
             {slots.map((p) => chip(`part:${p.group}`, p.on, () => setOff(url, p.group, p.on), `${p.kind}: ${p.on ? "on the gun (a press takes it off)" : "off (a press puts it back)"}`, <span style={{ textDecoration: p.on ? "none" : "line-through" }}>{p.kind}</span>, { "data-held-part": p.group }))}
           </div>
-          <div data-held-tools="" style={{ display: "flex", gap: 4, alignItems: "center", flex: "none" }}>
+          <div data-held-tools="" style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", flex: "0 1 auto", maxWidth: "100%" }}>
             {chip("night", !!s?.night, () => s?.setNight(!s.night), s?.night ? "Day" : "Night (to see a light)", <Moon size={14} />, { "data-held-night": "" })}
             {s?.worn?.light ? chip("lamp", !!s.lampOn, () => s.setLamp(!s.lampOn), "The gun's light (F)", <Sun size={14} />, { "data-held-lamp": "" }) : null}
             {s?.hasLaser ? chip("laser", !!s.laserOn, () => s.setLaser(!s.laserOn), "The laser's dot (N)", <Zap size={14} />, { "data-held-laser": "" }) : null}

@@ -12,9 +12,10 @@
  * graph"; "i need the weekly usage difference logged for each change in %"): also J's turns and the wakes, the $, the first
  * words of each note of J's in the chat's brief, and `usage-week.json`.
  */
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { liveNumbersOf } from "./lanes.ts";
+import { readCodexTelemetry, type CodexPlan, type CodexTelemetry } from "./codexUsage.ts";
 
 export type UsageChat = {
   id: string; kind: "coordinator" | "lane"; n: number | null; code: string; name: string; emoji: string; colour: string;
@@ -30,8 +31,36 @@ export type UsageChat = {
   model: string; effort: string; lastSeen: string;
   turnsJ: number; wakes: number; cost: number | null; notes: Note[];
 };
+export type ProviderQuota = {
+  id: string;
+  name: string;
+  icon: string;
+  colour: string;
+  model: string;
+  window5hPct: number | null;
+  weeklyPct: number | null;
+  resetsAt: string | null;
+  tokens: number;
+  contextPct: number | null;
+  activeCount: number;
+  totalChats: number;
+  status: "working" | "ready" | "near-limit" | "out" | "idle";
+  note: string;
+};
 export type Note = { at: string; words: string };
-export type UsageRead = { ok: true; updated: string | null; chats: UsageChat[]; week: unknown; /** 🧭 FABLEPANEL: Claude's windows (handovers/usage-plan.json) and Neon's state (agents/ext/nano/usage.json). */ plan?: unknown; neon?: unknown } | { ok: false; error: string };
+export type UsageRead = {
+  ok: true;
+  updated: string | null;
+  chats: UsageChat[];
+  week: unknown;
+  /** 🧭 FABLEPANEL: Claude's windows (handovers/usage-plan.json) and Neon's state. */
+  plan?: unknown;
+  neon?: unknown;
+  /** Live Codex/Astra weekly rate_limits + recent Desktop/exec sessions. */
+  codex?: CodexTelemetry;
+  /** Unified multi-model quota & live status summary across every model plugged into Builder. */
+  providers?: ProviderQuota[];
+} | { ok: false; error: string };
 
 const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 120) : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
@@ -123,19 +152,152 @@ export function readUsage(handovers: string): UsageRead {
       turnsJ: num(c.jMessages) ?? 0, wakes: num((c.wakes as { total?: unknown } | undefined)?.total) ?? 0, cost: num((c.cost as { total?: unknown } | undefined)?.total), notes: briefNotes(handovers, row.brief, str(c.to)),
     });
   }
-  /* A chat on lanes.json that usage.json has not read yet: its live context only (no spend measured). */
+  /* A chat on lanes.json that usage.json has not read yet (all models: Opus, Fable, Codex/Astra, Neon, Dot). */
   for (const [id, r] of rows) {
-    if (seen.has(id) || (!id.startsWith("local_") && !id.startsWith("antigravity-")) || num(r.contextTokens) === null) continue;
+    if (seen.has(id)) continue;
+    const isTracked = id.startsWith("local_") || id.startsWith("antigravity-") || id.startsWith("neon:") || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id);
+    if (!isTracked) continue;
+    const ctx = num(r.contextTokens);
+    const recentMs = Date.parse(str(r.lastSeen) || str(r.started));
+    const isRecent = Number.isFinite(recentMs) && Date.now() - recentMs < 48 * 3600_000;
+    if (ctx === null && !isRecent) continue;
+    seen.add(id);
+    const st = str(r.state).toLowerCase();
+    const isCoord = r.kind === "coordinator" || /\bcoordinator\b/i.test(str(r.role) + " " + str(r.area) + " " + str(r.note));
     chats.push({
-      id, kind: r.kind === "coordinator" ? "coordinator" : "lane", n: num(r.num), code: clean(str(r.code)), name: clean(str(r.name)), emoji: str(r.emoji).slice(0, 8),
-      colour: str(r.colour), runBy: str(r.runBy) || null, from: null, to: null, contextEnd: num(r.contextTokens), contextPeak: null, compactions: 0, tokens: null, live: true, kit: clean(str(r.kit)), ...meta(r),
+      id, kind: isCoord ? "coordinator" : "lane", n: num(r.num), code: clean(str(r.code)), name: clean(str(r.name)), emoji: str(r.emoji).slice(0, 8),
+      colour: str(r.colour), runBy: str(r.runBy) || null, from: str(r.started) || null, to: str(r.lastSeen) || null, contextEnd: ctx, contextPeak: null, compactions: 0, tokens: null, live: st === "working" || st === "work", kit: clean(str(r.kit)), ...meta(r),
       turnsJ: 0, wakes: 0, cost: null, notes: briefNotes(handovers, r.brief, str(r.lastSeen) || str(r.started)),
+    });
+  }
+  /* Live Codex (Astra / GPT-6.3) Desktop & background exec sessions from ~/.codex/sessions */
+  const codex = readCodexTelemetry(handovers);
+  for (const cs of codex.sessions) {
+    if (seen.has(cs.id)) {
+      const existing = chats.find((x) => x.id === cs.id);
+      if (existing) {
+        if (cs.tokens != null && existing.tokens == null) existing.tokens = cs.tokens;
+        if (cs.contextEnd != null) existing.contextEnd = cs.contextEnd;
+        if (cs.live) existing.live = true;
+        if (cs.kind === "coordinator") existing.kind = "coordinator";
+      }
+      continue;
+    }
+    seen.add(cs.id);
+    chats.push({
+      id: cs.id,
+      kind: cs.kind,
+      n: null,
+      code: cs.code,
+      name: cs.name,
+      emoji: cs.kind === "coordinator" ? "👑" : "🟢",
+      colour: "#34e3a2",
+      runBy: cs.kind === "coordinator" ? null : "antigravity-neon-1",
+      from: cs.from,
+      to: cs.lastSeen,
+      contextEnd: cs.contextEnd,
+      contextPeak: cs.contextEnd,
+      compactions: 0,
+      tokens: cs.tokens,
+      live: cs.live,
+      kit: cs.roleNote,
+      model: cs.model,
+      effort: "",
+      lastSeen: cs.lastSeen,
+      turnsJ: 0,
+      wakes: 0,
+      cost: null,
+      notes: [],
     });
   }
   let week: unknown = null;
   try { week = JSON.parse(readFileSync(join(handovers, "usage-week.json"), "utf8")); } catch { /* no reading of the weekly % yet */ }
-  /* 🧭 FABLEPANEL (J, 16 Dec: "make sure our weekly is in the builder panel"): the coordinator's get_usage reading and Neon's state. */
+  /* 🧭 FABLEPANEL: Claude's windows, live Codex weekly rate limits, and live Neon prompt telemetry. */
   const json = (p: string): unknown => { try { return JSON.parse(readFileSync(p, "utf8").replace(/^\uFEFF/, "")); } catch { return null; } };
-  const plan = json(join(handovers, "usage-plan.json")), neon = json(join(handovers, "..", "agents", "ext", "nano", "usage.json"));
-  return { ok: true, updated: str(u.updated) || null, chats, week, plan, neon };
+  const plan = json(join(handovers, "usage-plan.json")) as Record<string, unknown> | null;
+  let neon = json(join(handovers, "..", "agents", "ext", "nano", "usage.json")) as Record<string, unknown> | null;
+  const neonPromptsFile = join(handovers, "neon-prompts.json");
+  let neonActive = 0, neonTotal = 0, neonLast = "";
+  if (existsSync(neonPromptsFile)) {
+    try {
+      const np = JSON.parse(readFileSync(neonPromptsFile, "utf8")) as { items?: { status?: string; at?: string; completedAt?: string }[] };
+      const items = Array.isArray(np.items) ? np.items : [];
+      neonTotal = items.length;
+      neonActive = items.filter((x) => x.status === "running").length;
+      const latest = items[items.length - 1];
+      neonLast = latest?.completedAt || latest?.at || "";
+      if (neonLast) {
+        neon = {
+          ...(neon ?? {}),
+          state: neonActive > 0 ? "working" : "ok",
+          status: neonActive > 0 ? "working" : "ready",
+          why: neonActive > 0 ? `Neon running ${neonActive} live job(s)` : `Neon online · ${neonTotal} dispatches`,
+          outOfUsage: false,
+          checkedAt: neonLast,
+          readAt: neonLast,
+          promptsTotal: neonTotal,
+          activeRuns: neonActive,
+        };
+      }
+    } catch { /* ignore */ }
+  }
+  const winList = Array.isArray((plan as { windows?: unknown } | null)?.windows)
+    ? ((plan as { windows: { label?: string; pct?: number; resetsAt?: string }[] }).windows)
+    : [];
+  const winBy = (re: RegExp) => winList.find((w) => typeof w?.label === "string" && re.test(w.label));
+  const opus5h = typeof winBy(/5-?hour/i)?.pct === "number" ? winBy(/5-?hour/i)!.pct! : null;
+  const opusWk = typeof winBy(/weekly.*all|weekly\s*$/i)?.pct === "number" ? winBy(/weekly.*all|weekly\s*$/i)!.pct! : null;
+  const opusReset = winBy(/weekly.*all|weekly\s*$/i)?.resetsAt ?? null;
+  const fableWk = typeof winBy(/fable|sonnet/i)?.pct === "number" ? winBy(/fable|sonnet/i)!.pct! : null;
+  const codexPlan: CodexPlan | null = codex.plan;
+  const providers: ProviderQuota[] = [
+    {
+      id: "opus", name: "Opus 5.5", icon: "🟠", colour: "#ff8562", model: "Claude Opus 5.5",
+      window5hPct: opus5h, weeklyPct: opusWk, resetsAt: opusReset,
+      tokens: chats.filter((c) => /opus|claude/i.test(c.model)).reduce((s, c) => s + (c.tokens ?? 0), 0),
+      contextPct: null,
+      activeCount: chats.filter((c) => /opus|claude/i.test(c.model) && c.live).length,
+      totalChats: chats.filter((c) => /opus|claude/i.test(c.model)).length,
+      status: (opusWk ?? 0) >= 95 ? "out" : (opusWk ?? 0) >= 85 ? "near-limit" : "ready",
+      note: opusWk != null ? `5h ${opus5h ?? "—"}% · Week ${opusWk}%` : "Claude Code plan",
+    },
+    {
+      id: "codex", name: "Astra / Codex", icon: "🟢", colour: "#34e3a2", model: "GPT-6.3 Astra",
+      window5hPct: null, weeklyPct: codexPlan?.usedPercent ?? null, resetsAt: codexPlan?.resetsAt ?? null,
+      tokens: codex.totalTokensRecent,
+      contextPct: codex.sessions[0]?.contextPct ?? null,
+      activeCount: codex.activeCount,
+      totalChats: codex.sessions.length,
+      status: codex.activeCount > 0 ? "working" : (codexPlan?.usedPercent ?? 0) >= 98 ? "out" : (codexPlan?.usedPercent ?? 0) >= 85 ? "near-limit" : "ready",
+      note: codexPlan?.usedPercent != null ? `Week ${codexPlan.usedPercent}% (${codexPlan.planType}) · ${codex.sessions.length} recent chats` : `${codex.sessions.length} recent sessions`,
+    },
+    {
+      id: "neon", name: "Gemini Neon", icon: "🔵", colour: "#4da3ff", model: "Gemini 4 Neon",
+      window5hPct: null, weeklyPct: null, resetsAt: null,
+      tokens: 0, contextPct: null,
+      activeCount: neonActive,
+      totalChats: neonTotal,
+      status: neonActive > 0 ? "working" : "ready",
+      note: neonTotal ? `${neonTotal} coordinator dispatches · active now` : "Coordinator live",
+    },
+    {
+      id: "fable", name: "Fable 5.2", icon: "🟡", colour: "#ffd447", model: "Fable 5.2",
+      window5hPct: null, weeklyPct: fableWk ?? 0, resetsAt: null,
+      tokens: chats.filter((c) => /fable|sonnet/i.test(c.model)).reduce((s, c) => s + (c.tokens ?? 0), 0),
+      contextPct: null,
+      activeCount: chats.filter((c) => /fable|sonnet/i.test(c.model) && c.live).length,
+      totalChats: chats.filter((c) => /fable|sonnet/i.test(c.model)).length,
+      status: "ready",
+      note: `Week ${fableWk ?? 0}% · Audit & heavy code ready`,
+    },
+    {
+      id: "dot", name: "Dot Local", icon: "⚪", colour: "#d6deeb", model: "Local Desk 39883",
+      window5hPct: null, weeklyPct: 0, resetsAt: null,
+      tokens: 0, contextPct: null,
+      activeCount: 1, totalChats: 1,
+      status: "ready",
+      note: "Local desk & notes intake",
+    },
+  ];
+  return { ok: true, updated: new Date().toISOString(), chats, week, plan, neon, codex, providers };
 }

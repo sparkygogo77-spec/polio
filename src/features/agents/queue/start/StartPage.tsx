@@ -11,6 +11,7 @@ import { codeOf, modelKind, preparedOf, startCardsOf, type QueueFeed } from "../
 import { neonBrief } from "../neonRoute";
 import { BriefPreview, NeonStatus, queueNeon } from "../Neon";
 import { setStartSwap } from "./swap";
+import { AllInOneCoordPanel } from "../../cpages/AllInOneCoordPanel";
 
 const SAID_MS = 20_000;
 function useSaid(): [string, (w: string) => void] {
@@ -98,20 +99,22 @@ export function StartPage({ feed }: { feed: (QueueFeed & { merges?: readonly Mer
   return (
     <div data-start-page={cards.length} className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between" style={{ padding: "0 2px", color: "#f6f1ff", fontSize: 12.5, textShadow: "0 1px 2px rgba(0,0,0,.95)" }}>
-        <b>🚀 Start</b>
+        <b>💬 Command Hub &amp; Group Chat</b>
         <button type="button" data-start-page-back="" onClick={() => setStartSwap(false)} style={{ height: 22, padding: "0 8px", borderRadius: 7, fontSize: 11, fontWeight: 800, color: "#f6f1ff", background: "transparent", border: "1px solid rgba(255,255,255,.3)", cursor: "pointer" }}>◂ Chats</button>
       </div>
-      <div data-queue-guide="" style={{font:"12px/1.45 system-ui",color:"#cbd9f1",background:"#142238",padding:10,borderRadius:10,whiteSpace:"normal"}}>
-        <b style={{color:"#7debd5"}}>{cards.length} prepared · {hidden.length} removed</b>
-        <NeonStatus />
-        <div>Queue saves a request for Neon in Antigravity. It does not open an app or start Opus. Check the worker report for a session ID. Remove hides a card in this browser.</div>
-        {hidden.length>0&&<details data-queue-removed=""><summary style={{cursor:"pointer"}}>Removed cards</summary>{hidden.map(x=><div key={x.id}><strong>{codeOf(x)}</strong> {x.title}<QueueChoice x={x}/></div>)}</details>}
-      </div>
-      <CoordinatorCard />
-      <MissedNotes />
-      <MergeCard merges={feed?.merges} />
-      {cards.map((x) => <div key={x.id} style={{background:"#101729a8",borderRadius:12}}><StartCard x={x} said={said[codeOf(x)]} onSaid={(c, w) => setSaid((m) => ({ ...m, [c]: w }))} /><QueueChoice x={x}/></div>)}
-      {cards.length ? null : <span data-start-page-empty="" style={{ padding: "6px 4px", fontSize: 11.5, color: "#d9d4ee", textShadow: "0 1px 2px rgba(0,0,0,.9)" }}>No chats prepared. A coordinator prepares them here.</span>}
+      <AllInOneCoordPanel>
+        <div data-queue-guide="" style={{font:"12px/1.45 system-ui",color:"#cbd9f1",background:"#142238",padding:10,borderRadius:10,whiteSpace:"normal"}}>
+          <b style={{color:"#7debd5"}}>{cards.length} prepared · {hidden.length} removed</b>
+          <NeonStatus />
+          <div>Queue saves a request for Neon in Antigravity. It does not open an app or start Opus. Check the worker report for a session ID. Remove hides a card in this browser.</div>
+          {hidden.length>0&&<details data-queue-removed=""><summary style={{cursor:"pointer"}}>Removed cards</summary>{hidden.map(x=><div key={x.id}><strong>{codeOf(x)}</strong> {x.title}<QueueChoice x={x}/></div>)}</details>}
+        </div>
+        <CoordinatorCard />
+        <MissedNotes />
+        <MergeCard merges={feed?.merges} />
+        {cards.map((x) => <div key={x.id} style={{background:"#101729a8",borderRadius:12}}><StartCard x={x} said={said[codeOf(x)]} onSaid={(c, w) => setSaid((m) => ({ ...m, [c]: w }))} /><QueueChoice x={x}/></div>)}
+        {cards.length ? null : <span data-start-page-empty="" style={{ padding: "6px 4px", fontSize: 11.5, color: "#d9d4ee", textShadow: "0 1px 2px rgba(0,0,0,.9)" }}>No chats prepared. A coordinator prepares them here.</span>}
+      </AllInOneCoordPanel>
     </div>
   );
 }
