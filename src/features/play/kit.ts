@@ -9,6 +9,7 @@ import { GameArm, armRest } from "@/features/playtest/arm";
 import { handScale } from "@/features/playtest/fov";
 import type { World } from "../world/world.ts";
 import { HandMotion, type HandPose } from "./hand.ts";
+import type { SlideFrame } from "./modPhysics.ts";
 import { Hotbar, type HeldItem } from "./hotbar.ts";
 import { BlockEdits, type Target } from "./blocks.ts";
 import { bobView, shakeView } from "../playtest/physics.ts";
@@ -38,6 +39,7 @@ export type PlayCtx = {
   look: { yaw: number; pitch: number };
   eye: THREE.Vector3;
   onGround: boolean;
+  slide?: SlideFrame;
   flying?: boolean;
   creatures: () => Creature[];
   /** 🏃 ONESTEP: the landing shake now (degrees) and the body's clock (seconds), as Play shows it. */
@@ -259,7 +261,7 @@ export class PlayKit {
       dt: ctx.dt, camera: ctx.camera, scene: ctx.scene, worldRoot: ctx.worldRoot, extraRoots: [this.edits.group],
       heightAt: (x: number, z: number) => ctx.world.heightAt(x, z), creatures: ctx.creatures,
       sway: (p ? [p.sway[0], p.sway[1]] : [0, 0]) as [number, number], bob: p ? { x: p.bob.x, y: p.bob.y } : { x: 0, y: 0 },
-      moving: this.motion.walk > 0.02, flying: ctx.flying,
+      moving: !!ctx.slide?.active || this.motion.bob > .02, flying: ctx.flying, slide: ctx.slide,
       /* 💥 BLAST96: rounds and blasts break the blocks they reach */
       world: ctx.world, blocks: this.edits,
     };
@@ -313,7 +315,7 @@ export class PlayKit {
     }
     const busyBlocks = this.edits.step(dt, ctx.eye, ctx.world);
     /* The hand. */
-    const p = (this.pose = this.motion.step(dt, ctx.look, moved, ctx.onGround));
+    const p = (this.pose = this.motion.step(dt, ctx.look, moved, ctx.onGround, ctx.slide));
     /* 🎭 DOOMBEAM: your shadow on the ground in first person (third person has your real body) */
     if (this.me.root.parent !== ctx.scene) ctx.scene.add(this.me.root);
     this.me.set(new THREE.Vector3(ctx.eye.x, ctx.eye.y - 1.62, ctx.eye.z), ctx.look.yaw, this.motion.walk, dt > 0 ? Math.hypot(moved.dx, moved.dz) / dt / 4.3 : 0, this.hand.visible);

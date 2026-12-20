@@ -40,6 +40,7 @@ import { FireControl, useBallistics, deriveBallistics, type Ballistics } from ".
 import { craterGeometry, type BlockEdits, type Target } from "./blocks.ts";
 import type { World } from "../world/world.ts";
 import { GUN_1911, GunState, Recoil, damageAt, spreadDeg, type GunAct } from "./gunRules.ts";
+import type { SlideFrame } from "./modPhysics.ts";
 
 const D = THREE.MathUtils.degToRad;
 const BLAST_STATS = () => ({ shots: 0, pellets: 0, blocks: 0, broke: 0, chipped: 0, through: 0, plants: 0, blasts: 0, energy: [] as number[], lastBlast: null as null | { broke: number; reached: number; hurt: number; radius: number } });
@@ -69,11 +70,31 @@ export type GunCtx = {
   sway: [number, number];
   bob: { x: number; y: number };
   moving: boolean;
+  slide?: SlideFrame;
   flying?: boolean;
   /** 💥 BLAST96: the World with its edits and the block layer: rounds and blasts break blocks (absent: holes only). */
   world?: World;
   blocks?: BlockEdits;
 };
+
+function slideSpread(slide: SlideFrame | undefined, aim: number) {
+  return slide?.active ? THREE.MathUtils.lerp(slide.cfg.slideHipfireSpread, 1, aim) : 1;
+}
+
+/** Cant about the grip in view space, then let gunArms solve the right wrist at its new position. */
+function poseSlideGun(holder: THREE.Object3D, grip: THREE.Vector3, slide: SlideFrame, free: number) {
+  const w = slide.blend * free;
+  const { gunCantDeg, gunDrop, armExtend, leftHandDrop } = slide.cfg;
+  const pivot = grip.clone().applyMatrix4(holder.matrix);
+  holder.rotateOnWorldAxis(viewZ, D(gunCantDeg * w));
+  holder.updateMatrix();
+  holder.position.add(pivot.sub(grip.applyMatrix4(holder.matrix)));
+  holder.position.y -= gunDrop * w;
+  holder.position.z -= armExtend * w;
+  holder.updateMatrix();
+  return leftHandDrop * w;
+}
+const viewZ = new THREE.Vector3(0, 0, 1);
 
 type Fx = { obj: THREE.Object3D; t: number; life: number; vel?: THREE.Vector3; spin?: THREE.Vector3; grow?: number; fade?: boolean; bounced?: number; kind: string };
 type GunSettings = Ballistics & {
@@ -365,7 +386,8 @@ export class GunPlay {
     cam.updateMatrixWorld();
     const eye = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
     const dir = new THREE.Vector3(0, 0, -1).transformDirection(cam.matrixWorld);
-    const sp = D(spreadDeg(this.aim, ctx.moving, this.quick - 1));
+    const cone = slideSpread(ctx.slide, this.aim);
+    const sp = D(spreadDeg(this.aim, ctx.moving, this.quick - 1) * cone);
     const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * sp;
     const right = new THREE.Vector3(1, 0, 0).transformDirection(cam.matrixWorld), up = new THREE.Vector3(0, 1, 0).transformDirection(cam.matrixWorld);
     dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
@@ -375,7 +397,7 @@ export class GunPlay {
     const shot = { ...deriveBallistics(weaponName, settings, this.state.w.damage, pattern.length), ...settings, carved: false };
     this.shred.shots++;
     for (const [index, offset] of pattern.entries()) {
-      dir.copy(center).addScaledVector(right,offset.x).addScaledVector(up,offset.y).normalize();
+      dir.copy(center).addScaledVector(right, offset.x * cone).addScaledVector(up, offset.y * cone).normalize();
       this.pellet(eye, dir, ctx, weaponName, index, pattern.length, muzzle, shot);
     }
     this.onChange?.();
@@ -778,7 +800,8 @@ export class GunPlay {
     this.view.position.set(ctx.bob.x * sway, ctx.bob.y * sway, 0);
     this.view.rotation.set(-ctx.sway[0] * sway, -ctx.sway[1] * sway, 0, "ZXY");
     this.load += ((this.state.busy() || /reload/.test(this.demo?.clip ?? "") ? 1 : 0) - this.load) * (1 - Math.exp(-dt * 8));
-    placeGun(this.holder, this.fit, e, this.recoil, this.eyeAt, this.load, turn, ctx.flying ? "fly" : ctx.moving ? "walk" : "rest", dt);
+    const walking = ctx.moving && !ctx.slide?.active;
+    placeGun(this.holder, this.fit, e, this.recoil, this.eyeAt, this.load, turn, ctx.flying ? "fly" : walking ? "walk" : "rest", dt);
     // View-space metres, applied before either hand follows the grip. Ease back onto the sight line in ADS.
     const { handX = 0, handY = 0, handZ = 0 }: GunSettings = this.settings();
     if (handX || handY || handZ) {
@@ -790,7 +813,15 @@ export class GunPlay {
     /* both hands on it, in your skin: the left one under a rifle, round a pistol's grip while you aim, on the magazine in a reload */
     const reload = /reload/i.test(this.playing) ? this.actions.get(this.playing) : null;
     const contact = reload ? reloadReach(reload.time, reload.getClip().duration, this.state.when?.[this.playing]) : 0;
-    if (this.follow) gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, contact, this.load, turn);
+    const tuck = ctx.slide?.blend
+      ? poseSlideGun(this.holder, v3(this.fit.grip), ctx.slide, (1 - e) * (1 - this.load) * (1 - turn.lift)) : 0;
+    if (this.follow) {
+      gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, contact, this.load, turn);
+      // reach() rebuilds the arm from the clip each frame, so the tuck never accumulates.
+      const drop = tuck * (1 - contact);
+      this.left.group.position.y -= drop;
+      this.left.group.position.z += drop * .35;
+    }
     const turning = this.looked.place(this.holder, this.mid, this.size, this.over, dt, [this.right, this.left]);
     const falling = this.wounds.step(dt, ctx.heightAt);
     /* flash */
@@ -834,7 +865,7 @@ export class GunPlay {
         if (mm) mm.opacity = Math.max(0, (mm.userData.o0 ??= mm.opacity) * (1 - f.t / f.life));
       }
     }
-    this.drawHud();
+    this.drawHud(ctx);
     return pieces || kicking || turning || falling || !!this.demo || this.live.some((f) => f.kind !== "case" || (f.vel?.lengthSq() ?? 0) > 0) || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.quick > 0 || this.trigger.active;
   }
 
@@ -883,7 +914,7 @@ export class GunPlay {
     setTimeout(() => d.remove(), 700);
   }
 
-  private drawHud() {
+  private drawHud(ctx: GunCtx) {
     const host = this.hudHost;
     if (!host || typeof document === "undefined") return;
     if (!this.hud || this.hud.parentElement !== host) {
@@ -900,7 +931,7 @@ export class GunPlay {
     h.style.display = this.shown ? "" : "none";
     const cross = h.querySelector<HTMLElement>("[data-gun-cross]");
     if (cross) {
-      const gap = 5 + spreadDeg(this.aim, false, this.quick) * 9 + this.recoil.pitch * 0.12;
+      const gap = 5 + spreadDeg(this.aim, ctx.moving, this.quick) * slideSpread(ctx.slide, this.aim) * 9 + this.recoil.pitch * 0.12;
       cross.style.opacity = String(Math.max(0, 1 - this.aim * 1.6));
       const bars = cross.querySelectorAll<HTMLElement>("i");
       bars.forEach((b, i) => {

@@ -54,7 +54,78 @@ export function speedFieldMultiplier(playerPos: Vec, speed: number, superSpeedOn
   return clamp(cfg.scale ?? .25, .1, .6);
 }
 
+export const slideDefaults = {
+  slideFovStart: 0, slideFovPeak: 14, slideFovPeakAt: .35, slideFovEnd: 3,
+  leftHandDrop: .65, armExtend: .14, gunCantDeg: 14, gunDrop: .06,
+  cameraRollDeg: 4, swayDamping: 1, slideHipfireSpread: 1.35,
+};
+export type SlideSettings = typeof slideDefaults;
+export const slideRanges: Record<keyof SlideSettings, [number, number]> = {
+  slideFovStart: [0, 20], slideFovPeak: [0, 30], slideFovPeakAt: [.15, .85], slideFovEnd: [0, 20],
+  leftHandDrop: [0, 1], armExtend: [0, .3], gunCantDeg: [-35, 35], gunDrop: [0, .18],
+  cameraRollDeg: [0, 12], swayDamping: [0, 1], slideHipfireSpread: [.2, 2.5],
+};
+
+const smooth = (u: number) => THREE.MathUtils.smoothstep(u, 0, 1);
+const mix = THREE.MathUtils.lerp;
+/** Offsets in degrees. Flat tangents at all three handles, including a peak set below either end. */
+export function slideFov(u: number, cfg = slideDefaults) {
+  const at = cfg.slideFovPeakAt;
+  return u <= at
+    ? mix(cfg.slideFovStart, cfg.slideFovPeak, smooth(u / at))
+    : mix(cfg.slideFovPeak, cfg.slideFovEnd, smooth((u - at) / (1 - at)));
+}
+
+/** Per Play session. The body has no fixed slide timer. Estimate its flat-ground
+ * lifetime from entry speed and friction so downhill gains never rewind the curve. */
+export class SlideMotion {
+  private phase = 0;
+  private elapsed = 0;
+  private end = 0;
+  private duration = 0;
+  private lean = 0;
+  private from = 0;
+  private offset = 0;
+  private active = false;
+
+  step(dt: number, slide: (Slide & { dir: readonly [number, number, number] }) | null, yaw: number, cfg = slideDefaults) {
+    const entry = .16, exit = .26;
+    const active = slide?.state === "slide";
+    if (active !== this.active) {
+      this.elapsed = 0;
+      this.from = this.offset;
+      this.active = active;
+      if (active) this.duration = Math.max(.5, Math.log(SLIDE.end / slide.speed) / Math.log(SLIDE.friction) / HZ);
+      else this.end = cfg.slideFovEnd * smooth(this.phase);
+    }
+    this.elapsed += dt;
+    this.phase = clamp(this.phase + dt * (active ? 1 / entry : -1 / exit), 0, 1);
+    const blend = smooth(this.phase);
+    if (active) {
+      // A straight slide banks slightly right. Ease through centre when steering across the view.
+      const side = slide.dir[0] * Math.cos(yaw) - slide.dir[2] * Math.sin(yaw);
+      const target = clamp(.5 + side * 1.5, -1, 1);
+      this.lean = mix(this.lean, target, 1 - Math.exp(-14 * dt));
+      // Ease into Start without delaying the requested peak (a fraction of the whole slide).
+      const at = cfg.slideFovPeakAt, peakTime = this.duration * at;
+      const lead = Math.min(entry, peakTime / 2);
+      const u = this.elapsed < peakTime
+        ? at * (this.elapsed - lead) / (peakTime - lead)
+        : this.elapsed / this.duration;
+      this.offset = mix(this.from, slideFov(u, cfg), smooth(this.elapsed / lead));
+    } else {
+      // Stand-up, collision or hop can cut the curve short. Settle to End before returning to normal.
+      const t = this.elapsed / exit;
+      this.offset = mix(this.from, this.end, smooth(2 * t)) * (1 - smooth(2 * t - 1));
+      if (!blend) this.lean = 0;
+    }
+    return { active, blend, roll: this.lean * cfg.cameraRollDeg * blend, fov: this.offset, cfg };
+  }
+}
+export type SlideFrame = ReturnType<SlideMotion["step"]>;
+
 const defaults = {
+  ...slideDefaults,
   slideEnabled: true, timeSlowEnabled: true, timeSlowRadius: 10, timeSlowScale: .25,
   verletRopeEnabled: true, waterRunEnabled: true,
 };
@@ -62,6 +133,10 @@ type Settings = typeof defaults;
 const storageKey = "polio.modPhysics.v1";
 function settings(raw: Partial<Settings>): Settings {
   const copy = { ...defaults };
+  for (const key of Object.keys(slideRanges) as (keyof SlideSettings)[]) {
+    const value = raw[key];
+    if (typeof value === "number" && Number.isFinite(value)) copy[key] = clamp(value, ...slideRanges[key]);
+  }
   for (const key of ["slideEnabled", "timeSlowEnabled", "verletRopeEnabled", "waterRunEnabled"] as const)
     if (typeof raw[key] === "boolean") copy[key] = raw[key];
   if (Number.isFinite(raw.timeSlowRadius)) copy.timeSlowRadius = clamp(raw.timeSlowRadius!, 4, 24);
@@ -74,11 +149,13 @@ function loadSettings() {
 }
 type Store = Settings & {
   update(patch: Partial<Settings>): void;
+  resetSlide(): void;
   activeBlackHoles: number;
   dropBlackHole(): void;
 };
 export const useModPhysics = create<Store>((set, get) => ({
   ...loadSettings(),
+  resetSlide() { get().update(slideDefaults); },
   update(patch) {
     const next = settings({ ...get(), ...patch });
     set(next);
