@@ -6,6 +6,7 @@ import { Button, Kbd, Slider, Switch } from "@/core/ui";
 import { ctxProps } from "@/core/context-menu/ctx";
 import type { ModelStage } from "../models/viewer";
 import { bindModPhysics, useModPhysics } from "./modPhysics";
+import { bindPortalReflect, usePortalReflect } from "./portalReflect";
 import { bindTreePhysics } from "./treePhysics";
 
 type Point = { left: number; top: number };
@@ -47,12 +48,17 @@ export function ModPhysicsPanel({ stage, hidden, speed }: { stage: ModelStage | 
   const drag = React.useRef<Point | null>(null), desired = React.useRef<Point | null>(null);
   const player = stage?.flyer?.player;
   const trees = React.useRef<ReturnType<typeof bindTreePhysics> | null>(null);
+  const portals = React.useRef<ReturnType<typeof bindPortalReflect> | null>(null);
+  const shield = usePortalReflect(s => s.shieldReflectEnabled);
+  const [hint, setHint] = React.useState("Aim at a surface to place blue, then orange.");
   const [axeOut, setAxeOut] = React.useState(false);
   React.useEffect(() => {
     if (!stage || !player) return;
     const physics = bindModPhysics(stage, player);
     setAxeOut(false);
     trees.current = bindTreePhysics(stage, player, setAxeOut);
+    portals.current = bindPortalReflect(stage, player);
+    setHint("Aim at a surface to place blue, then orange.");
     const down = (e: KeyboardEvent) => {
       if (e.code !== "KeyX" || e.repeat || e.altKey || e.ctrlKey || e.metaKey || !stage.flyer?.play ||
           stage.flyer.cursor || (e.target as HTMLElement)?.closest?.("input,textarea,[contenteditable=true]")) return;
@@ -67,6 +73,8 @@ export function ModPhysicsPanel({ stage, hidden, speed }: { stage: ModelStage | 
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", physics.release);
+      portals.current?.dispose();
+      portals.current = null;
       trees.current?.dispose();
       trees.current = null;
       physics.dispose();
@@ -146,6 +154,20 @@ export function ModPhysicsPanel({ stage, hidden, speed }: { stage: ModelStage | 
         <div className="flex flex-wrap gap-1">
           <Button size="xs" className="grow" disabled={!player} onClick={() => trees.current?.fell()}>Fell / Uproot Tree</Button>
           <Button size="xs" className="grow" disabled={!player} onClick={() => trees.current?.throwOrRecall()}>{axeOut ? "Recall Axe" : "Throw Axe"}</Button>
+        </div>
+      </section>
+      <section className="space-y-1 border-t border-border pt-2">
+        <h3 className="font-medium">Portals &amp; Shield Reflect</h3>
+        <p aria-live="polite" className="text-small text-fg-muted">{hint}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button size="xs" disabled={!player} onClick={() => {
+            const result = portals.current?.place();
+            setHint(result || "Aim at a block within 48 blocks.");
+          }}>Place Portals</Button>
+          <label className="flex items-center gap-1">Shield Reflect
+            <Switch size="sm" aria-label="Shield Reflect" checked={shield}
+              onCheckedChange={usePortalReflect.getState().setShieldReflectEnabled} />
+          </label>
         </div>
       </section>
       <Button className="w-full" size="sm" disabled={!player} onClick={s.dropBlackHole}><Orbit />Drop Black Hole</Button>
