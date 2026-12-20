@@ -7,7 +7,12 @@
  * their bodies are. When everything has come to rest the engine is let go and the body stays as it lies.
  */
 import * as THREE from "three";
-import { corpseHits } from "./villagerFall";
+import { corpseHits } from "./villagerFall.ts";
+import {
+  applySkeletonHit, applySkeletonImpact, boneClusters, boneForZone, boneIds, classifyMobKind,
+  collapseSkeleton, createSkeleton, launchFragment, solveMobDeath, stepFragment,
+  type BoneId, type DeathPlan, type Fragment, type Hit, type MobKind, type Scenario, type Vector,
+} from "./boneBreak.ts";
 import type { BonePose, BoneSpec, Creature, Physics, Vec3 } from "@/features/physics/api";
 
 type Ground = (x: number, z: number) => number | null;
@@ -65,6 +70,10 @@ function boneOf(box: THREE.Box3): { a: Vec3; b: Vec3; radius: number; mid: THREE
 
 export class Ragdoll {
   private releaseHit?: () => void;
+  private floor: Ground = () => 0;
+  private skeleton?: SkeletonRig;
+  private motion?: MobMotion;
+  private dissolve?: () => MobMotion;
   private restart?: Ragdoll;
   private parts: Part[] = [];
   private physics: Physics | null = null;
@@ -81,22 +90,51 @@ export class Ragdoll {
   lowGap: number | null = null;
 
   /** Starts it: the engine loads (once a page), the body is built from its parts and goes limp. */
-  static async start(id: string, root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], ground: Ground, water: Ground | null, opts: { density?: number; push?: Vec3 } = {}): Promise<Ragdoll> {
+  static async start(id: string, root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], ground: Ground, water: Ground | null, opts: FallOptions = {}): Promise<Ragdoll> {
     const r = new Ragdoll();
     try {
-      await r.build(id, root, body, skip, ground, water, opts);
+      const injury = injuries.get(root);
+      injuries.delete(root);
+      const kind = opts.kind ?? injury?.kind ?? classifyMobKind([id,root.name,body.name].join(" "));
+      const hit = opts.hit ?? injury?.hit ?? { direction: opts.push };
+      const scenario = opts.scenario ?? injury?.scenario ?? hit.weaponKind ?? "clean";
+      const plan = solveMobDeath(kind, scenario, hit);
+      r.floor = ground;
+      if (plan.motion === "bones") {
+        const rig = r.skeleton = injury?.rig ?? new SkeletonRig(body,root,skip);
+        if (!injury?.rig) rig.state = plan.state;
+        else if (opts.scenario === "wall-slam" || opts.scenario === "fall")
+          rig.impact(hit.impactSpeed ?? 8,plan.direction,hit.hitZone ?? "chest");
+        rig.collapse(plan.direction, scenario === "explosion" || scenario === "heavy" ? 6 : hit.impact ?? 1);
+        const kick = (dir: THREE.Vector3, force: number) => {
+          rig.kick(dir.toArray(),force);
+          r.settled = false;
+        };
+        corpseHits.set(root,kick);
+        r.releaseHit = () => { if (corpseHits.get(root) === kick) corpseHits.delete(root); };
+        return r;
+      }
+      if (plan.motion !== "limp") {
+        r.motion = new MobMotion(body,plan,skip);
+        return r;
+      }
+      if (plan.dissolve) r.dissolve = () => new MobMotion(body,{ motion: "dissolve" },skip);
+      const density = kind === "zombie" ? plan.density : opts.density ?? plan.density;
+      const push = opts.push ?? (hit.direction ? new THREE.Vector3(...plan.direction).normalize().multiplyScalar(.24).toArray() : undefined);
+      await r.build(id, root, body, skip, ground, water, { density, push });
       // Sleeping actors release Rapier. Rebuild at the *current* pose on demand,
       // keeping the original transforms for revival.
       const kick = async (dir: THREE.Vector3, force: number) => {
-        if (!r.settled || r.restart) return;
+        if (r.restart || r.motion) return;
         const next = r.restart = new Ragdoll();
         const push = dir.clone().multiplyScalar(Math.min(2, force) * .12 * r.parts.length);
         push.y += .08 * r.parts.length;
         try {
-          await next.build(id, root, body, skip, ground, water, { ...opts, push: push.toArray() });
+          await next.build(id, root, body, skip, ground, water, { density, push: push.toArray() });
           if (r.restart !== next) return;
           const originals = new Map(r.parts.map(p => [p.node, p.local0]));
           for (const p of next.parts) p.local0 = originals.get(p.node) ?? p.local0;
+          r.let();
           r.parts = next.parts;
           r.physics = next.physics; r.creature = next.creature;
           next.physics = null;
@@ -160,10 +198,15 @@ export class Ragdoll {
 
   /** One frame: the engine steps and every part is put where its body is. */
   step(dt: number) {
-    const p = this.physics, c = this.creature;
-    if (!p || !c || this.settled) return;
-    if (!(dt > 0)) return;
+    if (!(dt > 0) || this.settled) return;
     const elapsed = Math.min(dt, 0.1);
+    if (this.motion || this.skeleton) {
+      this.t += elapsed;
+      this.settled = this.motion ? this.motion.step(this.t,elapsed,this.floor) : !this.skeleton!.step(elapsed,this.floor);
+      return;
+    }
+    const p = this.physics, c = this.creature;
+    if (!p || !c) return;
     const count = Math.ceil(elapsed * 60);
     for (let i = 0; i < count; i++) p.step(elapsed / count);
     this.t += elapsed;
@@ -189,7 +232,11 @@ export class Ragdoll {
     }
     this.apply(poses);
     this.still = !first && moving < 0.05 ? this.still + elapsed : 0;
-    if (this.still > 1.2 || this.t >= 15 - 1e-6) { this.settled = true; this.let(); }
+    if (this.still > 1.2 || this.t >= 15 - 1e-6) {
+      this.let();
+      if (this.dissolve) { this.motion = this.dissolve(); this.t = 0; }
+      else this.settled = true;
+    }
   }
 
   private apply(poses: BonePose[]) {
@@ -208,7 +255,11 @@ export class Ragdoll {
   }
 
   /** Lets the engine go (the body stays where it lies). */
-  cancel() { this.releaseHit?.(); this.restart = undefined; this.let(); }
+  cancel() {
+    this.releaseHit?.(); this.restart = undefined; this.let();
+    this.skeleton?.undo(); this.skeleton = undefined;
+    this.motion?.undo(); this.motion = undefined;
+  }
   private let() { this.physics?.dispose(); this.physics = null; this.creature = null; }
 
   /** The parts back as they were when it died (it comes back to life). */
@@ -216,5 +267,307 @@ export class Ragdoll {
     this.cancel();
     for (const p of this.parts) { p.node.matrix.copy(p.local0); p.node.matrix.decompose(p.node.position, p.node.quaternion, p.node.scale); }
     this.parts = [];
+  }
+}
+
+
+// Wounds runs before hurt(). Transfer the same rig to a fatal fall, so a
+// shoulder already lying on the ground cannot be spawned a second time.
+export type Injury = { kind: MobKind; scenario: Scenario; hit: Hit; rig?: SkeletonRig };
+export const injuries = new WeakMap<THREE.Object3D, Injury>();
+type FallOptions = { density?: number; push?: Vec3; kind?: MobKind; scenario?: Scenario; hit?: Hit };
+const cube = new THREE.BoxGeometry();
+const ivory = new THREE.MeshLambertMaterial({ color: 0xe6e0cd });
+
+type Loose = { group: THREE.Group; flight: Fragment; meshes: THREE.Mesh[] };
+function toss(meshes: THREE.Mesh[], parent: THREE.Object3D, index: number, dir: Vector, power: number): Loose {
+  const bounds = new THREE.Box3(), group = new THREE.Group(), copies: THREE.Mesh[] = [];
+  group.name = "bone_cluster";
+  for (const m of meshes) {
+    const copy = new THREE.Mesh(m.geometry, m.material);
+    copy.name = m.name;
+    m.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale);
+    group.add(copy); copies.push(copy);
+    m.visible = false;
+  }
+  const mid = bounds.setFromObject(group).getCenter(new THREE.Vector3());
+  for (const piece of group.children) piece.position.sub(mid);
+  group.updateMatrixWorld(true);
+  group.matrixAutoUpdate = false;
+  group.matrix.makeTranslation(mid).premultiply(parent.matrixWorld.clone().invert());
+  parent.add(group);
+  group.updateMatrixWorld(true);
+  return { group, meshes: copies, flight: launchFragment(mid.toArray(), dir, index, power) };
+}
+
+function advanceLoose(piece: Loose, dt: number, ground: Ground) {
+  const { flight, group, meshes } = piece;
+  if (flight.settled) return;
+  const rotation = new THREE.Matrix4(), transform = new THREE.Matrix4(), angles = new THREE.Euler();
+  stepFragment(flight, dt, f => {
+    rotation.makeRotationFromEuler(angles.set(...f.rotation, "YXZ"));
+    const [x,,z] = f.position;
+    // The corner of a combined bounding box can be empty space between
+    // ribs. Use the lowest actual support vertex of each oriented box.
+    let low = Infinity;
+    for (const m of meshes) {
+      const e = transform.multiplyMatrices(rotation,m.matrix).elements;
+      const { min, max } = m.geometry.boundingBox!;
+      low = Math.min(low, e[13] + e[1]*(e[1]>0?min.x:max.x) + e[5]*(e[5]>0?min.y:max.y) + e[9]*(e[9]>0?min.z:max.z));
+    }
+    return (ground(x,z) ?? 0) - low;
+  });
+  rotation.makeRotationFromEuler(angles.set(...flight.rotation, "YXZ")).setPosition(...flight.position);
+  group.matrix.copy(group.parent!.matrixWorld).invert().multiply(rotation);
+  group.updateMatrixWorld(true);
+}
+
+export class SkeletonRig {
+  state = createSkeleton();
+  private pieces = new Map<THREE.Mesh, BoneId>();
+  private replacements: THREE.Mesh[] = [];
+  private originals: THREE.Mesh[] = [];
+  private loose: Loose[] = [];
+  private parent: THREE.Object3D;
+
+  constructor(body: THREE.Object3D, parent: THREE.Object3D, skip: readonly THREE.Object3D[] = []) {
+    this.parent = parent;
+    body.updateWorldMatrix(true,true);
+    const meshes: THREE.Mesh[] = [];
+    body.traverseVisible(m => {
+      if (!(m instanceof THREE.Mesh)) return;
+      for (let p: THREE.Object3D | null = m; p; p = p.parent)
+        if (skip.includes(p) || /^wound/.test(p.name)) return;
+      meshes.push(m);
+    });
+    const authored = new Set(meshes.map(m => boneForZone(m.name || m.parent?.name || "")));
+    for (const m of meshes) {
+      const name = m.name || m.parent?.name || "";
+      const id = boneForZone(name, m.position.x >= 0);
+      this.originals.push(m);
+      // Solid imported parts have no individual rib/forearm surfaces. Split
+      // just these boxes in their own local frame, retaining authored detail elsewhere.
+      const solid = m.geometry.type === "BoxGeometry" && !m.children.length && m.parent;
+      const chest = /chest|ribcage|torso|body/i.test(name) && !meshes.some(o => /rib.*\d/i.test(o.name));
+      const lower = id.replace("_upper","_lower") as BoneId;
+      const limb = /^(arm|leg).*upper/.test(id) && !authored.has(lower) && !/upper/i.test(name);
+      const head = id === "skull" && !authored.has("jaw") && /head|skull/i.test(name);
+      if (!solid || !(chest || limb || head)) { this.pieces.set(m,id); continue; }
+      m.geometry.computeBoundingBox();
+      const size = m.geometry.boundingBox!.getSize(new THREE.Vector3());
+      const mid = m.geometry.boundingBox!.getCenter(new THREE.Vector3());
+      const add = (part: BoneId, x: number, y: number, w: number, h: number, d = 1) => {
+        const block = new THREE.Mesh(cube, ivory);
+        block.name = part;
+        block.position.set(x*size.x, y*size.y, 0).add(mid).applyMatrix4(m.matrix);
+        block.quaternion.copy(m.quaternion);
+        block.scale.set(w,h,d).multiply(size).multiply(m.scale);
+        m.parent!.add(block); block.updateMatrixWorld(true);
+        this.pieces.set(block, part); this.replacements.push(block);
+      };
+      if (chest) {
+        add("spine_upper", 0,.15,.15,.5,.5);
+        add("neck",0,.45,.18,.1,.45);
+        add("spine_lower",0,-.2,.15,.2,.45);
+        add("pelvis",0,-.4,.78,.2,.8);
+        for (const side of [-1,1]) for (let row=1; row<=3; row++)
+          add(boneForZone("chest",side>0,row), side*.28,.495-row*.17,.42,.092,.86);
+      } else if (limb) {
+        add(id,0,.25,1,.5); add(lower,0,-.25,.9,.5,.9);
+      } else {
+        add("skull",0,.1,1,.8); add("jaw",0,-.4,.85,.2,.9);
+      }
+      m.visible = false;
+    }
+  }
+
+  hit(hit: Hit) {
+    const result = applySkeletonHit(this.state,hit);
+    this.release(hit.direction ?? [0,0,1], result.heavy ? 6 : hit.impact ?? 1);
+    return result;
+  }
+  impact(speed: number, normal: Vector, zone: string) {
+    applySkeletonImpact(this.state,speed,normal,zone);
+    if (this.state.collapsed) this.release(normal, speed*.35);
+  }
+  collapse(direction: Vector, power: number) {
+    collapseSkeleton(this.state);
+    this.release(direction, power);
+  }
+  private release(direction: Vector, power: number) {
+    this.parent.updateWorldMatrix(true,false);
+    for (const ids of boneClusters(this.state)) {
+      if (!this.state.collapsed && ids.includes("pelvis")) continue;
+      const parts: THREE.Mesh[] = [];
+      for (const [mesh,id] of this.pieces) {
+        if (!mesh.visible || !ids.includes(id)) continue;
+        mesh.updateWorldMatrix(true,false);
+        parts.push(mesh);
+      }
+      if (parts.length) {
+        const piece = toss(parts,this.parent,boneIds.indexOf(ids[0]!),direction,power);
+        this.loose.push(piece);
+      }
+    }
+  }
+  step(dt: number, floor: Ground) {
+    for (const piece of this.loose) advanceLoose(piece,dt,floor);
+    return this.loose.some(p => !p.flight.settled);
+  }
+  kick(dir: Vector, force: number) {
+    this.loose.forEach(({flight},i) => {
+      const next = launchFragment(flight.position,dir,i,Math.min(3,force));
+      Object.assign(flight,next,{ rotation: flight.rotation });
+    });
+  }
+  undo() {
+    for (const {group} of this.loose) group.removeFromParent();
+    for (const m of this.replacements) m.removeFromParent();
+    for (const m of this.originals) m.visible = true;
+    this.loose = [];
+  }
+}
+
+type SpecialPlan = Exclude<DeathPlan, { motion: "bones" | "limp" }> | { motion: "dissolve" };
+const effectColors = { ash: 0x383331, puff: 0xb7c6ac, dust: 0x94795e, iron: 0x696963, violet: 0xb844ff };
+type Effect = keyof typeof effectColors;
+
+/** Roll around the original pose. Recompute contact from the lowest visible
+ * corner each frame, including curled legs and changes to a creeper's volume. */
+class MobMotion {
+  private body: THREE.Object3D;
+  private plan: SpecialPlan;
+  private home: THREE.Matrix4;
+  private legs: { node: THREE.Object3D; q: THREE.Quaternion; side: number }[] = [];
+  private meshes: THREE.Mesh[] = [];
+  private arms: Loose[] = [];
+  private parent: THREE.Object3D;
+  private particles?: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
+  private box = new THREE.Box3();
+  private part = new THREE.Box3();
+  private char?: THREE.MeshLambertMaterial;
+  private skins = new Map<THREE.Mesh, THREE.Mesh["material"]>();
+  private height: number;
+  private origin = new THREE.Vector3();
+
+  constructor(body: THREE.Object3D, plan: SpecialPlan, skip: readonly THREE.Object3D[]) {
+    this.plan = plan; this.body = body; this.parent = body.parent ?? body;
+    body.updateWorldMatrix(true,true);
+    this.home = body.matrix.clone();
+    const arms: THREE.Mesh[][] = [[],[]];
+    body.traverseVisible(node => {
+      let leg = false, arm = false;
+      for (let p: THREE.Object3D | null = node; p && p !== body; p = p.parent) {
+        if (skip.includes(p) || /^wound/.test(p.name)) return;
+        arm ||= /arm|shoulder|elbow|hand/i.test(p.name);
+        leg ||= p !== node && /leg|femur/i.test(p.name);
+      }
+      if (plan.motion === "curl" && !leg && /leg|femur/i.test(node.name)) {
+        this.legs.push({ node, q: node.quaternion.clone(), side: Math.sign(node.position.x) || (/left|leg_?l/i.test(node.name) ? 1 : -1) });
+      }
+      if (!(node instanceof THREE.Mesh)) return;
+      if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+      if (plan.motion === "topple" && plan.crack && arm)
+        arms[node.getWorldPosition(new THREE.Vector3()).x < body.matrixWorld.elements[12] ? 0 : 1]!.push(node);
+      this.meshes.push(node);
+    });
+    this.measure();
+    this.height = this.box.getSize(new THREE.Vector3()).y || 1;
+    for (const [i,parts] of arms.entries()) if (parts.length) {
+      const piece = toss(parts,this.parent,i,[i*2-1,0,0],2);
+      piece.group.name = "iron_arm";
+      this.arms.push(piece);
+    }
+  }
+
+  private measure() {
+    this.body.updateWorldMatrix(true,true);
+    this.box.makeEmpty();
+    for (const m of this.meshes) if (m.visible) this.box.union(this.part.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld));
+  }
+
+  private scatter(kind: Effect, age: number) {
+    const count = kind === "puff" ? 9 : 28;
+    if (!this.particles) {
+      this.box.getCenter(this.origin);
+      if (kind === "dust" || kind === "iron") this.origin.y = this.box.min.y;
+      const fx = this.particles = new THREE.InstancedMesh(cube,new THREE.MeshBasicMaterial({ color: effectColors[kind] }),count);
+      fx.name = "death_" + kind;
+      fx.frustumCulled = false; fx.raycast = () => {};
+      this.parent.add(fx);
+    }
+    const fx = this.particles, m = new THREE.Matrix4(), inv = this.parent.matrixWorld.clone().invert();
+    const t = Math.min(1,age/.85), h = this.height;
+    for (let i=0;i<count;i++) {
+      const a = i*2.4, radius = h*(.08 + t*(.2 + (i%5)*.07));
+      const lift = kind === "ash" ? -.45*t*t : kind === "violet" ? (i%9-4)*.16*t : .24*t;
+      const size = h*(kind === "ash" ? .085 : .045)*(1-t);
+      m.makeScale(size,size,size).setPosition(this.origin.x+radius*Math.cos(a),this.origin.y+h*(lift+.13*Math.sin(Math.PI*t)),this.origin.z+radius*Math.sin(a));
+      fx.setMatrixAt(i,m.premultiply(inv));
+    }
+    fx.instanceMatrix.needsUpdate = true;
+    fx.visible = t < 1;
+  }
+
+  step(t: number, dt: number, ground: Ground) {
+    const p = this.plan, body = this.body;
+    const duration = p.motion === "topple" ? p.duration : p.motion === "curl" ? .6 : .48;
+    const u = Math.min(1,t/duration), ease = u*u*(3-2*u);
+    this.home.decompose(body.position,body.quaternion,body.scale);
+    let lift = 0;
+    if (p.motion === "curl") {
+      body.rotateZ(p.roll*ease);
+      lift = .27*Math.sin(Math.PI*u);
+      for (const [i,leg] of this.legs.entries()) {
+        const twitch = .32*Math.sin(p.twitch*t+i)*Math.exp(-3*t);
+        leg.node.quaternion.copy(leg.q);
+        leg.node.rotateZ(-leg.side*(2.12*ease+twitch));
+      }
+    } else if (p.motion === "topple") {
+      const bounce = Math.max(0,t-duration);
+      body.rotateZ(-p.side*(Math.PI/2*ease - Math.sin(bounce*19)*Math.exp(-bounce*7)*.12));
+      if (p.crack) body.scale.y *= 1-.31*ease;
+      for (const a of this.arms) advanceLoose(a,dt,ground);
+    } else if (p.motion === "slump") {
+      body.rotateX(ease*1.39);
+      body.scale.y *= 1-.34*ease;
+    } else if (p.motion === "ash") {
+      body.scale.multiplyScalar(1+p.swell*Math.min(1,2*u));
+      if (u >= .5) {
+        if (!this.char) {
+          this.char = new THREE.MeshLambertMaterial({color:effectColors.ash});
+          for (const m of this.meshes) { this.skins.set(m,m.material); m.material = this.char; }
+        }
+        body.scale.y *= Math.max(.001,2-2*u);
+      }
+    }
+    this.measure();
+    if (p.motion !== "dissolve" && !this.box.isEmpty()) {
+      const at = this.box.getCenter(new THREE.Vector3());
+      const y = ground(at.x,at.z);
+      if (y !== null) {
+        const shift = new THREE.Vector3(0,y-this.box.min.y+lift*this.height,0);
+        this.box.translate(shift);
+        if (body.parent) shift.applyMatrix3(new THREE.Matrix3().setFromMatrix4(body.parent.matrixWorld).invert());
+        body.position.add(shift); body.updateMatrixWorld(true);
+      }
+    }
+    if (p.motion === "dissolve" || (p.motion === "ash" && u >= .5)) {
+      this.scatter(p.motion === "ash" ? "ash" : "violet",p.motion === "ash" ? t-duration*.5 : t);
+      if (u >= 1 || p.motion === "dissolve") for (const m of this.meshes) m.visible = false;
+    } else if (p.motion === "slump") this.scatter("puff",t);
+    else if (p.motion === "topple" && u >= 1 && (p.thud || p.crack)) this.scatter(p.thud ? "dust" : "iron",t-duration);
+    return t >= duration+1.45 && this.arms.every(a=>a.flight.settled);
+  }
+
+  undo() {
+    this.home.decompose(this.body.position,this.body.quaternion,this.body.scale);
+    for (const {node,q} of this.legs) node.quaternion.copy(q);
+    for (const m of this.meshes) m.visible = true;
+    for (const [m,skin] of this.skins) m.material = skin;
+    this.char?.dispose();
+    for (const a of this.arms) a.group.removeFromParent();
+    this.particles?.removeFromParent(); this.particles?.material.dispose(); this.particles?.dispose();
+    this.body.updateMatrixWorld(true);
   }
 }

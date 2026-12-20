@@ -2,9 +2,14 @@
  * 🔫 GUNHAND (J, 13 Dec 2026: "i want to be able to blow brains out that come out as little blocks (not too little we need the game to
  * be able to run) and there being actual matter inside depending where i shot and wounds depend on the size of what i shot"):
  * the sandbox's wounds in numbers, the same as the game's (WOUNDSALL: lanternring/creatures.json and WoundRules): the force a
- * round has, the hide that stops it, what a creature is made of. Zombies, bones and golems never bleed. No imports.
+ * round has, the hide that stops it, what a creature is made of. Zombies, bones and golems never bleed.
  */
+import { classifyMobKind, type WeaponKind } from "../creatures/boneBreak.ts";
+
 export type Round = {
+  weaponKind?: WeaponKind;
+  impact?: number;
+  hitZone?: string;
   /** 1 is a 1911 up close */ force: number;
   /** the hole, blocks across */ hole: number;
   /** Optional bullet caliber in mm (4-25) from the Ballistics panel */ bulletMm?: number;
@@ -22,10 +27,16 @@ export function roundOf(gun: string, quiet = false): Round {
         : /an-?94|ak|rifle|m4|m16|m14/.test(g)
           ? { force: 2.4, hole: 0.09, bulletMm: 7.62, canBurstHead: false }
           : { force: 1, hole: 0.075, bulletMm: 9.0, canBurstHead: false };
+  if (/sword|katana|sabre/.test(g)) return { weaponKind: "sword", force: 1.6, hole: .12, canBurstHead: false };
+  if (/explosion|grenade|tnt/.test(g)) return { weaponKind: "explosion", force: 6, hole: .25, canBurstHead: false };
+  if (/smg|mp[- ]?(5|40)|thompson|vector|uzi|p90/.test(g)) r.weaponKind = "smg";
+  else if (/pistol|1911|glock|deagle|eagle|magnum|revolver/.test(g)) r.weaponKind = "pistol";
   return quiet ? { ...r, force: r.force * 0.8 } : r;
 }
 /** Realistic head-burst rule (J): pistols/SMGs NEVER blow heads off — ONLY heavy shotguns, snipers, or large high-power calibers! */
 export function allowsHeadBurst(round: Round): boolean {
+  if (round.weaponKind && ["sword", "pistol", "smg", "fire"].includes(round.weaponKind)) return false;
+  if (round.bulletMm !== undefined && round.bulletMm < 11.5) return false;
   if (typeof round.canBurstHead === "boolean") return round.canBurstHead;
   if (typeof round.bulletMm === "number") return round.bulletMm >= 12.0 && round.force >= 3.0;
   return round.force >= 10 || (round.force >= 3.0 && round.hole >= 0.16);
@@ -34,6 +45,7 @@ export type Stuff = "flesh" | "dry" | "bone" | "stone" | "wood";
 /** What it is made of, and its blood's colour (null: none). */
 export function madeOf(name: string): { stuff: Stuff; blood: string | null } {
   const n = name.toLowerCase();
+  if (classifyMobKind(n) === "skeleton") return { stuff: "bone", blood: null };
   if (/zombi|husk|drowned|rot|undead|mummy/.test(n)) return { stuff: "dry", blood: null };
   if (/skelet|bone|stray|wither/.test(n)) return { stuff: "bone", blood: null };
   if (/golem|construct|mech|robot|statue|stone|gargoyle/.test(n)) return { stuff: "stone", blood: null };
@@ -46,6 +58,7 @@ export const hideOf = (tall: number, stuff: Stuff) => Math.round(Math.max(0, Mat
 export type Zone = "head" | "body" | "limb" | "tusk";
 export type LimbJoint = "elbow" | "shoulder" | "knee" | "hip";
 export function allowsLimbSever(round: Round): boolean {
+  if (round.weaponKind === "sword") return (round.impact ?? round.force) >= .85;
   return round.force >= 2.2 || (round.bulletMm ?? 0) >= 12;
 }
 
@@ -54,6 +67,8 @@ export function limbJointOf(names: readonly string[]): LimbJoint | null {
   for (const name of names) {
     const n = name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/[^a-z]+/g, " ");
     if (/\b(body|torso|chest|robe|spine|pelvis|belly|neck|head)\b/.test(n)) return null;
+    if (/\barm (l |r |left |right )?lower\b/.test(n)) return "elbow";
+    if (/\bleg (l |r |left |right )?lower\b/.test(n)) return "knee";
     if (/\b(fore ?arm|lower ?arm|elbow|wrist|hand|fist)\b/.test(n)) return "elbow";
     if (/\b(shin|calf|lower ?leg|knee|foot|feet|ankle)\b/.test(n)) return "knee";
     if (/\b((left|right|upper)?arm|shoulder)\b/.test(n)) return "shoulder";
@@ -67,7 +82,7 @@ export function zoneOf(names: readonly string[], share: number, tall: boolean): 
     if (/tusk|horn|antler|ivory|fang/i.test(n)) return "tusk";
     if (/head|skull|brain|jaw|snout|muzzle|(^|[^a-z])(eye|ear|hat|hair|nose)/i.test(n)) return "head";
     if (limbJointOf([n])) return "limb";
-    if (/body|torso|chest|spine|pelvis|belly|neck|robe/i.test(n)) return "body";
+    if (/body|torso|chest|rib|spine|pelvis|belly|neck|robe/i.test(n)) return "body";
     if (/arm|leg|hand|foot|feet|thigh|shin|calf|claw|tail|wing|paw/i.test(n)) return "limb";
   }
   return tall && share > 0.8 ? "head" : share < 0.4 ? "limb" : "body";
