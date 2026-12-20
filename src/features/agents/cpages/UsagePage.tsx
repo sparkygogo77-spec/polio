@@ -8,16 +8,36 @@
 import { useState } from "react";
 import { Button } from "@/core/ui";
 import { useUsageFeed } from "../coordpanel/UsageStrip";
-import { aggregateUsage, classifyModel, filters, matchesFilter, type Filter } from "./modelUsage";
+import { aggregateUsage, classifyModel, filters, matchesFilter, models, type Filter, type Session } from "./modelUsage";
 import { cardFacts } from "../../usage/cardFacts";
 import { TokenBar } from "../../usage/live/Bars";
 import { openUsage } from "../../usage/UsageStrip";
 import { ColumnGraph } from "../graphs/ColumnGraph";
-import { tok } from "../graph/tokenLay";
+import { tok, type TokenChat } from "../graph/tokenLay";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { List, Quiet, rowLook, SOFT, DIM } from "./parts";
 
 export interface UsageChat { id: string; label: string; emoji: string; colour: string }
+
+export function mergeUsageChats(
+  chats: readonly UsageChat[], index: ReadonlyMap<string, Session>,
+  byId: Record<string, TokenChat>, now: number,
+) {
+  const merged = new Map<string, UsageChat>();
+  for (const c of chats) if (typeof c?.id === "string" && c.id.trim()) merged.set(c.id, c);
+  for (const [id, session] of index) {
+    if (merged.has(id)) continue;
+    const { icon, colour } = models[classifyModel(session)];
+    const meta = session as Session & { sessionName?: string; name?: string; code?: string };
+    const name = [meta.sessionName, meta.name, meta.code].find(v => typeof v === "string" && v.trim())?.trim();
+    merged.set(id, { id, label: name || id, emoji: icon, colour });
+  }
+  return Array.from(merged.values(), c => {
+    const session: Session = index.get(c.id) ?? byId[c.id] ?? { id: c.id };
+    const f = cardFacts(byId[c.id], null, now);
+    return { c, session, f, tokens: session.total ?? session.tokens ?? f.total };
+  });
+}
 
 const percent = (value: number | null) => value === null ? "—" : Math.round(value) + "%";
 const amount = (value: number | null) => value === null ? "—" : tok(value);
@@ -48,7 +68,7 @@ function Comparison({ data, tone }: { data: ReturnType<typeof aggregateUsage>; t
             <span className="w-8 text-right" style={{ color: SOFT }}>{percent(r.share)}</span>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-1 text-small" style={{ color: SOFT }}>
-            <span>{percent(r.outputShare)} out</span><span>{amount(r.perTurn)}/turn</span>
+            <span>{percent(r.outputShare)} out</span><span>{r.turns} turns</span><span>{amount(r.perTurn)}/turn</span>
             <span>+{tok(r.recent)}/10m</span>
             <span className="rounded bg-white/5 px-1">ctx {percent(r.average)} · wk {percent(r.weekly)}</span>
           </div>
@@ -64,11 +84,7 @@ export function UsagePage({ chats, tone, now }: { chats: readonly UsageChat[]; t
   const read = useTokenStore((s) => s.read);
   const [filter, setFilter] = useState<Filter>("All");
   const { raw, index } = useUsageFeed();
-  const all = chats.filter(c => typeof c?.id === "string" && c.id).map(c => {
-    const session = index.get(c.id) ?? { id: c.id };
-    const f = cardFacts(byId[c.id], null, now);
-    return { c, session, f, tokens: session.total ?? session.tokens ?? f.total };
-  });
+  const all = mergeUsageChats(chats, index, byId, now);
   const data = aggregateUsage(all.map(r => r.session), now, raw.providers);
   const rows = all.filter(r => matchesFilter(classifyModel(r.session), filter))
     .sort((a, b) => (byId[b.c.id]?.steps.at(-1)?.at ?? 0) - (byId[a.c.id]?.steps.at(-1)?.at ?? 0));

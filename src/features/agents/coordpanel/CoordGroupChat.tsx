@@ -245,7 +245,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef }: { 
   }
 
   return (
-    <section data-coord-groupchat={layout} style={{ fontFamily:CHAT_FONTS[font].family, fontWeight:CHAT_FONTS[font].weight, display: "flex", flexDirection: "column", gap: 8, padding: 8, borderRadius: 12, background: "rgba(10,12,20,.72)", border: "1px solid rgba(255,255,255,.12)", color: "#edf1fa", fontSize: 12 }}>
+    <section data-coord-groupchat={layout} onWheel={(e) => e.stopPropagation()} style={{ fontFamily:CHAT_FONTS[font].family, fontWeight:CHAT_FONTS[font].weight, display: "flex", flexDirection: "column", gap: 8, padding: 8, borderRadius: 12, background: "rgba(10,12,20,.72)", border: "1px solid rgba(255,255,255,.12)", color: "#edf1fa", fontSize: 12 }}>
       {/* Named Coordinator Identity Bar (replaces lone C96 header so every coordinator names itself) */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
@@ -277,7 +277,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef }: { 
       <FontPicker/><LaneSwitch/>
       <LiveDock profiles={coords}/>
       {/* iPhone-Style Group Text Feed */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 7, maxHeight: 280, overflowY: "auto", padding: "4px 2px" }}>
+      <div onWheel={(e) => e.stopPropagation()} style={{ display: "flex", flexDirection: "column", gap: 7, maxHeight: "min(56dvh, 460px)", minHeight: 160, overscrollBehavior: "contain", touchAction: "pan-y", overflowY: "auto", padding: "4px 2px" }}>
         {shown.map((m) => {
           const note = notes.get(m.id);
           const isJ = !!note;
