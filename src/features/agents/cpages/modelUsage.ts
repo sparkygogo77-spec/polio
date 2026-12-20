@@ -45,9 +45,11 @@ export function classifyModel(c?: Session | null): Family {
     return /high/.test(word(c?.effort) || model) ? "high" : "medium";
   if (/helium/.test(model) || /^helium[-_:]/.test(id))
     return /high|xhigh/.test(word(c?.effort) || model) ? "heliumHigh" : "heliumMed";
+  if (/opus/.test(model) || /^opus[-_:]/.test(id)) return "opus";
+  if (/fable|sonnet/.test(model) || /^fable[-_:]/.test(id)) return "fable";
   if (/^(antigravity-neon|neon[:_-])/.test(id) || /neon|gemini/.test(model)) return "neon";
-  if (/fable|sonnet/.test(model || id)) return "fable";
-  if (/opus/.test(model || id)) return "opus";
+  if (/fable|sonnet/.test(id)) return "fable";
+  if (/opus/.test(id)) return "opus";
   return "other";
 }
 
@@ -55,16 +57,33 @@ export function matchesFilter(family: Family, filter: Filter) {
   return filter === "All" || models[family].name.startsWith(filter);
 }
 
+function unpackTokens(raw: unknown): { total: number | null; out: number | null } {
+  if (valid(raw)) return { total: raw, out: null };
+  if (raw && typeof raw === "object") {
+    const o = raw as Record<string, unknown>;
+    const out = valid(o.out) ? o.out : null;
+    const total = valid(o.total) ? o.total : (valid(o.cacheRead) || valid(o.cacheWrite) || valid(o.fresh) || out !== null)
+      ? count(o.cacheRead) + count(o.cacheWrite) + count(o.fresh) + (out ?? 0)
+      : null;
+    return { total, out };
+  }
+  return { total: null, out: null };
+}
+
 /** Codex sessions also occur in chats. Keep their window size and percentage, and the lane's effort. */
 export function usageIndex(feed: UsageFeed) {
   const index = new Map<string, Session>();
-  for (const list of [feed.chats, feed.codex?.sessions]) {
+  const rawChats = Array.isArray(feed.chats) ? feed.chats : feed.chats && typeof feed.chats === "object" ? Object.values(feed.chats as Record<string, Session>) : [];
+  for (const list of [rawChats, feed.codex?.sessions]) {
     if (!Array.isArray(list)) continue;
     for (const chat of list) {
       if (typeof chat?.id !== "string" || !chat.id.trim()) continue;
       const prior = index.get(chat.id);
+      const unpacked = unpackTokens(chat.tokens);
+      const normTokens = unpacked.total ?? prior?.tokens;
+      const normOut = valid(chat.out) ? chat.out : unpacked.out ?? prior?.out;
       index.set(chat.id, { ...prior, ...chat, model: chat.model || prior?.model,
-        effort: chat.effort || prior?.effort, tokens: chat.tokens ?? prior?.tokens });
+        effort: chat.effort || prior?.effort, tokens: normTokens, out: normOut });
     }
   }
   const runs = feed.astraLog?.runs;
@@ -106,9 +125,10 @@ export function aggregateUsage(chats: readonly (Session | null | undefined)[], n
         if (s.at > now - 600_000) g.recent += count(s.tokens);
       }
     }
-    const out = valid(c.out) ? c.out : output;
-    const tokens = valid(c.total) ? c.total : valid(c.tokens) ? c.tokens : spent || count(c.input) + count(c.cached) + out;
-    if (tokens && !valid(c.out) && !steps.length && !valid(c.input)) g.splitKnown = false;
+    const unpacked = unpackTokens(c.tokens);
+    const out = valid(c.out) ? c.out : unpacked.out ?? output;
+    const tokens = valid(c.total) ? c.total : unpacked.total !== null ? unpacked.total : spent || count(c.input) + count(c.cached) + out;
+    if (tokens && !valid(c.out) && unpacked.out === null && !steps.length && !valid(c.input)) g.splitKnown = false;
     total += tokens;
     g.total += tokens;
     g.out += Math.min(out, tokens);

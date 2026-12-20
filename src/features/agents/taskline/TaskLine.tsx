@@ -191,16 +191,16 @@ function UsageKey({ a }: { a: LineAgent }) {
   );
 }
 
-/** Everything it said, newest first, each line whole: the original words behind its short row. */
-function Whole({ a, now, scrub }: { a: LineAgent; now: number; scrub: Scrub }) {
-  const lw = lineWords(a);
+/** Everything it said, newest first, each line whole: extra details below the short row (no header duplication). */
+function Whole({ a, scrub }: { a: LineAgent; now: number; scrub: Scrub }) {
+  const hasSplit = a.tokens !== undefined;
   return (
-    <div data-task-line-whole={a.code} style={{ padding: "3px 8px 6px 14px", display: "flex", flexDirection: "column", gap: 4, borderLeft: `3px solid ${a.colour}`, margin: "0 6px 4px", background: "rgba(255,255,255,.035)", borderRadius: 6 }}>
-      <span style={{ display: "flex", flexWrap: "wrap", gap: 6, color: SOFT, fontSize: 10.5 }}>
-        <span>{scrub(a.label)}</span>{modelWords(a.model, a.effort) ? <span>· {scrub(modelWords(a.model, a.effort))}</span> : null}<span>· {PHASE_WORD[a.phase]}</span>
-        {a.tokens !== undefined ? <span>· {tokWords(a.tokens)} tokens ({tokWords(a.out)} written, {tokWords(Math.max(0, (a.tokens ?? 0) - (a.out ?? 0)))} read)</span> : null}
-      </span>
-      {a.busy && lw.live ? <span data-task-line-live="" style={{ display: "flex", alignItems: "center", gap: 5, color: "#96dcff" }}><LiveIcon words={lw.words} /><span style={{ overflowWrap: "anywhere" }}>{scrub(lw.words)}</span>{a.since ? <span style={{ marginLeft: "auto", fontVariantNumeric: "tabular-nums" }}>{elapsed(now - a.since)}</span> : null}</span> : null}
+    <div data-task-line-whole={a.code} style={{ padding: "4px 8px 6px 14px", display: "flex", flexDirection: "column", gap: 4, borderLeft: `3px solid ${a.colour}`, margin: "0 6px 4px", background: "rgba(255,255,255,.035)", borderRadius: 6 }}>
+      {hasSplit ? (
+        <span style={{ display: "flex", flexWrap: "wrap", gap: 6, color: SOFT, fontSize: 10.5 }}>
+          <span>{tokWords(a.out)} written · {tokWords(Math.max(0, (a.tokens ?? 0) - (a.out ?? 0)))} read</span>
+        </span>
+      ) : null}
       <Steers a={a} scrub={scrub} full />
       {a.events.length ? a.events.slice().reverse().map((e, i) => (
         <div key={e.iso + i} data-task-line-event={e.status} style={{ overflowWrap: "anywhere", borderTop: i ? `1px solid ${EDGE}` : 0, paddingTop: i ? 3 : 0 }}>
