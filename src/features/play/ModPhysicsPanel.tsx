@@ -1,51 +1,58 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, ChevronUp, GripVertical, Orbit, Zap } from "lucide-react";
-import { Button, Kbd, Slider, Switch } from "@/core/ui";
+import { GripVertical, Orbit, X } from "lucide-react";
+import { Button, Kbd, Segmented, Slider, Switch } from "@/core/ui";
 import { ctxProps } from "@/core/context-menu/ctx";
 import type { ModelStage } from "../models/viewer";
 import { bindModPhysics, useModPhysics } from "./modPhysics";
 import { bindPortalReflect, usePortalReflect } from "./portalReflect";
 import { bindTreePhysics } from "./treePhysics";
+import { usePowerSlam } from "./powerSlam";
 
-type Point = { left: number; top: number };
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
+const panels = {
+  Move: { icon: "🏃", title: "Movement" },
+  Speed: { icon: "⚡", title: "Speedster" },
+  Ring: { icon: "💍", title: "Lantern Ring Abilities" },
+};
+export type PanelId = keyof typeof panels;
 
-// Work in the host's local pixels, including when the floating viewer is scaled.
-// Keep the requested drag point in the nearest available strip around Ballistics.
-function position(node: HTMLElement, desired: Point | null, open: boolean) {
-  const host = node.parentElement!, cs = getComputedStyle(host);
-  const inset = (key: string) => parseFloat(cs.getPropertyValue(key)) || 0;
-  const hotbar = host.querySelector<HTMLElement>("[data-play-hotbar]");
-  const gun = host.querySelector<HTMLElement>("[data-ballistics]");
-  const right = host.clientWidth - inset("--pane-right") - inset("--lab-w") - inset("--rate-w") - 8;
-  const bottom = (hotbar?.offsetTop ?? host.clientHeight) - 6;
-  const width = (open ? 18 : 9.5) * parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const areas = gun ? [
-    [gun.offsetLeft + gun.offsetWidth + 6, 6, right, bottom],
-    [6, 6, gun.offsetLeft - 6, bottom],
-    [6, 6, right, gun.offsetTop - 6],
-    [6, gun.offsetTop + gun.offsetHeight + 6, right, bottom],
-  ] as const : [[6, 6, right, bottom]] as const;
-  let best = Infinity;
-  for (const [x, y, r, b] of areas) {
-    const w = Math.min(width, r - x), h = Math.min(node.scrollHeight + 2, b - y);
-    if (w < 108 || h < 28) continue;
-    const aim = desired ?? { left: right - w - 4, top: 8 };
-    const left = clamp(aim.left, x, r - w), top = clamp(aim.top, y, b - h);
-    const score = Math.hypot(left - aim.left, top - aim.top) + 8 * (width - w + node.scrollHeight + 2 - h);
-    if (score >= best) continue;
-    best = score;
-    Object.assign(node.style, { left: left + "px", top: top + "px", width: w + "px", maxHeight: (b - y) + "px" });
-  }
+export function openPanel(list: PanelId[], id: PanelId): PanelId[] {
+  return list.includes(id) ? list.filter(item => item !== id) : [...list.slice(-1), id];
 }
 
-export function ModPhysicsPanel({ stage, hidden, speed }: { stage: ModelStage | null; hidden: boolean; speed: number }) {
+const landingModes = ["dissolve", "plough", "stop"] as const;
+function selectLanding(value: string) {
+  const mode = landingModes.find(mode => mode === value);
+  if (mode) usePowerSlam.getState().setMode(mode);
+}
+
+type Point = { left: number; top: number };
+const clamp = (v: number, hi: number) => Math.max(0, Math.min(v, hi));
+
+// The stack supplies the initial positions. Drag offsets are in local pixels, even in a scaled viewer.
+function move(node: HTMLElement, point: Point) {
+  const stack = node.parentElement!, host = stack.parentElement!;
+  const left = clamp(point.left, host.clientWidth - node.offsetWidth);
+  const top = clamp(point.top, host.clientHeight - node.offsetHeight);
+  node.style.transform = `translate(${left - stack.offsetLeft - node.offsetLeft}px, ${top - stack.offsetTop - node.offsetTop}px)`;
+}
+
+type Props = {
+  stage: ModelStage | null;
+  hidden: boolean;
+  speed: number;
+  superSpeed: boolean;
+  openPanels: PanelId[];
+  togglePanel: (id: PanelId) => void;
+};
+
+export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, togglePanel }: Props) {
   const s = useModPhysics();
-  const [open, setOpen] = React.useState(false);
-  const panel = React.useRef<HTMLDivElement>(null);
-  const drag = React.useRef<Point | null>(null), desired = React.useRef<Point | null>(null);
+  const mode = usePowerSlam(state => state.mode);
+  const layer = React.useRef<HTMLDivElement>(null);
+  const positions = React.useRef(new WeakMap<HTMLElement, Point>());
+  const drag = React.useRef<Point | null>(null);
   const player = stage?.flyer?.player;
   const trees = React.useRef<ReturnType<typeof bindTreePhysics> | null>(null);
   const portals = React.useRef<ReturnType<typeof bindPortalReflect> | null>(null);
@@ -81,20 +88,63 @@ export function ModPhysicsPanel({ stage, hidden, speed }: { stage: ModelStage | 
     };
   }, [stage, player]);
 
+  const gunHeld = stage?.playKit()?.holdsGun();
   React.useLayoutEffect(() => {
     if (hidden) return;
-    const node = panel.current!, host = node.parentElement!;
-    const fit = () => position(node, desired.current, open);
+    const box = layer.current!, host = box.parentElement!;
+    const root = host.closest("[data-float-model]") ?? host;
+    const rail = box.querySelector<HTMLElement>("[data-mod-physics]")!;
+    const stack = box.querySelector<HTMLElement>("[data-physics-stack]")!;
+    const bar = host.querySelector<HTMLElement>("[data-play-hotbar]");
+    const gun = host.querySelector<HTMLElement>("[data-ballistics]");
+    const fit = () => {
+      const rect = box.getBoundingClientRect();
+      if (!rect.width) return;
+      const scale = box.clientWidth / rect.width;
+      const bottom = (bar?.offsetTop ?? host.clientHeight) - 6;
+      box.style.height = Math.max(64, bottom) + "px";
+      let left = 8;
+      // Wrapped sandbox columns can extend past their container.
+      for (const icon of root.querySelectorAll("[data-sandbox-panels] > *, [data-sandbox-panels]")) {
+        const r = icon.getBoundingClientRect();
+        const edge = (r.right - rect.left) * scale;
+        if (r.height && (r.left - rect.left) * scale < left + rail.offsetWidth && edge + rail.offsetWidth + 8 < box.clientWidth)
+          left = Math.max(left, edge + 6);
+      }
+      let top = (box.clientHeight - rail.offsetHeight) / 2;
+      let right = box.clientWidth;
+      if (gun) {
+        const edge = gun.offsetLeft + gun.offsetWidth + 6;
+        const below = gun.offsetTop + gun.offsetHeight + 6;
+        if (gun.offsetLeft < left + rail.offsetWidth && edge > left) {
+          if (below + rail.offsetHeight <= box.clientHeight) top = Math.max(top, below);
+          else if (edge + rail.offsetWidth + 160 < right) left = edge;
+        }
+        // Keep the top-right dock clear when Ballistics is dragged across it.
+        if (right - edge < 180 && gun.offsetLeft > left + rail.offsetWidth + 180)
+          right = gun.offsetLeft - 6;
+      }
+      rail.style.left = left + "px";
+      rail.style.top = top + "px";
+      stack.style.right = (box.clientWidth - right) + "px";
+      stack.style.width = Math.max(160, right - left - rail.offsetWidth - 6) + "px";
+      for (const panel of stack.querySelectorAll<HTMLElement>("[data-physics-panel]")) {
+        const point = positions.current.get(panel);
+        if (point) move(panel, point);
+      }
+    };
     const resize = new ResizeObserver(fit), moved = new MutationObserver(fit);
     resize.observe(host);
-    resize.observe(node);
-    for (const neighbour of host.querySelectorAll<HTMLElement>("[data-ballistics],[data-play-hotbar]")) {
+    resize.observe(rail);
+    for (const panel of stack.children) resize.observe(panel);
+    for (const neighbour of [bar, gun, root.querySelector("[data-sandbox-panels]")]) {
+      if (!neighbour) continue;
       resize.observe(neighbour);
-      moved.observe(neighbour, { attributes: true, attributeFilter: ["style"] });
+      moved.observe(neighbour, { attributes: true, attributeFilter: ["style"], childList: true });
     }
     fit();
     return () => { resize.disconnect(); moved.disconnect(); };
-  }, [open, hidden, stage, stage?.playKit()?.holdsGun()]);
+  }, [openPanels, hidden, stage, gunHeld]);
 
   const toggle = (key: "slideEnabled" | "timeSlowEnabled" | "waterRunEnabled" | "verletRopeEnabled", title: string) =>
     <label className="flex items-center justify-between gap-2 font-medium">
@@ -109,41 +159,27 @@ export function ModPhysicsPanel({ stage, hidden, speed }: { stage: ModelStage | 
     </div>;
   };
   if (hidden) return null;
-  return <div ref={panel} data-mod-physics="" {...ctxProps("mod-physics", "play")}
-    className="absolute right-3 top-2 z-10 max-w-full select-none overflow-auto overscroll-contain rounded-xl border border-border-strong bg-panel/95 text-plain text-fg shadow-lg backdrop-blur-md tabular-nums"
-    onWheel={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
-    <div className="sticky top-0 z-10 flex items-center gap-1 bg-panel p-1">
-      <Button variant="ghost" size="xs" aria-label="Move Mod Physics panel" className="touch-none cursor-grab active:cursor-grabbing"
-        onPointerDown={e => {
-          if (e.button !== 0) return;
-          const rect = panel.current!.getBoundingClientRect();
-          drag.current = { left: e.clientX - rect.left, top: e.clientY - rect.top };
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={e => {
-          if (!drag.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-          const node = panel.current!, host = node.parentElement!, r = host.getBoundingClientRect();
-          desired.current = { left: (e.clientX - r.left - drag.current.left) * host.clientWidth / r.width,
-            top: (e.clientY - r.top - drag.current.top) * host.clientHeight / r.height };
-          position(node, desired.current, open);
-        }}
-        onLostPointerCapture={() => { drag.current = null; }}><GripVertical /></Button>
-      <Button variant="ghost" size="xs" className="min-w-0 flex-1" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Zap className="text-accent" />Mod Physics{open ? <ChevronUp /> : <ChevronDown />}
-      </Button>
-    </div>
-    {open && <div className="space-y-3 px-3 pb-3">
+  const contents = {
+    Move: (
       <section className="space-y-1">
         {toggle("slideEnabled", "Titanfall Slide & Slide-Hop")}
         <div className="flex justify-between text-small text-fg-muted">Crouch while sprinting<b className="text-accent">{speed.toFixed(1)} blocks/s</b></div>
       </section>
-      <section className="space-y-2 border-y border-border py-2">
+    ),
+    Speed: (
+      <section className="space-y-2">
+        <label className="flex items-center justify-between gap-2 font-medium">Super Speed
+          <Switch data-super-speed="" aria-label="Super Speed" size="sm" checked={superSpeed} disabled={!player}
+            onCheckedChange={on => { if (player) player.superSpeed = on; }} />
+        </label>
         {toggle("timeSlowEnabled", "Speedster Time-Slow Bubble")}
         <p className="text-small text-fg-muted">Turn on Super Speed and sprint to slow nearby objects or run on water.</p>
         {slider("timeSlowRadius", "Radius", 4, 24, " blocks")}
         {slider("timeSlowScale", "Time Scale", 10, 60, "%")}
         {toggle("waterRunEnabled", "Water Running")}
       </section>
+    ),
+    Ring: <>
       <section className="space-y-1">
         {toggle("verletRopeEnabled", "16-Seg Verlet Rope")}
         <p className="text-small text-fg-muted">Hold <Kbd>x</Kbd> to swing from a block or pull a mob.</p>
@@ -171,6 +207,59 @@ export function ModPhysicsPanel({ stage, hidden, speed }: { stage: ModelStage | 
         </div>
       </section>
       <Button className="w-full" size="sm" disabled={!player} onClick={s.dropBlackHole}><Orbit />Drop Black Hole</Button>
-    </div>}
+      <section className="space-y-1 border-t border-border pt-2">
+        <h3 className="font-medium">Power Landing Mode</h3>
+        <Segmented size="xs" aria-label="Power Landing Mode" value={mode} onChange={selectLanding}
+          options={landingModes.map(value => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }))} />
+      </section>
+    </>,
+  };
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  return <div ref={layer} {...ctxProps("mod-physics", "play")}
+    className="pointer-events-none absolute left-0 top-0 z-10 select-none text-plain text-fg tabular-nums"
+    style={{ right: "calc(var(--pane-right, 0px) + var(--lab-w, 0px) + var(--rate-w, 0px) + 8px)" }}
+    onWheel={stop} onPointerDown={stop} onPointerUp={stop}>
+    <div data-mod-physics="" role="group" aria-label="Play abilities"
+      className="pointer-events-auto absolute flex max-h-full flex-col gap-1 overflow-auto rounded-xl border border-border-strong bg-panel/95 p-1 shadow-lg">
+      {(Object.keys(panels) as PanelId[]).map(id => {
+        const active = openPanels.includes(id);
+        return <Button key={id} size="xs" variant={active ? "subtle" : "ghost"} aria-pressed={active}
+          title={panels[id].title} className="h-11 shrink-0 flex-col" onClick={() => togglePanel(id)}>
+          <span aria-hidden="true" className="text-base leading-none">{panels[id].icon}</span>{id}
+        </Button>;
+      })}
+    </div>
+    <div data-physics-stack="" className="absolute right-0 top-2 flex max-h-[calc(100%-0.5rem)] max-w-72 flex-col gap-2">
+      {openPanels.map(id => <section key={id} data-physics-panel={id} aria-label={panels[id].title}
+        className="pointer-events-auto relative flex min-h-8 flex-col overflow-hidden rounded-xl border border-border-strong bg-panel/95 shadow-lg backdrop-blur-md focus-within:z-10">
+        <div className="flex shrink-0 items-center gap-1 bg-panel p-1">
+          <Button variant="ghost" size="xs" aria-label={`Drag ${panels[id].title}`} className="min-w-0 flex-1 touch-none cursor-grab justify-start active:cursor-grabbing"
+            onPointerDown={e => {
+              if (e.button !== 0) return;
+              const rect = e.currentTarget.closest("section")!.getBoundingClientRect();
+              drag.current = { left: e.clientX - rect.left, top: e.clientY - rect.top };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={e => {
+              if (!drag.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+              const box = layer.current!, r = box.getBoundingClientRect();
+              const panel = e.currentTarget.closest("section")!;
+              const point = {
+                left: (e.clientX - r.left - drag.current.left) * box.clientWidth / r.width,
+                top: (e.clientY - r.top - drag.current.top) * box.clientHeight / r.height,
+              };
+              positions.current.set(panel, point);
+              move(panel, point);
+            }}
+            onLostPointerCapture={() => { drag.current = null; }}>
+            <GripVertical /><span className="truncate text-fg">{panels[id].title}</span>
+          </Button>
+          <Button variant="ghost" size="iconXs" aria-label={`Close ${panels[id].title}`} onClick={() => togglePanel(id)}><X /></Button>
+        </div>
+        <div className="space-y-3 overflow-auto overscroll-contain px-3 pb-3">
+          {contents[id]}
+        </div>
+      </section>)}
+    </div>
   </div>;
 }
