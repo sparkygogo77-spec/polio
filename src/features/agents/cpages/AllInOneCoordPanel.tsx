@@ -6,7 +6,8 @@
  * Every box is drag-reorderable, collapsible, and resizable so J can organize freely, with
  * actively running LLMs pinned right at the top instead of boring inactive chat status.
  */
-import { badge, GroupQuestions, LaneStrip, SenderUsage } from "./Conversation";
+import { badge, GroupQuestions, SenderUsage } from "./Conversation";
+import { groupNotes, LiveDock } from "../coordpanel/CoordGroupChat";
 import * as React from "react";
 import { HELPER_ORIGIN } from "../context";
 
@@ -22,8 +23,14 @@ type UsageChat = {
   lastSeen: string; kit: string;
 };
 type CoordProfile = { id: string; code: string; name: string; icon: string; colour: string; role: string; state: string; statusLine: string; questions: number };
-type GroupMessage = { id: string; at: string; fromId: string; to: string; replyTo: string | null; text: string; refs: { kind: string; id: string; label: string }[] };
+type GroupMessage = { from?: string; id: string; at: string; fromId: string; to: string; replyTo: string | null; text: string; refs: { kind: string; id: string; label: string }[] };
 type Mode = "deck" | "studio" | "rail" | "lanes";
+function normalizeMessages(messages: GroupMessage[] = []) {
+  return (messages ?? []).filter(m => m?.id).map(m => ({
+    ...m, fromId: m.fromId || m.from || "", to: m.to || "all", text: m.text ?? "",
+  }));
+}
+
 type BoxId = "live" | "quotas" | "groupchat" | "panes";
 
 const MODE_KEY = "polio.cpanel.allinone.mode.v1";
@@ -111,12 +118,12 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
       if (ur.ok) {
         const u = (await ur.json()) as { providers?: ProviderQuota[]; chats?: UsageChat[] };
         if (Array.isArray(u.providers)) setProviders(u.providers);
-        if (Array.isArray(u.chats)) setChats(u.chats);
+        if (Array.isArray(u.chats)) setChats(u.chats.filter(c => c?.id));
       }
       if (gr.ok) {
         const g = (await gr.json()) as { coordinators?: CoordProfile[]; messages?: GroupMessage[] };
-        if (Array.isArray(g.coordinators)) setCoords(g.coordinators);
-        if (Array.isArray(g.messages)) setMessages(g.messages);
+        if (Array.isArray(g.coordinators)) setCoords((g.coordinators ?? []).filter(c => c?.id));
+        if (Array.isArray(g.messages)) setMessages(normalizeMessages(g.messages));
       }
     } catch { /* helper offline */ }
   }, []);
@@ -139,8 +146,8 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
       });
       const j = (await r.json()) as { ok?: boolean; state?: { coordinators: CoordProfile[]; messages: GroupMessage[] } };
       if (r.ok && j.ok && j.state) {
-        setCoords(j.state.coordinators);
-        setMessages(j.state.messages);
+        setCoords((j.state.coordinators ?? []).filter(c => c?.id));
+        setMessages(normalizeMessages(j.state.messages));
         setDraft("");
       }
     } catch { /* ignore */ }
@@ -159,6 +166,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   const inactiveChats = React.useMemo(() => filteredChats.filter((c) => !activeNow.some((a) => a.id === c.id)).slice(0, 14), [filteredChats, activeNow]);
 
   const byCoord = React.useMemo(() => new Map(coords.map((c) => [c.id, c])), [coords]);
+  const notes = React.useMemo(() => groupNotes(messages), [messages]);
   const shownMsgs = React.useMemo(
     () => (filter === "all" ? messages : messages.filter((m) => m.fromId === filter || m.to === filter || m.to === "all")),
     [messages, filter],
@@ -277,17 +285,18 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
               </button>
             ))}
           </div>
-          <LaneStrip/>
+          <LiveDock profiles={coords}/>
           <div ref={log} role="log" onScroll={e=>{const el=e.currentTarget; pinned.current=el.scrollHeight-el.clientHeight-el.scrollTop<45}} className="flex flex-col gap-3" style={{ height: 320, minHeight: 110, maxHeight: 420, resize: "vertical", overflowY: "auto", paddingRight: 2 }}>
             {shownMsgs.slice(-18).map((m) => {
-              const fromId = m.fromId || (m as { from?: string }).from || "antigravity-neon-1";
+              const fromId = m.fromId;
+              const note = notes.get(m.id);
               const to = m.to || "all";
               const me = fromId === "j";
               const s = byCoord.get(fromId);
               return (
                 <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: me ? "flex-end" : "flex-start", gap: 2 }}>
-                  <span className="rounded-full bg-panel px-2 py-1 text-plain text-fg-muted" title={new Date(m.at).toLocaleString()}>{me ? "You (J)" : badge(fromId,s?.name)}{to !== "all" ? ` → @${to}` : ""} · {agoShort(m.at)}{!me && <SenderUsage id={fromId}/>}</span>
-                  <div style={{ maxWidth: "90%", whiteSpace:"pre-wrap", overflowWrap:"anywhere", padding: "9px 12px", borderRadius: me ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: me ? "#2563eb" : "#18223a", border: `1px solid ${me ? "transparent" : `${s?.colour ?? "#fff"}44`}`, fontSize: 12, lineHeight: 1.38 }}>
+                  <span className="rounded-full bg-panel px-2 py-1 text-plain text-fg-muted" title={new Date(m.at).toLocaleString()}>{note ? <b style={{color:note.color}}>{note.label} · You (J)</b> : badge(fromId,s?.name)}{to !== "all" ? ` → @${to}` : ""} · {agoShort(m.at)}{!me && <SenderUsage id={fromId}/>}</span>
+                  <div style={{ maxWidth: "90%", whiteSpace:"pre-wrap", overflowWrap:"anywhere", padding: "9px 12px", borderRadius: me ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: note?.background ?? "#18223a", border: `1px solid ${me ? "transparent" : `${s?.colour ?? "#fff"}44`}`, fontSize: 12, lineHeight: 1.38 }}>
                     {m.text}
                   </div>
                 </div>

@@ -1,16 +1,11 @@
 "use client";
-/**
- * 📋 QHUB2 (J, 29 Nov 05:27, look B of round qhub-look-1: "when questions come up i want them routed here into the chat
- * with my main coordinator, I want the coordinator to start referencing the chats individually linked in this chat here
- * in the builder"). One card in the green coordinator's chat, just over its line: the open question, the chat that asked
- * it (a link that opens that chat), its options as letters that swap the one on the board, Choose, Tweak and Skip, and
- * Previous / Next through every open question, one at a time. The board shows the option big (the strip across it).
- */
+import { Button } from "@/core/ui";
+import { useLive } from "../feed";
 import React from "react";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { useTextZoom } from "../inbox/BoardLookBar";
 import type { Slide } from "../manager";
-import { isRated, optionsOf, rateKey, sendOf } from "../RoundSwap";
+import { isRated, pickPicture, optionsOf, rateKey, sendOf } from "../RoundSwap";
 import { oldHelperSkip, useShownOption } from "../shownOption";
 import { openChatLink } from "../panel/TurnAsk";
 import { post } from "../panel/MessageVoid";
@@ -58,9 +53,33 @@ export function QuestionInChat({ slides, openAt, ...rest }: QuestionInChatProps)
   );
 }
 
+export function CompactQuestion({ title, badge, src, onOpen, children, hint }: {
+  title: string; badge: React.ReactNode; src?: string; onOpen: () => void;
+  children: React.ReactNode; hint?: string;
+}) {
+  return <div data-compact-question="" className="flex min-w-0 items-center gap-2 rounded-lg bg-panel px-2 py-1 text-fg">
+    {src && <img key={src} alt="" src={src} width={28} height={28} style={{width:28,height:28}} className="shrink-0 rounded object-cover"
+      onError={e => { e.currentTarget.hidden = true; }} />}
+    <div className="min-w-0 flex-1">
+      <div className="flex items-center gap-1 text-plain">
+        <span className="max-w-[42%] truncate rounded bg-accent-soft px-1 text-accent">{badge}</span>
+        <Button size="xs" variant="ghost" data-chat-question-title="" title={title} onClick={onOpen} className="min-w-0 !h-5 !px-0">
+          <span className="truncate">{title}</span>
+        </Button>
+      </div>
+      <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap [&_button]:shrink-0 [&_button]:!h-5 [&_button]:!rounded-full [&_button]:!px-2">
+        {children}
+        <Button size="xs" variant="outline" title={hint || title} onClick={onOpen}>Open ↗</Button>
+      </div>
+    </div>
+  </div>;
+}
+
 function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, inLine = false }: Omit<QuestionInChatProps, "slides" | "openAt"> & { s: Slide; at: number; onBoard: boolean }) {
   /* 🔠 QBOARD 2: J's text size from the Questions board. */
   const zoom = useTextZoom();
+  const base = useLive(x => x.lanes.base);
+  const [expanded, expand] = React.useState(false);
   const shown = useShownOption((x) => x.shown);
   const [says, setSays] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -77,7 +96,8 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const active = onBoard && shown && shown.id === s.id ? shown.key : sel;
   const chat = s.chat;
   /* 🎨 CHATLOOK: who asks, by its own icon (a colour emoji) and in its own colour. */
-  const from = chat ? [chat.emoji ? iconOf(chat.emoji) : "", chat.code || chat.name].filter(Boolean).join(" ") : s.who;
+  const identity = [chat?.id, chat?.name, chat?.model, s.who].join(" ");
+  const from = /^neon:|astra|codex/i.test(identity) ? "✦ Astra" : /neon|gemini/i.test(identity) ? "⚡ Neon" : /opus/i.test(identity) ? "🟠 Opus" : chat ? [chat.emoji ? iconOf(chat.emoji) : "", chat.code || chat.name].filter(Boolean).join(" ") : s.who;
   const fromTone = tones ?? "#ffd479";
   const link = chat ? openChatLink(chat.id) : "";
   const letter = (k: number) => { const o = options[k]; if (o) onShow(at, o.key); };
@@ -106,25 +126,18 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   return (
     <div data-chat-question={s.id} data-text-zoom={zoom} data-chat-question-in-line={inLine ? "1" : "0"} data-chat-question-on-board={onBoard ? "1" : "0"} title="Open it big in the workspace"
       onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, input")) onShow(at, null); }}
-      style={{ zoom, cursor: "pointer", position: "relative", zIndex: 1, ...(inLine ? { margin: "2px 10px 2px 0", padding: "6px 0 4px", borderTop: `1px solid ${tone}88` } : { margin: "6px 10px 4px", padding: "8px 10px", borderRadius: 9, border: `1px solid ${tone}`, background: "rgba(20,14,4,.92)", boxShadow: `0 0 8px ${tone}44` }), display: "flex", flexDirection: "column", gap: 6, fontSize: 11.5, color: "#f3eefc" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-        <span style={{ color: tone, fontWeight: 700 }}>Question</span>
-        {link
-          ? <a data-chat-question-from={chat!.id} href={link} title={`Open ${from}'s chat`} data-chat-tone={fromTone} style={{ color: fromTone, fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{from}</a>
-          : <span data-chat-question-from="" data-chat-tone={fromTone} style={{ color: fromTone, fontWeight: 700 }}>{from}</span>}
-        <DeleteQuestion id={s.id} title={s.title} what={s.kind === "round" ? "picture round" : "question"} style={{ marginLeft: "auto" }} />
-      </div>
-      <button type="button" data-chat-question-title="" title="Open it big in the workspace" onClick={() => onShow(at, null)}
-        style={{ all: "unset", cursor: "pointer", fontWeight: 700, fontSize: 16, lineHeight: 1.3, overflowWrap: "anywhere" }}>{s.title}</button>
-      {options.length ? (
-        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-          {options.map((o, k) => (
-            <button key={o.key} type="button" data-chat-question-letter={o.key} aria-pressed={active === o.key} title={o.desc ? `${o.label}: ${o.desc}` : o.label} onClick={() => { setSel(o.key); letter(k); }}
-              style={{ ...btn("#fff", active === o.key), minWidth: 28 }}>{o.key.toUpperCase()}{active === o.key && o.label && o.label !== o.key ? ` · ${o.label.slice(0, 18)}` : ""}</button>
-          ))}
-        </div>
-      ) : null}
-      <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+      style={{ zoom, minWidth: 0 }}>
+      <CompactQuestion title={s.title} src={pickPicture(s, base)} onOpen={() => { expand(true); onShow(at, active ?? null); }}
+        badge={link
+          ? <a data-chat-question-from={chat!.id} href={link} title={from} style={{color:fromTone}}>{from}</a>
+          : <span data-chat-question-from="">{from || "Agent"}</span>}>
+        {options.map((o,k) => <Button key={o.key} size="xs" variant={active===o.key?"primary":"outline"}
+          data-chat-question-letter={o.key} aria-pressed={active===o.key} title={[o.label,o.desc].filter(Boolean).join(": ")}
+          onClick={() => { setSel(o.key); expand(true); letter(k); }}>{o.key.toUpperCase()}</Button>)}
+      </CompactQuestion>
+      {(expanded || onBoard) && <div className="flex flex-wrap items-center gap-1 py-1">
+        <Button size="xs" onClick={() => { expand(false); if (onBoard) onDone(); }}>Close</Button>
+        <DeleteQuestion id={s.id} title={s.title} what={s.kind === "round" ? "picture round" : "question"} />
         {active ? <VerdictButtons question={rateKey(s, options.find((x) => x.key === active) ?? {})} option={active} words={!isRated(s)} disabled={busy} size="tiny" subject={`${s.title} ${options.find((x) => x.key === active)?.label ?? ""}`} /> : null}
         <SendRound {...sendOf(s, onChoose)} />
         <button type="button" data-chat-question-tweak="" title={`Type in the line: it goes to ${from} with this question${active ? ` and ${active.toUpperCase()}` : ""}`} onClick={() => { setTweakOn((t) => !t); if (!tweakOn) { onTweak(at); setTimeout(() => ownRef.current?.focus(), 60); } }} style={btn(tone)}>Tweak</button>
@@ -140,7 +153,7 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
         ) : null}
         {s ? pp.row : null}
         {says ? <span data-chat-question-says="" role="status" style={{ color: "#cfc6e6", fontSize: 10.5 }}>{says}</span> : null}
-      </div>
+      </div>}
     </div>
   );
 }

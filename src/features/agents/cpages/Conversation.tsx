@@ -13,7 +13,8 @@ import { dotsOf, doneWords } from "../coordpanel/taskDots";
 import { chatsAbout, isOpen, pictureUrl, type LanesFeed } from "../lanes";
 import type { Slide } from "../manager";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
-import { AskPic } from "@/features/rounds/AskPic";
+import { CompactQuestion } from "../coordpanel/QuestionInChat";
+import { LiveDock, noteStyle } from "../coordpanel/CoordGroupChat";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
 import { Button } from "@/core/ui";
 import { nowOf, type LiveChat } from "../replies/coordLive";
@@ -23,7 +24,7 @@ import { keepSentNotes, useSentNotes } from "../coordpanel/sentNotes";
 import { astraName } from "../taskline/GroupChat";
 
 type Reply = { id:string; root:string; who:string; text:string };
-type GroupMsg = { id:string; at:string; fromId:string; to:string; text:string };
+type GroupMsg = { from?:string; id:string; at:string; fromId:string; to:string; text:string };
 type TargetKey = "neon" | "astra" | "group";
 const sessionKey="astra.notes.compose.v1";
 export const defaultTarget: TargetKey = "group";
@@ -56,7 +57,7 @@ export function SenderUsage({id}:{id?:string|null}) {
   const feed = useLive(s=>s.lanes.feed);
   const lane = React.useMemo(()=>{
     if (!safeId) return undefined;
-    const people = feed?.coordinators.flatMap(c=>c.chats ?? []).filter(c=>c && !c.hidden && !c.archived);
+    const people = feed?.coordinators?.flatMap(c=>c?.chats ?? []).filter(c=>c && !c.hidden && !c.archived);
     const key = safeId.toLowerCase();
     return people?.find(c=>c.id===safeId || c.code?.toLowerCase()===key)
       ?? people?.find(c=>(c.name ?? "").toLowerCase()===key || (key==="astra" && c.code==="C96"));
@@ -74,9 +75,10 @@ export function LaneStrip() {
   useTokensLive();
   const tokens = useTokenStore(s => s.byId);
   const feed = useLive(s => s.lanes.feed), priv = usePrivate(s => s.on);
-  const people = React.useMemo(() => new Map(feed?.coordinators.flatMap(c => c.chats.map(x => [x.id, x] as const))), [feed]);
+  const people = React.useMemo(() => new Map(feed?.coordinators?.flatMap(c => (c?.chats ?? []).filter(x=>x?.id).map(x => [x.id, x] as const))), [feed]);
   const now = Date.now();
   const lanes = Object.values(tokens).flatMap(chat => {
+    if (!chat?.id) return [];
     const person = people.get(chat.id);
     if (person?.hidden || person?.archived) return [];
     const status = laneStatus(chat, now, person?.contextPct);
@@ -102,17 +104,18 @@ export function LaneStrip() {
 }
 
 export function questionCards(feed: LanesFeed, slides: Slide[], tokens: Record<string, TokenChat>) {
-  const unique = new Map(slides.map(s => [s.id, s]));
+  const unique = new Map(slides.filter(s=>s?.id).map(s => [s.id, s]));
   for (const d of feed.questions) {
+    if (!d?.id) continue;
     if (!isOpen(d)) { unique.delete(d.id); continue; }
-    if (!unique.has(d.id)) unique.set(d.id, {kind:"question", id:d.id, title:d.question, who:d.about, chat:chatsAbout(feed,d.about)[0], d});
+    if (!unique.has(d.id)) unique.set(d.id, {kind:"question", id:d.id, title:d.question, who:d.about, chat:d.about ? chatsAbout(feed,d.about)[0] : undefined, d});
   }
   return [...unique.values()].flatMap(s => {
     if (s.kind==="round" && s.r.chosen) return [];
     const options = s.kind==="round" ? s.r.options : s.d.options;
     const at = Date.parse(s.kind==="round" ? s.r.at || "" : s.d.asked || s.d.askedAt);
     const owner = (s.kind==="question" && s.d.owner) || s.chat?.id || (s.kind==="round" ? s.r.lane : s.d.about);
-    const run = tokens[owner]?.turns?.findLast(t => t.at <= at);
+    const run = tokens[owner ?? '']?.turns?.findLast(t => t.at <= at);
     return [{s, owner, at, options, picture:options.find(o => o.picture)?.picture, model:options.find(o => o.glb), usage:run?.tokens}];
   }).sort((a,b) => (a.at || 0)-(b.at || 0));
 }
@@ -135,20 +138,22 @@ function QuestionCard({card, base}: {card: ReturnType<typeof questionCards>[numb
       requestRound("rounds");
     }
   }
-  return <article data-chat-question={s.id} className="flex shrink-0 items-start gap-3 rounded-xl border border-accent/30 bg-panel p-3 text-fg">
-    {picture && <AskPic src={pictureUrl(base,picture)} style={{width:72,height:64,borderRadius:8,flex:"none"}}/>}
-    <div className="min-w-0 flex-1 space-y-1.5 whitespace-normal break-words">
-      <div className="text-plain text-fg-muted">{scrub(priv,badge(owner,s.who))} · {model?"◈ 3D model":picture?"Image":"Question"}{usage!=null && " · "+tok(usage)+" tok/run"}</div>
-      <strong className="block text-large">{scrub(priv,s.title)}</strong>
-      <div className="flex flex-wrap items-center gap-1">
-        {options.map(o => visual ? <span key={o.key} title={scrub(priv,o.label)} className="rounded bg-accent-soft px-1.5 text-plain text-accent">{o.key}</span> :
-          <Button key={o.key} size="xs" disabled={busy} aria-pressed={picked.includes(o.key)} variant={picked.includes(o.key)?"primary":"outline"}
-            onClick={()=>pick(picked.includes(o.key)?picked.filter(k=>k!==o.key):s.kind==="question" && s.d.multi===false?[o.key]:[...picked,o.key])}>{o.key} · {scrub(priv,o.label)}</Button>)}
-        {visual ? <Button size="xs" variant="primary" onClick={open}>Open in sandbox ↗</Button> :
-          <Button size="xs" disabled={!picked.length || busy} onClick={async()=>{pending(true); const error=await chooseIn(s,picked.join(", ")); say(error || "Sent"); pending(false)}}>Send answer</Button>}
-      </div>
-      {notice && <small role="status">{notice}</small>}
-    </div>
+  const [expanded, setExpanded] = React.useState(false);
+  const title = scrub(priv,s.title ?? "");
+  return <article data-chat-question={s.id} className="min-w-0 shrink-0">
+    <CompactQuestion title={title} src={picture ? pictureUrl(base,picture) : undefined}
+      badge={scrub(priv,badge(owner,s.who))}
+      hint={visual ? "Open in sandbox" : "Show question and options"}
+      onOpen={visual ? open : ()=>setExpanded(!expanded)}>
+      {options.map(o => visual
+        ? <span key={o.key} title={scrub(priv,o.label ?? "")} className="rounded bg-accent-soft px-1.5 text-plain text-accent">{o.key}</span>
+        : <Button key={o.key} size="xs" disabled={busy} aria-pressed={picked.includes(o.key)} variant={picked.includes(o.key)?"primary":"outline"}
+            onClick={()=>pick(picked.includes(o.key)?picked.filter(k=>k!==o.key):s.kind==="question" && s.d.multi===false?[o.key]:[...picked,o.key])}>{o.key} · {scrub(priv,o.label ?? "")}</Button>)}
+      {!visual && <Button size="xs" disabled={!picked.length || busy} onClick={async()=>{pending(true); const error=await chooseIn(s,picked.join(", ")); say(error || "Sent"); pending(false)}}>Send answer</Button>}
+      <span className="text-plain text-fg-muted">{model?"3D model":picture?"Image":"Question"}{usage!=null && " · "+tok(usage)+" tok/run"}</span>
+    </CompactQuestion>
+    {expanded && <p className="break-words text-large">{title}</p>}
+    {notice && <small role="status">{notice}</small>}
   </article>;
 }
 
@@ -156,7 +161,7 @@ export function GroupQuestions({search=""}:{search?:string}) {
   const {slides,base} = useSlides();
   const feed = useLive(s=>s.lanes.feed), tokens = useTokenStore(s=>s.byId);
   const [count, setCount] = React.useState(2);
-  const cards = React.useMemo(()=>feed ? questionCards(feed,slides,tokens).filter(c=>c.s.title.toLowerCase().includes(search.toLowerCase())) : [],[feed,slides,tokens,search]);
+  const cards = React.useMemo(()=>feed ? questionCards(feed,slides,tokens).filter(c=>(c.s.title ?? "").toLowerCase().includes(search.toLowerCase())) : [],[feed,slides,tokens,search]);
   return <>
     {cards.length>count && <Button size="xs" onClick={()=>setCount(count+4)}>Earlier questions ({cards.length-count})</Button>}
     {cards.slice(-count).map(card=><QuestionCard key={card.s.id} card={card} base={base}/>)}
@@ -170,7 +175,7 @@ export function Conversation({now}:{now:number}) {
   const feed=useLive(s=>s.lanes.feed), priv=usePrivate(s=>s.on);
   const tokens=useTokenStore(s=>s.byId);
   const answers=useAnswers(), sent=useSentNotes(s=>s.list);
-  const people=feed?.coordinators.flatMap(c=>c.chats).filter(c=>!c.archived&&!c.hidden)??[];
+  const people=feed?.coordinators?.flatMap(c=>c?.chats ?? []).filter(c=>c?.id&&!c.archived&&!c.hidden)??[];
   const astraCoord=people.find(c=>c.code==="C96");
   const neonCoord=people.find(c=>c.id==="antigravity-neon-1"||/\bneon\b/i.test(c.code??"")||/\bneon\b/i.test(c.name??""));
   const [whoTo,setWhoTo]=React.useState<TargetKey>(defaultTarget);
@@ -214,20 +219,20 @@ export function Conversation({now}:{now:number}) {
     return ()=>{live=false;window.clearInterval(t)};
   },[]);
   const rows=React.useMemo(()=>{
-    const mine=sent.map(n=>({id:n.id,sender:undefined,root:thread(n.text)||n.id,at:n.at,who:"You",text:clean(n.text),from:ref(n.text),mark:n.to?.label||"Saved",accent:"#155d59"}));
+    const mine=sent.filter(n=>n?.id).map((n,i)=>({note:noteStyle(clean(n.text),i+1),id:n.id,sender:undefined,root:thread(n.text)||n.id,at:n.at,who:"You",text:clean(n.text),from:ref(n.text),mark:n.to?.label||"Saved",accent:"#155d59"}));
     const replies=(answers??[]).map(a=>{
       const parent=sent.find(n=>n.replyNumber===a.n||n.at===a.at);
       const isNeon=/^⚡?\s*Neon\b/i.test(a.words ?? "")||(a.chats ?? []).some(c=>typeof c==="string" && !c.startsWith("neon:") && /neon/i.test(c));
-      const words=a.words.replace(/^(?:Astra(?: A\d+)?|⚡?\s*Neon) · /i,"");
-      const who=isNeon?"⚡ Neon":/^Astra\b/i.test(a.words)?"✦ "+astraName(a.words):badge(a.chats[0]||"Coordinator");
-      return {id:"#"+a.n,root:thread(words)||(parent&&(thread(parent.text)||parent.id))||"#"+a.n,
-        sender:a.chats[0],at:parent?.at?new Date(Date.parse(parent.at)+500).toISOString():a.at,who,text:clean(words),from:parent?.id||ref(words),mark:"#"+a.n+(a.done?"  ✓":""),accent:isNeon?"#143558":"#233650"};
+      const words=(a.words ?? "").replace(/^(?:Astra(?: A\d+)?|⚡?\s*Neon) · /i,"");
+      const who=isNeon?"⚡ Neon":/^Astra\b/i.test(a.words)?"✦ "+astraName(a.words):badge(a.chats?.[0]||"Coordinator");
+      return {note:undefined,id:"#"+a.n,root:thread(words)||(parent&&(thread(parent.text)||parent.id))||"#"+a.n,
+        sender:a.chats?.[0],at:parent?.at?new Date(Date.parse(parent.at)+500).toISOString():a.at,who,text:clean(words),from:parent?.id||ref(words),mark:"#"+a.n+(a.done?"  ✓":""),accent:isNeon?"#143558":"#233650"};
     });
-    const gc=groupMsgs.filter(m=>m && m.fromId!=="j").map(m=>{
-      const fromId=m.fromId || (m as { from?: string }).from || "antigravity-neon-1";
+    const gc=groupMsgs.filter(m=>m?.id && (m.fromId || m.from)!=="j").map(m=>{
+      const fromId=m.fromId || m.from || "";
       const who=badge(fromId);
       const isNeon=who.includes("Neon");
-      return {id:"gc:"+m.id,root:"gc:"+m.id,at:m.at,who,sender:fromId,text:m.text ?? "",from:undefined,mark:"Group",accent:isNeon?"#143558":"#233650"};
+      return {note:undefined,id:"gc:"+m.id,root:"gc:"+m.id,at:m.at,who,sender:fromId,text:m.text ?? "",from:undefined,mark:"Group",accent:isNeon?"#143558":"#233650"};
     });
     return [...mine,...replies,...gc].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
   },[answers,sent,groupMsgs]);
@@ -280,15 +285,15 @@ export function Conversation({now}:{now:number}) {
       <button type="button" data-wounds-launch="" onClick={()=>requestRound("wounds")} style={{color:"#ffcf90",fontSize:11.5}}>Shoot mobs</button>
       <input type="search" aria-label="Search messages" placeholder="Search" value={search} onChange={e=>{stick.current=true;find(e.target.value)}} style={{width:86,marginLeft:"auto"}}/>
     </header>
-    {whoTo==="group" && <LaneStrip/>}
+    {whoTo==="group" && <LiveDock/>}
     <div ref={pane} role="log" aria-label="Messages" onScroll={e=>{const t=e.currentTarget;stick.current=t.scrollHeight-t.scrollTop-t.clientHeight<45}} style={{flex:1,minHeight:0,overflowY:"auto",display:"flex",flexDirection:"column",gap:10,paddingRight:4,overscrollBehavior:"contain"}}>
       {all.length>limit&&<button type="button" onClick={()=>{const el=pane.current,old=el?.scrollHeight??0;more(limit+40);requestAnimationFrame(()=>{if(el)el.scrollTop+=el.scrollHeight-old})}}>Earlier messages</button>}
       {!shown.length&&whoTo!=="group"&&<span>{search?"No matches":"Messages will appear here."}</span>}
       {shown.map(r=>{
-        const mine=r.who==="You",parent=r.from&&rows.find(x=>x.id===r.from);
+        const note=r.note, mine=!!note,parent=r.from&&rows.find(x=>x.id===r.from);
         return <article key={r.id} data-message-id={r.id} style={{alignSelf:mine?"flex-end":"flex-start",maxWidth:"91%",flexShrink:0,overflowWrap:"anywhere"}}>
-          <small style={{display:"block",marginBottom:6,color:"#a8bbd4",fontSize:10,textAlign:mine?"right":"left"}}><b className="rounded-full bg-panel px-2 py-1 text-plain text-fg">{scrub(priv,r.who)}</b> · {clock(r.at)} · {scrub(priv,r.mark)}{r.sender && <SenderUsage id={r.sender}/>}</small>
-          <div style={{background:r.accent,borderRadius:mine?"16px 16px 4px 16px":"16px 16px 16px 4px",padding:"10px 13px",whiteSpace:"pre-wrap",border:r.who==="⚡ Neon"?"1px solid var(--accent)":undefined}}>
+          <small style={{display:"block",marginBottom:6,color:"#a8bbd4",fontSize:10,textAlign:mine?"right":"left"}}><b className="rounded-full bg-panel px-2 py-1 text-plain text-fg" style={{color:note?.color}}>{note && note.label+" · "}{scrub(priv,r.who)}</b> · {clock(r.at)} · {scrub(priv,r.mark)}{r.sender && <SenderUsage id={r.sender}/>}</small>
+          <div style={{background:note?.background ?? r.accent,borderRadius:mine?"16px 16px 4px 16px":"16px 16px 16px 4px",padding:"10px 13px",whiteSpace:"pre-wrap",border:r.who==="⚡ Neon"?"1px solid var(--accent)":undefined}}>
             {parent&&<div style={{borderLeft:"2px solid #70e1d4",marginBottom:5,paddingLeft:7,color:"#cfe1ec",fontSize:11}}>{scrub(priv,parent.who+" · "+parent.text.slice(0,90))}</div>}
             <MessageWords mine={mine}>{scrub(priv,r.text)}</MessageWords>
           </div>
