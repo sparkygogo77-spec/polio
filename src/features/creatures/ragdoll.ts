@@ -70,6 +70,8 @@ function boneOf(box: THREE.Box3): { a: Vec3; b: Vec3; radius: number; mid: THREE
 
 export class Ragdoll {
   private releaseHit?: () => void;
+  private water: Ground | null = null;
+  private wetBones = new Set<BonePose["body"]>();
   private floor: Ground = () => 0;
   private skeleton?: SkeletonRig;
   private motion?: MobMotion;
@@ -99,7 +101,7 @@ export class Ragdoll {
       const hit = opts.hit ?? injury?.hit ?? { direction: opts.push };
       const scenario = opts.scenario ?? injury?.scenario ?? hit.weaponKind ?? "clean";
       const plan = solveMobDeath(kind, scenario, hit);
-      r.floor = ground;
+      r.floor = ground; r.water = water;
       if (plan.motion === "bones") {
         const rig = r.skeleton = injury?.rig ?? new SkeletonRig(body,root,skip);
         if (!injury?.rig) rig.state = plan.state;
@@ -136,7 +138,7 @@ export class Ragdoll {
           for (const p of next.parts) p.local0 = originals.get(p.node) ?? p.local0;
           r.let();
           r.parts = next.parts;
-          r.physics = next.physics; r.creature = next.creature;
+          r.wetBones.clear(); r.physics = next.physics; r.creature = next.creature;
           next.physics = null;
           r.y0 = next.y0; r.size = next.size;
           r.t = r.still = 0; r.lastEnds = new Float64Array(0);
@@ -175,7 +177,7 @@ export class Ragdoll {
     const { createPhysics } = await import("@/features/physics/engine");
     const p = await createPhysics({jointStiffness: 0.04});
     this.physics = p;
-    /* The ground under it and round it, as a height field; the water's surface as one box. */
+    /* The ground under it and round it, as a height field. */
     const all = new THREE.Box3(); for (const f of found) all.union(f.box);
     const s = all.getSize(new THREE.Vector3()), span = Math.max(s.x, s.z) * 1.6 + 4, cx = (all.min.x + all.max.x) / 2, cz = (all.min.z + all.max.z) / 2;
     const n = 48, cell = (span * 2) / (n - 1), heights = new Float32Array(n * n), ox = cx - span, oz = cz - span;
@@ -188,12 +190,44 @@ export class Ragdoll {
     let lift = 0;
     for (const b of bones) for (const e of [b.a, b.b]) { const g = ground(e[0], e[2]); if (g !== null) lift = Math.max(lift, g - (e[1] - b.radius) + 0.02); }
     if (lift > 0) for (const b of bones) { b.a[1] += lift; b.b[1] += lift; }
-    const top = water?.(cx, cz) ?? null;
-    if (top !== null) p.setWater([{ min: [ox, low - 2, oz], max: [ox + span * 2, top, oz + span * 2] }]);
+    // The bank may be dry at the origin. Water is sampled per bone after each step.
     /* The bones in world space (feet at the origin, heading 0): their rest pose is the pose it died in. */
     this.size = s.length() || 1; this.y0 = all.min.y;
     this.creature = p.addCreature({ id, at: [0, 0, 0], heading: 0, bones, density: opts.density ?? 0.95 });
     this.creature.ragdoll(true, { impulse: opts.push ?? [0.05 * bones.length, 0, 0.02 * bones.length] });
+  }
+
+  private edgeForces(p: Physics, poses: BonePose[], dt: number) {
+    const contactPoint = new THREE.Vector3();
+    const samples = poses.flatMap(({body,a,b}) => {
+      const state = p.body(body);
+      if (!state) return [];
+      return [a,state.at,b].map(at => ({body,state,at, floor:this.floor(at[0],at[2]) ?? -Infinity}));
+    });
+    const bank = Math.max(...samples.map(s => s.floor));
+    let total = 0, hanging = 0;
+    const over = new THREE.Vector3(), supported = new THREE.Vector3();
+    for (const {at,state,floor} of samples) {
+      total += state.mass;
+      const free = bank-floor > .35;
+      if (free) hanging += state.mass;
+      (free ? over : supported).addScaledVector(contactPoint.fromArray(at),state.mass);
+    }
+    const tipping = hanging > total*.45 && hanging < total-1e-6;
+    if (tipping) over.divideScalar(hanging).sub(supported.divideScalar(total-hanging)).setY(0).normalize();
+    for (const {body,at,state,floor} of samples) {
+      const top = this.water?.(at[0],at[2]);
+      if (top != null && at[1] <= top && top > floor) {
+        const [x,y,z] = state.vel;
+        const splash = this.wetBones.has(body) ? 0 : Math.max(0,-y)*.4;
+        this.wetBones.add(body);
+        p.push(body,[-x*dt, (8.8-3*y)*dt/3+splash,-z*dt].map(v=>v*state.mass) as Vec3,at);
+      } else if (tipping && bank-floor > .35 && at[1] > floor+.1) {
+        // Apply gravity at the unsupported endpoint so the supported end pivots.
+        const k = state.mass*dt/3;
+        p.push(body,[over.x*5*k,-9*k,over.z*5*k],at);
+      }
+    }
   }
 
   /** One frame: the engine steps and every part is put where its body is. */
@@ -211,6 +245,7 @@ export class Ragdoll {
     for (let i = 0; i < count; i++) p.step(elapsed / count);
     this.t += elapsed;
     const poses = c.bones(), root = poses[0];
+    this.edgeForces(p, poses, elapsed);
     let moving = Math.hypot(...c.vel());
     // A resting torso can still have a swinging limb. Sample all endpoints from
     // one physics snapshot and sleep only once the whole skeleton is quiet.

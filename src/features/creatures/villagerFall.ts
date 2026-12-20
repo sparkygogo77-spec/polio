@@ -1,5 +1,6 @@
 import * as THREE from "three";
 
+type Surface = (x: number, z: number) => number | null;
 type Kick = (dir: THREE.Vector3, force: number, hit: THREE.Object3D) => void;
 // Keep callbacks out of Object3D.userData (which is serialized when cloning).
 export const corpseHits = new WeakMap<THREE.Object3D, Kick>();
@@ -160,8 +161,60 @@ export class Ragdoll {
     }
   }
 
-  pose(dt: number, ground: number, recovery: number) {
-    if (this.settled !== undefined && !recovery) { this.root.position.y = ground + this.settled; return; }
+  private tumble = new THREE.Quaternion();
+  private drift = new THREE.Vector3();
+  private fallY?: number;
+  private fallSpeed = 0;
+  private submerged = false;
+
+  private bank(dt: number, ground: number, terrain: Surface, water?: Surface) {
+    const root = this.root;
+    root.quaternion.premultiply(this.tumble);
+    root.updateWorldMatrix(true, true);
+    const supported = new THREE.Vector3(), hanging = new THREE.Vector3();
+    let mass = 0, free = 0, lift = -Infinity, surface = -Infinity;
+    for (const mesh of this.parts) {
+      if (!mesh.visible) continue;
+      const box = mesh.geometry.boundingBox!, size = box.getSize(corner);
+      const weight = Math.abs(mesh.matrixWorld.determinant()) * size.x * size.y * size.z / 9;
+      // The centre and eight corners sample both ends of long limbs.
+      for (let i = 0; i < 9; i++) {
+        if (i === 8) box.getCenter(contact);
+        else contact.set(i&1 ? box.max.x : box.min.x, i&2 ? box.max.y : box.min.y, i&4 ? box.max.z : box.min.z);
+        contact.applyMatrix4(mesh.matrixWorld);
+        const {x,y,z} = contact, floor = terrain(x,z) ?? ground - 32;
+        const level = water?.(x,z);
+        if (level != null && level > floor) surface = Math.max(surface, level);
+        lift = Math.max(lift, floor - y);
+        mass += weight;
+        if (floor < ground - .35) { free += weight; hanging.addScaledVector(contact,weight); }
+        else supported.addScaledVector(contact,weight);
+      }
+    }
+    if (!mass) return;
+    const fraction = free / mass;
+    if (fraction > .45 && fraction < .99999) {
+      hanging.divideScalar(free).sub(supported.divideScalar(mass-free)).setY(0).normalize();
+      this.drift.addScaledVector(hanging, 12 * fraction * dt).clampLength(0, 3);
+      torque.crossVectors(hanging, down.set(0,-1,0));
+      this.tumble.premultiply(q.setFromAxisAngle(torque, 3 * fraction * dt)).normalize();
+    }
+    const floorY = root.position.y + lift;
+    let y = this.fallY ?? ground;
+    const wet = y <= surface;
+    if (wet && !this.submerged) this.fallSpeed = this.fallSpeed * .32 + .65;
+    this.submerged = wet;
+    this.fallSpeed += (wet ? -1.1 : -14 - 6*fraction) * dt;
+    this.fallSpeed *= Math.exp(-(wet ? 3 : .1)*dt);
+    y += this.fallSpeed * dt;
+    if (y <= floorY) { y = floorY; this.fallSpeed = 0; }
+    this.drift.multiplyScalar(Math.exp(-(wet ? 4 : fraction > .45 ? .5 : 5)*dt));
+    root.position.addScaledVector(this.drift,dt);
+    root.position.y = this.fallY = y;
+  }
+
+  pose(dt: number, ground: number, recovery: number, terrain?: Surface, water?: Surface) {
+    if (!terrain && this.settled !== undefined && !recovery) { this.root.position.y = ground + this.settled; return; }
     this.carry += THREE.MathUtils.clamp(dt, 0, .1);
     while (this.carry + 1e-9 >= step && this.elapsed < 2.4) { this.integrate(); this.carry -= step; }
     const weight = 1 - recovery * recovery * (3 - 2 * recovery);
@@ -170,6 +223,10 @@ export class Ragdoll {
     if (!weight) { corpseHits.delete(this.root); return; }
     const low = lowest(this.parts, contact);
     if (Number.isFinite(low)) this.root.position.y += ground - low + this.height * weight;
+    if (terrain && !recovery && this.angle > 1.15) {
+      this.bank(Math.min(.05,dt), ground, terrain, water);
+      return;
+    }
     if (this.elapsed >= 2.4 && !recovery) this.settled = this.root.position.y - ground;
   }
 }

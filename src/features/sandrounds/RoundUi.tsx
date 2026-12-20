@@ -365,6 +365,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   const [dots, setDots] = React.useState(0);
   const [free, setFree] = React.useState<Free>({ left, right, top: 90, bottom: 120, w: 1200, h: 800 });
   React.useEffect(() => {
+    const host = wrap.current;
     const fit = () => {
       const el = wrap.current?.getBoundingClientRect(); if (!el) return;
       const box = (s: string) => { const b = wrap.current?.querySelector(s)?.getBoundingClientRect(); return b && b.width > 4 && b.height > 4 ? b : null; };
@@ -377,10 +378,11 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
         left: Math.round(Math.max(left, map ? map.right - el.left + 8 : 0)), right: Math.round(Math.max(sideOf(wrap.current, el, right), panel ? el.right - panel.left + 8 : 0, head ? el.right - head.left + 8 : 0, charge && charge.left > el.left + el.width * 0.5 ? el.right - charge.left + 8 : 0)),
         top: Math.round((me ? me.bottom - el.top : 60) + 10), bottom: Math.round(Math.max(hotbar ? el.bottom - hotbar.top : 0, foot ? el.bottom - foot.top : 50, anvil ? el.bottom - anvil.top : 0, under ? el.bottom - under.top : 0) + 8), w: Math.round(el.width), h: Math.round(el.height),
       };
+      host?.style.setProperty("--sandrounds-bottom", n.top + "px");
       setFree((f) => (Object.keys(n) as (keyof Free)[]).some((k) => Math.abs(f[k] - n[k]) > 1) ? n : f);
     };
     fit(); const t = window.setInterval(fit, 300), see = new ResizeObserver(fit); if (bar.current) see.observe(bar.current);
-    return () => { window.clearInterval(t); see.disconnect(); };
+    return () => { window.clearInterval(t); see.disconnect(); host?.style.removeProperty("--sandrounds-bottom"); };
   }, [left, right, wrap]);
   /* ⭐ RATEPLUS: the rating's own pixels, right of the cards; its sheet takes the right cards' place while it is open */
   /* 🎛 SANDGUN3 (J, 16 Dec, note 167: "its still on the rating for the 1911 instead of whatever im doing right now"): while you play, an
@@ -435,7 +437,6 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   const room = free.w - free.left - edge, slim = room < 560, cw = slim ? 112 : 142, tall = free.h - free.top - free.bottom;
   const requestedLayout = useReviewLayout();
   const layout = requestedLayout === "right" && room < 580 ? "bottom" : requestedLayout;
-  const trayWidth = Math.min(232,Math.max(168,room * 0.30));
   const cardsNow = room > 380 ? cards.filter((c) => !shut.includes(c.id)) : [];
   const per = Math.max(1, Math.floor(tall / 60)), L = cardsNow.slice(0, Math.min(per, Math.ceil(cardsNow.length / 2))), R = cardsNow.slice(L.length, L.length + per);
 
@@ -579,7 +580,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   return (
     <div ref={self} data-review-layout={layout} data-sandrounds="" data-round={open ?? ""} data-option={at} data-view={open ? view : ""} data-main={partName(mainUrl)} style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 5 }}>
       {open && item && view==="one" && !stage()?.flyer?.on && !views && (lastScore || selectedCard || (!marked.has(open) && !drafts[partQ]?.[item.key]?.score && !verdicts[partQ]?.[item.key]?.score)) && (
-        <div data-score-coach="" style={{position:"absolute",left:free.left+8,bottom:free.bottom+(clips.length ? 89 : 8)+(layout === "bottom" && cardsNow.length && !sheet ? Math.min(132,tall*.4+6) : 0),zIndex:11,maxWidth:Math.max(140,room-(layout === "right" && cardsNow.length ? trayWidth : 0)-22),padding:"7px 11px",pointerEvents:"auto",background:"#0b1528ee",border:"1px solid #4d718b",borderRadius:10,color:"#c3e8f0",font:"12px system-ui"}}>
+        <div data-score-coach="" style={{position:"absolute",left:free.left+8,bottom:free.bottom+(clips.length ? 89 : 8),zIndex:11,maxWidth:Math.max(140,room-22),padding:"7px 11px",pointerEvents:"auto",background:"#0b1528ee",border:"1px solid #4d718b",borderRadius:10,color:"#c3e8f0",font:"12px system-ui"}}>
           <style>{`@keyframes rateLift{from{transform:translateY(8px);opacity:.25}}@keyframes ratePop{from{transform:scale(.82);opacity:.4}}@keyframes rateFade{from{opacity:.1}}@media(prefers-reduced-motion:reduce){[data-score-coach] strong{animation:none!important}}`}</style>
           <strong key={lastScore+motion} style={{display:"inline-block",color:"#83edd1",animation:["rateLift .26s ease-out","ratePop .28s ease-out","rateFade .3s ease"][motion]}}>{lastScore || (selectedCard ? partWord(selectedCard.part) : item.key)+" · 1–9 to rate · 0 for 10 · Ctrl+Z to undo"}</strong>
           <button type="button" title="Cycle rating animation" onClick={()=>changeMotion((motion+1)%3)} style={{marginLeft:7,background:"transparent",color:"#b5d5ff",border:0,cursor:"pointer"}}>{["↑ Lift","✦ Pop","◌ Fade"][motion]}</button>
@@ -589,20 +590,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       {open && view === "grid" ? items.map((x) => (
         <div key={x.key} data-sandrounds-tag={x.key} ref={(e) => { if (e) tags.current.set(x.key, e); else tags.current.delete(x.key); }} style={{ position: "absolute", left: 0, top: 0, display: "none", padding: "1px 7px", borderRadius: 8, font: "700 12px Inter, system-ui, sans-serif", color: x.key === at ? "#04212a" : INK, background: x.key === at ? NEW : BG, border: `1px solid ${kept[markKey(open, x.key)] ? "#ff5b87" : EDGE}` }}>{x.key}</div>
       )) : null}
-      {shown && cardsNow.length && !icons && !views ? layout==="float" ? <>{col(L, "left")}{sheet ? null : col(R, "right")}</> : !sheet ? (
-        <section {...stop} data-review-parts={layout} aria-label="Review parts" style={{position:"absolute",pointerEvents:"auto",zIndex:4,
-          ...(layout==="right" ? {right:edge+5,top:free.top+4,width:trayWidth,maxHeight:Math.max(80,tall-108)} :
-            {left:free.left+4,right:edge+4,bottom:free.bottom+(clips.length?92:6),maxHeight:Math.min(126,tall*.4)}),
-          padding:6,background:"#0a1728ef",border:"1px solid #3b546d",borderRadius:12,overflow:"auto",overscrollBehavior:"contain"}}>
-          <style>{`
-            [data-review-parts] [data-sandrounds-cards]{position:static!important;width:100%!important;pointer-events:auto!important}
-            [data-review-parts=bottom] [data-sandrounds-cards]{flex-direction:row!important;width:max-content!important}
-            [data-review-parts=bottom] [data-sandrounds-card]{min-width:154px}
-            [data-review-parts] [data-sandrounds-card]{flex-shrink:0}
-          `}</style>
-          {col(cardsNow,"right")}
-        </section>
-      ) : null : null}
+      {shown && cardsNow.length && !icons && !views ? layout==="float" ? <>{col(L, "left")}{sheet ? null : col(R, "right")}</> : null : null}
       {views && item1 && room > 200 && tall > 150 ? (
         <HeldView url={item1.url} name={item1.name} clip={item1.clip} part={partFile(item1.url)} feel={want1 && Object.keys(mix).length ? want1 : null} label={item1.label} onPlay={() => play(false)}
           style={{ position: "absolute", zIndex: 5, pointerEvents: "auto", left: free.left, right: edge + (sheet ? SHEET_W + 6 : 0), top: free.top, bottom: free.bottom, padding: 6, borderRadius: 12, background: BG, border: `1px solid ${EDGE}` }} />
@@ -623,7 +611,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
           style={{ zIndex: 6, top: free.top, bottom: free.bottom, right: free.right }} />
       ) : null}
 
-      {tuneOpen && stand?.shown?.item.url && !views ? <GunTune url={stand.shown.item.url} name={stand.shown.item.name} onClose={() => setTuneOpen(false)} style={{ position: "absolute", left: free.left + cw + 12, top: free.top, pointerEvents: "auto", zIndex: 7 }} /> : null}
+      {!held0 && tuneOpen && stand?.shown?.item.url && !views ? <GunTune url={stand.shown.item.url} name={stand.shown.item.name} onClose={() => setTuneOpen(false)} style={{ position: "absolute", left: free.left + cw + 12, top: free.top, pointerEvents: "auto", zIndex: 7 }} /> : null}
       {/* one bar: the sandbox's own play line waits while a round's model has its bar */}
       {clips.length && !marking && !inHand ? <style>{"[data-float-model] [data-model-play]{display:none!important}"}</style> : null}
       {icons && !inHand && !marking ? <IconGrid slides={slides} on={open ?? pic} room={{ w: Math.min(room, 420), h: Math.max(60, tall) }} style={{ left: free.left, top: free.top }}
@@ -660,8 +648,8 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       ) : null}
 
       <div ref={bar} data-sandrounds-bar="" data-markup-pass="" {...stop}
-        style={{position:"absolute", top:barTop, right:Math.max(8,free.right,dots), zIndex:7, pointerEvents:"auto",
-          width:collapsed?"fit-content":360, maxWidth:Math.max(120,free.w-free.left-Math.max(8,free.right,dots)-8),
+        style={{position:"absolute", top:barTop, right:Math.max(8,edge,dots), zIndex:7, pointerEvents:"auto",
+          width:collapsed?"fit-content":360, maxWidth:Math.max(120,free.w-free.left-Math.max(8,edge,dots)-8),
           background:BG, border:`1px solid ${EDGE}`, borderRadius:14, boxShadow:"0 8px 24px var(--bg)", color:INK, font:FONT}}>
         <Button type="button" variant="ghost" size="sm" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}
           className="w-full justify-between gap-3 px-3 text-plain" style={{color:INK}}>
@@ -722,7 +710,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
             <button type="button" data-sandrounds-close="" aria-label="Put the round away" title="Put the round away" style={key} onClick={shut1}><X size={14} /></button>
           </> : null}
           {/* 🎛 SANDGUN3 (J, 16 Dec, note 170: "get rid of the opal thing"): no pet strip in the bar; Q still gives what is in your hand */}
-          {item && shoots && stand?.shown?.item.url ? <button type="button" data-sandrounds-tune={tuneOpen ? "1" : "0"} aria-pressed={tuneOpen} title="This gun's own numbers: damage, bullets, reload, fire rate, kick, loudness" style={{ ...key, background: tuneOpen ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setTuneOpen(!tuneOpen)}><SlidersHorizontal size={14} /></button> : null}
+          {!held0 && item && shoots && stand?.shown?.item.url ? <button type="button" data-sandrounds-tune={tuneOpen ? "1" : "0"} aria-pressed={tuneOpen} title="This gun's own numbers: damage, bullets, reload, fire rate, kick, loudness" style={{ ...key, background: tuneOpen ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setTuneOpen(!tuneOpen)}><SlidersHorizontal size={14} /></button> : null}
           {open && !slim ? <span data-sandrounds-how="" style={{ flexBasis: "100%", textAlign: "center", color: DIM, fontSize: 10.5, fontWeight: 500 }}>How to use: 1-10 on the right rates what you see or hold · ← → options · Space pauses · Mark up draws on it</span> : null}
           {said ? <span role="status" data-sandrounds-said="" style={{ color: "#b8f5c8" }}>{said}</span> : null}
         </div>
