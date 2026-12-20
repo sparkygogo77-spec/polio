@@ -1,6 +1,8 @@
 /** Shared by the coordinator strip and the panel. All token totals include output. */
 export const models = {
   neon: { name: "Neon", icon: "⚡", colour: "#34d399" },
+  heliumMed: { name: "Helium (Med)", icon: "🎈", colour: "#22d3ee" },
+  heliumHigh: { name: "Helium (High)", icon: "🎈", colour: "#c084fc" },
   medium: { name: "Astra (Med)", icon: "✦", colour: "#f59e0b" },
   high: { name: "Astra (High)", icon: "✦", colour: "#a855f7" },
   opus: { name: "Opus", icon: "🟠", colour: "#fb923c" },
@@ -8,7 +10,7 @@ export const models = {
   other: { name: "Other", icon: "⚪", colour: "#cbd5e1" },
 } as const;
 export type Family = keyof typeof models;
-export const filters = ["All", "Neon", "Astra", "Opus", "Fable"] as const;
+export const filters = ["All", "Neon", "Helium", "Astra", "Opus", "Fable"] as const;
 export type Filter = typeof filters[number];
 
 export interface Session {
@@ -41,6 +43,8 @@ export function classifyModel(c?: Session | null): Family {
   const id = word(c?.id), model = word(c?.model);
   if (/astra|codex|gpt-?6\.3/.test(model) || /^(astra|codex)\b/.test(id))
     return /high/.test(word(c?.effort) || model) ? "high" : "medium";
+  if (/helium/.test(model) || /^helium[-_:]/.test(id))
+    return /high|xhigh/.test(word(c?.effort) || model) ? "heliumHigh" : "heliumMed";
   if (/^(antigravity-neon|neon[:_-])/.test(id) || /neon|gemini/.test(model)) return "neon";
   if (/fable|sonnet/.test(model || id)) return "fable";
   if (/opus/.test(model || id)) return "opus";

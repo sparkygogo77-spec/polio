@@ -20,6 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id:"blockfx-heliumui",find:"[data-ballistics-toggle]",text:"Textured Minecraft block particles (pixel shards, rising dust cubes & metal/glass sparks) plus dedicated Helium (Med/High) usage metrics and filter in C-Panel.",since:"BLOCKFX+HELIUMUI" },
   { id:"status-line-groupchat-usage",find:"[data-coord-groupchat]",text:"Group Chat shows compact status-line badges (+lines, files, models), full-height notes, terminal model chips, a clear What's New header, and persistent Astra usage history.",since:"STATUSCHAT" },
   { id:"unified-sandbox-labs",find:"[data-ballistics-toggle]",text:"One tabbed Gun Panel, water-edge ragdoll tipping, instant Crater Simulator, 1:1 Ring Lab with glowing ring icons, and right-drag pan.",since:"UNIFIEDSANDBOX" },
   { id:"cpanel-lanes",find:"[data-astra-lanes]",text:"Choose one to four Astra lanes. Idle chats stay tucked away until work starts.",since:"CPANELCLEAN" },
