@@ -54,6 +54,28 @@ function crackTextures(): THREE.Texture[] {
 
 export type Target = { at: [number, number, number]; face: [number, number, number]; dist: number; kind: string };
 
+/** One shared mesh shape. A jagged raised lip steps down to a black floor just above the face. */
+export function craterGeometry() {
+  const positions: number[] = [], colours: number[] = [];
+  const cell = new THREE.BoxGeometry().toNonIndexed();
+  const points = cell.getAttribute("position");
+  for (let x = -3; x <= 3; x++) for (let y = -3; y <= 3; y++) {
+    const r = x * x + y * y;
+    if (r > 11) continue;
+    const height = r < 4 ? .002 : r < 7 ? .009 : .014 + .003 * ((x + y + 6) % 3);
+    const c = new THREE.Color(r < 4 ? 0x080706 : r < 7 ? 0x27201c : y > 0 ? 0x574d43 : 0x796957);
+    for (let i = 0; i < points.count; i++) {
+      positions.push((x + points.getX(i)) * .016, (y + points.getY(i)) * .016, (points.getZ(i) + .5) * height);
+      colours.push(c.r, c.g, c.b);
+    }
+  }
+  cell.dispose();
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
+  return geo;
+}
+
 export class BlockEdits {
   readonly group = new THREE.Group();
   /** Blocks broken (hidden or never drawn). */
@@ -114,7 +136,12 @@ export class BlockEdits {
           if (im.instanceColor) im.getColorAt(i, colour);
           const d: Drawn = { mesh: im, i, kind: KIND_OF[im.name] ?? im.name, colour };
           if (plant) { const k = key(Math.floor(p.x), Math.floor(p.y + 0.01), Math.floor(p.z)); const l = this.plants.get(k) ?? []; l.push(d); this.plants.set(k, l); }
-          else this.drawn.set(key(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)), d);
+          else {
+            if (mat.elements[0] === 0 && mat.elements[5] === 0 && mat.elements[10] === 0) continue;
+            const k = key(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z));
+            if (this.broken.has(k)) { im.setMatrixAt(i, HIDDEN); im.instanceMatrix.needsUpdate = true; }
+            else this.drawn.set(k, d);
+          }
         }
       });
     }
@@ -207,6 +234,21 @@ export class BlockEdits {
     if (o) return new THREE.Color(o.top ?? o.colour);
     if (d) return d.colour.clone();
     return new THREE.Color(KIND_COLOUR[this.kindAt(base, x, y, z)] ?? "#7a7a7a");
+  }
+
+  /** Radius in cells, up to 33 blocks for an entire shot. Model props are owned by the scene. */
+  carve(base: World, centre: Target["at"], radius: number) {
+    const removed: Target["at"][] = [];
+    const r = Math.min(2, Math.floor(radius));
+    if (!(r > 0)) return removed;
+    for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) for (let z = -r; z <= r; z++) {
+      if (x*x + y*y + z*z > r*r) continue;
+      const at: Target["at"] = [centre[0] + x, centre[1] + y, centre[2] + z];
+      if (this.models.has(key(...at)) || !this.solid(base, ...at)) continue;
+      this.breakAt(base, at, "block", true);
+      removed.push(at);
+    }
+    return removed;
   }
 
   /** Breaks a block now: hidden where drawn, the ones round it drawn when the world had not, a drop pops out

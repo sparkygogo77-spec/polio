@@ -187,7 +187,9 @@ export function rayBlocks(o: [number, number, number], d: [number, number, numbe
   const next = (p: number, c: number, s: number, v: number) => (v > 0 ? (c + 1 - p) / v : v < 0 ? (p - c) / -v : Infinity);
   const tM: [number, number, number] = [next(o[0], x, st[0], d[0]), next(o[1], y, st[1], d[1]), next(o[2], z, st[2], d[2])];
   let face: [number, number, number] = [0, 0, 0], t = 0;
-  for (let i = 0; i < 64 && t <= reach; i++) {
+  // A diagonal can cross up to three cell boundaries per block of reach.
+  const steps = Math.min(512, Math.ceil(3 * reach) + 4);
+  for (let i = 0; i < steps && t <= reach; i++) {
     if (solid(x, y, z)) return { at: [x, y, z], face, dist: t };
     if (tM[0] < tM[1] && tM[0] < tM[2]) { x += st[0]; t = tM[0]; tM[0] += tD[0]; face = [-st[0], 0, 0]; }
     else if (tM[1] < tM[2]) { y += st[1]; t = tM[1]; tM[1] += tD[1]; face = [0, -st[1], 0]; }

@@ -2,7 +2,8 @@
 import * as React from "react";
 import { frameLoop } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
-import { Button } from "@/core/ui";
+import { Button, Switch } from "@/core/ui";
+import { BallisticsPanel, type GunPanelData } from "./BallisticsPanel";
 import type { ModelStage } from "../models/viewer";
 import { HandPanel } from "./HandPanel";
 import { Inventory, ItemIcon } from "./InventoryOverlay";
@@ -11,7 +12,7 @@ import { SLOTS, type HeldItem } from "./hotbar";
 export type HotbarState = { item: HeldItem; slots: (HeldItem | null)[]; inventory: boolean; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean; ammo?: string | null } | null;
 
 export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelStage | null; host: HTMLElement; read: () => HotbarState; press: (slot: number) => void }) {
-  const [s, setS] = React.useState<HotbarState>(null);
+  const [s, setS] = React.useState<(HotbarState & { gun?: GunPanelData; superSpeed?: boolean }) | null>(null);
   /* Above whatever the page lays over the view's bottom edge (the take's time bar, Mark up's row): found by looking up
      from the bottom middle for the first spot where the view itself shows. */
   const [lift, setLift] = React.useState(8);
@@ -45,20 +46,32 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
         const left = Math.round(Math.max(from + half, Math.min(to - half, (to + (from > 4 ? 0 : 4)) / 2)));
         setRoom((v) => (Math.abs(v.left - left) > 1 || v.size !== size ? { left, size } : v));
       }
-      const v = read();
+      const state = read(), st = stage();
+      const gun = state?.item.kind === "gun" ? st?.playKit()?.gun : null;
+      const v = state && { ...state, superSpeed: st?.flyer?.player.superSpeed,
+        gun: gun ? { id: gun.gunId(), name: gun.gunName(), rate: gun.state.w.rpm_max, damage: gun.state.w.damage, clip: gun.state.len.g_fire ?? 0 } : undefined };
       const k = JSON.stringify(v);
       if (k !== last) { last = k; setS(v); }
     };
     /* ⚡ GROUNDWORK: it stands while the view does (left alone for minutes, a hidden tab). */
     return frameLoop(tick);
-  }, [read, host]);
+  }, [read, host, stage]);
   if (!s) return null;
   const item = s.item, st = stage();
   const size = room.size;
   return createPortal(
-    <><HandPanel /><div ref={self} data-play-hotbar="" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
+    <><HandPanel />
+    {s.gun && !s.inventory && <BallisticsPanel gun={s.gun} label={item.label} />}
+    <div ref={self} data-play-hotbar="" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
       style={{ position: "absolute", left: room.left || "calc((100% - var(--pane-right, 0px) - var(--lab-w, 0px)) / 2)", bottom: lift, transform: "translateX(-50%)", zIndex: 4, display: "flex", flexDirection: "column", alignItems: "center", gap: 4, fontFamily: "Inter, system-ui, sans-serif", userSelect: "none" }}>
       <div data-play-item-name="" style={{ maxWidth: size * SLOTS.length, textOverflow: "ellipsis", overflow: "hidden", fontSize: 11, fontWeight: 600, color: "#fff", textShadow: "0 1px 2px #000", height: 18, lineHeight: "18px", whiteSpace: "nowrap" }}>{item.label}{s.ammo ? <b data-gun-ammo="" style={{ marginLeft: 8, fontSize: 16, color: s.ammo.startsWith("0 ") ? "#ff8a7a" : "#fff" }}>{s.ammo}</b> : ""}{s.breaking ? ` · breaking ${Math.round((s.breaking.t / Math.max(0.01, s.breaking.total)) * 100)}%` : ""}</div>
+      <label className="flex items-center gap-2 rounded-md border border-border bg-panel/90 px-2 py-1 text-plain text-fg">
+        Super Speed
+        <Switch data-super-speed="" size="sm" checked={!!s.superSpeed} onCheckedChange={on => {
+          const player = stage()?.flyer?.player;
+          if (player) player.superSpeed = on;
+        }} />
+      </label>
       <div role="group" aria-label="Hotbar" className="flex gap-px rounded-lg border border-border bg-panel/90 p-0.5">
         {SLOTS.map((sl, i) => {
           const on = s.selected === i, entry = s.slots[i];

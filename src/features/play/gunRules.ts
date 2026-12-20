@@ -72,9 +72,9 @@ export class GunState {
   busy() { return this.act === "reload" || this.act === "reload_empty"; }
 
   /** A trigger pull. Returns what happened. */
-  pull(): "shot" | "last" | "dry" | "wait" {
+  pull(rate = this.w.rpm_max): "shot" | "last" | "dry" | "wait" {
     if (this.busy()) return "wait";
-    if (this.clock - this.lastShot < Math.max(60 / this.w.rpm_max, (this.len.g_fire ?? 0) > 0.8 ? this.len.g_fire! : 0)) return "wait";
+    if (this.clock - this.lastShot + 1e-9 < Math.max(60 / Math.min(rate, this.w.rpm_max), (this.len.g_fire ?? 0) > 0.8 ? this.len.g_fire! : 0)) return "wait";
     if (!this.chambered) { this.start("dry"); return "dry"; }
     this.lastShot = this.clock;
     this.shots++;
@@ -100,13 +100,13 @@ export class GunState {
   }
 
   /** Take the gun in hand again: full magazine, one chambered, the reserve back. */
-  refill() { this.mag = this.w.magazine; this.chambered = true; this.slideLocked = false; this.reserve = this.w.reserve; this.act = null; this.t = 0; }
+  refill() { this.lastShot = -1e9; this.mag = this.w.magazine; this.chambered = true; this.slideLocked = false; this.reserve = this.w.reserve; this.act = null; this.t = 0; }
 
   private start(a: GunAct) { this.act = a; this.t = 0; this.starts++; }
 
   /** Time passes. Returns the sounds whose moment came in this step. */
-  step(dt: number): string[] {
-    this.clock += dt;
+  step(dt: number, elapsed = dt): string[] {
+    this.clock += elapsed;
     if (!this.act) return [];
     const clip = `g_${this.act}` as keyof typeof CLIP_S;
     const t0 = this.t, t1 = (this.t += dt);

@@ -246,6 +246,8 @@ export type Input = {
   jump?: boolean;
   /** Sprint is on (the page latches it on a double-tap of W, or Ctrl). */
   sprint?: boolean;
+  /** The sandbox opts in per player. The dedicated movement lab keeps its power demo. */
+  superSpeed?: boolean;
   /** Shift: crouch (and down, when flying). */
   crouch?: boolean;
   /** Left mouse held: web swing. */
@@ -758,12 +760,12 @@ function tick(world: World, p: Player, input: Input) {
     sink = p.sprinting ? 0 : g * WATER.sinkPart;
   } else {
     p.sprinting = !!input.sprint && !!input.forward && !p.crouching && !locked;
-    p.sprintTime = p.sprinting ? p.sprintTime + dt : 0;
+    p.sprintTime = p.sprinting && input.superSpeed !== false ? p.sprintTime + dt : 0;
     for (const i of [0, 1, 2] as const) if (Math.abs(dm[i]) < VANILLA.tiny) dm[i] = 0;
     /* Jumping (LivingEntity.jumpFromGround): 0.42 up, and a sprinting jump 0.2 forward. Holding Space jumps again
        after noJumpDelay ticks. */
     if (!input.jump) p.jumpDelay = 0; else if (p.jumpDelay > 0) p.jumpDelay--;
-    const speed = p.crouching ? T.crouch : p.sprinting ? superSpeedOf(p) : T.walk;
+    const speed = p.crouching ? T.crouch : !p.sprinting ? T.walk : input.superSpeed === false ? T.sprint : superSpeedOf(p);
     const fast = p.sprinting && speed > T.sprint + 1e-6;
     /* 🫨 FEELPACK: a press just after walking off an edge (coyote time) or just before landing (the buffer) jumps too. */
     const gate = jumpGate(p.jumpGate, p.onGround, jumpPress, dot(dm, upNow) > 1e-4 || onLine);
