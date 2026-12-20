@@ -74,6 +74,7 @@ export class HandMotion {
   private yawBob = 0; private pitchBob = 0; private seen = false;
   /** The walked distance (blocks × 0.6, as `walkDist`) and the bob's size. */
   walk = 0; bob = 0;
+  private strideBob = 0;
   /** Swing time in ticks (−1: none). */
   private swingT = -1;
   private swingAim: [number, number] = [0, 0];
@@ -102,7 +103,8 @@ export class HandMotion {
   swinging() { return this.swingT >= 0; }
 
   /** One frame: the look (radians), the step taken (blocks, horizontal), on the ground, and dt (s). */
-  step(dt: number, look: { yaw: number; pitch: number }, moved: { dx: number; dz: number }, onGround: boolean): HandPose {
+  step(dt: number, look: { yaw: number; pitch: number }, moved: { dx: number; dz: number }, onGround: boolean,
+    slide?: { active: boolean; blend: number; cfg: { swayDamping: number } }): HandPose {
     dt = Math.max(0, Math.min(0.1, dt));
     if (!this.seen) { this.yawBob = this.lastYaw = look.yaw; this.pitchBob = this.lastPitch = look.pitch; this.seen = true; }
     /* Look speed (rad/s) for the swing's aim. */
@@ -116,8 +118,11 @@ export class HandMotion {
     /* Bob: horizontal blocks per tick, at most 0.1, eased 0.4 a tick; only on the ground. */
     const dist = Math.hypot(moved.dx, moved.dz);
     const perTick = dt > 0 ? Math.min(0.1, (dist / dt) * TICK) : 0;
-    this.bob = ease(this.bob, onGround ? perTick : 0, 0.4, dt);
-    if (onGround) this.walk += dist * 0.6;
+    // Freeze the stride on entry. Glide distance must never advance the footstep oscillator.
+    const stepping = onGround && !slide?.active;
+    this.strideBob = ease(this.strideBob, stepping ? perTick : 0, 0.4, dt);
+    this.bob = this.strideBob * (1 - (slide?.blend ?? 0));
+    if (stepping) this.walk += dist * 0.6;
     /* Swing. */
     if (this.swingT >= 0) { this.swingT += dt / TICK; if (this.swingT >= SWING_TICKS) this.swingT = -1; }
     const p = this.swingT >= 0 ? this.swingT / SWING_TICKS : 0;
@@ -142,8 +147,9 @@ export class HandMotion {
       P.az = Math.max(-0.9, Math.min(0.9, P.az + P.vz * dt));
     }
     const dw = this.walk * Math.PI, b = this.bob;
+    const sway = .1 * (slide ? 1 - slide.blend * slide.cfg.swayDamping : 1);
     return {
-      sway: [(look.pitch - this.pitchBob) * 0.1, (look.yaw - this.yawBob) * 0.1],
+      sway: [(look.pitch - this.pitchBob) * sway, (look.yaw - this.yawBob) * sway],
       bob: { x: Math.sin(dw) * b * 0.5, y: -Math.abs(Math.cos(dw) * b), rz: Math.sin(dw) * b * 3 * D, rx: Math.abs(Math.cos(dw - 0.2) * b) * 5 * D },
       swing: p,
       punch: { out: p > 0 ? out : 0, left: this.left },

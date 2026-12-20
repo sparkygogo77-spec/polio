@@ -14,7 +14,7 @@ import { ChargeRig } from "@/features/play/chargeRig";
 import { toggleView } from "@/features/play/charge";
 import { chosenFov, keepFov, keptFov } from "@/features/playtest/fov";
 import { applyFeel, comfortAmount, feelIfAny, feelOf, viewAxes, WindStreaks } from "@/features/playtest/feel";
-import { fovModifier } from "@/features/playtest/feel/feel";
+import { SlideMotion, useModPhysics } from "@/features/play/modPhysics";
 import { type FollowCode, EYE, type CarriedView, FIRST_FOV, ARM_PART, bodyOf, HEAD_PART, HEAD_SIZE, isEffect, THIRD } from "./common";
 import type { ModelStage } from "../viewer";
 import { openAnvil } from "../anvil/store";
@@ -121,11 +121,16 @@ export function playDress(this: ModelStage) {
     if (this.flyer) this.flyer.kit = playing ? kit : null;
   }
   if (kit && playing && this.flyer) {
-    const now = performance.now(), last = lastFrame.get(this) ?? now;
-    lastFrame.set(this, now);
+    const now = performance.now();
+    let frame = lastFrame.get(this);
+    if (!frame) {
+      frame = { at: now, slide: new SlideMotion() };
+      lastFrame.set(this, frame);
+    }
     /* 🔫 GUNHAND (J, 13 Dec 2026: "my in hand gun is not freezing when i press 2 it should freeze the entire in game setup"):
        held by Mark up, no time passes for the hand, the gun, its flash, the wind or the walking feel; all still drawn. */
-    const still = this.paused, passed = still ? 0 : (now - last) / 1000;
+    const still = this.paused, passed = still ? 0 : (now - frame.at) / 1000;
+    frame.at = now;
     kit.frozen = still;
     const f = this.flyer;
     f.onDrop = () => this.dropHeld();
@@ -139,19 +144,26 @@ export function playDress(this: ModelStage) {
       out.push(...worldTargets(this));
       return out;
     };
-    const moving = kit.frame({ dt: Math.min(0.1, passed), camera: this.camera, scene: this.scene, worldRoot: this.gen?.group ?? null, world: this.oneWorld(), look: { yaw: f.yaw, pitch: f.pitch }, eye: f.pos, onGround: f.onGround, flying: f.mode === "fly", creatures, shake: { deg: f.player.body.shakeNow * comfortAmount(), t: f.player.body.time } });
-    /* 🌪 PLAYFEEL2: the game's feel in the sandbox walk too (the same body, the same events): FOV, nod, roll, shake, streaks. */
     const fk = feelOf(this), body = f.player.body;
-    const felt = fk.feel.advance(Math.min(0.25, passed), () => fk.watch.tick(body));
+    const cfg = useModPhysics.getState(), comfort = comfortAmount(), dt = Math.min(.1, passed);
+    const slide = frame.slide.step(dt, f.mode === "walk" && cfg.slideEnabled ? body.slide : null, f.yaw, cfg);
+    this.camera.position.y -= fk.feel.num("slide.drop", .35) * slide.blend * comfort;
+    const moving = kit.frame({ dt, slide, camera: this.camera, scene: this.scene, worldRoot: this.gen?.group ?? null, world: this.oneWorld(), look: { yaw: f.yaw, pitch: f.pitch }, eye: f.pos, onGround: f.onGround, flying: f.mode === "fly", creatures, shake: { deg: body.shakeNow * comfort, t: body.time } });
+    // Keep other feel events, but don't stack the old slide zoom, tilt and entry shake over this pose.
+    const felt = fk.feel.advance(Math.min(.25, passed), () => fk.watch.tick(body.slide ? { ...body, slide: null } : body));
     const fs = fk.feel.sample(felt);
-    f.feelFov = fovModifier(1, fs) * kit.zoom();
+    fs.slideRoll = slide.roll * comfort;
+    // Flyer applied the previous multiplier this frame. Convert degrees against the unzoomed lens.
+    const lens = this.camera.fov / f.feelFov;
+    const previous = f.feelFov;
+    f.feelFov = (fs.fov + slide.fov * comfort / lens) * kit.zoom();
     applyFeel(this.camera, fs);
     this.camera.updateMatrixWorld();
     const host = this.renderer.domElement.parentElement;
     let wind = winds.get(this);
     if (!wind && host) { wind = new WindStreaks(host); winds.set(this, wind); }
     if (wind) { const ax = viewAxes(this.camera); wind.draw(fk.feel, fs.streak, body.vel, ax.fwd, ax.up, ax.left, fk.feel.clock + felt); }
-    if (!still && (moving || fk.feel.liveKinds().length || fs.streak > 0.01 || fs.slideW > 0)) { this.isDirty = true; if (!this.loop.running) this.wakeLoop(); }
+    if (!still && (moving || fk.feel.liveKinds().length || fs.streak > 0.01 || slide.blend || previous !== f.feelFov)) { this.isDirty = true; if (!this.loop.running) this.wakeLoop(); }
   } else { lastFrame.delete(this); const w = winds.get(this); if (w) { w.dispose(); winds.delete(this); } feelIfAny(this)?.feel.clear(); feelIfAny(this)?.watch.reset(); }
   const hide = playing && !this.playRings;
   /* (set every frame: the volumes' group is made the first time rings are asked for) */
@@ -199,7 +211,7 @@ const held = new WeakMap<ModelStage, object>();
 const charges = new WeakMap<ModelStage, ChargeRig>();
 const kits = new WeakMap<ModelStage, PlayKit>();
 const winds = new WeakMap<ModelStage, WindStreaks>();
-const lastFrame = new WeakMap<ModelStage, number>();
+const lastFrame = new WeakMap<ModelStage, { at: number; slide: SlideMotion }>();
 /** ✋ PLAYHAND: the play kit (hand, hotbar, blocks) while it exists. */
 export function playKit(this: ModelStage): PlayKit | null { return kits.get(this) ?? null; }
 /** ✋ PLAYHAND (tests): the hand, item, blocks and moves now. */

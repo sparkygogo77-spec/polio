@@ -5,7 +5,7 @@ import { GripVertical, Orbit, X } from "lucide-react";
 import { Button, Kbd, Segmented, Slider, Switch } from "@/core/ui";
 import { ctxProps } from "@/core/context-menu/ctx";
 import type { ModelStage } from "../models/viewer";
-import { bindModPhysics, useModPhysics } from "./modPhysics";
+import { bindModPhysics, slideFov, slideRanges, useModPhysics, type SlideSettings } from "./modPhysics";
 import { bindPortalReflect, usePortalReflect } from "./portalReflect";
 import { bindTreePhysics } from "./treePhysics";
 import { usePowerSlam } from "./powerSlam";
@@ -25,6 +25,60 @@ const landingModes = ["dissolve", "plough", "stop"] as const;
 function selectLanding(value: string) {
   const mode = landingModes.find(mode => mode === value);
   if (mode) usePowerSlam.getState().setMode(mode);
+}
+
+function SlideCurve({ cfg }: { cfg: SlideSettings }) {
+  const x = (u: number) => 5 + u * 230;
+  const y = (u: number) => 46 - slideFov(u, cfg) * 1.35;
+  const points = Array.from({ length: 101 }, (_, i) => `${x(i / 100)},${y(i / 100)}`).join(" ");
+  const peak = cfg.slideFovPeakAt;
+  return <svg role="img" aria-label={`Slide FOV from +${cfg.slideFovStart}° to +${cfg.slideFovPeak}° at ${Math.round(peak * 100)}%, ending at +${cfg.slideFovEnd}°`}
+    viewBox="0 0 240 52" className="w-full rounded-md bg-accent-soft text-accent">
+    <path d={`M5 46H235 M${x(peak)} 5V46`} stroke="currentColor" opacity=".35" strokeDasharray="3 3" />
+    <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" />
+    {[0, peak, 1].map(u => <circle key={u} cx={x(u)} cy={y(u)} r="3" fill="currentColor" />)}
+  </svg>;
+}
+
+function SlideControls() {
+  const s = useModPhysics();
+  const control = (key: keyof SlideSettings, label: string, unit: string, factor = 1, step = 1) => {
+    const [min, max] = slideRanges[key];
+    const value = Math.round(s[key] * factor * 100) / 100;
+    return <div>
+      <div className="flex justify-between gap-1 text-fg-muted">{label}
+        <b className="shrink-0 text-fg">{unit === "×" ? value.toFixed(2) : value}{unit}</b>
+      </div>
+      <Slider aria-label={label} min={min * factor} max={max * factor} step={step} value={[value]}
+        onValueChange={([v]) => s.update({ [key]: v! / factor })} />
+    </div>;
+  };
+  return <>
+    <section className="space-y-1.5 border-t border-border pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <h3 className="font-medium">FOV curve</h3>
+        <Button size="xs" variant="subtle" onClick={s.resetSlide} title="Reset slide feel only">Reset defaults</Button>
+      </div>
+      <SlideCurve cfg={s} />
+      {control("slideFovStart", "Start FOV offset", "°")}
+      {control("slideFovPeak", "Peak FOV boost", "°")}
+      {control("slideFovPeakAt", "Peak timing", "%", 100)}
+      {control("slideFovEnd", "End FOV offset", "°")}
+    </section>
+    <section className="space-y-1.5 border-t border-border pt-2">
+      <h3 className="font-medium">Hand &amp; camera feel</h3>
+      {control("leftHandDrop", "Left-hand tuck", " cm", 100)}
+      {control("armExtend", "Arm extension", " cm", 100)}
+      {control("gunCantDeg", "Gun cant", "°")}
+      {control("gunDrop", "Gun drop", " cm", 100)}
+      {control("cameraRollDeg", "Camera roll", "°")}
+      {control("swayDamping", "Sway damping", "%", 100)}
+    </section>
+    <section className="space-y-1.5 border-t border-border pt-2">
+      {control("slideHipfireSpread", "Slide hipfire spread", "×", 1, .05)}
+      <p className="text-small text-fg-muted">Below 1× tightens hipfire. Above 1× widens it. Aiming keeps normal accuracy.</p>
+    </section>
+  </>;
 }
 
 type Point = { left: number; top: number };
@@ -161,10 +215,13 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
   if (hidden) return null;
   const contents = {
     Move: (
-      <section className="space-y-1">
-        {toggle("slideEnabled", "Titanfall Slide & Slide-Hop")}
-        <div className="flex justify-between text-small text-fg-muted">Crouch while sprinting<b className="text-accent">{speed.toFixed(1)} blocks/s</b></div>
-      </section>
+      <>
+        <section className="space-y-1">
+          {toggle("slideEnabled", "Titanfall Slide & Slide-Hop")}
+          <div className="flex justify-between text-small text-fg-muted">Crouch while sprinting<b className="text-accent">{speed.toFixed(1)} blocks/s</b></div>
+        </section>
+        <SlideControls />
+      </>
     ),
     Speed: (
       <section className="space-y-2">
