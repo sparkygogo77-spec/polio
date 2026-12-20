@@ -263,7 +263,7 @@ export class ChargeRig {
     if (dt > 0 && !Number.isNaN(this.manAt.x)) { const v = Math.hypot(feet.x - this.manAt.x, feet.z - this.manAt.z) / dt; this.manSpeed += (Math.min(6, v) - this.manSpeed) * (1 - Math.exp(-dt * 10)); }
     this.manAt.copy(feet);
     man.root.position.copy(feet); man.root.rotation.y = Math.atan2(dir.x, dir.z);
-    man.pose({ dt, speed: this.manSpeed, aim: m?.aim ?? 0, pitch: Math.asin(Math.max(-1, Math.min(1, dir.y))), swing: m?.swing || (kit.pose?.swing ?? 0) });
+    man.pose({ dt, slide: kit.slideBlend, speed: this.manSpeed, aim: m?.aim ?? 0, pitch: Math.asin(Math.max(-1, Math.min(1, dir.y))), swing: m?.swing || (kit.pose?.swing ?? 0) });
     kit.gun.outside = (p) => { const c = man.item; if (!c || c.kind !== "gun") return null; man.root.updateMatrixWorld(true); return c.root.localToWorld(c.follow.now([p[0], p[1], p[2]])); };
     return !!shot || this.manSpeed > 0.02;
   }

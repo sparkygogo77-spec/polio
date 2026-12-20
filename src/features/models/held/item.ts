@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { faceTurn } from "@/features/play/ports";
 import { Shot } from "@/features/sandrounds/shot";
+import { reloadShakeOffset } from "./handling";
 import { isEffect, partName } from "@/features/sandrounds/rules";
 
 import { gunFit, heldKind, isGlowPart, type Box, type GunFit, type HeldKind, type V3 } from "./fit";
@@ -76,6 +77,17 @@ export function loadHeld(url: string, name: string): Promise<HeldModel> {
 
 /** Where points of a gun are while its own clip plays: the hands go with it. */
 export class Follow {
+  private bolt: THREE.Object3D | null;
+  private magShift = 0;
+  private boltShift = 0;
+  proceduralReload(p: number) {
+    if (!p && !this.magShift && !this.boltShift) return;
+    const { mag, rack } = reloadShakeOffset(p, false);
+    if (this.mag) this.mag.position.y += this.magShift - .16 * mag;
+    if (this.bolt) this.bolt.position.x += this.boltShift - .04 * rack;
+    this.magShift = .16 * mag;
+    this.boltShift = .04 * rack;
+  }
   private mag: THREE.Object3D | null;
   private body: THREE.Object3D | null;
   private palm = new THREE.Vector3();
@@ -84,6 +96,7 @@ export class Follow {
   /** `root` at rest; `clip` says what plays now. */
   constructor(private root: THREE.Object3D, private clip: () => string) {
     const part = (n: string) => { let out: THREE.Object3D | null = null; root.traverse((o) => { if (!out && /^[gh]_/i.test(o.name) && partName(o.name) === n) out = o; }); return out as THREE.Object3D | null; };
+    this.bolt = part("bolt") ?? part("slide");
     this.mag = part("mag") ?? part("magazine") ?? root.getObjectByName("magazine") ?? root.getObjectByName("mag") ?? null; this.body = part("root");
     root.updateMatrixWorld(true);
     const inv = root.matrixWorld.clone().invert();

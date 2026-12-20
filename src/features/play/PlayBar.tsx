@@ -8,11 +8,18 @@ import type { ModelStage } from "../models/viewer";
 import { ModPhysicsPanel, openPanel, type PanelId } from "./ModPhysicsPanel";
 import { HandPanel } from "./HandPanel";
 import { Inventory, ItemIcon } from "./InventoryOverlay";
+import { NIGHT_MOB_SPAWN_EGGS as eggs, type Egg } from "./nightMobs";
 import { SLOTS, type HeldItem } from "./hotbar";
 
 export type HotbarState = { item: HeldItem; slots: (HeldItem | null)[]; inventory: boolean; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean; ammo?: string | null } | null;
 
 export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelStage | null; host: HTMLElement; read: () => HotbarState; press: (slot: number) => void }) {
+  const [showEggs, setShowEggs] = React.useState(false);
+  const spawn = (list: readonly Egg[]) => {
+    const current = stage();
+    current?.playKit()?.spawnNight(list);
+    current?.wakeFights();
+  };
   const [openPanels, setOpenPanels] = React.useState<PanelId[]>([]);
   const [s, setS] = React.useState<(HotbarState & { gun?: GunPanelData; superSpeed?: boolean; slideSpeed: number }) | null>(null);
   /* Above whatever the page lays over the view's bottom edge (the take's time bar, Mark up's row): found by looking up
@@ -68,6 +75,17 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
       openPanels={openPanels} togglePanel={id => setOpenPanels(list => openPanel(list, id))} />
     <div ref={self} data-play-hotbar="" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
       style={{ position: "absolute", left: room.left || "calc((100% - var(--pane-right, 0px) - var(--lab-w, 0px)) / 2)", bottom: lift, transform: "translateX(-50%)", zIndex: 4, display: "flex", flexDirection: "column", alignItems: "center", gap: 4, fontFamily: "Inter, system-ui, sans-serif", userSelect: "none" }}>
+      {!s.inventory && <div className="relative">
+        <Button size="xs" aria-expanded={showEggs} onClick={() => setShowEggs(!showEggs)}>Night Mobs</Button>
+        {showEggs && <div className="absolute bottom-full left-1/2 mb-1 grid max-h-[48vh] w-64 -translate-x-1/2 grid-cols-2 gap-1 overflow-auto rounded-lg border border-border bg-panel p-2" onWheel={e => e.stopPropagation()}>
+          <b className="col-span-2 text-large text-fg">Spawn Eggs</b>
+          {eggs.map(egg => <Button key={egg.name} size="xs" variant="ghost" className="justify-start" onClick={() => spawn([egg])}>
+            <span className="h-4 w-3 rounded-full" style={{ background: "radial-gradient(circle at 35% 35%, "+egg.spots+" 16%, transparent 18%), radial-gradient(circle at 65% 70%, "+egg.spots+" 20%, "+egg.shell+" 22%)" }} />
+            {egg.name}
+          </Button>)}
+          <Button size="xs" className="col-span-2" onClick={() => spawn(eggs)}>Spawn Night Pack</Button>
+        </div>}
+      </div>}
       <div data-play-item-name="" style={{ maxWidth: size * SLOTS.length, textOverflow: "ellipsis", overflow: "hidden", fontSize: 11, fontWeight: 600, color: "#fff", textShadow: "0 1px 2px #000", height: 18, lineHeight: "18px", whiteSpace: "nowrap" }}>{item.label}{s.ammo ? <b data-gun-ammo="" style={{ marginLeft: 8, fontSize: 16, color: s.ammo.startsWith("0 ") ? "#ff8a7a" : "#fff" }}>{s.ammo}</b> : ""}{s.breaking ? ` · breaking ${Math.round((s.breaking.t / Math.max(0.01, s.breaking.total)) * 100)}%` : ""}</div>
       <div role="group" aria-label="Hotbar" className="flex gap-px rounded-lg border border-border bg-panel/90 p-0.5">
         {SLOTS.map((sl, i) => {
