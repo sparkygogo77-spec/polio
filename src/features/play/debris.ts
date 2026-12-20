@@ -4,7 +4,38 @@
  * shrinking away. Bounded: past `max` the oldest piece is reused, so a long fight never grows the scene.
  */
 import * as THREE from "three";
-import type { Material } from "./shred.ts";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { atlasUv, TILE } from "../models/gameLook.ts";
+import { GRASS_TOP, shadedBox } from "../models/mcLook.ts";
+import { materialOf, type Material } from "./shred.ts";
+
+const dirt = materialOf("dirt").colour;
+const capped = (name: string) => /^(?:gen_)?(?:grass|snowy[ _-]?grass|mycelium|podzol)(?:_block)?$/i.test(name);
+
+/** Crop each face to its place in the original cube, in Three's +X,-X,+Y,-Y,+Z,-Z order. */
+function soilBox(matrix: THREE.Matrix4, origin: THREE.Vector3, textured: boolean, cap: string) {
+  const center = new THREE.Vector3().setFromMatrixPosition(matrix).sub(origin).addScalar(.5);
+  const half = new THREE.Vector3().setFromMatrixScale(matrix).multiplyScalar(.5);
+  const lo = center.clone().sub(half), hi = center.add(half);
+  const side = lo.y >= .75 ? TILE.grassSide : TILE.dirt;
+  const tiles = [hi.x === 1 ? side : TILE.dirt, lo.x === 0 ? side : TILE.dirt,
+    hi.y === 1 ? TILE.grassTop : TILE.dirt, TILE.dirt,
+    hi.z === 1 ? side : TILE.dirt, lo.z === 0 ? side : TILE.dirt];
+  const g = shadedBox(tiles.map(tile => {
+    if (tile === TILE.grassTop) return cap;
+    if (textured) return null;
+    return tile === TILE.dirt ? dirt : cap;
+  }));
+  g.applyMatrix4(matrix);
+  const uv = g.attributes.uv!, p = g.attributes.position!;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) - origin.x + .5, y = p.getY(i) - origin.y + .5, z = p.getZ(i) - origin.z + .5;
+    const face = Math.floor(i / 4);
+    uv.setXY(i, face === 0 ? 1 - z : face === 1 ? z : face === 5 ? 1 - x : x,
+      face === 2 ? 1 - z : face === 3 ? z : y);
+  }
+  return textured ? atlasUv(g, tiles) : g;
+}
 
 type Piece = { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; spin: THREE.Vector3; size: number; shape: THREE.Vector3; age: number; life: number; bounce: number; still: boolean };
 
@@ -16,6 +47,7 @@ export class ChippedBlock {
   private original = new THREE.Matrix4();
   private first = new THREE.Matrix4();
   private rest?: THREE.InstancedMesh;
+  private soil?: THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
   private source: THREE.InstancedMesh;
   private index: number;
 
@@ -48,11 +80,35 @@ export class ChippedBlock {
         this.cut.fill(1, start, start + step);
       }
     }
-    const boxes = this.boxes();
+    const surface = capped(mat.name) || capped(this.source.name);
+    const boxes = this.boxes(surface);
     if (!boxes.length) return false;
-    this.first.copy(boxes[0]!);
+    // Keep a zero-area line at the cell centre. BlockEdits skips fully zeroed slots.
+    if (surface) this.first.makeScale(0, 1/16, 0).copyPosition(this.original);
+    else this.first.copy(boxes[0]!);
     this.source.setMatrixAt(this.index, this.first);
     this.source.instanceMatrix.needsUpdate = true;
+    if (surface) {
+      const base = Array.isArray(this.source.material) ? this.source.material[0]! : this.source.material;
+      const textured = "map" in base && !!base.map;
+      const origin = new THREE.Vector3().setFromMatrixPosition(this.original);
+      const cap = mat.name === "grass" ? GRASS_TOP : mat.colour;
+      const geometry = mergeGeometries(boxes.map(box => soilBox(box, origin, textured, cap)));
+      if (this.soil) {
+        this.soil.geometry.dispose();
+        this.soil.geometry = geometry;
+      } else {
+        const material = base.clone();
+        material.vertexColors = true;
+        if (this.source.instanceColor && "color" in material && material.color instanceof THREE.Color)
+          this.source.getColorAt(this.index, material.color);
+        this.soil = new THREE.Mesh(geometry, material);
+        this.soil.name = "chipped_block";
+        this.soil.receiveShadow = this.source.receiveShadow;
+        group.add(this.soil);
+      }
+      return true;
+    }
     if (!this.rest || this.rest.instanceMatrix.count < boxes.length - 1) {
       this.rest?.removeFromParent();
       this.rest?.dispose();
@@ -74,7 +130,7 @@ export class ChippedBlock {
     return true;
   }
 
-  private boxes() {
+  private boxes(surface: boolean) {
     const used = this.cut.slice(), boxes: THREE.Matrix4[] = [];
     for (let z = 0; z < 16; z++) for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
       if (used[x + 16 * y + 256 * z]) continue;
@@ -84,7 +140,8 @@ export class ChippedBlock {
         for (let i = x; i < endX; i++) if (used[i + j * 16 + k * 256]) return false;
         return true;
       };
-      while (endY < 16 && free(endY, z)) endY++;
+      const ceiling = surface && y < 12 ? 12 : 16;
+      while (endY < ceiling && free(endY, z)) endY++;
       grow: while (endZ < 16) {
         for (let j = y; j < endY; j++) if (!free(j, endZ)) break grow;
         endZ++;
@@ -106,6 +163,9 @@ export class ChippedBlock {
     }
     this.rest?.removeFromParent();
     this.rest?.dispose();
+    this.soil?.removeFromParent();
+    this.soil?.geometry.dispose();
+    this.soil?.material.dispose();
   }
 }
 const TMP = new THREE.Matrix4();
@@ -134,7 +194,11 @@ export class Debris {
   get count() { return this.live; }
   /** `n` pieces of `material` from `at`, pushed along `push` (blocks a second) and scattered by `scatter`. */
   throw(at: THREE.Vector3, push: THREE.Vector3, material: Material, n: number, scatter = 1.6, colour?: THREE.Color | string, chip = false) {
-    const col = this.c.set(colour ?? material.colour);
+    const soil = chip && capped(material.name);
+    // GunPlay offsets chips .06 along the face normal. Sample just inside the struck cell.
+    const y = at.y - (soil && push.y ? .06001 * push.y / push.length() : 0);
+    const top = soil && y - Math.floor(y) >= .75;
+    const col = this.c.set(soil ? dirt : colour ?? material.colour);
     const shape = material.name === "wood" || material.name === "log" ? new THREE.Vector3(1.65, .45, .55)
       : material.name === "glass" || material.name === "steel" ? new THREE.Vector3(1.3, .85, .27)
       : new THREE.Vector3(1, .85, 1);
@@ -150,7 +214,8 @@ export class Debris {
         spin: new THREE.Vector3((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18),
         size, shape, age: 0, life: material.life * (0.7 + Math.random() * 0.6), bounce: material.bounce, still: false,
       };
-      this.mesh.setColorAt(k, col.clone().offsetHSL(0, 0, (Math.random() - 0.5) * 0.12));
+      const tint = top && i % 2 === 0 ? new THREE.Color(material.colour) : col.clone();
+      this.mesh.setColorAt(k, tint.offsetHSL(0, 0, (Math.random() - 0.5) * 0.12));
       this.thrown++;
     }
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;

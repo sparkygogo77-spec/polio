@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 import { GunPlay } from "../src/features/play/gun.ts";
 import { BlockEdits } from "../src/features/play/blocks.ts";
-import { Debris } from "../src/features/play/debris.ts";
+import { ChippedBlock, Debris } from "../src/features/play/debris.ts";
+import { GRASS_BLOCK } from "../src/features/models/mcLook.ts";
+import { TILE } from "../src/features/models/gameLook.ts";
 import { materialOf } from "../src/features/play/shred.ts";
 import { defaultsFor, useBallistics } from "../src/features/play/ballistics.ts";
 
@@ -121,6 +123,57 @@ for (const kind of ["glass", "bedrock", "steel", "dirt", "grass"]) {
   dispose();
 }
 console.log("ok  Live chip multiplier, protected rock, material effects and heavy penetration");
+
+{
+  const map = new THREE.Texture();
+  const source = new THREE.InstancedMesh(GRASS_BLOCK, new THREE.MeshLambertMaterial({ map, vertexColors: true }), 1);
+  source.setMatrixAt(0, new THREE.Matrix4().makeTranslation(.5, .5, .5));
+  const cut = new ChippedBlock(source, 0), group = new THREE.Group(), grass = materialOf("grass");
+  assert.ok(cut.chip(new THREE.Vector3(.5, 1, .5), new THREE.Vector3(0, -1, 0), 2.5, .6, grass, group));
+  assert.equal(volume(source), 0, "the original grass cube no longer draws any faces");
+  const { position, normal, uv } = group.getObjectByName("chipped_block").geometry.attributes;
+  const seen = new Set();
+  for (let i = 0; i < position.count; i += 4) {
+    const center = new THREE.Vector3();
+    let v = 0;
+    for (let j = i; j < i + 4; j++) {
+      center.add(new THREE.Vector3().fromBufferAttribute(position, j));
+      v += uv.getY(j);
+    }
+    center.multiplyScalar(.25);
+    const n = new THREE.Vector3().fromBufferAttribute(normal, i);
+    const exterior = center.clone().subScalar(.5).dot(n) === .5;
+    const top = n.y === 1 && exterior;
+    const fringe = !n.y && exterior && center.y > .75;
+    const tile = Math.floor((1 - v / 4) * 6);
+    assert.equal(tile, top ? TILE.grassTop : fringe ? TILE.grassSide : TILE.dirt,
+      `face at ${center.toArray()} facing ${n.toArray()}`);
+    if (top) seen.add("top");
+    if (fringe) seen.add("fringe");
+    if (!exterior && !n.y && center.y > .75) seen.add("carved wall");
+    if (center.y < .75) seen.add("lower");
+  }
+  assert.equal(seen.size, 4);
+  cut.dispose();
+  assert.equal(volume(source), 1);
+  assert.equal(group.children.length, 0);
+  source.material.dispose(); source.dispose(); map.dispose();
+
+  const debris = new Debris(4);
+  for (const [y, pushY, green] of [[.125, 0, 0], [.375, 0, 0], [.625, 0, 0], [.875, 0, 2], [1.06, 1, 2]]) {
+    debris.throw(new THREE.Vector3(.5, y, .5), new THREE.Vector3(0, pushY, 1-pushY), grass, 4, 1, grass.colour, true);
+    const c = new THREE.Color();
+    let greens = 0;
+    for (let i = 0; i < 4; i++) {
+      debris.mesh.getColorAt(i, c);
+      if (c.g > c.r) greens++;
+      else assert.ok(c.r > c.g && c.g > c.b);
+    }
+    assert.equal(greens, green);
+  }
+  debris.dispose();
+}
+console.log("ok  Chipped grass keeps its outer cap and exposes dirt on cut faces and lower shards");
 
 for (const kind of ["wood", "glass", "stone", "dirt", "grass", "steel"]) {
   const debris = new Debris(4), mat = materialOf(kind);
