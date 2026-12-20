@@ -1,16 +1,36 @@
 import * as THREE from "three";
 
-type Joint = { node: THREE.Object3D; home: THREE.Quaternion; axis: THREE.Vector3; bend: number; speed: number; rest: number; limit: number };
-const step = 1 / 120;
-const halfTurn = Math.PI / 2;
+type Kick = (dir: THREE.Vector3, force: number, hit: THREE.Object3D) => void;
+// Keep callbacks out of Object3D.userData (which is serialized when cloning).
+export const corpseHits = new WeakMap<THREE.Object3D, Kick>();
 
-/** Angular joints on the existing voxel rig. Only falling characters allocate a solver. */
+type Joint = {
+  node: THREE.Object3D; home: THREE.Quaternion; lever: THREE.Vector3;
+  bend: THREE.Vector3; speed: THREE.Vector3; limit: THREE.Vector3;
+  parts: THREE.Mesh[];
+};
+const step = 1 / 120, halfTurn = Math.PI / 2;
+const down = new THREE.Vector3(), torque = new THREE.Vector3(), q = new THREE.Quaternion();
+const angles = new THREE.Euler(), corner = new THREE.Vector3(), contact = new THREE.Vector3();
+
+// Lowest supporting corner of the oriented boxes. Ignore pieces shot off since death.
+function lowest(parts: THREE.Mesh[], point: THREE.Vector3) {
+  let low = Infinity;
+  for (const part of parts) {
+    let node: THREE.Object3D | null = part;
+    while (node && node.visible) node = node.parent;
+    if (node) continue;
+    const { min, max } = part.geometry.boundingBox!, e = part.matrixWorld.elements;
+    corner.set(e[1] > 0 ? min.x : max.x, e[5] > 0 ? min.y : max.y, e[9] > 0 ? min.z : max.z).applyMatrix4(part.matrixWorld);
+    if (corner.y < low) { low = corner.y; point.copy(corner); }
+  }
+  return low;
+}
+
+/** Fixed-step angular dynamics on the existing voxel pivots. */
 export class Ragdoll {
   private joints: Joint[] = [];
   private axis = new THREE.Vector3();
-  private turn = new THREE.Quaternion();
-  private bounds = new THREE.Box3();
-  private body = new THREE.Box3();
   private angle = 0;
   private speed: number;
   private height = 0;
@@ -19,73 +39,137 @@ export class Ragdoll {
   private carry = 0;
   private settled?: number;
   private heading: number;
-  private readonly parts: THREE.Mesh[] = [];
+  private torso: THREE.Mesh[] = [];
+  private parts: THREE.Mesh[] = [];
+
   constructor(private root: THREE.Group, direction: [number, number], zone: string | undefined, power: number) {
     this.heading = root.rotation.y;
     const [x,z] = direction;
     this.axis.set(z,0,-x).normalize();
     if (this.axis.lengthSq() < 0.5) this.axis.set(1,0,0);
-    const strength = Math.max(0.6, Math.min(power, 1.65));
+    const strength = THREE.MathUtils.clamp(power, 0.6, 1.65);
     this.speed = (zone === "head" ? 3.3 : 2.25) * strength;
     this.vy = strength * 0.7;
-    // Ignore items dropped or hidden by the actor before the hit.
-    root.traverseVisible(n => { if (n instanceof THREE.Mesh && !(n instanceof THREE.SkinnedMesh)) this.parts.push(n); });
-    const side = Math.cos(this.heading)*x - Math.sin(this.heading)*z;
-    root.traverse(n => {
-      const key = n.name, leg = key.endsWith(" leg"), arm = key.startsWith("arm_"), fore = key.startsWith("elbow_");
-      if (!(leg || arm || fore || key === "arms" || key === "head")) return;
-      if (n instanceof THREE.Mesh && key !== "arms") return;
-      const sign = key.includes("left") ? 1 : -1;
-      const hit = zone?.includes(leg ? "leg" : arm || fore ? "arm" : "head");
-      const axis = new THREE.Vector3(fore ? -1 : leg ? 0.34 : 0.52,0,fore ? 0 : sign).normalize();
-      const limit = leg ? 0.52 : arm ? 1.35 : fore ? 1.1 : 0.38;
-      const rest = (fore ? 0.47 : leg ? 0.18 : arm ? 0.78 : 0.16) * (1 + sign * side * 0.37);
-      this.joints.push({ node:n, home:n.quaternion.clone(), axis, bend:0, speed:(hit ? 7 : 2.2)*strength*(1+sign*0.18), rest, limit });
+    root.updateWorldMatrix(true, true);
+    const owners = new Map<THREE.Object3D, Joint>();
+    root.traverseVisible(node => {
+      const key = node.name.toLowerCase();
+      const leg = key.endsWith(" leg") || key.startsWith("leg_"), arm = key.startsWith("arm_");
+      const hinge = /^(elbow|knee)_/.test(key);
+      if ((leg || arm || hinge || key === "arms" || key === "head") && (!(node instanceof THREE.Mesh) || key === "arms")) {
+        const side = Math.sign(node.position.x) || 1;
+        const hit = zone?.includes(leg || key.startsWith("knee") ? "leg" : key === "head" ? "head" : "arm");
+        const speed = new THREE.Vector3((Math.random() - .5) * 2, Math.random() - .5, side * (1 + Math.random()));
+        const limit = hinge ? [1.65, .08, .13] : arm ? [1.55, .8, 1.4] : leg ? [.95, .45, .8] : [.65, .6, .55];
+        const joint = { node, home: node.quaternion.clone(), lever: new THREE.Vector3(),
+          bend: new THREE.Vector3(), speed: speed.multiplyScalar((hit ? 4 : 1.6) * strength),
+          limit: new THREE.Vector3().fromArray(limit), parts: [] as THREE.Mesh[] };
+        owners.set(node, joint);
+        this.joints.push(joint);
+      }
+      if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh || node.parent?.name.startsWith("wound")) return;
+      if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+      this.parts.push(node);
+      let parent: THREE.Object3D | null = node;
+      while (parent && !owners.has(parent)) parent = parent.parent;
+      (parent ? owners.get(parent)!.parts : this.torso).push(node);
+    });
+    for (const j of this.joints) {
+      const box = new THREE.Box3(), inv = j.node.matrixWorld.clone().invert();
+      for (const m of j.parts) box.union(m.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)));
+      box.getCenter(j.lever);
+      // Folded arms are a single box with a central origin.
+      if (j.lever.lengthSq() < 1e-6) j.lever.set(0, -.13, 0);
+    }
+    corpseHits.set(root, (dir, force, hit) => {
+      this.settled = undefined;
+      this.elapsed = 0;
+      const kick = THREE.MathUtils.clamp(force, .5, 4);
+      this.vy = .35 * kick;
+      for (const j of this.joints) {
+        const local = down.copy(dir).applyQuaternion(j.node.getWorldQuaternion(q).invert());
+        torque.crossVectors(j.lever, local).normalize();
+        j.speed.addScaledVector(torque, kick * (j.node.getObjectById(hit.id) ? 4 : 1.2));
+        j.speed.y += (Math.random() - .5) * kick;
+      }
     });
   }
+
+  private orient(weight: number) {
+    this.root.rotation.set(0,this.heading,0);
+    this.root.rotateOnWorldAxis(this.axis, this.angle * weight);
+    for (const { node, home, bend } of this.joints) {
+      angles.set(bend.x * weight, bend.y * weight, bend.z * weight);
+      node.quaternion.copy(home).multiply(q.setFromEuler(angles));
+    }
+    this.root.updateWorldMatrix(true, true);
+  }
+
   private integrate() {
     this.elapsed += step;
     this.speed += (10 * Math.sin(this.angle) - 1.25 * this.speed) * step;
     this.angle += step * this.speed;
     if (this.angle >= halfTurn) {
       this.angle = halfTurn;
-      if (this.speed > 0.65) {
-        for (const j of this.joints) j.speed -= this.speed * j.limit * 0.85;
-        this.speed *= -0.16;
-      } else this.speed = 0;
-    }
-    for (const j of this.joints) {
-      const torque = 48 * (j.rest * Math.sin(this.angle) - j.bend) - 9 * j.speed;
-      j.speed += torque * step;
-      j.bend += j.speed * step;
-      if (Math.abs(j.bend) > j.limit) {
-        j.bend = Math.sign(j.bend) * j.limit;
-        j.speed *= -0.12;
-      }
+      this.speed = this.speed > .65 ? -.16 * this.speed : 0;
     }
     this.vy -= 14 * step;
     this.height += this.vy * step;
-    if (this.height < 0) { this.height = 0; this.vy = this.vy < -0.65 ? -0.17*this.vy : 0; }
+    if (this.height < 0) { this.height = 0; this.vy = this.vy < -.65 ? -.17*this.vy : 0; }
+    this.orient(1);
+    // Allow for the width of the skull and the shoulder on the underside.
+    // Otherwise an unreachable torso plane keeps forcing the neck to twist.
+    let floor = lowest(this.torso, contact);
+    for (const { node, parts } of this.joints) {
+      if (!parts.length || !node.visible) continue;
+      const size = parts[0]!.geometry.boundingBox!.getSize(corner);
+      const radius = Math.min(size.x, size.z) * .5 * parts[0]!.getWorldScale(contact).x;
+      floor = Math.min(floor, node.matrixWorld.elements[13] - radius);
+    }
+    floor -= this.height + .055;
+    for (const { node, lever, speed, bend, limit, parts } of this.joints) {
+      // r × g in the rotating joint frame, including all parent rotations.
+      node.getWorldQuaternion(q).invert();
+      down.set(0, -1, 0).applyQuaternion(q);
+      torque.crossVectors(lever, down).multiplyScalar(9.8 / Math.max(.045, lever.lengthSq()));
+      speed.addScaledVector(torque, step).multiplyScalar(.948);
+      const gap = lowest(parts, contact) - floor;
+      if (gap < .015 && this.angle > 1.1 && Number.isFinite(gap)) {
+        // A soft unilateral constraint. Only damp motion into the floor.
+        contact.sub(corner.setFromMatrixPosition(node.matrixWorld)).applyQuaternion(q);
+        const normal = torque.crossVectors(down, contact);
+        const length = normal.length();
+        if (length > .001) {
+          normal.divideScalar(length);
+          const approach = speed.dot(normal);
+          speed.addScaledVector(normal, Math.min(.8, Math.max(0, -gap) * 550 * step / length) - Math.min(0, approach) * 1.09);
+        }
+        speed.multiplyScalar(.91);
+      }
+      bend.addScaledVector(speed, step);
+      // Hips cannot scissor through the other thigh on a side landing.
+      if (node.name.endsWith(" leg") && node.position.x && bend.z * Math.sign(node.position.x) < .025) {
+        bend.z = Math.sign(node.position.x) * .025;
+        speed.z *= -.1;
+      }
+      for (const axis of ["x", "y", "z"] as const) {
+        if (Math.abs(bend[axis]) <= limit[axis]) continue;
+        bend[axis] = Math.sign(bend[axis]) * limit[axis];
+        speed[axis] *= -.12;
+      }
+    }
   }
+
   pose(dt: number, ground: number, recovery: number) {
     if (this.settled !== undefined && !recovery) { this.root.position.y = ground + this.settled; return; }
-    this.carry += Math.min(0.1, Math.max(0,dt));
+    this.carry += THREE.MathUtils.clamp(dt, 0, .1);
     while (this.carry + 1e-9 >= step && this.elapsed < 2.4) { this.integrate(); this.carry -= step; }
     const weight = 1 - recovery * recovery * (3 - 2 * recovery);
-    const root = this.root;
-    root.rotation.set(0,this.heading,0);
-    root.rotateOnWorldAxis(this.axis, this.angle * weight);
-    for (const j of this.joints) j.node.quaternion.copy(j.home).multiply(this.turn.setFromAxisAngle(j.axis,j.bend * weight));
-    root.position.y = ground;
-    if (!weight) return;
-    // Compute contact from each part's oriented bounds, not the box around an upright actor.
-    root.updateWorldMatrix(true,true);
-    this.bounds.makeEmpty();
-    for (const part of this.parts) {
-      if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
-      this.bounds.union(this.body.copy(part.geometry.boundingBox!).applyMatrix4(part.matrixWorld));
-    }
-    if (!this.bounds.isEmpty()) root.position.y += ground - this.bounds.min.y + this.height * weight;
-    if (this.elapsed >= 2.4 && !recovery) this.settled = root.position.y - ground;
+    this.root.position.y = ground;
+    this.orient(weight);
+    if (!weight) { corpseHits.delete(this.root); return; }
+    const low = lowest(this.parts, contact);
+    if (Number.isFinite(low)) this.root.position.y += ground - low + this.height * weight;
+    if (this.elapsed >= 2.4 && !recovery) this.settled = this.root.position.y - ground;
   }
 }

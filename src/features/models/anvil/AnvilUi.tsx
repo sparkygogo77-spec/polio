@@ -17,7 +17,7 @@ import { plainName } from "../modelGrid";
 import { Glow } from "../select/glow";
 import { bodies, boxOfObj, objectRungs, outline, type Rung } from "../select/SelectTool";
 import { itemKind, onAnvil } from "./items";
-import { openAnvil, useAnvil } from "./store";
+import { bumpAnvil, openAnvil, useAnvil } from "./store";
 import { actorsOf, focusActor, useOneFocus } from "../float/oneFocus";
 import { useLive } from "@/features/agents/feed";
 import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
@@ -231,47 +231,8 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
   }, [isGun, now?.root, now?.url]);
   const [gunNotice, setGunNotice] = React.useState("");
   React.useEffect(() => { if (!gunNotice) return; const t = window.setTimeout(() => setGunNotice(""), 4500); return () => window.clearTimeout(t); }, [gunNotice]);
-  const [apart, setApart] = React.useState(false);
-  const basePosRef = React.useRef(new WeakMap<THREE.Object3D, THREE.Vector3>());
-  const applyExplode = React.useCallback((root: THREE.Object3D | undefined, on: boolean) => {
-    if (!root) return;
-    const saved = basePosRef.current;
-    const box = new THREE.Box3().setFromObject(root);
-    const sz = box.getSize(new THREE.Vector3());
-    const span = Math.max(0.18, sz.x, sz.y, sz.z);
-    const step = span * 0.24;
-    root.traverse((o) => {
-      if (!(o as THREE.Mesh).isMesh || !o.name) return;
-      if (!saved.has(o)) saved.set(o, o.position.clone());
-      const base = saved.get(o)!;
-      if (!on) { o.position.copy(base); return; }
-      const n = o.name.toLowerCase();
-      let dx = 0, dy = 0, dz = 0;
-      if (/mag|drum|clip|cell/.test(n)) { dy = -step * 1.15; }
-      else if (/sight|scope|optic|iron|carry/.test(n)) { dy = step * 1.05; }
-      else if (/stock|butt/.test(n)) { dx = -step * 1.2; }
-      else if (/muzzle|comp|suppressor|flash/.test(n)) { dx = step * 1.35; }
-      else if (/barrel|handguard|forend|shroud|rail|pump/.test(n)) { dx = step * 0.72; dy = step * 0.22; }
-      else if (/grip|trigger|handle/.test(n)) { dy = -step * 0.85; dx = -step * 0.3; }
-      else if (/bolt|slide|charging|latch|cylinder/.test(n)) { dz = step * 0.8; }
-      else if (/fin|coil|dial|wire|cable/.test(n)) { dy = step * 0.55; dz = step * 0.45; }
-      o.position.set(base.x + dx, base.y + dy, base.z + dz);
-    });
-    const st = stage();
-    if (st) st.dirty = true;
-  }, [stage]);
-  React.useEffect(() => {
-    setApart(false);
-    const r = now?.root;
-    return () => { applyExplode(r, false); };
-  }, [now?.id, now?.url, now?.root, applyExplode]);
-  const toggleApart = () => {
-    const next = !apart;
-    setApart(next);
-    a?.forge?.setApart(next);
-    applyExplode(now?.root, next);
-    setGunNotice(next ? "Attachments floated apart" : "Attachments locked together");
-  };
+  const apart = a?.floating ?? false;
+  const preview = a?.previewStage;
   const rounds = useLive((s) => s.lanes.feed?.rounds);
   const cleanGunName = (now?.name ?? "").replace(/\s+sandbox$/i, "").trim();
   const rateTarget = React.useMemo(() => {
@@ -349,10 +310,27 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
                       <button type="button" data-anvil-next="" style={{ ...btn, height: 22, background: "rgba(96,165,250,.22)" }} title="Swap to next gun" onClick={() => swapGun(1)}>›</button>
                     </>
                   ) : null}
-                  <button type="button" data-anvil-float-attach="" aria-pressed={apart} style={{ ...btn, height: 22, background: apart ? "rgba(255,157,60,.42)" : "rgba(127,232,255,.22)" }}
-                    title="Explode or close gun attachments right on the anvil" onClick={toggleApart}>
+                  <Button type="button" size="xs" data-anvil-float-attach="" aria-pressed={apart} disabled={!!preview}
+                    onClick={() => a?.floatAttachments(!apart)}>
                     {apart ? "Close Attachments" : "Float Attachments"}
-                  </button>
+                  </Button>
+                  <Button type="button" size="xs" data-anvil-spin="" aria-pressed={a?.spinParts}
+                    title="Turn floated parts in place" onClick={() => a?.togglePartSpin()}>
+                    {a?.spinParts ? "Spin on" : "Spin off"}
+                  </Button>
+                  {preview ? <>
+                    <span role="status" className="text-plain capitalize">{preview}</span>
+                    <Button type="button" size="xs" data-anvil-pause="" onClick={() => a?.pausePreview()}>
+                      {a?.previewPaused ? "Resume" : "Pause"}
+                    </Button>
+                    <Button type="button" size="xs" data-anvil-stop="" onClick={() => a?.stopPreview()}>Stop</Button>
+                  </> : <>
+                    <Button type="button" size="xs" data-anvil-cycle="" onClick={() => a?.startPreview()}>Preview Cycle</Button>
+                    <Button type="button" size="xs" variant="subtle" title="Change the pause between stages"
+                      onClick={() => { if (a) { a.previewPause = a.previewPause === 1 ? 2 : a.previewPause === 2 ? .5 : 1; bumpAnvil(); } }}>
+                      {a?.previewPause}s pauses
+                    </Button>
+                  </>}
                   {gunParts.map((gp) => (
                     <button key={gp} type="button" style={{ ...btn, height: 20, padding: "0 6px", fontSize: 10.5, background: "rgba(255,255,255,.06)", color: "#bfefff" }}
                       onClick={() => {

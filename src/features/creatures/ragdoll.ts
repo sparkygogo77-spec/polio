@@ -7,6 +7,7 @@
  * their bodies are. When everything has come to rest the engine is let go and the body stays as it lies.
  */
 import * as THREE from "three";
+import { corpseHits } from "./villagerFall";
 import type { BonePose, BoneSpec, Creature, Physics, Vec3 } from "@/features/physics/api";
 
 type Ground = (x: number, z: number) => number | null;
@@ -18,9 +19,9 @@ export function partsOf(body: THREE.Object3D, skip: readonly THREE.Object3D[] = 
   const all = new THREE.Box3().setFromObject(body), size = all.getSize(new THREE.Vector3()).length() || 1;
   const skipped = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (skip.includes(p)) return true; return false; };
   const boxes = new Map<THREE.Object3D, THREE.Box3>();
-  body.traverse((o) => {
+  body.traverseVisible((o) => {
     const m = o as THREE.Mesh;
-    if (!m.isMesh || !m.visible || skipped(m) || !m.geometry) return;
+    if (!m.isMesh || /^wound/.test(m.parent?.name ?? "") || skipped(m) || !m.geometry) return;
     const owner = m.parent && m.parent !== body.parent ? m.parent : m;
     m.geometry.computeBoundingBox();
     const b = m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld);
@@ -63,6 +64,8 @@ function boneOf(box: THREE.Box3): { a: Vec3; b: Vec3; radius: number; mid: THREE
 }
 
 export class Ragdoll {
+  private releaseHit?: () => void;
+  private restart?: Ragdoll;
   private parts: Part[] = [];
   private physics: Physics | null = null;
   private creature: Creature | null = null;
@@ -80,7 +83,32 @@ export class Ragdoll {
   /** Starts it: the engine loads (once a page), the body is built from its parts and goes limp. */
   static async start(id: string, root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], ground: Ground, water: Ground | null, opts: { density?: number; push?: Vec3 } = {}): Promise<Ragdoll> {
     const r = new Ragdoll();
-    try { await r.build(id, root, body, skip, ground, water, opts); } catch (e) { r.failed = (e as Error).message; }
+    try {
+      await r.build(id, root, body, skip, ground, water, opts);
+      // Sleeping actors release Rapier. Rebuild at the *current* pose on demand,
+      // keeping the original transforms for revival.
+      const kick = async (dir: THREE.Vector3, force: number) => {
+        if (!r.settled || r.restart) return;
+        const next = r.restart = new Ragdoll();
+        const push = dir.clone().multiplyScalar(Math.min(2, force) * .12 * r.parts.length);
+        push.y += .08 * r.parts.length;
+        try {
+          await next.build(id, root, body, skip, ground, water, { ...opts, push: push.toArray() });
+          if (r.restart !== next) return;
+          const originals = new Map(r.parts.map(p => [p.node, p.local0]));
+          for (const p of next.parts) p.local0 = originals.get(p.node) ?? p.local0;
+          r.parts = next.parts;
+          r.physics = next.physics; r.creature = next.creature;
+          next.physics = null;
+          r.y0 = next.y0; r.size = next.size;
+          r.t = r.still = 0; r.lastEnds = new Float64Array(0);
+          r.settled = false;
+        } catch { /* A fully dismembered model can have no parts left. */ }
+        finally { next.let(); r.restart = undefined; }
+      };
+      corpseHits.set(root, kick);
+      r.releaseHit = () => { if (corpseHits.get(root) === kick) corpseHits.delete(root); };
+    } catch (e) { r.let(); r.failed = (e as Error).message; }
     return r;
   }
 
@@ -180,12 +208,12 @@ export class Ragdoll {
   }
 
   /** Lets the engine go (the body stays where it lies). */
-  cancel() { this.let(); }
+  cancel() { this.releaseHit?.(); this.restart = undefined; this.let(); }
   private let() { this.physics?.dispose(); this.physics = null; this.creature = null; }
 
   /** The parts back as they were when it died (it comes back to life). */
   undo() {
-    this.let();
+    this.cancel();
     for (const p of this.parts) { p.node.matrix.copy(p.local0); p.node.matrix.decompose(p.node.position, p.node.quaternion, p.node.scale); }
     this.parts = [];
   }
