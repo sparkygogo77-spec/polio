@@ -136,27 +136,33 @@ export class Recoil {
   /** 💥 BLAST96: `shape` (from `shotPattern.ts`'s kick table) leans the kick: more rise, more push back, more roll. */
   kick(aim: number, rand: () => number = Math.random, by = 1, shape?: { rise: number; back: number; roll: number }) {
     const k = (1 - 0.45 * aim) * by;
-    this.vp += 42 * k * (shape?.rise ?? 1);
-    this.vy += (rand() - 0.5) * 14 * k;
-    this.vb += 1.4 * k * (shape?.back ?? 1);
-    this.vu += 0.5 * k * (shape?.rise ?? 1);
-    this.vr += (rand() - 0.3) * 60 * k * (shape?.roll ?? 1);
+    const rise = k * (shape?.rise ?? 1);
+    // Cap the combined impulse of burst clips and rapid fire.
+    this.vp = Math.min(560, this.vp + 260 * rise);
+    this.vy += (rand() - 0.5) * 36 * k;
+    this.vb = Math.min(10, this.vb + 4.4 * k * (shape?.back ?? 1));
+    this.vu = Math.min(2, this.vu + 0.88 * rise);
+    this.vr += (rand() - 0.3) * 75 * k * (shape?.roll ?? 1);
   }
-  /** A damped spring back to rest. */
+  /** Exact critically damped spring. An impulse peaks at 1/rate seconds, even across slow frames. */
   step(dt: number) {
-    const n = Math.max(1, Math.ceil(dt / (1 / 240)));
-    const h = dt / n;
-    for (let i = 0; i < n; i++) {
-      const d = (x: number, v: number, k: number, c: number): [number, number] => { const a = -k * x - c * v; v += a * h; return [x + v * h, v]; };
-      [this.pitch, this.vp] = d(this.pitch, this.vp, 160, 22);
-      [this.yaw, this.vy] = d(this.yaw, this.vy, 160, 22);
-      [this.back, this.vb] = d(this.back, this.vb, 420, 30);
-      [this.up, this.vu] = d(this.up, this.vu, 300, 26);
-      [this.roll, this.vr] = d(this.roll, this.vr, 260, 24);
-    }
+    const spring = (x: number, v: number, rate: number): [number, number] => {
+      const decay = Math.exp(-rate * dt), travel = (v + rate * x) * dt;
+      return [(x + travel) * decay, (v - rate * travel) * decay];
+    };
+    [this.pitch, this.vp] = spring(this.pitch, this.vp, 24);
+    [this.yaw, this.vy] = spring(this.yaw, this.vy, 21);
+    [this.back, this.vb] = spring(this.back, this.vb, 32);
+    [this.up, this.vu] = spring(this.up, this.vu, 26);
+    [this.roll, this.vr] = spring(this.roll, this.vr, 22);
     return this.moving();
   }
-  moving() { return Math.abs(this.pitch) + Math.abs(this.vp) + Math.abs(this.back) + Math.abs(this.vb) + Math.abs(this.roll) > 1e-3; }
+  cameraGain(aim: number, quick = 0) {
+    return 0.24 * (1 - 0.35 * aim) / (1 + Math.max(0, quick - 1) * 0.35);
+  }
+  moving() {
+    return Math.max(...[this.pitch, this.vp, this.yaw, this.vy, this.back, this.vb, this.up, this.vu, this.roll, this.vr].map(Math.abs)) > 1e-3;
+  }
 }
 
 /** How far a shot may stray (degrees): little aimed, more from the hip, more again moving. */

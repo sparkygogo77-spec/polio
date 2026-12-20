@@ -470,7 +470,7 @@ export async function startHelperServer(opts: {
         if (method === "GET") return send(res, 200, { ok: true, ...readGroupChat(gcFile) }, cors);
         if (method === "POST") {
           let gb: unknown;
-          try { gb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+          try { gb = await body(req, MARKUP_MAX_BODY); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
           const r = postGroupChat(gcFile, gb);
           return send(res, r.ok ? 200 : r.status, r, cors);
         }

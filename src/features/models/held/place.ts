@@ -6,6 +6,15 @@ import * as THREE from "three";
 import type { GunFit, V3 } from "./fit";
 
 const D = THREE.MathUtils.degToRad, v3 = (a: V3) => new THREE.Vector3(...a);
+/** Reach the magazine before release and hold through insertion, in clip seconds. */
+export function reloadReach(at: number, duration: number, marks?: Record<string, number>) {
+  if (duration <= 0) return 0;
+  const release = Math.min(marks?.mag_release ?? duration * 0.14, duration * 0.18);
+  const seated = Math.min(marks?.mag_in ?? duration * 0.72, duration * 0.85);
+  return THREE.MathUtils.smoothstep(at, 0, release) *
+    (1 - THREE.MathUtils.smoothstep(at, seated, Math.min(duration, seated + 0.35)));
+}
+
 export const HAND_FOV = 70;
 /** Zoom the first-person mesh around the sight axis without moving the world or the aim ray. */
 export function sightFov(aim: number, base = HAND_FOV) {
@@ -128,9 +137,9 @@ export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kic
   /* 🔫 GUNHAND (J, 13 Dec 2026: "the reload is orientated the wrong way"): the muzzle stays ahead of you and goes up; the gun rolls
      so the foot of its grip swings out to your left hand. It turned its side across the view, the magazine hidden behind the arm. */
   holder.rotateZ(D((f.long ? 14 : 24) * load)); holder.rotateX(D((f.long ? 26 : 38) * load));
-  holder.rotateZ(D((kick.pitch * 0.25 + kick.up * 4) * k)); holder.rotateX(D(kick.roll * 0.05));
+  holder.rotateZ(D(kick.pitch * k)); holder.rotateX(D(kick.roll * 0.45));
   const at = (p: V3 | THREE.Vector3) => (Array.isArray(p) ? v3(p) : p.clone()).multiplyScalar(scale).applyQuaternion(holder.quaternion);
   const a = hip.clone().sub(at(f.grip)), b = ads.clone().sub(at(eye));
-  holder.position.lerpVectors(a, b, e).add(new THREE.Vector3(0, kick.up * 0.03, kick.back * 0.05));
+  holder.position.lerpVectors(a, b, e).add(new THREE.Vector3(0, kick.up, kick.back));
   holder.updateMatrix();
 }

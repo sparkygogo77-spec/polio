@@ -46,6 +46,8 @@ export function attachPictures(body: Record<string, unknown>, pics: readonly Lin
 }
 
 export interface PromptPictures {
+  upload: (files: File[]) => Promise<void>;
+  reading: boolean;
   pics: LinePic[];
   count: number;
   /** Spread on the box's textarea (or the element that holds it): paste and drop. */
@@ -145,7 +147,12 @@ export function usePromptPictures(text: string, setText: (v: string) => void, ke
   const live = React.useRef({ text, pics });
   live.current = { text, pics };
 
+  const [reading, setReading] = React.useState(0);
   const add = async (files: File[], el: HTMLTextAreaElement | HTMLInputElement | null) => {
+    setReading(n => n + 1);
+    try { await insert(files, el); } finally { setReading(n => n - 1); }
+  };
+  const insert = async (files: File[], el: HTMLTextAreaElement | HTMLInputElement | null) => {
     const got: LinePic[] = [];
     next.current = Math.max(next.current, ...live.current.pics.map((p) => p.tag ?? 0));
     for (const f of files) {
@@ -183,5 +190,5 @@ export function usePromptPictures(text: string, setText: (v: string) => void, ke
     </span>
   ) : null;
 
-  return { pics, count: pics.length, field, row, press: (body) => pressWithPictures(body, live.current.pics), attach: (body) => attachPictures(body, live.current.pics), clear: () => setPics([]) };
+  return { upload: files => add(files, null), reading: reading > 0, pics, count: pics.length, field, row, press: (body) => pressWithPictures(body, live.current.pics), attach: (body) => attachPictures(body, live.current.pics), clear: () => setPics([]) };
 }
