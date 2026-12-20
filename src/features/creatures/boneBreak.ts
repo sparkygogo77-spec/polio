@@ -188,8 +188,10 @@ export function solveMobDeath(kind: MobKind, scenario: Scenario, hit: Hit = {}) 
       const state = createSkeleton();
       if (scenario === "wall-slam" || scenario === "fall")
         applySkeletonImpact(state, hit.impactSpeed ?? slamThreshold, hit.normal ?? direction, zone);
-      else if (weapon !== "clean")
-        applySkeletonHit(state, { ...hit, hitZone: zone, weaponKind: weapon === "headshot" ? "bullet" : weapon });
+      else if (weapon !== "clean") {
+        const hitWeapon: WeaponKind = weapon === "headshot" || weapon === "wall-slam" || weapon === "fall" ? "bullet" : weapon;
+        applySkeletonHit(state, { ...hit, hitZone: zone, weaponKind: hitWeapon });
+      }
       return { motion: "bones", state, clusters: collapseSkeleton(state), direction: hit.normal ?? direction } as const;
     }
     case "spider": return { motion: "curl", roll: Math.PI, twitch: 14 } as const;

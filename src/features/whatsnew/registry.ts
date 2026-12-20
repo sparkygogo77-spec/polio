@@ -21,6 +21,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id: "skele-bones-mob-deaths", find: "[data-ballistics-toggle]", text: "Destructible skeleton bone-by-bone physics (ribs, skull, wall-slam & explosion bone piles) + unique deaths for all natural mobs", since: "codex/skelebones" },
   { id: "grouphub-unified-chat", find: "[data-allinone-cpanel]", text: "Unified Group Chat hub: live thinking/status lines, collapsible chat panes, compact 1–2 line questions, and 5-color numbered notes", since: "codex/grouphub" },
   { id: "chipdirt-grass-interior", find: "[data-ballistics-toggle]", text: "Chipped grass blocks now expose brown dirt inside carved layers and lower debris shards instead of repeating grass stripes", since: "codex/chipdirt" },
   { id: "slide-feel-anim-fov", find: "[data-left-physics-rail]", text: "Smooth 1P slide hand animation (left hand drops, gun extends & cants), zero walk-bob, Start/Peak/End FOV curve, and hipfire spread inside 🏃 Move", since: "codex/slidefeel" },
