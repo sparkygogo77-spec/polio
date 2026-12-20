@@ -13,6 +13,10 @@
  */
 import { lowScore, nextReview } from "@/features/verdict/reviewOrder";
 import * as React from "react";
+import { Button } from "@/core/ui";
+import { useSandUi } from "@/features/hub/sandui/sandStore";
+import { useLive } from "@/features/agents/feed";
+import { isOpen } from "@/features/agents/lanes";
 import * as THREE from "three";
 import { Hand, LayoutGrid, DoorOpen, Pause, Play as PlayIcon, ChevronLeft, ChevronRight, Columns3, Eye, Grid3x3, HandHelping, PersonStanding, UserRound, Volume2, X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
@@ -102,7 +106,16 @@ type Free = { left: number; right: number; top: number; bottom: number; w: numbe
 export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, left }: {
   stage: () => ModelStage | null; wrap: React.RefObject<HTMLDivElement | null>; mark: Mark3d; mainUrl: string; marking: boolean; marks: number; /** taken at the right by the pane, and at the left by the panel icons */ right: number; left: number;
 }) {
-  const { slides, base } = useSlides();
+  const { slides: boardSlides, base } = useSlides();
+  const questions = useLive(s => s.lanes.feed?.questions);
+  // A model-only decision can lack the thumbnail required by the board strip.
+  const slides = React.useMemo(() => {
+    const ids = new Set(boardSlides.map(s => s.id));
+    return boardSlides.concat((questions ?? []).filter(d => isOpen(d) && !ids.has(d.id) && d.options.some(o => o.glb || o.picture))
+      .map(d => ({kind:"question" as const, id:d.id, title:d.question, who:d.about, d})));
+  }, [boardSlides, questions]);
+  const [collapsed, collapse] = React.useState(false);
+  const previews = useSandUi(s => s.windows.some(w => w.id==="chat-previews"));
   const { open, key: at, view, want, mix: mixes, marks: kept, shut, type: typed, three } = useSandRounds();
   const [icons, setIcons] = React.useState(false), [pic, setPic] = React.useState<string | null>(null), picSlide = pic ? slides.find((s) => s.id === pic) ?? null : null;
   const [only, setOnly] = React.useState<Kind | null>(null);
@@ -188,7 +201,19 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   /* another panel over the view takes this one away for a while: the round stays out; a new view starts with none */
   React.useEffect(() => { const st = stage(); if (useSandRounds.getState().open && !st?.rounds?.id) closeRound(); else if (st?.rounds) st.rounds.onChange = again; return () => stow(); }, [stow, stage]);
   React.useEffect(() => {
-    if (!want || Date.now() - want.at > 900_000 || !every.length) return;
+    if (!want || Date.now() - want.at > 900_000) return;
+    // The group chat asks for an image by id, without model URLs.
+    if (want.id && !want.urls.length) {
+      if (!previews || !slides.some(s => s.id === want.id)) return;
+      useSandUi.getState().close("chat-previews");
+      useSandRounds.setState({want:null});
+      if (open) shut1();
+      setIcons(false);
+      setPic(want.id);
+      collapse(true);
+      return;
+    }
+    if (!every.length) return;
     const has = (r: { items: StandItem[] }, u: string) => r.items.some((x) => sameUrl(x.url, u));
     /* the round that holds most of the takes asked for (two rounds may show the same file) */
     const named = want.id ? every.find((r) => r.s.id === want.id) : undefined;
@@ -198,7 +223,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     let n = 0;
     const t = window.setInterval(() => { const st = stage(); if (n++ > 120) return window.clearInterval(t); if (!st?.world) return; window.clearInterval(t); useSandRounds.setState({ want: null }); goTo(best.r.s.id, want.urls.length > 1 ? best.r.items[0]!.key : first.key, want.urls.length > 1 ? "grid" : "one"); if (want.play || (want.urls.length === 1 && modelItem(first))) live.current.play(false, first.key); }, 250);
     return () => window.clearInterval(t);
-  }, [want, every, goTo, stage]);
+  }, [want, every, goTo, stage, slides, previews, open, shut1]);
 
   /* ---- 🎪 SANDSTAGE (J, 13 Dec: "when i spawn into the sandbox i want to spawn at an angle that automatically moves and
      very slowly and subtly zooms out and is watching all active round models but just well enough that i can click on one") ---- */
@@ -634,8 +659,18 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
         </div>
       ) : null}
 
-      <div style={{ position: "absolute", left: free.left, right: Math.max(free.right, dots), top: barTop, display: "flex", justifyContent: "center" }}>
-        <div ref={bar} data-sandrounds-bar="" data-markup-pass="" {...stop} className="flex flex-wrap items-center justify-center" style={{ pointerEvents: "auto", gap: "4px 6px", maxWidth: "100%", padding: "4px 6px", borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT }}>
+      <div ref={bar} data-sandrounds-bar="" data-markup-pass="" {...stop}
+        style={{position:"absolute", top:barTop, right:Math.max(8,free.right,dots), zIndex:7, pointerEvents:"auto",
+          width:collapsed?"fit-content":360, maxWidth:Math.max(120,free.w-free.left-Math.max(8,free.right,dots)-8),
+          background:BG, border:`1px solid ${EDGE}`, borderRadius:14, boxShadow:"0 8px 24px var(--bg)", color:INK, font:FONT}}>
+        <Button type="button" variant="ghost" size="sm" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}
+          className="w-full justify-between gap-3 px-3 text-plain" style={{color:INK}}>
+          <LayoutGrid size={14} color={NEW}/> Sandrounds
+          <span className="min-w-0 flex-1 truncate text-left" style={{color:DIM}}>{now?.title || slides.length+" open"}</span>
+          {collapsed ? "＋" : "−"}
+        </Button>
+        <div style={{display:collapsed?"none":"flex", flexWrap:"wrap", alignItems:"center", gap:6, padding:8,
+          maxHeight:"min(32vh, 240px)", overflow:"auto", overscrollBehavior:"contain", borderTop:`1px solid ${EDGE}`}}>
           {open && view === "one" && !inHand ? <LayoutChoice/> : null}
           {rounds.length || open ? (
             <span className="flex min-w-0 items-center" style={{ gap: 3 }} role="group" aria-label="Questions">
@@ -660,7 +695,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
             <button type="button" data-sandrounds-greet="" title="The open rounds round the anvil, acting; press one to work on it" style={key} onClick={() => greet(page)}>{page + 1}/{pages}</button>
             <button type="button" data-sandrounds-page="1" aria-label="The next rounds" title="The next rounds" style={key} onClick={() => greet(turn(page + 1, pages))}><ChevronRight size={14} /></button>
           </span> : null}
-          {open && types.length && !inHand ? <TypeTabs groups={types.length > 1 ? [...types, { name: "All", options: whole }] : types} on={typed[open] === "" ? "All" : groupOf(types, at)?.name ?? ""} onPick={(n) => pickType(n === "All" ? "" : n)} style={{ maxWidth: Math.max(120, free.w - free.left - free.right - 40) }} /> : null}
+          {open && types.length && !inHand ? <TypeTabs groups={types.length > 1 ? [...types, { name: "All", options: whole }] : types} on={typed[open] === "" ? "All" : groupOf(types, at)?.name ?? ""} onPick={(n) => pickType(n === "All" ? "" : n)} style={{ maxWidth: "100%" }} /> : null}
           {open && item ? <>
             {handOn ? <b data-sandrounds-hand={handOn.option} title={`Rating what is in your hand: ${handOn.label}. Hold the round's model again to rate the round`} className="flex min-w-0 items-center truncate" style={{ gap: 4, maxWidth: slim ? 150 : 260, padding: "0 3px" }}><Hand size={14} color={NEW} />{handOn.label}</b> : null}
             <span className="flex min-w-0 items-center" style={{ gap: 3, ...(handOn ? { display: "none" } : null) }} role="group" aria-label="Options">

@@ -6,6 +6,7 @@
  * Every box is drag-reorderable, collapsible, and resizable so J can organize freely, with
  * actively running LLMs pinned right at the top instead of boring inactive chat status.
  */
+import { badge, GroupQuestions, LaneStrip, SenderUsage } from "./Conversation";
 import * as React from "react";
 import { HELPER_ORIGIN } from "../context";
 
@@ -28,11 +29,11 @@ type BoxId = "live" | "quotas" | "groupchat" | "panes";
 const MODE_KEY = "polio.cpanel.allinone.mode.v1";
 const ORDER_KEY = "polio.cpanel.allinone.order.v1";
 const FOLD_KEY = "polio.cpanel.allinone.fold.v1";
-const DEFAULT_ORDER: BoxId[] = ["live", "quotas", "groupchat", "panes"];
+const DEFAULT_ORDER: BoxId[] = ["groupchat", "live", "quotas", "panes"];
 const BOX_TITLES: Record<BoxId, string> = {
   live: "Live Running LLMs",
   quotas: "All-Model Usage & Weekly Quotas",
-  groupchat: "Coordinator Group Chat",
+  groupchat: "All Group Chat",
   panes: "All Chat Panes",
 };
 
@@ -55,6 +56,9 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   const [coords, setCoords] = React.useState<CoordProfile[]>([]);
   const [messages, setMessages] = React.useState<GroupMessage[]>([]);
   const [filter, setFilter] = React.useState<string>("all");
+  const log = React.useRef<HTMLDivElement>(null);
+  const pinned = React.useRef(true);
+  React.useLayoutEffect(()=>{ if(log.current && pinned.current) log.current.scrollTop=log.current.scrollHeight },[messages,filter,folded]);
   const [draft, setDraft] = React.useState("");
   const [showStartCards, setShowStartCards] = React.useState(false);
 
@@ -265,6 +269,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
       return shell("rgba(96,165,250,.32)", <span style={{ color: "#93c5fd" }}>{shownMsgs.length} msgs</span>, (
         <>
           <div className="flex flex-wrap items-center gap-1">
+            <button type="button" aria-pressed={filter==="all"} className="rounded-full bg-accent-soft px-2 text-plain text-accent" onClick={()=>setFilter("all")}>All</button>
             {coords.map((c) => (
               <button key={c.id} type="button" onClick={() => setFilter(filter === c.id ? "all" : c.id)}
                 style={{ padding: "1px 6px", borderRadius: 999, fontSize: 10.5, fontWeight: 700, cursor: "pointer", background: filter === c.id ? `${c.colour}33` : "rgba(255,255,255,.06)", border: `1px solid ${filter === c.id ? c.colour : "rgba(255,255,255,.14)"}`, color: "#fff" }}>
@@ -272,19 +277,21 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
               </button>
             ))}
           </div>
-          <div className="flex flex-col gap-2" style={{ height: 190, minHeight: 110, maxHeight: 420, resize: "vertical", overflowY: "auto", paddingRight: 2 }}>
+          <LaneStrip/>
+          <div ref={log} role="log" onScroll={e=>{const el=e.currentTarget; pinned.current=el.scrollHeight-el.clientHeight-el.scrollTop<45}} className="flex flex-col gap-3" style={{ height: 320, minHeight: 110, maxHeight: 420, resize: "vertical", overflowY: "auto", paddingRight: 2 }}>
             {shownMsgs.slice(-18).map((m) => {
               const me = m.fromId === "j";
               const s = byCoord.get(m.fromId);
               return (
                 <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: me ? "flex-end" : "flex-start", gap: 2 }}>
-                  <span style={{ fontSize: 10, color: "#94a3b8" }}>{me ? "You (J)" : `${s?.icon ?? "🤖"} ${s?.name ?? m.fromId}`}{m.to !== "all" ? ` → @${m.to}` : ""} · {agoShort(m.at)}</span>
-                  <div style={{ maxWidth: "90%", padding: "6px 10px", borderRadius: me ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: me ? "#2563eb" : "#18223a", border: `1px solid ${me ? "transparent" : `${s?.colour ?? "#fff"}44`}`, fontSize: 12, lineHeight: 1.38 }}>
+                  <span className="rounded-full bg-panel px-2 py-1 text-plain text-fg-muted" title={new Date(m.at).toLocaleString()}>{me ? "You (J)" : badge(m.fromId,s?.name)}{m.to !== "all" ? ` → @${m.to}` : ""} · {agoShort(m.at)}{!me && <SenderUsage id={m.fromId}/>}</span>
+                  <div style={{ maxWidth: "90%", whiteSpace:"pre-wrap", overflowWrap:"anywhere", padding: "9px 12px", borderRadius: me ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: me ? "#2563eb" : "#18223a", border: `1px solid ${me ? "transparent" : `${s?.colour ?? "#fff"}44`}`, fontSize: 12, lineHeight: 1.38 }}>
                     {m.text}
                   </div>
                 </div>
               );
             })}
+            {filter==="all" && <GroupQuestions/>}
           </div>
           <form onSubmit={(e) => void send(e)} className="flex gap-1.5">
             <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
