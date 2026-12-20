@@ -1,5 +1,5 @@
 /**
- * 🎮 PLAYTEST: the sandbox's physics. Pure maths, no three.js and no page: the mod's Java can be a line-for-line copy.
+ * 🎮 PLAYTEST: the sandbox's physics. Headless simulation: the mod's Java can be a line-for-line copy.
  *
  * Round 1 (J, 28 Nov 2026): "can I test the physics like im playing the game myself". Round 2 (J, 28 Nov): "sprinting
  * double tap w … crouch physics added and rules … as many adjustable in builder values … my super jump physics from
@@ -11,6 +11,8 @@
 
 /* ───────────────────────── The numbers (the sliders change these) ───────────────────────── */
 
+import { SLIDE, canWaterRun, stepTitanfallSlide, useModPhysics } from "../play/modPhysics.ts";
+export { SLIDE };
 import { jumpGate, jumped, newJumpGate, type JumpGate } from "./controls.ts";
 
 export const DEFAULTS = {
@@ -248,6 +250,7 @@ export type Input = {
   sprint?: boolean;
   /** The sandbox opts in per player. The dedicated movement lab keeps its power demo. */
   superSpeed?: boolean;
+  slideEnabled?: boolean; waterRunEnabled?: boolean;
   /** Shift: crouch (and down, when flying). */
   crouch?: boolean;
   /** Left mouse held: web swing. */
@@ -333,7 +336,7 @@ export type Player = {
 export type Moon = { centre: Vec3; radius: number };
 /** The world: which blocks are solid (the ground, y below 0, always is), and its moon if it has one; `water` gives the
  *  water's top at a column (null: no water there), as the sandbox's sea. */
-export type World = { solid(x: number, y: number, z: number): boolean; moon?: Moon; water?(x: number, z: number): number | null };
+export type World = { solid(x: number, y: number, z: number): boolean; moon?: Moon; surface?(x: number, z: number): number; water?(x: number, z: number): number | null };
 
 /* ───────────────────────── Small vector helpers ───────────────────────── */
 
@@ -521,29 +524,6 @@ export const WATER = {
   /** The swimming pose: box 0.6 high, eyes 0.4. */
   swimHeight: 0.6, swimEye: 0.4,
 } as const;
-/** 🛝 The mod's Titanfall slide (slide/SlidePhysics.java), blocks a tick. */
-export const SLIDE = {
-  /** A sprint's speed over the ground. */
-  sprint: 0.286,
-  /** Dropping into a slide: this much faster than you came in. */
-  entry: 1.3,
-  /** Kept each tick on flat ground. */
-  friction: 0.98,
-  /** Speed gained per block dropped (lost per block climbed). */
-  slope: 0.08,
-  /** The slide ends under this. */
-  end: 0.12,
-  /** Jumping out adds this (the slide-hop). */
-  hop: 0.06,
-  /** The fastest a slide or slide-hop goes (18 b/s). */
-  most: 0.9,
-  /** The least speed over the ground that starts a slide (without a sprint). */
-  start: 0.2,
-  /** After a slide-hop the air keeps this a tick sideways (the game's keeps 0.91), for up to `carry` ticks. */
-  airKeep: 0.99, carry: 60,
-  /** Steering toward the look, most radians a tick (2.5°). */
-  steer: 0.044,
-} as const;
 /** 🕸 The mod's web lines (web/WebRope.java, WebShooterClient.afterMove). */
 export const WEB = {
   /** On a line in the air everything keeps this a tick (the game's air: 0.91 sideways, 0.98 up and down). */
@@ -640,6 +620,14 @@ function tick(world: World, p: Player, input: Input) {
   /* 🏊 SAMEFEEL2: water, as the game sees it at the start of the tick (Entity.baseTick): water on the box, the eyes under.
      A fall into water lands nothing; the mod has no slide or super jump in water. */
   const top = p.onMoon ? null : world.water?.(p.pos[0], p.pos[2]) ?? null;
+  const settings = useModPhysics.getState();
+  const slideEnabled = input.slideEnabled ?? settings.slideEnabled;
+  const running = (input.waterRunEnabled ?? settings.waterRunEnabled) && input.sprint && input.forward &&
+    !input.crouch && !p.flying && !p.onMoon && p.sprintTime > 0 &&
+    canWaterRun(Math.hypot(p.moved[0], p.moved[2]) / dt, !!input.superSpeed);
+  if (running && top !== null && p.pos[1] < top && top - p.pos[1] <= MC.stepUp) {
+    p.pos[1] = top; p.onGround = true;
+  }
   const depth = top === null ? 0 : top - p.pos[1];
   const wet = depth > 0.001;
   const under = top !== null && p.pos[1] + eyeHeightOf(p) - WATER.eyeDip < top;
@@ -696,7 +684,7 @@ function tick(world: World, p: Player, input: Input) {
   const jumpPress = !!input.jump && !p.was.jump;
 
   /* Super jump: crouching on the ground charges it; Space while armed lets it go (height by how long it charged). */
-  p.charge = p.crouching && p.onGround && !wet ? p.charge + dt : 0;
+  p.charge = p.crouching && p.onGround && !wet && !p.slide ? p.charge + dt : 0;
   const armed = p.charge >= T.superArmed;
 
   const g = (T.gravity * (p.onMoon ? T.moonGravity : 1)) / 400;
@@ -829,8 +817,25 @@ function tick(world: World, p: Player, input: Input) {
       hitY = -1;
     }
   } else {
-    const r = moveBox(world, p, dm, p.crouching && p.onGround);
+    const sliding = slideEnabled && p.slide?.state === "slide" && input.crouch && wasGround;
+    const r = moveBox(world, p, dm, p.crouching && p.onGround && !sliding);
     hitY = r.hitY; hitSide = r.hitSide;
+    if (running && dm[1] <= 0) {
+      const surface = world.water?.(p.pos[0], p.pos[2]);
+      if (surface != null && from[1] >= surface - MC.stepUp && p.pos[1] <= surface) {
+        p.pos[1] = surface; p.vel[1] = 0; hitY = -1;
+      }
+    }
+    // Slides follow stairs and smooth terrain, bypassing the normal crouch edge guard.
+    if (sliding && dm[1] <= 0 && !hitSide) {
+      const floor = world.surface?.(p.pos[0], p.pos[2]);
+      if (floor != null && floor - from[1] <= SLIDE.lip && from[1] - floor <= SLIDE.stepDown &&
+          !boxHits(world, [p.pos[0], floor, p.pos[2]], heightOf(p))) {
+        p.pos[1] = floor; p.vel[1] = 0; hitY = -1;
+      } else if (!hitY && boxHits(world, [p.pos[0], from[1] - SLIDE.stepDown, p.pos[2]], heightOf(p))) {
+        hitY = moveBox(world, p, [0, from[1] - SLIDE.stepDown - p.pos[1], 0]).hitY;
+      }
+    }
     /* Sprint ends on a wall (the page lets its latch go when it sees this). */
     if (r.hitSide && p.sprinting) { p.sprinting = false; p.note = "sprint stopped (wall)"; }
   }
@@ -876,51 +881,30 @@ function tick(world: World, p: Player, input: Input) {
     }
   }
 
-  /* 🛝 The mod's Titanfall slide (SlideSlamClient.afterMove): crouch while sprinting (or moving ≥ 0.2 a tick) drops you
-     into a slide a little faster than you came in that bleeds off slowly; jump out and the speed is kept, plus a push. */
-  const flatMoved = Math.hypot(moved[0], moved[2]);
-  const shift = !!input.crouch;
-  const free = !p.flying && !p.landing && !p.onMoon && !wet;
-  const startSlide = (at: number) => {
-    const way: Vec3 = [moved[0], 0, moved[2]];
-    const dir = way[0] * way[0] + way[2] * way[2] < 1e-4 ? unit([look[0], 0, look[2]]) : unit(way);
-    p.slide = { state: "slide", dir, speed: Math.min(SLIDE.most, at), carry: 0 };
-    dm = [dir[0] * p.slide.speed, dm[1], dir[2] * p.slide.speed];
-  };
-  if (!free) p.slide = null;
-  else if (!p.slide) {
-    if (p.onGround && shift && !p.wasShift && (p.wasSprint || flatMoved >= SLIDE.start)) startSlide(Math.min(SLIDE.most, Math.max(flatMoved, SLIDE.sprint) * SLIDE.entry));
-  } else if (p.slide.state === "slide") {
-    const sl = p.slide;
-    if (!p.onGround) {
-      /* Jumped out (a slide-hop) or slid off an edge: the air keeps it. */
-      if (dm[1] > 0.2) sl.speed = Math.min(SLIDE.most, sl.speed + SLIDE.hop);
-      dm = [sl.dir[0] * sl.speed, dm[1], sl.dir[2] * sl.speed];
-      sl.state = "carry"; sl.carry = SLIDE.carry;
-    } else if (!shift || hitSide) p.slide = null;
-    else {
-      sl.speed = Math.max(0, Math.min(SLIDE.most, sl.speed * SLIDE.friction - moved[1] * SLIDE.slope));
-      if (sl.speed < SLIDE.end) p.slide = null;
-      else {
-        const want = unit([look[0], 0, look[2]]);
-        const cr = sl.dir[0] * want[2] - sl.dir[2] * want[0];
-        const a = Math.max(-SLIDE.steer, Math.min(SLIDE.steer, Math.atan2(cr, dot(sl.dir, want))));
-        const cs = Math.cos(a), sn = Math.sin(a);
-        sl.dir = unit([sl.dir[0] * cs - sl.dir[2] * sn, 0, sl.dir[0] * sn + sl.dir[2] * cs]);
-        dm = [sl.dir[0] * sl.speed, dm[1], sl.dir[2] * sl.speed];
-      }
+  // SlideSlamClient.afterMove compares the last stride with the crouched one.
+  const shift = !!input.crouch, prev = p.slide;
+  const free = slideEnabled && !p.flying && !p.landing && !p.onMoon && !wet;
+  const stride = Math.hypot(moved[0], moved[2]), last = Math.hypot(p.moved[0], p.moved[2]);
+  const way = !prev && last > stride ? p.moved : moved;
+  const next = free && (prev || (!p.wasShift && (p.wasSprint || input.sprint || Math.max(last, stride) >= SLIDE.start)))
+    ? stepTitanfallSlide(prev, {
+      grounded: p.onGround, crouch: shift, sprint: p.wasSprint || (!!input.sprint && stride > 0 && !!input.forward),
+      jump: !p.onGround && dm[1] > .2, blocked: hitSide, onLine,
+      speed: prev ? stride : Math.max(last, stride),
+    }, moved[1], dt) : null;
+  if (!next) p.slide = null;
+  else {
+    let dir: Vec3 = prev?.dir ?? unit([way[0], 0, way[2]]);
+    if (prev?.state === "carry" && stride > 1e-6) dir = unit([moved[0], 0, moved[2]]);
+    if (prev?.state === "slide" && next.state === "slide") {
+      const want = unit([look[0], 0, look[2]]);
+      const cr = dir[0] * want[2] - dir[2] * want[0];
+      const a = Math.max(-SLIDE.steer, Math.min(SLIDE.steer, Math.atan2(cr, dot(dir, want))));
+      const cs = Math.cos(a), sn = Math.sin(a);
+      dir = unit([dir[0] * cs - dir[2] * sn, 0, dir[0] * sn + dir[2] * cs]);
     }
-  } else {
-    const sl = p.slide;
-    if (p.onGround) {
-      p.slide = null;
-      /* Landing with crouch held slides on at the speed you carried: hops build momentum. */
-      if (shift && flatMoved >= SLIDE.start) startSlide(flatMoved);
-    } else if (onLine || hitSide || --sl.carry <= 0) p.slide = null;
-    else {
-      const fl = Math.hypot(dm[0], dm[2]), k = Math.min(SLIDE.most / Math.max(1e-6, fl), SLIDE.airKeep / VANILLA.airKeep);
-      dm = [dm[0] * k, dm[1], dm[2] * k];
-    }
+    p.slide = { ...next, dir };
+    dm = [dir[0] * next.speed, dm[1], dir[2] * next.speed];
   }
   p.wasShift = shift;
   p.wasSprint = p.sprinting;

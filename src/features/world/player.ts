@@ -12,8 +12,9 @@
  * Swim (🏊 SAMEFEEL2, J 6 Dec 2026: "I cant swim and go under the water"): the same body in the game's water: you sink
  *   slowly, Space swims up, Shift goes down, Ctrl with the eyes under sprint-swims where you look; the eyes go under.
  *
- * Import-free (no three.js, no DOM): keys come in as codes, the stage turns `eye()` and `dir()` into its camera.
+ * Headless: keys come in as codes, the stage turns `eye()` and `dir()` into its camera.
  */
+import { useModPhysics } from "../play/modPhysics.ts";
 import type { World } from "./world.ts";
 import { DEFAULTS, catchUp, eyeHeightOf, newPlayer, step as bodyStep, type Input, type Player as Body, type World as BodyWorld } from "../playtest/physics.ts";
 
@@ -36,6 +37,7 @@ type Ground = Pick<World, "heightAt" | "waterAt"> & Partial<Pick<World, "solid">
 export function blocksOf(world: Ground): BodyWorld {
   const solid = world.solid?.bind(world) ?? ((x: number, y: number, z: number) => y < world.heightAt(x, z));
   return {
+    surface: (x, z) => world.heightAt(x, z),
     water: (x, z) => world.waterAt(x, z),
     solid(x, y, z) {
       if (!solid(x + 0.5, y + 0.5, z + 0.5)) return false;
@@ -48,6 +50,9 @@ export function blocksOf(world: Ground): BodyWorld {
 export class Player {
   /** Sandbox power, deliberately local to this player and never saved. */
   superSpeed = false;
+  webHeld = false;
+  /** Bound only while the Play hotbar owns this player. */
+  onPhysicsFrame?: (dt: number) => void;
   mode: PlayerMode = "fly";
   /** Blocks a second while flying (the wheel changes it). */
   speed = FLY_SPEED;
@@ -73,7 +78,7 @@ export class Player {
   private jumpQueued = false;
 
   place(x: number, y: number, z: number, yaw = this.yaw, pitch = this.pitch) { this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.pitch = pitch; this.vy = 0; this.onGround = false; this.moved = 0; this.body = newPlayer([x, y - EYE, z], yaw, pitch); this.acc = 0; this.eyeLift = EYE; }
-  setMode(m: PlayerMode) { this.mode = m; this.vy = 0; this.y += EYE - this.eyeLift; this.eyeLift = EYE; this.body.vel = [0, 0, 0]; this.body.pos = [this.x, this.y - EYE, this.z]; this.body.onGround = false; }
+  setMode(m: PlayerMode) { this.mode = m; this.vy = 0; this.y += EYE - this.eyeLift; this.eyeLift = EYE; this.body.vel = [0, 0, 0]; this.body.pos = [this.x, this.y - EYE, this.z]; this.body.onGround = false; this.body.slide = null; this.body.sprintTime = 0; this.body.line = null; }
 
   /** A key went down at `now` (ms). Space twice within 300 ms toggles flight; once, walking on the ground, jumps. */
   press(code: string, now: number, repeat = false): void {
@@ -101,11 +106,13 @@ export class Player {
   /** What the keys ask of Play's body this step. */
   input(): Input {
     const k = (c: string) => this.keys.has(c) || this.held.has(c);
+    const { slideEnabled, waterRunEnabled } = useModPhysics.getState();
     const jump = k("Space") || this.jumpQueued;
     return {
       forward: k("KeyW") || k("ArrowUp"), back: k("KeyS") || k("ArrowDown"), left: k("KeyA") || k("ArrowLeft"), right: k("KeyD") || k("ArrowRight"),
       jump, sprint: k("ControlLeft") || k("ControlRight"), superSpeed: this.superSpeed, crouch: k("ShiftLeft") || k("ShiftRight"),
-      fire: this.held.has("Mouse0"), zip: this.held.has("Mouse2"), reel: this.held.has("KeyE"), flip: this.held.has("KeyQ"),
+      slideEnabled, waterRunEnabled,
+      fire: this.webHeld || this.held.has("Mouse0"), zip: this.held.has("Mouse2"), reel: this.held.has("KeyE"), flip: this.held.has("KeyQ"),
       yaw: this.yaw, pitch: this.pitch,
     };
   }
@@ -153,6 +160,7 @@ export class Player {
         this.swimming = !!b.inWater;
       }
     }
+    if (dt > 0) this.onPhysicsFrame?.(Math.min(dt, .1));
     this.moved += Math.hypot(this.x - bx, this.y - by, this.z - bz);
   }
 }
