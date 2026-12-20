@@ -22,6 +22,8 @@ const ROW = (family: string, r: Partial<GunKick>): GunKick => ({ family, count: 
 
 /** Most specific first: the first family whose pattern the name matches. */
 export const GUN_KICKS: { test: RegExp; row: GunKick }[] = [
+  { test: /rail[ _-]?gun|rail[ _-]?rifle/, row: ROW("railgun", { strength: 1.55, variation: 0.04, rise: 0.94, back: 1.7, roll: 0.24, side: 0 }) },
+  { test: /ray[ _-]?gun|plasma/, row: ROW("raygun", { strength: 0.78, variation: 0.09, rise: 0.95, back: 0.58, roll: 0.65, side: 0 }) },
   { test: /^blast$/, row: ROW("blast", { energy: 3, charge: 1 }) },
   { test: /olympia|shotgun|buckshot|pump|spas|m870/, row: ROW("shotgun", { count: 9, cone: 0.069, energy: 0.55, charge: 0.8, strength: 1.42, variation: 0.32, rise: 1.15, side: 0.15, roll: 1.3, back: 1.5, near: 4, far: 24, floor: 0.12 }) },
   { test: /awm|sniper|precision|bolt|m24|l96/, row: ROW("sniper", { energy: 3.6, charge: 0.5, strength: 1.25, variation: 0.05, rise: 1.1, side: 0, roll: 0.3, back: 1.6, near: 60, far: 140, floor: 0.7 }) },

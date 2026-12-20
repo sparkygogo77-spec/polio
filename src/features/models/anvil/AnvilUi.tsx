@@ -24,6 +24,12 @@ import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
 import { sendVerdict, useVerdicts } from "@/features/verdict/verdictStore";
 import { SCORES, scoreColour } from "@/features/verdict/verdictRules";
 import { ForgeStrip, PartMenu } from "./ForgeUi";
+import { Button, Input, Popover } from "@/core/ui";
+import { HELPER_ORIGIN } from "@/features/agents/context";
+import { keepSentNotes } from "@/features/agents/coordpanel/sentNotes";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
+import { modelChips, NoteUpload } from "@/features/agents/cpages/ModelNote";
+import { finishes, previewFinish, voxelBoxes, type Finish } from "./gunParts";
 import { useTune } from "./tune";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)";
@@ -129,7 +135,7 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
       const h = st.anvil?.hit(st.rayAt(e.clientX, e.clientY));
       /* 🔨 ANVILFORGE: a press on a part goes to its own option ("take me to the option it is"), when it has another */
       const p = h?.item ? st.anvil!.forge.partAt(h.mesh) : null;
-      if (p) { setOver(p.group); const go = [...el.querySelectorAll<HTMLElement>("[data-forge-info]")].find((x) => x.dataset.forgeInfo === p.group)?.querySelector<HTMLElement>("[data-forge-option]"); if (go) { go.click(); return; } }
+      if (p) { setOver(p.group); const go = [...el.querySelectorAll<HTMLElement>("[data-forge-info]")].find((x) => x.dataset.forgeInfo === p.group)?.querySelector<HTMLElement>("[data-forge-option]"); if (go && itemKind(st.anvil!.now!.name, st.anvil!.now!.url) !== "gun") { go.click(); return; } }
       const body = h?.item ? bodies(st, model).find((b) => b.root === st.anvil?.now?.root) : null;
       const rungs = body && h ? objectRungs(h.mesh, { ...body, name: st.anvil!.now!.name.replace(/[_-]+/g, " ") }) : [];
       setPart(rungs.length ? { rungs, at: 0 } : null);
@@ -142,6 +148,7 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+      if (document.querySelector("[data-finish-palette]")) return;
       if (useAnvil.getState().menu || useTune.getState().menu || keep.current.marking) return;
       if (e.code !== "Escape" && !(WALK.has(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey)) return;
       e.preventDefault(); e.stopImmediatePropagation();
@@ -217,7 +224,7 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     const found = new Set<string>();
     now.root.traverse((o) => {
       if (!(o as THREE.Mesh).isMesh || !o.name) return;
-      const k = /^(barrel|receiver|body|grip|stock|mag|magazine|sight|scope|muzzle|rail|trigger|bolt|slide|drum|cylinder|pump|handguard|forend|fin|coil|dial)/i.exec(o.name.replace(/^[^a-z]+/i, ""))?.[1];
+      const k = /^(barrel|receiver|body|grip|stock|mag|magazine|sight|scope|muzzle|rail|trigger|bolt|slide|drum|cylinder|pump|handguard|forend|fin|coil|dial)/i.exec(o.name.replace(/^[^a-z]+/i, "").replace(/^[gha]_/i, ""))?.[1];
       if (k) found.add(k.toLowerCase());
     });
     return [...found].slice(0, 7);
@@ -287,6 +294,8 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     void v.show(g.id).then(() => v.lift());
   };
   const r = part?.rungs[part.at] ?? null;
+  const partName = r?.what.replace(/ of the .*/, "").replace(/^the /, "");
+  const boxes = isGun && r?.obj ? voxelBoxes(r.obj) : null;
   const btn: React.CSSProperties = { height: 24, padding: "0 8px", borderRadius: 6, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.2)", font: "600 11.5px Inter, system-ui, sans-serif", whiteSpace: "nowrap", cursor: "pointer" };
   const markPart = () => {
     const st = stage();
@@ -301,11 +310,12 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     <div data-anvil-ui="" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 6 }}>
       {up && now && !marking ? (
         <div style={{ position: "absolute", left: 60, right: right + 8, bottom: foot, display: "flex", justifyContent: "center" }}>
-          <div data-anvil-bar="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} title="Drag turns it · wheel comes nearer · click a part · Esc or W A S D puts it down"
+          <div data-anvil-bar="" data-model={cleanGunName} data-part={partName} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} title="Drag turns it · wheel comes nearer · click a part · Esc or W A S D puts it down"
             className="flex flex-col items-center gap-1 rounded-lg px-2 py-1" style={{ pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT, maxWidth: "100%" }}>
             <ForgeStrip stage={stage} wrap={wrap} hover={over} onHover={setOver} marking={marking} />
             {isGun ? (
               <div data-anvil-gun-float="" className="flex flex-col items-center gap-1" style={{ width: "100%", paddingBottom: 3, borderBottom: "1px solid rgba(127,232,255,.18)" }}>
+                <GunControls key={now.root.uuid} root={now.root} stage={stage} model={cleanGunName} part={partName} boxes={boxes} />
                 {/* Row 1: Direct 1-10 Gun Rating right on the Anvil */}
                 <div data-anvil-rate="" className="flex flex-wrap items-center justify-center gap-1">
                   <span style={{ fontSize: 10.5, fontWeight: 800, color: "#ffd166" }}>Rate gun:</span>
@@ -363,7 +373,7 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
             <div className="flex flex-wrap items-center justify-center gap-1.5">
             <b className="truncate" data-anvil-name="" style={{ maxWidth: 180 }}>{plainName(now.name)}</b>
             {r ? <>
-              <span data-anvil-part={r.what} style={{ color: "#7fe8ff" }}>{r.what.replace(/ of the .*/, "").replace(/^the /, "")}</span>
+              <span data-anvil-part={r.what} style={{ color: "#7fe8ff" }}>{partName}</span>
               {part!.rungs.length > 1 ? <button type="button" data-anvil-bigger="" style={btn} title="The bigger thing it is part of" onClick={() => setPart({ ...part!, at: (part!.at + 1) % part!.rungs.length })}>{part!.at < part!.rungs.length - 1 ? "Bigger" : "Smallest"}</button> : null}
               <button type="button" data-anvil-mark="" style={{ ...btn, background: "rgba(255,59,107,.35)" }} onClick={markPart}>Mark it</button>
             </> : null}
@@ -378,6 +388,84 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
       <PartMenu stage={stage} wrap={wrap} />
     </div>
   );
+}
+
+function GunControls({ root, stage, model, part, boxes }: {
+  root: THREE.Object3D; stage: () => ModelStage | null; model: string; part?: string; boxes: number | null;
+}) {
+  const [finish, setFinish] = React.useState<Finish>("Original");
+  const [busy, setBusy] = React.useState(false);
+  const [notice, setNotice] = React.useState("");
+  const draftKey = `anvil-note:${model}:${part ?? ""}`;
+  const [draft, write] = useDraft(draftKey);
+  const pictures = usePromptPictures(draft, write, draftKey);
+  const target = useLive(s => s.lanes.feed?.coordinators.flatMap(c => c.chats)
+    .find(c => !c.archived && !c.hidden && (c.id === "antigravity-neon-1" || /\bneon\b/i.test(c.name ?? "")))?.id ?? "antigravity-neon-1");
+  React.useEffect(() => {
+    const st = stage();
+    const reset = previewFinish(root, finish);
+    if (st) st.dirty = true;
+    return () => { reset(); if (st) st.dirty = true; };
+  }, [root, stage, finish]);
+
+  const queue = async (delta?: number) => {
+    if (busy || pictures.reading) return;
+    const words = delta && boxes !== null
+      ? `${delta > 0 ? "Add" : "Remove"} 50 boxes of detail (${boxes} → ${Math.max(1, boxes + delta)} boxes). Keep the silhouette.`
+      : draft.trim();
+    if (!words && !pictures.count) return;
+    const text = `${modelChips(model, part)} ${words}`;
+    const note = { kind: "note", target, text };
+    setBusy(true);
+    setNotice("");
+    try {
+      const response = await fetch(HELPER_ORIGIN + "/lanes/press", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(delta ? note : pictures.press(note)), signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok || !(await response.json()).ok) throw Error();
+      keepSentNotes(text, { id: target, label: "Neon" });
+      if (!delta) { pictures.clear(); write(""); }
+      setNotice("Queued for Neon");
+    } catch { setNotice("Couldn’t confirm delivery. Try again."); }
+    finally { setBusy(false); }
+  };
+
+  return <>
+    <form className="flex w-full flex-wrap items-center justify-center gap-1 text-plain" data-anvil-note=""
+      onSubmit={event => { event.preventDefault(); void queue(); }}>
+      <Popover side="top" align="center" className="w-52 p-1.5" content={
+        <div data-finish-palette="" role="group" aria-label="Gun finish" className="grid gap-0.5">
+          {(Object.keys(finishes) as Finish[]).map(name => {
+            const paint = finishes[name];
+            return <Button key={name} type="button" className="justify-start" size="sm"
+              variant={finish === name ? "subtle" : "ghost"} aria-pressed={finish === name} onClick={() => setFinish(name)}>
+              <span className="size-3.5 rounded-full border border-border" style={paint ? {
+                background: `linear-gradient(135deg, #${paint.body.toString(16).padStart(6, "0")} 65%, #${paint.coil.toString(16).padStart(6, "0")} 65%)`,
+              } : undefined} />{name}
+            </Button>;
+          })}
+        </div>
+      }>
+        <Button type="button" data-anvil-finish="" className="rounded-full" size="xs" variant="subtle">
+          Camo / Finish{finish === "Original" ? "" : ` · ${finish}`}
+        </Button>
+      </Popover>
+      {boxes !== null && <>
+        <b data-anvil-boxes={boxes}>{boxes} boxes</b>
+        <Button type="button" size="xs" disabled={busy || pictures.reading} onClick={() => void queue(50)}>+50 boxes</Button>
+        <Button type="button" size="xs" disabled={busy || pictures.reading || boxes <= 50}
+          title={boxes <= 50 ? "Select a larger part to remove 50 boxes" : undefined} onClick={() => void queue(-50)}>-50 boxes</Button>
+      </>}
+      <Input {...pictures.field} disabled={busy} className="h-6 min-w-28 max-w-64 flex-1 text-plain"
+        value={draft} onChange={event => { write(event.target.value); setNotice(""); }}
+        aria-label="Quick note to Neon" placeholder={part ? `Note on ${part}…` : "Quick note to Neon…"} onKeyDown={event => event.stopPropagation()} />
+      <NoteUpload pictures={pictures} busy={busy} />
+      <Button type="submit" size="xs" disabled={busy || pictures.reading || (!draft.trim() && !pictures.count)}>Queue note</Button>
+      {pictures.row}
+      <span role="status">{notice}</span>
+    </form>
+  </>;
 }
 
 /** A press on the anvil or its item (a click in the sandbox): up for a look; true when it was one. */

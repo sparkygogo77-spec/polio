@@ -21,6 +21,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id: "recoilpart", find: "[data-anvil-finish]", text: "Preview gun finishes, pick a part to count its boxes, or attach an image to a note", since: "codex/recoilpart" },
   {
     id: "neon-anvil-gun-swap",
     find: "[data-anvil-bar]",

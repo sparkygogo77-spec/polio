@@ -78,15 +78,25 @@ export function loadHeld(url: string, name: string): Promise<HeldModel> {
 export class Follow {
   private mag: THREE.Object3D | null;
   private body: THREE.Object3D | null;
+  private palm = new THREE.Vector3();
   private magRest = new THREE.Vector3();
   private bodyRest = new THREE.Matrix4();
   /** `root` at rest; `clip` says what plays now. */
   constructor(private root: THREE.Object3D, private clip: () => string) {
     const part = (n: string) => { let out: THREE.Object3D | null = null; root.traverse((o) => { if (!out && /^[gh]_/i.test(o.name) && partName(o.name) === n) out = o; }); return out as THREE.Object3D | null; };
-    this.mag = part("mag"); this.body = part("root");
+    this.mag = part("mag") ?? part("magazine") ?? root.getObjectByName("magazine") ?? root.getObjectByName("mag") ?? null; this.body = part("root");
     root.updateMatrixWorld(true);
     const inv = root.matrixWorld.clone().invert();
-    if (this.mag) this.magRest.copy(this.mag.getWorldPosition(V)).applyMatrix4(inv);
+    if (this.mag) {
+      // Some rigs put the pivot at the receiver. Follow the lower third of the mesh instead.
+      const box = new THREE.Box3().setFromObject(this.mag);
+      if (!box.isEmpty()) {
+        box.getCenter(this.palm);
+        this.palm.y = THREE.MathUtils.lerp(box.min.y, box.max.y, 0.3);
+        this.mag.worldToLocal(this.palm);
+      }
+      this.magRest.copy(this.mag.getWorldPosition(V)).applyMatrix4(inv);
+    }
     if (this.body) this.bodyRest.multiplyMatrices(inv, this.body.matrixWorld).invert();
   }
   /** A point of the resting model, where the gun's own clip has carried it (a kick, a look over). In the model's space. */
@@ -95,6 +105,10 @@ export class Follow {
     if (!this.body) return v;
     this.root.updateWorldMatrix(true, true);
     return v.applyMatrix4(this.bodyRest).applyMatrix4(new THREE.Matrix4().copy(this.root.matrixWorld).invert().multiply(this.body.matrixWorld));
+  }
+  magazinePalm() {
+    if (!this.mag) return null;
+    return this.root.worldToLocal(this.mag.localToWorld(this.palm.clone()));
   }
   /** The magazine while it is out of the gun (the left hand goes with it), in the model's space; null while it is home. */
   magOut(): THREE.Vector3 | null {

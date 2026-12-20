@@ -21,6 +21,7 @@ import { onWorn } from "@/features/skins/worn";
 import { HandMotion } from "@/features/play/hand";
 import { PracticeBoard } from "./PracticeBoard";
 import { shotMotion } from "../../play/shotPattern";
+import { bindPartSliders, partRatio } from "./partScale";
 import { Recoil } from "@/features/play/gunRules";
 import { HandLamp, wearSet, type Worn } from "@/features/play/gunSet";
 import { groupOf, slotOf } from "@/features/models/anvil/forgeRules";
@@ -195,6 +196,7 @@ export class HeldStage {
   frames = 0;
   private offTune: () => void = () => {};
 
+  private unbindSliders: () => void;
   constructor(canvas: HTMLCanvasElement) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.r.setScissorTest(true); this.r.autoClear = false; this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.05;
@@ -217,6 +219,7 @@ export class HeldStage {
     this.glow.shadow.mapSize.set(256, 256); this.glow.shadow.camera.near = 0.02; this.glow.shadow.bias = -0.002;
     void room(this.r).then((e) => { if (this.dead) return; this.table.environment = e; this.table.environmentIntensity = .64; this.yard.environment = e; this.yard.environmentIntensity = this.night ? 0.06 : 0.35; this.dirty = true; });
     /* A skin put on while it is held still is drawn too (it waited for the next move). */
+    this.unbindSliders = bindPartSliders(canvas);
     this.offWorn = onWorn(() => { this.dirty = true; this.wake(); });
     /* a part taken off or put back (here or on the anvil) shows on the gun in your hand at once */
     this.offTune = useTune.subscribe((s, was) => { if (s.all !== was.all) this.dress(); });
@@ -293,6 +296,7 @@ export class HeldStage {
     if (this.dead || this.asked !== me) return "";
     const same = this.now?.id;
     this.setLit(""); this.borrowed.clear(); this.assemblyId++; this.freeCoatings();
+    this.recoil = new Recoil();
     this.model = m; setGunInHand(m.kind === "gun" ? m.url : null);
     this.hands.hold(new HeldCopy(m)); this.man.hold(new HeldCopy(m));
     this.alone?.dispose(); this.spin.clear(); this.part = null;
@@ -479,6 +483,7 @@ export class HeldStage {
   private basePos = new WeakMap<THREE.Object3D, { x: number; y: number; z: number }>();
   /** Scales a gun/model part smoothly along length, thickness, or height. Vertical parts (grip/mag/trigger) scale length along Y. */
   stretch(part: string, percent: number, dim: "length" | "thickness" | "height" = "length") {
+    const ratio = partRatio(percent);
     const isVertical = /grip|mag|trigger|handle|leg/i.test(part);
     const axis: "x" | "y" | "z" =
       dim === "thickness" ? "z" :
@@ -488,7 +493,7 @@ export class HeldStage {
       if (part === "Barrel" && dim === "length" && this.model?.url.includes("gun_mag96_")) {
         const barrel = copy.root.getObjectByName("g_barrel");
         if (barrel) {
-          const end = Number(barrel.userData.end), ratio = percent / 100;
+          const end = Number(barrel.userData.end);
           barrel.position.x = (1 - ratio) * 23 * .00203;
           for (const name of ["g_crown", "g_sight_front"]) {
             const piece = copy.root.getObjectByName(name);
@@ -502,7 +507,6 @@ export class HeldStage {
         if (!this.basePos.has(m)) this.basePos.set(m, { x: m.position.x, y: m.position.y, z: m.position.z });
         const base = this.baseScales.get(m)!;
         const pos = this.basePos.get(m)!;
-        const ratio = percent / 100;
         m.scale[axis] = base[axis] * ratio;
         if (isVertical && axis === "y") {
           // Anchor top of grip/mag toward receiver so shortening pulls the bottom up instead of detaching
@@ -651,7 +655,7 @@ export class HeldStage {
     const b = this.motion, bob = { x: Math.sin(b.walk * Math.PI) * b.bob * 0.5, y: -Math.abs(Math.cos(b.walk * Math.PI) * b.bob) }, zoom = 1 - 0.22 * this.aim * (this.model?.kind === "gun" ? 1 : 0);
     /* the kick lifts the eye with the gun, a little to the side with it, and the view is pushed out and comes back;
        🔦 LABFIX: aiming no longer tips the world 2° down (the target jumped under the reticle); the sight comes to the middle instead */
-    const jolt = 0.0026 * (1 - 0.4 * this.aim), yaw = (this.drive.on ? this.yaw : 0) + this.recoil.yaw * jolt * 0.5, pitch = (this.drive.on ? this.pitch : 0) + this.recoil.pitch * jolt, f = lookDir(yaw, pitch);
+    const jolt = THREE.MathUtils.degToRad(this.recoil.cameraGain(this.aim)), yaw = (this.drive.on ? this.yaw : 0) + this.recoil.yaw * jolt * 0.5, pitch = (this.drive.on ? this.pitch : 0) + this.recoil.pitch * jolt, f = lookDir(yaw, pitch);
     const pt = this.push.at, out = pt < 0.04 ? pt / 0.04 : Math.exp(-(pt - 0.04) * 8), wide = 1 + 0.035 * this.push.by * out;
     this.eye.position.set(-bob.x, EYE + bob.y, 0);
     this.eye.lookAt(this.eye.position.x + f[0] * 10, this.eye.position.y + f[1] * 10, this.eye.position.z + f[2] * 10);
@@ -749,7 +753,7 @@ export class HeldStage {
   dispose() {
     this.onChange = null; this.setLit(""); this.borrowed.clear();
     this.freeCoatings();
-    this.board.root.removeFromParent(); this.board.dispose(); this.dead = true; if (this.model && gunInHand() === this.model.url) setGunInHand(null); this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose(); this.gen.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.shellMat.dispose(); this.fillMat.dispose();
+    this.board.root.removeFromParent(); this.board.dispose(); this.dead = true; if (this.model && gunInHand() === this.model.url) setGunInHand(null); this.unbindSliders(); this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose(); this.gen.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.shellMat.dispose(); this.fillMat.dispose();
     this.yard.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); for (const x of [m.material].flat() as THREE.MeshLambertMaterial[]) { x?.map?.dispose(); x?.dispose(); } });
     this.r.dispose();
     /* The context goes with its canvas. While the canvas is still on the page the next stage draws on it (React mounts a

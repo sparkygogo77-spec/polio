@@ -1,4 +1,6 @@
 "use client";
+import { inspectionChips, NoteUpload } from "./ModelNote";
+import { usePromptPictures, picturesBody } from "../park/promptPictures";
 import { MessageWords } from "../panel/MessageWords";
 import { requestRound } from "@/features/previews/rounds";
 import * as React from "react";
@@ -37,6 +39,7 @@ export function Conversation({now}:{now:number}) {
   const opus=people.filter(c=>c.code==="RELAY96" && /opus/i.test(c.model??"") && nowOf(tokens[c.id] as LiveChat|undefined,now)?.busy);
   const [draft,write]=React.useState(""),[quote,reply]=React.useState<Reply|null>(null),[search,find]=React.useState("");
   const [limit,more]=React.useState(40),[busy,pending]=React.useState(false),[notice,notify]=React.useState("");
+  const pictures = usePromptPictures(draft, write, sessionKey);
   const [loaded,ready]=React.useState(false);
   const pane=React.useRef<HTMLDivElement>(null),field=React.useRef<HTMLTextAreaElement>(null);
   const saving=React.useRef(false),stick=React.useRef(true);
@@ -91,21 +94,25 @@ export function Conversation({now}:{now:number}) {
   },[rows,search]);
   async function send(e:React.FormEvent){
     e.preventDefault();
-    if(saving.current||!draft.trim())return;
-    const text=(quote?"[Thread "+quote.root+"] [Reply "+quote.id+"] ":"")+draft.trim();
+    if(saving.current||pictures.reading||(!draft.trim()&&!pictures.count))return;
+    const text=(quote?"[Thread "+quote.root+"] [Reply "+quote.id+"] ":"")+[inspectionChips(), draft.trim()].filter(Boolean).join(" ");
     saving.current=true;pending(true);notify("");
     try {
       if(whoTo==="group"){
-        const r=await fetch(HELPER_ORIGIN+"/lanes/groupchat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fromId:"j",to:"all",text}),signal:AbortSignal.timeout(12000)});
-        const j=(await r.json()) as {ok?:boolean;state?:{messages?:GroupMsg[]}};
+        const r=await fetch(HELPER_ORIGIN+"/lanes/groupchat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fromId:"j",to:"all",text,pictures:picturesBody(pictures.pics)}),signal:AbortSignal.timeout(12000)});
+        const j=(await r.json()) as {ok?:boolean;state?:{messages?:GroupMsg[]};message?:{refs?:{kind:string}[]}};
         if(!r.ok||!j.ok)throw Error();
+        if(pictures.count && j.message?.refs?.filter(ref => ref.kind==="picture").length !== pictures.count) {
+          notify("Group received the text only. Update Helper to send images. Draft kept.");
+          return;
+        }
         if(j.state?.messages)setGroupMsgs(j.state.messages.slice(-25));
       } else {
-        const r=await fetch(HELPER_ORIGIN+"/lanes/press",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind:"say",target:activeId,text}),signal:AbortSignal.timeout(12000)});
+        const r=await fetch(HELPER_ORIGIN+"/lanes/press",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pictures.press({kind:"say",target:activeId,text})),signal:AbortSignal.timeout(12000)});
         if(!r.ok||!(await r.json()).ok)throw Error();
       }
       stick.current=true;find("");keepSentNotes(text.replace(/\n/g," "),{id:activeId,label:activeName});
-      write("");reply(null);notify(`Saved to ${activeShort}'s inbox`);
+      pictures.clear();write("");reply(null);notify(`Saved to ${activeShort}'s inbox`);
     } catch { notify("Delivery unconfirmed. Your draft is here."); }
     finally { pending(false);saving.current=false; }
   }
@@ -144,9 +151,11 @@ export function Conversation({now}:{now:number}) {
       })}
     </div>
     {quote&&<div data-quoted-note="" style={{borderLeft:"3px solid #7be7d3",paddingLeft:8,fontSize:11,overflowWrap:"anywhere"}}><button aria-label="Cancel reply" type="button" disabled={busy} onClick={()=>reply(null)} style={{float:"right"}}>✕</button>{scrub(priv,quote.who+" · "+quote.text)}</div>}
+    {pictures.row}
     <form onSubmit={send} style={{display:"flex",alignItems:"center",gap:5}}>
-      <textarea ref={field} aria-label={`Message ${activeShort}`} placeholder={quote?"Reply…":`Message ${activeShort}…`} rows={2} value={draft} onChange={e=>{write(e.target.value);notify("")}} disabled={busy} onKeyDown={e=>{e.stopPropagation();if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}} style={{flex:1,resize:"vertical",maxHeight:120}}/>
-      <button type="submit" aria-label={`Send to ${activeShort}`} disabled={busy||!draft.trim()} style={{background:"#75e5cb",borderRadius:"50%",width:34,height:34,fontSize:19,color:"#122739"}}>↑</button>
+      <NoteUpload pictures={pictures} busy={busy} />
+      <textarea {...pictures.field} ref={field} aria-label={`Message ${activeShort}`} placeholder={quote?"Reply…":`Message ${activeShort}…`} rows={2} value={draft} onChange={e=>{write(e.target.value);notify("")}} disabled={busy} onKeyDown={e=>{e.stopPropagation();if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}} style={{flex:1,resize:"vertical",maxHeight:120}}/>
+      <button type="submit" aria-label={`Send to ${activeShort}`} disabled={busy||pictures.reading||(!draft.trim()&&!pictures.count)} style={{background:"#75e5cb",borderRadius:"50%",width:34,height:34,fontSize:19,color:"#122739"}}>↑</button>
     </form>
     <small role="status" style={{color:"#a8bbd4"}}>{notice||`${activeShort} reads & replies to notes live here.`}</small>
   </section>;

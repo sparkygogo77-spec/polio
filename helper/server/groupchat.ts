@@ -3,7 +3,8 @@
  * Lets J and every coordinator (Astra C96, Fable C97, Neon, Opus, Dot) read and post messages,
  * quoted replies, reactions, work/audit refs, and active status-line layout inside the C-Panel.
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { picturesOf } from "./ext.ts";
+import { mkdirSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export type CoordRef = { kind: string; id: string; label: string };
@@ -139,6 +140,8 @@ export function postGroupChat(
         .filter((r) => !!r.id)
     : [];
 
+  const pictures = picturesOf(b.pictures);
+  if (typeof pictures === "string") return { ok: false, status: 400, error: pictures };
   const msg: GroupMessage = {
     id: `gc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     at: now,
@@ -149,6 +152,18 @@ export function postGroupChat(
     refs,
     reactions: [],
   };
+  // Keep binary data out of the chat history. Coordinators can open the relative paths directly.
+  if (pictures.length) {
+    const dir = join(dirname(file), "open", "groupchat", "refs");
+    mkdirSync(dir, { recursive: true });
+    pictures.forEach((pic, i) => {
+      const name = `${msg.id}-${i + 1}.${pic.ext}`;
+      writeFileSync(join(dir, name), pic.data, { flag: "wx" });
+      const path = `handovers/open/groupchat/refs/${name}`;
+      msg.refs.push({ kind: "picture", id: path, label: `Picture ${i + 1}` });
+      msg.text += `\nPicture ${i + 1} — ${path}`;
+    });
+  }
   cur.messages.push(msg);
   if (cur.messages.length > 250) cur.messages = cur.messages.slice(-250);
   cur.updated = now;

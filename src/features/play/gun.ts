@@ -19,6 +19,7 @@ import * as THREE from "three";
 import { lightHand } from "@/features/models/light/hand";
 import { SkinArm } from "@/features/skins/body";
 import { gunFit, type GunFit } from "../models/held/fit";
+import { reloadReach } from "../models/held/place";
 import { InspectHold, gunArms, placeGun } from "../models/held/hands";
 import { setGunInHand } from "./inHand.ts";
 import { Follow, measure } from "../models/held/item";
@@ -165,7 +166,6 @@ export class GunPlay {
   private holder = new THREE.Group();
   private right = new SkinArm(-1);
   private left = new SkinArm(1);
-  private leftAt = { left: new THREE.Vector3(-0.62, -1.05, -0.5) };
   /** 🎭 SKINFIT: where the hands go on this gun, and how its own clips carry those points. */
   fit: GunFit = FIT_1911;
   private follow: Follow | null = null;
@@ -656,7 +656,7 @@ export class GunPlay {
     const cam = ctx.camera;
     /* 🔨 ANVILFORGE (J: "the pistol firing constantly is shaking the camera way too much"): the hand takes the kick, the
        view only a hint of it, less again for shots close together */
-    const jolt = (0.06 * this.worn.tune.kick) / (1 + this.quick * 0.35);
+    const jolt = this.recoil.cameraGain(this.aim, this.quick);
     cam.rotateX(D(this.recoil.pitch * jolt));
     cam.rotateY(D(this.recoil.yaw * jolt * 0.5));
     this.lamp.aim(cam);
@@ -668,7 +668,9 @@ export class GunPlay {
     this.load += ((this.state.busy() || /reload/.test(this.demo?.clip ?? "") ? 1 : 0) - this.load) * (1 - Math.exp(-dt * 8));
     placeGun(this.holder, this.fit, e, this.recoil, this.eyeAt, this.load, turn, ctx.flying ? "fly" : ctx.moving ? "walk" : "rest", dt);
     /* both hands on it, in your skin: the left one under a rifle, round a pistol's grip while you aim, on the magazine in a reload */
-    if (this.follow) gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, this.leftAt, 1 - Math.exp(-dt * 14), this.load, turn);
+    const reload = /reload/i.test(this.playing) ? this.actions.get(this.playing) : null;
+    const contact = reload ? reloadReach(reload.time, reload.getClip().duration, this.state.when?.[this.playing]) : 0;
+    if (this.follow) gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, contact, this.load, turn);
     const turning = this.looked.place(this.holder, this.mid, this.size, this.over, dt, [this.right, this.left]);
     const falling = this.wounds.step(dt, ctx.heightAt);
     /* flash */
