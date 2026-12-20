@@ -3,7 +3,7 @@
  * that fly out; a head that comes apart. The numbers are in woundRules.ts. All loose blocks are one drawn thing.
  */
 import * as THREE from "three";
-import { HOLES, LOOSE, headBlocks, headShots, hideOf, madeOf, matterOf, zoneOf, type Round, type Zone } from "./woundRules.ts";
+import { HOLES, LOOSE, allowsHeadBurst, headBlocks, headShots, hideOf, madeOf, matterOf, zoneOf, type Round, type Zone } from "./woundRules.ts";
 
 type Bit = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3; s: number; t: number; life: number };
 type Struck = { id: string; root: THREE.Object3D; name?: string; alive?: () => boolean };
@@ -63,7 +63,16 @@ export class Wounds {
         this.spray(exit.point,dir,8,.07,inside,4);
       }
     }
-    if (zone !== "head") return { zone, stopped: false, burst: false };
+    if (zone === "tusk") {
+      // Damageable tusks/horns: chip ivory shards and shorten/snap on heavy shots
+      const chip = Math.min(0.45, 0.08 * round.force);
+      this.spray(hit.point, n, Math.min(10, Math.max(3, Math.round(round.force * 2.5))), 0.055, ["#ece6d4", "#cfc7ae", "#8c7f68"], 3.1);
+      if (hit.object instanceof THREE.Mesh && chip >= 0.16 && hit.object.scale.y > 0.35) {
+        hit.object.scale.multiplyScalar(1 - Math.min(0.35, chip * 0.6));
+      }
+      return { zone, stopped: false, burst: false };
+    }
+    if (zone !== "head" || !allowsHeadBurst(round)) return { zone, stopped: false, burst: false };
     const head = headOf(c.root, bone, hit), hb = head ? head.box : new THREE.Box3().setFromCenterAndSize(hit.point.clone().addScaledVector(dir, tall * 0.07), V.setScalar(tall * 0.2)), size = hb.getSize(new THREE.Vector3());
     const shots = (this.heads.get(c.id) ?? 0) + 1; this.heads.set(c.id, shots);
     if (!head || shots < headShots(round.force, Math.max(size.x, size.z))) return { zone, stopped: false, burst: false };
@@ -135,20 +144,42 @@ export class Wounds {
     this.holeMats.set(key, m);
     return m;
   }
-  /** The hole: a jagged pixel-art wound crater with recessed core, flush on the limb (never sticking off the edge). */
+  /** 3D stepped recessed bloody dark voxel indent (replaces flat 2D sticker holes with real 3D bullet depth!). */
   private hole(on: THREE.Object3D, at: THREE.Vector3, n: THREE.Vector3, s: number, colours: string[], dent: boolean) {
     const g = new THREE.Group(); g.name = "wound_hole";
-    const w = Math.min(s * 1.45, 0.24);
+    const w = Math.min(s * 1.35, 0.22);
+    const depth = dent ? w * 0.14 : w * 0.34;
+    const outerCol = dent ? (colours[0] ?? "#3a3632") : (colours[0] ?? "#7a1010");
+    const midCol = dent ? "#24211e" : (colours[1] ?? "#4a0808");
+    const coreCol = dent ? "#181614" : "#120202";
     const variant = this.holes.length % 4;
-    const decal = new THREE.Mesh(new THREE.PlaneGeometry(w, w), this.holeMat(colours, dent, variant));
-    decal.position.z = 0.004;
+    // Outer flush jagged pixel-art splatter lip
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.15, w * 1.15), this.holeMat(colours, dent, variant));
+    decal.position.z = 0.003;
     g.add(decal);
-    if (!dent) {
-      const cavity = new THREE.Mesh(UNIT, this.mat("#120404"));
-      cavity.scale.set(w * 0.34, w * 0.34, 0.012);
-      cavity.position.z = -0.002;
-      g.add(cavity);
+    // 3D stepped recessed collar walls (4 crisp voxel slabs forming an indented pocket into the surface)
+    const rimT = w * 0.18;
+    const rimSpan = w * 0.62;
+    const wallMat = this.mat(midCol);
+    const lipMat = this.mat(outerCol);
+    const walls: [number, number, number, number][] = [
+      [0, rimSpan * 0.44, rimSpan, rimT],
+      [0, -rimSpan * 0.44, rimSpan, rimT],
+      [rimSpan * 0.44, 0, rimT, rimSpan * 0.68],
+      [-rimSpan * 0.44, 0, rimT, rimSpan * 0.68],
+    ];
+    for (let i = 0; i < walls.length; i++) {
+      const [wx, wy, ww, wh] = walls[i]!;
+      const wall = new THREE.Mesh(UNIT, i % 2 === 0 ? wallMat : lipMat);
+      wall.scale.set(ww, wh, depth * 0.72);
+      wall.position.set(wx, wy, -depth * 0.18);
+      g.add(wall);
     }
+    // Deep recessed bloody dark voxel cavity core (gives true 3D depth on every bullet impact!)
+    const cavity = new THREE.Mesh(UNIT, this.mat(coreCol));
+    cavity.scale.set(w * 0.42, w * 0.42, depth);
+    cavity.position.z = -depth * 0.42;
+    g.add(cavity);
     g.traverse((o) => { o.raycast = () => {}; });
     g.position.copy(at); g.lookAt(at.clone().add(n)); pin(g, on);
     this.holes.push(g); if (this.holes.length > HOLES) this.holes.shift()!.removeFromParent();

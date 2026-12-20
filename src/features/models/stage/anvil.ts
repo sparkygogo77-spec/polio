@@ -131,6 +131,20 @@ export class Anvil {
     if (m4.determinant() < 0) { to[ax.across]!.negate(); m4.makeBasis(to[0]!, to[1]!, to[2]!); }
     this.lie.setFromRotationMatrix(m4).premultiply(Q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.22));
     this.now = { ...ref, pivot, root, dims, scale: gameScale(kind, d), mixer };
+    /* Anti-black-metal guard: when high-metalness PBR guns load without an active envMap, clamp metalness so they never crush to pitch black. */
+    if (!this.st.scene.environment) {
+      root.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        if (!m) return;
+        for (const mat of Array.isArray(m) ? m : [m]) {
+          if (mat instanceof THREE.MeshStandardMaterial && !mat.envMap && mat.metalness > 0.42) {
+            mat.metalness = 0.34;
+            mat.roughness = Math.max(0.32, mat.roughness);
+            mat.needsUpdate = true;
+          }
+        }
+      });
+    }
     this.st.sun.dress(root);
     if (this.state === "up") this.faceUp();
     /* it drops onto the anvil, as a thing tossed there does */

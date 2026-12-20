@@ -4,12 +4,31 @@
  * the sandbox's wounds in numbers, the same as the game's (WOUNDSALL: lanternring/creatures.json and WoundRules): the force a
  * round has, the hide that stops it, what a creature is made of. Zombies, bones and golems never bleed. No imports.
  */
-export type Round = { /** 1 is a 1911 up close */ force: number; /** the hole, blocks across */ hole: number };
+export type Round = {
+  /** 1 is a 1911 up close */ force: number;
+  /** the hole, blocks across */ hole: number;
+  /** Optional bullet caliber in mm (4-25) from the Ballistics panel */ bulletMm?: number;
+  /** Optional explicit head-burst permission (pistols NEVER burst heads!) */ canBurstHead?: boolean;
+};
 /** A round by the gun's name: the game's own forces. */
 export function roundOf(gun: string, quiet = false): Round {
   const g = gun.toLowerCase();
-  const r: Round = /awm|sniper|barrett/.test(g) ? { force: 17, hole: 0.15 } : /deagle|eagle|magnum|revolver/.test(g) ? { force: 3.5, hole: 0.125 } : /shotgun/.test(g) ? { force: 3, hole: 0.2 } : /an-?94|ak|rifle|m4/.test(g) ? { force: 2.4, hole: 0.09 } : { force: 1, hole: 0.075 };
+  const r: Round = /awm|sniper|barrett|railgun/.test(g)
+    ? { force: 17, hole: 0.15, bulletMm: 14.5, canBurstHead: true }
+    : /shotgun|spas|olympia/.test(g)
+      ? { force: 3.4, hole: 0.2, bulletMm: 18.5, canBurstHead: true }
+      : /deagle|eagle|magnum|revolver/.test(g)
+        ? { force: 2.8, hole: 0.11, bulletMm: 11.0, canBurstHead: false }
+        : /an-?94|ak|rifle|m4|m16|m14/.test(g)
+          ? { force: 2.4, hole: 0.09, bulletMm: 7.62, canBurstHead: false }
+          : { force: 1, hole: 0.075, bulletMm: 9.0, canBurstHead: false };
   return quiet ? { ...r, force: r.force * 0.8 } : r;
+}
+/** Realistic head-burst rule (J): pistols/SMGs NEVER blow heads off — ONLY heavy shotguns, snipers, or large high-power calibers! */
+export function allowsHeadBurst(round: Round): boolean {
+  if (typeof round.canBurstHead === "boolean") return round.canBurstHead;
+  if (typeof round.bulletMm === "number") return round.bulletMm >= 12.0 && round.force >= 3.0;
+  return round.force >= 10 || (round.force >= 3.0 && round.hole >= 0.16);
 }
 export type Stuff = "flesh" | "dry" | "bone" | "stone" | "wood";
 /** What it is made of, and its blood's colour (null: none). */
@@ -24,10 +43,11 @@ export function madeOf(name: string): { stuff: Stuff; blood: string | null } {
 /** The force its hide stops: a person 0, a bull 1, an elephant 4, a giant 8. `tall`: blocks. */
 export const hideOf = (tall: number, stuff: Stuff) => Math.round(Math.max(0, Math.min(8, (tall - 2.2) * 0.75 + (stuff === "stone" ? 1.5 : 0))) * 100) / 100;
 
-export type Zone = "head" | "body" | "limb";
-/** Where it struck: the part's own names first; with none, how far up the body (0 feet, 1 top). */
+export type Zone = "head" | "body" | "limb" | "tusk";
+/** Where it struck: tusks/horns first (damageable/chippable!), then head/limb/body. */
 export function zoneOf(names: readonly string[], share: number, tall: boolean): Zone {
   for (const n of names) {
+    if (/tusk|horn|antler|ivory|fang/i.test(n)) return "tusk";
     if (/head|skull|brain|jaw|snout|muzzle|(^|[^a-z])(eye|ear|hat|hair|nose)/i.test(n)) return "head";
     if (/arm|leg|hand|foot|feet|thigh|shin|calf|claw|tail|wing|paw/i.test(n)) return "limb";
     if (/body|torso|chest|spine|hip|pelvis|belly|neck/i.test(n)) return "body";
@@ -36,6 +56,7 @@ export function zoneOf(names: readonly string[], share: number, tall: boolean): 
 }
 /** What is inside there, from the skin in: colours of the blocks that come out. */
 export function matterOf(zone: Zone, stuff: Stuff): string[] {
+  if (zone === "tusk") return ["#ece6d4", "#cfc7ae", "#8c7f68"];
   if (stuff === "bone") return ["#e6e0cd", "#cfc7ae"];
   if (stuff === "stone") return ["#8b8b88", "#6f6f6c"];
   if (stuff === "wood") return ["#b08a55", "#8c6a3c"];

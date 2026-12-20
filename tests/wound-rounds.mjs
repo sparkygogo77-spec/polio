@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import { Wounds } from "../src/features/play/wounds.ts";
-import { roundOf } from "../src/features/play/woundRules.ts";
+import { allowsHeadBurst, roundOf } from "../src/features/play/woundRules.ts";
 import { simFor } from "../src/features/hub/hubData.ts";
 
 test("the bundled animals use the ordinary creature worlds",()=>{
@@ -39,5 +39,35 @@ test("a strong round leaves an exit on the rear face",()=>{
 test("a pistol dents a thick hide",()=>{
   const {arm,wounds,result}=strike("1911",8);
   assert.equal(result.stopped,true);assert.equal(arm.children.length,1);
+  assert.ok(arm.children[0] instanceof T.Group && arm.children[0].children.length >= 6);
   wounds.dispose();
+});
+test("pistols and SMGs never burst heads while heavy shotguns and snipers can",()=>{
+  assert.equal(allowsHeadBurst(roundOf("1911")), false);
+  assert.equal(allowsHeadBurst(roundOf("mp40")), false);
+  assert.equal(allowsHeadBurst(roundOf("thompson")), false);
+  assert.equal(allowsHeadBurst(roundOf("olympia")), true);
+  assert.equal(allowsHeadBurst(roundOf("awm")), true);
+  assert.equal(allowsHeadBurst(roundOf("railgun")), true);
+  const root = new T.Group(), head = new T.Mesh(new T.BoxGeometry(0.6,0.6,0.6), new T.MeshBasicMaterial());
+  head.name = "zombie_head"; root.add(head); root.updateMatrixWorld(true);
+  const dir = new T.Vector3(0,0,-1), hit = new T.Raycaster(new T.Vector3(0,0,3), dir).intersectObject(head)[0];
+  const w = new Wounds();
+  const pistolHit = w.strike({id:"z1",root,name:"zombie"}, hit, dir, roundOf("1911"));
+  assert.equal(pistolHit.burst, false);
+  assert.equal(head.visible, true);
+  const sniperHit = w.strike({id:"z2",root,name:"zombie"}, hit, dir, roundOf("awm"));
+  assert.equal(sniperHit.burst, true);
+  assert.equal(head.visible, false);
+  w.dispose();
+});
+test("heavy rounds chip mammoth tusks cleanly",()=>{
+  const root = new T.Group(), tusk = new T.Mesh(new T.BoxGeometry(0.4,1.2,0.4), new T.MeshBasicMaterial());
+  tusk.name = "mammoth_left_tusk"; root.add(tusk); root.updateMatrixWorld(true);
+  const dir = new T.Vector3(0,0,-1), hit = new T.Raycaster(new T.Vector3(0,0,3), dir).intersectObject(tusk)[0];
+  const w = new Wounds();
+  const r = w.strike({id:"m1",root,name:"mammoth"}, hit, dir, roundOf("awm"));
+  assert.equal(r.zone, "tusk");
+  assert.ok(tusk.scale.y < 0.9);
+  w.dispose();
 });

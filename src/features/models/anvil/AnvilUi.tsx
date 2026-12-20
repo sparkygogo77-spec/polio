@@ -29,7 +29,7 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { keepSentNotes } from "@/features/agents/coordpanel/sentNotes";
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { modelChips, NoteUpload } from "@/features/agents/cpages/ModelNote";
-import { finishes, previewFinish, voxelBoxes, type Finish } from "./gunParts";
+import { CAMO_PART_ORDER, finishes, partsForCoverage, previewFinish, voxelBoxes, type CamoPart, type Finish } from "./gunParts";
 import { useTune } from "./tune";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)";
@@ -394,6 +394,8 @@ function GunControls({ root, stage, model, part, boxes }: {
   root: THREE.Object3D; stage: () => ModelStage | null; model: string; part?: string; boxes: number | null;
 }) {
   const [finish, setFinish] = React.useState<Finish>("Original");
+  const [coverage, setCoverage] = React.useState(67);
+  const [customParts, setCustomParts] = React.useState<CamoPart[] | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [notice, setNotice] = React.useState("");
   const draftKey = `anvil-note:${model}:${part ?? ""}`;
@@ -401,12 +403,19 @@ function GunControls({ root, stage, model, part, boxes }: {
   const pictures = usePromptPictures(draft, write, draftKey);
   const target = useLive(s => s.lanes.feed?.coordinators.flatMap(c => c.chats)
     .find(c => !c.archived && !c.hidden && (c.id === "antigravity-neon-1" || /\bneon\b/i.test(c.name ?? "")))?.id ?? "antigravity-neon-1");
+  const activeParts = React.useMemo(() => customParts ?? partsForCoverage(coverage), [customParts, coverage]);
   React.useEffect(() => {
     const st = stage();
-    const reset = previewFinish(root, finish);
+    const reset = previewFinish(root, finish, coverage, customParts);
     if (st) st.dirty = true;
     return () => { reset(); if (st) st.dirty = true; };
-  }, [root, stage, finish]);
+  }, [root, stage, finish, coverage, customParts]);
+
+  const toggleCamoPart = (p: CamoPart) => {
+    const cur = customParts ?? partsForCoverage(coverage);
+    const next = cur.includes(p) ? cur.filter(x => x !== p) : [...cur, p];
+    setCustomParts(next);
+  };
 
   const queue = async (delta?: number) => {
     if (busy || pictures.reading) return;
@@ -434,21 +443,48 @@ function GunControls({ root, stage, model, part, boxes }: {
   return <>
     <form className="flex w-full flex-wrap items-center justify-center gap-1 text-plain" data-anvil-note=""
       onSubmit={event => { event.preventDefault(); void queue(); }}>
-      <Popover side="top" align="center" className="w-52 p-1.5" content={
-        <div data-finish-palette="" role="group" aria-label="Gun finish" className="grid gap-0.5">
-          {(Object.keys(finishes) as Finish[]).map(name => {
-            const paint = finishes[name];
-            return <Button key={name} type="button" className="justify-start" size="sm"
-              variant={finish === name ? "subtle" : "ghost"} aria-pressed={finish === name} onClick={() => setFinish(name)}>
-              <span className="size-3.5 rounded-full border border-border" style={paint ? {
-                background: `linear-gradient(135deg, #${paint.body.toString(16).padStart(6, "0")} 65%, #${paint.coil.toString(16).padStart(6, "0")} 65%)`,
-              } : undefined} />{name}
-            </Button>;
-          })}
+      <Popover side="top" align="center" className="w-64 p-2" content={
+        <div data-finish-palette="" role="group" aria-label="Gun camo and part coverage" className="flex flex-col gap-1.5">
+          <div className="grid grid-cols-2 gap-0.5">
+            {(Object.keys(finishes) as Finish[]).map(name => {
+              const paint = finishes[name];
+              return <Button key={name} type="button" className="justify-start px-1.5 text-[11px]" size="sm"
+                variant={finish === name ? "subtle" : "ghost"} aria-pressed={finish === name} onClick={() => setFinish(name)}>
+                <span className="size-3.5 shrink-0 rounded-full border border-border" style={paint ? {
+                  background: `linear-gradient(135deg, ${paint.colors[0]} 34%, ${paint.colors[1]} 34% 68%, ${paint.colors[2]} 68%)`,
+                } : undefined} />
+                <span className="truncate">{name}</span>
+              </Button>;
+            })}
+          </div>
+          {finish !== "Original" ? (
+            <div className="flex flex-col gap-1 border-t border-white/15 pt-1.5">
+              <label className="flex items-center justify-between text-[10.5px] font-bold text-slate-200">
+                <span>Part Coverage (jumps parts)</span>
+                <span className="tabular-nums text-sky-300">{customParts ? `${activeParts.length}/${CAMO_PART_ORDER.length}` : `${coverage}%`}</span>
+              </label>
+              <input data-camo-coverage="" type="range" min={0} max={100} step={17} value={coverage}
+                onChange={e => { setCustomParts(null); setCoverage(Number(e.target.value)); }}
+                className="w-full accent-sky-400" />
+              <div className="flex flex-wrap gap-1">
+                {CAMO_PART_ORDER.map(cp => {
+                  const on = activeParts.includes(cp);
+                  return (
+                    <button key={cp} type="button" data-camo-part={cp} aria-pressed={on} onClick={() => toggleCamoPart(cp)}
+                      style={{ padding: "1px 6px", borderRadius: 999, fontSize: 10.5, fontWeight: 700, cursor: "pointer",
+                        background: on ? "rgba(96,165,250,.35)" : "rgba(255,255,255,.06)",
+                        border: `1px solid ${on ? "#7fe8ff" : "rgba(255,255,255,.16)"}`, color: on ? "#fff" : "#94a3b8" }}>
+                      {cp}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
         </div>
       }>
         <Button type="button" data-anvil-finish="" className="rounded-full" size="xs" variant="subtle">
-          Camo / Finish{finish === "Original" ? "" : ` · ${finish}`}
+          Camo{finish === "Original" ? "" : ` · ${finish} (${activeParts.length}/${CAMO_PART_ORDER.length})`}
         </Button>
       </Popover>
       {boxes !== null && <>

@@ -13,7 +13,7 @@ import { gunArms } from "../src/features/models/held/hands.ts";
 import { Follow } from "../src/features/models/held/item.ts";
 import { HeldStage } from "../src/features/models/held/view.ts";
 import { bindPartSliders } from "../src/features/models/held/partScale.ts";
-import { finishes, previewFinish, voxelBoxes } from "../src/features/models/anvil/gunParts.ts";
+import { finishes, partsForCoverage, previewFinish, voxelBoxes } from "../src/features/models/anvil/gunParts.ts";
 import { postGroupChat } from "../helper/server/groupchat.ts";
 
 const fire = (aim = 0) => {
@@ -127,7 +127,19 @@ for (const name of Object.keys(finishes)) {
   assert.equal(coil.material[0], mat);
   assert.equal(mat.color.getHex(), 0xffffff);
 }
-console.log("ok  Selected box counts and seven reversible finishes");
+assert.deepEqual(partsForCoverage(0), []);
+assert.deepEqual(partsForCoverage(15), ["receiver"]);
+assert.deepEqual(partsForCoverage(50), ["receiver", "barrel", "mag"]);
+assert.equal(partsForCoverage(100).length, 6);
+const partialReset = previewFinish(gun, "Woodland Camo", 15);
+assert.equal(mag.material, mat);
+partialReset();
+const magReset = previewFinish(gun, "Woodland Camo", 50);
+assert.notEqual(mag.material, mat);
+assert.ok(mag.material.map instanceof THREE.DataTexture);
+magReset();
+assert.equal(mag.material, mat);
+console.log("ok  Selected box counts, per-part camo coverage jumping, and reversible pixel-art finishes");
 
 const dir = mkdtempSync(join(tmpdir(), "recoilpart-"));
 const file = join(dir, "coord-groupchat.json");
