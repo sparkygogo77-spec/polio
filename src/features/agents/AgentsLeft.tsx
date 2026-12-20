@@ -19,6 +19,7 @@
  */
 import { useOfferSettings, useSettingsDoor } from "@/features/console/settingsKey";
 import { useClock } from "@/core/lib/useClock";
+import { LayoutStyles } from "./coordpanel/RedundantPruner";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Bot, ChevronDown, Code2, Download, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
@@ -504,6 +505,7 @@ export function AgentsHost() {
   return (
     <>
       {open && manager ? createPortal(<AgentsManager />, document.body) : null}
+      <LayoutStyles/>
       <AskChooser />
     </>
   );

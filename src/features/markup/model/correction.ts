@@ -37,6 +37,7 @@ export type Camera = {
   azimuth: number; polar: number; distance: number; stop: string;
 };
 export type Stroke = {
+  brush?: import("../drawTools").Brush;
   id: number; shape: Shape; role: "mark" | "target";
   /** How it sits on the model (lines and loops; an arrow is always on the surface). The drawn camera and `screen` are the record; `anchors` are where it meets the surface. */
   adhere?: Adhere;

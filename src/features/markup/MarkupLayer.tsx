@@ -43,6 +43,8 @@ import { boardFrame, boxOf, describe, elementMap, isClosed, LAYER, register, sub
 import { nameOf } from "./edits";
 import { closeMarkup, markSent, useMarkup, withIterations } from "./store";
 import { holdOutside, unfreeze } from "./freeze";
+import { useModelBrush } from "./ModelBrush";
+import { geometry, type Brush } from "./drawTools";
 import { landOnModels, undoOnModel } from "@/features/models/float/store";
 import { smoothInk } from "./smoothInk";
 import { canvasesIn } from "./canvasShots";
@@ -529,11 +531,11 @@ function Lens({ el, at, lit, size, k = 4, style }: { el: Element; at: Pt; lit: B
 }
 
 /** 🖍️ MARKUP4 Part 0: one stroke as J sees it: a dark edge under a white line (and its arrow head, both). */
-function InkPath({ d, arrow }: { d: string; arrow: boolean }) {
+function InkPath({ d, arrow, brush }: { brush?:Brush|null; d: string; arrow: boolean }) {
   return (
     <>
-      <path data-markup-ink-edge="" d={d} fill="none" stroke={INK_EDGE} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" markerEnd={arrow ? "url(#markup-head-edge)" : undefined} />
-      <path data-markup-ink-line="" d={d} fill="none" stroke={INK} strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" markerEnd={arrow ? "url(#markup-head)" : undefined} />
+      <path data-markup-ink-edge="" d={d} fill="none" stroke={INK_EDGE} strokeWidth={brush?brush.width+2:8} strokeLinecap="round" strokeLinejoin="round" markerEnd={arrow ? "url(#markup-head-edge)" : undefined} />
+      <path data-markup-ink-line="" d={d} fill="none" stroke={brush?.color??INK} strokeWidth={brush?.width??4.5} strokeLinecap="round" strokeLinejoin="round" markerEnd={arrow ? "url(#markup-head)" : undefined} />
     </>
   );
 }
@@ -573,6 +575,8 @@ function gripBox(g: AreaGrip, x: number, y: number): Box {
 }
 
 function Layer() {
+  const guides=useModelBrush();
+  const guideRef=React.useRef(guides);guideRef.current=guides;
   /* 🧱 SANDFIX2: in the sandbox's own Mark up (marks on the models) the Builder's tool row and list stay away. */
   const mode = useMarkup((s) => s.mode);
   /* 💭 BUBBLE: the edits live in `kept.ts`, so they outlast this layer, the page and a Helper that is off. */
@@ -590,7 +594,7 @@ function Layer() {
   const [pointed, setPointed] = React.useState<number | null>(null);
   const [tool, setToolNow] = React.useState<Tool>("auto");
   const [recent, setRecent] = React.useState<Tool[]>(() => readRecent());
-  const setTool = (t: Tool) => { setToolNow(t); setRecent(keepRecent(t)); };
+  const setTool = (t: Tool) => { guides.close();setToolNow(t); setRecent(keepRecent(t)); };
   React.useEffect(() => { partPick = mode === "builder" && (tool === "move" || tool === "edges" || tool === "rename"); return () => { partPick = false; }; }, [tool, mode]);
   /* 🕹 CONSOLE3 (One Draw): a console key that marks names Mark up's tool (`console:mark-tool`); Mark up takes it up. */
   React.useEffect(() => {
@@ -812,9 +816,9 @@ function Layer() {
   const undoRef = React.useRef(undoLast); undoRef.current = undoLast;
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyZ") return;
+      if (!(e.ctrlKey || e.metaKey) || (e.shiftKey&&!guideRef.current.brush) || e.altKey || e.code !== "KeyZ") return;
       const t = e.target as HTMLElement | null; if (t?.closest?.("input, textarea, select, [contenteditable='true']")) return;
-      e.preventDefault(); e.stopPropagation(); undoRef.current();
+      e.preventDefault(); e.stopPropagation(); if(guideRef.current.brush) guideRef.current.travel(e.shiftKey); else undoRef.current();
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
@@ -1061,6 +1065,12 @@ function Layer() {
     const dot = tool !== "move" ? underAt(e.clientX, e.clientY)?.closest<HTMLElement>("[data-float-back], [data-float-view], [data-float-addview]") : null;
     if (dot) { dot.click(); return; }
     setEditing(null);
+    if(guides.brush){
+      e.currentTarget.setPointerCapture(e.pointerId);
+      pointer.current=e.pointerId;
+      setDrawing([[e.clientX,e.clientY]]);
+      return;
+    }
     if (tool === "rename") { openRename(e.clientX, e.clientY); return; }
     if (tool === "focus") {
       if (zoom) setZoom(false);
@@ -1108,6 +1118,12 @@ function Layer() {
     if (pointer.current !== e.pointerId) return;
     pointer.current = null;
     /* 🔦 LABFIX (J, 16 Dec: "i cant draw as easily cmon"): the stroke made steady before it lands */
+    if(guides.brush&&drawing){
+      setDrawing(null);
+      const points=geometry(guides.brush.tool,[...drawing,[e.clientX,e.clientY]]);
+      if(e.type!=="pointercancel"&&(guides.brush.tool==="Eraser"||Math.hypot(boxOf(points).w,boxOf(points).h)>2))guides.draw(points);
+      return;
+    }
     const pts = drawing ? smoothInk(drawing) : null;
     setDrawing(null);
     const into = inkInto.current;
@@ -1237,7 +1253,7 @@ function Layer() {
           if (j < 0 || !places[i] || !places[j]) return null;
           return <line key={`l${e.id}`} data-markup-link={`${shownN(i, first)}→${shownN(j, first)}`} x1={places[i]!.left + 14} y1={places[i]!.top + 12} x2={places[j]!.left + 14} y2={places[j]!.top + 12} stroke={INK} strokeOpacity={0.8} strokeWidth={1.5} strokeDasharray="2 4" strokeLinecap="round" pointerEvents="none" />;
         })}
-        {live ? <InkPath d={pathOf(smoothInk(live))} arrow={tool === "arrow"} /> : null}
+        {live ? <InkPath brush={guides.brush} d={pathOf(guides.brush?geometry(guides.brush.tool,live):smoothInk(live))} arrow={guides.brush?guides.brush.tool==="Arrow":tool === "arrow"} /> : null}
       </svg>
       {/* Areas: a box J can slide by its middle and size by its corners, with the ▭ Area tool. */}
       {edits.map((a) => a.kind !== "area" ? null : (
@@ -1437,6 +1453,7 @@ function Layer() {
         {/* The row: the tools, Send, Snapshot, Done. Above the message box the words typed in the box are its note. */}
         <div data-markup-bar={home ? "dock" : "floating"} data-markup-folded={home?.folded ? "" : undefined} role="toolbar" aria-label="Mark up tools" className="flex items-center rounded-lg" style={{ gap: 2, maxWidth: "100%", color: "#f6f1ff", fontFamily: "ui-monospace, monospace", flexWrap: home?.folded ? "nowrap" : "wrap", ...(home ? {} : { background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "5px 7px" }) }}>
           {/* ✍️ WORDS: in the Add bar, icons only (names on hover); folded, only the tools used last. */}
+          {guides.controls}
           {(home?.folded && !more ? ALL_TOOLS.filter((t) => recent.includes(t) || t === tool || t === "create" || (home.slot.dataset.markupDock === "line" && t === "move")) : ALL_TOOLS).map((t) => <React.Fragment key={t}>{toolBtn(t, home ? TOOL_ICON[t] : TOOL_WORDS[t], TOOL_TITLE[t])}{t === "move" && tool === "move" ? (
             /* 🖍️ MARKUP4: ✥'s switch: Move (as before), or Copy look (press part A, drop it on part B). */
             <span data-markup-move-switch={moveMode} className="flex" style={{ gap: 1 }}>
@@ -1498,7 +1515,7 @@ function Layer() {
     {cut ? (
       <svg data-markup-ink-over={strokesNow.length + (live ? 1 : 0)} aria-hidden className="pointer-events-none fixed inset-0 h-full w-full" style={{ zIndex: 91 }}>
         {strokesNow.map((s) => <InkPath key={s.id} d={pathOf(s.points, s.shape === "circle")} arrow={s.shape === "arrow"} />)}
-        {live ? <InkPath d={pathOf(smoothInk(live))} arrow={tool === "arrow"} /> : null}
+        {live ? <InkPath brush={guides.brush} d={pathOf(guides.brush?geometry(guides.brush.tool,live):smoothInk(live))} arrow={guides.brush?guides.brush.tool==="Arrow":tool === "arrow"} /> : null}
       </svg>
     ) : null}
     </>

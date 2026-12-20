@@ -4,6 +4,8 @@
  * and iPhone-Style Coordinator Group Chat (Astra C96, Fable C97, Neon, Opus, Dot & J).
  * Plugs directly into the existing C-Panel (no new floating interfaces).
  */
+import { InspoWikiCard } from "../inspo/InspoCard";
+import { LaneSwitch } from "../coordpanel/RedundantPruner";
 import * as React from "react";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { requestRound } from "@/features/previews/rounds";
@@ -41,7 +43,7 @@ export type GroupMessage = {
   reactions: { by: string; emoji: string }[];
 };
 
-export function FontPicker() {
+export const FontPicker=React.memo(function FontPicker() {
   const font = useChatText(s=>s.font);
   React.useEffect(loadChatText, []);
   return <label className="inline-flex items-center gap-1 text-plain">
@@ -51,7 +53,7 @@ export function FontPicker() {
     </select>
     <span className="grid grid-cols-5 gap-px" aria-hidden>{NOTE_PALETTES[font].map(color=><i key={color} className="size-1.5 rounded-full" style={{background:color}}/>)}</span>
   </label>;
-}
+});
 
 export function noteStyle(text: string, fallback: number, font: ChatFont = "round") {
   const accents = NOTE_PALETTES[font];
@@ -92,7 +94,7 @@ export function filterStatusEvents<T extends Event>(steps: readonly T[], enabled
   return steps.filter(step=>active.has(category(step)));
 }
 
-export function LiveDock({profiles = []}: {profiles?: Profile[]}) {
+export const LiveDock=React.memo(function LiveDock({profiles = []}: {profiles?: Profile[]}) {
   const [enabled, setEnabled] = React.useState(triggers);
   React.useEffect(()=>{
     try {
@@ -112,12 +114,9 @@ export function LiveDock({profiles = []}: {profiles?: Profile[]}) {
         <Button key={t} size="xs" aria-pressed={enabled.includes(t)} variant={enabled.includes(t)?"primary":"outline"} onClick={()=>toggle(t)}>{labels[t]}</Button>
       )}</div>
     </details>
-    <details open data-chat-panes="">
-      <summary className="cursor-pointer text-fg-muted">Chat panes</summary>
       <LaneStrip profiles={profiles} enabled={enabled}/>
-    </details>
   </div>;
-}
+},(a,b)=>JSON.stringify(a.profiles)===JSON.stringify(b.profiles));
 
 export function StreamQuestions() {
   const { slides } = useSlides();
@@ -149,7 +148,7 @@ export function StreamQuestions() {
 }
 
 
-export function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string; id: string; label: string }) => void }) {
+export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string; id: string; label: string }) => void }) {
   const [coords, setCoords] = React.useState<CoordProfile[]>([]);
   const [messages, setMessages] = React.useState<GroupMessage[]>([]);
   const [layout, setLayout] = React.useState<LayoutKey>("pills");
@@ -238,7 +237,7 @@ export function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string
         </div>
       </div>
 
-      <FontPicker/>
+      <FontPicker/><LaneSwitch/>
       <LiveDock profiles={coords}/>
       {/* iPhone-Style Group Text Feed */}
       <div style={{ display: "flex", flexDirection: "column", gap: 7, maxHeight: 280, overflowY: "auto", padding: "4px 2px" }}>
@@ -263,10 +262,10 @@ export function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string
                 {m.refs?.length ? (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 5 }}>
                     {m.refs.map((r, idx) => (
-                      <button key={idx} type="button" onClick={() => onOpenRef?.(r)}
+                      <InspoWikiCard key={idx} modelId={r.label+" "+r.id}><button type="button" onClick={() => onOpenRef?.(r)}
                         style={{ padding: "1px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, cursor: "pointer", background: "rgba(0,0,0,.32)", color: "#8ec5ff", border: "1px solid rgba(142,197,255,.35)" }}>
                         {r.kind}: {r.label}
-                      </button>
+                      </button></InspoWikiCard>
                     ))}
                   </div>
                 ) : null}
@@ -301,4 +300,4 @@ export function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string
       </form>
     </section>
   );
-}
+});

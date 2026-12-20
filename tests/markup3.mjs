@@ -42,7 +42,7 @@ await ok("2. one note, many drawings: Shift+Enter starts the next note in the ne
   assert.match(session, /private gatherInto\(shape: Shape\)/);
   assert.match(session, /else if \(this\.gatherInto\(shape\)\)/);
   assert.match(session, /words: this\.laying \? "" : this\.pendingWords/);
-  assert.match(panel, /e\.key === "Enter" && e\.shiftKey\) \{ e\.preventDefault\(\); session\.nextNote\(\)/);
+  assert.match(panel, /if \(e\.key !== "Enter" \|\| e\.nativeEvent\.isComposing\) return; e\.preventDefault\(\); if \(e\.shiftKey\) session\.nextNote\(\); else void sendNotes\(session\)/);
   assert.match(panel, /boxShadow: live \? `0 0 8px \$\{ink\}66/);
 });
 
