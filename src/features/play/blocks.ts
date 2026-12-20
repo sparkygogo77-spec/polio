@@ -238,12 +238,21 @@ export class BlockEdits {
 
   /** Radius in cells, up to 33 blocks for an entire shot. Model props are owned by the scene. */
   carve(base: World, centre: Target["at"], radius: number) {
-    const removed: Target["at"][] = [];
+    const cells: Target["at"][] = [];
     const r = Math.min(2, Math.floor(radius));
-    if (!(r > 0)) return removed;
+    if (!(r > 0)) return cells;
     for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) for (let z = -r; z <= r; z++) {
       if (x*x + y*y + z*z > r*r) continue;
-      const at: Target["at"] = [centre[0] + x, centre[1] + y, centre[2] + z];
+      cells.push([centre[0] + x, centre[1] + y, centre[2] + z]);
+    }
+    return this.carveCells(base, cells);
+  }
+
+  /** Quietly clear just the supplied cells. Recheck solidity when a timed landing reaches each block. */
+  carveCells(base: World, cells: readonly (Target["at"] | { at: Target["at"] })[]) {
+    const removed: Target["at"][] = [];
+    for (const cell of cells) {
+      const at = Array.isArray(cell) ? cell : cell.at;
       if (this.models.has(key(...at)) || !this.solid(base, ...at)) continue;
       this.breakAt(base, at, "block", true);
       removed.push(at);

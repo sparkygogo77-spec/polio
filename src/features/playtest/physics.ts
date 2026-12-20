@@ -12,6 +12,7 @@
 /* ───────────────────────── The numbers (the sliders change these) ───────────────────────── */
 
 import { SLIDE, canWaterRun, stepTitanfallSlide, useModPhysics } from "../play/modPhysics.ts";
+import { aboveLandingThreshold, usePowerSlam } from "../play/powerSlam.ts";
 export { SLIDE };
 import { jumpGate, jumped, newJumpGate, type JumpGate } from "./controls.ts";
 
@@ -270,7 +271,11 @@ export type Line =
   | { kind: "flying"; anchor: Vec3; distance: number; flown: number }
   | { kind: "held"; anchor: Vec3; length: number };
 
+export type LandingImpact = { speed: number; dirXZ: [number, number]; pos: Vec3 };
+
 export type Player = {
+  /** Once at touchdown, before interpolation. Speed is the final horizontal stride in blocks/s. */
+  onLandingImpact?: (impact: LandingImpact) => void;
   /** Feet: the middle of the bottom of the box. */
   pos: Vec3; vel: Vec3;
   yaw: number; pitch: number;
@@ -913,7 +918,17 @@ function tick(world: World, p: Player, input: Input) {
   p.moved = moved;
   p.was = { fire, zip, flip: !!input.flip, jump: !!input.jump };
   if (!p.onGround) p.peak = Math.max(p.peak, p.pos[1]);
-  else if (!wasGround && !wet) { land(p, vBefore); if (p.landing && (p.landing.kind === "crater" || p.landing.kind === "slam")) p.dm = [0, 0, 0]; }
+  else if (!wasGround && !wet) {
+    const previous = p.landing;
+    const superJump = p.superAir && !p.soft && !p.flying;
+    land(p, vBefore);
+    const dive = p.landing !== previous && p.landing?.kind === "slam";
+    if (p.landing && (p.landing.kind === "crater" || p.landing.kind === "slam" || p.landing.kind === "stop")) p.dm = [0, 0, 0];
+    if (!p.onMoon && (superJump || dive) && p.onLandingImpact && aboveLandingThreshold(stride / dt, usePowerSlam.getState().mode)) {
+      const dirXZ: [number, number] = stride ? [moved[0] / stride, moved[2] / stride] : [0, 0];
+      p.onLandingImpact({ speed: stride / dt, dirXZ, pos: [...p.pos] });
+    }
+  }
   if (p.onGround) p.superAir = false;
   if (p.onGround && !p.landing) p.peak = p.pos[1];
 }
@@ -938,6 +953,13 @@ function land(p: Player, v: Vec3) {
     p.note = slam ? "flight slam: 7×7 crater" : "soft landing (L4)";
     return;
   }
+  const mode = p.superAir ? usePowerSlam.getState().mode : "dissolve";
+  if (mode === "stop") {
+    p.landing = { kind: "stop", left: T.landHold, crater: 0, at: [...p.pos] };
+    p.vel = [0, 0, 0];
+    p.note = "super landing D0";
+    return;
+  }
   if (fall < T.landHard) return;
   if (along >= T.slideFrom) {
     const len = Math.min(T.slideMost, (T.slideMost * along) / 28);
@@ -945,7 +967,7 @@ function land(p: Player, v: Vec3) {
     /* 🏃 ONESTEP (J, 29 Nov: "no crater formed on my landing in the play area"): a hard landing at a run slid and dug
        nothing; it now leaves the same crater where it touched down (`dig`), then slides on. */
     p.landing = { kind: "slide", left: T.landHold, crater: (along * along) / (2 * Math.max(0.1, len)), at: [...p.pos] as Vec3, dig: crater };
-    p.note = `landing slide ${len.toFixed(1)} blocks (DISSOLVE)`;
+    p.note = `landing slide ${len.toFixed(1)} blocks (${mode.toUpperCase()})`;
   } else {
     p.landing = { kind: "crater", left: T.landHold, crater, at: [...p.pos] as Vec3 };
     p.vel = [0, 0, 0];
