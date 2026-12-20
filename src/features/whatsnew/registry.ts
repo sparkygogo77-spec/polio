@@ -21,6 +21,9 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id: "cross-model-usage-chart", find: "[data-allinone-cpanel]", text: "Cross-Model Live Usage Chart in C-Panel Usage: compare Neon, Astra Med/High, Opus, and Fable with one-click filters", since: "codex/modelusage" },
+  { id: "sandui-magnetic-doom", find: "[data-sandui-edit-folder]", text: "Magnetic C-Panel rail buttons (including permanent green Doom), right-click pin/rate/remove, and collapsible bottom Edit folder", since: "codex/sandui" },
+  { id: "ads-sight-breathing", find: "[data-held-tools]", text: "Centered ADS sights across stretched parts and smooth natural figure-8 breathing that steadies on aim", since: "codex/sightbreath" },
   { id: "game-impact-chips", find: "[data-ballistics-toggle]", text: "Real mc-allin sub-voxel block chipping, flying 3D debris shards, and live gun feel sliders (kick, flash, hand X/Y/Z)", since: "codex/gameimpact" },
   { id: "water-spawn-rating", find: "[data-anvil-bar]", text: "Dry-land spawning (never underwater), solid block collision, and clean right-hand rating target", since: "codex/waterfix" },
   { id: "left-physics-panels", find: "[data-left-physics-rail]", text: "Move (Slide), Speed (Speedster) & Ring powers now live on the left rail (max 2 panels open at top-right)", since: "codex/leftpanels" },
