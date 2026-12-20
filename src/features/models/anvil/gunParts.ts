@@ -1,12 +1,16 @@
 import * as THREE from "three";
 
+function meshTriangles(node: THREE.Mesh) {
+  const geometry = node.geometry;
+  const vertices = geometry.index?.count ?? geometry.getAttribute("position")?.count ?? 0;
+  return vertices / 3 * (node instanceof THREE.InstancedMesh ? node.count : 1);
+}
+
 export function voxelBoxes(root: THREE.Object3D) {
   let tris = 0;
   root.traverseVisible(node => {
     if (!(node instanceof THREE.Mesh)) return;
-    const geometry = node.geometry;
-    const vertices = geometry.index?.count ?? geometry.getAttribute("position")?.count ?? 0;
-    tris += vertices / 3 * (node instanceof THREE.InstancedMesh ? node.count : 1);
+    tris += meshTriangles(node);
   });
   return Math.round(tris / 12);
 }
@@ -14,6 +18,60 @@ export function voxelBoxes(root: THREE.Object3D) {
 /** Ordered anatomical gun part groups so the Coverage slider (0-100%) cleanly jumps camo part-by-part! */
 export const CAMO_PART_ORDER = ["receiver", "barrel", "mag", "stock", "grip", "sight"] as const;
 export type CamoPart = (typeof CAMO_PART_ORDER)[number];
+
+const fragments: [RegExp, string, CamoPart][] = [
+  [/^a guard\s*\d*$/, "Guard Laser", "receiver"],
+  [/^a side\s*\d*$/, "Side Laser", "receiver"],
+  [/muzzle|compensator|\bcomp|flash|silencer|suppressor|brake/, "Muzzle / Comp", "sight"],
+  [/fore\s*grip|front\s*grip|vertical\s*grip/, "Foregrip", "grip"],
+  [/hand\s*guard|fore\s*end|shroud|pump/, "Handguard", "barrel"],
+  [/mag|drum|clip|cell/, "Magazine / Drum", "mag"],
+  [/trigger/, "Trigger", "grip"],
+  [/sight|scope|optic|iron|red\s*dot/, "Iron Sights / Optic", "sight"],
+  [/bolt|slide|charging\s*handle/, "Bolt / Slide", "receiver"],
+  [/rail(?!gun)|coil|fin/, "Rail / Coils", "barrel"],
+  [/stock|butt/, "Stock", "stock"],
+  [/grip|handle/, "Grip", "grip"],
+  [/barrel/, "Barrel", "barrel"],
+  [/lower|frame/, "Lower Frame", "receiver"],
+  [/upper|receiver|body/, "Upper Receiver", "receiver"],
+];
+const receiver = fragments[fragments.length - 1]!;
+function fragment(name: string) {
+  const normalized = name.toLowerCase().replace(/[_-]+/g, " ");
+  return fragments.find(([pattern]) => pattern.test(normalized));
+}
+
+export function fragmentPartName(meshName: string): string {
+  return (fragment(meshName) ?? receiver)[1];
+}
+
+// GLB primitives often have generic names under a named attachment bone.
+function meshFragment(mesh: THREE.Object3D, root: THREE.Object3D) {
+  for (let node: THREE.Object3D | null = mesh; node; node = node.parent) {
+    const match = fragment(node.name);
+    if (match) return match;
+    if (node === root || node.parent === root) break;
+  }
+  return receiver;
+}
+
+export function attachmentName(mesh: THREE.Object3D, root: THREE.Object3D) {
+  return meshFragment(mesh, root)[1];
+}
+
+export function listAttachments(root: THREE.Object3D) {
+  const groups = new Map<string, { name: string; bucket: CamoPart; meshes: number; boxes: number }>();
+  root.traverseVisible(node => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const [, name, bucket] = meshFragment(node, root);
+    const group = groups.get(name) ?? { name, bucket, meshes: 0, boxes: 0 };
+    group.meshes++;
+    group.boxes += meshTriangles(node) / 12;
+    groups.set(name, group);
+  });
+  return Array.from(groups.values(), group => ({ ...group, boxes: Math.round(group.boxes) }));
+}
 
 export function classifyGunPart(name: string): CamoPart {
   const n = name.toLowerCase();
