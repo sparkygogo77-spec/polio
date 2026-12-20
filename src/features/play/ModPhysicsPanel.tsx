@@ -6,6 +6,7 @@ import { Button, Kbd, Slider, Switch } from "@/core/ui";
 import { ctxProps } from "@/core/context-menu/ctx";
 import type { ModelStage } from "../models/viewer";
 import { bindModPhysics, useModPhysics } from "./modPhysics";
+import { bindTreePhysics } from "./treePhysics";
 
 type Point = { left: number; top: number };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
@@ -45,9 +46,13 @@ export function ModPhysicsPanel({ stage, hidden, speed }: { stage: ModelStage | 
   const panel = React.useRef<HTMLDivElement>(null);
   const drag = React.useRef<Point | null>(null), desired = React.useRef<Point | null>(null);
   const player = stage?.flyer?.player;
+  const trees = React.useRef<ReturnType<typeof bindTreePhysics> | null>(null);
+  const [axeOut, setAxeOut] = React.useState(false);
   React.useEffect(() => {
     if (!stage || !player) return;
     const physics = bindModPhysics(stage, player);
+    setAxeOut(false);
+    trees.current = bindTreePhysics(stage, player, setAxeOut);
     const down = (e: KeyboardEvent) => {
       if (e.code !== "KeyX" || e.repeat || e.altKey || e.ctrlKey || e.metaKey || !stage.flyer?.play ||
           stage.flyer.cursor || (e.target as HTMLElement)?.closest?.("input,textarea,[contenteditable=true]")) return;
@@ -62,6 +67,8 @@ export function ModPhysicsPanel({ stage, hidden, speed }: { stage: ModelStage | 
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", physics.release);
+      trees.current?.dispose();
+      trees.current = null;
       physics.dispose();
     };
   }, [stage, player]);
@@ -132,6 +139,14 @@ export function ModPhysicsPanel({ stage, hidden, speed }: { stage: ModelStage | 
       <section className="space-y-1">
         {toggle("verletRopeEnabled", "16-Seg Verlet Rope")}
         <p className="text-small text-fg-muted">Hold <Kbd>x</Kbd> to swing from a block or pull a mob.</p>
+      </section>
+      <section className="space-y-1 border-t border-border pt-2">
+        <h3 className="font-medium">Tree Rip &amp; Axe</h3>
+        <p className="text-small text-fg-muted">Aim at a trunk or try a practice tree.</p>
+        <div className="flex flex-wrap gap-1">
+          <Button size="xs" className="grow" disabled={!player} onClick={() => trees.current?.fell()}>Fell / Uproot Tree</Button>
+          <Button size="xs" className="grow" disabled={!player} onClick={() => trees.current?.throwOrRecall()}>{axeOut ? "Recall Axe" : "Throw Axe"}</Button>
+        </div>
       </section>
       <Button className="w-full" size="sm" disabled={!player} onClick={s.dropBlackHole}><Orbit />Drop Black Hole</Button>
     </div>}
