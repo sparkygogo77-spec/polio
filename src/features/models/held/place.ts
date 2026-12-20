@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import type { GunFit, V3 } from "./fit";
+import { idleBreathPose } from "./aimRules";
 
 const D = THREE.MathUtils.degToRad, v3 = (a: V3) => new THREE.Vector3(...a);
 /** Reach the magazine before release and hold through insertion, in clip seconds. */
@@ -142,4 +143,65 @@ export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kic
   const a = hip.clone().sub(at(f.grip)), b = ads.clone().sub(at(eye));
   holder.position.lerpVectors(a, b, e).add(new THREE.Vector3(0, kick.up, kick.back));
   holder.updateMatrix();
+}
+
+/** Read edited boxes in holder space, before hand sway or camera projection.
+ * Transform each local box once so rotating the wrist cannot inflate its bounds. */
+function sightLine(root: THREE.Object3D, fit: GunFit) {
+  const front = new THREE.Box3(), rear = new THREE.Box3(), iron = new THREE.Box3();
+  const receiver = new THREE.Box3(), optic = new THREE.Box3();
+  const matrix = new THREE.Matrix4(), box = new THREE.Box3();
+  root.traverseVisible(node => {
+    if (!(node instanceof THREE.Mesh)) return;
+    let target: THREE.Box3 | undefined;
+    for (let part: THREE.Object3D | null = node; part && part !== root.parent; part = part.parent) {
+      const name = part.name;
+      if (/optic|scope|red_?dot/i.test(name)) target = optic;
+      else if (/sight|bead/i.test(name)) {
+        target = /front|bead/i.test(name) ? front : /rear|back/i.test(name) ? rear : iron;
+      } else if (/receiver|slide|frame/i.test(name)) target ??= receiver;
+      if (target && target !== receiver) break;
+    }
+    if (!target) return;
+    const geometry = node.geometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    if (!geometry.boundingBox) return;
+    matrix.identity();
+    for (let part: THREE.Object3D | null = node; part && part !== root.parent; part = part.parent) {
+      if (part.matrixAutoUpdate) part.updateMatrix();
+      matrix.premultiply(part.matrix);
+    }
+    target.union(box.copy(geometry.boundingBox).applyMatrix4(matrix));
+  });
+  const top = (b: THREE.Box3) => b.getCenter(new THREE.Vector3()).setY(b.max.y);
+  const axis = new THREE.Vector3(1, 0, 0);
+  if (!optic.isEmpty()) return { point: optic.getCenter(new THREE.Vector3()), axis };
+  if (!rear.isEmpty() && !front.isEmpty()) {
+    const point = top(rear), delta = top(front).sub(point);
+    if (delta.x > 1e-6) axis.copy(delta).normalize();
+    return { point, axis };
+  }
+  const bounds = [front, rear, iron, receiver].find(b => !b.isEmpty());
+  return { point: bounds ? top(bounds) : v3(fit.sight), axis };
+}
+
+/** Apply once after Hands.pose resets the group. Move both arms with the gun.
+ * At full aim only roll and motion along the sight line remain free. */
+export function posePreviewGun(group: THREE.Group, holder: THREE.Group, root: THREE.Object3D,
+  fit: GunFit, timeSec: number, aim: number) {
+  const breath = idleBreathPose(timeSec, aim);
+  group.position.add(new THREE.Vector3(breath.x, breath.y, breath.z));
+  group.rotateX(breath.pitch);
+  group.rotateZ(breath.roll);
+  const blend = THREE.MathUtils.smoothstep(aim, 0, 1);
+  if (!blend) return;
+  const { point, axis } = sightLine(root, fit);
+  axis.applyQuaternion(holder.quaternion).applyQuaternion(group.quaternion);
+  const correction = new THREE.Quaternion().setFromUnitVectors(axis, AHEAD);
+  group.quaternion.premultiply(new THREE.Quaternion().slerp(correction, blend));
+  point.applyMatrix4(holder.matrix).applyQuaternion(group.quaternion);
+  group.position.x += (-point.x - group.position.x) * blend;
+  group.position.y += (-point.y - group.position.y) * blend;
+  // A long receiver can put the rear post behind the near plane even with a centered axis.
+  group.position.z -= Math.max(0, point.z + 0.12) * blend;
 }

@@ -16,7 +16,7 @@ import { prepare, applyAssembly, type Assembly } from "./magnum";
  * A small yard of grass with a straw target ten blocks off stands in for the world; walking, the yard goes by.
  */
 import * as THREE from "three";
-import { sightFov } from "./place";
+import { posePreviewGun, sightFov } from "./place";
 import { onWorn } from "@/features/skins/worn";
 import { HandMotion } from "@/features/play/hand";
 import { PracticeBoard } from "./PracticeBoard";
@@ -650,6 +650,10 @@ export class HeldStage {
     const p = this.motion.step(dt, look, { dx: 0, dz: -Math.abs(v) * dt }, true), swing = this.swing >= 0 && this.swing < 1 ? this.swing : 0;
     const lit = kind === "lantern" && (/charge|release/i.test(now.clip ?? "") || (now.id === "use" && !now.clip));
     this.hands.pose({ dt, mode: this.previewPose ?? (this.walk > 0.1 ? "walk" : "rest"), aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
+    const { item, group, holder } = this.hands;
+    if (item?.kind === "gun" && item.m.gun) {
+      posePreviewGun(group, holder, item.root, item.m.gun, this.clock, this.aim);
+    }
     this.man.pose({ dt, speed: Math.abs(v), aim: this.aim, pitch: d ? this.pitch : 0, swing, lit });
     this.man.root.rotation.y = d ? this.yaw : 0;
     this.alone?.glow(lit);
