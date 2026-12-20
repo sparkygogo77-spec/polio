@@ -20,6 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id:"unified-sandbox-labs",find:"[data-ballistics-toggle]",text:"One tabbed Gun Panel, water-edge ragdoll tipping, instant Crater Simulator, 1:1 Ring Lab with glowing ring icons, and right-drag pan.",since:"UNIFIEDSANDBOX" },
   { id:"cpanel-lanes",find:"[data-astra-lanes]",text:"Choose one to four Astra lanes. Idle chats stay tucked away until work starts.",since:"CPANELCLEAN" },
   { id:"cpanel-layout",find:"[data-layout-zoom]",text:"Scale the header, chat and workspace controls separately, or hide duplicate panels.",since:"CPANELCLEAN" },
   { id:"model-brush",find:"[data-model-brush]",text:"Use the model brush for lines, shapes, custom colours and undoable erasing.",since:"CPANELCLEAN" },
