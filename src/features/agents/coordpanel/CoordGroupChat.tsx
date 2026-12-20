@@ -5,6 +5,15 @@
  * Plugs directly into the existing C-Panel (no new floating interfaces).
  */
 import * as React from "react";
+import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
+import { requestRound } from "@/features/previews/rounds";
+import { askRoundFor, wantRound } from "@/features/sandrounds/store";
+import { QuestionInChat } from "./QuestionInChat";
+import { questionCards, LaneStrip, badge } from "../cpages/Conversation";
+import { useLive, usePrivate } from "../feed";
+import { useTokenStore } from "../graph/useTokens";
+import { nowOf, stepsOf } from "../replies/coordLive";
+import { scrub } from "../privacy";
 import { HELPER_ORIGIN } from "../context";
 
 export type LayoutKey = "pills" | "kanban" | "orbital" | "ticker";
@@ -31,6 +40,81 @@ export type GroupMessage = {
   refs: { kind: string; id: string; label: string }[];
   reactions: { by: string; emoji: string }[];
 };
+
+const accents = ["#facc15", "#38bdf8", "#f472b6", "#a3e635", "#c084fc"];
+export function noteStyle(text: string, fallback: number) {
+  const number = Number(/^\s*N(\d+)\b/i.exec(text)?.[1]) || fallback;
+  const color = accents[(number - 1) % accents.length]!;
+  return { label: "N" + number, color, background: color + "16" };
+}
+
+export function groupNotes(messages: {id:string; fromId?:string; text:string}[]) {
+  const notes = new Map<string, ReturnType<typeof noteStyle>>();
+  for (const m of messages) {
+    if (m.fromId === "j") notes.set(m.id, noteStyle(m.text, notes.size + 1));
+  }
+  return notes;
+}
+
+type Profile = Pick<CoordProfile, "id" | "name" | "statusLine">;
+export function LiveDock({profiles = []}: {profiles?: Profile[]}) {
+  const tokens = useTokenStore(s => s.byId);
+  const feed = useLive(s => s.lanes.feed);
+  const priv = usePrivate(s => s.on);
+  const now = Date.now();
+  const people = new Map(feed?.coordinators.flatMap(c => c.chats.map(x => [x.id,x] as const)));
+  const lines = new Map<string, string>();
+  for (const p of profiles) {
+    if (p.statusLine) lines.set(p.id, badge(p.id,p.name) + " · " + p.statusLine);
+  }
+  for (const chat of Object.values(tokens)) {
+    const person = people.get(chat.id);
+    if (person?.hidden || person?.archived) { lines.delete(chat.id); continue; }
+    const live = nowOf(chat,now);
+    if (!live?.busy) continue;
+    const step = stepsOf(chat,live.since,1).at(-1)?.words;
+    const words = [...new Set([live.doing, live.said || step].filter(Boolean))];
+    lines.set(chat.id, [badge(chat.id, person?.code || person?.name), ...words].join(" · "));
+  }
+  return <div className="shrink-0 text-plain">
+    {!!lines.size && <div data-live-thinking="" role="status" className="max-h-20 overflow-y-auto text-fg">
+      {Array.from(lines, ([id,line]) => <div key={id} className="whitespace-normal break-words">{scrub(priv,line)}</div>)}
+    </div>}
+    <details open data-chat-panes="">
+      <summary className="cursor-pointer text-fg-muted">Chat panes</summary>
+      <LaneStrip/>
+    </details>
+  </div>;
+}
+
+export function StreamQuestions() {
+  const { slides } = useSlides();
+  const feed = useLive(s => s.lanes.feed);
+  const tokens = useTokenStore(s => s.byId);
+  const [notice, say] = React.useState("");
+  const cards = React.useMemo(() => feed ? questionCards(feed, slides, tokens) : [], [feed, slides, tokens]);
+  async function show(at: number, key: string | null) {
+    const card = cards[at];
+    if (!card) return;
+    say("");
+    const option = card.options.find(o => o.key === key) ?? card.model;
+    if (option?.glb) {
+      const { openAllTakes, optionsOf } = await import("../RoundSwap");
+      const error = openAllTakes(optionsOf(card.s).filter(o => o.key === option.key));
+      if (error) return say(error);
+      askRoundFor(card.s.id, option.key);
+    } else if (card.picture || card.s.kind === "round") {
+      wantRound([]);
+      askRoundFor(card.s.id, key ?? "");
+      requestRound("rounds");
+    }
+  }
+  return <>
+    <QuestionInChat slides={cards.map(c => c.s)} openAt={null} tone="var(--accent)" inLine
+      onShow={show} onChoose={chooseIn} onTweak={() => {}} onDone={() => {}} />
+    {notice && <small role="status">{notice}</small>}
+  </>;
+}
 
 const STATE_DOT: Record<string, string> = { work: "#34e3a2", idle: "#8b93a8", need: "#ff7b7b", park: "#ffc46b" };
 
@@ -61,8 +145,9 @@ export function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string
   }, [load]);
 
   const byId = React.useMemo(() => new Map(coords.map((c) => [c.id, c])), [coords]);
+  const notes = groupNotes(messages);
   const shown = React.useMemo(
-    () => (target === "all" ? messages : messages.filter((m) => m.fromId === target || m.to === target || m.to === "all")),
+    () => (target === "all" ? messages : messages.filter((m) => m.fromId === target || m.to === target || (m.to ?? "all") === "all")),
     [messages, target],
   );
 
@@ -132,24 +217,26 @@ export function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string
         ))}
       </div>
 
+      <LiveDock/>
       {/* iPhone-Style Group Text Feed */}
       <div style={{ display: "flex", flexDirection: "column", gap: 7, maxHeight: 280, overflowY: "auto", padding: "4px 2px" }}>
         {shown.map((m) => {
-          const isJ = m.fromId === "j";
+          const note = notes.get(m.id);
+          const isJ = !!note;
           const sender = byId.get(m.fromId);
           const quoted = m.replyTo ? messages.find((x) => x.id === m.replyTo) : null;
           return (
             <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: isJ ? "flex-end" : "flex-start", gap: 2 }}>
               <div style={{ fontSize: 10, color: "#9aa3b8", padding: "0 6px" }}>
-                {isJ ? "You (J)" : `${sender?.icon ?? "🤖"} ${sender?.name ?? m.fromId} · ${sender?.code ?? ""}`}
-                {m.to !== "all" ? ` → @${m.to}` : ""} · {new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                {note ? <b style={{color:note.color}}>{note.label} · You</b> : `${sender?.icon ?? "🤖"} ${sender?.name ?? m.fromId ?? "Agent"} · ${sender?.code ?? ""}`}
+                {m.to && m.to !== "all" ? ` → @${m.to}` : ""} · {new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
               </div>
               {quoted ? (
                 <div style={{ maxWidth: "82%", fontSize: 10.5, color: "#9aa3b8", padding: "3px 8px", borderLeft: "2px solid #4da3ff", background: "rgba(255,255,255,.04)", borderRadius: 6 }}>
                   Replying to {quoted.fromId}: {quoted.text.slice(0, 75)}
                 </div>
               ) : null}
-              <div style={{ maxWidth: "86%", padding: "7px 11px", borderRadius: isJ ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: isJ ? "#2563eb" : "rgba(255,255,255,.09)", border: isJ ? "none" : `1px solid ${(sender?.colour ?? "#fff")}33`, lineHeight: 1.4 }}>
+              <div style={{ maxWidth: "86%", padding: "7px 11px", borderRadius: isJ ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: note ? note.background : "rgba(255,255,255,.09)", border: note ? "1px solid " + note.color : `1px solid ${(sender?.colour ?? "#fff")}33`, lineHeight: 1.4 }}>
                 <div>{m.text}</div>
                 {m.refs?.length ? (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 5 }}>
@@ -172,6 +259,7 @@ export function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string
             </div>
           );
         })}
+        {target === "all" && <StreamQuestions/>}
       </div>
 
       {/* Composer */}
