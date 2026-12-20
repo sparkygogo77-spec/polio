@@ -73,6 +73,16 @@ console.log("ok  Bullet size x gun power derives velocity, impact, damage, destr
   const removed = edits.carve(base, [0, 0, 0], 1);
   assert.ok(removed.length >= 1, "carve removes hit blocks from the world");
   assert.equal(edits.solid(base, 0, 0, 0), false, "carved block is no longer solid");
+  // Flowers (gen_flowers) must NEVER collide as solid blocks in the sandbox!
+  const THREE = await import("three");
+  const chunk = new THREE.Group();
+  chunk.name = "gen_chunk_0_0";
+  const flowerMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 1);
+  flowerMesh.name = "gen_flowers";
+  flowerMesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(5.5, 1.5, 5.5));
+  chunk.add(flowerMesh);
+  edits.index(chunk, new THREE.Vector3(5, 1, 5));
+  assert.equal(edits.solid(base, 5, 1, 5), false, "gen_flowers must NEVER block player movement as solid");
   const crater = craterGeometry();
   assert.ok(crater.getAttribute("position").count > 12, "3D crater geometry has recessed stepped faces");
   crater.dispose();

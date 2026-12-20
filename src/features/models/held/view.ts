@@ -508,8 +508,20 @@ export class HeldStage {
         const base = this.baseScales.get(m)!;
         const pos = this.basePos.get(m)!;
         m.scale[axis] = base[axis] * ratio;
-        if (isVertical && axis === "y") {
-          // Anchor top of grip/mag toward receiver so shortening pulls the bottom up instead of detaching
+        if (m instanceof THREE.Mesh && m.geometry) {
+          if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+          const bb = m.geometry.boundingBox;
+          if (bb) {
+            if (isVertical && axis === "y") {
+              // Keep top edge of grip/mag anchored against the receiver so shortening pulls bottom up without detaching
+              m.position.y = pos.y + bb.max.y * base.y * (1 - ratio);
+            } else {
+              // Scale symmetrically around the part's own center so thickening never teleports the part out of the hand!
+              const center = (bb.min[axis] + bb.max[axis]) * 0.5;
+              m.position[axis] = pos[axis] + center * base[axis] * (1 - ratio);
+            }
+          }
+        } else if (isVertical && axis === "y") {
           m.position.y = pos.y + (1 - ratio) * 0.03;
         }
       }

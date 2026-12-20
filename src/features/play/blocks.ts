@@ -127,7 +127,7 @@ export class BlockEdits {
       piece.traverse((o) => {
         const im = o as THREE.InstancedMesh;
         if (!im.isInstancedMesh || /water/.test(im.name)) return;
-        const plant = /plant/.test(im.name);
+        const plant = /plant|flower/i.test(im.name);
         const mat = new THREE.Matrix4(), p = new THREE.Vector3();
         for (let i = 0; i < im.count; i++) {
           im.getMatrixAt(i, mat);
@@ -372,5 +372,5 @@ function grain(): THREE.Texture | null {
   return (grainTex = t);
 }
 
-const KIND_OF: Record<string, string> = { gen_blocks: "block", gen_grass: "grass", gen_logs: "log", gen_leaves: "leaves", gen_plants: "plant" };
+const KIND_OF: Record<string, string> = { gen_blocks: "block", gen_grass: "grass", gen_logs: "log", gen_leaves: "leaves", gen_plants: "plant", gen_flowers: "plant" };
 const KIND_COLOUR: Record<string, string> = { sand: "#d9cc93", gravel: "#857f7b", clay: "#9aa3b2", grass: "#7a5636", dirt: "#7a5636", stone: "#7d7d7d", log: "#6b5233", leaves: "#4c8a2a" };
