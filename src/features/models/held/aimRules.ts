@@ -8,6 +8,21 @@
  */
 export type V3 = [number, number, number];
 
+/** Hand-space distances and radians. Keep phase independent of the aim transition. */
+export function idleBreathPose(timeSec: number, aimBlend: number) {
+  const t = Math.max(0, Math.min(1, aimBlend));
+  const gain = 1 - 0.82 * t * t * (3 - 2 * t);
+  const drift = 2 * Math.PI * 0.12 * timeSec, chest = 2 * drift;
+  const rise = Math.sin(chest) + 0.13 * Math.sin(2 * chest - 0.6);
+  return {
+    x: gain * 0.003 * Math.sin(drift),
+    y: gain * 0.005 * rise,
+    z: gain * 0.004 * Math.sin(chest - 0.55),
+    pitch: gain * 0.003 * Math.sin(chest - 0.35),
+    roll: gain * 0.004 * (Math.sin(drift + 0.4) + 0.12 * Math.sin(3 * drift)),
+  };
+}
+
 /** Where you look (radians; yaw + turns to your left, pitch + up), as a unit line (+z ahead at yaw 0). */
 export function lookDir(yaw: number, pitch: number): V3 {
   return [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
