@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Button, Switch } from "@/core/ui";
 import { BallisticsPanel, type GunPanelData } from "./BallisticsPanel";
 import type { ModelStage } from "../models/viewer";
+import { ModPhysicsPanel } from "./ModPhysicsPanel";
 import { HandPanel } from "./HandPanel";
 import { Inventory, ItemIcon } from "./InventoryOverlay";
 import { SLOTS, type HeldItem } from "./hotbar";
@@ -12,7 +13,7 @@ import { SLOTS, type HeldItem } from "./hotbar";
 export type HotbarState = { item: HeldItem; slots: (HeldItem | null)[]; inventory: boolean; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean; ammo?: string | null } | null;
 
 export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelStage | null; host: HTMLElement; read: () => HotbarState; press: (slot: number) => void }) {
-  const [s, setS] = React.useState<(HotbarState & { gun?: GunPanelData; superSpeed?: boolean }) | null>(null);
+  const [s, setS] = React.useState<(HotbarState & { gun?: GunPanelData; superSpeed?: boolean; slideSpeed: number }) | null>(null);
   /* Above whatever the page lays over the view's bottom edge (the take's time bar, Mark up's row): found by looking up
      from the bottom middle for the first spot where the view itself shows. */
   const [lift, setLift] = React.useState(8);
@@ -32,7 +33,7 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
            So on up to the middle, as long as each next bar starts within 24 px of the last; a note's own box is looked through. */
         for (let y = r.bottom - 2; y > r.bottom - r.height * 0.6; y -= 4) {
           if (y < r.bottom - r.height / 3 && covered - y > 24) break;
-          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e) && !e.closest("[data-mark-words-3d],[data-play-inventory]"));
+          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e) && !e.closest("[data-mark-words-3d],[data-play-inventory],[data-mod-physics]"));
           if (el && el !== host && el.tagName !== "CANVAS") covered = y;
         }
         const want = Math.round(r.bottom - covered) + 6;
@@ -48,7 +49,7 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
       }
       const state = read(), st = stage();
       const gun = state?.item.kind === "gun" ? st?.playKit()?.gun : null;
-      const v = state && { ...state, superSpeed: st?.flyer?.player.superSpeed,
+      const v = state && { ...state, slideSpeed: Math.round((st?.flyer?.player.body.slide?.speed ?? 0) * 200) / 10, superSpeed: st?.flyer?.player.superSpeed,
         gun: gun ? { id: gun.gunId(), name: gun.gunName(), rate: gun.state.w.rpm_max, damage: gun.state.w.damage, clip: gun.state.len.g_fire ?? 0 } : undefined };
       const k = JSON.stringify(v);
       if (k !== last) { last = k; setS(v); }
@@ -62,6 +63,7 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
   return createPortal(
     <><HandPanel />
     {s.gun && !s.inventory && <BallisticsPanel gun={s.gun} label={item.label} />}
+    <ModPhysicsPanel stage={st} hidden={s.inventory} speed={s.slideSpeed} />
     <div ref={self} data-play-hotbar="" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
       style={{ position: "absolute", left: room.left || "calc((100% - var(--pane-right, 0px) - var(--lab-w, 0px)) / 2)", bottom: lift, transform: "translateX(-50%)", zIndex: 4, display: "flex", flexDirection: "column", alignItems: "center", gap: 4, fontFamily: "Inter, system-ui, sans-serif", userSelect: "none" }}>
       <div data-play-item-name="" style={{ maxWidth: size * SLOTS.length, textOverflow: "ellipsis", overflow: "hidden", fontSize: 11, fontWeight: 600, color: "#fff", textShadow: "0 1px 2px #000", height: 18, lineHeight: "18px", whiteSpace: "nowrap" }}>{item.label}{s.ammo ? <b data-gun-ammo="" style={{ marginLeft: 8, fontSize: 16, color: s.ammo.startsWith("0 ") ? "#ff8a7a" : "#fff" }}>{s.ammo}</b> : ""}{s.breaking ? ` · breaking ${Math.round((s.breaking.t / Math.max(0.01, s.breaking.total)) * 100)}%` : ""}</div>
