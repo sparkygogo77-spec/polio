@@ -67,18 +67,54 @@
     },
     {
       "id": "wave-b-heavyhigh",
-      "label": "Wave B · High Heavy-Load Endurance Test",
+      "label": "Wave B · High Heavy-Load Endurance Test (Done)",
       "icon": "idle",
       "universal": false,
-      "explain": "Queued after Wave A+Mobs: 10–12 mixed guns (with ADS variants), new Green Lantern rings & mobs in ONE High chat to measure High's ceiling vs Medium.",
+      "explain": "Completed Astra High single-shot 10-model benchmark (logged to astra-usage-log.json). Rated by J: Nova Will 7/10, Blacksmith 7/10, Sector 2814 6/10, Knight 4/10.",
       "chain": [
-        { "id": "q-hh-1", "role": "step", "label": "High heavy-load single-shot benchmark (logged to astra-usage-log.json)" }
+        { "id": "q-hh-1", "role": "step", "label": "4 SCAR/Vector ADS guns + 4 pure Green Lantern rings + 2 Villager Defenders (staged)" }
+      ]
+    },
+    {
+      "id": "wave-c-helium-arch",
+      "label": "Wave C · Helium High Half-Slab Landmarks (Staged)",
+      "icon": "use",
+      "universal": false,
+      "explain": "Staged in neon-helium-landmarks-high-v1! Refs: Wikipedia Statue of Liberty & Notre-Dame de Paris photos. Full exterior + interior 0.5-block half-slab Minecraft architecture (~4.5-5m on Gemini Helium High).",
+      "chain": [
+        { "id": "q-ha-1", "role": "step", "label": "Statue of Liberty (36,060 half-slabs / 77k tris, Fort Wood 11-pt star base, spiral stair & Eiffel truss interior, JULY IV tablet, glowing torch)" },
+        { "id": "q-ha-2", "role": "step", "label": "Notre-Dame de Paris Cathedral (137,028 half-slabs / 164k tris, twin bell towers, flying buttresses, glowing Rose Windows & full vaulted pew/altar nave)" }
+      ]
+    },
+    {
+      "id": "wave-c-helium-doom",
+      "label": "Wave C · Helium High Doom Cape & Mask Overhaul (Staged)",
+      "icon": "charge",
+      "universal": false,
+      "explain": "Staged in neon-helium-doom-capes-high-v1! Directly fixes J's 09:28Z Monarch ratings (Cape 3/10, Mask 7/10) from doom_mask_cowl_ref.jpg + Kirby Crackle accents (~5.5m on Gemini Helium High).",
+      "chain": [
+        { "id": "q-hd-1", "role": "step", "label": "3 Sculpted Cloaks (428-465 boxes): Regal Pleated Velvet, Sovereign Flight-Billow w/ Kirby hem, High-Collar Armored Mantle" },
+        { "id": "q-hd-2", "role": "step", "label": "Monarch Mask & Deep Cowl v5 (434 boxes: recessed emerald eye slits, riveted steel faceplate, slatted grille, twin clasps + chain)" }
+      ]
+    },
+    {
+      "id": "wave-c-helium-med",
+      "label": "Wave C · Helium Medium Moon Pack & Rating v2 Polish (Staged)",
+      "icon": "walk",
+      "universal": false,
+      "explain": "Staged in neon-helium-moon-med-v1 & neon-helium-rating-v2-med-v1 (~4m each on Gemini Helium Medium, 6/6 PASS, 0% smooth).",
+      "chain": [
+        { "id": "q-hm-1", "role": "step", "label": "Moon Expedition Pack: Apollo Lunar Lander (450 boxes, gold Kapton foil + ladder), Lunar Stalker (431), Lantern Monolith Crater (423)" },
+        { "id": "q-hm-2", "role": "step", "label": "Rating Polish v2: Bone Tyrant v2 (597, fixed -1 too plain), Abyssal Leviathan v2 (607, 4-jaw S-coil), Loyal Villager Knight v2 (567, open helm)" }
       ]
     }
   ],
   "links": [
     { "from": "wave-a-raygun", "to": "wave-b-heavyhigh", "type": "can-follow" },
     { "from": "wave-a-gunshigh", "to": "wave-b-heavyhigh", "type": "follows" },
-    { "from": "wave-a-kirby", "to": "wave-b-mobs", "type": "can-follow" }
+    { "from": "wave-a-kirby", "to": "wave-b-mobs", "type": "can-follow" },
+    { "from": "wave-b-heavyhigh", "to": "wave-c-helium-med", "type": "follows" },
+    { "from": "wave-a-kirby", "to": "wave-c-helium-doom", "type": "follows" },
+    { "from": "wave-b-mobs", "to": "wave-c-helium-med", "type": "follows" }
   ]
 }
