@@ -354,6 +354,7 @@ export class PlayKit {
     /* 🔫 GUN1911B: the gun's clips, kick on the view and its effects in the world. */
     this.gun.show(gun && this.hand.visible);
     this.gun.over = this.worn.over = this.lookOver;
+    if (this.frozen || this.lookOver) this.gun.cancelFire();
     const gunBusy = gun ? this.gun.frame(this.gunCtx(ctx)!) : this.holdsWorn() ? this.worn.frame({ dt, sway: p.sway, bob: p.bob }) : false;
     /* 🎭 DOOMTEN: the light leaves your palms, after the view is where it will be. */
     let doomBusy = false;

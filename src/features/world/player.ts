@@ -46,6 +46,8 @@ export function blocksOf(world: Ground): BodyWorld {
 }
 
 export class Player {
+  /** Sandbox power, deliberately local to this player and never saved. */
+  superSpeed = false;
   mode: PlayerMode = "fly";
   /** Blocks a second while flying (the wheel changes it). */
   speed = FLY_SPEED;
@@ -102,7 +104,7 @@ export class Player {
     const jump = k("Space") || this.jumpQueued;
     return {
       forward: k("KeyW") || k("ArrowUp"), back: k("KeyS") || k("ArrowDown"), left: k("KeyA") || k("ArrowLeft"), right: k("KeyD") || k("ArrowRight"),
-      jump, sprint: k("ControlLeft") || k("ControlRight"), crouch: k("ShiftLeft") || k("ShiftRight"),
+      jump, sprint: k("ControlLeft") || k("ControlRight"), superSpeed: this.superSpeed, crouch: k("ShiftLeft") || k("ShiftRight"),
       fire: this.held.has("Mouse0"), zip: this.held.has("Mouse2"), reel: this.held.has("KeyE"), flip: this.held.has("KeyQ"),
       yaw: this.yaw, pitch: this.pitch,
     };

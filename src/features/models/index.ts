@@ -2,6 +2,7 @@ import { Box } from "lucide-react";
 import { defineFeature } from "@/core/types";
 import { ModelsRedirect } from "./ModelsRedirect";
 import { openHome } from "@/features/home/store";
+import { defaultsFor, useBallistics } from "../play/ballistics";
 
 /** 🧯 AUDITFIX: these opened the Builder, which is Home: every model's card now, in place when the Builder is up. */
 function goModels(ctx: { navigate: (path: string) => void }) {
@@ -26,7 +27,20 @@ export const models = defineFeature({
     { path: "/studio/models", component: ModelsRedirect, title: "Models" },
   ],
   nav: [],
+  contextMenus: [{
+    scope: "ballistics",
+    items: ({ id, data }) => [{
+      id: "reset", label: "Reset this gun’s ballistics",
+      onSelect: () => useBallistics.getState().update(id, String(data), defaultsFor(String(data))),
+    }],
+  }],
   commands: [
+    {
+      id: "models.ballistics", label: "Toggle ballistics and fire control", group: "Sandbox",
+      keywords: ["gun", "burst", "auto", "rpm"],
+      when: () => typeof document !== "undefined" && !!document.querySelector("[data-ballistics-toggle]"),
+      run: () => document.querySelector<HTMLButtonElement>("[data-ballistics-toggle]")?.click(),
+    },
     {
       id: "models.open",
       label: "Models (in the workspace)",

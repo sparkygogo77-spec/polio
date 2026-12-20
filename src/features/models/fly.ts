@@ -116,6 +116,8 @@ export class Flyer {
     this.listen();
   }
   end() {
+    this.clearInput();
+    this.player.superSpeed = false;
     this.frameSubject = null;
     this.on = false;
     this.inventory = false;
@@ -141,7 +143,7 @@ export class Flyer {
   freeMouse() {
     this.cursor = true;
     this.drag = null;
-    this.player.clear();
+    this.clearInput();
     if (this.locked()) document.exitPointerLock?.();
     this.wake();
   }
@@ -157,11 +159,20 @@ export class Flyer {
     this.player.look(dx, dy);
     this.wake();
   }
+  private clearInput() {
+    this.player.clear();
+    this.moves.clear();
+    this.kit?.attack(false);
+    this.kit?.gun.cancelFire();
+    this.kit?.useUp();
+    this.charge?.(false, { left: false, right: false });
+  }
   private listen() {
     this.off?.();
     const el = this.el;
     const down = (e: KeyboardEvent) => {
       if (typing(e) || e.metaKey || e.altKey) return;
+      if (this.cursor && e.code !== "Escape" && (e.target as Element)?.closest?.("[data-ballistics]")) return;
       /* 🎬 ANIMPLAY: Esc swaps between the mouse turning the view and a free cursor; it never closes the view under you. */
       /* ✋ PLAYHAND: while Mark up is open its own Esc and keys go to it. */
       if (typeof document !== "undefined" && document.querySelector("[data-markup-layer]")) return;
@@ -171,7 +182,6 @@ export class Flyer {
         this.inventory = !this.inventory;
         if (this.inventory) {
           this.menu = false;
-          blur();
           this.freeMouse();
         } else this.takeMouse();
         return;
@@ -204,7 +214,7 @@ export class Flyer {
       this.wake();
     };
     const up = (e: KeyboardEvent) => { this.moves.release(e.code); if (this.player.release(e.code)) { e.stopPropagation(); } };
-    const blur = () => { this.player.clear(); this.moves.clear(); this.kit?.attack(false); this.charge?.(false, { left: false, right: false }); };
+    const blur = () => this.clearInput();
     const press = (e: PointerEvent) => {
       if (this.inventory) return;
       this.frameSubject = null;
@@ -248,7 +258,7 @@ export class Flyer {
     /* The browser's own Esc lets the mouse go without telling the page a key was pressed: that is cursor mode too. */
     const lockSeen = () => {
       if (this.locked()) { this.hadLock = true; this.cursor = false; }
-      else if (this.hadLock) { this.hadLock = false; this.cursor = true; this.drag = null; this.player.clear(); }
+      else if (this.hadLock) { this.hadLock = false; this.cursor = true; this.drag = null; this.clearInput(); }
       this.wake();
     };
     const noMenu = (e: Event) => { if (this.play) e.preventDefault(); };
@@ -257,6 +267,7 @@ export class Flyer {
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up, true);
     window.addEventListener("blur", blur);
+    el.addEventListener("pointercancel", blur);
     el.addEventListener("pointerdown", press, true);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", release, true);
@@ -267,6 +278,7 @@ export class Flyer {
       window.removeEventListener("keydown", down, true);
       window.removeEventListener("keyup", up, true);
       window.removeEventListener("blur", blur);
+      el.removeEventListener("pointercancel", blur);
       el.removeEventListener("pointerdown", press, true);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", release, true);
