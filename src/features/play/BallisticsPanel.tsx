@@ -7,6 +7,7 @@ import { play } from "@/core/audio/engine";
 import { cyclicRate, defaultsFor, deriveBallistics, useBallistics, type Ballistics, type FireMode } from "./ballistics";
 
 export type GunPanelData = { id: string; name: string; rate: number; damage: number; clip: number };
+const tabs = ["Fire", "Ballistics", "Feel"].map(value => ({ value, label: value }));
 const modes = ["Semi", "Burst", "Auto"].map(value => ({ value, label: value }));
 const clamp = (v: number, max: number) => Math.max(0, Math.min(v, max));
 
@@ -48,6 +49,7 @@ export function BallisticsPanel({ gun, label }: { gun: GunPanelData; label: stri
   const patch = (p: Partial<Ballistics>) => useBallistics.getState().update(id, name, p);
   const stats = deriveBallistics(name, b, damage);
   const limit = cyclicRate({ ...b, rpm: 1200 }, rate, clip);
+  const [tab, setTab] = React.useState("Fire");
   const [open, setOpen] = React.useState(true);
   const panel = React.useRef<HTMLDivElement>(null);
   const drag = React.useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -62,7 +64,7 @@ export function BallisticsPanel({ gun, label }: { gun: GunPanelData; label: stri
     resize.observe(node);
     return () => resize.disconnect();
   }, []);
-  const slider = (key: "bulletMm" | "power" | "burstCount" | "gapMs", title: string, max: number, min: number, step: number, unit: string) =>
+  const slider = (key: Exclude<keyof Ballistics, "mode">, title: string, max: number, min: number, step: number, unit: string) =>
     <div><div className="flex justify-between"><span className="text-fg-muted">{title}</span><b>{b[key]}{unit}</b></div>
       <Slider aria-label={title} value={[b[key]]} min={min} max={max} step={step} onValueChange={([value]) => patch({ [key]: value })} />
     </div>;
@@ -86,29 +88,49 @@ export function BallisticsPanel({ gun, label }: { gun: GunPanelData; label: stri
         }}
         onLostPointerCapture={() => { drag.current = null; }}><GripVertical /></Button>
       <Button data-ballistics-toggle="" variant="ghost" size="xs" aria-expanded={open} onClick={() => setOpen(!open)} className="flex-1">
-        <Crosshair className="text-accent" />{open ? "Ballistics & fire control" : "Ballistics · " + b.mode}{open ? <ChevronUp /> : <ChevronDown />}
+        <Crosshair className="text-accent" />{open ? "Gun Panel" : "Gun · " + b.mode}{open ? <ChevronUp /> : <ChevronDown />}
       </Button>
       {open && <Button size="iconXs" variant="ghost" aria-label="Reset this gun" title="Reset this gun" onClick={() => patch(defaultsFor(name))}><RotateCcw /></Button>}
     </div>
     {open && <div className="space-y-2 px-3 pb-3">
       <div className="truncate text-fg-muted" title={label}>{label}</div>
-      <Segmented aria-label="Fire mode" className="w-full [&_button]:flex-1 [&_button]:justify-center" options={modes} value={b.mode} onChange={mode => patch({ mode: mode as FireMode })} />
-      {b.mode === "Burst" && <div className="grid grid-cols-2 gap-3">
-        {slider("burstCount", "Shots", 5, 2, 1, "")}{slider("gapMs", "Burst gap", 1000, 0, 10, " ms")}
-      </div>}
-      <div className="flex justify-between"><b className="text-accent">Cap {b.rpm} RPM</b><span>Effective {Math.round(Math.min(limit, b.rpm))} RPM</span></div>
-      <RateGraph rpm={b.rpm} limit={limit} change={rpm => patch({ rpm })} />
-      <p className="text-small text-fg-muted">Drag the limit line. {b.mode === "Burst" ? "Gap applies between shots and bursts." : b.mode === "Auto" ? "Hold to fire." : "One shot per click."}</p>
-      {slider("bulletMm", "Bullet size", 25, 4, .01, " mm")}
-      {slider("power", "Gun power", 6, .5, .1, "×")}
-      <dl className="grid grid-cols-2 gap-2 rounded-lg bg-elevated p-2">
-        {Object.entries({ "Muzzle velocity": stats.velocity + " m/s", "Impact force": stats.impact.toFixed(2) + "×", Damage: stats.damage,
-          "Destruction radius": stats.radius + (stats.radius === 1 ? " block" : " blocks") }).map(([key, value]) =>
-          <div key={key}><dt className="text-small text-fg-muted">{key}</dt><dd className="text-large font-semibold">{value}</dd></div>)}
-        <div className="col-span-2 flex justify-between border-t border-border pt-1">
-          <dt>Head burst / tusk break</dt><dd className={stats.canBurst ? "text-up" : "text-fg-muted"}>{stats.canBurst ? "Eligible" : "Off"}</dd>
+      <Segmented aria-label="Gun panel section" options={tabs} value={tab} onChange={setTab}
+        className="w-full [&_button]:flex-1 [&_button]:justify-center [&_button[data-state=on]]:text-accent" />
+      {tab === "Fire" && <>
+        <Segmented aria-label="Fire mode" className="w-full [&_button]:flex-1 [&_button]:justify-center" options={modes} value={b.mode} onChange={mode => patch({ mode: mode as FireMode })} />
+        {b.mode === "Burst" && <div className="grid grid-cols-2 gap-3">
+          {slider("burstCount", "Shots", 5, 2, 1, "")}{slider("gapMs", "Burst gap", 1000, 0, 10, " ms")}
+        </div>}
+        <div className="flex justify-between"><b className="text-accent">Cap {b.rpm} RPM</b><span>Effective {Math.round(Math.min(limit, b.rpm))} RPM</span></div>
+        <RateGraph rpm={b.rpm} limit={limit} change={rpm => patch({ rpm })} />
+        <p className="text-small text-fg-muted">Drag the limit line. {b.mode === "Burst" ? "Gap applies between shots and bursts." : b.mode === "Auto" ? "Hold to fire." : "One shot per click."}</p>
+      </>}
+      {tab === "Ballistics" && <>
+        {slider("bulletMm", "Bullet size", 25, 4, .01, " mm")}
+        {slider("power", "Gun power", 6, .5, .1, "×")}
+        {slider("chipScale", "Destruction / Chip force", 3, .2, .1, "×")}
+        <dl className="grid grid-cols-2 gap-2 rounded-lg bg-elevated p-2">
+          {Object.entries({ "Muzzle velocity": stats.velocity + " m/s", "Impact force": stats.impact.toFixed(2) + "×", Damage: stats.damage,
+            "Destruction radius": stats.radius + (stats.radius === 1 ? " block" : " blocks") }).map(([key, value]) =>
+            <div key={key}><dt className="text-small text-fg-muted">{key}</dt><dd className="text-large font-semibold">{value}</dd></div>)}
+          <div className="col-span-2 flex justify-between border-t border-border pt-1">
+            <dt>Head burst / tusk break</dt><dd className={stats.canBurst ? "text-up" : "text-fg-muted"}>{stats.canBurst ? "Eligible" : "Off"}</dd>
+          </div>
+        </dl>
+      </>}
+      {tab === "Feel" && <>
+        {slider("kickScale", "Kickback / Recoil", 3, .2, .1, "×")}
+        {slider("flashScale", "Muzzle flash", 3, 0, .1, "×")}
+        <div className="flex items-center justify-between border-t border-border pt-2">
+          <b>Gun position</b>
+          <Button size="xs" variant="ghost" onClick={() => patch({ handX: 0, handY: 0, handZ: 0 })}>
+            <RotateCcw /> Reset position
+          </Button>
         </div>
-      </dl>
+        {slider("handX", "Position X", .25, -.25, .01, "")}
+        {slider("handY", "Position Y", .25, -.25, .01, "")}
+        {slider("handZ", "Position Z", .25, -.25, .01, "")}
+      </>}
     </div>}
   </div>;
 }

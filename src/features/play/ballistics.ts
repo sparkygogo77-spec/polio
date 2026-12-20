@@ -3,6 +3,7 @@ import { gunKick } from "./shotPattern.ts";
 import type { GunState } from "./gunRules.ts";
 
 export type FireMode = "Semi" | "Burst" | "Auto";
+const tuningDefaults = { kickScale: 1, flashScale: 1, chipScale: 1, handX: 0, handY: 0, handZ: 0 };
 export type Ballistics = {
   mode: FireMode;
   burstCount: number;
@@ -10,7 +11,8 @@ export type Ballistics = {
   rpm: number;
   bulletMm: number;
   power: number;
-};
+} & Partial<typeof tuningDefaults>;
+type LoadedBallistics = Required<Ballistics>;
 
 function gunClass(name: string) {
   const family = gunKick(name).family;
@@ -20,14 +22,14 @@ function gunClass(name: string) {
   return family;
 }
 
-export function defaultsFor(name: string): Ballistics {
+export function defaultsFor(name: string): LoadedBallistics {
   const sizes: Record<string, [number, number]> = {
     mp5: [9, 1.1], mp40: [/thompson|vector/i.test(name) ? 11.4 : 9, 1.1],
     rifle: [7.62, 2.6], ak: [7.62, 2.6], m16: [5.56, 2.4],
     shotgun: [18.5, 2], sniper: [12.7, 4], railgun: [20, 5],
   };
   const [bulletMm, power] = sizes[gunClass(name)] ?? [9, 1];
-  return { mode: "Semi", burstCount: 3, gapMs: 120, rpm: 1200, bulletMm, power };
+  return { ...tuningDefaults, mode: "Semi", burstCount: 3, gapMs: 120, rpm: 1200, bulletMm, power };
 }
 
 /** Game units. A standard 9 mm at 1× keeps the Anvil's damage and one unit of impact.
@@ -35,7 +37,7 @@ export function defaultsFor(name: string): Ballistics {
 export function deriveBallistics(name: string, b: Ballistics, baseDamage = 40, pellets = gunKick(name).count) {
   const kind = gunClass(name);
   const impact = b.power * b.bulletMm / 9;
-  const strength = b.power * (b.bulletMm / 10);
+  const strength = b.power * (b.bulletMm / 10) * (b.chipScale ?? 1);
   const eligible = kind !== "pistol" && ((b.bulletMm >= 11.5 && b.power >= 3) || (kind === "shotgun" && pellets >= 4));
   return {
     velocity: Math.round(360 * Math.sqrt(b.power * 9 / b.bulletMm)),
@@ -77,13 +79,15 @@ export class FireControl {
   }
 }
 
-function validated(name: string, input: Partial<Ballistics>): Ballistics {
+function validated(name: string, input: Partial<Ballistics>): LoadedBallistics {
   const d = defaultsFor(name);
   const read = (key: Exclude<keyof Ballistics, "mode">, min: number, max: number) => {
     const n = input[key];
     return typeof n === "number" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d[key];
   };
   return {
+    kickScale: read("kickScale", .2, 3), flashScale: read("flashScale", 0, 3), chipScale: read("chipScale", .2, 3),
+    handX: read("handX", -.25, .25), handY: read("handY", -.25, .25), handZ: read("handZ", -.25, .25),
     mode: input.mode === "Auto" || input.mode === "Burst" ? input.mode : "Semi",
     burstCount: Math.round(read("burstCount", 2, 5)), gapMs: Math.round(read("gapMs", 0, 1000)),
     rpm: Math.round(read("rpm", 60, 1200)), bulletMm: read("bulletMm", 4, 25), power: read("power", 0.5, 6),
@@ -92,8 +96,8 @@ function validated(name: string, input: Partial<Ballistics>): Ballistics {
 
 const storageKey = (id: string) => "polio.ballistics.v1." + id;
 type Store = {
-  guns: Record<string, Ballistics>;
-  load: (id: string, name: string) => Ballistics;
+  guns: Record<string, LoadedBallistics>;
+  load: (id: string, name: string) => LoadedBallistics;
   update: (id: string, name: string, patch: Partial<Ballistics>) => void;
 };
 export const useBallistics = create<Store>((set, get) => ({

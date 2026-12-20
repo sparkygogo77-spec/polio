@@ -413,6 +413,10 @@ function scoreTone(n: number) {
   return n >= 7 ? "bg-up/15 text-up" : n >= 5 ? "bg-warn/15 text-warn" : "bg-down/15 text-down";
 }
 
+export function boxStep(currentBoxes: number) {
+  return Math.max(1, Math.round(currentBoxes * 0.1));
+}
+
 function GunControls({ root, stage, model, part, boxes }: {
   root: THREE.Object3D; stage: () => ModelStage | null; model: string; part?: string; boxes: number | null;
 }) {
@@ -440,10 +444,11 @@ function GunControls({ root, stage, model, part, boxes }: {
     setCustomParts(next);
   };
 
+  const step = boxes === null ? 0 : boxStep(boxes);
   const queue = async (delta?: number) => {
     if (busy || pictures.reading) return;
     const words = delta && boxes !== null
-      ? `${delta > 0 ? "Add" : "Remove"} 50 boxes of detail (${boxes} → ${Math.max(1, boxes + delta)} boxes). Keep the silhouette.`
+      ? `${delta > 0 ? "Add" : "Remove"} ${Math.abs(delta)} ${Math.abs(delta) === 1 ? "box" : "boxes"} of detail (${boxes} → ${Math.max(1, boxes + delta)} boxes). Keep the silhouette.`
       : draft.trim();
     if (!words && !pictures.count) return;
     const text = `${modelChips(model, part)} ${words}`;
@@ -512,9 +517,9 @@ function GunControls({ root, stage, model, part, boxes }: {
       </Popover>
       {boxes !== null && <>
         <b data-anvil-boxes={boxes}>{boxes} boxes</b>
-        <Button type="button" size="xs" disabled={busy || pictures.reading} onClick={() => void queue(50)}>+50 boxes</Button>
-        <Button type="button" size="xs" disabled={busy || pictures.reading || boxes <= 50}
-          title={boxes <= 50 ? "Select a larger part to remove 50 boxes" : undefined} onClick={() => void queue(-50)}>-50 boxes</Button>
+        <Button type="button" size="xs" disabled={busy || pictures.reading} onClick={() => void queue(step)}>+10% → {boxes + step}</Button>
+        <Button type="button" size="xs" disabled={busy || pictures.reading || boxes <= 1}
+          onClick={() => void queue(-step)}>-10% → {Math.max(1, boxes - step)}</Button>
       </>}
       <Input {...pictures.field} disabled={busy} className="h-6 min-w-28 max-w-64 flex-1 text-plain"
         value={draft} onChange={event => { write(event.target.value); setNotice(""); }}
