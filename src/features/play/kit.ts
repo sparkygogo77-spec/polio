@@ -10,6 +10,7 @@ import { handScale } from "@/features/playtest/fov";
 import type { World } from "../world/world.ts";
 import { HandMotion, type HandPose } from "./hand.ts";
 import type { SlideFrame } from "./modPhysics.ts";
+import { NightPack, type Egg } from "./nightMobs";
 import { Hotbar, type HeldItem } from "./hotbar.ts";
 import { BlockEdits, type Target } from "./blocks.ts";
 import { bobView, shakeView } from "../playtest/physics.ts";
@@ -70,6 +71,11 @@ export class PlayKit {
   hits: { id: string; at: number }[] = [];
   private last = new THREE.Vector3(NaN, 0, 0);
   private bobOn = { x: 0, y: 0, rz: 0, rx: 0 };
+  readonly night = new NightPack();
+  spawnNight(eggs: readonly Egg[]) {
+    if (this.ctx) this.night.spawn(this.ctx, eggs);
+  }
+  slideBlend = 0;
   private ctx: PlayCtx | null = null;
   /** 🔫 GUN1911B: the 1911 when one is in your hand (its own hand pass, shots, effects). */
   readonly gun = new GunPlay();
@@ -298,6 +304,12 @@ export class PlayKit {
   /** One drawn frame. Returns true while something moves (the stage keeps drawing). */
   frame(ctx: PlayCtx): boolean {
     const { dt, camera } = ctx;
+    this.night.step(ctx);
+    if (this.night.targets.length) {
+      const creatures = ctx.creatures;
+      ctx = { ...ctx, creatures: () => [...creatures(), ...this.night.targets] };
+    }
+    this.slideBlend = ctx.slide?.blend ?? 0;
     this.ctx = ctx;
     this.attach(camera, ctx.scene);
     const moved = Number.isNaN(this.last.x) ? { dx: 0, dz: 0 } : { dx: ctx.eye.x - this.last.x, dz: ctx.eye.z - this.last.z };
@@ -368,7 +380,7 @@ export class PlayKit {
     }
     camera.updateMatrixWorld();
     const settling = Math.abs(p.sway[0]) + Math.abs(p.sway[1]) > 1e-4 || Math.abs(p.lantern[0]) + Math.abs(p.lantern[1]) > 1e-3 || p.swing > 0 || this.motion.bob > 1e-3;
-    return settling || busyBlocks || this.attacking || gunBusy || doomBusy;
+    return this.night.targets.length > 0 || settling || busyBlocks || this.attacking || gunBusy || doomBusy;
   }
 
   /** Where the lantern is on screen (−1..1 across and up): its box's corners projected. Null when not shown. */
@@ -398,5 +410,5 @@ export class PlayKit {
     };
   }
 
-  dispose() { this.me.dispose(); this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); this.worn.dispose(); this.doom.dispose(); }
+  dispose() { this.night.dispose(); this.me.dispose(); this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); this.worn.dispose(); this.doom.dispose(); }
 }

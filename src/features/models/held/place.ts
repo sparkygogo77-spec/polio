@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import type { GunFit, V3 } from "./fit";
+import { oneHanded, reloadShakeOffset } from "./handling";
 import { idleBreathPose } from "./aimRules";
 
 const D = THREE.MathUtils.degToRad, v3 = (a: V3) => new THREE.Vector3(...a);
@@ -115,7 +116,10 @@ export const UP = new THREE.Vector3(0, 1, 0), AHEAD = new THREE.Vector3(0, 0, -1
 
 /** A gun in the view: at the hip, coming up to the eye as `e` goes 0 to 1. `eye`: another point to look through (a dot).
  *  `load`: how far into a reload's hold it is. `turn`: the hand turning it to look it over (an inspect). */
-export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight, load = 0, turn: Turn = NO_TURN, mode: PoseMode = "rest", dt = 1) {
+export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight, load = 0, turn: Turn = NO_TURN, mode: PoseMode = "rest", dt = 1, progress = 0) {
+  const shake = reloadShakeOffset(progress, e);
+  const single = oneHanded();
+  const time = holder.userData.handSeconds = (holder.userData.handSeconds ?? 0) + dt;
   const pose = smoothPose(holder, mode, dt);
   const lift = turn.lift * (1 - e);
   const hip = (f.long ? HIP.long : HIP.short).clone().lerp(f.long ? LOAD.long : LOAD.short, load).lerp(f.long ? LOOK.long : LOOK.short, lift), ads = f.long ? ADS.long : ADS.short, k = f.long ? 0.6 : 1;
@@ -137,11 +141,13 @@ export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kic
   }
   /* 🔫 GUNHAND (J, 13 Dec 2026: "the reload is orientated the wrong way"): the muzzle stays ahead of you and goes up; the gun rolls
      so the foot of its grip swings out to your left hand. It turned its side across the view, the magazine hidden behind the arm. */
-  holder.rotateZ(D((f.long ? 14 : 24) * load)); holder.rotateX(D((f.long ? 26 : 38) * load));
-  holder.rotateZ(D(kick.pitch * k)); holder.rotateX(D(kick.roll * 0.45));
+  if (single) holder.rotateX(D((-7 + Math.sin(time*1.8)) * weight));
+  holder.rotateZ(D(-9 * e * load - 4 * shake.rack));
+  holder.rotateZ(D((f.long ? 14 : 24) * load * (1-.88*e))); holder.rotateX(D((f.long ? 26 : 38) * load * (1-.72*e)));
+  holder.rotateZ(D(kick.pitch * k * (single ? 1.2 : 1))); holder.rotateX(D(kick.roll * 0.45));
   const at = (p: V3 | THREE.Vector3) => (Array.isArray(p) ? v3(p) : p.clone()).multiplyScalar(scale).applyQuaternion(holder.quaternion);
   const a = hip.clone().sub(at(f.grip)), b = ads.clone().sub(at(eye));
-  holder.position.lerpVectors(a, b, e).add(new THREE.Vector3(0, kick.up, kick.back));
+  holder.position.lerpVectors(a, b, e).add(new THREE.Vector3(shake.x, kick.up + shake.y - .085*e*load, kick.back + shake.z));
   holder.updateMatrix();
 }
 

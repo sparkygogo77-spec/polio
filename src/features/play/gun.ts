@@ -39,7 +39,9 @@ import { ChippedBlock, Debris } from "./debris.ts";
 import { FireControl, useBallistics, deriveBallistics, type Ballistics } from "./ballistics";
 import { craterGeometry, type BlockEdits, type Target } from "./blocks.ts";
 import type { World } from "../world/world.ts";
-import { GUN_1911, GunState, Recoil, damageAt, spreadDeg, type GunAct } from "./gunRules.ts";
+import { reloadShakeOffset } from "../models/held/handling";
+import { idleBreathPose } from "../models/held/aimRules";
+import { CLIP_S, GUN_1911, GunState, Recoil, damageAt, spreadDeg, type GunAct } from "./gunRules.ts";
 import type { SlideFrame } from "./modPhysics.ts";
 
 const D = THREE.MathUtils.degToRad;
@@ -345,7 +347,7 @@ export class GunPlay {
     if (dot) this.eyeAt.y = dot.y;
     this.onChange?.();
   }
-  reload() { const ok = this.state.reload(); if (ok) { this.cancelFire(); this.aimWant = false; postFeel("gun_reload", 1); } return ok; }
+  reload() { const ok = this.state.reload(); if (ok) { this.cancelFire(); postFeel("gun_reload", 1); } return ok; }
   inspect() { const ok = !this.aimWant && this.state.inspect(); if (ok) this.cancelFire(); return ok; }
   /** 🔫 GUNHAND: one of the gun's own moves, in your hand now. The real thing where it can be done; else its clip, once. */
   playMove(clip: string): boolean {
@@ -768,6 +770,10 @@ export class GunPlay {
     if (want !== this.playing || ((this.state.act || this.demo) && started !== this.lastStart)) {
       this.lastStart = started;
       const next = this.actions.get(want);
+      if (!next && this.state.busy()) {
+        this.mixer?.stopAllAction();
+        this.playing = want;
+      }
       if (next) {
         for (const [, a] of this.actions) if (a !== next) a.stop();
         next.reset();
@@ -778,11 +784,12 @@ export class GunPlay {
         this.playing = want;
       }
     }
+    this.follow?.proceduralReload?.(0);
     this.mixer?.update(dt * pace);
     /* 🎛 SANDGUN2: an inspect is the hand turning the gun, not the gun turning in a still fist */
     const turn = this.looking.step(dt * pace, this.playing, this.actions.get(this.playing)?.getClip().duration ?? 2.4);
     /* aim */
-    const aimTo = (this.aimWant || this.locked) && !this.state.busy() ? 1 : 0;
+    const aimTo = (this.aimWant || this.locked) ? 1 : 0;
     this.aim += (aimTo - this.aim) * (1 - Math.exp(-dt * 14 * this.worn.tune.aim));
     if (Math.abs(this.aim - aimTo) < 1e-3) this.aim = aimTo;
     /* the kick */
@@ -799,9 +806,18 @@ export class GunPlay {
     const sway = 1 - 0.7 * e;
     this.view.position.set(ctx.bob.x * sway, ctx.bob.y * sway, 0);
     this.view.rotation.set(-ctx.sway[0] * sway, -ctx.sway[1] * sway, 0, "ZXY");
-    this.load += ((this.state.busy() || /reload/.test(this.demo?.clip ?? "") ? 1 : 0) - this.load) * (1 - Math.exp(-dt * 8));
+    const breath = idleBreathPose(this.clock, e);
+    this.view.position.x += breath.x * (1-e);
+    this.view.position.y += breath.y * (1-e);
+    this.view.rotation.z += breath.roll;
+    const reload = /reload/i.test(this.playing) ? this.actions.get(this.playing) : null;
+    const key = this.state.act === "reload_empty" ? "g_reload_empty" : "g_reload";
+    const progress = this.state.busy() ? this.state.t / (this.state.len[key] || CLIP_S[key])
+      : reload ? reload.time / reload.getClip().duration : 0;
+    this.follow?.proceduralReload?.(reload ? 0 : progress);
+    this.load += (reloadShakeOffset(progress, e).hold - this.load) * (1 - Math.exp(-dt * 8));
     const walking = ctx.moving && !ctx.slide?.active;
-    placeGun(this.holder, this.fit, e, this.recoil, this.eyeAt, this.load, turn, ctx.flying ? "fly" : walking ? "walk" : "rest", dt);
+    placeGun(this.holder, this.fit, e, this.recoil, this.eyeAt, this.load, turn, ctx.flying ? "fly" : walking ? "walk" : "rest", dt, progress);
     // View-space metres, applied before either hand follows the grip. Ease back onto the sight line in ADS.
     const { handX = 0, handY = 0, handZ = 0 }: GunSettings = this.settings();
     if (handX || handY || handZ) {
@@ -811,8 +827,7 @@ export class GunPlay {
       this.holder.updateMatrix();
     }
     /* both hands on it, in your skin: the left one under a rifle, round a pistol's grip while you aim, on the magazine in a reload */
-    const reload = /reload/i.test(this.playing) ? this.actions.get(this.playing) : null;
-    const contact = reload ? reloadReach(reload.time, reload.getClip().duration, this.state.when?.[this.playing]) : 0;
+    const contact = reload ? reloadReach(reload.time, reload.getClip().duration, this.state.when?.[this.playing]) : reloadReach(progress, 1);
     const tuck = ctx.slide?.blend
       ? poseSlideGun(this.holder, v3(this.fit.grip), ctx.slide, (1 - e) * (1 - this.load) * (1 - turn.lift)) : 0;
     if (this.follow) {
@@ -949,7 +964,7 @@ export class GunPlay {
   /** 🔫 GUNHAND: what Select can point at. */
   passNow(): HandPassNow { return { scene: this.handScene, cam: this.handCam, roots: [...(this.model ? [{ root: this.model, name: "gun", kind: "gun" as const }] : []), { root: this.right.group, name: "right arm", kind: "arm" as const }, { root: this.left.group, name: "left arm", kind: "arm" as const }] }; }
   /** 🎭 SKINFIT: what the body in third person copies. */
-  mirror(): Mirror { return { url: this.url, name: this.take, clip: this.playing, loop: this.playing === "g_idle" || this.playing === "g_empty", starts: this.state.starts, aim: this.state.busy() ? 0 : Math.max(this.aim, this.state.act === "fire" || this.state.act === "fire_last" ? 1 : 0), swing: 0 }; }
+  mirror(): Mirror { return { url: this.url, name: this.take, clip: this.playing, loop: this.playing === "g_idle" || this.playing === "g_empty", starts: this.state.starts, aim: Math.max(this.aim, this.state.act === "fire" || this.state.act === "fire_last" ? 1 : 0), swing: 0 }; }
   /** Tests and the bar. */
   info() {
     const s = this.state;

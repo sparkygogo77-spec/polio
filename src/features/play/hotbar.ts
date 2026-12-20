@@ -78,6 +78,7 @@ export class Hotbar {
   }
 
   /** Only new arrivals fill vacancies. Re-reading the shelf cannot undo Q. */
+  private shelfLoaded = false;
   syncShelf(items: HeldItem[]) {
     const next = new Set(items.map(item => item.url!));
     for (const url of this.shelf) if (!next.has(url)) this.remove(url);
@@ -86,7 +87,9 @@ export class Hotbar {
       this.collected.set(item.url, item);
       const vacant = this.slots.indexOf(null);
       if (vacant >= 0) this.slots[vacant] = item;
+      else if (this.shelfLoaded || items.length === 1) this.equip(item);
     }
+    this.shelfLoaded = true;
     this.shelf = next;
   }
 

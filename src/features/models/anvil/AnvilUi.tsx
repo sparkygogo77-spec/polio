@@ -8,6 +8,8 @@
  * pointer (its name, Mark, whole item), Esc or a walking key puts it down. While Mark models is open, or marks are on it,
  * a drag turns the view round it instead, so the marks stay where they were drawn.
  */
+import { boxBatch, boxNote } from "../held/boxDelta";
+export { accumulateBoxDelta } from "../held/boxDelta";
 import * as React from "react";
 import * as THREE from "three";
 import type { ModelStage } from "../viewer";
@@ -444,11 +446,19 @@ function GunControls({ root, stage, model, part, boxes }: {
     setCustomParts(next);
   };
 
+  const batch = React.useMemo(() => boxBatch(boxes ?? 1), [draftKey, boxes]);
+  React.useEffect(() => batch.flush, [batch]);
+  const [, refresh] = React.useReducer(n => n + 1, 0);
+  const count = (boxes ?? 0) + batch.delta;
+  const stack = (change: number) => {
+    batch.add(change, delta => { refresh(); void queue(delta); });
+    refresh();
+  };
   const step = boxes === null ? 0 : boxStep(boxes);
   const queue = async (delta?: number) => {
-    if (busy || pictures.reading) return;
+    if (!delta && (busy || pictures.reading)) return;
     const words = delta && boxes !== null
-      ? `${delta > 0 ? "Add" : "Remove"} ${Math.abs(delta)} ${Math.abs(delta) === 1 ? "box" : "boxes"} of detail (${boxes} → ${Math.max(1, boxes + delta)} boxes). Keep the silhouette.`
+      ? boxNote(boxes, delta)
       : draft.trim();
     if (!words && !pictures.count) return;
     const text = `${modelChips(model, part)} ${words}`;
@@ -458,7 +468,7 @@ function GunControls({ root, stage, model, part, boxes }: {
     try {
       const response = await fetch(HELPER_ORIGIN + "/lanes/press", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(delta ? note : pictures.press(note)), signal: AbortSignal.timeout(12000),
+        keepalive: !!delta, body: JSON.stringify(delta ? note : pictures.press(note)), signal: AbortSignal.timeout(12000),
       });
       if (!response.ok || !(await response.json()).ok) throw Error();
       keepSentNotes(text, { id: target, label: "Neon" });
@@ -516,10 +526,11 @@ function GunControls({ root, stage, model, part, boxes }: {
         </Button>
       </Popover>
       {boxes !== null && <>
-        <b data-anvil-boxes={boxes}>{boxes} boxes</b>
-        <Button type="button" size="xs" disabled={busy || pictures.reading} onClick={() => void queue(step)}>+10% → {boxes + step}</Button>
-        <Button type="button" size="xs" disabled={busy || pictures.reading || boxes <= 1}
-          onClick={() => void queue(-step)}>-10% → {Math.max(1, boxes - step)}</Button>
+        <b data-anvil-boxes={boxes}>{boxes}{batch.delta ? <> &rarr; {count} boxes ({batch.delta > 0 ? "+" : ""}{batch.delta})</> : " boxes"}</b>
+        <Button type="button" size="xs" disabled={busy || pictures.reading} onClick={() => stack(step)}>+10% → {count + step}</Button>
+        <Button type="button" size="xs" disabled={busy || pictures.reading || count <= 1}
+          onClick={() => stack(-step)}>-10% → {Math.max(1, count - step)}</Button>
+        {!!batch.delta && <Button type="button" size="xs" onClick={batch.flush}>Send now</Button>}
       </>}
       <Input {...pictures.field} disabled={busy} className="h-6 min-w-28 max-w-64 flex-1 text-plain"
         value={draft} onChange={event => { write(event.target.value); setNotice(""); }}

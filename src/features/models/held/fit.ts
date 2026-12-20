@@ -40,14 +40,21 @@ const mid = (b: Box): V3 => [0, 1, 2].map((i) => (b.min[i]! + b.max[i]!) / 2) as
 export function gunFit(all: Box, parts: Readonly<Record<string, Box>>): GunFit {
   const length = all.max[0] - all.min[0], tall = all.max[1] - all.min[1], mz = (all.min[2] + all.max[2]) / 2, long = length > 0.5;
   const scale = Math.round(Math.max(1, Math.min(3.2, 0.7 / Math.max(0.05, length))) /* 🎛 SANDGUN3 (note 168: "my guns are all too small still"): a quarter bigger */ * 100) / 100;
-  const trig = parts.trigger ? mid(parts.trigger) : ([all.min[0] + length * 0.35, all.min[1] + tall * 0.6, mz] as V3), mag = parts.mag;
+  const trig = parts.trigger ? mid(parts.trigger) : ([all.min[0] + length * 0.35, all.min[1] + tall * 0.6, mz] as V3), mag = parts.mag ?? parts.magazine;
   const pistol = !long && mag && mag.min[0] < trig[0];
   // On the modular revolvers the cylinder and grip are separate mesh groups.
-  const handle = !long && parts.cylinder ? parts.grip : undefined;
+  const handle = parts.pistol_grip ?? parts.pistolgrip ?? parts.grip ?? parts.handle;
   const grip: V3 = handle ? mid(handle) : pistol ? [(mag.min[0] + mag.max[0]) / 2 + 0.004, mag.min[1] + (mag.max[1] - mag.min[1]) * 0.55, mz] : [Math.max(all.min[0] + 0.02, trig[0] - 0.034), Math.max(all.min[1] + 0.02, trig[1] - 0.03), mz];
+  if (long && parts.stock && !handle) grip[0] = Math.max(grip[0], Math.min(trig[0], parts.stock.max[0] + .015));
   const barrelY = parts.flash ? mid(parts.flash)[1] : parts.barrel ? mid(parts.barrel)[1] : all.max[1] - tall * 0.2;
   const ahead = Math.max(trig[0] + 0.24, (mag && mag.min[0] > trig[0] ? mag.max[0] : trig[0]) + 0.08);
   const off: V3 = long ? [Math.min(all.max[0] - 0.2, ahead), barrelY - 0.035, mz] : [grip[0] + 0.012, grip[1] - 0.012, mz];
+  if (long) {
+    const guard = parts.handguard ?? parts.foregrip ?? parts.forend;
+    const front = mag && mag.min[0] > grip[0] ? mag.max[0] : trig[0];
+    off[0] = Math.min(all.max[0] - .035, Math.max(front + .025, guard ? mid(guard)[0] : off[0]));
+    off[1] = Math.min(guard?.min[1] ?? barrelY - .045, (parts.receiver?.max[1] ?? barrelY) - .065);
+  }
   const rear = parts.slide ?? all;
   return {
     long, scale, grip, off, sight: [(long ? trig[0] : rear.min[0] + 0.01), all.max[1] - 0.0035, mz], muzzle: [Math.max(parts.barrel?.max[0] ?? all.max[0], parts.slide?.max[0] ?? -9), barrelY, mz],
@@ -77,6 +84,7 @@ export function movesOf(kind: HeldKind, clips: readonly string[]): Move[] {
   out.push({ id: "use", label: kind === "gun" || kind === "ring" ? "Fire" : kind === "glove" ? "Fist" : kind === "lantern" && use ? "Charge" : "Use", aim: kind !== "thing", ...at(use), ...(use ? {} : { for: kind === "lantern" ? 2.2 : 0.6 }) });
   const load = kind === "gun" ? find(/(^|_)reload$/i) : kind === "ring" ? find(/(^|_)charge$/i) : undefined;
   if (load) out.push({ id: "reload", label: kind === "ring" ? "Charge" : "Reload", ...at(load) });
+  else if (kind === "gun") out.push({ id: "reload", label: "Reload", for: 1.8 });
   const used = new Set(out.map((m) => m.clip).filter(Boolean));
   for (const c of clips) {
     if (used.has(c) || /idle$|rest$/i.test(c) || (/_empty$/i.test(c) && !/reload/i.test(c)) || /fire_last$/i.test(c)) continue;

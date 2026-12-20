@@ -22,7 +22,7 @@ import * as React from "react";
 import { Crosshair, Eye, Video, Flame, Footprints, Gamepad2, Hand, ListChecks, Moon, Pause, Play, Repeat, RotateCcw, Shirt, SlidersHorizontal, Sparkles, Sun, Zap } from "lucide-react";
 import { carried, keepCarried, usePartRates } from "./partRates";
 import { PoseControls } from "./PoseControls";
-import { GunTune } from "./GunTune";
+import { GunTune, HandToggle } from "./GunTune";
 import { Head } from "@/features/skins/SkinEditor";
 import { looks, setWorn, useWorn } from "@/features/skins/worn";
 import { setOff } from "@/features/models/anvil/tune";
@@ -600,6 +600,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             {s?.hasLaser ? chip("laser", !!s.laserOn, () => s.setLaser(!s.laserOn), "The laser's dot (N)", <Zap size={14} />, { "data-held-laser": "" }) : null}
             {gun && !rating ? chip("pose", poseOpen, () => { setPoseOpen(!poseOpen); setReticleOpen(false); setTuneOpen(false); }, "Adjust how you hold the gun", <span style={{ padding: "0 4px" }}>Pose</span>, { "data-held-pose": "" }) : null}
             {gun ? chip("reticle", reticleOpen, () => { setPoseOpen(false); setReticleOpen(!reticleOpen); setTuneOpen(false); }, "Your reticle", <Crosshair size={14} />, { "data-held-reticle-open": "" }) : null}
+            {gun && <HandToggle />}
             {gun ? chip("tune", tuneOpen, () => { setPoseOpen(false); setTuneOpen(!tuneOpen); setReticleOpen(false); }, "This gun's own numbers: damage, bullets, reload, fire rate, kick, loudness", <SlidersHorizontal size={14} />, { "data-held-tune-open": "" }) : null}
             {chip("rt", rt, () => { const v = !rt; setRt(v); try { localStorage.setItem(RT_KEY, JSON.stringify({ on: v })); } catch { /* full */ } }, rt ? "Ray-traced look is on: soft sun shadows, mirror water, lava light (made with the renderer's lights, not full path tracing). Press: off" : "Ray-traced look is off. Press: soft sun shadows, mirror water, lava light", <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span aria-hidden style={{ width: 7, height: 7, borderRadius: 4, background: rt ? "#4ff08f" : "#6b7280" }} />RT</span>, { "data-held-rt": rt ? "1" : "0" })}
             {rating ? chip("cams", cams, () => setCams(!cams), cams ? "Fold the shooting and third-person boxes away" : "Show the shooting and third-person views in the corners", <Video size={14} />, { "data-oneview-cams": cams ? "on" : "off" }) : null}

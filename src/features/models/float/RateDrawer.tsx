@@ -368,7 +368,7 @@ export function ChangeBoxes({ name, stage, left, top }: { name: string; stage: (
   };
   return (
     <div data-change-boxes={changes.length} aria-label="What is new on this take" className="absolute flex flex-col gap-1.5 overflow-y-auto"
-      style={{ left, top, width: 210, maxHeight: `calc(100% - ${top + 120}px)`, zIndex: 4 }}
+      style={{ left: Math.max(96, left), top, width: 210, maxWidth: 'calc(100% - 104px)', maxHeight: `calc(100% - ${top + 120}px)`, zIndex: 4 }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <b className="flex items-center gap-1 text-[11px] uppercase tracking-wide" style={{ color: "#ffd166", textShadow: "0 1px 2px #000" }}><Sparkles className="size-3.5" />New on this take</b>
       {changes.map((c, i) => (

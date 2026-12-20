@@ -14,6 +14,7 @@ import { hang, wearOn, type Follow, type HeldCopy } from "./item";
 const D = THREE.MathUtils.degToRad, v3 = (a: V3) => new THREE.Vector3(...a);
 export { FP_ARM, HAND_FOV, NO_TURN, inspectTurn, placeGun, type Kick, type Turn } from "./place";
 import { GUN_CUES, thingOf } from "@/features/soundear/earRules";
+import { oneHanded, reloadShakeOffset } from "./handling";
 import { AHEAD, reloadReach, FP_ARM, HAND_FOV, NO_TURN, inspectTurn, placeGun, type Kick, type Turn } from "./place";
 /** In a reload the right arm comes in from the side, so it never covers the magazine. */
 const ASIDE = v3([1.35, -0.78, -1.0]);
@@ -50,8 +51,9 @@ export function gunArms(right: SkinArm, left: SkinArm, holder: THREE.Object3D, f
   const grip = on.now(f.grip).applyMatrix4(holder.matrix), lift = turn.lift * (1 - e);
   /* and the fist sits to the gun's right, behind the grip as you see it; in an inspect the wrist rolls with the gun */
   const up = lift > 1e-4 ? UP.clone().applyAxisAngle(AHEAD, D(-turn.roll * (1 - e) * 0.85)) : UP;
-  right.reach(grip.addScaledVector(v3([0, 0, 1]).applyQuaternion(holder.quaternion), 0.09 * load), FROM.right.clone().lerp(ASIDE, load), up);
+  right.reach(grip, FROM.right.clone().lerp(ASIDE, load), up);
   /* the other hand: down out of the way while a pistol is up to be looked at */
+  if (oneHanded()) { left.group.visible = false; return; }
   const support = on.now(f.off).applyMatrix4(holder.matrix);
   const palm = f.long ? support.add(v3([0, -0.05, 0]))
     : AWAY.clone().lerp(support.add(v3([-0.12, -0.05, 0.03])), lift > 0.02 ? 0 : e);
@@ -64,7 +66,7 @@ export function gunArms(right: SkinArm, left: SkinArm, holder: THREE.Object3D, f
   left.group.visible = palm.y > -0.95;
 }
 
-export type HandsIn = { mode?: import("./place").PoseMode; dt: number; /** 0 at rest, 1 aimed or raised */ aim: number; /** a swing, 0 to 1 */ swing?: number; sway?: readonly [number, number]; bob?: { x: number; y: number; rz?: number }; /** a lantern's hang, its tilt */ hang?: readonly [number, number]; kick?: Kick; /** it gives light now */ lit?: boolean };
+export type HandsIn = { reloadProgress?: number; mode?: import("./place").PoseMode; dt: number; /** 0 at rest, 1 aimed or raised */ aim: number; /** a swing, 0 to 1 */ swing?: number; sway?: readonly [number, number]; bob?: { x: number; y: number; rz?: number }; /** a lantern's hang, its tilt */ hang?: readonly [number, number]; kick?: Kick; /** it gives light now */ lit?: boolean };
 const mix = (a: V3, b: V3, k: number) => v3(a).lerp(v3(b), k);
 
 /** Your two hands and what is in them. */
@@ -76,7 +78,7 @@ export class FpHands {
   item: HeldCopy | null = null;
   private on: THREE.Object3D | null = null;
   private cues: Record<string, [string, number][]> | undefined;
-  private load = 0;
+  load = 0;
   /** 🎛 SANDGUN2: the hand's inspect (tests read `look.turn`). */
   readonly look = new InspectHold();
   constructor() { this.group.name = "first person hands"; this.group.add(this.right.group, this.left.group, this.holder); }
@@ -102,10 +104,12 @@ export class FpHands {
     if (!c) { idle(); this.left.group.visible = false; return; }
     if (c.kind === "gun" && c.m.gun) {
       const clock = /reload/i.test(c.shot.now) ? c.shot.clock() : null;
-      const contact = clock ? reloadReach(clock.at, clock.long, Object.fromEntries(this.cues?.[clock.name] ?? [])) : 0;
-      this.load += ((clock ? 1 : 0) - this.load) * (1 - Math.exp(-i.dt * 8));
+      const progress = i.reloadProgress ?? (clock ? clock.at / clock.long : 0);
+      c.follow.proceduralReload(clock ? 0 : progress);
+      const contact = clock ? reloadReach(clock.at, clock.long, Object.fromEntries(this.cues?.[clock.name] ?? [])) : reloadReach(progress, 1);
+      this.load += (reloadShakeOffset(progress, e).hold - this.load) * (1 - Math.exp(-i.dt * 8));
       const turn = this.look.step(i.dt, c.shot.now, c.m.clips.find((x) => x.name === c.shot.now)?.duration ?? 2.4);
-      placeGun(this.holder, c.m.gun, e, i.kick, c.m.gun.sight, this.load, turn, i.mode, i.dt); gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, contact, this.load, turn); return;
+      placeGun(this.holder, c.m.gun, e, i.kick, c.m.gun.sight, this.load, turn, i.mode, i.dt, progress); gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, contact, this.load, turn); return;
     }
     this.holder.quaternion.identity(); this.holder.scale.setScalar(1);
     if (c.kind === "glove") {

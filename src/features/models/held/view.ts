@@ -574,7 +574,16 @@ export class HeldStage {
 
   /* ------------------------------------------------------------------------------------------- 🎛 SANDGUN: you drive */
   /** Your hands take over from the tour: it stops on its idle, and from now the buttons say what the body does. */
-  private take() { if (!this.drive.on || this.touring) { this.drive.on = true; this.toIdle(); } }
+  private take() {
+    if (!this.drive.on || this.touring) {
+      this.drive.on = true;
+      if (this.now?.id === "reload") {
+        this.touring = this.paused = false;
+        this.queue = this.moves.filter(m => m.id === "idle");
+        this.at = 0;
+      } else this.toIdle();
+    }
+  }
   private toIdle() { const idle = this.moves.find((m) => m.id === "idle"); this.touring = false; this.paused = false; if (idle) { this.queue = [idle]; this.at = 0; this.begin(idle, false); } }
   /** The mouse moved this far (pixels): you look that way; the gun's front leads after it. */
   lookBy(dx: number, dy: number) { this.yaw = Math.max(-1.1, Math.min(1.1, this.yaw - dx * 0.0024)); this.pitch = Math.max(-0.6, Math.min(0.5, this.pitch - dy * 0.0024)); this.dirty = true; this.wake(); }
@@ -584,6 +593,7 @@ export class HeldStage {
   strafeHeld(v: number) { if (v) this.take(); this.drive.side = v; this.wake(); }
   /** One shot, if the last has gone; back to its idle after. */
   fire() {
+    if (this.now?.id === "reload") return;
     this.take(); const use = this.moves.find((m) => m.id === "use"); if (!use) return;
     if (this.now?.id === "use" && this.t < 0.14) return;
     const idle = this.moves.find((m) => m.id === "idle"); this.queue = idle ? [idle] : [use]; this.at = 0; this.begin(use, true);
@@ -593,7 +603,7 @@ export class HeldStage {
      }
   }
   /** A move of its own (reload, inspect, …) once, then back to its idle. */
-  once(id: string, loud = true) { this.take(); const m = this.moves.find((x) => x.id === id); if (!m) return; const idle = this.moves.find((x) => x.id === "idle"); this.queue = idle ? [idle] : [m]; this.at = 0; this.begin(m, loud); }
+  once(id: string, loud = true) { if (this.now?.id === "reload") return; this.take(); const m = this.moves.find((x) => x.id === id); if (!m) return; const idle = this.moves.find((x) => x.id === "idle"); this.queue = idle ? [idle] : [m]; this.at = 0; this.begin(m, loud); }
   setNight(on: boolean, own = true) {
     if (own) this.nightSet = true;
     this.night = on; const c = new THREE.Color(on ? NIGHT : SKY); this.yard.background = c; (this.yard.fog as THREE.Fog).color = c.clone();
@@ -627,7 +637,8 @@ export class HeldStage {
   };
   private step(dt: number) {
     const m = this.now, kind = this.model?.kind;
-    this.clock += dt; this.t += dt;
+    const clipDt = dt * (m?.id === "reload" ? this.worn?.tune.reload ?? 1 : 1);
+    this.clock += dt; this.t += clipDt;
     if (!m || !this.model) return;
     const clip = m.clip ? this.model.clips.find((c) => c.name === m.clip)?.duration ?? 0 : 0;
     if (this.t > secondsOf(m, clip) && (this.queue.length > 1 || !m.loop || this.queue[0] !== m)) { this.at = (this.at + 1) % this.queue.length; this.begin(this.queue[this.at]!, false); }
@@ -642,17 +653,20 @@ export class HeldStage {
     if (this.lavaMat) this.lavaMat.emissiveIntensity = 1.4 + Math.sin(this.clock * 2.3) * 0.25 + Math.sin(this.clock * 5.1) * 0.1;
     if (this.sunDisc) this.sunDisc.position.set(-30, 45, -20);
     if (this.shells.length) { const k = 0.5 + 0.5 * Math.sin(this.clock * 5); for (const m of this.shells) { const mt = m.material as THREE.MeshBasicMaterial; mt.opacity = mt === this.fillMat ? (this.dockSide ? .065 : 0.24 + 0.45 * k) : 0.3 + 0.6 * k; } this.dirty = true; }
-    for (const c of this.copies()) c.shot.step(dt);
+    // Undo procedural offsets before the mixer writes the next absolute pose.
+    this.hands.item?.follow.proceduralReload(0);
+    for (const c of this.copies()) c.shot.step(clipDt);
     this.board.step(dt); this.recoil.step(dt);
     if (this.swing >= 0) { this.swing += dt / 0.45; if (this.swing >= 1) this.swing = kind === "lantern" ? 1 : -1; }
     /* 🔦 LABFIX: your own look is yours; the tour holds it still (it breathed it, so the gun drifted with nobody moving) */
     const look = d ? { yaw: -this.yaw, pitch: this.pitch } : { yaw: 0, pitch: 0 };
     const p = this.motion.step(dt, look, { dx: 0, dz: -Math.abs(v) * dt }, true), swing = this.swing >= 0 && this.swing < 1 ? this.swing : 0;
     const lit = kind === "lantern" && (/charge|release/i.test(now.clip ?? "") || (now.id === "use" && !now.clip));
-    this.hands.pose({ dt, mode: this.previewPose ?? (this.walk > 0.1 ? "walk" : "rest"), aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
+    const reloadProgress = now.id === "reload" ? this.t / (clip || now.for || 1.8) : undefined;
+    this.hands.pose({ dt, reloadProgress, mode: this.previewPose ?? (this.walk > 0.1 ? "walk" : "rest"), aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
     const { item, group, holder } = this.hands;
     if (item?.kind === "gun" && item.m.gun) {
-      posePreviewGun(group, holder, item.root, item.m.gun, this.clock, this.aim);
+      posePreviewGun(group, holder, item.root, item.m.gun, this.clock, this.aim * (1 - this.hands.load));
     }
     this.man.pose({ dt, speed: Math.abs(v), aim: this.aim, pitch: d ? this.pitch : 0, swing, lit });
     this.man.root.rotation.y = d ? this.yaw : 0;
