@@ -977,7 +977,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         ) : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         {/* 📝 NOTES: docked, one stack of A-Z prompts (marks, model notes and the lines not being typed) above the line. */}
-        {bare ? <NoteStack tone={colour.outer} floating={!open} quiet={open} lines={stackLines} hold={past && !!text.trim()} onLine={changeRow} onBack={backToLine} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
+        {bare ? open && <NoteStack tone={colour.outer} floating={false} quiet lines={stackLines} hold={past && !!text.trim()} onLine={changeRow} onBack={backToLine} draftPic={draftPic} /> : <NotePrompt tone={colour.outer} />}
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
         {/* 📍 MARKTIME: marks on a moving model are pins on its timeline now; only a still model's marks are lines here. */}
         {bare ? null : <ModelLines stillOnly />}

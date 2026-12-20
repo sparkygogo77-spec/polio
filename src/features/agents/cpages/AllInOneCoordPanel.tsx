@@ -6,8 +6,7 @@
  * Every box is drag-reorderable, collapsible, and resizable so J can organize freely, with
  * actively running LLMs pinned right at the top instead of boring inactive chat status.
  */
-import { badge, GroupQuestions, SenderUsage } from "./Conversation";
-import { groupNotes, LiveDock } from "../coordpanel/CoordGroupChat";
+import { Conversation } from "./Conversation";
 import * as React from "react";
 import { HELPER_ORIGIN } from "../context";
 
@@ -22,15 +21,7 @@ type UsageChat = {
   colour: string; model: string; live: boolean; tokens: number | null; contextEnd: number | null;
   lastSeen: string; kit: string;
 };
-type CoordProfile = { id: string; code: string; name: string; icon: string; colour: string; role: string; state: string; statusLine: string; questions: number };
-type GroupMessage = { from?: string; id: string; at: string; fromId: string; to: string; replyTo: string | null; text: string; refs: { kind: string; id: string; label: string }[] };
 type Mode = "deck" | "studio" | "rail" | "lanes";
-function normalizeMessages(messages: GroupMessage[] = []) {
-  return (messages ?? []).filter(m => m?.id).map(m => ({
-    ...m, fromId: m.fromId || m.from || "", to: m.to || "all", text: m.text ?? "",
-  }));
-}
-
 type BoxId = "live" | "quotas" | "groupchat" | "panes";
 
 const MODE_KEY = "polio.cpanel.allinone.mode.v1";
@@ -60,13 +51,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   const [showInactive, setShowInactive] = React.useState(false);
   const [providers, setProviders] = React.useState<ProviderQuota[]>([]);
   const [chats, setChats] = React.useState<UsageChat[]>([]);
-  const [coords, setCoords] = React.useState<CoordProfile[]>([]);
-  const [messages, setMessages] = React.useState<GroupMessage[]>([]);
-  const [filter, setFilter] = React.useState<string>("all");
-  const log = React.useRef<HTMLDivElement>(null);
-  const pinned = React.useRef(true);
-  React.useLayoutEffect(()=>{ if(log.current && pinned.current) log.current.scrollTop=log.current.scrollHeight },[messages,filter,folded]);
-  const [draft, setDraft] = React.useState("");
+  const [filter, setFilter] = React.useState("all");
   const [showStartCards, setShowStartCards] = React.useState(false);
 
   React.useEffect(() => {
@@ -111,19 +96,11 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
 
   const refresh = React.useCallback(async () => {
     try {
-      const [ur, gr] = await Promise.all([
-        fetch(`${HELPER_ORIGIN}/lanes/usage`, { cache: "no-store" }),
-        fetch(`${HELPER_ORIGIN}/lanes/groupchat`, { cache: "no-store" }),
-      ]);
+      const ur = await fetch(`${HELPER_ORIGIN}/lanes/usage`, { cache: "no-store" });
       if (ur.ok) {
         const u = (await ur.json()) as { providers?: ProviderQuota[]; chats?: UsageChat[] };
         if (Array.isArray(u.providers)) setProviders(u.providers);
         if (Array.isArray(u.chats)) setChats(u.chats.filter(c => c?.id));
-      }
-      if (gr.ok) {
-        const g = (await gr.json()) as { coordinators?: CoordProfile[]; messages?: GroupMessage[] };
-        if (Array.isArray(g.coordinators)) setCoords((g.coordinators ?? []).filter(c => c?.id));
-        if (Array.isArray(g.messages)) setMessages(normalizeMessages(g.messages));
       }
     } catch { /* helper offline */ }
   }, []);
@@ -133,25 +110,6 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
     const t = window.setInterval(() => { if (!document.hidden) void refresh(); }, 4000);
     return () => window.clearInterval(t);
   }, [refresh]);
-
-  async function send(e: React.FormEvent) {
-    e.preventDefault();
-    const text = draft.trim();
-    if (!text) return;
-    try {
-      const r = await fetch(`${HELPER_ORIGIN}/lanes/groupchat`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ fromId: "j", to: filter, text }),
-      });
-      const j = (await r.json()) as { ok?: boolean; state?: { coordinators: CoordProfile[]; messages: GroupMessage[] } };
-      if (r.ok && j.ok && j.state) {
-        setCoords((j.state.coordinators ?? []).filter(c => c?.id));
-        setMessages(normalizeMessages(j.state.messages));
-        setDraft("");
-      }
-    } catch { /* ignore */ }
-  }
 
   const filteredChats = React.useMemo(() => {
     return [...chats]
@@ -165,12 +123,6 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   }, [filteredChats]);
   const inactiveChats = React.useMemo(() => filteredChats.filter((c) => !activeNow.some((a) => a.id === c.id)).slice(0, 14), [filteredChats, activeNow]);
 
-  const byCoord = React.useMemo(() => new Map(coords.map((c) => [c.id, c])), [coords]);
-  const notes = React.useMemo(() => groupNotes(messages), [messages]);
-  const shownMsgs = React.useMemo(
-    () => (filter === "all" ? messages : messages.filter((m) => m.fromId === filter || m.to === filter || m.to === "all")),
-    [messages, filter],
-  );
   const maxTok = Math.max(1, ...filteredChats.slice(0, 12).map((c) => c.tokens ?? c.contextEnd ?? 0));
 
   const renderBox = (id: BoxId) => {
@@ -274,44 +226,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
     }
 
     if (id === "groupchat") {
-      return shell("rgba(96,165,250,.32)", <span style={{ color: "#93c5fd" }}>{shownMsgs.length} msgs</span>, (
-        <>
-          <div className="flex flex-wrap items-center gap-1">
-            <button type="button" aria-pressed={filter==="all"} className="rounded-full bg-accent-soft px-2 text-plain text-accent" onClick={()=>setFilter("all")}>All</button>
-            {coords.map((c) => (
-              <button key={c.id} type="button" onClick={() => setFilter(filter === c.id ? "all" : c.id)}
-                style={{ padding: "1px 6px", borderRadius: 999, fontSize: 10.5, fontWeight: 700, cursor: "pointer", background: filter === c.id ? `${c.colour}33` : "rgba(255,255,255,.06)", border: `1px solid ${filter === c.id ? c.colour : "rgba(255,255,255,.14)"}`, color: "#fff" }}>
-                {c.icon} {c.name}
-              </button>
-            ))}
-          </div>
-          <LiveDock profiles={coords}/>
-          <div ref={log} role="log" onScroll={e=>{const el=e.currentTarget; pinned.current=el.scrollHeight-el.clientHeight-el.scrollTop<45}} className="flex flex-col gap-3" style={{ height: 320, minHeight: 110, maxHeight: 420, resize: "vertical", overflowY: "auto", paddingRight: 2 }}>
-            {shownMsgs.slice(-18).map((m) => {
-              const fromId = m.fromId;
-              const note = notes.get(m.id);
-              const to = m.to || "all";
-              const me = fromId === "j";
-              const s = byCoord.get(fromId);
-              return (
-                <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: me ? "flex-end" : "flex-start", gap: 2 }}>
-                  <span className="rounded-full bg-panel px-2 py-1 text-plain text-fg-muted" title={new Date(m.at).toLocaleString()}>{note ? <b style={{color:note.color}}>{note.label} · You (J)</b> : badge(fromId,s?.name)}{to !== "all" ? ` → @${to}` : ""} · {agoShort(m.at)}{!me && <SenderUsage id={fromId}/>}</span>
-                  <div style={{ maxWidth: "90%", whiteSpace:"pre-wrap", overflowWrap:"anywhere", padding: "9px 12px", borderRadius: me ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: note?.background ?? "#18223a", border: `1px solid ${me ? "transparent" : `${s?.colour ?? "#fff"}44`}`, fontSize: 12, lineHeight: 1.38 }}>
-                    {m.text}
-                  </div>
-                </div>
-              );
-            })}
-            {filter==="all" && <GroupQuestions/>}
-          </div>
-          <form onSubmit={(e) => void send(e)} className="flex gap-1.5">
-            <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
-              placeholder={filter === "all" ? "Text all coordinators…" : `Message @${filter}…`}
-              style={{ flex: 1, minWidth: 0, padding: "6px 10px", borderRadius: 999, border: "1px solid rgba(255,255,255,.18)", background: "#0b1020", color: "#fff", fontSize: 12 }} />
-            <button type="submit" style={{ padding: "6px 12px", borderRadius: 999, border: 0, background: "#2563eb", color: "#fff", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>Send</button>
-          </form>
-        </>
-      ));
+      return shell("rgba(96,165,250,.32)", null, <Conversation now={Date.now()} embedded />);
     }
 
     // "panes"
