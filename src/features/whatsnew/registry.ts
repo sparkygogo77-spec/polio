@@ -21,6 +21,8 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id: "mod-physics-panel", find: "[data-mod-physics]", text: "Toggle Titanfall Slide, Speedster Time-Slow, Water Running, 16-Seg Verlet Rope, or drop a Black Hole", since: "codex/modphysics" },
+  { id: "anvil-preview-cycle", find: "[data-anvil-spin]", text: "Smooth animated Float Attachments with part spin + full Preview Cycle (float, reload, drop & pickup)", since: "codex/ragdolllimb" },
   { id: "ballistics", find: "[data-ballistics-toggle]", text: "Pick Semi, Burst or Auto and drag the RPM cap for this gun", since: "codex/ballistics" },
   { id: "sandbox-super-speed", find: "[data-super-speed]", text: "Turn on Super Speed here for this Play session", since: "codex/ballistics" },
   { id: "hotbarinv", find: "[data-play-hotbar]", text: "Press E for inventory, 1–9 to equip a slot, and Q to drop a model.", since: "codex/hotbarinv" },
