@@ -413,14 +413,14 @@ export class GunPlay {
             canBurstHead: shot.canBurst, canBreakTusk: shot.canBreakTusk,
           };
           const w = hit.mesh ? this.strike(hit.creature, hit.mesh, dir, round, "canBurstHead" in base) : null;
-          /* Split the whole shot across pellets without rounding each share up. */
-          const total = damageAt(dist, { ...this.state.w, damage: shot.damage, damage_min: Math.round(shot.damage * .625) }) * (w?.stopped ? 0 : w?.zone === "head" ? this.state.w.headshot_x : 1);
+          /* Split the whole shot across pellets without rounding each share up. Tusk hits deal 0 HP damage but anger the mob. */
+          const total = w?.zone === "tusk" ? 0 : damageAt(dist, { ...this.state.w, damage: shot.damage, damage_min: Math.round(shot.damage * .625) }) * (w?.stopped ? 0 : w?.zone === "head" ? this.state.w.headshot_x : 1);
           const dmg = Math.round(total * (index + 1) / count) - Math.round(total * index / count);
           if (!w?.stopped) hit.creature.hurt([dir.x / n, dir.z / n], shot.canBurst && w?.burst ? 1e6 : dmg / 40, { point: hit.point.clone(), damage: dmg, zone: w?.zone, burst: shot.canBurst && !!w?.burst });
           this.hits.push({ id: hit.creature.id, dist: Math.round(dist * 10) / 10, damage: dmg, at: performance.now() });
           if (this.hits.length > 20) this.hits.shift();
           this.hitUntil = this.clock + 0.15;
-          this.popDamage(dmg, w?.stopped ? "Hide stopped round" : w?.zone);
+          this.popDamage(dmg, w?.stopped ? "Hide stopped round" : w?.zone === "tusk" ? "Tusk chipped (angry)" : w?.zone);
         } else {
           this.impacts++;
           this.burst(hit.point, hit.normal, this.tex.spark, count > 1 ? 2 : 9, 4.5);

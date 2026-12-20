@@ -47,6 +47,16 @@ export class Wounds {
     for (let o: THREE.Object3D | null = bone; o && o !== c.root; o = o.parent) names.push(o.name);
     const zone = zoneOf(names, share, tall > Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 1.1), inside = matterOf(zone, stuff);
     const n = surfaceNormal(hit,dir);
+    if (zone === "tusk") {
+      // Pure dry ivory/bone chipping (zero blood): scales with bullet size & power, shortens/snaps on heavy rounds
+      const chip = Math.min(0.48, 0.085 * round.force);
+      this.hole(bone, hit.point, n, width * 0.65, ["#d8d0be", "#9e947d"], true);
+      this.spray(hit.point, n, Math.min(12, Math.max(3, Math.round(round.force * 2.5))), 0.055, ["#ece6d4", "#cfc7ae", "#8c7f68"], 3.1);
+      if (hit.object instanceof THREE.Mesh && chip >= 0.16 && hit.object.scale.y > 0.35) {
+        hit.object.scale.multiplyScalar(1 - Math.min(0.35, chip * 0.6));
+      }
+      return { zone, stopped: false, burst: false };
+    }
     /* the hide stops a weak round: a dent and dust, as in the game */
     if (round.force < hideOf(tall, stuff)) { this.stopped++; this.hole(bone, hit.point, n, width * 0.7, ["#3a3632"], true); this.spray(hit.point, n, 3, 0.05, ["#8d857a"], 1.6); return { zone, stopped: true, burst: false }; }
     this.hole(bone, hit.point, n, width, blood ? [blood, inside[1]!] : inside, false);
@@ -62,15 +72,6 @@ export class Wounds {
         this.hole(boneAt(exit),exit.point,surfaceNormal(exit,back),width*1.6,blood?[blood,...inside]:inside,false);
         this.spray(exit.point,dir,8,.07,inside,4);
       }
-    }
-    if (zone === "tusk") {
-      // Damageable tusks/horns: chip ivory shards and shorten/snap on heavy shots
-      const chip = Math.min(0.45, 0.08 * round.force);
-      this.spray(hit.point, n, Math.min(10, Math.max(3, Math.round(round.force * 2.5))), 0.055, ["#ece6d4", "#cfc7ae", "#8c7f68"], 3.1);
-      if (hit.object instanceof THREE.Mesh && chip >= 0.16 && hit.object.scale.y > 0.35) {
-        hit.object.scale.multiplyScalar(1 - Math.min(0.35, chip * 0.6));
-      }
-      return { zone, stopped: false, burst: false };
     }
     if (zone !== "head" || !allowsHeadBurst(round)) return { zone, stopped: false, burst: false };
     const head = headOf(c.root, bone, hit), hb = head ? head.box : new THREE.Box3().setFromCenterAndSize(hit.point.clone().addScaledVector(dir, tall * 0.07), V.setScalar(tall * 0.2)), size = hb.getSize(new THREE.Vector3());

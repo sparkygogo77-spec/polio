@@ -220,7 +220,7 @@ export class PlayKit {
   }
 
   /** 🔫 GUN1911B: the right button let go (stops aiming down the sights). */
-  useUp() { if (this.holdsGun()) this.gun.aimDown(false); else if (this.holdsWorn()) this.worn.raise(false); }
+  useUp() { if (this.holdsGun()) this.gun?.aimDown?.(false); else if (this.holdsWorn()) this.worn?.raise?.(false); }
   /** 🔫 GUN1911B: R reloads, T inspects while a gun is in hand. True when the key was the gun's. */
   key(code: string): boolean {
     if (this.frozen) return this.holdsGun() || this.holdsWorn() || this.holdsPower();

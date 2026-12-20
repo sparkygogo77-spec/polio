@@ -163,7 +163,7 @@ export class Flyer {
     this.player.clear();
     this.moves.clear();
     this.kit?.attack(false);
-    this.kit?.gun.cancelFire();
+    this.kit?.gun?.cancelFire?.();
     this.kit?.useUp();
     this.charge?.(false, { left: false, right: false });
   }
