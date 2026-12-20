@@ -364,7 +364,81 @@ function transcriptOf(projects: string, session: string): string | null {
   return null;
 }
 
-/** Every chat row (its `local_` id) whose session did a step in the last day, with its steps and turns. */
+/** Fold an Antigravity Neon transcript (`transcript.jsonl`) into a 1-to-1 TokenChat with live steps, turns & tasklist dots (`update_steps`). */
+export function foldNeonTranscript(file: string, rowId = "antigravity-neon-1"): TokenChat | null {
+  let raw: string, mtimeMs: number;
+  try {
+    const st = statSync(file);
+    mtimeMs = Math.round(st.mtimeMs);
+    raw = readFileSync(file, "utf8");
+  } catch { return null; }
+  const steps: TokenStep[] = [];
+  const turns: TokenTurn[] = [];
+  let turn = 0;
+  let plan: ChatPlan | undefined;
+  let live: ChatNow | undefined;
+  let total = 0, outTotal = 0;
+
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    let o: Record<string, unknown>;
+    try { o = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
+    const at = Date.parse(str(o.created_at, 40)) || mtimeMs;
+    const type = str(o.type, 40);
+    if (type === "USER_INPUT") {
+      turn++;
+      const text = str(o.content, 400);
+      const isWake = text.includes("<SYSTEM_MESSAGE>");
+      turns.push({ n: turn, at, by: isWake ? "wake" : "J", tokens: 0, steps: 0 });
+      live = { said: live?.said ?? "", saidAt: live?.saidAt ?? at, doing: "Reading J's message", doingAt: at, turnAt: at, busy: true };
+      continue;
+    }
+    if (type === "PLANNER_RESPONSE") {
+      if (!turn) { turn = 1; turns.push({ n: 1, at, by: "J", tokens: 0, steps: 0 }); }
+      const inp = num(o.input_tokens) + num(o.cache_read_tokens);
+      const out = num(o.output_tokens);
+      const tok = inp + out;
+      const content = str(o.content, 240);
+      const thinking = str(o.thinking, 120);
+      const kind: StepKind = content ? "reply" : thinking ? "think" : "tool";
+      const what = plainWords(content || thinking || "Planning next action").slice(0, 96);
+      steps.push({ at, tokens: tok, out, kind, what, turn });
+      total += tok; outTotal += out;
+      const curTurn = turns[turns.length - 1];
+      if (curTurn) { curTurn.tokens += tok; curTurn.steps++; }
+      const calls = Array.isArray(o.tool_calls) ? (o.tool_calls as Record<string, unknown>[]) : [];
+      for (const tc of calls) {
+        const name = str(tc?.name || (tc?.function as Record<string, unknown>)?.name, 60);
+        if (name === "update_steps" || name.endsWith(":update_steps")) {
+          const argRaw = tc?.arguments ?? (tc?.function as Record<string, unknown>)?.arguments;
+          let args: Record<string, unknown> | null = null;
+          if (typeof argRaw === "string") { try { args = JSON.parse(argRaw) as Record<string, unknown>; } catch {} }
+          else if (argRaw && typeof argRaw === "object") args = argRaw as Record<string, unknown>;
+          const rawSteps = Array.isArray(args?.steps) ? (args.steps as Record<string, unknown>[]) : [];
+          if (rawSteps.length) {
+            const items: PlanItem[] = rawSteps.map((s) => ({
+              content: plainWords(str(s?.title || s?.content, 100)),
+              status: (s?.status === "done" || s?.status === "completed" ? "completed" : s?.status === "in_progress" ? "in_progress" : "pending") as PlanState,
+            })).filter((x) => x.content);
+            if (items.length) plan = { at, items, done: items.every((x) => x.status === "completed") };
+          }
+        }
+      }
+      live = {
+        said: content ? plainWords(content) : (live?.said ?? ""),
+        saidAt: content ? at : (live?.saidAt ?? at),
+        doing: what,
+        doingAt: at,
+        turnAt: curTurn?.at ?? at,
+        busy: calls.length > 0 || !content,
+      };
+    }
+  }
+  if (!steps.length && !plan) return null;
+  return { id: rowId, at: mtimeMs, total, out: outTotal, turns, steps: thin(steps), ...(plan ? { plan } : {}), ...(live ? { live } : {}) };
+}
+
+/** Every chat row (Claude `local_`, Neon `antigravity-neon-1`, and Astra `neon:*`) active in the last day, with live steps, turns & tasklist dots. */
 export function readTokens(dirs: TokenDirs, now = Date.now(), only: string[] | null = null): TokensRead {
   const sessions = join(dirs.pleo, "agents", "hooks", "sessions");
   const byRow = new Map<string, TokenChat>();
@@ -372,10 +446,18 @@ export function readTokens(dirs: TokenDirs, now = Date.now(), only: string[] | n
     if (!n.endsWith(".json")) continue;
     const s = json(join(sessions, n));
     const row = str(s?.hostId, 80), session = str(s?.session_id, 80) || n.slice(0, -5);
-    if (!s || !row.startsWith("local_") || !/^[A-Za-z0-9_-]+$/.test(session)) continue;
+    if (!s || !row) continue;
     if (only && !only.includes(row)) continue;
     const seen = Date.parse(str(s.lastSeen, 40));
     if (!Number.isFinite(seen) || now - seen > TOKENS_KEEP_MS) continue;
+    // Direct live feed written by Neon/Astra dispatchers (steps, turns, plan tasklist, live ticker)
+    if ((row === "antigravity-neon-1" || row.startsWith("neon:")) && s.liveFeed && typeof s.liveFeed === "object") {
+      const lf = s.liveFeed as TokenChat;
+      const had = byRow.get(row);
+      if (!had || lf.at >= had.at) byRow.set(row, { ...lf, id: row });
+      continue;
+    }
+    if (!row.startsWith("local_") || !/^[A-Za-z0-9_-]+$/.test(session)) continue;
     const file = transcriptOf(dirs.projects, session);
     const got = file ? foldFile(file) : null;
     if (!got || !got.fold.steps.length) continue;
@@ -388,6 +470,25 @@ export function readTokens(dirs: TokenDirs, now = Date.now(), only: string[] | n
       ...(got.fold.plan ? { plan: { ...got.fold.plan, items: got.fold.plan.items.map((x) => ({ ...x })) } } : {}),
       ...(got.fold.live ? { live: { ...got.fold.live } } : {}),
     });
+  }
+  // Automatically surface active Antigravity Neon coordinator transcript (tokens + update_steps dotted tasklist!)
+  if (!only || only.includes("antigravity-neon-1")) {
+    const brainDir = process.env.NEON_BRAIN_DIR || join(process.env.USERPROFILE || process.env.HOME || "", ".gemini", "antigravity", "brain");
+    let newestFile: string | null = null, newestAt = 0;
+    for (const d of names(brainDir)) {
+      const f = join(brainDir, d, ".system_generated", "logs", "transcript.jsonl");
+      try {
+        const st = statSync(f);
+        if (now - st.mtimeMs <= TOKENS_KEEP_MS && st.mtimeMs > newestAt) { newestAt = st.mtimeMs; newestFile = f; }
+      } catch { /* ignore */ }
+    }
+    if (newestFile) {
+      const folded = foldNeonTranscript(newestFile, "antigravity-neon-1");
+      if (folded) {
+        const had = byRow.get("antigravity-neon-1");
+        if (!had || folded.at >= had.at) byRow.set("antigravity-neon-1", folded);
+      }
+    }
   }
   const notes = only ? [] : readNotes(dirs.pleo, now);
   const answers = only ? [] : readAnswers(dirs.pleo);
