@@ -36,11 +36,16 @@ export function ageWords(iso: string | null | undefined, now: number): string {
 export function usageTop(plan: unknown, neon: unknown, now: number): UsageTop | null {
   const p = plan as { at?: string; windows?: { label?: string; pct?: number; resetsAt?: string }[] } | null;
   const n = neon as { state?: string; until?: string | null; why?: string; checkedAt?: string } | null;
-  const wins: Win[] = (p?.windows ?? []).filter((w) => typeof w.pct === "number" && w.label).map((w) => ({ label: w.label!, short: shortOf(w.label!), pct: Math.round(w.pct!), resets: resetWords(w.resetsAt ?? "", now), hot: w.pct! >= HOT_PCT }));
+  const wins: Win[] = (Array.isArray(p?.windows) ? p.windows : []).filter((w) => Number.isFinite(w?.pct) && typeof w?.label === "string" && w.label).map((w) => ({ label: w.label!, short: shortOf(w.label!), pct: Math.round(w.pct!), resets: resetWords(w.resetsAt ?? "", now), hot: w.pct! >= HOT_PCT }));
   const ne = n && (n.state === "out" || n.state === "ok")
-    ? { out: n.state === "out", words: n.state === "ok" ? "Neon working" : n.until ? `Neon out until ${resetWords(n.until, now).replace(/^in /, "")}` : "Neon out of usage", why: n.why ?? "" }
+    ? { out: n.state === "out", words: n.state === "ok" ? "Neon working" : n.until ? `Neon out until ${resetWords(n.until, now).replace(/^in /, "")}` : "Neon out of usage", why: typeof n.why === "string" ? n.why : "" }
     : null;
   if (!wins.length && !ne) return null;
   const t = Date.parse(p?.at ?? "");
   return { wins, neon: ne, age: ageWords(p?.at, now), stale: Number.isFinite(t) && now - t > STALE_MIN * 60_000 };
+}
+
+/** Preserve the original window/reset line even when no model exposes a quota. */
+export function compactModels(rows: ReturnType<typeof import("../cpages/modelUsage").aggregateUsage>["rows"]) {
+  return rows.filter(r => r.total || r.active || r.idle || r.returned || (r.weekly !== null && r.key !== "high"));
 }

@@ -1,0 +1,118 @@
+/** Shared by the coordinator strip and the panel. All token totals include output. */
+export const models = {
+  neon: { name: "Neon", icon: "⚡", colour: "#34d399" },
+  medium: { name: "Astra (Med)", icon: "✦", colour: "#f59e0b" },
+  high: { name: "Astra (High)", icon: "✦", colour: "#a855f7" },
+  opus: { name: "Opus", icon: "🟠", colour: "#fb923c" },
+  fable: { name: "Fable", icon: "🔵", colour: "#38bdf8" },
+  other: { name: "Other", icon: "⚪", colour: "#cbd5e1" },
+} as const;
+export type Family = keyof typeof models;
+export const filters = ["All", "Neon", "Astra", "Opus", "Fable"] as const;
+export type Filter = typeof filters[number];
+
+export interface Session {
+  id?: string | null; model?: string | null; effort?: string | null;
+  state?: string; live?: boolean | { busy: boolean; doingAt?: number }; tokens?: number | null; total?: number;
+  input?: number; cached?: number; out?: number;
+  turns?: number | readonly unknown[]; turnsJ?: number; wakes?: number;
+  steps?: readonly { at: number; tokens: number; out?: number }[];
+  contextPct?: number | null; contextPeak?: number | null;
+  contextEnd?: number | null; contextWindow?: number | null;
+  weeklyPct?: number | null;
+}
+export interface UsageFeed {
+  plan?: unknown; neon?: unknown; providers?: Session[]; chats?: Session[];
+  codex?: { sessions?: Session[] };
+}
+const word = (v: unknown) => typeof v === "string" ? v.trim().toLowerCase() : "";
+const valid = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
+const count = (n: unknown) => valid(n) ? n : 0;
+const pct = (n: unknown) => valid(n) ? Math.min(100, n) : null;
+
+export function classifyModel(c?: Session | null): Family {
+  const id = word(c?.id), model = word(c?.model);
+  if (/^(antigravity-neon|neon[:_-])/.test(id) || /neon|gemini/.test(model)) return "neon";
+  if (/astra|codex|gpt-?6\.3/.test(model) || /^(astra|codex)\b/.test(id))
+    return /high/.test(word(c?.effort) || model) ? "high" : "medium";
+  if (/fable|sonnet/.test(model || id)) return "fable";
+  if (/opus/.test(model || id)) return "opus";
+  return "other";
+}
+
+export function matchesFilter(family: Family, filter: Filter) {
+  return filter === "All" || models[family].name.startsWith(filter);
+}
+
+/** Codex sessions also occur in chats. Keep their window size and percentage, and the lane's effort. */
+export function usageIndex(feed: UsageFeed) {
+  const index = new Map<string, Session>();
+  for (const list of [feed.chats, feed.codex?.sessions]) {
+    if (!Array.isArray(list)) continue;
+    for (const chat of list) {
+      if (typeof chat?.id !== "string" || !chat.id.trim()) continue;
+      const prior = index.get(chat.id);
+      index.set(chat.id, { ...prior, ...chat, model: chat.model || prior?.model,
+        effort: chat.effort || prior?.effort, tokens: chat.tokens ?? prior?.tokens });
+    }
+  }
+  return index;
+}
+
+export function aggregateUsage(chats: readonly (Session | null | undefined)[], now: number, providers: Session[] = []) {
+  const quotas = new Map<Family, number>();
+  if (Array.isArray(providers)) for (const p of providers) {
+    const key = classifyModel(p), weekly = pct(p?.weeklyPct);
+    if (weekly === null || key === "other") continue;
+    quotas.set(key, weekly);
+    if (word(p.id) === "codex") quotas.set("high", weekly);
+  }
+  const groups = (Object.keys(models) as Family[]).map(key => ({
+    key, ...models[key], active: 0, idle: 0, returned: 0, total: 0, out: 0, turns: 0,
+    recent: 0, contextSum: 0, readings: 0, peak: null as number | null,
+    weekly: quotas.get(key) ?? null, splitKnown: true,
+  }));
+  let total = 0;
+  for (const c of chats) {
+    if (!c || typeof c !== "object") continue;
+    const key = classifyModel(c);
+    const g = groups.find(row => row.key === key)!;
+    let spent = 0, output = 0, last = 0;
+    const steps = Array.isArray(c.steps) ? c.steps : [];
+    for (const s of steps) {
+      spent += count(s?.tokens);
+      output += count(s?.out);
+      if (valid(s?.at) && s.at <= now) {
+        last = Math.max(last, s.at);
+        if (s.at > now - 600_000) g.recent += count(s.tokens);
+      }
+    }
+    const out = valid(c.out) ? c.out : output;
+    const tokens = valid(c.total) ? c.total : valid(c.tokens) ? c.tokens : spent || count(c.input) + count(c.cached) + out;
+    if (tokens && !valid(c.out) && !steps.length && !valid(c.input)) g.splitKnown = false;
+    total += tokens;
+    g.total += tokens;
+    g.out += Math.min(out, tokens);
+    g.turns += Array.isArray(c.turns) ? c.turns.length : valid(c.turns) ? c.turns : count(c.turnsJ) + count(c.wakes);
+    const state = word(c.state);
+    const busy = typeof c.live === "object" && c.live
+      ? c.live.busy && Math.max(last, count(c.live.doingAt)) > now - 900_000
+      : c.live ?? (last > 0 && last > now - 600_000);
+    if (/^(done|returned|merge)$/.test(state)) g.returned++;
+    else if (/^(active|work|working|running)$/.test(state) || (!state && busy)) g.active++;
+    else g.idle++;
+    const window = count(c.contextWindow);
+    const context = pct(c.contextPct) ?? (window && valid(c.contextEnd) ? pct(100 * c.contextEnd / window) : null);
+    if (context !== null) { g.contextSum += context; g.readings++; }
+    const peak = window && valid(c.contextPeak) ? pct(100 * c.contextPeak / window) : null;
+    if (peak !== null || context !== null) g.peak = Math.max(g.peak ?? 0, peak ?? 0, context ?? 0);
+    g.weekly ??= pct(c.weeklyPct);
+  }
+  return { total, rows: groups.filter(g => g.key !== "other" || g.active + g.idle + g.returned).map(g => ({
+    ...g, input: g.splitKnown ? g.total - g.out : null, out: g.splitKnown ? g.out : null,
+    share: total ? 100 * g.total / total : 0,
+    outputShare: g.splitKnown && g.total ? 100 * g.out / g.total : null,
+    perTurn: g.turns ? g.total / g.turns : null, perActive: g.active ? g.total / g.active : null,
+    average: g.readings ? g.contextSum / g.readings : null,
+  })) };
+}
