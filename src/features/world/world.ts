@@ -10,7 +10,7 @@
  * Coordinates are the sandbox's: y 0 is sea level, a block (x, y, z) fills [x, x+1) × [y, y+1) × [z, z+1), and
  * `heightAt` is the top face of the highest solid block of a column.
  */
-import { blockAt as genBlockAt, heightAt as genHeightAt, nearestDry as genNearestDry, nearestWater as genNearestWater, waterAt as genWaterAt, type Ground } from "../creatures/terrain.ts";
+import { CHUNK, LAND_WATER, SHORE_X, blockAt as genBlockAt, heightAt as genHeightAt, treesOf, type Ground } from "../creatures/terrain.ts";
 import { wetPlant, type Kind, type Place } from "../creatures/place.ts";
 
 /** What fills one block. */
@@ -39,23 +39,63 @@ export interface World {
   inside(x: number, z: number, margin?: number): boolean;
   nearestWater(x: number, z: number, deep?: number): [number, number] | null;
   nearestDry(x: number, z: number): [number, number];
+  /** A clear, supported landing for a walker, including any scenery above the ground. */
+  canStand?(x: number, z: number): boolean;
 }
 
 const fl = Math.floor;
 
+type Spot = [number, number];
+function search(x: number, z: number, reach: number, ok: (x: number, z: number) => boolean): Spot | null {
+  const cx = fl(x) + 0.5, cz = fl(z) + 0.5;
+  if (ok(cx, cz)) return [cx, cz];
+  for (let r = 1; r <= reach; r++) for (let n = 0; n < 2 * r; n++) {
+    const d = n % 2 ? -(n + 1) / 2 : n / 2;
+    if (ok(cx + r, cz + d)) return [cx + r, cz + d];
+    if (ok(cx - d, cz + r)) return [cx - d, cz + r];
+    if (ok(cx - r, cz - d)) return [cx - r, cz - d];
+    if (ok(cx + d, cz - r)) return [cx + d, cz - r];
+  }
+  return null;
+}
+
+// setWorld anchors the first walker at (0,0), with the person and anvil nearby.
+// Keep the land start clear, grading the bank down one block per column into a lake.
+const START = 6;
+export function worldTrees(ground: Ground, cx: number, cz: number, seed: number) {
+  return treesOf(ground, cx, cz, seed).filter(t => ground !== "land" || Math.hypot(t.x, t.z) > START + 3);
+}
+
 /** The endless seeded world (sea or land) as a World. */
 export function genWorld(ground: Ground, seed = 5): World {
-  const h = (x: number, z: number) => genHeightAt(ground, fl(x), fl(z), seed);
+  const surface = ground === "sea" ? 0 : LAND_WATER;
+  const h = (x: number, z: number) => {
+    const i = fl(x), k = fl(z), raw = genHeightAt(ground, i, k, seed);
+    if (ground === "sea" || raw > 0) return raw;
+    return Math.max(raw, 1 - Math.max(0, fl(Math.hypot(i, k)) - START));
+  };
+  const waterAt = (x: number, z: number) => h(x, z) < surface ? surface : null;
+  // Play indexes logs and leaves as blocks. Check those same cells before placing a body.
+  let lastX = NaN, lastZ = NaN, trees: ReturnType<typeof worldTrees> = [];
+  const canStand = (x: number, z: number) => {
+    const top = h(x, z);
+    if (top <= surface + 0.5) return false;
+    const cx = fl(x / CHUNK), cz = fl(z / CHUNK);
+    if (cx !== lastX || cz !== lastZ) {
+      trees = worldTrees(ground, cx, cz, seed);
+      lastX = cx; lastZ = cz;
+    }
+    const overlaps = ([i, y, k]: [number, number, number]) => i === fl(x) && k === fl(z) && y >= top && y < top + 2;
+    return !trees.some(t => t.logs.some(overlaps) || t.leaves.some(overlaps));
+  };
   const fillAt = (x: number, y: number, z: number): Fill => {
     const top = h(x, z), yy = fl(y);
     if (yy < top) return "solid";
-    const w = genWaterAt(ground, x, z, seed);
-    return w !== null && yy < Math.ceil(w) ? "water" : "air";
+    return y < surface ? "water" : "air";
   };
   return {
     kind: ground, seed, place: null, bounds: null,
-    heightAt: h,
-    waterAt: (x, z) => genWaterAt(ground, x, z, seed),
+    heightAt: h, waterAt, canStand,
     fillAt,
     blockAt(x, y, z) {
       const f = fillAt(x, y, z);
@@ -66,36 +106,60 @@ export function genWorld(ground: Ground, seed = 5): World {
     },
     solid: (x, y, z) => fl(y) < h(x, z),
     inside: () => true,
-    nearestWater: (x, z, deep = 2) => genNearestWater(ground, x, z, deep, 160, seed),
-    nearestDry: (x, z) => genNearestDry(ground, x, z, 120, seed),
+    nearestWater: (x, z, deep = 2) => search(x, z, 160, (a, b) => {
+      const top = h(a, b);
+      return top < surface && surface - top >= deep;
+    }),
+    nearestDry(x, z) {
+      // The sea shore wanders ±20 around SHORE_X. Skip the open ocean on long searches.
+      const start = ground === "sea" ? Math.max(x, SHORE_X - 20) : x;
+      return search(start, z, 120, canStand) ?? (ground === "land" ? [0.5, 0.5] : [SHORE_X + 20.5, fl(z) + 0.5]);
+    },
   };
 }
 
 /** A place (real, or a seeded biome place) as a World. */
-export function placeWorld(p: Place, seed = 0): World {
+export function placeWorld(p: Place, seed = 0, drawSupport?: (y: number) => void): World {
   const cell = (x: number, y: number, z: number): [number, number, number] => [fl(x) + p.ox, fl(y) - p.f.y0 + p.f.sea, fl(z) + p.oz];
-  const half = p.half;
-  const inside = (x: number, z: number, margin = 2) => { const m = half - margin; return Math.abs(x) < m && Math.abs(z) < m; };
+  const inside = (x: number, z: number, margin = 2) =>
+    x >= margin - p.ox && x < p.w - p.ox - margin && z >= margin - p.oz && z < p.d - p.oz - margin;
   const spiral = (x: number, z: number, ok: (x: number, z: number) => boolean): [number, number] | null => {
-    const R = Math.ceil(half);
-    for (let r = 0; r <= R * 2; r++) for (let a = -r; a <= r; a++) for (const [dx, dz] of [[a, -r], [a, r], [-r, a], [r, a]] as const) {
-      const px = fl(x) + dx + 0.5, pz = fl(z) + dz + 0.5;
-      if (!inside(px, pz, 1)) continue;
-      if (ok(px, pz)) return [px, pz];
-    }
-    return null;
+    const cx = Math.max(-p.ox, Math.min(x, p.w - p.ox - 1));
+    const cz = Math.max(-p.oz, Math.min(z, p.d - p.oz - 1));
+    return search(cx, cz, Math.max(p.w, p.d), (a, b) => inside(a, b, 0) && ok(a, b));
+  };
+  // A completely flooded or empty cutout has no shore. Only add a footing if a
+  // walker actually needs one, leaving the source file and swimmer spawns alone.
+  let support: number | undefined;
+  const supported = (x: number, z: number) => support !== undefined && fl(x) === 0 && fl(z) === 0;
+  const footing = (x: number, y: number, z: number) => supported(x, z) && fl(y) === support;
+  const canStand = (x: number, z: number) => {
+    if (!inside(x, z, 0) || w.waterAt(x, z) !== null) return false;
+    const y = w.heightAt(x, z);
+    const open = (at: number) => {
+      const kind = w.fillAt(x, at, z);
+      return kind === "air" || kind === "plant";
+    };
+    return w.solid(x, y - 1, z) && open(y) && open(y + 1);
   };
   const w: World = {
     kind: "place", seed, place: p.f.id,
     bounds: { minX: -p.ox, maxX: p.w - p.ox, minZ: -p.oz, maxZ: p.d - p.oz, minY: p.yOf(0), maxY: p.yOf(p.h) },
-    heightAt: (x, z) => p.groundAt(x, z),
-    waterAt: (x, z) => p.waterAt(x, z),
-    fillAt(x, y, z) { const [i, j, k] = cell(x, y, z); return p.kind(i, j, k); },
-    blockAt(x, y, z) { const [i, j, k] = cell(x, y, z); return p.name(i, j, k); },
-    solid(x, y, z) { const [i, j, k] = cell(x, y, z); return p.kind(i, j, k) === "solid"; },
-    inside,
-    nearestWater: (x, z, deep = 2) => spiral(x, z, (a, b) => { const t = w.waterAt(a, b); return t !== null && t - w.heightAt(a, b) >= deep; }),
-    nearestDry: (x, z) => spiral(x, z, (a, b) => w.waterAt(a, b) === null && inside(a, b, 3)) ?? [0, 0],
+    heightAt: (x, z) => supported(x, z) ? support! + 1 : p.groundAt(x, z),
+    waterAt: (x, z) => supported(x, z) ? null : p.waterAt(x, z),
+    fillAt: (x, y, z) => footing(x, y, z) ? "solid" : p.kind(...cell(x, y, z)),
+    blockAt: (x, y, z) => footing(x, y, z) ? "minecraft:stone" : p.name(...cell(x, y, z)),
+    solid: (x, y, z) => w.fillAt(x, y, z) === "solid",
+    inside, canStand,
+    nearestWater: (x, z, deep = 2) => spiral(x, z, (a, b) => { const t = w.waterAt(a, b); return inside(a, b, 1) && t !== null && t - w.heightAt(a, b) >= deep; }),
+    nearestDry(x, z) {
+      const spot = spiral(x, z, (a, b) => inside(a, b, 3) && canStand(a, b)) ?? spiral(x, z, canStand);
+      if (spot) return spot;
+      support = Math.max(0, p.topAt(0, 0));
+      if (w.bounds) w.bounds.maxY = Math.max(w.bounds.maxY, support + 1);
+      drawSupport?.(support);
+      return [0.5, 0.5];
+    },
   };
   return w;
 }
@@ -154,14 +218,19 @@ export const roomRough = (r: number) => Math.max(1.5, r * 0.2);
  * it on the land, the ground under it no rougher than it can stand on. The smoothest spot seen when none is smooth enough;
  * null when no spot is dry (or wet) enough at all.
  */
-export function nearestRoom(w: Pick<World, "heightAt" | "waterAt">, x: number, z: number, r: number, o: { land?: Land | null; wet?: boolean; deep?: number; reach?: number } = {}): [number, number] | null {
+export function nearestRoom(w: Pick<World, "heightAt" | "waterAt" | "canStand">, x: number, z: number, r: number, o: { land?: Land | null; wet?: boolean; deep?: number; reach?: number } = {}): [number, number] | null {
   const deep = o.deep ?? 2, reach = o.reach ?? Math.max(48, r * 4), step = Math.max(1, Math.min(Math.max(1, r / 3), reach / 16));
-  const okWater = (a: number, b: number) => { const t = w.waterAt(a, b); return o.wet ? t !== null && t - w.heightAt(a, b) >= deep : t === null; };
+  const okWater = (a: number, b: number) => {
+    if (!o.wet && w.canStand) return w.canStand(a, b);
+    const t = w.waterAt(a, b);
+    return o.wet ? t !== null && t - w.heightAt(a, b) >= deep : t === null;
+  };
   let best: [number, number] | null = null, bestRough = Infinity;
   const want = roomRough(r);
   for (let ring = 0; ring * step <= reach; ring++) {
     for (let a = -ring; a <= ring; a++) for (const [dx, dz] of ring ? ([[a, -ring], [a, ring], [-ring, a], [ring, a]] as const) : ([[0, 0]] as const)) {
-      const px = x + dx * step, pz = z + dz * step;
+      const center = !o.wet && w.canStand;
+      const px = center ? fl(x + dx * step) + 0.5 : x + dx * step, pz = center ? fl(z + dz * step) + 0.5 : z + dz * step;
       if (o.land && !onLand(o.land, px, pz, r)) continue;
       if (!okWater(px, pz)) continue;
       const rough = o.wet ? 0 : roughness(w.heightAt, px, pz, r);

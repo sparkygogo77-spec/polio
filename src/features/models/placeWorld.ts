@@ -9,7 +9,7 @@
  */
 import * as THREE from "three";
 import { Place, colourOf, type PlaceFile } from "@/features/creatures/place";
-import { Standins } from "@/features/creatures/standins";
+import { STANDIN_KINDS, Standins } from "@/features/creatures/standins";
 import { CROSS, WATER_TOP as TOP, dropChunk, plantMaterial, waterMaterial, wobble } from "@/features/world/mesh";
 import { placeWorld, type World } from "@/features/world/world";
 import { BLOCK_SHADED, GRASS_BLOCK, LOG_BOX, blockMaterial, flowerMaterial, leafMaterial } from "./mcLook";
@@ -49,16 +49,19 @@ export class PlaceWorld {
   /** `mobs`: who lives here (seeded places carry their own); the stand-in kinds walk about, the rest are J's models. */
   constructor(file: PlaceFile, kinds?: string[]) {
     this.place = new Place(file, (file as PlaceFile & { cells?: Uint16Array }).cells);
-    this.world = placeWorld(this.place, (file as PlaceFile & { seed?: number }).seed ?? 0);
+    this.world = placeWorld(this.place, (file as PlaceFile & { seed?: number }).seed ?? 0, y => this.addSupport(y));
     this.group.name = `place_${file.id}`;
     this.radius = Math.ceil(this.place.half / 32);
     const p = this.place, CH = pieceSize(p.w);
     for (let ck = 0; ck * CH < p.d; ck++) for (let ci = 0; ci * CH < p.w; ci++) { const c = this.build(ci, ck); this.chunks.push(c); this.group.add(c); }
     const own = (file as PlaceFile & { mobs?: { kind: string; x: number; z: number }[] }).mobs;
-    let spots = own ?? [];
+    let spots = (own ?? []).filter(m => STANDIN_KINDS.some(k => k === m.kind)).map(m => {
+      const [x, z] = this.nearestDry(m.x, m.z);
+      return { kind: m.kind, x, z };
+    });
     if (!own && kinds?.length) {
       /* a real place: its kinds set down on dry ground round the middle, two of each */
-      spots = kinds.flatMap((kind, n) => [0, 1].map((t) => { const a = n * 1.9 + t * 3.1, r = 10 + t * 8 + n * 2; const at = this.nearestDry(Math.cos(a) * r, Math.sin(a) * r); return { kind, x: at[0], z: at[1] }; }));
+      spots = kinds.filter(kind => STANDIN_KINDS.some(k => k === kind)).flatMap((kind, n) => [0, 1].map((t) => { const a = n * 1.9 + t * 3.1, r = 10 + t * 8 + n * 2; const at = this.nearestDry(Math.cos(a) * r, Math.sin(a) * r); return { kind, x: at[0], z: at[1] }; }));
     }
     this.mobs = new Standins(spots, (x, z) => this.groundAt(x, z), (x, z) => this.waterAt(x, z) !== null, (x, z) => this.inside(x, z, 2));
     this.group.add(this.mobs.group);
@@ -80,15 +83,36 @@ export class PlaceWorld {
   nearestWater(x: number, z: number, deep = 2): [number, number] | null { return this.world.nearestWater(x, z, deep); }
   nearestDry(x: number, z: number): [number, number] { return this.world.nearestDry(x, z); }
 
+  private centerWater?: { mesh: THREE.InstancedMesh; index: number };
+  private addSupport(y: number) {
+    if (this.centerWater) {
+      const { mesh, index } = this.centerWater;
+      mesh.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    const block = new THREE.InstancedMesh(BLOCK_SHADED, this.blockMat, 1);
+    block.name = "place_blocks";
+    block.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0.5, y + 0.5, 0.5));
+    block.setColorAt(0, new THREE.Color(colourOf("minecraft:stone")));
+    block.receiveShadow = true;
+    this.chunks.push(block);
+    this.group.add(block);
+  }
+
   private build(ci: number, ck: number): THREE.Object3D {
     const p = this.place, g = new THREE.Group(), CH = pieceSize(p.w);
     g.name = `place_chunk_${ci}_${ck}`;
     const open = (i: number, j: number, k: number) => { const kd = p.kind(i, j, k); return kd !== "solid"; };
     const glow: number[] = [], glowPlants: number[] = [], solid: number[] = [], logs: number[] = [], flowers: number[] = [], leaves: number[] = [], plants: number[] = [], water: number[] = [], grassTops: number[] = [];
     const i1 = Math.min(p.w, (ci + 1) * CH), k1 = Math.min(p.d, (ck + 1) * CH);
+    // One exposed top per wet column, including seagrass and kelp at the surface.
+    for (let k = ck * CH; k < k1; k++) for (let i = ci * CH; i < i1; i++) {
+      const top = this.waterAt(i - p.ox, k - p.oz);
+      if (top !== null) water.push(i, top - p.yOf(0) - 1, k);
+    }
     for (let j = 0; j < p.h; j++) for (let k = ck * CH; k < k1; k++) for (let i = ci * CH; i < i1; i++) {
       const kd = p.kind(i, j, k);
-      if (kd === "air") continue;
+      if (kd === "air" || kd === "water") continue;
       const cell = [i, j, k];
       if (kd === "plant") {
         const nm = p.name(i, j, k);
@@ -96,7 +120,6 @@ export class PlaceWorld {
         if (/tall_grass|fern|short_grass|grass$/.test(nm) && !/kelp|seagrass/.test(nm) && p.kind(i, j - 1, k) === "plant" && /tall_grass|fern|grass/.test(p.name(i, j - 1, k))) continue;
         (GLOW.test(nm) ? glowPlants : FLOWER_NAME.test(nm) ? flowers : plants).push(...cell);
       }
-      else if (kd === "water") { if (p.kind(i, j + 1, k) !== "water" && !(p.kind(i, j + 1, k) === "plant")) water.push(...cell); }
       else if (kd === "leaves") { if (open(i + 1, j, k) || open(i - 1, j, k) || open(i, j + 1, k) || open(i, j - 1, k) || open(i, j, k + 1) || open(i, j, k - 1)) leaves.push(...cell); }
       else {
         /* the place's bottom and outer walls stay closed (a cut, not a cliff of open faces): only faces inside count */
@@ -112,6 +135,7 @@ export class PlaceWorld {
       for (let q = 0; q < n; q++) {
         const i = cells[q * 3]!, j = cells[q * 3 + 1]!, k = cells[q * 3 + 2]!;
         const x = i - p.ox, y = p.yOf(j), z = k - p.oz;
+        if (geo === TOP && x === 0 && z === 0) this.centerWater = { mesh: im, index: q };
         m.makeTranslation(x + 0.5, y + yOff, z + 0.5);
         im.setMatrixAt(q, m);
         if (!tint) continue;
