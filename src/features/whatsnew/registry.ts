@@ -20,6 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id:"doom-mountain-lift-sim",find:"[data-ballistics-toggle]",text:"Doom Mountain Lift lab (inside Crater Simulator): scroll Strength 1–10, Right-Click green grip, 2nd Right-Click internal green implosion, Hold Left-Click rip/carry showing raw iron & dirt underneath, Release to place, or Right-Click while carrying to throw with cratering.",since:"DOOM_MOUNTAIN_SIM" },
   { id:"fix-cpanel-ux-scroll-usage",find:"[data-notes-conversation]",text:"Usage chart now shows real Helium (Med/High) and Astra token bars, and Group Chat scrolls smoothly without polling snapping you back.",since:"FIX_CPANEL_UX" },
   { id:"blockfx-heliumui",find:"[data-ballistics-toggle]",text:"Textured Minecraft block particles (pixel shards, rising dust cubes & metal/glass sparks) plus dedicated Helium (Med/High) usage metrics and filter in C-Panel.",since:"BLOCKFX+HELIUMUI" },
   { id:"status-line-groupchat-usage",find:"[data-coord-groupchat]",text:"Group Chat shows compact status-line badges (+lines, files, models), full-height notes, terminal model chips, a clear What's New header, and persistent Astra usage history.",since:"STATUSCHAT" },

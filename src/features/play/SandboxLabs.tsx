@@ -4,11 +4,13 @@ import { yields, type Crater } from "./craterSim";
 import { corps, type Corps } from "./hotbar";
 import { controls, powers, importRing, exportRing, initialRing, type Ring } from "./ringLab";
 import type { PlayKit } from "./kit";
+import { MountainLiftPanel } from "./MountainLiftPanel";
 
 type Props = { kit?: PlayKit | null };
 export function CraterSimulator({kit}: Props) {
   const [settings, set] = React.useState<Crater>({radius:3,depth:2,rim:true,layers:true,debris:24});
   const [result, report] = React.useState("Aim at terrain or drop ahead.");
+  const [mountain, setMountain] = React.useState(false);
   return <section className="space-y-3">
     <div className="grid grid-cols-2 gap-1">{Object.entries(yields).map(([name,[radius,depth]]) =>
       <Button key={name} size="xs" aria-pressed={settings.radius===radius && settings.depth===depth}
@@ -27,6 +29,10 @@ export function CraterSimulator({kit}: Props) {
       <Button size="xs" disabled={!kit} onClick={()=>{kit!.edits.resetTerrain();report("Terrain restored");}}>Reset Terrain</Button>
     </div>
     <p role="status">{result}</p>
+    {/* 🌋 DOOM_MOUNTAIN_SIM: the Doom Mountain Lift lab floats over this same sandbox */}
+    <Button size="xs" variant={mountain?"subtle":"ghost"} aria-pressed={mountain} className="w-full" onClick={()=>setMountain(m=>!m)}>
+      {"\u26f0 Doom Mountain Lift"}{mountain?" \u00b7 open":""}</Button>
+    {mountain && <MountainLiftPanel kit={kit} onClose={()=>setMountain(false)}/>}
   </section>;
 }
 
