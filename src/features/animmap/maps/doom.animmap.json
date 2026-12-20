@@ -1,0 +1,153 @@
+{
+  "id": "doom",
+  "name": "Doctor Doom (Kirby Crackle & Full Set)",
+  "project": "lanterns",
+  "kind": "doom",
+  "fp": true,
+  "source": "Ref: doom_mask_cowl_ref.jpg + 9/10 Kirby Crackle (doomperfect-1-power: gauntlet/twin/sphere/nova-go)",
+  "anims": [
+    {
+      "id": "idle",
+      "label": "Idle",
+      "icon": "idle",
+      "universal": true,
+      "chain": [
+        {
+          "id": "doom-idle",
+          "role": "loop",
+          "label": "Armored monarch stance, cloth cape gentle sway, mask rivets & emerald lenses",
+          "seconds": 2.4,
+          "model": "neon_doom_helmet_v4",
+          "sounds": []
+        }
+      ]
+    },
+    {
+      "id": "walk",
+      "label": "Walk",
+      "icon": "walk",
+      "universal": true,
+      "chain": [
+        {
+          "id": "doom-walk",
+          "role": "loop",
+          "label": "Heavy plated greaves stride, olive cape trails cleanly",
+          "seconds": 1.1,
+          "model": "neon_doom_leggings_v1",
+          "sounds": []
+        }
+      ]
+    },
+    {
+      "id": "hover-flight",
+      "label": "Levitation & Flight",
+      "icon": "fly",
+      "universal": false,
+      "explain": "Doom rises off the ground with cape swept back and green arcane aura under boots.",
+      "chain": [
+        {
+          "id": "doom-fly-enter",
+          "role": "enter",
+          "label": "Cape snaps back, boots ignite subtle emerald hover glow",
+          "seconds": 0.45,
+          "model": "neon_doom_torso_v1",
+          "sounds": [{ "at": 0.05, "name": "arcane hum" }]
+        },
+        {
+          "id": "doom-fly-loop",
+          "role": "loop",
+          "label": "Steady menacing aerial hover (3rd-person cape billows)",
+          "seconds": 2.0,
+          "model": "neon_doom_torso_v1",
+          "sounds": []
+        }
+      ]
+    },
+    {
+      "id": "gauntlet-beam",
+      "label": "Kirby Crackle Gauntlet Beam",
+      "icon": "use",
+      "universal": false,
+      "fp": true,
+      "explain": "Ref: 9/10 gauntlet.png — blazing white-emerald core with boiling pitch-black Kirby Crackle dots, fixed for 3rd-person volume + burning wall breach.",
+      "chain": [
+        {
+          "id": "beam-charge",
+          "role": "enter",
+          "label": "Twin palm projector ignites emerald core + first black Kirby dots orbit wrist",
+          "seconds": 0.35,
+          "model": "neon_doom_gauntlets_v1",
+          "sounds": [{ "at": 0.04, "name": "crackle charge" }]
+        },
+        {
+          "id": "beam-fire-3p",
+          "role": "loop",
+          "label": "Volumetric 3D Kirby Crackle beam fires (reads thick from every 3rd-person angle)",
+          "seconds": 1.6,
+          "model": "neon_doom_kirby_beam_3p_v1",
+          "variants": [
+            { "id": "single-beam", "label": "Single Gauntlet Kirby Beam (3rd-person volumetric)" },
+            { "id": "twin-beam", "label": "Twin Parallel Kirby Beams (never crossing)" }
+          ],
+          "sounds": [{ "at": 0.0, "name": "kirby crackle beam" }]
+        },
+        {
+          "id": "beam-wall-burn",
+          "role": "leave",
+          "label": "Leaves lingering Kirby Crackle Destruction Particle Wall burning along sliced blocks",
+          "seconds": 2.4,
+          "model": "neon_doom_kirby_wall_burn_v1",
+          "sounds": [{ "at": 0.1, "name": "stone sear & crackle" }]
+        }
+      ]
+    },
+    {
+      "id": "crackle-sphere",
+      "label": "Kirby Crackle Sphere",
+      "icon": "charge",
+      "universal": false,
+      "explain": "Ref: 9/10 sphere.png — dense boiling black-dot emerald sphere expanding ahead of gauntlets.",
+      "chain": [
+        {
+          "id": "sphere-form",
+          "role": "loop",
+          "label": "Volumetric 3D black-dot Kirby Crackle orb swells and pulses",
+          "seconds": 1.8,
+          "model": "neon_doom_kirby_sphere_v1",
+          "sounds": [{ "at": 0.05, "name": "sphere pulse" }]
+        }
+      ]
+    },
+    {
+      "id": "crackle-nova",
+      "label": "Kirby Crackle Burst & Floor Scorch",
+      "icon": "attack",
+      "universal": false,
+      "explain": "Ref: 9/10 nova-go.png — expanding dome of black-dot plasma leaving a glowing Kirby Crackle ground carpet & wall curtains.",
+      "chain": [
+        {
+          "id": "nova-detonate",
+          "role": "enter",
+          "label": "White-emerald shockwave dome with rim-lit black Kirby orbs erupts outward",
+          "seconds": 0.9,
+          "model": "neon_doom_kirby_nova_floor_v1",
+          "sounds": [{ "at": 0.0, "name": "kirby nova burst" }]
+        },
+        {
+          "id": "nova-afterburn",
+          "role": "leave",
+          "label": "Boiling Kirby Crackle floor carpet & destruction particle walls linger and fade",
+          "seconds": 2.5,
+          "model": "neon_doom_kirby_wall_burn_v1",
+          "sounds": []
+        }
+      ]
+    }
+  ],
+  "links": [
+    { "from": "gauntlet-beam", "to": "crackle-nova", "type": "can-follow" },
+    { "from": "crackle-sphere", "to": "crackle-nova", "type": "follows" },
+    { "from": "hover-flight", "to": "gauntlet-beam", "type": "can-follow" },
+    { "from": "idle", "to": "hover-flight", "type": "can-follow" }
+  ]
+}

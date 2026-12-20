@@ -194,6 +194,8 @@ export function guessLinks(map: AnimMap): Link[] {
 export const KINDS = [
   { id: "rings", label: "Rings" },
   { id: "lanterns", label: "Lanterns" },
+  { id: "doom", label: "Doctor Doom" },
+  { id: "queue", label: "Queued rounds" },
   { id: "webshooters", label: "Webshooters" },
   { id: "mammoths", label: "Mammoths" },
   { id: "mobs", label: "Mobs" },

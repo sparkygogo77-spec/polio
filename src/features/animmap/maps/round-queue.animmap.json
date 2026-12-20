@@ -1,0 +1,84 @@
+{
+  "id": "round-queue",
+  "name": "Queued Modeling Rounds & Reference Lineage",
+  "project": "lanterns",
+  "kind": "queue",
+  "source": "Live model queue showing exact base model & photo reference before each Astra run",
+  "anims": [
+    {
+      "id": "wave-a-raygun",
+      "label": "Wave A · Ray Gun Solo (Med)",
+      "icon": "use",
+      "universal": false,
+      "explain": "Base: neon_gun_raygun_v3 + CoD side & green-ring ADS ref. Isolated 1-chat Medium test (3 variants + ADS check) to verify regression fix.",
+      "chain": [
+        { "id": "q-rg-1", "role": "step", "label": "Variant A: Classic Atomic Crimson (true green-ring ADS sight)" },
+        { "id": "q-rg-2", "role": "step", "label": "Variant B: Porter's X2 Pack-a-Punch (chrome & cyan-magenta plasma)" },
+        { "id": "q-rg-3", "role": "step", "label": "Variant C: Prototype Brass & Gunmetal (emerald sight)" }
+      ]
+    },
+    {
+      "id": "wave-a-glrings",
+      "label": "Wave A · 4 New Green Lantern Rings (Med)",
+      "icon": "charge",
+      "universal": false,
+      "explain": "Base: 9/10 ring_c_polished (481 boxes exact voxel resolution). 100% GREEN Lantern rings ONLY — zero other spectrum colors.",
+      "chain": [
+        { "id": "q-gl-1", "role": "step", "label": "Oa Guardian Crown (blackstone + twin-rail gold + emerald core)" },
+        { "id": "q-gl-2", "role": "step", "label": "Emerald Knight Armory (dark steel + octagonal emerald bezel)" },
+        { "id": "q-gl-3", "role": "step", "label": "Hard-Light Lattice (basalt + glowing green energy channels)" },
+        { "id": "q-gl-4", "role": "step", "label": "Ancient Carved Oa Signet (mossy carved stone + antique gold)" }
+      ]
+    },
+    {
+      "id": "wave-a-gunshigh",
+      "label": "Wave A · 3 Guns × 2 Variants + ADS (High)",
+      "icon": "attack",
+      "universal": false,
+      "explain": "Refs: AK-47, M4A1 SOPMOD, Barrett M82A1 side + ADS sight pictures. High effort on 3 focused gun families (6 total variants).",
+      "chain": [
+        { "id": "q-gh-1", "role": "step", "label": "AK-47 Classic Wood (iron leaf/post ADS) + Tactical Zenitco (holo ADS)" },
+        { "id": "q-gh-2", "role": "step", "label": "M4A1 Classic Iron (peep/triangle ADS) + SOPMOD Block II Suppressed (red-dot ADS)" },
+        { "id": "q-gh-3", "role": "step", "label": "Barrett M82A1 Classic .50 (mil-dot scope ADS) + M107A1 Urban Suppressed" }
+      ]
+    },
+    {
+      "id": "wave-a-kirby",
+      "label": "Wave A · Doom Kirby Crackle & Walls (High)",
+      "icon": "fly",
+      "universal": false,
+      "explain": "Base: 9/10 doomperfect-1-power (gauntlet/twin/sphere/nova-go). 3rd-person volumetric Kirby Crackle beams + burning destruction particle walls.",
+      "chain": [
+        { "id": "q-dk-1", "role": "step", "label": "3rd-Person Gauntlet & Twin Kirby Crackle Beams (volumetric black dots in green light)" },
+        { "id": "q-dk-2", "role": "step", "label": "Kirby Crackle Destruction Particle Wall (sliced glowing stone + clinging crackle curtain)" },
+        { "id": "q-dk-3", "role": "step", "label": "Kirby Crackle Containment Sphere + Ground Scorch Carpet & Blast Wall" }
+      ]
+    },
+    {
+      "id": "wave-b-mobs",
+      "label": "Wave B · New Mobs Med vs High (3 each)",
+      "icon": "walk",
+      "universal": false,
+      "explain": "Queued next right after Wave A: 3 mobs on Medium (MIB Secret Agent Villager, Angler Stalker, Wizard Defender) vs 3 mobs on High (Abyssal Leviathan, Horned Wendigo, Bone Tyrant).",
+      "chain": [
+        { "id": "q-mb-med", "role": "step", "label": "Med Pack (3 mobs): MIB Secret Agent Villager, Deep Angler Stalker, Wizard Defender" },
+        { "id": "q-mb-high", "role": "step", "label": "High Pack (3 mobs): Abyssal Leviathan, Horned Wendigo Stalker, Bone-Plated Tyrant" }
+      ]
+    },
+    {
+      "id": "wave-b-heavyhigh",
+      "label": "Wave B · High Heavy-Load Endurance Test",
+      "icon": "idle",
+      "universal": false,
+      "explain": "Queued after Wave A+Mobs: 10–12 mixed guns (with ADS variants), new Green Lantern rings & mobs in ONE High chat to measure High's ceiling vs Medium.",
+      "chain": [
+        { "id": "q-hh-1", "role": "step", "label": "High heavy-load single-shot benchmark (logged to astra-usage-log.json)" }
+      ]
+    }
+  ],
+  "links": [
+    { "from": "wave-a-raygun", "to": "wave-b-heavyhigh", "type": "can-follow" },
+    { "from": "wave-a-gunshigh", "to": "wave-b-heavyhigh", "type": "follows" },
+    { "from": "wave-a-kirby", "to": "wave-b-mobs", "type": "can-follow" }
+  ]
+}
