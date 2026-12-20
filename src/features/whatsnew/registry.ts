@@ -21,6 +21,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id: "slide-feel-anim-fov", find: "[data-left-physics-rail]", text: "Smooth 1P slide hand animation (left hand drops, gun extends & cants), zero walk-bob, Start/Peak/End FOV curve, and hipfire spread inside 🏃 Move", since: "codex/slidefeel" },
   { id: "cross-model-usage-chart", find: "[data-allinone-cpanel]", text: "Cross-Model Live Usage Chart in C-Panel Usage: compare Neon, Astra Med/High, Opus, and Fable with one-click filters", since: "codex/modelusage" },
   { id: "sandui-magnetic-doom", find: "[data-sandui-edit-folder]", text: "Magnetic C-Panel rail buttons (including permanent green Doom), right-click pin/rate/remove, and collapsible bottom Edit folder", since: "codex/sandui" },
   { id: "ads-sight-breathing", find: "[data-held-tools]", text: "Centered ADS sights across stretched parts and smooth natural figure-8 breathing that steadies on aim", since: "codex/sightbreath" },
