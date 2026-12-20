@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-20T00:18:00Z",
+  "added": [
+    {
+      "words": "The C-Panel keeps the selected coordinator when its display name changes. The recipient on Send also gets your pictures. Open Saved notes to see earlier messages across seats in this browser.",
+      "where": "[data-void-input]",
+      "open": [],
+      "in": "C → Messages"
+    }
+  ],
+  "removed": []
+}

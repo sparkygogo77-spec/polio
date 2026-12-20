@@ -10,8 +10,8 @@
  */
 import * as React from "react";
 import { useDraft, DRAFT_PREFIX } from "@/features/agents/park/promptPictures";
-import { keepSentNotes, answeredOf, isAnswered, useSentNotes, type NoteTo } from "../coordpanel/sentNotes";
-import { chatsToWrite, foldNotes } from "../coordpanel/allChats";
+import { keepSentNotes, answeredOf, useSentNotes, type NoteTo } from "../coordpanel/sentNotes";
+import { chatsToWrite } from "../coordpanel/allChats";
 import { NotesJump, NotesRound, ToWhom } from "../coordpanel/ToWhom";
 import { UsageStrip } from "../coordpanel/UsageStrip";
 import { keepNotePics, picKey } from "../coordpanel/noteKeep";
@@ -325,7 +325,11 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   /* 📝 NOTES2 (J, 10 Dec: "it should honestly save as a note instead of me sending it away into oblivion"): a send keeps
      what was in the line as notes in the stack above it (coordpanel/sentNotes), then empties the line. */
   /* 📝 NOTES3 (J, 11 Dec: "my tags are missing"): each note keeps the tag of the chat it went to. */
-  const coordTo: NoteTo | undefined = coord ? { id: coord.id, label: [coord.emoji, coord.code || name || coord.name].filter(Boolean).join(" ") } : undefined;
+  const [pickTo, setPickTo] = React.useState<string | null>(null);
+  const writeList = React.useMemo(() => chatsToWrite(feed, coord?.id), [feed, coord?.id]);
+  const picked = !toChat && pickTo ? writeList.find((c) => c.id === pickTo) : undefined;
+  const recipient = picked ?? coord;
+  const coordTo: NoteTo | undefined = recipient ? { id: recipient.id, label: [recipient.emoji, recipient.code || name || coord?.name].filter(Boolean).join(" ") } : undefined;
   /* 📝 NOTES4 (J, 11 Dec 07:58: "it needs to be inline and shown and hoverable again"): each sent note keeps its pictures,
      shrunk, in the browser's big store, so its red picture chips still show them big on hover. */
   const dropRef = React.useRef<LinePic[]>([]);
@@ -341,9 +345,6 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const ink = useInk();
   const lineColoured = lineColours(text).map((l) => (l.n ? { ...l, colour: ink(stackBase.lines + l.n - 1) } : l));
   const [busy, setBusy] = React.useState(false);
-  /* 🧭 FABLEPANEL: who the box writes to (null: the coordinator), and every chat it can write to. */
-  const [pickTo, setPickTo] = React.useState<string | null>(null);
-  const writeList = React.useMemo(() => chatsToWrite(feed, coord?.id), [feed, coord?.id]);
   const [says, setSays] = React.useState("");
   /* 🎛️ PANEL2: a "Saved …" or "Answered …" is not a warning: it never stands over the line. */
   const sayBad = !!says && !/^(Saved|Answered)/.test(says);
@@ -393,21 +394,21 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   /* ✍️ WORDS (J, 18 Nov 2026: "Shouldnt have to type to send to a new chat"): Send and New chat both carry the kept
      edits with or without typed words; New chat asks the coordinator for a new chat with all of it. */
   const sendEdits = async (words: string, ask?: "new-chat" | "new-coordinator") => {
-    if (!coord) return;
+    if (!recipient) return;
     setBusy(true); setSays("");
-    const press = pressOf(kept, keptPics, words, coord.id, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname }, ask);
+    const press = pressOf(kept, keptPics, words, recipient.id, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname }, ask);
     let r = await post(`${HELPER_ORIGIN}/lanes/press`, press, true, 20_000);
     if (!r.ok && refusedRename(r.says)) r = await post(`${HELPER_ORIGIN}/lanes/press`, withoutRenames(press), true, 20_000);
     setBusy(false);
     if (!r.ok) { useKept.setState({ failed: r.says }); setSays(`${r.says} Your words and ${kept.length === 1 ? "edit are" : `${kept.length} edits are`} kept: press Send again.`); return; }
-    const row: SaidLine = { at: new Date().toISOString(), kind: ask ?? "say", text: sentWords(kept, words), to: coord.id };
+    const row: SaidLine = { at: r.at || new Date().toISOString(), kind: ask ?? "say", text: sentWords(kept, words), to: recipient.id };
     const next = [...readSaid(), row].slice(-60);
     /* 🌱 GROW: the edits that went stay on the board as ghosts until they are built. */
     keepSent(kept, r.at, (bx) => toPage(bx));
     keepSaid(next); setSaid(readSaid()); sentText(); clearKept();
     if (ask === "new-coordinator") setToNew(false);
     stuck.current = true;
-    setSays(ask === "new-coordinator" ? "Saved: the coordinator starts a new coordinator with every edit on its next turn." : SAY_WHEN);
+    setSays(ask === "new-coordinator" ? "Saved the request for a new coordinator." : SAY_WHEN);
   };
   /* 🪐 SKY (J, 18 Nov, 6:26 pm): New chat is a checkbox now: the next Send starts a new coordinator with the words as
      its brief (carrying this one's work), then the box unticks itself. */
@@ -535,9 +536,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const pic = Number.isFinite(tag) ? drop.find((p) => p.tag === tag) : undefined;
     setInlineBig((was) => (pic ? (was?.n === tag ? was : { src: picSrc(pic), n: tag }) : null));
   };
-  const foldedLines = usePark((s) => s.items).filter((p) => p.line && p.target === coord?.id);
+  const foldedLines = usePark((s) => s.items).filter((p) => p.line && p.target === recipient?.id);
   const chatOf = React.useCallback((id: string) => (coord && id === coord.id ? coord : feed?.coordinators.flatMap((c) => c.chats).find((x) => x.id === id) ?? null), [coord, feed]);
-  const draftOf = (): Omit<Parked, "id" | "at"> | null => (coord && (text.trim() || kept.length || pictureCount) ? { text: text.trim(), target: coord.id, targetName: name || coord.code || coord.name || "", edits: kept, pics: keptPics, pictures: [...drop, ...clipped.map(({ id: _id, ...p }) => p)] } : null);
+  const draftOf = (): Omit<Parked, "id" | "at"> | null => (coordTo && (text.trim() || kept.length || pictureCount) ? { text: text.trim(), target: coordTo.id, targetName: coordTo.label, edits: kept, pics: keptPics, pictures: [...drop, ...clipped.map(({ id: _id, ...p }) => p)] } : null);
   const parkNow = (): boolean => {
     const d = draftOf();
     if (!d || busy) return false;
@@ -581,7 +582,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const pics = await saidPics(items);
     /* ✉ MSGBOX: with the pictures drawn on their lines, the rows that only name them are left out of what J sees. */
     const shown = pics ? words.split("\n").filter((r) => !/^\(pictures? [\d, ]+ below\)$/.test(r.trim()) && !/^\d+\. Picture J added\b/.test(r.trim())).join("\n") : words;
-    const next = [...readSaid(), { at: new Date().toISOString(), kind: note ? "note" : "say", text: shown, to: items[0]!.target, ...(pics ? { pics } : {}) } as SaidLine].slice(-60);
+    const next = [...readSaid(), { at: r.at || new Date().toISOString(), kind: note ? "note" : "say", text: shown, to: items[0]!.target, ...(pics ? { pics } : {}) } as SaidLine].slice(-60);
     keepSaid(next); setSaid(readSaid()); stuck.current = true;
     setSays(note ? `Saved as a note${made.press.kind === "markup" ? " with its pictures" : ""}. ${SAY_WHEN}` : items.length > 1 ? `Saved: ${items.length} parked prompts went as one message. ${SAY_WHEN}` : SAY_WHEN);
     return true;
@@ -595,16 +596,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const modelNotes = useLiveSessions().reduce((n, s) => n + s.corrections.length, 0);
   const send = async (kind: "say" | "note" | "new-chat" | "answer", answerId: string | null = null) => {
     const typed = text.trim();
-    /* 🧭 FABLEPANEL: with a chat picked in "To", Send goes straight to that chat (the Helper's "say" press). */
-    if (kind === "say" && pickTo && coord && pickTo !== coord.id && !toChat && typed && !busy) {
-      const to = writeList.find((c) => c.id === pickTo);
-      setBusy(true); setSays("");
-      const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: pickTo, text: expandRefs(typed) }, true);
-      setBusy(false);
-      if (!r.ok) { setSays(r.says); return; }
-      const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: typed, to: pickTo } as SaidLine].slice(-60);
-      keepSaid(next); setSaid(readSaid()); sentText({ id: pickTo, label: [to?.emoji, to?.code].filter(Boolean).join(" ") });
-      setSays(`Sent to ${to?.code ?? "the chat"}. It reads it on its next turn.`);
+    // A picked chat uses the same picture and markup path as the default recipient.
+    if (pickTo && !toChat && !picked && (kind === "say" || kind === "note")) {
+      setPickTo(null);
+      setSays("That chat is unavailable. Your draft is here. Check the recipient before sending.");
       return;
     }
     /* 🎚 RATESEND2: a line naming a round (`@r1`) is that round's answer: its scores go as the round's Send. */
@@ -644,7 +639,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       const r = await post(ANSWER_URL, { id: aid, answer: answerWithPictures(words) });
       if (!r.ok) { setSays(`${r.says} The pictures went as a note.`); return; }
       sentText(); clearKept(); clearPictures();
-      setSays("Answered, with your pictures. The coordinator reads it on its next turn.");
+      setSays("Answered with your pictures.");
       return;
     }
     if (toNew && kind === "say" && (kept.length || pictureCount || chips.length)) { setSays("Keep the images here and send to the current coordinator first. Reference the saved note in the Neon brief."); return; }
@@ -659,25 +654,26 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (kind === "say" && kept.length && !busy && coord) return sendEdits(words, toNew ? "new-coordinator" : undefined);
     if (kind === "new-chat" && kept.length && !busy && coord) return sendEdits(words, "new-chat");
     if (kind === "say" && many) return sendLines();
-    if (busy || !typed || !coord) return;
+    if (busy || !typed || !coord || !recipient) return;
     const aid = answerId ?? question?.id ?? null;
     if (kind === "answer" && !aid) return;
     setBusy(true); setSays("");
     const r = kind === "answer"
       ? await post(ANSWER_URL, { id: aid!, answer: words })
-      : await post(`${HELPER_ORIGIN}/lanes/press`, { kind, target: kind === "note" && question ? question.id : coord.id, text: words }, true);
+      : await post(`${HELPER_ORIGIN}/lanes/press`, { kind, target: kind === "note" && question ? question.id : recipient.id, text: words }, true);
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
-    const row: SaidLine = { at: new Date().toISOString(), kind, text: words, to: coord.id };
+    const row: SaidLine = { at: r.at || new Date().toISOString(), kind, text: words, to: recipient.id };
     const next = [...readSaid(), row].slice(-60);
     keepSaid(next); setSaid(readSaid()); sentText();
     stuck.current = true;
-    setSays(kind === "answer" ? "Answered. The coordinator reads it on its next turn." : SAY_WHEN);
+    setSays(kind === "answer" ? "Answered." : `Saved for ${recipient.code || "the coordinator"}. Waiting for a reply.`);
   };
   /* 🧩 SETPICK 4 part F1: a line for the open round's chat, tagged as SETPICK 3's line box tagged it; kept edits,
      pictures and a new coordinator still go the box's own way. */
   const chatCode = toChat ? toChat.chat.code || toChat.chat.name : "";
   const forChat = !!toChat && !kept.length && !pictureCount && !toNew && !foldedLines.length;
+  const sendLabel = forChat ? chatCode : recipient?.code || "coordinator";
   const sendToChat = async () => {
     if (!busy && tokensIn(text).some((t) => t.kind === "round")) { setBusy(true); const said = await sendRoundsInPrompt(text.trim()); setBusy(false); if (said != null) { setSays(said); if (said.startsWith("Sent as")) sentText(); return; } }
     const words = expandRefs(text.trim());
@@ -687,9 +683,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: toChat.chat.id, text: `${chatCode}, ${questionContext(toChat.about, useShownOption.getState().shown)}: ${words}` }, true);
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
-    const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: toChat.chat.id } as SaidLine].slice(-60);
+    const next = [...readSaid(), { at: r.at || new Date().toISOString(), kind: "say", text: words, to: toChat.chat.id } as SaidLine].slice(-60);
     keepSaid(next); setSaid(readSaid()); sentText({ id: toChat.chat.id, label: [toChat.chat.emoji, chatCode].filter(Boolean).join(" ") });
-    setSays(`Sent. The coordinator relays it to ${chatCode}.`);
+    setSays(`Saved for ${chatCode}. Waiting for a reply.`);
   };
   React.useEffect(() => { if (toChat?.focus) typing.current?.focus(); }, [toChat?.focus]);
   /* 🔤 CHATTEXT Part 2, P2.1: whose end-of-turn questions show here (the coordinator first, then the chats it runs); a
@@ -703,7 +699,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (!r.ok) return r.says;
     const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: id } as SaidLine].slice(-60);
     keepSaid(next); setSaid(readSaid()); stuck.current = true;
-    setSays(id === coord?.id ? SAY_WHEN : "Sent. The chat reads your answer on its next turn.");
+    setSays(SAY_WHEN);
     return null;
   };
   /* 💬 QHUB5 Part 2: the question card's place: right under the coordinator's newest message (its last "them" line). */
@@ -737,7 +733,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const key = (kind: "say" | "note" | "new-chat" | "answer", words: string, primary = false) => {
     const off = busy || !coord || (!text.trim() && !(modelNotes && kind !== "answer") && !((kind === "say" || kind === "new-chat") && kept.length) && !((kind === "say" || kind === "note") && pictureCount) && !((kind === "say" || kind === "note") && foldedLines.length));
     return (
-      <button key={kind} type="button" data-void-send={kind} disabled={off} onClick={() => void send(kind)}
+      <button key={kind} type="button" data-void-send={kind} disabled={off} onClick={() => void (kind === "say" && forChat ? sendToChat() : send(kind))}
         className={primary ? moltenKeyClass(colour.block) : undefined}
         style={{ ...(primary ? (moltenSeed(`${coord?.id ?? "void"}:send`) as React.CSSProperties) : {}), height: 26, padding: "0 11px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, textShadow: EDGE, background: primary ? undefined : "transparent", border: `1px solid ${primary ? colour.inner : "rgba(255,255,255,.22)"}`, opacity: off ? 0.45 : 1, filter: primary ? [colour.turn ? `hue-rotate(${colour.turn}deg)` : "", colour.filter ?? ""].join(" ").trim() || undefined : undefined }}>
         {primary ? <span data-molten="" /> : null}<span>{words}</span>
@@ -822,8 +818,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   }, [coord, lastThem, feed]);
   const sentList = useSentNotes((st) => st.list);
   const [answered, sentTo] = answeredOf(sentList, lastAt);
-  /* 🧭 FABLEPANEL: the notes the coordinator took, folded in one round; the new ones stay up. */
-  const fold = React.useMemo(() => foldNotes(sentList, (n) => isAnswered(n, lastAt)), [sentList, lastAt]);
+  // The chat log is scoped to this seat. Keep unanswered notes from other seats reachable too.
   const [roundOpen, setRoundOpen] = React.useState(false);
   const jumpToRound = () => { setRoundOpen(true); requestAnimationFrame(() => list.current?.querySelector("[data-void-notes-round]")?.scrollIntoView({ block: "nearest", behavior: "smooth" })); };
   React.useEffect(() => { if (bare) setAnswered(answered, sentTo); }, [bare, answered, sentTo]);
@@ -853,8 +848,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               ? <div key={i} data-void-row={i} data-void-typed-line={l.n || undefined} data-void-row-off={i !== caretLine && lineColoured.length > 1 ? "" : undefined} style={{ color: lineLook.color ?? l.colour, visibility: i !== caretLine && lineColoured.length > 1 ? "hidden" : undefined }}><InlineParts line={l.text} pics={drop} />{"\u200b"}</div>
               : <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} />{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{bare ? null : "\u200b"}
           </div>
-          <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={toChat ? `Say something to ${chatCode}` : question ? `Answer, or say something to ${who}` : `Say something to ${who}`} data-void-to={toChat ? toChat.chat.id : undefined}
-            placeholder={toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : pickTo && pickTo !== coord?.id ? `Say something to ${writeList.find((c) => c.id === pickTo)?.code ?? "the chat"}` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
+          <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={question && !forChat ? `Answer, or say something to ${sendLabel}` : `Say something to ${sendLabel}`} data-void-to={forChat ? toChat?.chat.id : recipient?.id}
+            placeholder={forChat && toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${sendLabel}`}
             value={text} rows={bare ? 1 : 2} onChange={(e) => typedOn(e.target)} onSelect={(e) => lineOf(e.currentTarget)}
             onMouseMove={(e) => pointAt(e.clientX, e.clientY)} onMouseLeave={() => setInlineBig(null)}
             onKeyDown={(e) => {
@@ -941,7 +936,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {(askAfter.get(i) ?? []).map(askRow)}
         </React.Fragment>))}
         {cardAfter < 0 && card ? <li data-void-card-under="" style={{ listStyle: "none" }}>{card}</li> : null}
-        {!bare || open ? <NotesRound notes={fold.folded} open={roundOpen} onToggle={() => setRoundOpen((v) => !v)} tone={colour.outer} /> : null}
+        {!bare || open ? <NotesRound notes={sentList} hide={hide} open={roundOpen} onToggle={() => setRoundOpen((v) => !v)} tone={colour.outer} /> : null}
         {coord && (!bare || open) ? <LiveReply id={coord.id} prefs={textPrefs} messages={themTexts} scrub={hide} onGrow={atFoot} /> : null}
         {/* NoteMass removed per J's 2026-12-19 markup note ("delete") */}
       </ol>
@@ -950,7 +945,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           it"): a slim tab at the top; open, the strip floats over the messages and takes no room from them. */}
       {/* 🔤 CHATTEXT Part 5, P5.2: up and down through the open questions, with their count. */}
       {open ? <AskJump list={list} count={openCount} tone={colour.outer} onBottom={toBottom} /> : null}
-      {!bare || open ? <NotesJump count={fold.folded.length} tone={colour.outer} onJump={jumpToRound} /> : null}
+      {!bare || open ? <NotesJump count={sentList.length} tone={colour.outer} onJump={jumpToRound} /> : null}
       {unseen && open ? (
         <button type="button" data-void-unseen={unseen} onClick={toBottom}
           style={{ position: "absolute", zIndex: 2, right: 14, bottom: 118, padding: "2px 10px", borderRadius: 999, fontSize: 11, fontWeight: 800, color: "#000", background: colour.inner, boxShadow: `0 0 10px ${colour.outer}` }}>
@@ -958,11 +953,11 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         </button>
       ) : null}
       {question && open && !toChat ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
-      <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
+      <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void (forChat ? sendToChat() : send(question ? "answer" : "say")); }}
         style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", padding: bare ? (open ? "4px 0 0 10px" : 0) : "8px 10px 9px", gap: bare && !open ? 0 : 6, background: bare ? "#000" : "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
         {/* 🪟 BEZEL part 3: shut, the panel is its line alone (and the edit stack when asked); the rest shows open. */}
         {bare && !open ? null : <ParkTray chatOf={chatOf} busy={busy} onEdit={editParked} onSend={sendParked} />}
-        {bare && !open || toChat ? null : <ToWhom list={writeList} pick={pickTo} onPick={setPickTo} tone={colour.outer} />}
+        {bare && !open || toChat || toNew ? null : <ToWhom list={writeList} pick={pickTo} onPick={setPickTo} tone={colour.outer} />}
         {/* 🪐 SKY (edit 13): three equal big boxes: Mark up's kept edits, then question pictures and rounds. */}
         {/* J, 22 Nov ("trying to type in the prompt box here expands the existing changes instead of clearing the box for me"): his kept edits are chips on the panel's bottom line (coordpanel/LineQueue), so the box he types in opens empty; the boxes here are question pictures and rounds only. */}
         {/* 🔤 CHATTEXT Part 2, P2.2: the strip of pictures and rounds is a dropdown at the top of the black box now (StripDrop). */}
@@ -1008,14 +1003,14 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           ) : null}
           {/* 🎛️ PANEL2: where Send goes, one small dropdown (no tick box, no second text box: these words are the brief). */}
           <select data-void-new-coord={toNew || "off"} aria-label="Send to" title="Send to this coordinator or queue a brief for Neon and Opus" value={toNew || ""}
-            onChange={(e) => setToNewMode(e.target.value === "carry" || e.target.value === "fresh" ? e.target.value : false)}
+            onChange={(e) => { setPickTo(null); setToNewMode(e.target.value === "carry" || e.target.value === "fresh" ? e.target.value : false); }}
             style={{ ...PICK_LOOK, marginRight: 0, maxWidth: 96, color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "#000", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}` }}>
-            <option value="">To {coord?.code || "this coordinator"}</option>
+            <option value="">To {sendLabel}</option>
             <option value="carry">Neon · continue</option>
             <option value="fresh">Neon · fresh</option>
           </select>
           {question ? key("answer", "Answer", true) : null}
-          {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
+          {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${sendLabel}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
           </span>
         </span>
         {/* 🎛️ PANEL2 (J's e3, "remove warning now"): "Saved on your PC. The coordinator reads it on its next turn…" no

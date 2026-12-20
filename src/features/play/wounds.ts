@@ -19,6 +19,7 @@ export class Wounds {
   private next = 0;
   private holes: THREE.Object3D[] = [];
   private mats = new Map<string, THREE.MeshLambertMaterial>();
+  private holeMats = new Map<string, THREE.MeshBasicMaterial>();
   private heads = new Map<string, number>();
   private gone: Gone[] = [];
   bursts = 0; made = 0; stopped = 0;
@@ -93,11 +94,61 @@ export class Wounds {
     const a = new THREE.Mesh(UNIT, this.mat(inside[0]!)), b = new THREE.Mesh(UNIT, this.mat(inside[1] ?? inside[0]!)); a.scale.set(s, s * 0.25, s); b.scale.set(s * 0.35, s * 0.45, s * 0.35); g.add(a, b);
     g.position.copy(at); pin(g, on); return g;
   }
-  /** The hole: a ring of what is inside round a dark middle, lying on the skin, carried by the part it is in. */
+  /** Crisp 16x16 pixel-art jagged wound decal matching the real Minecraft mod look (works in browser & Node tests). */
+  private holeMat(colours: string[], dent: boolean, variant: number) {
+    const key = `${dent ? "d" : "w"}:${colours.join(",")}:${variant}`;
+    let m = this.holeMats.get(key);
+    if (m) return m;
+    const S = 16, data = new Uint8Array(S * S * 4);
+    const rgb = (hex: string) => {
+      const col = new THREE.Color(hex).convertLinearToSRGB();
+      return [Math.round(col.r * 255), Math.round(col.g * 255), Math.round(col.b * 255)];
+    };
+    const outer = rgb(colours[0] ?? "#7a1010"), rim = rgb(colours[1] ?? "#4a0909"), core = rgb(dent ? "#282522" : "#120404");
+    const seed = (variant * 73 + 19) & 255;
+    const h = (x: number, y: number) => Math.sin((x + seed) * 12.9898 + (y + seed * 0.5) * 78.233) * 43758.5453;
+    const rnd = (x: number, y: number) => { const v = h(x, y); return v - Math.floor(v); };
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = x - 7.5, dy = y - 7.5;
+        const dist = Math.hypot(dx, dy);
+        const angle = Math.atan2(dy, dx);
+        const jag = (rnd(x, y) - 0.5) * 2.1 + Math.sin(angle * 5 + seed) * 0.85;
+        const r = dist + jag;
+        let px: number[] | null = null;
+        if (r < (dent ? 2.8 : 2.9)) px = core;
+        else if (r < (dent ? 4.4 : 4.8)) px = rim;
+        else if (r < (dent ? 5.4 : 6.4)) px = outer;
+        else if (!dent && dist < 7.6 && rnd(x * 3, y * 3) > 0.84) px = outer;
+        if (px) {
+          const o = (y * S + x) * 4;
+          data[o] = px[0]!; data[o + 1] = px[1]!; data[o + 2] = px[2]!; data[o + 3] = 255;
+        }
+      }
+    }
+    const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.holeMats.set(key, m);
+    return m;
+  }
+  /** The hole: a jagged pixel-art wound crater with recessed core, flush on the limb (never sticking off the edge). */
   private hole(on: THREE.Object3D, at: THREE.Vector3, n: THREE.Vector3, s: number, colours: string[], dent: boolean) {
     const g = new THREE.Group(); g.name = "wound_hole";
-    if (!dent) for (const [x, y, w, h, c] of [[0, 1, 3, 1, 0], [0, -1, 3, 1, 1], [1, 0, 1, 1, 0], [-1, 0, 1, 1, 1]] as const) { const m = new THREE.Mesh(UNIT, this.mat(colours[c % colours.length]!)); m.position.set((x * s) / 1.6, (y * s) / 1.6, 0); m.scale.set((w * s) / 1.6, (h * s) / 1.6, s * 0.35); g.add(m); }
-    const dark = new THREE.Mesh(UNIT, this.mat(dent ? colours[0]! : "#1a0c0b")); dark.scale.set(s * 0.75, s * 0.75, s * 0.16); g.add(dark);
+    const w = Math.min(s * 1.45, 0.24);
+    const variant = this.holes.length % 4;
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(w, w), this.holeMat(colours, dent, variant));
+    decal.position.z = 0.004;
+    g.add(decal);
+    if (!dent) {
+      const cavity = new THREE.Mesh(UNIT, this.mat("#120404"));
+      cavity.scale.set(w * 0.34, w * 0.34, 0.012);
+      cavity.position.z = -0.002;
+      g.add(cavity);
+    }
     g.traverse((o) => { o.raycast = () => {}; });
     g.position.copy(at); g.lookAt(at.clone().add(n)); pin(g, on);
     this.holes.push(g); if (this.holes.length > HOLES) this.holes.shift()!.removeFromParent();
@@ -129,7 +180,7 @@ export class Wounds {
     return moving;
   }
   info() { return { holes: this.holes.length, loose: this.bits.filter((b) => b.on).length, bursts: this.bursts, made: this.made, stopped: this.stopped, headless: this.gone.length }; }
-  dispose() { for (const g of this.gone) g.undo(); this.gone = []; for (const h of this.holes) h.removeFromParent(); this.holes = []; this.group.removeFromParent(); this.mesh.material.dispose(); this.mesh.dispose(); for (const m of this.mats.values()) m.dispose(); }
+  dispose() { for (const g of this.gone) g.undo(); this.gone = []; for (const h of this.holes) h.removeFromParent(); this.holes = []; this.group.removeFromParent(); this.mesh.material.dispose(); this.mesh.dispose(); for (const m of this.mats.values()) m.dispose(); for (const m of this.holeMats.values()) { m.map?.dispose(); m.dispose(); } this.holeMats.clear(); }
 }
 
 /** Keeps where it is in the world, and its size, on a part that may be scaled. */

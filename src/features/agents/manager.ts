@@ -131,8 +131,15 @@ export function numberOf(name: string): number | null {
   const m = /(\d+)/.exec(name);
   return m ? Number(m[1]) : null;
 }
-/** A coordinator's own chat: the feed says so (`kind`), or says nothing and its name does; always with a number. */
-export const isCoordinatorChat = (x: LaneChat) => (x.kind === "coordinator" || (!x.kind && /coordinator/i.test(x.realName ?? x.name))) && /coordinator/i.test(x.realName ?? x.name) && numberOf(x.realName ?? x.name) !== null;
+/** A display name such as "Astra A1" can change independently of the C96 seat. */
+function coordinatorNumber(x: LaneChat): number | null {
+  if (x.kind && x.kind !== "coordinator") return null;
+  const code = /^C(\d+)$/i.exec(x.code?.trim() ?? "");
+  if (x.kind === "coordinator" && code) return Number(code[1]);
+  const name = x.realName ?? x.name;
+  return /coordinator/i.test(name) ? numberOf(name) : null;
+}
+export const isCoordinatorChat = (x: LaneChat) => coordinatorNumber(x) !== null;
 
 const STATE_RANK: Record<ChatState, number> = { need: 0, work: 1, rest: 2, done: 3, park: 4 };
 
@@ -184,7 +191,7 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
     if (col) ownColours.set(c.id, col);
   }
   if (coords.length) {
-    const num = (x: LaneChat) => numberOf(x.realName ?? x.name)!;
+    const num = (x: LaneChat) => coordinatorNumber(x)!;
     let live = coords.filter((x) => x.state !== "done" && !x.hidden && !isGone(x)).sort((a, b) => num(b) - num(a));
     if (!live.length) live = [[...coords].sort((a, b) => num(b) - num(a))[0]!];
     /* 🪟 BEZEL item 16 (J, 23 Nov): the current coordinator is the one holding the green seat; the highest number only when no live row says. A second, one-job coordinator (C27) no longer takes every chat and the terminal. */
@@ -627,7 +634,7 @@ export const keepInside = (p: { x: number; y: number; z: number }, view: { x: nu
 
 /** What J types in the terminal becomes one of these presses, saved for the coordinator (marks 1 and 9). */
 export type SayKind = "say" | "note" | "new-chat";
-export const SAY_WHEN = "Saved on your PC. The coordinator reads it on its next turn: nothing can reach a chat sooner.";
+export const SAY_WHEN = "Saved on your PC. Waiting for a reply.";
 
 /* ------------------------------------------------------------ BAM turn 4: delete, end, carried questions (marks 33, 41, 42, 43) */
 

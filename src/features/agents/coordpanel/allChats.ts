@@ -7,7 +7,8 @@
  */
 export interface ToChat { id: string; code: string; emoji: string; state: string; coordinator: boolean; colour?: string }
 
-type FeedLike = { coordinators: { id: string; name?: string; label?: string; code?: string; emoji?: string; colour?: string; retired?: boolean; chats: { id: string; code?: string; name?: string; emoji?: string; state?: string; helper?: boolean }[] }[] };
+type WriteRow = { id: string; code?: string; name?: string; emoji?: string; colour?: string; state?: string; helper?: boolean; hidden?: boolean; archived?: boolean; kind?: string };
+type FeedLike = { coordinators: (WriteRow & { label?: string; retired?: boolean; chats: WriteRow[] })[] };
 
 /** A real chat id: a desktop chat (`local_…`) or a cloud one; never a row still waiting to start. */
 const real = (id: string) => !!id && !id.startsWith("pending");
@@ -15,13 +16,26 @@ const real = (id: string) => !!id && !id.startsWith("pending");
 export function chatsToWrite(feed: FeedLike | null, coordId?: string): ToChat[] {
   if (!feed) return [];
   const coords = feed.coordinators.filter((c) => !c.retired && real(c.id));
-  const mine = coordId ? coords.filter((c) => c.id === coordId) : coords;
+  // A single historical container can hold several active coordinators as chat rows.
+  // The first chip must be the actual destination of an unqualified send.
+  const nested = coordId && coords.flatMap((c) => c.chats).find((x) => x.id === coordId && real(x.id) && !x.hidden && !x.archived && !x.helper && x.state !== "done");
+  const mine = coordId && !nested ? coords.filter((c) => c.id === coordId) : coords;
   const out: ToChat[] = [];
   const seen = new Set<string>();
-  for (const c of mine.length ? mine : coords) {
-    if (!seen.has(c.id)) { seen.add(c.id); out.push({ id: c.id, code: c.code ?? c.label ?? c.name ?? "Coordinator", emoji: c.emoji ?? "🧭", state: "coordinator", coordinator: true, colour: c.colour }); }
+  const addCoordinator = (c: WriteRow & { label?: string }) => {
+    if (seen.has(c.id)) return;
+    seen.add(c.id);
+    out.push({ id: c.id, code: c.code || c.label || c.name || "Coordinator", emoji: c.emoji || "🧭", state: "coordinator", coordinator: true, colour: c.colour });
+  };
+  if (nested) addCoordinator(nested);
+  for (const c of mine) {
+    if (!nested || !c.chats.some((x) => x.kind === "coordinator")) addCoordinator(c);
     for (const x of c.chats) {
-      if (!real(x.id) || x.helper || seen.has(x.id)) continue;
+      if (!real(x.id) || x.helper || x.hidden || x.archived || seen.has(x.id)) continue;
+      if (x.kind === "coordinator") {
+        if (x.state !== "done") addCoordinator(x);
+        continue;
+      }
       seen.add(x.id);
       out.push({ id: x.id, code: x.code || x.name || x.id.slice(-6), emoji: x.emoji ?? "", state: x.state ?? "", coordinator: false });
     }
