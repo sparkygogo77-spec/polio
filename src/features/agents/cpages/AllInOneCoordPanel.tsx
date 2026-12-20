@@ -6,6 +6,8 @@
  * Every box is drag-reorderable, collapsible, and resizable so J can organize freely, with
  * actively running LLMs pinned right at the top instead of boring inactive chat status.
  */
+import { Button } from "@/core/ui";
+import { LayoutControls, LaneSwitch } from "../coordpanel/RedundantPruner";
 import { Conversation } from "./Conversation";
 import * as React from "react";
 import { HELPER_ORIGIN } from "../context";
@@ -18,7 +20,7 @@ type ProviderQuota = {
 };
 type UsageChat = {
   id: string; kind: "coordinator" | "lane"; code: string; name: string; emoji: string;
-  colour: string; model: string; live: boolean; tokens: number | null; contextEnd: number | null;
+  colour: string; model: string; live: boolean; state?:string; status?:string; tokens: number | null; contextEnd: number | null;
   lastSeen: string; kit: string;
 };
 type Mode = "deck" | "studio" | "rail" | "lanes";
@@ -27,6 +29,7 @@ type BoxId = "live" | "quotas" | "groupchat" | "panes";
 const MODE_KEY = "polio.cpanel.allinone.mode.v1";
 const ORDER_KEY = "polio.cpanel.allinone.order.v1";
 const FOLD_KEY = "polio.cpanel.allinone.fold.v1";
+const EmbeddedChat=React.memo(function EmbeddedChat(){return <Conversation embedded now={Date.now()}/>});
 const DEFAULT_ORDER: BoxId[] = ["groupchat", "live", "quotas", "panes"];
 const BOX_TITLES: Record<BoxId, string> = {
   live: "Live Running LLMs",
@@ -118,8 +121,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   }, [chats, filter]);
 
   const activeNow = React.useMemo(() => {
-    const cutoff = Date.now() - 12 * 60_000;
-    return filteredChats.filter((c) => c.live || (Date.parse(c.lastSeen || "") || 0) >= cutoff);
+    return filteredChats.filter(c=>c.live || /^(running|busy|work)$/i.test(c.state??c.status??""));
   }, [filteredChats]);
   const inactiveChats = React.useMemo(() => filteredChats.filter((c) => !activeNow.some((a) => a.id === c.id)).slice(0, 14), [filteredChats, activeNow]);
 
@@ -154,9 +156,10 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
     );
 
     if (id === "live") {
+      if (!activeNow.length) return null;
       return shell("rgba(52,227,162,.42)", <span style={{ color: "#34e3a2" }}>● {activeNow.length} running</span>, (
         <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-          {activeNow.length ? activeNow.map((c) => {
+          {activeNow.map((c) => {
             const col = c.colour || (/astra|codex|gpt/i.test(c.model) ? "#34e3a2" : /neon|gemini/i.test(c.model) ? "#4da3ff" : /fable/i.test(c.model) ? "#ffd447" : "#ff8562");
             const ctxPct = c.contextEnd ? Math.min(100, Math.round((c.contextEnd / 258400) * 100)) : null;
             return (
@@ -173,11 +176,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
                 </div>
               </div>
             );
-          }) : (
-            <div style={{ padding: "6px 8px", borderRadius: 8, background: "rgba(255,255,255,.04)", color: "#94a3b8", fontSize: 11.5 }}>
-              No LLM mid-turn this second — send a prompt below or in Notes to watch live turns stream here.
-            </div>
-          )}
+          })}
         </div>
       ));
     }
@@ -226,12 +225,13 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
     }
 
     if (id === "groupchat") {
-      return shell("rgba(96,165,250,.32)", null, <Conversation now={Date.now()} embedded />);
+      return shell("rgba(96,165,250,.32)", null, <EmbeddedChat/>);
     }
 
     // "panes"
+    if (!filteredChats.length || (!showInactive && !activeNow.length)) return null;
     return shell("rgba(255,255,255,.15)", (
-      <button type="button" onClick={() => setShowInactive(!showInactive)} style={{ border: 0, background: "transparent", color: "#94a3b8", cursor: "pointer", fontSize: 10 }}>
+      !!inactiveChats.length && <button type="button" onClick={() => setShowInactive(!showInactive)} style={{ border: 0, background: "transparent", color: "#94a3b8", cursor: "pointer", fontSize: 10 }}>
         {showInactive ? "Hide idle" : `Show idle (${inactiveChats.length})`}
       </button>
     ), (
@@ -254,9 +254,6 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
             </div>
           );
         })}
-        {!showInactive && activeNow.length === 0 ? (
-          <div style={{ fontSize: 11, color: "#94a3b8", padding: 4 }}>Idle chats hidden to keep this crisp. Click &quot;Show idle&quot; to browse {inactiveChats.length} recent chats.</div>
-        ) : null}
       </div>
     ));
   };
@@ -264,8 +261,10 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   return (
     <section data-allinone-cpanel={mode} className="flex flex-col gap-2" style={{ font: "12px/1.4 Inter, system-ui, sans-serif", color: "#eef2ff" }}>
       {/* Layout switcher (A-D) + drag hint */}
-      <div className="flex flex-wrap items-center gap-1" style={{ padding: "4px 6px", borderRadius: 10, background: "rgba(10,14,28,.85)", border: "1px solid rgba(255,255,255,.14)" }}>
+      <div data-cp-top="" className="flex flex-wrap items-center gap-1" style={{ padding: "4px 6px", borderRadius: 10, background: "rgba(10,14,28,.85)", border: "1px solid rgba(255,255,255,.14)" }}>
         <b style={{ fontSize: 11.5, marginRight: 4, color: "#7dd3fc" }}>Command Hub</b>
+        <LaneSwitch/><LayoutControls/>
+        {!activeNow.length && !!inactiveChats.length && !showInactive && <Button size="xs" variant="ghost" onClick={()=>setShowInactive(true)}>Show idle ({inactiveChats.length})</Button>}
         {([
           ["deck", "A · Deck"],
           ["studio", "B · Chart"],

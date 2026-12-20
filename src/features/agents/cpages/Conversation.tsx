@@ -3,6 +3,8 @@ import { inspectionChips, NoteUpload } from "./ModelNote";
 import { usePromptPictures, picturesBody } from "../park/promptPictures";
 import { MessageWords } from "../panel/MessageWords";
 import { requestRound } from "@/features/previews/rounds";
+import { InspoWikiCard } from "../inspo/InspoCard";
+import { LaneSwitch } from "../coordpanel/RedundantPruner";
 import * as React from "react";
 import { saveSmall } from "@/core/keepSmall";
 import { useLive, usePrivate } from "../feed";
@@ -80,16 +82,18 @@ export function LaneStrip({profiles=[],enabled=triggers}:{profiles?:Profile[];en
   const people = React.useMemo(() => new Map(feed?.coordinators?.flatMap(c => (c?.chats ?? []).filter(x=>x?.id).map(x => [x.id, x] as const))), [feed]);
   const now = Date.now();
   const lead = "antigravity-neon-1";
+  const [peek,setPeek]=React.useState(false);
   const profilesById = new Map(profiles.filter(p=>p?.id).map(p=>[p.id,p]));
-  const ids = new Set([lead,...Object.keys(tokens),...profilesById.keys()]);
+  const ids = new Set([...people.keys(),...Object.keys(tokens),...profilesById.keys()]);
   const lanes = [...ids].flatMap(id=>{
     const chat: Chat | undefined = tokens[id];
     const person = people.get(id);
     const profile = profilesById.get(id);
     if (id!==lead && (person?.hidden || person?.archived)) return [];
     const live = nowOf(chat,now);
-    const running = live?.busy ?? (profile?.state==="work");
-    if (id!==lead && !profile && !live && (!chat || now-chat.at>PLAN_KEEP_MS)) return [];
+    const state=person as {state?:string; status?:string; busy?:boolean; running?:boolean}|undefined;
+    const running = !!(live?.busy || state?.busy || state?.running || [profile?.state,state?.state,state?.status].some(s=>/^(running|work|busy)$/i.test(s??"")));
+    if (!running && !person && !profile && !live && (!chat || now-chat.at>PLAN_KEEP_MS)) return [];
     const start = chat?.startedAt ?? profile?.startedAt ?? chat?.since ?? profile?.since
       ?? chat?.live?.turnAt ?? chat?.turns?.[0]?.at ?? chat?.steps[0]?.at ?? live?.since ?? chat?.at ?? 0;
     const since = typeof start==="number" ? start : Date.parse(start) || 0;
@@ -105,8 +109,14 @@ export function LaneStrip({profiles=[],enabled=triggers}:{profiles?:Profile[];en
     return [{id, since, name:badge(id,profile?.name || person?.code || person?.name), running, dots, line, log,
       tokens:chat?.total, pct:chat?.contextPct ?? person?.contextPct}];
   }).sort((a,b)=>a.since-b.since);
-  return <div aria-label="Live lanes" className="flex flex-col gap-2 w-full pb-1 text-plain">
-    {lanes.map(l => <div key={l.id} data-live-lane={l.id} className="w-full min-w-0 rounded-xl border border-border bg-panel px-2 py-1 text-fg">
+  const idle=lanes.filter(l=>!l.running).length;
+  const visible=peek?lanes:lanes.filter(l=>l.running);
+  return <>
+    {!!idle && <Button size="xs" variant="ghost" className="rounded-full text-fg-muted" aria-pressed={peek} onClick={()=>setPeek(!peek)}>{peek?"Hide idle":"Show idle ("+idle+")"}</Button>}
+    {!!visible.length && <details open data-chat-panes="">
+    <summary className="cursor-pointer text-fg-muted">Chat panes</summary>
+    <div aria-label="Live lanes" className="flex flex-col gap-2 w-full pb-1 text-plain">
+    {visible.map(l => <div key={l.id} data-live-lane={l.id} className="w-full min-w-0 rounded-xl border border-border bg-panel px-2 py-1 text-fg">
       <div className="flex flex-wrap items-center gap-2">
         <b className="truncate">{scrub(priv,l.name)}</b>
         <span className={l.running?"text-up":"text-fg-muted"}><span className={l.running?"animate-pulse":""}>●</span> {l.running?"Running":"Idle"}</span>
@@ -123,7 +133,7 @@ export function LaneStrip({profiles=[],enabled=triggers}:{profiles?:Profile[];en
         </ul>
       </details>}
     </div>)}
-  </div>;
+  </div></details>}</>;
 }
 
 export function questionCards(feed: LanesFeed, slides: Slide[], tokens: Record<string, TokenChat>) {
@@ -173,7 +183,7 @@ function QuestionCard({card, base, onReply}: {onReply?:(q:Reply)=>void; card: Re
         : <Button key={o.key} size="xs" disabled={busy} aria-pressed={picked.includes(o.key)} variant={picked.includes(o.key)?"primary":"outline"}
             onClick={()=>pick(picked.includes(o.key)?picked.filter(k=>k!==o.key):s.kind==="question" && s.d.multi===false?[o.key]:[...picked,o.key])}>{o.key} · {scrub(priv,o.label ?? "")}</Button>)}
       {!visual && <Button size="xs" disabled={!picked.length || busy} onClick={async()=>{pending(true); const error=await chooseIn(s,picked.join(", ")); say(error || "Sent"); pending(false)}}>Send answer</Button>}
-      <span className="text-plain text-fg-muted">{model?"3D model":picture?"Image":"Question"}{usage!=null && " · "+tok(usage)+" tok/run"}</span>
+      <InspoWikiCard modelId={model&&!priv?title+" "+model.glb:""}><span className="text-plain text-fg-muted">{model?"3D model":picture?"Image":"Question"}{usage!=null && " · "+tok(usage)+" tok/run"}</span></InspoWikiCard>
       {onReply && <Button size="xs" onClick={()=>onReply({id:s.id,root:s.id,who:badge(owner,s.who),text:title})}>Reply</Button>}
     </CompactQuestion>
     {expanded && <p className="break-words text-large">{title}</p>}
@@ -406,7 +416,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
           {lbl}
         </button>
       ))}
-      <FontPicker/>
+      <FontPicker/>{!embedded && <LaneSwitch/>}
       {embedded && whoTo==="group" && profiles.length>0 && <select aria-label="Group recipient" className="rounded bg-panel text-fg" value={recipient} onChange={e=>target(e.target.value)}>
         <option value="all">All</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
       </select>}
@@ -427,14 +437,14 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
           <small style={{display:"block",marginBottom:6,color:"#a8bbd4",fontSize:10,textAlign:mine?"right":"left"}}><b className="rounded-full bg-panel px-2 py-1 text-plain text-fg" style={{color:note?.color}}>{note && note.label+" · "}{scrub(priv,r.who)}</b> · {clock(r.at)} · {scrub(priv,r.mark)}{r.sender && <SenderUsage id={r.sender}/>}</small>
           <div style={{background:note?.background ?? r.accent,borderRadius:mine?"16px 16px 4px 16px":"16px 16px 16px 4px",padding:"10px 13px",whiteSpace:"pre-wrap",border:r.who==="⚡ Neon"?"1px solid var(--accent)":undefined}}>
             {parent&&<div style={{borderLeft:"2px solid #70e1d4",marginBottom:5,paddingLeft:7,color:"#cfe1ec",fontSize:11}}>{scrub(priv,parent.who+" · "+parent.text.slice(0,90))}</div>}
-            {chipsOf(r.text).map((chip,i)=><span key={i} className="mr-1 inline-block rounded-full bg-accent-soft px-2 text-plain">{scrub(priv,chip.slice(1,-1))}</span>)}
+            {chipsOf(r.text).map((chip,i)=><InspoWikiCard key={i} modelId={priv?"":chip}><span className="mr-1 inline-block rounded-full bg-accent-soft px-2 text-plain">{scrub(priv,chip.slice(1,-1))}</span></InspoWikiCard>)}
             <MessageWords mine={mine}><span data-cascade="" style={{fontFamily:CHAT_FONTS[font].family,color:note?.color}}>{scrub(priv,r.text.replace(chipPattern,"").trim())}</span></MessageWords>
             {!priv && previews[r.id]?.map((url,i)=><img key={i} src={url} alt={"Picture "+(i+1)} className="inline-block size-14 rounded object-cover"/>)}
             {r.remote?.refs?.map((ref,i)=>{
               const src=pictureUrl(HELPER_ORIGIN+"/lanes/file",ref.id.replace(/^handovers\//,""));
               return ref.kind==="picture" && !priv ? <a key={i} href={src} target="_blank" rel="noreferrer" className="inline-block p-1">
                 <img alt={ref.label} src={src} loading="lazy" className="size-14 rounded object-cover"/>
-              </a> : <span key={i} className="rounded-full bg-panel px-2">{scrub(priv,ref.label)}</span>;
+              </a> : <InspoWikiCard key={i} modelId={priv?"":ref.label+" "+ref.id}><span className="rounded-full bg-panel px-2">{scrub(priv,ref.label)}</span></InspoWikiCard>;
             })}
           </div>
           <button type="button" disabled={busy} onClick={()=>beginReply({id:r.remote?"gc:"+r.remote.id:r.id,root:r.root,who:r.who,text:r.text.slice(0,130)})} style={{fontSize:11}}>↩ Reply</button>
@@ -449,11 +459,11 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     </div>
     {quote&&<div data-quoted-note="" style={{borderLeft:"3px solid #7be7d3",paddingLeft:8,fontSize:11,overflowWrap:"anywhere"}}><button aria-label="Cancel reply" type="button" disabled={busy} onClick={()=>reply(null)} style={{float:"right"}}>✕</button>{scrub(priv,quote.who+" · "+quote.text)}</div>}
     {context && <div className="flex flex-wrap gap-1">{chipsOf(context).map(c=>
-      <Button key={c} size="xs" variant="outline" aria-pressed={!removed.includes(c)}
+      <InspoWikiCard key={c} modelId={priv?"":c}><Button size="xs" variant="outline" aria-pressed={!removed.includes(c)}
         className={removed.includes(c)?"line-through opacity-60":"rounded-full"}
         onClick={()=>remove(removed.includes(c)?removed.filter(x=>x!==c):[...removed,c])}>
         {scrub(priv,c.slice(1,-1))} {removed.includes(c)?"+":"×"}
-      </Button>)}</div>}
+      </Button></InspoWikiCard>)}</div>}
     {pictures.row}
     <form onSubmit={send} style={{display:"flex",alignItems:"center",gap:5}}>
       <NoteUpload pictures={pictures} busy={busy} />

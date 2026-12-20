@@ -6,11 +6,12 @@ import ts from "typescript";
 import * as React from "react";
 import * as jsx from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
-import * as prefs from "../src/features/agents/panel/textPrefs.ts";
-import * as dots from "../src/features/agents/coordpanel/taskDots.ts";
-import * as live from "../src/features/agents/replies/coordLive.ts";
-import * as graph from "../src/features/agents/graph/tokenLay.ts";
-import * as lanes from "../src/features/agents/lanes.ts";
+import "./lib/ts-resolve.mjs";
+const prefs=await import("../src/features/agents/panel/textPrefs.ts");
+const dots=await import("../src/features/agents/coordpanel/taskDots.ts");
+const live=await import("../src/features/agents/replies/coordLive.ts");
+const graph=await import("../src/features/agents/graph/tokenLay.ts");
+const lanes=await import("../src/features/agents/lanes.ts");
 
 const now = Date.now(), at = new Date(now).toISOString();
 const ids = ["antigravity-neon-1", "neon:alpha", "neon:beta"];
@@ -57,6 +58,8 @@ Object.assign(modules, {
   "@/features/agents/park/promptPictures": {useDraft:()=>["",()=>{}], usePromptPictures:()=>({})},
   "../RoundSwap": {optionsOf:s=>(s.d??s.r).options,pickPicture:s=>(s.d??s.r).options[0]?.picture},
 });
+modules["../coordpanel/RedundantPruner"]=load("../coordpanel/RedundantPruner");
+modules["../inspo/InspoCard"]={InspoWikiCard:({children})=>children};
 const questions = modules["../coordpanel/QuestionInChat"] = load("../coordpanel/QuestionInChat");
 const compact = renderToStaticMarkup(React.createElement(questions.QuestionInChat,{
   slides:[{...slides.at(-1),d:{options:Array.from("ABCD",key=>({key,label:key,picture:"missing.png"}))}}],
@@ -84,7 +87,7 @@ const hub = renderToStaticMarkup(React.createElement(group.CoordGroupChat));
 assert.equal(hub.match(/data-compact-question=/g).length,3);
 assert.ok(hub.indexOf("data-live-thinking") < hub.indexOf("data-compact-question"));
 const dock = renderToStaticMarkup(React.createElement(group.LiveDock,{
-  profiles:[{id:"claude",name:"Claude",statusLine:"Checking the build"}],
+  profiles:[{id:"claude",name:"Claude",state:"work",statusLine:"Checking the build"}],
 }));
 assert.match(dock,/data-live-thinking/);
 assert.match(dock,/Claude · Checking the build/);
@@ -155,7 +158,14 @@ assert.match(folded,/N71 second/);
 assert.match(folded,/Group Chat font and palette/);
 const noTelemetry={...byId};
 for(const id of ids) delete byId[id];
-assert.match(renderToStaticMarkup(React.createElement(group.LiveDock)),/data-live-lane="antigravity-neon-1"/);
+const idle=renderToStaticMarkup(React.createElement(group.LiveDock));
+assert.doesNotMatch(idle,/data-live-lane|data-chat-panes/);
+assert.match(idle,/Show idle \(3\)/);
+for(const state of ["work","busy","running"]){
+  const active=renderToStaticMarkup(React.createElement(group.LiveDock,{profiles:[{id:ids[0],state}]}));
+  assert.match(active,/data-live-lane="antigravity-neon-1"/);
+  assert.doesNotMatch(active,/data-live-lane="neon:alpha"/);
+}
 Object.assign(byId,noTelemetry);
 const cards = chat.questionCards(feed,slides,byId);
 assert.deepEqual(cards.map(c=>c.s.id),["words","model","image"]);

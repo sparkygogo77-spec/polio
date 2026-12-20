@@ -3,8 +3,7 @@
  *
  * J (2026-10-25): a feature that lands should be pointed out the first time
  * he opens the Builder after the update that brings it. Every feature PR adds
- * its line here (AGENTS.md says so). An entry whose control is not on screen
- * is skipped quietly, and shown later when its panel opens.
+ * its line here (AGENTS.md says so). The summary includes off-screen controls too.
  *
  * Pure: no React, no store, so `tests/whats-new.mjs` imports it directly.
  */
@@ -21,16 +20,20 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
-  { id: "groupchat-v2-vertical-cascade", find: "[data-allinone-cpanel]", text: "Group Chat V2: vertical chronological tasklists + coordinator status, toggleable status triggers, 10-color font palettes, reverse char cascade, grouped 1-line notes & context chips (OG hover notes retired)", since: "astra/groupchatv2" },
-  { id: "gunview-3p-hands-ads-eggs", find: "[data-held-tools]", text: "Gun View 3P: stacked ±10% box clicks, fixed 1P hand grip + One-Handed (1H) toggle, reload-while-ADS with shake, 3P slide with gun, full held Design Lab tuning, auto-hotbar & 8 night mob spawn eggs", since: "astra/gunview3p" },
-  { id: "skele-bones-mob-deaths", find: "[data-ballistics-toggle]", text: "Destructible skeleton bone-by-bone physics (ribs, skull, wall-slam & explosion bone piles) + unique deaths for all natural mobs", since: "codex/skelebones" },
-  { id: "grouphub-unified-chat", find: "[data-allinone-cpanel]", text: "Unified Group Chat hub: live thinking/status lines, collapsible chat panes, compact 1–2 line questions, and 5-color numbered notes", since: "codex/grouphub" },
-  { id: "chipdirt-grass-interior", find: "[data-ballistics-toggle]", text: "Chipped grass blocks now expose brown dirt inside carved layers and lower debris shards instead of repeating grass stripes", since: "codex/chipdirt" },
-  { id: "slide-feel-anim-fov", find: "[data-left-physics-rail]", text: "Smooth 1P slide hand animation (left hand drops, gun extends & cants), zero walk-bob, Start/Peak/End FOV curve, and hipfire spread inside 🏃 Move", since: "codex/slidefeel" },
-  { id: "cross-model-usage-chart", find: "[data-allinone-cpanel]", text: "Cross-Model Live Usage Chart in C-Panel Usage: compare Neon, Astra Med/High, Opus, and Fable with one-click filters", since: "codex/modelusage" },
-  { id: "sandui-magnetic-doom", find: "[data-sandui-edit-folder]", text: "Magnetic C-Panel rail buttons (including permanent green Doom), right-click pin/rate/remove, and collapsible bottom Edit folder", since: "codex/sandui" },
+  { id:"cpanel-lanes",find:"[data-astra-lanes]",text:"Choose one to four Astra lanes. Idle chats stay tucked away until work starts.",since:"CPANELCLEAN" },
+  { id:"cpanel-layout",find:"[data-layout-zoom]",text:"Scale the header, chat and workspace controls separately, or hide duplicate panels.",since:"CPANELCLEAN" },
+  { id:"model-brush",find:"[data-model-brush]",text:"Use the model brush for lines, shapes, custom colours and undoable erasing.",since:"CPANELCLEAN" },
+  { id:"inspo-wiki",find:"[data-inspo]",text:"Hover a model reference to check or correct its design inspiration.",since:"CPANELCLEAN" },
+  { id: "groupchat-v2-vertical-cascade", find: "[data-allinone-cpanel]", text: "Group Chat now stacks live tasks, groups notes and offers ten colours per font.", since: "astra/groupchatv2" },
+  { id: "gunview-3p-hands-ads-eggs", find: "[data-held-tools]", text: "Gun View adds third-person hands, grip and reload controls, plus mob spawn eggs.", since: "astra/gunview3p" },
+  { id: "skele-bones-mob-deaths", find: "[data-ballistics-toggle]", text: "Skeletons break apart bone by bone. Three mobs have new death animations.", since: "codex/skelebones" },
+  { id: "grouphub-unified-chat", find: "[data-allinone-cpanel]", text: "Group Chat brings live status, collapsible chat panes and compact questions together.", since: "codex/grouphub" },
+  { id: "chipdirt-grass-interior", find: "[data-ballistics-toggle]", text: "Chipped grass blocks now show dirt inside and shed dirt fragments.", since: "codex/chipdirt" },
+  { id: "slide-feel-anim-fov", find: "[data-left-physics-rail]", text: "Movement settings add slide animation, aim feel, field of view and strafe controls.", since: "codex/slidefeel" },
+  { id: "cross-model-usage-chart", find: "[data-allinone-cpanel]", text: "Filter the live C-Panel usage chart by Neon, Astra, Opus or Fable.", since: "codex/modelusage" },
+  { id: "sandui-magnetic-doom", find: "[data-sandui-edit-folder]", text: "Right-click a C-Panel rail button to pin, rate or remove it. The Edit folder now folds.", since: "codex/sandui" },
   { id: "ads-sight-breathing", find: "[data-held-tools]", text: "Centered ADS sights across stretched parts and smooth natural figure-8 breathing that steadies on aim", since: "codex/sightbreath" },
-  { id: "game-impact-chips", find: "[data-ballistics-toggle]", text: "Real mc-allin sub-voxel block chipping, flying 3D debris shards, and live gun feel sliders (kick, flash, hand X/Y/Z)", since: "codex/gameimpact" },
+  { id: "game-impact-chips", find: "[data-ballistics-toggle]", text: "Try smaller block chips, flying debris and live recoil, flash and hand position controls.", since: "codex/gameimpact" },
   { id: "water-spawn-rating", find: "[data-anvil-bar]", text: "Dry-land spawning (never underwater), solid block collision, and clean right-hand rating target", since: "codex/waterfix" },
   { id: "left-physics-panels", find: "[data-left-physics-rail]", text: "Move (Slide), Speed (Speedster) & Ring powers now live on the left rail (max 2 panels open at top-right)", since: "codex/leftpanels" },
   { id: "unified-gun-tabs", find: "[data-ballistics-toggle]", text: "Single 3-tab Gun Panel (Fire / Ballistics / Feel) plus proportional ±10% box buttons on the Anvil", since: "codex/unifiedgun" },
@@ -47,13 +50,13 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   {
     id: "neon-anvil-gun-swap",
     find: "[data-anvil-bar]",
-    text: "Guns only: swap guns live on the anvil (‹ / › or Models here), float attachments, and inspect parts in one click",
+    text: "Swap guns on the anvil, float attachments and inspect parts in one click.",
     since: "neon-anvil-gun-swap",
   },
   {
     id: "neon-cpanel-allinone",
     find: "[data-allinone-cpanel]",
-    text: "Draggable Command Hub: drag boxes to reorganize, watch live running LLMs at the top, and track all-model quotas",
+    text: "Drag Command Hub boxes to reorder live chats and model quotas.",
     since: "neon-cpanel-allinone",
   },
   {
@@ -65,7 +68,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   {
     id: "neon-held-scale",
     find: "[data-held-tools]",
-    text: "Held View part scaler now adjusts Length, Thickness, and Height (including vertical grips) with clean wrapping controls",
+    text: "Held View now scales length, thickness and height separately, including vertical grips.",
     since: "neon-held-scale",
   },
   {

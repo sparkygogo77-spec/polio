@@ -401,9 +401,13 @@ export class Mark3d {
    * A stroke J drew (client coordinates): anchored, drawn on the model, and made a correction of its own, or the
    * target of the correction the strip armed for one.
    */
-  addStroke(points: Pt[], tool: "draw" | "arrow"): Stroke | null {
+  projectedStroke(id:number):Pt[]{
+    return (this.inked.get(id)?.lifted??[]).map(p=>this.stage.toScreen(p)).filter(p=>p.front).map(p=>[p.x,p.y]);
+  }
+
+  addStroke(points: Pt[], tool: "draw" | "arrow", brush?:Stroke["brush"]): Stroke | null {
     if (!this.surface || points.length < 2) return null;
-    const shape: Shape = tool === "arrow" ? "arrow" : isClosed(points) ? "loop" : "line";
+    const shape: Shape = tool === "arrow" ? "arrow" : brush?.tool==="Rectangle"||brush?.tool==="Ellipse"||isClosed(points) ? "loop" : "line";
     const { anchors, lifted, normals, places } = this.anchorStroke(points, shape);
     const faces = shape === "loop" ? this.facesIn(points) : [];
     const zones = leadingZones(shape === "loop" && faces.length ? faces.flatMap((f) => Array(f.hits).fill(f.zone) as string[]) : anchors.filter((a) => a.on).map((a) => a.zone));
@@ -411,7 +415,7 @@ export class Mark3d {
     const el = this.stage.renderer.domElement.getBoundingClientRect();
     const screen = thin(points, 160).map(([x, y]) => [Number(((x - el.left) / el.width).toFixed(4)), Number(((y - el.top) / el.height).toFixed(4))] as [number, number]);
     const armed = this.armed?.kind === "target" ? this.corrections.find((c) => c.n === this.armed!.correction) : undefined;
-    const stroke: Stroke = { id: this.nextId++, shape, role: armed ? "target" : "mark", screen, anchors, faces, parts, zones, camera: this.camera() };
+    const stroke: Stroke = { brush, id: this.nextId++, shape, role: armed ? "target" : "mark", screen, anchors, faces, parts, zones, camera: this.camera() };
     /* ✏️ MARKBOX: where the take was when it was drawn (the restore keeps the one it was drawn at). */
     const tt = this.stage.takeTime?.();
     if (tt) stroke.take = { time: Number(tt.time.toFixed(3)), frame: tt.frame, frames: tt.frames, fps: tt.fps, paused: tt.paused };
@@ -798,7 +802,7 @@ export class Mark3d {
           if (n === null) this.gatherOnce = false;
           this.joinMode = n === null ? "never" : s.joined ? "force" : "auto";
           if (n !== null && !s.joined) { if (s.role === "target") this.armed = { kind: "target", correction: n }; else this.gatherOnce = true; }
-          const made = this.addStroke(s.screen.map(([fx, fy]) => [r.left + fx * r.width, r.top + fy * r.height] as Pt), s.shape === "arrow" ? "arrow" : "draw");
+          const made = this.addStroke(s.screen.map(([fx, fy]) => [r.left + fx * r.width, r.top + fy * r.height] as Pt), s.shape === "arrow" ? "arrow" : "draw", s.brush);
           if (!made) continue;
           if (s.views?.length) made.views = s.views;
           if (s.take) made.take = s.take; else delete made.take;
@@ -877,7 +881,7 @@ export class Mark3d {
 
   private draw(s: Stroke, lifted: THREE.Vector3[], n: number, onTop = false) {
     const pick = s.picked ? this.worn.get(s.id) : undefined;
-    const g = pick ? pickSkin(pick) : inkObject(lifted, { color: this.colourOf(n), arrow: s.shape === "arrow", closed: s.shape === "loop", head: this.radius * 0.06, onTop });
+    const g = pick ? pickSkin(pick) : inkObject(lifted, { width:s.brush?.width, color: s.brush?.color??this.colourOf(n), arrow: s.shape === "arrow", closed: s.shape === "loop", head: this.radius * 0.06, onTop });
     g.userData = { ...g.userData, stroke: s.id, correction: n };
     this.ink.set(s.id, g);
     this.stage.overlay.add(g);

@@ -1,19 +1,5 @@
 "use client";
-/**
- * What's new, on the real controls.
- *
- * Each new control on screen gets an accent outline, and one small tip says
- * what the first of them is: "New: … · 1 of N", with Next, Dismiss and
- * Don't show again. Both are fixed layers drawn over the app, so nothing on
- * the board moves; the outlines take no presses, and the tip is placed clear
- * of the part picked on the board.
- *
- * A control that is not on screen is skipped quietly. Its entry waits, and
- * is shown when its panel opens (the screen is looked at again every
- * moment while a run is on).
- *
- * Mounted once, in the shell (`AppShell`), beside the tour.
- */
+import { Button } from "@/core/ui";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
@@ -21,7 +7,7 @@ import { VOID } from "@/core/ui/void";
 import { useStudio } from "@/features/studio/board/store";
 import { onScreen, WHATS_NEW } from "./registry";
 import { autoAllowed, useWhatsNew } from "./store";
-import { mergeNewsShowing } from "./MergeNews";
+export const builderRoute=(path:string)=>path==="/"||path==="/home"||/^\/(builder|studio)(?:\/|$)/.test(path);
 
 const TIP_W = 300;
 const TIP_H = 92;
@@ -74,17 +60,21 @@ export function WhatsNew() {
   const [avoid, setAvoid] = React.useState<DOMRect[]>([]);
 
   /* The first open of the Builder on this browser after an update: whatever it has not seen. */
-  const builder = path.startsWith("/builder");
+  const builder = builderRoute(path);
+  const replay=useWhatsNew(s=>s.replay);
+  const [open,expand]=React.useState(false);
+  const [selected,select]=React.useState("");
+  const remaining=WHATS_NEW.filter(e=>queue.includes(e.id)&&!done.includes(e.id));
+  const active=(builder||replay&&!/^\/(phone|api)(\/|$)/.test(path))&&remaining.length>0;
   React.useEffect(() => {
     if (!builder || !autoAllowed()) return;
-    /* One card at a time: while the merge card (`MergeNews`) is up, the tips wait for the next open. */
-    const t = window.setTimeout(() => { if (!mergeNewsShowing()) useWhatsNew.getState().startNew(); }, 1500);
+    const t = window.setTimeout(() => { if(!useWhatsNew.getState().replay) useWhatsNew.getState().startNew(); }, 1500);
     return () => window.clearTimeout(t);
   }, [builder]);
 
   /* While a run is on, look at the screen again and again: a panel that opens brings its entries. */
   React.useEffect(() => {
-    if (!queue.length) { setLit([]); return; }
+    if (!active || (!open && !selected)) { setLit([]); return; }
     const look = () => {
       const now: Lit[] = [];
       for (const e of WHATS_NEW) {
@@ -93,18 +83,20 @@ export function WhatsNew() {
         if (el) now.push({ id: e.id, text: e.text, box: el.getBoundingClientRect() });
       }
       setLit((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now));
-      setAvoid(pickedBoxes());
+      const boxes=pickedBoxes();
+      setAvoid(old=>JSON.stringify(old)===JSON.stringify(boxes)?old:boxes);
     };
     look();
     const t = window.setInterval(look, LOOK_MS);
     window.addEventListener("scroll", look, true);
     window.addEventListener("resize", look);
     return () => { window.clearInterval(t); window.removeEventListener("scroll", look, true); window.removeEventListener("resize", look); };
-  }, [queue, done]);
+  }, [queue, done, active, open, selected]);
+  React.useEffect(()=>{expand(!!queue.length);select("")},[queue]);
 
-  const now = lit[0];
-  if (!queue.length || !now || typeof document === "undefined") return null;
-  const at = placeTip(now.box, avoid);
+  const now = lit.find(l=>l.id===selected)??(selected?undefined:lit[0]);
+  if (!active || typeof document === "undefined") return null;
+  const at = now && placeTip(now.box, [...avoid,new DOMRect(window.innerWidth-352,window.innerHeight*0.58-140,352,window.innerHeight*0.42+140)]);
   const k = done.length + 1;
   const n = done.length + lit.length;
   const s = useWhatsNew.getState();
@@ -112,7 +104,21 @@ export function WhatsNew() {
 
   return createPortal(
     <>
-      {lit.map((l, i) => (
+      <aside className="fixed bottom-4 right-4 z-[110] flex max-w-[92vw] flex-col items-end gap-2 text-large text-fg" data-markup-pass="">
+        {open && <section className="flex w-80 max-w-full flex-col gap-2 rounded-xl border border-border bg-panel p-3 shadow-xl">
+          <div className="max-h-[42vh] space-y-1 overflow-auto">
+            {remaining.map(e=><Button size="xs" key={e.id} variant={selected===e.id?"primary":"outline"} className="h-auto! w-full justify-start whitespace-normal! p-2! text-left" onClick={()=>select(e.id)}>
+              {e.text}{selected===e.id&&!now?" · Control currently off screen":""}
+            </Button>)}
+          </div>
+          <div className="flex justify-between">
+            <Button size="xs" onClick={()=>s.dismiss(remaining.map(e=>e.id))}>{replay?"End replay":"Mark all seen"}</Button>
+            <Button size="xs" variant="ghost" onClick={()=>{expand(false);select("")}}>Hide</Button>
+          </div>
+        </section>}
+        <Button variant="primary" aria-expanded={open} onClick={()=>{expand(!open);select("")}}>✨ What&apos;s New ({remaining.length})</Button>
+      </aside>
+      {open && lit.filter(l=>!selected||l.id===selected).map((l, i) => (
         <div
           key={l.id}
           data-whatsnew-ring={l.id}
@@ -126,7 +132,7 @@ export function WhatsNew() {
           }}
         />
       ))}
-      <div
+      {open && now && at && <div
         data-whatsnew-tip={now.id}
         role="status"
         className="fixed z-[96] flex flex-col gap-1.5 rounded-md border p-2 text-small"
@@ -134,10 +140,10 @@ export function WhatsNew() {
       >
         <span data-whatsnew-text="">New: {now.text} · {k} of {n}</span>
         <span className="flex items-center gap-1">
-          <button type="button" data-whatsnew-next="" className={btn} style={{ background: "var(--accent)", color: "var(--accent-fg)" }} onClick={() => s.next(now.id)}>
+          <button type="button" data-whatsnew-next="" className={btn} style={{ background: "var(--accent)", color: "var(--accent-fg)" }} onClick={() => {select("");s.next(now.id)}}>
             {lit.length > 1 ? "Next" : "Done"}
           </button>
-          <button type="button" data-whatsnew-dismiss="" className={btn} style={{ color: VOID.text }} onClick={() => s.dismiss(lit.map((l) => l.id))}>
+          <button type="button" data-whatsnew-dismiss="" className={btn} style={{ color: VOID.text }} onClick={() => {for(const l of lit)s.next(l.id);expand(false);select("")}}>
             Dismiss
           </button>
           <span className="flex-1" />
@@ -145,7 +151,7 @@ export function WhatsNew() {
             Don&apos;t show again
           </button>
         </span>
-      </div>
+      </div>}
     </>,
     document.body,
   );
