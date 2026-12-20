@@ -4,12 +4,15 @@
  */
 import * as THREE from "three";
 import { corpseHits } from "../creatures/villagerFall.ts";
+import { injuries, Ragdoll, SkeletonRig, type Injury } from "../creatures/ragdoll.ts";
+import { boneForZone, classifyMobKind, solveMobDeath, slamThreshold, type Hit } from "../creatures/boneBreak.ts";
 import { HOLES, LOOSE, allowsHeadBurst, allowsLimbSever, limbJointOf, headBlocks, headShots, hideOf, madeOf, matterOf, zoneOf, type Round, type Zone } from "./woundRules.ts";
 
 type Bit = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3; s: number; t: number; life: number };
 type Struck = { id: string; root: THREE.Object3D; name?: string; alive?: () => boolean };
 type Gone = { root: THREE.Object3D; undo: () => void; alive?: () => boolean; died: boolean; t: number; limb?: THREE.Group; velocity?: THREE.Vector3 };
-export type Wound = { zone: Zone; stopped: boolean; burst: boolean };
+type Patient = { injury: Injury; alive?: Struck["alive"]; age: number; falling?: Ragdoll; started?: boolean };
+export type Wound = { zone: Zone; stopped: boolean; burst: boolean; bones?: ReturnType<SkeletonRig["hit"]> };
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), C = new THREE.Color();
 const UNIT = new THREE.BoxGeometry(1, 1, 1);
 
@@ -24,6 +27,20 @@ export class Wounds {
   private heads = new Map<string, number>();
   private damage = new WeakMap<THREE.Object3D, number>();
   private gone: Gone[] = [];
+  private patients = new Map<THREE.Object3D, Patient>();
+
+  private remember(c: Struck, injury: Injury) {
+    injuries.set(c.root,injury);
+    this.patients.set(c.root,{ injury, alive: c.alive, age: 0 });
+  }
+
+  /** Collision normal points away from the surface, in world coordinates. */
+  impact(c: Struck, speed: number, normal: THREE.Vector3, hitZone = "chest") {
+    if (speed < slamThreshold || classifyMobKind(c.name || c.root.name || c.id) !== "skeleton") return;
+    const rig = injuries.get(c.root)?.rig ?? new SkeletonRig(c.root,this.group);
+    rig.impact(speed,normal.toArray(),hitZone);
+    this.remember(c,{kind:"skeleton",scenario:"wall-slam",hit:{impactSpeed:speed,normal:normal.toArray(),hitZone},rig});
+  }
   bursts = 0; made = 0; stopped = 0;
   constructor() {
     this.group.name = "gun_wounds"; this.mesh.frustumCulled = false; this.mesh.raycast = () => {};
@@ -43,7 +60,7 @@ export class Wounds {
 
   /** A round lands on a creature. `hit`: the triangle met. */
   strike(c: Struck, hit: THREE.Intersection, dir: THREE.Vector3, round: Round): Wound {
-    const name = c.name ?? c.root.name, box = visibleBody(c.root), tall = Math.max(0.1, box.max.y - box.min.y), share = (hit.point.y - box.min.y) / tall, { stuff, blood } = madeOf(name);
+    const name = c.name || c.root.name || c.id, box = visibleBody(c.root), tall = Math.max(0.1, box.max.y - box.min.y), share = (hit.point.y - box.min.y) / tall, { stuff, blood } = madeOf(name);
     const width = round.hole * Math.min(3, Math.max(1, Math.sqrt(tall/2.2)));
     const bone = boneAt(hit), names: string[] = [];
     for (let o: THREE.Object3D | null = bone; o && o !== c.root; o = o.parent) names.push(o.name);
@@ -61,7 +78,24 @@ export class Wounds {
     }
     /* the hide stops a weak round: a dent and dust, as in the game */
     if (round.force < hideOf(tall, stuff)) { this.stopped++; this.hole(bone, hit.point, n, width * 0.7, ["#3a3632"], true); this.spray(hit.point, n, 3, 0.05, ["#8d857a"], 1.6); return { zone, stopped: true, burst: false }; }
-    corpseHits.get(c.root)?.(dir, round.force, bone);
+    const kind = classifyMobKind(name);
+    const weaponKind = round.weaponKind ?? "bullet";
+    const scenario = zone === "head" && weaponKind === "bullet" ? "headshot" : weaponKind;
+    const strike: Hit = { weaponKind, hitZone: round.hitZone ?? zone, impact: round.impact ?? round.force,
+      bulletMm: round.bulletMm, direction: dir.toArray(), canBurstHead: allowsHeadBurst(round) };
+    const corpse = corpseHits.get(c.root);
+    corpse?.(dir,round.force,bone);
+    if (kind === "skeleton") {
+      this.spray(hit.point,n,5,.045,matterOf(zone,"bone"),2.8);
+      this.made++;
+      if (corpse) return { zone, stopped:false, burst:false };
+      const rig = injuries.get(c.root)?.rig ?? new SkeletonRig(c.root,this.group);
+      strike.hitZone = round.hitZone ?? skeletonContact(hit,names,zone,c.root);
+      const bones = rig.hit(strike);
+      this.remember(c,{kind,scenario,hit:strike,rig});
+      return { zone: bones.critical ? "head" : zone, stopped:false, burst:false, bones };
+    }
+    if (!corpse && c.alive?.() !== false) this.remember(c,{kind,scenario,hit:strike});
     const crater = zone === "body" && blood && hit.object instanceof THREE.Mesh ? hit.object : undefined;
     this.hole(bone, hit.point, n, width, blood ? [blood, ...inside.slice(1)] : inside, false, crater);
     this.made++;
@@ -93,7 +127,11 @@ export class Wounds {
         }
       }
     }
-    if (zone !== "head" || !allowsHeadBurst(round)) return { zone, stopped: false, burst: false };
+    if (zone !== "head" || !strike.canBurstHead) return { zone, stopped: false, burst: false };
+    if (kind === "zombie") {
+      const plan = solveMobDeath(kind,scenario,strike);
+      if (plan.motion !== "limp" || !plan.burst) return { zone, stopped:false, burst:false };
+    }
     const head = headOf(c.root, bone, hit), hb = head ? head.box : new THREE.Box3().setFromCenterAndSize(hit.point.clone().addScaledVector(dir, tall * 0.07), V.setScalar(tall * 0.2)), size = hb.getSize(new THREE.Vector3());
     const shots = (this.heads.get(c.id) ?? 0) + 1; this.heads.set(c.id, shots);
     if (!head || shots < headShots(round.force, Math.max(size.x, size.z))) return { zone, stopped: false, burst: false };
@@ -267,6 +305,32 @@ export class Wounds {
   /** One frame: blocks fall, bounce and lie; a creature brought back gets its head back. True while something moves. */
   step(dt: number, floor: (x: number, z: number) => number): boolean {
     let moving = false;
+    for (const [root,patient] of this.patients) {
+      const { injury, alive, falling, started } = patient;
+      patient.age += dt;
+      // Guest.die takes ownership synchronously. Plain props and stand-ins
+      // have no Guest, so their fall is driven by this same wounds clock.
+      if (!started && injuries.get(root) !== injury) { this.patients.delete(root); continue; }
+      const dead = alive?.() === false;
+      if (!root.parent || (started && !dead) || (!alive && patient.age > 12)) {
+        if (falling) falling.undo();
+        else if (!started) injury.rig?.undo();
+        injuries.delete(root); this.patients.delete(root); moving = true; continue;
+      }
+      if (dead && !started && !corpseHits.has(root) && injury.kind !== "villager") {
+        patient.started = true;
+        void Ragdoll.start(root.name,root,root,[],floor,null).then(r => {
+          if (this.patients.get(root) === patient) patient.falling = r;
+          else r.undo();
+        });
+        moving = true;
+      } else if (falling) {
+        falling.step(dt); moving ||= !falling.settled && !falling.failed;
+      } else if (!started) {
+        if (injury.rig) moving = injury.rig.step(dt,floor) || moving;
+        else { injuries.delete(root); this.patients.delete(root); }
+      }
+    }
     for (let i = this.gone.length - 1; i >= 0; i--) {
       const g = this.gone[i]!; g.t += dt;
       const alive = g.alive?.() ?? true; if (!alive) g.died = true;
@@ -303,7 +367,16 @@ export class Wounds {
     return moving;
   }
   info() { return { holes: this.holes.length, loose: this.bits.filter((b) => b.on).length, bursts: this.bursts, made: this.made, stopped: this.stopped, headless: this.gone.filter(g => !g.limb).length }; }
-  dispose() { for (const g of this.gone) g.undo(); this.gone = []; for (const h of this.holes) h.removeFromParent(); this.holes = []; this.group.removeFromParent(); this.mesh.material.dispose(); this.mesh.dispose(); for (const m of this.mats.values()) m.dispose(); for (const m of this.holeMats.values()) { m.map?.dispose(); m.dispose(); } this.holeMats.clear(); }
+  dispose() {
+    for (const [root,patient] of this.patients) {
+      patient.falling?.undo();
+      if (injuries.get(root) === patient.injury) {
+        patient.injury.rig?.undo();
+        injuries.delete(root);
+      }
+    }
+    this.patients.clear();
+    for (const g of this.gone) g.undo(); this.gone = []; for (const h of this.holes) h.removeFromParent(); this.holes = []; this.group.removeFromParent(); this.mesh.material.dispose(); this.mesh.dispose(); for (const m of this.mats.values()) m.dispose(); for (const m of this.holeMats.values()) { m.map?.dispose(); m.dispose(); } this.holeMats.clear(); }
 }
 
 /** Keeps where it is in the world, and its size, on a part that may be scaled. */
@@ -313,6 +386,26 @@ function pin(g: THREE.Object3D, on: THREE.Object3D) {
   g.matrix.premultiply(M.copy(on.matrixWorld).invert());
   g.matrixAutoUpdate = false;
   on.add(g);
+}
+
+function skeletonContact(hit: THREE.Intersection, names: string[], zone: Zone, root: THREE.Object3D) {
+  const name = names.find(n => /rib|jaw|skull|head|neck|pelvis|spine|arm|leg|elbow|hand|knee|shin|foot|chest|torso|body/i.test(n)) ?? zone;
+  const left = root.worldToLocal(hit.point.clone()).x >= 0;
+  const m = hit.object;
+  if (m instanceof THREE.Mesh && m.geometry.type === "BoxGeometry") {
+    const b = m.geometry.boundingBox!;
+    const local = m.worldToLocal(hit.point.clone());
+    const h = (local.y-b.min.y)/Math.max(.001,b.max.y-b.min.y);
+    if (/^(head|skull)$/i.test(name) && h < .2) return "jaw";
+    if (/arm|leg/i.test(name) && !/upper|lower|fore/i.test(name) && h < .5)
+      return boneForZone(name,left).replace("_upper","_lower");
+    if (/body|torso|chest|ribcage/i.test(name)) {
+      if (h < .2) return "pelvis";
+      if (h < .4) return "spine_lower";
+      return boneForZone("chest",local.x >= (b.min.x+b.max.x)/2,h > .74 ? 1 : h > .56 ? 2 : 3);
+    }
+  }
+  return boneForZone(name,left);
 }
 
 function surfaceNormal(hit: THREE.Intersection, dir: THREE.Vector3) {
