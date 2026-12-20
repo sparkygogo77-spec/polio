@@ -16,7 +16,7 @@
  * selected on which has a vertical rating buttons along the left side which expands the menu but doesnt pull out anything
  * hidden aside the detailed concept rating menu"): open, the drawer is the one panel. Its head is the model he has
  * selected in the sandbox (the main one, or a guest he picked; ONEVIEW owns which one that is, this panel follows
- * `useSandbox.selected`); under it the models here, one chip each (a press focuses it, × takes a guest out); down the left
+ * the active item in Play); under it the models here, one chip each (a press focuses it, × takes a guest out); down the left
  * the 1 to 10, top to bottom; beside it only one thing folds out, Concept details (the scales, reasons and parts), then his
  * words and tags, then the versions. The separate Models here pane folds while this is open: never two panels for it.
  */
@@ -31,7 +31,11 @@ import { useVerdicts } from "@/features/verdict/verdictStore";
 import { useDrafts } from "@/features/verdict/drafts";
 import { scoreColour } from "@/features/verdict/verdictRules";
 import { useSandbox } from "@/features/creatures/sandbox";
-import { useOneFocus } from "./oneFocus";
+import { focusActor, heldInView, selection, takeKey, targetName, useOneFocus } from "./oneFocus";
+import { useFloatModels } from "./store";
+import { boundStage } from "@/features/tune/stageSettings";
+import { equipInSandbox, modelItem } from "@/features/play/inventory";
+import type { HeldItem } from "@/features/play/hotbar";
 import { usePanels } from "@/features/hub/pane/panels";
 import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
 import { chosenKeys, isMultiSet, setOf, type PictureRound } from "@/features/agents/lanes";
@@ -91,7 +95,7 @@ function useScores(): (v: Version) => number | undefined {
 
 export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId }: { name: string; open: boolean; setOpen: (on: boolean) => void; onVersion: (v: Version) => void; /** The floating view this drawer is for: in its sandbox, the panel follows the selected model. */ viewId?: string }) {
   const focus = useFocus(name, viewId);
-  const cleanName = React.useMemo(() => focus.name.replace(/\s+sandbox$/i, "").trim(), [focus.name]);
+  const cleanName = focus.name;
   /* One panel: opening this folds the separate Models here pane (its chips are in here now). */
   const setOpen = React.useCallback((on: boolean) => { if (on && focus.inSandbox) usePanels.getState().close("models"); setOpenRaw(on); }, [setOpenRaw, focus.inSandbox]);
   const separatePicker = usePanels(s => s.open.includes("models"));
@@ -99,7 +103,14 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
     // Restored sessions can reopen both pickers before either toggle is clicked.
     if (open && focus.inSandbox && separatePicker) usePanels.getState().close("models");
   }, [open, focus.inSandbox, separatePicker]);
-  const pickVersion = React.useCallback((v: Version) => { if (focus.guest) useSandbox.getState().swap(focus.guest, { name: v.name, url: v.url }); else onVersion(v); }, [focus.guest, onVersion]);
+  const pickVersion = (v: Version) => {
+    const next = { ...v, name: targetName(v.name) };
+    if (focus.held) {
+      const item = modelItem(next);
+      if (item) equipInSandbox(boundStage(), { ...item, review: { question: v.round, option: v.key } });
+    } else if (focus.guest) useSandbox.getState().swap(focus.guest, { name: next.name, url: v.url });
+    else onVersion(next);
+  };
   const all = useVersions(cleanName);
   const [older, setOlder] = React.useState(false);
   const scoreOf = useScores();
@@ -110,12 +121,13 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
     setReveal(false);
     const next = nextReview(all, all.findIndex(v => v.current), 1, v => v.current ? 1 : scoreOf(v));
     if (next) { pickVersion(next); return; }
+    if (focus.held) return;
     const other = nextReview(focus.members, focus.members.findIndex(m => m.id === focus.id), 1, m => {
       if (m.id === focus.id) return 1;
-      const q = ("take:" + m.name).slice(0, 120);
+      const q = takeKey(m.name);
       return useDrafts.getState().all[q]?.take?.score ?? useVerdicts.getState().all[q]?.take?.score;
     });
-    if (other) useSandbox.getState().select(other.id);
+    if (other) focusActor(other.id);
     else setOpen(false);
   };
   const rail = useRail();
@@ -144,7 +156,8 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
         className="tactile shrink-0 rounded-lg text-[10.5px] font-bold" style={{ height: 26, color: DIM, background: "transparent", border: `1px dashed ${EDGE}` }}>+{hidden}</button> : null}
     </aside>
   );
-  const inRound = railRates(rail, all.find((v) => v.current));
+  const review = focus.held?.review;
+  const inRound = review ? rail?.question === review.question && rail.option === review.option : railRates(rail, all.find((v) => v.current));
   const currentVersion = all.find((v) => v.current);
   const currentScore = currentVersion ? scoreOf(currentVersion) : undefined;
   return (
@@ -154,7 +167,7 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
         <Star className="size-4 shrink-0" style={{ color: "#ffd166" }} fill="currentColor" />
         <div className="min-w-0 flex-1">
           <b data-one-panel-focus={cleanName} className="block truncate text-[13px] leading-tight" title={cleanName}>{cleanName}</b>
-          <span className="block truncate text-[10.5px]" style={{ color: DIM }}>{focus.guest ? "Selected in the sandbox" : currentVersion ? `${currentVersion.round} · ${currentVersion.label}` : focus.inSandbox ? "The sandbox's main model" : "In view"}</span>
+          <span className="block truncate text-[10.5px]" style={{ color: DIM }}>{focus.held ? "In hand" : focus.guest ? "Selected in the sandbox" : currentVersion ? `${currentVersion.round} · ${currentVersion.label}` : focus.inSandbox ? "The sandbox's main model" : "In view"}</span>
         </div>
         {currentScore ? <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold" style={{ color: "#0b0616", background: scoreColour(currentScore) }}>{currentScore}/10</span> : null}
         <button type="button" data-rate-drawer-fold="" aria-label="Fold the rate panel back to the versions" title="Fold back to the versions"
@@ -168,7 +181,7 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
           <b className="block text-[11px] uppercase tracking-wide" style={{ color: INK }}>Rate what you’re holding</b>
           Use the 1–10 scale for the item named above the view. Scores save automatically. Send appears for a marked choice or a note.
         </div>
-      ) : <FocusRating name={cleanName} onLow={onLow} />}
+      ) : <FocusRating key={cleanName} name={cleanName} review={review} onLow={onLow} />}
       {all.length ? (
         <section data-rate-drawer-versions={all.length} className="flex flex-col gap-1.5 rounded-xl p-2.5" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
           <div className="flex items-center justify-between">
@@ -200,18 +213,24 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
   );
 }
 
-/** Which model the panel is about: the one selected in this view's sandbox, else the view's own. */
-interface Focus { id: string; name: string; guest: string | null; inSandbox: boolean; members: { id: string; name: string }[] }
+// The Play kit changes slots outside React. Its held object is stable between changes.
+function watchHand(read: () => void) {
+  const timer = window.setInterval(read, 50);
+  return () => window.clearInterval(timer);
+}
+
+interface Focus { id: string; name: string; guest: string | null; held: HeldItem | null; inSandbox: boolean; members: { id: string; name: string }[] }
 function useFocus(name: string, viewId?: string): Focus {
   const inSandbox = useSandbox((s) => !!viewId && s.view === viewId);
-  const guests = useSandbox((s) => s.guests), selected = useSandbox((s) => s.selected);
-  const oneActor = useOneFocus((s) => (viewId && s.view === viewId ? s.actor : null));
-  const picked = oneActor || selected;
-  return React.useMemo(() => {
-    const members = [{ id: "main", name }, ...(inSandbox ? guests.map((g) => ({ id: g.id, name: g.name })) : [])];
-    const g = inSandbox && picked !== "main" ? guests.find((x) => x.id === picked) : undefined;
-    return { id: g ? g.id : "main", name: g ? g.name : name, guest: g ? g.id : null, inSandbox, members };
-  }, [name, inSandbox, guests, picked]);
+  useSandbox(s => s.guests);
+  useOneFocus(s => s.view === viewId ? s.actor : null);
+  useFloatModels(s => s.models.find(m => m.id === viewId));
+  const held = React.useSyncExternalStore(watchHand, () => heldInView(viewId ?? null), () => null);
+  // FloatModels passes the focused name, which may already be a guest. Read the
+  // real main and all the other actors together from the OneView selection.
+  const { actors, focus } = selection(viewId ?? null, held);
+  const id = focus?.id ?? "main";
+  return { id, name: focus?.name ?? targetName(name), guest: id === "main" || held ? null : id, held, inSandbox, members: actors };
 }
 
 /** The models in this sandbox, one chip each: a press focuses it (it is then what the panel rates), × takes a guest out. */
@@ -225,13 +244,13 @@ function ModelsHere({ focus, onAll }: { focus: Focus; onAll: () => void }) {
           className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5 text-[10.5px]" style={{ height: 22, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}` }}><LayoutGrid className="size-3" />All / add</button>
       </div>
       <div role="radiogroup" aria-label="Which model this panel rates" className="flex flex-wrap gap-1"
-        onKeyDown={(e) => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; e.preventDefault(); const i = focus.members.findIndex((m) => m.id === focus.id), n = focus.members[(i + (e.key === "ArrowRight" ? 1 : focus.members.length - 1)) % focus.members.length]!; sb().select(n.id); }}>
+        onKeyDown={(e) => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; e.preventDefault(); const i = focus.members.findIndex((m) => m.id === focus.id), n = focus.members[(i + (e.key === "ArrowRight" ? 1 : focus.members.length - 1)) % focus.members.length]!; focusActor(n.id); }}>
         {focus.members.map((m) => {
           const on = m.id === focus.id;
           return (
             <span key={m.id} className="inline-flex max-w-full items-center rounded-md" style={{ background: on ? "rgba(128,112,255,.3)" : "rgba(255,255,255,.05)", border: `1px solid ${on ? "rgba(190,175,255,.8)" : "rgba(255,255,255,.12)"}` }}>
-              <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-one-panel-model={m.id} onClick={() => sb().select(m.id)} title={on ? "This panel rates it" : "Rate this one instead"}
-                className="tactile min-w-0 truncate px-1.5 text-left text-[11px] font-semibold" style={{ height: 24, maxWidth: 200, color: INK }}>{m.name.replace(/\s+sandbox$/i, "")}</button>
+              <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-one-panel-model={m.id} onClick={() => focusActor(m.id)} title={on ? "This panel rates it" : "Rate this one instead"}
+                className="tactile min-w-0 truncate px-1.5 text-left text-[11px] font-semibold" style={{ height: 24, maxWidth: 200, color: INK }}>{m.name}</button>
               {m.id !== "main" ? <button type="button" data-one-panel-remove={m.id} aria-label={`Take ${m.name} out of the sandbox`} title="Take it out of the sandbox" onClick={() => sb().remove(m.id)}
                 className="tactile inline-flex size-5 items-center justify-center rounded" style={{ color: DIM }}><X className="size-3" /></button> : null}
             </span>
@@ -243,19 +262,20 @@ function ModelsHere({ focus, onAll }: { focus: Focus; onAll: () => void }) {
 }
 
 /** The question and option a take is rated under (the same as the sandbox's own verdict buttons). */
-function useTarget(name: string): { question: string; option: string; chosen: boolean } {
+function useTarget(name: string, review?: HeldItem["review"]): { question: string; option: string; chosen: boolean } {
   const rounds = useLive((s) => s.lanes.feed?.rounds);
   return React.useMemo(() => {
     const hit = roundOfTake((rounds ?? []) as unknown as DeskRound[], name);
     const r = hit?.round as unknown as PictureRound | undefined, set = r && hit ? setOf(r, hit.option.key) : undefined;
-    const question = hit ? (r && isMultiSet(r) && set ? `${r.id}/${set.key}` : hit.round.id) : `take:${name}`.slice(0, 120);
+    const question = hit ? (r && isMultiSet(r) && set ? `${r.id}/${set.key}` : hit.round.id) : takeKey(name);
+    if (review && (question !== review.question || hit?.option.key !== review.option)) return { ...review, chosen: false };
     return { question, option: hit ? hit.option.key : "take", chosen: !!(hit && set && chosenKeys(set).includes(hit.option.key)) };
-  }, [rounds, name]);
+  }, [rounds, name, review]);
 }
 
 /** Down the left, 10 at the top to 1 at the foot; beside it Concept details (the only thing that folds out), his words and tags. */
-function FocusRating({ name, onLow }: { name: string; onLow: () => void }) {
-  const t = useTarget(name);
+function FocusRating({ name, review, onLow }: { name: string; review?: HeldItem["review"]; onLow: () => void }) {
+  const t = useTarget(name, review);
   const went = useVerdicts((s) => s.all[t.question]?.[t.option]), draft = useDrafts((s) => s.all[t.question]?.[t.option]);
   const score = draft?.score ?? went?.score;
   const [details, setDetails] = React.useState(false);

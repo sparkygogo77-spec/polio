@@ -9,10 +9,10 @@
  * 🌍 ONEWORLD: a drawer of one `World` (`world/world.ts` genWorld): every question about ground and water goes there.
  */
 import * as THREE from "three";
-import { CHUNK, COLOURS, LAND_WATER, RADIUS, blockAt, chunksAround, columnDepth, heightAt, plantsOf, treesOf, type Ground } from "@/features/creatures/terrain";
+import { CHUNK, COLOURS, LAND_WATER, RADIUS, blockAt, chunksAround, plantsOf, type Ground } from "@/features/creatures/terrain";
 import { BLOCK_SHADED, FLOWERS, GRASS_BLOCK, LOG_BOX, blockMaterial, flowerMaterial, leafMaterial } from "./mcLook";
 import { LOOK } from "./gameLook";
-import { genWorld, type World } from "@/features/world/world";
+import { genWorld, worldTrees, type World } from "@/features/world/world";
 import { CROSS, WATER_TOP, dropChunk, plantMaterial, waterMaterial, wobble } from "@/features/world/mesh";
 /* 🌍 ONEWORLD: the water look and the plant cross live once in `world/mesh.ts` (placeWorld.ts shares them) */
 export { WATER, waterMaterial } from "@/features/world/mesh";
@@ -100,8 +100,11 @@ export class GenWorld {
   waterAt(x: number, z: number): number | null { return this.world.waterAt(x, z); }
   /** The nearest spot with at least `deep` blocks of water (null: none near). */
   nearestWater(x: number, z: number, deep = 2): [number, number] | null { return this.world.nearestWater(x, z, deep); }
-  /** The nearest dry spot (itself when dry). */
-  nearestDry(x: number, z: number): [number, number] { return this.world.nearestDry(x, z); }
+  nearestDry(x: number, z: number): [number, number] {
+    const at = this.world.nearestDry(x, z);
+    // The held preview adds its own half-block offset to the returned cell.
+    return this.preview ? [Math.floor(at[0]), Math.floor(at[1])] : at;
+  }
 
   /** Chunks round this spot built (water with them), far ones freed. Cheap when the spot stays in its chunk. */
   follow(x: number, z: number): boolean {
@@ -123,8 +126,11 @@ export class GenWorld {
     g.name = `gen_chunk_${cx}_${cz}`;
     const cols: { x: number; z: number; h: number; d: number; top: string; under: string; wet: number | null }[] = [];
     let n = 0;
+    const height = this.world.heightAt;
     for (let i = 0; i < CHUNK; i++) for (let k = 0; k < CHUNK; k++) {
-      const x = cx * CHUNK + i, z = cz * CHUNK + k, h = heightAt(this.ground, x, z, this.seed), d = columnDepth(this.ground, x, z, this.seed), b = blockAt(this.ground, x, z, this.seed);
+      const x = cx * CHUNK + i, z = cz * CHUNK + k, h = height(x, z), b = blockAt(this.ground, x, z, this.seed);
+      const low = Math.min(height(x - 1, z), height(x + 1, z), height(x, z - 1), height(x, z + 1));
+      const d = Math.max(1, h - low + 1);
       const t = this.world.waterAt(x + 0.5, z + 0.5);
       cols.push({ x, z, h, d, top: COLOURS[b], under: UNDER[b] ?? COLOURS[b], wet: t !== null && t > h ? t : null });
       n += d;
@@ -158,7 +164,7 @@ export class GenWorld {
       wm.receiveShadow = true; wm.castShadow = false; wm.renderOrder = 1; wm.computeBoundingSphere(); wm.name = "gen_water";
       g.add(wm);
     }
-    const trees = treesOf(this.ground, cx, cz, this.seed);
+    const trees = worldTrees(this.ground, cx, cz, this.seed);
     if (trees.length) {
       const logN = trees.reduce((s, t) => s + t.logs.length, 0), leafN = trees.reduce((s, t) => s + t.leaves.length, 0);
       const logs = new THREE.InstancedMesh(LOG_BOX, this.blockMat, logN), leaves = new THREE.InstancedMesh(BLOCK_SHADED, this.leafMat, leafN);
@@ -170,7 +176,7 @@ export class GenWorld {
       /* 🌿 SHADELOOK (J wants his game's tree shade back): trees cast again; when frames run slow the look steps down and leaves stop casting */
       for (const [im, name] of [[logs, "gen_logs"], [leaves, "gen_leaves"]] as const) { im.castShadow = LOOK.leafShadows; im.receiveShadow = true; im.computeBoundingSphere(); im.name = name; g.add(im); }
     }
-    const plants: { kind: string; x: number; y: number; z: number; tall: number }[] = [...plantsOf(this.ground, cx, cz, this.seed)];
+    const plants = plantsOf(this.ground, cx, cz, this.seed).filter(p => p.y === height(p.x, p.z));
     if (this.preview) for (const p of plants) if (p.kind === "tallgrass" || p.kind === "bush") p.tall = 1;
     /* 🌿 SHADELOOK (his game's fields are full of short grass): a tuft on about one grass block in five that has nothing on it */
     if (this.ground === "land") {

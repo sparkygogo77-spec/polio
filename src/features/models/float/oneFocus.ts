@@ -11,7 +11,8 @@
  */
 import { create } from "zustand";
 import { useSandbox } from "@/features/creatures/sandbox";
-import { onAnvil } from "../anvil/items";
+import { boundStage } from "@/features/tune/stageSettings";
+import { baseName, onAnvil } from "../anvil/items";
 import { sameFile } from "../spawn";
 import { removeFloating, useFloatModels } from "./store";
 
@@ -32,22 +33,46 @@ export const useOneFocus = create<{ view: string | null; actor: string }>(() => 
 
 const kindOf = (name: string, url: string): OneActor["kind"] => (onAnvil(name, url) ? "item" : "creature");
 
+/** Older saved view titles may end halfway through another copy of the suffix. */
+export function targetName(name: string) {
+  return name.trim().replace(/(?:\s+sandbox)+(?:\s+(?:s|sa|san|sand|sandb|sandbo))?$/i, "");
+}
+
+export const takeKey = (name: string) => ("take:" + targetName(name)).slice(0, 120);
+
+/** Only the controlling view binds a stage. A stopped Play kit still remembers its last slot. */
+export function heldInView(view: string | null) {
+  if (!view || view !== useFloatModels.getState().focused) return null;
+  const stage = boundStage();
+  if (!stage?.flyer?.on || !stage.flyer.play || stage.disposed) return null;
+  const main = useSandbox.getState().main;
+  if (main && stage.src && !sameFile(stage.src, main)) return null;
+  const item = stage.playKit()?.hotbar.held ?? stage.holding;
+  return item && item.kind !== "hand" ? item : null;
+}
+
 /** The actors of the view in control, from the float store and the sandbox (pure read). */
 export function actorsOf(view: string | null = useSandbox.getState().view): OneActor[] {
   const m = view ? useFloatModels.getState().models.find((x) => x.id === view) : undefined;
   if (!m?.url) return [];
   const sb = useSandbox.getState();
   const guests = sb.view === m.id ? sb.guests : [];
-  return [{ id: "main", name: m.name, url: m.url, kind: kindOf(m.name, m.url) }, ...guests.map((g) => ({ id: g.id, name: g.name, url: g.url, kind: kindOf(g.name, g.url) }))];
+  return [{ id: "main", name: m.name, url: m.url }, ...guests].map(({ id, name, url }) => {
+    const clean = targetName(name);
+    return { id, name: clean, url, kind: kindOf(clean, url) };
+  });
 }
 
 /** The one selection now. The focus falls back to the main when the focused actor is gone. */
-export function selection(): OneSelection {
-  const fm = useFloatModels.getState();
-  const view = useSandbox.getState().view && fm.models.some((m) => m.id === useSandbox.getState().view) && fm.columns.some((c) => c.kind === "model" && c.id === useSandbox.getState().view) ? useSandbox.getState().view : fm.focused;
+export function selection(view = useFloatModels.getState().focused, held = heldInView(view)): OneSelection {
   const actors = actorsOf(view);
   const f = useOneFocus.getState();
-  const focus = (f.view === view ? actors.find((a) => a.id === f.actor) : undefined) ?? actors[0] ?? null;
+  let focus = (f.view === view ? actors.find((a) => a.id === f.actor) : undefined) ?? actors[0] ?? null;
+  if (held && actors.length) {
+    const match = held.url && actors.find(a => sameFile(a.url, held.url!));
+    // Inventory items need not have a sandbox actor. Never substitute the host mob.
+    focus = match || { id: "held", name: targetName(held.url ? baseName(held.url) : held.label), url: held.url ?? "", kind: "item" };
+  }
   return { view, actors, focus, rateTarget: focus?.id ?? null };
 }
 
@@ -71,14 +96,16 @@ export function focusActor(id: string) {
  */
 export type BeforeJoin = { selected: string; focus: OneActor | null };
 /** What stood before a model joins: read it first, then hand it to `joined`. */
-export const beforeJoin = (): BeforeJoin => ({ selected: useSandbox.getState().selected, focus: selection().focus });
+export const beforeJoin = (): BeforeJoin => ({ selected: useSandbox.getState().selected, focus: selection(useSandbox.getState().view, null).focus });
 export function joined(id: string, before: BeforeJoin) {
   const sb = useSandbox.getState();
   const a = actorsOf(sb.view).find((x) => x.id === id);
   if (!a) return;
-  if (a.kind === "item") { useOneFocus.setState({ view: sb.view, actor: id }); if (sb.selected !== before.selected) sb.select(before.selected); return; }
-  if (before.focus?.kind === "item") { useOneFocus.setState({ view: sb.view, actor: before.focus.id }); if (sb.selected !== before.selected) sb.select(before.selected); return; }
-  useOneFocus.setState({ view: sb.view, actor: id });
+  // Restoring the behaviour pane fires its selection listener synchronously.
+  // Assign focus last so a previously selected guest cannot reclaim it.
+  const keep = a.kind === "item" ? a : before.focus?.kind === "item" ? before.focus : null;
+  if (keep && sb.selected !== before.selected) sb.select(before.selected);
+  useOneFocus.setState({ view: sb.view, actor: keep?.id ?? id });
 }
 
 /** A model pressed while a world is in view joins it (or, already there, takes the focus). */
@@ -88,20 +115,23 @@ export function joinWorld(src: { name: string; url: string }) {
   const had = sb.guests.find((g) => sameFile(g.url, src.url));
   if (had) { focusActor(had.id); return had.id; }
   const before = beforeJoin();
-  const id = sb.add({ name: src.name, url: src.url });
+  const id = sb.add({ name: targetName(src.name), url: src.url });
   if (id) joined(id, before);
   return id;
 }
 
 /** The focus follows J's own pick of a creature in the world (a press on it, Shift-click, its picture in the strip). */
 if (typeof window !== "undefined") {
-  let last = useSandbox.getState().selected;
-  useSandbox.subscribe((s) => {
-    if (s.selected === last) return;
-    last = s.selected;
-    const a = actorsOf(s.view).find((x) => x.id === s.selected);
+  useSandbox.subscribe((s, prev) => {
+    if (s.view !== prev.view || s.main !== prev.main || s.sceneId !== prev.sceneId) {
+      useOneFocus.setState({ view: s.view, actor: "main" });
+      return;
+    }
+    if (s.selected === prev.selected) return;
+    const actors = actorsOf(s.view);
+    const a = actors.find((x) => x.id === s.selected);
     const f = useOneFocus.getState();
-    const cur = f.view === s.view ? actorsOf(s.view).find((x) => x.id === f.actor) : undefined;
+    const cur = f.view === s.view ? actors.find((x) => x.id === f.actor) : undefined;
     /* an item keeps the focus when the sandbox only falls back to its main (a guest closed) */
     if (a && !(cur?.kind === "item" && s.selected === "main" && cur.id !== "main")) useOneFocus.setState({ view: s.view, actor: a.id });
   });
