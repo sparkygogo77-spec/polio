@@ -73,4 +73,7 @@ assert.equal(cards[1].model.glb,"a.glb");
 assert.deepEqual(cards[1].options.map(o=>o.key),["A","B"]);
 assert.equal(cards[2].picture,"demo.png");
 assert.equal(cards[0].usage,undefined);
-console.log("PASS group defaults, live usage and dotted tasks in both views, open question previews and run tokens");
+assert.equal(chat.badge(undefined), "Agent");
+assert.equal(chat.badge(null, "⚡ Neon"), "⚡ Neon");
+assert.equal(renderToStaticMarkup(React.createElement(chat.SenderUsage, { id: undefined })), "");
+console.log("PASS group defaults, live usage and dotted tasks in both views, open question previews, run tokens and null-safe badges");

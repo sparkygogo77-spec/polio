@@ -28,14 +28,16 @@ type TargetKey = "neon" | "astra" | "group";
 const sessionKey="astra.notes.compose.v1";
 export const defaultTarget: TargetKey = "group";
 
-export function badge(id: string, label = id) {
-  if (id.startsWith("neon:")) return "✦ Astra · " + (label === id ? id.slice(5) : label);
-  const name = id + " " + label;
+export function badge(id?: string | null, label?: string | null) {
+  const safeId = String(id ?? "");
+  const safeLabel = String(label ?? safeId);
+  if (safeId.startsWith("neon:")) return "✦ Astra · " + (safeLabel === safeId ? safeId.slice(5) : safeLabel);
+  const name = safeId + " " + safeLabel;
   if (/neon|gemini/i.test(name)) return "⚡ Neon";
   if (/astra|codex|\bc96\b/i.test(name)) return "✦ Astra";
   if (/opus/i.test(name)) return "👑 Opus";
   if (/fable|\bc97\b/i.test(name)) return "👑 Fable";
-  return label;
+  return safeLabel || "Agent";
 }
 
 type Chat = TokenChat & LiveChat & { contextPct?: number };
@@ -48,16 +50,19 @@ export function laneStatus(chat: Chat, now: number, contextPct?: number) {
   };
 }
 
-export function SenderUsage({id}:{id:string}) {
+export function SenderUsage({id}:{id?:string|null}) {
+  const safeId = String(id ?? "");
   const tokens = useTokenStore(s=>s.byId);
   const feed = useLive(s=>s.lanes.feed);
   const lane = React.useMemo(()=>{
-    const people = feed?.coordinators.flatMap(c=>c.chats).filter(c=>!c.hidden && !c.archived);
-    const key = id.toLowerCase();
-    return people?.find(c=>c.id===id || c.code?.toLowerCase()===key)
-      ?? people?.find(c=>c.name.toLowerCase()===key || (key==="astra" && c.code==="C96"));
-  },[feed,id]);
-  const chat = tokens[id] ?? tokens[lane?.id ?? (id.toLowerCase()==="neon"?"antigravity-neon-1":"")];
+    if (!safeId) return undefined;
+    const people = feed?.coordinators.flatMap(c=>c.chats ?? []).filter(c=>c && !c.hidden && !c.archived);
+    const key = safeId.toLowerCase();
+    return people?.find(c=>c.id===safeId || c.code?.toLowerCase()===key)
+      ?? people?.find(c=>(c.name ?? "").toLowerCase()===key || (key==="astra" && c.code==="C96"));
+  },[feed,safeId]);
+  if (!safeId) return null;
+  const chat = tokens[safeId] ?? tokens[lane?.id ?? (safeId.toLowerCase()==="neon"?"antigravity-neon-1":"")];
   if (!chat) return null;
   const status = laneStatus(chat,Date.now(),lane?.contextPct);
   return <span className="text-plain tabular-nums"> · {tok(status.tokens)} tok{status.pct!=null && " · "+status.pct+"% ctx"}
@@ -212,16 +217,17 @@ export function Conversation({now}:{now:number}) {
     const mine=sent.map(n=>({id:n.id,sender:undefined,root:thread(n.text)||n.id,at:n.at,who:"You",text:clean(n.text),from:ref(n.text),mark:n.to?.label||"Saved",accent:"#155d59"}));
     const replies=(answers??[]).map(a=>{
       const parent=sent.find(n=>n.replyNumber===a.n||n.at===a.at);
-      const isNeon=/^⚡?\s*Neon\b/i.test(a.words)||a.chats.some(c=>!c.startsWith("neon:") && /neon/i.test(c));
+      const isNeon=/^⚡?\s*Neon\b/i.test(a.words ?? "")||(a.chats ?? []).some(c=>typeof c==="string" && !c.startsWith("neon:") && /neon/i.test(c));
       const words=a.words.replace(/^(?:Astra(?: A\d+)?|⚡?\s*Neon) · /i,"");
       const who=isNeon?"⚡ Neon":/^Astra\b/i.test(a.words)?"✦ "+astraName(a.words):badge(a.chats[0]||"Coordinator");
       return {id:"#"+a.n,root:thread(words)||(parent&&(thread(parent.text)||parent.id))||"#"+a.n,
         sender:a.chats[0],at:parent?.at?new Date(Date.parse(parent.at)+500).toISOString():a.at,who,text:clean(words),from:parent?.id||ref(words),mark:"#"+a.n+(a.done?"  ✓":""),accent:isNeon?"#143558":"#233650"};
     });
-    const gc=groupMsgs.filter(m=>m.fromId!=="j").map(m=>{
-      const who=badge(m.fromId);
+    const gc=groupMsgs.filter(m=>m && m.fromId!=="j").map(m=>{
+      const fromId=m.fromId || (m as { from?: string }).from || "antigravity-neon-1";
+      const who=badge(fromId);
       const isNeon=who.includes("Neon");
-      return {id:"gc:"+m.id,root:"gc:"+m.id,at:m.at,who,sender:m.fromId,text:m.text,from:undefined,mark:"Group",accent:isNeon?"#143558":"#233650"};
+      return {id:"gc:"+m.id,root:"gc:"+m.id,at:m.at,who,sender:fromId,text:m.text ?? "",from:undefined,mark:"Group",accent:isNeon?"#143558":"#233650"};
     });
     return [...mine,...replies,...gc].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
   },[answers,sent,groupMsgs]);

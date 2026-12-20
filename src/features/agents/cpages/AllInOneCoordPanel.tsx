@@ -280,11 +280,13 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
           <LaneStrip/>
           <div ref={log} role="log" onScroll={e=>{const el=e.currentTarget; pinned.current=el.scrollHeight-el.clientHeight-el.scrollTop<45}} className="flex flex-col gap-3" style={{ height: 320, minHeight: 110, maxHeight: 420, resize: "vertical", overflowY: "auto", paddingRight: 2 }}>
             {shownMsgs.slice(-18).map((m) => {
-              const me = m.fromId === "j";
-              const s = byCoord.get(m.fromId);
+              const fromId = m.fromId || (m as { from?: string }).from || "antigravity-neon-1";
+              const to = m.to || "all";
+              const me = fromId === "j";
+              const s = byCoord.get(fromId);
               return (
                 <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: me ? "flex-end" : "flex-start", gap: 2 }}>
-                  <span className="rounded-full bg-panel px-2 py-1 text-plain text-fg-muted" title={new Date(m.at).toLocaleString()}>{me ? "You (J)" : badge(m.fromId,s?.name)}{m.to !== "all" ? ` → @${m.to}` : ""} · {agoShort(m.at)}{!me && <SenderUsage id={m.fromId}/>}</span>
+                  <span className="rounded-full bg-panel px-2 py-1 text-plain text-fg-muted" title={new Date(m.at).toLocaleString()}>{me ? "You (J)" : badge(fromId,s?.name)}{to !== "all" ? ` → @${to}` : ""} · {agoShort(m.at)}{!me && <SenderUsage id={fromId}/>}</span>
                   <div style={{ maxWidth: "90%", whiteSpace:"pre-wrap", overflowWrap:"anywhere", padding: "9px 12px", borderRadius: me ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: me ? "#2563eb" : "#18223a", border: `1px solid ${me ? "transparent" : `${s?.colour ?? "#fff"}44`}`, fontSize: 12, lineHeight: 1.38 }}>
                     {m.text}
                   </div>
