@@ -348,7 +348,7 @@ export class Companion {
     if (this.downT !== null) {
       this.downT += dt;
       const up = THREE.MathUtils.clamp((this.downT - DOWN_FOR) / 0.8, 0, 1);
-      this.ragdoll?.pose(dt, st.groundAt(p.position.x, p.position.z) ?? p.position.y, up);
+      this.ragdoll?.pose(dt, st.groundAt(p.position.x, p.position.z) ?? p.position.y, up, (x,z) => st.groundAt(x,z), (x,z) => st.gen?.waterAt(x,z) ?? null);
       if (up >= 1) { p.rotation.set(0, this.heading, 0); this.getUp(); }
       st.dirty = true;
       return;

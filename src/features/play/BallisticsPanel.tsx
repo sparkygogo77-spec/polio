@@ -7,7 +7,7 @@ import { play } from "@/core/audio/engine";
 import { cyclicRate, defaultsFor, deriveBallistics, useBallistics, type Ballistics, type FireMode } from "./ballistics";
 
 export type GunPanelData = { id: string; name: string; rate: number; damage: number; clip: number };
-const tabs = ["Fire", "Ballistics", "Feel"].map(value => ({ value, label: value }));
+const tabs = ["Fire", "Ballistics", "Feel", "Tuning & Finish"].map(value => ({ value, label: value }));
 const modes = ["Semi", "Burst", "Auto"].map(value => ({ value, label: value }));
 const clamp = (v: number, max: number) => Math.max(0, Math.min(v, max));
 
@@ -43,7 +43,7 @@ function RateGraph({ rpm, limit, change }: { rpm: number; limit: number; change:
   </svg>;
 }
 
-export function BallisticsPanel({ gun, label }: { gun: GunPanelData; label: string }) {
+export function BallisticsPanel({ gun, label, children }: { children?: React.ReactNode; gun: GunPanelData; label: string }) {
   const { id, name, rate, damage, clip } = gun;
   const b = useBallistics(s => s.guns[id]) ?? defaultsFor(name);
   const patch = (p: Partial<Ballistics>) => useBallistics.getState().update(id, name, p);
@@ -51,6 +51,16 @@ export function BallisticsPanel({ gun, label }: { gun: GunPanelData; label: stri
   const limit = cyclicRate({ ...b, rpm: 1200 }, rate, clip);
   const [tab, setTab] = React.useState("Fire");
   const [open, setOpen] = React.useState(true);
+  React.useEffect(() => {
+    const tune = (e: KeyboardEvent) => {
+      if (e.code !== "KeyB" || e.repeat || e.ctrlKey || e.altKey || e.metaKey ||
+          (e.target as HTMLElement)?.closest?.("input,textarea,select,[contenteditable=true]")) return;
+      setOpen(!open || tab !== "Tuning & Finish");
+      setTab("Tuning & Finish");
+    };
+    window.addEventListener("keydown", tune);
+    return () => window.removeEventListener("keydown", tune);
+  }, [open,tab]);
   const panel = React.useRef<HTMLDivElement>(null);
   const drag = React.useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const [pos, move] = React.useState({ left: 56, top: 48 });
@@ -70,7 +80,7 @@ export function BallisticsPanel({ gun, label }: { gun: GunPanelData; label: stri
     </div>;
   return <div ref={panel} data-ballistics="" {...ctxProps("ballistics", id, name)}
     className="absolute z-10 max-w-full select-none overflow-auto overscroll-contain rounded-xl border border-border-strong bg-panel/95 text-plain text-fg shadow-lg backdrop-blur-md tabular-nums"
-    style={{ ...pos, width: open ? "18rem" : "auto", maxHeight: "calc(100% - 8px)" }}
+    style={{ ...pos, width: open ? "23rem" : "auto", maxHeight: "calc(100% - 8px)" }}
     onWheel={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
     <div className="sticky top-0 z-10 flex items-center gap-1 bg-panel p-1">
       <Button variant="ghost" size="xs" aria-label="Move ballistics panel" className="touch-none cursor-grab active:cursor-grabbing"
@@ -96,6 +106,7 @@ export function BallisticsPanel({ gun, label }: { gun: GunPanelData; label: stri
       <div className="truncate text-fg-muted" title={label}>{label}</div>
       <Segmented aria-label="Gun panel section" options={tabs} value={tab} onChange={setTab}
         className="w-full [&_button]:flex-1 [&_button]:justify-center [&_button[data-state=on]]:text-accent" />
+      {tab === "Tuning & Finish" && children}
       {tab === "Fire" && <>
         <Segmented aria-label="Fire mode" className="w-full [&_button]:flex-1 [&_button]:justify-center" options={modes} value={b.mode} onChange={mode => patch({ mode: mode as FireMode })} />
         {b.mode === "Burst" && <div className="grid grid-cols-2 gap-3">

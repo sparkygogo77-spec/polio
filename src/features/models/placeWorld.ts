@@ -63,7 +63,7 @@ export class PlaceWorld {
       /* a real place: its kinds set down on dry ground round the middle, two of each */
       spots = kinds.filter(kind => STANDIN_KINDS.some(k => k === kind)).flatMap((kind, n) => [0, 1].map((t) => { const a = n * 1.9 + t * 3.1, r = 10 + t * 8 + n * 2; const at = this.nearestDry(Math.cos(a) * r, Math.sin(a) * r); return { kind, x: at[0], z: at[1] }; }));
     }
-    this.mobs = new Standins(spots, (x, z) => this.groundAt(x, z), (x, z) => this.waterAt(x, z) !== null, (x, z) => this.inside(x, z, 2));
+    this.mobs = new Standins(spots, (x, z) => this.groundAt(x, z), (x, z) => this.waterAt(x, z) !== null, (x, z) => this.inside(x, z, 2), (x,z) => this.waterAt(x,z));
     this.group.add(this.mobs.group);
   }
   /** Who lives here, by kind (stand-ins and J's creatures). */

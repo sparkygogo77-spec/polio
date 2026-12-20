@@ -10,9 +10,11 @@ import { bindPortalReflect, usePortalReflect } from "./portalReflect";
 import { bindTreePhysics } from "./treePhysics";
 import { usePowerSlam } from "./powerSlam";
 
+import { RingLab, CraterSimulator } from "./SandboxLabs";
 const panels = {
   Move: { icon: "🏃", title: "Movement" },
   Speed: { icon: "⚡", title: "Speedster" },
+  Crater: { icon: "\u25ce", title: "Crater Simulator" },
   Ring: { icon: "💍", title: "Lantern Ring Abilities" },
 };
 export type PanelId = keyof typeof panels;
@@ -165,6 +167,9 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
         if (r.height && (r.left - rect.left) * scale < left + rail.offsetWidth && edge + rail.offsetWidth + 8 < box.clientWidth)
           left = Math.max(left, edge + 6);
       }
+      const changes = root.querySelector("[data-change-boxes]")?.getBoundingClientRect();
+      if (changes && changes.height && (changes.left-rect.left)*scale < left+rail.offsetWidth+6)
+        left = Math.max(left,(changes.right-rect.left)*scale+6);
       let top = (box.clientHeight - rail.offsetHeight) / 2;
       let right = box.clientWidth;
       if (gun) {
@@ -180,6 +185,10 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
       }
       rail.style.left = left + "px";
       rail.style.top = top + "px";
+      const rounds = root.querySelector<HTMLElement>("[data-sandrounds-bar]");
+      const dockTop = rounds ? Math.max(8,(rounds.getBoundingClientRect().bottom-rect.top)*scale+8) : 8;
+      stack.style.top = dockTop+"px";
+      stack.style.maxHeight = Math.max(48,box.clientHeight-dockTop)+"px";
       stack.style.right = (box.clientWidth - right) + "px";
       stack.style.width = Math.max(160, right - left - rail.offsetWidth - 6) + "px";
       for (const panel of stack.querySelectorAll<HTMLElement>("[data-physics-panel]")) {
@@ -191,7 +200,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
     resize.observe(host);
     resize.observe(rail);
     for (const panel of stack.children) resize.observe(panel);
-    for (const neighbour of [bar, gun, root.querySelector("[data-sandbox-panels]")]) {
+    for (const neighbour of [bar, gun, root.querySelector("[data-sandbox-panels]"), root.querySelector("[data-change-boxes]"), root.querySelector("[data-sandrounds-bar]")]) {
       if (!neighbour) continue;
       resize.observe(neighbour);
       moved.observe(neighbour, { attributes: true, attributeFilter: ["style"], childList: true });
@@ -236,7 +245,9 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
         {toggle("waterRunEnabled", "Water Running")}
       </section>
     ),
+    Crater: <CraterSimulator kit={stage?.playKit()}/>,
     Ring: <>
+      <RingLab kit={stage?.playKit()}/>
       <section className="space-y-1">
         {toggle("verletRopeEnabled", "16-Seg Verlet Rope")}
         <p className="text-small text-fg-muted">Hold <Kbd>x</Kbd> to swing from a block or pull a mob.</p>

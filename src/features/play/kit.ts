@@ -1,3 +1,5 @@
+import { initialRing, type Ring, type exportRing } from "./ringLab.ts";
+import { corps } from "./hotbar.ts";
 /**
  * ✋ PLAYHAND: your body in sandbox Play: the hand (the game's arm, swaying, bobbing and swinging as in the game), the item
  * in it (the lantern under test hanging lower left, as in J's game, or a block in the fist), the hotbar, hits on
@@ -56,6 +58,49 @@ export class PlayKit {
   private other = new GameArm(true, true);
   private armTail: THREE.Matrix4;
   /** The block in the fist (inside the arm). */
+  ring: Ring = initialRing;
+  profile?: Parameters<typeof exportRing>[1];
+  private band = new THREE.Mesh(new THREE.TorusGeometry(.115,.033,6,16),
+    new THREE.MeshBasicMaterial({ depthTest:false, toneMapped:false, transparent:true }));
+  private shapes = {
+    block:new THREE.BoxGeometry(),
+    dome:new THREE.SphereGeometry(.5,24,12,0,Math.PI*2,0,Math.PI/2),
+    orb:new THREE.IcosahedronGeometry(.5,1),
+    wave:new THREE.TorusGeometry(.5,.035,6,48).rotateX(Math.PI/2),
+  };
+  private construct = new THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>(this.shapes.block,new THREE.MeshBasicMaterial({
+    transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide }));
+  private castAt = -Infinity;
+  castRing() {
+    const now = performance.now()/1000;
+    if (now-this.castAt < this.ring.cooldown || !this.ctx) return;
+    this.castAt = now;
+    this.ctx.scene.add(this.construct);
+    this.construct.position.copy(this.ctx.camera.position);
+    this.construct.quaternion.copy(this.ctx.camera.quaternion);
+    this.construct.translateZ(-4);
+    if (["Dome","Bridge","Shockwave"].includes(this.ring.power)) this.construct.translateY(-1.25);
+  }
+  private ringFrame() {
+    const r=this.ring, now=performance.now()/1000, t=now-this.castAt;
+    const pulse=.8+.2*Math.sin(now*r.pulse*.055);
+    this.band.material.color.set(corps[r.corps]).multiplyScalar(r.glow/100*pulse);
+    this.band.scale.setScalar(.8+r.aura*.002);
+    const obj=this.construct;
+    obj.visible=t<1.5;
+    if (!obj.visible) return;
+    obj.geometry = r.power==="Dome" ? this.shapes.dome : r.power==="Blast" ? this.shapes.orb :
+      r.power==="Shockwave" ? this.shapes.wave : this.shapes.block;
+    obj.material.color.copy(this.band.material.color);
+    obj.material.opacity=r.opacity/100*Math.min(1,(1.5-t)*3);
+    const w=r.width/100, a=r.aura/100, travel=t*r.flight/100;
+    const sizes:Record<Ring["power"],[number,number,number]>={
+      Blast:[w,w,1+4*t], Beam:[.16*w,.16*w,7], Wall:[4*a,3*a,.2],
+      Dome:[3*a,3*a,3*a], Bridge:[2*w,.15,7], Shockwave:[6*t*a,.1,6*t*a],
+      Tether:[.06*w,.06*w,7], Flight:[w,.15,1+travel*5],
+    };
+    obj.scale.set(...sizes[r.power]);
+  }
   private fistItem = new THREE.Group();
   /** The lantern: pivot at its handle (inside the hand, not the arm). */
   private lantern = new THREE.Group();
@@ -112,7 +157,7 @@ export class PlayKit {
   /** 🔫 GUN1911B: a gun is in your hand. */
   holdsGun() { return this.hotbar.held.kind === "gun"; }
   /** 🎭 SKINFIT: something worn or wielded that is no gun, lantern or block. */
-  holdsWorn() { const k = this.hotbar.held.kind; return k === "glove" || k === "ring" || k === "thing"; }
+  holdsWorn() { const k = this.hotbar.held.kind; return this.hotbar.held.id !== "lab-ring" && (k === "glove" || k === "ring" || k === "thing"); }
   /** 🎭 DOOMTEN: a power is in your hands. */
   holdsPower() { return this.hotbar.held.kind === "power"; }
   /** 🎭 SKINFIT: what the body in third person holds and does (null: bare hands, a block or a lantern). */
@@ -130,6 +175,15 @@ export class PlayKit {
     this.other.group.position.set(0, 0, 0); this.other.group.rotation.set(0, 0, 0); this.other.group.scale.set(-1, 1, 1);
     if (power) { this.doom.take((item.take ?? "gauntlet") as Power); this.doom.shown = this.hand.visible; } else this.doom.hide();
     this.arm.group.position.set(0, 0, 0); this.arm.group.rotation.set(0, 0, 0);
+    if (item.id === "lab-ring") {
+      this.worn.shown = false;
+      this.arm.group.visible = true;
+      this.gun.show(false);
+      this.lantern.visible = false;
+      this.band.renderOrder = 1001;
+      this.fistItem.add(this.band);
+      return;
+    }
     const worn = item.kind === "glove" || item.kind === "ring" || item.kind === "thing";
     this.worn.shown = worn && this.hand.visible;
     if (bare || power) { this.attacking = false; this.edits.stopDig(); this.arm.group.visible = true; this.gun.show(false); this.lantern.visible = false; return; }
@@ -190,6 +244,16 @@ export class PlayKit {
     }
   }
 
+  crater(options: import("./craterSim").Crater) {
+    if (!this.ctx) return 0;
+    const { world, camera, eye } = this.ctx;
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    const x = Math.floor(eye.x + dir.x * (options.radius + 4));
+    const z = Math.floor(eye.z + dir.z * (options.radius + 4));
+    const y = Math.floor(world.heightAt(x+.5,z+.5)) - 1;
+    return this.edits.dropCrater(world, this.aim?.at ?? [x,y,z], options);
+  }
+
   equip(item: HeldItem) {
     this.attack(false);
     this.hotbar.equip(item);
@@ -209,6 +273,7 @@ export class PlayKit {
   /** Left button down / up. Down swings at once (and hits a creature in reach); held, it digs the block looked at. */
   attack(down: boolean, ctx: Pick<PlayCtx, "camera" | "creatures"> | null = this.ctx) {
     if (this.frozen && down) return;
+    if (this.hotbar.held.id === "lab-ring") { if (down) this.castRing(); return; }
     if (this.holdsGun()) { this.gun.pull(down, this.gunCtx()); return; }
     if (this.holdsPower()) { this.doom.use(down); return; }
     if (this.holdsWorn()) { this.worn.use(down); if (down && ctx) this.hitCreature(ctx); return; }
@@ -311,6 +376,7 @@ export class PlayKit {
     }
     this.slideBlend = ctx.slide?.blend ?? 0;
     this.ctx = ctx;
+    if (this.hotbar.held.id === "lab-ring") this.ringFrame(); else this.construct.visible = false;
     this.attach(camera, ctx.scene);
     const moved = Number.isNaN(this.last.x) ? { dx: 0, dz: 0 } : { dx: ctx.eye.x - this.last.x, dz: ctx.eye.z - this.last.z };
     this.last.copy(ctx.eye);
@@ -380,7 +446,7 @@ export class PlayKit {
     }
     camera.updateMatrixWorld();
     const settling = Math.abs(p.sway[0]) + Math.abs(p.sway[1]) > 1e-4 || Math.abs(p.lantern[0]) + Math.abs(p.lantern[1]) > 1e-3 || p.swing > 0 || this.motion.bob > 1e-3;
-    return this.night.targets.length > 0 || settling || busyBlocks || this.attacking || gunBusy || doomBusy;
+    return this.hotbar.held.id === "lab-ring" || this.night.targets.length > 0 || settling || busyBlocks || this.attacking || gunBusy || doomBusy;
   }
 
   /** Where the lantern is on screen (−1..1 across and up): its box's corners projected. Null when not shown. */
@@ -410,5 +476,9 @@ export class PlayKit {
     };
   }
 
-  dispose() { this.night.dispose(); this.me.dispose(); this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); this.worn.dispose(); this.doom.dispose(); }
+  dispose() {
+    for (const mesh of [this.band,this.construct]) { mesh.removeFromParent(); mesh.material.dispose(); }
+    this.band.geometry.dispose();
+    for (const shape of Object.values(this.shapes)) shape.dispose();
+    this.night.dispose(); this.me.dispose(); this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); this.worn.dispose(); this.doom.dispose(); }
 }

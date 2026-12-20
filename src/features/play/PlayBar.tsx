@@ -6,7 +6,7 @@ import { Button } from "@/core/ui";
 import { BallisticsPanel, type GunPanelData } from "./BallisticsPanel";
 import type { ModelStage } from "../models/viewer";
 import { ModPhysicsPanel, openPanel, type PanelId } from "./ModPhysicsPanel";
-import { HandPanel } from "./HandPanel";
+import { HandPanel, GunFinish } from "./HandPanel";
 import { Inventory, ItemIcon } from "./InventoryOverlay";
 import { NIGHT_MOB_SPAWN_EGGS as eggs, type Egg } from "./nightMobs";
 import { SLOTS, type HeldItem } from "./hotbar";
@@ -69,8 +69,12 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
   const item = s.item, st = stage();
   const size = room.size;
   return createPortal(
-    <><HandPanel />
-    {s.gun && !s.inventory && <BallisticsPanel gun={s.gun} label={item.label} />}
+    <>{!s.gun && <HandPanel />}
+    {s.gun && !s.inventory && <style>{`
+      [data-float-model]:has([data-ballistics]) [data-gun-tune],
+      [data-float-model]:has([data-ballistics]) [data-hand-panel] { display: none !important }
+    `}</style>}
+    {s.gun && !s.inventory && <BallisticsPanel gun={s.gun} label={item.label}><GunFinish kit={st?.playKit()} key={s.gun.id} /></BallisticsPanel>}
     <ModPhysicsPanel stage={st} hidden={s.inventory} speed={s.slideSpeed} superSpeed={!!s.superSpeed}
       openPanels={openPanels} togglePanel={id => setOpenPanels(list => openPanel(list, id))} />
     <div ref={self} data-play-hotbar="" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}

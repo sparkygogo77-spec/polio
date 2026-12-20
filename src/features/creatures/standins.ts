@@ -51,7 +51,7 @@ export class Standins {
   readonly group = new THREE.Group();
   readonly list: Standin[] = [];
   private seed = 1;
-  constructor(spots: { kind: string; x: number; z: number }[], private ground: (x: number, z: number) => number, private wet: (x: number, z: number) => boolean, private inside: (x: number, z: number) => boolean) {
+  constructor(spots: { kind: string; x: number; z: number }[], private ground: (x: number, z: number) => number, private wet: (x: number, z: number) => boolean, private inside: (x: number, z: number) => boolean, private waterLevel?: (x: number,z: number) => number | null) {
     this.group.name = "standins";
     for (const s of spots) {
       if (!(STANDIN_KINDS as readonly string[]).includes(s.kind) || wet(s.x, s.z)) continue;
@@ -104,7 +104,10 @@ export class Standins {
         m.down += dt;
         const k = Math.min(1, m.down / 0.5), up = m.down > 8 ? Math.min(1, (m.down - 8) / 0.8) : 0;
         m.root.position.set(m.x, this.ground(m.x, m.z), m.z); if (!m.doll) m.root.rotation.set(0, m.heading, 0); m.root.scale.setScalar(1);
-        if (m.doll) m.doll.pose(dt, m.root.position.y, up);
+        if (m.doll) {
+          m.doll.pose(dt, m.root.position.y, up, this.ground, this.waterLevel);
+          m.x = m.root.position.x; m.z = m.root.position.z;
+        }
         else m.root.rotateOnWorldAxis(m.fall, (1 - (1 - k) * (1 - k)) * (Math.PI / 2) * 0.97 * (1 - up));
         if (up >= 1) { m.doll = undefined; m.down = null; m.hp = 20; m.doing = "standing"; m.root.rotation.set(0, m.heading, 0); }
         continue;

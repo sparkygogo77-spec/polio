@@ -8,6 +8,9 @@
  * (`viewer.ts`) with `floating` on: a clear canvas and nothing behind the model. Drag turns it, the wheel brings
  * it nearer (Ctrl + wheel or a pinch still zooms the board), its head moves it, its corner sizes it.
  */
+import { workspaceMouse } from "./workspaceMouse";
+import { itemKind } from "../anvil/items";
+import { GunTune } from "../held/GunTune";
 import * as React from "react";
 import { frameLoop, viewInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
@@ -186,11 +189,18 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       if (isPartKey(mat)) { const [mesh, was] = mat.split("|"); st.recolourPart(mesh!, was!, hex); } else st.recolour(mat, hex);
     }
   }, [session, getStage, m.name]);
+  const [tuning, setTuning] = React.useState(false);
+  React.useEffect(() => { setTuning(false); }, [m.url, ctrl]);
   const pickPart = (e: React.PointerEvent) => {
     const d = downAt.current; downAt.current = null;
-    if (!deskOpen.current || !d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+    if (!d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
     const st = getStage(), hit = st?.pick(e.clientX, e.clientY);
     if (!st || !hit) return;
+    if (!deskOpen.current) {
+      if (panel || st.flyer?.on || e.target !== st.renderer.domElement || !m.url ||
+          workspaceMouse(e.button, itemKind(m.name, m.url) === "gun", Math.hypot(e.clientX-d.x, e.clientY-d.y)) !== "tune") return;
+      setTuning(true);
+    }
     st.mark(hit.mesh);
     setPart({ mesh: hit.mesh.name || hit.name, material: st.materialOf(hit.mesh), ...(hit.swatch ? { swatch: hit.swatch } : {}) });
   };
@@ -783,6 +793,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           <IterPick value={iters} set={setIters} where="markup" />
         </aside>
       ) : null}
+      {ctrl && tuning && m.url && !getStage()?.flyer?.on && !panel && !desk &&
+        <GunTune url={m.url} name={m.name} onClose={() => { setTuning(false); getStage()?.mark(null); }}
+          style={{ position: "absolute", right: 8, top: 48, zIndex: 6 }} />}
       {ctrl && desk && !panel ? <RoundDesk stage={getStage} name={m.name} picked={part} onClose={() => setDesk(false)} /> : null}
       {focused ? null : <>
       <div

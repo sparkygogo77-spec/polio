@@ -1,3 +1,4 @@
+import { craterPlan, type Crater, type Cell } from "./craterSim.ts";
 /**
  * ✋ PLAYHAND (J, 3 Dec 2026: "I alsoshould be able to hit and swing my hand in every way and break the blocks normally
  * and place some if i have an item that can be placed!"): breaking and placing blocks in the sandbox's world.
@@ -246,6 +247,71 @@ export class BlockEdits {
       cells.push([centre[0] + x, centre[1] + y, centre[2] + z]);
     }
     return this.carveCells(base, cells);
+  }
+
+  private craterUndo: (() => void)[] = [];
+
+  resetTerrain() {
+    for (const undo of this.craterUndo.reverse()) undo();
+    this.craterUndo.length = 0;
+    this.drawOwn();
+  }
+
+  dropCrater(base: World, centre: Cell, options: Crater) {
+    const { cells, floor } = craterPlan(centre, options);
+    const before = new Map(this.own);
+    const restore: (() => void)[] = [];
+    const seen = new Set<string>();
+    const snapshot = (d: Drawn) => {
+      const matrix = new THREE.Matrix4();
+      d.mesh.getMatrixAt(d.i, matrix);
+      restore.push(() => { d.mesh.setMatrixAt(d.i, matrix); d.mesh.instanceMatrix.needsUpdate = true; });
+    };
+    for (const [x,y,z] of [...cells, ...floor.map(f => f.at)]) {
+      const k = key(x,y,z), pk = key(x,y+1,z);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const draw = this.drawn.get(k), plants = this.plants.get(pk);
+      if (draw) { snapshot(draw); restore.push(() => this.drawn.set(k, draw)); }
+      if (plants) { plants.forEach(snapshot); restore.push(() => this.plants.set(pk, plants)); }
+    }
+    const removed = this.carveCells(base, cells);
+    if (!removed.length) return 0;
+    for (const {at, kind, colour} of floor) {
+      const [x,y,z] = at, k = key(...at);
+      if (!this.solid(base,...at) || this.models.has(k) || this.own.get(k)?.placed) continue;
+      const draw = this.drawn.get(k);
+      if (draw) {
+        draw.mesh.setMatrixAt(draw.i, HIDDEN);
+        draw.mesh.instanceMatrix.needsUpdate = true;
+        this.drawn.delete(k);
+      }
+      this.own.set(k, {x,y,z,kind,colour,placed:false});
+    }
+    for (const [k,v] of this.own) if (before.get(k) !== v)
+      restore.push(() => { if (this.own.get(k) === v) this.own.delete(k); });
+    for (const [k,v] of before) if (this.own.get(k) !== v) restore.push(() => this.own.set(k,v));
+    for (let i = 0; i < Math.min(options.debris, removed.length); i++) {
+      const [x,y,z] = centre, a = i * 2.4;
+      this.drop(new THREE.Vector3(x+.5,y+1.2,z+.5), new THREE.Color(i%2 ? "#895b38" : "#807b77"));
+      const shard = this.drops.at(-1)!;
+      shard.mesh.scale.set(.55,1.4,.8);
+      shard.v.set(Math.cos(a)*options.radius, 4+i%6, Math.sin(a)*options.radius);
+      restore.push(() => {
+        const index = this.drops.indexOf(shard);
+        if (index < 0) return;
+        this.drops.splice(index,1);
+        shard.mesh.removeFromParent();
+        shard.mesh.geometry.dispose();
+        (shard.mesh.material as THREE.Material).dispose();
+      });
+    }
+    this.craterUndo.push(() => {
+      for (const at of removed) this.broken.delete(key(...at));
+      for (const fn of restore) fn();
+    });
+    this.drawOwn();
+    return removed.length;
   }
 
   /** Quietly clear just the supplied cells. Recheck solidity when a timed landing reaches each block. */

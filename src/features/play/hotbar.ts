@@ -109,3 +109,15 @@ export class Hotbar {
 
   placeable() { return this.held.kind === "block"; }
 }
+
+export const corps = {
+  "Green Will": "#3cff5a", "Yellow Fear": "#ffd21a", "Red Rage": "#ff2a1a",
+  "Blue Hope": "#3aa8ff", "Indigo Compassion": "#6855ff", "Violet Love": "#a83cff",
+  "Orange Greed": "#ff8a00", "White Life": "#ffffff", "Black/Dark Lantern": "#998cae",
+};
+export type Corps = keyof typeof corps;
+export function ringIcon(item: HeldItem) {
+  const words = (item.label + " " + item.id + " " + item.url).toLowerCase();
+  const match = (Object.keys(corps) as Corps[]).find(c => words.includes(c.split(/[ /]/)[0]!.toLowerCase()));
+  return { emblem: "lantern", emissive: item.colour ?? corps[match ?? (words.includes("dark") ? "Black/Dark Lantern" : "Green Will")], pulse: true };
+}

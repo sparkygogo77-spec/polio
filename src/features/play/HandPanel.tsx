@@ -17,6 +17,9 @@ import { applyLook } from "../models/anvil/partLook";
 import { dropValues, partBase, partOff, partValues, partWords, resetPart, setOff, setValue, useTune } from "../models/anvil/tune";
 import { moves as heldMoves } from "./handMoves";
 import { colourSet, DESIGNS, moveOf, triesFor, viewsFor, type HandKind } from "./handRules";
+import { Button } from "@/core/ui";
+import { TEXTURES } from "../models/anvil/shape";
+import { HandToggle } from "../models/held/GunTune";
 import type { PlayKit } from "./kit";
 
 type Icon = React.ComponentType<{ style?: React.CSSProperties }>;
@@ -69,6 +72,11 @@ function Knobs({ url, part, kind, done }: { url: string; part: string; kind: Par
         <input type="color" data-hand-colour="" title="Any colour" aria-label="Any colour" value={hex} onChange={(e) => { const c = colourSet(e.target.value, v.much); setValue(url, part, "much", c.much); put("tint", c.tint); }} style={{ width: 24, height: 22, padding: 0, border: 0, background: "none", cursor: "pointer" }} />
         <button type="button" data-hand-reset="" title="All its own again" aria-label="All its own again" onClick={() => { resetPart(url, part); done(); }} style={{ ...chip(false), width: 22, height: 22, marginLeft: "auto" }}><RotateCcw style={{ width: 12, height: 12 }} /></button>
       </div>
+      {kind === "Gun" && <div className="flex gap-1" role="group" aria-label="Materials">
+        {TEXTURES.map((texture,i) => <Button key={texture.name} size="xs" className="flex-1 aria-pressed:border-accent"
+          aria-label={texture.name} title={texture.name} aria-pressed={v.tex === i}
+          style={{backgroundColor:"#"+texture.colour.toString(16).padStart(6,"0")}} onClick={()=>put("tex",i)}/>)}
+      </div>}
       {v.tint !== undefined ? row("much", "Colour", 0.05, 1, 0.05, v.much ?? 1) : null}
       {list.map((s) => row(s.id, s.label, s.min, s.max, s.step, v[s.id] ?? base[s.id] ?? s.value))}
     </>
@@ -159,7 +167,7 @@ export function HandPanel() {
   React.useEffect(() => {
     const fit = () => {
       const me = panel.current, hbEl = document.querySelector<HTMLElement>("[data-play-hotbar]"), hb = hbEl?.getBoundingClientRect(), was = fitRef.current; if (!me || !hb || !hb.width || !hb.height) { if (was) setFitAt(null); return; }
-      const r = me.getBoundingClientRect(), host = (me.offsetParent as HTMLElement | null)?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight), anchor = was ? was.at : r.top, icons = me.querySelector("[data-hand-icons]")?.getBoundingClientRect().height ?? 0, bodyEl = me.querySelector<HTMLElement>("[data-hand-body]"), natural = Math.max(icons, bodyEl ? Math.min(380, innerHeight * 0.52) : r.height);
+      const r = me.getBoundingClientRect(), host = (me.offsetParent as HTMLElement | null)?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight), anchor = Math.max(was ? was.at : r.top, host.top + (parseFloat(getComputedStyle(me).getPropertyValue("--sandrounds-bottom")) || 0)), icons = me.querySelector("[data-hand-icons]")?.getBoundingClientRect().height ?? 0, bodyEl = me.querySelector<HTMLElement>("[data-hand-body]"), natural = Math.max(icons, bodyEl ? Math.min(380, innerHeight * 0.52) : r.height);
       if (!(r.left < hb.right && r.right > hb.left && anchor < hb.bottom && anchor + natural > hb.top)) { if (was) setFitAt(null); return; }
       const foot = Math.min(host.bottom, ...["[data-model-board-foot]", "[data-model-board-markup]"].map((s) => document.querySelector(s)?.getBoundingClientRect()).filter((b): b is DOMRect => !!b && b.height > 0 && b.top > hb.bottom).map((b) => b.top)), above = hb.top - 8 - anchor, below = foot - 8 - (hb.bottom + 8);
       const next = above >= icons + 6 && above >= Math.min(150, below) ? { top: anchor - host.top, room: Math.max(80, Math.floor(above)), at: anchor } : { top: hb.bottom + 8 - host.top, room: Math.max(80, Math.floor(below)), at: anchor };
@@ -242,7 +250,7 @@ export function HandPanel() {
         style={{ position: "absolute", inset: 0, zIndex: 3, cursor: "grab", touchAction: "none" }} /> : null}
       <FeelToast />
       <div ref={panel} data-hand-panel={shape} data-hand-open={cat?.id ?? ""} data-hand-item={item.name} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
-        style={{ position: "absolute", zIndex: 5, ...(pos ? { left: pos.x, top: pos.y } : { right: "calc(var(--pane-right, 0px) + var(--lab-w, 0px) + var(--rate-w, 0px) + 12px)", top: fitAt ? fitAt.top : "max(52px, calc(var(--rounds-foot, 8px) + 34px))", maxHeight: fitAt ? fitAt.room : undefined }), display: "flex", flexDirection: wide ? "column" : "row-reverse", alignItems: "flex-end", gap: 8, maxWidth: "46%", fontFamily: "Inter,system-ui,sans-serif", color: INK, userSelect: "none" }}>
+        style={{ position: "absolute", zIndex: 5, ...(pos ? { left: pos.x, top: pos.y } : { right: "calc(var(--pane-right, 0px) + var(--lab-w, 0px) + var(--rate-w, 0px) + 12px)", top: fitAt ? fitAt.top : "max(52px, var(--sandrounds-bottom, 0px), calc(var(--rounds-foot, 8px) + 34px))", maxHeight: fitAt ? fitAt.room : undefined }), display: "flex", flexDirection: wide ? "column" : "row-reverse", alignItems: "flex-end", gap: 8, maxWidth: "46%", fontFamily: "Inter,system-ui,sans-serif", color: INK, userSelect: "none" }}>
         <div data-hand-icons="" style={{ display: "flex", flexDirection: wide ? "row" : "column", gap: 6, alignSelf: "flex-start", marginLeft: wide ? "auto" : 0 }}>
           {grip}
           {cats.map((x, i) => <button key={x.id} type="button" data-hand-cat={x.id} title={x.label} aria-label={x.label} aria-pressed={cat?.id === x.id} onClick={() => show(cat?.id === x.id ? null : x.id)} style={{ ...chip(cat?.id === x.id), ...(shape === "arc" ? { transform: `translateX(${-Math.round(26 * Math.sin((Math.PI * (i + 0.5)) / cats.length))}px)` } : {}) }}><IconFor icon={x.icon} /></button>)}
@@ -267,3 +275,32 @@ export function HandPanel() {
 }
 /* tests, and the round's pictures */
 if (typeof window !== "undefined") (window as unknown as { __hand?: unknown }).__hand = { setShape, state: () => useHand.getState() };
+
+
+export function GunFinish({ kit }: { kit?: PlayKit | null }) {
+  const [, draw] = React.useReducer(n => n + 1, 0);
+  const [part, select] = React.useState("gun");
+  React.useEffect(() => () => { if (kit) kit.lookOver = null; }, [kit]);
+  if (!kit) return null;
+  const { url } = kit.itemNow();
+  const parts = partsOf(kit), active = parts.find(p=>p.id===part);
+  return <div className="flex flex-col gap-2">
+    <div className="flex flex-wrap items-center gap-1">
+      <HandToggle />
+      {viewsFor(part).map(v => <Button key={v.id} size="xs" variant="ghost"
+        onClick={() => { kit.lookOver = { yaw: v.yaw, pitch: v.pitch, zoom: v.zoom }; draw(); }}>{v.label}</Button>)}
+      <Button size="xs" onClick={() => { kit.lookOver = null; draw(); }}>In hand</Button>
+    </div>
+    {!!parts.length && <div className="flex flex-wrap gap-1">
+      <Button size="xs" aria-pressed={!active} onClick={()=>select("gun")}>Gun</Button>
+      {parts.map(p=><Button key={p.id} size="xs" aria-pressed={p===active} onClick={()=>select(p.id)}>{NAMES[p.id]??p.kind}</Button>)}
+      {active && <Button size="xs" onClick={()=>{setOff(url,part,!partOff(url).includes(part));draw();}}>
+        {partOff(url).includes(part)?"Attach":"Detach"}</Button>}
+    </div>}
+    <Knobs url={url} part={active?.id??"gun"} kind={active?.kind??"Gun"} done={draw} />
+    <div className="flex flex-wrap gap-1">
+      {kit.gun.info().clips.filter(id=>id!=="g_idle").map(id=>
+        <Button size="xs" variant="ghost" key={id} onClick={()=>kit.gun.playMove(id)}>{id.replace(/^g_/,"")}</Button>)}
+    </div>
+  </div>;
+}
