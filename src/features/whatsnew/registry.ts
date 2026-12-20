@@ -21,6 +21,8 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id: "groupchat-v2-vertical-cascade", find: "[data-allinone-cpanel]", text: "Group Chat V2: vertical chronological tasklists + coordinator status, toggleable status triggers, 10-color font palettes, reverse char cascade, grouped 1-line notes & context chips (OG hover notes retired)", since: "astra/groupchatv2" },
+  { id: "gunview-3p-hands-ads-eggs", find: "[data-held-tools]", text: "Gun View 3P: stacked ±10% box clicks, fixed 1P hand grip + One-Handed (1H) toggle, reload-while-ADS with shake, 3P slide with gun, full held Design Lab tuning, auto-hotbar & 8 night mob spawn eggs", since: "astra/gunview3p" },
   { id: "skele-bones-mob-deaths", find: "[data-ballistics-toggle]", text: "Destructible skeleton bone-by-bone physics (ribs, skull, wall-slam & explosion bone piles) + unique deaths for all natural mobs", since: "codex/skelebones" },
   { id: "grouphub-unified-chat", find: "[data-allinone-cpanel]", text: "Unified Group Chat hub: live thinking/status lines, collapsible chat panes, compact 1–2 line questions, and 5-color numbered notes", since: "codex/grouphub" },
   { id: "chipdirt-grass-interior", find: "[data-ballistics-toggle]", text: "Chipped grass blocks now expose brown dirt inside carved layers and lower debris shards instead of repeating grass stripes", since: "codex/chipdirt" },
