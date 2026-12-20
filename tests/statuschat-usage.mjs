@@ -45,7 +45,7 @@ for (const view of [chat, notes]) {
   assert.match(view, /<StatusLineBadges stats=/);
   assert.match(view, /formatStatusLine\(/);
 }
-assert.match(notes, /data-notes-conversation.*flex: "1 1 auto".*min\(72dvh, 760px\).*height: "100%"/);
+assert.match(notes, /data-notes-conversation.*flex: "1 1 0%".*calc\(100dvh - 140px\).*overflow:"hidden"/);
 assert.match(read("src/features/whatsnew/WhatsNew.tsx"), /<header[^]*?What&apos;s New[^]*?Latest Builder updates/);
 assert.match(read("helper/server/usage.ts"), /astra-usage-log\.json/);
 console.log("PASS status lines, chat layout, updates header and archived Astra usage");

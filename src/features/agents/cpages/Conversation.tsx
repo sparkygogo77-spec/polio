@@ -401,7 +401,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     } catch { notify("Delivery unconfirmed. Your draft is here."); }
     finally { pending(false);saving.current=false; }
   }
-  return <section data-notes-conversation="" style={{display:"flex",flexDirection:"column",flex: "1 1 auto", minHeight: "min(72dvh, 760px)", height: "100%",overflow:"auto",background:"#0e1828",borderRadius:15,padding:10,gap:8,fontFamily:CHAT_FONTS[font].family,fontWeight:CHAT_FONTS[font].weight,fontSize:13,lineHeight:1.42,color:"#e7f1ff",whiteSpace:"normal",minWidth:0}}>
+  return <section data-notes-conversation="" style={{display:"flex",flexDirection:"column",flex: "1 1 0%", minHeight: 0, height: "calc(100dvh - 140px)", maxHeight: "100%", overflow:"hidden",background:"#0e1828",borderRadius:15,padding:10,gap:8,fontFamily:CHAT_FONTS[font].family,fontWeight:CHAT_FONTS[font].weight,fontSize:13,lineHeight:1.42,color:"#e7f1ff",whiteSpace:"normal",minWidth:0}}>
     <style>{`
       ::highlight(${cascade}){color:transparent;text-shadow:none}
       [data-notes-conversation] button:not(.tactile){color:#9fe8ef;cursor:pointer;background:transparent;border:0;font:inherit}
@@ -427,7 +427,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       <input type="search" aria-label="Search messages" placeholder="Search" value={search} onChange={e=>{stick.current=true;find(e.target.value)}} style={{width:86,marginLeft:"auto"}}/>
     </header>
     {whoTo==="group" && <div className="max-h-[35%] shrink-0 overflow-y-auto"><LiveDock profiles={profiles}/></div>}
-    <div ref={pane} role="log" aria-label="Messages" onScroll={e=>{const t=e.currentTarget;stick.current=t.scrollHeight-t.scrollTop-t.clientHeight<45}} style={{flex:1,minHeight:100,overflowY:"auto",display:"flex",flexDirection:"column",gap:10,paddingRight:4,overscrollBehavior:"contain"}}>
+    <div ref={pane} role="log" aria-label="Messages" onScroll={e=>{const t=e.currentTarget;stick.current=t.scrollHeight-t.scrollTop-t.clientHeight<45}} style={{flex:"1 1 0%",minHeight:0,overflowY:"auto",display:"flex",flexDirection:"column",gap:10,paddingRight:4,overscrollBehavior:"contain"}}>
       {all.length>limit&&<button type="button" onClick={()=>{const el=pane.current,old=el?.scrollHeight??0;more(limit+40);requestAnimationFrame(()=>{if(el)el.scrollTop+=el.scrollHeight-old})}}>Earlier messages</button>}
       {!shown.length&&whoTo!=="group"&&<span>{search?"No matches":"Messages will appear here."}</span>}
       {shown.map((group,index)=>{
