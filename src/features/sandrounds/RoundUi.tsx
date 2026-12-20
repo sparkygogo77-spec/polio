@@ -47,7 +47,9 @@ import { setDraft, useDrafts } from "@/features/verdict/drafts";
 import { useVerdicts } from "@/features/verdict/verdictStore";
 import { SlidersHorizontal } from "lucide-react";
 import { heldKind, isHeldRound, partFile } from "@/features/models/held/fit";
-import { heldTarget, type HeldLike } from "./heldRate";
+import { equipInSandbox, modelItem } from "@/features/play/inventory";
+import { frameLoop } from "@/core/lib/atRest";
+import { heldTarget } from "./heldRate";
 import { shouldAutoGreet } from "@/features/creatures/giant";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", BG = "rgba(10,8,26,0.94)", NEW = "#46e6ff", MIXED = "#ffd166";
@@ -171,7 +173,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     if (first) goTo(open, first, all ? "grid" : view);
   };
   const show = React.useCallback((k: string, v: "grid" | "one") => {
-    const s = stage()?.rounds, o = out.current; if (!s || !o) return;
+    const st = stage(), s = st?.rounds, o = out.current; if (!s || !o) return;
     stow();
     useSandRounds.setState({ key: k, view: v });
     /* past the twentieth: the next twenty slide in */
@@ -194,7 +196,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     if (!best?.n) return;
     const first = best.r.items.find((x) => x.key === want.key) ?? best.r.items.find((x) => sameUrl(x.url, want.urls[0]!)) ?? best.r.items[0]!;
     let n = 0;
-    const t = window.setInterval(() => { const st = stage(); if (n++ > 120) return window.clearInterval(t); if (!st?.world) return; window.clearInterval(t); useSandRounds.setState({ want: null }); goTo(best.r.s.id, want.urls.length > 1 ? best.r.items[0]!.key : first.key, want.urls.length > 1 ? "grid" : "one"); if (want.play) live.current.play(false, first.key); }, 250);
+    const t = window.setInterval(() => { const st = stage(); if (n++ > 120) return window.clearInterval(t); if (!st?.world) return; window.clearInterval(t); useSandRounds.setState({ want: null }); goTo(best.r.s.id, want.urls.length > 1 ? best.r.items[0]!.key : first.key, want.urls.length > 1 ? "grid" : "one"); if (want.play || (want.urls.length === 1 && modelItem(first))) live.current.play(false, first.key); }, 250);
     return () => window.clearInterval(t);
   }, [want, every, goTo, stage]);
 
@@ -316,7 +318,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   }, [stage]);
   /* Q drops what is in your hand, as in the game */
   React.useEffect(() => {
-    const q = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return; /* 🖍 MARKNOTES: a q in a note is a letter */ const f = stage()?.flyer; if (e.code !== "KeyQ" || e.repeat || e.ctrlKey || !f?.on || !f.play) return; e.preventDefault(); e.stopImmediatePropagation(); /* 💍 ITEMFIX: on the ground first; a block or bare hand still goes to the villager */ if (stage()?.dropHeld?.()) return; void give(); };
+    const q = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return; /* 🖍 MARKNOTES: a q in a note is a letter */ const f = stage()?.flyer; if (e.code !== "KeyQ" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || !f?.on || !f.play || f.inventory) return; e.preventDefault(); e.stopImmediatePropagation(); /* 💍 ITEMFIX: on the ground first; a block or bare hand still goes to the villager */ if (stage()?.dropHeld?.()) return; void give(); };
     window.addEventListener("keydown", q, true);
     return () => window.removeEventListener("keydown", q, true);
   }, [give, stage]);
@@ -359,11 +361,23 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   /* 🎛 SANDGUN3 (J, 16 Dec, note 167: "its still on the rating for the 1911 instead of whatever im doing right now"): while you play, an
      option of this round in your hand is the one rated (the round follows it). 🔦 LABFIX: anything else in your hand (a Doom power,
      another gun) is rated itself, by the bar and the 1-10 */
-  const fl0 = stage()?.flyer, opt0 = items[oi] ?? null, held0 = fl0?.on && fl0.play ? (fl0.kit as unknown as { hotbar?: { held: HeldLike & { url?: string } } } | null)?.hotbar?.held : undefined;
-  const heldUrl = held0 ? held0.url ?? "" : null, heldKey = heldUrl ? items.find((x) => sameUrl(x.url, heldUrl))?.key ?? null : null;
+  const fl0 = stage()?.flyer;
+  const held0 = fl0?.on && fl0.play ? fl0.kit?.hotbar.held : undefined;
+  React.useEffect(() => {
+    let last = held0;
+    return frameLoop(() => {
+      const f = stage()?.flyer;
+      const current = f?.on && f.play ? f.kit?.hotbar.held : undefined;
+      if (last !== current) { last = current; beat(); }
+    });
+  }, [stage, held0]);
+  const heldUrl = held0?.url;
+  const heldKey = heldUrl && !held0?.review ? items.find(x => sameUrl(x.url, heldUrl))?.key : null;
   React.useEffect(() => { if (heldKey && heldKey !== at) show(heldKey, view); }, [heldKey, at, view, show]);
-  const handOn = open && held0 !== undefined && !heldKey ? heldTarget(held0, opt0 ? { name: opt0.name, url: opt0.url } : null) : null;
-  const railOn = (!!open && view === "one" && !!items[oi]) || !!handOn, edge = free.right + (railOn ? RAIL_W + 8 : 0);
+  const handOn = held0?.review ? { ...held0.review, label: held0.label, kind: held0.kind }
+    : open && held0 && !heldKey ? heldTarget(held0, null) : null;
+  const railOn = (!!open && view === "one" && !!items[oi] && (!held0 || heldKey === at)) || !!handOn;
+  const edge = free.right + (railOn ? RAIL_W + 8 : 0);
   /* the hand panel keeps to the left of the rating (no overlap) */
   React.useEffect(() => { const r = document.documentElement; if (railOn) r.style.setProperty("--rate-w", `${RAIL_W + 8}px`); else r.style.removeProperty("--rate-w"); return () => { r.style.removeProperty("--rate-w"); }; }, [railOn]);
   React.useEffect(() => { stage()?.rounds?.fit({ left: free.left, right: edge, top: free.top, bottom: free.bottom }); }, [free, edge, stage, open, view]);
@@ -569,7 +583,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
           style={{ position: "absolute", zIndex: 5, pointerEvents: "auto", left: free.left, right: edge + (sheet ? SHEET_W + 6 : 0), top: free.top, bottom: free.bottom, padding: 6, borderRadius: 12, background: BG, border: `1px solid ${EDGE}` }} />
       ) : null}
       {handOn && free.h - free.top - free.bottom > 150 && room + RAIL_W > SHEET_W ? (
-        <RateRail key={`hand:${handOn.option}`} question={handOn.question} option={handOn.option} label={handOn.label} desc={`In your hand now: ${handOn.label}`} kind={handOn.kind === "power" ? "effect" : "model"} onOpen={setSheet}
+        <RateRail key={`hand:${handOn.question}:${handOn.option}`} question={handOn.question} option={handOn.option} label={handOn.label} desc={`In your hand now: ${handOn.label}`} kind={handOn.kind === "power" ? "effect" : "model"} onOpen={setSheet}
           style={{ zIndex: 6, top: free.top, bottom: free.bottom, right: free.right }} />
       ) : railOn && item && now && free.h - free.top - free.bottom > 150 && room + RAIL_W > SHEET_W ? (
         <RateRail key={`${open}:${item.key}`} question={rateKey(now.s, optionsOf(now.s).find((x) => x.key === item.key) ?? {})} option={item.key} label={plain(item.label, item.key)} desc={item.why} fresh={item.words} meshes={cell ? Object.keys(cell.shape) : undefined} kind={slideKind(now.s)} about={aboutOf(now.s)} onOpen={setSheet}
@@ -656,7 +670,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
                 title="Show or hide versions rated 1–3 in this round" onClick={() => setRevealLow(v => !v)}>{revealLow ? "Hide 1–3" : "+" + tucked + " low"}</button>}
               <span data-sandrounds-chips={items.length} className="flex items-center" style={{ gap: 2, maxWidth: slim ? 150 : 260, overflowX: "auto", scrollbarWidth: "none" }}>
                 {(revealLow ? items : visibleItems).map((x) => { const qx = now ? rateKey(now.s, optionsOf(now.s).find((y) => y.key === x.key) ?? {}) : "", n = drafts[qx]?.[x.key]?.score ?? verdicts[qx]?.[x.key]?.score, c = n == null ? "rgba(255,255,255,.28)" : n >= 7 ? "#4ff08f" : n >= 4 ? "#ffd479" : "#ff7b7b", here = x.key === at;
-                  return <button key={x.key} type="button" data-sandrounds-chip={x.key} aria-pressed={here} title={`${x.key} ${plain(x.label, x.key)}${n != null ? ` · you gave it ${n}` : ""}`} onClick={() => show(x.key, view)} style={{ ...key, flex: "none", minWidth: 24, padding: "0 5px", fontWeight: 800, color: here ? "#0c0a1c" : "#fff", background: here ? c : "rgba(10,8,26,.6)", borderColor: c }}>{x.key}</button>; })}
+                  return <button key={x.key} type="button" data-sandrounds-chip={x.key} aria-pressed={here} title={`${x.key} ${plain(x.label, x.key)}${n != null ? ` · you gave it ${n}` : ""}`} onClick={() => { const pick = modelItem(x); if (pick && inHand) equipInSandbox(stage(), pick); show(x.key, view); }} style={{ ...key, flex: "none", minWidth: 24, padding: "0 5px", fontWeight: 800, color: here ? "#0c0a1c" : "#fff", background: here ? c : "rgba(10,8,26,.6)", borderColor: c }}>{x.key}</button>; })}
               </span>
               <b data-sandrounds-name={item.key} title={item.label} className="truncate" style={{ maxWidth: slim ? 80 : 150, padding: "0 3px" }}>{plain(item.label, item.key)}</b>
               <button type="button" data-sandrounds-step="1" aria-label="The next option" title="The next option (→)" style={key} onClick={() => live.current.step(1)}><ChevronRight size={14} /></button>

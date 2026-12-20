@@ -21,16 +21,12 @@ import { PlayHotbar } from "@/features/play/PlayBar";
 import { ChargePane } from "./hub/pane/charge";
 import { ResearchLink } from "@/features/modelpipe/ResearchLink";
 import { NewModels } from "@/features/modelpipe/Models";
-import type { Control } from "@/features/play/hotbar";
-import { openMarkup, useMarkup } from "@/features/markup/store";
-import { HINT_YIELDS, hintMode, type Box, type HintMode } from "./float/consoleLook";
+import { useMarkup } from "@/features/markup/store";
 
 const ON = "rgba(63,182,255,.38)";
 /** 🎮 PLAYTEST: the playable web swing, loaded only when Play is pressed. */
 
 /** 🦴 RIGBENCH: Rig mode (pick a bone, pose it, key a clip), loaded only when Rig is pressed. */
-/** 🌫 SANDREAL3: the first-person lab's panel (item, grip, clips, takes), docked on the sandbox's own Held view. */
-const LabPanel = React.lazy(() => import("@/features/fplab/FpLab").then((m) => ({ default: m.LabPanel })));
 const RigBench = React.lazy(() => import("@/features/rig/RigBench").then((m) => ({ default: m.RigBench })));
 const key: React.CSSProperties = { height: 22, padding: "0 6px", borderRadius: 5, fontSize: 11, fontWeight: 600, color: "#fff", border: "1px solid rgba(255,255,255,.2)", whiteSpace: "nowrap" };
 
@@ -57,40 +53,6 @@ export function goToRef(st: ModelStage, r: ModelRef) {
   if (r.cam.follow) st.setFollow(r.cam.follow);
   else st.setViewAt(r.cam.p, r.cam.t);
   st.dirty = true;
-}
-
-/**
- * 🎬 ANIMPLAY's mode line (J, 3 Dec: "esc should enable cursor mode … esc should make me free cam again?"), on the view itself.
- * 🧭 C96-MENU-03: it gives way to the controls (the round's 1-10 rail and bar, open panels, the pane): the whole line while it
- * has its own pixels, the short line when that has room, else out of sight. Esc and F work the same in every case.
- */
-function PlayHint({ look, on, host }: { look: "mouse" | "cursor" | "drag"; on: boolean; host: HTMLElement }) {
-  const el = React.useRef<HTMLDivElement>(null), widths = React.useRef({ full: 0, short: 0 });
-  const [mode, setMode] = React.useState<HintMode>("full");
-  React.useEffect(() => { widths.current = { full: 0, short: 0 }; setMode("full"); }, [look, on]);
-  React.useEffect(() => {
-    const fit = () => {
-      const me = el.current; if (!me) return;
-      if (mode !== "off") widths.current[mode] = me.offsetWidth;
-      const mb = me.getBoundingClientRect(), wrap = host.ownerDocument;
-      const blocks: Box[] = [];
-      for (const o of wrap.querySelectorAll<HTMLElement>(HINT_YIELDS)) { const b = o.getBoundingClientRect(); if (b.width > 8 && b.height > 8) blocks.push(b); }
-      const next = hintMode(mb.left + mb.width / 2, mb.top, mb.height || 22, widths.current, blocks);
-      setMode((m) => (m === next ? m : next));
-    };
-    fit(); const t = window.setInterval(fit, 400);
-    return () => window.clearInterval(t);
-  }, [host, mode]);
-  const free = look !== "mouse", name = look === "mouse" ? <b style={{ color: "#5dffa8" }}>Mouse look</b> : <b style={{ color: "#ffcf5d" }}>Cursor free</b>;
-  return (
-    <div ref={el} data-model-play-mode={look} data-hint-fit={mode} aria-hidden={mode === "off" ? true : undefined} className="pointer-events-none" style={{ position: "absolute", left: "50%", top: "var(--rounds-foot, 8px)", transform: "translateX(-50%)", zIndex: 4, padding: "3px 9px", borderRadius: 7, background: "rgba(10,6,20,.78)", border: `1px solid ${free ? "rgba(255,207,93,.7)" : "rgba(93,255,168,.6)"}`, color: "#fff", fontSize: 11.5, whiteSpace: "nowrap", fontFamily: "Inter, system-ui, sans-serif", visibility: mode === "off" ? "hidden" : undefined }}>
-      {mode !== "full" ? <>{name} · <b>Esc</b></>
-        : <>{look === "mouse" ? <>{name} · Esc frees the mouse</>
-          : look === "cursor" ? <>{name} · the view holds still · Esc or a press on the view looks again</>
-          : <>{name} · press the view to look with the mouse</>}
-          {on ? <> · <b>F</b> free cam</> : <> · <b>F</b> lands</>}</>}
-    </div>
-  );
 }
 
 export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStage | null; model: string; style?: React.CSSProperties; onRig?: (on: boolean) => void }) {
@@ -122,10 +84,6 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   /* 🌳 ANIMTREE: the map's "In your hand" place takes the item up, as the Held key does */
   const heldKey = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => { const f = () => { if (heldKey.current?.getAttribute("aria-pressed") !== "true") heldKey.current?.click(); }; window.addEventListener("polio:hold", f); return () => window.removeEventListener("polio:hold", f); }, []);
-  /* 🌫 SANDREAL3 (J, 11 Dec: "the first person lab is seperate from the other sandbox, import it into the other sandbox"):
-     Held in a sandbox brings the lab with it: its panel at the right of this view, its rig riding on this world's Play. */
-  const labStage = hand ? stage() : null;
-  const labHost = React.useMemo(() => labStage?.labHost() ?? null, [labStage]);
   /* 🎞 ANIMAUDIT: the right-click menu while you play (cursor mode, common buttons in the middle of the view). */
   const [playMenu, setPlayMenu] = React.useState(false);
   /* The stage can leave a game camera by itself (a numpad view, Reset): the keys read it. */
@@ -154,7 +112,6 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
      cameras are one key and Play, Held, Fly and Back another; a press opens the rest in the bar, a choice folds it again. */
   const [fold, setFold] = React.useState<"cams" | "play" | null>(null);
   const camNow = holding ? "1P" : follow, camWord = camNow ? FOLLOWS.find((f) => f.code === camNow)?.label ?? "Free" : "Free";
-  const playHelp = flying === "fly" ? "WASD · mouse · Space/Shift · wheel speed · Esc frees the mouse · F lands" : hand ? "Held · WASD · mouse · Space jumps · Space twice flies · Held again lands" : flying ? "WASD · mouse · Space jumps · Space twice flies · H bare fists · Esc or right click frees the mouse · F free cam" : "";
   const [lantern, setLantern] = React.useState(true);
   /* 🦅 PLAYIN (J, 2 Dec 2026: "pop out like im flying looking at the landscape from the same view im watching now"):
      Fly takes the camera from exactly here; F (with the pointer over this view) flies and lands. */
@@ -182,41 +139,20 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
     window.addEventListener("keydown", key);
     return () => { window.removeEventListener("pointermove", move); window.removeEventListener("keydown", key); };
   }, [stage]);
-  /* ✋ PLAYHAND (J, 3 Dec 2026: "the rest should be contorls like markup which freezes and lets me draw and add the
-     note"): keys 2 to 0 while you Play run the bar's own buttons; Mark up holds the sandbox still, frees the mouse and
-     opens the Builder's Mark up over the frozen view (its note and Send as for any mark-up); the sandbox goes on when
-     Mark up closes. */
-  const barRef = React.useRef<HTMLDivElement>(null);
-  /* ♊ NEONFIX: guards the Mark up waits below: each ends itself when Mark up closes, but one still waiting when the bar
-     goes was left on the store, holding a closed view and waking it later. They are dropped with the bar. */
-  const markupWaits = React.useRef(new Set<() => void>());
-  React.useEffect(() => { const waits = markupWaits.current; return () => { for (const off of waits) off(); waits.clear(); }; }, []);
+  // The panel's Mark key freezes the same world and releases the cursor.
+  const marking = useMarkup(s => s.on);
   React.useEffect(() => {
     const st = stage();
-    if (!st || !play.on) return;
-    const click = (sel: string) => (barRef.current?.querySelector(sel) as HTMLElement | null)?.click();
-    st.onPlayControl((c: Control) => {
-      const s = stage();
-      if (!s) return;
-      if (c === "markup") {
-        s.paused = true; s.isDirty = true;
-        s.flyer?.freeMouse();
-        openMarkup("model");
-        const off = useMarkup.subscribe((m) => { if (!m.on) { off(); markupWaits.current.delete(off); s.paused = false; s.isDirty = true; } });
-        markupWaits.current.add(off);
-      } else if (c === "still") click("[data-model-still]");
-      else if (c === "rings") click("[data-model-play-rings]");
-      else if (c === "free") toggleFly("fly");
-      else if (c === "shaders") click("[data-model-sun]");
-      else if (c === "rig") click("[data-model-rig]");
-      else if (c === "back") click("[data-model-fly-back]");
-      else if (c === "leave") { s.land(); setFlying(null); }
-    });
-    return () => { stage()?.onPlayControl(null); };
-  }, [stage, play.on, toggleFly]);
+    if (!marking || !play.on || !st) return;
+    const paused = st.paused;
+    st.flyer?.freeMouse();
+    st.paused = true;
+    st.isDirty = true;
+    return () => { st.paused = paused; st.isDirty = true; };
+  }, [stage, play.on, marking]);
   const readHotbar = React.useCallback(() => {
-    const h = stage()?.playHand();
-    return h ? { item: h.item, selected: h.selected, breaking: h.breaking, sprinting: h.sprinting, ammo: h.gun ? `${h.gun.loaded} / ${h.gun.reserve}` : null } : null;
+    const st = stage(), h = st?.playHand(), bar = st?.playKit()?.hotbar;
+    return h && bar ? { item: bar.held, slots: bar.slots, inventory: !!st?.flyer?.inventory, selected: h.selected, breaking: h.breaking, sprinting: h.sprinting, ammo: h.gun ? `${h.gun.loaded} / ${h.gun.reserve}` : null } : null;
   }, [stage]);
   const shoot = async () => {
     const st = stage();
@@ -225,7 +161,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
     try { await takeRef(st, model); } finally { setBusy(false); }
   };
   return (
-    <div ref={barRef} data-model-viewbar="" role="group" aria-label="Cameras and stills" className="relative flex min-w-0 flex-wrap items-center gap-1" style={{ fontFamily: "Inter, system-ui, sans-serif", ...style }}
+    <div data-model-viewbar="" role="group" aria-label="Cameras and stills" className="relative flex min-w-0 flex-wrap items-center gap-1" style={{ fontFamily: "Inter, system-ui, sans-serif", ...style }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
       <button type="button" data-model-cams={camNow ?? "free"} aria-expanded={fold === "cams"} title="Camera: free, 1st person, behind, in front" className="tactile inline-flex items-center gap-1" style={{ ...key, background: ON }} onClick={() => setFold(fold === "cams" ? null : "cams")}><Orbit style={{ width: 12, height: 12 }} />{camWord}</button>
       <span data-model-cams-open={fold === "cams" ? "" : undefined} className="items-center gap-1" style={{ display: fold === "cams" ? "inline-flex" : "none" }} onClick={() => setFold(null)}>
@@ -247,7 +183,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
         style={{ ...key, background: shaded ? "rgba(255,214,120,.2)" : "rgba(255,255,255,.08)", border: `1px solid ${shaded ? "rgba(255,214,120,.55)" : "rgba(255,255,255,.2)"}` }} onClick={() => { const st = stage(); const on = !(st ? st.shadersNow() : shaded); st?.setShaders(on); setShaded(on); }}>
         <Sun style={{ width: 12, height: 12, opacity: shaded ? 1 : 0.5 }} />
       </button>
-      <button type="button" data-model-game="" data-model-fly-help={playHelp || undefined} aria-pressed={playing || play.on} title={playHelp || "Play: in a sandbox, walk in it from right here (WASD, mouse, Space jumps, Space twice flies); else take this take over from the frame it is on"} className="tactile inline-flex items-center gap-1"
+      <button type="button" data-model-game="" aria-pressed={playing || play.on} title="Play in this sandbox" className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: "rgba(93,255,168,.22)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => {
           /* 🎥 TAKEVIEW part 2 (J: "pressing play should put me in the scenario of the video loop taken over by me"): the take, at the frame it is on. */
           const st = stage(), tl = st?.timeline();
@@ -261,7 +197,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
       </button>
       <button type="button" data-model-play-more="" aria-expanded={fold === "play"} aria-label="Held, Fly and Back" title="Held, Fly and Back" className="tactile inline-flex items-center" style={{ ...key, padding: "0 4px", marginLeft: -3, background: fold === "play" ? ON : "rgba(93,255,168,.14)" }} onClick={() => setFold(fold === "play" ? null : "play")}><ChevronRight style={{ width: 11, height: 11, transform: fold === "play" ? "rotate(180deg)" : undefined }} /></button>
       <span data-model-play-open={fold === "play" ? "" : undefined} className="items-center gap-1" style={{ display: fold === "play" ? "inline-flex" : "none" }} onClick={() => setFold(null)}>
-      <button ref={heldKey} type="button" data-model-follow="held" data-model-held={hand ? "sandbox" : playing && held ? "old" : undefined} aria-pressed={(playing && held) || hand} title="Held: in a sandbox, 1st person in this same world (the creatures go on living; Space twice flies); the old Held world with the item's clips is behind Old world" className="tactile inline-flex items-center gap-1"
+      <button ref={heldKey} type="button" data-model-follow="held" data-model-held={hand ? "sandbox" : playing && held ? "old" : undefined} aria-pressed={(playing && held) || hand} title="Hold an item in this sandbox" className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: (playing && held) || hand ? ON : "rgba(255,255,255,.08)" }} onClick={() => {
           const st = stage();
           /* 🌍 ONEWORLD (playin.md Not done: "Held still opens Play's own block world"): in a sandbox, Held walks the one
@@ -305,7 +241,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
           ) : null}
           {(() => {
             const host = stage()?.renderer.domElement.parentElement;
-            return host && play.on ? <><PlayHotbar host={host} read={readHotbar} press={(i) => stage()?.playKit()?.slot(i)} />{/* 🔨 ANVIL: the lantern's lab only with a lantern in hand */}{lantern ? <ChargePane host={host} rig={() => stage()?.chargeRig() ?? null} /> : null}</> : null;
+            return host && play.on ? <><PlayHotbar stage={stage} host={host} read={readHotbar} press={(i) => stage()?.playKit()?.slot(i)} />{/* 🔨 ANVIL: the lantern's lab only with a lantern in hand */}{lantern ? <ChargePane host={host} rig={() => stage()?.chargeRig() ?? null} /> : null}</> : null;
           })()}
           {/* 🎞 ANIMAUDIT (J, 3 Dec, on where the cursor is after Esc: "Pick: C. make this the right click menu instead and
               it should put me in cursor mode"): a right press while you play frees the mouse and puts the common buttons
@@ -329,19 +265,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
               host,
             );
           })()}
-          {/* 🎬 ANIMPLAY (J, 3 Dec: "esc should enable cursor mode … esc should make me free cam again?"): which mode you are in, on the view itself. */}
-          {(() => {
-            const host = stage()?.renderer.domElement.parentElement;
-            if (!host || !play.look) return null;
-            return createPortal(<PlayHint look={play.look} on={play.on} host={host} />, host);
-          })()}
         </>
-      ) : null}
-      {hand && labHost && labStage?.renderer.domElement.parentElement ? createPortal(
-        <div data-sandbox-lab="" className="pointer-events-none absolute inset-0" style={{ zIndex: 5 }} onKeyDown={(e) => e.stopPropagation()}>
-          <React.Suspense fallback={null}><LabPanel play={labHost} /></React.Suspense>
-        </div>,
-        labStage.renderer.domElement.parentElement,
       ) : null}
 
       <button type="button" data-model-still="" aria-label="Keep a still of this view" title="Keep a still of this view, with its camera, as a reference" disabled={busy}

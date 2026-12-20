@@ -21,6 +21,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id: "hotbarinv", find: "[data-play-hotbar]", text: "Press E for inventory, 1–9 to equip a slot, and Q to drop a model.", since: "codex/hotbarinv" },
   {
     id: "neon-anvil-gun-swap",
     find: "[data-anvil-bar]",

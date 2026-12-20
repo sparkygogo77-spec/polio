@@ -24,7 +24,11 @@ import { cellSize } from "@/features/agents/panel/cpanelBits";
 export function LineMarkKeys({ height, queue, plus }: { tint: string; height: number; queue: React.ReactNode; plus: React.ReactNode }) {
   const marking = useMarkup((s) => s.on && s.mode === "builder");
   const picking = usePick((s) => s.on);
-  const press = () => (marking ? closeMarkup() : openMarkup("builder"));
+  const press = (model: boolean) => {
+    if (marking) closeMarkup();
+    else if (model && document.querySelector("[data-float-focused] [data-anvil-ui]")) openMarkup("model");
+    else openMarkup("builder");
+  };
   /* 🎛 CPANELBAR: at rest the right end is the chips, then one grid of equal squares (LineGrid): the crosshair, Mark up and
      Notes on top; Research, Iterations and the + under them, the + bottom right. */
   const side = cellSize(height);
@@ -37,9 +41,9 @@ export function LineMarkKeys({ height, queue, plus }: { tint: string; height: nu
             onClick={togglePick}><Crosshair style={{ width: side - 5, height: side - 5 }} /></button>
         ),
         markup: (
-          <button type="button" data-line-markup="" aria-pressed={marking} aria-label={marking ? "Leave Mark up" : "Mark up the Builder"} title={marking ? "Leave Mark up (Esc)" : "Mark up: draw on the Builder (its panels, panes and layout), or ⊞ Create a space for a new item"}
+          <button type="button" data-line-markup="" aria-pressed={marking} aria-label={marking ? "Leave Mark up" : "Mark up the Builder"} title={marking ? "Leave Mark up (Esc)" : "Mark the Builder. Shift-click to mark a model in the sandbox."}
             style={cellStyle("markup", side, marking)}
-            onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); press(); }} onClick={(e) => { if (e.detail === 0) press(); }}>
+            onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); press(e.shiftKey); }} onClick={(e) => { if (e.detail === 0) press(e.shiftKey); }}>
             <PenLine style={{ width: side - 5, height: side - 5 }} />
           </button>
         ),

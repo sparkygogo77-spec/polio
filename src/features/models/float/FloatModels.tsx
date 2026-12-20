@@ -11,7 +11,7 @@
 import * as React from "react";
 import { frameLoop, viewInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
-import { AppWindow, Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, LayoutPanelTop, Palette, PenLine, Plus, Square, X } from "lucide-react";
+import { AppWindow, Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Plus, Square, X } from "lucide-react";
 import { FrameMeter } from "../FrameMeter";
 import { CONSOLE_CSS, CONSOLE_LOOK, consolePlace, foldOnEntry } from "./consoleLook";
 import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
@@ -716,14 +716,11 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
               style={{ height: 24, color: "#fff", background: "rgba(127,232,255,.16)", border: "1px solid rgba(127,232,255,.5)" }} onClick={() => window.dispatchEvent(new Event("polio:models-here"))}><Plus className="size-3.5" />Add</button>
           ) : null}
           {/* 📡 FEEDIN 5 (J: "integrate it into the centre console … a singular line"): the take's source, one line above the controls; ‹ › step the round. */}
-          {session ? (
+          {session && !inSandbox ? (
             <button type="button" data-model-board-markup-open="" aria-pressed={panel} aria-label="Mark up for the modeller" title="Mark up: draw on the model, then send it to the coordinator"
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: panel ? "rgba(255,59,107,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
               onClick={() => { if (panel) { setPanel(false); closeMarkup(); } else { setDesk(false); setPanel(true); openMarkup("model"); } }}><PenLine className="size-3.5" />Mark models</button>
           ) : null}
-          {/* 🪟 SANDFACE: the Builder's own Mark up lived in a strip of its own, empty but for this key */}
-          {session && inSandbox ? <button type="button" data-builder-markup-open="" aria-label="Mark the Builder" title="Mark the Builder: draw on its own panels, keys and layout, then send" className="tactile inline-grid shrink-0 place-items-center rounded-md" style={{ width: 26, height: 24, color: "#fff", background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
-            onClick={() => { setPanel(false); openMarkup("builder"); }}><LayoutPanelTop className="size-3.5" /></button> : null}
           {/* 🧭 SANDUI: the sandbox's interfaces in every panel layout (the icon column has it too in the icons layout) */}
           {session && inSandbox ? (
             <button type="button" data-sandui-foot-interfaces="" aria-pressed={sandLauncher} title="Interfaces: Builder pages that pop up over the sandbox (New mob, Questions …), and Place a button"
@@ -892,16 +889,12 @@ function useFocusStage(on: boolean): { stage: HTMLDivElement | null; strip: HTML
 /**
  * 🧱 SANDFIX2 (J, 7 Dec: "I NEED A SEPERATE MARKUP THAT LETS ME MARKUP MY BUILDER UI ... make it the console liner under this sandbox pane"):
  * the Builder's own Mark up, as a line under the sandbox pane. Its tool row (the same one the rest of the Builder uses) fills this
- * strip; what it sends is a `markup` of the Builder. The sandbox's own button, "Mark models", marks the models and the world.
+ * strip; what it sends is a `markup` of the Builder. Shift on the panel key marks the models and the world.
  */
 function BuilderMarkStrip({ strip }: { strip: HTMLDivElement }) {
-  const on = useMarkup((s) => s.on && s.mode === "builder");
   return createPortal(
-    <div data-builder-markup-strip={on ? "on" : "off"} data-markup-pass="" className="flex w-full items-center gap-2 px-2" style={{ background: "rgba(10,6,20,.92)", borderTop: "1px solid rgba(255,255,255,.18)", fontFamily: "Inter, system-ui, sans-serif" }}>
-      <button type="button" data-builder-markup-shut="" aria-pressed={on} title="Mark up the Builder itself: draw on its panels, buttons and layout, then send it to the coordinator (the sandbox's own Mark models marks the models)"
-        className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 22, color: "#fff", background: on ? "rgba(255,59,107,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
-        onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); if (on) closeMarkup(); else openMarkup("builder"); }} onClick={(e) => { if (e.detail === 0) { if (on) closeMarkup(); else openMarkup("builder"); } }}><PenLine className="size-3.5" />Mark the Builder</button>
-      {on ? <div data-markup-dock="open" className="min-w-0 flex-1" style={{ minHeight: 24 }} /> : <span className="text-[11px] text-white/50">Marks on the Builder's own panels, buttons and layout</span>}
+    <div data-builder-markup-strip="on" data-markup-pass="" className="flex w-full items-center bg-panel px-2">
+      <div data-markup-dock="open" className="min-w-0 flex-1" style={{ minHeight: 24 }} />
     </div>,
     strip,
   );
