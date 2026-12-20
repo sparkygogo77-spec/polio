@@ -9,7 +9,7 @@ import { GameArm, armRest } from "@/features/playtest/arm";
 import { handScale } from "@/features/playtest/fov";
 import type { World } from "../world/world.ts";
 import { HandMotion, type HandPose } from "./hand.ts";
-import { Hotbar, type Control, type HeldItem } from "./hotbar.ts";
+import { Hotbar, type HeldItem } from "./hotbar.ts";
 import { BlockEdits, type Target } from "./blocks.ts";
 import { bobView, shakeView } from "../playtest/physics.ts";
 import { GunPlay, type GunHit } from "./gun.ts";
@@ -68,7 +68,6 @@ export class PlayKit {
   hits: { id: string; at: number }[] = [];
   private last = new THREE.Vector3(NaN, 0, 0);
   private bobOn = { x: 0, y: 0, rz: 0, rx: 0 };
-  onControl: ((c: Control) => void) | null = null;
   private ctx: PlayCtx | null = null;
   /** 🔫 GUN1911B: the 1911 when one is in your hand (its own hand pass, shots, effects). */
   readonly gun = new GunPlay();
@@ -174,13 +173,29 @@ export class PlayKit {
   /** 🔨 ANVIL: H: the item away (bare fists), or back in your hand. */
   stow() { this.hotbar.stowed = !this.hotbar.stowed; this.attack(false); this.setItem(this.hotbar.held); }
 
-  /** A key 1..0 (0-based slot). */
+  syncShelf(items: HeldItem[]) {
+    const before = this.hotbar.held;
+    this.hotbar.syncShelf(items);
+    if (before !== this.hotbar.held) {
+      this.attack(false);
+      this.setItem(this.hotbar.held);
+    }
+  }
+
+  equip(item: HeldItem) {
+    this.attack(false);
+    this.hotbar.equip(item);
+    this.setItem(this.hotbar.held);
+  }
+
   slot(i: number) {
-    const c = this.hotbar.press(i);
-    if (c === "item") this.setItem(this.hotbar.held);
-    else if (c) this.hotbar.selected = i;
-    if (c) this.onControl?.(c);
-    return c;
+    const before = this.hotbar.held;
+    const result = this.hotbar.press(i);
+    if (before !== this.hotbar.held) {
+      this.attack(false);
+      this.setItem(this.hotbar.held);
+    }
+    return result;
   }
 
   /** Left button down / up. Down swings at once (and hits a creature in reach); held, it digs the block looked at. */

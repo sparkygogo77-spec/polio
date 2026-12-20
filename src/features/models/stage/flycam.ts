@@ -12,13 +12,13 @@ import { Flyer, type FlyMode } from "../fly";
 import { PlayKit, type Creature } from "@/features/play/kit";
 import { ChargeRig } from "@/features/play/chargeRig";
 import { toggleView } from "@/features/play/charge";
-import type { Control } from "@/features/play/hotbar";
 import { chosenFov, keepFov, keptFov } from "@/features/playtest/fov";
 import { applyFeel, comfortAmount, feelIfAny, feelOf, viewAxes, WindStreaks } from "@/features/playtest/feel";
 import { fovModifier } from "@/features/playtest/feel/feel";
 import { type FollowCode, EYE, type CarriedView, FIRST_FOV, ARM_PART, bodyOf, HEAD_PART, HEAD_SIZE, isEffect, THIRD } from "./common";
 import type { ModelStage } from "../viewer";
 import { openAnvil } from "../anvil/store";
+import { heldFor } from "./anvil";
 import { worldTargets } from "./targets";
 
 
@@ -100,15 +100,19 @@ export function playDress(this: ModelStage) {
   if (playing && !kit) {
     kit = new PlayKit();
     kits.set(this, kit);
+    if (this.anvil) kit.syncShelf(this.anvil.shelf.filter(x => !x.id.startsWith("drop:")).map(heldFor));
     this.playArm = kit.arm;
     if (!this.camera.parent) this.scene.add(this.camera);
-    kit.onControl = (c) => controlHandlers.get(this)?.(c);
   }
   /* 🔨 ANVIL: 1st person on an item: it is in your hand from the first frame. */
-  if (kit && playing && this.holding && held.get(this) !== this.holding) { held.set(this, this.holding); kit.hotbar.pick(this.holding.id); kit.setItem(kit.hotbar.held); }
+  if (kit && playing && this.holding && held.get(this) !== this.holding) { held.set(this, this.holding); if (kit.hotbar.held !== this.holding) kit.equip(this.holding); }
   /* 🔨 ANVILFORGE: Aim: the sights come up with the gun */
   if (this.aimNext && kit && playing && this.holding) { this.aimNext = false; if (kit.holdsGun()) kit.gun.lockAim(); }
-  if (!playing) held.delete(this);
+  if (playing && kit && this.holding) {
+    this.holding = kit.hotbar.held.url ? kit.hotbar.held : null;
+    if (this.holding) held.set(this, this.holding);
+  }
+  if (!playing || !this.holding) held.delete(this);
   /* 💍 ITEMFIX: the sandbox's block models are solid to walk against and stand on. */
   if (kit && playing) kit.edits.setModels(this.blockCells());
   if (kit) {
@@ -196,11 +200,8 @@ const charges = new WeakMap<ModelStage, ChargeRig>();
 const kits = new WeakMap<ModelStage, PlayKit>();
 const winds = new WeakMap<ModelStage, WindStreaks>();
 const lastFrame = new WeakMap<ModelStage, number>();
-const controlHandlers = new WeakMap<ModelStage, (c: Control) => void>();
 /** ✋ PLAYHAND: the play kit (hand, hotbar, blocks) while it exists. */
 export function playKit(this: ModelStage): PlayKit | null { return kits.get(this) ?? null; }
-/** ✋ PLAYHAND: what the bar does when a hotbar key (2 to 0) asks for a control. */
-export function onPlayControl(this: ModelStage, fn: ((c: Control) => void) | null) { if (fn) controlHandlers.set(this, fn); else controlHandlers.delete(this); }
 /** ✋ PLAYHAND (tests): the hand, item, blocks and moves now. */
 export function playHand(this: ModelStage) {
   const k = kits.get(this), f = this.flyer;

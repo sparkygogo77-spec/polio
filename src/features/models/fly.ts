@@ -75,6 +75,7 @@ export class Flyer {
    *  put me in cursor mode"): a right press while you play frees the mouse and asks for the menu of common buttons in
    *  the middle of the view; looking again puts it away. */
   menu = false;
+  inventory = false;
   private drag: { x: number; y: number } | null = null;
   private off: (() => void) | null = null;
   /** ✋ PLAYHAND: double-tap forward (sprint on the ground, fly fast in the air). */
@@ -117,6 +118,7 @@ export class Flyer {
   end() {
     this.frameSubject = null;
     this.on = false;
+    this.inventory = false;
     this.hand = false;
     this.player.clear();
     this.cursor = false;
@@ -161,14 +163,28 @@ export class Flyer {
     const down = (e: KeyboardEvent) => {
       if (typing(e) || e.metaKey || e.altKey) return;
       /* 🎬 ANIMPLAY: Esc swaps between the mouse turning the view and a free cursor; it never closes the view under you. */
-      /* ✋ PLAYHAND: while Mark up is open (hotbar 2) its own Esc and keys go to it. */
+      /* ✋ PLAYHAND: while Mark up is open its own Esc and keys go to it. */
       if (typeof document !== "undefined" && document.querySelector("[data-markup-layer]")) return;
+      if (this.play && this.kit && ((e.code === "KeyE" && !e.ctrlKey && !e.shiftKey) || (this.inventory && e.code === "Escape"))) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.repeat) return;
+        this.inventory = !this.inventory;
+        if (this.inventory) {
+          this.menu = false;
+          blur();
+          this.freeMouse();
+        } else this.takeMouse();
+        return;
+      }
+      if (this.inventory) {
+        if (e.code !== "Tab" && e.code !== "Enter" && e.code !== "Space") e.stopImmediatePropagation();
+        return;
+      }
       if (e.code === "Escape") {
         e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
         if (!e.repeat) { if (this.cursor) this.takeMouse(); else this.freeMouse(); }
         return;
       }
-      /* ✋ PLAYHAND (J: "I need the controls to be my buttons 1-10"): keys 1 to 0 are the hotbar while you Play. */
       /* 🎥 THIRDVIEW: F5 swaps the view while you Play (the page is not reloaded). */
       if (e.code === "F5" && this.play && !e.ctrlKey && !e.shiftKey && this.viewKey) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.viewKey(); this.wake(); return; }
       if (e.code === "KeyR" && e.shiftKey && this.play && !e.repeat && this.lanternKey?.()) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
@@ -180,7 +196,7 @@ export class Flyer {
       if (e.code === "KeyQ" && this.play && this.kit && !e.ctrlKey && !e.repeat && this.onDrop?.()) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
       if (e.code === "KeyH" && this.play && this.kit && !e.ctrlKey) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit.stow(); this.wake(); return; }
       const slot = this.play && this.kit && !e.ctrlKey ? slotOfCode(e.code) : -1;
-      if (slot >= 0) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit!.slot(slot); this.wake(); return; }
+      if (slot >= 0) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) this.kit!.slot(slot); this.wake(); return; }
       if (!MOVE_KEYS.has(e.code)) return;
       e.preventDefault(); e.stopPropagation();
       this.moves.press(e.code, performance.now(), e.repeat);
@@ -190,6 +206,7 @@ export class Flyer {
     const up = (e: KeyboardEvent) => { this.moves.release(e.code); if (this.player.release(e.code)) { e.stopPropagation(); } };
     const blur = () => { this.player.clear(); this.moves.clear(); this.kit?.attack(false); this.charge?.(false, { left: false, right: false }); };
     const press = (e: PointerEvent) => {
+      if (this.inventory) return;
       this.frameSubject = null;
       // OrbitControls cannot capture a pointer while Play has it locked.
       if (this.play && (this.locked() || e.button === 0) && !el.closest("[data-sandselect]")) e.stopImmediatePropagation();

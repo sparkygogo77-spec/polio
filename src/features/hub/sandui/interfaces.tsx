@@ -9,6 +9,7 @@
  */
 import * as React from "react";
 import { requestRound } from "@/features/previews/rounds";
+import type { HeldItem } from "../../play/hotbar";
 import type { Wide } from "../pane/panels";
 
 const MobConsole = React.lazy(() => import("@/features/mobmaker/MobConsole").then((m) => ({ default: m.MobConsole })));
@@ -37,7 +38,7 @@ export type Iface = {
   /** whether it has a sandbox version of its own once dropped in (else the same page shows in both) */
   ownVersion?: boolean;
   size?: { w: number; h: number };
-  render?: (p: { owner: "builder" | "sandbox"; close: () => void; look: (id: string) => void; /** ❓ SANDQ: a member does a clip now */ play: (id: string, clip: string) => void }) => React.ReactNode;
+  render?: (p: { equip: (item: HeldItem) => boolean; owner: "builder" | "sandbox"; close: () => void; look: (id: string) => void; /** ❓ SANDQ: a member does a clip now */ play: (id: string, clip: string) => void }) => React.ReactNode;
 };
 
 const Singe = React.lazy(() => import("@/features/singe/Singe"));
@@ -89,7 +90,7 @@ export const IFACES: Iface[] = [
     sandbox: "Sandbox › Interfaces › Questions (its own, separate from the Builder's)",
     ownVersion: true,
     size: { w: 720, h: 600 },
-    render: ({ owner, look, play }) => (owner === "sandbox" ? <SandQuestions look={look} play={play} /> : <BuilderQuestions />),
+    render: ({ owner, look, play, equip }) => (owner === "sandbox" ? <SandQuestions equip={equip} look={look} play={play} /> : <BuilderQuestions />),
   },
   {
     /* 🔨 ANVILFORGE: the real sun's hour */

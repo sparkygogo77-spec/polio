@@ -734,7 +734,6 @@ export class ModelStage {
   setPlayRings(...a: Parameters<typeof flycam.setPlayRings>) { return flycam.setPlayRings.call(this, ...a); }
   playState(...a: Parameters<typeof flycam.playState>) { return flycam.playState.call(this, ...a); }
   playKit(...a: Parameters<typeof flycam.playKit>) { return flycam.playKit.call(this, ...a); }
-  onPlayControl(...a: Parameters<typeof flycam.onPlayControl>) { return flycam.onPlayControl.call(this, ...a); }
   playHand(...a: Parameters<typeof flycam.playHand>) { return flycam.playHand.call(this, ...a); }
   setFollow(...a: Parameters<typeof flycam.setFollow>) { return flycam.setFollow.call(this, ...a); }
   body(...a: Parameters<typeof flycam.bodyStage>) { return flycam.bodyStage.call(this, ...a); }

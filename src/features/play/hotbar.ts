@@ -1,15 +1,5 @@
-/**
- * ✋ PLAYHAND (J, 3 Dec 2026: "I need the controls to be my buttons 1-10 and I need tested items to be the first of those
- * buttons actually 1 should cycle testing items and the rest should be contorls like markup which freezes and lets me
- * draw and add the note"): Play's hotbar, as the game's bottom bar: keys 1 to 8 and 0 (🪟 SANDFACE: 9, Old world, went; J, 13 Dec: "remove this").
- *
- * Slot 1 is the item in your hand: each press of 1 moves to the next item under test (the Lantern Ring lanterns the
- * first-person lab tests, then blocks you can place). Slots 2 to 0 are controls.
- *
- * No imports: tests/playhand.mjs runs this file as it is.
- */
-
-export type HeldItem = { id: string; label: string; kind: "lantern" | "block" | "gun" | "hand" | "glove" | "ring" | "thing" | "power"; url?: string; colour?: string; top?: string; take?: string };
+/** The catalog is shared, but equipped items belong to one sandbox. */
+export type HeldItem = { id: string; label: string; kind: "lantern" | "block" | "gun" | "hand" | "glove" | "ring" | "thing" | "power"; url?: string; colour?: string; top?: string; take?: string; review?: { question: string; option: string } };
 
 /** 🔫 GUN1911B (J, 11 Dec 2026: "a nice silver or standard clean looking metal looking 1911 that has 1st person full
  *  effects while shooting"): the six 1911 takes of round gun1911b-1, each one you can hold and fire. */
@@ -20,7 +10,7 @@ export const GUNS: HeldItem[] = [
 /** 🎭 DOOMTEN (J, 13 Dec 2026: "already usable in the sandbox"): the Iron Monarch's four powers, fired from your own hands. */
 export const POWERS: HeldItem[] = [["gauntlet", "Gauntlet beam"], ["twin", "Twin beam"], ["sphere", "Sphere: hold, let go"], ["nova", "Burst: hold, let go"]].map(([t, name]) => ({ id: `doom_${t}`, label: `Doom · ${name}`, kind: "power" as const, colour: "#1fd65a", take: t }));
 
-/** The items under test, in the order key 1 goes through them. */
+/** Stock items available in E inventory. */
 export const ITEMS: HeldItem[] = [
   { id: "dark_lantern", label: "Dark Lantern", kind: "lantern", url: "/models/dark_lantern.glb" },
   { id: "dark_lantern_g3", label: "Dark Lantern (G3)", kind: "lantern", url: "/models/dark_lantern_g3.glb" },
@@ -33,52 +23,86 @@ export const ITEMS: HeldItem[] = [
   { id: "glass", label: "Glass", kind: "block", colour: "#cfeefc" },
 ];
 
-export type Control = "item" | "markup" | "still" | "rings" | "free" | "shaders" | "rig" | "back" | "leave";
-export type Slot = { key: string; code: string; control: Control; label: string };
-
-/** Keys 1..9 then 0, as the game's hotbar. */
-export const SLOTS: Slot[] = [
-  { key: "1", code: "Digit1", control: "item", label: "Item under test (1 again: the next one)" },
-  { key: "2", code: "Digit2", control: "markup", label: "Mark up: freezes the world, draw on it and add a note" },
-  { key: "3", code: "Digit3", control: "still", label: "Still: keep this view as a reference" },
-  { key: "4", code: "Digit4", control: "rings", label: "Rings: the sense rings and footfall waves" },
-  { key: "5", code: "Digit5", control: "free", label: "Free cam (F)" },
-  { key: "6", code: "Digit6", control: "shaders", label: "Shaders on / off" },
-  { key: "7", code: "Digit7", control: "rig", label: "Rig: the skeleton, pose and key a clip" },
-  { key: "8", code: "Digit8", control: "back", label: "Back to the view you started from" },
-  { key: "0", code: "Digit0", control: "leave", label: "Leave Play" },
-];
+export const SLOTS = Array.from({ length: 9 }, (_, i) => ({ key: String(i + 1), code: `Digit${i + 1}` }));
 
 export function slotOfCode(code: string): number {
-  const i = SLOTS.findIndex((s) => s.code === code || (code.startsWith("Numpad") && s.key === code.slice(6)));
-  return i;
+  return SLOTS.findIndex((s) => code === s.code || code === `Numpad${s.key}`);
 }
 
-/** 🔨 ANVIL: nothing in your hand: bare fists. */
 export const HAND: HeldItem = { id: "hand", label: "Empty hand", kind: "hand" };
 
-/** What is in your hand and which slot is chosen. */
+/** Each Play kit owns its loadout. Catalog changes never refill an empty slot. */
 export class Hotbar {
-  /** 🔨 ANVIL: the item put away (H). */
+  readonly slots: (HeldItem | null)[] = SLOTS.map(() => null);
+  readonly collected = new Map<string, HeldItem>();
+  private shelf = new Set<string>();
   stowed = false;
-  item = 0;
   selected = 0;
-  /** 🏮 CHARGE: take this item in hand (an id not in the list leaves it as it is). */
-  pick(id: string) { const i = ITEMS.findIndex((x) => x.id === id); if (i >= 0) { this.item = i; this.stowed = false; } }
-  /** 🎭 DOOMTEN: the next power (R or T with one in hand). */
-  nextPower() { const i = POWERS.findIndex((x) => x.id === this.held.id); this.pick(POWERS[(i + 1) % POWERS.length]!.id); }
-  get held(): HeldItem { return this.stowed ? HAND : ITEMS[this.item]!; }
-  /** A press of slot `i` (0-based). Returns the control to run; every press of slot 1 moves to the next item. */
-  press(i: number): Control | null {
-    const s = SLOTS[i];
-    if (!s) return null;
-    if (s.control === "item") {
-      if (this.stowed) this.stowed = false; else this.item = (this.item + 1) % ITEMS.length;
-      this.selected = 0;
-      return "item";
-    }
-    return s.control;
+  constructor(initial: HeldItem[] = [ITEMS[0]!, GUNS[0]!, ITEMS.find(i => i.id === "grass")!]) {
+    for (const item of initial.slice(0, SLOTS.length)) this.equip(item);
+    this.selected = 0;
   }
-  /** Placeable now: a block is in your hand. */
+
+  get held(): HeldItem { return this.stowed ? HAND : this.slots[this.selected] ?? HAND; }
+
+  indexOf(item: HeldItem) {
+    return this.slots.findIndex(x => x && (item.url ? x.url === item.url : x.id === item.id));
+  }
+
+  /** Reuse the model's own slot, then a vacancy. A full bar swaps only the selected item. */
+  equip(item: HeldItem) {
+    if (item.kind === "hand") return;
+    const existing = this.indexOf(item);
+    const empty = this.slots[this.selected] ? this.slots.indexOf(null) : this.selected;
+    this.selected = existing >= 0 ? existing : empty >= 0 ? empty : this.selected;
+    this.slots[this.selected] = item;
+    this.collected.set(item.url ?? item.id, item);
+    this.stowed = false;
+  }
+
+  pick(id: string) {
+    const item = ITEMS.find(x => x.id === id);
+    if (item) this.equip(item);
+  }
+
+  nextPower() {
+    const i = POWERS.findIndex(x => x.id === this.held.id);
+    this.equip(POWERS[(i + 1) % POWERS.length]!);
+  }
+
+  press(i: number) {
+    if (!SLOTS[i]) return null;
+    this.selected = i;
+    this.stowed = false;
+    return "item" as const;
+  }
+
+  /** Only new arrivals fill vacancies. Re-reading the shelf cannot undo Q. */
+  syncShelf(items: HeldItem[]) {
+    const next = new Set(items.map(item => item.url!));
+    for (const url of this.shelf) if (!next.has(url)) this.remove(url);
+    for (const item of items) {
+      if (!item.url || this.shelf.has(item.url) || this.indexOf(item) >= 0) continue;
+      this.collected.set(item.url, item);
+      const vacant = this.slots.indexOf(null);
+      if (vacant >= 0) this.slots[vacant] = item;
+    }
+    this.shelf = next;
+  }
+
+  remove(url: string) {
+    const i = this.slots.findIndex(x => x?.url === url);
+    if (i >= 0) this.slots[i] = null;
+    this.collected.delete(url);
+  }
+
+  drop() {
+    const item = this.held;
+    if (item === HAND) return null;
+    this.slots[this.selected] = null;
+    this.collected.delete(item.url ?? item.id);
+    return item;
+  }
+
   placeable() { return this.held.kind === "block"; }
 }

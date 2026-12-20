@@ -17,7 +17,7 @@ import type { PlayKit } from "./kit.ts";
 import { ITEMS } from "./hotbar.ts";
 import { HeldMan } from "../models/held/man";
 import { HeldCopy, loadHeld } from "../models/held/item";
-import { Charger, camInPlayerSpace, chargeSettings, onCharge, poseAt, shoulderCam, times } from "./charge.ts";
+import { Charger, camInPlayerSpace, chargeSettings, onCharge, poseAt, setCharge, shoulderCam, times } from "./charge.ts";
 
 export const TAKES = (clip as unknown as { takes: Take[] }).takes;
 export const MODELS = [
@@ -136,7 +136,7 @@ export class ChargeRig {
     const s = chargeSettings(), { kit, flyer } = ctx;
     this.manAway(kit);
     this.syncModel(kit, held.id);
-    if (this.bare) { this.bare = false; const url = fileOf(this.model); void this.rig.setItem(url).then(() => { this.dirty = true; this.wake(); }, () => {}); }
+    if (this.bare) { this.bare = false; const url = held.url ?? fileOf(this.model); void this.rig.setItem(url).then(() => { this.dirty = true; this.wake(); }, () => {}); }
     const take = this.take;
     if (take.id !== this.takeId) { this.takeId = take.id; this.rig.setTake(take); this.dirty = true; }
     const now = performance.now(), dt = kit.frozen ? 0 : this.last ? Math.min(0.25, (now - this.last) / 1000) : 0;
@@ -181,19 +181,19 @@ export class ChargeRig {
   overlay(renderer: THREE.WebGLRenderer) { if (this.on && this.shown) this.rig.overlay(renderer); }
 
   private syncModel(kit: PlayKit, heldId: string) {
+    // A slot change wins over the pane's last lantern. Only a fresh pane pick may equip one.
     const s = chargeSettings();
-    if (s.model !== this.model) {
-      /* The pane picked (or the first frame): load it into the rig and put it in your hand. */
-      this.model = s.model;
-      const url = fileOf(s.model);
-      kit.hotbar.pick(s.model);
-      this.kitItem = kit.hotbar.held.id;
-      kit.setItem({ id: s.model, label: s.model, kind: "lantern", url });
-      void this.rig.setItem(url).then(() => { this.dirty = true; this.wake(); }, () => {});
-    } else if (heldId !== this.kitItem) {
-      this.kitItem = heldId;
-      this.dirty = true;
+    if (heldId !== this.kitItem && heldId !== s.model) setCharge({ model: heldId });
+    else if (heldId === this.kitItem && s.model !== this.model) {
+      const choice = MODELS.find(x => x.id === s.model);
+      if (choice) kit.equip({ ...choice, kind: "lantern", url: fileOf(choice.id) });
     }
+    const item = kit.hotbar.held;
+    this.kitItem = item.id;
+    if (item.id === this.model) return;
+    this.model = item.id;
+    this.dirty = true;
+    void this.rig.setItem(item.url ?? fileOf(item.id)).then(() => { this.dirty = true; this.wake(); }, () => {});
   }
 
   /** Grip and colour from the sliders, on top of the item's own grip. */

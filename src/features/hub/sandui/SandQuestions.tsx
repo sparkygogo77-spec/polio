@@ -16,6 +16,8 @@
  *   question's chat icon as a chip in the sandbox's prompt (the "Verdict & words" panel opens to show it).
  */
 import * as React from "react";
+import { questionItem } from "../../play/inventory";
+import type { HeldItem } from "../../play/hotbar";
 import { create } from "zustand";
 import { isMultiSet, productNow } from "@/features/agents/lanes";
 import type { Slide } from "@/features/agents/manager";
@@ -39,7 +41,7 @@ export const useHold = create<{ s: HoldState; set: (f: (s: HoldState) => HoldSta
 if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === HOLD_KEY) useHold.setState({ s: readNow() }); });
 
 const timeOf = (x: Slide) => { const t = Date.parse(x.kind === "round" ? x.r.at ?? "" : x.d.asked || x.d.askedAt); return Number.isFinite(t) ? t : 0; };
-function snapOf(s: Slide): Snap {
+export function snapOf(s: Slide): Snap {
   const chat = s.chat ? productNow(s.chat) : null;
   return {
     id: s.id, kind: s.kind, title: s.title, who: s.who, emoji: chat?.emoji ?? "", at: timeOf(s),
@@ -53,7 +55,7 @@ function promptUrl(): string {
   return sb.selected === "main" ? sb.main ?? "" : sb.guests.find((g) => g.id === sb.selected)?.url ?? sb.main ?? "";
 }
 
-export function SandQuestions({ look, play }: { look: (id: string) => void; /** a member of the sandbox does a clip now */ play: (id: string, clip: string) => void }) {
+export function SandQuestions({ look, play, equip }: { equip: (item: HeldItem) => boolean; look: (id: string) => void; /** a member of the sandbox does a clip now */ play: (id: string, clip: string) => void }) {
   const { slides, reached } = useSlides();
   const S = useHold((x) => x.s), setS = useHold.getState().set;
   const guests = useSandbox((s) => s.guests), main = useSandbox((s) => s.main);
@@ -74,6 +76,8 @@ export function SandQuestions({ look, play }: { look: (id: string) => void; /** 
   /* an animation pressed: it comes into the world (or the camera turns to it) and plays its own clip; its info opens */
   const show = (snap: Snap, t: SnapTake) => {
     setOpen({ q: snap.id, key: t.key });
+    const item = questionItem(t);
+    if (item && equip(item)) return;
     const sb = useSandbox.getState();
     let id = here(t.url);
     if (!id) id = sb.add({ name: t.name, url: t.url });

@@ -78,7 +78,7 @@ function Knobs({ url, part, kind, done }: { url: string; part: string; kind: Par
 /** 🎭 DOOMBEAM: the beam's feels (V goes to the next) and six live dials over the one that is on. */
 /** 🎭 DOOMBEAM (brief 8): how to find Doom and use him, in the panel J opens with B. Folded: one line until opened. */
 const HOW: [string, string][] = [
-  ["Find him", "In any sandbox press Play, then 1 until the bar says Doom (or pick a Doom power from the hotbar). The 🧤 icon on the left, or B, opens this panel."],
+  ["Find him", "In any sandbox press Play, then open inventory with E and pick a Doom power. The 🧤 icon on the left, or B, opens this panel."],
   ["Fire", "Hold the left button: the beam. Aim at the ground (look down) and it splits it into a glowing ravine, deeper the longer you hold, loose blocks falling in."],
   ["Powers", "R goes to the next power: gauntlet, twin beams (a wider, deeper ravine), sphere and nova (hold, then let go)."],
   ["Feels", "V or the chips above: Rift, Plasma, Storm, Inferno, Classic (the old look). The sliders scale width, glow, light, ruin, speed and shake."],

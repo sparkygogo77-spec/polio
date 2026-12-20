@@ -13,13 +13,12 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { EYE } from "@/features/world/player";
 import { setCharge } from "@/features/play/charge";
-import { ITEMS, type HeldItem } from "@/features/play/hotbar";
+import { modelItem } from "@/features/play/inventory";
 import { savedSize } from "@/features/creatures/sizes";
 import type { ModelStage } from "../viewer";
-import { baseName, gameScale, itemKind, layAxes, nextName, onAnvil, type ItemRef } from "../anvil/items";
+import { gameScale, itemKind, layAxes, nextName, onAnvil, type ItemRef } from "../anvil/items";
 import { isBlock, isScenery, taggedScenery } from "@/features/creatures/behave";
 import { makeAnvil } from "../anvil/pixels";
-import { heldKind } from "../held/fit";
 import { PersonBody } from "@/features/creatures/companion/body";
 import { moveShape } from "../anvil/shape";
 import { bumpAnvil } from "../anvil/store";
@@ -156,6 +155,7 @@ export class Anvil {
   async setShelf(list: ItemRef[]): Promise<string[]> {
     const was = new Set(this.shelf.map((x) => x.id)), bad: string[] = [];
     this.shelf = [...this.shelf.filter((x) => x.id === "main"), ...list];
+    this.st.playKit()?.syncShelf(this.shelf.map(heldFor));
     /* 🧱 SANDROUNDS: a round is out: its model stays on the anvil, the list is kept for after */
     if (this.now?.id.startsWith("round:")) { this.filled = true; bumpAnvil(); return bad; }
     const fresh = list.filter((x) => !was.has(x.id));
@@ -374,14 +374,8 @@ export function anvilMain(this: ModelStage) {
 /* ---------------------------------------------------------------- in the hand: "someone holding and wielding the gun" */
 
 /** The play kit's item for a model: one it knows, or one made from the file. */
-export function heldFor(ref: { name: string; url: string }): HeldItem {
-  const id = baseName(ref.url) || ref.name, known = ITEMS.find((i) => i.id.toLowerCase() === id.toLowerCase());
-  if (known) return known;
-  /* 🎭 SKINFIT: a gauntlet is worn, a ring sits on the fist, anything else is held (they all hung like lanterns) */
-  const kind = heldKind(ref.name, ref.url) ?? itemKind(ref.name, ref.url) ?? "thing";
-  const made: HeldItem = { id, label: ref.name, kind, url: ref.url, ...(kind === "gun" ? { take: id } : {}) };
-  ITEMS.push(made);
-  return made;
+export function heldFor(ref: { name: string; url: string }) {
+  return modelItem(ref) ?? { id: ref.url, label: ref.name, kind: "thing" as const, url: ref.url };
 }
 /** 1st person on an item: you stand at the anvil with it in your hand. False when there is no item to hold. */
 export function holdItem(this: ModelStage, aim = false): boolean {
@@ -409,7 +403,7 @@ export function holdItem(this: ModelStage, aim = false): boolean {
   return true;
 }
 /** 💍 ITEMFIX (J: "it should be droppable"): Q in Play: what is in your hand goes on the ground in front of you, as a
- *  dropped item; walk onto it to pick it up, right click it to look it over. False when nothing can be dropped. */
+ *  dropped item; right click it to look it over. False when nothing can be dropped. */
 export function dropHeld(this: ModelStage): boolean {
   const f = this.flyer, kit = f?.kit;
   if (!f?.on || !f.play || !kit) return false;
@@ -423,33 +417,22 @@ export function dropHeld(this: ModelStage): boolean {
   d.normalize();
   const eye = new THREE.Vector3(P.x, P.y, P.z), x = eye.x + d.x * 1.7, z = eye.z + d.z * 1.7, y = this.groundAt(x, z) ?? eye.y - EYE;
   const from = eye.clone().addScaledVector(d, 0.45).add(new THREE.Vector3(0, -0.35, 0));
-  kit.hotbar.stowed = true; kit.setItem(kit.hotbar.held);
+  kit.attack(false); kit.hotbar.drop(); kit.setItem(kit.hotbar.held);
   this.holding = null;
-  dropped.set(this, held);
   void a.dropOn(new THREE.Vector3(x, y, z), { id: `drop:${held.id}`, name: held.label, url: held.url }, from);
   return true;
 }
-const dropped = new WeakMap<ModelStage, HeldItem>();
 /** Each frame: the anvil steps, hides what is in your hand, and stands in your way. */
 export function stepAnvil(this: ModelStage, dt: number) {
   const a = this.anvil;
   if (!a) return;
   const f = this.flyer, playing = !!f?.on && f.play;
   if (!playing) this.holding = null;
-  /* 💍 ITEMFIX: walking onto a dropped item picks it up (a second after it left your hand, as in the game) */
-  if (playing && f?.kit && a.ground && a.now && a.state === "lying" && performance.now() - a.droppedAt > 900) {
-    const P = f.player, g = a.ground;
-    if (Math.hypot(P.x - g.x, P.z - g.z) < 1.25 && Math.abs(P.y - EYE - g.y) < 1.6) {
-      const item = dropped.get(this) ?? heldFor(a.now);
-      dropped.delete(this);
-      a.pickUp();
-      f.kit.hotbar.pick(item.id); f.kit.setItem(f.kit.hotbar.held);
-      this.holding = item;
-    }
-  }
+  // A dropped model stays on the ground until explicitly equipped, even when walked over.
+  const held = playing ? f?.kit?.hotbar.held : null;
+  if (a.ground && held?.url && held.url === a.now?.url) a.pickUp();
   a.step(Math.min(dt, 0.05));
-  const held = this.holding;
-  const show = !(held && a.now && heldFor(a.now).id === held.id);
+  const show = !(held?.url && held.url === a.now?.url);
   if (a.holder.visible !== show) { a.holder.visible = show; this.dirty = true; }
   a.forge.step(this.paused ? 0 : Math.min(dt, 0.1));
   if (f?.on && f.mode === "walk") {

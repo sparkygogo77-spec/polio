@@ -37,7 +37,7 @@ import { DESIGNS, ReticleMenu, ReticleSvg, useReticle } from "./Reticle";
 import { HeldStage, SIDES } from "./view";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", CYAN = "#46e6ff", FONT = "700 11.5px Inter, system-ui, sans-serif", GLASS = "rgba(10,8,26,.78)";
-const key: React.CSSProperties = { height: 28, minWidth: 28, padding: "0 8px", borderRadius: 7, color: "#fff", background: "rgba(255,255,255,.09)", border: `1px solid ${EDGE}`, font: FONT, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap", flex: "none" };
+const key: React.CSSProperties = { height: 28, minWidth: 28, width: "max-content", padding: "0 8px", borderRadius: 7, color: "#fff", background: "rgba(255,255,255,.09)", border: `1px solid ${EDGE}`, font: FONT, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap", flex: "none" };
 const on: React.CSSProperties = { color: "#04212a", background: CYAN, borderColor: CYAN };
 const NAMES: Record<Pane["id"], string> = { alone: "By itself", first: "In your hands", third: "On you" };
 const SIDE_WORDS: Record<string, string> = { front: "Front left", right: "Front right", behind: "Behind" };
@@ -566,7 +566,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
         {locked ? <span style={{ position: "absolute", left: "50%", bottom: 8, transform: "translateX(-50%)", padding: "2px 8px", borderRadius: 7, background: GLASS, color: DIM, pointerEvents: "none" }}>Esc lets go of the mouse</span> : null}
         {bad || busy ? <span role="status" data-held-said="" style={{ position: "absolute", left: 10, bottom: 8, padding: "3px 9px", borderRadius: 7, background: "rgba(10,8,26,.85)", color: bad ? "#ffc9c9" : DIM }}>{bad || "Opening…"}</span> : null}
       </div>
-      <div data-held-foot="" style={{ flex: "none", display: "flex", flexDirection: "column", gap: 4 }}>
+      <div data-held-foot="" style={{ flex: "none", minWidth: 0, width: "100%", maxHeight: "45%", overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
         <div style={{ minHeight: ROW, display: "flex", flexWrap: "wrap", rowGap: 4, columnGap: 6, alignItems: "center", minWidth: 0 }}>
           <button type="button" data-animations-button="" aria-expanded={tools} style={{...key,flexShrink:0,...(tools?on:{})}} onClick={()=>{openTools(!tools);setOpenTag("");setPoseOpen(false)}}>▶ Animations</button>
           <div data-held-moves="" style={{ display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", minWidth: 0, flex: "1 1 220px" }}>
@@ -576,7 +576,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             {slots.length ? <span style={{ width: 1, height: 20, background: EDGE, flex: "none" }} /> : null}
             {slots.map((p) => chip(`part:${p.group}`, p.on, () => setOff(url, p.group, p.on), `${p.kind}: ${p.on ? "on the gun (a press takes it off)" : "off (a press puts it back)"}`, <span style={{ textDecoration: p.on ? "none" : "line-through" }}>{p.kind}</span>, { "data-held-part": p.group }))}
           </div>
-          <div data-held-tools="" style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", flex: "0 1 auto", maxWidth: "100%" }}>
+          <div data-held-tools="" style={{ display: "flex", gap: 6, alignItems: "center", flex: "1 0 100%", minWidth: 0, overflowX: "auto", scrollbarWidth: "thin", paddingBlock: 2 }}>
             {chip("night", !!s?.night, () => s?.setNight(!s.night), s?.night ? "Day" : "Night (to see a light)", <Moon size={14} />, { "data-held-night": "" })}
             {s?.worn?.light ? chip("lamp", !!s.lampOn, () => s.setLamp(!s.lampOn), "The gun's light (F)", <Sun size={14} />, { "data-held-lamp": "" }) : null}
             {s?.hasLaser ? chip("laser", !!s.laserOn, () => s.setLaser(!s.laserOn), "The laser's dot (N)", <Zap size={14} />, { "data-held-laser": "" }) : null}
