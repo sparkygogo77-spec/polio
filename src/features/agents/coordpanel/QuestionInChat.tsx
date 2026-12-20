@@ -57,17 +57,17 @@ export function CompactQuestion({ title, badge, src, onOpen, children, hint }: {
   title: string; badge: React.ReactNode; src?: string; onOpen: () => void;
   children: React.ReactNode; hint?: string;
 }) {
-  return <div data-compact-question="" className="flex min-w-0 items-center gap-2 rounded-lg bg-panel px-2 py-1 text-fg">
+  return <div data-compact-question="" className="flex w-full min-w-0 items-center gap-2 rounded-lg bg-panel px-2 py-1 text-fg">
     {src && <img key={src} alt="" src={src} width={28} height={28} style={{width:28,height:28}} className="shrink-0 rounded object-cover"
       onError={e => { e.currentTarget.hidden = true; }} />}
     <div className="min-w-0 flex-1">
       <div className="flex items-center gap-1 text-plain">
         <span className="max-w-[42%] truncate rounded bg-accent-soft px-1 text-accent">{badge}</span>
-        <Button size="xs" variant="ghost" data-chat-question-title="" title={title} onClick={onOpen} className="min-w-0 !h-5 !px-0">
-          <span className="truncate">{title}</span>
+        <Button size="xs" variant="ghost" data-chat-question-title="" title={title} onClick={onOpen} className="min-w-0 !h-auto !whitespace-normal !px-0 text-left text-large">
+          <span className="line-clamp-2 break-words">{title}</span>
         </Button>
       </div>
-      <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap [&_button]:shrink-0 [&_button]:!h-5 [&_button]:!rounded-full [&_button]:!px-2">
+      <div className="flex flex-wrap items-center gap-1 [&_button]:max-w-full [&_button]:!whitespace-normal [&_button]:shrink-0 [&_button]:!h-auto [&_button]:!rounded-full [&_button]:!px-2">
         {children}
         <Button size="xs" variant="outline" title={hint || title} onClick={onOpen}>Open ↗</Button>
       </div>
@@ -134,6 +134,7 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
         {options.map((o,k) => <Button key={o.key} size="xs" variant={active===o.key?"primary":"outline"}
           data-chat-question-letter={o.key} aria-pressed={active===o.key} title={[o.label,o.desc].filter(Boolean).join(": ")}
           onClick={() => { setSel(o.key); expand(true); letter(k); }}>{o.key.toUpperCase()}</Button>)}
+        <Button size="xs" onClick={() => { expand(true); setTweakOn(false); setTimeout(() => ownRef.current?.focus(), 60); }}>Reply</Button>
       </CompactQuestion>
       {(expanded || onBoard) && <div className="flex flex-wrap items-center gap-1 py-1">
         <Button size="xs" onClick={() => { expand(false); if (onBoard) onDone(); }}>Close</Button>

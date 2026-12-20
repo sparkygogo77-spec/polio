@@ -10,10 +10,10 @@ import { requestRound } from "@/features/previews/rounds";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
 import { QuestionInChat } from "./QuestionInChat";
 import { questionCards, LaneStrip, badge } from "../cpages/Conversation";
-import { useLive, usePrivate } from "../feed";
+import { useLive } from "../feed";
 import { useTokenStore } from "../graph/useTokens";
-import { nowOf, stepsOf } from "../replies/coordLive";
-import { scrub } from "../privacy";
+import { Button } from "@/core/ui";
+import { CHAT_FONTS, FONT_ORDER, NOTE_PALETTES, useChatText, loadChatText, setChatText, type ChatFont } from "../panel/textPrefs";
 import { HELPER_ORIGIN } from "../context";
 
 export type LayoutKey = "pills" | "kanban" | "orbital" | "ticker";
@@ -41,48 +41,80 @@ export type GroupMessage = {
   reactions: { by: string; emoji: string }[];
 };
 
-const accents = ["#facc15", "#38bdf8", "#f472b6", "#a3e635", "#c084fc"];
-export function noteStyle(text: string, fallback: number) {
+export function FontPicker() {
+  const font = useChatText(s=>s.font);
+  React.useEffect(loadChatText, []);
+  return <label className="inline-flex items-center gap-1 text-plain">
+    <select aria-label="Group Chat font and palette" className="rounded bg-panel text-fg" value={font}
+      onChange={e=>setChatText({font:e.target.value as ChatFont})}>
+      {FONT_ORDER.map(f=><option key={f} value={f}>{CHAT_FONTS[f].label}</option>)}
+    </select>
+    <span className="grid grid-cols-5 gap-px" aria-hidden>{NOTE_PALETTES[font].map(color=><i key={color} className="size-1.5 rounded-full" style={{background:color}}/>)}</span>
+  </label>;
+}
+
+export function noteStyle(text: string, fallback: number, font: ChatFont = "round") {
+  const accents = NOTE_PALETTES[font];
   const number = Number(/^\s*N(\d+)\b/i.exec(text)?.[1]) || fallback;
   const color = accents[(number - 1) % accents.length]!;
   return { label: "N" + number, color, background: color + "16" };
 }
 
-export function groupNotes(messages: {id:string; fromId?:string; text:string}[]) {
+export function groupNotes(messages: {id:string; fromId?:string; text:string}[], font: ChatFont = "round") {
   const notes = new Map<string, ReturnType<typeof noteStyle>>();
   for (const m of messages) {
-    if (m.fromId === "j") notes.set(m.id, noteStyle(m.text, notes.size + 1));
+    if (m.fromId === "j") notes.set(m.id, noteStyle(m.text, notes.size + 1, font));
   }
   return notes;
 }
 
-type Profile = Pick<CoordProfile, "id" | "name" | "statusLine">;
+export type Profile = Pick<CoordProfile, "id" | "name" | "statusLine"> & {
+  state?: string; startedAt?: string | number; since?: string | number;
+};
+const triggerKey = "polio.groupchat.statusTriggers.v1";
+const labels = {think:"Thinking", read:"Reading", edit:"Editing", test:"Tests", done:"Finished / Errors"};
+export type Trigger = keyof typeof labels;
+export const triggers = Object.keys(labels) as Trigger[];
+type Event = {kind?:string; what?:string; text?:string; words?:string};
+function category(step: Event): Trigger {
+  const kind = step.kind?.toLowerCase() ?? "";
+  if (triggers.includes(kind as Trigger)) return kind as Trigger;
+  const words = [kind, step.what, step.text, step.words].join(" ");
+  if (/\b(error|failed|failure|done|finished|completed|passed|exit code)\b/i.test(words)) return "done";
+  if (/\b(tests?|testing|typecheck(?:ing)?|tsc|vitest|jest|pytest|build|lint)\b/i.test(words)) return "test";
+  if (/\b(edit(?:ing|ed)?|write|writing|wrote|apply_patch|patch|changing|notebookedit|set-content)\b/i.test(words)) return "edit";
+  if (/\b(read(?:ing)?|inspect(?:ing)?|search(?:ing)?|grep|rg|glob|cat|get-content|ls|looking)\b/i.test(words)) return "read";
+  return "think";
+}
+
+export function filterStatusEvents<T extends Event>(steps: readonly T[], enabled: readonly Trigger[] | ReadonlySet<Trigger>) {
+  const active = new Set(enabled);
+  return steps.filter(step=>active.has(category(step)));
+}
+
 export function LiveDock({profiles = []}: {profiles?: Profile[]}) {
-  const tokens = useTokenStore(s => s.byId);
-  const feed = useLive(s => s.lanes.feed);
-  const priv = usePrivate(s => s.on);
-  const now = Date.now();
-  const people = new Map(feed?.coordinators.flatMap(c => c.chats.map(x => [x.id,x] as const)));
-  const lines = new Map<string, string>();
-  for (const p of profiles) {
-    if (p.statusLine) lines.set(p.id, badge(p.id,p.name) + " · " + p.statusLine);
+  const [enabled, setEnabled] = React.useState(triggers);
+  React.useEffect(()=>{
+    try {
+      const saved = JSON.parse(localStorage.getItem(triggerKey) ?? "null");
+      if (Array.isArray(saved)) setEnabled(triggers.filter(t=>saved.includes(t)));
+    } catch { /* defaults */ }
+  }, []);
+  function toggle(t:Trigger) {
+    const next = enabled.includes(t) ? enabled.filter(x=>x!==t) : [...enabled,t];
+    setEnabled(next);
+    try { localStorage.setItem(triggerKey,JSON.stringify(next)); } catch { /* session only */ }
   }
-  for (const chat of Object.values(tokens)) {
-    const person = people.get(chat.id);
-    if (person?.hidden || person?.archived) { lines.delete(chat.id); continue; }
-    const live = nowOf(chat,now);
-    if (!live?.busy) continue;
-    const step = stepsOf(chat,live.since,1).at(-1)?.words;
-    const words = [...new Set([live.doing, live.said || step].filter(Boolean))];
-    lines.set(chat.id, [badge(chat.id, person?.code || person?.name), ...words].join(" · "));
-  }
-  return <div className="shrink-0 text-plain">
-    {!!lines.size && <div data-live-thinking="" role="status" className="max-h-20 overflow-y-auto text-fg">
-      {Array.from(lines, ([id,line]) => <div key={id} className="whitespace-normal break-words">{scrub(priv,line)}</div>)}
-    </div>}
+  return <div data-live-thinking="" className="min-w-0 shrink-0 text-plain">
+    <details>
+      <summary className="cursor-pointer text-fg-muted">Status Triggers · {enabled.length}/5</summary>
+      <div className="flex flex-wrap gap-1 py-1">{triggers.map(t=>
+        <Button key={t} size="xs" aria-pressed={enabled.includes(t)} variant={enabled.includes(t)?"primary":"outline"} onClick={()=>toggle(t)}>{labels[t]}</Button>
+      )}</div>
+    </details>
     <details open data-chat-panes="">
       <summary className="cursor-pointer text-fg-muted">Chat panes</summary>
-      <LaneStrip/>
+      <LaneStrip profiles={profiles} enabled={enabled}/>
     </details>
   </div>;
 }
@@ -116,7 +148,6 @@ export function StreamQuestions() {
   </>;
 }
 
-const STATE_DOT: Record<string, string> = { work: "#34e3a2", idle: "#8b93a8", need: "#ff7b7b", park: "#ffc46b" };
 
 export function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string; id: string; label: string }) => void }) {
   const [coords, setCoords] = React.useState<CoordProfile[]>([]);
@@ -139,13 +170,14 @@ export function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string
   }, []);
 
   React.useEffect(() => {
-    void load();
-    const t = window.setInterval(() => { if (!document.hidden) void load(); }, 6000);
+    if (!document.hidden) void load();
+    const t = window.setInterval(() => { if (!document.hidden) void load(); }, 2500);
     return () => window.clearInterval(t);
   }, [load]);
 
   const byId = React.useMemo(() => new Map(coords.map((c) => [c.id, c])), [coords]);
-  const notes = groupNotes(messages);
+  const font = useChatText(s=>s.font);
+  const notes = groupNotes(messages, font);
   const shown = React.useMemo(
     () => (target === "all" ? messages : messages.filter((m) => m.fromId === target || m.to === target || (m.to ?? "all") === "all")),
     [messages, target],
@@ -177,7 +209,7 @@ export function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string
   }
 
   return (
-    <section data-coord-groupchat={layout} style={{ display: "flex", flexDirection: "column", gap: 8, padding: 8, borderRadius: 12, background: "rgba(10,12,20,.72)", border: "1px solid rgba(255,255,255,.12)", color: "#edf1fa", fontSize: 12 }}>
+    <section data-coord-groupchat={layout} style={{ fontFamily:CHAT_FONTS[font].family, fontWeight:CHAT_FONTS[font].weight, display: "flex", flexDirection: "column", gap: 8, padding: 8, borderRadius: 12, background: "rgba(10,12,20,.72)", border: "1px solid rgba(255,255,255,.12)", color: "#edf1fa", fontSize: 12 }}>
       {/* Named Coordinator Identity Bar (replaces lone C96 header so every coordinator names itself) */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
@@ -206,18 +238,8 @@ export function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string
         </div>
       </div>
 
-      {/* Unified Status-Line Box Area (all coordinators share identical slot structure) */}
-      <div style={{ display: "grid", gridTemplateColumns: layout === "kanban" ? "repeat(auto-fit, minmax(150px, 1fr))" : layout === "ticker" ? "1fr" : "repeat(auto-fit, minmax(190px, 1fr))", gap: 5 }}>
-        {coords.map((c) => (
-          <div key={c.id} onClick={() => setTarget(c.id)} style={{ cursor: "pointer", padding: layout === "ticker" ? "4px 8px" : "6px 8px", borderRadius: 8, background: "rgba(255,255,255,.04)", border: `1px solid ${c.colour}44`, display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ width: 7, height: 7, borderRadius: 99, background: STATE_DOT[c.state] ?? "#888", flexShrink: 0 }} />
-            <span style={{ fontWeight: 800, color: c.colour, whiteSpace: "nowrap" }}>{c.icon} {c.name}</span>
-            <span style={{ color: "#cfd6e6", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{c.statusLine}</span>
-          </div>
-        ))}
-      </div>
-
-      <LiveDock/>
+      <FontPicker/>
+      <LiveDock profiles={coords}/>
       {/* iPhone-Style Group Text Feed */}
       <div style={{ display: "flex", flexDirection: "column", gap: 7, maxHeight: 280, overflowY: "auto", padding: "4px 2px" }}>
         {shown.map((m) => {

@@ -6,6 +6,7 @@ import ts from "typescript";
 import * as React from "react";
 import * as jsx from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as prefs from "../src/features/agents/panel/textPrefs.ts";
 import * as dots from "../src/features/agents/coordpanel/taskDots.ts";
 import * as live from "../src/features/agents/replies/coordLive.ts";
 import * as graph from "../src/features/agents/graph/tokenLay.ts";
@@ -29,12 +30,13 @@ const slides = [round,round,{...round,id:"chosen",r:{...round.r,chosen:"A"}},
 // Compile the actual client components in memory. Substitute the browser stores and
 // network hooks so both entry points can be rendered without a running Helper.
 const modules = {
+  "../panel/textPrefs":prefs,
   "../panel/MessageWords":{MessageWords:({children})=>children},
   react:React, "react/jsx-runtime":jsx, "../graph/tokenLay":graph, "../lanes":lanes,
   "../coordpanel/taskDots":dots, "../replies/coordLive":live,
   "../graph/useTokens":{useTokensLive(){},useTokenStore:f=>f({byId})},
   "../feed":{useLive:f=>f({lanes:{feed}}),usePrivate:f=>f({on:false})},
-  "../privacy":{scrub:(_,s)=>s}, "../coordpanel/sentNotes":{useSentNotes:f=>f({list:[]})},
+  "../privacy":{scrub:(_,s)=>s}, "../coordpanel/sentNotes":{loadSentNotes(){},useSentNotes:f=>f({list:[]})},
   "../park/promptPictures":{usePromptPictures:()=>({})}, "./ModelNote":{NoteUpload:()=>null},
   "../replies/NoteTicks":{useAnswers:()=>[]}, "../taskline/GroupChat":{astraName:()=>"Astra"},
   "@/features/hub/sandui/Questions":{useSlides:()=>({slides,base:""})},
@@ -62,7 +64,7 @@ const compact = renderToStaticMarkup(React.createElement(questions.QuestionInCha
 }));
 assert.match(compact,/data-compact-question/);
 assert.match(compact,/width="28" height="28"/);
-assert.match(compact,/class="truncate">Image\?/);
+assert.match(compact,/class="line-clamp-2 break-words">Image\?/);
 assert.match(compact,/⚡ Neon/);
 assert.match(compact,/Open ↗/);
 assert.equal(compact.match(/data-chat-question-letter=/g).length,4);
@@ -90,9 +92,32 @@ assert.match(dock,/⚡ Neon · Thinking · Review/);
 assert.match(dock,/data-chat-panes/);
 assert.ok(dock.indexOf("data-live-thinking") < dock.indexOf("data-live-lane"));
 const numbered = group.groupNotes(Array.from({length:6},(_,i)=>({id:String(i),fromId:"j",text:"note"})));
-assert.deepEqual([...numbered.values()].map(n=>n.color),["#facc15","#38bdf8","#f472b6","#a3e635","#c084fc","#facc15"]);
+assert.deepEqual([...numbered.values()].map(n=>n.color),["#facc15","#38bdf8","#f472b6","#a3e635","#c084fc","#fb923c"]);
 assert.equal(group.noteStyle("N4: keep it",1).color,"#a3e635");
 assert.equal(group.groupNotes([{id:"unknown",text:"test"}]).size,0);
+for(const font of prefs.FONT_ORDER) {
+  const colors=Array.from({length:10},(_,i)=>group.noteStyle("",i+1,font).color);
+  assert.equal(new Set(colors).size,10);
+  assert.deepEqual(colors,prefs.NOTE_PALETTES[font]);
+  assert.equal(group.noteStyle("N11",5,font).color,colors[0]);
+}
+const events=[{kind:"think"},{kind:"tool",what:"Reading data"},{kind:"tool",text:"Editing files"},{kind:"bash",what:"npm run typecheck"},{kind:"error"}];
+for(const [i,t] of group.triggers.entries()) assert.deepEqual(group.filterStatusEvents(events,[t]),[events[i]]);
+assert.deepEqual(group.filterStatusEvents(events,[]),[]);
+const quick=(ms,fromId="j")=>({fromId,at:new Date(now+ms).toISOString()});
+const groups=chat.groupConsecutiveNotes([quick(0),quick(90000),quick(180001),quick(180002,"neon:alpha"),quick(180003)]);
+assert.deepEqual(groups.map(g=>g.rows.length),[2,1,1,1]);
+assert.equal(groups[0].at,quick(90000).at);
+byId[ids[0]].startedAt=now-2;
+byId[ids[1]].startedAt=now-1;
+byId[ids[2]].startedAt=now-3;
+const stack=renderToStaticMarkup(React.createElement(chat.LaneStrip,{enabled:[]}));
+assert.deepEqual([...stack.matchAll(/data-live-lane="([^"]+)"/g)].map(m=>m[1]),[ids[2],ids[0],ids[1]]);
+assert.doesNotMatch(stack,/Review/);
+assert.match(stack,/flex flex-col gap-2/);
+assert.match(stack,/<details open/);
+assert.match(hub,/Status Triggers/);
+assert.match(compact,/Reply/);
 const {AllInOneCoordPanel} = load("AllInOneCoordPanel");
 modules["../coordpanel/sentNotes"].useSentNotes = f=>f({list:[{id:"saved",text:"N4: keep it",at}]});
 modules["../replies/NoteTicks"].useAnswers = ()=>[{n:1,words:"Hello",chats:null,at}];
@@ -118,6 +143,20 @@ for (const html of [notes,panel]) {
   assert.match(html,/src="\/demo.png"/);
   assert.match(html,/Open in sandbox/);
 }
+modules["../coordpanel/sentNotes"].useSentNotes = f=>f({list:[
+  {id:"n1",text:"N70 first",at},{id:"n2",text:"N71 second",at},
+]});
+modules["../replies/NoteTicks"].useAnswers = ()=>[];
+const folded=renderToStaticMarkup(React.createElement(chat.Conversation,{now}));
+assert.match(folded,/N70–N71 · 2 notes/);
+assert.match(folded,/aria-expanded="false"/);
+assert.match(folded,/N70 first/);
+assert.match(folded,/N71 second/);
+assert.match(folded,/Group Chat font and palette/);
+const noTelemetry={...byId};
+for(const id of ids) delete byId[id];
+assert.match(renderToStaticMarkup(React.createElement(group.LiveDock)),/data-live-lane="antigravity-neon-1"/);
+Object.assign(byId,noTelemetry);
 const cards = chat.questionCards(feed,slides,byId);
 assert.deepEqual(cards.map(c=>c.s.id),["words","model","image"]);
 assert.equal(cards[1].usage,32);
@@ -128,4 +167,4 @@ assert.equal(cards[0].usage,undefined);
 assert.equal(chat.badge(undefined), "Agent");
 assert.equal(chat.badge(null, "⚡ Neon"), "⚡ Neon");
 assert.equal(renderToStaticMarkup(React.createElement(chat.SenderUsage, { id: undefined })), "");
-console.log("PASS compact questions, thumbnail errors, thinking, note colors, group defaults, live usage and dotted tasks in both views, open question previews, run tokens and null-safe badges");
+console.log("PASS compact questions, triggers, chronological lanes, lead fallback, ten-color palettes, grouped notes, usage, dotted tasks and both chat views");

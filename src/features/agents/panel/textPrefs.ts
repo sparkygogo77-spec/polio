@@ -22,6 +22,14 @@ export const CHAT_FONTS = {
   serif: { label: "Serif", family: "Georgia, 'Times New Roman', serif", weight: 400 },
 } as const;
 export type ChatFont = keyof typeof CHAT_FONTS;
+export const NOTE_PALETTES: Record<ChatFont, readonly string[]> = {
+  round: ["#facc15","#38bdf8","#f472b6","#a3e635","#c084fc","#fb923c","#2dd4bf","#f87171","#818cf8","#fde047"],
+  clear: ["#67e8f9","#fda4af","#bef264","#c4b5fd","#fcd34d","#60a5fa","#f0abfc","#5eead4","#fdba74","#86efac"],
+  mono: ["#4ade80","#22d3ee","#ff99dd","#fbbf24","#a5b4fc","#34d399","#fca5a5","#93c5fd","#d9f99d","#e879f9"],
+  thick: ["#fb923c","#2dd4bf","#e879f9","#facc15","#60a5fa","#fb7185","#a3e635","#a78bfa","#67e8f9","#fda4af"],
+  sans: ["#7dd3fc","#fde047","#d8b4fe","#6ee7b7","#fdba74","#a5b4fc","#f9a8d4","#bef264","#5eead4","#fca5a5"],
+  serif: ["#fecaca","#a7f3d0","#fde68a","#93c5fd","#f5d0fe","#86efac","#fed7aa","#c4b5fd","#a5f3fc","#f9a8d4"],
+};
 export const FONT_ORDER = Object.keys(CHAT_FONTS) as ChatFont[];
 
 /**
