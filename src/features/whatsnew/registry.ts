@@ -21,6 +21,8 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id: "grouphub-unified-chat", find: "[data-allinone-cpanel]", text: "Unified Group Chat hub: live thinking/status lines, collapsible chat panes, compact 1–2 line questions, and 5-color numbered notes", since: "codex/grouphub" },
+  { id: "chipdirt-grass-interior", find: "[data-ballistics-toggle]", text: "Chipped grass blocks now expose brown dirt inside carved layers and lower debris shards instead of repeating grass stripes", since: "codex/chipdirt" },
   { id: "slide-feel-anim-fov", find: "[data-left-physics-rail]", text: "Smooth 1P slide hand animation (left hand drops, gun extends & cants), zero walk-bob, Start/Peak/End FOV curve, and hipfire spread inside 🏃 Move", since: "codex/slidefeel" },
   { id: "cross-model-usage-chart", find: "[data-allinone-cpanel]", text: "Cross-Model Live Usage Chart in C-Panel Usage: compare Neon, Astra Med/High, Opus, and Fable with one-click filters", since: "codex/modelusage" },
   { id: "sandui-magnetic-doom", find: "[data-sandui-edit-folder]", text: "Magnetic C-Panel rail buttons (including permanent green Doom), right-click pin/rate/remove, and collapsible bottom Edit folder", since: "codex/sandui" },
