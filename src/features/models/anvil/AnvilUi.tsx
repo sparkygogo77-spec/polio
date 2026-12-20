@@ -29,7 +29,10 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { keepSentNotes } from "@/features/agents/coordpanel/sentNotes";
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { modelChips, NoteUpload } from "@/features/agents/cpages/ModelNote";
-import { CAMO_PART_ORDER, finishes, partsForCoverage, previewFinish, voxelBoxes, type CamoPart, type Finish } from "./gunParts";
+import { noteRound } from "../deskstore";
+import { keepRates, ratesOf, useRates } from "@/features/rounds/rates";
+import { setPart as setPartScore } from "@/features/rounds/rateRules";
+import { attachmentName, listAttachments, CAMO_PART_ORDER, finishes, partsForCoverage, previewFinish, voxelBoxes, type CamoPart, type Finish } from "./gunParts";
 import { useTune } from "./tune";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)";
@@ -41,10 +44,12 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
   /** Mark models is open */ marking: boolean; onMark: () => void; /** the folder's list (‹ ›) */ folder: { name: string; url: string }[]; /** px the right-hand panel takes */ right: number;
 }) {
   const menu = useAnvil((s) => s.menu);
-  useAnvil((s) => s.rev);
+  const revision = useAnvil((s) => s.rev);
   const a = stage()?.anvil ?? null;
   const up = a?.state === "up", now = a?.now ?? null;
   const [part, setPart] = React.useState<{ rungs: Rung[]; at: number } | null>(null);
+  const [selected, setSelected] = React.useState<string | null>(null);
+  const [hideLow, setHideLow] = React.useState(false);
   const [foot, setFoot] = React.useState(80);
   /* 🔨 ANVILFORGE: the part under the pointer (it stays while the pointer goes to the strip) */
   const [over, setOver] = React.useState<string | null>(null);
@@ -61,7 +66,7 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     st.dirty = true;
   }, [stage]);
   React.useEffect(() => () => { glow.current?.dispose(); glow.current = null; openAnvil(null); }, []);
-  React.useEffect(() => { setPart(null); }, [up, now?.id, now?.url]);
+  React.useEffect(() => { setPart(null); setSelected(null); }, [up, now?.id, now?.url, now?.root]);
   React.useEffect(() => { light(part && !marking ? part.rungs[part.at] ?? null : null); }, [part, marking, light]);
 
   /* the bar stands on whatever is along the bottom (the model bar grows and wraps) */
@@ -136,6 +141,7 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
       /* 🔨 ANVILFORGE: a press on a part goes to its own option ("take me to the option it is"), when it has another */
       const p = h?.item ? st.anvil!.forge.partAt(h.mesh) : null;
       if (p) { setOver(p.group); const go = [...el.querySelectorAll<HTMLElement>("[data-forge-info]")].find((x) => x.dataset.forgeInfo === p.group)?.querySelector<HTMLElement>("[data-forge-option]"); if (go && itemKind(st.anvil!.now!.name, st.anvil!.now!.url) !== "gun") { go.click(); return; } }
+      setSelected(h?.item && st.anvil?.now ? attachmentName(h.mesh, st.anvil.now.root) : null);
       const body = h?.item ? bodies(st, model).find((b) => b.root === st.anvil?.now?.root) : null;
       const rungs = body && h ? objectRungs(h.mesh, { ...body, name: st.anvil!.now!.name.replace(/[_-]+/g, " ") }) : [];
       setPart(rungs.length ? { rungs, at: 0 } : null);
@@ -202,45 +208,49 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     return () => window.clearInterval(wait);
   }, [chosen, stage]);
   const isGun = !!(now && itemKind(now.name, now.url) === "gun");
+  const rounds = useLive((s) => s.lanes.feed?.rounds);
+  const verdicts = useVerdicts(s => s.all);
+  const targetFor = React.useCallback((name: string) => {
+    const clean = name.replace(/\s+sandbox$/i, "").trim();
+    const hit = roundOfTake((rounds ?? []) as unknown as DeskRound[], clean);
+    return { question: hit?.round.id ?? (clean ? (`take:${clean}`).slice(0, 120) : ""), option: hit?.option.key ?? "take" };
+  }, [rounds]);
   const gunList = React.useMemo(() => {
     const out: { id: string; name: string; url: string }[] = [];
     const seen = new Set<string>();
     for (const x of [...(a?.shelf ?? []), ...actorsOf()]) {
       if (itemKind(x.name, x.url) === "gun" && !seen.has(x.url)) { seen.add(x.url); out.push({ id: x.id, name: x.name, url: x.url }); }
     }
-    return out;
-  }, [a?.shelf, now?.url, chosen]);
+    return hideLow ? out.filter(g => {
+      const { question, option } = targetFor(g.name);
+      const score = verdicts[question]?.[option]?.score;
+      return score == null || score > 4;
+    }) : out;
+  }, [a?.shelf, now?.url, chosen, hideLow, targetFor, verdicts, revision]);
   const gunIdx = now ? gunList.findIndex((g) => g.url === now.url || g.id === now.id) : -1;
   const swapGun = (delta: number) => {
-    const st = stage(), v = st?.anvil;
-    if (!v || gunList.length < 2) return;
-    const next = gunList[((gunIdx < 0 ? 0 : gunIdx) + delta + gunList.length) % gunList.length]!;
-    if (!v.shelf.some((x) => x.id === next.id)) v.shelf.push(next);
-    focusActor(next.id);
-    void v.show(next.id).then(() => v.lift());
+    if (!gunList.length) return;
+    const start = gunIdx < 0 && delta > 0 ? -1 : Math.max(0, gunIdx);
+    selectGun(gunList[(start + delta + gunList.length) % gunList.length]!);
   };
-  const gunParts = React.useMemo(() => {
-    if (!isGun || !now?.root) return [] as string[];
-    const found = new Set<string>();
-    now.root.traverse((o) => {
-      if (!(o as THREE.Mesh).isMesh || !o.name) return;
-      const k = /^(barrel|receiver|body|grip|stock|mag|magazine|sight|scope|muzzle|rail|trigger|bolt|slide|drum|cylinder|pump|handguard|forend|fin|coil|dial)/i.exec(o.name.replace(/^[^a-z]+/i, "").replace(/^[gha]_/i, ""))?.[1];
-      if (k) found.add(k.toLowerCase());
-    });
-    return [...found].slice(0, 7);
-  }, [isGun, now?.root, now?.url]);
+  const gunParts = React.useMemo(() => isGun && now ? listAttachments(now.root) : [], [isGun, now?.root, revision]);
   const [gunNotice, setGunNotice] = React.useState("");
   React.useEffect(() => { if (!gunNotice) return; const t = window.setTimeout(() => setGunNotice(""), 4500); return () => window.clearTimeout(t); }, [gunNotice]);
   const apart = a?.floating ?? false;
   const preview = a?.previewStage;
-  const rounds = useLive((s) => s.lanes.feed?.rounds);
   const cleanGunName = (now?.name ?? "").replace(/\s+sandbox$/i, "").trim();
-  const rateTarget = React.useMemo(() => {
-    if (!cleanGunName) return { question: "", option: "take" };
-    const hit = roundOfTake((rounds ?? []) as unknown as DeskRound[], cleanGunName);
-    return { question: hit ? hit.round.id : `take:${cleanGunName}`.slice(0, 120), option: hit ? hit.option.key : "take" };
-  }, [rounds, cleanGunName]);
-  const gunScore = useVerdicts((s) => (rateTarget.question ? s.all[rateTarget.question]?.[rateTarget.option]?.score : undefined));
+  const rateTarget = targetFor(cleanGunName);
+  const gunScore = verdicts[rateTarget.question]?.[rateTarget.option]?.score;
+  const scores = useRates(s => ratesOf(s.all, rateTarget.question, rateTarget.option).parts);
+  const active = selected ?? (apart || a?.forge.isApart ? gunParts[0]?.name : null);
+  const rateAttachment = async (name: string, n: number) => {
+    const { question, option } = rateTarget;
+    const next = setPartScore(ratesOf(useRates.getState().all, question, option), name, n);
+    keepRates(question, option, next);
+    const result = next.parts[name] ? n + "/10" : "rating cleared";
+    const error = await noteRound(question, [option, cleanGunName, name, result].join(" · "));
+    if (error) setGunNotice(name + " saved locally. Helper sync failed.");
+  };
   const rateGun = async (n: number) => {
     if (!rateTarget.question) return;
     const level = n >= 8 ? "pick" : n <= 4 ? "bad" : "again";
@@ -273,7 +283,8 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
         <div style={{ position: "absolute", left: 60, right: right + 8, bottom: foot, display: "flex", justifyContent: "center" }}>
           <div data-anvil-bar="" data-model={cleanGunName} data-part={partName} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} title="Drag turns it · wheel comes nearer · click a part · Esc or W A S D puts it down"
             className="flex flex-col items-center gap-1 rounded-lg px-2 py-1" style={{ pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT, maxWidth: "100%" }}>
-            <ForgeStrip stage={stage} wrap={wrap} hover={over} onHover={setOver} marking={marking} />
+            <ForgeStrip stage={stage} wrap={wrap} hover={over} onHover={setOver}
+              onPart={isGun ? name => { setPart(null); setSelected(name); } : undefined} marking={marking} />
             {isGun ? (
               <div data-anvil-gun-float="" className="flex flex-col items-center gap-1" style={{ width: "100%", paddingBottom: 3, borderBottom: "1px solid rgba(127,232,255,.18)" }}>
                 <GunControls key={now.root.uuid} root={now.root} stage={stage} model={cleanGunName} part={partName} boxes={boxes} />
@@ -293,7 +304,12 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
                 </div>
                 {/* Row 2: Clickable gun chips + Float Attachments + Parts + What's New */}
                 <div className="flex flex-wrap items-center justify-center gap-1">
-                  {gunList.length > 1 ? (
+                  <Button type="button" size="xs" data-anvil-hide-low="" aria-pressed={hideLow}
+                    variant={hideLow ? "subtle" : "ghost"} onClick={() => setHideLow(!hideLow)}>
+                    Hide ≤4/10{hideLow ? " ✓" : ""}
+                  </Button>
+                  {hideLow && !gunList.length && <span role="status">No guns match</span>}
+                  {gunList.length > 1 || (gunIdx < 0 && gunList.length === 1) ? (
                     <>
                       <button type="button" data-anvil-prev="" style={{ ...btn, height: 22, background: "rgba(96,165,250,.22)" }} title="Swap to previous gun" onClick={() => swapGun(-1)}>‹</button>
                       {gunList.slice(0, 6).map((g) => {
@@ -331,21 +347,46 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
                       {a?.previewPause}s pauses
                     </Button>
                   </>}
-                  {gunParts.map((gp) => (
-                    <button key={gp} type="button" style={{ ...btn, height: 20, padding: "0 6px", fontSize: 10.5, background: "rgba(255,255,255,.06)", color: "#bfefff" }}
-                      onClick={() => {
-                        const st = stage(); if (!st || !now?.root) return;
-                        let hit: THREE.Object3D | null = null;
-                        now.root.traverse((o) => { if (!hit && (o as THREE.Mesh).isMesh && o.name.toLowerCase().includes(gp)) hit = o; });
-                        if (hit) { const body = bodies(st, model).find((b) => b.root === now.root); const rungs = body ? objectRungs(hit, { ...body, name: now.name.replace(/[_-]+/g, " ") }) : []; if (rungs.length) setPart({ rungs, at: 0 }); }
-                      }}>{gp}</button>
-                  ))}
                   <button type="button" data-anvil-whatsnew="" style={{ ...btn, height: 22, background: "rgba(52,227,162,.2)", color: "#a7f3d0" }}
                     title="Replay What's New updates" onClick={() => { window.dispatchEvent(new Event("polio:whats-new-replay")); setGunNotice("Gun Rating + Exploded Attachments + Clean Rings live!"); }}>
                     ✨ What&apos;s New
                   </button>
                   {gunNotice ? <span style={{ fontSize: 10.5, color: "#7fe8ff" }}>{gunNotice}</span> : null}
                 </div>
+                <div className="flex flex-wrap items-center justify-center gap-1">
+                  {gunParts.map(({ name, boxes, meshes }) => (
+                    <Button key={name} size="xs" type="button" data-anvil-attachment={name}
+                      title={meshes + " meshes · " + boxes + " boxes"} aria-pressed={active === name}
+                      variant={active === name ? "subtle" : "ghost"}
+                      className={active === name ? "ring-1 ring-accent" : ""}
+                      onClick={() => {
+                        setSelected(name);
+                        const st = stage();
+                        if (!st) return;
+                        const body = bodies(st, model).find(b => b.root === now.root);
+                        let hit: THREE.Mesh | undefined;
+                        now.root.traverseVisible(o => {
+                          if (!hit && o instanceof THREE.Mesh && attachmentName(o, now.root) === name) hit = o;
+                        });
+                        const rungs = body && hit ? objectRungs(hit, { ...body, name: now.name.replace(/[_-]+/g, " ") }) : [];
+                        setPart(rungs.length ? { rungs, at: 0 } : null);
+                      }}>
+                      {name}
+                      {scores[name] && <span className={"rounded-full px-1 font-bold " + scoreTone(scores[name]!)}>
+                        {scores[name]}/10
+                      </span>}
+                    </Button>
+                  ))}
+                </div>
+                {active && <div data-anvil-part-rate={active} role="group" aria-label={"Rate " + active}
+                  className="flex flex-wrap items-center justify-center gap-1 text-plain">
+                  <b>Rate {active}</b>
+                  {SCORES.map(n => <Button type="button" size="xs" key={n} data-anvil-part-score={n}
+                    title={scores[active] === n ? "Clear rating" : active + " " + n + "/10"}
+                    aria-pressed={scores[active] === n}
+                    className={"rounded-full px-2 font-bold " + scoreTone(n) + (scores[active] === n ? " ring-2 ring-current" : "")}
+                    onClick={() => void rateAttachment(active, n)}>{n}</Button>)}
+                </div>}
               </div>
             ) : null}
             <div className="flex flex-wrap items-center justify-center gap-1.5">
@@ -366,6 +407,10 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
       <PartMenu stage={stage} wrap={wrap} />
     </div>
   );
+}
+
+function scoreTone(n: number) {
+  return n >= 7 ? "bg-up/15 text-up" : n >= 5 ? "bg-warn/15 text-warn" : "bg-down/15 text-down";
 }
 
 function GunControls({ root, stage, model, part, boxes }: {

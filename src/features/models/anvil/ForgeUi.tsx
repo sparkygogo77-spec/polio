@@ -16,6 +16,7 @@ import { useSandRounds } from "@/features/sandrounds/store";
 import { noteRound } from "../deskstore";
 import { baseName, itemKind } from "./items";
 import { changed, optionOfPart, polishNote, setNote, settingsFor, shortLabel, type PartKind, type PartOption, type Setting } from "./forgeRules";
+import { attachmentName } from "./gunParts";
 import { GunWheel } from "./GunWheel";
 import { touchAt } from "./shape";
 import { bumpAnvil, useAnvil } from "./store";
@@ -56,7 +57,7 @@ type Facts = ReturnType<typeof usePartFacts>;
 /** The gun's numbers a part brings with it (not its looks: those start at 1). */
 const LOOKS = new Set(["shine", "metal", "shade"]);
 
-export function ForgeStrip({ stage, wrap, hover, onHover, marking }: { stage: () => ModelStage | null; wrap: React.RefObject<HTMLDivElement | null>; hover: string | null; onHover: (g: string | null) => void; marking: boolean }) {
+export function ForgeStrip({ stage, wrap, hover, onHover, marking, onPart }: { onPart?: (name: string) => void; stage: () => ModelStage | null; wrap: React.RefObject<HTMLDivElement | null>; hover: string | null; onHover: (g: string | null) => void; marking: boolean }) {
   useAnvil((s) => s.rev);
   const f = usePartFacts(stage), { a, now, forge, round, facts } = f;
   const [said, setSaid] = React.useState("");
@@ -86,7 +87,13 @@ export function ForgeStrip({ stage, wrap, hover, onHover, marking }: { stage: ()
   if (!a || !now || !forge || marking) return null;
   const at = facts.find((x) => x.p.group === hover) ?? null;
   const goTo = (key: string) => wrap.current?.querySelector("[data-sandrounds]")?.dispatchEvent(new CustomEvent("sandrounds:pick", { detail: key }));
-  const flip = (x: Facts["facts"][number]) => { const on = !x.p.on; setOff(now.url, x.p.group, !on); forge.wear(x.p.group, on); };
+  const flip = (x: Facts["facts"][number]) => {
+    const node = x.p.nodes[0]?.o;
+    if (node) onPart?.(attachmentName(node, now.root));
+    const on = !x.p.on;
+    setOff(now.url, x.p.group, !on);
+    forge.wear(x.p.group, on);
+  };
   const sendSet = async () => {
     if (!round) return;
     const changes = [...changed(settingsFor("Gun"), partValues(now.url, "gun")).map((c) => ({ part: "gun", ...c })), ...facts.flatMap((x) => changed(x.settings, partValues(now.url, x.p.group)).map((c) => ({ part: x.label, ...c })))];
