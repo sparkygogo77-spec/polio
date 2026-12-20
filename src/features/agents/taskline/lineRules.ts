@@ -79,9 +79,13 @@ export function steerMarks(dirs: readonly Direction[] | undefined, code: string)
 
 export interface LineAgent extends AgentIn { phase: Phase; events: WorkEvent[]; latest: WorkEvent | null; steer: Steer[]; at: number }
 
-export function phaseOf(a: Pick<AgentIn, "pending" | "busy">, latest: WorkEvent | null, now: number): Phase {
+export function phaseOf(a: Pick<AgentIn, "pending" | "busy" | "last" | "tokens">, latest: WorkEvent | null, now: number): Phase {
   if (a.pending) return "queued";
-  if (!latest) return a.busy ? "active" : "saved";
+  if (!latest) {
+    if (a.busy) return "active";
+    if (a.last && (/\b(READY FOR|complete|merged|finished|done)\b/i.test(a.last) || (a.tokens ?? 0) > 0)) return "returned";
+    return "saved";
+  }
   if (latest.status === "Ready") return a.busy ? "active" : "returned";
   if (latest.status === "Open") return "open";
   if (a.busy || now - latest.at < QUIET_MS) return latest.status === "Test" ? "test" : "active";

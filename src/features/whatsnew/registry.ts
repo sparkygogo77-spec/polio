@@ -21,6 +21,10 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id: "game-impact-chips", find: "[data-ballistics-toggle]", text: "Real mc-allin sub-voxel block chipping, flying 3D debris shards, and live gun feel sliders (kick, flash, hand X/Y/Z)", since: "codex/gameimpact" },
+  { id: "water-spawn-rating", find: "[data-anvil-bar]", text: "Dry-land spawning (never underwater), solid block collision, and clean right-hand rating target", since: "codex/waterfix" },
+  { id: "left-physics-panels", find: "[data-left-physics-rail]", text: "Move (Slide), Speed (Speedster) & Ring powers now live on the left rail (max 2 panels open at top-right)", since: "codex/leftpanels" },
+  { id: "unified-gun-tabs", find: "[data-ballistics-toggle]", text: "Single 3-tab Gun Panel (Fire / Ballistics / Feel) plus proportional ±10% box buttons on the Anvil", since: "codex/unifiedgun" },
   { id: "portal-shield-reflect", find: "[data-mod-physics]", text: "Place linked momentum portals and reflect bullets off Hard-Light shields inside Mod Physics", since: "codex/portalreflect" },
   { id: "attach-rate-13", find: "[data-anvil-bar]", text: "Rate all 13 individual gun attachments 1–10 on the Anvil and hide ≤4/10 models in one click", since: "codex/attachrate" },
   { id: "cpanel-group-default", find: "[data-allinone-cpanel]", text: "All Group Chat is now default with embedded open Questions, per-run tokens, and live Neon/Astra tasklist dots", since: "codex/cpanelpolish" },
