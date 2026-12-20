@@ -58,6 +58,7 @@ export type UsageRead = {
   neon?: unknown;
   /** Live Codex/Astra weekly rate_limits + recent Desktop/exec sessions. */
   codex?: CodexTelemetry;
+  astraLog?: ReturnType<typeof readAstraLog>;
   /** Unified multi-model quota & live status summary across every model plugged into Builder. */
   providers?: ProviderQuota[];
 } | { ok: false; error: string };
@@ -117,10 +118,39 @@ function snapshot(file: string) {
   return value;
 }
 
+// Only expose usage fields, never arbitrary metadata saved alongside a run.
+function readAstraLog(handovers: string) {
+  try {
+    const log = snapshot(join(handovers, "astra-usage-log.json")) as Record<string, unknown>;
+    const t = log.totals as Record<string, unknown> | undefined;
+    const totals = t && {
+      runs: num(t.runs) ?? 0, totalTokens: num(t.totalTokens) ?? 0,
+      mediumRuns: num(t.mediumRuns) ?? 0, highRuns: num(t.highRuns) ?? 0,
+      sweetSpot: num(t.sweetSpot) ?? 0, tooHeavy: num(t.tooHeavy) ?? 0,
+      tooLight: num(t.tooLight) ?? 0, avgElapsedSec: num(t.avgElapsedSec) ?? 0,
+    };
+    const runs = (Array.isArray(log.runs) ? log.runs : []).flatMap(run => {
+      const id = str(run?.id).trim();
+      if (!id || /sk-[a-z0-9_-]{8,}/i.test(id)) return [];
+      const d = run.diff;
+      return [{ id, code: clean(str(run.code)), title: clean(str(run.title)), effort: clean(str(run.effort)),
+        tokens: num(run.tokens) ?? 0, contextPct: num(run.contextPct), elapsedSec: num(run.elapsedSec) ?? 0,
+        outcome: clean(str(run.outcome)), workloadClass: clean(str(run.workloadClass)),
+        completedAt: clean(str(run.completedAt)),
+        diff: d ? { added: num(d.added) ?? 0, removed: num(d.removed) ?? 0, files: num(d.files) ?? 0 } : undefined }];
+    });
+    return { totals, runs };
+  } catch { return null; }
+}
+
 export function readUsage(handovers: string): UsageRead {
   const at = usageFilesFor(handovers);
+  const astraLog = readAstraLog(handovers);
   let u: { updated?: unknown; chats?: Record<string, Record<string, unknown>> };
-  try { u = snapshot(at.usage) as typeof u; } catch { return { ok: false, error: "no usage.json on this PC yet" }; }
+  try { u = snapshot(at.usage) as typeof u; } catch {
+    if (!astraLog) return { ok: false, error: "no usage.json on this PC yet" };
+    u = {};
+  }
   /* lanes.json rows: a colour J picked, and the live context of a chat usage.json has not read yet. */
   const rows = new Map<string, Record<string, unknown>>();
   try {
@@ -172,6 +202,18 @@ export function readUsage(handovers: string): UsageRead {
   }
   /* Live Codex (Astra / GPT-6.3) Desktop & background exec sessions from ~/.codex/sessions */
   const codex = readCodexTelemetry(handovers);
+  const sessionIds = new Set(codex.sessions.map(s => s.id));
+  let archivedTokens = 0;
+  for (const run of astraLog?.runs ?? []) {
+    if (sessionIds.has(run.id)) continue;
+    sessionIds.add(run.id);
+    archivedTokens += run.tokens;
+    codex.sessions.push({
+      id: run.id, code: run.code, name: run.title || "Astra", kind: "lane",
+      model: "Astra " + run.effort, live: false, tokens: run.tokens, contextPct: run.contextPct,
+      contextEnd: null, contextWindow: null, from: null, lastSeen: run.completedAt, roleNote: run.workloadClass,
+    });
+  }
   for (const cs of codex.sessions) {
     if (seen.has(cs.id)) {
       const existing = chats.find((x) => x.id === cs.id);
@@ -264,12 +306,12 @@ export function readUsage(handovers: string): UsageRead {
     {
       id: "codex", name: "Astra / Codex", icon: "🟢", colour: "#34e3a2", model: "GPT-6.3 Astra",
       window5hPct: null, weeklyPct: codexPlan?.usedPercent ?? null, resetsAt: codexPlan?.resetsAt ?? null,
-      tokens: codex.totalTokensRecent,
+      tokens: codex.totalTokensRecent + archivedTokens,
       contextPct: codex.sessions[0]?.contextPct ?? null,
       activeCount: codex.activeCount,
       totalChats: codex.sessions.length,
       status: codex.activeCount > 0 ? "working" : (codexPlan?.usedPercent ?? 0) >= 98 ? "out" : (codexPlan?.usedPercent ?? 0) >= 85 ? "near-limit" : "ready",
-      note: codexPlan?.usedPercent != null ? `Week ${codexPlan.usedPercent}% (${codexPlan.planType}) · ${codex.sessions.length} recent chats` : `${codex.sessions.length} recent sessions`,
+      note: codexPlan?.usedPercent != null ? `Week ${codexPlan.usedPercent}% (${codexPlan.planType}) · ${codex.sessions.length} chats` : `${codex.sessions.length} sessions`,
     },
     {
       id: "neon", name: "Gemini Neon", icon: "🔵", colour: "#4da3ff", model: "Gemini 4 Neon",
@@ -299,5 +341,5 @@ export function readUsage(handovers: string): UsageRead {
       note: "Local desk & notes intake",
     },
   ];
-  return { ok: true, updated: new Date().toISOString(), chats, week, plan, neon, codex, providers };
+  return { ok: true, updated: new Date().toISOString(), chats, week, plan, neon, codex, astraLog, providers };
 }

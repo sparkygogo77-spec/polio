@@ -16,7 +16,7 @@ import { chatsAbout, isOpen, pictureUrl, type LanesFeed } from "../lanes";
 import type { Slide } from "../manager";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { CompactQuestion } from "../coordpanel/QuestionInChat";
-import { LiveDock, noteStyle, FontPicker, filterStatusEvents, triggers, type Trigger, type Profile, type GroupMessage } from "../coordpanel/CoordGroupChat";
+import { StatusLineBadges, formatStatusLine, LiveDock, noteStyle, FontPicker, filterStatusEvents, triggers, type Trigger, type Profile, type GroupMessage } from "../coordpanel/CoordGroupChat";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
 import { Button } from "@/core/ui";
 import { CHAT_FONTS, useChatText } from "../panel/textPrefs";
@@ -347,10 +347,10 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     });
     const gc=remote.filter(m=>(m.fromId||m.from)!=="j" || own.includes(m)).map(m=>{
       const sender=m.fromId || m.from || "";
-      const who=sender==="j"?"You":badge(sender);
+      const who=sender==="j"?"You":sender.startsWith("neon:")?"✦ Astra":badge(sender);
       const id="gc:"+m.id;
       return {id,root:thread(m.text||"")||id,at:m.at,who,sender:sender==="j"?undefined:sender,
-        text:clean(m.text??""),from:ref(m.text||""),mark:m.to && m.to!=="all"?"@"+m.to:"Group",accent:who.includes("Neon")?"#143558":"#233650",remote:m};
+        text:sender==="j" ? clean(m.text??"") : formatStatusLine(clean(m.text??"")),from:ref(m.text||""),mark:m.to && m.to!=="all"?"@"+m.to:"Group",accent:who.includes("Neon")?"#143558":"#233650",remote:m};
     });
     let number=0;
     const combined=[...mine,...replies,...gc].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
@@ -401,7 +401,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     } catch { notify("Delivery unconfirmed. Your draft is here."); }
     finally { pending(false);saving.current=false; }
   }
-  return <section data-notes-conversation="" style={{display:"flex",flexDirection:"column",height:embedded?"clamp(420px,68dvh,840px)":"clamp(360px,60dvh,780px)",resize:embedded?"vertical":undefined,overflow:"auto",background:"#0e1828",borderRadius:15,padding:10,gap:8,fontFamily:CHAT_FONTS[font].family,fontWeight:CHAT_FONTS[font].weight,fontSize:13,lineHeight:1.42,color:"#e7f1ff",whiteSpace:"normal",minWidth:0}}>
+  return <section data-notes-conversation="" style={{display:"flex",flexDirection:"column",flex: "1 1 auto", minHeight: "min(72dvh, 760px)", height: "100%",overflow:"auto",background:"#0e1828",borderRadius:15,padding:10,gap:8,fontFamily:CHAT_FONTS[font].family,fontWeight:CHAT_FONTS[font].weight,fontSize:13,lineHeight:1.42,color:"#e7f1ff",whiteSpace:"normal",minWidth:0}}>
     <style>{`
       ::highlight(${cascade}){color:transparent;text-shadow:none}
       [data-notes-conversation] button:not(.tactile){color:#9fe8ef;cursor:pointer;background:transparent;border:0;font:inherit}
@@ -411,16 +411,17 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     `}</style>
     <header style={{display:"flex",alignItems:"center",gap:5,flexWrap:"wrap"}}>
       {([["group","💬 All Group Chat","#c9bdff"],["neon","⚡ NEON","#60a5fa"],["astra",`✦ ${astraLabel}`,"#34e3a2"]] as const).map(([k,lbl,col])=>(
-        <button key={k} type="button" aria-pressed={whoTo===k} onClick={()=>{target("all");setWhoTo(k)}}
-          style={{padding:"2px 7px",borderRadius:999,border:`1px solid ${whoTo===k?col:"rgba(255,255,255,.18)"}`,background:whoTo===k?`${col}28`:"transparent",color:whoTo===k?"#fff":"#9fb2c9",fontSize:11.5,fontWeight:800,textDecoration:"none"}}>
+        <Button key={k} size="xs" variant="outline" aria-pressed={whoTo===k} onClick={()=>{target("all");setWhoTo(k)}}
+          className="rounded-full px-2 font-mono text-plain font-bold"
+          style={{color:col,borderColor:col+(whoTo===k?"cc":"55"),background:col+(whoTo===k?"28":"0d")}}>
           {lbl}
-        </button>
+        </Button>
       ))}
       <FontPicker/>{!embedded && <LaneSwitch/>}
-      {embedded && whoTo==="group" && profiles.length>0 && <select aria-label="Group recipient" className="rounded bg-panel text-fg" value={recipient} onChange={e=>target(e.target.value)}>
+      {embedded && whoTo==="group" && profiles.length>0 && <select aria-label="Group recipient" className="rounded-full border border-accent/40 bg-panel px-2 py-1 font-mono text-plain text-accent" value={recipient} onChange={e=>target(e.target.value)}>
         <option value="all">All</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
       </select>}
-      {opus.map(c=><span key={c.id} style={{color:"#ffd595",fontSize:11}}>● {scrub(priv,c.model)}</span>)}
+      {opus.map(c=><span key={c.id} className="rounded-full border border-orange-400/40 bg-orange-400/10 px-2 py-1 font-mono text-plain text-orange-300">● {scrub(priv,c.model)}</span>)}
       <button type="button" data-preview-launch="" onClick={()=>requestRound("rounds")} style={{color:"#89dfc5",fontSize:11.5}}>Sandbox rounds</button>
       <button type="button" data-wounds-launch="" onClick={()=>requestRound("wounds")} style={{color:"#ffcf90",fontSize:11.5}}>Shoot mobs</button>
       <input type="search" aria-label="Search messages" placeholder="Search" value={search} onChange={e=>{stick.current=true;find(e.target.value)}} style={{width:86,marginLeft:"auto"}}/>
@@ -437,6 +438,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
           <small style={{display:"block",marginBottom:6,color:"#a8bbd4",fontSize:10,textAlign:mine?"right":"left"}}><b className="rounded-full bg-panel px-2 py-1 text-plain text-fg" style={{color:note?.color}}>{note && note.label+" · "}{scrub(priv,r.who)}</b> · {clock(r.at)} · {scrub(priv,r.mark)}{r.sender && <SenderUsage id={r.sender}/>}</small>
           <div style={{background:note?.background ?? r.accent,borderRadius:mine?"16px 16px 4px 16px":"16px 16px 16px 4px",padding:"10px 13px",whiteSpace:"pre-wrap",border:r.who==="⚡ Neon"?"1px solid var(--accent)":undefined}}>
             {parent&&<div style={{borderLeft:"2px solid #70e1d4",marginBottom:5,paddingLeft:7,color:"#cfe1ec",fontSize:11}}>{scrub(priv,parent.who+" · "+parent.text.slice(0,90))}</div>}
+            {!mine && r.remote && <StatusLineBadges stats={r.remote.stats} text={r.remote.text}/>}
             {chipsOf(r.text).map((chip,i)=><InspoWikiCard key={i} modelId={priv?"":chip}><span className="mr-1 inline-block rounded-full bg-accent-soft px-2 text-plain">{scrub(priv,chip.slice(1,-1))}</span></InspoWikiCard>)}
             <MessageWords mine={mine}><span data-cascade="" style={{fontFamily:CHAT_FONTS[font].family,color:note?.color}}>{scrub(priv,r.text.replace(chipPattern,"").trim())}</span></MessageWords>
             {!priv && previews[r.id]?.map((url,i)=><img key={i} src={url} alt={"Picture "+(i+1)} className="inline-block size-14 rounded object-cover"/>)}

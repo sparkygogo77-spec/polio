@@ -28,7 +28,7 @@ export function useUsageFeed() {
           .then(async r => r.ok ? (await r.json()) ?? {} : {}).catch(() => ({}));
       }
       const data = await pending;
-      if (on) setRaw(data);
+      if (on && Object.keys(data).length) setRaw(old => ({ ...data, astraLog: data.astraLog ?? old.astraLog }));
     };
     void read();
     const t = window.setInterval(() => void read(), READ_MS);
@@ -37,7 +37,7 @@ export function useUsageFeed() {
   const feed = useLive(s => s.lanes.feed);
   const read = useTokenStore(s => s.read);
   const index = React.useMemo(() => {
-    const records = usageIndex(raw);
+    const records = usageIndex({ chats: raw.chats, codex: raw.codex });
     for (const group of feed?.coordinators ?? []) for (const lane of group.chats ?? []) {
       if (!lane?.id) continue;
       const meta = records.get(lane.id);
@@ -48,7 +48,8 @@ export function useUsageFeed() {
     if (read?.ok) for (const chat of read.chats) {
       if (chat?.id) records.set(chat.id, { ...records.get(chat.id), ...chat });
     }
-    return records;
+    // Apply the archive last so stale lane snapshots cannot reset completed runs.
+    return raw.astraLog?.runs?.length ? usageIndex({ chats: [...records.values()], astraLog: raw.astraLog }) : records;
   }, [raw, read, feed]);
   return { raw, index };
 }
@@ -59,15 +60,37 @@ export function UsageStrip({ tone }: { tone: string }) {
   const top = usageTop(raw.plan, raw.neon, Date.now());
   const rows = React.useMemo(() =>
     compactModels(aggregateUsage([...index.values()], Date.now(), raw.providers).rows), [raw, index]);
-  if (!top && !rows.length) return null;
+  const runs = raw.astraLog?.runs;
+  const totals = React.useMemo(() => raw.astraLog?.totals ?? (runs?.length ? {
+    runs: runs.length,
+    totalTokens: runs.reduce((sum, run) => sum + run.tokens, 0),
+    sweetSpot: runs.filter(run => /sweet/i.test(run.workloadClass)).length,
+    tooHeavy: runs.filter(run => /heavy/i.test(run.workloadClass)).length,
+    tooLight: runs.filter(run => /light/i.test(run.workloadClass)).length,
+  } : null), [raw.astraLog, runs]);
+  const recent = React.useMemo(() => [...(runs ?? [])]
+    .sort((a,b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)).slice(-16), [runs]);
+  const peak = Math.max(1, ...recent.map(run => run.tokens));
+  if (!top && !rows.length && !totals) return null;
   return (
     <div data-void-usage="" data-stale={top?.stale ? "1" : undefined} style={{ position: "relative", zIndex: 2, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 10px", padding: "3px 12px", fontSize: 10.5, fontWeight: 700, color: INK, background: "rgba(0,0,0,.7)", borderBottom: `1px solid ${tone}33` }}>
       {rows.map(r => (
         <span key={r.key} className="whitespace-nowrap tabular-nums" style={{ color: r.colour }}
           title={`${r.active} active · ${r.idle} idle · ${r.returned} returned · ${r.total.toLocaleString()} tokens`}>
-          {r.icon} {r.name} <b>{tok(r.total)}</b>{r.weekly !== null ? ` · ${Math.round(r.weekly)}% wk` : r.active ? " · live" : ""}
+          {r.icon} {r.name} <b>{tok(r.total)}</b>{r.average !== null && (r.key === "medium" || r.key === "high") && <> · {Math.round(r.average)}% ctx</>}{r.weekly !== null ? ` · ${Math.round(r.weekly)}% wk` : r.active ? " · live" : ""}
         </span>
       ))}
+      {totals && <span className="whitespace-nowrap text-fg-muted tabular-nums"
+        title={["Astra history", totals.totalTokens.toLocaleString() + " tokens", totals.sweetSpot + " sweet", totals.tooHeavy + " heavy", totals.tooLight + " light"].join(" · ")}>
+        ✦ Astra history · {totals.runs} runs · {tok(totals.totalTokens)} tokens
+        {!!recent.length && <span role="img" aria-label="Tokens per completed run, newest on the right"
+          className="ml-1 inline-flex h-3 items-end gap-px align-middle">
+          {recent.map(run => <span key={run.id} title={[run.effort, run.tokens.toLocaleString() + " tokens",
+            run.contextPct != null && run.contextPct + "% context", run.workloadClass].filter(Boolean).join(" · ")}
+            className="w-1 rounded-sm bg-current" style={{height: Math.max(8, 100 * run.tokens / peak) + "%",
+              color: /heavy/i.test(run.workloadClass) ? "var(--down)" : /sweet/i.test(run.workloadClass) ? "var(--up)" : "var(--accent)"}}/>)}
+        </span>}
+      </span>}
       {top?.wins.map((w) => (
         <span key={w.label} data-usage-win={w.short} data-hot={w.hot ? "1" : undefined} title={`${w.label}: ${w.pct}% used${w.resets ? `, resets ${w.resets}` : ""}`} style={{ color: w.hot ? RED : INK, whiteSpace: "nowrap" }}>
           {w.short} <b style={{ fontWeight: 900 }}>{w.pct}%</b>{w.resets ? <span style={{ color: w.hot ? RED : DIM, fontWeight: 600 }}> · {w.resets}</span> : null}

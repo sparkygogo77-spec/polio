@@ -23,6 +23,13 @@ export interface Session {
 }
 export interface UsageFeed {
   plan?: unknown; neon?: unknown; providers?: Session[]; chats?: Session[];
+  astraLog?: {
+    totals?: { runs: number; totalTokens: number; mediumRuns: number; highRuns: number;
+      sweetSpot: number; tooHeavy: number; tooLight: number; avgElapsedSec: number };
+    runs?: Array<{ id: string; code: string; title: string; effort: string; tokens: number;
+      contextPct: number; elapsedSec: number; outcome: string; workloadClass: string; completedAt: string;
+      diff?: { added: number; removed: number; files: number } }>;
+  } | null;
   codex?: { sessions?: Session[] };
 }
 const word = (v: unknown) => typeof v === "string" ? v.trim().toLowerCase() : "";
@@ -32,9 +39,9 @@ const pct = (n: unknown) => valid(n) ? Math.min(100, n) : null;
 
 export function classifyModel(c?: Session | null): Family {
   const id = word(c?.id), model = word(c?.model);
-  if (/^(antigravity-neon|neon[:_-])/.test(id) || /neon|gemini/.test(model)) return "neon";
   if (/astra|codex|gpt-?6\.3/.test(model) || /^(astra|codex)\b/.test(id))
     return /high/.test(word(c?.effort) || model) ? "high" : "medium";
+  if (/^(antigravity-neon|neon[:_-])/.test(id) || /neon|gemini/.test(model)) return "neon";
   if (/fable|sonnet/.test(model || id)) return "fable";
   if (/opus/.test(model || id)) return "opus";
   return "other";
@@ -55,6 +62,14 @@ export function usageIndex(feed: UsageFeed) {
       index.set(chat.id, { ...prior, ...chat, model: chat.model || prior?.model,
         effort: chat.effort || prior?.effort, tokens: chat.tokens ?? prior?.tokens });
     }
+  }
+  const runs = feed.astraLog?.runs;
+  if (Array.isArray(runs)) for (const run of runs) {
+    if (!word(run?.id)) continue;
+    const prior = index.get(run.id);
+    const total = Math.max(count(prior?.total), count(prior?.tokens), count(run.tokens));
+    index.set(run.id, { ...prior, id: run.id, model: "Astra", effort: run.effort || prior?.effort,
+      state: "returned", live: false, total, tokens: total, contextPct: pct(run.contextPct) ?? prior?.contextPct });
   }
   return index;
 }

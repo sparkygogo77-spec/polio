@@ -106,8 +106,16 @@ export function WhatsNew() {
     <>
       <aside className="fixed bottom-4 right-4 z-[110] flex max-w-[92vw] flex-col items-end gap-2 text-large text-fg" data-markup-pass="">
         {open && <section className="flex w-80 max-w-full flex-col gap-2 rounded-xl border border-border bg-panel p-3 shadow-xl">
+          <header className="border-b border-border pb-2">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold">✨ What&apos;s New</h2>
+              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-plain font-semibold text-accent">{remaining.length} {replay?"left":"unread"}</span>
+            </div>
+            <p className="text-plain text-fg-muted">Latest Builder updates</p>
+          </header>
           <div className="max-h-[42vh] space-y-1 overflow-auto">
             {remaining.map(e=><Button size="xs" key={e.id} variant={selected===e.id?"primary":"outline"} className="h-auto! w-full justify-start whitespace-normal! p-2! text-left" onClick={()=>select(e.id)}>
+              <span aria-hidden className="mr-1 shrink-0">{/chat|note|agent/.test(e.id)?"💬":/gun|mob|block|view|game/.test(e.id)?"🎮":/usage|graph/.test(e.id)?"📊":/setting|control/.test(e.id)?"⚙️":"✨"}</span>
               {e.text}{selected===e.id&&!now?" · Control currently off screen":""}
             </Button>)}
           </div>

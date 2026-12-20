@@ -39,9 +39,46 @@ export type GroupMessage = {
   to: string;
   replyTo: string | null;
   text: string;
+  stats?: { status?: string; added?: number; removed?: number; files?: number; deleted?: number;
+    images?: number; icons?: number; models?: number; effort?: string; workload?: string };
   refs: { kind: string; id: string; label: string }[];
   reactions: { by: string; emoji: string }[];
 };
+
+export function formatStatusLine(text: string) {
+  const line = text
+    .replace(/"[A-Za-z]:[\\/][^"\n]*"/g, " ")
+    .replace(/(?:[A-Za-z]:[\\/]|\b(?:src|helper|tests|handovers|agents|docs|public|scripts)[\\/]|\/(?:Users|home|tmp)\/)[^\s,;]*/g, " ")
+    .replace(/\b(?:commit\s+)?[0-9a-f]{7,40}\b/gi, " ")
+    .replace(/\b(?:neon:|lane\s+)?(?!UI\b|API\b|UX\b|CSS\b|HTML\b)[A-Z][A-Z0-9_-]{2,}\b/g, " ")
+    .replace(/[#＋+-]?\b\d+(?:[.,]\d+)*%?(?:\s+(?:files?|lines?|images?|icons?|models?))?/gi, " ")
+    .replace(/[\x60*]|[([]\s*[\])]/g, "")
+    .replace(/\s+/g, " ").replace(/^[\s:·|,;–—-]+|[\s:·|,;–—-]+$/g, "")
+    .replace(/\s+(?:in|at|from|to|on|with)?\s*([.!?]|$)/gi, "$1")
+    .split(/(?<=[.!?])\s+|[;|]\s+/)[0]?.trim() || "Status updated";
+  return line.length > 120 ? line.slice(0, 117).replace(/\s+\S*$/, "") + "…" : line;
+}
+
+export function StatusLineBadges({ stats = {}, text = "" }: { stats?: GroupMessage["stats"]; text?: string }) {
+  const status = stats.status || text;
+  const [label, tone] = /\b(blocked|failed|error)\b/i.test(status) ? ["Blocked", "text-down"]
+    : /\b(review|waiting|pending)\b/i.test(status) ? ["Review", "text-amber-400"]
+    : /\b(live|done|merged|shipped|complete[d]?)\b/i.test(status) ? ["Live", "text-up"]
+    : ["Working", "text-blue-400"];
+  const chips = [
+    ["added", "+", "text-up"], ["removed", "-", "text-down"], ["files", "📄 ", "text-blue-400"],
+    ["deleted", "🗑️ ", "text-down"], ["images", "🖼️ ", "text-purple-400"],
+    ["icons", "✨ ", "text-amber-400"], ["models", "🧊 ", "text-cyan-400"],
+  ] as const;
+  const pill = "rounded-full border border-current/25 bg-current/5 px-1.5 py-px ";
+  return <div className="mb-1 flex flex-wrap gap-1 text-plain font-semibold tabular-nums">
+    <span className={pill + tone}>● {label}</span>
+    {chips.map(([key, symbol, color]) => {
+      const n = stats[key];
+      return n && n > 0 ? <span key={key} title={key} className={pill + color}>{symbol}{n}</span> : null;
+    })}
+  </div>;
+}
 
 export const FontPicker=React.memo(function FontPicker() {
   const font = useChatText(s=>s.font);
@@ -249,16 +286,19 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef }: { 
           return (
             <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: isJ ? "flex-end" : "flex-start", gap: 2 }}>
               <div style={{ fontSize: 10, color: "#9aa3b8", padding: "0 6px" }}>
-                {note ? <b style={{color:note.color}}>{note.label} · You</b> : `${sender?.icon ?? "🤖"} ${sender?.name ?? m.fromId ?? "Agent"} · ${sender?.code ?? ""}`}
+                {note ? <b style={{color:note.color}}>{note.label} · You</b> : `${sender?.icon ?? "🤖"} ${sender?.name ?? (m.fromId.startsWith("neon:") ? "Astra" : "Agent")}`}
                 {m.to && m.to !== "all" ? ` → @${m.to}` : ""} · {new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
               </div>
               {quoted ? (
                 <div style={{ maxWidth: "82%", fontSize: 10.5, color: "#9aa3b8", padding: "3px 8px", borderLeft: "2px solid #4da3ff", background: "rgba(255,255,255,.04)", borderRadius: 6 }}>
-                  Replying to {quoted.fromId}: {quoted.text.slice(0, 75)}
+                  Replying to {quoted.fromId}: {(quoted.fromId === "j" ? quoted.text : formatStatusLine(quoted.text)).slice(0, 75)}
                 </div>
               ) : null}
               <div style={{ maxWidth: "86%", padding: "7px 11px", borderRadius: isJ ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: note ? note.background : "rgba(255,255,255,.09)", border: note ? "1px solid " + note.color : `1px solid ${(sender?.colour ?? "#fff")}33`, lineHeight: 1.4 }}>
-                <div>{m.text}</div>
+                {isJ ? <div>{m.text}</div> : <>
+                  <StatusLineBadges stats={m.stats} text={m.text}/>
+                  <div>{formatStatusLine(m.text)}</div>
+                </>}
                 {m.refs?.length ? (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 5 }}>
                     {m.refs.map((r, idx) => (
@@ -287,7 +327,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef }: { 
       <form onSubmit={onSend} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         {replyTo ? (
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "#8ec5ff", padding: "2px 6px", background: "rgba(77,163,255,.12)", borderRadius: 6 }}>
-            <span>Replying to {replyTo.fromId}: {replyTo.text.slice(0, 60)}</span>
+            <span>Replying to {replyTo.fromId}: {(replyTo.fromId === "j" ? replyTo.text : formatStatusLine(replyTo.text)).slice(0, 60)}</span>
             <button type="button" onClick={() => setReplyTo(null)} style={{ background: "none", border: 0, color: "#fff", cursor: "pointer" }}>✕</button>
           </div>
         ) : null}
