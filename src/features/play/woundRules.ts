@@ -44,13 +44,31 @@ export function madeOf(name: string): { stuff: Stuff; blood: string | null } {
 export const hideOf = (tall: number, stuff: Stuff) => Math.round(Math.max(0, Math.min(8, (tall - 2.2) * 0.75 + (stuff === "stone" ? 1.5 : 0))) * 100) / 100;
 
 export type Zone = "head" | "body" | "limb" | "tusk";
+export type LimbJoint = "elbow" | "shoulder" | "knee" | "hip";
+export function allowsLimbSever(round: Round): boolean {
+  return round.force >= 2.2 || (round.bulletMm ?? 0) >= 12;
+}
+
+/** Names run from the triangle up to the root. Stop before a torso's ancestors. */
+export function limbJointOf(names: readonly string[]): LimbJoint | null {
+  for (const name of names) {
+    const n = name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/[^a-z]+/g, " ");
+    if (/\b(body|torso|chest|robe|spine|pelvis|belly|neck|head)\b/.test(n)) return null;
+    if (/\b(fore ?arm|lower ?arm|elbow|wrist|hand|fist)\b/.test(n)) return "elbow";
+    if (/\b(shin|calf|lower ?leg|knee|foot|feet|ankle)\b/.test(n)) return "knee";
+    if (/\b((left|right|upper)?arm|shoulder)\b/.test(n)) return "shoulder";
+    if (/\b((left|right|upper)?leg|thigh|hip)\b/.test(n)) return "hip";
+  }
+  return null;
+}
 /** Where it struck: tusks/horns first (damageable/chippable!), then head/limb/body. */
 export function zoneOf(names: readonly string[], share: number, tall: boolean): Zone {
   for (const n of names) {
     if (/tusk|horn|antler|ivory|fang/i.test(n)) return "tusk";
     if (/head|skull|brain|jaw|snout|muzzle|(^|[^a-z])(eye|ear|hat|hair|nose)/i.test(n)) return "head";
+    if (limbJointOf([n])) return "limb";
+    if (/body|torso|chest|spine|pelvis|belly|neck|robe/i.test(n)) return "body";
     if (/arm|leg|hand|foot|feet|thigh|shin|calf|claw|tail|wing|paw/i.test(n)) return "limb";
-    if (/body|torso|chest|spine|hip|pelvis|belly|neck/i.test(n)) return "body";
   }
   return tall && share > 0.8 ? "head" : share < 0.4 ? "limb" : "body";
 }

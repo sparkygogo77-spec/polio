@@ -23,11 +23,92 @@ import { PersonBody } from "@/features/creatures/companion/body";
 import { moveShape } from "../anvil/shape";
 import { bumpAnvil } from "../anvil/store";
 import { faceTurn } from "@/features/play/ports";
+import { slotOf } from "../anvil/forgeRules";
 import { Forge } from "./forge";
 
 type OnIt = ItemRef & { pivot: THREE.Group; root: THREE.Object3D; dims: THREE.Vector3; scale: number; mixer: THREE.AnimationMixer | null };
 const GRAVITY = 18, LIFT = 0.34, REACH = 4.5, LEAVE = 3;
 const V = new THREE.Vector3(), Q = new THREE.Quaternion();
+
+const ease = (t: number) => THREE.MathUtils.smoothstep(t, 0, 1);
+const pulls: [RegExp, number, number, number][] = [
+  [/mag|drum|clip|cell/, 0, -.29, 0], [/sight|scope|optic|iron|carry/, 0, .27, 0],
+  [/stock|butt/, -.3, 0, 0], [/muzzle|comp|suppressor|flash/, .34, 0, 0],
+  [/barrel|handguard|forend|shroud|rail|pump/, .18, .06, 0], [/grip|trigger|handle/, -.08, -.22, 0],
+  [/bolt|slide|charging|latch|cylinder/, 0, 0, .21], [/fin|coil|dial|wire|cable/, 0, .14, .12],
+];
+
+type FloatPart = {
+  node: THREE.Object3D; pull: THREE.Vector3; pivot: THREE.Vector3; mag: boolean;
+  base: THREE.Vector3; rotation: THREE.Quaternion; last: THREE.Vector3; spun: THREE.Quaternion;
+};
+
+/** Additive transforms. Remove our last frame before mixers sample the next one. */
+export class AttachmentFloat {
+  private parts: FloatPart[] = [];
+  private phase = 0;
+  private angle = 0;
+  private applied = false;
+  open = false;
+  spin = true;
+
+  constructor(root: THREE.Object3D, span: number) {
+    root.updateWorldMatrix(true, true);
+    const collect = (node: THREE.Object3D) => {
+      const name = node.name.toLowerCase(), slot = slotOf(name);
+      const match = pulls.find(([re]) => re.test(name));
+      if (!slot && !match) { node.children.forEach(collect); return; }
+      const pull = slot ? new THREE.Vector3(...slot.pull) : new THREE.Vector3(match![1], match![2], match![3]);
+      // Convert a gun-space vector through the parent, including import scale.
+      const relative = new THREE.Matrix4().copy(node.parent!.matrixWorld).invert().multiply(root.matrixWorld);
+      pull.multiplyScalar(span).applyMatrix3(new THREE.Matrix3().setFromMatrix4(relative));
+      const bounds = new THREE.Box3().setFromObject(node);
+      const pivot = bounds.isEmpty() ? new THREE.Vector3() : node.worldToLocal(bounds.getCenter(new THREE.Vector3()));
+      this.parts.push({ node, pull, pivot, mag: match === pulls[0],
+        base: new THREE.Vector3(), rotation: new THREE.Quaternion(), last: new THREE.Vector3(), spun: new THREE.Quaternion() });
+    };
+    root.children.forEach(collect);
+  }
+
+  undo() {
+    if (!this.applied) return;
+    for (const p of this.parts) {
+      if (p.node.position.equals(p.last)) p.node.position.copy(p.base);
+      if (p.node.quaternion.equals(p.spun)) p.node.quaternion.copy(p.rotation);
+    }
+    this.applied = false;
+  }
+
+  step(dt: number, magOut = 0) {
+    this.undo();
+    const was = ease(this.phase);
+    this.phase = THREE.MathUtils.clamp(this.phase + (this.open ? dt : -dt) / .78, 0, 1);
+    if (!this.phase) this.angle = 0;
+    if (!this.phase && !magOut) return;
+    const amount = ease(this.phase);
+    if (this.spin && this.open) this.angle += dt * amount * 1.45;
+    if (!this.open && was) this.angle = (THREE.MathUtils.euclideanModulo(this.angle + Math.PI, 2 * Math.PI) - Math.PI) * amount / was;
+    const spin = this.angle;
+    for (const p of this.parts) {
+      const { node, pivot } = p;
+      p.base.copy(node.position); p.rotation.copy(node.quaternion);
+      node.position.addScaledVector(p.pull, amount + (p.mag ? magOut : 0));
+      // Keep an off-centre mesh turning about its own midpoint.
+      node.position.add(V.copy(pivot).multiply(node.scale).applyQuaternion(p.rotation));
+      node.rotateY(spin);
+      node.position.sub(V.copy(pivot).multiply(node.scale).applyQuaternion(node.quaternion));
+      p.last.copy(node.position); p.spun.copy(node.quaternion);
+    }
+    this.applied = true;
+  }
+}
+
+type PreviewStage = "center" | "float" | "reload" | "drop" | "pickup";
+type Preview = {
+  stage: PreviewStage; time: number; paused: boolean; reload?: THREE.AnimationClip;
+  center: THREE.Vector3; ground: THREE.Vector3; held: THREE.Vector3; baseline: THREE.Quaternion;
+  camera: THREE.Vector3; target: THREE.Vector3;
+};
 
 export class Anvil {
   readonly group = new THREE.Group();
@@ -103,6 +184,7 @@ export class Anvil {
 
   /** Puts a loaded model on the anvil. */
   private put(ref: ItemRef, root: THREE.Object3D, clips: THREE.AnimationClip[], own: boolean) {
+    this.stopPreview();
     this.now?.pivot.removeFromParent();
     this.now?.mixer?.stopAllAction();
     this.swing = null;
@@ -163,7 +245,7 @@ export class Anvil {
 
   /** 🧱 SANDROUNDS: an option of a round that is already loaded goes on (`stand.ts` keeps its clips); the anvil emptied of it. */
   bring(ref: ItemRef, root: THREE.Object3D) { this.wanted = ref.id; this.put(ref, root, [], false); }
-  clear() { if (!this.now) return; this.now.pivot.removeFromParent(); this.now.mixer?.stopAllAction(); this.now = null; this.wanted = ""; this.state = "lying"; this.st.dirty = true; bumpAnvil(); }
+  clear() { if (!this.now) return; this.stopPreview(); this.now.pivot.removeFromParent(); this.now.mixer?.stopAllAction(); this.now = null; this.wanted = ""; this.state = "lying"; this.st.dirty = true; bumpAnvil(); }
 
   /** The sandbox's items now; the view's own model (when it is one) is already loaded as the stage's root. */
   async setShelf(list: ItemRef[]): Promise<string[]> {
@@ -177,7 +259,7 @@ export class Anvil {
     /* the first fill never takes the view's own item off the anvil */
     const next = (this.filled || !this.now ? fresh.at(-1) : null) ?? (gone ? this.shelf.at(-1) : null);
     this.filled = true;
-    if (gone && !next) { this.now!.pivot.removeFromParent(); this.now!.mixer?.stopAllAction(); this.now = null; this.state = "lying"; this.st.dirty = true; }
+    if (gone && !next) { this.stopPreview(); this.now!.pivot.removeFromParent(); this.now!.mixer?.stopAllAction(); this.now = null; this.state = "lying"; this.st.dirty = true; }
     if (next) await this.show(next.id).catch((e) => { bad.push(`${next.name}: ${(e as Error).message}`); });
     bumpAnvil();
     return bad;
@@ -227,6 +309,7 @@ export class Anvil {
   /** Walk away: it drops and lies flat. In Play he stands where he stood; else the view steps back from the anvil. */
   leave(walk = true) {
     if (this.state !== "up") return;
+    this.stopPreview();
     const st = this.st, f = this.from;
     this.state = "falling"; this.vy = 0; this.from = null;
     if (walk && f?.play) { st.camera.position.copy(f.p); st.camera.quaternion.copy(f.q); st.camera.updateMatrixWorld(); st.fly("walk"); }
@@ -254,9 +337,119 @@ export class Anvil {
   }
 
   /** 🎡 PARTWHEEL (J, 13 Dec: "make things buttons to press"): one of its clips, once, over its rest. */
+  private floats?: AttachmentFloat;
+  private preview?: Preview;
+  spinParts = true;
+  previewPause = 1;
+  get previewStage() { return this.preview?.stage; }
+  get previewPaused() { return !!this.preview?.paused; }
+  get floating() { return !!this.floats?.open; }
+
+  floatAttachments(open: boolean) {
+    const n = this.now;
+    if (!n || this.state !== "up") return;
+    if (this.forge.isApart) this.forge.setApart(false);
+    this.floats ??= new AttachmentFloat(n.root, Math.max(n.dims.x, n.dims.y, n.dims.z));
+    this.floats.open = open;
+    this.st.wakeFights(); bumpAnvil();
+  }
+  togglePartSpin() { this.spinParts = !this.spinParts; this.st.wakeFights(); bumpAnvil(); }
+  pausePreview() {
+    if (!this.preview) return;
+    this.preview.paused = !this.preview.paused;
+    this.st.wakeFights(); bumpAnvil();
+  }
+  startPreview() {
+    const n = this.now;
+    if (!n || this.state !== "up" || this.preview) return;
+    this.forge.finish(false);
+    this.floatAttachments(false);
+    this.once?.m.stopAllAction(); this.once = null;
+    if (this.swing) this.setSwing(false);
+    const st = this.st, center = this.top.add(new THREE.Vector3(0, LIFT + this.rise, 0));
+    const toward = st.camera.position.clone().sub(center).setY(0).normalize();
+    const ground = center.clone().addScaledVector(toward, 1.1);
+    ground.y = (st.groundAt(ground.x, ground.z) ?? this.group.position.y) + this.thick();
+    const held = ground.clone().addScaledVector(toward, -.22);
+    held.y += 1.34;
+    this.preview = { stage: "center", time: 0, paused: false, center, ground, held, baseline: this.turn.clone(),
+      reload: this.clips().find(c => /reload/i.test(c.name)), camera: st.camera.position.clone(), target: st.controls.target.clone() };
+    bumpAnvil();
+  }
+  stopPreview() {
+    this.floats?.undo(); this.floats = undefined;
+    const p = this.preview;
+    if (!p) return;
+    this.once?.m.stopAllAction(); this.once = null;
+    this.holder.position.copy(p.center); this.holder.quaternion.copy(p.baseline);
+    this.turn.copy(p.baseline);
+    this.st.camera.position.copy(p.camera); this.st.controls.target.copy(p.target); this.st.controls.update();
+    this.preview = undefined;
+    this.st.dirty = true; bumpAnvil();
+  }
+
+  private advancePreview(p: Preview, dt: number) {
+    const h = this.holder, pause = this.previewPause, t = p.time += dt;
+    const next = (stage: PreviewStage) => { p.stage = stage; p.time = 0; bumpAnvil(); };
+    let magOut = 0;
+    switch (p.stage) {
+      case "center":
+        if (t >= pause + .8) { this.floatAttachments(true); next("float"); }
+        break;
+      case "float":
+        if (t >= 4.9 && this.floating) this.floatAttachments(false);
+        if (t >= 5.75 + pause) {
+          if (p.reload) this.act(p.reload.name);
+          next("reload");
+        }
+        break;
+      case "reload": {
+        const duration = p.reload?.duration || 1.6;
+        if (!p.reload) {
+          magOut = Math.sin(Math.PI * ease(t / duration));
+          h.quaternion.copy(p.baseline); h.rotateZ(.24 * magOut);
+        }
+        if (t >= duration + pause) next("drop");
+        break;
+      }
+      case "drop": {
+        // Clear the block before accelerating downward, with a small landing bounce.
+        const fall = THREE.MathUtils.clamp((t - .36) / .43, 0, 1);
+        h.position.lerpVectors(p.center, p.ground, ease(t / .68));
+        h.position.y = THREE.MathUtils.lerp(p.center.y, p.ground.y, fall * fall)
+          + .055 * Math.sin(Math.PI * THREE.MathUtils.clamp((t - .79) / .18, 0, 1));
+        h.quaternion.slerpQuaternions(p.baseline, this.lie, ease(t / .79));
+        if (t >= 1 + pause) next("pickup");
+        break;
+      }
+      case "pickup": {
+        const rise = ease(t / 1.05), back = ease((t - 1.05 - pause) / .92);
+        h.position.lerpVectors(p.ground, p.held, rise).lerp(p.center, back);
+        h.position.y += .09 * Math.sin(Math.PI * rise);
+        Q.copy(p.baseline).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.15, -.58, .13)));
+        h.quaternion.slerpQuaternions(this.lie, Q, rise).slerp(p.baseline, back);
+        if (back === 1) { this.stopPreview(); return 0; }
+        break;
+      }
+    }
+    // Track the drop at the current zoom, returning the exact orbit on Stop.
+    if (p.stage === "drop" || p.stage === "pickup") {
+      const delta = V.copy(h.position).sub(p.center);
+      this.st.camera.position.copy(p.camera).add(delta);
+      this.st.controls.target.copy(p.target).add(delta);
+      this.st.controls.update();
+    }
+    return magOut;
+  }
+  private clips() {
+    const root = this.now?.root;
+    return [...(root?.animations ?? []), ...(root === this.st.root ? this.st.allClips : []),
+      ...(this.st.rounds?.cells.find(x => x.root === root)?.shot?.clips ?? [])];
+  }
+
   private once: { m: THREE.AnimationMixer; root: THREE.Object3D } | null = null;
   act(name: string) {
-    const root = this.now?.root, clips = [...(root?.animations ?? []), ...(root === this.st.root ? this.st.allClips : []), ...(this.st.rounds?.cells.find((x) => x.root === root)?.shot?.clips ?? [])], c = clips.find((x) => x.name === name);
+    const root = this.now?.root, c = this.clips().find((x) => x.name === name);
     if (!root || !c) return false;
     this.once?.m.stopAllAction();
     const m = new THREE.AnimationMixer(root), a = m.clipAction(c);
@@ -278,14 +471,22 @@ export class Anvil {
     const s = this.size();
     if (Math.abs(this.holder.scale.x - s) > 1e-6) { this.holder.scale.setScalar(s); if (this.state === "lying") this.settle(); }
     if (this.state === "lying") return;
+    if (this.previewPaused) return;
+    this.floats?.undo();
     n.mixer?.update(dt);
     if (this.swing) { this.swing.t += dt; moveShape(n.root, n.url, (1 - Math.cos(this.swing.t * 2.4)) / 2); }
     if (this.once?.root === n.root) this.once.m.update(dt); else this.once = null;
     const top = this.top, h = this.holder;
     if (this.state === "up") {
+      if (this.forge.isApart && this.floats) this.stopPreview();
       const k = 1 - Math.exp(-dt * 12);
       h.position.lerp(top.setY(top.y + LIFT + this.rise), k);
       h.quaternion.slerp(this.turn, 1 - Math.exp(-dt * 22));
+      const magOut = this.preview ? this.advancePreview(this.preview, dt) : 0;
+      if (this.floats) {
+        this.floats.spin = this.spinParts;
+        this.floats.step(dt, magOut);
+      }
     } else {
       const floor = top.y + this.thick();
       this.vy -= GRAVITY * dt;
@@ -448,7 +649,7 @@ export function stepAnvil(this: ModelStage, dt: number) {
   a.step(Math.min(dt, 0.05));
   const show = !(held?.url && held.url === a.now?.url);
   if (a.holder.visible !== show) { a.holder.visible = show; this.dirty = true; }
-  a.forge.step(this.paused ? 0 : Math.min(dt, 0.1));
+  a.forge.step(this.paused || a.previewPaused ? 0 : Math.min(dt, 0.1));
   if (f?.on && f.mode === "walk") {
     const P = f.player, p = a.group.position, dx = P.x - p.x, dz = P.z - p.z, R = 0.62;
     for (const o of a.forge.solids()) { const ox = P.x - o.x, oz = P.z - o.z; if (P.y - EYE < o.y + 0.95 && Math.abs(ox) < 0.8 && Math.abs(oz) < 0.8) { if (Math.abs(ox) > Math.abs(oz)) P.x = o.x + Math.sign(ox || 1) * 0.8; else P.z = o.z + Math.sign(oz || 1) * 0.8; } }
