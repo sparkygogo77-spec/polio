@@ -14,11 +14,12 @@
  *
  * No React here beyond the store (tests run the rules in Node).
  */
+import type { MagneticEdge } from "./holdRules";
 import { create } from "zustand";
 
 export type Owner = "builder" | "sandbox";
 export type Win = { id: string; owner: Owner; x: number; y: number; w: number; h: number; z: number };
-export type Placed = { docked?: boolean; id: string; to: string; label: string; icon: string; colour: string; x: number; y: number; told: boolean; at: string };
+export type Placed = { docked?: boolean; edge?: MagneticEdge; pinned?: boolean; rating?: number; id: string; to: string; label: string; icon: string; colour: string; x: number; y: number; told: boolean; at: string };
 
 const KEY = "polio.sandbox.ui.v1";
 export type Layout = "rows" | "cards";
@@ -26,25 +27,41 @@ type Point = Pick<Win, "x" | "y">;
 export const pinKey = (w: Pick<Win, "owner" | "id" | "w" | "h">) => JSON.stringify([w.owner, w.id, w.w, w.h]);
 export const layoutKey = (w: Pick<Win, "owner" | "id">, revision = 1) => JSON.stringify([w.owner, w.id, revision]);
 export const snapsLeft = (left: number) => left <= 16;
+const doom: Placed = {
+  id: "builtin-doom", to: "doom", label: "Doom", icon: "🎭", colour: "#7bd389",
+  docked: true, edge: "left", told: true, x: 0, y: 0.35, at: "2026-12-19",
+};
 type Saved = {
+  dismissedBuiltins: string[];
+  ratings: Record<string, number>;
   pins: Record<string, Point>;
   layouts: Record<string, Layout>;
   hidden: string[];
   windows: Win[]; own: string[]; buttons: Placed[]; newIn: boolean };
-const EMPTY: Saved = { pins: {}, layouts: {}, hidden: [], windows: [], own: [], buttons: [], newIn: true };
+const EMPTY: Saved = { dismissedBuiltins: [], ratings: {}, pins: {}, layouts: {}, hidden: [], windows: [], own: [], buttons: [doom], newIn: true };
 
 const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
 export function readSaved(raw: string | null): Saved {
   try {
     const v = JSON.parse(raw ?? "null") as Partial<Saved> | null;
     if (!v || typeof v !== "object") return { ...EMPTY };
+    const dismissedBuiltins = Array.isArray(v.dismissedBuiltins) ? v.dismissedBuiltins.filter(id => typeof id === "string") : [];
+    const buttons: Placed[] = [];
+    for (const b of Array.isArray(v.buttons) ? v.buttons : []) {
+      if (!b || typeof b.id !== "string" || typeof b.to !== "string" || dismissedBuiltins.includes(b.id)) continue;
+      const docked = b.docked === true;
+      const edge = !docked ? "free" : b.edge === "right" || b.edge === "bottom" ? b.edge : "left";
+      buttons.push({ ...b, docked, edge, x: clamp01(num(b.x, 0.5)), y: clamp01(num(b.y, 0.5)), told: !!b.told });
+    }
+    if (!dismissedBuiltins.includes(doom.id) && !buttons.some(b => b.id === doom.id)) buttons.push(doom);
     return {
+      dismissedBuiltins, buttons,
+      ratings: Object.fromEntries(Object.entries(v.ratings ?? {}).filter(([, n]) => Number.isInteger(n) && n >= 1 && n <= 10)),
       pins: Object.fromEntries(Object.entries(v.pins ?? {}).filter(([, p]) => Number.isFinite(p?.x) && Number.isFinite(p?.y))),
       layouts: Object.fromEntries(Object.entries(v.layouts ?? {}).filter(([, l]) => l === "rows" || l === "cards")),
       hidden: Array.isArray(v.hidden) ? v.hidden.filter((k) => typeof k === "string") : [],
       windows: (Array.isArray(v.windows) ? v.windows : []).filter((w): w is Win => !!w && typeof w.id === "string").map((w) => ({ id: w.id, owner: w.owner === "sandbox" ? "sandbox" : "builder", x: num(w.x, 80), y: num(w.y, 60), w: num(w.w, 520), h: num(w.h, 480), z: num(w.z, 1) })),
       own: (Array.isArray(v.own) ? v.own : []).filter((x): x is string => typeof x === "string"),
-      buttons: (Array.isArray(v.buttons) ? v.buttons : []).filter((b): b is Placed => !!b && typeof b.id === "string" && typeof b.to === "string").map((b) => ({ ...b, docked: b.docked === true, x: clamp01(num(b.x, 0.5)), y: clamp01(num(b.y, 0.5)), told: !!b.told })),
       newIn: v.newIn !== false,
     };
   } catch { return { ...EMPTY }; }
@@ -76,11 +93,11 @@ export function opening(s: Saved, id: string, owner: Owner, box: { w: number; h:
 }
 
 function read(): Saved { try { return readSaved(localStorage.getItem(KEY)); } catch { return { ...EMPTY }; } }
-function keep(s: Saved) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* this visit only */ } }
+export function writeSaved(s: Saved) { try { localStorage.setItem(KEY, JSON.stringify(saved(s))); } catch { /* this visit only */ } }
 
 type Store = Saved & {
   loaded: boolean;
-  /** the Interfaces list under the panel icons is open */
+  /** the bottom edit folder is open */
   launcher: boolean;
   /** the Place a button form is open */
   placing: boolean;
@@ -97,7 +114,9 @@ type Store = Saved & {
   pin: (w: Win, on: boolean) => void;
   show: (key: string, visible: boolean) => void;
   keepLayout: (key: string, choice: Layout | null) => void;
-  moveButton: (id: string, x: number, y: number, docked?: boolean) => void;
+  moveButton: (id: string, x: number, y: number, edge?: MagneticEdge | boolean) => void;
+  editButton: (id: string, patch: Partial<Pick<Placed, "label" | "colour" | "pinned" | "rating">>) => void;
+  rateWindow: (w: Win, rating: number) => void;
   told: (id: string) => void;
   unplace: (id: string) => void;
   setNewIn: (on: boolean) => void;
@@ -105,10 +124,10 @@ type Store = Saved & {
   setPlacing: (on: boolean) => void;
 };
 
-const saved = (s: Saved): Saved => ({ pins: s.pins, layouts: s.layouts, hidden: s.hidden, windows: s.windows, own: s.own, buttons: s.buttons, newIn: s.newIn });
+const saved = (s: Saved): Saved => ({ dismissedBuiltins: s.dismissedBuiltins, ratings: s.ratings, pins: s.pins, layouts: s.layouts, hidden: s.hidden, windows: s.windows, own: s.own, buttons: s.buttons, newIn: s.newIn });
 
 export const useSandUi = create<Store>((set, get) => {
-  const put = (p: Partial<Saved>) => { set(p); keep(saved({ ...get(), ...p })); };
+  const put = (p: Partial<Saved>) => { set(p); writeSaved(get()); };
   return {
     ...EMPTY, loaded: false, launcher: false, placing: false,
     load: () => { if (!get().loaded) set({ ...read(), loaded: true }); },
@@ -128,11 +147,12 @@ export const useSandUi = create<Store>((set, get) => {
     giveBack: (id) => { const s = get(); put({ own: s.own.filter((x) => x !== id), windows: s.windows.map((w) => (w.id === id ? { ...w, owner: "builder" } : w)) }); },
     place: (b) => {
       get().load();
-      const made: Placed = { ...b, x: clamp01(b.x), y: clamp01(b.y), id: `b${Date.now().toString(36)}`, told: false, at: new Date().toISOString() };
-      put({ buttons: [...get().buttons, made] });
+      const made: Placed = { ...b, edge: b.docked ? b.edge ?? "left" : "free", x: clamp01(b.x), y: clamp01(b.y), id: `b${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, told: false, at: new Date().toISOString() };
+      put({ buttons: [made, ...get().buttons] });
       return made;
     },
     pin: (w, on) => {
+      get().load();
       const pins = { ...get().pins };
       if (on) pins[pinKey(w)] = { x: w.x, y: w.y };
       else delete pins[pinKey(w)];
@@ -145,15 +165,23 @@ export const useSandUi = create<Store>((set, get) => {
       else delete layouts[key];
       put({ layouts });
     },
-    moveButton: (id, x, y, docked = false) => {
+    rateWindow: (w, rating) => put({ ratings: { ...get().ratings, [layoutKey(w)]: rating } }),
+    editButton: (id, patch) => put({ buttons: get().buttons.map(b => b.id === id ? { ...b, ...patch } : b) }),
+    moveButton: (id, x, y, target = "free") => {
       const buttons = get().buttons;
       const b = buttons.find(item => item.id === id);
-      if (!b) return;
-      const moved = { ...b, docked, x: clamp01(x), y: clamp01(y) };
-      put({ buttons: [...buttons.filter(item => item !== b), moved] });
+      if (!b || b.pinned) return;
+      const edge = typeof target === "boolean" ? target ? "left" : "free" : target;
+      const moved = { ...b, edge, docked: edge !== "free", x: clamp01(x), y: clamp01(y) };
+      put({ buttons: buttons.map(item => item === b ? moved : item) });
     },
     told: (id) => put({ buttons: get().buttons.map((b) => (b.id === id ? { ...b, told: true } : b)) }),
-    unplace: (id) => put({ buttons: get().buttons.filter((b) => b.id !== id) }),
+    unplace: (id) => {
+      get().load();
+      const { buttons, dismissedBuiltins } = get();
+      put({ buttons: buttons.filter(b => b.id !== id),
+        dismissedBuiltins: id === doom.id && !dismissedBuiltins.includes(id) ? [...dismissedBuiltins, id] : dismissedBuiltins });
+    },
     setNewIn: (newIn) => put({ newIn }),
     setLauncher: (launcher) => set({ launcher, ...(launcher ? {} : { placing: false }) }),
     setPlacing: (placing) => set({ placing, ...(placing ? { launcher: true } : {}) }),

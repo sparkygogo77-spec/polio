@@ -39,7 +39,9 @@ import { beamCount, beaming, cloak, isCloaked } from "./beam";
 import { iconOf, promptKey, useMentions } from "./mentions";
 import { IFACES, ifaceOf, type Iface } from "./interfaces";
 import { SandWheel, type SandWheelProps } from "./SandWheel";
-import { buttonNote, fitWindow, opening, pinKey, layoutKey, snapsLeft, type Layout, useSandUi, type Placed, type Win } from "./sandStore";
+import { Button } from "@/core/ui";
+import { snapMagneticEdge, BUTTON_SIZE } from "./holdRules";
+import { buttonNote, fitWindow, opening, pinKey, layoutKey, placeNew, type Layout, useSandUi, type Placed, type Win } from "./sandStore";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)";
 const FONT = "500 12px Inter, system-ui, sans-serif";
@@ -308,7 +310,7 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
 
   return (
     <div data-sandui="" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 7 }}>
-      <PlacedButtons box={box} say={say} />
+      <PlacedButtons box={{ ...box, w: Math.max(0, box.w - right) }} say={say} />
       <Windows equip={item => equipInSandbox(stage(), item)} box={box} right={right} wrap={wrap} look={(id) => stage()?.lookAtMember(id)} play={(id, clip) => stage()?.startWith(id, clip)} say={say} />
       <Launcher box={box} placeAt={placeAt} clearPlaceAt={() => setPlaceAt(null)} say={say} />
       {menu ? (
@@ -367,6 +369,8 @@ function Window({ w, box, right, wrap, look, play, equip, say }: { equip: (item:
   const [ghost, setGhost] = React.useState<{ x: number; y: number; over: boolean } | null>(null);
   const pin = useSandUi(s => s.pins[pinKey(w)]);
   const key = layoutKey(w, f?.revision);
+  const [anchor, setAnchor] = React.useState<Anchor | null>(null);
+  const rating = useSandUi(s => s.ratings[layoutKey(w)]);
   const winner = useSandUi(s => s.layouts[key]);
   const [preview, setPreview] = React.useState<Layout>(winner ?? "rows");
   const [expanded, setExpanded] = React.useState(false);
@@ -374,6 +378,12 @@ function Window({ w, box, right, wrap, look, play, equip, say }: { equip: (item:
   const keep = (layout: Layout) => ui().keepLayout(key, layout);
   if (!f || !f.render) return null;
   const fit = expanded && box.w ? { ...w, x: 0, y: 0, w: box.w, h: box.h } : box.w ? fitWindow({ ...w, ...pin }, box) : w;
+  const togglePin = () => {
+    if (pin) ui().move(w.id, pin);
+    const pos = expanded ? fitWindow(w, box) : fit;
+    ui().pin({ ...w, x: pos.x, y: pos.y }, !pin);
+    setAnchor(null);
+  };
   const sandbox = w.owner === "sandbox";
   /* drag by the head (the window hears the pointer first, in capture: the sandbox's view stops pointer-up bubbling) */
   const drag = (e: React.PointerEvent, kind: "move" | "size") => {
@@ -443,7 +453,7 @@ function Window({ w, box, right, wrap, look, play, equip, say }: { equip: (item:
           ))}
           <button type="button" onClick={() => keep(preview)} className="tactile rounded-md px-2" style={headBtn}>Keep</button>
         </div>}
-        <header data-sandui-window-head="" onPointerDown={(e) => drag(e, "move")} className="flex items-center gap-2" style={{ ...(cards ? { margin: "8px 8px 0", outline: "1px solid " + EDGE, borderRadius: 10 } : {}), padding: "6px 8px", borderBottom: `1px solid ${EDGE}`, cursor: pin ? "default" : "grab", touchAction: "none", flexWrap: "wrap", userSelect: "none", background: `linear-gradient(90deg, ${sandbox ? "#7fe8ff" : f.colour}22, transparent 70%)` }}>
+        <header data-sandui-window-head="" onContextMenu={e => setAnchor(menuAnchor(e))} onPointerDown={(e) => drag(e, "move")} className="flex items-center gap-2" style={{ ...(cards ? { margin: "8px 8px 0", outline: "1px solid " + EDGE, borderRadius: 10 } : {}), padding: "6px 8px", borderBottom: `1px solid ${EDGE}`, cursor: pin ? "default" : "grab", touchAction: "none", flexWrap: "wrap", userSelect: "none", background: `linear-gradient(90deg, ${sandbox ? "#7fe8ff" : f.colour}22, transparent 70%)` }}>
           <span aria-hidden style={{ fontSize: 16 }}>{f.emoji}</span>
           <span className="min-w-0 flex-1" style={{ flexBasis: cards || fit.w < 410 ? "80%" : undefined }}>
             <b style={{ fontSize: 13 }}>{f.name}</b>
@@ -455,7 +465,7 @@ function Window({ w, box, right, wrap, look, play, equip, say }: { equip: (item:
             : <button type="button" data-sandui-drop-in={w.id} onPointerDown={dropIn} onClick={() => { if (!useSandUi.getState().own.includes(w.id)) { ui().makeOwn(w.id); say(`${f.emoji} ${f.name} is the sandbox's own now`); } }} title="Drag this into the world (or press it): it becomes the sandbox's own interface" className="tactile shrink-0 rounded-md px-2" style={{ ...headBtn, cursor: "grab", color: "#04121c", background: "#7fe8ff", border: 0, fontWeight: 800 }}>⤓ Into the sandbox</button>}
           {w.id === "chat-previews" && <button type="button" data-expand-rounds="" aria-pressed={expanded} style={headBtn} onPointerDown={e=>e.stopPropagation()} onClick={()=>setExpanded(!expanded)}>{expanded ? "Restore" : "Fill workspace"}</button>}
           <button type="button" data-sandui-pin={w.id} aria-pressed={!!pin} title={pin ? "Unpin this size" : "Pin this size"} onPointerDown={e => e.stopPropagation()}
-            onClick={() => { if (pin) ui().move(w.id, pin); ui().pin({ ...w, x: fit.x, y: fit.y }, !pin); }}
+            onClick={togglePin}
             className="tactile rounded-md px-2" style={{ ...headBtn, color: pin ? "#7fe8ff" : INK }}>{pin ? "Unpin" : "Pin"}</button>
           <button type="button" data-sandui-window-close={w.id} aria-label={`Shut ${f.name}`} title="Shut it (right-click the world › Open an interface brings it back)" onPointerDown={(e) => e.stopPropagation()} onClick={() => ui().close(w.id)} className="tactile grid shrink-0 place-items-center rounded-md" style={{ width: 26, height: 26, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
         </header>
@@ -466,6 +476,17 @@ function Window({ w, box, right, wrap, look, play, equip, say }: { equip: (item:
         </div>
         <div aria-hidden data-sandui-window-size="" onPointerDown={(e) => drag(e, "size")} style={{ position: "absolute", right: 0, bottom: 0, width: 16, height: 16, touchAction: "none", cursor: "nwse-resize", background: `linear-gradient(135deg, transparent 50%, ${EDGE} 50%)` }} />
       </section>
+      {anchor && <Actions anchor={anchor} close={() => setAnchor(null)} rating={rating} rate={n => ui().rateWindow(w, n)}>
+        <Button size="sm" onClick={togglePin}>{pin ? "Unpin this size" : "Pin at this size and position"}</Button>
+        <Button size="sm" onClick={() => {
+          const { x, y } = placeNew([], box, w);
+          ui().pin(w, false);
+          ui().move(w.id, { x, y });
+          setExpanded(false);
+          setAnchor(null);
+        }}>Reset position</Button>
+        <Button size="sm" onClick={() => ui().close(w.id)}>Close window</Button>
+      </Actions>}
       {ghost ? (
         <div data-sandui-drop-ghost={ghost.over ? "over" : ""} style={{ position: "absolute", left: ghost.x - 70, top: ghost.y - 16, width: 140, height: 32, zIndex: 999, pointerEvents: "none", display: "grid", placeItems: "center", borderRadius: 8, font: FONT, color: "#04121c", background: ghost.over ? "#7fe8ff" : "rgba(127,232,255,.45)", boxShadow: ghost.over ? "0 0 18px #7fe8ff" : undefined }}>
           {f.emoji} {ghost.over ? "Let go: the sandbox's" : "Into the world…"}
@@ -490,7 +511,10 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
   const hidden = useSandUi(s => s.hidden);
   const buttons = useSandUi(s => s.buttons);
   const layouts = useSandUi(s => s.layouts);
-  if (!open) return null;
+  if (!open) return (
+    <Button data-sandui-edit-folder="" aria-expanded={false} size="sm" style={{ position: "absolute", bottom: 8, left: 48, pointerEvents: "auto", zIndex: 30 }}
+      onPointerDown={e => e.stopPropagation()} onClick={() => ui().setLauncher(true)}>📁 Edit</Button>
+  );
   const place = async () => {
     const f = ifaceOf(to);
     const b = ui().place({ to, label: label.trim() || f?.name || to, icon, colour, x: placeAt?.x ?? 0.5, y: placeAt?.y ?? 0.4 });
@@ -503,10 +527,10 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
     if (!r) ui().told(b.id); else say(`📌 Placed and kept here; the coordinator was not told yet: ${r}`);
   };
   return (
-    <div data-sandui-launcher="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
-      style={{ position: "absolute", left: 48, top: 44, width: 290, maxHeight: Math.max(200, box.h - 110), overflowY: "auto", zIndex: 30, pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 10, padding: 8, color: INK, font: FONT, boxShadow: "0 10px 30px rgba(0,0,0,.5)" }}>
+    <div data-sandui-edit-folder="" data-sandui-launcher="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
+      style={{ position: "absolute", left: 48, bottom: 8, width: 290, maxWidth: "calc(100% - 56px)", maxHeight: box.h - 16, overflowY: "auto", zIndex: 30, pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 10, padding: 8, color: INK, font: FONT, boxShadow: "0 10px 30px rgba(0,0,0,.5)" }}>
       <div className="flex items-center gap-2" style={{ marginBottom: 6 }}>
-        <b style={{ fontSize: 13 }}>🖥️ Interfaces</b><span style={{ color: DIM }}>pop up over the sandbox</span>
+        <Button size="sm" aria-expanded onClick={() => ui().setLauncher(false)}>📂 Edit</Button><b>Test interfaces</b>
         <button type="button" aria-label="Shut" data-sandui-launcher-close="" onClick={() => ui().setLauncher(false)} className="tactile ml-auto grid place-items-center rounded-md" style={{ width: 24, height: 24, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
       </div>
       {!placing ? (
@@ -519,7 +543,7 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
                 <label key={id} className="flex items-center gap-2">
                   <input type="checkbox" checked={!hidden.includes(id!)} onChange={e => ui().show(id!, e.target.checked)} />{name}
                 </label>)}
-              <b>Left dock</b>
+              <b>Magnetic buttons</b>
               <div className="flex gap-1">
                 <select className="min-w-0 flex-1" aria-label="Dock shortcut" style={{ background: BG }} value={to} onChange={e => setTo(e.target.value)}>
                   {IFACES.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
@@ -527,12 +551,12 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
                 <button type="button" className="tactile rounded-md px-2" style={headBtn} disabled={buttons.some(b => b.docked && b.to === to)}
                   onClick={() => {
                     const f = ifaceOf(to);
-                    if (f) ui().place({ to, label: f.name, icon: f.emoji, colour: f.colour, x: 0.5, y: 0.4, docked: true });
+                    if (f) ui().place({ to, label: f.name, icon: f.emoji, colour: f.colour, x: 0.5, y: 0.4, docked: true, edge: "left" });
                   }}>Add</button>
               </div>
               {buttons.map(b => <div key={b.id} className="flex items-center gap-2">
                 <span className="flex-1 truncate">{b.icon} {b.label}</span>
-                <button type="button" style={headBtn} onClick={() => ui().moveButton(b.id, b.x, b.y, !b.docked)}>{b.docked ? "Float" : "Dock"}</button>
+                <button type="button" style={headBtn} disabled={b.pinned} onClick={() => ui().moveButton(b.id, b.docked ? 0.5 : b.x, b.y, !b.docked)}>{b.docked ? "Float" : "Dock"}</button>
                 <button type="button" style={headBtn} onClick={() => ui().unplace(b.id)}>Remove</button>
               </div>)}
               {IFACES.flatMap(f => (["builder", "sandbox"] as const).map(owner => {
@@ -590,35 +614,34 @@ function PlacedButtons({ box, say }: { box: { w: number; h: number }; say: (t: s
   const buttons = useSandUi((s) => s.buttons);
   const [menuFor, setMenuFor] = React.useState<string | null>(null);
   const [drag, setDrag] = React.useState<ButtonDrag | null>(null);
-  const dock = React.useRef<HTMLDivElement>(null);
-  const snap = drag && snapsLeft(drag.left);
-  React.useEffect(() => {
-    if (snap && dock.current) dock.current.scrollTop = dock.current.scrollHeight;
-  }, [snap]);
   if (!box.w) return null;
-  const render = (b: Placed) => <PlacedButton key={b.id} b={b} box={box} say={say} setDrag={setDrag}
-    menu={menuFor === b.id} setMenu={on => setMenuFor(on ? b.id : null)} />;
+  const occupied: Slot[] = [];
+  const render = (b: Placed) => {
+    const pos = snapMagneticEdge({ left: b.x * box.w - BUTTON_SIZE / 2, top: b.y * box.h - BUTTON_SIZE / 2 }, box, occupied, b.docked ? b.edge ?? "left" : "free");
+    if (pos.docked) occupied.push(pos);
+    return <PlacedButton key={b.id} b={b} pos={pos} occupied={occupied} box={box} say={say} setDrag={setDrag}
+      menu={menuFor === b.id} setMenu={on => setMenuFor(on ? b.id : null)} />;
+  };
+  const items = [...buttons].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)).map(render);
+  const snap = drag && snapMagneticEdge(drag, box, drag.neighbors);
   return (
-    <>
-      {buttons.filter(b => !b.docked).map(render)}
-      <div ref={dock} data-sandui-dock="" className="absolute flex flex-col gap-2" onWheel={e => e.stopPropagation()}
-        style={{ left: 0, top: 84, maxHeight: Math.max(48, box.h - 144), overflowY: "auto", zIndex: 6, pointerEvents: "auto" }}>
-        {buttons.filter(b => b.docked).map(render)}
-        {snap && <div data-sandui-snap="" className="size-10 shrink-0 rounded-full" style={{ border: "2px dashed #7fe8ff", background: "#7fe8ff33" }} />}
-      </div>
+    <div data-sandui-dock="">
+      {items}
+      {snap?.docked && <div data-sandui-snap={snap.edge} className="absolute size-10 rounded-full" style={{ left: snap.left, top: snap.top, border: "2px dashed var(--accent)" }} />}
       {drag && <div className="absolute grid size-10 place-items-center rounded-full" style={{ pointerEvents: "none", zIndex: 999,
         top: drag.top, left: drag.left, background: drag.b.colour, opacity: 0.75 }}>{drag.b.icon}</div>}
-    </>
+    </div>
   );
 }
 
-type ButtonDrag = { b: Placed; left: number; top: number };
+type Slot = { left: number; top: number };
+type ButtonDrag = { neighbors: Slot[]; b: Placed; left: number; top: number };
 
-function PlacedButton({ b, box, say, menu, setMenu, setDrag }: { b: Placed; box: { w: number; h: number }; say: (t: string) => void; menu: boolean; setMenu: (on: boolean) => void; setDrag: (drag: ButtonDrag | null) => void }) {
+function PlacedButton({ b, pos, occupied, box, say, menu, setMenu, setDrag }: { pos: Slot; occupied: Slot[]; b: Placed; box: { w: number; h: number }; say: (t: string) => void; menu: boolean; setMenu: (on: boolean) => void; setDrag: (drag: ButtonDrag | null) => void }) {
   const ui = useSandUi.getState;
   const f = ifaceOf(b.to);
-  const S = 40;
-  const left = Math.round(b.x * box.w - S / 2), top = Math.round(b.y * box.h - S / 2);
+  const S = BUTTON_SIZE;
+  const { left, top } = pos;
   const [anchor, setAnchor] = React.useState({ x: 0, y: 0 });
   const down = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -629,11 +652,11 @@ function PlacedButton({ b, box, say, menu, setMenu, setDrag }: { b: Placed; box:
     const sx = e.clientX, sy = e.clientY;
     let moved = false;
     const position = (ev: PointerEvent) => ({
-      b, left: Math.max(0, Math.min(box.w - S, rect.left - root.left + ev.clientX - sx)),
+      b, neighbors: occupied.filter(p => p !== pos), left: Math.max(0, Math.min(box.w - S, rect.left - root.left + ev.clientX - sx)),
       top: Math.max(0, Math.min(box.h - S, rect.top - root.top + ev.clientY - sy)),
     });
     const move = (ev: PointerEvent) => {
-      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+      if (b.pinned || (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5)) return;
       moved = true;
       setDrag(position(ev));
     };
@@ -643,8 +666,11 @@ function PlacedButton({ b, box, say, menu, setMenu, setDrag }: { b: Placed; box:
       window.removeEventListener("pointercancel", up, true);
       setDrag(null);
       if (ev.type === "pointercancel") return;
-      const pos = position(ev);
-      if (moved) ui().moveButton(b.id, (pos.left + S / 2) / box.w, (pos.top + S / 2) / box.h, snapsLeft(pos.left));
+      const drop = position(ev);
+      if (moved) {
+        const snap = snapMagneticEdge(drop, box, drop.neighbors);
+        ui().moveButton(b.id, (snap.left + S / 2) / box.w, (snap.top + S / 2) / box.h, snap.edge);
+      }
       else if (f) openIface(f, box);
     };
     window.addEventListener("pointermove", move, true);
@@ -653,20 +679,68 @@ function PlacedButton({ b, box, say, menu, setMenu, setDrag }: { b: Placed; box:
   };
   return (
     <>
-      <button type="button" data-sandui-placed={b.id} data-placed-to={b.to} data-told={b.told ? "" : undefined} title={`${b.label}: opens ${f?.name ?? b.to} · drag to move · right-click for more${b.told ? "" : " · the coordinator is not told yet"}`} aria-label={b.label}
-        onPointerDown={down} onPointerUp={(e) => e.stopPropagation()} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setAnchor({ x: e.clientX, y: e.clientY }); setMenu(!menu); }}
-        className="tactile grid place-items-center rounded-full" style={{ position: b.docked ? "relative" : "absolute", flexShrink: 0, left: b.docked ? 0 : left, top: b.docked ? 0 : top, width: S, height: S, zIndex: 6, pointerEvents: "auto", fontSize: 18, background: b.colour, border: b.told ? "2px solid rgba(255,255,255,.85)" : "2px dashed rgba(255,255,255,.85)", boxShadow: `0 0 12px ${b.colour}aa, 0 3px 8px rgba(0,0,0,.45)`, cursor: "pointer", touchAction: "none" }}>
+      <button type="button" data-sandui-placed={b.id} data-edge={b.edge} onClick={e => { if (!e.detail && f) openIface(f, box); }} data-placed-to={b.to} data-told={b.told ? "" : undefined} title={`${b.label}: opens ${f?.name ?? b.to} · drag to move · right-click for more${b.told ? "" : " · the coordinator is not told yet"}`} aria-label={b.label}
+        onPointerDown={down} onPointerUp={(e) => e.stopPropagation()} onContextMenu={(e) => { setAnchor(menuAnchor(e)); setMenu(!menu); }}
+        className="tactile grid place-items-center rounded-full" style={{ position: "absolute", left, top, width: S, height: S, zIndex: b.docked ? 9 : 6, pointerEvents: "auto", fontSize: 18, background: b.colour, border: b.told ? "2px solid rgba(255,255,255,.85)" : "2px dashed rgba(255,255,255,.85)", boxShadow: `0 0 12px ${b.colour}aa, 0 3px 8px rgba(0,0,0,.45)`, cursor: "pointer", touchAction: "none" }}>
         <span aria-hidden>{b.icon}</span>
       </button>
       {!b.docked && <span aria-hidden style={{ position: "absolute", left: left - 30, top: top + S + 2, width: S + 60, textAlign: "center", zIndex: 6, pointerEvents: "none", font: "700 10.5px Inter, system-ui, sans-serif", color: "#fff", textShadow: "0 1px 3px #000" }}>{b.label}</span>}
       {menu ? (
-        <div role="menu" data-sandui-placed-menu={b.id} onPointerDown={(e) => e.stopPropagation()} style={{ position: "fixed", left: Math.min(anchor.x, window.innerWidth - 210), top: Math.min(anchor.y, window.innerHeight - 100), width: 200, zIndex: 31, pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 8, padding: 4, color: INK, font: FONT }}>
+        <Actions id={b.id} anchor={anchor} close={() => setMenu(false)} rating={b.rating} rate={rating => ui().editButton(b.id, { rating })}>
+          <Button size="sm" onClick={() => {
+            if (!b.pinned && b.docked) ui().moveButton(b.id, (left + S / 2) / box.w, (top + S / 2) / box.h, b.edge ?? "left");
+            ui().editButton(b.id, { pinned: !b.pinned });
+            setMenu(false);
+          }}>{b.pinned ? "Unpin" : "Pin position"}</Button>
+          <form className="flex items-center gap-1" onSubmit={e => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            ui().editButton(b.id, { label: String(data.get("label")).trim() || b.label, colour: String(data.get("colour")) });
+            setMenu(false);
+          }}>
+            <input className="min-w-0 flex-1 rounded border border-border px-1" aria-label="Rename" name="label" defaultValue={b.label} maxLength={40} />
+            <input className="w-7" type="color" aria-label="Color" name="colour" defaultValue={b.colour} />
+            <Button type="submit" size="xs">Save</Button>
+          </form>
           <button type="button" role="menuitem" onClick={() => { setMenu(false); if (f) openIface(f, box); }} className="tactile w-full rounded-md px-2 text-left" style={rowBtn}>{f?.emoji} Open {f?.name}</button>
           {!b.told ? <button type="button" role="menuitem" data-sandui-placed-tell={b.id} onClick={async () => { setMenu(false); const r = await postPress({ kind: "say", target: "coordinator", text: buttonNote(b, f ? `${f.emoji} ${f.name} (${f.builder})` : b.to, `${Math.round(box.w)}×${Math.round(box.h)} px box`) }); if (!r) { ui().told(b.id); say("📌 The coordinator has it"); } else say(r); }} className="tactile w-full rounded-md px-2 text-left" style={rowBtn}>📨 Tell the coordinator</button> : null}
           <button type="button" role="menuitem" data-sandui-placed-remove={b.id} onClick={() => { setMenu(false); ui().unplace(b.id); }} className="tactile w-full rounded-md px-2 text-left" style={rowBtn}>🗑 Remove this button</button>
-        </div>
+        </Actions>
       ) : null}
     </>
   );
 }
 const rowBtn: React.CSSProperties = { height: 28, color: INK, background: "transparent", border: 0, font: FONT, cursor: "pointer" };
+
+type Anchor = { x: number; y: number };
+function menuAnchor(e: React.MouseEvent): Anchor {
+  e.preventDefault();
+  e.stopPropagation();
+  const root = e.currentTarget.closest("[data-sandui]")!.getBoundingClientRect();
+  return { x: e.clientX - root.left, y: e.clientY - root.top };
+}
+
+function Actions({ anchor, close, children, rating, rate, id }: {
+  anchor: Anchor; close: () => void; children: React.ReactNode; rating?: number; rate: (n: number) => void; id?: string;
+}) {
+  const dialog = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => { dialog.current?.focus(); }, []);
+  return <>
+    <div className="absolute inset-0" style={{ pointerEvents: "auto", zIndex: 1000 }}
+      onPointerDown={e => { e.stopPropagation(); close(); }} onContextMenu={e => e.preventDefault()} />
+    <div data-sandui-placed-menu={id} role="dialog" aria-label="Sandbox actions" ref={dialog} tabIndex={-1}
+      onPointerDown={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}
+      onKeyDown={e => { e.stopPropagation(); if (e.key === "Escape") close(); }}
+      className="absolute flex flex-col gap-1 overflow-auto rounded-lg border border-border bg-panel p-2 text-fg shadow-lg"
+      style={{ left: `max(0px, min(${anchor.x}px, 100% - 224px))`, top: `max(0px, min(${anchor.y}px, 100% - 248px))`,
+        width: 224, maxHeight: "100%", pointerEvents: "auto", zIndex: 1001, font: FONT }}>
+      {children}
+      <label className="flex items-center gap-2">Rate
+        <select className="flex-1 bg-panel" value={rating ?? ""} onChange={e => rate(+e.target.value)}>
+          <option disabled value="">Choose score</option>
+          {Array.from({ length: 10 }, (_, i) => <option key={i} value={i + 1}>{i + 1}/10</option>)}
+        </select>
+      </label>
+    </div>
+  </>;
+}

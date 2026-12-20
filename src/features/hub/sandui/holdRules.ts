@@ -114,3 +114,45 @@ export const chipLine = (snap: Snap, take?: SnapTake) => `About the open questio
 
 /** How many takes still wait for a tick, across what is listed. */
 export const unticked = (s: HoldState, list: readonly { snap: Snap }[]) => list.reduce((n, x) => n + x.snap.takes.filter((t) => !isTicked(s, x.snap.id, t.key)).length, 0);
+
+export type MagneticEdge = "left" | "right" | "bottom" | "free";
+type Slot = { left: number; top: number };
+export const BUTTON_SIZE = 40;
+const pitch = BUTTON_SIZE + 8;
+
+/** Pixel coordinates in the sandbox. Reserve the panel strip and the edit tab.
+ * A saved edge stays attached through resizes. Only a new drop chooses an edge. */
+export function snapMagneticEdge(
+  point: Slot, box: { w: number; h: number }, occupied: readonly Slot[] = [], saved?: MagneticEdge,
+) {
+  const right = Math.max(0, box.w - BUTTON_SIZE);
+  const rail = Math.min(48, right);
+  const bottom = Math.max(0, box.h - BUTTON_SIZE);
+  const x = Math.max(0, Math.min(right, point.left));
+  const y = Math.max(0, Math.min(bottom, point.top));
+  const distance = Math.min(x - rail, right - x, bottom - y);
+  const edge = saved ?? (distance > 28 ? "free" : distance === x - rail ? "left" : distance === right - x ? "right" : "bottom");
+  if (edge === "free") return { left: x, top: y, edge, docked: false };
+
+  const horizontal = edge === "bottom";
+  const start = horizontal ? Math.min(right, rail + 104) : Math.min(44, bottom);
+  const end = horizontal ? right : Math.max(start, bottom - pitch);
+  const target = Math.max(start, Math.min(end, horizontal ? x : y));
+  // Search nearest gaps first, then wrap inward when a rail fills.
+  for (let offset = 0; offset <= (horizontal ? bottom : right - rail); offset += pitch) {
+    const lane = horizontal ? bottom - offset : edge === "left" ? rail + offset : right - offset;
+    const candidates = [target, start, end];
+    for (const p of occupied) {
+      const at = horizontal ? p.left : p.top;
+      candidates.push(at + pitch, at - pitch);
+    }
+    candidates.sort((a, b) => Math.abs(a - target) - Math.abs(b - target));
+    for (const at of candidates) {
+      if (at < start || at > end) continue;
+      const left = horizontal ? at : lane, top = horizontal ? lane : at;
+      if (occupied.every(p => Math.abs(p.left - left) >= pitch || Math.abs(p.top - top) >= pitch))
+        return { left, top, edge, docked: true };
+    }
+  }
+  return { left: x, top: y, edge: "free" as const, docked: false };
+}
