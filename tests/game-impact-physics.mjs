@@ -1,0 +1,182 @@
+// node --import ./tests/lib/ts-resolve.mjs tests/game-impact-physics.mjs
+// Covers: src/features/play/gun.ts, src/features/play/debris.ts, src/features/play/shred.ts
+import assert from "node:assert/strict";
+import * as THREE from "three";
+import { GunPlay } from "../src/features/play/gun.ts";
+import { BlockEdits } from "../src/features/play/blocks.ts";
+import { Debris } from "../src/features/play/debris.ts";
+import { materialOf } from "../src/features/play/shred.ts";
+import { defaultsFor, useBallistics } from "../src/features/play/ballistics.ts";
+
+// Only canvas painting needs a browser. Exercise the real trigger, raycast, block edits,
+// recoil springs, hand camera and instanced meshes without a renderer.
+globalThis.ImageData = class {};
+globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {}, putImageData() {} }) }) };
+const random = Math.random;
+let seed = 31;
+Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+
+function fixture(kind = "stone", name = "1911", depth = 1) {
+  const gun = new GunPlay(), blocks = new BlockEdits();
+  gun.as = name;
+  gun.show(true);
+  const tune = patch => useBallistics.setState({ guns: { [name]: { ...defaultsFor(name), ...patch } } });
+  tune({});
+  const worldRoot = new THREE.Group();
+  const cubes = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), depth);
+  cubes.name = kind === "grass" ? "gen_grass" : "gen_blocks";
+  for (let i = 0; i < depth; i++) {
+    cubes.setMatrixAt(i, new THREE.Matrix4().makeTranslation(.5, .5, .5 - i));
+    cubes.setColorAt(i, new THREE.Color(kind === "grass" ? "white" : materialOf(kind).colour));
+  }
+  worldRoot.add(cubes);
+  const world = {
+    solid: (x, y, z) => x >= 0 && x < 1 && y >= 0 && y < 1 && z >= 1 - depth && z < 1,
+    blockAt: () => kind,
+  };
+  const camera = new THREE.PerspectiveCamera(70, 1, .01, 150);
+  camera.position.set(.5, .5, 4);
+  const ctx = { dt: 1/60, camera, scene: new THREE.Scene(), worldRoot, world, blocks, extraRoots: [blocks.group],
+    creatures: () => [], heightAt: () => -1, moving: false, bob: { x: 0, y: 0 }, sway: [0, 0] };
+  const frame = () => { camera.rotation.set(0, 0, 0); gun.frame(ctx); };
+  frame();
+  const fire = () => {
+    camera.rotation.set(0, 0, 0);
+    gun.pull(true, ctx);
+    gun.pull(false, ctx);
+    frame();
+  };
+  const dispose = () => { gun.dispose(); blocks.dispose(); cubes.geometry.dispose(); cubes.material.dispose(); cubes.dispose(); };
+  return { gun, blocks, cubes, world, camera, tune, fire, frame, dispose };
+}
+
+function volume(mesh) {
+  const matrix = new THREE.Matrix4();
+  let sum = 0;
+  for (let i = 0; i < mesh.count; i++) {
+    mesh.getMatrixAt(i, matrix);
+    sum += matrix.determinant();
+  }
+  return sum;
+}
+
+{
+  const { gun, blocks, cubes, world, fire, frame, dispose } = fixture();
+  let prior = 1;
+  for (let n = 1; n <= 3; n++) {
+    fire();
+    assert.equal(gun.damage.get("0,0,0"), n);
+    assert.equal(blocks.solid(world, 0, 0, 0), true);
+    const rest = gun.fx.getObjectByName("chipped_block");
+    assert.ok(rest?.isInstancedMesh);
+    const left = volume(cubes) + volume(rest);
+    assert.ok(left > 0 && left < prior, "a hit removes more real box volume");
+    prior = left;
+    assert.ok(gun.live.some(f => f.kind === "spark") && gun.live.some(f => f.kind === "dust"));
+    for (let i = 0; i < 30; i++) frame();
+  }
+  const before = gun.debris.thrown;
+  fire();
+  assert.equal(blocks.solid(world, 0, 0, 0), false);
+  assert.equal(blocks.stats.broken, 1);
+  assert.equal(gun.info().shred.damaged, 0);
+  assert.equal(gun.info().holes, 0);
+  assert.equal(volume(cubes), 0);
+  assert.ok(gun.debris.thrown - before >= 13);
+  dispose();
+}
+console.log("ok  Four pistol hits cut progressively into stone, then shatter and clear it");
+
+{
+  const { gun, cubes, fire, frame, tune, dispose } = fixture("wood");
+  tune({ chipScale: .5 });
+  fire();
+  assert.equal(gun.damage.get("0,0,0"), .5);
+  assert.equal(gun.live.some(f => f.kind === "spark"), false);
+  assert.equal(gun.live.find(f => f.kind === "dust").obj.material.color.getStyle(), new THREE.Color(materialOf("wood").colour).getStyle());
+  gun.resetShred();
+  assert.equal(volume(cubes), 1, "reset restores the original instance");
+  for (const scale of [0, 3]) {
+    for (let i = 0; i < 30; i++) frame();
+    tune({ chipScale: scale });
+    fire();
+    assert.equal(gun.info().shred.damaged, 0);
+    assert.equal(gun.info().shred.broke, scale ? 1 : 0);
+  }
+  dispose();
+}
+for (const kind of ["glass", "bedrock", "steel", "dirt", "grass"]) {
+  const { gun, fire, dispose } = fixture(kind);
+  fire();
+  assert.equal(gun.shred.broke, kind === "glass" ? 1 : 0);
+  assert.equal(gun.info().shred.damaged, ["bedrock", "glass"].includes(kind) ? 0 : 1);
+  assert.equal(gun.live.some(f => f.kind === "spark"), ["steel", "bedrock"].includes(kind));
+  dispose();
+}
+{
+  const { gun, blocks, fire, dispose } = fixture("stone", "awm", 4);
+  fire();
+  assert.ok(blocks.broken.has("0,0,0") && blocks.broken.has("0,0,-1"));
+  assert.ok(gun.shred.energy[1] > 0 && gun.shred.energy[1] < gun.shred.energy[0]);
+  dispose();
+}
+console.log("ok  Live chip multiplier, protected rock, material effects and heavy penetration");
+
+for (const kind of ["wood", "glass", "stone", "dirt", "grass", "steel"]) {
+  const debris = new Debris(4), mat = materialOf(kind);
+  debris.throw(new THREE.Vector3(0, .5, 0), new THREE.Vector3(1, 1, 0), mat, 4, .4);
+  const piece = debris.pieces[0], colour = new THREE.Color();
+  debris.mesh.getColorAt(0, colour);
+  const lightness = c => c.getHSL({}).l;
+  assert.ok(Math.abs(lightness(colour) - lightness(new THREE.Color(mat.colour))) <= .061);
+  assert.ok(piece.v.lengthSq() > 0 && piece.spin.lengthSq() > 0);
+  const v = piece.v.y, rotation = piece.r.clone();
+  debris.step(1/60, null, () => 0);
+  assert.ok(piece.v.y < v && !piece.r.equals(rotation));
+  assert.equal(debris.mesh.count, 4);
+  for (let i = 0; i < 150 && !piece.still; i++) debris.step(1/60, null, () => 0);
+  assert.ok(piece.still && piece.v.lengthSq() === 0 && piece.p.y >= 0, kind + " settles");
+  debris.step(4, null, () => 0);
+  assert.equal(debris.mesh.count, 0);
+  debris.dispose();
+}
+console.log("ok  Tinted 3D shards spin, fall, settle and expire");
+
+function response(scale) {
+  const { gun, camera, tune, frame, fire, dispose } = fixture();
+  if (scale !== undefined) tune({ kickScale: scale, flashScale: scale });
+  fire();
+  const result = { kick: gun.recoil.pitch, back: gun.recoil.back, camera: camera.rotation.x,
+    light: gun.info().light, hand: gun.flashLight.intensity, size: gun.flash.scale.x,
+    smoke: gun.live.find(f => f.kind === "smoke")?.obj.scale.x ?? 0 };
+  assert.equal(gun.info().flash, scale !== 0);
+  frame();
+  if (scale !== 0) assert.ok(gun.info().light > 0 && gun.info().light < result.light);
+  for (let i = 0; i < 5; i++) frame();
+  assert.ok(!gun.info().flash && !gun.info().light);
+  dispose();
+  return result;
+}
+const off = response(0), low = response(.5), normal = response(), high = response(1.5);
+for (const key of Object.keys(off)) {
+  assert.ok(off[key] === 0, key);
+  assert.ok(low[key] > 0 && low[key] < normal[key] && normal[key] < high[key], key);
+}
+{
+  const { gun, tune, frame, dispose } = fixture();
+  const home = gun.holder.position.clone(), delta = new THREE.Vector3(.04, -.03, .02);
+  tune({ handX: delta.x, handY: delta.y, handZ: delta.z });
+  frame();
+  frame();
+  assert.ok(gun.holder.position.distanceTo(home.add(delta)) < 1e-6, "no frame-to-frame drift");
+  assert.ok(new THREE.Vector3().setFromMatrixPosition(gun.holder.matrix).distanceTo(home) < 1e-6);
+  gun.aimDown(true);
+  for (let i = 0; i < 45; i++) frame();
+  const sight = gun.holder.position.clone();
+  tune({});
+  frame();
+  assert.ok(gun.holder.position.distanceTo(sight) < 1e-6, "sights remain aligned");
+  dispose();
+}
+Math.random = random;
+console.log("ok  Live kick, camera punch, flash, smoke and hand placement with centred sights");
