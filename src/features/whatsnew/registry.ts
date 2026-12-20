@@ -21,6 +21,9 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id: "attach-rate-13", find: "[data-anvil-bar]", text: "Rate all 13 individual gun attachments 1–10 on the Anvil and hide ≤4/10 models in one click", since: "codex/attachrate" },
+  { id: "cpanel-group-default", find: "[data-allinone-cpanel]", text: "All Group Chat is now default with embedded open Questions, per-run tokens, and live Neon/Astra tasklist dots", since: "codex/cpanelpolish" },
+  { id: "tree-rip-powerslam", find: "[data-mod-physics]", text: "Uproot/fell trees, throw spinning axes, and carve 3-mode Power Landing trenches (Stop/Dissolve/Plough)", since: "codex/treerip+powerslam" },
   { id: "mod-physics-panel", find: "[data-mod-physics]", text: "Toggle Titanfall Slide, Speedster Time-Slow, Water Running, 16-Seg Verlet Rope, or drop a Black Hole", since: "codex/modphysics" },
   { id: "anvil-preview-cycle", find: "[data-anvil-spin]", text: "Smooth animated Float Attachments with part spin + full Preview Cycle (float, reload, drop & pickup)", since: "codex/ragdolllimb" },
   { id: "ballistics", find: "[data-ballistics-toggle]", text: "Pick Semi, Burst or Auto and drag the RPM cap for this gun", since: "codex/ballistics" },
