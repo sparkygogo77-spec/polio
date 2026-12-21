@@ -160,6 +160,9 @@ export function BuilderLead() {
         </Button>
       </Tooltip>
       <AgentsKey />
+      <Button asChild variant="ghost" size="xs">
+        <a href="/mobile" aria-label="Mobile Builder">📱 Mobile</a>
+      </Button>
     </span>
   );
 }

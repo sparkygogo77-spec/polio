@@ -43,6 +43,7 @@ import { IFACES, ifaceOf, type Iface } from "./interfaces";
 import { SandWheel, type SandWheelProps } from "./SandWheel";
 import { Button } from "@/core/ui";
 import { snapMagneticEdge, BUTTON_SIZE } from "./holdRules";
+import { wheelStep } from "../../models/anvil/camoScrap";
 import { buttonNote, fitWindow, opening, pinKey, layoutKey, placeNew, type Layout, useSandUi, type Placed, type Win } from "./sandStore";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)";
@@ -249,7 +250,8 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
       const l = litRef.current;
       if (!onCanvas(e) || !l || e.shiftKey) return;
       e.preventDefault(); e.stopPropagation();
-      const at = Math.max(0, Math.min(l.found.rungs.length - 1, l.at + (e.deltaY > 0 ? 1 : -1)));
+      const at = wheelStep(l.at, l.found.rungs.length, e.deltaY);
+      litRef.current = { ...l, at };
       setLit({ ...l, at }); glow({ found: l.found, at });
     };
     const pd = (e: PointerEvent) => { down = onCanvas(e) && e.button === 0 ? { x: e.clientX, y: e.clientY } : null; if (down) e.stopPropagation(); };
@@ -421,7 +423,19 @@ export function openIface(f: Iface, box: { w: number; h: number }, owner: "build
   ui.load();
   const s = useSandUi.getState();
   const who = owner ?? (s.own.includes(f.id) ? "sandbox" : "builder");
-  s.open(f.id, who, opening(s, f.id, who, box, f.size));
+  // Pins already persist in sandStore. Reopen the last pinned dimensions
+  // even when a resize took the window away from its catalog size.
+  let size = f.size;
+  for (const key of Object.keys(s.pins).reverse()) {
+    try {
+      const [owner, id, w, h] = JSON.parse(key);
+      if (owner === who && id === f.id && Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+        size = { w, h };
+        break;
+      }
+    } catch { /* ignore malformed saved keys */ }
+  }
+  s.open(f.id, who, opening(s, f.id, who, box, size));
 }
 
 /* ---- 2. the pop-ups ---- */
@@ -532,7 +546,7 @@ function Window({ w, box, right, wrap, look, play, equip, say }: { equip: (item:
             ? (f.ownVersion ? <button type="button" data-sandui-builders={w.id} onPointerDown={(e) => e.stopPropagation()} onClick={() => ui().open(w.id, "builder")} title="Show the Builder's own instead (this one stays the sandbox's)" className="tactile shrink-0 rounded-md px-2" style={headBtn}>Builder's</button> : null)
             : <button type="button" data-sandui-drop-in={w.id} onPointerDown={dropIn} onClick={() => { if (!useSandUi.getState().own.includes(w.id)) { ui().makeOwn(w.id); say(`${f.emoji} ${f.name} is the sandbox's own now`); } }} title="Drag this into the world (or press it): it becomes the sandbox's own interface" className="tactile shrink-0 rounded-md px-2" style={{ ...headBtn, cursor: "grab", color: "#04121c", background: "#7fe8ff", border: 0, fontWeight: 800 }}>⤓ Into the sandbox</button>}
           {w.id === "chat-previews" && <button type="button" data-expand-rounds="" aria-pressed={expanded} style={headBtn} onPointerDown={e=>e.stopPropagation()} onClick={()=>setExpanded(!expanded)}>{expanded ? "Restore" : "Fill workspace"}</button>}
-          <button type="button" data-sandui-pin={w.id} aria-pressed={!!pin} title={pin ? "Unpin this size" : "Pin this size"} onPointerDown={e => e.stopPropagation()}
+          <button type="button" data-sandui-pin={w.id} aria-pressed={!!pin} title={`${pin ? "Unpin" : "Lock opening position at"} ${w.w} × ${w.h}`} onPointerDown={e => e.stopPropagation()}
             onClick={togglePin}
             className="tactile rounded-md px-2" style={{ ...headBtn, color: pin ? "#7fe8ff" : INK }}>{pin ? "Unpin" : "Pin"}</button>
           <button type="button" data-sandui-window-close={w.id} aria-label={`Shut ${f.name}`} title="Shut it (right-click the world › Open an interface brings it back)" onPointerDown={(e) => e.stopPropagation()} onClick={() => ui().close(w.id)} className="tactile grid shrink-0 place-items-center rounded-md" style={{ width: 26, height: 26, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
