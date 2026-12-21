@@ -58,7 +58,9 @@ import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
 import { takePending } from "./open";
 import { BlenderTools } from "./BlenderTools";
-import { ChangeBoxes, DRAWER_FOLDED, DRAWER_OPEN, RateDrawer, useDrawerOpen } from "./RateDrawer";
+import { ChangeBoxes, RateDrawer, useRatingModel, type RatingToolbarProps } from "./RateDrawer";
+import { Button, Slider, VirtualList } from "@/core/ui";
+import { boxOpen, notesAction, readScale, saveBox, saveScale, selectPart, type RatingBox } from "./rateCustomize";
 import type { Version } from "./drawerRules";
 import { TuneButton } from "@/features/tune/TunePanel";
 import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
@@ -585,9 +587,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   };
   const end = () => { if (drag.current) { drag.current = null; settleFloating(); } };
   const shown = (hover || selected) && !focused;
-  /* 🗂 RATEDRAWER: the rate drawer has the right edge of the view in control; the model view steps over for it, never under it. */
-  const [drawerOpen, setDrawerOpen] = useDrawerOpen();
-  const drawerW = ctrl && m.url ? (drawerOpen ? DRAWER_OPEN : DRAWER_FOLDED) : 0;
+  const [drawerOpen, setDrawerOpen] = useRatingBox("rating");
   const openVersion = React.useCallback((v: Version) => {
     const sb = useSandbox.getState();
     if (sb.view === m.id) sb.setMain(v.url);
@@ -595,7 +595,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   }, [m.id, m.project]);
   /* Focused, it fills the stage and stays put: no head to move it, no corner to size it. */
   const box: React.CSSProperties = focused
-    ? { left: 0, top: 0, width: drawerW ? `calc(100% - ${drawerW}px)` : "100%", height: "100%", transition: "width .18s ease", zIndex: 1, cursor: "grab", background: bgFill(bg) ?? undefined }
+    ? { left: 0, top: 0, width: "100%", height: "100%", transition: "width .18s ease", zIndex: 1, cursor: "grab", background: bgFill(bg) ?? undefined }
     : { left: m.x * zoom, top: m.y * zoom, width: m.w * zoom, height: m.h * zoom, zIndex: selected ? 31 : 30, outline: shown ? "1px solid rgba(160,140,255,.45)" : "none", borderRadius: 6, cursor: "grab" };
 
   return (
@@ -828,7 +828,12 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       />
       </>}
     </div>
-    {drawerW ? <RateDrawer key={focusName} name={focusName} viewId={m.id} open={drawerOpen} setOpen={setDrawerOpen} onVersion={openVersion} /> : null}
+    {ctrl && m.url ? (
+      <div className="pointer-events-none absolute inset-x-0 top-10 bottom-14 z-10 flex flex-col items-end gap-2 px-2 [&>*:not([data-round-diff-overlay])]:w-full [&>*:not([data-round-diff-overlay])]:max-w-80"
+        style={{ paddingRight: reservePane ? `min(${paneWidth + 16}px, max(8px, 100% - 336px))` : 8 }}>
+        <RateDrawer key={focusName} name={focusName} viewId={m.id} open={drawerOpen} setOpen={setDrawerOpen} onVersion={openVersion} Toolbar={RatingToolbar} stage={getStage} />
+      </div>
+    ) : null}
     </>
   );
 }
@@ -910,6 +915,72 @@ function BuilderMarkStrip({ strip }: { strip: HTMLDivElement }) {
       <div data-markup-dock="open" className="min-w-0 flex-1" style={{ minHeight: 24 }} />
     </div>,
     strip,
+  );
+}
+
+// Resolve storage inside the adapter so disabling localStorage still leaves the controls usable.
+const ratingStorage = {
+  getItem: (key: string) => window.localStorage.getItem(key),
+  setItem: (key: string, value: string) => window.localStorage.setItem(key, value),
+};
+
+function useRatingBox(box: RatingBox) {
+  const [open, setOpen] = React.useState(() => boxOpen(ratingStorage, box));
+  const change = React.useCallback((next: boolean) => {
+    setOpen(next);
+    saveBox(ratingStorage, box, next);
+  }, [box]);
+  return [open, change] as const;
+}
+
+function RatingToolbar({ stage, focus, open, onOpen, notesVisible, onNotes, models, partIds }: RatingToolbarProps) {
+  const [showModels, setModels] = useRatingBox("models");
+  const [customize, setCustomize] = useRatingBox("customize");
+  const notes = notesAction(notesVisible);
+  const model = focus.url || focus.name;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1 rounded-xl border border-border bg-panel p-1.5 shadow-lg">
+        {!open && <Button size="xs" data-rate-drawer-open="" onClick={onOpen}>Rate</Button>}
+        {models && <Button size="xs" aria-expanded={showModels} variant={showModels ? "subtle" : "default"}
+          onClick={() => setModels(!showModels)}>Models here</Button>}
+        {open && <Button size="xs" aria-expanded={customize} variant={customize ? "subtle" : "default"}
+          onClick={() => setCustomize(!customize)}>Customize</Button>}
+        <Button size="xs" className="ml-auto rounded-full" data-rate-notes={notes.action} aria-expanded={notesVisible}
+          onClick={onNotes}>{notes.label}</Button>
+      </div>
+      {showModels && models && <div className="max-h-[14vh] overflow-y-auto">{models}</div>}
+      <Customize stage={stage} key={model + ":" + focus.id} model={model} focus={focus} partIds={partIds} enabled={open && customize} />
+    </div>
+  );
+}
+
+function Customize({ stage, model, focus, partIds, enabled }: Pick<RatingToolbarProps, "stage" | "focus" | "partIds"> & { model: string; enabled: boolean }) {
+  const [scale, setScale] = React.useState(() => readScale(ratingStorage, model));
+  const [part, setPart] = React.useState<string | null>(null);
+  const { meshes, matched, ready } = useRatingModel(stage, focus, scale, enabled, part);
+  if (!enabled) return null;
+  const parts = [...new Set([...partIds, ...meshes.map(m => m.label)])];
+  const resize = (value: number) => setScale(saveScale(ratingStorage, model, value));
+  const chip = (id: string) => <Button key={id} size="xs" className="max-w-full rounded-full"
+    title={id} aria-pressed={part === id} variant={part === id ? "primary" : "default"}
+    onClick={() => setPart(selectPart(parts, id))}><span className="truncate">{id}</span></Button>;
+  return (
+    <section aria-label="Customize" className="flex max-h-[30vh] flex-col gap-1 overflow-y-auto rounded-xl border border-border bg-panel p-2 text-plain text-fg shadow-lg">
+      <div className="flex items-center gap-2">
+        <b>Model Scale</b><output>{scale.toFixed(2)}&times;</output>
+        <span className="truncate text-fg-muted" title={focus.name}>{focus.name}</span>
+        <Button size="xs" variant="ghost" className="ml-auto" onClick={() => resize(1)}>Reset</Button>
+      </div>
+      <Slider aria-label="Model Scale" min={0.4} max={2.5} step={0.05} value={[scale]} onValueChange={([v]) => resize(v ?? 1)} />
+      <div className="flex items-center gap-2">
+        <Button size="xs" aria-pressed={!part} variant={!part ? "subtle" : "default"} onClick={() => setPart(null)}>All parts</Button>
+        <span role="status" className="truncate">{!ready ? "Waiting for model" : part && !matched ? "No matching mesh" : part || parts.length + " parts"}</span>
+      </div>
+      {parts.length > 80
+        ? <VirtualList items={parts} className="h-24 shrink-0" estimateSize={26} getKey={id => id} renderItem={chip} />
+        : <div className="flex max-h-24 shrink-0 flex-wrap gap-1 overflow-y-auto">{parts.map(chip)}</div>}
+    </section>
   );
 }
 
