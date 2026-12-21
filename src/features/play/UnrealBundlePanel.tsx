@@ -62,7 +62,9 @@ export function UnrealBundlePanel({ onClose }: { onClose?: () => void }) {
           <GripVertical size={14} className="text-fg-muted" />
           <PackageOpen size={16} className="text-accent" />
           <strong className="text-large">UE5 Bundle</strong>
-          <span className="ml-auto text-fg-muted">{bundle?.gameplayTags.length ?? 0} tags</span>
+          <span className="ml-auto text-fg-muted">
+            {rows.filter(row => row.valid).length}/{rows.length} specs · {bundle?.gameplayTags.length ?? "—"} tags
+          </span>
         </div>
         {onClose && <Button size="iconXs" variant="ghost" aria-label="Close exporter" onClick={onClose}><X /></Button>}
       </header>
@@ -78,7 +80,7 @@ export function UnrealBundlePanel({ onClose }: { onClose?: () => void }) {
         {rows.map(row => (
           <li key={row.id}>
             <div className="flex items-center justify-between gap-1">
-              <code className="break-all text-small">{row.id}</code>
+              <code className="break-all text-small">{row.id}{row.nested && " (nested)"}</code>
               <span className={`flex items-center gap-1 rounded px-1.5 text-small ${row.valid ? "bg-up/10 text-up" : "bg-down/10 text-down"}`}>
                 {row.valid ? <><Check size={11} />Pass</> : "Fail"}
               </span>

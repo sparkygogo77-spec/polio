@@ -15,6 +15,7 @@ import { questionCards, LaneStrip, badge } from "../cpages/Conversation";
 import { useLive } from "../feed";
 import { useTokenStore } from "../graph/useTokens";
 import { Button } from "@/core/ui";
+import { VoicePromptButton } from "../park/VoicePromptButton";
 import { CHAT_FONTS, FONT_ORDER, NOTE_PALETTES, useChatText, loadChatText, setChatText, type ChatFont } from "../panel/textPrefs";
 import { HELPER_ORIGIN } from "../context";
 
@@ -349,6 +350,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef }: { 
             <button type="button" onClick={() => setReplyTo(null)} style={{ background: "none", border: 0, color: "#fff", cursor: "pointer" }}>✕</button>
           </div>
         ) : null}
+        <VoicePromptButton draft={draft} setDraft={setDraft} />
         <div style={{ display: "flex", gap: 5 }}>
           <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={target === "all" ? "Message all coordinators in group chat…" : `Message @${target}…`}
             style={{ flex: 1, padding: "6px 10px", borderRadius: 999, border: "1px solid rgba(255,255,255,.18)", background: "rgba(0,0,0,.35)", color: "#fff", fontSize: 12 }} />

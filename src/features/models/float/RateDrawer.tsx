@@ -23,7 +23,7 @@
 import { lowScore, nextReview } from "@/features/verdict/reviewOrder";
 import * as React from "react";
 import * as THREE from "three";
-import { ChevronDown, ChevronRight, LayoutGrid, Sparkles, Star, X } from "lucide-react";
+import { ChevronDown, ChevronRight, GitCompare, LayoutGrid, Sparkles, Star, X } from "lucide-react";
 import { useLive } from "@/features/agents/feed";
 import { modelTake } from "@/features/agents/shownOption";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -48,6 +48,78 @@ import { ratesOf, useRates } from "@/features/rounds/rates";
 import type { ModelStage } from "../viewer";
 import { railRates } from "./consoleLook";
 import { changesOf, findTake, partsFor, shownVersions, versionsOf, type DrawerRound, type Version } from "./drawerRules";
+import { RoundDiffBar, type RoundDiffBarProps } from "../RoundDiffBar";
+import type { ModelVersion } from "../roundDiff";
+import { post } from "@/features/agents/panel/MessageVoid";
+
+/* 🔁 ROUNDDIFF (J [419] "let me scrap whole rounds at once for retry from other inspo", [366] "differences in updates in
+   floating boxes off to the sides", [688] "see what each version improved over the other, track my highest rated pieces").
+   Open from the drawer: the in-view version against the one before it, his best-rated parts across every version, and
+   Scrap Whole Round. A press on a card lights the part when it is on the model in view; it never swaps the model, and an
+   older version that scored higher is never put back on its own (J: newer stays unless he picks it). While it is out the
+   ChangeBoxes fold: one set of floating boxes on the left, not two. */
+let diffShown = false;
+const diffSubs = new Set<() => void>();
+function setDiffShown(on: boolean) { if (diffShown === on) return; diffShown = on; diffSubs.forEach((f) => f()); }
+const useDiffShown = () => React.useSyncExternalStore((f) => { diffSubs.add(f); return () => { diffSubs.delete(f); }; }, () => diffShown, () => false);
+
+type Loose = Record<string, unknown>;
+const firstNum = (...xs: unknown[]) => { for (const x of xs) if (typeof x === "number" && Number.isFinite(x)) return x; return 0; };
+const strings = (x: unknown): string[] => Array.isArray(x) ? x.filter((s): s is string => typeof s === "string" && !!s) : [];
+const strMap = (x: unknown): Record<string, string> => {
+  const out: Record<string, string> = {};
+  if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) if (typeof v === "string") out[k] = v;
+  return out;
+};
+const numMap = (x: unknown): Record<string, number> => {
+  const out: Record<string, number> = {};
+  if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+  return out;
+};
+const versionId = (v: Version) => `${v.round}/${v.label}`;
+
+/** Each version as the diff reads it: its boxes, faces, clips and parts from the round card, his part scores from Concept details. */
+function useModelVersions(all: readonly Version[], scoreOf: (v: Version) => number | undefined): ModelVersion[] {
+  const rounds = useLive((s) => s.lanes.feed?.rounds) as unknown as (Loose & { id: string; options?: Loose[] })[] | undefined;
+  const rates = useRates((s) => s.all);
+  return React.useMemo(() => all.map((v) => {
+    const r = (rounds ?? []).find((x) => x.id === v.round);
+    const o = (r?.options ?? []).find((x) => x.key === v.key) ?? {};
+    const clips = Array.isArray(o.clips) ? o.clips.length : typeof o.clip === "string" && o.clip ? 1 : 0;
+    const partScores = { ...numMap(o.part_scores), ...ratesOf(rates, v.round, v.key).parts };
+    const partIds = [...new Set([...strings(o.part_ids ?? o.partIds), ...Object.keys(partScores)])];
+    // One name per new part: a doubled rename target would make the diff refuse to draw.
+    const seen = new Set<string>(), renames: Record<string, string> = {};
+    for (const [from, to] of Object.entries(strMap(o.renames))) if (!seen.has(to)) { seen.add(to); renames[from] = to; }
+    return {
+      id: versionId(v), boxCount: firstNum(o.box_count, o.boxCount, o.boxes, r?.box_count), faces: firstNum(o.faces, r?.faces),
+      clipCount: firstNum(o.clip_count, clips), rating: scoreOf(v) ?? null, partIds, partScores, renames,
+      revisions: strMap(o.part_revisions ?? o.revisions),
+    };
+  }), [all, rounds, rates, scoreOf]);
+}
+
+/** Lights a diff card's part when that version is the one in view; otherwise says where it lives. Never swaps the model. */
+function lightCard(card: Parameters<RoundDiffBarProps["onHighlight"]>[0], inView: string | undefined): string {
+  const st = boundStage() as ModelStage | null;
+  if (!card) { st?.clearMark(); return ""; }
+  if (card.versionId !== inView) { st?.clearMark(); return `${card.partId} is on ${card.versionId}. Press that version to see it; the model in view stays.`; }
+  if (!st) return `${card.partId}: open the model in the sandbox to light it.`;
+  const named = meshNames(st), best = new Set(partsFor(card.partId, named.map((x) => x.name)));
+  const list = named.filter((x) => best.has(x.name)).map((x) => x.mesh);
+  if (!list.length) { st.clearMark(); return `No part named ${card.partId} on this model.`; }
+  light(st, list);
+  return `Lit on the model: ${card.partId}`;
+}
+
+async function pressHelper(body: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const r = await post(`${HELPER_ORIGIN}/lanes/press`, body, true, 20_000);
+    return r.ok ? { ok: true } : { ok: false, error: `${r.says} Nothing was scrapped; press again when the Helper is on.` };
+  } catch {
+    return { ok: false, error: "The Helper on your PC is off. Nothing was scrapped; press again when it is on." };
+  }
+}
 
 export const DRAWER_FOLDED = 56;
 export const DRAWER_OPEN = 320;
@@ -131,7 +203,19 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
     else setOpen(false);
   };
   const rail = useRail();
-  const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation(), onPointerUp: (e: React.PointerEvent) => e.stopPropagation(), onWheel: (e: React.WheelEvent) => e.stopPropagation() };
+  const models = useModelVersions(all, scoreOf);
+  const [diffOpen, setDiffOpen] = React.useState(false);
+  const [diffSaid, setDiffSaid] = React.useState("");
+  const nowAt = Math.max(0, all.findIndex((v) => v.current));
+  const diffNext = models[nowAt], diffPrev = models[nowAt + 1] ?? diffNext;
+  const diffRound = all[nowAt]?.round;
+  const diffOut = open && diffOpen && !!diffNext && !!diffRound;
+  React.useEffect(() => { setDiffShown(diffOut); }, [diffOut]);
+  React.useEffect(() => () => { setDiffShown(false); }, []);
+  const diffLit = React.useRef(false);
+  React.useEffect(() => { if (!diffOut) { setDiffSaid(""); if (diffLit.current) { diffLit.current = false; boundStage()?.clearMark(); } } }, [diffOut]);
+  const onDiffCard: RoundDiffBarProps["onHighlight"] = (card) => { diffLit.current = !!card; setDiffSaid(lightCard(card, diffNext?.id)); };
+  const stop ={ onPointerDown: (e: React.PointerEvent) => e.stopPropagation(), onPointerUp: (e: React.PointerEvent) => e.stopPropagation(), onWheel: (e: React.WheelEvent) => e.stopPropagation() };
   const chip = (v: Version) => {
     const sc = scoreOf(v);
     return (
@@ -160,7 +244,13 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
   const inRound = review ? rail?.question === review.question && rail.option === review.option : railRates(rail, all.find((v) => v.current));
   const currentVersion = all.find((v) => v.current);
   const currentScore = currentVersion ? scoreOf(currentVersion) : undefined;
-  return (
+  return (<>
+    {diffOut && diffNext && diffPrev && diffRound ? (
+      <div data-round-diff-overlay={diffRound} className="pointer-events-none absolute inset-y-0 left-0" style={{ right: DRAWER_OPEN, zIndex: 5 }} {...stop}>
+        <RoundDiffBar roundId={diffRound} prev={diffPrev} next={diffNext} history={models.slice(nowAt + 2).reverse()}
+          onHighlight={onDiffCard} onPress={(body) => pressHelper(body as unknown as Record<string, unknown>)} />
+      </div>
+    ) : null}
     <aside data-rate-drawer="open" data-one-panel={focus.id} aria-label={`Rate ${cleanName}`} className="absolute inset-y-0 right-0 flex flex-col gap-2 overflow-y-auto"
       style={{ width: DRAWER_OPEN, padding: 10, background: GLASS, backdropFilter: "blur(14px)", borderLeft: `1px solid ${EDGE}`, boxShadow: "-12px 0 32px rgba(0,0,0,.45)", color: INK, font: "500 12px Inter, system-ui, sans-serif", transition: "width .18s ease", zIndex: 5 }} {...stop}>
       <header className="flex items-center gap-2 rounded-xl px-2.5 py-2" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
@@ -182,6 +272,19 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
           Use the 1–10 scale for the item named above the view. Scores save automatically. Send appears for a marked choice or a note.
         </div>
       ) : <FocusRating key={cleanName} name={cleanName} review={review} onLow={onLow} />}
+      {diffRound ? (
+        <section data-rate-drawer-diff={diffOpen ? "open" : "folded"} className="flex flex-col gap-1 rounded-xl p-2" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
+          <button type="button" data-rate-drawer-diff-toggle="" aria-expanded={diffOpen} onClick={() => setDiffOpen((d) => !d)}
+            title="What this version changed against the one before, your best-rated parts across versions, and Scrap Whole Round"
+            className="tactile flex items-center gap-1.5 rounded-lg px-2 text-left text-[11.5px] font-bold"
+            style={{ minHeight: 28, color: diffOpen ? "#1a0d00" : "#ffd9a8", background: diffOpen ? "#ffb866" : "rgba(255,184,102,.1)", border: "1px solid #ffb86688" }}>
+            {diffOpen ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
+            <GitCompare className="size-3.5 shrink-0" />Round diff &amp; scrap
+            <span className="ml-auto truncate text-[10.5px] font-semibold" style={{ color: diffOpen ? "#3a2000" : DIM }}>{diffPrev && diffPrev !== diffNext ? "vs older" : "one version"}</span>
+          </button>
+          {diffOpen && diffSaid ? <span data-rate-drawer-diff-said="" className="px-1 text-[11px]" style={{ color: "#ffb866" }}>{diffSaid}</span> : null}
+        </section>
+      ) : null}
       {all.length ? (
         <section data-rate-drawer-versions={all.length} className="flex flex-col gap-1.5 rounded-xl p-2.5" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
           <div className="flex items-center justify-between">
@@ -210,7 +313,7 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
         </section>
       ) : null}
     </aside>
-  );
+  </>);
 }
 
 // The Play kit changes slots outside React. Its held object is stable between changes.
@@ -349,7 +452,8 @@ export function ChangeBoxes({ name, stage, left, top }: { name: string; stage: (
   const [lit, setLit] = React.useState("");
   React.useEffect(() => { setOn(null); setLit(""); }, [name]);
   React.useEffect(() => () => { stage()?.clearMark(); }, [stage]);
-  if (!changes.length) return null;
+  const diffUp = useDiffShown();
+  if (!changes.length || diffUp) return null;
   const press = (i: number) => {
     const st = stage();
     if (on === i) { setOn(null); setLit(""); st?.clearMark(); return; }

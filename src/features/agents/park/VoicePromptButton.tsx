@@ -140,11 +140,11 @@ export function VoicePromptButton({ draft, setDraft, lang }: VoicePromptButtonPr
           {listening ? <Square /> : <Mic />}
         </Button>
       </span>
-      <span title={details} aria-label={details} className={`rounded-full bg-elevated px-2 py-1 tabular-nums ${
+      {chars > 0 && <span title={details} aria-label={details} className={`rounded-full bg-elevated px-2 py-1 tabular-nums ${
         tier === "too_long" ? "text-down" : tier === "heavy" ? "text-accent" : "text-fg-muted"
       }`}>
         {tier.replace("_", " ")} · {chars} chars · ~{tokens} tokens
-      </span>
+      </span>}
       <span role="status" className="min-w-0 max-w-56 truncate rounded-md bg-panel text-fg-muted empty:hidden">
         {error || preview}
       </span>
