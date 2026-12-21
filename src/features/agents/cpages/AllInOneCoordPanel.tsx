@@ -14,6 +14,8 @@ import { useUsageSnapshot } from "../coordpanel/UsageStrip";
 import { classifyModel, isRunning, models, pct, valid, type Session } from "./modelUsage";
 import { CoordGroupChat, useHighlightListener } from "../coordpanel/CoordGroupChat";
 import { OPEN_PANEL_EVENT, withPinnedProviders } from "../coordpanel/groupChatModel";
+import { useHelperWatch, watchHelper } from "@/features/home/helperWatch";
+import type { Lag } from "@/features/home/helperRules";
 
 type ProviderQuota = {
   id: string; name: string; icon: string; colour: string; model: string;
@@ -53,6 +55,25 @@ const agoShort = (iso?: string | null) => {
   return !Number.isFinite(m) ? "" : m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 };
 
+type StatusRow = { id: "pushed" | "helper" | "working"; tone: "ok" | "wait" | "unknown"; text: string };
+/** The checklist behind the header badge. `lag` is the Helper's look at GitHub against the live site, every 5 minutes. A look
+ * that failed or has not happened is "unknown", never a tick. */
+export function liveChecklist(lag: Lag | null, helper: string | null, working: readonly string[]): { badge: string; tone: StatusRow["tone"]; rows: StatusRow[] } {
+  const known = !!lag && !lag.error && !!lag.live;
+  const waiting = known ? lag.merges : 0;
+  const since = known && typeof lag.since === "number" ? ` since ${new Date(lag.since).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "";
+  const pushed: StatusRow = !known
+    ? { id: "pushed", tone: "unknown", text: lag?.error ? `Could not check the live site: ${lag.error}` : helper === "none" ? "Polio Helper is not answering, so pushed work is not checked" : "Live site not checked yet" }
+    : waiting ? { id: "pushed", tone: "wait", text: `${waiting} merged ${waiting === 1 ? "update is" : "updates are"} not on the live site yet${since}${lag.vercel ? ` (Vercel: ${lag.vercel})` : ""}` }
+      : { id: "pushed", tone: "ok", text: "Every merged update is on the live site" };
+  const rows: StatusRow[] = [pushed];
+  if (helper === "behind" || helper === "old") rows.push({ id: "helper", tone: "wait", text: "Polio Helper has an update waiting" });
+  else if (helper === "current" || helper === "back") rows.push({ id: "helper", tone: "ok", text: "Polio Helper is up to date" });
+  rows.push({ id: "working", tone: working.length ? "wait" : "ok", text: working.length ? `Working now: ${working.slice(0, 6).join(", ")}${working.length > 6 ? ` +${working.length - 6} more` : ""}` : "No agent is working" });
+  return { badge: `${known ? waiting ? `${waiting} not live` : "Live" : "Live ?"} · ${working.length} working`, tone: pushed.tone, rows };
+}
+const TONE = { ok: { mark: "✓", colour: "#34e3a2" }, wait: { mark: "●", colour: "#ffcf6a" }, unknown: { mark: "?", colour: "#94a3b8" } } as const;
+
 export function AllInOneCoordPanel({ children }: { children?: React.ReactNode }) {
   const [mode, setMode] = React.useState<Mode>("rail");
   const [order, setOrder] = React.useState<BoxId[]>(DEFAULT_ORDER);
@@ -69,6 +90,11 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   const [chatH, setChatH] = React.useState(620);
   const chatBox = React.useRef<HTMLDivElement>(null);
   useHighlightListener();
+  const lag = useHelperWatch((x) => x.lag), helper = useHelperWatch((x) => x.s?.k ?? null);
+  const [showStatus, setShowStatus] = React.useState(false);
+  React.useEffect(() => watchHelper(), []);
+  /* Every running chat, whatever the model filter below shows. */
+  const status = liveChecklist(lag, helper, chats.filter((c) => isRunning(c)).map((c) => c.code || c.name || c.id));
 
   React.useEffect(() => {
     try {
@@ -311,7 +337,18 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
     <section data-allinone-cpanel={mode} className="flex min-h-0 flex-col gap-2" style={{ font: "12px/1.4 Inter, system-ui, sans-serif", color: "#eef2ff", paddingBottom: 40, scrollPaddingBottom: 40 }}>
       {/* Layout switcher (A-D) + drag hint */}
       <div data-cp-top="" className="flex flex-wrap items-center gap-1" style={{ padding: "4px 6px", borderRadius: 10, background: "rgba(10,14,28,.85)", border: "1px solid rgba(255,255,255,.14)" }}>
-        <b style={{ fontSize: 11.5, marginRight: 4, color: "#7dd3fc" }}>Command Hub</b>
+        <div data-cp-title="" className="flex items-center gap-1" style={{ flexBasis: "100%" }}>
+          <b style={{ fontSize: 11.5, marginRight: 4, color: "#7dd3fc" }}>Command Hub</b>
+          <button type="button" data-live-status={status.tone} aria-expanded={showStatus} onClick={() => setShowStatus(!showStatus)} title="Live status: what is on the live site and who is working"
+            className="tabular-nums" style={{ marginLeft: "auto", padding: "2px 7px", borderRadius: 999, border: `1px solid ${TONE[status.tone].colour}66`, background: `${TONE[status.tone].colour}1c`, color: TONE[status.tone].colour, fontSize: 10.5, fontWeight: 800, whiteSpace: "nowrap", cursor: "pointer" }}>
+            <span aria-hidden>{TONE[status.tone].mark}</span> {status.badge}
+          </button>
+        </div>
+        {showStatus && <ul data-live-checklist="" aria-label="Live status" style={{ flexBasis: "100%", margin: 0, padding: "3px 2px 1px", listStyle: "none", fontSize: 11, color: "#e2e8f0" }}>
+          {status.rows.map((r) => <li key={r.id} data-live-row={r.id} data-tone={r.tone} className="[overflow-wrap:anywhere]">
+            <span aria-hidden style={{ display: "inline-block", width: 14, fontWeight: 900, color: TONE[r.tone].colour }}>{TONE[r.tone].mark}</span>{r.text}
+          </li>)}
+        </ul>}
         <LaneSwitch/><LayoutControls/>
         {!activeNow.length && !!inactiveChats.length && !showInactive && <Button size="xs" variant="ghost" onClick={()=>setShowInactive(true)}>Show idle ({inactiveChats.length})</Button>}
         {([

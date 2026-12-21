@@ -26,6 +26,7 @@ import { corps, type Corps } from "./hotbar";
 import { controls, powers, importRing, exportRing, initialRing, type Ring } from "./ringLab";
 import type { PlayKit } from "./kit";
 import { MountainLiftPanel } from "./MountainLiftPanel";
+import { HIGHLIGHT_CSS, HIGHLIGHT_EVENT, HIGHLIGHT_MS, type HighlightDetail } from "../agents/coordpanel/groupChatModel";
 
 type Props = { kit?: PlayKit | null };
 const labs = {
@@ -79,7 +80,67 @@ function readDock(): DockPrefs {
   } catch { return { pins: [], shut: [] }; }
 }
 
-function LabDock({ on, disabled, press }: { on: (id: DockId) => boolean; disabled: (id: DockId) => boolean; press: (id: DockId) => void }) {
+/* ✨ EDGE TRACE: a shipped-work thumbnail in the group chat about the sandbox lands here. It unfolds whatever hides the dock,
+   opens the lab the message names (`target.selector` with data-lab=…, or a lab's name as `target.label`) and runs the glowing
+   border round that lab's panel, or round the dock when no lab is named. */
+const PANEL_ROOTS = "[role=dialog], aside, section[aria-label], [data-moon-ring-panel], [data-iron-man-rig]";
+const onScreen = (el: HTMLElement) => el.offsetWidth > 0 && el.offsetHeight > 0;
+
+export function labNamedBy(d: Pick<HighlightDetail, "selector" | "label">): DockId | null {
+  const id = /\[data-lab=["']?(\w+)/.exec(d.selector ?? "")?.[1];
+  if (id && Object.hasOwn(short, id)) return id as DockId;
+  const label = (d.label ?? "").trim().toLowerCase();
+  return (Object.keys(short) as DockId[]).find(k => label === fullName(k).toLowerCase() || label === short[k].toLowerCase()) ?? null;
+}
+
+/** Listens while the dock is mounted; hands back the clean-up (a React 19 ref callback). */
+function listenForTrace(dock: HTMLElement, show: (id: DockId) => void) {
+  if (!document.getElementById("polio-highlight-css")) {
+    const style = document.createElement("style");
+    style.id = "polio-highlight-css";
+    style.textContent = HIGHLIGHT_CSS;
+    document.head.appendChild(style);
+  }
+  const timers = new Set<number>();
+  let lit: HTMLElement | null = null;
+  const later = (run: () => void, ms: number) => {
+    const t = window.setTimeout(() => { timers.delete(t); run(); }, ms);
+    timers.add(t);
+  };
+  const quiet = () => { timers.forEach(t => window.clearTimeout(t)); timers.clear(); lit?.removeAttribute("data-highlight-pulse"); lit = null; };
+  const on = (e: Event) => {
+    const d = (e as CustomEvent<HighlightDetail>).detail;
+    if (!d || d.handled || d.panel !== "sandbox") return;
+    const lab = labNamedBy(d);
+    /* A message that names some other spot in the sandbox keeps the general listener. */
+    if (!lab && !/data-highlight-target=["']?sandbox/.test(d.selector)) return;
+    const shut: HTMLDetailsElement[] = [];
+    for (let p = dock.parentElement; p; p = p.parentElement) if (p instanceof HTMLDetailsElement && !p.open) shut.push(p);
+    shut.forEach(p => { p.open = true; });
+    if (!onScreen(dock)) { shut.forEach(p => { p.open = false; }); return; }
+    d.handled = true;
+    quiet();
+    const before = new Set(document.querySelectorAll(PANEL_ROOTS));
+    if (lab && !dock.querySelector<HTMLButtonElement>(`[data-lab="${lab}"]`)?.disabled) show(lab);
+    let tries = 0;
+    const seek = () => {
+      const panel = lab && Array.from(document.querySelectorAll<HTMLElement>(PANEL_ROOTS)).find(x => !before.has(x) && onScreen(x));
+      if (lab && !panel && tries++ < 6) { later(seek, 80); return; }
+      const el = lit = panel || dock;
+      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      el.setAttribute("data-highlight-pulse", d.panel);
+      later(quiet, d.ms || HIGHLIGHT_MS);
+    };
+    later(seek, 60);
+  };
+  /* Capture: ahead of the C-Panel's listener, whose timers die with it when the press leaves Home for the workspace. */
+  window.addEventListener(HIGHLIGHT_EVENT, on, true);
+  return () => { window.removeEventListener(HIGHLIGHT_EVENT, on, true); quiet(); };
+}
+
+function LabDock({ on, disabled, press, show }: { on: (id: DockId) => boolean; disabled: (id: DockId) => boolean; press: (id: DockId) => void; show: (id: DockId) => void }) {
+  /* One ref callback for the dock's life (`show` only sets state, so the first one stays right). */
+  const [dockRef] = React.useState(() => (el: HTMLDivElement | null) => (el ? listenForTrace(el, show) : undefined));
   const [prefs, setPrefs] = React.useState<DockPrefs>(readDock);
   const [query, setQuery] = React.useState("");
   const [pinning, setPinning] = React.useState(false);
@@ -100,7 +161,7 @@ function LabDock({ on, disabled, press }: { on: (id: DockId) => boolean; disable
     aria-pressed={pinning ? prefs.pins.includes(id) : on(id)} disabled={!pinning && disabled(id)}
     onContextMenu={(e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); pin(id); }}
     onClick={() => (pinning ? pin(id) : press(id))}>{short[id]}</Button>;
-  return <div data-lab-dock="" className="space-y-1">
+  return <div ref={dockRef} data-lab-dock="" data-highlight-target="sandbox" className="space-y-1">
     <div className="flex gap-1">
       <input type="search" aria-label="Find a lab" placeholder="Find a lab…" value={query}
         className="h-6 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-small text-fg"
@@ -142,7 +203,8 @@ function SandboxLabs({ kit }: Props) {
   };
   return <>
     <LabDock on={id => (id === "fps" ? fpsOn : active === id)} disabled={id => !kit && (id === "mobs" || id === "sniper")}
-      press={id => (id === "fps" ? setFpsOn(v => !v) : setActive(active === id ? null : id))}/>
+      press={id => (id === "fps" ? setFpsOn(v => !v) : setActive(active === id ? null : id))}
+      show={id => (id === "fps" ? setFpsOn(true) : setActive(id))}/>
     {fpsOn && <FpsStutterHud />}
     {active === "mobs" && kit && <IntelligentMobsPanel kit={kit} onClose={close}/>}
     {active === "moon" && <MoonRingLabPanel onClose={close}/>}

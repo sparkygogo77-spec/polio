@@ -244,6 +244,7 @@ function AttachmentLabels({ getStage, host }: { getStage: () => ModelStage | nul
 /* ───────────── 🔁 PREVIEW CYCLE (J, 20 Dec 2026: "give me the chance to create a cycle gun previews go through") ─────────────
  * One pill on the console line. It opens the steps (order, seconds, pauses, part spin) with Play, Step and Stop. The clock
  * and the movement are `previewCycle.ts`; it keeps running with the box shut. */
+const OLD_CYCLE_CSS = "[data-anvil-cycle],[data-anvil-cycle]+button{display:none!important}";
 function PreviewCycleControl({ getStage, gun, host }: { getStage: () => ModelStage | null; gun: boolean; host: React.RefObject<HTMLDivElement | null> }) {
   useAnvil((s) => s.rev);
   const [open, setOpen] = React.useState(false);
@@ -287,6 +288,8 @@ function PreviewCycleControl({ getStage, gun, host }: { getStage: () => ModelSta
   return (
     <span data-preview-cycle={run?.status ?? "idle"} data-preview-step={at?.kind ?? ""} className="relative inline-flex shrink-0 items-center gap-1"
       onKeyDown={(e) => { if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); } }}>
+      {/* This pill replaces the anvil bar's fixed "Preview Cycle" and its pause key: they stay out of sight while it is here. */}
+      <style>{OLD_CYCLE_CSS}</style>
       <button type="button" data-preview-cycle-open="" aria-expanded={open} className={btn} style={{ ...skin(open || !!run), height: 24 }}
         title="Preview cycle: choose what the gun goes through, then play, pause or step it" onClick={() => setOpen(!open)}>
         Cycle{at ? ` · ${STEP_LABELS[at.kind]}` : ""}
@@ -1201,7 +1204,7 @@ function RatingToolbar({ stage, focus, open, onOpen, notesVisible, onNotes, mode
   const notes = notesAction(notesVisible);
   const model = focus.url || focus.name;
   return (
-    <div className="flex flex-col gap-2">
+    <div data-highlight-target="rating" className="flex flex-col gap-2">
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1 rounded-xl border border-border bg-panel p-1.5 shadow-lg">
         {!open && <Button size="xs" data-rate-drawer-open="" onClick={onOpen}>Rate</Button>}
         {models && <Button size="xs" aria-expanded={showModels} variant={showModels ? "subtle" : "default"}

@@ -21,36 +21,58 @@ const { NoteMass, useLanded } = load("agents/replies/NoteMass.tsx");
 assert.equal(NoteMass({ coordId: "test", lastAt: () => "", onGrow() {} }), null);
 assert.deepEqual(useLanded.getState().list, []);
 
-// Exercise the actual button callbacks with lightweight panel stand-ins.
-let active = null;
-const { CraterSimulator } = load("play/SandboxLabs.tsx", {
-  react: { useState: initial => [initial === null ? active : initial, next => { active = next; }] },
-  "react-dom": { createPortal: node => node },
-  "@/core/ui": { Button: "button", Slider: "slider", Switch: "switch" },
-  "./craterSim": { yields: {} }, "./hotbar": {}, "./ringLab": {}, "./MountainLiftPanel": {},
-  "./IntelligentMobsPanel": { IntelligentMobsPanel: "mobs" },
-  "./SniperAdsPanel": { SniperAdsPanel: "sniper" },
-  "../models/wounds/AnatomyPanel": { AnatomyPanel: "anatomy" },
-});
+// Press the lab dock's real chips, with every panel a lightweight stand-in named after its component.
+const stubs = new Proxy({}, { get: (_t, key) => (key === "__esModule" ? true : String(key)) });
+const components = new Map();
+let slots = [], cursor = 0;
+const React = {
+  Fragment: "fragment",
+  useState(initial) {
+    const own = slots, i = cursor++;
+    if (!(i in own)) own[i] = typeof initial === "function" ? initial() : initial;
+    return [own[i], next => { own[i] = typeof next === "function" ? next(own[i]) : next; }];
+  },
+};
+const { CraterSimulator } = load("play/SandboxLabs.tsx", new Proxy({ react: React, "react-dom": { createPortal: node => node }, "./craterSim": { yields: {} } }, {
+  get: (own, name) => own[name] ?? (name.startsWith("react/") ? undefined : stubs),
+}));
 function nodes(el) {
   if (Array.isArray(el)) return el.flatMap(nodes);
   if (!el?.props) return [];
-  if (typeof el.type === "function") return nodes(el.type(el.props));
-  return [el, ...nodes(el.props.children)];
+  if (typeof el.type !== "function") return [el, ...nodes(el.props.children)];
+  // Each component keeps its own state between renders.
+  const outer = [slots, cursor];
+  if (!components.has(el.type)) components.set(el.type, []);
+  slots = components.get(el.type); cursor = 0;
+  const out = nodes(el.type(el.props));
+  [slots, cursor] = outer;
+  return out;
 }
 const kit = { gun: { ads: {} } };
-const render = () => nodes(CraterSimulator({ kit }));
-for (const [title, type] of [["Intelligent Mobs & MIB AI Lab", "mobs"], ["Sniper ADS Tuning", "sniper"], ["Anatomy Wound Lab", "anatomy"]]) {
-  const button = () => render().find(n => n.type === "button" && n.props.children === title);
-  assert.ok(button() && !button().props.disabled, title);
-  button().props.onClick();
+let given = kit;
+const render = () => nodes({ type: CraterSimulator, props: { kit: given } });
+const labsToTry = [
+  ["mobs", "Intelligent Mobs & MIB AI Lab", "IntelligentMobsPanel"],
+  ["sniper", "Sniper ADS Tuning", "SniperAdsPanel"],
+  ["anatomy", "Anatomy Wound Lab", "AnatomyPanel"],
+];
+for (const [id, title, type] of labsToTry) {
+  const chip = () => render().find(n => n.props["data-lab"] === id);
+  assert.ok(chip() && !chip().props.disabled, title);
+  assert.equal(chip().props["aria-label"], title, "the short chip keeps its full spoken name");
+  assert.equal(chip().props["aria-pressed"], false);
+  chip().props.onClick();
+  assert.equal(chip().props["aria-pressed"], true);
   const panel = render().find(n => n.type === type);
   assert.ok(panel, title);
-  if (type === "sniper") assert.equal(panel.props.ads, kit.gun.ads);
-  if (type === "mobs") assert.equal(panel.props.kit, kit);
-  button().props.onClick();
+  if (id === "sniper") assert.equal(panel.props.ads, kit.gun.ads);
+  if (id === "mobs") assert.equal(panel.props.kit, kit);
+  chip().props.onClick();
   assert.ok(!render().some(n => n.type === type));
 }
+// Without a player in the sandbox the two labs that need one are off; the rest still open.
+given = null;
+assert.deepEqual(labsToTry.map(([id]) => !!render().find(n => n.props["data-lab"] === id).props.disabled), [true, true, false]);
 
 function check(q, forward) {
   assert.ok(new Vector3(0, 0, 1).applyQuaternion(q).distanceTo(forward) < 1e-8);

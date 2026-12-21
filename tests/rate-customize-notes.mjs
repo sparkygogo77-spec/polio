@@ -8,6 +8,7 @@ import React, { act, createElement as h } from "react";
 import * as THREE from "three";
 import ts from "typescript";
 import * as rules from "../src/features/models/float/rateCustomize.ts";
+import * as versionNav from "../src/features/models/float/modelVersionNav.ts";
 
 const memory = new Map();
 const storage = { getItem: k => memory.get(k), setItem: (k, v) => memory.set(k, v) };
@@ -75,12 +76,13 @@ const drawer = load(source("RateDrawer.tsx"), {
     selection: () => ({ actors: [], focus: actor }) },
   "./store": { useFloatModels: empty },
   "./consoleLook": { railRates: () => true },
+  "./modelVersionNav": versionNav,
   "./drawerRules": { versionsOf: () => [], shownVersions: () => ({ shown: [] }) },
 });
 const floats = source("FloatModels.tsx");
 const controls = load(
-  'import * as React from "react"; import {Button, Slider} from "@/core/ui";' +
-  'import {useRatingModel} from "./RateDrawer"; import {boxOpen, saveBox, readScale, saveScale, notesAction, selectPart} from "./rateCustomize";' +
+  'import * as React from "react"; import {Button, Slider, VirtualList} from "@/core/ui";' +
+  'import {useRatingModel} from "./RateDrawer"; import {boxOpen, saveBox, readScale, saveScale, notesAction, selectPart, UndoStack, fragmentParts} from "./rateCustomize";' +
   floats.slice(floats.indexOf("const ratingStorage ="), floats.indexOf("function Slot(")) +
   "export { RatingToolbar, useRatingBox };", {
     "./RateDrawer": drawer, "./rateCustomize": rules,
