@@ -34,7 +34,9 @@ import { GUN_CUES, isGun, thingOf } from "@/features/soundear/earRules";
 import { useTune, partWords, partOff } from "../models/anvil/tune";
 import { SniperAds } from "./SniperAdsPanel";
 import { postFeel } from "@/features/playtest/feel/bus";
-import { energyAt, shotMotion, shotPattern } from "./shotPattern";
+import { energyAt, shotMotion, shotPattern, shotProfile } from "./shotPattern";
+import { adsPresets, resolveLeftHandOffset, sampleCoupledBreathing, solveAdsViewmodel, stepReloadBar, type Gun as AdsGun } from "./adsViewmodelRules.ts";
+import { generateKickSequence, simulateShot, weapons as recoilWeapons, type Weapon as RecoilWeapon } from "./recoilAndPellets.ts";
 import { detectSpecialWeapon } from "./specialWeaponsFx";
 import { Damage, blastHurt, blastRadius, materialOf, propagate, type Material } from "./shred.ts";
 import { ChipVolume, ChippedBlock, Debris } from "./debris.ts";
@@ -42,12 +44,11 @@ import { FireControl, useBallistics, deriveBallistics, type Ballistics } from ".
 import { craterGeometry, type BlockEdits, type Target } from "./blocks.ts";
 import type { World } from "../world/world.ts";
 import { reloadShakeOffset } from "../models/held/handling";
-import { idleBreathPose } from "../models/held/aimRules";
 import { CLIP_S, GUN_1911, GunState, Recoil, damageAt, spreadDeg, type GunAct } from "./gunRules.ts";
 import type { SlideFrame } from "./modPhysics.ts";
 
 const D = THREE.MathUtils.degToRad;
-const BLAST_STATS = () => ({ shots: 0, pellets: 0, blocks: 0, broke: 0, chipped: 0, through: 0, plants: 0, blasts: 0, energy: [] as number[], lastBlast: null as null | { broke: number; reached: number; hurt: number; radius: number } });
+const BLAST_STATS = () => ({ shots: 0, pellets: 0, cells: 0, blocks: 0, broke: 0, chipped: 0, through: 0, plants: 0, blasts: 0, energy: [] as number[], lastBlast: null as null | { broke: number; reached: number; hurt: number; radius: number } });
 /** The hand view's width (the game draws the hand at 70° whatever the FOV setting is). */
 const HAND_FOV = 70;
 /**
@@ -80,6 +81,90 @@ export type GunCtx = {
   world?: World;
   blocks?: BlockEdits;
 };
+
+/**
+ * 🎯 WIRE_ADS_RECOIL (J, 20 Dec 2026: "guns are all way too small when im ADS ... a little lower is fine", "covered and colliding
+ * with left hand", "gun feels detached with the breathing", "reload bar is glitchy", "my olympia ... should be shredding",
+ * "dozens of simulated kicks"): the Wave 9 solvers (`adsViewmodelRules.ts`, `recoilAndPellets.ts`) on the live gun.
+ * Pure and import-light: `tests/gun-live-bridge.mjs` runs them headless.
+ */
+/** Which ADS preset a gun's name (take + file) sits on. */
+export function adsGunOf(name: string): AdsGun {
+  const n = name.toLowerCase();
+  if (/olympia|shotgun|buckshot|pump|spas|m870|trench/.test(n)) return "olympia";
+  if (/wunder/.test(n)) return "wunderwaffe";
+  if (/ray[ _-]?gun|plasma/.test(n)) return "raygun_pap";
+  if (/awm|sniper|bolt|m24|l96/.test(n)) return "awm";
+  if (/deagle|desert.?eagle|magnum|revolver|\.50/.test(n)) return "deagle";
+  if (/ak.?74|74u|ak47|ak-47|kalash|\bak\b/.test(n)) return "ak74u";
+  if (/mp5|mp40|smg|uzi|thompson|vector/.test(n)) return "mp5";
+  if (/m16|m4a|ar.?15|carbine|rifle/.test(n)) return "m16";
+  return "m1911";
+}
+/** Which Wave 9 recoil/pellet profile a gun's name fires as (null: keep the family's own kicks). */
+export function recoilWeaponOf(name: string): RecoilWeapon | null {
+  const n = name.toLowerCase();
+  if (/olympia/.test(n)) return "olympia";
+  if (/trench|shotgun|buckshot|pump|spas|m870/.test(n)) return "trench";
+  if (/ray[ _-]?gun|plasma/.test(n)) return "raygun";
+  if (/rpg|launcher/.test(n)) return "rpg";
+  if (/awm|sniper|bolt|m24|l96/.test(n)) return "awm";
+  if (/m16/.test(n)) return "m16_burst";
+  if (/deagle|desert.?eagle|magnum|revolver|\.50/.test(n)) return "deagle";
+  if (/ak.?74|74u|ak47|ak-47|kalash|\bak\b/.test(n)) return "ak74u";
+  if (/m4a|ar.?15|carbine|rifle/.test(n)) return "rifle";
+  if (/1911/.test(n)) return "m1911";
+  if (/glock|p226|beretta|pistol/.test(n)) return "pistol";
+  return null;
+}
+const smooth01 = (v: number) => { const t = Math.max(0, Math.min(1, Number.isNaN(v) ? 0 : v)); return t * t * (3 - 2 * t); };
+/** Aimed: how much bigger the gun is drawn (about its rear sight) and how far under the middle it sits (normalized screen y, up +). */
+export function adsView(name: string, aim: number) {
+  const gun = adsGunOf(name);
+  return { gun, scale: solveAdsViewmodel(gun, aim).scale, yAnchor: adsPresets[gun].yAnchor * smooth01(aim) || 0 };
+}
+/** The reload bar: never back, never past full; a new reload (`fresh`) starts it from empty. */
+export function reloadBarStep(previous: number, sample: number, fresh: boolean) {
+  return stepReloadBar(fresh ? 0 : previous, sample);
+}
+/** Arm + gun breathing at the common pivot, in view metres (the rule's numbers are centimetres). 75% tighter aimed. */
+export function coupledBreath(seconds: number, aim: number) {
+  const b = sampleCoupledBreathing(seconds, aim).gun;
+  return { y: b.y * 0.01, z: b.z * 0.01, roll: b.y * 0.004 };
+}
+/** How much of the support-hand clearance push is applied (the preset boxes are approximate envelopes). */
+export const HAND_CLEAR_GAIN = 0.6;
+/** The support hand's push off the receiver, magazine and grip (weapon-local cm, decays back when clear). */
+export function supportHandPush(name: string, previousPush: number, dt: number) {
+  const p = adsPresets[adsGunOf(name)];
+  return resolveLeftHandOffset(p.hand, [p.parts.receiver, p.parts.magazine, p.parts.grip], p.minClearance, previousPush, dt);
+}
+type SeededKick = { strength: number; yaw: number; roll: number; back: number };
+const kickLibraries = new Map<RecoilWeapon, SeededKick[]>();
+/** Shot `index`'s seeded kick from the weapon's 32 Wave 9 kicks, relative to its profile (1 = the profile's own). Baked once a weapon. */
+export function seededKick(weapon: RecoilWeapon, index: number): SeededKick {
+  let lib = kickLibraries.get(weapon);
+  if (!lib) {
+    const p = recoilWeapons[weapon];
+    lib = generateKickSequence(weapon, 0).map(({ frames }) => {
+      const peak = (k: "pitch" | "yaw" | "roll" | "zKickback") => frames.reduce((m, f) => Math.abs(f[k]) > Math.abs(m) ? f[k] : m, 0);
+      const pitch = Math.max(1e-6, Math.abs(peak("pitch")));
+      const clamp = (v: number) => Math.min(0.98, Math.max(0.02, v));
+      return { strength: pitch / p.pitchDeg, yaw: clamp(0.5 + 0.5 * peak("yaw") / pitch), roll: clamp(0.3 + 0.5 * peak("roll") / pitch), back: Math.abs(peak("zKickback")) / p.backCm };
+    });
+    kickLibraries.set(weapon, lib);
+  }
+  return lib[((index % lib.length) + lib.length) % lib.length]!;
+}
+/** Buckshot as Wave 9 throws it, as angles (radians right/up) for a target `distanceM` out: wide and shredding close, tighter
+ * aimed. `max`: at most this many pellets (the family's own count, which the board tests hold to). Null: not buckshot. */
+export function buckshotOffsets(weapon: RecoilWeapon | null, distanceM: number, seed: number, aim: number, max = Infinity) {
+  if (!weapon || recoilWeapons[weapon].pattern !== "buckshot") return null;
+  const d = Math.max(1, Math.min(60, Number.isFinite(distanceM) ? distanceM : 60));
+  const shot = simulateShot(weapon, d, seed >>> 0);
+  const tight = 1 - 0.22 * Math.max(0, Math.min(1, aim));
+  return { pellets: shot.hits.slice(0, Math.max(1, max)).map(({ x, y }) => ({ x: x / 100 / d * tight, y: y / 100 / d * tight })), cells: shot.cells.length };
+}
 
 function slideSpread(slide: SlideFrame | undefined, aim: number) {
   return slide?.active ? THREE.MathUtils.lerp(slide.cfg.slideHipfireSpread, 1, aim) : 1;
@@ -185,6 +270,11 @@ export class GunPlay {
   private follow: Follow | null = null;
   /** How far the gun has come up for a reload. */
   private load = 0;
+  /** 🎯 WIRE_ADS_RECOIL: the reload bar (0 to 1, only forward in one reload), which reload it is, the support hand's push (cm), the aimed size. */
+  private reloadBar = 0;
+  private reloadRun = -1;
+  private handPush = 0;
+  private adsScale = 1;
   /** Seen from outside (F5): where a point of the gun in the body's hands is in the world. */
   outside: ((p: readonly [number, number, number]) => THREE.Vector3 | null) | null = null;
   private model: THREE.Object3D | null = null;
@@ -385,7 +475,14 @@ export class GunPlay {
     if (!detectSpecialWeapon(weaponName)) this.audio.play("shot", this.worn.tune.volume, 0.97 + Math.random() * 0.06);
     const motion = shotMotion(weaponName,this.state.shots);
     const kick = Math.max(0, settings.kickScale ?? 1);
-    this.recoil.kick(this.aim, motion.rand, this.worn.tune.kick * motion.strength * kick, motion.shape);
+    /* 🎯 WIRE_ADS_RECOIL: the weapon's own seeded kick from its 32 (an AWM barely varies, the Olympia a lot) on the family's base */
+    const recoilAs = recoilWeaponOf(weaponName);
+    if (recoilAs) {
+      const sk = seededKick(recoilAs, this.state.shots);
+      let turn = 0;
+      this.recoil.kick(this.aim, () => (turn++ % 2 ? sk.roll : sk.yaw), this.worn.tune.kick * shotProfile(weaponName).strength * sk.strength * kick,
+        { ...motion.shape, back: motion.shape.back * sk.back });
+    } else this.recoil.kick(this.aim, motion.rand, this.worn.tune.kick * motion.strength * kick, motion.shape);
     /* 🫨 FEELPACK: the shot in the view as well as the hand: a punch of width and a nod, smaller down the sights and
        smaller again in a quick string (J, ANVILFORGE: "firing constantly is shaking the camera way too much"). */
     if (kick) postFeel("gun_fire", kick * (1 - 0.5 * this.aim) / (1 + this.quick * 0.35), Math.random() < 0.5 ? -1 : 1);
@@ -411,7 +508,14 @@ export class GunPlay {
     dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
     if (this.flashPower > 0) this.smoke(muzzle, dir, this.flashPower);
     this.casing(port, cam);
-    const center = dir.clone(), pattern = shotPattern(weaponName,this.state.shots,this.aim);
+    const center = dir.clone();
+    let pattern: { x: number; y: number }[] = shotPattern(weaponName,this.state.shots,this.aim);
+    /* 🎯 WIRE_ADS_RECOIL: buckshot fans by how far the target is (wide and shredding up close), as Wave 9 throws it */
+    if (pattern.length > 1) {
+      const near = this.cast(eye, center, ctx), vox = ctx.world && ctx.blocks ? ctx.blocks.target(ctx.world, eye, center, 60) : null;
+      const fan = buckshotOffsets(recoilAs, Math.min(near?.dist ?? 60, vox?.dist ?? 60), this.state.shots, this.aim, pattern.length);
+      if (fan) { pattern = fan.pellets; this.shred.cells = fan.cells; }
+    }
     const shot = { ...deriveBallistics(weaponName, settings, this.state.w.damage, pattern.length), ...settings };
     this.shred.shots++;
     for (const [index, offset] of pattern.entries()) {
@@ -834,10 +938,11 @@ export class GunPlay {
     const sway = 1 - 0.7 * e;
     this.view.position.set(ctx.bob.x * sway, ctx.bob.y * sway, 0);
     this.view.rotation.set(-ctx.sway[0] * sway, -ctx.sway[1] * sway, 0, "ZXY");
-    const breath = idleBreathPose(this.clock, e);
+    /* 🎯 WIRE_ADS_RECOIL: one breath at the common pivot, so the arms and the gun rise together (75% less aimed) */
+    const breath = coupledBreath(this.clock, e);
     const breathing = ctx.slide ? 1 - ctx.slide.blend * ctx.slide.cfg.swayDamping : 1;
-    this.view.position.x += breath.x * (1-e) * breathing;
-    this.view.position.y += breath.y * (1-e) * breathing;
+    this.view.position.y += breath.y * breathing;
+    this.view.position.z += breath.z * breathing;
     this.view.rotation.z += breath.roll * breathing;
     this.handCam.position.z = -(ads?.lean ?? 0);
     if (ads) {
@@ -848,8 +953,15 @@ export class GunPlay {
     }
     const reload = /reload/i.test(this.playing) ? this.actions.get(this.playing) : null;
     const key = this.state.act === "reload_empty" ? "g_reload_empty" : "g_reload";
-    const progress = this.state.busy() ? this.state.t / (this.state.len[key] || CLIP_S[key])
+    const sample = this.state.busy() ? this.state.t / (this.state.len[key] || CLIP_S[key])
       : reload ? reload.time / reload.getClip().duration : 0;
+    /* 🎯 WIRE_ADS_RECOIL: the bar only goes forward within one reload (the rounds' clock and the clip's tail no longer fight) */
+    /* which reload this is: the rounds' own, its clip finishing (same one), or a shown clip alone (-2) */
+    const reloadRun = this.state.busy() ? this.state.starts : reload ? (this.reloadRun === -1 ? -2 : this.reloadRun) : -1;
+    if (reloadRun === -1) this.reloadBar = 0;
+    else this.reloadBar = reloadBarStep(this.reloadBar, sample, reloadRun !== this.reloadRun).progress;
+    this.reloadRun = reloadRun;
+    const progress = this.reloadBar;
     this.follow?.proceduralReload?.(reload ? 0 : progress);
     this.load += (reloadShakeOffset(progress, e).hold - this.load) * (1 - Math.exp(-dt * 8));
     const walking = ctx.moving && !ctx.slide?.active;
@@ -862,6 +974,19 @@ export class GunPlay {
       this.holder.position.z += handZ * (1 - e);
       this.holder.updateMatrix();
     }
+    /* 🎯 WIRE_ADS_RECOIL (J: "way bigger when pulled in so i can aim through ... a little lower is fine"): aimed, the gun grows
+       about the point looked through (so the sights stay on the +X line) and the whole sight picture sits a little under the
+       middle. Not while it is turned over (an inspect) or held for a reload. */
+    const look = adsView(this.gunName(), e * (1 - turn.lift) * (1 - this.load));
+    this.adsScale = look.scale;
+    if (look.scale !== 1 || look.yAnchor) {
+      const pivot = this.eyeAt.clone().applyMatrix4(this.holder.matrix);
+      this.holder.scale.multiplyScalar(look.scale);
+      this.holder.position.sub(pivot).multiplyScalar(look.scale).add(pivot);
+      const depth = Math.max(0.05, -pivot.z + this.handCam.position.z);
+      this.holder.position.y += look.yAnchor * depth * Math.tan(D(HAND_FOV * (1 - 0.12 * this.aim)) / 2);
+      this.holder.updateMatrix();
+    }
     /* both hands on it, in your skin: the left one under a rifle, round a pistol's grip while you aim, on the magazine in a reload */
     const contact = reload ? reloadReach(reload.time, reload.getClip().duration, this.state.when?.[this.playing]) : reloadReach(progress, 1);
     const tuck = ctx.slide?.blend
@@ -872,6 +997,16 @@ export class GunPlay {
       const drop = tuck * (1 - contact);
       this.left.group.position.y -= drop;
       this.left.group.position.z += drop * .35;
+      /* 🎯 WIRE_ADS_RECOIL (J: "guns are covered and colliding with left hand too much"): the support hand kept off the
+         receiver, magazine and grip (down and out to the left, in the gun's own axes); never while it works the magazine */
+      const clear = supportHandPush(this.gunName(), this.handPush, dt);
+      this.handPush = clear.push;
+      const away = (1 - contact) * (1 - turn.lift) * HAND_CLEAR_GAIN;
+      if (clear.push > 0 && away > 0) {
+        const off = new THREE.Vector3(0, clear.offset.y, clear.offset.z).multiplyScalar(0.01 * away)
+          .multiply(this.holder.scale).applyQuaternion(this.holder.quaternion);
+        this.left.group.position.add(off);
+      }
     }
     const turning = this.looked.place(this.holder, this.mid, this.size, this.over, dt, [this.right, this.left]);
     const falling = this.wounds.step(dt, ctx.heightAt);
@@ -1007,7 +1142,8 @@ export class GunPlay {
     const s = this.state;
     return {
       take: this.take, refilling: s.refilling, loaded: s.loaded, mag: s.mag, chambered: s.chambered, reserve: s.reserve, slideLocked: s.slideLocked, act: s.act, shots: s.shots,
-      aim: Math.round(this.aim * 1000) / 1000, clip: this.playing, modelLoaded: !!this.model, clips: [...this.actions.keys()],
+      aim: Math.round(this.aim * 1000) / 1000, clip: this.playing,
+      reloadBar: Math.round(this.reloadBar * 1000) / 1000, adsScale: Math.round(this.adsScale * 1000) / 1000, handPush: Math.round(this.handPush * 100) / 100, modelLoaded: !!this.model, clips: [...this.actions.keys()],
       set: this.worn.tune, lamp: this.lamp.on, locked: this.locked,
       kick: Math.round(this.recoil.pitch * 1000) / 1000, flash: this.flash.visible, light: this.worldLight.intensity,
       fit: this.fit, outside: !!this.outside,

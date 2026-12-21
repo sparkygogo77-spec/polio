@@ -13,7 +13,9 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { useLive } from "../../feed";
 import { mentionAt, putMention, tokensIn } from "../inlineTokens";
-import { noteMenu, type NoteMenuOption as MentionOption } from "./options";
+import { noteMenu, openOptions, type NoteMenuOption as MentionOption } from "./options";
+import { rankAtSuggestions } from "../../park/voicePrompt";
+import { useWorkspacePages } from "@/core/shell/workspacePages";
 import { noteInk, useStackNotes } from "@/features/markup/noteInks";
 import { changeBox, watchPromptFocus } from "./focus";
 import { keepRef } from "./refs";
@@ -45,7 +47,26 @@ export function MentionMenu() {
       /* 📝 NOTES4: the pictures already in this prompt, P1 P2 by their number, to name again with `@p2`. */
       const pics = tokensIn(box.value).flatMap((t) => (t.kind === "pic" ? [{ tag: t.tag }] : []));
       /* 🎚 RATESEND2: the open picture rounds, newest first (R1 R2 …), by name with a picture. */
-      const list = noteMenu(useStackNotes.getState().list, questions, m.query, 12, pics, useLive.getState().lanes.feed?.rounds ?? [], useFloatModels.getState().models);
+      const tabs = useWorkspacePages.getState().tabs.map(tab => ({ name: tab.title }));
+      const workspace = [...useFloatModels.getState().models, ...tabs];
+      const stack = useStackNotes.getState().list;
+      const rounds = useLive.getState().lanes.feed?.rounds ?? [];
+      // Keep explicit chip lookups exact. Search workspace names before limiting the menu,
+      // excluding the shared "open in my workspace" wording added on insertion.
+      const limit = 12;
+      let list: MentionOption[];
+      if (/^w\d*$/i.test(m.query)) {
+        list = noteMenu(stack, questions, m.query, limit, pics, rounds, workspace);
+      } else {
+        const others = noteMenu(stack, questions, m.query, limit, pics, rounds);
+        // A numbered shortcut like N1 shouldn't fuzzy-match "Gun 1". Keep literal names like P90.
+        const numbered = /^[npr]?\d+$/i.test(m.query);
+        const opens = openOptions(workspace).filter(o => !numbered || o.words.toLowerCase().includes(m.query.toLowerCase()));
+        const candidates = [...opens, ...others].map(option => ({
+          kind: option.kind, label: option.label, words: option.words, option,
+        }));
+        list = rankAtSuggestions(m.query, candidates, []).slice(0, limit).map(item => item.option);
+      }
       const was = openRef.current;
       setOpen({ box, from: m.from, query: m.query, list, at: was && was.box === box && was.from === m.from ? Math.min(was.at, Math.max(0, list.length - 1)) : 0, rect: box.getBoundingClientRect() });
     };
@@ -88,7 +109,7 @@ export function MentionMenu() {
   const left = Math.max(6, Math.min(rect.left, window.innerWidth - width - 6));
   const bottom = Math.max(6, window.innerHeight - rect.top + 4);
   return createPortal(
-    <div data-noteat-menu={list.length} role="listbox" aria-label="Your notes (N1, N2 …), pictures (P1 …), the open rounds (R1 …) and the open questions to put in the words"
+    <div data-noteat-menu={list.length} role="listbox" aria-label="Open models and tabs (W1, W2 …), notes (N1, N2 …), pictures (P1 …), rounds (R1 …) and questions"
       style={{ position: "fixed", left, bottom, width, zIndex: 2147483000, maxHeight: 280, overflowY: "auto", padding: 4, borderRadius: 8, background: "rgba(8,6,16,.97)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 6px 24px rgba(0,0,0,.6)", font: `12px/1.3 ${mono}`, color: "#f6f1ff" }}>
       {list.length ? list.map((o, i) => (
         <div key={o.token} role="option" aria-selected={i === open.at} data-noteat-option={o.token} title={o.words}

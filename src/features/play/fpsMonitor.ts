@@ -57,20 +57,53 @@ export function duplicateMobWarning(counts: Readonly<Record<string, number>>) {
   return warning;
 }
 
+// Already summed, non-overlapping CPU spans per subsystem. Keep the live
+// writer allocation-free and materialize independent tags at HUD refresh.
+export type FrameTimes = Record<Subsystem, number>;
+type LiveFrame = Omit<FpsFrame, "tags"> & { times: FrameTimes };
+function materialize(frame: LiveFrame | FpsFrame): FpsFrame {
+  if ("tags" in frame) return frame;
+  const { times, ...rest } = frame;
+  const tags: FpsFrame["tags"] = [];
+  for (const key in times) {
+    const subsystem = key as Subsystem;
+    if (times[subsystem] > 0) tags.push({ subsystem, ms: times[subsystem] });
+  }
+  return { ...rest, tags: tags.sort((a, b) => b.ms - a.ms) };
+}
+
 export function createFpsMonitor(capacity = 180) {
   if (!Number.isSafeInteger(capacity) || capacity < 1) throw new RangeError("Invalid frame capacity");
-  const ring: FpsFrame[] = [];
+  const ring: (FpsFrame | LiveFrame)[] = [];
+  let pool: LiveFrame[] | undefined;
   let next = 0, sequence = 0;
 
   /** Submit once per completed frame, including spans that crossed its boundaries. */
-  function recordFrame(start: number, end: number, spans: readonly Span[] = [],
-    mobCounts?: Readonly<Record<string, number>>) {
+  function recordFrame(start: number, end: number, spans?: readonly Span[], mobCounts?: Readonly<Record<string, number>>): FpsFrame | undefined;
+  function recordFrame(start: number, end: number, times: FrameTimes, warning?: string): void;
+  function recordFrame(start: number, end: number, spans?: readonly Span[] | FrameTimes,
+    mobCounts?: Readonly<Record<string, number>> | string) {
     const ms = end - start;
     if (!(ms > 0 && Number.isFinite(ms))) return;
+    if (spans && "render" in spans) {
+      pool ??= Array.from({ length: capacity }, (): LiveFrame => ({
+        id: 0, end: 0, ms: 0, severity: "smooth", times: { ...spans },
+      }));
+      const slot = pool[next]!;
+      slot.id = ++sequence;
+      slot.end = end;
+      slot.ms = ms;
+      slot.severity = classifyStutter(ms);
+      slot.duplicateWarning = typeof mobCounts === "string" ? mobCounts : undefined;
+      Object.assign(slot.times, spans);
+      ring[next] = slot;
+      next = (next + 1) % capacity;
+      return;
+    }
     const frame: FpsFrame = {
       id: ++sequence, end, ms, severity: classifyStutter(ms),
-      tags: spans.length ? overlaps(start, end, spans) : [],
-      duplicateWarning: mobCounts && duplicateMobWarning(mobCounts),
+      tags: spans?.length ? overlaps(start, end, spans) : [],
+      duplicateWarning: typeof mobCounts === "object" ? duplicateMobWarning(mobCounts) : undefined,
     };
     ring[next] = frame;
     next = (next + 1) % capacity;
@@ -79,7 +112,7 @@ export function createFpsMonitor(capacity = 180) {
 
   // Only sort on a HUD refresh, never in the frame statistics write path.
   function snapshot() {
-    const frames = ring.length === capacity ? ring.slice(next).concat(ring.slice(0, next)) : ring.slice();
+    const frames = (ring.length === capacity ? ring.slice(next).concat(ring.slice(0, next)) : ring).map(materialize);
     const sorted = frames.map(f => f.ms).sort((a, b) => a - b);
     const percentile = (p: number) => sorted[Math.ceil(sorted.length * p) - 1] ?? 0;
     const total = sorted.reduce((sum, ms) => sum + ms, 0);

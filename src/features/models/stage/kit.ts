@@ -1,9 +1,141 @@
-/** 🧩 STAGESPLIT: the renderer pool (🐢 STUTTER's kits), moved out of `viewer.ts` unchanged. */
+/** Renderer pool and live frame measurements for Builder stages. */
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { gradientSky, REVIEW_BLOOM, TrueLight } from "../float/light";
 import { Sun } from "../engine/sun";
 import { SOLID } from "./common";
+import { ModelStage } from "../viewer";
+import { createFpsMonitor, duplicateMobWarning, type FrameTimes } from "../../play/fpsMonitor";
+
+// StageLoop calls stepTurn for every awake view with the same RAF timestamp.
+// setAnimationLoop(null) below is teardown only. Resolve the viewer lazily
+// (it imports this pool), and restore its entry point on the last release.
+let live: ReturnType<typeof watchStages> | undefined;
+
+function checkActors(stage: ModelStage, names: string[], warning?: string) {
+  // Loaded actors include culled guests still being simulated. Repeated mesh
+  // names inside a single GLB aren't extra actors. Recount only on changes.
+  const main = stage.root ? stage.name || stage.root.name : "";
+  let changed = names.length !== stage.guests.length + 1 || names[0] !== main;
+  names[0] = main;
+  for (let i = 0; i < stage.guests.length; i++) {
+    const guest = stage.guests[i]!;
+    const name = guest.name || guest.root.name;
+    if (names[i + 1] !== name) changed = true;
+    names[i + 1] = name;
+  }
+  if (!changed) return warning;
+  names.length = stage.guests.length + 1;
+  const counts: Record<string, number> = Object.create(null);
+  for (const name of names) if (name) counts[name] = (counts[name] ?? 0) + 1;
+  return duplicateMobWarning(counts);
+}
+
+function watchStages() {
+  const leases = new WeakMap<Kit, (() => void) | null>();
+  const owned = !window.__fpsMonitor;
+  const monitor = window.__fpsMonitor ??= createFpsMonitor();
+  const times: FrameTimes = { render: 0, physics: 0, mobs: 0, particles: 0, beams: 0, gc_hint: 0, react: 0 };
+  let stamp = -1, start = -1, users = 0;
+  let warning: string | undefined;
+  function restart() { stamp = start = -1; }
+  document.addEventListener("visibilitychange", restart);
+
+  // Only report GC if the runtime actually supplies a collection interval.
+  const gc = typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes?.includes("gc")
+    ? new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) {
+        if (start >= 0) times.gc_hint += Math.max(0, entry.startTime + entry.duration - Math.max(start, entry.startTime));
+      }
+    }) : undefined;
+  gc?.observe({ entryTypes: ["gc"] });
+
+  const turn = ModelStage.prototype.stepTurn;
+  function measuredTurn(this: ModelStage, now: number, elapsed: number) {
+    if (document.hidden) return turn.call(this, now, elapsed);
+    if (now !== stamp) {
+      const end = performance.now();
+      // The work just completed belongs to the interval that just ended.
+      if (start >= 0 && elapsed > 0) monitor.recordFrame(start, end, times, warning);
+      stamp = now;
+      start = end;
+      times.render = times.physics = times.mobs = times.particles = times.beams = times.gc_hint = 0;
+      warning = undefined;
+    }
+    const state = stages.get(this) ?? attach(this);
+    if (now >= state.next || state.names.length !== this.guests.length + 1) {
+      state.next = now + 250;
+      state.warning = checkActors(this, state.names, state.warning);
+    }
+    warning ??= state.warning;
+    state.active = true;
+    try { return turn.call(this, now, elapsed); }
+    finally { state.active = false; }
+  }
+
+  const stages = new WeakMap<ModelStage, ReturnType<typeof attach>>();
+  function attach(stage: ModelStage) {
+    const state = { active: false, names: [] as string[], next: 0, warning: undefined as string | undefined };
+    stages.set(stage, state);
+    const renderer = stage.renderer;
+    const render = renderer.render;
+    let rendering = false;
+    renderer.render = function (scene, camera) {
+      if (!state.active || rendering) return render.call(this, scene, camera);
+      rendering = true;
+      const before = performance.now();
+      try { return render.call(this, scene, camera); }
+      finally { times.render += performance.now() - before; rendering = false; }
+    };
+    const undo: (() => void)[] = [];
+    function time(key: "stepGuests" | "stepSmart" | "stepLife" | "stepMainFall" | "stepLoose" | "stepPing",
+      tag: "physics" | "mobs" | "beams") {
+      const update = stage[key];
+      stage[key] = function (dt: number) {
+        if (!state.active) return update.call(this, dt);
+        const before = performance.now();
+        try { return update.call(this, dt); }
+        finally { times[tag] += performance.now() - before; }
+      };
+      undo.push(() => { stage[key] = update; });
+    }
+    time("stepGuests", "mobs");
+    time("stepSmart", "mobs");
+    time("stepLife", "mobs");
+    time("stepMainFall", "physics");
+    time("stepLoose", "physics");
+    time("stepPing", "beams"); // Destination beam and its ring.
+    // Motes share a shading update with sky and wind. Time that callback
+    // only when particles are visible, never infer GPU cost from object counts.
+    const shade = stage.shadeFrame;
+    stage.shadeFrame = function () {
+      const before = performance.now();
+      try { return shade.call(this); }
+      finally { if (state.active && this.shade?.motes.visible) times.particles += performance.now() - before; }
+    };
+    leases.set(stage.kit, () => {
+      renderer.render = render;
+      stage.shadeFrame = shade;
+      for (const restore of undo) restore();
+      stages.delete(stage);
+    });
+    return state;
+  }
+  ModelStage.prototype.stepTurn = measuredTurn;
+  return {
+    acquire(kit: Kit) { leases.set(kit, null); users++; },
+    release(kit: Kit) {
+      leases.get(kit)?.();
+      if (!leases.delete(kit)) return;
+      if (--users) return;
+      ModelStage.prototype.stepTurn = turn;
+      document.removeEventListener("visibilitychange", restart);
+      gc?.disconnect();
+      if (owned && window.__fpsMonitor === monitor) delete window.__fpsMonitor;
+      live = undefined;
+    },
+  };
+}
 
 /**
  * 🐢 STUTTER (J, 28 Nov 2026: "check the builder for stutters … if i go model to model"): what a stage needs from the GPU
@@ -35,12 +167,13 @@ export function environmentFor(renderer: THREE.WebGLRenderer, floating: boolean)
 }
 export function takeKit(floating: boolean): Kit {
   const at = spare.findIndex((k) => k.floating === floating);
-  if (at < 0) return makeKit(floating);
-  const kit = spare.splice(at, 1)[0]!;
-  if (kit.light) Object.assign(kit.light.bloom, REVIEW_BLOOM);
+  const kit = at < 0 ? makeKit(floating) : spare.splice(at, 1)[0]!;
+  if (at >= 0 && kit.light) Object.assign(kit.light.bloom, REVIEW_BLOOM);
+  if (typeof window !== "undefined") (live ??= watchStages()).acquire(kit);
   return kit;
 }
 export function giveKit(kit: Kit) {
+  live?.release(kit);
   const r = kit.renderer;
   r.setRenderTarget(null);
   r.setAnimationLoop(null);
