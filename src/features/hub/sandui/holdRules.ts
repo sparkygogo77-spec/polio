@@ -120,6 +120,20 @@ type Slot = { left: number; top: number };
 export const BUTTON_SIZE = 40;
 const pitch = BUTTON_SIZE + 8;
 
+/** Stored shortcuts keep their magnetic slot even when the folder hides them. */
+export function buttonSlots<T extends { x: number; y: number; pinned?: boolean; inFolder?: boolean; docked?: boolean; edge?: MagneticEdge }>(
+  buttons: readonly T[], box: { w: number; h: number },
+) {
+  const occupied: Slot[] = [];
+  const visible = [...buttons].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)).flatMap(b => {
+    const pos = snapMagneticEdge({ left: b.x * box.w - BUTTON_SIZE / 2, top: b.y * box.h - BUTTON_SIZE / 2 },
+      box, occupied, b.docked ? b.edge ?? "left" : "free");
+    if (pos.docked) occupied.push(pos);
+    return b.inFolder ? [] : [{ b, pos }];
+  });
+  return { occupied, visible };
+}
+
 /** Pixel coordinates in the sandbox. Reserve the panel strip and the edit tab.
  * A saved edge stays attached through resizes. Only a new drop chooses an edge. */
 export function snapMagneticEdge(
