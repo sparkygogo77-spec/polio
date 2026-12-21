@@ -23,6 +23,7 @@ import { poseFigure, zombieFigure, ZOMBIE_TALL, type Figure } from "@/features/z
 import { beamIn, beaming } from "@/features/hub/sandui/beam";
 import { simulateShot, MOMENTUM_SIM_SPEC, type Caliber, type HitZone, type MomentumHit, type Mob } from "@/features/play/momentumKnockback";
 import type { ModelStage } from "../viewer";
+import { CRAWL_PACE, crawlSpeed, crawlStroke, zombieLegLoss } from "@/features/creatures/brain";
 
 const SPAWN_OUT = 20;
 const FLOW_RADIUS = 32;
@@ -219,7 +220,9 @@ export class ZombieMode {
     if (gap > reach - 0.05) {
       /* Along the field (round walls and up steps), straight on once close or when the field has no way. */
       const dir = gap < 2.5 ? [dx / gap, dz / gap] : (this.flow ? flowDir(this.flow, z.p.x, z.p.z) : null) ?? [dx / gap, dz / gap];
-      const want = Math.min(z.speed * dt, gap - (reach - 0.05));
+      /* 🧟 WAVE23: a crawler drags itself on in pulls (each arm's stroke surges it on, the reach between slows it) */
+      const surge = z.body.crawling ? crawlStroke(z.fig.phase).surge : 1;
+      const want = Math.min(z.speed * surge * dt, gap - (reach - 0.05));
       let nx = z.p.x + dir[0]! * want, nz = z.p.z + dir[1]! * want;
       /* Keep 0.6 apart: no zombie walks into another. */
       for (const o of live) {
@@ -273,7 +276,10 @@ export class ZombieMode {
          couldn't stop, a leg shot) forward onto their face toward the shooter */
       if (!z.alive) { f.root.rotateOnWorldAxis(z.joltAxis, z.tip * (z.dieT * (Math.PI / 2) * 0.98 + z.jolt * 0.5 * (1 - z.dieT))); if (z.jolt > 0) z.jolt = Math.max(0, z.jolt - real * 2.5); continue; }
       /* It comes in by the teleport-in (feet up), then stands its rise out still: no sinking into the ground here. */
+      /* 🧟 WAVE23: both legs blown off by a wound (the Ray Gun's splash hides them): it goes down and crawls */
+      if (!z.body.crawling && legGone(f.legL) && legGone(f.legR)) this.toCrawl(z);
       poseFigure(f, { tier: z.tier, moved: z.moved, crawl: z.body.crawling, rise: 0, swipe: z.swipeT > 0 ? 1 - z.swipeT : 0, t: this.clock });
+      if (z.body.crawling) crawlPose(f);
       if (z.hitFlash > 0) z.hitFlash = Math.max(0, z.hitFlash - real * 4);
       /* 🌍 SANDWORLD: the body thrown back about the axis across the shot, springing up again */
       if (z.jolt > 0) { f.root.rotateOnWorldAxis(z.joltAxis, z.tip * z.jolt * 0.55 * Math.cos(Math.min(1, z.jolt) * 0.5)); z.jolt = Math.max(0, z.jolt - real * 2.2); this.stage.isDirty = true; }
@@ -357,7 +363,7 @@ export class ZombieMode {
     /* a leg still takes the whole round: it can be shot off however low the body is */
     if (take < dmg && (part === "leg_l" || part === "leg_r")) { const k = part === "leg_l" ? "legL" : "legR"; z.body[k] = Math.max(0, z.body[k] - (dmg - take)); if (!z.body.crawling && z.body.legL <= 0 && z.body.legR <= 0) { z.body.crawling = true; r.legsLost = true; } }
     this.points += r.points;
-    if (r.legsLost) { const c = R.withTier("crawl", Math.random, this.N); z.tier = "crawl"; z.speed = c.speed; }
+    if (r.legsLost) this.toCrawl(z);
     if (r.killed) {
       z.alive = false;
       for (const e of R.zombieDied(this.d, this.N, r.points)) {
@@ -453,9 +459,39 @@ export class ZombieMode {
         const at = hit?.point ?? new THREE.Vector3(z.p.x, z.p.y + 0.6 * ZOMBIE_TALL, z.p.z);
         const part: R.Part = hit?.zone === "head" ? "head" : hit?.zone === "body" ? "body" : this.partOf(z, at);
         const dmg = Math.max(1, Math.round(hit?.damage ?? 40 * by));
+        /* 🧟 WAVE23 (J: "powerful enough to take legs off zombies … and force them to crawl"): the Ray Gun's splash
+           that took its legs (gun.ts sends those as a limb hit) drops it to a crawl; only the kill ends it */
+        if (hit?.caliber === "raygun" && hit.zone === "limb" && by < 1e5 && zombieLegLoss("crawling", true) === "crawl") this.toCrawl(z);
         this.applyHit(z, part, dmg, at, new THREE.Vector3(dir[0], 0, dir[1]), !!hit?.burst || by >= 1e5, hit?.caliber);
       },
     }));
+  }
+
+  /**
+   * 🧟 WAVE23: a zombie whose legs are gone: both legs at nothing, down on its belly (the crawl pose), its own pace cut
+   * to CRAWL_PACE. Once only (its speed is never cut twice).
+   */
+  private toCrawl(z: Z) {
+    if (!z.alive) return;
+    z.body.legL = 0; z.body.legR = 0;
+    if (z.tier === "crawl" && z.body.crawling) return;
+    const was = z.speed;
+    z.body.crawling = true; z.tier = "crawl"; z.speed = crawlSpeed(was);
+    this.stage.isDirty = true;
+  }
+  /** For a test or a script: the n-th zombie up loses both legs (what the Ray Gun's splash does), as it would in play. */
+  severLegsNth(n: number): { id: number; speed: number; was: number; crawl: boolean } | null {
+    const z = this.zs.filter((x) => x.alive && x.rise <= 0)[n];
+    if (!z) return null;
+    const was = z.speed; this.toCrawl(z);
+    return { id: z.id, speed: z.speed, was, crawl: z.body.crawling };
+  }
+  /** For a test: how a crawler is posed now (torso height over its feet, its tip forward, its arms). */
+  crawlNow(id: number): { torsoY: number; tilt: number; armL: number; armR: number; legs: boolean; pace: number } | null {
+    const z = this.zs.find((x) => x.id === id && x.alive);
+    if (!z || !z.body.crawling) return null;
+    const f = z.fig;
+    return { torsoY: f.rig.position.y, tilt: f.rig.rotation.x, armL: f.armL.rotation.x, armR: f.armR.rotation.x, legs: f.legL.visible || f.legR.visible, pace: CRAWL_PACE };
   }
 
   /** For a test or a script: a shot at the n-th zombie up (by id order) on a part. */
@@ -470,4 +506,27 @@ export class ZombieMode {
     this.zs = []; this.labels = [];
     this.stage.isDirty = true;
   }
+}
+
+/** 🧟 WAVE23: a leg with nothing of it left to see (the wounds hid it when it was blown off). */
+function legGone(leg: THREE.Object3D): boolean {
+  if (!leg.visible) return true;
+  let seen = false;
+  leg.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) seen = true; });
+  return !seen;
+}
+/**
+ * 🧟 WAVE23 (J: "force them to crawl"): the live arm-pull crawl, over the figure's belly pose: the torso down at the
+ * ground, tipped forward flat, the arms reaching and pulling in turn, the body lurching on each pull and rolling toward
+ * the pulling arm, the head up to see where it goes.
+ */
+function crawlPose(f: Figure) {
+  const c = crawlStroke(f.phase);
+  f.rig.rotation.x = c.tilt;
+  f.rig.rotation.z = c.roll;
+  f.rig.position.set(0, c.torsoY, -0.75 + c.lurch);
+  f.legL.visible = f.legR.visible = false;
+  f.armL.rotation.set(c.armL, 0, 0.1);
+  f.armR.rotation.set(c.armR, 0, -0.1);
+  f.head.rotation.x = -1.2;
 }

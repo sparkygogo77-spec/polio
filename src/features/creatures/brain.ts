@@ -791,3 +791,86 @@ export function remove(w: World, c: Creature) {
   for (const o of w.creatures) if (o.enemy === c.id) o.enemy = null;
   say(w, `${c.name} removed`);
 }
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * 🧟 WAVE23 MOBRULES (J, 21 Dec 2026: "why are my floating cities acting like animals"; "my cities are stil walking
+ * around"; "when swimming it needs to be placed in water, we need this 1 to 1"; "take legs off zombies or villagers and
+ * force them to crawl or die from leg loss as a villager"). Plain rules, no drawing, so Node runs them in a test
+ * (tests/zombie-crawl-mobs-w23.mjs) and the sandbox (`models/stage/life.ts`, `models/stage/zombies.ts`) uses the same.
+ * ------------------------------------------------------------------------------------------------------------------ */
+
+/** A name's words, lower case: split at spaces, marks and case changes ("NeonCity2" is neon, city, 2). */
+const wordsOfName = (s: string) => s.replace(/\.(glb|gltf|blend|bbmodel)$/i, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** Structure and item words: a model named with one of these is a thing, never an animal. */
+const STATIC_WORDS = /^(city|cities|citadel|neighbou?rhoods?|nuketown|cruise|cruiser|cruiseship|house|houses|building|buildings|tower|towers|bridge|bridges|wall|walls|prop|props|weapon|weapons|ring|rings|gauntlet|gauntlets|mask|masks)\d*$/;
+/**
+ * True for a city, a citadel, a neighbourhood (Nuketown), a cruise ship, a house or other building, a tower, a bridge, a
+ * wall, a prop, or an item (a `gun_` file, a weapon, a ring, a gauntlet, a mask): it never wanders, bobs, flees or
+ * thinks; it stays where it was put.
+ */
+export function isStaticPropOrStructure(nameOrKind: string): boolean {
+  if (!nameOrKind) return false;
+  if (/(^|[\\/\s])([a-z0-9]+_)*gun_/i.test(nameOrKind)) return true;
+  /* a model chat names its takes after its lane ("ringten", "city2"): the word without the take is read too */
+  return wordsOfName(nameOrKind).some((w) => STATIC_WORDS.test(w) || STATIC_WORDS.test(w.replace(/(ten|\d+)$/, "")));
+}
+
+/** Sea creatures that live in the water whatever they are doing. */
+const AQUATIC_WORDS = /^(megalodon|kraken|shark|sharks|whale|whales|leviathan|fish|fishes|eel|eels|stalker)\d*$/;
+/**
+ * A creature of the water: a megalodon, kraken, shark, whale, leviathan, fish, eel or water stalker; a crab only while
+ * it swims (a crab walks on the beach too). A structure never is (a cruise ship floats; it does not swim).
+ */
+export function isAquaticMob(name: string, swimming = false): boolean {
+  if (!name || isStaticPropOrStructure(name)) return false;
+  const words = wordsOfName(name);
+  if (words.some((w) => AQUATIC_WORDS.test(w) && (w !== "stalker" || words.includes("water")))) return true;
+  return swimming && words.some((w) => /^crabs?\d*$/.test(w));
+}
+
+/**
+ * Where a swimming creature's feet (its lowest point) go: in the water, 1 to 1. `y` is where it is now, `top` the
+ * water's top there (null: dry land, left as it is), `bed` the ground under the water, `tall` the body's height. Its
+ * whole body is kept under the top and above the bed; water shallower than the body: it lies on the bed.
+ */
+export function swimDepthY(y: number, top: number | null, bed: number, tall: number): number {
+  if (top === null || !Number.isFinite(top)) return y;
+  const highest = top - Math.max(0, tall);
+  return Math.max(bed, Math.min(y, highest));
+}
+
+/** A crawler goes at this share of its walking speed (J: legs off, it drags itself). */
+export const CRAWL_PACE = 0.35;
+/** How high a crawler's torso rides over the ground (blocks), and how far forward it is tipped (radians from upright). */
+export const CRAWL_TORSO_Y = 0.24;
+export const CRAWL_TILT = Math.PI / 2 - 0.12;
+/** The speed of a zombie that has just lost its legs: its own pace, cut to a crawl. */
+export function crawlSpeed(walking: number): number { return Math.max(0.05, walking * CRAWL_PACE); }
+/**
+ * One moment of the arm-pull crawl (`phase` in radians, a full stroke 2π): the arms reach and pull in turn (left out
+ * while right pulls in), the body lurches forward on each pull and rolls toward the pulling arm; `surge` scales the
+ * crawl speed this instant (its mean over a stroke is 1, so the pace stays CRAWL_PACE).
+ */
+export function crawlStroke(phase: number): { armL: number; armR: number; surge: number; roll: number; torsoY: number; tilt: number; lurch: number } {
+  const s = Math.sin(phase), pull = Math.abs(s);
+  return {
+    armL: Math.PI - 0.5 + s * 0.75,
+    armR: Math.PI - 0.5 - s * 0.75,
+    surge: 0.4 + 0.6 * (Math.PI / 2) * pull,
+    roll: s * 0.12,
+    torsoY: CRAWL_TORSO_Y + pull * 0.03,
+    tilt: CRAWL_TILT,
+    lurch: pull * 0.08,
+  };
+}
+
+/** What a villager's wound does to it: it collapses and dies on losing its legs (a villager never crawls). */
+export function villagerLegLoss(state: string | undefined, legsSevered = false): "die" | "stand" {
+  return state === "fatal_leg_loss" || state === "killed" || state === "crawling" || legsSevered ? "die" : "stand";
+}
+/** What a zombie's wound does to it: legs gone and it crawls on; only the kill ends it. */
+export function zombieLegLoss(state: string | undefined, legsSevered = false): "die" | "crawl" | "stand" {
+  if (state === "killed") return "die";
+  if (state === "crawling" || state === "fatal_leg_loss" || legsSevered) return "crawl";
+  return "stand";
+}

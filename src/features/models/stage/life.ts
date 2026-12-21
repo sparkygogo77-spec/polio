@@ -33,6 +33,31 @@ import { castCharacterShadows } from "@/features/creatures/biomegen";
 import { burnZoneOf, hitZoneOf, isVillagerName, standingVillager, standingVillagers, type StandingBurnStatus, type StandingHit, type StandingVillager } from "@/features/creatures/ragdoll";
 import type { BurnZone, Extinguisher, HeatSource } from "@/features/play/villagerBurn";
 import type { Caliber, HitZone } from "@/features/play/momentumKnockback";
+import { isAquaticMob, isStaticPropOrStructure, swimDepthY, villagerLegLoss } from "@/features/creatures/brain";
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * 🏙️ WAVE23 (J, 21 Dec 2026: "why are my floating cities acting like animals"; "my cities are stil walking around"): a
+ * city, building, prop or item in the middle is a thing: no life, no mind, no fight, no bob, no fleeing. Read from
+ * every name it has: the sandbox's, the scene's and its file's.
+ * ------------------------------------------------------------------------------------------------------------------ */
+function fileName(src: string): string {
+  let s = src;
+  try { for (let i = 0; i < 3 && /%[0-9a-f]{2}/i.test(s); i++) s = decodeURIComponent(s); } catch { /* as it came */ }
+  return s.split(/[\\/=?&]/).filter(Boolean).pop() ?? "";
+}
+/** All the names the first model goes by. */
+function mainNames(this: ModelStage): string {
+  return `${this.name ?? ""} ${this.world?.look.name ?? ""} ${this.root?.name ?? ""} ${fileName(this.src ?? "")}`;
+}
+/** 🏙️ WAVE23: is the first model a structure or prop (never alive)? */
+export function mainIsStatic(this: ModelStage): boolean {
+  return isStaticPropOrStructure(mainNames.call(this));
+}
+/** 🌊 WAVE23: is the first model a swimmer of the sea by its name (a shark, a kraken; a crab only when it swims)? */
+function mainAquatic(this: ModelStage): boolean {
+  const L = this.life, swimming = !!L && L.state === "move" && !!L.baseName && SWIM.test(L.baseName);
+  return isAquaticMob(mainNames.call(this), swimming);
+}
 
 /** J (03:16: "can i have realistically populated fish simmed"): schools by the water there is, one instanced mesh. */
 export function spawnFish(this: ModelStage, x: number, z: number) {
@@ -125,7 +150,7 @@ export function attack(this: ModelStage, id: string, target: string, kind: "figh
   const foe = this.foe(target);
   if (!foe || foe.dead() || target === id || this.guest(target)?.item || (target === "main" && this.mainIsItem())) return false;
   if (id !== "main") { const g = this.guest(id); if (!g || g.status.dead) return false; g.go(kind, foe); return true; }
-  if (!this.life || this.status.dead) return false;
+  if (!this.life || this.status.dead || mainIsStatic.call(this)) return false;
   this.mainTask = { kind, foe, left: kind === "fight" ? 60 : kind === "chase" ? 14 : 9, strike: 0 };
   this.dirty = true;
   return true;
@@ -172,7 +197,7 @@ export function stepMainTask(this: ModelStage, dt: number) {
 
 export function stepMainMind(this: ModelStage, t: number) {
   const L = this.life, w = this.world;
-  if (!L || !w) return;
+  if (!L || !w || mainIsStatic.call(this)) return;
   if (!this.mainMind) this.mainMind = new Mind(natureOf(`${this.mainName()} ${w.look.name}`, this.mainR), rng(41));
   const M = this.mainMind;
   M.mood = this.status.mood;
@@ -401,7 +426,7 @@ export function startLife(this: ModelStage, floor: boolean) {
   const w = this.world, root = this.root;
   this.life = null;
   /* 🏙️ CITY96: architecture never lives (its own loop plays as the file has it, travel and all). */
-  if (!w || !root || !this.mixer || !w.clips.length || this.mainIsScenery()) return;
+  if (!w || !root || !this.mixer || !w.clips.length || this.mainIsScenery() || mainIsStatic.call(this)) return;
   const prefix = (w.look.name.split("_")[0] ?? "").toLowerCase();
   let motion: THREE.Object3D | null = null;
   if (prefix) root.traverse((o) => { if (!motion && o.name.toLowerCase() === `${prefix}_motion`) motion = o; });
@@ -426,6 +451,9 @@ export function startLife(this: ModelStage, floor: boolean) {
     inPlace: new Map(), layer: new THREE.AnimationMixer(root), layers: new Map(), auto: true, travelled: 0,
   };
   this.lifeRest(1.5);
+  /* 🌊 WAVE23 (J: "when swimming it needs to be placed in water, we need this 1 to 1"): a sea creature set down on dry
+     land goes to the nearest water deep enough for it, and its home is there */
+  placeInWater.call(this);
   /* 🌫 SANDREAL3: a lantern or other item in the middle stands where it is: no mind of its own. */
   if (isItem(`${w.look.name} ${this.name}`, this.src ?? "")) this.life.auto = false;
 }
@@ -569,7 +597,7 @@ const patrols = new WeakMap<object, Patrol>();
 function mainMay(this: ModelStage, x: number, z: number): boolean {
   const gen = this.gen, w = this.world, L = this.life;
   if (!gen || !w || !L) return true;
-  const sh = sheetOf(w.look.name || ""), habitat = sh?.habitat ?? (w.water ? "water" : null);
+  const sh = sheetOf(w.look.name || ""), habitat = sh?.habitat ?? (w.water || mainAquatic.call(this) ? "water" : null);
   if (!habitat) return true;
   return mayBe(habitat, mainDepth.call(this, x, z), habitat === "water" ? mainNeed.call(this) : 1, L.sort.moves.some((n) => SWIM.test(n)));
 }
@@ -581,7 +609,31 @@ function mainDepth(this: ModelStage, x: number, z: number): number {
 /** 🐾 MOBWALK: is the first model a creature of the water (its sheet, or the world it came in)? */
 function mainOfWater(this: ModelStage): boolean {
   const w = this.world;
-  return !!w && (sheetOf(w.look.name || "")?.habitat === "water" || (!sheetOf(w.look.name || "") && w.water));
+  /* 🏙️ WAVE23: a floating city is in the water, never of it (it was held under and bobbed like a fish) */
+  if (!w || mainIsStatic.call(this)) return false;
+  return sheetOf(w.look.name || "")?.habitat === "water" || (!sheetOf(w.look.name || "") && w.water) || mainAquatic.call(this);
+}
+/**
+ * 🌊 WAVE23 (J: "when swimming it needs to be placed in water, we need this 1 to 1"): a creature of the water out on dry
+ * land is put in the nearest water deep enough for it (else any water), its whole body under the top and over the bed.
+ */
+export function placeInWater(this: ModelStage): boolean {
+  const gen = this.gen, w = this.world, L = this.life;
+  if (!gen || !w || !mainOfWater.call(this) || this.status.dead) return false;
+  const need = mainNeed.call(this);
+  let x = w.base.x, z = w.base.z;
+  if (mainDepth.call(this, x, z) <= 0.05) {
+    const wet = gen.nearestWater(x, z, need) ?? gen.nearestWater(x, z, 1);
+    if (!wet) return false;
+    [x, z] = wet;
+  }
+  const top = gen.waterAt(x, z);
+  if (top === null) return false;
+  const rest = restTall.get(w.look), tall = rest !== undefined ? rest * this.sized : need;
+  w.base.set(x, swimDepthY(w.base.y, top, gen.groundAt(x, z), Math.min(tall, top - gen.groundAt(x, z))), z);
+  if (L) { L.home.copy(w.base); if (L.target && !mainMay.call(this, L.target[0], L.target[1])) L.target = [x, z]; }
+  this.dirty = true;
+  return true;
 }
 /** 🐾 MOBWALK: how tall the first model stands at rest at size 1 (measured once, the first time it is asked). */
 const restTall = new WeakMap<object, number>();
@@ -604,6 +656,8 @@ export function stepLife(this: ModelStage, dt: number) {
   const L = this.life, w = this.world, root = this.root;
   if (!L || !w || !root || this.status.dead) return;
   const pace = this.mixer?.timeScale ?? 1, t = dt * pace;
+  /* 🦵 WAVE23 (J: "die from leg loss as a villager"): a villager whose legs were blown off goes down dead at once */
+  if (villagerLegsGone.call(this)) { villagerWound.call(this, "main", "fatal_leg_loss", true); return; }
   /* 🔥 WIRE_STANDING_VILLAGER_BURN: a burning villager panics (runs off flailing), drops and rolls (stops), or pats. */
   const V = mainVillager.call(this), burnNow = V?.burn ? burnStatus.get(V) : undefined;
   if (burnNow?.ai === "panic_sprint" && L.state !== "move" && !this.mainTask) this.lifeMove();
@@ -982,4 +1036,45 @@ function stepGuestVillagers(this: ModelStage, dt: number) {
     if (!g || g.status.dead || !this.guests.includes(g) || g.root !== v.root) { v.dispose(); all.delete(id); continue; }
     burnHurt.call(this, v, v.step(dt, this.gen ? (x, z) => this.groundAt(x, z) : undefined), (by) => { g.hurt(by); });
   }
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * 🦵 WAVE23 (J: "powerful enough to take legs off zombies or villagers and force them to crawl or die from leg loss as
+ * a villager"): a villager never crawls. Its legs gone (the Ray Gun splash's `fatal_leg_loss`, or a wound that blew both
+ * off), it collapses and dies there and then: no standing, no walking on.
+ * ------------------------------------------------------------------------------------------------------------------ */
+const LEG = /(^|[^a-z])(leg|legs|thigh|shin|calf|foot|feet)([^a-z]|$)|leg_?[lr]$|^(left|right)_?leg/i;
+/** Is a node, or anything over it, hidden? */
+const hiddenUp = (o: THREE.Object3D | null) => { for (let x = o; x; x = x.parent) if (!x.visible) return true; return false; };
+/** 🦵 WAVE23: the first model is a villager with every leg it had hidden (blown off by the wounds). */
+function villagerLegsGone(this: ModelStage): boolean {
+  const root = this.root;
+  if (!root || this.status.dead || !isVillagerName(`${this.mainName()} ${root.name}`)) return false;
+  const legs: THREE.Object3D[] = [];
+  root.traverse((o) => { if (o !== root && LEG.test(o.name) && !(o.parent && LEG.test(o.parent.name))) legs.push(o); });
+  return legs.length > 0 && legs.every(hiddenUp);
+}
+/**
+ * 🦵 WAVE23: a wound's outcome on a villager ("main" or a guest's id): leg loss (`fatal_leg_loss`, crawling, legs
+ * severed) kills it at once: it collapses (its death clip, its fall) where it stands. True when it died of it.
+ */
+export function villagerWound(this: ModelStage, id: string, state: string, legsSevered = false): boolean {
+  if (villagerLegLoss(state, legsSevered) !== "die") return false;
+  if (id === "main") {
+    const root = this.root;
+    if (!root || this.status.dead || !isVillagerName(`${this.mainName()} ${root.name}`)) return false;
+    this.mainTask = null;
+    if (this.life) { this.life.target = null; this.life.state = "rest"; this.life.speed = 0; }
+    this.status.hp = 0; this.status.dead = true;
+    this.mainWhy = "lost its legs: died";
+    this.flashHurt(); if (this.world) this.world.hurtAt = performance.now();
+    this.dieNow();
+    this.dirty = true;
+    return true;
+  }
+  const g = this.guest(id);
+  if (!g || g.status.dead || !this.guests.includes(g) || !isVillagerName(`${g.name} ${g.url} ${g.root.name}`)) return false;
+  g.hurt(1e6);
+  this.dirty = true;
+  return g.status.dead;
 }
