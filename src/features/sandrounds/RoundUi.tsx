@@ -55,6 +55,7 @@ import { equipInSandbox, modelItem } from "@/features/play/inventory";
 import { frameLoop } from "@/core/lib/atRest";
 import { heldTarget } from "./heldRate";
 import { shouldAutoGreet } from "@/features/creatures/giant";
+import { useFloatModels } from "@/features/models/float/store";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", BG = "rgba(10,8,26,0.94)", NEW = "#46e6ff", MIXED = "#ffd166";
 const FONT = "600 11.5px Inter, system-ui, sans-serif";
@@ -115,6 +116,17 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       .map(d => ({kind:"question" as const, id:d.id, title:d.question, who:d.about, d})));
   }, [boardSlides, questions]);
   const [collapsed, collapse] = React.useState(false);
+  /* 🧹 WAVE22 (J: "remove this its bugging out my othe rmodel view i have opened and focused on"): the bar can be put away (×, a
+     small "Rounds" tab brings it back, remembered), and it stands aside by itself while another model view is the one picked:
+     no bar over that view, and its keys (← → ↑ ↓, 1-10, Space) are left to it. */
+  const [stowed, setStowed] = React.useState(false);
+  React.useEffect(() => { try { if (window.localStorage?.getItem("sandrounds:hidden") === "1") setStowed(true); } catch { /* private mode */ } }, []);
+  const putAway = (on: boolean) => { setStowed(on); try { window.localStorage?.setItem("sandrounds:hidden", on ? "1" : "0"); } catch { /* private mode */ } };
+  const [mine, setMine] = React.useState<string | null>(null);
+  React.useEffect(() => { setMine(wrap.current?.closest<HTMLElement>("[data-float-model]")?.dataset.floatModel ?? null); }, [wrap]);
+  const away = useFloatModels((s) => { const on = s.selected ?? s.focused; return !!mine && !!on && on !== mine && s.models.some((m) => m.id === on); });
+  const aside = React.useRef(false);
+  aside.current = away || stowed;
   const previews = useSandUi(s => s.windows.some(w => w.id==="chat-previews"));
   const { open, key: at, view, want, mix: mixes, marks: kept, shut, type: typed, three } = useSandRounds();
   const [icons, setIcons] = React.useState(false), [pic, setPic] = React.useState<string | null>(null), picSlide = pic ? slides.find((s) => s.id === pic) ?? null : null;
@@ -306,7 +318,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     const k = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
-      if (e.altKey || stage()?.flyer?.on || keysTaken()) return;
+      if (e.altKey || stage()?.flyer?.on || keysTaken() || aside.current) return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase()==="z" && undo.current) {
         e.preventDefault(); e.stopImmediatePropagation(); undo.current(); return;
       }
@@ -647,21 +659,28 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
         </div>
       ) : null}
 
-      <div ref={bar} data-sandrounds-bar="" data-markup-pass="" {...stop}
-        style={{position:"absolute", top:barTop, right:Math.max(8,edge,dots), zIndex:7, pointerEvents:"auto",
+      {stowed && !away ? (
+        <button type="button" data-sandrounds-unhide="" title="Bring the Sandrounds bar back" {...stop} onClick={() => putAway(false)} className="tactile"
+          style={{ ...key, position: "absolute", top: barTop, right: Math.max(8, edge, dots), zIndex: 7, pointerEvents: "auto", height: 24, padding: "0 8px", borderRadius: 12, background: BG }}><LayoutGrid size={13} color={NEW} />Rounds</button>
+      ) : null}
+      <div ref={bar} data-sandrounds-bar="" data-markup-pass="" data-away={away ? "1" : undefined} data-stowed={stowed ? "1" : undefined} hidden={away || stowed} {...stop}
+        style={{display:away || stowed ? "none" : undefined, position:"absolute", top:barTop, right:Math.max(8,edge,dots), zIndex:7, pointerEvents:"auto",
           width:collapsed?"fit-content":360, maxWidth:Math.max(120,free.w-free.left-Math.max(8,edge,dots)-8),
           background:BG, border:`1px solid ${EDGE}`, borderRadius:14, boxShadow:"0 8px 24px var(--bg)", color:INK, font:FONT}}>
-        <Button type="button" variant="ghost" size="sm" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}
-          className="w-full justify-between gap-3 px-3 text-plain" style={{color:INK}}>
-          <LayoutGrid size={14} color={NEW}/> Sandrounds
-          <span className="min-w-0 flex-1 truncate text-left" style={{color:DIM}}>{now?.title || slides.length+" open"}</span>
-          {collapsed ? "＋" : "−"}
-        </Button>
+        <span className="flex min-w-0 items-center" style={{ gap: 2, paddingRight: 4 }}>
+          <Button type="button" variant="ghost" size="sm" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}
+            className="min-w-0 flex-1 justify-between gap-2 px-3 text-plain" style={{color:INK}}>
+            <LayoutGrid size={14} color={NEW}/> Sandrounds
+            <span className="min-w-0 flex-1 truncate text-left" style={{color:DIM}}>{now?.title || slides.length+" open"}</span>
+            {collapsed ? "＋" : "−"}
+          </Button>
+          <button type="button" data-sandrounds-hide="" aria-label="Put the Sandrounds bar away" title="Put the Sandrounds bar away (a small Rounds tab brings it back)" onClick={() => putAway(true)} className="tactile opacity-60 hover:opacity-100" style={{ ...key, flex: "none", width: 22, height: 22, padding: 0, justifyContent: "center", background: "transparent", border: 0 }}><X size={13} /></button>
+        </span>
         <div style={{display:collapsed?"none":"flex", flexWrap:"wrap", alignItems:"center", gap:6, padding:8,
           maxHeight:"min(32vh, 240px)", overflow:"auto", overscrollBehavior:"contain", borderTop:`1px solid ${EDGE}`}}>
           {open && view === "one" && !inHand ? <LayoutChoice/> : null}
           {rounds.length || open ? (
-            <span className="flex min-w-0 items-center" style={{ gap: 3 }} role="group" aria-label="Questions">
+            <span className="flex min-w-0 flex-wrap items-center" style={{ gap: 3, maxWidth: "100%" }} role="group" aria-label="Questions">
               <button type="button" data-sandrounds-ask="-1" aria-label="The question before" title="The question before (↑)" style={key} onClick={() => live.current.ask(-1)}><ChevronLeft size={14} /></button>
               <button type="button" data-sandrounds-open="" title={now ? `${now.title}\nPress for the grid` : "Bring the newest round out over the anvil"} onClick={() => (open ? show(at, "grid") : live.current.ask(0))} style={{ ...key, maxWidth: slim ? 120 : 230, background: "rgba(255,209,102,.16)" }}><span className="truncate">{now ? now.title : "Rounds"}</span><span data-sandrounds-count="" style={{ color: DIM }}>{(() => { /* 🎛 SANDGUN3 (note 170: "instead of 95 options condense work down"): rounds grouped by their thing */ const subj = (r: { s: Slide }) => thingOf(r.s.title ?? ""), things = [...new Set(rounds.map(subj))], mine = now ? rounds.filter((r) => subj(r) === subj(now)) : [];
                 return open && now ? `${things.indexOf(subj(now)) + 1}/${things.length}${mine.length > 1 ? ` · ${mine.findIndex((r) => r.s.id === open) + 1}/${mine.length}` : ""}` : `${things.length}`; })()}</span></button>
@@ -686,7 +705,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
           {open && types.length && !inHand ? <TypeTabs groups={types.length > 1 ? [...types, { name: "All", options: whole }] : types} on={typed[open] === "" ? "All" : groupOf(types, at)?.name ?? ""} onPick={(n) => pickType(n === "All" ? "" : n)} style={{ maxWidth: "100%" }} /> : null}
           {open && item ? <>
             {handOn ? <b data-sandrounds-hand={handOn.option} title={`Rating what is in your hand: ${handOn.label}. Hold the round's model again to rate the round`} className="flex min-w-0 items-center truncate" style={{ gap: 4, maxWidth: slim ? 150 : 260, padding: "0 3px" }}><Hand size={14} color={NEW} />{handOn.label}</b> : null}
-            <span className="flex min-w-0 items-center" style={{ gap: 3, ...(handOn ? { display: "none" } : null) }} role="group" aria-label="Options">
+            <span className="flex min-w-0 flex-wrap items-center" style={{ gap: 3, maxWidth: "100%", ...(handOn ? { display: "none" } : null) }} role="group" aria-label="Options">
               <button type="button" data-sandrounds-step="-1" aria-label="The option before" title="The option before (←)" style={key} onClick={() => live.current.step(-1)}><ChevronLeft size={14} /></button>
               {/* 🎛 SANDGUN3 (J, 16 Dec, note 170: "give me the abcd options up here"): one chip each, edged in the colour of its score */}
               {tucked > 0 && <button type="button" data-review-hidden={tucked} aria-pressed={revealLow} style={key}

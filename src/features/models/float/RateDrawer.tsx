@@ -3,7 +3,7 @@
 import { lowScore, nextReview } from "@/features/verdict/reviewOrder";
 import * as React from "react";
 import * as THREE from "three";
-import { ChevronDown, ChevronRight, GitCompare, LayoutGrid, Sparkles, Star, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, GitCompare, LayoutGrid, Sparkles, Star, X } from "lucide-react";
 import { useLive } from "@/features/agents/feed";
 import { modelTake } from "@/features/agents/shownOption";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -33,6 +33,7 @@ import { changesOf, findTake, partsFor, shownVersions, versionsOf, type DrawerRo
 import { RoundDiffBar, type RoundDiffBarProps } from "../RoundDiffBar";
 import type { ModelVersion } from "../roundDiff";
 import { post } from "@/features/agents/panel/MessageVoid";
+import { groupByModel, pickFamily, stepVersion } from "./modelVersionNav";
 
 /* 🔁 ROUNDDIFF (J [419] "let me scrap whole rounds at once for retry from other inspo", [366] "differences in updates in
    floating boxes off to the sides", [688] "see what each version improved over the other, track my highest rated pieces").
@@ -216,8 +217,18 @@ export function RateDrawer({ Toolbar, stage, name, open, setOpen: setOpenRaw, on
   const [older, setOlder] = React.useState(false);
   const scoreOf = useScores();
   const [reveal, setReveal] = React.useState(false);
-  const kept = all.filter(v => !lowScore(scoreOf(v)));
-  const { shown, hidden } = shownVersions(reveal ? all : kept, older);
+  /* 🧹 WAVE22 (J: "make everything navigatable by the model before versions"): a round that combined models no longer
+     mixes their versions: the model first (its chips), then its own versions, newest first, each rated where it was. */
+  const families = React.useMemo(() => groupByModel(all), [all]);
+  const [familyPick, setFamilyPick] = React.useState<string | null>(null);
+  React.useEffect(() => { setFamilyPick(null); }, [cleanName]);
+  const family = pickFamily(families, familyPick);
+  const mine = React.useMemo(() => (family ? family.versions.map((x) => x.v) : all), [family, all]);
+  const numberOf = React.useMemo(() => new Map(family?.versions.map((x) => [x.v, x.n] as const) ?? []), [family]);
+  const kept = mine.filter(v => !lowScore(scoreOf(v)));
+  const { shown, hidden } = shownVersions(reveal ? mine : kept, older);
+  const inFamily = mine.find((v) => v.current) ?? null;
+  const stepIn = (by: number) => { if (!family) return; const next = stepVersion(family, inFamily ? `${inFamily.round}:${inFamily.key}` : null, by); if (next && !next.current) pickVersion(next); };
   const onLow = () => {
     setReveal(false);
     const next = nextReview(all, all.findIndex(v => v.current), 1, v => v.current ? 1 : scoreOf(v));
@@ -314,30 +325,50 @@ export function RateDrawer({ Toolbar, stage, name, open, setOpen: setOpenRaw, on
         </section>
       ) : null}
       {all.length ? (
-        <section data-rate-drawer-versions={all.length} className="flex flex-col gap-1.5 rounded-xl p-2.5" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
-          <div className="flex items-center justify-between">
-            <b className="text-[11px] uppercase tracking-wide" style={{ color: DIM }}>Versions ({all.length})</b>
-            <span className="text-[10px]" style={{ color: DIM }}>newest first</span>
+        <section data-rate-drawer-versions={mine.length} data-rate-drawer-models={families.length} className="flex flex-col gap-1.5 rounded-xl p-2.5" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
+          {families.length > 1 ? (
+            <div role="radiogroup" aria-label="Pick the model, then its version" data-rate-drawer-family-list="" className="flex flex-wrap gap-1">
+              {families.map((f) => {
+                const on = f.id === family?.id, best = Math.max(0, ...f.versions.map(({ v }) => scoreOf(v) ?? 0));
+                return (
+                  <button key={f.id} type="button" role="radio" aria-checked={on} data-rate-drawer-family={f.id} onClick={() => { setFamilyPick(f.id); setOlder(false); }}
+                    title={`${f.label}: ${f.versions.length} version${f.versions.length === 1 ? "" : "s"}${best ? ` · best ${best}/10` : ""}${f.current ? " · in view" : ""}`}
+                    className="tactile inline-flex max-w-full items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold"
+                    style={{ height: 24, color: INK, background: on ? "rgba(128,112,255,.3)" : "rgba(255,255,255,.05)", border: `1px solid ${on ? "rgba(190,175,255,.8)" : "rgba(255,255,255,.12)"}` }}>
+                    <span className="min-w-0 truncate" style={{ maxWidth: 120 }}>{f.label}</span>
+                    <span style={{ color: DIM }}>{f.versions.length}</span>
+                    {f.current ? <span aria-hidden style={{ width: 6, height: 6, borderRadius: 3, background: "#8fd0ff" }} /> : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          <div className="flex items-center justify-between gap-1">
+            <b className="min-w-0 truncate text-[11px] uppercase tracking-wide" style={{ color: DIM }}>{families.length > 1 && family ? `${family.label} · ` : ""}Versions ({mine.length})</b>
+            {mine.length > 1 ? (
+              <span className="flex shrink-0 items-center gap-0.5">
+                <button type="button" data-rate-drawer-ver="-1" aria-label="The version before" title="The version before" onClick={() => stepIn(1)} className="tactile inline-flex size-6 items-center justify-center rounded-md" style={{ border: `1px solid ${EDGE}` }}><ChevronLeft className="size-3.5" /></button>
+                <button type="button" data-rate-drawer-ver="1" aria-label="The next version" title="The next version" onClick={() => stepIn(-1)} className="tactile inline-flex size-6 items-center justify-center rounded-md" style={{ border: `1px solid ${EDGE}` }}><ChevronRight className="size-3.5" /></button>
+              </span>
+            ) : <span className="text-[10px]" style={{ color: DIM }}>newest first</span>}
           </div>
-          {all.length > kept.length && <button type="button" data-versions-low={all.length - kept.length} aria-pressed={reveal} onClick={() => setReveal(v => !v)}
-            style={{ color: "#ffc39f", textAlign: "left", fontSize: 12 }}>{reveal ? "Hide low ratings" : "Show " + (all.length - kept.length) + " rated 1–3"}</button>}
-          {shown.map((v, index) => {
-            const sc = scoreOf(v);
+          {mine.length > kept.length && <button type="button" data-versions-low={mine.length - kept.length} aria-pressed={reveal} onClick={() => setReveal(v => !v)}
+            style={{ color: "#ffc39f", textAlign: "left", fontSize: 12 }}>{reveal ? "Hide low ratings" : "Show " + (mine.length - kept.length) + " rated 1–3"}</button>}
+          {shown.map((v) => {
+            const sc = scoreOf(v), n = numberOf.get(v);
             return (
-              <React.Fragment key={v.round + ":" + v.key}>
-              {shown[index - 1]?.round !== v.round && <b data-version-group={v.round} className="truncate text-[11px]" style={{ color: DIM }}>{v.title || v.round}</b>}
-              <button type="button" data-rate-drawer-row={`${v.round}:${v.key}`} aria-current={v.current ? "true" : undefined}
-                onClick={() => { if (!v.current) pickVersion(v); }} title={v.current ? "In view" : "Press to see it here"}
+              <button key={v.round + ":" + v.key} type="button" data-rate-drawer-row={`${v.round}:${v.key}`} data-version-n={n ?? ""} aria-current={v.current ? "true" : undefined}
+                onClick={() => { if (!v.current) pickVersion(v); }} title={`${v.title || v.round}${v.current ? " · in view" : " · press to see it here"}`}
                 className="tactile flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors"
                 style={{ minHeight: 34, background: v.current ? "rgba(128,112,255,.24)" : "rgba(255,255,255,.04)", border: `1px solid ${v.current ? "rgba(190,175,255,.65)" : "rgba(255,255,255,.1)"}` }}>
-                <b className="shrink-0 text-[12px]">{v.label}</b>
-                <span className="min-w-0 flex-1 truncate text-[11px]" style={{ color: DIM }}>{v.title}</span>
+                <b className="shrink-0 text-[12px]">{n != null ? `v${n}` : v.label}</b>
+                <span className="min-w-0 flex-1 truncate text-[11px]" style={{ color: DIM }}>{n != null ? `${v.label} · ` : ""}{v.title}</span>
                 <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold" style={{ color: sc ? "#10081c" : DIM, background: sc ? scoreColour(sc) : "rgba(255,255,255,.06)" }}>{sc ? `${sc}/10` : "—"}</span>
-              </button></React.Fragment>
+              </button>
             );
           })}
           {hidden ? <button type="button" data-rate-drawer-older={hidden} onClick={() => setOlder(true)} className="tactile mt-0.5 rounded-lg text-[11px]" style={{ height: 28, color: DIM, border: `1px dashed ${EDGE}` }}>Show {hidden} older (kept, not shown)</button> : null}
-          {older && all.length > 5 ? <button type="button" data-rate-drawer-prune="" onClick={() => setOlder(false)} className="tactile mt-0.5 rounded-lg text-[11px]" style={{ height: 28, color: DIM, border: `1px dashed ${EDGE}` }}>Hide the older ones</button> : null}
+          {older && mine.length > 5 ? <button type="button" data-rate-drawer-prune="" onClick={() => setOlder(false)} className="tactile mt-0.5 rounded-lg text-[11px]" style={{ height: 28, color: DIM, border: `1px dashed ${EDGE}` }}>Hide the older ones</button> : null}
         </section>
       ) : null}
     </aside>
