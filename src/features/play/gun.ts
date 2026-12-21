@@ -31,7 +31,8 @@ import type { HandPassNow } from "../models/select/held";
 import { HandLamp, wearSet, type Worn } from "./gunSet.ts";
 import { hear, loadThing, shoot } from "@/features/soundear/ear";
 import { GUN_CUES, isGun, thingOf } from "@/features/soundear/earRules";
-import { useTune } from "../models/anvil/tune";
+import { useTune, partWords, partOff } from "../models/anvil/tune";
+import { SniperAds } from "./SniperAdsPanel";
 import { postFeel } from "@/features/playtest/feel/bus";
 import { energyAt, shotMotion, shotPattern } from "./shotPattern";
 import { Damage, blastHurt, blastRadius, materialOf, propagate, type Material } from "./shred.ts";
@@ -136,6 +137,7 @@ const seenAt = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = o; p
 
 /** 🔊 SOUNDEAR: the gun's sounds: its kind's own (`soundear/earRules.ts`), near or indoors by where you stand, quiet through a can. */
 class GunAudio {
+  constructor(private ads: SniperAds) {}
   played: string[] = [];
   kind = "gun_pistol";
   load(name: string) { this.kind = thingOf(name)?.id ?? "gun_pistol"; if (!isGun(this.kind)) this.kind = "gun_pistol"; loadThing(this.kind); }
@@ -143,7 +145,9 @@ class GunAudio {
     this.played.push(name);
     if (this.played.length > 30) this.played.shift();
     /* a can brings the loudness to half or under: it has its own shot, so only what he moved from there is left to turn */
-    if (name === "shot") { const can = gain <= 0.5; shoot(this.kind, { gain: can ? Math.min(1.6, gain / 0.4) : gain / 0.9, rate, silenced: can, from: "hand" }); return; }
+    const mix = this.ads.sample;
+    if (name === "shot") { const can = gain <= 0.5; shoot(this.kind, { gain: (can ? Math.min(1.6, gain / 0.4) : gain / 0.9) * (mix?.shot ?? 1), rate, silenced: can, from: "hand" }); return; }
+    if (mix) gain *= at ? mix.ambient : mix.handling;
     hear(`${this.kind}/${name}`, { gain, rate, at, from: "hand" });
   }
 }
@@ -202,13 +206,20 @@ export class GunPlay {
   readonly debris = new Debris(360);
   shred = BLAST_STATS();
   /** 💥 BLAST96 (tests): fire as this gun family's name instead of the model in hand (null: the model's own). */
-  as: string | null = null;
+  private alias: string | null = null;
+  get as() { return this.alias; }
+  set as(name: string | null) { this.alias = name; this.syncSight(); }
+  private syncSight() {
+    const optic = partOff(this.url).includes("sight") ? "off" : partWords(this.url, "sight");
+    this.ads.equip(this.gunName(), optic, !!this.worn.dot);
+  }
   private tex = { spark: dotTexture("#ffd27a"), blood: dotTexture("#c0392b"), puff: puffTexture() };
   private caseGeo = new THREE.BoxGeometry(0.03, 0.03, 0.065);
   private caseMat = new THREE.MeshStandardMaterial({ color: 0xd1a54a, metalness: 0.85, roughness: 0.32 });
   private holeGeo = craterGeometry();
   private holeMat: THREE.MeshBasicMaterial;
-  readonly audio = new GunAudio();
+  private ads = new SniperAds();
+  readonly audio = new GunAudio(this.ads);
   private hud: HTMLDivElement | null = null;
   private hudHost: HTMLElement | null = null;
   private flashUntil = 0;
@@ -272,6 +283,7 @@ export class GunPlay {
     this.unwear ??= useTune.subscribe((a, b) => { if (a.all !== b.all) this.wear(); });
     if (t === this.take && url === this.url && this.model) { this.wear(); return; }
     this.cancelFire();
+    this.ads.hide();
     this.take = t; this.url = url; setGunInHand(url);
     this.settings();
     this.wear();
@@ -345,6 +357,7 @@ export class GunPlay {
     this.lamp.set(this.fx, this.shown ? this.worn.light : null);
     this.eyeAt.copy(v3(this.fit.sight));
     const dot = this.worn.dot;
+    this.syncSight();
     /* 🔦 LABFIX: aimed, the point looked through is on the view's axis (no drop to take back out): the dot is in the middle */
     if (dot) this.eyeAt.y = dot.y;
     this.onChange?.();
@@ -364,7 +377,7 @@ export class GunPlay {
   }
   file() { return this.url; }
   /** The world view's narrowing while aiming (a multiplier on the FOV). */
-  zoom() { return 1 - (1 - 1 / this.worn.tune.zoom) * this.aim; }
+  zoom() { return this.ads.sample?.zoom ?? 1 - (1 - 1 / this.worn.tune.zoom) * this.aim; }
 
   private shoot(ctx: GunCtx, settings: GunSettings) {
     this.audio.play("shot", this.worn.tune.volume, 0.97 + Math.random() * 0.06);
@@ -800,8 +813,12 @@ export class GunPlay {
     const turn = this.looking.step(dt * pace, this.playing, this.actions.get(this.playing)?.getClip().duration ?? 2.4);
     /* aim */
     const aimTo = (this.aimWant || this.locked) ? 1 : 0;
-    this.aim += (aimTo - this.aim) * (1 - Math.exp(-dt * 14 * this.worn.tune.aim));
-    if (Math.abs(this.aim - aimTo) < 1e-3) this.aim = aimTo;
+    const ads = this.shown && !this.outside ? this.ads.frame(this, !!aimTo, dt) : undefined;
+    if (ads) this.aim = ads.aim;
+    else {
+      this.aim += (aimTo - this.aim) * (1 - Math.exp(-dt * 14 * this.worn.tune.aim));
+      if (Math.abs(this.aim - aimTo) < 1e-3) this.aim = aimTo;
+    }
     /* the kick */
     const kicking = this.recoil.step(dt);
     const cam = ctx.camera;
@@ -812,7 +829,7 @@ export class GunPlay {
     cam.rotateY(D(this.recoil.yaw * jolt * 0.5));
     this.lamp.aim(cam);
     /* the gun in the hand view */
-    const k = this.aim, e = k * k * (3 - 2 * k);
+    const k = this.aim, e = ads ? k : k * k * (3 - 2 * k);
     const sway = 1 - 0.7 * e;
     this.view.position.set(ctx.bob.x * sway, ctx.bob.y * sway, 0);
     this.view.rotation.set(-ctx.sway[0] * sway, -ctx.sway[1] * sway, 0, "ZXY");
@@ -821,6 +838,13 @@ export class GunPlay {
     this.view.position.x += breath.x * (1-e) * breathing;
     this.view.position.y += breath.y * (1-e) * breathing;
     this.view.rotation.z += breath.roll * breathing;
+    this.handCam.position.z = -(ads?.lean ?? 0);
+    if (ads) {
+      this.view.position.x += ads.x;
+      this.view.position.y += ads.y;
+      this.view.position.z += ads.pull + ads.z;
+      this.view.rotation.z += ads.tilt;
+    }
     const reload = /reload/i.test(this.playing) ? this.actions.get(this.playing) : null;
     const key = this.state.act === "reload_empty" ? "g_reload_empty" : "g_reload";
     const progress = this.state.busy() ? this.state.t / (this.state.len[key] || CLIP_S[key])
@@ -898,7 +922,7 @@ export class GunPlay {
   /** After the world: the hand pass (depth cleared), at 70°, with the studio light and reflections. */
   overlay(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
     if (!this.shown) return;
-    if (this.outside) { this.hudHost = renderer.domElement.parentElement; return; }
+    if (this.outside) { this.ads.hide(); this.hudHost = renderer.domElement.parentElement; return; }
     if (this.envFor !== renderer) {
       this.envFor = renderer;
       void import("three/examples/jsm/environments/RoomEnvironment.js").then(({ RoomEnvironment }) => {
@@ -909,6 +933,7 @@ export class GunPlay {
       }).catch(() => {});
     }
     this.hudHost = renderer.domElement.parentElement;
+    this.ads.attach(this.hudHost);
     this.handCam.aspect = camera.aspect;
     this.handCam.fov = HAND_FOV * (1 - 0.12 * this.aim);
     this.handCam.updateProjectionMatrix();
@@ -921,7 +946,7 @@ export class GunPlay {
 
   show(on: boolean) {
     /* put away after it was out: the lock goes with it (it is set before the gun is in the hand) */
-    if (this.shown && !on) this.locked = false;
+    if (this.shown && !on) { this.locked = false; this.ads.hide(); }
     if (this.shown !== on) this.lamp.set(this.fx, on ? this.worn.light : null);
     this.shown = on;
     this.fx.visible = on;
@@ -993,6 +1018,7 @@ export class GunPlay {
   }
 
   dispose() {
+    this.ads.hide();
     this.unwear?.(); this.unwear = null; setGunInHand(null);
     for (const f of this.live) f.obj.removeFromParent();
     this.live = [];

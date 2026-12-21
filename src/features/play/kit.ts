@@ -27,6 +27,7 @@ import { ShadowMe } from "./shadowMe";
 import type { Power } from "@/features/skins/doom/rig";
 import { DoomBeamLab } from "./doomBeamLab";
 import { MountainLiftLab } from "./mountainLift";
+import { SpecialWeaponsFx } from "./specialWeaponsFx";
 
 const D = THREE.MathUtils.degToRad;
 /** The lantern's place in the view (70° hand pass, metres in front of the eye), measured off J's screenshot: lower
@@ -141,6 +142,8 @@ export class PlayKit {
   /** 🎭 DOOM_BEAM_LAB: the Doom ability in hand ("gauntlet", "air", "lift" …), or "" for anything else. */
   ability() { return this.holdsPower() ? this.hotbar.held.take ?? "gauntlet" : ""; }
   private doomOn = false;
+  /** ⚡ SPECIAL_WEAPONS_FX: the ray gun's plasma rings and the Wunderwaffe's chain lightning, on top of the gun's round. */
+  readonly special = new SpecialWeaponsFx();
 
   constructor() {
     this.hand.name = "play_hand";
@@ -175,6 +178,7 @@ export class PlayKit {
   /** Puts the item in your hand: a lantern lower left (loaded once), a block in the fist. */
   setItem(item: HeldItem) {
     this.fistItem.clear();
+    this.special.arm(item.kind === "gun" ? `${item.id} ${item.label} ${item.url ?? ""}` : null);
     /* 🔨 ANVIL: bare hands: both fists up, they punch. */
     const bare = item.kind === "hand", power = item.kind === "power";
     this.motion.fists = bare;
@@ -456,6 +460,8 @@ export class PlayKit {
     this.gun.over = this.worn.over = this.lookOver;
     if (this.frozen || this.lookOver) this.gun.cancelFire();
     const gunBusy = gun ? this.gun.frame(this.gunCtx(ctx)!) : this.holdsWorn() ? this.worn.frame({ dt, sway: p.sway, bob: p.bob }) : false;
+    /* ⚡ SPECIAL_WEAPONS_FX: each new shot of a special gun adds its bolt, splash or chain and its sound */
+    const specialBusy = this.special.frame({ dt, camera, scene: ctx.scene, roots: [ctx.worldRoot, this.edits.group], creatures: ctx.creatures, shots: gun && this.special.special ? this.gun.info().shots : 0, firstPerson: this.hand.visible });
     /* 🎭 DOOMTEN: the light leaves your palms, after the view is where it will be. */
     let doomBusy = false;
     if (power || this.doomOn) {
@@ -471,7 +477,7 @@ export class PlayKit {
     }
     camera.updateMatrixWorld();
     const settling = Math.abs(p.sway[0]) + Math.abs(p.sway[1]) > 1e-4 || Math.abs(p.lantern[0]) + Math.abs(p.lantern[1]) > 1e-3 || p.swing > 0 || this.motion.bob > 1e-3;
-    return this.hotbar.held.id === "lab-ring" || this.night.targets.length > 0 || settling || busyBlocks || this.attacking || gunBusy || doomBusy;
+    return this.hotbar.held.id === "lab-ring" || this.night.targets.length > 0 || settling || busyBlocks || this.attacking || gunBusy || doomBusy || specialBusy;
   }
 
   /** Where the lantern is on screen (−1..1 across and up): its box's corners projected. Null when not shown. */
@@ -497,7 +503,7 @@ export class PlayKit {
       aim: this.aim ? { at: this.aim.at, face: this.aim.face, kind: this.aim.kind, dist: r(this.aim.dist) } : null,
       breaking: this.edits.breaking ? { t: r(this.edits.breaking.t), total: this.edits.breaking.total } : null,
       ...this.edits.stats, own: this.edits.own.size, hits: this.hits.length, frozen: this.frozen, over: !!this.lookOver,
-      gun: this.holdsGun() ? this.gun.info() : null, worn: this.holdsWorn() ? this.worn.info() : null, doom: this.holdsPower() ? this.doom.info() : null, ability: this.ability(), beamLab: this.beamLab.info(), lift: this.ability() === "lift" && this.lift ? { state: this.lift.engine.state } : null, shadow: this.me.root.visible,
+      gun: this.holdsGun() ? this.gun.info() : null, worn: this.holdsWorn() ? this.worn.info() : null, doom: this.holdsPower() ? this.doom.info() : null, ability: this.ability(), beamLab: this.beamLab.info(), lift: this.ability() === "lift" && this.lift ? { state: this.lift.engine.state } : null, shadow: this.me.root.visible, special: this.special.info(),
     };
   }
 
@@ -505,5 +511,5 @@ export class PlayKit {
     for (const mesh of [this.band,this.construct]) { mesh.removeFromParent(); mesh.material.dispose(); }
     this.band.geometry.dispose();
     for (const shape of Object.values(this.shapes)) shape.dispose();
-    this.night.dispose(); this.me.dispose(); this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); this.worn.dispose(); this.doom.dispose(); this.beamLab.dispose(); this.lift?.dispose(); }
+    this.night.dispose(); this.me.dispose(); this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); this.worn.dispose(); this.doom.dispose(); this.beamLab.dispose(); this.lift?.dispose(); this.special.dispose(); }
 }
