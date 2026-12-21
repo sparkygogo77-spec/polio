@@ -88,6 +88,9 @@ import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictur
 import { useChartLive } from "@/features/sizechart/live";
 import { takeRound, wildlife, type Round } from "@/features/previews/rounds";
 import { startWoundPlay } from "./woundRound";
+import * as THREE from "three";
+import { attachmentName } from "../anvil/gunParts";
+import { layoutPartLabels, spreadAttachmentPulls, type Vec3 } from "@/features/play/adsViewmodelRules";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -135,6 +138,101 @@ export type HookCtx = ReturnType<typeof hookCtx>;
 function installHook(page: () => Box | null) {
   const c = hookCtx(page);
   (window as unknown as { __floatModels?: unknown }).__floatModels = { ...boardHooks(c), ...marksHooks(c), ...flyHooks(c), ...sandboxHooks(c), ...placesHooks(c), ...takesHooks(c), ...fightsHooks(c), ...sensesHooks(c), ...oneViewHooks() };
+}
+
+/* ───────────── 🧩 FLOATING ATTACHMENT LABELS (J, 21 Dec 2026) ─────────────
+ * "lets make the attachment float separation better and each name should pop up with the part of the floating attachment
+ * or at least on hover". While the anvil's attachments float: spread them wider once (no crowding), and badge each part
+ * with its name: the hovered one only, or all of them with "Always show labels". The badges never take the pointer. */
+type FloatPartLike = { node: THREE.Object3D; pull: THREE.Vector3 };
+type FloatsLike = { open: boolean; parts: FloatPartLike[] };
+const spreadDone = new WeakSet<object>();
+const LABELS_KEY = "polio:float-labels-always";
+const LABEL_V = new THREE.Vector3(), LABEL_BOX = new THREE.Box3();
+
+/** The anvil's floats, read through its private field (stage/anvil.ts owns them; we only widen the pulls once). */
+function floatsOf(stage: ModelStage | null): FloatsLike | null {
+  const f = (stage?.anvil as unknown as { floats?: FloatsLike } | null | undefined)?.floats;
+  return f && Array.isArray(f.parts) ? f : null;
+}
+
+function widenFloats(f: FloatsLike) {
+  if (spreadDone.has(f) || !f.parts.length) return;
+  spreadDone.add(f);
+  const wide = spreadAttachmentPulls(f.parts.map(p => p.pull.toArray() as Vec3));
+  f.parts.forEach((p, i) => p.pull.fromArray(wide[i]!));
+}
+
+function AttachmentLabels({ getStage, host }: { getStage: () => ModelStage | null; host: React.RefObject<HTMLDivElement | null> }) {
+  const [always, setAlways] = React.useState(false);
+  const [labels, setLabels] = React.useState<{ name: string; x: number; y: number; ax: number; ay: number; hot: boolean }[]>([]);
+  const [on, setOn] = React.useState(false);
+  const mouse = React.useRef<{ x: number; y: number } | null>(null);
+  React.useEffect(() => { try { setAlways(localStorage.getItem(LABELS_KEY) === "1"); } catch { /* private mode */ } }, []);
+  React.useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const move = (e: PointerEvent) => { const r = el.getBoundingClientRect(); mouse.current = { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const leave = () => { mouse.current = null; };
+    el.addEventListener("pointermove", move); el.addEventListener("pointerleave", leave);
+    return () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerleave", leave); };
+  }, [host]);
+  React.useEffect(() => {
+    let frame = 0, last = "", wasOn = false;
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      const stage = getStage(), f = floatsOf(stage), el = host.current, root = stage?.anvil?.now?.root;
+      const open = !!(f?.open && stage && el && root);
+      if (open !== wasOn) { wasOn = open; setOn(open); }
+      if (!open) { if (last) { last = ""; setLabels([]); } return; }
+      widenFloats(f!);
+      const canvas = stage!.renderer.domElement.getBoundingClientRect(), box = el!.getBoundingClientRect();
+      const spots: { name: string; x: number; y: number; hot: boolean }[] = [];
+      const seen = new Set<string>();
+      for (const p of f!.parts) {
+        LABEL_BOX.setFromObject(p.node);
+        if (LABEL_BOX.isEmpty()) continue;
+        let mesh: THREE.Object3D | null = null;
+        p.node.traverse(o => { if (!mesh && o instanceof THREE.Mesh) mesh = o; });
+        const name = (mesh ? attachmentName(mesh, root!) : "") || p.node.name.replace(/[_-]+/g, " ") || "part";
+        if (seen.has(name)) continue;
+        seen.add(name);
+        // The part's screen box: its centre for the badge, its corners for hover.
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (let i = 0; i < 8; i++) {
+          LABEL_V.set(i & 1 ? LABEL_BOX.max.x : LABEL_BOX.min.x, i & 2 ? LABEL_BOX.max.y : LABEL_BOX.min.y, i & 4 ? LABEL_BOX.max.z : LABEL_BOX.min.z).project(stage!.camera);
+          const sx = (LABEL_V.x + 1) / 2 * canvas.width + canvas.left - box.left, sy = (1 - LABEL_V.y) / 2 * canvas.height + canvas.top - box.top;
+          minX = Math.min(minX, sx); maxX = Math.max(maxX, sx); minY = Math.min(minY, sy); maxY = Math.max(maxY, sy);
+        }
+        const m = mouse.current, pad = 6;
+        const hot = !!m && m.x >= minX - pad && m.x <= maxX + pad && m.y >= minY - pad && m.y <= maxY + pad;
+        spots.push({ name, x: maxX, y: (minY + maxY) / 2, hot });
+      }
+      const laid = layoutPartLabels(spots).map(l => ({ ...l, hot: spots.find(s => s.name === l.name)!.hot }));
+      const key = laid.map(l => `${l.name}:${Math.round(l.x)},${Math.round(l.y)},${l.hot ? 1 : 0}`).join("|");
+      if (key !== last) { last = key; setLabels(laid); }
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [getStage, host]);
+  if (!on) return null;
+  const shown = always ? labels : labels.filter(l => l.hot);
+  return <>
+    <svg data-float-attach-leaders="" className="pointer-events-none absolute inset-0 h-full w-full" style={{ zIndex: 4 }} aria-hidden>
+      {shown.map(l => <line key={l.name} x1={l.ax} y1={l.ay} x2={l.x} y2={l.y + 10} stroke="rgba(127,232,255,.7)" strokeWidth={1} />)}
+    </svg>
+    {shown.map(l => <div key={l.name} data-float-attach-label={l.name}
+      className="pointer-events-none absolute whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-white shadow-lg"
+      style={{ left: l.x, top: l.y, zIndex: 5, background: l.hot ? "rgba(20,110,150,.92)" : "rgba(12,18,26,.85)", border: "1px solid rgba(127,232,255,.55)" }}>{l.name}</div>)}
+    <button type="button" data-float-attach-labels={always ? "always" : "hover"} aria-pressed={always}
+      title="Show every floating part's name, or only the one under the pointer"
+      className="tactile absolute left-2 rounded-full px-2 py-0.5 text-[11px] text-white"
+      style={{ bottom: 44, zIndex: 6, background: always ? "rgba(20,110,150,.92)" : "rgba(12,18,26,.8)", border: "1px solid rgba(127,232,255,.45)" }}
+      onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}
+      onClick={() => { const next = !always; setAlways(next); try { localStorage.setItem(LABELS_KEY, next ? "1" : "0"); } catch { /* private mode */ } }}>
+      {always ? "Labels: always" : "Labels: on hover"}
+    </button>
+  </>;
 }
 
 function FloatModelView({ m, zoom, selected, focused, side = false }: { m: FloatModel; zoom: number; selected: boolean; focused: boolean; side?: boolean }) {
@@ -625,6 +723,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       title={side ? undefined : focused ? "Drag turns · Shift-drag, right or middle drag moves · wheel zooms" : undefined}
     >
       <div ref={host} data-float-canvas="" className="h-full w-full" />
+      <AttachmentLabels getStage={getStage} host={wrap} />
       {gallery.card}
       {/* 🎬 SIMONE (J: "too many views we need to merge"): ONE right-hand pane for every model in view: picker, source, verdict, controls, behaviour. */}
       {paneOn && rigOn ? <RigPane name={m.name} /> : null /* 🖼 SANDFRAME: its "Back to the world" gives the World pane back */}

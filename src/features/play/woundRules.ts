@@ -109,3 +109,107 @@ export function headBlocks(size: readonly [number, number, number]): { at: [numb
   }
   return out;
 }
+
+/* ───────────── ⚡ RAY GUN WOUNDS (J, 21 Dec 2026) ─────────────
+ * "mobs should be kind of hurt from the center but its a small zone of push and its powerful enough to take legs off
+ * zombies or villagers and force them to crawl or die from leg loss as a villager, body shots should push them back and
+ * send them flying but less mobs than splash damage" + "ray gun shot mobs should be blasted back with their arms flying
+ * off them in appropriate random disconnected directions but of course considering the momentum of my bullet".
+ * Blocks and blocks per second. Seeded, so a replay throws the same arms the same way. */
+export type V3 = [number, number, number];
+export type RayGunMob = { id: string; kind: string; at: V3; alive?: boolean };
+export type RayGunHit = {
+  mode: "splash" | "body";
+  /** Splash: the impact point. Body: the muzzle (or the bullet's last position). */
+  origin: V3;
+  bulletDir: V3;
+  /** Blocks per second; the Ray Gun's bolt is ~60. */
+  bulletSpeed?: number;
+  mobs: readonly RayGunMob[];
+  /** Body shots: who the bolt hit (else the mob nearest the line). */
+  targetId?: string;
+  splashRadius?: number;
+  seed?: number;
+};
+export type DetachedLimb = { part: "left_arm" | "right_arm" | "left_leg" | "right_leg"; velocity: V3; spin: V3 };
+export type RayGunOutcome = {
+  id: string; kind: string; distance: number; strength: number;
+  knockbackImpulse: V3; legsSevered: boolean; armsSevered: boolean;
+  state: "standing" | "staggered" | "crawling" | "fatal_leg_loss" | "blasted" | "killed";
+  alive: boolean; detached: DetachedLimb[];
+};
+
+const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul = (a: V3, s: number): V3 => [a[0] * s, a[1] * s, a[2] * s];
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
+const norm = (a: V3, fallback: V3 = [1, 0, 0]): V3 => { const l = len(a); return l > 1e-9 ? mul(a, 1 / l) : fallback; };
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const r3 = (a: V3): V3 => a.map(v => Math.round(v * 1000) / 1000) as V3;
+function rng(seed: number) {
+  let s = seed >>> 0 || 0x9e3779b9;
+  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+/** Undead and bone keep going on their arms; people bleed out. */
+function crawls(kind: string) { const s = madeOf(kind).stuff; return s === "dry" || s === "bone"; }
+/** Sideways (right-hand) and up for a direction, even a straight-up one. */
+function basis(dir: V3) {
+  const up: V3 = Math.abs(dir[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0];
+  const side = norm(cross(dir, up), [0, 0, 1]);
+  return { side, up: norm(cross(side, dir), [0, 1, 0]) };
+}
+
+export const RAYGUN_SPLASH_MAX = 6, RAYGUN_BODY_MAX = 2;
+
+export function resolveRayGunImpact(hit: RayGunHit): { mode: RayGunHit["mode"]; pushRadius: number; affected: RayGunOutcome[] } {
+  const dir = norm(hit.bulletDir), speed = Math.max(1, hit.bulletSpeed ?? 60), rand = rng(hit.seed ?? 1);
+  const { side, up } = basis(dir);
+  const living = hit.mobs.filter(m => m.alive !== false);
+  const limb = (part: DetachedLimb["part"], base: V3, sideSign: number, forward: number): DetachedLimb => {
+    // Forward share of the bolt's momentum + its own side + a random kick up/sideways: never back toward the shooter.
+    const lateral = (0.35 + rand() * 0.55) * sideSign, lift = 0.25 + rand() * 0.6, wobble = (rand() - 0.5) * 0.4;
+    const v = add(add(add(mul(dir, forward), mul(side, lateral * speed * 0.12)), mul(up, lift * speed * 0.12)), mul(base, wobble * speed * 0.05));
+    const fixed = dot(v, dir) <= 0 ? add(v, mul(dir, -dot(v, dir) + speed * 0.1)) : v;
+    return { part, velocity: r3(fixed), spin: r3([(rand() - 0.5) * 24, (rand() - 0.5) * 24, (rand() - 0.5) * 24]) };
+  };
+
+  if (hit.mode === "splash") {
+    const pushRadius = Math.max(0.75, Math.min(1.6, (hit.splashRadius ?? 3) * 0.35));
+    const near = living.map(m => ({ m, d: len(sub(m.at, hit.origin)) }))
+      .filter(x => x.d <= pushRadius).sort((a, b) => a.d - b.d).slice(0, RAYGUN_SPLASH_MAX);
+    const affected = near.map(({ m, d }): RayGunOutcome => {
+      const strength = Math.round((1 - d / pushRadius * 0.7) * 1000) / 1000; // 1 at the centre, 0.3 at the edge
+      const out = norm(sub(m.at, hit.origin), side);
+      const flat = norm([out[0], 0, out[2]], side);
+      const push = r3(add(add(mul(flat, 14 * strength), mul(up, 6 * strength)), mul(dir, 3 * strength)));
+      const legs = strength >= 0.45;
+      const base: RayGunOutcome = { id: m.id, kind: m.kind, distance: Math.round(d * 1000) / 1000, strength, knockbackImpulse: push,
+        legsSevered: false, armsSevered: false, state: "staggered", alive: true, detached: [] };
+      if (!legs) return base;
+      const crawl = crawls(m.kind);
+      return { ...base, legsSevered: true, state: crawl ? "crawling" : "fatal_leg_loss", alive: crawl,
+        detached: [limb("left_leg", flat, -1, speed * 0.25 * strength), limb("right_leg", flat, 1, speed * 0.25 * strength)] };
+    });
+    return { mode: "splash", pushRadius, affected };
+  }
+
+  // Body: the one it hit, and at most one right behind it on the bolt's line.
+  const along = (m: RayGunMob) => { const rel = sub(m.at, hit.origin), t = dot(rel, dir); return { t, off: len(sub(rel, mul(dir, t))) }; };
+  const target = living.find(m => m.id === hit.targetId) ?? living.map(m => ({ m, ...along(m) })).filter(x => x.t > 0 && x.off < 0.8).sort((a, b) => a.t - b.t)[0]?.m;
+  if (!target) return { mode: "body", pushRadius: 0, affected: [] };
+  const tAt = along(target).t;
+  const behind = living.filter(m => m !== target).map(m => ({ m, ...along(m) }))
+    .filter(x => x.t > tAt && x.t - tAt < 1.2 && x.off < 0.6).sort((a, b) => a.t - b.t).slice(0, RAYGUN_BODY_MAX - 1).map(x => x.m);
+  const affected = [target, ...behind].map((m, i): RayGunOutcome => {
+    const strength = i === 0 ? 1 : 0.4;
+    const push = r3(add(mul(dir, speed * 0.45 * strength), mul(up, speed * 0.12 * strength)));
+    if (i > 0) return { id: m.id, kind: m.kind, distance: Math.round(len(sub(m.at, hit.origin)) * 1000) / 1000, strength, knockbackImpulse: push,
+      legsSevered: false, armsSevered: false, state: "staggered", alive: true, detached: [] };
+    const crawl = crawls(m.kind);
+    return { id: m.id, kind: m.kind, distance: Math.round(len(sub(m.at, hit.origin)) * 1000) / 1000, strength, knockbackImpulse: push,
+      legsSevered: false, armsSevered: true, state: crawl ? "blasted" : "killed", alive: crawl,
+      detached: [limb("left_arm", side, -1, speed * (0.55 + rand() * 0.35)), limb("right_arm", side, 1, speed * (0.55 + rand() * 0.35))] };
+  });
+  return { mode: "body", pushRadius: 0, affected };
+}
