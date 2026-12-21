@@ -16,7 +16,7 @@ import { chatsAbout, isOpen, pictureUrl, type LanesFeed } from "../lanes";
 import type { Slide } from "../manager";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { CompactQuestion } from "../coordpanel/QuestionInChat";
-import { StatusLineBadges, formatStatusLine, LiveDock, noteStyle, FontPicker, filterStatusEvents, triggers, type Trigger, type Profile, type GroupMessage } from "../coordpanel/CoordGroupChat";
+import { usePollRows, StatusLineBadges, formatStatusLine, LiveDock, noteStyle, FontPicker, filterStatusEvents, triggers, type Trigger, type Profile, type GroupMessage } from "../coordpanel/CoordGroupChat";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
 import { Button } from "@/core/ui";
 import { CHAT_FONTS, useChatText } from "../panel/textPrefs";
@@ -236,14 +236,20 @@ function NoteFold({summary,initial,children}:{summary:string;initial:boolean;chi
 }
 
 // Hide prefixes with paint-only ranges. Wrapping, selection and scroll height stay intact.
-function useCascade(pane:React.RefObject<HTMLDivElement|null>, active:boolean) {
+function useCascade(pane:React.RefObject<HTMLDivElement|null>, messages:GroupMsg[], active:boolean, stick:React.RefObject<boolean>) {
+  const previous=React.useRef<GroupMsg[] | null>(null);
   const key = "cascade"+React.useId().replace(/\W/g,"");
   React.useLayoutEffect(()=>{
     const el=pane.current;
-    if (!active || !el || typeof requestAnimationFrame==="undefined" || typeof Highlight==="undefined" ||
+    const before=previous.current;
+    previous.current=messages;
+    const newest=messages.at(-1);
+    if (!stick.current || !before?.length || !newest || before.some(m=>m.id===newest.id) || !active || !el || typeof requestAnimationFrame==="undefined" || typeof Highlight==="undefined" ||
         !window.CSS?.highlights || el.closest('[data-motion="off"],[data-motion="reduced"]') ||
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    const nodes=Array.from(el.querySelectorAll("[data-cascade]")).flatMap(span=>{
+    const article=el.querySelector('[data-message-id="gc:'+CSS.escape(newest.id)+'"]');
+    if (!article) return;
+    const nodes=Array.from(article.querySelectorAll("[data-cascade]")).flatMap(span=>{
       const node=span.firstChild;
       return !span.closest("[inert]") && node instanceof Text ? [node] : [];
     });
@@ -260,7 +266,7 @@ function useCascade(pane:React.RefObject<HTMLDivElement|null>, active:boolean) {
     }
     tick(start);
     return ()=>{cancelAnimationFrame(frame);CSS.highlights.delete(key)};
-  },[pane,active,key]);
+  },[pane,messages,active,key,stick]);
   return key;
 }
 
@@ -270,7 +276,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   const font=useChatText(s=>s.font);
   React.useEffect(loadSentNotes,[]);
   const [previews,setPreviews]=React.useState<Record<string,string[]>>({});
-  const [profiles,setProfiles]=React.useState<Profile[]>([]);
+  const [profiles,setProfiles]=usePollRows<Profile>();
   const [recipient,target]=React.useState("all");
   const [context,setContext]=React.useState("");
   const [removed,remove]=React.useState<string[]>([]);
@@ -287,7 +293,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   const astraCoord=people.find(c=>c.code==="C96");
   const neonCoord=people.find(c=>c.id==="antigravity-neon-1"||/\bneon\b/i.test(c.code??"")||/\bneon\b/i.test(c.name??""));
   const [whoTo,setWhoTo]=React.useState<TargetKey>(defaultTarget);
-  const [groupMsgs,setGroupMsgs]=React.useState<GroupMsg[]>([]);
+  const [groupMsgs,setGroupMsgs]=usePollRows<GroupMsg>();
   const astraLabel=astraName(astraCoord?.name);
   const activeId = whoTo==="neon" ? (neonCoord?.id||"antigravity-neon-1") : whoTo==="astra" ? (astraCoord?.id||"C96") : recipient;
   const activeName = whoTo==="neon" ? "⚡ NEON" : whoTo==="astra" ? `✦ ${astraLabel}` : recipient==="all"?"💬 All Coordinators":recipient;
@@ -298,6 +304,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   const pictures = usePromptPictures(draft, write, sessionKey);
   const [loaded,ready]=React.useState(false);
   const pane=React.useRef<HTMLDivElement>(null),field=React.useRef<HTMLTextAreaElement>(null);
+  const pollVersion=React.useRef(0);
   const saving=React.useRef(false),stick=React.useRef(true);
   React.useEffect(()=>{
     try {
@@ -315,18 +322,21 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   React.useEffect(()=>{
     let live=true;
     const pull=async()=>{
+      const version=pollVersion.current;
       try{
         const r=await fetch(`${HELPER_ORIGIN}/lanes/groupchat`,{cache:"no-store"});
         if(!r.ok||!live)return;
         const j=(await r.json()) as {messages?:GroupMsg[];coordinators?:Profile[]};
-        if(Array.isArray(j.coordinators)&&live)setProfiles(j.coordinators.filter(c=>c?.id));
-        if(Array.isArray(j.messages)&&live)setGroupMsgs(j.messages);
+        if(!live || version!==pollVersion.current)return;
+        pollVersion.current++;
+        if(Array.isArray(j.coordinators))setProfiles(j.coordinators.filter(c=>c?.id));
+        if(Array.isArray(j.messages))setGroupMsgs(j.messages);
       }catch{}
     };
     if(!document.hidden)void pull();
     const t=window.setInterval(()=>{if(!document.hidden)void pull()},2500);
     return ()=>{live=false;window.clearInterval(t)};
-  },[]);
+  },[setProfiles,setGroupMsgs]);
   const rows=React.useMemo(()=>{
     const remote=groupMsgs.filter(m=>m?.id);
     const own=remote.filter(m=>(m.fromId||m.from)==="j");
@@ -366,7 +376,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     (!search||(r.text+" "+r.who+" "+r.mark).toLowerCase().includes(search.toLowerCase()))));
   const shown=all.slice(-limit);
   const newestId=shown.at(-1)?.rows.at(-1)?.id;
-  const cascade=useCascade(pane,whoTo==="group" && shown.length>0);
+  const cascade=useCascade(pane,groupMsgs,whoTo==="group" && !search,stick);
   function beginReply(q:Reply){reply(q);notify("");field.current?.focus()}
   React.useLayoutEffect(()=>{
     const el=pane.current;
@@ -386,7 +396,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
           notify("Group received the text only. Update Helper to send images. Draft kept.");
           return;
         }
-        if(j.state?.messages)setGroupMsgs(j.state.messages);
+        if(j.state?.messages){pollVersion.current++;setGroupMsgs(j.state.messages)}
       } else {
         const r=await fetch(HELPER_ORIGIN+"/lanes/press",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pictures.press({kind:"say",target:activeId,text})),signal:AbortSignal.timeout(12000)});
         if(!r.ok||!(await r.json()).ok)throw Error();
@@ -402,7 +412,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     } catch { notify("Delivery unconfirmed. Your draft is here."); }
     finally { pending(false);saving.current=false; }
   }
-  return <section data-notes-conversation="" onWheel={(e) => e.stopPropagation()} style={{display:"flex",flexDirection:"column",flex: "1 1 0%", minHeight: 240, height: embedded ? "min(64dvh, 580px)" : "calc(100dvh - 140px)", maxHeight: "100%", overflow:"hidden",background:"#0e1828",borderRadius:15,padding:10,gap:8,fontFamily:CHAT_FONTS[font].family,fontWeight:CHAT_FONTS[font].weight,fontSize:13,lineHeight:1.42,color:"#e7f1ff",whiteSpace:"normal",minWidth:0}}>
+  return <section data-notes-conversation="" onWheel={(e) => e.stopPropagation()} style={{display:"flex",flexDirection:"column",flex: "1 1 auto", minHeight: 0, height: embedded ? "min(64dvh, 580px)" : "calc(100dvh - 140px)", maxHeight: "100%", overflow:"hidden",background:"#0e1828",borderRadius:15,padding:10,gap:8,fontFamily:CHAT_FONTS[font].family,fontWeight:CHAT_FONTS[font].weight,fontSize:13,lineHeight:1.42,color:"#e7f1ff",whiteSpace:"normal",minWidth:0}}>
     <style>{`
       ::highlight(${cascade}){color:transparent;text-shadow:none}
       [data-notes-conversation] button:not(.tactile){color:#9fe8ef;cursor:pointer;background:transparent;border:0;font:inherit}
@@ -427,7 +437,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       <button type="button" data-wounds-launch="" onClick={()=>requestRound("wounds")} style={{color:"#ffcf90",fontSize:11.5}}>Shoot mobs</button>
       <input type="search" aria-label="Search messages" placeholder="Search" value={search} onChange={e=>{stick.current=true;find(e.target.value)}} style={{width:86,marginLeft:"auto"}}/>
     </header>
-    {whoTo==="group" && <div className="max-h-[35%] shrink-0 overflow-y-auto"><LiveDock profiles={profiles}/></div>}
+    {whoTo==="group" && <div className="max-h-[35%] min-h-0 shrink-0 overflow-y-auto overscroll-contain"><LiveDock profiles={profiles}/></div>}
     <div ref={pane} role="log" aria-label="Messages" onWheel={(e) => e.stopPropagation()} onScroll={e=>{const t=e.currentTarget;stick.current=t.scrollHeight-t.scrollTop-t.clientHeight<=1}} style={{flex: "1 1 0%", minHeight: 0, overflowY: "auto", touchAction: "pan-y",display:"flex",flexDirection:"column",gap:10,paddingRight:4,overscrollBehavior: "contain"}}>
       {all.length>limit&&<button type="button" onClick={()=>{const el=pane.current,old=el?.scrollHeight??0;more(limit+40);requestAnimationFrame(()=>{if(el)el.scrollTop+=el.scrollHeight-old})}}>Earlier messages</button>}
       {!shown.length&&whoTo!=="group"&&<span>{search?"No matches":"Messages will appear here."}</span>}

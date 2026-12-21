@@ -25,6 +25,8 @@ import type { HandPassNow, HandRoot } from "../models/select/held";
 import { DoomHands, gauntlet } from "@/features/skins/doom/hands";
 import { ShadowMe } from "./shadowMe";
 import type { Power } from "@/features/skins/doom/rig";
+import { DoomBeamLab } from "./doomBeamLab";
+import { MountainLiftLab } from "./mountainLift";
 
 const D = THREE.MathUtils.degToRad;
 /** The lantern's place in the view (70° hand pass, metres in front of the eye), measured off J's screenshot: lower
@@ -132,6 +134,12 @@ export class PlayKit {
   /** 🎭 DOOMBEAM (note 65): your shadow in first person. */
   readonly me = new ShadowMe();
   private steel: [THREE.Group, THREE.Group] | null = null;
+  /** 🎭 DOOM_BEAM_LAB: the twin air-beam, the crackle on every lance, and the iron test wall. */
+  readonly beamLab = new DoomBeamLab();
+  /** 🎭 DOOM_BEAM_LAB: the mountain lift as a power in hand (made when first held). */
+  private lift: MountainLiftLab | null = null;
+  /** 🎭 DOOM_BEAM_LAB: the Doom ability in hand ("gauntlet", "air", "lift" …), or "" for anything else. */
+  ability() { return this.holdsPower() ? this.hotbar.held.take ?? "gauntlet" : ""; }
   private doomOn = false;
 
   constructor() {
@@ -174,7 +182,11 @@ export class PlayKit {
     if (power && !this.steel) { this.steel = [gauntlet(), gauntlet()]; this.armInner.add(this.steel[0]); this.other.group.children[0]!.add(this.steel[1]); }
     if (this.steel) for (const s of this.steel) s.visible = power;
     this.other.group.position.set(0, 0, 0); this.other.group.rotation.set(0, 0, 0); this.other.group.scale.set(-1, 1, 1);
-    if (power) { this.doom.take((item.take ?? "gauntlet") as Power); this.doom.shown = this.hand.visible; } else this.doom.hide();
+    /* 🎭 DOOM_BEAM_LAB: the air-beam and the lift are this lab's; the four beams and bursts stay DoomHands' */
+    const own = power && (item.take === "air" || item.take === "lift");
+    if (power && !own) { this.doom.take((item.take ?? "gauntlet") as Power); this.doom.shown = this.hand.visible; } else this.doom.hide();
+    if (!power || item.take !== "air") this.beamLab.use(false);
+    if (power && item.take === "lift") { this.lift ??= new MountainLiftLab(this); this.lift.start(); } else if (this.lift) { this.lift.engine.leftUp(); this.lift.stop(); }
     this.arm.group.position.set(0, 0, 0); this.arm.group.rotation.set(0, 0, 0);
     if (item.id === "lab-ring") {
       this.worn.shown = false;
@@ -276,7 +288,7 @@ export class PlayKit {
     if (this.frozen && down) return;
     if (this.hotbar.held.id === "lab-ring") { if (down) this.castRing(); return; }
     if (this.holdsGun()) { this.gun.pull(down, this.gunCtx()); return; }
-    if (this.holdsPower()) { this.doom.use(down); return; }
+    if (this.holdsPower()) { const a = this.ability(); if (a === "air") this.beamLab.use(down); else if (a === "lift") { if (this.lift) { if (down) this.lift.engine.leftDown(); else this.lift.engine.leftUp(); } } else this.doom.use(down); return; }
     if (this.holdsWorn()) { this.worn.use(down); if (down && ctx) this.hitCreature(ctx); return; }
     this.attacking = down;
     if (!down) { this.edits.stopDig(); return; }
@@ -288,6 +300,8 @@ export class PlayKit {
     if (this.frozen) return true;
     if (this.holdsGun()) { this.gun.aimDown(true); return true; }
     if (this.holdsWorn()) { this.worn.raise(true); return true; }
+    /* 🎭 DOOM_BEAM_LAB: right-click with the lift grips, implodes, throws (as its lab) */
+    if (this.ability() === "lift") { this.lift?.engine.rightDown(); return true; }
     if (!this.hotbar.placeable()) return false;
     if (this.edits.place(this.aim, this.hotbar.held, body)) this.motion.swing();
     return true;
@@ -414,7 +428,7 @@ export class PlayKit {
     }
     /* 🎭 DOOMTEN: the hand that casts goes up and out; for the twin beam and the sphere both do; for the burst they open wide. */
     if (power) {
-      const { k, let: go, power: kind } = this.doom, push = go * go, buzz = Math.sin(performance.now() * 0.071) * 0.006 * k;
+      const a = this.ability(), mine = a === "air" || a === "lift", { let: go } = this.doom, k = mine ? Math.max(0.55, this.beamLab.air.k) : this.doom.k, kind = mine ? "twin" : this.doom.power, push = go * go, buzz = Math.sin(performance.now() * 0.071) * 0.006 * k;
       const [up, out, inward] = kind === "sphere" ? [0.42 - push * 0.2, 0.14 + push * 0.5, 0.1] : kind === "nova" ? [0.26, 0.1 - push * 0.2, -0.1 - push * 0.35] : [0.3, 0.42, kind === "twin" ? 0.16 : 0.2];
       const raise = (g: THREE.Group, side: 1 | -1, e: number) => { g.scale.set(side, 1, 1); g.position.set(side * -inward * e, up * e + buzz, -out * e); g.rotation.set(0.12 * e, 0, side * 0.12 * e); };
       raise(this.arm.group, 1, k); raise(this.other.group, -1, kind === "gauntlet" ? 0 : k);
@@ -448,7 +462,12 @@ export class PlayKit {
       const s = this.doom.shake, now = performance.now(); if (s > 0.01) { camera.rotateX(Math.sin(now * 0.053) * s * 0.006); camera.rotateZ(Math.sin(now * 0.041) * s * 0.006); }
       camera.updateMatrixWorld(); this.hand.updateMatrixWorld(true);
       const palm = (o: THREE.Object3D) => new THREE.Vector3(-1 / 16, 10.8 / 16, 0).applyMatrix4(o.matrixWorld);
-      doomBusy = this.doomOn = this.doom.frame({ dt, camera, scene: ctx.scene, world: ctx.world, worldRoot: ctx.worldRoot, creatures: ctx.creatures, palms: [palm(this.armInner), palm(this.other.group.children[0]!)], blocks: this.edits });
+      const palms: [THREE.Vector3, THREE.Vector3] = [palm(this.armInner), palm(this.other.group.children[0]!)];
+      doomBusy = this.doomOn = this.doom.frame({ dt, camera, scene: ctx.scene, world: ctx.world, worldRoot: ctx.worldRoot, creatures: ctx.creatures, palms, blocks: this.edits });
+      /* 🎭 DOOM_BEAM_LAB: the air-beam, and the crackle that forms and falls into every lance */
+      const a = this.ability(), d = this.doom, look = camera.getWorldDirection(new THREE.Vector3()), eyeW = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const lance = a === "gauntlet" && d.firing ? { from: palms[0], to: eyeW.clone().addScaledVector(look, Math.max(1.6, d.info().reach)), k: d.k } : null;
+      if (this.beamLab.frame({ dt, camera, scene: ctx.scene, eye: ctx.eye, world: ctx.world, worldRoot: ctx.worldRoot, blocks: this.edits, creatures: ctx.creatures, palms, third: !this.hand.visible, mode: a === "air" ? "air" : a === "gauntlet" ? "lance" : null, lance })) doomBusy = true;
     }
     camera.updateMatrixWorld();
     const settling = Math.abs(p.sway[0]) + Math.abs(p.sway[1]) > 1e-4 || Math.abs(p.lantern[0]) + Math.abs(p.lantern[1]) > 1e-3 || p.swing > 0 || this.motion.bob > 1e-3;
@@ -478,7 +497,7 @@ export class PlayKit {
       aim: this.aim ? { at: this.aim.at, face: this.aim.face, kind: this.aim.kind, dist: r(this.aim.dist) } : null,
       breaking: this.edits.breaking ? { t: r(this.edits.breaking.t), total: this.edits.breaking.total } : null,
       ...this.edits.stats, own: this.edits.own.size, hits: this.hits.length, frozen: this.frozen, over: !!this.lookOver,
-      gun: this.holdsGun() ? this.gun.info() : null, worn: this.holdsWorn() ? this.worn.info() : null, doom: this.holdsPower() ? this.doom.info() : null, shadow: this.me.root.visible,
+      gun: this.holdsGun() ? this.gun.info() : null, worn: this.holdsWorn() ? this.worn.info() : null, doom: this.holdsPower() ? this.doom.info() : null, ability: this.ability(), beamLab: this.beamLab.info(), lift: this.ability() === "lift" && this.lift ? { state: this.lift.engine.state } : null, shadow: this.me.root.visible,
     };
   }
 
@@ -486,5 +505,5 @@ export class PlayKit {
     for (const mesh of [this.band,this.construct]) { mesh.removeFromParent(); mesh.material.dispose(); }
     this.band.geometry.dispose();
     for (const shape of Object.values(this.shapes)) shape.dispose();
-    this.night.dispose(); this.me.dispose(); this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); this.worn.dispose(); this.doom.dispose(); }
+    this.night.dispose(); this.me.dispose(); this.hand.removeFromParent(); this.arm.dispose(); this.other.dispose(); this.edits.dispose(); this.gun.dispose(); this.worn.dispose(); this.doom.dispose(); this.beamLab.dispose(); this.lift?.dispose(); }
 }

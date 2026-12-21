@@ -10,12 +10,22 @@ export const GUNS: HeldItem[] = [
 /** 🎭 DOOMTEN (J, 13 Dec 2026: "already usable in the sandbox"): the Iron Monarch's four powers, fired from your own hands. */
 export const POWERS: HeldItem[] = [["gauntlet", "Gauntlet beam"], ["twin", "Twin beam"], ["sphere", "Sphere: hold, let go"], ["nova", "Burst: hold, let go"]].map(([t, name]) => ({ id: `doom_${t}`, label: `Doom · ${name}`, kind: "power" as const, colour: "#1fd65a", take: t }));
 
+/** 🎭 DOOM_BEAM_LAB (J, 20 Dec 2026: "give me the ability to swap to doom abilities or tools or items in the inventory"): the
+ *  twin air-beam (both gauntlets twirl, the beam forms from an orb in the air) and the mountain lift, held like any power. */
+export const DOOM_EXTRA: HeldItem[] = [["air", "Twin air-beam"], ["lift", "Mountain lift"]].map(([t, name]) => ({ id: `doom_${t}`, label: `Doom · ${name}`, kind: "power" as const, colour: "#1fd65a", take: t }));
+/** Every Doom ability, in the order the Doom hotbar loads them (keys 4 to 9) and the panel shows them. */
+export const DOOM_ABILITIES: { id: string; name: string }[] = [
+  { id: "doom_gauntlet", name: "Single lance" }, { id: "doom_air", name: "Twin air-beam" }, { id: "doom_sphere", name: "Nova sphere" },
+  { id: "doom_lift", name: "Mountain lift" }, { id: "doom_twin", name: "Joined twin" }, { id: "doom_nova", name: "Burst" },
+];
+
 /** Stock items available in E inventory. */
 export const ITEMS: HeldItem[] = [
   { id: "dark_lantern", label: "Dark Lantern", kind: "lantern", url: "/models/dark_lantern.glb" },
   { id: "dark_lantern_g3", label: "Dark Lantern (G3)", kind: "lantern", url: "/models/dark_lantern_g3.glb" },
   { id: "dark_lantern_L1", label: "Dark Lantern (L1)", kind: "lantern", url: "/models/dark_lantern_L1.glb" },
   ...POWERS,
+  ...DOOM_EXTRA,
   ...GUNS,
   { id: "grass", label: "Grass block", kind: "block", colour: "#8b5a2b", top: "#5f9f35" },
   { id: "stone", label: "Stone", kind: "block", colour: "#8a8a8a" },
@@ -68,6 +78,14 @@ export class Hotbar {
   nextPower() {
     const i = POWERS.findIndex(x => x.id === this.held.id);
     this.equip(POWERS[(i + 1) % POWERS.length]!);
+  }
+
+  /** 🎭 DOOM_BEAM_LAB: every Doom ability onto the bar from slot `from` (keys 4..9 by default), the first one in hand. */
+  loadDoom(from = 3) {
+    const list = DOOM_ABILITIES.map(a => ITEMS.find(x => x.id === a.id)!).filter(Boolean).slice(0, SLOTS.length - from);
+    list.forEach((item, i) => { const was = this.indexOf(item); if (was >= 0 && was !== from + i) this.slots[was] = null; this.slots[from + i] = item; this.collected.set(item.id, item); });
+    this.selected = from; this.stowed = false;
+    return list.length;
   }
 
   press(i: number) {

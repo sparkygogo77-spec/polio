@@ -23,6 +23,8 @@ import * as React from "react";
 import * as THREE from "three";
 import { X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
+import { focusActor } from "@/features/models/float/oneFocus";
+import { readOpacity, saveOpacity, selectMember } from "./selection";
 import { Glow } from "@/features/models/select/glow";
 import { onTheAnvil } from "@/features/models/anvil/AnvilUi";
 import { openPartMenu } from "@/features/models/anvil/ForgeUi";
@@ -74,20 +76,61 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
     return () => ro.disconnect();
   }, [wrap]);
 
-  /* the glow (Select's yellow box and skin) on what the menu or the picker is about */
+  const [opacity, setOpacity] = React.useState(readOpacity);
+  const bindMember = React.useCallback((id?: string) => {
+    const bound = selectMember(id, () => {
+      wrap.current?.querySelector<HTMLButtonElement>("[data-gun-tune-close]")?.click();
+      stage()?.clearMark();
+      stage()?.anvil?.leave(false);
+    }, focusActor);
+    if (!bound) wrap.current?.querySelector<HTMLButtonElement>("[data-rate-drawer-fold]")?.click();
+  }, [stage, wrap]);
   const glow = React.useCallback((f: { found: Found; at: number } | null) => {
     const st = stage();
     if (!st) return;
     if (!glowRef.current) { glowRef.current = new Glow(); st.scene.add(glowRef.current.group); }
+    // The instanced blocks and the wearable skin share Glow's shader.
+    const material = (glowRef.current.group.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material;
+    material.uniforms.c!.value.setHex(0x398bff);
+    material.uniforms.k!.value = opacity / 0.13;
     const r = f ? f.found.rungs[f.at] ?? null : null;
     glowRef.current.show(r ? { ...r, box: boxNow(r) } : null);
     st.dirty = true;
-  }, [stage]);
+  }, [stage, opacity]);
   React.useEffect(() => () => { glowRef.current?.dispose(); glowRef.current = null; }, []);
   React.useEffect(() => {
     if (menu?.found) glow({ found: menu.found, at: menu.at });
     else if (!picking) glow(chosen.current);
   }, [menu, picking, glow]);
+
+  // Handle a stationary click after orbit controls and before the board's gun part picker.
+  React.useEffect(() => {
+    const el = wrap.current, st = stage();
+    if (!el || !st || picking) return;
+    const canvas = st.renderer.domElement;
+    let down: PointerEvent | null = null;
+    const start = (e: PointerEvent) => { down = e.button === 0 ? e : null; };
+    const finish = (e: PointerEvent) => {
+      const d = down;
+      down = null;
+      if (!d || d.pointerId !== e.pointerId || e.button !== 0 || e.altKey || st.flyer?.on ||
+          Math.hypot(e.clientX - d.clientX, e.clientY - d.clientY) > 4 ||
+          el.querySelector("[data-rig],[data-model-board-markup],[data-model-round-desk]")) return;
+      const found = findAt(st, model, e.clientX, e.clientY);
+      const root = found?.rungs.at(-1)?.obj;
+      if (!found || !root || root === st.anvil?.block || (root === st.anvil?.now?.root && st.anvil.state === "up")) return;
+      e.stopPropagation();
+      bindMember(found.member);
+      chosen.current = { found, at: found.rungs.length - 1 };
+      glow(chosen.current);
+    };
+    canvas.addEventListener("pointerdown", start);
+    canvas.addEventListener("pointerup", finish);
+    return () => {
+      canvas.removeEventListener("pointerdown", start);
+      canvas.removeEventListener("pointerup", finish);
+    };
+  }, [wrap, stage, picking, model, glow, bindMember]);
 
   /* ---- 1. the right-click ---- */
   React.useEffect(() => {
@@ -294,13 +337,13 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
       place: () => { if (!menu) return; setPlaceAt({ x: menu.x / Math.max(1, box.w), y: menu.y / Math.max(1, box.h) }); useSandUi.getState().setPlacing(true); },
       open: (f) => openIface(f, box),
       ...(r && menu?.found ? {
-        select: () => { chosen.current = { found: menu.found!, at: menu.at }; if (member && r.obj) useSandbox.getState().select(member); glow(chosen.current); say(`Selected ${r.what} (Esc lets go)`); },
+        select: () => { chosen.current = { found: menu.found!, at: menu.at }; if (r.obj) bindMember(member); glow(chosen.current); say(`Selected ${r.what} (Esc lets go)`); },
         colour: swatches,
         mention: () => mention(menu.found!, menu.at),
       } : {}),
       ...(member && r?.obj ? {
         look: () => st?.lookAtMember(member),
-        panel: () => { useSandbox.getState().select(member); const pn = usePanels.getState(); pn.load(); if (!pn.open.includes("creature")) pn.flip("creature"); },
+        panel: () => { bindMember(member); const pn = usePanels.getState(); pn.load(); if (!pn.open.includes("creature")) pn.flip("creature"); },
         ...(root && st ? { cloak: { on: isCloaked(root), run: () => { const on = !isCloaked(root); cloak(st, root, on); say(on ? `${nameOfMember(member)} goes invisible from the feet up` : `${nameOfMember(member)} comes back`); } } } : {}),
         ...(member !== "main" ? { out: () => useSandbox.getState().remove(member) } : {}),
       } : {}),
@@ -316,7 +359,7 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
       {menu ? (
         <>
           <div data-sandui-menu-shade="" style={{ position: "absolute", inset: 0, pointerEvents: "auto" }} onPointerDown={(e) => { e.stopPropagation(); shut(); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); shut(); }} />
-          <SandWheel at={wheelAt} kind={r?.kind ?? "none"} what={r?.what ?? ""} title={r ? `About ${r.what}` : "The sandbox"} step={step} onClose={shut} act={about()}
+          <SandWheel opacity={opacity} setOpacity={v => setOpacity(saveOpacity(v))} at={wheelAt} kind={r?.kind ?? "none"} what={r?.what ?? ""} title={r ? `About ${r.what}` : "The sandbox"} step={step} onClose={shut} act={about()}
             head={r && menu.found ? (
               <div data-sandui-menu-head="" className="flex items-center gap-1" style={{ font: FONT, color: INK }}>
                 <span aria-hidden style={{ fontSize: 15 }}>{iconOf(r.kind)}</span>

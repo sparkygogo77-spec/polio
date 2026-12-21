@@ -18,12 +18,14 @@ import { useSandbox } from "@/features/creatures/sandbox";
 import { plainName } from "../modelGrid";
 import { Glow } from "../select/glow";
 import { bodies, boxOfObj, objectRungs, outline, type Rung } from "../select/SelectTool";
-import { itemKind, onAnvil } from "./items";
+import { itemKind } from "./items";
 import { bumpAnvil, openAnvil, useAnvil } from "./store";
-import { actorsOf, focusActor, useOneFocus } from "../float/oneFocus";
+import { canInspectGun } from "@/features/hub/sandui/selection";
+import { gunTarget, stampRating } from "./gunRatings";
+import { actorsOf, focusActor, useOneFocus, targetName, takeKey } from "../float/oneFocus";
 import { useLive } from "@/features/agents/feed";
 import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
-import { sendVerdict, useVerdicts } from "@/features/verdict/verdictStore";
+import { putVerdicts, sendVerdict, useVerdicts } from "@/features/verdict/verdictStore";
 import { SCORES, scoreColour } from "@/features/verdict/verdictRules";
 import { ForgeStrip, PartMenu } from "./ForgeUi";
 import { Button, Input, Popover } from "@/core/ui";
@@ -199,13 +201,14 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
       const st = stage(), v = st?.anvil;
       if (!st || st.disposed || n++ > 80) return window.clearInterval(wait);
       if (!v) return;
-      if (!v.shelf.some((x) => x.id === chosen)) {
-        const hit = actorsOf().find((a) => a.id === chosen && onAnvil(a.name, a.url));
-        if (hit) v.shelf.push({ id: hit.id, name: hit.name, url: hit.url });
-      }
-      if (!v.shelf.some((x) => x.id === chosen)) return;
+      const hit = actorsOf().find(a => a.id === chosen);
+      if (!hit) return;
       window.clearInterval(wait);
-      if (v.now?.id === chosen) v.lift(); else void v.show(chosen).then(() => v.lift());
+      if (hit.kind !== "item") { v.leave(false); return; }
+      if (!v.shelf.some(x => x.id === chosen)) v.shelf.push({ id: hit.id, name: hit.name, url: hit.url });
+      void v.show(chosen).then(() => {
+        if (!st.disposed && canInspectGun(hit, useOneFocus.getState().actor, v.now)) v.lift();
+      });
     }, 80);
     return () => window.clearInterval(wait);
   }, [chosen, stage]);
@@ -213,9 +216,9 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
   const rounds = useLive((s) => s.lanes.feed?.rounds);
   const verdicts = useVerdicts(s => s.all);
   const targetFor = React.useCallback((name: string) => {
-    const clean = name.replace(/\s+sandbox$/i, "").trim();
+    const clean = targetName(name);
     const hit = roundOfTake((rounds ?? []) as unknown as DeskRound[], clean);
-    return { question: hit?.round.id ?? (clean ? (`take:${clean}`).slice(0, 120) : ""), option: hit?.option.key ?? "take" };
+    return gunTarget(hit, clean ? takeKey(clean) : "");
   }, [rounds]);
   const gunList = React.useMemo(() => {
     const out: { id: string; name: string; url: string }[] = [];
@@ -256,7 +259,17 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
   const rateGun = async (n: number) => {
     if (!rateTarget.question) return;
     const level = n >= 8 ? "pick" : n <= 4 ? "bad" : "again";
-    const err = await sendVerdict(rateTarget.question, rateTarget.option, level, "", { score: n, answer: false });
+    const { question, option } = rateTarget;
+    const current = () => useVerdicts.getState().all[question]?.[option];
+    const previous = current();
+    // sendVerdict writes synchronously and protects the key while queued.
+    const delivery = sendVerdict(question, option, level, "", { score: n, answer: false });
+    const optimistic = stampRating(current()!, previous, Date.now());
+    putVerdicts([{ question, option, was: optimistic }]);
+    const err = await delivery;
+    if (current() !== optimistic) return;
+    if (!err) putVerdicts([{ question, option, was: stampRating(optimistic, previous, Date.now()) }]);
+    if (stage()?.anvil?.now?.url !== now?.url) return;
     setGunNotice(err ? `Saved ${n}/10 locally` : `Rated ${n}/10 ✓`);
   };
   const selectGun = (g: { id: string; name: string; url: string }) => {
@@ -264,7 +277,10 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     if (!v) return;
     if (!v.shelf.some((x) => x.id === g.id)) v.shelf.push(g);
     focusActor(g.id);
-    void v.show(g.id).then(() => v.lift());
+    const focus = useOneFocus.getState();
+    void v.show(g.id).then(() => {
+      if (focus === useOneFocus.getState() && canInspectGun(g, g.id, v.now)) v.lift();
+    });
   };
   const r = part?.rungs[part.at] ?? null;
   const partName = r?.what.replace(/ of the .*/, "").replace(/^the /, "");
@@ -532,6 +548,13 @@ function GunControls({ root, stage, model, part, boxes }: {
           onClick={() => stack(-step)}>-10% → {Math.max(1, count - step)}</Button>
         {!!batch.delta && <Button type="button" size="xs" onClick={batch.flush}>Send now</Button>}
       </>}
+      {[model, part || "Whole model"].map((label, i) => (
+        <span key={i} data-inspection-chip={i ? "part" : "model"} title={label}
+          className="inline-flex max-w-48 items-center gap-1 rounded-full border border-border bg-accent-soft px-2 py-0.5 text-plain">
+          <span className="text-fg-muted">{i ? "Part" : "Model"}</span>
+          <b className="truncate">{label}</b>
+        </span>
+      ))}
       <Input {...pictures.field} disabled={busy} className="h-6 min-w-28 max-w-64 flex-1 text-plain"
         value={draft} onChange={event => { write(event.target.value); setNotice(""); }}
         aria-label="Quick note to Neon" placeholder={part ? `Note on ${part}…` : "Quick note to Neon…"} onKeyDown={event => event.stopPropagation()} />

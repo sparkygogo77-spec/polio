@@ -19,6 +19,19 @@ import { CHAT_FONTS, FONT_ORDER, NOTE_PALETTES, useChatText, loadChatText, setCh
 import { HELPER_ORIGIN } from "../context";
 
 export type LayoutKey = "pills" | "kanban" | "orbital" | "ticker";
+// Include edits and profile changes even when the last message id stays the same.
+export function usePollRows<T>() {
+  const [rows, setRows] = React.useState<T[]>([]);
+  const previous = React.useRef("[]");
+  const accept = React.useCallback((next: T[]) => {
+    const payload = JSON.stringify(next);
+    if (payload === previous.current) return;
+    previous.current = payload;
+    setRows(next);
+  }, []);
+  return [rows, accept] as const;
+}
+
 export type CoordProfile = {
   id: string;
   seat: string;
@@ -186,24 +199,28 @@ export function StreamQuestions() {
 
 
 export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef }: { onOpenRef?: (ref: { kind: string; id: string; label: string }) => void }) {
-  const [coords, setCoords] = React.useState<CoordProfile[]>([]);
-  const [messages, setMessages] = React.useState<GroupMessage[]>([]);
+  const [coords, setCoords] = usePollRows<CoordProfile>();
+  const [messages, setMessages] = usePollRows<GroupMessage>();
   const [layout, setLayout] = React.useState<LayoutKey>("pills");
   const [target, setTarget] = React.useState<string>("all");
   const [replyTo, setReplyTo] = React.useState<GroupMessage | null>(null);
   const [draft, setDraft] = React.useState("");
   const [status, setStatus] = React.useState("");
 
+  const pollVersion = React.useRef(0);
   const load = React.useCallback(async () => {
+    const version = pollVersion.current;
     try {
       const r = await fetch(`${HELPER_ORIGIN}/lanes/groupchat`, { cache: "no-store" });
       if (!r.ok) return;
       const j = (await r.json()) as { coordinators?: CoordProfile[]; messages?: GroupMessage[]; layout?: LayoutKey };
+      if (version !== pollVersion.current) return;
+      pollVersion.current++;
       if (Array.isArray(j.coordinators)) setCoords(j.coordinators);
       if (Array.isArray(j.messages)) setMessages(j.messages);
       if (j.layout) setLayout(j.layout);
     } catch { /* helper offline */ }
-  }, []);
+  }, [setCoords, setMessages]);
 
   React.useEffect(() => {
     if (!document.hidden) void load();
@@ -227,6 +244,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef }: { 
     });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; state?: { coordinators: CoordProfile[]; messages: GroupMessage[]; layout: LayoutKey }; error?: string } | null;
     if (r.ok && j?.ok && j.state) {
+      pollVersion.current++;
       setCoords(j.state.coordinators);
       setMessages(j.state.messages);
       setLayout(j.state.layout);
@@ -245,7 +263,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef }: { 
   }
 
   return (
-    <section data-coord-groupchat={layout} onWheel={(e) => e.stopPropagation()} style={{ fontFamily:CHAT_FONTS[font].family, fontWeight:CHAT_FONTS[font].weight, display: "flex", flexDirection: "column", gap: 8, padding: 8, borderRadius: 12, background: "rgba(10,12,20,.72)", border: "1px solid rgba(255,255,255,.12)", color: "#edf1fa", fontSize: 12 }}>
+    <section data-coord-groupchat={layout} className="min-h-0" onWheel={(e) => e.stopPropagation()} style={{ fontFamily:CHAT_FONTS[font].family, fontWeight:CHAT_FONTS[font].weight, display: "flex", flexDirection: "column", gap: 8, padding: 8, borderRadius: 12, background: "rgba(10,12,20,.72)", border: "1px solid rgba(255,255,255,.12)", color: "#edf1fa", fontSize: 12 }}>
       {/* Named Coordinator Identity Bar (replaces lone C96 header so every coordinator names itself) */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
@@ -277,14 +295,14 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef }: { 
       <FontPicker/><LaneSwitch/>
       <LiveDock profiles={coords}/>
       {/* iPhone-Style Group Text Feed */}
-      <div onWheel={(e) => e.stopPropagation()} style={{ display: "flex", flexDirection: "column", gap: 7, maxHeight: "min(56dvh, 460px)", minHeight: 160, overscrollBehavior: "contain", touchAction: "pan-y", overflowY: "auto", padding: "4px 2px" }}>
+      <div onWheel={(e) => e.stopPropagation()} style={{ display: "flex", flexDirection: "column", gap: 7, maxHeight: "min(56dvh, 460px)", minHeight: 0, overscrollBehavior: "contain", touchAction: "pan-y", overflowY: "auto", padding: "4px 2px" }}>
         {shown.map((m) => {
           const note = notes.get(m.id);
           const isJ = !!note;
           const sender = byId.get(m.fromId);
           const quoted = m.replyTo ? messages.find((x) => x.id === m.replyTo) : null;
           return (
-            <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: isJ ? "flex-end" : "flex-start", gap: 2 }}>
+            <div key={m.id} style={{ flexShrink: 0, display: "flex", flexDirection: "column", alignItems: isJ ? "flex-end" : "flex-start", gap: 2 }}>
               <div style={{ fontSize: 10, color: "#9aa3b8", padding: "0 6px" }}>
                 {note ? <b style={{color:note.color}}>{note.label} · You</b> : `${sender?.icon ?? "🤖"} ${sender?.name ?? (m.fromId.startsWith("neon:") ? "Astra" : "Agent")}`}
                 {m.to && m.to !== "all" ? ` → @${m.to}` : ""} · {new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}

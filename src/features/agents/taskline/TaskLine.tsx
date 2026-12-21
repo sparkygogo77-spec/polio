@@ -20,15 +20,62 @@ import {
   Activity, AlertTriangle, Brain, Check, ChevronDown, ChevronRight, Clock, Coins, Eye, FlaskConical, GanttChart, Hourglass,
   Inbox, PackageCheck, Pause, Play, Rows3, Save, StretchHorizontal, Terminal,
 } from "lucide-react";
-import type { LaneChat } from "../lanes";
+import { rowId, type LaneChat } from "../lanes";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { nowOf, elapsed, type LiveChat } from "../replies/coordLive";
 import { useLive } from "../feed";
 import { openUsage } from "@/features/usage/UsageStrip";
 import {
-  LOOKS, LOOK_KEY, LOOK_WORD, PHASE_WORD, STEER_WORD, lineAgents, lineWords, lookOf, modelWords, parseWork, rollAt, rollable, span,
-  tally, ticks, tokWords, xAt, type AgentIn, type Direction, type LineAgent, type Look, type Phase, type SteerMark, type WorkEvent,
+  LOOKS, LOOK_KEY, LOOK_WORD, PHASE_WORD, STEER_WORD, lineAgents, lineWords, lookOf, modelWords, parseWork, rollAt, span,
+  tally, ticks, tokWords, xAt, type AgentIn, type Direction, type LineAgent as BaseAgent, type Look, type Phase, type SteerMark, type WorkEvent,
 } from "./lineRules";
+
+type Task = { title: string; done: boolean };
+type WorkFields = { tasks?: unknown; status?: string; statusLine?: string; toolStatus?: string };
+type LineAgent = BaseAgent & { tasks?: Task[]; toolStatus?: string; status?: string };
+
+function normalizeTasks(raw: unknown): Task[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap(item => {
+    const text = item?.title ?? item?.content;
+    const title = typeof text === "string" ? text.trim() : "";
+    return title ? [{ title, done: item.done === true || item.status === "completed" || item.status === "done" }] : [];
+  });
+}
+
+// readFeed omits per-chat tasks and status. Share one raw read across cards
+// whenever the feed changes, using the same source as the board.
+const workReads = new WeakMap<object, Promise<Map<string, WorkFields>>>();
+function useWorkFields() {
+  const feed = useLive(s => s.lanes.feed);
+  const base = useLive(s => s.lanes.base);
+  const [fields, setFields] = React.useState(new Map<string, WorkFields>());
+  React.useEffect(() => {
+    if (!feed) return;
+    let active = true;
+    let read = workReads.get(feed);
+    if (!read) {
+      read = fetch(base.replace(/\/file$/, ""), { cache: "no-store" }).then(async r => {
+        if (!r.ok) throw new Error("Lanes unavailable");
+        const { feed: raw } = await r.json();
+        const result = new Map<string, WorkFields>();
+        for (const coord of raw?.coordinators ?? []) {
+          for (const x of coord?.chats ?? []) {
+            if (x && (x.tasks || x.status || x.statusLine || x.toolStatus)) {
+              const { tasks, status, statusLine, toolStatus } = x;
+              result.set(rowId(x), { tasks, status, statusLine, toolStatus });
+            }
+          }
+        }
+        return result;
+      });
+      workReads.set(feed, read);
+    }
+    void read.then(rows => { if (active) setFields(rows); }, () => workReads.delete(feed));
+    return () => { active = false; };
+  }, [feed, base]);
+  return fields;
+}
 
 type Scrub = (s: string) => string;
 const SOFT = "#b9c4d2", INK = "#effaff", EDGE = "rgba(255,255,255,.14)";
@@ -89,6 +136,7 @@ export function TaskLine({ coord, chats, tones, coordTone, scrub, children }: {
   children?: React.ReactNode;
 }) {
   useTokensLive();
+  const fields = useWorkFields();
   const byId = useTokenStore((s) => s.byId);
   const read = useTokenStore((s) => s.read);
   const [look, setLook] = useLook();
@@ -100,18 +148,29 @@ export function TaskLine({ coord, chats, tones, coordTone, scrub, children }: {
   const agents = React.useMemo(() => {
     const codes = new Set(events.map((e) => e.code.toUpperCase()));
     const listed = [coord, ...chats.filter((x) => x.id !== coord.id && keepAgent(x, codes, coord.id, now))];
-    const ins: AgentIn[] = listed.map((x) => {
-      const t = byId[x.id], live = nowOf(t as unknown as LiveChat | undefined, now), isCoord = x.id === coord.id;
+    const ins: (AgentIn & Pick<LineAgent, "tasks" | "toolStatus" | "status">)[] = listed.map((x) => {
+      const t = byId[x.id], isCoord = x.id === coord.id;
+      const lane = x as LaneChat & WorkFields;
+      const token = t as (LiveChat & WorkFields) | undefined;
+      const live = nowOf(token, now);
+      const raw = fields.get(x.id);
+      const step = token?.steps.at(-1);
+      const tool = live?.busy && step?.kind === "tool" && step.at >= live.since ? step.what : undefined;
+      const status = lane.status || raw?.status || token?.status;
+      const toolStatus = token?.toolStatus || lane.toolStatus || raw?.toolStatus ||
+        token?.statusLine || lane.statusLine || raw?.statusLine;
       const last = (x.history ?? []).at(-1);
       return {
         id: x.id, code: x.code || x.name, label: x.name, emoji: (x.emoji ?? "").trim(), colour: isCoord ? coordTone : tones.get(x.id) ?? "",
         kind: isCoord ? "coordinator" : "lane", pending: x.id.startsWith("pending:"), model: x.model, effort: x.effort,
         busy: !!live?.busy, doing: live?.busy ? live.doing : undefined, since: live?.since, tokens: t?.total, out: t?.out,
+        tasks: normalizeTasks(lane.tasks ?? token?.tasks ?? raw?.tasks ?? live?.plan?.items),
+        toolStatus: toolStatus || (tool !== live?.doing ? tool : undefined), status,
         last: x.last, lastAt: last ? Date.parse(last.at) || undefined : undefined,
       };
     });
     return lineAgents(ins, events, dirs, now).map((a) => (a.colour ? a : { ...a, colour: hueOf(a.code) }));
-  }, [coord, chats, byId, tones, coordTone, events, dirs, now]);
+  }, [coord, chats, fields, byId, tones, coordTone, events, dirs, now]);
   const counts = tally(agents);
   return (
     <section data-task-line={look} aria-label="Every agent's work: one task line" onClick={(e) => e.stopPropagation()}
@@ -191,11 +250,35 @@ function UsageKey({ a }: { a: LineAgent }) {
   );
 }
 
+function StatusLines({ a, scrub }: { a: LineAgent; scrub: Scrub }) {
+  const words = lineWords(a);
+  const lines = new Set([a.toolStatus || a.status, (!words.live && a.toolStatus && a.status) || words.words].flatMap(value => {
+    const text = typeof value === "string" ? scrub(value.trim()).trim() : "";
+    return text ? [text] : [];
+  }));
+  return <span data-task-line-words="" style={{ display: "grid", minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}>
+    {lines.size ? Array.from(lines, text => <span key={text}>{text}</span>) : PHASE_WORD[a.phase]}
+  </span>;
+}
+
+function Checklist({ a, scrub }: { a: LineAgent; scrub: Scrub }) {
+  if (!a.tasks?.length) return null;
+  return <ul aria-label="Tasks" className="mx-2 my-1 max-h-36 overflow-y-auto overscroll-contain text-plain">
+    {a.tasks.map(({title, done}, i) => (
+      <li key={i} className="flex items-start gap-1.5">
+        <span className={done ? "text-up" : "text-fg-muted"} aria-label={done ? "Done" : "Pending"} role="img">{done ? "\u2713" : "\u25cb"}</span>
+        <span style={{ overflowWrap: "anywhere", color: done ? SOFT : INK }}>{scrub(title)}</span>
+      </li>
+    ))}
+  </ul>;
+}
+
 /** Everything it said, newest first, each line whole: extra details below the short row (no header duplication). */
 function Whole({ a, scrub }: { a: LineAgent; now: number; scrub: Scrub }) {
   const hasSplit = a.tokens !== undefined;
   return (
     <div data-task-line-whole={a.code} style={{ padding: "4px 8px 6px 14px", display: "flex", flexDirection: "column", gap: 4, borderLeft: `3px solid ${a.colour}`, margin: "0 6px 4px", background: "rgba(255,255,255,.035)", borderRadius: 6 }}>
+      <Checklist a={a} scrub={scrub} />
       {hasSplit ? (
         <span style={{ display: "flex", flexWrap: "wrap", gap: 6, color: SOFT, fontSize: 10.5 }}>
           <span>{tokWords(a.out)} written · {tokWords(Math.max(0, (a.tokens ?? 0) - (a.out ?? 0)))} read</span>
@@ -216,7 +299,7 @@ function Whole({ a, scrub }: { a: LineAgent; now: number; scrub: Scrub }) {
 /* ------------------------------------------------------------ compact: one rolling line */
 
 function Compact({ agents, now, scrub }: { agents: LineAgent[]; now: number; scrub: Scrub }) {
-  const roll = rollable(agents);
+  const roll = agents.filter(a => a.tasks?.length || a.toolStatus || a.status || a.busy || a.latest || a.last);
   const [pinned, setPinned] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState(false);
   const [hover, setHover] = React.useState(false);
@@ -239,9 +322,10 @@ function Compact({ agents, now, scrub }: { agents: LineAgent[]; now: number; scr
         {open ? <ChevronDown aria-hidden style={I(12)} /> : <ChevronRight aria-hidden style={I(12)} />}
         <Badge a={a} /><PhaseIcon a={a} />
         {lw.live ? <LiveIcon words={lw.words} /> : null}
-        <span data-task-line-words="" aria-live={pin || open ? "polite" : "off"} style={{ ...cut, flex: "1 1 0", color: lw.live ? "#cfeeff" : "#d8e4ed" }}>{scrub(lw.words) || PHASE_WORD[a.phase]}</span>
+        <span aria-live={pin || open ? "polite" : "off"} style={{ minWidth: 0, textAlign: "left", flex: "1 1 0", color: lw.live ? "#cfeeff" : "#d8e4ed" }}><StatusLines a={a} scrub={scrub} /></span>
         <When a={a} now={now} />
       </button>
+      {!open && <Checklist a={a} scrub={scrub} />}
       <div data-task-line-dots={roll.length} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, padding: "0 8px 5px 12px" }}>
         {pin ? <button type="button" data-task-line-unpin="" title="Roll through every agent again" aria-label="Roll through every agent again" onClick={() => setPinned(null)} style={{ ...bare, display: "inline-flex", color: SOFT }}><Play aria-hidden style={I(11)} /></button>
           : <span title={hover ? "Rolling waits while you point at it" : "Rolling: one agent every 4 seconds"} style={{ display: "inline-flex", color: SOFT }}>{hover || open ? <Pause aria-hidden style={I(11)} /> : <Play aria-hidden style={I(11)} />}</span>}
@@ -277,10 +361,10 @@ function Expanded({ agents, now, scrub }: { agents: LineAgent[]; now: number; sc
             </span>
             <span style={{ display: "flex", alignItems: "flex-start", gap: 4, minWidth: 0, color: lw.live ? "#cfeeff" : "#d8e4ed" }}>
               {lw.live ? <span style={{ paddingTop: 2 }}><LiveIcon words={lw.words} /></span> : null}
-              <span data-task-line-words="" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" }}>{scrub(lw.words) || <span style={{ color: SOFT }}>{PHASE_WORD[a.phase]}</span>}</span>
+              <StatusLines a={a} scrub={scrub} />
             </span>
           </button>
-          {on ? <Whole a={a} now={now} scrub={scrub} /> : null}
+          {on ? <Whole a={a} now={now} scrub={scrub} /> : <Checklist a={a} scrub={scrub} />}
         </li>
       ); })}
     </ul>

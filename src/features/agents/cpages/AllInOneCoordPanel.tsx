@@ -130,21 +130,21 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   const renderBox = (id: BoxId) => {
     const isFolded = !!folded[id];
     const shell = (accent: string, badge: React.ReactNode, body: React.ReactNode) => (
-      <div key={id} data-allinone-box={id} draggable
-        onDragStart={(e) => { setDragBox(id); e.dataTransfer.effectAllowed = "move"; }}
-        onDragOver={(e) => { e.preventDefault(); if (overBox !== id) setOverBox(id); }}
+      <div key={id} data-allinone-box={id}
+        onDragOver={(e) => { if (!dragBox) return; e.preventDefault(); if (overBox !== id) setOverBox(id); }}
         onDragLeave={() => { if (overBox === id) setOverBox(null); }}
-        onDrop={(e) => { e.preventDefault(); dropOn(id); }}
-        onDragEnd={() => { setDragBox(null); setOverBox(null); }}
+        onDrop={(e) => { if (!dragBox) return; e.preventDefault(); dropOn(id); }}
         style={{
           padding: 8, borderRadius: 12, background: "rgba(11,16,32,.92)",
           border: `1px solid ${overBox === id ? "#60a5fa" : accent}`,
           outline: overBox === id ? "2px dashed #60a5fa" : undefined,
-          display: "flex", flexDirection: "column", gap: 6,
+          display: "flex", flexDirection: "column", minHeight: 0, flexShrink: 0, gap: 6,
           opacity: dragBox === id ? 0.55 : 1,
         }}>
-        <div className="flex items-center gap-1.5" style={{ fontSize: 10.5, fontWeight: 800, color: "#cbd5e1", textTransform: "uppercase", letterSpacing: ".04em", cursor: "grab" }} title="Drag to reorder boxes">
-          <span aria-hidden style={{ color: "#64748b", fontSize: 12 }}>⋮⋮</span>
+        <div className="flex items-center gap-1.5" style={{ fontSize: 10.5, fontWeight: 800, color: "#cbd5e1", textTransform: "uppercase", letterSpacing: ".04em" }}>
+          <span aria-hidden draggable title="Drag to reorder boxes" style={{ color: "#64748b", fontSize: 12, cursor: "grab", padding: 4 }}
+            onDragStart={(e) => { setDragBox(id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id); }}
+            onDragEnd={() => { setDragBox(null); setOverBox(null); }}>⋮⋮</span>
           <span className="truncate flex-1">{BOX_TITLES[id]}</span>
           {badge}
           <button type="button" onClick={() => moveBox(id, -1)} title="Move box up" style={{ border: 0, background: "transparent", color: "#94a3b8", cursor: "pointer", padding: "0 3px" }}>↑</button>

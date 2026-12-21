@@ -337,6 +337,9 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
   };
   return (
     <form data-sandbox-prompt={name} className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }} {...pp.field}>
+      <span data-sandbox-model-chip="" title={name} className="inline-flex max-w-full items-center gap-1 self-start rounded-full border border-border bg-accent-soft px-2 py-0.5 text-plain">
+        <span className="text-fg-muted">Model</span><b className="truncate">{name}</b>
+      </span>
       {chips.length ? (
         <div data-sandbox-prompt-chips={chips.length} className="flex flex-wrap gap-1">
           {chips.map((c) => (

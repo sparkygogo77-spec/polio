@@ -6,6 +6,7 @@
  * or drags, so no panel has to stand over the view.
  */
 import * as React from "react";
+import { Slider } from "@/core/ui";
 import { createPortal } from "react-dom";
 import { AppWindow, ArrowLeftRight, Layers, Volume2, Zap, ArrowUpDown, Axis3d, Bug, CircleHelp, Clock, Crosshair, Dna, Eye, EyeOff, Flag, Gauge, Hand, Hourglass, Lamp, LampDesk, LogOut, MessageSquarePlus, MousePointerClick, Network, Palette, PanelRight, Pin, RotateCcw, Ruler, Sparkles, SunMedium, Target, Timer, Video, Vibrate, type LucideIcon } from "lucide-react";
 import { SmallWheel, rangeDial, type WheelKey } from "@/features/studio/radial/SmallWheel";
@@ -60,6 +61,7 @@ export function heldKeys(): WheelKey[] {
 }
 
 export interface SandWheelProps {
+  opacity: number; setOpacity: (value: number) => void;
   at: { x: number; y: number };
   kind: string; what: string; title: string;
   head: React.ReactNode;
@@ -71,7 +73,7 @@ export interface SandWheelProps {
   };
 }
 
-export function SandWheel({ at, kind, what, title, head, step, onClose, act }: SandWheelProps) {
+export function SandWheel({ opacity, setOpacity, at, kind, what, title, head, step, onClose, act }: SandWheelProps) {
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => onCharge(tick), []);
   React.useEffect(() => onGunInHand(tick), []);
@@ -86,6 +88,13 @@ export function SandWheel({ at, kind, what, title, head, step, onClose, act }: S
     ...(act.select ? [{ id: "select", label: "Select", icon: Target, title: "Light it and keep it lit; a creature's panel turns to it", act: act.select }] : []),
     ...(act.colour ? [{ id: "colour", label: "Recolour", icon: Palette, panel: act.colour }] : []),
     ...(creature.length ? [{ id: "creature", label: "Creature", icon: Bug, keys: creature }] : []),
+    { id: "selection-settings", label: "Settings", icon: Gauge, inner: true, panel: () => (
+      <div className="w-full space-y-1 text-plain">
+        Selection Opacity
+        <Slider aria-label="Selection Opacity" min={0.15} max={1} step={0.01} value={[opacity]}
+          readout={v => Math.round(v * 100) + "%"} onValueChange={([v]) => { if (v != null) setOpacity(v); }} />
+      </div>
+    ) },
     { id: "held", label: "Held", icon: Lamp, title: "What is in your hand: its light, timing, arm and view", keys: heldKeys() },
     { id: "open", label: "Open", icon: AppWindow, title: "Open an interface over the sandbox", inner: !!creature.length, keys: IFACES.map((f) => ({ id: `open-${f.id}`, label: f.name, title: f.builder, icon: IFACE_ICON[f.id] ?? AppWindow, act: () => act.open(f) })) },
     { id: "place", label: "Place a button here", icon: Pin, inner: true, act: act.place },
