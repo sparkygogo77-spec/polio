@@ -7,6 +7,7 @@ import { VOID } from "@/core/ui/void";
 import { useStudio } from "@/features/studio/board/store";
 import { onScreen, WHATS_NEW } from "./registry";
 import { autoAllowed, useWhatsNew } from "./store";
+import { MERGE_CARD_EVENT, updatesLabel } from "./summary";
 export const builderRoute=(path:string)=>path==="/"||path==="/home"||/^\/(builder|studio)(?:\/|$)/.test(path);
 
 const TIP_W = 300;
@@ -64,8 +65,11 @@ export function WhatsNew() {
   const replay=useWhatsNew(s=>s.replay);
   const [open,expand]=React.useState(false);
   const [selected,select]=React.useState("");
+  /* ✨ W23 SUMMARY: while the merge card (the full "What's New (N updates)" list) is up, this smaller list waits: they shared one corner. */
+  const [mergeUp,setMergeUp]=React.useState(false);
+  React.useEffect(()=>{const on=(e:Event)=>setMergeUp(!!(e as CustomEvent<boolean>).detail);window.addEventListener(MERGE_CARD_EVENT,on);return()=>window.removeEventListener(MERGE_CARD_EVENT,on);},[]);
   const remaining=WHATS_NEW.filter(e=>queue.includes(e.id)&&!done.includes(e.id));
-  const active=(builder||replay&&!/^\/(phone|api)(\/|$)/.test(path))&&remaining.length>0;
+  const active=(builder||replay&&!/^\/(phone|api)(\/|$)/.test(path))&&remaining.length>0&&(!mergeUp||replay);
   React.useEffect(() => {
     if (!builder || !autoAllowed()) return;
     const t = window.setTimeout(() => { if(!useWhatsNew.getState().replay) useWhatsNew.getState().startNew(); }, 1500);
@@ -124,7 +128,7 @@ export function WhatsNew() {
             <Button size="xs" variant="ghost" onClick={()=>{expand(false);select("")}}>Hide</Button>
           </div>
         </section>}
-        <Button variant="primary" aria-expanded={open} onClick={()=>{expand(!open);select("")}}>✨ What&apos;s New ({remaining.length})</Button>
+        <Button variant="primary" data-whatsnew-summary={remaining.length} aria-expanded={open} onClick={()=>{expand(!open);select("")}}>✨ {updatesLabel(remaining.length)}</Button>
       </aside>
       {open && lit.filter(l=>!selected||l.id===selected).map((l, i) => (
         <div

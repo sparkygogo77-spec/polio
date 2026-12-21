@@ -32,6 +32,7 @@ import { MERGES, ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, typ
 import { drawn, runPath, tipSpot } from "./show";
 import { STEPS, followIn, homeFor, isHomeLine, placeReached, resetReached, runSteps, undoSteps, until, walkingIn } from "./open";
 import { FixLine } from "./FixLine";
+import { ALL_LIMIT, MERGE_CARD_EVENT, countUpdates, updatesLabel, withOlder } from "./summary";
 
 export const MERGE_NEWS_EVENT = "studio:whats-new";
 const START_MS = 1200;
@@ -143,6 +144,8 @@ export function MergeNews() {
   /* After a press the card's lines shift under a still pointer; the pressed line keeps the focus until the pointer really moves. */
   const stick = React.useRef(false);
   const reduced = React.useMemo(() => (typeof window === "undefined" ? false : prefersReduced()), []);
+  /* ✨ W23 SUMMARY: the card folded to its one "What's New (N updates)" pill (nothing is marked seen until Got it). */
+  const [folded, setFolded] = React.useState(false);
 
   /* On load: whatever this browser has not seen. A test browser stays clear unless it asks (`polio.whatsnew.auto`). */
   React.useEffect(() => {
@@ -172,7 +175,9 @@ export function MergeNews() {
   /* Which items have a place on screen is decided once, as the run starts; their boxes then follow the screen. */
   React.useEffect(() => {
     showing = !!run;
-    if (!run) { setPlaced([]); setRest([]); return; }
+    /* ✨ W23 SUMMARY: the small tip list steps aside while this card is up (they sat on the same corner). */
+    try { window.dispatchEvent(new CustomEvent(MERGE_CARD_EVENT, { detail: !!run })); } catch { /* old browser */ }
+    if (!run) { setPlaced([]); setRest([]); setFolded(false); return; }
     const items = itemsOf(run.list);
     const there = reduced ? [] : items.filter((it) => boxOf(it));
     const thereKeys = new Set(there.map((it) => it.key));
@@ -190,7 +195,7 @@ export function MergeNews() {
     return () => { window.clearInterval(t); window.removeEventListener("scroll", look, true); window.removeEventListener("resize", look); };
   }, [run, reduced]);
 
-  React.useEffect(() => () => { showing = false; }, []);
+  React.useEffect(() => () => { showing = false; try { window.dispatchEvent(new CustomEvent(MERGE_CARD_EVENT, { detail: false })); } catch { /* old browser */ } }, []);
 
   /* The hovered line's part: scrolled into view once, then its box follows the screen. Nothing is pressed here. */
   React.useEffect(() => {
@@ -274,7 +279,18 @@ export function MergeNews() {
   }, [run, clear]);
 
   if (!run || typeof document === "undefined") return null;
-  const count = itemsOf(run.list).length;
+  const count = countUpdates(run.list);
+  if (folded) return createPortal(
+    <div data-merge-news="" data-merge-news-folded="">
+      <button type="button" data-merge-news-pill="" aria-label={`${updatesLabel(count)}: open the full list`} title="Open the full list of what's new"
+        className="tactile fixed bottom-4 right-4 z-[97] rounded-full px-3 py-1.5 text-small font-semibold"
+        style={{ background: "var(--accent)", color: "var(--accent-fg)", boxShadow: VOID.drop }}
+        onClick={() => setFolded(false)}>
+        ✨ {updatesLabel(count)}
+      </button>
+    </div>,
+    document.body,
+  );
   const step = reduced ? 0 : Math.min(160, SWEEP_MS / Math.max(1, placed.length));
   /* Every added line is on the card now (the glowing ones too), so each can be hovered to see where it sits. */
   const all = itemsOf(run.list);
@@ -369,8 +385,17 @@ export function MergeNews() {
         className="fixed bottom-4 right-4 z-[97] flex max-h-[50vh] w-[300px] cursor-pointer flex-col gap-1.5 overflow-auto rounded-md border p-2.5 text-small"
         style={{ background: VOID.face, borderColor: VOID.rim, color: VOID.text, boxShadow: VOID.drop, animation: reduced ? undefined : "mn-in 220ms ease-out both" }}
       >
-        <span className="font-medium">
-          What&apos;s new · {rangeWords(run.list)}
+        <span data-merge-news-summary={count} className="flex items-center gap-2">
+          <b className="flex-1 font-semibold">✨ {updatesLabel(count)}</b>
+          <button type="button" data-merge-news-fold="" title="Fold to one small button: nothing is marked seen" className="tactile rounded px-1.5 text-fine"
+            style={{ color: VOID.muted, border: `1px solid ${VOID.rim}` }} onClick={(e) => { e.stopPropagation(); setFocus(null); setFolded(true); }}>Hide</button>
+        </span>
+        <span className="text-fine" style={{ color: VOID.muted }}>
+          {rangeWords(run.list)} · every change is listed here
+          {run.list.length < ALL_LIMIT && MERGES.length > run.list.length ? (
+            <> · <button type="button" data-merge-news-older="" className="tactile underline" style={{ color: VOID.text }}
+              onClick={(e) => { e.stopPropagation(); setRun((r) => (r ? { list: withOlder(r.list, MERGES), replay: r.replay } : r)); }}>Older updates</button></>
+          ) : null}
         </span>
         {lit ? <span data-merge-news-lit={lit} style={{ color: VOID.muted }}>{lit} new {lit === 1 ? "part glows" : "parts glow"} where {lit === 1 ? "it sits" : "they sit"}.</span> : null}
         {added.length ? (

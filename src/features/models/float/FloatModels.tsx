@@ -61,6 +61,7 @@ import { BlenderTools } from "./BlenderTools";
 import { ChangeBoxes, RateDrawer, useRatingModel, type RatingToolbarProps } from "./RateDrawer";
 import { Button, Slider, VirtualList } from "@/core/ui";
 import { boxOpen, notesAction, readScale, saveBox, saveScale, selectPart, type RatingBox } from "./rateCustomize";
+import { defaultBackdrop, fragmentParts, isArchitectural, isUndoKey, readBackdrop, saveBackdrop, UndoStack, type Backdrop } from "./rateCustomize";
 import type { Version } from "./drawerRules";
 import { TuneButton } from "@/features/tune/TunePanel";
 import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
@@ -114,6 +115,9 @@ let pageNow: () => Box | null = () => null;
 function toSandbox(src: FloatSource): string | null {
   const sb = useSandbox.getState();
   if (!sb.main || !src.url || (src.ext && src.ext !== "glb")) return null;
+  /* 🌌 W23 VOID (J: "the floating neighborhood models should be in a void instead of this sandbox its not a mob or a
+     item"): a place opens alone in its own void view, never as a guest of the sandbox. */
+  if (isArchitectural(src.name, src.url)) return null;
   const fm = useFloatModels.getState();
   /* 💾 SCENEFILE: the sandbox belongs to one view (its scene), not to every view of the same model. */
   const head = fm.models.find((x) => x.id === sb.view) ?? fm.models.find((x) => x.url === sb.main);
@@ -269,6 +273,30 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const [session, setSession] = React.useState<Mark3d | null>(null);
   const bg = useFloatModels((s) => s.bg);
   const getStage = React.useCallback(() => live.get(m.id)?.stage ?? null, [m.id]);
+  /* 🌌 W23 VOID: a place (neighbourhood, city, house, map, terrain) opens in a clean void; Void / Sandbox swaps it in one
+     press (kept per model). A swap builds the view again with or without the world, and Ctrl+Z puts it back. */
+  const backdropKey = m.url || m.name;
+  const [backdrop, setBackdropNow] = React.useState<Backdrop>(() => (typeof window === "undefined" ? defaultBackdrop(m.name, m.url) : readBackdrop(ratingStorage, backdropKey, m.name, m.url)));
+  const backdropRef = React.useRef(backdrop);
+  backdropRef.current = backdrop;
+  const [worldRev, setWorldRev] = React.useState(0);
+  const changeBackdrop = React.useCallback((next: Backdrop, record = true) => {
+    const was = backdropRef.current;
+    if (next === was) return;
+    saveBackdrop(ratingStorage, backdropKey, next);
+    backdropRef.current = next;
+    setBackdropNow(next);
+    setWorldRev((r) => r + 1);
+    if (record) customizeUndo.push(`backdrop:${m.id}`, `Backdrop back to ${was === "void" ? "Void" : "Sandbox"}`, () => changeBackdrop(was, false));
+  }, [backdropKey, m.id]);
+  /* Stepped to another file: that file's own backdrop (a house after a gun opens in the void). */
+  const firstKey = React.useRef(backdropKey);
+  React.useEffect(() => {
+    if (firstKey.current === backdropKey) return;
+    firstKey.current = backdropKey;
+    const next = readBackdrop(ratingStorage, backdropKey, m.name, m.url);
+    if (next !== backdropRef.current) { backdropRef.current = next; setBackdropNow(next); setWorldRev((r) => r + 1); }
+  }, [backdropKey, m.name, m.url]);
   /* 🎛 ROUNDDESK: the take's round, the Round panel and the part picked on the model while it is open. */
   const round = useTakeRound(m.name);
   const [desk, setDesk] = React.useState(false);
@@ -348,9 +376,11 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         /* ♊ NEONFIX: guards a stage disposed while its file loaded (the model closed): no world or glow is put on it. */
         if (gone) return;
         /* 🏠 HUB 5: a creature opens in its own scene (ocean, steppe), shaded like every model here. */
-        const sim = m.url ? simFor(m.url) : null;
+        /* 🌌 W23 VOID: in the void there is no world at all; a place swapped to Sandbox stands on the plain ground. */
+        const voidOn = backdropRef.current === "void";
+        const sim = !voidOn && m.url ? simFor(m.url) : null;
         /* 🔨 ANVIL (J, 11 Dec, on a lantern alone: "why is it in the dark i need it on the anvil in a real simulated environment"). */
-        const item = !sim && onAnvil(m.name, m.url ?? "");
+        const item = !voidOn && !sim && (onAnvil(m.name, m.url ?? "") || isArchitectural(m.name, m.url));
         if (item) await stage.setWorld({ envUrl: "", water: false, anchor: [0, 0, 0], floor: true, person: [2.6, 0, -1.4], look: "_root" }).catch(() => { if (!gone) setSaid("The sandbox did not load: the item shows alone"); });
         if (sim) await stage.setWorld(sim.world).catch(() => { if (!gone) setSaid(`${sim.label} did not load: the ${sim.name} shows alone`); });
         if (gone) return;
@@ -423,9 +453,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       live.delete(m.id);
       stage?.dispose();
     };
-    // One viewer per model, for its whole life on the board.
+    // One viewer per model, for its whole life on the board (built again only when its backdrop is swapped).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [m.id]);
+  }, [m.id, worldRev]);
 
   /* The wheel brings the model nearer; Ctrl + wheel (a pinch) is left to the board, which zooms everything (focused,
      there is no board under it: a pinch zooms the model too). */
@@ -519,7 +549,21 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const reservePane = paneOn && (!inSandbox || !iconsOn || hasPanel || wideOn);
   /* 🧱 SANDFIX2 (J, 7 Dec: "remove these horizontal red lines why are they here"): Blender's red and green axis lines under a lone
      model are a guide; in the sandbox the world is the floor, and the red X axis ran across it as a long horizontal line. */
-  React.useEffect(() => { live.get(m.id)?.stage.setFloor(focused && !inSandbox); }, [m.id, focused, bg, session, inSandbox]);
+  React.useEffect(() => { live.get(m.id)?.stage.setFloor(focused && !inSandbox && backdrop !== "void"); }, [m.id, focused, bg, session, inSandbox, backdrop]);
+  /* ↶ W23 UNDO: Ctrl+Z (Cmd+Z) in the model in view takes back the newest customization (scale, part, backdrop). The
+     mark-up's own undo wins while marking; with nothing of ours to undo the key goes on to the board. */
+  React.useEffect(() => {
+    if (!ctrl) return;
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (!isUndoKey(e, !!t?.closest?.("input, textarea, select, [contenteditable=true], [contenteditable='']")) || !customizeUndo.size || useMarkup.getState().on) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const label = customizeUndo.undo();
+      if (label) setSaid(`Undone: ${label}`);
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [ctrl]);
   /* ✏️ MARKCREATE (J, 8 Dec 02:03: "pressing mark the builder closes my mark models pane which is what im trying to edit, it should
      never affect the workspace"): the Builder's Mark up lies over the screen as it is; the Mark models pane stays open under it, to be
      marked like any other part. When the Builder's Mark up ends with the pane still open, the pane's own Mark up takes up again. */
@@ -693,7 +737,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   }, [m.id, m.project]);
   /* Focused, it fills the stage and stays put: no head to move it, no corner to size it. */
   const box: React.CSSProperties = focused
-    ? { left: 0, top: 0, width: "100%", height: "100%", transition: "width .18s ease", zIndex: 1, cursor: "grab", background: bgFill(bg) ?? undefined }
+    ? { left: 0, top: 0, width: "100%", height: "100%", transition: "width .18s ease", zIndex: 1, cursor: "grab", background: backdrop === "void" ? VOID_FILL : bgFill(bg) ?? undefined }
     : { left: m.x * zoom, top: m.y * zoom, width: m.w * zoom, height: m.h * zoom, zIndex: selected ? 31 : 30, outline: shown ? "1px solid rgba(160,140,255,.45)" : "none", borderRadius: 6, cursor: "grab" };
 
   return (
@@ -803,6 +847,20 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         </div>
       ) : null}
       {ctrl ? (
+        /* 🌌 W23 VOID: Void (nothing round it) or Sandbox (its ground, its anvil, its creature world), one press each. */
+        <div data-model-backdrop={backdrop} role="radiogroup" aria-label="Backdrop" className="absolute top-2 flex items-center gap-0.5 rounded-full p-0.5"
+          style={{ right: 8 + STAGE_BGS.length * 20 + 24, background: "rgba(10,6,20,.7)", border: "1px solid rgba(255,255,255,.18)", zIndex: 4 }} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
+          {(["void", "sandbox"] as const).map((b) => (
+            <button key={b} type="button" role="radio" aria-checked={backdrop === b} data-model-backdrop-key={b}
+              title={b === "void" ? "Void: the model alone in empty space (Ctrl+Z to undo)" : "Sandbox: the model on the ground of a world (Ctrl+Z to undo)"}
+              className="tactile rounded-full px-2 text-[11px] font-semibold leading-5" onClick={() => changeBackdrop(b)}
+              style={{ color: "#fff", background: backdrop === b ? "rgba(127,232,255,.28)" : "transparent", border: backdrop === b ? "1px solid rgba(127,232,255,.6)" : "1px solid transparent" }}>
+              {b === "void" ? "Void" : "Sandbox"}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {ctrl && backdrop !== "void" ? (
         /* 🏮 MODELBOARD 2 (J: "give me the option in the top right of the workspace to change the nebula background"): one swatch each, remembered. */
         <div data-model-bg-picker={bg} role="radiogroup" aria-label="Background" className="absolute right-2 top-2 flex items-center gap-1 rounded-full px-1.5 py-1"
           style={{ background: "rgba(10,6,20,.7)", border: "1px solid rgba(255,255,255,.18)", zIndex: 4 }} onPointerDown={(e) => e.stopPropagation()}>
@@ -1022,6 +1080,12 @@ const ratingStorage = {
   getItem: (key: string) => window.localStorage.getItem(key),
   setItem: (key: string, value: string) => window.localStorage.setItem(key, value),
 };
+/** ↶ W23 UNDO: the floating view's customization steps (scale, part, backdrop), newest last; Ctrl+Z takes one back. */
+const customizeUndo = new UndoStack();
+/** ✂️ W23 FRAGMENTS: a file's own top node names say nothing about a part. */
+const ROOT_NAME = /^(scene|root|rootnode|auxscene|sketchfab_model|gltf_scene.*|.*\.(glb|gltf|fbx))$/i;
+/** 🌌 W23 VOID: the void behind a place: near black, a faint glow where the model stands. */
+const VOID_FILL = "radial-gradient(ellipse at 50% 45%, #15131d 0%, #07060b 62%, #030305 100%)";
 
 function useRatingBox(box: RatingBox) {
   const [open, setOpen] = React.useState(() => boxOpen(ratingStorage, box));
@@ -1058,12 +1122,32 @@ function Customize({ stage, model, focus, partIds, enabled }: Pick<RatingToolbar
   const [scale, setScale] = React.useState(() => readScale(ratingStorage, model));
   const [part, setPart] = React.useState<string | null>(null);
   const { meshes, matched, ready } = useRatingModel(stage, focus, scale, enabled, part);
+  /* ↶ W23 UNDO: the latest values, so a way back set down earlier still knows where it was. */
+  const now = React.useRef({ scale, part });
+  now.current = { scale, part };
+  const alive = React.useRef(true);
+  React.useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   if (!enabled) return null;
-  const parts = [...new Set([...partIds, ...meshes.map(m => m.label)])];
-  const resize = (value: number) => setScale(saveScale(ratingStorage, model, value));
-  const chip = (id: string) => <Button key={id} size="xs" className="max-w-full rounded-full"
-    title={id} aria-pressed={part === id} variant={part === id ? "primary" : "default"}
-    onClick={() => setPart(selectPart(parts, id))}><span className="truncate">{id}</span></Button>;
+  /* ✂️ W23 FRAGMENTS: the card's parts, every mesh and the groups above it, and the finer pieces of each name. */
+  const chips = fragmentParts([...partIds, ...meshes.flatMap(m => [...m.names.filter(n => n !== m.label && !ROOT_NAME.test(n)).reverse(), m.label])]);
+  const parts = chips.map(c => c.id);
+  const resize = (value: number) => {
+    const was = now.current.scale;
+    const next = saveScale(ratingStorage, model, value);
+    if (next === was) return;
+    customizeUndo.push(`scale:${model}`, `scale back to ${was.toFixed(2)}×`, () => { saveScale(ratingStorage, model, was); if (alive.current) setScale(was); }, true);
+    setScale(next);
+  };
+  const pick = (id: string | null) => {
+    const was = now.current.part, next = selectPart(parts, id);
+    if (next === was) return;
+    customizeUndo.push(`part:${model}`, was ? `picked ${was} again` : "all parts again", () => { if (alive.current) setPart(was); });
+    setPart(next);
+  };
+  const chip = (c: { id: string; parent: string | null }) => <Button key={c.id} size="xs" className="max-w-full rounded-full"
+    title={c.parent ? `${c.id} (a piece of ${c.parent})` : c.id} aria-pressed={part === c.id} variant={part === c.id ? "primary" : "default"}
+    data-part-fragment={c.parent ? "" : undefined} style={c.parent ? { opacity: part === c.id ? 1 : 0.8, fontSize: "0.92em" } : undefined}
+    onClick={() => pick(c.id)}><span className="truncate">{c.parent ? "· " : ""}{c.id}</span></Button>;
   return (
     <section aria-label="Customize" className="flex max-h-[30vh] flex-col gap-1 overflow-y-auto rounded-xl border border-border bg-panel p-2 text-plain text-fg shadow-lg">
       <div className="flex items-center gap-2">
@@ -1073,12 +1157,14 @@ function Customize({ stage, model, focus, partIds, enabled }: Pick<RatingToolbar
       </div>
       <Slider aria-label="Model Scale" min={0.4} max={2.5} step={0.05} value={[scale]} onValueChange={([v]) => resize(v ?? 1)} />
       <div className="flex items-center gap-2">
-        <Button size="xs" aria-pressed={!part} variant={!part ? "subtle" : "default"} onClick={() => setPart(null)}>All parts</Button>
+        <Button size="xs" aria-pressed={!part} variant={!part ? "subtle" : "default"} onClick={() => pick(null)}>All parts</Button>
         <span role="status" className="truncate">{!ready ? "Waiting for model" : part && !matched ? "No matching mesh" : part || parts.length + " parts"}</span>
+        <Button size="xs" variant="ghost" className="ml-auto" data-customize-undo="" title="Undo the last change here (Ctrl+Z)"
+          onClick={() => { customizeUndo.undo(); }}>Undo</Button>
       </div>
-      {parts.length > 80
-        ? <VirtualList items={parts} className="h-24 shrink-0" estimateSize={26} getKey={id => id} renderItem={chip} />
-        : <div className="flex max-h-24 shrink-0 flex-wrap gap-1 overflow-y-auto">{parts.map(chip)}</div>}
+      {chips.length > 80
+        ? <VirtualList items={chips} className="h-24 shrink-0" estimateSize={26} getKey={c => c.id} renderItem={chip} />
+        : <div className="flex max-h-24 shrink-0 flex-wrap gap-1 overflow-y-auto">{chips.map(chip)}</div>}
     </section>
   );
 }
