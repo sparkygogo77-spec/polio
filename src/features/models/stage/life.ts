@@ -30,6 +30,9 @@ import { landNow, pastEdge } from "./places";
 import { keepOnLand } from "@/features/world/world";
 import { smartMain, smartOn } from "./smart";
 import { castCharacterShadows } from "@/features/creatures/biomegen";
+import { burnZoneOf, hitZoneOf, isVillagerName, standingVillager, standingVillagers, type StandingBurnStatus, type StandingHit, type StandingVillager } from "@/features/creatures/ragdoll";
+import type { BurnZone, Extinguisher, HeatSource } from "@/features/play/villagerBurn";
+import type { Caliber, HitZone } from "@/features/play/momentumKnockback";
 
 /** J (03:16: "can i have realistically populated fish simmed"): schools by the water there is, one instanced mesh. */
 export function spawnFish(this: ModelStage, x: number, z: number) {
@@ -86,7 +89,7 @@ export function foeStage(this: ModelStage, id: string): Foe | null {
   if (id === "main") {
     if (!this.world) return null;
     return {
-      id: "main", at: () => (this.world ? this.world.base.clone() : null), radius: () => this.mainR * this.sized, hurt: (by, blow) => this.hurtMain(by, blow), dead: () => this.status.dead,
+      id: "main", at: () => (this.world ? this.world.base.clone() : null), radius: () => this.mainR * this.sized, hurt: (by, blow) => { villagerBlow.call(this, "main", blow); return this.hurtMain(by, blow); }, dead: () => this.status.dead,
       fighter: () => { const f = this.mainFighter(); return f ? this.shaped("main", f) : null; }, parts: () => this.mainNow().parts,
       dodge: (from) => { const w = this.world; if (!w) return; const nx = w.base.x - from.x, nz = w.base.z - from.z, n = Math.max(1e-6, Math.hypot(nx, nz)); this.mainKnock[0] += (-nz / n) * 3; this.mainKnock[1] += (nx / n) * 3; },
     };
@@ -95,7 +98,7 @@ export function foeStage(this: ModelStage, id: string): Foe | null {
   if (id.startsWith("prey:")) return preyFieldOf(this.scene).foe(id);
   const g = this.guest(id);
   return g ? {
-    id, at: () => (this.guests.includes(g) ? g.base.clone() : null), radius: () => g.radius, hurt: (by, blow) => g.hurt(by, blow?.part, blow), dead: () => g.status.dead,
+    id, at: () => (this.guests.includes(g) ? g.base.clone() : null), radius: () => g.radius, hurt: (by, blow) => { villagerBlow.call(this, id, blow); return g.hurt(by, blow?.part, blow); }, dead: () => g.status.dead,
     /* Not fighting: it stands ready (it can still dodge or block). */
     fighter: () => g.fighter ? this.shaped(id, g.fighter) : this.shaped(id, { ...makeFighter({ id, name: g.name + " " + g.url, x: g.base.x, z: g.base.z, heading: g.heading, r: g.radius, walk: 0, hp: g.status.hp, maxHp: g.status.maxHp, fear: 0.2, anger: 0.4 }, () => 0.5), phase: g.status.dead ? "dead" as const : "circle" as const }),
     parts: () => g.parts(), dodge: (from) => g.dodge(from),
@@ -597,9 +600,13 @@ export function mainNeed(this: ModelStage): number {
 
 /** Each frame: the brain walks, turns and rests the creature; acts come on their own now and then; the layers play on top. */
 export function stepLife(this: ModelStage, dt: number) {
+  stepGuestVillagers.call(this, dt);
   const L = this.life, w = this.world, root = this.root;
   if (!L || !w || !root || this.status.dead) return;
   const pace = this.mixer?.timeScale ?? 1, t = dt * pace;
+  /* 🔥 WIRE_STANDING_VILLAGER_BURN: a burning villager panics (runs off flailing), drops and rolls (stops), or pats. */
+  const V = mainVillager.call(this), burnNow = V?.burn ? burnStatus.get(V) : undefined;
+  if (burnNow?.ai === "panic_sprint" && L.state !== "move" && !this.mainTask) this.lifeMove();
   if (L.state === "move" && L.target) {
     const p = w.base, dx = L.target[0] - p.x, dz = L.target[1] - p.z, far = Math.hypot(dx, dz);
     if (far < 1.2) this.lifeRest();
@@ -616,7 +623,7 @@ export function stepLife(this: ModelStage, dt: number) {
          (most / t per second, so the circle is go / most): faster than that it circled the spot until it gave up. */
       /* 🌫 SANDREAL (J, 10 Dec: no abrupt swaps): it gains speed by its weight, as every other model of the sandbox does
          (it used to be at full speed on the frame it set off, with its walk still blending in). */
-      const want = strideCadence(this.sized, L.speed).speed * (Math.abs(turn) > 1.2 ? 0.35 : 1), acc = accelOf(massOf(this.mainR * this.sized)) * t;
+      const want = strideCadence(this.sized, L.speed).speed * (Math.abs(turn) > 1.2 ? 0.35 : 1) * (burnNow?.speedMul ?? 1), acc = accelOf(massOf(this.mainR * this.sized)) * t;
       L.cur = (L.cur ?? 0) + Math.max(-acc, Math.min(acc, want - (L.cur ?? 0)));
       const go = Math.min(L.cur * t, most * far * 0.5);
       /* 🎞 ANIMAUDIT: its walk plays at the pace it really goes (enraged it went 1.35× with the walk at 1: sliding feet). */
@@ -657,6 +664,8 @@ export function stepLife(this: ModelStage, dt: number) {
       else { const out = blendTime(this.mainR * this.sized, d); if (a.time > d - out && a.getEffectiveWeight() >= 1) a.fadeOut(out); }
     }
   }
+  /* 🔥 Pain flinch, arm flail and singes ride on top of the pose the clips just put on; the burn hurts it. */
+  if (V) burnHurt.call(this, V, V.step(dt, this.gen ? (x, z) => this.groundAt(x, z) : undefined), (by) => { this.hurt(by); });
   this.dirty = true;
 }
 
@@ -680,6 +689,8 @@ export function setMood(this: ModelStage, m: Mood) {
 
 /** Its death clip once (it stays on the last frame), its life stopped; nothing more moves it. */
 export function dieNow(this: ModelStage) {
+  /* 🔥 The fallen body is the ragdoll's now (villagerFall.ts carries its own burn); the standing hooks let go. */
+  if (this.root) { standingVillagers.get(this.root)?.dispose(); }
   const L = this.life, w = this.world;
   if (!L || !w || !this.mixer) return;
   for (const a of L.layers.values()) a.stop();
@@ -696,6 +707,7 @@ export function dieNow(this: ModelStage) {
 
 export function reviveStage(this: ModelStage) {
   revive(this.status);
+  if (this.root) standingVillagers.get(this.root)?.dispose();
   const L = this.life;
   /* 🌫 SANDREAL: it gets up out of the pose it lay in (its clips were stopped first: one frame in the file's own pose). */
   if (L) this.lifeRest(2);
@@ -882,4 +894,92 @@ export function rest(this: ModelStage, on: boolean) {
   if (this.restLeft < 0) return;
   this.restLeft = -1;
   this.wakeLoop();
+}
+
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * 🔥 WIRE_STANDING_VILLAGER_BURN (J, 20 Dec: "the fire depending on where it touches its body he will slowly catch on
+ * fire and singe depending on where he was first burnt but its not a big window"; "make them react to pain with
+ * certain accurate movements"). A villager on its feet (the main model or a guest) feeds villagerFall.ts's Wave 16
+ * hooks through `StandingVillager` (ragdoll.ts): fire contact by limb, the ~2.2 s save window, pain poses and blood.
+ * ------------------------------------------------------------------------------------------------------------------ */
+const burnStatus = new WeakMap<StandingVillager, StandingBurnStatus>();
+const burnHpSeen = new WeakMap<StandingVillager, number>();
+const guestVillagers = new WeakMap<ModelStage, Map<string, StandingVillager>>();
+
+/** The main model's hooks when it is a villager (null otherwise). */
+export function mainVillager(this: ModelStage): StandingVillager | null {
+  const root = this.root;
+  if (!root || this.status.dead || !isVillagerName(`${this.mainName()} ${root.name}`)) return null;
+  return standingVillager(root);
+}
+
+/** A standing villager's hooks by id ("main" or a guest's id); null: not a villager, gone or dead. */
+export function villagerHooks(this: ModelStage, id: string): StandingVillager | null {
+  if (id === "main") return mainVillager.call(this);
+  const g = this.guest(id);
+  if (!g || g.status.dead || !this.guests.includes(g) || !isVillagerName(`${g.name} ${g.url} ${g.root.name}`)) return null;
+  let all = guestVillagers.get(this);
+  if (!all) guestVillagers.set(this, all = new Map());
+  let v = all.get(id);
+  if (!v || v.root !== g.root) { v?.dispose(); all.set(id, v = standingVillager(g.root)); }
+  return v;
+}
+
+/** Fire touches a standing villager on a body part (or zone): a direct flame lights it there, any other source heats it this frame. */
+export function villagerFire(this: ModelStage, id: string, where: string, source: HeatSource = "direct_flame"): boolean {
+  const v = villagerHooks.call(this, id);
+  if (!v) return false;
+  const zone: BurnZone = burnZoneOf(where);
+  if (source === "direct_flame") v.touchFlame(zone); else v.contact(zone, source);
+  this.dirty = true;
+  return true;
+}
+
+/** Water or a roll on a standing villager: true when every flame is out (one is enough inside the save window). */
+export function villagerDouse(this: ModelStage, id: string, how: Extinguisher = "water"): boolean {
+  return villagerHooks.call(this, id)?.extinguish(how) ?? true;
+}
+
+/** A shot on a standing villager: the pain pose, blood and bone. Direction points away from the shooter. */
+export function villagerShot(this: ModelStage, id: string, caliber: Caliber, part: string, direction: { x: number; z: number }, point?: THREE.Vector3): StandingHit | null {
+  const v = villagerHooks.call(this, id);
+  if (!v) return null;
+  this.dirty = true;
+  return v.hit(caliber, hitZoneOf(part) as HitZone, direction, point);
+}
+
+/** The burn of a standing villager now (tests, the panel). */
+export function villagerBurnNow(this: ModelStage, id = "main"): StandingBurnStatus | null {
+  const v = villagerHooks.call(this, id);
+  return v ? burnStatus.get(v) ?? null : null;
+}
+
+/** A fight's blow on a villager: the pain flinch and blood of the lightest round (a fist or a claw is no rifle). */
+function villagerBlow(this: ModelStage, id: string, blow?: { from: string; part?: string; hit?: { dir: [number, number]; at3?: readonly number[] } }) {
+  if (!blow?.hit) return;
+  const v = villagerHooks.call(this, id);
+  if (!v) return;
+  const at = blow.hit.at3 && blow.hit.at3.length === 3 ? new THREE.Vector3(blow.hit.at3[0], blow.hit.at3[1], blow.hit.at3[2]) : undefined;
+  v.hit("9mm", hitZoneOf(blow.part ?? "chest") as HitZone, { x: blow.hit.dir[0], z: blow.hit.dir[1] }, at);
+}
+
+/** The burn's own damage goes through the stage's hurt (whole points, so a hurt clip does not play every frame). */
+function burnHurt(this: ModelStage, v: StandingVillager, s: StandingBurnStatus, hurt: (by: number) => void) {
+  burnStatus.set(v, s);
+  const seen = burnHpSeen.get(v) ?? s.hp, lost = seen - s.hp;
+  if (s.ai === "down") { burnHpSeen.set(v, s.hp); hurt(1e3); return; }
+  if (lost >= 1) { burnHpSeen.set(v, seen - Math.floor(lost)); hurt(Math.floor(lost)); }
+  else if (!burnHpSeen.has(v)) burnHpSeen.set(v, s.hp);
+}
+
+/** Guests that are villagers: their burn ticks, their blood falls, the burn hurts them. */
+function stepGuestVillagers(this: ModelStage, dt: number) {
+  const all = guestVillagers.get(this);
+  if (!all?.size) return;
+  for (const [id, v] of [...all]) {
+    const g = this.guest(id);
+    if (!g || g.status.dead || !this.guests.includes(g) || g.root !== v.root) { v.dispose(); all.delete(id); continue; }
+    burnHurt.call(this, v, v.step(dt, this.gen ? (x, z) => this.groundAt(x, z) : undefined), (by) => { g.hurt(by); });
+  }
 }

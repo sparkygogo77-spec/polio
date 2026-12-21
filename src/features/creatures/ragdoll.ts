@@ -7,7 +7,9 @@
  * their bodies are. When everything has come to rest the engine is let go and the body stays as it lies.
  */
 import * as THREE from "three";
-import { corpseHits } from "./villagerFall.ts";
+import { corpseHits, VillagerFall } from "./villagerFall.ts";
+import { burningZones, panicInfo, saveWindowLeft, BURN_ZONES, type BurnZone, type Contact, type Extinguisher, type HeatSource } from "../play/villagerBurn.ts";
+import type { Caliber, HitZone } from "../play/momentumKnockback.ts";
 import {
   applySkeletonHit, applySkeletonImpact, boneClusters, boneForZone, boneIds, classifyMobKind,
   collapseSkeleton, createSkeleton, launchFragment, solveMobDeath, stepFragment,
@@ -606,3 +608,274 @@ class MobMotion {
     this.body.updateMatrixWorld(true);
   }
 }
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * 🔥 WIRE_STANDING_VILLAGER_BURN (J, 20 Dec: "the fire depending on where it touches its body he will slowly catch on
+ * fire and singe depending on where he was first burnt but its not a big window"; "give them all internals and blood
+ * splatter and make them react to pain with certain accurate movements").
+ *
+ * A villager still on its feet feeds the same Wave 16 hooks a fallen one does (`villagerFall.ts`: touchFlame /
+ * stepBurn / extinguish / recoil), so the burn starts on the limb the fire touched, climbs the anatomy graph and keeps
+ * the tight ~2.2 s save window. A shot plays a short pain flinch on the joints the momentum sim picks (head snap,
+ * shoulder spin, gut fold, leg buckle, stumble / launch lean) on top of whatever clip runs, and throws blood (and bone
+ * chips when the round reaches bone). Blood and bone only: no organs.
+ * ------------------------------------------------------------------------------------------------------------------ */
+
+type FlinchAxis = "x" | "y" | "z";
+type Flinch = { node: THREE.Object3D; axis: FlinchAxis; amp: number; age: number };
+type Held = { base: THREE.Quaternion; applied: THREE.Quaternion; offset: THREE.Euler };
+type Splat = { kind: "blood" | "bone"; at: THREE.Vector3; vel: THREE.Vector3; size: number; age: number; landed: boolean };
+type Tinted = { mesh: THREE.Mesh; original: THREE.Mesh["material"]; copies: THREE.Material[]; colors: (THREE.Color | null)[] };
+export type StandingHit = { pose: string; events: ("blood" | "bone")[]; vx: number; vz: number; pitch: number; zone: HitZone; caliber: Caliber };
+export type StandingBurnStatus = { ai: string; speedMul: number; armFlail: boolean; saveLeft: number; burning: BurnZone[]; hp: number; origin: BurnZone | null };
+
+const isLeft = (n: string, x = 0) => /left|(^|[_.\s])l($|[_.\s])/.test(n) || (!/right|(^|[_.\s])r($|[_.\s])/.test(n) && x > 0);
+/** The burn zone a body part belongs to (by its name; a nameless or folded-arms part by its side). */
+export function burnZoneOf(name: string, x = 0): BurnZone {
+  const n = name.toLowerCase();
+  if (/head|hat|nose|hair|face|skull|eye|brow|jaw/.test(n)) return "head";
+  if (/arm|hand|elbow|shoulder|sleeve|wrist/.test(n)) return isLeft(n, x) ? "leftArm" : "rightArm";
+  if (/leg|knee|foot|feet|boot|thigh|shin|ankle/.test(n)) return isLeft(n, x) ? "leftLeg" : "rightLeg";
+  return "torso";
+}
+/** The momentum sim's hit zone for a body part. */
+export function hitZoneOf(name: string): HitZone {
+  const n = name.toLowerCase();
+  if (/head|hat|nose|hair|face|skull|eye|jaw|neck/.test(n)) return "head";
+  if (/leg|knee|foot|feet|boot|thigh|shin|ankle/.test(n)) return "legs";
+  if (/belly|stomach|gut|waist|hip|pelvis|abdomen|robe_low|lower/.test(n)) return "stomach";
+  return "chest";
+}
+export const isVillagerName = (name: string) => /villager|smith|farmer|librarian|cleric|chud/i.test(name);
+
+const CHAR_COLOR = new THREE.Color(0x1d140e);
+const splatMaterials = {
+  blood: new THREE.MeshBasicMaterial({ color: 0x7c0b0b }),
+  bone: new THREE.MeshBasicMaterial({ color: 0xe6e0cd }),
+};
+const SPLAT_LIFE = 4, FLINCH_LIFE = 1.3;
+
+export class StandingVillager {
+  /** The Wave 16 hooks (never posed: it only keeps the burn and answers the momentum sim). */
+  private probe: VillagerFall;
+  private held = new Map<THREE.Object3D, Held>();
+  private flinches: Flinch[] = [];
+  private pending: Contact[] = [];
+  private zones = new Map<THREE.Mesh, BurnZone>();
+  private tints = new Map<THREE.Mesh, Tinted>();
+  private splats: Splat[] = [];
+  private fx?: THREE.InstancedMesh;
+  private fxCap = 0;
+  private t = 0;
+  private lean = 0;
+  readonly joints: { head: THREE.Object3D[]; arms: THREE.Object3D[]; left: THREE.Object3D[]; right: THREE.Object3D[] } = { head: [], arms: [], left: [], right: [] };
+  lastHit: StandingHit | null = null;
+
+  constructor(readonly root: THREE.Object3D) {
+    const kept = corpseHits.get(root);
+    this.probe = new VillagerFall(root as THREE.Group, [0, 1], undefined, 1);
+    // A body on its feet is not a corpse: keep whatever kick was there before (if any).
+    if (kept) corpseHits.set(root, kept); else corpseHits.delete(root);
+    root.traverse((o) => {
+      const n = o.name.toLowerCase();
+      if (o !== root && /^head$|(^|[_.\s])head$|^mixamorig:?head$/.test(n)) this.joints.head.push(o);
+      else if (/^arms$|^arm_|(upper)?arm$|shoulder$/.test(n) && !/fore|lower/.test(n)) this.joints.arms.push(o);
+      else if (/ leg$|^leg_|(upper)?leg$|thigh$|upleg$/.test(n) && !/lower|shin/.test(n)) (isLeft(n, o.position.x) ? this.joints.left : this.joints.right).push(o);
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || /^wound/.test(m.parent?.name ?? "")) return;
+      let zone: BurnZone = "torso";
+      for (let p: THREE.Object3D | null = m; p && p !== root.parent; p = p.parent) {
+        const z = burnZoneOf(p.name, p.position.x);
+        if (z !== "torso") { zone = z; break; }
+      }
+      this.zones.set(m, zone);
+    });
+  }
+
+  /** The six-zone burn (undefined until something heats it). */
+  get burn() { return this.probe.burn; }
+
+  /** A flame touches this zone now: it lights exactly there (the burn remembers where it started). */
+  touchFlame(zone: BurnZone) { return this.probe.touchFlame(zone); }
+  /** Heat held against a zone this frame (a burning wall, a furnace breath, embers under the feet). */
+  contact(zone: BurnZone, source: HeatSource = "direct_flame") { this.pending.push({ zone, source }); }
+  /** One splash or one drop-and-roll: inside the ~2.2 s window it is enough; after it, not. */
+  extinguish(how: Extinguisher) { return this.probe.extinguish(how); }
+
+  /** A shot or blow: the momentum sim picks the pain pose; blood (and bone) fly. Direction points away from the shooter. */
+  hit(caliber: Caliber, zone: HitZone, direction: { x: number; z: number }, point?: THREE.Vector3, vx = 0, vz = 0): StandingHit {
+    const len = Math.hypot(direction.x, direction.z) || 1, dir = { x: direction.x / len, z: direction.z / len };
+    const h = this.probe.recoil(caliber, zone, dir, vx, vz);
+    const events = h.events.filter((e): e is "blood" | "bone" => e === "blood" || e === "bone");
+    this.root.updateWorldMatrix(true, false);
+    const e = this.root.matrixWorld.elements;
+    // Which way the shot pushes against its facing: + to its left.
+    const side = dir.x * e[0] + dir.z * e[2] < 0 ? -1 : 1, back = dir.x * e[8] + dir.z * e[10] < 0 ? 1 : -1;
+    const k = THREE.MathUtils.clamp(.6 + Math.abs(h.pitch) * .2, .6, 1.4);
+    const add = (nodes: THREE.Object3D[], axis: FlinchAxis, amp: number) => { for (const node of nodes) this.flinches.push({ node, axis, amp: amp * k, age: 0 }); };
+    const legs = [...this.joints.left, ...this.joints.right];
+    switch (h.pose) {
+      case "head_snap": add(this.joints.head, "z", side * .55); add(this.joints.head, "x", -back * .35); break;
+      case "shoulder_spin": add(this.joints.arms, "y", side * .6); add(this.joints.arms, "x", -.3); add(this.joints.head, "y", side * .25); break;
+      case "gut_fold": add(this.joints.head, "x", .5); add(this.joints.arms, "x", .55); add(legs, "x", -.22); break;
+      case "leg_buckle": add(side > 0 ? this.joints.left : this.joints.right, "x", -.65); add(side > 0 ? this.joints.right : this.joints.left, "x", .15); add(this.joints.head, "x", .2); break;
+      case "forward_stumble": add([this.root], "x", .28 * back); add(this.joints.arms, "x", -.6); break;
+      case "backward_launch": add([this.root], "x", -.34 * back); add(this.joints.arms, "x", .7); add(this.joints.head, "x", -.3); break;
+    }
+    const at = point?.clone() ?? this.zonePoint(zone);
+    this.splatter(at, dir, events, h.impulse);
+    return this.lastHit = { pose: h.pose, events, vx: h.vx, vz: h.vz, pitch: h.pitch, zone, caliber };
+  }
+
+  private zonePoint(zone: HitZone) {
+    const box = new THREE.Box3().setFromObject(this.root), at = box.getCenter(new THREE.Vector3());
+    const tall = box.max.y - box.min.y;
+    at.y = box.min.y + tall * (zone === "head" ? .88 : zone === "chest" ? .66 : zone === "stomach" ? .5 : .22);
+    return at;
+  }
+
+  private splatter(at: THREE.Vector3, dir: { x: number; z: number }, events: readonly ("blood" | "bone")[], impulse: number) {
+    const push = THREE.MathUtils.clamp(impulse / 60, .8, 4);
+    for (const kind of events) {
+      const count = kind === "blood" ? 12 : 4;
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2 + Math.random() * .6, spread = .35 + Math.random() * .5;
+        this.splats.push({
+          kind, at: at.clone(), age: 0, landed: false, size: kind === "blood" ? .035 + Math.random() * .04 : .03 + Math.random() * .025,
+          vel: new THREE.Vector3(dir.x * push + Math.cos(a) * spread, .6 + Math.random() * 1.4, dir.z * push + Math.sin(a) * spread),
+        });
+      }
+    }
+  }
+
+  /** Each frame, after the clip has posed it: the burn ticks, the flinch and flail ride on top, singes show, blood falls. */
+  step(dt: number, floor?: (x: number, z: number) => number | null): StandingBurnStatus {
+    if (!(dt > 0)) dt = 0;
+    this.t += dt;
+    const contacts = this.pending; this.pending = [];
+    const s = this.probe.stepBurn(dt, contacts);
+    const info = s ? panicInfo(s) : { ai: "idle", armFlail: false, speedMul: 1 };
+    this.pose(dt, info.ai, info.armFlail);
+    this.singe();
+    this.stepSplats(dt, floor);
+    return { ai: info.ai, speedMul: info.speedMul, armFlail: info.armFlail, saveLeft: s ? saveWindowLeft(s) : 0, burning: s ? burningZones(s) : [], hp: s?.hp ?? 20, origin: s?.origin ?? null };
+  }
+
+  private pose(dt: number, ai: string, flail: boolean) {
+    const offsets = new Map<THREE.Object3D, THREE.Euler>();
+    const off = (node: THREE.Object3D) => { let e = offsets.get(node); if (!e) offsets.set(node, e = new THREE.Euler()); return e; };
+    for (const f of this.flinches) {
+      f.age += dt;
+      // A sharp snap (70 ms) then an eased recovery.
+      const env = f.age < .07 ? f.age / .07 : Math.exp(-(f.age - .07) * 4.5);
+      off(f.node)[f.axis] += f.amp * env;
+    }
+    this.flinches = this.flinches.filter((f) => f.age < FLINCH_LIFE);
+    if (flail) for (const [i, arm] of this.joints.arms.entries()) {
+      const phase = this.t * 15 + i * Math.PI;
+      off(arm).x += Math.sin(phase) * .9; off(arm).z += Math.cos(phase * .7) * .35;
+    } else if (ai === "flinch_pat") for (const arm of this.joints.arms) off(arm).x += -.45 + Math.sin(this.t * 22) * .2;
+    // Drop and roll: it goes down and rocks side to side; anything else stands it back up.
+    this.lean += ((ai === "drop_and_roll" ? 1 : 0) - this.lean) * Math.min(1, dt * 8);
+    if (this.lean > .01) { off(this.root).x += 1.25 * this.lean; off(this.root).z += Math.sin(this.t * 7) * .6 * this.lean; }
+    for (const [node, h] of this.held) {
+      // Not touched since we set it: put the clip's pose back before adding again (no build-up on unanimated joints).
+      if (node.quaternion.equals(h.applied)) node.quaternion.copy(h.base);
+      if (!offsets.has(node)) { this.held.delete(node); continue; }
+    }
+    const q = new THREE.Quaternion();
+    for (const [node, e] of offsets) {
+      let h = this.held.get(node);
+      if (!h) this.held.set(node, h = { base: new THREE.Quaternion(), applied: new THREE.Quaternion(), offset: new THREE.Euler() });
+      h.base.copy(node.quaternion);
+      node.quaternion.multiply(q.setFromEuler(e));
+      h.applied.copy(node.quaternion);
+      h.offset.copy(e);
+    }
+  }
+
+  /** Each zone darkens by how charred it is and glows while alight (its own copy of the material, the original kept). */
+  private singe() {
+    const s = this.probe.burn;
+    if (!s) return;
+    const flicker = .75 + .25 * Math.sin(this.t * 31);
+    for (const [mesh, zone] of this.zones) {
+      const z = s.zones[zone];
+      if (!z.char && !z.burning && !this.tints.has(mesh)) continue;
+      let t = this.tints.get(mesh);
+      if (!t) {
+        const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const copies = list.map((m) => m.clone());
+        t = { mesh, original: mesh.material, copies, colors: copies.map((m) => (m as THREE.MeshStandardMaterial).color?.clone() ?? null) };
+        mesh.material = Array.isArray(mesh.material) ? copies : copies[0]!;
+        this.tints.set(mesh, t);
+      }
+      t.copies.forEach((m, i) => {
+        const std = m as THREE.MeshStandardMaterial, base = t!.colors[i];
+        if (base && std.color) std.color.copy(base).lerp(CHAR_COLOR, Math.min(.85, z.char * .85 + (z.burning ? .08 : 0)));
+        if (std.emissive) std.emissive.setRGB(z.burning ? .45 * flicker : 0, z.burning ? .12 * flicker : 0, 0);
+      });
+    }
+  }
+
+  private stepSplats(dt: number, floor?: (x: number, z: number) => number | null) {
+    if (!this.splats.length) { if (this.fx) this.fx.visible = false; return; }
+    const groundY = this.root.getWorldPosition(new THREE.Vector3()).y;
+    for (const p of this.splats) {
+      p.age += dt;
+      if (p.landed) continue;
+      p.vel.y -= 14 * dt;
+      p.at.addScaledVector(p.vel, dt);
+      const g = floor?.(p.at.x, p.at.z) ?? groundY;
+      if (p.at.y <= g + .005) { p.at.y = g + .005; p.landed = true; }
+    }
+    this.splats = this.splats.filter((p) => p.age < SPLAT_LIFE);
+    let top: THREE.Object3D = this.root;
+    while (top.parent) top = top.parent;
+    const need = this.splats.length;
+    if (!this.fx || this.fxCap < need) {
+      this.fx?.removeFromParent(); this.fx?.dispose();
+      const fx = this.fx = new THREE.InstancedMesh(cube, new THREE.MeshBasicMaterial({ vertexColors: false }), this.fxCap = Math.max(32, need));
+      fx.name = "villager_blood"; fx.frustumCulled = false; fx.castShadow = false; fx.raycast = () => {};
+      fx.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.fxCap * 3), 3);
+      top.add(fx);
+    }
+    const fx = this.fx, m = new THREE.Matrix4(), inv = top.matrixWorld.clone().invert(), sc = new THREE.Vector3(), q = new THREE.Quaternion();
+    fx.visible = need > 0;
+    fx.count = need;
+    this.splats.forEach((p, i) => {
+      const fade = p.age > SPLAT_LIFE - 1 ? Math.max(0, SPLAT_LIFE - p.age) : 1;
+      // Blood flattens into a pool where it lands; a bone chip stays a chip.
+      if (p.landed && p.kind === "blood") sc.set(p.size * 2.2, p.size * .15, p.size * 2.2); else sc.setScalar(p.size);
+      fx.setMatrixAt(i, m.compose(p.at, q, sc.multiplyScalar(fade)).premultiply(inv));
+      fx.setColorAt(i, splatMaterials[p.kind].color);
+    });
+    fx.instanceMatrix.needsUpdate = true;
+    if (fx.instanceColor) fx.instanceColor.needsUpdate = true;
+  }
+
+  /** Blood and bone flying or lying now (tests, the panel). */
+  splatCount() { return { blood: this.splats.filter((p) => p.kind === "blood").length, bone: this.splats.filter((p) => p.kind === "bone").length }; }
+  /** The pain offset on a joint now (tests). */
+  offsetOf(node: THREE.Object3D) { return this.held.get(node)?.offset ?? null; }
+
+  /** It died, was removed or revived: its own materials, joints and blood go. */
+  dispose() {
+    for (const [node, h] of this.held) if (node.quaternion.equals(h.applied)) node.quaternion.copy(h.base);
+    this.held.clear(); this.flinches = [];
+    for (const t of this.tints.values()) { t.mesh.material = t.original; for (const m of t.copies) m.dispose(); }
+    this.tints.clear();
+    this.fx?.removeFromParent(); this.fx?.dispose(); this.fx = undefined; this.fxCap = 0;
+    this.splats = [];
+    if (standingVillagers.get(this.root) === this) standingVillagers.delete(this.root);
+  }
+}
+
+/** One set of hooks per standing body. */
+export const standingVillagers = new WeakMap<THREE.Object3D, StandingVillager>();
+export function standingVillager(root: THREE.Object3D): StandingVillager {
+  let v = standingVillagers.get(root);
+  if (!v) standingVillagers.set(root, v = new StandingVillager(root));
+  return v;
+}
+export { BURN_ZONES as STANDING_BURN_ZONES };
