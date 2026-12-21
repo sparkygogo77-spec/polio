@@ -585,7 +585,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
         {bad || busy ? <span role="status" data-held-said="" style={{ position: "absolute", left: 10, bottom: 8, padding: "3px 9px", borderRadius: 7, background: "rgba(10,8,26,.85)", color: bad ? "#ffc9c9" : DIM }}>{bad || "Opening…"}</span> : null}
       </div>
       <div data-held-foot="" style={{ flex: "none", minWidth: 0, width: "100%", maxHeight: "45%", overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
-        <div style={{ minHeight: ROW, display: "flex", flexWrap: "wrap", rowGap: 4, columnGap: 6, alignItems: "center", minWidth: 0 }}>
+        <div style={{ flex: "none", minHeight: ROW, display: "flex", flexWrap: "wrap", rowGap: 4, columnGap: 6, alignItems: "center", minWidth: 0 }}>
           <button type="button" data-animations-button="" aria-expanded={tools} style={{...key,flexShrink:0,...(tools?on:{})}} onClick={()=>{openTools(!tools);setOpenTag("");setPoseOpen(false)}}>▶ Animations</button>
           <div data-held-moves="" style={{ display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", minWidth: 0, flex: "1 1 220px" }}>
             {chip("pause", false, () => s?.pause(!s.paused), s?.paused ? "Go on" : "Hold still", s?.paused ? <Play size={14} /> : <Pause size={14} />, { "data-held-pause": "" })}
@@ -594,12 +594,14 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             {slots.length ? <span style={{ width: 1, height: 20, background: EDGE, flex: "none" }} /> : null}
             {slots.map((p) => chip(`part:${p.group}`, p.on, () => setOff(url, p.group, p.on), `${p.kind}: ${p.on ? "on the gun (a press takes it off)" : "off (a press puts it back)"}`, <span style={{ textDecoration: p.on ? "none" : "line-through" }}>{p.kind}</span>, { "data-held-part": p.group }))}
           </div>
-          <div data-held-tools="" style={{ display: "flex", gap: 6, alignItems: "center", flex: "1 0 100%", minWidth: 0, overflowX: "auto", scrollbarWidth: "thin", paddingBlock: 2 }}>
+        </div>
+        <div style={{ display: "flex", flex: "none", alignItems: "center", gap: 6, minWidth: 0 }}>
+          {gun ? chip("reticle", reticleOpen, () => { setPoseOpen(false); setReticleOpen(!reticleOpen); setTuneOpen(false); }, "Your reticle", <Crosshair size={14} />, { "data-held-reticle-open": "" }) : null}
+          <div data-held-tools="" style={{ display: "flex", gap: 6, alignItems: "center", flex: "1 1 auto", minWidth: 0, overflowX: "auto", scrollbarWidth: "thin", paddingBlock: 2 }}>
             {chip("night", !!s?.night, () => s?.setNight(!s.night), s?.night ? "Day" : "Night (to see a light)", <Moon size={14} />, { "data-held-night": "" })}
             {s?.worn?.light ? chip("lamp", !!s.lampOn, () => s.setLamp(!s.lampOn), "The gun's light (F)", <Sun size={14} />, { "data-held-lamp": "" }) : null}
             {s?.hasLaser ? chip("laser", !!s.laserOn, () => s.setLaser(!s.laserOn), "The laser's dot (N)", <Zap size={14} />, { "data-held-laser": "" }) : null}
             {gun && !rating ? chip("pose", poseOpen, () => { setPoseOpen(!poseOpen); setReticleOpen(false); setTuneOpen(false); }, "Adjust how you hold the gun", <span style={{ padding: "0 4px" }}>Pose</span>, { "data-held-pose": "" }) : null}
-            {gun ? chip("reticle", reticleOpen, () => { setPoseOpen(false); setReticleOpen(!reticleOpen); setTuneOpen(false); }, "Your reticle", <Crosshair size={14} />, { "data-held-reticle-open": "" }) : null}
             {gun && <HandToggle />}
             {gun ? chip("tune", tuneOpen, () => { setPoseOpen(false); setTuneOpen(!tuneOpen); setReticleOpen(false); }, "This gun's own numbers: damage, bullets, reload, fire rate, kick, loudness", <SlidersHorizontal size={14} />, { "data-held-tune-open": "" }) : null}
             {chip("rt", rt, () => { const v = !rt; setRt(v); try { localStorage.setItem(RT_KEY, JSON.stringify({ on: v })); } catch { /* full */ } }, rt ? "Ray-traced look is on: soft sun shadows, mirror water, lava light (made with the renderer's lights, not full path tracing). Press: off" : "Ray-traced look is off. Press: soft sun shadows, mirror water, lava light", <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span aria-hidden style={{ width: 7, height: 7, borderRadius: 4, background: rt ? "#4ff08f" : "#6b7280" }} />RT</span>, { "data-held-rt": rt ? "1" : "0" })}
@@ -610,7 +612,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
             {onPlay ? <button type="button" data-held-sandbox="" title="Open the separate sandbox" onClick={onPlay} className="tactile" style={{ ...key, color: "#06210f", background: "#4ff08f", border: 0 }}><Gamepad2 size={15} />{gun ? "Sandbox" : playWords}</button> : null}
           </div>
         </div>
-        {skinsOpen ? <div data-held-skins="" role="group" aria-label="The skin you wear" style={{ height: SKIN_ROW, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "thin", minWidth: 0 }}>
+        {skinsOpen ? <div data-held-skins="" role="group" aria-label="The skin you wear" style={{ flex: "none", height: SKIN_ROW, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "thin", minWidth: 0 }}>
           <span style={{ color: DIM, flex: "none" }}>Skin</span>
           {skins.map((l) => <button key={l.id} type="button" data-held-skin={l.id} aria-pressed={worn === l.id} aria-label={l.name} title={l.name} onClick={() => { setWorn(l.id); s?.wake(); }} className="tactile" style={{ flex: "none", padding: 1, borderRadius: 7, cursor: "pointer", background: "transparent", border: `2px solid ${worn === l.id ? CYAN : "transparent"}` }}><Head src={l.src} size={24} /></button>)}
           <a data-held-paint="" href="/builder/skins" target="_blank" rel="noreferrer" title="Paint your own in the skin editor" style={{ ...key, textDecoration: "none" }}>+ Paint one</a>

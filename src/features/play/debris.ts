@@ -35,11 +35,51 @@ function soilBox(matrix: THREE.Matrix4, origin: THREE.Vector3, textured: boolean
 
 type Piece = { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; spin: THREE.Vector3; size: number; shape: THREE.Vector3; age: number; life: number; bounce: number; still: boolean };
 
+// Reused by synchronous cuts so shotgun pellets do not allocate a list per hit.
+const gaps = new Float64Array(16 ** 3);
+
+export class ChipVolume {
+  readonly cut = new Uint8Array(16 ** 3);
+  remaining = this.cut.length;
+  get collapsed() { return this.remaining / this.cut.length <= 0.10; }
+
+  carve(entry: THREE.Vector3, dir: THREE.Vector3, energy: number, damage: number, mat: Material) {
+    const coarse = mat.name === "stone" || mat.name === "ore";
+    const step = Math.min(4, (energy < 1.2 ? 1 : energy < 2.5 ? 2 : 4) * (coarse ? 2 : 1));
+    const radius = Math.max(step * .9, Math.min(4, 1.2 + 1.3 * energy));
+    const rim = radius * (coarse ? 1.8 : 1 + mat.brittle * .8);
+    const depth = Math.min(14, 16 * damage / mat.hp);
+    const delta = new THREE.Vector3();
+    // Measure distance to the channel for each intact chunk. A repeat down
+    // an empty bore takes the next layer off its walls.
+    let nearest = Infinity;
+    for (let z = 0; z < 16; z += step) for (let y = 0; y < 16; y += step) for (let x = 0; x < 16; x += step) {
+      delta.set(x, y, z).addScalar(step / 2).sub(entry);
+      const along = THREE.MathUtils.clamp(delta.dot(dir), 0, depth);
+      const gap = Math.min(delta.length() - rim, delta.addScaledVector(dir, -along).length() - radius);
+      for (let k = z; k < z + step; k++) for (let j = y; j < y + step; j++) {
+        const start = x + j * 16 + k * 256;
+        for (let i = start; i < start + step; i++) {
+          if (this.cut[i]) continue;
+          nearest = Math.min(nearest, gap);
+          gaps[i] = gap;
+        }
+      }
+    }
+    const limit = nearest <= 0 ? 0 : nearest + Math.max(.5, radius * .4);
+    for (let i = 0; i < this.cut.length; i++) {
+      if (this.cut[i] || gaps[i]! > limit) continue;
+      this.cut[i] = 1;
+      this.remaining--;
+    }
+  }
+}
+
 /** Like ChipGrid, cut aligned sixteenths and pack the remainder into boxes. The original
  * instance holds the first box so BlockEdits can still index and break it normally.
  * The other boxes borrow its geometry, texture and lighting in one extra draw. */
 export class ChippedBlock {
-  private cut = new Uint8Array(16 ** 3);
+  readonly volume: ChipVolume;
   private original = new THREE.Matrix4();
   private first = new THREE.Matrix4();
   private rest?: THREE.InstancedMesh;
@@ -47,7 +87,8 @@ export class ChippedBlock {
   private source: THREE.InstancedMesh;
   private index: number;
 
-  constructor(source: THREE.InstancedMesh, index: number) {
+  constructor(source: THREE.InstancedMesh, index: number, volume = new ChipVolume()) {
+    this.volume = volume;
     this.source = source;
     this.index = index;
     source.getMatrixAt(index, this.original);
@@ -61,21 +102,12 @@ export class ChippedBlock {
 
   chip(at: THREE.Vector3, dir: THREE.Vector3, energy: number, damage: number, mat: Material, group: THREE.Group) {
     const entry = at.clone().sub(new THREE.Vector3().setFromMatrixPosition(this.original)).addScalar(.5).multiplyScalar(16);
-    const coarse = mat.name === "stone" || mat.name === "ore";
-    const step = Math.min(4, (energy < 1.2 ? 1 : energy < 2.5 ? 2 : 4) * (coarse ? 2 : 1));
-    const radius = Math.max(step * .9, Math.min(4, 1.2 + 1.3 * energy));
-    const rim = radius * (coarse ? 1.8 : 1 + mat.brittle * .8);
-    const depth = Math.min(14, 16 * damage / mat.hp);
-    const delta = new THREE.Vector3();
-    for (let z = 0; z < 16; z += step) for (let y = 0; y < 16; y += step) for (let x = 0; x < 16; x += step) {
-      delta.set(x, y, z).addScalar(step / 2).sub(entry);
-      const along = THREE.MathUtils.clamp(delta.dot(dir), 0, depth);
-      if (delta.lengthSq() > rim * rim && delta.addScaledVector(dir, -along).lengthSq() > radius * radius) continue;
-      for (let k = z; k < z + step; k++) for (let j = y; j < y + step; j++) {
-        const start = x + j * 16 + k * 256;
-        this.cut.fill(1, start, start + step);
-      }
-    }
+    this.volume.carve(entry, dir, energy, damage, mat);
+    return this.draw(mat, group);
+  }
+
+  draw(mat: Material, group: THREE.Group) {
+    if (this.volume.collapsed) return false;
     const surface = capped(mat.name) || capped(this.source.name);
     const boxes = this.boxes(surface);
     if (!boxes.length) return false;
@@ -127,7 +159,7 @@ export class ChippedBlock {
   }
 
   private boxes(surface: boolean) {
-    const used = this.cut.slice(), boxes: THREE.Matrix4[] = [];
+    const used = this.volume.cut.slice(), boxes: THREE.Matrix4[] = [];
     for (let z = 0; z < 16; z++) for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
       if (used[x + 16 * y + 256 * z]) continue;
       let endX = x + 1, endY = y + 1, endZ = z + 1;

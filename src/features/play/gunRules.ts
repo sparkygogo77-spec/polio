@@ -100,7 +100,15 @@ export class GunState {
   }
 
   /** Take the gun in hand again: full magazine, one chambered, the reserve back. */
-  refill() { this.lastShot = -1e9; this.mag = this.w.magazine; this.chambered = true; this.slideLocked = false; this.reserve = this.w.reserve; this.act = null; this.t = 0; }
+  private drySeconds = 0;
+  get refilling() { return this.drySeconds > 0; }
+
+  stepSandboxAmmo(dt: number) {
+    if (this.loaded || this.reserve) this.drySeconds = 0;
+    else if ((this.drySeconds += dt) >= 1.5) this.refill();
+  }
+
+  refill() { this.drySeconds = 0; this.lastShot = -1e9; this.mag = this.w.magazine; this.chambered = true; this.slideLocked = false; this.reserve = this.w.reserve; this.act = null; this.t = 0; }
 
   private start(a: GunAct) { this.act = a; this.t = 0; this.starts++; }
 

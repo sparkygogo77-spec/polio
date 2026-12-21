@@ -35,7 +35,7 @@ import { useTune } from "../models/anvil/tune";
 import { postFeel } from "@/features/playtest/feel/bus";
 import { energyAt, shotMotion, shotPattern } from "./shotPattern";
 import { Damage, blastHurt, blastRadius, materialOf, propagate, type Material } from "./shred.ts";
-import { ChippedBlock, Debris } from "./debris.ts";
+import { ChipVolume, ChippedBlock, Debris } from "./debris.ts";
 import { FireControl, useBallistics, deriveBallistics, type Ballistics } from "./ballistics";
 import { craterGeometry, type BlockEdits, type Target } from "./blocks.ts";
 import type { World } from "../world/world.ts";
@@ -196,6 +196,7 @@ export class GunPlay {
   private holes: THREE.Mesh[] = [];
   /** 💥 BLAST96: what blocks have taken, the pieces in the air, and counts (tests read them). */
   private damage = new Damage(4000);
+  private volumes = new Map<string, ChipVolume>();
   private cuts = new Map<string, ChippedBlock>();
   readonly debris = new Debris(360);
   shred = BLAST_STATS();
@@ -396,7 +397,7 @@ export class GunPlay {
     if (this.flashPower > 0) this.smoke(muzzle, dir, this.flashPower);
     this.casing(port, cam);
     const center = dir.clone(), pattern = shotPattern(weaponName,this.state.shots,this.aim);
-    const shot = { ...deriveBallistics(weaponName, settings, this.state.w.damage, pattern.length), ...settings, carved: false };
+    const shot = { ...deriveBallistics(weaponName, settings, this.state.w.damage, pattern.length), ...settings };
     this.shred.shots++;
     for (const [index, offset] of pattern.entries()) {
       dir.copy(center).addScaledVector(right, offset.x * cone).addScaledVector(up, offset.y * cone).normalize();
@@ -408,7 +409,7 @@ export class GunPlay {
   /** Pellets share one carve budget. Recast from the eye after a break so range falloff
    * stays relative to the muzzle and only the energy left over can hit the next cell. */
   private pellet(eye: THREE.Vector3, dir: THREE.Vector3, ctx: GunCtx, name: string, index: number, count: number, muzzle: THREE.Vector3,
-    shot: GunSettings & ReturnType<typeof deriveBallistics> & { carved: boolean }) {
+    shot: GunSettings & ReturnType<typeof deriveBallistics>) {
     const { world, blocks } = ctx;
     const from = eye;
     let retained = 1;
@@ -476,29 +477,35 @@ export class GunPlay {
       this.dust(at, normal, colour);
       if (!e) break;
       const protectedBlock = blocks.models.has(key) || !Number.isFinite(mat.hp);
-      const carve = !protectedBlock && shot.radius && !shot.carved;
-      const energy = carve ? e : e / count;
+      const energy = e / count;
       this.debris.throw(at.clone().addScaledVector(normal, .06), normal.clone().multiplyScalar(1.4 + Math.min(energy, 4)), mat, count > 1 ? 2 : 5, 1.1, colour, true);
       const result = protectedBlock ? null : this.damage.hit(key, mat, energy);
-      if (carve) {
-        shot.carved = true;
-        const removed = blocks.carve(world, vox.at, shot.radius);
-        this.shred.broke += removed.length;
-        for (const cell of removed) this.forgetBlock(cell.join(","));
-      } else if (result?.broke) {
-        blocks.breakAt(world, vox.at, "block", true);
-        this.forgetBlock(key);
-        this.shred.broke++;
-      } else {
+      if (!result) {
+        this.hole(at, normal, Math.sqrt(shot.bulletMm / (9 * count)), vox.at);
+        break;
+      }
+      // Energy affects the cut and penetration, never the collapse decision.
+      let volume = this.volumes.get(key);
+      if (!volume) {
+        if (this.volumes.size >= this.damage.cap) this.forgetBlock(this.volumes.keys().next().value!);
+        volume = new ChipVolume();
+        this.volumes.set(key, volume);
+      }
+      const entry = at.clone().sub(new THREE.Vector3(...vox.at)).multiplyScalar(16);
+      volume.carve(entry, dir, energy, result.damage, mat);
+      if (!volume.collapsed) {
         this.shred.chipped++;
-        if (!result || !this.chipBlock(vox, hit?.mesh, at, dir, energy, result.damage, mat)) {
-          this.hole(at, normal, Math.sqrt(shot.bulletMm / (9 * count)) * (1 + (result?.damage ?? 0) / mat.hp), vox.at);
+        if (!this.chipBlock(vox, hit?.mesh, volume, mat)) {
+          this.hole(at, normal, Math.sqrt(shot.bulletMm / (9 * count)) * (2 - volume.remaining / volume.cut.length), vox.at);
         }
         break;
       }
+      blocks.breakAt(world, vox.at, "block", true);
+      this.forgetBlock(key);
+      this.shred.broke++;
       this.throwBlock(vox.at, dir.clone().multiplyScalar(Math.min(5, energy)).addScaledVector(normal, 1.5), mat, energy, colour);
-      this.dust(at, normal, colour, carve ? 4 : 2.5);
-      if (!result || count > 1 || result.left < .15) break;
+      this.dust(at, normal, colour, 2.5);
+      if (count > 1 || result.left < .15) break;
       retained *= result.left / energy;
     }
     this.tracer(muzzle, end ?? eye.clone().addScaledVector(dir, 80), shot.velocity);
@@ -506,7 +513,7 @@ export class GunPlay {
 
   /** Only replace a full, axis-aligned terrain cube. Never resize a scene prop or a
    * different block seen through a cut. Fall back to a surface mark on other meshes. */
-  private chipBlock(vox: Target, hit: THREE.Intersection | undefined, at: THREE.Vector3, dir: THREE.Vector3, energy: number, damage: number, mat: Material) {
+  private chipBlock(vox: Target, hit: THREE.Intersection | undefined, volume: ChipVolume, mat: Material) {
     const key = vox.at.join(",");
     let cut = this.cuts.get(key);
     if (cut && !cut.intact()) { this.clearCuts(key); cut = undefined; }
@@ -517,10 +524,10 @@ export class GunPlay {
       hit.object.getMatrixAt(hit.instanceId, matrix);
       if (!matrix.equals(new THREE.Matrix4().makeTranslation(x + .5, y + .5, z + .5))) return false;
       if (this.cuts.size >= 40) this.clearCuts(this.cuts.keys().next().value!);
-      cut = new ChippedBlock(hit.object, hit.instanceId);
+      cut = new ChippedBlock(hit.object, hit.instanceId, volume);
       this.cuts.set(key, cut);
     }
-    return cut.chip(at, dir, energy, damage, mat, this.fx);
+    return cut.draw(mat, this.fx);
   }
 
   private clearCuts(key?: string) {
@@ -534,6 +541,7 @@ export class GunPlay {
   }
 
   private forgetBlock(key: string) {
+    this.volumes.delete(key);
     this.damage.forget(key);
     this.clearCuts(key);
   }
@@ -649,7 +657,7 @@ export class GunPlay {
     return this.blastAt(ctx, at, power);
   }
   /** 💥 BLAST96: forget the damage blocks have taken and every piece in the air (a new world, a test). */
-  resetShred() { this.clearCuts(); this.damage.reset(); this.debris.reset(); this.shred = BLAST_STATS(); }
+  resetShred() { this.clearCuts(); this.volumes.clear(); this.damage.reset(); this.debris.reset(); this.shred = BLAST_STATS(); }
 
   /** A point on the model, through the hand view's screen and out into the world, `dist` blocks from the eye. */
   private toWorld(p: THREE.Vector3, cam: THREE.PerspectiveCamera, dist: number) {
@@ -749,6 +757,7 @@ export class GunPlay {
     /* rounds, clip sounds */
     const pace = this.state.busy() ? this.worn.tune.reload : 1;
     for (const s of this.state.step(dt * pace, dt)) this.audio.play(s);
+    this.state.stepSandboxAmmo(dt);
     if (dt && this.trigger.active) this.fire(ctx);
     for (const [key, cut] of this.cuts) {
       if (ctx.blocks?.broken.has(key)) this.forgetBlock(key);
@@ -881,7 +890,7 @@ export class GunPlay {
       }
     }
     this.drawHud(ctx);
-    return pieces || kicking || turning || falling || !!this.demo || this.live.some((f) => f.kind !== "case" || (f.vel?.lengthSq() ?? 0) > 0) || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.quick > 0 || this.trigger.active;
+    return this.state.refilling || pieces || kicking || turning || falling || !!this.demo || this.live.some((f) => f.kind !== "case" || (f.vel?.lengthSq() ?? 0) > 0) || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.quick > 0 || this.trigger.active;
   }
 
   /** After the world: the hand pass (depth cleared), at 70°, with the studio light and reflections. */
@@ -969,7 +978,7 @@ export class GunPlay {
   info() {
     const s = this.state;
     return {
-      take: this.take, loaded: s.loaded, mag: s.mag, chambered: s.chambered, reserve: s.reserve, slideLocked: s.slideLocked, act: s.act, shots: s.shots,
+      take: this.take, refilling: s.refilling, loaded: s.loaded, mag: s.mag, chambered: s.chambered, reserve: s.reserve, slideLocked: s.slideLocked, act: s.act, shots: s.shots,
       aim: Math.round(this.aim * 1000) / 1000, clip: this.playing, modelLoaded: !!this.model, clips: [...this.actions.keys()],
       set: this.worn.tune, lamp: this.lamp.on, locked: this.locked,
       kick: Math.round(this.recoil.pitch * 1000) / 1000, flash: this.flash.visible, light: this.worldLight.intensity,
@@ -993,7 +1002,7 @@ export class GunPlay {
     }
     for (const texture of Object.values(this.tex)) texture.dispose();
     this.clearCuts();
-    this.debris.dispose(); this.damage.reset();
+    this.debris.dispose(); this.volumes.clear(); this.damage.reset();
     this.fx.removeFromParent();
     this.hud?.remove();
     this.hud = null;
