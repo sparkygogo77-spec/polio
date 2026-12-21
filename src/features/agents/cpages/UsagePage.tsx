@@ -6,7 +6,7 @@
  * the panel, as a pane's token line does; ▾ opens what it did, in order.
  */
 import { useState } from "react";
-import { Button } from "@/core/ui";
+import { Button, VirtualList } from "@/core/ui";
 import { useUsageFeed } from "../coordpanel/UsageStrip";
 import { aggregateUsage, classifyModel, filters, matchesFilter, models, type Filter, type Session } from "./modelUsage";
 import { cardFacts } from "../../usage/cardFacts";
@@ -56,13 +56,13 @@ function Comparison({ data, tone }: { data: ReturnType<typeof aggregateUsage>; t
       {data.rows.map(r => (
         <div key={r.key} data-model-usage={r.key} className="py-0.5 text-plain"
           title={`${r.active} active · ${r.idle} idle · ${r.returned} returned\n${amount(r.input)} input incl. cache · ${amount(r.out)} output · ${amount(r.perActive)} per active chat\n${tok(r.recent)} in 10 min · ${percent(r.peak)} peak context`}>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <b className="flex w-28 shrink-0 items-center gap-1 whitespace-nowrap" style={{ color: r.colour }}>
               <span aria-hidden className="size-1.5 rounded-full bg-current" />{r.icon} {r.name}
             </b>
             <span className="rounded-full px-1.5 text-small" style={{ color: r.active ? r.colour : DIM, background: r.colour + "18" }}>{r.active ? "live" : "idle"}</span>
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
-              <div className="h-full rounded-full" style={{ background: r.colour, width: 100 * r.total / max + "%" }} />
+              <div className="h-full rounded-full" style={{ background: r.colour, width: r.total / max * 100 + "%" }} />
             </div>
             <b title={r.total.toLocaleString() + " tokens"}>{tok(r.total)}</b>
             <span className="w-8 text-right" style={{ color: SOFT }}>{percent(r.share)}</span>
@@ -87,8 +87,8 @@ export function UsagePage({ chats, tone, now }: { chats: readonly UsageChat[]; t
   const all = mergeUsageChats(chats, index, byId, now);
   const data = aggregateUsage(all.map(r => r.session), now, raw.providers);
   const rows = all.filter(r => matchesFilter(classifyModel(r.session), filter))
-    .sort((a, b) => (byId[b.c.id]?.steps.at(-1)?.at ?? 0) - (byId[a.c.id]?.steps.at(-1)?.at ?? 0));
-  const most = Math.max(1, ...rows.map(r => r.tokens));
+    .sort((a, b) => (byId[b.c.id]?.steps.at(-1)?.at ?? 0) - (byId[a.c.id]?.steps.at(-1)?.at ?? 0) || a.c.id.localeCompare(b.c.id));
+  const most = rows.reduce((max, r) => Math.max(max, r.tokens), 1);
   return (
     <List name="usage">
       <Comparison data={data} tone={tone} />
@@ -96,12 +96,14 @@ export function UsagePage({ chats, tone, now }: { chats: readonly UsageChat[]; t
         {filters.map(name => <Button key={name} size="xs" variant={name === filter ? "primary" : "ghost"}
           aria-pressed={name === filter} onClick={() => setFilter(name)}>{name}</Button>)}
       </div>
-      <ColumnGraph chats={rows.map(r => r.c)} tone={tone} />
+      <div className="min-w-0 overflow-x-auto">
+        <ColumnGraph chats={rows.map(r => r.c)} tone={tone} />
+      </div>
       {read && !read.ok ? <Quiet>Start the Polio Helper on this PC to see each chat&apos;s tokens.</Quiet> : null}
-      {rows.map(({ c, f, tokens }) => (
+      <VirtualList className="h-auto max-h-[55vh]" items={rows} getKey={r => r.c.id} renderItem={({ c, f, tokens }) => (
         <TokenBar key={c.id} chat={{ ...c, tokens, steps: byId[c.id]?.steps ?? null }} most={most} press={c.id} title={`${c.label}: open its whole card`} onCard={() => openUsage(c.id)}
           info={f.has ? <>{f.turns} turn{f.turns === 1 ? "" : "s"} · {tok(f.turns ? f.total / f.turns : 0)} a turn · <span style={{ color: f.spiking ? "#ff9a7d" : undefined }}>{f.recent ? `+${tok(f.recent)} in 10m` : "quiet"}</span></> : tokens ? "No step detail" : "no step in the last day"} />
-      ))}
+      )} />
       {!rows.length ? <Quiet>{filter === "All" ? "No chat in this panel." : `No ${filter} chats in this panel.`}</Quiet> : null}
     </List>
   );

@@ -15,7 +15,7 @@ export type Filter = typeof filters[number];
 
 export interface Session {
   id?: string | null; model?: string | null; effort?: string | null;
-  state?: string; live?: boolean | { busy: boolean; doingAt?: number }; tokens?: number | null; total?: number;
+  status?: string; state?: string; live?: boolean | { busy: boolean; doingAt?: number }; tokens?: number | null; total?: number;
   input?: number; cached?: number; out?: number;
   turns?: number | readonly unknown[]; turnsJ?: number; wakes?: number;
   steps?: readonly { at: number; tokens: number; out?: number }[];
@@ -35,19 +35,20 @@ export interface UsageFeed {
   codex?: { sessions?: Session[] };
 }
 const word = (v: unknown) => typeof v === "string" ? v.trim().toLowerCase() : "";
-const valid = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
+export const valid = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
 const count = (n: unknown) => valid(n) ? n : 0;
-const pct = (n: unknown) => valid(n) ? Math.min(100, n) : null;
+export const pct = (n: unknown) => valid(n) ? Math.min(100, n) : null;
 
 export function classifyModel(c?: Session | null): Family {
   const id = word(c?.id), model = word(c?.model);
-  if (/astra|codex|gpt-?6\.3/.test(model) || /^(astra|codex)\b/.test(id))
-    return /high/.test(word(c?.effort) || model) ? "high" : "medium";
-  if (/helium/.test(model) || /^helium[-_:]/.test(id))
-    return /high|xhigh/.test(word(c?.effort) || model) ? "heliumHigh" : "heliumMed";
+  const effort = word(c?.effort) || (/high|med/.test(model) ? model : id);
+  if (/helium/.test(model) || /^helium/.test(id) && !/astra|codex/.test(model))
+    return /high/.test(effort) ? "heliumHigh" : "heliumMed";
+  if (/astra|codex|gpt-?6\.3/.test(model) || /^(astra|codex)(?:[-_:]|$|high|med)/.test(id))
+    return /high/.test(effort) ? "high" : "medium";
   if (/opus/.test(model) || /^opus[-_:]/.test(id)) return "opus";
   if (/fable|sonnet/.test(model) || /^fable[-_:]/.test(id)) return "fable";
-  if (/^(antigravity-neon|neon[:_-])/.test(id) || /neon|gemini/.test(model)) return "neon";
+  if (/^(antigravity-neon|neon(?:[:_-]|$))/.test(id) || /neon|gemini/.test(model)) return "neon";
   if (/fable|sonnet/.test(id)) return "fable";
   if (/opus/.test(id)) return "opus";
   return "other";
@@ -73,7 +74,7 @@ function unpackTokens(raw: unknown): { total: number | null; out: number | null 
 /** Codex sessions also occur in chats. Keep their window size and percentage, and the lane's effort. */
 export function usageIndex(feed: UsageFeed) {
   const index = new Map<string, Session>();
-  const rawChats = Array.isArray(feed.chats) ? feed.chats : feed.chats && typeof feed.chats === "object" ? Object.values(feed.chats as Record<string, Session>) : [];
+  const rawChats = Array.isArray(feed.chats) ? feed.chats : feed.chats && typeof feed.chats === "object" ? Object.entries(feed.chats as Record<string, Session>).map(([id, c]) => ({ ...c, id: c?.id || id })) : [];
   for (const list of [rawChats, feed.codex?.sessions]) {
     if (!Array.isArray(list)) continue;
     for (const chat of list) {
@@ -83,7 +84,8 @@ export function usageIndex(feed: UsageFeed) {
       const normTokens = unpacked.total ?? prior?.tokens;
       const normOut = valid(chat.out) ? chat.out : unpacked.out ?? prior?.out;
       index.set(chat.id, { ...prior, ...chat, model: chat.model || prior?.model,
-        effort: chat.effort || prior?.effort, tokens: normTokens, out: normOut });
+        effort: chat.effort || prior?.effort, tokens: normTokens, out: normOut,
+        total: valid(chat.total) ? chat.total : prior?.total, contextEnd: valid(chat.contextEnd) ? chat.contextEnd : prior?.contextEnd });
     }
   }
   const runs = feed.astraLog?.runs;
@@ -133,12 +135,12 @@ export function aggregateUsage(chats: readonly (Session | null | undefined)[], n
     g.total += tokens;
     g.out += Math.min(out, tokens);
     g.turns += Array.isArray(c.turns) ? c.turns.length : valid(c.turns) ? c.turns : count(c.turnsJ) + count(c.wakes);
-    const state = word(c.state);
+    const state = word(c.state || c.status);
     const busy = typeof c.live === "object" && c.live
       ? c.live.busy && Math.max(last, count(c.live.doingAt)) > now - 900_000
       : c.live ?? (last > 0 && last > now - 600_000);
     if (/^(done|returned|merge)$/.test(state)) g.returned++;
-    else if (/^(active|work|working|running)$/.test(state) || (!state && busy)) g.active++;
+    else if (isRunning(c, !!busy)) g.active++;
     else g.idle++;
     const window = count(c.contextWindow);
     const context = pct(c.contextPct) ?? (window && valid(c.contextEnd) ? pct(100 * c.contextEnd / window) : null);
@@ -154,4 +156,28 @@ export function aggregateUsage(chats: readonly (Session | null | undefined)[], n
     perTurn: g.turns ? g.total / g.turns : null, perActive: g.active ? g.total / g.active : null,
     average: g.readings ? g.contextSum / g.readings : null,
   })) };
+}
+
+export function isRunning(c: Session, busy = c.live === true || (typeof c.live === "object" && !!c.live?.busy)) {
+  const state = word(c.state || c.status);
+  if (/^(done|returned|merge)$/.test(state)) return false;
+  return /^(active|work|working|running|busy)$/.test(state) || busy;
+}
+
+// Keep missing lanes through short, partial Helper snapshots, then retire them.
+export function recentUsage(previous: UsageFeed, next: UsageFeed, seen: Map<string, number>, now: number): UsageFeed {
+  const rows = usageIndex({ chats: previous.chats });
+  for (const [id, chat] of usageIndex({ chats: next.chats, codex: next.codex })) {
+    const prior = rows.get(id);
+    rows.set(id, { ...prior, ...chat, model: chat.model || prior?.model, effort: chat.effort || prior?.effort,
+      tokens: chat.tokens ?? prior?.tokens, contextEnd: chat.contextEnd ?? prior?.contextEnd });
+    seen.set(id, now);
+  }
+  for (const id of rows.keys()) if (now - (seen.get(id) ?? 0) > 15_000) {
+    seen.delete(id);
+    rows.delete(id);
+  }
+  return { ...previous, ...next, codex: undefined, chats: [...rows.values()],
+    providers: next.providers?.length ? next.providers : previous.providers,
+    astraLog: next.astraLog ?? previous.astraLog };
 }

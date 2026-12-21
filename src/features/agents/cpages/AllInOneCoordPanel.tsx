@@ -6,11 +6,12 @@
  * Every box is drag-reorderable, collapsible, and resizable so J can organize freely, with
  * actively running LLMs pinned right at the top instead of boring inactive chat status.
  */
-import { Button } from "@/core/ui";
+import { Button, VirtualList } from "@/core/ui";
 import { LayoutControls, LaneSwitch } from "../coordpanel/RedundantPruner";
 import { Conversation } from "./Conversation";
 import * as React from "react";
-import { HELPER_ORIGIN } from "../context";
+import { useUsageSnapshot } from "../coordpanel/UsageStrip";
+import { classifyModel, isRunning, models, pct, valid, type Session } from "./modelUsage";
 
 type ProviderQuota = {
   id: string; name: string; icon: string; colour: string; model: string;
@@ -18,10 +19,10 @@ type ProviderQuota = {
   tokens: number; contextPct: number | null; activeCount: number; totalChats: number;
   status: string; note: string;
 };
-type UsageChat = {
+type UsageChat = Session & {
   id: string; kind: "coordinator" | "lane"; code: string; name: string; emoji: string;
-  colour: string; model: string; live: boolean; state?:string; status?:string; tokens: number | null; contextEnd: number | null;
-  lastSeen: string; kit: string;
+  colour: string; model: string; live: Session["live"]; state?:string; status?:string; tokens: number | null; contextEnd: number | null;
+  to?: string; lastSeen: string; kit: string;
 };
 type Mode = "deck" | "studio" | "rail" | "lanes";
 type BoxId = "live" | "quotas" | "groupchat" | "panes";
@@ -38,7 +39,7 @@ const BOX_TITLES: Record<BoxId, string> = {
   panes: "All Chat Panes",
 };
 
-const fmtTok = (n: number | null | undefined) => !n ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
+const fmtTok = (n: number | null | undefined) => n == null ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
 const agoShort = (iso?: string | null) => {
   if (!iso) return "";
   const m = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60_000));
@@ -52,8 +53,9 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   const [dragBox, setDragBox] = React.useState<BoxId | null>(null);
   const [overBox, setOverBox] = React.useState<BoxId | null>(null);
   const [showInactive, setShowInactive] = React.useState(false);
-  const [providers, setProviders] = React.useState<ProviderQuota[]>([]);
-  const [chats, setChats] = React.useState<UsageChat[]>([]);
+  const usage = useUsageSnapshot();
+  const providers = (usage.providers ?? []) as ProviderQuota[];
+  const chats = (usage.chats ?? []) as UsageChat[];
   const [filter, setFilter] = React.useState("all");
   const [showStartCards, setShowStartCards] = React.useState(false);
 
@@ -97,35 +99,19 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
     try { localStorage.setItem(FOLD_KEY, JSON.stringify(next)); } catch { /* ignore */ }
   };
 
-  const refresh = React.useCallback(async () => {
-    try {
-      const ur = await fetch(`${HELPER_ORIGIN}/lanes/usage`, { cache: "no-store" });
-      if (ur.ok) {
-        const u = (await ur.json()) as { providers?: ProviderQuota[]; chats?: UsageChat[] };
-        if (Array.isArray(u.providers)) setProviders(u.providers);
-        if (Array.isArray(u.chats)) setChats(u.chats.filter(c => c?.id));
-      }
-    } catch { /* helper offline */ }
-  }, []);
-
-  React.useEffect(() => {
-    void refresh();
-    const t = window.setInterval(() => { if (!document.hidden) void refresh(); }, 4000);
-    return () => window.clearInterval(t);
-  }, [refresh]);
-
   const filteredChats = React.useMemo(() => {
-    return [...chats]
-      .filter((c) => filter === "all" || (c.model + " " + c.code + " " + c.name + " " + c.id).toLowerCase().includes(filter))
-      .sort((a, b) => Number(b.live) - Number(a.live) || Number(b.kind === "coordinator") - Number(a.kind === "coordinator") || (Date.parse(b.lastSeen || "") || 0) - (Date.parse(a.lastSeen || "") || 0));
+    return chats.filter(c => {
+      const family = classifyModel(c);
+      return filter === "all" || (filter === "codex" && (family === "medium" || family === "high")) ||
+        [family, models[family].name, c.model, c.code, c.name, c.id].join(" ").toLowerCase().includes(filter.toLowerCase());
+    }).sort((a, b) => Number(isRunning(b)) - Number(isRunning(a)) ||
+      Number(b.kind === "coordinator") - Number(a.kind === "coordinator") ||
+      (Date.parse(b.lastSeen || b.to || "") || 0) - (Date.parse(a.lastSeen || a.to || "") || 0) || a.id.localeCompare(b.id));
   }, [chats, filter]);
-
-  const activeNow = React.useMemo(() => {
-    return filteredChats.filter(c=>c.live || /^(running|busy|work)$/i.test(c.state??c.status??""));
-  }, [filteredChats]);
-  const inactiveChats = React.useMemo(() => filteredChats.filter((c) => !activeNow.some((a) => a.id === c.id)).slice(0, 14), [filteredChats, activeNow]);
-
-  const maxTok = Math.max(1, ...filteredChats.slice(0, 12).map((c) => c.tokens ?? c.contextEnd ?? 0));
+  const activeNow = filteredChats.filter(c => isRunning(c));
+  const inactiveChats = filteredChats.filter(c => !isRunning(c));
+  const value = (c: UsageChat) => c.total ?? c.tokens ?? c.contextEnd ?? 0;
+  const maxTok = filteredChats.reduce((max, c) => Math.max(max, value(c)), 1);
 
   const renderBox = (id: BoxId) => {
     const isFolded = !!folded[id];
@@ -158,26 +144,26 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
     if (id === "live") {
       if (!activeNow.length) return null;
       return shell("rgba(52,227,162,.42)", <span style={{ color: "#34e3a2" }}>● {activeNow.length} running</span>, (
-        <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-          {activeNow.map((c) => {
-            const col = c.colour || (/astra|codex|gpt/i.test(c.model) ? "#34e3a2" : /neon|gemini/i.test(c.model) ? "#4da3ff" : /fable/i.test(c.model) ? "#ffd447" : "#ff8562");
-            const ctxPct = c.contextEnd ? Math.min(100, Math.round((c.contextEnd / 258400) * 100)) : null;
+        <VirtualList className="h-auto max-h-[42vh]" items={activeNow} estimateSize={60} getKey={c => c.id} renderItem={c => {
+            const family = models[classifyModel(c)];
+            const col = c.colour || family.colour;
+            const ctxPct = pct(c.contextPct) ?? (valid(c.contextEnd) && c.contextWindow && c.contextWindow > 0
+              ? pct(c.contextEnd / c.contextWindow * 100) : null);
             return (
               <div key={c.id} style={{ padding: "6px 8px", borderRadius: 9, background: `${col}14`, border: `1px solid ${col}55`, display: "flex", flexDirection: "column", gap: 3 }}>
-                <div className="flex items-center justify-between gap-1.5" style={{ fontSize: 11.5 }}>
-                  <span className="truncate font-bold" style={{ color: col }}>
-                    {c.live ? "🟢 LIVE · " : "⚡ ACTIVE · "}{c.kind === "coordinator" ? "👑 " : ""}{c.code || c.name}
+                <div className="flex flex-wrap items-center justify-between gap-1.5" style={{ fontSize: 11.5 }}>
+                  <span className="font-bold [overflow-wrap:anywhere]" style={{ color: col }}>
+                    {c.live ? "🟢 LIVE · " : "⚡ ACTIVE · "}{c.kind === "coordinator" ? "👑 " : ""}{c.code || c.name || c.id}
                   </span>
-                  <span className="shrink-0" style={{ fontSize: 10, color: "#e2e8f0", fontWeight: 700 }}>{c.model || "LLM"} · {agoShort(c.lastSeen)}</span>
+                  <span className="shrink-0" style={{ fontSize: 10, color: "#e2e8f0", fontWeight: 700 }}>{family === models.other ? c.model || family.name : family.name} · {agoShort(c.lastSeen || c.to)}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2" style={{ fontSize: 11, color: "#e2e8f0" }}>
                   <span className="truncate">{c.kit || c.name}</span>
-                  <span className="shrink-0 tabular-nums" style={{ color: "#93c5fd" }}>{fmtTok(c.tokens)} tok{ctxPct != null ? ` · ${ctxPct}% ctx` : ""}</span>
+                  <span className="shrink-0 tabular-nums" style={{ color: "#93c5fd" }}>{fmtTok(c.total ?? c.tokens)} tok{ctxPct != null ? ` · ${Math.round(ctxPct)}% ctx` : ""}</span>
                 </div>
               </div>
             );
-          })}
-        </div>
+          }} />
       ));
     }
 
@@ -188,19 +174,19 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
         </button>
       ), (
         <>
-          <div style={{ display: "grid", gridTemplateColumns: mode === "rail" ? "repeat(2, minmax(0, 1fr))" : "repeat(auto-fit, minmax(110px, 1fr))", gap: 5 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 135px), 1fr))", gap: 5 }}>
             {providers.map((p) => {
-              const pct = p.weeklyPct ?? p.window5hPct ?? 0;
-              const warn = pct >= 85;
+              const used = pct(p.weeklyPct) ?? pct(p.window5hPct) ?? 0;
+              const warn = used >= 85;
               return (
                 <button key={p.id} type="button" onClick={() => setFilter(filter === p.id ? "all" : p.id)}
                   style={{ textAlign: "left", padding: "6px 7px", borderRadius: 9, background: filter === p.id ? "rgba(59,130,246,.22)" : "rgba(255,255,255,.04)", border: `1px solid ${warn ? "#f97316" : p.colour}66`, color: "#eef2ff", cursor: "pointer" }}>
                   <div className="flex items-center justify-between gap-1" style={{ fontSize: 11, fontWeight: 800 }}>
-                    <span className="truncate">{p.icon} {p.name}</span>
-                    <span style={{ color: warn ? "#fb923c" : p.colour }}>{p.weeklyPct != null ? `${p.weeklyPct}%` : p.status}</span>
+                    <span className="break-words">{p.icon} {p.name}</span>
+                    <span style={{ color: warn ? "#fb923c" : p.colour }}>{pct(p.weeklyPct) !== null ? `${used}%` : p.status}</span>
                   </div>
                   <div style={{ height: 4, borderRadius: 99, background: "rgba(255,255,255,.1)", overflow: "hidden", margin: "4px 0 3px" }}>
-                    <div style={{ width: `${Math.min(100, Math.max(4, pct))}%`, height: "100%", background: warn ? "#f97316" : p.colour }} />
+                    <div style={{ width: `${used}%`, height: "100%", background: warn ? "#f97316" : p.colour }} />
                   </div>
                   <div className="truncate" style={{ fontSize: 10, color: "#9aa6be" }}>{p.note}</div>
                 </button>
@@ -208,17 +194,21 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
             })}
           </div>
           {filteredChats.length > 0 && (
-            <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: mode === "studio" ? 54 : 30, padding: "4px 4px 2px", borderRadius: 8, background: "rgba(4,7,16,.65)", border: "1px solid rgba(255,255,255,.07)" }} title="Live token & context burn per recent chat across Opus, Codex/Astra, Neon, Fable">
-              {filteredChats.slice(0, 12).map((c) => {
-                const v = c.tokens ?? c.contextEnd ?? 1000;
-                const h = Math.max(16, Math.round((v / maxTok) * 100));
-                const col = /astra|codex|gpt/i.test(c.model) ? "#34e3a2" : /neon|gemini/i.test(c.model) ? "#4da3ff" : /fable/i.test(c.model) ? "#ffd447" : "#ff8562";
-                return (
-                  <div key={c.id} title={`${c.code || c.name} (${c.model}) · ${fmtTok(c.tokens)} tok · ctx ${fmtTok(c.contextEnd)}`}
-                    style={{ flex: 1, height: `${h}%`, borderRadius: "3px 3px 1px 1px", background: col, opacity: c.live ? 1 : 0.65, boxShadow: c.live ? `0 0 8px ${col}` : undefined }} />
-                );
-              })}
-            </div>
+            <VirtualList className="h-auto max-h-[35vh]" items={filteredChats} estimateSize={34} getKey={c => c.id} renderItem={c => {
+              const family = models[classifyModel(c)];
+              const width = Math.min(100, Math.max(0, value(c) / maxTok * 100));
+              return (
+                <div className="py-1 text-plain tabular-nums">
+                  <div className="flex flex-wrap justify-between gap-x-2">
+                    <span className="[overflow-wrap:anywhere]">{c.code || c.name || c.id}</span>
+                    <span style={{ color: family.colour }}>{family === models.other ? c.model || family.name : family.name} &middot; {fmtTok(value(c))} {c.total == null && c.tokens == null ? "ctx" : "tok"}</span>
+                  </div>
+                  <div className="h-1 rounded-full bg-white/10">
+                    <div className="h-full rounded-full" style={{ width: width + "%", background: family.colour }} />
+                  </div>
+                </div>
+              );
+            }} />
           )}
         </>
       ));

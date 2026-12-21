@@ -30,21 +30,52 @@ export interface Pt { x: number; y: number; i: number; cum: number }
 export interface Line { id: string; pts: Pt[]; total: number; turnStarts: number[] }
 export interface Lay { t0: number; t1: number; top: number; lines: Line[]; total: number }
 
+const amount = (n: number) => Number.isFinite(n) ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, n)) : 0;
+
+// Preserve the source index for hover details. Distinct requests can share a millisecond.
+function orderedSteps(steps: TokenStep[]) {
+  const sorted = steps.map((step, i) => ({ step, i }))
+    .filter(({ step }) => Number.isFinite(step?.at) && step.at >= 0 && step.at <= Number.MAX_SAFE_INTEGER)
+    .sort((a, b) => a.step.at - b.step.at || amount(a.step.tokens) - amount(b.step.tokens) ||
+      amount(a.step.out) - amount(b.step.out) || a.step.turn - b.step.turn);
+  const seen = new Set<string>();
+  return sorted.filter(({ step: s }, i) => {
+    if (s.at !== sorted[i - 1]?.step.at && s.at !== sorted[i + 1]?.step.at) return true;
+    const key = JSON.stringify([s.at, s.turn, s.kind, s.what, s.tokens, s.out, s.files]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).map(({ step, i }) => ({ i, step: { ...step, tokens: amount(step.tokens), out: amount(step.out) } }));
+}
+
+export function cleanChat(chat: TokenChat): TokenChat {
+  const steps = orderedSteps(chat.steps ?? []).map(row => row.step);
+  return { ...chat, steps, turns: (chat.turns ?? []).map(t => ({ ...t, tokens: amount(t.tokens) })),
+    total: Number.isFinite(chat.total) && chat.total >= 0 ? chat.total : steps.reduce((sum, s) => sum + s.tokens, 0),
+    out: amount(chat.out) };
+}
+
 /** Where every step of every chat sits in a w × h box: x on one clock from the first step to `now`, y the running total. */
 export function lay(chats: TokenChat[], w: number, h: number, now: number): Lay {
-  const all = chats.flatMap((c) => c.steps.map((s) => s.at)).filter((t) => t > 0);
-  const t0 = all.length ? Math.min(...all) : now - 3600_000;
-  const t1 = Math.max(now, all.length ? Math.max(...all) : now, t0 + 60_000);
-  const top = Math.max(1, ...chats.map((c) => c.steps.reduce((a, s) => a + s.tokens, 0)));
-  const X = (t: number) => ((t - t0) / (t1 - t0)) * w;
-  const Y = (v: number) => h - (v / top) * h;
-  const lines = chats.map((c) => {
+  const series = chats.map(c => ({ id: c.id, rows: orderedSteps(c.steps) }));
+  let first = Infinity, last = amount(now), top = 1;
+  for (const { rows } of series) {
+    if (!rows.length) continue;
+    first = Math.min(first, rows[0]!.step.at);
+    last = Math.max(last, rows[rows.length - 1]!.step.at);
+    top = Math.max(top, rows.reduce((sum, row) => sum + row.step.tokens, 0));
+  }
+  const t0 = Number.isFinite(first) ? first : last - 3600_000;
+  const t1 = Math.max(last, t0 + 60_000);
+  const X = (t: number) => Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) * amount(w);
+  const Y = (v: number) => Math.max(0, 1 - v / top) * amount(h);
+  const lines = series.map((c) => {
     let cum = 0, turn = -1;
     const pts: Pt[] = [], turnStarts: number[] = [];
-    c.steps.forEach((s, i) => {
-      if (s.turn !== turn) { turn = s.turn; turnStarts.push(i); }
+    c.rows.forEach(({ step: s, i }) => {
+      if (s.turn !== turn) { turn = s.turn; turnStarts.push(pts.length); }
       cum += s.tokens;
-      pts.push({ x: X(s.at || t0), y: Y(cum), i, cum });
+      pts.push({ x: X(s.at), y: Y(cum), i, cum });
     });
     return { id: c.id, pts, total: cum, turnStarts };
   });
