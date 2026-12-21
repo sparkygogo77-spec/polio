@@ -94,7 +94,8 @@ function poseSlideGun(holder: THREE.Object3D, grip: THREE.Vector3, slide: SlideF
   holder.position.y -= gunDrop * w;
   holder.position.z -= armExtend * w;
   holder.updateMatrix();
-  return leftHandDrop * w;
+  // Release the support hand ahead of the extension and re-grip after the gun returns.
+  return leftHandDrop * free * (1 - (1 - slide.blend) ** 2);
 }
 const viewZ = new THREE.Vector3(0, 0, 1);
 
@@ -816,9 +817,10 @@ export class GunPlay {
     this.view.position.set(ctx.bob.x * sway, ctx.bob.y * sway, 0);
     this.view.rotation.set(-ctx.sway[0] * sway, -ctx.sway[1] * sway, 0, "ZXY");
     const breath = idleBreathPose(this.clock, e);
-    this.view.position.x += breath.x * (1-e);
-    this.view.position.y += breath.y * (1-e);
-    this.view.rotation.z += breath.roll;
+    const breathing = ctx.slide ? 1 - ctx.slide.blend * ctx.slide.cfg.swayDamping : 1;
+    this.view.position.x += breath.x * (1-e) * breathing;
+    this.view.position.y += breath.y * (1-e) * breathing;
+    this.view.rotation.z += breath.roll * breathing;
     const reload = /reload/i.test(this.playing) ? this.actions.get(this.playing) : null;
     const key = this.state.act === "reload_empty" ? "g_reload_empty" : "g_reload";
     const progress = this.state.busy() ? this.state.t / (this.state.len[key] || CLIP_S[key])

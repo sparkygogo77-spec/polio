@@ -11,7 +11,8 @@ import { GameArm, armRest } from "@/features/playtest/arm";
 import { handScale } from "@/features/playtest/fov";
 import type { World } from "../world/world.ts";
 import { HandMotion, type HandPose } from "./hand.ts";
-import type { SlideFrame } from "./modPhysics.ts";
+import { slideDefaults, type SlideFrame } from "./modPhysics.ts";
+import { comfortAmount } from "../playtest/feel/comfort";
 import { NightPack, type Egg } from "./nightMobs";
 import { Hotbar, type HeldItem } from "./hotbar.ts";
 import { BlockEdits, type Target } from "./blocks.ts";
@@ -375,6 +376,11 @@ export class PlayKit {
       ctx = { ...ctx, creatures: () => [...creatures(), ...this.night.targets] };
     }
     this.slideBlend = ctx.slide?.blend ?? 0;
+    // Flycam already applies the game's baseline dip. Adjust only the difference,
+    // in world Y, before aiming and rendering the hands.
+    if (ctx.slide && this.slideBlend) {
+      camera.position.y -= (ctx.slide.cfg.cameraDrop - slideDefaults.cameraDrop) * this.slideBlend * comfortAmount();
+    }
     this.ctx = ctx;
     if (this.hotbar.held.id === "lab-ring") this.ringFrame(); else this.construct.visible = false;
     this.attach(camera, ctx.scene);

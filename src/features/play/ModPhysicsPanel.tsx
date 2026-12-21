@@ -44,6 +44,7 @@ function SlideCurve({ cfg }: { cfg: SlideSettings }) {
 
 function SlideControls() {
   const s = useModPhysics();
+  const [showDrop, setShowDrop] = React.useState(false);
   const control = (key: keyof SlideSettings, label: string, unit: string, factor = 1, step = 1) => {
     const [min, max] = slideRanges[key];
     const value = Math.round(s[key] * factor * 100) / 100;
@@ -58,9 +59,10 @@ function SlideControls() {
   return <>
     <section className="space-y-1.5 border-t border-border pt-2">
       <div className="flex flex-wrap items-center justify-between gap-1">
-        <h3 className="font-medium">FOV curve</h3>
+        <h3 className="font-medium">Slide Feel</h3>
         <Button size="xs" variant="subtle" onClick={s.resetSlide} title="Reset slide feel only">Reset defaults</Button>
       </div>
+      <p className="text-small text-fg-muted">FOV curve · degrees added to your normal view</p>
       <SlideCurve cfg={s} />
       {control("slideFovStart", "Start FOV offset", "°")}
       {control("slideFovPeak", "Peak FOV boost", "°")}
@@ -68,11 +70,18 @@ function SlideControls() {
       {control("slideFovEnd", "End FOV offset", "°")}
     </section>
     <section className="space-y-1.5 border-t border-border pt-2">
-      <h3 className="font-medium">Hand &amp; camera feel</h3>
+      <h3 className="font-medium">Hands &amp; gun</h3>
       {control("leftHandDrop", "Left-hand tuck", " cm", 100)}
       {control("armExtend", "Arm extension", " cm", 100)}
       {control("gunCantDeg", "Gun cant", "°")}
-      {control("gunDrop", "Gun drop", " cm", 100)}
+      <Button size="xs" variant="ghost" aria-expanded={showDrop} onClick={() => setShowDrop(!showDrop)}>
+        {showDrop ? "Hide gun drop" : `Gun drop · ${Math.round(s.gunDrop * 100)} cm`}
+      </Button>
+      {showDrop && control("gunDrop", "Gun drop", " cm", 100)}
+    </section>
+    <section className="space-y-1.5 border-t border-border pt-2">
+      <h3 className="font-medium">Camera &amp; sway</h3>
+      {control("cameraDrop", "Camera drop", " cm", 100)}
       {control("cameraRollDeg", "Camera roll", "°")}
       {control("swayDamping", "Sway damping", "%", 100)}
     </section>

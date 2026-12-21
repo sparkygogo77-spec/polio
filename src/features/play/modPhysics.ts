@@ -57,13 +57,13 @@ export function speedFieldMultiplier(playerPos: Vec, speed: number, superSpeedOn
 export const slideDefaults = {
   slideFovStart: 0, slideFovPeak: 14, slideFovPeakAt: .35, slideFovEnd: 3,
   leftHandDrop: .65, armExtend: .14, gunCantDeg: 14, gunDrop: .06,
-  cameraRollDeg: 4, swayDamping: 1, slideHipfireSpread: 1.35,
+  cameraDrop: .35, cameraRollDeg: 4, swayDamping: 1, slideHipfireSpread: 1.35,
 };
 export type SlideSettings = typeof slideDefaults;
 export const slideRanges: Record<keyof SlideSettings, [number, number]> = {
   slideFovStart: [0, 20], slideFovPeak: [0, 30], slideFovPeakAt: [.15, .85], slideFovEnd: [0, 20],
   leftHandDrop: [0, 1], armExtend: [0, .3], gunCantDeg: [-35, 35], gunDrop: [0, .18],
-  cameraRollDeg: [0, 12], swayDamping: [0, 1], slideHipfireSpread: [.2, 2.5],
+  cameraDrop: [0, .75], cameraRollDeg: [0, 12], swayDamping: [0, 1], slideHipfireSpread: [.2, 2.5],
 };
 
 const smooth = (u: number) => THREE.MathUtils.smoothstep(u, 0, 1);
