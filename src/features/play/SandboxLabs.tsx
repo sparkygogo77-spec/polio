@@ -12,6 +12,9 @@ import { WizardSkillTreePanel } from "./WizardSkillTreePanel";
 import { UnrealBundlePanel } from "./UnrealBundlePanel";
 import { IronManRigPanel } from "./IronManRigPanel";
 import { VillagerBurnPanel } from "./VillagerBurnPanel";
+import { TitanoboaBossPanel } from "./TitanoboaBossPanel";
+import { NuketownMatchPanel } from "./NuketownMatchPanel";
+import { LanternStoryPanel } from "./LanternStoryPanel";
 import { FpsStutterHud } from "./FpsStutterHud";
 import * as React from "react";
 import { Button, Slider, Switch } from "@/core/ui";
@@ -35,6 +38,9 @@ const labs = {
   wizard: "Wizard Skill Tree",
   ironMan: "Iron Man Mark III Rig",
   villagerBurn: "Villager Burn & Singe Lab",
+  titanoboa: "Titanoboa 200-Blk Boss",
+  nuketown: "Nuketown BO1 Match Lab",
+  story: "Lantern 5-Act Story",
   unrealBundle: "Unreal Engine 5 Bundle",
 };
 
@@ -60,6 +66,9 @@ function SandboxLabs({ kit }: Props) {
     {active === "wizard" && <WizardSkillTreePanel onClose={close}/>}
     {active === "ironMan" && <IronManRigPanel onClose={close}/>}
     {active === "villagerBurn" && <VillagerBurnPanel onClose={close}/>}
+    {active === "titanoboa" && <TitanoboaBossPanel onClose={close}/>}
+    {active === "nuketown" && <NuketownMatchPanel onClose={close}/>}
+    {active === "story" && <LanternStoryPanel onClose={close}/>}
     {active === "unrealBundle" && <UnrealBundlePanel onClose={close}/>}
     {(active === "anatomy" || (active === "sniper" && kit)) && createPortal(
       <section aria-label={labs[active]} onKeyDown={e => e.stopPropagation()}
