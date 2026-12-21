@@ -41,6 +41,13 @@ export function slotOfCode(code: string): number {
 
 export const HAND: HeldItem = { id: "hand", label: "Empty hand", kind: "hand" };
 
+/** 🔫 WAVE22: what makes two held things the same thing in the hand: its file and its take (a new take of the same file is
+ *  another gun to hold), else its id. */
+export function heldKey(item: HeldItem | null | undefined): string {
+  if (!item) return "";
+  return item.url ? `${item.url}#${item.take ?? ""}#${item.label}` : item.id;
+}
+
 /** Each Play kit owns its loadout. Catalog changes never refill an empty slot. */
 export class Hotbar {
   readonly slots: (HeldItem | null)[] = SLOTS.map(() => null);
@@ -59,7 +66,8 @@ export class Hotbar {
     return this.slots.findIndex(x => x && (item.url ? x.url === item.url : x.id === item.id));
   }
 
-  /** Reuse the model's own slot, then a vacancy. A full bar swaps only the selected item. */
+  /** Reuse the model's own slot, then a vacancy. A full bar swaps only the selected item.
+   *  🔫 WAVE22: a gun clicked while another is in hand goes in the hand now (the old one keeps its own slot: 1-9 swap back). */
   equip(item: HeldItem) {
     if (item.kind === "hand") return;
     const existing = this.indexOf(item);
@@ -70,9 +78,21 @@ export class Hotbar {
     this.stowed = false;
   }
 
+  /** By id: the stock items, then anything collected (a shelf gun from a round is not in ITEMS). */
   pick(id: string) {
-    const item = ITEMS.find(x => x.id === id);
+    const item = ITEMS.find(x => x.id === id) ?? [...this.collected.values()].find(x => x.id === id || x.url === id);
     if (item) this.equip(item);
+    return item ?? null;
+  }
+
+  /** 🔫 WAVE22: the next gun on the bar into the hand (a wheel or key that cycles guns only). */
+  nextGun(step = 1): HeldItem | null {
+    const n = this.slots.length;
+    for (let k = 1; k <= n; k++) {
+      const i = ((this.selected + step * k) % n + n) % n;
+      if (this.slots[i]?.kind === "gun") { this.press(i); return this.slots[i]!; }
+    }
+    return null;
   }
 
   nextPower() {
@@ -101,7 +121,12 @@ export class Hotbar {
     const next = new Set(items.map(item => item.url!));
     for (const url of this.shelf) if (!next.has(url)) this.remove(url);
     for (const item of items) {
-      if (!item.url || this.shelf.has(item.url) || this.indexOf(item) >= 0) continue;
+      if (!item.url) continue;
+      /* 🔫 WAVE22 (J: "clicking the other guns ... keeping the old gun in my hand"): a shelf thing that came back changed (a
+         new take, a new name, the same file) takes its slot's place, so the hand holds the new one, not the old copy */
+      const at = this.indexOf(item);
+      if (at >= 0) { if (heldKey(this.slots[at]) !== heldKey(item)) { this.slots[at] = item; this.collected.set(item.url, item); } continue; }
+      if (this.shelf.has(item.url)) continue;
       this.collected.set(item.url, item);
       const vacant = this.slots.indexOf(null);
       if (vacant >= 0) this.slots[vacant] = item;

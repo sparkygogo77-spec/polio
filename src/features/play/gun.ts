@@ -36,7 +36,10 @@ import { SniperAds } from "./SniperAdsPanel";
 import { postFeel } from "@/features/playtest/feel/bus";
 import { energyAt, shotMotion, shotPattern, shotProfile } from "./shotPattern";
 import type { Caliber } from "./momentumKnockback";
-import { adsPresets, resolveLeftHandOffset, sampleCoupledBreathing, solveAdsViewmodel, stepReloadBar, type Gun as AdsGun } from "./adsViewmodelRules.ts";
+import { adsPresets, resolveLeftHandOffset, sampleCoupledBreathing, solveAdsViewmodel, stepReloadBar, type Gun as AdsGun,
+  defaultSightFor, normalizeSight, parseSightStore, sightAlignment, sightPresets, SIGHT_STORAGE_KEY, type CustomSightSpec } from "./adsViewmodelRules.ts";
+import { computeRayGunSplash, type SurfaceBlock } from "./craterSim";
+import { resolveRayGunImpact, type RayGunMob, type RayGunOutcome, type V3 } from "./woundRules.ts";
 import { generateKickSequence, simulateShot, weapons as recoilWeapons, type Weapon as RecoilWeapon } from "./recoilAndPellets.ts";
 import { detectSpecialWeapon } from "./specialWeaponsFx";
 import { Damage, blastHurt, blastRadius, materialOf, propagate, type Material } from "./shred.ts";
@@ -139,6 +142,86 @@ export function adsView(name: string, aim: number) {
   return { gun, scale: solveAdsViewmodel(gun, aim).scale, yAnchor: adsPresets[gun].yAnchor * smooth01(aim) || 0 };
 }
 /** The reload bar: never back, never past full; a new reload (`fresh`) starts it from empty. */
+/* ─────────────── 🔫 WAVE22 LIVE GUNS (J, 21 Dec 2026) ───────────────
+ * "ADS iron sights ... a full editor so i can create, merge or swap whatever iron sight as well as attachment sight",
+ * "ray gun shot mobs should be blasted back with their arms flying off ... considering the momentum of my bullet",
+ * "the pistol firing constantly is shaking the camera way too much", "i ran out of bullets in the test center",
+ * "clicking the other guns ... keeping the old gun in my hand". Pure parts first: `tests/live-guns-wave22.mjs` runs them. */
+
+/** The sight this gun wears now: J's pick from the sight editor (saved in this browser), else the gun's default. */
+export function liveSightFor(name: string, storeText: string | null | undefined): CustomSightSpec {
+  const gun = adsGunOf(name), store = parseSightStore(storeText);
+  const id = store.worn[gun] ?? defaultSightFor[gun];
+  return store.custom.find(s => s.id === id) ?? sightPresets[id] ?? sightPresets[defaultSightFor[gun]] ?? normalizeSight({});
+}
+/** The saved sights as this browser holds them (null on the server or when storage is blocked). */
+export function readSightStore(): string | null {
+  try { return typeof localStorage === "undefined" ? null : localStorage.getItem(SIGHT_STORAGE_KEY); } catch { return null; }
+}
+/**
+ * Where the eye has to sit (gun-local metres, added to the gun's own sight point) so the custom sight's front lands dead
+ * centre: its elevation and windage corrections. A true-inline sight (0, 0) moves nothing
+ * sideways; the eye line stays parallel to +X. `glow`: the accent colour and how strongly it shows (0 off).
+ */
+export function sightEyeOffset(raw: CustomSightSpec) {
+  const s = normalizeSight(raw), a = sightAlignment(s);
+  const cm = 0.01;
+  return {
+    id: s.id, kind: s.kind,
+    y: Math.round(s.elevation * cm * 1e5) / 1e5,
+    z: Math.round(s.windage * cm * 1e5) / 1e5,
+    onAxis: a.onAxis, offAxisDeg: a.offAxisDeg,
+    glow: { color: s.glow.color, intensity: s.glow.intensity },
+  };
+}
+
+/** Pistols: the hand takes the punch, the eye barely moves, and a string of shots does not pile up. */
+export function isPistolName(name: string) {
+  const w = recoilWeaponOf(name);
+  return w === "m1911" || w === "pistol" || w === "deagle" || (w === null && /pistol|handgun|glock|1911/i.test(name));
+}
+/**
+ * How much of the kick reaches the camera, and the most it may tip it (degrees). Pistols decay exponentially with how
+ * many shots came close together (`quick`, 0..6) and are capped hard; other guns keep the old gain with a looser cap.
+ */
+export function cameraShake(name: string, aim: number, quick: number) {
+  const base = 0.24 * (1 - 0.35 * aim) / (1 + Math.max(0, quick - 1) * 0.35);
+  if (!isPistolName(name)) return { gain: base, capDeg: 4, feel: (1 - 0.5 * aim) / (1 + quick * 0.35) };
+  const calm = Math.exp(-0.45 * Math.max(0, quick - 1));
+  return { gain: base * 0.55 * calm, capDeg: 0.9, feel: 0.6 * (1 - 0.5 * aim) * calm };
+}
+
+/** Test centre: the seconds a gun sits completely dry before the rounds come back (mag and reserve both full). */
+export const SANDBOX_REFILL_S = 1.5;
+/** Dry with rounds in reserve: a trigger pull reloads instead of clicking forever. */
+export function autoReloadOnDry(state: { loaded: number; reserve: number; busy(): boolean }) {
+  return state.loaded === 0 && state.reserve > 0 && !state.busy();
+}
+
+/** The Ray Gun (and the Wunderwaffe): it splashes and blasts limbs rather than drilling a hole. */
+export function isRayGunName(name: string, caliber?: Caliber) {
+  return recoilWeaponOf(name) === "raygun" || /wunder/i.test(name) || (caliber === "raygun" && !/rpg|launcher/i.test(name));
+}
+/** The world's block kinds as the splash reads them: only the thin top skin can blow away. */
+export function splashSurfaceKind(kind: string): string {
+  if (/glass/.test(kind)) return kind.includes("pane") ? "glass_pane" : "thin_glass";
+  if (/snow/.test(kind)) return "snow_layer";
+  if (/leaves|leaf|foliage|vine/.test(kind)) return "foliage";
+  if (/plant|flower|tall_grass|fern|tuft/.test(kind)) return "grass_tuft";
+  return kind;
+}
+/** A Ray Gun bolt on the ground: the top skin cleared, a shallow scorch, and who is in the tight push zone. */
+export function rayGunSplashPlan(at: V3, dir: V3, surface: readonly SurfaceBlock[], mobs: readonly RayGunMob[], radius = 2, seed = 1) {
+  const cell: V3 = [Math.floor(at[0]), Math.floor(at[1]), Math.floor(at[2])];
+  const splash = computeRayGunSplash(cell, radius, surface);
+  const mobsHit = resolveRayGunImpact({ mode: "splash", origin: at, bulletDir: dir, mobs, splashRadius: radius, seed });
+  return { splash, mobs: mobsHit };
+}
+/** A Ray Gun bolt into a body: the one hit (and one behind it) blasted along the bolt, arms thrown off with its momentum. */
+export function rayGunBodyPlan(muzzle: V3, dir: V3, mobs: readonly RayGunMob[], targetId: string, seed = 1, speed = 60) {
+  return resolveRayGunImpact({ mode: "body", origin: muzzle, bulletDir: dir, bulletSpeed: speed, mobs, targetId, seed });
+}
+
 export function reloadBarStep(previous: number, sample: number, fresh: boolean) {
   return stepReloadBar(fresh ? 0 : previous, sample);
 }
@@ -290,6 +373,10 @@ export class GunPlay {
   private reloadRun = -1;
   private handPush = 0;
   private adsScale = 1;
+  /** 🔫 WAVE22: degrees the kick tipped the camera this frame (tests read it). */
+  private camKick = 0;
+  /** 🔫 WAVE22: what the Ray Gun has done (tests and the bar read it). */
+  raygun = { splashes: 0, cleared: 0, scorched: 0, blasted: 0, limbs: 0, legs: 0 };
   /** Seen from outside (F5): where a point of the gun in the body's hands is in the world. */
   outside: ((p: readonly [number, number, number]) => THREE.Vector3 | null) | null = null;
   private model: THREE.Object3D | null = null;
@@ -318,6 +405,18 @@ export class GunPlay {
   private syncSight() {
     const optic = partOff(this.url).includes("sight") ? "off" : partWords(this.url, "sight");
     this.ads.equip(this.gunName(), optic, !!this.worn.dot);
+    this.applySight();
+  }
+  /** 🔫 WAVE22: the sight J picked in the sight editor, live on this gun: its elevation and windage move the point looked
+   *  through (true-inline sights stay on the +X line), its glow lights the aim pip. Re-read each time the sights come up. */
+  sight = sightEyeOffset(liveSightFor("", null));
+  private applySight() {
+    this.sight = sightEyeOffset(liveSightFor(this.gunName(), readSightStore()));
+    this.eyeAt.copy(v3(this.fit.sight));
+    const dot = this.worn.dot;
+    /* 🔦 LABFIX: aimed, the point looked through is on the view's axis (no drop to take back out): the dot is in the middle */
+    if (dot) this.eyeAt.y = dot.y;
+    else { this.eyeAt.y += this.sight.y; this.eyeAt.z += this.sight.z; }
   }
   private tex = { spark: dotTexture("#ffd27a"), blood: dotTexture("#c0392b"), puff: puffTexture() };
   private caseGeo = new THREE.BoxGeometry(0.03, 0.03, 0.065);
@@ -390,6 +489,9 @@ export class GunPlay {
     if (t === this.take && url === this.url && this.model) { this.wear(); return; }
     this.cancelFire();
     this.ads.hide();
+    /* 🔫 WAVE22 (J: "clicking the other guns ... keeping the old gun in my hand"): a different gun puts the old one away now,
+       not when (or if) the new one finishes loading, and a slow old load can never land in the new gun's hand */
+    if (url !== this.url) this.dropModel();
     this.take = t; this.url = url; setGunInHand(url);
     this.settings();
     this.wear();
@@ -402,7 +504,7 @@ export class GunPlay {
       this.cache.set(url, p);
     }
     void p.then(({ scene, clips }) => {
-      if (this.take !== t) return;
+      if (this.take !== t || this.url !== url) return;
       if (this.model) this.holder.remove(this.model);
       this.mixer?.stopAllAction();
       this.model = scene;
@@ -430,6 +532,13 @@ export class GunPlay {
     }).catch(() => { /* the model is missing: the hand shows alone */ });
   }
 
+  /** The gun in hand put away: its model, its clips, its moves. */
+  private dropModel() {
+    if (this.model) this.holder.remove(this.model);
+    this.mixer?.stopAllAction();
+    this.model = null; this.mixer = null; this.actions.clear(); this.follow = null;
+    this.playing = ""; this.demo = null; this.lastStart = -1; this.aimWant = false; this.locked = false;
+  }
   gunName() { return this.as ?? this.take + " " + this.url; }
   gunId() { return this.as ?? this.url; }
   settings() { return useBallistics.getState().load(this.gunId(), this.gunName()); }
@@ -444,11 +553,19 @@ export class GunPlay {
   private fire(ctx: GunCtx, press = false) {
     const settings = this.settings();
     const result = this.trigger.tick(this.state, settings, press);
-    if (result === "dry") postFeel("gun_empty", 1);
+    if (result === "dry") {
+      postFeel("gun_empty", 1);
+      /* 🔫 WAVE22: dry with rounds left: the pull reloads (empty and none left: the test centre refills it after a moment) */
+      if (autoReloadOnDry(this.state)) this.reload();
+    }
     if (result === "shot" || result === "last") this.shoot(ctx, settings);
   }
   /** Right button held: aim down the sights. */
-  aimDown(on: boolean) { if (on && !this.aimWant && !this.locked) postFeel("gun_ads", 1); this.aimWant = on; this.locked = false; }
+  aimDown(on: boolean) {
+    if (on && !this.aimWant) this.applySight();
+    if (on && !this.aimWant && !this.locked) postFeel("gun_ads", 1);
+    this.aimWant = on; this.locked = false;
+  }
   /** 🔨 ANVILFORGE: the sights stay up until the right button is pressed and let go. */
   lockAim() { this.locked = true; }
   private locked = false;
@@ -461,11 +578,7 @@ export class GunPlay {
     w.magazine = Math.round(t.rounds); w.reserve = w.magazine * 4; w.damage = t.damage; w.damage_min = Math.round(t.damage * 0.625); w.rpm_max = t.rate;
     if (full || this.state.mag > w.magazine) this.state.mag = w.magazine;
     this.lamp.set(this.fx, this.shown ? this.worn.light : null);
-    this.eyeAt.copy(v3(this.fit.sight));
-    const dot = this.worn.dot;
     this.syncSight();
-    /* 🔦 LABFIX: aimed, the point looked through is on the view's axis (no drop to take back out): the dot is in the middle */
-    if (dot) this.eyeAt.y = dot.y;
     this.onChange?.();
   }
   reload() { const ok = this.state.reload(); if (ok) { this.cancelFire(); postFeel("gun_reload", 1); } return ok; }
@@ -500,7 +613,8 @@ export class GunPlay {
     } else this.recoil.kick(this.aim, motion.rand, this.worn.tune.kick * motion.strength * kick, motion.shape);
     /* 🫨 FEELPACK: the shot in the view as well as the hand: a punch of width and a nod, smaller down the sights and
        smaller again in a quick string (J, ANVILFORGE: "firing constantly is shaking the camera way too much"). */
-    if (kick) postFeel("gun_fire", kick * (1 - 0.5 * this.aim) / (1 + this.quick * 0.35), Math.random() < 0.5 ? -1 : 1);
+    /* 🔫 WAVE22 (J: "the pistol firing constantly is shaking the camera way too much"): pistols calm exponentially in a string */
+    if (kick) postFeel("gun_fire", kick * cameraShake(weaponName, this.aim, this.quick).feel, Math.random() < 0.5 ? -1 : 1);
     this.quick = Math.min(6, this.quick + 1);
     this.flashPower = this.worn.tune.flash * Math.max(0, settings.flashScale ?? 1);
     this.flashUntil = this.clock + .055;
@@ -583,6 +697,7 @@ export class GunPlay {
           if (!w?.stopped) hit.creature.hurt([dir.x / n, dir.z / n], shot.canBurst && w?.burst ? 1e6 : dmg / 40, {
             point: hit.point.clone(), damage: dmg, zone: w?.zone, burst: shot.canBurst && !!w?.burst, caliber: shot.caliber,
           });
+          if (!w?.stopped && isRayGunName(name, shot.caliber)) this.rayGunBody(hit.creature, ctx, muzzle, dir, w?.zone === "head");
           this.hits.push({ id: hit.creature.id, dist: Math.round(dist * 10) / 10, damage: dmg, at: performance.now() });
           if (this.hits.length > 20) this.hits.shift();
           this.hitUntil = this.clock + 0.15;
@@ -593,6 +708,7 @@ export class GunPlay {
           this.dust(hit.point, hit.normal);
           this.hole(hit.point, hit.normal, Math.sqrt(shot.bulletMm / (9 * count)));
           this.debris.throw(hit.point, hit.normal.clone().multiplyScalar(2), materialOf("stone"), 3);
+          if (isRayGunName(name, shot.caliber)) this.rayGunSplash(hit.point, hit.normal, dir, ctx);
         }
         break;
       }
@@ -611,6 +727,8 @@ export class GunPlay {
       const hard = ["steel", "stone", "ore", "bedrock"].includes(mat.name);
       if (hard) this.burst(at, normal, this.tex.spark, count > 1 ? 2 : mat.name === "steel" ? 10 : 5, mat.name === "steel" ? 6 : 4);
       this.dust(at, normal, colour);
+      /* 🔫 WAVE22: a Ray Gun bolt splashes: the thin top skin blows away, a shallow scorch, mobs at the centre lose legs */
+      if (isRayGunName(name, shot.caliber)) { this.rayGunSplash(at, normal, dir, ctx); break; }
       if (!e) break;
       const protectedBlock = blocks.models.has(key) || !Number.isFinite(mat.hp);
       const energy = e / count;
@@ -680,6 +798,79 @@ export class GunPlay {
     this.volumes.delete(key);
     this.damage.forget(key);
     this.clearCuts(key);
+  }
+
+  /** 🔫 WAVE22: every living creature as the Ray Gun rules see it (the middle of its box), and the way back to it. */
+  private rayMobs(ctx: GunCtx) {
+    const mobs: RayGunMob[] = [], byId = new Map<string, GunTarget>(), box = new THREE.Box3(), mid = new THREE.Vector3();
+    for (const c of (typeof ctx.creatures === "function" ? ctx.creatures() : null) ?? []) {
+      if (c.alive?.() === false || !c.root.parent) continue;
+      box.setFromObject(c.root).getCenter(mid);
+      mobs.push({ id: c.id, kind: c.name ?? c.root.name ?? c.id, at: [mid.x, mid.y, mid.z] });
+      byId.set(c.id, c);
+    }
+    return { mobs, byId };
+  }
+  /** A bolt into a body: blasted back along the bolt, both arms thrown off with its momentum (one behind is staggered). */
+  private rayGunBody(target: GunTarget, ctx: GunCtx, muzzle: THREE.Vector3, dir: THREE.Vector3, head: boolean) {
+    const { mobs, byId } = this.rayMobs(ctx);
+    if (!byId.has(target.id)) return;
+    const plan = rayGunBodyPlan(muzzle.toArray() as V3, dir.toArray() as V3, mobs, target.id, this.state.shots * 7919 + 1);
+    this.applyRayGun(plan.affected, byId, target.id, head);
+  }
+  /** A bolt on the ground: the splash's own rules on the real blocks around it, then on whoever stands in its tight push. */
+  private rayGunSplash(at: THREE.Vector3, normal: THREE.Vector3, dir: THREE.Vector3, ctx: GunCtx, radius = 2) {
+    const { world, blocks } = ctx;
+    const surface: SurfaceBlock[] = [];
+    const cx = Math.floor(at.x + normal.x * 0.01), cy = Math.floor(at.y + normal.y * 0.01), cz = Math.floor(at.z + normal.z * 0.01);
+    if (world && blocks) {
+      for (let x = cx - radius; x <= cx + radius; x++) for (let z = cz - radius; z <= cz + radius; z++) for (let y = cy - 2; y <= cy + 1; y++) {
+        const kind = blocks.kindOf(world, x, y, z);
+        if (!kind || /^(air|water|lava|empty|none)$/.test(kind)) continue;
+        surface.push({ at: [x, y, z], kind: splashSurfaceKind(kind) });
+      }
+    }
+    const { mobs, byId } = this.rayMobs(ctx);
+    const plan = rayGunSplashPlan(at.toArray() as V3, dir.toArray() as V3, surface, mobs, radius, this.state.shots * 104729 + 3);
+    this.raygun.splashes++;
+    if (world && blocks) {
+      for (const b of plan.splash.cleared) {
+        blocks.breakAt(world, b.at as [number, number, number], /foliage|grass_tuft/.test(b.kind) ? "plant" : "block", true);
+        this.raygun.cleared++;
+      }
+      for (const d of plan.splash.debris) {
+        const p = new THREE.Vector3(d.at[0] + 0.5, d.at[1] + 0.5, d.at[2] + 0.5);
+        this.debris.throw(p, p.clone().sub(at).setY(0).normalize().multiplyScalar(2.2).add(new THREE.Vector3(0, 2.6, 0)),
+          materialOf(/glass/.test(d.kind) ? "glass" : /snow/.test(d.kind) ? "snow" : "plant"), 2, 0.7);
+      }
+      for (const sc of plan.splash.scorched) {
+        const top = new THREE.Vector3(sc.at[0] + 0.5, sc.at[1] + 1, sc.at[2] + 0.5);
+        this.hole(top, new THREE.Vector3(0, 1, 0), 1.6 + sc.depth * 1.4, sc.at as [number, number, number]);
+        this.raygun.scorched++;
+      }
+    }
+    this.burst(at, normal, this.tex.spark, 14, 5.5);
+    this.dust(at, normal, new THREE.Color(0x4dff7a), 1.8);
+    this.applyRayGun(plan.mobs.affected, byId, null, false);
+  }
+  /** What the rules decided, on the creatures: the push and the damage through their own hurt (so AI, ragdolls and sound
+   *  react as for any round), and the limbs off and flying through the wounds. */
+  private applyRayGun(outcomes: readonly RayGunOutcome[], byId: Map<string, GunTarget>, alreadyHit: string | null, head: boolean) {
+    for (const o of outcomes) {
+      const t = byId.get(o.id); if (!t) continue;
+      const imp = o.knockbackImpulse, flat = Math.hypot(imp[0], imp[2]) || 1;
+      const by = o.state === "killed" || o.state === "fatal_leg_loss" ? 1e6 : o.state === "crawling" || o.state === "blasted" ? 0.6 : 0.15;
+      const point = new THREE.Box3().setFromObject(t.root).getCenter(new THREE.Vector3());
+      /* the one the bolt already hurt only takes more if the rules kill it (a head shot already did what a head shot does) */
+      if (t.id !== alreadyHit || (o.state === "killed" && !head))
+        t.hurt([imp[0] / flat, imp[2] / flat], by, { point, damage: by >= 1e6 ? 999 : Math.round(by * 40), zone: o.legsSevered ? "limb" : "body", caliber: "raygun" });
+      if (o.state !== "staggered") this.raygun.blasted++;
+      if (o.detached.length) {
+        const n = this.wounds.blastLimbs(t, o.detached);
+        this.raygun.limbs += n;
+        if (o.legsSevered) this.raygun.legs += n;
+      }
+    }
   }
 
   private strike(target: GunTarget, hit: THREE.Intersection, dir: THREE.Vector3,
@@ -946,9 +1137,10 @@ export class GunPlay {
     const cam = ctx.camera;
     /* 🔨 ANVILFORGE (J: "the pistol firing constantly is shaking the camera way too much"): the hand takes the kick, the
        view only a hint of it, less again for shots close together */
-    const jolt = this.recoil.cameraGain(this.aim, this.quick);
-    cam.rotateX(D(this.recoil.pitch * jolt));
-    cam.rotateY(D(this.recoil.yaw * jolt * 0.5));
+    const shake = cameraShake(this.gunName(), this.aim, this.quick), capDeg = shake.capDeg;
+    this.camKick = Math.max(-capDeg, Math.min(capDeg, this.recoil.pitch * shake.gain));
+    cam.rotateX(D(this.camKick));
+    cam.rotateY(D(Math.max(-capDeg, Math.min(capDeg, this.recoil.yaw * shake.gain * 0.5))));
     this.lamp.aim(cam);
     /* the gun in the hand view */
     const k = this.aim, e = ads ? k : k * k * (3 - 2 * k);
@@ -1127,6 +1319,7 @@ export class GunPlay {
       h.setAttribute("data-gun-hud", "");
       h.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:3;font-family:Inter,system-ui,sans-serif";
       h.innerHTML = `<div data-gun-cross style="position:absolute;left:50%;top:50%;width:0;height:0">${[0, 1, 2, 3].map((i) => `<i data-bar="${i}" style="position:absolute;background:#fff;box-shadow:0 0 1px #000;${i < 2 ? "width:2px;height:7px;left:-1px" : "width:7px;height:2px;top:-1px"}"></i>`).join("")}</div>`
+        + `<i data-gun-sight-glow style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:1px;opacity:0"></i>`
         + `<div data-gun-hit style="position:absolute;left:50%;top:50%;width:0;height:0;display:none">${[45, 135, 225, 315].map((r) => `<i style="position:absolute;left:-1px;top:-11px;width:2px;height:6px;background:#fff;transform-origin:1px 11px;transform:rotate(${r}deg)"></i>`).join("")}</div>`;
       host.appendChild(h);
       this.hud = h;
@@ -1145,6 +1338,13 @@ export class GunPlay {
         if (i === 3) b.style.left = `${gap}px`;
       });
     }
+    /* 🔫 WAVE22: the custom sight's glow accent: a small square pip where its front lands, only as the sights come up */
+    const pip = h.querySelector<HTMLElement>("[data-gun-sight-glow]");
+    if (pip) {
+      const g = this.sight.glow, show = this.worn.dot ? 0 : g.intensity * Math.max(0, (this.aim - 0.55) / 0.45);
+      pip.style.opacity = String(Math.round(show * 100) / 100);
+      if (show > 0) { pip.style.background = g.color; pip.style.boxShadow = `0 0 ${Math.round(3 + 6 * g.intensity)}px ${g.color}`; }
+    }
     const hit = h.querySelector<HTMLElement>("[data-gun-hit]");
     if (hit) hit.style.display = this.clock < this.hitUntil ? "" : "none";
     /* 🔫 GUNHAND: the rounds show once, over the hotbar (PlayBar), where nothing cuts them off */
@@ -1162,7 +1362,8 @@ export class GunPlay {
       aim: Math.round(this.aim * 1000) / 1000, clip: this.playing,
       reloadBar: Math.round(this.reloadBar * 1000) / 1000, adsScale: Math.round(this.adsScale * 1000) / 1000, handPush: Math.round(this.handPush * 100) / 100, modelLoaded: !!this.model, clips: [...this.actions.keys()],
       set: this.worn.tune, lamp: this.lamp.on, locked: this.locked,
-      kick: Math.round(this.recoil.pitch * 1000) / 1000, flash: this.flash.visible, light: this.worldLight.intensity,
+      kick: Math.round(this.recoil.pitch * 1000) / 1000, camKick: Math.round(this.camKick * 1000) / 1000,
+      sight: { id: this.sight.id, kind: this.sight.kind, y: this.sight.y, z: this.sight.z, glow: this.sight.glow.intensity }, raygun: { ...this.raygun }, flash: this.flash.visible, light: this.worldLight.intensity,
       fit: this.fit, outside: !!this.outside,
       fx: this.live.length, cases: this.live.filter((f) => f.kind === "case").length, wounds: this.wounds.info(), over: Math.round(this.looked.k * 100) / 100, demo: this.demo?.clip ?? null, holes: this.holes.length + this.cuts.size, impacts: this.impacts, struck: this.struck, shred: { ...this.shred, energy: this.shred.energy.slice(-12), debris: this.debris.count, thrown: this.debris.thrown, damaged: this.damage.size },
       hits: this.hits.length, lastHit: this.hits[this.hits.length - 1] ?? null, sounds: this.audio.played.slice(-8),

@@ -6,15 +6,31 @@ import * as THREE from "three";
 import { corpseHits } from "../creatures/villagerFall.ts";
 import { injuries, Ragdoll, SkeletonRig, type Injury } from "../creatures/ragdoll.ts";
 import { boneForZone, classifyMobKind, solveMobDeath, slamThreshold, type Hit } from "../creatures/boneBreak.ts";
+import type { DetachedLimb } from "./woundRules.ts";
 import { HOLES, LOOSE, allowsHeadBurst, allowsLimbSever, limbJointOf, headBlocks, headShots, hideOf, madeOf, matterOf, zoneOf, type Round, type Zone } from "./woundRules.ts";
 
 type Bit = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3; s: number; t: number; life: number };
 type Struck = { id: string; root: THREE.Object3D; name?: string; alive?: () => boolean };
-type Gone = { root: THREE.Object3D; undo: () => void; alive?: () => boolean; died: boolean; t: number; limb?: THREE.Group; velocity?: THREE.Vector3 };
+type Gone = { root: THREE.Object3D; undo: () => void; alive?: () => boolean; died: boolean; t: number; limb?: THREE.Group; velocity?: THREE.Vector3; spin?: THREE.Vector3 };
 type Patient = { injury: Injury; alive?: Struck["alive"]; age: number; falling?: Ragdoll; started?: boolean };
 export type Wound = { zone: Zone; stopped: boolean; burst: boolean; bones?: ReturnType<SkeletonRig["hit"]> };
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), C = new THREE.Color();
 const UNIT = new THREE.BoxGeometry(1, 1, 1);
+
+/** 🔫 WAVE22: a part a Ray Gun outcome names, found by the model's own names (armL, Left_Arm, leg.R, RightLeg...). */
+export function limbNameTest(part: DetachedLimb["part"]): (name: string) => boolean {
+  const [side, kind] = part.split("_") as ["left" | "right", "arm" | "leg"];
+  const s = side === "left" ? "(left|l)" : "(right|r)";
+  const k = kind === "arm" ? "(arm|upper ?arm|shoulder)" : "(leg|upper ?leg|thigh|hip)";
+  const re = new RegExp(`^(${s} ?${k}|${k} ?${s})( ?upper)?$`);
+  return (name: string) => re.test(name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/[^a-z]+/g, " ").trim());
+}
+/** Blocks per second from the rules (60 is the bolt) down to what a thrown limb in this world travels: the bolt's own
+ *  direction kept, capped so an arm crosses a room, not the map. */
+export function limbLaunch(v: readonly [number, number, number], cap = 9): [number, number, number] {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1, k = Math.min(cap, l * 0.18) / l;
+  return [v[0] * k, v[1] * k, v[2] * k];
+}
 
 export class Wounds {
   readonly group = new THREE.Group();
@@ -173,6 +189,54 @@ export class Wounds {
     velocity.y += 2;
     this.gone.push({ root: c.root, alive: c.alive, died: c.alive?.() === false, t: 0, limb, velocity,
       undo: () => { restore(); stump.removeFromParent(); limb.removeFromParent(); } });
+  }
+
+  /**
+   * 🔫 WAVE22 (J: "ray gun shot mobs should be blasted back with their arms flying off them in appropriate random
+   * disconnected directions but of course considering the momentum of my bullet"): the limbs the Ray Gun rules threw, off
+   * this creature and away on their own velocity and spin. The real part when the model names one, else a skin-coloured
+   * block where it would be. Returns how many came off.
+   */
+  blastLimbs(c: Struck, limbs: readonly DetachedLimb[]): number {
+    let n = 0;
+    const body = visibleBody(c.root), size = body.getSize(new THREE.Vector3()), mid = body.getCenter(new THREE.Vector3());
+    const { stuff, blood } = madeOf(c.name || c.root.name || c.id), inside = matterOf("limb", stuff), gore = blood ? [blood, ...inside] : inside;
+    for (const d of limbs) {
+      const test = limbNameTest(d.part);
+      let cut: THREE.Object3D | null = null;
+      c.root.traverse((o) => { if (!cut && o !== c.root && o.visible && test(o.name)) cut = o; });
+      const part = cut ? subtree(c.root, cut) : null;
+      const limb = new THREE.Group(); limb.name = "severed_limb";
+      let restore: () => void = () => {};
+      if (cut && part) {
+        const top = cut as THREE.Object3D;
+        part.box.getCenter(limb.position);
+        top.traverseVisible(o => {
+          if (!(o instanceof THREE.Mesh) || o instanceof THREE.SkinnedMesh || o.parent?.name.startsWith("wound")) return;
+          const piece = new THREE.Mesh(o.geometry, o.material);
+          o.matrixWorld.decompose(piece.position, piece.quaternion, piece.scale);
+          piece.position.sub(limb.position);
+          limb.add(piece);
+        });
+        if (!limb.children.length) { const piece = new THREE.Mesh(UNIT, this.mat(gore[0]!)); piece.scale.copy(part.box.getSize(new THREE.Vector3())); limb.add(piece); }
+        restore = part.hide();
+      } else {
+        /* no part by that name (a plain model): a block of its size where the limb would hang */
+        const arm = d.part.endsWith("arm"), left = d.part.startsWith("left") ? -1 : 1;
+        const w = Math.max(0.08, Math.min(size.x, size.z) * 0.25), h = Math.max(0.2, size.y * (arm ? 0.35 : 0.4));
+        limb.position.set(mid.x + left * Math.max(size.x, size.z) * 0.35, body.min.y + size.y * (arm ? 0.62 : 0.22), mid.z);
+        const piece = new THREE.Mesh(UNIT, this.mat("#" + new THREE.Color(stuff === "flesh" ? "#b98b6b" : stuff === "dry" ? "#5d6b45" : "#cfc7ae").getHexString()));
+        piece.scale.set(w, h, w); limb.add(piece);
+      }
+      this.group.add(limb);
+      const v = new THREE.Vector3(...limbLaunch(d.velocity));
+      this.spray(limb.position, v.clone().normalize(), 8, .05, gore, 3.2);
+      const stump = cut ? this.stump((cut as THREE.Object3D).parent ?? c.root, limb.position.clone(), THREE.MathUtils.clamp(Math.min(size.x, size.z) * 0.2, .08, .3), gore) : null;
+      this.gone.push({ root: c.root, alive: c.alive, died: c.alive?.() === false, t: 0, limb, velocity: v, spin: new THREE.Vector3(...d.spin).multiplyScalar(0.5),
+        undo: () => { restore(); stump?.removeFromParent(); limb.removeFromParent(); } });
+      this.made++; n++;
+    }
+    return n;
   }
 
   /** A head's blocks, outward and on along the shot. */
@@ -341,12 +405,13 @@ export class Wounds {
         moving = true;
         v.y -= 14 * dt;
         limb.position.addScaledVector(v, dt);
-        limb.rotation.x += 5.6 * dt; limb.rotation.z += 3.1 * dt;
+        if (g.spin) { limb.rotation.x += g.spin.x * dt; limb.rotation.y += g.spin.y * dt; limb.rotation.z += g.spin.z * dt; }
+        else { limb.rotation.x += 5.6 * dt; limb.rotation.z += 3.1 * dt; }
         const gap = new THREE.Box3().setFromObject(limb).min.y - floor(limb.position.x, limb.position.z);
         if (gap <= 0) {
           limb.position.y -= gap;
           if (v.y < -1.6) v.multiplyScalar(.35).setY(-v.y);
-          else if (v.y <= 0) g.velocity = undefined;
+          else if (v.y <= 0) { g.velocity = undefined; g.spin = undefined; }
         }
       }
     }
