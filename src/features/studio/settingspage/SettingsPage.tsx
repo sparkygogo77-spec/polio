@@ -16,7 +16,10 @@
 import * as React from "react";
 import { ToggleGroup } from "radix-ui";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
-import { useSettingValue } from "@/core/settings/useSetting";
+import { useSetting, useSettingValue } from "@/core/settings/useSetting";
+import { useSettings } from "@/core/settings/store";
+import { Button, Segmented, Switch } from "@/core/ui";
+import { availablePanel, contrastKey, motionKey, motionOptions, panelKey, resetPreferences } from "./preferences";
 import { HIDE_DRAW } from "@/features/agents/gen";
 import { cn } from "@/core/lib/cn";
 import { play } from "@/core/audio/engine";
@@ -24,7 +27,7 @@ import { HEAD_FONT } from "@/features/agents/panel/PanePolish";
 import { PAGE_LOOK, ThemedColumn } from "@/features/agents/panel/Themed";
 import { RING } from "@/features/agents/manager";
 import { useInterfaceOpen } from "../interface/onBoard";
-import { SIDE_TABS, SITE_ONLY_TABS, SideEdge, SheetHandle, tabOf } from "../page/side";
+import { SIDE_DEFAULT, SIDE_TABS, SITE_ONLY_TABS, SideEdge, SheetHandle, tabOf } from "../page/side";
 
 /** Where the page stands: a column beside the board, or (under 768px) a sheet over the board's foot. */
 const COLUMN = "relative hidden min-h-0 shrink-0 flex-col md:flex";
@@ -36,14 +39,14 @@ const SHEET_NARROW = "fixed inset-x-0 bottom-0 z-40 flex max-h-[62dvh] min-h-0 f
  * frame here: the pane's thin border in the page's colour, its radius, and the blue nebula face turned to the page's
  * hue behind the controls. A wrapper that only holds boxes is left alone.
  */
-const GROUP = `[data-settings-body] > * > :is(section, div, details, p):not([data-themed-box]):not([data-site-tabs]):not(:has([data-themed-box], [data-format-section])), [data-settings-body] [data-format-section]`;
+const GROUP = `[data-settings-body] > :not([data-preferences]) > :is(section, div, details, p):not([data-themed-box]):not([data-site-tabs]):not(:has([data-themed-box], [data-format-section])), [data-settings-body] [data-format-section]`;
 export const SETTINGS_CSS = `${GROUP}{position:relative;isolation:isolate;box-sizing:border-box;margin:6px 8px;border:${RING.pane}px solid ${PAGE_LOOK.outer};border-radius:${RING.paneRadius}px;box-shadow:0 2px 5px rgba(0,0,0,.5);overflow:clip}
-${GROUP.split(", ").map((g) => `${g}::before`).join(", ")}{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background:var(--nebula-azure, none) 0 0 / var(--nebula-period, 180px) auto repeat, rgba(10,10,44,.72);filter:hue-rotate(${PAGE_LOOK.turn}deg);opacity:.9}
+:is(${GROUP})::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background:var(--nebula-azure, none) 0 0 / var(--nebula-period, 180px) auto repeat, rgba(10,10,44,.72);filter:hue-rotate(${PAGE_LOOK.turn}deg);opacity:.9}
 [data-settings-body] > * > p:not([data-themed-box]){padding:6px 10px}
 [data-settings-body]{scrollbar-width:none;padding:2px 0 8px}
 /* Six keys in a row while each has room for its word; two rows of three on a narrow page. */
 [data-settings-page] [data-themed-head]{container-type:inline-size}
-[data-settings-keys]{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px}
+[data-settings-keys]{display:grid;grid-template-columns:repeat(auto-fit,minmax(40px,1fr));gap:2px}
 @container (max-width: 255px){[data-settings-keys]{grid-template-columns:repeat(3,minmax(0,1fr))}}`;
 
 /** The six groups as keys in the head: an icon in the group's own hue over its word; the one in hand is lit. */
@@ -52,10 +55,29 @@ function GroupKeys({ value, onChange }: { value: string; onChange: (v: string) =
   const iface = useInterfaceOpen();
   /* 🎞 GENFEED: Draw is phased out for the chats' pane feeds, behind a switch (Settings › Behaviour, or the command "Draw: bring it back"). */
   const hideDraw = useSettingValue<boolean>(HIDE_DRAW) !== false;
+  const tabs = React.useMemo(() => SIDE_TABS.filter(t => (!iface || !SITE_ONLY_TABS.includes(t.value)) && !(hideDraw && t.value === "pictures")), [iface, hideDraw]);
+  const hydrated = useSettings(s => s.hydrated);
+  const restored = React.useRef(false);
+  React.useEffect(() => {
+    if (!hydrated) return;
+    const visible = tabs.map(t => t.value);
+    let next = lit;
+    if (!restored.current && value === "look") {
+      try { next = localStorage.getItem(panelKey) || lit; } catch { /* session only */ }
+    }
+    restored.current = true;
+    const panel = availablePanel(next, visible);
+    if (panel !== lit) onChange(panel);
+  }, [hydrated, lit, value, tabs, onChange]);
   return (
-    <ToggleGroup.Root type="single" value={lit} onValueChange={(v) => { if (!v) return; play("select"); onChange(v); }}
+    <ToggleGroup.Root type="single" value={lit} onValueChange={(v) => {
+      if (!v) return;
+      play("select");
+      onChange(v);
+      try { localStorage.setItem(panelKey, v); } catch { /* session only */ }
+    }}
       aria-label="Side panel" data-side-tabs="" data-settings-keys="" className="mt-1.5">
-      {SIDE_TABS.filter((t) => (!iface || !SITE_ONLY_TABS.includes(t.value)) && !(hideDraw && t.value === "pictures")).map((t) => (
+      {tabs.map((t) => (
         <ToggleGroup.Item key={t.value} value={t.value} title={t.label} aria-label={t.label} data-side-tab={t.value}
           className={cn(
             "tactile flex h-9 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border px-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0",
@@ -71,6 +93,36 @@ function GroupKeys({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
+function Preferences({ onReset }: { onReset: () => void }) {
+  const [contrast, setContrast] = useSetting<boolean>(contrastKey);
+  const [motion, setMotion] = useSetting<string>(motionKey);
+  const [hideDraw, setHideDraw] = useSetting<boolean>(HIDE_DRAW);
+  const reset = useSettings(s => s.reset);
+  const [message, report] = React.useState("");
+  return (
+    <details data-preferences="" className="mx-2 my-1 rounded-md border border-border bg-panel p-2 text-large text-fg">
+      <summary className="cursor-pointer font-semibold">Builder preferences</summary>
+      <div className="mt-2 grid gap-2">
+        <label className="flex items-center justify-between">High contrast
+          <Switch size="sm" checked={contrast} onCheckedChange={v => { setContrast(v); report(v ? "High contrast on" : "High contrast off"); }} />
+        </label>
+        <label className="flex items-center justify-between">Show Draw tab
+          <Switch size="sm" checked={hideDraw === false} onCheckedChange={v => { setHideDraw(!v); report(v ? "Draw shown" : "Draw hidden"); }} />
+        </label>
+        <span>Interface motion</span>
+        <Segmented size="xs" aria-label="Interface motion" options={motionOptions} value={motion}
+          onChange={v => { setMotion(v); report("Motion set to " + v); }} />
+        <Button size="xs" onClick={() => {
+          resetPreferences(reset, HIDE_DRAW);
+          onReset();
+          report("Defaults restored");
+        }}>Reset to Defaults</Button>
+        <span role="status" className="text-plain text-fg-muted">{message}</span>
+      </div>
+    </details>
+  );
+}
+
 export function SettingsPage({ narrow, width, onWidth, onClose, tab, onTab, card, hidden, inPanel, children }: {
   narrow: boolean; width: number; onWidth: (w: number) => void; onClose: () => void;
   /** The group in hand, and how a key changes it. */
@@ -82,6 +134,9 @@ export function SettingsPage({ narrow, width, onWidth, onClose, tab, onTab, card
   inPanel?: boolean;
   children: React.ReactNode;
 }) {
+  const iface = useInterfaceOpen();
+  const body = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [tab]);
   return (
     <aside data-settings-page="" data-side-panel={hidden ? undefined : ""} data-side-panel-timeline={card ? "" : undefined} data-side-sheet={narrow ? "" : undefined}
       data-settings-in-panel={inPanel ? "" : undefined}
@@ -104,7 +159,12 @@ export function SettingsPage({ narrow, width, onWidth, onClose, tab, onTab, card
           {card ? null : <GroupKeys value={tab} onChange={onTab} />}
         </>
       )}>
-        <div data-settings-body="" className="no-bars min-h-0 flex-1 overflow-y-auto">
+        <div ref={body} data-settings-body="" className="no-bars min-h-0 flex-1 overflow-y-auto">
+          {!card && <Preferences onReset={() => {
+            try { localStorage.removeItem(panelKey); } catch { /* session only */ }
+            onWidth(SIDE_DEFAULT);
+            onTab(iface ? "inspector" : "look");
+          }} />}
           {children}
         </div>
       </ThemedColumn>

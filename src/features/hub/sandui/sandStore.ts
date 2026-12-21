@@ -19,7 +19,7 @@ import { create } from "zustand";
 
 export type Owner = "builder" | "sandbox";
 export type Win = { id: string; owner: Owner; x: number; y: number; w: number; h: number; z: number };
-export type Placed = { docked?: boolean; edge?: MagneticEdge; pinned?: boolean; rating?: number; id: string; to: string; label: string; icon: string; colour: string; x: number; y: number; told: boolean; at: string };
+export type Placed = { inFolder?: boolean; docked?: boolean; edge?: MagneticEdge; pinned?: boolean; rating?: number; id: string; to: string; label: string; icon: string; colour: string; x: number; y: number; told: boolean; at: string };
 
 const KEY = "polio.sandbox.ui.v1";
 export type Layout = "rows" | "cards";
@@ -28,9 +28,26 @@ export const pinKey = (w: Pick<Win, "owner" | "id" | "w" | "h">) => JSON.stringi
 export const layoutKey = (w: Pick<Win, "owner" | "id">, revision = 1) => JSON.stringify([w.owner, w.id, revision]);
 export const snapsLeft = (left: number) => left <= 16;
 const doom: Placed = {
-  id: "builtin-doom", to: "doom", label: "Doom", icon: "🎭", colour: "#7bd389",
-  docked: true, edge: "left", told: true, x: 0, y: 0.35, at: "2026-12-19",
+  id: "builtin-doom", to: "doom", label: "Doom", icon: "⭐", colour: "#7bd389",
+  docked: false, edge: "free", told: true, x: 0.5, y: 0.4, at: "2026-12-20",
 };
+const originalId = "bmxv9kjnh";
+const isDoom = (b: Placed) => b.id === doom.id || b.id === originalId || b.to === doom.to;
+
+// Prefer the person's shortcut over the automatically inserted December 19 copy.
+function restoreDoom(buttons: Placed[], dismissed: string[]) {
+  const removed = dismissed.includes(doom.id) || dismissed.includes(originalId);
+  const chosen = buttons.find(b => b.id === originalId)
+    ?? buttons.find(b => b.to === doom.to && b.id !== doom.id)
+    ?? buttons.find(b => b.id === doom.id);
+  if (!chosen) return removed ? buttons : [...buttons, doom];
+  if (removed && (chosen.id === doom.id || chosen.id === originalId)) return buttons.filter(b => !isDoom(b));
+  const oldDefault = chosen.id === doom.id && chosen.at === "2026-12-19" && chosen.icon === "🎭"
+    && chosen.x === 0 && chosen.y === 0.35 && chosen.edge === "left" && !chosen.pinned
+    && chosen.label === doom.label && chosen.colour === doom.colour;
+  return buttons.filter(b => !isDoom(b) || b === chosen).map(b =>
+    b !== chosen ? b : oldDefault ? { ...b, ...doom } : { ...b, told: true });
+}
 type Saved = {
   dismissedBuiltins: string[];
   ratings: Record<string, number>;
@@ -49,13 +66,12 @@ export function readSaved(raw: string | null): Saved {
     const buttons: Placed[] = [];
     for (const b of Array.isArray(v.buttons) ? v.buttons : []) {
       if (!b || typeof b.id !== "string" || typeof b.to !== "string" || dismissedBuiltins.includes(b.id)) continue;
-      const docked = b.docked === true;
+      const docked = b.docked ?? (b.edge === "left" || b.edge === "right" || b.edge === "bottom");
       const edge = !docked ? "free" : b.edge === "right" || b.edge === "bottom" ? b.edge : "left";
       buttons.push({ ...b, docked, edge, x: clamp01(num(b.x, 0.5)), y: clamp01(num(b.y, 0.5)), told: !!b.told });
     }
-    if (!dismissedBuiltins.includes(doom.id) && !buttons.some(b => b.id === doom.id)) buttons.push(doom);
     return {
-      dismissedBuiltins, buttons,
+      dismissedBuiltins, buttons: restoreDoom(buttons, dismissedBuiltins),
       ratings: Object.fromEntries(Object.entries(v.ratings ?? {}).filter(([, n]) => Number.isInteger(n) && n >= 1 && n <= 10)),
       pins: Object.fromEntries(Object.entries(v.pins ?? {}).filter(([, p]) => Number.isFinite(p?.x) && Number.isFinite(p?.y))),
       layouts: Object.fromEntries(Object.entries(v.layouts ?? {}).filter(([, l]) => l === "rows" || l === "cards")),
@@ -115,7 +131,7 @@ type Store = Saved & {
   show: (key: string, visible: boolean) => void;
   keepLayout: (key: string, choice: Layout | null) => void;
   moveButton: (id: string, x: number, y: number, edge?: MagneticEdge | boolean) => void;
-  editButton: (id: string, patch: Partial<Pick<Placed, "label" | "colour" | "pinned" | "rating">>) => void;
+  editButton: (id: string, patch: Partial<Pick<Placed, "label" | "colour" | "pinned" | "rating" | "inFolder">>) => void;
   rateWindow: (w: Win, rating: number) => void;
   told: (id: string) => void;
   unplace: (id: string) => void;
@@ -147,8 +163,10 @@ export const useSandUi = create<Store>((set, get) => {
     giveBack: (id) => { const s = get(); put({ own: s.own.filter((x) => x !== id), windows: s.windows.map((w) => (w.id === id ? { ...w, owner: "builder" } : w)) }); },
     place: (b) => {
       get().load();
+      const existing = b.to === doom.to && get().buttons.find(isDoom);
+      if (existing) return existing;
       const made: Placed = { ...b, edge: b.docked ? b.edge ?? "left" : "free", x: clamp01(b.x), y: clamp01(b.y), id: `b${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, told: false, at: new Date().toISOString() };
-      put({ buttons: [made, ...get().buttons] });
+      put({ buttons: [...get().buttons, made] });
       return made;
     },
     pin: (w, on) => {
@@ -180,7 +198,8 @@ export const useSandUi = create<Store>((set, get) => {
       get().load();
       const { buttons, dismissedBuiltins } = get();
       put({ buttons: buttons.filter(b => b.id !== id),
-        dismissedBuiltins: id === doom.id && !dismissedBuiltins.includes(id) ? [...dismissedBuiltins, id] : dismissedBuiltins });
+        dismissedBuiltins: buttons.some(b => b.id === id && isDoom(b)) && !dismissedBuiltins.includes(doom.id)
+          ? [...dismissedBuiltins, doom.id] : dismissedBuiltins });
     },
     setNewIn: (newIn) => put({ newIn }),
     setLauncher: (launcher) => set({ launcher, ...(launcher ? {} : { placing: false }) }),
