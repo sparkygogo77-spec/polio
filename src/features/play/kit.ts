@@ -29,6 +29,85 @@ import type { Power } from "@/features/skins/doom/rig";
 import { DoomBeamLab } from "./doomBeamLab";
 import { MountainLiftLab } from "./mountainLift";
 import { SpecialWeaponsFx } from "./specialWeaponsFx";
+import { CELL_CM, chipCells, simulateShot, weapons } from "./recoilAndPellets.ts";
+import type { Cell } from "./craterSim.ts";
+
+/** Project the frag disk onto XZ. Outer rays fly lower and lose speed with spread. */
+export function computeCraterShrapnel(radius: number, depth: number, seed: number) {
+  const { hits } = simulateShot("frag", radius, seed);
+  const spread = weapons.frag.radiusCm + radius * weapons.frag.spreadCmPerM;
+  const rim: { x: number; y: number }[] = [];
+  const rays = hits.map(({ x, y }) => {
+    const distance = Math.hypot(x, y);
+    const fraction = distance / spread;
+    const dx = distance ? x / distance : 1, dz = distance ? y / distance : 0;
+    const reach = radius + Math.SQRT1_2;
+    rim.push({ x: Math.round(dx * reach) * CELL_CM, y: Math.round(dz * reach) * CELL_CM });
+    const lift = 1.6 - fraction;
+    const speed = Math.sqrt(20 * (radius + depth)) / (1 + fraction);
+    const horizontal = speed / Math.hypot(1, lift);
+    return { vx: dx * horizontal, vy: lift * horizontal, vz: dz * horizontal };
+  });
+  // Blocks are indivisible. A seeded starting percentage spreads whole breaks
+  // across the hits while retaining the solver's stacking and 100% cap.
+  let credit = (Math.imul(seed, 0x9e3779b1) >>> 0) / 4294967296 * 100;
+  const chips = chipCells(rim).filter(({ damagePercent }) => {
+    credit += damagePercent;
+    if (credit < 100) return false;
+    credit -= 100;
+    return true;
+  }).map(({ x, y }) => ({ x, z: y }));
+  return { rays, chips };
+}
+
+/** Short-lived fragments share one draw call per blast and never become pickups. */
+export class CraterEdits extends BlockEdits {
+  private bursts = new Set<{ mesh: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshLambertMaterial>;
+    rays: ReturnType<typeof computeCraterShrapnel>["rays"]; age: number }>();
+
+  burst([x,y,z]: Cell, rays: ReturnType<typeof computeCraterShrapnel>["rays"]) {
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(.11,.1,.32),
+      new THREE.MeshLambertMaterial({ color: 0x807b77 }), rays.length);
+    mesh.position.set(x+.5,y+1.2,z+.5);
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    this.group.add(mesh);
+    this.bursts.add({ mesh, rays, age: 0 });
+  }
+
+  private clearBursts(expiredOnly = false) {
+    for (const burst of this.bursts) {
+      const { mesh } = burst;
+      if (expiredOnly && mesh.count) continue;
+      mesh.removeFromParent();
+      mesh.dispose();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+      this.bursts.delete(burst);
+    }
+  }
+
+  override resetTerrain() { this.clearBursts(); super.resetTerrain(); }
+  override dispose() { this.clearBursts(); super.dispose(); }
+
+  override step(dt: number, eye: THREE.Vector3, base: World) {
+    for (const burst of this.bursts) {
+      const { mesh, rays } = burst;
+      const t = burst.age += dt;
+      const matrix = new THREE.Matrix4();
+      mesh.count = 0;
+      for (const { vx, vy, vz } of rays) {
+        const y = vy*t - 10*t*t;
+        if (y < -.2) continue;
+        matrix.makeRotationY(Math.atan2(vx, vz)).setPosition(vx*t, y, vz*t);
+        mesh.setMatrixAt(mesh.count++, matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.clearBursts(true);
+    return super.step(dt, eye, base) || this.bursts.size > 0;
+  }
+}
 
 const D = THREE.MathUtils.degToRad;
 /** The lantern's place in the view (70° hand pass, metres in front of the eye), measured off J's screenshot: lower
@@ -112,7 +191,7 @@ export class PlayKit {
   private lanternUrl: string | null = null;
   readonly motion = new HandMotion();
   readonly hotbar = new Hotbar();
-  readonly edits = new BlockEdits();
+  readonly edits = new CraterEdits();
   pose: HandPose | null = null;
   /** 🔫 GUNHAND: Mark up holds the view: nothing in the hand starts, fires or moves. */
   frozen = false;
@@ -270,7 +349,19 @@ export class PlayKit {
     const x = Math.floor(eye.x + dir.x * (options.radius + 4));
     const z = Math.floor(eye.z + dir.z * (options.radius + 4));
     const y = Math.floor(world.heightAt(x+.5,z+.5)) - 1;
-    return this.edits.dropCrater(world, this.aim?.at ?? [x,y,z], options);
+    const centre: Cell = this.aim?.at ?? [x,y,z];
+    let removed = this.edits.dropCrater(world, centre, options);
+    if (!removed) return 0;
+    const [cx, cy, cz] = centre;
+    const seed = Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663) ^ Math.imul(cz, 83492791);
+    const { rays, chips } = computeCraterShrapnel(options.radius, options.depth, seed);
+    this.edits.burst(centre, rays);
+    // A unit crater removes only its centre and participates in Reset Terrain.
+    for (const chip of chips) {
+      removed += this.edits.dropCrater(world, [cx + chip.x, cy, cz + chip.z],
+        { radius: 1, depth: 1, rim: false, layers: false, debris: 0 });
+    }
+    return removed;
   }
 
   equip(item: HeldItem) {

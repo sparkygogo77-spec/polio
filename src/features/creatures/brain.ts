@@ -43,6 +43,7 @@ export type Creature = {
   timer: number; dashLeft: number; stuckT: number; stuckAt: Vec; strikeT: number; cool: number; sink: number; deadT: number; burst: boolean;
   silk: { anchor: Vec; len: number; brake: number; spin: number } | null;
   goal: Vec | null; seen: string | null; legs: Leg[];
+  head: { yaw: number; pitch: number };
   /** 🕸 SPIDERSTEP: the heading it wants (the legs turn it) and what the legs last left behind. */
   aim?: Vec | null; carried?: { pos: Vec; n: Vec; face: Vec } | null;
 };
@@ -172,6 +173,7 @@ export function spider(id: string, name: string, at: Vec, tint = 0x0e0b0a): Crea
   const c: Creature = {
     id, name, tint, size: 1, pos: [...at] as Vec, n: [0, 1, 0], up: [0, 1, 0], face: [1, 0, 0], vel: [0, 0, 0], speed: 0,
     state: "ground", mood: "calm", force: null, doing: "pause", note: "", hp: 30, maxHp: 30, hurt: 0, legsLost: 0, blind: false, enemy: null,
+    head: { yaw: 0, pitch: 0 },
     timer: 0.5, dashLeft: 0, stuckT: 0, stuckAt: [...at] as Vec, strikeT: 0, cool: 0, sink: 0, deadT: 0, burst: false, silk: null, goal: null, seen: null, legs: [],
   };
   for (const side of [1, -1] as const) for (let k = 0; k < 4; k++) c.legs.push({ side, k, foot: [0, 0, 0], from: [0, 0, 0], to: [0, 0, 0], t: 0, dur: 0.3, lift: 0.6, lifted: false, trigger: 1, wake: 0, gone: false, settle: 0 });
@@ -206,6 +208,20 @@ export function frame(c: Creature): { r: Vec; u: Vec; f: Vec } {
   const ff = len(f) > 0.1 ? f : norm(flat([1, 0, 0.01], u));
   return { r: norm(cross(ff, u)), u, f: ff };
 }
+/** Local angles only. Positive yaw looks toward r, positive pitch toward u.
+ * Keep a small forward component so a target passing behind or overhead
+ * eases through centre instead of switching between opposite yaw stops. */
+export function turnSpiderHead(c: Creature, direction: Vec | null, dt: number) {
+  const { r, u, f } = frame(c);
+  const d = direction && direction.every(Number.isFinite) ? norm(direction) : [0, 0, 0] as Vec;
+  const side = dot(d, r), forward = dot(d, f);
+  const yaw = clamp(Math.atan2(side, Math.max(0.25, forward)), -0.85, 0.85);
+  const pitch = clamp(Math.atan2(dot(d, u), Math.hypot(side, forward)), -0.55, 0.55);
+  const k = Number.isFinite(dt) ? -Math.expm1(-10 * Math.max(0, dt)) : 0;
+  c.head.yaw += (yaw - c.head.yaw) * k;
+  c.head.pitch += (pitch - c.head.pitch) * k;
+}
+
 export function bodyPos(c: Creature): Vec {
   const lifted = c.legs.filter((l) => l.lifted).length;
   const bh = buildOf(c).height;
@@ -398,12 +414,14 @@ export function think(w: World, c: Creature, dt: number) {
   c.note = ""; c.aim = null;
   c.cool = Math.max(0, c.cool - dt);
   if (c.hurt > 0) c.hurt -= dt;
+  if (c.state !== "ground") turnSpiderHead(c, null, dt);
   if (c.state === "dead") return dying(w, c, dt);
   if (c.state === "air") return flying(w, c, dt);
   if (c.state === "silk") return silking(w, c, dt);
   const goal = goalOf(w, c);
   const n = c.n!;
   const g = goal ? sub(goal, c.pos) : null, dist = g ? len(g) : 0;
+  turnSpiderHead(c, g, dt);
   /* Arrived at a plain goal (a climb or patrol point): drop it. */
   if (c.goal && goal === c.goal && dist < 2.5) c.goal = null;
 

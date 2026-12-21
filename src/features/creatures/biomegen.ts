@@ -21,6 +21,47 @@ export const MOBS: Record<string, string[]> = {
   beach: ["crab"], ocean: ["shark", "kraken"], reef: ["crab", "shark"], cave: ["spider"], village: ["villager", "creeper"], shipwreck: ["crab", "shark"],
 };
 
+/**
+ * 🦖 DUP_BOSS_GUARD (J, 20 Dec: "no reason i should have mini godzilla models here and others at a time my fps is killing
+ * me"): boss/hero species are heavy rigs; one at a time per scene unless forced. Ambient mobs (cows, pigs, villagers,
+ * zombies…) are not capped here.
+ */
+export const BOSS_KINDS: readonly string[] = ["godzilla", "doom", "titanoboa", "leviathan", "tyrant", "mammoth", "kraken", "monarch", "kong", "wither", "ender_dragon", "warden"];
+/** Max bosses alive in one scene at once (all boss species together). */
+export const BOSS_CAP = 1;
+export function isBossKind(kind: string): boolean {
+  const k = kind.toLowerCase();
+  return BOSS_KINDS.some((b) => k === b || k.startsWith(`${b}_`) || k.endsWith(`_${b}`) || k.includes(`_${b}_`) || k.startsWith(`mini_${b}`) || k.startsWith(`mini${b}`));
+}
+/** May one more `kind` spawn next to these already active kinds? Bosses: no while any boss is up (or `force`). Others: yes. */
+export function canSpawnActor(kind: string, active: Iterable<string | { kind: string }>, opt: { force?: boolean; cap?: number } = {}): boolean {
+  if (opt.force || !isBossKind(kind)) return true;
+  let bosses = 0;
+  for (const a of active) if (isBossKind(typeof a === "string" ? a : a.kind)) bosses++;
+  return bosses < (opt.cap ?? BOSS_CAP);
+}
+/**
+ * 🌑 CHARACTER SHADOW (J, 20 Dec: "missing my character shadow here, only my doom gauntlets have them"): every visible
+ * mesh under a character casts a shadow, like the gauntlets. Duck-typed (no three import) so node tests run it; skips
+ * lines/points/sprites, hidden parts, fully see-through parts and anything tagged `userData.noShadow`. Returns how many it set.
+ */
+export function castCharacterShadows(root: unknown): number {
+  type O = { isMesh?: boolean; isSkinnedMesh?: boolean; isInstancedMesh?: boolean; visible?: boolean; castShadow?: boolean; userData?: Record<string, unknown>; material?: unknown; traverse?: (f: (o: O) => void) => void; children?: O[] };
+  const r = root as O | null;
+  if (!r) return 0;
+  let n = 0;
+  const see = (m: unknown) => { const x = m as { opacity?: number; transparent?: boolean; visible?: boolean } | null; return !!x && x.visible !== false && !(x.transparent && (x.opacity ?? 1) <= 0.05); };
+  const one = (o: O) => {
+    if (!(o.isMesh || o.isSkinnedMesh) || o.isInstancedMesh || o.visible === false || o.userData?.noShadow) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    if (!mats.some(see)) return;
+    if (!o.castShadow) { o.castShadow = true; n++; }
+  };
+  if (typeof r.traverse === "function") r.traverse(one);
+  else { const walk = (o: O) => { one(o); for (const c of o.children ?? []) walk(c); }; walk(r); }
+  return n;
+}
+
 /* ---------- noise ---------- */
 export function hash(seed: number, x: number, z: number, k = 0): number {
   let h = (seed | 0) ^ Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263) ^ Math.imul(k | 0, 2147483647);
@@ -236,6 +277,7 @@ export function generatePlace(seedIn: string | number, x: number, z: number, siz
     if (wet !== swimmer && kind !== "crab") continue;
     const key = `${grp}:${kind}`;
     if ((seen.get(key) ?? 0) >= (kind === "creeper" ? 1 : 2)) continue;
+    if (!canSpawnActor(kind, mobs)) continue; /* 🦖 DUP_BOSS_GUARD: one boss per generated place */
     seen.set(key, (seen.get(key) ?? 0) + 1);
     mobs.push({ kind, x: i - Math.floor(W / 2) + 0.5, z: k - Math.floor(D / 2) + 0.5, biome: grp });
   }

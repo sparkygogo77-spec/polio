@@ -29,6 +29,7 @@ import { stepPrey } from "./guests";
 import { landNow, pastEdge } from "./places";
 import { keepOnLand } from "@/features/world/world";
 import { smartMain, smartOn } from "./smart";
+import { castCharacterShadows } from "@/features/creatures/biomegen";
 
 /** J (03:16: "can i have realistically populated fish simmed"): schools by the water there is, one instanced mesh. */
 export function spawnFish(this: ModelStage, x: number, z: number) {
@@ -790,6 +791,8 @@ export function play(this: ModelStage, gltf: { animations: THREE.AnimationClip[]
   this.allClips = [...this.clips];
   /* 🐊 BITEFIGHT: its loose body's joints, read now while it stands as the file made it */
   this.mainStitch = new Stitch(gltf.scene);
+  /* 🌑 CHARACTER SHADOW (J, 20 Dec: "missing my character shadow here, only my doom gauntlets have them"): the body casts too. */
+  castCharacterShadows(gltf.scene);
   if (this.clips.length) {
     this.mixer = new THREE.AnimationMixer(gltf.scene);
     this.clips = this.clips.map((c) => loopClip(c, (n, d, t) => new THREE.AnimationClip(n, d, t)));
