@@ -5,6 +5,7 @@
  * round has, the hide that stops it, what a creature is made of. Zombies, bones and golems never bleed.
  */
 import { classifyMobKind, type WeaponKind } from "../creatures/boneBreak.ts";
+import { getPhysicsSettings, losesLimb, type PhysicsSettings } from "./physicsSettings.ts";
 
 export type Round = {
   weaponKind?: WeaponKind;
@@ -57,9 +58,11 @@ export const hideOf = (tall: number, stuff: Stuff) => Math.round(Math.max(0, Mat
 
 export type Zone = "head" | "body" | "limb" | "tusk";
 export type LimbJoint = "elbow" | "shoulder" | "knee" | "hip";
-export function allowsLimbSever(round: Round): boolean {
-  if (round.weaponKind === "sword") return (round.impact ?? round.force) >= .85;
-  return round.force >= 2.2 || (round.bulletMm ?? 0) >= 12;
+/** One hit takes the limb off. J's "Force to lose a limb" slider (`s`, the saved one unless given) scales what it needs. */
+export function allowsLimbSever(round: Round, s: Readonly<PhysicsSettings> = getPhysicsSettings()): boolean {
+  const need = s.dismemberForceThreshold;
+  if (round.weaponKind === "sword") return (round.impact ?? round.force) >= .85 * need;
+  return round.force >= 2.2 * need || (round.bulletMm ?? 0) >= 12 * need;
 }
 
 /** Names run from the triangle up to the root. Stop before a torso's ancestors. */
@@ -162,7 +165,9 @@ function basis(dir: V3) {
 
 export const RAYGUN_SPLASH_MAX = 6, RAYGUN_BODY_MAX = 2;
 
-export function resolveRayGunImpact(hit: RayGunHit): { mode: RayGunHit["mode"]; pushRadius: number; affected: RayGunOutcome[] } {
+/** `s`: J's physics sliders (the saved ones unless given): how hard it shoves, how wide the splash's push is, and how
+ *  strong a blast takes legs off. `hit.splashRadius` is the gun's own radius; it is scaled here, once. */
+export function resolveRayGunImpact(hit: RayGunHit, s: Readonly<PhysicsSettings> = getPhysicsSettings()): { mode: RayGunHit["mode"]; pushRadius: number; affected: RayGunOutcome[] } {
   const dir = norm(hit.bulletDir), speed = Math.max(1, hit.bulletSpeed ?? 60), rand = rng(hit.seed ?? 1);
   const { side, up } = basis(dir);
   const living = hit.mobs.filter(m => m.alive !== false);
@@ -175,15 +180,15 @@ export function resolveRayGunImpact(hit: RayGunHit): { mode: RayGunHit["mode"]; 
   };
 
   if (hit.mode === "splash") {
-    const pushRadius = Math.max(0.75, Math.min(1.6, (hit.splashRadius ?? 3) * 0.35));
+    const pushRadius = Math.max(0.75, Math.min(1.6, (hit.splashRadius ?? 3) * 0.35)) * s.rayGunSplashScale;
     const near = living.map(m => ({ m, d: len(sub(m.at, hit.origin)) }))
       .filter(x => x.d <= pushRadius).sort((a, b) => a.d - b.d).slice(0, RAYGUN_SPLASH_MAX);
     const affected = near.map(({ m, d }): RayGunOutcome => {
       const strength = Math.round((1 - d / pushRadius * 0.7) * 1000) / 1000; // 1 at the centre, 0.3 at the edge
       const out = norm(sub(m.at, hit.origin), side);
       const flat = norm([out[0], 0, out[2]], side);
-      const push = r3(add(add(mul(flat, 14 * strength), mul(up, 6 * strength)), mul(dir, 3 * strength)));
-      const legs = strength >= 0.45;
+      const push = r3(mul(add(add(mul(flat, 14 * strength), mul(up, 6 * strength)), mul(dir, 3 * strength)), s.knockbackScale));
+      const legs = losesLimb(strength, s);
       const base: RayGunOutcome = { id: m.id, kind: m.kind, distance: Math.round(d * 1000) / 1000, strength, knockbackImpulse: push,
         legsSevered: false, armsSevered: false, state: "staggered", alive: true, detached: [] };
       if (!legs) return base;
@@ -203,7 +208,7 @@ export function resolveRayGunImpact(hit: RayGunHit): { mode: RayGunHit["mode"]; 
     .filter(x => x.t > tAt && x.t - tAt < 1.2 && x.off < 0.6).sort((a, b) => a.t - b.t).slice(0, RAYGUN_BODY_MAX - 1).map(x => x.m);
   const affected = [target, ...behind].map((m, i): RayGunOutcome => {
     const strength = i === 0 ? 1 : 0.4;
-    const push = r3(add(mul(dir, speed * 0.45 * strength), mul(up, speed * 0.12 * strength)));
+    const push = r3(mul(add(mul(dir, speed * 0.45 * strength), mul(up, speed * 0.12 * strength)), s.knockbackScale));
     if (i > 0) return { id: m.id, kind: m.kind, distance: Math.round(len(sub(m.at, hit.origin)) * 1000) / 1000, strength, knockbackImpulse: push,
       legsSevered: false, armsSevered: false, state: "staggered", alive: true, detached: [] };
     const crawl = crawls(m.kind);

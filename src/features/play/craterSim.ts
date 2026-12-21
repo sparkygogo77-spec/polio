@@ -1,3 +1,5 @@
+import { getPhysicsSettings, splashRadius, type PhysicsSettings } from "./physicsSettings.ts";
+
 export const yields = {
   Grenade: [3, 2], RPG: [5, 3], "Doom Beam": [7, 6], "Orbital Strike": [12, 8],
 } as const;
@@ -44,15 +46,17 @@ export type RayGunSplash = {
 
 export const isFragile = (kind: string): kind is FragileSurface => (FRAGILE_SURFACES as readonly string[]).includes(kind);
 
-export function computeRayGunSplash([cx, cy, cz]: Cell, radius: number, surfaceBlocks: readonly SurfaceBlock[]): RayGunSplash {
-  const r = Math.max(0.5, Math.min(6, Number.isFinite(radius) ? radius : 2));
+/** `radius` is the gun's own; J's "Ray Gun splash" slider (`s`, the saved one unless given) scales it here, once. */
+export function computeRayGunSplash([cx, cy, cz]: Cell, radius: number, surfaceBlocks: readonly SurfaceBlock[],
+  s: Readonly<PhysicsSettings> = getPhysicsSettings()): RayGunSplash {
+  const own = Math.max(0.5, Math.min(6, Number.isFinite(radius) ? radius : 2)), r = splashRadius(s, own);
   // The top block of each column: only it can blow away.
   const top = new Map<string, number>();
   for (const b of surfaceBlocks) {
     const k = `${b.at[0]},${b.at[2]}`;
     top.set(k, Math.max(top.get(k) ?? -Infinity, b.at[1]));
   }
-  const out: RayGunSplash = { cleared: [], scorched: [], kept: [], pushRadius: Math.max(0.75, Math.min(1.6, r * 0.35)), pushImpulse: 0, debris: [], maxDepth: 0 };
+  const out: RayGunSplash = { cleared: [], scorched: [], kept: [], pushRadius: Math.max(0.75, Math.min(1.6, own * 0.35)) * s.rayGunSplashScale, pushImpulse: 0, debris: [], maxDepth: 0 };
   out.pushImpulse = Math.round(18 * (1 + r * 0.15) * 100) / 100;
   const scorchedCols = new Set<string>();
   for (const b of surfaceBlocks) {

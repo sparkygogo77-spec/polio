@@ -105,7 +105,7 @@ function PhysicsControls() {
         <div className="text-plain text-fg-muted">
           Splash {splashRadius(s).toFixed(1)} blocks · legs come off at {Math.round(limbStrength(s) * 100)}% blast
         </div>
-        <div className="text-plain text-fg-muted">Saved. Gravity and knockback change this lab&apos;s shot; live guns and mobs are not connected yet.</div>
+        <div className="text-plain text-fg-muted">Live: connected to guns, craters, wounds &amp; zombies</div>
         <Button size="xs" onClick={() => resetPhysicsSettings()}>Reset to Defaults</Button>
       </div>
     </details>

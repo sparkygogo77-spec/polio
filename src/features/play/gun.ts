@@ -39,6 +39,7 @@ import type { Caliber } from "./momentumKnockback";
 import { adsPresets, resolveLeftHandOffset, sampleCoupledBreathing, solveAdsViewmodel, stepReloadBar, type Gun as AdsGun,
   defaultSightFor, normalizeSight, parseSightStore, sightAlignment, sightPresets, SIGHT_STORAGE_KEY, type CustomSightSpec } from "./adsViewmodelRules.ts";
 import { computeRayGunSplash, type SurfaceBlock } from "./craterSim";
+import { getPhysicsSettings, PHYSICS_DEFAULTS, splashRadius, type PhysicsSettings } from "./physicsSettings.ts";
 import { resolveRayGunImpact, type RayGunMob, type RayGunOutcome, type V3 } from "./woundRules.ts";
 import { generateKickSequence, simulateShot, weapons as recoilWeapons, type Weapon as RecoilWeapon } from "./recoilAndPellets.ts";
 import { detectSpecialWeapon } from "./specialWeaponsFx";
@@ -183,12 +184,15 @@ export function isPistolName(name: string) {
 /**
  * How much of the kick reaches the camera, and the most it may tip it (degrees). Pistols decay exponentially with how
  * many shots came close together (`quick`, 0..6) and are capped hard; other guns keep the old gain with a looser cap.
+ * 🎛 J's "Pistol shake limit" slider (`s`, the saved one unless given) is that cap, 0.9° by default. A plain 1911 peaks
+ * near 0.5°, under the cap, so the shake itself scales with it too: otherwise most of the slider would do nothing.
  */
-export function cameraShake(name: string, aim: number, quick: number) {
+export function cameraShake(name: string, aim: number, quick: number, s: Readonly<PhysicsSettings> = getPhysicsSettings()) {
   const base = 0.24 * (1 - 0.35 * aim) / (1 + Math.max(0, quick - 1) * 0.35);
   if (!isPistolName(name)) return { gain: base, capDeg: 4, feel: (1 - 0.5 * aim) / (1 + quick * 0.35) };
   const calm = Math.exp(-0.45 * Math.max(0, quick - 1));
-  return { gain: base * 0.55 * calm, capDeg: 0.9, feel: 0.6 * (1 - 0.5 * aim) * calm };
+  const k = s.pistolShakeCapDeg / PHYSICS_DEFAULTS.pistolShakeCapDeg;
+  return { gain: base * 0.55 * calm * k, capDeg: s.pistolShakeCapDeg, feel: 0.6 * (1 - 0.5 * aim) * calm * k };
 }
 
 /** Test centre: the seconds a gun sits completely dry before the rounds come back (mag and reserve both full). */
@@ -209,6 +213,11 @@ export function splashSurfaceKind(kind: string): string {
   if (/leaves|leaf|foliage|vine/.test(kind)) return "foliage";
   if (/plant|flower|tall_grass|fern|tuft/.test(kind)) return "grass_tuft";
   return kind;
+}
+/** 🎛 The way a hit pushes, as a creature's `hurt` takes it: level, as long as J's "Knockback" slider says (1 by default). */
+export function hurtPush(x: number, z: number, s: Readonly<PhysicsSettings> = getPhysicsSettings()): [number, number] {
+  const n = Math.hypot(x, z) || 1;
+  return [x / n * s.knockbackScale, z / n * s.knockbackScale];
 }
 /** A Ray Gun bolt on the ground: the top skin cleared, a shallow scorch, and who is in the tight push zone. */
 export function rayGunSplashPlan(at: V3, dir: V3, surface: readonly SurfaceBlock[], mobs: readonly RayGunMob[], radius = 2, seed = 1) {
@@ -680,7 +689,6 @@ export class GunPlay {
         if (!hit) { if (step) this.shred.through++; break; }
         const dist = hit.dist;
         if (hit.creature) {
-          const n = Math.hypot(dir.x, dir.z) || 1;
           const remaining = retained * energyAt(name, dist) / energyAt(name, 0);
           const base = roundOf(count > 1 ? "shotgun" : name);
           const round = {
@@ -694,7 +702,7 @@ export class GunPlay {
           /* Split the whole shot across pellets without rounding each share up. Tusk hits deal 0 HP damage but anger the mob. */
           const total = w?.zone === "tusk" ? 0 : retained * damageAt(dist, { ...this.state.w, damage: shot.damage, damage_min: Math.round(shot.damage * .625) }) * (w?.stopped ? 0 : w?.zone === "head" ? this.state.w.headshot_x : 1);
           const dmg = Math.round(total * (index + 1) / count) - Math.round(total * index / count);
-          if (!w?.stopped) hit.creature.hurt([dir.x / n, dir.z / n], shot.canBurst && w?.burst ? 1e6 : dmg / 40, {
+          if (!w?.stopped) hit.creature.hurt(hurtPush(dir.x, dir.z), shot.canBurst && w?.burst ? 1e6 : dmg / 40, {
             point: hit.point.clone(), damage: dmg, zone: w?.zone, burst: shot.canBurst && !!w?.burst, caliber: shot.caliber,
           });
           if (!w?.stopped && isRayGunName(name, shot.caliber)) this.rayGunBody(hit.creature, ctx, muzzle, dir, w?.zone === "head");
@@ -823,8 +831,10 @@ export class GunPlay {
     const { world, blocks } = ctx;
     const surface: SurfaceBlock[] = [];
     const cx = Math.floor(at.x + normal.x * 0.01), cy = Math.floor(at.y + normal.y * 0.01), cz = Math.floor(at.z + normal.z * 0.01);
+    /* the ground it reads reaches as far as the scaled splash does (the rules scale `radius` themselves) */
+    const reach = Math.ceil(splashRadius(getPhysicsSettings(), radius));
     if (world && blocks) {
-      for (let x = cx - radius; x <= cx + radius; x++) for (let z = cz - radius; z <= cz + radius; z++) for (let y = cy - 2; y <= cy + 1; y++) {
+      for (let x = cx - reach; x <= cx + reach; x++) for (let z = cz - reach; z <= cz + reach; z++) for (let y = cy - 2; y <= cy + 1; y++) {
         const kind = blocks.kindOf(world, x, y, z);
         if (!kind || /^(air|water|lava|empty|none)$/.test(kind)) continue;
         surface.push({ at: [x, y, z], kind: splashSurfaceKind(kind) });
@@ -858,12 +868,12 @@ export class GunPlay {
   private applyRayGun(outcomes: readonly RayGunOutcome[], byId: Map<string, GunTarget>, alreadyHit: string | null, head: boolean) {
     for (const o of outcomes) {
       const t = byId.get(o.id); if (!t) continue;
-      const imp = o.knockbackImpulse, flat = Math.hypot(imp[0], imp[2]) || 1;
+      const imp = o.knockbackImpulse;
       const by = o.state === "killed" || o.state === "fatal_leg_loss" ? 1e6 : o.state === "crawling" || o.state === "blasted" ? 0.6 : 0.15;
       const point = new THREE.Box3().setFromObject(t.root).getCenter(new THREE.Vector3());
       /* the one the bolt already hurt only takes more if the rules kill it (a head shot already did what a head shot does) */
       if (t.id !== alreadyHit || (o.state === "killed" && !head))
-        t.hurt([imp[0] / flat, imp[2] / flat], by, { point, damage: by >= 1e6 ? 999 : Math.round(by * 40), zone: o.legsSevered ? "limb" : "body", caliber: "raygun" });
+        t.hurt(hurtPush(imp[0], imp[2]), by, { point, damage: by >= 1e6 ? 999 : Math.round(by * 40), zone: o.legsSevered ? "limb" : "body", caliber: "raygun" });
       if (o.state !== "staggered") this.raygun.blasted++;
       if (o.detached.length) {
         const n = this.wounds.blastLimbs(t, o.detached);

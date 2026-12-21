@@ -22,8 +22,9 @@ import { matterOf } from "@/features/play/woundRules";
 import { poseFigure, zombieFigure, ZOMBIE_TALL, type Figure } from "@/features/zombies/figure";
 import { beamIn, beaming } from "@/features/hub/sandui/beam";
 import { simulateShot, MOMENTUM_SIM_SPEC, type Caliber, type HitZone, type MomentumHit, type Mob } from "@/features/play/momentumKnockback";
+import { cappedCrawlSpeed, getPhysicsSettings, tuneHit, type PhysicsSettings } from "@/features/play/physicsSettings";
 import type { ModelStage } from "../viewer";
-import { CRAWL_PACE, crawlSpeed, crawlStroke, zombieLegLoss } from "@/features/creatures/brain";
+import { crawlStroke, zombieLegLoss } from "@/features/creatures/brain";
 
 const SPAWN_OUT = 20;
 const FLOW_RADIUS = 32;
@@ -43,7 +44,11 @@ type Z = {
   /** 💥 MOMENTUM (J, note 398): its own walking velocity (blocks/s, smoothed), and which way the last hit tips it:
    *  +1 back along the shot, -1 forward toward the shooter (it was charging in harder than the round pushed). */
   vel: THREE.Vector3; tip: number;
+  /** 🎛 Its speed before it lost its legs (the crawl slider works from it), and whether it is still falling off a ledge. */
+  upright?: number; air?: boolean;
 };
+/** 🎛 A legless zombie's pace from its walking speed, by J's "Zombie crawl speed" slider (0.35 by default). */
+const crawlSpeed = (walking: number) => cappedCrawlSpeed(walking, getPhysicsSettings());
 /** A hit from the gun in your hand (`play/gun.ts`): where it went in, its damage at that range, the zone its wound took. */
 export type HandHit = { point: THREE.Vector3; damage: number; zone?: string; burst?: boolean; caliber?: Caliber };
 
@@ -63,11 +68,13 @@ export type MomentumShot = { zone: HitZone; vx: number; vz: number; mob?: Mob };
 /**
  * 💥 MOMENTUM: one round through zombies in ray order (nearest first), each with its own live velocity. `dir` points
  * away from the shooter. Returns each body's hit: the energy it took, the velocity it leaves with, and `tip` (+1 back,
- * -1 forward toward the shooter). Pure: Node runs it in tests/momentum-live.mjs.
+ * -1 forward toward the shooter). Pure: Node runs it in tests/momentum-live.mjs. 🎛 `s`: J's "Knockback" slider scales the
+ * push (and so which way it falls), never the energy or what the round goes through; at 1 the sim's answer is untouched.
  */
-export function momentumShot(caliber: Caliber, line: readonly MomentumShot[], dir: { x: number; z: number }) {
+export function momentumShot(caliber: Caliber, line: readonly MomentumShot[], dir: { x: number; z: number }, s: Readonly<PhysicsSettings> = getPhysicsSettings()) {
   if (!line.length || !Math.hypot(dir.x, dir.z)) return [];
-  const hits = simulateShot(caliber, line.map((t) => ({ mob: t.mob ?? "zombie", zone: t.zone, vx: t.vx, vz: t.vz })), dir);
+  const targets = line.map((t) => ({ mob: t.mob ?? "zombie" as const, zone: t.zone, vx: t.vx, vz: t.vz }));
+  const hits: MomentumHit[] = simulateShot(caliber, targets, dir).map((h, i) => s.knockbackScale === 1 ? h : tuneHit(h, targets[i]!, s, dir));
   return hits.map((h) => ({ ...h, tip: tipOf(h) }));
 }
 /** Legs buckle forward; otherwise the sign of the sim's pitch (a dead-still, dead-even hit goes back with the round). */
@@ -186,12 +193,21 @@ export class ZombieMode {
       this.flowCheck = 1;
     } else if (this.flowCheck <= 0) this.flowCheck = 1;
     const live = this.zs.filter((z) => z.alive);
+    /* 🎛 the crawl slider moves the ones already crawling too */
+    for (const z of live) if (z.upright !== undefined) z.speed = crawlSpeed(z.upright);
+    /* 🎛 GRAVITY: how fast a shoved body drops off a ledge, and how hard the ground grips it as it slides. At 1 it is as
+       it always was; at any other setting a body off a ledge falls all the way before it walks again. */
+    const g = getPhysicsSettings().gravityScale;
     /* 🌍 SANDWORLD: a hit's shove carries the body back over the ground (never up a wall or into water), dying away */
     for (const z of this.zs) {
-      if (z.knock.lengthSq() < 1e-4) continue;
+      const still = z.knock.lengthSq() < 1e-4;
+      if (still && !z.air) continue;
       const nx = z.p.x + z.knock.x * dt, nz = z.p.z + z.knock.z * dt, gy = this.ground(nx, nz);
-      if (gy !== null && gy - z.p.y <= 0.6 && !this.wet(nx, nz)) z.p.set(nx, Math.max(gy, z.p.y - 0.5), nz); else z.knock.set(0, 0, 0);
-      z.knock.multiplyScalar(Math.exp(-7 * dt));
+      if (gy !== null && gy - z.p.y <= 0.6 && !this.wet(nx, nz)) {
+        z.p.set(nx, Math.max(gy, z.p.y - 0.5 * g), nz);
+        z.air = z.p.y > gy && (z.air || g !== 1);
+      } else { z.knock.set(0, 0, 0); if (still) z.air = false; }
+      z.knock.multiplyScalar(Math.exp(-7 * g * dt));
     }
     for (const z of live) {
       z.moved = 0;
@@ -203,7 +219,7 @@ export class ZombieMode {
       const wx = z.moved > 0 ? (z.p.x - ox) / dt : 0, wz = z.moved > 0 ? (z.p.z - oz) / dt : 0;
       z.vel.x += (wx - z.vel.x) * ease; z.vel.z += (wz - z.vel.z) * ease;
     }
-    for (const z of this.zs) if (!z.alive && z.dieT < 1) z.dieT = Math.min(1, z.dieT + dt * 1.6);
+    for (const z of this.zs) if (!z.alive && z.dieT < 1) z.dieT = Math.min(1, z.dieT + dt * 1.6 * Math.sqrt(g));
     /* The fallen fade out after their fall. */
     this.zs = this.zs.filter((z) => { if (!z.alive && z.dieT >= 1) { z.fig.root.removeFromParent(); return false; } return true; });
   }
@@ -212,7 +228,7 @@ export class ZombieMode {
   private walk(z: Z, dt: number, me: THREE.Vector3, live: Z[]) {
     const N = this.N;
     /* a heavy hit staggers: no step while the jolt is big */
-    if (z.jolt > 0.45) return;
+    if (z.jolt > 0.45 || z.air) return;
     if (z.rise > 0) { z.rise = Math.max(0, z.rise - dt); return; }
     if (z.swipeT > 0) z.swipeT = Math.max(0, z.swipeT - dt * 2.5);
     const dx = me.x - z.p.x, dz = me.z - z.p.z, gap = Math.hypot(dx, dz);
@@ -384,7 +400,8 @@ export class ZombieMode {
     if (m) {
       const kx = (m.vx - z.vel.x) * MOMENTUM_ARCADE, kz = (m.vz - z.vel.z) * MOMENTUM_ARCADE;
       if (r.killed) z.knock.set(z.vel.x + kx, 0, z.vel.z + kz); else z.knock.x += kx, z.knock.z += kz;
-      if (z.knock.length() > 8) z.knock.setLength(8);
+      const most = 8 * getPhysicsSettings().knockbackScale;
+      if (z.knock.length() > most) z.knock.setLength(most);
       z.tip = m.tip;
     } else z.tip = 1;
     if (r.killed && part === "head" && head.visible) {
@@ -469,13 +486,13 @@ export class ZombieMode {
 
   /**
    * 🧟 WAVE23: a zombie whose legs are gone: both legs at nothing, down on its belly (the crawl pose), its own pace cut
-   * to CRAWL_PACE. Once only (its speed is never cut twice).
+   * to the crawl slider's share. Once only (its speed is never cut twice).
    */
   private toCrawl(z: Z) {
     if (!z.alive) return;
     z.body.legL = 0; z.body.legR = 0;
     if (z.tier === "crawl" && z.body.crawling) return;
-    const was = z.speed;
+    const was = z.upright = z.speed;
     z.body.crawling = true; z.tier = "crawl"; z.speed = crawlSpeed(was);
     this.stage.isDirty = true;
   }
@@ -491,7 +508,7 @@ export class ZombieMode {
     const z = this.zs.find((x) => x.id === id && x.alive);
     if (!z || !z.body.crawling) return null;
     const f = z.fig;
-    return { torsoY: f.rig.position.y, tilt: f.rig.rotation.x, armL: f.armL.rotation.x, armR: f.armR.rotation.x, legs: f.legL.visible || f.legR.visible, pace: CRAWL_PACE };
+    return { torsoY: f.rig.position.y, tilt: f.rig.rotation.x, armL: f.armL.rotation.x, armR: f.armR.rotation.x, legs: f.legL.visible || f.legR.visible, pace: getPhysicsSettings().zombieCrawlSpeedCap };
   }
 
   /** For a test or a script: a shot at the n-th zombie up (by id order) on a part. */
