@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import { lightHand } from "../light/hand";
 import { project } from "./cast";
+import { faceRingOutward } from "./ringOrientation";
 import { SkinArm } from "@/features/skins/body";
 import type { GunFit, V3 } from "./fit";
 import { hang, wearOn, type Follow, type HeldCopy } from "./item";
@@ -119,6 +120,7 @@ export class FpHands {
     } else if (c.kind === "ring") {
       const back = (i.kick?.back ?? 0) * 0.06;
       this.right.reach(mix([0.36, -0.32, -0.7], [0.13, -0.17, -0.74], e).add(v3([0, 0, back])), mix([0.66, -0.9, -0.16], [0.4, -0.72, -0.02], e), mix([-0.5, 1, 0.5], [-0.16, 1, 0.7], e));
+      if (this.on) faceRingOutward(this.on.quaternion, this.right.group.quaternion);
       project(c, this.group, 0, true);
       this.left.group.visible = false;
     } else if (c.kind === "lantern") {

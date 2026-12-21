@@ -219,7 +219,7 @@ export class GunPlay {
   private caseMat = new THREE.MeshStandardMaterial({ color: 0xd1a54a, metalness: 0.85, roughness: 0.32 });
   private holeGeo = craterGeometry();
   private holeMat: THREE.MeshBasicMaterial;
-  private ads = new SniperAds();
+  readonly ads = new SniperAds();
   readonly audio = new GunAudio(this.ads);
   private hud: HTMLDivElement | null = null;
   private hudHost: HTMLElement | null = null;

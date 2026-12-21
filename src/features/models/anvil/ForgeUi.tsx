@@ -117,7 +117,7 @@ export function ForgeStrip({ stage, wrap, hover, onHover, marking, onPart }: { o
       </div>
       {facts.length ? (
         <div className="flex flex-wrap items-center justify-center gap-1" data-forge-keys="">
-          {facts.map((x) => <button key={x.p.group} type="button" data-forge-part={x.p.group} aria-pressed={x.p.on} title={`${x.label}: press to ${x.p.on ? "take it off" : "put it on"}`} onPointerEnter={() => onHover(x.p.group)} onClick={() => flip(x)}
+          {facts.map((x) => <button key={x.p.group} type="button" data-forge-part={x.p.group} aria-pressed={x.p.on} title={onPart && x.p.on ? "Highlight " + x.label : x.label} onPointerEnter={() => onHover(x.p.group)} onClick={() => { const node = x.p.nodes[0]?.o; if (onPart && x.p.on && node) { onHover(x.p.group); onPart(attachmentName(node, now.root)); } else flip(x); }}
             style={{ ...btn, height: 22, opacity: x.p.owed ? 0.4 : 1, color: x.p.on ? "#06222b" : INK, background: x.p.on ? (hover === x.p.group ? "#b5f3ff" : "#7fe8ff") : "rgba(255,255,255,.07)" }}>{x.label}</button>)}
           <button type="button" data-forge-apart="" aria-pressed={forge.isApart} style={{ ...btn, height: 22, background: forge.isApart ? "rgba(255,157,60,.4)" : btn.background }} onClick={() => forge.setApart(!forge.isApart)}>{forge.isApart ? "Together" : "Pull apart"}</button>
           {round ? <button type="button" data-forge-send="" title={`This set and its numbers go to the chat that made ${round.title}`} style={{ ...btn, height: 22, background: "rgba(79,240,143,.25)" }} onClick={() => void sendSet()}>Send set</button> : null}

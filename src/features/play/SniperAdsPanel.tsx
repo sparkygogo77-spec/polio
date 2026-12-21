@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Button, Segmented, Slider } from "@/core/ui";
 import { boundStage } from "../tune/stageSettings";
@@ -33,18 +33,23 @@ const groups: [string, (keyof Profile)[]][] = [
   ["Gun position", ["tilt", "x", "y", "z"]],
 ];
 
-export function SniperAdsPanel({ ads }: { ads: SniperAds }) {
+export function SniperAdsPanel({ ads, embedded = false }: { ads: SniperAds; embedded?: boolean }) {
+  useEffect(() => {
+    if (!embedded) return;
+    ads.showInLab(true);
+    return () => ads.showInLab(false);
+  }, [ads, embedded]);
   const state = useSyncExternalStore(ads.subscribe, ads.snapshot);
   const sight = state.selected[ads.detected] ?? ads.detected;
   const profile = state.profiles[sight];
   const replace = (p: Profile) => ads.save({ ...state, profiles: { ...state.profiles, [sight]: p } });
-  return <section aria-label="Sniper ADS" className="absolute right-3 top-14 z-20 max-w-[95%] rounded-lg border border-border bg-panel text-large text-fg shadow-xl"
+  return <section aria-label="Sniper ADS" className={embedded ? "text-large" : "absolute right-3 top-14 z-20 max-w-[95%] rounded-lg border border-border bg-panel text-large text-fg shadow-xl"}
     onPointerDown={e => e.stopPropagation()} onWheel={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
-    <Button size="sm" variant="ghost" className="w-full justify-between" aria-expanded={state.open}
+    {!embedded && <Button size="sm" variant="ghost" className="w-full justify-between" aria-expanded={state.open}
       onClick={() => ads.save({ ...state, open: !state.open })}>
       Sniper ADS · {sights[sight]} <span>{state.open ? "−" : "+"}</span>
-    </Button>
-    {state.open && <div className="w-80 max-w-full px-3 pb-3">
+    </Button>}
+    {(embedded || state.open) && <div className="w-80 max-w-full px-3 pb-3">
       <Segmented size="xs" aria-label="Active sight profile" options={options} value={sight}
         onChange={v => ads.save({ ...state, selected: { ...state.selected, [ads.detected]: v as Sight } })} />
       <div className="my-2 flex items-center gap-1">
@@ -111,6 +116,11 @@ export class SniperAds {
   private state?: Settings;
   private root?: Root;
   private mount?: HTMLElement;
+  private inLab = false;
+  showInLab(open: boolean) {
+    this.inLab = open;
+    if (this.mount) this.mount.hidden = open;
+  }
   private edge?: HTMLElement;
   private progress = 0;
   private sounds?: ReturnType<typeof bodySounds>;
@@ -133,7 +143,12 @@ export class SniperAds {
     const sight = sniperSight(name, optic, dot);
     this.enabled = !!sight;
     if (!sight) return this.hide();
-    this.detected = sight;
+    if (this.detected !== sight) {
+      this.detected = sight;
+      // A lab can stay open across equipment changes, outside the HUD root.
+      if (this.state) this.state = { ...this.state };
+      this.listeners.forEach(fn => fn());
+    }
     this.fallbackLens = keptFov();
     this.root?.render(<SniperAdsPanel ads={this} />);
   }
@@ -143,6 +158,7 @@ export class SniperAds {
     this.mount = document.createElement("div");
     this.edge = document.createElement("div");
     this.edge.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:2;mask-image:radial-gradient(ellipse,transparent 30%,black 78%)";
+    this.mount.hidden = this.inLab;
     host.append(this.edge, this.mount);
     this.root = createRoot(this.mount);
     this.root.render(<SniperAdsPanel ads={this} />);

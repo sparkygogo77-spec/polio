@@ -8,6 +8,7 @@ import { corps } from "./hotbar.ts";
  */
 import * as THREE from "three";
 import { GameArm, armRest } from "@/features/playtest/arm";
+import { faceRingOutward } from "../models/held/ringOrientation.ts";
 import { handScale } from "@/features/playtest/fov";
 import type { World } from "../world/world.ts";
 import { HandMotion, type HandPose } from "./hand.ts";
@@ -198,6 +199,7 @@ export class PlayKit {
       this.gun.show(false);
       this.lantern.visible = false;
       this.band.renderOrder = 1001;
+      faceRingOutward(this.band.quaternion, new THREE.Quaternion().setFromRotationMatrix(armRest()));
       this.fistItem.add(this.band);
       return;
     }

@@ -136,7 +136,7 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
   React.useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    let down: { x: number; y: number } | null = null;
+    let down: PointerEvent | null = null, moved = false, pending: MouseEvent | null = null;
     const onWorld = (e: MouseEvent) => {
       const st = stage();
       if (!st) return false;
@@ -146,14 +146,15 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
       const r = canvas.getBoundingClientRect();
       return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
     };
-    const pdown = (e: PointerEvent) => { down = e.button === 2 && onWorld(e) ? { x: e.clientX, y: e.clientY } : null; };
-    const ctx = (e: MouseEvent) => {
-      if (!onWorld(e)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      /* a right-drag turns or moves the view: it opens nothing */
-      const d = down; down = null;
-      if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 5) return;
+    const pdown = (e: PointerEvent) => {
+      down = e.button === 2 && onWorld(e) ? e : null;
+      moved = false;
+      pending = null;
+    };
+    const track = (e: PointerEvent) => {
+      if (down?.pointerId === e.pointerId && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 4) moved = true;
+    };
+    const showMenu = (e: MouseEvent) => {
       const st = stage();
       const r = el.getBoundingClientRect();
       /* 🔨 ANVIL (J: "i walk up to it and right click to access models"): the anvil has its own list. */
@@ -164,9 +165,33 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
       setPicking(false);
       setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, cx: e.clientX, cy: e.clientY, found, at: 0 });
     };
+    const ctx = (e: MouseEvent) => {
+      if (!onWorld(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      // contextmenu can arrive on press or release. Wait for the entire drag.
+      if (down) pending = e;
+      else if (!moved || e.button !== 2) showMenu(e);
+    };
+    const finish = (e: PointerEvent) => {
+      if (down?.pointerId !== e.pointerId) return;
+      track(e);
+      if (e.type === "pointercancel") moved = true;
+      if (pending && !moved) showMenu(pending);
+      pending = down = null;
+    };
+    window.addEventListener("pointermove", track, true);
+    window.addEventListener("pointerup", finish, true);
+    window.addEventListener("pointercancel", finish, true);
     el.addEventListener("pointerdown", pdown, true);
     el.addEventListener("contextmenu", ctx, true);
-    return () => { el.removeEventListener("pointerdown", pdown, true); el.removeEventListener("contextmenu", ctx, true); };
+    return () => {
+      window.removeEventListener("pointermove", track, true);
+      window.removeEventListener("pointerup", finish, true);
+      window.removeEventListener("pointercancel", finish, true);
+      el.removeEventListener("pointerdown", pdown, true);
+      el.removeEventListener("contextmenu", ctx, true);
+    };
   }, [wrap, stage, model]);
 
   /* Escape shuts the menu, the picker, then the selection */

@@ -1,3 +1,7 @@
+import { createPortal } from "react-dom";
+import { AnatomyPanel } from "../models/wounds/AnatomyPanel";
+import { IntelligentMobsPanel } from "./IntelligentMobsPanel";
+import { SniperAdsPanel } from "./SniperAdsPanel";
 import * as React from "react";
 import { Button, Slider, Switch } from "@/core/ui";
 import { yields, type Crater } from "./craterSim";
@@ -7,6 +11,33 @@ import type { PlayKit } from "./kit";
 import { MountainLiftPanel } from "./MountainLiftPanel";
 
 type Props = { kit?: PlayKit | null };
+const labs = {
+  mobs: "Intelligent Mobs & MIB AI Lab",
+  sniper: "Sniper ADS Tuning",
+  anatomy: "Anatomy Wound Lab",
+};
+
+function SandboxLabs({ kit }: Props) {
+  const [active, setActive] = React.useState<keyof typeof labs | null>(null);
+  const close = () => setActive(null);
+  return <>
+    {(Object.keys(labs) as (keyof typeof labs)[]).map(id =>
+      <Button key={id} size="xs" className="w-full" variant={active === id ? "subtle" : "ghost"}
+        disabled={!kit && id !== "anatomy"} aria-pressed={active === id}
+        onClick={() => setActive(active === id ? null : id)}>{labs[id]}</Button>)}
+    {active === "mobs" && kit && <IntelligentMobsPanel kit={kit} onClose={close}/>}
+    {(active === "anatomy" || (active === "sniper" && kit)) && createPortal(
+      <section aria-label={labs[active]} onKeyDown={e => e.stopPropagation()}
+        className="pointer-events-auto fixed right-4 top-14 z-[60] max-h-[80vh] w-88 max-w-[95vw] overflow-auto overscroll-contain rounded-xl border border-border bg-panel p-2 text-plain text-fg shadow-xl">
+        <header className="mb-2 flex items-center justify-between">
+          <strong>{labs[active]}</strong>
+          <Button size="xs" variant="ghost" onClick={close}>Close</Button>
+        </header>
+        {active === "anatomy" ? <AnatomyPanel/> : kit && <SniperAdsPanel ads={kit.gun.ads} embedded/>}
+      </section>, document.body)}
+  </>;
+}
+
 export function CraterSimulator({kit}: Props) {
   const [settings, set] = React.useState<Crater>({radius:3,depth:2,rim:true,layers:true,debris:24});
   const [result, report] = React.useState("Aim at terrain or drop ahead.");
@@ -29,6 +60,7 @@ export function CraterSimulator({kit}: Props) {
       <Button size="xs" disabled={!kit} onClick={()=>{kit!.edits.resetTerrain();report("Terrain restored");}}>Reset Terrain</Button>
     </div>
     <p role="status">{result}</p>
+    <SandboxLabs kit={kit}/>
     {/* 🌋 DOOM_MOUNTAIN_SIM: the Doom Mountain Lift lab floats over this same sandbox */}
     <Button size="xs" variant={mountain?"subtle":"ghost"} aria-pressed={mountain} className="w-full" onClick={()=>setMountain(m=>!m)}>
       {"\u26f0 Doom Mountain Lift"}{mountain?" \u00b7 open":""}</Button>

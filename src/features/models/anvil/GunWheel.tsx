@@ -14,7 +14,8 @@ import { LOCK_WORD, setWheelLock, useWheelSet } from "@/features/studio/radial/w
 import type { Quad } from "@/features/studio/radial/wheelLayout";
 import { useStudio } from "@/features/studio/board/store";
 import type { ModelStage } from "../viewer";
-import { MAX_STEPS, addStep, pieceOf, rigOf, setRig, sizeNow, type On, type Rig, type V3 } from "./blocks";
+import { MAX_STEPS, addStep, partAxes, pieceOf, rigOf, setRig, sizeNow, type On, type Rig, type V3 } from "./blocks";
+import { attachmentName } from "./gunParts";
 import type { Setting } from "./forgeRules";
 import { PickLight, TEXTURES, boundsOf, meshesOf, onScreen, touchAt, type Touch } from "./shape";
 import { bumpAnvil } from "./store";
@@ -51,7 +52,9 @@ export function GunWheel(p: GunWheelProps) {
   const put = (id: string, x: number) => { for (const k of lookKeys ?? [keys_]) setValue(url, k, id, x); };
   const look = (id: string, label: string, icon: WheelKey["icon"], min: number, max: number): WheelKey => ({ id: `gun-${id}`, label, icon, dial: rangeDial(v[id] ?? 1, [min, max], 0.05, (x) => change(`${keys_}${id}`, () => put(id, x)), `${(v[id] ?? 1).toFixed(2)}×`) });
   const steps = partSteps(url);
-  const size = (id: string, label: string, icon: WheelKey["icon"], ax: 0 | 1 | 2, from: number): WheelKey => { const k = sizeNow(steps, on, ax); return { id: `gun-${id}`, label, icon, dial: rangeDial(k, [0.4, 1.8], 0.02, (x) => change(`${keys_}${id}`, () => setSteps(url, addStep(partSteps(url), { t: "size", on, ax, k: x, from }))), `${Math.round(k * 100)}%`) }; };
+  const picked = meshesOf(root).find(o => o.g.name === touch.name);
+  const axes = partAxes(level !== "gun" && picked ? attachmentName(picked.mesh, root) : "");
+  const size = (id: string, label: string, icon: WheelKey["icon"], ax: 0 | 1 | 2, from: number): WheelKey => { const k = sizeNow(steps, on, ax); return { id: `gun-${id}`, label, icon, dial: rangeDial(k, [0.4, 1.8], 0.02, (x) => change(`${keys_}${id}`, () => setSteps(url, addStep(partSteps(url), { t: "size", on, ax, k: x, from, follow: level === "part" }))), `${Math.round(k * 100)}%`) }; };
   const edge: V3[] = touch.edge ? [touch.face, touch.edge] : [touch.face], same = (n: V3[]) => n.map((x) => x.map((y) => y.toFixed(3)).join()).join("|");
   const last = steps.at(-1), round = last?.t === "round" && same(last.n) === same(edge) ? last.steps : 0;
   const tex = v.tex ?? -1, wear = (i: number) => change(`${keys_}tex`, () => put("tex", (i + TEXTURES.length) % TEXTURES.length));
@@ -68,7 +71,7 @@ export function GunWheel(p: GunWheelProps) {
       { id: "gun-tex", label: "Texture", icon: Layers, stay: true, act: () => wear(tex + 1), dial: { word: TEXTURES[tex]?.name ?? "its own", turn: (by) => wear(tex + by) } },
       act("plain", "As made", RotateCcw, () => change("reset", () => { for (const k of lookKeys ?? [keys_]) resetPart(url, k); })),
     ] },
-    { id: "gun-size", label: "Size", icon: Scan, title: `Scroll or drag: ${what}`, keys: [size("wide", "Wider", ArrowLeftRight, 2, 0.5), size("long", "Longer", MoveHorizontal, 0, 0), size("tall", "Taller", ArrowUpDown, 1, 0.5),
+    { id: "gun-size", label: "Size", icon: Scan, title: `Scroll or drag: ${what}`, keys: [...axes.map(({ label, ax, from }, i) => size(["long", "wide", "tall"][i]!, label, [MoveHorizontal, ArrowUpDown, ArrowLeftRight][ax]!, ax, from)),
       { id: "gun-round", label: touch.edge ? "Round edge" : "Round end", icon: Spline, title: touch.edge ? "The edge you clicked, one stair at a time" : "Every edge round the face you clicked", dial: rangeDial(round, [0, MAX_STEPS], 1, (x) => change(`${keys_}round`, () => { const now = partSteps(url), l = now.at(-1), mine = l?.t === "round" && same(l.n) === same(edge); setSteps(url, x ? addStep(now, { t: "round", on, n: edge, steps: x }) : mine ? now.slice(0, -1) : now); }), `${round} of ${MAX_STEPS}`) }] },
     { id: "gun-do", label: "Do", icon: Zap, title: "What the keyboard did", keys: [
       act("fire", "Fire", Target, () => st.anvil?.act("g_fire")), act("reload", "Reload", RotateCw, () => st.anvil?.act("g_reload")), act("inspect", "Inspect", Eye, () => st.anvil?.act("g_inspect")),

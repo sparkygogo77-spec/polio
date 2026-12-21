@@ -10,9 +10,25 @@
 export type V3 = [number, number, number];
 /** What a step is about: some meshes, or only some blocks of them. None: the whole gun. */
 export type On = { m: string; b?: number[] }[];
+
+export function partAxes(name: string) {
+  const grip = /grip/i.test(name);
+  return [
+    { label: grip ? "Length / Height" : "Length", ax: grip ? 1 : 0, from: grip || /stock/i.test(name) ? 1 : 0 },
+    { label: "Thickness", ax: 2, from: 0.5 },
+    { label: grip ? "Depth" : "Height", ax: grip ? 0 : 1, from: 0.5 },
+  ] as const;
+}
+
+export function workspaceAction(button: number, onGun: boolean) {
+  if (button === 2) return "pan";
+  if (button === 0) return onGun ? "menu" : "rotate";
+  return null;
+}
+
 export type Step =
   /** Longer, taller or wider: `k` is against the maker's size; `from` is the end that stays (0 the low end, 0.5 the middle). */
-  | { t: "size"; on: On; ax: 0 | 1 | 2; k: number; from: number }
+  | { t: "size"; on: On; ax: 0 | 1 | 2; k: number; from: number; follow?: boolean }
   /** A face (one direction) or an edge (two) pulled; what is across from it stays. */
   | { t: "pull"; on: On; n: V3[]; by: number[] }
   /** An edge (two directions), or every edge round a face (one), taken off in stairs. */
@@ -135,6 +151,38 @@ export function shaped(meshes: readonly MeshIn[], steps: readonly Step[]): Map<s
       const n: V3 = [0, 0, 0]; n[st.ax] = 1;
       const key = `${onKey(st.on)}|${st.ax}`, k = st.k / (sized.get(key) ?? 1), r = reach(n), stay = r.lo + r.far * st.from;
       sized.set(key, st.k);
+      // Move connected meshes beyond the free end as rigid units. Never stretch
+      // neighbours or propagate a block edit to the rest of its parent mesh.
+      if (st.follow && st.from !== 0.5 && on.length && on.every(x => !x.b)) {
+        const bounds = (pos: Float32Array) => {
+          const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+          for (let i = 0; i < pos.length; i++) {
+            const a = i % 3;
+            lo[a] = Math.min(lo[a]!, pos[i]!);
+            hi[a] = Math.max(hi[a]!, pos[i]!);
+          }
+          return { lo, hi };
+        };
+        const chain = on.map(({ w }) => bounds(w.pos));
+        const eps = r.far * 0.02, delta = (st.from ? -1 : 1) * r.far * (k - 1);
+        const candidates = meshes.flatMap(g => {
+          if (on.some(x => x.w.g === g)) return [];
+          const b = bounds(works.get(g.name)?.pos ?? g.pos);
+          return (st.from ? b.hi[st.ax]! <= r.lo + eps : b.lo[st.ax]! >= r.hi - eps) ? [{ g, b }] : [];
+        });
+        for (const end of chain) {
+          for (let i = candidates.length - 1; i >= 0; i--) {
+            const { g, b } = candidates[i]!;
+            if (!b.lo.every((min, a) => min <= end.hi[a]! + eps && b.hi[a]! >= end.lo[a]! - eps)) continue;
+            chain.push(b);
+            candidates.splice(i, 1);
+            const w = work(g.name)!;
+            w.hit = true;
+            for (let j: number = st.ax; j < w.pos.length; j += 3) w.pos[j]! += delta;
+            for (const bx of w.boxes.values()) if (bx) for (const p of bx.corners) p[st.ax] += delta;
+          }
+        }
+      }
       each((p) => { const q: V3 = [p[0]!, p[1]!, p[2]!]; q[st.ax] = stay + (q[st.ax] - stay) * k; return q; });
     } else if (st.t === "pull") {
       const rs = st.n.map(reach);

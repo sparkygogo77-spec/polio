@@ -4,9 +4,7 @@
  * the gun selectable and markable"), and the list a right click on the anvil opens ("i walk up to it and right click to
  * access models as well, or items more specifically").
  *
- * Up: a drag turns the item alone, the wheel comes nearer (far back is walking away), a click picks the part under the
- * pointer (its name, Mark, whole item), Esc or a walking key puts it down. While Mark models is open, or marks are on it,
- * a drag turns the view round it instead, so the marks stay where they were drawn.
+ * While lifted, the camera orbits and pans. A stationary gun click opens the part wheel.
  */
 import { boxBatch, boxNote } from "../held/boxDelta";
 export { accumulateBoxDelta } from "../held/boxDelta";
@@ -27,7 +25,7 @@ import { useLive } from "@/features/agents/feed";
 import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
 import { putVerdicts, sendVerdict, useVerdicts } from "@/features/verdict/verdictStore";
 import { SCORES, scoreColour } from "@/features/verdict/verdictRules";
-import { ForgeStrip, PartMenu } from "./ForgeUi";
+import { ForgeStrip, PartMenu, openPartMenu } from "./ForgeUi";
 import { Button, Input, Popover } from "@/core/ui";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { keepSentNotes } from "@/features/agents/coordpanel/sentNotes";
@@ -37,13 +35,15 @@ import { noteRound } from "../deskstore";
 import { keepRates, ratesOf, useRates } from "@/features/rounds/rates";
 import { setPart as setPartScore } from "@/features/rounds/rateRules";
 import { attachmentName, listAttachments, CAMO_PART_ORDER, finishes, partsForCoverage, previewFinish, voxelBoxes, type CamoPart, type Finish } from "./gunParts";
-import { useTune } from "./tune";
+import { addStep, partAxes, sizeNow, workspaceAction } from "./blocks";
+import { meshesOf, PickLight } from "./shape";
+import { partSteps, remember, setSteps, useTune } from "./tune";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)";
 const FONT = "500 12px Inter, system-ui, sans-serif";
 const WALK = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
 
-export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, folder, right }: {
+export function AnvilUi({ stage, wrap, model, mark, marking, onMark, folder, right }: {
   stage: () => ModelStage | null; wrap: React.RefObject<HTMLDivElement | null>; model: string; mark: Mark3d | null; /** marks on the model now */ marks: number;
   /** Mark models is open */ marking: boolean; onMark: () => void; /** the folder's list (‹ ›) */ folder: { name: string; url: string }[]; /** px the right-hand panel takes */ right: number;
 }) {
@@ -59,8 +59,8 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
   const [over, setOver] = React.useState<string | null>(null);
   React.useEffect(() => { setOver(null); }, [now?.id, now?.url]);
   const glow = React.useRef<Glow | null>(null);
-  const keep = React.useRef({ marks, marking });
-  keep.current = { marks, marking };
+  const keep = React.useRef({ marking });
+  keep.current = { marking };
   const light = React.useCallback((r: Rung | null) => {
     const st = stage();
     if (!st) return;
@@ -101,26 +101,26 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     if (!up || !el || !st) return;
     const canvas = st.renderer.domElement, was = canvas.style.cursor;
     canvas.style.cursor = "grab";
-    let drag: { x: number; y: number; sx: number; sy: number } | null = null;
-    /* its marks stay where they were drawn: then the view turns, not the item */
-    const alone = () => !keep.current.marking && !keep.current.marks;
-    let hold: ReturnType<typeof setTimeout> | undefined;
-    const clearHold = () => { clearTimeout(hold); hold=undefined; };
+    let drag: { start: PointerEvent; moved: boolean; menu: boolean } | null = null;
     const menu = (e: MouseEvent) => {
-      if (e.target!==canvas || !alone()) return;
-      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.target === canvas) e.preventDefault();
     };
     const down = (e: PointerEvent) => {
-      if (e.target !== canvas || (e.button !== 0 && !(e.button===2 && alone()))) return;
-      clearHold();
-      if (e.button===2) {
-        e.preventDefault(); e.stopImmediatePropagation();
-        const x=e.clientX,y=e.clientY;
-        hold=setTimeout(()=>{drag=null;canvas.style.cursor="grab";st.controls.enabled=!st.flyer?.on;openAnvil({x,y});},300);
+      if (e.target !== canvas || drag || keep.current.marking || useTune.getState().menu) return;
+      const a = st.anvil;
+      const gun = a?.now && itemKind(a.now.name, a.now.url) === "gun";
+      const hit = !!(gun && e.button === 0 && !e.shiftKey && a?.hit(st.rayAt(e.clientX, e.clientY))?.item);
+      const action = workspaceAction(e.button, hit);
+      if (!action) return;
+      // The stage's OrbitControls already bind right to pan and left to rotate.
+      if (action !== "menu") {
+        st.controls.enabled = !st.flyer?.on;
+        if (action === "pan") return;
+      } else {
+        e.stopPropagation();
+        canvas.setPointerCapture(e.pointerId);
       }
-      drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY };
-      st.controls.enabled = !alone();
-      if (alone()) canvas.style.cursor = "grabbing";
+      drag = { start: e, moved: false, menu: action === "menu" };
     };
     let raf = 0;
     const look = (e: PointerEvent) => {
@@ -130,17 +130,19 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     };
     const move = (e: PointerEvent) => {
       look(e);
-      if (!drag || !(e.buttons & 3)) return;
-      if (hold!==undefined && Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<=4) return;
-      clearHold();
-      if (alone()) st.anvil?.spin(e.clientX - drag.x, e.clientY - drag.y);
-      drag.x = e.clientX; drag.y = e.clientY;
+      if (drag && drag.start.pointerId === e.pointerId &&
+          Math.hypot(e.clientX - drag.start.clientX, e.clientY - drag.start.clientY) > 4) drag.moved = true;
     };
     const lift = (e: PointerEvent) => {
-      clearHold();
-      const d = drag; drag = null;
-      st.controls.enabled = true; canvas.style.cursor = "grab";
-      if (!d || e.button !== 0 || Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 4 || keep.current.marking) return;
+      const d = drag;
+      if (!d || d.start.pointerId !== e.pointerId) return;
+      drag = null;
+      if (e.type !== "pointerup" || d.moved || e.button !== 0 || keep.current.marking ||
+          Math.hypot(e.clientX - d.start.clientX, e.clientY - d.start.clientY) > 4) return;
+      if (d.menu) {
+        const rect = el.getBoundingClientRect();
+        if (openPartMenu(st, e, rect.left, rect.top)) e.stopPropagation();
+      }
       const h = st.anvil?.hit(st.rayAt(e.clientX, e.clientY));
       /* 🔨 ANVILFORGE: a press on a part goes to its own option ("take me to the option it is"), when it has another */
       const p = h?.item ? st.anvil!.forge.partAt(h.mesh) : null;
@@ -167,17 +169,16 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     el.addEventListener("pointerdown", down, true);
     el.addEventListener("contextmenu", menu, true);
     window.addEventListener("pointercancel", lift, true);
-    window.addEventListener("pointermove", move);
+    window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", lift, true);
     el.addEventListener("wheel", wheel, { capture: true, passive: false });
     window.addEventListener("keydown", key, true);
     return () => {
       cancelAnimationFrame(raf);
-      clearHold();
       el.removeEventListener("contextmenu", menu, true);
       window.removeEventListener("pointercancel", lift, true);
       el.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", lift, true);
       el.removeEventListener("wheel", wheel, { capture: true } as EventListenerOptions);
       window.removeEventListener("keydown", key, true);
@@ -299,7 +300,7 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
     <div data-anvil-ui="" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 6 }}>
       {up && now && !marking ? (
         <div style={{ position: "absolute", left: 60, right: right + 8, bottom: foot, display: "flex", justifyContent: "center" }}>
-          <div data-anvil-bar="" data-model={cleanGunName} data-part={partName} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} title="Drag turns it · wheel comes nearer · click a part · Esc or W A S D puts it down"
+          <div data-anvil-bar="" data-model={cleanGunName} data-part={partName} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} title="Right drag pans, left drag orbits, left click edits · wheel comes nearer · click a part · Esc or W A S D puts it down"
             className="flex flex-col items-center gap-1 rounded-lg px-2 py-1" style={{ pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT, maxWidth: "100%" }}>
             <ForgeStrip stage={stage} wrap={wrap} hover={over} onHover={setOver}
               onPart={isGun ? name => { setPart(null); setSelected(name); } : undefined} marking={marking} />
@@ -396,6 +397,7 @@ export function AnvilUi({ stage, wrap, model, mark, marks, marking, onMark, fold
                     </Button>
                   ))}
                 </div>
+                {selected && <PartSizing root={now.root} url={now.url} name={selected} stage={stage} />}
                 {active && <div data-anvil-part-rate={active} role="group" aria-label={"Rate " + active}
                   className="flex flex-wrap items-center justify-center gap-1 text-plain">
                   <b>Rate {active}</b>
@@ -583,4 +585,37 @@ function reach(st: ModelStage, x: number, y: number) {
   const rc = new THREE.Raycaster(ray.origin, ray.direction, 0, h.dist - 0.02);
   const front = rc.intersectObjects([...st.guests.map((g) => g.root), ...(st.root && !st.anvil!.has(st.root) ? [st.root] : []), ...(st.gen ? [st.gen.group] : [])], true).some((o) => o.object.visible && !/grass|plant|flower|fern/i.test(o.object.name));
   return front ? null : h;
+}
+
+
+function PartSizing({ root, url, name, stage }: {
+  root: THREE.Object3D; url: string; name: string; stage: () => ModelStage | null;
+}) {
+  const all = useTune(s => s.all);
+  const menu = useTune(s => s.menu);
+  const on = React.useMemo(() => meshesOf(root)
+    .filter(o => attachmentName(o.mesh, root) === name).map(o => ({ m: o.g.name })), [root, name]);
+  React.useEffect(() => {
+    const st = stage();
+    if (!st || menu || !on.length) return;
+    const light = new PickLight();
+    light.show(root, on);
+    st.dirty = true;
+    return () => { light.show(null, null); st.dirty = true; };
+  }, [root, on, stage, menu, all]);
+  if (!on.length) return null;
+  return <div data-anvil-sizing={name} className="flex flex-wrap justify-center gap-2 text-plain">
+    {partAxes(name).map(({ ax, label, from }) => {
+      const value = Math.round(sizeNow(partSteps(url), on, ax) * 100);
+      return <label key={ax} className="flex items-center gap-1">{label}
+        <Input type="range" aria-label={label} className="h-5 w-24 p-0 accent-accent" min={40} max={180} step={2} value={value}
+          onChange={e => {
+            remember(url, name + ":size:" + ax);
+            setSteps(url, addStep(partSteps(url), { t: "size", on, ax, from, k: Number(e.target.value) / 100, follow: true }));
+            stage()?.anvil?.forge.tune();
+          }} />
+        <span className="tabular-nums">{value}%</span>
+      </label>;
+    })}
+  </div>;
 }
