@@ -9,6 +9,9 @@ import { MpSyncPanel } from "./MpSyncPanel";
 import { RecoilPelletsPanel } from "./RecoilPelletsPanel";
 import { AdsViewmodelPanel } from "./AdsViewmodelPanel";
 import { WizardSkillTreePanel } from "./WizardSkillTreePanel";
+import { UnrealBundlePanel } from "./UnrealBundlePanel";
+import { IronManRigPanel } from "./IronManRigPanel";
+import { VillagerBurnPanel } from "./VillagerBurnPanel";
 import { FpsStutterHud } from "./FpsStutterHud";
 import * as React from "react";
 import { Button, Slider, Switch } from "@/core/ui";
@@ -30,6 +33,9 @@ const labs = {
   recoilPellets: "Recoil & Pellets Lab",
   adsView: "ADS Viewmodel Lab",
   wizard: "Wizard Skill Tree",
+  ironMan: "Iron Man Mark III Rig",
+  villagerBurn: "Villager Burn & Singe Lab",
+  unrealBundle: "Unreal Engine 5 Bundle",
 };
 
 function SandboxLabs({ kit }: Props) {
@@ -39,7 +45,7 @@ function SandboxLabs({ kit }: Props) {
   return <>
     {(Object.keys(labs) as (keyof typeof labs)[]).map(id =>
       <Button key={id} size="xs" className="w-full" variant={active === id ? "subtle" : "ghost"}
-        disabled={!kit && id !== "anatomy" && id !== "moon" && id !== "doomBoss" && id !== "momentum" && id !== "mpSync" && id !== "recoilPellets" && id !== "adsView" && id !== "wizard"} aria-pressed={active === id}
+        disabled={!kit && (id === "mobs" || id === "sniper")} aria-pressed={active === id}
         onClick={() => setActive(active === id ? null : id)}>{labs[id]}</Button>)}
     <Button size="xs" className="w-full" variant={fpsOn ? "subtle" : "ghost"} aria-pressed={fpsOn}
       onClick={() => setFpsOn(v => !v)}>FPS & Stutter HUD{fpsOn ? " · on" : ""}</Button>
@@ -52,6 +58,9 @@ function SandboxLabs({ kit }: Props) {
     {active === "recoilPellets" && <RecoilPelletsPanel />}
     {active === "adsView" && <AdsViewmodelPanel onClose={close}/>}
     {active === "wizard" && <WizardSkillTreePanel onClose={close}/>}
+    {active === "ironMan" && <IronManRigPanel onClose={close}/>}
+    {active === "villagerBurn" && <VillagerBurnPanel onClose={close}/>}
+    {active === "unrealBundle" && <UnrealBundlePanel onClose={close}/>}
     {(active === "anatomy" || (active === "sniper" && kit)) && createPortal(
       <section aria-label={labs[active]} onKeyDown={e => e.stopPropagation()}
         className="pointer-events-auto fixed right-4 top-14 z-[60] max-h-[80vh] w-88 max-w-[95vw] overflow-auto overscroll-contain rounded-xl border border-border bg-panel p-2 text-plain text-fg shadow-xl">
