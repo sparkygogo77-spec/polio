@@ -16,6 +16,30 @@ import { preyFieldOf } from "@/features/creatures/prey";
 import { beamIn } from "@/features/hub/sandui/beam";
 import { onAnvil } from "../anvil/items";
 import { landNow, pastEdge, roomForGiants } from "./places";
+import { isStaticPropOrStructure } from "@/features/creatures/brain";
+
+/** A file's own name, never its folder ("cities/wolf.glb" is a wolf). */
+function fileName(url: string): string {
+  let s = url;
+  try { for (let i = 0; i < 3 && /%[0-9a-f]{2}/i.test(s); i++) s = decodeURIComponent(s); } catch { /* as it came */ }
+  s = /[?&]path=([^&#]*)/.exec(s)?.[1] ?? s.split(/[?#]/)[0]!;
+  return s.split(/[\\/]/).pop() ?? "";
+}
+/** 🏙️ WAVE24: is an extra model a city, building, prop or item? The same whole-word rule as the first model (`life.ts`). */
+export function guestIsStatic(name: string, url = ""): boolean {
+  return isStaticPropOrStructure(name) || isStaticPropOrStructure(fileName(url));
+}
+/**
+ * 🏙️ WAVE24 (J: "my cities are stil walking around"): an extra city or prop becomes scenery, as a tagged city already is:
+ * no mind, wandering, fights or bob. It stands in its rest pose, as its clips may be a creature's, borrowed on loading.
+ */
+export function keepStatic(g: Guest): boolean {
+  if (g.isCityScenery || g.block) return true;
+  if (!guestIsStatic(g.name, g.url)) return false;
+  Object.assign(g, { isCityScenery: true, item: true, auto: false, state: "rest", target: null, task: null, foe: null, fighter: null });
+  g.mixer.stopAllAction();
+  return true;
+}
 
 
 /**
@@ -55,6 +79,7 @@ export async function applyGuests(this: ModelStage, list: { id: string; name: st
   const added: Guest[] = [];
   for (const g of loaded) {
     if (!g) continue;
+    keepStatic(g);
     this.scene.add(g.root);
     this.sun.dress(g.root);
     this.guests.push(g);
@@ -175,7 +200,7 @@ export function stepGuests(this: ModelStage, dt: number) {
   if (w) bodies.push({ x: w.base.x, z: w.base.z, r: this.apartR("main", radius), fixed: !this.life, mass: massOf(radius), bottom: w.base.y, top: w.base.y + 2 * radius });
   for (const g of this.guests) {
     const bottom = g.base.y + (g.fighter?.y ?? 0);
-    bodies.push({ x: g.base.x, z: g.base.z, r: this.apartR(g.id, g.radius), mass: g.mass, fixed: g.block, bottom, top: bottom + (g.block ? 1 : g.collisionHeight) });
+    bodies.push({ x: g.base.x, z: g.base.z, r: this.apartR(g.id, g.radius), mass: g.mass, fixed: g.block || g.isCityScenery, bottom, top: bottom + (g.block ? 1 : g.collisionHeight) });
   }
   if (av) bodies.push({ x: av.x, z: av.z, r: 0.6, fixed: true, bottom: av.y, top: av.y + 1 });
   if (separate(bodies, 4)) {
@@ -190,6 +215,8 @@ export function stepGuests(this: ModelStage, dt: number) {
   }
   this.stepTeams(dt);
   this.touchApart();
+  /* 🏙️ WAVE24: a city or prop stays exactly where it was put, whoever leans on it. */
+  this.guests.forEach((g, i) => { if (g.isCityScenery) { const [x, z] = was[i]!; g.base.x = g.root.position.x = x; g.base.z = g.root.position.z = z; } });
   /* 🪂 SANDGROUND: whatever moved it this frame (its walk, a fight, a knockback, a push apart), a body that went further
      past the land's edge goes back to where it stood (one already out may still come in). */
   if (land) {
@@ -241,7 +268,7 @@ export function walkTo(this: ModelStage, id: string, x: number, z: number): bool
   /* 🐊 CROCWALK (J, 3 Dec: "its not moving to my thing", paused): sending one somewhere plays the clock again, as
      pressing a clip does; paused, it stood there under its marker. */
   this.paused = false;
-  if (id !== "main") { const g = this.guest(id); if (!g) return false; const ok = g.walkTo(x, z); if (ok) { g.mind.held = true; g.why = "you sent it there"; this.freeLook(id); } return ok; }
+  if (id !== "main") { const g = this.guest(id); if (!g || g.isCityScenery) return false; const ok = g.walkTo(x, z); if (ok) { g.mind.held = true; g.why = "you sent it there"; this.freeLook(id); } return ok; }
   this.mainHold = 30;
   /* 👀 LOOKCURSOR (J: "unless i give them a destination then let them look where they want randomly") */
   this.freeLook("main");
