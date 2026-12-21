@@ -15,6 +15,9 @@ import { VillagerBurnPanel } from "./VillagerBurnPanel";
 import { TitanoboaBossPanel } from "./TitanoboaBossPanel";
 import { NuketownMatchPanel } from "./NuketownMatchPanel";
 import { LanternStoryPanel } from "./LanternStoryPanel";
+import { UniversalUiPanel } from "../hub/uiStudio/UniversalUiPanel";
+import { SpellTrainerPanel } from "../hub/uiStudio/SpellTrainerPanel";
+import type { UiLayoutDoc } from "../hub/uiStudio/types";
 import { FpsStutterHud } from "./FpsStutterHud";
 import * as React from "react";
 import { Button, Slider, Switch } from "@/core/ui";
@@ -42,12 +45,19 @@ const labs = {
   nuketown: "Nuketown BO1 Match Lab",
   story: "Lantern 5-Act Story",
   unrealBundle: "Unreal Engine 5 Bundle",
+  uiStudio: "Universal UI Studio",
+  spellTrainer: "Frost/Fire & Trainer Layouts",
 };
 
 function SandboxLabs({ kit }: Props) {
   const [active, setActive] = React.useState<keyof typeof labs | null>(null);
+  const [studioDoc, setStudioDoc] = React.useState<UiLayoutDoc | null>(null);
   const [fpsOn, setFpsOn] = React.useState(false);
   const close = () => setActive(null);
+  const openInStudio = (doc: UiLayoutDoc) => {
+    setStudioDoc(doc);
+    setActive("uiStudio");
+  };
   return <>
     {(Object.keys(labs) as (keyof typeof labs)[]).map(id =>
       <Button key={id} size="xs" className="w-full" variant={active === id ? "subtle" : "ghost"}
@@ -70,6 +80,8 @@ function SandboxLabs({ kit }: Props) {
     {active === "nuketown" && <NuketownMatchPanel onClose={close}/>}
     {active === "story" && <LanternStoryPanel onClose={close}/>}
     {active === "unrealBundle" && <UnrealBundlePanel onClose={close}/>}
+    {active === "uiStudio" && <UniversalUiPanel key={studioDoc?.id ?? "default"} initialDoc={studioDoc} onClose={close}/>}
+    {active === "spellTrainer" && <SpellTrainerPanel onClose={close} onOpenInStudio={openInStudio}/>}
     {(active === "anatomy" || (active === "sniper" && kit)) && createPortal(
       <section aria-label={labs[active]} onKeyDown={e => e.stopPropagation()}
         className="pointer-events-auto fixed right-4 top-14 z-[60] max-h-[80vh] w-88 max-w-[95vw] overflow-auto overscroll-contain rounded-xl border border-border bg-panel p-2 text-plain text-fg shadow-xl">
