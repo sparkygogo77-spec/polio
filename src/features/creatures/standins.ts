@@ -1,3 +1,5 @@
+import type { HeatSource, Extinguisher } from "../play/villagerBurn";
+import { burnZoneOf, standingVillager, hitZoneOf, type StandingVillager } from "./ragdoll";
 import { Ragdoll } from "./villagerFall";
 /**
  * 🌳 BIOMES (J, 2 Dec: "i atleast need some trees and natural landscape and mobs generated, a creeper too to display
@@ -13,7 +15,7 @@ import { ImpactPose } from "./impactPose";
 export const STANDIN_KINDS = ["creeper", "villager"] as const;
 export type StandinKind = (typeof STANDIN_KINDS)[number];
 /** 🌍 SANDWORLD: `hp` the game's 20, `down` seconds since it fell (null: up), `fall` the axis it falls about. */
-export type Standin = { kind: StandinKind; root: THREE.Group; x: number; z: number; heading: number; goal: [number, number] | null; doing: string; hiss: number; wait: number; hp: number; down: number | null; fall: THREE.Vector3; doll?: Ragdoll; near: boolean; casters: THREE.Object3D[]; reaction?: {motor: ImpactPose; head: THREE.Group; torso: THREE.Group; legs: THREE.Group[]} };
+export type Standin = { kind: StandinKind; root: THREE.Group; x: number; z: number; heading: number; goal: [number, number] | null; doing: string; hiss: number; wait: number; hp: number; down: number | null; fall: THREE.Vector3; doll?: Ragdoll; near: boolean; casters: THREE.Object3D[]; villager?: StandingVillager; reaction?: {motor: ImpactPose; head: THREE.Group; torso: THREE.Group; legs: THREE.Group[]} };
 
 const mat = (c: string) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
 function box(g: THREE.Group, w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) {
@@ -36,9 +38,12 @@ function body(kind: StandinKind): THREE.Group {
     head.name = "head"; head.position.y = 0.68; torso.add(head);
     box(torso,0.5,0.65,0.35,0,0.325,0,robe);
     box(head,0.5,0.55,0.5,0,0.27,0,face); box(head,0.12,0.25,0.12,0,0.17,0.3,nose);
-    box(torso,0.6,0.25,0.3,0,0.45,0.2,robe);
-    torso.children.at(-1)!.name = "arms";
     for (const side of [-1,1]) {
+      const arm = new THREE.Group();
+      arm.name = side < 0 ? "arm_left" : "arm_right";
+      arm.position.set(side * .25, .55, .2);
+      box(arm, .3, .25, .3, -side * .1, -.1, 0, robe);
+      torso.add(arm);
       const leg = new THREE.Group(); leg.name = side < 0 ? "left leg" : "right leg";
       leg.position.set(side*0.125,0.55,0); box(leg,0.245,0.55,0.34,0,-0.275,0,robe); g.add(leg);
     }
@@ -62,23 +67,37 @@ export class Standins {
         torso:root.getObjectByName("torso") as THREE.Group, legs:root.children.filter(x=>x.name.endsWith(" leg")) as THREE.Group[] } : undefined;
       const casters: THREE.Object3D[] = [];
       root.traverse(o => { if (o.castShadow) casters.push(o); });
-      this.list.push({ reaction, casters, near:true, kind: s.kind as StandinKind, root, x: s.x, z: s.z, heading: 0, goal: null, doing: "standing", hiss: 0, wait: 1, hp: 20, down: null, fall: new THREE.Vector3(1, 0, 0) });
+      this.list.push({ villager: reaction ? standingVillager(root) : undefined, reaction, casters, near:true, kind: s.kind as StandinKind, root, x: s.x, z: s.z, heading: 0, goal: null, doing: "standing", hiss: 0, wait: 1, hp: 20, down: null, fall: new THREE.Vector3(1, 0, 0) });
     }
+  }
+  villagerFire(m: Standin, part: string, source: HeatSource = "direct_flame") {
+    if (!m.villager || m.down !== null) return false;
+    const zone = burnZoneOf(part);
+    if (source === "direct_flame") m.villager.touchFlame(zone);
+    else m.villager.contact(zone, source);
+    return true;
+  }
+  villagerDouse(m: Standin, how: Extinguisher = "water") {
+    return m.villager?.extinguish(how) ?? true;
   }
   /** 🌍 SANDWORLD (J, note 63: "kill him and all that"): a hit from your gun or a power; it falls at 0 and gets up 8 s later. */
   hurt(m: Standin, dir: [number, number], by = 1, damage?: number, zone?: string) {
     if (m.down !== null) return;
+    m.villager?.hit("9mm", hitZoneOf(zone ?? "chest"), { x: dir[0], z: dir[1] });
     m.reaction?.motor.strike(zone, damage ? damage/36 : by*0.7, dir, m.heading);
     m.hp -= by >= 1e5 ? 1e9 : damage ? damage / 6 : by * 4;
     m.x += dir[0] * 0.25; m.z += dir[1] * 0.25;
     if (m.kind === "villager") { const a = Math.atan2(dir[0], dir[1]); m.goal = [m.x + Math.sin(a) * 8, m.z + Math.cos(a) * 8]; m.wait = 3; }
-    if (m.hp <= 0) { m.down = 0;
-      if (m.reaction) {
-        m.root.rotation.set(0,m.heading,0);
-        for (const n of [m.reaction.head,m.reaction.torso,...m.reaction.legs]) n.rotation.set(0,0,0);
-        m.doll = new Ragdoll(m.root,dir,zone,damage ? damage/36 : by);
-      }
-      m.fall.set(dir[1], 0, -dir[0]).normalize(); if (m.fall.lengthSq() < 0.5) m.fall.set(1, 0, 0); m.doing = "dead"; m.hiss = 0; }
+    if (m.hp <= 0) this.drop(m, dir, zone, damage ? damage/36 : by);
+  }
+  private drop(m: Standin, dir: [number, number], zone: string | undefined, force: number) {
+    m.down = 0;
+    if (m.reaction && m.villager) {
+      m.root.rotation.set(0,m.heading,0);
+      for (const n of [m.reaction.head,m.reaction.torso,...m.reaction.legs, ...m.villager.joints.arms]) n.rotation.set(0,0,0);
+      m.doll = new Ragdoll(m.root,dir,zone,force);
+    }
+    m.fall.set(dir[1], 0, -dir[0]).normalize(); if (m.fall.lengthSq() < 0.5) m.fall.set(1, 0, 0); m.doing = "dead"; m.hiss = 0;
   }
   private r() { this.seed = (Math.imul(this.seed, 1103515245) + 12345) | 0; return ((this.seed >>> 8) & 0xffff) / 65536; }
   /** One step: `person` is the player stand-in; `big` are J's creatures (villagers run from them); `eye` the camera's spot. */
@@ -93,12 +112,20 @@ export class Standins {
         for (const part of m.casters) part.castShadow = near;
       }
       m.root.visible = !far;
-      if (far && m.down === null) continue;
+      if (far && m.down === null && !m.villager) continue;
       m.reaction?.motor.step(dt);
       if (m.reaction && !m.doll) {
         const {motor,head,torso,legs} = m.reaction;
-        head.rotation.z = motor.neck; torso.rotation.z = motor.bend;
+        head.rotation.set(0, 0, motor.neck); torso.rotation.z = motor.bend;
         legs[0]!.rotation.x = motor.stagger; legs[1]!.rotation.x = -0.55 * motor.stagger;
+      }
+      // Advance even off camera. Only charge the new burn damage, preserving shot damage.
+      const before = m.villager?.burn?.hp ?? 20;
+      const status = m.villager?.step(dt, this.ground);
+      if (status && m.down === null) {
+        m.hp -= before - status.hp;
+        if (m.hp <= 0) this.drop(m, [Math.sin(m.heading), Math.cos(m.heading)], status.origin ?? undefined, .4);
+        else if (far) continue;
       }
       if (m.down !== null) {
         m.down += dt;
@@ -109,6 +136,10 @@ export class Standins {
           m.x = m.root.position.x; m.z = m.root.position.z;
         }
         else m.root.rotateOnWorldAxis(m.fall, (1 - (1 - k) * (1 - k)) * (Math.PI / 2) * 0.97 * (1 - up));
+        if (up >= 1 && m.villager) {
+          m.villager.dispose();
+          m.villager = standingVillager(m.root);
+        }
         if (up >= 1) { m.doll = undefined; m.down = null; m.hp = 20; m.doing = "standing"; m.root.rotation.set(0, m.heading, 0); }
         continue;
       }
@@ -124,6 +155,11 @@ export class Standins {
       if (m.kind === "villager") {
         const threat = [...creepers, ...big.map((b) => ({ x: b.x, z: b.z }))].map((t) => ({ t, d: Math.hypot(t.x - m.x, t.z - m.z) })).filter((o) => o.d < 9).sort((a, b) => a.d - b.d)[0];
         if (threat) { const a = Math.atan2(m.x - threat.t.x, m.z - threat.t.z); m.goal = [m.x + Math.sin(a) * 6, m.z + Math.cos(a) * 6]; speed = 3.2; m.doing = "running away"; }
+      }
+      if (status?.armFlail) {
+        m.goal ??= [m.x + Math.sin(m.heading) * 6, m.z + Math.cos(m.heading) * 6];
+        speed = Math.max(speed, 1.1) * status.speedMul;
+        m.doing = "running from fire";
       }
       if (!speed) {
         m.wait -= dt;
@@ -148,5 +184,5 @@ export class Standins {
     }
   }
   state() { return this.list.map((m) => ({ kind: m.kind, x: Math.round(m.x * 10) / 10, z: Math.round(m.z * 10) / 10, doing: m.doing, shown: m.root.visible, hp: Math.round(m.hp * 10) / 10, down: m.down !== null })); }
-  dispose() { this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); this.group.removeFromParent(); }
+  dispose() { for (const m of this.list) m.villager?.dispose(); this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); this.group.removeFromParent(); }
 }

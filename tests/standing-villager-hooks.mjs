@@ -1,3 +1,4 @@
+import { Standins } from "../src/features/creatures/standins.ts";
 // Covers: src/features/creatures/ragdoll.ts (StandingVillager), src/features/models/stage/life.ts (wiring)
 // WIRE_STANDING_VILLAGER_BURN — J, 20 Dec: "the fire depending on where it touches its body he will slowly catch on fire
 // and singe depending on where he was first burnt but its not a big window"; "make them react to pain with certain
@@ -174,4 +175,53 @@ test("life.ts feeds standing villagers into the hooks and keeps the Wave 14 shad
   assert.match(playFn, /castCharacterShadows\(gltf\.scene\)/);
   const diff = execSync("git diff --name-only HEAD -- src/features/creatures/villagerFall.ts", { encoding: "utf8" }).trim();
   assert.equal(diff, "", "villagerFall.ts untouched");
+});
+
+test("placed villagers share the six limb hooks, damage, recoil and cleanup", () => {
+  const here = { x: 0, z: 0 };
+  for (const zone of BURN_ZONES) {
+    const pack = new Standins(["villager", "creeper"].map(kind => ({ kind, ...here })), () => 0, () => false, () => true);
+    const [actor, creeper] = pack.list;
+    assert.equal(creeper.villager, undefined);
+    const v = standingVillager(actor.root);
+    assert.equal(v, actor.villager);
+    const tick = n => { while (n--) pack.step(1 / 60, here, [], here); };
+    const meshes = [];
+    actor.root.traverse(o => { if (o.isMesh) meshes.push(o); });
+    const originals = meshes.map(m => m.material);
+    assert.ok(pack.villagerFire(actor, zone));
+    assert.equal(pack.villagerFire(creeper, zone), false);
+    tick(30);
+    const lit = meshes.filter(m => m.material.emissive.r > 0);
+    assert.ok(lit.length);
+    for (const part of lit) assert.equal(burnZoneOf(part.parent.name), zone);
+    tick(99);
+    assert.ok(pack.villagerDouse(actor));
+    assert.ok(v.burn.zones[zone].char > 0);
+    const hp = actor.hp;
+    pack.hurt(actor, [1, 0], 1, 12, "head");
+    tick(2);
+    assert.equal(actor.hp, hp - 2);
+    assert.ok(v.offsetOf(actor.reaction.head));
+    assert.deepEqual(v.splatCount(), { blood: 12, bone: 4 });
+    pack.dispose();
+    assert.ok(meshes.every((m, i) => m.material === originals[i]));
+  }
+});
+
+test("placed villager panics, misses the splash window and burns down even out of view", () => {
+  const here = { x: 0, z: 0 };
+  const pack = new Standins([{ kind: "villager", ...here }], () => 0, () => false, () => true);
+  const [m] = pack.list, v = m.villager;
+  v.touchFlame("leftLeg");
+  for (let i = 0; i < 160; i++) pack.step(1 / 60, here, [], here);
+  assert.equal(m.doing, "running from fire");
+  assert.equal(v.extinguish("water"), false);
+  assert.ok(m.hp < 20);
+  for (let i = 0; i < 1200 && !m.doll; i++) pack.step(1 / 60, here, [], { x: 200, z: 0 });
+  assert.ok(m.doll);
+  for (let i = 0; i < 550; i++) pack.step(1 / 60, here, [], here);
+  assert.equal(m.hp, 20);
+  assert.equal(m.villager.burn, undefined);
+  pack.dispose();
 });

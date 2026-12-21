@@ -22,7 +22,27 @@ const hooks = registerHooks({
 });
 assert.equal(typeof document, "undefined");
 const { CROSS, plantMaterial } = await import("../src/features/world/mesh.ts");
+const { leafMaterial } = await import("../src/features/models/mcLook.ts");
 hooks.deregister();
+
+const canopy = leafMaterial(), leaves = canopy.map;
+assert.equal(canopy.alphaTest, .5);
+assert.ok(!canopy.transparent && canopy.depthWrite && canopy.vertexColors);
+assert.equal(canopy.side, THREE.DoubleSide);
+assert.ok(leaves.isDataTexture && !leaves.generateMipmaps);
+assert.equal(leafMaterial().map, leaves);
+assert.equal(leaves.minFilter, THREE.NearestFilter);
+assert.equal(leaves.magFilter, THREE.NearestFilter);
+const pixels = leaves.image.data;
+assert.equal(pixels.length, 16 * 16 * 4);
+const alpha = pixels.filter((_, i) => i % 4 === 3);
+assert.deepEqual(new Set(alpha), new Set([0, 255]));
+assert.ok(alpha.filter(a => !a).length > 40 && alpha.filter(a => !a).length < 100);
+const brightness = start => {
+  const opaque = pixels.slice(start, start + 512).filter((_, i) => i % 4 === 0 && pixels[start + i + 3]);
+  return opaque.reduce((a, b) => a + b, 0) / opaque.length;
+};
+assert.ok(brightness(512) > brightness(0) + 12, "sunlit crown above darker underside");
 
 const mat = plantMaterial();
 assert.equal(mat.side, THREE.DoubleSide);

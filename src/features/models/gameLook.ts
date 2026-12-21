@@ -98,14 +98,24 @@ export const TILE = { speckle: 0, grassTop: 1, grassSide: 2, dirt: 3, bark: 4, r
 const TILES = 6;
 let atlas: THREE.Texture | null | undefined, leafTex: THREE.Texture | null | undefined, tuftTex: THREE.Texture | null | undefined, flowerTex: THREE.Texture | null | undefined;
 export function blockAtlas() { if (atlas === undefined) atlas = makeTiles([speckle, grassTopPx, grassSidePx, dirtPx, barkPx, ringsPx], 7); return atlas; }
-/** Leaves: about a third of the pixels open (see through), the rest speckled light and dark like the game's. */
+/** Binary gaps and stepped highlights. DataTexture rows start at the bottom. */
 export function leafTexture() {
-  if (leafTex === undefined) leafTex = makeTiles([(x, y, r) => {
-    const hole = r() < 0.3 && !((x + y) % 5 === 0);
-    const v = 0.72 + r() * 0.5;
-    return [v, v, v, hole ? 0 : 1];
-  }], 13);
-  return leafTex;
+  if (leafTex) return leafTex;
+  const pixels = new Uint8Array(16 * 16 * 4), random = rng(13);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    // Stagger the leaf clusters and light their upper left edges.
+    const u = (x + 2 * Math.floor(y / 4)) % 4, v = y % 4;
+    const edge = u === 3 || v === 0;
+    if (random() < (edge ? .46 : .09)) continue;
+    const shade = Math.min(255, (edge ? 108 : u === 0 || v === 3 ? 211 : 160)
+      + y * 3 + Math.floor(random() * 22));
+    pixels.set([shade, shade, shade, 255], (y * 16 + x) * 4);
+  }
+  const tex = new THREE.DataTexture(pixels, 16, 16);
+  tex.minFilter = tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return leafTex = tex;
 }
 /** A grass tuft: thin blades of different heights, lighter at the tips. */
 export function tuftTexture() {

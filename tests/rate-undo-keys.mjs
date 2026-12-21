@@ -110,6 +110,64 @@ assert.equal(key("2"), false);
 render(row({ roundId: "four" }));
 assert.ok(find("[data-rate-hint]"));
 assert.equal(find("[data-rate-undo]"), null);
+// Exercise the actual parent branch with a changing feed and rail.
+let round = "pinned", rail = false;
+const empty = selector => selector({ all: {}, lanes: {}, models: [], open: [] });
+const { RateDrawer } = load("../models/float/RateDrawer.tsx", {
+  "@/features/verdict/drafts": drafts, "@/features/verdict/draftRules": load("draftRules.ts"),
+  "@/features/verdict/roundSend": { useSentRounds },
+  "@/features/verdict/verdictRules": load("verdictRules.ts"),
+  "@/features/verdict/verdictStore": { useVerdicts: empty },
+  "@/features/verdict/reviewOrder": { lowScore: n => n <= 3 },
+  "@/features/verdict/VerdictButtons": { VerdictButtons: () => h("textarea") },
+  "@/features/agents/feed": { useLive: selector => selector({ lanes: { feed: { rounds: [round] } } }) },
+  "@/features/agents/context": {}, "@/features/agents/shownOption": {},
+  "@/features/agents/lanes": { setOf: () => null, isMultiSet: () => false },
+  "@/features/agents/panel/MessageVoid": {}, "@/features/tune/stageSettings": {},
+  "@/features/play/inventory": {}, "@/features/creatures/sandbox": { useSandbox: empty },
+  "@/features/models/roundmix": { roundOfTake: ([id]) => ({ round: { id }, option: { key: "A" } }) },
+  "@/features/hub/pane/panels": { usePanels: empty },
+  "@/features/rounds/RateScales": {}, "@/features/rounds/rateRules": { hasRates: () => false },
+  "@/features/rounds/rates": { useRates: empty, ratesOf: () => ({}) },
+  "./oneFocus": { useOneFocus: empty, heldInView: () => null, selection: () => ({}), targetName: n => n },
+  "./store": { useFloatModels: empty }, "./consoleLook": { railRates: () => rail },
+  "./drawerRules": { versionsOf: () => [], shownVersions: () => ({ shown: [] }) }, "../RoundDiffBar": {},
+});
+const setOpen = () => assert.fail("unexpected fold");
+const drawer = (open = true, key = "model") => render(h(RateDrawer, { key, name: key, open, setOpen }));
+drafts.setTookBack(round, true);
+drawer();
+const cardNode = find("[data-one-panel-rating]");
+rail = true;
+round = "replacement";
+drawer();
+assert.equal(find("[data-one-panel-rating]"), cardNode);
+act(() => find('[data-one-panel-score="2"]').click());
+act(() => drafts.setDraft("pinned", "A", { words: "unfinished" }));
+act(() => drafts.setDraft("pinned", "A", null));
+assert.equal(cardNode.dataset.score, "2");
+assert.equal(drafts.useDrafts.getState().all.pinned.A.words, "unfinished");
+act(() => useSentRounds.setState({ list: [{ id: "other" }] }));
+assert.equal(find("[data-one-panel-rating]"), cardNode);
+drafts.setTookBack("pinned", false);
+act(() => {
+  useSentRounds.setState({ busy: "pinned" });
+  drafts.setDraft("pinned", "A", null);
+  useSentRounds.setState({ list: [{ id: "pinned" }], busy: "" });
+});
+assert.ok(find("[data-rate-drawer-in-round]"));
+rail = false;
+drawer();
+act(() => find('[data-one-panel-score="8"]').click());
+rail = true;
+round = "next";
+drawer();
+assert.equal(find("[data-one-panel-rating]").dataset.onePanelRating, "replacement");
+drawer(true, "other focus");
+assert.equal(find("[data-one-panel-rating]").dataset.onePanelRating, "replacement");
+assert.equal(find("[data-one-panel-rating]").dataset.score, "8");
+drawer(false, "other focus");
+assert.ok(find('[data-rate-drawer="folded"]'));
 act(() => root.unmount());
 window.close();
 console.log("ok  rate-undo-keys");

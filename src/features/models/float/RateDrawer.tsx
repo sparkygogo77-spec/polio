@@ -28,7 +28,9 @@ import { useLive } from "@/features/agents/feed";
 import { modelTake } from "@/features/agents/shownOption";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { useVerdicts } from "@/features/verdict/verdictStore";
-import { useDrafts } from "@/features/verdict/drafts";
+import { useSentRounds } from "@/features/verdict/roundSend";
+import { inRound as belongsToRound } from "@/features/verdict/draftRules";
+import { tookBack, useDrafts } from "@/features/verdict/drafts";
 import { scoreColour } from "@/features/verdict/verdictRules";
 import { useSandbox } from "@/features/creatures/sandbox";
 import { focusActor, heldInView, selection, takeKey, targetName, useOneFocus } from "./oneFocus";
@@ -165,8 +167,29 @@ function useScores(): (v: Version) => number | undefined {
   return React.useCallback((v: Version) => draft[v.round]?.[v.key]?.score ?? went[v.round]?.[v.key]?.score, [went, draft]);
 }
 
+// FloatModels keys the drawer by focusName. Its stable useDrawerOpen setter
+// survives a key change and scopes the pending target to just this view.
+type RatingEdit = { focus: Focus; target: ReturnType<typeof useTarget> };
+const pendingRatings = new WeakMap<(open: boolean) => void, RatingEdit>();
+
 export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId }: { name: string; open: boolean; setOpen: (on: boolean) => void; onVersion: (v: Version) => void; /** The floating view this drawer is for: in its sandbox, the panel follows the selected model. */ viewId?: string }) {
-  const focus = useFocus(name, viewId);
+  const live = useFocus(name, viewId);
+  const target = useTarget(live.name, live.held?.review);
+  const [edit, setEdit] = React.useState<RatingEdit | null>(() => open ? pendingRatings.get(setOpenRaw) ?? null : null);
+  React.useLayoutEffect(() => {
+    if (edit && open) pendingRatings.set(setOpenRaw, edit);
+    else pendingRatings.delete(setOpenRaw);
+  }, [edit, open, setOpenRaw]);
+  const focus = edit?.focus ?? live;
+  const active = edit?.target ?? target;
+  const draft = useDrafts(s => s.all[active.question]?.[active.option]);
+  const rateAgain = open && tookBack().some(id => belongsToRound(active.question, id));
+  const editing = open && !!(edit || rateAgain || draft);
+  const begin = () => { if (!edit) setEdit({ focus: live, target }); };
+  React.useLayoutEffect(() => {
+    if (!open) setEdit(null);
+    else if (editing && !edit) setEdit({ focus: live, target });
+  }, [open, editing, edit, live, target]);
   const cleanName = focus.name;
   /* One panel: opening this folds the separate Models here pane (its chips are in here now). */
   const setOpen = React.useCallback((on: boolean) => { if (on && focus.inSandbox) usePanels.getState().close("models"); setOpenRaw(on); }, [setOpenRaw, focus.inSandbox]);
@@ -202,6 +225,17 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
     if (other) focusActor(other.id);
     else setOpen(false);
   };
+  // A rail poll can claim an idle card, never one with work in progress.
+  React.useLayoutEffect(() => {
+    if (!edit) return;
+    return useSentRounds.subscribe((next, prev) => {
+      const sent = next.list.at(-1);
+      if (!sent || sent === prev.list.at(-1) || !belongsToRound(active.question, sent.id) || tookBack().includes(sent.id)) return;
+      const row = sent.rows?.find(r => r.question === active.question && r.option === active.option);
+      setEdit(null);
+      if (lowScore(row?.draft.score)) onLow();
+    });
+  }, [edit, active, onLow]);
   const rail = useRail();
   const models = useModelVersions(all, scoreOf);
   const [diffOpen, setDiffOpen] = React.useState(false);
@@ -266,12 +300,12 @@ export function RateDrawer({ name, open, setOpen: setOpenRaw, onVersion, viewId 
       {focus.inSandbox ? <ModelsHere focus={focus} onAll={() => { setOpenRaw(false); const p = usePanels.getState(); if (!p.open.includes("models")) p.flip("models"); }} /> : null}
       {/* 🧭 C96-MENU-03 (J's screenshot: "A marked · Send" twice, the rail's 1-10 beside this one): one rating and Send in
           view. While the round's own rail and Send are out they are the ones; this card says so. */}
-      {inRound ? (
+      {inRound && !editing ? (
         <div data-rate-drawer-in-round="" className="rounded-xl p-2.5 text-[11.5px] leading-relaxed" style={{ background: CARD_BG, border: `1px dashed ${EDGE}`, color: DIM }}>
           <b className="block text-[11px] uppercase tracking-wide" style={{ color: INK }}>Rate what you’re holding</b>
           Use the 1–10 scale for the item named above the view. Scores save automatically. Send appears for a marked choice or a note.
         </div>
-      ) : <FocusRating key={cleanName} name={cleanName} review={review} onLow={onLow} />}
+      ) : <FocusRating key={cleanName} name={cleanName} target={active} begin={begin} />}
       {diffRound ? (
         <section data-rate-drawer-diff={diffOpen ? "open" : "folded"} className="flex flex-col gap-1 rounded-xl p-2" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
           <button type="button" data-rate-drawer-diff-toggle="" aria-expanded={diffOpen} onClick={() => setDiffOpen((d) => !d)}
@@ -377,9 +411,16 @@ function useTarget(name: string, review?: HeldItem["review"]): { question: strin
 }
 
 /** Down the left, 10 at the top to 1 at the foot; beside it Concept details (the only thing that folds out), his words and tags. */
-function FocusRating({ name, review, onLow }: { name: string; review?: HeldItem["review"]; onLow: () => void }) {
-  const t = useTarget(name, review);
+function FocusRating({ name, target: t, begin }: { name: string; target: ReturnType<typeof useTarget>; begin: () => void }) {
   const went = useVerdicts((s) => s.all[t.question]?.[t.option]), draft = useDrafts((s) => s.all[t.question]?.[t.option]);
+  // Keep the whole draft through a transient store clear, including words and an explicitly cleared score.
+  React.useLayoutEffect(() => useDrafts.subscribe((next, prev) => {
+    const was = prev.all[t.question]?.[t.option];
+    const busy = useSentRounds.getState().busy;
+    if (was && !next.all[t.question]?.[t.option] && !(busy && belongsToRound(t.question, busy))) {
+      setDraft(t.question, t.option, was);
+    }
+  }), [t.question, t.option]);
   const score = draft?.score ?? went?.score;
   const [details, setDetails] = React.useState(false);
   React.useEffect(() => setDetails(false), [t.question, t.option]);
@@ -387,11 +428,10 @@ function FocusRating({ name, review, onLow }: { name: string; review?: HeldItem[
   const col = React.useRef<HTMLDivElement>(null);
   const rate = (n: number) => {
     setDraft(t.question, t.option, score === n ? { score: undefined } : { score: n, at: Date.now() });
-    if (n !== score && lowScore(n)) onLow();
   };
   const UP = [...SCORES].reverse();
   return (
-    <section data-one-panel-rating={t.question} data-score={score ?? ""} className="flex gap-2 rounded-xl p-2" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
+    <section onPointerDownCapture={begin} onClickCapture={begin} onKeyDownCapture={begin} onInputCapture={begin} data-one-panel-rating={t.question} data-score={score ?? ""} className="flex gap-2 rounded-xl p-2" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
       <div ref={col} role="radiogroup" aria-label={`Rate ${name}, 1 to 10`} data-one-panel-scores="" className="flex shrink-0 flex-col gap-[3px]" style={{ width: 38 }}
         onKeyDown={(e) => {
           if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
