@@ -48,9 +48,91 @@ const labs = {
   uiStudio: "Universal UI Studio",
   spellTrainer: "Frost/Fire & Trainer Layouts",
 };
+type LabId = keyof typeof labs;
+type DockId = LabId | "fps";
+
+/* 🗄 LAB DOCK (J, 20 Dec 2026: "panels and UI optimization to save space"): short chips in collapsible groups that flow on
+   one wrapping line, a search, and pinned favourites. The full name is each chip's tooltip and spoken name. */
+const short: Record<DockId, string> = {
+  mobs: "Mobs & MIB AI", sniper: "Sniper ADS", anatomy: "Wounds", moon: "Moon & Ring", doomBoss: "Doom Boss",
+  momentum: "Knockback", mpSync: "2P Sync", recoilPellets: "Recoil", adsView: "ADS View", wizard: "Wizard Tree",
+  ironMan: "Iron Man", villagerBurn: "Villager Burn", titanoboa: "Titanoboa", nuketown: "Nuketown", story: "Story",
+  unrealBundle: "UE5 Bundle", uiStudio: "UI Studio", spellTrainer: "Spell Layouts", fps: "FPS HUD",
+};
+const fullName = (id: DockId) => (id === "fps" ? "FPS & Stutter HUD" : labs[id]);
+const groups: [string, DockId[]][] = [
+  ["Combat & Guns", ["sniper", "adsView", "recoilPellets", "momentum", "ironMan", "nuketown"]],
+  ["Mobs & Bosses", ["mobs", "doomBoss", "titanoboa", "villagerBurn", "anatomy"]],
+  ["World & Physics", ["moon", "mpSync", "fps"]],
+  ["UI & Studio", ["uiStudio", "spellTrainer", "wizard", "story"]],
+  ["Exports", ["unrealBundle"]],
+];
+const DOCK_KEY = "polio:lab-dock.v1";
+type DockPrefs = { pins: DockId[]; shut: string[] };
+function readDock(): DockPrefs {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DOCK_KEY) ?? "{}") as Partial<DockPrefs>;
+    return {
+      pins: Array.isArray(raw.pins) ? raw.pins.filter(id => Object.hasOwn(short, id)) : [],
+      shut: Array.isArray(raw.shut) ? raw.shut.filter(g => typeof g === "string") : [],
+    };
+  } catch { return { pins: [], shut: [] }; }
+}
+
+function LabDock({ on, disabled, press }: { on: (id: DockId) => boolean; disabled: (id: DockId) => boolean; press: (id: DockId) => void }) {
+  const [prefs, setPrefs] = React.useState<DockPrefs>(readDock);
+  const [query, setQuery] = React.useState("");
+  const [pinning, setPinning] = React.useState(false);
+  const save = (next: DockPrefs) => {
+    setPrefs(next);
+    try { localStorage.setItem(DOCK_KEY, JSON.stringify(next)); } catch { /* private mode: kept for this visit */ }
+  };
+  const flip = <T,>(list: T[], x: T) => (list.includes(x) ? list.filter(y => y !== x) : [...list, x]);
+  const pin = (id: DockId) => save({ ...prefs, pins: flip(prefs.pins, id) });
+  const q = query.trim().toLowerCase();
+  const found = (id: DockId, group: string) => !q || `${fullName(id)} ${short[id]} ${group}`.toLowerCase().includes(q);
+  const shown: [string, DockId[]][] = [["Pinned", prefs.pins], ...groups.map(([name, ids]): [string, DockId[]] => [name, ids.filter(id => !prefs.pins.includes(id))])]
+    .map(([name, ids]): [string, DockId[]] => [name as string, (ids as DockId[]).filter(id => found(id, name as string))])
+    .filter(([, ids]) => ids.length);
+  const chip = (id: DockId) => <Button key={id} size="xs" data-lab={id} data-lab-pinned={prefs.pins.includes(id) ? "" : undefined}
+    className="px-1.5" variant={on(id) ? "subtle" : "default"} title={`${fullName(id)}${prefs.pins.includes(id) ? " · pinned" : ""} · right-click to ${prefs.pins.includes(id) ? "unpin" : "pin"}`}
+    aria-label={pinning ? `${prefs.pins.includes(id) ? "Unpin" : "Pin"} ${fullName(id)}` : fullName(id)}
+    aria-pressed={pinning ? prefs.pins.includes(id) : on(id)} disabled={!pinning && disabled(id)}
+    onContextMenu={(e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); pin(id); }}
+    onClick={() => (pinning ? pin(id) : press(id))}>{short[id]}</Button>;
+  return <div data-lab-dock="" className="space-y-1">
+    <div className="flex gap-1">
+      <input type="search" aria-label="Find a lab" placeholder="Find a lab…" value={query}
+        className="h-6 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-small text-fg"
+        onChange={e => setQuery(e.target.value)}
+        onKeyDown={e => {
+          e.stopPropagation();
+          if (e.key === "Escape") setQuery("");
+          const first = shown[0]?.[1].find(id => !disabled(id));
+          if (e.key === "Enter" && q && first) press(first);
+        }}/>
+      <Button size="xs" data-lab-pin-mode="" variant={pinning ? "subtle" : "ghost"} aria-pressed={pinning}
+        title="Pin favourites: turn on, then press the labs you want kept on top" onClick={() => setPinning(v => !v)}>{pinning ? "Done" : "Pin"}</Button>
+    </div>
+    <div className="flex flex-wrap items-center gap-1">
+      {shown.map(([name, ids]) => {
+        /* a search shows its matches even in a shut group */
+        const shut = !q && !pinning && prefs.shut.includes(name);
+        return <React.Fragment key={name}>
+          <button type="button" data-lab-group={name} aria-expanded={!shut} className="tactile text-small font-semibold text-fg-muted"
+            title={`${shut ? "Show" : "Hide"} ${name}`} onClick={() => save({ ...prefs, shut: flip(prefs.shut, name) })}>
+            {shut ? "▸" : "▾"} {name}{shut ? ` (${ids.length})` : ""}
+          </button>
+          {!shut && ids.map(chip)}
+        </React.Fragment>;
+      })}
+      {!shown.length && <span role="status" className="text-small text-fg-muted">No lab matches.</span>}
+    </div>
+  </div>;
+}
 
 function SandboxLabs({ kit }: Props) {
-  const [active, setActive] = React.useState<keyof typeof labs | null>(null);
+  const [active, setActive] = React.useState<LabId | null>(null);
   const [studioDoc, setStudioDoc] = React.useState<UiLayoutDoc | null>(null);
   const [fpsOn, setFpsOn] = React.useState(false);
   const close = () => setActive(null);
@@ -59,12 +141,8 @@ function SandboxLabs({ kit }: Props) {
     setActive("uiStudio");
   };
   return <>
-    {(Object.keys(labs) as (keyof typeof labs)[]).map(id =>
-      <Button key={id} size="xs" className="w-full" variant={active === id ? "subtle" : "ghost"}
-        disabled={!kit && (id === "mobs" || id === "sniper")} aria-pressed={active === id}
-        onClick={() => setActive(active === id ? null : id)}>{labs[id]}</Button>)}
-    <Button size="xs" className="w-full" variant={fpsOn ? "subtle" : "ghost"} aria-pressed={fpsOn}
-      onClick={() => setFpsOn(v => !v)}>FPS & Stutter HUD{fpsOn ? " · on" : ""}</Button>
+    <LabDock on={id => (id === "fps" ? fpsOn : active === id)} disabled={id => !kit && (id === "mobs" || id === "sniper")}
+      press={id => (id === "fps" ? setFpsOn(v => !v) : setActive(active === id ? null : id))}/>
     {fpsOn && <FpsStutterHud />}
     {active === "mobs" && kit && <IntelligentMobsPanel kit={kit} onClose={close}/>}
     {active === "moon" && <MoonRingLabPanel onClose={close}/>}

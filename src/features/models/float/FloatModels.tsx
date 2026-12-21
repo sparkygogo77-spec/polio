@@ -92,6 +92,8 @@ import { startWoundPlay } from "./woundRound";
 import * as THREE from "three";
 import { attachmentName } from "../anvil/gunParts";
 import { layoutPartLabels, spreadAttachmentPulls, type Vec3 } from "@/features/play/adsViewmodelRules";
+import { useAnvil } from "../anvil/store";
+import { addStep, CycleDriver, cycleFrame, defaultCycle, loadCycle, MAX_SECONDS, MIN_SECONDS, moveStep, removeStep, saveCycle, setSeconds, STEP_KINDS, STEP_LABELS, type CycleAnvil, type CycleConfig, type CycleStage, type StepKind } from "./previewCycle";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -237,6 +239,101 @@ function AttachmentLabels({ getStage, host }: { getStage: () => ModelStage | nul
       {always ? "Labels: always" : "Labels: on hover"}
     </button>
   </>;
+}
+
+/* ───────────── 🔁 PREVIEW CYCLE (J, 20 Dec 2026: "give me the chance to create a cycle gun previews go through") ─────────────
+ * One pill on the console line. It opens the steps (order, seconds, pauses, part spin) with Play, Step and Stop. The clock
+ * and the movement are `previewCycle.ts`; it keeps running with the box shut. */
+function PreviewCycleControl({ getStage, gun, host }: { getStage: () => ModelStage | null; gun: boolean; host: React.RefObject<HTMLDivElement | null> }) {
+  useAnvil((s) => s.rev);
+  const [open, setOpen] = React.useState(false);
+  const [config, setConfig] = React.useState<CycleConfig>(() => (typeof window === "undefined" ? defaultCycle() : loadCycle(ratingStorage)));
+  const [, redraw] = React.useReducer((n: number) => n + 1, 0);
+  const configRef = React.useRef(config);
+  configRef.current = config;
+  const driver = React.useRef<{ anvil: object; d: CycleDriver } | null>(null);
+  /* A dragged slider writes once a frame. */
+  const saving = React.useRef(0);
+  const change = (next: CycleConfig, label: string, record = true) => {
+    const was = configRef.current;
+    if (next === was) return;
+    if (record) customizeUndo.push(`cycle:${label}`, `preview cycle: ${label}`, () => change(was, label, false), true);
+    configRef.current = next;
+    setConfig(next);
+    cancelAnimationFrame(saving.current);
+    saving.current = requestAnimationFrame(() => saveCycle(ratingStorage, configRef.current));
+    if (driver.current?.d.active) getStage()?.wakeFights();
+  };
+  React.useEffect(() => () => { driver.current?.d.stop(); }, []);
+  const stage = getStage(), anvil = stage?.anvil ?? null, now = anvil?.now;
+  const isGun = now ? itemKind(now.name, now.url) === "gun" : gun;
+  if (!isGun) return null;
+  const drive = () => {
+    const st = getStage(), a = st?.anvil;
+    if (!st || !a) return null;
+    if (driver.current?.anvil !== a) {
+      driver.current?.d.stop();
+      driver.current = { anvil: a, d: new CycleDriver(a as unknown as CycleAnvil, st as unknown as CycleStage, () => configRef.current, redraw) };
+    }
+    return driver.current.d;
+  };
+  const d = driver.current?.anvil === anvil ? driver.current?.d : undefined;
+  const run = d?.active ? d.run : null;
+  const running = run?.status === "playing" || run?.status === "stepping";
+  const at = run ? cycleFrame(config, run, d!.clipSeconds) : null;
+  const ready = !!now;
+  const btn = "tactile inline-flex shrink-0 items-center justify-center rounded-md px-1.5 text-[11.5px] font-semibold text-white disabled:opacity-40";
+  const skin = (hot: boolean): React.CSSProperties => ({ height: 22, background: hot ? "rgba(127,232,255,.3)" : "rgba(255,255,255,.08)", border: `1px solid ${hot ? "#7fe8ff" : "rgba(255,255,255,.2)"}` });
+  return (
+    <span data-preview-cycle={run?.status ?? "idle"} data-preview-step={at?.kind ?? ""} className="relative inline-flex shrink-0 items-center gap-1"
+      onKeyDown={(e) => { if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); } }}>
+      <button type="button" data-preview-cycle-open="" aria-expanded={open} className={btn} style={{ ...skin(open || !!run), height: 24 }}
+        title="Preview cycle: choose what the gun goes through, then play, pause or step it" onClick={() => setOpen(!open)}>
+        Cycle{at ? ` · ${STEP_LABELS[at.kind]}` : ""}
+      </button>
+      {/* in the view's top-left corner, clear of the anvil's own box along the bottom */}
+      {open && host.current ? createPortal(
+        <div data-preview-cycle-panel="" role="dialog" aria-label="Preview cycle" className="absolute flex w-[290px] flex-col gap-1.5 rounded-lg p-2 text-white"
+          style={{ left: 50, top: 40, maxHeight: "max(220px, min(calc(100% - 290px), 460px))", cursor: "default", background: "rgba(10,6,20,.95)", border: "1px solid rgba(255,255,255,.2)", zIndex: 40 }}>
+          <div className="flex flex-wrap items-center gap-1">
+            <button type="button" data-preview-cycle-play="" disabled={!ready} className={btn} style={skin(running)}
+              onClick={() => { const x = drive(); if (!x) return; if (running) x.pause(); else x.play(); }}>{running ? "Pause" : run ? "Resume" : "Play"}</button>
+            <button type="button" data-preview-cycle-next="" disabled={!ready} className={btn} style={skin(false)} title="Play just the next step, then hold" onClick={() => drive()?.stepOnce()}>Step</button>
+            <button type="button" data-preview-cycle-stop="" disabled={!run} className={btn} style={skin(false)} onClick={() => d?.stop()}>Stop</button>
+            <button type="button" data-preview-cycle-spin="" aria-pressed={config.spin} className={btn} style={skin(config.spin)} title="Floating parts turn in place"
+              onClick={() => change({ ...config, spin: !config.spin }, "part spin")}>Spin parts</button>
+            <button type="button" data-preview-cycle-loop="" aria-pressed={config.loop} className={btn} style={skin(config.loop)} title="Start again after the last step"
+              onClick={() => change({ ...config, loop: !config.loop }, "loop")}>Loop</button>
+          </div>
+          {!ready ? <p role="status" className="m-0 text-[11px] text-white/70">The gun needs to be on the anvil: switch the backdrop to Sandbox.</p>
+            : d?.active && at?.kind === "reload_floating" && !d.clipSeconds ? <p role="status" className="m-0 text-[11px] text-white/70">This gun has no reload clip: it tips over and back.</p> : null}
+          <ol className="m-0 flex min-h-0 flex-1 list-none flex-col gap-1 overflow-y-auto p-0 pb-1">
+            {config.steps.map((s, i) => (
+              <li key={i} data-preview-cycle-row={s.kind} aria-current={run?.index === i ? "step" : undefined} className="rounded px-1.5 py-0.5"
+                style={{ background: run?.index === i ? "rgba(127,232,255,.18)" : "rgba(255,255,255,.05)" }}>
+                <div className="flex items-center gap-1 text-[11px]">
+                  <span className="min-w-0 flex-1 truncate">{i + 1}. {STEP_LABELS[s.kind]}</span>
+                  <span className="tabular-nums text-white/70">{s.seconds.toFixed(1)}s</span>
+                  <button type="button" aria-label={`Move step ${i + 1} up`} disabled={i === 0} className="tactile px-1 disabled:opacity-30" onClick={() => change(moveStep(config, i, -1), "order")}>↑</button>
+                  <button type="button" aria-label={`Move step ${i + 1} down`} disabled={i === config.steps.length - 1} className="tactile px-1 disabled:opacity-30" onClick={() => change(moveStep(config, i, 1), "order")}>↓</button>
+                  <button type="button" aria-label={`Remove step ${i + 1}`} disabled={config.steps.length < 2} className="tactile px-1 disabled:opacity-30" onClick={() => change(removeStep(config, i), "remove")}>×</button>
+                </div>
+                <input type="range" aria-label={`Seconds for step ${i + 1}, ${STEP_LABELS[s.kind]}`} min={MIN_SECONDS[s.kind]} max={MAX_SECONDS} step={0.1} value={s.seconds}
+                  className="m-0 block h-3 w-full" style={{ accentColor: "#7fe8ff" }} onChange={(e) => change(setSeconds(config, i, Number(e.target.value)), `step ${i + 1} seconds`)} />
+              </li>
+            ))}
+          </ol>
+          <div className="flex items-center gap-1">
+            <select aria-label="Add a step" data-preview-cycle-add="" value="" className="min-w-0 flex-1 rounded bg-black/60 px-1 text-[11px] text-white" style={{ height: 22, border: "1px solid rgba(255,255,255,.2)" }}
+              onChange={(e) => { if (e.target.value) change(addStep(config, e.target.value as StepKind), "add"); }}>
+              <option value="">+ Add a step…</option>
+              {STEP_KINDS.map((k) => <option key={k} value={k}>{STEP_LABELS[k]}</option>)}
+            </select>
+            <button type="button" data-preview-cycle-reset="" className={btn} style={skin(false)} onClick={() => change(defaultCycle(), "reset")}>Reset to defaults</button>
+          </div>
+        </div>, host.current) : null}
+    </span>
+  );
 }
 
 function FloatModelView({ m, zoom, selected, focused, side = false }: { m: FloatModel; zoom: number; selected: boolean; focused: boolean; side?: boolean }) {
@@ -463,7 +560,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     const el = wrap.current;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
-      if (e.target instanceof Element && e.target.closest("[data-gallery-rating]")) return;
+      if (e.target instanceof Element && e.target.closest("[data-gallery-rating], [data-preview-cycle-panel]")) return;
       if ((e.ctrlKey || e.metaKey) && !focused) return;
       e.preventDefault();
       e.stopPropagation();
@@ -901,6 +998,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           <button type="button" data-model-round-desk-open="" aria-pressed={desk && !panel} aria-label="Round: pick a part, recolour it, mix and submit" title="Round: press a part to pick it, recolour it, put it in your mix, submit the round"
             className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: desk && !panel ? "rgba(79,240,143,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
             onClick={() => { if (desk && !panel) setDesk(false); else { if (panel) { setPanel(false); closeMarkup(); } setDesk(true); } }}><Palette className="size-3.5" />Round</button>
+          {/* 🔁 PREVIEW CYCLE: the gun showcase J orders himself */}
+          {session ? <PreviewCycleControl getStage={getStage} host={wrap} gun={!!m.url && itemKind(m.name, m.url) === "gun"} /> : null}
           <button type="button" data-model-record={rec ? "on" : "off"} aria-pressed={rec} aria-label={rec ? "Stop recording" : "Record"} title={rec ? "Stop: the recording goes into your terminal" : "Record your moves, their speed, your strokes and stills"}
             className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: rec ? "rgba(255,59,59,.4)" : "rgba(255,255,255,.08)", border: rec ? "1px solid #ff4d4d" : "1px solid rgba(255,255,255,.2)" }}
             onClick={() => (rec ? void stopRec() : startRecording({ id: m.id, name: m.name, project: m.project?.name, ext: m.ext }, getStage))}>
