@@ -35,6 +35,7 @@ import { useTune, partWords, partOff } from "../models/anvil/tune";
 import { SniperAds } from "./SniperAdsPanel";
 import { postFeel } from "@/features/playtest/feel/bus";
 import { energyAt, shotMotion, shotPattern, shotProfile } from "./shotPattern";
+import type { Caliber } from "./momentumKnockback";
 import { adsPresets, resolveLeftHandOffset, sampleCoupledBreathing, solveAdsViewmodel, stepReloadBar, type Gun as AdsGun } from "./adsViewmodelRules.ts";
 import { generateKickSequence, simulateShot, weapons as recoilWeapons, type Weapon as RecoilWeapon } from "./recoilAndPellets.ts";
 import { detectSpecialWeapon } from "./specialWeaponsFx";
@@ -61,7 +62,7 @@ const v3 = (a: readonly [number, number, number]) => new THREE.Vector3(...a);
 const ACT_CLIP: Record<Exclude<GunAct, null>, string> = { fire: "g_fire", fire_last: "g_fire_last", dry: "g_dry", reload: "g_reload", reload_empty: "g_reload_empty", inspect: "g_inspect" };
 
 /** 🌍 SANDWORLD: where a round went in, its damage at that range and the wound's zone (zombies and villagers take the real numbers). */
-export type GunHit = { point: THREE.Vector3; damage: number; zone?: string; burst?: boolean };
+export type GunHit = { point: THREE.Vector3; damage: number; zone?: string; burst?: boolean; caliber?: Caliber };
 export type GunTarget = { id: string; root: THREE.Object3D; name?: string; alive?: () => boolean; hurt: (dir: [number, number], by?: number, hit?: GunHit) => void };
 export type GunCtx = {
   dt: number;
@@ -100,6 +101,20 @@ export function adsGunOf(name: string): AdsGun {
   if (/mp5|mp40|smg|uzi|thompson|vector/.test(n)) return "mp5";
   if (/m16|m4a|ar.?15|carbine|rifle/.test(n)) return "m16";
   return "m1911";
+}
+/** Momentum follows the weapon even when range or pellet splitting reduces damage. */
+export function gunCaliber(name: string, preset = recoilWeaponOf(name)): Caliber {
+  switch (preset) {
+    case "olympia": case "trench": return "12ga_buck";
+    case "awm": return ".338_awm";
+    case "m16_burst": case "ak74u": case "rifle": return "5.56";
+    case "raygun": case "rpg": return "raygun";
+    case null:
+      if (/wunder|rail[ _-]?gun/i.test(name)) return "raygun";
+      if (/precision|barrett|m82|m107/i.test(name)) return ".338_awm";
+      if (/aks|an-?94|m14|scar[-_ ]?h/i.test(name)) return "5.56";
+  }
+  return "9mm";
 }
 /** Which Wave 9 recoil/pellet profile a gun's name fires as (null: keep the family's own kicks). */
 export function recoilWeaponOf(name: string): RecoilWeapon | null {
@@ -516,7 +531,7 @@ export class GunPlay {
       const fan = buckshotOffsets(recoilAs, Math.min(near?.dist ?? 60, vox?.dist ?? 60), this.state.shots, this.aim, pattern.length);
       if (fan) { pattern = fan.pellets; this.shred.cells = fan.cells; }
     }
-    const shot = { ...deriveBallistics(weaponName, settings, this.state.w.damage, pattern.length), ...settings };
+    const shot = { ...deriveBallistics(weaponName, settings, this.state.w.damage, pattern.length), ...settings, caliber: gunCaliber(weaponName, recoilAs) };
     this.shred.shots++;
     for (const [index, offset] of pattern.entries()) {
       dir.copy(center).addScaledVector(right, offset.x * cone).addScaledVector(up, offset.y * cone).normalize();
@@ -528,7 +543,7 @@ export class GunPlay {
   /** Pellets share one carve budget. Recast from the eye after a break so range falloff
    * stays relative to the muzzle and only the energy left over can hit the next cell. */
   private pellet(eye: THREE.Vector3, dir: THREE.Vector3, ctx: GunCtx, name: string, index: number, count: number, muzzle: THREE.Vector3,
-    shot: GunSettings & ReturnType<typeof deriveBallistics>) {
+    shot: GunSettings & ReturnType<typeof deriveBallistics> & { caliber: Caliber }) {
     const { world, blocks } = ctx;
     const from = eye;
     let retained = 1;
@@ -565,7 +580,9 @@ export class GunPlay {
           /* Split the whole shot across pellets without rounding each share up. Tusk hits deal 0 HP damage but anger the mob. */
           const total = w?.zone === "tusk" ? 0 : retained * damageAt(dist, { ...this.state.w, damage: shot.damage, damage_min: Math.round(shot.damage * .625) }) * (w?.stopped ? 0 : w?.zone === "head" ? this.state.w.headshot_x : 1);
           const dmg = Math.round(total * (index + 1) / count) - Math.round(total * index / count);
-          if (!w?.stopped) hit.creature.hurt([dir.x / n, dir.z / n], shot.canBurst && w?.burst ? 1e6 : dmg / 40, { point: hit.point.clone(), damage: dmg, zone: w?.zone, burst: shot.canBurst && !!w?.burst });
+          if (!w?.stopped) hit.creature.hurt([dir.x / n, dir.z / n], shot.canBurst && w?.burst ? 1e6 : dmg / 40, {
+            point: hit.point.clone(), damage: dmg, zone: w?.zone, burst: shot.canBurst && !!w?.burst, caliber: shot.caliber,
+          });
           this.hits.push({ id: hit.creature.id, dist: Math.round(dist * 10) / 10, damage: dmg, at: performance.now() });
           if (this.hits.length > 20) this.hits.shift();
           this.hitUntil = this.clock + 0.15;

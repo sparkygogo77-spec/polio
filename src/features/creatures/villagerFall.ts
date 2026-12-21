@@ -1,4 +1,9 @@
 import * as THREE from "three";
+import {
+  createBurnState, extinguish, stepBurn, touchFlame, VILLAGER_BURN_SIM_SPEC,
+  type BurnState, type BurnZone, type Contact, type Extinguisher,
+} from "../play/villagerBurn.ts";
+import { simulateShot, type Caliber, type HitZone } from "../play/momentumKnockback.ts";
 
 type Surface = (x: number, z: number) => number | null;
 type Kick = (dir: THREE.Vector3, force: number, hit: THREE.Object3D) => void;
@@ -30,6 +35,67 @@ function lowest(parts: THREE.Mesh[], point: THREE.Vector3) {
 
 /** Fixed-step angular dynamics on the existing voxel pivots. */
 export class Ragdoll {
+  private fire?: BurnState;
+  private burnCarry = 0;
+
+  /** Read the six zones and AI state without starting a simulation on every body. */
+  get burn() { return this.fire; }
+
+  touchFlame(zone: BurnZone) {
+    return touchFlame(this.fire ??= createBurnState(), zone);
+  }
+
+  extinguish(how: Extinguisher) {
+    return !this.fire || extinguish(this.fire, how);
+  }
+
+  /** Use directly outside pose, or pass held contacts to pose. Advance only once per frame. */
+  stepBurn(dt: number, contacts: readonly Contact[] = []) {
+    if (!Number.isFinite(dt) || dt <= 0 || (!this.fire && !contacts.length)) return this.fire;
+    const state = this.fire ??= createBurnState();
+    // The shared simulator rounds each call to whole ticks. Preserve sub-tick frames.
+    const tick = VILLAGER_BURN_SIM_SPEC.tickSeconds;
+    this.burnCarry += dt;
+    const seconds = Math.floor((this.burnCarry + 1e-9) / tick) * tick;
+    this.burnCarry -= seconds;
+    return stepBurn(state, seconds, contacts);
+  }
+
+  /** Direction points away from the shooter. Return velocity and effects for the caller. */
+  recoil(caliber: Caliber, zone: HitZone, direction: { x: number; z: number }, vx = 0, vz = 0) {
+    const hit = simulateShot(caliber, [{ mob: "villager", zone, vx, vz }], direction)[0]!;
+    this.settled = undefined;
+    this.elapsed = 0;
+    const side = direction.x * Math.cos(this.heading) - direction.z * Math.sin(this.heading) < 0 ? -1 : 1;
+    const kick = THREE.MathUtils.clamp(Math.abs(hit.pitch), .5, 4);
+    if (hit.pose === "forward_stumble" || hit.pose === "backward_launch") {
+      const sign = hit.pose === "forward_stumble" ? -1 : 1;
+      if (!this.angle) this.axis.set(direction.z, 0, -direction.x).normalize().multiplyScalar(sign);
+      this.speed += kick;
+      if (sign > 0) this.vy += .6 * kick;
+    }
+    for (const { node, speed } of this.joints) {
+      const name = node.name.toLowerCase();
+      const leg = name.endsWith(" leg") || /^(leg|knee)_/.test(name);
+      const arm = name === "arms" || name.startsWith("arm_");
+      switch (hit.pose) {
+        case "head_snap":
+          if (name === "head") speed.z += side * 8 * kick;
+          break;
+        case "shoulder_spin":
+          if (arm || name === "head") speed.y += side * 7 * kick;
+          break;
+        case "gut_fold":
+          if (leg || name === "head") speed.x += (leg ? -5 : 6) * kick;
+          break;
+        case "leg_buckle":
+          if (leg) speed.x += (name.startsWith("knee") ? 9 : -7) * kick;
+          break;
+      }
+    }
+    return hit;
+  }
+
   private joints: Joint[] = [];
   private axis = new THREE.Vector3();
   private angle = 0;
@@ -213,7 +279,8 @@ export class Ragdoll {
     root.position.y = this.fallY = y;
   }
 
-  pose(dt: number, ground: number, recovery: number, terrain?: Surface, water?: Surface) {
+  pose(dt: number, ground: number, recovery: number, terrain?: Surface, water?: Surface, contacts?: readonly Contact[]) {
+    if (this.fire || contacts?.length) this.stepBurn(dt, contacts);
     if (!terrain && this.settled !== undefined && !recovery) { this.root.position.y = ground + this.settled; return; }
     this.carry += THREE.MathUtils.clamp(dt, 0, .1);
     while (this.carry + 1e-9 >= step && this.elapsed < 2.4) { this.integrate(); this.carry -= step; }
@@ -230,3 +297,5 @@ export class Ragdoll {
     if (this.elapsed >= 2.4 && !recovery) this.settled = this.root.position.y - ground;
   }
 }
+
+export { Ragdoll as VillagerFall };

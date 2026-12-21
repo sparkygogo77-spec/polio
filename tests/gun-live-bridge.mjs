@@ -33,6 +33,35 @@ assert.equal(recoilWeaponOf("m16"), "m16_burst");
 assert.equal(recoilWeaponOf("mystery thing"), null);
 ok("gun names pick their ADS preset and recoil profile");
 
+// The live pellet callback must carry the preset even for tiny damage shares.
+{
+  const { Vector3 } = await import("three");
+  const { defaultsFor, deriveBallistics } = await import("../src/features/play/ballistics.ts");
+  const point = new Vector3(0, 0, -10);
+  for (const [expected, names] of [
+    ["9mm", ["1911", "Glock", "Deagle", "MP5", "mystery thing"]],
+    ["5.56", ["m16", "ak74u", "rifle", "scar-h"]],
+    ["12ga_buck", ["Olympia.glb", "trench", "pump"]],
+    [".338_awm", ["AWM.glb", "l96", "barrett"]],
+    ["raygun", ["Ray Gun", "plasma", "wunderwaffe", "rpg", "railgun"]],
+  ]) for (const name of names) {
+    const caliber = gun.gunCaliber(name);
+    assert.equal(caliber, expected, name);
+    const received = [];
+    const creature = { id: "target", hurt: (_, by, hit) => received.push(hit.caliber) };
+    const play = Object.assign(Object.create(gun.GunPlay.prototype), {
+      cast: () => ({ creature, point, dist: 10 }), tracer() {}, popDamage() {},
+      shred: { pellets: 0 }, hits: [], worn: { tune: { volume: 1 } }, state: { w: { damage: 40, range: 20 } },
+    });
+    const count = shotPattern(name, 0, 0).length;
+    const settings = defaultsFor(name);
+    const shot = { ...settings, ...deriveBallistics(name, settings, 40, count), caliber };
+    for (let i = 0; i < count; i++) play.pellet(new Vector3(), new Vector3(0, 0, -1), {}, name, i, count, new Vector3(), shot);
+    assert.deepEqual(received, Array(count).fill(expected), name);
+  }
+}
+ok("every pellet delivers its weapon's momentum caliber");
+
 // 2. Larger lower-third ADS: 1 from the hip, bigger and under the middle aimed, monotonic
 for (const name of ["1911", "olympia", "m16", "awm", "deagle", "mp5", "ak74u"]) {
   const hip = adsView(name, 0), full = adsView(name, 1);
@@ -140,6 +169,7 @@ ok("existing single-round pattern, falloff and kick tables untouched");
 // 9. The live gun calls the bridge (wired, not just exported)
 {
   const src = readFileSync(new URL("../src/features/play/gun.ts", import.meta.url), "utf8");
+  assert.ok(src.includes("caliber: gunCaliber(weaponName, recoilAs)"));
   for (const call of ["coupledBreath(this.clock", "reloadBarStep(this.reloadBar", "adsView(this.gunName()", "supportHandPush(this.gunName()", "seededKick(recoilAs", "buckshotOffsets(recoilAs"])
     assert.ok(src.includes(call), `gun.ts calls ${call}`);
   assert.ok(!src.includes("idleBreathPose("), "the old split breath is gone");
