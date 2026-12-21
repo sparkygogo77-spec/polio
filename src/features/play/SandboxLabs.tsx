@@ -4,6 +4,8 @@ import { IntelligentMobsPanel } from "./IntelligentMobsPanel";
 import { SniperAdsPanel } from "./SniperAdsPanel";
 import { MoonRingLabPanel } from "./MoonRingLabPanel";
 import { DoomBossCoopPanel } from "./DoomBossCoopPanel";
+import { MomentumLabPanel } from "./MomentumLabPanel";
+import { MpSyncPanel } from "./MpSyncPanel";
 import { FpsStutterHud } from "./FpsStutterHud";
 import * as React from "react";
 import { Button, Slider, Switch } from "@/core/ui";
@@ -20,6 +22,8 @@ const labs = {
   anatomy: "Anatomy Wound Lab",
   moon: "Moon & Ring Lab",
   doomBoss: "Doom Boss Co-op Lab",
+  momentum: "Momentum Knockback Lab",
+  mpSync: "2-Player Sync Harness",
 };
 
 function SandboxLabs({ kit }: Props) {
@@ -29,7 +33,7 @@ function SandboxLabs({ kit }: Props) {
   return <>
     {(Object.keys(labs) as (keyof typeof labs)[]).map(id =>
       <Button key={id} size="xs" className="w-full" variant={active === id ? "subtle" : "ghost"}
-        disabled={!kit && id !== "anatomy" && id !== "moon" && id !== "doomBoss"} aria-pressed={active === id}
+        disabled={!kit && id !== "anatomy" && id !== "moon" && id !== "doomBoss" && id !== "momentum" && id !== "mpSync"} aria-pressed={active === id}
         onClick={() => setActive(active === id ? null : id)}>{labs[id]}</Button>)}
     <Button size="xs" className="w-full" variant={fpsOn ? "subtle" : "ghost"} aria-pressed={fpsOn}
       onClick={() => setFpsOn(v => !v)}>FPS & Stutter HUD{fpsOn ? " · on" : ""}</Button>
@@ -37,6 +41,8 @@ function SandboxLabs({ kit }: Props) {
     {active === "mobs" && kit && <IntelligentMobsPanel kit={kit} onClose={close}/>}
     {active === "moon" && <MoonRingLabPanel onClose={close}/>}
     {active === "doomBoss" && <DoomBossCoopPanel onClose={close}/>}
+    {active === "momentum" && <MomentumLabPanel onClose={close}/>}
+    {active === "mpSync" && <MpSyncPanel onClose={close}/>}
     {(active === "anatomy" || (active === "sniper" && kit)) && createPortal(
       <section aria-label={labs[active]} onKeyDown={e => e.stopPropagation()}
         className="pointer-events-auto fixed right-4 top-14 z-[60] max-h-[80vh] w-88 max-w-[95vw] overflow-auto overscroll-contain rounded-xl border border-border bg-panel p-2 text-plain text-fg shadow-xl">
