@@ -74,9 +74,10 @@ export class NightPack {
       });
     });
   }
-  step(ctx: PlayCtx) {
+  step(ctx: PlayCtx, stunned?: ReadonlyMap<string, number>) {
     for (const mob of [...this.targets]) {
       if (!mob.alive?.() || mob.root.parent !== ctx.scene) { this.remove(mob); continue; }
+      if ((stunned?.get(mob.id) ?? 0) > 0) continue;
       const p = mob.root.position, dx = ctx.eye.x-p.x, dz = ctx.eye.z-p.z;
       const distance = Math.hypot(dx,dz);
       mob.root.rotation.y = Math.atan2(dx,dz);

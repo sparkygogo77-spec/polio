@@ -388,7 +388,7 @@ export class PlayKit {
   /** One drawn frame. Returns true while something moves (the stage keeps drawing). */
   frame(ctx: PlayCtx): boolean {
     const { dt, camera } = ctx;
-    this.night.step(ctx);
+    this.night.step(ctx, this.special.stunned);
     if (this.night.targets.length) {
       const creatures = ctx.creatures;
       ctx = { ...ctx, creatures: () => [...creatures(), ...this.night.targets] };

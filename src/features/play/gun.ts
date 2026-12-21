@@ -35,6 +35,7 @@ import { useTune, partWords, partOff } from "../models/anvil/tune";
 import { SniperAds } from "./SniperAdsPanel";
 import { postFeel } from "@/features/playtest/feel/bus";
 import { energyAt, shotMotion, shotPattern } from "./shotPattern";
+import { detectSpecialWeapon } from "./specialWeaponsFx";
 import { Damage, blastHurt, blastRadius, materialOf, propagate, type Material } from "./shred.ts";
 import { ChipVolume, ChippedBlock, Debris } from "./debris.ts";
 import { FireControl, useBallistics, deriveBallistics, type Ballistics } from "./ballistics";
@@ -380,8 +381,8 @@ export class GunPlay {
   zoom() { return this.ads.sample?.zoom ?? 1 - (1 - 1 / this.worn.tune.zoom) * this.aim; }
 
   private shoot(ctx: GunCtx, settings: GunSettings) {
-    this.audio.play("shot", this.worn.tune.volume, 0.97 + Math.random() * 0.06);
     const weaponName = this.gunName();
+    if (!detectSpecialWeapon(weaponName)) this.audio.play("shot", this.worn.tune.volume, 0.97 + Math.random() * 0.06);
     const motion = shotMotion(weaponName,this.state.shots);
     const kick = Math.max(0, settings.kickScale ?? 1);
     this.recoil.kick(this.aim, motion.rand, this.worn.tune.kick * motion.strength * kick, motion.shape);
