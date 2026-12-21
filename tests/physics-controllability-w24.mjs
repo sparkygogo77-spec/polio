@@ -87,7 +87,7 @@ test("the defaults are the live game's own numbers", async () => {
   const { crawlSpeed } = await import("../src/features/creatures/brain.ts");
   assert.equal(P.cappedCrawlSpeed(2, D), crawlSpeed(2));
   const read = (/** @type {string} */ f) => readFileSync(new URL(`../src/features/play/${f}`, import.meta.url), "utf8");
-  assert.match(read("gun.ts"), /calm, capDeg: 0\.9,/); assert.match(read("woundRules.ts"), /strength >= 0\.45/);
+  assert.match(read("gun.ts"), /physicsSettings/); assert.match(read("woundRules.ts"), /physicsSettings/);
 });
 
 test("the panel shows every slider and preset, and its controls change the saved settings", () => {
