@@ -363,7 +363,10 @@ export class CreatureStage {
     }
     const rear = c.doing === "strike" ? Math.sin(Math.min(1, (0.7 - c.strikeT) / 0.4) * Math.PI) * 0.5 : 0;
     r.head.position.copy(B).addScaledVector(F, 1.55).addScaledVector(U, 0.15 + rear * 0.8);
-    r.head.quaternion.copy(q);
+    /* The eyes face +Z, so local +X is left. Turn right about -Y, then look up about local -X. */
+    r.head.quaternion.setFromRotationMatrix(m.makeBasis(R.clone().negate(), U, F));
+    r.head.rotateY(-c.head.yaw);
+    r.head.rotateX(-c.head.pitch);
     /* 🕳 SIMROOM: the body, the abdomen and the head at the creature's size. */
     r.body.scale.set(1.05 * c.size, 0.7 * c.size, 1.25 * c.size); r.head.scale.setScalar(c.size);
     const eye = c.state === "dead" ? 0x2a2a2a : c.hurt > 0 ? 0xffffff : MOOD_EYE[c.mood] ?? 0xffc71a;

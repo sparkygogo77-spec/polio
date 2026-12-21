@@ -11,6 +11,9 @@ import { SKY } from "../float/light";
 import { loadBody, sheetPaint } from "@/features/creatures/light";
 import { type Look, bodyOf, followOfName, SOLID, partName, fitBox } from "./common";
 import { freeScene } from "./kit";
+import { actorKind, guestKinds, mainKind, modelKinds } from "./places";
+import { canSpawnActor, isBossKind } from "@/features/creatures/biomegen";
+import { onAnvil } from "../anvil/items";
 import type { ModelStage } from "../viewer";
 import { dayFrame } from "../engine/day";
 import { GameLook, LOOK, WIND, keepLook, type SkyWhen } from "../gameLook";
@@ -21,13 +24,15 @@ export async function load(this: ModelStage, src: string | File[], name?: string
   const manager = new THREE.LoadingManager();
   const urls: string[] = [];
   let url: string;
+  let source: string | File;
   if (typeof src === "string") {
+    source = src;
     url = src;
-    this.src = src;
   } else {
     const byName = new Map(src.map((f) => [f.name, f]));
     const main = src.find((f) => /\.(glb|gltf)$/i.test(f.name));
     if (!main) throw new Error("No .glb or .gltf among the files");
+    source = main;
     manager.setURLModifier((u) => {
       const file = byName.get(decodeURIComponent(u.split("/").pop() || ""));
       if (!file) return u;
@@ -42,7 +47,11 @@ export async function load(this: ModelStage, src: string | File[], name?: string
   try {
     /* 🪶 LIGHTMOBS: its light body (same parts, clips and look) when it has one. */
     const gltf = await loadBody(new GLTFLoader(manager), url);
-    this.setModel(gltf.scene, name ?? url.split("/").pop() ?? "model");
+    const label = name ?? url.split("/").pop() ?? "model";
+    if (!this.setModel(gltf.scene, label, source)) {
+      freeScene(gltf.scene);
+      throw new Error("A boss is already in the sandbox.");
+    }
     /* 🏮 MODELBOARD: the Models page plays the file's animation too (it has Play / Pause now). */
     this.play(gltf);
     this.fileCams.clear();
@@ -61,7 +70,43 @@ export async function load(this: ModelStage, src: string | File[], name?: string
 }
 
 
-export function setModel(this: ModelStage, obj: THREE.Object3D, name: string) {
+// applyGuests runs inside the stage's guest queue, before parallel GLB loads.
+// Reserve a slot during those loads so a main-model swap cannot race them.
+const pending = new WeakMap<ModelStage, string[]>();
+function guardGuests(stage: ModelStage) {
+  if (pending.has(stage)) return;
+  const loading: string[] = [];
+  pending.set(stage, loading);
+  const apply = stage.applyGuests.bind(stage);
+  stage.applyGuests = async list => {
+    const kept = new Map(stage.guests.map(g => [g.id, g]));
+    const active = [mainKind(stage)];
+    for (const entry of list) {
+      const g = kept.get(entry.id);
+      if (g && g.url === entry.url && !g.item) active.push(actorKind(g.name, g.url));
+    }
+    try {
+      const allowed = list.filter(entry => {
+        if (kept.get(entry.id)?.url === entry.url || onAnvil(entry.name, entry.url)) return true;
+        const kind = actorKind(entry.name, entry.url);
+        const force = (entry as { force?: boolean }).force;
+        if (!canSpawnActor(kind, active, { force })) return false;
+        if (isBossKind(kind)) { active.push(kind); loading.push(kind); }
+        return true;
+      });
+      return await apply(allowed);
+    } finally { loading.length = 0; }
+  };
+}
+
+export function setModel(this: ModelStage, obj: THREE.Object3D, name: string, source: string | File | null = null) {
+  // The old root is replaced, so it does not count against its successor.
+  const kind = actorKind(name, typeof source === "string" ? source : source?.name);
+  const active = [...guestKinds(this), ...(pending.get(this) ?? [])];
+  if (!canSpawnActor(kind, active, { force: obj.userData.force === true })) return false;
+  guardGuests(this);
+  modelKinds.set(obj, kind);
+  this.src = typeof source === "string" ? source : null;
   if (this.root) {
     this.scene.remove(this.root);
     this.restoreLooks();
@@ -100,6 +145,7 @@ export function setModel(this: ModelStage, obj: THREE.Object3D, name: string) {
   this.sun.dress(obj);
   this.reset();
   this.dirty = true;
+  return true;
 }
 
 

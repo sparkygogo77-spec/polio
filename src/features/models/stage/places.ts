@@ -12,6 +12,7 @@ import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } fro
 import * as THREE from "three";
 import { GenWorld } from "../genWorld";
 import { PlaceWorld } from "../placeWorld";
+import { canSpawnActor, isBossKind } from "@/features/creatures/biomegen";
 import { LOOK } from "../gameLook";
 import { savedSettings, savedSize } from "@/features/creatures/sizes";
 import { standing } from "@/features/sizechart/measure";
@@ -25,6 +26,27 @@ import type { ModelStage } from "../viewer";
 import { makePerson } from "./anvil";
 import { keepOnLand, landOf, looseWorld, nearestRoom, roomFor, type Land, type World } from "@/features/world/world";
 
+
+/** Labels and GLB paths can identify the same actor in different ways. */
+export function actorKind(name: string, url?: string | null): string {
+  let path = url ?? "";
+  try { path = new URL(path, "http://local").searchParams.get("path") ?? decodeURIComponent(path.split(/[?#]/)[0] ?? ""); }
+  catch { /* Keep the original label for malformed local URLs. */ }
+  const labels = [name, path.split(/[\\/]/).pop(), /(?:^|[\\/])creatures[\\/]([^\\/]+)/i.exec(path)?.[1]]
+    .map(label => (label ?? "").replace(/[^a-z0-9]+/gi, "_"));
+  return labels.find(isBossKind) ?? name;
+}
+
+// Keep the file identity even when a dropped model has a custom display name.
+export const modelKinds = new WeakMap<THREE.Object3D, string>();
+
+export function mainKind(stage: ModelStage): string {
+  return (stage.root && modelKinds.get(stage.root)) ?? actorKind(stage.name, stage.src);
+}
+
+export function guestKinds(stage: ModelStage): string[] {
+  return stage.guests.filter(g => !g.item).map(g => actorKind(g.name, g.url));
+}
 
 export function makeGrid(this: ModelStage, size: number) {
   /* Blender's floor: grey lines, a red X axis and a green Y axis (Blender's Y is -Z here). */
@@ -148,6 +170,18 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
   this.gen?.dispose();
   /* 💬 SANDWORDS (🧫 SIMTEST: every loaded place had creepers and villagers only, no animals): the old ground's animals go */
   preyFieldOf(this.scene).reset();
+  // Only the main model and guests survive a place change. Reserve each accepted
+  // spawn immediately, without mutating the saved place or its spawn list.
+  const active = [mainKind(this), ...guestKinds(this)];
+  const admit = (name: string, force = false) => {
+    const kind = actorKind(name);
+    if (!canSpawnActor(kind, active, { force })) return false;
+    if (isBossKind(kind)) active.push(kind);
+    return true;
+  };
+  const mobs = (file as PlaceFile & { mobs?: { kind: string; force?: boolean }[] } | null)?.mobs;
+  if (file && mobs) file = { ...file, mobs: mobs.filter(m => admit(m.kind, m.force)) } as PlaceFile;
+  else if (kinds) kinds = kinds.filter(k => admit(k));
   const gen = file ? new PlaceWorld(file, kinds) : new GenWorld(w.water ? "sea" : "land");
   this.gen = gen;
   this.scene.add(gen.group);
