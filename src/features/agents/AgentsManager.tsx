@@ -180,6 +180,8 @@ import { listOpenNow, openList, shutList, useListOpen } from "@/features/rounds/
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 /** 🪪 CARD mark 1: the chat's terminal box at most this tall (about ten lines); it scrolls past that. */
 const TERMINAL_H = 160;
+/** 🧹 WAVE22: an open pane's feed fills out in one press: room for about two dozen lines before it scrolls. */
+const OPEN_FEED_H = TERMINAL_H * 3;
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 /** 🧹 PANEL3: the size of a tab-row icon. */
 const ICON: React.CSSProperties = { width: 13, height: 13 };
@@ -544,6 +546,18 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   /* 📡 FEEDLINE 2 (J, 26 Nov, AGENTS mark 1: "clicking on the box it becomes way too large for nothing in it"): a press
      on the head only folds or opens the card; the terminal box opens from the terminal line alone. */
   const flipHere = () => onFlip();
+  /* 🧹 WAVE22 (J: "theres also some issues with expanding a chat pane, theres one click at the top then one in the bottom of the
+     pane to get it to fully fill out"): one press opens the pane whole. Its chat box opens with it (Words off only quiets
+     shut panes), its feed gets the room of an open pane, and the column scrolls so the whole pane is in view, foot and all.
+     The same one press folds it. */
+  const wasFull = React.useRef(full);
+  React.useEffect(() => {
+    const grew = full && !wasFull.current;
+    wasFull.current = full;
+    if (!grew || peek) return;
+    const id = requestAnimationFrame(() => me.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }));
+    return () => cancelAnimationFrame(id);
+  }, [full, peek]);
   /* 🖥 CPANEL7: the pane's name wears its look (colour, font) by name, live: the right-click hue / font menu writes it. */
   const headLook = usePartLook(`head:${chat.id}`);
   /* 🔤 PANELFONT (J, 10 Dec: "i picked the ones i liked and sized and colored them appropriately, make them the default …
@@ -787,11 +801,11 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
       {/* 🧩 PANELCLICK (J, 11 Dec 08:56: "clicking lower on it did this and it cant be reclosed, give me only one expand option
           thats for the whole pane"): the box no longer opens on its own from the status lines; it is the open pane's, and a
           press anywhere on the pane (not on a key or the line J types in) opens or closes the whole pane. */}
-      {words && full ? (
-        <div data-chat-box="open" className="flex min-w-0 flex-col" style={{ gap: 4 }}>
+      {full ? (
+        <div data-chat-box="open" data-words={words ? "on" : "off"} className="flex min-w-0 flex-col" style={{ gap: 4 }}>
           {/* 📡 FEEDLINE 3: open, the same feed whole (it scrolls, newest at the bottom), its PC use at its foot. */}
           <div style={chatTextStyle(textPrefs, 11 / 13)} data-card-terminal="" data-manager-pane-past={feedLines.length}>
-            <FeedBox lines={feedLines} open working={glow === "work"} ask={feedAsk} maxHeight={TERMINAL_H + 60} tail={<li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>} />
+            <FeedBox lines={feedLines} open working={glow === "work"} ask={feedAsk} maxHeight={OPEN_FEED_H} tail={<li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>} />
           </div>
           {bar}
           {chat.prompt ? (
