@@ -12,6 +12,8 @@ import { Conversation } from "./Conversation";
 import * as React from "react";
 import { useUsageSnapshot } from "../coordpanel/UsageStrip";
 import { classifyModel, isRunning, models, pct, valid, type Session } from "./modelUsage";
+import { CoordGroupChat, useHighlightListener } from "../coordpanel/CoordGroupChat";
+import { OPEN_PANEL_EVENT, withPinnedProviders } from "../coordpanel/groupChatModel";
 
 type ProviderQuota = {
   id: string; name: string; icon: string; colour: string; model: string;
@@ -30,7 +32,12 @@ type BoxId = "live" | "quotas" | "groupchat" | "panes";
 const MODE_KEY = "polio.cpanel.allinone.mode.v1";
 const ORDER_KEY = "polio.cpanel.allinone.order.v1";
 const FOLD_KEY = "polio.cpanel.allinone.fold.v1";
+const CHAT_VIEW_KEY = "polio.cpanel.allinone.chatview.v1";
+const CHAT_H_KEY = "polio.cpanel.allinone.chath.v1";
+type ChatView = "agents" | "notes";
 const EmbeddedChat=React.memo(function EmbeddedChat(){return <Conversation embedded now={Date.now()}/>});
+/** Which area a box is, for the shipped-work edge trace (`polio:highlight-target`). */
+const HIGHLIGHT_OF: Record<BoxId, string> = { live: "live", quotas: "usage", groupchat: "groupchat", panes: "panes" };
 const DEFAULT_ORDER: BoxId[] = ["groupchat", "live", "quotas", "panes"];
 const BOX_TITLES: Record<BoxId, string> = {
   live: "Live Running LLMs",
@@ -54,10 +61,14 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   const [overBox, setOverBox] = React.useState<BoxId | null>(null);
   const [showInactive, setShowInactive] = React.useState(false);
   const usage = useUsageSnapshot();
-  const providers = (usage.providers ?? []) as ProviderQuota[];
+  const providers = withPinnedProviders((usage.providers ?? []) as ProviderQuota[]);
   const chats = (usage.chats ?? []) as UsageChat[];
   const [filter, setFilter] = React.useState("all");
   const [showStartCards, setShowStartCards] = React.useState(false);
+  const [chatView, setChatView] = React.useState<ChatView>("agents");
+  const [chatH, setChatH] = React.useState(620);
+  const chatBox = React.useRef<HTMLDivElement>(null);
+  useHighlightListener();
 
   React.useEffect(() => {
     try {
@@ -67,8 +78,43 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
       if (Array.isArray(savedOrder) && savedOrder.length === DEFAULT_ORDER.length && DEFAULT_ORDER.every((x) => savedOrder.includes(x))) setOrder(savedOrder);
       const savedFold = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}") as Record<string, boolean>;
       if (savedFold && typeof savedFold === "object") setFolded(savedFold);
+      const savedView = localStorage.getItem(CHAT_VIEW_KEY);
+      if (savedView === "agents" || savedView === "notes") setChatView(savedView);
+      const savedH = Number(localStorage.getItem(CHAT_H_KEY));
+      if (savedH >= 260 && savedH <= 1600) setChatH(savedH);
     } catch { /* ignore */ }
   }, []);
+
+  /* A shipped-work thumbnail asks for its panel: unfold that box so the edge trace has something to run round. */
+  React.useEffect(() => {
+    const open = (e: Event) => {
+      const panel = (e as CustomEvent<{ panel?: string }>).detail?.panel;
+      const box: BoxId | null = panel === "usage" ? "quotas" : panel === "chat" || panel === "questions" ? "groupchat" : null;
+      if (!box) return;
+      setFolded((f) => {
+        if (!f[box]) return f;
+        const next = { ...f, [box]: false };
+        try { localStorage.setItem(FOLD_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+        return next;
+      });
+      if (panel === "usage") setFilter("all");
+    };
+    window.addEventListener(OPEN_PANEL_EVENT, open);
+    return () => window.removeEventListener(OPEN_PANEL_EVENT, open);
+  }, []);
+  /* The chat box keeps the height J drags it to. */
+  React.useEffect(() => {
+    const el = chatBox.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let t = 0;
+    const ro = new ResizeObserver(() => {
+      window.clearTimeout(t);
+      t = window.setTimeout(() => { const h = Math.round(el.getBoundingClientRect().height); if (h >= 260) { try { localStorage.setItem(CHAT_H_KEY, String(h)); } catch { /* ignore */ } } }, 300);
+    });
+    ro.observe(el);
+    return () => { ro.disconnect(); window.clearTimeout(t); };
+  }, [chatView, folded.groupchat]);
+  const pickChatView = (v: ChatView) => { setChatView(v); try { localStorage.setItem(CHAT_VIEW_KEY, v); } catch { /* ignore */ } };
 
   const pickMode = (m: Mode) => {
     setMode(m);
@@ -116,7 +162,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   const renderBox = (id: BoxId) => {
     const isFolded = !!folded[id];
     const shell = (accent: string, badge: React.ReactNode, body: React.ReactNode) => (
-      <div key={id} data-allinone-box={id}
+      <div key={id} data-allinone-box={id} data-highlight-target={HIGHLIGHT_OF[id]}
         onDragOver={(e) => { if (!dragBox) return; e.preventDefault(); if (overBox !== id) setOverBox(id); }}
         onDragLeave={() => { if (overBox === id) setOverBox(null); }}
         onDrop={(e) => { if (!dragBox) return; e.preventDefault(); dropOn(id); }}
@@ -215,7 +261,20 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
     }
 
     if (id === "groupchat") {
-      return shell("rgba(96,165,250,.32)", null, <EmbeddedChat/>);
+      const views = ([["agents", "✦ Agents"], ["notes", "✎ Notes"]] as const);
+      return shell("rgba(96,165,250,.32)", (
+        <span className="flex gap-1" style={{ textTransform: "none", letterSpacing: 0 }}>
+          {views.map(([v, label]) => <button key={v} type="button" data-chat-view={v} aria-pressed={chatView === v} onClick={() => pickChatView(v)}
+            title={v === "agents" ? "Coordinator & agent messages: colours, effort, shipped previews, Code/Doc tabs, threads" : "Your notes to Neon/Astra and their replies"}
+            style={{ padding: "1px 7px", borderRadius: 999, fontSize: 10, fontWeight: 800, cursor: "pointer", border: `1px solid ${chatView === v ? "#60a5fa" : "rgba(255,255,255,.15)"}`, background: chatView === v ? "rgba(37,99,235,.35)" : "transparent", color: chatView === v ? "#fff" : "#94a3b8" }}>
+            {label}</button>)}
+        </span>
+      ), (
+        /* A definite, draggable height: the feed inside fills it and scrolls to its very last question. */
+        <div ref={chatBox} data-allinone-chatbox={chatView} style={{ display: "flex", flexDirection: "column", minHeight: 260, height: `min(${chatH}px, calc(100dvh - 120px))`, maxHeight: "calc(100dvh - 80px)", resize: "vertical", overflow: "hidden" }}>
+          {chatView === "agents" ? <CoordGroupChat fill /> : <EmbeddedChat />}
+        </div>
+      ));
     }
 
     // "panes"
@@ -249,7 +308,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   };
 
   return (
-    <section data-allinone-cpanel={mode} className="flex flex-col gap-2" style={{ font: "12px/1.4 Inter, system-ui, sans-serif", color: "#eef2ff" }}>
+    <section data-allinone-cpanel={mode} className="flex min-h-0 flex-col gap-2" style={{ font: "12px/1.4 Inter, system-ui, sans-serif", color: "#eef2ff", paddingBottom: 40, scrollPaddingBottom: 40 }}>
       {/* Layout switcher (A-D) + drag hint */}
       <div data-cp-top="" className="flex flex-wrap items-center gap-1" style={{ padding: "4px 6px", borderRadius: 10, background: "rgba(10,14,28,.85)", border: "1px solid rgba(255,255,255,.14)" }}>
         <b style={{ fontSize: 11.5, marginRight: 4, color: "#7dd3fc" }}>Command Hub</b>

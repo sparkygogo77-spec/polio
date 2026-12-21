@@ -11,13 +11,23 @@ import { useAnswers } from "../replies/NoteTicks";
 import { HELPER_ORIGIN } from "../context";
 import { keepSentNotes, loadSentNotes, useSentNotes } from "../coordpanel/sentNotes";
 import { saveSmall } from "@/core/keepSmall";
+import { EFFORT_INFO, MODEL_INFO, bubbleColorFor, effortOf, loadBubbleColors, modelKeyOfWords, type ColorMap } from "../coordpanel/groupChatModel";
 
 const key = "polio.group.style.v1";
 type Style = {color:string;size:number};
-const defaults = (name:string):Style => ({
-  size:16, color:name==="Neon"?"#70baff":name.startsWith("Astra")?"#c6acff":name==="You"?"#7ae9c2":
-    ["#ffcd89","#ff9ebb","#7edce6","#ddbcff","#a7db86"][[...name].reduce((n,c)=>n+c.charCodeAt(0),0)%5]!
-});
+/** Each model keeps the colour J picked for it in the C-Panel group chat (🎨 Colors), so a speaker reads the same everywhere. */
+const defaults = (name:string, models:ColorMap={}):Style => {
+  const model = name==="You" ? "j" : modelKeyOfWords(name);
+  return {size:16, color:model?bubbleColorFor(model,models):
+    ["#ffcd89","#ff9ebb","#7edce6","#ddbcff","#a7db86"][[...name].reduce((n,c)=>n+c.charCodeAt(0),0)%5]!};
+};
+/** The little effort mark in a message's corner: bars and low/med/high/xhigh, the words on hover. */
+function Effort({text}:{text:string}){
+  const e=effortOf({text});
+  if(!e)return null;
+  const info=EFFORT_INFO[e];
+  return <span data-effort-badge={e} title={info.words} style={{float:"right",marginLeft:6,padding:"0 5px",borderRadius:99,fontSize:9,fontWeight:900,textTransform:"uppercase",color:info.color,border:"1px solid "+info.color+"88"}}>{"▮".repeat(info.bars)} {info.label}</span>;
+}
 export const astraName = (name?:string) => name?.match(/Astra A\d+/i)?.[0] ?? "Astra A1";
 
 export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:string}={}){
@@ -29,6 +39,7 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
  const [layout,setLayout]=React.useState(start);
  const [now,tick]=React.useState(Date.now);
  const [styles,setStyles]=React.useState<Record<string,Style>>({});
+ const [models,setModels]=React.useState<ColorMap>({});
  const [thread,openThread]=React.useState("");
  const [drafts,writeDraft]=React.useState<Record<string,string>>({});
  const [notice,notify]=React.useState("");
@@ -41,6 +52,7 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
    loadSentNotes();
    try{markSeen(Number(localStorage.getItem("astra.seen"))||0)}catch{}
    try {const data=JSON.parse(localStorage.getItem(key)??"{}");if(data&&typeof data==="object")setStyles(data)}catch{}
+   try {setModels(loadBubbleColors(localStorage))}catch{}
    const id=setInterval(()=>tick(Date.now()),5000);return ()=>clearInterval(id);
  },[]);
  const chats=feed?.coordinators.flatMap(c=>c.chats).filter(c=>!c.archived&&!c.hidden)??[];
@@ -89,9 +101,9 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
    return {id:"#"+a.n,n:a.n,thread:rootOf(a.words)||(sentNote&&(rootOf(sentNote.text)||sentNote.id))||"#"+a.n,at:a.at,who,text:a.words.replace(/^Astra(?: A\d+)? · /i,""),meta:"#"+a.n+(a.done?" · Done":" · Open")};
   })
  ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
- const speakers=Array.from(new Set([name,"Neon","You",...active.map(a=>a.name),...rows.map(r=>r.who)]));
+ const speakers=Array.from(new Set([name,"Neon",MODEL_INFO.opus.name,"You",...active.map(a=>a.name),...rows.map(r=>r.who)]));
  const [person,pick]=React.useState(name);
- const style=(who:string)=>styles[who]??defaults(who);
+ const style=(who:string)=>styles[who]??defaults(who,models);
  const edit=(patch:Partial<Style>)=>{
    const next={...styles,[person]:{...style(person),...patch}};
    setStyles(next);saveSmall(key,JSON.stringify(next));
@@ -165,7 +177,7 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
   {notice&&<div role="status" style={{color:"#90e9dc",padding:5}}>{notice}</div>}
   <div style={{maxHeight:"33vh",overflowY:"auto",overscrollBehavior:"contain"}}>
    {shown.slice(0,limit).map(r=><details key={r.id} data-speaker={priv?"":r.who} open style={{margin:"6px 0",marginLeft:r.who==="You"?"8%":0,marginRight:r.who==="You"?0:"8%",padding:"5px 8px",background:"#1b2739",borderRadius:8}}>
-     <summary style={{cursor:"pointer"}}>{tag(r.who,r.who==="You"?"●":r.who==="Neon"?"◆":"✦")} <small style={{color:"#bfcce1"}}>{scrub(priv,r.meta)} · {new Date(r.at).toLocaleString()}</small></summary>
+     <summary style={{cursor:"pointer",borderLeft:"3px solid "+style(r.who).color,paddingLeft:6}}><Effort text={r.text+" "+r.meta}/>{tag(r.who,r.who==="You"?"●":r.who==="Neon"?"◆":/opus/i.test(r.who+r.meta)?MODEL_INFO.opus.icon:"✦")} <small style={{color:"#bfcce1"}}>{scrub(priv,r.meta)} · {new Date(r.at).toLocaleString()}</small></summary>
      <div style={{overflowWrap:"anywhere",whiteSpace:"pre-wrap",color:r.who==="Neon"?style(r.who).color:undefined}}><MessageWords mine={r.who==="You"}>{scrub(priv,r.text)}</MessageWords></div>
      <div style={{display:"flex",gap:5,marginTop:6}}>
        {!thread&&<button type="button" onClick={()=>{openThread(r.thread);notify("");more(25)}}>Reply · {rows.filter(x=>x.thread===r.thread).length}</button>}
