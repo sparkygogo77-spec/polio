@@ -12,7 +12,7 @@ export type Where = "anvil" | "ground" | "pond" | "place";
 const pathOf = (url: string) => { try { return new URL(url, "http://x").searchParams.get("path") ?? url; } catch { return url; } };
 export const isDuel = (url: string) => /(^|[\\/])_duels[\\/]/i.test(decodeURIComponent(pathOf(url)));
 export const isPond = (url: string) => isDuel(url) && /croc/i.test(decodeURIComponent(pathOf(url)));
-export const isSeaVessel = (url: string) => /hijacked|superyacht|yacht/i.test(decodeURIComponent(pathOf(url)));
+export const isSeaVessel = (url: string) => /hijacked|superyacht|yacht|cruise|battleship|warship|galleon|boat/i.test(decodeURIComponent(pathOf(url)));
 /** "…/_duels/duel_trex_mammoth.glb" → "trex_mammoth". */
 export const fightOf = (url: string): string | null => (isDuel(url) ? (/duel_([a-z0-9_]+?)\.glb/i.exec(decodeURIComponent(pathOf(url)))?.[1]?.toLowerCase() ?? null) : null);
 export function whereOf(items: readonly { name: string; url: string; clip?: string; sound?: string }[]): Where {
@@ -76,27 +76,54 @@ export const clearR = (a: Arena, n: number) => ringR(a, n) + Math.max(6, a.reach
 /** A spot of the seeded world whose land round it, out to `r`, is the fight's own: level for a land fight, deep for the sea. */
 export function arenaSpot(a: Arena, seed: number, r: number): { x: number; z: number } {
   let best = { x: 0, z: 0, s: 1e9 };
+  let seaFallback = { x: 0, z: 0, hi: 1e9 };
   for (const reach of [2600, 6000]) {
     for (let x = -reach; x <= reach; x += 64) for (let z = -reach; z <= reach; z += 64) {
       if (!a.biomes.includes(biomeAt(seed, x, z))) continue;
       let own = 0, lo = 1e9, hi = -1e9;
-      for (let i = 0; i < 16; i++) { const t = (i / 16) * Math.PI * 2, u = x + Math.cos(t) * r, v = z + Math.sin(t) * r, h = heightAt(seed, u, v); if (a.biomes.includes(biomeAt(seed, u, v))) own++; lo = Math.min(lo, h); hi = Math.max(hi, h); }
+      for (let i = 0; i < 16; i++) {
+        const t = (i / 16) * Math.PI * 2;
+        for (const rad of a.sea ? [r * 0.5, r] : [r]) {
+          const u = x + Math.cos(t) * rad, v = z + Math.sin(t) * rad, h = heightAt(seed, u, v);
+          if (rad === r && a.biomes.includes(biomeAt(seed, u, v))) own++;
+          lo = Math.min(lo, h); hi = Math.max(hi, h);
+        }
+      }
       const h0 = heightAt(seed, x, z);
-      /* land: above the sea all round; sea: deep enough to swim in all round */
-      if (a.sea ? hi > SEA - 8 : lo < SEA + 1 || h0 < SEA + 1) continue;
-      const s = (16 - own) * 4 + (a.sea ? 0 : hi - lo);
+      hi = Math.max(hi, h0);
+      if (a.sea && hi < seaFallback.hi) seaFallback = { x, z, hi };
+      /* land: above the sea all round; sea: deep enough to float vessels all round */
+      if (a.sea ? hi > SEA - 3 : lo < SEA + 1 || h0 < SEA + 1) continue;
+      const s = (16 - own) * 4 + (a.sea ? hi - SEA : hi - lo);
       if (s < best.s) best = { x, z, s };
     }
     if (best.s < 1e9) break;
   }
-  return best;
+  return best.s < 1e9 ? best : (a.sea && seaFallback.hi < 1e9 ? { x: seaFallback.x, z: seaFallback.z } : best);
 }
 
 /** The land of a fight: its own biome, a clearing (or open water) in the middle of it. The middle is the sandbox's 0, 0. */
 export function arenaPlace(a: Arena, n: number, seed = 11): GenPlace & { level: number } {
   const C = clearR(a, n), size = Math.min(256, Math.ceil(2 * (C + 30) / 16) * 16), at = arenaSpot(a, seed, C);
   const f = generatePlace(seed, at.x, at.z, size, { id: `arena_${a.id}_${n}_${seed}`, name: a.name });
-  if (a.sea) return Object.assign(f, { level: SEA + 1 - f.sea, mobs: [] });
+  if (a.sea) {
+    /* Guarantee open deep ocean across the entire vessel basin so no yacht/boat ever beaches on shore or islands */
+    const idx = (i: number, j: number, k: number) => (j * f.d + k) * f.w + i;
+    const pid = (s: string) => { const m = `minecraft:${s}`; let p = f.palette.indexOf(m); if (p < 0) p = f.palette.push(m) - 1; return p; };
+    const air = pid("air"), water = pid("water"), sand = pid("sand"), gravel = pid("gravel");
+    const seaJ = Math.max(4, Math.min(f.h - 2, f.sea - f.y0));
+    const bedJ = Math.max(1, seaJ - 10);
+    for (let k = 0; k < f.d; k++) for (let i = 0; i < f.w; i++) {
+      for (let j = seaJ + 1; j < f.h; j++) f.cells[idx(i, j, k)] = air;
+      for (let j = bedJ + 1; j <= seaJ; j++) f.cells[idx(i, j, k)] = water;
+      const topBed = f.cells[idx(i, bedJ, k)]!;
+      const name = f.palette[topBed] ?? "";
+      if (/air$|water|grass|dirt|leaves|log|sand/.test(name)) {
+        f.cells[idx(i, bedJ, k)] = hash(seed, i, k, 9) < 0.35 ? gravel : sand;
+      }
+    }
+    return Object.assign(f, { level: SEA + 1 - f.sea, mobs: [] });
+  }
   const ox = Math.floor(f.w / 2), oz = Math.floor(f.d / 2), idx = (i: number, j: number, k: number) => (j * f.d + k) * f.w + i;
   const solid = (p: number) => { const s = f.palette[p]!; return /grass_block/.test(s) || !/air$|water|leaves|log|grass$|fern|flower|poppy|dandelion|bush|cane|cactus|tulip|daisy|orchid|cornflower|bluet|allium|lily|seagrass|kelp|vine|mushroom|azalea|snow$/.test(s); };
   const groundJ = (i: number, k: number) => { for (let j = f.h - 1; j >= 0; j--) if (solid(f.cells[idx(i, j, k)]!)) return j; return 0; };
