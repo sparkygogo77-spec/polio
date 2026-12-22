@@ -18,7 +18,7 @@ import { hear, load } from "@/features/soundear/ear";
 import { PlaceWorld } from "@/features/models/placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
 import { placeSeed, newSeed } from "./store";
-import { BACK, ledges, pondPlace, pondR, whereOf, isDuel, arenaOf, arenaPlace, clearR, ringR, spotsOf, type Arena, type Ledge, type Where } from "./scene";
+import { BACK, ledges, pondPlace, pondR, whereOf, isDuel, isSeaVessel, arenaOf, arenaPlace, clearR, ringR, spotsOf, type Arena, type Ledge, type Where } from "./scene";
 import { Cast } from "./cast";
 import { arrivalScale, isGiantModel, selectArrivalActors } from "@/features/creatures/giant";
 
@@ -475,6 +475,7 @@ export class RoundStand {
         const own = again || items.filter((x) => x.url === c.item.url).length > 1 ? copyOf(g.scene) : g.scene;
         this.fill(c, own, g.animations);
         if (isDuel(c.item.url)) this.setDuel(c);
+        else if (isSeaVessel(c.item.url)) { c.inner.position.set(0, 0, 0); if (c.item.clip) c.shot?.play(c.item.clip, true); }
         c.box.visible = true;
       } catch (e) { c.bad = (e as Error).message; }
       this.size(); this.compare(); this.onChange?.(); st.wakeFights();

@@ -11,13 +11,15 @@ import { onAnvil } from "../models/anvil/items.ts";
 export type Where = "anvil" | "ground" | "pond" | "place";
 const pathOf = (url: string) => { try { return new URL(url, "http://x").searchParams.get("path") ?? url; } catch { return url; } };
 export const isDuel = (url: string) => /(^|[\\/])_duels[\\/]/i.test(decodeURIComponent(pathOf(url)));
-export const isPond = (url: string) => isDuel(url) && /croc/i.test(pathOf(url));
+export const isPond = (url: string) => isDuel(url) && /croc/i.test(decodeURIComponent(pathOf(url)));
+export const isSeaVessel = (url: string) => /hijacked|superyacht|yacht/i.test(decodeURIComponent(pathOf(url)));
 /** "…/_duels/duel_trex_mammoth.glb" → "trex_mammoth". */
 export const fightOf = (url: string): string | null => (isDuel(url) ? (/duel_([a-z0-9_]+?)\.glb/i.exec(decodeURIComponent(pathOf(url)))?.[1]?.toLowerCase() ?? null) : null);
 export function whereOf(items: readonly { name: string; url: string; clip?: string; sound?: string }[]): Where {
   /* 🔊 SOUNDEAR: a sound is judged close up on its one move, so its model stands over the anvil, framed */
   if (items.some((x) => x.sound)) return "anvil";
   if (items.length && items.every((x) => isPond(x.url))) return "pond";
+  if (items.length && items.every((x) => isSeaVessel(x.url))) return "place";
   /* 🎪 SANDSTAGE2: every other fight has a place of its own too, when the round is all one fight */
   const f = items.length ? fightOf(items[0]!.url) : null;
   if (f && items.every((x) => fightOf(x.url) === f)) return "place";
@@ -58,6 +60,7 @@ const ARENAS: Record<string, Omit<Arena, "id">> = {
   zombie_villager: { name: "The field edge", sea: false, biomes: ["plains", "savanna"], reach: 8, gap: 6 },
 };
 export function arenaOf(url: string): Arena | null {
+  if (isSeaVessel(url)) return { id: "hijacked_sea", name: "The open ocean", sea: true, biomes: ["deep_ocean", "ocean"], reach: 58, gap: 44 };
   const id = fightOf(url); if (!id) return null;
   const a = ARENAS[id] ?? { name: "The clearing", sea: false, biomes: ["plains", "forest", "savanna", "steppe"] as Biome[], reach: 16, gap: 9 };
   return { id, ...a };
