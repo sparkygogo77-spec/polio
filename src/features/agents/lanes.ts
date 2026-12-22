@@ -256,6 +256,29 @@ export const rowId = (x: Record<string, unknown>): string => {
 /** 🧩 SETPICK 4 part G4: what a row with no chat yet (`pending:…`) says in place of "Started by coordinator N". */
 export const NOT_STARTED = "Not started yet";
 const START_LINE = /^\s*started\b[^.]*\bby\b[^.]*\.?\s*$/i;
+/**
+ * ⚡ ROWSONLY: one chat of the feed, or null when it can't be read. A row that did not change comes back as the very same
+ * object (lanesDelta.ts), so it is read once and its chat kept; a chat is never changed in place, only copied.
+ */
+const chatOf = new WeakMap<object, LaneChat | null>();
+function readChat(x: Record<string, unknown> | null): LaneChat | null {
+  if (!x || typeof x !== "object") return null;
+  let chat = chatOf.get(x);
+  if (chat === undefined) { chat = readChatRow(x); chatOf.set(x, chat); }
+  return chat;
+}
+function readChatRow(x: Record<string, unknown>): LaneChat | null {
+  /* ☀️ SUNMERGE: a chat in state `merge` has finished and waits to merge: read as done, marked to merge. */
+  const read = x ? stateOf(x.state) : null, toMerge = read === "merge", id = x ? rowId(x) : "";
+  if (!x || !id || !read) return null;
+  const history = readHistory(x.history), sentAt = typeof x.sentAt === "number" ? x.sentAt : null;
+  /* 🧩 SETPICK 4 part G4 (J, 27 Nov: "what is the grey panel for"): a row with no chat yet says so, not who started it. */
+  const notYet = id.startsWith("pending:") && read !== "done" && read !== "merge";
+  const startWords = (v: unknown) => { const t = words(v); return notYet && (!t.trim() || START_LINE.test(t)) ? NOT_STARTED : t; };
+  const veer = readVeer((x as { veered?: unknown; veer?: unknown }).veered ?? (x as { veer?: unknown }).veer);
+  return { id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: shown(words(x.emoji)), note: startWords(x.note), last: startWords(x.last),
+    kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.kit) ? { kit: words(x.kit) } : {}), ...(typeof x.cardNo === "number" ? { cardNo: x.cardNo } : {}), ...(words(x.after) ? { after: words(x.after) } : {}), ...(words(x.assume) ? { assume: words(x.assume) } : {}), ...(words(x.alt) ? { alt: words(x.alt) } : {}), ...(Array.isArray(x.skills) ? { skills: (x.skills as unknown[]).filter((k): k is string => typeof k === "string").slice(0, 6) } : {}), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...(words(x.namedAt) ? { namedAt: words(x.namedAt) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}), ...(read !== "done" && !toMerge && readStuck(x.stuck) ? { stuck: readStuck(x.stuck)! } : {}), ...(veer ? { veer } : {}), ...(words(x.prompt) ? { prompt: words(x.prompt) } : {}) };
+}
 /** The feed as the coordinator wrote it, or null when it isn't one. A chat it can't read is left out, never guessed at. */
 export function readFeed(raw: unknown): LanesFeed | null {
   const r = raw as { coordinators?: unknown; decisions?: unknown } | null;
@@ -264,18 +287,7 @@ export function readFeed(raw: unknown): LanesFeed | null {
   for (const c of r.coordinators as Record<string, unknown>[]) {
     if (!c || typeof c.id !== "string" || !Array.isArray(c.chats)) continue;
     const chats: LaneChat[] = [];
-    for (const x of c.chats as Record<string, unknown>[]) {
-      /* ☀️ SUNMERGE: a chat in state `merge` has finished and waits to merge: read as done, marked to merge. */
-      const read = x ? stateOf(x.state) : null, toMerge = read === "merge", id = x ? rowId(x) : "";
-      if (!x || !id || !read) continue;
-      const history = readHistory(x.history), sentAt = typeof x.sentAt === "number" ? x.sentAt : null;
-      /* 🧩 SETPICK 4 part G4 (J, 27 Nov: "what is the grey panel for"): a row with no chat yet says so, not who started it. */
-      const notYet = id.startsWith("pending:") && read !== "done" && read !== "merge";
-      const startWords = (v: unknown) => { const t = words(v); return notYet && (!t.trim() || START_LINE.test(t)) ? NOT_STARTED : t; };
-      const veer = readVeer((x as { veered?: unknown; veer?: unknown }).veered ?? (x as { veer?: unknown }).veer);
-      chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: shown(words(x.emoji)), note: startWords(x.note), last: startWords(x.last),
-        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.kit) ? { kit: words(x.kit) } : {}), ...(typeof x.cardNo === "number" ? { cardNo: x.cardNo } : {}), ...(words(x.after) ? { after: words(x.after) } : {}), ...(words(x.assume) ? { assume: words(x.assume) } : {}), ...(words(x.alt) ? { alt: words(x.alt) } : {}), ...(Array.isArray(x.skills) ? { skills: (x.skills as unknown[]).filter((k): k is string => typeof k === "string").slice(0, 6) } : {}), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...(words(x.namedAt) ? { namedAt: words(x.namedAt) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}), ...(read !== "done" && !toMerge && readStuck(x.stuck) ? { stuck: readStuck(x.stuck)! } : {}), ...(veer ? { veer } : {}), ...(words(x.prompt) ? { prompt: words(x.prompt) } : {}) });
-    }
+    for (const x of c.chats as Record<string, unknown>[]) { const chat = readChat(x); if (chat) chats.push(chat); }
     coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note), ...(words(c.colour) ? { colour: words(c.colour) } : {}), ...(words(c.seat) ? { seat: words(c.seat) } : {}) });
   }
   const need = coordinators.reduce((n, c) => n + c.chats.filter((x) => x.state === "need").length, 0);
@@ -426,25 +438,36 @@ function readSets(r: Record<string, unknown>, options: RoundOption[], decisions:
 /** The feed's `iterations[]`: the options that have a picture; a round with none is left out. `decisions`: the feed's questions as written, for the rounds they name. */
 export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
   if (!Array.isArray(raw)) return [];
-  return (raw as Record<string, unknown>[]).flatMap((r) => {
-    if (!r || typeof r.id !== "string" || !Array.isArray(r.options)) return [];
-    const livePart = r.live && typeof r.live === "object" ? words((r.live as { part?: unknown }).part).trim() : "";
-    const options = (r.options as Record<string, unknown>[]).flatMap((o) => {
-      const picture = underHandovers(words(o?.picture));
-      const crop = readCrop(o?.crop), variant = livePart ? words(o?.variant).trim() : "";
-      /* 🧩 SETPICK 4 item 8: in a live round an option with a variant counts even before its picture is made. */
-      const glb = /\.(glb|gltf)$/i.test(words(o?.glb).trim()) ? words(o?.glb).trim() : "";
-      return o && typeof o.key === "string" && (pictureKind(picture) || variant || glb) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}), ...(glb ? { glb, ...(words(o?.model).trim() ? { model: words(o?.model).trim() } : {}) } : {}), /* 🗳 ROUNDTIDY: an option's clip counts with or without a model take (its emote shows from it). */ ...(words(o?.clip).trim() ? { clip: words(o?.clip).trim() } : {}), ...roundWords(o), ...(words(o?.new).trim() ? { fresh: words(o?.new).trim() } : {}), ...(o?.feel && typeof o.feel === "object" ? { feel: o.feel as Record<string, unknown> } : {}), ...(words(o?.sound).trim() ? { sound: words(o?.sound).trim() } : {}), ...(partsOf(o?.attachment).length ? { parts: partsOf(o?.attachment) } : {}) }] : [];
-    });
-    /* The pick is the round's `pick`, or (lane rules, 18 Nov) the option marked `pick: true`. */
-    const marked = (r.options as Record<string, unknown>[]).find((o) => o && o.pick === true && typeof o.key === "string");
-    const crop = readCrop(r.crop), drawing = underHandovers(words(r.drawing));
-    if (!options.length) return [];
-    const sets = readSets(r, options, decisions);
-    const chosen = sets.length > 1 ? (sets.every((x) => x.chosen) ? sets.map((x) => x.chosen).join(", ") : "") : plainChosen(r.chosen);
-    const note = words(r.note).trim() || (r.chosen && typeof r.chosen === "object" && !Array.isArray(r.chosen) ? words((r.chosen as { note?: unknown }).note).trim() : "");
-    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen, sets, ...(chosen && words(r.closedWhy).trim() ? { closedWhy: words(r.closedWhy).trim() } : {}), ...(note ? { note } : {}), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}), ...(livePart ? { live: { part: livePart } } : {}) }] : [];
+  /* ⚡ ROWSONLY: a round whose row is the same object, beside the same questions (its sets read them), is read once. */
+  const asked: unknown[] = Array.isArray(decisions) ? decisions : [decisions];
+  if (asked.length !== roundsBeside.asked.length || asked.some((d, i) => d !== roundsBeside.asked[i])) roundsBeside = { asked: [...asked], read: new WeakMap() };
+  const known = roundsBeside.read;
+  return (raw as (Record<string, unknown> | null)[]).flatMap((r) => {
+    if (!r || typeof r !== "object") return [];
+    let got = known.get(r);
+    if (!got) { got = readRound(r, decisions); known.set(r, got); }
+    return got;
   });
+}
+let roundsBeside: { asked: unknown[]; read: WeakMap<object, PictureRound[]> } = { asked: [], read: new WeakMap() };
+function readRound(r: Record<string, unknown>, decisions: unknown): PictureRound[] {
+  if (typeof r.id !== "string" || !Array.isArray(r.options)) return [];
+  const livePart = r.live && typeof r.live === "object" ? words((r.live as { part?: unknown }).part).trim() : "";
+  const options = (r.options as Record<string, unknown>[]).flatMap((o) => {
+    const picture = underHandovers(words(o?.picture));
+    const crop = readCrop(o?.crop), variant = livePart ? words(o?.variant).trim() : "";
+    /* 🧩 SETPICK 4 item 8: in a live round an option with a variant counts even before its picture is made. */
+    const glb = /\.(glb|gltf)$/i.test(words(o?.glb).trim()) ? words(o?.glb).trim() : "";
+    return o && typeof o.key === "string" && (pictureKind(picture) || variant || glb) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}), ...(glb ? { glb, ...(words(o?.model).trim() ? { model: words(o?.model).trim() } : {}) } : {}), /* 🗳 ROUNDTIDY: an option's clip counts with or without a model take (its emote shows from it). */ ...(words(o?.clip).trim() ? { clip: words(o?.clip).trim() } : {}), ...roundWords(o), ...(words(o?.new).trim() ? { fresh: words(o?.new).trim() } : {}), ...(o?.feel && typeof o.feel === "object" ? { feel: o.feel as Record<string, unknown> } : {}), ...(words(o?.sound).trim() ? { sound: words(o?.sound).trim() } : {}), ...(partsOf(o?.attachment).length ? { parts: partsOf(o?.attachment) } : {}) }] : [];
+  });
+  /* The pick is the round's `pick`, or (lane rules, 18 Nov) the option marked `pick: true`. */
+  const marked = (r.options as Record<string, unknown>[]).find((o) => o && o.pick === true && typeof o.key === "string");
+  const crop = readCrop(r.crop), drawing = underHandovers(words(r.drawing));
+  if (!options.length) return [];
+  const sets = readSets(r, options, decisions);
+  const chosen = sets.length > 1 ? (sets.every((x) => x.chosen) ? sets.map((x) => x.chosen).join(", ") : "") : plainChosen(r.chosen);
+  const note = words(r.note).trim() || (r.chosen && typeof r.chosen === "object" && !Array.isArray(r.chosen) ? words((r.chosen as { note?: unknown }).note).trim() : "");
+  return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen, sets, ...(chosen && words(r.closedWhy).trim() ? { closedWhy: words(r.closedWhy).trim() } : {}), ...(note ? { note } : {}), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}), ...(livePart ? { live: { part: livePart } } : {}) }] : [];
 }
 
 /**

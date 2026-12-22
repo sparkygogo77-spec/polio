@@ -39,7 +39,7 @@ import { InstallHelper } from "./connect/InstallHelper";
 import { ACTION_WORDS, DOCK_URL, HELPER_ORIGIN, PART_ACTIONS, START_LINK, checkContext, contextFor, installLine, uninstallLine, type AgentsContext, type PartAction, type PartLike, type SystemLike } from "./context";
 import { readOrbit, useOrbitState } from "./coordpanel/orbit";
 import { closeAction, closeAsk, closeDock, openDock, openManager, pressCoordinator, reachHelper, useAgents } from "./store";
-import { AgentsManager } from "./AgentsManager";
+import { AgentsManager, warmManager } from "./AgentsManagerLazy";
 import { listen } from "./bridge";
 import { dockShown, readHelper, readLanes, startLive, useLive, usePrivate } from "./feed";
 import { HELPER_COLOUR } from "./lanes";
@@ -104,10 +104,12 @@ export function AgentsKey() {
   const cols = useCoordinators();
   const open = useAgents((s) => s.open && !s.manager);
   const left = useAgents((s) => s.left);
-  const helper = useLive((s) => s.helper);
+  /* ⚡ ROWSONLY: asked every 3 s, so only what this key draws; the last answer's time only while there is none. */
+  const helperState = useLive((s) => s.helper.state), helperPaired = useLive((s) => s.helper.paired), lastHeard = useLive((s) => (s.helper.state === "off" || s.helper.state === "checking" ? s.helper.lastHeard : null));
+  const helper = { state: helperState, paired: helperPaired, lastHeard };
   const feed = useLive((s) => s.lanes.feed);
   const now = useNow(30_000);
-  React.useEffect(() => { startLive(); }, []);
+  React.useEffect(() => { startLive(); warmManager(); }, []);
   const first = cols[0] ?? null;
   const rest = cols.slice(1);
   const shownId = open ? (left && cols.some((c) => c.id === left) ? left : first?.id ?? "") : null;

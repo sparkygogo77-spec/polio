@@ -6,16 +6,9 @@
  */
 import * as React from "react";
 import { ModelStage } from "@/features/models/viewer";
-import { modelUrl, readModelList, useModelList } from "../coordpanel/files/data";
+import { modelUrl } from "../coordpanel/files/data";
 import type { PictureRound } from "../lanes";
-import { angleOf, clipFiles, loopSeconds, roundClock, startSeconds, type ClipFile } from "./clips";
-
-/** The round's option files, once the Helper's model list is read (asked for once when a clip round shows). */
-export function useClipFiles(round: PictureRound | null): Record<string, ClipFile> {
-  const list = useModelList((s) => s.list);
-  React.useEffect(() => { if (round) void readModelList(); }, [round]);
-  return React.useMemo(() => (round ? clipFiles(round, list) : {}), [round, list]);
-}
+import { angleOf, loopSeconds, roundClock, startSeconds, type ClipFile } from "./clips";
 
 export function ClipOption({ round, optionKey, picture, file, w, h, on = true, attrs, style, fallback }: { round: PictureRound; optionKey: string; picture: string; file: ClipFile | undefined; w: number; h: number; on?: boolean; attrs?: Record<string, string>; style?: React.CSSProperties; fallback: React.ReactNode }) {
   const host = React.useRef<HTMLDivElement>(null);

@@ -35,7 +35,8 @@ import { EmoteIcon, useEmoteLook } from "../../rounds/EmoteIcon";
 import { closeTags, openTags, useTagsOpen } from "../../rounds/boxRules";
 import { poseTile } from "../../models/poseTile";
 import { TurnTake } from "./TurnTake";
-import { LockedView, OverheadKey } from "@/features/hub/stage/LockedView";
+import { LockedView } from "@/features/hub/stage/LockedViewLazy";
+import { OverheadKey } from "@/features/hub/stage/OverheadKey";
 import type { GridView } from "@/features/hub/stage/body";
 
 export type QOption = { key: string; label: string; desc: string; still: string; take: { name: string; url: string } | null; /** 🦶 GROUNDUP: the clip this option shows. */ clip?: string };

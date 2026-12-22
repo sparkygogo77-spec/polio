@@ -6,6 +6,7 @@ import { requestRound } from "@/features/previews/rounds";
 import { InspoWikiCard } from "../inspo/InspoCard";
 import { LaneSwitch } from "../coordpanel/RedundantPruner";
 import * as React from "react";
+import { readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
 import { useLive, usePrivate } from "../feed";
 import { scrub } from "../privacy";
@@ -321,13 +322,14 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   React.useEffect(()=>{if(loaded)saveSmall(sessionKey,JSON.stringify({draft,quote,target:whoTo}))},[draft,quote,whoTo,loaded]);
   React.useEffect(()=>{
     let live=true;
+    const since=sinceStart();
     const pull=async()=>{
       const version=pollVersion.current;
       try{
-        const r=await fetch(`${HELPER_ORIGIN}/lanes/groupchat`,{cache:"no-store"});
-        if(!r.ok||!live)return;
-        const j=(await r.json()) as {messages?:GroupMsg[];coordinators?:Profile[]};
-        if(!live || version!==pollVersion.current)return;
+        const j=await readSince<{messages?:GroupMsg[];coordinators?:Profile[]}>(`${HELPER_ORIGIN}/lanes/groupchat`,since);
+        if(!live||!j||j==="same")return;
+        /* Passed over for a send of his own: the next read must be whole again. */
+        if(version!==pollVersion.current){since.tag="";return}
         pollVersion.current++;
         if(Array.isArray(j.coordinators))setProfiles(j.coordinators.filter(c=>c?.id));
         if(Array.isArray(j.messages))setGroupMsgs(j.messages);

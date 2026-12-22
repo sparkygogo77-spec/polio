@@ -19,6 +19,7 @@ import { create } from "zustand";
 import { DOCK_URL, HELPER_ORIGIN } from "./context";
 import { PRIVATE_KEY, readPrivate } from "./privacy";
 import { HELPER_POLL_MS, POLL_MS, helperStateOf, readFeed, steadyState, withBeats, type HelperState, type LaneBeat, type LanesFeed } from "./lanes";
+import { readTagged, type Held } from "./lanesDelta";
 import { readCost, type PcCost } from "./manager";
 import { onAccessChange, readAccess } from "./panel/connect";
 import { setInbox } from "./inbox/store";
@@ -98,8 +99,24 @@ let kept: Kept | null = null;
  * and when the page goes away.
  */
 const KEEP_EVERY_MS = 60_000;
+/**
+ * ⚡ ROWSONLY: the whole feed passed Chrome's limit for one site (about 5.2 million characters) in December, so every write
+ * failed and a reload opened on whatever old copy last fitted. What a reload shows first is the open work: the chats in
+ * sight and the rounds still waiting. The archive comes with the first read, a moment later.
+ */
+export function slimRaw(raw: Raw): Raw {
+  const f = raw.feed as { coordinators?: unknown; iterations?: unknown } | null;
+  if (!f || typeof f !== "object") return raw;
+  const { neonPrompts: _prompts, ...rest } = f as Record<string, unknown>;
+  type Row = { archived?: unknown; hidden?: unknown; chosen?: unknown; closedAt?: unknown; chats?: unknown };
+  const rows = (v: unknown) => v as (Row | null)[];
+  return { ...raw, feed: { ...rest,
+    ...(Array.isArray(f.coordinators) ? { coordinators: rows(f.coordinators).map((c) => (c && Array.isArray(c.chats) ? { ...c, chats: rows(c.chats).filter((x) => x && x.archived !== true && x.hidden !== true) } : c)) } : {}),
+    ...(Array.isArray(f.iterations) ? { iterations: rows(f.iterations).filter((r) => r && !r.chosen && !r.closedAt && r.archived !== true) } : {}),
+  } };
+}
 let keptAt = 0, keepTimer: ReturnType<typeof setTimeout> | null = null, keepDirty = false, keepHeard = false;
-function flushKeep() { if (keepTimer) { clearTimeout(keepTimer); keepTimer = null; } if (!keepDirty || !kept) return; keepDirty = false; keptAt = Date.now(); put(KEEP_KEY, JSON.stringify(kept)); }
+function flushKeep() { if (keepTimer) { clearTimeout(keepTimer); keepTimer = null; } if (!keepDirty || !kept) return; keepDirty = false; keptAt = Date.now(); put(KEEP_KEY, JSON.stringify({ ...kept, raw: slimRaw(kept.raw) })); }
 function keep(k: Kept, changed = true) {
   kept = k;
   if (!changed) return;
@@ -164,11 +181,30 @@ export function readRaw(text: string): Raw | null {
   }
   return JSON.parse(text) as Raw | null;
 }
-async function json(url: string): Promise<{ raw: Raw; text: string } | null> {
-  const r = await get(url);
-  if (!r?.ok) return null;
-  const text = await r.text().catch(() => "");
-  try { const raw = readRaw(text); return raw ? { raw, text } : null; } catch { return null; }
+/**
+ * ⚡ ROWSONLY: the answer this page holds, by where it came from. Each read asks for what changed since it (lanesDelta.ts),
+ * a few KB in place of the whole 7 MB; a Helper from before this ignores the question and answers whole, read as before.
+ */
+let held: { url: string; held: Held } | null = null;
+/** One answer read: its feed, and `parts`, the same text as last time when nothing in it changed (its clock aside). */
+export function readAnswer(url: string, text: string): { raw: Raw; parts: string } | "again" | null {
+  if (!/,"tag":"[\w.]+"\}\s*$/.test(text.slice(-90))) { const raw = readRaw(text); return raw ? { raw, parts: sameParts(text) } : null; }
+  const got = readTagged(JSON.parse(text) as Record<string, unknown>, held?.url === url ? held.held : null);
+  if (!got) { held = null; return "again"; }
+  held = { url, held: got.held };
+  const raw = got.answer as unknown as Raw;
+  return { raw, parts: `${got.held.tag} ${JSON.stringify(raw.beats ?? [])}` };
+}
+async function json(url: string): Promise<{ raw: Raw; parts: string } | null> {
+  for (let go = 0; go < 2; go++) {
+    /* The Builder's own route takes it as a header; to the Helper a header would cost a permission ask before every read. */
+    const have = held?.url === url ? held.held.tag : "new";
+    const r = await (url.startsWith("/") ? get(url, { headers: { "x-lanes-have": have } }) : get(`${url}?have=${have}`));
+    if (!r?.ok) return null;
+    const text = await r.text().catch(() => "");
+    try { const got = readAnswer(url, text); if (got !== "again") return got; } catch { held = null; return null; }
+  }
+  return null;
 }
 /**
  * ⚡ CPANELPERF: the part of a read that is not the clock (`now` changes on every read). Both servers answer
@@ -199,13 +235,13 @@ async function readNow(): Promise<void> {
   }
   const base = viaHelper ? `${HELPER_ORIGIN}/lanes/file` : "/api/lanes/file";
   /* ❓ QFIX2: a judgement or an answer given here changes what is folded in, so it counts as a change too. */
-  const parts = read ? sameParts(read.text) + JSON.stringify(hereNow(read.raw.feed)) : "";
+  const parts = read ? read.parts + JSON.stringify(hereNow(read.raw.feed)) : "";
   const was = useLive.getState().lanes;
   if (got && parts === lastParts && was.feed && was.base === base) {
     /* Nothing changed: the same feed object stays, so nothing that reads it draws again; only when it was read moves. */
     keep({ raw: got, base, readAt: Date.now() }, false);
     useLive.setState({ lanes: { ...was, readAt: Date.now(), asked: true } });
-  } else if (got && readFeed(got.feed)) {
+  } else if (got && Array.isArray((got.feed as { coordinators?: unknown } | null)?.coordinators)) { // what readFeed asks of a feed; feedOf below reads it
     lastParts = parts;
     const k: Kept = { raw: got, base, readAt: Date.now() };
     /* Beats alone are not worth writing 4 MB to the browser's store for. */
@@ -262,6 +298,9 @@ export function boardShown(): () => void {
 export async function readCostNow(): Promise<void> {
   const r = await get(`${HELPER_ORIGIN}/lanes/pc`);
   const pc = r?.ok ? readCost(await r.json().catch(() => null)) : null;
+  /* ⚡ ROWSONLY: the same sums again (their time aside) are not worth drawing every pane for. */
+  const was = useLive.getState().cost;
+  if (was.asked && JSON.stringify(was.pc?.owners) === JSON.stringify(pc?.owners) && was.pc?.memTotal === pc?.memTotal) return;
   useLive.setState({ cost: { pc, asked: true } });
 }
 let managers = 0, costTimer: ReturnType<typeof setTimeout> | null = null;

@@ -17,7 +17,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { GripHorizontal, X } from "lucide-react";
 import { create } from "zustand";
-import { AgentsManager } from "./AgentsManager";
+import { AgentsManager } from "./AgentsManagerLazy";
 import { useAgents } from "./store";
 
 export type FloatBox = { x: number; y: number; w: number; h: number };

@@ -43,7 +43,7 @@ import { ASK_URL } from "./Decisions";
 import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, type Crop, type RoundSet } from "./lanes";
 import type { Slide } from "./manager";
 import { LiveBoundary, livePart } from "./live";
-import { ClipOption, useClipFiles } from "./rounds/ClipOption";
+import { ClipOption, useClipFiles } from "./rounds/ClipOptionLazy";
 import { diffOf, followWant, tweakAnswer, type DiffPart } from "./askRow";
 import { setAskTakes } from "./askStore";
 import { DiffNote, DIFF_GLOW_CSS } from "./DiffNote";
@@ -65,13 +65,14 @@ function AskAge({ at, tone }: { at: number; tone: string }) {
   return <span data-swap-age={age} title={`Asked ${age === "now" ? "just now" : `${age} ago`} (${new Date(at).toLocaleString()})`}
     style={{ marginLeft: 8, padding: "0 6px", borderRadius: 5, fontSize: 11, fontWeight: 800, color: "#04121c", background: tone, verticalAlign: "1px", whiteSpace: "nowrap" }}>{age === "now" ? "just now" : `${age} ago`}</span>;
 }
-import { HeldView } from "@/features/models/held/HeldView";
+import { HeldView } from "@/features/models/held/HeldViewLazy";
 import { heldKind, partFile } from "@/features/models/held/fit";
 import { setThree, useSandRounds } from "@/features/sandrounds/store";
 import { askLines, modelTake, setShownOption, useWantOption } from "./shownOption";
 import { askRoundFor } from "@/features/sandrounds/store";
 import { setColumns } from "@/features/models/float/store";
-import { LockedView, OverheadKey } from "@/features/hub/stage/LockedView";
+import { LockedView } from "@/features/hub/stage/LockedViewLazy";
+import { OverheadKey } from "@/features/hub/stage/OverheadKey";
 import type { GridView } from "@/features/hub/stage/body";
 import { openModel as openWorkspaceModel, toWorkspace } from "@/features/models/float/open";
 

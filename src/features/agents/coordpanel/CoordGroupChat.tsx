@@ -7,6 +7,7 @@
 import { InspoWikiCard } from "../inspo/InspoCard";
 import { LaneSwitch } from "../coordpanel/RedundantPruner";
 import * as React from "react";
+import { readSince, sinceStart } from "../since";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { requestRound } from "@/features/previews/rounds";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
@@ -489,14 +490,14 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   React.useEffect(() => setColors(loadBubbleColors(ls())), []);
   const pickColor = (k: ModelKey, c: string | null) => setColors((map) => saveBubbleColor(ls(), map, k, c));
 
-  const pollVersion = React.useRef(0);
+  const pollVersion = React.useRef(0), since = React.useRef(sinceStart());
   const load = React.useCallback(async () => {
     const version = pollVersion.current;
     try {
-      const r = await fetch(`${HELPER_ORIGIN}/lanes/groupchat`, { cache: "no-store" });
-      if (!r.ok) return;
-      const j = (await r.json()) as { coordinators?: CoordProfile[]; messages?: GroupMessage[]; layout?: LayoutKey };
-      if (version !== pollVersion.current) return;
+      const j = await readSince<{ coordinators?: CoordProfile[]; messages?: GroupMessage[]; layout?: LayoutKey }>(`${HELPER_ORIGIN}/lanes/groupchat`, since.current);
+      if (!j || j === "same") return;
+      /* Passed over for a send of his own: the next read must be whole again. */
+      if (version !== pollVersion.current) { since.current.tag = ""; return; }
       pollVersion.current++;
       if (Array.isArray(j.coordinators)) setCoords(j.coordinators);
       if (Array.isArray(j.messages)) setMessages(j.messages);

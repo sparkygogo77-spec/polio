@@ -43,6 +43,7 @@ import { readInbox, type InboxRead } from "./inbox.ts";
 import { foldAnswers, verdictsOf, type SyncedVerdicts } from "./answered.ts";
 import { triesOf } from "./tries.ts";
 import { tagWordsOfPresses } from "../../src/features/verdict/verdictRules.ts";
+import { LanesWriter } from "../../src/features/agents/lanesDelta.ts";
 
 export type LanesFiles = { file: string; beats: string };
 /** `inbox` (📨 INBOX): the Since list, the guides and the Mark up pictures, read beside the feed (`inbox.ts`). */
@@ -158,6 +159,14 @@ export function readLanes(at: LanesFiles, now = Date.now()): LanesRead {
   let inbox: InboxRead | undefined;
   try { inbox = blankKeys(readInbox(dirname(at.file))); } catch { /* the shelf keeps what it has */ }
   return { feed, beats, now, ...(inbox ? { inbox } : {}), ...(tagWords.length ? { tagWords } : {}), ...(verdicts && Object.keys(verdicts).length ? { verdicts } : {}) };
+}
+
+/** ⚡ ROWSONLY: the read as text, only what changed since the answer the Builder holds (`lanesDelta.ts`). One writer per board. */
+const writers = new Map<string, LanesWriter>();
+export function lanesText(at: LanesFiles, have: string, now = Date.now()): string {
+  let w = writers.get(at.file);
+  if (!w) writers.set(at.file, (w = new LanesWriter()));
+  return w.write(readLanes(at, now) as unknown as Record<string, unknown>, have);
 }
 
 /** Reads the canonical ratings map directly from console-presses.json beside lanes.json. */

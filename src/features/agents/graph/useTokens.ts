@@ -15,6 +15,8 @@ export const useTokenStore = create<S>(() => ({ read: null, byId: {} }));
 
 const lastSeen = new Map<string, number>();
 let users = 0, timer: number | null = null, busy = false;
+/** ⚡ ROWSONLY: the Helper answered and the site's own route has no chats (the live site): ask only the Helper, until it stops. */
+let onlyHelper = false;
 
 /** For tests: put a read in place of the feed (window.__tokengraph.seed(read)). */
 export function seedTokens(read: TokensRead) {
@@ -44,16 +46,18 @@ async function pull() {
        no transcripts), which used to end the read before the Helper on J's PC was asked; an empty read now asks the next
        door and is kept only when no door has a chat. */
     let empty: TokensRead | null = null;
-    for (const url of ["/api/lanes/tokens", `${HELPER_ORIGIN}/lanes/tokens`]) {
+    const mine = "/api/lanes/tokens", his = `${HELPER_ORIGIN}/lanes/tokens`;
+    for (const url of onlyHelper ? [his] : [mine, his]) {
       try {
         const r = await fetch(url, { cache: "no-store" });
         if (!r.ok) continue;
         const j = (await r.json()) as TokensRead;
         if (seeded()) return; // a test put its own read in while this one was on its way
-        if (j && j.ok && j.chats.length) { applyPoll(j); return; }
+        if (j && j.ok && j.chats.length) { onlyHelper = url === his; applyPoll(j); return; }
         if (j && j.ok) empty = j;
       } catch { /* the next door */ }
     }
+    onlyHelper = false;
     if (empty?.ok) applyPoll(empty);
     else if (!useTokenStore.getState().read) useTokenStore.setState({ read: { ok: false, error: "Neither this PC's Builder nor the Polio Helper answered." } });
   } finally { busy = false; }

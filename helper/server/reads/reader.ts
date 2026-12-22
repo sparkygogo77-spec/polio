@@ -10,6 +10,9 @@ export type Read = { text: string; bad: boolean };
 type Reply = { id: number; text?: string; bad?: boolean; value?: unknown; error?: string };
 type Wait = { done: (r: Reply) => void; fail: (e: Error) => void };
 
+/** Answers kept to give when a new one is slow. */
+const MOST_KEPT = 24;
+
 export class Reader {
   private w: Worker | null = null;
   private seq = 0;
@@ -44,7 +47,9 @@ export class Reader {
     if (!g || g.gen !== gen) {
       const p = this.ask(name, arg).then((r) => {
         const v = { text: r.text ?? "null", bad: !!r.bad };
-        if ((this.last.get(key)?.gen ?? -1) <= gen) this.last.set(key, { ...v, gen, at: Date.now() });
+        if ((this.last.get(key)?.gen ?? -1) <= gen) { this.last.delete(key); this.last.set(key, { ...v, gen, at: Date.now() }); }
+        /* ⚡ ROWSONLY: each read of the chats asks with another tag, so the oldest answers go instead of piling up. */
+        for (const k of this.last.keys()) { if (this.last.size <= MOST_KEPT) break; this.last.delete(k); }
         return v;
       }).finally(() => { if (this.going.get(key)?.p === p) this.going.delete(key); });
       p.catch(() => { /* whoever waits hears it */ });

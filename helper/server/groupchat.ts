@@ -4,7 +4,7 @@
  * quoted replies, reactions, work/audit refs, and active status-line layout inside the C-Panel.
  */
 import { picturesOf } from "./ext.ts";
-import { mkdirSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, renameSync, writeFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export type CoordRef = { kind: string; id: string; label: string };
@@ -65,6 +65,18 @@ export function readGroupChat(file: string): GroupChatState {
   } catch {
     return emptyState();
   }
+}
+
+/** ⚡ ROWSONLY: the answer as text, made once per write of the file: it is asked for every 2.5 s and was read, parsed and written out each time. */
+let kept: { file: string; mtimeMs: number; size: number; text: string } | null = null;
+export function groupChatText(file: string): string {
+  let st: { mtimeMs: number; size: number } | null = null;
+  try { st = statSync(file); } catch { /* not there yet */ }
+  if (st && kept && kept.file === file && kept.mtimeMs === st.mtimeMs && kept.size === st.size) return kept.text;
+  const text = JSON.stringify({ ok: true, ...readGroupChat(file) });
+  /* A file caught mid-write reads as an empty chat: it is looked at again next time, never kept. */
+  kept = st && st.size > 0 && !text.includes('"coordinators":[],"messages":[]') ? { file, mtimeMs: st.mtimeMs, size: st.size, text } : null;
+  return text;
 }
 
 function writeAtomic(file: string, data: GroupChatState): void {

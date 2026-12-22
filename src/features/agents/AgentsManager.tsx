@@ -1526,8 +1526,10 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const [topH, setTopH] = useTopHeight(RING_TOP_H);
   /* 🎛️ PANEL2: the orbit's fold stands in the head now; shut, its drag edge goes too (no empty line across the panel). */
   const orbitOpen = useOrbitState((s) => s.open);
-  const { feed: read, base } = useLive((s) => s.lanes);
-  const helper = useLive((s) => s.helper);
+  /* ⚡ ROWSONLY: the store's objects are new on every read (3 to 5 s); taking only what is drawn, a quiet board draws nothing. */
+  const read = useLive((s) => s.lanes.feed), base = useLive((s) => s.lanes.base);
+  const helperState = useLive((s) => s.helper.state), helperPaired = useLive((s) => s.helper.paired);
+  const helper = React.useMemo(() => ({ state: helperState, paired: helperPaired }), [helperState, helperPaired]);
   const lanesAsked = useLive((s) => !!s.lanes.asked), lanesReached = useLive((s) => s.lanes.reached);
   const access = useConnect((s) => s.access);
   const cost = useLive((s) => s.cost);

@@ -25,7 +25,6 @@ import { Button } from "@/core/ui/button";
 import { play } from "@/core/audio/engine";
 import { useActions } from "@/core/actions";
 import { useStudio } from "./board/store";
-import { siteSlug, saveZip } from "./exportForCode";
 import { buildExport, exportTarget, exportToRepo, exportZip, planExport, readBranch } from "./send-out/run";
 import { lastExportSays, type ExportMode } from "./send-out";
 import { useBuilds } from "@/features/builds/store";
@@ -78,6 +77,8 @@ export function ExportDialog() {
     try {
       const ex = await buildExport({ mode, library: clean && library, gallery: clean && gallery });
       if (to === "zip") {
+        /* Fetched on the press: it brings the code kit's file texts (kitFiles.ts, 174 KB), and this dialog is on every page. */
+        const { siteSlug, saveZip } = await import("./exportForCode");
         saveZip(await exportZip(ex), `${siteSlug()}-${mode === "exact" ? "exact-look" : "clean-code"}.zip`);
         noteExport(mode, "zip");
         play("confirm");

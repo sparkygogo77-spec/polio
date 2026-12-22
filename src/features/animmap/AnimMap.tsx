@@ -25,7 +25,7 @@ import { DURATIONS, Puppet, takeOf } from "./Puppet";
 import { FpFrame } from "./FpFrame";
 import { extraThings, modelOfExtra, modelOfThing, useMapModels, type MapModel } from "./mapModels";
 import { MovesScreen } from "@/features/hub/stage/MovesScreen";
-import { LockedView } from "@/features/hub/stage/LockedView";
+import { LockedView } from "@/features/hub/stage/LockedViewLazy";
 import { fpHref } from "@/features/hub/FirstPerson";
 import { SoundTrack } from "@/features/sound/SoundTrack";
 import { openDock, useAgents } from "@/features/agents/store";

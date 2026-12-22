@@ -4,7 +4,7 @@
  * Builder said "off". They run in a thread of their own (worker.ts, asked through reader.ts). Reading only.
  */
 import { dirname } from "node:path";
-import { readLanes, type LanesFiles } from "../lanes.ts";
+import { lanesText, readLanes, type LanesFiles } from "../lanes.ts";
 import { readKitsFor } from "../kits.ts";
 import { readUsage } from "../usage.ts";
 import { readWatch, watchDirsFor } from "../watch.ts";
@@ -16,6 +16,8 @@ import { listProjects, type ModelProject } from "../projects.ts";
 
 export const JOBS = {
   lanes: (at: LanesFiles) => readLanes(at),
+  /** ⚡ ROWSONLY: the same read, only the rows that changed since `have`; text already. */
+  lanesSince: (a: { file: string; beats: string; have: string }) => lanesText({ file: a.file, beats: a.beats }, a.have),
   kits: (file: string) => readKitsFor(file),
   usage: (file: string) => readUsage(dirname(file)),
   watch: (file: string) => readWatch(watchDirsFor(file)),

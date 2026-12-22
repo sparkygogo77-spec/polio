@@ -32,23 +32,38 @@ export function takeOf(id: string): { stem: string; n: number } | null {
   return m ? { stem: m[1] ?? "", n: Number(m[2]) } : null;
 }
 
+interface Known { id: string; lane: string; at: number; open: boolean; clips: string[]; take: ReturnType<typeof takeOf>; linked: string }
+const knownRows = new WeakMap<Row, Known>();
+function knownOf(r: Row): Known {
+  let k = knownRows.get(r);
+  if (!k) { const id = str(r.id); k = { id, lane: flat(str(r.lane)), at: timeOf(r), open: open(r), clips: clipsOf(r), take: takeOf(id), linked: str(r.linked) }; knownRows.set(r, k); }
+  return k;
+}
+
 /** Ids of the open rounds a newer round replaces, each with the id of the round that replaces it. */
 export function supersededRounds(rows: unknown): Map<string, string> {
   const out = new Map<string, string>();
   if (!Array.isArray(rows)) return out;
-  const all = (rows as Row[]).filter((r) => r && typeof r.id === "string");
+  /* ⚡ ROWSONLY: each round is worked out once and looked for only among its own chat's rounds (547 rounds were each held
+     against all 547, their names cleaned again every time: 10 ms of every read). */
+  const byLane = new Map<string, Known[]>();
+  const all = (rows as Row[]).filter((r) => r && typeof r.id === "string").map((r) => {
+    const k = knownOf(r), mates = byLane.get(k.lane);
+    if (mates) mates.push(k); else byLane.set(k.lane, [k]);
+    return k;
+  });
   for (const old of all) {
-    if (!open(old)) continue;
-    const id = str(old.id), lane = flat(str(old.lane)), at = timeOf(old), clips = clipsOf(old), take = takeOf(id);
-    const newer = all.filter((y) => y !== old && flat(str(y.lane)) === lane && (timeOf(y) > at || (timeOf(y) === at && (takeOf(str(y.id))?.n ?? 0) > (take?.n ?? 0))));
-    let by: Row | undefined;
+    if (!old.open) continue;
+    const { id, at, clips, take } = old;
+    const newer = (y: Known) => y !== old && (y.at > at || (y.at === at && (y.take?.n ?? 0) > (take?.n ?? 0)));
+    let by: Known | undefined;
     if (clips.length) {
       const need = Math.ceil(clips.length / 2);
-      by = newer.find((y) => { const c = clipsOf(y); return c.length && clips.filter((x) => c.includes(x)).length >= need; });
+      by = byLane.get(old.lane)!.find((y) => newer(y) && y.clips.length > 0 && clips.filter((x) => y.clips.includes(x)).length >= need);
     } else if (take) {
-      by = newer.find((y) => { const t = takeOf(str(y.id)); return !clipsOf(y).length && str(y.linked) === id && !!t && t.stem === take.stem && t.n > take.n; });
+      by = byLane.get(old.lane)!.find((y) => newer(y) && !y.clips.length && y.linked === id && !!y.take && y.take.stem === take.stem && y.take.n > take.n);
     }
-    if (by) out.set(id, str(by.id));
+    if (by) out.set(id, by.id);
   }
   /* A chain (1 → 2 → 3): each points at the newest that replaces it. */
   for (const [k, v] of out) { let to = v, guard = 0; while (out.has(to) && guard++ < 50) to = out.get(to)!; out.set(k, to); }

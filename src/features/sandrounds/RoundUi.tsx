@@ -42,7 +42,7 @@ import { freeCroc } from "./scene";
 import { IconGrid, PictureRound } from "./Board";
 import { closeRound, keepMarksOf, met, markKey, openCards, pressMix, setThree, shutCard, useSandRounds } from "./store";
 import { setCharge } from "@/features/play/charge";
-import { HeldView } from "@/features/models/held/HeldView";
+import { HeldView } from "@/features/models/held/HeldViewLazy";
 import { GunTune } from "@/features/models/held/GunTune";
 import { carried, keepCarried, usePartRates } from "@/features/models/held/partRates";
 import { keepRates, ratesOf, useRates } from "@/features/rounds/rates";

@@ -102,7 +102,8 @@ import { readRefs } from "./refs.ts";
 import { tuneAsksAfter, tuneDirFor, tuneReply } from "./tune.ts";
 import { answerPick, MOB_MAX_BODY, openPicks, resizeModel, startMob } from "./mobmaker.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readMarks, readVerdicts, type LanesFiles } from "./lanes.ts";
-import { groupChatFileFor, postGroupChat, readGroupChat } from "./groupchat.ts";
+import { groupChatFileFor, postGroupChat, groupChatText } from "./groupchat.ts";
+import { sinceText } from "./since.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import type { JarNow } from "./jarNow.ts";
 import { DOORS, PRESS_EXTRA, jarFileAt, jarsDirDefault, readJarsIndex, readJarswapLog, readRunning, readTestRun, readTestRuns, startLane, stopLane, testFrameAt, testviewDirFor, type AgentsLister, type Opener } from "./bridge.ts";
@@ -119,6 +120,7 @@ import { watchDirsFor } from "./watch.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
 import { saveTake, TAKE_MAX } from "./takes.ts";
+import { haveOf } from "../../src/features/agents/lanesDelta.ts";
 import { convert, etagMatches, findBlender, madeGlbOf, modelAt, modelEtag, modelFoldersFile, previewOf, readModelProjects, shelfConfigFor, withShelf } from "./projects.ts";
 import { pullShelf, shelfOnStart, shelfState } from "./gitshelf.ts";
 import { connectRepo, downloadOf, forgetRepo, listLinks, pullRepo, reposFileFor } from "./repos.ts";
@@ -327,8 +329,9 @@ export async function startHelperServer(opts: {
   const refuse = (res: ServerResponse, status: number, error: string) => send(res, status, { ok: false, error });
   /* 🫀 HELPERSTEADY: the long reads run in a thread of their own, so /health and every press are answered meanwhile. */
   const reads = opts.reads ?? new Reader();
-  const sendRead = async (res: ServerResponse, name: JobName, arg: unknown, extra: Record<string, string>) => {
-    const r = await reads.read(name, arg);
+  /** `have`: the Builder says which answer it holds (src/features/agents/since.ts); the same one again is only said to be. */
+  const sendRead = async (res: ServerResponse, name: JobName, arg: unknown, extra: Record<string, string>, have: string | null = null) => {
+    const got = await reads.read(name, arg), r = have && !got.bad ? { ...got, text: sinceText(got.text, have) } : got;
     res.writeHead(r.bad ? 404 : 200, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra });
     res.end(r.text);
   };
@@ -467,7 +470,11 @@ export async function startHelperServer(opts: {
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
         if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
         const gcFile = groupChatFileFor(opts.lanes.file);
-        if (method === "GET") return send(res, 200, { ok: true, ...readGroupChat(gcFile) }, cors);
+        if (method === "GET") {
+          const said = groupChatText(gcFile), has = haveOf(req.url);
+          res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...cors });
+          return void res.end(has ? sinceText(said, has) : said);
+        }
         if (method === "POST") {
           let gb: unknown;
           try { gb = await body(req, MARKUP_MAX_BODY); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
@@ -616,6 +623,8 @@ export async function startHelperServer(opts: {
       }
       if (path === "/feed/status" && method === "GET") return send(res, 200, opts.feed ? { ok: true, ...opts.feed.status() } : { ok: false, error: "this Helper does not send the feed" }, cors);
       if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired, version: opts.installed?.version ?? null, commit: opts.installed?.commit ?? null, doors: DOORS, presses: PRESS_EXTRA, started: HELPER_STARTED }, cors);
+      const have = path === "/lanes" && method === "GET" ? haveOf(req.url) : null; // ⚡ ROWSONLY: what this Builder already holds
+      if (have && opts.lanes) return sendRead(res, "lanesSince", { file: opts.lanes.file, beats: opts.lanes.beats, have }, cors);
       if (path === "/lanes" && method === "GET") return opts.lanes ? sendRead(res, "lanes", { file: opts.lanes.file, beats: opts.lanes.beats }, cors) : send(res, 200, { feed: null, beats: [], now: Date.now() }, cors);
       /* 🌱 GROW: the coordinator's grouping of J's Mark up sends, read-only. */
       if (path === "/lanes/marks" && method === "GET") {
@@ -645,7 +654,7 @@ export async function startHelperServer(opts: {
       /* 📈 GRAPHS: each chat's context and tokens from handovers/usage.json, names and sums only (usage.ts). */
       /* 📈 TOKENGRAPH: each chat's tokens step by step, its turns and what each step did; sums and short words only (feeds/tokens.ts). */
       if (path === "/lanes/tokens" && method === "GET") return opts.lanes ? sendRead(res, "tokens", opts.lanes.file, cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
-      if (path === "/lanes/usage" && method === "GET") { if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors); return sendRead(res, "usage", opts.lanes.file, cors); }
+      if (path === "/lanes/usage" && method === "GET") { if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors); return sendRead(res, "usage", opts.lanes.file, cors, haveOf(req.url)); }
       /* 📄 DOCOPEN: one document a chat wrote, whole, read only (docFile.ts). */
       if (path === "/lanes/doc" && method === "GET") {
         if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);

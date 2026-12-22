@@ -8,7 +8,8 @@
  * At most MAX_TURN views are drawn (all on one 3D context); the rest are named under the grid.
  */
 import * as React from "react";
-import { LockedView, OverheadKey } from "@/features/hub/stage/LockedView";
+import { LockedView } from "@/features/hub/stage/LockedViewLazy";
+import { OverheadKey } from "@/features/hub/stage/OverheadKey";
 import type { GridView } from "@/features/hub/stage/body";
 import { optionLabel } from "./paneQuestionText";
 

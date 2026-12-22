@@ -5,6 +5,7 @@
  */
 import * as React from "react";
 import { HELPER_ORIGIN } from "../context";
+import { readSince, sinceStart } from "../since";
 import { useLive } from "../feed";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { tok } from "../graph/tokenLay";
@@ -15,24 +16,31 @@ const READ_MS = 4_000, RED = "#ff6b6b", INK = "#e9e4f5", DIM = "#8c85a0";
 
 // Multiple open coordinator panels share a single Helper request.
 let pending: Promise<UsageFeed> | undefined;
+/* ⚡ ROWSONLY: 609 KB every 4 s was nearly always the same list: the Helper says so in a few bytes, and the last one stands. */
+const since = sinceStart();
+let latest: UsageFeed = {};
 let requested = 0, fetching = false;
 export function useUsageSnapshot() {
   const [raw, setRaw] = React.useState<UsageFeed>({});
   React.useEffect(() => {
-    let on = true, snapshot: UsageFeed = {};
+    let on = true, snapshot: UsageFeed = {}, drawn: UsageFeed | null = null;
     const seen = new Map<string, number>();
     const read = async () => {
       if (document.hidden) return;
       if (!pending || (!fetching && Date.now() - requested >= READ_MS - 1000)) {
         fetching = true;
         requested = Date.now();
-        pending = fetch(`${HELPER_ORIGIN}/lanes/usage`, { cache: "no-store", signal: AbortSignal.timeout(10000) })
-          .then(async r => r.ok ? (await r.json()) ?? {} : {}).catch(() => ({})).finally(() => { fetching = false; });
+        pending = readSince<UsageFeed>(`${HELPER_ORIGIN}/lanes/usage`, since, { signal: AbortSignal.timeout(10000) })
+          .then(j => j === "same" ? latest : (latest = j ?? {})).catch(() => ({})).finally(() => { fetching = false; });
       }
       const request = pending;
       const data = await request;
       if (on && request === pending && Object.keys(data).length) {
-        snapshot = recentUsage(snapshot, data, seen, Date.now());
+        const now = Date.now();
+        /* The very list drawn already: its rows were seen again just now, and nothing draws. */
+        if (data === drawn) { for (const id of seen.keys()) seen.set(id, now); return; }
+        drawn = data;
+        snapshot = recentUsage(snapshot, data, seen, now);
         setRaw(snapshot);
       }
     };
