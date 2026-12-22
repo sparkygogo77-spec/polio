@@ -10,7 +10,7 @@ import { openPage, isWorkspacePath } from "@/core/shell/workspacePages";
 import { focusFloating } from "@/features/models/float/store";
 import { useSandbox } from "@/features/creatures/sandbox";
 import { openWideInSandbox } from "@/features/hub/pane/panels";
-import { openMod, useMod } from "@/features/hub/ModPage";
+import { openMod, useMod } from "@/features/hub/modStore";
 import { openInterface } from "@/features/hub/InterfacePage";
 import { openDock, useAgents } from "@/features/agents/store";
 import { openMarkup } from "@/features/markup/store";

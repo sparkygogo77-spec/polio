@@ -43,6 +43,8 @@ export class GenWorld {
   /** 🌍 SANDWORLD: one water look shared by every chunk's water squares (named gen_water). */
   private waterMat = waterMaterial();
   private at = "";
+  /** ⚡ ROWSONLY: far chunks still to build, nearest last: one a frame, so crossing a border does not hold a frame for five. */
+  private waiting: string[] = [];
   built = 0;
   /** 🌊 SIMVIEW2 (J, 2 Dec: "generate as big of an area as i need"): how many chunks out from the middle are built. */
   radius = RADIUS;
@@ -80,7 +82,9 @@ export class GenWorld {
     if (n === this.radius) return false;
     this.radius = n;
     this.at = "";
-    return this.follow(x, z);
+    this.follow(x, z);
+    while (this.buildNext());
+    return true;
   }
 
   /** 🗺 MAP2: the square of ground that is built, in metres (the chunks round the one the camera is in), or null before the first build. */
@@ -91,7 +95,7 @@ export class GenWorld {
   }
 
   /** 🧹 SANDFIX (J, 6 Dec: fish "all the way outside the rendered world size area"): is this spot on a chunk that is built and drawn? */
-  onMap(x: number, z: number): boolean { return this.chunks.has(`${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`); }
+  onMap(x: number, z: number): boolean { const k = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`; return this.chunks.has(k) || this.waiting.includes(k); }
   /** The ground's top under a spot (a block's top face; whole blocks). */
   groundAt(x: number, z: number): number { return this.world.heightAt(x, z); }
   /** 🌊 SIMVIEW3: the water's top (y) everywhere it is wet. */
@@ -107,17 +111,31 @@ export class GenWorld {
   }
 
   /** Chunks round this spot built (water with them), far ones freed. Cheap when the spot stays in its chunk. */
-  follow(x: number, z: number): boolean {
+  follow(x: number, z: number, whole = false): boolean {
     const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
-    if (key === this.at) return false;
+    if (key === this.at) return this.buildNext();
     this.at = key;
+    const first = whole || !this.chunks.size;
     const want = new Set(chunksAround(x, z, this.radius).map(([a, b]) => `${a},${b}`));
     for (const [k, o] of this.chunks) {
       const [a, b] = k.split(",").map(Number) as [number, number];
       const [ca, cb] = key.split(",").map(Number) as [number, number];
       if (Math.max(Math.abs(a - ca), Math.abs(b - cb)) > this.radius + 1) { this.drop(o); this.chunks.delete(k); }
     }
-    for (const k of want) if (!this.chunks.has(k)) { const [a, b] = k.split(",").map(Number) as [number, number]; const c = this.build(a, b); this.chunks.set(k, c); this.group.add(c); }
+    const [ca, cb] = key.split(",").map(Number) as [number, number];
+    const out = (k: string) => { const [a, b] = k.split(",").map(Number) as [number, number]; return Math.max(Math.abs(a - ca), Math.abs(b - cb)); };
+    const missing = [...want].filter((k) => !this.chunks.has(k));
+    /* The first build, and the ground round the spot itself (a jump far off), are there at once. */
+    for (const k of missing) if (first || out(k) <= 1) this.add(k);
+    this.waiting = first ? [] : missing.filter((k) => out(k) > 1).sort((a, b) => out(b) - out(a));
+    this.buildNext();
+    return true;
+  }
+  private add(k: string) { const [a, b] = k.split(",").map(Number) as [number, number]; const c = this.build(a, b); this.chunks.set(k, c); this.group.add(c); }
+  private buildNext(): boolean {
+    const k = this.waiting.pop();
+    if (k === undefined) return false;
+    this.add(k);
     return true;
   }
 

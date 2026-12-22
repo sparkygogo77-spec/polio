@@ -20,6 +20,7 @@ import { markModel, PromptTab, useMarks } from "./PromptTab";
 import { CARD_STYLES, LAMP, LOOK_DEFAULT, LOOK_KEY, readLook, ROUND, SIZE, type CardLook } from "./cardLook";
 import { notScrapped } from "./simStudio";
 import { create } from "zustand";
+import { DONE_KEY, openMod, useMod } from "./modStore";
 import { modelUrl, previewUrl, usePreview } from "@/features/agents/coordpanel/files/data";
 import { HelperConnect, useHelperProjects } from "./HelperConnect";
 import { colourOf } from "@/features/agents/coordpanel/files/folders";
@@ -61,11 +62,7 @@ const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) =>
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
-const DONE_KEY = "polio.hub.done";
-
-const readDone = (): string[] => { try { return JSON.parse(localStorage.getItem(DONE_KEY) ?? "[]") as string[]; } catch { return []; } };
-export const useMod = create<{ mod: string | null; section: ModSection; done: string[] }>()(() => ({ mod: null, section: "models", done: typeof window === "undefined" ? [] : readDone() }));
-export const openMod = (mod: string | null) => useMod.setState({ mod, section: "models" });
+export { openMod, useMod };
 const toggleDone = (id: string) => useMod.setState((s) => {
   const done = s.done.includes(id) ? s.done.filter((x) => x !== id) : [...s.done, id];
   try { localStorage.setItem(DONE_KEY, JSON.stringify(done)); } catch { /* this visit */ }

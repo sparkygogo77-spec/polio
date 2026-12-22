@@ -54,6 +54,20 @@ function face(p: Paint, kind: "plain" | "face" | "torn"): THREE.Texture {
   return t;
 }
 
+/** ⚡ ROWSONLY: a box whose sides wearing the same material are drawn in one go (a head took six draws, one a side). */
+export function joinSides<T extends THREE.BoxGeometry>(box: T, sides: readonly unknown[]): T {
+  const old = box.index!, next = new (old.array.constructor as Uint16ArrayConstructor)(old.count), groups = [...box.groups];
+  box.clearGroups();
+  let n = 0;
+  for (const mat of new Set(sides)) {
+    const start = n;
+    for (const g of groups) if (sides[g.materialIndex!] === mat) for (let i = 0; i < g.count; i++) next[n++] = old.getX(g.start + i);
+    box.addGroup(start, n - start, sides.indexOf(mat));
+  }
+  box.setIndex(new THREE.BufferAttribute(next, 1));
+  return box;
+}
+
 let mats: { head: THREE.Material[]; body: THREE.Material; arm: THREE.Material[]; leg: THREE.Material } | null = null;
 let geos: { head: THREE.BoxGeometry; body: THREE.BoxGeometry; arm: THREE.BoxGeometry; leg: THREE.BoxGeometry } | null = null;
 function shared() {
@@ -63,7 +77,7 @@ function shared() {
     /* Box faces: +x, -x, +y, -y, +z (front), -z. */
     mats = { head: [skin, skin, skin, skin, m(face(SKIN, "face")), skin], body: shirt, arm: [shirt, shirt, shirt, skin, shirt, shirt], leg: trousers };
   }
-  geos ??= { head: new THREE.BoxGeometry(0.5, 0.5, 0.5), body: new THREE.BoxGeometry(0.5, 0.75, 0.26), arm: new THREE.BoxGeometry(0.24, 0.72, 0.24), leg: new THREE.BoxGeometry(0.24, 0.75, 0.24) };
+  geos ??= { head: joinSides(new THREE.BoxGeometry(0.5, 0.5, 0.5), mats.head), body: new THREE.BoxGeometry(0.5, 0.75, 0.26), arm: joinSides(new THREE.BoxGeometry(0.24, 0.72, 0.24), mats.arm), leg: new THREE.BoxGeometry(0.24, 0.75, 0.24) };
   return { mats, geos };
 }
 

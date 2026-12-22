@@ -69,8 +69,11 @@ check("a pointer still finds the part by name", /^part_/.test(ray.intersectObjec
 parts[3].material = new THREE.MeshStandardMaterial({ color: 0xff0000 }); frame(list);
 check("a painted part is drawn by itself, over the body", drawn.includes("part_3") && drawn.includes("__one-body") && drawn.length === 2, drawn.join());
 for (let i = 0; i < 25; i++) frame(list);
+check("a hit's red flash (450 ms) does not make the body again", drawn.includes("part_3"), drawn.join());
+const clock = performance.now.bind(performance); let later = 900; performance.now = () => clock() + later;
+frame(list);
 check("a recolour that stays joins the body again", drawn.join() === "__one-body" && body().geometry.groups.length === 3, drawn.join());
-parts[3].material = skin; for (let i = 0; i < 25; i++) frame(list);
+parts[3].material = skin; for (let i = 0; i < 25; i++) frame(list); later = 1800; frame(list);
 const own = OneBody.of(root, far); own.ready(scene, cam.position, 770);
 check("close by, the full body", own.shown === "near");
 cam.position.set(0, 5, 300); own.ready(scene, cam.position, 770);

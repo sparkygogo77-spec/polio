@@ -48,6 +48,10 @@ export function toWorkspace(): boolean {
   return true;
 }
 
+/* ⚡ ROWSONLY: the board is up and its 3D layer is still loading (`FloatModelsLazy.tsx`): a model opened now waits for it, with no page load. */
+let coming = false;
+export const layerComing = (on: boolean) => { coming = on; };
+
 /** Open a model in the workspace: at once when it is on screen, else after the Builder opens. Says where it went. */
 export function openModel(src: OpenModel): "workspace" | "builder" {
   const left = toWorkspace();
@@ -55,6 +59,7 @@ export function openModel(src: OpenModel): "workspace" | "builder" {
   if (f?.view) { f.view(src); return "workspace"; }
   if (f?.add) { f.add([src]); return "workspace"; }
   queueModel(src);
+  if (coming) return "workspace";
   /* Home was over the workspace: the board mounts now and opens what waits (FloatModels takePending), no page load. */
   if (left && window.location.pathname === WORKSPACE_PATH) return "workspace";
   window.location.assign(WORKSPACE_PATH);

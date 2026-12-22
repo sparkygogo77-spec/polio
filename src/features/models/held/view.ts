@@ -251,7 +251,7 @@ export class HeldStage {
     const g = this.gen.groundAt(this.me.x, this.me.z);
     this.me.y = Number.isFinite(g) ? this.me.y + (g - this.me.y) * (1 - Math.exp(-dt * 14)) : this.me.y;
     this.world.position.set(-this.me.x, -this.me.y, -this.me.z);
-    this.gen.follow(this.me.x, this.me.z);
+    this.gen.follow(this.me.x, this.me.z, true);
     /* the sun's shadow box follows you (wide while the light is on) */
     const s = this.sun; s.target.position.set(0, 0, 4); s.position.set(-5, 9, 0); if (!s.target.parent) this.yard.add(s.target);
   }

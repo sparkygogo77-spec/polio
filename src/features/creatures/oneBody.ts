@@ -81,6 +81,10 @@ export function joinParts(meshes: THREE.Mesh[]): { geometry: THREE.BufferGeometr
 const joins = (m: THREE.Mesh) => m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh && !(m as unknown as THREE.InstancedMesh).isInstancedMesh && !Array.isArray(m.material) && !!m.material
   && !m.material.transparent && !m.material.clippingPlanes?.length && !m.geometry.morphAttributes.position && !!m.geometry.attributes.position?.count ;
 
+/** ⚡ ROWSONLY: how long a new look must stay before the body is made again (ms). A hit's red flash is 450 ms, and making a
+ * big mob again takes up to 30 ms, twice a hit. */
+const SETTLED = 800;
+
 export class OneBody {
   readonly near: THREE.SkinnedMesh;
   readonly far: THREE.SkinnedMesh | null = null;
@@ -95,10 +99,11 @@ export class OneBody {
   /** Meshes it could not take when it was made (cloaked, half beamed in). */
   private others: THREE.Mesh[] = [];
   private changed = 0;
+  private changedAt = 0;
   private rim: THREE.SkinnedMesh | null = null;
   private readonly covered: THREE.Mesh[] = [];
   /** Its parts wear other materials than when it was made, and have for a while (a recolour, a beam or cloak that ended): make it again. */
-  get stale() { return this.changed > 20; }
+  get stale() { return this.changed > 20 && performance.now() - this.changedAt > SETTLED; }
 
   readonly root: THREE.Object3D;
   private farOf: Far | null;
@@ -169,7 +174,8 @@ export class OneBody {
       sphere.radius = this.radius[i]! * p.mesh.matrixWorld.getMaxScaleOnAxis();
       if (s.isEmpty()) s.copy(sphere); else s.union(sphere);
     });
-    this.changed = painted || this.others.some((m) => m.visible && joins(m)) ? this.changed + 1 : 0;
+    if (painted || this.others.some((m) => m.visible && joins(m))) { if (!this.changed++) this.changedAt = performance.now(); }
+    else this.changed = 0;
     /* it moved since: the frame's own matrices come after this, so leave it room */
     if (!s.isEmpty()) s.radius = s.radius * 1.1 + 0.5;
     const size = at.setFromMatrixScale(this.root.matrixWorld).x;

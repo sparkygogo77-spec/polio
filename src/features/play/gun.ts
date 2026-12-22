@@ -16,6 +16,7 @@
  * The numbers live in gunRules.ts (import-free, tested as it is).
  */
 import * as THREE from "three";
+import { castNearest } from "./castNearest";
 import { lightHand } from "@/features/models/light/hand";
 import { SkinArm } from "@/features/skins/body";
 import { gunFit, type GunFit } from "../models/held/fit";
@@ -485,8 +486,10 @@ export class GunPlay {
     layer(.129, .061, .014, .014, 0xff921e, .8);
     this.flash.visible = false;
     this.flash.position.copy(v3(this.fit.muzzle));
-    this.flash.add(this.flashLight);
-    this.holder.add(this.flash);
+    /* ⚡ ROWSONLY: the light stands beside the flash, not in it: hiding the flash took the light away with it, and every
+       shot then swapped the gun's shaders for ones with a light and back. Its brightness is 0 between shots. */
+    this.flashLight.position.copy(this.flash.position);
+    this.holder.add(this.flash, this.flashLight);
     this.fx.name = "gun_world_fx";
     this.fx.add(this.worldLight, this.wounds.group);
     this.holeMat = new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -535,7 +538,7 @@ export class GunPlay {
       this.fit = /gun1911b_[a-f]\.glb/i.test(url) ? FIT_1911 : gunFit(box, parts);
       this.follow = new Follow(scene, () => this.playing); this.looking.hold(scene);
       this.state.len = Object.fromEntries(clips.map((c) => [c.name, c.duration]));
-      this.flash.position.copy(v3(this.fit.muzzle));
+      this.flash.position.copy(v3(this.fit.muzzle)); this.flashLight.position.copy(this.flash.position);
       this.playing = "";
       this.wear();
     }).catch(() => { /* the model is missing: the hand shows alone */ });
@@ -1009,12 +1012,10 @@ export class GunPlay {
     const ray = new THREE.Raycaster(eye, dir, 0.05, 150);
     let best: { point: THREE.Vector3; normal: THREE.Vector3; dist: number; creature?: GunTarget; mesh?: THREE.Intersection } | null = null;
     const roots = [ctx.worldRoot, ...ctx.extraRoots].filter((r): r is THREE.Object3D => !!r && r.visible);
-    for (const root of roots) {
-      const h = ray.intersectObject(root, true).find((x) => (x.object as THREE.Mesh).isMesh && x.object.visible && !THIN.test(x.object.name));
-      if (h && (!best || h.distance < best.dist)) {
-        const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : dir.clone().negate();
-        best = { point: h.point.clone(), normal: n, dist: h.distance, mesh: h }; this.struck = h.object.name;
-      }
+    const h = castNearest(ray, roots, (o) => o.visible && !THIN.test(o.name));
+    if (h) {
+      const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : dir.clone().negate();
+      best = { point: h.point.clone(), normal: n, dist: h.distance, mesh: h }; this.struck = h.object.name;
     }
     const box = new THREE.Box3(), at = new THREE.Vector3();
     for (const c of ctx.creatures()) {
@@ -1026,19 +1027,42 @@ export class GunPlay {
       if (!h) continue;
       if (h.distanceTo(eye) >= (best?.dist ?? 150)) continue;
       /* 🔫 GUNHAND: the body itself, not the box round it: a round between its legs goes by */
-      const m = ray.intersectObject(c.root, true).find((x) => (x.object as THREE.Mesh).isMesh && seenAt(x.object) && !/^wound/.test(x.object.name) && !/^wound/.test(x.object.parent?.name ?? ""));
+      ray.far = best?.dist ?? 150;
+      const m = castNearest(ray, [c.root], (o) => seenAt(o) && !/^wound/.test(o.name) && !/^wound/.test(o.parent?.name ?? ""));
       if (m && m.distance < (best?.dist ?? 150)) best = { point: m.point.clone(), normal: dir.clone().negate(), dist: m.distance, creature: c, mesh: m };
     }
     return best;
   }
 
-  private add(f: Fx) { this.fx.add(f.obj); this.live.push(f); if (this.live.length > 160) { const o = this.live.shift()!; o.obj.removeFromParent(); } }
+  private add(f: Fx) { this.fx.add(f.obj); this.live.push(f); if (this.live.length > 160) this.done(this.live.shift()!); }
+  /* ⚡ ROWSONLY: a puff, spark or tracer that is over is kept for the next shot. Each one was made new and never freed. */
+  private spareSprites: THREE.Sprite[] = [];
+  private spareLines: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>[] = [];
+  private done(f: Fx) {
+    f.obj.removeFromParent();
+    if ((f.obj as THREE.Sprite).isSprite) this.spareSprites.push(f.obj as THREE.Sprite);
+    else if (f.kind === "tracer") this.spareLines.push(f.obj as THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>);
+  }
   private sprite(map: THREE.Texture, additive: boolean, color = 0xffffff, opacity = 1) {
+    const kept = this.spareSprites.pop();
+    if (kept) {
+      const m = kept.material;
+      m.map = map; m.color.set(color); m.opacity = m.userData.o0 = opacity;
+      m.blending = additive ? THREE.AdditiveBlending : THREE.NormalBlending;
+      kept.position.set(0, 0, 0); kept.rotation.set(0, 0, 0); kept.scale.set(1, 1, 1);
+      return kept;
+    }
     return new THREE.Sprite(new THREE.SpriteMaterial({ map, color, transparent: true, opacity, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: true }));
   }
   private tracer(from: THREE.Vector3, to: THREE.Vector3, velocity: number) {
-    const g = new THREE.BufferGeometry().setFromPoints([from, to]);
-    const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffe2a0, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const kept = this.spareLines.pop();
+    if (kept) {
+      const p = kept.geometry.attributes.position as THREE.BufferAttribute;
+      p.setXYZ(0, from.x, from.y, from.z); p.setXYZ(1, to.x, to.y, to.z); p.needsUpdate = true;
+      kept.geometry.computeBoundingSphere();
+      kept.material.opacity = 0.55;
+    }
+    const l = kept ?? new THREE.Line(new THREE.BufferGeometry().setFromPoints([from, to]), new THREE.LineBasicMaterial({ color: 0xffe2a0, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.add({ obj: l, t: 0, life: Math.max(.04, from.distanceTo(to) / velocity), kind: "tracer", fade: true });
   }
   private smoke(at: THREE.Vector3, dir: THREE.Vector3, scale: number) {
@@ -1244,7 +1268,7 @@ export class GunPlay {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const f = this.live[i]!;
       f.t += dt;
-      if (f.t >= f.life) { f.obj.removeFromParent(); this.live.splice(i, 1); continue; }
+      if (f.t >= f.life) { this.done(f); this.live.splice(i, 1); continue; }
       if (f.vel) {
         if (f.kind === "case" || f.kind === "spark") f.vel.y += g * dt;
         if (f.kind === "smoke" || f.kind === "dust") f.vel.multiplyScalar(Math.exp(-dt * 2.2));
@@ -1385,8 +1409,11 @@ export class GunPlay {
   dispose() {
     this.ads.hide();
     this.unwear?.(); this.unwear = null; setGunInHand(null);
-    for (const f of this.live) f.obj.removeFromParent();
+    for (const f of this.live) this.done(f);
     this.live = [];
+    for (const s of this.spareSprites) s.material.dispose();
+    for (const l of this.spareLines) { l.geometry.dispose(); l.material.dispose(); }
+    this.spareSprites = []; this.spareLines = [];
     for (const h of this.holes) h.removeFromParent();
     this.holes = [];
     this.holeGeo.dispose(); this.holeMat.dispose();

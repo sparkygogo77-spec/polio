@@ -476,12 +476,29 @@ export function lightUp(this: ModelStage, env: THREE.Texture | null) {
   this.suns.push({ light: this.sun.light, name: "sun" });
 }
 
+const warmed = new WeakMap<THREE.Scene, { seen: WeakSet<THREE.Material>; lights: number }>();
+
 export function warmUp(this: ModelStage): boolean {
   const now = performance.now();
   if (this.warming) { if (now - this.warming < 8000) return true; this.warming = 0; }
   const key = `${this.scene.children.length}|${this.root?.uuid ?? ""}|${this.guests.length}|${this.gen ? 1 : 0}`;
   if (key === this.warmKey) return false;
+  const kept = (k: string) => k.slice(k.indexOf("|"));
+  const same = kept(key) === kept(this.warmKey);
   this.warmKey = key;
+  /* ⚡ ROWSONLY: a mark, a puff of dust or a mob that left changes the count too. Only a material not seen before, or
+     another number of lights, needs new shaders; anything else skipped a frame to compile what was already there. */
+  const looks = warmed.get(this.scene) ?? { seen: new WeakSet<THREE.Material>(), lights: -1 };
+  let fresh = false, lights = 0;
+  const visit = (o: THREE.Object3D) => {
+    if ((o as THREE.Light).isLight) lights++;
+    const m = (o as THREE.Mesh).material;
+    for (const x of Array.isArray(m) ? m : m ? [m] : []) if (!looks.seen.has(x)) { looks.seen.add(x); fresh = true; }
+  };
+  this.scene.traverseVisible(visit);
+  if (looks.lights !== lights) { looks.lights = lights; fresh = true; }
+  warmed.set(this.scene, looks);
+  if (same && !fresh) return false;
   if (!this.renderer.extensions.get("KHR_parallel_shader_compile")) return false;
   this.warming = now;
   this.counts.warmed++;

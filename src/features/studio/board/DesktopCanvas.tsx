@@ -28,7 +28,7 @@ import { SpaceForming,SpaceInk,SpaceMarks,SpaceRefused,SpaceSide } from "../Spac
 import { BringHost } from "../bring-in/ui";
 import { LearnBadge } from "../LearnPanel";
 import { FloatPanel } from "@/features/agents/FloatPanel";
-import { FloatModels } from "@/features/models/float/FloatModels";
+import { FloatModels } from "@/features/models/float/FloatModelsLazy";
 import { addFloating, modelsIn } from "@/features/models/float/store";
 import { partLearned } from "../learn";
 import { useDecideAll } from "../states/ui";

@@ -13,8 +13,7 @@ import { useActions } from "@/core/actions";
 import { useBuilds, kindOf, KIND_WORDS } from "@/features/builds/store";
 import { focusFloating, useFloatModels } from "@/features/models/float/store";
 import { KINDS, type Kind } from "./kinds";
-import { ProjectsTier } from "@/features/hub/Projects";
-import { ModPage, useMod } from "@/features/hub/ModPage";
+import { useMod } from "@/features/hub/modStore";
 import { InterfacePage, useInterfacePage } from "@/features/hub/InterfacePage";
 import { showConstruct } from "./constructs";
 import { homeShows, leaveHome, openHome, toggleHome, useHome } from "./store";
@@ -111,6 +110,9 @@ export function HomeKey() {
   );
 }
 
+/* ⚡ ROWSONLY: the rings and a mod's page carry the 3D engine; each loads when Home shows it. */
+const ProjectsTier = React.lazy(() => import("@/features/hub/Projects").then((m) => ({ default: m.ProjectsTier })));
+const ModPage = React.lazy(() => import("@/features/hub/ModPage").then((m) => ({ default: m.ModPage })));
 const DoomLab = React.lazy(() => import("@/features/skins/doom/DoomLab"));
 
 export function HomeLayer() {
@@ -174,7 +176,7 @@ export function HomeLayer() {
     }} />
   </React.Suspense>, document.body);
   if (!open) return null;
-  return <HomeFloat things={things} over={columns > 0} canLeave={canLeave}>{iface ? <InterfacePage /> : mod ? <ModPage /> : null}</HomeFloat>;
+  return <HomeFloat things={things} over={columns > 0} canLeave={canLeave}>{iface ? <InterfacePage /> : mod ? <React.Suspense fallback={null}><ModPage /></React.Suspense> : null}</HomeFloat>;
 }
 
 /* ---- 🏠 HOMEFLOAT: Home as a panel floating over the sandbox (`floatPlan.ts` has J's words and the four versions) ---- */
@@ -226,7 +228,7 @@ function HomeFloat({ things, over, canLeave, children }: { things: OpenThing[]; 
   if (!box.w) return null;
   const r = formRect(form, box, folded);
   const pick = (f: HomeForm) => { setForm(f); setFolded(f === "H4"); try { localStorage.setItem(FORM_KEY, f); } catch { /* this visit */ } };
-  const pane = (id: string) => (id === "models" ? <ModelsPane /> : id === "projects" ? <ProjectsTier /> : id === "start" ? <StartPane /> : id === "pages" ? <PagesPane />
+  const pane = (id: string) => (id === "models" ? <ModelsPane /> : id === "projects" ? <React.Suspense fallback={null}><ProjectsTier /></React.Suspense> : id === "start" ? <StartPane /> : id === "pages" ? <PagesPane />
     : <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: 12 }}>{things.length ? things.slice(0, 12).map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} />) : <span style={{ color: DIM, font: `500 12px ${SANS}` }}>Nothing is open yet.</span>}</div>);
   return createPortal(
     <div data-home-layer="" data-layout={form} data-home-over={over ? "" : undefined} data-home-folded={folded ? "" : undefined}
