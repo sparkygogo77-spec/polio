@@ -20,7 +20,7 @@ export type ChatStats = {
 };
 export type ChatMessage = {
   id: string; at: string; fromId: string; to?: string; replyTo?: string | null; text: string;
-  model?: string; effort?: string; task?: string; tokens?: number; summary?: string; thumb?: string;
+  model?: string; effort?: string; task?: string; tokens?: number; summary?: string; thumb?: string; images?: string[];
   target?: ChatTarget; code?: CodeEntry[]; doc?: DocEntry | DocEntry[];
   stats?: ChatStats; refs?: ChatRef[]; reactions?: { by: string; emoji: string }[];
 };

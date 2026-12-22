@@ -65,7 +65,7 @@ export type GroupMessage = {
     images?: number; icons?: number; models?: number; effort?: string; workload?: string };
   refs: { kind: string; id: string; label: string }[];
   reactions: { by: string; emoji: string }[];
-} & Pick<ChatMessage, "model" | "effort" | "task" | "tokens" | "summary" | "thumb" | "target" | "code" | "doc">;
+} & Pick<ChatMessage, "model" | "effort" | "task" | "tokens" | "summary" | "thumb" | "images" | "target" | "code" | "doc">;
 
 export function formatStatusLine(text: string) {
   const line = text
@@ -373,9 +373,15 @@ type Tab = "code" | "doc" | null;
 type BubbleProps = {
   m: GroupMessage; byId: Map<string, CoordProfile>; colors: ColorMap; notes: Map<string, ReturnType<typeof noteStyle>>;
   messages: GroupMessage[]; depth: number; onReply: (m: GroupMessage) => void; onReact: (m: GroupMessage) => void;
-  onOpenRef?: (ref: { kind: string; id: string; label: string }) => void; thread?: Thread<GroupMessage>; threadOpen?: boolean; onThread?: () => void;
+  onOpenRef?: (ref: { kind: string; id: string; label: string }) => void; onZoom?: (item: { src: string; title: string; subtitle: string }) => void;
+  thread?: Thread<GroupMessage>; threadOpen?: boolean; onThread?: () => void;
 };
-function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onOpenRef, thread, threadOpen, onThread }: BubbleProps) {
+function messageImagesOf(m: Pick<GroupMessage, "thumb" | "images">): string[] {
+  const list = Array.isArray(m.images) ? m.images.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+  if (!list.length && m.thumb) list.push(m.thumb);
+  return list;
+}
+function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onOpenRef, onZoom, thread, threadOpen, onThread }: BubbleProps) {
   const [tab, setTab] = React.useState<Tab>(null);
   const note = notes.get(m.id);
   const isJ = m.fromId === "j";
@@ -414,6 +420,16 @@ function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onO
           style={{ padding: "1px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, cursor: "pointer", background: "rgba(0,0,0,.32)", color: "#8ec5ff", border: "1px solid rgba(142,197,255,.35)" }}>
           {r.kind}: {r.label}</button></InspoWikiCard>)}
       </div> : null}
+      {(() => {
+        const imgs = messageImagesOf(m);
+        if (!imgs.length) return null;
+        return <div data-gc-images="" style={{ display: "grid", gridTemplateColumns: imgs.length > 1 ? "repeat(2, minmax(0, 1fr))" : "1fr", gap: 5, marginTop: 6 }}>
+          {imgs.map((src, i) => <button key={src + i} type="button" onClick={() => onZoom?.({ src, title: m.summary || m.model || m.fromId, subtitle: `${m.model || sender?.name || m.fromId}${effort ? " · " + effort : ""}${m.tokens ? " · " + m.tokens.toLocaleString() + " tok" : ""}` })}
+            style={{ padding: 0, border: "1px solid rgba(255,255,255,.18)", borderRadius: 8, overflow: "hidden", background: "#05070d", cursor: "zoom-in" }}>
+            <img src={src} alt={m.summary || "Lane render"} loading="lazy" style={{ display: "block", width: "100%", maxHeight: 190, objectFit: "cover" }} />
+          </button>)}
+        </div>;
+      })()}
       {isShipped(m) ? <ShippedThumb m={m} byId={byId} onOpen={openShipped} /> : null}
       {tab === "code" ? <CodeTab m={m} /> : tab === "doc" ? <DocTab m={m} /> : null}
     </div>
@@ -466,6 +482,8 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   const [draft, setDraft] = React.useState("");
   const [status, setStatus] = React.useState("");
   const [pinned, setPinned] = React.useState(true);
+  const [showGrid, setShowGrid] = React.useState(false);
+  const [zoomImg, setZoomImg] = React.useState<{ src: string; title: string; subtitle: string } | null>(null);
   const feedRef = React.useRef<HTMLDivElement>(null);
   useHighlightListener();
   React.useEffect(() => setColors(loadBubbleColors(ls())), []);
@@ -547,8 +565,31 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
     if (ok) { setDraft(""); setReplyTo(null); setStatus(""); setPinned(true); }
   }
 
+  const gridImages = React.useMemo(() => {
+    const out: { id: string; src: string; title: string; subtitle: string; color: string; ref?: { kind: string; id: string; label: string } }[] = [];
+    for (const m of shown) {
+      const imgs = messageImagesOf(m);
+      if (!imgs.length) continue;
+      const sender = byId.get(m.fromId);
+      const k = modelKeyOf(m, sender);
+      const col = bubbleColorFor(k, colors);
+      const eff = effortOf(m);
+      for (let i = 0; i < imgs.length; i++) {
+        out.push({
+          id: `${m.id}-${i}`,
+          src: imgs[i]!,
+          title: m.refs?.[0]?.label || m.summary || sender?.name || m.fromId,
+          subtitle: `${m.model || sender?.name || MODEL_INFO[k].name}${eff ? " · " + eff : ""}${m.tokens ? " · " + Math.round(m.tokens / 1000) + "K tok" : ""}`,
+          color: col,
+          ref: m.refs?.[0],
+        });
+      }
+    }
+    return out;
+  }, [shown, byId, colors]);
+
   const bubble = (m: GroupMessage, depth: number, t?: Thread<GroupMessage>) => <Bubble key={m.id} m={m} byId={byId} colors={colors} notes={notes} messages={messages} depth={depth}
-    onReply={setReplyTo} onReact={(x) => void post({ action: "react", messageId: x.id, emoji: "✅", by: "j" })} onOpenRef={onOpenRef}
+    onReply={setReplyTo} onReact={(x) => void post({ action: "react", messageId: x.id, emoji: "✅", by: "j" })} onOpenRef={onOpenRef} onZoom={setZoomImg}
     thread={t} threadOpen={t ? !!openThreads[t.root.id] : false} onThread={t ? () => setOpenThreads((o) => ({ ...o, [t.root.id]: !o[t.root.id] })) : undefined} />;
 
   return (
@@ -573,6 +614,10 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
           })}
         </div>
         <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
+          <button type="button" data-gc-grid-toggle="" aria-pressed={showGrid} onClick={() => setShowGrid((v) => !v)}
+            style={{ padding: "2px 7px", borderRadius: 6, fontSize: 10, fontWeight: 800, cursor: "pointer", border: `1px solid ${showGrid ? "#7dd3fc" : "rgba(255,255,255,.16)"}`, background: showGrid ? "rgba(125,211,252,.22)" : "rgba(255,255,255,.05)", color: showGrid ? "#7dd3fc" : "#cbd5e1" }}>
+            🖼️ Grid ({gridImages.length})
+          </button>
           {(["pills", "kanban", "orbital", "ticker"] as LayoutKey[]).map((k) => (
             <button key={k} type="button" onClick={() => void post({ action: "layout", layout: k })}
               style={{ padding: "2px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, cursor: "pointer", border: "1px solid rgba(255,255,255,.14)", background: layout === k ? "rgba(77,163,255,.25)" : "transparent", color: layout === k ? "#8ec5ff" : "#9aa3b8" }}>
@@ -599,7 +644,24 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
 
       <div style={{ flexShrink: 0 }}><FontPicker/><LaneSwitch/></div>
       <div style={{ flexShrink: 0, maxHeight: "30%", overflowY: "auto", minHeight: 0 }}><LiveDock profiles={coords}/></div>
-      {/* iPhone-style feed: fills the box and scrolls all the way to the last question */}
+      {showGrid ? (
+        <div data-gc-image-grid="" style={{ flex: fill ? "1 1 0%" : "0 1 auto", minHeight: fill ? 140 : 0, maxHeight: fill ? undefined : "min(56dvh, 460px)", overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 8, padding: "4px 2px 16px" }}>
+          {!gridImages.length && <span style={{ color: "#9aa3b8", fontSize: 11 }}>No lane images posted yet.</span>}
+          {gridImages.map((item) => (
+            <div key={item.id} style={{ display: "flex", flexDirection: "column", borderRadius: 10, overflow: "hidden", background: "rgba(15,20,34,.9)", border: `1px solid ${item.color}66` }}>
+              <button type="button" onClick={() => setZoomImg(item)} style={{ padding: 0, border: 0, background: "#05070d", cursor: "zoom-in" }}>
+                <img src={item.src} alt={item.title} loading="lazy" style={{ display: "block", width: "100%", aspectRatio: "4/3", objectFit: "cover" }} />
+              </button>
+              <div style={{ padding: "6px 8px", display: "flex", flexDirection: "column", gap: 2 }}>
+                <b style={{ fontSize: 11, color: item.color }}>{item.title}</b>
+                <span style={{ fontSize: 10, color: "#9aa3b8" }}>{item.subtitle}</span>
+                {item.ref && onOpenRef ? <button type="button" onClick={() => onOpenRef(item.ref!)} style={{ alignSelf: "flex-start", marginTop: 2, padding: "1px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, cursor: "pointer", background: "rgba(125,211,252,.14)", color: "#7dd3fc", border: "1px solid rgba(125,211,252,.35)" }}>Open 3D round ↗</button> : null}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+      /* iPhone-style feed: fills the box and scrolls all the way to the last question */
       <div style={{ position: "relative", flex: fill ? "1 1 0%" : "0 1 auto", minHeight: fill ? 120 : 0, display: "flex", flexDirection: "column" }}>
         <div ref={feedRef} data-gc-feed="" role="log" aria-label="Messages and questions" onScroll={(e) => setPinned(atBottom(e.currentTarget))} onWheel={(e) => e.stopPropagation()} style={{ display: "flex", flexDirection: "column", gap: 9, flex: "1 1 0%", minHeight: 0, ...(fill ? null : { maxHeight: "min(56dvh, 460px)" }), overscrollBehavior: "contain", touchAction: "pan-y", overflowY: "auto", padding: `8px 2px ${FEED_BOTTOM_PAD}px`, scrollPaddingBottom: FEED_BOTTOM_PAD }}>
           {!shown.length && <span style={{ color: "#9aa3b8", fontSize: 11 }}>{modelFilter === "all" ? "No messages yet." : `No ${MODEL_INFO[modelFilter].name} messages logged yet.`}</span>}
@@ -621,6 +683,13 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
         {!pinned && <button type="button" data-gc-to-bottom="" onClick={toBottom}
           style={{ position: "absolute", right: 10, bottom: 8, padding: "3px 9px", borderRadius: 999, border: "1px solid rgba(125,211,252,.5)", background: "#0b1222e6", color: "#7dd3fc", fontSize: 10.5, fontWeight: 800, cursor: "pointer" }}>↓ Latest</button>}
       </div>
+      )}
+      {zoomImg ? (
+        <div role="dialog" aria-label={zoomImg.title} onClick={() => setZoomImg(null)} style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(3,6,14,.86)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 16, cursor: "zoom-out" }}>
+          <img src={zoomImg.src} alt={zoomImg.title} style={{ maxWidth: "94vw", maxHeight: "84vh", borderRadius: 10, border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 20px 60px #000" }} />
+          <div style={{ marginTop: 8, fontSize: 12, color: "#e2e8f0", textAlign: "center" }}><b>{zoomImg.title}</b> · <span style={{ color: "#9aa3b8" }}>{zoomImg.subtitle}</span> · click anywhere to close</div>
+        </div>
+      ) : null}
 
       {/* Composer */}
       <form onSubmit={onSend} style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0 }}>
