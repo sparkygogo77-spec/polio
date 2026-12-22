@@ -75,6 +75,9 @@ export function loadHeld(url: string, name: string): Promise<HeldModel> {
   return p;
 }
 
+/** Active bolt/slide/charging-handle hand target, in model space. */
+export type BoltWork = { side: "right" | "left"; amount: number; point: THREE.Vector3 };
+
 /** Where points of a gun are while its own clip plays: the hands go with it. */
 export class Follow {
   private bolt: THREE.Object3D | null;
@@ -93,10 +96,14 @@ export class Follow {
   private palm = new THREE.Vector3();
   private magRest = new THREE.Vector3();
   private bodyRest = new THREE.Matrix4();
+  private boltPoint = new THREE.Vector3();
+  private boltRestPos = new THREE.Vector3();
+  private boltRestQuat = new THREE.Quaternion();
+  private boltSide: "right" | "left" = "left";
   /** `root` at rest; `clip` says what plays now. */
   constructor(private root: THREE.Object3D, private clip: () => string) {
     const part = (n: string) => { let out: THREE.Object3D | null = null; root.traverse((o) => { if (!out && /^[gh]_/i.test(o.name) && partName(o.name) === n) out = o; }); return out as THREE.Object3D | null; };
-    this.bolt = part("bolt") ?? part("slide");
+    this.bolt = part("bolt") ?? part("charging") ?? part("lever") ?? part("slide");
     this.mag = part("mag") ?? part("magazine") ?? root.getObjectByName("magazine") ?? root.getObjectByName("mag") ?? null; this.body = part("root");
     root.updateMatrixWorld(true);
     const inv = root.matrixWorld.clone().invert();
@@ -111,6 +118,46 @@ export class Follow {
       this.magRest.copy(this.mag.getWorldPosition(V)).applyMatrix4(inv);
     }
     if (this.body) this.bodyRest.multiplyMatrices(inv, this.body.matrixWorld).invert();
+    if (this.bolt) {
+      const box = new THREE.Box3().setFromObject(this.bolt);
+      if (!box.isEmpty()) {
+        const rootBox = box.clone().applyMatrix4(inv);
+        const rightProtruding = rootBox.max.z > 0.03 && rootBox.max.z > -rootBox.min.z + 0.012;
+        const leftProtruding = rootBox.min.z < -0.03 && -rootBox.min.z > rootBox.max.z + 0.012;
+        this.boltSide = rightProtruding ? "right" : "left";
+        const sum = new THREE.Vector3();
+        let count = 0;
+        if (rightProtruding || leftProtruding) {
+          const edgeZ = rightProtruding ? rootBox.max.z - 0.018 : rootBox.min.z + 0.018;
+          const v = new THREE.Vector3(), toRoot = new THREE.Matrix4();
+          this.bolt.traverse((o) => {
+            const m = o as THREE.Mesh;
+            const pos = m.isMesh ? m.geometry?.getAttribute("position") : undefined;
+            if (!pos) return;
+            toRoot.multiplyMatrices(inv, m.matrixWorld);
+            for (let i = 0; i < pos.count; i++) {
+              v.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
+              if (rightProtruding ? v.z >= edgeZ : v.z <= edgeZ) { sum.add(v); count++; }
+            }
+          });
+        }
+        if (count > 0) {
+          sum.divideScalar(count).applyMatrix4(root.matrixWorld);
+          this.bolt.worldToLocal(this.boltPoint.copy(sum));
+        } else {
+          const p = new THREE.Vector3(
+            THREE.MathUtils.lerp(rootBox.min.x, rootBox.max.x, 0.25),
+            THREE.MathUtils.lerp(rootBox.min.y, rootBox.max.y, 0.7),
+            rightProtruding ? rootBox.max.z : rootBox.min.z,
+          ).applyMatrix4(root.matrixWorld);
+          this.bolt.worldToLocal(this.boltPoint.copy(p));
+        }
+      }
+      const refInv = (this.body ? this.body.matrixWorld : root.matrixWorld).clone().invert();
+      const rel = new THREE.Matrix4().multiplyMatrices(refInv, this.bolt.matrixWorld);
+      this.boltRestPos.copy(this.boltPoint).applyMatrix4(rel);
+      this.boltRestQuat.setFromRotationMatrix(rel);
+    }
   }
   /** A point of the resting model, where the gun's own clip has carried it (a kick, a look over). In the model's space. */
   now(p: V3): THREE.Vector3 {
@@ -121,7 +168,49 @@ export class Follow {
   }
   magazinePalm() {
     if (!this.mag) return null;
+    const s = Math.max(Math.abs(this.mag.scale.x), Math.abs(this.mag.scale.y), Math.abs(this.mag.scale.z));
+    if (s < 0.15) {
+      // Hidden mag mid-swap: reach down smoothly toward the belt/pouch to fetch a fresh magazine.
+      return this.now(this.magRest.toArray() as V3).add(new THREE.Vector3(-0.02, -0.26, -0.04));
+    }
     return this.root.worldToLocal(this.mag.localToWorld(this.palm.clone()));
+  }
+  /** Current position of the bolt knob / charging handle in model space. */
+  boltHandle(): THREE.Vector3 | null {
+    if (!this.bolt) return null;
+    this.root.updateWorldMatrix(true, true);
+    return this.root.worldToLocal(this.bolt.localToWorld(this.boltPoint.clone()));
+  }
+  /** Whether a hand should actively work the bolt lever / slide / charging handle right now, and where it is in model space. */
+  boltWork(clipTime?: number): BoltWork | null {
+    if (!this.bolt) return null;
+    this.root.updateWorldMatrix(true, true);
+    const refInv = (this.body ? this.body.matrixWorld : this.root.matrixWorld).clone().invert();
+    const rel = new THREE.Matrix4().multiplyMatrices(refInv, this.bolt.matrixWorld);
+    const curPos = this.boltPoint.clone().applyMatrix4(rel);
+    const curQuat = new THREE.Quaternion().setFromRotationMatrix(rel);
+    const dist = curPos.distanceTo(this.boltRestPos);
+    const angle = curQuat.angleTo(this.boltRestQuat);
+    const clip = this.clip();
+    const reloading = /reload|bolt|rack|chamber|pump/i.test(clip);
+    const firing = /fire/i.test(clip);
+    // Bolt-action lever rotation (e.g. sniper bolt lift/lock) engages the hand in both fire and reload.
+    const rotAmt = THREE.MathUtils.smoothstep(angle, 0.04, 0.22);
+    let slideAmt = 0;
+    if (reloading) {
+      slideAmt = THREE.MathUtils.smoothstep(dist, 0.004, 0.022);
+    } else if (this.boltSide === "right" && (!firing || (clipTime ?? 1) > 0.16)) {
+      slideAmt = THREE.MathUtils.smoothstep(dist, 0.004, 0.022);
+    } else if (firing && (clipTime ?? 0) > 0.22) {
+      slideAmt = THREE.MathUtils.smoothstep(dist, 0.012, 0.035);
+    }
+    const amount = Math.max(rotAmt, slideAmt);
+    if (amount <= 1e-4) return null;
+    return {
+      side: this.boltSide,
+      amount,
+      point: this.root.worldToLocal(this.bolt.localToWorld(this.boltPoint.clone())),
+    };
   }
   /** The magazine while it is out of the gun (the left hand goes with it), in the model's space; null while it is home. */
   magOut(): THREE.Vector3 | null {

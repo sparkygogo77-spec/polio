@@ -20,7 +20,7 @@ import { castNearest } from "./castNearest";
 import { lightHand } from "@/features/models/light/hand";
 import { SkinArm } from "@/features/skins/body";
 import { gunFit, type GunFit } from "../models/held/fit";
-import { reloadReach } from "../models/held/place";
+import { reloadReach, sightLine } from "../models/held/place";
 import { InspectHold, gunArms, placeGun } from "../models/held/hands";
 import { setGunInHand } from "./inHand.ts";
 import { Follow, measure } from "../models/held/item";
@@ -100,7 +100,7 @@ export function adsGunOf(name: string): AdsGun {
   if (/olympia|shotgun|buckshot|pump|spas|m870|trench/.test(n)) return "olympia";
   if (/wunder/.test(n)) return "wunderwaffe";
   if (/ray[ _-]?gun|plasma/.test(n)) return "raygun_pap";
-  if (/awm|sniper|bolt|m24|l96/.test(n)) return "awm";
+  if (/awm|sniper|bolt|m24|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov/.test(n)) return "awm";
   if (/deagle|desert.?eagle|magnum|revolver|\.50/.test(n)) return "deagle";
   if (/ak.?74|74u|ak47|ak-47|kalash|\bak\b/.test(n)) return "ak74u";
   if (/mp5|mp40|smg|uzi|thompson|vector/.test(n)) return "mp5";
@@ -128,7 +128,7 @@ export function recoilWeaponOf(name: string): RecoilWeapon | null {
   if (/trench|shotgun|buckshot|pump|spas|m870/.test(n)) return "trench";
   if (/ray[ _-]?gun|plasma/.test(n)) return "raygun";
   if (/rpg|launcher/.test(n)) return "rpg";
-  if (/awm|sniper|bolt|m24|l96/.test(n)) return "awm";
+  if (/awm|sniper|bolt|m24|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov/.test(n)) return "awm";
   if (/m16/.test(n)) return "m16_burst";
   if (/deagle|desert.?eagle|magnum|revolver|\.50/.test(n)) return "deagle";
   if (/ak.?74|74u|ak47|ak-47|kalash|\bak\b/.test(n)) return "ak74u";
@@ -420,9 +420,13 @@ export class GunPlay {
   /** 🔫 WAVE22: the sight J picked in the sight editor, live on this gun: its elevation and windage move the point looked
    *  through (true-inline sights stay on the +X line), its glow lights the aim pip. Re-read each time the sights come up. */
   sight = sightEyeOffset(liveSightFor("", null));
+  /** True when the equipped model has an optic/scope mesh (centers ADS on `g_scope` / `g_reticle`). */
+  private hasOptic = false;
   private applySight() {
     this.sight = sightEyeOffset(liveSightFor(this.gunName(), readSightStore()));
-    this.eyeAt.copy(v3(this.fit.sight));
+    const sl = this.model ? sightLine(this.model, this.fit) : null;
+    this.hasOptic = !!sl?.hasOptic;
+    this.eyeAt.copy(sl?.hasOptic ? sl.point : v3(this.fit.sight));
     const dot = this.worn.dot;
     /* 🔦 LABFIX: aimed, the point looked through is on the view's axis (no drop to take back out): the dot is in the middle */
     if (dot) this.eyeAt.y = dot.y;
@@ -530,14 +534,25 @@ export class GunPlay {
       this.holder.add(scene);
       this.mixer = new THREE.AnimationMixer(scene);
       this.actions.clear();
-      for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
+      const clipLengths: Record<string, number> = {};
+      for (const c of clips) {
+        const act = this.mixer.clipAction(c);
+        this.actions.set(c.name, act);
+        clipLengths[c.name] = c.duration;
+        // Support GLBs whose clips are named without the `g_` prefix (`idle`, `fire`, `reload`, etc.).
+        if (!/^g_/i.test(c.name)) {
+          const alias = `g_${c.name.toLowerCase()}`;
+          if (!this.actions.has(alias)) this.actions.set(alias, act);
+          if (clipLengths[alias] === undefined) clipLengths[alias] = c.duration;
+        }
+      }
       /* its points are measured as it rests (the flash and the case put away) */
       const idle = this.actions.get("g_idle"); if (idle) { idle.reset().play(); this.mixer.update(0); }
       const { all, parts } = measure(scene), box = { min: all.min.toArray() as [number, number, number], max: all.max.toArray() as [number, number, number] };
       all.getCenter(this.mid); this.size = Math.max(...all.getSize(new THREE.Vector3()).toArray()); this.demo = null;
       this.fit = /gun1911b_[a-f]\.glb/i.test(url) ? FIT_1911 : gunFit(box, parts);
       this.follow = new Follow(scene, () => this.playing); this.looking.hold(scene);
-      this.state.len = Object.fromEntries(clips.map((c) => [c.name, c.duration]));
+      this.state.len = clipLengths;
       this.flash.position.copy(v3(this.fit.muzzle)); this.flashLight.position.copy(this.flash.position);
       this.playing = "";
       this.wear();
@@ -588,6 +603,8 @@ export class GunPlay {
     this.worn = wearSet(this.model, this.url);
     const t = this.worn.tune, w = this.state.w, full = this.state.mag >= w.magazine;
     w.magazine = Math.round(t.rounds); w.reserve = w.magazine * 4; w.damage = t.damage; w.damage_min = Math.round(t.damage * 0.625); w.rpm_max = t.rate;
+    w.falloff_start_blocks = GUN_1911.falloff_start_blocks * t.range;
+    w.falloff_end_blocks = GUN_1911.falloff_end_blocks * t.range;
     if (full || this.state.mag > w.magazine) this.state.mag = w.magazine;
     this.lamp.set(this.fx, this.shown ? this.worn.light : null);
     this.syncSight();
@@ -1160,7 +1177,7 @@ export class GunPlay {
     const turn = this.looking.step(dt * pace, this.playing, this.actions.get(this.playing)?.getClip().duration ?? 2.4);
     /* aim */
     const aimTo = (this.aimWant || this.locked) ? 1 : 0;
-    const ads = this.shown && !this.outside ? this.ads.frame(this, !!aimTo, dt) : undefined;
+    const ads = this.shown && !this.outside ? this.ads.frame(this, !!aimTo, dt * this.worn.tune.aim) : undefined;
     if (ads) this.aim = ads.aim;
     else {
       this.aim += (aimTo - this.aim) * (1 - Math.exp(-dt * 14 * this.worn.tune.aim));
@@ -1222,29 +1239,33 @@ export class GunPlay {
        middle. Not while it is turned over (an inspect) or held for a reload. */
     const look = adsView(this.gunName(), e * (1 - turn.lift) * (1 - this.load));
     this.adsScale = look.scale;
-    if (look.scale !== 1 || look.yAnchor) {
+    const yAnchor = this.hasOptic ? 0 : look.yAnchor;
+    if (look.scale !== 1 || yAnchor) {
       const pivot = this.eyeAt.clone().applyMatrix4(this.holder.matrix);
       this.holder.scale.multiplyScalar(look.scale);
       this.holder.position.sub(pivot).multiplyScalar(look.scale).add(pivot);
       const depth = Math.max(0.05, -pivot.z + this.handCam.position.z);
-      this.holder.position.y += look.yAnchor * depth * Math.tan(D(HAND_FOV * (1 - 0.12 * this.aim)) / 2);
+      this.holder.position.y += yAnchor * depth * Math.tan(D(HAND_FOV * (1 - 0.12 * this.aim)) / 2);
       this.holder.updateMatrix();
     }
-    /* both hands on it, in your skin: the left one under a rifle, round a pistol's grip while you aim, on the magazine in a reload */
+    /* both hands on it, in your skin: the right works the bolt lever, the left follows the magazine & charging handle */
     const contact = reload ? reloadReach(reload.time, reload.getClip().duration, this.state.when?.[this.playing]) : reloadReach(progress, 1);
+    const activeAction = this.actions.get(this.playing);
+    const bolt = this.follow?.boltWork(activeAction?.time) ?? null;
     const tuck = ctx.slide?.blend
       ? poseSlideGun(this.holder, v3(this.fit.grip), ctx.slide, (1 - e) * (1 - this.load) * (1 - turn.lift)) : 0;
     if (this.follow) {
-      gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, contact, this.load, turn);
+      gunArms(this.right, this.left, this.holder, this.fit, this.follow, e, contact, this.load, turn, bolt, progress);
       // reach() rebuilds the arm from the clip each frame, so the tuck never accumulates.
-      const drop = tuck * (1 - contact);
+      const leftBusy = Math.max(contact, bolt?.side === "left" ? bolt.amount : 0);
+      const drop = tuck * (1 - leftBusy);
       this.left.group.position.y -= drop;
       this.left.group.position.z += drop * .35;
       /* 🎯 WIRE_ADS_RECOIL (J: "guns are covered and colliding with left hand too much"): the support hand kept off the
-         receiver, magazine and grip (down and out to the left, in the gun's own axes); never while it works the magazine */
+         receiver, magazine and grip (down and out to the left, in the gun's own axes); never while it works the magazine or rack */
       const clear = supportHandPush(this.gunName(), this.handPush, dt);
       this.handPush = clear.push;
-      const away = (1 - contact) * (1 - turn.lift) * HAND_CLEAR_GAIN;
+      const away = (1 - leftBusy) * (1 - turn.lift) * HAND_CLEAR_GAIN;
       if (clear.push > 0 && away > 0) {
         const off = new THREE.Vector3(0, clear.offset.y, clear.offset.z).multiplyScalar(0.01 * away)
           .multiply(this.holder.scale).applyQuaternion(this.holder.quaternion);

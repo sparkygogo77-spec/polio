@@ -19,7 +19,7 @@ import { moves as heldMoves } from "./handMoves";
 import { colourSet, DESIGNS, moveOf, triesFor, viewsFor, type HandKind } from "./handRules";
 import { Button } from "@/core/ui";
 import { TEXTURES } from "../models/anvil/shape";
-import { HandToggle } from "../models/held/GunTune";
+import { AttachmentRoundTuning, HandToggle } from "../models/held/GunTune";
 import type { PlayKit } from "./kit";
 import { DoomBeamLabBody } from "./DoomBeamLabPanel";
 
@@ -298,6 +298,7 @@ export function GunFinish({ kit }: { kit?: PlayKit | null }) {
       {active && <Button size="xs" onClick={()=>{setOff(url,part,!partOff(url).includes(part));draw();}}>
         {partOff(url).includes(part)?"Attach":"Detach"}</Button>}
     </div>}
+    <AttachmentRoundTuning url={url} onChanged={draw} />
     <Knobs url={url} part={active?.id??"gun"} kind={active?.kind??"Gun"} done={draw} />
     <div className="flex flex-wrap gap-1">
       {kit.gun.info().clips.filter(id=>id!=="g_idle").map(id=>

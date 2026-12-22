@@ -153,16 +153,17 @@ export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kic
 
 /** Read edited boxes in holder space, before hand sway or camera projection.
  * Transform each local box once so rotating the wrist cannot inflate its bounds. */
-function sightLine(root: THREE.Object3D, fit: GunFit) {
+export function sightLine(root: THREE.Object3D, fit: GunFit) {
   const front = new THREE.Box3(), rear = new THREE.Box3(), iron = new THREE.Box3();
-  const receiver = new THREE.Box3(), optic = new THREE.Box3();
+  const receiver = new THREE.Box3(), optic = new THREE.Box3(), reticle = new THREE.Box3();
   const matrix = new THREE.Matrix4(), box = new THREE.Box3();
   root.traverseVisible(node => {
     if (!(node instanceof THREE.Mesh)) return;
     let target: THREE.Box3 | undefined;
     for (let part: THREE.Object3D | null = node; part && part !== root.parent; part = part.parent) {
       const name = part.name;
-      if (/optic|scope|red_?dot/i.test(name)) target = optic;
+      if (/reticle/i.test(name)) target = reticle;
+      else if (/optic|scope|red_?dot/i.test(name)) target = optic;
       else if (/sight|bead/i.test(name)) {
         target = /front|bead/i.test(name) ? front : /rear|back/i.test(name) ? rear : iron;
       } else if (/receiver|slide|frame/i.test(name)) target ??= receiver;
@@ -181,14 +182,15 @@ function sightLine(root: THREE.Object3D, fit: GunFit) {
   });
   const top = (b: THREE.Box3) => b.getCenter(new THREE.Vector3()).setY(b.max.y);
   const axis = new THREE.Vector3(1, 0, 0);
-  if (!optic.isEmpty()) return { point: optic.getCenter(new THREE.Vector3()), axis };
+  if (!reticle.isEmpty()) return { point: reticle.getCenter(new THREE.Vector3()), axis, hasOptic: true };
+  if (!optic.isEmpty()) return { point: optic.getCenter(new THREE.Vector3()), axis, hasOptic: true };
   if (!rear.isEmpty() && !front.isEmpty()) {
     const point = top(rear), delta = top(front).sub(point);
     if (delta.x > 1e-6) axis.copy(delta).normalize();
-    return { point, axis };
+    return { point, axis, hasOptic: false };
   }
   const bounds = [front, rear, iron, receiver].find(b => !b.isEmpty());
-  return { point: bounds ? top(bounds) : v3(fit.sight), axis };
+  return { point: bounds ? top(bounds) : v3(fit.sight), axis, hasOptic: false };
 }
 
 /** Apply once after Hands.pose resets the group. Move both arms with the gun.

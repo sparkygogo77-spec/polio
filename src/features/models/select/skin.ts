@@ -32,13 +32,19 @@ void main() {
     transformed = (instanceMatrix * vec4(transformed, 1.)).xyz;
   #endif
   vec4 p = modelViewMatrix * vec4(transformed, 1.);
-  vN = normalize(normalMatrix * objectNormal); vP = p.xyz;
+  vec3 n = normalMatrix * objectNormal;
+  float nLen = length(n);
+  vN = nLen > 1e-5 ? n / nLen : vec3(0., 0., 1.);
+  vP = p.xyz;
   gl_Position = projectionMatrix * p;
 }`,
     /* the face stays near clear (.13), the rim reads as the outline; the glint is a thin band, at most .14 */
     fragmentShader: `uniform float t; uniform float k; uniform vec3 c; varying vec3 vN; varying vec3 vP;
 void main() {
-  float rim = 1. - abs(dot(normalize(vN), normalize(-vP)));
+  float nLen = length(vN), pLen = length(vP);
+  vec3 nn = nLen > 1e-5 ? vN / nLen : vec3(0., 0., 1.);
+  vec3 vp = pLen > 1e-5 ? (-vP) / pLen : vec3(0., 0., 1.);
+  float rim = 1. - abs(dot(nn, vp));
   float at = fract((vP.x + vP.y) / max(.6, -vP.z * .55) - t * .22);
   float glint = smoothstep(.94, .97, at) * (1. - smoothstep(.97, 1., at));
   gl_FragColor = vec4(mix(c, vec3(1.), glint * .6), (.13 + .5 * rim * rim + .14 * glint) * k);
@@ -51,7 +57,7 @@ void main() {
 /** A skin over each of an object's meshes, riding on it (its bones and morphs too). The pointer never meets it. */
 export function wearSkin(o: THREE.Object3D, mat: THREE.ShaderMaterial): THREE.Mesh[] {
   const on: THREE.Mesh[] = [];
-  o.traverse((x) => { const m = x as THREE.Mesh; if (m.isMesh && m.geometry && !(m as unknown as THREE.InstancedMesh).isInstancedMesh && x.name !== SKIN_NAME) on.push(m); });
+  o.traverse((x) => { const m = x as THREE.Mesh; if (m.isMesh && m.geometry && m.geometry.getAttribute("normal") && !(m as unknown as THREE.InstancedMesh).isInstancedMesh && x.name !== SKIN_NAME && !x.name.startsWith("__")) on.push(m); });
   return on.map((m) => {
     const sk = m as THREE.SkinnedMesh;
     const s = sk.isSkinnedMesh ? new THREE.SkinnedMesh(m.geometry, mat) : new THREE.Mesh(m.geometry, mat);

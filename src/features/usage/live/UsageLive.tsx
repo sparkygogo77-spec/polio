@@ -21,13 +21,19 @@ import { modelCode, weekWords, type WeekStep } from "./liveMath";
 const INK = "#ece6ff", MUTED = "#b9b0d6", GRID = "rgba(190,170,255,0.16)", AMBER = "#ffc46b", WEEK = "#ff8ad8";
 const READ_MS = 20_000;
 
-/** The usage read, from the Builder on this PC, else the Helper. */
+/** The usage read, from the Builder on this PC, else the Helper (sticky once a source returns chats so the chart never flickers). */
+let stickyUsageUrl: string | null = null;
 export async function readUsage(): Promise<UsageRead> {
-  for (const url of ["/api/lanes/usage", `${HELPER_ORIGIN}/lanes/usage`]) {
+  const baseUrls = ["/api/lanes/usage", `${HELPER_ORIGIN}/lanes/usage`];
+  const urls = stickyUsageUrl ? [stickyUsageUrl, ...baseUrls.filter((u) => u !== stickyUsageUrl)] : baseUrls;
+  for (const url of urls) {
     try {
       const r = await fetch(url, { cache: "no-store" });
       const j = (await r.json().catch(() => null)) as UsageRead | null;
-      if (j && j.ok) return j;
+      if (j && j.ok) {
+        if (j.chats?.length) stickyUsageUrl = url;
+        return j;
+      }
     } catch { /* not here: the next door */ }
   }
   return { ok: false, error: "Neither this PC's Builder nor the Polio Helper answered: open the Helper to see the graphs." };

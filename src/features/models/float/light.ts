@@ -28,65 +28,74 @@ export const SKY = { top: [0.6, 0.6, 0.6] as const, bottom: [0.06, 0.06, 0.06] a
 
 const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
+/** Reject NaN, Inf, and negative half-float values so a single bad pixel can never poison the bloom pyramid into a black box. */
+const SAFE_GLSL = `float safe1(float x) { return x > 0.0 && x < 65000.0 ? x : 0.0; }
+vec3 safe3(vec3 c) { return vec3(safe1(c.r), safe1(c.g), safe1(c.b)); }`;
+
 /** The highlights over the threshold, with Blender's soft knee. */
 const EXTRACT = /* glsl */ `
 uniform sampler2D src; uniform float threshold; uniform float knee; varying vec2 vUv;
+${SAFE_GLSL}
 void main() {
-  vec4 c = texture2D(src, vUv);
-  float b = max(c.r, max(c.g, c.b));
+  vec3 rgb = safe3(texture2D(src, vUv).rgb);
+  float b = max(rgb.r, max(rgb.g, rgb.b));
   float soft = clamp(b - threshold + knee, 0.0, 2.0 * knee);
   soft = soft * soft / (4.0 * knee + 1e-5);
   float k = max(soft, b - threshold) / max(b, 1e-5);
-  gl_FragColor = vec4(c.rgb * max(k, 0.0), 1.0);
+  gl_FragColor = vec4(rgb * max(k, 0.0), 1.0);
 }`;
 
 /** Halving: the thirteen-tap filter Blender's Bloom (after Jimenez, 2014) uses. */
 const DOWN = /* glsl */ `
 uniform sampler2D src; uniform vec2 texel; varying vec2 vUv;
-vec3 s(vec2 o) { return texture2D(src, vUv + o * texel).rgb; }
+${SAFE_GLSL}
+vec3 s(vec2 o) { return safe3(texture2D(src, vUv + o * texel).rgb); }
 void main() {
   vec3 a = s(vec2(-2.0, 2.0)), b = s(vec2(0.0, 2.0)), c = s(vec2(2.0, 2.0));
   vec3 d = s(vec2(-2.0, 0.0)), e = s(vec2(0.0, 0.0)), f = s(vec2(2.0, 0.0));
   vec3 g = s(vec2(-2.0, -2.0)), h = s(vec2(0.0, -2.0)), i = s(vec2(2.0, -2.0));
   vec3 j = s(vec2(-1.0, 1.0)), k = s(vec2(1.0, 1.0)), l = s(vec2(-1.0, -1.0)), m = s(vec2(1.0, -1.0));
   vec3 o = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
-  gl_FragColor = vec4(o, 1.0);
+  gl_FragColor = vec4(safe3(o), 1.0);
 }`;
 
 /** Doubling back up: a 3×3 tent over the smaller copy, added to this size's own. */
 const UP = /* glsl */ `
 uniform sampler2D small; uniform sampler2D here; uniform vec2 texel; varying vec2 vUv;
-vec3 s(vec2 o) { return texture2D(small, vUv + o * texel).rgb; }
+${SAFE_GLSL}
+vec3 s(vec2 o) { return safe3(texture2D(small, vUv + o * texel).rgb); }
 void main() {
   vec3 t = (s(vec2(-1.0, 1.0)) + s(vec2(1.0, 1.0)) + s(vec2(-1.0, -1.0)) + s(vec2(1.0, -1.0))) * 0.0625
          + (s(vec2(0.0, 1.0)) + s(vec2(-1.0, 0.0)) + s(vec2(1.0, 0.0)) + s(vec2(0.0, -1.0))) * 0.125
          + s(vec2(0.0)) * 0.25;
-  gl_FragColor = vec4(t + texture2D(here, vUv).rgb, 1.0);
+  gl_FragColor = vec4(safe3(t + safe3(texture2D(here, vUv).rgb)), 1.0);
 }`;
 
 /** The picture: scene plus bloom, Standard (clip, sRGB), premultiplied over a clear canvas. */
 const COMPOSE = /* glsl */ `
 uniform sampler2D scene; uniform sampler2D bloom; uniform float strength; uniform float on; varying vec2 vUv;
 uniform float game; uniform float exposure; uniform float contrast; uniform float whitePath; uniform float darkDesat; uniform float saturation; uniform float vibrance;
-vec3 srgb(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+${SAFE_GLSL}
+vec3 srgb(vec3 c) { c = clamp(safe3(c), 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 float lum(vec3 c) { return dot(c, vec3(0.2125, 0.7154, 0.0721)); }
 /* 🌿 SHADELOOK: Complementary's tonemap (composite5 DoCompTonemap) + BSL saturation/vibrance, line for line as Play's
    Shaders page (playtest/shaders.ts GradeShader), J's pack defaults. */
 vec3 grade(vec3 color) {
-  color *= exposure;
+  color = safe3(color) * exposure;
   float initialLuminance = lum(color);
   vec3 a = vec3(contrast), d = vec3(1.0), hdrMax = vec3(8.0), midIn = vec3(0.25), midOut = vec3(0.25);
   vec3 a_d = a * d, hdrMaxA = pow(hdrMax, a), hdrMaxAD = pow(hdrMax, a_d), midInA = pow(midIn, a), midInAD = pow(midIn, a_d);
   vec3 HM1 = hdrMaxA * midOut, HM2 = hdrMaxAD - midInAD;
   vec3 b = (-midInA + HM1) / (HM2 * midOut);
   vec3 c = (hdrMaxAD * midInA - HM1 * midInAD) / (HM2 * midOut);
-  vec3 colorOut = pow(max(color, vec3(0.0)), a) / (pow(max(color, vec3(0.0)), a_d) * b + c);
+  vec3 posColor = max(color, vec3(1e-6));
+  vec3 colorOut = mix(vec3(0.0), pow(posColor, a) / (pow(posColor, a_d) * b + c), step(vec3(1e-6), color));
   float darkLift = 1.0 - smoothstep(0.0, 0.1, initialLuminance);
   colorOut = mix(colorOut, color, darkLift * 0.75 * max(0.0, 0.55 - abs(1.05 - contrast)) / 0.55);
-  float modifiedLuminance = pow(initialLuminance / 16.0, 2.0 - whitePath) * 16.0;
+  float modifiedLuminance = initialLuminance > 1e-6 ? pow(initialLuminance / 16.0, 2.0 - whitePath) * 16.0 : 0.0;
   colorOut = mix(colorOut, vec3(1.0), smoothstep(0.0, 16.0, modifiedLuminance));
   colorOut = mix(colorOut, vec3(lum(colorOut)), darkLift * darkDesat);
-  color = clamp(colorOut, 0.0, 1.0);
+  color = clamp(safe3(colorOut), 0.0, 1.0);
   float sf = saturation + 0.07;
   float grayV = (color.r + color.g + color.b) / 3.0, grayS = grayV;
   if (sf < 1.0) grayS = dot(color, vec3(0.299, 0.587, 0.114));
@@ -98,13 +107,15 @@ vec3 grade(vec3 color) {
   color = color * sf - grayS * (sf - 1.0);
   /* the pack's vignette (final.glsl): round darkening, lighter over bright parts */
   vec2 m = vUv - 0.5;
-  return max(color, vec3(0.0)) * (1.0 - dot(m, m) * (1.0 - lum(clamp(color, 0.0, 1.0))));
+  return max(safe3(color), vec3(0.0)) * (1.0 - dot(m, m) * (1.0 - lum(clamp(safe3(color), 0.0, 1.0))));
 }
 void main() {
-  vec4 base = texture2D(scene, vUv);
-  vec3 add = on > 0.5 ? texture2D(bloom, vUv).rgb * strength : vec3(0.0);
-  vec3 rgb = base.rgb + add;
-  float a = clamp(base.a + max(add.r, max(add.g, add.b)), 0.0, 1.0);
+  vec4 raw = texture2D(scene, vUv);
+  vec3 baseRgb = safe3(raw.rgb);
+  float baseA = clamp(safe1(raw.a), 0.0, 1.0);
+  vec3 add = on > 0.5 ? safe3(texture2D(bloom, vUv).rgb) * strength : vec3(0.0);
+  vec3 rgb = baseRgb + add;
+  float a = clamp(baseA + max(add.r, max(add.g, add.b)), 0.0, 1.0);
   vec3 straight = a > 1e-4 ? rgb / a : vec3(0.0);
   if (game > 0.5) straight = grade(straight);
   gl_FragColor = vec4(srgb(straight) * a, a);

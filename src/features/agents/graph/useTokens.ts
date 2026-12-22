@@ -15,8 +15,6 @@ export const useTokenStore = create<S>(() => ({ read: null, byId: {} }));
 
 const lastSeen = new Map<string, number>();
 let users = 0, timer: number | null = null, busy = false;
-/** ⚡ ROWSONLY: the Helper answered and the site's own route has no chats (the live site): ask only the Helper, until it stops. */
-let onlyHelper = false;
 
 /** For tests: put a read in place of the feed (window.__tokengraph.seed(read)). */
 export function seedTokens(read: TokensRead) {
@@ -38,27 +36,29 @@ function applyPoll(read: Extract<TokensRead, { ok: true }>) {
   seedTokens({ ...read, chats: [...chats.values()] });
 }
 
+let stickyUrl: string | null = null;
+
 async function pull() {
   if (busy || seeded()) return;
   busy = true;
   try {
-    /* 📊 USAGEPANES (J, 9 Dec: "the failing usage live chart"): the live Builder's own route answers "no chats" (it has
-       no transcripts), which used to end the read before the Helper on J's PC was asked; an empty read now asks the next
-       door and is kept only when no door has a chat. */
+    /* 📊 USAGEPANES (J, 9 Dec) + GRAPH-FLICKER FIX (J, 22 Dec: "graph is tweakin its swtiching between differnt ones"):
+       Keep a sticky preferred endpoint once one responds with chats so polls never ping-pong between
+       /api/lanes/tokens and the local Helper (which caused the chart to swap datasets every 5s). */
+    const baseUrls = ["/api/lanes/tokens", `${HELPER_ORIGIN}/lanes/tokens`];
+    const urls = stickyUrl ? [stickyUrl, ...baseUrls.filter(u => u !== stickyUrl)] : baseUrls;
     let empty: TokensRead | null = null;
-    const mine = "/api/lanes/tokens", his = `${HELPER_ORIGIN}/lanes/tokens`;
-    for (const url of onlyHelper ? [his] : [mine, his]) {
+    for (const url of urls) {
       try {
         const r = await fetch(url, { cache: "no-store" });
         if (!r.ok) continue;
         const j = (await r.json()) as TokensRead;
         if (seeded()) return; // a test put its own read in while this one was on its way
-        if (j && j.ok && j.chats.length) { onlyHelper = url === his; applyPoll(j); return; }
+        if (j && j.ok && j.chats.length) { stickyUrl = url; applyPoll(j); return; }
         if (j && j.ok) empty = j;
       } catch { /* the next door */ }
     }
-    onlyHelper = false;
-    if (empty?.ok) applyPoll(empty);
+    if (empty?.ok && !Object.keys(useTokenStore.getState().byId).length) applyPoll(empty);
     else if (!useTokenStore.getState().read) useTokenStore.setState({ read: { ok: false, error: "Neither this PC's Builder nor the Polio Helper answered." } });
   } finally { busy = false; }
 }

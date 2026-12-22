@@ -21,7 +21,7 @@
       "in": "Sandbox → Play"
     },
     {
-      "words": "An answer you give while a coordinator is saving the board is no longer written over. It needs the next Helper update.",
+      "words": "An answer you give while a coordinator is saving the board is no longer written over. This needs the next Helper update.",
       "where": "[data-void-input]",
       "open": [],
       "in": "C → Questions"

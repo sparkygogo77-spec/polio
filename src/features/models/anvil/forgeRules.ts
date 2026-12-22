@@ -126,7 +126,8 @@ export function settingsFor(kind: PartKind | "Gun" | "Lantern" | "Thing", feel: 
     case "Grip": return [S("kick", "Kick", 0, 2, 0.05, 1, "×"), ...LOOK];
     case "Gun": return [
       S("damage", "Damage", 1, 200, 1, 40, ""), S("rounds", "Bullets", 1, 100, 1, 8, ""), S("reload", "Reload speed", 0.4, 3, 0.05, 1, "×"),
-      S("rate", "Shots a minute", 60, 1200, 10, 625, ""), S("kick", "Kick", 0, 2, 0.05, 1, "×"), S("volume", "Loudness", 0, 1, 0.05, n(get(sound, "gain"), 0.9), ""), ...LOOK];
+      S("rate", "Shots a minute", 60, 1200, 10, 625, ""), S("range", "Barrel range", 0.3, 2.5, 0.05, 1, "×"), S("aim", "Scope zoom speed", 0.3, 3, 0.05, 1, "×"),
+      S("kick", "Kick", 0, 2, 0.05, 1, "×"), S("volume", "Loudness", 0, 1, 0.05, n(get(sound, "gain"), 0.9), ""), ...LOOK];
     case "Lantern": return [S("power", "Glow", 0, 3, 0.05, 1, "×"), ...LOOK];
     default: return [...LOOK];
   }
@@ -138,15 +139,15 @@ export function changed(settings: readonly Setting[], values: Values): { s: Sett
 const say = (v: number, unit: string) => `${Math.round(v * 100) / 100}${unit === "×" || unit === "°" ? unit : unit ? ` ${unit}` : ""}`;
 
 /* What the hand does with them all together: the parts that are on, over the gun's own numbers. */
-export type HandTune = { rounds: number; reload: number; kick: number; volume: number; zoom: number; aim: number; flash: number; damage: number; rate: number };
-export const PLAIN_HAND: HandTune = { rounds: 8, reload: 1, kick: 1, volume: 0.9, zoom: 1.25, aim: 1, flash: 1, damage: 40, rate: 625 };
+export type HandTune = { rounds: number; reload: number; kick: number; volume: number; zoom: number; aim: number; flash: number; damage: number; rate: number; range: number };
+export const PLAIN_HAND: HandTune = { rounds: 8, reload: 1, kick: 1, volume: 0.9, zoom: 1.25, aim: 1, flash: 1, damage: 40, rate: 625, range: 1 };
 /** `on`: each part that is on, by kind, with its settings as they stand now. The last word is the part's. */
 export function handTune(gun: Values, on: readonly { kind: PartKind; values: Values }[]): HandTune {
   const out = { ...PLAIN_HAND };
-  const put = (v: Values) => { for (const k of Object.keys(out) as (keyof HandTune)[]) if (v[k] !== undefined && k !== "kick" && k !== "reload") out[k] = v[k]!; };
+  const put = (v: Values) => { for (const k of Object.keys(out) as (keyof HandTune)[]) if (v[k] !== undefined && k !== "kick" && k !== "reload" && k !== "range") out[k] = v[k]!; };
   put(gun);
-  out.kick = gun.kick ?? 1; out.reload = gun.reload ?? 1;
-  for (const p of on) { put(p.values); if (p.values.kick !== undefined) out.kick *= p.values.kick; if (p.values.reload !== undefined) out.reload *= p.values.reload; }
+  out.kick = gun.kick ?? 1; out.reload = gun.reload ?? 1; out.range = gun.range ?? 1;
+  for (const p of on) { put(p.values); if (p.values.kick !== undefined) out.kick *= p.values.kick; if (p.values.reload !== undefined) out.reload *= p.values.reload; if (p.values.range !== undefined) out.range *= p.values.range; }
   return out;
 }
 

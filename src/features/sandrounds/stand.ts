@@ -18,7 +18,7 @@ import { hear, load } from "@/features/soundear/ear";
 import { PlaceWorld } from "@/features/models/placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
 import { placeSeed, newSeed } from "./store";
-import { BACK, ledges, pondPlace, pondR, whereOf, isDuel, arenaOf, arenaPlace, clearR, ringR, spotsOf, type Arena, type Ledge, type Where } from "./scene";
+import { BACK, ledges, pondPlace, pondR, whereOf, isDuel, isSeaVessel, arenaOf, arenaPlace, clearR, ringR, spotsOf, type Arena, type Ledge, type Where } from "./scene";
 import { Cast } from "./cast";
 import { arrivalScale, isGiantModel, selectArrivalActors } from "@/features/creatures/giant";
 
@@ -62,21 +62,21 @@ export class RoundStand {
   private lites = new Map<Cell, Lite[]>();
   private skin: THREE.Mesh[] = [];
   private skinMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide,
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.FrontSide,
     uniforms: { t: { value: 0 }, c: { value: new THREE.Color(NEW) } },
     vertexShader: "varying vec3 n;varying vec3 v;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=normalize(-p.xyz);gl_Position=projectionMatrix*p;}",
-    fragmentShader: "uniform float t;uniform vec3 c;varying vec3 n;varying vec3 v;void main(){float rim=1.-abs(dot(normalize(n),normalize(v)));float a=.035+.5*rim*rim*rim*(.8+.2*sin(t*2.));gl_FragColor=vec4(c,a);}",
+    fragmentShader: "uniform float t;uniform vec3 c;varying vec3 n;varying vec3 v;void main(){float rim=1.-abs(dot(normalize(n),normalize(v)));float a=.02+.35*rim*rim*rim*(.8+.2*sin(t*2.));gl_FragColor=vec4(c,a);}",
   });
-  /** What is new is lit on the model. */
-  lit = true;
+  /** What is new is lit on the model (off by default so models show true textures instead of turning all-blue). */
+  lit = false;
   /** 🎛 SANDGUN3 (J, 16 Dec, note 169: "this is how the selected box is supposed to highlight the part when i click its floating box but
    *  in and out and never any lines except for the one blue one"): the part whose card was pressed, glowing blue in and out. */
   picked = "";
   private pickMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+    transparent: true, depthWrite: false, depthTest: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.FrontSide,
     uniforms: { t: { value: 0 }, c: { value: new THREE.Color(0x3d8bff) } },
     vertexShader: "varying vec3 n;varying vec3 v;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=normalize(-p.xyz);gl_Position=projectionMatrix*p;}",
-    fragmentShader: "uniform float t;uniform vec3 c;varying vec3 n;varying vec3 v;void main(){float rim=1.-abs(dot(normalize(n),normalize(v)));float k=.5+.5*sin(t*5.);float a=(.1+.25*k)+.75*rim*rim*(.35+.65*k);gl_FragColor=vec4(c,min(1.,a));}",
+    fragmentShader: "uniform float t;uniform vec3 c;varying vec3 n;varying vec3 v;void main(){float rim=1.-abs(dot(normalize(n),normalize(v)));float k=.5+.5*sin(t*5.);float a=(.05+.09*k)+.38*rim*rim*(.35+.65*k);gl_FragColor=vec4(c,min(.55,a));}",
   });
   /** Press a card: its part glows; press it again, the glow goes. */
   pick(part: string) { this.picked = this.picked === part ? "" : part; this.light(this.shown); this.onChange?.(); }
@@ -243,7 +243,7 @@ export class RoundStand {
       }
     } else if (c?.root && this.lit && !c.item.sound) {
       const on: THREE.Mesh[] = [];
-      c.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && c.fresh.includes(partName(m.name))) on.push(m); });
+      c.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !/^__/.test(m.name) && c.fresh.includes(partName(m.name))) on.push(m); });
       for (const m of on) {
         const sk = m as THREE.SkinnedMesh, s = sk.isSkinnedMesh ? new THREE.SkinnedMesh(m.geometry, this.skinMat) : new THREE.Mesh(m.geometry, this.skinMat);
         if (sk.isSkinnedMesh) (s as unknown as THREE.SkinnedMesh).bind(sk.skeleton, sk.bindMatrix);
@@ -475,6 +475,7 @@ export class RoundStand {
         const own = again || items.filter((x) => x.url === c.item.url).length > 1 ? copyOf(g.scene) : g.scene;
         this.fill(c, own, g.animations);
         if (isDuel(c.item.url)) this.setDuel(c);
+        else if (isSeaVessel(c.item.url)) { c.inner.position.set(0, 0, 0); if (c.item.clip) c.shot?.play(c.item.clip, true); }
         c.box.visible = true;
       } catch (e) { c.bad = (e as Error).message; }
       this.size(); this.compare(); this.onChange?.(); st.wakeFights();
