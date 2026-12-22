@@ -32,6 +32,26 @@ export const adsPresets = {
 };
 export type Gun = keyof typeof adsPresets;
 
+/** Camera to rear sight in view metres. Short SMGs can measure under 50 cm. */
+export function adsEyeDistance(gun: Gun, long: boolean) {
+  if (gun === "awm") return .24;
+  if (long || gun === "mp5" || gun === "ak74u" || gun === "m16" || gun === "olympia") return .205;
+  return .62;
+}
+
+/** Frame-independent ease out. Snap the tail so a resting sight stops drifting. */
+export function stepAim(aim: number, target: number, dt: number) {
+  const remaining = (aim - target) * Math.exp(-Math.max(0, dt) * (target ? 21 : 17));
+  return Math.abs(remaining) < .004 ? target : target + remaining;
+}
+
+/** One rearward stroke and a softer return, in model metres. */
+export function blowback(seconds: number, long: boolean) {
+  if (seconds <= 0 || seconds >= .095) return 0;
+  const phase = seconds < .022 ? seconds / .022 : (.095 - seconds) / .073;
+  return (long ? .046 : .032) * ease(phase);
+}
+
 const unit = (v: number) => Number.isNaN(v) ? 0 : Math.max(0, Math.min(1, v));
 function ease(blend: number) {
   const t = unit(blend);
