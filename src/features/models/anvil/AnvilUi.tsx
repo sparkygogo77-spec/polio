@@ -154,15 +154,24 @@ export function AnvilUi({ stage, wrap, model, mark, marking, onMark, folder, rig
       drag = null;
       if (e.type !== "pointerup" || d.moved || e.button !== 0 || keep.current.marking ||
           Math.hypot(e.clientX - d.start.clientX, e.clientY - d.start.clientY) > 4) return;
+      let openedWheel = false;
       if (d.menu) {
         const rect = el.getBoundingClientRect();
-        if (openPartMenu(st, e, rect.left, rect.top)) e.stopPropagation();
+        if (openPartMenu(st, e, rect.left, rect.top)) {
+          openedWheel = true;
+          e.stopPropagation();
+        }
       }
       const h = st.anvil?.hit(st.rayAt(e.clientX, e.clientY));
       /* 🔨 ANVILFORGE: a press on a part goes to its own option ("take me to the option it is"), when it has another */
       const p = h?.item ? st.anvil!.forge.partAt(h.mesh) : null;
       if (p) { setOver(p.group); const go = [...el.querySelectorAll<HTMLElement>("[data-forge-info]")].find((x) => x.dataset.forgeInfo === p.group)?.querySelector<HTMLElement>("[data-forge-option]"); if (go && itemKind(st.anvil!.now!.name, st.anvil!.now!.url) !== "gun") { go.click(); return; } }
       setSelected(h?.item && st.anvil?.now ? attachmentName(h.mesh, st.anvil.now.root) : null);
+      if (openedWheel) {
+        /* GunWheel draws its own single PickLight for the clicked block/piece/part — never stack Glow's full-gun blue skin on top. */
+        setPart(null);
+        return;
+      }
       const body = h?.item ? bodies(st, model).find((b) => b.root === st.anvil?.now?.root) : null;
       const rungs = body && h ? anvilRungs(h.mesh, { ...body, name: st.anvil!.now!.name.replace(/[_-]+/g, " ") }) : [];
       setPart(rungs.length ? { rungs, at: 0 } : null);
