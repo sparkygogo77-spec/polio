@@ -1,0 +1,31 @@
+{
+  "commit": "lane",
+  "at": "2026-12-22T07:31:00Z",
+  "added": [
+    {
+      "words": "The Builder opens lighter: it loads about 40% less code first, and the 3D sandbox comes in right after the board.",
+      "where": "[data-float-layer]",
+      "open": [],
+      "in": "The Builder"
+    },
+    {
+      "words": "The chats keep up with less work: only the chats that changed are read, not all of them every time. The full gain needs the next Helper update.",
+      "where": "[data-void-input]",
+      "open": [],
+      "in": "C → Messages"
+    },
+    {
+      "words": "Shooting, hits on big mobs, zombie waves and walking into new ground take less work a frame in the sandbox.",
+      "where": "[data-float-layer]",
+      "open": [],
+      "in": "Sandbox → Play"
+    },
+    {
+      "words": "An answer you give while a coordinator is saving the board is no longer written over. It needs the next Helper update.",
+      "where": "[data-void-input]",
+      "open": [],
+      "in": "C → Questions"
+    }
+  ],
+  "removed": []
+}

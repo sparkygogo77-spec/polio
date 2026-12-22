@@ -10,7 +10,8 @@
  *   4. a tag from before a restart, or too old, gets the whole answer; an answer for another base is asked for again;
  *   5. a real Helper server: whole, then only what changed, with the reading thread;
  *   6. the copy kept for a reload fits the browser's store and still opens on the work in sight;
- *   7. a round's replacement is found as before (the old way, written out here, against the new one).
+ *   7. a round's replacement is found as before (the old way, written out here, against the new one);
+ *   8. an answer J gives while a script is writing the board is kept, and so is the script's own change.
  *
  *   node tests/rowsonly-lanes.mjs        (no browser, scratch folders only)
  * Covers: src/features/agents/lanesDelta.ts, src/features/agents/feed.ts, helper/server/lanes.ts, helper/server/reads/, src/features/rounds/supersede.ts
@@ -165,5 +166,32 @@ try {
   }
   assert.ok(found > 100, `only ${found} found`);
   ok(`replaced rounds as before (${found} found in 200 random boards)`);
+}
+/* 8 ---- */
+{
+  const { spawn } = await import("node:child_process");
+  const { existsSync, readFileSync, utimesSync } = await import("node:fs");
+  const { answerLanes } = await import("../helper/server/lanes.ts");
+  const dir = mkdtempSync(join(tmpdir(), "rowsonly-lock-")), file = join(dir, "lanes.json"), lock = `${file}.lock`;
+  try {
+    writeFileSync(file, JSON.stringify({ updated: "0", decisions: [{ id: "q", title: "?" }], coordinators: [] }, null, 1));
+    /* what atomic-store.mjs does: take the lock, read, think for 250 ms, write back whole, let go */
+    const script = `const fs=require("fs"),f=process.argv[1];fs.writeFileSync(f+".lock","{}",{flag:"wx"});const j=JSON.parse(fs.readFileSync(f,"utf8"));console.log("held");setTimeout(()=>{j.script=1;fs.writeFileSync(f+".t",JSON.stringify(j,null,1));fs.renameSync(f+".t",f);fs.unlinkSync(f+".lock")},250)`;
+    const p = spawn(process.execPath, ["-e", script, file], { stdio: ["ignore", "pipe", "inherit"] });
+    const over = new Promise((r) => p.on("exit", r));
+    await new Promise((r) => p.stdout.once("data", r));
+    assert.equal(answerLanes(file, { id: "q", answer: "B" }).ok, true);
+    await over;
+    const now = JSON.parse(readFileSync(file, "utf8"));
+    assert.equal(now.decisions[0].answer, "B");
+    assert.equal(now.script, 1);
+    assert.ok(!existsSync(lock));
+    /* a lock left by something that died does not hold J up, and is not taken away */
+    writeFileSync(lock, "{}"); const old = new Date(Date.now() - 60_000); utimesSync(lock, old, old);
+    const t = Date.now();
+    assert.equal(answerLanes(file, { id: "q", answer: "C" }).ok, true);
+    assert.ok(Date.now() - t < 400 && existsSync(lock));
+    ok("an answer given while a script writes the board is kept, and so is the script's change");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 console.log("\nrowsonly-lanes: all good");

@@ -14,6 +14,7 @@ import { useBuilds, kindOf, KIND_WORDS } from "@/features/builds/store";
 import { focusFloating, useFloatModels } from "@/features/models/float/store";
 import { KINDS, type Kind } from "./kinds";
 import { useMod } from "@/features/hub/modStore";
+import { warmFloat } from "@/features/models/float/FloatModelsLazy";
 import { InterfacePage, useInterfacePage } from "@/features/hub/InterfacePage";
 import { showConstruct } from "./constructs";
 import { homeShows, leaveHome, openHome, toggleHome, useHome } from "./store";
@@ -123,6 +124,7 @@ export function HomeLayer() {
     return () => window.removeEventListener("builder-doom", enter);
   }, []);
   const open = useHome((s) => s.open);
+  React.useEffect(warmFloat, []);
   const mod = useMod((s) => s.mod);
   const iface = useInterfacePage((s) => s.open);
   const things = useOpenThings();

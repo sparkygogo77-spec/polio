@@ -34,6 +34,7 @@
  * (a model asked for, a picture chosen, a check ticked); and what each chat
  * costs the PC (`costFor`): sums and kinds, never a pid, a path or a command.
  */
+import { withFileLock } from "./fileLock.ts";
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { MARKUP_KINDS, markupRow } from "./markup.ts";
@@ -412,6 +413,9 @@ export function askLanes(file: string, body: unknown, now = new Date()): AskResu
  * line ends, and is swapped in whole, so the coordinator never reads half of it.
  */
 function writeQuestion(file: string, id: unknown, said: unknown, field: string, atField: string, now: Date): Wrote {
+  return withFileLock(file, () => questionWritten(file, id, said, field, atField, now));
+}
+function questionWritten(file: string, id: unknown, said: unknown, field: string, atField: string, now: Date): Wrote {
   if (typeof id !== "string" || !id || typeof said !== "string") return { ok: false, status: 400, error: `it is {id, ${field}}, both words` };
   const words = said.trim();
   if (!words) return { ok: false, status: 400, error: `the ${field} is empty` };
@@ -453,6 +457,9 @@ export type ArchiveResult = { ok: true; id: string; archived: boolean; archivedA
  * and its history stay. Nothing is ever deleted here.
  */
 export function archiveLanes(file: string, body: unknown, now = new Date()): ArchiveResult {
+  return withFileLock(file, () => archiveWritten(file, body, now));
+}
+function archiveWritten(file: string, body: unknown, now: Date): ArchiveResult {
   const b = (body ?? {}) as { id?: unknown; archived?: unknown };
   if (typeof b.id !== "string" || !b.id || typeof b.archived !== "boolean") return { ok: false, status: 400, error: "it is {id, archived}: a chat's id and true or false" };
   let text: string;
@@ -735,6 +742,9 @@ export type NameResult = { ok: true; id: string; code: string; emoji: string; na
  * paused or told to wait.
  */
 export function nameLanes(file: string, body: unknown, now = new Date()): NameResult {
+  return withFileLock(file, () => nameWritten(file, body, now));
+}
+function nameWritten(file: string, body: unknown, now: Date): NameResult {
   const b = (body ?? {}) as Record<string, unknown>;
   if (typeof b.id !== "string" || !b.id || b.id.length > 120) return { ok: false, status: 400, error: "it is {id, code, emoji}: a chat's id and its new name" };
   const n = readName(b);
