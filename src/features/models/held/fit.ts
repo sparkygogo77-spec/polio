@@ -17,7 +17,7 @@ export function heldKind(name: string, url = ""): HeldKind | null {
   const own = `${name} ${file}`.toLowerCase(), all = `${own} ${folder}`.toLowerCase();
   if (/glove|gauntlet/.test(own)) return "glove";
   if (/forge|construct/.test(own)) return null;
-  if (/gun(?!dam)|pistol|revolver|rifle|1911|ak[s_-]*74u|ak[_-]?47|olympia|magnum|m16a?2?|m14|mp5|mp40|deagle|an94|awm|five-?seven|shotgun|carbine|smg|sniper|raygun|spas|famas|scar|glock|python|colt|beretta|thompson|garand/.test(all)) return "gun";
+  if (/gun(?!dam)|pistol|revolver|rifle|1911|ak[s_-]*74u|ak[_-]?47|olympia|magnum|m16a?2?|m14|mp5|mp40|deagle|an94|awm|five-?seven|shotgun|carbine|smg|sniper|raygun|spas|famas|scar|glock|python|colt|beretta|thompson|garand|b23r|galil|ballista|dsr|stg|peacekeeper|krig|xm4|maddox|mp7/.test(all)) return "gun";
   if (/lantern|battery|(^|[\s_-])(lamp|torch)/.test(own)) return "lantern";
   /* 💍 ITEMFIX: a model chat's takes carry its lane's name (ringten_photo): still a ring, worn on the fist */
   if (/(^|[\s_./-])rings?(ten)?([\s_./-]|\d|$)/.test(all)) return "ring";
@@ -56,8 +56,14 @@ export function gunFit(all: Box, parts: Readonly<Record<string, Box>>): GunFit {
     off[1] = Math.min(guard?.min[1] ?? barrelY - .045, (parts.receiver?.max[1] ?? barrelY) - .065);
   }
   const rear = parts.slide ?? all;
+  // Rear aperture at the front post's height. Side controls can skew the
+  // whole gun's bounding box, so take the centreline from the sights.
+  const notch = parts.sight_rear ?? parts.rear_sight, post = parts.sight_front ?? parts.front_sight;
+  const sight: V3 = notch && post
+    ? [mid(notch)[0], post.max[1], mid(post)[2]]
+    : [long ? trig[0] : rear.min[0] + .01, all.max[1] - .0035, parts.barrel ? mid(parts.barrel)[2] : mz];
   return {
-    long, scale, grip, off, sight: [(long ? trig[0] : rear.min[0] + 0.01), all.max[1] - 0.0035, mz], muzzle: [Math.max(parts.barrel?.max[0] ?? all.max[0], parts.slide?.max[0] ?? -9), barrelY, mz],
+    long, scale, grip, off, sight, muzzle: [Math.max(parts.barrel?.max[0] ?? all.max[0], parts.slide?.max[0] ?? -9), barrelY, sight[2]],
     port: parts.casing ? [mid(parts.casing)[0] + 0.02, parts.casing.max[1], parts.casing.max[2] + 0.006] : [trig[0] + 0.02, barrelY + 0.01, mz + 0.012],
   };
 }

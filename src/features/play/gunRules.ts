@@ -58,7 +58,18 @@ export class GunState {
   starts = 0;
   /** 🔊 SOUNDEAR: this gun's own marks (seconds), where they are not the 1911's: the magazine goes in when the model's does. */
   when: Partial<Record<string, Record<string, number>>> | null = null;
-  private marks(clip: string) { return this.when?.[clip] ?? CLIP_SOUNDS[clip]; }
+  private marks(clip: string) {
+    const marks = this.when?.[clip] ?? CLIP_SOUNDS[clip];
+    if (clip !== "g_reload" && clip !== "g_reload_empty") return marks;
+    // Short round clips can end before the stock mag-in or chamber cue.
+    const duration = this.len[clip] || CLIP_S[clip];
+    const cues = { ...CLIP_SOUNDS[clip], ...marks };
+    if (cues.mag_in! >= duration || (cues.slide_home ?? 0) >= duration) {
+      const ratio = duration / CLIP_S[clip];
+      for (const [name, time] of Object.entries(CLIP_SOUNDS[clip]!)) cues[name] = time * ratio;
+    }
+    return cues;
+  }
   private lastShot = -1e9;
   private clock = 0;
   w: GunNumbers;
@@ -119,15 +130,16 @@ export class GunState {
     const clip = `g_${this.act}` as keyof typeof CLIP_S;
     const t0 = this.t, t1 = (this.t += dt);
     const out: string[] = [];
-    for (const [name, at] of Object.entries(this.marks(clip) ?? {})) if (at >= t0 && at < t1 && name !== "shot") out.push(name);
+    const marks = this.marks(clip);
+    for (const [name, at] of Object.entries(marks ?? {})) if (at >= t0 && at < t1 && name !== "shot") out.push(name);
     /* the magazine goes in at mag_in: the rounds move then */
-    const magIn = this.marks(clip)?.mag_in;
+    const magIn = marks?.mag_in;
     if (magIn !== undefined && magIn >= t0 && magIn < t1) {
       const take = Math.min(this.w.magazine - this.mag, this.reserve);
       this.mag += take; this.reserve -= take;
     }
-    const slideHome = clip === "g_fire" ? undefined : this.marks(clip)?.slide_home;
-    if (slideHome !== undefined && slideHome >= t0 && slideHome < t1 && this.mag > 0) { this.mag--; this.chambered = true; this.slideLocked = false; }
+    const slideHome = marks?.slide_home;
+    if (this.busy() && !this.chambered && slideHome !== undefined && slideHome >= t0 && slideHome < t1 && this.mag > 0) { this.mag--; this.chambered = true; this.slideLocked = false; }
     if (t1 >= (this.len[clip] ?? CLIP_S[clip] ?? 0)) { this.act = null; this.t = 0; }
     return out;
   }
@@ -147,8 +159,9 @@ export class Recoil {
     const rise = k * (shape?.rise ?? 1);
     // Cap the combined impulse of burst clips and rapid fire.
     this.vp = Math.min(560, this.vp + 260 * rise);
-    this.vy += (rand() - 0.5) * 36 * k;
-    this.vb = Math.min(10, this.vb + 4.4 * k * (shape?.back ?? 1));
+    this.vy += (rand() - 0.5) * 52 * k;
+    // The receiver hits the shoulder before the muzzle reaches peak climb.
+    this.vb = Math.min(12, this.vb + 6.3 * k * (shape?.back ?? 1));
     this.vu = Math.min(2, this.vu + 0.88 * rise);
     this.vr += (rand() - 0.3) * 75 * k * (shape?.roll ?? 1);
   }
@@ -160,7 +173,7 @@ export class Recoil {
     };
     [this.pitch, this.vp] = spring(this.pitch, this.vp, 24);
     [this.yaw, this.vy] = spring(this.yaw, this.vy, 21);
-    [this.back, this.vb] = spring(this.back, this.vb, 32);
+    [this.back, this.vb] = spring(this.back, this.vb, 42);
     [this.up, this.vu] = spring(this.up, this.vu, 26);
     [this.roll, this.vr] = spring(this.roll, this.vr, 22);
     return this.moving();

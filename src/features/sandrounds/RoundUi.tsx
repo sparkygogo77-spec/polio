@@ -200,6 +200,17 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   const show = React.useCallback((k: string, v: "grid" | "one") => {
     const st = stage(), s = st?.rounds, o = out.current; if (!s || !o) return;
     stow();
+    // Raising another model on the anvil calls land(), ending Play. Switch
+    // the hotbar directly and defer the stand until we return to inspection.
+    const choice = o.items.find(x => x.key === k);
+    if (v === "one" && choice && st.flyer?.on && st.flyer.play) {
+      const pick = modelItem(choice);
+      if (pick) {
+        if (st.playKit()?.hotbar.held.url !== pick.url) equipInSandbox(st, pick);
+        useSandRounds.setState({ key: k, view: v });
+        return;
+      }
+    }
     useSandRounds.setState({ key: k, view: v });
     /* past the twentieth: the next twenty slide in */
     if (!s.cell(k)) void s.open(o.id, pageOf(o.items, o.items.findIndex((x) => x.key === k)), k, v); else s.show(k, v);
@@ -233,7 +244,16 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     if (!best?.n) return;
     const first = best.r.items.find((x) => x.key === want.key) ?? best.r.items.find((x) => sameUrl(x.url, want.urls[0]!)) ?? best.r.items[0]!;
     let n = 0;
-    const t = window.setInterval(() => { const st = stage(); if (n++ > 120) return window.clearInterval(t); if (!st?.world) return; window.clearInterval(t); useSandRounds.setState({ want: null }); goTo(best.r.s.id, want.urls.length > 1 ? best.r.items[0]!.key : first.key, want.urls.length > 1 ? "grid" : "one"); if (want.play || (want.urls.length === 1 && modelItem(first))) live.current.play(false, first.key); }, 250);
+    const t = window.setInterval(() => {
+      const st = stage();
+      if (n++ > 120) return window.clearInterval(t);
+      if (!st?.world) return;
+      window.clearInterval(t);
+      useSandRounds.setState({ want: null });
+      const grid = !want.play && want.urls.length > 1;
+      goTo(best.r.s.id, grid ? best.r.items[0]!.key : first.key, grid ? "grid" : "one");
+      if (want.play || (!grid && modelItem(first))) live.current.play(false, first.key);
+    }, 250);
     return () => window.clearInterval(t);
   }, [want, every, goTo, stage, slides, previews, open, shut1]);
 
@@ -293,14 +313,48 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   React.useEffect(() => () => window.clearInterval(waits.current), []);
   const play = React.useCallback((outside: boolean, k?: string) => {
     window.clearInterval(waits.current); let n = 0;
+    const round = out.current, choice = round?.items.find(x => x.key === (k ?? at));
+    if (!round || !choice) return;
+    const pick = modelItem(choice);
     const go = () => {
-      const st = stage(), s = st?.rounds?.shown;
-      if (n++ > 480) { window.clearInterval(waits.current); setSaid("That one did not open, so there is nothing to hold."); return; }
-      if (!st || !s || s.item.key !== (k ?? at) || !st.holdItem()) return;
+      const st = stage(), stand = st?.rounds, current = useSandRounds.getState();
+      if (round !== out.current || current.open !== round.id || current.key !== choice.key || current.view !== "one")
+        return window.clearInterval(waits.current);
+      const cell = stand?.cell(choice.key);
+      if (n++ > 480 || cell?.bad) { window.clearInterval(waits.current); setSaid("That one did not open, so there is nothing to hold."); return; }
+      if (!st || !stand) return;
+      if (pick?.kind === "gun") {
+        // A pending lift would immediately land the player. Wait for the
+        // stand's load, then use the selected file even without a main anvil.
+        if (cell && !cell.root) return;
+        st.anvil?.leave(false);
+        if (!equipInSandbox(st, pick)) return;
+        st.flyer?.takeMouse();
+      } else if (stand.shown?.item.key !== choice.key || !st.holdItem()) return;
       window.clearInterval(waits.current); setCharge({ view: outside ? "shoulder" : "fp" }); st.wakeFights(); beat();
     };
     waits.current = window.setInterval(go, 250); go();
   }, [stage, at]);
+  // The flyer checks the anvil before ADS. A gun often starts pointed
+  // directly at it. Keep releases, blur and pointer lock loss on the flyer.
+  React.useEffect(() => {
+    const aim = (e: PointerEvent) => {
+      if (e.button !== 2 || !(e.buttons & 2) || marking) return;
+      const st = stage(), f = st?.flyer;
+      if (!st || e.target !== st.renderer.domElement || !f?.on || !f.play || f.inventory || f.cursor || !f.kit?.holdsGun()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      f.takeMouse();
+      f.kit.use({ x: f.player.x, feet: f.player.y - 1.62, z: f.player.z });
+      st.wakeFights();
+    };
+    window.addEventListener("pointerdown", aim, true);
+    window.addEventListener("pointermove", aim, true);
+    return () => {
+      window.removeEventListener("pointerdown", aim, true);
+      window.removeEventListener("pointermove", aim, true);
+    };
+  }, [stage, marking]);
   const undo = React.useRef<(() => void) | null>(null);
   const live = React.useRef({ step: (_: number) => {}, ask: (_: number) => {}, rate: (_: number) => {}, play: (_: boolean, _k?: string) => {} });
   live.current = {
@@ -424,6 +478,9 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   /* ---- the cards ---- */
   /* ⭐ RATEPLUS: while he walks with it in his hand, the anvil's cards are away; the rating stays */
   const inHand = !!stage()?.flyer?.on;
+  React.useEffect(() => {
+    if (!inHand && open && view === "one" && stand?.id === open && stand.key !== at) show(at, view);
+  }, [inHand, open, view, stand, at, show]);
   /* 🎭 SKINFIT: a held thing is judged held: its three views stand where the anvil's cards do. Marks are drawn on the anvil's */
   const heldRound = React.useMemo(() => isHeldRound(whole), [whole]), item1 = items[oi] ?? null, views = !!open && view === "one" && heldRound && three && !inHand && !marking && !!item1 && !item1.sound;
   const shown = view === "one" && !inHand && !views ? stand?.shown ?? null : null;
@@ -712,9 +769,11 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
                 title="Show or hide versions rated 1–3 in this round" onClick={() => setRevealLow(v => !v)}>{revealLow ? "Hide 1–3" : "+" + tucked + " low"}</button>}
               <span data-sandrounds-chips={items.length} className="flex items-center" style={{ gap: 2, maxWidth: slim ? 150 : 260, overflowX: "auto", scrollbarWidth: "none" }}>
                 {(revealLow ? items : visibleItems).map((x) => { const qx = now ? rateKey(now.s, optionsOf(now.s).find((y) => y.key === x.key) ?? {}) : "", n = drafts[qx]?.[x.key]?.score ?? verdicts[qx]?.[x.key]?.score, c = n == null ? "rgba(255,255,255,.28)" : n >= 7 ? "#4ff08f" : n >= 4 ? "#ffd479" : "#ff7b7b", here = x.key === at;
-                  return <button key={x.key} type="button" data-sandrounds-chip={x.key} aria-pressed={here} title={`${x.key} ${plain(x.label, x.key)}${n != null ? ` · you gave it ${n}` : ""}`} onClick={() => { const pick = modelItem(x); if (pick && inHand) equipInSandbox(stage(), pick); show(x.key, view); }} style={{ ...key, flex: "none", minWidth: 24, padding: "0 5px", fontWeight: 800, color: here ? "#0c0a1c" : "#fff", background: here ? c : "rgba(10,8,26,.6)", borderColor: c }}>{x.key}</button>; })}
+                  return <button key={x.key} type="button" data-sandrounds-chip={x.key} aria-pressed={here} title={`${x.key} ${plain(x.label, x.key)}${n != null ? ` · you gave it ${n}` : ""}`} onClick={() => show(x.key, view)} style={{ ...key, flex: "none", minWidth: 24, padding: "0 5px", fontWeight: 800, color: here ? "#0c0a1c" : "#fff", background: here ? c : "rgba(10,8,26,.6)", borderColor: c }}>{x.key}</button>; })}
               </span>
               <b data-sandrounds-name={item.key} title={item.label} className="truncate" style={{ maxWidth: slim ? 80 : 150, padding: "0 3px" }}>{plain(item.label, item.key)}</b>
+              {!inHand && view === "one" && !item.sound && modelItem(item)?.kind === "gun" &&
+                <Button size="xs" data-sandrounds-use={item.key} title="Equip in first person · Left click fires · Right click aims · R reloads" onClick={() => play(false)}>+ Use</Button>}
               <button type="button" data-sandrounds-step="1" aria-label="The next option" title="The next option (→)" style={key} onClick={() => live.current.step(1)}><ChevronRight size={14} /></button>
             </span>
             <button type="button" data-sandrounds-grid="" aria-pressed={view === "grid"} title={view === "grid" ? "One at a time, on the anvil" : "All of them, in the grid"} style={{ ...key, background: view === "grid" ? "rgba(70,230,255,.3)" : key.background }} onClick={() => show(at, view === "grid" ? "one" : "grid")}><Grid3x3 size={14} />{loaded < count ? `${loaded}/${count}` : null}</button>

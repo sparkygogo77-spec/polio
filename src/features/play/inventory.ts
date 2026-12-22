@@ -13,7 +13,9 @@ export function modelItem(ref: Model): HeldItem | null {
   if (!kind) return null;
   // Distinct Helper files can share a basename and the /projects/model endpoint.
   const id = pathOf(ref.url).replace(/\.(glb|gltf)$/i, "");
-  return { id, label: ref.name, kind, url: ref.url, ...(kind === "gun" ? { take: id } : {}) };
+  // A short or opaque URL can leave the weapon family only in the model name.
+  const take = heldKind("", ref.url) === "gun" && !/b23r/i.test(ref.name) ? id : `${ref.name} ${id}`;
+  return { id, label: ref.name, kind, url: ref.url, ...(kind === "gun" ? { take } : {}) };
 }
 
 export function questionItem(t: SnapTake): HeldItem | null {

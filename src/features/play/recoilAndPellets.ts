@@ -13,6 +13,7 @@ export const weapons = {
   frag: profile("Frag", 4, 3, 290, .48, .05, "shrapnel", 18, 12, 38),
   rpg: profile("RPG", 13, 11, 460, .5, -.18, "shrapnel", 18, 16, 32),
   m1911: profile("M1911", 2, 2, 145, .04, .05),
+  b23r: profile("B23R", 1.65, 1.8, 128, .16, .045),
   awm: profile("AWM", 4, 4, 195, .035, -.02),
   m16_burst: profile("M16 Burst", 1.3, 1.5, 125, .03, .04),
   deagle: profile("Desert Eagle", 8, 6, 310, .38, .15),
