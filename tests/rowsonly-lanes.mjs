@@ -14,7 +14,7 @@
  *   8. an answer J gives while a script is writing the board is kept, and so is the script's own change.
  *
  *   node tests/rowsonly-lanes.mjs        (no browser, scratch folders only)
- * Covers: src/features/agents/lanesDelta.ts, src/features/agents/feed.ts, helper/server/lanes.ts, helper/server/reads/, src/features/rounds/supersede.ts
+ * Covers: src/features/agents/lanesDelta.ts, src/features/agents/feed.ts, helper/server/lanes.ts, helper/server/fileLock.ts, helper/server/reads/, src/features/rounds/supersede.ts
  */
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -170,28 +170,83 @@ try {
 /* 8 ---- */
 {
   const { spawn } = await import("node:child_process");
-  const { existsSync, readFileSync, utimesSync } = await import("node:fs");
-  const { answerLanes } = await import("../helper/server/lanes.ts");
+  const { default: fs, existsSync, readFileSync, renameSync, unlinkSync, utimesSync } = await import("node:fs");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const { withFileLock } = await import("../helper/server/fileLock.ts");
+  const { answerLanes, pressLanes } = await import("../helper/server/lanes.ts");
   const dir = mkdtempSync(join(tmpdir(), "rowsonly-lock-")), file = join(dir, "lanes.json"), lock = `${file}.lock`;
+  const presses = join(dir, "console-presses.json");
+  const swaps = [], failures = [];
   try {
-    writeFileSync(file, JSON.stringify({ updated: "0", decisions: [{ id: "q", title: "?" }], coordinators: [] }, null, 1));
-    /* what atomic-store.mjs does: take the lock, read, think for 250 ms, write back whole, let go */
-    const script = `const fs=require("fs"),f=process.argv[1];fs.writeFileSync(f+".lock","{}",{flag:"wx"});const j=JSON.parse(fs.readFileSync(f,"utf8"));console.log("held");setTimeout(()=>{j.script=1;fs.writeFileSync(f+".t",JSON.stringify(j,null,1));fs.renameSync(f+".t",f);fs.unlinkSync(f+".lock")},250)`;
+    // Check the Helper's lock at the instant of every swap. The coordinator runs in a separate process.
+    fs.renameSync = (tmp, dest) => {
+      assert.equal(JSON.parse(readFileSync(`${dest}.lock`, "utf8")).pid, process.pid);
+      const code = failures.shift();
+      if (code) throw Object.assign(new Error(code), { code });
+      swaps.push(dest);
+      return renameSync(tmp, dest);
+    };
+    syncBuiltinESMExports();
+    writeFileSync(file, JSON.stringify({ decisions: [{ id: "q" }, { id: "other" }], coordinators: [{ chats: [{ id: "c", kind: "coordinator" }] }] }, null, 1));
+    /* Hold a coordinator's snapshot past the old 600 ms bypass. Check it before replacing it
+       so a premature write is detected even if a later retry happens to save the answer. */
+    const script = `
+      const fs = require("node:fs"), f = process.argv[1];
+      fs.writeFileSync(f + ".lock", JSON.stringify({ pid: process.pid }), { flag: "wx" });
+      const before = fs.readFileSync(f, "utf8"), board = JSON.parse(before);
+      console.log("held");
+      setTimeout(() => {
+        if (fs.readFileSync(f, "utf8") !== before) process.exitCode = 1;
+        board.decisions[1].answer = "A";
+        fs.writeFileSync(f + ".t", JSON.stringify(board, null, 1));
+        fs.renameSync(f + ".t", f);
+        fs.unlinkSync(f + ".lock");
+      }, 950);
+    `;
     const p = spawn(process.execPath, ["-e", script, file], { stdio: ["ignore", "pipe", "inherit"] });
     const over = new Promise((r) => p.on("exit", r));
     await new Promise((r) => p.stdout.once("data", r));
     assert.equal(answerLanes(file, { id: "q", answer: "B" }).ok, true);
-    await over;
-    const now = JSON.parse(readFileSync(file, "utf8"));
-    assert.equal(now.decisions[0].answer, "B");
-    assert.equal(now.script, 1);
+    assert.equal(await over, 0, "no write while the coordinator owns the lock");
+    const read = () => JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual(read().decisions.map((q) => q.answer), ["B", "A"]);
+    assert.deepEqual(swaps, [file]);
     assert.ok(!existsSync(lock));
-    /* a lock left by something that died does not hold J up, and is not taken away */
+    ok("950 ms lock: no unlocked writes and both answers kept");
+
+    const held = JSON.stringify({ pid: process.pid });
+    writeFileSync(lock, held);
+    let writes = 0;
+    assert.throws(() => withFileLock(file, () => writes++, 40), /timed out/i);
+    assert.equal(writes, 0);
+    assert.equal(readFileSync(lock, "utf8"), held);
+    unlinkSync(lock);
+
+    /* A dead holder can be reclaimed immediately. An incomplete lock needs to age first. */
+    writeFileSync(lock, JSON.stringify({ pid: p.pid }));
+    failures.push("EPERM", "EACCES");
+    assert.equal(answerLanes(file, { id: "q", skip: true }).ok, true);
+    assert.deepEqual(swaps, [file, file], "Skip retries the rename and swaps only once");
+    assert.equal(read().decisions[0].skipped, true);
+    assert.equal(read().decisions[0].answer, "B");
+    assert.ok(!existsSync(lock));
     writeFileSync(lock, "{}"); const old = new Date(Date.now() - 60_000); utimesSync(lock, old, old);
-    const t = Date.now();
-    assert.equal(answerLanes(file, { id: "q", answer: "C" }).ok, true);
-    assert.ok(Date.now() - t < 400 && existsSync(lock));
-    ok("an answer given while a script writes the board is kept, and so is the script's change");
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+    assert.equal(pressLanes(presses, { kind: "colour", target: "c", value: "#123456" }).ok, true);
+    assert.equal(read().coordinators[0].chats[0].colour, "#123456");
+    assert.deepEqual(swaps, [file, file, file, presses]);
+    assert.ok(!existsSync(lock));
+    ok("timeout leaves the holder alone, Skip and colour reclaim abandoned locks");
+
+    const before = readFileSync(file, "utf8");
+    failures.push("EIO");
+    assert.equal(answerLanes(file, { id: "q", answer: "C" }).status, 500);
+    assert.equal(readFileSync(file, "utf8"), before);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ["console-presses.json", "lanes.json"]);
+    ok("transient rename errors retry under lock, a failed swap leaves the board intact");
+  } finally {
+    fs.renameSync = renameSync;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 console.log("\nrowsonly-lanes: all good");

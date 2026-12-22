@@ -34,9 +34,9 @@
  * (a model asked for, a picture chosen, a check ticked); and what each chat
  * costs the PC (`costFor`): sums and kinds, never a pid, a path or a command.
  */
-import { withFileLock } from "./fileLock.ts";
+import { retryBusy, withFileLock } from "./fileLock.ts";
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, extname, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { MARKUP_KINDS, markupRow } from "./markup.ts";
 import { MODEL_KIND, markupModelRow } from "./markup-model.ts";
 import { DRAWBOX_KIND, drawboxRow } from "./drawbox.ts";
@@ -389,9 +389,7 @@ export function answerLanes(file: string, body: unknown, now = new Date()): Answ
      instead, so the coordinator sees J chose not to answer it; the answer stays as it was. */
   if (b.skip === true) {
     const r = writeQuestion(file, b.id, "skipped", "skipped", "skippedAt", now);
-    if (!r.ok) return r;
-    const back = (() => { try { const f = JSON.parse(readFileSync(file, "utf8")); const q = (f.decisions ?? []).find((d: { id?: unknown }) => d?.id === r.id); if (q) { q.skipped = true; return swapIn(file, readFileSync(file, "utf8"), f); } } catch { /* read back below */ } return null; })();
-    return back ?? { ok: true, id: r.id, skipped: true, skippedAt: r.at };
+    return r.ok ? { ok: true, id: r.id, skipped: true, skippedAt: r.at } : r;
   }
   const r = writeQuestion(file, b.id, b.answer, "answer", "answeredAt", now);
   return r.ok ? { ok: true, id: r.id, answer: r.words, answeredAt: r.at } : r;
@@ -428,7 +426,7 @@ function questionWritten(file: string, id: unknown, said: unknown, field: string
   const q = list.find((d) => d && typeof d === "object" && d.id === id);
   if (!q) return { ok: false, status: 404, error: "no question with that id: the coordinator may have taken it away" };
   const at = now.toISOString();
-  q[field] = words;
+  q[field] = field === "skipped" ? true : words;
   q[atField] = at;
   return swapIn(file, text, feed) ?? { ok: true, id, words, at };
 }
@@ -440,12 +438,20 @@ function swapIn(file: string, text: string, feed: unknown): { ok: false; status:
   let out = JSON.stringify(feed, null, indent);
   if (eol !== "\n") out = out.replace(/\n/g, eol);
   if (/\n$/.test(text)) out += eol;
+  return replaceFile(file, out);
+}
+
+/** Keep the old file intact if Windows won't let us replace it. */
+function replaceFile(file: string, out: string): { ok: false; status: number; error: string } | null {
   const tmp = `${file}.${process.pid}-${Date.now()}.tmp`;
   try {
     writeFileSync(tmp, out);
-    try { renameSync(tmp, file); }
-    catch { writeFileSync(file, out); try { unlinkSync(tmp); } catch { /* left for the next tidy */ } }
-  } catch (e) { return { ok: false, status: 500, error: `couldn't write lanes.json: ${(e as Error).message}` }; }
+    retryBusy(() => renameSync(tmp, file));
+  } catch (e) {
+    try { retryBusy(() => unlinkSync(tmp)); } catch { /* keep the original error */ }
+    return { ok: false, status: 500, error: `couldn't write ${basename(file)}: ${(e as Error).message}` };
+  }
+  kept.delete(file);
   return null;
 }
 
@@ -613,20 +619,22 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
     if (!d.ok) return d;
     Object.assign(row, d.extra);
   }
+  // Colour and name can touch both files. Always take the board lock before the presses lock.
+  return withFileLock(file, () => appendPress(file, row, kind, target));
+}
+
+function appendPress(file: string, row: Record<string, unknown>, kind: string, target: string): PressResult {
   let list: unknown[] = [];
-  if (existsSync(file)) {
-    try { const j = JSON.parse(readFileSync(file, "utf8").trim() || "[]") as unknown; if (!Array.isArray(j)) throw new Error("not a list"); list = j; }
-    catch { return { ok: false, status: 409, error: "console-presses.json does not parse, so nothing was saved: ask the coordinator to fix it" }; }
+  try {
+    const j = JSON.parse(readFileSync(file, "utf8").trim() || "[]") as unknown;
+    if (!Array.isArray(j)) throw new Error("not a list");
+    list = j;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") return { ok: false, status: 409, error: "console-presses.json does not parse, so nothing was saved: ask the coordinator to fix it" };
   }
   list.push(row);
   const out = `[\n${list.map((p) => `  ${JSON.stringify(p)}`).join(",\n")}\n]\n`;
-  const tmp = `${file}.${process.pid}-${Date.now()}.tmp`;
-  try {
-    writeFileSync(tmp, out);
-    try { renameSync(tmp, file); }
-    catch { writeFileSync(file, out); try { unlinkSync(tmp); } catch { /* left for the next tidy */ } }
-  } catch (e) { return { ok: false, status: 500, error: `couldn't write console-presses.json: ${(e as Error).message}` }; }
-  return { ok: true, at: row.at as string, kind, target };
+  return replaceFile(file, out) ?? { ok: true, at: row.at as string, kind, target };
 }
 
 /**
@@ -634,23 +642,20 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
  * (`kind: "coordinator"` or a "Coordinator <n>" name) takes it; a file that does not parse is never overwritten.
  */
 export function colourRow(file: string, id: string, value: string): { ok: true } | { ok: false; status: number; error: string } {
+  return withFileLock(file, () => colourWritten(file, id, value));
+}
+function colourWritten(file: string, id: string, value: string): ReturnType<typeof colourRow> {
   if (!existsSync(file)) return { ok: false, status: 404, error: "there is no lanes.json to save the colour in" };
+  let text: string;
   let j: { coordinators?: { chats?: Record<string, unknown>[] }[] };
-  try { j = JSON.parse(readFileSync(file, "utf8")); if (!j || typeof j !== "object" || !Array.isArray(j.coordinators)) throw 0; }
+  try { text = readFileSync(file, "utf8"); j = JSON.parse(text); if (!j || typeof j !== "object" || !Array.isArray(j.coordinators)) throw 0; }
   catch { return { ok: false, status: 409, error: "lanes.json does not parse, so the colour was not saved: ask the coordinator to fix it" }; }
   const row = j.coordinators.flatMap((c) => (Array.isArray(c.chats) ? c.chats : [])).find((x) => x && x.id === id);
   if (!row) return { ok: false, status: 404, error: "no chat with that id in lanes.json" };
   const isCoord = row.kind === "coordinator" || (!row.kind && /coordinator\s*\d/i.test(String(row.name ?? "")));
   if (!isCoord) return { ok: false, status: 400, error: "only a coordinator takes a colour" };
   row.colour = value;
-  const out = `${JSON.stringify(j, null, 1)}\n`;
-  const tmp = `${file}.${process.pid}-${Date.now()}.tmp`;
-  try {
-    writeFileSync(tmp, out);
-    try { renameSync(tmp, file); }
-    catch { writeFileSync(file, out); try { unlinkSync(tmp); } catch { /* left for the next tidy */ } }
-  } catch (e) { return { ok: false, status: 500, error: `couldn't write lanes.json: ${(e as Error).message}` }; }
-  return { ok: true };
+  return swapIn(file, text, j) ?? { ok: true };
 }
 
 /* ---- what each chat costs the PC (the manager's piece E) ---- */
