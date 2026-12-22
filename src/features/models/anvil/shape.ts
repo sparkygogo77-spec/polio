@@ -171,7 +171,9 @@ export class PickLight {
       if (!x) continue;
       const i = o.mesh.geometry.index!.array, keep: number[] = [];
       for (let t = 0; t < i.length; t += 3) if (!x.b || x.b.includes(o.block[i[t]!]!)) keep.push(i[t]!, i[t + 1]!, i[t + 2]!);
-      const g = new THREE.BufferGeometry(); g.setAttribute("position", o.mesh.geometry.getAttribute("position")); g.setIndex(keep);
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", o.mesh.geometry.getAttribute("position"));
+      const norm = o.mesh.geometry.getAttribute("normal"); if (norm) g.setAttribute("normal", norm);
+      g.setIndex(keep);
       const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x7fe8ff, transparent: true, opacity: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
       m.name = "__pick"; m.raycast = () => {}; o.mesh.add(m); this.made.push(m);
     }

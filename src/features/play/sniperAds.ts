@@ -50,7 +50,7 @@ export function restoreProfile(sight: Sight, saved: unknown): Profile {
 }
 
 export function sniperSight(name: string, optic: string, dot: boolean): Sight | null {
-  if (!/sniper|awm|awp|barrett|m82|m107|m24(?!9)|l96|precision.rifle/i.test(name)) return null;
+  if (!/sniper|awm|awp|barrett|m82|m107|m24(?!9)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|precision.rifle/i.test(name)) return null;
   if (optic === "off") return "iron";
   const words = optic || name;
   if (/acog/i.test(words)) return "acog";

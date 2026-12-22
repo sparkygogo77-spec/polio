@@ -40,6 +40,7 @@ import { setPart as setPartScore } from "@/features/rounds/rateRules";
 import { attachmentName, listAttachments, CAMO_PART_ORDER, finishes, partsForCoverage, previewFinish, voxelBoxes, type CamoPart, type Finish } from "./gunParts";
 import { addStep, partAxes, sizeNow, workspaceAction } from "./blocks";
 import { meshesOf, PickLight } from "./shape";
+import { AttachmentRoundTuning } from "../held/GunTune";
 import { partSteps, remember, setSteps, useTune } from "./tune";
 
 function anvilRungs(mesh: THREE.Object3D, body: { root: THREE.Object3D; name: string }) {
@@ -501,6 +502,7 @@ function GunSettings({ url, name, stage }: { url: string; name: string; stage: (
       <Slider aria-label="Move speed" min={1} max={400} step={1} value={[speed]}
         onValueChange={([v]) => { if (v !== undefined) { flyer.speed = v; setSpeed(v); } }} />
     </div>}
+    <AttachmentRoundTuning url={url} />
     {kit && <details><summary className="cursor-pointer">Crater</summary><CraterSimulator kit={kit} /></details>}
   </>;
 }
