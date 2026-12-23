@@ -20,6 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id:"c114-1p-3p-gun-scale",find:"[data-gun-ads-row='fpScale']",text:"Added independent 1P Size, 1P Thickness, 3P Size, and 3P Thickness sliders inside Gun Tune (persisted per gun, defaults 1×). Adjusts 1st-person Play/preview and 3rd-person HeldView independently without shifting sights or muzzle flash.",since:"C114_WAVE4" },
   { id:"c114-blue-highlight-fix",find:"[data-model-play-more]",text:"Fixed the whole-gun solid blue highlight wash in Select and part rating: highlights now use clean depth-tested outlines (4–10% part pulse, 3.5% whole-gun tint, no double-stacking or stale glow).",since:"C114_WAVE3" },
   { id:"c114-aperture-ads-and-flying",find:"[data-model-fly]",text:"Fixed tall rear-sight ADS centering by slicing the actual aperture ring hole (AN-94 moved +7.45 mm straight into the ring, Galil centered too, B23R unchanged), and fixed Builder flying (no more roof/bridge teleport, smooth swept flight, clean double-Space mode sync & fall resets).",since:"C114_WAVE1" },
   { id:"ads-sights-live-edit-models",find:"[data-gun-ads-row]",text:"Centered aperture ADS sights (Galil & hooded rifles look through the ring), smaller B23R default ADS, live ADS Size/Distance/Position sliders in Gun Tune & Hold Pose, and live-refreshing Home Models sorted newest-first.",since:"C113_ADS_EDIT_MODELS" },
