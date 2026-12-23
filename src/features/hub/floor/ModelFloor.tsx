@@ -58,6 +58,8 @@ export function ModelFloor({ mobs, items, tint, onSandbox, onCards, tools }: {
   const stage = React.useRef<FloorStage | null>(null);
   const hitEls = React.useRef<Map<string, HTMLButtonElement>>(new Map());
   const [off, setOff] = React.useState(false);
+  /* 🧯 C117: a new canvas, for when the browser took this one's 3D picture and never gave it back. */
+  const [made, remake] = React.useReducer((x: number) => x + 1, 0);
   const [, bump] = React.useReducer((x: number) => x + 1, 0);
   const [wide, setWide] = React.useState(true);
   const [shown, setShown] = React.useState<Hit[]>([]);
@@ -88,11 +90,11 @@ export function ModelFloor({ mobs, items, tint, onSandbox, onCards, tools }: {
       if (ids !== live.current.last) { live.current.last = ids; setShown(hits); }
     };
     raf = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(raf); unread(); const w = window as unknown as { __modelFloor?: Hook }; if (w.__modelFloor === hook) delete w.__modelFloor; stage.current = null; s.dispose(); };
-  }, []);
+    return () => { cancelAnimationFrame(raf); unread(); const w = window as unknown as { __modelFloor?: Hook }; if (w.__modelFloor === hook) delete w.__modelFloor; stage.current = null; live.current.last = ""; s.dispose(); };
+  }, [made]);
 
-  React.useEffect(() => { stage.current?.setSizes(sizes); }, [sizes, off]);
-  React.useEffect(() => { const s = stage.current; if (!s) return; s.setMobs(mobs); s.setItems(items); s.setMode(mode); const want = kept.at[mode]; if (want) s.focusId(want); s.setWhole(kept.whole && mode === "mobs"); bump(); }, [mobs, items, mode, kept.at, kept.whole, off]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => { stage.current?.setSizes(sizes); }, [sizes, off, made]);
+  React.useEffect(() => { const s = stage.current; if (!s) return; s.setMobs(mobs); s.setItems(items); s.setMode(mode); const want = kept.at[mode]; if (want) s.focusId(want); s.setWhole(kept.whole && mode === "mobs"); bump(); }, [mobs, items, mode, kept.at, kept.whole, off, made]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* The picture's size follows its box; off screen it rests. Narrow: the pane goes under the stage. */
   React.useEffect(() => {
@@ -104,7 +106,7 @@ export function ModelFloor({ mobs, items, tint, onSandbox, onCards, tools }: {
     const io = new IntersectionObserver((es) => { live.current.seen = es.some((e) => e.isIntersecting); stage.current?.touch(); });
     io.observe(el);
     return () => { ro.disconnect(); io.disconnect(); };
-  }, [off]);
+  }, [off, made]);
 
   /* The wheel brings the next one into focus (one notch, one model); it does not scroll the page while over the floor. */
   React.useEffect(() => {
@@ -179,8 +181,14 @@ export function ModelFloor({ mobs, items, tint, onSandbox, onCards, tools }: {
           onPointerUp={() => { drag.current = null; }} onPointerLeave={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
           onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest("button")) stage.current?.resetLook(); }}
           style={{ position: "relative", height: H, minWidth: 0, borderRadius: 14, overflow: "hidden", background: "#0d1020", outline: "none", cursor: "grab", touchAction: "none", userSelect: "none" }}>
-          <canvas ref={canvas} data-floor-canvas="" role="img" aria-label={label} style={{ display: "block", width: "100%", height: "100%" }} />
+          <canvas key={made} ref={canvas} data-floor-canvas="" role="img" aria-label={label} style={{ display: "block", width: "100%", height: "100%" }} />
           {off ? <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: DIM, font: `600 13px ${SANS}` }}>This browser did not give a 3D picture.</span> : null}
+          {!off && stage.current?.lost ? (
+            <span data-floor-lost="" role="status" style={{ position: "absolute", inset: 0, zIndex: 2, display: "grid", placeContent: "center", justifyItems: "center", gap: 8, color: DIM, background: "#0d1020", font: `600 13px ${SANS}` }}>
+              The browser took this 3D picture back for a moment.
+              <button type="button" data-floor-remake="" onClick={remake} style={key(true, tint)}>Draw it again</button>
+            </span>
+          ) : null}
           {shown.map((h) => (
             <button key={h.id} type="button" ref={(b) => { if (b) hitEls.current.set(h.id, b); else hitEls.current.delete(h.id); }} data-floor-model={h.id} data-focus={h.focus ? "" : undefined}
               aria-label={h.focus ? (mode === "mobs" ? `${h.name}: ${kept.open ? "close its course" : "open its course and animation map"}` : `${h.name}: lean in`) : `${h.name}: bring it into focus`} title={h.focus ? (mode === "mobs" ? (kept.open ? h.name : `${h.name}: press to open its course and animation map`) : h.name) : h.name}

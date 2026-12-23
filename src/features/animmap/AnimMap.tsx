@@ -95,8 +95,8 @@ function Floating({ tint, children }: { tint: string; children: React.ReactNode 
   const drag = React.useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
   const keepSize = () => { const b = box.current; if (b) st.set({ at: { ...useAnimMap.getState().at, w: b.offsetWidth, h: b.offsetHeight } }); };
   return (
-    <div ref={box} data-animmap="" data-animmap-mode="float" onPointerUp={keepSize}
-      style={{ position: "fixed", left: st.at.x, top: st.at.y, width: st.at.w, height: st.at.h, zIndex: 2147483000, overflow: "auto", resize: "both", display: "flex", flexDirection: "column", gap: 10, padding: "0 12px 12px", borderRadius: 16, border: `1px solid ${tint}66`, boxShadow: `0 0 24px ${tint}33, 0 18px 60px rgba(0,0,0,.6)`, background: "rgba(10,8,26,0.82)", backdropFilter: "blur(6px)" }}>
+    <div ref={box} data-animmap="" data-animmap-mode="float" onPointerUp={keepSize} onWheel={(e) => e.stopPropagation()}
+      style={{ overscrollBehavior: "contain", position: "fixed", left: st.at.x, top: st.at.y, width: st.at.w, height: st.at.h, zIndex: 2147483000, overflow: "auto", resize: "both", display: "flex", flexDirection: "column", gap: 10, padding: "0 12px 12px", borderRadius: 16, border: `1px solid ${tint}66`, boxShadow: `0 0 24px ${tint}33, 0 18px 60px rgba(0,0,0,.6)`, background: "rgba(10,8,26,0.82)", backdropFilter: "blur(6px)" }}>
       <div data-animmap-grip="" title="Drag to move"
         onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, ox: st.at.x, oy: st.at.y }; e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => { const d = drag.current; if (d) st.set({ at: { ...useAnimMap.getState().at, x: Math.max(0, d.ox + e.clientX - d.x), y: Math.max(0, d.oy + e.clientY - d.y) } }); }}
@@ -144,7 +144,7 @@ export function AnimMapOnBoard() {
   const keepSize = () => { const b = box.current; if (b) st.set({ boardAt: { ...useAnimMap.getState().boardAt, w: b.offsetWidth, h: b.offsetHeight } }); };
   return createPortal(
     <div ref={box} data-animmap="" data-animmap-mode="board" onPointerUp={keepSize} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
-      style={{ position: "absolute", left: st.boardAt.x, top: st.boardAt.y, width: st.boardAt.w, height: st.boardAt.h, zIndex: 30, overflow: "auto", resize: "both", display: "flex", flexDirection: "column", gap: 10, padding: "0 12px 12px", borderRadius: 16, border: `1px solid ${tint}66`, boxShadow: `0 0 18px ${tint}26, 0 10px 30px rgba(0,0,0,.5)`, background: "rgba(10,8,26,0.9)" }}>
+      style={{ overscrollBehavior: "contain", position: "absolute", left: st.boardAt.x, top: st.boardAt.y, width: st.boardAt.w, height: st.boardAt.h, zIndex: 30, overflow: "auto", resize: "both", display: "flex", flexDirection: "column", gap: 10, padding: "0 12px 12px", borderRadius: 16, border: `1px solid ${tint}66`, boxShadow: `0 0 18px ${tint}26, 0 10px 30px rgba(0,0,0,.5)`, background: "rgba(10,8,26,0.9)" }}>
       <div data-animmap-grip="" title="Drag to move it on the board"
         onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, ox: st.boardAt.x, oy: st.boardAt.y }; e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => { const d = drag.current; if (d) st.set({ boardAt: { ...useAnimMap.getState().boardAt, x: Math.max(0, d.ox + e.clientX - d.x), y: Math.max(0, d.oy + e.clientY - d.y) } }); }}
@@ -164,7 +164,7 @@ export function AnimMapInPanel() {
   React.useEffect(() => { st.load(); }, [st]);
   const thing = THINGS.find((t) => t.id === st.thing);
   return (
-    <div data-animmap="" data-animmap-mode="panel" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 10, minHeight: 0, overflowY: "auto", flex: 1 }}>
+    <div data-animmap="" data-animmap-mode="panel" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 10, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", flex: 1 }}>
       <MapBody tint={thing?.colour ?? "#3ddc84"} one />
     </div>
   );
@@ -424,7 +424,7 @@ function Step({ anim, node, tint, mapId, onLine, model = null }: { anim: Anim; n
         <span style={{ color: DIM, font: `700 10px ${SANS}`, letterSpacing: ".08em", textTransform: "uppercase" }}>{roleWord}{node.guessed ? " · guessed" : ""}</span>
         <span style={{ color: INK, font: `700 13px ${SANS}` }}>{vs[v]?.label ?? node.label}</span>
         {vs.length ? <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{node.label} · {v + 1} of {vs.length}</span> : null}
-        {clip ? <a href={fpHref(clip.file)} data-animmap-lab={clip.file} style={{ color: tint, font: `600 11px ${SANS}`, textDecoration: "none" }}>Open in the lab</a> : null}
+        {clip ? <a href={fpHref(clip.file, clip.take)} data-animmap-lab={clip.file} style={{ color: tint, font: `600 11px ${SANS}`, textDecoration: "none" }}>Open in the lab</a> : null}
       </span>
     </div>
   );

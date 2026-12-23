@@ -57,6 +57,7 @@ import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
 import { takePending } from "./open";
+import { wheelIsPanels } from "./panelWheel";
 import { BlenderTools } from "./BlenderTools";
 import { ChangeBoxes, RateDrawer, useRatingModel, type RatingToolbarProps } from "./RateDrawer";
 import { Button, Slider, VirtualList } from "@/core/ui";
@@ -565,6 +566,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     const wheel = (e: WheelEvent) => {
       if (e.target instanceof Element && e.target.closest("[data-gallery-rating], [data-preview-cycle-panel]")) return;
       if ((e.ctrlKey || e.metaKey) && !focused) return;
+      /* 🖱 C117: over a panel (Add a model, the Animation map) the wheel scrolls it; a pinch still zooms the model. */
+      if (!e.ctrlKey && !e.metaKey && wheelIsPanels(e.target, el)) return;
       e.preventDefault();
       e.stopPropagation();
       const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;

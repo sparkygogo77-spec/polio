@@ -59,6 +59,9 @@ const firstShown = (hidden: readonly PageId[]): PageId => shownPages(hidden)[0] 
 /** Open a page. A hidden one opened by another key (Start, from the + or the top line) comes back to the keys. */
 export const opened = (s: PagesState, page: PageId): PagesState => ({ ...s, open: page, hidden: s.hidden.filter((p) => p !== page), home: false });
 
+/** 🧯 C117: what to keep after the page in view threw: Chats, with J's hidden keys and look as they were. */
+export const afterCrash = (s: PagesState): PagesState => opened(s, "chats");
+
 /** Hide a page; the last one stays. Hiding the one in view opens the first that is left. */
 export function hid(s: PagesState, page: PageId): PagesState {
   if (s.hidden.includes(page) || shownPages(s.hidden).length < 2) return s;

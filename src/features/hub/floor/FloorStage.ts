@@ -12,6 +12,7 @@
  * A picture is drawn only when something moved (the camera, an arriving item, the idle of the mob in focus).
  */
 import * as THREE from "three";
+import { letGo, watchContext, type ContextCare } from "./contextCare";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { loadModel } from "@/features/hub/stage/body";
 import { bodyBox } from "@/features/models/poseTile";
@@ -70,11 +71,14 @@ export class FloorStage {
   /** J's drag: degrees round and up from the stage's own shot. */
   look = { az: 0, el: 0 };
   onChange: (() => void) | null = null;
+  private care: ContextCare;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "low-power" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    /* 🧯 C117: taken away by the browser, it rests; given back, it draws again. */
+    this.care = watchContext(canvas, { onLost: () => this.onChange?.(), onRestored: () => { this.dirty = true; this.onChange?.(); } });
     this.scene.background = new THREE.Color("#0d1020");
     this.scene.add(new THREE.HemisphereLight(0xe8f0ff, 0x40362c, 1.5), this.sun, this.sun.target, this.land, this.bench, this.player);
     this.makePlayer(); this.makeBench();
@@ -259,7 +263,7 @@ export class FloorStage {
 
   /** Moves everything on by `dt` seconds and draws if anything changed. True when it drew. */
   frame(dt: number): boolean {
-    if (this.gone || this.w < 8) return false;
+    if (this.gone || this.w < 8 || this.care.lost()) return false;
     const items = this.mode === "items";
     const shown = this.shownSet();
     let moving = false;
@@ -334,7 +338,9 @@ export class FloorStage {
     return out;
   }
 
-  picture(): string | null { this.dirty = true; this.frame(0); try { return this.canvas.toDataURL("image/png"); } catch { return null; } }
+  /** True while the browser has taken its 3D picture away. */
+  get lost() { return this.care.lost(); }
+  picture(): string | null { if (this.lost) return null; this.dirty = true; this.frame(0); try { return this.canvas.toDataURL("image/png"); } catch { return null; } }
 
   state(): FloorState {
     const l = this.list(), r = (x: number) => Math.round(x * 1000) / 1000;
@@ -351,7 +357,7 @@ export class FloorStage {
     this.gone = true;
     for (const e of [...this.mobs, ...this.items]) e.mixer?.stopAllAction();
     free(this.land); free(this.bench); free(this.player);
-    /* The canvas's context is left alive (React mounts twice in development; see CourseStage). */
-    this.renderer.dispose();
+    this.care.stop();
+    letGo(this.renderer);
   }
 }

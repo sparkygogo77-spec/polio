@@ -10,7 +10,8 @@ export async function readSince<T extends object>(url: string, held: Since, init
   const r = await fetch(`${url}?have=${held.tag || "new"}`, { cache: "no-store", ...init });
   if (!r.ok) return null;
   const j = (await r.json()) as (T & { same?: unknown; tag?: unknown }) | null;
-  if (!j) return null;
+  /* An answer that is not an object of fields (words, a bare list) holds nothing to read. */
+  if (!j || typeof j !== "object" || Array.isArray(j)) return null;
   if (j.same === true) return "same";
   held.tag = typeof j.tag === "string" ? j.tag : "";
   return j;

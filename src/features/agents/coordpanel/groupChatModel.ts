@@ -24,6 +24,39 @@ export type ChatMessage = {
   target?: ChatTarget; code?: CodeEntry[]; doc?: DocEntry | DocEntry[];
   stats?: ChatStats; refs?: ChatRef[]; reactions?: { by: string; emoji: string }[];
 };
+/** 🧯 C117: the feed is a file many agents append to by hand, so a field is not always the shape above. 118 of its 250
+ * messages carried `code` as a wave's name ("WAVE21_GUNS") instead of a list of files, and 101 say `from` and no `fromId`:
+ * one of those took the whole Start page down ("reduce is not a function"). Every reader goes through here, so what is
+ * drawn always has the shape the types say; a `code` that is a name becomes the message's task. */
+const listOf = <T,>(v: unknown, ok: (x: T) => boolean): T[] | undefined => (Array.isArray(v) ? (v as T[]).filter((x) => !!x && ok(x)) : undefined);
+const wordsOf = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : undefined);
+export function normalizeMessages<T = ChatMessage>(raw: unknown): T[] {
+  if (!Array.isArray(raw)) return [];
+  const out: T[] = [];
+  for (const m of raw as Record<string, unknown>[]) {
+    const id = wordsOf(m?.id);
+    if (!m || typeof m !== "object" || !id) continue;
+    const doc = typeof m.doc === "string" ? splitPath(m.doc) : m.doc && typeof m.doc === "object" ? m.doc : undefined;
+    out.push({
+      ...m, id, at: wordsOf(m.at) ?? "", text: wordsOf(m.text) ?? "",
+      fromId: wordsOf(m.fromId) || wordsOf(m.from) || "", to: wordsOf(m.to) || "all",
+      replyTo: wordsOf(m.replyTo) ?? null,
+      model: wordsOf(m.model), summary: wordsOf(m.summary), thumb: wordsOf(m.thumb),
+      task: wordsOf(m.task)?.trim() || (typeof m.code === "string" ? m.code.trim() : undefined),
+      code: codeListOf(m.code), doc,
+      stats: m.stats && typeof m.stats === "object" && !Array.isArray(m.stats) ? m.stats : undefined,
+      refs: listOf<ChatRef>(m.refs, (r) => typeof r.id === "string" && typeof r.kind === "string") ?? [],
+      reactions: listOf<{ by: string; emoji: string }>(m.reactions, (r) => typeof r.emoji === "string") ?? [],
+      images: listOf<string>(m.images, (x) => typeof x === "string"),
+    } as T);
+  }
+  return out;
+}
+/** The files a message carries; anything but a list of them is none. */
+export const codeListOf = (code: unknown): CodeEntry[] | undefined => listOf<CodeEntry>(code, (c) => typeof c.file === "string");
+/** The people in the feed, each with an id. */
+export const normalizeProfiles = <T extends { id: string } = ChatProfile>(raw: unknown): T[] => listOf<T>(raw, (c) => typeof c.id === "string" && !!c.id) ?? [];
+
 export type ChatProfile = { id: string; name?: string; model?: string; code?: string; icon?: string; colour?: string };
 
 /* ------------------------------------------------------------ which model sent it */
@@ -171,7 +204,7 @@ export function promptDetail(m: ChatMessage, byId: Map<string, ChatProfile> = ne
   const direction = directionOf(m);
   const fromLabel = nameOf(m.fromId, byId), toLabel = nameOf(m.to ?? "all", byId);
   const st = m.stats ?? {};
-  const code = m.code ?? [];
+  const code = codeListOf(m.code) ?? [];
   const added = st.added ?? code.reduce((n, c) => n + (c.added ?? 0), 0);
   const removed = st.removed ?? code.reduce((n, c) => n + (c.removed ?? 0), 0);
   const files = st.files ?? code.length;
@@ -262,7 +295,7 @@ function pathsIn(text: string) {
 }
 export function codeEntriesOf(m: ChatMessage): CodeEntry[] {
   const seen = new Map<string, CodeEntry>();
-  for (const c of m.code ?? []) if (c?.file) seen.set(c.file, c);
+  for (const c of codeListOf(m.code) ?? []) seen.set(c.file, c);
   for (const r of m.refs ?? []) if (/^(file|code|diff)$/i.test(r.kind) && !seen.has(r.id)) seen.set(r.id, { file: r.id });
   for (const p of pathsIn(m.text)) if (CODE_EXT.test(p) && !DOC_EXT.test(p) && !seen.has(p)) seen.set(p, { file: p });
   return [...seen.values()];
