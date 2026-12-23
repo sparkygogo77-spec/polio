@@ -10,6 +10,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { useModelList, readModelList } from "@/features/agents/coordpanel/files/data";
+import { noseWay } from "./gait";
 import { kindOfName, KINDS, type MoveKind } from "./movekinds";
 
 export { KINDS, kindOfName, type MoveKind };
@@ -213,7 +214,8 @@ export async function fillClips(url: string, scene: THREE.Object3D, own: THREE.A
   }
   /* Made moves: travel the way its own (or borrowed) moves go, at their pace; else Blender's +Y (glTF −Z). */
   const ways = out.map((c) => travelOf(c, to.motion)).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => a.v - b.v);
-  const fwd = ways[0]?.dir ?? new THREE.Vector3(0, 0, -1);
+  const nose = ways.length ? null : noseWay(scene); /* 🦖 C129FIGHT: some bosses look along X: they walked sideways */
+  const fwd = ways[0]?.dir ?? (nose ? new THREE.Vector3(nose[0], 0, nose[1]) : new THREE.Vector3(0, 0, -1));
   const speed = ways[0]?.v ?? to.size * 0.6;
   for (const k of KINDS) {
     if (have.has(k)) continue;

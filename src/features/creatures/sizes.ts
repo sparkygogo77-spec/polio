@@ -6,7 +6,9 @@
  */
 
 /* 📏 SIZECHART: a mob J sized on the size chart stands at that size everywhere (the slider in a sandbox still wins for its own file). */
-import { chartScale, type Dims } from "../sizechart/chart.ts";
+import { cameOf, chartScale, noteCame, savedChart, type Dims } from "../sizechart/chart.ts";
+import { giantSpeciesId } from "./giant.ts";
+import { realOf, realScale } from "./realSize.ts";
 
 export const SIZES_KEY = "polio.sandbox.sizes.v1";
 const KEY = SIZES_KEY;
@@ -26,22 +28,36 @@ export function savedSize(url: string, measure?: () => Dims | null): number | nu
   if (typeof localStorage === "undefined") return null;
   const own = ownSize(url);
   if (own) return own;
-  const v = chartScale(url, measure);
+  const v = chartScale(url, measure) ?? lifeSize(url, measure);
   return v && Math.abs(v - 1) > 1e-3 ? v : null;
+}
+/** 🦖 C129FIGHT: a boss file the chart does not know (it lives outside creatures/): J's height for that boss, else its real size. */
+function lifeSize(url: string, measure?: () => Dims | null): number | null {
+  if (!realOf(url)) return null;
+  let own = cameOf(url);
+  if (!own && measure) { own = measure(); if (own) noteCame(url, own); }
+  const id = giantSpeciesId("", url), tall = id ? savedChart().mobs[id]?.height : undefined;
+  return own && tall ? tall / own.h : realScale(url, own);
 }
 /** Only what this file's own slider was set to. */
 export function ownSize(url: string): number | null {
   const v = read()[sizeKey(url)];
-  return typeof v === "number" && v > 0 && Math.abs(v - 1) > 1e-3 ? v : null;
+  return typeof v === "number" && v > 0 && (Math.abs(v - 1) > 1e-3 || realOf(url)) ? v : null;
 }
 
 /** Keeps a model's size (1 forgets it). */
 export function saveSize(url: string, size: number) {
   try {
     const all = read(), k = sizeKey(url);
-    if (Math.abs(size - 1) < 1e-3) delete all[k]; else all[k] = Math.round(size * 100) / 100;
+    /* a boss set to 1× is meant: forgotten, it would jump back to its real size */
+    if (Math.abs(size - 1) < 1e-3 && !realOf(url)) delete all[k]; else all[k] = Math.round(size * 100) / 100;
     localStorage.setItem(KEY, JSON.stringify(all));
   } catch { /* this visit only */ }
+}
+
+/** 🦖 C129FIGHT: forgets the slider, so the model is its chart or real size again. */
+export function forgetSize(url: string) {
+  try { const all = read(); delete all[sizeKey(url)]; localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* this visit only */ }
 }
 
 /**

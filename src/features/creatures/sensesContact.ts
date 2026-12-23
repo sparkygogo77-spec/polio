@@ -121,9 +121,16 @@ export function separateBodies(a: Bodied & { mass: number }, b: Bodied & { mass:
   let g = bodyGap(a, b);
   for (let i = 0; i < rounds && g.gap < -1e-4; i++) {
     const [ux, uz, d] = clearing(a, b, g), wa = b.mass / (a.mass + b.mass), wb = 1 - wa;
-    a.x -= ux * d * wa; a.z -= uz * d * wa;
-    b.x += ux * d * wb; b.z += uz * d * wb;
-    g = bodyGap(a, b);
+    const ax = a.x, az = a.z, bx = b.x, bz = b.z;
+    const by = (k: number) => { a.x = ax - ux * d * wa * k; a.z = az - uz * d * wa * k; b.x = bx + ux * d * wb * k; b.z = bz + uz * d * wb * k; return bodyGap(a, b); };
+    g = by(1);
+    /* 🦖 C129FIGHT: `d` goes past the whole of the part (a giant's wing: 25 blocks), so one touch flung two giants apart and
+       no blow ever met flesh. Only as far as they need, to a hundredth of it. */
+    if (g.gap >= -1e-4 && d > 0.05) {
+      let lo = 0, hi = 1;
+      for (let n = 0; n < 7; n++) { const mid = (lo + hi) / 2; if (by(mid).gap >= -1e-4) hi = mid; else lo = mid; }
+      g = by(hi);
+    }
   }
   return g.gap;
 }

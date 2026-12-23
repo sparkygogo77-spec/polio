@@ -92,9 +92,12 @@ export const massOf = (r: number) => Math.max(0.01, r * r * r);
 /** How long it draws back before it strikes (the telegraph): heavier is slower. */
 export const windUpOf = (mass: number) => clamp(0.35 + 0.3 * cbrt(mass), 0.35, 1.6);
 /** How fast it can turn (radians a second). */
-export const turnRateOf = (mass: number) => 4 / (1 + 0.6 * cbrt(mass));
+/* 🦖 C129FIGHT: past 4 blocks across, as real giants do (time grows with the root of their size): by weight alone a
+   1,200-block one took ten minutes to turn round and an hour to reach a walk. */
+const BIG = 4;
+export const turnRateOf = (mass: number) => { const r = cbrt(mass); return r <= BIG ? 4 / (1 + 0.6 * r) : (4 / (1 + 0.6 * BIG)) * Math.sqrt(BIG / r); };
 /** How fast it can gain or lose speed (blocks/s²). */
-export const accelOf = (mass: number) => 10 / (1 + cbrt(mass));
+export const accelOf = (mass: number) => { const r = cbrt(mass); return r <= BIG ? 10 / (1 + r) : (10 / (1 + BIG)) * Math.pow(r / BIG, 0.25); };
 /** The knockback a strike gives (blocks/s): more from a heavier striker, less on a heavier target. */
 export function knockOf(striker: number, target: number, power = 1): number {
   return clamp(9 * power * (striker / (striker + target)) * (0.6 + 0.4 * cbrt(striker)), 0, 14);
@@ -173,6 +176,9 @@ export function toBody(b: Shaped, px: number, pz: number): number {
   }
   return best;
 }
+/** 🦖 C129FIGHT: a giant fights with its whole body. Its mouth is tens of blocks up and back from its belly, so two of them stood
+ *  pressed together for minutes with neither "in reach": their flesh touching (within 2% of its size) is a blow landing. */
+const GIANT = (f: Shaped, foe: Shaped) => f.r > 8 && !!f.caps?.length && !!foe.caps?.length, PRESS = 0.02;
 /** 👁 SENSES (J: "they dont touch eachother and strike well beyond their range"): its striking part to the other's body. */
 export const strikeGap = (f: Shaped, foe: Shaped) => contactOf(f, foe).gap;
 /**
@@ -180,7 +186,10 @@ export const strikeGap = (f: Shaped, foe: Shaped) => contactOf(f, foe).gap;
  * meet. A body known only as boxes on the ground (no capsules) is tested on the ground plane, as before.
  */
 export function contactOf(f: Shaped, foe: Shaped): { gap: number; at: V3c } {
-  if (foe.caps?.length || !foe.body?.length) return partToBody(f, foe);
+  if (foe.caps?.length || !foe.body?.length) {
+    const part = partToBody(f, foe), body = GIANT(f, foe) ? bodyGap(f, foe) : null;
+    return body && body.gap - PRESS * f.r < part.gap ? { gap: Math.max(0, body.gap - PRESS * f.r), at: body.pb } : part;
+  }
   const [x, z] = tipOf(f);
   return { gap: toBody(foe, x, z), at: [x, (f.gy ?? 0) + (f.y ?? 0) + (f.tipY ?? f.r), z] };
 }
@@ -188,6 +197,7 @@ export function contactOf(f: Shaped, foe: Shaped): { gap: number; at: V3c } {
 export function closeGap(f: Shaped, foe: Shaped): number {
   const [side, fwd] = f.tip ?? [0, f.r];
   /* 🥊 CONTACT: to the nearest of its flesh (a snake is a long coil, not a circle round its middle). */
+  if (GIANT(f, foe)) return bodyGap(f, foe).gap - PRESS * f.r;
   if (foe.caps?.length) return nearFlesh(foe, aimFrom(f)).d - Math.hypot(side, fwd);
   return toBody(foe, f.x, f.z) - Math.hypot(side, fwd);
 }
@@ -219,11 +229,16 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
     f.t -= dt; f.speed = 0; f.inv = Math.max(0, f.inv - dt);
     /* 🐺 PACKHUNT (J: "i want it to be realer"): it lands with the speed it was thrown at and skids to a stop. */
     f.x += f.vx * dt; f.z += f.vz * dt;
+    const skid = Math.hypot(f.vx, f.vz);
     const drag = Math.exp(-SKID_DRAG * dt); f.vx *= drag; f.vz *= drag;
     if (f.phase === "getup") f.vx = f.vz = 0;
-    if (f.phase === "down" && f.t <= 0) { f.phase = "getup"; f.t = GETUP_S; }
+    /* 🦖 C129FIGHT (J: "they seem to have a limited roll over limit"): it rolls on over the ground until its speed is gone, then lies on its side. */
+    const rolling = f.phase === "down" && skid > 0.3;
+    if (rolling) f.tumble = (f.tumble ?? Math.PI / 2) + (skid / Math.max(0.3, f.r * 0.6)) * dt;
+    if (f.phase === "down" && !rolling && f.t <= 0) { f.phase = "getup"; f.t = GETUP_S; }
     else if (f.phase === "getup" && f.t <= 0) { f.phase = "recover"; f.t = 0.25; }
-    f.tumble = f.phase === "down" ? Math.PI / 2 : f.phase === "getup" ? (Math.PI / 2) * (f.t / GETUP_S) : 0;
+    if (f.phase === "down" && !rolling) { const lie = Math.PI / 2, d = turnTo(f.tumble ?? lie, lie); f.tumble = Math.abs(d) < 0.02 ? lie : (f.tumble ?? lie) + d * Math.min(1, dt * 8); }
+    else if (f.phase !== "down") f.tumble = f.phase === "getup" ? (Math.PI / 2) * (f.t / GETUP_S) : 0;
     return out;
   }
   /* 👁 SENSES: how far it is from striking distance (its part to the other's body, as if it faced it). */
@@ -276,7 +291,8 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
       want = toFoe + f.circleDir * (Math.PI / 2 - hold * 0.9);
       wantSpeed = f.walk * 0.45;
       if (f.feint > 0) { f.feint -= dt; f.telegraph = Math.min(0.5, f.telegraph + dt * 3); if (f.feint <= 0) f.telegraph = 0; }
-      if (f.t <= 0) { f.phase = "windup"; f.t = wind; f.telegraph = 0; f.feint = 0; }
+      /* 🦖 C129FIGHT (J: "the tabs are saying their fighting"): it only draws back with the other in reach of its lunge. */
+      if (f.t <= 0) { f.telegraph = 0; f.feint = 0; if (gap <= range * 1.6) { f.phase = "windup"; f.t = wind; } else f.phase = "approach"; }
       if (gap > range * 3) f.phase = "approach";
       break;
     }
@@ -287,10 +303,10 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
       if (f.t <= 0 && f.charging) { f.phase = "charge"; f.t = CHARGE_MOST; f.telegraph = 0; }
       else if (f.t <= 0) {
         f.phase = "strike"; f.telegraph = 1;
-        const lungeT = 0.22 + 0.08 * cbrt(f.mass);
+        const lungeT = Math.min(1.4, 0.22 + 0.08 * cbrt(f.mass));
         f.t = lungeT;
-        f.lunge = Math.max(f.walk * 1.6, (Math.max(0, gap) + 0.05) / lungeT * 1.15);
-        f.speed = Math.max(f.speed, f.lunge * 0.6);
+        f.lunge = Math.max(f.walk * 1.6, (Math.min(Math.max(0, gap), range * 1.6) + (f.r > BIG ? f.r * 0.35 : 0.05)) / lungeT * 1.15); /* 🦖 a giant's wings and arms swing back by a third of it as it strikes: it drives on till it touches */
+        f.speed = Math.max(f.speed, f.lunge * (f.r > BIG ? 1 : 0.6)); /* 🦖 C129FIGHT: a giant gathers speed too slowly to make up the rest */
         if (LEAPS.test(f.mc.as) && f.onGround) { f.vy = 0.4 * TPS * f.scale; f.onGround = false; f.peak = f.y; }
       }
       break;
@@ -310,7 +326,9 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
         out.push(e);
         f.speed = 0;
         f.phase = "recover"; f.t = 0.35 + 0.4 * wind;
+      } else if (f.t <= 0 && f.r > 2 * BIG && f.t > -2.5 && hitGap < range * 3) { /* 🦖 a giant's lunge drives on till it touches */
       } else if (f.t <= 0) {
+        if (f.r > BIG) f.speed *= 0.25; /* 🦖 C129FIGHT: a giant that missed plants its feet: it slid on for a hundred blocks */
         f.telegraph = 0;
         out.push({ kind: "whiff", from: f.id, to: foe.id, at: [f.x, f.z] });
         f.phase = "recover"; f.t = 0.5 + 0.5 * wind;
@@ -346,7 +364,13 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
 }
 
 /** 🐺 PACKHUNT: the part of its speed a thrown body keeps along the ground when it crashes, and how fast the ground takes it. */
-export const SKID_KEEP = 0.6, SKID_DRAG = 5;
+export const SKID_KEEP = 0.6, SKID_DRAG = 3.5;
+/** 🦖 C129FIGHT: are two really trading blows: did either land a hit on the other in the last few seconds? */
+export const FIGHTING_FOR = 6;
+export function tradingBlows(log: readonly { kind: string; t: number; from: string; to?: string }[], a: string, b: string, now: number): boolean {
+  for (let i = log.length - 1; i >= 0 && log[i]!.t >= now - FIGHTING_FOR; i--) { const e = log[i]!; if (e.kind === "hit" && e.t <= now && ((e.from === a && e.to === b) || (e.from === b && e.to === a))) return true; }
+  return false;
+}
 /** 🎬 MOBMOVE2: one step of a thrown body: along its arc, rolling, until it crashes and lies there. */
 function fly(f: Fighter, dt: number, out: FightEvent[]) {
   const a = f.air!, step = Math.min(dt, a.time - a.t);
@@ -437,7 +461,7 @@ export function takeHit(t: Fighter, e: Extract<FightEvent, { kind: "hit" }>): bo
     const k = t.scale * TPS, v = knockback([t.vx / k, t.vy / k, t.vz / k], e.dir[0], e.dir[1], e.knock, t.mc.kbRes, t.onGround);
     /* 👁 SENSES (J, 21:10: "the titanaboa sent it insanely far"): never slides further than KNOCK_SLIDE of its own radius. */
     const most = slideCap(t.r, t.scale), h = Math.hypot(v[0], v[2]);
-    if (h > most) { v[0] *= most / h; v[2] *= most / h; }
+    if (h > most) { v[0] *= most / h; v[2] *= most / h; if (t.r > 2 * BIG) v[1] *= most / h; }
     t.vx = v[0] * k; t.vz = v[2] * k;
     if (v[1] > 0 && t.onGround && !e.grip) { t.vy = v[1] * k; t.onGround = false; t.peak = t.y; }
   }
@@ -454,7 +478,8 @@ export const KNOCK_SLIDE = 3;
 /** The strongest knock any Minecraft mob gives (a ravager or warden: 0.4 + 1.5 / 2 blocks a tick). */
 export const KNOCK_MAX = 1.15;
 /** The horizontal speed (Minecraft blocks a tick) that slides a body KNOCK_SLIDE radii in all (a lifted hit flies ~8 ticks' worth). */
-export const slideCap = (r: number, scale: number) => (KNOCK_SLIDE * r) / Math.max(1e-6, scale) / 8;
+/* 🦖 C129FIGHT: a giant rocks back at most 24 blocks: three of its own radii threw Cthulhu 145. */
+export const slideCap = (r: number, scale: number) => (KNOCK_SLIDE * Math.min(r, 2 * BIG)) / Math.max(1e-6, scale) / 8;
 /**
  * 👁 SENSES: a hit's knock-back from the real hit: the mob's own (0.4 + attack_knockback / 2) × how heavy the striker is
  * against the target (equal: 1×; far heavier: up to 1.5×; far lighter: down to 0.25×) × how fast it drove in, by the

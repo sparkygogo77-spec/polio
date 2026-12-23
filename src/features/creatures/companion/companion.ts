@@ -25,7 +25,7 @@ type Dropped = { gift: Gift; root: THREE.Object3D; shot: Shot | null; box: THREE
 type Tree = { x: number; z: number; y: number; logs: { mesh: THREE.InstancedMesh; i: number; y: number; k: string }[] };
 type Go = { x: number; z: number; near: number };
 /** 🌍 SANDWORLD: how long he lies after he is killed before he gets up (s). */
-export const DOWN_FOR = 8;
+export const DOWN_FOR = 60;
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0), SPEED = 2.6, M = new THREE.Matrix4(), P = new THREE.Vector3();
 const blockKey = (x: number, y: number, z: number) => `${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`;
 

@@ -52,5 +52,6 @@ export function flightOf(dir: readonly [number, number], up: number, back: numbe
 }
 /** Its height `t` seconds into the arc (never below the ground). */
 export const heightAt = (a: Flight, t: number) => Math.max(0, a.vy * t - 0.5 * FLIGHT_G * t * t);
-/** Its roll in flight (radians): one full turn, landing on its side. */
-export const rollAt = (a: Flight, t: number) => Math.min(1, t / a.time) * Math.PI * 2.5;
+/** Its roll in flight (radians), landing on its side: 🦖 C129FIGHT: as many whole turns as its throw is fast (was always one). */
+export const turnsOf = (a: Flight) => Math.max(1, Math.round((Math.hypot(a.vx, a.vz) * a.time) / 2.5));
+export const rollAt = (a: Flight, t: number) => Math.min(1, t / a.time) * Math.PI * (0.5 + 2 * turnsOf(a));

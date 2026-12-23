@@ -13,6 +13,7 @@ import * as React from "react";
 import { viewInterval } from "@/core/lib/atRest";
 import type { ModelStage } from "@/features/models/viewer";
 import type { ShakeMode } from "./fight";
+import { sizeMember } from "@/features/models/stage/fights";
 
 const INK = "#e8f1ff", DIM = "#9fb0c8", EDGE = "rgba(255,255,255,.14)";
 const SIDE = { A: "#ff5a5a", B: "#5aa8ff" } as const;
@@ -61,6 +62,22 @@ export function FightPane({ stage, members }: { stage: () => ModelStage | null; 
         <button type="button" data-brawl="" title="Everyone here, each for itself" onClick={() => st.brawl()} className="tactile" style={btn(false)}>Brawl</button>
         <button type="button" data-fight-stop="" title="No new fights (the ones going on end by themselves)" onClick={() => st.stopFights()} className="tactile" style={btn(false)}>Stop</button>
       </div>
+      {/* 🦖 C129FIGHT: each one's size in blocks, nose to tail; Real is its true size, 1,200 the giant test */}
+      <div data-fight-sizes="" className="grid items-center gap-1" style={{ gridTemplateColumns: "minmax(0,1fr) 64px auto auto", color: DIM }}>
+        {(fs?.fighters ?? []).filter((f) => members.some((m) => m.id === f.id)).map((f) => {
+          const put = (long: number | null) => { sizeMember(st, f.id, long); setFs(st.fightState()); };
+          return (
+            <React.Fragment key={f.id}>
+              <span className="truncate" title={nameOf(f.id)}>{nameOf(f.id)}</span>
+              <input key={f.long} type="number" data-fight-size={f.id} aria-label={`${nameOf(f.id)}: blocks long`} title="Blocks long: type a size, then Enter" min={0.2} max={3000} defaultValue={Math.round(f.long * 10) / 10}
+                onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={(e) => { const v = Number(e.currentTarget.value); if (v > 0 && Math.abs(v - f.long) > 0.06) put(v); }}
+                style={{ width: "100%", minHeight: 24, padding: "2px 4px", color: INK, background: "rgba(255,255,255,.06)", border: "1px solid " + EDGE, borderRadius: 6, font: "inherit" }} />
+              <button type="button" data-fight-real={f.id} title="Back to its real size" onClick={() => put(null)} className="tactile" style={btn(false)}>Real</button>
+              <button type="button" data-fight-giant={f.id} title="1,200 blocks long" onClick={() => put(1200)} className="tactile" style={btn(false)}>1,200</button>
+            </React.Fragment>
+          );
+        })}
+      </div>
       <div className="flex items-center gap-1" style={{ color: DIM }}>
         <span style={{ flex: "none", width: 82 }}>Camera shake</span>
         {(["off", "low", "full"] as ShakeMode[]).map((m) => (
@@ -105,7 +122,7 @@ export function FightPane({ stage, members }: { stage: () => ModelStage | null; 
               <span data-fight-hp={f.id} data-value={f.hp} className="relative self-center overflow-hidden rounded" style={{ height: 6, background: "rgba(255,255,255,.08)" }}>
                 <span className="absolute inset-y-0 left-0" style={{ width: `${Math.round((f.hp / Math.max(1, f.maxHp)) * 100)}%`, background: f.hp / f.maxHp > 0.5 ? "#5dffa8" : f.hp / f.maxHp > 0.25 ? "#ffd479" : "#ff5a5a" }} />
               </span>
-              <span style={{ color: DIM }}>{f.dead ? "dead" : SAY[f.phase] ?? (f.phase || "—")}</span>
+              <span style={{ color: DIM }}>{f.dead ? "dead" : f.fighting ? "fighting" : SAY[f.phase] ?? (f.phase || "—")}</span>
             </React.Fragment>
           ))}
         </div>

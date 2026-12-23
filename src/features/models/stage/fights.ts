@@ -7,7 +7,10 @@ import { targetDistance } from "@/features/creatures/herd";
 import { hurtClip, hurtRed } from "@/features/hub/simRules";
 import * as THREE from "three";
 import { type Blow } from "@/features/creatures/guest";
-import { contactOf, fleshGap, makeFighter, massOf, ringsOf, shakeAt, waveOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
+import { forgetSize, savedSize, saveSize } from "@/features/creatures/sizes";
+import { standing } from "@/features/sizechart/measure";
+import { YOUR_HIT } from "@/features/creatures/guest";
+import { tradingBlows, contactOf, fleshGap, makeFighter, massOf, ringsOf, shakeAt, waveOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
 import { type V3c } from "@/features/creatures/sensesContact";
 import { hit, hitPart } from "@/features/creatures/status";
 import "@/features/creatures/massTune";
@@ -43,7 +46,7 @@ export function mainFighter(this: ModelStage): Fighter | null {
 /** A blow on the first model: health, the knockback, and (not busy) it turns on the one that hit it. */
 export function hurtMain(this: ModelStage, by: number, blow?: Blow): boolean {
   if (blow?.hit) { this.mainKnock[0] += blow.hit.dir[0] * blow.hit.knock; this.mainKnock[1] += blow.hit.dir[1] * blow.hit.knock; }
-  if (this.hurt(by) && blow?.hit) { const part = blow.part ?? nearestPart(this.root, blow.hit.at); if (part) hitPart(this.status, part, by); }
+  if (this.hurt(by, "own") && blow?.hit) { const part = blow.part ?? nearestPart(this.root, blow.hit.at); if (part) hitPart(this.status, part, by); }
   if (!this.status.dead && blow && !this.mainTask && this.life) { this.attack("main", blow.from); const task = this.mainTask as ModelStage["mainTask"]; if (task) task.own = true; this.mainWhy = `hit by ${blow.from}: fighting back`; }
   return this.status.dead;
 }
@@ -190,7 +193,21 @@ export function brawl(this: ModelStage): number {
 }
 
 /** Twice a second: a fighter of a side with no fight goes for the nearest of another side, until one side is left. */
+/**
+ * 🦖 C129FIGHT: seen from far off (a giant's view), grass and flowers are smaller than a dot and trees not much more: they
+ * are not drawn past these many blocks from the camera. The land a 1,200-block giant asks for is five times the triangles.
+ */
+const DRAWN_TO: Record<string, number> = { gen_plants: 260, gen_flowers: 260, gen_logs: 700, gen_leaves: 700 };
+const thinned = new WeakMap<ModelStage, number>();
+function thinFarLand(st: ModelStage) {
+  const n = (thinned.get(st) ?? 0) + 1, land = st.gen?.group; thinned.set(st, n);
+  if (!land || n % 12) return;
+  const eye = st.camera.position;
+  land.traverse((o) => { const to = DRAWN_TO[o.name], at = to ? (o as THREE.InstancedMesh).boundingSphere?.center : null; if (at) o.visible = at.distanceTo(eye) < to!; });
+}
+
 export function stepTeams(this: ModelStage, dt: number) {
+  thinFarLand(this);
   if (!this.teams.size || (this.teamLeft -= dt) > 0) return;
   this.teamLeft = 0.5;
   const alive = [...this.teams.keys()].filter((id) => { const f = this.foe(id); return f && !f.dead() && !this.guest(id)?.item && !(id === "main" && this.mainIsItem()); });
@@ -318,11 +335,13 @@ export function contactNow(this: ModelStage) {
 /** The fights now (tests and the pane): each fighter, the shake, the rings drawn, the last events. */
 export function fightState(this: ModelStage) {
   const r2 = (v: number) => Math.round(v * 100) / 100;
+  /* 🦖 C129FIGHT (J: "the tabs are saying their fighting but thats a bug"): fighting = a blow landed between the two just now. */
+  const trades = (id: string, foe: string | null) => !!foe && tradingBlows(this.fightLog, id, foe, this.fightClock);
   const ring = (id: string) => { if (!this.ringIds.has(id)) return null; const s = this.shapeNow(id), c = this.creatureOf(id); if (!s || !c) return null; const k = ringsOf(c.r, c.speed); return { sees: s.senses.see, half: s.senses.half, hears: s.senses.hear, heard: k.heard, wave: k.wave, feel: s.senses.feel, reach: s.senses.reach }; };
   return {
     shake: this.shakeMode, shakeNow: r2(this.shakeAmp), slow: this.slowBy < 1, replaying: !!this.replaying, teams: Object.fromEntries(this.teams),
-    fighters: [...(this.world ? [{ id: "main", hp: this.status.hp, maxHp: this.status.maxHp, dead: this.status.dead, mass: r2(massOf(this.mainR * this.sized)), phase: this.mainTask?.kind === "fight" ? (this.mainTask.winding ? "windup" : "fight") : "", foe: this.mainTask?.foe.id ?? null, at: this.world.base.toArray().map(r2), r: r2(this.mainR * this.sized), rings: ring("main") }] : []),
-      ...this.guests.map((g) => ({ id: g.id, hp: g.status.hp, maxHp: g.status.maxHp, dead: g.status.dead, mass: r2(g.mass), phase: g.fighter?.phase ?? "", foe: g.foe?.id ?? null, at: g.base.toArray().map(r2), r: r2(g.radius), rings: ring(g.id) }))],
+    fighters: [...(this.world ? [{ id: "main", hp: this.status.hp, maxHp: this.status.maxHp, dead: this.status.dead, mass: r2(massOf(this.mainR * this.sized)), phase: this.mainTask?.kind === "fight" ? (this.mainTask.winding ? "windup" : this.mainTask.swing ? "strike" : trades("main", this.mainTask.foe.id) ? "circle" : "approach") : "", foe: this.mainTask?.foe.id ?? null, fighting: !this.status.dead && trades("main", this.mainTask?.foe.id ?? null), long: r2(this.mainR * this.sized * 2), at: this.world.base.toArray().map(r2), r: r2(this.mainR * this.sized), rings: ring("main") }] : []),
+      ...this.guests.map((g) => ({ id: g.id, hp: g.status.hp, maxHp: g.status.maxHp, dead: g.status.dead, mass: r2(g.mass), phase: g.fighter?.phase ?? "", foe: g.foe?.id ?? null, fighting: !g.status.dead && trades(g.id, g.foe?.id ?? null), long: r2(g.radius * 2), at: g.base.toArray().map(r2), r: r2(g.radius), rings: ring(g.id) }))],
     waves: this.waves.length, events: this.fightLog.slice(-60),
     lastHit: this.lastHit, marks: this.hitMarks ? { spark: this.hitMarks.position.toArray().map(r2), arrow: !!this.hitMarks.getObjectByName("sim_knock_arrow") } : null,
     contact: this.contactNow(),
@@ -330,8 +349,11 @@ export function fightState(this: ModelStage) {
 }
 
 
-export function hurt(this: ModelStage, by = 4): boolean {
+/** `how` "own": a mob's blow or fire, already in health points; a number with none is your weapon's (its damage / 40). */
+export function hurt(this: ModelStage, given?: number, how?: "own"): boolean {
   const w = this.world;
+  /* 🦖 C129FIGHT: every round counts, as on any other mob. */
+  const by = given === undefined ? 4 : how || given >= 1e5 ? given : given * YOUR_HIT;
   if (!w || !this.root || this.status.dead) return false;
   w.hurtAt = performance.now();
   /* 🌊 SIMVIEW2 (the Creatures room's health): each hit takes some; at none it dies. */
@@ -417,4 +439,29 @@ export function bodyGaps(this: ModelStage): { main: { gap: number; at: string; p
   const r = (o: { gap: number; at: string; pairs: number }) => ({ ...o, gap: Math.round(o.gap * 1000) / 1000 });
   const s = this.mainStitch, main = s ? (() => { const c = chainOpening(s.chain), p = pairsOpening(s.pairs); return { ...(p.gap > c.gap ? p : c), pairs: s.pairs.length }; })() : null;
   return { main: main ? r(main) : null, guests: Object.fromEntries(this.guests.map((g) => [g.id, r(g.bodyGap())])) };
+}
+
+/**
+ * 🦖 C129FIGHT (J: "make large creatures like 1200 blocks lets test"): one model of the sandbox made `long` blocks long
+ * (null: its chart or real size again), kept for its file; the camera steps back until all of it is in view.
+ */
+export function sizeMember(st: ModelStage, id: string, long: number | null): number {
+  const g = id === "main" ? null : st.guest(id), url = g?.url ?? st.src ?? "";
+  if (id !== "main" && !g) return 0;
+  const now = g ? g.size : st.sizeNow(), wide = 2 * (g ? g.radius : st.mainR * st.sized);
+  const own = () => (g ? standing(g.root, g.clips) : st.root ? standing(st.root, st.allClips) : null)?.dims ?? null;
+  if (long === null) forgetSize(url);
+  const k = long === null ? savedSize(url, own) ?? 1 : now * (Math.max(0.2, Math.min(3000, long)) / Math.max(1e-3, wide));
+  if (long !== null) saveSize(url, k);
+  if (g) { g.setSize(k); g.place(g.base.x, g.base.z, (x, z) => st.groundAt(x, z)); } else st.setSize(k);
+  const size = (wide * k) / now, at = st.whereIs(id);
+  if (at && !st.flyer?.on) {
+    const t = st.controls.target, dir = st.camera.position.clone().sub(t).normalize();
+    if (dir.y < 0.25) dir.setY(0.25).normalize();
+    st.controls.maxDistance = Math.max(st.controls.maxDistance, size * 4);
+    t.set(at[0], at[1] + size * 0.15, at[2]);
+    st.camera.position.copy(t).addScaledVector(dir, Math.max(8, size * 1.3));
+  }
+  st.sun.stale = true; st.wakeFights(); st.dirty = true;
+  return size;
 }

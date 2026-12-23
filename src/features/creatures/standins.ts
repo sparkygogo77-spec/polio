@@ -52,6 +52,8 @@ function body(kind: StandinKind): THREE.Group {
 }
 
 /** A small world of stand-ins: `ground`/`water` from the place; step them each frame with who is near. */
+/** 🦖 C129FIGHT (J: "him walking around with these bullet holes is crazy"): the shot stay down this long (s) before a fresh one stands there. */
+export const STAY_DEAD = 60;
 export class Standins {
   readonly group = new THREE.Group();
   readonly list: Standin[] = [];
@@ -129,7 +131,7 @@ export class Standins {
       }
       if (m.down !== null) {
         m.down += dt;
-        const k = Math.min(1, m.down / 0.5), up = m.down > 8 ? Math.min(1, (m.down - 8) / 0.8) : 0;
+        const k = Math.min(1, m.down / 0.5), up = m.down > STAY_DEAD ? Math.min(1, (m.down - STAY_DEAD) / 0.8) : 0;
         m.root.position.set(m.x, this.ground(m.x, m.z), m.z); if (!m.doll) m.root.rotation.set(0, m.heading, 0); m.root.scale.setScalar(1);
         if (m.doll) {
           m.doll.pose(dt, m.root.position.y, up, this.ground, this.waterLevel);
