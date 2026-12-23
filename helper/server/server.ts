@@ -418,6 +418,19 @@ export async function startHelperServer(opts: {
       }
     }
     const pageWho: "builder" | "dock" | "none" = who === "preview" ? "builder" : who;
+    // Images and frame navigations can omit Origin. Use the configured Builder
+    // in that case, and only echo an origin admitted by the checks above.
+    const dockPage = path === "/dock" || path === "/dock/";
+    const resource = dockPage || path.startsWith("/lanes/file/") || (isPage && path === "/projects/models");
+    if (resource && (method === "GET" || (isPage && method === "OPTIONS"))) {
+      res.setHeader("cross-origin-resource-policy", "cross-origin");
+      res.setHeader("access-control-allow-origin", reqBuilder);
+      res.setHeader("vary", "Origin");
+      if (method === "OPTIONS") {
+        res.writeHead(204, { "access-control-allow-methods": "GET", "access-control-allow-headers": "content-type", "access-control-max-age": "600" });
+        return res.end();
+      }
+    }
     /* Whatever was not a plain read may have changed a file: the next read is a new one, also once this is done. */
     if (method !== "GET" && method !== "OPTIONS") { reads.wrote(); res.once("finish", () => reads.wrote()); }
 
@@ -432,7 +445,7 @@ export async function startHelperServer(opts: {
       try { rel = path.slice("/lanes/file/".length).split("/").map(decodeURIComponent).join("/"); } catch { /* a broken escape: no such file */ }
       const at = opts.lanes ? lanesFileAt(dirname(opts.lanes.file), rel) : null;
       if (!at) return refuse(res, 404, "no such picture");
-      res.writeHead(200, { ...lanesFileHeaders(at.type, frameAncestors()), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
+      res.writeHead(200, lanesFileHeaders(at.type, frameAncestors()));
       return res.end(readFileSync(at.path));
     }
 
@@ -483,7 +496,7 @@ export async function startHelperServer(opts: {
 
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     // Registered local preview origins reach this block only for read-only GET/OPTIONS routes allowed by isPreviewReadPath().
-    if (isPage) {
+    if (isPage && !(dockPage && method === "GET")) {
       const cors = { "access-control-allow-origin": reqBuilder, vary: "Origin" };
       if ((path === "/health" || path === "/lanes" || path === "/lanes/verdicts" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/peek" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/doc" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });

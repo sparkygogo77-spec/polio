@@ -19,7 +19,7 @@ import { HeldMan } from "../models/held/man";
 import { HeldCopy, loadHeld } from "../models/held/item";
 import { scaleWorldGun } from "../models/held/hands";
 import { partValues } from "../models/anvil/tune";
-import { Charger, camInPlayerSpace, chargeSettings, onCharge, poseAt, setCharge, shoulderCam, times } from "./charge.ts";
+import { Charger, camInPlayerSpace, chargeSettings, onCharge, poseAt, setCharge, playCamera, times } from "./charge.ts";
 
 export const TAKES = (clip as unknown as { takes: Take[] }).takes;
 export const MODELS = [
@@ -127,7 +127,7 @@ export class ChargeRig {
     this.on = !!ctx && held?.kind === "lantern";
     /* 🎥 THIRDVIEW: over the shoulder is Play's view, not the lantern's: with a block (or anything) in hand you still
        stand there seen from behind your right shoulder. */
-    if (ctx && held && !this.on && chargeSettings().view === "shoulder") return this.bareFrame(ctx);
+    if (ctx && held && !this.on && chargeSettings().view !== "fp") return this.bareFrame(ctx);
     if (!ctx || !held || !this.on) {
       if (this.charger.active) this.charger.stop();
       this.holding = false;
@@ -150,7 +150,7 @@ export class ChargeRig {
     this.charger.step(dt, take, s);
     const pose = this.charger.pose(take, s);
 
-    const outside = s.view === "shoulder";
+    const outside = s.view !== "fp";
     /* Floating, the rig draws the lantern (and your ring arm) at all times: no hand ever holds it. */
     const floating = this.at === "float";
     this.shown = outside || this.charger.active || floating;
@@ -167,7 +167,7 @@ export class ChargeRig {
     /* 🏊 SAMEFEEL2: the eye sits lower crouched or swimming (the player's own eyeLift), so the feet are under it by that. */
     this.host.player.pos = [flyer.pos.x, flyer.pos.y - (flyer.player.eyeLift ?? EYE), flyer.pos.z];
     this.rig.setView(outside ? "tp" : "fp");
-    this.rig.camAt = shoulderCam(s.dist, s.side, flyer.pitch, flyer.player.eyeLift ?? EYE);
+    this.rig.camAt = playCamera(s, flyer.pitch, flyer.player.eyeLift ?? EYE);
     this.rig.glowStrength = 1;
     this.rig.pose(pose);
     this.rig.setConstruct(0, 0, 0);
@@ -233,7 +233,7 @@ export class ChargeRig {
     cam.updateMatrixWorld();
     this.host.player.pos = [flyer.pos.x, flyer.pos.y - (flyer.player.eyeLift ?? EYE), flyer.pos.z];
     this.rig.setView("tp");
-    this.rig.camAt = shoulderCam(s.dist, s.side, flyer.pitch, flyer.player.eyeLift ?? EYE);
+    this.rig.camAt = playCamera(s, flyer.pitch, flyer.player.eyeLift ?? EYE);
     this.rig.summon = 1;
     const rest = TAKES.find((t) => t.lantern?.at !== "float") ?? TAKES[0]!;
     if (rest.id !== this.takeId) { this.takeId = rest.id; this.rig.setTake(rest); }
@@ -296,7 +296,7 @@ export class ChargeRig {
       camera: this.host.camera.position.toArray().map(r), player: this.host.player.pos.map(r),
       /* 🎥 THIRDVIEW: the view and its offset, the camera in the player's space (x right, y up from the feet, z behind),
          and the body's right shoulder as the clip has it (degrees). */
-      third: { on: s.view === "shoulder" && this.shown, bare: this.bare, you: this.man?.root.visible ? { skin: this.man.body.worn, holds: this.man.item?.m.url ?? null, kind: this.man.item?.kind ?? null, clip: this.man.item?.shot.now ?? "", right: r(this.man.miss.right), left: r(this.man.miss.left) } : null, side: s.side, dist: s.dist, at: camInPlayerSpace(this.host.camera.position.toArray() as [number, number, number], this.host.player.pos, this.yaw).map(r), shoulder: this.rig.armTransform().sh.map(r) },
+      third: { on: s.view !== "fp" && this.shown, bare: this.bare, you: this.man?.root.visible ? { skin: this.man.body.worn, holds: this.man.item?.m.url ?? null, kind: this.man.item?.kind ?? null, clip: this.man.item?.shot.now ?? "", right: r(this.man.miss.right), left: r(this.man.miss.left) } : null, side: s.side, dist: s.dist, at: camInPlayerSpace(this.host.camera.position.toArray() as [number, number, number], this.host.player.pos, this.yaw).map(r), shoulder: this.rig.armTransform().sh.map(r) },
     };
   }
 

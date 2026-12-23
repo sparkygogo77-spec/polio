@@ -5,7 +5,7 @@
  */
 import { sampleTake, type Take, type V3 } from "../fplab/clip.ts";
 
-export type ChargeView = "fp" | "shoulder";
+export type ChargeView = "fp" | "shoulder" | "front";
 export interface ChargeSettings {
   model: string;
   take: string;
@@ -54,7 +54,7 @@ export function cleanSettings(raw: unknown): ChargeSettings {
     if (range) { if (typeof v === "number" && Number.isFinite(v)) out[k] = Math.min(range[1], Math.max(range[0], v)); }
     else if (typeof v === typeof def) out[k] = v;
   }
-  if (out.view !== "shoulder") out.view = "fp";
+  if (out.view !== "shoulder" && out.view !== "front") out.view = "fp";
   return out as unknown as ChargeSettings;
 }
 
@@ -172,6 +172,12 @@ export function shoulderCam(dist: number, side: number, pitch = 0, height = 1.62
   return [tilt(x, 0.28, dist), tilt(x * 0.55, -0.27, -2.5)];
 }
 
+/** In front of the player's eyes (-Z), looking back at the upper body. */
+export function playCamera(s: ChargeSettings, pitch: number, height: number): [V3, V3] {
+  if (s.view !== "front") return shoulderCam(s.dist, s.side, pitch, height);
+  return [[0, height + s.dist * Math.sin(pitch), -s.dist * Math.cos(pitch)], [0, height - 0.45, 0]];
+}
+
 /* ---------- The one saved copy the pane and the stage share ---------- */
 
 const KEEP = "polio.charge";
@@ -196,13 +202,9 @@ export function gameValues() {
 }
 export function onCharge(f: () => void) { listeners.add(f); return () => { listeners.delete(f); }; }
 
-/**
- * 🎥 THIRDVIEW (J, 4 Dec 2026: "third-person animation workstation, camera over the right shoulder, never straight
- * behind"): F5 in Play, the game's view key, swaps first person and over the right shoulder. The game's F5 also has a
- * straight-behind and a facing view; those are left out on purpose. The Side and Distance sliders are its offset.
- */
+/** F5 retains its two-way toggle. The camera strip also offers a facing view. */
 export function toggleView(): ChargeView {
-  const view: ChargeView = chargeSettings().view === "shoulder" ? "fp" : "shoulder";
+  const view: ChargeView = chargeSettings().view === "fp" ? "shoulder" : "fp";
   setCharge({ view });
   return view;
 }

@@ -747,8 +747,7 @@ export class PlayKit {
     if (this.frozen || this.overriding) return true;
     if (this.holdsGun()) {
       this.aimMenu?.clear();
-      const target = typeof document !== "undefined" ? (document.pointerLockElement ?? document.querySelector("[data-float-model] canvas")) : null;
-      if (target) this.aimMenu = consumeAimMenu(target);
+      if (typeof document !== "undefined") this.aimMenu = consumeAimMenu(document.documentElement);
       this.gun.aimDown(true);
       return true;
     }
