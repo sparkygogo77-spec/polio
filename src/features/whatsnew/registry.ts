@@ -20,6 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id:"lanes-by-coordinator",find:"[data-task-line-look='expanded']",text:"Work now groups every lane under the coordinator running it: running, needs a look, and finished folded away. Finished lanes no longer say \"Saved, not started\".",since:"LANESVIEW" },
   { id:"c113-unified-gun-ui-perf",find:"[data-gun-tab]",text:"Unified 4-tab Gun panel (Aim · Hold · Shooting · Look with This gun/All guns switch), cleaner Home Models & Library with saved filters, World settings, and 4 P0 sandbox lag fixes (merged hit-flash, deduplicated round materials, 25Hz Kill Cam, lazy villager lights).",since:"C113_UI_PERF_WAVE" },
   { id:"c114-1p-3p-gun-scale",find:"[data-gun-ads-row='fpScale']",text:"Added independent 1P Size, 1P Thickness, 3P Size, and 3P Thickness sliders inside Gun Tune (persisted per gun, defaults 1×). Adjusts 1st-person Play/preview and 3rd-person HeldView independently without shifting sights or muzzle flash.",since:"C114_WAVE4" },
   { id:"c114-blue-highlight-fix",find:"[data-model-play-more]",text:"Fixed the whole-gun solid blue highlight wash in Select and part rating: highlights now use clean depth-tested outlines (4–10% part pulse, 3.5% whole-gun tint, no double-stacking or stale glow).",since:"C114_WAVE3" },
