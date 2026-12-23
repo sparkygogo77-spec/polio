@@ -1,18 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Activity, Box, ChevronLeft, ChevronRight, Layers, Pause, Play, Radio } from "lucide-react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { Activity, ArrowLeftRight, Box, ChevronLeft, ChevronRight, Eye, EyeOff, Layers, Pause, Play, Radio, RotateCcw, Trophy } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { isOpen, pictureKind, pictureUrl, readFeed, type Decision, type PictureRound } from "../agents/lanes";
 import { modelTake } from "../agents/shownOption";
 import { roundOpen, voteOf } from "../phone/phone";
 import { VirtualList } from "@/core/ui/virtual-list";
 import { bridgeQuestions, LOCAL, answer, helperOrigin, note, orbit, pinch, rating, swipe, type RequestData, type View } from "./mobileLogic";
+import { abSwipeAction, createBracket, detectPipeline, displayCandidateName, pickWinner, tallyPipelineWins, type AbCandidate, type AbRound, type BracketState } from "./abSwiper";
 
 const storageKey = "builder.mobile.helper";
 const field = "w-full min-w-0 rounded-md border border-border bg-elevated px-3 py-3 text-base";
 const panel = "grid gap-3 rounded-xl border border-border bg-panel p-4";
-const tabs = [["Decisions", Layers], ["Models", Box], ["Live", Activity]] as const;
+const tabs = [["Decisions", Layers], ["A/B Swipe", ArrowLeftRight], ["Models", Box], ["Live", Activity]] as const;
 type Message = { id: string; fromId: string; text: string };
 type Row = Decision | PictureRound;
 type Model = { name: string; url: string; clip?: string };
@@ -63,6 +64,8 @@ function Workspace({ origin, connect }: { origin: string; connect: (url: string)
   const [current, select] = useState("");
   const [model, show] = useState("");
   const [local, setLocal] = useState<Model>();
+  const [abRoundId, setAbRoundId] = useState("");
+  const [abHistory, setAbHistory] = useState<{ winnerPipeline: string; loserPipeline: string }[]>([]);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const online = status === "Live";
   const rows = data?.rows ?? [];
@@ -70,14 +73,35 @@ function Workspace({ origin, connect }: { origin: string; connect: (url: string)
   const row = rows[index];
   const models: Model[] = local ? [local] : [];
   const seen = new Set<string>();
+  const abRounds: AbRound[] = [];
   for (const r of [...(data?.rounds ?? []), ...(data?.questions ?? [])]) {
+    const candidates: AbCandidate[] = [];
     for (const o of r.options) {
       const take = modelTake(o, origin);
+      const pipeline = detectPipeline([o.label, o.desc, take?.name, take?.url].filter(Boolean).join(" "));
+      candidates.push({
+        key: o.key,
+        label: o.label || o.key,
+        desc: o.desc,
+        picture: o.picture,
+        modelUrl: take?.url,
+        clip: "clip" in o ? o.clip : undefined,
+        pipeline,
+      });
       if (!take || seen.has(take.url)) continue;
       seen.add(take.url);
       models.push({ ...take, name: o.key + " · " + take.name, clip: "clip" in o ? o.clip : undefined });
     }
+    if (candidates.length >= 2) {
+      abRounds.push({
+        id: r.id,
+        title: "question" in r ? r.question : r.title,
+        kind: "question" in r ? "decision" : "round",
+        candidates,
+      });
+    }
   }
+  const activeAbRound = abRounds.find(r => r.id === abRoundId) ?? abRounds[0];
   const selected = models.find(m => m.url === model) ?? models[0];
   useEffect(() => () => { if (local) URL.revokeObjectURL(local.url); }, [local]);
 
@@ -106,7 +130,7 @@ function Workspace({ origin, connect }: { origin: string; connect: (url: string)
   }, [origin, refresh]);
 
   useEffect(() => {
-    if (!online || tab !== 2) return;
+    if (!online || tab !== 3) return;
     const stop = new AbortController();
     async function chat() {
       try {
@@ -201,10 +225,21 @@ function Workspace({ origin, connect }: { origin: string; connect: (url: string)
           }}>
             <Review key={row.id} row={row} origin={origin} disabled={busy || !online} send={send}
               scores={data?.scores?.[row.id]} base={status === "Read only" ? "/api/lanes/file" : origin + "/lanes/file"}
-              view={url => { openPicker(false); show(url); setTab(1); }} />
+              view={url => { openPicker(false); show(url); setTab(2); }} />
           </div>
         </> : online && <p>All caught up. No open decisions or rounds.</p>}
-      </section> : tab === 1 ? <section className="flex h-full min-h-96 flex-col">
+      </section> : tab === 1 ? <AbCompareTab
+        rounds={abRounds}
+        active={activeAbRound}
+        onSelectRound={setAbRoundId}
+        rawRow={activeAbRound ? [...(data?.rounds ?? []), ...(data?.questions ?? [])].find(r => r.id === activeAbRound.id) : undefined}
+        base={status === "Read only" ? "/api/lanes/file" : origin + "/lanes/file"}
+        disabled={busy || !online}
+        scores={activeAbRound ? data?.scores?.[activeAbRound.id] : undefined}
+        send={send}
+        sessionHistory={abHistory}
+        onRecordPick={entry => setAbHistory(prev => [...prev, entry])}
+      /> : tab === 2 ? <section className="flex h-full min-h-96 flex-col">
         <div className="flex gap-2 p-2">
           <Button className="min-w-0 flex-1" aria-expanded={picker} onClick={() => openPicker(!picker)}>
             <span className="truncate">{picker ? "Close model list" : selected?.name || "No staged models"}</span> ▾
@@ -259,7 +294,7 @@ function Workspace({ origin, connect }: { origin: string; connect: (url: string)
         {!messages?.length && <p className="text-fg-muted">{messages ? "No recent messages." : "Chat unavailable."}</p>}
       </section>}
     </div>
-    <nav className="grid shrink-0 grid-cols-3 gap-1 border-t border-border bg-panel p-2">
+    <nav className="grid shrink-0 grid-cols-4 gap-1 border-t border-border bg-panel p-2">
       {tabs.map(([label, Icon], i) => <Button key={label} className="h-16 flex-col" variant={!settings && tab === i ? "subtle" : "ghost"}
         aria-pressed={!settings && tab === i} onClick={() => { setTab(i); setSettings(false); say(""); }}><Icon className="size-5" />{label}</Button>)}
     </nav>
@@ -316,9 +351,10 @@ const presets: Record<string, View> = {
   ADS: { yaw: -Math.PI / 2, pitch: 0, zoom: 2 },
 };
 
-function Viewer({ model }: { model: Model }) {
+function Viewer({ model, sharedView }: { model: Model; sharedView?: MutableRefObject<View> }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const cameraView = useRef(presets["3/4"]!);
+  const localView = useRef<View>(presets["3/4"]!);
+  const cameraView = sharedView ?? localView;
   const playing = useRef(true);
   const [paused, pause] = useState(false);
   const [clips, setClips] = useState<string[]>([]);
@@ -445,4 +481,154 @@ function Viewer({ model }: { model: Model }) {
       </Button>
     </div>
   </>;
+}
+
+function AbCompareTab({
+  rounds,
+  active,
+  onSelectRound,
+  rawRow,
+  base,
+  disabled,
+  scores,
+  send,
+  sessionHistory,
+  onRecordPick,
+}: {
+  rounds: AbRound[];
+  active?: AbRound;
+  onSelectRound: (id: string) => void;
+  rawRow?: Row;
+  base: string;
+  disabled: boolean;
+  scores?: Record<string, { score?: number }>;
+  send: (req: RequestData) => Promise<boolean>;
+  sessionHistory: { winnerPipeline: string; loserPipeline: string }[];
+  onRecordPick: (entry: { winnerPipeline: string; loserPipeline: string }) => void;
+}) {
+  const [blind, setBlind] = useState(true);
+  const [side, setSide] = useState<"A" | "B">("A");
+  const [bracket, setBracket] = useState<BracketState>(() => createBracket(active?.candidates.length ?? 0));
+  const sharedView = useRef<View>({ ...presets["3/4"]! });
+  const swipeTouch = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    setBracket(createBracket(active?.candidates.length ?? 0));
+    setSide("A");
+  }, [active?.id, active?.candidates.length]);
+
+  if (!active || active.candidates.length < 2) {
+    return <section className="grid gap-3 p-4">
+      <div className={panel}>
+        <strong>A/B Model Benchmark Swiper</strong>
+        <p className="text-sm text-fg-muted">No multi-option benchmark rounds are open yet. Connect Helper or wait for the next Helium / Opus / Neon / Astra wave.</p>
+      </div>
+    </section>;
+  }
+
+  const candA = active.candidates[bracket.aIndex]!;
+  const candB = active.candidates[bracket.bIndex]!;
+  const shown = side === "A" ? candA : candB;
+  const champion = bracket.championIndex !== null ? active.candidates[bracket.championIndex] : null;
+  const tally = tallyPipelineWins(sessionHistory);
+
+  function chooseSide(picked: "A" | "B") {
+    const win = picked === "A" ? candA : candB;
+    const lose = picked === "A" ? candB : candA;
+    onRecordPick({ winnerPipeline: win.pipeline, loserPipeline: lose.pipeline });
+    setBracket(prev => pickWinner(prev, active!.candidates, picked));
+    setSide(picked);
+  }
+
+  async function crownChampion(c: AbCandidate) {
+    if (!rawRow) return;
+    await send("question" in rawRow ? answer(rawRow.id, c.key) : voteOf(rawRow, c.key));
+  }
+
+  return <section className="flex h-full min-h-96 flex-col gap-2 p-3">
+    <div className="flex items-center gap-2">
+      <select aria-label="Benchmark round" className={field + " flex-1 text-sm"} value={active.id} onChange={e => onSelectRound(e.target.value)}>
+        {rounds.map(r => <option key={r.id} value={r.id}>{r.title} ({r.candidates.length})</option>)}
+      </select>
+      <Button variant={blind ? "subtle" : "default"} onClick={() => setBlind(b => !b)} title="Toggle blind model names">
+        {blind ? <><EyeOff className="size-4" /> Blind</> : <><Eye className="size-4" /> Names</>}
+      </Button>
+      <Button variant="ghost" aria-label="Reset bracket" onClick={() => { setBracket(createBracket(active.candidates.length)); setSide("A"); }}>
+        <RotateCcw className="size-4" />
+      </Button>
+    </div>
+
+    {champion ? <div className={panel}>
+      <div className="flex items-center gap-2 text-accent">
+        <Trophy className="size-5" />
+        <strong>Round Winner: {champion.key} · {champion.label}</strong>
+      </div>
+      <p className="text-sm text-fg-muted">Pipeline: <strong>{champion.pipeline}</strong> ({bracket.history.length} head-to-head matchups)</p>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="primary" disabled={disabled || !rawRow} onClick={() => void crownChampion(champion)}>
+          Save Winner to Helper
+        </Button>
+        <Button variant="subtle" onClick={() => setBracket(createBracket(active.candidates.length))}>
+          Replay Bracket
+        </Button>
+      </div>
+    </div> : <>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant={side === "A" ? "primary" : "default"} className="h-auto flex-col items-start py-2 text-left" onClick={() => setSide("A")}>
+          <span className="text-xs opacity-75">SIDE A {!blind && `· ${candA.pipeline}`}</span>
+          <strong className="truncate w-full">{displayCandidateName(candA, "A", blind)}</strong>
+        </Button>
+        <Button variant={side === "B" ? "primary" : "default"} className="h-auto flex-col items-start py-2 text-left" onClick={() => setSide("B")}>
+          <span className="text-xs opacity-75">SIDE B {!blind && `· ${candB.pipeline}`}</span>
+          <strong className="truncate w-full">{displayCandidateName(candB, "B", blind)}</strong>
+        </Button>
+      </div>
+
+      <div className="flex min-h-64 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-panel">
+        {shown.modelUrl ? (
+          <Viewer key={shown.modelUrl} model={{ name: shown.label, url: shown.modelUrl, clip: shown.clip }} sharedView={sharedView} />
+        ) : shown.picture && pictureKind(shown.picture) === "image" ? (
+          <img className="m-auto max-h-72 w-full object-contain p-2" src={pictureUrl(base, shown.picture)} alt={shown.label} />
+        ) : (
+          <p className="m-auto p-4 text-center text-sm text-fg-muted">{shown.desc || "No 3D preview or image attached to this option."}</p>
+        )}
+      </div>
+
+      <div
+        className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-panel p-2 touch-pan-y"
+        onTouchStart={e => {
+          const t = e.touches[0];
+          swipeTouch.current = t && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+        }}
+        onTouchEnd={e => {
+          const t = e.changedTouches[0], start = swipeTouch.current;
+          if (t && start) {
+            const act = abSwipeAction(t.clientX - start.x, t.clientY - start.y);
+            if (act) chooseSide(act);
+          }
+          swipeTouch.current = null;
+        }}
+      >
+        <Button variant="subtle" onClick={() => chooseSide("A")}>← Pick A</Button>
+        <Button onClick={() => setSide(s => (s === "A" ? "B" : "A"))}><ArrowLeftRight className="size-4" /> Flip</Button>
+        <Button variant="subtle" onClick={() => chooseSide("B")}>Pick B →</Button>
+        <p className="col-span-3 text-center text-xs text-fg-muted">
+          Swipe bar left for A, right for B · Matchup {bracket.history.length + 1} of {active.candidates.length - 1} · Camera locked on Flip
+        </p>
+      </div>
+
+      <div className="grid grid-cols-10 gap-1">
+        {Array.from({ length: 10 }, (_, i) => i + 1).map(n => (
+          <Button key={n} disabled={disabled} className="min-h-9 rounded-full px-0 text-xs"
+            variant={scores?.[shown.key]?.score === n ? "primary" : "default"}
+            onClick={() => void send(rating(active.id, shown.key, n))}>{n}</Button>
+        ))}
+      </div>
+    </>}
+
+    {tally.length > 0 && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-elevated px-3 py-2 text-xs">
+      <strong className="text-accent">Session Scoreboard:</strong>
+      {tally.map(t => <span key={t.pipeline} className="rounded bg-panel px-2 py-0.5">{t.pipeline}: {t.wins}W-{t.losses}L</span>)}
+    </div>}
+  </section>;
 }
