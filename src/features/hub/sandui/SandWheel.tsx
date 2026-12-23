@@ -51,7 +51,7 @@ export function heldKeys(): WheelKey[] {
     { id: "held-time", label: "Timing", icon: Timer, keys: [num("charge", "Charge", Hourglass, t.charge, 1, "s"), num("hold", "Hold", Clock, t.hold, 1, "s"), num("release", "Release", Timer, t.release, 1, "s"), num("speed", "Speed", Gauge, s.speed, 2, "×")] },
     { id: "held-arm", label: "Arm", icon: Hand, keys: [num("shake", "Shake", Vibrate, s.shake, 2, "×"), num("raise", "Raise", ArrowUpDown, s.raise), num("gripX", "Grip across", ArrowLeftRight, s.gripX), num("gripY", "Grip up", ArrowUpDown, s.gripY), num("gripZ", "Grip deep", Axis3d, s.gripZ), num("turn", "Turn", RotateCcw, s.turn, 0, "°")] },
     { id: "held-view", label: "View", icon: Video, keys: [
-      { id: "held-eye", label: "From", icon: Eye, stay: true, act: () => setCharge({ view: s.view === "fp" ? "shoulder" : "fp" }), dial: { word: s.view === "fp" ? "your eyes" : "shoulder", turn: () => setCharge({ view: s.view === "fp" ? "shoulder" : "fp" }) } },
+      { id: "held-eye", label: "From", icon: Eye, stay: true, act: () => setCharge({ view: s.view === "fp" ? "shoulder" : "fp" }), dial: { word: s.view === "fp" ? "your eyes" : s.view === "front" ? "front" : "shoulder", turn: () => setCharge({ view: s.view === "fp" ? "shoulder" : "fp" }) } },
       num("dist", "Distance", Ruler, s.dist, 1), num("side", "Side", ArrowLeftRight, s.side),
     ] },
     { id: "held-model", label: "Lantern", icon: Lamp, stay: true, act: () => nextModel(1), dial: { word: MODELS.find((m) => m.id === s.model)?.label ?? s.model, turn: nextModel } },
@@ -106,7 +106,15 @@ export function SandWheel({ opacity, setOpacity, at, kind, what, title, head, st
   ];
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   return createPortal(
-    <div style={{ display: "contents" }} onPointerDown={stop} onPointerUp={stop} onClick={stop} onKeyDown={stop} onWheel={(e) => { e.stopPropagation(); if ((e.target as Element).closest("[data-sandui-menu-head]")) step(e.deltaY > 0 ? 1 : -1); }}>
+    <div style={{ display: "contents" }} onPointerDown={e => {
+      e.stopPropagation();
+      // Dismiss on the first press, before the stage can take the pointer.
+      // Nested wheels still use SmallWheel's Back action.
+      if (e.button === 0 && (e.target as Element).closest('[data-small-wheel=""] [data-small-wheel-middle]')) {
+        e.preventDefault();
+        onClose();
+      }
+    }} onPointerUp={stop} onClick={stop} onKeyDown={stop} onWheel={(e) => { e.stopPropagation(); if ((e.target as Element).closest("[data-sandui-menu-head]")) step(e.deltaY > 0 ? 1 : -1); }}>
       <SmallWheel data-sandui-menu={kind} data-sandui-what={what} at={at} keys={keys} title={title} head={head} onClose={onClose} />
     </div>,
     document.fullscreenElement ?? document.body,
