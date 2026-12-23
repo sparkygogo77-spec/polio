@@ -1,0 +1,105 @@
+// No server. Covers: src/features/models/held/GunTune.tsx, src/features/models/held/hands.ts, src/features/models/held/view.ts, src/features/play/gun.ts
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import * as THREE from "three";
+import "./lib/ts-resolve.mjs";
+
+registerHooks({ resolve(spec, ctx, next) {
+  if (spec === "@site") spec = new URL("../site.config.ts", import.meta.url).href;
+  if (spec.startsWith("next/") && !spec.endsWith(".js")) spec += ".js";
+  return next(spec, ctx);
+} });
+
+const { GunPlay } = await import("../src/features/play/gun.ts");
+const { FpHands, scaleWorldGun, placeGun } = await import("../src/features/models/held/hands.ts");
+const { HeldMan } = await import("../src/features/models/held/man.ts");
+const { HeldCopy } = await import("../src/features/models/held/item.ts");
+const { partValues, setValue, resetPart } = await import("../src/features/models/anvil/tune.ts");
+const { ADS_TUNE_SLIDERS } = await import("../src/features/models/held/GunTune.tsx");
+for (const [id, min, max] of [["fpScale", .4, 2], ["tpScale", .4, 2], ["fpWidth", .6, 1.6], ["tpWidth", .6, 1.6]]) {
+  const s = ADS_TUNE_SLIDERS.find(s => s.id === id);
+  assert.deepEqual([s.min, s.max, s.fallback], [min, max, 1]);
+}
+
+globalThis.ImageData = class {};
+globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {}, putImageData() {} }) }) };
+const gun = new GunPlay(), hands = new FpHands(), man = new HeldMan();
+delete globalThis.document;
+delete globalThis.ImageData;
+const url = "/models/size-test.glb", set = (key, value) => setValue(url, "gun", key, value);
+const scene = new THREE.Group(), clips = [new THREE.AnimationClip("idle", 1, [])];
+const slide = new THREE.Mesh(new THREE.BoxGeometry(.25, .04, .02), new THREE.MeshStandardMaterial());
+slide.name = "slide";
+slide.position.set(.08, .08, 0);
+scene.add(slide);
+gun.cache.set(url, Promise.resolve({ scene, clips }));
+gun.show(true);
+gun.setTake("1911", url);
+await Promise.resolve();
+const ctx = { dt: 1/120, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(70, 1, .01, 100),
+  creatures: () => [], worldRoot: null, extraRoots: [], heightAt: () => -10, moving: false, sway: [0, 0], bob: { x: 0, y: 0 } };
+const model = { url, scene, clips, kind: "gun", gun: gun.fit };
+hands.hold(new HeldCopy(model));
+man.hold(new HeldCopy(model));
+const vec = a => new THREE.Vector3(...a);
+const near = (a, b) => assert.ok(a.distanceTo(b) < 1e-8, a.toArray() + " vs " + b.toArray());
+const root = man.item.root, grip = vec(gun.fit.grip);
+const pose = aim => {
+  const { fpScale, fpWidth, tpScale, tpWidth } = partValues(url, "gun");
+  const kick = { pitch: 6, roll: 3, up: .01, back: .02 };
+  hands.pose({ dt: 0, aim, kick, fpScale, fpWidth });
+  man.pose({ dt: 0, speed: 0, aim });
+  scaleWorldGun(man, aim, tpScale, tpWidth);
+  const base = new THREE.Group(), e = aim * aim * (3 - 2 * aim);
+  placeGun(base, gun.fit, e, kick);
+  const pivot = grip.clone().lerp(vec(gun.fit.sight), e);
+  near(pivot.clone().applyMatrix4(hands.holder.matrix), pivot.applyMatrix4(base.matrix));
+  near(root.localToWorld(grip.clone()), root.parent.localToWorld(grip.clone()));
+  return hands.holder.scale.clone().divide(base.scale);
+};
+const one = vec([1,1,1]);
+near(pose(0), one);
+near(root.scale, one);
+gun.frame(ctx);
+const hip = grip.clone().applyMatrix4(gun.holder.matrix), base = gun.holder.scale.clone();
+set("fpScale", 1.5);
+near(pose(0), vec([1.5,1.5,1.5]));
+set("fpWidth", .8);
+for (const aim of [0, .4, 1]) near(pose(aim), vec([1.5,1.2,1.2]));
+near(root.scale, one);
+gun.frame(ctx);
+near(grip.clone().applyMatrix4(gun.holder.matrix), hip);
+near(gun.holder.scale, base.multiply(vec([1.5,1.2,1.2])));
+set("tpScale", .5);
+near(pose(1), vec([1.5,1.2,1.2]));
+near(root.scale, vec([.5,.5,.5]));
+set("tpWidth", 1.4);
+near(pose(1), vec([1.5,1.2,1.2]));
+near(root.scale, vec([.5,.7,.7]));
+const muzzle = vec(gun.fit.muzzle);
+const expected = muzzle.clone().sub(grip).multiply(vec([.5,.7,.7])).add(grip);
+near(root.localToWorld(muzzle), root.parent.localToWorld(expected));
+assert.deepEqual(partValues("/models/other.glb", "gun"), {});
+set("adsSize", .85);
+set("adsDist", .1);
+set("adsX", .02);
+set("adsY", -.015);
+gun.aimDown(true);
+for (let i = 0; i < 120; i++) gun.frame(ctx);
+const eye = () => gun.eyeAt.clone().applyMatrix4(gun.holder.matrix);
+const aimed = eye(), size = gun.holder.scale.clone();
+near(gun.flash.getWorldPosition(new THREE.Vector3()), gun.model.localToWorld(vec(gun.fit.muzzle)));
+set("fpScale", 1);
+set("fpWidth", 1);
+gun.frame(ctx);
+near(eye(), aimed);
+near(size, gun.holder.scale.clone().multiply(vec([1.5,1.2,1.2])));
+near(pose(1), one);
+near(root.scale, vec([.5,.7,.7]));
+set("fpScale", 2);
+set("fpWidth", 1.6);
+resetPart(url, "gun");
+near(pose(0), one);
+near(root.scale, one);
+near(root.position, new THREE.Vector3());
+console.log("PASS independent 1P/3P size and thickness, defaults, reset, recoil, grip, ADS and muzzle");

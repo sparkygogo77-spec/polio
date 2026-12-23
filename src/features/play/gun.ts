@@ -21,7 +21,7 @@ import { lightHand } from "@/features/models/light/hand";
 import { SkinArm } from "@/features/skins/body";
 import { gunFit, type GunFit } from "../models/held/fit";
 import { reloadReach, sightLine, poseFor } from "../models/held/place";
-import { InspectHold, gunArms, placeGun } from "../models/held/hands";
+import { InspectHold, gunArms, placeGun, scaleFirstPersonGun } from "../models/held/hands";
 import { setGunInHand } from "./inHand.ts";
 import { Follow, measure } from "../models/held/item";
 import type { Mirror } from "./held.ts";
@@ -1310,6 +1310,7 @@ export class GunPlay {
     const adsBlend = e * (1 - turn.lift) * (1 - this.load);
     const look = adsView(this.gunName(), adsBlend);
     const gunTune = this.url ? partValues(this.url, "gun") : {};
+    scaleFirstPersonGun(this.holder, this.fit, e, this.eyeAt, gunTune.fpScale, gunTune.fpWidth);
     const adsPose = poseFor("ads");
     const isB23R = recoilWeaponOf(this.gunName()) === "b23r";
     const defaultAdsSize = isB23R ? 0.72 : 1;

@@ -78,6 +78,10 @@ export function HandToggle() {
 }
 
 export const ADS_TUNE_SLIDERS = [
+  { id: "fpScale", label: "1P Size", min: 0.4, max: 2, step: 0.05, fallback: 1, unit: "×" },
+  { id: "fpWidth", label: "1P Thickness", min: 0.6, max: 1.6, step: 0.05, fallback: 1, unit: "×" },
+  { id: "tpScale", label: "3P Size", min: 0.4, max: 2, step: 0.05, fallback: 1, unit: "×" },
+  { id: "tpWidth", label: "3P Thickness", min: 0.6, max: 1.6, step: 0.05, fallback: 1, unit: "×" },
   { id: "adsSize", label: "ADS Size", min: 0.4, max: 1.8, step: 0.05, fallback: 1, unit: "×" },
   { id: "adsDist", label: "ADS Distance", min: -0.25, max: 0.35, step: 0.01, fallback: 0, unit: "m" },
   { id: "adsX", label: "ADS Left/Right", min: -0.08, max: 0.08, step: 0.002, fallback: 0, unit: "" },
