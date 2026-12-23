@@ -7,7 +7,7 @@ import { InspoWikiCard } from "../inspo/InspoCard";
 import { LaneSwitch } from "../coordpanel/RedundantPruner";
 import * as React from "react";
 import { bareLabel } from "@/features/rounds/rateRules";
-import { readSince, sinceStart } from "../since";
+import { pollHelper, readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
 import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
 import { fullReportOf, normalizeMessages, normalizeProfiles, reportMeta } from "../coordpanel/groupChatModel";
@@ -325,23 +325,19 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   },[]);
   React.useEffect(()=>{if(loaded)saveSmall(sessionKey,JSON.stringify({draft,quote,target:whoTo}))},[draft,quote,whoTo,loaded]);
   React.useEffect(()=>{
-    let live=true;
     const since=sinceStart();
-    const pull=async()=>{
+    return pollHelper(async signal=>{
       const version=pollVersion.current;
-      try{
-        const j=await readSince<{messages?:GroupMsg[];coordinators?:Profile[]}>(`${HELPER_ORIGIN}/lanes/groupchat`,since);
-        if(!live||!j||j==="same")return;
-        /* Passed over for a send of his own: the next read must be whole again. */
-        if(version!==pollVersion.current){since.tag="";return}
-        pollVersion.current++;
-        if(Array.isArray(j.coordinators))setProfiles(normalizeProfiles<Profile>(j.coordinators));
-        if(Array.isArray(j.messages))setGroupMsgs(normalizeMessages<GroupMsg>(j.messages));
-      }catch{}
-    };
-    if(!document.hidden)void pull();
-    const t=window.setInterval(()=>{if(!document.hidden)void pull()},2500);
-    return ()=>{live=false;window.clearInterval(t)};
+      const j=await readSince<{messages?:GroupMsg[];coordinators?:Profile[]}>(`${HELPER_ORIGIN}/lanes/groupchat`,since,{signal});
+      if(!j)return false;
+      if(j==="same")return true;
+      /* Passed over for a send of his own: the next read must be whole again. */
+      if(version!==pollVersion.current){since.tag="";return true}
+      pollVersion.current++;
+      if(Array.isArray(j.coordinators))setProfiles(normalizeProfiles<Profile>(j.coordinators));
+      if(Array.isArray(j.messages))setGroupMsgs(normalizeMessages<GroupMsg>(j.messages));
+      return true;
+    },{every:2500});
   },[setProfiles,setGroupMsgs]);
   const rows=React.useMemo(()=>{
     const remote=groupMsgs.filter(m=>m?.id);

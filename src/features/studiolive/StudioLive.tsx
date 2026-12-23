@@ -19,36 +19,25 @@ import { create } from "zustand";
 import { useWorkspaceOwner } from "@/core/shell/workspacePages";
 import type { RouteProps } from "@/core/types";
 import { HELPER_ORIGIN } from "../agents/context";
+import { pollHelper } from "../agents/since";
 import { useLive } from "../agents/feed";
 import type { LaneChat, LanesFeed } from "../agents/lanes";
 import { iterPicOf, lanesOf, nextPoll, pickLane, shownOf, stateOf, type StudioLane } from "./studioRows";
 
 export const useStudioLive = create<{ lanes: StudioLane[]; readAt: number; missing: boolean }>(() => ({ lanes: [], readAt: 0, missing: false }));
 
-async function readOnce(origin: string) {
+async function readOnce(origin: string, signal: AbortSignal): Promise<boolean> {
   try {
-    const r = await fetch(`${origin}/lanes/studio`, { cache: "no-store" });
-    if (r.status === 404) { useStudioLive.setState({ missing: true, readAt: Date.now() }); return; }
-    if (!r.ok) return;
+    const r = await fetch(`${origin}/lanes/studio`, { cache: "no-store", signal });
+    if (r.status === 404) { useStudioLive.setState({ missing: true, readAt: Date.now() }); return false; }
+    if (!r.ok) return false;
     useStudioLive.setState({ lanes: lanesOf(await r.json()), readAt: Date.now(), missing: false });
-  } catch { /* no Helper: keep what we had */ }
+    return true;
+  } catch { return false; /* no Helper: keep what we had */ }
 }
 
 function useStudioPoll(origin: string) {
-  React.useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null, gone = false;
-    const step = async () => {
-      if (gone) return;
-      const visible = document.visibilityState !== "hidden";
-      if (visible) await readOnce(origin);
-      const wait = nextPoll(useStudioLive.getState().lanes, visible) ?? 2_000;
-      if (!gone) timer = setTimeout(step, wait);
-    };
-    void step();
-    const wake = () => { if (document.visibilityState !== "hidden" && timer) { clearTimeout(timer); void step(); } };
-    document.addEventListener("visibilitychange", wake);
-    return () => { gone = true; if (timer) clearTimeout(timer); document.removeEventListener("visibilitychange", wake); };
-  }, [origin]);
+  React.useEffect(() => pollHelper((signal) => readOnce(origin, signal), { every: () => nextPoll(useStudioLive.getState().lanes, document.visibilityState !== "hidden") ?? 2_000 }), [origin]);
 }
 
 const RING: Record<string, string> = { green: "#22c55e", blue: "#3b82f6", yellow: "#eab308", red: "#ef4444", purple: "#a855f7", amber: "#f59e0b" };

@@ -7,7 +7,7 @@
 import { InspoWikiCard } from "../inspo/InspoCard";
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { readSince, sinceStart } from "../since";
+import { pollHelper, readSince, sinceStart } from "../since";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { requestRound } from "@/features/previews/rounds";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
@@ -545,25 +545,21 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   const pickColor = (k: ModelKey, c: string | null) => setColors((map) => saveBubbleColor(ls(), map, k, c));
 
   const pollVersion = React.useRef(0), since = React.useRef(sinceStart());
-  const load = React.useCallback(async () => {
+  const load = React.useCallback(async (signal: AbortSignal) => {
     const version = pollVersion.current;
-    try {
-      const j = await readSince<{ coordinators?: CoordProfile[]; messages?: GroupMessage[]; layout?: LayoutKey }>(`${HELPER_ORIGIN}/lanes/groupchat`, since.current);
-      if (!j || j === "same") return;
-      /* Passed over for a send of his own: the next read must be whole again. */
-      if (version !== pollVersion.current) { since.current.tag = ""; return; }
-      pollVersion.current++;
-      if (Array.isArray(j.coordinators)) setCoords(normalizeProfiles<CoordProfile>(j.coordinators));
-      if (Array.isArray(j.messages)) setMessages(normalizeMessages<GroupMessage>(j.messages));
-      if (j.layout) setLayout(j.layout);
-    } catch { /* helper offline */ }
+    const j = await readSince<{ coordinators?: CoordProfile[]; messages?: GroupMessage[]; layout?: LayoutKey }>(`${HELPER_ORIGIN}/lanes/groupchat`, since.current, { signal });
+    if (!j) return false;
+    if (j === "same") return true;
+    /* Passed over for a send of his own: the next read must be whole again. */
+    if (version !== pollVersion.current) { since.current.tag = ""; return true; }
+    pollVersion.current++;
+    if (Array.isArray(j.coordinators)) setCoords(normalizeProfiles<CoordProfile>(j.coordinators));
+    if (Array.isArray(j.messages)) setMessages(normalizeMessages<GroupMessage>(j.messages));
+    if (j.layout) setLayout(j.layout);
+    return true;
   }, [setCoords, setMessages]);
 
-  React.useEffect(() => {
-    if (!document.hidden) void load();
-    const t = window.setInterval(() => { if (!document.hidden) void load(); }, 2500);
-    return () => window.clearInterval(t);
-  }, [load]);
+  React.useEffect(() => pollHelper(load, { every: 2500 }), [load]);
 
   const byId = React.useMemo(() => new Map(coords.map((c) => [c.id, c])), [coords]);
   const font = useChatText(s=>s.font);

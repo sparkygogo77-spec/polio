@@ -20,6 +20,7 @@ import { DOCK_URL, HELPER_ORIGIN } from "./context";
 import { PRIVATE_KEY, readPrivate } from "./privacy";
 import { HELPER_POLL_MS, POLL_MS, helperStateOf, readFeed, steadyState, withBeats, type HelperState, type LaneBeat, type LanesFeed } from "./lanes";
 import { readTagged, type Held } from "./lanesDelta";
+import { backoffMs, wakeHelperPolls } from "./since";
 import { readCost, type PcCost } from "./manager";
 import { onAccessChange, readAccess } from "./panel/connect";
 import { setInbox } from "./inbox/store";
@@ -52,10 +53,13 @@ export const useLive = create<Live>(() => ({
   cost: { pc: null, asked: false },
 }));
 
-async function get(url: string, init: RequestInit = {}, wait = WAIT_MS, late?: () => void): Promise<Response | null> {
+/** 🧯 C123: every read below hangs on this; the last part of the page that wanted them leaves, and those on their way are dropped. */
+let road = new AbortController();
+async function get(url: string, init: RequestInit = {}, wait = WAIT_MS, late?: () => void, page = road.signal): Promise<Response | null> {
+  if (page.aborted) return null;
   const stop = new AbortController();
   const timer = setTimeout(() => { late?.(); stop.abort(); }, wait);
-  try { return await fetch(url, { cache: "no-store", signal: stop.signal, ...init }); } catch { return null; } finally { clearTimeout(timer); }
+  try { return await fetch(url, { cache: "no-store", signal: AbortSignal.any([page, stop.signal]), ...init }); } catch { return null; } finally { clearTimeout(timer); }
 }
 
 /* REACH: the moment Chrome allows (its question, or site settings), the helper and the chats are read again, so the
@@ -69,13 +73,23 @@ function hearAccess() {
 
 let missedSince = 0;
 /** One read of the helper. `/health` answers the live Builder with whether a dock is paired; any other Builder gets a refusal, which still says something listens. */
-export async function readHelper(): Promise<HelperNow> {
+let asking: Promise<HelperNow> | null = null;
+/** 🧯 C123: the dock, the tick and a tab coming back ask at once; they share the one ask that is on its way. */
+export function readHelper(): Promise<HelperNow> {
+  if (asking) return asking;
+  const mine: Promise<HelperNow> = askHelper().finally(() => { if (asking === mine) asking = null; });
+  return (asking = mine);
+}
+async function askHelper(): Promise<HelperNow> {
   hearAccess();
   let slow = false;
-  const r = await get(`${HELPER_ORIGIN}/health`, {}, HEALTH_WAIT_MS, () => { slow = true; });
+  const page = road.signal;
+  const r = await get(`${HELPER_ORIGIN}/health`, {}, HEALTH_WAIT_MS, () => { slow = true; }, page);
   let health: { paired?: unknown } | null = null;
   if (r?.ok) health = (await r.json().catch(() => null)) as { paired?: unknown } | null;
-  const answered = !!r || (!slow && !!(await get(DOCK_URL, { mode: "no-cors" }, HEALTH_WAIT_MS, () => { slow = true; })));
+  const answered = !!r || (!slow && !!(await get(DOCK_URL, { mode: "no-cors" }, HEALTH_WAIT_MS, () => { slow = true; }, page)));
+  /* Dropped, not refused: it says nothing about the Helper. */
+  if (page.aborted) return useLive.getState().helper;
   const read = helperStateOf({ health, answered }), was = useLive.getState().helper;
   const now = Date.now();
   /* The first miss in a row; a tab that was away for a while starts counting again. */
@@ -87,6 +101,9 @@ export async function readHelper(): Promise<HelperNow> {
   else void readAccess();
   const helper: HelperNow = { state, paired: health ? health.paired === true : read === "off" && state !== "off" ? was.paired : null, lastHeard: lastHeard || null, askedAt: now };
   useLive.setState({ helper });
+  helperMisses = state === "off" ? helperMisses + 1 : 0;
+  /* Back again: what had slowed down asks now. */
+  if (was.state === "off" && state !== "off") { lanesMisses = costMisses = 0; wakeHelperPolls(); if (started) { void readLanes(); tickLanes(); } }
   return helper;
 }
 
@@ -195,13 +212,14 @@ export function readAnswer(url: string, text: string): { raw: Raw; parts: string
   const raw = got.answer as unknown as Raw;
   return { raw, parts: `${got.held.tag} ${JSON.stringify(raw.beats ?? [])}` };
 }
-async function json(url: string): Promise<{ raw: Raw; parts: string } | null> {
+async function json(url: string, page: AbortSignal): Promise<{ raw: Raw; parts: string } | null> {
   for (let go = 0; go < 2; go++) {
     /* The Builder's own route takes it as a header; to the Helper a header would cost a permission ask before every read. */
     const have = held?.url === url ? held.held.tag : "new";
-    const r = await (url.startsWith("/") ? get(url, { headers: { "x-lanes-have": have } }) : get(`${url}?have=${have}`));
+    const r = await (url.startsWith("/") ? get(url, { headers: { "x-lanes-have": have } }, WAIT_MS, undefined, page) : get(`${url}?have=${have}`, {}, WAIT_MS, undefined, page));
     if (!r?.ok) return null;
     const text = await r.text().catch(() => "");
+    if (page.aborted) return null;
     try { const got = readAnswer(url, text); if (got !== "again") return got; } catch { held = null; return null; }
   }
   return null;
@@ -220,14 +238,18 @@ export function sameParts(text: string): string {
 }
 let viaHelper = false, lastParts = "";
 /** One read of the feed: the Builder's own route on this PC, else the helper. A failed read keeps the last good feed. */
-let reading: Promise<void> | null = null;
-/** ⚡ BUILDERFAST: several panels ask at once; they share the one read that is under way. */
-export function readLanes(): Promise<void> {
-  return (reading ??= readNow().finally(() => { reading = null; }));
+let reading: Promise<boolean> | null = null;
+/** ⚡ BUILDERFAST: several panels ask at once; they share the one read that is under way. True when an answer came. */
+export function readLanes(): Promise<boolean> {
+  if (reading) return reading;
+  const mine: Promise<boolean> = readNow().finally(() => { if (reading === mine) reading = null; });
+  return (reading = mine);
 }
-async function readNow(): Promise<void> {
-  let read = viaHelper ? null : await json("/api/lanes");
-  if (!read?.raw.feed) { const h = await json(`${HELPER_ORIGIN}/lanes`); if (h) { read = h; viaHelper = true; } }
+async function readNow(): Promise<boolean> {
+  const page = road.signal;
+  let read = viaHelper ? null : await json("/api/lanes", page);
+  if (!read?.raw.feed) { const h = await json(`${HELPER_ORIGIN}/lanes`, page); if (h) { read = h; viaHelper = true; } }
+  if (page.aborted) return false;
   const got = read?.raw ?? null;
   if (got) {
     setTagWords(got.tagWords);
@@ -251,23 +273,55 @@ async function readNow(): Promise<void> {
   } else useLive.setState((s) => (s.lanes.feed ? { lanes: { ...s.lanes, asked: true } } : { lanes: { ...s.lanes, feed: null, reached: !!got, asked: true } }));
   /* QUOTE A: nothing came back: is it Chrome saying no? */
   if (!got) void readAccess();
+  lanesMisses = got ? 0 : lanesMisses + 1;
+  return !!got;
 }
 
 /* Who wants it, and how fast: the board asks for the feed every 5 s; the button and the dock's top line are content with the slow pace. */
-let boards = 0, docks = 0, started = false;
+let boards = 0, docks = 0, hosts = 0, started = false;
+/** 🧯 C123: misses in a row, each making the next wait longer. The Helper itself is still looked for at least every 15 s, and wakes the rest. */
+let helperMisses = 0, lanesMisses = 0, costMisses = 0;
+const HELPER_OFF_MS = 15_000;
 let helperTimer: ReturnType<typeof setTimeout> | null = null, lanesTimer: ReturnType<typeof setTimeout> | null = null;
 const allowed = () => docks > 0 || boards > 0 || store(SEEN_KEY) === "1";
 const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
 
+/* Each puts its own last timer away first: a board opened while a read was on its way used to leave two loops running for good. */
 function tickHelper() {
-  helperTimer = setTimeout(async () => { if (allowed() && !hidden()) await readHelper(); tickHelper(); }, HELPER_POLL_MS);
+  if (helperTimer) clearTimeout(helperTimer);
+  helperTimer = started ? setTimeout(async () => { if (allowed() && !hidden()) await readHelper(); tickHelper(); }, backoffMs(HELPER_POLL_MS, helperMisses, HELPER_OFF_MS)) : null;
 }
 function tickLanes() {
-  lanesTimer = setTimeout(async () => { if (allowed() && !hidden()) await readLanes(); tickLanes(); }, boards > 0 ? POLL_MS : SLOW_MS);
+  if (lanesTimer) clearTimeout(lanesTimer);
+  lanesTimer = started ? setTimeout(async () => { if (allowed() && !hidden()) await readLanes(); tickLanes(); }, backoffMs(boards > 0 ? POLL_MS : SLOW_MS, lanesMisses)) : null;
 }
-/** Start asking (once per page, from the Agents host); the first read goes out at once. */
-export function startLive() {
-  if (started || typeof window === "undefined") return;
+const cameBack = () => { if (!hidden() && allowed()) void readHelper(); };
+/** 🧯 C123: this part of the page wants the reads. With the last of them gone (another route), the asking stops and what is on its way is dropped. */
+export function holdReads(): () => void {
+  hosts++;
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    if (--hosts > 0) return;
+    started = false;
+    if (helperTimer) clearTimeout(helperTimer);
+    if (lanesTimer) clearTimeout(lanesTimer);
+    helperTimer = lanesTimer = null;
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", cameBack);
+    road.abort(); road = new AbortController();
+    asking = null; reading = null;
+  };
+}
+/** Start asking (once per page, however many ask for it); the first read goes out at once. Returns the leave. */
+export function startLive(): () => void {
+  if (typeof window === "undefined") return () => {};
+  const leave = holdReads();
+  begin();
+  return leave;
+}
+function begin() {
+  if (started) return;
   started = true;
   const was = keptRead();
   if (was) { setInbox(was.raw.inbox); syncRemoteVerdicts(was.raw.verdicts); useLive.setState({ lanes: feedOf(was, false) }); }
@@ -275,19 +329,22 @@ export function startLive() {
   if (heard) useLive.setState((s) => ({ helper: { ...s.helper, lastHeard: heard } }));
   if (allowed()) { void readHelper(); void readLanes(); }
   tickHelper(); tickLanes();
-  document.addEventListener("visibilitychange", () => { if (!hidden() && allowed()) { void readHelper(); } });
+  document.addEventListener("visibilitychange", cameBack);
 }
 /** The dock opened: the helper is asked at once, whether or not this browser has met it. */
 export function dockShown(): () => void {
   /* QUOTE A: the chats are read at once with it, not after the first slow tick. */
-  docks++; startLive(); void readHelper(); void readLanes();
-  return () => { docks--; };
+  docks++;
+  const leave = startLive();
+  void readHelper(); void readLanes();
+  return () => { docks--; leave(); };
 }
 /** The board shows: the feed is read at once, then every 5 s. */
 export function boardShown(): () => void {
-  boards++; startLive(); void readLanes();
-  if (lanesTimer) { clearTimeout(lanesTimer); tickLanes(); }
-  return () => { boards--; };
+  boards++;
+  const leave = startLive();
+  void readLanes(); tickLanes();
+  return () => { boards--; leave(); };
 }
 
 /**
@@ -296,22 +353,30 @@ export function boardShown(): () => void {
  * a site, an export or a request (tests/agents-manager.mjs).
  */
 export async function readCostNow(): Promise<void> {
-  const r = await get(`${HELPER_ORIGIN}/lanes/pc`);
+  const page = costRoad.signal;
+  const r = await get(`${HELPER_ORIGIN}/lanes/pc`, {}, WAIT_MS, undefined, page);
   const pc = r?.ok ? readCost(await r.json().catch(() => null)) : null;
+  if (page.aborted) return;
+  costMisses = r ? 0 : costMisses + 1;
   /* ⚡ ROWSONLY: the same sums again (their time aside) are not worth drawing every pane for. */
   const was = useLive.getState().cost;
   if (was.asked && JSON.stringify(was.pc?.owners) === JSON.stringify(pc?.owners) && was.pc?.memTotal === pc?.memTotal) return;
   useLive.setState({ cost: { pc, asked: true } });
 }
-let managers = 0, costTimer: ReturnType<typeof setTimeout> | null = null;
+let managers = 0, costTimer: ReturnType<typeof setTimeout> | null = null, costRoad = new AbortController();
 function tickCost() {
-  costTimer = setTimeout(async () => { if (managers > 0) { if (!hidden()) await readCostNow(); tickCost(); } else costTimer = null; }, POLL_MS);
+  if (costTimer) clearTimeout(costTimer);
+  costTimer = managers > 0 ? setTimeout(async () => { if (!hidden()) await readCostNow(); tickCost(); }, backoffMs(POLL_MS, costMisses)) : null;
 }
 /** The manager shows: the cost is read at once, then every 5 s, and not at all once it is shut. */
 export function managerShown(): () => void {
-  managers++; void readCostNow();
-  if (!costTimer) tickCost();
-  return () => { managers--; };
+  managers++; void readCostNow(); tickCost();
+  return () => {
+    if (--managers > 0) return;
+    if (costTimer) clearTimeout(costTimer);
+    costTimer = null;
+    costRoad.abort(); costRoad = new AbortController();
+  };
 }
 
 /** The privacy switch (privacy-rules.md §3): on by default, kept per browser. */

@@ -129,7 +129,7 @@ const part = (text, from, to) => { const a = text.indexOf(from); const b = a < 0
   check("5 live: a report read for one id is never shown for another (kept with its id, given back only for it)",
     /useState<\{ id: string; doc: ResearchDoc \| null; reached: boolean \}>\(\{ id, doc: null, reached: false \}\)/.test(doc)
     && /return got\.id === id \? \{ doc: got\.doc, reached: got\.reached \} : \{ doc: null, reached: false \};/.test(doc)
-    && /if \(!live\) return;/.test(doc));
+    && /fetchDoc\(id, signal\);\s*if \(signal\.aborted\) return false;/.test(doc));
   const list = part(live, "export function useResearchList", "\n}\n");
   check("6 live: the list is read again every 20 s while on screen and when the page is seen again, one read at a time, stopped on unmount",
     /LIST_EVERY_MS = 20_000/.test(live)
@@ -137,7 +137,7 @@ const part = (text, from, to) => { const a = text.indexOf(from); const b = a < 0
     && /document\.visibilityState === "visible"/.test(list)
     && /const every = setInterval\(seenAgain, LIST_EVERY_MS\);/.test(list)
     && /document\.addEventListener\("visibilitychange", seenAgain\);/.test(list)
-    && /return \(\) => \{ live = false; clearInterval\(every\); document\.removeEventListener\("visibilitychange", seenAgain\); \};/.test(list));
+    && /return \(\) => \{ live = false; page\.abort\(\); clearInterval\(every\); document\.removeEventListener\("visibilitychange", seenAgain\); \};/.test(list));
 }
 
 /* ------------------------------------------------------------------ 7. The floating report's drag */

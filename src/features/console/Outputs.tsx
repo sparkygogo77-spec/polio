@@ -77,7 +77,7 @@ export const OUTPUTS: OutputId[] = ["context"];
 
 function useFeed() {
   const lanes = useLive((s) => s.lanes);
-  React.useEffect(() => { startLive(); void readLanes(); }, []);
+  React.useEffect(() => { const leave = startLive(); void readLanes(); return leave; }, []);
   return lanes;
 }
 

@@ -9,6 +9,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "../context";
+import { pollHelper } from "../since";
 import { useLive } from "../feed";
 import { useLiveWork, watchLive } from "../livework/live";
 import { BigPicture } from "./LinePicture";
@@ -26,24 +27,22 @@ const asking = () => document.visibilityState !== "hidden" && useLive.getState()
 /* ------------------------------------------------------------ the two reads, one timer each for the whole page */
 const useLooks = create<{ chats: Record<string, Look[]>; pics: Record<string, string> }>(() => ({ chats: {}, pics: {} }));
 const LOOKS_MS = 6000, OLD_HELPER_MS = 300_000;
-let users = 0, timer: ReturnType<typeof setTimeout> | null = null;
-async function askLooks() {
-  let next = LOOKS_MS;
-  if (asking()) {
-    try {
-      const r = await fetch(`${HELPER_ORIGIN}/lanes/looks`, { cache: "no-store" });
-      if (r.ok) useLooks.setState({ chats: readLooks(await r.json()) }); else next = OLD_HELPER_MS;
-    } catch { next = OLD_HELPER_MS; /* an older Helper refuses the path */ }
-  }
-  if (users > 0) timer = setTimeout(() => void askLooks(), next);
+let users = 0, halt: (() => void) | null = null;
+/** False when the Helper has no such answer (an older one refuses the path): the next asks come further and further apart. */
+async function askLooks(signal: AbortSignal): Promise<boolean> {
+  if (!asking()) return true;
+  const r = await fetch(`${HELPER_ORIGIN}/lanes/looks`, { cache: "no-store", signal });
+  if (!r.ok) return false;
+  useLooks.setState({ chats: readLooks(await r.json()) });
+  return true;
 }
 /** This chat's changes and the pictures it looked at, read while a feed is on screen. */
 export function useSteps(chat: string | null): { events: StepChange[]; looks: Look[] } {
   React.useEffect(() => {
     const stop = watchLive(HELPER_ORIGIN, asking);
     users += 1;
-    if (users === 1 && !timer) void askLooks();
-    return () => { stop(); users -= 1; if (users <= 0 && timer) { clearTimeout(timer); timer = null; } };
+    if (users === 1) halt = pollHelper(askLooks, { every: LOOKS_MS, max: OLD_HELPER_MS });
+    return () => { stop(); users -= 1; if (users === 0) { halt?.(); halt = null; } };
   }, []);
   /* The list is read anew every 2 s: the feed draws again only when this chat changed something. */
   const sign = useLiveWork((s) => s.events.filter((e) => e.chat === chat).map((e) => e.at).join());

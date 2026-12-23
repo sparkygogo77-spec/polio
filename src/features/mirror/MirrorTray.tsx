@@ -7,7 +7,7 @@
  * line remappable: rename, recolour, rebind, move. Export writes the program back with the changes, working.
  */
 import * as React from "react";
-import { shownInterval } from "@/core/lib/atRest";
+import { pollHelper } from "@/features/agents/since";
 import { Download, RotateCcw, ArrowUp, ArrowDown, Copy } from "lucide-react";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { parseTray, exportPs1, editedOrder, type MapEdits, type ProgramMap, type MapItem } from "./ps1Map";
@@ -32,18 +32,15 @@ function saveEdits(p: ProgId, e: MapEdits) { try { localStorage.setItem(KEY(p), 
 function useLiveState(): { state: TrayState | null; up: boolean | null } {
   const [got, setGot] = React.useState<{ state: TrayState | null; up: boolean | null }>({ state: null, up: null });
   React.useEffect(() => {
-    let live = true;
-    const get = (p: string) => fetch(`${HELPER_ORIGIN}${p}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null), () => null);
-    const tick = async () => {
+    return pollHelper(async (signal) => {
+    const get = (p: string) => fetch(`${HELPER_ORIGIN}${p}`, { cache: "no-store", signal }).then((r) => (r.ok ? r.json() : null), () => null);
       const health = await get("/health");
-      if (!live) return;
-      if (!health) { setGot({ state: null, up: false }); return; }
+      if (signal.aborted) return false;
+      if (!health) { setGot({ state: null, up: false }); return false; }
       const [lanes, watch, bench] = await Promise.all([get("/lanes"), get("/lanes/watch"), get("/bench")]);
-      if (live) setGot({ state: stateFromHelper({ lanes, watch, bench, health, helperUp: true }), up: true });
-    };
-    void tick();
-    const t = shownInterval(() => void tick(), 5000);
-    return () => { live = false; window.clearInterval(t); };
+      if (!signal.aborted) setGot({ state: stateFromHelper({ lanes, watch, bench, health, helperUp: true }), up: true });
+      return true;
+    }, { every: 5000 });
   }, []);
   return got;
 }

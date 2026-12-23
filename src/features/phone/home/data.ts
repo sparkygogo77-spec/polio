@@ -3,6 +3,7 @@
 import * as React from "react";
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "../../agents/context";
+import { pollHelper } from "../../agents/since";
 import { pictureUrl } from "../../agents/lanes";
 import { homeOf, type HomeFeed } from "./homeFeed";
 import { PC_OFF, SLOW_MS } from "../offline";
@@ -41,13 +42,12 @@ export async function readPhone(again = false): Promise<void> {
     usePhone.setState({ home: homeOf(j.feed, Array.isArray(j.presses) ? j.presses : []), off: "", asked: true });
   } catch { if (reading === mine) usePhone.setState({ off: PC_OFF, asked: true }); } finally { clearTimeout(slow); clearTimeout(stop); if (reading === mine) reading = null; }
 }
+let feeds = 0, stopFeed: (() => void) | null = null;
 export function usePhoneFeed(): Now {
   React.useEffect(() => {
-    const go = () => { if (document.visibilityState !== "hidden") void readPhone(); };
-    go();
-    const t = setInterval(go, READ_MS);
-    document.addEventListener("visibilitychange", go);
-    return () => { clearInterval(t); document.removeEventListener("visibilitychange", go); };
+    /* 🧯 C123: one timer however many parts read it; the last to leave drops the read on its way (and it says nothing of the PC). */
+    if (++feeds === 1) stopFeed = pollHelper(async () => { await readPhone(); return !usePhone.getState().off; }, { every: READ_MS, max: 20_000, wait: GIVE_UP_MS + 1000 });
+    return () => { if (--feeds > 0) return; stopFeed?.(); stopFeed = null; const mine = reading; reading = null; mine?.abort(); };
   }, []);
   return usePhone();
 }
