@@ -4,7 +4,7 @@
  *
  *   node --experimental-strip-types tests/agent-chats-door.mjs        made-up files in a temporary folder; no server needed
  *
- * Covers: helper/server/agentChats.ts, its two routes in helper/server/server.ts, the read list in helper/desktop/host.mjs
+ * Covers: helper/server/agentChats.ts, its two routes in helper/server/server.ts, the read list in helper/desktop/host.mjs, the phone door's no
  */
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -147,6 +147,8 @@ try {
     check("the doors answer the Builder", () => { assert.equal(all.status, 200); assert.equal(all.cors, B); assert.ok(all.body.chats.some((c) => c.title === "NEON_ONE: Fixes the panel")); assert.equal(one.body.items.length, 2); assert.ok(one.body.older); assert.equal(pre.status, 204); });
     check("a bad id through the door", () => assert.deepEqual([bad.status, bad.body], [404, { ok: false, error: "That is not a chat's id." }]));
     check("another site, or no Origin, gets nothing, as with /lanes/peek", () => { for (const [p, o, a] of no) { assert.ok(a.status >= 400, `${p} ${o} ${a.status}`); assert.ok(!a.body?.chats && !a.body?.items); } });
+    const { helperMay } = await import("../helper/server/phoneDoor.ts");
+    check("the phone door never passes them on", () => { for (const p of ["/lanes/agent-chats", "/lanes/agent-chats?hours=48", "/lanes/agent-chats/read?id=x", "/lanes/%61gent-chats"]) assert.equal(helperMay(p, "GET"), null, p); assert.equal(helperMay("/lanes/peek", "GET"), "/lanes/peek"); });
     check("the desktop panel may read both", () => { const host = readFileSync(new URL("../helper/desktop/host.mjs", import.meta.url), "utf8"); assert.ok(host.includes('"/lanes/agent-chats", "/lanes/agent-chats/read"')); });
   } finally { await helper.close(); }
   console.log(`agent-chats-door: ${n} checks passed`);
