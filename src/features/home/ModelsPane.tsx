@@ -15,6 +15,7 @@ import { useDrafts } from "@/features/verdict/drafts";
 import { useVerdicts } from "@/features/verdict/verdictStore";
 import { scoreColour } from "@/features/verdict/verdictRules";
 import { AskPic } from "@/features/rounds/AskPic";
+import { an94Name } from "@/features/models/modelGrid";
 import { categoryOf, type HomeCategory } from "./category";
 import { openHomeModel } from "./openModel";
 import { leaveHome } from "./store";
@@ -26,6 +27,9 @@ export type HomeSort = "newest" | "top" | "unrated" | "az";
 export type HomeModel = { id: string; round: string; lane: string; category: HomeCategory; key: string; name: string; picture: string; /** When it was posted; 0 when nothing says. */ at: number; option: RoundOption | DecisionOption };
 
 const CATEGORIES: readonly ("All" | HomeCategory)[] = ["All", "Doom", "Guns", "Mobs", "Lanterns & Rings", "Other"];
+
+/** What a card says: the file's name, but the two AN-94 sets say which they are (C127). `name` itself stays the file's. */
+const shownName = (m: HomeModel) => an94Name(m.name, m.option.glb) ?? m.name;
 
 function ModelName({ name }: { name: string }) {
   const { stem, ext } = namePieces(name);
@@ -103,11 +107,11 @@ export function ModelsPane() {
     const filtered = all.filter((m) => {
       if (cat !== "All" && m.category !== cat) return false;
       if (!q) return true;
-      return m.name.toLowerCase().includes(q) || m.round.toLowerCase().includes(q) || m.lane.toLowerCase().includes(q);
+      return m.name.toLowerCase().includes(q) || shownName(m).toLowerCase().includes(q) || m.round.toLowerCase().includes(q) || m.lane.toLowerCase().includes(q);
     });
     const copy = [...filtered];
     if (sort === "newest") return copy;
-    if (sort === "az") return copy.sort((a, b) => a.name.localeCompare(b.name));
+    if (sort === "az") return copy.sort((a, b) => shownName(a).localeCompare(shownName(b)));
     if (sort === "top") return copy.sort((a, b) => (scoreOf(b) ?? -1) - (scoreOf(a) ?? -1) || b.at - a.at);
     return copy.sort((a, b) => ((scoreOf(a) === null ? 0 : 1) - (scoreOf(b) === null ? 0 : 1)) || b.at - a.at);
   }, [all, cat, query, sort, scoreOf]);
@@ -159,7 +163,7 @@ export function ModelsPane() {
   const renderTile = (m: HomeModel) => {
     const score = scoreOf(m);
     return (
-      <button key={m.id} type="button" data-home-model={m.id} title={`Open ${m.name} (${m.round}) in your sandbox`} onClick={() => go(m)}
+      <button key={m.id} type="button" data-home-model={m.id} title={`Open ${shownName(m)} (${m.round}) in your sandbox`} onClick={() => go(m)}
         className="tactile hover:brightness-110"
         style={{ all: "unset", cursor: "pointer", display: "flex", flexDirection: "column", gap: 5, padding: 6, borderRadius: 10, border: `1px solid ${score ? scoreColour(score) : EDGE}`, background: "rgba(10,8,26,0.58)", color: INK, font: `600 12px ${SANS}`, minWidth: 0 }}>
         <span style={{ position: "relative", display: "block" }}>
@@ -167,7 +171,7 @@ export function ModelsPane() {
             : <span style={{ display: "grid", placeItems: "center", width: "100%", aspectRatio: "4 / 3", borderRadius: 7, background: "rgba(255,255,255,0.05)", color: "#ffb454" }}><Box size={26} /></span>}
           {score ? <span data-home-model-score={score} style={{ position: "absolute", top: 4, right: 4, minWidth: 20, height: 20, padding: "0 5px", borderRadius: 10, display: "grid", placeItems: "center", background: scoreColour(score), color: "#0b0616", font: `800 11px ${SANS}` }}>{score}</span> : null}
         </span>
-        <span data-home-model-name="" style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", overflowWrap: "anywhere", lineHeight: 1.3 }}><ModelName name={m.name} /></span>
+        <span data-home-model-name="" style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", overflowWrap: "anywhere", lineHeight: 1.3 }}><ModelName name={shownName(m)} /></span>
         <span data-home-model-age="" title={m.at ? new Date(m.at).toLocaleString() : undefined} style={{ fontSize: 10, color: DIM }}>{agoOf(m.at || null, Date.now()) || "No date"}</span>
       </button>
     );
