@@ -11,12 +11,13 @@ import { preyFieldOf } from "@/features/creatures/prey";
 import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
 import { GenWorld } from "../genWorld";
+import { isSeaVessel, VESSEL_MARGIN } from "@/features/sandrounds/scene";
 import { PlaceWorld } from "../placeWorld";
 import { canSpawnActor, isBossKind } from "@/features/creatures/biomegen";
 import { LOOK } from "../gameLook";
 import { savedSettings, savedSize } from "@/features/creatures/sizes";
 import { standing } from "@/features/sizechart/measure";
-import type { PlaceFile } from "@/features/creatures/place";
+import { isTrunk, Place, type PlaceFile } from "@/features/creatures/place";
 import { HeadLook, bodyRadius, footGap, mergeParts, setPieces, shrunk } from "@/features/creatures/guest";
 import { wearJSpider } from "@/features/creatures/looks";
 import { isSpider, pickSpider, slotOf, wearLook, type Pick, type SpiderTable } from "@/features/creatures/spiderBiome";
@@ -24,7 +25,7 @@ import SPIDER_TABLE from "@/data/spider-biomes.json";
 import { hit } from "@/features/creatures/status";
 import type { ModelStage } from "../viewer";
 import { makePerson } from "./anvil";
-import { keepOnLand, landOf, looseWorld, nearestRoom, roomFor, type Land, type World } from "@/features/world/world";
+import { inTreeZone, keepOnLand, landOf, looseWorld, nearestRoom, roomFor, type Land, type TreeZone, type World } from "@/features/world/world";
 
 
 /** Labels and GLB paths can identify the same actor in different ways. */
@@ -39,6 +40,75 @@ export function actorKind(name: string, url?: string | null): string {
 
 // Keep the file identity even when a dropped model has a custom display name.
 export const modelKinds = new WeakMap<THREE.Object3D, string>();
+
+// Guests can arrive after the terrain, and can be moved, resized or removed.
+// Cache the URL test and the expensive hull traversal on the model itself.
+const hulls = new WeakMap<THREE.Object3D, { url: string; vessel: boolean; matrix?: THREE.Matrix4; zone?: TreeZone }>();
+const applied = new WeakMap<GenWorld | PlaceWorld, TreeZone[]>();
+
+function hullZone(root: THREE.Object3D, url: string) {
+  let hull = hulls.get(root);
+  if (!hull || hull.url !== url) {
+    hull = { url, vessel: isSeaVessel(url) };
+    hulls.set(root, hull);
+  }
+  if (!hull.vessel) return;
+  root.updateWorldMatrix(true, false);
+  if (hull.matrix?.equals(root.matrixWorld)) return hull.zone;
+  const box = new THREE.Box3().setFromObject(root);
+  if (box.isEmpty()) return;
+  hull.matrix = root.matrixWorld.clone();
+  box.expandByScalar(VESSEL_MARGIN);
+  return hull.zone = { minX: Math.floor(box.min.x), minZ: Math.floor(box.min.z), maxX: Math.ceil(box.max.x), maxZ: Math.ceil(box.max.z) };
+}
+
+// Saved places already have separate instanced tree meshes. Keep their original
+// translations so a departing vessel restores them without editing the saved file.
+function maskPlaceTrees(gen: PlaceWorld, zones: TreeZone[]) {
+  // Keep collision and camera queries in sync. The backing cells are also used
+  // to restore the sandbox after rounds, so leave those untouched.
+  const p = gen.place;
+  const trees = p.f.palette.map((name, i) => p.kinds[i] === "leaves" || isTrunk(name));
+  const at = Place.prototype.at;
+  p.at = zones.length ? (i, j, k) => {
+    const id = at.call(p, i, j, k);
+    return trees[id] && inTreeZone(zones, i - p.ox, k - p.oz) ? 0 : id;
+  } : at;
+  const m = new THREE.Matrix4();
+  gen.group.traverse(o => {
+    if (!(o instanceof THREE.InstancedMesh) || !/^place_(logs|leaves)$/.test(o.name)) return;
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, m);
+      const x = m.elements[12], y = m.elements[13], z = m.elements[14];
+      const id = at.call(p, x - 0.5 + p.ox, y - 0.5 - p.yOf(0), z - 0.5 + p.oz);
+      const s = trees[id] && inTreeZone(zones, x - 0.5, z - 0.5) ? 0 : 1;
+      o.setMatrixAt(i, m.makeScale(s, s, s).setPosition(x, y, z));
+    }
+    o.instanceMatrix.needsUpdate = true;
+  });
+}
+
+export function syncVessels(stage: ModelStage) {
+  const gen = stage.gen;
+  if (!gen || (gen instanceof PlaceWorld && gen.id.startsWith("arena_hijacked_sea_"))) return;
+  const zones: TreeZone[] = [];
+  const add = (root: THREE.Object3D | null, url: string) => {
+    const zone = root && hullZone(root, url);
+    if (zone) zones.push(zone);
+  };
+  add(stage.root, stage.src || stage.name);
+  for (const g of stage.guests) add(g.root, g.url);
+  for (const c of stage.rounds?.cells ?? []) add(c.root, c.item.url);
+  const old = applied.get(gen) ?? [];
+  if (old.length === zones.length && old.every((a, i) => {
+    const b = zones[i]!;
+    return a.minX === b.minX && a.minZ === b.minZ && a.maxX === b.maxX && a.maxZ === b.maxZ;
+  })) return;
+  applied.set(gen, zones);
+  if (gen instanceof GenWorld) gen.setClearZones(zones);
+  else maskPlaceTrees(gen, zones);
+  stage.sun.stale = stage.dirty = true;
+}
 
 export function mainKind(stage: ModelStage): string {
   return (stage.root && modelKinds.get(stage.root)) ?? actorKind(stage.name, stage.src);
@@ -192,7 +262,10 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
   /* 🪂 SANDGROUND (🧫 SIMTEST: the T-rex set down in Big cave stood 19 blocks up, its tail on a ledge): a walker is set
      down where its whole body has room on ground it can stand on, all of it on the land. */
   const land = landNow.call(this);
-  const spot = (water: boolean, x: number, z: number, deep = 2, need = deep, r = 1): [number, number] => (water ? gen.nearestWater(x, z, need) ?? gen.nearestWater(x, z, deep) : null) ?? nearestRoom(gen.world, x, z, r, { land }) ?? gen.nearestDry(x, z);
+  // Hidden sandbox actors need no dry footing in a vessel round.
+  const spot = (water: boolean, x: number, z: number, deep = 2, need = deep, r = 1): [number, number] =>
+    file?.id.startsWith("arena_hijacked_sea_") ? [x, z] :
+    (water ? gen.nearestWater(x, z, need) ?? gen.nearestWater(x, z, deep) : null) ?? nearestRoom(gen.world, x, z, r, { land }) ?? gen.nearestDry(x, z);
   /* 🌊 DEEPSEA2: in the deep dark sea the creature starts where the take's first creature lives (over 50+ deep water) */
   const first = file?.biome === "deepsea" ? (file as PlaceFile & { mobs?: { x: number; z: number }[] }).mobs?.[0] : undefined;
   const [mx, mz] = first ? [first.x, first.z] : spot(w.water, 0, 0, Math.min(4, Math.max(2, this.mainR * this.sized * 0.5)), w.water ? this.mainNeed() : 2, this.mainR * this.sized);
@@ -229,6 +302,7 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
   if (this.fish) this.spawnFish(mx, mz);
   /* 🕸 SPIDERBIOME (J, 3 Dec: "the spider and its spiderlings … generated according to biome"): the biome's look, or a random existing one. */
   this.dressSpiders(file);
+  syncVessels(this);
   this.sun.stale = true;
   this.dirty = true;
   return true;
@@ -371,6 +445,7 @@ export function rideWorld(this: ModelStage, dt = 0) {
     if (kept[0] !== raw.x || kept[1] !== raw.y || kept[2] !== raw.z) { root.position.add(new THREE.Vector3(...kept).sub(raw)); root.updateMatrixWorld(true); }
     this.standMain();
   }
+  syncVessels(this);
   const here = w.look.getWorldPosition(new THREE.Vector3());
   /* J: "the screen shouldn't move with the animation": the camera stays put while the body sways near its spot and is
      dragged only by the part of a move that goes somewhere. */
