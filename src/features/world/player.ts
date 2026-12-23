@@ -15,6 +15,7 @@
  * Headless: keys come in as codes, the stage turns `eye()` and `dir()` into its camera.
  */
 import { useModPhysics } from "../play/modPhysics.ts";
+import { useWallJump } from "../play/wallJump.ts";
 import type { World } from "./world.ts";
 import { DEFAULTS, PLAYER_HEIGHT, PLAYER_WIDTH, catchUp, eyeHeightOf, newPlayer, step as bodyStep, type Input, type Player as Body, type World as BodyWorld } from "../playtest/physics.ts";
 
@@ -139,6 +140,7 @@ export class Player {
   private acc = 0;
   private lastSpace = -Infinity;
   private jumpQueued = false;
+  private wallJumpQueued = false;
 
   place(x: number, y: number, z: number, yaw = this.yaw, pitch = this.pitch) {
     this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.pitch = pitch;
@@ -149,6 +151,7 @@ export class Player {
     this.mode = m;
     this.lastSpace = -Infinity;
     this.jumpQueued = false;
+    this.wallJumpQueued = false;
     this.acc = this.vy = 0;
     this.onGround = this.swimming = false;
     this.y += EYE - this.eyeLift;
@@ -158,16 +161,24 @@ export class Player {
     this.body.flying = this.body.wasFly = m === "fly";
   }
 
-  /** A key went down at `now` (ms). Space twice within 300 ms toggles flight; once, walking on the ground, jumps. */
+  /** A key went down at `now` (ms). Space twice within 300 ms toggles flight; near a wall in mid-air it wall-jumps instead. */
   press(code: string, now: number, repeat = false): void {
     if (code === "Space" && !repeat && !this.keys.has(code)) {
-      if (now - this.lastSpace < DOUBLE_SPACE_MS) this.setMode(this.mode === "fly" ? "walk" : "fly");
-      else { this.lastSpace = now; if (this.mode === "walk" && this.onGround) this.jumpQueued = true; }
+      if (this.mode === "walk" && !this.onGround && this.body.wallReady) {
+        this.lastSpace = -Infinity;
+        this.jumpQueued = true;
+        this.wallJumpQueued = true;
+      } else if (now - this.lastSpace < DOUBLE_SPACE_MS) {
+        this.setMode(this.mode === "fly" ? "walk" : "fly");
+      } else {
+        this.lastSpace = now;
+        if (this.mode === "walk" && this.onGround) this.jumpQueued = true;
+      }
     }
     this.keys.add(code);
   }
   release(code: string): boolean { return this.keys.delete(code); }
-  clear() { this.keys.clear(); this.lastSpace = -Infinity; this.jumpQueued = false; }
+  clear() { this.keys.clear(); this.lastSpace = -Infinity; this.jumpQueued = false; this.wallJumpQueued = false; }
   /** True when something held means the next steps move. */
   busy() { return this.keys.size > 0 || this.held.size > 0 || Math.hypot(...this.body.vel) > 0.01 || (this.mode === "walk" && (!this.onGround || !!this.body.landing)); }
 
@@ -185,11 +196,12 @@ export class Player {
   input(sprint = false): Input {
     const k = (c: string) => this.keys.has(c) || this.held.has(c);
     const { slideEnabled, waterRunEnabled } = useModPhysics.getState();
+    const wallJumpEnabled = useWallJump.getState().enabled;
     const jump = k("Space") || this.jumpQueued;
     return {
       forward: k("KeyW") || k("ArrowUp"), back: k("KeyS") || k("ArrowDown"), left: k("KeyA") || k("ArrowLeft"), right: k("KeyD") || k("ArrowRight"),
       jump, sprint: sprint || k("ControlLeft") || k("ControlRight"), superSpeed: this.superSpeed, crouch: k("ShiftLeft") || k("ShiftRight"),
-      slideEnabled, waterRunEnabled,
+      slideEnabled, waterRunEnabled, wallJumpEnabled, wallJumpPress: this.wallJumpQueued,
       fire: this.webHeld || this.held.has("Mouse0"), zip: this.held.has("Mouse2"), reel: this.held.has("KeyE"), flip: this.held.has("KeyQ"),
       yaw: this.yaw, pitch: this.pitch,
     };
@@ -224,6 +236,7 @@ export class Player {
         this.acc = catchUp(this.acc, dt, (h) => {
           bodyStep(blocks, b, this.input(sprint), h);
           this.jumpQueued = false;
+          this.wallJumpQueued = false;
           const f = world.heightAt(b.pos[0], b.pos[2]);
           /* Only the part-filled top block is followed (under a roof heightAt is the roof's top: never lift onto it). */
           if (Number.isFinite(f) && b.pos[1] < f && f - b.pos[1] < 1) { b.pos[1] = f; if (b.vel[1] < 0) b.vel[1] = 0; b.onGround = true; }

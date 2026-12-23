@@ -14,6 +14,7 @@ import { handScale } from "@/features/playtest/fov";
 import type { World } from "../world/world.ts";
 import { HandMotion, type HandPose } from "./hand.ts";
 import { slideDefaults, type SlideFrame } from "./modPhysics.ts";
+import type { WallJumpFrame } from "./wallJump.ts";
 import { comfortAmount } from "../playtest/feel/comfort";
 import { NightPack, type Egg } from "./nightMobs";
 import { Hotbar, type HeldItem } from "./hotbar.ts";
@@ -210,6 +211,7 @@ export type PlayCtx = {
   eye: THREE.Vector3;
   onGround: boolean;
   slide?: SlideFrame;
+  wallJump?: WallJumpFrame;
   flying?: boolean;
   creatures: () => Creature[];
   /** 🏃 ONESTEP: the landing shake now (degrees) and the body's clock (seconds), as Play shows it. */
@@ -802,7 +804,7 @@ export class PlayKit {
       dt: ctx.dt, camera: ctx.camera, scene: ctx.scene, worldRoot: ctx.worldRoot, extraRoots: [this.edits.group],
       heightAt: (x: number, z: number) => ctx.world.heightAt(x, z), creatures: ctx.creatures,
       sway: (p ? [p.sway[0], p.sway[1]] : [0, 0]) as [number, number], bob: p ? { x: p.bob.x, y: p.bob.y } : { x: 0, y: 0 },
-      moving: !!ctx.slide?.active || this.motion.bob > .02, flying: ctx.flying, slide: ctx.slide,
+      moving: !!ctx.slide?.active || this.motion.bob > .02, flying: ctx.flying, slide: ctx.slide, wallJump: ctx.wallJump,
       /* 💥 BLAST96: rounds and blasts break the blocks they reach */
       world: ctx.world, blocks: this.edits,
     };

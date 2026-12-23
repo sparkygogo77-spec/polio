@@ -56,6 +56,7 @@ import { reloadShakeOffset } from "../models/held/handling";
 import { CLIP_S, GUN_1911, GunState, Recoil, SLIDE_TRACK, damageAt, reloadMarks, spreadDeg, type GunAct } from "./gunRules.ts";
 import { partName } from "@/features/sandrounds/rules";
 import type { SlideFrame } from "./modPhysics.ts";
+import { poseWallJumpGun, type WallJumpFrame } from "./wallJump.ts";
 
 /** The size a gun starts at when aimed: one rule for the Gun panel's slider and the gun drawn here. */
 export { defaultAdsSize };
@@ -89,6 +90,7 @@ export type GunCtx = {
   bob: { x: number; y: number };
   moving: boolean;
   slide?: SlideFrame;
+  wallJump?: WallJumpFrame;
   flying?: boolean;
   /** 💥 BLAST96: the World with its edits and the block layer: rounds and blasts break blocks (absent: holes only). */
   world?: World;
@@ -1583,11 +1585,14 @@ export class GunPlay {
     if (handle && check.hand > 1e-3) bolt = { side: "left", amount: check.hand, point: handle };
     const free = (1 - e) * (1 - this.load) * (1 - turn.lift), grip = v3(this.fit.grip);
     const tuck = ctx.slide?.blend ? poseSlideGun(this.holder, grip.clone(), ctx.slide, free) : 0;
+    const flipLoose = ctx.wallJump?.active
+      ? poseWallJumpGun(this.holder, grip.clone(), this.eyeAt, ctx.wallJump, e, (1 - this.load) * (1 - turn.lift))
+      : 0;
     /* 🔫 C117: a sprint, and the gun's own weight as you set off, strafe, jump and land; all of it gone down the sights */
     this.bodyMoves(ctx, dt);
-    const glide = 1 - (ctx.slide?.blend ?? 0);
+    const glide = (1 - (ctx.slide?.blend ?? 0)) * (1 - (ctx.wallJump?.blend ?? 0));
     poseAboutGrip(this.holder, grip, sprintPose(this.sprint, this.stride, this.fit.long), free * glide);
-    poseAboutGrip(this.holder, grip, this.weight.step(dt, this.pace.x, this.pace.y, this.pace.z, heavy), (1 - e) * (1 - .6 * this.load) * (1 - turn.lift));
+    poseAboutGrip(this.holder, grip, this.weight.step(dt, this.pace.x, this.pace.y, this.pace.z, heavy), (1 - e) * (1 - .6 * this.load) * (1 - turn.lift) * (1 - (ctx.wallJump?.blend ?? 0)));
     if (this.follow) {
       const on: Parameters<typeof gunArms>[4] = !timed && !this.pumpRest ? this.follow : {
         now: p => this.pumpRest && p === this.fit.off ? this.follow!.now(p).add(this.follow!.boltHandle()!.sub(this.pumpRest)) : this.follow!.now(p),
@@ -1597,7 +1602,7 @@ export class GunPlay {
       gunArms(this.right, this.left, this.holder, this.fit, on, e, contact, this.load, turn, bolt, beat);
       // reach() rebuilds the arm from the clip each frame, so the tuck never accumulates.
       const leftBusy = Math.max(contact, bolt?.side === "left" ? bolt.amount : 0);
-      const drop = tuck * (1 - leftBusy);
+      const drop = Math.max(tuck, flipLoose * 0.12) * (1 - leftBusy);
       this.left.group.position.y -= drop;
       this.left.group.position.z += drop * .35;
       /* 🎯 WIRE_ADS_RECOIL (J: "guns are covered and colliding with left hand too much"): the support hand kept off the
@@ -1658,7 +1663,7 @@ export class GunPlay {
     this.drawHud(ctx);
     return this.state.refilling || pieces || kicking || turning || falling || !!this.demo || this.live.some((f) => f.kind !== "case" || (f.vel?.lengthSq() ?? 0) > 0) || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.quick > 0 || this.trigger.active
       /* 🔫 C117: a click waiting, brass on its way, a barrel still smoking, the breath down the sights, the gun catching up */
-      || this.queued >= 0 || this.brassDue.length > 0 || this.heat >= .22 || (this.shown && e > 0) || this.sprint > 0 || !this.weight.still;
+      || this.queued >= 0 || this.brassDue.length > 0 || this.heat >= .22 || (this.shown && e > 0) || this.sprint > 0 || !this.weight.still || !!ctx.wallJump?.active;
   }
 
   /** 🔫 C117: how far back the slide stands now, past what its own clip does: a stroke where a gun has none, held open on the last

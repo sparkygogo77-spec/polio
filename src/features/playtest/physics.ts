@@ -13,6 +13,7 @@
 
 import { SLIDE, canWaterRun, stepTitanfallSlide, useModPhysics } from "../play/modPhysics.ts";
 import { aboveLandingThreshold, usePowerSlam } from "../play/powerSlam.ts";
+import { canWallJump, createWallJumpState, detectWall, useWallJump, wallJumpVelocity, type WallJumpState } from "../play/wallJump.ts";
 export { SLIDE };
 import { jumpGate, jumped, newJumpGate, type JumpGate } from "./controls.ts";
 
@@ -252,6 +253,10 @@ export type Input = {
   /** The sandbox opts in per player. The dedicated movement lab keeps its power demo. */
   superSpeed?: boolean;
   slideEnabled?: boolean; waterRunEnabled?: boolean;
+  /** Wall-jumping enabled (defaults to useWallJump store). */
+  wallJumpEnabled?: boolean;
+  /** Explicit fresh wall-jump press (never eaten by leftover Space tail across 20Hz ticks). */
+  wallJumpPress?: boolean;
   /** Shift: crouch (and down, when flying). */
   crouch?: boolean;
   /** Left mouse held: web swing. */
@@ -300,6 +305,12 @@ export type Player = {
   sprintTime: number;
   /** 🎮 PLAYFEEL: in the air from a super jump (the mod's air until it lands, not the game's). */
   superAir?: boolean;
+  /** 🧗 Wall-jump airborne momentum carry (low horizontal drag until touchdown). */
+  wallAir?: boolean;
+  /** True while airborne next to a jumpable wall with chains remaining. */
+  wallReady?: boolean;
+  /** Wall-jump state: chain count, last wall face, cooldown, live contact and latest trigger event. */
+  wallJump: WallJumpState;
   /** Highest point since leaving the ground (the drop sizes the crater). */
   peak: number;
   /** A landing under way (E1 crater, DISSOLVE slide, D0 stop, L4 soft, H6 slam): seconds still held, crater radius. */
@@ -319,7 +330,7 @@ export type Player = {
    *  draws), and what the last step showed (a change since is someone else's: a respawn, a hand-over). */
   clock: { acc: number; prev: Vec3; at: Vec3; shownPos: Vec3; shownVel: Vec3 };
   /** Keys seen down since the last tick. */
-  seen: { fire: boolean; zip: boolean; flip: boolean; jump: boolean; crouch: boolean };
+  seen: { fire: boolean; zip: boolean; flip: boolean; jump: boolean; crouch: boolean; wallJump?: boolean };
   /** Ticks before holding Space jumps again (the game's noJumpDelay). */
   jumpDelay: number;
   /** 🫨 FEELPACK: coyote time and the jump buffer (controls.ts `jumpGate`). */
@@ -470,6 +481,7 @@ export function newPlayer(pos: Vec3, yaw = 0, pitch = 0): Player {
     dm: [0, 0, 0], clock: { acc: 0, prev: [...pos] as Vec3, at: [...pos] as Vec3, shownPos: [...pos] as Vec3, shownVel: [0, 0, 0] },
     seen: { fire: false, zip: false, flip: false, jump: false, crouch: false }, jumpDelay: 0, jumpGate: newJumpGate(), gScale: 1, slide: null, wasShift: false, wasSprint: false,
     moved: [0, 0, 0], perch: 0, pulling: 0, zipFly: 0, inWater: false, eyesUnder: false, swimming: false,
+    wallJump: createWallJumpState(), wallReady: false, wallAir: false,
   };
 }
 
@@ -577,7 +589,7 @@ export function step(world: World, p: Player, input: Input, dt: number) {
 
   /* Keys seen down at any step since the last tick count at the next tick (a quick tap between ticks is not lost). */
   const s = p.seen;
-  s.fire ||= !!input.fire; s.zip ||= !!input.zip; s.flip ||= !!input.flip; s.jump ||= !!input.jump; s.crouch ||= !!input.crouch;
+  s.fire ||= !!input.fire; s.zip ||= !!input.zip; s.flip ||= !!input.flip; s.jump ||= !!input.jump; s.crouch ||= !!input.crouch; s.wallJump ||= !!input.wallJumpPress;
 
   /* Anything outside that moved the feet or set a speed since the last step (a respawn, a hand-over, the sandbox's
      smooth ground) moves the tick state with it. */
@@ -591,8 +603,8 @@ export function step(world: World, p: Player, input: Input, dt: number) {
   while (c.acc >= TICK - 1e-9) {
     c.acc -= TICK;
     c.prev = [...p.pos] as Vec3;
-    tick(world, p, { ...input, fire: s.fire, zip: s.zip, flip: s.flip, jump: s.jump, crouch: s.crouch });
-    s.fire = s.zip = s.flip = s.jump = s.crouch = false;
+    tick(world, p, { ...input, fire: s.fire, zip: s.zip, flip: s.flip, jump: s.jump, crouch: s.crouch, wallJumpPress: s.wallJump });
+    s.fire = s.zip = s.flip = s.jump = s.crouch = s.wallJump = false;
   }
   c.at = [...p.pos] as Vec3;
   const k = Math.max(0, Math.min(1, c.acc / TICK));
@@ -760,9 +772,20 @@ function tick(world: World, p: Player, input: Input) {
     if (!input.jump) p.jumpDelay = 0; else if (p.jumpDelay > 0) p.jumpDelay--;
     const speed = p.crouching ? T.crouch : !p.sprinting ? T.walk : input.superSpeed === false ? T.sprint : superSpeedOf(p);
     const fast = p.sprinting && speed > T.sprint + 1e-6;
+    const wallCfg = useWallJump.getState();
+    const wallEnabled = input.wallJumpEnabled ?? wallCfg.enabled;
+    if (p.wallJump.cooldownTicks > 0) p.wallJump.cooldownTicks--;
+    const wallContact = (!p.onGround && !p.onMoon && !locked && !onLine)
+      ? detectWall((x, y, z) => world.solid(x, y, z), p.pos, heightOf(p), p.yaw)
+      : null;
+    p.wallJump.contact = wallContact;
+    p.wallReady = canWallJump(p.wallJump, wallContact, { enabled: wallEnabled, maxChains: wallCfg.maxChains });
+
     /* 🫨 FEELPACK: a press just after walking off an edge (coyote time) or just before landing (the buffer) jumps too. */
     const gate = jumpGate(p.jumpGate, p.onGround, jumpPress, dot(dm, upNow) > 1e-4 || onLine);
+    let didGroundJump = false;
     if (!locked && p.jumpDelay === 0 && (gate.late || (p.onGround && (gate.early || jumpPress || (input.jump && !p.crouching))))) {
+      didGroundJump = true;
       jumped(p.jumpGate);
       let v = T.jump;
       if (p.crouching && armed) {
@@ -775,6 +798,30 @@ function tick(world: World, p: Player, input: Input) {
       dm = add(dm, scale(upNow, Math.max(v * dt, vUp) - vUp));
       if (p.sprinting && !(p.crouching && armed) && !fast) dm = add(dm, scale(fwd, MC.sprintJump * dt));
       p.jumpDelay = VANILLA.jumpDelay; p.charge = 0;
+    } else if (!didGroundJump && !locked && (jumpPress || !!input.wallJumpPress) && p.wallReady && wallContact) {
+      /* 🧗 Wall-jump kick-off: higher launch + strong momentum toward where you jumped, with chain tracking & flip trigger. */
+      const nextVel = wallJumpVelocity(scale(dm, 20), wallContact, fwd, wish, wallCfg);
+      dm = scale(nextVel, dt);
+      p.wallJump.chainsUsed++;
+      p.wallJump.lastWallKey = wallContact.wallKey;
+      p.wallJump.cooldownTicks = 4;
+      p.wallJump.lastEvent = {
+        id: p.wallJump.nextId++,
+        at: p.time,
+        side: wallContact.side,
+        spinSign: wallContact.spinSign,
+        chain: p.wallJump.chainsUsed,
+        normal: wallContact.normal,
+      };
+      p.wallAir = true;
+      p.wallReady = false;
+      p.slide = null;
+      p.jumpDelay = 4;
+      p.charge = 0;
+      p.note = p.wallJump.chainsUsed > 1 ? `wall jump ×${p.wallJump.chainsUsed}` : "wall jump";
+    } else if (!p.onGround && p.wallReady && wallContact && dm[1] < -wallCfg.wallSlideCap * dt) {
+      /* Gentle foot-plant wall friction while falling next to a jumpable wall. */
+      dm = [dm[0], -wallCfg.wallSlideCap * dt, dm[2]];
     }
     if (locked) {
       if (p.onGround && p.landing?.kind === "slide") {
@@ -789,10 +836,11 @@ function tick(world: World, p: Player, input: Input) {
       const vUp = dot(dm, upNow), along = sub(dm, scale(upNow, vUp));
       dm = add(scale(towards(scale(along, 20), scale(wish, speed), GROUND_ACCEL * dt), dt), scale(upNow, vUp));
       keepH = 1;
-    } else if (!p.onGround && (p.superAir || p.onMoon) && !onLine) {
-      /* The mod's own air after a super jump (and near the moon): steer airSteer, drag dragPerTick. */
+    } else if (!p.onGround && (p.superAir || p.wallAir || p.onMoon) && !onLine) {
+      /* The mod's own air after a super jump / wall jump (and near the moon): steer airSteer, keep horizontal momentum. */
       dm = add(dm, scale(wish, T.airSteer * dt * dt));
-      keepH = T.dragPerTick; keepY = T.dragPerTick;
+      keepH = T.dragPerTick;
+      keepY = p.wallAir && !p.superAir && !p.onMoon ? VANILLA.fallKeep : T.dragPerTick;
     } else {
       /* The game's push (LivingEntity.travel → moveRelative): on the ground the movement speed, in the air 0.02 (0.026
          sprinting), along the keys; then the drag of the ground under you (or the air) after the move. */
@@ -929,7 +977,21 @@ function tick(world: World, p: Player, input: Input) {
       p.onLandingImpact({ speed: stride / dt, dirXZ, pos: [...p.pos] });
     }
   }
-  if (p.onGround) p.superAir = false;
+  if (p.onGround || wet || p.flying || p.onMoon) {
+    p.superAir = false;
+    p.wallAir = false;
+    p.wallReady = false;
+    p.wallJump.chainsUsed = 0;
+    p.wallJump.lastWallKey = null;
+    p.wallJump.contact = null;
+  } else if (!p.landing) {
+    /* Refresh wall readiness after movement so Space immediately knows if a wall is in reach on the next frame. */
+    const wallCfgNow = useWallJump.getState();
+    const wallEnabledNow = input.wallJumpEnabled ?? wallCfgNow.enabled;
+    const afterContact = detectWall((x, y, z) => world.solid(x, y, z), p.pos, heightOf(p), p.yaw);
+    p.wallJump.contact = afterContact;
+    p.wallReady = canWallJump(p.wallJump, afterContact, { enabled: wallEnabledNow, maxChains: wallCfgNow.maxChains });
+  }
   if (p.onGround && !p.landing) p.peak = p.pos[1];
 }
 
