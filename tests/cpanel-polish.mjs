@@ -12,6 +12,7 @@ const dots=await import("../src/features/agents/coordpanel/taskDots.ts");
 const live=await import("../src/features/agents/replies/coordLive.ts");
 const graph=await import("../src/features/agents/graph/tokenLay.ts");
 const lanes=await import("../src/features/agents/lanes.ts");
+const senders=await import("../src/features/agents/coordpanel/senderName.ts"), groupModel=await import("../src/features/agents/coordpanel/groupChatModel.ts");
 
 const now = Date.now(), at = new Date(now).toISOString();
 const ids = ["antigravity-neon-1", "neon:alpha", "neon:beta"];
@@ -31,6 +32,9 @@ const slides = [round,round,{...round,id:"chosen",r:{...round.r,chosen:"A"}},
 // Compile the actual client components in memory. Substitute the browser stores and
 // network hooks so both entry points can be rendered without a running Helper.
 const modules = {
+  "../coordpanel/senderName":senders, "./senderName":senders, "../coordpanel/groupChatModel":groupModel, "./groupChatModel":groupModel,
+  "../since":{sinceStart:()=>({}),pollHelper:()=>()=>{},readSince:async()=>null},
+  "./UsageStrip":{useUsageFeed:()=>({raw:null,index:new Map()}),UsageStrip:()=>null},
   "../panel/textPrefs":prefs,
   "../panel/MessageWords":{MessageWords:({children})=>children},
   react:React, "react/jsx-runtime":jsx, "../graph/tokenLay":graph, "../lanes":lanes,

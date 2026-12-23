@@ -11,6 +11,7 @@ import { useAnswers } from "../replies/NoteTicks";
 import { HELPER_ORIGIN } from "../context";
 import { keepSentNotes, loadSentNotes, useSentNotes } from "../coordpanel/sentNotes";
 import { saveSmall } from "@/core/keepSmall";
+import { chatName, senderName } from "../coordpanel/senderName";
 import { EFFORT_INFO, MODEL_INFO, bubbleColorFor, effortOf, loadBubbleColors, modelKeyOfWords, type ColorMap } from "../coordpanel/groupChatModel";
 
 const key = "polio.group.style.v1";
@@ -92,18 +93,21 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
    }catch{notify("Delivery unconfirmed. Check the inbox before retrying.")}
    finally{sending.current=false;setBusy(false)}
  }
+ const chatOf=(id?:string)=>id?feed?.coordinators.flatMap(c=>c.chats).find(c=>c.id===id||c.code?.toLowerCase()===id.toLowerCase()):undefined;
+ const isNeon=(who:string)=>modelKeyOfWords(who)==="neon";
  const rows=[
   ...events.map(e=>({id:"agent-"+e.index,thread:e.id,n:0,at:e.at,who:e.id,text:e.task+"\n"+e.detail,meta:e.model+" · "+e.state})),
   ...sent.map(n=>({id:n.id,thread:rootOf(n.text)||n.id,at:n.at,who:"You",text:n.text,meta:n.to?.label||"Sent",n:0})),
   ...(answers??[]).map(a=>{
-   const who=/^Astra\b/i.test(a.words)?astraName(a.words):/^Neon\b/i.test(a.words)||/\bneon\b/i.test(a.chats[0]??"")?"Neon":a.chats[0]||"Coordinator";
+   const who=/^Astra\b/i.test(a.words)?astraName(a.words):/^Neon\b/i.test(a.words)||/\bneon\b/i.test(a.chats[0]??"")?chatName(chatOf(a.chats[0]))||"Neon":a.chats[0]?senderName({fromId:a.chats[0],chat:chatOf(a.chats[0])}).name:"Coordinator";
    const sentNote=sent.find(n=>n.replyNumber===a.n||n.at===a.at);
    return {id:"#"+a.n,n:a.n,thread:rootOf(a.words)||(sentNote&&(rootOf(sentNote.text)||sentNote.id))||"#"+a.n,at:a.at,who,text:a.words.replace(/^Astra(?: A\d+)? · /i,""),meta:"#"+a.n+(a.done?" · Done":" · Open")};
   })
  ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
  const speakers=Array.from(new Set([name,"Neon",MODEL_INFO.opus.name,"You",...active.map(a=>a.name),...rows.map(r=>r.who)]));
  const [person,pick]=React.useState(name);
- const style=(who:string)=>styles[who]??defaults(who,models);
+ /* A colour J saved for plain "Neon" still counts for a Neon that now reads by its own name. */
+ const style=(who:string)=>styles[who]??(isNeon(who)?styles.Neon:undefined)??defaults(who,models);
  const edit=(patch:Partial<Style>)=>{
    const next={...styles,[person]:{...style(person),...patch}};
    setStyles(next);saveSmall(key,JSON.stringify(next));
@@ -177,8 +181,8 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
   {notice&&<div role="status" style={{color:"#90e9dc",padding:5}}>{notice}</div>}
   <div style={{maxHeight:"33vh",overflowY:"auto",overscrollBehavior:"contain"}}>
    {shown.slice(0,limit).map(r=><details key={r.id} data-speaker={priv?"":r.who} open style={{margin:"6px 0",marginLeft:r.who==="You"?"8%":0,marginRight:r.who==="You"?0:"8%",padding:"5px 8px",background:"#1b2739",borderRadius:8}}>
-     <summary style={{cursor:"pointer",borderLeft:"3px solid "+style(r.who).color,paddingLeft:6}}><Effort text={r.text+" "+r.meta}/>{tag(r.who,r.who==="You"?"●":r.who==="Neon"?"◆":/opus/i.test(r.who+r.meta)?MODEL_INFO.opus.icon:"✦")} <small style={{color:"#bfcce1"}}>{scrub(priv,r.meta)} · {new Date(r.at).toLocaleString()}</small></summary>
-     <div style={{overflowWrap:"anywhere",whiteSpace:"pre-wrap",color:r.who==="Neon"?style(r.who).color:undefined}}><MessageWords mine={r.who==="You"}>{scrub(priv,r.text)}</MessageWords></div>
+     <summary style={{cursor:"pointer",borderLeft:"3px solid "+style(r.who).color,paddingLeft:6}}><Effort text={r.text+" "+r.meta}/>{tag(r.who,r.who==="You"?"●":isNeon(r.who)?"◆":/opus/i.test(r.who+r.meta)?MODEL_INFO.opus.icon:"✦")} <small style={{color:"#bfcce1"}}>{scrub(priv,r.meta)} · {new Date(r.at).toLocaleString()}</small></summary>
+     <div style={{overflowWrap:"anywhere",whiteSpace:"pre-wrap",color:isNeon(r.who)?style(r.who).color:undefined}}><MessageWords mine={r.who==="You"}>{scrub(priv,r.text)}</MessageWords></div>
      <div style={{display:"flex",gap:5,marginTop:6}}>
        {!thread&&<button type="button" onClick={()=>{openThread(r.thread);notify("");more(25)}}>Reply · {rows.filter(x=>x.thread===r.thread).length}</button>}
        <button type="button" onClick={()=>locate(r.text)}>Locate</button>

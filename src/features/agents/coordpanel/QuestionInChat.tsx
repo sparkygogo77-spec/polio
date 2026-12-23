@@ -12,6 +12,7 @@ import { post } from "../panel/MessageVoid";
 import { ANSWER_URL } from "../Decisions";
 import { HELPER_ORIGIN } from "../context";
 import { iconOf } from "../chatLook";
+import { chatName, labelWithIcon } from "./senderName";
 import { tweakAnswer } from "../askRow";
 import { useChatColour } from "../chatTone";
 import { DeleteQuestion } from "../inbox/DeleteQuestion";
@@ -96,8 +97,8 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const active = onBoard && shown && shown.id === s.id ? shown.key : sel;
   const chat = s.chat;
   /* 🎨 CHATLOOK: who asks, by its own icon (a colour emoji) and in its own colour. */
-  const identity = [chat?.id, chat?.name, chat?.model, s.who].join(" ");
-  const from = /^neon:|astra|codex/i.test(identity) ? "✦ Astra" : /neon|gemini/i.test(identity) ? "⚡ Neon" : /opus/i.test(identity) ? "🟠 Opus" : chat ? [chat.emoji ? iconOf(chat.emoji) : "", chat.code || chat.name].filter(Boolean).join(" ") : s.who;
+  const called = chatName(chat) || s.who;
+  const from = chat?.emoji && called ? `${iconOf(chat.emoji)} ${called}` : labelWithIcon(chat?.id ?? s.who, called, chat?.model);
   const fromTone = tones ?? "#ffd479";
   const link = chat ? openChatLink(chat.id) : "";
   const letter = (k: number) => { const o = options[k]; if (o) onShow(at, o.key); };
