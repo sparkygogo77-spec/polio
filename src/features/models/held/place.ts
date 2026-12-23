@@ -162,12 +162,53 @@ export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kic
   holder.updateMatrix();
 }
 
+type RearMesh = { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4 };
+
+/** Project the faces crossing the sight line onto Y. A wide clamp can block
+ * the entire slice even when none of its vertices are near the middle. */
+function rearSection(meshes: RearMesh[], z: number, bounds: THREE.Box3) {
+  const bands: [number, number][] = [];
+  const triangle = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  for (const { geometry, matrix } of meshes) {
+    const p = geometry.getAttribute("position"), index = geometry.index;
+    if (!p) continue;
+    const count = index?.count ?? p.count;
+    for (let i = 0; i + 2 < count; i += 3) {
+      for (let j = 0; j < 3; j++) {
+        triangle[j]!.fromBufferAttribute(p, index ? index.getX(i + j) : i + j).applyMatrix4(matrix);
+      }
+      let lo = Infinity, hi = -Infinity;
+      for (let j = 0; j < 3; j++) {
+        const a = triangle[j]!, b = triangle[(j + 1) % 3]!;
+        if (a.z !== z && (a.z < z) === (b.z < z)) continue;
+        const y = a.z === z ? a.y : a.y + (b.y - a.y) * (z - a.z) / (b.z - a.z);
+        lo = Math.min(lo, y);
+        hi = Math.max(hi, y);
+      }
+      if (lo <= hi) bands.push([lo, hi]);
+    }
+  }
+  const h = bounds.max.y - bounds.min.y;
+  let top = -Infinity, gap = 0, center: number | undefined;
+  for (const [lo, hi] of bands.sort((a, b) => a[0] - b[0])) {
+    const mid = (lo + top) / 2;
+    // Ignore seams and spaces under the tower. Low pistol notches are open above.
+    if (h > 0.02 && mid >= bounds.min.y + h * 0.5 && lo - top > Math.max(gap, 0.003)) {
+      gap = lo - top;
+      center = mid;
+    }
+    top = Math.max(top, hi);
+  }
+  return { center, gap, top, z };
+}
+
 /** Read edited boxes in holder space, before hand sway or camera projection.
  * Transform each local box once so rotating the wrist cannot inflate its bounds. */
 export function sightLine(root: THREE.Object3D, fit: GunFit) {
   const front = new THREE.Box3(), rear = new THREE.Box3(), iron = new THREE.Box3();
   const receiver = new THREE.Box3(), optic = new THREE.Box3(), reticle = new THREE.Box3();
   const matrix = new THREE.Matrix4(), box = new THREE.Box3();
+  const rearMeshes: RearMesh[] = [];
   root.traverseVisible(node => {
     if (!(node instanceof THREE.Mesh)) return;
     let target: THREE.Box3 | undefined;
@@ -190,25 +231,37 @@ export function sightLine(root: THREE.Object3D, fit: GunFit) {
       matrix.premultiply(part.matrix);
     }
     target.union(box.copy(geometry.boundingBox).applyMatrix4(matrix));
+    if (target === rear) rearMeshes.push({ geometry, matrix: matrix.clone() });
   });
   const top = (b: THREE.Box3) => b.getCenter(new THREE.Vector3()).setY(b.max.y);
-  const rearAim = (b: THREE.Box3) => {
-    const h = b.max.y - b.min.y;
-    return b.getCenter(new THREE.Vector3()).setY(h > 0.02 ? b.min.y + h * 0.58 : b.min.y + h * 0.72);
-  };
   const axis = new THREE.Vector3(1, 0, 0);
-  if (!reticle.isEmpty()) return { point: reticle.getCenter(new THREE.Vector3()), axis, hasOptic: true };
-  if (!optic.isEmpty()) return { point: optic.getCenter(new THREE.Vector3()), axis, hasOptic: true };
-  if (!rear.isEmpty() && !front.isEmpty()) {
-    const point = rearAim(rear);
-    const frontY = (rear.max.y - rear.min.y) > 0.02 ? point.y : Math.min(front.max.y, point.y);
-    const frontPt = front.getCenter(new THREE.Vector3()).setY(frontY);
-    const delta = frontPt.sub(point);
-    if (delta.x > 1e-6) axis.copy(delta).normalize();
-    return { point, axis, hasOptic: false };
+  if (!reticle.isEmpty()) return { point: reticle.getCenter(new THREE.Vector3()), axis, hasOptic: true, measured: true };
+  if (!optic.isEmpty()) return { point: optic.getCenter(new THREE.Vector3()), axis, hasOptic: true, measured: true };
+  if (!rear.isEmpty()) {
+    const point = rear.getCenter(new THREE.Vector3()), h = rear.max.y - rear.min.y;
+    const frontPt = front.isEmpty() ? null : top(front);
+    let section = rearSection(rearMeshes, point.z, rear);
+    // A side knob can skew the rear box. Try the post's plane within the central slice.
+    const slice = Math.max(0.004, (rear.max.z - point.z) * 0.35);
+    if (h > 0.02 && frontPt && Math.abs(frontPt.z - point.z) <= slice && Math.abs(frontPt.z - point.z) > 1e-6) {
+      const post = rearSection(rearMeshes, frontPt.z, rear);
+      if (post.gap > section.gap) section = post;
+    }
+    point.z = section.z;
+    point.y = section.center ?? rear.min.y + h * 0.72;
+    // Paired solid blades align at their tips. Keep a hood with a long
+    // under-barrel lug level with the aperture, regardless of its base.
+    const blades = section.center === undefined && section.top >= rear.max.y - 1e-6 &&
+      frontPt && front.max.y - front.min.y <= 1.5 * h;
+    if (blades) point.y = rear.max.y;
+    if (frontPt && frontPt.x > point.x + 1e-6) {
+      if (!blades) frontPt.y = point.y;
+      axis.subVectors(frontPt, point).normalize();
+    }
+    return { point, axis, hasOptic: false, measured: true };
   }
-  const bounds = [front, rear, iron, receiver].find(b => !b.isEmpty());
-  return { point: bounds ? top(bounds) : v3(fit.sight), axis, hasOptic: false };
+  const bounds = [front, iron, receiver].find(b => !b.isEmpty());
+  return { point: bounds ? top(bounds) : v3(fit.sight), axis, hasOptic: false, measured: false };
 }
 
 /** Apply once after Hands.pose resets the group. Move both arms with the gun.
@@ -229,5 +282,5 @@ export function posePreviewGun(group: THREE.Group, holder: THREE.Group, root: TH
   group.position.x += (-point.x - group.position.x) * blend;
   group.position.y += (-point.y - group.position.y) * blend;
   // A long receiver can put the rear post behind the near plane even with a centered axis.
-  group.position.z -= Math.max(0, point.z + 0.12) * blend;
+  group.position.z -= Math.max(0, group.position.z + point.z + 0.12) * blend;
 }
