@@ -40,11 +40,16 @@ export function showcaseState(this: ModelStage) {
 
 export function fly(this: ModelStage, mode: FlyMode = "fly"): boolean {
   /* 🎬 ANIMPLAY: Play (walk) is seen through the game's field of view (70° unless J chose another); Fly keeps the view it left. */
-  if (this.flyer?.on) { this.flyer.setMode(mode); this.flyer.play = mode === "walk"; this.flyer.fov = mode === "walk" ? keptFov() : this.flyer.start?.fov ?? null; this.isDirty = true; this.onChange(); return true; }
+  if (this.flyer?.on) { this.flyer.setMode(mode); this.flyer.fov = mode === "walk" ? keptFov() : this.flyer.start?.fov ?? null; this.isDirty = true; this.onChange(); return true; }
   const p = this.camera.position.clone(), q = this.camera.quaternion.clone(), fov = this.camera.fov;
   /* 🎥 SANDCAM (🧫 SIMTEST: Fly, Held and Rig started 0.6 blocks up inside a dirt block): in a sandbox the flight starts
      in open air, never inside a block, a creature or under the ground. */
-  if (this.world) { let n = 0; while (n < 400 && (this.solidAt(p) || this.inBody(p))) { p.y += 0.5; n++; } }
+  if (this.world) {
+    // solidAt also treats open space below the highest roof as terrain.
+    const w = this.oneWorld();
+    const blocked = () => w.solid(p.x, p.y, p.z) || (p.y >= w.heightAt(p.x, p.z) && this.solidAt(p));
+    for (let n = 0; n < 400 && (blocked() || this.inBody(p)); n++) p.y += 0.5;
+  }
   this.flyFollow = this.follow;
   /* A game camera hands over its place and look; the body's head shows again (you left it). */
   if (this.follow) { this.hideOwnHead(false); this.aimOverlay?.hide(); this.follow = null; }
@@ -55,6 +60,7 @@ export function fly(this: ModelStage, mode: FlyMode = "fly"): boolean {
   this.controls.enabled = false;
   this.flyer ??= new Flyer(this.renderer.domElement, () => { this.isDirty = true; if (!this.loop.running) this.wakeLoop(); });
   this.flyer.begin(this.camera, this.controls.target.clone(), mode);
+  this.flyer.edits = kits.get(this)?.edits ?? null;
   this.flyer.fov = mode === "walk" ? keptFov() : null;
   this.rest(false);
   this.isDirty = true;
@@ -118,7 +124,10 @@ export function playDress(this: ModelStage) {
   if (kit) {
     /* 🌫 SANDREAL3: while the first-person lab rides on this Play, its arm is the one on screen. */
     kit.show(playing && !this.labRider());
-    if (this.flyer) this.flyer.kit = playing ? kit : null;
+    if (this.flyer?.on) {
+      this.flyer.kit = playing ? kit : null;
+      this.flyer.edits = kit.edits;
+    }
   }
   if (kit && playing && this.flyer) {
     const now = performance.now();

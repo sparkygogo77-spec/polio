@@ -97,14 +97,17 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
       const k = `${st?.follow ?? ""}|${st?.ownCameras().join(",") ?? ""}|${fl ?? ""}|${lk ?? ""}|${pl}|${hd}|${mn}|${!!st?.holding}|${st?.playKit()?.hotbar.held.kind ?? ""}`;
       if (k !== last) { last = k; setFollowState(st?.follow ?? null); setOwn(st?.ownCameras() ?? []); setFlying(fl); setPlay({ on: pl, look: lk }); setRings(!!st?.playRings); setHand(hd); setPlayMenu(mn); setHolding(!!st?.holding); setLantern((st?.playKit()?.hotbar.held.kind ?? "lantern") === "lantern"); }
     };
-    return frameLoop(read);
+    const changed = (e: Event) => { if (e.target === stage()?.renderer.domElement) read(); };
+    window.addEventListener("builder-flight-change", changed);
+    const stop = frameLoop(read);
+    return () => { stop(); window.removeEventListener("builder-flight-change", changed); };
   }, [stage]);
   /* 🔨 ANVIL (J, 11 Dec: "1st person camera button literal gives me the eyes of the gun instead of someone holding and
      weilding the gun"): 1st on an item is you, with it in your hand, at the anvil. */
   const pickFollow = (c: FollowCode | null) => {
     const st = stage();
     if (c === "1P" && st?.holding) { st.land(); return; }
-    if (c === "1P" && st?.holdItem()) { setFlying("walk"); return; }
+    if (c === "1P" && st?.holdItem()) return;
     st?.setFollow(c); setFollowState(c);
   };
   const [holding, setHolding] = React.useState(false);
@@ -118,8 +121,8 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   const toggleFly = React.useCallback((mode: "fly" | "walk" = "fly") => {
     const st = stage();
     if (!st) return;
-    if (st.flyer?.on && st.flyer.mode === mode) { st.land(); setFlying(null); }
-    else { st.fly(mode); setFlying(mode); }
+    if (st.flyer?.on && st.flyer.mode === mode && st.flyer.play === (mode === "walk")) { st.land(); }
+    else { st.fly(mode); }
   }, [stage]);
   React.useEffect(() => {
     let at = { x: -1, y: -1 };
@@ -133,7 +136,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
       const over = document.pointerLockElement === el || (at.x >= 0 && el.contains(document.elementFromPoint(at.x, at.y)));
       if (!over && !st.flyer?.on) return;
       e.preventDefault();
-      if (st.flyer?.on) { st.land(); setFlying(null); } else { st.fly("fly"); setFlying("fly"); }
+      if (st.flyer?.on) st.land(); else st.fly("fly");
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("keydown", key);
@@ -203,10 +206,10 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
           /* 🌍 ONEWORLD (playin.md Not done: "Held still opens Play's own block world"): in a sandbox, Held walks the one
              player through this sandbox's world from right here; pressed again, it lands. */
           if (st) {
-            if (st.flyer?.on && st.flyer.hand) { st.land(); setFlying(null); setHand(false); return; }
+            if (st.flyer?.on && st.flyer.hand) { st.land(); setHand(false); return; }
             st.fly("walk");
             if (st.flyer) st.flyer.hand = true;
-            setFlying("walk"); setHand(true);
+            setHand(true);
             return;
           }
         }}>
@@ -217,10 +220,10 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
         <Bird style={{ width: 12, height: 12 }} />Fly
       </button>
       {flying ? <button type="button" data-model-fly-back="" title="Back to the view you flew from" className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,255,255,.08)" }}
-        onClick={() => { stage()?.land(true); setFlying(null); }}><Undo2 style={{ width: 12, height: 12 }} />Back</button> : null}
+        onClick={() => { stage()?.land(true); }}><Undo2 style={{ width: 12, height: 12 }} />Back</button> : null}
       </span>
       <button type="button" data-model-rig={rigging ? "on" : "off"} aria-pressed={rigging} title="Rig: see the skeleton, pick a bone, pose it, key a clip and save it as a new take" className="tactile inline-flex items-center gap-1"
-        style={{ ...key, background: rigging ? ON : "rgba(255,255,255,.08)" }} onClick={() => { const st = stage(); if (!rigging && st?.flyer?.on) { st.land(); setFlying(null); } if (!rigging) pickFollow(null); setRigging((r) => !r); }}>
+        style={{ ...key, background: rigging ? ON : "rgba(255,255,255,.08)" }} onClick={() => { const st = stage(); if (!rigging && st?.flyer?.on) { st.land(); } if (!rigging) pickFollow(null); setRigging((r) => !r); }}>
         <Bone style={{ width: 12, height: 12 }} />Rig
       </button>
       {rigging ? <React.Suspense fallback={null}><RigBench stage={stage} onClose={endRig} /></React.Suspense> : null}
