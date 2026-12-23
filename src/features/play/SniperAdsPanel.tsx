@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { useSyncExternalStore } from "react";
 import { Button, Segmented, Slider } from "@/core/ui";
 import { boundStage } from "../tune/stageSettings";
 import { useSounds } from "../sound/store";
 import { keptFov } from "../playtest/fov";
 import { throughScope } from "../models/held/scope";
 import { TICK, TUNE, VANILLA } from "../playtest/physics";
+import { openGunSettings, useGunSettings } from "./gunSettings/store";
 import { advanceAds, controls, preset, restoreProfile, sampleAds, sights, sniperSight, type Profile, type Sight } from "./sniperAds";
 
 const storageKey = "polio.play.sniperAds.v1";
@@ -34,26 +34,21 @@ const groups: [string, (keyof Profile)[]][] = [
   ["Gun position", ["tilt", "x", "y", "z"]],
 ];
 
+/** What the search in Gun settings finds these by. */
+export const SNIPER_WORDS = ["sniper scope ads sight profile quick steady", ...groups.flatMap(([title, keys]) => [title, ...keys.map(key => controls[key][0])])].join(" ");
+
+/** 🔧 C129GUNSET: the scope's own numbers, inside Gun settings (Aiming). `embedded`: in there; the lab's window sends you to it. */
 export function SniperAdsPanel({ ads, embedded = false }: { ads: SniperAds; embedded?: boolean }) {
-  useEffect(() => {
-    if (!embedded) return;
-    ads.showInLab(true);
-    return () => ads.showInLab(false);
-  }, [ads, embedded]);
-  const state = useSyncExternalStore(ads.subscribe, ads.snapshot);
-  const sniper = useSyncExternalStore(ads.subscribe, ads.holdsSniper);
+  const state = useSyncExternalStore(ads.subscribe, ads.snapshot, ads.snapshot);
+  const sniper = useSyncExternalStore(ads.subscribe, ads.holdsSniper, ads.holdsSniper);
+  const live = useGunSettings(s => s.live);
   // The lab can stay open while guns change: these sliders do nothing for any other gun.
-  if (!sniper) return embedded ? <p role="status" data-sniper-ads-off="" className="px-1 pb-1 text-fg-muted">Hold a sniper to tune its scope.</p> : null;
+  if (!sniper) return <p role="status" data-sniper-ads-off="" className="px-1 pb-1 text-fg-muted">Hold a sniper to tune its scope.</p>;
+  if (live && !embedded) return <Button size="sm" className="w-full" onClick={() => openGunSettings("aim")}>Open in Gun settings</Button>;
   const sight = state.selected[ads.detected] ?? ads.detected;
   const profile = state.profiles[sight];
   const replace = (p: Profile) => ads.save({ ...state, profiles: { ...state.profiles, [sight]: p } });
-  return <section aria-label="Sniper ADS" className={embedded ? "text-large" : "absolute right-3 top-14 z-20 max-w-[95%] rounded-lg border border-border bg-panel text-large text-fg shadow-xl"}
-    onPointerDown={e => e.stopPropagation()} onWheel={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
-    {!embedded && <Button size="sm" variant="ghost" className="w-full justify-between" aria-expanded={state.open}
-      onClick={() => ads.save({ ...state, open: !state.open })}>
-      Sniper ADS · {sights[sight]} <span>{state.open ? "−" : "+"}</span>
-    </Button>}
-    {(embedded || state.open) && <div className="w-80 max-w-full px-3 pb-3">
+  return <section aria-label="Sniper ADS">
       <Segmented size="xs" aria-label="Active sight profile" options={options} value={sight}
         onChange={v => ads.save({ ...state, selected: { ...state.selected, [ads.detected]: v as Sight } })} />
       <div className="my-2 flex items-center gap-1">
@@ -61,9 +56,9 @@ export function SniperAdsPanel({ ads, embedded = false }: { ads: SniperAds; embe
         {(["Quick", "Steady", "Standard"] as const).map(mode =>
           <Button key={mode} size="xs" onClick={() => replace(preset(sight, mode))}>{mode === "Standard" ? "Reset" : mode}</Button>)}
       </div>
-      <div className="max-h-[52vh] overflow-y-auto overscroll-contain pr-2">
+      <div>
         {groups.map(([title, keys]) => <div key={title} className="border-t border-border py-2">
-          <h3 className="mb-1 font-medium text-accent">{title}</h3>
+          <h4 className="mb-1 font-medium">{title}</h4>
           {keys.map(key => {
             const [label, min, max, step, unit] = controls[key];
             return <div key={key} className="flex items-center gap-2 py-0.5 text-plain">
@@ -74,7 +69,6 @@ export function SniperAdsPanel({ ads, embedded = false }: { ads: SniperAds; embe
           })}
         </div>)}
       </div>
-    </div>}
   </section>;
 }
 
@@ -113,7 +107,7 @@ function bodySounds() {
   };
 }
 
-// One adapter per gun. Only the active first-person sniper owns a panel or modifies movement.
+// One adapter per gun. Only the active first-person sniper darkens the edges or modifies movement.
 export class SniperAds {
   detected: Sight = "sniper_scope";
   private enabled = false;
@@ -123,15 +117,14 @@ export class SniperAds {
   setHeld(on: boolean) {
     if (this.held === on) return;
     this.held = on;
+    if (on && typeof document !== "undefined") void import("./gunSettings/GunSettingsPanel").then(m => m.standGunSettings()).catch(() => { /* the older gun panel stays */ });
     this.listeners.forEach(fn => fn());
   }
   private state?: Settings;
-  private root?: Root;
-  private mount?: HTMLElement;
-  private inLab = false;
-  showInLab(open: boolean) {
-    this.inLab = open;
-    if (this.mount) this.mount.hidden = open;
+  /** The profile in use, as it came. */
+  resetProfile() {
+    const state = this.snapshot(), sight = state.selected[this.detected] ?? this.detected;
+    this.save({ ...state, profiles: { ...state.profiles, [sight]: preset(sight, "Standard") } });
   }
   private edge?: HTMLElement;
   private progress = 0;
@@ -164,18 +157,13 @@ export class SniperAds {
       this.listeners.forEach(fn => fn());
     }
     this.fallbackLens = keptFov();
-    this.root?.render(<SniperAdsPanel ads={this} />);
   }
   attach(host: HTMLElement | null) {
-    if (!this.enabled || !host || this.mount?.parentElement === host) return;
+    if (!this.enabled || !host || this.edge?.parentElement === host) return;
     this.detach();
-    this.mount = document.createElement("div");
     this.edge = document.createElement("div");
     this.edge.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:2;mask-image:radial-gradient(ellipse,transparent 30%,black 78%)";
-    this.mount.hidden = this.inLab;
-    host.append(this.edge, this.mount);
-    this.root = createRoot(this.mount);
-    this.root.render(<SniperAdsPanel ads={this} />);
+    host.append(this.edge);
     this.paint();
   }
   private paint(lens = false) {
@@ -191,12 +179,8 @@ export class SniperAds {
     }
   }
   private detach() {
-    const root = this.root;
-    if (root) queueMicrotask(() => root.unmount());
-    this.root = undefined;
-    this.mount?.remove();
     this.edge?.remove();
-    this.edge = this.mount = undefined;
+    this.edge = undefined;
   }
   hide() {
     this.sounds?.close();
