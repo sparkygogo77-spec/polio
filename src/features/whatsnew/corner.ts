@@ -60,3 +60,10 @@ export function useNewsSpot(el: React.RefObject<HTMLElement | null>, on: boolean
   }, [el, on, shape]);
   return spot;
 }
+
+/** The list's own width with its margin: with less than this beside the open C-Panel, the list has to lie on the panel. */
+const LIST_ROOM = 340;
+export function panelFillsScreen(): boolean {
+  const r = document.querySelector("[data-agents-left]")?.getBoundingClientRect();
+  return !!r && r.width > 0 && r.height > 0 && window.innerWidth - r.width < LIST_ROOM && r.left < window.innerWidth && r.right > 0;
+}
