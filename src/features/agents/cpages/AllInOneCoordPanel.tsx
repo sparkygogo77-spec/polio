@@ -9,6 +9,7 @@
 import { Button, VirtualList } from "@/core/ui";
 import { LayoutControls, LaneSwitch } from "../coordpanel/RedundantPruner";
 import { Conversation } from "./Conversation";
+import { PcLanesBox } from "./PcLanesBox";
 import * as React from "react";
 import { useUsageSnapshot } from "../coordpanel/UsageStrip";
 import { classifyModel, isRunning, models, pct, valid, type Session } from "./modelUsage";
@@ -29,7 +30,7 @@ type UsageChat = Session & {
   to?: string; lastSeen: string; kit: string;
 };
 type Mode = "deck" | "studio" | "rail" | "lanes";
-type BoxId = "live" | "quotas" | "groupchat" | "panes";
+type BoxId = "pclanes" | "live" | "quotas" | "groupchat" | "panes";
 
 const MODE_KEY = "polio.cpanel.allinone.mode.v1";
 const ORDER_KEY = "polio.cpanel.allinone.order.v1";
@@ -39,9 +40,18 @@ const CHAT_H_KEY = "polio.cpanel.allinone.chath.v1";
 type ChatView = "agents" | "notes";
 const EmbeddedChat=React.memo(function EmbeddedChat(){return <Conversation embedded now={Date.now()}/>});
 /** Which area a box is, for the shipped-work edge trace (`polio:highlight-target`). */
-const HIGHLIGHT_OF: Record<BoxId, string> = { live: "live", quotas: "usage", groupchat: "groupchat", panes: "panes" };
-const DEFAULT_ORDER: BoxId[] = ["groupchat", "live", "quotas", "panes"];
+const HIGHLIGHT_OF: Record<BoxId, string> = { pclanes: "pclanes", live: "live", quotas: "usage", groupchat: "groupchat", panes: "panes" };
+const DEFAULT_ORDER: BoxId[] = ["groupchat", "live", "pclanes", "quotas", "panes"];
+/** The order he saved, with any box added since put after the one it follows by default. Null: not an order. */
+export function savedBoxes(raw: unknown): BoxId[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out = DEFAULT_ORDER.filter((x) => raw.includes(x)).sort((a, b) => raw.indexOf(a) - raw.indexOf(b));
+  if (!out.length) return null;
+  DEFAULT_ORDER.forEach((x, i) => { if (!out.includes(x)) out.splice(i ? out.indexOf(DEFAULT_ORDER[i - 1]!) + 1 : 0, 0, x); });
+  return out;
+}
 const BOX_TITLES: Record<BoxId, string> = {
+  pclanes: "All-PC Lanes",
   live: "Live Running LLMs",
   quotas: "All-Model Usage & Weekly Quotas",
   groupchat: "All Group Chat",
@@ -100,8 +110,8 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
     try {
       const saved = localStorage.getItem(MODE_KEY) as Mode | null;
       if (saved && ["deck", "studio", "rail", "lanes"].includes(saved)) setMode(saved);
-      const savedOrder = JSON.parse(localStorage.getItem(ORDER_KEY) || "null") as BoxId[] | null;
-      if (Array.isArray(savedOrder) && savedOrder.length === DEFAULT_ORDER.length && DEFAULT_ORDER.every((x) => savedOrder.includes(x))) setOrder(savedOrder);
+      const savedOrder = savedBoxes(JSON.parse(localStorage.getItem(ORDER_KEY) || "null"));
+      if (savedOrder) setOrder(savedOrder);
       const savedFold = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}") as Record<string, boolean>;
       if (savedFold && typeof savedFold === "object") setFolded(savedFold);
       const savedView = localStorage.getItem(CHAT_VIEW_KEY);
@@ -212,6 +222,8 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
         {!isFolded ? body : null}
       </div>
     );
+
+    if (id === "pclanes") return shell("rgba(147,197,253,.35)", null, <PcLanesBox />);
 
     if (id === "live") {
       if (!activeNow.length) return null;

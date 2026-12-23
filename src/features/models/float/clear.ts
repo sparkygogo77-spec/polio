@@ -49,6 +49,18 @@ export function rateSpot(boxes: readonly Span[], host: Span, right: number, w = 
   if (host.right - beside - w >= host.left + 8) { const t = dropUnder(boxes, col(beside), h, host.top, least); if (t <= tall) return { top: t, right: beside }; }
   return { top: Math.min(top, Math.max(least, Math.round(host.bottom - host.top - 56 - h))), right };
 }
+/**
+ * Where the Gun Panel stands (from its host's top left) when the Rounds bar would lie on it: at its own spot while that is
+ * clear, else left of the bar, else under it. `h` is its whole height, not the squeezed one, so the answer does not hop.
+ */
+export function gunSpot(bars: readonly Span[], host: { w: number; h: number }, w: number, h: number, want: { left: number; top: number }, gap = 8): { left: number; top: number } {
+  const on = (s: { left: number; top: number }) => bars.filter((b) => b.right > b.left && b.bottom > b.top && b.left < s.left + w + gap && b.right > s.left - gap && b.top < s.top + h && b.bottom > s.top);
+  const hit = on(want);
+  if (!hit.length) return want;
+  const beside = { left: Math.floor(Math.min(...hit.map((b) => b.left)) - gap - w), top: want.top };
+  if (beside.left >= gap && !on(beside).length) return beside;
+  return { left: want.left, top: Math.min(Math.ceil(Math.max(...hit.map((b) => b.bottom)) + gap), Math.max(want.top, host.h - 40)) };
+}
 /** The boxes of `sel` that are drawn now. */
 export const drawnBoxes = (root: ParentNode, sel: string): DOMRect[] => [...root.querySelectorAll<HTMLElement>(sel)].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
 /** What stands along the bottom of the sandbox: the model bar, the mark bar, the round's moves, Rig's keys, Play's hotbar, the anvil's bar. */

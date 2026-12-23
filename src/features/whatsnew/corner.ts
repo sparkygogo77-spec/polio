@@ -7,7 +7,7 @@
 import * as React from "react";
 import { drawnBoxes, FOOT_BARS, liftOver, type Span } from "@/features/models/float/clear";
 
-const EDGE = 16;
+const EDGE = 16, /** the shortest its list is squeezed to */ LIST_LEAST = 120;
 const PANES = "[data-behaviour-pane],[data-model-pane]";
 export type NewsSpot = { right: number; bottom: number; maxHeight?: number };
 
@@ -15,12 +15,22 @@ export type NewsSpot = { right: number; bottom: number; maxHeight?: number };
 export function newsSpot(W: number, H: number, w: number, h: number, bars: readonly Span[], panes: readonly Span[], tools: readonly Span[] = []): NewsSpot {
   let right = EDGE;
   for (const p of panes) if (p.right > W - right - w && p.left < W - right && p.bottom > H * 0.6 && p.left - 8 - w > W * 0.4) right = Math.round(W - p.left + 8);
-  const col = { left: W - right - w, right: W - right };
-  const bottom = Math.min(liftOver(bars, col, h, H, EDGE), Math.round(H * 0.6));
+  let col = { left: W - right - w, right: W - right };
+  const rise = () => Math.min(liftOver(bars, col, h, H, EDGE), Math.round(H * 0.6));
+  let bottom = rise();
+  /* A tool that reaches too low to stand under (the open Models here box at 1280x800): the corner goes to its left instead.
+     The list counts as its shortest, not as it is now: capped by its own answer it would hop back and forth. */
+  const need = Math.min(h, LIST_LEAST);
+  for (const t of [...tools].sort((a, b) => b.left - a.left)) {
+    if (t.left >= col.right || t.right <= col.left || H - bottom - t.bottom - 8 >= need || t.left - 8 - w < EDGE) continue;
+    right = Math.round(W - t.left + 8);
+    col = { left: W - right - w, right: W - right };
+    bottom = rise();
+  }
   // Cap the scrolling list at the toolbar even after it shrinks. Testing
   // for overlap with its current height would alternate between two sizes.
   const top = Math.max(0, ...tools.filter(b => b.left < col.right && b.right > col.left).map(b => b.bottom));
-  return top ? { right, bottom, maxHeight: Math.max(120, Math.floor(H - bottom - top - 8)) } : { right, bottom };
+  return top ? { right, bottom, maxHeight: Math.max(LIST_LEAST, Math.floor(H - bottom - top - 8)) } : { right, bottom };
 }
 
 /** The spot now, read twice a second while the pill is up. */
