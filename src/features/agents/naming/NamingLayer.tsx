@@ -29,10 +29,11 @@ export function NamingLayer() {
   const [round, setRound] = React.useState(false);
 
   React.useEffect(() => {
-    startLive();
+    const leave = startLive();
     let seen = false;
     try { seen = localStorage.getItem(HELPER_SEEN) === "1"; } catch { /* not this browser */ }
-    return seen ? boardShown() : undefined;
+    const board = seen ? boardShown() : undefined;
+    return () => { board?.(); leave(); };
   }, []);
 
   React.useEffect(() => {

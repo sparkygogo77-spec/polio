@@ -18,36 +18,25 @@ import { create } from "zustand";
 import { useWorkspaceOwner } from "@/core/shell/workspacePages";
 import type { RouteProps } from "@/core/types";
 import { HELPER_ORIGIN } from "../context";
+import { pollHelper } from "../since";
 import { useLive } from "../feed";
 import type { LaneChat, LanesFeed } from "../lanes";
 import { nextPoll, pictureOf, progressOf, rowsOf, shareOf, type RenderRow } from "./renderRows";
 
 export const useLiveRenders = create<{ rows: RenderRow[]; readAt: number }>(() => ({ rows: [], readAt: 0 }));
 
-async function readOnce(origin: string) {
+async function readOnce(origin: string, signal: AbortSignal): Promise<boolean> {
   try {
-    const r = await fetch(`${origin}/lanes/renders`, { cache: "no-store" });
-    if (!r.ok) return;
+    const r = await fetch(`${origin}/lanes/renders`, { cache: "no-store", signal });
+    if (!r.ok) return false;
     useLiveRenders.setState({ rows: rowsOf(await r.json()), readAt: Date.now() });
-  } catch { /* no Helper: keep what we had, it goes stale and drops */ }
+    return true;
+  } catch { return false; /* no Helper: keep what we had, it goes stale and drops */ }
 }
 
 /** Polls while the tile is drawn (its tab in front) and the browser tab visible; quick only while something runs. */
 function useRenderPoll(origin: string) {
-  React.useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null, gone = false;
-    const step = async () => {
-      if (gone) return;
-      const visible = document.visibilityState !== "hidden";
-      if (visible) await readOnce(origin);
-      const wait = nextPoll(useLiveRenders.getState().rows, visible, true) ?? 2_000;
-      if (!gone) timer = setTimeout(step, wait);
-    };
-    void step();
-    const wake = () => { if (document.visibilityState !== "hidden" && timer) { clearTimeout(timer); void step(); } };
-    document.addEventListener("visibilitychange", wake);
-    return () => { gone = true; if (timer) clearTimeout(timer); document.removeEventListener("visibilitychange", wake); };
-  }, [origin]);
+  React.useEffect(() => pollHelper((signal) => readOnce(origin, signal), { every: () => nextPoll(useLiveRenders.getState().rows, document.visibilityState !== "hidden", true) ?? 2_000 }), [origin]);
 }
 
 /** The chat behind a lane code: its emoji, code word and its coordinator's colour. */

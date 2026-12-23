@@ -27,7 +27,7 @@ import { useLive } from "../feed";
 import { openUsage } from "@/features/usage/UsageStrip";
 import { loadOpen, usePeekOpen } from "../coordpanel/peek/store";
 import {
-  LOOKS, LOOK_KEY, LOOK_WORD, PHASE_WORD, STEER_WORD, lineAgents, lineWords, lookOf, modelWords, parseWork, rollAt, span,
+  LOOKS, LOOK_KEY, LOOK_WORD, PHASE_WORD, STEER_WORD, heardAt, isQuiet, isRunningLine, isZombie, keepAgent, lineAgents, lineWords, lookOf, modelWords, parseWork, rollAt, span,
   tally, ticks, tokWords, xAt, type AgentIn, type Direction, type LineAgent as BaseAgent, type Look, type Phase, type SteerMark, type WorkEvent,
 } from "./lineRules";
 
@@ -123,14 +123,6 @@ const useDirSeed = (() => { let seeded: Direction[] | null = null; const subs = 
   return seeded;
 }; })();
 
-/** Which chats the line lists: the coordinator's own, any its Work lines name, and any other heard from in the last 12 hours. */
-export function keepAgent(x: LaneChat, codes: ReadonlySet<string>, runBy: string, now: number): boolean {
-  if (x.archived || x.hidden) return false;
-  if (x.runBy === runBy || codes.has((x.code || x.name).toUpperCase())) return true;
-  const seen = Date.parse(x.lastSeen ?? "");
-  return Number.isFinite(seen) && now - seen < 12 * 3600_000;
-}
-
 type TaskLineProps = {
   coord: LaneChat; chats: readonly LaneChat[]; tones: ReadonlyMap<string, string>; coordTone: string; scrub: Scrub;
   /** The coordinator's task list and background work (HeadTasks), in the same box under the line. */
@@ -155,7 +147,7 @@ function TaskLineOpen({ coord, chats, tones, coordTone, scrub, children }: TaskL
   const events = React.useMemo(() => parseWork(coord.history), [coord.history]);
   const agents = React.useMemo(() => {
     const codes = new Set(events.map((e) => e.code.toUpperCase()));
-    const listed = [coord, ...chats.filter((x) => x.id !== coord.id && keepAgent(x, codes, coord.id, now))];
+    const listed = [coord, ...chats.filter((x) => x.id !== coord.id && keepAgent(x, codes, coord.id, now, { busy: !!nowOf(byId[x.id], now)?.busy, tokens: byId[x.id]?.total }))];
     const ins: (AgentIn & Pick<LineAgent, "tasks" | "toolStatus" | "status">)[] = listed.map((x) => {
       const t = byId[x.id], isCoord = x.id === coord.id;
       const lane = x as LaneChat & WorkFields;
@@ -164,17 +156,19 @@ function TaskLineOpen({ coord, chats, tones, coordTone, scrub, children }: TaskL
       const raw = fields.get(x.id);
       const step = token?.steps.at(-1);
       const tool = live?.busy && step?.kind === "tool" && step.at >= live.since ? step.what : undefined;
-      const status = lane.status || raw?.status || token?.status;
-      const toolStatus = token?.toolStatus || lane.toolStatus || raw?.toolStatus ||
-        token?.statusLine || lane.statusLine || raw?.statusLine;
-      const last = (x.history ?? []).at(-1);
+      const lastAt = heardAt(x);
+      /* 🧟 C128: a "Running …" nobody has touched since is not what it does now */
+      const fresh = (v: string | undefined) => (isRunningLine(v) && isQuiet({ busy: !!live?.busy, lastAt }, now) ? undefined : v);
+      const status = fresh(lane.status || raw?.status || token?.status);
+      const toolStatus = fresh(token?.toolStatus || lane.toolStatus || raw?.toolStatus ||
+        token?.statusLine || lane.statusLine || raw?.statusLine);
       return {
         id: x.id, code: x.code || x.name, label: x.name, emoji: (x.emoji ?? "").trim(), colour: isCoord ? coordTone : tones.get(x.id) ?? "",
         kind: isCoord ? "coordinator" : "lane", pending: x.id.startsWith("pending:"), model: x.model, effort: x.effort,
         busy: !!live?.busy, doing: live?.busy ? live.doing : undefined, since: live?.since, tokens: t?.total, out: t?.out,
         tasks: normalizeTasks(lane.tasks ?? token?.tasks ?? raw?.tasks ?? live?.plan?.items),
         toolStatus: toolStatus || (tool !== live?.doing ? tool : undefined), status,
-        last: x.last, lastAt: last ? Date.parse(last.at) || undefined : undefined,
+        last: x.last, lastAt,
       };
     });
     return lineAgents(ins, events, dirs, now).map((a) => (a.colour ? a : { ...a, colour: hueOf(a.code) }));
@@ -317,7 +311,7 @@ function Whole({ a, scrub }: { a: LineAgent; now: number; scrub: Scrub }) {
 /* ------------------------------------------------------------ compact: one rolling line */
 
 function Compact({ agents, now, scrub }: { agents: LineAgent[]; now: number; scrub: Scrub }) {
-  const roll = agents.filter(a => a.tasks?.length || a.toolStatus || a.status || a.busy || a.latest || a.last);
+  const roll = agents.filter(a => !isZombie(a, !!a.latest, now) && (a.tasks?.length || a.toolStatus || a.status || a.busy || a.latest || a.last));
   const [pinned, setPinned] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState(false);
   const [hover, setHover] = React.useState(false);

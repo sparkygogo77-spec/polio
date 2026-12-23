@@ -7,7 +7,7 @@
 import * as React from "react";
 import { Box, Clapperboard, Globe, Home, Image as ImageIcon, Minimize2, Mountain, X } from "lucide-react";
 import { createPortal } from "react-dom";
-import { asideCss, FORM_WORDS, formRect, HOME_FORMS, type HomeForm } from "./floatPlan";
+import { asideCss, FORM_WORDS, formRect, HOME_FORMS, wideRect, type HomeForm } from "./floatPlan";
 import { Pocket, usePockets, type PocketIcon } from "./pocket/Pocket";
 import { useActions } from "@/core/actions";
 import { useBuilds, kindOf, KIND_WORDS } from "@/features/builds/store";
@@ -238,7 +238,7 @@ function HomeFloat({ things, over, canLeave, children }: { things: OpenThing[]; 
     return () => window.removeEventListener("pointerdown", off, true);
   }, [form, folded, over]);
   if (!box.w) return null;
-  const r = formRect(form, box, folded);
+  const r = !folded && children ? wideRect(box) : formRect(form, box, folded);
   const pick = (f: HomeForm) => { setForm(f); setFolded(f === "H4"); try { localStorage.setItem(FORM_KEY, f); } catch { /* this visit */ } };
   const pane = (id: string) => (id === "models" ? <ModelsPane /> : id === "projects" ? <React.Suspense fallback={null}><ProjectsTier /></React.Suspense> : id === "start" ? <StartPane /> : id === "pages" ? <PagesPane />
     : <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: 12 }}>{things.length ? things.slice(0, 12).map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} />) : <span style={{ color: DIM, font: `500 12px ${SANS}` }}>Nothing is open yet.</span>}</div>);

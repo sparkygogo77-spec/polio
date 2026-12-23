@@ -68,27 +68,28 @@ export function PreviewWindow() {
     parent.appendChild(probe);
     const ro = new ResizeObserver(() => measure());
     const measure = () => {
+      const p = parent.getBoundingClientRect();
+      let need = 0;
       const now = parent.querySelector<HTMLElement>("[data-studio-band][data-band-over]");
       if (now !== band) { if (band) ro.unobserve(band); band = now; if (band) ro.observe(band); }
-      if (!band) { setLift(0); return; }
-      const p = parent.getBoundingClientRect();
-      const b = band.getBoundingClientRect();
-      /*
-       * J: "the preview box must not resize or move when the shelf area
-       * grows", and the shelf is to scroll "clear of the preview box". A band
-       * that grows says how tall it opens to (`data-band-reach`, a CSS length),
-       * and the window stands above that from the start: still while a
-       * category opens, and never over the cards. Grown past it by hand, the
-       * band's own height wins. Read through a hidden probe, so the length is
-       * resolved by the browser exactly as the band's own height is.
-       */
-      const reach = band.dataset.bandReach;
-      let tall = b.height;
-      if (reach) {
-        probe.style.height = reach;
-        tall = Math.max(tall, probe.getBoundingClientRect().height);
+      if (band) {
+        const b = band.getBoundingClientRect();
+        const reach = band.dataset.bandReach;
+        let tall = b.height;
+        if (reach) {
+          probe.style.height = reach;
+          tall = Math.max(tall, probe.getBoundingClientRect().height);
+        }
+        need = Math.max(need, Math.round(p.bottom - (b.bottom - tall)));
       }
-      setLift(Math.max(0, Math.round(p.bottom - (b.bottom - tall))));
+      for (const sel of ["[data-control-console]", "[data-console-outputs]"]) {
+        const el = document.querySelector<HTMLElement>(sel);
+        const r = el?.getBoundingClientRect();
+        if (r && r.width > 0 && r.height > 0 && r.top < p.bottom) {
+          need = Math.max(need, Math.round(p.bottom - r.top));
+        }
+      }
+      setLift(Math.max(0, need));
     };
     measure();
     /* A band comes and goes with the view: looked for again, once a frame at most. */
@@ -184,21 +185,14 @@ export function PreviewWindow() {
         </Tooltip>
       </header>
 
-      {open ? (
+      {open && pageNodes.length > 0 ? (
         <div data-live-scroller="" className={cn("relative overflow-y-auto", size === "l" ? "max-h-[54vh]" : "max-h-[40vh]")} onClickCapture={onPick}>
-          {pageNodes.length ? (
-            /* Drawn at the device's width and zoomed to the window: the box is as
-               tall as the page really draws, where it was sized from a guess
-               that came to 51,343px on a captured page and showed nothing. */
-            <div data-companion-page="" style={{ width: boxW, position: "relative", overflow: "hidden" }}>
-              <div style={{ width, zoom: scale }}>
-                <LiveSite features pageWide={false} pages={pages} nodes={nodes} pageId={activeId} device={device} frameWidth={frameWidth} format={format}
-            look={look} siteName={siteName} shapes={shapes} onNavigatePage={(id) => useStudio.getState().setActivePage(id)} />
-              </div>
+          <div data-companion-page="" style={{ width: boxW, position: "relative", overflow: "hidden" }}>
+            <div style={{ width, zoom: scale }}>
+              <LiveSite features pageWide={false} pages={pages} nodes={nodes} pageId={activeId} device={device} frameWidth={frameWidth} format={format}
+          look={look} siteName={siteName} shapes={shapes} onNavigatePage={(id) => useStudio.getState().setActivePage(id)} />
             </div>
-          ) : (
-            <div className="p-4 text-center text-small text-fg-muted">The narrow version of this page appears here.</div>
-          )}
+          </div>
         </div>
       ) : null}
     </div>

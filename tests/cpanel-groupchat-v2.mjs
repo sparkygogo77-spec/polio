@@ -171,6 +171,90 @@ ok("scroll: bottom detection and padding", () => {
   assert.ok(g.FEED_BOTTOM_PAD >= 20);
 });
 
+console.log("plain cards, @J and origins");
+ok("a card drops the worker's echoed name, model and effort, and says what happened", () => {
+  const p = g.plainSummary;
+  assert.equal(p("BO2 Galil Iron Sights Polish v4 (Opus 5.6 low): The new Galil is built. The sights are fixed."), "The new Galil is built. The sights are fixed.");
+  assert.equal(p("SPEC_GUNS_3D (warm, Opus 5.6 low): Modern Pistol (Opus 5.6 low): The pistol is built."), "The pistol is built.", "said twice, dropped twice");
+  assert.equal(p("Opus 5.6 Low Player-Skin Dr. Doom Builder (Opus 5.6 low): The villain is built."), "The villain is built.");
+  assert.equal(p("Fixed it. Then I ran a check (Opus 5.6 low): green."), "Fixed it. Then I ran a check: green.", "a real sentence is never taken for a header");
+  assert.equal(p("Audit (Opus 5.6 low): ## Verdict: **PASS** for the zombie changes."), "PASS for the zombie changes.");
+  assert.equal(p("Opus 5.6 Low · Triage Fix & Labels: Notes can no longer be hidden."), "Notes can no longer be hidden.");
+  assert.equal(p("SUMMARY: **Zombies have a jaw.**"), "Zombies have a jaw.");
+  assert.equal(p("Doom Powers (Opus 5.6 low): Exit null"), "Doom Powers: stopped before it sent a report.");
+  assert.equal(p("Doom Powers (Opus 5.6 low): Exit 1"), "Doom Powers: stopped with an error (exit 1).");
+  assert.equal(p("Exit null"), "Stopped before it sent a report.", "with no job name in front, the line still starts with a capital");
+  assert.equal(p("JAR Build (Opus 5.6 low): Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted."), "JAR Build: sent only a setup warning, no report.");
+  assert.equal(p(""), "Status updated");
+});
+ok("a card drops headings, tables, code fences, paths and commit numbers", () => {
+  const p = g.plainSummary;
+  assert.equal(p("## C123 report\n\n| a | b |\n|--|--|\n~~~\ncode\n~~~\n- **Guard:** now one loop"), "Guard: now one loop");
+  assert.equal(p("The helper is ready at `agents/neon/safe-remove.mjs:12`. It is committed as `77773ae4f`."), "The helper is ready at safe-remove.mjs. It is committed.");
+  assert.equal(p('Wrote "C:/Users/Josh/Downloads/New folder/a b.md" and C:\\x\\New folder\\c.md today.'), "Wrote a b.md and c.md today.");
+  assert.equal(p("Pushed live (d88e5c1c + 284b35da): grid fixed."), "Pushed live: grid fixed.");
+  assert.equal(p("C126_W1_NM_REPAIR done, C122 is next at https://example.com/a/b.html."), "C126 nm repair done, C122 is next at https://example.com/a/b.html.");
+  assert.equal(p("The .44 fires 1234567 rounds, AR/AK and /snd stay."), "The .44 fires 1234567 rounds, AR/AK and /snd stay.");
+});
+ok("a card never ends mid-word or on a hanging colon", () => {
+  const p = g.plainSummary;
+  const relay = "Safe Remover (Opus 5.6 low): The helper is ready and unlinks every shared folder first. " + "It was tried on four checkouts and each one came away clean. ".repeat(2) + "**Dry run:** it found all 4 links:";
+  assert.equal(p(relay), "The helper is ready and unlinks every shared folder first. It was tried on four checkouts and each one came away clean.");
+  const one = p("word ".repeat(60) + "hal");
+  assert.ok(one.length <= 181 && one.endsWith("word…"), one);
+  assert.equal(g.clipWords("alpha beta: gamma", 12), "alpha beta…");
+  for (const t of ["a", ":", "**", "|", "@J", "((", "C126_W1", "- ", "(".repeat(5000), "@J & ".repeat(2000), "a/".repeat(5000), "a".repeat(20000)]) {
+    const t0 = Date.now(); assert.equal(typeof p(t), "string"); assert.ok(Date.now() - t0 < 500, "slow on " + t.slice(0, 8));
+  }
+});
+ok("the whole text stays readable whenever the card leaves some out", () => {
+  const text = "The guard is fixed. " + "Another thing was looked at closely here. ".repeat(5);
+  assert.equal(g.fullReportOf({ fromId: "opus", text }), text.trim());
+  assert.equal(g.fullReportOf({ fromId: "opus", text: "x", fullReport: "## Verdict: kept" }), "## Verdict: kept");
+});
+ok("@J: found on its own, never in an address or a longer name", () => {
+  for (const t of ["@J look", "ok @j.", "(@J)", "hi @J, pick", "@J's call", "@J — now"]) assert.ok(g.hasJMention(t), t);
+  for (const t of ["me@j.com", "a@J", "@jo", "@J-bot", "@j.dev", "@J2", "J said", "@@j", ""]) assert.ok(!g.hasJMention(t), t);
+  const m = (o) => g.mentionsJ({ fromId: "neon", text: "", ...o });
+  assert.ok(m({ text: "@j pick one" }) && m({ summary: "@J" }) && m({ to: "j" }));
+  assert.ok(!m({ to: "all", text: "done" }) && !m({ fromId: "j", text: "@J" }), "his own notes wait on nobody");
+  assert.deepEqual(g.splitMentions("Hi @j, see me@j.com"), [{ text: "Hi ", mention: false }, { text: "@J", mention: true }, { text: ", see me@j.com", mention: false }]);
+});
+ok("@J survives the condensing: the roll call goes, the ask to J stays", () => {
+  assert.equal(g.plainSummary("@J & C122 Lynx / C123 Mist — Neon Pulse (C126) sync (~50% ctx): All packages are back."), "@J All packages are back.");
+  assert.equal(g.plainSummary("⚡ Neon Kite (C121) -> @J & C124 Nova: New rule is in."), "@J New rule is in.");
+  assert.equal(g.plainSummary("@J & I agree: ship it."), "@J & I agree: ship it.");
+  const late = g.plainSummary("Report (Opus 5.6 low): " + "The first part is finished and checked in full. ".repeat(6) + "@J pick A or B.");
+  assert.match(late, /^The first part.*@J pick A or B\.$/);
+});
+ok("origins: refs, fields, or the note from J it answers", () => {
+  const base = { id: "1", at: at(0), fromId: "opus", text: "t" };
+  assert.deepEqual(g.originsOf(base), []);
+  for (const kind of ["idea", "note", "request", "ask", "markup"]) assert.equal(g.originsOf({ ...base, refs: [{ kind, id: "9", label: "Jaw" }] })[0].label, "Jaw");
+  assert.deepEqual(g.originsOf({ ...base, refs: [{ kind: "round", id: "r", label: "R" }] }), []);
+  const [w] = g.originsOf({ ...base, originRequest: "make the chat make sense" });
+  assert.deepEqual([w.quote, w.ref], ["make the chat make sense", null]);
+  assert.deepEqual(g.originsOf({ ...base, ideaRef: "412" })[0].ref, { kind: "idea", id: "412", label: "412" });
+  const both = g.originsOf({ ...base, originRequest: "jaw should hang", ideaRef: "412" });
+  assert.equal(both.length, 1); assert.deepEqual([both[0].id, both[0].quote, both[0].label], ["412", "jaw should hang", "jaw should hang"]);
+  const same = g.originsOf({ ...base, ideaRef: "9", refs: [{ kind: "idea", id: "9", label: "Jaw", quote: "hang it" }] });
+  assert.equal(same.length, 1); assert.deepEqual([same[0].label, same[0].quote], ["Jaw", "hang it"]);
+  const feed = [{ id: "n", at: at(0), fromId: "j", text: "fix the jaw" }, { id: "p", at: at(1), fromId: "neon", replyTo: "n", text: "Brief" }, { ...base, replyTo: "p" }];
+  assert.equal(g.originsOf(feed[2], new Map(feed.map((x) => [x.id, x])))[0].quote, "fix the jaw");
+  const loop = [{ ...base, id: "a", replyTo: "b" }, { ...base, id: "b", replyTo: "a" }];
+  assert.deepEqual(g.originsOf(loop[0], new Map(loop.map((x) => [x.id, x]))), [], "a loop ends");
+  for (const junk of [5, [], {}, null, true]) assert.doesNotThrow(() => g.originsOf({ ...base, ideaRef: junk, originRequest: junk }));
+  const kept = g.normalizeMessages([{ id: "1", text: "t", originRequest: "a b", ideaRef: "4" }])[0];
+  assert.deepEqual([kept.originRequest, kept.ideaRef], ["a b", "4"]);
+});
+ok("a link with only an id finds J's note by its number or its time, never by guess", () => {
+  const ideas = [{ at: "2026-12-23T19:12:37.000Z", n: 412, words: "make it make sense", lane: "C120" }, { at: "x", words: "other" }];
+  assert.equal(g.ideaWordsFor("412", ideas), "make it make sense");
+  assert.equal(g.ideaWordsFor("idea-412", ideas), "make it make sense");
+  assert.equal(g.ideaWordsFor("2026-12-23T19:12:37.000Z", ideas), "make it make sense");
+  assert.equal(g.ideaWordsFor("C120", ideas), ""); assert.equal(g.ideaWordsFor("41", ideas), ""); assert.equal(g.ideaWordsFor("1", null), "");
+});
+
 console.log("wiring (source)");
 const src = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
 const chat = src("src/features/agents/coordpanel/CoordGroupChat.tsx");
@@ -183,6 +267,10 @@ ok("CoordGroupChat draws colours, effort, details, thumbnails, tabs, threads", (
   /* helpers Conversation.tsx imports stay exported */
   for (const name of ["usePollRows", "StatusLineBadges", "formatStatusLine", "LiveDock", "noteStyle", "FontPicker", "filterStatusEvents", "triggers"])
     assert.match(chat, new RegExp("export (const|function) " + name + "\\b"));
+});
+ok("the classic bubbles draw plain words, the @J pill, badge and filter, and the origin chip", () => {
+  for (const needle of ["plainSummary(m.text)", "<MentionText", "<AtJBadge", "<AtJFilter", "<OriginChips", "atJRing(forJ)", "onlyJ={onlyJ}", "feed={messages}"]) assert.ok(chat.includes(needle), "missing " + needle);
+  assert.ok(!/formatStatusLine\([^)]*\)\)?\.slice/.test(chat), "a quote is never cut mid-word");
 });
 ok("feed scrolls to the very bottom: min-h 0, flex 1, overflow auto, bottom padding", () => {
   const feed = chat.slice(chat.indexOf("data-gc-feed"), chat.indexOf("data-gc-feed") + 900);

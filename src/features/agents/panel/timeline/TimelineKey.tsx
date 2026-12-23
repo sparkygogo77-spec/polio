@@ -17,6 +17,7 @@
 import { ListOrdered } from "lucide-react";
 import * as React from "react";
 import { HELPER_ORIGIN } from "../../context";
+import { pollHelper } from "../../since";
 import { useLive } from "../../feed";
 import type { LaneChat, LanesFeed } from "../../lanes";
 import { afterOf, clock, entriesOf, FILTERS, KIND_MARK, merge, POLL_OPEN_MS, shown, type TimelineFilter, type TimelineRow } from "./timelineRows";
@@ -60,21 +61,20 @@ function TimelinePane({ origin }: { origin: string }) {
   rowsRef.current = rows;
 
   React.useEffect(() => {
-    let gone = false, timer: ReturnType<typeof setTimeout> | null = null;
-    const step = async () => {
-      if (gone) return;
-      if (document.visibilityState !== "hidden") {
-        try {
-          const after = afterOf(rowsRef.current);
-          const r = await fetch(`${origin}/lanes/timeline${after ? `?after=${after - 1000}` : ""}`, { cache: "no-store" });
-          if (r.status === 404) setState("old");
-          else if (r.ok) { const fresh = entriesOf(await r.json()); setState("ok"); if (fresh.length) setRows((have) => merge(have, fresh)); }
-        } catch { setState((s) => (s === "ok" ? s : "off")); }
-      }
-      if (!gone) timer = setTimeout(step, POLL_OPEN_MS);
-    };
-    void step();
-    return () => { gone = true; if (timer) clearTimeout(timer); };
+    let gone = false;
+    const stop = pollHelper(async (signal) => {
+      try {
+        const after = afterOf(rowsRef.current);
+        const r = await fetch(`${origin}/lanes/timeline${after ? `?after=${after - 1000}` : ""}`, { cache: "no-store", signal });
+        if (r.status === 404) { setState("old"); return false; }
+        if (!r.ok) return false;
+        const fresh = entriesOf(await r.json());
+        if (gone) return true;
+        setState("ok"); if (fresh.length) setRows((have) => merge(have, fresh));
+        return true;
+      } catch { if (!gone) setState((s) => (s === "ok" ? s : "off")); return false; }
+    }, { every: POLL_OPEN_MS });
+    return () => { gone = true; stop(); };
   }, [origin]);
 
   const list = shown(rows, filter);

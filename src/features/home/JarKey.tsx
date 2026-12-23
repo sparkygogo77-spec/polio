@@ -11,14 +11,15 @@
 import * as React from "react";
 import { Box, Check, RefreshCw, TriangleAlert, X } from "lucide-react";
 import { HELPER_ORIGIN } from "@/features/agents/context";
+import { pollHelper } from "@/features/agents/since";
 
 const GREEN = "#5be39a", AMBER = "#ffcf6a", RED = "#ff8a8a", TEAL = "#31e3d2", DIM = "#a9b6c8";
 type Status = { ok?: boolean; error?: string; state?: "idle" | "running" | "done" | "failed"; says?: string; steps?: { at: number; words: string }[]; result?: "installed" | "waiting" | "same"; inGame?: string; backup?: string; tests?: string; endedAt?: number; startedAt?: number };
 const URL_NOW = `${HELPER_ORIGIN}/jars/now`;
 
-async function ask(body?: unknown): Promise<Status | null> {
+async function ask(body?: unknown, page: AbortSignal = AbortSignal.timeout(10_000)): Promise<Status | null> {
   try {
-    const r = await fetch(URL_NOW, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const r = await fetch(URL_NOW, body === undefined ? { cache: "no-store", signal: page } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     if (r.status === 404 || r.status === 403) return null;
     return (await r.json()) as Status;
   } catch { return null; }
@@ -35,8 +36,8 @@ export function JarKey() {
   const [s, setS] = React.useState<Status | null>(null);
   const [open, setOpen] = React.useState(false);
   const [refused, setRefused] = React.useState("");
-  const look = React.useCallback(async () => { const r = await ask(); setS(r && r.ok !== false ? r : null); return r; }, []);
-  React.useEffect(() => { void look(); }, [look]);
+  const look = React.useCallback(async (page?: AbortSignal) => { const r = await ask(undefined, page); if (page?.aborted) return null; setS(r && r.ok !== false ? r : null); return r; }, []);
+  React.useEffect(() => { const page = new AbortController(); void look(AbortSignal.any([page.signal, AbortSignal.timeout(10_000)])); return () => page.abort(); }, [look]);
   /* While a build runs, look every 2 s; the card opens by itself when it ends. */
   const running = s?.state === "running";
   React.useEffect(() => {
@@ -47,8 +48,7 @@ export function JarKey() {
   }, [look, running]);
   React.useEffect(() => {
     if (!running) return;
-    const t = window.setInterval(() => { void look().then((r) => { if (r && r.state !== "running") setOpen(true); }); }, 2000);
-    return () => window.clearInterval(t);
+    return pollHelper(async (signal) => { const r = await look(signal); if (r && r.state !== "running") setOpen(true); return !!r; }, { every: 2000, wait: 10_000 });
   }, [running, look]);
   if (!s) return null;
 

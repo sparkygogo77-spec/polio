@@ -19,12 +19,16 @@ import {
   atBottom,
   bubbleColorFor,
   diffLines,
-  modelKeyOf,
+  isOriginRef,
+  mentionsJ,
+  splitMentions,
   type ChatMessage,
   type ChatProfile,
+  type ChatRef,
   type ColorMap,
   type Effort,
   type ModelKey,
+  type Origin,
 } from "./groupChatModel";
 import {
   fmtCompactTokens,
@@ -48,6 +52,9 @@ import { FullReportDrawer } from "./FullReportDrawer";
 const ONE_ROW: React.CSSProperties = { display: "flex", flexWrap: "nowrap", alignItems: "center", minWidth: 0, overflowX: "auto", overflowY: "hidden", scrollbarWidth: "thin", whiteSpace: "nowrap" };
 const countWords = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
+/** J's words behind a note's id; empty when there is no such note. */
+export type FindIdea = (id: string) => Promise<string>;
+
 const MONO = "ui-monospace, Menlo, Consolas, monospace";
 
 const STATUS_STYLE: Record<ItemStatus, { label: string; dot: string; bg: string; border: string }> = {
@@ -66,6 +73,65 @@ const STACK_ICON: Record<StackKind, string> = {
   thread: "💬",
   single: "•",
 };
+
+/** 🔔 J, 23 Dec 2026: "let the chats @ me as coordinator as @J". One gold, for the pill, the card's ring and the filter. */
+export const AT_J_GOLD = "#fbbf24";
+const AT_J_PILL: React.CSSProperties = { display: "inline-block", padding: "0 5px", borderRadius: 999, background: AT_J_GOLD, color: "#1c1300", fontWeight: 900, fontSize: "0.92em", lineHeight: 1.35, whiteSpace: "nowrap" };
+export const atJRing = (on: boolean): React.CSSProperties => (on ? { boxShadow: `0 0 0 1.5px ${AT_J_GOLD}` } : {});
+
+/** A card's words with every @J as a gold pill. */
+export function MentionText({ text }: { text: string }) {
+  return <>{splitMentions(text).map((p, i) => (p.mention ? <mark key={i} data-at-j="" style={AT_J_PILL}>@J</mark> : p.text))}</>;
+}
+export function AtJBadge({ count }: { count?: number }) {
+  return <span data-at-j-badge="" title={count && count > 1 ? `${count} messages here are for you` : "This one is for you"} style={{ ...AT_J_PILL, fontSize: 9.5 }}>@J{count && count > 1 ? ` ×${count}` : ""}</span>;
+}
+export function AtJFilter({ count, on, onToggle }: { count: number; on: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" data-at-j-filter="" aria-pressed={on} onClick={onToggle} title={on ? "Show every message again" : "Show only the messages that say @J"}
+      style={{ flex: "none", padding: "2px 8px", borderRadius: 999, fontSize: 10.5, fontWeight: 900, cursor: "pointer", border: `1px solid ${AT_J_GOLD}${on || count ? "" : "66"}`, background: on ? AT_J_GOLD : AT_J_GOLD + "1a", color: on ? "#1c1300" : AT_J_GOLD, opacity: count || on ? 1 : 0.65 }}>
+      @J · {count}
+    </button>
+  );
+}
+
+/** What J asked for that a card answers. His own words open under the chip; a link with none opens its page, or is looked up. */
+export function OriginChips({ origins, onOpenRef, findIdea }: { origins: readonly Origin[]; onOpenRef?: (ref: ChatRef) => void; findIdea?: FindIdea }) {
+  const [open, setOpen] = React.useState<number | null>(null);
+  const [found, setFound] = React.useState<Record<string, string>>({});
+  const [failed, setFailed] = React.useState(false);
+  if (!origins.length) return null;
+  const shown = open == null ? null : origins[open];
+  const words = shown ? shown.quote || found[shown.id] : "";
+  const press = (o: Origin, i: number) => {
+    if (!o.quote && o.ref && onOpenRef) return onOpenRef(o.ref);
+    setOpen(open === i ? null : i);
+    if (o.quote || found[o.id] || open === i) return;
+    const none = "Your words did not come with this link" + (o.id ? ` (${o.id}).` : ".");
+    if (!findIdea || !o.id) return setFound((f) => ({ ...f, [o.id]: none }));
+    setFailed(false);
+    void findIdea(o.id).then((w) => setFound((f) => ({ ...f, [o.id]: w || none })), () => setFailed(true));
+  };
+  return (
+    <div data-origins="" style={{ display: "flex", flexWrap: "wrap", gap: 4, minWidth: 0 }}>
+      {origins.map((o, i) => {
+        const opens = !o.quote && !!o.ref && !!onOpenRef;
+        return (
+          <button key={i} type="button" data-origin={o.id || o.kind} aria-expanded={opens ? undefined : open === i} onClick={() => press(o, i)} title={opens ? "Open what you asked for" : "Read what you asked for"}
+            style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: "1px 7px", borderRadius: 999, fontSize: 10, fontWeight: 700, cursor: "pointer", border: "1px solid rgba(122,233,194,.4)", background: open === i ? "rgba(122,233,194,.2)" : "rgba(122,233,194,.08)", color: "#7ae9c2" }}>
+            💡 Origin: {o.label}{opens ? " ↗" : open === i ? " ▴" : " ▾"}
+          </button>
+        );
+      })}
+      {shown ? (
+        <blockquote data-origin-quote="" style={{ flex: "1 0 100%", minWidth: 0, margin: 0, padding: "4px 8px", maxHeight: 160, overflowY: "auto", borderLeft: "2px solid #7ae9c2", borderRadius: 6, background: "rgba(0,0,0,.3)", color: "#dbe4f5", fontSize: 11, lineHeight: 1.4, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          {words || (failed ? "Could not reach the Helper (the background app on your PC). Close this and press again to retry." : "Looking for your words…")}
+          {shown.ref && onOpenRef ? <button type="button" data-origin-open="" onClick={() => onOpenRef(shown.ref!)} style={{ marginLeft: 6, padding: 0, background: "none", border: 0, color: "#7dd3fc", cursor: "pointer", fontSize: 10, fontWeight: 700 }}>Open ↗</button> : null}
+        </blockquote>
+      ) : null}
+    </div>
+  );
+}
 
 function StatusBox({ status, count }: { status: ItemStatus; count?: number }) {
   const s = STATUS_STYLE[status];
@@ -270,11 +336,13 @@ function UnifiedItemCard({
   colors,
   onReply,
   onOpenRef,
+  findIdea,
 }: {
   item: UnifiedItem;
   colors: ColorMap;
   onReply?: (m: ChatMessage) => void;
   onOpenRef?: (ref: { kind: string; id: string; label: string }) => void;
+  findIdea?: FindIdea;
 }) {
   const [subTab, setSubTab] = React.useState<"code" | "doc" | "tasks" | null>(null);
   const col = bubbleColorFor(item.modelKey, colors);
@@ -284,7 +352,9 @@ function UnifiedItemCard({
     <article
       data-unified-item={item.id}
       data-item-source={item.source}
+      data-for-j={item.mentionsJ ? "" : undefined}
       style={{
+        ...atJRing(item.mentionsJ),
         padding: "7px 9px",
         borderRadius: 10,
         background: col + "12",
@@ -300,11 +370,12 @@ function UnifiedItemCard({
         <b style={{ color: col }}>
           {MODEL_INFO[item.modelKey].icon} {item.speaker}
         </b>
-        {item.coordinator && item.coordinator !== "Group" && (
+        {item.coordinator && item.coordinator !== "Group" && item.coordinator !== item.speaker && (
           <span style={{ padding: "0 5px", borderRadius: 5, background: "rgba(255,255,255,.08)", color: "#cbd5e1", fontSize: 9.5, fontWeight: 700 }}>
             {item.coordinator}
           </span>
         )}
+        {item.mentionsJ && <AtJBadge />}
         <StatusBox status={item.status} />
         <EffortPill effort={item.effort} />
         {item.tokens > 0 && (
@@ -328,8 +399,9 @@ function UnifiedItemCard({
       </div>
 
       <div style={{ fontSize: 11.5, color: "#eef2ff", lineHeight: 1.4, overflowWrap: "anywhere" }}>
-        {item.summary}
+        <MentionText text={item.summary} />
       </div>
+      <OriginChips origins={item.origins} onOpenRef={onOpenRef} findIdea={findIdea} />
       <FullReportDrawer text={item.fullReport} meta={item.reportMeta} />
 
       {/* Inline metadata / sub-doc / diff / task toggles */}
@@ -368,7 +440,7 @@ function UnifiedItemCard({
             ☑ Tasks · {item.tasks.filter((t) => t.state === "completed").length}/{item.tasks.length}
           </button>
         )}
-        {item.refs.map((r, i) => (
+        {item.refs.filter((r) => !isOriginRef(r)).map((r, i) => (
           <button
             key={i}
             type="button"
@@ -461,6 +533,7 @@ function StackCard({
   colors,
   onReply,
   onOpenRef,
+  findIdea,
 }: {
   stack: UnifiedStack;
   expanded: boolean;
@@ -468,9 +541,10 @@ function StackCard({
   colors: ColorMap;
   onReply?: (m: ChatMessage) => void;
   onOpenRef?: (ref: { kind: string; id: string; label: string }) => void;
+  findIdea?: FindIdea;
 }) {
   if (stack.items.length === 1 && stack.kind === "single") {
-    return <UnifiedItemCard item={stack.items[0]!} colors={colors} onReply={onReply} onOpenRef={onOpenRef} />;
+    return <UnifiedItemCard item={stack.items[0]!} colors={colors} onReply={onReply} onOpenRef={onOpenRef} findIdea={findIdea} />;
   }
 
   const newestReport = stack.items.findLast((it) => it.fullReport);
@@ -487,6 +561,7 @@ function StackCard({
         border: `1px solid ${stack.counts.running > 0 ? "rgba(52,227,162,.45)" : stack.counts.blocked > 0 ? "rgba(255,107,107,.5)" : "rgba(125,211,252,.3)"}`,
         overflow: "hidden",
         flexShrink: 0,
+        ...atJRing(stack.mentionsJCount > 0),
       }}
     >
       <button
@@ -514,10 +589,19 @@ function StackCard({
           <span style={{ padding: "0 6px", borderRadius: 6, background: "rgba(255,255,255,.08)", color: "#cbd5e1", fontSize: 10, fontWeight: 700 }}>
             {stack.coordinator} · {countWords(stack.counts.total, "item")}
           </span>
+          {stack.mentionsJCount > 0 && <AtJBadge count={stack.mentionsJCount} />}
           {statuses.map((st) =>
             stack.counts[st] > 0 ? <StatusBox key={st} status={st} count={stack.counts[st]} /> : null,
           )}
         </div>
+
+        {/* Folded, a stack says what happened, not only how much: its newest message for J, else its newest. */}
+        {!expanded && (
+          <span data-stack-headline="" style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", fontSize: 11.5, lineHeight: 1.4, overflowWrap: "anywhere" }}>
+            <b style={{ color: bubbleColorFor(stack.headline.modelKey, colors) }}>{stack.headline.speaker}: </b>
+            <MentionText text={stack.headline.summary} />
+          </span>
+        )}
 
         {/* Row 2: Rolled-up tokens, relative $ cost, diff/doc/task summary, and model×effort breakdown */}
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 10 }}>
@@ -578,7 +662,7 @@ function StackCard({
           }}
         >
           {stack.items.map((item) => (
-            <UnifiedItemCard key={item.id} item={item} colors={colors} onReply={onReply} onOpenRef={onOpenRef} />
+            <UnifiedItemCard key={item.id} item={item} colors={colors} onReply={onReply} onOpenRef={onOpenRef} findIdea={findIdea} />
           ))}
         </div>
       )}
@@ -594,6 +678,10 @@ export function UnifiedGroupDeck({
   colors,
   onReply,
   onOpenRef,
+  findIdea,
+  feed = messages,
+  onlyJ,
+  onOnlyJ,
 }: {
   messages: readonly ChatMessage[];
   panes: readonly UnifiedPaneInput[];
@@ -602,7 +690,17 @@ export function UnifiedGroupDeck({
   colors: ColorMap;
   onReply?: (m: ChatMessage) => void;
   onOpenRef?: (ref: { kind: string; id: string; label: string }) => void;
+  findIdea?: FindIdea;
+  /** The whole feed, when `messages` is a filtered part of it. */
+  feed?: readonly ChatMessage[];
+  /** The @J filter, when the panel around the deck holds it. */
+  onlyJ?: boolean;
+  onOnlyJ?: (on: boolean) => void;
 }) {
+  const [ownOnlyJ, setOwnOnlyJ] = React.useState(false);
+  const forJ = onlyJ ?? ownOnlyJ;
+  const setForJ = onOnlyJ ?? setOwnOnlyJ;
+  const messagesForJ = React.useMemo(() => messages.filter(mentionsJ), [messages]);
   const [modelFilter, setModelFilter] = React.useState<ModelKey | "all">("all");
   const [coordFilter, setCoordFilter] = React.useState<string>("all");
   const [search, setSearch] = React.useState("");
@@ -610,8 +708,8 @@ export function UnifiedGroupDeck({
   const [allOpen, setAllOpen] = React.useState(false);
 
   const stacks = React.useMemo(
-    () => buildUnifiedStacks(messages, panes, profiles),
-    [messages, panes, profiles],
+    () => (forJ ? buildUnifiedStacks(messagesForJ, [], profiles, feed) : buildUnifiedStacks(messages, panes, profiles, feed)),
+    [forJ, messagesForJ, messages, panes, profiles, feed],
   );
 
   const coordinators = React.useMemo(() => {
@@ -625,7 +723,7 @@ export function UnifiedGroupDeck({
     return stacks.filter((st) => {
       if (coordFilter !== "all" && st.coordinator !== coordFilter) return false;
       if (modelFilter !== "all" && !st.items.some((it) => it.modelKey === modelFilter)) return false;
-      if (q && !`${st.title} ${st.coordinator} ${st.items.map((x) => x.summary + " " + x.speaker + " " + x.fullReport).join(" ")}`.toLowerCase().includes(q)) {
+      if (q && !`${st.title} ${st.coordinator} ${st.items.map((x) => x.summary + " " + x.speaker + " " + x.rawText + " " + x.fullReport).join(" ")}`.toLowerCase().includes(q)) {
         return false;
       }
       return true;
@@ -638,7 +736,7 @@ export function UnifiedGroupDeck({
   const hiddenCount = Math.max(0, visibleStacks.length - shownStacks.length);
   const list = React.useRef<HTMLDivElement>(null);
   const pinned = React.useRef(true);
-  const newest = `${messages.at(-1)?.id ?? ""}:${visibleStacks.length}`;
+  const newest = `${messages.at(-1)?.id ?? ""}:${visibleStacks.length}:${forJ}`;
   React.useLayoutEffect(() => {
     if (list.current && pinned.current) list.current.scrollTop = list.current.scrollHeight;
   }, [newest]);
@@ -681,6 +779,7 @@ export function UnifiedGroupDeck({
         </button>
 
         <div data-coord-strip="" style={{ ...ONE_ROW, flex: "1 1 0%", gap: 5 }}>
+        <AtJFilter count={messagesForJ.length} on={forJ} onToggle={() => setForJ(!forJ)} />
         <button
           type="button"
           aria-pressed={coordFilter === "all"}
@@ -754,10 +853,10 @@ export function UnifiedGroupDeck({
           </button>
         )}
         {!visibleStacks.length && (
-          <div style={{ color: "#94a3b8", fontSize: 11, padding: 8 }}>No stacks match the current filters.</div>
+          <div style={{ color: "#94a3b8", fontSize: 11, padding: 8 }}>{forJ && !messagesForJ.length ? "Nothing here says @J right now." : "No stacks match the current filters."}</div>
         )}
         {shownStacks.map((st) => {
-          const isOpen = expandedMap[st.id] ?? (allOpen || st.counts.running > 0);
+          const isOpen = expandedMap[st.id] ?? (allOpen || forJ || st.counts.running > 0);
           return (
             <StackCard
               key={st.id}
@@ -767,6 +866,7 @@ export function UnifiedGroupDeck({
               colors={colors}
               onReply={onReply}
               onOpenRef={onOpenRef}
+              findIdea={findIdea}
             />
           );
         })}

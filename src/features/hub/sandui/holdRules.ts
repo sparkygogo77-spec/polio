@@ -120,15 +120,32 @@ type Slot = { left: number; top: number };
 export const BUTTON_SIZE = 40;
 const pitch = BUTTON_SIZE + 8;
 
-/** Stored shortcuts keep their magnetic slot even when the folder hides them. */
+/** 🟢 C128: the nearest place to `p` a whole pitch clear of every other button (its own when it is clear, or when there is no room). */
+function clearOf(p: Slot, box: { w: number; h: number }, occupied: readonly Slot[]): Slot {
+  const free = (s: Slot) => occupied.every(o => Math.abs(o.left - s.left) >= pitch || Math.abs(o.top - s.top) >= pitch);
+  if (free(p)) return p;
+  const right = Math.max(0, box.w - BUTTON_SIZE), bottom = Math.max(0, box.h - BUTTON_SIZE);
+  const rail = Math.min(48, p.left); // never pushed in under the panel strip
+  const lefts = [p.left, ...occupied.flatMap(o => [o.left - pitch, o.left + pitch])].filter(x => x >= rail && x <= right);
+  const tops = [p.top, ...occupied.flatMap(o => [o.top - pitch, o.top + pitch])].filter(y => y >= 0 && y <= bottom);
+  const away = (s: Slot) => Math.hypot(s.left - p.left, s.top - p.top);
+  let best: Slot | null = null;
+  for (const left of lefts) for (const top of tops) {
+    const s = { left, top };
+    if ((!best || away(s) < away(best)) && free(s)) best = s;
+  }
+  return best ?? p;
+}
+
+/** Stored shortcuts keep their magnetic slot even when the folder hides them. Pinned ones settle first, then docked, then floating: a later one moves aside. */
 export function buttonSlots<T extends { x: number; y: number; pinned?: boolean; inFolder?: boolean; docked?: boolean; edge?: MagneticEdge }>(
   buttons: readonly T[], box: { w: number; h: number },
 ) {
   const occupied: Slot[] = [];
-  const visible = [...buttons].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)).flatMap(b => {
+  const visible = [...buttons].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || Number(!!b.docked) - Number(!!a.docked)).flatMap(b => {
     const pos = snapMagneticEdge({ left: b.x * box.w - BUTTON_SIZE / 2, top: b.y * box.h - BUTTON_SIZE / 2 },
       box, occupied, b.docked ? b.edge ?? "left" : "free");
-    if (pos.docked) occupied.push(pos);
+    if (pos.docked || !b.inFolder) occupied.push(pos);
     return b.inFolder ? [] : [{ b, pos }];
   });
   return { occupied, visible };
@@ -146,7 +163,7 @@ export function snapMagneticEdge(
   const y = Math.max(0, Math.min(bottom, point.top));
   const distance = Math.min(x - rail, right - x, bottom - y);
   const edge = saved ?? (distance > 28 ? "free" : distance === x - rail ? "left" : distance === right - x ? "right" : "bottom");
-  if (edge === "free") return { left: x, top: y, edge, docked: false };
+  if (edge === "free") return { ...clearOf({ left: x, top: y }, box, occupied), edge, docked: false };
 
   const horizontal = edge === "bottom";
   const start = horizontal ? Math.min(right, rail + 104) : Math.min(44, bottom);
@@ -168,5 +185,5 @@ export function snapMagneticEdge(
         return { left, top, edge, docked: true };
     }
   }
-  return { left: x, top: y, edge: "free" as const, docked: false };
+  return { ...clearOf({ left: x, top: y }, box, occupied), edge: "free" as const, docked: false };
 }

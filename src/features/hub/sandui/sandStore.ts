@@ -65,7 +65,7 @@ export function readSaved(raw: string | null): Saved {
     const dismissedBuiltins = Array.isArray(v.dismissedBuiltins) ? v.dismissedBuiltins.filter(id => typeof id === "string") : [];
     const buttons: Placed[] = [];
     for (const b of Array.isArray(v.buttons) ? v.buttons : []) {
-      if (!b || typeof b.id !== "string" || typeof b.to !== "string" || dismissedBuiltins.includes(b.id)) continue;
+      if (!b || typeof b.id !== "string" || typeof b.to !== "string" || dismissedBuiltins.includes(b.id) || buttons.some(x => x.id === b.id)) continue;
       const docked = b.docked ?? (b.edge === "left" || b.edge === "right" || b.edge === "bottom");
       const edge = !docked ? "free" : b.edge === "right" || b.edge === "bottom" ? b.edge : "left";
       buttons.push({ ...b, docked, edge, x: clamp01(num(b.x, 0.5)), y: clamp01(num(b.y, 0.5)), told: !!b.told });

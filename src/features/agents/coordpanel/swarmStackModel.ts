@@ -11,8 +11,12 @@
 import {
   codeEntriesOf,
   docEntriesOf,
+  dropRollCall,
   fullReportOf,
   MODEL_INFO,
+  mentionsJ,
+  originsOf,
+  plainSummary,
   reportMeta,
   taskOf,
   tokensOf,
@@ -22,6 +26,7 @@ import {
   type DocEntry,
   type Effort,
   type ModelKey,
+  type Origin,
 } from "./groupChatModel";
 import { estimateTokenCost, relativeCostWeight, type TokenCostInput } from "./tokenCostModel";
 
@@ -99,6 +104,10 @@ export type UnifiedItem = {
   docs: DocEntry[];
   images: string[];
   refs: { kind: string; id: string; label: string }[];
+  /** It says @J, or was sent to J. */
+  mentionsJ: boolean;
+  /** What J asked for that this answers. */
+  origins: Origin[];
   originalMessage?: ChatMessage;
 };
 
@@ -135,6 +144,10 @@ export type UnifiedStack = {
   tasksTotal: number;
   imagesCount: number;
   reportsCount: number;
+  /** How many of its messages say @J. */
+  mentionsJCount: number;
+  /** What a folded stack says: its newest message for J, else its newest. */
+  headline: UnifiedItem;
   modelPills: StackModelPill[];
   items: UnifiedItem[];
 };
@@ -142,17 +155,10 @@ export type UnifiedStack = {
 /**
  * Clean readable status line WITHOUT stripping coordinator IDs (C120–C123),
  * ordinals (1st/2nd/3rd), or short meaningful numbers (Half 1, 10x, v2).
+ * The rules are plainSummary's, so the stacked and the classic view say the same.
  */
 export function cleanStatusText(text: string): string {
-  const trimmed = (text || "")
-    .replace(/"[A-Za-z]:[\\/][^"\n]*"/g, " ")
-    .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|tmp)\/)[^\s,;]*/g, " ")
-    .replace(/\b[0-9a-f]{12,40}\b/gi, " ")
-    .replace(/[`*]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  const first = trimmed.split(/\n+/)[0]?.trim() || "Status updated";
-  return first.length > 180 ? first.slice(0, 177).replace(/\s+\S*$/, "") + "…" : first;
+  return plainSummary(text);
 }
 
 export function inferStatus(stateText: string, live?: boolean): ItemStatus {
@@ -167,6 +173,9 @@ export function inferStatus(stateText: string, live?: boolean): ItemStatus {
 
 export function detectCoordinator(text: string, fallback = ""): string {
   const hay = `${text || ""} ${fallback || ""}`;
+  /* "Neon Pulse (C126) …" names itself; any other code in the line may be somebody it only mentions. */
+  const self = /^[^\p{L}]*(?:@J\s+)?Neon\s+([A-Z][a-z]+)\s*\((C\d{2,3})\b/u.exec(hay);
+  if (self) return `${self[2]} ${self[1]}`;
   const m = /\b(C\d{2,3})(?:\s+(?:Neon\s+)?([A-Z][a-z]+))?\b/.exec(hay);
   if (m) return m[2] ? `${m[1]} ${m[2]}` : m[1]!;
   const named = /\bNeon\s+(Jet|Kite|Lynx|Mist|Nova|Onyx|Atlas|Blaze)\b/i.exec(hay);
@@ -218,6 +227,7 @@ export function detectStackGroup(
 export function messageToUnifiedItem(
   m: ChatMessage,
   byId: Map<string, ChatProfile> = new Map(),
+  messagesById?: ReadonlyMap<string, ChatMessage>,
 ): UnifiedItem {
   const sender = byId.get(m.fromId);
   const est = estimateTokenCost({
@@ -231,7 +241,7 @@ export function messageToUnifiedItem(
   const code = codeEntriesOf(m);
   const docs = docEntriesOf(m);
   const taskCode = taskOf(m);
-  const coordinator = detectCoordinator(`${m.text} ${taskCode} ${m.fromId} ${sender?.code ?? ""}`, sender?.name ?? "");
+  const coordinator = detectCoordinator(`${dropRollCall(m.text)} ${taskCode} ${m.fromId} ${sender?.code ?? ""}`, sender?.name ?? "");
   const stack = detectStackGroup(taskCode, m.text, coordinator);
   const st = m.stats ?? {};
   const added = st.added ?? code.reduce((n, c) => n + (c.added ?? 0), 0);
@@ -274,6 +284,8 @@ export function messageToUnifiedItem(
     docs,
     images,
     refs: Array.isArray(m.refs) ? m.refs : [],
+    mentionsJ: mentionsJ(m),
+    origins: originsOf(m, messagesById),
     originalMessage: m,
   };
 }
@@ -348,6 +360,8 @@ export function paneToUnifiedItem(p: UnifiedPaneInput): UnifiedItem {
     docs,
     images: [...(p.images ?? [])],
     refs: [],
+    mentionsJ: false,
+    origins: [],
   };
 }
 
@@ -440,6 +454,8 @@ function rollupStack(id: string, kind: StackKind, title: string, items: UnifiedI
     tasksTotal,
     imagesCount,
     reportsCount: sorted.filter((it) => it.fullReport).length,
+    mentionsJCount: sorted.filter((it) => it.mentionsJ).length,
+    headline: sorted.findLast((it) => it.mentionsJ) ?? last,
     modelPills: [...pillMap.values()].sort((a, b) => b.count - a.count || b.tokens - a.tokens),
     items: sorted,
   };
@@ -452,10 +468,13 @@ export function buildUnifiedStacks(
   messages: readonly ChatMessage[],
   panes: readonly UnifiedPaneInput[],
   profiles: readonly ChatProfile[] = [],
+  /** The whole feed when `messages` is a filtered part of it, so a reply still finds the note it answers. */
+  feed: readonly ChatMessage[] = messages,
 ): UnifiedStack[] {
   const byId = new Map(profiles.map((p) => [p.id, p]));
+  const feedById = new Map(feed.map((m) => [m.id, m]));
   const allItems: UnifiedItem[] = [
-    ...messages.map((m) => messageToUnifiedItem(m, byId)),
+    ...messages.map((m) => messageToUnifiedItem(m, byId, feedById)),
     ...panes.map((p) => paneToUnifiedItem(p)),
   ].sort((a, b) => a.atMs - b.atMs);
 

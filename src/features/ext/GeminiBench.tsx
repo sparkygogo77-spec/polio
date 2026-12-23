@@ -8,6 +8,7 @@
  */
 import * as React from "react";
 import { HELPER_ORIGIN } from "../agents/context";
+import { pollHelper } from "../agents/since";
 import { picUrl } from "./extData";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8", TEAL = "#22d3ee";
@@ -25,11 +26,11 @@ const KIND_WORD: Record<Kind, string> = { image: "🖼 picture", texture: "🎨 
 export const cost = (n: number | null | undefined) => (n === null || n === undefined ? "–" : n === 0 ? "$0" : n < 0.01 ? "<$0.01" : `$${n.toFixed(n < 1 ? 3 : 2)}`);
 export const time = (n: number | null | undefined) => (n === null || n === undefined ? "–" : n >= 60 ? `${Math.floor(n / 60)}m ${String(Math.round(n % 60)).padStart(2, "0")}s` : `${n.toFixed(n < 10 ? 1 : 0)}s`);
 
-async function call(body?: Record<string, unknown>) {
+async function call(body?: Record<string, unknown>, page?: AbortSignal) {
   const stop = new AbortController();
   const t = setTimeout(() => stop.abort(), body ? 15 * 60_000 : 15_000);
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/ext/door/bench`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal } : { cache: "no-store", signal: stop.signal });
+    const r = await fetch(`${HELPER_ORIGIN}/ext/door/bench`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal } : { cache: "no-store", signal: page ? AbortSignal.any([page, stop.signal]) : stop.signal });
     return ((await r.json().catch(() => null)) ?? { ok: false, error: `the Helper answered ${r.status}` }) as Record<string, unknown> & { ok?: boolean; error?: string };
   } catch { return { ok: false, error: "the Polio Helper isn't answering on this PC" }; } finally { clearTimeout(t); }
 }
@@ -52,14 +53,14 @@ export function GeminiBench({ models, keySet }: { models: { model: string; name:
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [askYes, setAskYes] = React.useState(false);
-  const read = React.useCallback(async () => {
-    const j = await call();
+  const read = React.useCallback(async (page?: AbortSignal) => {
+    const j = await call(undefined, page);
     if (j.ok) { setJobs((j.jobs as Job[]) ?? []); setRuns((j.runs as Run[]) ?? []); }
     return j;
   }, []);
   React.useEffect(() => { void read(); }, [read]);
   const live = busy || runs[0]?.rows.some((r) => r.now.state === "running");
-  React.useEffect(() => { if (!live) return; const t = setInterval(() => void read(), 3000); return () => clearInterval(t); }, [live, read]);
+  React.useEffect(() => { if (!live) return; return pollHelper(async (signal) => !!(await read(signal)).ok, { every: 3000, max: 15_000, wait: 20_000 }); }, [live, read]);
   const picked = jobs.filter((j) => !off.includes(j.id));
   const run = async () => {
     setBusy(true); setSaid(model === PRACTICE ? "Practice run: nothing is spent…" : "Running… each row fills in as it finishes.");

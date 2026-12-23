@@ -79,10 +79,41 @@ export function steerMarks(dirs: readonly Direction[] | undefined, code: string)
 
 export interface LineAgent extends AgentIn { phase: Phase; events: WorkEvent[]; latest: WorkEvent | null; steer: Steer[]; at: number }
 
-export function phaseOf(a: Pick<AgentIn, "pending" | "busy" | "last" | "tokens">, latest: WorkEvent | null, now: number): Phase {
+/** 🧟 C128: a line that is only a dead run's exit ("Exit null", "exited with code 1"). A report that mentions an exit code is a report. */
+const EXIT_LINE = /^\W*(?:(?:error|failed|process|command)\b[\s:,]*)?exit(?:ed)?(?:\s+with)?(?:\s+(?:exit\s+)?(?:code|status))?[\s:]*(?:null|undefined|-?[1-9]\d*)\W*$/i;
+export const isExitLine = (last: string | undefined): boolean => EXIT_LINE.test(last ?? "");
+/** The line a dispatcher writes when it starts a run; only the run's end replaces it. */
+export const isRunningLine = (last: string | undefined): boolean => /^\W*Running\b/i.test(last ?? "");
+/** Nothing runs and nothing was heard for QUIET_MS (a line with no time counts as old). */
+export const isQuiet = (a: Pick<AgentIn, "busy" | "lastAt">, now: number): boolean => !a.busy && now - (a.lastAt ?? 0) >= QUIET_MS;
+/** A dead run with nothing to show for it: an old exit line, no turn, no tokens, no Work line. */
+export const isZombie = (a: Pick<AgentIn, "busy" | "last" | "lastAt" | "tokens">, hasWork: boolean, now: number): boolean =>
+  !hasWork && !((a.tokens ?? 0) > 0) && isExitLine(a.last) && isQuiet(a, now);
+/** What a run that went quiet says in place of "Running …". */
+export const QUIET_WORDS = "No update for a while; it may have stopped";
+
+/** A chat as the lanes feed has it, the parts `keepAgent` reads. */
+export interface ChatIn { id: string; name: string; code?: string; runBy?: string; archived?: boolean; hidden?: boolean; last?: string; lastSeen?: string; history?: readonly { at: string }[] }
+/** When a chat was last heard from: its newest step or its last-seen time (a dispatched run has only that). */
+export function heardAt(x: Pick<ChatIn, "lastSeen" | "history">): number | undefined {
+  return Math.max(Date.parse(x.history?.at(-1)?.at ?? "") || 0, Date.parse(x.lastSeen ?? "") || 0) || undefined;
+}
+/** Which chats the line lists: the coordinator's own, any its Work lines name, and any other heard from in the last 12 hours; never a zombie. */
+export function keepAgent(x: ChatIn, codes: ReadonlySet<string>, runBy: string, now: number, used: Pick<AgentIn, "busy" | "tokens"> = {}): boolean {
+  if (x.archived || x.hidden) return false;
+  const named = codes.has((x.code || x.name).toUpperCase());
+  if (isZombie({ ...used, last: x.last, lastAt: heardAt(x) }, named, now)) return false;
+  if (x.runBy === runBy || named) return true;
+  const seen = Date.parse(x.lastSeen ?? "");
+  return Number.isFinite(seen) && now - seen < 12 * 3600_000;
+}
+
+export function phaseOf(a: Pick<AgentIn, "pending" | "busy" | "last" | "lastAt" | "tokens">, latest: WorkEvent | null, now: number): Phase {
   if (a.pending) return "queued";
   if (!latest) {
     if (a.busy) return "active";
+    if (isExitLine(a.last)) return isQuiet(a, now) ? "returned" : "open";
+    if (isRunningLine(a.last)) return isQuiet(a, now) ? "waiting" : "active";
     if (a.last && (/\b(READY FOR|complete|merged|finished|done)\b/i.test(a.last) || (a.tokens ?? 0) > 0)) return "returned";
     return "saved";
   }
@@ -108,7 +139,7 @@ export function lineAgents(agents: readonly AgentIn[], events: readonly WorkEven
     if (seen.has(k)) continue;
     seen.add(k);
     const ev = byCode.get(k) ?? [], latest = ev[ev.length - 1] ?? null;
-    out.push({ ...a, phase: phaseOf(a, latest, now), events: ev, latest, steer: steerMarks(dirs, a.code), at: Math.max(latest?.at ?? 0, a.lastAt ?? 0, a.busy ? a.since ?? 0 : 0) });
+    out.push({ ...a, last: isRunningLine(a.last) && isQuiet(a, now) ? QUIET_WORDS : a.last, phase: phaseOf(a, latest, now), events: ev, latest, steer: steerMarks(dirs, a.code), at: Math.max(latest?.at ?? 0, a.lastAt ?? 0, a.busy ? a.since ?? 0 : 0) });
   }
   for (const [k, ev] of byCode) {
     if (seen.has(k)) continue;
@@ -133,8 +164,8 @@ export const lookOf = (v: string | null | undefined): Look => (LOOKS.includes(v 
 
 /** Compact: which agent the rolling line shows now. Only agents with something to say roll; every `every` ms the next. */
 export const ROLL_MS = 4_000;
-export function rollable(agents: readonly LineAgent[]): LineAgent[] {
-  return agents.filter((a) => a.busy || a.latest || a.last);
+export function rollable<T extends LineAgent>(agents: readonly T[], now = Date.now()): T[] {
+  return agents.filter((a) => (a.busy || a.latest || a.last) && !isZombie(a, !!a.latest, now));
 }
 export function rollAt(n: number, now: number, every = ROLL_MS): number {
   return n > 0 ? Math.floor(now / every) % n : 0;

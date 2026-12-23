@@ -1,7 +1,7 @@
 "use client";
 /** 📈 TOKENRISE2, kept by 📈 USAGELIVE: each chat's memory and CPU on this PC, from the Helper (/lanes/load, or an older Helper's /lanes/chats). */
 import * as React from "react";
-import { shownInterval } from "@/core/lib/atRest";
+import { pollHelper } from "../agents/since";
 import { HELPER_ORIGIN } from "../agents/context";
 import { readRunningNow } from "../agents/running/RunningOnPc";
 import type { RunningNow } from "../agents/running/running";
@@ -47,9 +47,9 @@ function aggFile(r: RunningNow): Map<string, Agg> {
   return by;
 }
 /** The live read; "old" when this Helper has no /lanes/load yet; null when no Helper answers. */
-async function readLoad(): Promise<Load | "old" | null> {
+async function readLoad(signal: AbortSignal): Promise<Load | "old" | null> {
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/load`, { cache: "no-store" });
+    const r = await fetch(`${HELPER_ORIGIN}/lanes/load`, { cache: "no-store", signal });
     if (r.status === 404) return "old";
     const j = (await r.json().catch(() => null)) as { ok?: unknown; at?: unknown; chats?: unknown } | null;
     if (!j || j.ok !== true || !Array.isArray(j.chats)) return null;
@@ -61,23 +61,17 @@ async function readLoad(): Promise<Load | "old" | null> {
 export function useLoadLive(): Load | null {
   const [got, setGot] = React.useState<Load | null>(null);
   React.useEffect(() => {
-    let live = true, old = false, busy = false;
-    const read = async () => {
-      if (document.hidden || busy) return;
-      busy = true;
-      try {
-        let l = old ? "old" as const : await readLoad();
-        if (l === "old") {
-          old = true;
-          const r = await readRunningNow();
-          l = r ? { from: "file", at: r.now, by: aggFile(r) } : null;
-        }
-        if (live && l) setGot(l);
-      } finally { busy = false; }
-    };
-    void read();
-    const t = shownInterval(() => void read(), LOAD_MS);
-    return () => { live = false; window.clearInterval(t); };
+    let old = false;
+    return pollHelper(async (signal) => {
+      let l = old ? "old" as const : await readLoad(signal);
+      if (l === "old") {
+        old = true;
+        const r = await readRunningNow(signal);
+        l = r ? { from: "file", at: r.now, by: aggFile(r) } : null;
+      }
+      if (l && !signal.aborted) setGot(l);
+      return !!l;
+    }, { every: LOAD_MS });
   }, []);
   return got;
 }

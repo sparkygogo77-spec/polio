@@ -712,15 +712,15 @@ function PlacedButtons({ box, say }: { box: { w: number; h: number }; say: (t: s
   if (!box.w) return null;
   const { occupied, visible } = buttonSlots(buttons, box);
   const items = visible.map(({ b, pos }) => {
-    return <PlacedButton key={b.id} b={b} pos={pos} occupied={occupied} box={box} say={say} setDrag={setDrag}
+    return <PlacedButton key={b.id} b={b} pos={pos} occupied={occupied} box={box} say={say} setDrag={setDrag} dragging={drag?.b.id === b.id}
       menu={menuFor === b.id} setMenu={on => setMenuFor(on ? b.id : null)} />;
   });
   const snap = drag && snapMagneticEdge(drag, box, drag.neighbors);
   return (
     <div data-sandui-dock="">
       {items}
-      {snap?.docked && <div data-sandui-snap={snap.edge} className="absolute size-10 rounded-full" style={{ left: snap.left, top: snap.top, border: "2px dashed var(--accent)" }} />}
-      {drag && <div className="absolute grid size-10 place-items-center rounded-full" style={{ pointerEvents: "none", zIndex: 999,
+      {snap?.docked && <div data-sandui-snap={snap.edge} className="absolute rounded-full" style={{ left: snap.left, top: snap.top, width: BUTTON_SIZE, height: BUTTON_SIZE, boxSizing: "border-box", pointerEvents: "none", border: "2px dashed var(--accent)" }} />}
+      {drag && <div data-sandui-drag={drag.b.id} className="absolute grid place-items-center rounded-full" style={{ pointerEvents: "none", zIndex: 999, width: BUTTON_SIZE, height: BUTTON_SIZE,
         top: drag.top, left: drag.left, background: drag.b.colour, opacity: 0.75 }}>{drag.b.icon}</div>}
     </div>
   );
@@ -729,7 +729,7 @@ function PlacedButtons({ box, say }: { box: { w: number; h: number }; say: (t: s
 type Slot = { left: number; top: number };
 type ButtonDrag = { neighbors: Slot[]; b: Placed; left: number; top: number };
 
-function PlacedButton({ b, pos, occupied, box, say, menu, setMenu, setDrag }: { pos: Slot; occupied: Slot[]; b: Placed; box: { w: number; h: number }; say: (t: string) => void; menu: boolean; setMenu: (on: boolean) => void; setDrag: (drag: ButtonDrag | null) => void }) {
+function PlacedButton({ b, pos, occupied, box, say, menu, setMenu, setDrag, dragging }: { /** its copy is under the pointer: only that one shows */ dragging: boolean; pos: Slot; occupied: Slot[]; b: Placed; box: { w: number; h: number }; say: (t: string) => void; menu: boolean; setMenu: (on: boolean) => void; setDrag: (drag: ButtonDrag | null) => void }) {
   const ui = useSandUi.getState;
   const f = ifaceOf(b.to);
   const S = BUTTON_SIZE;
@@ -773,10 +773,10 @@ function PlacedButton({ b, pos, occupied, box, say, menu, setMenu, setDrag }: { 
     <>
       <Button size="icon" type="button" data-sandui-placed={b.id} data-edge={b.edge} onClick={e => { if (!e.detail && f) openIface(f, box); }} data-placed-to={b.to} data-told={b.told ? "" : undefined} title={`${b.label}: opens ${f?.name ?? b.to} · drag to move · right-click for more${b.told ? "" : " · the coordinator is not told yet"}`} aria-label={b.label}
         onPointerDown={down} onPointerUp={(e) => e.stopPropagation()} onContextMenu={(e) => { setAnchor(menuAnchor(e)); setMenu(!menu); }}
-        className="tactile grid place-items-center rounded-full" style={{ position: "absolute", left, top, width: S, height: S, zIndex: b.docked ? 9 : 6, pointerEvents: "auto", fontSize: 18, background: b.colour, border: "2px solid rgba(255,255,255,.85)", boxShadow: `0 0 12px ${b.colour}aa, 0 3px 8px rgba(0,0,0,.45)`, cursor: "pointer", touchAction: "none" }}>
+        className="tactile grid place-items-center rounded-full" style={{ position: "absolute", left, top, width: S, height: S, zIndex: b.docked ? 9 : 6, pointerEvents: "auto", fontSize: 18, background: b.colour, border: "2px solid rgba(255,255,255,.85)", boxShadow: `0 0 12px ${b.colour}aa, 0 3px 8px rgba(0,0,0,.45)`, cursor: "pointer", touchAction: "none", ...(dragging ? { opacity: 0 } : {}) }}>
         <span aria-hidden>{b.icon}</span>
       </Button>
-      {!b.docked && <span aria-hidden style={{ position: "absolute", left: left - 30, top: top + S + 2, width: S + 60, textAlign: "center", zIndex: 6, pointerEvents: "none", font: "700 10.5px Inter, system-ui, sans-serif", color: "#fff", textShadow: "0 1px 3px #000" }}>{b.label}</span>}
+      {!b.docked && !dragging && <span aria-hidden style={{ position: "absolute", left: left - 30, top: top + S + 2, width: S + 60, textAlign: "center", zIndex: 6, pointerEvents: "none", font: "700 10.5px Inter, system-ui, sans-serif", color: "#fff", textShadow: "0 1px 3px #000" }}>{b.label}</span>}
       {menu ? (
         <Actions id={b.id} anchor={anchor} close={() => setMenu(false)} rating={b.rating} rate={rating => ui().editButton(b.id, { rating })}>
           <Button size="sm" onClick={() => { setMenu(false); ui().editButton(b.id, { inFolder: true }); }}>Put in Test Folder</Button>

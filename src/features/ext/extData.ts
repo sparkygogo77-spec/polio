@@ -9,6 +9,7 @@
  */
 import * as React from "react";
 import { create } from "zustand";
+import { READ_WAIT_MS, backoffMs } from "../agents/since";
 import { HELPER_ORIGIN } from "../agents/context";
 
 export type ExtState = "idle" | "working" | "blocked" | "done";
@@ -33,34 +34,43 @@ export function agentsOf(j: unknown): ExtAgent[] {
   return Array.isArray(list) ? list.filter((a): a is ExtAgent => !!a && typeof a === "object" && typeof (a as ExtAgent).agent === "string") : [];
 }
 
-export async function readExt(origin = HELPER_ORIGIN) {
+export async function readExt(origin = HELPER_ORIGIN, signal: AbortSignal = AbortSignal.timeout(READ_WAIT_MS)): Promise<boolean> {
   try {
-    const r = await fetch(`${origin}/ext`, { cache: "no-store" });
-    if (!r.ok) { useExt.setState({ reached: false, readAt: Date.now() }); return; }
+    const r = await fetch(`${origin}/ext`, { cache: "no-store", signal });
+    if (!r.ok) { useExt.setState({ reached: false, readAt: Date.now() }); return false; }
     const j = await r.json();
     useExt.setState({ agents: agentsOf(j), briefs: Array.isArray(j?.briefs) ? j.briefs.filter((b: unknown) => typeof b === "string") : [], reached: true, readAt: Date.now(), geminiWaits: typeof j?.geminiWaits === "number" ? j.geminiWaits : 0 });
-  } catch { useExt.setState({ reached: false, readAt: Date.now() }); }
+    return true;
+  } catch { if (signal.reason === LEFT) return true; useExt.setState({ reached: false, readAt: Date.now() }); return false; }
 }
-export async function readBench(origin = HELPER_ORIGIN) {
+export async function readBench(origin = HELPER_ORIGIN, signal: AbortSignal = AbortSignal.timeout(READ_WAIT_MS)): Promise<boolean> {
   try {
-    const r = await fetch(`${origin}/ext/bench`, { cache: "no-store" });
-    if (!r.ok) return;
+    const r = await fetch(`${origin}/ext/bench`, { cache: "no-store", signal });
+    if (!r.ok) return false;
     const j = await r.json();
     useExt.setState({ bench: { rows: Array.isArray(j?.rows) ? j.rows : [], task: j?.task ?? "", round: j?.round ?? "extbench-1", at: j?.at ?? null } });
-  } catch { /* keep what we had */ }
+    return true;
+  } catch { return false; /* keep what we had */ }
 }
 
 /** The next wait: quick while one works, slow when all rest, none while hidden. */
 export const nextWait = (agents: ExtAgent[], visible: boolean) => (!visible ? null : agents.some((a) => a.state === "working") ? 1_500 : 8_000);
 
-let users = 0, timer: ReturnType<typeof setTimeout> | null = null;
+/** Why a read ended early: a newer one took its place, or the last panel left. */
+const LEFT = "left";
+let users = 0, timer: ReturnType<typeof setTimeout> | null = null, flying: AbortController | null = null, misses = 0;
+const drop = () => { if (timer) clearTimeout(timer); timer = null; flying?.abort(LEFT); flying = null; };
+/** 🧯 C123: one read at a time (the newest ask takes the place of the one on its way), slower while nothing answers. */
 function step() {
-  timer = null;
+  drop();
   if (!users) return;
   const visible = typeof document === "undefined" || document.visibilityState !== "hidden";
-  void (visible ? readExt() : Promise.resolve()).then(() => {
-    if (!users || timer) return;
-    timer = setTimeout(step, nextWait(useExt.getState().agents, visible) ?? 4_000);
+  const mine = (flying = new AbortController());
+  void (visible ? readExt(HELPER_ORIGIN, AbortSignal.any([mine.signal, AbortSignal.timeout(READ_WAIT_MS)])) : Promise.resolve(true)).then((ok) => {
+    if (flying !== mine) return;
+    flying = null;
+    misses = ok ? 0 : misses + 1;
+    timer = setTimeout(step, backoffMs(nextWait(useExt.getState().agents, visible) ?? 4_000, misses));
   });
 }
 /** Reads /ext while any panel or chip is drawn; one poll however many are. */
@@ -68,9 +78,9 @@ export function useExtPoll() {
   React.useEffect(() => {
     users++;
     if (users === 1) step();
-    const wake = () => { if (document.visibilityState !== "hidden") { if (timer) clearTimeout(timer); timer = null; step(); } };
+    const wake = () => { if (document.visibilityState !== "hidden") step(); };
     document.addEventListener("visibilitychange", wake);
-    return () => { users--; document.removeEventListener("visibilitychange", wake); if (!users && timer) { clearTimeout(timer); timer = null; } };
+    return () => { users--; document.removeEventListener("visibilitychange", wake); if (!users) drop(); };
   }, []);
 }
 /** Read again now (after J's press), so the panel answers at once. */

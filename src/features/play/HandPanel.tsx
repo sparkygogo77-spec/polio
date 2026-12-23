@@ -61,10 +61,10 @@ function Knobs({ url, part, kind, done }: { url: string; part: string; kind: Par
   void all;
   const put = (id: string, n: number) => { setValue(url, part, id, n); done(); }, hex = `#${(v.tint ?? 0xb9bcc2).toString(16).padStart(6, "0")}`;
   const row = (id: string, label: string, min: number, max: number, step: number, value: number) => (
-    <label key={id} style={{ display: "grid", gridTemplateColumns: "78px 1fr 34px", alignItems: "center", gap: 6, font: "500 11px Inter,system-ui,sans-serif", color: DIM, textShadow: SHADOW }}>
-      <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
+    <label key={id} style={{ display: "grid", gridTemplateColumns: "108px 1fr 38px", alignItems: "center", gap: 6, font: "500 11px Inter,system-ui,sans-serif", color: DIM, textShadow: SHADOW }}>
+      <span data-hand-knob-label="" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
       <input type="range" data-hand-knob={id} min={min} max={max} step={step} value={value} onChange={(e) => put(id, Number(e.target.value))} style={{ width: "100%", minWidth: 0, accentColor: ON, height: 14 }} />
-      <span style={{ color: INK, textAlign: "right" }}>{Math.round(value * 100) / 100}</span>
+      <span data-hand-knob-value="" style={{ color: INK, textAlign: "right", whiteSpace: "nowrap" }}>{Math.round(value * 100) / 100}</span>
     </label>);
   return (
     <>
