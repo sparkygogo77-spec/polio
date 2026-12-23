@@ -20,6 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id:"killstreak-tablet-strikes",find:'[data-lab="killstreakTablet"]',text:"Killstreak Tablet & Strikes: one tablet button in your Minecraft hands (looking down, move OK, look locked) to pilot Guided Missile Strikes (cancel loses streak, customizable Map-Safe vs Real-Game Max blast), Recon Drone, RC-XD, and Placeable Cameras.",since:"WAVE35_KILLSTREAK_TABLET" },
   { id:"killcam-ragdoll-lab",find:'[data-lab="killCam"]',text:"Kill Cam & Death Physics Lab: instant 3rd-person death view facing the shooter, natural anatomical body-fall settle (never frozen), and 4s killer-POV Kill Cam replay with fatal-shot slow-mo.",since:"WAVE34_KILLCAM_SND" },
   { id:"snd-ttk-pen-lab",find:'[data-lab="sndMatch"]',text:"Search & Destroy + TTK Lab: customizable Nuketown & BO2 Hijacked spawns/bomb sites, 3v3 plant/defuse & currency/weapon stakes, tunable bullets-to-kill, block penetration, turn-on skill-ceiling, and Mod JSON export.",since:"WAVE34_KILLCAM_SND" },
   { id:"doom-mountain-lift-sim",find:"[data-ballistics-toggle]",text:"Doom Mountain Lift lab (inside Crater Simulator): scroll Strength 1–10, Right-Click green grip, 2nd Right-Click internal green implosion, Hold Left-Click rip/carry showing raw iron & dirt underneath, Release to place, or Right-Click while carrying to throw with cratering.",since:"DOOM_MOUNTAIN_SIM" },
