@@ -109,8 +109,8 @@ export class HeldStage {
    *  out and never any lines except for the one blue one"): the part whose box was pressed glows blue, in and out. */
   lit = "";
   private shells: THREE.Mesh[] = [];
-  private shellMat = new THREE.MeshBasicMaterial({ color: 0x3d8bff, transparent: true, opacity: 0.6, side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false });
-  private fillMat = new THREE.MeshBasicMaterial({ color: 0x4da6ff, transparent: true, opacity: 0.25, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
+  private shellMat = new THREE.MeshBasicMaterial({ color: 0x3d8bff, transparent: true, opacity: 0.25, side: THREE.BackSide, depthTest: true, depthWrite: false, fog: false, toneMapped: false });
+  private fillMat = new THREE.MeshBasicMaterial({ color: 0x4da6ff, transparent: true, opacity: 0.04, side: THREE.FrontSide, depthTest: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, fog: false, toneMapped: false });
   private flash = new THREE.PointLight(0xffc070, 0, 8, 2);
   private glow = new THREE.PointLight(0xffc070, 0, 7, 1.8);
   private sky = new THREE.HemisphereLight(0xdcebff, 0x6d7a52, 1.7);
@@ -270,20 +270,29 @@ export class HeldStage {
   }
   /** The part with this name glows blue, in and out ("" for none). On the gun by itself, where its box is. */
   setLit(part: string) {
-    for (const m of this.shells) { m.removeFromParent(); if (m.material !== this.fillMat) (m.material as THREE.Material).dispose(); } this.shells = []; this.lit = part;
-    const p = this.rated.find((x) => x.part === part)?.meshes;
-    if (p && this.alone) {
+    for (const m of this.shells) { m.removeFromParent(); if (m.material !== this.fillMat) (m.material as THREE.Material).dispose(); }
+    this.shells = []; this.lit = "";
+    const row = part.trim() ? this.rated.find((x) => x.part === part) : undefined;
+    const visible = (mesh: THREE.Mesh) => {
+      for (let o: THREE.Object3D | null = mesh; o; o = o.parent) {
+        if (!o.visible) return false;
+        if (o === this.alone?.root) return true;
+      }
+      return false;
+    };
+    // A common parent can give every mesh the same rating label. Never light that as a part.
+    if (row && this.alone && this.rated.some(other => other !== row && other.meshes.some(visible))) {
       const len = this.model?.all.getSize(new THREE.Vector3()).length() ?? 1, root = this.alone.root, inv = new THREE.Matrix4();
       root.updateMatrixWorld(true); inv.copy(root.matrixWorld).invert();
-      const list = p;
-      /* gathered first: a shell added while walking the part would be walked too, and shelled again (for ever) */
-      list.forEach((o) => {
-        const m = o as THREE.Mesh; if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh || !m.visible) return;
-        const rel = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld), k = new THREE.Vector3().setFromMatrixScale(rel), push = (0.006 * len) / Math.max(1e-4, Math.max(k.x, k.y, k.z));
+      row.meshes.forEach((m) => {
+        if (m === root || !m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh || !visible(m)) return;
+        const rel = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld), k = new THREE.Vector3().setFromMatrixScale(rel), push = (0.002 * len) / Math.max(1e-4, Math.max(k.x, k.y, k.z));
         const shell = new THREE.Mesh(m.geometry, this.shellMat.clone()); (shell.material as THREE.MeshBasicMaterial).onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", `vec3 transformed = position + normal * ${push.toFixed(6)};`); };
         const fill = new THREE.Mesh(m.geometry, this.fillMat); fill.renderOrder = 4; shell.renderOrder = 3; shell.raycast = fill.raycast = () => {};
+        shell.name = "__held_outline"; fill.name = "__held_fill";
         m.add(shell, fill); this.shells.push(shell, fill);
       });
+      if (this.shells.length) { this.lit = part; this.pulsePart(); }
     }
     this.dirty = true; this.onChange?.(); this.wake();
   }
@@ -337,7 +346,7 @@ export class HeldStage {
   private fits: { gun: THREE.Group | null; part: THREE.Group | null } = { gun: null, part: null };
   /** Rating its parts: the whole gun by itself, big. */
   rating = false;
-  setRating(on: boolean) { this.rating = on; this.showFit(); this.dirty = true; this.wake(); }
+  setRating(on: boolean) { this.rating = on; if (!on && this.shells.length) this.setLit(""); this.showFit(); this.dirty = true; this.wake(); }
   private dockSide=0;
   dockPart(side:number) { this.dockSide=side; this.dirty=true; this.wake(); }
   private showFit() { this.spin.clear(); const f = this.rating || !this.fits.part ? this.fits.gun : this.fits.part; if (f) this.spin.add(f); }
@@ -635,6 +644,15 @@ export class HeldStage {
     if (!this.paused || this.dirty) { this.dirty = false; this.draw(); }
     if (!this.paused) this.wake(); else this.last = 0;
   };
+  private pulsePart() {
+    const k = 0.5 + 0.5 * Math.sin(this.clock * 3);
+    this.fillMat.opacity = this.dockSide ? 0.02 + 0.03 * k : 0.04 + 0.06 * k;
+    for (const m of this.shells) {
+      if (m.material !== this.fillMat) (m.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.22 * k;
+    }
+    this.dirty = true;
+  }
+
   private step(dt: number) {
     const m = this.now, kind = this.model?.kind;
     const clipDt = dt * (m?.id === "reload" ? this.worn?.tune.reload ?? 1 : 1);
@@ -652,7 +670,7 @@ export class HeldStage {
       this.me.x += ((Math.sin(yw) * fw - Math.cos(yw) * sd) / n) * sp; this.me.z += ((Math.cos(yw) * fw + Math.sin(yw) * sd) / n) * sp; this.place(dt); }
     if (this.lavaMat) this.lavaMat.emissiveIntensity = 1.4 + Math.sin(this.clock * 2.3) * 0.25 + Math.sin(this.clock * 5.1) * 0.1;
     if (this.sunDisc) this.sunDisc.position.set(-30, 45, -20);
-    if (this.shells.length) { const k = 0.5 + 0.5 * Math.sin(this.clock * 5); for (const m of this.shells) { const mt = m.material as THREE.MeshBasicMaterial; mt.opacity = mt === this.fillMat ? (this.dockSide ? .065 : 0.24 + 0.45 * k) : 0.3 + 0.6 * k; } this.dirty = true; }
+    if (this.shells.length) this.pulsePart();
     // Undo procedural offsets before the mixer writes the next absolute pose.
     this.hands.item?.follow.proceduralReload(0);
     for (const c of this.copies()) c.shot.step(clipDt);

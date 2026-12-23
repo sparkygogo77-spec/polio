@@ -18,7 +18,7 @@ import { partName } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import { cellsOf, ladder, march, sizeWords, type Cells, type Thing } from "./things";
 import { Glow } from "./glow";
-import { HeldGlow, heldRungs, type HeldRung } from "./held";
+import { alreadyLit, HeldGlow, heldRungs, type HeldRung } from "./held";
 import { PICKABLE_INSTANCED, instanceRungs } from "./instances";
 import { worldBodies } from "../stage/targets";
 
@@ -133,7 +133,20 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       if (cellsOfGen !== gen) { cellsOfGen = gen; cells = cellsOf(gen.world, gen.ground === "sea" || gen.ground === "land" ? { ground: gen.ground, seed: gen.seed ?? 5 } : null); }
       return cells;
     };
-    const set = (l: Lit | null) => { litRef.current = l; setLit(l); const r = l?.rungs[l.at] ?? null; glow.show(heldOf(r) ? null : r); inHand.show(st, heldOf(r)); st.dirty = true; };
+    const set = (l: Lit | null) => {
+      const prev = litRef.current;
+      const r = l?.rungs[l.at] ?? null, held = heldOf(r);
+      litRef.current = l; setLit(l);
+      if (!r?.obj || r.obj !== (prev && prev.rungs[prev.at]?.obj)) {
+        glow.tint(null);
+        // Keep whole models selectable by label without skinning every surface.
+        let covered = !!r?.obj && (r.obj === st.root || r.obj === st.anvil?.now?.root);
+        if (!covered) r?.obj?.traverseVisible(o => { if (alreadyLit(o)) covered = true; });
+        glow.show(held || covered ? null : r);
+      }
+      inHand.show(st, held);
+      st.dirty = true;
+    };
 
     /** Everything the pointer could select at a spot, smallest first (the nearer of a creature and the world). */
     const rungsAt = (x: number, y: number): { rungs: Rung[]; key: string } | null => {
@@ -195,12 +208,10 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       const r = l?.rungs[l.at];
       if (!l || !r || !mk) return false;
       const box = r.obj ? boxOfObj(r.obj) : r.box;
-      glow.group.visible = false;
-      glow.tint(null);
+      leave();
       const made = mk.addPick({ what: r.what, kind: r.kind, box, blocks: r.blocks, parts: r.parts, obj: r.obj, cells: r.thing?.cells }, heldOf(r)?.line ?? outline(st, box));
       setFlash(made ? `Marked ${r.what}` : "Mark up is full (30 marks): send first");
       window.setTimeout(() => setFlash(""), 1600);
-      set(null);
       return !!made;
     };
 
@@ -217,12 +228,15 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       return p.clientX >= r.left && p.clientX <= r.right && p.clientY >= r.top && p.clientY <= r.bottom;
     };
     const move = (e: PointerEvent) => {
-      if (!onCanvas(e) || typing() || document.pointerLockElement) { if (litRef.current) set(null); return; }
+      if (!onCanvas(e) || typing() || document.pointerLockElement) { leave(); return; }
       if (e.buttons) return;
       px = e.clientX; py = e.clientY;
       if (!frame) frame = requestAnimationFrame(() => { frame = 0; hover(px, py); });
     };
-    const leave = () => { cancelAnimationFrame(frame); frame = 0; set(null); };
+    const leave = () => {
+      cancelAnimationFrame(frame); frame = 0; down = null; acc = 0;
+      if (litRef.current) set(null);
+    };
     const wheel = (e: WheelEvent) => {
       if (!onCanvas(e) || typing() || e.shiftKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
@@ -258,7 +272,7 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       ticker = requestAnimationFrame(follow);
       const l = litRef.current, r = l?.rungs[l.at];
       st.camera.getWorldPosition(eyeNow); st.camera.getWorldDirection(wayNow);
-      if (l && (typing() || !!document.pointerLockElement)) set(null);
+      if (l && (typing() || !!document.pointerLockElement || (heldOf(r) && inHand.stale(st)))) leave();
       /* the view turned by itself: what is under the pointer now; he walks or flies: out */
       else if (l && !r?.obj && eyeOf === l && moved()) { if (st.flyer?.on) set(null); else { hover(l.x, l.y); const n = litRef.current; if (n && n.at !== l.at) set({ ...n, at: Math.min(l.at, n.rungs.length - 1) }); } } // the size the wheel chose stays
       if (l && eyeOf !== l) { eyeOf = l; eye.copy(eyeNow); way.copy(wayNow); }
@@ -267,6 +281,9 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
     ticker = requestAnimationFrame(follow);
     el.addEventListener("pointermove", move, true);
     canvas.addEventListener("pointerleave", leave);
+    el.addEventListener("pointerleave", leave);
+    el.addEventListener("pointercancel", leave);
+    window.addEventListener("blur", leave);
     el.addEventListener("wheel", wheel, { capture: true, passive: false });
     el.addEventListener("pointerdown", pdown, true);
     window.addEventListener("pointerup", pup, true);
@@ -279,6 +296,9 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       cancelAnimationFrame(frame); cancelAnimationFrame(ticker);
       el.removeEventListener("pointermove", move, true);
       canvas.removeEventListener("pointerleave", leave);
+      el.removeEventListener("pointerleave", leave);
+      el.removeEventListener("pointercancel", leave);
+      window.removeEventListener("blur", leave);
       el.removeEventListener("wheel", wheel, { capture: true } as EventListenerOptions);
       el.removeEventListener("pointerdown", pdown, true);
       window.removeEventListener("pointerup", pup, true);

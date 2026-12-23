@@ -96,17 +96,35 @@ export function heldRungs(st: ModelStage, x: number, y: number): { rungs: HeldRu
   return { rungs: out, key: `h:${mesh.uuid}:${face[0]}` };
 }
 
+/** Rating shells and persistent selection skins already light their parent mesh. */
+export const alreadyLit = (mesh: THREE.Object3D) => mesh.children.some(c =>
+  c.visible && ["__held_fill", "__sandselect", "__sandpick"].includes(c.name));
+
 /** The light on what is chosen, drawn in the hands' own pass. */
 export class HeldGlow {
   private m: THREE.Mesh | null = null;
+  private sources: Part[] = [];
+  stale(st: ModelStage) {
+    if (!st.flyer?.on || !st.flyer.play) return true;
+    const pass = st.playKit()?.passNow(st.camera);
+    return !pass || (this.m && this.m.parent !== pass.scene) ||
+      this.sources.some(({ mesh }) => !seen(mesh) || alreadyLit(mesh) || !pass.roots.some(({ root }) => {
+        for (let o: THREE.Object3D | null = mesh; o; o = o.parent) if (o === root) return true;
+        return false;
+      }));
+  }
   show(st: ModelStage, r: HeldRung | null) {
     if (this.m) { this.m.geometry.dispose(); (this.m.material as THREE.Material).dispose(); this.m.removeFromParent(); this.m = null; }
+    this.sources = [];
     const pass = r ? st.playKit()?.passNow(st.camera) : null;
     if (!r || !pass) return;
     const at: number[] = [];
-    for (const p of r.held) { const t = trisOf(p.mesh); if (p.tris) for (const i of p.tris) for (let k = 0; k < 9; k++) at.push(t.at[i * 9 + k]!); else for (const v of t.at) at.push(v); }
+    this.sources = r.held.filter(({ mesh }) => seen(mesh) && !alreadyLit(mesh));
+    if (!this.sources.length) return;
+    for (const p of this.sources) { const t = trisOf(p.mesh); if (p.tris) for (const i of p.tris) for (let k = 0; k < 9; k++) at.push(t.at[i * 9 + k]!); else for (const v of t.at) at.push(v); }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
-    this.m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x4da6ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+    const whole = ["gun", "hands", "item", "arm"].includes(r.kind);
+    this.m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x4da6ff, transparent: true, opacity: whole ? 0.035 : 0.15, side: THREE.FrontSide, depthTest: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, fog: false, toneMapped: false }));
     this.m.name = "__held_glow"; this.m.renderOrder = 5000; this.m.frustumCulled = false; this.m.raycast = () => {};
     pass.scene.add(this.m);
   }
