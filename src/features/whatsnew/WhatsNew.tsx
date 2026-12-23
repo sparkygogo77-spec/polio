@@ -68,7 +68,7 @@ export function WhatsNew() {
   const [selected,select]=React.useState("");
   /* ✨ W23 SUMMARY: while the merge card (the full "What's New (N updates)" list) is up, this smaller list waits: they shared one corner. */
   const [mergeUp,setMergeUp]=React.useState(false);
-  React.useEffect(()=>{const on=(e:Event)=>setMergeUp(!!(e as CustomEvent<boolean>).detail);window.addEventListener(MERGE_CARD_EVENT,on);return()=>window.removeEventListener(MERGE_CARD_EVENT,on);},[]);
+  React.useEffect(()=>{const on=(e:Event)=>setMergeUp(!!(e as CustomEvent<boolean>).detail);/* C123: mounted again (/builder to /home) while that card is up: its event has already gone by */setMergeUp(!!document.querySelector("[data-merge-news]"));window.addEventListener(MERGE_CARD_EVENT,on);return()=>window.removeEventListener(MERGE_CARD_EVENT,on);},[]);
   const remaining=WHATS_NEW.filter(e=>queue.includes(e.id)&&!done.includes(e.id));
   const active=(builder||replay&&!/^\/(phone|api)(\/|$)/.test(path))&&remaining.length>0&&(!mergeUp||replay);
   const corner=React.useRef<HTMLElement>(null);

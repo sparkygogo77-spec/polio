@@ -1244,13 +1244,13 @@ function RatingToolbar({ stage, focus, open, onOpen, notesVisible, onNotes, mode
         {!open && <Button size="xs" data-rate-drawer-open="" onClick={onOpen}>Rate</Button>}
         {models && <Button size="xs" aria-expanded={showModels} variant={showModels ? "subtle" : "default"}
           onClick={() => setModels(!showModels)}>Models here</Button>}
-        {open && <Button size="xs" aria-expanded={customize} variant={customize ? "subtle" : "default"}
-          onClick={() => setCustomize(!customize)}>Customize</Button>}
+        <Button size="xs" aria-expanded={customize} variant={customize ? "subtle" : "default"}
+          onClick={() => setCustomize(!customize)}>Customize</Button>
         <Button size="xs" className="ml-auto rounded-full" data-rate-notes={notes.action} aria-expanded={notesVisible}
           onClick={onNotes}>{notes.label}</Button>
       </div>
       {showModels && models && <div className="max-h-[14vh] overflow-y-auto">{models}</div>}
-      <Customize stage={stage} key={model + ":" + focus.id} model={model} focus={focus} partIds={partIds} enabled={open && customize} />
+      <Customize stage={stage} key={model + ":" + focus.id} model={model} focus={focus} partIds={partIds} enabled={customize} />
     </div>
   );
 }

@@ -18,6 +18,8 @@ import { PlayBar } from "../models/PlayBar";
 import { DROP_ALL, voteOf, waitingOf, type ChatLine } from "./phone";
 import { wantDraw } from "./pen/want";
 import { squareOf } from "./pen/square";
+import { PcOffline } from "./PcOffline";
+import { SLOW_MS } from "./offline";
 
 const INK = "#eef1ff", SOFT = "rgba(220,226,255,0.62)", EDGE = "rgba(150,170,255,0.22)";
 const STATE_COLOUR: Record<ChatLine["state"], string> = { need: "#ff5a6e", work: "#3fb6ff", rest: "#ffcf3a", park: "#b483ff", done: "#4ff08f" };
@@ -239,6 +241,21 @@ export function PhonePage() {
   const [open, setOpen] = React.useState<string>("rounds");
   const [full, setFull] = React.useState<{ r: PictureRound; at: number } | null>(null);
   React.useEffect(() => { void readLanes(); const t = setInterval(() => { if (document.visibilityState !== "hidden") void readLanes(); }, READ_MS); return () => clearInterval(t); }, []);
+  /* C123: a PC that is off or out of reach may never refuse, only stay silent: after a few seconds the page says so. */
+  const [tries, setTries] = React.useState(0);
+  const [slow, setSlow] = React.useState(false);
+  const here = !!lanes.feed;
+  React.useEffect(() => {
+    if (here) return;
+    setSlow(false);
+    let gone = false;
+    const say = () => { if (!gone) setSlow(true); };
+    const t = setTimeout(say, SLOW_MS);
+    /* it answered no at once: no need to wait */
+    void readLanes().then(say);
+    return () => { gone = true; clearTimeout(t); };
+  }, [here, tries]);
+  const off = !here && slow;
   const w = waitingOf(lanes.feed);
   const toggle = (id: string) => setOpen((o) => (o === id ? "" : id));
   return (
@@ -246,10 +263,11 @@ export function PhonePage() {
       <div style={{ maxWidth: 520, margin: "0 auto", padding: "16px 16px 40px" }}>
         <header style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
           <h1 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Waiting on you</h1>
-          <span data-phone-reach={lanes.feed ? "ok" : "off"} style={{ marginLeft: "auto", fontSize: 12, color: lanes.feed ? "#7dffb0" : "#ff8a96" }}>{lanes.feed ? "PC on" : lanes.asked ? "PC not reached" : "Reaching the PC…"}</span>
-          <a href="/phone/pen" data-phone-pentest="" style={{ flex: "0 0 auto", padding: "10px 12px", borderRadius: 12, border: `1px solid ${EDGE}`, color: INK, textDecoration: "none", font: "700 13px/1 inherit" }}>✒️ Try your pen</a>
-          <a href="/phone/draw" data-phone-alone="" style={{ flex: "0 0 auto", padding: "10px 12px", borderRadius: 12, border: `1px solid ${EDGE}`, color: INK, textDecoration: "none", font: "700 13px/1 inherit" }}>Draw</a>
+          <span data-phone-reach={lanes.feed ? "ok" : "off"} style={{ marginLeft: "auto", fontSize: 12, color: lanes.feed ? "#7dffb0" : "#ff8a96" }}>{here ? "PC on" : off ? "PC offline" : "Reaching the PC…"}</span>
+          <a href="/phone/pen" data-phone-pentest="" style={{ flex: "0 0 auto", display: "inline-flex", alignItems: "center", minHeight: 44, boxSizing: "border-box", padding: "0 14px", borderRadius: 12, border: `1px solid ${EDGE}`, color: INK, textDecoration: "none", font: "700 13px/1 inherit" }}>✒️ Try your pen</a>
+          <a href="/phone/draw" data-phone-alone="" style={{ flex: "0 0 auto", display: "inline-flex", alignItems: "center", minHeight: 44, boxSizing: "border-box", padding: "0 14px", borderRadius: 12, border: `1px solid ${EDGE}`, color: INK, textDecoration: "none", font: "700 13px/1 inherit" }}>Draw</a>
         </header>
+        {off ? <PcOffline onRetry={() => setTries((n) => n + 1)} /> : null}
         <Fold id="rounds" title="Pictures to pick" count={w.rounds.length} open={open === "rounds"} onToggle={() => toggle("rounds")}>
           {w.rounds.length ? w.rounds.map((r) => <Round key={r.id} r={r} base={lanes.base} onFull={(r, at) => setFull({ r, at })} />) : <div style={{ color: SOFT, fontSize: 13 }}>Nothing to pick.</div>}
         </Fold>
