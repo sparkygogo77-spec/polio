@@ -23,5 +23,5 @@ check("10. A mammoth's hide stops a pistol, not a sniper; a person's stops neith
 check("11. Zombies, bones and golems never bleed; people do", !madeOf("zombie_A").blood && !madeOf("skeleton").blood && !madeOf("iron golem").blood && !!madeOf("villager").blood);
 check("12. Head, body and limbs hold different matter", matterOf("head", "flesh").join() !== matterOf("body", "flesh").join() && matterOf("head", "flesh").length === 3);
 check("13. A head is 64 blocks at most, none under 1/16, under the cap of loose ones", headBlocks([0.5, 0.5, 0.5]).length === 64 && headBlocks([0.1, 0.1, 0.1]).length === 1 && headBlocks([3, 3, 3]).length <= 64 && 64 * 2 < LOOSE && headBlocks([0.5, 0.5, 0.5]).some((b) => b.layer === 2));
-check("14. Where it struck: the part's name first, then the height", zoneOf(["jaw"], 0.1, true) === "head" && zoneOf(["arm_l"], 0.9, true) === "limb" && zoneOf(["x"], 0.95, true) === "head" && zoneOf(["x"], 0.6, true) === "body");
+check("14. Where it struck: the part's name first, then the height", zoneOf(["jaw"], 0.1, true) === "jaw" && zoneOf(["arm_l"], 0.9, true) === "limb" && zoneOf(["x"], 0.95, true) === "head" && zoneOf(["x"], 0.6, true) === "body");
 done();

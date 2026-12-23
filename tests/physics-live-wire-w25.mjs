@@ -75,7 +75,8 @@ const scenes = {
   death: () => { const { mode, zb } = mob(5, 0); zb.body.hp = 1; shoot(mode, zb, { zone: "head", caliber: "raygun" }); play(mode, 0.3); return [zb.dieT, zb.p.x, zb.tip]; },
   crawl: () => { const { mode, zb } = mob(8, 2); const cut = mode.severLegsNth(0); play(mode, 1); return [cut, zb.p.x, mode.crawlNow(zb.id)]; },
 };
-const GOLDEN = { "splash": "99a05325d351", "blast": "d78dfb4d1d5f", "bolt": "933884897729", "sever": "7bb938ee9d27", "shake": "31d6232b61f8", "momentum": "aa16a4269f78", "ledge": "256eee04f863", "shoved": "7a2aeabb2b0f", "death": "8a47a30f39b3", "crawl": "c4ecb5a87c07" };
+// C124 W3: sever reflects bullet threshold 4.0*need (no 1-shot AK sever); crawl/ledge/shoved reflect deterministic per-ID gait/flank/slot.
+const GOLDEN = { "splash": "99a05325d351", "blast": "d78dfb4d1d5f", "bolt": "933884897729", "sever": "e53fdde60636", "shake": "31d6232b61f8", "momentum": "aa16a4269f78", "ledge": "a6f38574ee3d", "shoved": "c653233d649b", "death": "8a47a30f39b3", "crawl": "52ee07bb3264" };
 const got = Object.fromEntries(Object.entries(scenes).map(([k, f]) => [k, digest(f())]));
 if (process.argv.includes("--golden")) { console.log(JSON.stringify(got)); process.exit(0); }
 
@@ -131,7 +132,7 @@ test("Force to lose a limb: Ray Gun legs and one-shot limb cuts", () => {
   assert.ok(legs(0.3) > legs(1) && legs(1) > legs(2) && legs(2) >= 1, `${legs(0.3)} > ${legs(1)} > ${legs(2)}`);
   const cut = (n, t) => having({ dismemberForceThreshold: t }, () => W.allowsLimbSever(W.roundOf(n)));
   assert.deepEqual([cut("1911", 0.3), cut("1911", 1)], [true, false]);
-  assert.deepEqual([cut("ak", 1), cut("ak", 2)], [true, false]);
+  assert.deepEqual([cut("ak", 1), cut("ak", 2)], [false, false]);
   assert.deepEqual([cut("sword", 1), cut("sword", 2)], [true, false]);
   assert.equal(cut("awm", 2), true, "a sniper always does");
   assert.equal(having({ dismemberForceThreshold: 0.3 }, () => W.allowsHeadBurst(W.roundOf("1911"))), false, "pistols still never burst a head");

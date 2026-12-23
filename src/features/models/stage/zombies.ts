@@ -73,6 +73,10 @@ function turnToward(z: Z, x: number, y: number, dt: number) {
   const delta = ((target - z.yaw) % 360 + 540) % 360 - 180;
   z.yaw += Math.max(-300 * dt, Math.min(300 * dt, delta * (1 - Math.exp(-10 * dt))));
 }
+const seedOf = (id: number, salt: number) => {
+  const v = Math.sin(id * 127.1 + salt * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
 /** 🎛 A legless zombie's pace from its walking speed, by J's "Zombie crawl speed" slider (0.35 by default). */
 const crawlSpeed = (walking: number) => cappedCrawlSpeed(walking, getPhysicsSettings());
 /** A hit from the gun in your hand (`play/gun.ts`): where it went in, its damage at that range, the zone its wound took. */
@@ -329,10 +333,11 @@ export class ZombieMode {
     fig.root.position.copy(p);
     this.group.add(fig.root);
     this.stage.sun?.dress?.(fig.root);
-    fig.phase = Math.random() * Math.PI * 2;
+    const id = this.nextId++;
+    fig.phase = seedOf(id, 1) * Math.PI * 2;
     const z: Z = {
-      gaitSeed: fig.phase, flankBias: Math.random() * 2 - 1, slotAngle: Math.random() * Math.PI * 2, stun: 0, skin: ownSkin(fig),
-      id: this.nextId++, fig, roll, tier: roll.tier, speed: roll.speed, body: R.freshBody(hp, this.N), p, yaw: 0, alive: true,
+      gaitSeed: fig.phase, flankBias: seedOf(id, 2) * 2 - 1, slotAngle: seedOf(id, 3) * Math.PI * 2, stun: 0, skin: ownSkin(fig),
+      id, fig, roll, tier: roll.tier, speed: roll.speed, body: R.freshBody(hp, this.N), p, yaw: 0, alive: true,
       rise: this.N.zombie.rise_s, swipeCd: 0, swipeT: 0, dieT: 0, moved: 0, hitFlash: 0, beamed: false,
       knock: new THREE.Vector3(), jolt: 0, joltAxis: new THREE.Vector3(1, 0, 0), vel: new THREE.Vector3(), tip: 1 };
     fig.root.userData.zombie = z.id;
@@ -358,7 +363,8 @@ export class ZombieMode {
       /* 🧟 WAVE23: both legs blown off by a wound (the Ray Gun's splash hides them): it goes down and crawls */
       if (!z.body.crawling && legGone(f.legL) && legGone(f.legR)) this.toCrawl(z);
       const stride = z.body.crawling ? 1 : 1 + 0.13 * Math.cos(z.gaitSeed);
-      poseFigure(f, { tier: z.tier, moved: z.moved * stride, crawl: z.body.crawling, rise: 0, swipe: z.swipeT > 0 ? 1 - z.swipeT : 0, t: this.clock + z.gaitSeed });
+      const limp = z.body.crawling ? 0 : (z.body.legL <= 0 ? 1 : 0) - (z.body.legR <= 0 ? 1 : 0);
+      poseFigure(f, { tier: z.tier, moved: z.moved * stride, crawl: z.body.crawling, rise: 0, swipe: z.swipeT > 0 ? 1 - z.swipeT : 0, t: this.clock + z.gaitSeed, seed: seedOf(z.id, 4), limp, headSnap: z.stun > 0 ? (z.stun / 0.28) * 0.35 : 0 });
       if (z.body.crawling) crawlPose(f);
       /* 🌍 SANDWORLD: the body thrown back about the axis across the shot, springing up again */
       if (z.jolt > 0) { f.root.rotateOnWorldAxis(z.joltAxis, z.tip * z.jolt * 0.55 * Math.cos(Math.min(1, z.jolt) * 0.5)); z.jolt = Math.max(0, z.jolt - real * 2.2); this.stage.isDirty = true; }
