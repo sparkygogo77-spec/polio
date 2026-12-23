@@ -48,6 +48,7 @@ import { useSeatPick } from "./limits/SeatSwitch";
 import { veilFeed } from "./lanes";
 import { badgeOf } from "./privacy";
 import { PartLookPanel } from "./panel/PartLookPanel";
+import { COMPACT_CSS } from "./panel/compact";
 import { OFF_WORDS, askWords, blockedWords, pressAllow, reachCase, rowsFromWords, rowsStale, useAllow } from "./panel/connect";
 import { NOT_PAIRED_WORDS, QuoteButton, QuoteComposer, canSend, hearPairing, needsPair, sendWords, startPairing, stopPairing, useConnect } from "./panel";
 
@@ -243,6 +244,7 @@ function StartHelper() {
   const bar = useHeadSlot("before");
   const pill = React.useRef<HTMLDivElement>(null);
   const spot = more && bar && pill.current ? pill.current.getBoundingClientRect() : null;
+  const dropW = spot ? Math.min(340, window.innerWidth - 16) : 0;
   /* The one main button fits the case: Chrome's Allow when Chrome has not allowed; Install for a browser that has
      never heard a Helper (nothing to start yet); Start the helper otherwise. The other one waits under "more". */
   const allow = ask && after !== "open-in-chrome";
@@ -271,7 +273,7 @@ function StartHelper() {
           className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md" style={{ border: "1px solid rgba(255,255,255,.3)" }}><ChevronDown className={cn("size-3.5 transition-transform", more ? "rotate-180" : "")} /></button>
       </span>
       {/* Behind the one "more" press; kept in the page so a link to a step still finds it. */}
-      <div data-agents-setup-rest="" hidden={!more} className="flex-col gap-1.5 pb-1 pt-1.5" style={{ display: more ? "flex" : "none", ...(spot ? { position: "fixed", zIndex: 90, left: Math.max(8, Math.min(spot.left, window.innerWidth - 348)), top: spot.bottom + 6, width: 340, maxHeight: "70vh", overflowY: "auto", whiteSpace: "normal", padding: 10, borderRadius: 10, background: "#16060b", border: "1px solid rgba(255,120,120,.45)" } : {}) }}>
+      <div data-agents-setup-rest="" hidden={!more} className="flex-col gap-1.5 pb-1 pt-1.5" style={{ display: more ? "flex" : "none", ...(spot ? { position: "fixed", zIndex: 90, left: Math.max(8, Math.min(spot.left, window.innerWidth - dropW - 8)), top: spot.bottom + 6, width: dropW, maxHeight: "70vh", overflowY: "auto", whiteSpace: "normal", padding: 10, borderRadius: 10, background: "#16060b", border: "1px solid rgba(255,120,120,.45)" } : {}) }}>
         <span className="flex flex-wrap items-center gap-2">
           {mainIs === "start" ? null : start(false)}
           {/* 🧰 HELPERKIT: the installer, wherever the Builder says the Helper is not connected. */}
@@ -419,7 +421,7 @@ export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: 
   const lineKey = useSettingsDoor((s) => s.keys > 0);
   return (
     <aside ref={panel} data-agents-left="" data-agents-orbit={orbit ? "open" : "shut"} data-agents-stale={stale ? "1" : "0"} data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
-      className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "transparent" }}>
+      className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "transparent", containerType: "inline-size", containerName: "cpanel" }}>
       <style data-agents-slim="">{SLIM_CSS}</style>
       <PartLookPanel />
       {/* 🪐 SKY (J, 18 Nov, edit 1): no section of its own: the board's nebula (mounted once under this panel and the
@@ -509,6 +511,8 @@ export function AgentsHost() {
     <>
       {open && manager ? createPortal(<AgentsManager />, document.body) : null}
       <LayoutStyles/>
+      {/* 📏 C120: the small sizes of the docked panel and its floating twin, once for both. */}
+      <style data-cpanel-compact="">{COMPACT_CSS}</style>
       <AskChooser />
     </>
   );

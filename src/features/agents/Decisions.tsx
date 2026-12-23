@@ -93,7 +93,6 @@ export function Decisions({ questions, chatsOf, base, readAt, now, onFocus, onAn
       return Object.keys(keep).length === Object.keys(x).length ? x : keep;
     });
   }, [questions]);
-  if (!questions.length) return null;
 
   const answerOf = (d: Decision) => {
     const s = sent[d.id];
@@ -123,6 +122,7 @@ export function Decisions({ questions, chatsOf, base, readAt, now, onFocus, onAn
   /* Each question is one line until opened (piece F); what is open is kept for this browser. A question opened from an orb, a moon or the pie opens here. */
   const [expanded, setExpanded] = React.useState<Set<string>>(() => readOpen());
   React.useEffect(() => { if (lit) setExpanded((x) => (x.has(lit.id) ? x : keepOpen(new Set(x).add(lit.id)))); }, [lit]);
+  if (!questions.length) return null;
   const flip = (id: string) => setExpanded((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return keepOpen(n); });
   const toggle = (id: string) => setDetails((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const rows = questions.map((d) => ({ d, a: answerOf(d) }));
@@ -131,7 +131,7 @@ export function Decisions({ questions, chatsOf, base, readAt, now, onFocus, onAn
   const stale = now - readAt > 20_000 ? agoOf(readAt, now) : "";
 
   return (
-    <section data-decisions="" aria-label="Decisions" className="flex flex-col gap-2.5 px-3 pt-3" style={{ fontFamily: mono }}>
+    <section data-decisions="" aria-label="Decisions" className="flex flex-col gap-2.5 px-3 pt-3 [overflow-wrap:anywhere]" style={{ fontFamily: mono }}>
       <h2 className="m-0 flex items-baseline justify-between text-[13px] font-bold" style={{ color: open.length ? STATE_COLOUR.need : STATE_COLOUR.done }}>
         <span data-decisions-count={open.length}>{open.length ? `${open.length} ${open.length === 1 ? "decision waits" : "decisions wait"} on you` : "Nothing waits on you"}</span>
         {stale ? <span className="text-[11px] font-normal" style={{ color: "#9fb8c8" }}>as read {stale}</span> : null}
@@ -147,17 +147,22 @@ export function Decisions({ questions, chatsOf, base, readAt, now, onFocus, onAn
           asked={d.ask || asked[d.id] || ""} askSaid={askSaid[d.id] ?? ""} onAsk={(w) => ask(d, w)} now={now} lit={lit?.id === d.id ? lit.at : 0}
           expanded={expanded.has(d.id)} onExpand={() => flip(d.id)} />
       ))}
-      {done.map(({ d, a }) => {
-        const o = d.options.find((x) => x.key === a.answer);
-        return (
-          <div key={d.id} data-decision={d.id} data-answered={a.answer} className="flex items-baseline gap-2 rounded-xl px-3 py-2 text-[12px]" style={{ background: "rgba(61,255,174,.07)", color: "#d8d0ee" }}
-            onMouseEnter={() => onFocus(chatsOf(d.about).map((x) => x.id))} onMouseLeave={() => onFocus([])}>
-            <span style={{ color: STATE_COLOUR.done }}>✓</span>
-            <span className="min-w-0 flex-1">{d.question} <b style={{ color: "#fff" }}>{o ? `${o.key.toUpperCase()} · ${o.label}` : `“${a.answer}”`}</b>{a.at ? <span style={{ color: "#9fb8c8" }}> · {agoOf(a.at, now)}</span> : null}</span>
-            <button type="button" data-decision-change={d.id} className="shrink-0 underline" style={{ color: "#9fd8ff" }} onClick={() => setChanging((x) => new Set(x).add(d.id))}>change</button>
-          </div>
-        );
-      })}
+      {done.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-large font-bold" style={{ color: STATE_COLOUR.done }}>Answered ({done.length})</summary>
+          {done.map(({ d, a }) => {
+            const o = d.options.find((x) => x.key === a.answer);
+            return (
+              <div key={d.id} data-decision={d.id} data-answered={a.answer} className="mt-2 flex items-baseline gap-2 rounded-xl px-3 py-2 text-[12px]" style={{ background: "rgba(61,255,174,.07)", color: "#d8d0ee" }}
+                onMouseEnter={() => onFocus(chatsOf(d.about).map((x) => x.id))} onMouseLeave={() => onFocus([])}>
+                <span style={{ color: STATE_COLOUR.done }}>✓</span>
+                <span className="min-w-0 flex-1">{d.question} <b style={{ color: "#fff" }}>{o ? `${o.key.toUpperCase()} · ${o.label}` : `“${a.answer}”`}</b>{a.at ? <span style={{ color: "#9fb8c8" }}> · {agoOf(a.at, now)}</span> : null}</span>
+                <button type="button" data-decision-change={d.id} className="shrink-0 underline" style={{ color: "#9fd8ff" }} onClick={() => setChanging((x) => new Set(x).add(d.id))}>change</button>
+              </div>
+            );
+          })}
+        </details>
+      )}
     </section>
   );
 }
@@ -202,7 +207,7 @@ function Question({ d, answer, chats, base, busy, said, onPress, onFocus, open, 
       {/* The one line it folds to: who, the question, how long it has waited. */}
       <button type="button" data-decision-head={d.id} aria-expanded={expanded} onClick={onExpand} className="flex w-full items-baseline gap-1.5 text-left">
         <span aria-hidden style={{ color: colour }}>{expanded ? "▾" : "▸"}</span>
-        <span className="shrink-0 text-[11px] font-bold" style={{ color: colour }}>{who?.name ?? (d.about || "a chat")}</span>
+        <span className="min-w-0 max-w-[45%] truncate text-plain font-bold" title={who?.name ?? d.about} style={{ color: colour }}>{who?.name ?? (d.about || "a chat")}</span>
         {expanded ? <span className="min-w-0 flex-1" /> : <span className="min-w-0 flex-1 truncate text-[12px] text-white">{d.question}</span>}
         {d.asked ? <span data-decision-age="" className="ml-auto shrink-0 text-[11px]" style={{ color: "#9fb8c8" }}>{ageOf(d.asked, now)}</span> : null}
       </button>
@@ -226,22 +231,24 @@ function Question({ d, answer, chats, base, busy, said, onPress, onFocus, open, 
       </p>
       {d.context ? <details data-decision-context="" className="mt-1 text-[12px] leading-snug" style={{ color: "#d8d0ee" }}><summary className="cursor-pointer" style={{ color: BLUE }}>Background</summary><p className="m-0 mt-1 whitespace-pre-wrap">{d.context}</p></details> : null}
       {open ? <Details d={d} chat={who ?? null} base={base} busy={busy} shown={shown} onShown={onShown} askSaid={askSaid} onAsk={onAsk} now={now} /> : null}
-      <div className={pictured ? "mt-2.5 grid grid-cols-2 gap-2" : "mt-2.5 flex flex-wrap gap-1.5"}>
+      <div className={pictured ? "mt-2.5 grid grid-cols-1 min-[420px]:grid-cols-2 gap-2" : "mt-2.5 flex flex-wrap gap-1.5"}>
         {d.options.map((o) => <Option key={o.key} o={o} base={base} picked={d.multi !== false && picks.length ? picks.includes(o.key) : answer.split(", ").includes(o.key)} busy={busy} pictured={pictured} onPress={() => (d.multi !== false ? setPicks((p) => togglePick(p, o.key)) : onPress(o.key))} />)}
       </div>
-      {picks.length ? <button type="button" data-decision-send-picks={picksAnswer(picks, d.options.map((o) => o.key))} disabled={busy} onClick={() => { onPress(picksAnswer(picks, d.options.map((o) => o.key))); setPicks([]); }} className="mt-2 self-start rounded-md font-black" style={{ padding: "4px 14px", fontSize: 12.5, color: "#04121c", background: "#3dffae" }}>Choose {picksAnswer(picks, d.options.map((o) => o.key)).toUpperCase()}</button> : null}
-      <form className="mt-2.5 flex gap-1.5" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onPress(text); setText(""); } }}>
-        <input
-          data-decision-type={d.id}
-          aria-label={`Or type an answer to: ${d.question}`}
-          placeholder="Or type"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          className="min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-[12px]"
-          style={{ border: "1px solid rgba(255,255,255,.25)", background: "rgba(0,0,0,.35)", color: "#fff", font: `12px ${mono}` }}
-        />
-        <button type="submit" data-decision-send={d.id} disabled={busy || !text.trim()} className="rounded-full px-3 text-[12px] font-bold" style={{ color: "#021018", background: "oklch(0.85 0.17 205)", opacity: busy || !text.trim() ? 0.5 : 1 }}>Send</button>
-      </form>
+      <div className="sticky bottom-0 z-10 mt-1 flex flex-col gap-1 py-1 backdrop-blur-md" style={{ background: "oklch(0.15 0.05 300 / 0.97)" }}>
+        {picks.length ? <button type="button" data-decision-send-picks={picksAnswer(picks, d.options.map((o) => o.key))} disabled={busy} onClick={() => { onPress(picksAnswer(picks, d.options.map((o) => o.key))); setPicks([]); }} className="max-w-full self-start rounded-md font-black" style={{ padding: "4px 14px", fontSize: 12.5, color: "#04121c", background: "#3dffae" }}>Choose {picksAnswer(picks, d.options.map((o) => o.key)).toUpperCase()}</button> : null}
+        <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onPress(text); setText(""); } }}>
+          <input
+            data-decision-type={d.id}
+            aria-label={`Or type an answer to: ${d.question}`}
+            placeholder="Or type"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className="min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-[12px]"
+            style={{ border: "1px solid rgba(255,255,255,.25)", background: "rgba(0,0,0,.35)", color: "#fff", font: `12px ${mono}` }}
+          />
+          <button type="submit" data-decision-send={d.id} disabled={busy || !text.trim()} className="rounded-full px-3 text-[12px] font-bold" style={{ color: "#021018", background: "oklch(0.85 0.17 205)", opacity: busy || !text.trim() ? 0.5 : 1 }}>Send</button>
+        </form>
+      </div>
       {said ? <p data-decision-said={d.id} role="status" className="m-0 mt-2 text-[12px] leading-snug" style={{ color: "#ffb4b4" }}>{said}</p> : null}
       </> : null}
     </article>

@@ -24,7 +24,7 @@ export function ParkTray({ chatOf, busy, onEdit, onSend }: {
 }) {
   React.useEffect(() => loadPark(), []);
   const items = usePark((s) => s.items);
-  const [open, setOpen] = React.useState(true);
+  const [open, setOpen] = React.useState(() => typeof window === "undefined" || window.innerHeight > 560);
   const advice = React.useMemo(() => advise(items, chatOf), [items, chatOf]);
   if (!items.length) return null;
   const byId = new Map(items.map((p) => [p.id, p]));
@@ -53,10 +53,10 @@ export function ParkTray({ chatOf, busy, onEdit, onSend }: {
                   const s = sizeOf(p);
                   return (
                     <div key={p.id} data-park-card={p.id} data-park-line={p.line ? "" : undefined} data-park-in-group={gi + 1}
-                      style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 6px", borderRadius: 6, borderLeft: `3px solid ${hue}`, background: "rgba(255,255,255,.06)" }}>
-                      <span style={{ minWidth: 0, flex: "1 1 auto", display: "flex", flexDirection: "column", gap: 2 }}>
+                      style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, padding: "4px 6px", borderRadius: 6, borderLeft: `3px solid ${hue}`, background: "rgba(255,255,255,.06)" }}>
+                      <span style={{ minWidth: 0, flex: "1 1 144px", display: "flex", flexDirection: "column", gap: 2 }}>
                         <span data-park-first="" title={p.text} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11.5, color: INK }}>{firstLine(p)}</span>
-                        <span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 9.5, color: DIM }}>
+                        <span style={{ display: "flex", alignItems: "center", flexWrap: "wrap", overflowWrap: "anywhere", gap: 5, fontSize: 9.5, color: DIM }}>
                           <span data-park-target="">for {p.targetName || "the coordinator"}</span>
                           <span data-park-size="">· {s.words} words{s.marks ? ` · ${s.marks} mark${s.marks === 1 ? "" : "s"}` : ""}{g.alone ? " · goes alone" : ""}</span>
                           {p.pictures.map((pic, i) => (
@@ -69,9 +69,11 @@ export function ParkTray({ chatOf, busy, onEdit, onSend }: {
                           ) : null))}
                         </span>
                       </span>
-                      <button type="button" data-park-edit={p.id} disabled={busy} onClick={() => onEdit(p)} title="Put it back in the box to change it" style={key}>Edit</button>
-                      <button type="button" data-park-send={p.id} disabled={busy} onClick={() => void send([p])} title="Send this one alone" style={key}>Send</button>
-                      <button type="button" data-park-delete={p.id} aria-label="Delete this parked prompt" title="Delete it" onClick={() => unpark([p.id])} style={{ ...key, padding: "0 6px" }}>×</button>
+                      <span style={{ display: "flex", flexWrap: "wrap", gap: 5, marginLeft: "auto" }}>
+                        <button type="button" data-park-edit={p.id} disabled={busy} onClick={() => onEdit(p)} title="Put it back in the box to change it" style={key}>Edit</button>
+                        <button type="button" data-park-send={p.id} disabled={busy} onClick={() => void send([p])} title="Send this one alone" style={key}>Send</button>
+                        <button type="button" data-park-delete={p.id} aria-label="Delete this parked prompt" title="Delete it" onClick={() => unpark([p.id])} style={{ ...key, padding: "0 6px" }}>×</button>
+                      </span>
                     </div>
                   );
                 })}

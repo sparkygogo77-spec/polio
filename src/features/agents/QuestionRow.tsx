@@ -89,9 +89,9 @@ export function TakeTweak({ name }: { name: string }) {
   return (
     <span data-model-take-tweak={t.key} style={{ display: "inline-flex", alignItems: "center", gap: 4, minWidth: 0 }} onPointerDown={(e) => e.stopPropagation()}>
       {open ? (
-        <form style={{ display: "inline-flex", gap: 4 }} onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <form style={{ display: "inline-flex", minWidth: 0, gap: 4 }} onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <input data-model-take-tweak-words="" autoFocus aria-label={`Tweak ${t.key.toUpperCase()}`} placeholder={`Tweak ${t.key.toUpperCase()}: what to change…`} value={words} onChange={(e) => setWords(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
-            style={{ width: 220, height: 24, padding: "0 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,.3)", background: "rgba(0,0,0,.6)", color: "#fff", fontSize: 11.5 }} />
+            style={{ minWidth: 0, flex: "1 1 120px", maxWidth: 220, height: 24, padding: "0 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,.3)", background: "rgba(0,0,0,.6)", color: "#fff", fontSize: 11.5 }} />
           <button type="submit" data-model-take-tweak-send="" disabled={busy || !words.trim()} style={{ ...look, opacity: busy || !words.trim() ? 0.5 : 1 }}>Send</button>
         </form>
       ) : <button type="button" data-model-take-tweak-open="" title={`Tweak ${t.key.toUpperCase()}: your words are saved as the answer`} onClick={() => setOpen(true)} style={look}>Tweak {t.key.toUpperCase()}</button>}

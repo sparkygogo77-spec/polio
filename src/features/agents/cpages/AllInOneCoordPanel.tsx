@@ -11,6 +11,7 @@ import { LayoutControls, LaneSwitch } from "../coordpanel/RedundantPruner";
 import { Conversation } from "./Conversation";
 import { PcLanesBox } from "./PcLanesBox";
 import * as React from "react";
+import { COMPACT_W, SHORT_H } from "../panel/compact";
 import { useUsageSnapshot } from "../coordpanel/UsageStrip";
 import { classifyModel, isRunning, models, pct, valid, type Session } from "./modelUsage";
 import { CoordGroupChat, useHighlightListener } from "../coordpanel/CoordGroupChat";
@@ -82,6 +83,27 @@ export function liveChecklist(lag: Lag | null, helper: string | null, working: r
   rows.push({ id: "working", tone: working.length ? "wait" : "ok", text: working.length ? `Working now: ${working.slice(0, 6).join(", ")}${working.length > 6 ? ` +${working.length - 6} more` : ""}` : "No agent is working" });
   return { badge: `${known ? waiting ? `${waiting} not live` : "Live" : "Live ?"} · ${working.length} working`, tone: pushed.tone, rows };
 }
+/** The least the chat box is ever given, in px. */
+const CHAT_MIN = 150;
+/** 📏 C120: is the panel round this narrow, or the window short? The same limits as `COMPACT_CSS`. */
+function useTight(ref: React.RefObject<HTMLElement | null>): boolean {
+  const [tight, setTight] = React.useState(false);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const shell = el.closest<HTMLElement>("[data-float-body],[data-agents-left]") ?? el;
+    const look = () => {
+      const w = shell.clientWidth;
+      setTight(w > 0 && (w <= COMPACT_W || window.innerHeight <= SHORT_H));
+    };
+    look();
+    const ro = new ResizeObserver(look);
+    ro.observe(shell);
+    window.addEventListener("resize", look);
+    return () => { ro.disconnect(); window.removeEventListener("resize", look); };
+  }, [ref]);
+  return tight;
+}
 const TONE = { ok: { mark: "✓", colour: "#34e3a2" }, wait: { mark: "●", colour: "#ffcf6a" }, unknown: { mark: "?", colour: "#94a3b8" } } as const;
 
 export function AllInOneCoordPanel({ children }: { children?: React.ReactNode }) {
@@ -99,6 +121,9 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   const [chatView, setChatView] = React.useState<ChatView>("agents");
   const [chatH, setChatH] = React.useState(620);
   const chatBox = React.useRef<HTMLDivElement>(null);
+  const root = React.useRef<HTMLElement>(null);
+  const tight = useTight(root);
+  const [more, setMore] = React.useState(false);
   useHighlightListener();
   const lag = useHelperWatch((x) => x.lag), helper = useHelperWatch((x) => x.s?.k ?? null);
   const [showStatus, setShowStatus] = React.useState(false);
@@ -117,7 +142,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
       const savedView = localStorage.getItem(CHAT_VIEW_KEY);
       if (savedView === "agents" || savedView === "notes") setChatView(savedView);
       const savedH = Number(localStorage.getItem(CHAT_H_KEY));
-      if (savedH >= 260 && savedH <= 1600) setChatH(savedH);
+      if (savedH >= CHAT_MIN && savedH <= 1600) setChatH(savedH);
     } catch { /* ignore */ }
   }, []);
 
@@ -138,14 +163,14 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
     window.addEventListener(OPEN_PANEL_EVENT, open);
     return () => window.removeEventListener(OPEN_PANEL_EVENT, open);
   }, []);
-  /* The chat box keeps the height J drags it to. */
+  /* The chat box keeps the height J drags it to: a drag writes plain px on the box. A small panel squeezing it is not his choice. */
   React.useEffect(() => {
     const el = chatBox.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     let t = 0;
     const ro = new ResizeObserver(() => {
       window.clearTimeout(t);
-      t = window.setTimeout(() => { const h = Math.round(el.getBoundingClientRect().height); if (h >= 260) { try { localStorage.setItem(CHAT_H_KEY, String(h)); } catch { /* ignore */ } } }, 300);
+      t = window.setTimeout(() => { const h = /^[\d.]+px$/.test(el.style.height) ? Math.round(parseFloat(el.style.height)) : 0; if (h >= CHAT_MIN) { try { localStorage.setItem(CHAT_H_KEY, String(h)); } catch { /* ignore */ } } }, 300);
     });
     ro.observe(el);
     return () => { ro.disconnect(); window.clearTimeout(t); };
@@ -206,17 +231,17 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
           padding: 8, borderRadius: 12, background: "rgba(11,16,32,.92)",
           border: `1px solid ${overBox === id ? "#60a5fa" : accent}`,
           outline: overBox === id ? "2px dashed #60a5fa" : undefined,
-          display: "flex", flexDirection: "column", minHeight: 0, flexShrink: 0, gap: 6,
+          display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, flexShrink: 0, gap: 6,
           opacity: dragBox === id ? 0.55 : 1,
         }}>
         <div className="flex items-center gap-1.5" style={{ fontSize: 10.5, fontWeight: 800, color: "#cbd5e1", textTransform: "uppercase", letterSpacing: ".04em" }}>
           <span aria-hidden draggable title="Drag to reorder boxes" style={{ color: "#64748b", fontSize: 12, cursor: "grab", padding: 4 }}
             onDragStart={(e) => { setDragBox(id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id); }}
             onDragEnd={() => { setDragBox(null); setOverBox(null); }}>⋮⋮</span>
-          <span className="truncate flex-1">{BOX_TITLES[id]}</span>
+          <span className="min-w-0 truncate flex-1">{BOX_TITLES[id]}</span>
           {badge}
-          <button type="button" onClick={() => moveBox(id, -1)} title="Move box up" style={{ border: 0, background: "transparent", color: "#94a3b8", cursor: "pointer", padding: "0 3px" }}>↑</button>
-          <button type="button" onClick={() => moveBox(id, 1)} title="Move box down" style={{ border: 0, background: "transparent", color: "#94a3b8", cursor: "pointer", padding: "0 3px" }}>↓</button>
+          <button type="button" data-box-move="up" onClick={() => moveBox(id, -1)} title="Move box up" style={{ border: 0, background: "transparent", color: "#94a3b8", cursor: "pointer", padding: "0 3px" }}>↑</button>
+          <button type="button" data-box-move="down" onClick={() => moveBox(id, 1)} title="Move box down" style={{ border: 0, background: "transparent", color: "#94a3b8", cursor: "pointer", padding: "0 3px" }}>↓</button>
           <button type="button" onClick={() => toggleFold(id)} title={isFolded ? "Expand" : "Collapse"} style={{ border: 0, background: "transparent", color: "#94a3b8", cursor: "pointer", padding: "0 3px" }}>{isFolded ? "▸" : "▾"}</button>
         </div>
         {!isFolded ? body : null}
@@ -308,8 +333,8 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
             {label}</button>)}
         </span>
       ), (
-        /* A definite, draggable height: the feed inside fills it and scrolls to its very last question. */
-        <div ref={chatBox} data-allinone-chatbox={chatView} style={{ display: "flex", flexDirection: "column", minHeight: 260, height: `min(${chatH}px, calc(100dvh - 120px))`, maxHeight: "calc(100dvh - 80px)", resize: "vertical", overflow: "hidden" }}>
+        /* A definite, draggable height, never more than the panel has (100cqh is the panel's scrolling body, PanePolish; the window's height says nothing about a floating panel): the feed inside fills it and scrolls to its very last question. */
+        <div ref={chatBox} data-allinone-chatbox={chatView} style={{ display: "flex", flexDirection: "column", flex: "0 1 auto", minWidth: 0, minHeight: CHAT_MIN, height: `min(${chatH}px, max(${CHAT_MIN}px, calc(100cqh / var(--cp-body, 1) - 48px)))`, maxHeight: `max(${CHAT_MIN}px, calc(100cqh / var(--cp-body, 1) - 8px))`, resize: "vertical", overflow: "hidden" }}>
           {chatView === "agents" ? <CoordGroupChat fill /> : <EmbeddedChat />}
         </div>
       ));
@@ -346,7 +371,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   };
 
   return (
-    <section data-allinone-cpanel={mode} className="flex min-h-0 flex-col gap-2" style={{ font: "12px/1.4 Inter, system-ui, sans-serif", color: "#eef2ff", paddingBottom: 40, scrollPaddingBottom: 40 }}>
+    <section ref={root} data-allinone-cpanel={mode} className="flex min-h-0 min-w-0 flex-col gap-2" style={{ font: "12px/1.4 Inter, system-ui, sans-serif", color: "#eef2ff", paddingBottom: 40, scrollPaddingBottom: 40 }}>
       {/* Layout switcher (A-D) + drag hint */}
       <div data-cp-top="" className="flex flex-wrap items-center gap-1" style={{ padding: "4px 6px", borderRadius: 10, background: "rgba(10,14,28,.85)", border: "1px solid rgba(255,255,255,.14)" }}>
         <div data-cp-title="" className="flex items-center gap-1" style={{ flexBasis: "100%" }}>
@@ -361,25 +386,33 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
             <span aria-hidden style={{ display: "inline-block", width: 14, fontWeight: 900, color: TONE[r.tone].colour }}>{TONE[r.tone].mark}</span>{r.text}
           </li>)}
         </ul>}
-        <LaneSwitch/><LayoutControls/>
+        <LaneSwitch/>
         {!activeNow.length && !!inactiveChats.length && !showInactive && <Button size="xs" variant="ghost" onClick={()=>setShowInactive(true)}>Show idle ({inactiveChats.length})</Button>}
-        {([
-          ["deck", "A · Deck"],
-          ["studio", "B · Chart"],
-          ["rail", "C · Fit"],
-          ["lanes", "D · Lanes"],
-        ] as const).map(([id, lbl]) => (
-          <button key={id} type="button" onClick={() => pickMode(id)} aria-pressed={mode === id}
-            style={{ padding: "2px 7px", borderRadius: 999, border: `1px solid ${mode === id ? "#60a5fa" : "rgba(255,255,255,.15)"}`, background: mode === id ? "#2563eb" : "rgba(255,255,255,.05)", color: "#fff", fontSize: 10.5, fontWeight: 800, cursor: "pointer" }}>
-            {lbl}
-          </button>
-        ))}
-        <button type="button" onClick={() => saveOrder(DEFAULT_ORDER)} title="Reset box order" style={{ padding: "2px 6px", borderRadius: 7, border: "1px solid rgba(255,255,255,.14)", background: "transparent", color: "#94a3b8", fontSize: 10, cursor: "pointer" }}>
-          Reset
-        </button>
-        <button type="button" onClick={() => setShowStartCards(!showStartCards)} style={{ marginLeft: "auto", padding: "2px 7px", borderRadius: 7, border: "1px solid rgba(255,255,255,.18)", background: "transparent", color: "#cbd5e1", fontSize: 10.5, cursor: "pointer" }}>
-          {showStartCards ? "Hide Start" : "Start Cards"}
-        </button>
+        {/* 📏 C120: with little room the layout controls fold behind ⚙; with room they stand open and ⚙ is away. */}
+        <details data-cp-more="" open={!tight || more} style={{ flex: tight && !more ? "none" : "1 1 100%", minWidth: 0, marginLeft: tight && !more ? "auto" : undefined }}>
+          <summary aria-label="Layout controls" title="Layout: zoom, A to D, box order, start cards" hidden={!tight} onClick={(e) => { e.preventDefault(); setMore((m) => !m); }}
+            style={{ listStyle: "none", width: "fit-content", marginLeft: "auto", padding: "2px 7px", borderRadius: 7, border: "1px solid rgba(255,255,255,.18)", background: more ? "#2563eb" : "transparent", color: "#fff", fontSize: 12, lineHeight: "16px", cursor: "pointer" }}>⚙</summary>
+          <div className="flex min-w-0 flex-wrap items-center gap-1" style={{ paddingTop: tight ? 4 : 0 }}>
+            <LayoutControls/>
+            {([
+              ["deck", "A · Deck"],
+              ["studio", "B · Chart"],
+              ["rail", "C · Fit"],
+              ["lanes", "D · Lanes"],
+            ] as const).map(([id, lbl]) => (
+              <button key={id} type="button" onClick={() => pickMode(id)} aria-pressed={mode === id}
+                style={{ padding: "2px 7px", borderRadius: 999, border: `1px solid ${mode === id ? "#60a5fa" : "rgba(255,255,255,.15)"}`, background: mode === id ? "#2563eb" : "rgba(255,255,255,.05)", color: "#fff", fontSize: 10.5, fontWeight: 800, cursor: "pointer" }}>
+                {lbl}
+              </button>
+            ))}
+            <button type="button" onClick={() => saveOrder(DEFAULT_ORDER)} title="Reset box order" style={{ padding: "2px 6px", borderRadius: 7, border: "1px solid rgba(255,255,255,.14)", background: "transparent", color: "#94a3b8", fontSize: 10, cursor: "pointer" }}>
+              Reset
+            </button>
+            <button type="button" onClick={() => setShowStartCards(!showStartCards)} style={{ marginLeft: "auto", padding: "2px 7px", borderRadius: 7, border: "1px solid rgba(255,255,255,.18)", background: "transparent", color: "#cbd5e1", fontSize: 10.5, cursor: "pointer" }}>
+              {showStartCards ? "Hide Start" : "Start Cards"}
+            </button>
+          </div>
+        </details>
       </div>
 
       {order.map(renderBox)}
