@@ -20,6 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id:"c114-aperture-ads-and-flying",find:"[data-model-fly]",text:"Fixed tall rear-sight ADS centering by slicing the actual aperture ring hole (AN-94 moved +7.45 mm straight into the ring, Galil centered too, B23R unchanged), and fixed Builder flying (no more roof/bridge teleport, smooth swept flight, clean double-Space mode sync & fall resets).",since:"C114_WAVE1" },
   { id:"ads-sights-live-edit-models",find:"[data-gun-ads-row]",text:"Centered aperture ADS sights (Galil & hooded rifles look through the ring), smaller B23R default ADS, live ADS Size/Distance/Position sliders in Gun Tune & Hold Pose, and live-refreshing Home Models sorted newest-first.",since:"C113_ADS_EDIT_MODELS" },
   { id:"killstreak-tablet-strikes",find:'[data-lab="killstreakTablet"]',text:"Killstreak Tablet & Strikes: one tablet button in your Minecraft hands (looking down, move OK, look locked) to pilot Guided Missile Strikes (cancel loses streak, customizable Map-Safe vs Real-Game Max blast), Recon Drone, RC-XD, and Placeable Cameras.",since:"WAVE35_KILLSTREAK_TABLET" },
   { id:"killcam-ragdoll-lab",find:'[data-lab="killCam"]',text:"Kill Cam & Death Physics Lab: instant 3rd-person death view facing the shooter, natural anatomical body-fall settle (never frozen), and 4s killer-POV Kill Cam replay with fatal-shot slow-mo.",since:"WAVE34_KILLCAM_SND" },
