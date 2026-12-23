@@ -8,6 +8,7 @@ import { useStudio } from "@/features/studio/board/store";
 import { onScreen, WHATS_NEW } from "./registry";
 import { autoAllowed, useWhatsNew } from "./store";
 import { MERGE_CARD_EVENT, updatesLabel } from "./summary";
+import { useNewsSpot } from "./corner";
 export const builderRoute=(path:string)=>path==="/"||path==="/home"||/^\/(builder|studio)(?:\/|$)/.test(path);
 
 const TIP_W = 300;
@@ -70,6 +71,8 @@ export function WhatsNew() {
   React.useEffect(()=>{const on=(e:Event)=>setMergeUp(!!(e as CustomEvent<boolean>).detail);window.addEventListener(MERGE_CARD_EVENT,on);return()=>window.removeEventListener(MERGE_CARD_EVENT,on);},[]);
   const remaining=WHATS_NEW.filter(e=>queue.includes(e.id)&&!done.includes(e.id));
   const active=(builder||replay&&!/^\/(phone|api)(\/|$)/.test(path))&&remaining.length>0&&(!mergeUp||replay);
+  const corner=React.useRef<HTMLElement>(null);
+  const spot=useNewsSpot(corner,active,open?"list":"pill");
   React.useEffect(() => {
     if (!builder || !autoAllowed()) return;
     const t = window.setTimeout(() => { if(!useWhatsNew.getState().replay) useWhatsNew.getState().startNew(); }, 1500);
@@ -108,7 +111,7 @@ export function WhatsNew() {
 
   return createPortal(
     <>
-      <aside className="fixed bottom-4 right-4 z-[110] flex max-w-[92vw] flex-col items-end gap-2 text-large text-fg" data-markup-pass="">
+      <aside ref={corner} data-corner-avoid="" className="fixed z-[110] flex max-w-[92vw] flex-col items-end gap-2 text-large text-fg" style={spot} data-markup-pass="">
         {open && <section className="flex w-80 max-w-full flex-col gap-2 rounded-xl border border-border bg-panel p-3 shadow-xl">
           <header className="border-b border-border pb-2">
             <div className="flex items-center justify-between">

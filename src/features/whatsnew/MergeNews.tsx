@@ -32,6 +32,7 @@ import { MERGES, ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, typ
 import { drawn, runPath, tipSpot } from "./show";
 import { STEPS, followIn, homeFor, isHomeLine, placeReached, resetReached, runSteps, undoSteps, until, walkingIn } from "./open";
 import { FixLine } from "./FixLine";
+import { useNewsSpot } from "./corner";
 import { ALL_LIMIT, MERGE_CARD_EVENT, countUpdates, updatesLabel, withOlder } from "./summary";
 
 export const MERGE_NEWS_EVENT = "studio:whats-new";
@@ -146,6 +147,8 @@ export function MergeNews() {
   const reduced = React.useMemo(() => (typeof window === "undefined" ? false : prefersReduced()), []);
   /* ✨ W23 SUMMARY: the card folded to its one "What's New (N updates)" pill (nothing is marked seen until Got it). */
   const [folded, setFolded] = React.useState(false);
+  const corner = React.useRef<HTMLElement | null>(null);
+  const place = useNewsSpot(corner, !!run, folded ? "pill" : "card");
 
   /* On load: whatever this browser has not seen. A test browser stays clear unless it asks (`polio.whatsnew.auto`). */
   React.useEffect(() => {
@@ -282,9 +285,9 @@ export function MergeNews() {
   const count = countUpdates(run.list);
   if (folded) return createPortal(
     <div data-merge-news="" data-merge-news-folded="">
-      <button type="button" data-merge-news-pill="" aria-label={`${updatesLabel(count)}: open the full list`} title="Open the full list of what's new"
-        className="tactile fixed bottom-4 right-4 z-[97] rounded-full px-3 py-1.5 text-small font-semibold"
-        style={{ background: "var(--accent)", color: "var(--accent-fg)", boxShadow: VOID.drop }}
+      <button ref={(e) => { corner.current = e; }} type="button" data-corner-avoid="" data-merge-news-pill="" aria-label={`${updatesLabel(count)}: open the full list`} title="Open the full list of what's new"
+        className="tactile fixed z-[97] rounded-full px-3 py-1.5 text-small font-semibold"
+        style={{ ...place, background: "var(--accent)", color: "var(--accent-fg)", boxShadow: VOID.drop }}
         onClick={() => setFolded(false)}>
         ✨ {updatesLabel(count)}
       </button>
@@ -378,12 +381,13 @@ export function MergeNews() {
         ),
       )}
       <div
+        ref={(e) => { corner.current = e; }}
         data-merge-news-card=""
         role="status"
         aria-label="What's new: press to clear"
         onClick={clear}
-        className="fixed bottom-4 right-4 z-[97] flex max-h-[50vh] w-[300px] cursor-pointer flex-col gap-1.5 overflow-auto rounded-md border p-2.5 text-small"
-        style={{ background: VOID.face, borderColor: VOID.rim, color: VOID.text, boxShadow: VOID.drop, animation: reduced ? undefined : "mn-in 220ms ease-out both" }}
+        className="fixed z-[97] flex max-h-[50vh] w-[300px] cursor-pointer flex-col gap-1.5 overflow-auto rounded-md border p-2.5 text-small"
+        style={{ ...place, background: VOID.face, borderColor: VOID.rim, color: VOID.text, boxShadow: VOID.drop, animation: reduced ? undefined : "mn-in 220ms ease-out both" }}
       >
         <span data-merge-news-summary={count} className="flex items-center gap-2">
           <b className="flex-1 font-semibold">✨ {updatesLabel(count)}</b>
