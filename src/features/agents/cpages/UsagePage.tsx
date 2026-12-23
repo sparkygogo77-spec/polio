@@ -116,13 +116,8 @@ export function UsagePage({ chats, tone, now }: { chats: readonly UsageChat[]; t
           className="h-5 shrink-0 rounded-full px-1.5 text-small" aria-pressed={name === filter} onClick={() => setFilter(name)}>{name}</Button>)}
       </div>
       <div className="min-w-0 shrink-0 overflow-x-auto" data-panel-usage-chart="">
-        {/* The embedded LiveChart owns hit testing and the hover card. Keep its icons and
-            normalize the resting line opacity without changing the standalone chart. */}
         <style>{`
-          [data-panel-usage-chart] :is([data-live-start], [data-live-era] > span, [data-live-font-key]) { display: none; }
-          [data-panel-usage-chart] [data-live-head] { opacity: 1 !important; }
-          [data-panel-usage-chart] [data-live-line] { opacity: 0.7; }
-          [data-panel-usage-chart] [data-live-line]:is([opacity="1"], [opacity="0.82"], [opacity="0.62"]) { opacity: 1; }
+          [data-panel-usage-chart] :is([data-live-era] > span, [data-live-font-key]) { display: none; }
         `}</style>
         <ColumnGraph chats={rows.map(r => r.c)} tone={tone} />
       </div>

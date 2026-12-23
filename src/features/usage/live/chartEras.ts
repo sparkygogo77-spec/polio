@@ -10,6 +10,45 @@ import { uAt, type Clock, type LiveChat, type LiveLine } from "./liveMath.ts";
 
 export interface Era { id: string; label: string; colour: string; from: number; to: number; gemini: boolean }
 
+/** Zoom changes the scale only. Pointer inspection takes priority over keyboard focus. */
+export function lineAppearance(id: string, pointed?: string, keyboard?: string) {
+  const active = pointed ?? keyboard;
+  return { showName: active === id, opacity: active === undefined || active === id ? 1 : 0.32 };
+}
+
+/** Try both sides of the pointer and leave room for nearby end icons. */
+export function namePopup(x: number, y: number, width: number, height: number, icons: ChartIcon[] = []) {
+  const maxWidth = Math.max(0, Math.min(210, width - 12));
+  const left = Math.max(6, Math.min(width - maxWidth - 6, x - maxWidth / 2));
+  const tops = [y - 44, y + 20, 4, height - 28].filter(t => t >= 4 && t <= height - 28 && (t > y || t + 24 < y));
+  for (const top of tops) {
+    const row = icons.filter(p => p.y + p.r >= top && p.y - p.r <= top + 24);
+    const starts = [left, ...row.flatMap(p => [p.x - p.r - maxWidth - 2, p.x + p.r + 2])];
+    for (const start of starts.sort((a, b) => Math.abs(a - left) - Math.abs(b - left))) {
+      if (start >= 6 && start + maxWidth <= width - 6 && row.every(p => p.x + p.r < start || p.x - p.r > start + maxWidth))
+        return { left: start, top, maxWidth, height: 24 };
+    }
+  }
+  return { left, top: tops[0] ?? 4, maxWidth, height: 24 };
+}
+
+export type ChartIcon = { x: number; y: number; r: number };
+
+/** Keep the true endpoint when free, otherwise search outward in icon-sized rings. */
+export function iconPosition(point: ChartIcon, placed: ChartIcon[], width: number, height: number) {
+  const { x, y, r } = point;
+  const step = 2 * r + 2;
+  for (let ring = 0; ring <= Math.ceil(Math.max(width, height) / step); ring++) {
+    for (let i = 0; i < Math.max(1, 8 * ring); i++) {
+      const angle = i * Math.PI / (4 * ring || 1);
+      const a = Math.max(r, Math.min(width - r, x - Math.cos(angle) * ring * step));
+      const b = Math.max(r, Math.min(height - r, y - Math.sin(angle) * ring * step));
+      if (placed.every(p => (p.x - a) ** 2 + (p.y - b) ** 2 >= (r + p.r + 1) ** 2)) return { x: a, y: b, r };
+    }
+  }
+  return point;
+}
+
 /** A coordinator runs on Gemini when its model says so. */
 export const isGemini = (model: string | undefined) => /gemini/i.test(model ?? "");
 
