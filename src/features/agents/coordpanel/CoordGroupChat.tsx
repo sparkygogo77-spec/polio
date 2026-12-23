@@ -17,7 +17,7 @@ import { useLive } from "../feed";
 import { useTokenStore } from "../graph/useTokens";
 import { useUsageFeed } from "./UsageStrip";
 import { FullReportDrawer } from "./FullReportDrawer";
-import { UnifiedGroupDeck } from "./UnifiedGroupDeck";
+import { AtJBadge, AtJFilter, MentionText, OriginChips, UnifiedGroupDeck, atJRing, type FindIdea } from "./UnifiedGroupDeck";
 import type { UnifiedPaneInput } from "./swarmStackModel";
 import type { TokenCostInput } from "./tokenCostModel";
 import { Button } from "@/core/ui";
@@ -28,7 +28,7 @@ import { openDoc } from "./files/DocOver";
 import { docId, readWhole, useDocs } from "@/features/docs/store";
 import {
   EFFORT_INFO, FEED_BOTTOM_PAD, HIGHLIGHT_CSS, HIGHLIGHT_EVENT, HIGHLIGHT_MS, MODEL_INFO, MODEL_KEYS, OPEN_PANEL_EVENT, SWATCHES,
-  atBottom, bubbleColorFor, bubbleStyle, buildThreads, codeEntriesOf, detailLine, diffLines, docEntriesOf, effortOf, fullReportOf, highlightDetail,
+  atBottom, bubbleColorFor, bubbleStyle, buildThreads, clipWords, ideaWordsFor, isOriginRef, mentionsJ, originsOf, plainSummary, codeEntriesOf, detailLine, diffLines, docEntriesOf, effortOf, fullReportOf, highlightDetail,
   isShipped, loadBubbleColors, modelKeyOf, modelPills, normalizeMessages, normalizeProfiles, previewExplain, previewTargetOf, promptDetail, reportMeta, saveBubbleColor, threadReplyBody,
   type ChatMessage, type ChatProfile, type ColorMap, type Effort, type HighlightDetail, type ModelKey, type Thread,
 } from "./groupChatModel";
@@ -71,7 +71,7 @@ export type GroupMessage = {
     images?: number; icons?: number; models?: number; effort?: string; workload?: string };
   refs: { kind: string; id: string; label: string }[];
   reactions: { by: string; emoji: string }[];
-} & Pick<ChatMessage, "model" | "effort" | "task" | "tokens" | "summary" | "thumb" | "images" | "target" | "code" | "doc" | "fullReport">;
+} & Pick<ChatMessage, "model" | "effort" | "task" | "tokens" | "summary" | "thumb" | "images" | "target" | "code" | "doc" | "fullReport" | "originRequest" | "ideaRef">;
 
 export function formatStatusLine(text: string) {
   const line = text
@@ -424,14 +424,14 @@ type BubbleProps = {
   m: GroupMessage; byId: Map<string, CoordProfile>; colors: ColorMap; notes: Map<string, ReturnType<typeof noteStyle>>;
   messages: GroupMessage[]; depth: number; onReply: (m: GroupMessage) => void; onReact: (m: GroupMessage) => void;
   onOpenRef?: (ref: { kind: string; id: string; label: string }) => void; onZoom?: (item: { src: string; title: string; subtitle: string }) => void;
-  thread?: Thread<GroupMessage>; threadOpen?: boolean; onThread?: () => void;
+  findIdea?: FindIdea; thread?: Thread<GroupMessage>; threadOpen?: boolean; onThread?: () => void;
 };
 function messageImagesOf(m: Pick<GroupMessage, "thumb" | "images">): string[] {
   const list = Array.isArray(m.images) ? m.images.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
   if (!list.length && m.thumb) list.push(m.thumb);
   return list;
 }
-function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onOpenRef, onZoom, thread, threadOpen, onThread }: BubbleProps) {
+function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onOpenRef, findIdea, onZoom, thread, threadOpen, onThread }: BubbleProps) {
   const [tab, setTab] = React.useState<Tab>(null);
   const note = notes.get(m.id);
   const isJ = m.fromId === "j";
@@ -442,6 +442,15 @@ function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onO
   const effort = effortOf(m);
   const detail = promptDetail(m, byId);
   const quoted = depth === 0 && m.replyTo ? messages.find((x) => x.id === m.replyTo) : null;
+  const forJ = mentionsJ(m), said = plainSummary(m.text);
+  /* The return line only when it adds something: it used to say the bubble's own sentence again. */
+  const back = !isJ && detail.direction === "return" && m.summary ? plainSummary(m.summary) : "";
+  const origins = React.useMemo(() => originsOf(m, new Map(messages.map((x) => [x.id, x]))), [m, messages]);
+  const refs = m.refs?.filter((r) => !isOriginRef(r)) ?? [];
+  /* "Opus · Opus 5.6" is one name said twice. */
+  const model = m.model || sender?.model || "", name = sender?.name ?? MODEL_INFO[key].name;
+  const named = model.toLowerCase().includes(name.toLowerCase());
+  const line = detailLine(detail), did = line.startsWith(detail.fromLabel) ? line.slice(detail.fromLabel.length).replace(/^[\s·]+/, "") : line;
   const codes = codeEntriesOf(m).length, docs = docEntriesOf(m).length;
   const tabBtn = (t: Exclude<Tab, null>, label: string, n: number) => <button type="button" data-msg-tab={t} aria-pressed={tab === t} onClick={() => setTab(tab === t ? null : t)}
     style={{ fontSize: 10, padding: "1px 6px", borderRadius: 6, cursor: "pointer", border: `1px solid ${tab === t ? color : "rgba(255,255,255,.14)"}`, background: tab === t ? color + "26" : "transparent", color: tab === t ? color : "#8c96ad" }}>
@@ -449,25 +458,27 @@ function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onO
   return <div data-gc-message={m.id} data-gc-model={key} style={{ overflowWrap: "anywhere", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: isJ ? "flex-end" : "flex-start", gap: 2 }}>
     <div style={{ fontSize: 10, color: "#9aa3b8", padding: "0 6px", maxWidth: "92%", overflowWrap: "anywhere" }}>
       {note ? <b style={{ color: note.color }}>{note.label} · You</b>
-        : <b style={{ color }}>{sender?.icon ?? MODEL_INFO[key].icon} {sender?.name ?? MODEL_INFO[key].name}</b>}
-      {!isJ && (m.model || sender?.model) ? <span style={{ color: "#64748b" }}> · {m.model || sender?.model}</span> : null}
-      {" · "}<span data-gc-detail={detail.direction} title={detail.summary || undefined}>{detailLine(detail)}</span>
+        : <b style={{ color }}>{sender?.icon ?? MODEL_INFO[key].icon} {named ? model : name}</b>}
+      {forJ ? <>{" "}<AtJBadge /></> : null}
+      {!isJ && model && !named ? <span style={{ color: "#64748b" }}> · {model}</span> : null}
+      {" · "}<span data-gc-detail={detail.direction} title={line}>{did}</span>
       {" · "}{new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
     </div>
     {quoted ? <div style={{ maxWidth: "82%", fontSize: 10.5, color: "#9aa3b8", padding: "3px 8px", borderLeft: `2px solid ${bubbleColorFor(modelKeyOf(quoted, byId.get(quoted.fromId)), colors)}`, background: "rgba(255,255,255,.04)", borderRadius: 6 }}>
-      Replying to {byId.get(quoted.fromId)?.name ?? quoted.fromId}: {(quoted.fromId === "j" ? quoted.text : formatStatusLine(quoted.text)).slice(0, 75)}
+      Replying to {byId.get(quoted.fromId)?.name ?? quoted.fromId}: {clipWords(quoted.fromId === "j" ? quoted.text : plainSummary(quoted.text), 75)}
     </div> : null}
-    <div data-gc-bubble={key} style={{ position: "relative", maxWidth: "88%", padding: "8px 11px", borderRadius: isJ ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
+    <div data-gc-bubble={key} data-for-j={forJ ? "" : undefined} style={{ ...atJRing(forJ), position: "relative", maxWidth: "88%", padding: "8px 11px", borderRadius: isJ ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
       background: note ? note.background : look.background, border: note ? "1px solid " + note.color : look.border, borderLeft: isJ ? undefined : `3px solid ${look.stripe}`, lineHeight: 1.4 }}>
       <EffortBadge effort={effort} />
       {isJ ? <div>{m.text}</div> : <>
         <StatusLineBadges stats={m.stats} text={m.text} />
-        <div>{formatStatusLine(m.text)}</div>
-        {detail.summary && detail.direction === "return" ? <div data-gc-return="" style={{ marginTop: 4, fontSize: 10.5, color: "#cbd5e1", borderTop: "1px dashed rgba(255,255,255,.14)", paddingTop: 3 }}>↩ {detail.summary}</div> : null}
+        <div><MentionText text={said} /></div>
+        {back && back !== said ? <div data-gc-return="" style={{ marginTop: 4, fontSize: 10.5, color: "#cbd5e1", borderTop: "1px dashed rgba(255,255,255,.14)", paddingTop: 3 }}>↩ <MentionText text={back} /></div> : null}
       </>}
+      {origins.length ? <div style={{ marginTop: 5 }}><OriginChips origins={origins} onOpenRef={onOpenRef} findIdea={findIdea} /></div> : null}
       <FullReportDrawer text={fullReportOf(m)} meta={reportMeta(m, sender)} />
-      {m.refs?.length ? <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 5 }}>
-        {m.refs.map((r, idx) => <InspoWikiCard key={idx} modelId={r.label + " " + r.id}><button type="button" onClick={() => onOpenRef?.(r)}
+      {refs.length ? <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 5 }}>
+        {refs.map((r, idx) => <InspoWikiCard key={idx} modelId={r.label + " " + r.id}><button type="button" onClick={() => onOpenRef?.(r)}
           style={{ padding: "1px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, cursor: "pointer", background: "rgba(0,0,0,.32)", color: "#8ec5ff", border: "1px solid rgba(142,197,255,.35)" }}>
           {r.kind}: {r.label}</button></InspoWikiCard>)}
       </div> : null}
@@ -521,6 +532,13 @@ function ThreadComposer({ root, parentId, coords, onPost }: { root: GroupMessage
   </form>;
 }
 
+/** J's words behind a note's id, from the Helper's ledger of every note he sent. Asked only when he presses the chip. */
+const findIdea: FindIdea = async (id) => {
+  const r = await fetch(`${HELPER_ORIGIN}/lanes/ideas?limit=1000`, { cache: "no-store" });
+  if (!r.ok) throw new Error("ideas " + r.status);
+  return ideaWordsFor(id, ((await r.json()) as { ideas?: unknown } | null)?.ideas);
+};
+
 export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill = false }: { onOpenRef?: (ref: { kind: string; id: string; label: string }) => void; fill?: boolean }) {
   const header = useChatHeader(fill);
   const [coords, setCoords] = usePollRows<CoordProfile>();
@@ -528,6 +546,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   const [layout, setLayout] = React.useState<LayoutKey>("pills");
   const [target, setTarget] = React.useState<string>("all");
   const [modelFilter, setModelFilter] = React.useState<ModelKey | "all">("all");
+  const [onlyJ, setOnlyJ] = React.useState(false);
   const [replyTo, setReplyTo] = React.useState<GroupMessage | null>(null);
   const [openThreads, setOpenThreads] = React.useState<Record<string, boolean>>({});
   const [colors, setColors] = React.useState<ColorMap>({});
@@ -569,12 +588,14 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   const font = useChatText(s=>s.font);
   const notes = groupNotes(messages, font);
   const pills = React.useMemo(() => modelPills(messages, byId), [messages, byId]);
-  const shown = React.useMemo(
+  const picked = React.useMemo(
     () => messages.filter((m) =>
       (target === "all" || m.fromId === target || m.to === target || (m.to ?? "all") === "all") &&
       (modelFilter === "all" || modelKeyOf(m, byId.get(m.fromId)) === modelFilter)),
     [messages, target, modelFilter, byId],
   );
+  const forJ = React.useMemo(() => picked.filter(mentionsJ), [picked]);
+  const shown = onlyJ ? forJ : picked;
   /* Roots are worked out over every message, so a filtered reply keeps its thread; then only shown ones stay. */
   const threads = React.useMemo(() => {
     const keep = new Set(shown.map((m) => m.id));
@@ -628,15 +649,15 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
       const sender = byId.get(m.fromId);
       const k = modelKeyOf(m, sender);
       const col = bubbleColorFor(k, colors);
-      const eff = effortOf(m);
+      const eff = effortOf(m), ref = m.refs?.find((r) => !isOriginRef(r));
       for (let i = 0; i < imgs.length; i++) {
         out.push({
           id: `${m.id}-${i}`,
           src: imgs[i]!,
-          title: m.refs?.[0]?.label || m.summary || sender?.name || m.fromId,
+          title: ref?.label || m.summary || sender?.name || m.fromId,
           subtitle: `${m.model || sender?.name || MODEL_INFO[k].name}${eff ? " · " + eff : ""}${m.tokens ? " · " + Math.round(m.tokens / 1000) + "K tok" : ""}`,
           color: col,
-          ref: m.refs?.[0],
+          ref,
         });
       }
     }
@@ -708,7 +729,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   );
 
   const bubble = (m: GroupMessage, depth: number, t?: Thread<GroupMessage>) => <Bubble key={m.id} m={m} byId={byId} colors={colors} notes={notes} messages={messages} depth={depth}
-    onReply={setReplyTo} onReact={(x) => void post({ action: "react", messageId: x.id, emoji: "✅", by: "j" })} onOpenRef={onOpenRef} onZoom={setZoomImg}
+    onReply={setReplyTo} onReact={(x) => void post({ action: "react", messageId: x.id, emoji: "✅", by: "j" })} onOpenRef={onOpenRef} findIdea={findIdea} onZoom={setZoomImg}
     thread={t} threadOpen={t ? !!openThreads[t.root.id] : false} onThread={t ? () => setOpenThreads((o) => ({ ...o, [t.root.id]: !o[t.root.id] })) : undefined} />;
 
   return (
@@ -739,7 +760,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
             })}
           </div>
         )}
-        {header.toggle("options", modelFilter === "all" ? "Options" : MODEL_INFO[modelFilter].name)}
+        {header.toggle("options", onlyJ ? "@J" : modelFilter === "all" ? "Options" : MODEL_INFO[modelFilter].name)}
         <button
           type="button"
           data-gc-stack-toggle=""
@@ -771,6 +792,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
         <div data-model-pills="" style={{ display: "flex", flexWrap: "wrap", gap: 4, flexShrink: 0 }}>
           <button type="button" aria-pressed={modelFilter === "all"} onClick={() => setModelFilter("all")}
             style={{ padding: "2px 8px", borderRadius: 999, fontSize: 10.5, fontWeight: 800, cursor: "pointer", border: "1px solid rgba(255,255,255,.18)", background: modelFilter === "all" ? "rgba(255,255,255,.16)" : "transparent", color: "#e2e8f0" }}>All models</button>
+          <AtJFilter count={forJ.length} on={onlyJ} onToggle={() => setOnlyJ((v) => !v)} />
           {pills.map((p) => {
             const col = bubbleColorFor(p.key, colors), on = modelFilter === p.key;
             return <button key={p.key} type="button" data-model-pill={p.key} aria-pressed={on} onClick={() => setModelFilter(on ? "all" : p.key)}
@@ -806,7 +828,11 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
         </div>
       ) : stackedView ? (
         <UnifiedGroupDeck
-          messages={shown}
+          messages={picked}
+          feed={messages}
+          onlyJ={onlyJ}
+          onOnlyJ={setOnlyJ}
+          findIdea={findIdea}
           panes={unifiedPanes}
           profiles={coords}
           usageSessions={usageSessions}
@@ -818,7 +844,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
       /* iPhone-style feed: fills the box and scrolls all the way to the last question */
       <div style={{ position: "relative", flex: fill ? "1 1 0%" : "0 1 auto", minHeight: 0, display: "flex", flexDirection: "column" }}>
         <div ref={feedRef} data-gc-feed="" role="log" aria-label="Messages and questions" onScroll={(e) => setPinned(atBottom(e.currentTarget))} onWheel={(e) => e.stopPropagation()} style={{ display: "flex", flexDirection: "column", gap: 9, flex: "1 1 0%", minHeight: 0, ...(fill ? null : { maxHeight: "min(56dvh, 460px)" }), overscrollBehavior: "contain", touchAction: "pan-y", overflowY: "auto", padding: header.compact ? "4px 2px 8px" : `8px 2px ${FEED_BOTTOM_PAD}px`, scrollPaddingBottom: FEED_BOTTOM_PAD }}>
-          {!shown.length && <span style={{ color: "#9aa3b8", fontSize: 11 }}>{modelFilter === "all" ? "No messages yet." : `No ${MODEL_INFO[modelFilter].name} messages logged yet.`}</span>}
+          {!shown.length && <span style={{ color: "#9aa3b8", fontSize: 11 }}>{onlyJ ? "Nothing here says @J right now." : modelFilter === "all" ? "No messages yet." : `No ${MODEL_INFO[modelFilter].name} messages logged yet.`}</span>}
           {threads.map((t) => {
             const open = !!openThreads[t.root.id];
             const showReplies = open || t.replies.length > 0;
@@ -831,7 +857,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
               </div> : null}
             </div>;
           })}
-          {target === "all" && modelFilter === "all" && <div data-gc-questions="" style={{ flexShrink: 0 }}><StreamQuestions/></div>}
+          {target === "all" && modelFilter === "all" && !onlyJ && <div data-gc-questions="" style={{ flexShrink: 0 }}><StreamQuestions/></div>}
           <div aria-hidden style={{ flexShrink: 0, height: 1 }} />
         </div>
         {!pinned && <button type="button" data-gc-to-bottom="" onClick={toBottom}
@@ -849,7 +875,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
       <form onSubmit={onSend} style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0 }}>
         {replyTo ? (
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "#8ec5ff", padding: "2px 6px", background: "rgba(77,163,255,.12)", borderRadius: 6 }}>
-            <span className="truncate">Replying to {byId.get(replyTo.fromId)?.name ?? replyTo.fromId}: {(replyTo.fromId === "j" ? replyTo.text : formatStatusLine(replyTo.text)).slice(0, 60)}</span>
+            <span className="truncate">Replying to {byId.get(replyTo.fromId)?.name ?? replyTo.fromId}: {clipWords(replyTo.fromId === "j" ? replyTo.text : plainSummary(replyTo.text), 60)}</span>
             <button type="button" onClick={() => setReplyTo(null)} style={{ background: "none", border: 0, color: "#fff", cursor: "pointer" }}>✕</button>
           </div>
         ) : null}

@@ -11,6 +11,7 @@ import { useSandbox } from "@/features/creatures/sandbox";
 import { useMarkup } from "@/features/markup/store";
 import { itemKind } from "../anvil/items";
 import { plainName } from "../modelGrid";
+import { plainName as noSandbox } from "@/features/creatures/scenefile";
 import * as React from "react";
 import { Box, Link2, Unlink2 } from "lucide-react";
 import { setLinked, useCompare } from "./compare";
@@ -102,7 +103,7 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
       {columns.map((c, i) => {
         const of = c.kind === "model" ? models.find((m) => m.id === c.id) : null;
-        const name = c.kind === "model" ? (of ? (itemKind(of.name, of.url ?? "") ? plainName(of.name) : of.name) : "Model") : c.name;
+        const name = c.kind === "model" ? (of ? (itemKind(of.name, of.url ?? "") ? plainName(noSandbox(of.name)) : noSandbox(of.name)) : "Model") : c.name;
         const tint = c.kind === "model" ? MODEL : PIECE;
         const key = c.kind === "model" ? `m:${c.id}` : `p:${c.build}:${c.piece}`;
         const spot = ring ? ringSpot(i, focus, columns.length) : 0;

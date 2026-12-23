@@ -91,16 +91,18 @@ export function sizeKeyOf(url: string): string {
 /**
  * 🏷 C117: a model's name without "sandbox" on its end. A kept sandbox ("DSR-50 sandbox") opened again as a model gave its
  * whole name to the next one, so the title grew by one "sandbox" each visit. Older saved names may also end halfway
- * through another copy (they were cut at 60 or 80 letters).
+ * through another copy (they were cut at 60 or 80 letters); C128: a cut "s" was then written as an option letter, "· S".
+ * Any other short ending ("· B") is the model's own and stays.
  */
 export function plainName(name: string): string {
-  return name.trim().replace(/(?:\s+sandbox)+(?:\s+(?:s|sa|san|sand|sandb|sandbo))?$/i, "");
+  return name.trim().replace(/(?:\s+sandbox(?:\s+\(kept\))?)+(?:\s+(?:·\s*)?(?:s|sa|san|sand|sandb|sandbo))?(\s+·\s*[a-z0-9]{1,3})?(?:\s+\(kept\))?$/i, (_all, end?: string) => end ?? "");
 }
 /** What a model's sandbox is called: the word once, whatever the name came in with. */
-export const sandboxTitle = (name: string): string => `${plainName(name.replace(/\s*\(kept\)\s*$/i, "")) || "My"} sandbox`;
+export const sandboxTitle = (name: string): string => oneSandbox(`${plainName(name.replace(/\s*\(kept\)\s*$/i, "")) || "My"} sandbox`);
 /** A saved title read back: a run of "sandbox sandbox …" is one; a title J typed himself is left as it is. */
 export const oneSandbox = (title: string): string =>
-  title.trim().replace(/(?:\s+sandbox){2,}(?:\s+(?:s|sa|san|sand|sandb|sandbo))?(\s+\(kept\))?$/i, (_all, kept?: string) => ` sandbox${kept ?? ""}`);
+  title.trim().replace(/(^|\s)\s*(sandbox)(?:(?:\s+\(kept\))?\s+sandbox)+(?:\s+(?:·\s*)?(?:s|sa|san|sand|sandb|sandbo))?(\s+·\s*[a-z0-9]{1,3})?(\s+\(kept\))?$/i,
+    (_all, gap: string, word: string, end?: string, kept?: string) => `${gap}${word}${end ?? ""}${kept ?? ""}`);
 
 /** A new sandbox: only the model J opened, the default world and fight settings. */
 export function emptyScene(id: string, main: string, mainName = fileName(main), now = Date.now()): Scene {
@@ -122,7 +124,7 @@ export function toScene(s: StageState): Scene {
   };
   const mainOwn = own("main");
   return {
-    v: 1, id: s.id, name: s.name, at: s.now ?? Date.now(), main: s.main, mainName: s.mainName ?? fileName(s.main),
+    v: 1, id: s.id, name: oneSandbox(s.name), at: s.now ?? Date.now(), main: s.main, mainName: s.mainName ?? fileName(s.main),
     ...(Object.keys(mainOwn).length ? { mainOwn } : {}),
     creatures: s.guests.map((g) => ({ id: g.id, name: g.name, url: g.url, ...own(g.id) })),
     selected: s.selected === "main" || s.guests.some((g) => g.id === s.selected) ? s.selected : "main",

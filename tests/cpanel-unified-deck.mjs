@@ -194,4 +194,84 @@ ok("modelUsage classifies Helium Low AND short Opus/Fable codes (O5.6M, F5.2) ou
   assert.ok(usage.matchesFilter("heliumLow", "Helium"));
 });
 
+ok("stacks carry @J and origins, and a roll call never renames the sender", () => {
+  const messages = [
+    { id: "n", at: at(0), fromId: "j", text: "jaw should hang open" },
+    { id: "a", at: at(1), fromId: "opus", replyTo: "n", text: "Jaw (Opus 5.6 low): ## Verdict: **the jaw hangs** in src/a/b.ts." },
+    { id: "b", at: at(2), fromId: "neon", replyTo: "n", text: "@J & C122 Lynx / C123 Mist — Neon Pulse (C126) sync: Pick a jaw." },
+    { id: "c", at: at(3), fromId: "opus", replyTo: "n", text: "Tests are green." },
+  ];
+  const [t] = stack.buildUnifiedStacks(messages, []);
+  assert.equal(t.kind, "thread");
+  assert.equal(t.mentionsJCount, 1);
+  assert.equal(t.headline.id, "msg:b", "folded, it shows what is for J, not just the newest");
+  assert.equal(t.headline.coordinator, "C126 Pulse");
+  assert.equal(t.items[1].summary, "the jaw hangs in b.ts.".replace(/^t/, "T"));
+  assert.equal(t.items[1].origins[0].quote, "jaw should hang open");
+  const part = stack.buildUnifiedStacks([messages[2]], [], [], messages);
+  assert.equal(part[0].items[0].origins[0].quote, "jaw should hang open", "a filtered feed still finds the note");
+  assert.equal(stack.paneToUnifiedItem({ id: "p", status: "Editing src/x/Foo.tsx" }).summary, "Editing Foo.tsx");
+});
+
+/* The deck itself, drawn and pressed. */
+const React = await import("react");
+const jsx = await import("react/jsx-runtime");
+const { JSDOM } = await import("jsdom");
+const { createRequire } = await import("node:module");
+const { readFileSync } = await import("node:fs");
+const ts = createRequire(import.meta.url)("typescript");
+const dom = new JSDOM("<main></main>", { url: "http://localhost/" });
+Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+const { createRoot } = await import("react-dom/client");
+const model = await import("../src/features/agents/coordpanel/groupChatModel.ts");
+const { outputText } = ts.transpileModule(readFileSync(new URL("../src/features/agents/coordpanel/UnifiedGroupDeck.tsx", import.meta.url), "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } });
+const deck = {}, mods = { react: React, "react/jsx-runtime": jsx, "./groupChatModel": model, "./tokenCostModel": cost, "./swarmStackModel": stack, "./files/DocOver": { openDoc() {} }, "./FullReportDrawer": { FullReportDrawer: () => null } };
+new Function("exports", "require", outputText)(deck, (k) => mods[k]);
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const click = (el) => React.act(async () => { assert.ok(el, "nothing to click"); el.click(); });
+const feed = [
+  { id: "a", at: at(1), fromId: "opus", text: "C130 is done.", refs: [{ kind: "idea", id: "412", label: "Jaw" }, { kind: "round", id: "r1", label: "Round 1" }] },
+  { id: "b", at: at(20), fromId: "fable", text: "@j pick A or B.", originRequest: "let the chats @ me" },
+  { id: "c", at: at(40), fromId: "astra", text: "Mail me@j.com." },
+];
+async function draw(props, fn) {
+  const root = createRoot($("main"));
+  await React.act(async () => root.render(React.createElement(deck.UnifiedGroupDeck, { messages: feed, panes: [{ id: "p", name: "Pane", state: "idle" }], profiles: [], colors: {}, usageSessions: [], ...props })));
+  try { await fn(); } finally { await React.act(async () => root.unmount()); }
+  passed++;
+}
+await draw({}, async () => {
+  assert.deepEqual($$("[data-at-j]").map((e) => e.textContent), ["@J"], "one gold pill, none in the address");
+  assert.ok($("[data-unified-item='msg:b']").hasAttribute("data-for-j") && $("[data-unified-item='msg:b'] [data-at-j-badge]"));
+  assert.match($("[data-unified-item='msg:b']").style.boxShadow, /1\.5px/);
+  assert.match($("[data-at-j-filter]").textContent, /@J · 1/);
+  await click($("[data-at-j-filter]"));
+  assert.deepEqual($$("[data-unified-item]").map((e) => e.dataset.unifiedItem), ["msg:b"]);
+  await click($("[data-at-j-filter]"));
+  assert.equal($$("[data-unified-item]").length, 4);
+  console.log("  ✓ deck: gold @J pill, badge and ring, and the filter leaves only what is for J");
+});
+await draw({}, async () => {
+  assert.match($("[data-unified-item='msg:b'] [data-origin]").textContent, /Origin: let the chats @ me/);
+  await click($("[data-unified-item='msg:b'] [data-origin]"));
+  assert.equal($("[data-origin-quote]").textContent, "let the chats @ me");
+  await click($("[data-unified-item='msg:b'] [data-origin]"));
+  assert.equal($("[data-origin-quote]"), null);
+  assert.ok(!/idea: Jaw/.test($("[data-unified-item='msg:a']").textContent), "the request is not listed twice");
+  assert.match($("[data-unified-item='msg:a']").textContent, /round: Round 1/);
+  console.log("  ✓ deck: an origin chip opens and folds J's own words");
+});
+let opened = null, asked = 0;
+await draw({ onOpenRef: (r) => { opened = r; } }, async () => {
+  await click($("[data-origin='412']")); assert.equal(opened.id, "412");
+  console.log("  ✓ deck: a link without words opens its page");
+});
+await draw({ findIdea: async (id) => { if (!asked++) throw Error("off"); return id === "412" ? "jaw should hang" : ""; } }, async () => {
+  await click($("[data-origin='412']")); assert.match($("[data-origin-quote]").textContent, /Could not reach the Helper/);
+  await click($("[data-origin='412']")); await click($("[data-origin='412']"));
+  assert.equal($("[data-origin-quote]").textContent, "jaw should hang", "pressing again asks again");
+  console.log("  ✓ deck: with no page to open, the words are looked up, and a failure can be retried");
+});
+dom.window.close();
+
 console.log(`ALL ${passed} C123 unified group chat & token cost tests passed!`);
