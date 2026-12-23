@@ -51,6 +51,7 @@ import { Damage, blastHurt, blastRadius, materialOf, propagate, type Material } 
 import { ChipVolume, ChippedBlock, Debris } from "./debris.ts";
 import { FireControl, useBallistics, deriveBallistics, type Ballistics } from "./ballistics";
 import { craterGeometry, type BlockEdits, type Target } from "./blocks.ts";
+import { resolvePenetration } from "./blockDensity.ts";
 import type { World } from "../world/world.ts";
 import { reloadShakeOffset } from "../models/held/handling";
 import { CLIP_S, GUN_1911, GunState, Recoil, SLIDE_TRACK, damageAt, reloadMarks, spreadDeg, type GunAct } from "./gunRules.ts";
@@ -1060,20 +1061,23 @@ export class GunPlay {
         break;
       }
       /* a block of the world */
-      const at = from.clone().addScaledVector(dir, vox.dist);
-      let dist = travelled + vox.dist;
+      // Recasts start just inside the next cell. Charge the full path for adjacent layers.
+      const inset = travelled && vox.dist === 0 ? 1e-6 : 0;
+      let dist = travelled + vox.dist - inset;
+      const at = eye.clone().addScaledVector(dir, dist);
       const normal = vox.face.some((v) => v) ? new THREE.Vector3(...vox.face) : dir.clone().negate();
       if (!hit || hit.creature) blocks.index(ctx.worldRoot, at);
       const mat = materialOf(vox.kind), key = vox.at.join(",");
       let volume = this.volumes.get(key);
       const entry = at.clone().sub(new THREE.Vector3(...vox.at)).multiplyScalar(16);
+      // Measure the remaining path from the first solid point, in blocks.
+      const exit = (p: number, v: number) => v ? ((v > 0 ? 16 : 0) - p) / v : Infinity;
+      const across = () => Math.max(0, Math.min(exit(entry.x, dir.x), exit(entry.y, dir.y), exit(entry.z, dir.z))) / 16;
       if (volume && !mat.embed) {
         const solid = volume.traceHole(entry, dir);
         if (!solid) {
           // Skip the entire cell, including its original mesh. Empty space costs no penetration.
-          const exit = (p: number, v: number) => v ? ((v > 0 ? 16 : 0) - p) / v : Infinity;
-          const across = Math.min(exit(entry.x, dir.x), exit(entry.y, dir.y), exit(entry.z, dir.z));
-          travelled = dist + Math.max(0, across) / 16 + 1e-6;
+          travelled = dist + across() + 1e-6;
           from = eye.clone().addScaledVector(dir, travelled);
           continue;
         }
@@ -1084,7 +1088,10 @@ export class GunPlay {
         at.addScaledVector(dir, solid.distance / 16);
       }
       step++;
-      const e = shot.impact * chipScale * retained * energyAt(name, dist) / energyAt(name, 0);
+      const power = shot.impact * retained * energyAt(name, dist) / energyAt(name, 0) / count;
+      const thickness = Math.max(1e-6, across());
+      const penetration = resolvePenetration(vox.kind, power, thickness);
+      const e = power * count * chipScale;
       this.impacts++; this.shred.blocks++; this.shred.energy.push(Math.round(e * 100) / 100); if (this.shred.energy.length > 60) this.shred.energy.shift();
       const colour = blocks.colourAt(world, ...vox.at);
       // Grass gets its tint from the atlas, not the white instance colour.
@@ -1093,7 +1100,7 @@ export class GunPlay {
       end = at;
       const hard = ["steel", "stone", "ore", "bedrock"].includes(mat.name);
       if (hard) this.burst(at, normal, this.tex.spark, count > 1 ? 2 : mat.name === "steel" ? 10 : 5, mat.name === "steel" ? 6 : 4);
-      if (mat.embed) {
+      if (penetration.embedBullet || mat.embed) {
         this.embedBullet(at, normal);
         break;
       }
@@ -1115,21 +1122,24 @@ export class GunPlay {
         volume = new ChipVolume();
         this.volumes.set(key, volume);
       }
-      volume.carve(entry, dir, energy, result.damage, mat);
+      // A through shot cuts a channel even if the rest of the cube stays standing.
+      volume.carve(entry, dir, energy, penetration.stopsBullet ? result.damage : Math.max(result.damage, mat.hp), mat);
       if (!volume.collapsed) {
         this.shred.chipped++;
         if (!this.chipBlock(vox, hit?.mesh, volume, mat)) {
           this.hole(at, normal, Math.sqrt(shot.bulletMm / (9 * count)) * (2 - volume.remaining / volume.cut.length), vox.at);
         }
-        break;
+      } else {
+        blocks.breakAt(world, vox.at, "block", true);
+        this.forgetBlock(key);
+        this.shred.broke++;
+        this.throwBlock(vox.at, dir.clone().multiplyScalar(Math.min(5, energy)).addScaledVector(normal, 1.5), mat, energy, colour);
+        this.dust(at, normal, colour, 2.5);
       }
-      blocks.breakAt(world, vox.at, "block", true);
-      this.forgetBlock(key);
-      this.shred.broke++;
-      this.throwBlock(vox.at, dir.clone().multiplyScalar(Math.min(5, energy)).addScaledVector(normal, 1.5), mat, energy, colour);
-      this.dust(at, normal, colour, 2.5);
-      if (count > 1 || result.left < .15) break;
-      retained *= result.left / energy;
+      if (penetration.stopsBullet || !power) break;
+      retained *= penetration.remainingPower / power;
+      travelled = dist + thickness + 1e-6;
+      from = eye.clone().addScaledVector(dir, travelled);
     }
     this.tracer(muzzle, end ?? eye.clone().addScaledVector(dir, 80), shot.velocity);
   }
