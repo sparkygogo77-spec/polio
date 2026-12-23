@@ -83,7 +83,7 @@ try {
   const open = () => page.locator(L + "[data-cpages]").getAttribute("data-cpage-open");
 
   const keys = await page.$$eval(L + "[data-cpage-key]", (els) => els.map((e) => [e.dataset.cpageKey, !!e.querySelector("svg, i"), e.querySelector("[data-cpage-count]")?.textContent ?? ""]));
-  check("five keys, each with a drawn thumbnail", keys.map((k) => k[0]).join() === "chats,notes,questions,start,usage" && keys.every((k) => k[1]), JSON.stringify(keys));
+  check("six keys, each with a drawn thumbnail", keys.map((k) => k[0]).join() === "chats,agents,notes,questions,start,usage" && keys.every((k) => k[1]), JSON.stringify(keys));
   check("the counts are the real ones", keys[0][2] === "2" && keys[1][2] === "4" && keys[2][2] === "2" && keys[3][2] === "20", JSON.stringify(keys));
   const c0 = await only();
   check("Chats: only the panes", c0.panes === 2 && !c0.pages && !c0.start && !c0.graph, JSON.stringify(c0));
@@ -134,7 +134,7 @@ try {
     const n = await page.locator(L + "[data-cpage-key]").count();
     const cut = await page.$$eval(L + "[data-cpage-key] .truncate", (els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
     check(`look ${look}: every name reads whole`, !cut.length, cut.join());
-    check(`look ${look}: all five pages are there`, n === 5 && (await page.locator(L + `[data-cpages="${look}"]`).count()) === 1, String(n));
+    check(`look ${look}: all six pages are there`, n === 6 && (await page.locator(L + `[data-cpages="${look}"]`).count()) === 1, String(n));
     if (look !== "home") await go("chats");
     await shut();
     if (SHOTS) await page.locator("[data-agents-left]").first().screenshot({ path: `${SHOTS}/look-${look}.png` });
