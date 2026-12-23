@@ -8,7 +8,8 @@ import { LaneSwitch } from "../coordpanel/RedundantPruner";
 import * as React from "react";
 import { readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
-import { normalizeMessages, normalizeProfiles } from "../coordpanel/groupChatModel";
+import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
+import { fullReportOf, normalizeMessages, normalizeProfiles, reportMeta } from "../coordpanel/groupChatModel";
 import { useLive, usePrivate } from "../feed";
 import { scrub } from "../privacy";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
@@ -18,7 +19,7 @@ import { chatsAbout, isOpen, pictureUrl, type LanesFeed } from "../lanes";
 import type { Slide } from "../manager";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { CompactQuestion } from "../coordpanel/QuestionInChat";
-import { usePollRows, StatusLineBadges, formatStatusLine, LiveDock, noteStyle, FontPicker, filterStatusEvents, triggers, type Trigger, type Profile, type GroupMessage } from "../coordpanel/CoordGroupChat";
+import { useChatHeader, usePollRows, StatusLineBadges, formatStatusLine, LiveDock, noteStyle, FontPicker, filterStatusEvents, triggers, type Trigger, type Profile, type GroupMessage } from "../coordpanel/CoordGroupChat";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
 import { Button } from "@/core/ui";
 import { CHAT_FONTS, useChatText } from "../panel/textPrefs";
@@ -275,6 +276,7 @@ function useCascade(pane:React.RefObject<HTMLDivElement|null>, messages:GroupMsg
 const chipPattern = /\[(?:Model|Part|Panel|Action|View|Held): [^\]]+\]/gi;
 function chipsOf(text:string) { return text.match(chipPattern) ?? []; }
 export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}) {
+  const header = useChatHeader();
   const font=useChatText(s=>s.font);
   React.useEffect(loadSentNotes,[]);
   const [previews,setPreviews]=React.useState<Record<string,string[]>>({});
@@ -415,7 +417,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     } catch { notify("Delivery unconfirmed. Your draft is here."); }
     finally { pending(false);saving.current=false; }
   }
-  return <section data-notes-conversation="" onWheel={(e) => e.stopPropagation()} style={{display:"flex",flexDirection:"column",flex: "1 1 auto", minHeight: 0, height: embedded ? "min(64dvh, 580px)" : "calc(100dvh - 140px)", maxHeight: "100%", overflow:"hidden",background:"#0e1828",borderRadius:15,padding:10,gap:8,fontFamily:CHAT_FONTS[font].family,fontWeight:CHAT_FONTS[font].weight,fontSize:13,lineHeight:1.42,color:"#e7f1ff",whiteSpace:"normal",minWidth:0}}>
+  return <section ref={header.ref} data-notes-conversation="" onWheel={(e) => e.stopPropagation()} style={{display:"flex",flexDirection:"column",flex: "1 1 auto", minHeight: 0, height: "100%", maxHeight: "100%", overflow:"hidden",background:"#0e1828",borderRadius:15,padding:10,gap:header.compact ? 4 : 8,fontFamily:CHAT_FONTS[font].family,fontWeight:CHAT_FONTS[font].weight,fontSize:13,lineHeight:1.42,color:"#e7f1ff",whiteSpace:"normal",minWidth:0}}>
     <style>{`
       ::highlight(${cascade}){color:transparent;text-shadow:none}
       [data-notes-conversation] button:not(.tactile){color:#9fe8ef;cursor:pointer;background:transparent;border:0;font:inherit}
@@ -423,7 +425,15 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       [data-notes-conversation] button:not(.tactile):disabled{cursor:default;opacity:.55}
       [data-notes-conversation] :is(input,textarea){border-radius:15px;padding:7px 10px;min-width:0;font:inherit;background:#16273d;color:#f5f8ff;border:1px solid #364a62}
     `}</style>
-    <header style={{display:"flex",alignItems:"center",gap:5,flexWrap:"wrap"}}>
+    <header className="flex min-w-0 shrink-0 items-center gap-1">
+      {header.compact ? (
+        <select aria-label="Conversation destination" value={whoTo} className="min-w-0 flex-1 rounded bg-panel text-fg"
+          onChange={e=>{target("all");setWhoTo(e.target.value as typeof whoTo)}}>
+          <option value="group">Group</option>
+          <option value="neon">Neon</option>
+          <option value="astra">{astraLabel}</option>
+        </select>
+      ) : <div className="flex flex-wrap gap-1">
       {([["group","💬 All Group Chat","#c9bdff"],["neon","⚡ NEON","#60a5fa"],["astra",`✦ ${astraLabel}`,"#34e3a2"]] as const).map(([k,lbl,col])=>(
         <Button key={k} size="xs" variant="outline" aria-pressed={whoTo===k} onClick={()=>{target("all");setWhoTo(k)}}
           className="rounded-full px-2 font-mono text-plain font-bold"
@@ -431,16 +441,21 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
           {lbl}
         </Button>
       ))}
-      <FontPicker/>{!embedded && <LaneSwitch/>}
-      {embedded && whoTo==="group" && profiles.length>0 && <select aria-label="Group recipient" className="rounded-full border border-accent/40 bg-panel px-2 py-1 font-mono text-plain text-accent" value={recipient} onChange={e=>target(e.target.value)}>
+      </div>}
+      {embedded && whoTo==="group" && profiles.length>0 && <select aria-label="Group recipient" className="min-w-0 max-w-[35%] rounded-full border border-accent/40 bg-panel px-2 py-1 font-mono text-plain text-accent" value={recipient} onChange={e=>target(e.target.value)}>
         <option value="all">All</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
       </select>}
+      {header.toggle("options", search ? "Filtered" : "Options")}
+      {whoTo==="group" && header.toggle("live", "Live")}
+    </header>
+    {header.options && <div className="flex max-h-[28%] min-h-0 shrink-0 flex-wrap items-center gap-1 overflow-y-auto [overflow-wrap:anywhere]">
+      <FontPicker/>{!embedded && <LaneSwitch/>}
       {opus.map(c=><span key={c.id} className="rounded-full border border-orange-400/40 bg-orange-400/10 px-2 py-1 font-mono text-plain text-orange-300">● {scrub(priv,c.model)}</span>)}
       <button type="button" data-preview-launch="" onClick={()=>requestRound("rounds")} style={{color:"#89dfc5",fontSize:11.5}}>Sandbox rounds</button>
       <button type="button" data-wounds-launch="" onClick={()=>requestRound("wounds")} style={{color:"#ffcf90",fontSize:11.5}}>Shoot mobs</button>
       <input type="search" aria-label="Search messages" placeholder="Search" value={search} onChange={e=>{stick.current=true;find(e.target.value)}} style={{width:86,marginLeft:"auto"}}/>
-    </header>
-    {whoTo==="group" && <div className="max-h-[35%] min-h-0 shrink-0 overflow-y-auto overscroll-contain"><LiveDock profiles={profiles}/></div>}
+    </div>}
+    {header.live && whoTo==="group" && <div className="max-h-[18%] min-h-0 shrink-0 overflow-y-auto overscroll-contain"><LiveDock profiles={profiles}/></div>}
     <div ref={pane} role="log" aria-label="Messages" onWheel={(e) => e.stopPropagation()} onScroll={e=>{const t=e.currentTarget;stick.current=t.scrollHeight-t.scrollTop-t.clientHeight<=1}} style={{flex: "1 1 0%", minHeight: 0, overflowY: "auto", touchAction: "pan-y",display:"flex",flexDirection:"column",gap:10,paddingRight:4,overscrollBehavior: "contain"}}>
       {all.length>limit&&<button type="button" onClick={()=>{const el=pane.current,old=el?.scrollHeight??0;more(limit+40);requestAnimationFrame(()=>{if(el)el.scrollTop+=el.scrollHeight-old})}}>Earlier messages</button>}
       {!shown.length&&whoTo!=="group"&&<span>{search?"No matches":"Messages will appear here."}</span>}
@@ -455,6 +470,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
             {!mine && r.remote && <StatusLineBadges stats={r.remote.stats} text={r.remote.text}/>}
             {chipsOf(r.text).map((chip,i)=><InspoWikiCard key={i} modelId={priv?"":chip}><span className="mr-1 inline-block rounded-full bg-accent-soft px-2 text-plain">{scrub(priv,chip.slice(1,-1))}</span></InspoWikiCard>)}
             <MessageWords mine={mine}><span data-cascade="" style={{fontFamily:CHAT_FONTS[font].family,color:note?.color}}>{scrub(priv,r.text.replace(chipPattern,"").trim())}</span></MessageWords>
+            {!mine && r.remote && <FullReportDrawer text={scrub(priv,fullReportOf({fromId:r.sender??"",text:clean(r.remote.text),fullReport:r.remote.fullReport}))} meta={scrub(priv,reportMeta({...r.remote,fromId:r.sender??""}))}/>}
             {!priv && previews[r.id]?.map((url,i)=><img key={i} src={url} alt={"Picture "+(i+1)} className="inline-block size-14 rounded object-cover"/>)}
             {r.remote?.refs?.map((ref,i)=>{
               const src=pictureUrl(HELPER_ORIGIN+"/lanes/file",ref.id.replace(/^handovers\//,""));
@@ -473,8 +489,8 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       })}
       {whoTo==="group" && <GroupQuestions search={search} onReply={beginReply}/>}
     </div>
-    {quote&&<div data-quoted-note="" style={{borderLeft:"3px solid #7be7d3",paddingLeft:8,fontSize:11,overflowWrap:"anywhere"}}><button aria-label="Cancel reply" type="button" disabled={busy} onClick={()=>reply(null)} style={{float:"right"}}>✕</button>{scrub(priv,quote.who+" · "+quote.text)}</div>}
-    {context && <div className="flex flex-wrap gap-1">{chipsOf(context).map(c=>
+    {quote&&<div data-quoted-note="" className="max-h-[12%] overflow-y-auto" style={{borderLeft:"3px solid #7be7d3",paddingLeft:8,fontSize:11,overflowWrap:"anywhere"}}><button aria-label="Cancel reply" type="button" disabled={busy} onClick={()=>reply(null)} style={{float:"right"}}>✕</button>{scrub(priv,quote.who+" · "+quote.text)}</div>}
+    {context && <div className="flex min-h-0 shrink-0 overflow-x-auto whitespace-nowrap gap-1">{chipsOf(context).map(c=>
       <InspoWikiCard key={c} modelId={priv?"":c}><Button size="xs" variant="outline" aria-pressed={!removed.includes(c)}
         className={removed.includes(c)?"line-through opacity-60":"rounded-full"}
         onClick={()=>remove(removed.includes(c)?removed.filter(x=>x!==c):[...removed,c])}>
@@ -483,9 +499,9 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     {pictures.row}
     <form onSubmit={send} style={{display:"flex",alignItems:"center",gap:5}}>
       <NoteUpload pictures={pictures} busy={busy} />
-      <textarea {...pictures.field} ref={field} aria-label={`Message ${activeShort}`} placeholder={quote?"Reply…":`Message ${activeShort}…`} rows={2} value={draft} onChange={e=>{write(e.target.value);notify("")}} disabled={busy} onKeyDown={e=>{e.stopPropagation();if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}} style={{flex:1,resize:"vertical",maxHeight:120}}/>
+      <textarea {...pictures.field} ref={field} aria-label={`Message ${activeShort}`} placeholder={quote?"Reply…":`Message ${activeShort}…`} rows={1} value={draft} onChange={e=>{write(e.target.value);notify("")}} disabled={busy} onKeyDown={e=>{e.stopPropagation();if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}} style={{flex:1,resize:"vertical",maxHeight:120}}/>
       <button type="submit" aria-label={`Send to ${activeShort}`} disabled={busy||pictures.reading||(!draft.trim()&&!pictures.count)} style={{background:"#75e5cb",borderRadius:"50%",width:34,height:34,fontSize:19,color:"#122739"}}>↑</button>
     </form>
-    <small role="status" style={{color:"#a8bbd4"}}>{notice||`${activeShort} reads & replies to notes live here.`}</small>
+    <small role="status" className="max-h-[12%] overflow-y-auto [overflow-wrap:anywhere]" style={{color:"#a8bbd4"}}>{notice||`${activeShort} reads & replies to notes live here.`}</small>
   </section>;
 }

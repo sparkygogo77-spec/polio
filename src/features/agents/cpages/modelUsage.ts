@@ -1,6 +1,7 @@
 /** Shared by the coordinator strip and the panel. All token totals include output. */
 export const models = {
   neon: { name: "Neon", icon: "⚡", colour: "#34d399" },
+  heliumLow: { name: "Helium (Low)", icon: "🎈", colour: "#67e8f9" },
   heliumMed: { name: "Helium (Med)", icon: "🎈", colour: "#22d3ee" },
   heliumHigh: { name: "Helium (High)", icon: "🎈", colour: "#c084fc" },
   medium: { name: "Astra (Med)", icon: "✦", colour: "#f59e0b" },
@@ -12,11 +13,15 @@ export const models = {
 export type Family = keyof typeof models;
 export const filters = ["All", "Neon", "Helium", "Astra", "Opus", "Fable"] as const;
 export type Filter = typeof filters[number];
+export const usageWindows = ["10m", "1h", "Session", "All"] as const;
+export type UsageWindow = typeof usageWindows[number];
 
 export interface Session {
   id?: string | null; model?: string | null; effort?: string | null;
   status?: string; state?: string; live?: boolean | { busy: boolean; doingAt?: number }; tokens?: number | null; total?: number;
   input?: number; cached?: number; out?: number;
+  tokens10m?: number; tokens1h?: number; sessionTokens?: number;
+  from?: string; inPanel?: boolean;
   turns?: number | readonly unknown[]; turnsJ?: number; wakes?: number;
   steps?: readonly { at: number; tokens: number; out?: number }[];
   contextPct?: number | null; contextPeak?: number | null;
@@ -41,16 +46,19 @@ export const pct = (n: unknown) => valid(n) ? Math.min(100, n) : null;
 
 export function classifyModel(c?: Session | null): Family {
   const id = word(c?.id), model = word(c?.model);
-  const effort = word(c?.effort) || (/high|med/.test(model) ? model : id);
-  if (/helium/.test(model) || /^helium/.test(id) && !/astra|codex/.test(model))
-    return /high/.test(effort) ? "heliumHigh" : "heliumMed";
+  const effort = word(c?.effort) || (/\b(high|xhigh|max|med|medium|low)\b/.test(model) ? model : id);
+  if (/helium/.test(model) || (/^helium/.test(id) && !/astra|codex/.test(model))) {
+    if (/\b(?:x?high|max)\b|high/.test(effort)) return "heliumHigh";
+    if (/\blow\b/.test(effort)) return "heliumLow";
+    return "heliumMed";
+  }
   if (/astra|codex|gpt-?6\.3/.test(model) || /^(astra|codex)(?:[-_:]|$|high|med)/.test(id))
     return /high/.test(effort) ? "high" : "medium";
-  if (/opus/.test(model) || /^opus[-_:]/.test(id)) return "opus";
-  if (/fable|sonnet/.test(model) || /^fable[-_:]/.test(id)) return "fable";
+  if (/opus|\bo5\.\d/i.test(model) || /^opus[-_:]/.test(id)) return "opus";
+  if (/fable|sonnet|\b[fs]5\.\d/i.test(model) || /^fable[-_:]/.test(id)) return "fable";
   if (/^(antigravity-neon|neon(?:[:_-]|$))/.test(id) || /neon|gemini/.test(model)) return "neon";
   if (/fable|sonnet/.test(id)) return "fable";
-  if (/opus/.test(id)) return "opus";
+  if (/opus/.test(id) || (/^local_/.test(id) && !model)) return "opus";
   return "other";
 }
 
@@ -115,7 +123,9 @@ export function usageIndex(feed: UsageFeed) {
   return index;
 }
 
-export function aggregateUsage(chats: readonly (Session | null | undefined)[], now: number, providers: Session[] = []) {
+// Keep the coordinator strip's all-time default. The comparison selects its own window.
+export function aggregateUsage(chats: readonly (Session | null | undefined)[], now: number, providers: Session[] = [], period: UsageWindow = "All") {
+  const duration = period === "10m" ? 600_000 : period === "1h" ? 3_600_000 : 0;
   const quotas = new Map<Family, number>();
   if (Array.isArray(providers)) for (const p of providers) {
     const key = classifyModel(p), weekly = pct(p?.weeklyPct);
@@ -133,24 +143,41 @@ export function aggregateUsage(chats: readonly (Session | null | undefined)[], n
     if (!c || typeof c !== "object") continue;
     const key = classifyModel(c);
     const g = groups.find(row => row.key === key)!;
-    let spent = 0, output = 0, last = 0;
+    let spent = 0, output = 0, last = 0, recent = 0, timed = false, split = true;
     const steps = Array.isArray(c.steps) ? c.steps : [];
     for (const s of steps) {
+      if (valid(s?.at) && s.at <= now) {
+        timed ||= valid(s.tokens);
+        last = Math.max(last, s.at);
+        if (s.at > now - 600_000) recent += count(s.tokens);
+      }
+      if (duration && !(valid(s?.at) && s.at > now - duration && s.at <= now)) continue;
       spent += count(s?.tokens);
       output += count(s?.out);
-      if (valid(s?.at) && s.at <= now) {
-        last = Math.max(last, s.at);
-        if (s.at > now - 600_000) g.recent += count(s.tokens);
-      }
+      if (count(s?.tokens) && !valid(s?.out)) split = false;
     }
+    g.recent += timed ? recent : count(c.tokens10m);
     const unpacked = unpackTokens(c.tokens);
-    const out = valid(c.out) ? c.out : unpacked.out ?? output;
-    const tokens = valid(c.total) ? c.total : unpacked.total !== null ? unpacked.total : spent || count(c.input) + count(c.cached) + out;
+    let out = valid(c.out) ? c.out : unpacked.out ?? output;
+    let tokens = valid(c.total) ? c.total : unpacked.total ?? (spent || count(c.input) + count(c.cached) + out);
+    if (duration) {
+      // A whole chat fits only when its start is inside the selected interval.
+      const start = Date.parse(c.from ?? "");
+      const bucket = period === "10m" ? c.tokens10m : c.tokens1h;
+      tokens = timed ? spent : valid(bucket) ? bucket : start > now - duration && start <= now ? tokens : 0;
+      out = output;
+      if (tokens && (!timed || !split)) g.splitKnown = false;
+    } else if (period === "Session" && valid(c.sessionTokens)) {
+      if (tokens !== c.sessionTokens) g.splitKnown = false;
+      tokens = c.sessionTokens;
+    } else if (period === "Session" && !(c.inPanel ?? isRunning(c))) {
+      continue;
+    }
     if (tokens && !valid(c.out) && unpacked.out === null && !steps.length && !valid(c.input)) g.splitKnown = false;
     total += tokens;
     g.total += tokens;
     g.out += Math.min(out, tokens);
-    g.turns += Array.isArray(c.turns) ? c.turns.length : valid(c.turns) ? c.turns : count(c.turnsJ) + count(c.wakes);
+    if (!duration) g.turns += Array.isArray(c.turns) ? c.turns.length : valid(c.turns) ? c.turns : count(c.turnsJ) + count(c.wakes);
     const state = word(c.state || c.status);
     const busy = typeof c.live === "object" && c.live
       ? c.live.busy && Math.max(last, count(c.live.doingAt)) > now - 900_000

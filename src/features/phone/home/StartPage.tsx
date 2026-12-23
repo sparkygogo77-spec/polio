@@ -6,6 +6,7 @@
  */
 import * as React from "react";
 import { press, readPhone, usePhone } from "./data";
+import { PcOffline } from "../PcOffline";
 import type { HomeStart } from "./homeFeed";
 import { Page } from "./parts";
 import { startPress, type QueueChat } from "../../agents/queue/queue";
@@ -56,7 +57,7 @@ export function StartPage() {
       </>
     }>
       <div className="ph-body">
-        {off ? <p data-ph-off="">{off}</p> : !home ? <p>Reading your PC…</p> : home.starts.length ? home.starts.map((s) => <Card key={s.id} s={s} onSaid={setSaid} />) : <p>No prepared chats. Say below what a new one should do.</p>}
+        {off ? <div data-ph-off=""><PcOffline onRetry={() => void readPhone(true)} /></div> : !home ? <p>Reading your PC…</p> : home.starts.length ? home.starts.map((s) => <Card key={s.id} s={s} onSaid={setSaid} />) : <p>No prepared chats. Say below what a new one should do.</p>}
       </div>
     </Page>
   );

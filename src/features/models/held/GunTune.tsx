@@ -91,6 +91,7 @@ export function HandToggle() {
 export const ADS_TUNE_SLIDERS = [
   { id: "adsSize", label: "ADS Size", min: 0.4, max: 1.8, step: 0.01, fallback: 1, unit: "×" },
   { id: "adsDist", label: "Distance", min: -0.25, max: 0.35, step: 0.01, fallback: 0, unit: "m" },
+  { id: "adsPersp", label: "Rear shrink", min: -0.5, max: 1, step: 0.02, fallback: 0, unit: "" },
   { id: "adsX", label: "Left/Right", min: -0.08, max: 0.08, step: 0.002, fallback: 0, unit: "" },
   { id: "adsY", label: "Up/Down", min: -0.08, max: 0.08, step: 0.002, fallback: 0, unit: "" },
 ] as const;
@@ -106,7 +107,7 @@ export { defaultAdsSize };
 
 /* "All guns" is the shared aiming pose (`poseFor("ads")`), which `gun.ts` adds to each gun's own numbers. One pose step is
    `per` of the slider's unit there, so both scopes read in the same units. */
-const ALL_GUNS: Record<(typeof ADS_TUNE_SLIDERS)[number]["id"], { key: keyof HipPose; base: number; per: number }> = {
+const ALL_GUNS: Record<Exclude<(typeof ADS_TUNE_SLIDERS)[number]["id"], "adsPersp">, { key: keyof HipPose; base: number; per: number }> = {
   adsSize: { key: "size", base: 1, per: 0.01 },
   adsDist: { key: "reach", base: 0, per: 0.01 },
   adsX: { key: "out", base: 0, per: 0.005 },
@@ -179,6 +180,7 @@ export function GunTune({ url, name, onClose, style }: { url: string; name: stri
           {ADS_TUNE_SLIDERS.map((s) => {
             if (scope === "this") return <Row key={s.id} data-gun-ads-row={s.id} data-gun-ads-scope="this" label={s.label} min={s.min} max={s.max} step={s.step} unit={s.unit}
               value={v[s.id] ?? (s.id === "adsSize" ? defaultAdsSize(`${name} ${url}`) : s.fallback)} onChange={(n) => put(s.id, n)} />;
+            if (s.id === "adsPersp") return null;
             const { key, base, per } = ALL_GUNS[s.id];
             return <Row key={s.id} data-gun-ads-row={s.id} data-gun-ads-scope="all" label={s.label} step={s.step} unit={s.unit}
               {...(s.id === "adsSize" ? ALL_SIZE : { min: s.min, max: s.max })}

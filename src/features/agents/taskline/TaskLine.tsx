@@ -184,13 +184,15 @@ function TaskLineOpen({ coord, chats, tones, coordTone, scrub, children }: TaskL
     <section data-task-line={look} aria-label="Every agent's work: one task line" onClick={(e) => e.stopPropagation()}
       style={{ marginTop: 6, borderRadius: 9, background: "rgba(4,12,20,.9)", color: INK, fontSize: 11.5, lineHeight: "16px", overflow: "hidden", boxShadow: `inset 0 0 0 1px ${EDGE}`, cursor: "default" }}>
       <style>{`
-        [data-task-line="compact"] {position:relative}
-        [data-task-line="compact"] [data-task-line-head] {position:absolute;right:0;bottom:0;z-index:1;padding:0 5px 3px 0!important}
+        [data-task-line="compact"] {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+        [data-task-line-compact] {display:contents}
+        [data-task-line="compact"] [data-task-line-head] {order:1;padding:0 5px!important}
+        [data-task-line="compact"] [data-task-line-whole] {grid-column:1/-1}
         [data-task-line="compact"] [data-task-line-head] > :not([data-task-line-looks]),
         [data-task-line="compact"] [data-task-line-usage],
         [data-task-line="compact"] [data-task-line-coord] {display:none!important}
-        [data-task-line="compact"] [data-task-line-roll] {height:${ROLL_H}px;overflow:hidden;white-space:nowrap}
-        [data-task-line="compact"] [data-task-line-dots] {height:${DOTS_H}px;overflow:hidden;white-space:nowrap}
+        [data-task-line="compact"] [data-task-line-roll] {grid-column:1/-1;height:${ROLL_H}px;overflow:hidden;white-space:nowrap}
+        [data-task-line="compact"] [data-task-line-dots] {height:${DOTS_H}px;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
         [data-task-line="compact"] [data-task-line-roll] [data-task-line-badge] {max-width:38%;flex:0 1 auto!important;overflow:hidden;text-overflow:ellipsis}
       `}</style>
       <div data-task-line-head="" style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 6px 3px 8px", minWidth: 0 }}>
@@ -320,7 +322,7 @@ function Compact({ agents, now, scrub }: { agents: LineAgent[]; now: number; scr
   const [open, setOpen] = React.useState(false);
   const [hover, setHover] = React.useState(false);
   const held = React.useRef(0);
-  if (!roll.length) return <div data-task-line-empty="" style={{ padding: "5px 92px 6px 8px", minHeight: DOTS_H, color: SOFT }}>No agent has reported yet. Work lines show here as they come.</div>;
+  if (!roll.length) return <div data-task-line-empty="" style={{ padding: "5px 0 6px 8px", minHeight: DOTS_H, color: SOFT }}>No agent has reported yet. Work lines show here as they come.</div>;
   const pin = pinned ? roll.find((a) => a.id === pinned) : undefined;
   if (!hover && !open && !pin) held.current = rollAt(roll.length, now);
   const a = pin ?? roll[held.current % roll.length]!;
@@ -344,7 +346,7 @@ function Compact({ agents, now, scrub }: { agents: LineAgent[]; now: number; scr
       </button>
       {/* 📏 C117: one line, so the task list waits in the opened row (`Whole`); the right end is the three look keys'. */}
       {open ? <Whole a={a} now={now} scrub={scrub} /> : null}
-      <div data-task-line-dots={roll.length} style={{ display: "flex", alignItems: "center", gap: 4, padding: "0 92px 0 12px" }}>
+      <div data-task-line-dots={roll.length} style={{ display: "flex", alignItems: "center", gap: 4, padding: "0 0 0 8px" }}>
         {pin ? <button type="button" data-task-line-unpin="" title="Roll through every agent again" aria-label="Roll through every agent again" onClick={() => setPinned(null)} style={{ ...bare, display: "inline-flex", color: SOFT }}><Play aria-hidden style={I(11)} /></button>
           : <span title={hover ? "Rolling waits while you point at it" : "Rolling: one agent every 4 seconds"} style={{ display: "inline-flex", color: SOFT }}>{hover || open ? <Pause aria-hidden style={I(11)} /> : <Play aria-hidden style={I(11)} />}</span>}
         {dots.map((x) => (
@@ -365,7 +367,7 @@ function Compact({ agents, now, scrub }: { agents: LineAgent[]; now: number; scr
 function Expanded({ agents, now, scrub }: { agents: LineAgent[]; now: number; scrub: Scrub }) {
   const [open, setOpen] = React.useState<string | null>(null);
   return (
-    <ul data-task-line-rows={agents.length} style={{ listStyle: "none", margin: 0, padding: "0 0 4px", maxHeight: 300, overflowY: "auto", overscrollBehavior: "contain", scrollbarWidth: "thin" }}>
+    <ul data-task-line-rows={agents.length} style={{ listStyle: "none", margin: 0, padding: "0 0 4px", maxHeight: "min(300px, 42vh)", overflowY: "auto", overscrollBehavior: "contain", scrollbarWidth: "thin" }}>
       {agents.map((a) => { const lw = lineWords(a), on = open === a.id; return (
         <li key={a.id} data-task-line-row={a.code} data-phase={a.phase}>
           <button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : a.id)} title={on ? "Fold its lines" : "Its whole lines, newest first"}

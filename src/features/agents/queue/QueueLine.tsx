@@ -102,6 +102,9 @@ export function QueueLine({ feed }: { feed: QueueFeed | null }) {
       <span data-queue-words="" style={{ fontSize: 11.5, fontWeight: 800, color: "#f6f1ff", whiteSpace: "nowrap", flexShrink: 0, textShadow: "0 1px 2px rgba(0,0,0,.9)" }}>
         🚀 {preparedWords(prepared.length)}
       </span>
+      {/* 📏 C120: on a very narrow panel this bare count stands in for the words (`panel/compact.ts`). */}
+      <span data-queue-count={prepared.length} role="img" aria-label={preparedWords(prepared.length)} title={preparedWords(prepared.length)}
+        style={{ display: "none", alignItems: "center", gap: 3, height: 22, padding: "0 6px", borderRadius: 7, fontSize: 11, fontWeight: 800, color: "#f6f1ff", background: "rgba(12,10,24,.85)", border: "1px solid rgba(255,255,255,.3)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>🚀 {prepared.length}</span>
       <InfoTip words={swap ? "Back to the chat panes" : "The Start page: a new coordinator, the merge, and every start card"}>
         <button type="button" data-queue-swap="" aria-pressed={swap} aria-label={swap ? "Show the chat panes" : "Open the Start page"} onClick={() => setStartSwap(!swap)}
           style={{ height: 22, padding: "0 7px", borderRadius: 7, fontSize: 11, fontWeight: 800, flexShrink: 0, cursor: "pointer", color: swap ? "#06210f" : "#f6f1ff", background: swap ? "#5dff9c" : "rgba(12,10,24,.85)", border: `1px solid ${swap ? "#5dff9c" : "rgba(255,255,255,.3)"}` }}>

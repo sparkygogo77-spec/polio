@@ -10,6 +10,13 @@ import { drawnBoxes, FOOT_BARS, liftOver, type Span } from "@/features/models/fl
 
 const EDGE = 16, /** the shortest its list is squeezed to */ LIST_LEAST = 120;
 const PANES = "[data-behaviour-pane],[data-model-pane]";
+/** C123: the Rate panel (Hide rating is in it) and the Rounds bar too: What's New stands beside them, not on them. */
+const TOOLS = "[data-highlight-target=rating],[data-one-panel-models],[data-behaviour-pane],[data-rate-drawer=open],[data-sandrounds-bar]";
+/** The console along the bottom, only while it is drawn: under a sandbox it keeps its box but is hidden. */
+const consoleBoxes = () => drawnBoxes(document, "[data-control-console]").filter(() => {
+  const el = document.querySelector("[data-control-console]");
+  return !!el && getComputedStyle(el).visibility !== "hidden";
+});
 export type NewsSpot = { right: number; bottom: number; maxHeight?: number };
 
 /** Pure: the corner spot for a pill `w` by `h` in a window `W` by `H`. */
@@ -42,8 +49,8 @@ export function useNewsSpot(el: React.RefObject<HTMLElement | null>, on: boolean
     const read = () => {
       const r = el.current?.getBoundingClientRect();
       if (!r?.width) return;
-      const tools = drawnBoxes(document, "[data-highlight-target=rating],[data-one-panel-models],[data-behaviour-pane]");
-      const n = newsSpot(window.innerWidth, window.innerHeight, r.width, r.height, drawnBoxes(document, FOOT_BARS), drawnBoxes(document, PANES), tools);
+      const tools = drawnBoxes(document, TOOLS), bars = [...drawnBoxes(document, FOOT_BARS), ...consoleBoxes()];
+      const n = newsSpot(window.innerWidth, window.innerHeight, r.width, r.height, bars, drawnBoxes(document, PANES), tools);
       set((o) => (o.right === n.right && o.bottom === n.bottom && o.maxHeight === n.maxHeight ? o : n));
     };
     read();

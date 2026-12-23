@@ -58,8 +58,8 @@ function Key({ page, on, shape, facts, count, last, onPick, look }: { page: Page
               : { background: on ? `linear-gradient(${p.colour}2e, ${p.colour}14), ${GROUND}` : GROUND, border: `1px solid ${on ? p.colour : "rgba(255,255,255,.16)"}`, boxShadow: on ? `0 0 7px ${p.colour}55` : "none" }) }}>
           <span style={{ display: "block", position: "relative", minWidth: 0, opacity: on || shape === "big" ? 1 : look === "flatglow" ? 0.55 : 0.85, ...thumb }}><Thumb page={page} facts={facts} />{inPicture ? number : null}{page === "questions" && inPicture ? <span style={{ position: "absolute", left: -1, top: -1, padding: "0 3px", borderRadius: "2px 0 5px 0", background: GROUND }}><AnsweredRing size={10} /></span> : null}</span>
           {named ? (
-            <span className="flex min-w-0 items-baseline" style={{ flex: row ? "1 1 auto" : undefined, gap: 4, fontSize: shape === "big" ? 13 : shape === "side" ? 10 : 11, lineHeight: "13px", fontWeight: 700, justifyContent: row ? "flex-start" : inPicture ? "center" : "space-between" }}>
-              <span className="min-w-0 truncate" style={{ color: on ? "#fff" : SOFT }}>{p.name}</span>
+            <span data-cpage-name={inPicture ? "under" : "beside"} className="flex min-w-0 items-baseline" style={{ flex: row ? "1 1 auto" : undefined, gap: 4, fontSize: shape === "big" ? 13 : shape === "side" ? 10 : inPicture ? "clamp(9.5px, 2.8cqw, 11px)" : 11, lineHeight: "13px", fontWeight: 700, justifyContent: row ? "flex-start" : inPicture ? "center" : "space-between" }}>
+              <span className={inPicture ? "whitespace-nowrap" : "min-w-0 truncate"} style={{ color: on ? "#fff" : SOFT }}>{p.name}</span>
               {inPicture ? null : number}
             </span>
           ) : null}
@@ -133,6 +133,7 @@ function Frame({ s, from, away, covered, children }: FrameProps) {
   const p = PAGE[s.open];
   return (
     <div data-cpages={s.look} data-cpage-open={s.home ? "home" : s.open} hidden={away} className={`${away ? "" : "flex"} min-h-0 min-w-0 flex-1 ${side ? "flex-row" : "flex-col"}`}>
+      {/* 📏 C120: under 360px of panel this rail lies along the top as icons (`panel/compact.ts`). */}
       {side ? (
         <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} no-bars shrink-0 flex-col overflow-y-auto`} style={{ width: 66, gap: 4, padding: "6px 0 6px 6px", marginBottom: "var(--void-h, 40px)" }}>{keys("side")}<span className="self-center">{more}</span></nav>
       ) : s.look === "home" ? (
@@ -150,7 +151,7 @@ function Frame({ s, from, away, covered, children }: FrameProps) {
         <>
           {tray && !covered ? <Tray s={s} /> : null}
           {front ? <div data-cpage-front="" className="grid min-h-0 flex-1 content-start overflow-y-auto" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, padding: "2px 6px calc(var(--void-h, 40px) + 6px)" }}>{keys("big")}</div> : null}
-          <div data-cpage-body="" hidden={front} className={`${front ? "" : "flex"} min-h-0 flex-1 flex-col overflow-hidden`}>{children}</div>
+          <div data-cpage-body="" hidden={front} className={`${front ? "" : "flex"} min-h-0 min-w-0 flex-1 flex-col overflow-hidden`}>{children}</div>
         </>
       )}
     </div>

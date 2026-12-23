@@ -18,6 +18,7 @@ import { AskPic } from "@/features/rounds/AskPic";
 import { categoryOf, type HomeCategory } from "./category";
 import { openHomeModel } from "./openModel";
 import { leaveHome } from "./store";
+import { firstCards, namePieces, PAGE } from "./modelCards";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)", SANS = "Inter, system-ui, sans-serif";
 
@@ -25,6 +26,11 @@ export type HomeSort = "newest" | "top" | "unrated" | "az";
 export type HomeModel = { id: string; round: string; lane: string; category: HomeCategory; key: string; name: string; picture: string; /** When it was posted; 0 when nothing says. */ at: number; option: RoundOption | DecisionOption };
 
 const CATEGORIES: readonly ("All" | HomeCategory)[] = ["All", "Doom", "Guns", "Mobs", "Lanterns & Rings", "Other"];
+
+function ModelName({ name }: { name: string }) {
+  const { stem, ext } = namePieces(name);
+  return <>{stem.map((p, i) => <React.Fragment key={i}>{i ? <wbr /> : null}{p}</React.Fragment>)}{ext ? <span style={{ whiteSpace: "nowrap" }}>{ext}</span> : null}</>;
+}
 
 /** Every take with a model file, from rounds and questions, newest first and the undated last. One per model file. */
 export function modelsOf(rounds: readonly PictureRound[], questions: readonly Decision[] = []): HomeModel[] {
@@ -116,6 +122,22 @@ export function ModelsPane() {
     return [...buckets.entries()].map(([label, items]) => ({ label, items }));
   }, [sorted, grouped, cat]);
 
+  /* C123: more cards come as the foot of the list scrolls into view, or on a press; a new search or sort starts at the top again. */
+  const view = `${cat}|${sort}|${grouped}|${query}`;
+  const [more, setMore] = React.useState({ view, limit: PAGE });
+  const limit = more.view === view ? more.limit : PAGE;
+  const shown = React.useMemo(() => firstCards(sections, limit), [sections, limit]);
+  const left = Math.max(0, sorted.length - limit);
+  const showMore = React.useCallback(() => setMore({ view, limit: limit + PAGE }), [view, limit]);
+  const foot = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const el = foot.current;
+    if (!el || !left || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((seen) => { if (seen.some((e) => e.isIntersecting)) showMore(); }, { root: el.closest("[data-home-body]"), rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [left, showMore]);
+
   const go = (m: HomeModel) => leaveHome(() => void openHomeModel(m));
   const shelf = <div data-constructs="" className="flex flex-wrap items-center gap-2 rounded-xl p-2" style={{background:"#10251f", border:"1px solid #275845"}}>
     <strong style={{fontSize:12,color:"#b6f5d2"}}>Lantern constructs</strong>
@@ -145,7 +167,7 @@ export function ModelsPane() {
             : <span style={{ display: "grid", placeItems: "center", width: "100%", aspectRatio: "4 / 3", borderRadius: 7, background: "rgba(255,255,255,0.05)", color: "#ffb454" }}><Box size={26} /></span>}
           {score ? <span data-home-model-score={score} style={{ position: "absolute", top: 4, right: 4, minWidth: 20, height: 20, padding: "0 5px", borderRadius: 10, display: "grid", placeItems: "center", background: scoreColour(score), color: "#0b0616", font: `800 11px ${SANS}` }}>{score}</span> : null}
         </span>
-        <span data-home-model-name="" style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", overflowWrap: "anywhere", lineHeight: 1.3 }}>{m.name}</span>
+        <span data-home-model-name="" style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", overflowWrap: "anywhere", lineHeight: 1.3 }}><ModelName name={m.name} /></span>
         <span data-home-model-age="" title={m.at ? new Date(m.at).toLocaleString() : undefined} style={{ fontSize: 10, color: DIM }}>{agoOf(m.at || null, Date.now()) || "No date"}</span>
       </button>
     );
@@ -186,12 +208,12 @@ export function ModelsPane() {
         </div>
       </div>
       {!sorted.length ? <div style={{ padding: 12, color: DIM, font: `500 12px ${SANS}` }}>No models match "{query}".</div> : null}
-      {sections.map((sec) => (
+      {shown.map((sec) => (
         <section key={sec.label || "all"} className="flex flex-col gap-2">
           {sec.label ? (
             <div className="flex items-center gap-2 px-1">
               <b style={{ font: `700 12px ${SANS}`, color: INK }}>{sec.label}</b>
-              <span style={{ font: `600 11px ${SANS}`, color: DIM }}>({sec.items.length})</span>
+              <span style={{ font: `600 11px ${SANS}`, color: DIM }}>({sec.total})</span>
             </div>
           ) : null}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8 }}>
@@ -199,6 +221,11 @@ export function ModelsPane() {
           </div>
         </section>
       ))}
+      {left ? (
+        <div ref={foot} style={{ display: "flex", justifyContent: "center" }}>
+          <button type="button" data-home-more={left} onClick={showMore} className="tactile" style={{ ...pill(false), minHeight: 32, padding: "4px 14px" }}>Load more ({left} left)</button>
+        </div>
+      ) : null}
     </div>
   );
 }

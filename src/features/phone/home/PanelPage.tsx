@@ -3,6 +3,7 @@
 import * as React from "react";
 import { STATE_COLOUR, STATE_WORD } from "../../agents/lanes";
 import { press, readPhone, usePhone } from "./data";
+import { PcOffline } from "../PcOffline";
 import type { HomeChat } from "./homeFeed";
 import { Page, ago } from "./parts";
 
@@ -45,7 +46,7 @@ export function PanelPage() {
       </>
     }>
       <div className="ph-body">
-        {off ? <p data-ph-off="">{off}</p> : !home ? <p>Reading your PC…</p> : null}
+        {off ? <div data-ph-off=""><PcOffline onRetry={() => void readPhone(true)} /></div> : !home ? <p>Reading your PC…</p> : null}
         {chats.map((c) => <Chat key={c.id} c={c} open={open === c.id} aimed={to?.id === c.id} onOpen={() => setOpen(open === c.id ? "" : c.id)} onAim={() => setAim(c.id)} />)}
         {home ? <button type="button" data-ph-notes="" aria-expanded={notes} onClick={() => setNotes(!notes)} style={{ width: "100%", justifyContent: "space-between", margin: "4px 0 10px" }}><span>Your notes</span><span>{home.notes.length}</span></button> : null}
         {notes ? home?.notes.map((n, i) => <article key={i} className="ph-card" data-ph-note=""><p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{n.text}</p><span className="ph-soft">{[n.to, ago(n.at), n.read ? "read" : "not read yet"].filter(Boolean).join(" · ")}</span></article>) : null}

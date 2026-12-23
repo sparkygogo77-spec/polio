@@ -10,8 +10,9 @@
  * - `propagate`: a blast spreads cell by cell out from its centre and falls off with distance ((1 - d/R)^2). Open air
  *   carries it on; a block that breaks lets most of it through; a block that holds shields what is behind it.
  */
-export type Material = { name: string; hp: number; pass: number; shards: number; size: number; bounce: number; life: number; brittle: number; colour: string };
-const M = (name: string, hp: number, pass: number, shards: number, size: number, bounce: number, life: number, brittle: number, colour: string): Material => ({ name, hp, pass, shards, size, bounce, life, brittle, colour });
+export type Material = { name: string; hp: number; density: number; embed: boolean; pass: number; shards: number; size: number; bounce: number; life: number; brittle: number; colour: string };
+// Relative ballistic density uses the same scale as resistance.
+const M = (name: string, hp: number, pass: number, shards: number, size: number, bounce: number, life: number, brittle: number, colour: string, embed = false): Material => ({ name, hp, density: hp, embed, pass, shards, size, bounce, life, brittle, colour });
 
 export const MATERIALS: Record<string, Material> = {
   glass: M("glass", 0.25, 0.9, 10, 0.07, 0.45, 2.2, 1, "#cfe8f0"),
@@ -22,19 +23,19 @@ export const MATERIALS: Record<string, Material> = {
   dirt: M("dirt", 1.2, 0.5, 7, 0.11, 0.1, 2, 0.6, "#7a5636"),
   grass: M("grass", 1.2, 0.5, 7, 0.11, 0.1, 2, 0.6, "#6b8f3a"),
   clay: M("clay", 1.6, 0.45, 6, 0.12, 0.15, 2.2, 0.5, "#9aa3b2"),
-  wood: M("wood", 2.2, 0.4, 6, 0.14, 0.3, 2.6, 0.4, "#8a6a3e"),
+  wood: M("wood", 0.6, 0.4, 6, 0.14, 0.3, 2.6, 0.4, "#8a6a3e"),
   log: M("log", 2.4, 0.35, 6, 0.15, 0.3, 2.6, 0.35, "#6b5233"),
   plaster: M("plaster", 0.5, 0.7, 8, 0.05, 0.15, 1.8, 0.9, "#f5dfb2"),
   brick: M("brick", 1.4, 0.4, 5, 0.06, 0.2, 2.2, 0.5, "#c84233"),
   stone: M("stone", 3.6, 0.3, 5, 0.13, 0.35, 2.6, 0.3, "#7d7d7d"),
   ore: M("ore", 4.5, 0.25, 5, 0.13, 0.35, 2.6, 0.25, "#8a8070"),
-  steel: M("steel", 3.2, 0.2, 3, 0.05, 0.55, 2.4, 0.1, "#237477"),
+  steel: M("steel", Infinity, 0, 3, 0.05, 0.55, 2.4, 0.1, "#237477", true),
   bedrock: M("bedrock", Infinity, 0, 2, 0.08, 0.4, 1, 0, "#333333"),
 };
 const BY_KIND: [RegExp, string][] = [
   [/glass|pane|ice/, "glass"], [/leaf|leaves/, "leaves"], [/plant|flower|fern|reed|tall|bush|crop/, "plant"], [/sand/, "sand"], [/gravel/, "gravel"],
   [/grass/, "grass"], [/dirt|soil|mud|farm/, "dirt"], [/clay|terracotta/, "clay"], [/log|trunk/, "log"], [/plank|wood|board|fence|door/, "wood"],
-  [/plaster|cream/, "plaster"], [/brick/, "brick"], [/ore|gold|diamond|iron_block|copper/, "ore"], [/steel|iron|metal|plate/, "steel"],
+  [/plaster|cream/, "plaster"], [/brick/, "brick"], [/ore|gold|diamond|copper/, "ore"], [/steel|iron|metal|plate/, "steel"],
   [/bedrock|obsidian|barrier/, "bedrock"], [/stone|cobble|rock|andesite|granite|diorite|deepslate|slate/, "stone"],
 ];
 /** The material of a block kind ("stone", "gen_logs", "oak_planks", …). Unknown kinds break as stone. */

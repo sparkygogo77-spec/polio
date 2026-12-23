@@ -5,6 +5,7 @@
  * Material / Solid, Frame (one collection of a pass in the middle), and Open a file from this computer.
  */
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { Box, Home, RotateCw, Upload } from "lucide-react";
 import type { ModelStage, ViewName } from "../viewer";
 import { openModel } from "./open";
@@ -21,15 +22,37 @@ const VIEWS: { id: ViewName; label: string; key: string }[] = [
 const chip: React.CSSProperties = { height: 24, color: "#fff", background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)", fontSize: 11.5, fontWeight: 600, borderRadius: 6, padding: "0 6px", display: "inline-flex", alignItems: "center", gap: 4 };
 const on = (v: boolean): React.CSSProperties => (v ? { ...chip, background: "rgba(63,182,255,.3)", border: "1px solid #3fb6ff" } : chip);
 
+const MENU_W = 260;
+/** Where the menu opens: just above its key, inside the window. */
+export function menuSpot(key: { left: number; top: number }, W: number, H: number): { left: number; bottom: number; maxHeight: number } {
+  return { left: Math.round(Math.max(8, Math.min(W - MENU_W - 8, key.left))), bottom: Math.round(H - key.top + 8), maxHeight: Math.max(80, Math.round(key.top - 16)) };
+}
+
 export function BlenderTools({ stage }: { stage: () => ModelStage | null }) {
   const [open, setOpen] = React.useState(false);
   const [, bump] = React.useReducer((n: number) => n + 1, 0);
   const [framed, setFramed] = React.useState("");
   const file = React.useRef<HTMLInputElement>(null);
   const box = React.useRef<HTMLDivElement>(null);
+  /* C123: the menu is drawn on the page itself. Inside the bar it could only ever be under the Rate panel beside it. */
+  const menu = React.useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = React.useState<ReturnType<typeof menuSpot> | null>(null);
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    const fit = () => {
+      const r = box.current?.getBoundingClientRect();
+      if (!r?.width) { setOpen(false); return; }
+      const n = menuSpot(r, window.innerWidth, window.innerHeight);
+      setSpot((o) => (o && o.left === n.left && o.bottom === n.bottom && o.maxHeight === n.maxHeight ? o : n));
+    };
+    fit();
+    const t = window.setInterval(fit, 300);
+    window.addEventListener("resize", fit);
+    return () => { window.clearInterval(t); window.removeEventListener("resize", fit); };
+  }, [open]);
   React.useEffect(() => {
     if (!open) return;
-    const off = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const off = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node) && !menu.current?.contains(e.target as Node)) setOpen(false); };
     window.addEventListener("pointerdown", off, true);
     return () => window.removeEventListener("pointerdown", off, true);
   }, [open]);
@@ -50,8 +73,8 @@ export function BlenderTools({ stage }: { stage: () => ModelStage | null }) {
         <Box className="size-3.5" />View
       </button>
       <input ref={file} type="file" accept=".glb,.gltf" multiple hidden data-model-file="" onChange={(e) => { onFiles(e.target.files); e.target.value = ""; }} />
-      {open ? (
-        <div role="menu" data-model-tools-menu="" className="absolute flex flex-col gap-1.5 rounded-lg p-2" style={{ bottom: 32, left: 0, width: 260, zIndex: 30, background: "rgba(10,6,20,.95)", border: "1px solid rgba(255,255,255,.2)", fontFamily: "Inter, system-ui, sans-serif" }}>
+      {open && spot ? createPortal(
+        <div ref={menu} role="menu" data-model-tools-menu="" data-markup-pass="" className="fixed flex flex-col gap-1.5 overflow-y-auto rounded-lg p-2" style={{ ...spot, width: MENU_W, /* over What's New (110) */ zIndex: 115, background: "rgba(10,6,20,.95)", border: "1px solid rgba(255,255,255,.2)", fontFamily: "Inter, system-ui, sans-serif" }}>
           <div className="flex flex-wrap gap-1">
             {VIEWS.map((v) => (
               <button key={v.id} type="button" data-model-view={v.id} disabled={!st} title={`${v.label} (numpad ${v.key})`} className="tactile" style={chip} onClick={() => stage()?.view(v.id)}>{v.label}</button>
@@ -75,7 +98,8 @@ export function BlenderTools({ stage }: { stage: () => ModelStage | null }) {
             </label>
           ) : null}
           <button type="button" data-model-open="" title="Open a .glb from this computer: it stays in this browser" className="tactile" style={chip} onClick={() => file.current?.click()}><Upload className="size-3.5" />Open a file</button>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </div>
   );

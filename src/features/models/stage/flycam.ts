@@ -165,18 +165,18 @@ export function playDress(this: ModelStage) {
     const felt = fk.feel.advance(Math.min(.25, passed), () => fk.watch.tick(body.slide ? { ...body, slide: null } : body));
     const fs = fk.feel.sample(felt);
     fs.slideRoll = (slide.roll + wallJump.camRollDeg) * comfort;
-    if (wallJump.camPitchDeg) fs.pitch -= wallJump.camPitchDeg * comfort;
+    fs.pitch -= (slide.hopCamPitchDeg + wallJump.camPitchDeg) * comfort;
     // Flyer applied the previous multiplier this frame. Convert degrees against the unzoomed lens.
     const lens = baseLens;
     const previous = f.feelFov;
-    f.feelFov = (fs.fov + (slide.fov + wallJump.camFovDeg) * comfort / lens) * kit.zoom();
+    f.feelFov = (fs.fov + (slide.fov + slide.hopFovDeg + wallJump.camFovDeg) * comfort / lens) * kit.zoom();
     applyFeel(this.camera, fs);
     this.camera.updateMatrixWorld();
     const host = this.renderer.domElement.parentElement;
     let wind = winds.get(this);
     if (!wind && host) { wind = new WindStreaks(host); winds.set(this, wind); }
     if (wind) { const ax = viewAxes(this.camera); wind.draw(fk.feel, fs.streak, body.vel, ax.fwd, ax.up, ax.left, fk.feel.clock + felt); }
-    if (!still && (moving || fk.feel.liveKinds().length || fs.streak > 0.01 || slide.blend || wallJump.active || previous !== f.feelFov)) { this.isDirty = true; if (!this.loop.running) this.wakeLoop(); }
+    if (!still && (moving || fk.feel.liveKinds().length || fs.streak > 0.01 || slide.blend || slide.hopActive || wallJump.active || previous !== f.feelFov)) { this.isDirty = true; if (!this.loop.running) this.wakeLoop(); }
   } else { lastFrame.delete(this); const w = winds.get(this); if (w) { w.dispose(); winds.delete(this); } feelIfAny(this)?.feel.clear(); feelIfAny(this)?.watch.reset(); }
   const hide = playing && !this.playRings;
   /* (set every frame: the volumes' group is made the first time rings are asked for) */

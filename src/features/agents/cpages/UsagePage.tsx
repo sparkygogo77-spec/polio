@@ -8,14 +8,14 @@
 import { useState } from "react";
 import { Button, VirtualList } from "@/core/ui";
 import { useUsageFeed } from "../coordpanel/UsageStrip";
-import { aggregateUsage, classifyModel, filters, matchesFilter, models, type Filter, type Session } from "./modelUsage";
+import { aggregateUsage, classifyModel, filters, matchesFilter, models, usageWindows, type UsageWindow, type Filter, type Session } from "./modelUsage";
 import { cardFacts } from "../../usage/cardFacts";
 import { TokenBar } from "../../usage/live/Bars";
 import { openUsage } from "../../usage/UsageStrip";
 import { ColumnGraph } from "../graphs/ColumnGraph";
 import { tok, type TokenChat } from "../graph/tokenLay";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
-import { List, Quiet, rowLook, SOFT, DIM } from "./parts";
+import { List, Quiet, rowLook, SOFT } from "./parts";
 
 export interface UsageChat { id: string; label: string; emoji: string; colour: string }
 
@@ -25,6 +25,7 @@ export function mergeUsageChats(
 ) {
   const merged = new Map<string, UsageChat>();
   for (const c of chats) if (typeof c?.id === "string" && c.id.trim()) merged.set(c.id, c);
+  const panelIds = new Set(merged.keys());
   for (const [id, session] of index) {
     if (merged.has(id)) continue;
     const { icon, colour } = models[classifyModel(session)];
@@ -33,47 +34,52 @@ export function mergeUsageChats(
     merged.set(id, { id, label: name || id, emoji: icon, colour });
   }
   return Array.from(merged.values(), c => {
-    const session: Session = index.get(c.id) ?? byId[c.id] ?? { id: c.id };
+    const live = byId[c.id], summary = index.get(c.id);
+    const session: Session = { ...(summary ?? live ?? { id: c.id }), inPanel: panelIds.has(c.id),
+      steps: live?.steps?.length ? live.steps : summary?.steps };
     const f = cardFacts(byId[c.id], null, now);
     return { c, session, f, tokens: session.total ?? session.tokens ?? f.total };
   });
 }
 
 const percent = (value: number | null) => value === null ? "—" : Math.round(value) + "%";
-const amount = (value: number | null) => value === null ? "—" : tok(value);
-
-function Comparison({ data, tone }: { data: ReturnType<typeof aggregateUsage>; tone: string }) {
-  const max = Math.max(1, ...data.rows.map(r => r.total));
+function Comparison({ data, tone, period, select }: {
+  data: ReturnType<typeof aggregateUsage>; tone: string; period: UsageWindow; select: (value: UsageWindow) => void;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const [showIdle, setShowIdle] = useState(false);
+  const idle = data.rows.filter(r => !r.total).length;
   return (
-    <section aria-label="Cross-model comparison" className="tabular-nums" style={rowLook(tone)}>
-      <div className="flex justify-between gap-2">
-        <b>Cross-model comparison</b><b title={data.total.toLocaleString()}>{tok(data.total)} tokens</b>
-      </div>
-      <div className="my-2 flex h-2 overflow-hidden rounded-full bg-white/10">
-        {data.rows.map(r => <span key={r.key} title={r.name + " · " + percent(r.share)}
-          style={{ width: r.share + "%", background: r.colour }} />)}
-      </div>
-      {data.rows.map(r => (
-        <div key={r.key} data-model-usage={r.key} className="py-0.5 text-plain"
-          title={`${r.active} active · ${r.idle} idle · ${r.returned} returned\n${amount(r.input)} input incl. cache · ${amount(r.out)} output · ${amount(r.perActive)} per active chat\n${tok(r.recent)} in 10 min · ${percent(r.peak)} peak context`}>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <b className="flex w-28 shrink-0 items-center gap-1 whitespace-nowrap" style={{ color: r.colour }}>
-              <span aria-hidden className="size-1.5 rounded-full bg-current" />{r.icon} {r.name}
-            </b>
-            <span className="rounded-full px-1.5 text-small" style={{ color: r.active ? r.colour : DIM, background: r.colour + "18" }}>{r.active ? "live" : "idle"}</span>
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
-              <div className="h-full rounded-full" style={{ background: r.colour, width: r.total / max * 100 + "%" }} />
-            </div>
-            <b title={r.total.toLocaleString() + " tokens"}>{tok(r.total)}</b>
-            <span className="w-8 text-right" style={{ color: SOFT }}>{percent(r.share)}</span>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-x-1 text-small" style={{ color: SOFT }}>
-            <span>{percent(r.outputShare)} out</span><span>{r.turns} turns</span><span>{amount(r.perTurn)}/turn</span>
-            <span>+{tok(r.recent)}/10m</span>
-            <span className="rounded bg-white/5 px-1">ctx {percent(r.average)} · wk {percent(r.weekly)}</span>
-          </div>
+    <section aria-label="Cross-model comparison" className="shrink-0 tabular-nums" style={rowLook(tone)}>
+      <Button size="xs" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+        className="w-full justify-between gap-1 px-0 text-plain" title={data.total.toLocaleString() + " tokens"}>
+        <span className="truncate">{expanded ? "▾" : "▸"} Cross-model comparison</span>
+        <b className="shrink-0">{!expanded && period + " · "}{tok(data.total)} tokens</b>
+      </Button>
+      {expanded && <>
+        <div role="group" aria-label="Comparison time window" className="my-1 flex items-center gap-0.5 overflow-x-auto">
+          {usageWindows.map(value => <Button key={value} size="xs" variant={value === period ? "primary" : "ghost"}
+            className="h-5 shrink-0 px-1.5 text-small" aria-pressed={period === value}
+            title={value === "Session" ? "Session totals or chats in this panel" : undefined}
+            onClick={() => select(value)}>{value}</Button>)}
+          {!!idle && <Button size="xs" variant="ghost" className="ml-auto h-5 shrink-0 px-1 text-small"
+            aria-pressed={showIdle} onClick={() => setShowIdle(!showIdle)}>
+            {showIdle ? "Hide" : "Show"} idle ({idle})
+          </Button>}
         </div>
-      ))}
+        {!data.total && !showIdle && <div className="text-small" style={{ color: SOFT }}>No recorded usage in this window</div>}
+        {data.rows.filter(r => showIdle || r.total > 0).map(r => (
+          <div key={r.key} data-model-usage={r.key} className="flex h-5 items-center gap-1 whitespace-nowrap text-plain"
+            title={r.name + " · " + r.total.toLocaleString() + " tokens · " + r.active + " active · " + percent(r.average) + " context · " + percent(r.weekly) + " weekly"}>
+            <b className="w-26 truncate" style={{ color: r.colour }}>{r.icon} {r.name}</b>
+            <div className="h-1 flex-1 overflow-hidden rounded-full bg-fg/10">
+              <div className="h-full rounded-full" style={{ background: r.colour, width: r.share + "%" }} />
+            </div>
+            <b className="w-11 shrink-0 text-right">{tok(r.total)}</b>
+            <span className="w-8 shrink-0 text-right" style={{ color: SOFT }}>{percent(r.share)}</span>
+          </div>
+        ))}
+      </>}
     </section>
   );
 }
@@ -82,21 +88,30 @@ export function UsagePage({ chats, tone, now }: { chats: readonly UsageChat[]; t
   useTokensLive();
   const byId = useTokenStore((s) => s.byId);
   const read = useTokenStore((s) => s.read);
+  const [period, setPeriod] = useState<UsageWindow>("1h");
   const [filter, setFilter] = useState<Filter>("All");
   const { raw, index } = useUsageFeed();
   const all = mergeUsageChats(chats, index, byId, now);
-  const data = aggregateUsage(all.map(r => r.session), now, raw.providers);
+  const data = aggregateUsage(all.map(r => r.session), now, raw.providers, period);
   const rows = all.filter(r => matchesFilter(classifyModel(r.session), filter))
     .sort((a, b) => (byId[b.c.id]?.steps.at(-1)?.at ?? 0) - (byId[a.c.id]?.steps.at(-1)?.at ?? 0) || a.c.id.localeCompare(b.c.id));
   const most = rows.reduce((max, r) => Math.max(max, r.tokens), 1);
   return (
     <List name="usage">
-      <Comparison data={data} tone={tone} />
-      <div role="group" aria-label="Filter chats by model" className="flex flex-wrap gap-1">
+      <Comparison data={data} tone={tone} period={period} select={setPeriod} />
+      <div role="group" aria-label="Filter chats by model" className="flex min-w-0 shrink-0 gap-0.5 overflow-x-auto">
         {filters.map(name => <Button key={name} size="xs" variant={name === filter ? "primary" : "ghost"}
-          aria-pressed={name === filter} onClick={() => setFilter(name)}>{name}</Button>)}
+          className="h-5 shrink-0 rounded-full px-1.5 text-small" aria-pressed={name === filter} onClick={() => setFilter(name)}>{name}</Button>)}
       </div>
-      <div className="min-w-0 overflow-x-auto">
+      <div className="min-w-0 shrink-0 overflow-x-auto" data-panel-usage-chart="">
+        {/* The embedded LiveChart owns hit testing and the hover card. Keep its icons and
+            normalize the resting line opacity without changing the standalone chart. */}
+        <style>{`
+          [data-panel-usage-chart] :is([data-live-start], [data-live-era] > span, [data-live-font-key]) { display: none; }
+          [data-panel-usage-chart] [data-live-head] { opacity: 1 !important; }
+          [data-panel-usage-chart] [data-live-line] { opacity: 0.7; }
+          [data-panel-usage-chart] [data-live-line]:is([opacity="1"], [opacity="0.82"], [opacity="0.62"]) { opacity: 1; }
+        `}</style>
         <ColumnGraph chats={rows.map(r => r.c)} tone={tone} />
       </div>
       {read && !read.ok ? <Quiet>Start the Polio Helper on this PC to see each chat&apos;s tokens.</Quiet> : null}

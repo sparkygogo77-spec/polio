@@ -9,6 +9,7 @@ import { scoreColour } from "../../verdict/verdictRules";
 import { useDrafts, setDraft } from "../../verdict/drafts";
 import { sendRound, takeBack, useSentRounds } from "../../verdict/roundSend";
 import { fileUrl, markAnswered, modelUrl, press, readPhone, useAnswered, usePhone } from "./data";
+import { PcOffline } from "../PcOffline";
 import type { HomeAsk, HomeRound } from "./homeFeed";
 import { ModelView, Moves } from "./ModelView";
 import { Page, back, go } from "./parts";
@@ -116,7 +117,7 @@ export function QuestionsPage({ id }: { id: string }) {
   return (
     <Page name="questions" title="Questions">
       <div className="ph-body">
-        {off ? <p data-ph-off="">{off}</p> : !home ? <p>Reading your PC…</p> : id ? <p>That one is closed.</p> : !rounds.length && !asks.length ? <p>Nothing waits on you.</p> : null}
+        {off ? <div data-ph-off=""><PcOffline onRetry={() => void readPhone(true)} /></div> : !home ? <p>Reading your PC…</p> : id ? <p>That one is closed.</p> : !rounds.length && !asks.length ? <p>Nothing waits on you.</p> : null}
         {asks.map((a) => row(a.id, a.title, a.by))}
         {rounds.map((r) => row(r.id, r.title, about(r)))}
         <div className="ph-said" role="status" data-ph-tookback="">{said}</div>

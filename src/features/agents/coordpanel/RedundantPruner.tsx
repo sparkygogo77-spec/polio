@@ -80,7 +80,7 @@ export function RedundantPruner(){
       });
       if(relevant)timer=window.setTimeout(()=>{timer=0;scan()},250);
     });
-    observer.observe(document.body,{childList:true,subtree:true,characterData:true});
+    observer.observe(document.body,{childList:true,subtree:true});
     return ()=>{observer.disconnect();clearTimeout(timer);hidden.forEach(el=>el.removeAttribute("data-pruned"))};
   },[keys]);
   function apply(next:string[]){save(pruneKey,next);setKeys(next)}

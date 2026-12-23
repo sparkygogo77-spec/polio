@@ -13,6 +13,7 @@ import * as THREE from "three";
 import type { World } from "../world/world.ts";
 import { breakSeconds, crackStage, rayBlocks } from "./hand.ts";
 import type { HeldItem } from "./hotbar.ts";
+import type { createDefenseBuild, DefenseBlock } from "./defenseBuild.ts";
 
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 type Drawn = { mesh: THREE.InstancedMesh; i: number; kind: string; colour: THREE.Color };
@@ -78,6 +79,16 @@ export function craterGeometry() {
 }
 
 export class BlockEdits {
+  defenseBudget?: ReturnType<typeof createDefenseBuild>;
+  private defenses = new WeakMap<Own, DefenseBlock>();
+
+  setDefenseBudget(b?: ReturnType<typeof createDefenseBuild>) {
+    if (this.defenseBudget === b) return;
+    this.defenseBudget = b;
+    // Only placements paid for by this supply can replenish it.
+    this.defenses = new WeakMap();
+  }
+
   readonly group = new THREE.Group();
   /** Blocks broken (hidden or never drawn). */
   readonly broken = new Set<string>();
@@ -334,7 +345,14 @@ export class BlockEdits {
     const hidePlants = (pk: string) => { for (const d of this.plants.get(pk) ?? []) { d.mesh.setMatrixAt(d.i, HIDDEN); d.mesh.instanceMatrix.needsUpdate = true; } this.plants.delete(pk); };
     if (kind === "plant") { hidePlants(k); this.stats.broken++; return; }
     const o = this.own.get(k), d = this.drawn.get(k);
-    if (o) { colour.set(o.top ?? o.colour); this.own.delete(k); this.dirtyOwn = true; }
+    if (o) {
+      const block = this.defenses.get(o);
+      if (block) {
+        this.defenseBudget?.refund(block);
+        this.defenses.delete(o);
+      }
+      colour.set(o.top ?? o.colour); this.own.delete(k); this.dirtyOwn = true;
+    }
     if (d) { colour.copy(d.colour); d.mesh.setMatrixAt(d.i, HIDDEN); d.mesh.instanceMatrix.needsUpdate = true; this.drawn.delete(k); }
     this.broken.add(k);
     /* A plant standing on it goes too. */
@@ -358,8 +376,15 @@ export class BlockEdits {
     const at: [number, number, number] = [t.at[0] + t.face[0], t.at[1] + t.face[1], t.at[2] + t.face[2]];
     if (at[0] + 1 > body.x - 0.3 && at[0] < body.x + 0.3 && at[2] + 1 > body.z - 0.3 && at[2] < body.z + 0.3 && at[1] + 1 > body.feet && at[1] < body.feet + 1.8) return false;
     const k = key(...at);
+    const placed = { x: at[0], y: at[1], z: at[2], kind: item.id, colour: item.colour ?? "#888", top: item.top, placed: true };
+    const b = this.defenseBudget;
+    if (b) {
+      const block = item.id as DefenseBlock;
+      if (this.own.has(k) || this.models.has(k) || this.drawn.has(k) || !b.canPlace(block) || !b.consume(block)) return false;
+      this.defenses.set(placed, block);
+    }
     this.broken.delete(k);
-    this.own.set(k, { x: at[0], y: at[1], z: at[2], kind: item.id, colour: item.colour ?? "#888", top: item.top, placed: true });
+    this.own.set(k, placed);
     this.dirtyOwn = true;
     this.urgentOwn = true;
     this.stats.placed++;

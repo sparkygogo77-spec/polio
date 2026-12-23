@@ -5,7 +5,8 @@
  */
 import * as React from "react";
 import { useSentRounds } from "../../verdict/roundSend";
-import { useAnswered, usePhone, usePhoneFeed } from "./data";
+import { PcOffline } from "../PcOffline";
+import { readPhone, useAnswered, usePhone, usePhoneFeed } from "./data";
 import { PanelPage } from "./PanelPage";
 import { StartPage } from "./StartPage";
 import { CSS, go, useAt, useRoom, useSureTaps } from "./parts";
@@ -28,7 +29,7 @@ function Keys() {
   return (
     <div className="ph-body" data-ph-page="home">
       <h1 style={{ fontSize: 22, margin: "14px 2px 6px" }}>Polio</h1>
-      <p className="ph-soft" data-ph-reach={off ? "off" : home ? "on" : "wait"} style={{ margin: "0 2px 6px" }}>{off || (asked ? "Your PC is on" : "Reading your PC…")}</p>
+      <div className="ph-soft" data-ph-reach={off ? "off" : home ? "on" : "wait"} style={{ margin: "0 2px 6px" }}>{off ? <PcOffline onRetry={() => void readPhone(true)} /> : asked ? "Your PC is on" : "Reading your PC…"}</div>
       <div className="ph-keys">{keys.map(([id, icon, name, words]) => <button key={id} type="button" data-ph-key={id} onClick={() => go(id)}><i aria-hidden>{icon}</i>{name}<small>{words}</small></button>)}</div>
       <div className="ph-row" style={{ flexWrap: "wrap" }}>
         <a className="k" href="/phone/pad" data-ph-link="pad">Draw on my PC</a>

@@ -35,11 +35,16 @@ export function defaultsFor(name: string): LoadedBallistics {
     gapMs: burst ? 100 : 120, rpm: rifleDefaults(name)?.rate ?? 1200, bulletMm: burst ? 5.45 : bulletMm, power };
 }
 
+/** One penetration unit for a standard 9 mm shot. */
+export function penetrationPower(b: Pick<Ballistics, "bulletMm" | "power">) {
+  return b.power * b.bulletMm / 9;
+}
+
 /** Game units. A standard 9 mm at 1× keeps the Anvil's damage and one unit of impact.
  * Velocity drives tracer travel. Damage is for the whole shot before distance and armour. */
 export function deriveBallistics(name: string, b: Ballistics, baseDamage = 40, pellets = gunKick(name).count) {
   const kind = gunClass(name);
-  const impact = b.power * b.bulletMm / 9;
+  const impact = penetrationPower(b);
   const strength = b.power * (b.bulletMm / 10) * (b.chipScale ?? 1);
   const eligible = kind !== "pistol" && ((b.bulletMm >= 11.5 && b.power >= 3) || (kind === "shotgun" && pellets >= 4));
   return {

@@ -23,16 +23,16 @@ export function ToWhom({ list, pick, onPick, tone }: { list: ToChat[]; pick: str
   const chip = (c: ToChat) => (
     <button key={c.id} type="button" data-void-to-chat={c.id} aria-pressed={on === c.id} title={`Write to ${[c.emoji, c.code].filter(Boolean).join(" ")}${c.coordinator ? " (the coordinator)" : ""}`}
       onClick={() => { onPick(c.id === head.id ? null : c.id); setMore(false); }}
-      style={{ display: "inline-flex", alignItems: "center", gap: 3, height: 20, padding: "0 6px", borderRadius: 6, fontSize: 10.5, fontWeight: 800, whiteSpace: "nowrap", cursor: "pointer",
+      style={{ display: "inline-flex", alignItems: "center", gap: 3, maxWidth: "100%", flexShrink: 0, height: 20, padding: "0 6px", borderRadius: 6, fontSize: 10.5, fontWeight: 800, whiteSpace: "nowrap", cursor: "pointer",
         color: on === c.id ? "#000" : "#e9e4f5", background: on === c.id ? tone : "rgba(255,255,255,.06)", border: `1px solid ${on === c.id ? tone : "rgba(255,255,255,.16)"}` }}>
       <span aria-hidden style={{ width: 6, height: 6, borderRadius: 3, background: STATE_DOT[c.state] ?? "rgba(255,255,255,.4)" }} />
-      {c.emoji ? <span aria-hidden>{c.emoji}</span> : null}{c.code}
+      {c.emoji ? <span aria-hidden>{c.emoji}</span> : null}<span className="truncate">{c.code}</span>
     </button>
   );
   return (
-    <div data-void-to-whom={list.length} style={{ position: "relative", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+    <div data-void-to-whom={list.length} style={{ position: "relative", display: "flex", minWidth: 0, maxWidth: "100%", alignItems: "center", gap: 4 }}>
       <span style={{ fontSize: 10.5, color: "#8c85a0", fontWeight: 700 }}>To</span>
-      {shown.map(chip)}
+      <div className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none]">{shown.map(chip)}</div>
       {hidden.length ? (
         <button type="button" data-void-to-more={hidden.length} aria-expanded={more} title={`${hidden.length} more chats`} onClick={() => setMore((v) => !v)}
           style={{ display: "inline-flex", alignItems: "center", gap: 2, height: 20, padding: "0 5px", borderRadius: 6, fontSize: 10.5, fontWeight: 800, color: "#e9e4f5", background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.16)", cursor: "pointer" }}>
@@ -40,7 +40,7 @@ export function ToWhom({ list, pick, onPick, tone }: { list: ToChat[]; pick: str
         </button>
       ) : null}
       {more ? (
-        <div data-void-to-menu="" role="menu" style={{ position: "absolute", bottom: 24, left: 0, zIndex: 5, display: "flex", flexWrap: "wrap", gap: 4, maxWidth: 360, maxHeight: 180, overflowY: "auto", padding: 6, borderRadius: 8, background: "rgba(8,4,16,.97)", border: "1px solid rgba(255,255,255,.2)", boxShadow: "0 8px 24px rgba(0,0,0,.6)" }}>
+        <div data-void-to-menu="" role="menu" style={{ position: "absolute", bottom: 24, left: 0, zIndex: 5, display: "flex", flexWrap: "wrap", gap: 4, width: "100%", maxWidth: "min(360px, calc(100vw - 24px))", maxHeight: "min(180px, 40dvh)", overflowY: "auto", padding: 6, borderRadius: 8, background: "rgba(8,4,16,.97)", border: "1px solid rgba(255,255,255,.2)", boxShadow: "0 8px 24px rgba(0,0,0,.6)" }}>
           {hidden.map(chip)}
         </div>
       ) : null}
