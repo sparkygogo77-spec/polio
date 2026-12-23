@@ -41,7 +41,7 @@ import { TreeUi, pressTree } from "@/features/animmap/tree/TreeUi";
 import { useTree } from "@/features/animmap/tree/store";
 import { useSandRounds } from "@/features/sandrounds/store";
 import { CloseMenu } from "../split/CloseMenu";
-import { closeActor, focusActor, joinWorld, oneViewHooks, useOneFocus } from "./oneFocus";
+import { closeActor, focusActor, joinWorld, oneViewHooks, syncRatingHand, useOneFocus } from "./oneFocus";
 import { readCycle, stepFrom } from "../CycleBar";
 import { RoundDesk, useTakeRound, type PickedPart } from "../RoundDesk";
 import { modelTake } from "@/features/agents/shownOption";
@@ -89,6 +89,8 @@ import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictur
 import { useChartLive } from "@/features/sizechart/live";
 import { takeRound, wildlife, type Round } from "@/features/previews/rounds";
 import { startWoundPlay } from "./woundRound";
+import { TUNE as movement } from "../../playtest/physics";
+import { sandboxSlams } from "../../play/powerSlam";
 import * as THREE from "three";
 import { attachmentName } from "../anvil/gunParts";
 import { layoutPartLabels, spreadAttachmentPulls, type Vec3 } from "@/features/play/adsViewmodelRules";
@@ -373,6 +375,13 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const [session, setSession] = React.useState<Mark3d | null>(null);
   const bg = useFloatModels((s) => s.bg);
   const getStage = React.useCallback(() => live.get(m.id)?.stage ?? null, [m.id]);
+  React.useEffect(() => {
+    const stage = getStage();
+    if (!ctrl || !stage || !session) return;
+    const slams = sandboxSlams(stage, () => movement.slamPitch);
+    const stop = frameLoop(() => { syncRatingHand(m.id); slams.frame(); });
+    return () => { stop(); slams.dispose(); };
+  }, [ctrl, session, getStage, m.id]);
   /* 🌌 W23 VOID: a place (neighbourhood, city, house, map, terrain) opens in a clean void; Void / Sandbox swaps it in one
      press (kept per model). A swap builds the view again with or without the world, and Ctrl+Z puts it back. */
   const backdropKey = m.url || m.name;
@@ -1097,7 +1106,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     {ctrl && m.url ? (
       <div className="pointer-events-none absolute inset-x-0 top-10 bottom-14 z-10 flex flex-col items-end gap-2 px-2 [&>*:not([data-round-diff-overlay])]:w-full [&>*:not([data-round-diff-overlay])]:max-w-80"
         style={{ paddingRight: reservePane ? `min(${paneWidth + 16}px, max(8px, 100% - 336px))` : 8 }}>
-        <RateDrawer key={focusName} name={focusName} viewId={m.id} open={drawerOpen} setOpen={setDrawerOpen} onVersion={openVersion} Toolbar={RatingToolbar} stage={getStage} />
+        <RateDrawer key={m.id} name={focusName} viewId={m.id} open={drawerOpen} setOpen={setDrawerOpen} onVersion={openVersion} Toolbar={RatingToolbar} stage={getStage} />
       </div>
     ) : null}
     </>

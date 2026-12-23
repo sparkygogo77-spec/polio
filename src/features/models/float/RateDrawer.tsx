@@ -1,5 +1,5 @@
 "use client";
-/** Floating rating and model controls. Keep the draft target pinned while editing. */
+/** Floating rating and model controls. Drafts belong to their model even when the hotbar changes. */
 import { lowScore, nextReview } from "@/features/verdict/reviewOrder";
 import * as React from "react";
 import * as THREE from "three";
@@ -14,7 +14,8 @@ import { recoverDraftOnClear } from "@/features/verdict/autoSave";
 import { tookBack, useDrafts } from "@/features/verdict/drafts";
 import { scoreColour } from "@/features/verdict/verdictRules";
 import { useSandbox } from "@/features/creatures/sandbox";
-import { focusActor, heldInView, selection, takeKey, targetName, useOneFocus } from "./oneFocus";
+import { focusActor, heldInView, ratingIsCurrent, selection, takeKey, targetName, useOneFocus } from "./oneFocus";
+import { sameFile } from "../spawn";
 import { useFloatModels } from "./store";
 import { boundStage } from "@/features/tune/stageSettings";
 import { equipInSandbox, modelItem } from "@/features/play/inventory";
@@ -139,10 +140,8 @@ function useScores(): (v: Version) => number | undefined {
   return React.useCallback((v: Version) => draft[v.round]?.[v.key]?.score ?? went[v.round]?.[v.key]?.score, [went, draft]);
 }
 
-// FloatModels keys the drawer by focusName. Its stable rating setter
-// survives a key change and scopes the pending target to just this view.
+// Drafts already live under question and option. Never carry an editor across targets.
 type RatingEdit = { focus: Focus; target: ReturnType<typeof useTarget> };
-const pendingRatings = new WeakMap<(open: boolean) => void, RatingEdit>();
 
 export type RatingToolbarProps = {
   stage: () => ModelStage | null;
@@ -158,21 +157,27 @@ export type RatingToolbarProps = {
 export function RateDrawer({ Toolbar, stage, name, open, setOpen: setOpenRaw, onVersion, viewId }: { stage?: () => ModelStage | null; Toolbar?: React.ComponentType<RatingToolbarProps>; name: string; open: boolean; setOpen: (on: boolean) => void; onVersion: (v: Version) => void; /** The floating view this drawer is for: in its sandbox, the panel follows the selected model. */ viewId?: string }) {
   const live = useFocus(name, viewId);
   const target = useTarget(live.name, live.held?.review);
-  const [edit, setEdit] = React.useState<RatingEdit | null>(() => open ? pendingRatings.get(setOpenRaw) ?? null : null);
-  React.useLayoutEffect(() => {
-    if (edit && open) pendingRatings.set(setOpenRaw, edit);
-    else pendingRatings.delete(setOpenRaw);
-  }, [edit, open, setOpenRaw]);
-  const focus = edit?.focus ?? live;
-  const active = edit?.target ?? target;
+  const [pending, setEdit] = React.useState<RatingEdit | null>(null);
+  const edit = pending && pending.focus.id === live.id && pending.focus.url === live.url &&
+    pending.focus.name === live.name && pending.focus.held === live.held &&
+    pending.target.question === target.question && pending.target.option === target.option ? pending : null;
+  const focus = live, active = target;
   const draft = useDrafts(s => s.all[active.question]?.[active.option]);
   const rateAgain = open && tookBack().some(id => belongsToRound(active.question, id));
   const editing = open && !!(edit || rateAgain || draft);
-  const begin = () => { if (!edit) setEdit({ focus: live, target }); };
+  const begin = (event?: React.SyntheticEvent) => {
+    // The hotbar can change between the last React snapshot and a click or keypress.
+    if (viewId && !ratingIsCurrent(viewId, live)) {
+      event?.preventDefault();
+      event?.stopPropagation();
+      return;
+    }
+    if (!edit) setEdit({ focus: live, target });
+  };
   React.useLayoutEffect(() => {
-    if (!open) setEdit(null);
+    if (!open || (pending && !edit)) setEdit(null);
     else if (editing && !edit) setEdit({ focus: live, target });
-  }, [open, editing, edit, live, target]);
+  }, [open, editing, edit, pending, live, target]);
   const cleanName = focus.name;
   const setOpen = setOpenRaw;
   const separatePicker = usePanels(s => s.open.includes("models"));
@@ -268,7 +273,7 @@ export function RateDrawer({ Toolbar, stage, name, open, setOpen: setOpenRaw, on
   React.useEffect(() => { if (!diffOut) { setDiffSaid(""); if (diffLit.current) { diffLit.current = false; boundStage()?.clearMark(); } } }, [diffOut]);
   const onDiffCard: RoundDiffBarProps["onHighlight"] = (card) => { diffLit.current = !!card; setDiffSaid(lightCard(card, diffNext?.id)); };
   const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation(), onPointerUp: (e: React.PointerEvent) => e.stopPropagation(), onWheel: (e: React.WheelEvent) => e.stopPropagation() };
-  // A pinned draft keeps its rating target, but model tools always follow the live selection.
+  // Model tools and the editor follow the same live selection.
   const rounds = useLive(s => s.lanes.feed?.rounds);
   const current = (rounds as unknown as (Loose & { id: string; options?: Loose[] })[] | undefined)
     ?.find(r => r.id === target.question || target.question.startsWith(r.id + "/"));
@@ -297,7 +302,7 @@ export function RateDrawer({ Toolbar, stage, name, open, setOpen: setOpenRaw, on
       <header className="flex items-center gap-2 rounded-xl px-2.5 py-2" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
         <Star className="size-4 shrink-0" style={{ color: "#ffd166" }} fill="currentColor" />
         <div className="min-w-0 flex-1">
-          <b data-one-panel-focus={cleanName} className="block truncate text-[13px] leading-tight" title={cleanName}>{cleanName}</b>
+          <b data-one-panel-focus={cleanName} className="block truncate text-[13px] leading-tight" title={cleanName}>Rating {cleanName}</b>
           <span className="block truncate text-[10.5px]" style={{ color: DIM }}>{focus.held ? "In hand" : focus.guest ? "Selected in the sandbox" : currentVersion ? `${currentVersion.round} · ${currentVersion.label}` : focus.inSandbox ? "The sandbox's main model" : "In view"}</span>
         </div>
         {currentScore ? <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold" style={{ color: "#0b0616", background: scoreColour(currentScore) }}>{currentScore}/10</span> : null}
@@ -311,7 +316,7 @@ export function RateDrawer({ Toolbar, stage, name, open, setOpen: setOpenRaw, on
           <b className="block text-[11px] uppercase tracking-wide" style={{ color: INK }}>Rate what you’re holding</b>
           Use the 1–10 scale for the item named above the view. Scores save automatically. Send appears for a marked choice or a note.
         </div>
-      ) : <FocusRating key={cleanName} name={cleanName} target={active} begin={begin} />}
+      ) : <FocusRating key={JSON.stringify([focus.id, focus.url, active.question, active.option])} name={cleanName} target={active} begin={begin} />}
       {diffRound ? (
         <section data-rate-drawer-diff={diffOpen ? "open" : "folded"} className="flex flex-col gap-1 rounded-xl p-2" style={{ background: CARD_BG, border: `1px solid ${EDGE}` }}>
           <button type="button" data-rate-drawer-diff-toggle="" aria-expanded={diffOpen} onClick={() => setDiffOpen((d) => !d)}
@@ -386,20 +391,24 @@ interface Focus { url: string; id: string; name: string; guest: string | null; h
 function useFocus(name: string, viewId?: string): Focus {
   const inSandbox = useSandbox((s) => !!viewId && s.view === viewId);
   useSandbox(s => s.guests);
-  useOneFocus(s => s.view === viewId ? s.actor : null);
+  useOneFocus(s => s.view === viewId ? s : null);
   useFloatModels(s => s.models.find(m => m.id === viewId));
-  const held = React.useSyncExternalStore(watchHand, () => heldInView(viewId ?? null), () => null);
+  const hand = React.useSyncExternalStore(watchHand, () => heldInView(viewId ?? null), () => null);
   // FloatModels passes the focused name, which may already be a guest. Read the
   // real main and all the other actors together from the OneView selection.
-  const { actors, focus } = selection(viewId ?? null, held);
+  const { actors, focus, held = null } = selection(viewId ?? null, hand);
+  const inventory = hand && !(hand.url && actors.some(a => sameFile(a.url, hand.url!)))
+    ? { id: "held", name: hand.label } : null;
+  const members = inventory ? [...actors, inventory] : actors;
   const id = focus?.id ?? "main";
-  return { url: focus?.url ?? "", id, name: focus?.name ?? targetName(name), guest: id === "main" || held ? null : id, held, inSandbox, members: actors };
+  return { url: focus?.url ?? "", id, name: focus?.name ?? targetName(name), guest: id === "main" || held ? null : id, held, inSandbox, members };
 }
 
 /** The models in this sandbox, one chip each: a press focuses it (it is then what the panel rates), × takes a guest out. */
 function ModelsHere({ stage, focus, onAll }: { stage: () => ModelStage | null; focus: Focus; onAll: () => void }) {
   const sb = useSandbox.getState;
   const select = (id: string) => {
+    if (id === "held") { useOneFocus.setState({ pickedOver: null }); return; }
     if (focusActor(id)) void stage()?.anvil?.show(id).catch(() => {});
   };
   return (
@@ -417,7 +426,7 @@ function ModelsHere({ stage, focus, onAll }: { stage: () => ModelStage | null; f
             <span key={m.id} className="inline-flex max-w-full items-center rounded-md" style={{ background: on ? "rgba(128,112,255,.3)" : "rgba(255,255,255,.05)", border: `1px solid ${on ? "rgba(190,175,255,.8)" : "rgba(255,255,255,.12)"}` }}>
               <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-one-panel-model={m.id} onClick={() => select(m.id)} title={on ? "This panel rates it" : "Rate this one instead"}
                 className="tactile min-w-0 truncate px-1.5 text-left text-[11px] font-semibold" style={{ height: 24, maxWidth: 200, color: INK }}>{m.name}</button>
-              {m.id !== "main" ? <button type="button" data-one-panel-remove={m.id} aria-label={`Take ${m.name} out of the sandbox`} title="Take it out of the sandbox" onClick={() => sb().remove(m.id)}
+              {m.id !== "main" && m.id !== "held" ? <button type="button" data-one-panel-remove={m.id} aria-label={`Take ${m.name} out of the sandbox`} title="Take it out of the sandbox" onClick={() => sb().remove(m.id)}
                 className="tactile inline-flex size-5 items-center justify-center rounded" style={{ color: DIM }}><X className="size-3" /></button> : null}
             </span>
           );
