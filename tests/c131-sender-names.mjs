@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import "./lib/ts-resolve.mjs";
-const { chatFinder, senderName, labelWithIcon, chatName, isBareFamily, shortRun } = await import("../src/features/agents/coordpanel/senderName.ts");
+const { chatFinder, replySender, replySpeaker, senderName, labelWithIcon, chatName, isBareFamily, shortRun } = await import("../src/features/agents/coordpanel/senderName.ts");
 const { normalizeMessages, normalizeProfiles } = await import("../src/features/agents/coordpanel/groupChatModel.ts");
 
 const profiles = normalizeProfiles([
@@ -76,6 +76,31 @@ const local = "local_35258ff4-e412-4fa5-bc86-7e1e8e142857";
 assert.deepEqual([labelWithIcon(local), labelWithIcon(local, local), labelWithIcon("x", local)], ["Chat 35258f", "Chat 35258f", "Chat 35258f"]);
 const find = chatFinder([{ id: "q0", code: "q1" }, { id: "q1", code: "ICONS3" }, { id: "q2", code: "icons3" }, null, { id: "q3" }]);
 assert.deepEqual(["q1", "🏷 ICONS3", "icons3", "Q3", "nobody", "", undefined].map((x) => find(x)?.id), ["q1", "q1", "q1", "q3", undefined, undefined, undefined]);
+
+/* a name J typed wins over the title, the task code and the profile, on every message */
+const renamed = { id: "opus-c129", code: "TORCHY", name: "Long name", model: "Opus 5.6", namedAt: "2026-12-23" };
+for (const m of [{ title: "Final sign-off" }, { task: "C126_W1_NM_REPAIR" }, { text: "hello" }, { fromId: "neon", text: "Neon Pulse (C126) online" }])
+  assert.equal(of({ fromId: "opus-c129", ...m }, { chat: renamed }).name, "TORCHY", JSON.stringify(m));
+assert.equal(of({ fromId: "opus-c129", title: "Final sign-off" }, { chat: { ...renamed, namedAt: undefined } }).name, "Final sign-off", "a chat J did not rename keeps its message's title");
+assert.equal(of({ fromId: "j" }, { chat: renamed }).name, "You");
+assert.equal(named("🏷 ICONS3", { id: "q1", code: "TORCHY", namedAt: "2026" }), "🏷 TORCHY");
+
+/* replies: the speaker their words name, else the chat, and the family word last */
+const feed = chatFinder([{ id: "c99", code: "C99", name: "Neon" }, { id: "g", code: "GROUPCHATV2" }, { id: "c98", code: "C98", name: "Neon Dawn" }, { id: "c97", code: "KITE", name: "C97", namedAt: "2026" }]);
+const reply = (label, words, find = feed) => { const n = replySender(label, words, find); return [n.icon, n.name].filter(Boolean).join(" "); };
+assert.equal(reply("GROUPCHATV2", "⚡ Neon C99 · Shipped in GROUPCHATV2"), "⚡ Neon C99", "the lane it shipped in is not the speaker");
+assert.equal(reply("C98", "Neon · done"), "⚡ Neon Dawn (C98)");
+assert.equal(reply("⚡ NEON", "done"), "⚡ Neon");
+assert.equal(reply(undefined, "⚡ Neon · done"), "⚡ Neon");
+assert.equal(reply("♊ NEONLEAD", "done"), "♊ NEONLEAD");
+assert.equal(reply("⚡ Neon C98", "done"), "⚡ Neon C98");
+assert.equal(reply("C96", "Astra A3 · done"), "✦ Astra A3");
+assert.equal(reply(undefined, "done"), "Coordinator");
+assert.equal(reply("X", "⚡ Neon C98 · done", chatFinder([{ id: "C98", code: "KITE", namedAt: "2026" }])), "⚡ KITE", "the name J typed wins here too");
+assert.equal(reply("X", "⚡ Neon C98 · done", chatFinder([{ id: "n", code: "C98", name: "Neon", namedAt: "2026" }])), "⚡ Neon C98", "a number is said already");
+assert.equal(reply("KITE", "Neon · done"), "⚡ KITE");
+assert.deepEqual(replySpeaker("⚡ Neon C99 · Shipped · all"), { speaker: "Neon C99", rest: "Shipped · all" });
+assert.deepEqual(replySpeaker("Neon lights are on"), { speaker: "", rest: "Neon lights are on" });
 
 /* the real replies and chats, when this PC has them */
 const [answersFile, lanesFile] = ["note-answers.json", "lanes.json"].map((f) => fileURLToPath(new URL("../../handovers/" + f, import.meta.url)));

@@ -347,12 +347,13 @@ export function paneKey(e: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "metaKey" 
   return PANE_KEYS[e.code as keyof typeof PANE_KEYS];
 }
 
-export function nextLane(rows: LineAgent[], id: string | undefined, action: "next" | "previous" | "active" | "needs") {
+/** "needs" goes by what stands under "Needs a look" in `groups`: a quiet lane does, a stopped one that was started again does not. */
+export function nextLane(rows: LineAgent[], id: string | undefined, action: "next" | "previous" | "active" | "needs", groups: readonly LaneGroup[] = groupLanes(rows, Date.now())) {
   const lanes = rows.filter(a => a.kind === "lane");
   const at = lanes.findIndex(a => a.id === id);
   const order = [...lanes.slice(at + 1), ...lanes.slice(0, at + 1)];
   if (action === "previous") return lanes[(at <= 0 ? lanes.length : at) - 1];
   if (action === "active") return order.find(a => ["active", "test"].includes(a.phase));
-  if (action === "needs") return order.find(a => ["open", "check", "stopped"].includes(a.phase));
+  if (action === "needs") return order.find(a => groups.some(g => g.look.some(x => x.id === a.id)));
   return order[0];
 }

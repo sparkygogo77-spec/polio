@@ -11,7 +11,7 @@ import { useAnswers } from "../replies/NoteTicks";
 import { HELPER_ORIGIN } from "../context";
 import { keepSentNotes, loadSentNotes, useSentNotes } from "../coordpanel/sentNotes";
 import { saveSmall } from "@/core/keepSmall";
-import { chatFinder, chatName, senderName } from "../coordpanel/senderName";
+import { chatFinder, replySender, replySpeaker } from "../coordpanel/senderName";
 import { EFFORT_INFO, MODEL_INFO, bubbleColorFor, effortOf, loadBubbleColors, modelKeyOfWords, type ColorMap } from "../coordpanel/groupChatModel";
 
 const key = "polio.group.style.v1";
@@ -102,11 +102,13 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
   ...events.map(e=>({id:"agent-"+e.index,thread:e.id,n:0,at:e.at,who:e.id,text:e.task+"\n"+e.detail,meta:e.model+" · "+e.state})),
   ...sent.map(n=>({id:n.id,thread:rootOf(n.text)||n.id,at:n.at,who:"You",text:n.text,meta:n.to?.label||"Sent",n:0})),
   ...(answers??[]).map(a=>{
-   const who=/^Astra\b/i.test(a.words)?astraName(a.words):/^Neon\b/i.test(a.words)||/\bneon\b/i.test(a.chats[0]??"")?chatName(chatOf(a.chats[0]))||"Neon":a.chats[0]?ownIcon(a.chats[0],senderName({fromId:a.chats[0],chat:chatOf(a.chats[0])})):"Coordinator";
+   const {speaker,rest}=replySpeaker(a.words);
+   /* A bare "Astra ·" about no other chat is the coordinator this view is named after. */
+   const who=/^Astra$/i.test(speaker)&&(!a.chats[0]||!chatOf(a.chats[0])||chatOf(a.chats[0])===coord)?name:ownIcon(a.chats[0]??"",replySender(a.chats[0],a.words,chatOf));
    const sentNote=sent.find(n=>n.replyNumber===a.n||n.at===a.at);
-   return {id:"#"+a.n,n:a.n,thread:rootOf(a.words)||(sentNote&&(rootOf(sentNote.text)||sentNote.id))||"#"+a.n,at:a.at,who,text:a.words.replace(/^Astra(?: A\d+)? · /i,""),meta:"#"+a.n+(a.done?" · Done":" · Open")};
+   return {id:"#"+a.n,n:a.n,thread:rootOf(rest)||(sentNote&&(rootOf(sentNote.text)||sentNote.id))||"#"+a.n,at:a.at,who,text:rest,meta:"#"+a.n+(a.done?" · Done":" · Open")};
   })
- ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)),[events,sent,answers,chatOf]);
+ ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)),[events,sent,answers,chatOf,coord,name]);
  const speakers=Array.from(new Set([name,"Neon",MODEL_INFO.opus.name,"You",...active.map(a=>a.name),...rows.map(r=>r.who)]));
  const [person,pick]=React.useState(name);
  /* A colour J saved for plain "Neon" still counts for a Neon that now reads by its own name. */

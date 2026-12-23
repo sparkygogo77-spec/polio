@@ -126,6 +126,7 @@ const dom = new JSDOM("<main></main>", {url:"http://localhost"});
 Object.assign(globalThis, {window:dom.window, document:dom.window.document, IS_REACT_ACT_ENVIRONMENT:true});
 const { createRoot } = require("react-dom/client");
 const empty = read => read({lanes:{}, all:{}, open:[]});
+const sentFns = new Set();
 const imports = {
   "./oneFocus": await import("../src/features/models/float/oneFocus.ts"),
   "./store": await import("../src/features/models/float/store.ts"),
@@ -140,10 +141,12 @@ const imports = {
   "@/features/hub/pane/panels": {usePanels:empty},
   "@/features/models/roundmix": {roundOfTake: () => null},
   "@/features/verdict/drafts": await import("../src/features/verdict/drafts.ts"),
-  "@/features/verdict/verdictStore": {useVerdicts:empty},
+  "@/features/verdict/verdictStore": {useVerdicts:Object.assign(read => empty(read), {getState: () => ({all:{}})})},
   "@/features/verdict/verdictRules": {SCORES:[1,9], SCORE_FACE:{}, scoreColour: () => "white"},
   "@/features/verdict/autoSave": {recoverDraftOnClear: () => () => {}},
-  "@/features/verdict/roundSend": {useSentRounds:{subscribe: () => () => {}}},
+  "@/features/verdict/roundSend": {useSentRounds:{subscribe: fn => { sentFns.add(fn); return () => sentFns.delete(fn); }}},
+  "@/features/verdict/reviewOrder": await import("../src/features/verdict/reviewOrder.ts"),
+  "@/features/verdict/draftRules": await import("../src/features/verdict/draftRules.ts"),
   "@/features/verdict/VerdictButtons": {VerdictButtons: () => null},
   "@/features/rounds/rates": {useRates:empty, ratesOf: () => ({})},
   "@/features/rounds/rateRules": {hasRates: () => false},
@@ -173,6 +176,16 @@ try {
   await act(async () => focusActor(mob));
   assert.equal(document.querySelector("[data-one-panel-focus]").dataset.onePanelFocus,"spider");
   assert.equal(score().getAttribute("aria-checked"),"false");
+  /* A low score on the mob, once sent, moves on to the thing in hand, which is no sandbox actor. */
+  useDrafts.setState({all:{[takeKey("AN-94")]:{take:{score:1,at:1}}}});
+  await act(async () => document.querySelector('[data-one-panel-score="1"]').click());
+  assert.equal(useDrafts.getState().all[takeKey("spider")].take.score,1);
+  const low = {question:takeKey("spider"), option:"take", draft:{score:1, at:1}};
+  await act(async () => { for (const fn of [...sentFns]) fn({list:[{id:low.question, rows:[low]}]},{list:[]}); });
+  await render();
+  assert.equal(document.querySelector("[data-one-panel-focus]").dataset.onePanelFocus,b.name);
+  assert.equal(selection().focus.id,"held");
+  clearDrafts([low, {...low, question:takeKey("AN-94")}]);
 } finally {
   await act(async () => root.unmount());
   dom.window.close();

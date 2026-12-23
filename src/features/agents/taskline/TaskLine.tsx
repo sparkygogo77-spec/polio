@@ -204,15 +204,15 @@ function TaskLineOpen({ coord, chats, tones, coordTone, scrub, children }: TaskL
       key?.focus();
     } else if (look === "expanded") {
       /* The lanes as this look shows them, top to bottom: open that lane's own row, the look stays. */
-      const shown = groupLanes(agents, now).flatMap((g) => [...g.running, ...g.look, ...g.later, ...g.done]);
+      const groups = groupLanes(agents, now), shown = groups.flatMap((g) => [...g.running, ...g.look, ...g.later, ...g.done]);
       const current = e.target.closest<HTMLElement>("[data-task-line-row]")?.dataset.taskLineRow;
-      const lane = nextLane(shown, shown.find((a) => a.code === current)?.id ?? went?.id, action);
+      const lane = nextLane(shown, shown.find((a) => a.code === current)?.id ?? went?.id, action, groups);
       if (!lane) return;
       setWent({ id: lane.id, there: false });
     } else {
       const current = e.target.closest<HTMLElement>("[data-task-line-row]")?.dataset.taskLineRow
         ?? pane.current?.querySelector<HTMLElement>("[data-task-line-compact]")?.dataset.taskLineCompact;
-      const lane = nextLane(agents, agents.find(a => a.code === current)?.id, action);
+      const lane = nextLane(agents, agents.find(a => a.code === current)?.id, action, groupLanes(agents, now));
       if (!lane) return;
       setPinned(lane.id);
       if (look !== "compact") setLook("compact", false);

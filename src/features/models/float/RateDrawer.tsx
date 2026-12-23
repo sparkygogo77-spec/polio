@@ -247,7 +247,8 @@ export function RateDrawer({ Toolbar, stage, name, open, setOpen: setOpenRaw, on
       const q = takeKey(m.name);
       return useDrafts.getState().all[q]?.take?.score ?? useVerdicts.getState().all[q]?.take?.score;
     });
-    if (other) focusActor(other.id);
+    if (other?.id === "held") pickHand();
+    else if (other) focusActor(other.id);
     else setOpen(false);
   };
   // A rail poll can claim an idle card, never one with work in progress.
@@ -383,6 +384,9 @@ export function RateDrawer({ Toolbar, stage, name, open, setOpen: setOpenRaw, on
   </>);
 }
 
+/** The thing in hand is no sandbox actor: it is what the panel rates once no model is picked over it. */
+const pickHand = () => useOneFocus.setState({ pickedOver: null });
+
 // The Play kit changes slots outside React. Its held object is stable between changes.
 function watchHand(read: () => void) {
   const timer = viewInterval(read, 50);
@@ -410,7 +414,7 @@ function useFocus(name: string, viewId?: string): Focus {
 function ModelsHere({ stage, focus, onAll }: { stage: () => ModelStage | null; focus: Focus; onAll: () => void }) {
   const sb = useSandbox.getState;
   const select = (id: string) => {
-    if (id === "held") { useOneFocus.setState({ pickedOver: null }); return; }
+    if (id === "held") { pickHand(); return; }
     if (focusActor(id)) void stage()?.anvil?.show(id).catch(() => {});
   };
   return (

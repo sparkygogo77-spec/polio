@@ -157,6 +157,9 @@ export function stepAt(l: LiveLine, u: number): LivePt | null {
   return best;
 }
 
+/** Whose part of the line an uptime (or a mark on it) is: a line can be several chats, each carrying the last one on. */
+export const chatAt = (l: LiveLine, u: number, mark?: { chat: string }): string => mark?.chat ?? stepAt(l, u)?.chat ?? l.chats[0]!;
+
 /** The marks with room on screen: J's turns first, then the weekly %, wakes, then the runs that cost most. */
 const RANK = { J: 0, week: 1, wake: 2, run: 3 } as const;
 export function roomy(marks: LiveMark[], x: (u: number) => number, gap = 24, runs = true): LiveMark[] {
@@ -168,8 +171,8 @@ export function roomy(marks: LiveMark[], x: (u: number) => number, gap = 24, run
   return kept.sort((a, b) => a.u - b.u);
 }
 
-/** ⏰ WAKEWHY: the wakes `roomy` left out, so every one can still be pointed at (a dot instead of an icon). */
-export const unshown = (marks: LiveMark[], kept: LiveMark[]): LiveMark[] => marks.filter((m) => m.kind === "wake" && !kept.includes(m));
+/** ⏰ WAKEWHY: the turns (J's and wakes) `roomy` left out, so every one can still be pointed at (a dot instead of an icon). */
+export const unshown = (marks: LiveMark[], kept: LiveMark[]): LiveMark[] => marks.filter((m) => (m.kind === "wake" || m.kind === "J") && !kept.includes(m));
 
 /** Work handed over: a chat started by another, or a message from one chat that woke another. */
 export interface Handoff { key: string; at: number; from: string; to: string; kind: "new" | "message" }

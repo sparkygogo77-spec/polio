@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { iconPosition, lineAppearance, namePopup } from "../src/features/usage/live/chartEras.ts";
+import { registerHooks } from "node:module";
+import "./lib/ts-resolve.mjs";
+import { controlLook, iconPosition, lineAppearance, namePopup } from "../src/features/usage/live/chartEras.ts";
 
 const ids = ["running", "resting", "zoomed"];
 for (const [pointer, keyboard, expected] of [
@@ -37,4 +39,31 @@ for (const [panel, height, radius] of [[385, 170, 9], [1100, 380, 16]]) {
     }
   }
 }
+/* A line made of two chats: each place on it is named after its own chat, as the card under the chart is. */
+const { chatAt, clockOf, linesOf, unshown } = await import("../src/features/usage/live/liveMath.ts");
+const now = Date.parse("2026-12-23T12:00:00Z"), min = 60_000;
+const step = (at, turn) => ({ at, turn, kind: "tool", tool: "Read", what: "Read", tokens: 1000 });
+const chatOf = (id, from) => ({ id, label: id, emoji: "G", colour: id === "GODZILLA" ? "#ff0000" : "#00ff00", kind: "lane", runBy: null, model: "Opus 5.6", effort: "low", weekPct: null,
+  steps: [step(now - from * min, 1), step(now - (from - 1) * min, 1), step(now - (from - 2) * min, 2)],
+  turns: [{ n: 1, at: now - from * min, by: "J" }, { n: 2, at: now - (from - 2) * min, by: "J" }] });
+const chats = [chatOf("GODZILLA", 20), chatOf("GODZILLA2", 10)];
+const [line, ...others] = linesOf(chats, clockOf(chats, now), now);
+assert.deepEqual([line.chats, others.length], [["GODZILLA", "GODZILLA2"], 0]);
+for (const p of line.pts.filter((q) => q.i >= 0)) assert.equal(chatAt(line, p.u), p.chat);
+assert.equal(chatAt(line, line.pts.at(-1).u, { chat: "GODZILLA" }), "GODZILLA", "a mark says whose it is");
+const turns = line.marks.filter((m) => m.kind === "J");
+assert.ok(turns.length && unshown(turns, []).length === turns.length, "a turn of J's without room is still a dot");
+
+/* Out of sight, the turn and back buttons keep the Tab key: nothing of display or visibility, in the rule and on the drawn page. */
+assert.deepEqual([controlLook(false), controlLook(true)], [{ opacity: 0, pointerEvents: "none" }, { opacity: 1 }]);
+const { createElement } = await import("react"), { renderToStaticMarkup } = await import("react-dom/server");
+/* The site's own settings file, which the app's bundler finds by tsconfig's "@site", and next/* by its file. */
+const SITE = new URL("../site.config.ts", import.meta.url).href;
+registerHooks({ resolve: (spec, ctx, next) => next(spec === "@site" ? SITE : /^next\/[\w-]+$/.test(spec) ? spec + ".js" : spec, ctx) });
+const { LiveChart } = await import("../src/features/usage/live/LiveChart.tsx");
+const html = renderToStaticMarkup(createElement(LiveChart, { chats, now, week: [], height: 300 }));
+const keys = [...html.matchAll(/<span([^>]*)><button[^>]*data-live-(turn|back)=/g)];
+assert.ok(keys.some((k) => k[2] === "turn") && keys.some((k) => k[2] === "back"), "both kinds are on the page before anything is pointed at");
+for (const [, span] of keys) { assert.match(span, /opacity:0/); assert.doesNotMatch(span, /display:none|visibility/); }
+
 console.log("Live chart inspection, clustered icons and popup bounds passed at 385px and 1100px.");

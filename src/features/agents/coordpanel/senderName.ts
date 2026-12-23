@@ -111,11 +111,15 @@ function speakerIn(text: string, family: ModelKey): string {
   return m && !NOT_A_NAME.test(m[1]!) && !BARE.test(m[1]!) ? `${word} ${m[1]}` : "";
 }
 
+const ownMark = (label: string) => /^\p{Extended_Pictographic}[^\p{L}\p{N}\s]*(?=\s)/u.exec(label)?.[0] ?? "";
+
 export function senderName(input: SenderInput): SenderName {
   const id = (input.fromId || input.from || "").trim(), { profile, chat } = input;
   if (/^(?:j|you)$/i.test(id)) return { icon: "", name: "You", meta: "", family: "j" };
   const family = familyOf(id, input.model || chat?.model, profile), icon = familyIcon(family);
   const out = (name: string, meta = ""): SenderName => ({ icon, name, meta, family });
+  /* A name J typed himself wins over the message's title, its task code and the profile: one chat, one name on every message. */
+  if (chat?.namedAt && chatName(chat)) return { ...out(chatName(chat), shortRun(input.model, input.effort)), icon: ownMark(id) || icon };
   const ownProfile = profile?.name && !isBareFamily(profile.name) && profile.name !== id ? withCode(plainLabel(profile.name), profile.code) : "";
 
   const title = typeof input.title === "string" ? input.title.trim() : "", task = (input.task ?? "").trim();
@@ -135,8 +139,28 @@ export function senderName(input: SenderInput): SenderName {
     return out(speakerIn(input.text ?? "", key) || chatName(chat) || MODEL_INFO[key].name);
   }
   /* A label that carries its chat's own icon ("🏷 ICONS3") keeps it: a crown on every Opus chat would tell them apart no better. */
-  const mark = /^\p{Extended_Pictographic}[^\p{L}\p{N}\s]*(?=\s)/u.exec(id)?.[0] ?? "";
+  const mark = ownMark(id);
   return { ...out(chatName(chat) || idOrLabel(mark ? plainLabel(id) : id) || "Agent"), icon: mark || icon };
+}
+
+/** "⚡ Neon C99 · Shipped in …": the speaker a reply names in front of its words, and the words after it. */
+export function replySpeaker(words = ""): { speaker: string; rest: string } {
+  const m = /^[✦⚡]?\s*((?:Neon|Astra)(?:\s+[^·\n]{1,30}?)?)\s+·\s+/iu.exec(words);
+  return m ? { speaker: m[1]!, rest: words.slice(m[0].length) } : { speaker: "", rest: words };
+}
+
+/**
+ * Who answered one of J's notes. A speaker named in the words comes first: the reply's `label` is then the lane the work
+ * went to ("GROUPCHATV2"), not who speaks. A bare "Neon ·" goes by its chat's name; the family word is the last resort.
+ */
+export function replySender(label: string | undefined, words: string | undefined, find: (id?: string | null) => NamedChat | undefined): SenderName {
+  const { speaker } = replySpeaker(words), id = label || speaker || "Coordinator";
+  if (speaker && !isBareFamily(speaker)) {
+    const chat = find(/\bC\d{2,3}\b/i.exec(speaker)?.[0]);
+    return senderName({ fromId: speaker, chat: chat?.namedAt && !C_CODE.test(chatName(chat)) ? chat : undefined });
+  }
+  const said = senderName({ fromId: id, chat: find(id), model: speaker || undefined });
+  return isBareFamily(said.name) && said.family !== "other" && said.family !== "j" ? { ...said, name: MODEL_INFO[said.family].name } : said;
 }
 
 /** An icon and a chat's real label; the family word only when there is no label of its own. */

@@ -4,7 +4,7 @@
  *   node --import ./tests/lib/ts-resolve.mjs tests/taskline.mjs
  */
 import assert from "node:assert/strict";
-import { hasCommit, parseWork, lineAgents, phaseOf, steerMarks, rollAt, rollable, lineWords, span, xAt, ticks, lookOf, tally, modelWords, tokWords, QUIET_MS, QUIET_WORDS, isExitLine, keepAgent, LOST_MS, groupLanes, jobWords, modelChip, plainLast, verdictOf } from "../src/features/agents/taskline/lineRules.ts";
+import { hasCommit, parseWork, lineAgents, phaseOf, steerMarks, rollAt, rollable, lineWords, span, xAt, ticks, lookOf, tally, modelWords, tokWords, QUIET_MS, QUIET_WORDS, isExitLine, keepAgent, LOST_MS, groupLanes, nextLane, jobWords, modelChip, plainLast, verdictOf } from "../src/features/agents/taskline/lineRules.ts";
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log("ok", name); };
@@ -145,6 +145,17 @@ t("a run that went quiet needs a look, and folds once the same job started again
   const [g] = groupLanes(lineAgents([co, run("C114_A", 30, "Job A"), run("C114_C", 19, "Job C"), run("C114_B", 60, "Job B"), run("C114_B2", 1, "Job B")], [], [], now), now);
   assert.deepEqual([g.running, g.look, g.later].map((r) => r.map((x) => x.code)), [["C114_B2", "C114_C"], ["C114_A"], []]);
   assert.equal(g.again.get("C114_B"), "C114_B2"); assert.equal(g.look[0].phase, "waiting");
+});
+
+t("Alt+N goes to the lanes under Needs a look: a quiet one too, never a stopped one that was started again", () => {
+  const lane = (code, state, min, more = {}) => ({ id: code, code, label: code, emoji: "", colour: "#fff", kind: "lane", state, seen: now - min * 60_000, ...more });
+  const rows = lineAgents([lane("C114_RUN", "work", 1), lane("C114_DEAD", "need", 90, { last: "Exit null", title: "Same job" }), lane("C114_DEAD2", "done", 30, { title: "Same job" }),
+    lane("C114_QUIET", "work", 60, { last: "Running via Antigravity Neon" })], [], [], now);
+  const groups = groupLanes(rows, now), look = groups.flatMap((g) => g.look.map((x) => x.id));
+  assert.deepEqual(look, ["C114_QUIET"]);
+  assert.equal(rows.find((x) => x.id === "C114_QUIET").phase, "waiting"); assert.equal(rows.find((x) => x.id === "C114_DEAD").phase, "stopped");
+  for (const from of rows) assert.equal(nextLane(rows, from.id, "needs", groups)?.id, "C114_QUIET");
+  assert.equal(nextLane(rows, undefined, "needs", groupLanes([], now)), undefined);
 });
 
 t("C128: a dead run is never \"Saved, not started\", and leaves once it is old", () => {

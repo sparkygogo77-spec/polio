@@ -11,7 +11,7 @@ import { pollHelper, readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
 import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
 import { fullReportOf, hasJMention, ideaWordsFor, isOriginRef, mentionsJ, normalizeMessages, normalizeProfiles, originsOf, plainSummary, reportMeta, splitMentions, type ChatMessage, type Origin } from "../coordpanel/groupChatModel";
-import { chatFinder, chatName, isBareFamily, labelWithIcon, senderName, type SenderInput } from "../coordpanel/senderName";
+import { chatFinder, chatName, isBareFamily, labelWithIcon, replySender, replySpeaker, senderName, type SenderInput } from "../coordpanel/senderName";
 import { AT_J_GOLD, AtJFilter, OriginChips } from "../coordpanel/UnifiedGroupDeck";
 import { useLive, usePrivate } from "../feed";
 import { scrub } from "../privacy";
@@ -375,12 +375,11 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     const replies=(answers??[]).map(a=>{
       const parent=sent.find(n=>n.replyNumber===a.n||n.at===a.at);
       const isNeon=/^⚡?\s*Neon\b/i.test(a.words ?? "")||(a.chats ?? []).some(c=>typeof c==="string" && !c.startsWith("neon:") && /neon/i.test(c));
-      const words=(a.words ?? "").replace(/^(?:Astra(?: A\d+)?|⚡?\s*Neon) · /i,"");
-      const who=isNeon?"⚡ Neon":/^Astra\b/i.test(a.words)?"✦ "+astraName(a.words):"";
-      const asks:SenderInput|undefined=who?undefined:{fromId:a.chats?.[0]||"Coordinator"};
+      const words=replySpeaker(a.words).rest;
+      const asks:SenderInput={fromId:a.chats?.[0],text:a.words};
       const raw=clean(words), {said,shortened}=agentWords(raw);
       return {note:undefined,asks,id:"#"+a.n,raw,shortened,root:thread(words)||(parent&&(thread(parent.text)||parent.id))||"#"+a.n,
-        sender:a.chats?.[0],at:parent?.at?new Date(Date.parse(parent.at)+500).toISOString():a.at,who,meta:"",neon:isNeon,text:said,from:parent?.id||ref(words),mark:"#"+a.n+(a.done?"  ✓":""),accent:isNeon?"#143558":"#233650"};
+        sender:a.chats?.[0],at:parent?.at?new Date(Date.parse(parent.at)+500).toISOString():a.at,who:"",meta:"",neon:isNeon,text:said,from:parent?.id||ref(words),mark:"#"+a.n+(a.done?"  ✓":""),accent:isNeon?"#143558":"#233650"};
     });
     const gc=remote.filter(m=>(m.fromId||m.from)!=="j" || own.includes(m)).map(m=>{
       const sender=m.fromId || m.from || "";
@@ -412,8 +411,8 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     const profileById=new Map(profiles.map(p=>[p.id,p]));
     return unnamed.map(r=>{
       if(!r.asks)return r;
+      if(!r.remote)return {...r,who:badgeName(replySender(r.asks.fromId,r.asks.text,chatOf))};
       const id=r.asks.fromId ?? "", named=senderName({...r.asks,profile:profileById.get(id),chat:chatOf(id)}), who=badgeName(named);
-      if(!r.remote)return {...r,who};
       const neon=named.family==="neon";
       return {...r,who,meta:named.meta,neon,accent:neon?"#143558":r.accent};
     });

@@ -16,6 +16,9 @@ export function lineAppearance(id: string, pointed?: string, keyboard?: string) 
   return { showName: active === id, opacity: active === undefined || active === id ? 1 : 0.32 };
 }
 
+/** A line's buttons show while it is inspected. Out of sight they still take the Tab key (display or visibility would stop it), but no pointer. */
+export const controlLook = (shown: boolean): { opacity: number; pointerEvents?: "none" } => (shown ? { opacity: 1 } : { opacity: 0, pointerEvents: "none" });
+
 /** Try both sides of the pointer and leave room for nearby end icons. */
 export function namePopup(x: number, y: number, width: number, height: number, icons: ChartIcon[] = []) {
   const maxWidth = Math.max(0, Math.min(210, width - 12));
