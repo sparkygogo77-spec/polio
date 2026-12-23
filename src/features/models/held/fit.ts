@@ -59,9 +59,17 @@ export function gunFit(all: Box, parts: Readonly<Record<string, Box>>): GunFit {
   // Rear aperture at the front post's height. Side controls can skew the
   // whole gun's bounding box, so take the centreline from the sights.
   const notch = parts.sight_rear ?? parts.rear_sight, post = parts.sight_front ?? parts.front_sight;
+  const notchH = notch ? notch.max[1] - notch.min[1] : 0;
+  // Tall rear sight (aperture ring / rifle tower): aim through the ring center, NOT over the front hood's top.
+  // Low pistol blade (3-dot / U-notch): aim across the upper-middle of the rear notch, never above the rear sight.
+  const sightY = notch && post
+    ? (notchH > 0.02
+      ? notch.min[1] + notchH * 0.58
+      : Math.min(post.max[1], notch.min[1] + notchH * 0.72))
+    : all.max[1] - .0035;
   const sight: V3 = notch && post
-    ? [mid(notch)[0], post.max[1], mid(post)[2]]
-    : [long ? trig[0] : rear.min[0] + .01, all.max[1] - .0035, parts.barrel ? mid(parts.barrel)[2] : mz];
+    ? [mid(notch)[0], sightY, mid(post)[2]]
+    : [long ? trig[0] : rear.min[0] + .01, sightY, parts.barrel ? mid(parts.barrel)[2] : mz];
   return {
     long, scale, grip, off, sight, muzzle: [Math.max(parts.barrel?.max[0] ?? all.max[0], parts.slide?.max[0] ?? -9), barrelY, sight[2]],
     port: parts.casing ? [mid(parts.casing)[0] + 0.02, parts.casing.max[1], parts.casing.max[2] + 0.006] : [trig[0] + 0.02, barrelY + 0.01, mz + 0.012],

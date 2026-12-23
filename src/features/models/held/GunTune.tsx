@@ -77,9 +77,17 @@ export function HandToggle() {
     title="Switch between one and two hands" onClick={() => setOneHanded(!single)}>{single ? "1H" : "2H"}</Button>;
 }
 
+export const ADS_TUNE_SLIDERS = [
+  { id: "adsSize", label: "ADS Size", min: 0.4, max: 1.8, step: 0.05, fallback: 1, unit: "×" },
+  { id: "adsDist", label: "ADS Distance", min: -0.25, max: 0.35, step: 0.01, fallback: 0, unit: "m" },
+  { id: "adsX", label: "ADS Left/Right", min: -0.08, max: 0.08, step: 0.002, fallback: 0, unit: "" },
+  { id: "adsY", label: "ADS Up/Down", min: -0.08, max: 0.08, step: 0.002, fallback: 0, unit: "" },
+] as const;
+
 export function GunTune({ url, name, onClose, style }: { url: string; name: string; onClose?: () => void; style?: React.CSSProperties }) {
   useTune((s) => s.all);
   const v = partValues(url, "gun"), list = settingsFor("Gun");
+  const isB23R = /b23r/i.test(`${name} ${url}`);
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   const isFinish = (s: typeof list[number]) => ["metal", "shine", "shade"].includes(s.id);
   const row = (s: typeof list[number]) => {
@@ -99,6 +107,20 @@ export function GunTune({ url, name, onClose, style }: { url: string; name: stri
         <HandToggle /><SlidersHorizontal size={14} color={CYAN} /><span className="truncate" style={{ flex: 1 }}>{name}</span>
         <button type="button" data-gun-tune-reset="" title="Its own numbers again" onClick={() => resetPart(url, "gun")} className="tactile" style={btn}><RotateCcw size={12} /></button>
         {onClose ? <button type="button" data-gun-tune-close="" title="Close" onClick={onClose} className="tactile" style={btn}><X size={12} /></button> : null}
+      </div>
+      <div className="mb-1 border-b border-border pb-1">
+        <div className="text-plain" style={{ color: CYAN, marginBottom: 2 }}>ADS View</div>
+        {ADS_TUNE_SLIDERS.map((s) => {
+          const fallback = s.id === "adsSize" && isB23R ? 0.72 : s.fallback;
+          const now = v[s.id] ?? fallback;
+          return (
+            <label key={s.id} data-gun-ads-row={s.id} style={{ display: "grid", gridTemplateColumns: "92px minmax(0,1fr) 40px", alignItems: "center", gap: 6, padding: "2px 0" }}>
+              <span style={{ color: DIM }}>{s.label}</span>
+              <input type="range" min={s.min} max={s.max} step={s.step} value={now} aria-label={s.label} onChange={(e) => setValue(url, "gun", s.id, Number(e.target.value))} style={{ width: "100%", accentColor: CYAN }} />
+              <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{Math.round(now * 100) / 100}{s.unit}</span>
+            </label>
+          );
+        })}
       </div>
       {list.filter(s => !isFinish(s)).map(row)}
       <div className="mt-1 border-t border-border pt-1 text-plain">Material</div>

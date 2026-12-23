@@ -20,7 +20,7 @@ import { castNearest } from "./castNearest";
 import { lightHand } from "@/features/models/light/hand";
 import { SkinArm } from "@/features/skins/body";
 import { gunFit, type GunFit } from "../models/held/fit";
-import { reloadReach, sightLine } from "../models/held/place";
+import { reloadReach, sightLine, poseFor } from "../models/held/place";
 import { InspectHold, gunArms, placeGun } from "../models/held/hands";
 import { setGunInHand } from "./inHand.ts";
 import { Follow, measure } from "../models/held/item";
@@ -32,7 +32,7 @@ import type { HandPassNow } from "../models/select/held";
 import { HandLamp, wearSet, type Worn } from "./gunSet.ts";
 import { hear, loadThing, shoot } from "@/features/soundear/ear";
 import { GUN_CUES, isGun, thingOf } from "@/features/soundear/earRules";
-import { useTune, partWords, partOff } from "../models/anvil/tune";
+import { useTune, partWords, partOff, partValues } from "../models/anvil/tune";
 import { SniperAds } from "./SniperAdsPanel";
 import { postFeel } from "@/features/playtest/feel/bus";
 import { energyAt, shotMotion, shotPattern, shotProfile } from "./shotPattern";
@@ -1306,14 +1306,29 @@ export class GunPlay {
     }
     // placeGun's shared preview pose puts the rear sight at .52/.80 m.
     // Bring that pivot forward in Play, preserving recoil and optic offsets.
-    const look = adsView(this.gunName(), e * (1 - turn.lift) * (1 - this.load));
-    this.adsScale = look.scale;
-    if (look.scale !== 1) {
+    // Also apply live per-gun ADS tuning (GunTune: adsSize/adsDist/adsX/adsY) + global ADS pose (PoseControls).
+    const adsBlend = e * (1 - turn.lift) * (1 - this.load);
+    const look = adsView(this.gunName(), adsBlend);
+    const gunTune = this.url ? partValues(this.url, "gun") : {};
+    const adsPose = poseFor("ads");
+    const isB23R = recoilWeaponOf(this.gunName()) === "b23r";
+    const defaultAdsSize = isB23R ? 0.72 : 1;
+    const userAdsScale = Math.max(0.35, Math.min(2.2, (gunTune.adsSize ?? defaultAdsSize) * (1 + adsPose.size / 100)));
+    const effectiveScale = 1 + (look.scale * userAdsScale - 1) * adsBlend;
+    this.adsScale = effectiveScale;
+    if (effectiveScale !== 1 || adsBlend > 0) {
       const pivot = this.eyeAt.clone().applyMatrix4(this.holder.matrix);
-      this.holder.scale.multiplyScalar(look.scale);
-      this.holder.position.sub(pivot).multiplyScalar(look.scale).add(pivot);
+      if (effectiveScale !== 1) {
+        this.holder.scale.multiplyScalar(effectiveScale);
+        this.holder.position.sub(pivot).multiplyScalar(effectiveScale).add(pivot);
+      }
       const depth = adsEyeDistance(look.gun, this.fit.long);
-      this.holder.position.z += ((this.fit.long ? .52 : .8) - depth) * e * (1 - turn.lift) * (1 - this.load);
+      const adsDist = (gunTune.adsDist ?? 0) + adsPose.reach * 0.01;
+      const adsX = (gunTune.adsX ?? 0) + adsPose.out * 0.005;
+      const adsY = (gunTune.adsY ?? 0) - adsPose.down * 0.005;
+      this.holder.position.x += adsX * adsBlend;
+      this.holder.position.y += adsY * adsBlend;
+      this.holder.position.z += (((this.fit.long ? .52 : .8) - depth) - adsDist) * adsBlend;
       this.holder.updateMatrix();
     }
     /* both hands on it, in your skin: the right works the bolt lever, the left follows the magazine & charging handle */

@@ -6,7 +6,7 @@
  */
 import { constructs, showConstruct } from "./constructs";
 import * as React from "react";
-import { Box, Search } from "lucide-react";
+import { Box, RefreshCw, Search } from "lucide-react";
 import { readLanes, useLive } from "@/features/agents/feed";
 import { pictureUrl, type LanesFeed, type PictureRound, type RoundOption } from "@/features/agents/lanes";
 import { modelTake } from "@/features/agents/shownOption";
@@ -29,7 +29,7 @@ const CATEGORIES: readonly ("All" | HomeCategory)[] = ["All", "Doom", "Guns", "M
 export function categoryOf(roundId: string, lane: string, title: string, modelName: string, url: string): HomeCategory {
   const s = `${roundId} ${lane} ${title} ${modelName} ${url}`.toLowerCase();
   if (/\bdoom|monarch|doombot|latveria/.test(s)) return "Doom";
-  if (/\bgun|m16|m14|mp40|ak74|ak47|olympia|rifle|smg|shotgun|pistol|sniper|ammo|sight|scope/.test(s)) return "Guns";
+  if (/\bgun|m16|m14|mp40|mp5|mp7|ak74|ak47|olympia|rifle|smg|shotgun|pistol|sniper|ammo|sight|scope|b23r|galil|ballista|dsr|scar|famas|spas|deagle|an94|thompson|garand|krig|xm4|maddox|stg|peacekeeper|raygun|1911|magnum|revolver|python|fiveseven/.test(s)) return "Guns";
   if (/\bring|lantern|battery|oathe|oath|construct/.test(s)) return "Lanterns & Rings";
   if (/\bmob|cthulhu|lizard|mammoth|wolf|trex|bigfoot|spider|warden|bull|dragon|zombie|creature|kraken|megalodon|orca|whale|shark|sea/.test(s)) return "Mobs";
   return "Other";
@@ -38,7 +38,12 @@ export function categoryOf(roundId: string, lane: string, title: string, modelNa
 /** Every take with a model file, newest round first (a round's own order inside it). One per model file. */
 export function modelsOf(rounds: readonly PictureRound[]): HomeModel[] {
   const out: HomeModel[] = [], seen = new Set<string>();
-  const sorted = rounds.filter((r) => r?.id && r.options?.length).map((r, i) => ({ r, i, t: Date.parse(r.at || "") || 0 })).sort((a, b) => b.t - a.t || b.i - a.i);
+  const valid = rounds.filter((r) => r?.id && r.options?.length);
+  const maxTimed = valid.reduce((m, r) => Math.max(m, Date.parse(r.at || "") || 0), 0);
+  // Rounds appended without an `at` timestamp are newer than older timestamped rounds, not 1970.
+  const sorted = valid
+    .map((r, i) => ({ r, i, t: Date.parse(r.at || "") || (maxTimed ? maxTimed + i + 1 : i + 1) }))
+    .sort((a, b) => b.t - a.t || b.i - a.i);
   for (const { r, t } of sorted) for (const o of r.options) {
     const take = modelTake(o, HELPER_ORIGIN);
     if (!take || seen.has(take.url)) continue;
@@ -89,7 +94,7 @@ export function ModelsPane() {
   const [grouped, setGrouped] = React.useState(true);
   const [query, setQuery] = React.useState("");
   const [said, setSaid] = React.useState("");
-  React.useEffect(() => { if (!rounds) void readLanes(); }, [rounds]);
+  React.useEffect(() => { void readLanes(); }, []);
   React.useEffect(() => {
     /* For the check (tests/homefix-3.mjs): what the tab lists, and a feed to list as if the chats had written it. */
     (window as unknown as { __homeModels?: unknown }).__homeModels = {
@@ -187,6 +192,9 @@ export function ModelsPane() {
             <option value="unrated">Sort: Unrated first</option>
             <option value="az">Sort: A–Z</option>
           </select>
+          <button type="button" data-home-refresh="" title="Reload latest models" onClick={() => void readLanes()} style={{ ...pill(false), display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <RefreshCw className="size-3" /> Refresh
+          </button>
           {cat === "All" ? (
             <button type="button" data-home-group="" onClick={() => setGrouped((g) => !g)} style={pill(grouped)}>
               {grouped ? "Grouped" : "Flat"}

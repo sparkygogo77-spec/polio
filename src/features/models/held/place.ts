@@ -44,19 +44,30 @@ export function cleanHip(raw:Partial<HipPose>):HipPose {
   }
   return next;
 }
-export type PoseMode = "rest" | "walk" | "fly";
+export type PoseMode = "rest" | "walk" | "fly" | "ads";
+export const defaultAds: HipPose = { out: 0, down: 0, reach: 0, pitch: 0, yaw: 0, roll: 0, size: 0 };
 const modes: Partial<Record<PoseMode, HipPose>> = {};
 function modeKey(mode: PoseMode) { return storageKey + "." + mode; }
+function cleanFor(mode: PoseMode, raw: Partial<HipPose>): HipPose {
+  const base = mode === "ads" ? defaultAds : defaultHip;
+  const next = { ...base };
+  const lo = mode === "ads" ? -50 : -10, hi = mode === "ads" ? 50 : 15;
+  for (const key of Object.keys(next) as (keyof HipPose)[]) {
+    const n = raw?.[key];
+    if (typeof n === "number" && Number.isFinite(n)) next[key] = Math.max(lo, Math.min(hi, n));
+  }
+  return next;
+}
 export function poseFor(mode: PoseMode) {
   if (mode === "rest") return hipPose;
   if (!modes[mode]) {
-    try { const raw = localStorage.getItem(modeKey(mode)); if (raw) modes[mode] = cleanHip(JSON.parse(raw)); } catch { /* session only */ }
+    try { const raw = localStorage.getItem(modeKey(mode)); if (raw) modes[mode] = cleanFor(mode, JSON.parse(raw)); } catch { /* session only */ }
   }
-  return modes[mode] ?? hipPose;
+  return modes[mode] ?? (mode === "ads" ? defaultAds : hipPose);
 }
 export function setPose(mode: PoseMode, value?: HipPose) {
   if (mode === "rest") return saveHip(value ?? defaultHip);
-  if (value) modes[mode] = cleanHip(value); else delete modes[mode];
+  if (value) modes[mode] = cleanFor(mode, value); else delete modes[mode];
   try {
     if (value) localStorage.setItem(modeKey(mode), JSON.stringify(modes[mode]));
     else localStorage.removeItem(modeKey(mode));
@@ -181,11 +192,18 @@ export function sightLine(root: THREE.Object3D, fit: GunFit) {
     target.union(box.copy(geometry.boundingBox).applyMatrix4(matrix));
   });
   const top = (b: THREE.Box3) => b.getCenter(new THREE.Vector3()).setY(b.max.y);
+  const rearAim = (b: THREE.Box3) => {
+    const h = b.max.y - b.min.y;
+    return b.getCenter(new THREE.Vector3()).setY(h > 0.02 ? b.min.y + h * 0.58 : b.min.y + h * 0.72);
+  };
   const axis = new THREE.Vector3(1, 0, 0);
   if (!reticle.isEmpty()) return { point: reticle.getCenter(new THREE.Vector3()), axis, hasOptic: true };
   if (!optic.isEmpty()) return { point: optic.getCenter(new THREE.Vector3()), axis, hasOptic: true };
   if (!rear.isEmpty() && !front.isEmpty()) {
-    const point = top(rear), delta = top(front).sub(point);
+    const point = rearAim(rear);
+    const frontY = (rear.max.y - rear.min.y) > 0.02 ? point.y : Math.min(front.max.y, point.y);
+    const frontPt = front.getCenter(new THREE.Vector3()).setY(frontY);
+    const delta = frontPt.sub(point);
     if (delta.x > 1e-6) axis.copy(delta).normalize();
     return { point, axis, hasOptic: false };
   }
