@@ -98,7 +98,10 @@ export class GunState {
 
   /** R: a reload when the magazine is not full and rounds are left. True when it started. */
   reload(): boolean {
-    if (this.busy() || this.reserve <= 0 || this.mag >= this.w.magazine) return false;
+    if (this.busy()) return false;
+    /* 🔫 C117: a full magazine over an empty chamber (a reload put away before the slide went home) is racked, not refused */
+    if (!this.chambered && this.mag > 0) { this.start("reload_empty"); return true; }
+    if (this.reserve <= 0 || this.mag >= this.w.magazine) return false;
     this.start(this.slideLocked || !this.chambered ? "reload_empty" : "reload");
     return true;
   }
@@ -109,6 +112,10 @@ export class GunState {
     this.start("inspect");
     return true;
   }
+
+  /** 🔫 C117: what it is doing stops here (the gun is put away, or the sights come up in a look over). Rounds stay as they are:
+   *  a magazine that went in is in; one that had not is still in the pouch. */
+  cancel() { this.act = null; this.t = 0; }
 
   /** Take the gun in hand again: full magazine, one chambered, the reserve back. */
   private drySeconds = 0;
@@ -145,18 +152,82 @@ export class GunState {
   }
 }
 
+/** 🔫 C117: how one class of gun answers a shot (the table is `GUN_FEEL` in recoilAndPellets.ts). */
+export type RecoilFeel = {
+  /** Spring speed against the plain 1911 (a light pistol snaps back over 1, a shotgun rolls back under it) for the muzzle, and for the shove into the hand. */
+  weight: number; shove: number;
+  /** Under 1 it settles a little past home before it is still. */
+  damping: number;
+  /** Degrees a round of a string leaves behind, the most of it, how far it walks sideways and to which side (-1..1). */
+  climbDeg: number; climbMax: number; driftDeg: number; side: number;
+  /** Seconds after a shot before the climb lets go, then how fast (a second). */
+  hold: number; recover: number;
+};
+/** What an impulse is multiplied by so a spring of this weight and damping peaks where the plain 1911's does. */
+export function springGain(weight: number, damping: number) {
+  const z = Math.min(0.999, damping), peak = Math.exp(-z / Math.sqrt(1 - z * z) * Math.acos(z));
+  return weight * Math.exp(-1) / peak;
+}
+
+/**
+ * 🔫 C117: when a gun's own reload clip takes the magazine out, seats the new one and lets the slide go (seconds), read off the
+ * clip's moving parts, so the hand, the rounds and the sounds follow this model and not the 1911's timings. Null: no magazine
+ * (or shell) in the clip that leaves and comes home.
+ */
+export type ClipLike = { duration: number; tracks: readonly { name: string; times: ArrayLike<number>; values: ArrayLike<number> }[] };
+const MAG_TRACK = /(?:^|[/.:])(?:g_)?(?:mag|magazine|shell)\.position$/i;
+export const SLIDE_TRACK = /(?:^|[/.:])(?:g_)?(?:slide|bolt|bolt_carrier|charging_handle|cocking_handle|pump_forend|pump)\.position$/i;
+/** How far (metres) each key of a position track is from key `from`. */
+const awayFrom = (t: ClipLike["tracks"][number], from: number) => Array.from(t.times, (_, i) => Math.hypot(...[0, 1, 2].map((a) => t.values[i * 3 + a]! - t.values[from * 3 + a]!)));
+export function reloadMarks(clip: ClipLike): Record<string, number> | null {
+  const mag = clip.tracks.find((t) => MAG_TRACK.test(t.name)); if (!mag || mag.times.length < 3) return null;
+  const away = awayFrom(mag, 0), last = away.length - 1, out = away.findIndex((d) => d > 0.006);
+  if (out < 1 || away[last]! > 0.006) return null;
+  let home = last; while (home > 0 && away[home - 1]! <= 0.006) home--;
+  const mag_out = mag.times[out]!, mag_in = mag.times[home]!;
+  if (!(mag_in > mag_out) || Math.max(...away) < 0.03) return null;
+  const marks: Record<string, number> = { mag_release: Math.max(0.02, mag_out - 0.07), mag_out, mag_in };
+  let best: { release: number; at: number; far: number } | null = null;
+  for (const t of clip.tracks) {
+    if (!SLIDE_TRACK.test(t.name)) continue;
+    const end = t.times.length - 1, d = awayFrom(t, end), far = Math.max(...d); if (far < 0.01) continue;
+    let closed = end; while (closed > 0 && d[closed - 1]! < far * 0.15) closed--;
+    let open = closed; while (open > 0 && d[open]! < far * 0.85) open--;
+    const release = t.times[open]!, at = t.times[closed]!;
+    if (at > mag_in && far > (best?.far ?? 0)) best = { release: Math.max(mag_in, release), at, far };
+  }
+  if (best) { marks.slide_release = Math.min(best.release, best.at - 0.005); marks.slide_home = best.at; }
+  return marks;
+}
+
 /**
  * The kick: a shot throws the view up and a little sideways and the hand back and up; both spring home. Aiming down
  * the sights kicks less. Numbers in degrees and blocks.
  */
 export class Recoil {
   pitch = 0; yaw = 0; back = 0; up = 0; roll = 0;
+  /** 🔫 C117: the gun's class (`recoilAndPellets.ts` GUN_FEEL). Null: the plain critically damped 1911 springs. */
+  feel: RecoilFeel | null = null;
+  /** What a string of shots leaves behind (degrees): the muzzle walks up and to its own side, then eases home once you let go. */
+  climb = 0; drift = 0;
+  /** Shots in this string, and the seconds since the last. */
+  string = 0; private since = 1e9;
   private vp = 0; private vy = 0; private vb = 0; private vu = 0; private vr = 0;
   /** `by`: how hard this gun kicks against the plain 1911 (🎛 SANDGUN2: its card's degrees up, times the anvil's Kick). */
   /** 💥 BLAST96: `shape` (from `shotPattern.ts`'s kick table) leans the kick: more rise, more push back, more roll. */
   kick(aim: number, rand: () => number = Math.random, by = 1, shape?: { rise: number; back: number; roll: number }) {
     const k = (1 - 0.45 * aim) * by;
     const rise = k * (shape?.rise ?? 1);
+    const f = this.feel;
+    if (f) {
+      if (this.since > f.hold + 0.3) this.string = 0;
+      /* the first round barely moves it, the next ones add up to the class's most */
+      const room = 1 - Math.min(1, this.climb / Math.max(1e-6, f.climbMax));
+      this.climb += f.climbDeg * rise * room * (this.string ? 1 : 0.6);
+      this.drift += f.driftDeg * k * (f.side + 0.8 * Math.sin(this.string * 1.15 + 0.5));
+      this.drift = Math.max(-f.climbMax * 0.6, Math.min(f.climbMax * 0.6, this.drift));
+      this.string++; this.since = 0;
+    }
     // Cap the combined impulse of burst clips and rapid fire.
     this.vp = Math.min(560, this.vp + 260 * rise);
     this.vy += (rand() - 0.5) * 52 * k;
@@ -165,8 +236,33 @@ export class Recoil {
     this.vu = Math.min(2, this.vu + 0.88 * rise);
     this.vr += (rand() - 0.3) * 75 * k * (shape?.roll ?? 1);
   }
-  /** Exact critically damped spring. An impulse peaks at 1/rate seconds, even across slow frames. */
+  /** A small knock with no shot behind it (the hammer falling on nothing, a slide going home): degrees a second. */
+  jolt(pitch: number, back = 0) { this.vp += pitch; this.vb += back; }
+  /** Exact critically damped spring. An impulse peaks at 1/rate seconds, even across slow frames. With a class's `feel`
+   *  the spring has that class's weight and settles a touch past home; its peak stays the tuned one. */
   step(dt: number) {
+    const f = this.feel;
+    if (f) {
+      this.since += dt;
+      const over = Math.max(0, Math.min(dt, this.since - f.hold));
+      const home = Math.exp(-f.recover * over);
+      this.climb *= home; this.drift *= home;
+      if (this.climb < 1e-3) this.climb = 0;
+      if (Math.abs(this.drift) < 1e-3) this.drift = 0;
+      const go = (x: number, v: number, base: number, weight: number): [number, number] => {
+        const w = base * weight, z = f.damping, wd = w * Math.sqrt(1 - z * z), gain = springGain(weight, z);
+        /* velocities are kept as the plain spring's would be, so `kick` needs no class of its own */
+        const v0 = v * gain, decay = Math.exp(-z * w * dt), c = Math.cos(wd * dt), n = Math.sin(wd * dt), b = (v0 + z * w * x) / wd;
+        const x1 = decay * (x * c + b * n);
+        return [x1, (decay * (b * wd * c - x * wd * n) - z * w * x1) / gain];
+      };
+      [this.pitch, this.vp] = go(this.pitch, this.vp, 24, f.weight);
+      [this.yaw, this.vy] = go(this.yaw, this.vy, 21, f.weight);
+      [this.back, this.vb] = go(this.back, this.vb, 42, f.shove);
+      [this.up, this.vu] = go(this.up, this.vu, 26, f.weight);
+      [this.roll, this.vr] = go(this.roll, this.vr, 22, f.weight);
+      return this.moving();
+    }
     const spring = (x: number, v: number, rate: number): [number, number] => {
       const decay = Math.exp(-rate * dt), travel = (v + rate * x) * dt;
       return [(x + travel) * decay, (v - rate * travel) * decay];
@@ -182,7 +278,7 @@ export class Recoil {
     return 0.24 * (1 - 0.35 * aim) / (1 + Math.max(0, quick - 1) * 0.35);
   }
   moving() {
-    return Math.max(...[this.pitch, this.vp, this.yaw, this.vy, this.back, this.vb, this.up, this.vu, this.roll, this.vr].map(Math.abs)) > 1e-3;
+    return Math.max(...[this.pitch, this.vp, this.yaw, this.vy, this.back, this.vb, this.up, this.vu, this.roll, this.vr, this.climb, this.drift].map(Math.abs)) > 1e-3;
   }
 }
 

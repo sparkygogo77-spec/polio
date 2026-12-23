@@ -33,6 +33,7 @@ export function moveOf(clip: string): { icon: string; label: string; part: strin
   const own: Record<string, { icon: string; label: string; part: string }> = {
     idle: { icon: "idle", label: "Rest", part: "gun" }, fire: { icon: "fire", label: "Fire", part: "gun" }, fire_last: { icon: "fire_last", label: "Last shot", part: "gun" }, burst: { icon: "burst", label: "Burst", part: "gun" },
     empty: { icon: "empty", label: "Stands empty", part: "mag" }, dry: { icon: "dry", label: "Empty click", part: "gun" }, reload: { icon: "reload", label: "Reload", part: "mag" }, reload_empty: { icon: "reload_empty", label: "Reload empty", part: "mag" }, inspect: { icon: "inspect", label: "Look it over", part: "gun" },
+    sprint: { icon: "run", label: "Sprint", part: "gun" }, pump: { icon: "reload", label: "Pump it", part: "guard" }, rack: { icon: "reload", label: "Rack it", part: "gun" },
   };
   if (own[n]) return own[n]!;
   const label = n.replace(/[_-]+/g, " "), part = /mag|load/.test(n) ? "mag" : /sight|scope|aim/.test(n) ? "sight" : /light|torch|lamp/.test(n) ? "rail" : /laser/.test(n) ? "guard" : /silenc|muzzle/.test(n) ? "muzzle" : "gun";
