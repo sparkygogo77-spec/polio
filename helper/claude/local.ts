@@ -1,6 +1,7 @@
-/** Start alongside Polio Helper with node helper/claude/local.ts. */
+/** The Ask Opus door. Held back: while ASK_OPUS_ON is false it answers 403 to everything (why: lineRules.ts). */
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
+import { ASK_OPUS_ON } from "../../src/features/agents/taskline/lineRules.ts";
 import { streamOpus } from "./opus.ts";
 
 const builder = "https://polio-two.vercel.app";
@@ -13,9 +14,10 @@ async function paired() {
   return health.helper === true && health.paired === true;
 }
 
-export function opusServer(check = paired, stream = streamOpus) {
+export function opusServer(check = paired, stream = streamOpus, on = ASK_OPUS_ON) {
   return createServer(async (req, res) => {
     const deny = (code: number) => { res.writeHead(code).end(); };
+    if (!on) return deny(403);
     if (req.socket.remoteAddress !== "127.0.0.1" || req.headers.host !== "127.0.0.1:" + req.socket.localPort ||
         req.headers.origin !== builder || req.url !== "/ask-opus") return deny(403);
     res.setHeader("access-control-allow-origin", builder);
@@ -42,5 +44,6 @@ export function opusServer(check = paired, stream = streamOpus) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  opusServer().listen(47831, "127.0.0.1", () => console.log("Ask Opus ready for the paired Builder."));
+  if (ASK_OPUS_ON) opusServer().listen(47831, "127.0.0.1", () => console.log("Ask Opus ready for the paired Builder."));
+  else console.log("Ask Opus is held back (ASK_OPUS_ON is off).");
 }

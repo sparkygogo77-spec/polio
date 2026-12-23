@@ -4,7 +4,7 @@
  *   node --import ./tests/lib/ts-resolve.mjs tests/taskline.mjs
  */
 import assert from "node:assert/strict";
-import { parseWork, lineAgents, phaseOf, steerMarks, rollAt, rollable, lineWords, span, xAt, ticks, lookOf, tally, modelWords, tokWords, QUIET_MS, QUIET_WORDS, isExitLine, keepAgent, LOST_MS, groupLanes, jobWords, modelChip, plainLast, verdictOf } from "../src/features/agents/taskline/lineRules.ts";
+import { hasCommit, parseWork, lineAgents, phaseOf, steerMarks, rollAt, rollable, lineWords, span, xAt, ticks, lookOf, tally, modelWords, tokWords, QUIET_MS, QUIET_WORDS, isExitLine, keepAgent, LOST_MS, groupLanes, jobWords, modelChip, plainLast, verdictOf } from "../src/features/agents/taskline/lineRules.ts";
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log("ok", name); };
@@ -142,8 +142,8 @@ t("a lane's words: the job without the model, a short model chip, plain last wor
 t("a run that went quiet needs a look, and folds once the same job started again", () => {
   const co = { id: "n1", code: "NEON", label: "Neon (C114)", emoji: "", colour: "#0f0", kind: "coordinator" };
   const run = (code, min, title) => ({ id: code, code, label: code, emoji: "", colour: "#fff", kind: "lane", state: "work", title, last: "Running Opus via Antigravity Neon...", seen: now - min * 60_000, lastAt: now - min * 60_000 });
-  const [g] = groupLanes(lineAgents([co, run("C114_A", 20, "Job A"), run("C114_B", 60, "Job B"), run("C114_B2", 1, "Job B")], [], [], now), now);
-  assert.deepEqual([g.running, g.look, g.later].map((r) => r.map((x) => x.code)), [["C114_B2"], ["C114_A"], []]);
+  const [g] = groupLanes(lineAgents([co, run("C114_A", 30, "Job A"), run("C114_C", 19, "Job C"), run("C114_B", 60, "Job B"), run("C114_B2", 1, "Job B")], [], [], now), now);
+  assert.deepEqual([g.running, g.look, g.later].map((r) => r.map((x) => x.code)), [["C114_B2", "C114_C"], ["C114_A"], []]);
   assert.equal(g.again.get("C114_B"), "C114_B2"); assert.equal(g.look[0].phase, "waiting");
 });
 
@@ -175,6 +175,21 @@ t("C128: \"Running …\" is active while fresh, and waiting in other words once 
   assert.equal(run(3).phase, "active"); assert.match(run(3).last, /^Running/);
   assert.equal(run(60).phase, "waiting"); assert.equal(lineWords(run(60)).words, QUIET_WORDS);
   assert.equal(run(60, { busy: true }).phase, "active"); assert.match(run(60, { busy: true }).last, /^Running/);
+});
+
+t("C131: a commit never hides a question, and a marked Running line is running", () => {
+  const min = (m) => now - m * 60_000;
+  const w = (status, m) => ({ at: min(m), iso: iso(m), area: "", code: "X", emoji: "", status, detail: "x" });
+  const need = { state: "need", committed: true, seen: now };
+  assert.equal(phaseOf(need, w("Open", 1), now), "open");
+  assert.equal(phaseOf({ ...need, last: "Which colour for the hood?" }, null, now), "open");
+  assert.equal(phaseOf({ ...need, last: "Exit null" }, null, now), "returned");
+  assert.equal(phaseOf({ committed: true, seen: min(9) }, w("Working", 1), now), "active");
+  assert.equal(phaseOf({ committed: true, seen: now }, w("Test", 1), now), "test");
+  assert.equal(phaseOf({ state: "done", committed: true }, w("Open", 1), now), "returned");
+  for (const s of ["changes not yet committed", "This isn't committed", "uncommitted", "not committed"]) assert.equal(hasCommit(s), false, s);
+  for (const s of ["Committed abcdef1", "commit abcdef1 pushed"]) assert.equal(hasCommit(s), true, s);
+  assert.equal(phaseOf({ last: "▶ Running build", lastAt: min(1) }, null, now), "active");
 });
 
 const { publicHistory } = await import("../helper/server/lanes.ts");

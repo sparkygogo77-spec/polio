@@ -26,9 +26,9 @@ import { nowOf, elapsed, type LiveChat } from "../replies/coordLive";
 import { useLive } from "../feed";
 import { rankColours } from "../manager";
 import { openUsage } from "@/features/usage/UsageStrip";
-import { loadOpen, usePeekOpen } from "../coordpanel/peek/store";
+import { loadOpen, setOpen as setPeek, usePeekOpen } from "../coordpanel/peek/store";
 import {
-  LOOKS, LOOK_KEY, LOOK_WORD, nextLane, paneKey, cleanStatus, hasCommit, PHASE_WORD, STEER_WORD, heardAt, isQuiet, isRunningLine, isZombie, keepAgent, lineAgents, lineWords, lookOf, modelWords, parseWork, rollAt, span,
+  ASK_OPUS_ON, LOOKS, LOOK_KEY, LOOK_WORD, nextLane, paneKey, cleanStatus, hasCommit, PHASE_WORD, STEER_WORD, heardAt, isRunQuiet, isRunningLine, isZombie, keepAgent, lineAgents, lineWords, lookOf, modelWords, parseWork, rollAt, span,
   tally, ticks, tokWords, xAt, groupLanes, jobWords, modelChip, plainLast, verdictOf, type LaneGroup, type AgentIn, type Direction, type LineAgent as BaseAgent, type Look, type Phase, type SteerMark, type WorkEvent,
 } from "./lineRules";
 
@@ -102,11 +102,11 @@ function hueOf(code: string): string {
 }
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
-/** The look he picked last, in this browser; a change never touches anything else on the page. */
-function useLook(): [Look, (l: Look) => void] {
+/** The look he picked last, in this browser; a change never touches anything else on the page. `keep` false: for now only, his pick stays saved. */
+function useLook(): [Look, (l: Look, keep?: boolean) => void] {
   const [look, set] = React.useState<Look>("compact");
   React.useEffect(() => { try { set(lookOf(localStorage.getItem(LOOK_KEY))); } catch { /* private mode */ } }, []);
-  return [look, React.useCallback((l: Look) => { set(l); try { localStorage.setItem(LOOK_KEY, l); } catch { /* private mode */ } }, [])];
+  return [look, React.useCallback((l: Look, keep = true) => { set(l); if (keep) try { localStorage.setItem(LOOK_KEY, l); } catch { /* private mode */ } }, [])];
 }
 
 /** One tick a second while the line is on the page: the roll, the timers and the live steps move with it. */
@@ -165,7 +165,7 @@ function TaskLineOpen({ coord, chats, tones, coordTone, scrub, children }: TaskL
       const tool = live?.busy && step?.kind === "tool" && step.at >= live.since ? step.what : undefined;
       const lastAt = heardAt(x);
       /* 🧟 C128: a "Running …" nobody has touched since is not what it does now */
-      const fresh = (v: string | undefined) => (isRunningLine(v) && isQuiet({ busy: !!live?.busy, lastAt }, now) ? undefined : v);
+      const fresh = (v: string | undefined) => (isRunningLine(v) && isRunQuiet({ busy: !!live?.busy, lastAt, state: isCoord ? undefined : x.state }, now) ? undefined : v);
       const status = fresh(cleanStatus(lane.status || raw?.status || token?.status || raw?.statusLine));
       const committed = raw?.committed || hasCommit(x.report) || x.history?.some(h => !("public" in h && h.public === false) && hasCommit(h.text));
       const toolStatus = fresh(token?.toolStatus || lane.toolStatus || raw?.toolStatus ||
@@ -183,31 +183,39 @@ function TaskLineOpen({ coord, chats, tones, coordTone, scrub, children }: TaskL
     });
     return lineAgents(ins, events, dirs, now).map((a) => (a.colour ? a : { ...a, colour: hueOf(a.code) }));
   }, [coord, chats, fields, byId, tones, coordTone, events, dirs, now, seats]);
-  const [folded, setFolded] = React.useState(false);
+  const [went, setWent] = React.useState<Went | null>(null);
   const [asking, setAsking] = React.useState(false);
   const [pinned, setPinned] = React.useState<string | null>(null);
   const pane = React.useRef<HTMLElement>(null);
   const focusInput = () => {
-    setFolded(false);
     setAsking(true);
     requestAnimationFrame(() => pane.current?.querySelector<HTMLElement>("[data-opus-input]")?.focus());
   };
   function keyDown(e: React.KeyboardEvent<HTMLElement>) {
     if (e.nativeEvent.isComposing || document.pointerLockElement || !(e.target instanceof HTMLElement) || !e.currentTarget.contains(e.target)) return;
     const action = paneKey(e, e.target);
-    if (!action) return;
+    if (!action || (action === "input" && !ASK_OPUS_ON)) return;
     if (action === "input") focusInput();
     else if (action === "toggle") {
-      setFolded(v => !v);
-      e.currentTarget.focus();
+      /* The same fold as the work key in the head; that key takes the focus, so Enter brings the line back. */
+      let up = e.currentTarget.parentElement, key: HTMLElement | null = null;
+      while (up && !(key = up.querySelector<HTMLElement>("[data-head-work-key]"))) up = up.parentElement;
+      setPeek("work", "coordinator", false);
+      key?.focus();
+    } else if (look === "expanded") {
+      /* The lanes as this look shows them, top to bottom: open that lane's own row, the look stays. */
+      const shown = groupLanes(agents, now).flatMap((g) => [...g.running, ...g.look, ...g.later, ...g.done]);
+      const current = e.target.closest<HTMLElement>("[data-task-line-row]")?.dataset.taskLineRow;
+      const lane = nextLane(shown, shown.find((a) => a.code === current)?.id ?? went?.id, action);
+      if (!lane) return;
+      setWent({ id: lane.id, there: false });
     } else {
       const current = e.target.closest<HTMLElement>("[data-task-line-row]")?.dataset.taskLineRow
         ?? pane.current?.querySelector<HTMLElement>("[data-task-line-compact]")?.dataset.taskLineCompact;
       const lane = nextLane(agents, agents.find(a => a.code === current)?.id, action);
       if (!lane) return;
       setPinned(lane.id);
-      setFolded(false);
-      setLook("compact");
+      if (look !== "compact") setLook("compact", false);
       e.currentTarget.focus();
     }
     e.preventDefault();
@@ -218,17 +226,18 @@ function TaskLineOpen({ coord, chats, tones, coordTone, scrub, children }: TaskL
     <section ref={pane} tabIndex={0} onKeyDown={keyDown} data-task-line={look} aria-label="Every agent's work: one task line" onClick={(e) => e.stopPropagation()}
       style={{ marginTop: 6, borderRadius: 9, background: "rgba(4,12,20,.9)", color: INK, fontSize: 11.5, lineHeight: "16px", overflow: "hidden", boxShadow: `inset 0 0 0 1px ${EDGE}`, cursor: "default" }}>
       <style>{`
-        [data-task-line="compact"] > [data-task-line-body]:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+        [data-task-line="compact"] > [data-task-line-body] {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
         [data-task-line-compact] {display:contents}
         [data-task-line="compact"] [data-task-line-head] {order:1;padding:0 5px!important}
         [data-task-line="compact"] [data-task-line-whole] {grid-column:1/-1}
         [data-task-line="compact"] [data-task-line-head] > :not([data-task-line-looks]),
+        [data-task-line="compact"] [data-task-line-usage="none"],
         [data-task-line="compact"] [data-task-line-coord] {display:none!important}
         [data-task-line="compact"] [data-task-line-roll] {grid-column:1/-1;height:${ROLL_H}px;overflow:hidden;white-space:nowrap}
         [data-task-line="compact"] [data-task-line-dots] {height:${DOTS_H}px;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
         [data-task-line="compact"] [data-task-line-roll] [data-task-line-badge] {max-width:38%;flex:0 1 auto!important;overflow:hidden;text-overflow:ellipsis}
       `}</style>
-      <div data-task-line-body="" hidden={folded}>
+      <div data-task-line-body="">
       <div data-task-line-head="" style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 6px 3px 8px", minWidth: 0 }}>
         <Activity aria-hidden style={{ ...I(13), color: coordTone }} />
         <b style={{ flex: "none" }}>Work</b>
@@ -245,13 +254,12 @@ function TaskLineOpen({ coord, chats, tones, coordTone, scrub, children }: TaskL
         <time dateTime={new Date(now).toISOString()} style={{ fontSize: 10, color: SOFT, flex: "none", fontVariantNumeric: "tabular-nums" }}>{clock(now)}</time>
       </div>
       {read && !read.ok ? <div data-task-line-usage="none" style={{ padding: "0 8px 3px", color: SOFT, fontSize: 10.5 }}>Live steps and tokens show once the Polio Helper on this PC answers.</div> : null}
-      {look === "compact" ? <Compact pinned={pinned} setPinned={setPinned} agents={agents} now={now} scrub={scrub} /> : look === "expanded" ? <Expanded agents={agents} now={now} scrub={scrub} /> : <Timeline agents={agents} now={now} scrub={scrub} />}
+      {look === "compact" ? <Compact pinned={pinned} setPinned={setPinned} agents={agents} now={now} scrub={scrub} /> : look === "expanded" ? <WentTo.Provider value={went}><Expanded agents={agents} now={now} scrub={scrub} /></WentTo.Provider> : <Timeline agents={agents} now={now} scrub={scrub} />}
       {children && look !== "compact" ? <div data-task-line-coord="" style={{ padding: "0 4px 4px" }}>{children}</div> : null}
       </div>
-      <React.Suspense fallback={null}>
-        <PaneTools folded={folded} asking={asking} scrub={scrub}
-          toggle={() => setFolded(v => !v)} ask={() => asking ? setAsking(false) : focusInput()} />
-      </React.Suspense>
+      {look !== "compact" || asking ? <React.Suspense fallback={null}>
+        <PaneTools asking={asking} scrub={scrub} ask={() => asking ? setAsking(false) : focusInput()} />
+      </React.Suspense> : null}
     </section>
   );
 }
@@ -406,14 +414,30 @@ function Compact({ agents, now, scrub, pinned, setPinned }: { pinned: string | n
 const MODEL_INK: Record<string, string> = { O: "#ffb27a", S: "#8fd0ff", H: "#c9a2ff", F: "#ff9ed8", A: "#7df0d0", N: "#b6ff7a" };
 const ago = (ms: number) => { const m = Math.floor(Math.max(0, ms) / 60_000); return m < 1 ? "just now" : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`; };
 
+/** The lane a shortcut went to: its group, its part and its row open once and the row takes the focus. */
+type Went = { id: string; there: boolean };
+const WentTo = React.createContext<Went | null>(null);
+/** Runs `open` when the shortcut's lane is one of `rows` and nothing has reached it yet. */
+function useWent(rows: readonly LineAgent[], open: (went: Went) => void) {
+  const went = React.useContext(WentTo);
+  React.useEffect(() => { if (went && !went.there && rows.some((a) => a.id === went.id)) open(went); }, [went]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 function LaneRow({ a, now, scrub, again }: { a: LineAgent; now: number; scrub: Scrub; again?: string }) {
   const [open, setOpen] = React.useState(false);
+  const row = React.useRef<HTMLLIElement>(null);
+  useWent([a], (went) => {
+    went.there = true;
+    setOpen(true);
+    row.current?.querySelector("button")?.focus({ preventScroll: true });
+    requestAnimationFrame(() => row.current?.scrollIntoView({ block: "nearest" }));
+  });
   const runs = a.phase === "active" || a.phase === "test", chip = modelChip(a), verdict = verdictOf(a);
   const from = a.busy && a.since ? a.since : a.started ?? a.seen;
-  const words = again ? `Started again as ${again}`  : lineWords(a).words || plainLast({ last: cleanStatus(a.last) })
+  const words = again ? `Started again as ${again}`  : lineWords(a).words || plainLast(a)
     || (a.phase === "stopped" ? "Marked running, but no word since" : a.phase === "active" ? "Working. It reports when it is done" : PHASE_WORD[a.phase]);
   return (
-    <li data-task-line-row={a.code} data-phase={a.phase}>
+    <li ref={row} data-task-line-row={a.code} data-phase={a.phase}>
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} title={open ? "Fold it" : `${a.code}: ${PHASE_WORD[a.phase]}. Press for its whole words.`}
         style={{ ...bare, display: "grid", gridTemplateColumns: "14px minmax(0,1fr) auto", columnGap: 6, rowGap: 1, width: "100%", padding: "4px 8px", background: runs ? "rgba(150,220,255,.08)" : "transparent" }}>
         <span className={runs ? "motion-safe:animate-pulse" : undefined} style={{ paddingTop: 2 }}><PhaseIcon a={a} /></span>
@@ -438,6 +462,7 @@ function LaneRow({ a, now, scrub, again }: { a: LineAgent; now: number; scrub: S
 function Part({ word, phase, rows, start, g, now, scrub }: { word: string; phase: Phase; rows: LineAgent[]; start: boolean; g: LaneGroup; now: number; scrub: Scrub }) {
   const [open, setOpen] = React.useState(start);
   const [all, setAll] = React.useState(false);
+  useWent(rows, (went) => { setOpen(true); if (rows.findIndex((a) => a.id === went.id) >= 12) setAll(true); });
   if (!rows.length) return null;
   const shown = all ? rows : rows.slice(0, 12);
   return (
@@ -454,6 +479,7 @@ function Part({ word, phase, rows, start, g, now, scrub }: { word: string; phase
 function Group({ g, now, scrub }: { g: LaneGroup; now: number; scrub: Scrub }) {
   const c = g.coord, tone = c?.colour ?? SOFT;
   const [open, setOpen] = React.useState(!!c || g.running.length > 0);
+  useWent([...g.running, ...g.look, ...g.later, ...g.done], () => setOpen(true));
   const name = c ? c.label.replace(/^\W+/, "").replace(/\s*\(C\d+\)\s*$/, "") : "Earlier coordinators";
   const live = c && (c.toolStatus || c.status || (c.busy && c.doing));
   return (
@@ -482,7 +508,7 @@ function Group({ g, now, scrub }: { g: LaneGroup; now: number; scrub: Scrub }) {
 
 function Expanded({ agents, now, scrub }: { agents: LineAgent[]; now: number; scrub: Scrub }) {
   return (
-    <div data-task-line-rows={agents.length} style={{ maxHeight: "min(42vh, 560px)", overflowY: "auto", overscrollBehavior: "contain", scrollbarWidth: "thin" }}>
+    <div data-task-line-rows={agents.length} style={{ maxHeight: "min(300px, 42vh)", overflowY: "auto", overscrollBehavior: "contain", scrollbarWidth: "thin" }}>
       {groupLanes(agents, now).map((g) => <Group key={g.key} g={g} now={now} scrub={scrub} />)}
     </div>
   );

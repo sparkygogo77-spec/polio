@@ -2,23 +2,23 @@
 import * as React from "react";
 import { Button, Kbd, Textarea } from "@/core/ui";
 import { useLive } from "../feed";
+import { ASK_OPUS_ON } from "./lineRules";
 import { readReply } from "./pane";
 
-export default function PaneTools({ asking, folded, toggle, ask, scrub }: {
-  asking: boolean; folded: boolean; toggle: () => void; ask: () => void; scrub: (value: string) => string;
+export default function PaneTools({ asking, ask, scrub }: {
+  asking: boolean; ask: () => void; scrub: (value: string) => string;
 }) {
   const box = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { if (asking) box.current?.querySelector("textarea")?.focus(); }, [asking]);
   return <>
-    <div className="flex flex-wrap items-center gap-1 px-2 py-1">
-      <Button size="xs" aria-expanded={!folded} onClick={toggle} shortcut="alt+t">{folded ? "Show work" : "Hide work"}</Button>
-      <Button size="xs" aria-expanded={asking} onClick={ask} shortcut="alt+i">Ask Opus</Button>
+    <div data-task-line-tools="" className="flex flex-wrap items-center gap-1 px-2 py-1">
+      {ASK_OPUS_ON ? <Button size="xs" aria-expanded={asking} onClick={ask} shortcut="alt+i">Ask Opus</Button> : null}
       <details className="text-small">
         <summary className="cursor-pointer">Keys</summary>
-        <Kbd>alt+j</Kbd> Next <Kbd>alt+k</Kbd> Previous <Kbd>alt+a</Kbd> Active <Kbd>alt+n</Kbd> Needs you
+        <Kbd>alt+j</Kbd> Next <Kbd>alt+k</Kbd> Previous <Kbd>alt+a</Kbd> Active <Kbd>alt+n</Kbd> Needs you <Kbd>alt+t</Kbd> Hide work
       </details>
     </div>
-    <div ref={box} hidden={!asking}><AskOpus scrub={scrub} /></div>
+    {ASK_OPUS_ON ? <div ref={box} hidden={!asking}><AskOpus scrub={scrub} /></div> : null}
   </>;
 }
 

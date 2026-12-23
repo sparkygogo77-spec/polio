@@ -255,12 +255,7 @@ function workFields(x: Record<string, unknown>) {
   });
   const commit = [x.commit, x.sha, x.commitSha].find(v => typeof v === "string" && /^[a-f0-9]{7,40}$/i.test(v));
   if (commit || x.committed === true) fields.committed = true;
-  if (typeof x.last === "string" && /\bExit\s+null\b/i.test(x.last)) {
-    const report = typeof x.report === "string" ? x.report : "";
-    const fallback = fields.committed ? "Committed" : x.state === "work" ? "Running" :
-      x.state === "done" || x.state === "merge" ? "Finished" : "Stopped before reporting";
-    fields.last = x.last.replace(/\bExit\s+null\b/gi, "").trim() || report.replace(/\bExit\s+null\b/gi, "").trim() || fallback;
-  }
+  /* `last` goes out as written: the Builder hides an old dead run by its raw exit line (isZombie), and cleans the words itself. */
   return fields;
 }
 

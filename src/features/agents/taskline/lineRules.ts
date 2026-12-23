@@ -12,6 +12,14 @@
  * - The three looks (compact, expanded, timeline) and the arithmetic each one draws with.
  */
 
+/**
+ * The one switch for Ask Opus (the panel's line, Alt+I and the door in helper/claude/local.ts). Off, C131, 23 Dec 2026: the door
+ * starts a paid Claude run for the Builder page without the pairing token. Before this is true, move the route into the
+ * Helper behind the pairing-token check, count it against the daily token cap, log it, add a cooldown, find claude.exe
+ * with helper/agents/find-claude.ts, and run it in an empty temp folder with no setting sources.
+ */
+export const ASK_OPUS_ON: boolean = false;
+
 export type WorkStatus = "Working" | "Test" | "Ready" | "Open";
 export const WORK_STATUSES: readonly WorkStatus[] = ["Working", "Test", "Ready", "Open"];
 export interface WorkEvent { at: number; iso: string; area: string; code: string; emoji: string; status: WorkStatus; detail: string }
@@ -88,21 +96,24 @@ export function cleanStatus(text = "") {
 }
 
 export function hasCommit(text = "") {
-  return /\b(?:committed|commit(?: sha)?[: ]+[` ]*[a-f0-9]{7,40})\b/i.test(text) && !/\b(?:not|never|nothing) committed\b/i.test(text);
+  return /\b(?:committed|commit(?: sha)?[: ]+[` ]*[a-f0-9]{7,40})\b/i.test(text) && !/(?:\b(?:not|never|nothing|isn['’]t|aren['’]t|wasn['’]t|hasn['’]t|haven['’]t)(?: been| yet| been yet| yet been)?|\bun-?) ?committed\b/i.test(text);
 }
 
 /** A lane marked working with no word for this long has stopped: every worker is cut off at 20 minutes. */
 export const LOST_MS = 25 * 60_000;
-/** What the row's own state says. Null when it says nothing the line can use (then the Work lines and the live turn do). */
+const STOPPED_LINE = /^(Exit \S+$|Stopped before reporting|NEEDS ATTENTION)/;
+const DONE_STATE = /^(done|merge|finished|completed?|committed)$/i, WORK_STATE = /^(work|running|working|busy)$/i;
+/** What the row's own state says. A commit does not finish a lane that is asking something. Null when it says nothing the line can use (then the Work lines and the live turn do). */
 export function statePhase(a: Pick<AgentIn, "state" | "last" | "seen" | "committed" | "status">, now: number): Phase | null {
   const last = a.last ?? "";
-  if (/^(done|merge|finished|completed?|committed)$/i.test(a.state ?? "")) return "returned";
-  const working = /^(work|running|working|busy)$/i.test(a.state ?? "");
+  if (DONE_STATE.test(a.state ?? "")) return "returned";
+  const working = WORK_STATE.test(a.state ?? "");
   if (working && (!a.seen || now - a.seen <= LOST_MS)) return "active";
   if (a.state === "need" && /^READY FOR/i.test(last)) return "check";
-  if (a.committed || hasCommit(last) || hasCommit(a.status)) return "returned";
+  const asks = a.state === "need" && (last.includes("?") || (!!cleanStatus(last) && !hasCommit(last) && !STOPPED_LINE.test(last)));
+  if (!asks && (a.committed || hasCommit(last) || hasCommit(a.status))) return "returned";
   if (working) return "stopped";
-  if (a.state === "need") return /^(Exit \S+$|Stopped before reporting|NEEDS ATTENTION)/.test(last) ? "stopped" : "open";
+  if (a.state === "need") return STOPPED_LINE.test(last) ? "stopped" : "open";
   if (a.state === "park" || a.state === "rest") return "waiting";
   return null;
 }
@@ -114,6 +125,9 @@ export const isExitLine = (last: string | undefined): boolean => EXIT_LINE.test(
 export const isRunningLine = (last: string | undefined): boolean => /^\W*Running\b/i.test(last ?? "");
 /** Nothing runs and nothing was heard for QUIET_MS (a line with no time counts as old). */
 export const isQuiet = (a: Pick<AgentIn, "busy" | "lastAt">, now: number): boolean => !a.busy && now - (a.lastAt ?? 0) >= QUIET_MS;
+/** The same for a "Running …" line: a row marked working gets LOST_MS, as its run writes nothing until it ends. */
+export const isRunQuiet = (a: Pick<AgentIn, "busy" | "lastAt" | "state">, now: number): boolean =>
+  !a.busy && now - (a.lastAt ?? 0) >= (WORK_STATE.test(a.state ?? "") ? LOST_MS : QUIET_MS);
 /** A dead run with nothing to show for it: an old exit line, no turn, no tokens, no Work line. */
 export const isZombie = (a: Pick<AgentIn, "busy" | "last" | "lastAt" | "tokens">, hasWork: boolean, now: number): boolean =>
   !hasWork && !((a.tokens ?? 0) > 0) && isExitLine(a.last) && isQuiet(a, now);
@@ -139,23 +153,26 @@ export function keepAgent(x: ChatIn, codes: ReadonlySet<string>, runBy: string, 
 export function phaseOf(a: Pick<AgentIn, "pending" | "busy" | "last" | "lastAt" | "tokens" | "state" | "seen" | "started" | "committed" | "status" | "toolStatus" | "tasks">, latest: WorkEvent | null, now: number): Phase {
   if (a.busy) return latest?.status === "Test" ? "test" : "active";
   const phase = statePhase(a, now);
-  if (phase === "returned") return phase;
+  if (phase === "returned" && (!latest || DONE_STATE.test(a.state ?? ""))) return phase;
   if (a.pending && !a.started && !a.tokens) return "queued";
   /* A "Running …" line nobody has touched since is not running, whatever its row says. */
-  if ((!latest || (a.seen ?? 0) >= latest.at) && isRunningLine(a.last) && isQuiet(a, now)) return "waiting";
+  if ((!latest || (a.seen ?? 0) >= latest.at) && isRunningLine(a.last) && isRunQuiet(a, now)) return "waiting";
+  /* Its newest Work line asks something: a commit does not answer it. */
+  if (latest?.status === "Open" && phase === "returned") return "open";
+  if (latest?.status === "Test" && phase === "returned" && now - latest.at < QUIET_MS) return "test";
   if (phase && (!latest || (a.seen ?? 0) >= latest.at)) return phase;
   if (!latest) {
     if (isExitLine(a.last)) return isQuiet(a, now) ? "returned" : "open";
     const text = a.status || a.last || "";
     if (/\b(READY FOR|completed?|merged|finished|done)\b/i.test(text)) return "returned";
-    if (/^(running|working|active|testing)\b/i.test(text) || cleanStatus(a.toolStatus)) return "active";
+    if (/^(running|working|active|testing)\b/i.test(text) || isRunningLine(text) || cleanStatus(a.toolStatus)) return "active";
     if (/^exit\s/i.test(text)) return "stopped";
     return a.tokens || a.started || a.status || a.tasks?.some(t => t.done) ? "waiting" : "saved";
   }
   if (latest.status === "Ready") return "returned";
   if (latest.status === "Open") return "open";
   if (now - latest.at < QUIET_MS) return latest.status === "Test" ? "test" : "active";
-  return "waiting";
+  return phase === "returned" ? phase : "waiting";
 }
 
 const RANK: Record<Phase, number> = { active: 0, test: 1, open: 2, stopped: 3, check: 4, waiting: 5, queued: 6, saved: 7, returned: 8 };
@@ -176,7 +193,7 @@ export function lineAgents(agents: readonly AgentIn[], events: readonly WorkEven
     if (seen.has(k)) continue;
     seen.add(k);
     const ev = byCode.get(k) ?? [], latest = ev[ev.length - 1] ?? null;
-    out.push({ ...a, last: isRunningLine(a.last) && isQuiet(a, now) ? QUIET_WORDS : a.last, phase: phaseOf(a, latest, now), events: ev, latest, steer: steerMarks(dirs, a.code), at: Math.max(latest?.at ?? 0, a.lastAt ?? 0, a.seen ?? 0, a.busy ? a.since ?? 0 : 0) });
+    out.push({ ...a, last: isRunningLine(a.last) && isRunQuiet(a, now) ? QUIET_WORDS : a.last, phase: phaseOf(a, latest, now), events: ev, latest, steer: steerMarks(dirs, a.code), at: Math.max(latest?.at ?? 0, a.lastAt ?? 0, a.seen ?? 0, a.busy ? a.since ?? 0 : 0) });
   }
   for (const [k, ev] of byCode) {
     if (seen.has(k)) continue;

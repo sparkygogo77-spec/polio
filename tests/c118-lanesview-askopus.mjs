@@ -1,11 +1,12 @@
 // Covers: helper/claude/local.ts, helper/claude/opus.ts, helper/server/lanes.ts, src/features/agents/taskline/TaskLine.tsx
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { forBuilder } from "../helper/server/lanes.ts";
 import { opusServer } from "../helper/claude/local.ts";
 import { streamOpus, opusArgs } from "../helper/claude/opus.ts";
-import { nextLane, paneKey, lineAgents, lineWords, parseWork, phaseOf } from "../src/features/agents/taskline/lineRules.ts";
+import { ASK_OPUS_ON, keepAgent, nextLane, paneKey, lineAgents, lineWords, parseWork, phaseOf } from "../src/features/agents/taskline/lineRules.ts";
 import { readReply } from "../src/features/agents/taskline/pane.ts";
 
 const now = Date.now();
@@ -13,9 +14,15 @@ const raw = { id: "moon", code: "C112_MOON", state: "need", last: "Exit null", c
 const [worker] = forBuilder({ coordinators: [{ chats: [raw] }] }).coordinators[0].chats;
 assert.deepEqual(worker.tasks, [{ title: "Build", done: true }]);
 assert.equal(worker.status, "Tests passed");
-assert.doesNotMatch(JSON.stringify(worker), /Exit null|pid/i);
+assert.equal(worker.last, "Exit null", "sent as written, so the Builder can tell a dead run");
+assert.doesNotMatch(JSON.stringify({ ...worker, last: "" }), /Exit null|pid/i);
+/* A dead run goes through the Helper's feed and still leaves the view. */
+for (const state of ["need", "work", "done"]) {
+  const [dead] = forBuilder({ coordinators: [{ chats: [{ id: "dead", name: "dead", state, last: "Exit null", lastSeen: new Date(now - 3 * 3600_000).toISOString() }] }] }).coordinators[0].chats;
+  assert.equal(keepAgent(dead, new Set(), "C1", now), false, state);
+}
 const events = parseWork([{ text: "[Work] 🌙 C112_MOON | Working | Exit null", at: new Date(now - 500).toISOString() }]);
-const rows = lineAgents([{ ...worker, kind: "lane", tokens: 42, seen: now },
+const rows = lineAgents([{ ...worker, last: "Committed", kind: "lane", tokens: 42, seen: now },
   { id: "green", kind: "lane", code: "C112_GREEN", state: "work", last: "Exit null" },
   { id: "audit", kind: "lane", code: "C113_UI_AUDIT", state: "need", last: "Which?" }], events, [], now);
 assert.equal(rows.length, 3);
@@ -59,13 +66,27 @@ const server = opusServer(async () => paired, (body, res) => streamOpus(body, re
   child = spawn(process.execPath, ["-e", fake, "--", ...opusArgs], { shell: false, windowsHide: true });
   exited = once(child, "close");
   return child;
-}));
+}), true);
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const url = "http://127.0.0.1:" + server.address().port + "/ask-opus";
 const post = (prompt, origin = "https://polio-two.vercel.app", signal) => fetch(url, {
   method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ prompt }), signal,
 });
+/* Held back: with the switch as shipped the door refuses even the paired Builder, and starts nothing. */
+assert.equal(ASK_OPUS_ON, false);
+const shut = opusServer(async () => true, () => assert.fail("a held-back door started a run"));
+shut.listen(0, "127.0.0.1");
+await once(shut, "listening");
+for (const method of ["POST", "OPTIONS"]) {
+  const r = await fetch("http://127.0.0.1:" + shut.address().port + "/ask-opus", { method, headers: { origin: "https://polio-two.vercel.app", "content-type": "application/json" }, body: method === "POST" ? '{"prompt":"hi"}' : undefined });
+  assert.equal(r.status, 403);
+}
+shut.closeAllConnections();
+shut.close();
+const tools = readFileSync(new URL("../src/features/agents/taskline/AskOpus.tsx", import.meta.url), "utf8");
+assert.match(tools, /ASK_OPUS_ON \? <Button[^\n]*Ask Opus<\/Button> : null/);
+assert.match(tools, /ASK_OPUS_ON \? <div[^\n]*<AskOpus /);
 try {
   assert.equal((await post("hi")).status, 403);
   paired = true;
