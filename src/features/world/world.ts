@@ -62,12 +62,21 @@ function search(x: number, z: number, reach: number, ok: (x: number, z: number) 
 // setWorld anchors the first walker at (0,0), with the person and anvil nearby.
 // Keep the land start clear, grading the bank down one block per column into a lake.
 const START = 6;
-export function worldTrees(ground: Ground, cx: number, cz: number, seed: number) {
-  return treesOf(ground, cx, cz, seed).filter(t => ground !== "land" || Math.hypot(t.x, t.z) > START + 3);
+export type TreeZone = { minX: number; maxX: number; minZ: number; maxZ: number };
+
+export function inTreeZone(zones: readonly TreeZone[], x: number, z: number, size = 1) {
+  return zones.some(b => x < b.maxX && x + size > b.minX && z < b.maxZ && z + size > b.minZ);
+}
+
+export function worldTrees(ground: Ground, cx: number, cz: number, seed: number, zones?: readonly TreeZone[]) {
+  const trees = treesOf(ground, cx, cz, seed).filter(t => ground !== "land" || Math.hypot(t.x, t.z) > START + 3);
+  if (!zones?.length) return trees;
+  const inside = ([x, , z]: [number, number, number]) => inTreeZone(zones, x, z);
+  return trees.filter(t => !t.logs.some(inside) && !t.leaves.some(inside));
 }
 
 /** The endless seeded world (sea or land) as a World. */
-export function genWorld(ground: Ground, seed = 5): World {
+export function genWorld(ground: Ground, seed = 5, clearZones?: () => readonly TreeZone[]): World {
   const surface = ground === "sea" ? 0 : LAND_WATER;
   const h = (x: number, z: number) => {
     const i = fl(x), k = fl(z), raw = genHeightAt(ground, i, k, seed);
@@ -77,12 +86,15 @@ export function genWorld(ground: Ground, seed = 5): World {
   const waterAt = (x: number, z: number) => h(x, z) < surface ? surface : null;
   // Play indexes logs and leaves as blocks. Check those same cells before placing a body.
   let lastX = NaN, lastZ = NaN, trees: ReturnType<typeof worldTrees> = [];
+  let lastZones: readonly TreeZone[] | undefined;
   const canStand = (x: number, z: number) => {
     const top = h(x, z);
     if (top <= surface + 0.5) return false;
     const cx = fl(x / CHUNK), cz = fl(z / CHUNK);
-    if (cx !== lastX || cz !== lastZ) {
-      trees = worldTrees(ground, cx, cz, seed);
+    const zones = clearZones?.();
+    if (cx !== lastX || cz !== lastZ || zones !== lastZones) {
+      trees = worldTrees(ground, cx, cz, seed, zones);
+      lastZones = zones;
       lastX = cx; lastZ = cz;
     }
     const overlaps = ([i, y, k]: [number, number, number]) => i === fl(x) && k === fl(z) && y >= top && y < top + 2;

@@ -12,7 +12,12 @@ export type Where = "anvil" | "ground" | "pond" | "place";
 const pathOf = (url: string) => { try { return new URL(url, "http://x").searchParams.get("path") ?? url; } catch { return url; } };
 export const isDuel = (url: string) => /(^|[\\/])_duels[\\/]/i.test(decodeURIComponent(pathOf(url)));
 export const isPond = (url: string) => isDuel(url) && /croc/i.test(decodeURIComponent(pathOf(url)));
-export const isSeaVessel = (url: string) => /hijacked|superyacht|yacht|cruise|battleship|warship|galleon|boat/i.test(decodeURIComponent(pathOf(url)));
+export const VESSEL_MARGIN = 4;
+export function isSeaVessel(url: string) {
+  let path = pathOf(url);
+  try { path = decodeURIComponent(path); } catch { /* A literal percent in a file name. */ }
+  return /hijacked|superyacht|yacht|cruise|battleship|warship|galleon|boat/i.test(path);
+}
 /** "…/_duels/duel_trex_mammoth.glb" → "trex_mammoth". */
 export const fightOf = (url: string): string | null => (isDuel(url) ? (/duel_([a-z0-9_]+?)\.glb/i.exec(decodeURIComponent(pathOf(url)))?.[1]?.toLowerCase() ?? null) : null);
 export function whereOf(items: readonly { name: string; url: string; clip?: string; sound?: string }[]): Where {
@@ -71,7 +76,7 @@ export const ringR = (a: Arena, n: number) => Math.ceil(Math.max((n * a.gap) / (
 /** Where each option stands, facing out: the fight's +x runs along `out`, so it lies across the ring, never along it. */
 export const spotsOf = (a: Arena, n: number): Ledge[] => { const R = ringR(a, n); return Array.from({ length: n }, (_, i) => { const out = (i / n) * Math.PI * 2 + 0.2; return { x: Math.cos(out) * R, z: Math.sin(out) * R, out, reach: a.reach, mid: 0 }; }); };
 /** How far the place reaches past the ring before it eases back into the land. */
-export const clearR = (a: Arena, n: number) => ringR(a, n) + Math.max(6, a.reach * 0.6);
+export const clearR = (a: Arena, n: number) => ringR(a, n) + (a.id === "hijacked_sea" ? a.reach + VESSEL_MARGIN : Math.max(6, a.reach * 0.6));
 
 /** A spot of the seeded world whose land round it, out to `r`, is the fight's own: level for a land fight, deep for the sea. */
 export function arenaSpot(a: Arena, seed: number, r: number): { x: number; z: number } {
@@ -104,7 +109,9 @@ export function arenaSpot(a: Arena, seed: number, r: number): { x: number; z: nu
 
 /** The land of a fight: its own biome, a clearing (or open water) in the middle of it. The middle is the sandbox's 0, 0. */
 export function arenaPlace(a: Arena, n: number, seed = 11): GenPlace & { level: number } {
-  const C = clearR(a, n), size = Math.min(256, Math.ceil(2 * (C + 30) / 16) * 16), at = arenaSpot(a, seed, C);
+  const C = clearR(a, n), at = arenaSpot(a, seed, C);
+  // The outermost hull must fit even when a large ring exceeds the usual 256-block cutout.
+  const size = a.id === "hijacked_sea" ? Math.ceil(C / 8) * 16 : Math.min(256, Math.ceil(2 * (C + 30) / 16) * 16);
   const f = generatePlace(seed, at.x, at.z, size, { id: `arena_${a.id}_${n}_${seed}`, name: a.name });
   if (a.sea) {
     /* Guarantee open deep ocean across the entire vessel basin so no yacht/boat ever beaches on shore or islands */
@@ -113,7 +120,12 @@ export function arenaPlace(a: Arena, n: number, seed = 11): GenPlace & { level: 
     const air = pid("air"), water = pid("water"), sand = pid("sand"), gravel = pid("gravel");
     const seaJ = Math.max(4, Math.min(f.h - 2, f.sea - f.y0));
     const bedJ = Math.max(1, seaJ - 10);
+    const vegetation = f.palette.map(name => /leaves|log|tree|grass|_(wood|stem)$/.test(name));
     for (let k = 0; k < f.d; k++) for (let i = 0; i < f.w; i++) {
+      if (a.id === "hijacked_sea") for (let j = 0; j <= bedJ; j++) {
+        const q = idx(i, j, k);
+        if (vegetation[f.cells[q]!]) f.cells[q] = sand;
+      }
       for (let j = seaJ + 1; j < f.h; j++) f.cells[idx(i, j, k)] = air;
       for (let j = bedJ + 1; j <= seaJ; j++) f.cells[idx(i, j, k)] = water;
       const topBed = f.cells[idx(i, bedJ, k)]!;

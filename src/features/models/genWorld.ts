@@ -12,7 +12,7 @@ import * as THREE from "three";
 import { CHUNK, COLOURS, LAND_WATER, RADIUS, blockAt, chunksAround, plantsOf, type Ground } from "@/features/creatures/terrain";
 import { BLOCK_SHADED, FLOWERS, GRASS_BLOCK, LOG_BOX, blockMaterial, flowerMaterial, leafMaterial } from "./mcLook";
 import { LOOK } from "./gameLook";
-import { genWorld, worldTrees, type World } from "@/features/world/world";
+import { genWorld, inTreeZone, worldTrees, type TreeZone, type World } from "@/features/world/world";
 import { CROSS, WATER_TOP, dropChunk, plantMaterial, waterMaterial, wobble } from "@/features/world/mesh";
 /* 🌍 ONEWORLD: the water look and the plant cross live once in `world/mesh.ts` (placeWorld.ts shares them) */
 export { WATER, waterMaterial } from "@/features/world/mesh";
@@ -51,6 +51,21 @@ export class GenWorld {
 
   /** 🌍 ONEWORLD: the one World this draws (the player and the creatures ask it). */
   readonly world: World;
+  private clearZones: readonly TreeZone[] = [];
+
+  /** Trees (including their crowns) stay within their owning chunk in treesOf.
+   * Revisit both footprints so moving or removing a hull restores the old forest. */
+  setClearZones(zones: readonly TreeZone[]) {
+    const previous = this.clearZones;
+    this.clearZones = zones;
+    for (const [key, chunk] of this.chunks) {
+      const [cx, cz] = key.split(",").map(Number) as [number, number];
+      const x = cx * CHUNK, z = cz * CHUNK;
+      if (!inTreeZone(previous, x, z, CHUNK) && !inTreeZone(zones, x, z, CHUNK)) continue;
+      this.drop(chunk);
+      this.add(key);
+    }
+  }
 
   constructor(readonly ground: Ground, readonly seed = builderSeed, private readonly preview = false) {
     // In the held-item yard the world scrolls around the player at the origin.
@@ -70,7 +85,7 @@ export class GenWorld {
           #include <project_vertex>`);
       };
     }
-    this.world = genWorld(ground, seed);
+    this.world = genWorld(ground, seed, () => this.clearZones);
     this.group.name = `gen_${ground}`;
     /* 🌊 SIMVIEW3: the land has lakes; their top (the water squares are built per chunk, 🌍 SANDWORLD) */
     this.surface = ground === "sea" ? 0 : LAND_WATER;
@@ -182,7 +197,7 @@ export class GenWorld {
       wm.receiveShadow = true; wm.castShadow = false; wm.renderOrder = 1; wm.computeBoundingSphere(); wm.name = "gen_water";
       g.add(wm);
     }
-    const trees = worldTrees(this.ground, cx, cz, this.seed);
+    const trees = worldTrees(this.ground, cx, cz, this.seed, this.clearZones);
     if (trees.length) {
       const logN = trees.reduce((s, t) => s + t.logs.length, 0), leafN = trees.reduce((s, t) => s + t.leaves.length, 0);
       const logs = new THREE.InstancedMesh(LOG_BOX, this.blockMat, logN), leaves = new THREE.InstancedMesh(BLOCK_SHADED, this.leafMat, leafN);
