@@ -2,39 +2,29 @@
 /**
  * 🏠 HOMEFIX 3 (J, 17 Dec 2026): Home's Models tab. Every model a chat has made for him (each picture round's
  * take with a model file), cleanly categorized, searchable, and sortable (Newest, Top rated, Unrated, A–Z).
- * One press leaves Home and opens it in the sandbox, on the anvil, the way a round's ▶ Sandbox does.
+ * One press leaves Home and opens it in the sandbox: with its round while that is open, by itself once it closed (`openModel.ts`).
  */
 import { constructs, showConstruct } from "./constructs";
 import * as React from "react";
 import { Box, RefreshCw, Search } from "lucide-react";
 import { readLanes, useLive } from "@/features/agents/feed";
 import { agoOf, pictureUrl, type Decision, type DecisionOption, type LanesFeed, type PictureRound, type RoundOption } from "@/features/agents/lanes";
-import { publish } from "@/core/toasts/store";
 import { modelTake } from "@/features/agents/shownOption";
 import { HELPER_ORIGIN } from "@/features/agents/context";
-import { askRoundFor } from "@/features/sandrounds/store";
 import { useDrafts } from "@/features/verdict/drafts";
 import { useVerdicts } from "@/features/verdict/verdictStore";
 import { scoreColour } from "@/features/verdict/verdictRules";
 import { AskPic } from "@/features/rounds/AskPic";
+import { categoryOf, type HomeCategory } from "./category";
+import { openHomeModel } from "./openModel";
 import { leaveHome } from "./store";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)", SANS = "Inter, system-ui, sans-serif";
 
-export type HomeCategory = "Doom" | "Guns" | "Mobs" | "Lanterns & Rings" | "Other";
 export type HomeSort = "newest" | "top" | "unrated" | "az";
 export type HomeModel = { id: string; round: string; lane: string; category: HomeCategory; key: string; name: string; picture: string; /** When it was posted; 0 when nothing says. */ at: number; option: RoundOption | DecisionOption };
 
 const CATEGORIES: readonly ("All" | HomeCategory)[] = ["All", "Doom", "Guns", "Mobs", "Lanterns & Rings", "Other"];
-
-export function categoryOf(roundId: string, lane: string, title: string, modelName: string, url: string): HomeCategory {
-  const s = `${roundId} ${lane} ${title} ${modelName} ${url}`.toLowerCase();
-  if (/\bdoom|monarch|doombot|latveria/.test(s)) return "Doom";
-  if (/\bgun|m16|m14|mp40|mp5|mp7|ak74|ak47|olympia|rifle|smg|shotgun|pistol|sniper|ammo|sight|scope|b23r|galil|ballista|dsr|scar|famas|spas|deagle|an94|thompson|garand|krig|xm4|maddox|stg|peacekeeper|raygun|1911|magnum|revolver|python|fiveseven/.test(s)) return "Guns";
-  if (/\bring|lantern|battery|oathe|oath|construct/.test(s)) return "Lanterns & Rings";
-  if (/\bmob|cthulhu|lizard|mammoth|wolf|trex|bigfoot|spider|warden|bull|dragon|zombie|creature|kraken|megalodon|orca|whale|shark|sea/.test(s)) return "Mobs";
-  return "Other";
-}
 
 /** Every take with a model file, from rounds and questions, newest first and the undated last. One per model file. */
 export function modelsOf(rounds: readonly PictureRound[], questions: readonly Decision[] = []): HomeModel[] {
@@ -77,18 +67,6 @@ function useScore(): (m: HomeModel) => number | null {
     };
     return pick(drafts as never) ?? pick(went as never);
   }, [drafts, went]);
-}
-
-/** Opens one take the way a round's ▶ Sandbox does: the round in the sandbox, this one on the anvil. */
-async function openModel(m: HomeModel) {
-  let said = "";
-  try {
-    const { openAllTakes } = await import("@/features/agents/RoundSwap");
-    said = openAllTakes([m.option as never]);
-    if (!said) askRoundFor(m.round, m.key);
-  } catch (e) { said = e instanceof Error && e.message ? e.message : "Reload the page and try again."; }
-  /* Home has closed by now, so the reason goes in a toast over the sandbox. */
-  if (said) publish({ key: "home:model-open", source: "home", level: "error", title: `${m.name} did not open`, body: said, toast: { durationMs: 10_000 }, action: { label: "Try again", onClick: () => void openModel(m) } });
 }
 
 export function ModelsPane() {
@@ -138,7 +116,7 @@ export function ModelsPane() {
     return [...buckets.entries()].map(([label, items]) => ({ label, items }));
   }, [sorted, grouped, cat]);
 
-  const go = (m: HomeModel) => leaveHome(() => void openModel(m));
+  const go = (m: HomeModel) => leaveHome(() => void openHomeModel(m));
   const shelf = <div data-constructs="" className="flex flex-wrap items-center gap-2 rounded-xl p-2" style={{background:"#10251f", border:"1px solid #275845"}}>
     <strong style={{fontSize:12,color:"#b6f5d2"}}>Lantern constructs</strong>
     {constructs.map(([key, name]) => <button key={key} type="button" onClick={() => showConstruct(key)}

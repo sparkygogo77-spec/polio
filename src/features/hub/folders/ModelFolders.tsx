@@ -43,12 +43,12 @@ export function changeFiles(mod: string, fn: (f: Files) => Files) {
 }
 export const openFolder = (mod: string, id: string | null) => useModelFiles.setState((s) => ({ open: { ...s.open, [mod]: id } }));
 
-/** The mod's folders (made on the first visit that has models), the folder open now, and what sits where. */
+/** The mod's folders (made on the first visit that has models; a new kind's when it first shows up), the folder open now, and what sits where. */
 export function useModFiles<T extends Thing>(mod: string, things: readonly T[]) {
   const files = useModelFiles((s) => s.files[mod]) ?? EMPTY;
   const wanted = useModelFiles((s) => s.open[mod] ?? null);
   React.useEffect(() => { filesOf(mod); }, [mod]);
-  React.useEffect(() => { if (things.length && !filesOf(mod).seeded) changeFiles(mod, (f) => seed(f, things)); }, [mod, things]);
+  React.useEffect(() => { if (things.length) changeFiles(mod, (f) => seed(f, things)); }, [mod, things]);
   /* A folder that went (deleted, or a first-visit one left empty) opens its nearest folder still there. */
   const shown = (id: string | null): boolean => id == null || foldersIn(files, files.folders.find((f) => f.id === id)?.parent ?? null, things).some((f) => f.id === id);
   let open = wanted;

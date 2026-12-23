@@ -13,6 +13,7 @@
  * Import-free apart from the kinds (also import-free): a Node test reads it.
  */
 import { COLOURS, KINDS, kindOf, type ThingKind } from "../polish/kinds.ts";
+import type { Shelf } from "../polish/shelf.ts";
 
 export type Folder = {
   id: string;
@@ -22,8 +23,10 @@ export type Folder = {
   auto?: string;
   at: number;
 };
-export type Files = { v: 1; seeded: boolean; folders: Folder[]; place: Record<string, string | null> };
-export type Thing = { id: string; name: string; kind?: string; path?: string };
+export type Files = { v: 1; seeded: boolean; folders: Folder[]; place: Record<string, string | null>; /** the kinds that have had their folder made, so one J deleted never comes back */ kinds?: string[] };
+export type Thing = { id: string; name: string; kind?: string; path?: string; shelf?: Shelf };
+/** What `kinds` was for files kept before it was written down: every kind there was then. */
+const FIRST_KINDS: readonly string[] = ["lantern", "ring", "construct", "forge", "relic", "creature", "other"];
 
 export const EMPTY: Files = { v: 1, seeded: false, folders: [], place: {} };
 export const ROOT_NAME = "All models";
@@ -36,6 +39,7 @@ export function readFiles(raw: string | null): Files {
       v: 1, seeded: !!j.seeded,
       folders: j.folders.filter((f) => f && typeof f.id === "string" && typeof f.name === "string").map((f) => ({ id: f.id, name: f.name, parent: f.parent ?? null, at: f.at ?? 0, ...(f.auto ? { auto: f.auto } : {}) })),
       place: j.place && typeof j.place === "object" ? { ...j.place } : {},
+      ...(Array.isArray(j.kinds) ? { kinds: j.kinds.filter((k) => typeof k === "string") } : {}),
     };
   } catch { return { ...EMPTY }; }
 }
@@ -49,9 +53,12 @@ const colourLabel = (c: string) => COLOURS.find((x) => x.id === c)?.label ?? c;
 /**
  * The first visit: one folder per kind the mod has (Lanterns, Constructs, Creatures …) and, inside a kind, one per colour
  * two or more of its models share (Red, Green …). Only when there are two kinds or more (one kind needs no folders).
+ * After that, a kind the mod did not have before gets its folder once (SHELF: Guns, Places and Experiments, which used to
+ * sit in Creatures); nothing else is touched. The same `files` comes back when there is nothing to make.
  */
 export function seed(files: Files, things: readonly Thing[], now = Date.now()): Files {
-  if (files.seeded) return files;
+  if (!things.length) return files;
+  const known = files.seeded ? new Set(files.kinds ?? FIRST_KINDS) : new Set<string>();
   const kinds = new Map<ThingKind, Map<string, number>>();
   for (const t of things) {
     const k = kindOf(t);
@@ -59,22 +66,21 @@ export function seed(files: Files, things: readonly Thing[], now = Date.now()): 
     if (k.colour) cols.set(k.colour, (cols.get(k.colour) ?? 0) + 1);
     kinds.set(k.kind, cols);
   }
-  if (!things.length) return files;
+  const fresh = KINDS.filter((k) => kinds.has(k.id) && !known.has(k.id));
+  if (kinds.size < 2) return files.seeded ? files : { ...files, seeded: true, kinds: [] };
+  if (files.seeded && !fresh.length) return files;
   const folders = [...files.folders];
-  if (kinds.size >= 2) {
-    for (const k of KINDS) {
-      const cols = kinds.get(k.id);
-      if (!cols) continue;
-      const kid = `auto-${k.id}`;
-      if (!folders.some((f) => f.id === kid)) folders.push({ id: kid, name: many(k.id), parent: null, auto: `kind:${k.id}`, at: now });
-      for (const c of COLOURS) {
-        if ((cols.get(c.id) ?? 0) < 2) continue;
-        const cid = `auto-${k.id}-${c.id}`;
-        if (!folders.some((f) => f.id === cid)) folders.push({ id: cid, name: colourLabel(c.id), parent: kid, auto: `colour:${k.id}:${c.id}`, at: now });
-      }
+  for (const k of fresh) {
+    const cols = kinds.get(k.id)!;
+    const kid = `auto-${k.id}`;
+    if (!folders.some((f) => f.id === kid)) folders.push({ id: kid, name: many(k.id), parent: null, auto: `kind:${k.id}`, at: now });
+    for (const c of COLOURS) {
+      if ((cols.get(c.id) ?? 0) < 2) continue;
+      const cid = `auto-${k.id}-${c.id}`;
+      if (!folders.some((f) => f.id === cid)) folders.push({ id: cid, name: colourLabel(c.id), parent: kid, auto: `colour:${k.id}:${c.id}`, at: now });
     }
   }
-  return { ...files, seeded: true, folders };
+  return { ...files, seeded: true, folders, kinds: [...known, ...fresh.map((k) => k.id)] };
 }
 
 /** The folder a model sits in (null: the top). */
