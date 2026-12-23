@@ -15,7 +15,8 @@
  *   · `check()` is the keeper: a guard whose last look is older than three of its slowest gaps has died (its timer
  *     gone, its reader stuck) and is started again at once. "started" is said for that one check only.
  */
-import { spawn, execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { chatSessions, readSeats, type ProgramProcess } from "./programs.ts";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { cpus, freemem, homedir, totalmem } from "node:os";
 import { dirname, join } from "node:path";
@@ -40,7 +41,8 @@ export type GuardView = {
 
 export type GuardDeps = {
   /** The PC's processes and sockets now; null when they could not be read. */
-  read(): Promise<{ procs: Proc[]; socks: Sock[]; freeCommitMb?: number } | null>;
+  read(all?: boolean): Promise<{ procs: Proc[]; socks: Sock[]; freeCommitMb?: number } | null>;
+  seatsFile?: string;
   sessions(): Session[];
   labels(): Label[];
   memory(): { freeMb: number; totalMb: number };
@@ -75,6 +77,7 @@ export class PcGuard {
   private readonly stopped: { at: string; why: string }[] = [];
   /** The chat programs the last look saw (pids), so a live read knows a pid is still that chat. */
   private chatPids = new Set<number>();
+  private programs: ProgramProcess[] = [];
   /** 🛑 RUNSTOP: pids J stopped since the last look: off the list at once, not at the next look. */
   private handStopped = new Set<number>();
   private readonly live: LiveLoad | null;
@@ -101,10 +104,20 @@ export class PcGuard {
   }
 
   /** 📈 TOKENRISE2: each chat program (sessions read now) with the jobs the last look saw it own. */
-  trees(): ChatTree[] { return chatTrees(this.deps.sessions(), this.jobs, this.chatPids); }
+  private sessions() {
+    const sessions = this.deps.sessions();
+    return this.lastLook ? chatSessions(this.programs, sessions, readSeats(this.deps.seatsFile)) : sessions;
+  }
+  trees(): ChatTree[] { return chatTrees(this.sessions(), this.jobs, this.chatPids); }
+  /** An explicit control request needs current ancestry, even through programs the periodic guard skips. */
+  async scanLanes() {
+    const read = await this.deps.read(true);
+    if (!read) return null;
+    return { ...read, now: this.deps.clock(), sessions: this.deps.sessions(), labels: this.deps.labels(), helpers: this.deps.helpers };
+  }
   /** 🛑 RUNSTOP: every chat's status file read now, the chat pids the last look saw alive (null before one), and the pids J just stopped. */
   liveChats(): { sessions: (Session & { helpers?: number })[]; alive: Set<number> | null; gone: Set<number> } {
-    const sessions = this.deps.sessions().map((s) => (s.status === "idle" && s.sessionId && this.deps.helpers ? { ...s, helpers: this.deps.helpers(s.sessionId) } : s));
+    const sessions = this.sessions().map((s) => (s.status === "idle" && s.sessionId && this.deps.helpers ? { ...s, helpers: this.deps.helpers(s.sessionId) } : s));
     return { sessions, alive: this.lastLook ? new Set(this.chatPids) : null, gone: new Set(this.handStopped) };
   }
   /** 🛑 RUNSTOP: J stopped this pid (POST /lanes/chats/stop): gone from the list and the jobs now. */
@@ -134,17 +147,21 @@ export class PcGuard {
       // while RAM still looked fine, and commit is what runs out first with a small page file
       const mem = this.deps.memory();
       this.free = { totalMb: mem.totalMb, freeMb: read.freeCommitMb && read.freeCommitMb > 0 ? Math.min(mem.freeMb, read.freeCommitMb) : mem.freeMb };
-      const snap: Snapshot = { now, procs: read.procs, socks: read.socks, sessions: this.deps.sessions(), labels: this.deps.labels(), ...this.free, alive: this.deps.alive };
+      const seats = readSeats(this.deps.seatsFile);
+      this.programs = read.procs.filter(isChatProgram);
+      const sessions = chatSessions(this.programs, this.deps.sessions(), seats);
+      const snap: Snapshot = { now, procs: read.procs, socks: read.socks, sessions, labels: this.deps.labels(), ...this.free, alive: this.deps.alive };
       const d = decide(snap, this.memo, { ...this.cfg, memFloorMb: floor });
       if (d.paused !== this.memo.paused) this.deps.log(d.paused ? `PAUSE heavy starts: ${this.free.freeMb} MB free, floor ${floor} MB` : `RESUME heavy starts: ${this.free.freeMb} MB free`);
       this.memo = d.memo;
-      this.chatPids = new Set(read.procs.filter(isChatProgram).map((p) => p.pid));
+      this.chatPids = new Set(this.programs.map((p) => p.pid));
       // a pid J stopped stays off the list until a look no longer sees it (a look begun before the stop still did)
       for (const pid of this.handStopped) if (!read.procs.some((p) => p.pid === pid)) this.handStopped.delete(pid);
       for (const pid of this.handStopped) this.chatPids.delete(pid);
       const byPid = new Map(read.procs.map((p) => [p.pid, p]));
       for (const s of d.stops) {
         const job = d.jobs.find((j) => j.key === s.key)!;
+        if (!seats.readable || sessions.some((c) => c.coord && job.up.includes(c.pid)) || job.pids.some((pid) => seats.matches({ pid }))) continue;
         const top = byPid.get(s.pid);
         if (!top || `${s.kind}:${top.pid}@${top.startMs}` !== s.key) continue;
         const ok = await this.deps.stop(s.pid);
@@ -236,8 +253,9 @@ export class PcGuard {
     const byPid = new Map(snap.procs.map((p) => [p.pid, p]));
     const chats = snap.sessions.filter((s) => byPid.has(s.pid)).map((s) => {
       const p = byPid.get(s.pid)!;
+      const { kind, coord } = s as Session & { kind?: string; coord?: boolean };
       return {
-        pid: s.pid, chat: s.chat, name: s.name, status: s.status, idleMin: s.status === "idle" && s.since ? Math.floor((now - s.since) / 60_000) : 0,
+        pid: s.pid, kind, coord, chat: s.chat, name: s.name, status: s.status, idleMin: s.status === "idle" && s.since ? Math.floor((now - s.since) / 60_000) : 0,
         mb: p.mb, running: snap.procs.filter((k) => k.ppid === s.pid && k.startMs >= p.startMs && !/^conhost\.exe$/i.test(k.name)).map((k) => k.name),
         startedAt: p.startMs ? new Date(p.startMs).toISOString() : null, stopsAt: null,
       };
@@ -274,10 +292,8 @@ export function jobRows(jobs: Job[], byPid: Map<number, Proc>, now: number): Job
 
 /* ------------------------------------------------------------ the real PC */
 
-/* ♊ GEMREVIEW2: Get-Process names (one cached snapshot, pc/read.ts#snapshot) in place of a WQL filter over every
-   program each look; the same programs are kept: headless browsers only, Claude Code's own claude.exe only. */
-export const LOOK_NAMES = ["node", "bash", "sh", "cmd", "powershell", "pwsh", "java", "javaw", "headless_shell", "chrome-headless-shell", "chrome", "chromium", "msedge", "claude"];
-const KEEP = `($_.Name -notmatch '^(chrome|chromium|msedge)\\.exe$' -or $_.CommandLine -like '*--headless*') -and ($_.Name -ne 'claude.exe' -or $_.ExecutablePath -like '*claude-code*')`;
+export const LOOK_NAMES = ["node", "bash", "sh", "cmd", "powershell", "pwsh", "java", "javaw", "headless_shell", "chrome-headless-shell", "chrome", "chromium", "msedge", "firefox", "claude", "codex"];
+const KEEP = `$all -or $_.Name -notmatch '^(chrome|chromium|msedge|firefox)\\.exe$' -or $_.CommandLine -like '*-headless*'`;
 const PS_LOOP = `
 $ErrorActionPreference = 'SilentlyContinue'
 while ($null -ne ($line = [Console]::In.ReadLine())) {
@@ -292,10 +308,19 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     [Console]::Out.Flush()
     continue
   }
-  ${snapshot(LOOK_NAMES)}
+  $all = $line -eq 'all'
+  if ($all) {
+    try {
+      $snap = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,CreationDate,WorkingSetSize -ErrorAction Stop)
+      if ($snap.ProcessId -notcontains $PID) { throw 'partial' }
+    } catch { [Console]::Out.WriteLine('{"failed":true}'); continue }
+  } else {
+    ${snapshot(LOOK_NAMES)}
+  }
   $p = @($snap | Where-Object { ${KEEP} } | ForEach-Object {
     $c = $_.CreationDate
-    @{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; name = $_.Name; path = $_.ExecutablePath; cmd = $_.CommandLine;
+    $details = -not $all -or $_.Name -match '^(${LOOK_NAMES.join("|")})\\.exe$'
+    @{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; name = $_.Name; path = $(if ($details) { $_.ExecutablePath }); cmd = $(if ($details) { $_.CommandLine });
        mb = [int]($_.WorkingSetSize / 1MB); cpuMs = [int64](($_.KernelModeTime + $_.UserModeTime) / 10000);
        startMs = $(if ($c) { ([DateTimeOffset]$c).ToUnixTimeMilliseconds() } else { 0 }) }
   })
@@ -348,12 +373,13 @@ export function windowsReader() {
         return list(w.load).filter((x) => x && Number.isInteger(x.pid)).map((x) => ({ pid: x.pid, name: String(x.name ?? ""), mb: Number(x.mb) || 0, cpuMs: Number(x.cpuMs) || 0 }));
       } catch { return null; }
     },
-    async read(): Promise<{ procs: Proc[]; socks: Sock[]; freeCommitMb?: number } | null> {
+    async read(all = false): Promise<{ procs: Proc[]; socks: Sock[]; freeCommitMb?: number } | null> {
       if (process.platform !== "win32") return null;
-      const line = await ask("read");
+      const line = await ask(all ? "all" : "read");
       if (!line) return null;
       try {
         const w = parsePs(line) as { procs?: Proc[] | Proc; socks?: Sock[] | Sock; freeCommitMb?: number };
+        if (!w.procs) return null;
         return { procs: list(w.procs).map((p) => ({ ...p, cmd: p.cmd ?? null, path: p.path ?? null })), socks: list(w.socks), freeCommitMb: typeof w.freeCommitMb === "number" ? w.freeCommitMb : undefined };
       } catch { return null; }
     },
@@ -424,7 +450,8 @@ export function realGuard(agentsDir: string): PcGuard {
   const limitsFile = join(agentsDir, "limits.json");
   let limits = readGuardLimits(limitsFile), limitsAt = 0;
   return new PcGuard({
-    read: () => reader.read(),
+    read: (all) => reader.read(all),
+    seatsFile: join(dirname(agentsDir), "handovers", "seats.json"),
     sessions: () => readSessions(),
     labels: () => readLabels(running),
     memory: () => ({ freeMb: Math.round(freemem() / 1048576), totalMb: Math.round(totalmem() / 1048576) }),

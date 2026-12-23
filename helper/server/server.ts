@@ -87,6 +87,9 @@ import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } 
 import type { SelfUpdate } from "./selfUpdate.ts";
 import type { LagStatus } from "./liveLag.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
+import { timingSafeEqual } from "node:crypto";
+import { pcLaneControl } from "./pcLanes.ts";
+import type { Apply } from "../pcguard/control.ts";
 import { Reader } from "./reads/reader.ts";
 import type { JobName } from "./reads/jobs.ts";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
@@ -111,7 +114,7 @@ import { readScenes, saveScene, SCENE_MAX_BODY } from "./scenes.ts";
 import { readMobs, saveMobs } from "./mobs.ts";
 import { handlePack } from "../pack/route.ts";
 import { benchRoute } from "./bench.ts";
-import { limitsFileFor, readLimits, setLimit } from "./limits.ts";
+import { limitsFileFor, readLimits, readUsageLimits, setLimit } from "./limits.ts";
 import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, freshen, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
 import type { Pairing } from "./pairing.ts";
 import type { LookRead } from "./looks.ts";
@@ -250,7 +253,9 @@ export async function startHelperServer(opts: {
   /** 🧹 SWEEP: `keep` has this Helper look every minute that the idle watch is running (main.ts sets it); the rest are a test's stand-ins. */
   chats?: { keep?: boolean; start?: Starter; stopper?: StopDeps };
   /** 🛡 PCGUARD: the Helper's own stopper and heavy-job line (helper/pcguard); /lanes/chats says it is on, /guard/* asks it. */
-  guard?: Pick<PcGuard, "check" | "view" | "queue"> & Partial<Pick<PcGuard, "load" | "liveChats" | "forget">>;
+  guard?: Pick<PcGuard, "check" | "view" | "queue"> & Partial<Pick<PcGuard, "load" | "liveChats" | "forget" | "scanLanes">>;
+  coordinatorToken?: string;
+  applyProcesses?: Apply;
   /** The PC reader behind "Everything Claude is doing" (helper/pc/watch.ts); without it /api/pc/* says so. */
   pc?: PcReader;
   /** Which Helper this is (helper/install/version.ts); GET /health says it, so an old one shows. */
@@ -281,6 +286,10 @@ export async function startHelperServer(opts: {
   const removeGate = new RemoveGate();
   let removing = false;
   const builder = opts.builderOrigin ?? BUILDER_ORIGIN;
+  const coordinatorToken = Buffer.from(opts.coordinatorToken ?? process.env.POLIO_COORDINATOR_TOKEN ?? "");
+  const pc = opts.lanes && opts.guard?.scanLanes && process.env.POLIO_HELPER_TRIAL !== "1"
+    ? pcLaneControl(opts.lanes.file, { scanLanes: () => opts.guard!.scanLanes!(), forget: (pid) => opts.guard!.forget?.(pid) }, opts.applyProcesses)
+    : null;
   let port = opts.port ?? HELPER_PORT;
   const extraOrigins = new Set((opts.extraBuilderOrigins ?? []).filter((o) => /^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(o)));
   const testServersFile = opts.lanes ? join(dirname(opts.lanes.file), "sessions", "test-servers.json") : null;
@@ -382,6 +391,24 @@ export async function startHelperServer(opts: {
     const reqBuilder = isPage && typeof req.headers.origin === "string" ? req.headers.origin : builder;
     const path = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).pathname;
     const method = req.method ?? "GET";
+    // No CORS or preview grants here. The dock uses its pairing, a local CLI uses a bearer without Origin.
+    if (path === "/lanes/all-pc" || path === "/lanes/all-pc/control") {
+      const site = req.headers["sec-fetch-site"];
+      if (req.socket.remoteAddress !== "127.0.0.1" || isPage || (site && site !== "same-origin" && site !== "none"))
+        return refuse(res, 403, "local coordinator or dock only");
+      const token = bearer(req);
+      const given = Buffer.from(token ?? "");
+      const local = who === "none" && given.length > 0 && given.length === coordinatorToken.length && timingSafeEqual(given, coordinatorToken);
+      if (!local && !opts.pairing.check(token)) return refuse(res, 401, "local authentication required");
+      const list = path === "/lanes/all-pc";
+      if (method !== (list ? "GET" : "POST")) return refuse(res, 405, list ? "GET" : "POST");
+      if (!pc) return refuse(res, 503, "PC lane control unavailable");
+      let input: unknown;
+      try { input = list ? { action: "list" } : await body(req, 4096); }
+      catch { return refuse(res, 400, "expected a small JSON object"); }
+      const result = await pc(input);
+      return send(res, result.ok ? 200 : result.status, result);
+    }
     if (who === "preview") {
       const previewCors = { "access-control-allow-origin": reqBuilder, vary: "Origin" };
       const allowedRead = (method === "GET" || method === "OPTIONS") && isPreviewReadPath(path);
@@ -498,6 +525,16 @@ export async function startHelperServer(opts: {
       if (opts.phone && path.startsWith("/phone/")) { if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); } if (path.startsWith("/phone/pad/")) { if (!opts.phone.draw) return send(res, 403, { ok: false, error: "drawing from the phone is off" }, cors); if (await opts.phone.pad.builderRoute(path, method, req, res, cors)) return; } const r = await opts.phone.builderRoute(path, method, () => body(req)); if (r) return send(res, r.status, r.body, cors); }
       /* 📊 BENCH: what is using the PC, names and sums only, reading only (helper/server/bench.ts). */
       if (path === "/bench") return void benchRoute(method, opts.lanes ? chatsNowFileFor(opts.lanes.file) : null).then((r) => send(res, r.status, r.body, cors));
+      if (path === "/limits/usage") {
+        if (method === "OPTIONS") {
+          res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-allow-headers": "content-type" });
+          return res.end();
+        }
+        if (method !== "GET") return send(res, 405, { ok: false, error: "GET" }, cors);
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+        const limits = readUsageLimits(opts.lanes.file);
+        return send(res, limits.ok ? 200 : 500, limits, cors);
+      }
       /* 🎚️ CHATS: the chat limit (chatSlots in agents/limits.json), read and set by the Builder's slider. */
       if (path === "/limits") {
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
