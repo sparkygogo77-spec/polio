@@ -354,7 +354,7 @@ function CombatLab({ rules: r, change, gunId, selectGun }: {
       </div>
       <p className="text-accent">{label(block)} · {fmt(through.hp)} HP through one block</p>
       <Tune name="Per block" {...percent} value={b.retention} change={retention => editBlock(block, { retention })} />
-      <Tune name="Max blocks" min={1} max={8} value={b.maxThickness} change={maxThickness => editBlock(block, { maxThickness })} />
+      <Tune name="Max blocks" min={1} max={8} step={0.5} value={b.maxThickness} change={maxThickness => editBlock(block, { maxThickness })} />
       <p className="text-fg-muted">Always stops bullets · {HARD_BLOCKS.map(label).join(", ")}</p>
     </section>
   </>;

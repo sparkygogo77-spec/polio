@@ -2,7 +2,7 @@
  * All times are milliseconds, damage is HP, and fractions are in [0, 1]. */
 export const HIT_ZONES = ["head", "upper_chest", "lower_torso", "arm", "leg"] as const;
 export type HitZone = typeof HIT_ZONES[number];
-export const SOFT_BLOCKS = ["wood_planks", "glass", "leaves", "wool", "drywall"] as const;
+export const SOFT_BLOCKS = ["wood_planks", "logs", "glass", "leaves", "wool", "drywall"] as const;
 export const HARD_BLOCKS = ["obsidian", "iron_block", "stone_bricks", "bedrock", "reinforced_steel"] as const;
 export type SoftBlock = typeof SOFT_BLOCKS[number];
 export type BlockRule = { enabled: boolean; retention: number; maxThickness: number };
@@ -32,11 +32,17 @@ export const SKILL_PRESETS = {
   agility: { antiOneShotCap: 0.45, headshotSkillMultiplier: 1.5, evasionStrafeBoost: 0.4, turnSnapGrace: 600 },
 } satisfies Record<string, SkillCeilingConfig>;
 
+/** Matches the Java mod: one log costs a bullet as much as four planks. */
+const PLANK_RETENTION = 0.65, LOG_DENSITY = 4;
+
 function gun(bulletPowerScale: number, collateralRetention: number[]): GunRules {
   return {
     bulletPowerScale, collateralRetention,
     blocks: {
-      wood_planks: { enabled: true, retention: 0.65, maxThickness: 2 },
+      // Four times a log's cap, so four planks match one log even on an angled shot.
+      wood_planks: { enabled: true, retention: PLANK_RETENTION, maxThickness: 1.5 * LOG_DENSITY },
+      // Half a block over one log: a shot is never quite level, so a cap of 1 would never let it through.
+      logs: { enabled: true, retention: PLANK_RETENTION ** LOG_DENSITY, maxThickness: 1.5 },
       glass: { enabled: true, retention: 0.9, maxThickness: 2 },
       leaves: { enabled: true, retention: 0.95, maxThickness: 4 },
       wool: { enabled: true, retention: 0.8, maxThickness: 2 },

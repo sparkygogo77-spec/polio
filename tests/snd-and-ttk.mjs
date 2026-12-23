@@ -293,6 +293,31 @@ test("collateral fractions are absolute and block losses compound per layer", ()
   assert.throws(() => through(layer("glass", -1)), RangeError);
 });
 
+test("four planks equal one log straight and angled, and iron stops every shot", () => {
+  for (const [gunId, gun] of Object.entries(c.guns)) {
+    const through = (...layers) => penetration(gun, { layers: layers.map(([block, thickness]) => ({ block, thickness })) });
+    const planks = t => through(...Array.from({ length: 4 }, () => ["wood_planks", t]));
+    assert.equal(gun.blocks.wood_planks.maxThickness, 6);
+    assert.equal(gun.blocks.logs.maxThickness, 1.5);
+    close(through(["logs", 1]), 0.65 ** 4);
+    // Path length through one block is 1 / cos(angle); 1.5 is the last that passes.
+    for (const t of [1, ...[15, 30, 45].map(deg => 1 / Math.cos(deg * Math.PI / 180)), 1.5]) {
+      assert.ok(planks(t) > 0, `${gunId} at ${t}`);
+      close(planks(t), through(["logs", t]));
+    }
+    for (const t of [1.51, 1 / Math.cos(Math.PI / 3)]) {
+      assert.equal(planks(t), 0);
+      assert.equal(through(["logs", t]), 0);
+    }
+    assert.equal(through(["logs", 1], ["logs", 1]), 0);
+    for (const iron of ["iron_block", "iron", "reinforced_steel"]) for (const t of [0.01, 1, 1.4]) {
+      assert.equal(through([iron, t]), 0);
+      assert.equal(through(["wood_planks", 1], [iron, t]), 0);
+      assert.equal(bulletDamage(c, gunId, "head", { layers: [{ block: iron, thickness: t }] }).hp, 0);
+    }
+  }
+});
+
 test("counter-fire can win through both evasion and accuracy, never a guaranteed comeback", () => {
   const duel = simulateAmbush();
   assert.equal(canTurnOnAmbush(), true);
