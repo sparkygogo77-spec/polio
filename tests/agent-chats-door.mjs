@@ -101,6 +101,15 @@ try {
     const gone = (before, value, after = "") => assert.ok(!maskKeys(before + value + after).includes(value), before);
     gone("key ", KEY); gone("password: ", "hunter22"); gone('"apiKey": "', "abc def", '"'); gone("MY_TOKEN=", "qwerty12"); gone("curl --token ", "hush99");
     gone("postgres://me:", "pw123", "@host/db"); gone("Authorization: Bearer ", "abcdefghijklmnop"); gone("", ["ghp", mix].join("_")); gone("", "AK" + "IA" + "ABCDEFGHIJKLMNOP"); gone("said ", mix);
+    const pw = ["hunter", "2secret"].join("");
+    for (const [a, z] of [["**Password:** ", ""], ["**Password**: ", ""], ["{\\\"password\\\": \\\"", "\\\"}"], ["| Password | ", " |"], ["| DB password (test) | `", "` |"], ["password:\n```\n", "\n```"], ["Password:\n\n```text\n", "\n```"], ["MY_DB_PASSWORD=", ""], ["--db-password ", ""], ["postgres://bob:", "@host/db"]]) gone(a, pw, z);
+    gone("{\\\"password\\\": \\\"my pass ", "phrase", "\\\"}");
+    /* A long line of anything must stay quick: every read of the Helper waits behind it. */
+    for (const unit of ["_", "-", "a-", "aB3-_", "password", "password:", "--", "|", "| secret ", "a://b:", "eyJabcdefgh-", "<system-reminder>", " ", "\\\""]) {
+      const blob = unit.repeat(Math.ceil(100_000 / unit.length)), t0 = performance.now(); maskKeys(blob);
+      assert.ok(performance.now() - t0 < 500, `${JSON.stringify(unit)} took ${Math.round(performance.now() - t0)} ms`);
+    }
+    for (const same of ["| Token | Count |", "| Password | --- |", "tokens: 94,425"]) assert.equal(maskKeys(same), same);
     for (const same of ["The password is needed.", "token: 4500", "commit 9302ceb19", id(1), "src/features/agents/cpages/Conversation.tsx", "C123_OPUS_WAVE5_NOTES_HUD"]) assert.equal(maskKeys(same), same);
   });
 

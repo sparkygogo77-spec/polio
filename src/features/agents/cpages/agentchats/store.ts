@@ -53,10 +53,14 @@ export function useChatsLive(): void {
 
 /* The titles for the panel's other pages: one read when the panel opens and one when a chat it did not know joins, never a poll. */
 let once: Promise<unknown> | null = null, asked = "";
-function readOnce(ids: string): void {
+function readOnce(ids: string, tries = 3): void {
   if (once || ids === asked) return;
   asked = ids;
-  once = readList(AbortSignal.timeout(READ_WAIT_MS)).finally(() => { once = null; });
+  once = readList(AbortSignal.timeout(READ_WAIT_MS)).catch(() => false).then((ok) => {
+    once = null;
+    /* A slow or missed first read would leave the old names up until the chat list changed: ask again a few times. */
+    if (ok === false && tries > 0) window.setTimeout(() => { if (asked === ids) { asked = ""; readOnce(ids, tries - 1); } }, 15_000);
+  });
 }
 type Titled = LaneChat & { deskTitle?: string };
 export const deskTitleOf = (x: object): string => (x as { deskTitle?: string }).deskTitle ?? "";

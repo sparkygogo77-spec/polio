@@ -8,7 +8,7 @@ import { useStudio } from "@/features/studio/board/store";
 import { onScreen, WHATS_NEW } from "./registry";
 import { autoAllowed, useWhatsNew } from "./store";
 import { MERGE_CARD_EVENT, updatesLabel } from "./summary";
-import { panelFillsScreen, useNewsSpot } from "./corner";
+import { panelFillsScreen, useFoldForPanel, useNewsSpot } from "./corner";
 export const builderRoute=(path:string)=>path==="/"||path==="/home"||/^\/(builder|studio)(?:\/|$)/.test(path);
 
 const TIP_W = 300;
@@ -100,14 +100,7 @@ export function WhatsNew() {
     return () => { window.clearInterval(t); window.removeEventListener("scroll", look, true); window.removeEventListener("resize", look); };
   }, [queue, done, active, open, selected]);
   React.useEffect(()=>{expand(!!queue.length&&!panelFillsScreen());select("")},[queue]);
-  /* C129: on a narrow window the open C-Panel fills the screen, and the list lay over its page keys. It folds to its pill
-     when the panel opens there; a press on the pill still opens it. */
-  React.useEffect(()=>{
-    if(!active)return;
-    let was=panelFillsScreen();
-    const t=window.setInterval(()=>{const is=panelFillsScreen();if(is&&!was){expand(false);select("")}was=is;},LOOK_MS);
-    return()=>window.clearInterval(t);
-  },[active]);
+  useFoldForPanel(active,()=>{expand(false);select("")});
 
   const now = lit.find(l=>l.id===selected)??(selected?undefined:lit[0]);
   if (!active || typeof document === "undefined") return null;

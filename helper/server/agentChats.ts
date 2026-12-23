@@ -65,26 +65,44 @@ const KEYS = [
   /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g,
   /\b(?:gh[pousr]_|github_pat_|glpat-|npm_|hf_|whsec_|vcp_|vck_|vercel_blob_rw_|xox[abeoprs]-|ya29\.|sbp_|dop_v1_)[A-Za-z0-9_.-]{10,}/g,
   /\bAIza[\w-]{30,}/g, /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
-  /\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?/g,
+  /\beyJ[\w-]{8,4000}\.[\w-]{8,4000}(?:\.[\w-]{0,4000})?/g,
   /\b[0-9a-f]{64,}\b/gi,
   /\b(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*[A-Z])(?=(?:[A-Za-z]*\d){3})[A-Za-z0-9]{32,}\b/g,
 ];
 const SECRET = "(?:pass(?:word|wd|phrase|code)|pwd|secret|api[-_ ]?key|access[-_ ]?key|private[-_ ]?key|client[-_ ]?secret|auth[-_ ]?token|token|credential)";
-/** `password: x`, `"apiKey": "x"`, `MY_TOKEN=x`: the name stays, the value goes. A plain number (a token count) stays. */
-const NAMED = new RegExp(`((?:\\b|_)[\\w-]*${SECRET}["'\`]?\\s*(?:=|:)\\s*)("[^"\\n]{3,}"|'[^'\\n]{3,}'|\`[^\`\\n]{3,}\`|[^\\s"'\`,;)}\\]]{3,})`, "gi");
-const FLAG = new RegExp(`(--[\\w-]*(?:${SECRET}|key)(?:\\s+|=))("[^"\\n]+"|'[^'\\n]+'|[^\\s"'-][^\\s"']*)`, "gi");
+/* Every open run below has a limit: without one, a long line of dashes or a pasted blob took seconds and held up every read. */
+const MARKS = "(?:\\\\?[\"'`]|\\*{1,2}|_{1,2})?";
+const VALUE = "(\\\\\"[^\"\\n]{3,}\"|\"[^\"\\n]{3,}\"|'[^'\\n]{3,}'|`[^`\\n]{3,}`|[^\\s\"'`,;)}\\]|]{3,})";
+/** `password: x`, `"apiKey": "x"`, `MY_TOKEN=x`, `**Password:** x`, or the value in a code block under it: the name stays, the value goes. A plain number (a token count) stays. */
+const NAMED = new RegExp(`(${SECRET}${MARKS}\\s{0,20}(?:=|:)(?:\\*{1,2}|_{1,2})?\\s{0,20}(?:\`\`\`[\\w-]{0,20}[ \\t]{0,20}\\r?\\n\\s{0,20})?(?:\\*{1,2})?)${VALUE}`, "gi");
+/** A table row: `| Password | x |`. Passwords and secrets only: "Token" heads many a table of counts. */
+const CELL = new RegExp(`(\\|[^|\\n]{0,60}(?:pass(?:word|wd|phrase|code)|pwd|secret|api[-_ ]?key)[^|\\n]{0,30}\\|\\s{0,20})([^|\\n]{3,300}?)(?=\\s{0,20}\\|)`, "gi");
+const FLAG = new RegExp(`(--[\\w-]{0,40}?(?:${SECRET}|key)(?:\\s{1,20}|=))("[^"\\n]+"|'[^'\\n]+'|[^\\s"'-][^\\s"']*)`, "gi");
 export function maskKeys(s: string): string {
   let t = s;
   for (const k of KEYS) t = t.replace(k, HID);
   return t
-    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s/@]+(?=@)/gi, `$1${HID}`)
+    .replace(/(\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:/@]{0,200}:)[^\s/@]{1,500}(?=@)/gi, `$1${HID}`)
     .replace(/(\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{12,}/g, `$1${HID}`)
     .replace(NAMED, (all, name: string, v: string) => (/^["'`]?[\d.,]+["'`]?$/.test(v) && !/pass|pwd|secret/i.test(name) ? all : `${name}${HID}`))
+    .replace(CELL, (all, name: string, v: string) => (/^[-: ]+$/.test(v) ? all : `${name}${HID}`))
     .replace(FLAG, `$1${HID}`);
+}
+/** One message at most: past this it is cut, and says so. */
+export const TEXT_MAX = 100_000;
+const shown = (s: string) => (s.length > TEXT_MAX ? `${maskKeys(s.slice(0, TEXT_MAX))}\n\n(The rest of this very long message is left out here.)` : maskKeys(s));
+/** Without the app's own notes, found by hand: a search pattern slows down badly on many that never close. */
+function withoutReminders(s: string): string {
+  const A = "<system-reminder>", Z = "</system-reminder>"; let out = "", at = 0;
+  for (;;) {
+    const a = s.indexOf(A, at), z = a < 0 ? -1 : s.indexOf(Z, a);
+    if (z < 0) return out + s.slice(at);
+    out += s.slice(at, a); at = z + Z.length;
+  }
 }
 /** What a person or Neon wrote: without what the app put around it. Empty when nothing of it was theirs. */
 function promptWords(s: string): string {
-  let t = s.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim();
+  let t = withoutReminders(s).trim();
   const cmd = /^<command-(?:name|message)>/.test(t) ? t.match(/<command-name>\s*([^<]+)/)?.[1]?.trim() : "";
   if (cmd) t = `${cmd} ${t.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] ?? ""}`.trim();
   if (/^<(?:system-reminder|task-notification|local-command-\w+|command-\w+|environment_context|user_instructions|turn_aborted|permissions|skill)\b/.test(t)) return "";
@@ -95,7 +113,7 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 /** A name made of a prompt's first words, without its marks or the standing reminder many of Neon's open with. */
 const firstWords = (s: string) => cut(oneLine(maskKeys(s.slice(0, 2000)).replace(/^\s*Reminder:[^\n]*\n+(?=\s*\S)/i, "").replace(/^[\s>#*"“-]+/gm, "").replace(/\*\*|`/g, "")), 80);
-const named = (s: string) => cut(oneLine(maskKeys(s)), 160);
+const named = (s: string) => cut(oneLine(maskKeys(s.slice(0, 2000))), 160);
 
 /* ------------------------------------------------------------ one line of a Claude transcript */
 
@@ -120,14 +138,14 @@ function claudeItems(line: string, failed: Set<string>): Bare[] {
   if (!row || row.isSidechain === true) return out;
   if (row.type === "assistant") {
     for (const b of blocks(row)) {
-      if (b.type === "text" && str(b.text).trim()) out.push({ at, who: "agent", text: maskKeys(str(b.text).trim()), tool: null, failed: row.isApiErrorMessage === true });
-      else if (b.type === "tool_use" && typeof b.name === "string") out.push({ at, who: "tool", text: cut(oneLine(maskKeys(toolWords(b.name, obj(b.input) ?? {}))), 160), tool: b.name.replace(/^mcp__.*?__/, ""), failed: failed.has(str(b.id)) });
+      if (b.type === "text" && str(b.text).trim()) out.push({ at, who: "agent", text: shown(str(b.text).trim()), tool: null, failed: row.isApiErrorMessage === true });
+      else if (b.type === "tool_use" && typeof b.name === "string") out.push({ at, who: "tool", text: cut(oneLine(maskKeys(toolWords(b.name, obj(b.input) ?? {}).slice(0, 2000))), 160), tool: b.name.replace(/^mcp__.*?__/, ""), failed: failed.has(str(b.id)) });
     }
     return out;
   }
   if (row.type === "user") for (const b of blocks(row)) if (b.type === "tool_result" && b.is_error === true) failed.add(str(b.tool_use_id));
   const words = promptOf(row);
-  if (words) out.push({ at, who: "prompt", text: maskKeys(words), tool: null, failed: false });
+  if (words) out.push({ at, who: "prompt", text: shown(words), tool: null, failed: false });
   return out;
 }
 /** Most of a transcript is the app's own bookkeeping, some of it megabytes a line: told by its first letters, never parsed. */
@@ -141,7 +159,7 @@ function codexItems(line: string): Bare[] {
   if (!p) return [];
   if (p.type === "message" && (p.role === "user" || p.role === "assistant")) {
     const parts = list(p.content).map((b) => (p.role === "user" ? promptWords(str(b.text)) : str(b.text).trim())).filter(Boolean);
-    return parts.length ? [{ at, who: p.role === "user" ? "prompt" : "agent", text: maskKeys(parts.join("\n\n")), tool: null, failed: false }] : [];
+    return parts.length ? [{ at, who: p.role === "user" ? "prompt" : "agent", text: shown(parts.join("\n\n")), tool: null, failed: false }] : [];
   }
   if (/_call$/.test(str(p.type))) {
     const tool = str(p.name) || str(p.type).replace(/_call$/, "");

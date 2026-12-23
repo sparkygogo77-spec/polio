@@ -56,15 +56,17 @@ try {
   const d = await look(); check("the agent's colour lands on real words", d.colour === "rgb(255, 136, 0)", d.colour);
   await shot("2-customised");
   /* Phone width with What's New waiting: every page key can be pressed. */
-  await page.evaluate(() => localStorage.removeItem("polio.agents.leftWidth.fit"));
+  await page.evaluate(() => { localStorage.removeItem("polio.agents.leftWidth.fit"); localStorage.setItem("polio.whatsnew.auto", "on"); localStorage.removeItem("polio.whatsnew.merge"); localStorage.removeItem("polio.whatsnew"); });
   await page.setViewportSize({ width: 420, height: 800 }); await page.reload();
   await page.locator("[data-agents-key]").first().waitFor({ timeout: 60_000 });
   if (!(await at("[data-cpage-key]").count())) await page.locator("[data-agents-key]").first().click();
   await at("[data-cpage-key]").first().waitFor(); await page.waitForTimeout(3500);
   const covered = await page.$$eval("[data-agents-left] [data-cpage-key]", (els) => els.filter((e) => { const r = e.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !(t && (e.contains(t) || t.contains(e))); }).map((e) => e.dataset.cpageKey));
-  const pill = await page.locator("[data-whatsnew-summary]").count(), list = pill ? await page.locator("[data-whatsnew-summary]").getAttribute("aria-expanded") : "none";
-  check("at 420 px nothing covers a page key", covered.length === 0, `covered: ${covered.join() || "none"}; What's New pill ${pill}, open ${list}`);
+  const big = await page.locator("[data-merge-news-pill]").count(), card = await page.locator("[data-merge-news-card]").count(), small = await page.locator("[data-whatsnew-summary]").count();
+  check("What's New is there, folded to its pill", big + small > 0 && card === 0, `big pill ${big}, big card ${card}, small ${small}`);
+  check("at 420 px nothing covers a page key", covered.length === 0, `covered: ${covered.join() || "none"}`);
   await shot("3-phone-width");
+  if (await page.locator("[data-merge-news-pill]").count()) { await page.locator("[data-merge-news-pill]").click(); await page.waitForTimeout(900); check("a press on the pill still opens it", (await page.locator("[data-merge-news-card]").count()) === 1); }
   check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
 } finally { await browser.close(); }
 console.log(bad ? `${bad} FAILED` : "all passed"); process.exit(bad ? 1 : 0);
