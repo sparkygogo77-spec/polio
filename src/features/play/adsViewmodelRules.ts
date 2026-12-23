@@ -45,6 +45,16 @@ export function stepAim(aim: number, target: number, dt: number) {
   return Math.abs(remaining) < .004 ? target : target + remaining;
 }
 
+/**
+ * 🔫 C117: the breath down the sights, as degrees on the camera itself: the sights, the reticle and the round all go with it, so
+ * what you see is where it lands. Up and down with the breath, across at half its pace (a slow figure of eight); running about
+ * doubles it; none from the hip. A sniper's is the one you feel (`GUN_FEEL`), a pistol's you barely see.
+ */
+export function aimBreath(seconds: number, aim: number, b: { deg: number; hz: number }, moving = false) {
+  const k = b.deg * ease(aim) * (moving ? 1.9 : 1), t = seconds * Math.PI * 2 * b.hz;
+  return { pitch: k * (Math.sin(t) + 0.18 * Math.sin(t * 2.7 + 1)), yaw: k * 0.7 * Math.sin(t / 2 + 0.6) };
+}
+
 /** One rearward stroke and a softer return, in model metres. */
 export function blowback(seconds: number, long: boolean) {
   if (seconds <= 0 || seconds >= .095) return 0;

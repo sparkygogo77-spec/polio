@@ -81,6 +81,16 @@ export function splashRingAt(t: number, s: RaygunSettings = RAYGUN) {
   return { radius: s.splashRadius * (1 - (1 - k) * (1 - k)), glow: 1 - k };
 }
 
+/** 🔫 C117: the plasma that vents at the muzzle as the bolt leaves (t seconds): two blocky rings that open and thin out, the second
+ *  a beat behind, so the gun itself is seen to fire. Null once it is over. */
+export function muzzleVentAt(t: number, upgraded = false) {
+  if (!(t >= 0 && t < 0.2)) return null;
+  return [0, 0.035].map((late, i) => {
+    const k = Math.max(0, Math.min(1, (t - late) / 0.165));
+    return { radius: 0.03 + (upgraded ? 0.17 : 0.13) * (1 - (1 - k) * (1 - k)) * (1 - i * 0.35), ahead: 0.05 + 0.22 * k + i * 0.06, glow: t < late ? 0 : (1 - k) * (1 - k) };
+  });
+}
+
 export type Mob = { id: string; at: V3; /** half its size: distance is to its skin, not its middle */ size?: number; alive?: boolean };
 /** Every mob the splash reaches, nearest first: full damage at the middle, `edgeShare` of it at the edge, nothing past.
  *  `skip` is the mob the round already hit (the gun hurt it). */
@@ -189,6 +199,7 @@ export class SpecialWeaponsFx {
   private arcs: Arc[] = [];
   private scorches: Scorch[] = [];
   private splashes: { at: V3; t: number; colours: typeof PLASMA.upgraded }[] = [];
+  private vents: { t: number; from: V3; dir: V3; upgraded: boolean; core: number; rim: number }[] = [];
   /** mob id → seconds of stun left */
   readonly stunned = new Map<string, number>();
   private plasma = new THREE.InstancedMesh(box, glowMat(), 640);
@@ -239,6 +250,9 @@ export class SpecialWeaponsFx {
     const hit = this.cast(eye, look, reach, ctx);
     const dist = hit.point.distanceTo(muzzle);
     const from: V3 = [muzzle.x, muzzle.y, muzzle.z], dir: V3 = unit([hit.point.x - muzzle.x, hit.point.y - muzzle.y, hit.point.z - muzzle.z]);
+    const tint = sp.kind === "wunderwaffe" ? { core: ARC.core, rim: ARC.glow } : sp.upgraded ? PLASMA.upgraded : PLASMA.plain;
+    this.vents.push({ t: 0, from, dir, upgraded: sp.upgraded, core: tint.core, rim: tint.rim });
+    if (this.vents.length > 4) this.vents.shift();
     if (sp.kind === "raygun") {
       this.bolts.push({ t: 0, from, dir, dist, hitId: hit.id, done: false, colours: sp.upgraded ? PLASMA.upgraded : PLASMA.plain });
       if (this.bolts.length > 8) this.bolts.shift();
@@ -355,6 +369,12 @@ export class SpecialWeaponsFx {
       }
     }
     this.bolts = this.bolts.filter((b) => !b.done);
+    for (const v of this.vents) {
+      const rings = muzzleVentAt(v.t, v.upgraded);
+      for (const [i, r] of (rings ?? []).entries()) if (r.glow > 0) p = this.ring(this.plasma, p, along(v.from, v.dir, r.ahead), v.dir, r.radius, i ? v.core : v.rim, r.glow, 8, 0.022);
+      v.t += dt;
+    }
+    this.vents = this.vents.filter((v) => muzzleVentAt(v.t));
     for (const sp of this.splashes) {
       sp.t += dt;
       const k = splashRingAt(sp.t, this.ray);
@@ -403,7 +423,7 @@ export class SpecialWeaponsFx {
     }
     this.light.intensity *= Math.exp(-dt * 16);
     if (this.light.intensity < 0.02) this.light.intensity = 0;
-    return this.bolts.length + this.splashes.length + this.arcs.length + this.scorches.length + this.stunned.size > 0 || this.light.intensity > 0;
+    return this.vents.length + this.bolts.length + this.splashes.length + this.arcs.length + this.scorches.length + this.stunned.size > 0 || this.light.intensity > 0;
   }
 
   /** Tests and the bar. */

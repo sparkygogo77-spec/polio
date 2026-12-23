@@ -5,3 +5,81 @@ export function moves(kit: PlayKit): { id: string; icon: string; label: string; 
   if (!kit.holdsWorn()) return [];
   return kit.worn.moves.filter((m) => m.id !== "idle").map((m) => { const own = moveOf(m.id); return { id: m.id, icon: m.id === "use" ? "fire" : own.icon, label: own.label, part: "gun" }; });
 }
+
+/* ─────────────── 🔫 C117: what the hands do with a gun in every action (J: "START LANES ON ANIMATIONS too for everything
+ * reloads everything everything"). Numbers only, no three.js: `gun.ts` turns the gun about its grip by these before it sends
+ * both fists to it, so a pose can never pull the gun out of a hand. The view's space: x right, y up, -z ahead. ─────────────── */
+
+/** Degrees about the grip (pitch: muzzle up, yaw: muzzle to the left, roll: top to the left) and metres. */
+export type GunPose = { pitch: number; yaw: number; roll: number; x: number; y: number; z: number };
+export const NO_POSE: GunPose = { pitch: 0, yaw: 0, roll: 0, x: 0, y: 0, z: 0 };
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const smooth = (v: number) => { const t = clamp(v, 0, 1); return t * t * (3 - 2 * t); };
+
+/** Walking is 4.3 blocks a second and a sprint 5.6: on over the first, off under the second, so the edge never flickers. */
+export const SPRINT_ON = 5, SPRINT_OFF = 4.7;
+export function sprintingAt(was: boolean, ahead: number, speed: number) {
+  return speed > (was ? SPRINT_OFF : SPRINT_ON) && ahead > speed * 0.75;
+}
+/** Eases the sprint pose: up in about a fifth of a second, and out faster than that, since a shot or the sights are waiting on it. */
+export function stepSprint(now: number, on: boolean, dt: number) {
+  return clamp(now + dt * (on ? 1 / 0.22 : -1 / 0.13), 0, 1);
+}
+/**
+ * A sprint: a long gun comes across the chest with its muzzle out to the left, a pistol drops low and pumps with the arm. `k` 0
+ * to 1, `stride` radians (π a step): it dips on every step and swings across on every other.
+ */
+export function sprintPose(k: number, stride: number, long: boolean): GunPose {
+  const w = smooth(k), across = Math.sin(stride), dip = Math.abs(Math.cos(stride));
+  return long
+    ? { pitch: w * (9 + 2.4 * dip), yaw: w * (33 + 4 * across), roll: w * (17 + 2.5 * across), x: w * (-0.05 + 0.02 * across), y: w * (-0.045 - 0.022 * dip), z: w * 0.03 }
+    : { pitch: w * (-15 + 5 * dip), yaw: w * (15 + 5 * across), roll: w * (8 + 4 * across), x: w * (-0.02 + 0.022 * across), y: w * (-0.05 - 0.026 * dip), z: w * (0.02 + 0.035 * across) };
+}
+
+/**
+ * The gun's weight: it trails when you set off, stop, strafe, jump and land. A spring per axis, exact at any frame rate, fed the
+ * body's speed in the view's own axes (blocks a second). `drag` and `lean` are the class's (`GUN_FEEL`).
+ */
+export class BodyLag {
+  private at = [0, 0, 0]; private v = [0, 0, 0];
+  reset() { this.at = [0, 0, 0]; this.v = [0, 0, 0]; }
+  step(dt: number, right: number, up: number, ahead: number, i: { follow: number; drag: number; lean: number }): GunPose {
+    const want = [clamp(right, -7, 7), clamp(up, -9, 9), clamp(ahead, -7, 7)], w = 5 + i.follow * 0.32, z = 0.6, wd = w * Math.sqrt(1 - z * z);
+    if (dt > 0) for (let a = 0; a < 3; a++) {
+      const x = this.at[a]! - want[a]!, v = this.v[a]!, e = Math.exp(-z * w * dt), c = Math.cos(wd * dt), n = Math.sin(wd * dt), b = (v + z * w * x) / wd, x1 = e * (x * c + b * n);
+      this.at[a] = want[a]! + x1; this.v[a] = e * (b * wd * c - x * wd * n) - z * w * x1;
+    }
+    const [r, u, f] = this.at as [number, number, number];
+    return { x: -r * 0.0036 * i.drag, y: -u * 0.0042 * i.drag, z: f * 0.0026 * i.drag, roll: -r * 0.75 * i.lean, pitch: -u * 0.5 * i.drag, yaw: r * 0.28 * i.lean };
+  }
+  get still() { return this.at.every((x) => Math.abs(x) < 0.02) && this.v.every((x) => Math.abs(x) < 0.02); }
+}
+
+/** The support hand on the slide or the charging handle in a reload, 0 to 1: it leaves the seated magazine, has hold of the handle
+ *  before it is let go, rides it home and drops away. Nothing where the reload has no rack (a round was chambered). */
+export function rackReach(at: number, marks: Readonly<Record<string, number>> | null | undefined) {
+  if (marks?.slide_home === undefined || marks.mag_in === undefined) return 0;
+  const grab = Math.max(marks.mag_in + 0.08, (marks.slide_release ?? marks.slide_home) - 0.05), from = marks.mag_in + 0.02;
+  return smooth((at - from) / Math.max(0.04, grab - from)) * (1 - smooth((at - marks.slide_home - 0.03) / 0.2));
+}
+/**
+ * The nods of a reload (`held/handling.ts` puts the magazine's seat at 0.70 of it and the rack at 0.84) said in this model's own
+ * times, so the gun jumps when the magazine really goes in. With no rack it stops short of one.
+ */
+export function reloadBeat(at: number, long: number, marks: Readonly<Record<string, number>>) {
+  const seat = marks.mag_in!, home = marks.slide_home, part = (a: number, b: number) => clamp((at - a) / Math.max(1e-6, b - a), 0, 1);
+  if (at <= seat) return 0.7 * part(0, seat);
+  if (home === undefined) return 0.7 + 0.08 * part(seat, Math.min(long, seat + 0.16));
+  return at <= home ? 0.7 + 0.14 * part(seat, home) : 0.84 + 0.16 * part(home, long);
+}
+/** How far the gun is held up before you in a reload: up while the magazine is let go, down again by the end. */
+export function reloadHold(at: number, long: number) { return smooth(at / Math.min(0.3, long * 0.16)) * smooth((long - at) / Math.min(0.34, long * 0.2)); }
+
+/** A look over has a press check in it: the off hand comes to the slide (`hand`), draws it back a little (`pull`) and lets it home. */
+export function pressCheck(p: number) {
+  return { hand: smooth((p - 0.24) / 0.1) * (1 - smooth((p - 0.52) / 0.08)), pull: smooth((p - 0.35) / 0.06) * (1 - smooth((p - 0.49) / 0.025)) };
+}
+
+/** Every action a gun has in the hand, and what moves in it (the panel's words, and what the test walks through). */
+export const GUN_ACTIONS = ["fire", "fire_last", "dry", "reload", "reload_empty", "inspect", "aim", "sprint", "slide"] as const;
+export type GunAction = (typeof GUN_ACTIONS)[number];
