@@ -5,6 +5,7 @@
  * Toasts stand above it (`data-corner-avoid`, `core/layers.ts`).
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { drawnBoxes, FOOT_BARS, liftOver, type Span } from "@/features/models/float/clear";
 
 const EDGE = 16, /** the shortest its list is squeezed to */ LIST_LEAST = 120;
@@ -46,7 +47,7 @@ export function useNewsSpot(el: React.RefObject<HTMLElement | null>, on: boolean
       set((o) => (o.right === n.right && o.bottom === n.bottom && o.maxHeight === n.maxHeight ? o : n));
     };
     read();
-    const t = window.setInterval(read, 500);
+    const t = shownInterval(read, 500);
     window.addEventListener("resize", read);
     return () => { window.clearInterval(t); window.removeEventListener("resize", read); };
   }, [el, on, shape]);

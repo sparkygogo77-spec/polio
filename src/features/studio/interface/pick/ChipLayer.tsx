@@ -15,6 +15,7 @@
  * A prompt box draws its chips under see-through letters that take no pointer, so a chip is found by its place.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { useMarkup } from "@/features/markup/store";
 import { openChip, openPastePic, usePastePic } from "@/features/studio/pastepic/store";
@@ -173,7 +174,7 @@ function ChipCard({ token, at, hold }: { token: string; at: DOMRect; hold: React
       setThere((was) => (was && was.left === b.left && was.top === b.top && was.width === b.width && was.height === b.height ? was : b));
     };
     read();
-    const t = window.setInterval(read, 200);
+    const t = shownInterval(read, 200);
     return () => window.clearInterval(t);
   }, [meta]);
   if (!meta) return null;

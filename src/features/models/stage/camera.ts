@@ -266,6 +266,7 @@ export function resize(this: ModelStage) {
   this.sizeDue = false;
   const w = Math.max(1, this.host.clientWidth);
   const h = Math.max(1, this.host.clientHeight);
+  if (this.renderer.getPixelRatio() !== this.pace.ratio) this.renderer.setPixelRatio(this.pace.ratio);
   this.renderer.setSize(w, h, false);
   this.camera.aspect = w / h;
   this.camera.updateProjectionMatrix();

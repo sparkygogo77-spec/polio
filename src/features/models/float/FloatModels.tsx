@@ -1123,7 +1123,7 @@ function RateCorner({ model, right, children }: { model: React.RefObject<HTMLDiv
       setAt((o) => (o.top === n.top && o.right === n.right ? o : n));
     };
     fit();
-    const t = window.setInterval(fit, 300);
+    const t = viewInterval(fit, 300);
     return () => window.clearInterval(t);
   }, [model, right]);
   return (

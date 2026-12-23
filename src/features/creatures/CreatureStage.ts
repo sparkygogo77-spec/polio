@@ -6,6 +6,8 @@
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { lateSize } from "@/core/lib/lateSize";
+import { letGo } from "@/features/hub/floor/contextCare";
 import { partKind } from "./room";
 import { ClipBody, loadLibrary, type Library } from "./clips";
 import { loopClip } from "./blend";
@@ -186,7 +188,7 @@ export class CreatureStage {
     this.stick = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 1.1), new THREE.MeshLambertMaterial({ color: 0xc9a46a }));
     this.camera.add(this.stick); this.scene.add(this.camera);
     this.stick.position.set(0.35, -0.3, -0.7);
-    this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host); this.resize();
+    this.ro = new ResizeObserver(() => this.late.mark()); this.ro.observe(host); this.resize();
     el.addEventListener("pointerdown", this.onDown);
     el.addEventListener("mousedown", this.onMouse);
     el.addEventListener("contextmenu", this.onMenu);
@@ -469,6 +471,7 @@ export class CreatureStage {
       this.cutAway();
     } else for (const x of this.walls) x.mesh.visible = true;
     this.flash = Math.max(0, this.flash - dt);
+    this.late.settle();
     this.renderer.render(this.scene, this.camera);
   };
   private drawBlocks() {
@@ -611,6 +614,8 @@ export class CreatureStage {
   };
   private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
   private onLockChange = () => { if (!this.locked()) this.keys.clear(); };
+  /* A size change waits for the frame that draws it (lateSize.ts): no empty picture while a tab is dragged. */
+  private late = lateSize(() => this.resize());
   private resize() {
     const r = this.host.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height);
     this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
@@ -625,6 +630,6 @@ export class CreatureStage {
     this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); });
     /* ♊ NEONFIX: the shared cube is freed here only (also when nothing in the scene draws with it at the time). */
     this.cube.dispose();
-    this.renderer.dispose(); el.remove();
+    letGo(this.renderer); el.remove();
   }
 }

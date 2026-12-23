@@ -2,6 +2,7 @@
 import * as React from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { lateSize } from "@/core/lib/lateSize";
 import { SIZE, parts, rectOf, type Layer, type PartId, type Side } from "./layout";
 import type { Px } from "./pixels";
 
@@ -35,7 +36,7 @@ export function SkinView(p: SkinViewProps) {
     const draw = (t = 0) => {
       raf = 0; const on = props.current.walk, s = on ? Math.sin(t / 190) : 0;
       for (const [id, b] of bones) b.rotation.x = (SWING[id] ?? 0) * s * 0.6;
-      r.render(scene, cam); if (on && !document.hidden) ask();
+      late.settle(); r.render(scene, cam); if (on && !document.hidden) ask();
     };
     const ask = () => { if (!raf && !dead) raf = requestAnimationFrame(draw); };
     const clear = () => { for (const m of meshes) m.geometry.dispose(); meshes.length = 0; bones.clear(); man.clear(); };
@@ -76,7 +77,8 @@ export function SkinView(p: SkinViewProps) {
     const turn = (yaw: number) => { const a = (yaw * Math.PI) / 180, d = cam.position.distanceTo(orbit.target) || 74; cam.position.set(orbit.target.x + Math.sin(a) * d * 0.985, orbit.target.y + d * 0.17, Math.cos(a) * d * 0.985); orbit.update(); ask(); };
     orbit.target.set(0, 16, 0); cam.position.set(-28, 26, 66); orbit.update();
     el.appendChild(el2); el2.style.display = "block"; el2.style.touchAction = "none";
-    const size = new ResizeObserver(() => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h); cam.aspect = w / h; cam.fov = Math.min(60, w / h < 0.72 ? 30 * (0.72 / (w / h)) : 30); cam.updateProjectionMatrix(); ask(); }); size.observe(el);
+    const late = lateSize(() => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h); cam.aspect = w / h; cam.fov = Math.min(60, w / h < 0.72 ? 30 * (0.72 / (w / h)) : 30); cam.updateProjectionMatrix(); }, ask);
+    const size = new ResizeObserver(late.mark); size.observe(el);
     const seen = () => ask(); document.addEventListener("visibilitychange", seen);
     api.current = { paint, build, show, turn, zoom, walk: ask }; build(); paint();
     return () => { dead = true; cancelAnimationFrame(raf); size.disconnect(); orbit.dispose(); document.removeEventListener("visibilitychange", seen); clear(); tex.dispose(); inner.dispose(); outer.dispose(); r.dispose(); r.forceContextLoss(); el2.remove(); api.current = null; };

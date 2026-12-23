@@ -200,7 +200,17 @@ export class Pace {
   ratio: number;
   private slow = 0;
   private quick = 0;
-  constructor(readonly max: number, readonly min = 0.6, readonly target = 1000 / 58) { this.ratio = max; }
+  /** The most this view may ever draw with, whatever the screen: a phone's view sets it lower (phone/home/light.ts). */
+  cap = 2;
+  constructor(public max: number, readonly min = 0.6, readonly target = 1000 / 58) { this.ratio = max; }
+  /** The window is on a screen with other pixels: the most it may draw now. A view that was eased down stays so. True when it changed. */
+  limit(max: number): boolean {
+    max = Math.min(max, this.cap);
+    if (!(max > 0) || max === this.max) return false;
+    this.ratio = this.ratio >= this.max ? max : Math.min(this.ratio, max);
+    this.max = max; this.slow = this.quick = 0;
+    return true;
+  }
   /** `ms`: the time since the last drawn frame. Returns true when the ratio changed. */
   tick(ms: number): boolean {
     if (qualityNow() === "full") { if (this.ratio === this.max) return false; this.ratio = this.max; return true; }

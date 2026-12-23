@@ -12,6 +12,8 @@
  *   site.select   pick parts on the board
  *   site.shot     a picture of a part, or of what J sees of the board
  *   site.apply    a named list of board steps → one undo step on J's board
+ *   ideas.list    J's own notes and what became of each (feeds/ideasLedger.ts); read from this PC, so it works
+ *                 with no Builder open
  *
  * The server holds nothing of the site. Every call is relayed to the helper
  * (`SITE_RELAY`, loopback), which hands it to the paired dock frame, which
@@ -27,6 +29,8 @@
  * The pure parts (`SITE_TOOLS`, `toRequest`, `handle`) are what
  * `tests/agents-site-bridge.mjs` imports.
  */
+
+import { readIdeas, SINCE, type Ideas, type IdeasAsk } from "../feeds/ideasLedger.ts";
 
 export const SITE_RELAY = process.env.POLIO_SITE_RELAY ?? "http://127.0.0.1:47821/site";
 
@@ -91,6 +95,11 @@ export const SITE_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: "ideas.list",
+    description: "J's own notes, newest first, and what became of each: `lost` (nobody answered; `why` handed means it went out in a batch and was never picked up), `open` (answered, not finished) or `done`. Words are J's, whole. Read the lost ones before you start new work and before you hand over. It needs no open Builder.",
+    inputSchema: { type: "object", properties: { state: { type: "string", enum: ["lost", "open", "done"], description: "Only these; all when left out." }, since: { type: "string", description: "Only notes from this day on, as 2026-12-19." }, limit: { type: "integer", minimum: 1, maximum: 1000, description: "50 when left out." } }, additionalProperties: false },
+  },
 ] as const;
 
 export type ToolName = (typeof SITE_TOOLS)[number]["name"];
@@ -126,8 +135,23 @@ function content(v: unknown) {
   return { content: [{ type: "image", data: p.data, mimeType: p.mime }, { type: "text", text: JSON.stringify({ ...(v as object), picture: meta }) }] };
 }
 
-/** One JSON-RPC message in, zero or one out. Pure but for `send`. */
-export async function handle(msg: Rpc, send: Send): Promise<Rpc | null> {
+/** Reads the ledger where the Helper said J's notes are (`tickets.ts#siteMcpConfig`). */
+export const ideasHere = (ask: IdeasAsk): Ideas => {
+  const at = process.env.POLIO_HANDOVERS;
+  if (!at) throw new Error("this lane was not told where J's notes are (POLIO_HANDOVERS)");
+  return readIdeas(at, ask);
+};
+export function ideasArgs(a: Record<string, unknown> | undefined): IdeasAsk {
+  const limit = Number(a?.limit), state = a?.state;
+  /* 🧾 C122 Fable Med: a day in other words ("last week", "Dec 19") sorts after every note's time, so the answer was
+     "0 notes, 0 lost" and a chat took that for "nothing is lost". Say what is wrong instead. */
+  if (a?.since !== undefined && a.since !== null && a.since !== "" && !(typeof a.since === "string" && SINCE.test(a.since))) throw new Error("`since` must be a day written as 2026-12-19");
+  if (state !== undefined && state !== null && state !== "" && state !== "all" && state !== "lost" && state !== "open" && state !== "done") throw new Error("`state` must be lost, open or done (leave it out for all)");
+  return { limit: Number.isInteger(limit) && limit > 0 ? limit : 50, ...(state === "lost" || state === "open" || state === "done" ? { state } : {}), ...(typeof a?.since === "string" && a.since ? { since: a.since } : {}) };
+}
+
+/** One JSON-RPC message in, zero or one out. Pure but for `send` and `ideas`. */
+export async function handle(msg: Rpc, send: Send, ideas: (ask: IdeasAsk) => Ideas = ideasHere): Promise<Rpc | null> {
   if (msg.method === undefined) return null;
   const reply = (result: unknown): Rpc => ({ jsonrpc: "2.0", id: msg.id ?? null, result });
   const fail = (code: number, message: string): Rpc => ({ jsonrpc: "2.0", id: msg.id ?? null, error: { code, message } });
@@ -140,6 +164,9 @@ export async function handle(msg: Rpc, send: Send): Promise<Rpc | null> {
     case "tools/call": {
       const name = String(msg.params?.name ?? "");
       const args = (msg.params?.arguments ?? undefined) as Record<string, unknown> | undefined;
+      if (name === "ideas.list") {
+        try { return reply(text(ideas(ideasArgs(args)))); } catch (e) { return reply({ ...text(`the notes could not be read: ${(e as Error).message}`), isError: true }); }
+      }
       const req = toRequest(name, args, `s${++seq}-${Date.now().toString(36)}`);
       if (!req) return fail(-32602, `unknown tool ${name}`);
       const got = await send(req);

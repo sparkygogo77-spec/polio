@@ -4,6 +4,7 @@
  * once and is kept in this browser (`play/charge.ts`).
  */
 import * as React from "react";
+import { viewInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { MODELS, TAKES, type ChargeRig } from "@/features/play/chargeRig";
 import { RANGES, chargeSettings, gameValues, onCharge, setCharge, times, type ChargeSettings } from "@/features/play/charge";
@@ -56,7 +57,7 @@ export function ChargePane({ host, rig }: { host: HTMLElement; rig: () => Charge
       setMaxH(Math.max(120, Math.floor(low - h.top - LAB_TOP - 8)));
     };
     fit();
-    const off = onCharge(tick), timer = window.setInterval(() => { tick(); fit(); }, 200);
+    const off = onCharge(tick), timer = viewInterval(() => { tick(); fit(); }, 200);
     return () => { off(); window.clearInterval(timer); root.style.removeProperty("--lab-w"); };
   }, [host]);
   React.useEffect(() => {

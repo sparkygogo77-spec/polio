@@ -4,6 +4,7 @@
  * clear, so the Builder's own backdrop shows through.
  */
 import * as THREE from "three";
+import { lateSize } from "@/core/lib/lateSize";
 
 const GAP = 0.62; // height between rungs
 const RADIUS = 1.5;
@@ -146,12 +147,13 @@ export function createHelix(host: HTMLElement, on: HelixEvents): HelixScene {
   el.onpointerleave = () => hover(null, 0, 0);
   el.addEventListener("wheel", (e) => { e.preventDefault(); zoom = THREE.MathUtils.clamp(zoom * Math.exp(e.deltaY * 0.001), 0.4, 2.5); }, { passive: false });
 
-  const size = new ResizeObserver(() => {
+  const late = lateSize(() => {
     const w = host.clientWidth || 1, h = host.clientHeight || 1;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   });
+  const size = new ResizeObserver(late.mark);
   size.observe(host);
 
   let frame = 0;
@@ -160,6 +162,7 @@ export function createHelix(host: HTMLElement, on: HelixEvents): HelixScene {
     yaw += (goalYaw - yaw) * 0.12;
     height += (goalHeight - height) * 0.12;
     helix.rotation.y = yaw;
+    late.settle();
     /* A narrow half needs the camera further back to keep the helix whole. */
     const distance = 10 * zoom * Math.max(1, 0.8 / camera.aspect);
     camera.position.set(0, height, distance);

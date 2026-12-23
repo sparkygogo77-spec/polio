@@ -10,6 +10,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { BONES, CLIPS, PALM, cast, fly, leap, mixPose, place, quat, skirt, solve, stand, stride, type Placed, type Pose, type Power, type V3 } from "./rig";
+import { lateSize, type LateSize } from "@/core/lib/lateSize";
 import { Cape, N, SHEET, normals, sheetPoints } from "./cape";
 import { Ball, Beam, Sparks, type Look } from "./crackle";
 import { Bolts, Runes } from "./runes";
@@ -55,7 +56,7 @@ export class Stage {
     this.charge = this.go = this.k = this.reach = 0;
   }
   settings: Settings = { ...SETTINGS }; power: Power = "gauntlet"; onRead: (r: Readout) => void = () => {}; onReady: () => void = () => {}; onBad: () => void = () => {};
-  private r: THREE.WebGLRenderer; private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(50, 1, 2, 3000); private comp: EffectComposer; private bloom: UnrealBloomPass; private sun: THREE.DirectionalLight; private size: ResizeObserver;
+  private r: THREE.WebGLRenderer; private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(50, 1, 2, 3000); private comp: EffectComposer; private bloom: UnrealBloomPass; private sun: THREE.DirectionalLight; private size: ResizeObserver; private late: LateSize;
   private man: THREE.Group | null = null; private bones = new Map<string, THREE.Object3D>(); private cape = new Cape(); private sheet: THREE.BufferGeometry; private capeMat: THREE.MeshStandardMaterial; private body: { mat: THREE.MeshStandardMaterial; px: Uint8ClampedArray; tex: THREE.CanvasTexture }[] = []; private capePx: Uint8ClampedArray | null = null; private capes: { red: Uint8ClampedArray; green: Uint8ClampedArray } | null = null;
   private look: Look = { a: new THREE.Color(), b: new THREE.Color() }; private beam: Beam; private pair: [Beam, Beam]; private palms: [Ball, Ball]; private hit: Ball; private sparks: Sparks; private runes: [Runes, Runes]; private bolts: Bolts; private shots: Shot[] = []; private bursts: Burst[] = []; private glow = [new THREE.PointLight(), new THREE.PointLight()]; private blocks: Block[] = []; private bits: { m: THREE.Mesh; v: THREE.Vector3; w: THREE.Vector3; life: number }[] = []; private things: { dispose(): void }[] = [];
   private keys = new Set<string>(); private pos = new THREE.Vector3(0, 0, 0); private vel = new THREE.Vector3(); private yaw = 0; private flying = false; private sprint = false; private ground = true; private phase = 0; private pose: Pose = stand(0); private lean = 0;
@@ -85,7 +86,7 @@ export class Stage {
     // picture
     const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 }); this.comp = new EffectComposer(r, target); this.comp.addPass(new RenderPass(s, this.cam)); this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.26, 0.5, 0.92); this.comp.addPass(this.bloom); this.comp.addPass(new OutputPass()); this.things.push(this.comp, this.bloom, target);
     el.appendChild(r.domElement); Object.assign(r.domElement.style, { display: "block", width: "100%", height: "100%", touchAction: "none", cursor: "crosshair" });
-    this.size = new ResizeObserver(() => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; const d = Math.min(1.5, devicePixelRatio); r.setPixelRatio(d); r.setSize(w, h, false); this.comp.setPixelRatio(d); this.comp.setSize(w, h); this.cam.aspect = w / h; }); this.size.observe(el);
+    this.late = lateSize(() => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; const d = Math.min(1.5, devicePixelRatio); r.setPixelRatio(d); r.setSize(w, h, false); this.comp.setPixelRatio(d); this.comp.setSize(w, h); this.cam.aspect = w / h; }); this.size = new ResizeObserver(this.late.mark); this.size.observe(el);
     const eye = new IntersectionObserver((e) => { this.seen = e[e.length - 1]!.isIntersecting; this.wake(); }); eye.observe(el); this.off.push(() => eye.disconnect());
     this.listen(); this.tint(); this.load();
   }
@@ -146,7 +147,7 @@ export class Stage {
   private point(e: PointerEvent) { const b = this.r.domElement.getBoundingClientRect(); this.mouse.set(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2); }
   fire(on: boolean) { if (on === this.firing) return; this.firing = on; this.court.stop(); if (on) { this.nextCut = 0; this.charge = 0; this.go = 0; this.reach = 0; } else if ((this.power === "sphere" || this.power === "nova") && this.charge > 0.12) this.let(); }
   wake() { if (!this.raf && !this.dead && this.seen && !document.hidden) { this.last = performance.now(); this.raf = requestAnimationFrame(this.tick); } }
-  private tick = (now: number) => { this.raf = 0; if (this.dead || !this.seen || document.hidden) return; const dt = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000)); this.last = now; const delta = this.slow ? dt * 0.3 : dt; this.step(delta); this.comp.render(delta); this.raf = requestAnimationFrame(this.tick); };
+  private tick = (now: number) => { this.raf = 0; if (this.dead || !this.seen || document.hidden) return; const dt = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000)); this.last = now; const delta = this.slow ? dt * 0.3 : dt; this.late.settle(); this.step(delta); this.comp.render(delta); this.raf = requestAnimationFrame(this.tick); };
 
   /* ---- what a sight line or a beam meets ---- */
   private meet(from: THREE.Vector3, dir: THREE.Vector3, far = 1152): { at: THREE.Vector3; block: Block | null; dist: number } {

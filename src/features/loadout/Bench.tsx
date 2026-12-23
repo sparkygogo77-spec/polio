@@ -2,6 +2,7 @@
 /** 🎒 LOADOUT: a plain workbench with the chosen item turning and bobbing above it, in a soft pool of light. */
 import * as React from "react";
 import * as THREE from "three";
+import { lateSize } from "@/core/lib/lateSize";
 import type { Box } from "./demo";
 
 const box = ([x, y, z, w, h, d, colour]: Box) => {
@@ -105,13 +106,14 @@ export function Bench({ id, boxes, attachments }: { id: string; boxes: Box[]; at
       camera.updateProjectionMatrix();
     };
     size();
-    const watch = new ResizeObserver(size);
+    const late = lateSize(size), watch = new ResizeObserver(late.mark);
     watch.observe(el);
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let frame = 0;
     const tick = (t: number) => {
       holder.position.y = 1.1 + (still ? 0 : Math.sin(t / 900) * 0.07);
       holder.rotation.y = still ? 0.5 : t / 2200;
+      late.settle();
       renderer.render(scene, camera);
       frame = requestAnimationFrame(tick);
     };

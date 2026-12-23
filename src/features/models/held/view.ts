@@ -16,6 +16,7 @@ import { prepare, applyAssembly, type Assembly } from "./magnum";
  * A small yard of grass with a straw target ten blocks off stands in for the world; walking, the yard goes by.
  */
 import * as THREE from "three";
+import { watchContext, type ContextCare } from "@/features/hub/floor/contextCare";
 import { ScopeLens, throughScope } from "./scope";
 import { posePreviewGun, sightFov } from "./place";
 import { onWorn } from "@/features/skins/worn";
@@ -198,8 +199,11 @@ export class HeldStage {
   private offTune: () => void = () => {};
 
   private unbindSliders: () => void;
+  private care: ContextCare;
   constructor(canvas: HTMLCanvasElement) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: true });
+    /* Paused, it draws only when something changed: a picture the browser took and gave back stayed black until then. */
+    this.care = watchContext(canvas, { onRestored: () => { this.dirty = true; this.wake(); } });
     this.r.setScissorTest(true); this.r.autoClear = false; this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.05;
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap;
     const y = this.yard; y.background = new THREE.Color(SKY); y.fog = new THREE.Fog(SKY, 18, 46);
@@ -830,6 +834,7 @@ export class HeldStage {
     this.freeCoatings();
     this.board.root.removeFromParent(); this.board.dispose(); this.dead = true; if (this.model && gunInHand() === this.model.url) setGunInHand(null); this.unbindSliders(); this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose(); this.gen.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.shellMat.dispose(); this.fillMat.dispose();
     this.yard.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); for (const x of [m.material].flat() as THREE.MeshLambertMaterial[]) { x?.map?.dispose(); x?.dispose(); } });
+    this.care.stop();
     this.r.dispose();
     /* The context goes with its canvas. While the canvas is still on the page the next stage draws on it (React mounts a
        view twice in development): a context lost here left that one black and "Opening…" for ever (⚡ GROUNDWORK). */

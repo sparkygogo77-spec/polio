@@ -54,7 +54,7 @@ import { useVerdicts } from "@/features/verdict/verdictStore";
 import { SlidersHorizontal } from "lucide-react";
 import { heldKind, isHeldRound, partFile } from "@/features/models/held/fit";
 import { equipInSandbox, modelItem } from "@/features/play/inventory";
-import { frameLoop } from "@/core/lib/atRest";
+import { frameLoop, viewInterval } from "@/core/lib/atRest";
 import { heldTarget } from "./heldRate";
 import { shouldAutoGreet } from "@/features/creatures/giant";
 import { useFloatModels } from "@/features/models/float/store";
@@ -458,7 +458,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       host?.style.setProperty("--sandrounds-bottom", n.top + "px");
       setFree((f) => (Object.keys(n) as (keyof Free)[]).some((k) => Math.abs(f[k] - n[k]) > 1) ? n : f);
     };
-    fit(); const t = window.setInterval(fit, 300), see = new ResizeObserver(fit); if (bar.current) see.observe(bar.current);
+    fit(); const t = viewInterval(fit, 300), see = new ResizeObserver(fit); if (bar.current) see.observe(bar.current);
     return () => { window.clearInterval(t); see.disconnect(); host?.style.removeProperty("--sandrounds-bottom"); };
   }, [left, right, wrap]);
   /* ⭐ RATEPLUS: the rating's own pixels, right of the cards; its sheet takes the right cards' place while it is open */

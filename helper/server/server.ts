@@ -102,6 +102,7 @@ import { describeCall, type BridgeLog } from "./bridgeLog.ts";
 import type { PhoneLink } from "./phone.ts";
 import type { FeedStatus } from "./feedSnapshot.ts";
 import { readRefs } from "./refs.ts";
+import { ideasAsk } from "../feeds/ideasLedger.ts";
 import { tuneAsksAfter, tuneDirFor, tuneReply } from "./tune.ts";
 import { answerPick, MOB_MAX_BODY, openPicks, resizeModel, startMob } from "./mobmaker.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readMarks, readVerdicts, type LanesFiles } from "./lanes.ts";
@@ -172,6 +173,7 @@ const PREVIEW_READ_EXACT = new Set([
   "/health",
   "/lanes",
   "/lanes/verdicts",
+  "/lanes/ideas",
   "/lanes/pc",
   "/lanes/marks",
   "/lanes/watch",
@@ -512,13 +514,18 @@ export async function startHelperServer(opts: {
     // Registered local preview origins reach this block only for read-only GET/OPTIONS routes allowed by isPreviewReadPath().
     if (isPage && !(dockPage && method === "GET")) {
       const cors = { "access-control-allow-origin": reqBuilder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/verdicts" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/peek" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/doc" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/verdicts" || path === "/lanes/ideas" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/peek" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/doc" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
       if (path === "/lanes/verdicts" && method === "GET") {
         if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
         return send(res, 200, { ok: true, verdicts: readVerdicts(opts.lanes.file) }, cors);
+      }
+      /* 🧾 IDEAS: every note J sent and what became of it (feeds/ideasLedger.ts), read only, read off this thread. */
+      if (path === "/lanes/ideas" && method === "GET") {
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+        return sendRead(res, "ideas", { file: opts.lanes.file, ...ideasAsk(req.url) }, cors);
       }
       if (path === "/lanes/groupchat") {
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }

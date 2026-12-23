@@ -1,4 +1,5 @@
 import * as T from "three";
+import { letGo } from "@/features/hub/floor/contextCare";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
@@ -186,7 +187,7 @@ export async function ignite(canvas: HTMLCanvasElement, model: string, run: Run,
   signal.addEventListener("abort",()=>{
     cancelAnimationFrame(frame);
     orbit.dispose(); grid.dispose(); bits.dispose(); bits.geometry.dispose(); bits.material.dispose();
-    release(); renderer.dispose();
+    release(); letGo(renderer);
   },{once:true});
   draw(last);
 }

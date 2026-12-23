@@ -308,7 +308,7 @@ if (import.meta.main) {
   console.log(found.file ? `Claude Code: ${found.file} (${found.from})` : found.from);
   const command = { file: claudeFile };
   const tickets = new SiteTickets();
-  const pcCommand = { file: claudeFile, args: ["--mcp-config", siteMcpConfig(stateDir)] };
+  const pcCommand = { file: claudeFile, args: ["--mcp-config", siteMcpConfig(stateDir, handoversDir)] };
   // The daily cap: the dock's last change (<state>/caps.json), else the tray's --tokens-per-day (helper.json), else the default. Never none.
   const capsFile = join(stateDir, "caps.json");
   const kept = readCapsFile(capsFile);

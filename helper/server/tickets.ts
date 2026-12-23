@@ -64,10 +64,10 @@ export function withSiteTickets(inner: Adapter, tickets: SiteTickets, relay: str
 }
 
 /** Writes the MCP config that gives a lane the site tools (helper/mcp/site.ts); answers its path. */
-export function siteMcpConfig(stateDir: string): string {
+export function siteMcpConfig(stateDir: string, handovers = ""): string {
   const file = join(stateDir, "site-mcp.json");
   mkdirSync(stateDir, { recursive: true });
   const server = fileURLToPath(new URL("../mcp/site.ts", import.meta.url));
-  writeFileSync(file, JSON.stringify({ mcpServers: { "polio-site": { type: "stdio", command: process.execPath, args: [server] } } }, null, 2));
+  writeFileSync(file, JSON.stringify({ mcpServers: { "polio-site": { type: "stdio", command: process.execPath, args: [server], ...(handovers ? { env: { POLIO_HANDOVERS: handovers } } : {}) } } }, null, 2));
   return file;
 }

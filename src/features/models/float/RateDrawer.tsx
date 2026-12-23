@@ -1,6 +1,7 @@
 "use client";
 /** Floating rating and model controls. Keep the draft target pinned while editing. */
 import { lowScore, nextReview } from "@/features/verdict/reviewOrder";
+import { viewInterval } from "@/core/lib/atRest";
 import * as React from "react";
 import * as THREE from "three";
 import { ChevronDown, ChevronLeft, ChevronRight, GitCompare, LayoutGrid, Sparkles, Star, X } from "lucide-react";
@@ -121,7 +122,7 @@ function useRail(): { question: string; option: string } | null {
       const next = el ? { question: el.dataset.rateRailFor ?? "", option: el.dataset.rateRail ?? "" } : null;
       setRail((r) => (r?.question === next?.question && r?.option === next?.option ? r : next));
     };
-    read(); const t = window.setInterval(read, 500);
+    read(); const t = viewInterval(read, 500);
     return () => window.clearInterval(t);
   }, []);
   return rail;
@@ -378,7 +379,7 @@ export function RateDrawer({ Toolbar, stage, name, open, setOpen: setOpenRaw, on
 
 // The Play kit changes slots outside React. Its held object is stable between changes.
 function watchHand(read: () => void) {
-  const timer = window.setInterval(read, 50);
+  const timer = viewInterval(read, 50);
   return () => window.clearInterval(timer);
 }
 
@@ -522,7 +523,7 @@ export function useRatingModel(stage: () => ModelStage | null, focus: Focus, sca
       setModel(old => old?.root === next?.root ? old : next);
     };
     read();
-    const timer = window.setInterval(read, 300);
+    const timer = viewInterval(read, 300);
     return () => window.clearInterval(timer);
   }, [stage, focus.id, focus.url, focus.held]);
   React.useEffect(() => { model?.resize(scale); }, [model, scale]);

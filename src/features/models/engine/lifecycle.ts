@@ -1,4 +1,5 @@
 import { atRest, onRest } from "@/core/lib/atRest";
+import { watchDpr } from "@/core/lib/lateSize";
 import type { ModelStage } from "../viewer";
 import { environmentFor } from "../stage/kit";
 import { watchInFrame } from "./sun";
@@ -26,6 +27,8 @@ export function watchStage(stage: ModelStage, host: HTMLElement) {
   const unrest = onRest("still", refresh);
   const uncalm = onRest("calm", rest => { if (rest) stopSpin(); });
   const unwatch = watchInFrame(host, on => { seen = on; if (!on) stopSpin(); refresh(); });
+  /* Dragged to a screen with other pixels: as sharp as that screen, taken by the next frame. */
+  const unpixel = watchDpr((d) => { if (!stage.disposed && stage.pace.limit(Math.min(2, d))) { stage.sizeDue = true; stage.dirty = true; } });
   const lose = (event: Event) => {
     event.preventDefault();
     lost = true;
@@ -49,6 +52,7 @@ export function watchStage(stage: ModelStage, host: HTMLElement) {
   refresh();
   return () => {
     unwatch();
+    unpixel();
     unrest();
     uncalm();
     canvas.removeEventListener("webglcontextlost", lose);

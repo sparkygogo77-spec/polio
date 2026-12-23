@@ -18,6 +18,7 @@
  *    model that joins).
  */
 import { bindSandboxMenu } from "./sandboxMenu";
+import { viewInterval } from "@/core/lib/atRest";
 import { equipInSandbox } from "../../play/inventory";
 import type { HeldItem } from "../../play/hotbar";
 import * as React from "react";
@@ -571,7 +572,7 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
     sizes.observe(el);
     sizes.observe(host);
     root.querySelectorAll(FOOT_BARS).forEach(b => sizes.observe(b));
-    const t = window.setInterval(fit, 400);
+    const t = viewInterval(fit, 400);
     return () => { sizes.disconnect(); window.clearInterval(t); };
   }, [open]);
   if (!open) return (

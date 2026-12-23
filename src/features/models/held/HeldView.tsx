@@ -1,5 +1,6 @@
 "use client";
 import { LayoutChoice, useReviewLayout } from "../../sandrounds/ReviewLayout";
+import { viewInterval } from "@/core/lib/atRest";
 import { magnumId, series, caption, designs as modelSets, finishes, savedAssembly, storeAssembly, stock } from "./magnum";
 /**
  * 🎭 SKINFIT (J, 12 Dec 2026: "just asking is this meant to go on the hand of someone? i want to see items like these that are
@@ -195,7 +196,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   /* 🎛 SANDGUN2: a silencer made into the gun (no part of its own) is known by its option's words */
   React.useEffect(() => { stage.current?.setCanWords(`${label} ${desc}`); }, [label, desc, busy]);
   /* the part boxes follow the gun as it is turned */
-  React.useEffect(() => { if (!rating) return; const t = window.setInterval(again, 60); return () => window.clearInterval(t); }, [rating]);
+  React.useEffect(() => { if (!rating) return; const t = viewInterval(again, 60); return () => window.clearInterval(t); }, [rating]);
   React.useEffect(() => { if (!rating) { setOpenTag(""); stage.current?.setLit(""); } }, [rating]);
   const s = stage.current, skins = looks(), big = list[0], gun = s?.model?.kind === "gun";
   /* a pane under the pointer: the corner boxes first, they sit on the big one */

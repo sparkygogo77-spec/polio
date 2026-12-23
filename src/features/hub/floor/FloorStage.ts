@@ -12,6 +12,7 @@
  * A picture is drawn only when something moved (the camera, an arriving item, the idle of the mob in focus).
  */
 import * as THREE from "three";
+import { lateSize } from "@/core/lib/lateSize";
 import { letGo, watchContext, type ContextCare } from "./contextCare";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { loadModel } from "@/features/hub/stage/body";
@@ -240,11 +241,14 @@ export class FloorStage {
   resize(w: number, h: number) {
     if (w === this.w && h === this.h) return;
     this.w = w; this.h = h;
-    this.renderer.setPixelRatio(Math.min(1.5, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1));
-    this.renderer.setSize(w, h, false);
     this.cam.aspect = w / Math.max(1, h);
-    this.touch();
+    this.late.mark();
   }
+  /* The canvas takes the new size in the frame that draws it (lateSize.ts): emptied here, it blinked at every step of a drag. */
+  private late = lateSize(() => {
+    this.renderer.setPixelRatio(Math.min(1.5, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1));
+    this.renderer.setSize(this.w, this.h, false);
+  }, () => this.touch());
 
   /* ---------- a frame ---------- */
   private aimAt(): Cam {
@@ -313,6 +317,7 @@ export class FloorStage {
     /* The player stands at the front corner of the mob in focus. */
     this.player.visible = !items && !this.whole && !!f?.spot && f.state === "ready";
     if (this.player.visible && f?.spot) this.player.position.set(f.spot.x - f.w / 2 - 0.9, 0, f.spot.z + f.d / 2 + 0.4);
+    this.late.settle();
     this.renderer.render(this.scene, this.cam);
     this.dirty = false; this.frames++;
     return true;

@@ -3,6 +3,7 @@
  * how far up from a box's bottom edge the sandbox's own bars reach (the model bar and the mark bar along the bottom), so
  * a tool that docks at the bottom (Rig's key timeline, New model's words box) stands just above them, never on them.
  */
+import { viewInterval } from "@/core/lib/atRest";
 const BARS = "[data-model-board-foot],[data-model-board-markup]";
 
 /** Pixels from `bottom` (`more`: other docked tools to stay above, such as Rig's key timeline) (a client y) up to the top of the highest visible bar in `root`; 0 when none reaches that low. */
@@ -81,7 +82,7 @@ export function keepRateLow(view: HTMLElement): () => void {
     if (on.style.getPropertyValue(KEY) !== v) on.style.setProperty(KEY, v);
   };
   fit();
-  const ro = new ResizeObserver(fit), t = window.setInterval(fit, 300);
+  const ro = new ResizeObserver(fit), t = viewInterval(fit, 300);
   ro.observe(view);
   return () => { ro.disconnect(); window.clearInterval(t); on.style.removeProperty(KEY); };
 }
