@@ -24,6 +24,7 @@ import * as THREE from "three";
 import { X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import { focusActor } from "@/features/models/float/oneFocus";
+import { keepPlaces } from "@/features/models/float/clear";
 import { readOpacity, saveOpacity, selectMember } from "./selection";
 import { Glow } from "@/features/models/select/glow";
 import { onTheAnvil } from "@/features/models/anvil/AnvilUi";
@@ -76,6 +77,9 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
     ro.observe(el);
     return () => ro.disconnect();
   }, [wrap]);
+
+  /* where every panel may stand (`clear.ts`) */
+  React.useEffect(() => (wrap.current ? keepPlaces(wrap.current) : undefined), [wrap]);
 
   const [opacity, setOpacity] = React.useState(readOpacity);
   const bindMember = React.useCallback((id?: string) => {
@@ -594,7 +598,7 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
   const buttons = useSandUi(s => s.buttons);
   const layouts = useSandUi(s => s.layouts);
   if (!open) return (
-    <Button data-sandui-edit-folder="" aria-expanded={false} size="xs" className="max-w-24 rounded-full" style={{ position: "absolute", bottom: 8, left: 48, pointerEvents: "auto", zIndex: 30 }}
+    <Button data-sandui-edit-folder="" aria-expanded={false} size="xs" className="max-w-24 rounded-full" style={{ position: "absolute", bottom: "calc(var(--shelf-rise, 0px) + 8px)", left: 48, pointerEvents: "auto", zIndex: 30 }}
       onPointerDown={e => e.stopPropagation()} onClick={() => ui().setLauncher(true)}>Test Folder</Button>
   );
   const duplicateDoom = to === "doom" && buttons.some(b => b.to === to);

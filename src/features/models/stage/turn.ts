@@ -70,6 +70,7 @@ export function stepTurn(this: ModelStage, now: number, elapsed: number) {
 
 /** Draws one frame: through the true light when floating. */
 export function drawStage(this: ModelStage) {
+  if (this.sizeDue) this.resize();
   this.prepare();
   this.playDress();
   this.counts.drawn++;

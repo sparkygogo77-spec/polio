@@ -182,7 +182,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
   return createPortal(
     <div data-rig="" data-rig-tool={view.tool} style={{ position: "absolute", inset: 0, zIndex: 6, pointerEvents: "none", fontFamily: "Inter, system-ui, sans-serif" }}>
       {/* The tools, top left; a one-line hint under them. */}
-      <div {...stop} style={{ ...card, position: "absolute", left: 8, top: 8, padding: 5, maxWidth: "calc(100% - 16px)" }}>
+      <div {...stop} data-rig-tools="" style={{ ...card, position: "absolute", left: 8, top: 8, padding: 5, maxWidth: "calc(100% - 16px)" }}>
         <div role="group" aria-label="Rig tools" className="flex flex-wrap items-center gap-1">
           {TOOLS.filter((t) => t.id !== "weights" || r.meshes.length > 0).map((t) => (
             <button key={t.id} type="button" data-rig-tool-key={t.id} aria-pressed={view.tool === t.id} title={t.hint} className="tactile inline-flex items-center gap-1" style={{ ...key, background: view.tool === t.id ? ON : key.background }} onClick={() => view.setTool(t.id)}>{t.icon}{t.label}</button>
@@ -226,7 +226,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
 
       {/* The first run: one line at a time, moved on by doing. */}
       {step >= 0 ? (
-        <div data-rig-guide={step + 1} {...stop} style={{ ...card, position: "absolute", left: "50%", top: 8, transform: "translateX(-50%)", padding: "6px 8px", fontSize: 12, maxWidth: 340, border: "1px solid rgba(93,255,168,.6)" }} className="flex items-center gap-2">
+        <div data-rig-guide={step + 1} {...stop} style={{ ...card, position: "absolute", left: 236, top: "calc(var(--rig-foot, 0px) + 8px)", padding: "6px 8px", fontSize: 12, maxWidth: 340, border: "1px solid rgba(93,255,168,.6)" }} className="flex items-center gap-2">
           <b style={{ color: "#5dffa8", whiteSpace: "nowrap" }}>{step + 1} of {STEPS.length}</b>
           <span>{STEPS[step]}</span>
           <button type="button" data-rig-guide-skip="" aria-label="Close the guide" title="Close the guide (it will not come back)" className="tactile inline-flex shrink-0 items-center" style={key} onClick={endGuide}><X style={{ width: 12, height: 12 }} /></button>
@@ -290,7 +290,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
       </div>
 
       {/* The keys: a pose kept at a time. Two or more make a clip. */}
-      <div {...stop} data-rig-timeline="" data-keys={r.keys.length} style={{ ...card, position: "absolute", left: 8, right: "var(--pane-right, 8px)", bottom: rise + 8, padding: 5, fontSize: 11 }} className="flex items-center gap-1.5">
+      <div {...stop} data-rig-timeline="" data-keys={r.keys.length} style={{ ...card, position: "absolute", left: 8, right: "max(var(--pane-right, 8px), var(--rate-low, 0px))", bottom: rise + 8, padding: 5, fontSize: 11 }} className="flex items-center gap-1.5">
         <button type="button" data-rig-key="" title="Key: keep the pose as it is now at this time. Two keys or more make a clip." className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,214,120,.2)", border: "1px solid rgba(255,214,120,.55)" }} onClick={() => view.key()}><Diamond style={{ width: 11, height: 11 }} />Key</button>
         <button type="button" data-rig-play={view.playing ? "on" : "off"} disabled={r.keys.length < 2} title={r.keys.length < 2 ? "Play needs two keys" : view.playing ? "Stop" : "Play your clip, round and round"} aria-label={view.playing ? "Stop" : "Play"} className="tactile inline-flex items-center" style={{ ...key, opacity: r.keys.length < 2 ? 0.4 : 1, background: view.playing ? ON : key.background }} onClick={() => view.play()}>{view.playing ? <Pause style={{ width: 12, height: 12 }} /> : <Play style={{ width: 12, height: 12 }} />}</button>
         <div className="relative min-w-0 flex-1" style={{ height: 22 }}>

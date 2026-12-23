@@ -1095,7 +1095,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       </>}
     </div>
     {ctrl && m.url ? (
-      <div className="pointer-events-none absolute inset-x-0 top-10 bottom-14 z-10 flex flex-col items-end gap-2 px-2 [&>*:not([data-round-diff-overlay])]:w-full [&>*:not([data-round-diff-overlay])]:max-w-80"
+      <div className="pointer-events-none absolute left-0 right-[var(--rate-side,0px)] top-[var(--rate-top,40px)] bottom-[var(--rate-bottom,56px)] z-10 flex flex-col items-end gap-2 px-2 [&>*:not([data-round-diff-overlay])]:w-full [&>*:not([data-round-diff-overlay])]:max-w-80"
         style={{ paddingRight: reservePane ? `min(${paneWidth + 16}px, max(8px, 100% - 336px))` : 8 }}>
         <RateDrawer key={focusName} name={focusName} viewId={m.id} open={drawerOpen} setOpen={setDrawerOpen} onVersion={openVersion} Toolbar={RatingToolbar} stage={getStage} />
       </div>

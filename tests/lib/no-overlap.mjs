@@ -165,3 +165,40 @@ export const CONSTRUCTLAB_PANELS = [
   ["strip", "[data-cl-strip]"],
   ["loop", "[data-cl-loop]"],
 ];
+
+/**
+ * CLEARPANELS: the same rule from J's side, with no list to keep: every button on screen can be pressed. Returns the
+ * visible buttons whose middle is under something that is not theirs, each with what covers it. A button scrolled out of
+ * its list is not on screen; one under an open dialog is meant to be.
+ */
+export async function blockedButtons(page) {
+  return page.evaluate(() => {
+    const tag = (el) => {
+      for (let e = el; e && e !== document.body; e = e.parentElement) {
+        const a = [...e.attributes].find((x) => x.name.startsWith("data-") && !/^data-(state|radix|slot|tip)/.test(x.name));
+        if (a) return `${a.name}${a.value ? `=${a.value.slice(0, 30)}` : ""}`;
+      }
+      return el?.tagName.toLowerCase() ?? "nothing";
+    };
+    const out = [];
+    for (const b of document.querySelectorAll("button, [role=button], a[href]")) {
+      const r = b.getBoundingClientRect();
+      if (r.width < 6 || r.height < 6 || !b.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      if (getComputedStyle(b).pointerEvents === "none" || b.closest("[inert], [aria-hidden=true]")) continue;
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+      let clipped = false;
+      for (let p = b.parentElement; p && !clipped; p = p.parentElement) {
+        if (getComputedStyle(p).overflow === "visible") continue;
+        const c = p.getBoundingClientRect();
+        clipped = x < c.left || x > c.right || y < c.top || y > c.bottom;
+      }
+      if (clipped) continue;
+      const hit = document.elementFromPoint(x, y);
+      if (hit?.closest("nextjs-portal, [data-nextjs-dev-overlay]")) continue; // the dev server's own badge
+      if (!hit || b.contains(hit) || hit.contains(b) && hit.closest("button, a") === null && !hit.matches("canvas") || hit.closest("[role=dialog][aria-modal=true]")) continue;
+      out.push({ button: (b.getAttribute("aria-label") || b.textContent || b.title || "").trim().slice(0, 28), in: tag(b), under: tag(hit), at: [Math.round(x), Math.round(y)] });
+    }
+    return out;
+  });
+}

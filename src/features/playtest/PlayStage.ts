@@ -198,7 +198,7 @@ export class PlayStage {
     window.addEventListener("keydown", this.onKey, true);
     window.addEventListener("keyup", this.onKeyUp, true);
     window.addEventListener("blur", this.onBlur);
-    this.ro = new ResizeObserver(() => this.resize());
+    this.ro = new ResizeObserver(() => { this.sizeDue = true; }); // taken by the next frame, just before it draws
     this.ro.observe(host);
     this.resize();
     this.last = performance.now();
@@ -221,6 +221,7 @@ export class PlayStage {
       if (this.player.flightEnded && this.flyOn) this.flyOn = false;
       if (this.sprintOn && !this.script && (!this.keys.has("KeyW") || /wall/.test(this.player.note))) this.sprintOn = false;
       this.last = now;
+      if (this.sizeDue) this.resize();
       this.draw();
       this.raf = requestAnimationFrame(tick);
     };
@@ -747,7 +748,9 @@ export class PlayStage {
     mesh.lookAt(to);
   }
 
+  private sizeDue = false;
   private resize() {
+    this.sizeDue = false;
     const r = this.host.getBoundingClientRect();
     const w = Math.max(1, r.width), h = Math.max(1, r.height);
     this.renderer.setSize(w, h, false);

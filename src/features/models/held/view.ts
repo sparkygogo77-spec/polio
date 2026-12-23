@@ -638,7 +638,9 @@ export class HeldStage {
     this.dirty = true; this.wake();
   }
   zoom(p: Pane["id"], k: number) { const o = p === "third" ? this.orbit : p === "alone" ? this.look : null; if (!o) return false; o.far = Math.max(0.35, Math.min(2.2, o.far * k)); this.dirty = true; this.wake(); return true; }
-  size(w: number, h: number, panes: Pane[]) { this.panes = panes; this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); /* 🔦 LABFIX: full sharpness */ this.r.setSize(w, h, false); this.dirty = true; this.wake(); }
+  /** Taken by the next draw: a new size empties the canvas, so set on its own it showed black until then. */
+  size(w: number, h: number, panes: Pane[]) { this.panes = panes; this.sizeDue = [w, h]; this.dirty = true; this.wake(); }
+  private sizeDue: [number, number] | null = null;
 
   wake() { if (!this.raf && !this.dead) { this.raf = requestAnimationFrame(this.frame); } }
   private frame = (ms: number) => {
@@ -646,7 +648,11 @@ export class HeldStage {
     if (this.dead) return;
     const dt = this.last ? Math.min(0.1, (ms - this.last) / 1000) : 0; this.last = ms;
     if (!this.paused) this.step(dt);
-    if (!this.paused || this.dirty) { this.dirty = false; this.draw(); }
+    if (!this.paused || this.dirty) {
+      this.dirty = false;
+      if (this.sizeDue) { this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); /* 🔦 LABFIX: full sharpness */ this.r.setSize(...this.sizeDue, false); this.sizeDue = null; }
+      this.draw();
+    }
     if (!this.paused) this.wake(); else this.last = 0;
   };
   private pulsePart() {

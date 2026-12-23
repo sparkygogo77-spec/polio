@@ -263,6 +263,7 @@ export function snapshot(this: ModelStage, overlay?: HTMLCanvasElement | null): 
 }
 
 export function resize(this: ModelStage) {
+  this.sizeDue = false;
   const w = Math.max(1, this.host.clientWidth);
   const h = Math.max(1, this.host.clientHeight);
   this.renderer.setSize(w, h, false);
