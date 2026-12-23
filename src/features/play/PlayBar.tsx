@@ -10,6 +10,7 @@ import { HandPanel, GunFinish } from "./HandPanel";
 import { Inventory, ItemIcon } from "./InventoryOverlay";
 import { NIGHT_MOB_SPAWN_EGGS as eggs, type Egg } from "./nightMobs";
 import { SLOTS, type HeldItem } from "./hotbar";
+import "./review.css";
 
 export type HotbarState = { item: HeldItem; slots: (HeldItem | null)[]; inventory: boolean; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean; ammo?: string | null } | null;
 
@@ -41,7 +42,7 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
            So on up to the middle, as long as each next bar starts within 24 px of the last; a note's own box is looked through. */
         for (let y = r.bottom - 2; y > r.bottom - r.height * 0.6; y -= 4) {
           if (y < r.bottom - r.height / 3 && covered - y > 24) break;
-          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e) && !e.closest("[data-mark-words-3d],[data-play-inventory],[data-mod-physics]"));
+          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e) && !e.closest("[data-mark-words-3d],[data-play-inventory],[data-mod-physics],[data-small-wheel],[data-sandui-menu-shade]"));
           if (el && el !== host && el.tagName !== "CANVAS") covered = y;
         }
         const want = Math.round(r.bottom - covered) + 6;

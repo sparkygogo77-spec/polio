@@ -421,7 +421,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
           </>}
         </div> : null}
         {/* the reticle: from the hip, and aimed too unless it is set to the hip only */}
-        {big?.id === "first" && gun && !(reticle.hipOnly && (s?.aim ?? 0) > 0.5) ? <div data-held-reticle={design.id} style={{ position: "absolute", left: big.w / 2 - reticle.size / 2, top: big.h / 2 - reticle.size / 2, pointerEvents: "none" }}><ReticleSvg design={design} set={reticle} px={reticle.size} /></div> : null}
+        {big?.id === "first" && gun && !s?.scoped && !(reticle.hipOnly && (s?.aim ?? 0) > 0.5) ? <div data-held-reticle={design.id} style={{ position: "absolute", left: big.w / 2 - reticle.size / 2, top: big.h / 2 - reticle.size / 2, pointerEvents: "none" }}><ReticleSvg design={design} set={reticle} px={reticle.size} /></div> : null}
         {list.slice(1).map((p) => (
           <div key={p.id} data-held-pane={p.id} data-held-corner="" data-oneview-preview={p.id} style={{ position: "absolute", left: p.x, top: p.y, width: p.w, height: p.h, pointerEvents: "none", borderRadius: 8, boxShadow: "0 4px 18px rgba(0,0,0,.45)" }}>
             <span style={{ position: "absolute", left: 6, top: 5, padding: "1px 6px", borderRadius: 6, background: GLASS }}>{mag && p.id!=="alone" ? p.id==="first"?"1P":"3P" : NAMES[p.id]}</span>

@@ -16,6 +16,7 @@ import { prepare, applyAssembly, type Assembly } from "./magnum";
  * A small yard of grass with a straw target ten blocks off stands in for the world; walking, the yard goes by.
  */
 import * as THREE from "three";
+import { ScopeLens, throughScope } from "./scope";
 import { posePreviewGun, sightFov } from "./place";
 import { onWorn } from "@/features/skins/worn";
 import { HandMotion } from "@/features/play/hand";
@@ -737,6 +738,10 @@ export class HeldStage {
     this.fistLight.intensity = f ? ringLight(ringLevel(fp), clip) * FIST : 0;
     if (f) f.getWorldPosition(this.fistLight.position);
   }
+  private lensMask?: ScopeLens;
+  get scoped() {
+    return throughScope(this.named, this.aim, this.hands.load, this.model?.kind === "gun" && !this.worn?.dot && !partOff(this.model.url).includes("sight"));
+  }
   private draw() {
     const r = this.r, H = r.domElement.height / r.getPixelRatio();
     this.frames++;
@@ -768,6 +773,10 @@ export class HeldStage {
       } else if (p.id === "first") {
         this.placeEye(a);
         this.man.root.visible = false; r.render(this.yard, this.eye); this.man.root.visible = true;
+        if (this.scoped) {
+          (this.lensMask ??= new ScopeLens()).render(r);
+          continue;
+        }
         /* a narrow view shows less to the sides than a screen does: the hands keep their place by widening */
         const baseFov = a < 1.25 ? (2 * Math.atan(Math.tan((35 * Math.PI) / 180) * Math.min(1.5, 1.25 / a)) * 180) / Math.PI : 70;
         this.hand.render(r, a, this.model?.kind === "gun" ? sightFov(this.aim, p === this.panes[0] ? baseFov : Math.min(baseFov, 67)) : baseFov, () => { this.dirty = true; this.wake(); });
@@ -810,6 +819,7 @@ export class HeldStage {
   /** The parts of the gun in your hand that are off now. */
   private hiddenParts() { const out: string[] = []; this.hands.item?.root.traverse((o) => { const s = slotOf(o.name); if (s && !o.visible) out.push(groupOf(s.slot)); }); return [...new Set(out)]; }
   dispose() {
+    this.lensMask?.dispose();
     this.onChange = null; this.setLit(""); this.borrowed.clear();
     this.freeCoatings();
     this.board.root.removeFromParent(); this.board.dispose(); this.dead = true; if (this.model && gunInHand() === this.model.url) setGunInHand(null); this.unbindSliders(); this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose(); this.gen.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.shellMat.dispose(); this.fillMat.dispose();

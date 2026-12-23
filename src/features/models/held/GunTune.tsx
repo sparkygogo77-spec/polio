@@ -12,6 +12,7 @@ import { RotateCcw, X } from "lucide-react";
 import { settingsFor, type Values } from "@/features/models/anvil/forgeRules";
 import { dropValues, partValues, setValue, useTune } from "@/features/models/anvil/tune";
 import { boundStage } from "@/features/tune/stageSettings";
+import { rifleDefaults } from "@/features/play/rifleDefaults";
 
 import { TEXTURES } from "../anvil/shape";
 import { Button, Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/ui";
@@ -63,7 +64,7 @@ export function AttachmentRoundTuning({ url, onChanged }: { url: string; onChang
           </Button>
         </div>
         {ATTACHMENT_ROUND_SLIDERS.map((s) => {
-          const now = v[s.id] ?? s.fallback;
+          const now = v[s.id] ?? (s.id === "rounds" ? rifleDefaults(url)?.rounds : undefined) ?? s.fallback;
           return (
             <label key={s.id} data-round-tune-row={s.id} className="flex flex-col gap-0.5 text-plain">
               <div className="flex items-center justify-between gap-2">
@@ -143,11 +144,12 @@ export function GunTune({ url, name, onClose, style }: { url: string; name: stri
   const [hold, saveHold] = usePose(stance, redraw);
 
   const v: Values = partValues(url, "gun"), list = settingsFor("Gun");
+  const defaults: Values = rifleDefaults(name + " " + url) ?? {};
   const put = (id: string, n: number) => setValue(url, "gun", id, n);
   const setting = (id: string, label?: string) => {
     const s = list.find((x) => x.id === id);
     return s ? <Row key={id} {...{ [FINISH.includes(id) ? "data-gun-material-row" : "data-gun-tune-row"]: id }}
-      label={label ?? s.label} min={s.min} max={s.max} step={s.step} value={v[id] ?? s.value} unit={s.unit === "×" ? "×" : ""} onChange={(n) => put(id, n)} /> : null;
+      label={label ?? s.label} min={s.min} max={s.max} step={s.step} value={v[id] ?? defaults[id] ?? s.value} unit={s.unit === "×" ? "×" : ""} onChange={(n) => put(id, n)} /> : null;
   };
   /* only what the open tab shows goes back, so a reset here never wipes the other tabs */
   const reset = () => {
