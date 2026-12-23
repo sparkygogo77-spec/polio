@@ -20,6 +20,10 @@ const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : 0
 const oneOf = <T extends string>(x: unknown, all: readonly T[], or: T): T => (all.includes(x as T) ? (x as T) : or);
 export const APPS = ["claude", "codex", "antigravity"] as const;
 
+export const NO_NAME = "A chat with no name";
+/** An app's own id ("local_1a2b…", a bare session id), which is never shown as a name. */
+export const isRawId = (s: string): boolean => /^(?:(?:claude|codex|antigravity):)?(?:local_[\w-]*|[\da-f]{8}-[\da-f]{4}-[\da-f-]{8,})$/i.test(s.trim());
+const said = (...names: string[]): string => names.find((n) => n && !isRawId(n)) ?? NO_NAME;
 /** The Helper's list as the page may trust it: a row with no id is dropped, one with an odd field keeps the rest. Newest first. */
 export function readChats(raw: unknown): AgentChat[] {
   if (!Array.isArray(raw)) return [];
@@ -31,7 +35,7 @@ export function readChats(raw: unknown): AgentChat[] {
     const sessionId = words(x.sessionId) || id.slice(id.indexOf(":") + 1);
     out.push({
       id, sessionId, app: oneOf(x.app, APPS, oneOf(id.split(":")[0], APPS, "claude")),
-      title: words(x.title) || words(x.code) || "A chat with no name", titleFrom: oneOf(x.titleFrom, ["app", "neon", "words"] as const, "words"),
+      title: said(words(x.title), words(x.role), words(x.code)), titleFrom: oneOf(x.titleFrom, ["app", "neon", "words"] as const, "words"),
       desktopId: words(x.desktopId) || null, startedBy: oneOf(x.startedBy, ["neon", "app", "terminal", "unknown"] as const, "unknown"),
       code: words(x.code) || null, role: words(x.role) || null, model: words(x.model), effort: words(x.effort) || null,
       state: oneOf(x.state, ["working", "done", "failed", "stopped", "unknown"] as const, "unknown"),
@@ -86,12 +90,12 @@ export function typedName(c: AgentChat, typed: readonly PanelName[]): string | n
   const code = c.code?.toLowerCase();
   return (code && c.startedBy === "neon" && typed.find((t) => t.id.startsWith("neon:") && t.code?.toLowerCase() === code)?.name) || null;
 }
-export const nameOf = (c: AgentChat, typed: readonly PanelName[]): string => typedName(c, typed) ?? c.title;
+export const nameOf = (c: AgentChat, typed: readonly PanelName[]): string => { const t = typedName(c, typed); return t && !isRawId(t) ? t : c.title; };
 
 /** The desktop apps' own titles, by every id the panel may know the chat by. Titles made from Neon's or the chat's words are no app's. */
 export function deskTitles(chats: readonly AgentChat[]): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const c of chats) if (c.titleFrom === "app") for (const id of [c.id, c.sessionId, c.desktopId]) if (id) out[id] ??= c.title;
+  for (const c of chats) if (c.titleFrom === "app" && c.title !== NO_NAME) for (const id of [c.id, c.sessionId, c.desktopId]) if (id) out[id] ??= c.title;
   return out;
 }
 /** The desktop title for one of the panel's own rows; none when J typed its name himself (`namedAt`). */
