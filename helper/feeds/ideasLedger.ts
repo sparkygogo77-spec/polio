@@ -39,6 +39,8 @@ function pictureOf(r: Record<string, unknown>): string {
   return [r.picture, ...(Array.isArray(r.pictures) ? r.pictures : []), ...edits].map(answerPicture).find(Boolean) ?? "";
 }
 const text = (v: unknown) => (typeof v === "string" ? v : "");
+/** Is this press row one of J's notes, as the ledger lists them (not a star, a Stop key or a button)? */
+export const isIdeaRow = (x: unknown): boolean => { const r = (x ?? {}) as Record<string, unknown>; return !!text(r.at) && KINDS.has(text(r.kind)) && !isPress(ideaWords(r.text || r.note)); };
 
 /** Each note that went out in an end-of-lane batch, by its time, with the batch's lane; and how far the mark moved. */
 export function handedOf(cursor: unknown): { by: Map<string, string>; upTo: string } {

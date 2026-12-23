@@ -1,0 +1,90 @@
+/* A long activity history must scroll within the head, even at desktop zoom. */
+[data-manager-ring-inner] > [data-manager-head] {
+  max-height: min(50%, max(90px, 100% - 215px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+[data-terminal-line][data-next-prompt]::placeholder, [data-neon-blank-hint] {
+  color: #a1a8a6;
+  font: 12.5px/16px "Segoe UI", sans-serif !important;
+}
+[data-neon-blank-hint] { position: absolute; inset: 0 4px; pointer-events: none; overflow: hidden; }
+[data-terminal-row] { margin: 0 4px !important; }
+[data-neon-input-tools] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 4px 3px;
+  font: 12px/1.25 "Segoe UI", sans-serif;
+  color: #bbc4c1;
+}
+[data-neon-input-tools] button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 27px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-neon-input-tools] button:is(:hover, :focus-visible) { background: #173629; color: white; }
+[data-neon-input-tools] kbd { padding: 1px 5px; border-radius: 5px; border: 1px solid #495950; color: #ceffde; }
+[data-neon-input-tools] [role=status] { margin-left: auto; text-align: right; }
+[data-neon-input-tools] [aria-pressed] { color: #effaf4; background: #202723; }
+[data-neon-input-tools] [aria-pressed=true]:not([data-neon-predictor]) { background: #682636; }
+[data-neon-input-tools] [data-neon-predictor] { color: #bde8d3; }
+[data-neon-input-tools] [data-neon-predictor][aria-pressed=true] { background: #174630; }
+@media (max-width: 400px) {
+  [data-terminal-row] { height: 80px !important; }
+  [data-neon-input-tools] { gap: 3px; font-size: 11px; }
+  [data-neon-input-tools] button { padding-inline: 4px; }
+  [data-suggestion-source] span { display: none; }
+}
+[data-haiku-choice] {
+  position: fixed;
+  inset: auto 12px 14px;
+  z-index: 9999;
+  padding: 14px;
+  background: #0b201c;
+  border: 1px solid #477668;
+  border-radius: 12px;
+  font: 14px/1.4 "Segoe UI", sans-serif;
+  box-shadow: 0 0 0 100vmax #0007;
+}
+[data-haiku-choice] p { margin: 6px 0 12px; }
+[data-haiku-choice] button { background: #203a32; cursor: pointer; border-radius: 7px; padding: 5px 12px; }
+[data-haiku-choice] button + button { margin-left: 8px; background: #a5f6c9; color: #072616; }
+
+/* The Builder's own panel, filling this window: no edge to drag, no pairing strip and no dock page, which only a browser has. */
+[data-agents-left] { width: 100% !important; flex: 1 1 auto !important; }
+[data-agents-left] > :is([data-side-edge], [data-agents-setup], [data-agents-pair-strip], [data-agents-ask-frame]) { display: none !important; }
+/* What is wrong right now, over the panel and never in place of it. Presses go through it to what is under. */
+[data-neon-over] {
+  position: fixed;
+  inset: 8px 8px auto;
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end; /* the top row's own keys are on the left */
+  gap: 6px;
+  pointer-events: none;
+}
+[data-neon-badge] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 5px 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #6d5a2c;
+  background: #1d180cf2;
+  color: #ffe9b8;
+  font: 12px/1.4 "Segoe UI", sans-serif;
+  box-shadow: 0 2px 14px #000a;
+}
+[data-neon-badge] i { width: 7px; height: 7px; border-radius: 50%; background: #ffc94d; animation: neon-wait 1.4s ease-in-out infinite alternate; }
+[data-neon-badge] button { pointer-events: auto; padding: 2px 10px; border-radius: 999px; background: #3b3115; color: #fff3d4; cursor: pointer; }
+[data-neon-badge] button:is(:hover, :focus-visible) { background: #5b4b1f; }
+@keyframes neon-wait { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { [data-neon-badge] i { animation: none; } }

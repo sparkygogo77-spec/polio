@@ -103,6 +103,7 @@ import type { PhoneLink } from "./phone.ts";
 import type { FeedStatus } from "./feedSnapshot.ts";
 import { readRefs } from "./refs.ts";
 import { ideasAsk } from "../feeds/ideasLedger.ts";
+import { answerIdea, isIdeaAnswer } from "../feeds/ideasAnswer.ts";
 import { tuneAsksAfter, tuneDirFor, tuneReply } from "./tune.ts";
 import { answerPick, MOB_MAX_BODY, openPicks, resizeModel, startMob } from "./mobmaker.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readMarks, readVerdicts, type LanesFiles } from "./lanes.ts";
@@ -669,6 +670,8 @@ export async function startHelperServer(opts: {
           : path === "/lanes/scene" ? saveScene(dirname(opts.lanes.file), b)
           /* 📏 SIZECHART: the mobs' sizes and who kills whom, kept in handovers/mobs/ */
           : path === "/lanes/mobs" ? saveMobs(dirname(opts.lanes.file), b)
+          /* 🧾 IDEAS: `{at, answer, done}` answers one of J's own notes (note-answers.json); `{id, answer}` stays a question's. */
+          : path === "/lanes/answer" && isIdeaAnswer(b) ? answerIdea(dirname(opts.lanes.file), b)
           : answerLanes(opts.lanes.file, b);
         return send(res, r.ok ? 200 : r.status, r, cors);
       }

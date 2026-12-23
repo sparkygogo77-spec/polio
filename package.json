@@ -23,7 +23,10 @@
     "kit:copy": "node scripts/kit-copy.mjs",
     "kit:motion": "node scripts/kit-motion.mjs",
     "kit:test": "cd kit && node --test test/*.test.mjs",
-    "board": "node scripts/board.mjs"
+    "board": "node scripts/board.mjs",
+    "neon": "node helper/desktop/launch.mjs",
+    "studio": "node helper/studio/launch.mjs",
+    "studio:build": "node helper/studio/build.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.123.0",
